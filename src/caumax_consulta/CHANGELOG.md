@@ -1,3 +1,35 @@
+# HidroCAUMAX v.1.0 — vista previa 1.0.33 (2026-11-28)
+
+- Se incorpora **Mejorar resolución MDT** debajo de **Resolución MDT** y antes de **Suavizado divisoria** en el diálogo de cuenca generado por **Mapa de caudales máximos**. Usa el icono aprobado (modelo 1).
+- El botón abre una ventana independiente **Generación de capas D8 · Caudales máximos**, con selector de resolución sincronizado con la cuenca de CAUMAX, ajuste de cierre, umbral automático/manual, visibilidad de red, generación/cancelación y exportación de MDT, direcciones D8 y red SHP.
+- La referencia de delineación es **exclusivamente la cuenca de la consulta nativa**, obtenida del punto validado sobre la red violeta (>50 km²): el controlador reutiliza su MDT/D8 originales de 500 m y sus variantes 25/5 m. No reutiliza el contexto ni cambia los archivos de configuración del **Método Racional** (red negra, <50 km²).
+- La red D8 solo se genera cuando una resolución mejorada está calculada y disponible. Durante el recálculo de la cuenca, los controles se deshabilitan; se evita aprovechar capas de la consulta anterior.
+- La barra de QGIS muestra ahora **Abrir proyecto** en lugar de **Abrir cuenca**, sin cambiar el comando de apertura ni sus formatos compatibles.
+- Verificación de sintaxis, rutas y estructura de ZIP. Es necesaria una validación de interfaz y generación D8 en QGIS/Windows; no se ha modificado la nomenclatura de `ResolucionMejorada` ni de `Capas_Generadas`.
+
+# HidroCAUMAX v.1.0 — vista previa 1.0.32 (2026-11-28)
+
+- Se incorporan los seis iconos aprobados a las acciones de Método Racional, en dos filas de tres y con «Limpiar capas» separado a la derecha.
+- Modelos: Calcular Q vs. T (2), IC-5.2 Análisis Cuenca (3), Mejorar resolución MDT (1), Guardar Cierre (3), Guardar Divisoria (2) y Guardar IC-5.2 (2).
+- Se conserva el icono de Guardar Divisoria al reordenar dinámicamente los botones de los dos controladores, y se unifican los iconos en las ventanas secundarias de divisoria/cierre.
+- El TIFF P₀ facilitado es idéntico al ya incluido (SHA-256 verificado); se copia al perfil QGIS también con el nombre solicitado terminado en `(1).tif`, sin duplicarlo en el ZIP y sin sobrescribir los datos existentes.
+- Cambios visuales y de instalación, pendientes de validación interactiva en QGIS/Windows; se conservan las señales conectadas y la lógica hidrológica existente.
+
+# HidroCAUMAX v.1.0 — vista previa 1.0.31 (2026-11-28)
+
+- Controles de recorte de P₀ junto a la media del umbral de escorrentía y de Pd-T CEDEX bajo las consultas Pd(T) / T(Pd), con selector para los seis períodos oficiales.
+- Recorte GeoTIFF sobre la divisoria activa, conservando el tamaño de celda y los valores nativos del ráster de origen y NoData fuera de la cuenca.
+- Los recortes se añaden inmediatamente como capas visibles en QGIS; exportación a Capas_Generadas mediante los nombres CONSULTA_Umbral Po Cuenca.tif y CONSULTA_Pd-T CEDEX.tif.
+- Ajustes y ampliaciones de curvas hipsométricas, perfiles de caudales y aportación específica, guardar consulta e informes PDF.
+- Recuperación D8 de consultas antiguas después de restaurar la resolución activa, comprobando la geometría completa de la divisoria y conservando las muestras Qci. Los resultados incompletos desbloquean Guardar/Informe.
+- Reapertura verificada de los recortes P₀/Pd-T; los P₀ homogéneos se representan sin errores de clasificación por cuantiles.
+- Copia automática del P₀ incluido y su auxiliar a HidroCAUMAX/ResolucionMejorada del perfil activo en la primera activación, independiente del original, sin sobrescribir y protegida frente a la limpieza.
+- Conservados los dos iconos aprobados y el orden de seis botones en dos filas. Corregida la hoja de estilo del marco de Método Racional.
+- Guardado de cierres manuales con validación de correspondencia/excepción y de sus superficies. Capturas y perfil Qci coherentes con la variante activa al guardar varias resoluciones.
+- Reparada la comprobación de la firma PNG para incorporar al PDF las gráficas guardadas.
+- Verificación de esta tanda: 308 pruebas distintas, 306 correctas y 2 omitidas por depender de CAUMAX original; PyQGIS 3.40.6 y GDAL 3.10.3 en Linux. Pendiente validación en QGIS/Windows.
+- Paquete de prueba de desarrollo: las funciones necesitan revisión funcional en QGIS antes de publicar la versión estable.
+
 # HidroCAUMAX v.1.0 — reparar método racional con capas configuradas (revisión 1.0.22, 2026-11-27)
 
 - Validación previa GDAL del MDT y D8 ESRI de 25 m o 5 m seleccionados en «Configurar capas de cálculo»: mismo origen, tamaño y CRS EPSG:25830, cobertura real del punto de cierre, máscara NoData coherente y ocho códigos ESRI-D8. No se combinan rásteres de zonas diferentes.

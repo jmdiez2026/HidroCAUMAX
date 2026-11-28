@@ -9,8 +9,8 @@ import math
 from pathlib import Path
 import sys
 
-from qgis.PyQt.QtCore import QObject, QTimer, Qt
-from qgis.PyQt.QtGui import QPixmap
+from qgis.PyQt.QtCore import QObject, QTimer, Qt, QSize
+from qgis.PyQt.QtGui import QIcon, QPixmap
 from qgis.PyQt.QtWidgets import (
     QApplication, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QMessageBox, QPushButton,
     QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
@@ -465,8 +465,12 @@ class RationalLayersBridge(QObject):
         frame = QFrame(container)
         frame.setObjectName(ACTION_FRAME_NAME)
         frame.setStyleSheet(f'QFrame#{ACTION_FRAME_NAME} {{ border: 1px solid #7EB4D0; '
-                           'border-radius: 3px; background-color: #F2F9FD; }}')
-        # Use two rows rather than shrinking buttons to fit a single strip.
+                           'border-radius: 3px; background-color: #F2F9FD; }')
+        # Exactly three analytical actions on the upper row (beside the logo),
+        # and three save actions on the lower row. The separately owned
+        # "Guardar Divisoria" button is inserted between Cierre and IC-5.2
+        # by rational_export, independently of plugin load order. The red
+        # cleanup action remains on the far right, outside the six blue buttons.
         # Original 5x9 px button padding and the native UI font are retained.
         rows = QVBoxLayout(frame)
         rows.setContentsMargins(8, 7, 8, 7)
@@ -489,8 +493,14 @@ class RationalLayersBridge(QObject):
             logo.setPixmap(pixmap.scaledToHeight(28, Qt.SmoothTransformation))
         logo.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         row.addWidget(logo, 0, Qt.AlignVCenter)
-        frequency_button = QPushButton('Calcular', frame)
+        frequency_button = QPushButton('Calcular Q vs. T', frame)
         frequency_button.setObjectName(FREQUENCY_BUTTON_NAME)
+        # Model 2 expressly selected by the user: Q/T line chart with
+        # five outlined markers, to the LEFT of the original action label.
+        frequency_button.setIcon(QIcon(str(
+            Path(__file__).parent / 'assets' / 'calcular_q_vs_t_modelo2.svg')))
+        frequency_button.setIconSize(QSize(22, 22))
+        frequency_button.setLayoutDirection(Qt.LeftToRight)
         frequency_button.setStyleSheet(ACTION_BUTTON_STYLE)
         frequency_button.setToolTip('Calcular y mostrar la tabla y el gráfico de caudales '
                                    'para varios periodos de retorno.')
@@ -499,23 +509,38 @@ class RationalLayersBridge(QObject):
         closure_button = QPushButton('Guardar Cierre', frame)
         closure_button.setObjectName(SAVE_CLOSURE_NAME)
         closure_button.setStyleSheet(ACTION_BUTTON_STYLE)
+        closure_button.setIcon(QIcon(str(
+            Path(__file__).parent / 'assets' / 'guardar_cierre_modelo3.svg')))
+        closure_button.setIconSize(QSize(22, 22))
         closure_button.setToolTip('Guardar el punto exacto seleccionado en un SHP amarillo y cargarlo en QGIS.')
-        row.addWidget(closure_button, 0, Qt.AlignLeft)
-        complete_button = QPushButton('Guardar CUENCA', frame)
+        lower_row.addWidget(closure_button, 0, Qt.AlignLeft)
+        complete_button = QPushButton('Guardar IC-5.2', frame)
         complete_button.setObjectName(SAVE_COMPLETE_NAME)
         complete_button.setStyleSheet(ACTION_BUTTON_STYLE)
-        complete_button.setToolTip('Guardar capas, estilos, MDT/D8, archivos mejorados y coordenadas en .hidrocuenca.')
-        row.addWidget(complete_button, 0, Qt.AlignLeft)
-        basin_button = QPushButton('Descripción cuenca', frame)
+        complete_button.setIcon(QIcon(str(
+            Path(__file__).parent / 'assets' / 'guardar_ic52_modelo2.svg')))
+        complete_button.setIconSize(QSize(22, 22))
+        complete_button.setToolTip('Guardar el análisis completo IC-5.2, sus capas, estilos, MDT/D8 y coordenadas en .hidrocuenca.')
+        lower_row.addWidget(complete_button, 0, Qt.AlignLeft)
+        basin_button = QPushButton('IC-5.2 Análisis Cuenca', frame)
         basin_button.setObjectName(BASIN_BUTTON_NAME)
+        # Model 3 chosen by the user: watershed outline with a magnifying glass,
+        # to the left of the caption. The native basin request is unchanged.
+        basin_button.setIcon(QIcon(str(
+            Path(__file__).parent / 'assets' / 'ic52_analisis_cuenca_modelo3.svg')))
+        basin_button.setIconSize(QSize(22, 22))
+        basin_button.setLayoutDirection(Qt.LeftToRight)
         basin_button.setStyleSheet(ACTION_BUTTON_STYLE)
         basin_button.setEnabled(False)
-        lower_row.addWidget(basin_button, 0, Qt.AlignLeft)
-        button = QPushButton('Mejorar resolución', frame)
+        row.addWidget(basin_button, 0, Qt.AlignLeft)
+        button = QPushButton('Mejorar resolución MDT', frame)
         button.setObjectName(BUTTON_NAME)
+        button.setIcon(QIcon(str(
+            Path(__file__).parent / 'assets' / 'mejorar_resolucion_mdt_modelo1.svg')))
+        button.setIconSize(QSize(22, 22))
         button.setStyleSheet(ACTION_BUTTON_STYLE)
         button.setToolTip('Abrir en una ventana independiente las opciones de generación para el punto actual.')
-        lower_row.addWidget(button, 0, Qt.AlignLeft)
+        row.addWidget(button, 0, Qt.AlignLeft)
         row.addStretch()
         lower_row.addStretch()
         from .clean_layers_ui import clean_button

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <title>Guardar Cierre: marcador geográfico con confirmación</title>
+  <ellipse cx="27" cy="53" rx="20" ry="6" fill="none" stroke="#3DAEBC" stroke-width="3"/>
+  <path d="M27 5C16 5 8 13 8 24c0 14 19 31 19 31S46 38 46 24C46 13 38 5 27 5Z"
+        fill="#0B6587" stroke="#07506B" stroke-width="1.8" stroke-linejoin="round"/>
+  <circle cx="27" cy="23" r="8" fill="#FFFFFF"/>
+  <circle cx="47" cy="44" r="13.5" fill="#00A89F" stroke="#FFFFFF" stroke-width="3.5"/>
+  <path d="M39.5 44l5.2 5.3L54 39.4" fill="none" stroke="#FFFFFF" stroke-width="4.2"
+        stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

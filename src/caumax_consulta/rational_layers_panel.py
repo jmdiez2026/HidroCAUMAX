@@ -1,7 +1,8 @@
 """Improved-resolution products embedded in the native rational-method dialog."""
 from pathlib import Path
 
-from qgis.PyQt.QtCore import QTimer, Qt, pyqtSignal
+from qgis.PyQt.QtCore import QTimer, Qt, QSize, pyqtSignal
+from qgis.PyQt.QtGui import QIcon
 from qgis.PyQt.QtWidgets import (
     QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QLabel, QPushButton, QMessageBox,
     QSpinBox, QWidget, QBoxLayout,
@@ -98,6 +99,9 @@ class RationalLayersPanel(DrainageControls):
         self.smoothing_degree.setToolTip('Suavizado gaussiano de la divisoria; conserva el cierre y la topología.')
         outline_layout.addWidget(self.smoothing_degree)
         self.export_boundary_button = QPushButton('Guardar Divisoria', self)
+        self.export_boundary_button.setIcon(QIcon(str(
+            Path(__file__).parent / 'assets' / 'guardar_divisoria_modelo2.svg')))
+        self.export_boundary_button.setIconSize(QSize(20, 20))
         outline_layout.addWidget(self.export_boundary_button)
         outline_layout.addStretch(1)
         self.layout().insertWidget(3, outline_row)

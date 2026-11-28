@@ -1,6 +1,44 @@
 # HidroCAUMAX v.1.0
 
-Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica del paquete es **1.0.30** y la identificación visible es **HidroCAUMAX v.1.0**. Conserva procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales y **P₀ y precipitación máxima diaria de la cuenca**. Conserva el punto original de consulta y permite ajustar el cierre manualmente. Incluye comprobación de actualizaciones, interfaz compacta y **interpretación automática local con criterios documentados**. Los ensayos reproducibles de esta revisión deben ejecutarse en un entorno QGIS 3 con Qt 5; la última validación integral registrada en el repositorio corresponde a versiones anteriores. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio; los registros locales de sesiones no se publican.
+Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica de esta vista previa es **1.0.33** y la identificación visible es **HidroCAUMAX v.1.0**. Conserva procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales y **P₀ y precipitación máxima diaria de la cuenca**. Conserva el punto original de consulta y permite ajustar el cierre manualmente. Incluye comprobación de actualizaciones, interfaz compacta y **interpretación automática local con criterios documentados**. Esta tanda se ha comprobado con QGIS 3.40.6 y GDAL 3.10.3 en Linux: 308 pruebas distintas, 306 correctas y 2 omitidas por requerir las fuentes originales de CAUMAX. La validación en Windows sigue pendiente. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio; los registros locales de sesiones no se publican.
+
+## Vista previa de desarrollo 1.0.33
+
+La consulta **Mapa de caudales máximos > Cuenca hidrográfica** incorpora el botón
+**Mejorar resolución MDT** inmediatamente debajo de **Resolución MDT** y antes de
+**Suavizado divisoria**. Abre una ventana D8 independiente, con resolución 500/25/5 m
+sincronizada con la cuenca nativa elegida en la red violeta (>50 km²). La resolución
+original de 500 m se emplea como referencia; la generación de capas D8 requiere
+seleccionar y calcular una variante mejorada. El procedimiento sigue generando
+MDT, direcciones y red de drenaje, sin reutilizar la cuenca del Método Racional.
+
+En la barra de QGIS, **Abrir proyecto** sustituye el texto **Abrir cuenca**;
+se preservan las funciones y formatos de recuperación de proyectos.
+La curva hipsométrica mantiene la selección de todas las celdas por debajo de
+la cota elegida y el control de opacidad de 0 a 100 %. El gráfico longitudinal
+Qci-n versus abscisado conserva su código y fuente oficial. Ambos requieren
+prueba interactiva en QGIS Windows antes de dar por validado el comportamiento.
+
+## Vista previa de desarrollo 1.0.32
+
+La versión estable publicada continúa siendo 1.0.30. Se han integrado los seis
+iconos definitivos en Método Racional con el orden acordado: arriba Calcular Q
+vs. T (modelo 2), IC-5.2 Análisis Cuenca (modelo 3), Mejorar resolución MDT
+(modelo 1); abajo Guardar Cierre (modelo 3), Guardar Divisoria (modelo 2) y
+Guardar IC-5.2 (modelo 2). «Limpiar capas» permanece separado a la derecha.
+Los iconos correspondientes a Guardar Cierre y Divisoria también se usan en
+los diálogos secundarios; los cálculos y exportaciones no se han modificado.
+
+Al activar el complemento después de instalarlo, el TIFF
+`Po_Spain_CLC2000_100x100_30N_AdrLBallesteros.tif` y su auxiliar se copian a
+`HidroCAUMAX/ResolucionMejorada` dentro del perfil activo de QGIS. La copia
+idéntica solicitada, `Po_Spain_CLC2000_100x100_30N_AdrLBallesteros(1).tif`,
+se instala además bajo ese nombre en la misma carpeta del perfil. Los archivos
+existentes se conservan y ambas referencias quedan protegidas al limpiar capas.
+
+Se han comprobado la reapertura de P₀/Pd-T y la recuperación de áreas D8 de
+consultas antiguas. Se corrigen el guardado con cierres manuales, la coherencia
+de gráficos y perfiles entre resoluciones, y su incorporación al PDF.
 
 ## Ficha de identificación en QGIS (1.0.30)
 

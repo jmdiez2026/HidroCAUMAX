@@ -10,8 +10,8 @@ from qgis.PyQt.QtCore import Qt, QTimer, QSettings, QEvent, QSize
 from qgis.PyQt.QtGui import QColor, QFont, QFontMetrics, QIcon
 from qgis.PyQt.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QDialog, QDialogButtonBox,
-    QDoubleSpinBox, QSpinBox, QFileDialog, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QMessageBox,
-    QHeaderView, QLabel, QPlainTextEdit, QProgressBar, QPushButton, QTableWidget,
+    QComboBox, QDoubleSpinBox, QSpinBox, QFileDialog, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QMessageBox,
+    QHeaderView, QLabel, QPlainTextEdit, QProgressBar, QPushButton, QSlider, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QScrollArea, QSizePolicy, QWidget,
 )
 from qgis.core import (
@@ -153,6 +153,19 @@ class BasinDialog(QDialog):
         self._quantiles_loading = False
         self._basin_hydrology_controller = None
         self._basin_hydrology_loading = False
+        self._legacy_area_generation = 0
+        self._legacy_area_task = None
+        self._po_clip_generation = 0
+        self._po_clip_task = None
+        self._po_clip_path = None
+        self._po_clip_fingerprint = None
+        self._po_clip_source = None
+        self._pd_clip_generation = 0
+        self._pd_clip_task = None
+        self._pd_clip_path = None
+        self._pd_clip_fingerprint = None
+        self._pd_clip_period = None
+        self._pd_clip_source = None
         self._auto_hydrology_timer = QTimer(self)
         self._auto_hydrology_timer.setSingleShot(True)
         self._auto_hydrology_timer.timeout.connect(self._calculate_auto_basin_hydrology)
@@ -245,6 +258,11 @@ class BasinDialog(QDialog):
         # background. The active basin/closure is the only calculation input.
         self.basin_hydrology_widget.changed.connect(self._basin_hydrology_changed)
         self.basin_hydrology_widget.cancel_requested.connect(self._cancel_basin_hydrology)
+        self.basin_hydrology_widget.po_clip_requested.connect(self._clip_po_to_basin)
+        self.basin_hydrology_widget.po_export_requested.connect(self._export_po_clip)
+        self.basin_hydrology_widget.pd_clip_requested.connect(self._clip_pd_to_basin)
+        self.basin_hydrology_widget.pd_export_requested.connect(self._export_pd_clip)
+        self.basin_hydrology_widget.pd_period_changed.connect(self._pd_period_changed)
         layout.addWidget(self.basin_hydrology_widget)
         self.progress = QProgressBar(self)
         self.progress.setRange(0, 0)
@@ -257,8 +275,16 @@ class BasinDialog(QDialog):
         smoothing = QGroupBox('Suavizado divisoria', self)
         smoothing_layout = QVBoxLayout(smoothing)
         controls = QHBoxLayout()
-        self.original_check = QCheckBox('Original · contorno de celdas', smoothing)
+        self.original_check = QCheckBox('Contorno', smoothing)
         self.original_check.setChecked(True)
+        self.original_check.setToolTip('Mostrar la divisoria original y su relleno de celdas.')
+        self.transparency_label = QLabel('Transparencia', smoothing)
+        self.contour_transparency = QSlider(Qt.Horizontal, smoothing)
+        self.contour_transparency.setRange(0, 100)
+        self.contour_transparency.setValue(80)
+        self.contour_transparency.setFixedWidth(94)
+        self.contour_transparency.setToolTip('Transparencia del relleno de la cuenca: 80 %')
+        self.contour_transparency.valueChanged.connect(self._contour_transparency_changed)
         self.smooth_check = QCheckBox('Suavizada', smoothing)
         self.smoothing_degree = QSpinBox(smoothing)
         self.smoothing_degree.setRange(1, 45)
@@ -275,11 +301,11 @@ class BasinDialog(QDialog):
         self.export_button = QPushButton('Guardar Divisoria', smoothing)
         self.export_button.setToolTip(
             'Guardar los polígonos de la divisoria activa como SHP o GPKG.')
-        # User-selected SVG designs: crosshair + red outlet + green save (2);
-        # green watershed boundary + blue save (3). 16 px fits both buttons.
+        # Approved models: confirmed geographic outlet (3) and
+        # watershed outline with save emblem (2). 16 px fits both buttons.
         for button, icon_name in (
-                (self.export_closure_button, 'guardar_cierre_modelo2.svg'),
-                (self.export_button, 'guardar_divisoria_modelo3.svg')):
+                (self.export_closure_button, 'guardar_cierre_modelo3.svg'),
+                (self.export_button, 'guardar_divisoria_modelo2.svg')):
             button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / icon_name)))
             button.setIconSize(QSize(16, 16))
         for export_control in (self.export_closure_button, self.export_button):
@@ -293,7 +319,8 @@ class BasinDialog(QDialog):
         self.export_closure_button.clicked.connect(self._export_green_closure)
         self.export_button.clicked.connect(self._export)
         self._smoothing_controls = (
-            self.original_check, self.smooth_check, degree_label,
+            self.original_check, self.transparency_label, self.contour_transparency,
+            self.smooth_check, degree_label,
             self.smoothing_degree, self.export_closure_button, self.export_button)
         self._smoothing_controls_layout = controls
         controls.setSpacing(4)
@@ -415,10 +442,85 @@ class BasinDialog(QDialog):
         self.resolution_refresh_button.clicked.connect(self._refresh_resolutions)
         self.resolution_refresh_button.hide()
         layout.insertWidget(0, resolution_group)
-        layout.insertWidget(1, smoothing)
-        # Historical projects still carry drainage snapshots. Keep their state
-        # adapters, but the controls are now shown only in Método racional.
-        drainage_group = DrainageControls(self)
+        # The maximum-flow query already owns its verified outlet, native 500 m
+        # watershed and fine-resolution variants. Reuse that same controller for
+        # Esri-D8: never borrow the independent rational-method context.
+        self._d8_window = None
+        self.d8_open_button = None
+        self.d8_resolution_combo = None
+        self.d8_context_label = None
+        self.d8_cancel_button = None
+        if not is_rational_query(query):
+            access = QWidget(body)
+            access_layout = QHBoxLayout(access)
+            access_layout.setContentsMargins(0, 0, 0, 0)
+            access_layout.setSpacing(8)
+            self.d8_open_button = QPushButton('Mejorar resolución MDT', access)
+            self.d8_open_button.setObjectName('HidroCAUMAXMejorarResolucionCaudales')
+            self.d8_open_button.setIcon(QIcon(str(
+                Path(__file__).parent / 'assets' / 'mejorar_resolucion_mdt_modelo1.svg')))
+            self.d8_open_button.setIconSize(QSize(22, 22))
+            self.d8_open_button.setToolTip(
+                'Abrir Generación de capas D8 para esta cuenca, procedente de la '
+                'consulta de caudales máximos en la red violeta (>50 km²).')
+            access_layout.addWidget(self.d8_open_button, 0, Qt.AlignLeft)
+            access_layout.addStretch(1)
+            layout.insertWidget(1, access)
+            layout.insertWidget(2, smoothing)
+            self._d8_window = QDialog(self)
+            self._d8_window.setObjectName('HidroCAUMAXCaudalesD8Dialog')
+            self._d8_window.setWindowTitle(
+                'HidroCAUMAX · Generación de capas D8 · Caudales máximos')
+            self._d8_window.setModal(False)
+            self._d8_window.setWindowModality(Qt.NonModal)
+            self._d8_window.resize(760, 420)
+            d8_layout = QVBoxLayout(self._d8_window)
+            d8_description = QLabel(
+                'Esta generación utiliza exclusivamente la cuenca del punto '
+                'consultado en la red violeta de CAUMAX (>50 km²). '
+                'El MDT, las direcciones de flujo y la red D8 se calculan para '
+                'esa misma cuenca, sin cambiar las capas de cálculo del Método Racional.',
+                self._d8_window)
+            d8_description.setWordWrap(True)
+            d8_layout.addWidget(d8_description)
+            d8_row = QHBoxLayout()
+            d8_row.addWidget(QLabel('Resolución MDT', self._d8_window))
+            self.d8_resolution_combo = QComboBox(self._d8_window)
+            self.d8_resolution_combo.setObjectName('HidroCAUMAXCaudalesD8Resolucion')
+            self.d8_resolution_combo.setMinimumContentsLength(10)
+            self.d8_resolution_combo.setToolTip(
+                'Seleccionar la misma resolución MDT de esta consulta. '
+                'La cuenca se recalcula antes de habilitar Generar capas D8.')
+            d8_row.addWidget(self.d8_resolution_combo)
+            d8_outlet_button = QPushButton('Ajustar punto de cierre', self._d8_window)
+            d8_outlet_button.clicked.connect(self._open_outlet_selection)
+            d8_row.addWidget(d8_outlet_button)
+            self.d8_outlet_button = d8_outlet_button
+            d8_row.addStretch(1)
+            d8_layout.addLayout(d8_row)
+            self.d8_context_label = QLabel(self._d8_window)
+            self.d8_context_label.setWordWrap(True)
+            d8_layout.addWidget(self.d8_context_label)
+            drainage_group = DrainageControls(self._d8_window)
+            d8_layout.addWidget(drainage_group)
+            footer = QHBoxLayout()
+            self.d8_cancel_button = QPushButton('Cancelar cálculo D8', self._d8_window)
+            self.d8_cancel_button.clicked.connect(self._cancel_drainage)
+            self.d8_cancel_button.hide()
+            footer.addWidget(self.d8_cancel_button)
+            footer.addStretch(1)
+            close_d8 = QPushButton('Cerrar', self._d8_window)
+            close_d8.clicked.connect(self._d8_window.hide)
+            footer.addWidget(close_d8)
+            d8_layout.addLayout(footer)
+            self.d8_open_button.clicked.connect(self._open_maximum_flow_d8)
+            self.d8_resolution_combo.currentIndexChanged.connect(
+                self._select_d8_resolution)
+        else:
+            layout.insertWidget(1, smoothing)
+            # The rational-method panel already provides D8 tools independently.
+            drainage_group = DrainageControls(self)
+            drainage_group.hide()
         self.drainage_group = drainage_group
         for name in ('drainage_prepare_button','drainage_threshold','drainage_auto',
                      'drainage_visible','dem_export_button','directions_export_button',
@@ -430,7 +532,6 @@ class BasinDialog(QDialog):
         drainage_group.automatic_changed.connect(self._drainage_auto_changed)
         drainage_group.visibility_changed.connect(self._drainage_visibility_changed)
         drainage_group.export_requested.connect(self._export_hydrology)
-        drainage_group.hide()
         self._refresh_drainage_controls()
         reports = QGroupBox('Informe', self)
         reports.setSizePolicy(QSizePolicy.Preferred,QSizePolicy.Fixed)
@@ -662,9 +763,7 @@ class BasinDialog(QDialog):
 
     def _fit_smoothing_controls(self):
         """Fit both export buttons without truncating them on narrow dialogs."""
-        # The full source label is restored as space becomes available. At
-        # narrow widths the same meaning stays in its tooltip.
-        self.original_check.setText('Original · contorno de celdas')
+        self.original_check.setText('Contorno')
         self.original_check.setToolTip('Divisoria original · contorno de celdas')
         group = self.export_button.parentWidget()
         margins = (self.body_scroll.widget().layout().contentsMargins(),
@@ -683,9 +782,10 @@ class BasinDialog(QDialog):
             if needed <= available:
                 break
             if points <= minimum:
-                # The long label, not a save button, may be abbreviated:
-                # leave both "Guardar Cierre" and "Guardar Divisoria" intact.
-                self.original_check.setText('Original')
+                # Shrink only the slider if the panel is narrow. Labels remain
+                # intact, including Guardar Cierre and Guardar Divisoria.
+                remaining = max(40, self.contour_transparency.width() - max(0, needed - available))
+                self.contour_transparency.setFixedWidth(remaining)
                 break
             points = max(minimum,points-.25)
         # Keep the existing type size. Measure the unmodified compact QGIS
@@ -707,7 +807,7 @@ class BasinDialog(QDialog):
                 button.setFixedHeight(requested)
 
     def _fit_drainage_controls(self):
-        # The visible, full-width instance now belongs to Método racional.
+        # Native maximum-flow controls are fitted in their modeless D8 window.
         if not self.drainage_group.isHidden():
             self.drainage_group.fit_to_width()
 
@@ -885,6 +985,9 @@ class BasinDialog(QDialog):
         self._auto_hydrology_timer.start(0)
 
     def _display_analysis(self, quantile_snapshot=None):
+        self._cancel_legacy_area_recovery()
+        self._invalidate_po_clip()
+        self._invalidate_pd_clip()
         self._interpretations_valid = True
         key = f'{min(self.analysis.cell_width, self.analysis.cell_height):g}'
         visible = self._grid_visibility_by_resolution.get(key, key in ('500', '25'))
@@ -1053,18 +1156,355 @@ class BasinDialog(QDialog):
         drainage_busy = bool(self._drainage_timer.isActive()
             or (self._drainage_controller and self._drainage_controller.busy))
         available = self.analysis is not None and not self._resolution_pending and self._surface_valid
+        recovering_legacy_areas = self._legacy_area_task is not None
         self.basin_hydrology_widget.set_busy(busy)
         if not busy:
             self.basin_hydrology_widget.setEnabled(available and not self._saving_project and not drainage_busy)
         else:
             self.basin_hydrology_widget.setEnabled(True)
-        self.report_button.setEnabled(available and not busy and not drainage_busy and not self._saving_project)
+        self.report_button.setEnabled(available and not busy and not drainage_busy
+            and not self._saving_project and not recovering_legacy_areas)
         self.save_project_button.setEnabled(available and not busy and not drainage_busy
-            and not self._saving_project and not self._resolution_discovering)
+            and not self._saving_project and not self._resolution_discovering
+            and not recovering_legacy_areas)
         self.resolution_refresh_button.setEnabled(not busy and not self._saving_project and not self._resolution_pending)
         self._set_export_enabled(available and self._smoothing_ready and not busy and not self._saving_project)
         self._refresh_drainage_controls()
         self._refresh_outlet_button()
+
+    def _cancel_legacy_area_recovery(self):
+        """Cancel out-of-date D8 area reconstruction when the basin changes."""
+        self._legacy_area_generation += 1
+        task, self._legacy_area_task = self._legacy_area_task, None
+        if task is not None:
+            task.cancel()
+
+    def _start_legacy_area_recovery(self):
+        """Recover real D8 upstream areas from original rasters when needed.
+
+        For historic consultations without these data, only official original
+        D8 and MDT files are accepted. Missing files leave saved Qci intact.
+        """
+        from .course_flow_profile import main_course_areas
+        from .legacy_course_areas import LegacyD8AreaTask
+        if (self._disposed or self.analysis is None or self._surface_pending
+                or self._resolution_pending or is_rational_query(self.query)
+                or not self.analysis.main_course_wkb or main_course_areas(self.analysis)):
+            return
+        if self._legacy_area_task is not None:
+            return
+        direction = str(getattr(self.query, 'directions_path', '') or '').split('|', 1)[0]
+        dem = str(getattr(self.query, 'dem_path', '') or '').split('|', 1)[0]
+        if not Path(direction).is_file() or not Path(dem).is_file():
+            profile = self.quantiles_widget.course_profile
+            profile._area_note = ('La aportación específica requiere las capas '
+                                  'D8 y MDT originales para esta consulta antigua.')
+            if profile._rows:
+                profile._update_coverage()
+            return
+        task = LegacyD8AreaTask(
+            self._legacy_area_generation, self.analysis, direction, dem,
+            self._legacy_area_finished)
+        self._legacy_area_task = task
+        self._refresh_basin_hydrology_controls()
+        QgsApplication.taskManager().addTask(task)
+
+    def _legacy_area_finished(self, task, success):
+        """Publish only areas matching the unchanged active native D8 course."""
+        if (self._disposed or task is not self._legacy_area_task
+                or task.generation != self._legacy_area_generation
+                or task.analysis is not self.analysis):
+            return
+        self._legacy_area_task = None
+        profile = self.quantiles_widget.course_profile
+        if not success:
+            profile._area_note = (
+                'Aportación específica no calculada: ' +
+                (task.error or 'recálculo D8 cancelado.'))
+            if profile._rows:
+                profile._update_coverage()
+            self._refresh_basin_hydrology_controls()
+            return
+        from .course_flow_profile import course_centres, main_course_areas
+        from types import SimpleNamespace
+        # The worker has verified every native D8 centre. Preserve all old
+        # morphometry, Qci rasters/samples and saved statistics byte-for-byte.
+        diagnostics = dict(self.analysis.diagnostics)
+        diagnostics['main_course_areas_b64'] = task.result
+        proposed = SimpleNamespace(diagnostics=diagnostics)
+        if len(main_course_areas(proposed)) != len(
+                course_centres(self.analysis.main_course_wkb, self.analysis.crs_wkt)):
+            profile._area_note = 'Las áreas D8 recuperadas no coinciden con el curso.'
+            if profile._rows:
+                profile._update_coverage()
+            self._refresh_basin_hydrology_controls()
+            return
+        self.analysis = replace(self.analysis, diagnostics=diagnostics)
+        profile.set_upstream_areas(
+            self.analysis, note='Áreas D8 originales recuperadas de la consulta antigua.')
+        if self._resolution_controller is not None:
+            key = self._active_resolution_key
+            if key in self._resolution_controller.variants:
+                self._resolution_controller.variants[key]['analysis'] = self.analysis
+        self._cache_variant_state()
+        self._refresh_basin_hydrology_controls()
+
+    def _invalidate_po_clip(self):
+        """A new basin invalidates the previously computed P₀ crop."""
+        self._po_clip_generation += 1
+        task, self._po_clip_task = self._po_clip_task, None
+        if task is not None:
+            task.cancel()
+        self._po_clip_path = None
+        self._po_clip_fingerprint = None
+        self._po_clip_source = None
+        if hasattr(self, 'basin_hydrology_widget'):
+            self.basin_hydrology_widget.set_clip_export_available(False)
+
+    def _clip_po_to_basin(self):
+        """Compute the P₀ raster crop in a QGIS worker, publish on GUI thread."""
+        if (self._disposed or self.analysis is None or self._resolution_pending
+                or self._saving_project or self._basin_hydrology_busy()
+                or not self._surface_valid):
+            return
+        from .basin_hydrology import basin_fingerprint
+        from .po_clip import PoClipTask
+        from uuid import uuid4
+        state = self.basin_hydrology_widget.snapshot() or {}
+        p0 = state.get('p0_result') or {}
+        source = str(p0.get('source_path') or '').split('|', 1)[0]
+        if not source or not Path(source).is_file():
+            QMessageBox.warning(
+                self, 'Recorte capa Po',
+                'El ráster P₀ de esta consulta no está disponible en disco.')
+            return
+        try:
+            self._invalidate_po_clip()
+            folder = Path(QgsApplication.qgisSettingsDirPath()) / 'HidroCAUMAX' / 'PoRecortes'
+            folder.mkdir(parents=True, exist_ok=True)
+            path = folder / ('Po_Cuenca_' + uuid4().hex + '.tif')
+            fingerprint = basin_fingerprint(self.analysis)
+            task = PoClipTask(self._po_clip_generation, source,
+                              self.analysis.geometry_wkb, self.analysis.crs_wkt,
+                              path, self._po_clip_finished)
+            self._po_clip_task = task
+            self._po_clip_fingerprint = fingerprint
+            self.basin_hydrology_widget.po_clip_button.setEnabled(False)
+            self.basin_hydrology_widget.set_clip_export_available(False)
+            self.basin_hydrology_widget.po_clip_button.setToolTip(
+                'Recortando P₀ a la divisoria activa…')
+            QgsApplication.taskManager().addTask(task)
+        except (OSError, ValueError, RuntimeError) as error:
+            QMessageBox.warning(self, 'Recorte capa Po', str(error))
+
+    def _po_clip_finished(self, task, success):
+        """Accept only the latest valid basin crop and keep its QGIS layer."""
+        from .basin_hydrology import basin_fingerprint
+        stale = (self._disposed or task is not self._po_clip_task
+                 or task.generation != self._po_clip_generation
+                 or self.analysis is None
+                 or basin_fingerprint(self.analysis) != self._po_clip_fingerprint)
+        if stale:
+            task.path.unlink(missing_ok=True)
+            return
+        self._po_clip_task = None
+        self.basin_hydrology_widget.po_clip_button.setToolTip(
+            'Recortar el ráster P₀ oficial utilizando la divisoria activa.')
+        self.basin_hydrology_widget._refresh_po_actions()
+        if not success:
+            task.path.unlink(missing_ok=True)
+            QMessageBox.warning(
+                self, 'Recorte capa Po',
+                task.error or 'No se pudo completar el recorte P₀.')
+            return
+        try:
+            from .po_clip import publish_clipped_raster
+            publish_clipped_raster(task.result, kind='po')
+            self._po_clip_path = Path(task.result)
+            self._po_clip_source = task.source
+            self.basin_hydrology_widget.set_clip_export_available(True)
+            self.iface.messageBar().pushMessage(
+                'HidroCAUMAX', 'Recorte de P₀ visible en QGIS: ' + str(task.result),
+                level=Qgis.Info, duration=8)
+        except (ValueError, RuntimeError, OSError) as error:
+            self._po_clip_path = None
+            self.basin_hydrology_widget.set_clip_export_available(False)
+            QMessageBox.warning(self, 'Recorte capa Po', str(error))
+
+    def _export_po_clip(self):
+        from .po_clip import EXPORT_FILENAME, export_po_clip
+        from .improved_storage import generated_layers_directory
+        path = self._po_clip_path
+        if (self._disposed or path is None or not path.is_file()
+                or self.analysis is None):
+            QMessageBox.warning(
+                self, 'Exportar capa Po',
+                'Primero genera el recorte de P₀ correspondiente a la cuenca activa.')
+            return
+        try:
+            suggested = generated_layers_directory() / EXPORT_FILENAME
+        except OSError as error:
+            QMessageBox.warning(self, 'Exportar capa Po', str(error))
+            return
+        destination, _ = QFileDialog.getSaveFileName(
+            self, 'Exportar Umbral Po de la Cuenca', str(suggested),
+            'GeoTIFF (*.tif)')
+        if not destination:
+            return
+        if not Path(destination).suffix:
+            destination += '.tif'
+        try:
+            target = export_po_clip(path, destination)
+            # Once the user exports a permanent TIFF, save that stable path
+            # in the consultation rather than the temporary crop directory.
+            self._po_clip_path = Path(target)
+            self.iface.messageBar().pushMessage(
+                'HidroCAUMAX', 'Umbral Po exportado: ' + str(target),
+                level=Qgis.Info, duration=8)
+        except (OSError, ValueError, RuntimeError) as error:
+            QMessageBox.warning(self, 'Exportar capa Po', str(error))
+
+    def _invalidate_pd_clip(self):
+        """Drop stale Pd clipping output when basin/source/period changes."""
+        self._pd_clip_generation += 1
+        task, self._pd_clip_task = self._pd_clip_task, None
+        if task is not None:
+            task.cancel()
+        self._pd_clip_path = None
+        self._pd_clip_fingerprint = None
+        self._pd_clip_period = None
+        self._pd_clip_source = None
+        if hasattr(self, 'basin_hydrology_widget'):
+            self.basin_hydrology_widget.set_pd_clipping(False)
+            self.basin_hydrology_widget.set_pd_clip_export_available(False)
+
+    def _pd_period_changed(self, period):
+        """Selecting another official CEDEX raster invalidates its old export."""
+        self._invalidate_pd_clip()
+
+    def _clip_pd_to_basin(self, period):
+        """Crop the selected real CEDEX Pd-T raster to the active geometry."""
+        if (self._disposed or self.analysis is None or self._resolution_pending
+                or self._saving_project or self._basin_hydrology_busy()
+                or not self._surface_valid):
+            return
+        from .basin_hydrology import basin_fingerprint
+        from .flow_quantiles import PERIODS
+        from .po_clip import PoClipTask
+        from uuid import uuid4
+
+        period = int(period)
+        if period not in PERIODS:
+            QMessageBox.warning(self, 'Recorte capa Pd-T CEDEX',
+                                'El período de retorno seleccionado no es oficial.')
+            return
+        state = self.basin_hydrology_widget.snapshot() or {}
+        result = (state.get('rainfall_results') or {}).get(str(period)) or {}
+        source = str(result.get('source_path') or '').split('|', 1)[0]
+        if (result.get('status') not in ('ok', 'partial')
+                or not source or not Path(source).is_file()):
+            QMessageBox.warning(self, 'Recorte capa Pd-T CEDEX',
+                f'No se encuentra una capa CEDEX válida para T={period} años.')
+            return
+        try:
+            self._invalidate_pd_clip()
+            folder = Path(QgsApplication.qgisSettingsDirPath()) / 'HidroCAUMAX' / 'PdRecortes'
+            folder.mkdir(parents=True, exist_ok=True)
+            destination = folder / f'Pd_T{period}_Cuenca_{uuid4().hex}.tif'
+            fingerprint = basin_fingerprint(self.analysis)
+            task = PoClipTask(
+                self._pd_clip_generation, source, self.analysis.geometry_wkb,
+                self.analysis.crs_wkt, destination, self._pd_clip_finished, kind='pd')
+            task.selected_period = period
+            self._pd_clip_task = task
+            self._pd_clip_fingerprint = fingerprint
+            self._pd_clip_period = period
+            self._pd_clip_source = source
+            self.basin_hydrology_widget.set_pd_clipping(True)
+            self.basin_hydrology_widget.set_pd_clip_export_available(False)
+            QgsApplication.taskManager().addTask(task)
+        except (OSError, ValueError, RuntimeError) as error:
+            self._invalidate_pd_clip()
+            QMessageBox.warning(self, 'Recorte capa Pd-T CEDEX', str(error))
+
+    def _pd_clip_finished(self, task, success):
+        """Only show the requested period with the correct basin fingerprint."""
+        from .basin_hydrology import basin_fingerprint
+        state = self.basin_hydrology_widget.snapshot() or {}
+        period = getattr(task, 'selected_period', None)
+        current = (state.get('rainfall_results') or {}).get(str(period)) or {}
+        stale = (self._disposed or task is not self._pd_clip_task
+                 or task.generation != self._pd_clip_generation
+                 or self.analysis is None
+                 or period != self._pd_clip_period
+                 or period != self.basin_hydrology_widget.selected_pd_period()
+                 or (self.analysis is not None and
+                     basin_fingerprint(self.analysis) != self._pd_clip_fingerprint)
+                 or str(current.get('source_path') or '').split('|', 1)[0]
+                    != self._pd_clip_source)
+        if stale:
+            task.path.unlink(missing_ok=True)
+            return
+        self._pd_clip_task = None
+        self.basin_hydrology_widget.set_pd_clipping(False)
+        if not success:
+            task.path.unlink(missing_ok=True)
+            QMessageBox.warning(self, 'Recorte capa Pd-T CEDEX',
+                task.error or 'No se pudo completar el recorte Pd-T.')
+            return
+        try:
+            from .po_clip import publish_clipped_raster
+            publish_clipped_raster(task.result, kind='pd', period=period)
+            self._pd_clip_path = Path(task.result)
+            self.basin_hydrology_widget.set_pd_clip_export_available(True, period)
+            self.iface.messageBar().pushMessage(
+                'HidroCAUMAX',
+                f'Pd-T CEDEX T={period} años: ráster recortado y visible en QGIS.',
+                level=Qgis.Info, duration=8)
+        except (ValueError, RuntimeError, OSError) as error:
+            self._pd_clip_path = None
+            self.basin_hydrology_widget.set_pd_clip_export_available(False)
+            QMessageBox.warning(self, 'Recorte capa Pd-T CEDEX', str(error))
+
+    def _export_pd_clip(self):
+        """Export the generated selected CEDEX raster as a GeoTIFF."""
+        from .basin_hydrology import basin_fingerprint
+        from .po_clip import PD_EXPORT_FILENAME, export_pd_clip
+        from .improved_storage import generated_layers_directory
+        period = self.basin_hydrology_widget.selected_pd_period()
+        state = self.basin_hydrology_widget.snapshot() or {}
+        current = (state.get('rainfall_results') or {}).get(str(period)) or {}
+        path = self._pd_clip_path
+        if (self._disposed or path is None or not path.is_file()
+                or self.analysis is None or self._pd_clip_period != period
+                or basin_fingerprint(self.analysis) != self._pd_clip_fingerprint
+                or str(current.get('source_path') or '').split('|', 1)[0]
+                   != self._pd_clip_source):
+            QMessageBox.warning(
+                self, 'Exportar capa Pd-T CEDEX',
+                'Primero recorta la capa Pd-T del período seleccionado.')
+            return
+        try:
+            suggested = generated_layers_directory() / PD_EXPORT_FILENAME
+        except OSError as error:
+            QMessageBox.warning(self, 'Exportar capa Pd-T CEDEX', str(error))
+            return
+        destination, _ = QFileDialog.getSaveFileName(
+            self, f'Exportar Pd-T CEDEX T={period} años', str(suggested),
+            'GeoTIFF (*.tif)')
+        if not destination:
+            return
+        if not Path(destination).suffix:
+            destination += '.tif'
+        try:
+            saved = export_pd_clip(path, destination)
+            self._pd_clip_path = Path(saved)
+            self.iface.messageBar().pushMessage(
+                'HidroCAUMAX',
+                f'Pd-T CEDEX T={period} exportado: {saved}',
+                level=Qgis.Info, duration=8)
+        except (OSError, ValueError, RuntimeError) as error:
+            QMessageBox.warning(self, 'Exportar capa Pd-T CEDEX', str(error))
 
     def _basin_hydrology_status(self, text, progress):
         if not self._disposed:
@@ -1132,9 +1572,83 @@ class BasinDialog(QDialog):
             from .course_layers import retire_other_course_groups
             retire_other_course_groups(iface=self.iface)
 
+    def _open_maximum_flow_d8(self, *args):
+        """Show D8 controls for THIS native maximum-flow watershed only."""
+        if self._disposed or self._d8_window is None:
+            return
+        self._sync_d8_resolution_options()
+        self._refresh_drainage_controls()
+        self._d8_window.show()
+        self._d8_window.raise_()
+        self._d8_window.activateWindow()
+        QTimer.singleShot(0, self.drainage_group.fit_to_width)
+
+    def _sync_d8_resolution_options(self):
+        """Mirror native basin resolutions without creating another controller."""
+        combo = self.d8_resolution_combo
+        controller = self._resolution_controller
+        if combo is None:
+            return
+        options = controller.options if controller is not None else ()
+        combo.blockSignals(True)
+        try:
+            combo.clear()
+            for option in options:
+                key = str(option['key'])
+                combo.addItem(_compact_resolution(option['resolution']), key)
+                idx = combo.count() - 1
+                combo.setItemData(idx, option.get('status', ''), Qt.ToolTipRole)
+                # Refuse a resolution without verified DEM availability.
+                combo.model().item(idx).setEnabled(bool(option.get('available')))
+            current_key = (controller.requested_key if self._resolution_pending
+                and controller is not None and controller.requested_key is not None
+                else self._active_resolution_key)
+            index = combo.findData(current_key)
+            if index >= 0:
+                combo.setCurrentIndex(index)
+        finally:
+            combo.blockSignals(False)
+        combo.setEnabled(bool(controller and not controller.busy
+            and not self._saving_project and not self._resolution_pending))
+
+    def _select_d8_resolution(self, index):
+        """Apply the user's choice through the existing native basin selector."""
+        combo = self.d8_resolution_combo
+        if (combo is None or index < 0 or self._disposed
+                or self._saving_project or self._resolution_pending):
+            return
+        key = combo.itemData(index)
+        if key is not None and key in self.resolution_checkboxes:
+            choice = self.resolution_checkboxes[key]
+            if choice.isEnabled():
+                # QButtonGroup remains the source of truth for both displays.
+                choice.setChecked(True)
+                self._select_resolution(key)
+
+    def _refresh_maximum_flow_d8_context(self):
+        if self.d8_context_label is None:
+            return
+        analysis = self.analysis
+        if analysis is None:
+            self.d8_context_label.setText('Esperando la delimitación de la cuenca CAUMAX.')
+        else:
+            self.d8_context_label.setText(
+                f'Cuenca de la consulta de caudales máximos: '
+                f'{analysis.area_m2 / 1e6:.3f} km² · '
+                f'punto X={self.query.x:.2f}; Y={self.query.y:.2f} · '
+                f'MDT activo: {_compact_resolution(analysis.cell_width, analysis.cell_height)}. '
+                'La red D8 se obtiene de esta cuenca, no de Método Racional.')
+        if self.d8_cancel_button is not None:
+            self.d8_cancel_button.setVisible(bool(
+                self._drainage_controller and self._drainage_controller.busy))
+        if hasattr(self, 'd8_outlet_button'):
+            self.d8_outlet_button.setEnabled(bool(
+                self.outlet_adjust_button.isEnabled()))
+
     def _refresh_drainage_controls(self):
         if not hasattr(self,'drainage_prepare_button'):
             return
+        self._refresh_maximum_flow_d8_context()
         self._normalise_drainage_encoding()
         analysis = self.analysis
         busy = bool(self._drainage_controller and self._drainage_controller.busy)
@@ -1397,6 +1911,7 @@ class BasinDialog(QDialog):
             self.resolution_checkboxes[key] = box
         self._layout_resolution_options()
         self._refresh_outlet_button()
+        self._sync_d8_resolution_options()
 
     def _layout_resolution_options(self):
         """Use one row when possible and wrap whole labels without clipping."""
@@ -1645,6 +2160,8 @@ class BasinDialog(QDialog):
         self.resolution_progress.show()
         self.resolution_refresh_button.setEnabled(False)
         self._resolution_controller.select(key)
+        self._sync_d8_resolution_options()
+        self._refresh_drainage_controls()
 
     def _resolution_result(self, key, analysis, query):
         if self._disposed:
@@ -1790,6 +2307,7 @@ class BasinDialog(QDialog):
             return
         if self.analysis is None:
             return
+        self._cancel_legacy_area_recovery()
         self._clear_interpretations()
         if self._base_geometry_wkb is None:
             self._base_geometry_wkb = bytes(self.analysis.geometry_wkb)
@@ -1967,6 +2485,24 @@ class BasinDialog(QDialog):
         self.resolution_progress.hide()
         self._resume_outlet_selection()
 
+    def _contour_transparency_changed(self, value):
+        """Adjust only map overlay opacity; never recalculate the watershed."""
+        self.contour_transparency.setToolTip(
+            f'Transparencia del relleno de la cuenca: {value} %')
+        if self._disposed or self._smoothing_loading:
+            return
+        overlay = getattr(self, '_rubber', None)
+        if overlay is not None:
+            try:
+                overlay.setFillColor(QColor(255, 35, 35, round(255 * (100 - value) / 100)))
+                self.iface.mapCanvas().viewport().update()
+            except RuntimeError:
+                pass
+        self._map_data = {}
+        self._restored = False
+        if self.analysis is not None:
+            self._cache_variant_state()
+
     def _grid_visibility_changed(self, checked):
         if self._smoothing_loading or self._disposed or self.analysis is None:
             return
@@ -2020,9 +2556,89 @@ class BasinDialog(QDialog):
             lines.append('Cálculos sobre la divisoria original. Cambiar el grado recalcula automáticamente toda la cuenca.')
         self.smoothing_status.setText('\n'.join(lines))
 
+    def _snapshot_hydrology_clips(self):
+        """Only persist clips still tied to the active geometry and sources."""
+        if self.analysis is None:
+            return None
+        from .basin_hydrology import basin_fingerprint
+        fingerprint = basin_fingerprint(self.analysis)
+        hydrology = self.basin_hydrology_widget.snapshot() or {}
+        saved = {'po': None, 'pd': None}
+        p0 = hydrology.get('p0_result') or {}
+        source = str(p0.get('source_path') or '').split('|', 1)[0]
+        if (self._po_clip_path is not None and self._po_clip_path.is_file()
+                and self._po_clip_fingerprint == fingerprint
+                and self._po_clip_source and source == self._po_clip_source
+                and p0.get('status') in ('ok', 'partial')):
+            saved['po'] = dict(path=str(self._po_clip_path.absolute()),
+                               source_path=source, basin_fingerprint=fingerprint)
+        period = self._pd_clip_period
+        rain = ((hydrology.get('rainfall_results') or {}).get(str(period)) or {})
+        source = str(rain.get('source_path') or '').split('|', 1)[0]
+        if (self._pd_clip_path is not None and self._pd_clip_path.is_file()
+                and self._pd_clip_fingerprint == fingerprint
+                and period in (2, 5, 10, 25, 100, 500)
+                and self._pd_clip_source and source == self._pd_clip_source
+                and rain.get('status') in ('ok', 'partial')):
+            saved['pd'] = dict(path=str(self._pd_clip_path.absolute()),
+                               source_path=source, basin_fingerprint=fingerprint,
+                               period=int(period))
+        return saved if any(saved.values()) else None
+
+    def _restore_hydrology_clips(self, state):
+        """Restore existing hydrology TIFFs as visible layers, without recomputing.
+
+        An absent, moved or replaced file is reported but never stops opening
+        the rest of the portable consultation.
+        """
+        clips = state.get('hydrology_clips')
+        if not clips or self.analysis is None or self._disposed:
+            return
+        from .basin_hydrology import basin_fingerprint
+        from .po_clip import inspect_clipped_raster, publish_clipped_raster
+
+        fingerprint = basin_fingerprint(self.analysis)
+        issues = []
+        for kind in ('po', 'pd'):
+            record = clips.get(kind)
+            if record is None:
+                continue
+            try:
+                path = inspect_clipped_raster(
+                    record['path'], kind, record['source_path'],
+                    fingerprint=fingerprint)
+                period = record.get('period') if kind == 'pd' else None
+                if kind == 'pd' and period != self.basin_hydrology_widget.selected_pd_period():
+                    raise ValueError('El período seleccionado no coincide con el recorte Pd-T.')
+                publish_clipped_raster(path, kind=kind, period=period,
+                                       register_generated=False)
+                if kind == 'po':
+                    self._po_clip_path = path
+                    self._po_clip_source = record['source_path']
+                    self._po_clip_fingerprint = fingerprint
+                    self.basin_hydrology_widget.set_clip_export_available(True)
+                else:
+                    self._pd_clip_path = path
+                    self._pd_clip_source = record['source_path']
+                    self._pd_clip_fingerprint = fingerprint
+                    self._pd_clip_period = period
+                    self.basin_hydrology_widget.set_pd_clip_export_available(True, period)
+            except (ValueError, RuntimeError, OSError) as error:
+                issues.append(('P₀' if kind == 'po' else 'Pd-T CEDEX') +
+                              ': ' + str(error))
+        if issues:
+            try:
+                self.iface.messageBar().pushMessage(
+                    'HidroCAUMAX', 'No se han recuperado algunos recortes: ' +
+                    '; '.join(issues), level=Qgis.Warning, duration=12)
+            except (RuntimeError, AttributeError):
+                self.status.setText(
+                    self.status.text() + '\nRecortes no recuperados: ' + '; '.join(issues))
+
     def get_smoothing_state(self):
         self._normalise_drainage_encoding()
         state = dict(original_checked=self.original_check.isChecked(), smooth_checked=self.smooth_check.isChecked(),
+                    contour_transparency=self.contour_transparency.value(),
                     degree=self.smoothing_degree.value(),
                     base_geometry_wkb=bytes(self._base_geometry_wkb or self.analysis.geometry_wkb),
                     cell_grid_visible=self.cell_grid_check.isChecked(),
@@ -2031,9 +2647,20 @@ class BasinDialog(QDialog):
                     course_visibility=self._course_layers.visibility() if self._course_layers else {'main':True,'central':False},
                     resolution_metadata=self._resolution_metadata(), **self._map_data)
         state['hypsometric_dimensionless'] = self.hypsometry_widget.is_dimensionless()
+        hypso_selection = self.hypsometry_widget.selection_state()
+        state['hypsometric_selected_index'] = hypso_selection['selected_index']
+        state['hypsometric_opacity'] = hypso_selection['opacity']
+        state['pd_clip_period'] = self.basin_hydrology_widget.selected_pd_period()
+        clips = self._snapshot_hydrology_clips()
+        if clips is not None:
+            state['hydrology_clips'] = clips
         quantiles = self.quantiles_widget.snapshot()
         if quantiles is not None:
             state['flow_quantiles'] = deepcopy(quantiles)
+        if not is_rational_query(self.query):
+            profile = self.quantiles_widget.course_profile.snapshot()
+            if profile is not None:
+                state['course_flow_profile'] = profile
         if self.analysis is not None:
             hydrology = self.basin_hydrology_widget.snapshot()
             if hydrology is not None:
@@ -2097,7 +2724,8 @@ class BasinDialog(QDialog):
             if 'original' in self.preview_geometries:
                 self._rubber = register_overlay(canvas, QgsRubberBand(canvas, QgsWkbTypes.PolygonGeometry))
                 self._rubber.setColor(QColor(190, 0, 0, 220))
-                self._rubber.setFillColor(QColor(255, 35, 35, 51))
+                self._rubber.setFillColor(QColor(
+                    255, 35, 35, round(255 * (100 - self.contour_transparency.value()) / 100)))
                 self._rubber.setWidth(2)
                 self._rubber.setToGeometry(polygon, None)
             if self.cell_grid_check.isChecked() and self.analysis.grid_wkb:
@@ -2170,12 +2798,14 @@ class BasinDialog(QDialog):
                 or self._resolution_pending or not self._surface_valid
                 or self._basin_hydrology_busy() or self._saving_project):
             return
-        from .closure_layers import export_green_course_closure
-        from .improved_storage import export_directory
+        from .closure_layers import export_green_course_closure, suggested_course_closure_path
         analysis = self.analysis
-        suggested = export_directory() / (
-            f'Cierre_CursoPrincipal_X{round(analysis.outlet_x)}_'
-            f'Y{round(analysis.outlet_y)}.shp')
+        try:
+            suggested = suggested_course_closure_path(analysis)
+        except OSError as error:
+            QMessageBox.critical(self, 'Guardar Cierre',
+                                 'No se pudo crear Capas_Generadas: ' + str(error))
+            return
         destination, _ = QFileDialog.getSaveFileName(
             self, 'Exportar Cierre · cruz azul',
             str(suggested), 'Shapefile (*.shp)',
@@ -2206,6 +2836,10 @@ class BasinDialog(QDialog):
 
     def _state_for_output(self):
         self._close_outlet_selection()
+        if self._legacy_area_task is not None:
+            raise ValueError(
+                'Espera a que termine la recuperación de las áreas D8 de la consulta '
+                'antigua para guardar sus resultados completos.')
         if not self._surface_valid:
             raise ValueError('Espera al recálculo completo de la divisoria activa. ' + self._smoothing_error)
         if self._basin_hydrology_busy():
@@ -2235,16 +2869,27 @@ class BasinDialog(QDialog):
             current = self.get_smoothing_state()
             if (self.analysis is not analysis or self.query is not query
                     or any(current[key] != snapshot[key] for key in
-                           ('original_checked','smooth_checked','degree','geometry_wkb','course_visibility','resolution_metadata','cell_grid_visible'))
+                           ('original_checked','smooth_checked','degree','geometry_wkb','course_visibility','resolution_metadata','cell_grid_visible','contour_transparency'))
                     or current.get('drainage_state') != snapshot.get('drainage_state')
-                    or current.get('hypsometric_dimensionless') != snapshot.get('hypsometric_dimensionless')):
+                    or current.get('hypsometric_dimensionless') != snapshot.get('hypsometric_dimensionless')
+                    or current.get('hypsometric_selected_index') != snapshot.get('hypsometric_selected_index')
+                    or current.get('hypsometric_opacity') != snapshot.get('hypsometric_opacity')):
                 raise ValueError('La consulta ha cambiado durante la captura. Vuelve a generar el informe o guardar el proyecto.')
             if current.get('flow_quantiles') != snapshot.get('flow_quantiles'):
                 raise ValueError('La consulta ha cambiado durante la captura. Vuelve a generar el informe o guardar el proyecto.')
             if current.get('basin_hydrology') != snapshot.get('basin_hydrology'):
                 raise ValueError('La precipitación o el P₀ han cambiado durante la captura. Vuelve a guardar.')
             self._map_data = captured
-        return self.get_smoothing_state()
+        # Save every currently available graph, including the longitudinal
+        # Qci profile not previously included in exported consultation PDFs.
+        from .report_charts import capture_available_charts
+        state = self.get_smoothing_state()
+        state['chart_snapshots'] = capture_available_charts(self)
+        course = self.quantiles_widget.course_profile
+        profile = course.snapshot() if not is_rational_query(self.query) else None
+        if profile is not None:
+            state['course_flow_profile'] = profile
+        return state
 
     def save_project(self, destination):
         from .session_store import save_session
@@ -2259,6 +2904,14 @@ class BasinDialog(QDialog):
         if missing:
             raise ValueError('Aún faltan resoluciones por calcular. Pulsa Guardar proyecto para preparar el conjunto completo.')
         resolution_state = self._resolution_bundle()
+        # Output-only graph captures must accompany the identical active
+        # variant; retain strict validation of all other saved state.
+        active_state = resolution_state['variants'][self._active_resolution_key]['smoothing_state']
+        for name in ('chart_snapshots', 'course_flow_profile'):
+            if name in state:
+                active_state[name] = deepcopy(state[name])
+            else:
+                active_state.pop(name, None)
         return save_session(destination, self.analysis, self.query, state, resolution_state=resolution_state)
 
     def _new_resolution_state(self, key, analysis):
@@ -2282,10 +2935,13 @@ class BasinDialog(QDialog):
                 delta_area_pct=100*(geometry.area()/analysis.area_m2-1),
                 delta_perimeter_pct=100*(geometry.length()/analysis.perimeter_m-1))
         return dict(original_checked=self.original_check.isChecked(),smooth_checked=self.smooth_check.isChecked(),
-            degree=degree,base_geometry_wkb=bytes(analysis.geometry_wkb),
+            contour_transparency=self.contour_transparency.value(),degree=degree,base_geometry_wkb=bytes(analysis.geometry_wkb),
             geometry_wkb={kind:bytes(geometry.asWkb()) for kind,geometry in geometries.items()},stats=stats,
             course_visibility={'main':True,'central':False},cell_grid_visible=key in ('500','25'),
             hypsometric_dimensionless=self.hypsometry_widget.is_dimensionless(),
+            hypsometric_selected_index=None,
+            hypsometric_opacity=self.hypsometry_widget.opacity_slider.value(),
+            pd_clip_period=self.basin_hydrology_widget.selected_pd_period(),
             resolution_metadata=self._resolution_metadata(key))
 
     def _cancel_save_surfaces(self):
@@ -2465,6 +3121,9 @@ class BasinDialog(QDialog):
         self._display_analysis(quantile_snapshot=state.get('flow_quantiles'))
         self._apply_smoothing_snapshot(state)
         self._setup_resolutions(getattr(saved,'resolution_state',None))
+        # Restoring a resolution binds its analysis again and cancels prior
+        # workers. Recover legacy areas only after that final active binding.
+        self._start_legacy_area_recovery()
 
     def _apply_smoothing_snapshot(self, state):
         self._boundary_adopt_existing = False
@@ -2475,14 +3134,24 @@ class BasinDialog(QDialog):
         self._grid_visibility_by_resolution[key] = visible
         self.cell_grid_check.setChecked(visible)
         self.original_check.setChecked(state['original_checked'])
+        self.contour_transparency.setValue(state.get('contour_transparency', 80))
         self.smooth_check.setChecked(state['smooth_checked'])
         self.smoothing_degree.setValue(max(1, round(state['degree'])))
         self.hypsometry_widget.set_dimensionless(state.get('hypsometric_dimensionless',False))
+        self.hypsometry_widget.restore_selection_state(
+            state.get('hypsometric_selected_index'),
+            state.get('hypsometric_opacity', 70))
         if is_rational_query(self.query):
             self.quantiles_widget.set_query(self.query)
         elif state.get('flow_quantiles'):
             self.quantiles_widget.restore(state['flow_quantiles'])
+        if state.get('course_flow_profile') and not is_rational_query(self.query):
+            self.quantiles_widget.course_profile.restore_snapshot(state['course_flow_profile'])
         self.basin_hydrology_widget.set_analysis(self.analysis, state=state.get('basin_hydrology'))
+        selected_pd = state.get('pd_clip_period', 100)
+        index = self.basin_hydrology_widget.pd_period_combo.findData(selected_pd)
+        if index >= 0:
+            self.basin_hydrology_widget.pd_period_combo.setCurrentIndex(index)
         self._smoothing_loading = False
         self._map_data = {key:state[key] for key in ('map_png','map_caption','map_extent') if key in state}
         # A saved PNG remains the offline fallback. When the source DEM is
@@ -2503,9 +3172,76 @@ class BasinDialog(QDialog):
         self._sync_boundary_layers()
         self._preview()
         self._show_smoothing_summary()
+        self._restore_hydrology_clips(state)
         if (self.smooth_check.isChecked()
                 and float(state['degree']) != self.smoothing_degree.value()):
             self._queue_smoothing()
+
+    def _export_consultation_layers(self):
+        """Export the current closure and basin without prompting for two paths.
+
+        The JSON consultation remains authoritative and is never rolled back
+        because an optional SHP could not be written. Existing files are never
+        overwritten; callers receive separate warnings for each export.
+        """
+        from .closure_layers import export_green_course_closure, suggested_course_closure_path
+        from .smooth_export import export_previewed, _suggested_basin_destination, basin_geometry
+        from qgis.core import QgsGeometry
+
+        errors, saved = [], []
+        analysis, query = self.analysis, self.query
+        closure = suggested_course_closure_path(analysis)
+        try:
+            if closure.exists():
+                errors.append('Guardar Cierre: ya existe ' + closure.name)
+            else:
+                export_green_course_closure(analysis, closure)
+                saved.append(closure.name)
+        except Exception as error:
+            errors.append('Guardar Cierre: ' + str(error))
+
+        try:
+            destination = _suggested_basin_destination(analysis, query)
+            # Preserve the selected original/smoothed contours when available.
+            # When neither is checked, still export the unmodified basin.
+            geometries = {
+                kind: QgsGeometry(geometry)
+                for kind, geometry in self.preview_geometries.items()
+                if kind in ('original', 'suavizada') and not geometry.isNull()
+            }
+            if not geometries:
+                geometries = {'original': basin_geometry(analysis)}
+            from .smooth_export import _export_destinations
+            targets = _export_destinations(geometries, destination)
+            existing = [path.name for path in targets.values() if path.exists()]
+            if existing:
+                errors.append('Guardar Divisoria: ya existe ' + ', '.join(existing))
+            else:
+                export_previewed(analysis, query, geometries, destination,
+                                 self.smoothing_degree.value())
+                saved.extend(path.name for path in targets.values())
+        except Exception as error:
+            errors.append('Guardar Divisoria: ' + str(error))
+        return saved, errors
+
+    def _finish_save_consultation(self, destination):
+        """Save the complete JSON first; then export the two default SHPs."""
+        saved_path = self.save_project(destination)
+        try:
+            exported, errors = self._export_consultation_layers()
+        except Exception as error:
+            exported, errors = [], ['Exportaciones automáticas: ' + str(error)]
+        if errors:
+            QMessageBox.warning(
+                self, 'Guardar Consulta',
+                'Consulta guardada en:\n' + str(saved_path) +
+                '\n\nArchivos SHP: ' +
+                (', '.join(exported) if exported else 'ninguno nuevo') +
+                '\n\nIncidencias:\n' + '\n'.join(errors))
+        else:
+            self.status.setText(
+                'Consulta guardada con cierre y divisoria en Capas_Generadas.')
+        return saved_path
 
     def _choose_save_project(self):
         self._close_outlet_selection()
@@ -2559,7 +3295,7 @@ class BasinDialog(QDialog):
                         try:
                             if error:
                                 raise ValueError(error)
-                            self.save_project(effective)
+                            self._finish_save_consultation(effective)
                             self.resolution_status.setText('Proyecto guardado con todas las resoluciones disponibles.')
                         except Exception as error:
                             if not self._disposed:
@@ -2588,7 +3324,7 @@ class BasinDialog(QDialog):
                             self._prepare_resolution_states(complete)
                     controller.ensure_all(ready)
                 else:
-                    self.save_project(effective)
+                    self._finish_save_consultation(effective)
             except Exception as error:
                 if not self._disposed:
                     QMessageBox.critical(self, 'Guardar proyecto', str(error))
@@ -2615,6 +3351,9 @@ class BasinDialog(QDialog):
         if self._disposed:
             return
         self._disposed = True
+        self._cancel_legacy_area_recovery()
+        self._invalidate_po_clip()
+        self._invalidate_pd_clip()
         self.hypsometry_widget.dispose()
         self.quantiles_widget.course_profile.dispose()
         from .delineation_cleanup import unregister_dialog
@@ -2628,6 +3367,8 @@ class BasinDialog(QDialog):
         self._smoothing_timer.stop()
         self._cancel_surface()
         self._drainage_timer.stop()
+        if self._d8_window is not None:
+            self._d8_window.close()
         if self._basin_hydrology_controller is not None:
             self._basin_hydrology_controller.dispose()
         if self._drainage_controller is not None:

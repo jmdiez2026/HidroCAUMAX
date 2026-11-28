@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <title>Guardar IC-5.2: gráfico de resultados con disquete de guardado</title>
+  <path d="M7 8v44h43" fill="none" stroke="#075B79" stroke-width="3.1"
+        stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="12" y="34" width="9" height="16" rx="1.6" fill="#64C8D1"/>
+  <rect x="24" y="25" width="9" height="25" rx="1.6" fill="#50B7C7"/>
+  <rect x="36" y="14" width="9" height="36" rx="1.6" fill="#229FAE"/>
+  <path d="M39 7h15" fill="none" stroke="#075B79" stroke-width="2.2" stroke-linecap="round"/>
+  <g transform="translate(35 35)">
+    <circle cx="14" cy="14" r="14" fill="#FFFFFF"/>
+    <circle cx="14" cy="14" r="12" fill="#09A69E"/>
+    <path d="M7 5h14l2 3v15H5V5Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width=".7" stroke-linejoin="round"/>
+    <rect x="9" y="5" width="10" height="7" fill="#05A59E"/>
+    <path d="M16 5v5h2V5" fill="#FFFFFF"/>
+    <rect x="9" y="16" width="10" height="7" rx=".6" fill="#05A59E"/>
+  </g>
+</svg>

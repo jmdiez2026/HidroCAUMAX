@@ -96,9 +96,16 @@ class NativeCaumaxPlugin(QObject):
         except OSError as error:
             self.iface.messageBar().pushMessage('HidroCAUMAX',
                 'No se ha podido preparar la carpeta de exportación: ' + str(error), level=Qgis.Warning, duration=10)
-        self.action = QAction('Restaurar herramientas HidroCAUMAX', self.iface.mainWindow())
-        self.action.triggered.connect(self._activate_tools)
+        # The HidroCAUMAX logo is ONLY a shortcut to the official CAUMAX
+        # menu action. It must not restore tools, toggle the plugin, load
+        # HidroCAUMAX references or invoke any parallel raster loader.
+        self.action = QAction('Cargar capas CAUMAX', self.iface.mainWindow())
+        self.action.triggered.connect(self._load_native_caumax_layers)
         self.iface.addPluginToMenu(self.MENU, self.action)
+        self.restore_action = QAction('Restaurar herramientas HidroCAUMAX',
+                                      self.iface.mainWindow())
+        self.restore_action.triggered.connect(self._activate_tools)
+        self.iface.addPluginToMenu(self.MENU, self.restore_action)
         self.open_action = QAction('Abrir proyecto de cuenca…', self.iface.mainWindow())
         self.open_action.triggered.connect(self._open_saved_project)
         self.iface.addPluginToMenu(self.MENU, self.open_action)
@@ -143,7 +150,9 @@ class NativeCaumaxPlugin(QObject):
         self._toolbar.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self._active_icon, self._inactive_icon = _hidrocaumax_icons(
             Path(__file__).parent / 'assets' / 'hidrocaumax.png')
-        self.action.setIcon(self._active_icon if self._enabled else self._inactive_icon)
+        # This logo is an ordinary command button, not an enabled-state
+        # indicator: its appearance remains constant if the tools are off.
+        self.action.setIcon(self._active_icon)
         self.open_action.setIcon(QgsApplication.getThemeIcon('/mActionFileOpen.svg'))
         self.reference_action.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'load_reference_layers.svg')))
         self.clear_layers_action.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'clear_generated_layers.svg')))
@@ -151,9 +160,9 @@ class NativeCaumaxPlugin(QObject):
         self.help_action.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'help_manual.svg')))
         for action, caption, tip in (
                 (self.action, 'HidroCAUMAX v.1.0',
-                 'Herramientas activas automáticamente. Pulsar para restaurar los botones de HidroCAUMAX.'),
+                 'Complementos > CAUMAX > CARGAR CAPAS CAUMAX'),
                 (self.reference_action, 'Capas', 'Cargar las capas de referencia HidroCAUMAX'),
-                (self.open_action, 'Abrir cuenca', 'Abrir un proyecto de cuenca guardado'),
+                (self.open_action, 'Abrir proyecto', 'Abrir un proyecto de cuenca guardado'),
                 (self.clear_layers_action, 'Limpiar capas',
                  'Eliminar resultados HidroCAUMAX de QGIS, disco, copias de seguridad y cachés temporales.'),
                 (self.update_action, 'Actualizar', 'Descargar, verificar e instalar una nueva versión de HidroCAUMAX'),
@@ -168,9 +177,34 @@ class NativeCaumaxPlugin(QObject):
         if self._toolbar_startup_signal is not None:
             self._toolbar_startup_signal.connect(self._complete_startup)
 
+    def _load_native_caumax_layers(self, *args):
+        """Trigger the original CAUMAX menu action, without duplicating its loader."""
+        def normal(text):
+            return str(text).replace('&', '').strip().rstrip('.…').strip().casefold()
+
+        plugin_menu = self.iface.pluginMenu()
+        for parent_action in plugin_menu.actions():
+            menu = parent_action.menu()
+            if menu is None or normal(parent_action.text()) != 'caumax':
+                continue
+            for child_action in menu.actions():
+                if normal(child_action.text()) in (
+                        'cargar capas caumax', 'cargar capas de caumax'):
+                    if child_action.isEnabled():
+                        child_action.trigger()
+                    else:
+                        QMessageBox.warning(
+                            self.iface.mainWindow(), 'Cargar capas de CAUMAX',
+                            'La acción CARGAR CAPAS CAUMAX está deshabilitada.')
+                    return
+        QMessageBox.warning(
+            self.iface.mainWindow(), 'Cargar capas de CAUMAX',
+            'No se encuentra Complementos > CAUMAX > CARGAR CAPAS CAUMAX. '
+            'Comprueba que el complemento oficial CAUMAX está activado.')
+
     def _activate_tools(self, *args):
-        # Re-scan existing dialogs as well as those opened after plugin loading.
-        # The logo restores the tools; it cannot accidentally turn them off.
+        # Separate "Restaurar herramientas HidroCAUMAX" menu command only.
+        # The toolbar logo never invokes this function.
         self.set_enabled(True)
 
     def _complete_startup(self):
@@ -250,7 +284,7 @@ class NativeCaumaxPlugin(QObject):
             '\nCapas incorporadas: ' + str(len(manifest['layers'])) +
             '\nArchivos de ResolucionMejorada: ' +
             str(len(manifest['improved_files'])) +
-            '\nPuedes recuperarla con Abrir cuenca de la barra de QGIS.')
+            '\nPuedes recuperarla con Abrir proyecto de la barra de QGIS.')
 
     def _open_saved_project(self):
         self._updates.check()
@@ -264,7 +298,7 @@ class NativeCaumaxPlugin(QObject):
                 from .basin_archive import open_complete_basin
                 manifest, folder = open_complete_basin(source, iface=self.iface)
                 QMessageBox.information(
-                    self.iface.mainWindow(), 'Abrir cuenca',
+                    self.iface.mainWindow(), 'Abrir proyecto',
                     'Cuenca recuperada: ' + str(len(manifest['layers'])) +
                     ' capas con sus estilos y ' +
                     str(len(manifest['improved_files'])) +
@@ -288,10 +322,8 @@ class NativeCaumaxPlugin(QObject):
     def set_enabled(self, enabled):
         enabled = bool(enabled)
         self._enabled = enabled
-        # Keep the restore action enabled; the icon communicates whether the
-        # tools are currently active instead of disabling their restore button.
-        if hasattr(self, 'action') and self._active_icon is not None:
-            self.action.setIcon(self._active_icon if enabled else self._inactive_icon)
+        # The CAUMAX-loader shortcut is independent of HidroCAUMAX's enabled
+        # state. Only the dedicated restore command changes that state.
         if enabled:
             self._bridge.start()
             self._rational.start()
@@ -448,11 +480,18 @@ class NativeCaumaxPlugin(QObject):
         self._native_layers_view.stop()
         if hasattr(self, 'action'):
             try:
-                self.action.triggered.disconnect(self._activate_tools)
+                self.action.triggered.disconnect(self._load_native_caumax_layers)
             except (RuntimeError, TypeError):
                 pass
             self.iface.removePluginMenu(self.MENU, self.action)
             self.action.deleteLater()
+        if hasattr(self, 'restore_action'):
+            try:
+                self.restore_action.triggered.disconnect(self._activate_tools)
+            except (RuntimeError, TypeError):
+                pass
+            self.iface.removePluginMenu(self.MENU, self.restore_action)
+            self.restore_action.deleteLater()
         if hasattr(self, 'open_action'):
             try:
                 self.open_action.triggered.disconnect(self._open_saved_project)

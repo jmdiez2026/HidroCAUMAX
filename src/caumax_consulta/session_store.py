@@ -49,7 +49,9 @@ _STATE_REQUIRED = {'original_checked', 'smooth_checked', 'degree'}
 _STATE_OPTIONAL = {'geometry_wkb', 'stats', 'map_png', 'map_caption', 'map_extent',
                    'course_visibility', 'resolution_metadata', 'drainage_state',
                    'hypsometric_dimensionless', 'flow_quantiles', 'basin_hydrology',
-                   'base_geometry_wkb', 'cell_grid_visible', 'base_drainage_state'}
+                   'base_geometry_wkb', 'cell_grid_visible', 'base_drainage_state',
+                   'chart_snapshots', 'course_flow_profile', 'contour_transparency', 'pd_clip_period',
+                   'hypsometric_selected_index', 'hypsometric_opacity', 'hydrology_clips'}
 
 
 @dataclass(frozen=True)
@@ -187,6 +189,8 @@ def _outlet_snap(diagnostics, basin, selected_x, selected_y, boundary, budget=No
             extra |= {'selection_policy', 'candidate_chain_cells'}
         _keys(snap, required | extra, 'ajuste por cuenca de referencia', refinement_optional)
     else:
+        if isinstance(snap, dict) and snap.get('method') == 'manual_cell_d8':
+            optional |= {'reference_mismatch_override', 'reference_correspondence'}
         _keys(snap, required, 'ajuste del cierre', optional)
     upstream = snap['method'] == 'upstream_section_d8'
     manual = snap['method'] == 'manual_cell_d8'
@@ -668,6 +672,40 @@ def _manual_outlet_record(snap, basin, selected_x, selected_y):
            'variación de área tras elección manual')
     _close(snap['area_change_vs_reference_pct'], 100 * (candidate / snap['reference_area_m2'] - 1),
            'variación de área de referencia manual')
+    _manual_reference_record(snap, basin)
+
+
+def _manual_reference_record(snap, basin):
+    """Preserve an explicit manual exception with internally coherent areas."""
+    label = 'correspondencia del cierre manual'
+    override = _bool(snap.get('reference_mismatch_override', False), label)
+    record = snap.get('reference_correspondence')
+    if 'reference_correspondence' not in snap:
+        if override:
+            _fail(label, 'la excepción carece de comparación de divisorias')
+        return
+    required = {'reference_coverage_fraction', 'candidate_overlap_fraction',
+                'reference_overlap_area_m2', 'reference_basin_area_m2',
+                'candidate_basin_area_m2', 'reference_correspondence_valid'}
+    _keys(record, required, label)
+    reference = _float(record['reference_basin_area_m2'], label, positive=True)
+    candidate = _float(record['candidate_basin_area_m2'], label, positive=True)
+    common = _float(record['reference_overlap_area_m2'], label)
+    _close(candidate, basin.area_m2, 'área de la cuenca manual comparada')
+    if common < 0 or common > min(reference, candidate) + max(1e-5, candidate * 1e-7):
+        _fail(label, 'intersección fuera de las superficies comparadas')
+    coverage = _float(record['reference_coverage_fraction'], label)
+    overlap = _float(record['candidate_overlap_fraction'], label)
+    for fraction in (coverage, overlap):
+        if not 0 <= fraction <= 1 + 1e-7:
+            _fail(label, 'fracción de solape fuera del intervalo válido')
+    _close(coverage, common / reference, 'cobertura de la referencia manual')
+    _close(overlap, common / candidate, 'solape de la cuenca manual')
+    matches = coverage > .5 and overlap > .5
+    if _bool(record['reference_correspondence_valid'], label) != matches:
+        _fail(label, 'el resultado no coincide con los solapes declarados')
+    if override != (not matches):
+        _fail(label, 'la excepción expresa no corresponde a la comparación')
 
 
 def _upstream_section_record(snap, basin, selected_x, selected_y):
@@ -1144,6 +1182,10 @@ def _png(raw):
 
 
 def _reference_text_limit(parent, key):
+    # The per-cell D8 contributing areas are a compact portable Float64 array
+    # encoded in base64. It can legitimately exceed ordinary 16 KB metadata.
+    if key == 'main_course_areas_b64':
+        return MAX_WKB_BYTES * 2
     # Large WKB strings are permitted only in the explicit spatial-proof
     # record. Ordinary diagnostics/provider strings keep their original cap.
     if (parent.get('method') == 'reference_basin_d8'
@@ -1196,6 +1238,127 @@ def _stats(geometry, area, perimeter):
                 delta_perimeter_pct=100 * (measured_perimeter / perimeter - 1))
 
 
+def _hydrology_clips(value, analysis, hydro_state):
+    """Validate portable clip references against the saved source and basin.
+
+    This intentionally does not open files during untrusted JSON parsing: a
+    missing/moved TIFF is handled safely when the QGIS dialog restores it.
+    """
+    from pathlib import Path, PureWindowsPath
+    from .basin_hydrology import basin_fingerprint
+
+    _keys(value, {'po', 'pd'}, 'referencias de recortes hidrológicos')
+    fingerprint = basin_fingerprint(analysis)
+
+    def verify(record, kind):
+        if record is None:
+            return None
+        label = 'recorte P₀' if kind == 'po' else 'recorte Pd-T CEDEX'
+        required = {'path', 'source_path', 'basin_fingerprint'}
+        if kind == 'pd':
+            required.add('period')
+        _keys(record, required, label)
+        path = _text(record['path'], 'ruta de ' + label, 4096)
+        source = _text(record['source_path'], 'fuente de ' + label, 4096)
+        stamped = _text(record['basin_fingerprint'], 'cuenca de ' + label, 64)
+        if not path or not (Path(path).is_absolute() or PureWindowsPath(path).is_absolute()):
+            _fail(label, 'el GeoTIFF debe tener una ruta absoluta')
+        if not path.lower().endswith(('.tif', '.tiff')) or not source:
+            _fail(label, 'ruta de GeoTIFF o fuente original inválida')
+        if stamped != fingerprint:
+            _fail(label, 'el recorte no pertenece a la divisoria activa')
+        period = None
+        if kind == 'pd':
+            period = _int(record['period'], 'T de recorte Pd-T', maximum=500)
+            if period not in (2, 5, 10, 25, 100, 500):
+                _fail(label, 'período de retorno no oficial')
+        expected = ((hydro_state or {}).get('p0_result')
+                    if kind == 'po' else
+                    (hydro_state or {}).get('rainfall_results', {}).get(str(period)))
+        if not expected or expected.get('status') not in ('ok', 'partial'):
+            _fail(label, 'no hay estadísticos compatibles de la capa original')
+        if source != str(expected.get('source_path') or '').split('|', 1)[0]:
+            _fail(label, 'la fuente no corresponde al cálculo hidrológico')
+        result = dict(path=path, source_path=source, basin_fingerprint=stamped)
+        if kind == 'pd':
+            result['period'] = period
+        return result
+
+    return {'po': verify(value['po'], 'po'), 'pd': verify(value['pd'], 'pd')}
+
+
+def _chart_snapshots(items, *, encode=False):
+    """Validate a bounded collection of PNGs captured from visible charts."""
+    if not isinstance(items, list) or len(items) > 8:
+        _fail('gráficos de consulta', 'se esperan como máximo ocho gráficas')
+    results = []
+    used = set()
+    for entry in items:
+        _keys(entry, {'key', 'title', 'png'}, 'gráfica guardada')
+        key = _text(entry['key'], 'identificador de gráfica', 80)
+        title = _text(entry['title'], 'título de gráfica', 200)
+        if not key or not title or key in used:
+            _fail('gráficos de consulta', 'título o identificador duplicado')
+        used.add(key)
+        raw = entry['png']
+        if encode:
+            raw = _base64(raw, 'gráfica ' + key, MAX_PNG_BYTES)
+        else:
+            raw = _binary(raw, 'gráfica ' + key, MAX_PNG_BYTES)
+            _png(raw)
+        results.append({'key': key, 'title': title, 'png': raw})
+    return results
+
+
+def _course_flow_snapshot(snapshot, analysis):
+    """Validate exact native course centres and all six official Qci samples."""
+    if not isinstance(snapshot, dict):
+        _fail('perfil longitudinal', 'estructura desconocida')
+    _keys(snapshot, {'version', 'selected', 'rows'}, 'perfil longitudinal')
+    if type(snapshot['version']) is not int or snapshot['version'] != 1:
+        _fail('perfil longitudinal', 'versión desconocida')
+    rows = snapshot['rows']
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 100_000:
+        _fail('perfil longitudinal', 'número de celdas no permitido')
+    native = ogr.CreateGeometryFromWkb(bytes(analysis.main_course_wkb))
+    if (native is None or ogr.GT_Flatten(native.GetGeometryType()) != ogr.wkbLineString
+            or native.GetPointCount() != len(rows)):
+        _fail('perfil longitudinal', 'recorrido distinto del curso D8')
+    selected = snapshot['selected']
+    if selected is not None:
+        selected = _int(selected, 'celda del perfil', maximum=len(rows)-1)
+    output = []
+    cumulative, previous = 0.0, None
+    for i, row in enumerate(rows):
+        if not isinstance(row, list) or len(row) != 4:
+            _fail('perfil longitudinal', 'fila de datos incompleta')
+        distance = _float(row[0], 'abscisado de perfil')
+        x = _float(row[1], 'X del curso')
+        y = _float(row[2], 'Y del curso')
+        if distance < 0:
+            _fail('perfil longitudinal', 'abscisado negativo')
+        native_x, native_y, _ = native.GetPoint(i)
+        if not math.isclose(x, native_x, abs_tol=1e-6, rel_tol=0) or not math.isclose(
+                y, native_y, abs_tol=1e-6, rel_tol=0):
+            _fail('perfil longitudinal', 'coordenadas ajenas al trazado D8')
+        if previous is not None:
+            cumulative += math.hypot(x - previous[0], y - previous[1]) / 1000.
+        if not math.isclose(distance, cumulative, abs_tol=1e-6, rel_tol=0):
+            _fail('perfil longitudinal', 'distancia distinta del abscisado D8')
+        previous = x, y
+        flows = row[3]
+        if not isinstance(flows, list) or len(flows) != 6:
+            _fail('perfil longitudinal', 'faltan los seis períodos CAUMAX')
+        values = []
+        for q in flows:
+            number = None if q is None else _float(q, 'caudal longitudinal')
+            if number is not None and number < 0:
+                _fail('perfil longitudinal', 'caudal negativo')
+            values.append(number)
+        output.append([distance, x, y, values])
+    return {'version': 1, 'selected': selected, 'rows': output}
+
+
 def _document(analysis, query, state):
     if not isinstance(analysis, Analysis) or not isinstance(query, NativeQuery):
         _fail('consulta', 'se requieren Analysis y NativeQuery')
@@ -1217,6 +1380,8 @@ def _document(analysis, query, state):
     state.setdefault('stats', {})
     if 'map_png' in state:
         state['map_png'] = _base64(state['map_png'], 'captura GIS', MAX_PNG_BYTES)
+    if 'chart_snapshots' in state:
+        state['chart_snapshots'] = _chart_snapshots(state['chart_snapshots'], encode=True)
     for key in ('drainage_state', 'base_drainage_state'):
         if key in state:
             state[key] = _drainage_state(state[key], encode=True)
@@ -1441,6 +1606,14 @@ def _decode_single(document):
         state[key] = _bool(state[key], key)
     if 'cell_grid_visible' in state:
         state['cell_grid_visible'] = _bool(state['cell_grid_visible'], 'malla de celdas visible')
+    if 'pd_clip_period' in state:
+        period = _int(state['pd_clip_period'], 'período de recorte Pd-T', maximum=500)
+        if period not in (2, 5, 10, 25, 100, 500):
+            _fail('período de recorte Pd-T', 'T no corresponde a una capa CEDEX oficial')
+        state['pd_clip_period'] = period
+    if 'contour_transparency' in state:
+        state['contour_transparency'] = _int(
+            state['contour_transparency'], 'transparencia de contorno', maximum=100)
     state['degree'] = _float(state['degree'], 'grado de suavizado')
     if not 0.5 <= state['degree'] <= 45:
         _fail('grado de suavizado', 'fuera del intervalo 0,5–45')
@@ -1515,10 +1688,32 @@ def _decode_single(document):
             state[key] = _drainage_state(state[key], budget=budget)
     state['hypsometric_dimensionless'] = _bool(state.get('hypsometric_dimensionless', False),
                                               'curva hipsométrica adimensional')
+    if 'hypsometric_opacity' in state:
+        state['hypsometric_opacity'] = _int(
+            state['hypsometric_opacity'], 'opacidad de selección hipsométrica',
+            minimum=0, maximum=100)
+    if 'hypsometric_selected_index' in state:
+        index = state['hypsometric_selected_index']
+        if index is not None:
+            curve = (analysis.diagnostics or {}).get('hypsometric_curve') or {}
+            elevations = curve.get('elevation_m') or []
+            if not isinstance(elevations, list) or not elevations:
+                _fail('cota hipsométrica seleccionada', 'esta consulta no tiene curva')
+            index = _int(index, 'índice de cota hipsométrica', minimum=0,
+                         maximum=len(elevations) - 1)
+        state['hypsometric_selected_index'] = index
     if 'flow_quantiles' in state:
         state['flow_quantiles'] = _flow_quantiles(state['flow_quantiles'], query)
     if 'basin_hydrology' in state:
         state['basin_hydrology'] = _basin_hydrology(state['basin_hydrology'], analysis)
+    if 'hydrology_clips' in state:
+        state['hydrology_clips'] = _hydrology_clips(
+            state['hydrology_clips'], analysis, state.get('basin_hydrology'))
+    if 'chart_snapshots' in state:
+        state['chart_snapshots'] = _chart_snapshots(state['chart_snapshots'])
+    if 'course_flow_profile' in state:
+        state['course_flow_profile'] = _course_flow_snapshot(
+            state['course_flow_profile'], analysis)
     return SavedSession(analysis, query, state)
 
 

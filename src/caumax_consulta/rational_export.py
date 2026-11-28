@@ -11,7 +11,7 @@ import math
 import os
 from pathlib import Path
 
-from qgis.PyQt.QtCore import QObject, QStandardPaths, QTimer, QVariant
+from qgis.PyQt.QtCore import QObject, QStandardPaths, QTimer, QVariant, QSize
 from qgis.PyQt.QtGui import QIcon
 from qgis.PyQt.QtWidgets import QApplication, QDialog, QFileDialog, QFrame, QHBoxLayout, QMessageBox, QPushButton
 from qgis.core import (
@@ -21,7 +21,6 @@ from qgis.core import (
 import qgis.utils
 
 from .watershed_export import _check_new_destination
-from .caumax_bridge import _set_gea_icon
 
 
 BUTTON_NAME = 'btnExportarCuencaAuxiliar'
@@ -39,24 +38,36 @@ def _place_export_button(dialog, button, grouped=True):
     """Share one GEA strip while each bridge retains its own button lifecycle."""
     frame = dialog.findChild(QFrame, ACTION_FRAME_NAME) if grouped else None
     if frame is not None:
-        # The shared GEA bar has two rows; insert the export in the first
-        # row between Calcular and Guardar Cierre regardless of load order.
-        primary = frame.findChild(QHBoxLayout, 'HidroCAUMAXPrimaryActions')
-        if primary is None:
-            primary = frame.layout()  # compatibility with the earlier strip
-        if primary.indexOf(button) >= 0:
+        # The shared GEA bar has two rows. "Guardar Divisoria" belongs on
+        # the second row, always between "Guardar Cierre" and "Guardar IC-5.2".
+        # This works whether the export bridge or the rational tools load first.
+        target = frame.findChild(QHBoxLayout, 'HidroCAUMAXSecondaryActions')
+        if target is None:
+            target = frame.findChild(QHBoxLayout, 'HidroCAUMAXPrimaryActions')
+        if target is None:
             return
+        desired_index = 1 if target.objectName() == 'HidroCAUMAXSecondaryActions' else 2
+        if target.indexOf(button) == desired_index:
+            return
+        if target.indexOf(button) >= 0:
+            target.removeWidget(button)
+        old_parent = button.parentWidget()
+        old_layout = old_parent.layout() if old_parent is not None else None
+        if old_layout is not None:
+            old_layout.removeWidget(button)
         dialog.horizontalLayout_2.removeWidget(button)
-        primary.insertWidget(2, button)  # logo, Calcular, Guardar Divisoria
+        target.insertWidget(desired_index, button)
         button.setStyleSheet(ACTION_BUTTON_STYLE)
-        button.setIcon(QIcon())
+        button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'guardar_divisoria_modelo2.svg')))
+        button.setIconSize(QSize(22, 22))
     else:
         if dialog.horizontalLayout_2.indexOf(button) >= 0:
             return
         button.setParent(dialog)
         dialog.horizontalLayout_2.insertWidget(2, button)
         button.setStyleSheet(BUTTON_STYLE)
-        _set_gea_icon(button)
+        button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'guardar_divisoria_modelo2.svg')))
+        button.setIconSize(QSize(22, 22))
     button.show()
 
 
@@ -233,6 +244,8 @@ class RationalExportBridge(QObject):
                 continue
             button = QPushButton('Guardar Divisoria', dialog)
             button.setObjectName(BUTTON_NAME)
+            button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'guardar_divisoria_modelo2.svg')))
+            button.setIconSize(QSize(22, 22))
             button.setProperty(EXPORT_OWNER_PROPERTY, True)
             button.setToolTip('Guardar los polígonos rojos y el cierre calculados por CAUMAX')
             _place_export_button(dialog, button)

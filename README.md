@@ -1,6 +1,16 @@
 # HidroCAUMAX
 
-Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y análisis de cuencas, selección de MDT, morfología, curva hipsométrica, umbral de escorrentía P₀, precipitación diaria máxima Pd y consultas de cuantiles. Nombre visible: **HidroCAUMAX v.1.0**; revisión técnica del paquete: **1.0.30**. Repositorio: **jmdiez2026/HidroCAUMAX**.
+
+## Vista previa 1.0.33 (28-11-2026)
+
+- Acceso «Mejorar resolución MDT» y generación Esri-D8 en la consulta de caudales máximos de la red violeta (>50 km²), con contexto independiente del Método Racional y selector 500/25/5 m.
+- Iconos definitivos de seis botones del Método Racional, «Abrir proyecto», selección de celdas bajo una cota hipsométrica y regulador de opacidad, perfil Qci-n frente al abscisado.
+- D8, P₀ y limpiezas conservan los nombres de carpetas. El TIFF P₀ de 100 m se incluye en el paquete instalable.
+- Verificación de sintaxis e integridad y pruebas de regresión automáticas. **Pendiente** la prueba real de procesamiento con CAUMAX/QGIS en Windows; no se presenta como versión estable validada.
+
+Véase [verificación v1.0.33](docs/verification-1.0.33.md).
+
+Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y análisis de cuencas, selección de MDT, morfología, curva hipsométrica, umbral de escorrentía P₀, precipitación diaria máxima Pd y consultas de cuantiles. Nombre visible: **HidroCAUMAX v.1.0**; revisión técnica en GitHub: **1.0.33 (vista previa, pendiente de validación en QGIS/Windows)**. Repositorio: **jmdiez2026/HidroCAUMAX**.
 
 **Cuenca hidrográfica** admite las capas configuradas manualmente en CAUMAX, incluidas las de 25 m. MDT y direcciones pueden tener distinta extensión si comparten origen, resolución y CRS y cubren toda la cuenca. Se conservan la máscara, divisoria, área y caudal nativos, sin remuestrear ni modificar los archivos. La divisoria de 25 m de la última consulta sustituye a la anterior en QGIS. Véase la [verificación de 1.0.16](docs/verification-1.0.16.md).
 
