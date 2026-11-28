@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+<title>Guardar Divisoria: Contorno con disquete</title>
+<polygon points="3,8.1 7,2.8 12.1,4.4 17,2.9 20.1,7.5 18.7,13.7 11.1,21 3.5,17.2 4.3,12.1" fill="#EDF5FC" stroke="#24679D" stroke-width="1.8" stroke-linejoin="round"/>
+<polygon points="13.2,13.3 20,13.3 22.2,15.5 22.2,22.1 13.2,22.1" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="4.4" stroke-linejoin="round"/>
+<polygon points="13.2,13.3 20,13.3 22.2,15.5 22.2,22.1 13.2,22.1" fill="#19835D" stroke="#19835D" stroke-width="1" stroke-linejoin="round"/>
+<polygon points="15.2,13.8 19.1,13.8 19.1,16.5 15.2,16.5" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0" stroke-linejoin="round"/>
+<polygon points="15.3,19.1 20,19.1 20,21.7 15.3,21.7" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0" stroke-linejoin="round"/>
+</svg>
