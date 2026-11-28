@@ -135,6 +135,7 @@ def test_all_selected_icons_present():
 def test_metadata_and_names():
     meta = (ROOT / 'metadata.txt').read_text(encoding='utf-8')
     assert 'version=1.0.33' in meta
+    assert "b'HidroCAUMAX/1.0.33'" in (ROOT / 'ai_analysis.py').read_text(encoding='utf-8')
     storage = (ROOT / 'improved_storage.py').read_text(encoding='utf-8')
     assert 'ResolucionMejorada' in storage
     assert 'Capas_Generadas' in storage
