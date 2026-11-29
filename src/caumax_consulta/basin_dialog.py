@@ -1445,7 +1445,7 @@ class BasinDialog(QDialog):
     def _export_pd_clip(self):
         """Export the generated selected CEDEX raster as a GeoTIFF."""
         from .basin_hydrology import basin_fingerprint
-        from .po_clip import PD_EXPORT_FILENAME, export_pd_clip
+        from .po_clip import export_pd_clip, suggested_pd_export_filename
         from .improved_storage import generated_layers_directory
         period = self.basin_hydrology_widget.selected_pd_period()
         state = self.basin_hydrology_widget.snapshot() or {}
@@ -1461,8 +1461,14 @@ class BasinDialog(QDialog):
                 'Primero recorta la capa Pd-T del período seleccionado.')
             return
         try:
-            suggested = generated_layers_directory() / PD_EXPORT_FILENAME
-        except OSError as error:
+            # IC-5.2 Pd-T exports default to PdRecortes; SNCZI consultations
+            # retain the existing Capas_Generadas filename and destination.
+            directory = (results_directory('PdRecortes', create=True)
+                         if is_rational_query(self.query)
+                         else generated_layers_directory())
+            suggested = directory / suggested_pd_export_filename(
+                self.analysis, self.query)
+        except (OSError, ValueError, TypeError) as error:
             QMessageBox.warning(self, 'Exportar capa Pd-T CEDEX', str(error))
             return
         destination, _ = QFileDialog.getSaveFileName(
