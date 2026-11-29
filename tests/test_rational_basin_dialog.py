@@ -186,9 +186,9 @@ class RationalBasinDialogTests(unittest.TestCase):
         original_path = dialog._po_clip_path
         dialog._po_clip_path = Path(self.sources['p0'])
         try:
-            with patch.object(dialog, 'analysis', analysis), \\
+            with patch.object(dialog, 'analysis', analysis), \
                  patch('caumax_consulta.improved_storage.generated_layers_directory',
-                       return_value=self.fixture.folder), \\
+                       return_value=self.fixture.folder), \
                  patch('caumax_consulta.basin_dialog.QFileDialog.getSaveFileName',
                        return_value=('', '')) as chooser:
                 dialog._export_po_clip()
