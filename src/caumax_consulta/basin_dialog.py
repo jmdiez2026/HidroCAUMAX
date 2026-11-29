@@ -519,7 +519,8 @@ class BasinDialog(QDialog):
         self.save_project_button.setToolTip('Calcula y guarda todas las resoluciones disponibles de la consulta; la primera preparación puede tardar.')
         self.save_project_button.clicked.connect(self._choose_save_project)
         report_layout.addWidget(self.save_project_button)
-        self.open_project_button = QPushButton('Abrir Consulta', reports)
+        self.open_project_button = QPushButton(
+            'Abrir Aplicación' if is_rational_query(query) else 'Abrir Consulta', reports)
         self.open_project_button.clicked.connect(self._choose_open_project)
         report_layout.addWidget(self.open_project_button)
         self.report_button = QPushButton('Informe (PDF)', reports)
@@ -3079,9 +3080,30 @@ class BasinDialog(QDialog):
         return dict(active_key=self._active_resolution_key,options=controller.options,variants=variants)
 
     def load_project(self, source):
+        """No permitir restaurar un JSON de otro método en la ventana actual."""
         from .session_store import load_session
+        from .project_session_routing import classify_session
+        from types import SimpleNamespace
         saved = load_session(source)
+        current = classify_session(SimpleNamespace(query=self.query))
+        incoming = classify_session(saved)
+        if incoming != current:
+            raise ValueError('Este JSON corresponde a otro método hidrológico. '
+                             'Utiliza «Abrir proyecto» de la barra superior para '
+                             'abrir su diálogo SNCZI o IC-5.2 adecuado.')
+        native = self.parentWidget()
+        if (incoming == 'rational' and native is not None
+                and getattr(native, 'basinCalc', None) is not None):
+            raise ValueError('Hay un cálculo nativo del Método Racional activo. '
+                             'Cierra esta ventana y utiliza «Abrir proyecto» '
+                             'de la barra para cargar otra aplicación.')
         self._restore_session(saved)
+        # Un diálogo de cuenca ya abierto también debe sincronizar los campos
+        # informativos del CAUMAX nativo si procede; no ejecutar cálculos.
+        from .project_native_restore import _is_native_dialog, _restore_native_snapshot
+        native = self.parentWidget()
+        if native is not None and _is_native_dialog(native, incoming):
+            _restore_native_snapshot(native, saved, incoming)
         return saved
 
     def _restore_session(self, saved):
@@ -3333,18 +3355,19 @@ class BasinDialog(QDialog):
                     QMessageBox.critical(self, 'Guardar proyecto', str(error))
 
     def _choose_open_project(self):
+        title = 'Abrir Aplicación' if is_rational_query(self.query) else 'Abrir Consulta'
         try:
             folder = (application_directory() if is_rational_query(self.query)
                       else consultation_directory())
         except OSError as error:
             QMessageBox.critical(
-                self, 'Abrir Consulta',
-                'No se puede abrir la carpeta de consultas de HidroCAUMAX: ' + str(error))
+                self, title,
+                'No se puede abrir la carpeta correspondiente de HidroCAUMAX: ' + str(error))
             return
-        # The *.json filter also includes historic *.caumax.json sessions;
-        # never hide the requested default .json consultation files.
+        # *.json includes historic *.caumax.json sessions; the session's
+        # source_kind is validated before any window is modified.
         source, _ = QFileDialog.getOpenFileName(
-            self, 'Abrir Consulta', str(folder), CONSULTATION_FILTER)
+            self, title, str(folder), CONSULTATION_FILTER)
         if source:
             try:
                 self.load_project(source)

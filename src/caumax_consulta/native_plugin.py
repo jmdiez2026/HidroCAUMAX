@@ -118,7 +118,7 @@ class NativeCaumaxPlugin(QObject):
                                       self.iface.mainWindow())
         self.restore_action.triggered.connect(self._activate_tools)
         self.iface.addPluginToMenu(self.MENU, self.restore_action)
-        self.open_action = QAction('Abrir proyecto de cuenca…', self.iface.mainWindow())
+        self.open_action = QAction('Abrir proyecto…', self.iface.mainWindow())
         self.open_action.triggered.connect(self._open_saved_project)
         self.iface.addPluginToMenu(self.MENU, self.open_action)
         self.migrate_action = QAction('Migrar resultados antiguos a C:\\HidroCAUMAX…',
@@ -178,7 +178,7 @@ class NativeCaumaxPlugin(QObject):
                 (self.action, 'HidroCAUMAX v.1.0',
                  'Complementos > CAUMAX > CARGAR CAPAS CAUMAX'),
                 (self.reference_action, 'Capas', 'Cargar las capas de referencia HidroCAUMAX'),
-                (self.open_action, 'Abrir proyecto', 'Abrir un proyecto de cuenca guardado'),
+                (self.open_action, 'Abrir proyecto', 'Abrir consultas SNCZI y aplicaciones IC-5.2 desde JSON'),
                 (self.clear_layers_action, 'Limpiar capas',
                  'Eliminar resultados HidroCAUMAX de QGIS, disco, copias de seguridad y cachés temporales.'),
                 (self.update_action, 'Actualizar', 'Descargar, verificar e instalar una nueva versión de HidroCAUMAX'),
@@ -274,7 +274,8 @@ class NativeCaumaxPlugin(QObject):
         """Portable save, independent of temporary QGIS/GDAL product paths."""
         from .basin_archive import save_complete_basin, EXTENSION
         from .storage_layout import results_directory
-        folder = results_directory('Proyectos', create=True)
+        from .consultation_paths import application_directory
+        folder = application_directory()
         suggested = str(folder / 'Cuenca_HidroCAUMAX.hidrocuenca')
         path, _ = QFileDialog.getSaveFileName(
             native_dialog, 'Guardar CUENCA completa', suggested,
@@ -381,10 +382,24 @@ class NativeCaumaxPlugin(QObject):
                 '\nRevisa el JSON antes de tocar los archivos originales.')
 
     def _open_saved_project(self):
+        """Abrir un JSON SNCZI/IC-5.2 en su CAUMAX nativo sin recálculo."""
         self._updates.check()
+        from .storage_layout import results_root
+        from .consultation_paths import consultation_directory, application_directory
+        root = results_root()
+        # Preparar y migrar antes de enseñar el selector, nunca por extensión.
+        try:
+            consultation_directory()
+            application_directory()
+            root.mkdir(parents=True, exist_ok=True)
+        except (OSError, ValueError) as error:
+            QMessageBox.critical(self.iface.mainWindow(), 'Abrir proyecto', str(error))
+            return
         source, _ = QFileDialog.getOpenFileName(
-            self.iface.mainWindow(), 'Abrir proyecto de consulta', str(results_directory('Proyectos', create=True)),
-            'Cuenca completa HidroCAUMAX (*.hidrocuenca);;Proyecto de consulta CAUMAX (*.caumax.json);;Archivos JSON (*.json)')
+            self.iface.mainWindow(), 'Abrir proyecto HidroCAUMAX', str(root),
+            'Proyectos HidroCAUMAX (*.json *.hidrocuenca);;'
+            'Consultas SNCZI y aplicaciones IC-5.2 (*.json);;'
+            'Cuenca completa HidroCAUMAX (*.hidrocuenca)')
         if not source:
             return
         try:
@@ -399,15 +414,15 @@ class NativeCaumaxPlugin(QObject):
                     ' archivos de resolución mejorada.\n' +
                     'Datos disponibles en: ' + str(folder))
                 return
+            if not source.lower().endswith('.json'):
+                raise ValueError('Selecciona un JSON de HidroCAUMAX o un archivo .hidrocuenca.')
             from .session_store import load_session
-            saved = load_session(source)
-            dialog = BasinDialog(saved.query, self.iface, self.iface.mainWindow(), saved_session=saved)
-            self._saved_dialogs.append(dialog)
-            dialog.finished.connect(lambda result, current=dialog: self._forget_saved(current))
-            dialog.show()
-            dialog.raise_()
+            from .project_native_restore import open_native_session
+            saved = load_session(source)  # Integrity, limits and schema validation.
+            open_native_session(self, saved)
         except Exception as error:
             QMessageBox.critical(self.iface.mainWindow(), 'Abrir proyecto', str(error))
+
 
     def _forget_saved(self, dialog):
         if dialog in self._saved_dialogs:
@@ -445,6 +460,8 @@ class NativeCaumaxPlugin(QObject):
                 str(query.directions_path), str(query.dem_path), query.crs.toWkt())
 
     def _new_query_started(self, native_dialog):
+        if getattr(self, '_opening_saved_project', False):
+            return  # El enlace inicial no es una consulta nueva.
         # A map pick launched inside HidroCAUMAX must keep the previous basin
         # on screen until CAUMAX confirms a *valid* new Qci query. Invalid
         # clicks leave the original consultation intact.
