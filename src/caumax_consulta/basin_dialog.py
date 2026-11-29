@@ -159,11 +159,13 @@ class BasinDialog(QDialog):
         self._po_clip_generation = 0
         self._po_clip_task = None
         self._po_clip_path = None
+        self._po_visible_path = None
         self._po_clip_fingerprint = None
         self._po_clip_source = None
         self._pd_clip_generation = 0
         self._pd_clip_task = None
         self._pd_clip_path = None
+        self._pd_visible_path = None
         self._pd_clip_fingerprint = None
         self._pd_clip_period = None
         self._pd_clip_source = None
@@ -1186,6 +1188,7 @@ class BasinDialog(QDialog):
         if task is not None:
             task.cancel()
         self._po_clip_path = None
+        self._po_visible_path = None
         self._po_clip_fingerprint = None
         self._po_clip_source = None
         if hasattr(self, 'basin_hydrology_widget'):
@@ -1253,6 +1256,7 @@ class BasinDialog(QDialog):
             from .po_style import recolor_clipped_layer
             recolor_clipped_layer(task.result, 'po', self._po_ramp_key)
             self._po_clip_path = Path(task.result)
+            self._po_visible_path = Path(task.result)
             self._po_clip_source = task.source
             self.basin_hydrology_widget.set_clip_export_available(True)
             self.iface.messageBar().pushMessage(
@@ -1260,6 +1264,7 @@ class BasinDialog(QDialog):
                 level=Qgis.Info, duration=8)
         except (ValueError, RuntimeError, OSError) as error:
             self._po_clip_path = None
+            self._po_visible_path = None
             self.basin_hydrology_widget.set_clip_export_available(False)
             QMessageBox.warning(self, 'Recorte capa Po', str(error))
 
@@ -1287,8 +1292,8 @@ class BasinDialog(QDialog):
             destination += '.tif'
         try:
             target = export_po_clip(path, destination)
-            # Once the user exports a permanent TIFF, save that stable path
-            # in the consultation rather than the temporary crop directory.
+            # Use the permanent TIFF in saved consultations and PDF reports,
+            # but keep _po_visible_path pointing at the layer already in QGIS.
             self._po_clip_path = Path(target)
             self.iface.messageBar().pushMessage(
                 'HidroCAUMAX', 'Umbral Po exportado: ' + str(target),
@@ -1302,7 +1307,8 @@ class BasinDialog(QDialog):
             return
         try:
             from .po_style import recolor_clipped_layer
-            count = recolor_clipped_layer(self._po_clip_path, 'po', str(key))
+            count = recolor_clipped_layer(
+                self._po_visible_path or self._po_clip_path, 'po', str(key))
             if not count:
                 raise ValueError('El recorte P₀ no está visible en QGIS.')
             self._po_ramp_key = str(key)
@@ -1315,7 +1321,8 @@ class BasinDialog(QDialog):
             return
         try:
             from .po_style import recolor_clipped_layer
-            count = recolor_clipped_layer(self._pd_clip_path, 'pd', str(key))
+            count = recolor_clipped_layer(
+                self._pd_visible_path or self._pd_clip_path, 'pd', str(key))
             if not count:
                 raise ValueError('El recorte Pd-T no está visible en QGIS.')
             self._pd_ramp_key = str(key)
@@ -1329,6 +1336,7 @@ class BasinDialog(QDialog):
         if task is not None:
             task.cancel()
         self._pd_clip_path = None
+        self._pd_visible_path = None
         self._pd_clip_fingerprint = None
         self._pd_clip_period = None
         self._pd_clip_source = None
@@ -1416,6 +1424,7 @@ class BasinDialog(QDialog):
             from .po_style import recolor_clipped_layer
             recolor_clipped_layer(task.result, 'pd', self._pd_ramp_key)
             self._pd_clip_path = Path(task.result)
+            self._pd_visible_path = Path(task.result)
             self.basin_hydrology_widget.set_pd_clip_export_available(True, period)
             self.iface.messageBar().pushMessage(
                 'HidroCAUMAX',
@@ -1423,6 +1432,7 @@ class BasinDialog(QDialog):
                 level=Qgis.Info, duration=8)
         except (ValueError, RuntimeError, OSError) as error:
             self._pd_clip_path = None
+            self._pd_visible_path = None
             self.basin_hydrology_widget.set_pd_clip_export_available(False)
             QMessageBox.warning(self, 'Recorte capa Pd-T CEDEX', str(error))
 
@@ -2583,11 +2593,13 @@ class BasinDialog(QDialog):
                                        register_generated=False)
                 if kind == 'po':
                     self._po_clip_path = path
+                    self._po_visible_path = path
                     self._po_clip_source = record['source_path']
                     self._po_clip_fingerprint = fingerprint
                     self.basin_hydrology_widget.set_clip_export_available(True)
                 else:
                     self._pd_clip_path = path
+                    self._pd_visible_path = path
                     self._pd_clip_source = record['source_path']
                     self._pd_clip_fingerprint = fingerprint
                     self._pd_clip_period = period
