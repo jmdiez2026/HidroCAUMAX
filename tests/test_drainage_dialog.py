@@ -50,6 +50,11 @@ class DrainageDialogTests(unittest.TestCase):
         cls.app.initQgis()
 
     def setUp(self):
+        # Save operations may report optional SHP warnings. Avoid modal Qt
+        # warnings blocking unattended offscreen PyQGIS regressions.
+        quiet_warnings = patch('caumax_consulta.basin_dialog.QMessageBox.warning')
+        quiet_warnings.start()
+        self.addCleanup(quiet_warnings.stop)
         self.tmp=tempfile.TemporaryDirectory(prefix='hidrocaumax_drainage_dialog_')
         self.addCleanup(self.tmp.cleanup);self.folder=Path(self.tmp.name)
         private = patch('caumax_consulta.improved_storage.PLUGIN_ROOT', self.folder / 'plugin')
