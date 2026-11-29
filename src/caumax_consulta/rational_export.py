@@ -300,7 +300,8 @@ class RationalExportBridge(QObject):
             return None
         from .improved_storage import export_directory
         directory = str(export_directory())
-        suggested = str(Path(directory) / f'Cuenca_CAUMAX_{round(snapshot.x)}_{round(snapshot.y)}.shp')
+        suggested = str(Path(directory) / (
+            f'IC-5.2 Método Racional_Divisoria_X{round(snapshot.x)}_Y{round(snapshot.y)}.shp'))
         destination, selected_filter = QFileDialog.getSaveFileName(
             dialog, _TITLE, suggested, 'ESRI Shapefile (*.shp);;GeoPackage (*.gpkg)',
             options=QFileDialog.DontConfirmOverwrite,
