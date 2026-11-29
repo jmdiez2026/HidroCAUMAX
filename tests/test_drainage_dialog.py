@@ -147,10 +147,14 @@ class DrainageDialogTests(unittest.TestCase):
             dialog.export_closure_button.click()
         self.assertTrue(target.is_file())
         self.assertTrue(target.with_suffix('.qml').is_file())
-        layer = next(layer for layer in self.project.mapLayers().values()
-                     if layer.customProperty('HidroCAUMAX/main_course_outlet', False))
-        self.assertEqual(layer.renderer().symbol().color().name(), '#23e733')
+        # A manual save must not add anything to QGIS; the QML preserves its
+        # cartography when the user explicitly opens the saved SHP.
+        self.assertEqual(set(self.project.mapLayers()), self.initial_ids)
+        layer = QgsVectorLayer(str(target), 'Cierre guardado en disco', 'ogr')
         self.assertTrue(layer.isValid())
+        note, loaded_style = layer.loadNamedStyle(str(target.with_suffix('.qml')))
+        self.assertTrue(loaded_style, note)
+        self.assertEqual(layer.renderer().symbol().color().name(), '#23e733')
         self.assertEqual(layer.featureCount(), 1)
         point = next(layer.getFeatures()).geometry().asPoint()
         self.assertAlmostEqual(point.x(), self.analysis.outlet_x, places=6)

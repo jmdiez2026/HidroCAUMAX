@@ -285,7 +285,7 @@ class SmoothExportTests(unittest.TestCase):
         self.assertEqual(list(self.folder.iterdir()),[])
         self.assertEqual(set(QgsProject.instance().mapLayers()),self.initial_ids)
 
-    def test_map_destination_defaults_to_shp_and_adds_exact_variants_to_project(self):
+    def test_map_destination_defaults_to_shp_and_keeps_exact_variants_only_on_disk(self):
         original=QgsGeometry()
         original.fromWkb(self.basin.geometry_wkb)
         geometries={'suavizada':original.smooth(1,.3,-1,180),'original':original}
@@ -298,8 +298,9 @@ class SmoothExportTests(unittest.TestCase):
         self.assertTrue(chooser.call_args.args[2].endswith('.shp'))
         self.assertTrue(chooser.call_args.args[3].startswith('Shapefile'))
         self.assertEqual(len(saved),2)
-        self.assertEqual(set(QgsProject.instance().mapLayers())-self.initial_ids,
-                         {layer.id() for layer in saved})
+        self.assertEqual(set(QgsProject.instance().mapLayers()), self.initial_ids)
+        self.assertTrue(all(QgsProject.instance().mapLayer(layer.id()) is None
+                            for layer in saved))
         for kind,layer in zip(('original','suavizada'),saved):
             self.assertTrue((self.folder/f'chosen_{kind}.shp').exists())
             feature=next(layer.getFeatures())

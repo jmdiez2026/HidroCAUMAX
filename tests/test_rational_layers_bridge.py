@@ -252,7 +252,9 @@ class RationalLayersBridgeTests(unittest.TestCase):
                 # No elided text and both rows use a uniform compact height.
                 self.assertGreaterEqual(b.width(), b.sizeHint().width())
                 self.assertEqual(b.iconSize(), QSize(18, 18))
-                self.assertEqual(b.height(), max(26, b.fontMetrics().height() + 8))
+                self.assertEqual(b.height(), max(26, b.fontMetrics().height() + 8),
+                                 f'{b.text()}: actual={b.height()} min={b.minimumHeight()} '
+                                 f'max={b.maximumHeight()} font={b.fontMetrics().height()}')
             self.assertLessEqual(binding.button.geometry().right(), binding.button.parentWidget().width())
             clicked = Mock()
             with patch.object(exporter, 'export_dialog', clicked):
@@ -288,7 +290,9 @@ class RationalLayersBridgeTests(unittest.TestCase):
             self.assertLessEqual(margins.top() + margins.bottom(), 6)
             self.assertEqual(frame.layout().spacing(), 3)
             heights = {b.height() for b in buttons}
-            self.assertEqual(len(heights), 1)
+            self.assertEqual(len(heights), 1, str([(b.text(), b.height(),
+                b.minimumHeight(), b.maximumHeight(), b.fontMetrics().height())
+                for b in buttons]))
             self.assertLessEqual(next(iter(heights)), 30)
             for b in buttons:
                 self.assertFalse(b.icon().isNull())
@@ -599,8 +603,9 @@ class RationalLayersBridgeTests(unittest.TestCase):
                               return_value=(str(output), 'Shapefile (*.shp)'))
         save = patch.object(closure_layers, 'export_closure',
                             return_value=(output, object()))
-        with choose as chooser, save as writer:
+        with choose as chooser, save as writer, patch.object(ui.QMessageBox, 'warning') as warnings:
             current.closure_button.click()
+        self.assertTrue(writer.called, 'El guardado no llegó al exportador: '+str(warnings.call_args))
         proposed = Path(chooser.call_args.args[2])
         self.assertEqual(proposed.name,
             'IC-5.2 Método Racional_Cierre_CursoPrincipal_X353387_Y4725249.shp')

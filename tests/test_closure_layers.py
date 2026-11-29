@@ -49,14 +49,15 @@ class ClosureLayersTests(unittest.TestCase):
         self.assertEqual(symbol.color().name(), '#ffe800')
         self.assertAlmostEqual(symbol.size(), 5.)
 
-    def test_guardar_cierre_writes_one_point_shapefile_and_loads_it_in_qgis(self):
+    def test_guardar_cierre_writes_shapefile_to_disk_without_loading_it_in_qgis(self):
         target = self.folder / 'Cierre_353387_4725249.shp'
         written, saved = export_closure(353387.1465, 4725249.11019,
                                        self.crs, target)
         self.assertEqual(written, target)
         self.assertTrue(all(target.with_suffix(s).is_file()
                             for s in ('.shp', '.shx', '.dbf', '.prj')))
-        self.assertIs(self.project.mapLayer(saved.id()), saved)
+        self.assertIsNone(self.project.mapLayer(saved.id()))
+        self.assertEqual(set(self.project.mapLayers()), self.original)
         self.assertEqual(saved.featureCount(), 1)
         self.assertEqual(saved.renderer().symbol().color().name(), '#ffe800')
         point = next(saved.getFeatures()).geometry().asPoint()
@@ -83,6 +84,7 @@ class ClosureLayersTests(unittest.TestCase):
         self.assertAlmostEqual(point.x(), analysis.outlet_x, places=6)
         self.assertAlmostEqual(point.y(), analysis.outlet_y, places=6)
         self.assertNotEqual(point.x(), analysis.selected_x)
+        self.assertIsNone(self.project.mapLayer(layer.id()))
         self.assertTrue(destination.with_suffix('.qml').is_file())
         self.assertTrue(all(destination.with_suffix(s).is_file()
                             for s in ('.shp', '.shx', '.dbf', '.prj')))

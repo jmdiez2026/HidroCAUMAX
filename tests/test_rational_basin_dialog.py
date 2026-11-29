@@ -170,6 +170,7 @@ class RationalBasinDialogTests(unittest.TestCase):
             EXPORT_FILENAME, export_po_clip, suggested_po_export_filename)
 
         analysis = SimpleNamespace(outlet_x=347325.2, outlet_y=4682199.7)
+        baseline_layers = set(self.project.mapLayers())
         rational = SimpleNamespace(source_kind='rational')
         snzi = SimpleNamespace(source_kind='caumax_raster')
         name = 'IC-5.2 Método Racional_Umbral Po_X347325_Y4682200.tif'
@@ -221,7 +222,7 @@ class RationalBasinDialogTests(unittest.TestCase):
         self.assertEqual(export_po_clip(original, output), output)
         self.assertEqual(hashlib.sha256(output.read_bytes()).hexdigest(),
                          expected_sha)
-        self.assertEqual(set(self.project.mapLayers()), self.initial_ids)
+        self.assertEqual(set(self.project.mapLayers()), baseline_layers)
 
     def test_rational_pd_export_proposes_pdrecortes_coordinate_name_and_preserves_bytes(self):
         """Pd-T keeps the selected CEDEX raster; only the default path changes."""
@@ -230,6 +231,7 @@ class RationalBasinDialogTests(unittest.TestCase):
             PD_EXPORT_FILENAME, export_pd_clip, suggested_pd_export_filename)
 
         analysis = SimpleNamespace(outlet_x=347325.2, outlet_y=4682199.7)
+        baseline_layers = set(self.project.mapLayers())
         rational = SimpleNamespace(source_kind='rational')
         snzi = SimpleNamespace(source_kind='caumax_raster')
         name = 'IC-5.2 Método Racional_Pd-T_X347325_Y4682200IC.tif'
@@ -313,7 +315,7 @@ class RationalBasinDialogTests(unittest.TestCase):
                          expected_hash)
         with self.assertRaisesRegex(ValueError, 'existe'):
             export_pd_clip(original, exported)
-        self.assertEqual(set(self.project.mapLayers()), self.initial_ids)
+        self.assertEqual(set(self.project.mapLayers()), baseline_layers)
 
     def test_initial_task_checks_exact_native_basin_before_publishing(self):
         task = AnalysisTask(self.fixture.query, lambda *args: None)
