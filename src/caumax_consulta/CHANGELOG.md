@@ -3,6 +3,7 @@
 - Se compactan verticalmente los botones GEA del Método Racional: iconos de 18 px, relleno 2 × 6 px, separación de 3 px entre filas y márgenes reducidos, sin truncar textos.
 - Se conserva la distribución en dos filas, los iconos elegidos y los manejadores originales.
 - «Guardar Cierre» propone la estructura `IC-5.2 Método Racional_Cierre_CursoPrincipal_X…_Y….shp`, usando las coordenadas del cierre seleccionado.
+- «Exportar capa P₀» en Método Racional sugiere `C:\\HidroCAUMAX\\PoRecortes\\IC-5.2 Método Racional_Umbral Po_X…_Y….tif`, con coordenadas del cierre calculado. Los nombres SNZI no se modifican. El destino sigue siendo editable y nunca se sobrescribe automáticamente.
 - Añadidas regresiones PyQGIS para verificar alturas, etiquetas, iconos y nombre predeterminado del SHP.
 
 # HidroCAUMAX 1.0.36 — Instalación P₀ y rampa gradual (29/11/2026)
