@@ -61,6 +61,39 @@ class AltitudeMapSelectionTests(unittest.TestCase):
         with self.assertRaises(InterruptedError):
             hs.altitude_mask(str(self.path),self.basin,self.wkt,7,15,cancelled=lambda:True)
 
+    def test_brown_selection_and_rightward_total_transparency(self):
+        """The selected native cells are brown and rightmost means invisible."""
+        before_dem = self.path.read_bytes()
+        raster = hs.altitude_mask(str(self.path), self.basin, self.wkt, 7, 15)
+        self.addCleanup(Path(raster['path']).unlink, missing_ok=True)
+        a = SimpleNamespace(
+            values={'hypsometric': .5},
+            diagnostics={'hypsometric_curve': build_hypsometric_curve(
+                np.arange(25, dtype=np.float64), 1.0, .5)})
+        widget = HypsometricWidget()
+        self.addCleanup(widget.close)
+        widget.set_analysis(a)
+        widget._selected_index = 1
+        task = SimpleNamespace(result=raster,
+                               generation=widget._selection_generation, error='')
+        widget._selection_task = task
+        widget._selection_finished(task, True)
+        layer = widget._selection_layer
+        self.assertIsNotNone(layer)
+        self.assertEqual(layer.renderer().classData()[0].color.name(), '#704321')
+        widget.opacity_slider.setValue(0)
+        self.assertAlmostEqual(layer.renderer().opacity(), 1.0)
+        self.assertEqual(widget.selection_state()['opacity'], 100)
+        widget.opacity_slider.setValue(100)
+        self.assertAlmostEqual(layer.renderer().opacity(), 0.0)
+        self.assertEqual(widget.selection_state()['opacity'], 0)
+        self.assertIn('100 %', widget.opacity_slider.toolTip())
+        # Saved state retains legacy *opacity* semantics for existing projects.
+        widget.restore_selection_state(selected_index=None, opacity=70)
+        self.assertEqual(widget.opacity_slider.value(), 30)
+        self.assertEqual(widget.selection_state()['opacity'], 70)
+        self.assertEqual(self.path.read_bytes(), before_dem)
+
     def test_curve_click_and_dimensionless_view_refer_to_same_physical_altitude(self):
         heights=np.arange(20,dtype=np.float64)
         sample=SimpleNamespace(
