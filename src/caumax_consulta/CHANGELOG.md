@@ -4,6 +4,7 @@
 - Se conserva la distribución en dos filas, los iconos elegidos y los manejadores originales.
 - «Guardar Cierre» propone la estructura `IC-5.2 Método Racional_Cierre_CursoPrincipal_X…_Y….shp`, usando las coordenadas del cierre seleccionado.
 - «Exportar capa P₀» en Método Racional sugiere `C:\\HidroCAUMAX\\PoRecortes\\IC-5.2 Método Racional_Umbral Po_X…_Y….tif`, con coordenadas del cierre calculado. Los nombres SNZI no se modifican. El destino sigue siendo editable y nunca se sobrescribe automáticamente.
+- «Exportar capa Pd-T CEDEX» en Método Racional sugiere `C:\\HidroCAUMAX\\PdRecortes\\IC-5.2 Método Racional_Pd-T_X…_Y…IC.tif` (sufijo literal `IC` inmediatamente antes de `.tif`), con X/Y del cierre. Se conserva el período CEDEX seleccionado y los nombres predeterminados SNZI.
 - Añadidas regresiones PyQGIS para verificar alturas, etiquetas, iconos y nombre predeterminado del SHP.
 
 # HidroCAUMAX 1.0.36 — Instalación P₀ y rampa gradual (29/11/2026)
