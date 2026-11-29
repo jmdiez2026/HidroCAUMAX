@@ -323,9 +323,11 @@ class HypsometricWidget(QWidget):
         self.dimensionless_check.setStyleSheet('QCheckBox { background-color: white; }')
         self.opacity_slider = QSlider(Qt.Horizontal, self.canvas)
         self.opacity_slider.setRange(0, 100)
-        self.opacity_slider.setValue(70)
+        self.opacity_slider.setValue(30)
         self.opacity_slider.setFixedWidth(94)
-        self.opacity_slider.setToolTip('Opacidad del resaltado de celdas: 70 %')
+        self.opacity_slider.setToolTip('Transparencia de las celdas: 30 % · a la derecha, 100 % transparente')
+        self.opacity_slider.setObjectName('HidroCAUMAXTransparenciaHipsometrica')
+        self.opacity_slider.setAccessibleName('Transparencia de celdas hipsométricas')
         self.opacity_slider.valueChanged.connect(self._set_selection_opacity)
         self.hi_label = QLabel(self)
         self.status_label = QLabel(self)
@@ -377,14 +379,14 @@ class HypsometricWidget(QWidget):
         """Portable display state; the DEM selection raster is regenerated on restore."""
         return {
             'selected_index': self._selected_index,
-            'opacity': int(self.opacity_slider.value()),
+            'opacity': int(100 - self.opacity_slider.value()),
         }
 
     def restore_selection_state(self, selected_index=None, opacity=70):
-        """Restore the selected physical elevation and its opacity, if available."""
+        """Restore the physical selection and its legacy stored opacity, not slider percent."""
         if type(opacity) is not int or not 0 <= opacity <= 100:
             raise ValueError('La opacidad hipsométrica debe estar entre 0 y 100 %.')
-        self.opacity_slider.setValue(opacity)
+        self.opacity_slider.setValue(100 - opacity)
         if selected_index is None:
             self._cancel_selection()
             self._selected_index = None
@@ -465,8 +467,8 @@ class HypsometricWidget(QWidget):
             qlayer.setRenderer(QgsPalettedRasterRenderer(
                 qlayer.dataProvider(), 1, [
                     QgsPalettedRasterRenderer.Class(
-                        1, QColor('#EE7827'), 'Celdas hasta la altitud seleccionada')]))
-            qlayer.renderer().setOpacity(self.opacity_slider.value() / 100.0)
+                        1, QColor('#704321'), 'Celdas marrones bajo la altitud seleccionada')]))
+            qlayer.renderer().setOpacity(1.0 - self.opacity_slider.value() / 100.0)
             qlayer.setCustomProperty('HidroCAUMAX/hypsometry_selection_owner', 'true')
             QgsProject.instance().addMapLayer(qlayer)
             self._selection_layer = qlayer
@@ -484,11 +486,11 @@ class HypsometricWidget(QWidget):
 
     def _set_selection_opacity(self, value):
         self.opacity_slider.setToolTip(
-            f'Opacidad del resaltado de celdas: {value} %')
+            f'Transparencia de las celdas: {value} % (derecha = 100 %)')
         layer = self._selection_layer
         if layer is not None:
             try:
-                layer.renderer().setOpacity(value / 100.0)
+                layer.renderer().setOpacity(1.0 - value / 100.0)
                 layer.triggerRepaint()
             except RuntimeError:
                 pass

@@ -625,10 +625,10 @@ class RationalLayersBridge(QObject):
         if not self._running or self._bindings.get(id(binding.dialog)) is not binding:
             return
         try:
-            from .improved_storage import export_directory
+            from .improved_storage import generated_layers_directory
             from .closure_layers import export_closure
             x, y = map(_number, self._fields(binding.dialog))
-            suggested = export_directory() / (
+            suggested = generated_layers_directory() / (
                 'IC-5.2 Método Racional_Cierre_CursoPrincipal_X%.0f_Y%.0f.shp' % (x, y))
             path, selected = QFileDialog.getSaveFileName(
                 binding.dialog, 'Guardar Cierre · SHP', str(suggested),
@@ -638,7 +638,7 @@ class RationalLayersBridge(QObject):
             if not Path(path).suffix:
                 path += '.shp'
             target, _ = export_closure(x, y, self._native_crs(), path)
-            binding.error.setText('Sección de cierre guardada y cargada en QGIS: ' + str(target))
+            binding.error.setText('Sección de cierre guardada en disco: ' + str(target))
             binding.error.show()
         except (ValueError, RuntimeError, OSError) as error:
             QMessageBox.warning(binding.dialog, 'Guardar Cierre', str(error))

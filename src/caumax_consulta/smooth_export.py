@@ -194,7 +194,7 @@ def _export_destinations(geometries, destination):
 
 
 def export_previewed(analysis, query, geometries, destination, degree,
-                     add_to_project=True):
+                     add_to_project=False):
     """Export the cached geometries already displayed on the QGIS map.
 
     This function never smooths, simplifies, transforms or renders a geometry.
@@ -267,7 +267,8 @@ def choose_export_destination(parent, analysis, query, geometries, degree):
     if not Path(destination).suffix:
         destination += '.gpkg' if '*.gpkg' in selected else '.shp'
     try:
-        return export_previewed(analysis, query, geometries, destination, degree)
+        return export_previewed(analysis, query, geometries, destination, degree,
+                                add_to_project=False)
     except Exception as error:
         QMessageBox.critical(parent, 'CAUMAX · Exportar divisoria', str(error))
         return []
@@ -466,7 +467,7 @@ class SmoothExportDialog(QDialog):
     def destinations(self, destination):
         return _export_destinations(dict.fromkeys(self.selected_kinds()), destination)
 
-    def export_to(self, destination, add_to_project=True):
+    def export_to(self, destination, add_to_project=False):
         """Save only an already rendered snapshot; never smooth again here."""
         if not self._preview_ready or not self.save_button.isEnabled():
             raise ValueError('Espera a que se muestre la vista previa antes de guardar.')

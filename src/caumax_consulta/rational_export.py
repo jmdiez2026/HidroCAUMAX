@@ -312,9 +312,8 @@ class RationalExportBridge(QObject):
             destination += '.gpkg' if '*.gpkg' in selected_filter else '.shp'
         try:
             saved = _write(_make_layer(snapshot), destination)
-            from .layer_order import add_result_layer
-            if add_result_layer(saved) is None:
-                raise ValueError('La cuenca se ha guardado, pero no se pudo añadir al proyecto.')
+            # This is an explicit user export: preserve it on disk only,
+            # without changing the project's layer tree.
         except Exception as error:
             QMessageBox.critical(dialog, _TITLE, str(error))
             return None

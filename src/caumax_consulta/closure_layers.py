@@ -129,10 +129,10 @@ def persist_generated_closure(layer):
 
 def export_closure(x, y, crs, destination, *, label=SHAPE_LABEL,
                    symbol_factory=closure_symbol, property_key=CLOSURE_ROLE):
-    """Write an exact one-point SHP and register it in QGIS; no overwrite."""
+    """Write a verified one-point SHP to disk without loading it into QGIS."""
     from .watershed_export import _check_new_destination
-    from .layer_order import add_result_layer
-    from .generated_cleanup import register_dataset
+    # A user-requested SHP is not an automatic D8 result, and must not be
+    # added to QGIS or registered for automatic cleanup.
 
     target, suffix = _check_new_destination(destination)
     if suffix != '.shp':
@@ -152,14 +152,12 @@ def export_closure(x, y, crs, destination, *, label=SHAPE_LABEL,
     saved.setCustomProperty(property_key, True)
     saved.setCustomProperty('HidroCAUMAX/selected_point_x', float(x))
     saved.setCustomProperty('HidroCAUMAX/selected_point_y', float(y))
-    if add_result_layer(saved) is None:
-        raise ValueError('El punto se guardó, pero QGIS no pudo cargarlo.')
+    # Validated layer is deliberately unregistered. QML remains available on disk.
     # SHP carries no native QGIS renderer. A sibling .qml preserves the green
     # cartography when added again from QGIS (and when archiving the project).
     if property_key == GREEN_CLOSURE_ROLE:
         style_path = target.with_suffix('.qml')
         saved.saveNamedStyle(str(style_path))
-    register_dataset(target)
     return target, saved
 
 

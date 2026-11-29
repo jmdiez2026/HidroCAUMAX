@@ -301,7 +301,7 @@ class BasinDialog(QDialog):
         self.export_closure_button = QPushButton('Guardar Cierre', smoothing)
         self.export_closure_button.setToolTip(
             'Guardar la posición exacta de la cruz azul como SHP de punto '
-            'con círculo verde intenso y añadirla a QGIS.')
+            'con círculo verde intenso en disco, sin añadirla a QGIS.')
         self.export_button = QPushButton('Guardar Divisoria', smoothing)
         self.export_button.setToolTip(
             'Guardar los polígonos de la divisoria activa como SHP o GPKG.')
@@ -2788,12 +2788,12 @@ class BasinDialog(QDialog):
         if not Path(destination).suffix:
             destination += '.shp'
         try:
-            path, saved = export_green_course_closure(analysis, destination)
+            path, _saved = export_green_course_closure(analysis, destination)
             self.status.setText(
                 'Cierre de la cruz azul exportado como punto verde: ' + str(path))
             try:
                 self.iface.messageBar().pushMessage(
-                    'HidroCAUMAX', 'Cierre verde guardado y cargado: ' + str(path),
+                    'HidroCAUMAX', 'Cierre verde guardado en disco: ' + str(path),
                     level=Qgis.Info, duration=7)
             except (AttributeError, RuntimeError):
                 pass
@@ -3191,7 +3191,7 @@ class BasinDialog(QDialog):
                 errors.append('Guardar Divisoria: ya existe ' + ', '.join(existing))
             else:
                 export_previewed(analysis, query, geometries, destination,
-                                 self.smoothing_degree.value())
+                                 self.smoothing_degree.value(), add_to_project=False)
                 saved.extend(path.name for path in targets.values())
         except Exception as error:
             errors.append('Guardar Divisoria: ' + str(error))
