@@ -1,0 +1,50 @@
+"""Version 1.0.36 invariants for the safe installer and smoother P₀ ramp."""
+from pathlib import Path
+import re
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+PLUGIN = ROOT / 'src/caumax_consulta'
+
+
+class V136Contracts(unittest.TestCase):
+    def test_metadata_and_po_are_packaged(self):
+        self.assertIn('version=1.0.36', (PLUGIN/'metadata.txt').read_text(encoding='utf-8'))
+        reference = PLUGIN / 'ResolucionMejorada'
+        self.assertTrue((reference/'Po_Spain_CLC2000_100x100_30N_AdrLBallesteros.tif').is_file())
+        self.assertTrue((reference/'Po_Spain_CLC2000_100x100_30N_AdrLBallesteros.tif.aux.xml').is_file())
+
+    def test_installer_creates_external_results_and_never_overwrites_p0(self):
+        source = (ROOT/'packaging/windows/installer.nsi').read_text(encoding='utf-8')
+        for folder in ('Capas_Generadas', 'Informes', 'PoRecortes', 'PdRecortes', 'ResolucionMejorada'):
+            self.assertIn('CreateDirectory "C:\\\\HidroCAUMAX\\\\' + folder + '"', source)
+        for suffix in ('.tif', '.tif.aux.xml'):
+            name = 'Po_Spain_CLC2000_100x100_30N_AdrLBallesteros' + suffix
+            self.assertIn('IfFileExists "C:\\\\HidroCAUMAX\\\\ResolucionMejorada\\\\' + name + '"', source)
+            self.assertIn('CopyFiles /SILENT', source)
+        self.assertIn('IfErrors results_failed', source)
+        self.assertNotIn('Selecciona el perfil de QGIS', source)
+        self.assertNotIn('Otros perfiles, complementos y datos se conservan.', source)
+        self.assertIn('StrCpy $ProfileName "default"', source)
+        self.assertNotIn('RMDir /r', source)
+
+    def test_po_render_is_continuous_automatically_stretched(self):
+        code = (PLUGIN/'po_style.py').read_text(encoding='utf-8')
+        for fragment in ('PO_GRADUAL_STOPS = 129', 'PO_PERCENTILES = (0.02, 0.98)',
+                         'QgsColorRampShader.Continuous', 'setUseContinuousLegend(True)',
+                         'HidroCAUMAX/po_display_range_mm', 'histogramVector'):
+            self.assertIn(fragment, code)
+        self.assertNotIn('CopyFiles /SILENT', code)
+        source = (PLUGIN/'improved_storage.py').read_text(encoding='utf-8')
+        self.assertNotIn('_copy_missing(source, export_directory() / PO_USER_FILENAME', source)
+
+    def test_compact_four_actions_keep_texts_and_accessibility(self):
+        code = (PLUGIN/'basin_dialog.py').read_text(encoding='utf-8')
+        for text in ('Nueva selección', 'Ajuste Punto de Cierre', 'Borrar Delineado',
+                     'Generar capas D8', 'resolution_actions.setColumnStretch(4, 1)',
+                     'padding: 2px 3px'):
+            self.assertIn(text, code)
+
+
+if __name__ == '__main__':
+    unittest.main()
