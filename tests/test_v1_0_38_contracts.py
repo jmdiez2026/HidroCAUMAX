@@ -9,18 +9,22 @@ PLUGIN = ROOT / 'src/caumax_consulta'
 class V138ReleaseContracts(unittest.TestCase):
     def test_metadata_and_readme_match_the_release(self):
         metadata = (PLUGIN/'metadata.txt').read_text(encoding='utf-8')
-        self.assertIn('version=1.0.38', metadata)
+        version = next(line.partition('=')[2] for line in metadata.splitlines() if line.startswith('version='))
+        self.assertGreaterEqual(tuple(map(int, version.split('.'))), (1, 0, 38))
         readme = (PLUGIN/'README.md').read_text(encoding='utf-8')
-        self.assertIn('versión técnica del paquete es **1.0.38**', readme)
+        self.assertIn(f'versión técnica del paquete es **{version}**', readme)
         for marker in ('Guardar Aplicación', 'IC-5.2 Aplicaciones',
                        'IC-5.2 Método Racional_X347325_Y4682200.json'):
             self.assertIn(marker, readme)
 
     def test_main_readme_has_new_installer_links(self):
         readme = (ROOT/'README.md').read_text(encoding='utf-8')
-        self.assertIn('HidroCAUMAX_v1_0_38_Setup.exe', readme)
-        self.assertIn('HidroCAUMAX_v1_0_38.zip', readme)
-        self.assertIn('/releases/download/v1.0.38/', readme)
+        metadata = (PLUGIN/'metadata.txt').read_text(encoding='utf-8')
+        version = next(line.partition('=')[2] for line in metadata.splitlines() if line.startswith('version='))
+        package = 'HidroCAUMAX_v' + version.replace('.', '_')
+        self.assertIn(package + '_Setup.exe', readme)
+        self.assertIn(package + '.zip', readme)
+        self.assertIn('/releases/download/v' + version + '/', readme)
 
     def test_legacy_folder_is_only_renamed_not_deleted_by_installer(self):
         installer = (ROOT/'packaging/windows/installer.nsi').read_text(encoding='utf-8')

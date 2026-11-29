@@ -9,7 +9,9 @@ PLUGIN = ROOT / 'src/caumax_consulta'
 
 class V136Contracts(unittest.TestCase):
     def test_metadata_and_po_are_packaged(self):
-        self.assertIn('version=1.0.38', (PLUGIN/'metadata.txt').read_text(encoding='utf-8'))
+        metadata = (PLUGIN/'metadata.txt').read_text(encoding='utf-8')
+        version = next(line.partition('=')[2] for line in metadata.splitlines() if line.startswith('version='))
+        self.assertGreaterEqual(tuple(map(int, version.split('.'))), (1, 0, 36))
         reference = PLUGIN / 'ResolucionMejorada'
         self.assertTrue((reference/'Po_Spain_CLC2000_100x100_30N_AdrLBallesteros.tif').is_file())
         self.assertTrue((reference/'Po_Spain_CLC2000_100x100_30N_AdrLBallesteros.tif.aux.xml').is_file())
