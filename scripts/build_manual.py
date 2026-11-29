@@ -211,6 +211,9 @@ rendered=pypdfium2.PdfDocument(str(PDF))
 expected=len(TITLE_NAMES)
 if len(rendered)!=expected:
     raise SystemExit(f'ERROR: {len(rendered)} páginas frente a {expected} capítulos. Se requiere ajustar maquetación.')
+# Elimina miniaturas de ediciones anteriores (por ejemplo page-17.png).
+for stale in OUT.glob('page-*.png'):
+    stale.unlink()
 for i in range(len(rendered)):
     rendered[i].render(scale=1.5).to_pil().save(OUT/f'page-{i+1:02d}.png',optimize=True)
 manifest={'titles':TITLE_NAMES,'pdf_sha256':hashlib.sha256(PDF.read_bytes()).hexdigest()}
