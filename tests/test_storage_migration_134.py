@@ -7,7 +7,10 @@ import sys
 import pytest
 
 
-ROOT = Path(__file__).resolve().parents[1] / 'caumax_consulta'
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+ROOT = (PROJECT_ROOT / 'src' / 'caumax_consulta'
+        if (PROJECT_ROOT / 'src' / 'caumax_consulta').is_dir()
+        else PROJECT_ROOT / 'caumax_consulta')
 
 
 def load(name):
