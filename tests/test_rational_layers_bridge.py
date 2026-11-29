@@ -608,7 +608,11 @@ class RationalLayersBridgeTests(unittest.TestCase):
                             return_value=(output, object()))
         with choose as chooser, save as writer, patch.object(ui.QMessageBox, 'warning') as warnings:
             current.closure_button.click()
-        self.assertTrue(writer.called, 'El guardado no llegó al exportador: '+str(warnings.call_args))
+        self.assertTrue(writer.called,
+            'No se llamó al exportador: chooser=' + str(chooser.call_args)
+            + ' return=' + repr(chooser.return_value)
+            + ' warning=' + str(warnings.call_args)
+            + ' button_enabled=' + str(current.closure_button.isEnabled()))
         proposed = Path(chooser.call_args.args[2])
         self.assertEqual(proposed.name,
             'IC-5.2 Método Racional_Cierre_CursoPrincipal_X353387_Y4725249.shp')

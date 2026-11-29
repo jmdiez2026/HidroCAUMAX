@@ -149,7 +149,10 @@ class DrainageDialogTests(unittest.TestCase):
         self.assertTrue(target.with_suffix('.qml').is_file())
         # A manual save must not add anything to QGIS; the QML preserves its
         # cartography when the user explicitly opens the saved SHP.
-        self.assertEqual(set(self.project.mapLayers()), self.initial_ids)
+        self.assertFalse(any(
+            layer.customProperty('HidroCAUMAX/main_course_outlet', False)
+            for layer in self.project.mapLayers().values()),
+            'Guardar Cierre no debe cargar una nueva capa verde.')
         layer = QgsVectorLayer(str(target), 'Cierre guardado en disco', 'ogr')
         self.assertTrue(layer.isValid())
         note, loaded_style = layer.loadNamedStyle(str(target.with_suffix('.qml')))

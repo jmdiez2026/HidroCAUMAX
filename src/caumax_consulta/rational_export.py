@@ -32,7 +32,7 @@ ACTION_FRAME_NAME = 'HidroCAUMAXRationalActionFrame'
 # Compact styling applies only to the six GEA actions. Standalone export
 # keeps the native button dimensions and original QGIS integration.
 ACTION_BUTTON_STYLE = '''QPushButton { background-color: #D9F0FF; color: #173D52;
-border: 1px solid #7EB4D0; border-radius: 3px; padding: 2px 6px; min-height: 0px; }
+border: 1px solid #7EB4D0; border-radius: 3px; padding: 2px 6px; }
 QPushButton:hover { background-color: #C7E8FF; }
 QPushButton:disabled { background-color: #EAF3F8; color: #7A8790; }'''
 GEA_ICON_SIZE = 18
