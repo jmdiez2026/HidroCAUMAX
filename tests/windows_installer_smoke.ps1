@@ -21,6 +21,8 @@ $report = [ordered]@{
 }
 $owned = @{}
 $createdProfiles = [Collections.Generic.List[string]]::new()
+$createdResultsRoot = $false
+$resultsRoot = 'C:\HidroCAUMAX'
 $steps = [Collections.Generic.List[object]]::new()
 $ReportPath = [IO.Path]::GetFullPath($ReportPath)
 [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($ReportPath)) | Out-Null
@@ -280,7 +282,7 @@ public static class HcauWin32 {
     $registryCleanupAllowed = $true
     $report.profile = $profilePath
     $report.control_profile = $controlProfile
-    $report.isolation = 'Two unique profiles below the real current-user APPDATA; no existing profile or shell-folder configuration modified'
+    $report.isolation = 'Only a fresh default profile and unique control profile; pre-existing profiles and data are never touched'
     $controlFiles = [ordered]@{
         (Join-Path $profilePath 'proyecto-ajeno.txt') = "project-$tag"
         (Join-Path $profilePath 'python\plugins\otro_complemento\datos.txt') = "other-plugin-$tag"
