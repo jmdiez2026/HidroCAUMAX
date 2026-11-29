@@ -198,15 +198,8 @@ public static class HcauWin32 {
         Start-OwnProcess $InstallerPath
         $next = Wait-Control 'Welcome: Next' { Find-Button '(?i)siguiente|next' }
         [HcauWin32]::Click($next.Handle)
-        $combo = Wait-Control 'Finding the visible QGIS profile selector' {
-            foreach ($win in @(Get-OwnWindows)) {
-                $controls = @([HcauWin32]::Children($win.Handle) | Where-Object ClassName -eq 'ComboBox')
-                if ($controls.Count -eq 1) { return $controls[0] }
-            }
-            return $null
-        }
-        [HcauWin32]::SelectProfile($combo.Handle, $profileName)
-        $null = Wait-Control "Selected profile destination: $pluginPath" {
+        # The installer now always targets the standard QGIS profile.
+        $null = Wait-Control "Automatic default profile destination: $pluginPath" {
             foreach ($win in @(Get-OwnWindows)) {
                 foreach ($control in @([HcauWin32]::Children($win.Handle))) {
                     if ($control.Text -eq $pluginPath) { return $true }
@@ -214,6 +207,10 @@ public static class HcauWin32 {
             }
             return $null
         }
+        $combos = @(Get-OwnWindows | ForEach-Object {
+            [HcauWin32]::Children($_.Handle) | Where-Object ClassName -eq 'ComboBox'
+        })
+        Assert-True ($combos.Count -eq 0) 'The installer must not offer a profile selector.'
         $install = Wait-Control 'Profile: Install' { Find-Button '(?i)instalar|install|siguiente|next' }
         [HcauWin32]::Click($install.Handle)
         $finish = Wait-Control 'Installation: Finish' { Find-Button '(?i)terminar|finalizar|finish|cerrar|close' } 40
@@ -265,15 +262,19 @@ public static class HcauWin32 {
     # Shell-known APPDATA, not an environment override ignored by NSIS CSIDL_APPDATA.
     $profilesRoot = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'QGIS\QGIS3\profiles'
     $tag = [Guid]::NewGuid().ToString('N')
-    $profileName = "HidroCAUMAX-ci-$tag"
+    $profileName = "default"
     $profilePath = Join-Path $profilesRoot $profileName
-    $controlProfile = Join-Path $profilesRoot "$profileName-control"
+    $controlProfile = Join-Path $profilesRoot "$profileName-control-$tag"
     foreach ($path in @($profilePath, $controlProfile)) {
         Assert-True (-not (Test-Path -LiteralPath $path)) "Refusing an existing test profile: $path"
         [IO.Directory]::CreateDirectory($path) | Out-Null
         $createdProfiles.Add($path)
     }
     $pluginPath = Join-Path $profilePath 'python\plugins\caumax_consulta'
+    # Never touch any pre-existing result tree in these real Windows tests.
+    $resultsRoot = 'C:\HidroCAUMAX'
+    Assert-True (-not (Test-Path -LiteralPath $resultsRoot)) 'Refusing a pre-existing C:\HidroCAUMAX tree.'
+    $createdResultsRoot = $true
     $registryPath = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\HidroCAUMAX-QGIS3-$profileName"
     Assert-True (-not (Test-Path -LiteralPath $registryPath)) 'Unique test registry key already exists.'
     $registryCleanupAllowed = $true
@@ -305,6 +306,18 @@ public static class HcauWin32 {
     Assert-True ($improvedItems.Count -eq 2 -and @($improvedItems | Where-Object PSIsContainer).Count -eq 0) 'Fresh ResolucionMejorada must contain exactly the two P0 files.'
     Assert-True ((@($improvedItems.Name | Sort-Object) -join '|') -ceq (@($initialImprovedFiles | Sort-Object) -join '|')) 'Unexpected initial file in ResolucionMejorada.'
     Record-Check 'fresh_improved_folder_only_p0_and_auxiliary' @{ files = $initialImprovedFiles }
+    # The EXE must create both references in C:\HidroCAUMAX immediately,
+    # even before the QGIS plugin has ever been imported or started.
+    foreach ($name in $initialImprovedFiles) {
+        $external = Join-Path (Join-Path $resultsRoot 'ResolucionMejorada') $name
+        Assert-True (Test-Path -LiteralPath $external -PathType Leaf) "Reference not copied: $external"
+        $expectedHash = $expected['ResolucionMejorada/' + $name]
+        Assert-True ((Get-FileHash -LiteralPath $external -Algorithm SHA256).Hash.ToLowerInvariant() -eq $expectedHash) "P0 bytes differ: $external"
+    }
+    foreach ($folder in @('Capas_Generadas','Informes','PdRecortes','PoRecortes','ResolucionMejorada')) {
+        Assert-True (Test-Path -LiteralPath (Join-Path $resultsRoot $folder) -PathType Container) "Missing result folder: $folder"
+    }
+    Record-Check 'fresh_windows_install_places_both_p0_files_outside_plugin' @{ root = $resultsRoot; files = $initialImprovedFiles }
 
     # Reinstall is a genuine replacement with a preserved full previous directory.
     $oldExtra = Join-Path $pluginPath 'datos-del-usuario.txt'
@@ -320,6 +333,11 @@ public static class HcauWin32 {
     $backupTree = Hash-Tree $backupPath
     Assert-True (($backupTree | ConvertTo-Json -Compress) -ceq ($oldTree | ConvertTo-Json -Compress)) 'The update changed the preserved previous installation.'
     Record-Check 'update_preserves_complete_backup_and_foreign_data' @{ backup = $backupPath; files = $backupTree.Count }
+    foreach ($name in $initialImprovedFiles) {
+        $external = Join-Path (Join-Path $resultsRoot 'ResolucionMejorada') $name
+        Assert-True ((Get-FileHash -LiteralPath $external -Algorithm SHA256).Hash.ToLowerInvariant() -eq $expected['ResolucionMejorada/' + $name]) "Reinstall changed a previously installed reference: $external"
+    }
+    Record-Check 'reinstall_retains_external_p0_files' @{ root = $resultsRoot }
 
     # Emulate a subsequent ZIP upgrade: overwrite the plugin payload, leave the older
     # EXE/INI as QGIS may do, and advance metadata's version. This is an explicit
@@ -378,6 +396,11 @@ public static class HcauWin32 {
     Assert-True (((Hash-Tree $backupPath) | ConvertTo-Json -Compress) -ceq ($backupTree | ConvertTo-Json -Compress)) 'Uninstall modified the earlier backup.'
     Assert-ControlFiles
     Record-Check 'uninstall_preserves_user_data_other_plugins_profiles_and_backup' @{ backup = $backupPath; preserved_user_file = $newExtra }
+    foreach ($name in $initialImprovedFiles) {
+        $external = Join-Path (Join-Path $resultsRoot 'ResolucionMejorada') $name
+        Assert-True (Test-Path -LiteralPath $external -PathType Leaf) "Uninstall deleted external reference: $external"
+    }
+    Record-Check 'uninstall_preserves_external_results' @{ root = $resultsRoot }
     $report.success = $true
 }
 catch {
@@ -397,6 +420,12 @@ finally {
                 }
             } catch { Write-Step "Own process cleanup: $($_.Exception.Message)" }
         }
+    }
+    # Only the isolated Windows runner's newly-created test result tree may be
+    # removed; never touch a tree that existed before this test.
+    if ($createdResultsRoot -and (Test-Path -LiteralPath $resultsRoot)) {
+        try { Remove-Item -LiteralPath $resultsRoot -Recurse -Force -ErrorAction Stop }
+        catch { Write-Step "Own results cleanup: $($_.Exception.Message)" }
     }
     # Delete only directories that this script created after asserting absence.
     foreach ($path in $createdProfiles) {
