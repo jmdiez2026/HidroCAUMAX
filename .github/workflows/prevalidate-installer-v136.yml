@@ -1,0 +1,77 @@
+name: Prevalidar instalador v1.0.36 (sin publicar)
+
+on:
+  push:
+    branches:
+      - revision/v1.0.36-instalacion-po-botones-20261129
+
+permissions:
+  contents: read
+
+jobs:
+  preview-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Preparar herramientas NSIS y 7-Zip
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends nsis p7zip-full
+      - name: Validar el instalador Windows y sus contratos
+        run: |
+          python -m unittest discover -s tests -p test_windows_installer.py -v
+          python tests/test_v1_0_36_contracts.py
+      - name: Compilar paquete de prueba sin publicación
+        run: |
+          python scripts/build_release.py --output dist --tag v1.0.36 --repository ${{ github.repository }}
+          python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_36.zip --manifest dist/release_manifest.json --output-dir dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v136-prevalidation-windows
+          path: |
+            dist/HidroCAUMAX_v1_0_36.zip
+            dist/HidroCAUMAX_v1_0_36_Setup.exe
+            dist/release_manifest.json
+          retention-days: 7
+
+  preview-windows:
+    runs-on: windows-latest
+    needs: preview-build
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: v136-prevalidation-windows
+          path: dist
+      - name: Instalar, reinstalar, desinstalar y comprobar P0 en C:\HidroCAUMAX
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Join-Path $PWD 'tests/windows_installer_smoke.ps1'),
+            [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count) { throw ($errors | Out-String) }
+          & pwsh -NoProfile -File tests/windows_installer_smoke.ps1 `
+            -InstallerPath "$PWD/dist/HidroCAUMAX_v1_0_36_Setup.exe" `
+            -ZipPath "$PWD/dist/HidroCAUMAX_v1_0_36.zip" `
+            -ReportPath "$env:RUNNER_TEMP/v136_windows_smoke.json" `
+            -TimeoutSeconds 240
+          if ($LASTEXITCODE -ne 0) { throw 'Fallo en la prueba real de instalación Windows.' }
+          $result = Get-Content "$env:RUNNER_TEMP/v136_windows_smoke.json" -Raw | ConvertFrom-Json
+          if (-not $result.success -or -not $result.windows_executed) {
+            throw 'El instalador no superó la prueba real de Windows.'
+          }
+      - name: Conservar informe de prueba Windows
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v136-resultados-prueba-windows
+          path: ${{ runner.temp }}/v136_windows_smoke.*
+          if-no-files-found: ignore
+          retention-days: 7
