@@ -1,3 +1,11 @@
+# HidroCAUMAX 1.0.36 — Instalación P₀ y rampa gradual (29/11/2026)
+
+- El instalador Windows crea las cinco carpetas externas de C:\\HidroCAUMAX y copia antes de ejecutar QGIS el P₀ oficial y su .tif.aux.xml; nunca sobrescribe archivos ya existentes.
+- Perfil de instalación QGIS default seleccionado automáticamente y diálogo de destino simplificado.
+- P₀: rampa interpolada de 129 colores, leyenda continua y autoajuste P₂–P₉₈ de celdas válidas, sin cambio alguno en el ráster ni en los cálculos.
+- Botones SNZI algo más estrechos, manteniendo iconos y etiquetas completas.
+- Los datos antiguos permanecen protegidos; ejecutar migración verificada antes de sustituir instalaciones antiguas.
+
 ## 1.0.35 — Consolidación SNZI, perfiles oficiales y PDF completo (2026-11-29)
 
 - Diálogo de cuenca renombrado «SNZI-Análisis Cuenca» en consultas de caudales máximos. Acciones Nueva selección, Ajuste Punto de Cierre, Borrar Delineado y Generar capas D8 compactadas en una fila. La ventana D8 contiene únicamente el recuadro de generación y usa la resolución MDT elegida en la consulta.
