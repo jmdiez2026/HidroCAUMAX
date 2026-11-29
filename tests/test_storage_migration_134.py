@@ -55,6 +55,18 @@ def test_copy_preserves_original_and_includes_two_legacy_roots(mod, tmp_path):
     assert second['ok'] and second['copied']==0 and second['identical']==4
 
 
+def test_profile_legacy_proyectos_migrates_to_ic52_applications(mod, tmp_path):
+    plugin = tmp_path / 'plugin'
+    profile = tmp_path / 'oldprofile'
+    root = tmp_path / 'newroot'
+    old = create(profile / 'Proyectos' / 'aplicacion.json', b'{"IC-5.2":true}')
+    report = mod.run_migration(old_profile=profile, plugin_root=plugin, destination_root=root)
+    assert report['ok'] and report['copied'] == 1
+    assert (root / 'IC-5.2 Aplicaciones' / old.name).read_bytes() == old.read_bytes()
+    assert not (root / 'Proyectos').exists()
+    assert old.exists()
+
+
 def test_collision_keeps_both_and_records_conflict(mod, tmp_path):
     plugin=tmp_path/'plugin'
     profile=tmp_path/'profile'
