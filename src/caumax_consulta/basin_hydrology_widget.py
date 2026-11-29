@@ -230,6 +230,9 @@ def render_precipitation_plots(state,width=1100,height=500,font_family=None,*,fi
 
 
 class _PrecipitationPlots(QWidget):
+    # Both Pd(T) and T(Pd) share this height: 90% of the former 263 px.
+    PLOT_HEIGHT = 237
+
     def __init__(self,parent):
         super().__init__(parent)
         self.state=None
@@ -237,14 +240,14 @@ class _PrecipitationPlots(QWidget):
         # Identical on-screen height to the paired Qci-T/T-Qci panels.
         # The renderer fits the two views inside this height even in a
         # narrow QGIS dock, instead of stacking them at nearly 500 px.
-        self.setFixedHeight(263)
+        self.setFixedHeight(self.PLOT_HEIGHT)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
     def sizeHint(self):
-        return QSize(640, 263)
+        return QSize(640, self.PLOT_HEIGHT)
 
     def _render_size(self):
-        return max(320, self.width()), 263
+        return max(320, self.width()), self.PLOT_HEIGHT
 
     def mousePressEvent(self,event):
         if event.button()!=Qt.LeftButton or self.state is None:
