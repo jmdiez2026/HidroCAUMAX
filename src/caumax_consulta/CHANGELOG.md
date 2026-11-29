@@ -1,3 +1,10 @@
+# HidroCAUMAX 1.0.38 — Aplicaciones IC-5.2 (29/11/2026)
+
+- Carpeta única `C:\HidroCAUMAX\IC-5.2 Aplicaciones` para JSON del Método Racional; renombrado/verificación segura de `Proyectos`.
+- Botón «Guardar Aplicación» y nombre sugerido según coordenadas `IC-5.2 Método Racional_X…_Y….json`.
+- Apertura racional en la carpeta nueva; las consultas SNZI conservan `ConsultaMapasMaximos`.
+- Pruebas de migración sin sobrescritura, QGIS y Windows.
+
 # HidroCAUMAX 1.0.37 (29/11/2026)
 
 - Se compactan verticalmente los botones GEA del Método Racional: iconos de 18 px, relleno 2 × 6 px, separación de 3 px entre filas y márgenes reducidos, sin truncar textos.

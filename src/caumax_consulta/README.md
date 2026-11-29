@@ -1,6 +1,17 @@
 # HidroCAUMAX v.1.0
 
-Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica del paquete es **1.0.37** y la identificación visible es **HidroCAUMAX v.1.0**. Conserva procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales y **P₀ y precipitación máxima diaria de la cuenca**. Conserva el punto original de consulta y permite ajustar el cierre manualmente. Incluye comprobación de actualizaciones, interfaz compacta y **interpretación automática local con criterios documentados**. Esta tanda se ha comprobado con QGIS 3.40.6 y GDAL 3.10.3 en Linux: 308 pruebas distintas, 306 correctas y 2 omitidas por requerir las fuentes originales de CAUMAX. La validación en Windows sigue pendiente. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio; los registros locales de sesiones no se publican.
+Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica del paquete es **1.0.38** y la identificación visible es **HidroCAUMAX v.1.0**. Conserva procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales y **P₀ y precipitación máxima diaria de la cuenca**. Conserva el punto original de consulta y permite ajustar el cierre manualmente. Incluye comprobación de actualizaciones, interfaz compacta y **interpretación automática local con criterios documentados**. Esta tanda se ha comprobado con QGIS 3.40.6 y GDAL 3.10.3 en Linux: 308 pruebas distintas, 306 correctas y 2 omitidas por requerir las fuentes originales de CAUMAX. La validación en Windows sigue pendiente. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio; los registros locales de sesiones no se publican.
+
+## Novedades v1.0.38
+
+El almacenamiento de aplicaciones IC-5.2 tiene ahora una ubicación propia,
+`C:\HidroCAUMAX\IC-5.2 Aplicaciones`. El instalador renombra la antigua
+carpeta `Proyectos` cuando es posible. El complemento efectúa una conciliación
+verificada cuando ambos directorios existen y bloquea los conflictos sin
+sobrescribir archivos. «Guardar Aplicación» en Método Racional propone
+`IC-5.2 Método Racional_X347325_Y4682200.json` para este cierre, ajustando
+las coordenadas dinámicamente en cada consulta. «Abrir Consulta» parte del
+nuevo directorio. La consulta de caudales SNZI conserva su propia carpeta.
 
 ## Novedades v1.0.37
 
@@ -49,10 +60,10 @@ La copia operativa de P₀ y la variante `(1).tif` se instalan en
 `C:\HidroCAUMAX\ResolucionMejorada`. Los archivos temporales de Windows
 y las descargas pendientes de actualización conservan sus rutas técnicas.
 
-IMPORTANTE: **antes de instalar 1.0.37 sobre una versión antigua**, ejecutar
+IMPORTANTE: **antes de instalar 1.0.38 sobre una versión antigua**, ejecutar
 `HidroCAUMAX_migracion_PREVIA_a_v1_0_34.py` en la consola Python de QGIS.
 De otro modo, QGIS podría reemplazar la carpeta del plugin y sus antiguos
-resultados antes de poder copiarlos. Tras instalar 1.0.37, también está
+resultados antes de poder copiarlos. Tras instalar 1.0.38, también está
 disponible **Complementos → HidroCAUMAX → Migrar resultados antiguos a
 C:\HidroCAUMAX…** para repetir o completar la migración.
 Tras confirmar, un trabajo cancelable de QGIS copia cada archivo, verifica
@@ -308,9 +319,9 @@ El runtime empaquetado es para Windows de 64 bits. Linux/macOS pueden utilizar m
 
 ## Instalación y uso
 
-Como alternativa al ZIP, Windows dispone de **HidroCAUMAX_v1_0_37_Setup.exe** en la misma [publicación de GitHub](https://github.com/jmdiez2026/HidroCAUMAX/releases/tag/v1.0.37). Cierra QGIS, ejecuta el asistente: usa automáticamente el perfil default. La instalación es por usuario, sin permisos de administrador, y conserva una copia de la versión anterior. Después abre QGIS con ese perfil y activa el complemento. El instalador no incluye QGIS ni CAUMAX original y no está firmado digitalmente.
+Como alternativa al ZIP, Windows dispone de **HidroCAUMAX_v1_0_38_Setup.exe** en la misma [publicación de GitHub](https://github.com/jmdiez2026/HidroCAUMAX/releases/tag/v1.0.38). Cierra QGIS, ejecuta el asistente: usa automáticamente el perfil default. La instalación es por usuario, sin permisos de administrador, y conserva una copia de la versión anterior. Después abre QGIS con ese perfil y activa el complemento. El instalador no incluye QGIS ni CAUMAX original y no está firmado digitalmente.
 
-1. Antes de actualizar, realiza la migración previa de resultados a `C:\HidroCAUMAX` y conserva los originales; después instala **HidroCAUMAX_v1_0_37.zip**, sin descomprimir, desde **Complementos → Administrar e instalar complementos → Instalar a partir de ZIP**. Acepta sustituir la instalación auxiliar anterior y reinicia QGIS después de actualizar para cargar todos los módulos de esta revisión. El nombre visible es **HidroCAUMAX v.1.0**; la carpeta interna sigue siendo **caumax_consulta** para conservar la continuidad de la actualización.
+1. Antes de actualizar, realiza la migración previa de resultados a `C:\HidroCAUMAX` y conserva los originales; después instala **HidroCAUMAX_v1_0_38.zip**, sin descomprimir, desde **Complementos → Administrar e instalar complementos → Instalar a partir de ZIP**. Acepta sustituir la instalación auxiliar anterior y reinicia QGIS después de actualizar para cargar todos los módulos de esta revisión. El nombre visible es **HidroCAUMAX v.1.0**; la carpeta interna sigue siendo **caumax_consulta** para conservar la continuidad de la actualización.
 2. Activa CAUMAX, carga sus capas y abre **Mapa de caudales máximos → Consulta de capas de caudales máximos**. Selecciona periodo y punto; pulsa **Consultar**.
 3. Una consulta válida habilita **Cuenca hidrográfica**, a la izquierda del informe nativo. Su texto conserva el **110 %** del tamaño de los botones de la derecha; en esta revisión la altura del botón aumenta otro **10 %** respecto a 1.2.10, con redondeo al píxel más cercano. La anchura reserva espacio para el texto completo y el logotipo **GEA-UVa**.
 4. Pulsa el botón para calcular la cuenca. El diálogo se alinea con el borde derecho de QGIS, usa toda su altura y aproximadamente el **36 %** de su anchura. Sigue los cambios de posición y tamaño de QGIS. **Morfología de la Cuenca** presenta la tabla blanca de 19 parámetros: **Parámetro, Valor, Unidad e Interpretación**, con anchuras orientativas **40/13/9/38 %** y espacio mínimo para leer la cabecera Unidad. Valor y Unidad se centran. Interpretación se rellena automáticamente al terminar el cálculo; cada texto ocupa como máximo tres líneas y se conserva completo, con su criterio y referencia, en la ayuda de la celda. Las observaciones técnicas se conservan en los resultados y el informe; se retira su recuadro bajo la tabla.

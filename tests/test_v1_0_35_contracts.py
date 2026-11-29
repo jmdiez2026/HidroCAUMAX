@@ -22,7 +22,7 @@ def contents(name):
 
 class ConsolidatedReleaseTests(unittest.TestCase):
     def test_metadata_version(self):
-        self.assertIn('version=1.0.37', contents('metadata.txt'))
+        self.assertIn('version=1.0.38', contents('metadata.txt'))
 
     def test_maximum_flow_title(self):
         self.assertIn("else 'SNZI-Análisis Cuenca'", contents('basin_dialog.py'))
