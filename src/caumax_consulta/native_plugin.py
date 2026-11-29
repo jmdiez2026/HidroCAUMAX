@@ -98,6 +98,16 @@ class NativeCaumaxPlugin(QObject):
         except OSError as error:
             self.iface.messageBar().pushMessage('HidroCAUMAX',
                 'No se ha podido preparar la carpeta de exportación: ' + str(error), level=Qgis.Warning, duration=10)
+        # Create/merge the renamed application directory at startup as well
+        # as when the save/open dialogs are used. Existing JSON files remain
+        # protected on conflicts, and all other QGIS profiles are untouched.
+        try:
+            from .consultation_paths import application_directory
+            application_directory()
+        except (OSError, ValueError) as error:
+            self.iface.messageBar().pushMessage('HidroCAUMAX',
+                'No se ha podido migrar Proyectos a IC-5.2 Aplicaciones: ' + str(error),
+                level=Qgis.Warning, duration=12)
         # The HidroCAUMAX logo is ONLY a shortcut to the official CAUMAX
         # menu action. It must not restore tools, toggle the plugin, load
         # HidroCAUMAX references or invoke any parallel raster loader.

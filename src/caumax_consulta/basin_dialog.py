@@ -34,6 +34,7 @@ from .flow_quantiles import is_rational_query, rational_flow_text
 from .native_decimal import format_decimal
 from .consultation_paths import (
     CONSULTATION_FILTER, consultation_directory, default_consultation_path,
+    application_directory, default_application_path,
 )
 
 
@@ -510,7 +511,7 @@ class BasinDialog(QDialog):
         # Save and open the current consultation first; PDF output is last.
         # Keep the existing save/open/report handlers and closing controls.
         self.save_project_button = QPushButton(
-            'Guardar Consulta' if is_rational_query(query) else 'Guardar consulta Caudales SNZI',
+            'Guardar Aplicación' if is_rational_query(query) else 'Guardar consulta Caudales SNZI',
             reports)
         self.save_project_button.setEnabled(False)
         self.save_project_button.setMinimumWidth(0)
@@ -3230,14 +3231,16 @@ class BasinDialog(QDialog):
             exported, errors = [], ['Exportaciones automáticas: ' + str(error)]
         if errors:
             QMessageBox.warning(
-                self, 'Guardar Consulta',
+                self, 'Guardar Aplicación' if is_rational_query(self.query) else 'Guardar Consulta',
                 'Consulta guardada en:\n' + str(saved_path) +
                 '\n\nArchivos SHP: ' +
                 (', '.join(exported) if exported else 'ninguno nuevo') +
                 '\n\nIncidencias:\n' + '\n'.join(errors))
         else:
             self.status.setText(
-                'Consulta guardada con cierre y divisoria en Capas_Generadas.')
+                ('Aplicación guardada' if is_rational_query(self.query)
+                 else 'Consulta guardada') +
+                ' con cierre y divisoria en Capas_Generadas.')
         return saved_path
 
     def _choose_save_project(self):
@@ -3253,14 +3256,17 @@ class BasinDialog(QDialog):
         try:
             # Always use the current QGIS profile (default on the user's
             # installation), not the Python home or plugin installation path.
-            suggested = default_consultation_path()
-        except OSError as error:
+            suggested = (default_application_path(self.analysis)
+                         if is_rational_query(self.query)
+                         else default_consultation_path())
+        except (OSError, ValueError, TypeError) as error:
             QMessageBox.critical(
-                self, 'Guardar Consulta',
+                self, 'Guardar Aplicación' if is_rational_query(self.query) else 'Guardar Consulta',
                 'No se puede crear la carpeta de consultas de HidroCAUMAX: ' + str(error))
             return
         destination, _ = QFileDialog.getSaveFileName(
-            self, 'Guardar Consulta', str(suggested), CONSULTATION_FILTER)
+            self, 'Guardar Aplicación' if is_rational_query(self.query) else 'Guardar Consulta',
+            str(suggested), CONSULTATION_FILTER)
         if destination:
             try:
                 # A plain .json filename is a fully validated, portable
@@ -3328,7 +3334,8 @@ class BasinDialog(QDialog):
 
     def _choose_open_project(self):
         try:
-            folder = consultation_directory()
+            folder = (application_directory() if is_rational_query(self.query)
+                      else consultation_directory())
         except OSError as error:
             QMessageBox.critical(
                 self, 'Abrir Consulta',

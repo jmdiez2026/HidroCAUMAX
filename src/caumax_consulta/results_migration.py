@@ -18,7 +18,7 @@ import tempfile
 MIGRATED_NAMES = (
     'ResolucionMejorada', 'Capas_Generadas', 'ConsultaMapasMaximos',
     'Informes', 'PoRecortes', 'PdRecortes', 'boundaries', 'courses',
-    'reference_layers', 'CuencasGuardadas', 'Proyectos',
+    'reference_layers', 'CuencasGuardadas', 'Proyectos', 'IC-5.2 Aplicaciones',
 )
 SKIP_DIR_PREFIXES = ('.hidrocaumax_export_', '.hc-index-')
 REPORT_FILENAME = 'migracion_resultados_informe.json'
@@ -69,8 +69,10 @@ def migration_plan(*, old_profile=None, plugin_root=None, destination_root=None)
         Path, (old_profile, plugin_root, destination_root))
     sources = [('instalacion_antigua', plugin_root / 'ResolucionMejorada',
                 destination_root / 'ResolucionMejorada')]
+    # Historic Proyectos are applications, not a second output folder.
     sources.extend(('perfil_anterior', old_profile / name,
-                    destination_root / name) for name in MIGRATED_NAMES)
+                    destination_root / ('IC-5.2 Aplicaciones' if name == 'Proyectos'
+                                        else name)) for name in MIGRATED_NAMES)
     items = []
     for origin, source_root, target_root in sources:
         # If profile data are already located at the destination (Linux or
