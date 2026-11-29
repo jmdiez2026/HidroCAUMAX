@@ -599,14 +599,30 @@ class RationalLayersBridgeTests(unittest.TestCase):
                               return_value=(str(output), 'Shapefile (*.shp)'))
         save = patch.object(closure_layers, 'export_closure',
                             return_value=(output, object()))
-        with choose, save as writer:
+        with choose as chooser, save as writer:
             current.closure_button.click()
+        proposed = Path(chooser.call_args.args[2])
+        self.assertEqual(proposed.name,
+            'IC-5.2 Método Racional_Cierre_CursoPrincipal_X353387_Y4725249.shp')
         args = writer.call_args.args
         self.assertAlmostEqual(args[0], 353387.14651812)
         self.assertAlmostEqual(args[1], 4725249.11019012)
         self.assertEqual(args[2].authid(), 'EPSG:25830')
         self.assertEqual(args[3], str(output))
         self.assertIn(str(output), current.error.text())
+
+    def test_default_rational_closure_filename_uses_selected_actual_coordinates(self):
+        from caumax_consulta import rational_layers_bridge as ui
+        binding = self.attach()
+        self.dialog.txtX.setText('347325,4')
+        self.dialog.txtY.setText('4682199,6')
+        with patch.object(ui.QFileDialog, 'getSaveFileName',
+                          return_value=('', '')) as chooser:
+            binding.closure_button.click()
+        self.assertEqual(chooser.call_count, 1)
+        self.assertEqual(Path(chooser.call_args.args[2]).name,
+            'IC-5.2 Método Racional_Cierre_CursoPrincipal_X347325_Y4682200.shp')
+        self.assertEqual(chooser.call_args.args[3], 'Shapefile (*.shp)')
 
     def test_only_new_accepted_flow_with_unchanged_inputs_is_attached_to_the_basin(self):
         self.bridge.on_basin_requested=Mock()
