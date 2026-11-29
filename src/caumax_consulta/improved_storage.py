@@ -139,10 +139,9 @@ def install_profile_reference():
     if (_plain(source_aux) and not target_aux.exists() and not target_aux.is_symlink()
             and (copied or _same_contents(source, target))):
         _copy_missing(source_aux, target_aux, hardlink=False)
-    # The separately provided raster has the same SHA-256 as the bundled
-    # reference. Copy the original bytes under the explicitly requested name
-    # in the active QGIS profile, without duplicating them in the ZIP.
-    _copy_missing(source, export_directory() / PO_USER_FILENAME, hardlink=False)
+    # Fresh installations keep exactly the two bundled P₀ reference files:
+    # the GeoTIFF and its .aux.xml. A pre-existing (1).tif is preserved,
+    # but no longer created as a duplicate when QGIS first opens.
 
 
 def preserve_exports():
