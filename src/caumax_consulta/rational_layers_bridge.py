@@ -19,7 +19,8 @@ from qgis.core import (QgsCoordinateReferenceSystem, QgsCoordinateTransform,
                        QgsPointXY, QgsProject, QgsCsException)
 
 from .rational_export import (BUTTON_STYLE, BUTTON_NAME as SAVE_BUTTON_NAME,
-    ACTION_FRAME_NAME, ACTION_BUTTON_STYLE, EXPORT_OWNER_PROPERTY, _place_export_button)
+    ACTION_FRAME_NAME, ACTION_BUTTON_STYLE, EXPORT_OWNER_PROPERTY,
+    compact_gea_button, _place_export_button)
 from .caumax_bridge import LOGO_PATH
 
 
@@ -471,26 +472,26 @@ class RationalLayersBridge(QObject):
         # "Guardar Divisoria" button is inserted between Cierre and IC-5.2
         # by rational_export, independently of plugin load order. The red
         # cleanup action remains on the far right, outside the six blue buttons.
-        # Original 5x9 px button padding and the native UI font are retained.
+        # Compact GEA-only padding and 18 px icons keep the full native captions legible.
         rows = QVBoxLayout(frame)
-        rows.setContentsMargins(8, 7, 8, 7)
-        rows.setSpacing(8)
+        rows.setContentsMargins(5, 3, 5, 3)
+        rows.setSpacing(3)
         row = QHBoxLayout()
         row.setObjectName('HidroCAUMAXPrimaryActions')
         row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(10)
+        row.setSpacing(6)
         rows.addLayout(row)
         lower_row = QHBoxLayout()
         lower_row.setObjectName('HidroCAUMAXSecondaryActions')
         lower_row.setContentsMargins(0, 0, 0, 0)
-        lower_row.setSpacing(10)
+        lower_row.setSpacing(6)
         rows.addLayout(lower_row)
         logo = QLabel(frame)
         logo.setObjectName('HidroCAUMAXSharedGEALogo')
         logo.setToolTip('GEA · Universidad de Valladolid')
         pixmap = QPixmap(str(LOGO_PATH))
         if not pixmap.isNull():
-            logo.setPixmap(pixmap.scaledToHeight(28, Qt.SmoothTransformation))
+            logo.setPixmap(pixmap.scaledToHeight(24, Qt.SmoothTransformation))
         logo.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         row.addWidget(logo, 0, Qt.AlignVCenter)
         frequency_button = QPushButton('Calcular Q vs. T', frame)
@@ -499,7 +500,7 @@ class RationalLayersBridge(QObject):
         # five outlined markers, to the LEFT of the original action label.
         frequency_button.setIcon(QIcon(str(
             Path(__file__).parent / 'assets' / 'calcular_q_vs_t_modelo2.svg')))
-        frequency_button.setIconSize(QSize(22, 22))
+        compact_gea_button(frequency_button)
         frequency_button.setLayoutDirection(Qt.LeftToRight)
         frequency_button.setStyleSheet(ACTION_BUTTON_STYLE)
         frequency_button.setToolTip('Calcular y mostrar la tabla y el gráfico de caudales '
@@ -511,7 +512,7 @@ class RationalLayersBridge(QObject):
         closure_button.setStyleSheet(ACTION_BUTTON_STYLE)
         closure_button.setIcon(QIcon(str(
             Path(__file__).parent / 'assets' / 'guardar_cierre_modelo3.svg')))
-        closure_button.setIconSize(QSize(22, 22))
+        compact_gea_button(closure_button)
         closure_button.setToolTip('Guardar el punto exacto seleccionado en un SHP amarillo y cargarlo en QGIS.')
         lower_row.addWidget(closure_button, 0, Qt.AlignLeft)
         complete_button = QPushButton('Guardar IC-5.2', frame)
@@ -519,7 +520,7 @@ class RationalLayersBridge(QObject):
         complete_button.setStyleSheet(ACTION_BUTTON_STYLE)
         complete_button.setIcon(QIcon(str(
             Path(__file__).parent / 'assets' / 'guardar_ic52_modelo2.svg')))
-        complete_button.setIconSize(QSize(22, 22))
+        compact_gea_button(complete_button)
         complete_button.setToolTip('Guardar el análisis completo IC-5.2, sus capas, estilos, MDT/D8 y coordenadas en .hidrocuenca.')
         lower_row.addWidget(complete_button, 0, Qt.AlignLeft)
         basin_button = QPushButton('IC-5.2 Análisis Cuenca', frame)
@@ -528,7 +529,7 @@ class RationalLayersBridge(QObject):
         # to the left of the caption. The native basin request is unchanged.
         basin_button.setIcon(QIcon(str(
             Path(__file__).parent / 'assets' / 'ic52_analisis_cuenca_modelo3.svg')))
-        basin_button.setIconSize(QSize(22, 22))
+        compact_gea_button(basin_button)
         basin_button.setLayoutDirection(Qt.LeftToRight)
         basin_button.setStyleSheet(ACTION_BUTTON_STYLE)
         basin_button.setEnabled(False)
@@ -537,7 +538,7 @@ class RationalLayersBridge(QObject):
         button.setObjectName(BUTTON_NAME)
         button.setIcon(QIcon(str(
             Path(__file__).parent / 'assets' / 'mejorar_resolucion_mdt_modelo1.svg')))
-        button.setIconSize(QSize(22, 22))
+        compact_gea_button(button)
         button.setStyleSheet(ACTION_BUTTON_STYLE)
         button.setToolTip('Abrir en una ventana independiente las opciones de generación para el punto actual.')
         row.addWidget(button, 0, Qt.AlignLeft)
@@ -546,10 +547,11 @@ class RationalLayersBridge(QObject):
         from .clean_layers_ui import clean_button
         clean = clean_button(frame)
         clean.setObjectName(CLEAN_BUTTON_NAME)
-        # Match the original size of the blue actions, keeping the red
-        # warning colour and all cleanup behaviour unchanged.
+        # The red cleanup action is equally compact; its warning colour and
+        # cleanup behaviour are unchanged.
         clean.setStyleSheet(clean.styleSheet().replace(
-            'padding: 2px 4px', 'padding: 5px 9px'))
+            'padding: 2px 4px', 'padding: 2px 6px'))
+        compact_gea_button(clean)
         lower_row.addWidget(clean, 0, Qt.AlignRight)
         layout.addWidget(frame)
         error = QLabel(container)

@@ -29,7 +29,20 @@ border: 1px solid #7EB4D0; border-radius: 3px; padding: 5px 9px; }
 QPushButton:hover { background-color: #C7E8FF; }
 QPushButton:disabled { background-color: #EAF3F8; color: #7A8790; }'''
 ACTION_FRAME_NAME = 'HidroCAUMAXRationalActionFrame'
-ACTION_BUTTON_STYLE = BUTTON_STYLE
+# Compact styling applies only to the six GEA actions. Standalone export
+# keeps the native button dimensions and original QGIS integration.
+ACTION_BUTTON_STYLE = '''QPushButton { background-color: #D9F0FF; color: #173D52;
+border: 1px solid #7EB4D0; border-radius: 3px; padding: 2px 6px; min-height: 0px; }
+QPushButton:hover { background-color: #C7E8FF; }
+QPushButton:disabled { background-color: #EAF3F8; color: #7A8790; }'''
+GEA_ICON_SIZE = 18
+
+
+def compact_gea_button(button):
+    """Keep the complete caption visible while reducing vertical chrome."""
+    button.setIconSize(QSize(GEA_ICON_SIZE, GEA_ICON_SIZE))
+    button.setFixedHeight(max(26, button.fontMetrics().height() + 8))
+    return button
 EXPORT_OWNER_PROPERTY = 'HidroCAUMAX/rational_export_owned'
 _TITLE = 'HidroCAUMAX v.1.0 · Guardar Divisoria'
 
@@ -59,7 +72,7 @@ def _place_export_button(dialog, button, grouped=True):
         target.insertWidget(desired_index, button)
         button.setStyleSheet(ACTION_BUTTON_STYLE)
         button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'guardar_divisoria_modelo2.svg')))
-        button.setIconSize(QSize(22, 22))
+        compact_gea_button(button)
     else:
         if dialog.horizontalLayout_2.indexOf(button) >= 0:
             return
