@@ -105,6 +105,24 @@ def _reference_files(project):
     return protected
 
 
+def _legacy_preserved_path(path):
+    """Old project sources must remain available after the non-destructive move.
+
+    This is deliberately limited to the old plugin's *generated* folder and
+    previous profile output stores. It never protects arbitrary external files.
+    """
+    from .improved_storage import PLUGIN_ROOT, FOLDER_NAME
+    from .storage_layout import legacy_profile_root, results_root
+    old_roots = (PLUGIN_ROOT / FOLDER_NAME, legacy_profile_root())
+    current = results_root().resolve()
+    try:
+        resolved = Path(path).resolve()
+        return any(root.resolve() != current and
+                   resolved.is_relative_to(root.resolve()) for root in old_roots)
+    except (OSError, ValueError):
+        return False
+
+
 def _protected_sources(project):
     """Neither bundled P0 nor native CAUMAX default datasets are disposable."""
     from .improved_storage import po_path, profile_po_path, PO_REFERENCE_FILES
@@ -123,13 +141,22 @@ def _protected_sources(project):
                 protected.update(str(p.resolve()) for p in _family(path))
         except (OSError, ValueError, TypeError):
             pass
+    # Retain the former sources while existing .qgz/.qgs projects still
+    # reference them. A deliberate migration never authorizes their deletion.
+    tracked = tuple(_registry(project))
+    for layer in project.mapLayers().values():
+        if layer.providerType() in ('ogr', 'gdal'):
+            tracked += (layer.source().split('|', 1)[0],)
+    for name in tracked:
+        if name and _legacy_preserved_path(name):
+            protected.add(str(Path(name).resolve()))
     return protected
 
 
 def _owned_storage_roots():
     """Only private result stores; not the CAUMAX data or TauDEM runtime."""
-    from .improved_storage import po_path, backup_directory
-    return (po_path().parent, backup_directory(), *cache_roots())
+    from .improved_storage import export_directory, backup_directory
+    return (export_directory(), backup_directory(), *cache_roots())
 
 
 def _private_files(root):

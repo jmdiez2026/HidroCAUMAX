@@ -1,15 +1,22 @@
 {
   "titles": [
-    "Presentación y primeros pasos",
-    "Instalación y barra de herramientas",
-    "Capas de referencia y navegación",
-    "Método racional y configuración",
-    "Tabla y gráfico de caudales",
-    "Generación de capas D8",
-    "Exportaciones y capas mejoradas",
-    "Cuenca, informes y proyectos",
-    "Actualizar, limpiar y consultar la ayuda",
-    "Resolución de incidencias"
+    "Portada y recorrido de trabajo",
+    "Instalación, requisitos y perfil QGIS",
+    "Migración segura de los resultados anteriores",
+    "Barra de herramientas y navegación",
+    "Capas oficiales y diferenciación de redes",
+    "Método Racional Modificado IC-5.2",
+    "SNZI - Análisis Cuenca",
+    "Generar capas D8 para caudales máximos",
+    "Morfología, divisoria e hipsometría",
+    "Caudales por periodo de retorno",
+    "Perfil longitudinal y aportación específica",
+    "Umbral de escorrentía P₀",
+    "Precipitación máxima diaria anual Pd",
+    "Guardar consulta y proyectos",
+    "Informe PDF completo",
+    "Carpetas de trabajo y limpieza",
+    "Solución de problemas y verificación"
   ],
-  "pdf_sha256": "0e6f596dcc096aa9c5faf57ed1ec86ee9b6a07d64f0307a9faea05c32d3a07cc"
+  "pdf_sha256": "0c6685125be718728c8a1326fdcbf351aebbf6da825bf368c788f511423c9c24"
 }

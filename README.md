@@ -14,7 +14,15 @@ Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y anál
 
 **Cuenca hidrográfica** admite las capas configuradas manualmente en CAUMAX, incluidas las de 25 m. MDT y direcciones pueden tener distinta extensión si comparten origen, resolución y CRS y cubren toda la cuenca. Se conservan la máscara, divisoria, área y caudal nativos, sin remuestrear ni modificar los archivos. La divisoria de 25 m de la última consulta sustituye a la anterior en QGIS. Véase la [verificación de 1.0.16](docs/verification-1.0.16.md).
 
-## Identificación en el administrador de complementos QGIS (1.0.30)
+## Novedades 1.0.35 (29 de noviembre de 2026)
+
+La consulta SNZI >50 km² presenta **«SNZI-Análisis Cuenca»**, generación D8 vinculada a la resolución MDT del diálogo principal, rampas de P₀ y Pd y gráficos longitudinales compactos que solo muestran caudales oficiales en celdas con datos válidos. Los iconos de recorte/exportación Pd corresponden a los modelos elegidos (2/3/2). **«Guardar consulta Caudales SNZI»** y **«Informe (PDF)»** conservan tablas, gráficos, datos P₀/Pd, mapas de recortes y productos D8; el botón Ayuda incluye un manual actualizado de 17 páginas.
+
+**Migración previa imprescindible para instalaciones antiguas que conservan resultados dentro del complemento:** antes de instalar 1.0.35, guarda una copia de seguridad y ejecuta [el migrador no destructivo](scripts/HidroCAUMAX_migracion_PREVIA_a_v1_0_34.py) desde la consola Python de QGIS. Verifica el informe generado y las referencias de los proyectos. Los resultados nuevos se guardan bajo `C:\\HidroCAUMAX`; el código sigue instalado en el perfil habitual de QGIS.
+
+La verificación estática y las pruebas automáticas de PyQGIS no sustituyen la comprobación hidrológica final en QGIS/Windows con proyectos y rásteres CAUMAX reales. Véase [verificación de v1.0.35](docs/verification-1.0.35.md).
+
+## Identificación en el administrador de complementos QGIS (1.0.30, histórico)
 
 **Ficha de QGIS (v1.0.30):** descripción «Herramienta complementaria del plugin oficial CAUMAX v3.0: Consulta de Mapas de Caudales Máximos en régimen Natural (Qci-n) del SNZI. Aplicación del Método Racional Modificado IC-5.2.»; categoría solicitada «Caudales máximos - CAUMAX» en el repositorio propio; autor «JM Diez-Hernández (jmdiez@uva.es)». QGIS solo documenta categorías predefinidas, por lo que la categoría personalizada puede no mostrarse en todas las instalaciones.
 

@@ -8,6 +8,7 @@ import time
 
 from osgeo import gdal, osr
 from qgis.core import QgsApplication
+from .storage_layout import results_directory
 
 
 PLUGIN_ROOT = Path(__file__).resolve().parent
@@ -26,16 +27,12 @@ GENERATED_INDEX = '.hidrocaumax-generated-files.json'
 
 
 def export_directory():
-    folder = PLUGIN_ROOT / FOLDER_NAME
-    folder.mkdir(parents=True, exist_ok=True)
-    return folder
+    return results_directory(FOLDER_NAME, create=True)
 
 
 def generated_layers_directory():
-    """Persistent shapefile output for the active QGIS user profile."""
-    folder = Path(QgsApplication.qgisSettingsDirPath()) / 'HidroCAUMAX' / 'Capas_Generadas'
-    folder.mkdir(parents=True, exist_ok=True)
-    return folder
+    """Persistent shapefile output outside the QGIS plugin installation."""
+    return results_directory('Capas_Generadas', create=True)
 
 
 def po_path():
@@ -43,12 +40,12 @@ def po_path():
 
 
 def backup_directory():
-    return Path(QgsApplication.qgisSettingsDirPath()) / 'HidroCAUMAX' / FOLDER_NAME
+    return results_directory('CopiasSeguridad', FOLDER_NAME)
 
 
 def profile_po_path():
-    """The included reference copied to the active profile, outside plugins."""
-    return backup_directory() / PO_FILENAME
+    """The bundled reference copied to C:/HidroCAUMAX/ResolucionMejorada."""
+    return export_directory() / PO_FILENAME
 
 
 def _plain(path):
@@ -145,7 +142,7 @@ def install_profile_reference():
     # The separately provided raster has the same SHA-256 as the bundled
     # reference. Copy the original bytes under the explicitly requested name
     # in the active QGIS profile, without duplicating them in the ZIP.
-    _copy_missing(source, backup_directory() / PO_USER_FILENAME, hardlink=False)
+    _copy_missing(source, export_directory() / PO_USER_FILENAME, hardlink=False)
 
 
 def preserve_exports():
@@ -188,10 +185,9 @@ def prepare_export_directory(legacy_alias=False):
     """Prepare the installed folder without recovering old calculation results."""
     folder = export_directory()
     install_profile_reference()
-    # The compatibility alias lives outside ResolucionMejorada. Never populate
-    # this folder from a previous snapshot merely because QGIS has started.
-    if legacy_alias and po_path().is_file():
-        _copy_missing(po_path(), PLUGIN_ROOT / 'data' / PO_FILENAME)
+    # Installed resources remain read-only inputs, not destinations for
+    # generated data. Never copy into python/plugins during normal operation.
+    # The legacy_alias argument remains for backward-compatible callers.
     return folder
 
 

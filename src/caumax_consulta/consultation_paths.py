@@ -5,6 +5,7 @@ Use the active QGIS profile rather than hard-coding the Windows account name.
 from pathlib import Path
 
 from qgis.core import QgsApplication
+from .storage_layout import results_directory
 
 
 CONSULTATION_FOLDER = 'ConsultaMapasMaximos'
@@ -14,9 +15,8 @@ CONSULTATION_FILTER = 'Consulta HidroCAUMAX (*.json)'
 
 def consultation_directory(profile_root=None):
     """Create and return HidroCAUMAX/ConsultaMapasMaximos in the active profile."""
-    if profile_root is None:
-        profile_root = QgsApplication.qgisSettingsDirPath()
-    folder = Path(profile_root) / 'HidroCAUMAX' / CONSULTATION_FOLDER
+    folder = (results_directory(CONSULTATION_FOLDER) if profile_root is None
+              else Path(profile_root) / 'HidroCAUMAX' / CONSULTATION_FOLDER)
     folder.mkdir(parents=True, exist_ok=True)
     return folder
 
@@ -32,9 +32,8 @@ DEFAULT_REPORT_FILENAME = 'Informe_Consulta_Máximos_Naturales (Qci-n).pdf'
 
 def report_directory(profile_root=None):
     """Create the PDF report folder in the currently active QGIS profile."""
-    if profile_root is None:
-        profile_root = QgsApplication.qgisSettingsDirPath()
-    folder = Path(profile_root) / 'HidroCAUMAX' / REPORT_FOLDER
+    folder = (results_directory(REPORT_FOLDER) if profile_root is None
+              else Path(profile_root) / 'HidroCAUMAX' / REPORT_FOLDER)
     folder.mkdir(parents=True, exist_ok=True)
     return folder
 

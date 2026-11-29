@@ -1,6 +1,39 @@
 # HidroCAUMAX v.1.0
 
-Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica de esta vista previa es **1.0.33** y la identificación visible es **HidroCAUMAX v.1.0**. Conserva procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales y **P₀ y precipitación máxima diaria de la cuenca**. Conserva el punto original de consulta y permite ajustar el cierre manualmente. Incluye comprobación de actualizaciones, interfaz compacta y **interpretación automática local con criterios documentados**. Esta tanda se ha comprobado con QGIS 3.40.6 y GDAL 3.10.3 en Linux: 308 pruebas distintas, 306 correctas y 2 omitidas por requerir las fuentes originales de CAUMAX. La validación en Windows sigue pendiente. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio; los registros locales de sesiones no se publican.
+Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica de esta vista previa es **1.0.35** y la identificación visible es **HidroCAUMAX v.1.0**. Conserva procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales y **P₀ y precipitación máxima diaria de la cuenca**. Conserva el punto original de consulta y permite ajustar el cierre manualmente. Incluye comprobación de actualizaciones, interfaz compacta y **interpretación automática local con criterios documentados**. Esta tanda se ha comprobado con QGIS 3.40.6 y GDAL 3.10.3 en Linux: 308 pruebas distintas, 306 correctas y 2 omitidas por requerir las fuentes originales de CAUMAX. La validación en Windows sigue pendiente. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio; los registros locales de sesiones no se publican.
+
+## Almacenamiento y migración segura de resultados (1.0.34)
+
+En **Windows**, las nuevas capas, divisorias, MDT mejorados, direcciones D8,
+proyectos `.hidrocuenca`, recortes Po/Pd, consultas y PDF se escriben debajo
+de **`C:\HidroCAUMAX`**, conservando los nombres de sus carpetas:
+`ResolucionMejorada`, `Capas_Generadas`, `ConsultaMapasMaximos`, `Informes`,
+`PoRecortes`, `PdRecortes`, `boundaries`, `courses`, `Proyectos` y
+`reference_layers`. Las copias de seguridad quedan en
+`C:\HidroCAUMAX\CopiasSeguridad\ResolucionMejorada`.
+El **código del complemento** y sus recursos incluidos, incluido el
+ráster P₀ de distribución, **permanecen en `python/plugins/caumax_consulta`**.
+La copia operativa de P₀ y la variante `(1).tif` se instalan en
+`C:\HidroCAUMAX\ResolucionMejorada`. Los archivos temporales de Windows
+y las descargas pendientes de actualización conservan sus rutas técnicas.
+
+IMPORTANTE: **antes de instalar 1.0.35 sobre una versión antigua**, ejecutar
+`HidroCAUMAX_migracion_PREVIA_a_v1_0_34.py` en la consola Python de QGIS.
+De otro modo, QGIS podría reemplazar la carpeta del plugin y sus antiguos
+resultados antes de poder copiarlos. Tras instalar 1.0.35, también está
+disponible **Complementos → HidroCAUMAX → Migrar resultados antiguos a
+C:\HidroCAUMAX…** para repetir o completar la migración.
+Tras confirmar, un trabajo cancelable de QGIS copia cada archivo, verifica
+el contenido SHA-256, conserva la fecha original y emite el informe
+`C:\HidroCAUMAX\migracion_resultados_informe.json`. No sobrescribe
+archivos distintos con el mismo nombre: registra esos conflictos para una
+resolución manual. La migración se puede reanudar sin duplicados. **Nunca
+borra los originales**, porque los proyectos QGIS antiguos pueden seguir
+referenciándolos; no los elimine hasta haber revisado/revinculado y guardado
+una copia de todos los proyectos que los usan.
+
+En Linux y otros sistemas QGIS se conserva la carpeta de resultados bajo el
+perfil activo de QGIS. La ruta de instalación del complemento no cambia.
 
 ## Vista previa de desarrollo 1.0.33
 

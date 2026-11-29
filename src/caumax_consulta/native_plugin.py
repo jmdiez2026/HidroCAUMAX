@@ -2,8 +2,9 @@
 from qgis.PyQt.QtCore import QObject, Qt, QStandardPaths
 from qgis.PyQt.QtGui import QIcon, QImage, QPixmap
 from qgis.PyQt.QtWidgets import QAction, QFileDialog, QMessageBox
-from qgis.core import Qgis, QgsApplication
+from qgis.core import Qgis, QgsApplication, QgsTask
 from pathlib import Path
+from .storage_layout import results_directory
 
 from .caumax_bridge import CaumaxBridge
 from .basin_dialog import BasinDialog
@@ -57,6 +58,7 @@ class NativeCaumaxPlugin(QObject):
         self._query_history = []  # Preserve earlier maximum-flow and rational closure points.
         self._manual = None
         self._enabled = False
+        self._migration_task = None
         self._bridge = CaumaxBridge(iface, self._open_basin, self._new_query_started)
         self._rational = RationalExportBridge(iface)
         self._rational_inputs = RationalInputsBridge(iface)
@@ -109,6 +111,10 @@ class NativeCaumaxPlugin(QObject):
         self.open_action = QAction('Abrir proyecto de cuenca…', self.iface.mainWindow())
         self.open_action.triggered.connect(self._open_saved_project)
         self.iface.addPluginToMenu(self.MENU, self.open_action)
+        self.migrate_action = QAction('Migrar resultados antiguos a C:\\HidroCAUMAX…',
+                                     self.iface.mainWindow())
+        self.migrate_action.triggered.connect(self._start_results_migration)
+        self.iface.addPluginToMenu(self.MENU, self.migrate_action)
         self.reference_action = QAction('Cargar o retirar capas HidroCAUMAX', self.iface.mainWindow())
         self.reference_action.setCheckable(True)
         self.reference_action.triggered.connect(self._map_services.toggle)
@@ -257,9 +263,9 @@ class NativeCaumaxPlugin(QObject):
     def _save_complete_basin(self, native_dialog):
         """Portable save, independent of temporary QGIS/GDAL product paths."""
         from .basin_archive import save_complete_basin, EXTENSION
-        folder = QStandardPaths.writableLocation(
-            QStandardPaths.DocumentsLocation) or str(Path.home())
-        suggested = str(Path(folder) / 'Cuenca_HidroCAUMAX.hidrocuenca')
+        from .storage_layout import results_directory
+        folder = results_directory('Proyectos', create=True)
+        suggested = str(folder / 'Cuenca_HidroCAUMAX.hidrocuenca')
         path, _ = QFileDialog.getSaveFileName(
             native_dialog, 'Guardar CUENCA completa', suggested,
             'Cuenca completa HidroCAUMAX (*.hidrocuenca)')
@@ -286,10 +292,88 @@ class NativeCaumaxPlugin(QObject):
             str(len(manifest['improved_files'])) +
             '\nPuedes recuperarla con Abrir proyecto de la barra de QGIS.')
 
+    def _start_results_migration(self):
+        """User-initiated, verified copy. No files are removed from old paths."""
+        from .automatic_update import work_pending
+        from .results_migration import migration_plan, run_migration
+        from .storage_layout import results_root
+        if self._migration_task is not None or work_pending():
+            QMessageBox.information(self.iface.mainWindow(), 'Migración de resultados',
+                'Termina primero los cálculos, las descargas o la migración en curso.')
+            return
+        try:
+            entries = migration_plan()
+            root = results_root()
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self.iface.mainWindow(), 'Migración de resultados', str(error))
+            return
+        if not entries:
+            QMessageBox.information(self.iface.mainWindow(), 'Migración de resultados',
+                'No hay resultados antiguos pendientes de examinar.\n'
+                'Los nuevos archivos se guardan en: ' + str(root))
+            return
+        size_gib = sum(item.size for item in entries) / 1024 ** 3
+        answer = QMessageBox.question(
+            self.iface.mainWindow(), 'Migrar resultados a C:\\HidroCAUMAX',
+            f'Se revisarán {len(entries)} archivos ({size_gib:.2f} GiB) y se copiarán '
+            f'los que falten en:\n{root}\n\n'
+            'Los originales NO se borrarán y ningún archivo diferente '
+            'en destino será sobrescrito. El proceso puede tardar '
+            'si hay MDT grandes. Antes de continuar, guarda el proyecto '
+            'y cierra los diálogos de cálculo.\n\n¿Iniciar la migración?',
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        if answer != QMessageBox.Yes:
+            return
+        self.migrate_action.setEnabled(False)
+        self.clear_layers_action.setEnabled(False)
+        self.update_action.setEnabled(False)
+        self._migration_task = QgsTask.fromFunction(
+            'HidroCAUMAX · Migrar resultados a C:\\HidroCAUMAX',
+            lambda task: run_migration(cancelled=task.isCanceled,
+                                       progress=task.setProgress),
+            on_finished=self._results_migration_finished)
+        QgsApplication.taskManager().addTask(self._migration_task)
+        self.iface.messageBar().pushMessage('HidroCAUMAX',
+            'Migración de resultados iniciada. Puedes seguir su progreso en Tareas de QGIS.',
+            level=Qgis.Info, duration=12)
+
+    def _results_migration_finished(self, error, report):
+        self._migration_task = None
+        if hasattr(self, 'migrate_action'):
+            self.migrate_action.setEnabled(True)
+        if hasattr(self, 'clear_layers_action'):
+            self.clear_layers_action.setEnabled(True)
+        if hasattr(self, 'update_action'):
+            self.update_action.setEnabled(True)
+        if error is not None:
+            QMessageBox.warning(self.iface.mainWindow(), 'Migración de resultados',
+                'Migración interrumpida: ' + str(error) +
+                '\nLos originales siguen en sus rutas anteriores.')
+            return
+        if report is None:
+            return
+        message = ('Archivos copiados: {copied}\n'
+                   'Ya idénticos: {identical}\n'
+                   'Conflictos: {conflicts}\n'
+                   'Errores: {errors}\n'
+                   'Informe: {report}\n\n'
+                   'Los originales se han conservado para mantener los '
+                   'vínculos de los proyectos antiguos.').format(
+                     copied=report.get('copied', 0), identical=report.get('identical', 0),
+                     conflicts=len(report.get('conflicts', ())),
+                     errors=len(report.get('errors', ())),
+                     report=report.get('report', 'sin informe'))
+        if report.get('ok'):
+            QMessageBox.information(self.iface.mainWindow(), 'Migración finalizada', message)
+        else:
+            QMessageBox.warning(self.iface.mainWindow(),
+                'Migración incompleta o con conflictos', message +
+                '\nRevisa el JSON antes de tocar los archivos originales.')
+
     def _open_saved_project(self):
         self._updates.check()
         source, _ = QFileDialog.getOpenFileName(
-            self.iface.mainWindow(), 'Abrir proyecto de consulta', str(Path.home()),
+            self.iface.mainWindow(), 'Abrir proyecto de consulta', str(results_directory('Proyectos', create=True)),
             'Cuenca completa HidroCAUMAX (*.hidrocuenca);;Proyecto de consulta CAUMAX (*.caumax.json);;Archivos JSON (*.json)')
         if not source:
             return
@@ -444,6 +528,8 @@ class NativeCaumaxPlugin(QObject):
                 pass
 
     def unload(self):
+        if self._migration_task is not None:
+            self._migration_task.cancel()
         signal = getattr(self, '_legacy_project_signal', None)
         if signal is not None:
             signal.disconnect(self._tidy_legacy_layers)
@@ -499,6 +585,13 @@ class NativeCaumaxPlugin(QObject):
                 pass
             self.iface.removePluginMenu(self.MENU, self.open_action)
             self.open_action.deleteLater()
+        if hasattr(self, 'migrate_action'):
+            try:
+                self.migrate_action.triggered.disconnect(self._start_results_migration)
+            except (RuntimeError, TypeError):
+                pass
+            self.iface.removePluginMenu(self.MENU, self.migrate_action)
+            self.migrate_action.deleteLater()
         if hasattr(self, 'update_action'):
             try:
                 self.update_action.triggered.disconnect(self._check_updates)

@@ -1,3 +1,29 @@
+## 1.0.35 — Consolidación SNZI, perfiles oficiales y PDF completo (2026-11-29)
+
+- Diálogo de cuenca renombrado «SNZI-Análisis Cuenca» en consultas de caudales máximos. Acciones Nueva selección, Ajuste Punto de Cierre, Borrar Delineado y Generar capas D8 compactadas en una fila. La ventana D8 contiene únicamente el recuadro de generación y usa la resolución MDT elegida en la consulta.
+- P₀/Pd: botones de recorte y exportación compactados, rampas de alto contraste/colores naturales aplicadas solo a la simbología. Iconos seleccionados: rampa P₀ modelo 2; recorte Pd modelo 2; exportar Pd modelo 3; rampa Pd modelo 2.
+- Los perfiles Qci y aportación específica usan exclusivamente valores oficiales SNCZI de la red >50 km², con abscisado limitado al último dato válido y nota metodológica. Se descarta la extrapolación espacial hasta cabeceras sin datos.
+- Gráficos Pd–T/T–Pd y Qci longitudinales con altura compacta. El guardado de consultas se denomina «Guardar consulta Caudales SNZI».
+- Informe PDF de consulta ampliado con tablas, cartas, gráficos, resultados D8, recortes P₀/Pd-T y vistas cartográficas verificadas; las imágenes PNG se registran como recursos de Qt para garantizar su inclusión real en el PDF.
+- Manual de Ayuda completamente revisado: 17 páginas, índice y miniaturas sincronizadas con el PDF incluido en el plugin.
+- Se conserva la estructura de almacenamiento C:\HidroCAUMAX de 1.0.34 y la migración previa no destructiva, sin alterar la instalación del complemento ni las capas originales de CAUMAX.
+- Las pruebas sintácticas y de contrato automatizadas no sustituyen la comprobación hidrológica en QGIS/Windows con proyectos reales.
+
+## 1.0.34 — Ruta persistente de resultados C:\HidroCAUMAX (Windows)
+
+- Centraliza nuevas exportaciones D8/MDT, capas, divisorias, recortes
+  P₀/Pd, consultas, informes y proyectos en `C:\HidroCAUMAX`.
+- Conserva sin cambios la instalación en `python/plugins/caumax_consulta`,
+  el P₀ incluido y los nombres de las carpetas de resultados.
+- Añade migración opcional, cancelable e idempotente desde los datos antiguos
+  del perfil QGIS y los resultados previamente guardados dentro del plugin.
+  Copia verificada SHA-256, sin sobreescritura ni borrado de originales,
+  con informe JSON de conflictos.
+- Restringe «Limpiar capas» a los nuevos directorios gestionados y protege
+  archivos antiguos que aún estén referenciados por proyectos de QGIS.
+- Sin cambios en los algoritmos hidrológicos del Método Racional y mapas
+  de caudales máximos. La ejecución real en QGIS/Windows requiere validación.
+
 # HidroCAUMAX v.1.0 — vista previa 1.0.33 (2026-11-28)
 
 - Se incorpora **Mejorar resolución MDT** debajo de **Resolución MDT** y antes de **Suavizado divisoria** en el diálogo de cuenca generado por **Mapa de caudales máximos**. Usa el icono aprobado (modelo 1).

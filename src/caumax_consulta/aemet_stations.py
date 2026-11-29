@@ -15,6 +15,7 @@ import tempfile
 from osgeo import ogr, osr
 from qgis.core import (QgsApplication, QgsCategorizedSymbolRenderer, QgsMarkerSymbol,
                        QgsRendererCategory, QgsVectorLayer)
+from .storage_layout import results_directory
 
 
 DATA_DIRECTORY = Path(__file__).resolve().parent / 'data'
@@ -35,7 +36,7 @@ _SIDE_CARS = ('.shp', '.shx', '.dbf', '.prj', '.cpg')
 
 
 def storage_directory():
-    return Path(QgsApplication.qgisSettingsDirPath()) / 'HidroCAUMAX' / 'reference_layers' / 'aemet'
+    return results_directory('reference_layers', 'aemet')
 
 
 def _read_json(path):

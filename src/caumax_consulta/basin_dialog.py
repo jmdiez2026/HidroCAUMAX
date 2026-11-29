@@ -2,6 +2,7 @@
 import traceback
 from html import escape
 from pathlib import Path
+from .storage_layout import results_directory
 from dataclasses import replace
 from copy import deepcopy
 from types import SimpleNamespace
@@ -98,7 +99,7 @@ class BasinDialog(QDialog):
     def __init__(self, query, iface, parent=None, saved_session=None):
         super().__init__(parent)
         self.setObjectName('CaumaxCuencaHidrograficaDialog')
-        self.setWindowTitle('HidroCAUMAX v.1.0 · Cuenca hidrográfica')
+        self.setWindowTitle('HidroCAUMAX v.1.0 · ' + ('Cuenca hidrográfica' if is_rational_query(query) else 'SNZI-Análisis Cuenca'))
         self.setStyleSheet(BLUE_BUTTON_STYLE)
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.setModal(False)
@@ -263,6 +264,9 @@ class BasinDialog(QDialog):
         self.basin_hydrology_widget.pd_clip_requested.connect(self._clip_pd_to_basin)
         self.basin_hydrology_widget.pd_export_requested.connect(self._export_pd_clip)
         self.basin_hydrology_widget.pd_period_changed.connect(self._pd_period_changed)
+        self._po_ramp_key, self._pd_ramp_key = 'original', 'contrast'
+        self.basin_hydrology_widget.po_ramp_requested.connect(self._set_po_ramp)
+        self.basin_hydrology_widget.pd_ramp_requested.connect(self._set_pd_ramp)
         layout.addWidget(self.basin_hydrology_widget)
         self.progress = QProgressBar(self)
         self.progress.setRange(0, 0)
@@ -365,7 +369,6 @@ class BasinDialog(QDialog):
         resolution_actions.setContentsMargins(0, 0, 0, 0)
         resolution_actions.setHorizontalSpacing(4)
         resolution_actions.setVerticalSpacing(3)
-        resolution_actions.addWidget(self.cell_grid_check, 0, 0)
         self.new_selection_button = QPushButton('Nueva selección', resolution_group)
         self.new_selection_button.setObjectName('HidroCAUMAXNuevaSeleccion')
         self.new_selection_button.setToolTip(
@@ -385,13 +388,23 @@ class BasinDialog(QDialog):
             'en esta sesión; conserva los cálculos y las capas del usuario.')
         self.clear_delineation_button.setEnabled(False)
         self.clear_delineation_button.clicked.connect(self._clear_delineation)
-        # Native SVG icons chosen by the user. The same QGIS blue style,
-        # exact font, width and 105%-height apply to all three actions.
-        styles = (
+        # The maximum-flow query displays D8 beside the other three actions.
+        # The rational-method context retains its independent controls.
+        self.d8_open_button = None
+        if not is_rational_query(query):
+            self.d8_open_button = QPushButton('Generar capas D8', resolution_group)
+            self.d8_open_button.setObjectName('HidroCAUMAXGenerarD8Caudales')
+            self.d8_open_button.setToolTip(
+                'Generar Esri-D8 para la cuenca activa del SNCZI (red violeta >50 km²). '
+                'Usa la resolución MDT marcada arriba; no cambia el Método Racional.')
+            self.d8_open_button.setEnabled(False)
+        styles = [
             (self.new_selection_button, 'nueva_seleccion_mapa_renovar.svg'),
             (self.outlet_adjust_button, 'ajuste_cierre_modelo4.svg'),
             (self.clear_delineation_button, 'borrar_delineado_modelo1.svg'),
-        )
+        ]
+        if self.d8_open_button is not None:
+            styles.append((self.d8_open_button, 'mejorar_resolucion_mdt_modelo1.svg'))
         self._resolution_action_buttons = tuple(button for button, _ in styles)
         for button, icon_name in styles:
             button.setStyleSheet('QPushButton { background-color: #D9F0FF; '
@@ -402,20 +415,23 @@ class BasinDialog(QDialog):
                 'QPushButton:disabled { background-color: #EEF6FB; '
                 'color: #8A9EA8; border-color: #C6DAE5; }')
             button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / icon_name)))
-            button.setIconSize(QSize(16, 16))
+            button.setIconSize(QSize(15, 15))
+            # Four legible, evenly sized buttons instead of three oversized ones.
+            if self.d8_open_button is not None:
+                font = button.font()
+                if font.pointSizeF() > 8.5:
+                    font.setPointSizeF(8.5)
+                    button.setFont(font)
+            button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             button.ensurePolished()
-        uniform_width = max(button.sizeHint().width()
-                            for button in self._resolution_action_buttons)
-        uniform_height = max(button.sizeHint().height()
-                             for button in self._resolution_action_buttons)
-        for button in self._resolution_action_buttons:
-            button.setFixedSize(uniform_width, max(
-                button.fontMetrics().height() + 4, round(uniform_height * 1.05)))
         self._resolution_actions_layout = resolution_actions
-        self._resolution_action_positions = 'wide'
+        self._resolution_action_positions = 'row'
+        # Keep the checkbox on its own compact line so all four actions fit
+        # together on the next line, including on normal QGIS side panels.
+        resolution_actions.addWidget(self.cell_grid_check, 0, 0, 1, 4, Qt.AlignLeft)
         for index, button in enumerate(self._resolution_action_buttons):
-            resolution_actions.addWidget(button, 0, index + 1)
-        resolution_actions.setColumnStretch(4, 1)
+            resolution_actions.addWidget(button, 1, index)
+            resolution_actions.setColumnStretch(index, 1)
         resolution_layout.addLayout(resolution_actions)
         self.resolution_checkboxes = {}
         self._resolution_buttons = QButtonGroup(self)
@@ -446,76 +462,25 @@ class BasinDialog(QDialog):
         # watershed and fine-resolution variants. Reuse that same controller for
         # Esri-D8: never borrow the independent rational-method context.
         self._d8_window = None
-        self.d8_open_button = None
+        # d8_open_button was created above; do not overwrite its reference.
         self.d8_resolution_combo = None
         self.d8_context_label = None
         self.d8_cancel_button = None
         if not is_rational_query(query):
-            access = QWidget(body)
-            access_layout = QHBoxLayout(access)
-            access_layout.setContentsMargins(0, 0, 0, 0)
-            access_layout.setSpacing(8)
-            self.d8_open_button = QPushButton('Mejorar resolución MDT', access)
-            self.d8_open_button.setObjectName('HidroCAUMAXMejorarResolucionCaudales')
-            self.d8_open_button.setIcon(QIcon(str(
-                Path(__file__).parent / 'assets' / 'mejorar_resolucion_mdt_modelo1.svg')))
-            self.d8_open_button.setIconSize(QSize(22, 22))
-            self.d8_open_button.setToolTip(
-                'Abrir Generación de capas D8 para esta cuenca, procedente de la '
-                'consulta de caudales máximos en la red violeta (>50 km²).')
-            access_layout.addWidget(self.d8_open_button, 0, Qt.AlignLeft)
-            access_layout.addStretch(1)
-            layout.insertWidget(1, access)
-            layout.insertWidget(2, smoothing)
+            layout.insertWidget(1, smoothing)
+            # There is only one resolution selector, in the main dialog.
+            # The auxiliary window contains ONLY the D8 generation group.
             self._d8_window = QDialog(self)
             self._d8_window.setObjectName('HidroCAUMAXCaudalesD8Dialog')
-            self._d8_window.setWindowTitle(
-                'HidroCAUMAX · Generación de capas D8 · Caudales máximos')
+            self._d8_window.setWindowTitle('HidroCAUMAX · Generación de capas D8')
             self._d8_window.setModal(False)
             self._d8_window.setWindowModality(Qt.NonModal)
-            self._d8_window.resize(760, 420)
             d8_layout = QVBoxLayout(self._d8_window)
-            d8_description = QLabel(
-                'Esta generación utiliza exclusivamente la cuenca del punto '
-                'consultado en la red violeta de CAUMAX (>50 km²). '
-                'El MDT, las direcciones de flujo y la red D8 se calculan para '
-                'esa misma cuenca, sin cambiar las capas de cálculo del Método Racional.',
-                self._d8_window)
-            d8_description.setWordWrap(True)
-            d8_layout.addWidget(d8_description)
-            d8_row = QHBoxLayout()
-            d8_row.addWidget(QLabel('Resolución MDT', self._d8_window))
-            self.d8_resolution_combo = QComboBox(self._d8_window)
-            self.d8_resolution_combo.setObjectName('HidroCAUMAXCaudalesD8Resolucion')
-            self.d8_resolution_combo.setMinimumContentsLength(10)
-            self.d8_resolution_combo.setToolTip(
-                'Seleccionar la misma resolución MDT de esta consulta. '
-                'La cuenca se recalcula antes de habilitar Generar capas D8.')
-            d8_row.addWidget(self.d8_resolution_combo)
-            d8_outlet_button = QPushButton('Ajustar punto de cierre', self._d8_window)
-            d8_outlet_button.clicked.connect(self._open_outlet_selection)
-            d8_row.addWidget(d8_outlet_button)
-            self.d8_outlet_button = d8_outlet_button
-            d8_row.addStretch(1)
-            d8_layout.addLayout(d8_row)
-            self.d8_context_label = QLabel(self._d8_window)
-            self.d8_context_label.setWordWrap(True)
-            d8_layout.addWidget(self.d8_context_label)
+            d8_layout.setContentsMargins(8, 8, 8, 8)
             drainage_group = DrainageControls(self._d8_window)
             d8_layout.addWidget(drainage_group)
-            footer = QHBoxLayout()
-            self.d8_cancel_button = QPushButton('Cancelar cálculo D8', self._d8_window)
-            self.d8_cancel_button.clicked.connect(self._cancel_drainage)
-            self.d8_cancel_button.hide()
-            footer.addWidget(self.d8_cancel_button)
-            footer.addStretch(1)
-            close_d8 = QPushButton('Cerrar', self._d8_window)
-            close_d8.clicked.connect(self._d8_window.hide)
-            footer.addWidget(close_d8)
-            d8_layout.addLayout(footer)
+            self._d8_window.resize(760, 260)
             self.d8_open_button.clicked.connect(self._open_maximum_flow_d8)
-            self.d8_resolution_combo.currentIndexChanged.connect(
-                self._select_d8_resolution)
         else:
             layout.insertWidget(1, smoothing)
             # The rational-method panel already provides D8 tools independently.
@@ -540,8 +505,12 @@ class BasinDialog(QDialog):
         report_layout.setSpacing(4)
         # Save and open the current consultation first; PDF output is last.
         # Keep the existing save/open/report handlers and closing controls.
-        self.save_project_button = QPushButton('Guardar Consulta', reports)
+        self.save_project_button = QPushButton(
+            'Guardar Consulta' if is_rational_query(query) else 'Guardar consulta Caudales SNZI',
+            reports)
         self.save_project_button.setEnabled(False)
+        self.save_project_button.setMinimumWidth(0)
+        self.save_project_button.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.save_project_button.setToolTip('Calcula y guarda todas las resoluciones disponibles de la consulta; la primera preparación puede tardar.')
         self.save_project_button.clicked.connect(self._choose_save_project)
         report_layout.addWidget(self.save_project_button)
@@ -683,58 +652,17 @@ class BasinDialog(QDialog):
         fit_morphology_rows(self.table)
 
     def _fit_resolution_actions(self):
-        """Keep three equally sized buttons complete on narrow QGIS windows."""
-        layout = self._resolution_actions_layout
+        """Keep the three/four basin actions compact on precisely one row."""
         buttons = self._resolution_action_buttons
-        # QGIS may change the inherited font after the dialog is first shown.
-        # Compare *native* button sizeHints in the current font/style, never
-        # multiply the already enlarged fixed height on successive resizes.
-        natural = []
+        available = max(1, self.body_scroll.viewport().width() - 34)
         for button in buttons:
-            sample = QPushButton(button.text(), self.resolution_group)
-            sample.setFont(button.font())
-            sample.setStyleSheet(button.styleSheet())
-            sample.setIcon(button.icon())
-            sample.setIconSize(button.iconSize())
-            sample.ensurePolished()
-            natural.append(sample.sizeHint())
-            sample.setParent(None)
-            sample.deleteLater()
-        width = max(hint.width() for hint in natural)
-        height = max(round(max(hint.height() for hint in natural) * 1.05),
-                     max(button.fontMetrics().height() + 4 for button in buttons))
-        for button in buttons:
-            if button.width() != width or button.height() != height:
-                button.setFixedSize(width, height)
-        cell = self.cell_grid_check
-        margins = self.body_scroll.widget().layout().contentsMargins()
-        section = self.resolution_group.layout().contentsMargins()
-        available = max(1, self.body_scroll.viewport().width() -
-            margins.left() - margins.right() - section.left() - section.right())
-        space = layout.horizontalSpacing()
-        needed = cell.sizeHint().width() + 3 * buttons[0].width() + 3 * space
-        if needed <= available:
-            mode = 'wide'
-        elif 3 * buttons[0].width() + 2 * space <= available:
-            mode = 'wrapped'
-        else:
-            mode = 'narrow'
-        if mode == self._resolution_action_positions:
-            return
-        self._resolution_action_positions = mode
-        for button in buttons:
-            layout.removeWidget(button)
-        if mode == 'wide':
-            for index, button in enumerate(buttons):
-                layout.addWidget(button, 0, index + 1)
-        elif mode == 'wrapped':
-            for index, button in enumerate(buttons):
-                layout.addWidget(button, 1, index)
-        else:
-            # At unusually large Windows font scaling, preserve all labels.
-            layout.addWidget(buttons[0], 1, 0)
-            layout.addWidget(buttons[1], 2, 0)
-            layout.addWidget(buttons[2], 2, 1)
+            button.setMinimumWidth(0)
+            button.setMaximumWidth(16777215)
+            button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            button.setFixedHeight(max(25, button.fontMetrics().height() + 7))
+        # The native basin dialog is wide enough for all four 8.5-point
+        # buttons. On narrower screens Qt allocates equal expanding cells.
+        self._resolution_action_positions = 'row'
 
     def set_new_selection_handler(self, handler, pending=None):
         """The native host starts and reports the active CAUMAX map pick."""
@@ -1280,7 +1208,7 @@ class BasinDialog(QDialog):
             return
         try:
             self._invalidate_po_clip()
-            folder = Path(QgsApplication.qgisSettingsDirPath()) / 'HidroCAUMAX' / 'PoRecortes'
+            folder = results_directory('PoRecortes')
             folder.mkdir(parents=True, exist_ok=True)
             path = folder / ('Po_Cuenca_' + uuid4().hex + '.tif')
             fingerprint = basin_fingerprint(self.analysis)
@@ -1320,6 +1248,8 @@ class BasinDialog(QDialog):
         try:
             from .po_clip import publish_clipped_raster
             publish_clipped_raster(task.result, kind='po')
+            from .po_style import recolor_clipped_layer
+            recolor_clipped_layer(task.result, 'po', self._po_ramp_key)
             self._po_clip_path = Path(task.result)
             self._po_clip_source = task.source
             self.basin_hydrology_widget.set_clip_export_available(True)
@@ -1363,6 +1293,32 @@ class BasinDialog(QDialog):
                 level=Qgis.Info, duration=8)
         except (OSError, ValueError, RuntimeError) as error:
             QMessageBox.warning(self, 'Exportar capa Po', str(error))
+
+    def _set_po_ramp(self, key):
+        """Change only the rendered palette of this basin's P₀ crop."""
+        if self._po_clip_path is None:
+            return
+        try:
+            from .po_style import recolor_clipped_layer
+            count = recolor_clipped_layer(self._po_clip_path, 'po', str(key))
+            if not count:
+                raise ValueError('El recorte P₀ no está visible en QGIS.')
+            self._po_ramp_key = str(key)
+        except (ValueError, RuntimeError) as error:
+            QMessageBox.warning(self, 'Rampa P₀', str(error))
+
+    def _set_pd_ramp(self, key):
+        """Change only the rendered palette of the selected Pd-T crop."""
+        if self._pd_clip_path is None:
+            return
+        try:
+            from .po_style import recolor_clipped_layer
+            count = recolor_clipped_layer(self._pd_clip_path, 'pd', str(key))
+            if not count:
+                raise ValueError('El recorte Pd-T no está visible en QGIS.')
+            self._pd_ramp_key = str(key)
+        except (ValueError, RuntimeError) as error:
+            QMessageBox.warning(self, 'Rampa Pd', str(error))
 
     def _invalidate_pd_clip(self):
         """Drop stale Pd clipping output when basin/source/period changes."""
@@ -1408,7 +1364,7 @@ class BasinDialog(QDialog):
             return
         try:
             self._invalidate_pd_clip()
-            folder = Path(QgsApplication.qgisSettingsDirPath()) / 'HidroCAUMAX' / 'PdRecortes'
+            folder = results_directory('PdRecortes')
             folder.mkdir(parents=True, exist_ok=True)
             destination = folder / f'Pd_T{period}_Cuenca_{uuid4().hex}.tif'
             fingerprint = basin_fingerprint(self.analysis)
@@ -1455,6 +1411,8 @@ class BasinDialog(QDialog):
         try:
             from .po_clip import publish_clipped_raster
             publish_clipped_raster(task.result, kind='pd', period=period)
+            from .po_style import recolor_clipped_layer
+            recolor_clipped_layer(task.result, 'pd', self._pd_ramp_key)
             self._pd_clip_path = Path(task.result)
             self.basin_hydrology_widget.set_pd_clip_export_available(True, period)
             self.iface.messageBar().pushMessage(
@@ -1576,7 +1534,7 @@ class BasinDialog(QDialog):
         """Show D8 controls for THIS native maximum-flow watershed only."""
         if self._disposed or self._d8_window is None:
             return
-        self._sync_d8_resolution_options()
+        # The main resolution checkboxes are the sole selector.
         self._refresh_drainage_controls()
         self._d8_window.show()
         self._d8_window.raise_()
@@ -1653,7 +1611,14 @@ class BasinDialog(QDialog):
         analysis = self.analysis
         busy = bool(self._drainage_controller and self._drainage_controller.busy)
         improved = bool(analysis is not None and min(analysis.cell_width,analysis.cell_height)<500)
-        allowed = improved and not self._resolution_pending and not self._saving_project and not self._basin_hydrology_busy()
+        # A maximum-flow watershed may generate a D8 network at its selected
+        # native 500 m resolution, too; never force another combo choice.
+        eligible = bool(analysis is not None and (improved or not is_rational_query(self.query)))
+        allowed = eligible and not self._resolution_pending and not self._saving_project and not self._basin_hydrology_busy()
+        if self.d8_open_button is not None:
+            self.d8_open_button.setEnabled(bool(
+                analysis is not None and not self._resolution_pending
+                and not self._saving_project and not self._disposed))
         state = self._drainage_state
         exported_dem = (state or {}).get('metadata',{}).get('exports',{}).get('dem','')
         source_available = bool(analysis is not None and (Path(self.query.dem_path).is_file()
@@ -1680,8 +1645,8 @@ class BasinDialog(QDialog):
         self.drainage_visible.setEnabled(bool(state))
         for button in (self.dem_export_button,self.directions_export_button,self.network_export_button):
             button.setEnabled(bool(state) and not busy and not self._resolution_pending)
-        if not improved:
-            self.drainage_status.setText('Selecciona un MDT mejorado para preparar sus capas.')
+        if not eligible:
+            self.drainage_status.setText('Selecciona un MDT válido para preparar sus capas.')
         elif state and not busy:
             self.drainage_status.setText(
                 f"Esri-D8 · umbral {format_decimal(state['threshold_area_m2']/1e6)} km² · "
@@ -1693,7 +1658,8 @@ class BasinDialog(QDialog):
         self._drainage_timer.stop()
         if self._disposed or self.analysis is None or self._resolution_pending or self._saving_project or self._basin_hydrology_busy():
             return
-        if min(self.analysis.cell_width,self.analysis.cell_height)>=500:
+        if (min(self.analysis.cell_width, self.analysis.cell_height) >= 500
+                and is_rational_query(self.query)):
             return
         try:
             from .taudem_engine import probe_taudem
@@ -1723,7 +1689,8 @@ class BasinDialog(QDialog):
                 encoding='caumax',bin_dir=None)
             # As soon as generation has been queued, clear the former 500 m
             # display and its private outline files. Preserve source rasters.
-            if self._drainage_controller.busy:
+            if (self._drainage_controller.busy
+                    and min(self.analysis.cell_width, self.analysis.cell_height) < 500):
                 from .improved_result_cleanup import retire_500m_results
                 retire_500m_results(self.iface)
             self._refresh_drainage_controls()
@@ -2783,6 +2750,10 @@ class BasinDialog(QDialog):
             from .reports import ask_basin_pdf
             try:
                 state = self._state_for_output()
+                # PDF-only display metadata. The saved consultation format
+                # stays unchanged, preserving compatibility with older JSONs.
+                state['clip_report_ramps'] = {
+                    'po': self._po_ramp_key, 'pd': self._pd_ramp_key}
                 ask_basin_pdf(self, self.analysis, self.query, smoothing_state=state)
             except Exception as error:
                 if not self._disposed:

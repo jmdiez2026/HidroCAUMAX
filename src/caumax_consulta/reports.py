@@ -5,6 +5,7 @@ import base64
 import html
 import math
 import os
+import re
 from pathlib import Path
 import tempfile
 
@@ -504,11 +505,22 @@ def _captured_dialog_charts_html(state):
 
 
 def _saved_hydrology_clips_report_html(state):
-    """Document exported rasters without claiming they are embedded in JSON."""
+    """List and plot genuine basin clips; report missing sources honestly.
+
+    PDF gets an in-memory color preview and physical legend, not the GeoTIFF
+    bytes. GeoTIFF sources retain their original resolution, CRS and values.
+    """
     clips = (state or {}).get('hydrology_clips') or {}
     if not any(clips.values()):
-        return ''
-    items = []
+        return ('<h2>Rásteres hidrológicos recortados</h2>'
+                '<p class="small">No se han generado recortes P₀/Pd-T para esta '
+                'consulta. Los estadísticos originales sí se presentan arriba.</p>')
+    ramps = (state or {}).get('clip_report_ramps') or {}
+    items, previews = [], []
+    from .po_clip import inspect_clipped_raster
+    from .raster_report_preview import render_clip_map
+    from .po_style import ramp_labels
+    ramp_names = dict(ramp_labels())
     for kind, title in (
             ('po', 'Umbral de escorrentía P₀'),
             ('pd', 'Precipitación máxima Pd-T CEDEX')):
@@ -516,19 +528,84 @@ def _saved_hydrology_clips_report_html(state):
         if record is None:
             continue
         period = (' · T = ' + str(record['period']) + ' años') if kind == 'pd' else ''
-        items.append(
-            '<tr><td>' + _text(title + period) + '</td>'
-            '<td>' + _text(record['source_path']) + '</td>'
-            '<td>' + _text(record['path']) + '</td></tr>')
+        items.append('<tr><td>' + _text(title + period) + '</td>'
+                     '<td>' + _text(record['source_path']) + '</td>'
+                     '<td>' + _text(record['path']) + '</td></tr>')
+        key = str(ramps.get(kind) or ('original' if kind == 'po' else 'contrast'))
+        try:
+            validated = inspect_clipped_raster(
+                record['path'], kind, record['source_path'],
+                fingerprint=record['basin_fingerprint'])
+            preview = render_clip_map(validated, key=key)
+            if not bytes(preview['png']).startswith(b'\x89PNG\r\n\x1a\n'):
+                raise ValueError('No se pudo dibujar la vista cartográfica.')
+            if QImage.fromData(preview['png'], 'PNG').isNull():
+                raise ValueError('La imagen cartográfica no es válida.')
+            source = 'data:image/png;base64,' + base64.b64encode(preview['png']).decode('ascii')
+            crs = QgsCoordinateReferenceSystem.fromWkt(preview['crs'])
+            previews.append(
+                '<h3>' + _text(title + period) + '</h3>'
+                '<p align="center"><img src="' + source +
+                '" width="720" height="420"></p>'
+                '<p class="small"><b>Rampa:</b> ' + _text(ramp_names.get(key, key)) +
+                '. <b>Valores reales:</b> ' + _text(_number(preview['min'], 2)) +
+                ' a ' + _text(_number(preview['max'], 2)) +
+                ' mm. <b>Rango de visualización:</b> ' +
+                _text(_number(preview['display_min'], 2)) + ' a ' +
+                _text(_number(preview['display_max'], 2)) +
+                ' mm (percentiles 2-98, solo contraste gráfico). <b>Malla:</b> ' +
+                str(preview['width']) + ' × ' + str(preview['height']) +
+                ' celdas. <b>CRS:</b> ' + _text(_crs_text(crs)) +
+                '. <b>Fracción de muestra válida:</b> ' +
+                _text(_number(preview['fraction_valid'] * 100, 1)) +
+                ' %. Los valores y NoData del GeoTIFF no se han modificado.</p>')
+        except (ValueError, RuntimeError, OSError, AttributeError) as error:
+            previews.append('<p class="small"><b>' + _text(title + period) +
+                            ':</b> vista cartográfica no disponible (' +
+                            _text(str(error)) + '). Comprueba el GeoTIFF citado.</p>')
     return (
-        '<h2>Rásteres hidrológicos recortados de la consulta</h2>'
-        '<p class="small">Los archivos GeoTIFF se conservan en disco y se '
-        'referencian por su ruta en Guardar Consulta. Al reabrir, QGIS comprueba '
-        'la fuente y la divisoria e informa si el archivo no existe.</p>'
+        '<h2 style="page-break-before: always;">Rásteres hidrológicos recortados '
+        'de la consulta</h2>'
+        '<p class="small">Se incorporan vistas cartográficas de los archivos '
+        'recortados realmente generados. No son capas GIS incrustadas: conserva '
+        'los GeoTIFF originales para su consulta espacial en QGIS. Las fuentes '
+        'se verifican antes de dibujar cada mapa.</p>'
         '<table class="results" border="1" bordercolor="#d6dee5" '
         'width="100%" cellspacing="0" cellpadding="4">'
         '<tr><th>Producto</th><th>Ráster original</th><th>GeoTIFF recortado</th></tr>'
-        + ''.join(items) + '</table>')
+        + ''.join(items) + '</table>' + ''.join(previews))
+
+
+def _generated_d8_report_html(state):
+    """Include generation parameters, paths and products for this basin."""
+    drainage = (state or {}).get('drainage_state') or {}
+    if not drainage:
+        return ('<h2>Capas D8 y red de drenaje</h2>'
+                '<p class="small">No se han generado capas D8 adicionales para '
+                'la resolución de esta consulta.</p>')
+    metadata = drainage.get('metadata') or {}
+    exports = metadata.get('exports') or {}
+    description = [
+        ('Codificación', 'Esri-D8'),
+        ('Umbral de inicio de corriente (km²)',
+         _number(float(drainage.get('threshold_area_m2', 0)) / 1e6, 6)),
+        ('Umbral automático', 'Sí' if drainage.get('automatic') else 'No'),
+        ('Red visible en QGIS', 'Sí' if drainage.get('network_visible') else 'No'),
+        ('Número de tramos de red', str(len(drainage.get('features') or []))),
+    ]
+    rows = ''.join('<tr><td>' + _text(key) + '</td><td>' + _text(value) +
+                   '</td></tr>' for key, value in description)
+    files = ''.join('<tr><td>' + _text(label) + '</td><td>' +
+                    _text(str(exports.get(key) or 'No exportado')) + '</td></tr>'
+                    for key, label in (('dem', 'MDT GeoTIFF'),
+                                       ('directions_caumax', 'Direcciones de flujo Esri-D8'),
+                                       ('network', 'Red de drenaje vectorial')))
+    return ('<h2>Generación de capas D8</h2>'
+            '<p class="small">Productos calculados para el MDT y el punto de '
+            'cierre de esta consulta, independientes del Método Racional.</p>'
+            '<table class="results" width="100%" border="1" cellspacing="0" '
+            'cellpadding="3">' + rows + files + '</table>')
+
 
 
 def _longitudinal_coverage_report_html(state, analysis=None):
@@ -597,8 +674,11 @@ def _longitudinal_coverage_report_html(state, analysis=None):
         '<p class="small">El abscisado parte de 0 km en el cierre y aumenta aguas arriba. '
         'Longitud registrada: ' + _text(_number(rows[-1][0], 3)) +
         ' km; celdas D8 muestreadas: ' + str(count) + '. '
+        'Los caudales solo existen en celdas de la Red > 50 km² del SNCZI. '
+        'Las gráficas usan el tramo con valores oficiales; nunca extrapolan '
+        'espacialmente hasta la cabecera. '
         'Cada celda conserva los seis caudales originales (o NoData) en el archivo '
-        'Guardar Consulta, además de su posición X/Y. El PDF resume su disponibilidad '
+        'Guardar consulta Caudales SNZI, además de su posición X/Y. El PDF resume su disponibilidad '
         'para evitar reproducir miles de filas.</p>'
         '<table class="results" border="1" bordercolor="#d6dee5" width="100%" '
         'cellspacing="0" cellpadding="3">'
@@ -700,6 +780,7 @@ def build_report_html(analysis, query, smoothing_state=None):
     basin_hydrology_html = _basin_hydrology_report_html(analysis, smoothing_state)
     longitudinal_html = _longitudinal_coverage_report_html(smoothing_state, analysis)
     saved_clips_html = _saved_hydrology_clips_report_html(smoothing_state)
+    d8_products_html = _generated_d8_report_html(smoothing_state)
     captured_charts_html = _captured_dialog_charts_html(smoothing_state)
     source_summary = ('Cuenca y resultado nativos: método racional de CAUMAX 3.0. '
                       'El caudal conserva las entradas del cálculo original y no se recalcula al modificar '
@@ -720,7 +801,7 @@ def build_report_html(analysis, query, smoothing_state=None):
         source_summary += 'Direcciones D8: procedencia no registrada en esta consulta.'
     else:
         source_summary += 'Direcciones D8 originales: CAUMAX.'
-    title = 'INFORME DE CONSULTA' if smoothing_state is not None else 'CUENCA HIDROGRÁFICA'
+    title = ('INFORME COMPLETO · CAUDALES SNZI' if not rational else 'INFORME · MÉTODO RACIONAL') if smoothing_state is not None else 'CUENCA HIDROGRÁFICA'
     surface_description = (
         'Los parámetros corresponden a la divisoria SUAVIZADA activa. Morfología, hipsometría, P₀ y Pd '
         'se recalculan automáticamente al cambiar el grado. Las estadísticas del terreno se ponderan '
@@ -780,6 +861,7 @@ Las pendientes nulas, los desniveles no positivos y los recorridos con cotas aus
 se sustituyen por valores arbitrarios.</p>
 ''' + smoothing_html + '''
 ''' + longitudinal_html + '''
+''' + d8_products_html + '''
 ''' + saved_clips_html + '''
 <h2>Fuentes y referencia</h2>
 <p class="small">''' + _text(source_summary) + '''<br>
@@ -834,7 +916,42 @@ def _load_bold_font(database, family):
 
 
 def _write_document(path, content):
-    """Qt-only PDF backend: available in the same Qt 5 runtime as QGIS."""
+    """Print every verified embedded PNG as a real Qt image resource.
+
+    Qt 5 QTextDocument does not consistently load ``data:`` image URLs from
+    HTML. Register the images explicitly, preventing blank maps and charts in
+    a formally valid but incomplete PDF. The original HTML is untouched until
+    its PNGs have passed validation, and no files are extracted to disk.
+    """
+    document = QTextDocument()
+    document.setDefaultFont(QFont(_pdf_font_family(), 9))
+    pictures = []
+    total_bytes = [0]
+
+    def register(match):
+        if len(pictures) >= 40:
+            raise ValueError('Demasiadas imágenes en el informe PDF.')
+        try:
+            data = base64.b64decode(match.group(1).encode('ascii'), validate=True)
+        except (ValueError, base64.binascii.Error) as error:
+            raise ValueError('Una imagen del informe está dañada.') from error
+        total_bytes[0] += len(data)
+        if total_bytes[0] > 45 * 1024 * 1024 or not data.startswith(b'\x89PNG\r\n\x1a\n'):
+            raise ValueError('Una imagen del PDF no es un PNG válido o supera el límite.')
+        image = QImage.fromData(data, 'PNG')
+        if image.isNull():
+            raise ValueError('No se pudo interpretar un gráfico del informe PDF.')
+        url = QUrl('hidrocaumax-png:/%d' % len(pictures))
+        pictures.append((url, image))
+        return 'src="' + url.toString() + '"'
+
+    document_html = re.sub(
+        r'src="data:image/png;base64,([A-Za-z0-9+/=]+)"',
+        register, content)
+    for url, image in pictures:
+        document.addResource(QTextDocument.ImageResource, url, image)
+    document.setHtml(document_html)
+
     printer = QPrinter(QPrinter.HighResolution)
     printer.setOutputFormat(QPrinter.PdfFormat)
     printer.setOutputFileName(str(path))
@@ -844,9 +961,6 @@ def _write_document(path, content):
     printer.setPaperSize(QPrinter.A4)
     printer.setOrientation(QPrinter.Landscape)
     printer.setPageMargins(13, 13, 13, 13, QPrinter.Millimeter)
-    document = QTextDocument()
-    document.setDefaultFont(QFont(_pdf_font_family(), 9))
-    document.setHtml(content)
     document.print_(printer)
     if printer.printerState() == QPrinter.Error:
         raise OSError('El sistema de impresión no pudo generar el PDF.')
@@ -909,7 +1023,7 @@ def ask_basin_pdf(parent, analysis, query, smoothing_state=None):
                              + str(error))
         return None
     destination, _ = QFileDialog.getSaveFileName(
-        parent, 'Informe de la cuenca hidrográfica', suggested, 'Archivos PDF (*.pdf)',
+        parent, 'Informe completo de consulta de caudales SNZI', suggested, 'Archivos PDF (*.pdf)',
     )
     if not destination:
         return None

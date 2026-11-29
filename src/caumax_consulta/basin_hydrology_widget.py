@@ -12,7 +12,7 @@ from qgis.PyQt.QtCore import QBuffer, QIODevice, QPointF, QRectF, QSize, Qt, pyq
 from qgis.PyQt.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPen, QPolygonF, QTextDocument
 from qgis.PyQt.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QPushButton,
-    QSizePolicy, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QMenu, QSizePolicy, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from .flow_quantiles import CompactTableHeader, PERIODS, estimate_flow as _estimate_precipitation
@@ -234,26 +234,17 @@ class _PrecipitationPlots(QWidget):
         super().__init__(parent)
         self.state=None
         self.selected=None
-        self.setMinimumHeight(263)
+        # Identical on-screen height to the paired Qci-T/T-Qci panels.
+        # The renderer fits the two views inside this height even in a
+        # narrow QGIS dock, instead of stacking them at nearly 500 px.
+        self.setFixedHeight(263)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
-    def sizeHint(self):return QSize(640,263)
-
-    def heightForWidth(self,width):
-        # Another 10% reduction of the *current* Pd panel, preserving axis fonts.
-        base=680 if width<580 else 360
-        if self.state is None:return round(base*.729)
-        from .quantile_graphics import geometry
-        state,known,forward,inverse=_precipitation_plot_inputs(self.state)
-        return round(geometry(state,known,forward,inverse,width,base)['height']*.729)
-
-    def resizeEvent(self,event):
-        super().resizeEvent(event)
-        height=self.heightForWidth(self.width())
-        if self.minimumHeight()!=height:
-            self.setMinimumHeight(height);self.updateGeometry()
+    def sizeHint(self):
+        return QSize(640, 263)
 
     def _render_size(self):
-        return max(320,self.width()),max(self.heightForWidth(self.width()),self.height())
+        return max(320, self.width()), 263
 
     def mousePressEvent(self,event):
         if event.button()!=Qt.LeftButton or self.state is None:
@@ -292,6 +283,8 @@ class BasinHydrologyWidget(QWidget):
     pd_clip_requested = pyqtSignal(int)
     pd_export_requested = pyqtSignal()
     pd_period_changed = pyqtSignal(int)
+    po_ramp_requested = pyqtSignal(str)
+    pd_ramp_requested = pyqtSignal(str)
 
     def __init__(self,parent=None):
         super().__init__(parent)
@@ -308,6 +301,8 @@ class BasinHydrologyWidget(QWidget):
         self.p0_group = QGroupBox('Umbral de Escorrentía (P₀)',self)
         self.rainfall_group = QGroupBox('Precipitación diaria máxima anual media en la cuenca',self)
         p0_layout = QVBoxLayout(self.p0_group)
+        p0_layout.setContentsMargins(6, 4, 6, 5)
+        p0_layout.setSpacing(2)
         rainfall_layout = QVBoxLayout(self.rainfall_group)
         layout.addWidget(self.p0_group)
         layout.addWidget(self.rainfall_group)
@@ -322,6 +317,8 @@ class BasinHydrologyWidget(QWidget):
         self.p0_label.setWordWrap(True)
         self.coverage_label.setWordWrap(True)
         p0_row = QGridLayout()
+        p0_row.setHorizontalSpacing(4)
+        p0_row.setVerticalSpacing(1)
         p0_row.addWidget(self.p0_label,0,0)
         p0_row.addWidget(self.p0_statistics_label,1,0)
         p0_row.addWidget(self.coverage_label,2,0)
@@ -335,13 +332,25 @@ class BasinHydrologyWidget(QWidget):
             (self.po_export_button, 'exportar_po_modelo2.svg',
              'Exportar como CONSULTA_Umbral Po Cuenca.tif a Capas_Generadas.')):
             control.setIcon(QIcon(str(Path(__file__).parent / 'assets' / asset)))
-            control.setIconSize(QSize(26, 26))
+            control.setIconSize(QSize(16, 16))
             control.setToolTip(tip)
-            control.setMinimumHeight(34)
+            control.setStyleSheet('QPushButton { padding: 1px 5px; min-height: 0px; }')
+            control.setFixedHeight(24)
             control.setEnabled(False)
+        self.po_ramp_button = QPushButton('Rampa P₀', self.p0_group)
+        self.po_ramp_button.setObjectName('HidroCAUMAXPoRampButton')
+        self.po_ramp_button.setIcon(QIcon(str(Path(__file__).parent / 'assets' /
+                                          'rampa_gradiente_modelo2.svg')))
+        self.po_ramp_button.setIconSize(QSize(16, 16))
+        self.po_ramp_button.setStyleSheet('QPushButton { padding: 1px 5px; min-height: 0px; }')
+        self.po_ramp_button.setFixedHeight(24)
+        self.po_ramp_button.setToolTip('Elegir una rampa de color para el recorte P₀; no modifica el ráster.')
+        self.po_ramp_button.setEnabled(False)
+        self._attach_ramp_menu(self.po_ramp_button, self.po_ramp_requested)
         self.po_clip_button.clicked.connect(lambda checked=False: self.po_clip_requested.emit())
         self.po_export_button.clicked.connect(lambda checked=False: self.po_export_requested.emit())
         p0_row.addWidget(self.po_clip_button,0,1)
+        p0_row.addWidget(self.po_ramp_button,0,2)
         p0_row.addWidget(self.po_export_button,1,1)
         p0_row.setColumnStretch(0,1)
         p0_layout.addLayout(p0_row)
@@ -402,7 +411,7 @@ class BasinHydrologyWidget(QWidget):
         # methodological explanation and plots. The selector chooses one of
         # the six actual source rasters; an interpolated T is never invented.
         pd_row = QHBoxLayout()
-        pd_row.setSpacing(6)
+        pd_row.setSpacing(4)
         self.pd_clip_button = QPushButton('Recorte capa Pd-T CEDEX', self.rainfall_group)
         self.pd_period_combo = QComboBox(self.rainfall_group)
         for period in PERIODS:
@@ -415,12 +424,28 @@ class BasinHydrologyWidget(QWidget):
             'Recortar la capa CEDEX del período seleccionado con la divisoria activa.')
         self.pd_export_button.setToolTip(
             'Exportar como CONSULTA_Pd-T CEDEX.tif a Capas_Generadas.')
-        for button in (self.pd_clip_button, self.pd_export_button):
+        for button, asset in (
+            (self.pd_clip_button, 'recorte_pd_modelo2.svg'),
+            (self.pd_export_button, 'exportar_pd_modelo3.svg')):
+            button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / asset)))
+            button.setIconSize(QSize(16, 16))
             button.setEnabled(False)
-            button.setMinimumHeight(30)
+            button.setFixedHeight(24)
+            button.setStyleSheet('QPushButton { padding: 1px 5px; min-height: 0px; }')
             button.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
         self.pd_period_combo.setMinimumWidth(90)
+        self.pd_period_combo.setFixedHeight(24)
         self.pd_period_combo.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+        self.pd_ramp_button = QPushButton('Rampa Pd', self.rainfall_group)
+        self.pd_ramp_button.setObjectName('HidroCAUMAXPdRampButton')
+        self.pd_ramp_button.setIcon(QIcon(str(Path(__file__).parent / 'assets' /
+                                          'rampa_pd_modelo2.svg')))
+        self.pd_ramp_button.setIconSize(QSize(16, 16))
+        self.pd_ramp_button.setFixedHeight(24)
+        self.pd_ramp_button.setStyleSheet('QPushButton { padding: 1px 5px; min-height: 0px; }')
+        self.pd_ramp_button.setEnabled(False)
+        self.pd_ramp_button.setToolTip('Contraste y realismo para el recorte Pd-T seleccionado; no cambia los datos.')
+        self._attach_ramp_menu(self.pd_ramp_button, self.pd_ramp_requested)
         self.pd_clip_button.clicked.connect(
             lambda checked=False: self.pd_clip_requested.emit(self.selected_pd_period()))
         self.pd_export_button.clicked.connect(
@@ -428,6 +453,7 @@ class BasinHydrologyWidget(QWidget):
         self.pd_period_combo.currentIndexChanged.connect(self._pd_period_changed)
         pd_row.addWidget(self.pd_clip_button)
         pd_row.addWidget(self.pd_period_combo)
+        pd_row.addWidget(self.pd_ramp_button)
         pd_row.addWidget(self.pd_export_button)
         pd_row.addStretch()
         rainfall_layout.addLayout(pd_row)
@@ -451,6 +477,15 @@ class BasinHydrologyWidget(QWidget):
         self.extrapolate_check.toggled.connect(lambda value:self._changed('extrapolate',bool(value)))
         self._refresh()
         QTimer.singleShot(0,self._fit_statistic_labels)
+
+    def _attach_ramp_menu(self, button, signal):
+        """The two raster types share the same seven named color ramps."""
+        from .po_style import ramp_labels
+        menu = QMenu(button)
+        for key, label in ramp_labels():
+            action = menu.addAction(label)
+            action.triggered.connect(lambda checked=False, value=key: signal.emit(value))
+        button.setMenu(menu)
 
     def _fit_statistic_labels(self):
         """Keep the basin-mean statistics legible at narrow window widths.
@@ -592,9 +627,10 @@ class BasinHydrologyWidget(QWidget):
         available = (bool(record.get('source_path'))
                      and record.get('status') in ('ok', 'partial'))
         self.pd_clip_button.setEnabled(available and not self._busy and not self._pd_clipping)
-        self.pd_export_button.setEnabled(
-            self._pd_export_ready and self._pd_export_period == period
-            and not self._busy and not self._pd_clipping)
+        enabled = (self._pd_export_ready and self._pd_export_period == period
+                   and not self._busy and not self._pd_clipping)
+        self.pd_export_button.setEnabled(enabled)
+        self.pd_ramp_button.setEnabled(enabled)
 
     def set_clip_export_available(self, available):
         self._po_export_ready = bool(available)
@@ -606,6 +642,7 @@ class BasinHydrologyWidget(QWidget):
                          p0.get('status') in ('ok', 'partial'))
         self.po_clip_button.setEnabled(available and not self._busy)
         self.po_export_button.setEnabled(self._po_export_ready and not self._busy)
+        self.po_ramp_button.setEnabled(self._po_export_ready and not self._busy)
 
     def snapshot(self):
         return copy.deepcopy(self._state)

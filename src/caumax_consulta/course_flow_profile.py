@@ -15,7 +15,7 @@ from osgeo import gdal, ogr, osr
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QPointF, QRectF, Qt, pyqtSignal
 from qgis.PyQt.QtGui import QColor, QPainter, QPainterPath, QPen
-from qgis.PyQt.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from qgis.PyQt.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem,
                        QgsCoordinateTransform, QgsPointXY, QgsProject, QgsTask,
                        QgsWkbTypes)
@@ -106,6 +106,18 @@ def profile_segments(flows):
             first, available = i, next_available
     segments.append((available, first, len(flows) - 1))
     return segments
+
+
+def extend_headwater_profile(official_flows, areas):
+    """Compatibility helper: NEVER invent SNCZI Qci in upstream NoData.
+
+    The area sequence is deliberately ignored. The source rasters define the
+    geographic extent of the official Red >50 km² data. Keeping missing
+    values as None is essential for the longitudinal Q and Q/area plots.
+    """
+    flows = list(official_flows)
+    return flows, [False] * len(flows)
+
 
 
 def _reference(wkt):
@@ -248,21 +260,34 @@ class _ProfilePlot(QWidget):
         self.selected = None
         self.chart = QRectF()
         self._ymin = 0.
+        self.estimated = []
         self._xstep = self._ystep = 1
-        self.setMinimumHeight(260)
+        # Same approximate height as the linked Qci–T/Pd–T panels (263 px).
+        self.setFixedHeight(252)
+        self.setMinimumWidth(0)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
     @staticmethod
     def number(value):
         return f'{value:.2f}'.replace('.', ',')
 
-    def show_profile(self, rows, flows, selected):
+    def show_profile(self, rows, flows, selected, estimated=None):
         self.rows, self.flows, self.selected = list(rows), list(flows), selected
+        self.estimated = (list(estimated) if estimated is not None else
+                          [False] * len(self.flows))
+        if len(self.estimated) != len(self.flows):
+            raise ValueError('Cada caudal del perfil requiere su etiqueta de procedencia.')
         self.update()
 
     def frame(self):
         self.chart = QRectF(76, 26, max(50, self.width() - 98),
                             max(80, self.height() - 90))
-        river_length = max(0., float(self.rows[-1][0])) if self.rows else 0.
+        # The full D8 main course can extend beyond Red >50 km². Limit the
+        # plotted axis to the farthest station with official raster data;
+        # retain the complete course in the portable per-cell snapshot.
+        valid_distances = [float(row[0]) for row, q in zip(self.rows, self.flows)
+                           if q is not None and math.isfinite(float(q))]
+        river_length = max(valid_distances) if valid_distances else 0.
         self._xstep = _integer_distance_step(river_length, self.chart.width())
         length = max(self._xstep, math.ceil(river_length / self._xstep) * self._xstep)
         known = [float(q) for q in self.flows if q is not None and math.isfinite(float(q))]
@@ -307,11 +332,14 @@ class _ProfilePlot(QWidget):
         if not self.chart.contains(event.pos()):
             return super().mousePressEvent(event)
         distance = (event.x() - self.chart.left()) * length / self.chart.width()
-        stations = [row[0] for row in self.rows]
-        i = min(len(stations) - 1, bisect_left(stations, distance))
-        if i and abs(stations[i-1] - distance) < abs(stations[i] - distance):
-            i -= 1
-        self.chosen.emit(i)
+        valid_indices = [i for i, flow in enumerate(self.flows) if flow is not None]
+        if not valid_indices:
+            return super().mousePressEvent(event)
+        stations = [self.rows[i][0] for i in valid_indices]
+        index = min(len(stations) - 1, bisect_left(stations, distance))
+        if index and abs(stations[index - 1] - distance) < abs(stations[index] - distance):
+            index -= 1
+        self.chosen.emit(valid_indices[index])
         event.accept()
 
     def paintEvent(self, event):
@@ -320,7 +348,9 @@ class _ProfilePlot(QWidget):
         painter.fillRect(self.rect(), Qt.white)
         length, ymax = self.frame()
         chart = self.chart
-        # Shaded bands indicate missing official Qci coverage, not Q=0.
+        # Shade only genuinely missing cells *inside* the official coverage.
+        painter.save()
+        painter.setClipRect(chart)
         for available, first, last in profile_segments(self.flows):
             if available:
                 continue
@@ -332,6 +362,7 @@ class _ProfilePlot(QWidget):
             x1 = chart.left() + stop / length * chart.width()
             painter.fillRect(QRectF(x0, chart.top(), max(0., x1 - x0), chart.height()),
                              QColor(224, 231, 236, 115))
+        painter.restore()
         tick_count = min(20, 1 + round((ymax - self._ymin) / self._ystep))
         for index in range(tick_count):
             tick = self._ymin + index * self._ystep
@@ -364,36 +395,59 @@ class _ProfilePlot(QWidget):
                          Qt.AlignCenter, ('Aportación específica (m³/s·km²)' if self.specific
                                           else 'Caudal máximo (m³/s)'))
         painter.restore()
-        # Join only consecutive cells with valid official Q; no interpolation.
-        painter.setPen(QPen(QColor('#0080BB'), 2))
-        for available, first, last in profile_segments(self.flows):
-            if not available:
-                continue
-            line = QPainterPath()
-            line.moveTo(self.xy(first, length, ymax))
-            for i in range(first + 1, last + 1):
-                line.lineTo(self.xy(i, length, ymax))
-            painter.drawPath(line)
-        # Blue markers: Q>0. Green markers: valid Q=0. NoData has no point.
+        # Official values are solid blue; NoData cells are never extrapolated.
+        for kind in (False, True):
+            painter.setPen(QPen(QColor('#C76A1D') if kind else QColor('#0080BB'),
+                                1.7 if kind else 2.0,
+                                Qt.DashLine if kind else Qt.SolidLine))
+            line = None
+            for i, q in enumerate(self.flows):
+                if q is None:
+                    if line is not None:
+                        painter.drawPath(line); line = None
+                    continue
+                if bool(self.estimated[i]) != kind:
+                    if line is not None:
+                        painter.drawPath(line); line = None
+                    continue
+                if line is None:
+                    line = QPainterPath()
+                    # Connect the prediction to the last official measurement.
+                    if kind and i > 0 and self.flows[i-1] is not None:
+                        line.moveTo(self.xy(i-1, length, ymax))
+                        line.lineTo(self.xy(i, length, ymax))
+                    else:
+                        line.moveTo(self.xy(i, length, ymax))
+                else:
+                    line.lineTo(self.xy(i, length, ymax))
+            if line is not None:
+                painter.drawPath(line)
+        # Official blue/green dots, estimates amber, missing data no point.
         visible_points = set()
         for i, q in enumerate(self.flows):
             if q is None:
                 continue
             p = self.xy(i, length, ymax)
             zero = q == 0
-            key = (round(p.x()), round(p.y()), zero)
+            estimated = bool(self.estimated[i])
+            key = (round(p.x()), round(p.y()), zero, estimated)
             if key in visible_points:
                 continue
             visible_points.add(key)
-            painter.setBrush(QColor('#168A69') if zero else QColor('#0080BB'))
-            painter.setPen(QPen(QColor('#087353') if zero else QColor('#006D9C'), 1))
-            painter.drawEllipse(p, 3.0 if zero else 2.0, 3.0 if zero else 2.0)
+            painter.setBrush(QColor('#C76A1D') if estimated else
+                             QColor('#168A69') if zero else QColor('#0080BB'))
+            painter.setPen(QPen(QColor('#AA5415') if estimated else
+                                QColor('#087353') if zero else QColor('#006D9C'), 1))
+            painter.drawEllipse(p, 2.2 if estimated else 3.0 if zero else 2.0,
+                                2.2 if estimated else 3.0 if zero else 2.0)
         if not any(q is not None for q in self.flows):
             painter.setPen(QColor('#65788A'))
             painter.drawText(chart, Qt.AlignCenter | Qt.TextWordWrap,
                              'Sin datos SNCZI para representar este curso.' if self.rows
                              else 'Preparando el perfil del curso principal…')
-        if self.selected is not None and 0 <= self.selected < len(self.rows):
+        if (self.selected is not None and 0 <= self.selected < len(self.rows)
+                and self.flows[self.selected] is not None
+                and self.rows[self.selected][0] <= length):
             i = self.selected
             p = self.xy(i, length, ymax)
             painter.setPen(QPen(QColor('#E47921'), 2, Qt.DashLine))
@@ -406,11 +460,12 @@ class _ProfilePlot(QWidget):
             q = self.flows[i]
             if self.specific:
                 msg += ('\nAportación: sin dato' if q is None else
-                        '\nAportación: ' + f'{q:.4f}'.replace('.', ',') + ' m³/s·km²')
+                        '\nAportación: ' + f'{q:.4f}'.replace('.', ',') + ' m³/s·km²' +
+                        (' (estimada)' if self.estimated[i] else ' (SNCZI)'))
             else:
                 msg += ('\nQ: sin dato SNCZI (NoData)' if q is None else
                         '\nQ: ' + self.number(q) + ' m³/s' +
-                        (' (dato válido)' if q == 0 else ''))
+                        (' (estimación D8)' if self.estimated[i] else ' (SNCZI)'))
             metrics = painter.fontMetrics()
             lines = msg.split('\n')
             w = max(metrics.horizontalAdvance(line) for line in lines) + 14
@@ -440,6 +495,7 @@ class CourseFlowProfile(QWidget):
         self._task = None
         self._generation = 0
         self._rows, self._flows = [], []
+        self._estimated = []
         self._areas, self._specific_values = [], []
         self._area_note = ''
         self._selected = None
@@ -450,24 +506,47 @@ class CourseFlowProfile(QWidget):
         self._marker = self._outline = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 6, 0, 0)
-        title = QLabel('Caudal Máximo (Qci-n) a lo largo del curso principal', self)
+        # Only the official SNCZI >50 km² raster coverage is shown.
+        self.official_scope = QLabel(
+            'Los datos representados corresponden exclusivamente a las celdas '
+            'de la Red > 50 km² del SNCZI.', self)
+        self.official_scope.setWordWrap(True)
+        self.official_scope.setStyleSheet('QLabel { color: #536978; font-size: 9px; }')
+        layout.addWidget(self.official_scope)
+        # Two compact, equal-height longitudinal panels, like Qci–T/T–Qci.
+        graph_row = QHBoxLayout()
+        graph_row.setContentsMargins(0, 0, 0, 0)
+        graph_row.setSpacing(8)
+        self.flow_panel = QWidget(self)
+        left = QVBoxLayout(self.flow_panel)
+        left.setContentsMargins(0, 0, 0, 0)
+        left.setSpacing(2)
+        title = QLabel('Caudal máximo (Qci-n) · Curso principal', self.flow_panel)
+        title.setWordWrap(True)
         font = title.font()
         font.setBold(True)
         title.setFont(font)
-        layout.addWidget(title)
-        self.graph = _ProfilePlot(self)
+        left.addWidget(title)
+        self.graph = _ProfilePlot(self.flow_panel)
         self.graph.chosen.connect(self.select_index)
-        layout.addWidget(self.graph)
-        self.specific_title = QLabel('Aportación Específica (m³/s·km²)', self)
+        left.addWidget(self.graph)
+        graph_row.addWidget(self.flow_panel, 1)
+        self.specific_panel = QWidget(self)
+        right = QVBoxLayout(self.specific_panel)
+        right.setContentsMargins(0, 0, 0, 0)
+        right.setSpacing(2)
+        self.specific_title = QLabel('Aportación específica · Curso principal (m³/s·km²)', self.specific_panel)
+        self.specific_title.setWordWrap(True)
         specific_font = self.specific_title.font()
         specific_font.setBold(True)
         self.specific_title.setFont(specific_font)
-        layout.addWidget(self.specific_title)
-        self.specific_graph = _ProfilePlot(self, specific=True)
+        right.addWidget(self.specific_title)
+        self.specific_graph = _ProfilePlot(self.specific_panel, specific=True)
         self.specific_graph.chosen.connect(self.select_index)
-        layout.addWidget(self.specific_graph)
-        self.specific_title.hide()
-        self.specific_graph.hide()
+        right.addWidget(self.specific_graph)
+        graph_row.addWidget(self.specific_panel, 1)
+        layout.addLayout(graph_row)
+        self.specific_panel.hide()
         self.coverage_label = QLabel('', self)
         self.coverage_label.setWordWrap(True)
         self.coverage_label.setToolTip(
@@ -506,6 +585,7 @@ class CourseFlowProfile(QWidget):
         self._remove_marker()
         self._key = None
         self._rows, self._flows = [], []
+        self._estimated = []
         self._areas, self._specific_values = [], []
         self._selected = None
         self.graph.show_profile([], [], None)
@@ -551,6 +631,7 @@ class CourseFlowProfile(QWidget):
         self._remove_marker()
         self._selected = None
         self._rows, self._flows = [], []
+        self._estimated = []
         self._specific_values = []
         self._key = key
         self.graph.show_profile([], [], None)
@@ -596,20 +677,26 @@ class CourseFlowProfile(QWidget):
             self._refresh()
 
     def _refresh(self):
-        self._flows = [estimate_flow(self._period, item[3], self._extrapolate)['flow']
-                       for item in self._rows]
-        self.graph.show_profile(self._rows, self._flows, self._selected)
+        official = [estimate_flow(self._period, item[3], self._extrapolate)['flow']
+                    for item in self._rows]
+        # Interpolation across return periods is allowed for sampled official
+        # cells; interpolation in SPACE outside SNCZI Red >50 km² is not.
+        self._flows = official
+        self._estimated = [False] * len(official)
+        self.graph.show_profile(self._rows, self._flows, self._selected, self._estimated)
         if len(self._areas) == len(self._rows) and self._rows:
             self._specific_values = [
                 None if q is None or area <= 0 else q / area
                 for q, area in zip(self._flows, self._areas)
             ]
             self.specific_graph.show_profile(
-                self._rows, self._specific_values, self._selected)
+                self._rows, self._specific_values, self._selected, self._estimated)
+            self.specific_panel.show()
             self.specific_title.show()
             self.specific_graph.show()
         else:
             self._specific_values = []
+            self.specific_panel.hide()
             self.specific_graph.hide()
             self.specific_title.hide()
         self._update_coverage()
@@ -619,11 +706,11 @@ class CourseFlowProfile(QWidget):
     def _update_coverage(self):
         counts = profile_counts(self._flows)
         self.coverage_label.setText(
-            f'T={self._period:g} años · Celdas del curso: {counts["total"]} · '
-            f'Con caudal válido: {counts["valid"]} '
-            f'(Q=0 en {counts["zeros"]}) · '
-            f'Sin dato SNCZI: {counts["missing"]}. '
-            'Azul: Q>0 · Verde: Q=0 válido · Gris: NoData (sin interpolar).'
+            f'T={self._period:g} años · Celdas del curso D8: {counts["total"]} · '
+            f'Con datos SNCZI (Red > 50 km²): {counts["valid"]} · '
+            f'Fuera de cobertura o NoData: {counts["missing"]}. '
+            'La escala horizontal termina en la última celda con caudal oficial; '
+            'no se prolongan caudales hasta la cabecera.'
             + ((' ' + self._area_note) if self._area_note else
                (' Aportación específica: falta el área drenante D8.'
                 if self._rows and len(self._areas) != len(self._rows) else '')))
@@ -662,25 +749,28 @@ class CourseFlowProfile(QWidget):
             text = (f'Abscisado desde el cierre: {station:.2f} km · '
                     + ('Q: sin dato SNCZI (NoData)' if flow is None else
                        f'Q máx. T={self._period:g}: {flow:.2f} m³/s'
-                       + (' (dato válido)' if flow == 0 else '')))
+                       + (' (estimado según superficie D8)' if self._estimated[self._selected]
+                          else ' (SNCZI oficial)')))
             if self._specific_values:
                 text += (' · Aportación específica: sin dato' if specific is None else
-                         f' · Aportación específica: {specific:.4f} m³/s·km²')
+                         f' · Aportación específica: {specific:.4f} m³/s·km²' +
+                         (' (estimada)' if self._estimated[self._selected] else ' (oficial)'))
             self.label.setText(text)
         elif self._rows:
             good = sum(q is not None for q in self._flows)
             self.label.setText(
                 f'Perfil SNCZI · T={self._period:g} años · '
-                f'{good} de {len(self._rows)} celdas con caudal disponible.')
+                f'{good} de {len(self._rows)} celdas con dato oficial SNCZI; '
+                'no se estiman valores fuera de Red > 50 km².')
 
     def select_index(self, index):
         if not 0 <= index < len(self._rows):
             return
         self._selected = int(index)
-        self.graph.show_profile(self._rows, self._flows, self._selected)
+        self.graph.show_profile(self._rows, self._flows, self._selected, self._estimated)
         if self._specific_values:
             self.specific_graph.show_profile(
-                self._rows, self._specific_values, self._selected)
+                self._rows, self._specific_values, self._selected, self._estimated)
         self._selection_text()
         self._update_marker()
 
@@ -775,7 +865,8 @@ class CourseFlowProfile(QWidget):
             marker.setToolTip(
                 'Abscisado desde el cierre: ' + f'{station:.2f} km · Q: '
                 + ('sin dato SNCZI (NoData)' if q is None else
-                   f'{q:.2f} m³/s' + (' (dato válido)' if q == 0 else '')))
+                   f'{q:.2f} m³/s' + (' (estimación D8)' if self._estimated[self._selected]
+                                    else ' (oficial SNCZI)')))
             self._marker = marker
             outline = register_overlay(
                 self._canvas, QgsRubberBand(self._canvas, QgsWkbTypes.PolygonGeometry))

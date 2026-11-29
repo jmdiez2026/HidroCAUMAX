@@ -13,6 +13,7 @@ from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsFeature,
                        QgsVectorFileWriter, QgsVectorLayer, QgsWkbTypes, QgsMessageLog, Qgis)
 
 from .layer_order import activate_result_group, create_result_group, ensure_results_above_official, ORDER_PROPERTY
+from .storage_layout import results_directory
 
 OWNER_PROPERTY = 'HidroCAUMAX/boundary_owner'
 KIND_PROPERTY = 'HidroCAUMAX/boundary_kind'
@@ -29,7 +30,7 @@ def boundary_display_name(analysis):
 
 def storage_directory():
     """Use durable QGIS profile data, not the operating system temporary folder."""
-    return Path(QgsApplication.qgisSettingsDirPath()) / 'HidroCAUMAX' / 'boundaries'
+    return results_directory('boundaries')
 
 
 def boundary_key(analysis, query):

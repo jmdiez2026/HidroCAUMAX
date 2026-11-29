@@ -163,7 +163,8 @@ def suggested_filename(query):
 
 def save_result(parent, result, query):
     """Ask for a destination, save the basin, and add it to the current project."""
-    directory = QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation)
+    from .improved_storage import generated_layers_directory
+    directory = str(generated_layers_directory())
     suggested = os.path.join(directory, suggested_filename(query))
     destination, selected_filter = QFileDialog.getSaveFileName(
         parent, "Guardar cuenca CAUMAX", suggested,
