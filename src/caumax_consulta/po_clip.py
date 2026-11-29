@@ -278,6 +278,7 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
             existing_node = project.layerTreeRoot().findLayer(existing.id())
             if existing_node is not None:
                 existing_node.setItemVisibilityChecked(True)
+                existing_node.setExpanded(False)  # Keep P₀ / Pd-T legend folded.
                 existing.triggerRepaint()
                 return existing
     project.addMapLayer(layer)
@@ -286,6 +287,7 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
         project.removeMapLayer(layer.id())
         raise RuntimeError('No se pudo incorporar la capa recortada al árbol de QGIS.')
     node.setItemVisibilityChecked(True)
+    node.setExpanded(False)  # User can manually expand the legend later.
     if register_generated:
         register_dataset(path, project=project)
     return layer

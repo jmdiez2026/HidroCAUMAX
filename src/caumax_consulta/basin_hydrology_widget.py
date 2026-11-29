@@ -226,7 +226,8 @@ def render_precipitation_plots(state,width=1100,height=500,font_family=None,*,fi
     """Pd uses the same integer ticks and measured margins as the Qci plots."""
     from .quantile_graphics import render
     prepared,known,forward,inverse=_precipitation_plot_inputs(state)
-    return render(prepared,known,forward,inverse,width,height,font_family,quantity='Pd',unit='mm',fit_height=fit_height,selected=selected)
+    return render(prepared,known,forward,inverse,width,height,font_family,quantity='Pd',unit='mm',
+                  fit_height=fit_height,selected=selected,period_bounds=(2.,500.))
 
 
 class _PrecipitationPlots(QWidget):
@@ -252,7 +253,8 @@ class _PrecipitationPlots(QWidget):
         from .quantile_graphics import geometry, pick_linked_curve
         prepared,known,forward,inverse=_precipitation_plot_inputs(self.state)
         width,height=self._render_size()
-        layout=geometry(prepared,known,forward,inverse,width,height,fit_height=True)
+        layout=geometry(prepared,known,forward,inverse,width,height,fit_height=True,
+                        period_bounds=(2.,500.))
         picked=pick_linked_curve(layout,known,
             event.x()*layout['width']/max(1,self.width()),
             event.y()*layout['height']/max(1,self.height()),
@@ -735,7 +737,8 @@ class BasinHydrologyWidget(QWidget):
             values = [str(period),'No calculado','—','—','—','No calculado']
             if result is not None:
                 statistics = result.get('statistics') or {}
-                values = [str(period),'Sin dato válido' if result['mean_mm'] is None else _number(result['mean_mm'])]
+                values = [str(period),'Sin dato válido' if result['mean_mm'] is None
+                          else f"{result['mean_mm']:.2f}".replace('.', ',')]
                 values.extend(_number(statistics[key]) if key in statistics else '—'
                               for key in ('min_mm','max_mm','stddev_mm'))
                 values.append(statuses[result['status']])

@@ -405,6 +405,7 @@ class CourseLayers:
             if node is None:
                 node = self._group.insertLayer(0, layer)
             node.setItemVisibilityChecked(flags[kind])
+            node.setExpanded(False)
         self._visibility = flags
         # Never leave previous Curso principal groups hidden in the tree.
         # The newest successfully published calculation replaces every older

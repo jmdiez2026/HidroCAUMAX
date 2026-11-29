@@ -144,6 +144,6 @@ def add_result_layer(layer, project=None):
     if registered is not None:
         root = project.layerTreeRoot()
         if root.findLayer(layer.id()) is None:
-            root.insertLayer(result_index(root, rank), layer)
+            root.insertLayer(result_index(root, rank), layer).setExpanded(False)
         ensure_results_above_official(project)
     return registered

@@ -471,6 +471,9 @@ class HypsometricWidget(QWidget):
             qlayer.renderer().setOpacity(1.0 - self.opacity_slider.value() / 100.0)
             qlayer.setCustomProperty('HidroCAUMAX/hypsometry_selection_owner', 'true')
             QgsProject.instance().addMapLayer(qlayer)
+            node = QgsProject.instance().layerTreeRoot().findLayer(qlayer.id())
+            if node is not None:
+                node.setExpanded(False)
             self._selection_layer = qlayer
             self._selection_path = path
             self.selection_label.setText(

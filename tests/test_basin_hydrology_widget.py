@@ -426,6 +426,54 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         self.assertRegex(text["forward_text"], r"=\s*0(?:[,.]0+)?\s*mm")
         self.assertNotIn("no disponible", text["inverse_text"].lower())
 
+    def test_pd_mean_column_uses_two_decimals_and_comma(self):
+        state = saved_state((29.02, 38., 44.04, 53., 67., 84.96))
+        self.widget.restore(state)
+        self.assertEqual(
+            [self.widget.rainfall_table.item(row, 1).text() for row in range(6)],
+            ['29,02', '38,00', '44,04', '53,00', '67,00', '84,96'])
+        self.assertEqual(self.widget.snapshot()['rainfall_results']['25']['mean_mm'], 53.)
+
+    def test_pd_reciprocal_plot_axes_stay_within_T2_to_T500(self):
+        from caumax_consulta.quantile_graphics import geometry, plot_curve_point
+        state = saved_state((29.02, 38., 44.04, 53., 67., 84.96),
+                            input_period=900., input_precipitation=140.,
+                            extrapolate=True)
+        prepared, known, forward, inverse = hydrology._precipitation_plot_inputs(state)
+        layout = geometry(prepared, known, forward, inverse, 1100, 500,
+                          period_bounds=(2., 500.))
+        self.assertEqual((layout['tmin'], layout['tmax']), (2., 500.))
+        self.assertEqual(layout['ticks'][1][1][-1], 500)
+        self.assertLess(layout['qmax'], state['input_precipitation'])
+        first = plot_curve_point(layout, 2., known[0][1], 0)
+        last = plot_curve_point(layout, 500., known[-1][1], 0)
+        self.assertAlmostEqual(first.x(), layout['axes'][0].left())
+        self.assertAlmostEqual(last.x(), layout['axes'][0].right())
+        inverse_first = plot_curve_point(layout, 2., known[0][1], 1)
+        inverse_last = plot_curve_point(layout, 500., known[-1][1], 1)
+        self.assertAlmostEqual(inverse_first.y(), layout['axes'][1].bottom())
+        self.assertAlmostEqual(inverse_last.y(), layout['axes'][1].top())
+        image = QImage.fromData(hydrology.render_precipitation_plots(
+            state, width=1100, height=500))
+        self.assertEqual((image.width(), image.height()), (1100, 500))
+
+    def test_pd_axes_are_independent_of_extrapolated_queries(self):
+        from caumax_consulta.quantile_graphics import geometry
+        states = [
+            saved_state((29.02, 38., 44.04, 53., 67., 84.96),
+                        input_period=100., input_precipitation=67., extrapolate=False),
+            saved_state((29.02, 38., 44.04, 53., 67., 84.96),
+                        input_period=2500., input_precipitation=1000., extrapolate=True),
+        ]
+        layouts = []
+        for state in states:
+            prepared, known, forward, inverse = hydrology._precipitation_plot_inputs(state)
+            layouts.append(geometry(prepared, known, forward, inverse, 1000, 500,
+                                    period_bounds=(2., 500.)))
+        self.assertEqual(
+            [(layout['tmin'], layout['tmax'], layout['qmax']) for layout in layouts],
+            [(2., 500., layouts[0]['qmax'])] * 2)
+
     def test_actual_pngs_render_empty_single_full_and_plateau_without_panel_fill(self):
         variants = {
             "empty": {},

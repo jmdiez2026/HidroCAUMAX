@@ -21,26 +21,35 @@ def integer_log_ticks(low, high, count=12):
     return sorted(values)
 
 
-def geometry(state, known, forward, inverse, width, height, font_family=None, *, fit_height=False):
+def geometry(state, known, forward, inverse, width, height, font_family=None, *, fit_height=False, period_bounds=None):
     width = max(320, int(width))
     font = QFont(font_family or QApplication.font().family())
     font.setPixelSize(round(max(10, min(18, int(width / 65))) * 1.10))
     metrics = QFontMetricsF(font)
     line = math.ceil(metrics.height())
-    periods = [period for period, _ in known] or [2., 500.]
-    if forward['flow'] is not None:
-        periods.append(state['input_period'])
-    periods += [item['period'] for item in inverse['solutions'] if item['period'] <= 1e9]
-    periods += [item[key] for item in inverse['intervals'] for key in ('min_period', 'max_period')
-                if item[key] is not None and 1 < item[key] <= 1e9]
-    tmin, tmax = min(periods), max(periods)
-    if tmin == tmax:
-        tmin, tmax = max(1.001, tmin * .8), tmax * 1.2
-    flows = [value for _, value in known]
-    if forward['flow'] is not None:
-        flows.append(forward['flow'])
-    if inverse['solutions'] or inverse['intervals']:
-        flows.append(state['input_flow'])
+    if period_bounds is None:
+        # Keep Qci graph behavior unchanged, including user extrapolations.
+        periods = [period for period, _ in known] or [2., 500.]
+        if forward['flow'] is not None:
+            periods.append(state['input_period'])
+        periods += [item['period'] for item in inverse['solutions'] if item['period'] <= 1e9]
+        periods += [item[key] for item in inverse['intervals'] for key in ('min_period', 'max_period')
+                    if item[key] is not None and 1 < item[key] <= 1e9]
+        tmin, tmax = min(periods), max(periods)
+        if tmin == tmax:
+            tmin, tmax = max(1.001, tmin * .8), tmax * 1.2
+        flows = [value for _, value in known]
+        if forward['flow'] is not None:
+            flows.append(forward['flow'])
+        if inverse['solutions'] or inverse['intervals']:
+            flows.append(state['input_flow'])
+    else:
+        # Pd-T reciprocal graphs depict only the same official T=2..500 quantiles.
+        # Extrapolated queries do not expand either period axis or Pd scale.
+        tmin, tmax = map(float, period_bounds)
+        if not (math.isfinite(tmin) and math.isfinite(tmax) and 1 < tmin < tmax):
+            raise ValueError('Límites del período de retorno no válidos.')
+        flows = [value for period, value in known if tmin <= period <= tmax]
     raw_max = max(flows or [1.])
     raw_max = raw_max * 1.12 if raw_max > 0 else 1.
     step = max(1, math.ceil(raw_max / 9))
@@ -185,8 +194,12 @@ def _draw_linked_selection(painter, layout, selected, quantity, unit):
 
 
 def render(state, known, forward, inverse, width, height, font_family=None,
-           quantity='Qci', unit='m³/s', *, fit_height=False, selected=None):
-    layout = geometry(state, known, forward, inverse, width, height, font_family, fit_height=fit_height)
+           quantity='Qci', unit='m³/s', *, fit_height=False, selected=None, period_bounds=None):
+    layout = geometry(state, known, forward, inverse, width, height, font_family,
+                      fit_height=fit_height, period_bounds=period_bounds)
+    if period_bounds is not None:
+        known = [(period, value) for period, value in known
+                 if layout['tmin'] <= period <= layout['tmax']]
     width, height, line = layout['width'], layout['height'], layout['line']
     image = QImage(width, height, QImage.Format_RGB32)
     image.fill(QColor('white'))
@@ -246,14 +259,17 @@ def render(state, known, forward, inverse, width, height, font_family=None,
         painter.restore()
     painter.setPen(QPen(QColor('#D46E10'), 2.4))
     painter.setBrush(QColor('#F29B38'))
-    if forward['flow'] is not None:
+    if (forward['flow'] is not None
+            and layout['tmin'] <= state['input_period'] <= layout['tmax']
+            and 0 <= forward['flow'] <= layout['qmax']):
         painter.drawEllipse(point(state['input_period'], forward['flow'], 0), 6, 6)
     for solution in inverse['solutions']:
-        if layout['tmin'] <= solution['period'] <= layout['tmax']:
+        if (layout['tmin'] <= solution['period'] <= layout['tmax']
+                and 0 <= state['input_flow'] <= layout['qmax']):
             painter.drawEllipse(point(solution['period'], state['input_flow'], 1), 6, 6)
     for interval in inverse['intervals']:
         low, high = max(layout['tmin'], interval['min_period']), min(layout['tmax'], interval['max_period'] or layout['tmax'])
-        if low <= high:
+        if low <= high and 0 <= state['input_flow'] <= layout['qmax']:
             painter.drawLine(point(low, state['input_flow'], 1), point(high, state['input_flow'], 1))
     _draw_linked_selection(painter, layout, selected, quantity, unit)
     painter.end()
