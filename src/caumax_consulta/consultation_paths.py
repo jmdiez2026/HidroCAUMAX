@@ -26,6 +26,33 @@ def default_consultation_path(profile_root=None):
     return consultation_directory(profile_root) / DEFAULT_CONSULTATION_FILENAME
 
 
+
+
+# Rational applications must never be mixed with SNCZI flow-map consultations.
+APPLICATIONS_FOLDER = 'IC-5.2 Aplicaciones'
+
+
+def application_directory(profile_root=None):
+    """Create the IC-5.2 store and migrate the old Proyectos directory safely."""
+    from .application_storage import prepare_applications_directory
+    from .storage_layout import results_root
+    base = (results_root() if profile_root is None
+            else Path(profile_root) / 'HidroCAUMAX')
+    return prepare_applications_directory(base)
+
+
+def default_application_path(analysis, profile_root=None):
+    """Suggest a portable IC-5.2 JSON named after the computed outlet in metres."""
+    import math
+    try:
+        x, y = float(analysis.outlet_x), float(analysis.outlet_y)
+    except (AttributeError, TypeError, ValueError, OverflowError) as error:
+        raise ValueError('No están disponibles las coordenadas del cierre IC-5.2.') from error
+    if not (math.isfinite(x) and math.isfinite(y)):
+        raise ValueError('Las coordenadas del cierre IC-5.2 deben ser finitas.')
+    return (application_directory(profile_root)
+            / f'IC-5.2 Método Racional_X{round(x)}_Y{round(y)}.json')
+
 REPORT_FOLDER = 'Informes'
 DEFAULT_REPORT_FILENAME = 'Informe_Consulta_Máximos_Naturales (Qci-n).pdf'
 
