@@ -102,6 +102,14 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         self.widget.deleteLater()
         self.app.processEvents()
 
+    def test_precipitation_graphs_height_reduced_to_ninety_percent(self):
+        """Both linked Pd/T panels shrink without changing the horizontal layout."""
+        plots = self.widget.plots
+        self.assertEqual(round(263 * 0.9), 237)
+        self.assertEqual(plots.height(), 237)
+        self.assertEqual(plots.sizeHint().height(), 237)
+        self.assertEqual(plots._render_size()[1], 237)
+
     def test_initial_analysis_is_uncalculated_and_never_reads_sources(self):
         widget = hydrology.BasinHydrologyWidget()
         try:
