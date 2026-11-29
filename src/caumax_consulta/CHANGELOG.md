@@ -1,3 +1,10 @@
+# HidroCAUMAX 1.0.37 (29/11/2026)
+
+- Se compactan verticalmente los botones GEA del Método Racional: iconos de 18 px, relleno 2 × 6 px, separación de 3 px entre filas y márgenes reducidos, sin truncar textos.
+- Se conserva la distribución en dos filas, los iconos elegidos y los manejadores originales.
+- «Guardar Cierre» propone la estructura `IC-5.2 Método Racional_Cierre_CursoPrincipal_X…_Y….shp`, usando las coordenadas del cierre seleccionado.
+- Añadidas regresiones PyQGIS para verificar alturas, etiquetas, iconos y nombre predeterminado del SHP.
+
 # HidroCAUMAX 1.0.36 — Instalación P₀ y rampa gradual (29/11/2026)
 
 - El instalador Windows crea las cinco carpetas externas de C:\\HidroCAUMAX y copia antes de ejecutar QGIS el P₀ oficial y su .tif.aux.xml; nunca sobrescribe archivos ya existentes.
