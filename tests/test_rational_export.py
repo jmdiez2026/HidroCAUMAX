@@ -155,6 +155,22 @@ class RationalExportTests(unittest.TestCase):
         self.saved.append(saved)
         self.assert_result(saved, expected)
 
+    def test_default_divisoria_name_uses_the_actual_calculated_outlet(self):
+        self.calculate()
+        self.dialog.basinCalc.pt = QgsPointXY(347325.2, 4682199.6)
+        # Later edits to the input boxes must never replace the point used
+        # by the computed basin when saving its divisoria.
+        self.dialog.txtX.setText('999999')
+        self.dialog.txtY.setText('111111')
+        with patch.object(exporter.QFileDialog, 'getSaveFileName',
+                          return_value=('', '')) as chooser:
+            self.assertIsNone(self.bridge.export_dialog(self.dialog))
+        suggested = Path(chooser.call_args.args[2]).name
+        self.assertEqual(suggested,
+            'IC-5.2 Método Racional_Divisoria_X347325_Y4682200.shp')
+        self.assertIn('ESRI Shapefile (*.shp)', chooser.call_args.args[3])
+        self.assertEqual(set(QgsProject.instance().mapLayers()), self.project_ids)
+
     def test_existing_target_and_sidecar_are_not_overwritten(self):
         self.calculate()
         for suffix in ('.shp', '.gpkg', '.prj'):
