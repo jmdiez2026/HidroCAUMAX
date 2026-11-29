@@ -163,6 +163,51 @@ class RationalBasinDialogTests(unittest.TestCase):
             self.assertLessEqual(button.minimumHeight(), button.maximumHeight())
             native.deleteLater()
 
+    def test_rational_po_export_proposes_ic52_closure_filename_and_keeps_raster_bytes(self):
+        """The selected basin closure, not a hardcoded example, determines X/Y."""
+        import hashlib
+        from caumax_consulta.po_clip import (
+            EXPORT_FILENAME, export_po_clip, suggested_po_export_filename)
+
+        analysis = SimpleNamespace(outlet_x=347325.2, outlet_y=4682199.7)
+        rational = SimpleNamespace(source_kind='rational')
+        snzi = SimpleNamespace(source_kind='caumax_raster')
+        name = 'IC-5.2 Método Racional_Umbral Po_X347325_Y4682200.tif'
+        self.assertEqual(suggested_po_export_filename(analysis, rational), name)
+        self.assertEqual(suggested_po_export_filename(analysis, snzi), EXPORT_FILENAME)
+        self.assertEqual(suggested_po_export_filename(
+            SimpleNamespace(outlet_x=347330.2, outlet_y=4682210.6), rational),
+            'IC-5.2 Método Racional_Umbral Po_X347330_Y4682211.tif')
+        with self.assertRaisesRegex(ValueError, 'finitas'):
+            suggested_po_export_filename(
+                SimpleNamespace(outlet_x=float('nan'), outlet_y=4682200), rational)
+
+        dialog = self.dialog
+        original_path = dialog._po_clip_path
+        dialog._po_clip_path = Path(self.sources['p0'])
+        try:
+            with patch.object(dialog, 'analysis', analysis), \\
+                 patch('caumax_consulta.improved_storage.generated_layers_directory',
+                       return_value=self.fixture.folder), \\
+                 patch('caumax_consulta.basin_dialog.QFileDialog.getSaveFileName',
+                       return_value=('', '')) as chooser:
+                dialog._export_po_clip()
+            chooser.assert_called_once()
+            self.assertEqual(
+                Path(chooser.call_args.args[2]),
+                self.fixture.folder / name)
+            self.assertEqual(chooser.call_args.args[3], 'GeoTIFF (*.tif)')
+        finally:
+            dialog._po_clip_path = original_path
+
+        original = Path(self.sources['p0'])
+        expected_sha = hashlib.sha256(original.read_bytes()).hexdigest()
+        output = self.fixture.folder / name
+        self.assertEqual(export_po_clip(original, output), output)
+        self.assertEqual(hashlib.sha256(output.read_bytes()).hexdigest(),
+                         expected_sha)
+        self.assertEqual(set(self.project.mapLayers()), self.initial_ids)
+
     def test_initial_task_checks_exact_native_basin_before_publishing(self):
         task = AnalysisTask(self.fixture.query, lambda *args: None)
         with patch('caumax_consulta.terrain.analyze_basin', wraps=analyze_basin) as terrain:
