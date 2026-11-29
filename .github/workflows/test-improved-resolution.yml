@@ -58,3 +58,23 @@ jobs:
             echo "::endgroup::"
           done
           exit "$failure"
+
+  v135-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar entorno QGIS para pruebas nuevas
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-qgis python3-gdal
+      - name: Probar P0-Pd PDF y perfiles longitudinales
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          mkdir -p "$RUNNER_TEMP/xdg-runtime"
+          chmod 700 "$RUNNER_TEMP/xdg-runtime"
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg-runtime"
+          export PYTHONPATH="$GITHUB_WORKSPACE/src:$GITHUB_WORKSPACE/tests"
+          timeout --signal=TERM --kill-after=5s 45s /usr/bin/python3 -m unittest discover -s tests -p 'test_v1_0_35_qgis.py' -v
+          timeout --signal=TERM --kill-after=5s 45s /usr/bin/python3 -m unittest discover -s tests -p 'test_course_flow_profile.py' -v
