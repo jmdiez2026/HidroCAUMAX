@@ -367,7 +367,7 @@ class BasinDialog(QDialog):
         self.cell_grid_check.toggled.connect(self._grid_visibility_changed)
         resolution_actions = QGridLayout()
         resolution_actions.setContentsMargins(0, 0, 0, 0)
-        resolution_actions.setHorizontalSpacing(4)
+        resolution_actions.setHorizontalSpacing(3)
         resolution_actions.setVerticalSpacing(3)
         self.new_selection_button = QPushButton('Nueva selección', resolution_group)
         self.new_selection_button.setObjectName('HidroCAUMAXNuevaSeleccion')
@@ -409,7 +409,7 @@ class BasinDialog(QDialog):
         for button, icon_name in styles:
             button.setStyleSheet('QPushButton { background-color: #D9F0FF; '
                 'border: 1px solid #7EB4D0; border-radius: 3px; '
-                'color: #17374B; padding: 2px 6px; min-height: 0px; }'
+                'color: #17374B; padding: 2px 3px; min-height: 0px; }'
                 'QPushButton:hover { background-color: #C7E8FF; }'
                 'QPushButton:pressed { background-color: #B1DDF6; }'
                 'QPushButton:disabled { background-color: #EEF6FB; '
@@ -422,7 +422,7 @@ class BasinDialog(QDialog):
                 if font.pointSizeF() > 8.5:
                     font.setPointSizeF(8.5)
                     button.setFont(font)
-            button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
             button.ensurePolished()
         self._resolution_actions_layout = resolution_actions
         self._resolution_action_positions = 'row'
@@ -431,7 +431,9 @@ class BasinDialog(QDialog):
         resolution_actions.addWidget(self.cell_grid_check, 0, 0, 1, 4, Qt.AlignLeft)
         for index, button in enumerate(self._resolution_action_buttons):
             resolution_actions.addWidget(button, 1, index)
-            resolution_actions.setColumnStretch(index, 1)
+            resolution_actions.setColumnStretch(index, 0)
+        # Keep a small, content-fitted row; unused space belongs at right.
+        resolution_actions.setColumnStretch(4, 1)
         resolution_layout.addLayout(resolution_actions)
         self.resolution_checkboxes = {}
         self._resolution_buttons = QButtonGroup(self)
@@ -658,7 +660,7 @@ class BasinDialog(QDialog):
         for button in buttons:
             button.setMinimumWidth(0)
             button.setMaximumWidth(16777215)
-            button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
             button.setFixedHeight(max(25, button.fontMetrics().height() + 7))
         # The native basin dialog is wide enough for all four 8.5-point
         # buttons. On narrower screens Qt allocates equal expanding cells.
