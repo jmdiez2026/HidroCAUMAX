@@ -174,6 +174,20 @@ Section "HidroCAUMAX" Main
   IfErrors results_failed
   CreateDirectory "C:\HidroCAUMAX\ResolucionMejorada"
   IfErrors results_failed
+  ; Rename previous application projects without overwriting existing results.
+  ; If both directories already exist, the Python plugin safely merges them
+  ; on startup; no old file is ever deleted on a collision.
+  IfFileExists "C:\HidroCAUMAX\Proyectos\." 0 applications_ready
+    IfFileExists "C:\HidroCAUMAX\IC-5.2 Aplicaciones\." applications_merge_pending
+    ClearErrors
+    Rename "C:\HidroCAUMAX\Proyectos" "C:\HidroCAUMAX\IC-5.2 Aplicaciones"
+    IfErrors applications_merge_pending
+    Goto applications_ready
+  applications_merge_pending:
+    DetailPrint "Hay aplicaciones antiguas en Proyectos; HidroCAUMAX conciliará las carpetas sin sobrescribir."
+  applications_ready:
+  CreateDirectory "C:\HidroCAUMAX\IC-5.2 Aplicaciones"
+  IfErrors results_failed
   ; Install the two exact bundled P₀ files on first installation.
   ; If a destination exists, preserve its bytes, even when the file differs.
   IfFileExists "C:\HidroCAUMAX\ResolucionMejorada\Po_Spain_CLC2000_100x100_30N_AdrLBallesteros.tif" po_tif_done
