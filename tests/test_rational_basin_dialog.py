@@ -185,18 +185,33 @@ class RationalBasinDialogTests(unittest.TestCase):
         dialog = self.dialog
         original_path = dialog._po_clip_path
         dialog._po_clip_path = Path(self.sources['p0'])
+        rational_folder = self.fixture.folder / 'PoRecortes'
+        rational_folder.mkdir(exist_ok=True)
         try:
             with patch.object(dialog, 'analysis', analysis), \
-                 patch('caumax_consulta.improved_storage.generated_layers_directory',
-                       return_value=self.fixture.folder), \
+                 patch('caumax_consulta.basin_dialog.results_directory',
+                       return_value=rational_folder) as destination_folder, \
                  patch('caumax_consulta.basin_dialog.QFileDialog.getSaveFileName',
                        return_value=('', '')) as chooser:
                 dialog._export_po_clip()
+            destination_folder.assert_called_once_with('PoRecortes', create=True)
             chooser.assert_called_once()
             self.assertEqual(
                 Path(chooser.call_args.args[2]),
-                self.fixture.folder / name)
+                rational_folder / name)
             self.assertEqual(chooser.call_args.args[3], 'GeoTIFF (*.tif)')
+            # Another SNCZI (nonrational) consultation retains its prior default.
+            with patch.object(dialog, 'query', snzi), \
+                 patch.object(dialog, 'analysis', analysis), \
+                 patch('caumax_consulta.basin_dialog.results_directory') as rational_output, \
+                 patch('caumax_consulta.basin_dialog.QFileDialog.getSaveFileName',
+                       return_value=('', '')) as chooser, \
+                 patch('caumax_consulta.improved_storage.generated_layers_directory',
+                       return_value=self.fixture.folder):
+                dialog._export_po_clip()
+            rational_output.assert_not_called()
+            self.assertEqual(Path(chooser.call_args.args[2]),
+                             self.fixture.folder / EXPORT_FILENAME)
         finally:
             dialog._po_clip_path = original_path
 
