@@ -1279,7 +1279,12 @@ class BasinDialog(QDialog):
                 'Primero genera el recorte de P₀ correspondiente a la cuenca activa.')
             return
         try:
-            suggested = generated_layers_directory() / suggested_po_export_filename(
+            # Only IC-5.2 P₀ exports default to the dedicated PoRecortes folder;
+            # SNZI consultations keep their existing Capas_Generadas default.
+            directory = (results_directory('PoRecortes', create=True)
+                         if is_rational_query(self.query)
+                         else generated_layers_directory())
+            suggested = directory / suggested_po_export_filename(
                 self.analysis, self.query)
         except (OSError, ValueError, TypeError) as error:
             QMessageBox.warning(self, 'Exportar capa Po', str(error))
