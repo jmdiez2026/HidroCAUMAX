@@ -1,22 +1,21 @@
 {
   "titles": [
-    "Portada y recorrido de trabajo",
-    "Instalación, requisitos y perfil QGIS",
-    "Migración segura de los resultados anteriores",
-    "Barra de herramientas y navegación",
-    "Capas oficiales y diferenciación de redes",
-    "Método Racional Modificado IC-5.2",
-    "SNZI - Análisis Cuenca",
-    "Generar capas D8 para caudales máximos",
-    "Morfología, divisoria e hipsometría",
-    "Caudales por periodo de retorno",
-    "Perfil longitudinal y aportación específica",
-    "Umbral de escorrentía P₀",
-    "Precipitación máxima diaria anual Pd",
-    "Guardar consulta y proyectos",
-    "Informe PDF completo",
-    "Carpetas de trabajo y limpieza",
-    "Solución de problemas y verificación"
+    "Portada",
+    "Introducción y alcance",
+    "Instalación y barra de herramientas",
+    "Carpetas y organización de resultados",
+    "Capas de referencia y cartografía",
+    "Consulta SNCZI de caudales máximos",
+    "Método Racional IC-5.2: funcionamiento",
+    "Tabla Q-T e interpolación",
+    "Delineación y análisis de cuenca",
+    "Hipsometría y selección sobre el mapa",
+    "Mejora de resolución MDT y generación D8",
+    "Recortes de P₀ y Pd-T CEDEX",
+    "Guardar cierres, divisorias y aplicaciones",
+    "Abrir proyecto: identificación automática",
+    "Informes, control de calidad y reproducibilidad",
+    "Actualizar, limpiar y resolver incidencias"
   ],
-  "pdf_sha256": "0c6685125be718728c8a1326fdcbf351aebbf6da825bf368c788f511423c9c24"
+  "pdf_sha256": "c8c868a6c19b0ecab5a21613e49e86628bfa4bda60ae0aac9d5a671646d1267e"
 }
