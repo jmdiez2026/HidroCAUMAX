@@ -628,7 +628,8 @@ class RationalLayersBridge(QObject):
             from .improved_storage import export_directory
             from .closure_layers import export_closure
             x, y = map(_number, self._fields(binding.dialog))
-            suggested = export_directory() / ('Cierre_%.0f_%.0f.shp' % (x, y))
+            suggested = export_directory() / (
+                'IC-5.2 Método Racional_Cierre_CursoPrincipal_X%.0f_Y%.0f.shp' % (x, y))
             path, selected = QFileDialog.getSaveFileName(
                 binding.dialog, 'Guardar Cierre · SHP', str(suggested),
                 'Shapefile (*.shp)')
