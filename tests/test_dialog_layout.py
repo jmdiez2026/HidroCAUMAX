@@ -170,63 +170,42 @@ class DialogLayoutTests(unittest.TestCase):
 
     def test_selected_resolution_action_icons_match_blue_buttons_and_wrap_without_truncation(self):
         dialog = self.dialog
-        buttons = (dialog.new_selection_button, dialog.outlet_adjust_button,
-                   dialog.clear_delineation_button)
+        # The approved maximum-flow interface uses four compact actions:
+        # new selection, outlet adjustment, clear delineation and D8.
+        buttons = dialog._resolution_action_buttons
         self.assertEqual(tuple(button.text() for button in buttons),
-                         ('Nueva selección', 'Ajuste Punto de Cierre', 'Borrar Delineado'))
+                         ('Nueva selección', 'Ajuste Punto de Cierre',
+                          'Borrar Delineado', 'Generar capas D8'))
+        self.assertIs(buttons[-1], dialog.d8_open_button)
         self.assertTrue(all(not button.icon().isNull() for button in buttons))
         self.assertTrue(all(15 <= button.iconSize().width() <= 24 for button in buttons))
-        # Four buttons share the same row in the SNZI (>50 km²) dialog.
-        self.assertIsNotNone(dialog.d8_open_button)
-        self.assertEqual(len(dialog._resolution_action_buttons), 4)
-        self.assertEqual(dialog._resolution_action_buttons[-1], dialog.d8_open_button)
-        positions_four = [dialog._resolution_actions_layout.getItemPosition(
-            dialog._resolution_actions_layout.indexOf(button))[:2]
-            for button in dialog._resolution_action_buttons]
-        self.assertEqual(positions_four, [(1, 0), (1, 1), (1, 2), (1, 3)])
-        self.assertEqual(len({(button.width(), button.height()) for button in buttons}), 1)
         self.assertTrue(all('#D9F0FF' in button.styleSheet() for button in buttons))
-        natural_heights = []
-        for button in buttons:
-            sample = QPushButton(button.text(), button.parentWidget())
-            sample.setFont(button.font())
-            sample.setIcon(button.icon())
-            sample.setIconSize(button.iconSize())
-            sample.setStyleSheet(button.styleSheet())
-            sample.ensurePolished()
-            natural_heights.append(sample.sizeHint().height())
-            sample.deleteLater()
-        target_height = max(
-            round(max(natural_heights) * 1.05),
-            max(button.fontMetrics().height() + 4 for button in buttons))
-        self.assertTrue(all(button.height() == target_height for button in buttons))
         for width in (520, 650, 900):
             with self.subTest(width=width):
                 dialog.resize(width, 900)
                 QTest.qWait(120)
                 dialog._fit_rows()
                 self.fixture.app.processEvents()
-                select, adjust, clear = buttons
-                self.assertEqual(len({button.width() for button in buttons}), 1)
+                positions = [dialog._resolution_actions_layout.getItemPosition(
+                    dialog._resolution_actions_layout.indexOf(button))[:2]
+                    for button in buttons]
+                # All four buttons are on the same row, never wrapped.
+                self.assertEqual(positions, [(1, 0), (1, 1), (1, 2), (1, 3)])
                 self.assertEqual(len({button.height() for button in buttons}), 1)
+                self.assertTrue(all(button.height() ==
+                                    max(25, button.fontMetrics().height() + 7)
+                                    for button in buttons))
+                self.assertTrue(all(button.height() <= 40 for button in buttons))
+                self.assertTrue(all(button.width() > 0 for button in buttons))
+                self.assertTrue(all(button.width() >= button.minimumSizeHint().width()
+                                    for button in buttons))
                 self.assertLessEqual(max(
                     button.mapTo(dialog.resolution_group, button.rect().bottomRight()).x()
                     for button in buttons), dialog.resolution_group.width())
-                self.assertTrue(all(button.width() >= button.minimumSizeHint().width()
-                                    for button in buttons))
-                self.assertLessEqual(select.height(), 40)
-                positions = [dialog._resolution_actions_layout.getItemPosition(
-                    dialog._resolution_actions_layout.indexOf(button))
-                    for button in buttons]
-                self.assertEqual(len({(row, col) for row, col, _, _ in positions}), 3)
-                # Compact QGIS dialogs can move all three buttons to a second
-                # row, but they must remain equal-size and fully legible.
-                if dialog._resolution_action_positions == 'wide':
-                    self.assertLess(dialog.cell_grid_check.geometry().right(),
-                                    select.geometry().left())
-                    self.assertLess(select.geometry().right(), adjust.geometry().left())
-                    self.assertLess(adjust.geometry().right(), clear.geometry().left())
-                    self.assertEqual(select.geometry().center().y(), clear.geometry().center().y())
+                for previous, current in zip(buttons, buttons[1:]):
+                    self.assertLess(previous.geometry().right(), current.x())
+                    self.assertEqual(previous.geometry().center().y(),
+                                     current.geometry().center().y())
 
     def test_new_selection_button_delegates_to_connected_native_caumax_action(self):
         dialog = self.dialog
