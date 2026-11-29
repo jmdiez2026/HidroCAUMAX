@@ -268,7 +268,9 @@ class CourseLayersTests(unittest.TestCase):
             external = Path(folder) / 'user-owned.tif'
             external.write_bytes(b'Protected user DEM')
             with patch.object(module, 'QgsApplication',
-                              SimpleNamespace(qgisSettingsDirPath=lambda: folder)):
+                              SimpleNamespace(qgisSettingsDirPath=lambda: folder)), \
+                 patch.object(module, 'results_directory',
+                              side_effect=lambda name: Path(folder) / 'HidroCAUMAX' / name):
                 second.update(self.analysis, self.query)
             self.assertFalse(file.exists())
             self.assertTrue(external.exists())

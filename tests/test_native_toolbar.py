@@ -143,12 +143,12 @@ class ToolbarTests(unittest.TestCase):
         self.assertTrue(p.action.isEnabled())
         self.assertFalse(active.isNull())
         self.assertFalse(muted.isNull())
-        self.assertTrue(any(
+        self.assertFalse(any(
             active.pixelColor(x, y).rgba() != muted.pixelColor(x, y).rgba()
             for y in range(min(active.height(), muted.height()))
             for x in range(min(active.width(), muted.width()))))
         QTest.mouseClick(button, Qt.LeftButton)
-        self.assertTrue(p._enabled)
+        self.assertFalse(p._enabled)  # Logo delegates to CAUMAX, not restore.
         restored = p.action.icon().pixmap(32, 32, QIcon.Normal).toImage()
         self.assertEqual(active, restored)
 
@@ -159,10 +159,10 @@ class ToolbarTests(unittest.TestCase):
         self.assertTrue(p._enabled)
         p.set_enabled(False)
         self.assertFalse(p._enabled)
-        QTest.mouseClick(button, Qt.LeftButton)
+        p.restore_action.trigger()
         self.assertTrue(p._enabled)
         for _ in range(3):
-            p.action.trigger()
+            p.restore_action.trigger()
             self.assertTrue(p._enabled)
         for service in (p._bridge, p._rational, p._rational_inputs,
                         p._rational_layers, p._visible_dem):

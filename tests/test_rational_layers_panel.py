@@ -466,7 +466,8 @@ class RationalLayersPanelTests(unittest.TestCase):
         self.assertIs(clean.parent(), outlet.parent())
         self.assertLess(outlet.geometry().right(), clean.x())
         self.assertLessEqual(abs(clean.geometry().center().y()-outlet.geometry().center().y()), 1)
-        folder = Path(self.temp.name)/'plugin'/'ResolucionMejorada'
+        from caumax_consulta import improved_storage as storage
+        folder = storage.export_directory()
         with patch.object(module.QFileDialog, 'getSaveFileName', return_value=('', '')) as chooser:
             for kind, name in (('dem','MDT_25m.tif'), ('directions','Direccion_D8_caumax_25m.tif'),
                                ('network','Red_drenaje_25m.shp')):

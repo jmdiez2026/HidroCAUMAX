@@ -196,6 +196,7 @@ class ManualOutletDialogIntegrationTests(unittest.TestCase):
             ready[0](controller.variants)
             self.assertFalse(dialog._saving_project)
             save.assert_called_once_with(str(self.helper.path))
+        self.warning.reset_mock()  # Optional SHP warnings are not selector failures.
         selector = self.open_selector()
         before = dialog.analysis
         dialog._state_for_output()

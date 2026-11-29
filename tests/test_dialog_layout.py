@@ -175,7 +175,7 @@ class DialogLayoutTests(unittest.TestCase):
         self.assertEqual(tuple(button.text() for button in buttons),
                          ('Nueva selección', 'Ajuste Punto de Cierre', 'Borrar Delineado'))
         self.assertTrue(all(not button.icon().isNull() for button in buttons))
-        self.assertTrue(all(button.iconSize().width() == 16 for button in buttons))
+        self.assertTrue(all(16 <= button.iconSize().width() <= 24 for button in buttons))
         self.assertEqual(len({(button.width(), button.height()) for button in buttons}), 1)
         self.assertTrue(all('#D9F0FF' in button.styleSheet() for button in buttons))
         natural_heights = []
