@@ -8,6 +8,10 @@ Se reducen las alturas de los seis botones del Método Racional y del botón «L
 
 «Guardar Cierre» sugiere un nombre SHP descriptivo y variable según el cierre: `IC-5.2 Método Racional_Cierre_CursoPrincipal_X347325_Y4682200.shp` es un ejemplo para las coordenadas X=347325 m, Y=4682200 m. El archivo propuesto puede editarse antes de exportar.
 
+**Exportaciones del Método Racional:** la divisoria usa `IC-5.2 Método Racional_Divisoria_X347325_Y4682200.shp`; el umbral P₀ usa `C:\\HidroCAUMAX\\PoRecortes\\IC-5.2 Método Racional_Umbral Po_X347325_Y4682200.tif`, y el ráster Pd-T CEDEX usa `C:\\HidroCAUMAX\\PdRecortes\\IC-5.2 Método Racional_Pd-T_X347325_Y4682200IC.tif` (sufijo `IC` literal). Los nombres dependen de X/Y del cierre, no son constantes. En consultas SNZI se mantienen los valores predeterminados anteriores.
+
+**Guardar Cierre** y **Guardar Divisoria**, tanto en Método Racional como en SNZI, escriben en disco sin incorporar las copias al proyecto QGIS. Los rásteres P₀/Pd recortados sí pueden seguir visibles durante el análisis. La capa de selección hipsométrica es marrón y su deslizador aumenta la transparencia hacia la derecha, hasta el 100 %. El cambio de rampa tras exportar conserva el vínculo con la capa visible.
+
 ## Novedades v1.0.36
 
 El instalador crea inmediatamente `C:\\HidroCAUMAX` con las cinco carpetas externas

@@ -10,6 +10,18 @@ Fecha: 29/11/2026.
 - La etiqueta completa sigue visible en pantalla: ninguna se abrevia.
 - La distribución en dos filas y las señales del complemento original CAUMAX
   permanecen sin cambios funcionales.
+- Exportaciones de cierre y divisoria de Método Racional y SNZI: escritura
+  solo en disco, sin crear capas adicionales en QGIS. Las representaciones
+  georreferenciadas y la simbología QML siguen disponibles para carga manual.
+- P₀ racional: carpeta predeterminada `C:\\HidroCAUMAX\\PoRecortes`;
+  nombre `IC-5.2 Método Racional_Umbral Po_X347325_Y4682200.tif`.
+- Pd-T racional: carpeta predeterminada `C:\\HidroCAUMAX\\PdRecortes`;
+  nombre `IC-5.2 Método Racional_Pd-T_X347325_Y4682200IC.tif`.
+  La selección de período CEDEX sigue usando el ráster oficial elegido.
+- La rampa de un recorte continúa editable después de exportar un TIFF,
+  conservando por separado la ruta del ráster visible y la ruta permanente.
+- Selección hipsométrica marrón (`#704321`), transparencia 0–100 % hacia la
+  derecha y estado de opacidad guardado compatible con proyectos antiguos.
 - «Guardar Cierre» sugiere
   `IC-5.2 Método Racional_Cierre_CursoPrincipal_X347325_Y4682200.shp`
   si las coordenadas consultadas redondean a X=347325, Y=4682200.

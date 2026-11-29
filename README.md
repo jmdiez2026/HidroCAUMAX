@@ -4,7 +4,11 @@
 ## HidroCAUMAX 1.0.37 (29-11-2026)
 
 - Los **seis botones azules GEA** del Método Racional y el botón rojo de limpieza se compactan en altura; iconos de 18 px, relleno 2 × 6 px y separación vertical de 3 px. Mantienen los textos completos y las mismas dos filas de acciones.
-- «Guardar Cierre» propone por defecto `IC-5.2 Método Racional_Cierre_CursoPrincipal_X347325_Y4682200.shp` para ese punto de cálculo, **con las coordenadas del cierre realmente seleccionado**, redondeadas al metro. La exportación, simbología y elección de carpeta no cambian.
+- «Guardar Cierre» propone por defecto `IC-5.2 Método Racional_Cierre_CursoPrincipal_X347325_Y4682200.shp` para ese punto de cálculo, **con las coordenadas del cierre realmente seleccionado**, redondeadas al metro.
+- Las exportaciones manuales de **Guardar Cierre** y **Guardar Divisoria** se conservan únicamente en disco, sin añadir capas al proyecto QGIS. Las fuentes y capas D8 de trabajo permanecen independientes.
+- En Método Racional, **Exportar P₀** propone `C:\\HidroCAUMAX\\PoRecortes\\IC-5.2 Método Racional_Umbral Po_X347325_Y4682200.tif`; **Exportar Pd-T CEDEX** propone `C:\\HidroCAUMAX\\PdRecortes\\IC-5.2 Método Racional_Pd-T_X347325_Y4682200IC.tif`. Ambos usan el cierre real y conservan la opción de editar el nombre.
+- Las celdas resaltadas por la curva hipsométrica son marrones; la transparencia aumenta hacia la derecha hasta el 100 %. Se conserva la opacidad guardada en las consultas anteriores.
+- La selección de la rampa P₀/Pd sigue vinculada al recorte visible en QGIS incluso después de exportar una copia permanente.
 - Las pruebas PyQGIS comprueban que los botones no truncan el texto y que el nombre de archivo varía con las coordenadas.
 
 Véase [verificación v1.0.37](docs/verification-1.0.37.md).
