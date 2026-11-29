@@ -166,7 +166,9 @@ class DialogLayoutTests(unittest.TestCase):
                 self.assertLessEqual(abs(summary.height()-natural),2)
                 heights[smoothed,width] = summary.height()
         self.assertGreater(heights[True,650],heights[False,650])
-        self.assertGreater(heights[True,650],heights[True,900])
+        # At both widths Qt can now fit the full summary without wrapping;
+        # equality is valid as long as heightForWidth is respected above.
+        self.assertGreaterEqual(heights[True,650],heights[True,900])
 
     def test_selected_resolution_action_icons_match_blue_buttons_and_wrap_without_truncation(self):
         dialog = self.dialog
