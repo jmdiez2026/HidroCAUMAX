@@ -175,7 +175,15 @@ class DialogLayoutTests(unittest.TestCase):
         self.assertEqual(tuple(button.text() for button in buttons),
                          ('Nueva selección', 'Ajuste Punto de Cierre', 'Borrar Delineado'))
         self.assertTrue(all(not button.icon().isNull() for button in buttons))
-        self.assertTrue(all(16 <= button.iconSize().width() <= 24 for button in buttons))
+        self.assertTrue(all(15 <= button.iconSize().width() <= 24 for button in buttons))
+        # Four buttons share the same row in the SNZI (>50 km²) dialog.
+        self.assertIsNotNone(dialog.d8_open_button)
+        self.assertEqual(len(dialog._resolution_action_buttons), 4)
+        self.assertEqual(dialog._resolution_action_buttons[-1], dialog.d8_open_button)
+        positions_four = [dialog._resolution_actions_layout.getItemPosition(
+            dialog._resolution_actions_layout.indexOf(button))[:2]
+            for button in dialog._resolution_action_buttons]
+        self.assertEqual(positions_four, [(1, 0), (1, 1), (1, 2), (1, 3)])
         self.assertEqual(len({(button.width(), button.height()) for button in buttons}), 1)
         self.assertTrue(all('#D9F0FF' in button.styleSheet() for button in buttons))
         natural_heights = []

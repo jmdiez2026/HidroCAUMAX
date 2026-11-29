@@ -384,11 +384,13 @@ class DrainageDialogTests(unittest.TestCase):
         from caumax_consulta.drainage_panel import DrainageControls
         dialog=self.dialog
         dialog.show()
-        self.assertTrue(dialog.drainage_group.isHidden())
-        self.assertTrue(all(layout.indexOf(dialog.drainage_group)<0
-                            for layout in dialog.findChildren(QLayout)))
-        # Generation now belongs to the rational-method dialog. Measure its
-        # visible reusable controls, not the hidden legacy persistence adapter.
+        # The SNZI D8 group belongs to an auxiliary window, initially closed:
+        # it must not occupy the main basin analysis layout.
+        self.assertIsNotNone(dialog._d8_window)
+        self.assertIs(dialog.drainage_group.parentWidget(), dialog._d8_window)
+        self.assertFalse(dialog._d8_window.isVisible())
+        self.assertFalse(dialog.drainage_group.isVisible())
+        # Measure the reusable D8 controls independently of the main dialog.
         group=DrainageControls()
         self.addCleanup(lambda:sip.delete(group) if not sip.isdeleted(group) else None)
         group.setAttribute(Qt.WA_DontShowOnScreen,True)

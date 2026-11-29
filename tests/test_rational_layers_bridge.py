@@ -527,8 +527,13 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.assertTrue(binding.basin_button.isEnabled())
         self.assertEqual(binding.basin_button.text(),'IC-5.2 Análisis Cuenca')
         self.assertFalse(binding.basin_button.icon().isNull())
-        self.assertEqual(binding.action_row_bottom.indexOf(binding.basin_button),0)
-        self.assertEqual(binding.action_row_bottom.indexOf(binding.button),1)
+        # Approved primary row: GEA, Q vs T, IC-5.2 Cuenca, mejorar MDT.
+        self.assertEqual(binding.action_row.indexOf(binding.frequency_button), 1)
+        self.assertEqual(binding.action_row.indexOf(binding.basin_button), 2)
+        self.assertEqual(binding.action_row.indexOf(binding.button), 3)
+        # Approved secondary row: cierre, IC-5.2 guardado and Limpiar.
+        self.assertEqual(binding.action_row_bottom.indexOf(binding.closure_button), 0)
+        self.assertEqual(binding.action_row_bottom.indexOf(binding.complete_button), 1)
         self.assertEqual(binding.closure_button.text(), 'Guardar Cierre')
         self.assertEqual(binding.complete_button.text(), 'Guardar IC-5.2')
         self.assertEqual(binding.button.text(), 'Mejorar resolución MDT')

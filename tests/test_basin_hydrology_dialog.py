@@ -176,7 +176,7 @@ class BasinHydrologyDialogTests(unittest.TestCase):
                         smoothing_state=self.dialog.get_smoothing_state())
         path.assert_called_once_with()
         chooser.assert_called_once_with(
-            self.dialog, 'Informe de la cuenca hidrográfica',
+            self.dialog, 'Informe completo de consulta de caudales SNZI',
             str(proposed), 'Archivos PDF (*.pdf)')
         self.assertEqual(saved, proposed)
         self.assertTrue(generate.call_args.kwargs['open_after'])
