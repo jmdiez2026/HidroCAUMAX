@@ -344,7 +344,7 @@ class BasinHydrologyWidget(QWidget):
         self.po_ramp_button.setIconSize(QSize(16, 16))
         self.po_ramp_button.setStyleSheet('QPushButton { padding: 1px 5px; min-height: 0px; }')
         self.po_ramp_button.setFixedHeight(24)
-        self.po_ramp_button.setToolTip('Elegir una rampa de color para el recorte P₀; no modifica el ráster.')
+        self.po_ramp_button.setToolTip('Rampa automática P₀: 129 tonos graduales y autoajuste P₂–P₉₈ de celdas válidas. No modifica el ráster.')
         self.po_ramp_button.setEnabled(False)
         self._attach_ramp_menu(self.po_ramp_button, self.po_ramp_requested)
         self.po_clip_button.clicked.connect(lambda checked=False: self.po_clip_requested.emit())

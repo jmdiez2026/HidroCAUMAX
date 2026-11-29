@@ -6,6 +6,7 @@ on:
       - main
       - revision/v1.0.33-completa-20261128
       - revision/v1.0.35-completa-20261129
+      - revision/v1.0.36-instalacion-po-botones-20261129
       - fix/1.0.17-retencion-d8-export
       - fix/1.0.18-fine-rational-and-pink-network
       - fix/1.0.19-restore-basin-selector-outlet
@@ -28,6 +29,7 @@ jobs:
       - name: Validar contratos de v1.0.35 y migración de resultados
         run: |
           python3 tests/test_v1_0_35_contracts.py
+          python3 tests/test_v1_0_36_contracts.py
           python3 -m unittest discover -s tests -p 'test_v1_0_34_contracts.py' -v
       - name: Instalar PyQGIS, Qt5 y GDAL
         run: |
@@ -77,4 +79,5 @@ jobs:
           export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg-runtime"
           export PYTHONPATH="$GITHUB_WORKSPACE/src:$GITHUB_WORKSPACE/tests"
           timeout --signal=TERM --kill-after=5s 45s /usr/bin/python3 -m unittest discover -s tests -p 'test_v1_0_35_qgis.py' -v
+          timeout --signal=TERM --kill-after=5s 45s /usr/bin/python3 -m unittest discover -s tests -p 'test_v1_0_36_qgis.py' -v
           timeout --signal=TERM --kill-after=5s 45s /usr/bin/python3 -m unittest discover -s tests -p 'test_course_flow_profile.py' -v

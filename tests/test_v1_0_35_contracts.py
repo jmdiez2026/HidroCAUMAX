@@ -22,7 +22,7 @@ def contents(name):
 
 class ConsolidatedReleaseTests(unittest.TestCase):
     def test_metadata_version(self):
-        self.assertIn('version=1.0.35', contents('metadata.txt'))
+        self.assertIn('version=1.0.36', contents('metadata.txt'))
 
     def test_maximum_flow_title(self):
         self.assertIn("else 'SNZI-Análisis Cuenca'", contents('basin_dialog.py'))
@@ -32,7 +32,7 @@ class ConsolidatedReleaseTests(unittest.TestCase):
         for name in ('Nueva selección', 'Ajuste Punto de Cierre', 'Borrar Delineado', 'Generar capas D8'):
             self.assertIn(name, source)
         self.assertIn("resolution_actions.addWidget(button, 1, index)", source)
-        self.assertIn('setColumnStretch(index, 1)', source)
+        self.assertIn('setColumnStretch(index, 0)', source)
 
     def test_d8_has_single_resolution_selector(self):
         source = contents('basin_dialog.py')
