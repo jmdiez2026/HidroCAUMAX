@@ -223,6 +223,98 @@ class RationalBasinDialogTests(unittest.TestCase):
                          expected_sha)
         self.assertEqual(set(self.project.mapLayers()), self.initial_ids)
 
+    def test_rational_pd_export_proposes_pdrecortes_coordinate_name_and_preserves_bytes(self):
+        """Pd-T keeps the selected CEDEX raster; only the default path changes."""
+        import hashlib
+        from caumax_consulta.po_clip import (
+            PD_EXPORT_FILENAME, export_pd_clip, suggested_pd_export_filename)
+
+        analysis = SimpleNamespace(outlet_x=347325.2, outlet_y=4682199.7)
+        rational = SimpleNamespace(source_kind='rational')
+        snzi = SimpleNamespace(source_kind='caumax_raster')
+        name = 'IC-5.2 Método Racional_Pd-T_X347325_Y4682200IC.tif'
+        self.assertEqual(suggested_pd_export_filename(analysis, rational), name)
+        self.assertEqual(suggested_pd_export_filename(analysis, snzi), PD_EXPORT_FILENAME)
+        self.assertEqual(
+            suggested_pd_export_filename(
+                SimpleNamespace(outlet_x=347330.2, outlet_y=4682210.6), rational),
+            'IC-5.2 Método Racional_Pd-T_X347330_Y4682211IC.tif')
+        with self.assertRaisesRegex(ValueError, 'finitas'):
+            suggested_pd_export_filename(
+                SimpleNamespace(outlet_x=float('nan'), outlet_y=4682200), rational)
+
+        dialog = self.dialog
+        original_path = dialog._pd_clip_path
+        original_period = dialog._pd_clip_period
+        original_source = dialog._pd_clip_source
+        original_fingerprint = dialog._pd_clip_fingerprint
+        source = self.sources['rainfall']['100']
+        dialog._pd_clip_path = Path(source)
+        dialog._pd_clip_period = 100
+        dialog._pd_clip_source = source
+        dialog._pd_clip_fingerprint = 'fixture-fingerprint'
+        rational_folder = self.fixture.folder / 'PdRecortes'
+        rational_folder.mkdir(exist_ok=True)
+        try:
+            with (
+                patch.object(dialog, 'analysis', analysis),
+                patch('caumax_consulta.basin_dialog.basin_fingerprint',
+                      create=True, return_value='fixture-fingerprint'),
+                patch('caumax_consulta.basin_hydrology.basin_fingerprint',
+                      return_value='fixture-fingerprint'),
+                patch.object(dialog.basin_hydrology_widget, 'selected_pd_period',
+                             return_value=100),
+                patch.object(dialog.basin_hydrology_widget, 'snapshot',
+                             return_value={'rainfall_results': {
+                                 '100': {'source_path': source}}}),
+                patch('caumax_consulta.basin_dialog.results_directory',
+                      return_value=rational_folder) as destination_folder,
+                patch('caumax_consulta.basin_dialog.QFileDialog.getSaveFileName',
+                      return_value=('', '')) as chooser
+            ):
+                dialog._export_pd_clip()
+            destination_folder.assert_called_once_with('PdRecortes', create=True)
+            chooser.assert_called_once()
+            self.assertEqual(Path(chooser.call_args.args[2]),
+                             rational_folder / name)
+            self.assertEqual(chooser.call_args.args[3], 'GeoTIFF (*.tif)')
+            # The maximum-flow SNCZI interface keeps its original destination.
+            with (
+                patch.object(dialog, 'query', snzi),
+                patch.object(dialog, 'analysis', analysis),
+                patch('caumax_consulta.basin_hydrology.basin_fingerprint',
+                      return_value='fixture-fingerprint'),
+                patch.object(dialog.basin_hydrology_widget, 'selected_pd_period',
+                             return_value=100),
+                patch.object(dialog.basin_hydrology_widget, 'snapshot',
+                             return_value={'rainfall_results': {
+                                 '100': {'source_path': source}}}),
+                patch('caumax_consulta.basin_dialog.results_directory') as rational_output,
+                patch('caumax_consulta.improved_storage.generated_layers_directory',
+                      return_value=self.fixture.folder),
+                patch('caumax_consulta.basin_dialog.QFileDialog.getSaveFileName',
+                      return_value=('', '')) as chooser
+            ):
+                dialog._export_pd_clip()
+            rational_output.assert_not_called()
+            self.assertEqual(Path(chooser.call_args.args[2]),
+                             self.fixture.folder / PD_EXPORT_FILENAME)
+        finally:
+            dialog._pd_clip_path = original_path
+            dialog._pd_clip_period = original_period
+            dialog._pd_clip_source = original_source
+            dialog._pd_clip_fingerprint = original_fingerprint
+
+        original = Path(source)
+        expected_hash = hashlib.sha256(original.read_bytes()).hexdigest()
+        exported = self.fixture.folder / name
+        self.assertEqual(export_pd_clip(original, exported), exported)
+        self.assertEqual(hashlib.sha256(exported.read_bytes()).hexdigest(),
+                         expected_hash)
+        with self.assertRaisesRegex(ValueError, 'existe'):
+            export_pd_clip(original, exported)
+        self.assertEqual(set(self.project.mapLayers()), self.initial_ids)
+
     def test_initial_task_checks_exact_native_basin_before_publishing(self):
         task = AnalysisTask(self.fixture.query, lambda *args: None)
         with patch('caumax_consulta.terrain.analyze_basin', wraps=analyze_basin) as terrain:
