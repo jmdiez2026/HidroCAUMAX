@@ -601,26 +601,29 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.assertEqual(current.closure_button.text(), 'Guardar Cierre')
         current.complete_button.click()
         callback.assert_called_once_with(self.dialog)
-        output = Path('/tmp/Cierre_353387_4725249.shp')
-        choose = patch.object(ui.QFileDialog, 'getSaveFileName',
-                              return_value=(str(output), 'Shapefile (*.shp)'))
-        save = patch.object(closure_layers, 'export_closure',
-                            return_value=(output, object()))
-        with choose as chooser, save as writer, patch.object(ui.QMessageBox, 'warning') as warnings:
+        # Exercise the actual SHP writer, not a mock of the imported module:
+        # saved closures must be valid on disk but absent from the QGIS tree.
+        from qgis.core import QgsProject, QgsVectorLayer
+        output = Path(self.temp.name) / 'Cierre_353387_4725249.shp'
+        with patch.object(ui.QFileDialog, 'getSaveFileName',
+                          return_value=(str(output), 'Shapefile (*.shp)')) as chooser, \
+             patch.object(ui.QMessageBox, 'warning') as warnings:
             current.closure_button.click()
-        self.assertTrue(writer.called,
-            'No se llamó al exportador: chooser=' + str(chooser.call_args)
-            + ' return=' + repr(chooser.return_value)
-            + ' warning=' + str(warnings.call_args)
-            + ' button_enabled=' + str(current.closure_button.isEnabled()))
-        proposed = Path(chooser.call_args.args[2])
-        self.assertEqual(proposed.name,
+        warnings.assert_not_called()
+        chooser.assert_called_once()
+        self.assertEqual(Path(chooser.call_args.args[2]).name,
             'IC-5.2 Método Racional_Cierre_CursoPrincipal_X353387_Y4725249.shp')
-        args = writer.call_args.args
-        self.assertAlmostEqual(args[0], 353387.14651812)
-        self.assertAlmostEqual(args[1], 4725249.11019012)
-        self.assertEqual(args[2].authid(), 'EPSG:25830')
-        self.assertEqual(args[3], str(output))
+        self.assertTrue(output.is_file(), f'No se generó el SHP: {current.error.text()}')
+        saved = QgsVectorLayer(str(output), 'Cierre verificado', 'ogr')
+        self.assertTrue(saved.isValid())
+        self.assertEqual(saved.featureCount(), 1)
+        point = next(saved.getFeatures()).geometry().asPoint()
+        self.assertAlmostEqual(point.x(), 353387.14651812, places=6)
+        self.assertAlmostEqual(point.y(), 4725249.11019012, places=6)
+        self.assertEqual(saved.crs().authid(), 'EPSG:25830')
+        self.assertFalse(any(
+            layer.source().split('|', 1)[0] == str(output)
+            for layer in QgsProject.instance().mapLayers().values()))
         self.assertIn(str(output), current.error.text())
 
     def test_default_rational_closure_filename_uses_selected_actual_coordinates(self):
