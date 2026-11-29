@@ -126,7 +126,7 @@ class RationalBasinDialogTests(unittest.TestCase):
         dialog = self.dialog
         controls = dialog.save_project_button.parentWidget().layout()
         self.assertEqual(dialog.save_project_button.text(), 'Guardar Aplicación')
-        self.assertEqual(dialog.open_project_button.text(), 'Abrir Consulta')
+        self.assertEqual(dialog.open_project_button.text(), 'Abrir Aplicación')
         self.assertEqual(dialog.report_button.text(), 'Informe (PDF)')
         self.assertIs(controls.itemAt(0).widget(), dialog.save_project_button)
         self.assertIs(controls.itemAt(1).widget(), dialog.open_project_button)
@@ -351,7 +351,7 @@ class RationalBasinDialogTests(unittest.TestCase):
             dialog._choose_open_project()
         destination.assert_called_once_with()
         chooser.assert_called_once_with(
-            dialog, 'Abrir Consulta', str(new_folder), CONSULTATION_FILTER)
+            dialog, 'Abrir Aplicación', str(new_folder), CONSULTATION_FILTER)
 
     def test_initial_task_checks_exact_native_basin_before_publishing(self):
         task = AnalysisTask(self.fixture.query, lambda *args: None)
