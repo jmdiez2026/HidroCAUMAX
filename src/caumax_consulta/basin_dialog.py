@@ -1269,7 +1269,7 @@ class BasinDialog(QDialog):
             QMessageBox.warning(self, 'Recorte capa Po', str(error))
 
     def _export_po_clip(self):
-        from .po_clip import EXPORT_FILENAME, export_po_clip
+        from .po_clip import export_po_clip, suggested_po_export_filename
         from .improved_storage import generated_layers_directory
         path = self._po_clip_path
         if (self._disposed or path is None or not path.is_file()
@@ -1279,8 +1279,9 @@ class BasinDialog(QDialog):
                 'Primero genera el recorte de P₀ correspondiente a la cuenca activa.')
             return
         try:
-            suggested = generated_layers_directory() / EXPORT_FILENAME
-        except OSError as error:
+            suggested = generated_layers_directory() / suggested_po_export_filename(
+                self.analysis, self.query)
+        except (OSError, ValueError, TypeError) as error:
             QMessageBox.warning(self, 'Exportar capa Po', str(error))
             return
         destination, _ = QFileDialog.getSaveFileName(
