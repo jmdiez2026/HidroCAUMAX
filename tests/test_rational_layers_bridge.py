@@ -163,7 +163,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.assertEqual(clean.text(), 'Limpiar capas')
         self.assertFalse(clean.icon().isNull())
         self.assertIn('#FADBD8', clean.styleSheet())
-        self.assertIn('padding: 5px 9px', clean.styleSheet())
+        self.assertIn('padding: 2px 6px', clean.styleSheet())
         self.assertLess(binding.closure_button.geometry().right(), clean.x())
         with patch('caumax_consulta.clean_layers_ui.confirm_cleanup', return_value='Limpieza terminada') as cleanup:
             clean.click()
@@ -191,8 +191,8 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.assertEqual(binding.action_row.indexOf(binding.basin_button), 2)
         self.assertEqual(binding.action_row.indexOf(binding.button), 3)
         self.assertEqual(binding.action_row_bottom.indexOf(binding.clean_button), 3)
-        self.assertEqual(binding.action_row.spacing(), 10)
-        self.assertEqual(binding.action_row_bottom.spacing(), 10)
+        self.assertEqual(binding.action_row.spacing(), 6)
+        self.assertEqual(binding.action_row_bottom.spacing(), 6)
         self.assertEqual((button.text(), button.styleSheet()), (text, style))
         button.setEnabled(True)
         button.click()
@@ -248,8 +248,11 @@ class RationalLayersBridgeTests(unittest.TestCase):
             for b in (*top_buttons, *bottom_buttons):
                 self.assertFalse(b.icon().isNull())
                 self.assertIn('#D9F0FF', b.styleSheet())
-                self.assertIn('padding: 5px 9px', b.styleSheet())
+                self.assertIn('padding: 2px 6px', b.styleSheet())
+                # No elided text and both rows use a uniform compact height.
                 self.assertGreaterEqual(b.width(), b.sizeHint().width())
+                self.assertEqual(b.iconSize(), QSize(18, 18))
+                self.assertEqual(b.height(), max(26, b.fontMetrics().height() + 8))
             self.assertLessEqual(binding.button.geometry().right(), binding.button.parentWidget().width())
             clicked = Mock()
             with patch.object(exporter, 'export_dialog', clicked):
@@ -263,6 +266,38 @@ class RationalLayersBridgeTests(unittest.TestCase):
         finally:
             exporter.stop()
         self.assertIsNone(self.dialog.findChild(QPushButton, SAVE_NAME))
+
+    def test_compact_gea_has_no_extra_vertical_space_or_truncated_labels(self):
+        from caumax_consulta.rational_export import RationalExportBridge
+        self.dialog.rubberBand = None
+        exporter = RationalExportBridge(self.iface)
+        try:
+            exporter.start()
+            binding = self.attach()
+            self.app.processEvents()
+            buttons = (binding.frequency_button, binding.basin_button,
+                       binding.button, binding.closure_button,
+                       self.dialog.findChild(QPushButton, 'btnExportarCuencaAuxiliar'),
+                       binding.complete_button, binding.clean_button)
+            self.assertTrue(all(b is not None for b in buttons))
+            self.assertEqual(binding.action_row.spacing(), 6)
+            self.assertEqual(binding.action_row_bottom.spacing(), 6)
+            frame = binding.container.findChild(QWidget, 'HidroCAUMAXRationalActionFrame')
+            self.assertIsNotNone(frame)
+            margins = frame.layout().contentsMargins()
+            self.assertLessEqual(margins.top() + margins.bottom(), 6)
+            self.assertEqual(frame.layout().spacing(), 3)
+            heights = {b.height() for b in buttons}
+            self.assertEqual(len(heights), 1)
+            self.assertLessEqual(next(iter(heights)), 30)
+            for b in buttons:
+                self.assertFalse(b.icon().isNull())
+                self.assertEqual(b.iconSize(), QSize(18, 18))
+                self.assertGreaterEqual(b.width(), b.sizeHint().width(), b.text())
+                self.assertLessEqual(b.height(), b.fontMetrics().height() + 11)
+            self.assertLessEqual(frame.height(), 2 * max(heights) + 22)
+        finally:
+            exporter.stop()
 
     def test_exporter_loaded_after_strip_joins_once_and_can_unload_first(self):
         from caumax_consulta.rational_export import RationalExportBridge, BUTTON_NAME as SAVE_NAME

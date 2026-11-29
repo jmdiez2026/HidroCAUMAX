@@ -7,6 +7,7 @@ on:
       - revision/v1.0.33-completa-20261128
       - revision/v1.0.35-completa-20261129
       - revision/v1.0.36-instalacion-po-botones-20261129
+      - revision/v1.0.37-gea-compacta-20261129
       - fix/1.0.17-retencion-d8-export
       - fix/1.0.18-fine-rational-and-pink-network
       - fix/1.0.19-restore-basin-selector-outlet
