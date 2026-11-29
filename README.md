@@ -3,6 +3,12 @@
 
 ## HidroCAUMAX 1.0.37 (29-11-2026)
 
+- En el Método Racional, **«Guardar Aplicación»** propone el nombre `IC-5.2 Método Racional_X…_Y….json` con las coordenadas calculadas, en `C:\HidroCAUMAX\IC-5.2 Aplicaciones`.
+- El directorio anterior `C:\HidroCAUMAX\Proyectos` se renombra o migra de forma verificada, sin sobrescribir archivos existentes; si hay conflictos, se conservan ambos y se notifica.
+- «Abrir Consulta» del Método Racional utiliza el nuevo directorio; el guardado y la apertura de consultas SNZI permanecen en `ConsultaMapasMaximos`.
+
+
+
 - Los **seis botones azules GEA** del Método Racional y el botón rojo de limpieza se compactan en altura; iconos de 18 px, relleno 2 × 6 px y separación vertical de 3 px. Mantienen los textos completos y las mismas dos filas de acciones.
 - «Guardar Cierre» propone por defecto `IC-5.2 Método Racional_Cierre_CursoPrincipal_X347325_Y4682200.shp` para ese punto de cálculo, **con las coordenadas del cierre realmente seleccionado**, redondeadas al metro.
 - Las exportaciones manuales de **Guardar Cierre** y **Guardar Divisoria** se conservan únicamente en disco, sin añadir capas al proyecto QGIS. Las fuentes y capas D8 de trabajo permanecen independientes.

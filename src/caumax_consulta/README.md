@@ -4,6 +4,16 @@ Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica
 
 ## Novedades v1.0.37
 
+Las aplicaciones del Método Racional se guardan desde **«Guardar Aplicación»** en
+`C:\HidroCAUMAX\IC-5.2 Aplicaciones` con el nombre sugerido
+`IC-5.2 Método Racional_X347325_Y4682200.json` para ese punto de cierre;
+se calculan las coordenadas del punto activo, no se usan valores fijos.
+«Abrir Consulta» en el Método Racional parte de la nueva carpeta y SNZI
+conserva `ConsultaMapasMaximos`. El instalador renombra `Proyectos` si
+el destino está libre. Si ambas carpetas contienen resultados, la migración
+verifica los datos sin sobrescribirlos y se detiene ante conflictos.
+
+
 Se reducen las alturas de los seis botones del Método Racional y del botón «Limpiar capas» en el grupo GEA, conservando sus textos completos y la distribución original. Los iconos pasan a 18 píxeles y el relleno, los márgenes y el espacio entre las dos filas se reducen. Se conserva el comportamiento de las acciones y el complemento CAUMAX original no se modifica.
 
 «Guardar Cierre» sugiere un nombre SHP descriptivo y variable según el cierre: `IC-5.2 Método Racional_Cierre_CursoPrincipal_X347325_Y4682200.shp` es un ejemplo para las coordenadas X=347325 m, Y=4682200 m. El archivo propuesto puede editarse antes de exportar.
@@ -30,7 +40,7 @@ En **Windows**, las nuevas capas, divisorias, MDT mejorados, direcciones D8,
 proyectos `.hidrocuenca`, recortes Po/Pd, consultas y PDF se escriben debajo
 de **`C:\HidroCAUMAX`**, conservando los nombres de sus carpetas:
 `ResolucionMejorada`, `Capas_Generadas`, `ConsultaMapasMaximos`, `Informes`,
-`PoRecortes`, `PdRecortes`, `boundaries`, `courses`, `Proyectos` y
+`PoRecortes`, `PdRecortes`, `boundaries`, `courses`, `IC-5.2 Aplicaciones` (antes `Proyectos`) y
 `reference_layers`. Las copias de seguridad quedan en
 `C:\HidroCAUMAX\CopiasSeguridad\ResolucionMejorada`.
 El **código del complemento** y sus recursos incluidos, incluido el

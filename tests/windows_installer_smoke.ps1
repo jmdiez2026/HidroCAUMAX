@@ -277,6 +277,11 @@ public static class HcauWin32 {
     $resultsRoot = 'C:\HidroCAUMAX'
     Assert-True (-not (Test-Path -LiteralPath $resultsRoot)) 'Refusing a pre-existing C:\HidroCAUMAX tree.'
     $createdResultsRoot = $true
+    # Controlled, newly-created legacy directory: the installer must rename it.
+    $oldApps = Join-Path $resultsRoot 'Proyectos'
+    [IO.Directory]::CreateDirectory($oldApps) | Out-Null
+    [IO.File]::WriteAllText((Join-Path $oldApps 'old-IC52.json'),
+        '{"schema":"caumax-consulta"}', [Text.UTF8Encoding]::new($false))
     $registryPath = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\HidroCAUMAX-QGIS3-$profileName"
     Assert-True (-not (Test-Path -LiteralPath $registryPath)) 'Unique test registry key already exists.'
     $registryCleanupAllowed = $true
@@ -316,10 +321,15 @@ public static class HcauWin32 {
         $expectedHash = $expected['ResolucionMejorada/' + $name]
         Assert-True ((Get-FileHash -LiteralPath $external -Algorithm SHA256).Hash.ToLowerInvariant() -eq $expectedHash) "P0 bytes differ: $external"
     }
-    foreach ($folder in @('Capas_Generadas','Informes','PdRecortes','PoRecortes','ResolucionMejorada')) {
+    foreach ($folder in @('Capas_Generadas','Informes','PdRecortes','PoRecortes','ResolucionMejorada','IC-5.2 Aplicaciones')) {
         Assert-True (Test-Path -LiteralPath (Join-Path $resultsRoot $folder) -PathType Container) "Missing result folder: $folder"
     }
     Record-Check 'fresh_windows_install_places_both_p0_files_outside_plugin' @{ root = $resultsRoot; files = $initialImprovedFiles }
+    $newApps = Join-Path $resultsRoot 'IC-5.2 Aplicaciones'
+    Assert-True (-not (Test-Path -LiteralPath $oldApps)) 'Legacy Proyectos was not renamed.'
+    Assert-True ([IO.File]::ReadAllText((Join-Path $newApps 'old-IC52.json')) -eq
+        '{"schema":"caumax-consulta"}') 'Legacy application was not preserved.'
+    Record-Check 'installer_renames_proyectos_and_preserves_old_applications' @{ old = $oldApps; new = $newApps }
 
     # Reinstall is a genuine replacement with a preserved full previous directory.
     $oldExtra = Join-Path $pluginPath 'datos-del-usuario.txt'
@@ -402,6 +412,7 @@ public static class HcauWin32 {
         $external = Join-Path (Join-Path $resultsRoot 'ResolucionMejorada') $name
         Assert-True (Test-Path -LiteralPath $external -PathType Leaf) "Uninstall deleted external reference: $external"
     }
+    Assert-True (Test-Path -LiteralPath (Join-Path $newApps 'old-IC52.json') -PathType Leaf) 'Uninstaller deleted a saved IC-5.2 application.'
     Record-Check 'uninstall_preserves_external_results' @{ root = $resultsRoot }
     $report.success = $true
 }

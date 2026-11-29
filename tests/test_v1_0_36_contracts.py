@@ -17,12 +17,14 @@ class V136Contracts(unittest.TestCase):
     def test_installer_creates_external_results_and_never_overwrites_p0(self):
         source = (ROOT/'packaging/windows/installer.nsi').read_text(encoding='utf-8')
         root = 'C:' + chr(92) + 'HidroCAUMAX' + chr(92)
-        for folder in ('Capas_Generadas', 'Informes', 'PoRecortes', 'PdRecortes', 'ResolucionMejorada'):
+        for folder in ('Capas_Generadas', 'Informes', 'PoRecortes', 'PdRecortes', 'ResolucionMejorada', 'IC-5.2 Aplicaciones'):
             self.assertIn('CreateDirectory "' + root + folder + '"', source)
         for suffix in ('.tif', '.tif.aux.xml'):
             name = 'Po_Spain_CLC2000_100x100_30N_AdrLBallesteros' + suffix
             self.assertIn('IfFileExists "' + root + 'ResolucionMejorada' + chr(92) + name + '"', source)
             self.assertIn('CopyFiles /SILENT', source)
+        self.assertIn('Rename "' + root[:-1] + chr(92) + 'Proyectos" "' +
+                      root[:-1] + chr(92) + 'IC-5.2 Aplicaciones"', source)
         self.assertIn('IfErrors results_failed', source)
         self.assertNotIn('Selecciona el perfil de QGIS', source)
         self.assertNotIn('Otros perfiles, complementos y datos se conservan.', source)
