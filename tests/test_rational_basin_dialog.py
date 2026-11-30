@@ -7,9 +7,10 @@ from unittest.mock import patch
 
 import numpy as np
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import QCoreApplication, QEvent, Qt, QSize
-from qgis.core import QgsGeometry, QgsPointXY, QgsProject
-from qgis.gui import QgsMapCanvas
+from qgis.PyQt.QtCore import QCoreApplication, QEvent, QObject, Qt, QSize
+from qgis.PyQt.QtWidgets import QDialog
+from qgis.core import QgsGeometry, QgsPointXY, QgsProject, QgsWkbTypes
+from qgis.gui import QgsMapCanvas, QgsRubberBand
 
 from test_flow_quantiles import snapshot as raster_snapshot
 from test_rational_basin import rational_fixture, _write
@@ -118,6 +119,94 @@ class RationalBasinDialogTests(unittest.TestCase):
             cancel=lambda: None, dispose=lambda: None)
         dialog._resolution_controller = controller
         return controller
+
+    def linked_native_overlay(self):
+        """Real basin preview and native rubber band, without a D8 panel."""
+        from caumax_consulta.native_plugin import NativeCaumaxPlugin
+        from caumax_consulta.rational_layers_bridge import RationalLayersBridge, _Binding
+
+        controller = self.controller_with_fine_variant()
+        f = self.fixture
+        x, y = self.dialog.query.x, self.dialog.query.y
+        transform = (x - 2250, 500, 0, y + 2250, 0, -500)
+        dem, directions = f.folder / 'coarse-overlay-mdt.tif', f.folder / 'coarse-overlay-d8.tif'
+        _write(dem, f.calc.mdt, transform, f.reference)
+        _write(directions, f.calc.dirs, transform, f.reference)
+        query = replace(self.dialog.query, dem_path=str(dem), directions_path=str(directions))
+        analysis = analyze_basin(directions, dem, x, y)
+        controller.variants['500'] = dict(analysis=analysis, query=query, smoothing_state=None)
+        controller.options.insert(0, dict(key='500', resolution=500., available=True))
+        native = QDialog()
+        native.basinCalc = f.calc
+        native.rubberBand = QgsRubberBand(self.canvas, QgsWkbTypes.PolygonGeometry)
+        geometry = QgsGeometry()
+        geometry.fromWkb(analysis.geometry_wkb)
+        native.rubberBand.setToGeometry(geometry, None)
+        native.rubberBand.setWidth(6)
+        native.rubberBand.show()
+        self.addCleanup(lambda: None if sip.isdeleted(native) else sip.delete(native))
+        # The production bridge and host are used; only discovery of the
+        # unrelated native Qt controls is bypassed for this raster fixture.
+        bridge = RationalLayersBridge.__new__(RationalLayersBridge)
+        QObject.__init__(bridge, native)
+        binding = _Binding(native, None, None, None, None, None)
+        bridge._bindings = {id(native): binding}
+        plugin = NativeCaumaxPlugin.__new__(NativeCaumaxPlugin)
+        QObject.__init__(plugin, native)
+        plugin._rational_layers = bridge
+        self.dialog._active_resolution_key = '500'  # Provisional controller default.
+        plugin._link_rational_resolution(native, self.dialog)
+        return native, bridge, binding, controller
+
+    def test_real_resolution_preview_hides_native_coarse_overlay_and_restores_on_close(self):
+        native, bridge, binding, controller = self.linked_native_overlay()
+        original = native.rubberBand
+        native_geometry = bytes(original.asGeometry().asWkb())
+        self.assertEqual(self.dialog.analysis.cell_width, 25)
+        self.assertFalse(original.isVisible())  # Actual 25 m, despite provisional key 500.
+        calculator = native.basinCalc
+        for key in ('500', '25', '5', '500'):
+            with self.subTest(resolution=key):
+                variant = controller.variants[key]
+                self.dialog._resolution_result(key, variant['analysis'], variant['query'])
+                self.dialog.cell_grid_check.setChecked(True)
+                self.dialog._preview()
+                self.assertFalse(original.isVisible())
+                self.assertIs(native.basinCalc, calculator)
+                self.assertEqual(bytes(original.asGeometry().asWkb()), native_geometry)
+                self.assertTrue(self.dialog._rubber.isVisible())
+                self.assertTrue(self.dialog._grid.isVisible())
+                expected, _ = self.dialog._geometry(self.dialog._base_geometry_wkb)
+                self.assertEqual(bytes(self.dialog._rubber.asGeometry().asWkb()), bytes(expected.asWkb()))
+                grid, _ = self.dialog._geometry(self.dialog.analysis.grid_wkb)
+                self.assertEqual(bytes(self.dialog._grid.asGeometry().asWkb()), bytes(grid.asWkb()))
+        self.dialog.show()
+        self.dialog.close()
+        self.assertTrue(original.isVisible())
+        self.assertIsNone(binding.basin_display_ref)
+
+    def test_hidden_500_group_cannot_restore_native_overlay_from_panel_or_dialog_close(self):
+        from caumax_consulta.boundary_layers import OWNER_PROPERTY
+
+        native, bridge, binding, controller = self.linked_native_overlay()
+        variant = controller.variants['500']
+        self.dialog._resolution_result('500', variant['analysis'], variant['query'])
+        tree = self.project.layerTreeRoot()
+        group = next(group for group in tree.findGroups(recursive=True)
+                     if group.customProperty(OWNER_PROPERTY) == self.dialog._boundary_layers.key)
+        layer_ids = set(self.project.mapLayers())
+        group.setItemVisibilityChecked(False)
+        self.assertFalse(native.rubberBand.isVisible())
+        self.assertIsNone(self.dialog._rubber)
+        self.assertIsNone(self.dialog._grid)
+        bridge.on_basin_refined = None
+        bridge._notify_basin_refined(binding, '500', variant['analysis'], variant['query'])
+        self.assertFalse(native.rubberBand.isVisible())
+        self.assertEqual(set(self.project.mapLayers()), layer_ids)
+        self.dialog.show()
+        self.dialog.close()
+        self.assertFalse(native.rubberBand.isVisible())
+        self.assertIsNone(binding.basin_display_ref)
 
     def test_report_buttons_order_and_consulta_names(self):
         """Keep save/open consultation before PDF; Cerrar stays on the right."""

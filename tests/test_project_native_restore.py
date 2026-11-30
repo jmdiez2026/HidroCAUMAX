@@ -178,6 +178,7 @@ def test_integration_invokes_official_modal_action_and_restores_once(monkeypatch
                            _rational_layers=SimpleNamespace(scan=Mock()),
                            _rational_inputs=SimpleNamespace(scan=Mock()),
                            _rational=SimpleNamespace(scan=Mock()),
+                           _link_rational_resolution=Mock(),
                            _forget=Mock())
     restore.open_native_session(plugin,saved('rational'))
     assert rational.calls==1 and snczi.calls==0
@@ -187,6 +188,7 @@ def test_integration_invokes_official_modal_action_and_restores_once(monkeypatch
     assert len(plugin._query_history)==1
     assert all_results[0].show.call_count==1
     assert plugin._rational_layers.scan.call_count==1
+    plugin._link_rational_resolution.assert_called_once_with(windows[0], all_results[0])
     assert not plugin._opening_saved_project
     status.assert_not_called()
 
@@ -240,8 +242,10 @@ def test_restored_project_registers_its_normal_reselection_callback(monkeypatch,
     monkeypatch.setitem(sys.modules,'caumax_consulta.basin_dialog',module)
     bridge=SimpleNamespace(start_auto_reselection=Mock(),auto_reselection_pending=Mock(return_value=False))
     rational_selection=Mock(return_value=True)
+    rational_resolution=Mock()
     plugin=SimpleNamespace(iface=object(), _bridge=bridge,_dialogs={},_query_history=[],_forget=Mock(),
-                           _start_rational_map_selection=rational_selection)
+                           _start_rational_map_selection=rational_selection,
+                           _link_rational_resolution=rational_resolution)
     native=RationalMethodDialog() if kind=='rational' else MaxFlowDialog()
     source='rational' if kind=='rational' else 'caumax_raster'
     result=restore._show_restored_basin(plugin,native,saved(source),kind)
@@ -251,6 +255,7 @@ def test_restored_project_registers_its_normal_reselection_callback(monkeypatch,
         start,=result.set_new_selection_handler.call_args.args
         assert start() is True
         rational_selection.assert_called_once_with(native)
+        rational_resolution.assert_called_once_with(native,result)
         bridge.start_auto_reselection.assert_not_called()
     else:
         start,pending=result.set_new_selection_handler.call_args.args
@@ -258,6 +263,7 @@ def test_restored_project_registers_its_normal_reselection_callback(monkeypatch,
         bridge.start_auto_reselection.assert_called_once_with(native)
         bridge.auto_reselection_pending.assert_called_once_with(native)
         rational_selection.assert_not_called()
+        rational_resolution.assert_not_called()
 
 
 def test_restored_project_refuses_duplicate_native_basin(monkeypatch):

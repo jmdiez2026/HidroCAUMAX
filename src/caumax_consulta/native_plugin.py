@@ -525,6 +525,7 @@ class NativeCaumaxPlugin(QObject):
                 lambda native=native_dialog: bridge.auto_reselection_pending(native))
         self._dialogs[native_dialog] = dialog
         if getattr(query, 'source_kind', None) == 'rational':
+            self._link_rational_resolution(native_dialog, dialog)
             binding = self._rational_layers._bindings.get(id(native_dialog))
             basin = getattr(getattr(binding, 'panel', None), '_basin', None)
             if basin is not None:
@@ -540,6 +541,19 @@ class NativeCaumaxPlugin(QObject):
         if not self._enabled:
             return False
         return self._rational_layers.start_map_selection(native_dialog)
+
+    def _link_rational_resolution(self, native_dialog, dialog):
+        """Synchronize the native canvas outline with the displayed resolution."""
+        signal = getattr(dialog, 'active_resolution_changed', None)
+        if signal is None:
+            return
+        self._rational_layers.register_basin_display(native_dialog, dialog)
+        signal.connect(lambda key, native=native_dialog:
+                       self._rational_layers.set_active_basin_resolution(native, key))
+        analysis = getattr(dialog, 'analysis', None)
+        if analysis is not None:
+            key = f'{min(analysis.cell_width, analysis.cell_height):g}'
+            self._rational_layers.set_active_basin_resolution(native_dialog, key)
 
     def _rational_basin_refined(self, native_dialog, key, analysis, query):
         """Keep an already-open detailed basin window on the panel's MDT."""

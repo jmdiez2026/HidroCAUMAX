@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 import math
 from pathlib import Path
 import sys
+import weakref
 
 from qgis.PyQt.QtCore import QObject, QTimer, Qt, QSize
 from qgis.PyQt.QtGui import QIcon, QPixmap
@@ -122,6 +123,7 @@ class _Binding:
     decimal_presentation: object = None
     hidden_native_outline: object = None
     native_outline_visibility: object = None
+    basin_display_ref: object = None
     action_row: object = None
     action_row_bottom: object = None
     basin_ready: bool = False
@@ -762,15 +764,63 @@ class RationalLayersBridge(QObject):
     def _notify_basin_refined(self, binding, key, analysis, query):
         if self._bindings.get(id(binding.dialog)) is not binding:
             return
+        self.set_active_basin_resolution(binding.dialog, key)
+        if self.on_basin_refined is not None:
+            self.on_basin_refined(binding.dialog, key, analysis, query)
+
+    def register_basin_display(self, native_dialog, dialog):
+        """Let a live detailed preview own the drawing, not the native overlay."""
+        binding = self._bindings.get(id(native_dialog))
+        if binding is None:
+            return
+        owner_ref = weakref.ref(dialog)
+        binding.basin_display_ref = owner_ref
+        release = lambda *unused: self._release_basin_display(binding, owner_ref)
+        dialog.finished.connect(release)
+        dialog.destroyed.connect(release)
+
+    def _release_basin_display(self, binding, owner_ref):
+        if (self._bindings.get(id(binding.dialog)) is not binding
+                or binding.basin_display_ref is not owner_ref):
+            return
+        binding.basin_display_ref = None
+        owner = owner_ref()
+        analysis = getattr(owner, 'analysis', None)
+        if analysis is None or getattr(owner, '_delineation_cleared', False):
+            return
+        try:
+            # Closing a fine or unchecked result must not bring a hidden
+            # native 500 m polygon back over the currently visible layers.
+            if (min(analysis.cell_width, analysis.cell_height) == 500
+                    and owner._preview_group_visible()
+                    and owner._preview_outline_visible('original')):
+                self._restore_native_outline(binding)
+        except (AttributeError, RuntimeError):
+            pass
+
+    def set_active_basin_resolution(self, native_dialog, key):
+        """Keep the native coarse overlay in step with the displayed basin.
+
+        Both the D8 panel and the detailed basin dialog can select a
+        resolution. The native rubber band is a canvas item, so switching a
+        layer-tree group off cannot hide it. A live detailed preview supplies
+        its own 500 m drawing too; suppress the duplicate native polygon for
+        as long as that preview owns the basin display.
+        """
+        binding = self._bindings.get(id(native_dialog))
+        if binding is None:
+            return
+        owner = binding.basin_display_ref() if binding.basin_display_ref is not None else None
+        detailed = owner is not None and getattr(owner, 'analysis', None) is not None
         # CAUMAX retains its native red polygon after a fine delineation.
         # Temporarily hide it so QGIS shows the selected improved watershed,
         # not the superposition of a coarse and a fine basin. Preserve the
-        # user's native visibility and restore it on returning to 500 m.
+        # user's native visibility for returning to a native-only 500 m view.
         original = getattr(binding.dialog, 'rubberBand', None)
         try:
             if (original is not None and callable(getattr(original, 'setVisible', None))
                     and callable(getattr(original, 'isVisible', None))):
-                if str(key) == '500':
+                if str(key) == '500' and not detailed:
                     self._restore_native_outline(binding)
                 else:
                     if binding.hidden_native_outline is not original:
@@ -780,8 +830,6 @@ class RationalLayersBridge(QObject):
                     original.setVisible(False)
         except RuntimeError:
             binding.hidden_native_outline = binding.native_outline_visibility = None
-        if self.on_basin_refined is not None:
-            self.on_basin_refined(binding.dialog, key, analysis, query)
 
     @staticmethod
     def _restore_native_outline(binding):

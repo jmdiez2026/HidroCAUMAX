@@ -7,7 +7,7 @@ from dataclasses import replace
 from copy import deepcopy
 from types import SimpleNamespace
 
-from qgis.PyQt.QtCore import Qt, QTimer, QSettings, QEvent, QSize
+from qgis.PyQt.QtCore import Qt, QTimer, QSettings, QEvent, QSize, pyqtSignal
 from qgis.PyQt.QtGui import QColor, QFont, QFontMetrics, QIcon
 from qgis.PyQt.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QDialog, QDialogButtonBox,
@@ -97,6 +97,8 @@ class AnalysisTask(QgsTask):
 
 
 class BasinDialog(QDialog):
+    active_resolution_changed = pyqtSignal(str)
+
     def __init__(self, query, iface, parent=None, saved_session=None):
         super().__init__(parent)
         self.setObjectName('CaumaxCuencaHidrograficaDialog')
@@ -575,8 +577,15 @@ class BasinDialog(QDialog):
         report_layout.addWidget(buttons)
         outer.addWidget(reports)
         self.finished.connect(self.dispose)
-        self.iface.mapCanvas().destinationCrsChanged.connect(self._preview)
-        self.iface.mapCanvas().extentsChanged.connect(self._preview)
+        tree = QgsProject.instance().layerTreeRoot()
+        self._preview_signals = (
+            self.iface.mapCanvas().destinationCrsChanged,
+            self.iface.mapCanvas().extentsChanged,
+            tree.visibilityChanged, tree.addedChildren, tree.removedChildren,
+            self.hypsometry_widget.opacity_slider.valueChanged,
+        )
+        for signal in self._preview_signals:
+            signal.connect(self._preview)
         if parent is not None and hasattr(parent, 'finished') and saved_session is None:
             self._connect_parent(parent.finished, self.reject)
             for name in ('txtX', 'txtY'):
@@ -2520,7 +2529,8 @@ class BasinDialog(QDialog):
         overlay = getattr(self, '_rubber', None)
         if overlay is not None:
             try:
-                overlay.setFillColor(QColor(255, 35, 35, round(255 * (100 - value) / 100)))
+                alpha = 0 if self._analytical_raster_visible() else round(255 * (100 - value) / 100)
+                overlay.setFillColor(QColor(255, 35, 35, alpha))
                 self.iface.mapCanvas().viewport().update()
             except RuntimeError:
                 pass
@@ -2731,9 +2741,53 @@ class BasinDialog(QDialog):
         except Exception as error:
             self.status.setText(self.status.text() + '\nNo se ha podido conservar la divisoria como capa: ' + str(error))
 
+    def _preview_group_visible(self):
+        """A hidden result must not leave independent canvas drawings behind."""
+        from .boundary_layers import OWNER_PROPERTY
+        key = getattr(self._boundary_layers, 'key', None)
+        if key is None:
+            return True  # The first outline has not been published yet.
+        tree = QgsProject.instance().layerTreeRoot()
+        return any(group.customProperty(OWNER_PROPERTY) == key and group.isVisible()
+                   for group in tree.findGroups(recursive=True))
+
+    def _preview_outline_visible(self, kind):
+        """Honor the outline's own checkbox without coupling it to the grid."""
+        controller = self._boundary_layers
+        if controller is None or controller.key is None:
+            return True
+        layer = controller.layers.get(kind)
+        if layer is None:
+            return False
+        try:
+            node = QgsProject.instance().layerTreeRoot().findLayer(layer.id())
+            return node is not None and node.isVisible()
+        except RuntimeError:
+            return False
+
+    def _analytical_raster_visible(self):
+        """Read visibility only; never reorder or alter the user's layers."""
+        for node in QgsProject.instance().layerTreeRoot().findLayers():
+            layer = node.layer()
+            if (not node.isVisible() or not isinstance(layer, QgsRasterLayer)
+                    or not layer.isValid()):
+                continue
+            owned = (layer.customProperty('HidroCAUMAX/hydrology_clipped') in ('po', 'pd')
+                     or layer.customProperty('HidroCAUMAX/hypsometry_selection_owner') == 'true')
+            if owned and layer.renderer() is not None and layer.renderer().opacity() > 0:
+                return True
+        return False
+
     def _preview(self, *args):
         from .delineation_cleanup import register_overlay
-        if self._delineation_cleared:
+        if self._disposed:
+            return
+        if self.analysis is not None:
+            # The detailed dialog owns the drawing, even when its group is
+            # hidden. Synchronize from real cell sizes, not a provisional key.
+            self.active_resolution_changed.emit(
+                f'{min(self.analysis.cell_width, self.analysis.cell_height):g}')
+        if self._delineation_cleared or not self._preview_group_visible():
             self._remove_preview()
             # Removing the live drawing does not invalidate calculated geometry.
             self._smoothing_ready = bool(self.preview_geometries)
@@ -2748,21 +2802,23 @@ class BasinDialog(QDialog):
             return
         canvas = self.iface.mapCanvas()
         try:
+            analytical = self._analytical_raster_visible()
             polygon, transform = self._geometry(self._base_geometry_wkb or self.analysis.geometry_wkb)
-            if 'original' in self.preview_geometries:
+            if 'original' in self.preview_geometries and self._preview_outline_visible('original'):
                 self._rubber = register_overlay(canvas, QgsRubberBand(canvas, QgsWkbTypes.PolygonGeometry))
                 self._rubber.setColor(QColor(190, 0, 0, 220))
                 self._rubber.setFillColor(QColor(
-                    255, 35, 35, round(255 * (100 - self.contour_transparency.value()) / 100)))
+                    255, 35, 35, 0 if analytical else
+                    round(255 * (100 - self.contour_transparency.value()) / 100)))
                 self._rubber.setWidth(2)
                 self._rubber.setToGeometry(polygon, None)
             if self.cell_grid_check.isChecked() and self.analysis.grid_wkb:
                 mesh, _ = self._geometry(self.analysis.grid_wkb)
                 self._grid = register_overlay(canvas, QgsRubberBand(canvas, QgsWkbTypes.LineGeometry))
-                self._grid.setColor(QColor(220, 0, 0, 120))
+                self._grid.setColor(QColor(220, 0, 0, 24 if analytical else 120))
                 self._grid.setWidth(1)
                 self._grid.setToGeometry(mesh, None)
-            if 'suavizada' in self.preview_geometries:
+            if 'suavizada' in self.preview_geometries and self._preview_outline_visible('suavizada'):
                 smooth, _ = self._geometry(self.preview_geometries['suavizada'].asWkb())
                 self._smooth = register_overlay(canvas, QgsRubberBand(canvas, QgsWkbTypes.PolygonGeometry))
                 self._smooth.setColor(QColor(0, 80, 210, 255))
@@ -3411,6 +3467,12 @@ class BasinDialog(QDialog):
         if self._disposed:
             return
         self._disposed = True
+        for signal in self._preview_signals:
+            try:
+                signal.disconnect(self._preview)
+            except (RuntimeError, TypeError):
+                pass
+        self._preview_signals = ()
         self._cancel_legacy_area_recovery()
         self._invalidate_po_clip()
         self._invalidate_pd_clip()
@@ -3448,8 +3510,3 @@ class BasinDialog(QDialog):
             except (RuntimeError, TypeError):
                 pass
         self._parent_connections.clear()
-        try:
-            self.iface.mapCanvas().destinationCrsChanged.disconnect(self._preview)
-            self.iface.mapCanvas().extentsChanged.disconnect(self._preview)
-        except (RuntimeError, TypeError):
-            pass

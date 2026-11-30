@@ -183,6 +183,8 @@ def _show_restored_basin(plugin, native, saved, kind):
                 lambda owner=native: plugin._start_rational_map_selection(owner))
         plugin._dialogs[native] = results
         registered = True
+        if kind == 'rational':
+            plugin._link_rational_resolution(native, results)
         results.finished.connect(lambda _result, host=native, current=results:
                                  plugin._forget(host, current))
         results.destroyed.connect(lambda *args, host=native, current=results:

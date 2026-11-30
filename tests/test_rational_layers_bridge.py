@@ -11,15 +11,15 @@ import numpy as np
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from qgis.PyQt import sip, uic
 from qgis.PyQt.QtCore import QEvent, QObject, QRect, QSize, Qt, pyqtSignal
-from qgis.PyQt.QtGui import QFont, QFontDatabase, QIcon, QPixmap
+from qgis.PyQt.QtGui import QColor, QFont, QFontDatabase, QIcon, QPixmap
 from qgis.PyQt.QtTest import QTest
 from qgis.PyQt.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QPushButton,
     QVBoxLayout, QWidget,
 )
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsGeometry,
-                       QgsPointXY, QgsProject, QgsVectorLayer)
-from qgis.gui import QgsMapCanvas, QgsMapToolEmitPoint
+                       QgsPointXY, QgsProject, QgsVectorLayer, QgsWkbTypes)
+from qgis.gui import QgsMapCanvas, QgsMapToolEmitPoint, QgsRubberBand
 
 from caumax_consulta.rational_layers_bridge import BASIN_BUTTON_NAME, BUTTON_NAME, FREQUENCY_BUTTON_NAME, PANEL_NAME, RationalLayersBridge
 
@@ -248,6 +248,121 @@ class RationalLayersBridgeTests(unittest.TestCase):
         binding.button.click()
         self.load_improved.assert_not_called()
         self.assertIs(binding.layers_dialog, first)
+
+    def native_outline(self, visible=True):
+        outline = QgsRubberBand(self.canvas, QgsWkbTypes.PolygonGeometry)
+        outline.setColor(QColor(255, 0, 0))
+        outline.setWidth(6)
+        outline.setToGeometry(QgsGeometry.fromWkt(
+            'POLYGON ((342000 4709000,342500 4709000,342500 4709500,'
+            '342000 4709500,342000 4709000))'), None)
+        outline.setVisible(visible)
+        self.dialog.rubberBand = outline
+        return outline
+
+    def test_active_resolution_hides_coarse_native_overlay_without_changing_saved_layers(self):
+        binding = self.attach()
+        original = self.native_outline()
+        original_geometry = bytes(original.asGeometry().asWkb())
+        native_calculator = self.dialog.basinCalc
+        project = QgsProject.instance()
+        root = project.layerTreeRoot()
+        group = root.addGroup('Saved 500 m basin')
+        layer = QgsVectorLayer('Polygon?crs=EPSG:25830', 'Saved boundary', 'memory')
+        project.addMapLayer(layer, False)
+        group.addLayer(layer)
+        group.setItemVisibilityChecked(False)
+        self.addCleanup(root.removeChildNode, group)
+        self.addCleanup(project.removeMapLayer, layer.id())
+        layer_ids = set(project.mapLayers())
+        tree = root.dump()
+        # A native canvas overlay is independent of a disabled 500 m group.
+        self.assertTrue(original.isVisible())
+        for key, visible in (('500', True), ('25', False), ('5', False), ('500', True)):
+            with self.subTest(resolution=key):
+                self.bridge.set_active_basin_resolution(self.dialog, key)
+                self.assertEqual(original.isVisible(), visible)
+                self.assertIs(self.dialog.rubberBand, original)
+                self.assertEqual(bytes(original.asGeometry().asWkb()), original_geometry)
+                self.assertIs(self.dialog.basinCalc, native_calculator)
+                self.assertEqual(set(project.mapLayers()), layer_ids)
+                self.assertEqual(root.dump(), tree)
+        self.assertIsNone(binding.hidden_native_outline)
+
+    def test_native_outline_preserves_initial_hidden_state_and_restores_on_bridge_stop(self):
+        for initially_visible in (False, True):
+            with self.subTest(initially_visible=initially_visible):
+                binding = self.attach()
+                original = self.native_outline(initially_visible)
+                self.bridge.set_active_basin_resolution(self.dialog, '25')
+                self.bridge.set_active_basin_resolution(self.dialog, '5')
+                self.assertFalse(original.isVisible())
+                self.assertEqual(binding.native_outline_visibility, initially_visible)
+                self.bridge.stop()
+                self.assertEqual(original.isVisible(), initially_visible)
+                sip.delete(original)
+                self.dialog.rubberBand = None
+
+    def test_native_host_links_detailed_dialog_resolution_without_opening_d8_panel(self):
+        from caumax_consulta.native_plugin import NativeCaumaxPlugin
+
+        class DetailedBasin(QDialog):
+            active_resolution_changed = pyqtSignal(str)
+
+        binding = self.attach()
+        original = self.native_outline()
+        plugin = NativeCaumaxPlugin.__new__(NativeCaumaxPlugin)
+        QObject.__init__(plugin)
+        plugin._enabled = True
+        plugin.iface = self.iface
+        plugin._dialogs = {}
+        plugin._updates = SimpleNamespace(check=Mock())
+        plugin._rational_layers = self.bridge
+        child = DetailedBasin(self.dialog)
+        child._active_resolution_key = '500'  # The controller has not initialized yet.
+        child.analysis = SimpleNamespace(cell_width=25., cell_height=25.)
+        with patch('caumax_consulta.native_plugin.BasinDialog', return_value=child):
+            plugin._open_basin(self.dialog, SimpleNamespace(source_kind='rational'))
+        self.assertFalse(original.isVisible())
+        self.assertIsNone(binding.panel)
+        for key, visible in (('500', False), ('25', False), ('5', False), ('500', False)):
+            child._active_resolution_key = key
+            child.analysis = SimpleNamespace(cell_width=float(key), cell_height=float(key))
+            child.active_resolution_changed.emit(key)
+            self.assertEqual(original.isVisible(), visible)
+        child.close()
+        sip.delete(child)
+
+    def test_native_resolution_link_waits_for_analysis_before_hiding_outline(self):
+        from caumax_consulta.native_plugin import NativeCaumaxPlugin
+
+        class DetailedBasin(QDialog):
+            active_resolution_changed = pyqtSignal(str)
+
+        self.attach()
+        original = self.native_outline()
+        plugin = NativeCaumaxPlugin.__new__(NativeCaumaxPlugin)
+        QObject.__init__(plugin)
+        plugin._rational_layers = self.bridge
+        child = DetailedBasin(self.dialog)
+        child._active_resolution_key = '25'
+        child.analysis = None
+        plugin._link_rational_resolution(self.dialog, child)
+        self.assertTrue(original.isVisible())
+        child.active_resolution_changed.emit('25')
+        self.assertFalse(original.isVisible())
+        sip.delete(child)
+
+    def test_d8_panel_notifies_after_synchronizing_the_same_native_outline(self):
+        binding = self.attach()
+        original = self.native_outline()
+        received = []
+        self.bridge.on_basin_refined = lambda native, key, analysis, query: received.append(
+            (native, key, original.isVisible()))
+        for key in ('25', '5', '500'):
+            self.bridge._notify_basin_refined(binding, key, object(), object())
+        self.assertEqual(received, [(self.dialog, '25', False),
+                                    (self.dialog, '5', False), (self.dialog, '500', True)])
 
     def test_red_clean_button_is_last_at_right_and_uses_shared_cleanup(self):
         binding = self.attach()
