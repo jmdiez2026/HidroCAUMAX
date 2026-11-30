@@ -24,6 +24,11 @@ def display_flow(value):
     return format_decimal(value, '.2f')
 
 
+def period_flow_label(period, flow):
+    """Label an actual rational-method quantile as Tn; Q with Spanish decimals."""
+    return f'T{display(period)}; {display_flow(flow)}'
+
+
 def integer_ticks(low, high, count=9):
     step = max(1, math.ceil((high - low) / max(5, count - 1)))
     step = min(step, max(1, math.floor((high - low) / 6)))
@@ -161,7 +166,7 @@ class FrequencyPlot(QWidget):
                 pos = self.coordinate(point.period, point.flow)
                 if not rect.adjusted(-.5, -.5, .5, .5).contains(pos):
                     continue
-                text = f'{display(point.period)}; {display_flow(point.flow)}'
+                text = period_flow_label(point.period, point.flow)
                 width = metrics.horizontalAdvance(text) + 8
                 height = metrics.height() + 4
                 for dx, dy in ((8, -height - 4), (8, 5), (-width - 8, -height - 4),
@@ -307,7 +312,7 @@ class RationalFrequencyDialog(QDialog):
         controls.addStretch()
         layout.addLayout(controls)
         queries = QVBoxLayout()
-        self.period_spin = self._spin(2, 1e6, model.accepted_period)
+        self.period_spin = self._spin(2, 1e6, model.accepted_period, decimals=0)
         self.flow_spin = self._spin(0, max(1e6, model.accepted_flow * 100), model.accepted_flow)
         self.flow_spin.setDecimals(2)
         self.forward_result, self.inverse_result = QLabel(self), QLabel(self)
@@ -356,14 +361,18 @@ class RationalFrequencyDialog(QDialog):
         layout.activate()
         splitter.setSizes([250, 422])
 
-    def _spin(self, low, high, value):
+    def _spin(self, low, high, value, *, decimals=2):
         spin = QDoubleSpinBox(self)
         spin.setLocale(self.locale())
-        spin.setDecimals(2)
+        # Editable return periods are whole years. The Q-value widget retains
+        # two decimals; the underlying native calculation is left unchanged.
+        spin.setDecimals(decimals)
         spin.setRange(low, high)
+        spin.setSingleStep(1)
         spin.setValue(value)
         spin.setKeyboardTracking(True)
-        spin.setFixedWidth(spin.fontMetrics().horizontalAdvance('1000000,00') + 28)
+        sample = '1000000' if decimals == 0 else '1000000,00'
+        spin.setFixedWidth(spin.fontMetrics().horizontalAdvance(sample) + 28)
         return spin
 
     def _query_box(self, title, caption, spin, result, extra=None):

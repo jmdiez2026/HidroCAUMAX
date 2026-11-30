@@ -17,7 +17,7 @@ from caumax_consulta.rational_frequency import (
     PERIODS, FrequencyPoint, RationalFrequency, capture_frequency,
 )
 from caumax_consulta.rational_frequency_dialog import (
-    RationalFrequencyBridge, RationalFrequencyDialog, integer_ticks,
+    RationalFrequencyBridge, RationalFrequencyDialog, integer_ticks, period_flow_label,
 )
 from caumax_consulta.rational_inputs import RationalInputsBridge
 
@@ -34,6 +34,11 @@ def model(flows=(1.5, 3.1, 4.7, 7.2, 12.5, 20.4), custom=None):
 
 
 class ModelTests(unittest.TestCase):
+    def test_chart_labels_prepend_T_and_keep_two_flow_decimals(self):
+        self.assertEqual(period_flow_label(2, 2.84), 'T2; 2,84')
+        self.assertEqual(period_flow_label(100, 9.63), 'T100; 9,63')
+        self.assertEqual(period_flow_label(12.5, 2.84), 'T12,5; 2,84')
+
     def test_exact_anchors_and_log_interpolation_round_trip(self):
         curve = model(custom=(60., 10.25))
         for p, q in curve.known:
@@ -115,7 +120,7 @@ class DialogTests(unittest.TestCase):
         self.assertEqual(d.table.rowCount(), 7)
         self.assertEqual(d.table.columnCount(), 2)
         self.assertFalse(any('Estimar' in button.text() for button in d.findChildren(QPushButton)))
-        self.assertEqual(d.period_spin.decimals(), 2)
+        self.assertEqual(d.period_spin.decimals(), 0)
         self.assertEqual([d.table.horizontalHeaderItem(i).text() for i in range(2)],
                          ['Periodo de\nretorno T (años)', 'Caudal punta\n(m³/s)'])
         self.assertEqual(d.table.item(self.row(60), 1).text(), '10,25')
@@ -136,6 +141,20 @@ class DialogTests(unittest.TestCase):
         self.assertTrue(all(isinstance(value, int) for value in xticks + yticks))
         self.assertFalse(d.grab().isNull())
 
+    def test_period_spinner_displays_integer_years_with_unit_steps(self):
+        spin = self.dialog.period_spin
+        self.assertEqual(spin.decimals(), 0)
+        self.assertEqual(spin.singleStep(), 1)
+        spin.setValue(97)
+        self.assertEqual(spin.text(), '97')
+        spin.stepUp()
+        self.assertEqual(spin.text(), '98')
+        spin.stepDown()
+        self.assertEqual(spin.text(), '97')
+        self.assertEqual(self.dialog.flow_spin.decimals(), 2)
+        # Native model values are not rounded or rewritten by this UI control.
+        self.assertEqual(self.dialog.model.accepted_period, 60.)
+
     def test_actual_mouse_clicks_link_table_and_plot_selection(self):
         d = self.dialog
         index = d.table.model().index(self.row(10), 1)
@@ -151,14 +170,14 @@ class DialogTests(unittest.TestCase):
     def test_forward_inverse_add_points_without_changing_anchors_or_duplicates(self):
         d = self.dialog
         initial = d.model.known
-        d.period_spin.setValue(37.5)
+        d.period_spin.setValue(37)
         QTest.qWait(300)
         self.assertEqual(d.table.rowCount(), 8)
-        expected = d.model.flow_at(37.5)
-        self.assertAlmostEqual(d.rows[37.5].flow, expected)
-        self.assertEqual(d.table.item(self.row(37.5), 1).text(), f'{expected:.2f}'.replace('.', ','))
+        expected = d.model.flow_at(37)
+        self.assertAlmostEqual(d.rows[37.].flow, expected)
+        self.assertEqual(d.table.item(self.row(37), 1).text(), f'{expected:.2f}'.replace('.', ','))
         self.assertEqual(d.flow_spin.decimals(), 2)
-        self.assertEqual(d.plot.selected_period, 37.5)
+        self.assertEqual(d.plot.selected_period, 37)
         d.period_spin.editingFinished.emit()
         self.assertEqual(d.table.rowCount(), 8)
         d.flow_spin.setValue(6.2)
@@ -331,7 +350,7 @@ class NativeFormulaTests(unittest.TestCase):
             intensity, runoff = d.factorsFromRainfall(d.basinCalc.rain[period] * .92,
                                                      42.15 * .70 * self.corrections[period], 3.28)
             self.assertAlmostEqual(curve.flow_at(period), d.getFlow(runoff, intensity))
-        dialog.period_spin.setValue(62.5)
+        dialog.period_spin.setValue(62)
         dialog.estimate_forward()
         dialog.flow_spin.setValue(5.)
         dialog.estimate_inverse()
