@@ -120,6 +120,21 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         finally:
             widget.close()
 
+    def test_independent_ramp_menus_keep_keys_and_do_not_change_results(self):
+        self.widget.restore(saved_state())
+        before = self.widget.snapshot()
+        menus = []
+        for button, signal in ((self.widget.po_ramp_button, self.widget.po_ramp_requested),
+                               (self.widget.pd_ramp_button, self.widget.pd_ramp_requested)):
+            actions = button.menu().actions()
+            menus.append([action.text() for action in actions])
+            self.assertEqual(len(actions), 7)
+            spy = QSignalSpy(signal)
+            actions[3].trigger()
+            self.assertEqual(list(spy[0]), ['terrain'])
+        self.assertNotEqual(menus[0], menus[1])
+        self.assertEqual(self.widget.snapshot(), before)
+
     def test_no_calculation_buttons_and_busy_preserves_automatic_means(self):
         """The presentational widget has no manual trigger and no raster I/O."""
         self.widget.restore(saved_state())

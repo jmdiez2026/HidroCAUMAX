@@ -251,7 +251,7 @@ class _CurveCanvas(QWidget):
             painter.drawEllipse(point, 5, 5)
             z = self.owner.analysis.diagnostics['hypsometric_curve']['elevation_m'][i]
             area = data['x'][i]
-            label = (f'Altitud: {z:.2f} m · Área: {area:.3f}'
+            label = (f'Altitud: {z:.2f} m · Área: {area:.3f}'.replace('.', ',')
                      + (' (a/A)' if data['dimensionless'] else ' km²'))
             metrics = painter.fontMetrics()
             width = min(chart.width() - 8, metrics.horizontalAdvance(label) + 18)
@@ -409,7 +409,7 @@ class HypsometricWidget(QWidget):
         elevation = float(self.analysis.diagnostics['hypsometric_curve']['elevation_m'][i])
         area = (f'{data["x"][i]:.3f} (a/A)' if data['dimensionless']
                 else f'{data["x"][i]:.3f} km²')
-        return f'Altitud: {elevation:.2f} m · Área acumulada: {area}.'
+        return (f'Altitud: {elevation:.2f} m · Área acumulada: {area}'.replace('.', ',') + '.')
 
     def select_quantile(self, index):
         data = self.plot_data()
@@ -467,7 +467,7 @@ class HypsometricWidget(QWidget):
             qlayer.setRenderer(QgsPalettedRasterRenderer(
                 qlayer.dataProvider(), 1, [
                     QgsPalettedRasterRenderer.Class(
-                        1, QColor('#704321'), 'Celdas marrones bajo la altitud seleccionada')]))
+                        1, QColor('#8B6B42'), 'Celdas marrones bajo la altitud seleccionada')]))
             qlayer.renderer().setOpacity(1.0 - self.opacity_slider.value() / 100.0)
             qlayer.setCustomProperty('HidroCAUMAX/hypsometry_selection_owner', 'true')
             QgsProject.instance().addMapLayer(qlayer)

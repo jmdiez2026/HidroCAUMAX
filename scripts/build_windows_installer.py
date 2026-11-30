@@ -27,7 +27,7 @@ PLUGIN_ID = 'caumax_consulta'
 PROOF_NAME = 'HidroCAUMAX_payload_manifest.json'
 VERSION_RE = re.compile(r'(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)\Z')
 BUILD_SOURCES = ('scripts/build_windows_installer.py', 'packaging/windows/installer.nsi',
-                 'packaging/windows/hidrocaumax.ico')
+                 'packaging/windows/hidrocaumax.ico', 'packaging/windows/hidrocaumax-wizard.bmp')
 PROFILE_ROOT = r'%APPDATA%\QGIS\QGIS3\profiles'
 
 
@@ -230,7 +230,7 @@ def verify_installer(exe_path, installer_manifest, zip_path, release_manifest, *
             raise ValueError('Installer manifest mismatch: ' + key)
     sources = manifest.get('build_sources')
     if not isinstance(sources, dict) or set(sources) != set(BUILD_SOURCES):
-        raise ValueError('Installer build_sources must identify the builder, template and icon.')
+        raise ValueError('Installer build_sources must identify the builder, template and branding assets.')
     for name, digest in sources.items():
         _safe_relative(name)
         path = root / name
@@ -307,6 +307,7 @@ def build(zip_path, release_manifest, output_dir, *, icon=None, makensis=None, e
         staging_exe = work / target.name
         defines = {'PAYLOAD_INCLUDE': include, 'HCAU_VERSION': release['version'],
             'HCAU_OUTPUT': staging_exe, 'HCAU_ICON': icon.resolve(), 'HCAU_PROOF': proof,
+            'HCAU_WIZARD_BITMAP': (root / 'packaging/windows/hidrocaumax-wizard.bmp').resolve(),
             'HCAU_PAYLOAD_SHA256': release['sha256'], 'HCAU_QGIS_MIN': '3.34', 'HCAU_QGIS_MAX': '3.99',
             'HCAU_ESTIMATED_KB': math.ceil(sum(path.stat().st_size for path in payload.rglob('*') if path.is_file()) / 1024)}
         script = work / 'build.nsi'

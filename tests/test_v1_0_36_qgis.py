@@ -67,7 +67,8 @@ class PoGradualRampTests(unittest.TestCase):
         self.assertEqual(dataset.GetRasterBand(1).ReadAsArray()[0, 0], 1.)
         dataset = None
 
-    def test_other_po_palettes_are_equally_smooth_and_pd_remains_unchanged(self):
+    def test_other_po_palettes_and_pd_are_continuous_with_distinct_colors(self):
+        original = self.source.read_bytes()
         for key in ('contrast', 'contrast_max', 'terrain'):
             with self.subTest(key=key):
                 self.assertEqual(po_style.apply_po_style(self.layer, key), key)
@@ -76,7 +77,28 @@ class PoGradualRampTests(unittest.TestCase):
                 self.assertTrue(ramp.legendSettings().useContinuousLegend())
         self.assertEqual(po_style.apply_pd_style(self.layer), 'contrast')
         rainfall_ramp = self.layer.renderer().shader().rasterShaderFunction()
-        self.assertEqual(rainfall_ramp.classificationMode(), QgsColorRampShader.Quantile)
+        self.assertEqual(rainfall_ramp.classificationMode(), QgsColorRampShader.Continuous)
+        items = rainfall_ramp.colorRampItemList()
+        self.assertEqual((items[0].value, items[-1].value), (1., 150.))
+        self.assertAlmostEqual(items[64].value, 75.5)
+        self.assertEqual(items[0].color.name(), '#f2f8fb')
+        self.assertEqual(items[-1].color.name(), '#286386')
+        self.assertEqual(self.source.read_bytes(), original)
+
+    def test_ramp_change_preserves_user_opacity_and_source(self):
+        original = self.source.read_bytes()
+        for kind, apply, initial in (('po', po_style.apply_po_style, .84),
+                                     ('pd', po_style.apply_pd_style, .90)):
+            with self.subTest(kind=kind):
+                layer = QgsRasterLayer(str(self.source), kind, 'gdal')
+                apply(layer)
+                self.assertAlmostEqual(layer.renderer().opacity(), initial)
+                layer.renderer().setOpacity(.43)
+                for key, _ in po_style.ramp_labels(kind):
+                    apply(layer, key)
+                    self.assertAlmostEqual(layer.renderer().opacity(), .43)
+                    self.assertEqual(layer.customProperty('HidroCAUMAX/ramp_key'), key)
+        self.assertEqual(self.source.read_bytes(), original)
 
 
 if __name__ == '__main__':

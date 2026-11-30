@@ -519,8 +519,7 @@ def _saved_hydrology_clips_report_html(state):
     items, previews = [], []
     from .po_clip import inspect_clipped_raster
     from .raster_report_preview import render_clip_map
-    from .po_style import ramp_labels
-    ramp_names = dict(ramp_labels())
+    from .po_style import ramp_labels, RAMP_DEFAULTS
     for kind, title in (
             ('po', 'Umbral de escorrentía P₀'),
             ('pd', 'Precipitación máxima Pd-T CEDEX')):
@@ -531,12 +530,13 @@ def _saved_hydrology_clips_report_html(state):
         items.append('<tr><td>' + _text(title + period) + '</td>'
                      '<td>' + _text(record['source_path']) + '</td>'
                      '<td>' + _text(record['path']) + '</td></tr>')
-        key = str(ramps.get(kind) or ('original' if kind == 'po' else 'contrast'))
+        key = str(ramps.get(kind) or RAMP_DEFAULTS[kind])
+        ramp_names = dict(ramp_labels(kind))
         try:
             validated = inspect_clipped_raster(
                 record['path'], kind, record['source_path'],
                 fingerprint=record['basin_fingerprint'])
-            preview = render_clip_map(validated, key=key)
+            preview = render_clip_map(validated, key=key, kind=kind)
             if not bytes(preview['png']).startswith(b'\x89PNG\r\n\x1a\n'):
                 raise ValueError('No se pudo dibujar la vista cartográfica.')
             if QImage.fromData(preview['png'], 'PNG').isNull():
@@ -553,7 +553,8 @@ def _saved_hydrology_clips_report_html(state):
                 ' mm. <b>Rango de visualización:</b> ' +
                 _text(_number(preview['display_min'], 2)) + ' a ' +
                 _text(_number(preview['display_max'], 2)) +
-                ' mm (percentiles 2-98, solo contraste gráfico). <b>Malla:</b> ' +
+                ' mm (' + ('percentiles 2-98' if kind == 'po' else 'rango real') +
+                ', solo contraste gráfico). <b>Malla:</b> ' +
                 str(preview['width']) + ' × ' + str(preview['height']) +
                 ' celdas. <b>CRS:</b> ' + _text(_crs_text(crs)) +
                 '. <b>Fracción de muestra válida:</b> ' +

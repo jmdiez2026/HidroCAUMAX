@@ -80,7 +80,7 @@ class AltitudeMapSelectionTests(unittest.TestCase):
         widget._selection_finished(task, True)
         layer = widget._selection_layer
         self.assertIsNotNone(layer)
-        self.assertEqual(layer.renderer().classes()[0].color.name(), '#704321')
+        self.assertEqual(layer.renderer().classes()[0].color.name(), '#8b6b42')
         widget.opacity_slider.setValue(0)
         self.assertAlmostEqual(layer.renderer().opacity(), 1.0)
         self.assertEqual(widget.selection_state()['opacity'], 100)
@@ -113,10 +113,10 @@ class AltitudeMapSelectionTests(unittest.TestCase):
         self.assertIsNotNone(widget._selected_index)
         selected=widget._selected_index
         elevation=sample.diagnostics['hypsometric_curve']['elevation_m'][selected]
-        self.assertIn(f'{elevation:.2f} m', widget.selection_label.text())
+        self.assertIn(f'{elevation:.2f} m'.replace('.', ','), widget.selection_label.text())
         widget.set_dimensionless(True)
         self.assertEqual(widget._selected_index,selected)
-        self.assertIn(f'{elevation:.2f} m', widget.selection_label.text())
+        self.assertIn(f'{elevation:.2f} m'.replace('.', ','), widget.selection_label.text())
         self.assertEqual(widget.plot_data()['y_label'],'Altitud relativa (h−Hmín)/ΔH')
 
 

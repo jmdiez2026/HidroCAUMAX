@@ -156,8 +156,9 @@ def _show_restored_basin(plugin, native, saved, kind):
     """Restore a native-owned consultation as the current basin of that dialog.
 
     Registering in _dialogs rather than _saved_dialogs means a subsequent native
-    calculation can replace this same result, and 'Nueva selección' works for
-    recovered SNCZI projects. Both paths use the normal plugin lifecycle.
+    calculation can replace this same result, and 'Nueva selección' uses the
+    corresponding native picker for recovered projects. Both paths use the
+    normal plugin lifecycle.
     """
     # Comprobar antes de construir BasinDialog: su constructor puede añadir
     # capas y visualizaciones al proyecto QGIS. Una reapertura duplicada no
@@ -177,6 +178,9 @@ def _show_restored_basin(plugin, native, saved, kind):
             results.set_new_selection_handler(
                 lambda owner=native: bridge.start_auto_reselection(owner),
                 lambda owner=native: bridge.auto_reselection_pending(owner))
+        elif kind == 'rational' and hasattr(results, 'set_new_selection_handler'):
+            results.set_new_selection_handler(
+                lambda owner=native: plugin._start_rational_map_selection(owner))
         plugin._dialogs[native] = results
         registered = True
         results.finished.connect(lambda _result, host=native, current=results:

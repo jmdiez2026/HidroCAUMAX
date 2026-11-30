@@ -54,8 +54,8 @@ class NewQgisFunctions(unittest.TestCase):
             with self.subTest(kind=kind):
                 file = self.raster(kind)
                 original = hashlib.sha256(file.read_bytes()).hexdigest()
-                first = preview.render_clip_map(file, key='contrast')
-                second = preview.render_clip_map(file, key='terrain')
+                first = preview.render_clip_map(file, key='contrast', kind=kind)
+                second = preview.render_clip_map(file, key='terrain', kind=kind)
                 self.assertEqual(hashlib.sha256(file.read_bytes()).hexdigest(), original)
                 self.assertTrue(first['png'].startswith(b'\x89PNG\r\n\x1a\n'))
                 self.assertFalse(QImage.fromData(first['png'], 'PNG').isNull())
@@ -63,6 +63,11 @@ class NewQgisFunctions(unittest.TestCase):
                 self.assertAlmostEqual(first['fraction_valid'], 9 / 12)
                 self.assertEqual((first['min'], first['max']), (21., 60.))
                 self.assertEqual((first['width'], first['height']), (4, 3))
+                if kind == 'pd':
+                    self.assertEqual((first['display_min'], first['display_max']), (21., 60.))
+                else:
+                    self.assertGreater(first['display_min'], 21.)
+                    self.assertLess(first['display_max'], 60.)
 
     def test_report_contains_the_verified_raster_map_and_actual_values(self):
         file = self.raster('po')
@@ -76,6 +81,18 @@ class NewQgisFunctions(unittest.TestCase):
         self.assertIn('60', html)
         self.assertIn('EPSG:25830', html)
         self.assertIn('GeoTIFF', html)
+
+    def test_rainfall_report_uses_its_own_palette_and_real_range(self):
+        file = self.raster('pd')
+        state = {'hydrology_clips': {'pd': {
+            'path': str(file), 'source_path': f'{self.root}/pd_source.tif',
+            'period': 100, 'basin_fingerprint': 'f'*64}},
+            'clip_report_ramps': {'pd': 'contrast'}}
+        html = reports._saved_hydrology_clips_report_html(state)
+        self.assertIn('data:image/png;base64,', html)
+        self.assertIn('Azules de lluvia', html)
+        self.assertIn('rango real', html)
+        self.assertNotIn('percentiles 2-98', html)
 
     def test_no_crop_report_does_not_invent_maps(self):
         html = reports._saved_hydrology_clips_report_html({})

@@ -204,6 +204,32 @@ class RationalLayersBridge(QObject):
         dem, directions = _layer_paths(binding.dialog)
         return RationalTerrainQuery(x, y, crs, dem, directions)
 
+    def start_map_selection(self, native_dialog):
+        """Activate CAUMAX's existing picker without changing the current query.
+
+        Rational CAUMAX updates its coordinates after the map click; its normal
+        parameter calculation and basin-opening actions remain the next steps.
+        Starting the picker does not invalidate results or alter map layers.
+        """
+        binding = self._bindings.get(id(native_dialog))
+        if not self._running or binding is None or binding.calculating:
+            return False
+        selector = getattr(native_dialog, 'btnGetPoint', None)
+        tool = getattr(native_dialog, 'tool', None)
+        if (selector is None or not callable(getattr(selector, 'click', None))
+                or not callable(getattr(selector, 'isEnabled', None))
+                or tool is None or not hasattr(tool, 'canvasClicked')):
+            return False
+        try:
+            if not selector.isEnabled():
+                return False
+            canvas = self.iface.mapCanvas()
+            if canvas.mapTool() is not tool:
+                selector.click()
+            return canvas.mapTool() is tool
+        except (AttributeError, RuntimeError, TypeError):
+            return False
+
     def _coordinates_changed(self, binding):
         binding.exact_point = binding.exact_fields = None
         binding.input_crs = self._native_crs()

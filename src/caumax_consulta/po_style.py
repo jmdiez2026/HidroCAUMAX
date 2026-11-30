@@ -1,8 +1,9 @@
-"""Auto-adjusted, visually smooth color ramps for clipped P₀ and Pd rasters.
+"""Physically legible color ramps for clipped P₀ and Pd-T rasters.
 
-Only the renderer is changed. Source pixels, NoData, CRS and numerical
-statistics remain untouched. P₀ is stretched between local valid-data
-percentiles 2 and 98; true minimum and maximum are stored separately.
+Only cartographic styling changes. Source pixels, NoData, CRS and numerical
+statistics are never modified. P₀ uses local P₂-P₉₈ contrast, with true
+extrema recorded; Pd-T is linear in measured millimetres, not quantile-colored.
+Old ramp keys remain supported and retain their distinct meanings per kind.
 """
 import math
 
@@ -12,37 +13,72 @@ from qgis.core import (QgsGradientColorRamp, QgsGradientStop, QgsColorRampShader
                        QgsRasterShader, QgsSingleBandPseudoColorRenderer)
 
 
-# Stable keys are used in each QGIS layer's metadata; do not reorder silently.
-RAMP_OPTIONS = (
-    ('original', 'Gradual automático · Rojo–amarillo–verde',
-     ('#d7191c', '#fdae61', '#ffffbf', '#a6d96a', '#1a9641')),
-    ('contrast', 'Contraste fuerte · Azul–amarillo–rojo',
-     ('#173EAB', '#00BDD5', '#FFF45F', '#F77B24', '#A80824')),
-    ('contrast_max', 'Contraste máximo · Violeta–cian–rojo',
-     ('#311078', '#1569F0', '#24E5C5', '#F6EA3D', '#F21724')),
-    ('terrain', 'Realista terreno · Vegetación y relieve',
-     ('#17573D', '#65A764', '#CEDA97', '#D6AF73', '#69462E')),
-    ('terrain_warm', 'Realista cálido · Ocres y tierras',
-     ('#305A39', '#9BA453', '#EBD88A', '#CE8B4F', '#883B23')),
-    ('blue_red', 'Azul–rojo · Divergente',
-     ('#224AB2', '#67CCEB', '#F8F9F6', '#F2A75B', '#B91236')),
-    ('green_yellow_red', 'Verde–amarillo–rojo · Alto contraste',
-     ('#006333', '#4EBB52', '#F5F263', '#E57931', '#B0122F')),
+# Stable IDs are retained for existing QGIS projects and saved applications.
+# P₀ and Pd-T use different, restrained cartographic palettes; both run low→high.
+# Low P₀ is a SMALLER threshold for runoff, not a smaller precipitation event.
+# The colors communicate measured millimetres, not hazard categories.
+PO_RAMP_OPTIONS = (
+    ('original', 'Hidrológica sobria · arena → salvia → turquesa',
+     ('#F4EDDD', '#DDD2B7', '#B4C0AC', '#83A69E', '#457683')),
+    ('contrast', 'Umbral claro · marfil → azul petróleo',
+     ('#F7F1E3', '#D6DFD2', '#A4C5B9', '#639EA0', '#285F75')),
+    ('contrast_max', 'Contraste cartográfico · crema → añil',
+     ('#F7F3E6', '#CFDED6', '#9BC5C5', '#6190A9', '#2D5476')),
+    ('terrain', 'Terreno natural · arena → olivar',
+     ('#F2E8D3', '#D9C6A0', '#B5B18F', '#8A9B79', '#526C55')),
+    ('terrain_warm', 'Suelos cálidos · crema → arcilla',
+     ('#F7EDDE', '#E6D3B7', '#CCAC86', '#AE805E', '#79563E')),
+    ('blue_red', 'Contraste frío–cálido · azul gris → teja',
+     ('#E9F0EE', '#D2DDD4', '#C4C8B4', '#B29C7F', '#915E51')),
+    ('green_yellow_red', 'Vegetación y suelo · salvia → cobre',
+     ('#E4EBDD', '#BECDAE', '#B6B28A', '#C19768', '#8B6049')),
 )
 
-PO_GRADUAL_STOPS = 129
-PO_PERCENTILES = (0.02, 0.98)
+PD_RAMP_OPTIONS = (
+    ('original', 'Lluvia atlántica · niebla → azul oceánico',
+     ('#F2F7F9', '#D7E8ED', '#ACCFDC', '#75A9C0', '#376D8E')),
+    ('contrast', 'Azules de lluvia · celeste → azul profundo',
+     ('#F2F8FB', '#CCE5F0', '#95C6DD', '#549AB9', '#286386')),
+    ('contrast_max', 'Precipitación intensa · hielo → añil',
+     ('#F2F7F8', '#BCDBE7', '#7CB9D0', '#497DAA', '#344E84')),
+    ('terrain', 'Montaña húmeda · niebla → verde petróleo',
+     ('#F0F3EE', '#CFDED8', '#A1C2B9', '#689E9C', '#326D72')),
+    ('terrain_warm', 'Lluvia y relieve · marfil → pizarra',
+     ('#F6F0DF', '#D9DFDA', '#A9C1C4', '#718FA1', '#455E79')),
+    ('blue_red', 'Intensidad cálida · crema → terracota',
+     ('#F7F0E3', '#E8D8C6', '#D6B8AA', '#B88A81', '#895A61')),
+    ('green_yellow_red', 'Tormenta suave · salvia → teja',
+     ('#EDF0E3', '#D0D9C6', '#AEC4B7', '#B0A183', '#936A64')),
+)
+
+# Backward-compatible public constant for callers that only knew P₀.
+RAMP_OPTIONS = PO_RAMP_OPTIONS
+RAMP_DEFAULTS = {'po': 'original', 'pd': 'contrast'}
+RAMP_OPACITY = {'po': 0.84, 'pd': 0.90}
 
 
-def ramp_labels():
-    return tuple((key, caption) for key, caption, _ in RAMP_OPTIONS)
+def _options(kind):
+    if kind == 'po':
+        return PO_RAMP_OPTIONS
+    if kind == 'pd':
+        return PD_RAMP_OPTIONS
+    raise ValueError('Tipo de capa hidrológica no reconocido: ' + str(kind))
 
 
-def _palette(key):
-    for code, _, colors in RAMP_OPTIONS:
+def ramp_labels(kind='po'):
+    """Independent menu labels while preserving the original seven stable IDs."""
+    return tuple((key, caption) for key, caption, _ in _options(kind))
+
+
+def _palette(key, kind='po'):
+    for code, _, colors in _options(kind):
         if code == key:
             return colors
     raise ValueError('Rampa de colores no reconocida: ' + str(key))
+
+
+PO_GRADUAL_STOPS = 129
+PO_PERCENTILES = (0.02, 0.98)
 
 
 def _auto_po_bounds(provider, extent, low, high):
@@ -92,7 +128,7 @@ def apply_raster_style(layer, *, key='original', kind='po'):
     """Apply a cartographic style only, preserving original raster pixels."""
     if kind not in ('po', 'pd'):
         raise ValueError('Solo se admite simbología P₀ o Pd.')
-    palette = _palette(key)
+    palette = _palette(key, kind)
     provider = layer.dataProvider()
     stats = provider.bandStatistics(
         1, QgsRasterBandStats.Min | QgsRasterBandStats.Max, layer.extent(), 0)
@@ -101,57 +137,53 @@ def apply_raster_style(layer, *, key='original', kind='po'):
             and true_low <= true_high):
         raise ValueError('La capa no tiene estadísticas válidas para colorear.')
 
-    low, high = ( _auto_po_bounds(provider, layer.extent(), true_low, true_high)
-                  if kind == 'po' else (true_low, true_high))
+    low, high = (_auto_po_bounds(provider, layer.extent(), true_low, true_high)
+                 if kind == 'po' else (true_low, true_high))
     maximum = high if high > low else low + max(0.001, abs(low) * 1e-6)
     ramp = _gradient(palette)
-    if kind == 'po':
-        shader_colors = QgsColorRampShader(low, maximum, ramp,
-            QgsColorRampShader.Interpolated, QgsColorRampShader.Continuous)
-        shader_colors.setLabelPrecision(2)
-        if low == high:
-            items = [QgsColorRampShader.ColorRampItem(
-                low, QColor(palette[len(palette) // 2]),
-                f'{low:.2f}'.replace('.', ','))]
-        else:
-            items = [
-                QgsColorRampShader.ColorRampItem(
-                    low + (maximum - low) * index / (PO_GRADUAL_STOPS - 1),
-                    ramp.color(index / (PO_GRADUAL_STOPS - 1)),
-                    '' if index not in (0, PO_GRADUAL_STOPS - 1)
-                    else f'{low + (maximum - low) * index / (PO_GRADUAL_STOPS - 1):.2f}'.replace('.', ','))
-                for index in range(PO_GRADUAL_STOPS)]
-        shader_colors.setColorRampItemList(items)
-        legend = QgsColorRampLegendNodeSettings()
-        legend.setUseContinuousLegend(True)
-        legend.setMinimumLabel(f'{low:.2f} mm'.replace('.', ','))
-        legend.setMaximumLabel(f'{maximum:.2f} mm'.replace('.', ','))
-        shader_colors.setLegendSettings(legend)
+    # Both maps are sequential, in millimetres. Quantile-colored Pd-T can
+    # exaggerate weak local gradients and does not match the PDF preview.
+    shader_colors = QgsColorRampShader(low, maximum, ramp,
+        QgsColorRampShader.Interpolated, QgsColorRampShader.Continuous)
+    shader_colors.setLabelPrecision(2)
+    if low == high:
+        # A spatially constant raster never pretends to have five categories.
+        items = [QgsColorRampShader.ColorRampItem(
+            low, QColor(palette[len(palette) // 2]),
+            f'{low:.2f}'.replace('.', ','))]
     else:
-        # Keep the existing Pd quantile visualization unchanged.
-        shader_colors = QgsColorRampShader(low, maximum, ramp,
-            QgsColorRampShader.Interpolated, QgsColorRampShader.Quantile)
-        shader_colors.setLabelPrecision(2)
-        if low == high:
-            shader_colors.setColorRampItemList([
-                QgsColorRampShader.ColorRampItem(
-                    low, QColor(palette[len(palette) // 2]),
-                    f'{low:.2f}'.replace('.', ','))])
-        else:
-            shader_colors.classifyColorRamp(16, 1, layer.extent(), provider)
-            items = shader_colors.colorRampItemList()
-            for item in items:
-                item.label = f'{item.value:.2f}'.replace('.', ',')
-            shader_colors.setColorRampItemList(items)
+        items = [QgsColorRampShader.ColorRampItem(
+            low + (maximum - low) * index / (PO_GRADUAL_STOPS - 1),
+            ramp.color(index / (PO_GRADUAL_STOPS - 1)),
+            '' if index not in (0, PO_GRADUAL_STOPS - 1) else
+            f'{low + (maximum - low) * index / (PO_GRADUAL_STOPS - 1):.2f}'.replace('.', ','))
+            for index in range(PO_GRADUAL_STOPS)]
+    shader_colors.setColorRampItemList(items)
+    legend = QgsColorRampLegendNodeSettings()
+    legend.setUseContinuousLegend(low != high)
+    legend.setMinimumLabel(f'{low:.2f} mm'.replace('.', ','))
+    legend.setMaximumLabel(f'{high:.2f} mm'.replace('.', ','))
+    shader_colors.setLegendSettings(legend)
     shader_colors.setClip(False)
     shader = QgsRasterShader(low, maximum)
     shader.setRasterShaderFunction(shader_colors)
     renderer = QgsSingleBandPseudoColorRenderer(provider, 1, shader)
     renderer.setClassificationMin(low)
     renderer.setClassificationMax(maximum)
+    # Translucency reveals the base terrain; never reset user-adjusted opacity
+    # when only changing the color ramp of an existing HidroCAUMAX layer.
+    previous = layer.renderer()
+    previous_key = layer.customProperty('HidroCAUMAX/ramp_key', '')
+    opacity = RAMP_OPACITY[kind]
+    if previous_key in {code for code, _, _ in _options(kind)}:
+        if previous is not None and callable(getattr(previous, 'opacity', None)):
+            opacity = float(previous.opacity())
+    renderer.setOpacity(opacity)
     layer.setRenderer(renderer)
     layer.setCustomProperty('HidroCAUMAX/ramp_key', key)
     layer.setCustomProperty('HidroCAUMAX/po_style', key if kind == 'po' else '')
+    layer.setCustomProperty('HidroCAUMAX/ramp_kind', kind)
+    layer.setCustomProperty('HidroCAUMAX/ramp_display_range_mm', [low, high])
     if kind == 'po':
         layer.setCustomProperty('HidroCAUMAX/po_display_range_mm', [low, high])
         layer.setCustomProperty('HidroCAUMAX/po_true_range_mm', [true_low, true_high])

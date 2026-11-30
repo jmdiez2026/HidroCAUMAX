@@ -515,9 +515,11 @@ class NativeCaumaxPlugin(QObject):
         # New selection invokes the original native CAUMAX map tool. Never
         # substitute a locally computed flow for CAUMAX's validated result.
         bridge = getattr(self, '_bridge', None)
-        if (getattr(query, 'source_kind', 'caumax_raster') != 'rational'
-                and bridge is not None
+        if (getattr(query, 'source_kind', 'caumax_raster') == 'rational'
                 and hasattr(dialog, 'set_new_selection_handler')):
+            dialog.set_new_selection_handler(
+                lambda native=native_dialog: self._start_rational_map_selection(native))
+        elif bridge is not None and hasattr(dialog, 'set_new_selection_handler'):
             dialog.set_new_selection_handler(
                 lambda native=native_dialog: bridge.start_auto_reselection(native),
                 lambda native=native_dialog: bridge.auto_reselection_pending(native))
@@ -532,6 +534,12 @@ class NativeCaumaxPlugin(QObject):
         dialog.show()
         dialog.raise_()
         dialog.activateWindow()
+
+    def _start_rational_map_selection(self, native_dialog):
+        """Use the same native map picker as the rational calculation window."""
+        if not self._enabled:
+            return False
+        return self._rational_layers.start_map_selection(native_dialog)
 
     def _rational_basin_refined(self, native_dialog, key, analysis, query):
         """Keep an already-open detailed basin window on the panel's MDT."""

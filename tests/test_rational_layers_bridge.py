@@ -17,8 +17,9 @@ from qgis.PyQt.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QPushButton,
     QVBoxLayout, QWidget,
 )
-from qgis.core import QgsApplication, QgsCoordinateReferenceSystem, QgsGeometry, QgsPointXY
-from qgis.gui import QgsMapCanvas
+from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsGeometry,
+                       QgsPointXY, QgsProject, QgsVectorLayer)
+from qgis.gui import QgsMapCanvas, QgsMapToolEmitPoint
 
 from caumax_consulta.rational_layers_bridge import BASIN_BUTTON_NAME, BUTTON_NAME, FREQUENCY_BUTTON_NAME, PANEL_NAME, RationalLayersBridge
 
@@ -146,6 +147,99 @@ class RationalLayersBridgeTests(unittest.TestCase):
             binding.button.click()
             self.app.processEvents()
         return binding
+
+    def native_picker(self):
+        self.dialog.tool = QgsMapToolEmitPoint(self.canvas)
+        self.dialog.tool.canvasClicked.connect(self.dialog.updatePoint)
+        self.dialog.btnGetPoint = QPushButton('Seleccionar en mapa', self.dialog)
+        clicked = Mock(side_effect=lambda checked=False:
+                       self.canvas.setMapTool(self.dialog.tool))
+        self.dialog.btnGetPoint.clicked.connect(clicked)
+        return clicked
+
+    def test_rational_new_selection_uses_native_picker_without_resetting_current_layers(self):
+        from caumax_consulta.native_plugin import NativeCaumaxPlugin
+
+        clicked = self.native_picker()
+        binding = self.attach(expand=True)
+        self.complete_parameters(binding)
+        binding.query_opened = True
+        binding.panel.refresh_context.reset_mock()
+        calculator = self.dialog.basinCalc
+        coordinates = (self.dialog.txtX.text(), self.dialog.txtY.text())
+        generation, stamp = binding.generation, binding.basin_stamp
+        project = QgsProject.instance()
+        reference = QgsVectorLayer('Point?crs=EPSG:25830', 'Reference layer', 'memory')
+        project.addMapLayer(reference)
+        self.addCleanup(lambda layer_id=reference.id(): project.removeMapLayer(layer_id))
+        before_layers = set(project.mapLayers())
+        before_tree = project.layerTreeRoot().dump()
+        plugin = NativeCaumaxPlugin.__new__(NativeCaumaxPlugin)
+        QObject.__init__(plugin)
+        plugin._enabled = True
+        plugin.iface = self.iface
+        plugin._dialogs = {}
+        plugin._updates = SimpleNamespace(check=Mock())
+        plugin._rational_layers = self.bridge
+        query = SimpleNamespace(source_kind='rational')
+        child = QDialog(self.dialog)
+        child.set_new_selection_handler = Mock()
+        with patch('caumax_consulta.native_plugin.BasinDialog', return_value=child), \
+             patch('caumax_consulta.native_plugin.clear_delineations') as cleanup:
+            plugin._open_basin(self.dialog, query)
+            child.set_new_selection_handler.assert_called_once()
+            start, = child.set_new_selection_handler.call_args.args
+            self.assertTrue(start())
+            self.assertIs(self.canvas.mapTool(), self.dialog.tool)
+            self.assertTrue(start())
+            clicked.assert_called_once()
+            cleanup.assert_not_called()
+            plugin._enabled = False
+            self.assertFalse(start())
+        self.assertEqual(set(project.mapLayers()), before_layers)
+        self.assertEqual(project.layerTreeRoot().dump(), before_tree)
+        self.assertIs(self.dialog.basinCalc, calculator)
+        self.assertEqual((self.dialog.txtX.text(), self.dialog.txtY.text()), coordinates)
+        self.assertEqual((binding.generation, binding.basin_stamp), (generation, stamp))
+        self.assertTrue(binding.query_opened)
+        self.assertTrue(binding.basin_ready)
+        binding.panel.refresh_context.assert_not_called()
+        child.close()
+        sip.delete(child)
+
+    def test_rational_picker_click_preserves_precision_and_requires_parameter_recalculation(self):
+        self.native_picker()
+        self.bridge.on_basin_requested = Mock()
+        self.bridge.on_query_started = changed = Mock()
+        binding = self.attach()
+        self.complete_parameters(binding)
+        binding.query_opened = True
+        self.assertTrue(self.bridge.start_map_selection(self.dialog))
+        changed.assert_not_called()
+        point = QgsPointXY(342400.12345678, 4709600.87654321)
+        self.dialog.tool.canvasClicked.emit(point, Qt.LeftButton)
+        self.assertEqual(self.dialog.txtX.text(), '342400.12345678')
+        self.assertEqual(self.dialog.txtY.text(), '4709600.87654321')
+        self.assertFalse(binding.basin_ready)
+        self.assertFalse(binding.basin_button.isEnabled())
+        changed.assert_called_once_with(self.dialog)
+        self.bridge.on_basin_requested.assert_not_called()
+
+    def test_rational_new_selection_rejects_unavailable_or_busy_picker(self):
+        clicked = self.native_picker()
+        self.assertFalse(self.bridge.start_map_selection(self.dialog))
+        binding = self.attach()
+        self.dialog.btnGetPoint.setEnabled(False)
+        self.assertFalse(self.bridge.start_map_selection(self.dialog))
+        self.dialog.btnGetPoint.setEnabled(True)
+        binding.calculating.add('parameters')
+        self.assertFalse(self.bridge.start_map_selection(self.dialog))
+        binding.calculating.clear()
+        clicked.assert_not_called()
+        self.dialog.btnGetPoint.clicked.disconnect(clicked)
+        self.assertFalse(self.bridge.start_map_selection(self.dialog))
+        self.bridge.stop()
+        self.assertFalse(self.bridge.start_map_selection(self.dialog))
 
     def test_improved_folder_is_not_loaded_when_opening_or_reopening_d8_dialog(self):
         binding = self.attach(expand=True)

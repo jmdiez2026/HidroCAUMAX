@@ -27,20 +27,25 @@ def _interpolate_rgb(values, valid, hex_colors, lower, upper):
                         QColor(color).blue()] for color in hex_colors], dtype=float)
     rgb = np.full((*values.shape, 3), 244, dtype=np.uint8)
     if np.any(valid):
-        scaled = np.clip((values[valid] - lower) / (upper - lower), 0., 1.)
+        # Uniform P₀/Pd-T has one central color, never a misleading extreme.
+        scaled = (np.full(int(np.count_nonzero(valid)), 0.5, dtype=float)
+                  if upper <= lower else
+                  np.clip((values[valid] - lower) / (upper - lower), 0., 1.))
         for channel in range(3):
             rgb[..., channel][valid] = np.interp(
                 scaled, positions, colors[:, channel]).astype(np.uint8)
     return rgb
 
 
-def render_clip_map(path, *, key='original', max_width=_MAX_WIDTH,
+def render_clip_map(path, *, key='original', kind='po', max_width=_MAX_WIDTH,
                     max_height=_MAX_HEIGHT):
     """Render a bounded PNG and actual values metadata for a clip raster.
 
     Return a dict with png/min/max/CRS/data fraction. Using an explicitly
     bounded GDAL read avoids loading the entire high-resolution D8 raster.
     """
+    from .po_style import _options
+    _options(kind)  # Validate the hydrological variable before processing.
     source = Path(path)
     if source.suffix.lower() not in ('.tif', '.tiff') or not source.is_file():
         raise ValueError('El ráster recortado no está disponible para el informe.')
@@ -70,12 +75,15 @@ def render_clip_map(path, *, key='original', max_width=_MAX_WIDTH,
     high = float(np.max(values[valid]))
     # Contrast-oriented preview uses visible range; actual min/max are also
     # stated explicitly for transparency, to avoid clipping in the statistics.
-    minimum = float(np.quantile(values[valid], 0.02))
-    maximum = float(np.quantile(values[valid], 0.98))
-    if maximum <= minimum:
-        minimum = low
-        maximum = high if high > low else low + max(abs(low) * 1e-6, .001)
-    palette = _palette(key)
+    if kind == 'po':
+        minimum = float(np.quantile(values[valid], 0.02))
+        maximum = float(np.quantile(values[valid], 0.98))
+        if maximum <= minimum:
+            minimum, maximum = low, high
+    else:
+        # QGIS renders Pd-T linearly in millimetres (not in quantile classes).
+        minimum, maximum = low, high
+    palette = _palette(key, kind)
     rgb = _interpolate_rgb(values, valid, palette, minimum, maximum)
     raw = rgb.tobytes()
     preview = QImage(raw, width, height, 3 * width, QImage.Format_RGB888).copy()
@@ -111,7 +119,7 @@ def render_clip_map(path, *, key='original', max_width=_MAX_WIDTH,
         painter.drawText(QRectF(713, 407, 116, 28), Qt.AlignLeft | Qt.AlignVCenter,
                          f'{maximum:.2f} mm')
         painter.drawText(QRectF(34, 449, 770, 28), Qt.AlignHCenter,
-                         'Vista previa: recorte original georreferenciado. Gris = NoData.')
+                         'Vista previa: TIFF original georreferenciado. Gris = NoData.')
     finally:
         painter.end()
     buffer = QBuffer()

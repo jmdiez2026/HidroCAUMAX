@@ -193,7 +193,7 @@ class ReportTests(unittest.TestCase):
         reader = PdfReader(str(result))
         text = normalized(' '.join(page.extract_text() for page in reader.pages))
         for expected in (
-            'INFORME DE CONSULTA', 'Suavizado de la divisoria',
+            'INFORME COMPLETO · CAUDALES SNZI', 'Suavizado de la divisoria',
             'Original: sin seleccionar; Suavizada: seleccionada', 'Grado de suavizado: 4,5',
             '172,12', '66,46', '1,55', '0,41', '-4,376', '-25,330',
             'Fuente de la comparación: geometrías de la vista previa actual',

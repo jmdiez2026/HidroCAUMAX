@@ -5,13 +5,13 @@ misma generación; el manual_dialog.py de HidroCAUMAX verifica su SHA256.
 """
 from pathlib import Path
 from xml.sax.saxutils import escape
-import hashlib, json
+import ast, hashlib, json
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak, KeepTogether
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak, KeepTogether, Flowable
 import pypdfium2
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -46,7 +46,7 @@ CHAPTERS = [
    ('Objetivo', 'HidroCAUMAX amplía el complemento oficial <b>CAUMAX 3.0</b> en QGIS. Permite consultar los caudales máximos de SNCZI, trabajar con el Método Racional (IC-5.2), delimitar y caracterizar cuencas, visualizar información hidrológica y producir cartografía y documentos exportables.'),
    ('Dos procesos hidrológicos', 'La <b>consulta de capas de caudales máximos</b> utiliza la cartografía oficial de caudales y sus periodos de retorno. El <b>Método Racional</b> determina el caudal de cálculo a partir de las variables del emplazamiento. Los resultados guardados en JSON identifican su método de origen; no deben interpretarse como equivalentes.'),
    ('Principio de integridad', 'La aplicación distingue <b>datos originales</b> (CAUMAX y servicios cartográficos), <b>productos calculados</b> (MDT, direcciones D8, drenaje y cuenca) y <b>exportaciones</b> (JSON, TIFF, SHP o PDF). Los resultados se guardan en C:\\HidroCAUMAX, fuera de la carpeta de instalación del complemento.'),
-   ('Edición', 'Edición técnica 1.0.39 de 29/11/2026. La apertura inteligente de proyectos recupera JSON SNCZI e IC-5.2 en sus ventanas originales. Los cálculos históricos se recuperan como instantáneas verificadas; para volver a calcular se necesitan las fuentes de datos originales.'),
+   ('Edición', 'Manual revisado el 30/11/2026 para el código 1.0.39. La apertura inteligente de proyectos recupera JSON SNCZI e IC-5.2 en sus ventanas originales. Los cálculos históricos se recuperan como instantáneas verificadas; para volver a calcular se necesitan las fuentes de datos originales.'),
  ]),
  ('Instalación y barra de herramientas', [
    ('Requisitos', 'Se requiere QGIS 3 compatible y el complemento <b>CAUMAX 3.0</b> activado. El paquete de HidroCAUMAX incluye herramientas para el cálculo D8 y la exportación de resultados. La instalación puede realizarse con ZIP o instalador Windows de la publicación verificada.'),
@@ -97,20 +97,21 @@ CHAPTERS = [
  ]),
  ('Tabla Q-T e interpolación', [
    ('Tabla de caudales', 'La tabla Q(T) reúne los periodos 2, 5, 10, 25, 100 y 500 años y el introducido por el usuario, evitando periodos duplicados. Los caudales se presentan en m³/s, con coma decimal y redondeo de visualización que no afecta al cálculo interno.'),
-   ('Interactividad', 'Seleccionar una fila resalta su punto en el gráfico y seleccionar un punto activa su fila. Se dispone de opciones para etiquetas, cuadrícula y escala logarítmica del periodo. La rueda modifica el zoom, el arrastre desplaza y el doble clic restablece la vista.'),
-   ('Consultas bidireccionales', 'El proceso <b>Periodo → caudal</b> calcula el caudal correspondiente. <b>Caudal → periodo</b> obtiene el periodo compatible, cuando es posible. La interpolación se realiza respecto a log(T) entre resultados disponibles.'),
+   ('Interactividad y etiquetas', 'Seleccionar una fila resalta su punto en el gráfico y seleccionar un punto activa su fila. <b>Etiqueta</b> muestra el periodo precedido por T y el caudal con dos decimales: <b>T2; 2,84</b>. Se dispone de cuadrícula y escala logarítmica del periodo. La rueda modifica el zoom, el arrastre desplaza y el doble clic restablece la vista.'),
+   ('Consultas bidireccionales', 'En <b>Periodo → caudal</b>, el campo <b>Periodo de retorno (T)</b> utiliza años enteros, sin decimales: por ejemplo, <b>97</b>. Sus flechas avanzan de uno en uno. <b>Caudal → periodo</b> admite caudales con dos decimales y puede devolver un periodo fraccionario. La interpolación se realiza respecto a log(T) entre resultados disponibles; el formato de pantalla no altera la precisión interna.'),
    ('Extrapolación', '<b>Permitir extrapolación</b> se encuentra desmarcado por defecto. Si se activa, permite prolongar Q respecto de T mediante la tendencia extrema según el algoritmo implementado; el tramo extrapolado se dibuja discontinuo. La consulta inversa Q → T se mantiene dentro del rango admisible.'),
    ('Interpretación', 'La tabla y el gráfico tienen carácter auxiliar a la evaluación hidrológica. Compara los resultados con los datos básicos, las hipótesis del método y el periodo de retorno exigible en la aplicación.'),
  ]),
  ('Delineación y análisis de cuenca', [
    ('Cuenca original y mejorada', 'La consulta presenta la divisoria, el curso principal y los parámetros hidrológicos disponibles. Las variantes de resolución deben conservar la procedencia de su malla. La selección de la cuenca activa determina qué geometría se usa en los índices e informes.'),
-   ('Geometría y suavizado', 'Los controles <b>Original</b>, <b>Suavizada</b> y <b>Grado</b> permiten visualizar la divisoria calculada y su suavizado sin sustituir el cálculo original. Guarda los resultados solo después de comprobar el cierre y el trazado.'),
+   ('Geometría y suavizado', 'Los controles <b>Contorno</b>, <b>Suavizada</b> y <b>Grado</b> permiten visualizar la divisoria calculada y su suavizado sin sustituir el cálculo original. Guarda los resultados solo después de comprobar el cierre y el trazado.'),
+   ('Controles de selección', 'En IC-5.2, <b>Malla de celdas</b> comparte fila con <b>Nueva selección</b>, <b>Ajuste Punto de Cierre</b> y <b>Borrar Delineado</b>. Nueva selección activa el selector de punto nativo de CAUMAX. En IC-5.2, el clic actualiza las coordenadas: después hay que recalcular las variables intermedias y abrir <b>IC-5.2 Análisis Cuenca</b>; el caudal se calcula con la acción nativa correspondiente. En SNCZI se mantiene la nueva consulta automática de caudal y cuenca.'),
    ('Morfología', 'Se incluyen las 19 filas de parámetros morfológicos con sus unidades y comentarios interpretativos automáticos. Los criterios proceden de la documentación hidrológica del proyecto. Los valores no disponibles se indican explícitamente; no se crean categorías donde no hay criterios definidos.'),
    ('Red principal SNCZI', 'Para el análisis asociado a la consulta de caudales máximos y las herramientas D8 se distingue la cuenca apoyada en la <b>red violeta &gt; 50 km²</b> de la red negra &lt; 50 km², preservando los respectivos cálculos.'),
  ]),
  ('Hipsometría y selección sobre el mapa', [
    ('Curva hipsométrica', 'La curva relaciona la superficie de cuenca con las cotas topográficas de la resolución activa. Pueden visualizarse las distribuciones dimensionales o adimensionales de la curva y sus indicadores.'),
-   ('Selección interactiva', 'Al seleccionar una altitud de la curva se resaltan en el mapa las celdas que se encuentran <b>por debajo de la cota elegida</b>. El resaltado está representado en marrón <b>#704321</b> y no modifica las elevaciones del MDT.'),
+   ('Selección interactiva', 'Al seleccionar una altitud de la curva se resaltan en el mapa las celdas que se encuentran <b>por debajo de la cota elegida</b>. El resaltado utiliza un marrón más claro, <b>#8B6B42</b>, y no modifica las elevaciones del MDT. El rótulo y el resumen de la selección utilizan coma decimal: por ejemplo, <b>815,00 m</b> y <b>10,173 km²</b>. La altitud se muestra con dos decimales y el área con tres.'),
    ('Transparencia', 'El deslizador de transparencia va de <b>0 a 100 % hacia la derecha</b>, del resultado opaco a transparente. El estado se conserva con la sesión cuando el formato lo admite, manteniendo compatibilidad con los JSON anteriores.'),
    ('Perfil longitudinal', 'El perfil del curso principal y los gráficos disponibles de caudal (incluida la consulta Qci frente al abscisado, cuando corresponde) se relacionan con el cierre, resolución y fuente de cálculo activos.'),
    ('Lectura crítica', 'Una curva o resaltado solo puede ser válido si corresponde al MDT y a la geometría usados en el análisis. Al cambiar la resolución se revisa el estado de selección y se recalculan los resultados dependientes.'),
@@ -128,6 +129,7 @@ CHAPTERS = [
    ('Precipitación Pd-T', 'El recorte del ráster de precipitación de duración diaria <b>Pd-T CEDEX</b> utiliza el periodo y archivo oficial seleccionados. Se propone la carpeta <b>C:\\HidroCAUMAX\\PdRecortes</b>.'),
    ('Nombre Pd-T', '<b>IC-5.2 Método Racional_Pd-T_X347325_Y4682200IC.tif</b>. El sufijo literal <b>IC</b> aparece antes de la extensión y debe conservarse. Las coordenadas X/Y varían para cada cierre.'),
    ('Georreferenciación y simbología', 'Los recortes se exportan como GeoTIFF georreferenciado. La rampa de color y los controles de visualización permanecen editables después del guardado; las rutas del ráster temporal visible y del archivo exportado no se confunden.'),
+   ('Gráficos de precipitación', 'Los gráficos Pd frente a T utilizan el intervalo fijo <b>T = 2 a 500 años</b>. La precipitación media se presenta con <b>dos decimales y coma decimal</b>. Su altura se ha reducido al <b>90 %</b> de la anterior, manteniendo los datos y el intervalo representado.'),
  ]),
  ('Guardar cierres, divisorias y aplicaciones', [
    ('Guardar Cierre', 'Exporta el cierre calculado con su CRS, geometría y nombre propuesto. Ejemplo: <b>IC-5.2 Método Racional_Cierre_CursoPrincipal_X347325_Y4682200.shp</b>. El nombre y el directorio de destino pueden modificarse manualmente en el diálogo.'),
@@ -157,6 +159,10 @@ CHAPTERS = [
    ('Al comunicar un error', 'Indica la versión técnica, versión QGIS y CAUMAX, X/Y y CRS, resolución, carpeta, acción ejecutada y texto exacto del error. Si es un fallo de D8, añade el umbral, cobertura y momento de cancelación o exportación.'),
    ('Ayuda sin conexión', 'El icono <b>Ayuda</b> abre el visor interno de páginas. <b>Abrir PDF</b> utiliza el lector del equipo. Las páginas previas y el PDF tienen que pertenecer a la misma generación y comprobarse por SHA-256.'),
  ]),
+ ('Rampas de P₀ y Pd-T', [
+   ('Interpretación', 'Todas las rampas recorren valores de menor a mayor, de izquierda a derecha, en <b>milímetros</b>. Un P₀ bajo representa un menor umbral para iniciar escorrentía. Los colores no constituyen categorías de peligrosidad. P₀ utiliza contraste entre los percentiles 2 y 98, conservando los extremos reales; Pd-T utiliza una escala continua entre el mínimo y el máximo reales.'),
+   ('Controles de representación', '<b>Rampa P₀</b> y <b>Rampa Pd</b> ofrecen catálogos independientes de siete opciones y gradaciones de 129 tonos. La opacidad inicial es del <b>84 % para P₀</b> y del <b>90 % para Pd-T</b>; al cambiar de rampa se conserva el ajuste posterior del usuario. La simbología se utiliza también en los informes, sin modificar los píxeles, el NoData ni las estadísticas de los rásteres.'),
+ ]),
 ]
 
 def para(txt, style='body'):
@@ -172,11 +178,68 @@ def make_table(rows):
        ('LEFTPADDING',(0,0),(-1,-1),6),('RIGHTPADDING',(0,0),(-1,-1),6)]))
     return obj
 
+
+def read_ramp_catalog():
+    """Read literal palette definitions without requiring a QGIS runtime."""
+    source = ROOT / 'src' / 'caumax_consulta' / 'po_style.py'
+    wanted = {'PO_RAMP_OPTIONS', 'PD_RAMP_OPTIONS'}
+    catalogs = {}
+    for node in ast.parse(source.read_text(encoding='utf-8')).body:
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id in wanted:
+                    catalogs[target.id] = ast.literal_eval(node.value)
+    if set(catalogs) != wanted:
+        raise ValueError('Faltan los catálogos de rampas P₀ y Pd-T del código.')
+    return catalogs['PO_RAMP_OPTIONS'], catalogs['PD_RAMP_OPTIONS']
+
+
+class RampCatalog(Flowable):
+    """Show the exact source palettes with full, wrapped menu captions."""
+    def __init__(self):
+        super().__init__()
+        self.catalogs = read_ramp_catalog()
+        if len(self.catalogs[0]) != len(self.catalogs[1]):
+            raise ValueError('Los catálogos de rampas deben tener el mismo tamaño.')
+        self.width = 492
+        self.height = 32 + 54 * len(self.catalogs[0])
+
+    def draw(self):
+        canvas = self.canv
+        for col, (title, options) in enumerate(zip(
+                ('Umbral de escorrentía P₀ (mm)', 'Precipitación Pd-T (mm)'),
+                self.catalogs)):
+            x = col * 252
+            canvas.setFont('HCMbold', 9)
+            canvas.setFillColor(NAVY)
+            canvas.drawString(x, self.height - 12, title)
+            for row, (_key, caption, palette) in enumerate(options):
+                top = self.height - 28 - row * 54
+                label = para(escape(caption), 'table')
+                _width, height = label.wrap(235, 24)
+                label.drawOn(canvas, x, top - height)
+                stops = [colors.HexColor(value) for value in palette]
+                y = top - 36
+                for index in range(129):
+                    position = index * (len(stops) - 1) / 128
+                    start = min(int(position), len(stops) - 2)
+                    fraction = position - start
+                    left, right = stops[start], stops[start + 1]
+                    color = colors.Color(*(a + (b - a) * fraction for a, b in
+                        zip(left.rgb(), right.rgb())))
+                    canvas.setFillColor(color)
+                    canvas.rect(x + index * 235 / 129, y, 235 / 129 + .05, 12,
+                                stroke=0, fill=1)
+                canvas.setFont('HCM', 6.8)
+                canvas.setFillColor(GREY)
+                canvas.drawString(x, y - 9, 'Valor bajo')
+                canvas.drawRightString(x + 235, y - 9, 'Valor alto')
+
 TITLE_NAMES = ['Portada'] + [name for name,_,*rest in CHAPTERS]
 story=[]
 story.extend([Spacer(1,82),para('HidroCAUMAX v.1.0','title'),
     para('Manual integral de usuario','h1'),Spacer(1,18),
-    para('Edición 1.0.39 · 29 de noviembre de 2026','h2'),
+    para('Revisión 1.0.39 · 30 de noviembre de 2026','h2'),
     para('Consulta de caudales máximos SNCZI, Método Racional IC-5.2, mejora de resolución MDT, análisis de cuencas, representación cartográfica, exportaciones y gestión de proyectos.'),
     Spacer(1,36),
     para('El manual acompaña a HidroCAUMAX 1.0.39. Para ejecutar nuevos cálculos en el diálogo nativo se necesitan CAUMAX 3.0 y sus capas configuradas.','small'),
@@ -186,6 +249,9 @@ for i,t in enumerate(TITLE_NAMES[1:],1):
 for num,(name, entries,*tables) in enumerate(CHAPTERS,1):
     story.append(PageBreak())
     story.append(para(f'{num:02d} / {escape(name)}','h1'))
+    if name == 'Rampas de P₀ y Pd-T':
+        story.append(RampCatalog())
+        story.append(Spacer(1, 8))
     for key,body in entries:
         story.append(para(escape(key),'h2'))
         if body: story.append(para(body))
@@ -199,7 +265,7 @@ def footer(canvas,doc):
     canvas.line(48,807,547,807)
     canvas.setFillColor(NAVY); canvas.setFont('HCM',7.9)
     canvas.drawString(48,817,'HidroCAUMAX v.1.0  |  Manual integral de usuario')
-    canvas.drawString(48,29,'Edición 1.0.39 · 29/11/2026')
+    canvas.drawString(48,29,'Revisión 1.0.39 · 30/11/2026')
     canvas.drawRightString(547,29,f'Página {doc.page}')
     canvas.restoreState()
 

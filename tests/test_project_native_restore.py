@@ -220,7 +220,8 @@ def test_pending_rational_flow_clears_stale_native_result():
     assert dialog.btnCalculate.enabled is False
 
 
-def test_restored_snczi_registers_normal_reselection_callback(monkeypatch):
+@pytest.mark.parametrize('kind', ['snczi', 'rational'])
+def test_restored_project_registers_its_normal_reselection_callback(monkeypatch, kind):
     core = types.ModuleType('qgis.core')
     core.Qgis = SimpleNamespace(Info=7)
     monkeypatch.setitem(sys.modules,'qgis',types.ModuleType('qgis'))
@@ -238,15 +239,25 @@ def test_restored_snczi_registers_normal_reselection_callback(monkeypatch):
     module.BasinDialog=SavedBasin
     monkeypatch.setitem(sys.modules,'caumax_consulta.basin_dialog',module)
     bridge=SimpleNamespace(start_auto_reselection=Mock(),auto_reselection_pending=Mock(return_value=False))
-    plugin=SimpleNamespace(iface=object(), _bridge=bridge,_dialogs={},_query_history=[],_forget=Mock())
-    native=MaxFlowDialog()
-    result=restore._show_restored_basin(plugin,native,saved('caumax_raster'),'snczi')
+    rational_selection=Mock(return_value=True)
+    plugin=SimpleNamespace(iface=object(), _bridge=bridge,_dialogs={},_query_history=[],_forget=Mock(),
+                           _start_rational_map_selection=rational_selection)
+    native=RationalMethodDialog() if kind=='rational' else MaxFlowDialog()
+    source='rational' if kind=='rational' else 'caumax_raster'
+    result=restore._show_restored_basin(plugin,native,saved(source),kind)
     assert plugin._dialogs[native] is result
     result.set_new_selection_handler.assert_called_once()
-    start,pending=result.set_new_selection_handler.call_args.args
-    start();assert pending() is False
-    bridge.start_auto_reselection.assert_called_once_with(native)
-    bridge.auto_reselection_pending.assert_called_once_with(native)
+    if kind=='rational':
+        start,=result.set_new_selection_handler.call_args.args
+        assert start() is True
+        rational_selection.assert_called_once_with(native)
+        bridge.start_auto_reselection.assert_not_called()
+    else:
+        start,pending=result.set_new_selection_handler.call_args.args
+        start();assert pending() is False
+        bridge.start_auto_reselection.assert_called_once_with(native)
+        bridge.auto_reselection_pending.assert_called_once_with(native)
+        rational_selection.assert_not_called()
 
 
 def test_restored_project_refuses_duplicate_native_basin(monkeypatch):

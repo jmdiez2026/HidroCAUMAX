@@ -15,7 +15,8 @@
     "Guardar cierres, divisorias y aplicaciones",
     "Abrir proyecto: identificación automática",
     "Informes, control de calidad y reproducibilidad",
-    "Actualizar, limpiar y resolver incidencias"
+    "Actualizar, limpiar y resolver incidencias",
+    "Rampas de P₀ y Pd-T"
   ],
-  "pdf_sha256": "c8c868a6c19b0ecab5a21613e49e86628bfa4bda60ae0aac9d5a671646d1267e"
+  "pdf_sha256": "68ce5bda77fe9deb25f6dddd61fd8a2ad3fa7aee061629fb286a4ea32fff1edf"
 }

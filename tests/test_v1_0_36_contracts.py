@@ -36,7 +36,7 @@ class V136Contracts(unittest.TestCase):
     def test_po_render_is_continuous_automatically_stretched(self):
         code = (PLUGIN/'po_style.py').read_text(encoding='utf-8')
         for fragment in ('PO_GRADUAL_STOPS = 129', 'PO_PERCENTILES = (0.02, 0.98)',
-                         'QgsColorRampShader.Continuous', 'setUseContinuousLegend(True)',
+                         'QgsColorRampShader.Continuous', 'setUseContinuousLegend(low != high)',
                          'HidroCAUMAX/po_display_range_mm', 'histogramVector'):
             self.assertIn(fragment, code)
         self.assertNotIn('CopyFiles /SILENT', code)

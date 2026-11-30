@@ -45,6 +45,7 @@ Var Installed
 
 !define MUI_ICON "${HCAU_ICON}"
 !define MUI_UNICON "${HCAU_ICON}"
+!define MUI_WELCOMEFINISHPAGE_BITMAP "${HCAU_WIZARD_BITMAP}"
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "HidroCAUMAX ${HCAU_VERSION}"
 !define MUI_WELCOMEPAGE_TEXT "Instala HidroCAUMAX en el perfil habitual de QGIS 3 (default).$\r$\n$\r$\nLos resultados se guardan en C:\HidroCAUMAX, separados del complemento.$\r$\n$\r$\nCierra QGIS antes de continuar. No se necesitan permisos de administrador."
@@ -52,7 +53,7 @@ Var Installed
 Page custom ProfilePage ProfilePageLeave
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_TITLE "HidroCAUMAX instalado"
-!define MUI_FINISHPAGE_TEXT "Perfil: $ProfileName$\r$\n$\r$\nDestino: $INSTDIR$\r$\n$\r$\nAbre QGIS con este perfil y activa HidroCAUMAX en Complementos → Administrar e instalar complementos.$\r$\n$\r$\nSi había una instalación anterior, su copia se conserva en:$\r$\n$BackupDir"
+!define MUI_FINISHPAGE_TEXT "Destino: $INSTDIR$\r$\n$\r$\nSe ha creado la carpeta C:\HidroCAUMAX para guardar las consultas, aplicaciones y capas exportadas por el usuario."
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES

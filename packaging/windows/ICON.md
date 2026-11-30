@@ -4,6 +4,7 @@ Creado para el instalador de Windows mediante la herramienta integrada de genera
 
 - `hidrocaumax.png`: PNG de 512 × 512, con transparencia.
 - `hidrocaumax.ico`: icono de Windows con tamaños 16, 24, 32, 48, 64, 128 y 256 píxeles.
+- `hidrocaumax-wizard.bmp`: panel lateral de bienvenida y finalización del instalador NSIS, de 164 × 314 píxeles y 24 bits. Reutiliza el PNG anterior, reducido a 144 × 144 con Lanczos y centrado en (10, 85) sobre fondo RGB (237, 244, 248). El BMP listo se versiona y se verifica como fuente de compilación; construir el instalador no requiere herramientas de imagen.
 
 La adaptación posterior se limita a conversión de formato y resolución para Windows.
 

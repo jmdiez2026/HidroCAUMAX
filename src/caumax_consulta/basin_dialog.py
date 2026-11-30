@@ -375,6 +375,9 @@ class BasinDialog(QDialog):
         self.new_selection_button = QPushButton('Nueva selección', resolution_group)
         self.new_selection_button.setObjectName('HidroCAUMAXNuevaSeleccion')
         self.new_selection_button.setToolTip(
+            'Activa Seleccionar en mapa del Método Racional; selecciona el nuevo '
+            'cierre, pulsa «Calcular variables intermedias» y abre IC-5.2 Análisis Cuenca.'
+            if is_rational_query(query) else
             'Activa Seleccionar en mapa de CAUMAX; cuando se consulta el nuevo '
             'punto válido, vuelve a calcular automáticamente la cuenca.')
         self.new_selection_button.clicked.connect(self._new_selection)
@@ -429,13 +432,18 @@ class BasinDialog(QDialog):
             button.ensurePolished()
         self._resolution_actions_layout = resolution_actions
         self._resolution_action_positions = 'row'
-        # Keep the checkbox on its own compact line so all four actions fit
-        # together on the next line, including on normal QGIS side panels.
-        resolution_actions.addWidget(self.cell_grid_check, 0, 0, 1, 4, Qt.AlignLeft)
-        for index, button in enumerate(self._resolution_action_buttons):
-            resolution_actions.addWidget(button, 1, index)
-            resolution_actions.setColumnStretch(index, 0)
-        # Keep a small, content-fitted row; unused space belongs at right.
+        # The rational dialog shares one row for the grid and its three
+        # actions. Keep the existing four-button SNCZI arrangement.
+        if self.d8_open_button is None:
+            resolution_actions.addWidget(self.cell_grid_check, 0, 0, Qt.AlignLeft)
+            for index, button in enumerate(self._resolution_action_buttons, 1):
+                resolution_actions.addWidget(button, 0, index)
+                resolution_actions.setColumnStretch(index, 0)
+        else:
+            resolution_actions.addWidget(self.cell_grid_check, 0, 0, 1, 4, Qt.AlignLeft)
+            for index, button in enumerate(self._resolution_action_buttons):
+                resolution_actions.addWidget(button, 1, index)
+                resolution_actions.setColumnStretch(index, 0)
         resolution_actions.setColumnStretch(4, 1)
         resolution_layout.addLayout(resolution_actions)
         self.resolution_checkboxes = {}
@@ -660,7 +668,26 @@ class BasinDialog(QDialog):
     def _fit_resolution_actions(self):
         """Keep the three/four basin actions compact on precisely one row."""
         buttons = self._resolution_action_buttons
-        available = max(1, self.body_scroll.viewport().width() - 34)
+        if self.d8_open_button is None:
+            margins = (self.body_scroll.widget().layout().contentsMargins(),
+                       self.resolution_group.contentsMargins(),
+                       self.resolution_group.layout().contentsMargins(),
+                       self._resolution_actions_layout.contentsMargins())
+            available = max(1, self.body_scroll.viewport().width()
+                            - sum(m.left() + m.right() for m in margins))
+            controls = (self.cell_grid_check, *buttons)
+            font = QFont(self.font())
+            points = font.pointSizeF() if font.pointSizeF() > 0 else 10.
+            minimum = min(points, 8.)
+            while True:
+                font.setPointSizeF(points)
+                for control in controls:
+                    control.setFont(font)
+                required = (sum(control.sizeHint().width() for control in controls)
+                            + self._resolution_actions_layout.horizontalSpacing() * 3)
+                if required <= available or points <= minimum:
+                    break
+                points = max(minimum, points - .25)
         for button in buttons:
             button.setMinimumWidth(0)
             button.setMaximumWidth(16777215)
@@ -684,8 +711,14 @@ class BasinDialog(QDialog):
                 'Espera a que termine el guardado antes de iniciar una nueva selección.')
             return
         try:
-            if self._new_selection_handler():
+            started = bool(self._new_selection_handler())
+            if self._disposed:
+                return
+            if started:
                 self.resolution_status.setText(
+                    'Método Racional: selecciona el nuevo cierre, pulsa '
+                    '«Calcular variables intermedias» y abre IC-5.2 Análisis Cuenca.'
+                    if is_rational_query(self.query) else
                     'Nueva selección activa: haz clic en el mapa de QGIS. '
                     'CAUMAX consultará el caudal y HidroCAUMAX recalculará '
                     'automáticamente la nueva cuenca.')

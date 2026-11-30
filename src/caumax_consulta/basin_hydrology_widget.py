@@ -231,21 +231,24 @@ def render_precipitation_plots(state,width=1100,height=500,font_family=None,*,fi
 
 
 class _PrecipitationPlots(QWidget):
+    # Both Pd(T) and T(Pd) share this height: 90% of the former 263 px.
+    PLOT_HEIGHT = 237
+
     def __init__(self,parent):
         super().__init__(parent)
         self.state=None
         self.selected=None
-        # Identical on-screen height to the paired Qci-T/T-Qci panels.
+        # Fit both views in the requested compact on-screen height.
         # The renderer fits the two views inside this height even in a
         # narrow QGIS dock, instead of stacking them at nearly 500 px.
-        self.setFixedHeight(263)
+        self.setFixedHeight(self.PLOT_HEIGHT)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
     def sizeHint(self):
-        return QSize(640, 263)
+        return QSize(640, self.PLOT_HEIGHT)
 
     def _render_size(self):
-        return max(320, self.width()), 263
+        return max(320, self.width()), self.PLOT_HEIGHT
 
     def mousePressEvent(self,event):
         if event.button()!=Qt.LeftButton or self.state is None:
@@ -346,9 +349,9 @@ class BasinHydrologyWidget(QWidget):
         self.po_ramp_button.setIconSize(QSize(16, 16))
         self.po_ramp_button.setStyleSheet('QPushButton { padding: 1px 5px; min-height: 0px; }')
         self.po_ramp_button.setFixedHeight(24)
-        self.po_ramp_button.setToolTip('Rampa automática P₀: 129 tonos graduales y autoajuste P₂–P₉₈ de celdas válidas. No modifica el ráster.')
+        self.po_ramp_button.setToolTip('P₀ (mm): siete paletas de suelo y vegetación. Contraste P₂–P₉₈, sin modificar las celdas originales.')
         self.po_ramp_button.setEnabled(False)
-        self._attach_ramp_menu(self.po_ramp_button, self.po_ramp_requested)
+        self._attach_ramp_menu(self.po_ramp_button, self.po_ramp_requested, kind='po')
         self.po_clip_button.clicked.connect(lambda checked=False: self.po_clip_requested.emit())
         self.po_export_button.clicked.connect(lambda checked=False: self.po_export_requested.emit())
         p0_row.addWidget(self.po_clip_button,0,1)
@@ -446,8 +449,8 @@ class BasinHydrologyWidget(QWidget):
         self.pd_ramp_button.setFixedHeight(24)
         self.pd_ramp_button.setStyleSheet('QPushButton { padding: 1px 5px; min-height: 0px; }')
         self.pd_ramp_button.setEnabled(False)
-        self.pd_ramp_button.setToolTip('Contraste y realismo para el recorte Pd-T seleccionado; no cambia los datos.')
-        self._attach_ramp_menu(self.pd_ramp_button, self.pd_ramp_requested)
+        self.pd_ramp_button.setToolTip('Pd-T (mm): siete paletas de lluvia, gradación continua de mínimo a máximo. No modifica el ráster.')
+        self._attach_ramp_menu(self.pd_ramp_button, self.pd_ramp_requested, kind='pd')
         self.pd_clip_button.clicked.connect(
             lambda checked=False: self.pd_clip_requested.emit(self.selected_pd_period()))
         self.pd_export_button.clicked.connect(
@@ -480,11 +483,11 @@ class BasinHydrologyWidget(QWidget):
         self._refresh()
         QTimer.singleShot(0,self._fit_statistic_labels)
 
-    def _attach_ramp_menu(self, button, signal):
-        """The two raster types share the same seven named color ramps."""
+    def _attach_ramp_menu(self, button, signal, *, kind):
+        """Keep the existing menu behavior with seven palettes per raster type."""
         from .po_style import ramp_labels
         menu = QMenu(button)
-        for key, label in ramp_labels():
+        for key, label in ramp_labels(kind):
             action = menu.addAction(label)
             action.triggered.connect(lambda checked=False, value=key: signal.emit(value))
         button.setMenu(menu)
@@ -762,7 +765,6 @@ class BasinHydrologyWidget(QWidget):
             self.inverse_label.setText(descriptions['inverse_text'])
             self.method_label.setText(descriptions['method_note'])
             self.plots.state = self.snapshot()
-        self.plots.setMinimumHeight(self.plots.heightForWidth(self.plots.width()))
         self.plots.updateGeometry();self.plots.update()
         self._rainfall_rows_timer.start(0)
         self._statistics_layout_timer.start(0)

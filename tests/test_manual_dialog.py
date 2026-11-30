@@ -18,8 +18,12 @@ class ManualTests(unittest.TestCase):
         self.addCleanup(dialog.close)
         self.addCleanup(dialog.deleteLater)
         self.assertTrue(dialog.pages.isEnabled())
-        self.assertEqual(dialog.pages.count(),10)
-        for index in range(10):
+        self.assertGreater(len(document['titles']),0)
+        self.assertEqual(dialog.pages.count(),len(document['titles']))
+        self.assertEqual(len(list(MANUAL_DIR.glob('page-*.png'))),len(document['titles']))
+        for index, title in enumerate(document['titles']):
+            self.assertTrue((MANUAL_DIR/f'page-{index+1:02d}.png').is_file())
+            self.assertEqual(dialog.pages.itemText(index),f'{index+1} · {title}')
             dialog.pages.setCurrentIndex(index)
             self.assertFalse(dialog.page.pixmap().isNull())
         with patch('caumax_consulta.manual_dialog.QDesktopServices.openUrl',return_value=True) as opened:
