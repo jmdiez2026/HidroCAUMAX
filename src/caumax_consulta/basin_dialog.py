@@ -102,7 +102,8 @@ class BasinDialog(QDialog):
     def __init__(self, query, iface, parent=None, saved_session=None):
         super().__init__(parent)
         self.setObjectName('CaumaxCuencaHidrograficaDialog')
-        self.setWindowTitle('HidroCAUMAX v.1.0 · ' + ('Cuenca hidrográfica' if is_rational_query(query) else 'SNZI-Análisis Cuenca'))
+        self.setWindowTitle('HidroCAUMAX v.1.1 · IC-5.2 Análisis Cuenca' if is_rational_query(query)
+                            else 'HidroCAUMAX v.1.0 · SNZI-Análisis Cuenca')
         self.setStyleSheet(BLUE_BUTTON_STYLE)
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.setModal(False)
