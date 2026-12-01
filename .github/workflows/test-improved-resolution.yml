@@ -37,6 +37,7 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_v1_0_34_contracts.py' -v
       - name: Instalar PyQGIS, Qt5 y GDAL
         run: |
+          sudo sed -i -E 's#https?://[^/]+\.archive\.ubuntu\.com/ubuntu/?#https://archive.ubuntu.com/ubuntu/#g' /etc/apt/sources.list.d/ubuntu.sources
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends python3-qgis python3-gdal python3-pytest nsis p7zip-full
       - name: Cotejar calculador CAUMAX original de referencia
@@ -73,6 +74,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Preparar entorno QGIS para pruebas nuevas
         run: |
+          sudo sed -i -E 's#https?://[^/]+\.archive\.ubuntu\.com/ubuntu/?#https://archive.ubuntu.com/ubuntu/#g' /etc/apt/sources.list.d/ubuntu.sources
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends python3-qgis python3-gdal
       - name: Probar P0-Pd PDF y perfiles longitudinales
