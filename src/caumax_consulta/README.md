@@ -1,6 +1,12 @@
 # HidroCAUMAX v.1.0
 
-Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica del paquete es **1.0.41** y la identificación visible es **HidroCAUMAX v.1.0**. Conserva procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales y **P₀ y precipitación máxima diaria de la cuenca**. Conserva el punto original de consulta y permite ajustar el cierre manualmente. Incluye comprobación de actualizaciones, interfaz compacta y **interpretación automática local con criterios documentados**. Esta tanda se ha comprobado con QGIS 3.40.6 y GDAL 3.10.3 en Linux: 308 pruebas distintas, 306 correctas y 2 omitidas por requerir las fuentes originales de CAUMAX. La validación en Windows sigue pendiente. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio; los registros locales de sesiones no se publican.
+Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica del paquete es **1.0.42** y la identificación visible es **HidroCAUMAX v.1.0**. Incluye procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales, **P₀ y precipitación máxima diaria de la cuenca**, e interpretación automática local. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio.
+
+## Novedades v1.0.42
+
+En el Método Racional, la fila superior GEA contiene **Guardar Cierre**, **Guardar Divisoria**, **Guardar IC-5.2** y **Limpiar capas**. La inferior contiene **Calcular Q vs. T**, **IC-5.2 Análisis Cuenca** y **Mejorar resolución MDT**. La ventana de cuenca se puede redimensionar desde sus lados y esquinas. **Ver malla** activa la trama.
+
+**Editar ráster** modifica celdas válidas de una copia de P₀ o Pd-T. Los recortes se añaden fuera de **CAUMAX_CAPAS** y se conservan las fuentes oficiales. **Rampa P₀** y **Rampa Pd** permiten guardar un intervalo fijo en milímetros con la consulta. La escala coincide en QGIS y en el PDF, donde las celdas NoData aparecen tramadas.
 
 ## Novedades v1.0.38
 
@@ -297,13 +303,13 @@ Fuentes y procedencia verificadas:
 
 ## Cuenca del Método racional
 
-En **Método Racional → Método Racional**, selecciona el punto y calcula las **variables intermedias**. El botón **Cuenca hidrográfica**, situado a la izquierda de **Generar capas resolución mejorada**, abre el mismo diálogo utilizado desde la consulta de capas de caudales máximos.
+En **Método Racional → Método Racional**, selecciona el punto y calcula las **variables intermedias**. **IC-5.2 Análisis Cuenca** abre el diálogo de cuenca.
 
 La cuenca inicial es la delineada por el calculador racional. Se conservan el punto y su CRS, y se contrastan la máscara, la geometría, el área y las fuentes MDT/D8. El área nativa debe ser como máximo 50 km²; la red negra sirve como referencia cartográfica, sin mover el cierre automáticamente hacia otro tramo. Los controles nativos de CAUMAX permanecen: CAUMAX 3.0 rechaza exactamente 50 km² durante las variables intermedias.
 
 Puedes utilizar las herramientas de cuenca antes de calcular Q. **Pendiente de cálculo** significa que aún no hay un caudal racional vigente. Después de pulsar **Calcular** en CAUMAX, vuelve a abrir la cuenca para incorporar el resultado aceptado. Una edición de las entradas invalida el Q anterior aunque CAUMAX siga mostrando su texto. Las capas de caudales máximos no se muestrean en este modo y no se fabrica una curva Q(T) a partir de ellas.
 
-En **Resolución MDT** puedes seleccionar **25 × 25 m** y **5 × 5 m**, cuando exista cobertura oficial. Se utilizan las herramientas comunes de descarga, generación D8 y delineación. En modo racional, el cierre se ajusta automáticamente al centro admisible más próximo al punto original, una vez comprobados el solape bidireccional con la cuenca nativa y la pertenencia de los candidatos a una única cadena de drenaje. El eje del curso de 500 m no impone la orientación del drenaje fino. También están disponibles **Ajuste Punto de Cierre**, **Malla de celdas**, suavizado de la divisoria y exportación. La resolución se aplica al terreno y al nuevo delineado.
+En **Resolución MDT** puedes seleccionar **25 × 25 m** y **5 × 5 m**, cuando exista cobertura oficial. Se utilizan las herramientas comunes de descarga, generación D8 y delineación. En modo racional, la selección automática inicial comprueba el solape con la cuenca nativa y que los candidatos pertenezcan a una única cadena de drenaje. La resolución se aplica al terreno y al nuevo delineado. Para usar la pareja verificada en CAUMAX, pulsa **Aplicar MDT y D8 a CAUMAX**, situado a la derecha de **Borrar Delineado**, y ejecuta **Calcular variables intermedias** y **Calcular** en el diálogo nativo.
 
 La columna **Interpretación** se completa automáticamente en este modo y en las consultas de capas de caudales. Se han retirado ambos botones de IA.
 
@@ -319,9 +325,9 @@ El runtime empaquetado es para Windows de 64 bits. Linux/macOS pueden utilizar m
 
 ## Instalación y uso
 
-Como alternativa al ZIP, Windows dispone de **HidroCAUMAX_v1_0_41_Setup.exe** en la misma [publicación de GitHub](https://github.com/jmdiez2026/HidroCAUMAX/releases/tag/v1.0.41). Cierra QGIS, ejecuta el asistente: usa automáticamente el perfil default. La instalación es por usuario, sin permisos de administrador, y conserva una copia de la versión anterior. Después abre QGIS con ese perfil y activa el complemento. El instalador no incluye QGIS ni CAUMAX original y no está firmado digitalmente.
+Como alternativa al ZIP, Windows dispone de **HidroCAUMAX_v1_0_42_Setup.exe** en la misma [publicación de GitHub](https://github.com/jmdiez2026/HidroCAUMAX/releases/tag/v1.0.42). Cierra QGIS, ejecuta el asistente: usa automáticamente el perfil default. La instalación es por usuario, sin permisos de administrador, y conserva una copia de la versión anterior. Después abre QGIS con ese perfil y activa el complemento. El instalador no incluye QGIS ni CAUMAX original y no está firmado digitalmente.
 
-1. Antes de actualizar, realiza la migración previa de resultados a `C:\HidroCAUMAX` y conserva los originales; después instala **HidroCAUMAX_v1_0_41.zip**, sin descomprimir, desde **Complementos → Administrar e instalar complementos → Instalar a partir de ZIP**. Acepta sustituir la instalación auxiliar anterior y reinicia QGIS después de actualizar para cargar todos los módulos de esta revisión. El nombre visible es **HidroCAUMAX v.1.0**; la carpeta interna sigue siendo **caumax_consulta** para conservar la continuidad de la actualización.
+1. Antes de actualizar, realiza la migración previa de resultados a `C:\HidroCAUMAX` y conserva los originales; después instala **HidroCAUMAX_v1_0_42.zip**, sin descomprimir, desde **Complementos → Administrar e instalar complementos → Instalar a partir de ZIP**. Acepta sustituir la instalación auxiliar anterior y reinicia QGIS después de actualizar para cargar todos los módulos de esta revisión. El nombre visible es **HidroCAUMAX v.1.0**; la carpeta interna sigue siendo **caumax_consulta** para conservar la continuidad de la actualización.
 2. Activa CAUMAX, carga sus capas y abre **Mapa de caudales máximos → Consulta de capas de caudales máximos**. Selecciona periodo y punto; pulsa **Consultar**.
 3. Una consulta válida habilita **Cuenca hidrográfica**, a la izquierda del informe nativo. Su texto conserva el **110 %** del tamaño de los botones de la derecha; en esta revisión la altura del botón aumenta otro **10 %** respecto a 1.2.10, con redondeo al píxel más cercano. La anchura reserva espacio para el texto completo y el logotipo **GEA-UVa**.
 4. Pulsa el botón para calcular la cuenca. El diálogo se alinea con el borde derecho de QGIS, usa toda su altura y aproximadamente el **36 %** de su anchura. Sigue los cambios de posición y tamaño de QGIS. **Morfología de la Cuenca** presenta la tabla blanca de 19 parámetros: **Parámetro, Valor, Unidad e Interpretación**, con anchuras orientativas **40/13/9/38 %** y espacio mínimo para leer la cabecera Unidad. Valor y Unidad se centran. Interpretación se rellena automáticamente al terminar el cálculo; cada texto ocupa como máximo tres líneas y se conserva completo, con su criterio y referencia, en la ayuda de la celda. Las observaciones técnicas se conservan en los resultados y el informe; se retira su recuadro bajo la tabla.
@@ -365,16 +371,16 @@ La búsqueda está acotada por el radio de referencia de la malla original. Se c
 
 El resumen del MDT activo, punto original, caudal y cierre se muestra en un recuadro blanco dentro de **Resolución MDT**, inmediatamente debajo del estado del cálculo. El resumen de **Suavizado divisoria** utiliza coma decimal y adapta su altura al texto y al ancho disponibles, sin reservar un hueco fijo sobrante.
 
-El botón **Ajuste Punto de Cierre**, junto a **Malla de celdas**, permite modificar un cierre calculado sin salir de la cuenca. El selector permite:
+El botón **Ajuste Punto de Cierre** permite modificar un cierre calculado sin salir de la cuenca. En el Método Racional de 25 m, **Ajustar automáticamente al cauce D8** y **Aceptar expresamente una cuenca diferente** aparecen marcados. El ajuste automático busca una celda conectada al cauce compatible. La excepción de cuenca distinta se aplica al desactivar el ajuste automático. El selector permite:
 
-- Pulsar **Elegir en el mapa** y señalar el cierre deseado.
+- Pulsar **Elegir en el mapa** y señalar el cierre deseado. En el Método Racional de 25 m también puedes arrastrar la cruz azul.
 - Mover el candidato **Norte, Sur, Este u Oeste**, en pasos de una o varias celdas del MDT activo.
 - Revisar coordenadas y distancia al punto original antes de **Aplicar cierre**.
 - Repetir ajustes después de recalcular, manteniendo abiertas la ventana de la cuenca y la del selector. Cerrar el selector conserva el último resultado aplicado.
 
 El clic manual se transforma al CRS del MDT y se lleva al centro de su celda. Se comprueban la extensión, la máscara, NoData, la cota y la dirección D8. Puede elegirse cualquier celda válida dentro de la extensión disponible, en cualquier orientación, también aguas abajo. La selección manual no tiene el antiguo límite de unos 707 m. Si falta cobertura, hace falta un MDT que incluya el nuevo cierre y su cuenca. Las flechas expresan direcciones de la malla proyectada; no deducen el sentido del flujo.
 
-**Aplicar cierre** recalcula el polígono, el curso, la morfología y los resultados asociados. El informe y el proyecto registran expresamente la elección manual. El punto rojo original y el caudal consultado se conservan. Se trabaja con centros y contornos de celdas: la resolución del MDT limita el detalle de la delimitación.
+**Aplicar cierre** recalcula el polígono, el curso, la morfología y los resultados asociados. Si la divisoria toca el límite del MDT, se comprueba una cobertura mayor antes de aceptar el resultado. El informe y el proyecto registran la elección manual. El punto original y el caudal consultado se conservan.
 
 ### Borrar delineados y comenzar otra consulta
 

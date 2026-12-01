@@ -1,3 +1,11 @@
+# HidroCAUMAX 1.0.42 (01/12/2026)
+
+- Método Racional, 25 m: ajuste al cauce D8 y arrastre de la cruz azul. La propuesta se confirma con «Aplicar cierre». Si la divisoria toca el límite del MDT, se verifica una extensión mayor antes de aceptar el resultado.
+- GEA: acciones de guardado y limpieza arriba, acciones de cálculo y análisis abajo. Ventana de cuenca redimensionable y control «Ver malla».
+- «Aplicar MDT y D8 a CAUMAX» selecciona una pareja verificada de 25 o 5 m y mantiene el cálculo bajo control del usuario en el diálogo nativo.
+- Edición de valores de P₀ y Pd-T en copias fuera de CAUMAX_CAPAS. Escala común QGIS/PDF, intervalo fijo opcional conservado con la consulta y NoData tramado en el informe.
+- Se conservan los rásteres oficiales, los algoritmos existentes y el calculador nativo del Método Racional.
+
 # HidroCAUMAX 1.0.38 — Aplicaciones IC-5.2 (29/11/2026)
 
 - Carpeta única `C:\HidroCAUMAX\IC-5.2 Aplicaciones` para JSON del Método Racional; renombrado/verificación segura de `Proyectos`.
