@@ -779,16 +779,54 @@ class RationalLayersBridge(QObject):
         dialog.finished.connect(release)
         dialog.destroyed.connect(release)
 
+    def apply_basin_sources(self, native_dialog, owner, query, analysis):
+        """Select the active fine sources before the next native calculation."""
+        binding = self._bindings.get(id(native_dialog))
+        if (not self._running or binding is None or binding.calculating
+                or binding.basin_display_ref is None or binding.basin_display_ref() is not owner):
+            raise ValueError('El diálogo del Método Racional no está disponible para aplicar las capas.')
+        from .rational_source_recovery import apply_active_rational_pair
+        _, changed = apply_active_rational_pair(native_dialog, query, analysis)
+        if changed:
+            from .project_native_restore import _set_text_quiet
+            native_dialog.basinCalc = None
+            for name in ('btnCalculate', 'btnReport', 'btnFrequencyLaw', 'btnFitInfo'):
+                button = getattr(native_dialog, name, None)
+                if button is not None:
+                    button.setEnabled(False)
+            for name in ('txtResultFlow', 'txtResultReturnPeriod', 'txtArea',
+                         'txtConcentrationTime', 'txtDistance', 'txtHighest', 'txtLowest'):
+                _set_text_quiet(getattr(native_dialog, name, None), None, clear_missing=True)
+            outline = getattr(native_dialog, 'rubberBand', None)
+            if outline is not None:
+                try:
+                    outline.hide()
+                except RuntimeError:
+                    pass
+                if binding.hidden_native_outline is outline:
+                    binding.native_outline_visibility = False
+            # Keep the analysis window open. The next native calculation will
+            # establish a new authoritative result for the configured layers.
+            binding.query_opened = False
+            self._invalidate_basin(
+                binding, 'Capas actualizadas. Vuelve a calcular las variables intermedias.')
+            self._sync_basin(binding)
+        metres = int(analysis.cell_width)
+        action = 'aplicados' if changed else 'ya configurados'
+        return (f'MDT y D8 de {metres} × {metres} m {action} en CAUMAX. '
+                'Se conserva el punto original. Ejecuta «Calcular variables intermedias» '
+                'y después «Calcular» para obtener el caudal.')
+
     def _release_basin_display(self, binding, owner_ref):
         if (self._bindings.get(id(binding.dialog)) is not binding
                 or binding.basin_display_ref is not owner_ref):
             return
         binding.basin_display_ref = None
         owner = owner_ref()
-        analysis = getattr(owner, 'analysis', None)
-        if analysis is None or getattr(owner, '_delineation_cleared', False):
-            return
         try:
+            analysis = getattr(owner, 'analysis', None)
+            if analysis is None or getattr(owner, '_delineation_cleared', False):
+                return
             # Closing a fine or unchecked result must not bring a hidden
             # native 500 m polygon back over the currently visible layers.
             if (min(analysis.cell_width, analysis.cell_height) == 500

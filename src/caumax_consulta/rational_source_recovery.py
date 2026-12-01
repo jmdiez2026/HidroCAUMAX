@@ -4,17 +4,158 @@ The visible QGIS layers and CAUMAX's QSettings-backed calculation paths can
 differ. Reconcile them only after a user accepts the proposed correction.
 Never resample D8, shift the outlet, or alter the user's other climate rasters.
 """
+import json
+import math
 from pathlib import Path
+import sys
 from types import SimpleNamespace
 from uuid import uuid4
 
 from osgeo import gdal
 from qgis.PyQt.QtCore import QSettings
 
-from .rational_grid_validation import verify_fine_rational_pair
+from .rational_grid_validation import (
+    _cell, _inflow_at_closure, _valid, verify_fine_rational_pair,
+)
 
 
-def activate_verified_qgis_pair(layers_module, dem_source, d8_source, x, y):
+def _active_source_signature(paths):
+    """Track the original rasters and sidecars that can affect their data."""
+    signature = []
+    for path in map(Path, paths):
+        stat = path.stat()
+        sidecars = {}
+        for extension in ('.msk', '.aux.xml'):
+            sidecar = Path(str(path) + extension)
+            if sidecar.is_file():
+                info = sidecar.stat()
+                sidecars[extension] = [info.st_size, info.st_mtime_ns]
+        signature.append(dict(path=str(path), size=stat.st_size, mtime_ns=stat.st_mtime_ns,
+                              sidecars=sidecars))
+    return signature
+
+
+def _configured_copies_match(paths, active_sources):
+    if len(paths) != 2:
+        return False
+    for path in paths:
+        dataset = None
+        try:
+            if not path.is_file():
+                return False
+            dataset = gdal.Open(str(path), gdal.GA_ReadOnly)
+            provenance = json.loads(dataset.GetMetadataItem('HIDROCAUMAX_PROVENANCE') or '{}')
+            if provenance.get('active_pair_sources') != active_sources:
+                return False
+        except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
+            return False
+        finally:
+            dataset = None
+    # Provenance alone does not establish that the copied files still match
+    # what was published. Their pair in the normal export index must be intact.
+    from .improved_storage import exported_pairs
+    return any(paths == pair for pair in exported_pairs())
+
+
+def _verified_pair(dem_source, d8_source, x, y, analysis=None):
+    verified = verify_fine_rational_pair(dem_source, d8_source, x, y)
+    if not verified:
+        raise ValueError('El par de capas activo no es de 25 o 5 m.')
+    if analysis is not None:
+        resolution = verified['resolution_m']
+        if not all(math.isclose(float(size), resolution, rel_tol=0, abs_tol=1e-7)
+                   for size in (analysis.cell_width, analysis.cell_height)):
+            raise ValueError('El MDT y D8 ya no coinciden con la resolución activa de HidroCAUMAX.')
+        _verify_adjusted_outlet(dem_source, d8_source,
+                                float(analysis.outlet_x), float(analysis.outlet_y))
+    return verified
+
+
+def _verify_adjusted_outlet(dem_path, d8_path, x, y):
+    """Check the displayed closure in the grids already validated above."""
+    if not all(math.isfinite(value) for value in (x, y)):
+        raise ValueError('El cierre de la cuenca activa no tiene coordenadas válidas.')
+    from .hydro_export import _open_raster
+    for path, label in ((dem_path, 'MDT'), (d8_path, 'D8')):
+        dataset = band = None
+        try:
+            dataset = _open_raster(path)
+            col, row = _cell(dataset, dataset.GetGeoTransform(), x, y, label)
+            band = dataset.GetRasterBand(1)
+            window = (col, row, 1, 1)
+            values = band.ReadAsArray(*window)
+            if values is not None and _valid(band, values, window)[0, 0]:
+                continue
+            if label == 'D8' and values is not None and _inflow_at_closure(dataset, col, row):
+                continue
+            raise ValueError(f'La celda del cierre ajustado no tiene datos válidos en el {label}.')
+        finally:
+            band = dataset = None
+
+
+def apply_active_rational_pair(native_dialog, query, analysis):
+    """Return `(paths, changed)` after applying the verified active 25/5 m pair.
+
+    The native coordinates are compared against the original query. The
+    displayed closure may be adjusted to a different cell; both locations
+    must be viable and neither is moved by applying the source paths.
+    """
+    from qgis.core import QgsCoordinateReferenceSystem
+    from .rational_inputs import _rational_coordinate
+    from .rational_layers_bridge import _native_module
+
+    reference = QgsCoordinateReferenceSystem('EPSG:25830')
+    if (getattr(query, 'source_kind', None) != 'rational' or analysis is None
+            or query.crs != reference
+            or QgsCoordinateReferenceSystem.fromWkt(analysis.crs_wkt) != reference):
+        raise ValueError('El análisis activo debe pertenecer al Método racional en EPSG:25830.')
+    module = _native_module(native_dialog)
+    layers = (sys.modules.get(module.__name__.rsplit('.', 1)[0] + '.layers')
+              if module is not None else None)
+    if not (layers is not None and callable(getattr(layers, 'getLayerPath', None))
+            and all(hasattr(layers, key) for key in ('MDT', 'FLOWDIRS'))):
+        raise ValueError('El diálogo del Método racional ya no está disponible.')
+    x, y = float(query.x), float(query.y)
+
+    def require_current_point():
+        # outletPoint() also queries BASINS and can show a native modal; use
+        # precisely the same fields via the existing Spanish decimal parser.
+        try:
+            entered = tuple(_rational_coordinate(field.text())
+                            for field in (native_dialog.txtX, native_dialog.txtY))
+        except (AttributeError, RuntimeError, TypeError, ValueError) as error:
+            raise ValueError('El cierre nativo del Método racional no está disponible.') from error
+        if not all(math.isclose(a, b, rel_tol=0, abs_tol=1e-7)
+                   for a, b in zip(entered, (x, y))):
+            raise ValueError('El cierre nativo ha cambiado desde la consulta activa de HidroCAUMAX.')
+
+    require_current_point()
+    paths = tuple(Path(path).expanduser().resolve()
+                  for path in (query.dem_path, query.directions_path))
+    try:
+        configured = tuple(Path(layers.getLayerPath(key)).expanduser().resolve()
+                           for key in (layers.MDT, layers.FLOWDIRS))
+    except (OSError, RuntimeError, TypeError, ValueError, KeyError):
+        configured = ()
+    if paths == configured:
+        _verified_pair(*paths, x, y, analysis)
+        require_current_point()
+        return tuple(map(str, paths)), False
+    active_sources = _active_source_signature(paths)
+    if _configured_copies_match(configured, active_sources):
+        _verified_pair(*configured, x, y, analysis)
+        require_current_point()
+        if _active_source_signature(paths) != active_sources:
+            raise ValueError('El MDT o el D8 activo ha cambiado durante la verificación.')
+        return tuple(map(str, configured)), False
+    paths = activate_verified_qgis_pair(layers, *paths, x, y, analysis=analysis,
+                                         ensure_current=require_current_point,
+                                         active_sources=active_sources)
+    return paths, True
+
+
+def activate_verified_qgis_pair(layers_module, dem_source, d8_source, x, y, *,
+                                 analysis=None, ensure_current=None, active_sources=None):
     """Persist a proven plugin-owned pair and select it for native CAUMAX.
 
     Caller confirms the change first and verifies project-layer ownership.
@@ -24,9 +165,7 @@ def activate_verified_qgis_pair(layers_module, dem_source, d8_source, x, y):
     if not (hasattr(layers_module, '_layerPaths')
             and all(hasattr(layers_module, key) for key in ('MDT', 'FLOWDIRS'))):
         raise ValueError('CAUMAX no permite actualizar las fuentes racionales de forma segura.')
-    verified = verify_fine_rational_pair(dem_source, d8_source, x, y)
-    if not verified:
-        raise ValueError('El par de capas activo no es de 25 o 5 m.')
+    verified = _verified_pair(dem_source, d8_source, x, y, analysis)
     from .improved_storage import export_directory, record_exports, _compatible
     from .hydro_export import _raster_export, _open_raster
     directory = export_directory().resolve()
@@ -36,6 +175,8 @@ def activate_verified_qgis_pair(layers_module, dem_source, d8_source, x, y):
                directory / f'Direccion_D8_caumax_{resolution}m_{token}.tif')
     products = SimpleNamespace(metadata={'engine': 'TauDEM', 'source': 'QGIS owned drainage results',
                                          'resolution_m': resolution})
+    if active_sources is not None:
+        products.metadata['active_pair_sources'] = active_sources
     created = []
     try:
         # The export helper verifies georeferencing, values and NoData against
@@ -49,9 +190,14 @@ def activate_verified_qgis_pair(layers_module, dem_source, d8_source, x, y):
             finally:
                 raster = None
             created.append(Path(written))
-        verify_fine_rational_pair(*targets, x, y)
+        _verified_pair(*targets, x, y, analysis)
         if not _compatible(*targets):
             raise ValueError('Los TIFF publicados no conservan una pareja ESRI-D8 válida.')
+        if active_sources is not None and _active_source_signature(
+                (dem_source, d8_source)) != active_sources:
+            raise ValueError('El MDT o el D8 activo ha cambiado durante la exportación.')
+        if ensure_current is not None:
+            ensure_current()
         record_exports({'dem': str(targets[0]), 'directions_caumax': str(targets[1])})
     except Exception:
         # None of the native CAUMAX sources have been changed at this point.
@@ -65,6 +211,11 @@ def activate_verified_qgis_pair(layers_module, dem_source, d8_source, x, y):
     keys = (layers_module.MDT, layers_module.FLOWDIRS)
     previous = tuple(layers_module._layerPaths.get(key) for key in keys)
     settings = QSettings()
+    reader = getattr(settings, 'value', None)
+    previous_settings = (tuple(reader('/caumax/' + str(key)) for key in keys)
+                         if callable(reader) else previous)
+    if ensure_current is not None:
+        ensure_current()
     try:
         for key, path in zip(keys, targets):
             layers_module._layerPaths[key] = str(path)
@@ -79,13 +230,15 @@ def activate_verified_qgis_pair(layers_module, dem_source, d8_source, x, y):
             for key in keys:
                 cached.pop(key, None)
     except Exception:
-        for key, old in zip(keys, previous):
+        for key, old, saved in zip(keys, previous, previous_settings):
             if old is None:
                 layers_module._layerPaths.pop(key, None)
-                settings.remove('/caumax/' + str(key))
             else:
                 layers_module._layerPaths[key] = old
-                settings.setValue('/caumax/' + str(key), old)
+            if saved is None:
+                settings.remove('/caumax/' + str(key))
+            else:
+                settings.setValue('/caumax/' + str(key), saved)
         settings.sync()
         raise
     return tuple(map(str, targets))

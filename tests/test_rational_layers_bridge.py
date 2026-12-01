@@ -353,6 +353,68 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.assertFalse(original.isVisible())
         sip.delete(child)
 
+    def test_explicit_apply_configures_native_layers_and_retires_stale_calculation(self):
+        from caumax_consulta.native_plugin import NativeCaumaxPlugin
+
+        class DetailedBasin(QDialog):
+            active_resolution_changed = pyqtSignal(str)
+
+            def set_apply_caumax_sources_handler(self, handler):
+                self.apply_sources = handler
+
+        binding = self.attach()
+        self.complete_parameters(binding)
+        binding.query_opened = True
+        self.bridge.on_query_started = Mock()
+        self.dialog.btnReport = QPushButton('Informe', self.dialog)
+        self.dialog.btnFrequencyLaw = QPushButton('Ley de frecuencia', self.dialog)
+        self.dialog.btnFitInfo = QPushButton('Ajuste', self.dialog)
+        self.dialog.calcParameters = Mock()
+        self.dialog.calculate = Mock()
+        original_coordinates = self.dialog.txtX.text(), self.dialog.txtY.text()
+        original_p0 = self.dialog.txtP0.text()
+        plugin = NativeCaumaxPlugin.__new__(NativeCaumaxPlugin)
+        QObject.__init__(plugin)
+        plugin._rational_layers = self.bridge
+        child = DetailedBasin(self.dialog)
+        child.analysis = SimpleNamespace(cell_width=5., cell_height=5.)
+        plugin._link_rational_resolution(self.dialog, child)
+        query = object()
+        with patch('caumax_consulta.rational_source_recovery.apply_active_rational_pair',
+                   return_value=(('mdt.tif', 'd8.tif'), True)) as activate:
+            message = child.apply_sources(query, child.analysis)
+        activate.assert_called_once_with(self.dialog, query, child.analysis)
+        self.assertIn('5 × 5 m', message)
+        self.assertIn('Calcular variables intermedias', message)
+        self.assertIsNone(self.dialog.basinCalc)
+        self.assertFalse(binding.basin_ready)
+        self.assertFalse(self.dialog.btnCalculate.isEnabled())
+        self.assertFalse(self.dialog.btnReport.isEnabled())
+        self.assertFalse(self.dialog.btnFrequencyLaw.isEnabled())
+        self.assertFalse(self.dialog.btnFitInfo.isEnabled())
+        self.assertEqual(self.dialog.txtResultFlow.text(), '')
+        self.assertEqual(self.dialog.txtP0.text(), original_p0)
+        self.assertEqual((self.dialog.txtX.text(), self.dialog.txtY.text()), original_coordinates)
+        self.dialog.calcParameters.assert_not_called()
+        self.dialog.calculate.assert_not_called()
+        self.bridge.on_query_started.assert_not_called()
+        self.assertIs(binding.basin_display_ref(), child)
+        sip.delete(child)
+
+    def test_native_apply_rejects_busy_or_unbound_dialog_before_touching_sources(self):
+        binding = self.attach()
+        child = QDialog(self.dialog)
+        analysis = SimpleNamespace(cell_width=5., cell_height=5.)
+        with patch('caumax_consulta.rational_source_recovery.apply_active_rational_pair') as activate:
+            with self.assertRaisesRegex(ValueError, 'no está disponible'):
+                self.bridge.apply_basin_sources(self.dialog, child, object(), analysis)
+            self.bridge.register_basin_display(self.dialog, child)
+            binding.calculating.add('flow')
+            with self.assertRaisesRegex(ValueError, 'no está disponible'):
+                self.bridge.apply_basin_sources(self.dialog, child, object(), analysis)
+            activate.assert_not_called()
+        sip.delete(child)
+
     def test_d8_panel_notifies_after_synchronizing_the_same_native_outline(self):
         binding = self.attach()
         original = self.native_outline()

@@ -3,12 +3,13 @@ from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QCoreApplication, QEvent, QObject, Qt, QSize
-from qgis.PyQt.QtWidgets import QDialog
+from qgis.PyQt.QtTest import QTest
+from qgis.PyQt.QtWidgets import QDialog, QMainWindow
 from qgis.core import QgsGeometry, QgsPointXY, QgsProject, QgsWkbTypes
 from qgis.gui import QgsMapCanvas, QgsRubberBand
 
@@ -207,6 +208,96 @@ class RationalBasinDialogTests(unittest.TestCase):
         self.dialog.close()
         self.assertFalse(native.rubberBand.isVisible())
         self.assertIsNone(binding.basin_display_ref)
+
+    def test_apply_caumax_sources_uses_only_the_settled_active_verified_pair(self):
+        dialog = self.dialog
+        controller = self.controller_with_fine_variant()
+        controller.active_key = '25'
+        controller.needs_reference_check = Mock(return_value=False)
+        button = dialog.apply_caumax_sources_button
+        bar = Mock()
+        self.iface.messageBar = lambda: bar
+        note = 'MDT y D8 aplicados a CAUMAX. Calcula las variables intermedias.'
+        handler = Mock(return_value=note)
+        self.assertFalse(button.isEnabled())
+        dialog.set_apply_caumax_sources_handler(handler)
+        self.assertTrue(button.isEnabled())
+        self.assertEqual(button.text(), 'Aplicar MDT y D8 a CAUMAX')
+        self.assertIn('#D8F2E0', button.styleSheet())
+
+        dialog._resolution_pending = True
+        dialog._refresh_outlet_button()
+        self.assertFalse(button.isEnabled())
+        dialog._apply_caumax_sources()  # A queued or synthetic click must still recheck.
+        handler.assert_not_called()
+        dialog._resolution_pending = False
+        controller.needs_reference_check.return_value = True
+        dialog._refresh_outlet_button()
+        self.assertFalse(button.isEnabled())
+        controller.needs_reference_check.return_value = False
+
+        query = dialog.query
+        dialog.query = replace(query, directions_path=str(self.fixture.folder / 'absent.tif'))
+        controller.variants['25']['query'] = dialog.query
+        dialog._refresh_outlet_button()
+        self.assertFalse(button.isEnabled())
+        dialog.query = query
+        controller.variants['25']['query'] = query
+        dialog._refresh_outlet_button()
+        button.click()
+        handler.assert_called_once_with(query, dialog.analysis)
+        self.assertEqual(dialog.resolution_status.text(), note)
+        self.assertEqual(bar.pushMessage.call_args.args, ('HidroCAUMAX', note))
+
+        fine = controller.variants['5']
+        dialog._active_resolution_key = controller.active_key = '5'
+        dialog.query, dialog.analysis = fine['query'], fine['analysis']
+        dialog._refresh_outlet_button()
+        handler.reset_mock()
+        button.click()
+        handler.assert_called_once_with(fine['query'], fine['analysis'])
+        handler.side_effect = ValueError('Mallas incompatibles.')
+        with patch('caumax_consulta.basin_dialog.QMessageBox.warning') as warning:
+            button.click()
+        warning.assert_called_once()
+        self.assertIn('Mallas incompatibles.', dialog.resolution_status.text())
+
+    def test_rational_window_resizes_and_keeps_actions_and_user_geometry(self):
+        dialog = self.dialog
+        self.assertEqual(dialog.cell_grid_check.text(), 'Ver malla')
+        self.assertTrue(dialog.windowFlags() & Qt.WindowMaximizeButtonHint)
+        host = QMainWindow()
+        host.setAttribute(Qt.WA_DontShowOnScreen)
+        host.setGeometry(10, 10, 780, 560)
+        self.addCleanup(host.close)
+        dialog._qgis_window = host
+        host.installEventFilter(dialog)
+        host.show()
+        dialog.show()
+        QTest.qWait(20)
+        self.assertTrue(dialog._initial_placement_done)
+        buttons = dialog._resolution_action_buttons
+        self.assertEqual(tuple(button.text() for button in buttons),
+                         ('Nueva selección', 'Ajuste Punto de Cierre', 'Borrar Delineado',
+                          'Aplicar MDT y D8 a CAUMAX'))
+        for width, height in ((520, 600), (650, 825), (900, 700)):
+            with self.subTest(width=width, height=height):
+                dialog.resize(width, height)
+                QTest.qWait(110)
+                dialog._fit_rows()
+                self.fixture.app.processEvents()
+                self.assertEqual(dialog.height(), height)
+                self.assertLessEqual(dialog.width(), max(width, dialog.minimumSizeHint().width()) + 2)
+                clear, apply = buttons[-2:]
+                self.assertEqual(clear.geometry().center().y(), apply.geometry().center().y())
+                self.assertLess(clear.geometry().right(), apply.x())
+                self.assertTrue(all(button.width() >= button.minimumSizeHint().width()
+                                    for button in buttons))
+        user_geometry = dialog.geometry()
+        host.setGeometry(30, 40, 740, 530)
+        dialog._resolution_status('Prueba tras actualizar la cuenca.')
+        QTest.qWait(100)
+        self.assertEqual(dialog.geometry(), user_geometry)
 
     def test_report_buttons_order_and_consulta_names(self):
         """Keep save/open consultation before PDF; Cerrar stays on the right."""
