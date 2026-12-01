@@ -7,6 +7,7 @@ from types import ModuleType, SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from osgeo import gdal
 from qgis.core import QgsApplication, QgsCoordinateReferenceSystem
 
 import test_rational_grid_validation as fixture
@@ -134,6 +135,33 @@ class RationalApplySourcesTests(unittest.TestCase):
         self.assertTrue(changed)
         self.assertNotEqual(updated, paths)
         self.assertTrue(all(path.is_file() for path in map(Path, paths)))
+
+    def test_pam_statistics_do_not_republish_but_a_pam_band_scale_change_does(self):
+        query, analysis = self.inputs(5)
+        paths, changed = apply_active_rational_pair(self.native, query, analysis)
+        self.assertTrue(changed)
+        original_files = sorted(self.output.iterdir())
+        dem = Path(query.dem_path)
+        stamp = dem.stat().st_mtime_ns
+        aux = Path(str(dem) + '.aux.xml')
+        self.assertFalse(aux.exists())
+
+        dataset = gdal.Open(str(dem), gdal.GA_ReadOnly)
+        self.assertEqual(dataset.GetRasterBand(1).ComputeStatistics(False)[0], 100)
+        dataset = None
+        self.assertTrue(aux.is_file())
+        self.assertEqual(dem.stat().st_mtime_ns, stamp)
+        self.assertEqual(apply_active_rational_pair(self.native, query, analysis), (paths, False))
+        self.assertEqual(sorted(self.output.iterdir()), original_files)
+        self.recorder.assert_called_once()
+
+        dataset = gdal.Open(str(dem), gdal.GA_ReadOnly)
+        self.assertEqual(dataset.GetRasterBand(1).SetScale(2.0), gdal.CE_None)
+        dataset = None
+        self.assertEqual(dem.stat().st_mtime_ns, stamp)
+        updated, changed = apply_active_rational_pair(self.native, query, analysis)
+        self.assertTrue(changed)
+        self.assertNotEqual(updated, paths)
 
     def test_invalid_point_resolution_or_adjusted_outlet_leaves_configuration_untouched(self):
         query, analysis = self.inputs(5)

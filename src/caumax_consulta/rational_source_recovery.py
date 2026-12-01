@@ -21,17 +21,36 @@ from .rational_grid_validation import (
 
 def _active_source_signature(paths):
     """Track the original rasters and sidecars that can affect their data."""
+    from .hydro_export import _open_raster
+
     signature = []
     for path in map(Path, paths):
         stat = path.stat()
-        sidecars = {}
-        for extension in ('.msk', '.aux.xml'):
-            sidecar = Path(str(path) + extension)
-            if sidecar.is_file():
-                info = sidecar.stat()
-                sidecars[extension] = [info.st_size, info.st_mtime_ns]
-        signature.append(dict(path=str(path), size=stat.st_size, mtime_ns=stat.st_mtime_ns,
-                              sidecars=sidecars))
+        mask = Path(str(path) + '.msk')
+        mask_stamp = None
+        if mask.is_file():
+            info = mask.stat()
+            mask_stamp = [info.st_size, info.st_mtime_ns]
+        # A read-only provider may create or update PAM statistics on .aux.xml.
+        # Compare what the reader uses, including geometry and band properties
+        # from PAM, rather than treating a timestamp on the cache as new data.
+        dataset = band = None
+        try:
+            dataset = _open_raster(path)
+            band = dataset.GetRasterBand(1)
+            signature.append(dict(
+                path=str(path), size=stat.st_size, mtime_ns=stat.st_mtime_ns,
+                mask_stamp=mask_stamp, dimensions=[dataset.RasterXSize, dataset.RasterYSize],
+                transform=list(dataset.GetGeoTransform()), crs=dataset.GetProjectionRef(),
+                datatype=band.DataType, unit=band.GetUnitType(), mask_flags=band.GetMaskFlags(),
+                # Strings keep the optional NaN NoData stable in JSON comparisons.
+                nodata=repr(band.GetNoDataValue()), scale=repr(band.GetScale()),
+                offset=repr(band.GetOffset()),
+                encoding=dataset.GetMetadataItem('FLOW_DIRECTION_ENCODING'),
+                product=dataset.GetMetadataItem('HIDROCAUMAX_PRODUCT'),
+            ))
+        finally:
+            band = dataset = None
     return signature
 
 
