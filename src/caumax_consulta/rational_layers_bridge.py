@@ -32,6 +32,11 @@ BASIN_BUTTON_NAME = 'btnCuencaHidrograficaRacionalHidroCAUMAX'
 FREQUENCY_BUTTON_NAME = 'btnCalcularFrecuenciaHidroCAUMAX'
 CLEAN_BUTTON_NAME = 'btnLimpiarCapasHidroCAUMAX'
 SAVE_COMPLETE_NAME = 'btnGuardarCuencaCompletaHidroCAUMAX'
+FREQUENCY_BUTTON_STYLE = '''QPushButton { background-color: #174A79; color: #FFFFFF;
+border: 1px solid #12395F; border-radius: 3px; padding: 2px 6px; }
+QPushButton:hover { background-color: #205989; }
+QPushButton:pressed { background-color: #11395F; }
+QPushButton:disabled { background-color: #405D79; color: #DFE8F0; }'''
 _FLOW_INPUTS = ('txtArea', 'txtConcentrationTime', 'txtI1Id', 'txtRainfall',
                 'txtIntensityFactor', 'txtP0', 'txtP0Corrector', 'txtUniformity',
                 'txtCorrectedRainfall', 'txtP0CorrectorReturnPeriod', 'txtRainfallCorrection')
@@ -520,7 +525,7 @@ class RationalLayersBridge(QObject):
             Path(__file__).parent / 'assets' / 'calcular_q_vs_t_modelo2.svg')))
         compact_gea_button(frequency_button)
         frequency_button.setLayoutDirection(Qt.LeftToRight)
-        frequency_button.setStyleSheet(ACTION_BUTTON_STYLE)
+        frequency_button.setStyleSheet(FREQUENCY_BUTTON_STYLE)
         frequency_button.setToolTip('Calcular y mostrar la tabla y el gráfico de caudales '
                                    'para varios periodos de retorno.')
         frequency_button.setEnabled(False)

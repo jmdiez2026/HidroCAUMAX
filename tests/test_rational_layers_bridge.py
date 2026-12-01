@@ -400,6 +400,9 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.assertEqual(button.iconSize(), original_size)
         self.assertFalse(binding.frequency_button.icon().isNull())
         self.assertEqual(binding.frequency_button.text(), 'Calcular Q vs. T')
+        self.assertIn('background-color: #174A79', binding.frequency_button.styleSheet())
+        self.assertIn('color: #FFFFFF', binding.frequency_button.styleSheet())
+        self.assertIn('background-color: #D9F0FF', binding.basin_button.styleSheet())
         self.assertEqual(binding.action_row_bottom.indexOf(binding.frequency_button), 0)
         self.assertEqual(binding.action_row_bottom.indexOf(binding.basin_button), 1)
         self.assertEqual(binding.action_row_bottom.indexOf(binding.button), 2)
@@ -474,7 +477,8 @@ class RationalLayersBridgeTests(unittest.TestCase):
                     self.assertLess(previous.geometry().right(), following.x())
             for b in (*top_buttons, *bottom_buttons):
                 self.assertFalse(b.icon().isNull())
-                self.assertIn('#D9F0FF', b.styleSheet())
+                background = '#174A79' if b is binding.frequency_button else '#D9F0FF'
+                self.assertIn('background-color: ' + background, b.styleSheet())
                 self.assertIn('padding: 2px 6px', b.styleSheet())
                 # No elided text and both rows use a uniform compact height.
                 self.assertGreaterEqual(b.width(), b.sizeHint().width())
