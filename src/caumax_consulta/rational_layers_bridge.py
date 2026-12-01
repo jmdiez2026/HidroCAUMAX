@@ -20,7 +20,7 @@ from qgis.core import (QgsCoordinateReferenceSystem, QgsCoordinateTransform,
                        QgsPointXY, QgsProject, QgsCsException)
 
 from .rational_export import (BUTTON_STYLE, BUTTON_NAME as SAVE_BUTTON_NAME,
-    ACTION_FRAME_NAME, ACTION_BUTTON_STYLE, EXPORT_OWNER_PROPERTY,
+    ACTION_FRAME_NAME, ACTION_BUTTON_STYLE, EXPORT_OWNER_PROPERTY, SAVE_CLOSURE_NAME,
     compact_gea_button, _place_export_button)
 from .caumax_bridge import LOGO_PATH
 
@@ -31,7 +31,6 @@ PANEL_NAME = 'HidroCAUMAXRationalLayersContainer'
 BASIN_BUTTON_NAME = 'btnCuencaHidrograficaRacionalHidroCAUMAX'
 FREQUENCY_BUTTON_NAME = 'btnCalcularFrecuenciaHidroCAUMAX'
 CLEAN_BUTTON_NAME = 'btnLimpiarCapasHidroCAUMAX'
-SAVE_CLOSURE_NAME = 'btnGuardarCierreRacionalHidroCAUMAX'
 SAVE_COMPLETE_NAME = 'btnGuardarCuencaCompletaHidroCAUMAX'
 _FLOW_INPUTS = ('txtArea', 'txtConcentrationTime', 'txtI1Id', 'txtRainfall',
                 'txtIntensityFactor', 'txtP0', 'txtP0Corrector', 'txtUniformity',
@@ -495,25 +494,22 @@ class RationalLayersBridge(QObject):
         frame.setObjectName(ACTION_FRAME_NAME)
         frame.setStyleSheet(f'QFrame#{ACTION_FRAME_NAME} {{ border: 1px solid #7EB4D0; '
                            'border-radius: 3px; background-color: #F2F9FD; }')
-        # Exactly three analytical actions on the upper row (beside the logo),
-        # and three save actions on the lower row. The separately owned
-        # "Guardar Divisoria" button is inserted between Cierre and IC-5.2
-        # by rational_export, independently of plugin load order. The red
-        # cleanup action remains on the far right, outside the six blue buttons.
+        # The logo and save actions share the upper row with the red cleanup
+        # button at the far right. The three analysis actions sit below them.
         # Compact GEA-only padding and 18 px icons keep the full native captions legible.
         rows = QVBoxLayout(frame)
         rows.setContentsMargins(5, 3, 5, 3)
         rows.setSpacing(3)
-        row = QHBoxLayout()
-        row.setObjectName('HidroCAUMAXPrimaryActions')
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(6)
-        rows.addLayout(row)
-        lower_row = QHBoxLayout()
-        lower_row.setObjectName('HidroCAUMAXSecondaryActions')
-        lower_row.setContentsMargins(0, 0, 0, 0)
-        lower_row.setSpacing(6)
-        rows.addLayout(lower_row)
+        save_row = QHBoxLayout()
+        save_row.setObjectName('HidroCAUMAXSecondaryActions')
+        save_row.setContentsMargins(0, 0, 0, 0)
+        save_row.setSpacing(6)
+        rows.addLayout(save_row)
+        analysis_row = QHBoxLayout()
+        analysis_row.setObjectName('HidroCAUMAXPrimaryActions')
+        analysis_row.setContentsMargins(0, 0, 0, 0)
+        analysis_row.setSpacing(6)
+        rows.addLayout(analysis_row)
         logo = QLabel(frame)
         logo.setObjectName('HidroCAUMAXSharedGEALogo')
         logo.setToolTip('GEA · Universidad de Valladolid')
@@ -521,7 +517,7 @@ class RationalLayersBridge(QObject):
         if not pixmap.isNull():
             logo.setPixmap(pixmap.scaledToHeight(24, Qt.SmoothTransformation))
         logo.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
-        row.addWidget(logo, 0, Qt.AlignVCenter)
+        save_row.addWidget(logo, 0, Qt.AlignVCenter)
         frequency_button = QPushButton('Calcular Q vs. T', frame)
         frequency_button.setObjectName(FREQUENCY_BUTTON_NAME)
         # Model 2 expressly selected by the user: Q/T line chart with
@@ -534,7 +530,7 @@ class RationalLayersBridge(QObject):
         frequency_button.setToolTip('Calcular y mostrar la tabla y el gráfico de caudales '
                                    'para varios periodos de retorno.')
         frequency_button.setEnabled(False)
-        row.addWidget(frequency_button, 0, Qt.AlignLeft)
+        analysis_row.addWidget(frequency_button, 0, Qt.AlignLeft)
         closure_button = QPushButton('Guardar Cierre', frame)
         closure_button.setObjectName(SAVE_CLOSURE_NAME)
         closure_button.setStyleSheet(ACTION_BUTTON_STYLE)
@@ -542,7 +538,7 @@ class RationalLayersBridge(QObject):
             Path(__file__).parent / 'assets' / 'guardar_cierre_modelo3.svg')))
         compact_gea_button(closure_button)
         closure_button.setToolTip('Guardar el punto exacto seleccionado en un SHP amarillo y cargarlo en QGIS.')
-        lower_row.addWidget(closure_button, 0, Qt.AlignLeft)
+        save_row.addWidget(closure_button, 0, Qt.AlignLeft)
         complete_button = QPushButton('Guardar IC-5.2', frame)
         complete_button.setObjectName(SAVE_COMPLETE_NAME)
         complete_button.setStyleSheet(ACTION_BUTTON_STYLE)
@@ -550,7 +546,7 @@ class RationalLayersBridge(QObject):
             Path(__file__).parent / 'assets' / 'guardar_ic52_modelo2.svg')))
         compact_gea_button(complete_button)
         complete_button.setToolTip('Guardar el análisis completo IC-5.2, sus capas, estilos, MDT/D8 y coordenadas en .hidrocuenca.')
-        lower_row.addWidget(complete_button, 0, Qt.AlignLeft)
+        save_row.addWidget(complete_button, 0, Qt.AlignLeft)
         basin_button = QPushButton('IC-5.2 Análisis Cuenca', frame)
         basin_button.setObjectName(BASIN_BUTTON_NAME)
         # Model 3 chosen by the user: watershed outline with a magnifying glass,
@@ -561,7 +557,7 @@ class RationalLayersBridge(QObject):
         basin_button.setLayoutDirection(Qt.LeftToRight)
         basin_button.setStyleSheet(ACTION_BUTTON_STYLE)
         basin_button.setEnabled(False)
-        row.addWidget(basin_button, 0, Qt.AlignLeft)
+        analysis_row.addWidget(basin_button, 0, Qt.AlignLeft)
         button = QPushButton('Mejorar resolución MDT', frame)
         button.setObjectName(BUTTON_NAME)
         button.setIcon(QIcon(str(
@@ -569,9 +565,9 @@ class RationalLayersBridge(QObject):
         compact_gea_button(button)
         button.setStyleSheet(ACTION_BUTTON_STYLE)
         button.setToolTip('Abrir en una ventana independiente las opciones de generación para el punto actual.')
-        row.addWidget(button, 0, Qt.AlignLeft)
-        row.addStretch()
-        lower_row.addStretch()
+        analysis_row.addWidget(button, 0, Qt.AlignLeft)
+        analysis_row.addStretch()
+        save_row.addStretch()
         from .clean_layers_ui import clean_button
         clean = clean_button(frame)
         clean.setObjectName(CLEAN_BUTTON_NAME)
@@ -580,7 +576,7 @@ class RationalLayersBridge(QObject):
         clean.setStyleSheet(clean.styleSheet().replace(
             'padding: 2px 4px', 'padding: 2px 6px'))
         compact_gea_button(clean)
-        lower_row.addWidget(clean, 0, Qt.AlignRight)
+        save_row.addWidget(clean, 0, Qt.AlignRight)
         layout.addWidget(frame)
         error = QLabel(container)
         error.setTextFormat(Qt.PlainText)
@@ -593,8 +589,8 @@ class RationalLayersBridge(QObject):
         binding = _Binding(dialog, container, button, None, error, self._native_crs())
         from .native_decimal import RationalDecimalPresentation
         binding.decimal_presentation = RationalDecimalPresentation(dialog)
-        binding.basin_button, binding.action_row = basin_button, row
-        binding.action_row_bottom = lower_row
+        binding.basin_button, binding.action_row = basin_button, save_row
+        binding.action_row_bottom = analysis_row
         binding.frequency_button = frequency_button
         binding.closure_button = closure_button
         binding.complete_button = complete_button

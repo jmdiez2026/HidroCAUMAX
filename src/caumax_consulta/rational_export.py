@@ -24,6 +24,7 @@ from .watershed_export import _check_new_destination
 
 
 BUTTON_NAME = 'btnExportarCuencaAuxiliar'
+SAVE_CLOSURE_NAME = 'btnGuardarCierreRacionalHidroCAUMAX'
 BUTTON_STYLE = '''QPushButton { background-color: #D9F0FF; color: #173D52;
 border: 1px solid #7EB4D0; border-radius: 3px; padding: 5px 9px; }
 QPushButton:hover { background-color: #C7E8FF; }
@@ -51,18 +52,24 @@ def _place_export_button(dialog, button, grouped=True):
     """Share one GEA strip while each bridge retains its own button lifecycle."""
     frame = dialog.findChild(QFrame, ACTION_FRAME_NAME) if grouped else None
     if frame is not None:
-        # The shared GEA bar has two rows. "Guardar Divisoria" belongs on
-        # the second row, always between "Guardar Cierre" and "Guardar IC-5.2".
-        # This works whether the export bridge or the rational tools load first.
+        # Anchor the separately owned export after "Guardar Cierre", whether
+        # the export bridge or the rational tools load first.
         target = frame.findChild(QHBoxLayout, 'HidroCAUMAXSecondaryActions')
         if target is None:
             target = frame.findChild(QHBoxLayout, 'HidroCAUMAXPrimaryActions')
         if target is None:
             return
         desired_index = 1 if target.objectName() == 'HidroCAUMAXSecondaryActions' else 2
-        if target.indexOf(button) == desired_index:
+        closure = frame.findChild(QPushButton, SAVE_CLOSURE_NAME)
+        current_index = target.indexOf(button)
+        closure_index = target.indexOf(closure) if closure is not None else -1
+        if closure_index >= 0:
+            desired_index = closure_index + 1
+            if 0 <= current_index < closure_index:
+                desired_index -= 1  # Removing an earlier button shifts the anchor.
+        if current_index == desired_index:
             return
-        if target.indexOf(button) >= 0:
+        if current_index >= 0:
             target.removeWidget(button)
         old_parent = button.parentWidget()
         old_layout = old_parent.layout() if old_parent is not None else None

@@ -86,3 +86,12 @@ jobs:
           timeout --signal=TERM --kill-after=5s 45s /usr/bin/python3 -m unittest discover -s tests -p 'test_v1_0_35_qgis.py' -v
           timeout --signal=TERM --kill-after=5s 45s /usr/bin/python3 -m unittest discover -s tests -p 'test_v1_0_36_qgis.py' -v
           timeout --signal=TERM --kill-after=5s 45s /usr/bin/python3 -m unittest discover -s tests -p 'test_course_flow_profile.py' -v
+      - name: Validar las paletas, la ventana y la aplicación a CAUMAX
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg-runtime"
+          export PYTHONPATH="$GITHUB_WORKSPACE/src:$GITHUB_WORKSPACE/tests"
+          for pattern in 'test_basin_hydrology_widget.py' 'test_crop_edit_dialog.py' 'test_session_store.py' 'test_rational_apply_sources.py' 'test_rational_layers_bridge.py' 'test_rational_export.py' 'test_rational_basin_dialog.py'; do
+            timeout --signal=TERM --kill-after=5s 90s /usr/bin/python3 -m unittest discover -s tests -p "$pattern" -v
+          done
