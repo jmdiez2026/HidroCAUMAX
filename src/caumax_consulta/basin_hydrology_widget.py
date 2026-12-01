@@ -71,7 +71,8 @@ def _area(analysis):
 
 def _result(result, area):
     if (not isinstance(result, dict) or not _RESULT_KEYS <= set(result)
-            or set(result) - _RESULT_KEYS - {'statistics','distribution','edited_clip_path'}):
+            or set(result) - _RESULT_KEYS - {
+                'statistics', 'distribution', 'edited_clip_path', 'edited_clip_sha256'}):
         raise ValueError('El resultado hidrológico no contiene los campos esperados.')
     if (not isinstance(result['source_path'], str)
             or result['status'] not in ('ok', 'partial', 'unavailable')
@@ -124,6 +125,12 @@ def _result(result, area):
                 or result['status'] not in ('ok','partial')):
             raise ValueError('Ruta del recorte editado no válida.')
         normalised['edited_clip_path'] = path
+    if 'edited_clip_sha256' in result:
+        digest = result['edited_clip_sha256']
+        if ('edited_clip_path' not in result or not isinstance(digest, str)
+                or len(digest) != 64 or any(c not in '0123456789abcdef' for c in digest)):
+            raise ValueError('Huella del recorte editado no válida.')
+        normalised['edited_clip_sha256'] = digest
     return normalised
 
 

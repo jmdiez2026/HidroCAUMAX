@@ -84,6 +84,11 @@ def _generated_raster(path):
         if dataset is None:
             return False
         tags = dataset.GetMetadata()
+        if (tags.get('HIDROCAUMAX_EDITED') == '1'
+                and tags.get('HIDROCAUMAX_PRODUCT') in ('PO_BASIN_CLIP', 'PD_BASIN_CLIP')):
+            # A permanent export is byte-identical to the edited intermediate.
+            # Only the registry and private cache scopes can make it disposable.
+            return False
         return bool(tags.get('HIDROCAUMAX_PRODUCT') or
                     (tags.get('CAUMAX_DEM_KEY') and tags.get('MDT_PROVIDER')) or
                     (tags.get('SOURCE_KEY') and tags.get('HYDRO_VERSION')))
@@ -316,7 +321,8 @@ def deletion_plan(project=None, roots=None):
         disk = path is not None and _plain_file(path)
         generated = disk and str(path.resolve()) not in source_protection and (
             str(path.resolve()) in files or _generated_raster(path))
-        if _owned(layer) or generated:
+        if (_owned(layer) or generated
+                or layer.customProperty('HidroCAUMAX/hydrology_clipped') in ('po', 'pd')):
             layers[layer.id()] = layer.name()
             if generated:
                 for file in _family(path):

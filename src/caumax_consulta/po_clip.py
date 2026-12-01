@@ -185,7 +185,15 @@ def clip_po_to_basin(source_path, geometry_wkb, basin_crs_wkt, destination,
         temporary.unlink(missing_ok=True)
 
 
-def export_po_clip(source_path, destination):
+def clipped_raster_sha256(path):
+    digest = hashlib.sha256()
+    with Path(path).open('rb') as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def export_po_clip(source_path, destination, *, expected_sha256=None):
     """Copy the generated raster to the user export folder, never overwrite."""
     source = Path(source_path)
     destination = Path(destination)
@@ -201,15 +209,21 @@ def export_po_clip(source_path, destination):
     staging = Path(staging)
     try:
         shutil.copyfile(source, staging)
+        if expected_sha256 is not None:
+            if clipped_raster_sha256(staging) != expected_sha256:
+                raise ValueError('El TIFF editado ha cambiado y no coincide con los estadísticos guardados.')
+            if os.name == 'nt':
+                os.rename(staging, destination)
+                return destination
         os.link(staging, destination)
         return destination
     finally:
         staging.unlink(missing_ok=True)
 
 
-def export_pd_clip(source_path, destination):
+def export_pd_clip(source_path, destination, *, expected_sha256=None):
     """Export a completed CEDEX rainfall GeoTIFF without changing its cells."""
-    return export_po_clip(source_path, destination)
+    return export_po_clip(source_path, destination, expected_sha256=expected_sha256)
 
 
 def inspect_clipped_raster(path, kind, source_path, *, fingerprint=None):
@@ -332,6 +346,8 @@ class PoClipTask(QgsTask):
         try:
             if self.restore_official_for is not None:
                 from .basin_hydrology import basin_raster_mean
+                from .crop_edit import _source_stamp
+                stamp = _source_stamp(self.source)
                 self.official_stats = basin_raster_mean(
                     self.restore_official_for, self.source, statistics=True,
                     profile=self.kind == 'pd', cancelled=self.isCanceled)
@@ -339,6 +355,8 @@ class PoClipTask(QgsTask):
                     raise ValueError('No se pudieron recuperar los estadísticos oficiales.')
             self.result = clip_po_to_basin(self.source, self.geometry, self.crs_wkt,
                                            self.path, cancelled=self.isCanceled, kind=self.kind)
+            if self.restore_official_for is not None and _source_stamp(self.source) != stamp:
+                raise ValueError('La fuente original ha cambiado durante la recuperación.')
             return not self.isCanceled()
         except InterruptedError:
             self.error = 'Recorte ' + ('P₀' if self.kind == 'po' else 'Pd-T CEDEX') + ' cancelado.'

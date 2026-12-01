@@ -67,6 +67,11 @@ class CropEditTests(unittest.TestCase):
         target = self.folder / 'scaled.tif'
         result = prepare_edited_clip(analysis, grid, {(0, 0): 20}, target)
         self.assertEqual(result['mean_mm'], 16)
+        ds = gdal.Open(str(target))
+        band = ds.GetRasterBand(1)
+        self.assertEqual(band.ReadAsArray().tolist(), [[5, 1, grid.nodata, grid.nodata]])
+        self.assertEqual(band.GetMaskBand().ReadAsArray().tolist(), [[255, 255, 0, 0]])
+        band = ds = None
         again = read_edit_grid(target, grid.source, 'po', grid.fingerprint)
         self.assertEqual(again.physical(0, 0), 20)
         np.testing.assert_array_equal(grid.valid, again.valid)
@@ -119,6 +124,25 @@ class CropEditTests(unittest.TestCase):
         os.utime(grid.source, ns=(stat.st_atime_ns, stat.st_mtime_ns+10000000))
         with self.assertRaisesRegex(ValueError, 'fuente original ha cambiado'):
             inspect_edited_clip(target, 'po', str(grid.source), grid.fingerprint)
+
+    def test_reopening_rejects_changed_official_external_mask(self):
+        original_option = gdal.GetThreadLocalConfigOption('GDAL_TIFF_INTERNAL_MASK')
+        try:
+            gdal.SetThreadLocalConfigOption('GDAL_TIFF_INTERNAL_MASK', 'NO')
+            analysis, grid = self.grid(mask=[[255, 255]])
+        finally:
+            gdal.SetThreadLocalConfigOption('GDAL_TIFF_INTERNAL_MASK', original_option)
+        target = self.folder / 'edited-external-mask.tif'
+        result = prepare_edited_clip(analysis, grid, {(0, 0): 40}, target)
+        source_bytes = grid.source.read_bytes()
+        mask = gdal.Open(str(grid.source) + '.msk', gdal.GA_Update)
+        self.assertIsNotNone(mask)
+        mask.GetRasterBand(1).WriteArray(np.array([[255, 0]], dtype=np.uint8))
+        mask = None
+        self.assertEqual(grid.source.read_bytes(), source_bytes)
+        with self.assertRaisesRegex(ValueError, 'fuente original ha cambiado'):
+            inspect_edited_clip(target, 'po', str(grid.source), grid.fingerprint,
+                               expected_sha256=result['edited_clip_sha256'])
 
     def test_mismatched_basin_and_tampered_crop_are_rejected(self):
         analysis, grid = self.grid()

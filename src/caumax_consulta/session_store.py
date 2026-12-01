@@ -1757,7 +1757,8 @@ def _basin_raster_stats(value, area):
     required = {'source_path', 'mean_mm', 'basin_area_m2', 'covered_area_m2',
                 'valid_area_m2', 'coverage_fraction', 'valid_fraction',
                 'pixel_count', 'status', 'notes'}
-    _keys(value, required, 'estadísticas de ráster en cuenca', {'statistics','distribution','edited_clip_path'})
+    _keys(value, required, 'estadísticas de ráster en cuenca',
+          {'statistics', 'distribution', 'edited_clip_path', 'edited_clip_sha256'})
     result = dict(value)
     result['source_path'] = _text(value['source_path'], 'ráster hidrológico de origen')
     result['basin_area_m2'] = _float(value['basin_area_m2'], 'área de estadística', positive=True)
@@ -1810,6 +1811,12 @@ def _basin_raster_stats(value, area):
                 or status not in ('ok','partial')):
             _fail('recorte editado', 'ruta o estadísticos no válidos')
         result['edited_clip_path'] = path
+    if 'edited_clip_sha256' in value:
+        digest = _text(value['edited_clip_sha256'], 'huella del recorte editado', 64)
+        if ('edited_clip_path' not in value or len(digest) != 64
+                or any(c not in '0123456789abcdef' for c in digest)):
+            _fail('recorte editado', 'huella SHA-256 no válida')
+        result['edited_clip_sha256'] = digest
     return result
 
 

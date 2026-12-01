@@ -1358,7 +1358,8 @@ class BasinDialog(QDialog):
         if not Path(destination).suffix:
             destination += '.tif'
         try:
-            target = export_po_clip(path, destination)
+            digest = self._crop_edit_digest(self._crop_record('po'))
+            target = export_po_clip(path, destination, expected_sha256=digest)
             # Use the permanent TIFF in saved consultations and PDF reports,
             # but keep _po_visible_path pointing at the layer already in QGIS.
             self._po_clip_path = Path(target)
@@ -1548,7 +1549,8 @@ class BasinDialog(QDialog):
         if not Path(destination).suffix:
             destination += '.tif'
         try:
-            saved = export_pd_clip(path, destination)
+            digest = self._crop_edit_digest(self._crop_record('pd', period))
+            saved = export_pd_clip(path, destination, expected_sha256=digest)
             self._pd_clip_path = Path(saved)
             self._remember_edited_export('pd', saved, period)
             self.iface.messageBar().pushMessage(
@@ -1563,6 +1565,13 @@ class BasinDialog(QDialog):
         if kind == 'po':
             return state.get('p0_result') or {}
         return (state.get('rainfall_results') or {}).get(str(period)) or {}
+
+    @staticmethod
+    def _crop_edit_digest(record):
+        digest = record.get('edited_clip_sha256')
+        if record.get('edited_clip_path') and not digest:
+            raise ValueError('La aplicación guardada carece de la huella del TIFF editado.')
+        return digest
 
     def _set_crop_record(self, kind, record, period=None):
         widget = self.basin_hydrology_widget
@@ -1612,7 +1621,8 @@ class BasinDialog(QDialog):
                     or getattr(self,prefix+'_clip_source') != source
                     or (kind == 'pd' and self._pd_clip_period != period)):
                 raise ValueError('Primero genera el recorte de la cuenca y del período activos.')
-            grid = read_edit_grid(path, source, kind, fingerprint)
+            grid = read_edit_grid(path, source, kind, fingerprint,
+                                  expected_sha256=self._crop_edit_digest(record))
             editor = CropEditorDialog(grid, label, self)
             if editor.exec_() != QDialog.Accepted or not editor.model.edits:
                 return
@@ -1671,7 +1681,8 @@ class BasinDialog(QDialog):
         prefix = '_po' if kind == 'po' else '_pd'
         source = str(record.get('source_path') or '').split('|', 1)[0]
         fingerprint = basin_fingerprint(self.analysis)
-        path = inspect_edited_clip(record['edited_clip_path'], kind, source, fingerprint)
+        path = inspect_edited_clip(record['edited_clip_path'], kind, source, fingerprint,
+                                   expected_sha256=self._crop_edit_digest(record))
         publish_clipped_raster(path, kind=kind, period=period, register_generated=False)
         recolor_clipped_layer(path, kind, getattr(self, prefix + '_ramp_key'))
         setattr(self, prefix + '_clip_path', path)

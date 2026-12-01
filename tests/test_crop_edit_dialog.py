@@ -6,7 +6,8 @@ import unittest
 from unittest.mock import Mock, patch
 
 import numpy as np
-from qgis.PyQt.QtWidgets import QDialog, QMessageBox
+from osgeo import gdal
+from qgis.PyQt.QtWidgets import QDialog, QFileDialog, QMessageBox
 from qgis.core import Qgis
 
 import test_rational_basin_dialog as fixture
@@ -211,6 +212,35 @@ class CropEditDialogTests(unittest.TestCase):
         self.assertTrue(any('P₀' in message and 'Pd-T' in message for message in warnings), warnings)
         self.assert_originals()
 
+    def test_reopening_with_changed_edited_pixels_keeps_stats_and_rejects_clip(self):
+        self.crop('po')
+        edited = self.begin_edit('po')
+        self.finish_edit(edited)
+        snapshot = self.widget.snapshot()
+        path = self.folder / 'edited-pixels-changed.json'
+        save_session(path, self.dialog.analysis, self.dialog.query, self.dialog.get_smoothing_state())
+        layer_id = next(layer.id() for layer in self.project.mapLayers().values()
+                        if layer.source() == str(edited.path))
+        self.project.removeMapLayer(layer_id)
+        row, col = next(iter(edited.edits))
+        dataset = gdal.Open(str(edited.path), gdal.GA_Update)
+        self.assertIsNotNone(dataset)
+        band = dataset.GetRasterBand(1)
+        value = band.ReadAsArray(col, row, 1, 1)
+        self.assertEqual(band.WriteArray(value + 10, col, row), gdal.CE_None)
+        band = dataset = None
+
+        self.bar.reset_mock()
+        reopened = self.case.make_dialog(load_session(path))
+        self.assertEqual(reopened.basin_hydrology_widget.snapshot(), snapshot)
+        self.assertIsNone(reopened._po_clip_path)
+        self.assertFalse(reopened.basin_hydrology_widget.po_edit_button.isEnabled())
+        self.assertFalse(reopened.basin_hydrology_widget.po_export_button.isEnabled())
+        warnings = [call.args[1] for call in self.bar.pushMessage.call_args_list
+                    if call.kwargs.get('level') == Qgis.Warning]
+        self.assertTrue(any('P₀' in message for message in warnings), warnings)
+        self.assert_originals()
+
     def test_missing_edited_period_recovers_official_clip_only_after_confirmation_and_success(self):
         official = self.widget.snapshot()['rainfall_results']['100']
         self.crop('po')
@@ -311,6 +341,35 @@ class CropEditDialogTests(unittest.TestCase):
             result = delete_generated(plan, self.project)
         self.assertFalse(task.path.exists())
         self.assertFalse(result['failed'], result['failed'])
+        self.assert_originals()
+
+    def test_clean_layers_keeps_user_export_after_loading_it_on_the_map(self):
+        self.crop('po')
+        edited = self.begin_edit('po')
+        self.finish_edit(edited)
+        permanent = self.folder / 'user-preserved-po.tif'
+        edited_bytes = edited.path.read_bytes()
+        with patch.object(QFileDialog, 'getSaveFileName', return_value=(str(permanent), '')):
+            self.dialog._export_po_clip()
+        self.assertFalse(self.warnings.called, str(self.warnings.call_args))
+        self.assertEqual(permanent.read_bytes(), edited_bytes)
+        self.dialog._clip_po_to_basin()
+        self.assertFalse(self.warnings.called, str(self.warnings.call_args))
+        self.assertEqual(self.dialog._po_visible_path, permanent)
+        permanent_layer = next(layer.id() for layer in self.project.mapLayers().values()
+                               if layer.source() == str(permanent))
+
+        from caumax_consulta.generated_cleanup import delete_generated, deletion_plan
+        plan = deletion_plan(self.project, roots=[])
+        self.assertIn(permanent_layer, plan['layers'])
+        self.assertNotIn(str(permanent.resolve()), plan['files'])
+        self.assertIn(str(edited.path.resolve()), plan['files'])
+        with patch('caumax_consulta.generated_cleanup._cancel_plugin_tasks'):
+            result = delete_generated(plan, self.project)
+        self.assertFalse(result['failed'], result['failed'])
+        self.assertNotIn(permanent_layer, self.project.mapLayers())
+        self.assertFalse(edited.path.exists())
+        self.assertEqual(permanent.read_bytes(), edited_bytes)
         self.assert_originals()
 
 

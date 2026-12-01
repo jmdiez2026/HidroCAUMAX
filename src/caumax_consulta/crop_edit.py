@@ -1,5 +1,6 @@
 """Independent, non-destructive editor for existing P0 and Pd basin crops."""
 from dataclasses import dataclass
+from hashlib import sha256
 import math
 import os
 from pathlib import Path
@@ -10,12 +11,28 @@ from osgeo import gdal, osr
 from qgis.core import QgsTask
 
 from .basin_hydrology import MAX_CANDIDATE_CELLS, basin_fingerprint, basin_raster_mean
-from .po_clip import inspect_clipped_raster
+from .po_clip import clipped_raster_sha256, inspect_clipped_raster
 
 
 def _stamp(path):
     stat = Path(path).stat()
     return f'{stat.st_size}:{stat.st_mtime_ns}'
+
+
+def _source_stamp(path):
+    """Track data, external masks and metadata that changes physical values."""
+    data_stamp = _stamp(path)
+    mask = Path(str(path) + '.msk')
+    mask_stamp = _stamp(mask) if mask.is_file() else None
+    dataset = gdal.Open(str(path), gdal.GA_ReadOnly)
+    if dataset is None or dataset.RasterCount != 1:
+        raise ValueError('La fuente original no es un ráster monobanda válido.')
+    band = dataset.GetRasterBand(1)
+    # A PAM .aux.xml can set these values. Ignore cached display statistics.
+    stamp = (data_stamp, mask_stamp, dataset.GetGeoTransform(), dataset.GetProjectionRef(),
+             dataset.RasterXSize, dataset.RasterYSize, band.GetNoDataValue(),
+             band.GetScale(), band.GetOffset(), band.GetUnitType(), band.GetMaskFlags())
+    return sha256(repr(stamp).encode('utf-8')).hexdigest()
 
 
 def _valid(band, raw, x=0, y=0):
@@ -60,7 +77,7 @@ class EditGrid:
         return float(self.raw[row, col]) * self.scale + self.offset
 
 
-def read_edit_grid(path, source, kind, fingerprint):
+def read_edit_grid(path, source, kind, fingerprint, *, expected_sha256=None):
     """Validate crop provenance, native grid, masks and original physical units."""
     source_text = str(source)
     path = inspect_clipped_raster(path, kind, source_text, fingerprint=fingerprint)
@@ -68,7 +85,9 @@ def read_edit_grid(path, source, kind, fingerprint):
     if path.resolve() == source.resolve() or not source.is_file():
         raise ValueError('El ráster original no está disponible para verificar la edición.')
     src = crop = None
-    source_stamp, crop_stamp = _stamp(source), _stamp(path)
+    source_stamp, crop_stamp = _source_stamp(source), _stamp(path)
+    if expected_sha256 is not None and clipped_raster_sha256(path) != expected_sha256:
+        raise ValueError('El TIFF editado ha cambiado y no coincide con los estadísticos guardados.')
     try:
         src = gdal.Open(str(source), gdal.GA_ReadOnly)
         crop = gdal.Open(str(path), gdal.GA_ReadOnly)
@@ -120,7 +139,7 @@ def read_edit_grid(path, source, kind, fingerprint):
         nodata = band.GetNoDataValue()
         if nodata is None:
             raise ValueError('Falta el valor NoData del recorte.')
-        if _stamp(source) != source_stamp or _stamp(path) != crop_stamp:
+        if _source_stamp(source) != source_stamp or _stamp(path) != crop_stamp:
             raise ValueError('Los archivos han cambiado durante la lectura.')
         return EditGrid(path, source, source_text, kind, fingerprint, ct, (row,col), scale,
                         offset, float(nodata), raw, original, valid, source_stamp, crop_stamp)
@@ -128,8 +147,8 @@ def read_edit_grid(path, source, kind, fingerprint):
         src = crop = None
 
 
-def inspect_edited_clip(path, kind, source, fingerprint):
-    grid = read_edit_grid(path, source, kind, fingerprint)
+def inspect_edited_clip(path, kind, source, fingerprint, *, expected_sha256=None):
+    grid = read_edit_grid(path, source, kind, fingerprint, expected_sha256=expected_sha256)
     path = grid.path
     dataset = gdal.Open(str(path),gdal.GA_ReadOnly)
     try:
@@ -137,6 +156,8 @@ def inspect_edited_clip(path, kind, source, fingerprint):
             raise ValueError('El TIFF no corresponde a una copia editada de HidroCAUMAX.')
     finally:
         dataset = None
+    if _stamp(path) != grid.crop_stamp:
+        raise ValueError('El TIFF editado ha cambiado durante la verificación.')
     return path
 
 
@@ -153,7 +174,7 @@ def prepare_edited_clip(analysis, grid, edits, destination, *,
             or target.resolve() in (grid.path.resolve(), grid.source.resolve())):
         raise ValueError('La edición requiere un GeoTIFF nuevo.')
     if (grid.fingerprint != basin_fingerprint(analysis)
-            or _stamp(grid.source) != grid.source_stamp or _stamp(grid.path) != grid.crop_stamp):
+            or _source_stamp(grid.source) != grid.source_stamp or _stamp(grid.path) != grid.crop_stamp):
         raise ValueError('La cuenca o las fuentes han cambiado durante la edición.')
     if not edits:
         raise ValueError('No se han modificado celdas.')
@@ -181,12 +202,15 @@ def prepare_edited_clip(analysis, grid, edits, destination, *,
         raise ValueError('No se ha podido recalcular la edición: ' + '; '.join(stats['notes']))
     if cancelled():
         raise InterruptedError('Edición cancelada.')
+    # GDAL Warp can leave data in cells excluded by the source's external
+    # mask. The edited TIFF must keep those cells invalid on its own.
+    values[~grid.valid] = grid.nodata
     # Write and validate a private staging file. A destination created while
     # statistics are running must never be overwritten, even on cancellation.
     handle, staging_name = tempfile.mkstemp(prefix='.hc-edit-', suffix='.tif', dir=target.parent)
     os.close(handle)
     staging = Path(staging_name)
-    src = out = band = None
+    src = out = band = mask = None
     previous_mask_setting = gdal.GetThreadLocalConfigOption('GDAL_TIFF_INTERNAL_MASK')
     try:
         gdal.SetThreadLocalConfigOption('GDAL_TIFF_INTERNAL_MASK', 'YES')
@@ -198,6 +222,11 @@ def prepare_edited_clip(analysis, grid, edits, destination, *,
         band = out.GetRasterBand(1)
         if band.WriteArray(values) not in (0,None):
             raise ValueError('No se han podido escribir los valores editados.')
+        if band.GetMaskFlags() & gdal.GMF_PER_DATASET:
+            mask = band.GetMaskBand()
+            if mask.WriteArray(grid.valid.astype(np.uint8) * 255) not in (0, None):
+                raise ValueError('No se ha podido conservar la máscara del TIFF editado.')
+            mask = None
         band.SetScale(grid.scale)
         band.SetOffset(grid.offset)
         band.SetUnitType('mm')
@@ -211,12 +240,13 @@ def prepare_edited_clip(analysis, grid, edits, destination, *,
         out.FlushCache()
         band = out = src = None
         inspect_edited_clip(staging,grid.kind,grid.source_text,grid.fingerprint)
-        if (_stamp(grid.source) != grid.source_stamp or _stamp(grid.path) != grid.crop_stamp):
+        if (_source_stamp(grid.source) != grid.source_stamp or _stamp(grid.path) != grid.crop_stamp):
             raise ValueError('Los archivos han cambiado durante el cálculo.')
         if cancelled():
             raise InterruptedError('Edición cancelada.')
         stats['notes'].append(f'Edición de {len(overrides)} celdas válidas sobre copia del recorte; ponderación por intersección exacta con la malla original. Fuente oficial intacta.')
         stats['edited_clip_path'] = str(target.absolute())
+        stats['edited_clip_sha256'] = clipped_raster_sha256(staging)
         progress(100)
         if cancelled():
             raise InterruptedError('Edición cancelada.')
@@ -227,7 +257,7 @@ def prepare_edited_clip(analysis, grid, edits, destination, *,
             os.link(staging, target)
         return stats
     finally:
-        band = out = src = None
+        mask = band = out = src = None
         gdal.SetThreadLocalConfigOption('GDAL_TIFF_INTERNAL_MASK', previous_mask_setting)
         for file in (staging, Path(str(staging) + '.aux.xml'), Path(str(staging) + '.msk')):
             file.unlink(missing_ok=True)
