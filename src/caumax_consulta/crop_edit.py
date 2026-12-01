@@ -40,6 +40,7 @@ def _same_crs(a, b):
 class EditGrid:
     path: Path
     source: Path
+    source_text: str
     kind: str
     fingerprint: str
     transform: tuple
@@ -59,7 +60,8 @@ class EditGrid:
 
 def read_edit_grid(path, source, kind, fingerprint):
     """Validate crop provenance, native grid, masks and original physical units."""
-    path = inspect_clipped_raster(path, kind, str(source), fingerprint=fingerprint)
+    source_text = str(source)
+    path = inspect_clipped_raster(path, kind, source_text, fingerprint=fingerprint)
     source = Path(source)
     if path.resolve() == source.resolve() or not source.is_file():
         raise ValueError('El ráster original no está disponible para verificar la edición.')
@@ -118,10 +120,21 @@ def read_edit_grid(path, source, kind, fingerprint):
             raise ValueError('Falta el valor NoData del recorte.')
         if _stamp(source) != source_stamp or _stamp(path) != crop_stamp:
             raise ValueError('Los archivos han cambiado durante la lectura.')
-        return EditGrid(path, source, kind, fingerprint, ct, (row,col), scale,
+        return EditGrid(path, source, source_text, kind, fingerprint, ct, (row,col), scale,
                         offset, float(nodata), raw, original, valid, source_stamp, crop_stamp)
     finally:
         src = crop = None
+
+
+def inspect_edited_clip(path, kind, source, fingerprint):
+    path = inspect_clipped_raster(path,kind,source,fingerprint=fingerprint)
+    dataset = gdal.Open(str(path),gdal.GA_ReadOnly)
+    try:
+        if dataset is None or dataset.GetMetadataItem('HIDROCAUMAX_EDITED') != '1':
+            raise ValueError('El TIFF no corresponde a una copia editada de HidroCAUMAX.')
+    finally:
+        dataset = None
+    return path
 
 
 def prepare_edited_clip(analysis, grid, edits, destination, *,
@@ -158,7 +171,7 @@ def prepare_edited_clip(analysis, grid, edits, destination, *,
     y0,x0 = grid.origin
     overrides = {(y0+int(y),x0+int(x)): float(values[y,x])*grid.scale+grid.offset
                  for y,x in zip(rows,cols)}
-    stats = basin_raster_mean(analysis, str(grid.source), statistics=True,
+    stats = basin_raster_mean(analysis, grid.source_text, statistics=True,
         profile=grid.kind=='pd', value_overrides=overrides, cancelled=cancelled,
         progress=lambda pct: progress(pct*.9))
     if stats['status'] not in ('ok','partial') or stats['mean_mm'] is None:
@@ -182,7 +195,7 @@ def prepare_edited_clip(analysis, grid, edits, destination, *,
         out.SetMetadataItem('HIDROCAUMAX_EDIT_SOURCE_STAMP',grid.source_stamp)
         out.FlushCache()
         band = out = src = None
-        inspect_clipped_raster(target,grid.kind,str(grid.source),fingerprint=grid.fingerprint)
+        inspect_edited_clip(target,grid.kind,grid.source_text,grid.fingerprint)
         if (_stamp(grid.source) != grid.source_stamp or _stamp(grid.path) != grid.crop_stamp):
             raise ValueError('Los archivos han cambiado durante el cálculo.')
         if cancelled():
