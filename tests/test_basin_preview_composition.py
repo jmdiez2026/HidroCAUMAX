@@ -80,6 +80,25 @@ class BasinPreviewCompositionTests(unittest.TestCase):
         self.assertEqual(saved['contour_transparency'], transparency)
         self.assertEqual(saved['cell_grid_visible'], grid)
 
+    def test_crops_stay_at_root_and_reopening_repairs_grouped_layer(self):
+        group = self.tree.addGroup('CAUMAX_CAPAS')
+        for kind in ('po', 'pd'):
+            layer, path = self.publish_crop(kind)
+            node = self.tree.findLayer(layer.id())
+            self.assertEqual(node.parent(), self.tree)
+            group.insertChildNode(0, node.clone())
+            self.tree.removeChildNode(node)
+            self.assertEqual(self.tree.findLayer(layer.id()).parent(), group)
+            before = set(self.project.mapLayers())
+            restored = publish_clipped_raster(
+                path, kind=kind, period=100 if kind == 'pd' else None,
+                project=self.project, register_generated=False)
+            self.assertEqual(restored.id(), layer.id())
+            self.assertEqual(self.tree.findLayer(layer.id()).parent(), self.tree)
+            self.assertEqual(set(self.project.mapLayers()), before)
+            self.assertTrue(self.tree.findLayer(layer.id()).isVisible())
+        self.assertEqual(len(group.children()), 0)
+
     def test_po_publication_hide_and_removal_update_only_preview(self):
         layer, path = self.publish_crop()
         original_bytes = path.read_bytes()

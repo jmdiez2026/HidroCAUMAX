@@ -267,6 +267,9 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
     if kind == 'pd':
         layer.setCustomProperty('HidroCAUMAX/return_period', int(period))
     project = project or QgsProject.instance()
+    root = project.layerTreeRoot()
+    # Explicit root insertion avoids QGIS' current legend insertion point
+    # (often inside the native CAUMAX_CAPAS group).
     # Restoring a saved consultation must never duplicate layers that QGIS
     # already has from a previous opening or a switched resolution.
     for existing in project.mapLayers().values():
@@ -277,12 +280,18 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
                      existing.customProperty('HidroCAUMAX/return_period') == int(period))):
             existing_node = project.layerTreeRoot().findLayer(existing.id())
             if existing_node is not None:
+                if existing_node.parent() != root:
+                    old_parent = existing_node.parent()
+                    moved = existing_node.clone()
+                    root.insertChildNode(0, moved)
+                    old_parent.removeChildNode(existing_node)
+                    existing_node = moved
                 existing_node.setItemVisibilityChecked(True)
                 existing_node.setExpanded(False)  # Keep P₀ / Pd-T legend folded.
                 existing.triggerRepaint()
                 return existing
-    project.addMapLayer(layer)
-    node = project.layerTreeRoot().findLayer(layer.id())
+    project.addMapLayer(layer, False)
+    node = root.insertLayer(0, layer)
     if node is None:
         project.removeMapLayer(layer.id())
         raise RuntimeError('No se pudo incorporar la capa recortada al árbol de QGIS.')
