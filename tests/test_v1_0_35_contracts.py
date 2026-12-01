@@ -26,7 +26,7 @@ class ConsolidatedReleaseTests(unittest.TestCase):
         self.assertGreaterEqual(tuple(map(int, version.split('.'))), (1, 0, 35))
 
     def test_maximum_flow_title(self):
-        self.assertIn("else 'SNZI-Análisis Cuenca'", contents('basin_dialog.py'))
+        self.assertIn("else 'HidroCAUMAX v.1.0 · SNZI-Análisis Cuenca'", contents('basin_dialog.py'))
 
     def test_four_buttons_in_single_row(self):
         source = contents('basin_dialog.py')

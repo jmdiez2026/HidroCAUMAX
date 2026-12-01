@@ -7,12 +7,14 @@ from unittest.mock import patch
 import numpy as np
 from osgeo import gdal
 from qgis.PyQt.QtCore import Qt
+from qgis.PyQt.QtTest import QTest
+from qgis.PyQt.QtWidgets import QDialog, QDialogButtonBox, QLineEdit
 
 import test_basin_hydrology as fixture
 from test_rational_basin import _app
 from caumax_consulta.basin_hydrology import basin_fingerprint
 from caumax_consulta.crop_edit import read_edit_grid, prepare_edited_clip, inspect_edited_clip
-from caumax_consulta.crop_editor_dialog import CropEditModel
+from caumax_consulta.crop_editor_dialog import CropEditModel, CropEditorDialog
 from caumax_consulta.po_clip import clip_po_to_basin
 
 
@@ -153,6 +155,36 @@ class CropEditTests(unittest.TestCase):
             self.assertFalse(model.setData(model.index(0, 0), value))
         self.assertTrue(model.setData(model.index(0, 0), '10'))
         self.assertEqual(model.edits, {})
+
+    def test_save_with_invalid_active_cell_leaves_the_dialog_open_for_correction(self):
+        _, grid = self.grid()
+        dialog = CropEditorDialog(grid, 'P₀')
+        self.addCleanup(dialog.close)
+        dialog.show()
+        self.app.processEvents()
+        model = dialog.model
+        model.setData(model.index(0, 0), '12,5')
+        cell = model.index(0, 1)
+        button = dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.Save)
+        dialog.view.setCurrentIndex(cell)
+        dialog.view.edit(cell)
+        dialog.view.findChild(QLineEdit).setText('-3')
+        QTest.mouseClick(button, Qt.LeftButton)
+        self.app.processEvents()
+        self.assertTrue(dialog.isVisible())
+        self.assertEqual(dialog.view.currentIndex(), cell)
+        self.assertEqual(model.edits, {(0, 0): 12.5})
+        self.assertEqual(model.data(cell, Qt.EditRole), '-3')
+        self.assertIn('no negativo', dialog.status.text())
+
+        dialog.view.edit(cell)
+        editor = self.app.focusWidget()
+        self.assertIsInstance(editor, QLineEdit)
+        editor.setText('35,5')
+        QTest.mouseClick(button, Qt.LeftButton)
+        self.app.processEvents()
+        self.assertEqual(dialog.result(), QDialog.Accepted)
+        self.assertEqual(model.edits, {(0, 0): 12.5, (0, 1): 35.5})
 
 
 if __name__ == '__main__':

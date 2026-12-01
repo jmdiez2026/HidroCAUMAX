@@ -1261,8 +1261,8 @@ class BasinDialog(QDialog):
         state = self.basin_hydrology_widget.snapshot() or {}
         p0 = state.get('p0_result') or {}
         source = str(p0.get('source_path') or '').split('|', 1)[0]
-        if is_rational_query(self.query) and p0.get('edited_clip_path'):
-            self._show_edited_crop('po', p0)
+        edited = is_rational_query(self.query) and p0.get('edited_clip_path')
+        if edited and not self._confirm_official_recrop('po', p0):
             return
         if not source or not Path(source).is_file():
             QMessageBox.warning(
@@ -1277,7 +1277,8 @@ class BasinDialog(QDialog):
             fingerprint = basin_fingerprint(self.analysis)
             task = PoClipTask(self._po_clip_generation, source,
                               self.analysis.geometry_wkb, self.analysis.crs_wkt,
-                              path, self._po_clip_finished)
+                              path, self._po_clip_finished,
+                              restore_official_for=self.analysis if edited else None)
             self._po_clip_task = task
             self._po_clip_fingerprint = fingerprint
             self.basin_hydrology_widget.po_clip_button.setEnabled(False)
@@ -1316,6 +1317,8 @@ class BasinDialog(QDialog):
             self._po_clip_path = Path(task.result)
             self._po_visible_path = Path(task.result)
             self._po_clip_source = task.source
+            if task.official_stats is not None:
+                self._apply_official_crop_stats('po', task.official_stats)
             self.basin_hydrology_widget.set_clip_export_available(True)
             self.iface.messageBar().pushMessage(
                 'HidroCAUMAX', 'Recorte de P₀ visible en QGIS: ' + str(task.result),
@@ -1433,8 +1436,8 @@ class BasinDialog(QDialog):
         state = self.basin_hydrology_widget.snapshot() or {}
         result = (state.get('rainfall_results') or {}).get(str(period)) or {}
         source = str(result.get('source_path') or '').split('|', 1)[0]
-        if is_rational_query(self.query) and result.get('edited_clip_path'):
-            self._show_edited_crop('pd', result, period)
+        edited = is_rational_query(self.query) and result.get('edited_clip_path')
+        if edited and not self._confirm_official_recrop('pd', result, period):
             return
         if (result.get('status') not in ('ok', 'partial')
                 or not source or not Path(source).is_file()):
@@ -1449,7 +1452,8 @@ class BasinDialog(QDialog):
             fingerprint = basin_fingerprint(self.analysis)
             task = PoClipTask(
                 self._pd_clip_generation, source, self.analysis.geometry_wkb,
-                self.analysis.crs_wkt, destination, self._pd_clip_finished, kind='pd')
+                self.analysis.crs_wkt, destination, self._pd_clip_finished, kind='pd',
+                restore_official_for=self.analysis if edited else None)
             task.selected_period = period
             self._pd_clip_task = task
             self._pd_clip_fingerprint = fingerprint
@@ -1494,6 +1498,8 @@ class BasinDialog(QDialog):
             recolor_clipped_layer(task.result, 'pd', self._pd_ramp_key)
             self._pd_clip_path = Path(task.result)
             self._pd_visible_path = Path(task.result)
+            if task.official_stats is not None:
+                self._apply_official_crop_stats('pd', task.official_stats, period)
             self.basin_hydrology_widget.set_pd_clip_export_available(True, period)
             self.iface.messageBar().pushMessage(
                 'HidroCAUMAX',
@@ -1629,33 +1635,54 @@ class BasinDialog(QDialog):
             self._refresh_basin_hydrology_controls()
             QMessageBox.warning(self,'Editar ráster '+label,str(error))
 
+    def _apply_official_crop_stats(self, kind, stats, period=None):
+        self._map_data = {}
+        self._restored = False
+        self._set_crop_record(kind, stats, period)
+
+    def _confirm_official_recrop(self, kind, record, period=None):
+        """Display a valid edit or ask before replacing an unavailable one."""
+        analysis = self.analysis
+        try:
+            self._show_edited_crop(kind, record, period)
+            return False
+        except (ValueError, RuntimeError, OSError) as error:
+            source = str(record.get('source_path') or '').split('|', 1)[0]
+            if not source or not Path(source).is_file():
+                QMessageBox.warning(self, 'Recorte editado', str(error))
+                return False
+            replace = QMessageBox.question(
+                self, 'Recorte editado',
+                f'{error}\n\n¿Quieres generar un recorte nuevo y recuperar sus estadísticos oficiales?',
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        return (replace == QMessageBox.Yes and not self._disposed
+                and self.analysis is analysis and not self._saving_project
+                and not self._resolution_pending and self._surface_valid
+                and not self._basin_hydrology_busy()
+                and self._crop_record(kind, period) == record
+                and (kind == 'po' or self.basin_hydrology_widget.selected_pd_period() == period))
+
     def _show_edited_crop(self, kind, record, period=None):
-        """Reopen the already edited TIFF; never silently replace it with official values."""
+        """Validate an edited TIFF before displaying it and enabling its controls."""
         from .basin_hydrology import basin_fingerprint
         from .po_clip import publish_clipped_raster
         from .po_style import recolor_clipped_layer
         from .crop_edit import inspect_edited_clip
         prefix = '_po' if kind == 'po' else '_pd'
-        try:
-            source = str(record.get('source_path') or '').split('|',1)[0]
-            fingerprint = basin_fingerprint(self.analysis)
-            path = inspect_edited_clip(record['edited_clip_path'],kind,source,fingerprint)
-            publish_clipped_raster(path,kind=kind,period=period,register_generated=False)
-            recolor_clipped_layer(path,kind,getattr(self,prefix+'_ramp_key'))
-            setattr(self,prefix+'_clip_path',path)
-            setattr(self,prefix+'_visible_path',path)
-            setattr(self,prefix+'_clip_source',source)
-            setattr(self,prefix+'_clip_fingerprint',fingerprint)
-            if kind == 'po':
-                self.basin_hydrology_widget.set_clip_export_available(True)
-            else:
-                self._pd_clip_period = period
-                self.basin_hydrology_widget.set_pd_clip_export_available(True,period)
-            self._cache_variant_state()
-            return True
-        except (ValueError,RuntimeError,OSError) as error:
-            QMessageBox.warning(self,'Recorte editado',str(error))
-            return False
+        source = str(record.get('source_path') or '').split('|', 1)[0]
+        fingerprint = basin_fingerprint(self.analysis)
+        path = inspect_edited_clip(record['edited_clip_path'], kind, source, fingerprint)
+        publish_clipped_raster(path, kind=kind, period=period, register_generated=False)
+        recolor_clipped_layer(path, kind, getattr(self, prefix + '_ramp_key'))
+        setattr(self, prefix + '_clip_path', path)
+        setattr(self, prefix + '_visible_path', path)
+        setattr(self, prefix + '_clip_source', source)
+        setattr(self, prefix + '_clip_fingerprint', fingerprint)
+        if kind == 'po':
+            self.basin_hydrology_widget.set_clip_export_available(True)
+        else:
+            self._pd_clip_period = period
+            self.basin_hydrology_widget.set_pd_clip_export_available(True, period)
 
     def _crop_edit_finished(self, task, success):
         from .basin_hydrology import basin_fingerprint
@@ -2861,24 +2888,29 @@ class BasinDialog(QDialog):
         An absent, moved or replaced file is reported but never stops opening
         the rest of the portable consultation.
         """
-        clips = state.get('hydrology_clips')
-        if not clips or self.analysis is None or self._disposed:
+        if self.analysis is None or self._disposed:
             return
+        clips = state.get('hydrology_clips') or {}
         from .basin_hydrology import basin_fingerprint
         from .po_clip import inspect_clipped_raster, publish_clipped_raster
 
         fingerprint = basin_fingerprint(self.analysis)
         issues = []
         for kind in ('po', 'pd'):
+            selected = self.basin_hydrology_widget.selected_pd_period() if kind == 'pd' else None
+            edited = self._crop_record(kind, selected) if is_rational_query(self.query) else {}
             record = clips.get(kind)
-            if record is None:
-                continue
             try:
+                if edited.get('edited_clip_path'):
+                    self._show_edited_crop(kind, edited, selected)
+                    continue
+                if record is None:
+                    continue
                 path = inspect_clipped_raster(
                     record['path'], kind, record['source_path'],
                     fingerprint=fingerprint)
                 period = record.get('period') if kind == 'pd' else None
-                if kind == 'pd' and period != self.basin_hydrology_widget.selected_pd_period():
+                if kind == 'pd' and period != selected:
                     raise ValueError('El período seleccionado no coincide con el recorte Pd-T.')
                 publish_clipped_raster(path, kind=kind, period=period,
                                        register_generated=False)

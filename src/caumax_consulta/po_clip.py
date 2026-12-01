@@ -309,7 +309,8 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
 class PoClipTask(QgsTask):
     """Background GDAL clipping; QGIS layer publication stays on GUI thread."""
 
-    def __init__(self, generation, source, geometry, crs_wkt, path, callback, *, kind='po'):
+    def __init__(self, generation, source, geometry, crs_wkt, path, callback, *, kind='po',
+                 restore_official_for=None):
         if kind not in ('po', 'pd'):
             raise ValueError('Tipo de recorte no reconocido.')
         label = 'P₀' if kind == 'po' else 'Pd-T CEDEX'
@@ -324,9 +325,18 @@ class PoClipTask(QgsTask):
         self.callback = callback
         self.result = None
         self.error = ''
+        self.restore_official_for = restore_official_for
+        self.official_stats = None
 
     def run(self):
         try:
+            if self.restore_official_for is not None:
+                from .basin_hydrology import basin_raster_mean
+                self.official_stats = basin_raster_mean(
+                    self.restore_official_for, self.source, statistics=True,
+                    profile=self.kind == 'pd', cancelled=self.isCanceled)
+                if self.official_stats['status'] not in ('ok', 'partial'):
+                    raise ValueError('No se pudieron recuperar los estadísticos oficiales.')
             self.result = clip_po_to_basin(self.source, self.geometry, self.crs_wkt,
                                            self.path, cancelled=self.isCanceled, kind=self.kind)
             return not self.isCanceled()

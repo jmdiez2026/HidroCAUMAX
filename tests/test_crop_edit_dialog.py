@@ -1,11 +1,13 @@
 """Functional Qt/QGIS editing and session lifecycle, on disposable rasters."""
 from copy import deepcopy
+import os
 from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
 
 import numpy as np
-from qgis.PyQt.QtWidgets import QDialog
+from qgis.PyQt.QtWidgets import QDialog, QMessageBox
+from qgis.core import Qgis
 
 import test_rational_basin_dialog as fixture
 from caumax_consulta.crop_edit import CropEditTask
@@ -182,6 +184,87 @@ class CropEditDialogTests(unittest.TestCase):
         self.dialog._clip_pd_to_basin(100)
         self.assertEqual(self.dialog._pd_clip_path, edited)
         self.assertEqual(self.widget.snapshot(), snapshot)
+        self.assert_originals()
+
+    def test_reopening_with_changed_sources_keeps_stats_and_rejects_clip_files(self):
+        for kind in ('po', 'pd'):
+            self.crop(kind)
+            self.finish_edit(self.begin_edit(kind))
+        snapshot = self.widget.snapshot()
+        path = self.folder / 'edited-stale.json'
+        save_session(path, self.dialog.analysis, self.dialog.query, self.dialog.get_smoothing_state())
+        for source in (self.case.sources['p0'], self.case.sources['rainfall']['100']):
+            stamp = Path(source).stat()
+            os.utime(source, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 2_000_000_000))
+
+        self.bar.reset_mock()
+        reopened = self.case.make_dialog(load_session(path))
+        self.assertEqual(reopened.basin_hydrology_widget.snapshot(), snapshot)
+        self.assertIsNone(reopened._po_clip_path)
+        self.assertIsNone(reopened._pd_clip_path)
+        widget = reopened.basin_hydrology_widget
+        for button in (widget.po_edit_button, widget.po_export_button,
+                       widget.pd_edit_button, widget.pd_export_button):
+            self.assertFalse(button.isEnabled())
+        warnings = [call.args[1] for call in self.bar.pushMessage.call_args_list
+                    if call.kwargs.get('level') == Qgis.Warning]
+        self.assertTrue(any('P₀' in message and 'Pd-T' in message for message in warnings), warnings)
+        self.assert_originals()
+
+    def test_missing_edited_period_recovers_official_clip_only_after_confirmation_and_success(self):
+        official = self.widget.snapshot()['rainfall_results']['100']
+        self.crop('po')
+        self.finish_edit(self.begin_edit('po'))
+        self.widget.pd_period_combo.setCurrentIndex(self.widget.pd_period_combo.findData(25))
+        self.crop('pd')
+        self.finish_edit(self.begin_edit('pd', value=1200))
+        self.widget.pd_period_combo.setCurrentIndex(self.widget.pd_period_combo.findData(100))
+        self.crop('pd')
+        edited = self.begin_edit('pd')
+        self.finish_edit(edited)
+        before = self.widget.snapshot()
+        self.assertNotEqual(before['rainfall_results']['100']['mean_mm'], official['mean_mm'])
+        for layer in self.project.mapLayers().values():
+            if layer.source() == str(edited.path):
+                self.project.removeMapLayer(layer.id())
+                break
+        edited.path.unlink()
+
+        count = len(self.case.manager.tasks)
+        with patch.object(QMessageBox, 'question', return_value=QMessageBox.No) as prompt:
+            self.widget.pd_clip_button.click()
+        prompt.assert_called_once()
+        default = prompt.call_args.kwargs.get('defaultButton', prompt.call_args.args[-1])
+        self.assertEqual(default, QMessageBox.No)
+        self.assertEqual(len(self.case.manager.tasks), count)
+        self.assertEqual(self.widget.snapshot(), before)
+
+        with patch.object(QMessageBox, 'question', return_value=QMessageBox.Yes) as prompt:
+            self.widget.pd_clip_button.click()
+        prompt.assert_called_once()
+        self.assertEqual(len(self.case.manager.tasks), count + 1)
+        failed = self.case.manager.tasks[-1]
+        self.assertTrue(failed.run(), failed.error)
+        failed.finished(False)
+        self.assertEqual(self.widget.snapshot(), before)
+        self.assertFalse(failed.path.exists())
+
+        with patch.object(QMessageBox, 'question', return_value=QMessageBox.Yes):
+            self.widget.pd_clip_button.click()
+        recovery = self.case.manager.tasks[-1]
+        self.assertIsNot(recovery, failed)
+        self.assertTrue(recovery.run(), recovery.error)
+        self.assertEqual(self.widget.snapshot(), before)
+        recovery.finished(True)
+        expected = deepcopy(before)
+        expected['rainfall_results']['100'] = official
+        self.assertEqual(self.widget.snapshot(), expected)
+        self.assertTrue(self.dialog._pd_clip_path.is_file())
+        self.assertNotEqual(self.dialog._pd_clip_path, edited.path)
+        layer = next(layer for layer in self.project.mapLayers().values()
+                     if layer.source() == str(self.dialog._pd_clip_path))
+        tree = self.project.layerTreeRoot()
+        self.assertEqual(tree.findLayer(layer.id()).parent(), tree)
         self.assert_originals()
 
     def test_unchanged_surface_preserves_edits_but_other_geometry_does_not(self):
