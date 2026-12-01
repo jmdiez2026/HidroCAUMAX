@@ -48,7 +48,9 @@ jobs:
                   preview.verify()
           contents = '\n'.join(page.get_textpage().get_text_range() for page in document)
           assert 'misma limpieza directa' in contents
-          assert '1.0.41' in contents
+          import re
+          version = re.search(r'Revisión (\d+\.\d+\.\d+) ·', Path('scripts/build_manual.py').read_text(encoding='utf-8'))
+          assert version and version.group(1) in contents
           assert 'misma confirmación' not in contents
           print('PDF, vistas y texto de limpieza comprobados:', len(document), 'páginas')
           PY
