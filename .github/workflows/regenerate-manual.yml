@@ -1,0 +1,63 @@
+name: Regenerar manual de HidroCAUMAX
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/build_manual.py'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: hidrocaumax-manual-main
+  cancel-in-progress: false
+jobs:
+  regenerate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Instalar generador PDF
+        run: |
+          python -m pip install reportlab pypdfium2 pillow
+          sudo apt-get install -y --no-install-recommends fonts-dejavu-core
+      - name: Regenerar PDF, manifest y vistas
+        run: python scripts/build_manual.py
+      - name: Verificar el manual regenerado
+        run: |
+          python - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          import pypdfium2
+          from PIL import Image
+          d = Path('src/caumax_consulta/docs/manual')
+          pdf = d / 'Manual_HidroCAUMAX_v1.0.pdf'
+          manifest = json.loads((d / 'pages.json').read_text(encoding='utf-8'))
+          assert hashlib.sha256(pdf.read_bytes()).hexdigest() == manifest['pdf_sha256']
+          document = pypdfium2.PdfDocument(str(pdf))
+          assert len(document) == len(manifest['titles'])
+          images = sorted(d.glob('page-*.png'))
+          assert len(images) == len(document)
+          for image in images:
+              with Image.open(image) as preview:
+                  preview.verify()
+          contents = '\n'.join(page.get_textpage().get_text_range() for page in document)
+          assert 'misma limpieza directa' in contents
+          assert '1.0.41' in contents
+          assert 'misma confirmación' not in contents
+          print('PDF, vistas y texto de limpieza comprobados:', len(document), 'páginas')
+          PY
+      - name: Registrar únicamente los archivos de ayuda
+        run: |
+          set -euo pipefail
+          git add -- src/caumax_consulta/docs/manual
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Docs: regenerate verified manual and page previews'
+          git push origin HEAD:main
