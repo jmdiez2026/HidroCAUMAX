@@ -23,6 +23,7 @@ PO_REFERENCE_FILES = frozenset((PO_FILENAME, PO_AUX_FILENAME,
 PAIR_INDEX = '.hidrocaumax-calculation-pairs.json'
 BACKUP_INDEX = '.hidrocaumax-preserved-files.json'
 GENERATED_INDEX = '.hidrocaumax-generated-files.json'
+APPLIED_COMPATIBLE_D8_PRODUCT = 'CAUMAX_COMPATIBLE_D8'
 
 
 
@@ -216,8 +217,19 @@ def _compatible(dem_path, directions_path):
             return False
         if dem.GetMetadataItem('HIDROCAUMAX_PRODUCT') != 'ELEVATION':
             return False
-        if (directions.GetMetadataItem('HIDROCAUMAX_PRODUCT') != 'FLOW_DIRECTION' or
-                directions.GetMetadataItem('FLOW_DIRECTION_ENCODING') != 'ESRI_D8'):
+        if directions.GetMetadataItem('FLOW_DIRECTION_ENCODING') != 'ESRI_D8':
+            return False
+        product = directions.GetMetadataItem('HIDROCAUMAX_PRODUCT')
+        if product == APPLIED_COMPATIBLE_D8_PRODUCT:
+            provenance = directions.GetMetadataItem('HIDROCAUMAX_PROVENANCE')
+            if not provenance or dem.GetMetadataItem('HIDROCAUMAX_PROVENANCE') != provenance:
+                return False
+            metadata = json.loads(provenance)
+            sources = metadata.get('active_pair_sources') if isinstance(metadata, dict) else None
+            if not (isinstance(sources, list) and len(sources) == 2
+                    and all(isinstance(source, dict) and source.get('path') for source in sources)):
+                return False
+        elif product != 'FLOW_DIRECTION':
             return False
         from .hydro_export import _aligned, _reference
         _aligned(dem, directions)

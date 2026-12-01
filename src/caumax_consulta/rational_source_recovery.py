@@ -15,7 +15,7 @@ from osgeo import gdal
 from qgis.PyQt.QtCore import QSettings
 
 from .rational_grid_validation import (
-    _cell, _inflow_at_closure, _valid, verify_fine_rational_pair,
+    _INFLOW, _cell, _inflow_at_closure, _valid, verify_fine_rational_pair,
 )
 
 
@@ -87,7 +87,34 @@ def _verified_pair(dem_source, d8_source, x, y, analysis=None):
             raise ValueError('El MDT y D8 ya no coinciden con la resolución activa de HidroCAUMAX.')
         _verify_adjusted_outlet(dem_source, d8_source,
                                 float(analysis.outlet_x), float(analysis.outlet_y))
+        if not _has_valid_inflow(d8_source, verified['col'], verified['row']):
+            raise ValueError(
+                'El punto original de CAUMAX no recibe flujo de otras celdas en el D8 activo. '
+                'Selecciona en CAUMAX un cierre conectado a la red D8 y vuelve a abrir el análisis.')
     return verified
+
+
+def _has_valid_inflow(d8_path, col, row):
+    from .hydro_export import _open_raster
+    dataset = band = None
+    try:
+        dataset = _open_raster(d8_path)
+        band = dataset.GetRasterBand(1)
+        left, top = max(0, col - 1), max(0, row - 1)
+        right, bottom = min(dataset.RasterXSize, col + 2), min(dataset.RasterYSize, row + 2)
+        window = (left, top, right - left, bottom - top)
+        directions = band.ReadAsArray(*window)
+        if directions is None:
+            raise ValueError('No se pudieron leer las direcciones vecinas al cierre de CAUMAX.')
+        valid = _valid(band, directions, window)
+        for dx, dy, code in _INFLOW:
+            x, y = col + dx, row + dy
+            if (left <= x < right and top <= y < bottom
+                    and valid[y - top, x - left] and directions[y - top, x - left] == code):
+                return True
+        return False
+    finally:
+        band = dataset = None
 
 
 def _verify_adjusted_outlet(dem_path, d8_path, x, y):
@@ -185,7 +212,8 @@ def activate_verified_qgis_pair(layers_module, dem_source, d8_source, x, y, *,
             and all(hasattr(layers_module, key) for key in ('MDT', 'FLOWDIRS'))):
         raise ValueError('CAUMAX no permite actualizar las fuentes racionales de forma segura.')
     verified = _verified_pair(dem_source, d8_source, x, y, analysis)
-    from .improved_storage import export_directory, record_exports, _compatible
+    from .improved_storage import (APPLIED_COMPATIBLE_D8_PRODUCT, export_directory,
+                                   record_exports, _compatible)
     from .hydro_export import _raster_export, _open_raster
     directory = export_directory().resolve()
     resolution = verified['resolution_m']
@@ -194,15 +222,20 @@ def activate_verified_qgis_pair(layers_module, dem_source, d8_source, x, y, *,
                directory / f'Direccion_D8_caumax_{resolution}m_{token}.tif')
     products = SimpleNamespace(metadata={'engine': 'TauDEM', 'source': 'QGIS owned drainage results',
                                          'resolution_m': resolution})
+    direction_product = 'FLOW_DIRECTION'
     if active_sources is not None:
         products.metadata['active_pair_sources'] = active_sources
+        # Older compatible ESRI grids can use 0 for no outgoing flow. Keep
+        # the same validation rules when tagging their bit-for-bit data copy.
+        if active_sources[1]['product'] not in ('FLOW_DIRECTION', 'CAUMAX_FLOW_DIRECTIONS'):
+            direction_product = APPLIED_COMPATIBLE_D8_PRODUCT
     created = []
     try:
         # The export helper verifies georeferencing, values and NoData against
         # the source, then tags the materialised copies for CAUMAX/ESRI use.
         for source_path, target, product, encoding in (
                 (dem_source, targets[0], 'ELEVATION', None),
-                (d8_source, targets[1], 'FLOW_DIRECTION', 'caumax')):
+                (d8_source, targets[1], direction_product, 'caumax')):
             raster = _open_raster(source_path)
             try:
                 written = _raster_export(products, raster, target, product, encoding, False)

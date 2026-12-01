@@ -7,6 +7,7 @@ from types import ModuleType, SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+import numpy as np
 from osgeo import gdal
 from qgis.core import QgsApplication, QgsCoordinateReferenceSystem
 
@@ -120,6 +121,44 @@ class RationalApplySourcesTests(unittest.TestCase):
         self.assertEqual(tuple(self.output.iterdir()), files_before)
         self.assertIs(self.native.basinCalc, self.original_calculator)
 
+    def test_apply_legacy_five_metre_d8_keeps_zero_nodata_and_mask(self):
+        query, analysis = self.inputs(5)
+        grid = np.full((7, 7), 1, dtype=np.uint8)
+        grid[0, 0] = 0  # A valid legacy cell with no outgoing direction.
+        grid[0, 1] = 254
+        mask = np.full_like(grid, 255)
+        mask[6, 6] = 0
+        source = self.grid('legacy-d8.tif', 5, grid, nodata=254)
+        query.directions_path = str(source)
+        dataset = gdal.Open(str(source), gdal.GA_Update)
+        previous_mask_setting = gdal.GetThreadLocalConfigOption('GDAL_TIFF_INTERNAL_MASK')
+        try:
+            gdal.SetThreadLocalConfigOption('GDAL_TIFF_INTERNAL_MASK', 'YES')
+            self.assertEqual(dataset.CreateMaskBand(gdal.GMF_PER_DATASET), gdal.CE_None)
+            self.assertEqual(dataset.GetRasterBand(1).GetMaskBand().WriteArray(mask), gdal.CE_None)
+        finally:
+            dataset = None
+            gdal.SetThreadLocalConfigOption('GDAL_TIFF_INTERNAL_MASK', previous_mask_setting)
+        original_bytes = source.read_bytes()
+
+        paths, changed = apply_active_rational_pair(self.native, query, analysis)
+        self.assertTrue(changed)
+        self.assertEqual(self.selected['FLOWDIRS'], paths[1])
+        copied = gdal.Open(paths[1], gdal.GA_ReadOnly)
+        try:
+            self.assertEqual(copied.GetMetadataItem('HIDROCAUMAX_PRODUCT'),
+                             improved_storage.APPLIED_COMPATIBLE_D8_PRODUCT)
+            self.assertEqual(copied.GetMetadataItem('FLOW_DIRECTION_ENCODING'), 'ESRI_D8')
+            self.assertEqual(copied.GetRasterBand(1).GetNoDataValue(), 254)
+            np.testing.assert_array_equal(copied.ReadAsArray(), grid)
+            np.testing.assert_array_equal(copied.GetRasterBand(1).GetMaskBand().ReadAsArray(), mask)
+        finally:
+            copied = None
+        self.assertEqual(source.read_bytes(), original_bytes)
+        self.assertIn(tuple(map(Path, paths)), improved_storage.exported_pairs())
+        self.assertEqual(apply_active_rational_pair(self.native, query, analysis), (paths, False))
+        self.recorder.assert_called_once()
+
     def test_second_click_reuses_verified_exports_until_an_active_source_changes(self):
         query, analysis = self.inputs(5, adjusted_shift=-5)
         paths, changed = apply_active_rational_pair(self.native, query, analysis)
@@ -188,6 +227,31 @@ class RationalApplySourcesTests(unittest.TestCase):
             with self.assertRaisesRegex(OSError, 'guardar las nuevas rutas'):
                 apply_active_rational_pair(self.native, query, analysis)
         self.assertEqual((self.selected, self.writes, self.cached), baseline)
+        self.assertIs(self.native.basinCalc, self.original_calculator)
+
+    def test_native_point_requires_valid_inflow_even_when_the_adjusted_point_has_inflow(self):
+        query, analysis = self.inputs(5, adjusted_shift=5)
+        baseline = dict(self.selected), dict(self.writes), dict(self.cached)
+        dataset = gdal.Open(query.directions_path, gdal.GA_Update)
+        dataset.GetRasterBand(1).WriteArray(np.array([[16]], dtype=np.uint8), 1, 2)
+        dataset = None
+
+        with self.assertRaisesRegex(ValueError, 'punto original de CAUMAX no recibe flujo'):
+            apply_active_rational_pair(self.native, query, analysis)
+
+        dataset = gdal.Open(query.directions_path, gdal.GA_Update)
+        band = dataset.GetRasterBand(1)
+        band.WriteArray(np.array([[1]], dtype=np.uint8), 1, 2)
+        self.assertEqual(band.CreateMaskBand(gdal.GMF_PER_DATASET), gdal.CE_None)
+        mask = np.full((7, 7), 255, dtype=np.uint8)
+        mask[2, 1] = 0
+        band.GetMaskBand().WriteArray(mask)
+        band = dataset = None
+
+        with self.assertRaisesRegex(ValueError, 'punto original de CAUMAX no recibe flujo'):
+            apply_active_rational_pair(self.native, query, analysis)
+        self.assertEqual((self.selected, self.writes, self.cached), baseline)
+        self.assertEqual(list(self.output.iterdir()), [])
         self.assertIs(self.native.basinCalc, self.original_calculator)
 
 
