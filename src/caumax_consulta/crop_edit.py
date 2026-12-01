@@ -1,0 +1,220 @@
+"""Independent, non-destructive editor for existing P0 and Pd basin crops."""
+from dataclasses import dataclass
+import math
+from pathlib import Path
+
+import numpy as np
+from osgeo import gdal, osr
+from qgis.core import QgsTask
+
+from .basin_hydrology import MAX_CANDIDATE_CELLS, basin_fingerprint, basin_raster_mean
+from .po_clip import inspect_clipped_raster
+
+
+def _stamp(path):
+    stat = Path(path).stat()
+    return f'{stat.st_size}:{stat.st_mtime_ns}'
+
+
+def _valid(band, raw, x=0, y=0):
+    valid = np.isfinite(raw)
+    nodata = band.GetNoDataValue()
+    if nodata is not None:
+        valid &= raw != nodata
+    if not band.GetMaskFlags() & gdal.GMF_ALL_VALID:
+        mask = band.GetMaskBand().ReadAsArray(x, y, raw.shape[1], raw.shape[0])
+        if mask is None or mask.shape != raw.shape:
+            raise ValueError('No se puede comprobar la máscara de validez del ráster.')
+        valid &= mask != 0
+    return valid
+
+
+def _same_crs(a, b):
+    left, right = osr.SpatialReference(), osr.SpatialReference()
+    if left.ImportFromWkt(a) != 0 or right.ImportFromWkt(b) != 0:
+        return False
+    return bool(left.IsSame(right))
+
+
+@dataclass
+class EditGrid:
+    path: Path
+    source: Path
+    kind: str
+    fingerprint: str
+    transform: tuple
+    origin: tuple
+    scale: float
+    offset: float
+    nodata: float
+    raw: np.ndarray
+    original: np.ndarray
+    valid: np.ndarray
+    source_stamp: str
+    crop_stamp: str
+
+    def physical(self, row, col):
+        return float(self.raw[row, col]) * self.scale + self.offset
+
+
+def read_edit_grid(path, source, kind, fingerprint):
+    """Validate crop provenance, native grid, masks and original physical units."""
+    path = inspect_clipped_raster(path, kind, str(source), fingerprint=fingerprint)
+    source = Path(source)
+    if path.resolve() == source.resolve() or not source.is_file():
+        raise ValueError('El ráster original no está disponible para verificar la edición.')
+    src = crop = None
+    source_stamp, crop_stamp = _stamp(source), _stamp(path)
+    try:
+        src = gdal.Open(str(source), gdal.GA_ReadOnly)
+        crop = gdal.Open(str(path), gdal.GA_ReadOnly)
+        if src is None or crop is None or src.RasterCount != 1 or crop.RasterCount != 1:
+            raise ValueError('La fuente o el recorte no es un ráster monobanda válido.')
+        if crop.GetMetadataItem('HIDROCAUMAX_EDITED') == '1':
+            if crop.GetMetadataItem('HIDROCAUMAX_EDIT_SOURCE_STAMP') != source_stamp:
+                raise ValueError('La fuente original ha cambiado desde la edición anterior.')
+        gt, ct = tuple(src.GetGeoTransform()), tuple(crop.GetGeoTransform())
+        if (gt[1] <= 0 or gt[5] >= 0 or gt[2] != 0 or gt[4] != 0
+                or any(not math.isclose(gt[i], ct[i], rel_tol=0, abs_tol=1e-8)
+                       for i in (1, 2, 4, 5))
+                or not _same_crs(src.GetProjectionRef(), crop.GetProjectionRef())):
+            raise ValueError('El recorte no conserva la malla y CRS de la fuente original.')
+        colf, rowf = (ct[0]-gt[0])/gt[1], (ct[3]-gt[3])/gt[5]
+        col, row = round(colf), round(rowf)
+        width, height = crop.RasterXSize, crop.RasterYSize
+        if (not math.isclose(colf, col, abs_tol=1e-7, rel_tol=0)
+                or not math.isclose(rowf, row, abs_tol=1e-7, rel_tol=0)
+                or col < 0 or row < 0 or col+width > src.RasterXSize
+                or row+height > src.RasterYSize or width*height > MAX_CANDIDATE_CELLS):
+            raise ValueError('El recorte está desalineado o supera el límite de edición.')
+        source_band, band = src.GetRasterBand(1), crop.GetRasterBand(1)
+        if band.DataType != gdal.GDT_Float64:
+            raise ValueError('Solo se editan recortes GeoTIFF Float64 de HidroCAUMAX.')
+        unit = (source_band.GetUnitType() or '').strip().lower()
+        if unit and unit not in ('mm', 'millimeter', 'millimeters', 'millimetre', 'millimetres'):
+            raise ValueError('La fuente no está expresada en milímetros.')
+        scale = source_band.GetScale()
+        offset = source_band.GetOffset()
+        scale = 1. if scale is None else float(scale)
+        offset = 0. if offset is None else float(offset)
+        if not math.isfinite(scale) or scale == 0 or not math.isfinite(offset):
+            raise ValueError('El factor de escala de la fuente no permite editar sus valores.')
+        raw = band.ReadAsArray()
+        original = source_band.ReadAsArray(col, row, width, height)
+        if raw is None or original is None:
+            raise ValueError('No se pueden leer las celdas del recorte.')
+        raw = np.asarray(raw, dtype=np.float64)
+        original = np.asarray(original, dtype=np.float64)
+        visible = _valid(band, raw)
+        valid = (visible & _valid(source_band, original, col, row)
+                 & np.isfinite(raw*scale+offset) & (raw*scale+offset >= 0)
+                 & np.isfinite(original*scale+offset) & (original*scale+offset >= 0))
+        if not np.any(valid):
+            raise ValueError('No hay celdas válidas para editar.')
+        if crop.GetMetadataItem('HIDROCAUMAX_EDITED') != '1' and np.any(raw[valid] != original[valid]):
+            raise ValueError('Los valores del recorte no coinciden con la fuente original.')
+        nodata = band.GetNoDataValue()
+        if nodata is None:
+            raise ValueError('Falta el valor NoData del recorte.')
+        if _stamp(source) != source_stamp or _stamp(path) != crop_stamp:
+            raise ValueError('Los archivos han cambiado durante la lectura.')
+        return EditGrid(path, source, kind, fingerprint, ct, (row,col), scale,
+                        offset, float(nodata), raw, original, valid, source_stamp, crop_stamp)
+    finally:
+        src = crop = None
+
+
+def prepare_edited_clip(analysis, grid, edits, destination, *,
+                        cancelled=lambda:False, progress=lambda pct:None):
+    """Recalculate using native-grid exact intersection weights, then copy TIFF.
+
+    The centre-masked clip is only the editing surface. Unedited boundary cells
+    remain in the original weighted calculation, even if not displayed in it.
+    """
+    target = Path(destination)
+    if (target.exists() or target.is_symlink() or not target.parent.is_dir()
+            or target.suffix.lower() not in ('.tif', '.tiff')
+            or target.resolve() in (grid.path.resolve(), grid.source.resolve())):
+        raise ValueError('La edición requiere un GeoTIFF nuevo.')
+    if (grid.fingerprint != basin_fingerprint(analysis)
+            or _stamp(grid.source) != grid.source_stamp or _stamp(grid.path) != grid.crop_stamp):
+        raise ValueError('La cuenca o las fuentes han cambiado durante la edición.')
+    if not edits:
+        raise ValueError('No se han modificado celdas.')
+    if cancelled():
+        raise InterruptedError('Edición cancelada.')
+    values = grid.raw.copy()
+    for (row, col), value in edits.items():
+        value = float(value)
+        if (not 0 <= row < values.shape[0] or not 0 <= col < values.shape[1]
+                or not grid.valid[row,col] or not math.isfinite(value) or value < 0):
+            raise ValueError('Solo se permiten valores finitos no negativos en celdas válidas.')
+        raw = (value-grid.offset)/grid.scale
+        if not math.isfinite(raw) or raw == grid.nodata:
+            raise ValueError('El valor introducido no se puede representar en este ráster.')
+        values[row,col] = raw
+    changed = grid.valid & (values != grid.original)
+    rows, cols = np.nonzero(changed)
+    y0,x0 = grid.origin
+    overrides = {(y0+int(y),x0+int(x)): float(values[y,x])*grid.scale+grid.offset
+                 for y,x in zip(rows,cols)}
+    stats = basin_raster_mean(analysis, str(grid.source), statistics=True,
+        profile=grid.kind=='pd', value_overrides=overrides, cancelled=cancelled,
+        progress=lambda pct: progress(pct*.9))
+    if stats['status'] not in ('ok','partial') or stats['mean_mm'] is None:
+        raise ValueError('No se ha podido recalcular la edición: ' + '; '.join(stats['notes']))
+    if cancelled():
+        raise InterruptedError('Edición cancelada.')
+    src = out = band = None
+    try:
+        src = gdal.Open(str(grid.path), gdal.GA_ReadOnly)
+        out = gdal.GetDriverByName('GTiff').CreateCopy(str(target),src,
+            options=['TILED=YES','COMPRESS=LZW'])
+        if out is None:
+            raise ValueError('No se ha podido crear la copia editada.')
+        band = out.GetRasterBand(1)
+        if band.WriteArray(values) not in (0,None):
+            raise ValueError('No se han podido escribir los valores editados.')
+        band.SetScale(grid.scale)
+        band.SetOffset(grid.offset)
+        band.SetUnitType('mm')
+        out.SetMetadataItem('HIDROCAUMAX_EDITED','1')
+        out.SetMetadataItem('HIDROCAUMAX_EDIT_SOURCE_STAMP',grid.source_stamp)
+        out.FlushCache()
+        band = out = src = None
+        inspect_clipped_raster(target,grid.kind,str(grid.source),fingerprint=grid.fingerprint)
+        if (_stamp(grid.source) != grid.source_stamp or _stamp(grid.path) != grid.crop_stamp):
+            raise ValueError('Los archivos han cambiado durante el cálculo.')
+        if cancelled():
+            raise InterruptedError('Edición cancelada.')
+        stats['notes'].append(f'Edición de {len(overrides)} celdas válidas sobre copia del recorte; ponderación por intersección exacta con la malla original. Fuente oficial intacta.')
+        stats['edited_clip_path'] = str(target.absolute())
+        progress(100)
+        return stats
+    except Exception:
+        band = out = src = None
+        target.unlink(missing_ok=True)
+        raise
+
+
+class CropEditTask(QgsTask):
+    def __init__(self, analysis, grid, edits, destination, period, callback):
+        super().__init__('HidroCAUMAX: edición de ráster hidrológico',QgsTask.CanCancel)
+        self.analysis, self.grid, self.edits = analysis, grid, dict(edits)
+        self.path, self.period, self.callback = Path(destination), period, callback
+        self.result = None
+        self.error = ''
+
+    def run(self):
+        try:
+            self.result = prepare_edited_clip(self.analysis,self.grid,self.edits,self.path,
+                cancelled=self.isCanceled,progress=self.setProgress)
+            return not self.isCanceled()
+        except InterruptedError:
+            return False
+        except Exception as error:
+            self.error = str(error)
+            return False
+
+    def finished(self,success):
+        self.callback(self,success)

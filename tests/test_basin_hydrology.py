@@ -69,6 +69,22 @@ class BasinHydrologyTests(unittest.TestCase):
         return self.analysis(f"POLYGON(({xmin} {ymin},{xmax} {ymin},{xmax} {ymax},"
                              f"{xmin} {ymax},{xmin} {ymin}))")
 
+    def test_explicit_edited_values_preserve_exact_weights_and_source(self):
+        path = self.raster([[10, 30]])
+        original = path.read_bytes()
+        analysis = self.rectangle(0, 500, 750, 1000)
+        base = hydro.basin_raster_mean(analysis, path, statistics=True, profile=True)
+        edited = hydro.basin_raster_mean(analysis, path, statistics=True, profile=True,
+                                       value_overrides={(0, 0): 40.0})
+        self.assertAlmostEqual(base['mean_mm'], (10*250000+30*125000)/375000)
+        self.assertAlmostEqual(edited['mean_mm'], (40*250000+30*125000)/375000)
+        self.assertEqual(edited['valid_area_m2'], base['valid_area_m2'])
+        self.assertEqual(edited['distribution']['grid_sha256'], base['distribution']['grid_sha256'])
+        self.assertEqual(path.read_bytes(), original)
+        failed = hydro.basin_raster_mean(analysis, path, value_overrides={(0, 9): 12.})
+        self.assertEqual(failed['status'], 'unavailable')
+        self.assertEqual(hydro.basin_raster_mean(analysis,path,statistics=True,profile=True),base)
+
     def test_exact_partial_pixel_weights_not_centre_or_equal_pixel_average(self):
         path = self.raster([[10, 30]])
         result = hydro.basin_raster_mean(self.rectangle(0, 500, 750, 1000), path)

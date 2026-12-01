@@ -188,7 +188,7 @@ def _surface_area(geometry):
     return 0.0
 
 
-def basin_raster_mean(analysis, path, *, statistics=False, profile=False, cancelled=lambda: False, progress=lambda pct: None):
+def basin_raster_mean(analysis, path, *, statistics=False, profile=False, cancelled=lambda: False, progress=lambda pct: None, value_overrides=None):
     """Mean physical millimetres weighted by exact positive-area intersections.
 
     covered_area is basin overlap with the raster grid, including NoData cells;
@@ -204,6 +204,9 @@ def basin_raster_mean(analysis, path, *, statistics=False, profile=False, cancel
     return unavailable with no mean. Cancellation always raises InterruptedError.
     """
     statistics = statistics or profile
+    # Only the explicit crop editor supplies physical-mm overrides. The
+    # ordinary source calculation retains exactly its existing algorithm.
+    remaining_overrides = dict(value_overrides) if value_overrides else {}
     _check(cancelled)
     progress(0)
     source_path = str(path or "")
@@ -316,6 +319,12 @@ def basin_raster_mean(analysis, path, *, statistics=False, profile=False, cancel
                             (nodata is None or raw != nodata) and
                             (mask is None or mask[local_row, local_col] != 0))
                     if good:
+                        if remaining_overrides:
+                            cell = (row, col)
+                            if cell in remaining_overrides:
+                                value = float(remaining_overrides.pop(cell))
+                                if not math.isfinite(value) or value < 0:
+                                    raise ValueError('Valor editado no válido en milímetros.')
                         valid_area.append(overlap)
                         weighted.append(value * overlap)
                         if statistics:
@@ -329,6 +338,8 @@ def basin_raster_mean(analysis, path, *, statistics=False, profile=False, cancel
                     else:
                         excluded += 1
         _check(cancelled)
+        if remaining_overrides:
+            raise ValueError('Hay celdas editadas fuera del área válida de la cuenca.')
         coverage = math.fsum(covered)
         valid = math.fsum(valid_area)
         if coverage > area and not math.isclose(coverage, area, rel_tol=_REL_TOL, abs_tol=_ABS_TOL):
