@@ -4,8 +4,10 @@ import os
 from pathlib import Path
 import sys
 import tempfile
-from types import SimpleNamespace
+from threading import Event
+from types import ModuleType, SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 from osgeo import gdal
@@ -321,6 +323,118 @@ class OutletSelectionTests(unittest.TestCase):
         self.assertTrue(dialog.isVisible())
         dialog.reject()
         self.assertIsNone(dialog._directions)
+
+    def reference_course_fixture(self, propose):
+        self.transform = (500000, 25, 0, 4700000, 0, -25)
+        directions = self.raster('directions-25.tif', np.full((9, 9), 4, dtype=np.uint8),
+                                 gdal.GDT_Byte, 255)
+        dem = self.raster('dem-25.tif', np.full((9, 9), 200, dtype=np.float32),
+                          gdal.GDT_Float32, -9999)
+        self.original = self.point(4, 4)
+        self.context.update(dem_path=str(dem), directions_path=str(directions), resolution_key='25',
+                            original_x=self.original[0], original_y=self.original[1],
+                            search_radius_m=200.0, verify_reference_overlap=True,
+                            enable_reference_course_snap=True)
+        worker_module = ModuleType('caumax_consulta.reference_outlet_snap')
+        worker_module.propose_reference_course_outlet = propose
+        self.enterContext(patch.dict(sys.modules, {worker_module.__name__: worker_module}))
+
+    def wait_for_reference_snap(self, dialog):
+        for _ in range(160):
+            if not dialog._reference_snap_timer.isActive() and dialog._reference_snap_task is None:
+                return
+            QTest.qWait(20)
+        self.fail('La propuesta D8 no terminó: ' + dialog.status_label.text())
+
+    def test_reference_course_snap_has_checked_defaults_and_waits_for_explicit_apply(self):
+        calls = []
+
+        def propose(context, x, y, cancelled):
+            calls.append((x, y, context['allow_reference_mismatch']))
+            x, y = self.point(4, 5)
+            return dict(x=x, y=y, reference_distance_m=8.0, requires_larger_coverage=True)
+
+        self.reference_course_fixture(propose)
+        dialog = self.make_dialog(persistent=True)
+        self.assertTrue(dialog.reference_snap_check.isVisible())
+        self.assertTrue(dialog.reference_snap_check.isChecked())
+        self.assertTrue(dialog.allow_different_check.isChecked())
+        self.assertFalse(dialog.apply_button.isEnabled())
+        dialog.accept()
+        self.assertIsNone(dialog.selection())
+        self.wait_for_reference_snap(dialog)
+        self.assert_preview(dialog, 4, 5)
+        self.assertIn('8,00 m', dialog.status_label.text())
+        self.assertIn('al aplicar se comprobará una cobertura mayor', dialog.status_label.text())
+        self.assertEqual(calls, [(*self.original, False)])
+        dialog.east_button.click()
+        self.assertFalse(dialog.apply_button.isEnabled())
+        self.wait_for_reference_snap(dialog)
+        self.assertEqual(calls[-1], (*self.point(4, 5), False))
+        dialog.apply_button.click()
+        self.assertEqual(dialog.selection(), self.point(4, 5))
+        self.assertFalse(dialog.context['allow_reference_mismatch'])
+
+    def test_reference_course_failure_preserves_raw_manual_choice_and_rebind_preference(self):
+        calls = []
+
+        def propose(context, x, y, cancelled):
+            calls.append((x, y))
+            raise ValueError('El tramo próximo no coincide con la cuenca de referencia.')
+
+        self.reference_course_fixture(propose)
+        dialog = self.make_dialog(persistent=True)
+        self.click_cell(dialog, 4, 6, offset=(1.5, 0.5))
+        self.wait_for_reference_snap(dialog)
+        raw_x, raw_y = self.point(4, 6)
+        self.assertEqual(calls, [(raw_x + 1.5, raw_y + 0.5)])
+        self.assertIsNone(dialog._marker)
+        self.assertFalse(dialog.apply_button.isEnabled())
+        self.assertIn('Desactiva «Ajustar automáticamente al cauce D8»',
+                      dialog.status_label.text())
+        dialog.reference_snap_check.setChecked(False)
+        self.assert_preview(dialog, 4, 6)
+        self.assertTrue(dialog.allow_different_check.isChecked())
+        dialog.apply_button.click()
+        self.assertTrue(dialog.context['allow_reference_mismatch'])
+        dialog.allow_different_check.setChecked(False)
+        dialog.rebind(dict(self.context, initial_x=raw_x, initial_y=raw_y))
+        self.assert_preview(dialog, 4, 6)
+        self.assertFalse(dialog.reference_snap_check.isChecked())
+        self.assertFalse(dialog.allow_different_check.isChecked())
+        dialog.rebind(dict(self.context, enable_reference_course_snap=False))
+        self.assertFalse(dialog.reference_snap_check.isVisible())
+        self.assertFalse(dialog.allow_different_check.isChecked())
+        self.assert_preview(dialog, 4, 4)
+
+    def test_reference_course_snap_ignores_obsolete_worker_after_a_new_map_click(self):
+        first_entered, release_first = Event(), Event()
+        self.addCleanup(release_first.set)
+        cancelled_flags = []
+
+        def propose(context, x, y, cancelled):
+            if (x, y) == self.original:
+                first_entered.set()
+                release_first.wait(2)
+                cancelled_flags.append(cancelled())
+                x, y = self.point(2, 2)
+            else:
+                x, y = self.point(7, 7)
+            return dict(x=x, y=y, reference_distance_m=10.0)
+
+        self.reference_course_fixture(propose)
+        dialog = self.make_dialog(persistent=True)
+        for _ in range(80):
+            if first_entered.is_set():
+                break
+            QTest.qWait(20)
+        self.assertTrue(first_entered.is_set())
+        self.click_cell(dialog, 6, 6)
+        self.assertFalse(dialog.apply_button.isEnabled())
+        release_first.set()
+        self.wait_for_reference_snap(dialog)
+        self.assertEqual(cancelled_flags, [True])
+        self.assert_preview(dialog, 7, 7)
 
     def test_persistent_selector_survives_user_pan_and_can_pick_again(self):
         dialog = self.make_dialog(persistent=True)

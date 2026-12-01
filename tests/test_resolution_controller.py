@@ -264,6 +264,26 @@ class ResolutionControllerTests(unittest.TestCase):
         self.assertNotIn('verify_reference_overlap',base)
         self.assertNotIn('require_complete_coverage',base)
 
+    def test_reference_course_adjustment_is_specific_to_rational_25m(self):
+        source = replace(self.query, source_kind='rational')
+        no_course = self.controller(source)._manual_reference_context({'resolution_key': '25'})
+        self.assertTrue(no_course['default_allow_reference_mismatch'])
+        self.assertNotIn('enable_reference_course_snap', no_course)
+
+        course = QgsGeometry.fromWkt('LINESTRING (250 250, 250 450)')
+        self.base = replace(self.base, main_course_wkb=bytes(course.asWkb()))
+        ordinary = self.controller()
+        rational = self.controller(source)
+        for controller, key, enabled in ((ordinary, '25', False),
+                                         (rational, '5', False),
+                                         (rational, '25', True)):
+            context = controller._manual_reference_context({'resolution_key': key})
+            self.assertEqual(bool(context.get('enable_reference_course_snap')), enabled)
+            self.assertEqual(bool(context.get('default_allow_reference_mismatch')), enabled)
+            if enabled:
+                self.assertEqual(bytes.fromhex(context['reference_course_wkb_hex']),
+                                 bytes(self.base.main_course_wkb))
+
     def test_manual_choice_applies_complete_variant_without_requerying_caumax_or_downloading(self):
         c=self.controller()
         self.discover(c)

@@ -450,6 +450,9 @@ class ResolutionController(QObject):
         datasets, query coordinates and saved CAUMAX sessions stay unchanged.
         """
         context=dict(context,manual_selection_scope='raster_extent')
+        context.pop('default_allow_reference_mismatch', None)
+        context.pop('enable_reference_course_snap', None)
+        context.pop('reference_course_wkb_hex', None)
         key=str(context.get('resolution_key',self.active_key))
         if key!=self._base_key:
             context['require_complete_coverage']=True
@@ -459,6 +462,11 @@ class ResolutionController(QObject):
                     reference_geometry_wkb_hex=bytes(geometry).hex(),
                     reference_crs_wkt=str(reference.crs_wkt),
                     verify_reference_overlap=True)
+                if key == '25' and getattr(self.base_query, 'source_kind', None) == 'rational':
+                    context['default_allow_reference_mismatch'] = True
+                    if getattr(reference, 'main_course_wkb', None):
+                        context.update(enable_reference_course_snap=True,
+                                       reference_course_wkb_hex=bytes(reference.main_course_wkb).hex())
         return context
 
     def selection_context(self):

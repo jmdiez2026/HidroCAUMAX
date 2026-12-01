@@ -64,7 +64,9 @@ jobs:
             timeout --signal=TERM --kill-after=5s 90s /usr/bin/python3 -m unittest discover -s tests -p "$pattern" -v || failure=1
             echo "::endgroup::"
           done
-          timeout --signal=TERM --kill-after=5s 90s /usr/bin/python3 -m unittest discover -s tests -p 'test_rational_apply_sources.py' -v || failure=1
+          for pattern in 'test_rational_apply_sources.py' 'test_reference_outlet_snap.py' 'test_outlet_marker_drag.py'; do
+            timeout --signal=TERM --kill-after=5s 90s /usr/bin/python3 -m unittest discover -s tests -p "$pattern" -v || failure=1
+          done
           exit "$failure"
 
   v135-smoke:

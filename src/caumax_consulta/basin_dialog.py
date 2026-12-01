@@ -917,6 +917,9 @@ class BasinDialog(QDialog):
                 'Mapa: original naranja; cierre ajustado azul.')
             context += ('\nCierre aproximado a centro de celda; no es una sección topográfica exacta. '
                         'La referencia sigue siendo el punto original.')
+            if is_rational_query(query) and snap.get('reference_mismatch_override'):
+                context += ('\nCuenca distinta aceptada en el ajuste manual. '
+                            'El caudal CAUMAX mostrado corresponde a la consulta original.')
         elif analysis is not None:
             crs = QgsCoordinateReferenceSystem.fromWkt(analysis.crs_wkt)
             context += (

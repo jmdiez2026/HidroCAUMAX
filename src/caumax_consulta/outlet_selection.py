@@ -1,16 +1,18 @@
 """Choose a native D8 cell explicitly, without changing or recalculating data."""
 import math
 from pathlib import Path
+from weakref import ref
 
 from osgeo import gdal
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import QEvent, QPoint, QRect, QSize, QTimer, Qt, pyqtSignal
+from qgis.PyQt.QtCore import QEvent, QPoint, QRect, QSignalBlocker, QSize, QTimer, Qt, pyqtSignal
 from qgis.PyQt.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from qgis.PyQt.QtWidgets import (
     QCheckBox, QDialog, QDialogButtonBox, QGridLayout, QHBoxLayout, QLabel,
     QPushButton, QSpinBox, QStyle, QVBoxLayout, QWidget,
 )
-from qgis.core import QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsPointXY, QgsProject
+from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform,
+                       QgsPointXY, QgsProject, QgsTask)
 from qgis.gui import QgsMapToolEmitPoint, QgsVertexMarker
 
 from .basin import _aligned, _open_raster, _read, _VALID_CODES
@@ -19,14 +21,98 @@ from .native_decimal import format_decimal
 
 
 class _HoverPointTool(QgsMapToolEmitPoint):
-    """Observe mouse hover without changing QgsMapToolEmitPoint click handling."""
+    """Keep normal map clicks and optionally allow dragging the outlet marker."""
 
-    def __init__(self, canvas, on_hover):
+    DRAG_HIT_RADIUS = 12
+
+    def __init__(self, canvas, on_hover, drag_target=None):
         super().__init__(canvas)
         self._on_hover = on_hover
+        self._drag_target = drag_target
+        self._drag = None
+        self._owns_left_press = False
+
+    def activate(self):
+        super().activate()
+        if self._drag_target is not None:
+            canvas = self.canvas()
+            canvas.installEventFilter(self)
+            canvas.viewport().installEventFilter(self)
+
+    def deactivate(self):
+        self._cancel_drag()
+        self._owns_left_press = False
+        if self._drag_target is not None:
+            canvas = self.canvas()
+            canvas.removeEventFilter(self)
+            canvas.viewport().removeEventFilter(self)
+        super().deactivate()
+
+    def canvasPressEvent(self, event):
+        if self._owns_left_press and event.button() == Qt.RightButton:
+            self._cancel_drag()
+            return
+        if self._drag_target is not None and event.button() == Qt.LeftButton:
+            self._owns_left_press = False
+            center = self._drag_target._drag_marker_center()
+            if center is not None:
+                offset = event.pos() - self.toCanvasCoordinates(center)
+                if offset.x() ** 2 + offset.y() ** 2 <= self.DRAG_HIT_RADIUS ** 2:
+                    self._drag = QPoint(event.pos()), offset
+                    self._owns_left_press = True
+                    return
+        super().canvasPressEvent(event)
 
     def canvasMoveEvent(self, event):
+        if self._drag is not None:
+            position = self._drag_position(event.pos()) if event.buttons() & Qt.LeftButton else None
+            if position is None:
+                self._cancel_drag()
+            else:
+                self._drag_target._preview_marker_drag(self.toMapCoordinates(position))
         self._on_hover(event.pos())
+
+    def canvasReleaseEvent(self, event):
+        if event.button() != Qt.LeftButton or not self._owns_left_press:
+            super().canvasReleaseEvent(event)
+            return
+        # A cancelled drag still owns its left release. A tap uses the real
+        # click position, even if it is close to the marker at low zoom.
+        self._owns_left_press = False
+        if self._drag is not None:
+            start, _ = self._drag
+            position = self._drag_position(event.pos())
+            self._cancel_drag()
+            if position is not None:
+                if event.pos() == start:
+                    position = event.pos()
+                self.canvasClicked.emit(self.toMapCoordinates(position), Qt.LeftButton)
+
+    def eventFilter(self, watched, event):
+        kind = event.type()
+        if (self._owns_left_press and kind in (QEvent.ShortcutOverride, QEvent.KeyPress)
+                and event.key() == Qt.Key_Escape):
+            # QgsMapCanvas handles Escape before forwarding keys to map tools.
+            if kind == QEvent.KeyPress:
+                self._cancel_drag()
+            event.accept()
+            return True
+        if watched is self.canvas().viewport() and kind in (QEvent.Leave, QEvent.Hide, QEvent.UngrabMouse):
+            self._cancel_drag()
+        return super().eventFilter(watched, event)
+
+    def _drag_position(self, cursor):
+        _, offset = self._drag
+        position = cursor - offset
+        bounds = self.canvas().viewport().rect()
+        if bounds.contains(cursor) and bounds.contains(position):
+            return position
+        return None
+
+    def _cancel_drag(self):
+        if self._drag is not None:
+            self._drag = None
+            self._drag_target._preview_marker_drag()
 
 
 class _CursorMagnifier(QWidget):
@@ -147,6 +233,33 @@ class _CursorMagnifier(QWidget):
         painter.end()
 
 
+class _ReferenceCourseSnapTask(QgsTask):
+    def __init__(self, dialog, context, point):
+        super().__init__('Buscar un cierre en el cauce D8 de referencia', QgsTask.CanCancel)
+        self._owner = ref(dialog)
+        self._context = context
+        self._point = point
+        self.result = None
+        self.error = ''
+
+    def run(self):
+        try:
+            from .reference_outlet_snap import propose_reference_course_outlet
+            self.result = propose_reference_course_outlet(
+                self._context, *self._point, cancelled=self.isCanceled)
+            return not self.isCanceled()
+        except InterruptedError:
+            return False
+        except Exception as error:
+            self.error = str(error)
+            return False
+
+    def finished(self, success):
+        owner = self._owner()
+        if owner is not None and not sip.isdeleted(owner):
+            owner._reference_snap_finished(self, success)
+
+
 class OutletSelectionDialog(QDialog):
     """Nonmodal selector; selection() is populated only after valid acceptance.
 
@@ -156,6 +269,7 @@ class OutletSelectionDialog(QDialog):
     """
 
     applied = pyqtSignal()
+    REFERENCE_SNAP_DELAY_MS = 160
 
     def __init__(self, iface, context, parent=None, *, persistent=False):
         super().__init__(parent)
@@ -174,6 +288,10 @@ class OutletSelectionDialog(QDialog):
         self.persistent = bool(persistent)
         self._candidate = self._selection = None
         self._row = self._col = None
+        self._raw_proposal = self._raw_cell = self._reference_snap_task = None
+        self._reference_snap_timer = QTimer(self)
+        self._reference_snap_timer.setSingleShot(True)
+        self._reference_snap_timer.timeout.connect(self._start_reference_snap)
         self._load_context(context)
 
         self.setWindowTitle('HidroCAUMAX · Ajuste Punto de Cierre')
@@ -244,15 +362,16 @@ class OutletSelectionDialog(QDialog):
         self.pick_button.clicked.connect(self.start_picking)
         arrows.addWidget(self.pick_button,1,1)
         layout.addLayout(arrows)
+        self.reference_snap_check = QCheckBox('Ajustar automáticamente al cauce D8', self)
+        self.reference_snap_check.setToolTip(
+            'Propone el centro de una celda del cauce D8 compatible con el tramo '
+            'cercano del curso de referencia. Se aplica solo al pulsar «Aplicar cierre».')
+        layout.addWidget(self.reference_snap_check)
         self.allow_different_check = QCheckBox(
             'Aceptar expresamente una cuenca diferente de la consulta original', self)
-        self.allow_different_check.setToolTip(
-            'Solo para estudiar deliberadamente otra cuenca. El cierre elegido puede '
-            'pertenecer a una ladera o un afluente distinto: no se considerará '
-            'el refinamiento espacial de la cuenca original.')
-        self.allow_different_check.setChecked(False)
-        self.allow_different_check.setVisible(bool(context.get('verify_reference_overlap')))
         layout.addWidget(self.allow_different_check)
+        self._configure_reference_snap()
+        self.reference_snap_check.toggled.connect(self._toggle_reference_snap)
         buttons = QDialogButtonBox(QDialogButtonBox.Cancel, self)
         buttons.button(QDialogButtonBox.Cancel).setText('Cancelar')
         self.apply_button = buttons.addButton('Aplicar cierre',QDialogButtonBox.AcceptRole)
@@ -293,12 +412,76 @@ class OutletSelectionDialog(QDialog):
             self._transform,self.crs = transform,crs
             self._rows,self._cols = dem.RasterYSize,dem.RasterXSize
             self._dem,self._directions = dem,directions
-            if hasattr(self, 'allow_different_check'):
-                self.allow_different_check.setChecked(False)
-                self.allow_different_check.setVisible(bool(
-                    context.get('verify_reference_overlap')))
         finally:
             dem = directions = None
+
+    def _reference_snap_available(self):
+        return bool(self.context.get('enable_reference_course_snap'))
+
+    def _reference_snap_enabled(self):
+        return self._reference_snap_available() and self.reference_snap_check.isChecked()
+
+    def _configure_reference_snap(self, preserve=False):
+        available = self._reference_snap_available()
+        verify = bool(self.context.get('verify_reference_overlap'))
+        self.reference_snap_check.setVisible(available)
+        self.allow_different_check.setVisible(verify)
+        self.pick_button.setToolTip('Elegir en el mapa · también puedes arrastrar la cruz azul'
+                                    if available else 'Elegir en el mapa')
+        if not preserve:
+            with QSignalBlocker(self.reference_snap_check):
+                self.reference_snap_check.setChecked(available)
+            self.allow_different_check.setChecked(
+                verify and self.context.get('default_allow_reference_mismatch', available))
+        tooltip = (
+            'Solo para estudiar deliberadamente otra cuenca. El cierre elegido puede '
+            'pertenecer a una ladera o un afluente distinto: no se considerará '
+            'el refinamiento espacial de la cuenca original.')
+        if available:
+            tooltip += ' Esta excepción solo se aplica con el ajuste automático desactivado.'
+        self.allow_different_check.setToolTip(tooltip)
+
+    def _cancel_reference_snap(self):
+        self._reference_snap_timer.stop()
+        task, self._reference_snap_task = self._reference_snap_task, None
+        if task is not None:
+            task.cancel()
+
+    def _toggle_reference_snap(self):
+        if self._raw_proposal is not None:
+            self._propose_point(*self._raw_proposal)
+
+    def _start_reference_snap(self):
+        if (self._closed or self._busy or not self._reference_snap_enabled()
+                or self._raw_proposal is None):
+            return
+        context = dict(self.context, allow_reference_mismatch=False)
+        task = _ReferenceCourseSnapTask(self, context, self._raw_proposal)
+        self._reference_snap_task = task
+        QgsApplication.taskManager().addTask(task)
+
+    def _reference_snap_finished(self, task, success):
+        if (self._closed or self._busy or self._reference_snap_task is not task
+                or not self._reference_snap_enabled()):
+            return
+        self._reference_snap_task = None
+        if success:
+            try:
+                cell = self._cell_at(task.result['x'], task.result['y'])
+                distance = float(task.result['reference_distance_m'])
+                if math.isfinite(distance) and distance >= 0 and self._propose_cell(cell.row, cell.col):
+                    status = (
+                        'Cierre ajustado al cauce D8 · distancia al curso de referencia: '
+                        + format_decimal(distance, '.2f') + ' m.')
+                    if task.result.get('requires_larger_coverage'):
+                        status += (' La cuenca toca el borde del MDT; al aplicar se '
+                                   'comprobará una cobertura mayor.')
+                    self.status_label.setText(status)
+                    return
+            except (KeyError, TypeError, ValueError, OverflowError):
+                pass
+        self._invalid((task.error or 'No se encontró un centro válido en el cauce D8.')
+                      + ' Desactiva «Ajustar automáticamente al cauce D8» para elegir manualmente.')
 
     def _set_step_range(self):
         maximum = max(self._rows,self._cols)
@@ -312,10 +495,12 @@ class OutletSelectionDialog(QDialog):
             return
         self._busy = bool(busy)
         if busy:
+            self._cancel_reference_snap()
             self._stop_picking()
         for control in (self.north_button,self.south_button,self.east_button,
-                        self.west_button,self.step,self.pick_button):
+                        self.west_button,self.step,self.pick_button,self.reference_snap_check):
             control.setEnabled(not busy)
+        self.allow_different_check.setEnabled(not busy or not self._reference_snap_available())
         self.apply_button.setEnabled(not busy and self._candidate is not None)
         if busy:
             self.status_label.setText(message or 'Recalculando la cuenca desde el cierre elegido…')
@@ -326,11 +511,15 @@ class OutletSelectionDialog(QDialog):
         """Resume from the applied result, never from an old captured context."""
         if self._closed:
             return
+        previous_reference_snap = self._reference_snap_available()
+        self._cancel_reference_snap()
         self._stop_picking()
         self._load_context(context)
+        self._configure_reference_snap(previous_reference_snap and self._reference_snap_available())
         self._remove_marker()
         self._candidate = self._selection = None
         self._row = self._col = None
+        self._raw_proposal = self._raw_cell = None
         self._set_step_range()
         self.reason_label.setText(str(context.get('reason') or ''))
         self.reason_label.setVisible(bool(self.reason_label.text()))
@@ -411,8 +600,17 @@ class OutletSelectionDialog(QDialog):
     def _propose_point(self, x, y):
         if self._closed or self._busy:
             return False
+        self._cancel_reference_snap()
+        self._raw_proposal = (x, y)
         try:
             cell = self._cell_at(x,y)
+            self._raw_cell = (cell.row, cell.col)
+            if self._reference_snap_enabled():
+                self.coordinate_label.setText('Centro propuesto: pendiente de verificar el cauce D8.')
+                self.distance_label.clear()
+                self._invalid('Buscando un cierre en el cauce D8 de referencia…')
+                self._reference_snap_timer.start(self.REFERENCE_SNAP_DELAY_MS)
+                return True
             return self._propose_cell(cell.row,cell.col)
         except (ValueError, TypeError, OverflowError) as error:
             self._invalid(error)
@@ -420,6 +618,12 @@ class OutletSelectionDialog(QDialog):
 
     def move_cell(self, row_direction, col_direction):
         if self._closed or self._busy:
+            return
+        if self._reference_snap_available() and self._raw_cell is not None:
+            row, col = self._raw_cell
+            row += row_direction * self.step.value()
+            col += col_direction * self.step.value()
+            self._propose_point(*gdal.ApplyGeoTransform(self._transform, col + .5, row + .5))
             return
         if self._row is None:
             self._invalid('Elige primero una celda dentro del MDT con «Elegir en el mapa».')
@@ -466,14 +670,21 @@ class OutletSelectionDialog(QDialog):
     def start_picking(self, *args):
         if self._closed or self._busy:
             return
+        drag_enabled = bool(self.context.get('enable_reference_course_snap'))
+        instructions = ('Haz clic en el mapa o arrastra la cruz azul. Después revisa la celda y pulsa «Aplicar cierre».'
+                        if drag_enabled else
+                        'Haz clic en el mapa; después revisa la celda y pulsa «Aplicar cierre».')
         if self._map_tool is not None and self.canvas.mapTool() is self._map_tool:
             # A second click on «Elegir en el mapa» re-enables the hover lens
             # after it was hidden by a previous point selection.
             self._magnifier_active = True
+            if drag_enabled:
+                self.status_label.setText(instructions)
             return
         self._previous_tool = self.canvas.mapTool()
         if self._map_tool is None:
-            self._map_tool = _HoverPointTool(self.canvas, self._map_hover)
+            self._map_tool = _HoverPointTool(self.canvas, self._map_hover,
+                                            drag_target=self if drag_enabled else None)
             self._map_tool.canvasClicked.connect(self._map_clicked)
         if self._magnifier is None:
             self._magnifier = _CursorMagnifier(self.canvas)
@@ -483,7 +694,21 @@ class OutletSelectionDialog(QDialog):
         self._previous_mouse_tracking = self._map_viewport.hasMouseTracking()
         self._map_viewport.setMouseTracking(True)
         self.canvas.setMapTool(self._map_tool)
-        self.status_label.setText('Haz clic en el mapa; después revisa la celda y pulsa «Aplicar cierre».')
+        self.status_label.setText(instructions)
+
+    def _drag_marker_center(self):
+        if (self._picking and not self._closed and not self._busy and self._candidate is not None
+                and self._marker is not None and self._marker.isVisible()):
+            return self._marker.center()
+        return None
+
+    def _preview_marker_drag(self, point=None):
+        if self._closed or self._marker is None or self._candidate is None:
+            return
+        if point is None:
+            self._refresh_marker()
+        elif self._picking and not self._busy:
+            self._marker.setCenter(point)
 
     def _map_clicked(self, point, button):
         if self._closed or self._busy or not self._picking or button != Qt.LeftButton:
@@ -498,6 +723,7 @@ class OutletSelectionDialog(QDialog):
             native = transform.transform(point)
             self._propose_point(native.x(),native.y())
         except Exception as error:
+            self._cancel_reference_snap()
             self._invalid(error)
 
     def _tool_changed(self, new_tool, old_tool):
@@ -549,6 +775,7 @@ class OutletSelectionDialog(QDialog):
         if self._closed:
             return
         self._closed = True
+        self._cancel_reference_snap()
         try:
             self._map_viewport.removeEventFilter(self)
         except RuntimeError:
@@ -575,7 +802,7 @@ class OutletSelectionDialog(QDialog):
         # This opt-in never silently changes the selected native cell; it only
         # records permission to analyse a deliberately different watershed.
         self.context['allow_reference_mismatch'] = bool(
-            self.allow_different_check.isChecked()
+            not self._reference_snap_enabled() and self.allow_different_check.isChecked()
             and self.context.get('verify_reference_overlap'))
         if self.persistent:
             self.set_busy(True)
