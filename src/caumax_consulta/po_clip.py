@@ -276,6 +276,7 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
         raise ValueError('QGIS no puede abrir el ráster recortado.')
     dataset = gdal.Open(str(path), gdal.GA_ReadOnly)
     edited = dataset is not None and dataset.GetMetadataItem('HIDROCAUMAX_EDITED') == '1'
+    fingerprint = dataset.GetMetadataItem('HIDROCAUMAX_BASIN_FINGERPRINT') if dataset else None
     if edited:
         layer.setName(name + ' · Editado')
         layer.setCustomProperty('HidroCAUMAX/hydrology_edited', True)
@@ -284,6 +285,8 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
         from .po_style import apply_po_style
         apply_po_style(layer)
     layer.setCustomProperty('HidroCAUMAX/hydrology_clipped', kind)
+    if fingerprint:
+        layer.setCustomProperty('HidroCAUMAX/hydrology_basin_fingerprint', fingerprint)
     if kind == 'pd':
         layer.setCustomProperty('HidroCAUMAX/return_period', int(period))
     project = project or QgsProject.instance()
@@ -302,6 +305,8 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
             if existing_node is not None:
                 if edited:
                     existing.setCustomProperty('HidroCAUMAX/hydrology_edited', True)
+                if fingerprint:
+                    existing.setCustomProperty('HidroCAUMAX/hydrology_basin_fingerprint', fingerprint)
                 if existing_node.parent() != root:
                     old_parent = existing_node.parent()
                     moved = existing_node.clone()

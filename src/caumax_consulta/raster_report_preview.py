@@ -1,9 +1,8 @@
 """Bounded, faithful geographic raster previews for the QGIS consultation PDF.
 
-Reads only a downsampled subset of the clipped GeoTIFF, never the source
-rasters or the full native grid. Nodata is shown in light gray, not converted
-to zero. The exact numerical values and CRS remain in the GeoTIFF, which is
-referenced in the PDF; this is a visual map, not an embedded GIS dataset.
+Reads a bounded sample of the clipped GeoTIFF for drawing and uses the same
+physical scale as QGIS. NoData has a separate hatch. The exact numerical
+values and CRS remain in the GeoTIFF referenced in the PDF.
 """
 import math
 from pathlib import Path
@@ -11,10 +10,11 @@ from pathlib import Path
 import numpy as np
 from osgeo import gdal
 from qgis.PyQt.QtCore import QBuffer, QIODevice, QRectF, Qt
-from qgis.PyQt.QtGui import (QBrush, QColor, QFont, QImage, QLinearGradient,
+from qgis.PyQt.QtGui import (QBrush, QColor, QImage, QLinearGradient,
                              QPainter, QPen)
+from qgis.core import QgsRasterLayer
 
-from .po_style import _palette
+from .po_style import _palette, color_scale_labels, raster_color_scale
 
 _MAX_WIDTH = 760
 _MAX_HEIGHT = 375
@@ -25,27 +25,39 @@ def _interpolate_rgb(values, valid, hex_colors, lower, upper):
     positions = np.linspace(0., 1., len(hex_colors))
     colors = np.array([[QColor(color).red(), QColor(color).green(),
                         QColor(color).blue()] for color in hex_colors], dtype=float)
-    rgb = np.full((*values.shape, 3), 244, dtype=np.uint8)
+    rgb = np.zeros((*values.shape, 3), dtype=np.uint8)
     if np.any(valid):
         # Uniform P₀/Pd-T has one central color, never a misleading extreme.
-        scaled = (np.full(int(np.count_nonzero(valid)), 0.5, dtype=float)
-                  if upper <= lower else
-                  np.clip((values[valid] - lower) / (upper - lower), 0., 1.))
+        if upper <= lower:
+            scaled = np.full(int(np.count_nonzero(valid)), 0.5, dtype=float)
+        else:
+            selected = np.clip(values[valid], lower, upper)
+            if lower < 0. < upper:
+                # Normalize first in case the difference of two finite
+                # endpoints cannot be represented as a float.
+                factor = max(abs(lower), upper)
+                scaled = (selected / factor - lower / factor) / (upper / factor - lower / factor)
+            else:
+                scaled = (selected - lower) / (upper - lower)
         for channel in range(3):
-            rgb[..., channel][valid] = np.interp(
-                scaled, positions, colors[:, channel]).astype(np.uint8)
+            rgb[..., channel][valid] = np.rint(np.interp(
+                scaled, positions, colors[:, channel])).astype(np.uint8)
     return rgb
 
 
+def _nodata_hatch(painter, rectangle):
+    painter.fillRect(rectangle, QColor('#F0F1F1'))
+    painter.fillRect(rectangle, QBrush(QColor('#A5ADB1'), Qt.BDiagPattern))
+
+
 def render_clip_map(path, *, key='original', kind='po', max_width=_MAX_WIDTH,
-                    max_height=_MAX_HEIGHT):
+                    max_height=_MAX_HEIGHT, limits=None):
     """Render a bounded PNG and actual values metadata for a clip raster.
 
     Return a dict with png/min/max/CRS/data fraction. Using an explicitly
     bounded GDAL read avoids loading the entire high-resolution D8 raster.
     """
-    from .po_style import _options
-    _options(kind)  # Validate the hydrological variable before processing.
+    palette = _palette(key, kind)
     source = Path(path)
     if source.suffix.lower() not in ('.tif', '.tiff') or not source.is_file():
         raise ValueError('El ráster recortado no está disponible para el informe.')
@@ -57,69 +69,86 @@ def render_clip_map(path, *, key='original', kind='po', max_width=_MAX_WIDTH,
     width = max(1, int(round(ds.RasterXSize * factor)))
     height = max(1, int(round(ds.RasterYSize * factor)))
     band = ds.GetRasterBand(1)
-    values = np.asarray(band.ReadAsArray(
+    raw_values = np.asarray(band.ReadAsArray(
         buf_xsize=width, buf_ysize=height), dtype=float).reshape((height, width))
     mask_band = band.GetMaskBand()
     if mask_band is not None:
         mask = np.asarray(mask_band.ReadAsArray(
             buf_xsize=width, buf_ysize=height), dtype=np.uint8).reshape((height, width)) != 0
     else:
-        mask = np.ones(values.shape, dtype=bool)
+        mask = np.ones(raw_values.shape, dtype=bool)
     nodata = band.GetNoDataValue()
-    valid = np.isfinite(values) & mask
+    valid = np.isfinite(raw_values) & mask
     if nodata is not None and math.isfinite(float(nodata)):
-        valid &= values != float(nodata)
+        valid &= raw_values != float(nodata)
+    scale, offset = band.GetScale(), band.GetOffset()
+    scale = 1. if scale is None else float(scale)
+    offset = 0. if offset is None else float(offset)
+    with np.errstate(over='ignore', invalid='ignore'):
+        values = raw_values * scale + offset
+    valid &= np.isfinite(values)
     if not valid.any():
         raise ValueError('El recorte no contiene celdas con valor válido.')
-    low = float(np.min(values[valid]))
-    high = float(np.max(values[valid]))
-    # Contrast-oriented preview uses visible range; actual min/max are also
-    # stated explicitly for transparency, to avoid clipping in the statistics.
-    if kind == 'po':
-        minimum = float(np.quantile(values[valid], 0.02))
-        maximum = float(np.quantile(values[valid], 0.98))
-        if maximum <= minimum:
-            minimum, maximum = low, high
-    else:
-        # QGIS renders Pd-T linearly in millimetres (not in quantile classes).
-        minimum, maximum = low, high
-    palette = _palette(key, kind)
+    layer = QgsRasterLayer(str(source), '', 'gdal')
+    if not layer.isValid():
+        raise ValueError('QGIS no puede calcular la escala del recorte.')
+    (low, high), (minimum, maximum) = raster_color_scale(layer, kind, limits)
+    labels = color_scale_labels(minimum, maximum)
     rgb = _interpolate_rgb(values, valid, palette, minimum, maximum)
-    raw = rgb.tobytes()
-    preview = QImage(raw, width, height, 3 * width, QImage.Format_RGB888).copy()
+    rgba = np.dstack((rgb, valid.astype(np.uint8) * 255))
+    preview = QImage(rgba.tobytes(), width, height, 4 * width, QImage.Format_RGBA8888).copy()
     if preview.isNull():
         raise ValueError('No se puede dibujar el mapa del recorte.')
     canvas = QImage(840, 490, QImage.Format_RGB32)
     canvas.fill(Qt.white)
     painter = QPainter(canvas)
     try:
-        painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
         slot = QRectF(30, 10, 780, 385)
         ratio = min(slot.width() / width, slot.height() / height)
         w, h = width * ratio, height * ratio
         rectangle = QRectF(slot.center().x() - w / 2,
                            slot.center().y() - h / 2, w, h)
+        _nodata_hatch(painter, rectangle)
         painter.drawImage(rectangle, preview)
         painter.setPen(QPen(QColor('#51687A'), 1))
         painter.drawRect(rectangle)
-        gradient = QLinearGradient(0, 0, 1, 0)
-        gradient.setCoordinateMode(QLinearGradient.ObjectBoundingMode)
-        for index, color in enumerate(palette):
-            gradient.setColorAt(index / (len(palette) - 1), QColor(color))
-        legend = QRectF(132, 417, 575, 18)
-        painter.fillRect(legend, QBrush(gradient))
-        painter.setPen(QPen(QColor('#4A6679'), 1))
-        painter.drawRect(legend)
-        painter.setPen(QColor('#223949'))
         font = painter.font()
         font.setPixelSize(13)
         painter.setFont(font)
-        painter.drawText(QRectF(22, 407, 105, 28), Qt.AlignRight | Qt.AlignVCenter,
-                         f'{minimum:.2f} mm')
-        painter.drawText(QRectF(713, 407, 116, 28), Qt.AlignLeft | Qt.AlignVCenter,
-                         f'{maximum:.2f} mm')
-        painter.drawText(QRectF(34, 449, 770, 28), Qt.AlignHCenter,
-                         'Vista previa: TIFF original georreferenciado. Gris = NoData.')
+        metrics = painter.fontMetrics()
+        left_width = max(105, metrics.horizontalAdvance(labels[0] + ' mm') + 4)
+        right_width = max(116, metrics.horizontalAdvance(labels[1] + ' mm') + 4)
+        uniform = minimum == maximum
+        legend_left = 27 + left_width
+        legend_right = 823 - right_width
+        legend = (QRectF(330, 417, 30, 18) if uniform else
+                  QRectF(legend_left, 417, legend_right - legend_left, 18))
+        if uniform:
+            painter.fillRect(legend, QColor(palette[len(palette) // 2]))
+        else:
+            gradient = QLinearGradient(0, 0, 1, 0)
+            gradient.setCoordinateMode(QLinearGradient.ObjectBoundingMode)
+            for index, color in enumerate(palette):
+                gradient.setColorAt(index / (len(palette) - 1), QColor(color))
+            painter.fillRect(legend, QBrush(gradient))
+        painter.setPen(QPen(QColor('#4A6679'), 1))
+        painter.drawRect(legend)
+        painter.setPen(QColor('#223949'))
+        if uniform:
+            painter.drawText(QRectF(369, 412, 300, 28), Qt.AlignLeft | Qt.AlignVCenter,
+                             labels[0] + ' mm')
+        else:
+            painter.drawText(QRectF(22, 412, left_width, 28), Qt.AlignRight | Qt.AlignVCenter,
+                             labels[0] + ' mm')
+            painter.drawText(QRectF(legend_right + 6, 412, right_width, 28), Qt.AlignLeft | Qt.AlignVCenter,
+                             labels[1] + ' mm')
+        nodata_swatch = QRectF(330, 451, 30, 18)
+        _nodata_hatch(painter, nodata_swatch)
+        painter.setPen(QPen(QColor('#4A6679'), 1))
+        painter.drawRect(nodata_swatch)
+        painter.setPen(QColor('#223949'))
+        painter.drawText(QRectF(369, 446, 300, 28), Qt.AlignLeft | Qt.AlignVCenter,
+                         'Sin datos (NoData)')
     finally:
         painter.end()
     buffer = QBuffer()

@@ -7,12 +7,14 @@ and the screen/PDF interpolation of its six spatially averaged quantiles.
 import copy
 import math
 from pathlib import Path, PureWindowsPath
+import re
 
 from qgis.PyQt.QtCore import QBuffer, QIODevice, QPointF, QRectF, QSize, Qt, pyqtSignal, QTimer
 from qgis.PyQt.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPen, QPolygonF, QTextDocument
 from qgis.PyQt.QtWidgets import (
-    QCheckBox, QComboBox, QDoubleSpinBox, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QPushButton,
-    QMenu, QSizePolicy, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout,
+    QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu,
+    QPushButton, QSizePolicy, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from .flow_quantiles import CompactTableHeader, PERIODS, estimate_flow as _estimate_precipitation
@@ -32,6 +34,63 @@ _STATE_KEYS = {'version', 'basin_fingerprint', 'basin_area_m2', 'p0_result',
 
 def _number(value):
     return f'{value:.2f}'.rstrip('0').rstrip('.').replace('.', ',')
+
+
+def _scale_number(value):
+    return repr(float(value)).removesuffix('.0').replace('.', ',')
+
+
+def choose_fixed_clip_scale(parent, kind, current_range):
+    """Ask for a physical millimetre interval without rounding entered limits."""
+    label = {'po': 'P₀', 'pd': 'Pd-T'}[kind]
+    dialog = QDialog(parent)
+    dialog.setWindowTitle(f'Escala fija de {label}')
+    layout = QFormLayout(dialog)
+    explanation = QLabel('Usa el mismo intervalo de colores para comparar recortes de ' + label + '.', dialog)
+    explanation.setWordWrap(True)
+    layout.addRow(explanation)
+    low_field, high_field = QLineEdit(dialog), QLineEdit(dialog)
+    low_field.setObjectName('HidroCAUMAXClipScaleMinimum')
+    high_field.setObjectName('HidroCAUMAXClipScaleMaximum')
+    for field in (low_field, high_field):
+        field.setMaxLength(40)
+    if current_range is not None:
+        low_field.setText(_scale_number(current_range[0]))
+        high_field.setText(_scale_number(current_range[1]))
+    layout.addRow('Mínimo (mm)', low_field)
+    layout.addRow('Máximo (mm)', high_field)
+    message = QLabel('Introduce valores no negativos con un máximo mayor que el mínimo.', dialog)
+    message.setWordWrap(True)
+    layout.addRow(message)
+    buttons = QDialogButtonBox(QDialogButtonBox.Apply | QDialogButtonBox.Cancel, dialog)
+    apply = buttons.button(QDialogButtonBox.Apply)
+    apply.setText('Aplicar')
+    apply.setDefault(True)
+    apply.clicked.connect(dialog.accept)
+    buttons.button(QDialogButtonBox.Cancel).setText('Cancelar')
+    buttons.rejected.connect(dialog.reject)
+    layout.addRow(buttons)
+
+    def limits():
+        texts = [field.text().strip() for field in (low_field, high_field)]
+        if not all(re.fullmatch(r'[+-]?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)(?:[eE][+-]?[0-9]+)?',
+                                text) for text in texts):
+            return None
+        low, high = (float(text.replace(',', '.')) for text in texts)
+        return (low, high) if math.isfinite(high) and 0 <= low < high else None
+
+    def sync():
+        valid = limits() is not None
+        message.setVisible(not valid)
+        apply.setEnabled(valid)
+
+    low_field.textChanged.connect(sync)
+    high_field.textChanged.connect(sync)
+    sync()
+    try:
+        return limits() if dialog.exec_() == QDialog.Accepted else None
+    finally:
+        dialog.deleteLater()
 
 
 def _years(value):
@@ -305,6 +364,8 @@ class BasinHydrologyWidget(QWidget):
     pd_period_changed = pyqtSignal(int)
     po_ramp_requested = pyqtSignal(str)
     pd_ramp_requested = pyqtSignal(str)
+    clip_scale_requested = pyqtSignal(str)
+    clip_auto_scale_requested = pyqtSignal(str)
     po_edit_requested = pyqtSignal()
     pd_edit_requested = pyqtSignal()
 
@@ -318,6 +379,7 @@ class BasinHydrologyWidget(QWidget):
         self._pd_export_ready = False
         self._pd_export_period = None
         self._pd_clipping = False
+        self._scale_controls = {}
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0,0,0,0)
         self.p0_group = QGroupBox('Umbral de Escorrentía (P₀)',self)
@@ -515,13 +577,38 @@ class BasinHydrologyWidget(QWidget):
         return button
 
     def _attach_ramp_menu(self, button, signal, *, kind):
-        """Keep the existing menu behavior with seven palettes per raster type."""
+        """List the existing palettes, then the two ways to set the limits."""
         from .po_style import ramp_labels
         menu = QMenu(button)
         for key, label in ramp_labels(kind):
             action = menu.addAction(label)
             action.triggered.connect(lambda checked=False, value=key: signal.emit(value))
+        menu.addSeparator()
+        fixed = menu.addAction('Escala fija…')
+        fixed.triggered.connect(lambda checked=False: self.clip_scale_requested.emit(kind))
+        automatic = menu.addAction('Escala automática')
+        automatic.setCheckable(True)
+
+        def request_automatic(_checked):
+            # The action is enabled only in fixed mode. Keep that state until
+            # the controller confirms the new render and calls set_clip_scale.
+            automatic.setChecked(False)
+            self.clip_auto_scale_requested.emit(kind)
+
+        automatic.triggered.connect(request_automatic)
+        self._scale_controls[kind] = (button, button.toolTip(), automatic)
+        self.set_clip_scale(kind, None)
         button.setMenu(menu)
+
+    def set_clip_scale(self, kind, fixed_range):
+        button, original_tip, automatic = self._scale_controls[kind]
+        automatic.setChecked(fixed_range is None)
+        automatic.setEnabled(fixed_range is not None)
+        if fixed_range is None:
+            button.setToolTip(original_tip)
+        else:
+            low, high = map(_scale_number, fixed_range)
+            button.setToolTip(f'{original_tip}\nEscala fija actual: {low}–{high} mm.')
 
     def _fit_statistic_labels(self):
         """Keep the basin-mean statistics legible at narrow window widths.

@@ -157,6 +157,86 @@ class SessionStoreTests(unittest.TestCase):
                     input_period=12.5, input_precipitation=75.25, extrapolate=False,
                     method='piecewise_linear_p_log_t')
 
+    def clip_style_fixture(self):
+        hydro = self.basin_hydrology_fixture()
+        styles = {
+            'po': {'key': 'terrain_warm', 'fixed_range': None},
+            'pd': {'key': 'contrast_max', 'fixed_range': [0.0, 100.125]},
+        }
+        source = hydro['p0_result']['source_path']
+        fingerprint = hydro['basin_fingerprint']
+        clips = {
+            'po': dict(path=str(self.folder / 'po.tif'), source_path=source,
+                       basin_fingerprint=fingerprint, display_range=[15.25, 15.25]),
+            'pd': dict(path=str(self.folder / 'pd.tif'), source_path=source,
+                       basin_fingerprint=fingerprint, period=5, display_range=[0.0, 100.125]),
+        }
+        return {**self.state, 'basin_hydrology': hydro, 'hydrology_clip_styles': styles,
+                'hydrology_clips': clips}
+
+    def test_clip_styling_roundtrips_fixed_automatic_and_constant_scales_offline(self):
+        state = self.clip_style_fixture()
+        self.save(state=state)
+        with patch('caumax_consulta.basin_hydrology.gdal.Open',
+                   side_effect=AssertionError('Loading clip styles must not open TIFFs')):
+            restored = session_store.load_session(self.path).smoothing_state
+        self.assertEqual(restored, state)
+        self.assertIsNone(restored['hydrology_clip_styles']['po']['fixed_range'])
+        self.assertEqual(restored['hydrology_clips']['po']['display_range'], [15.25, 15.25])
+
+        # Older consultations retain their former shape, including crop
+        # references that did not have a recorded display range.
+        state.pop('hydrology_clip_styles')
+        for clip in state['hydrology_clips'].values():
+            clip.pop('display_range')
+        self.save(state=state)
+        self.assertEqual(session_store.load_session(self.path).smoothing_state, state)
+
+    def test_clip_styles_survive_without_an_available_clip(self):
+        state = self.clip_style_fixture()
+        state.pop('hydrology_clips')
+        self.save(state=state)
+        self.assertEqual(session_store.load_session(self.path).smoothing_state, state)
+
+    def test_signed_automatic_clip_range_roundtrips_without_relaxing_fixed_bounds(self):
+        state = self.clip_style_fixture()
+        state['hydrology_clips']['po']['display_range'] = [-1.25, 20.25]
+        self.save(state=state)
+        self.assertEqual(session_store.load_session(self.path).smoothing_state, state)
+        state['hydrology_clip_styles']['po']['fixed_range'] = [-1.25, 20.25]
+        with self.assertRaisesRegex(ValueError, 'escala fija'):
+            self.save(state=state)
+
+    def test_invalid_clip_style_metadata_does_not_replace_a_saved_consultation(self):
+        self.save(state=self.clip_style_fixture())
+        before = self.path.read_bytes()
+        for limits in ([True, 1], ['0', '20'], [-1, 0], [1, 1], [2, 1],
+                       [0, float('inf')], [0, 10**400], [0], [0, 1, 2]):
+            with self.subTest(limits=limits):
+                state = self.clip_style_fixture()
+                state['hydrology_clip_styles']['pd']['fixed_range'] = limits
+                with self.assertRaisesRegex(ValueError, 'escala fija'):
+                    self.save(state=state)
+                self.assertEqual(self.path.read_bytes(), before)
+
+    def test_invalid_serialized_clipping_palette_and_display_scale_are_rejected(self):
+        changes = (
+            lambda state: state['hydrology_clip_styles'].pop('pd'),
+            lambda state: state['hydrology_clip_styles']['po'].update(key='unknown'),
+            lambda state: state['hydrology_clip_styles']['po'].update(extra=True),
+            lambda state: state['hydrology_clips']['pd'].update(display_range=[150, 100]),
+            lambda state: state['hydrology_clips']['po'].update(display_range=None),
+        )
+        self.save(state=self.clip_style_fixture())
+        serialized = self.path.read_bytes()
+        for change in changes:
+            with self.subTest(change=change):
+                document = json.loads(serialized)
+                change(document['smoothing_state'])
+                self.path.write_text(json.dumps(document), encoding='utf-8')
+                with self.assertRaisesRegex(ValueError, 'estilo|paleta|escala visible'):
+                    session_store.load_session(self.path)
+
     def test_basin_hydrology_roundtrips_zero_partial_nodata_and_original_means_offline(self):
         state = {**self.state, 'basin_hydrology': self.basin_hydrology_fixture()}
         self.save(state=state)

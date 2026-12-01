@@ -126,14 +126,71 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         menus = []
         for button, signal in ((self.widget.po_ramp_button, self.widget.po_ramp_requested),
                                (self.widget.pd_ramp_button, self.widget.pd_ramp_requested)):
-            actions = button.menu().actions()
+            palette_options = button.menu().actions()
+            self.assertTrue(palette_options[7].isSeparator())
+            actions = palette_options[:7]
             menus.append([action.text() for action in actions])
-            self.assertEqual(len(actions), 7)
             spy = QSignalSpy(signal)
             actions[3].trigger()
             self.assertEqual(list(spy[0]), ['terrain'])
         self.assertNotEqual(menus[0], menus[1])
         self.assertEqual(self.widget.snapshot(), before)
+
+    def test_scale_actions_are_independent_and_preserve_hydrological_results(self):
+        self.widget.restore(saved_state())
+        before = self.widget.snapshot()
+        fixed_requests = QSignalSpy(self.widget.clip_scale_requested)
+        auto_requests = QSignalSpy(self.widget.clip_auto_scale_requested)
+        po_menu, pd_menu = (button.menu() for button in
+                            (self.widget.po_ramp_button, self.widget.pd_ramp_button))
+        po_fixed, po_auto = po_menu.actions()[-2:]
+        pd_fixed, pd_auto = pd_menu.actions()[-2:]
+        self.assertEqual(po_fixed.text(), 'Escala fija…')
+        self.assertEqual(pd_auto.text(), 'Escala automática')
+        self.assertTrue(po_auto.isChecked())
+        self.assertFalse(po_auto.isEnabled())
+        po_fixed.trigger()
+        pd_fixed.trigger()
+        self.assertEqual([list(item) for item in fixed_requests], [['po'], ['pd']])
+
+        self.widget.set_clip_scale('po', (10.125, 25.25))
+        self.assertFalse(po_auto.isChecked())
+        self.assertTrue(po_auto.isEnabled())
+        self.assertTrue(pd_auto.isChecked())
+        self.assertFalse(pd_auto.isEnabled())
+        self.assertIn('10,125–25,25 mm', self.widget.po_ramp_button.toolTip())
+        self.assertNotIn('10,125', self.widget.pd_ramp_button.toolTip())
+        po_auto.trigger()
+        self.assertEqual([list(item) for item in auto_requests], [['po']])
+        self.assertFalse(po_auto.isChecked())
+        self.widget.set_clip_scale('po', None)
+        self.assertTrue(po_auto.isChecked())
+        self.assertNotIn('Escala fija actual', self.widget.po_ramp_button.toolTip())
+        self.assertEqual(self.widget.snapshot(), before)
+
+    def test_fixed_scale_chooser_enforces_limits_and_preserves_decimal_precision(self):
+        def simulate_input(dialog):
+            low = dialog.findChild(hydrology.QLineEdit, 'HidroCAUMAXClipScaleMinimum')
+            high = dialog.findChild(hydrology.QLineEdit, 'HidroCAUMAXClipScaleMaximum')
+            apply = dialog.findChild(hydrology.QDialogButtonBox).button(hydrology.QDialogButtonBox.Apply)
+            self.assertEqual((low.text(), high.text()), ('12,25', '16'))
+            for minimum, maximum in (('-1', '16'), ('19', '16'), ('16', '16'),
+                                     ('15', 'NaN'), ('15', '1e999'), ('1_00', '190')):
+                with self.subTest(minimum=minimum, maximum=maximum):
+                    low.setText(minimum)
+                    high.setText(maximum)
+                    self.assertFalse(apply.isEnabled())
+            low.setText('12,123456789012345')
+            high.setText('19.987654321098765')
+            self.assertTrue(apply.isEnabled())
+            apply.click()
+            return dialog.result()
+
+        with patch.object(hydrology.QDialog, 'exec_', simulate_input):
+            chosen = hydrology.choose_fixed_clip_scale(self.widget, 'pd', (12.25, 16))
+        self.assertEqual(chosen, (12.123456789012345, 19.987654321098765))
+        with patch.object(hydrology.QDialog, 'exec_', return_value=hydrology.QDialog.Rejected):
+            self.assertIsNone(hydrology.choose_fixed_clip_scale(self.widget, 'po', (2, 4)))
 
     def test_no_calculation_buttons_and_busy_preserves_automatic_means(self):
         """The presentational widget has no manual trigger and no raster I/O."""

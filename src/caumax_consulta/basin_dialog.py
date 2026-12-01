@@ -276,9 +276,11 @@ class BasinDialog(QDialog):
         self.basin_hydrology_widget.po_edit_button.setVisible(is_rational_query(query))
         self.basin_hydrology_widget.pd_edit_button.setVisible(is_rational_query(query))
         self.basin_hydrology_widget.pd_period_changed.connect(self._pd_period_changed)
-        self._po_ramp_key, self._pd_ramp_key = 'original', 'contrast'
+        self._restore_clip_styles({})
         self.basin_hydrology_widget.po_ramp_requested.connect(self._set_po_ramp)
         self.basin_hydrology_widget.pd_ramp_requested.connect(self._set_pd_ramp)
+        self.basin_hydrology_widget.clip_scale_requested.connect(self._choose_clip_scale)
+        self.basin_hydrology_widget.clip_auto_scale_requested.connect(self._reset_clip_scale)
         layout.addWidget(self.basin_hydrology_widget)
         self.progress = QProgressBar(self)
         self.progress.setRange(0, 0)
@@ -1311,9 +1313,8 @@ class BasinDialog(QDialog):
             return
         try:
             from .po_clip import publish_clipped_raster
-            publish_clipped_raster(task.result, kind='po')
-            from .po_style import recolor_clipped_layer
-            recolor_clipped_layer(task.result, 'po', self._po_ramp_key)
+            layer = publish_clipped_raster(task.result, kind='po')
+            self._apply_clip_style(layer, 'po')
             self._po_clip_path = Path(task.result)
             self._po_visible_path = Path(task.result)
             self._po_clip_source = task.source
@@ -1371,32 +1372,101 @@ class BasinDialog(QDialog):
             QMessageBox.warning(self, 'Exportar capa Po', str(error))
 
     def _set_po_ramp(self, key):
-        """Change only the rendered palette of this basin's P₀ crop."""
-        if self._po_clip_path is None:
-            return
-        try:
-            from .po_style import recolor_clipped_layer
-            count = recolor_clipped_layer(
-                self._po_visible_path or self._po_clip_path, 'po', str(key))
-            if not count:
-                raise ValueError('El recorte P₀ no está visible en QGIS.')
-            self._po_ramp_key = str(key)
-        except (ValueError, RuntimeError) as error:
-            QMessageBox.warning(self, 'Rampa P₀', str(error))
+        self._change_clip_style('po', str(key), self._clip_styles['po']['fixed_range'])
 
     def _set_pd_ramp(self, key):
-        """Change only the rendered palette of the selected Pd-T crop."""
-        if self._pd_clip_path is None:
+        self._change_clip_style('pd', str(key), self._clip_styles['pd']['fixed_range'])
+
+    def _restore_clip_styles(self, state):
+        from .po_style import RAMP_DEFAULTS
+        self._clip_styles = deepcopy(state.get('hydrology_clip_styles') or {
+            kind: {'key': key, 'fixed_range': None} for kind, key in RAMP_DEFAULTS.items()})
+        for kind, style in self._clip_styles.items():
+            self.basin_hydrology_widget.set_clip_scale(kind, style['fixed_range'])
+
+    def _active_clip_layer(self, kind):
+        prefix = '_po' if kind == 'po' else '_pd'
+        path = getattr(self, prefix + '_visible_path') or getattr(self, prefix + '_clip_path')
+        if path is None:
+            return None
+        source = Path(path).resolve()
+        return next((layer for layer in QgsProject.instance().mapLayers().values()
+                     if isinstance(layer, QgsRasterLayer) and layer.isValid()
+                     and layer.customProperty('HidroCAUMAX/hydrology_clipped') == kind
+                     and Path(layer.source().split('|', 1)[0]).resolve() == source), None)
+
+    def _apply_clip_style(self, layer, kind, display_range=None):
+        from .po_style import apply_raster_style
+        style = self._clip_styles[kind]
+        apply_raster_style(layer, kind=kind, key=style['key'],
+                           limits=style['fixed_range'] or display_range)
+
+    def _publish_restored_clip(self, path, kind, period, display_range, preserve_existing):
+        from .po_clip import publish_clipped_raster
+        from .po_style import ramp_labels
+        existing_ids = set(QgsProject.instance().mapLayers()) if preserve_existing else set()
+        layer = publish_clipped_raster(path, kind=kind, period=period, register_generated=False)
+        if preserve_existing and layer.id() in existing_ids:
+            # Old JSON did not contain styling. Respect an existing QGIS layer
+            # and reuse its HidroCAUMAX palette for the report when available.
+            key = layer.customProperty('HidroCAUMAX/ramp_key', '')
+            if key in dict(ramp_labels(kind)):
+                self._clip_styles[kind]['key'] = key
+        else:
+            self._apply_clip_style(layer, kind, display_range)
+
+    def _choose_clip_scale(self, kind):
+        from .basin_hydrology_widget import choose_fixed_clip_scale
+        layer = self._active_clip_layer(kind)
+        if layer is None:
+            return
+        initial = self._clip_styles[kind]['fixed_range'] or layer.customProperty(
+            'HidroCAUMAX/ramp_display_range_mm', None)
+        layer_id = layer.id()
+        limits = choose_fixed_clip_scale(self, kind, initial)
+        active = None if self._disposed else self._active_clip_layer(kind)
+        if limits is not None and active is not None and active.id() == layer_id:
+            self._change_clip_style(kind, self._clip_styles[kind]['key'], list(limits))
+
+    def _reset_clip_scale(self, kind):
+        self._change_clip_style(kind, self._clip_styles[kind]['key'], None)
+
+    def _change_clip_style(self, kind, key, fixed_range):
+        from .po_style import apply_raster_style
+        title = 'Rampa P₀' if kind == 'po' else 'Rampa Pd'
+        layer = self._active_clip_layer(kind)
+        if self._disposed:
+            return
+        if layer is None:
+            path = self._po_clip_path if kind == 'po' else self._pd_clip_path
+            if path is not None:
+                label = 'P₀' if kind == 'po' else 'Pd-T'
+                QMessageBox.warning(self, title, f'El recorte {label} no está visible en QGIS.')
             return
         try:
-            from .po_style import recolor_clipped_layer
-            count = recolor_clipped_layer(
-                self._pd_visible_path or self._pd_clip_path, 'pd', str(key))
-            if not count:
-                raise ValueError('El recorte Pd-T no está visible en QGIS.')
-            self._pd_ramp_key = str(key)
+            apply_raster_style(layer, kind=kind, key=key, limits=fixed_range)
         except (ValueError, RuntimeError) as error:
-            QMessageBox.warning(self, 'Rampa Pd', str(error))
+            QMessageBox.warning(self, title, str(error))
+            return
+        previous = self._clip_styles[kind]
+        self._clip_styles[kind] = {'key': key, 'fixed_range': fixed_range}
+        self.basin_hydrology_widget.set_clip_scale(kind, fixed_range)
+        self._map_data = {}
+        self._restored = False
+        # A fixed scale applies to other loaded periods of the same basin.
+        # Clearing it restores the automatic range on those layers too.
+        if fixed_range is not None or previous['fixed_range'] is not None:
+            fingerprint = layer.customProperty('HidroCAUMAX/hydrology_basin_fingerprint')
+            if fingerprint:
+                for other in QgsProject.instance().mapLayers().values():
+                    if (other is not layer and isinstance(other, QgsRasterLayer) and other.isValid()
+                            and other.customProperty('HidroCAUMAX/hydrology_clipped') == kind
+                            and other.customProperty('HidroCAUMAX/hydrology_basin_fingerprint') == fingerprint):
+                        try:
+                            self._apply_clip_style(other, kind)
+                        except (ValueError, RuntimeError) as error:
+                            QMessageBox.warning(self, title, f'{other.name()}: {error}')
+        self._cache_variant_state()
 
     def _invalidate_pd_clip(self):
         """Drop stale Pd clipping output when basin/source/period changes."""
@@ -1494,9 +1564,8 @@ class BasinDialog(QDialog):
             return
         try:
             from .po_clip import publish_clipped_raster
-            publish_clipped_raster(task.result, kind='pd', period=period)
-            from .po_style import recolor_clipped_layer
-            recolor_clipped_layer(task.result, 'pd', self._pd_ramp_key)
+            layer = publish_clipped_raster(task.result, kind='pd', period=period)
+            self._apply_clip_style(layer, 'pd')
             self._pd_clip_path = Path(task.result)
             self._pd_visible_path = Path(task.result)
             if task.official_stats is not None:
@@ -1672,19 +1741,17 @@ class BasinDialog(QDialog):
                 and self._crop_record(kind, period) == record
                 and (kind == 'po' or self.basin_hydrology_widget.selected_pd_period() == period))
 
-    def _show_edited_crop(self, kind, record, period=None):
+    def _show_edited_crop(self, kind, record, period=None, *, display_range=None,
+                          preserve_existing=False):
         """Validate an edited TIFF before displaying it and enabling its controls."""
         from .basin_hydrology import basin_fingerprint
-        from .po_clip import publish_clipped_raster
-        from .po_style import recolor_clipped_layer
         from .crop_edit import inspect_edited_clip
         prefix = '_po' if kind == 'po' else '_pd'
         source = str(record.get('source_path') or '').split('|', 1)[0]
         fingerprint = basin_fingerprint(self.analysis)
         path = inspect_edited_clip(record['edited_clip_path'], kind, source, fingerprint,
                                    expected_sha256=self._crop_edit_digest(record))
-        publish_clipped_raster(path, kind=kind, period=period, register_generated=False)
-        recolor_clipped_layer(path, kind, getattr(self, prefix + '_ramp_key'))
+        self._publish_restored_clip(path, kind, period, display_range, preserve_existing)
         setattr(self, prefix + '_clip_path', path)
         setattr(self, prefix + '_visible_path', path)
         setattr(self, prefix + '_clip_source', source)
@@ -1699,7 +1766,6 @@ class BasinDialog(QDialog):
         from .basin_hydrology import basin_fingerprint
         from .basin_hydrology_widget import _normalise
         from .po_clip import publish_clipped_raster
-        from .po_style import recolor_clipped_layer
         kind,period = task.grid.kind,task.period
         prefix = '_po' if kind == 'po' else '_pd'
         stale = (self._disposed or task is not self._clip_edit_task
@@ -1746,7 +1812,7 @@ class BasinDialog(QDialog):
             # Register for cleanup only after the complete state is committed.
             new_layer = publish_clipped_raster(task.path,kind=kind,period=period,
                                               register_generated=False)
-            recolor_clipped_layer(task.path,kind,getattr(self,prefix+'_ramp_key'))
+            self._apply_clip_style(new_layer, kind)
             if opacity is not None:
                 new_layer.renderer().setOpacity(opacity)
                 new_layer.triggerRepaint()
@@ -2903,7 +2969,8 @@ class BasinDialog(QDialog):
             return
         clips = state.get('hydrology_clips') or {}
         from .basin_hydrology import basin_fingerprint
-        from .po_clip import inspect_clipped_raster, publish_clipped_raster
+        from .po_clip import inspect_clipped_raster
+        from .po_style import RAMP_DEFAULTS
 
         fingerprint = basin_fingerprint(self.analysis)
         issues = []
@@ -2911,9 +2978,18 @@ class BasinDialog(QDialog):
             selected = self.basin_hydrology_widget.selected_pd_period() if kind == 'pd' else None
             edited = self._crop_record(kind, selected) if is_rational_query(self.query) else {}
             record = clips.get(kind)
+            saved_style = (state.get('hydrology_clip_styles') or {}).get(kind) or {}
+            preserve_existing = (not saved_style and self._clip_styles[kind] ==
+                                 {'key': RAMP_DEFAULTS[kind], 'fixed_range': None})
+            # A range cached in fixed mode is not the automatic range if the
+            # user later cleared the setting in another resolution variant.
+            saved_range = ((record or {}).get('display_range')
+                           if saved_style.get('fixed_range') is None else None)
             try:
                 if edited.get('edited_clip_path'):
-                    self._show_edited_crop(kind, edited, selected)
+                    edit_range = saved_range if record and record['path'] == edited['edited_clip_path'] else None
+                    self._show_edited_crop(kind, edited, selected, display_range=edit_range,
+                                           preserve_existing=preserve_existing)
                     continue
                 if record is None:
                     continue
@@ -2923,8 +2999,7 @@ class BasinDialog(QDialog):
                 period = record.get('period') if kind == 'pd' else None
                 if kind == 'pd' and period != selected:
                     raise ValueError('El período seleccionado no coincide con el recorte Pd-T.')
-                publish_clipped_raster(path, kind=kind, period=period,
-                                       register_generated=False)
+                self._publish_restored_clip(path, kind, period, saved_range, preserve_existing)
                 if kind == 'po':
                     self._po_clip_path = path
                     self._po_visible_path = path
@@ -2950,6 +3025,16 @@ class BasinDialog(QDialog):
                 self.status.setText(
                     self.status.text() + '\nRecortes no recuperados: ' + '; '.join(issues))
 
+    def _record_clip_display_ranges(self, clips):
+        for kind, record in clips.items():
+            if record is None:
+                continue
+            layer = self._active_clip_layer(kind)
+            limits = (layer.customProperty('HidroCAUMAX/ramp_display_range_mm', None)
+                      if layer else None)
+            if limits is not None:
+                record['display_range'] = list(limits)
+
     def get_smoothing_state(self):
         self._normalise_drainage_encoding()
         state = dict(original_checked=self.original_check.isChecked(), smooth_checked=self.smooth_check.isChecked(),
@@ -2969,6 +3054,12 @@ class BasinDialog(QDialog):
         clips = self._snapshot_hydrology_clips()
         if clips is not None:
             state['hydrology_clips'] = clips
+        from .po_style import RAMP_DEFAULTS
+        if any(style['key'] != RAMP_DEFAULTS[kind] or style['fixed_range'] is not None
+               for kind, style in self._clip_styles.items()):
+            state['hydrology_clip_styles'] = deepcopy(self._clip_styles)
+            if clips is not None:
+                self._record_clip_display_ranges(clips)
         quantiles = self.quantiles_widget.snapshot()
         if quantiles is not None:
             state['flow_quantiles'] = deepcopy(quantiles)
@@ -3144,10 +3235,9 @@ class BasinDialog(QDialog):
             from .reports import ask_basin_pdf
             try:
                 state = self._state_for_output()
-                # PDF-only display metadata. The saved consultation format
-                # stays unchanged, preserving compatibility with older JSONs.
-                state['clip_report_ramps'] = {
-                    'po': self._po_ramp_key, 'pd': self._pd_ramp_key}
+                state['clip_report_ramps'] = {kind: style['key']
+                                               for kind, style in self._clip_styles.items()}
+                self._record_clip_display_ranges(state.get('hydrology_clips') or {})
                 ask_basin_pdf(self, self.analysis, self.query, smoothing_state=state)
             except Exception as error:
                 if not self._disposed:
@@ -3244,6 +3334,9 @@ class BasinDialog(QDialog):
                 raise ValueError('La consulta ha cambiado durante la captura. Vuelve a generar el informe o guardar el proyecto.')
             if current.get('basin_hydrology') != snapshot.get('basin_hydrology'):
                 raise ValueError('La precipitación o el P₀ han cambiado durante la captura. Vuelve a guardar.')
+            if any(current.get(key) != snapshot.get(key) for key in
+                   ('hydrology_clip_styles', 'hydrology_clips')):
+                raise ValueError('Los recortes o su escala han cambiado durante la captura. Vuelve a guardar.')
             self._map_data = captured
         # Save every currently available graph, including the longitudinal
         # Qci profile not previously included in exported consultation PDFs.
@@ -3502,6 +3595,7 @@ class BasinDialog(QDialog):
         self.analysis, self.query = saved.analysis, saved.query
         self._delineation_cleared = False
         state = saved.smoothing_state
+        self._restore_clip_styles(state)
         self._drainage_state = deepcopy(state.get('drainage_state'))
         self._base_drainage_state = deepcopy(state.get('base_drainage_state') or self._drainage_state)
         self._display_analysis(quantile_snapshot=state.get('flow_quantiles'))

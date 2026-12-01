@@ -187,6 +187,88 @@ class CropEditDialogTests(unittest.TestCase):
         self.assertEqual(self.widget.snapshot(), snapshot)
         self.assert_originals()
 
+    def test_fixed_pd_scale_is_shared_by_loaded_periods_and_survives_reopen(self):
+        scale_property = 'HidroCAUMAX/ramp_display_range_mm'
+        po = self.crop('po')
+        pd100 = self.crop('pd')
+        self.widget.pd_period_combo.setCurrentIndex(self.widget.pd_period_combo.findData(25))
+        pd25 = self.crop('pd')
+        layers = {Path(layer.source()): layer for layer in self.project.mapLayers().values()
+                  if layer.source() in map(str, (po, pd100, pd25))}
+        original_ranges = {path: list(layer.customProperty(scale_property))
+                           for path, layer in layers.items()}
+        original_crops = {path: path.read_bytes() for path in layers}
+        stats = self.widget.snapshot()
+        limits = [7.25, 99.875]
+        self.dialog._map_data = {'map_png': b'previous map'}
+        self.dialog._restored = True
+        with patch('caumax_consulta.basin_hydrology_widget.choose_fixed_clip_scale',
+                   return_value=tuple(limits)):
+            self.widget.clip_scale_requested.emit('pd')
+        self.widget.pd_ramp_requested.emit('terrain')
+        for path in (pd100, pd25):
+            self.assertEqual(list(layers[path].customProperty(scale_property)), limits)
+            self.assertEqual(layers[path].customProperty('HidroCAUMAX/ramp_key'), 'terrain')
+        self.assertEqual(list(layers[po].customProperty(scale_property)), original_ranges[po])
+        self.assertEqual(self.widget.snapshot(), stats)
+
+        state = self.dialog.get_smoothing_state()
+        self.assertNotIn('map_png', state)
+        self.assertEqual(state['hydrology_clips']['pd']['display_range'], limits)
+        path = self.folder / 'paletas-fijas.json'
+        save_session(path, self.dialog.analysis, self.dialog.query, state)
+        reopened = self.case.make_dialog(load_session(path))
+        self.assertEqual(reopened.get_smoothing_state()['hydrology_clip_styles']['pd'],
+                         {'key': 'terrain', 'fixed_range': limits})
+        self.assertEqual(reopened.basin_hydrology_widget.selected_pd_period(), 25)
+        reopened.basin_hydrology_widget.clip_auto_scale_requested.emit('pd')
+        for path in (pd100, pd25):
+            self.assertEqual(list(layers[path].customProperty(scale_property)), original_ranges[path])
+        self.assertEqual(reopened.get_smoothing_state()['hydrology_clip_styles']['pd']['fixed_range'], None)
+        self.assertEqual({path: path.read_bytes() for path in layers}, original_crops)
+        self.assert_originals()
+
+    def test_edited_po_reopens_with_its_chosen_automatic_palette_and_range(self):
+        self.crop('po')
+        state = self.dialog.get_smoothing_state()
+        self.assertNotIn('hydrology_clip_styles', state)
+        self.assertNotIn('display_range', state['hydrology_clips']['po'])
+        self.widget.po_ramp_requested.emit('terrain_warm')
+        task = self.begin_edit('po')
+        self.finish_edit(task)
+        state = self.dialog.get_smoothing_state()
+        limits = state['hydrology_clips']['po']['display_range']
+        self.assertEqual(state['hydrology_clip_styles']['po'],
+                         {'key': 'terrain_warm', 'fixed_range': None})
+        path = self.folder / 'paleta-po.json'
+        save_session(path, self.dialog.analysis, self.dialog.query, state)
+        layer = self.dialog._active_clip_layer('po')
+        self.project.removeMapLayer(layer.id())
+        reopened = self.case.make_dialog(load_session(path))
+        restored = reopened._active_clip_layer('po')
+        self.assertIsNotNone(restored)
+        self.assertEqual(restored.customProperty('HidroCAUMAX/ramp_key'), 'terrain_warm')
+        self.assertEqual(list(restored.customProperty('HidroCAUMAX/ramp_display_range_mm')), limits)
+        self.assert_originals()
+
+    def test_legacy_consultation_respects_a_palette_already_loaded_in_qgis(self):
+        from caumax_consulta.po_style import apply_raster_style
+
+        self.crop('pd')
+        state = self.dialog.get_smoothing_state()
+        self.assertNotIn('hydrology_clip_styles', state)
+        path = self.folder / 'consulta-sin-estilo.json'
+        save_session(path, self.dialog.analysis, self.dialog.query, state)
+        layer = self.dialog._active_clip_layer('pd')
+        apply_raster_style(layer, kind='pd', key='terrain')
+        layer.renderer().setOpacity(.42)
+        renderer = layer.renderer()
+        reopened = self.case.make_dialog(load_session(path))
+        restored = reopened._active_clip_layer('pd')
+        self.assertIs(restored.renderer(), renderer)
+        self.assertAlmostEqual(restored.renderer().opacity(), .42)
+        self.assertEqual(reopened.get_smoothing_state()['hydrology_clip_styles']['pd']['key'], 'terrain')
+
     def test_reopening_with_changed_sources_keeps_stats_and_rejects_clip_files(self):
         for kind in ('po', 'pd'):
             self.crop(kind)

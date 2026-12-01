@@ -87,7 +87,7 @@ def _auto_po_bounds(provider, extent, low, high):
     A bounded sample avoids a full in-memory load of a high-resolution raster.
     Invalid pixels are excluded by QGIS' band histogram. No pixel is modified.
     """
-    if high <= low:
+    if high <= low or not math.isfinite(high - low):
         return low, high
     try:
         histogram = provider.histogram(1, 512, low, high, extent, 200000, False)
@@ -124,51 +124,93 @@ def _gradient(colors):
          for i, color in enumerate(colors[1:-1], 1)])
 
 
-def apply_raster_style(layer, *, key='original', kind='po'):
-    """Apply a cartographic style only, preserving original raster pixels."""
+def raster_color_scale(layer, kind, limits=None):
+    """Return real and displayed bounds in mm for both QGIS and the PDF."""
     if kind not in ('po', 'pd'):
         raise ValueError('Solo se admite simbología P₀ o Pd.')
-    palette = _palette(key, kind)
     provider = layer.dataProvider()
     stats = provider.bandStatistics(
         1, QgsRasterBandStats.Min | QgsRasterBandStats.Max, layer.extent(), 0)
     true_low, true_high = float(stats.minimumValue), float(stats.maximumValue)
-    if not (math.isfinite(true_low) and math.isfinite(true_high)
-            and true_low <= true_high):
+    if not (math.isfinite(true_low) and math.isfinite(true_high)):
         raise ValueError('La capa no tiene estadísticas válidas para colorear.')
+    # QGIS's GDAL provider returns physical values, including band scale and
+    # offset. Older providers can return their endpoints in reverse order
+    # for a negatively scaled band.
+    actual = tuple(sorted((true_low, true_high)))
+    if limits is None:
+        displayed = (_auto_po_bounds(provider, layer.extent(), *actual)
+                     if kind == 'po' else actual)
+    else:
+        try:
+            low, high = limits
+            low, high = float(low), float(high)
+        except (TypeError, ValueError, OverflowError) as error:
+            raise ValueError('La escala de color requiere dos límites en mm.') from error
+        if not (math.isfinite(low) and math.isfinite(high) and low <= high):
+            raise ValueError('Los límites de la escala de color no son válidos.')
+        displayed = (low, high)
+    return actual, displayed
 
-    low, high = (_auto_po_bounds(provider, layer.extent(), true_low, true_high)
-                 if kind == 'po' else (true_low, true_high))
+
+def color_scale_labels(low, high):
+    """Keep distinct physical limits distinct in the legend."""
+    nonzero = [abs(value) for value in (low, high) if value != 0.]
+    compact = bool(nonzero and (max(nonzero) >= 1e7 or min(nonzero) < 1e-4))
+    specs = ('.3g', '.6g', '.12g', '.17g') if compact else (
+        '.2f', '.3f', '.4f', '.5f', '.6f', '.12g', '.17g')
+    for spec in specs:
+        left, right = format(low, spec), format(high, spec)
+        if low == high or left != right:
+            break
+    return left.replace('.', ','), right.replace('.', ',')
+
+
+def apply_raster_style(layer, *, key='original', kind='po', limits=None):
+    """Apply a cartographic style only, preserving original raster pixels."""
+    palette = _palette(key, kind)
+    (true_low, true_high), (low, high) = raster_color_scale(layer, kind, limits)
+    labels = color_scale_labels(low, high)
+    minimum = low
     maximum = high if high > low else low + max(0.001, abs(low) * 1e-6)
+    if not math.isfinite(maximum):
+        minimum, maximum = math.nextafter(low, -math.inf), low
     ramp = _gradient(palette)
     # Both maps are sequential, in millimetres. Quantile-colored Pd-T can
     # exaggerate weak local gradients and does not match the PDF preview.
-    shader_colors = QgsColorRampShader(low, maximum, ramp,
+    shader_colors = QgsColorRampShader(minimum, maximum, ramp,
         QgsColorRampShader.Interpolated, QgsColorRampShader.Continuous)
     shader_colors.setLabelPrecision(2)
     if low == high:
         # A spatially constant raster never pretends to have five categories.
         items = [QgsColorRampShader.ColorRampItem(
             low, QColor(palette[len(palette) // 2]),
-            f'{low:.2f}'.replace('.', ','))]
+            labels[0] + ' mm')]
     else:
-        items = [QgsColorRampShader.ColorRampItem(
-            low + (maximum - low) * index / (PO_GRADUAL_STOPS - 1),
-            ramp.color(index / (PO_GRADUAL_STOPS - 1)),
-            '' if index not in (0, PO_GRADUAL_STOPS - 1) else
-            f'{low + (maximum - low) * index / (PO_GRADUAL_STOPS - 1):.2f}'.replace('.', ','))
-            for index in range(PO_GRADUAL_STOPS)]
+        items = []
+        for index in range(PO_GRADUAL_STOPS):
+            fraction = index / (PO_GRADUAL_STOPS - 1)
+            # Avoid overflowing either a wide signed span or a large finite
+            # span multiplied by the stop index before dividing.
+            value = (low * (1. - fraction) + high * fraction if low < 0. < high
+                     else low + (high - low) * fraction)
+            if index == 0:
+                value = low
+            elif index == PO_GRADUAL_STOPS - 1:
+                value = high
+            label = labels[0] if index == 0 else labels[1] if index == PO_GRADUAL_STOPS - 1 else ''
+            items.append(QgsColorRampShader.ColorRampItem(value, ramp.color(fraction), label))
     shader_colors.setColorRampItemList(items)
     legend = QgsColorRampLegendNodeSettings()
     legend.setUseContinuousLegend(low != high)
-    legend.setMinimumLabel(f'{low:.2f} mm'.replace('.', ','))
-    legend.setMaximumLabel(f'{high:.2f} mm'.replace('.', ','))
+    legend.setMinimumLabel(labels[0] + ' mm')
+    legend.setMaximumLabel(labels[1] + ' mm')
     shader_colors.setLegendSettings(legend)
     shader_colors.setClip(False)
-    shader = QgsRasterShader(low, maximum)
+    shader = QgsRasterShader(minimum, maximum)
     shader.setRasterShaderFunction(shader_colors)
-    renderer = QgsSingleBandPseudoColorRenderer(provider, 1, shader)
-    renderer.setClassificationMin(low)
+    renderer = QgsSingleBandPseudoColorRenderer(layer.dataProvider(), 1, shader)
+    renderer.setClassificationMin(minimum)
     renderer.setClassificationMax(maximum)
     # Translucency reveals the base terrain; never reset user-adjusted opacity
     # when only changing the color ramp of an existing HidroCAUMAX layer.
@@ -199,7 +241,7 @@ def apply_pd_style(layer, key='contrast'):
     return apply_raster_style(layer, key=key, kind='pd')
 
 
-def recolor_clipped_layer(path, kind, key, *, project=None):
+def recolor_clipped_layer(path, kind, key, *, limits=None, project=None):
     """Repaint only a matching loaded P₀/Pd crop; don't touch other layers."""
     from pathlib import Path
     from qgis.core import QgsProject, QgsRasterLayer
@@ -210,5 +252,5 @@ def recolor_clipped_layer(path, kind, key, *, project=None):
                and layer.customProperty('HidroCAUMAX/hydrology_clipped') == kind
                and Path(layer.source().split('|', 1)[0]).resolve() == source]
     for layer in matches:
-        apply_raster_style(layer, key=key, kind=kind)
+        apply_raster_style(layer, key=key, kind=kind, limits=limits)
     return len(matches)

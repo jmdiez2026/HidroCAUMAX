@@ -516,10 +516,11 @@ def _saved_hydrology_clips_report_html(state):
                 '<p class="small">No se han generado recortes P₀/Pd-T para esta '
                 'consulta. Los estadísticos originales sí se presentan arriba.</p>')
     ramps = (state or {}).get('clip_report_ramps') or {}
+    styles = (state or {}).get('hydrology_clip_styles') or {}
     items, previews = [], []
     from .po_clip import inspect_clipped_raster
     from .raster_report_preview import render_clip_map
-    from .po_style import ramp_labels, RAMP_DEFAULTS
+    from .po_style import color_scale_labels, ramp_labels, RAMP_DEFAULTS
     for kind, title in (
             ('po', 'Umbral de escorrentía P₀'),
             ('pd', 'Precipitación máxima Pd-T CEDEX')):
@@ -530,19 +531,30 @@ def _saved_hydrology_clips_report_html(state):
         items.append('<tr><td>' + _text(title + period) + '</td>'
                      '<td>' + _text(record['source_path']) + '</td>'
                      '<td>' + _text(record['path']) + '</td></tr>')
-        key = str(ramps.get(kind) or RAMP_DEFAULTS[kind])
+        style = styles.get(kind) or {}
+        key = str(style.get('key') or ramps.get(kind) or RAMP_DEFAULTS[kind])
+        fixed_range = style.get('fixed_range')
+        limits = fixed_range if fixed_range is not None else record.get('display_range')
         ramp_names = dict(ramp_labels(kind))
         try:
             validated = inspect_clipped_raster(
                 record['path'], kind, record['source_path'],
                 fingerprint=record['basin_fingerprint'])
-            preview = render_clip_map(validated, key=key, kind=kind)
+            preview = render_clip_map(validated, key=key, kind=kind, limits=limits)
             if not bytes(preview['png']).startswith(b'\x89PNG\r\n\x1a\n'):
                 raise ValueError('No se pudo dibujar la vista cartográfica.')
             if QImage.fromData(preview['png'], 'PNG').isNull():
                 raise ValueError('La imagen cartográfica no es válida.')
             source = 'data:image/png;base64,' + base64.b64encode(preview['png']).decode('ascii')
             crs = QgsCoordinateReferenceSystem.fromWkt(preview['crs'])
+            display_labels = color_scale_labels(preview['display_min'], preview['display_max'])
+            if fixed_range is not None:
+                range_note = 'escala fija'
+            elif kind == 'po' and (preview['display_min'], preview['display_max']) != (
+                    preview['min'], preview['max']):
+                range_note = 'percentiles 2-98'
+            else:
+                range_note = 'rango real'
             previews.append(
                 '<h3>' + _text(title + period) + '</h3>'
                 '<p align="center"><img src="' + source +
@@ -551,9 +563,8 @@ def _saved_hydrology_clips_report_html(state):
                 '. <b>Valores reales:</b> ' + _text(_number(preview['min'], 2)) +
                 ' a ' + _text(_number(preview['max'], 2)) +
                 ' mm. <b>Rango de visualización:</b> ' +
-                _text(_number(preview['display_min'], 2)) + ' a ' +
-                _text(_number(preview['display_max'], 2)) +
-                ' mm (' + ('percentiles 2-98' if kind == 'po' else 'rango real') +
+                _text(display_labels[0]) + ' a ' + _text(display_labels[1]) +
+                ' mm (' + range_note +
                 ', solo contraste gráfico). <b>Malla:</b> ' +
                 str(preview['width']) + ' × ' + str(preview['height']) +
                 ' celdas. <b>CRS:</b> ' + _text(_crs_text(crs)) +

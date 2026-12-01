@@ -51,7 +51,14 @@ _STATE_OPTIONAL = {'geometry_wkb', 'stats', 'map_png', 'map_caption', 'map_exten
                    'hypsometric_dimensionless', 'flow_quantiles', 'basin_hydrology',
                    'base_geometry_wkb', 'cell_grid_visible', 'base_drainage_state',
                    'chart_snapshots', 'course_flow_profile', 'contour_transparency', 'pd_clip_period',
-                   'hypsometric_selected_index', 'hypsometric_opacity', 'hydrology_clips'}
+                   'hypsometric_selected_index', 'hypsometric_opacity', 'hydrology_clips',
+                   'hydrology_clip_styles'}
+# Both clip kinds share these stable serialized IDs. Loading a consultation
+# does not need to import the raster renderer or construct a palette.
+_CLIP_PALETTE_KEYS = frozenset({
+    'original', 'contrast', 'contrast_max', 'terrain',
+    'terrain_warm', 'blue_red', 'green_yellow_red',
+})
 
 
 @dataclass(frozen=True)
@@ -1238,6 +1245,35 @@ def _stats(geometry, area, perimeter):
                 delta_perimeter_pct=100 * (measured_perimeter / perimeter - 1))
 
 
+def _hydrology_clip_range(value, label, *, fixed=False):
+    if not isinstance(value, list) or len(value) != 2:
+        _fail(label, 'se esperaban dos límites en milímetros')
+    lower = _float(value[0], 'límite inferior de ' + label)
+    upper = _float(value[1], 'límite superior de ' + label)
+    if fixed and (lower < 0 or upper <= lower):
+        _fail(label, 'se requieren límites no negativos y estrictamente crecientes')
+    if upper < lower:
+        _fail(label, 'los límites están invertidos')
+    return [lower, upper]
+
+
+def _hydrology_clip_styles(value):
+    """Keep palette and fixed-scale choices independently of layer availability."""
+    _keys(value, {'po', 'pd'}, 'estilos de recortes hidrológicos')
+    result = {}
+    for kind, label in (('po', 'P₀'), ('pd', 'Pd-T CEDEX')):
+        settings = value[kind]
+        _keys(settings, {'key', 'fixed_range'}, 'estilo de ' + label)
+        key = _text(settings['key'], 'paleta de ' + label, 32)
+        if key not in _CLIP_PALETTE_KEYS:
+            _fail('paleta de ' + label, 'identificador desconocido')
+        limits = settings['fixed_range']
+        if limits is not None:
+            limits = _hydrology_clip_range(limits, 'escala fija de ' + label, fixed=True)
+        result[kind] = {'key': key, 'fixed_range': limits}
+    return result
+
+
 def _hydrology_clips(value, analysis, hydro_state):
     """Validate portable clip references against the saved source and basin.
 
@@ -1257,7 +1293,7 @@ def _hydrology_clips(value, analysis, hydro_state):
         required = {'path', 'source_path', 'basin_fingerprint'}
         if kind == 'pd':
             required.add('period')
-        _keys(record, required, label)
+        _keys(record, required, label, {'display_range'})
         path = _text(record['path'], 'ruta de ' + label, 4096)
         source = _text(record['source_path'], 'fuente de ' + label, 4096)
         stamped = _text(record['basin_fingerprint'], 'cuenca de ' + label, 64)
@@ -1282,6 +1318,11 @@ def _hydrology_clips(value, analysis, hydro_state):
         result = dict(path=path, source_path=source, basin_fingerprint=stamped)
         if kind == 'pd':
             result['period'] = period
+        if 'display_range' in record:
+            # The automatic renderer can encounter signed physical values in
+            # older source TIFFs. Preserve its actual displayed bounds.
+            result['display_range'] = _hydrology_clip_range(
+                record['display_range'], 'escala visible de ' + label)
         return result
 
     return {'po': verify(value['po'], 'po'), 'pd': verify(value['pd'], 'pd')}
@@ -1709,6 +1750,8 @@ def _decode_single(document):
     if 'hydrology_clips' in state:
         state['hydrology_clips'] = _hydrology_clips(
             state['hydrology_clips'], analysis, state.get('basin_hydrology'))
+    if 'hydrology_clip_styles' in state:
+        state['hydrology_clip_styles'] = _hydrology_clip_styles(state['hydrology_clip_styles'])
     if 'chart_snapshots' in state:
         state['chart_snapshots'] = _chart_snapshots(state['chart_snapshots'])
     if 'course_flow_profile' in state:
