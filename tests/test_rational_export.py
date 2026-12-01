@@ -157,17 +157,21 @@ class RationalExportTests(unittest.TestCase):
 
     def test_default_divisoria_name_uses_the_actual_calculated_outlet(self):
         self.calculate()
-        self.dialog.basinCalc.pt = QgsPointXY(347325.2, 4682199.6)
+        self.dialog.basinCalc.pt = QgsPointXY(338325.6, 4600621.8)
         # Later edits to the input boxes must never replace the point used
         # by the computed basin when saving its divisoria.
         self.dialog.txtX.setText('999999')
         self.dialog.txtY.setText('111111')
-        with patch.object(exporter.QFileDialog, 'getSaveFileName',
-                          return_value=('', '')) as chooser:
-            self.assertIsNone(self.bridge.export_dialog(self.dialog))
-        suggested = Path(chooser.call_args.args[2]).name
-        self.assertEqual(suggested,
-            'IC-5.2 Método Racional_Divisoria_X347325_Y4682200.shp')
+        self.bridge.start()
+        button = self.dialog.findChild(QPushButton, exporter.BUTTON_NAME)
+        self.assertTrue(button.isEnabled())
+        with patch('caumax_consulta.storage_layout.results_root', return_value=self.folder), \
+                patch.object(exporter.QFileDialog, 'getSaveFileName', return_value=('', '')) as chooser:
+            button.click()
+        chooser.assert_called_once()
+        suggested = Path(chooser.call_args.args[2])
+        self.assertEqual(suggested, self.folder / 'Capas_Generadas' /
+                         'IC-5.2 Método Racional_Divisoria_X338326_Y4600622.shp')
         self.assertIn('ESRI Shapefile (*.shp)', chooser.call_args.args[3])
         self.assertEqual(set(QgsProject.instance().mapLayers()), self.project_ids)
 

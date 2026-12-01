@@ -13,8 +13,8 @@ import weakref
 from qgis.PyQt.QtCore import QObject, QTimer, Qt, QSize
 from qgis.PyQt.QtGui import QIcon, QPixmap
 from qgis.PyQt.QtWidgets import (
-    QApplication, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QMessageBox, QPushButton,
-    QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
+    QApplication, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QMessageBox,
+    QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
 )
 from qgis.core import (QgsCoordinateReferenceSystem, QgsCoordinateTransform,
                        QgsPointXY, QgsProject, QgsCsException)
@@ -494,30 +494,22 @@ class RationalLayersBridge(QObject):
         frame.setObjectName(ACTION_FRAME_NAME)
         frame.setStyleSheet(f'QFrame#{ACTION_FRAME_NAME} {{ border: 1px solid #7EB4D0; '
                            'border-radius: 3px; background-color: #F2F9FD; }')
-        # The logo and save actions share the upper row with the red cleanup
-        # button at the far right. The three analysis actions sit below them.
-        # Compact GEA-only padding and 18 px icons keep the full native captions legible.
-        rows = QVBoxLayout(frame)
+        # Both rows start in the same column next to the shared GEA logo.
+        rows = QGridLayout(frame)
         rows.setContentsMargins(5, 3, 5, 3)
-        rows.setSpacing(3)
+        rows.setHorizontalSpacing(6)
+        rows.setVerticalSpacing(3)
+        rows.setColumnStretch(1, 1)
         save_row = QHBoxLayout()
         save_row.setObjectName('HidroCAUMAXSecondaryActions')
         save_row.setContentsMargins(0, 0, 0, 0)
         save_row.setSpacing(6)
-        rows.addLayout(save_row)
+        rows.addLayout(save_row, 0, 1)
         analysis_row = QHBoxLayout()
         analysis_row.setObjectName('HidroCAUMAXPrimaryActions')
         analysis_row.setContentsMargins(0, 0, 0, 0)
         analysis_row.setSpacing(6)
-        rows.addLayout(analysis_row)
-        logo = QLabel(frame)
-        logo.setObjectName('HidroCAUMAXSharedGEALogo')
-        logo.setToolTip('GEA · Universidad de Valladolid')
-        pixmap = QPixmap(str(LOGO_PATH))
-        if not pixmap.isNull():
-            logo.setPixmap(pixmap.scaledToHeight(24, Qt.SmoothTransformation))
-        logo.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
-        save_row.addWidget(logo, 0, Qt.AlignVCenter)
+        rows.addLayout(analysis_row, 1, 1)
         frequency_button = QPushButton('Calcular Q vs. T', frame)
         frequency_button.setObjectName(FREQUENCY_BUTTON_NAME)
         # Model 2 expressly selected by the user: Q/T line chart with
@@ -577,6 +569,20 @@ class RationalLayersBridge(QObject):
             'padding: 2px 4px', 'padding: 2px 6px'))
         compact_gea_button(clean)
         save_row.addWidget(clean, 0, Qt.AlignRight)
+        logo = QLabel(frame)
+        logo.setObjectName('HidroCAUMAXSharedGEALogo')
+        logo.setToolTip('GEA · Universidad de Valladolid')
+        logo.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        pixmap = QPixmap(str(LOGO_PATH))
+        if not pixmap.isNull():
+            height = (max(control.minimumHeight() for control in (closure_button, complete_button, clean))
+                      + rows.verticalSpacing()
+                      + max(control.minimumHeight() for control in (frequency_button, basin_button, button)))
+            pixel_ratio = frame.devicePixelRatioF()
+            logo_pixmap = pixmap.scaledToHeight(round(height * pixel_ratio), Qt.SmoothTransformation)
+            logo_pixmap.setDevicePixelRatio(pixel_ratio)
+            logo.setPixmap(logo_pixmap)
+        rows.addWidget(logo, 0, 0, 2, 1, Qt.AlignVCenter)
         layout.addWidget(frame)
         error = QLabel(container)
         error.setTextFormat(Qt.PlainText)

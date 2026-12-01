@@ -21,6 +21,7 @@ from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsGeometry
                        QgsPointXY, QgsProject, QgsVectorLayer, QgsWkbTypes)
 from qgis.gui import QgsMapCanvas, QgsMapToolEmitPoint, QgsRubberBand
 
+from caumax_consulta.caumax_bridge import LOGO_PATH
 from caumax_consulta.rational_layers_bridge import BASIN_BUTTON_NAME, BUTTON_NAME, FREQUENCY_BUTTON_NAME, PANEL_NAME, RationalLayersBridge
 
 
@@ -464,7 +465,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.assertEqual(binding.action_row_bottom.indexOf(binding.frequency_button), 0)
         self.assertEqual(binding.action_row_bottom.indexOf(binding.basin_button), 1)
         self.assertEqual(binding.action_row_bottom.indexOf(binding.button), 2)
-        self.assertEqual(binding.action_row.indexOf(binding.clean_button), 4)
+        self.assertEqual(binding.action_row.indexOf(binding.clean_button), 3)
         self.assertEqual(binding.action_row.spacing(), 6)
         self.assertEqual(binding.action_row_bottom.spacing(), 6)
         self.assertEqual((button.text(), button.styleSheet()), (text, style))
@@ -505,20 +506,27 @@ class RationalLayersBridgeTests(unittest.TestCase):
             self.assertFalse(button.icon().isNull())
             self.assertTrue(button.isVisible())
             self.assertEqual(self.dialog.horizontalLayout_2.indexOf(button), -1)
-            self.assertEqual(binding.action_row.indexOf(button), 2)
+            self.assertEqual(binding.action_row.indexOf(button), 1)
             self.assertEqual(binding.action_row_bottom.indexOf(binding.basin_button), 1)
             self.assertEqual(binding.action_row_bottom.indexOf(binding.button), 2)
             self.assertEqual(len(self.dialog.findChildren(QPushButton, SAVE_NAME)), 1)
             self.assertEqual(binding.container.findChildren(QPushButton, SAVE_NAME), [button])
             logos = binding.container.findChildren(QLabel, 'HidroCAUMAXSharedGEALogo')
             self.assertEqual(len(logos), 1)
-            self.assertFalse(logos[0].pixmap().isNull())
+            logo = logos[0]
+            logo_pixmap = logo.pixmap()
+            self.assertFalse(logo_pixmap.isNull())
+            original = QPixmap(str(LOGO_PATH))
+            self.assertEqual(logo_pixmap.size(), original.scaledToHeight(logo_pixmap.height()).size())
             top_buttons = (binding.closure_button, button, binding.complete_button)
             bottom_buttons = (binding.frequency_button, binding.basin_button, binding.button)
-            self.assertEqual(binding.action_row.indexOf(logos[0]), 0)
-            self.assertLess(logos[0].geometry().right(), top_buttons[0].x())
-            self.assertLessEqual(abs(logos[0].geometry().center().y()
-                                     - top_buttons[0].geometry().center().y()), 1)
+            strip = logo.parentWidget().layout()
+            self.assertEqual(strip.getItemPosition(strip.indexOf(logo)), (0, 0, 2, 1))
+            self.assertLess(logo.geometry().right(), top_buttons[0].x())
+            self.assertEqual(top_buttons[0].x(), bottom_buttons[0].x())
+            self.assertLessEqual(abs(logo.y() - top_buttons[0].y()), 1)
+            self.assertLessEqual(abs(logo.geometry().bottom()
+                                     - bottom_buttons[0].geometry().bottom()), 1)
             self.assertEqual(len({b.geometry().center().y() for b in top_buttons}), 1)
             self.assertEqual(len({b.geometry().center().y() for b in bottom_buttons}), 1)
             self.assertGreater(bottom_buttons[0].geometry().center().y(),
@@ -539,6 +547,9 @@ class RationalLayersBridgeTests(unittest.TestCase):
                 self.assertLessEqual(b.height(), 32, b.text())
                 self.assertEqual(b.minimumHeight(), b.maximumHeight())
             self.assertLessEqual(binding.button.geometry().right(), binding.button.parentWidget().width())
+            self.dialog.resize(self.dialog.width() + 120, self.dialog.height())
+            self.app.processEvents()
+            self.assertEqual(top_buttons[0].x(), bottom_buttons[0].x())
             clicked = Mock()
             with patch.object(exporter, 'export_dialog', clicked):
                 button.setEnabled(True)
@@ -571,7 +582,8 @@ class RationalLayersBridgeTests(unittest.TestCase):
             self.assertIsNotNone(frame)
             margins = frame.layout().contentsMargins()
             self.assertLessEqual(margins.top() + margins.bottom(), 6)
-            self.assertEqual(frame.layout().spacing(), 3)
+            self.assertEqual(frame.layout().verticalSpacing(), 3)
+            self.assertEqual(frame.layout().horizontalSpacing(), 6)
             heights = {b.height() for b in buttons}
             # Button heights may differ by a few pixels before the offscreen
             # parent has propagated child geometry. Both rows stay compact.
@@ -599,7 +611,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
                 self.bridge.scan()
                 exporter.scan()
             self.app.processEvents()
-            self.assertEqual(binding.action_row.indexOf(button), 2)
+            self.assertEqual(binding.action_row.indexOf(button), 1)
             self.assertEqual(len(self.dialog.findChildren(QPushButton, SAVE_NAME)), 1)
             exporter.stop()
             self.app.sendPostedEvents(None, QEvent.DeferredDelete)
@@ -853,8 +865,8 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.assertEqual(binding.action_row_bottom.indexOf(binding.frequency_button), 0)
         self.assertEqual(binding.action_row_bottom.indexOf(binding.basin_button), 1)
         self.assertEqual(binding.action_row_bottom.indexOf(binding.button), 2)
-        self.assertEqual(binding.action_row.indexOf(binding.closure_button), 1)
-        self.assertEqual(binding.action_row.indexOf(binding.complete_button), 2)
+        self.assertEqual(binding.action_row.indexOf(binding.closure_button), 0)
+        self.assertEqual(binding.action_row.indexOf(binding.complete_button), 1)
         self.assertEqual(binding.closure_button.text(), 'Guardar Cierre')
         self.assertEqual(binding.complete_button.text(), 'Guardar IC-5.2')
         self.assertEqual(binding.button.text(), 'Mejorar resolución MDT')
@@ -894,12 +906,17 @@ class RationalLayersBridgeTests(unittest.TestCase):
             'IC-5.2 Método Racional_Cierre_CursoPrincipal_X353387_Y4725249.shp')
         self.assertTrue(output.is_file(), f'No se generó el SHP: {current.error.text()}')
         saved = QgsVectorLayer(str(output), 'Cierre verificado', 'ogr')
-        self.assertTrue(saved.isValid())
-        self.assertEqual(saved.featureCount(), 1)
-        point = next(saved.getFeatures()).geometry().asPoint()
-        self.assertAlmostEqual(point.x(), 353387.14651812, places=6)
-        self.assertAlmostEqual(point.y(), 4725249.11019012, places=6)
-        self.assertEqual(saved.crs().authid(), 'EPSG:25830')
+        try:
+            self.assertTrue(saved.isValid())
+            self.assertEqual(saved.featureCount(), 1)
+            point = next(saved.getFeatures()).geometry().asPoint()
+            self.assertAlmostEqual(point.x(), 353387.14651812, places=6)
+            self.assertAlmostEqual(point.y(), 4725249.11019012, places=6)
+            self.assertEqual(saved.crs().authid(), 'EPSG:25830')
+        finally:
+            if saved.dataProvider() is not None:
+                saved.dataProvider().forceReload()
+            sip.delete(saved)
         self.assertFalse(any(
             layer.source().split('|', 1)[0] == str(output)
             for layer in QgsProject.instance().mapLayers().values()))
@@ -908,14 +925,15 @@ class RationalLayersBridgeTests(unittest.TestCase):
     def test_default_rational_closure_filename_uses_selected_actual_coordinates(self):
         from caumax_consulta import rational_layers_bridge as ui
         binding = self.attach()
-        self.dialog.txtX.setText('347325,4')
-        self.dialog.txtY.setText('4682199,6')
-        with patch.object(ui.QFileDialog, 'getSaveFileName',
-                          return_value=('', '')) as chooser:
+        self.dialog.txtX.setText('338325,6')
+        self.dialog.txtY.setText('4600621,8')
+        with patch('caumax_consulta.storage_layout.results_root', return_value=Path(self.temp.name)), \
+                patch.object(ui.QFileDialog, 'getSaveFileName', return_value=('', '')) as chooser:
             binding.closure_button.click()
         self.assertEqual(chooser.call_count, 1)
-        self.assertEqual(Path(chooser.call_args.args[2]).name,
-            'IC-5.2 Método Racional_Cierre_CursoPrincipal_X347325_Y4682200.shp')
+        suggested = Path(chooser.call_args.args[2])
+        self.assertEqual(suggested, Path(self.temp.name) / 'Capas_Generadas' /
+                         'IC-5.2 Método Racional_Cierre_CursoPrincipal_X338326_Y4600622.shp')
         self.assertEqual(chooser.call_args.args[3], 'Shapefile (*.shp)')
 
     def test_only_new_accepted_flow_with_unchanged_inputs_is_attached_to_the_basin(self):

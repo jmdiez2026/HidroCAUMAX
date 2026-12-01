@@ -300,15 +300,14 @@ class RationalExportBridge(QObject):
 
     def export_dialog(self, dialog):
         """Capture the computed result before the nested save-file dialog."""
+        from .improved_storage import generated_layers_directory
         try:
             snapshot = _snapshot(dialog)
-        except (ValueError, TypeError, AttributeError, RuntimeError) as error:
+            suggested = str(generated_layers_directory() / (
+                f'IC-5.2 Método Racional_Divisoria_X{round(snapshot.x)}_Y{round(snapshot.y)}.shp'))
+        except (ValueError, TypeError, AttributeError, RuntimeError, OSError) as error:
             QMessageBox.warning(dialog, _TITLE, str(error))
             return None
-        from .improved_storage import export_directory
-        directory = str(export_directory())
-        suggested = str(Path(directory) / (
-            f'IC-5.2 Método Racional_Divisoria_X{round(snapshot.x)}_Y{round(snapshot.y)}.shp'))
         destination, selected_filter = QFileDialog.getSaveFileName(
             dialog, _TITLE, suggested, 'ESRI Shapefile (*.shp);;GeoPackage (*.gpkg)',
             options=QFileDialog.DontConfirmOverwrite,
