@@ -1118,7 +1118,8 @@ class BasinDialog(QDialog):
 
     def _calculate_basin_hydrology(self, kind):
         if (self._disposed or self.analysis is None or self._saving_project
-                or self._resolution_pending or self._surface_pending or not self._surface_valid):
+                or self._resolution_pending or self._surface_pending or not self._surface_valid
+                or self._clip_edit_task is not None):
             return
         if self._drainage_timer.isActive() or (self._drainage_controller and self._drainage_controller.busy):
             self.basin_hydrology_widget.set_busy(False, 'Espera a que termine la actualización de la cuenca y su red.')
@@ -1583,6 +1584,7 @@ class BasinDialog(QDialog):
     def _edit_clipped_raster(self, kind):
         if (self._disposed or not is_rational_query(self.query) or self.analysis is None
                 or self._resolution_pending or self._saving_project
+                or self._po_clip_task is not None or self._pd_clip_task is not None
                 or self._basin_hydrology_busy() or not self._surface_valid):
             return
         from .basin_hydrology import basin_fingerprint
@@ -1674,18 +1676,20 @@ class BasinDialog(QDialog):
                 self._clip_edit_task = None
                 if not self._disposed:
                     self._refresh_basin_hydrology_controls()
-            task.path.unlink(missing_ok=True)
+            task.discard_result()
             return
         self._clip_edit_task = None
         self._refresh_basin_hydrology_controls()
         if not success:
-            task.path.unlink(missing_ok=True)
+            task.discard_result()
             if task.error:
                 QMessageBox.warning(self,'Editar ráster',task.error)
             return
         project = QgsProject.instance()
         old_path = getattr(self,prefix+'_clip_path')
         old_visible = getattr(self,prefix+'_visible_path')
+        old_record = self._crop_record(kind, period)
+        old_map_data, old_restored = self._map_data, self._restored
         new_layer = None
         try:
             # Validate the complete new statistics before changing the map/state.
@@ -1701,30 +1705,48 @@ class BasinDialog(QDialog):
                 and old_visible is not None
                 and Path(layer.source().split('|',1)[0]).resolve() == Path(old_visible).resolve()]
             opacity = previous[0].renderer().opacity() if previous and previous[0].renderer() else None
-            new_layer = publish_clipped_raster(task.path,kind=kind,period=period)
+            # Register for cleanup only after the complete state is committed.
+            new_layer = publish_clipped_raster(task.path,kind=kind,period=period,
+                                              register_generated=False)
             recolor_clipped_layer(task.path,kind,getattr(self,prefix+'_ramp_key'))
             if opacity is not None:
                 new_layer.renderer().setOpacity(opacity)
                 new_layer.triggerRepaint()
-            new_layer.setName(new_layer.name()+' · Editado')
+            old_node = project.layerTreeRoot().findLayer(previous[0].id()) if previous else None
+            new_node = project.layerTreeRoot().findLayer(new_layer.id())
+            if old_node is not None and new_node is not None:
+                new_node.setItemVisibilityChecked(old_node.itemVisibilityChecked())
             setattr(self,prefix+'_clip_path',task.path)
             setattr(self,prefix+'_visible_path',task.path)
             self._map_data = {}
             self._restored = False
-            self._set_crop_record(kind,task.result,period)
-            for layer in previous:
-                project.removeMapLayer(layer.id())
+            self._basin_hydrology_loading = True
+            try:
+                self._set_crop_record(kind,task.result,period)
+            finally:
+                self._basin_hydrology_loading = False
             self._cache_variant_state()
-            self.iface.messageBar().pushMessage('HidroCAUMAX',
-                'Recorte editado y estadísticos actualizados. Se conserva el ráster oficial.',
-                level=Qgis.Info,duration=8)
         except (ValueError,RuntimeError,OSError) as error:
             setattr(self,prefix+'_clip_path',old_path)
             setattr(self,prefix+'_visible_path',old_visible)
+            self._map_data, self._restored = old_map_data, old_restored
+            self._basin_hydrology_loading = True
+            try:
+                self._set_crop_record(kind,old_record,period)
+            finally:
+                self._basin_hydrology_loading = False
             if new_layer is not None:
                 project.removeMapLayer(new_layer.id())
-            task.path.unlink(missing_ok=True)
+            task.discard_result()
             QMessageBox.warning(self,'Editar ráster',str(error))
+            return
+        from .generated_cleanup import register_dataset
+        register_dataset(task.path, project=project)
+        for layer in previous:
+            project.removeMapLayer(layer.id())
+        self.iface.messageBar().pushMessage('HidroCAUMAX',
+            'Recorte editado y estadísticos actualizados. Se conserva el ráster oficial.',
+            level=Qgis.Info,duration=8)
 
     def _preserve_surface_edits(self, state):
         """Preserve edits only on the exact same geometry and official source."""

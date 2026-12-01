@@ -1,7 +1,9 @@
 """Independent, non-destructive editor for existing P0 and Pd basin crops."""
 from dataclasses import dataclass
 import math
+import os
 from pathlib import Path
+import tempfile
 
 import numpy as np
 from osgeo import gdal, osr
@@ -127,7 +129,8 @@ def read_edit_grid(path, source, kind, fingerprint):
 
 
 def inspect_edited_clip(path, kind, source, fingerprint):
-    path = inspect_clipped_raster(path,kind,source,fingerprint=fingerprint)
+    grid = read_edit_grid(path, source, kind, fingerprint)
+    path = grid.path
     dataset = gdal.Open(str(path),gdal.GA_ReadOnly)
     try:
         if dataset is None or dataset.GetMetadataItem('HIDROCAUMAX_EDITED') != '1':
@@ -178,10 +181,17 @@ def prepare_edited_clip(analysis, grid, edits, destination, *,
         raise ValueError('No se ha podido recalcular la edición: ' + '; '.join(stats['notes']))
     if cancelled():
         raise InterruptedError('Edición cancelada.')
+    # Write and validate a private staging file. A destination created while
+    # statistics are running must never be overwritten, even on cancellation.
+    handle, staging_name = tempfile.mkstemp(prefix='.hc-edit-', suffix='.tif', dir=target.parent)
+    os.close(handle)
+    staging = Path(staging_name)
     src = out = band = None
+    previous_mask_setting = gdal.GetThreadLocalConfigOption('GDAL_TIFF_INTERNAL_MASK')
     try:
+        gdal.SetThreadLocalConfigOption('GDAL_TIFF_INTERNAL_MASK', 'YES')
         src = gdal.Open(str(grid.path), gdal.GA_ReadOnly)
-        out = gdal.GetDriverByName('GTiff').CreateCopy(str(target),src,
+        out = gdal.GetDriverByName('GTiff').CreateCopy(str(staging),src,
             options=['TILED=YES','COMPRESS=LZW'])
         if out is None:
             raise ValueError('No se ha podido crear la copia editada.')
@@ -191,11 +201,16 @@ def prepare_edited_clip(analysis, grid, edits, destination, *,
         band.SetScale(grid.scale)
         band.SetOffset(grid.offset)
         band.SetUnitType('mm')
+        # CreateCopy can carry cached statistics from the unedited crop.
+        # QGIS must calculate its rendering range from the new values.
+        for key in list(band.GetMetadata()):
+            if key.startswith('STATISTICS_'):
+                band.SetMetadataItem(key, None)
         out.SetMetadataItem('HIDROCAUMAX_EDITED','1')
         out.SetMetadataItem('HIDROCAUMAX_EDIT_SOURCE_STAMP',grid.source_stamp)
         out.FlushCache()
         band = out = src = None
-        inspect_edited_clip(target,grid.kind,grid.source_text,grid.fingerprint)
+        inspect_edited_clip(staging,grid.kind,grid.source_text,grid.fingerprint)
         if (_stamp(grid.source) != grid.source_stamp or _stamp(grid.path) != grid.crop_stamp):
             raise ValueError('Los archivos han cambiado durante el cálculo.')
         if cancelled():
@@ -203,11 +218,19 @@ def prepare_edited_clip(analysis, grid, edits, destination, *,
         stats['notes'].append(f'Edición de {len(overrides)} celdas válidas sobre copia del recorte; ponderación por intersección exacta con la malla original. Fuente oficial intacta.')
         stats['edited_clip_path'] = str(target.absolute())
         progress(100)
+        if cancelled():
+            raise InterruptedError('Edición cancelada.')
+        if os.name == 'nt':
+            # Windows rename is atomic and refuses an existing destination.
+            os.rename(staging, target)
+        else:
+            os.link(staging, target)
         return stats
-    except Exception:
+    finally:
         band = out = src = None
-        target.unlink(missing_ok=True)
-        raise
+        gdal.SetThreadLocalConfigOption('GDAL_TIFF_INTERNAL_MASK', previous_mask_setting)
+        for file in (staging, Path(str(staging) + '.aux.xml'), Path(str(staging) + '.msk')):
+            file.unlink(missing_ok=True)
 
 
 class CropEditTask(QgsTask):
@@ -231,3 +254,10 @@ class CropEditTask(QgsTask):
 
     def finished(self,success):
         self.callback(self,success)
+
+    def discard_result(self):
+        """Remove only a file successfully created by this task."""
+        if self.result is not None:
+            for file in (self.path, Path(str(self.path) + '.aux.xml'), Path(str(self.path) + '.msk')):
+                file.unlink(missing_ok=True)
+            self.result = None

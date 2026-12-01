@@ -260,6 +260,10 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
     layer = QgsRasterLayer(str(path), name, 'gdal')
     if not layer.isValid():
         raise ValueError('QGIS no puede abrir el ráster recortado.')
+    dataset = gdal.Open(str(path), gdal.GA_ReadOnly)
+    if dataset is not None and dataset.GetMetadataItem('HIDROCAUMAX_EDITED') == '1':
+        layer.setName(name + ' · Editado')
+    dataset = None
     if kind == 'po':
         from .po_style import apply_po_style
         apply_po_style(layer)

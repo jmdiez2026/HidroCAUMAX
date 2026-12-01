@@ -1,0 +1,159 @@
+"""Real GeoTIFF editing: exact areas, original integrity and failure recovery."""
+from pathlib import Path
+import os
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+from osgeo import gdal
+from qgis.PyQt.QtCore import Qt
+
+import test_basin_hydrology as fixture
+from test_rational_basin import _app
+from caumax_consulta.basin_hydrology import basin_fingerprint
+from caumax_consulta.crop_edit import read_edit_grid, prepare_edited_clip, inspect_edited_clip
+from caumax_consulta.crop_editor_dialog import CropEditModel
+from caumax_consulta.po_clip import clip_po_to_basin
+
+
+class CropEditTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = _app()
+
+    def setUp(self):
+        self.fixture = fixture.BasinHydrologyTests()
+        self.fixture.setUp()
+        self.addCleanup(self.fixture.tearDown)
+        self.folder = self.fixture.folder
+
+    def grid(self, values=((10, 30),), *, kind='po', analysis=None, **kwargs):
+        source = self.fixture.raster(values, **kwargs)
+        analysis = analysis or self.fixture.rectangle(0, 500, len(values[0])*500, 1000)
+        path = self.folder / (source.stem + '-clip.tif')
+        clip_po_to_basin(source, analysis.geometry_wkb, analysis.crs_wkt, path, kind=kind)
+        return analysis, read_edit_grid(path, source, kind, basin_fingerprint(analysis))
+
+    def test_exact_boundary_weights_and_sequential_edits_for_both_products(self):
+        for kind in ('po', 'pd'):
+            with self.subTest(kind=kind):
+                # The last 100 m of the second pixel has no displayed centre,
+                # but must still contribute to the basin mean.
+                analysis = self.fixture.rectangle(0, 500, 600, 1000)
+                analysis, grid = self.grid(kind=kind, analysis=analysis)
+                original, crop = grid.source.read_bytes(), grid.path.read_bytes()
+                target = self.folder / (kind + '-edit.tif')
+                result = prepare_edited_clip(analysis, grid, {(0, 0): 40}, target)
+                self.assertAlmostEqual(result['mean_mm'], (40*250000+30*50000)/300000)
+                self.assertEqual(result['valid_area_m2'], 300000)
+                self.assertEqual(result['source_path'], str(grid.source))
+                again = read_edit_grid(target, grid.source, kind, grid.fingerprint)
+                restored = prepare_edited_clip(analysis, again, {(0, 0): 10},
+                                               self.folder / (kind + '-restored.tif'))
+                self.assertAlmostEqual(restored['mean_mm'], (10*250000+30*50000)/300000)
+                self.assertEqual(grid.source.read_bytes(), original)
+                self.assertEqual(grid.path.read_bytes(), crop)
+                dataset = gdal.Open(str(target))
+                self.assertEqual(dataset.GetGeoTransform(), grid.transform)
+                self.assertEqual(dataset.GetRasterBand(1).GetNoDataValue(), grid.nodata)
+                dataset = None
+
+    def test_scale_offset_and_mask_survive_edits_in_physical_mm(self):
+        analysis, grid = self.grid(((0, 1, -9999, 3),), scale=2, offset=10,
+                                   mask=[[255, 255, 255, 0]])
+        self.assertEqual(grid.valid.tolist(), [[True, True, False, False]])
+        target = self.folder / 'scaled.tif'
+        result = prepare_edited_clip(analysis, grid, {(0, 0): 20}, target)
+        self.assertEqual(result['mean_mm'], 16)
+        again = read_edit_grid(target, grid.source, 'po', grid.fingerprint)
+        self.assertEqual(again.physical(0, 0), 20)
+        np.testing.assert_array_equal(grid.valid, again.valid)
+
+    def test_invalid_values_and_nodata_never_create_a_file(self):
+        analysis, grid = self.grid(((10, -9999),))
+        for edits in ({(0, 0): -1}, {(0, 0): float('nan')}, {(0, 0): float('inf')},
+                      {(0, 1): 20}, {(2, 0): 20}, {}):
+            target = self.folder / 'invalid.tif'
+            with self.subTest(edits=edits), self.assertRaises(ValueError):
+                prepare_edited_clip(analysis, grid, edits, target)
+            self.assertFalse(target.exists())
+
+    def test_existing_destination_or_source_is_never_overwritten(self):
+        analysis, grid = self.grid()
+        for target in (grid.source, grid.path):
+            before = target.read_bytes()
+            with self.assertRaises(ValueError):
+                prepare_edited_clip(analysis, grid, {(0, 0): 40}, target)
+            self.assertEqual(target.read_bytes(), before)
+
+    def test_destination_created_during_recalculation_is_not_overwritten(self):
+        analysis, grid = self.grid()
+        target = self.folder / 'occupied.tif'
+        def progress(percent):
+            if not target.exists():
+                target.write_bytes(b'other operation owns this destination')
+        with self.assertRaises(FileExistsError):
+            prepare_edited_clip(analysis, grid, {(0, 0): 40}, target, progress=progress)
+        self.assertEqual(target.read_bytes(), b'other operation owns this destination')
+        self.assertFalse(list(self.folder.glob('.hc-edit-*')))
+
+    def test_cancel_after_statistics_leaves_originals_and_no_partial_file(self):
+        analysis, grid = self.grid()
+        cancelled = [False]
+        def progress(percent):
+            cancelled[0] = percent >= 100
+        target = self.folder / 'cancelled.tif'
+        with self.assertRaises(InterruptedError):
+            prepare_edited_clip(analysis, grid, {(0, 0): 40}, target,
+                                cancelled=lambda: cancelled[0], progress=progress)
+        self.assertFalse(target.exists())
+        self.assertFalse(list(self.folder.glob('.hc-edit-*')))
+
+    def test_reopening_rejects_changed_official_source(self):
+        analysis, grid = self.grid()
+        target = self.folder / 'edited.tif'
+        prepare_edited_clip(analysis, grid, {(0, 0): 40}, target)
+        stat = grid.source.stat()
+        os.utime(grid.source, ns=(stat.st_atime_ns, stat.st_mtime_ns+10000000))
+        with self.assertRaisesRegex(ValueError, 'fuente original ha cambiado'):
+            inspect_edited_clip(target, 'po', str(grid.source), grid.fingerprint)
+
+    def test_mismatched_basin_and_tampered_crop_are_rejected(self):
+        analysis, grid = self.grid()
+        different = self.fixture.rectangle(0, 500, 500, 1000)
+        with self.assertRaisesRegex(ValueError, 'cuenca'):
+            prepare_edited_clip(different, grid, {(0, 0): 40}, self.folder/'bad.tif')
+        ds = gdal.Open(str(grid.path), gdal.GA_Update)
+        ds.GetRasterBand(1).WriteArray(np.array([[99., 30.]]))
+        ds = None
+        with self.assertRaisesRegex(ValueError, 'no coinciden'):
+            read_edit_grid(grid.path, grid.source, 'po', grid.fingerprint)
+
+    def test_edit_clears_stale_cached_raster_statistics(self):
+        analysis, grid = self.grid()
+        ds = gdal.Open(str(grid.path), gdal.GA_Update)
+        ds.GetRasterBand(1).ComputeStatistics(False)
+        ds = None
+        grid = read_edit_grid(grid.path, grid.source, 'po', grid.fingerprint)
+        target = self.folder/'statistics.tif'
+        prepare_edited_clip(analysis, grid, {(0, 0): 100}, target)
+        ds = gdal.Open(str(target))
+        self.assertIsNone(ds.GetRasterBand(1).GetMetadataItem('STATISTICS_MAXIMUM'))
+        self.assertEqual(ds.GetRasterBand(1).ComputeStatistics(False)[1], 100)
+        ds = None
+
+    def test_qt_model_accepts_decimal_comma_and_protects_invalid_cells(self):
+        _, grid = self.grid(((10, -9999),))
+        model = CropEditModel(grid)
+        self.assertTrue(model.setData(model.index(0, 0), '12,5'))
+        self.assertEqual(model.edits, {(0, 0): 12.5})
+        self.assertFalse(model.setData(model.index(0, 1), '20'))
+        self.assertFalse(model.flags(model.index(0, 1)) & Qt.ItemIsEditable)
+        for value in ('nan', 'inf', '-2', 'abc'):
+            self.assertFalse(model.setData(model.index(0, 0), value))
+        self.assertTrue(model.setData(model.index(0, 0), '10'))
+        self.assertEqual(model.edits, {})
+
+
+if __name__ == '__main__':
+    unittest.main()
