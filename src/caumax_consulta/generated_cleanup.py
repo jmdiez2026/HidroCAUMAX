@@ -321,8 +321,7 @@ def deletion_plan(project=None, roots=None):
         disk = path is not None and _plain_file(path)
         generated = disk and str(path.resolve()) not in source_protection and (
             str(path.resolve()) in files or _generated_raster(path))
-        if (_owned(layer) or generated
-                or layer.customProperty('HidroCAUMAX/hydrology_clipped') in ('po', 'pd')):
+        if _owned(layer) or generated or layer.customProperty('HidroCAUMAX/hydrology_edited', False):
             layers[layer.id()] = layer.name()
             if generated:
                 for file in _family(path):

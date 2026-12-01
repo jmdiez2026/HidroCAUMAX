@@ -275,8 +275,10 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
     if not layer.isValid():
         raise ValueError('QGIS no puede abrir el ráster recortado.')
     dataset = gdal.Open(str(path), gdal.GA_ReadOnly)
-    if dataset is not None and dataset.GetMetadataItem('HIDROCAUMAX_EDITED') == '1':
+    edited = dataset is not None and dataset.GetMetadataItem('HIDROCAUMAX_EDITED') == '1'
+    if edited:
         layer.setName(name + ' · Editado')
+        layer.setCustomProperty('HidroCAUMAX/hydrology_edited', True)
     dataset = None
     if kind == 'po':
         from .po_style import apply_po_style
@@ -298,6 +300,8 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
                      existing.customProperty('HidroCAUMAX/return_period') == int(period))):
             existing_node = project.layerTreeRoot().findLayer(existing.id())
             if existing_node is not None:
+                if edited:
+                    existing.setCustomProperty('HidroCAUMAX/hydrology_edited', True)
                 if existing_node.parent() != root:
                     old_parent = existing_node.parent()
                     moved = existing_node.clone()
