@@ -1,4 +1,4 @@
-"""Genera el manual integral de HidroCAUMAX v1.0.41.
+"""Genera el manual integral de HidroCAUMAX v1.0.42.
 
 El PDF, el manifest pages.json y las imágenes page-NN.png proceden de una
 misma generación; el manual_dialog.py de HidroCAUMAX verifica su SHA256.
@@ -46,7 +46,7 @@ CHAPTERS = [
    ('Objetivo', 'HidroCAUMAX amplía el complemento oficial <b>CAUMAX 3.0</b> en QGIS. Permite consultar los caudales máximos de SNCZI, trabajar con el Método Racional (IC-5.2), delimitar y caracterizar cuencas, visualizar información hidrológica y producir cartografía y documentos exportables.'),
    ('Dos procesos hidrológicos', 'La <b>consulta de capas de caudales máximos</b> utiliza la cartografía oficial de caudales y sus periodos de retorno. El <b>Método Racional</b> determina el caudal de cálculo a partir de las variables del emplazamiento. Los resultados guardados en JSON identifican su método de origen; no deben interpretarse como equivalentes.'),
    ('Principio de integridad', 'La aplicación distingue <b>datos originales</b> (CAUMAX y servicios cartográficos), <b>productos calculados</b> (MDT, direcciones D8, drenaje y cuenca) y <b>exportaciones</b> (JSON, TIFF, SHP o PDF). Los resultados se guardan en C:\\HidroCAUMAX, fuera de la carpeta de instalación del complemento.'),
-   ('Edición', 'Manual revisado el 01/12/2026 para el código 1.0.41. La apertura inteligente de proyectos recupera JSON SNCZI e IC-5.2 en sus ventanas originales. Los cálculos históricos se recuperan como instantáneas verificadas; para volver a calcular se necesitan las fuentes de datos originales.'),
+   ('Edición', 'Manual revisado el 01/12/2026 para el código 1.0.42. La apertura inteligente de proyectos recupera JSON SNCZI e IC-5.2 en sus ventanas originales. Los cálculos históricos se recuperan como instantáneas verificadas; para volver a calcular se necesitan las fuentes de datos originales.'),
  ]),
  ('Instalación y barra de herramientas', [
    ('Requisitos', 'Se requiere QGIS 3 compatible y el complemento <b>CAUMAX 3.0</b> activado. El paquete de HidroCAUMAX incluye herramientas para el cálculo D8 y la exportación de resultados. La instalación puede realizarse con ZIP o instalador Windows de la publicación verificada.'),
@@ -89,11 +89,11 @@ CHAPTERS = [
  ('Método Racional IC-5.2: funcionamiento', [
    ('Preparar las entradas', 'Selecciona el punto de cierre, coordenadas en el sistema nativo del método y el periodo de retorno. En <b>Configurar capas de cálculo</b> puedes elegir MDT, direcciones de flujo, P₀, precipitación, factor de torrencialidad y cuenca mínima; la pareja MDT/D8 debe ser compatible en CRS, tamaño de celda y origen de malla.'),
    ('Dos cálculos', 'El <b>Calcular</b> original de CAUMAX obtiene el resultado individual. <b>Calcular Q vs. T</b>, incorporado por HidroCAUMAX, utiliza las variables del método y abre la tabla y gráfica de frecuencia. No deben confundirse los resultados provisionales con un cálculo final validado.'),
-   ('Seis botones GEA', None),
-   ('Presentación', 'Dos filas de tres botones, con iconos elegidos: Calcular Q vs. T (modelo 2), IC-5.2 Análisis Cuenca (modelo 3), Mejorar resolución MDT (modelo 1), Guardar Cierre (modelo 3), Guardar Divisoria (modelo 2) y Guardar IC-5.2 (modelo 2). El control <b>Limpiar capas</b> es independiente.'),
+   ('Barra GEA', None),
+   ('Presentación', 'El logotipo GEA está a la izquierda de la fila superior. <b>Limpiar capas</b> aparece separado a la derecha de las acciones de guardado.'),
  ], [
-   ('Fila superior','Calcular Q vs. T | IC-5.2 Análisis Cuenca | Mejorar resolución MDT'),
-   ('Fila inferior','Guardar Cierre | Guardar Divisoria | Guardar IC-5.2'),
+   ('Fila superior','Guardar Cierre | Guardar Divisoria | Guardar IC-5.2 | Limpiar capas'),
+   ('Fila inferior','Calcular Q vs. T | IC-5.2 Análisis Cuenca | Mejorar resolución MDT'),
  ]),
  ('Tabla Q-T e interpolación', [
    ('Tabla de caudales', 'La tabla Q(T) reúne los periodos 2, 5, 10, 25, 100 y 500 años y el introducido por el usuario, evitando periodos duplicados. Los caudales se presentan en m³/s, con coma decimal y redondeo de visualización que no afecta al cálculo interno.'),
@@ -105,7 +105,9 @@ CHAPTERS = [
  ('Delineación y análisis de cuenca', [
    ('Cuenca original y mejorada', 'La consulta presenta la divisoria, el curso principal y los parámetros hidrológicos disponibles. Las variantes de resolución deben conservar la procedencia de su malla. La selección de la cuenca activa determina qué geometría se usa en los índices e informes.'),
    ('Geometría y suavizado', 'Los controles <b>Contorno</b>, <b>Suavizada</b> y <b>Grado</b> permiten visualizar la divisoria calculada y su suavizado sin sustituir el cálculo original. Guarda los resultados solo después de comprobar el cierre y el trazado.'),
-   ('Controles de selección', 'En IC-5.2, <b>Malla de celdas</b> comparte fila con <b>Nueva selección</b>, <b>Ajuste Punto de Cierre</b> y <b>Borrar Delineado</b>. Nueva selección activa el selector de punto nativo de CAUMAX. En IC-5.2, el clic actualiza las coordenadas: después hay que recalcular las variables intermedias y abrir <b>IC-5.2 Análisis Cuenca</b>; el caudal se calcula con la acción nativa correspondiente. En SNCZI se mantiene la nueva consulta automática de caudal y cuenca.'),
+   ('Controles de selección', 'En IC-5.2, <b>Ver malla</b> muestra la cuadrícula. <b>Nueva selección</b> actualiza las coordenadas en CAUMAX. Después, calcula las variables intermedias y abre <b>IC-5.2 Análisis Cuenca</b>. Puedes redimensionar la ventana.'),
+   ('Ajuste de cierre a 25 m', 'En <b>Ajuste Punto de Cierre</b>, el ajuste al cauce D8 y la aceptación de una cuenca diferente aparecen marcados. Con <b>Elegir en el mapa</b> puedes arrastrar la cruz azul. El ajuste propone una celda conectada al cauce de referencia. Para elegir deliberadamente otra cuenca, desactiva el ajuste automático. Pulsa <b>Aplicar cierre</b> para recalcular.'),
+   ('Cobertura y curso principal', 'Desde el cierre confirmado, el algoritmo D8 sigue el drenaje aguas arriba. Si la divisoria toca el límite del MDT, se comprueba una cobertura mayor antes de aceptar el resultado.'),
    ('Morfología', 'Se incluyen las 19 filas de parámetros morfológicos con sus unidades y comentarios interpretativos automáticos. Los criterios proceden de la documentación hidrológica del proyecto. Los valores no disponibles se indican explícitamente; no se crean categorías donde no hay criterios definidos.'),
    ('Red principal SNCZI', 'Para el análisis asociado a la consulta de caudales máximos y las herramientas D8 se distingue la cuenca apoyada en la <b>red violeta &gt; 50 km²</b> de la red negra &lt; 50 km², preservando los respectivos cálculos.'),
  ]),
@@ -120,6 +122,7 @@ CHAPTERS = [
    ('Resoluciones', 'La referencia original es de <b>500 × 500 m</b>. Las alternativas incluyen <b>25 × 25 m</b> y <b>5 × 5 m</b> cuando exista cobertura de datos suficiente. Una malla de 5 m representa 25 veces más celdas que una de 25 m para la misma superficie.'),
    ('Proceso', 'Se obtiene el MDT, la dirección de flujo compatible y una red de drenaje. Se verifica la correspondencia de extensión, sistema de coordenadas, origen de celda y resolución. El punto de cierre puede ajustarse sin introducir un desplazamiento artificial oculto.'),
    ('Reglas Esri-D8', 'Las direcciones deben tener códigos <b>E=1, SE=2, S=4, SW=8, W=16, NW=32, N=64, NE=128</b>. No se deben alimentar los cálculos CAUMAX directamente con un código interno TauDEM incompatible.'),
+   ('Aplicar a CAUMAX', 'En el Método Racional, <b>Aplicar MDT y D8 a CAUMAX</b> configura las fuentes verificadas de 25 o 5 m. Después, ejecuta las variables intermedias y el cálculo de caudal desde la ventana de CAUMAX.'),
    ('En consultas de caudales máximos', 'La acción D8 adicional se sitúa <b>debajo de Resolución MDT y antes de Suavizado divisoria</b>. Debe basarse en la cuenca de la red violeta &gt; 50 km², manteniendo independiente el tratamiento de la red negra &lt; 50 km².'),
    ('Capas y limpieza', 'Los resultados se agrupan en <b>HidroCAUMAX · Drenaje Esri-D8</b>. Deben evitarse grupos y divisorias duplicados al alternar 25 m y 5 m. Cancelar detiene la tarea; no deben aparecer productos tardíos después de cancelar.'),
  ]),
@@ -128,7 +131,8 @@ CHAPTERS = [
    ('Nombre de P₀', '<b>IC-5.2 Método Racional_Umbral Po_X347325_Y4682200.tif</b>. Los números X/Y deben sustituirse automáticamente por las coordenadas del cierre real, expresadas en metros.'),
    ('Precipitación Pd-T', 'El recorte del ráster de precipitación de duración diaria <b>Pd-T CEDEX</b> utiliza el periodo y archivo oficial seleccionados. Se propone la carpeta <b>C:\\HidroCAUMAX\\PdRecortes</b>.'),
    ('Nombre Pd-T', '<b>IC-5.2 Método Racional_Pd-T_X347325_Y4682200IC.tif</b>. El sufijo literal <b>IC</b> aparece antes de la extensión y debe conservarse. Las coordenadas X/Y varían para cada cierre.'),
-   ('Georreferenciación y simbología', 'Los recortes se exportan como GeoTIFF georreferenciado. La rampa de color y los controles de visualización permanecen editables después del guardado; las rutas del ráster temporal visible y del archivo exportado no se confunden.'),
+   ('GeoTIFF y capas', 'Los recortes georreferenciados se cargan fuera del grupo <b>CAUMAX_CAPAS</b>. Puedes exportarlos y personalizar su rampa de color.'),
+   ('Edición de valores', 'Pulsa <b>Editar ráster</b> para modificar celdas válidas del recorte. <b>Guardar copia y recalcular</b> crea un GeoTIFF separado y actualiza los estadísticos de la cuenca. Los datos oficiales quedan protegidos.'),
    ('Gráficos de precipitación', 'Los gráficos Pd frente a T utilizan el intervalo fijo <b>T = 2 a 500 años</b>. La precipitación media se presenta con <b>dos decimales y coma decimal</b>. Su altura se ha reducido al <b>90 %</b> de la anterior, manteniendo los datos y el intervalo representado.'),
  ]),
  ('Guardar cierres, divisorias y aplicaciones', [
@@ -161,7 +165,7 @@ CHAPTERS = [
  ]),
  ('Rampas de P₀ y Pd-T', [
    ('Interpretación', 'Todas las rampas recorren valores de menor a mayor, de izquierda a derecha, en <b>milímetros</b>. Un P₀ bajo representa un menor umbral para iniciar escorrentía. Los colores no constituyen categorías de peligrosidad. P₀ utiliza contraste entre los percentiles 2 y 98, conservando los extremos reales; Pd-T utiliza una escala continua entre el mínimo y el máximo reales.'),
-   ('Controles de representación', '<b>Rampa P₀</b> y <b>Rampa Pd</b> ofrecen catálogos independientes de siete opciones y gradaciones de 129 tonos. La opacidad inicial es del <b>84 % para P₀</b> y del <b>90 % para Pd-T</b>; al cambiar de rampa se conserva el ajuste posterior del usuario. La simbología se utiliza también en los informes, sin modificar los píxeles, el NoData ni las estadísticas de los rásteres.'),
+   ('Controles de representación', '<b>Rampa P₀</b> y <b>Rampa Pd</b> ofrecen siete opciones de 129 tonos cada una. La opacidad inicial es del <b>84 % para P₀</b> y del <b>90 % para Pd-T</b>. Elige <b>Escala fija</b> para usar los mismos límites en el mapa y el informe. <b>Escala automática</b> recupera los límites calculados del recorte.'),
  ]),
 ]
 
@@ -239,10 +243,10 @@ TITLE_NAMES = ['Portada'] + [name for name,_,*rest in CHAPTERS]
 story=[]
 story.extend([Spacer(1,82),para('HidroCAUMAX v.1.0','title'),
     para('Manual integral de usuario','h1'),Spacer(1,18),
-    para('Revisión 1.0.41 · 1 de diciembre de 2026','h2'),
+    para('Revisión 1.0.42 · 1 de diciembre de 2026','h2'),
     para('Consulta de caudales máximos SNCZI, Método Racional IC-5.2, mejora de resolución MDT, análisis de cuencas, representación cartográfica, exportaciones y gestión de proyectos.'),
     Spacer(1,36),
-    para('El manual acompaña a HidroCAUMAX 1.0.41. Para ejecutar nuevos cálculos en el diálogo nativo se necesitan CAUMAX 3.0 y sus capas configuradas.','small'),
+    para('El manual acompaña a HidroCAUMAX 1.0.42. Para ejecutar nuevos cálculos en el diálogo nativo se necesitan CAUMAX 3.0 y sus capas configuradas.','small'),
     para('Capítulos','h2')])
 for i,t in enumerate(TITLE_NAMES[1:],1):
     story.append(para(f'{i:02d}. {escape(t)}','small'))
@@ -265,13 +269,13 @@ def footer(canvas,doc):
     canvas.line(48,807,547,807)
     canvas.setFillColor(NAVY); canvas.setFont('HCM',7.9)
     canvas.drawString(48,817,'HidroCAUMAX v.1.0  |  Manual integral de usuario')
-    canvas.drawString(48,29,'Revisión 1.0.41 · 01/12/2026')
+    canvas.drawString(48,29,'Revisión 1.0.42 · 01/12/2026')
     canvas.drawRightString(547,29,f'Página {doc.page}')
     canvas.restoreState()
 
 PDF = OUT/'Manual_HidroCAUMAX_v1.0.pdf'
 SimpleDocTemplate(str(PDF),pagesize=A4,leftMargin=50,rightMargin=50,topMargin=55,bottomMargin=50,
-    title='HidroCAUMAX v.1.0 | Manual integral de usuario | 1.0.41',
+    title='HidroCAUMAX v.1.0 | Manual integral de usuario | 1.0.42',
     author='HidroCAUMAX',invariant=1).build(story,onFirstPage=footer,onLaterPages=footer)
 rendered=pypdfium2.PdfDocument(str(PDF))
 expected=len(TITLE_NAMES)
@@ -283,5 +287,5 @@ for stale in OUT.glob('page-*.png'):
 for i in range(len(rendered)):
     rendered[i].render(scale=1.5).to_pil().save(OUT/f'page-{i+1:02d}.png',optimize=True)
 manifest={'titles':TITLE_NAMES,'pdf_sha256':hashlib.sha256(PDF.read_bytes()).hexdigest()}
-(OUT/'pages.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+(OUT/'pages.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n',encoding='utf-8',newline='\n')
 print(f'Manual creado: {PDF} / {len(rendered)} páginas / {PDF.stat().st_size} bytes / hash {manifest["pdf_sha256"]}')
