@@ -257,7 +257,7 @@ class ResolutionController(QObject):
     on_status(text), on_error(text). No callback is called during construction.
     ``active_key`` identifies the applied variant; ``requested_key`` identifies
     a pending selection. Store GUI smoothing state in variants[key] before
-    switching; cached variants are returned without terrain recomputation.
+    switching. Verified cached variants can be returned directly.
     """
     def __init__(self,base_analysis,base_query,on_options=None,on_result=None,
                  on_status=None,on_error=None,parent=None):
@@ -417,20 +417,23 @@ class ResolutionController(QObject):
             self.variants.pop(key, None)
             self._automatic_references.pop(key, None)
             self._verified_cache_sources.discard(key)
-        if key in self.variants and not self._needs_reference_rebuild(key):
+        variant=self.variants.get(key)
+        reference_override=bool(variant and self._rational_25m_refinement(key)
+                                and self._is_reference_override(variant['analysis']))
+        recheck=reference_override or self._needs_reference_rebuild(key)
+        if variant is not None and not recheck:
             self.cancel()
             self.active_key=key
-            variant=self.variants[key]
             self._on_result(key,variant['analysis'],variant['query'])
             return True
-        if (key in self.variants and self._needs_reference_rebuild(key)
-                and key not in self._option_objects and self._cached_sources_available(key)):
+        if (variant is not None and recheck and self._cached_sources_available(key)
+                and (reference_override or key not in self._option_objects)):
             self.cancel()
             self.requested_key=key
             self._start_cached_refinement(key,'select')
             return True
         if option is None or not option['available'] or key not in self._option_objects:
-            if key in self.variants and self._needs_reference_rebuild(key):
+            if variant is not None and recheck:
                 message=('Los resultados guardados necesitan comprobarse con la cuenca de referencia. '
                          'Sus rásteres no están disponibles; consulta las resoluciones para recalcularlos. '
                          'No se valida automáticamente la divisoria guardada.')
@@ -462,7 +465,7 @@ class ResolutionController(QObject):
                     reference_geometry_wkb_hex=bytes(geometry).hex(),
                     reference_crs_wkt=str(reference.crs_wkt),
                     verify_reference_overlap=True)
-                if key == '25' and getattr(self.base_query, 'source_kind', None) == 'rational':
+                if self._rational_25m_refinement(key):
                     context['default_allow_reference_mismatch'] = True
                     if getattr(reference, 'main_course_wkb', None):
                         context.update(enable_reference_course_snap=True,
@@ -485,7 +488,7 @@ class ResolutionController(QObject):
             metadata=deepcopy(variant.get('metadata') or {}),
             reason='Elige el centro de cierre para esta resolución. Se recalculará toda la cuenca.'))
 
-    def select_outlet(self,context,x,y):
+    def select_outlet(self,context,x,y,*,confirm_different=None):
         """Apply an explicitly reviewed cell without changing the CAUMAX query."""
         if self._disposed:return False
         context=self._manual_reference_context(deepcopy(context))
@@ -549,6 +552,7 @@ class ResolutionController(QObject):
                     raise
         self._on_status('Preparando la cuenca desde el cierre elegido…')
         self._start('CAUMAX: cierre elegido por el usuario',operation,'select',key)
+        self._task.confirm_different=confirm_different
         return True
 
     def _start_build(self,key,kind):
@@ -594,8 +598,21 @@ class ResolutionController(QObject):
         return hashlib.sha256(raw).hexdigest()
 
     def needs_reference_check(self,key):
-        """Whether an explicit selection must verify a saved automatic variant."""
-        return self._needs_reference_rebuild(str(key))
+        """Whether selecting this resolution needs a comparison with the reference."""
+        key=str(key)
+        variant=self.variants.get(key)
+        return self._needs_reference_rebuild(key) or bool(
+            variant and self._rational_25m_refinement(key)
+            and self._is_reference_override(variant['analysis']))
+
+    def _rational_25m_refinement(self,key):
+        return (key=='25' and float(self._base_key)>25
+                and getattr(self.base_query,'source_kind',None)=='rational')
+
+    @staticmethod
+    def _is_reference_override(analysis):
+        snap=(analysis.diagnostics or {}).get('outlet_snap') or {}
+        return snap.get('reference_mismatch_override') is True
 
     def _needs_reference_rebuild(self,key):
         variant=self.variants.get(key)
@@ -716,6 +733,17 @@ class ResolutionController(QObject):
         key=task.key
         if success:
             data=task.payload
+            confirm=getattr(task,'confirm_different',None)
+            if (confirm is not None and self._rational_25m_refinement(key)
+                    and self._is_reference_override(data['analysis'])):
+                accepted=confirm(data['analysis'])
+                if self._disposed or task.generation!=self._generation:
+                    return
+                if not accepted:
+                    self.requested_key=None
+                    self._on_error('Se conserva la cuenca anterior. Puedes elegir otro cierre '
+                                   'o activar el ajuste automático al cauce.')
+                    return
             self.outlet_selection_context=None
             query=replace(self.base_query,directions_path=data['directions_path'],dem_path=data['dem_path'])
             self.variants[key]={'analysis':data['analysis'],'query':query,

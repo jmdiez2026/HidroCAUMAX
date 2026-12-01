@@ -8,7 +8,7 @@ import tempfile
 import time
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
 import numpy as np
@@ -315,6 +315,66 @@ class ResolutionControllerTests(unittest.TestCase):
         self.assertIs(ready[0]['25']['analysis'],result)
         self.assertEqual([entry[0] for entry in self.downloads],[5])
         self.assertEqual(manual.call_count,1)
+
+    def test_rational_25m_alternate_basin_requires_confirmation_before_publication(self):
+        controller = self.controller(replace(self.query, source_kind='rational'))
+        self.discover(controller)
+        context = dict(resolution_key='25', allow_reference_mismatch=True)
+        ordinary = sample(25)
+        alternate = replace(ordinary, diagnostics=dict(
+            ordinary.diagnostics, outlet_snap={'reference_mismatch_override': True}))
+        proposed = dict(analysis=alternate, directions_path='/fine/d8.tif',
+                        dem_path='/fine/dem.tif', metadata={'manual_outlet_selected': True})
+        confirm = Mock(return_value=False)
+        with patch.object(rc, '_manual_analysis', return_value=proposed):
+            controller.select_outlet(context, 237.5, 212.5, confirm_different=confirm)
+            self.wait(lambda: bool(self.errors))
+            confirm.assert_called_once_with(alternate)
+            self.assertEqual(controller.active_key, '500')
+            self.assertIsNone(controller.requested_key)
+            self.assertNotIn('25', controller.variants)
+            self.assertEqual(self.results, [])
+
+            confirm.reset_mock()
+            confirm.return_value = True
+            controller.select_outlet(context, 237.5, 212.5, confirm_different=confirm)
+            self.wait(lambda: len(self.results) == 1)
+            confirm.assert_called_once_with(alternate)
+            self.assertIs(controller.variants['25']['analysis'], alternate)
+
+        confirm.reset_mock()
+        with patch.object(rc, '_manual_analysis', return_value=dict(proposed, analysis=ordinary)):
+            controller.select_outlet(context, 237.5, 212.5, confirm_different=confirm)
+            self.wait(lambda: len(self.results) == 2)
+        self.assertIs(controller.variants['25']['analysis'], ordinary)
+        confirm.assert_not_called()
+
+    def test_rational_25m_reselection_checks_an_alternate_basin_on_the_cached_pair(self):
+        controller = self.controller(replace(self.query, source_kind='rational'))
+        self.discover(controller)
+        controller.select('25')
+        self.wait(lambda: len(self.results) == 1)
+        variant = controller.variants['25']
+        adjusted = replace(variant['analysis'], diagnostics=dict(
+            variant['analysis'].diagnostics, outlet_snap={'reference_mismatch_override': True}))
+        variant.update(analysis=adjusted, metadata={'manual_outlet_selected': True})
+        directions = Path(variant['query'].directions_path)
+        directions.parent.mkdir(parents=True, exist_ok=True)
+        directions.touch()
+        self.assertTrue(controller.needs_reference_check('25'))
+
+        controller.select('500')
+        downloads = list(self.downloads)
+        self.assertTrue(controller.select('25'))
+        self.assertEqual(controller.active_key, '500')
+        self.assertIs(controller.variants['25']['analysis'], adjusted)
+        self.wait(lambda: len(self.results) == 3)
+        self.assertEqual(controller.active_key, '25')
+        self.assertIsNot(controller.variants['25']['analysis'], adjusted)
+        self.assertEqual(self.downloads, downloads)
+        self.assertTrue(controller.variants['25']['metadata']['saved_variant_reference_rechecked'])
+        self.assertFalse(controller.needs_reference_check('25'))
+        self.assertFalse(self.errors)
 
     def test_bad_fine_manual_d8_rebuilds_expanded_dem_before_publication(self):
         from caumax_consulta.manual_outlet import ManualOutletConsistencyError

@@ -1,3 +1,8 @@
+# Cambios en preparación
+
+- El Método Racional utiliza «Generar capas D8» y la configuración manual de los TIFF antes del cálculo en CAUMAX. Se retira el botón de aplicación directa.
+- «Ver malla», «Nueva selección», «Ajuste Punto de Cierre» y «Borrar Delineado» comparten una fila. El recuadro conserva las coordenadas del cierre y los datos de la consulta.
+
 # HidroCAUMAX 1.0.42 (01/12/2026)
 
 - Método Racional, 25 m: ajuste al cauce D8 y arrastre de la cruz azul. La propuesta se confirma con «Aplicar cierre». Si la divisoria toca el límite del MDT, se verifica una extensión mayor antes de aceptar el resultado.

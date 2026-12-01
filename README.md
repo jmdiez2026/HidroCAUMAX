@@ -1,5 +1,9 @@
 # HidroCAUMAX
 
+## Cambios en preparación
+
+- En el Método Racional, **Mejorar resolución MDT** abre el panel para **Generar capas D8**. Configura el MDT y las direcciones Esri-D8 exportadas en **Configurar capas de cálculo**. Desde CAUMAX, ejecuta **Calcular variables intermedias** y después **Calcular**.
+
 ## HidroCAUMAX 1.0.42
 
 - En el Método Racional de 25 m, el ajuste al cauce D8 propone un cierre compatible con la cuenca de referencia. Se puede arrastrar la cruz azul y confirmar la propuesta en **Aplicar cierre**.

@@ -125,8 +125,6 @@ class BasinDialog(QDialog):
         self._delineation_cleared = False
         self._new_selection_handler = None
         self._new_selection_pending = None
-        self._apply_caumax_sources_handler = None
-        self._applying_caumax_sources = False
         self._surface_task = None
         self._surface_generation = 0
         self._surface_pending = False
@@ -412,15 +410,6 @@ class BasinDialog(QDialog):
             'en esta sesión; conserva los cálculos y las capas del usuario.')
         self.clear_delineation_button.setEnabled(False)
         self.clear_delineation_button.clicked.connect(self._clear_delineation)
-        self.apply_caumax_sources_button = None
-        if is_rational_query(query):
-            self.apply_caumax_sources_button = QPushButton('Aplicar MDT y D8 a CAUMAX', resolution_group)
-            self.apply_caumax_sources_button.setObjectName('HidroCAUMAXAplicarMdtD8')
-            self.apply_caumax_sources_button.setToolTip(
-                'Usa el MDT y el D8 ESRI activos de 25 o 5 m en el Método Racional de CAUMAX. '
-                'Después puedes calcular las variables intermedias en su ventana.')
-            self.apply_caumax_sources_button.setEnabled(False)
-            self.apply_caumax_sources_button.clicked.connect(self._apply_caumax_sources)
         # The maximum-flow query displays D8 beside the other three actions.
         # The rational-method context retains its independent controls.
         self.d8_open_button = None
@@ -439,18 +428,6 @@ class BasinDialog(QDialog):
         if self.d8_open_button is not None:
             styles.append((self.d8_open_button, 'mejorar_resolucion_mdt_modelo1.svg'))
         self._resolution_action_buttons = tuple(button for button, _ in styles)
-        if self.apply_caumax_sources_button is not None:
-            button = self.apply_caumax_sources_button
-            self._resolution_action_buttons += (button,)
-            button.setStyleSheet('QPushButton { background-color: #D8F2E0; '
-                'border: 1px solid #639273; border-radius: 3px; '
-                'color: #19462B; padding: 2px 6px; min-height: 0px; }'
-                'QPushButton:hover { background-color: #C4E9D1; }'
-                'QPushButton:pressed { background-color: #A9DBBB; }'
-                'QPushButton:disabled { background-color: #EFF5F1; '
-                'color: #71897B; border-color: #BBCEC2; }')
-            button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
-            button.ensurePolished()
         for button, icon_name in styles:
             button.setStyleSheet('QPushButton { background-color: #D9F0FF; '
                 'border: 1px solid #7EB4D0; border-radius: 3px; '
@@ -470,11 +447,14 @@ class BasinDialog(QDialog):
             button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
             button.ensurePolished()
         self._resolution_actions_layout = resolution_actions
-        self._resolution_action_positions = 'row'
-        resolution_actions.addWidget(self.cell_grid_check, 0, 0, 1, 4, Qt.AlignLeft)
-        for index, button in enumerate(self._resolution_action_buttons):
-            resolution_actions.addWidget(button, 1, index)
-            resolution_actions.setColumnStretch(index, 0)
+        if self.d8_open_button is None:
+            resolution_actions.addWidget(self.cell_grid_check, 0, 0, Qt.AlignLeft | Qt.AlignVCenter)
+            for column, button in enumerate(self._resolution_action_buttons, start=1):
+                resolution_actions.addWidget(button, 0, column)
+        else:
+            resolution_actions.addWidget(self.cell_grid_check, 0, 0, 1, 4, Qt.AlignLeft)
+            for column, button in enumerate(self._resolution_action_buttons):
+                resolution_actions.addWidget(button, 1, column)
         resolution_actions.setColumnStretch(4, 1)
         resolution_layout.addLayout(resolution_actions)
         self.resolution_checkboxes = {}
@@ -708,9 +688,9 @@ class BasinDialog(QDialog):
         fit_morphology_rows(self.table)
 
     def _fit_resolution_actions(self):
-        """Keep the actions readable, including the native source control."""
+        """Keep the actions readable across the width of the window."""
         buttons = self._resolution_action_buttons
-        if self.apply_caumax_sources_button is not None:
+        if self.d8_open_button is None:
             margins = (self.body_scroll.widget().layout().contentsMargins(),
                        self.resolution_group.contentsMargins(),
                        self.resolution_group.layout().contentsMargins(),
@@ -724,22 +704,12 @@ class BasinDialog(QDialog):
                 font.setPointSizeF(points)
                 for button in buttons:
                     button.setFont(font)
-                required = (sum(button.sizeHint().width() for button in buttons)
-                            + self._resolution_actions_layout.horizontalSpacing() * 3)
+                required = (self.cell_grid_check.sizeHint().width()
+                            + sum(button.sizeHint().width() for button in buttons)
+                            + self._resolution_actions_layout.horizontalSpacing() * len(buttons))
                 if required <= available or points <= minimum:
                     break
                 points = max(minimum, points - .25)
-            positions = 'row' if required <= available else 'pairs'
-            if positions != self._resolution_action_positions:
-                layout = self._resolution_actions_layout
-                for button in buttons:
-                    layout.removeWidget(button)
-                for index, button in enumerate(buttons):
-                    if positions == 'row':
-                        layout.addWidget(button, 1, index)
-                    else:
-                        layout.addWidget(button, 1 + index // 2, 2 * (index % 2), 1, 2)
-                self._resolution_action_positions = positions
         for button in buttons:
             button.setMinimumWidth(0)
             button.setMaximumWidth(16777215)
@@ -751,61 +721,6 @@ class BasinDialog(QDialog):
         self._new_selection_handler = handler
         self._new_selection_pending = pending
         self.new_selection_button.setEnabled(callable(handler) and not self._disposed)
-
-    def set_apply_caumax_sources_handler(self, handler):
-        """The native host applies the active verified MDT and D8 settings."""
-        self._apply_caumax_sources_handler = handler
-        self._refresh_apply_caumax_sources()
-
-    def _can_apply_caumax_sources(self):
-        analysis, controller = self.analysis, self._resolution_controller
-        key = self._active_resolution_key
-        if (not is_rational_query(self.query) or not callable(self._apply_caumax_sources_handler)
-                or self._disposed or self._delineation_cleared or self._applying_caumax_sources
-                or analysis is None or controller is None or key not in ('25', '5')
-                or self._task is not None or not self._surface_valid
-                or self._resolution_pending or self._resolution_discovering or self._resolution_loading
-                or self._saving_project or self._outlet_apply_pending or self._outlet_selector is not None
-                or self._po_clip_task is not None or self._pd_clip_task is not None
-                or self._basin_hydrology_busy() or self._drainage_timer.isActive()
-                or (self._drainage_controller and self._drainage_controller.busy)
-                or controller.busy):
-            return False
-        try:
-            variant = controller.variants.get(key) or {}
-            return (controller.active_key == key and variant.get('query') is self.query
-                    and not controller.needs_reference_check(key)
-                    and analysis.cell_width == analysis.cell_height == float(key)
-                    and Path(self.query.dem_path).is_file() and Path(self.query.directions_path).is_file())
-        except (AttributeError, OSError, TypeError, ValueError):
-            return False
-
-    def _refresh_apply_caumax_sources(self):
-        if self.apply_caumax_sources_button is not None:
-            self.apply_caumax_sources_button.setEnabled(self._can_apply_caumax_sources())
-
-    def _apply_caumax_sources(self, *_):
-        if not self._can_apply_caumax_sources():
-            self._refresh_apply_caumax_sources()
-            return
-        self._applying_caumax_sources = True
-        self._refresh_apply_caumax_sources()
-        try:
-            note = self._apply_caumax_sources_handler(self.query, self.analysis)
-            if note and not self._disposed:
-                self.resolution_status.setText(note)
-                bar = getattr(self.iface, 'messageBar', None)
-                if callable(bar):
-                    bar().pushMessage('HidroCAUMAX', note, level=Qgis.Success, duration=8)
-        except (AttributeError, OSError, RuntimeError, ValueError) as error:
-            if not self._disposed:
-                note = 'No se pudieron aplicar el MDT y el D8 a CAUMAX: ' + str(error)
-                self.resolution_status.setText(note)
-                QMessageBox.warning(self, 'Aplicar MDT y D8 a CAUMAX', note)
-        finally:
-            self._applying_caumax_sources = False
-            if not self._disposed:
-                self._refresh_apply_caumax_sources()
 
     def _new_selection(self, *args):
         if self._disposed or not callable(self._new_selection_handler):
@@ -884,13 +799,14 @@ class BasinDialog(QDialog):
 
     def _update_context(self):
         query,analysis = self.query,self.analysis
+        rational = is_rational_query(query)
         coordinates = lambda value: format_decimal(value, '.3f').rstrip('0').rstrip(',')
         self.context_point.setText(
             f'Punto original de consulta: X={coordinates(query.x)}; Y={coordinates(query.y)} · '
             f'{query.crs.authid() or query.crs.description()}')
         if analysis is not None:
             self.context_mdt.setText('MDT activo: '+_compact_resolution(analysis.cell_width,analysis.cell_height))
-        if is_rational_query(query):
+        if rational:
             native = getattr(query, 'rational_context', None) or {}
             transform = native.get('geotransform')
             resolution = (_compact_resolution(abs(float(transform[1])), abs(float(transform[5])))
@@ -912,14 +828,13 @@ class BasinDialog(QDialog):
             crs = QgsCoordinateReferenceSystem.fromWkt(analysis.crs_wkt)
             context += (
                 f"\nCierre de cálculo (centro de celda): X={format_decimal(analysis.outlet_x, '.3f')}; "
-                f"Y={format_decimal(analysis.outlet_y, '.3f')} · {crs.authid() or crs.description()}\n"
-                f"Desplazamiento desde el punto original: {format_decimal(snap['distance_m'], '.2f')} m. "
-                'Mapa: original naranja; cierre ajustado azul.')
-            context += ('\nCierre aproximado a centro de celda; no es una sección topográfica exacta. '
-                        'La referencia sigue siendo el punto original.')
-            if is_rational_query(query) and snap.get('reference_mismatch_override'):
-                context += ('\nCuenca distinta aceptada en el ajuste manual. '
-                            'El caudal CAUMAX mostrado corresponde a la consulta original.')
+                f"Y={format_decimal(analysis.outlet_y, '.3f')} · {crs.authid() or crs.description()}")
+            if not rational:
+                context += (
+                    f"\nDesplazamiento desde el punto original: {format_decimal(snap['distance_m'], '.2f')} m. "
+                    'Mapa: original naranja; cierre ajustado azul.'
+                    '\nCierre aproximado a centro de celda; no es una sección topográfica exacta. '
+                    'La referencia sigue siendo el punto original.')
         elif analysis is not None:
             crs = QgsCoordinateReferenceSystem.fromWkt(analysis.crs_wkt)
             context += (
@@ -1372,7 +1287,6 @@ class BasinDialog(QDialog):
                               restore_official_for=self.analysis if edited else None)
             self._po_clip_task = task
             self._po_clip_fingerprint = fingerprint
-            self._refresh_apply_caumax_sources()
             self.basin_hydrology_widget.po_clip_button.setEnabled(False)
             self.basin_hydrology_widget.set_clip_export_available(False)
             self.basin_hydrology_widget.po_clip_button.setToolTip(
@@ -1392,7 +1306,6 @@ class BasinDialog(QDialog):
             task.path.unlink(missing_ok=True)
             return
         self._po_clip_task = None
-        self._refresh_apply_caumax_sources()
         self.basin_hydrology_widget.po_clip_button.setToolTip(
             'Recortar el ráster P₀ oficial utilizando la divisoria activa.')
         self.basin_hydrology_widget._refresh_po_actions()
@@ -1578,7 +1491,6 @@ class BasinDialog(QDialog):
     def _pd_period_changed(self, period):
         """Selecting another official CEDEX raster invalidates its old export."""
         self._invalidate_pd_clip()
-        self._refresh_apply_caumax_sources()
 
     def _clip_pd_to_basin(self, period):
         """Crop the selected real CEDEX Pd-T raster to the active geometry."""
@@ -1619,7 +1531,6 @@ class BasinDialog(QDialog):
                 restore_official_for=self.analysis if edited else None)
             task.selected_period = period
             self._pd_clip_task = task
-            self._refresh_apply_caumax_sources()
             self._pd_clip_fingerprint = fingerprint
             self._pd_clip_period = period
             self._pd_clip_source = source
@@ -1649,7 +1560,6 @@ class BasinDialog(QDialog):
             task.path.unlink(missing_ok=True)
             return
         self._pd_clip_task = None
-        self._refresh_apply_caumax_sources()
         self.basin_hydrology_widget.set_pd_clipping(False)
         if not success:
             task.path.unlink(missing_ok=True)
@@ -2102,7 +2012,6 @@ class BasinDialog(QDialog):
     def _refresh_drainage_controls(self):
         if not hasattr(self,'drainage_prepare_button'):
             return
-        self._refresh_apply_caumax_sources()
         self._refresh_maximum_flow_d8_context()
         self._normalise_drainage_encoding()
         analysis = self.analysis
@@ -2153,7 +2062,6 @@ class BasinDialog(QDialog):
 
     def _prepare_drainage(self, *args):
         self._drainage_timer.stop()
-        self._refresh_apply_caumax_sources()
         if self._disposed or self.analysis is None or self._resolution_pending or self._saving_project or self._basin_hydrology_busy():
             return
         if (min(self.analysis.cell_width, self.analysis.cell_height) >= 500
@@ -2290,8 +2198,6 @@ class BasinDialog(QDialog):
                      'export_closure_button','network_export_button'):
             button=getattr(self,name,None)
             if button is not None:button.setEnabled(False)
-        if self.apply_caumax_sources_button is not None:
-            self.apply_caumax_sources_button.setEnabled(False)
 
     def _drainage_auto_changed(self,automatic):
         if self._drainage_loading or not self._drainage_state:return
@@ -2359,14 +2265,17 @@ class BasinDialog(QDialog):
                 self.save_project_button.setEnabled(self.analysis is not None)
         while self._resolution_checks_layout.count():
             item = self._resolution_checks_layout.takeAt(0)
-            widget = item.widget()
-            if widget is not None:
-                self._resolution_buttons.removeButton(widget)
-                widget.deleteLater()
+            box = item.widget()
+            if box:
+                self._resolution_buttons.removeButton(box)
+                box.deleteLater()
         self.resolution_checkboxes = {}
         self._resolution_layout_columns = None
-        for index, option in enumerate(options):
+        rational = is_rational_query(self.query)
+        for option in options:
             key = option['key']
+            if rational and key in ('2', '0.5'):
+                continue
             text = _compact_resolution(option['resolution'])
             box = QCheckBox(text, self._resolution_checks_widget)
             box.setMinimumWidth(box.sizeHint().width())
@@ -2381,14 +2290,14 @@ class BasinDialog(QDialog):
         self._sync_d8_resolution_options()
 
     def _layout_resolution_options(self):
-        """Use one row when possible and wrap whole labels without clipping."""
-        boxes = list(self.resolution_checkboxes.values())
-        if not boxes:
+        """Wrap legacy resolution labels instead of clipping the checkbox text."""
+        controls = list(self.resolution_checkboxes.values())
+        if not controls:
             return
-        available = max(1,self._resolution_checks_widget.contentsRect().width())
+        columns = len(controls)
+        available = max(1, self._resolution_checks_widget.contentsRect().width())
         spacing = self._resolution_checks_layout.horizontalSpacing()
-        widths = [box.minimumSizeHint().width() for box in boxes]
-        columns = len(boxes)
+        widths = [box.minimumSizeHint().width() for box in controls]
         while columns > 1:
             required = sum(max(widths[column::columns]) for column in range(columns))
             if required+spacing*(columns-1) <= available:
@@ -2398,11 +2307,12 @@ class BasinDialog(QDialog):
             return
         while self._resolution_checks_layout.count():
             self._resolution_checks_layout.takeAt(0)
-        for column in range(max(len(boxes),self._resolution_checks_layout.columnCount())):
+        for column in range(max(len(controls), self._resolution_checks_layout.columnCount())):
             self._resolution_checks_layout.setColumnStretch(column,0)
             self._resolution_checks_layout.setColumnMinimumWidth(column,0)
-        for index,box in enumerate(boxes):
-            self._resolution_checks_layout.addWidget(box,index//columns,index%columns,Qt.AlignLeft)
+        for index, control in enumerate(controls):
+            self._resolution_checks_layout.addWidget(
+                control, index // columns, index % columns, Qt.AlignLeft)
         for column in range(columns):
             self._resolution_checks_layout.setColumnStretch(column,1)
         self._resolution_layout_columns = columns
@@ -2415,7 +2325,6 @@ class BasinDialog(QDialog):
         if controller is not None:
             self.resolution_progress.setValue(int(controller.progress))
             self.resolution_progress.setVisible(controller.busy or self._saving_project)
-        self._refresh_apply_caumax_sources()
 
     def _resolution_error(self, text):
         if self._disposed:
@@ -2449,7 +2358,6 @@ class BasinDialog(QDialog):
             and not (self._drainage_controller and self._drainage_controller.busy)))
         self.clear_delineation_button.setEnabled(bool(self.analysis is not None
             and not self._disposed and not self._saving_project and not self._delineation_cleared))
-        self._refresh_apply_caumax_sources()
         if self._outlet_offer_pending:
             QTimer.singleShot(0, self._offer_outlet_selection)
 
@@ -2470,7 +2378,6 @@ class BasinDialog(QDialog):
         dialog, self._outlet_selector = self._outlet_selector, None
         if dialog is not None:
             dialog.reject()
-            self._refresh_apply_caumax_sources()
 
     def _open_outlet_selection(self, *args):
         controller = self._resolution_controller
@@ -2487,7 +2394,6 @@ class BasinDialog(QDialog):
             dialog = OutletSelectionDialog(self.iface, context, self, persistent=True)
             dialog.setAttribute(Qt.WA_DeleteOnClose)
             self._outlet_selector = dialog
-            self._refresh_apply_caumax_sources()
             self._outlet_dismissed_token = None
             dialog.applied.connect(lambda: self._apply_outlet_selection(dialog, controller, dialog.context))
             def finished(*args):
@@ -2496,7 +2402,6 @@ class BasinDialog(QDialog):
                         self._outlet_dismissed_token = self._outlet_manual_token
                     self._outlet_selector = None
                     self._outlet_apply_pending = False
-                    self._refresh_apply_caumax_sources()
             dialog.finished.connect(finished)
             dialog.show()
         except Exception as error:
@@ -2523,7 +2428,9 @@ class BasinDialog(QDialog):
         self.resolution_progress.show()
         self._refresh_basin_hydrology_controls()
         try:
-            if not controller.select_outlet(context, *point):
+            if not controller.select_outlet(
+                    context, *point,
+                    confirm_different=lambda analysis: self._confirm_different_outlet(dialog, analysis)):
                 self._resolution_pending = False
                 self._refresh_basin_hydrology_controls()
                 self._resume_outlet_selection()
@@ -2531,6 +2438,16 @@ class BasinDialog(QDialog):
                 self._outlet_manual_token = (controller,controller._generation)
         except Exception as error:
             self._resolution_error(str(error))
+
+    def _confirm_different_outlet(self, dialog, analysis):
+        if self._disposed or self._outlet_selector is not dialog:
+            return False
+        area = format_decimal(analysis.area_m2 / 1e6, '.3f')
+        return QMessageBox.question(
+            dialog, 'Confirmar cuenca distinta',
+            f'El cierre elegido delimita una cuenca de {area} km² que no corresponde '
+            'a la consulta original. ¿Quieres aplicar este cierre?',
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes
 
     def _resume_outlet_selection(self, message=''):
         dialog, controller = self._outlet_selector, self._resolution_controller

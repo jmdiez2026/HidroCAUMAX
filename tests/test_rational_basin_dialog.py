@@ -3,13 +3,13 @@ from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 import numpy as np
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QCoreApplication, QEvent, QObject, Qt, QSize
 from qgis.PyQt.QtTest import QTest
-from qgis.PyQt.QtWidgets import QDialog, QMainWindow
+from qgis.PyQt.QtWidgets import QDialog, QMainWindow, QPushButton
 from qgis.core import QgsGeometry, QgsPointXY, QgsProject, QgsWkbTypes
 from qgis.gui import QgsMapCanvas, QgsRubberBand
 
@@ -209,58 +209,22 @@ class RationalBasinDialogTests(unittest.TestCase):
         self.assertFalse(native.rubberBand.isVisible())
         self.assertIsNone(binding.basin_display_ref)
 
-    def test_apply_caumax_sources_uses_only_the_settled_active_verified_pair(self):
+    def test_rational_resolution_context_keeps_coordinates_without_adjustment_notes(self):
         dialog = self.dialog
-        controller = self.controller_with_fine_variant()
-        controller.active_key = '25'
-        controller.needs_reference_check = Mock(return_value=False)
-        button = dialog.apply_caumax_sources_button
-        bar = Mock()
-        self.iface.messageBar = lambda: bar
-        note = 'MDT y D8 aplicados a CAUMAX. Calcula las variables intermedias.'
-        handler = Mock(return_value=note)
-        self.assertFalse(button.isEnabled())
-        dialog.set_apply_caumax_sources_handler(handler)
-        self.assertTrue(button.isEnabled())
-        self.assertEqual(button.text(), 'Aplicar MDT y D8 a CAUMAX')
-        self.assertIn('#D8F2E0', button.styleSheet())
+        diagnostics = dict(dialog.analysis.diagnostics, outlet_snap=dict(
+            distance_m=856.81, reference_mismatch_override=True))
+        dialog.analysis = replace(dialog.analysis, diagnostics=diagnostics)
+        dialog._update_context()
 
-        dialog._resolution_pending = True
-        dialog._refresh_outlet_button()
-        self.assertFalse(button.isEnabled())
-        dialog._apply_caumax_sources()  # A queued or synthetic click must still recheck.
-        handler.assert_not_called()
-        dialog._resolution_pending = False
-        controller.needs_reference_check.return_value = True
-        dialog._refresh_outlet_button()
-        self.assertFalse(button.isEnabled())
-        controller.needs_reference_check.return_value = False
-
-        query = dialog.query
-        dialog.query = replace(query, directions_path=str(self.fixture.folder / 'absent.tif'))
-        controller.variants['25']['query'] = dialog.query
-        dialog._refresh_outlet_button()
-        self.assertFalse(button.isEnabled())
-        dialog.query = query
-        controller.variants['25']['query'] = query
-        dialog._refresh_outlet_button()
-        button.click()
-        handler.assert_called_once_with(query, dialog.analysis)
-        self.assertEqual(dialog.resolution_status.text(), note)
-        self.assertEqual(bar.pushMessage.call_args.args, ('HidroCAUMAX', note))
-
-        fine = controller.variants['5']
-        dialog._active_resolution_key = controller.active_key = '5'
-        dialog.query, dialog.analysis = fine['query'], fine['analysis']
-        dialog._refresh_outlet_button()
-        handler.reset_mock()
-        button.click()
-        handler.assert_called_once_with(fine['query'], fine['analysis'])
-        handler.side_effect = ValueError('Mallas incompatibles.')
-        with patch('caumax_consulta.basin_dialog.QMessageBox.warning') as warning:
-            button.click()
-        warning.assert_called_once()
-        self.assertIn('Mallas incompatibles.', dialog.resolution_status.text())
+        self.assertIn('Punto original de consulta: X=112,5; Y=112,5', dialog.context_point.text())
+        text = dialog.context.text()
+        self.assertIn('Origen: Método racional', text)
+        self.assertIn('Caudal del método racional:', text)
+        self.assertTrue(text.endswith('Cierre de cálculo (centro de celda): '
+                                      'X=112,500; Y=112,500 · EPSG:25830'))
+        self.assertNotIn('Desplazamiento desde el punto original', text)
+        self.assertNotIn('Cierre aproximado a centro de celda', text)
+        self.assertNotIn('Cuenca distinta aceptada', text)
 
     def test_rational_window_resizes_and_keeps_actions_and_user_geometry(self):
         dialog = self.dialog
@@ -276,10 +240,21 @@ class RationalBasinDialogTests(unittest.TestCase):
         dialog.show()
         QTest.qWait(20)
         self.assertTrue(dialog._initial_placement_done)
+        options = [dict(key=key, resolution=float(key), available=key in ('500', '25', '5'))
+                   for key in ('500', '25', '5', '2', '0.5')]
+        dialog._resolution_options(options)
+        dialog._resolution_options(options)
+        self.assertEqual(tuple(dialog.resolution_checkboxes), ('500', '25', '5'))
+        self.assertFalse(any('Aplicar' in button.text()
+                             for button in dialog.resolution_group.findChildren(QPushButton)))
+        resolution_controls = tuple(dialog.resolution_checkboxes.values())
+        layout = dialog._resolution_checks_layout
+        self.assertEqual([layout.getItemPosition(layout.indexOf(control))[:2]
+                          for control in resolution_controls], [(0, column) for column in range(3)])
         buttons = dialog._resolution_action_buttons
         self.assertEqual(tuple(button.text() for button in buttons),
-                         ('Nueva selección', 'Ajuste Punto de Cierre', 'Borrar Delineado',
-                          'Aplicar MDT y D8 a CAUMAX'))
+                         ('Nueva selección', 'Ajuste Punto de Cierre', 'Borrar Delineado'))
+        controls = (dialog.cell_grid_check, *buttons)
         for width, height in ((520, 600), (650, 825), (900, 700)):
             with self.subTest(width=width, height=height):
                 dialog.resize(width, height)
@@ -288,11 +263,12 @@ class RationalBasinDialogTests(unittest.TestCase):
                 self.fixture.app.processEvents()
                 self.assertEqual(dialog.height(), height)
                 self.assertLessEqual(dialog.width(), max(width, dialog.minimumSizeHint().width()) + 2)
-                clear, apply = buttons[-2:]
-                self.assertEqual(clear.geometry().center().y(), apply.geometry().center().y())
-                self.assertLess(clear.geometry().right(), apply.x())
-                self.assertTrue(all(button.width() >= button.minimumSizeHint().width()
-                                    for button in buttons))
+                for first, second in zip(controls, controls[1:]):
+                    self.assertLess(first.geometry().right(), second.x())
+                    self.assertLessEqual(abs(first.geometry().center().y()
+                                             - second.geometry().center().y()), 1)
+                self.assertTrue(all(control.width() >= control.minimumSizeHint().width()
+                                    for control in (*controls, *resolution_controls)))
         user_geometry = dialog.geometry()
         host.setGeometry(30, 40, 740, 530)
         dialog._resolution_status('Prueba tras actualizar la cuenca.')

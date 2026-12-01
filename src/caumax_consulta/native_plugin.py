@@ -548,10 +548,6 @@ class NativeCaumaxPlugin(QObject):
         if signal is None:
             return
         self._rational_layers.register_basin_display(native_dialog, dialog)
-        apply_sources = getattr(dialog, 'set_apply_caumax_sources_handler', None)
-        if callable(apply_sources):
-            apply_sources(lambda query, analysis: self._rational_layers.apply_basin_sources(
-                native_dialog, dialog, query, analysis))
         signal.connect(lambda key, native=native_dialog:
                        self._rational_layers.set_active_basin_resolution(native, key))
         analysis = getattr(dialog, 'analysis', None)
