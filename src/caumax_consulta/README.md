@@ -184,7 +184,7 @@ La exportación de direcciones D8 CAUMAX/ESRI conserva la máscara real del MDT 
 
 La última divisoria de 25 m y la última de 5 m se conservan simultáneamente, con su contorno suavizado opcional, mientras las divisorias gestionadas anteriores de la misma resolución se retiran de QGIS. Sólo queda un grupo Drenaje TauDEM, el de la resolución elegida, incluso cuando existían grupos previos de la misma resolución. Se intentan limpiar exclusivamente los datos temporales propios sin uso y los GeoPackages de divisorias obsoletas que no utiliza ninguna otra capa. Los TIFF y SHP exportados manualmente y los datos originales nunca se eliminan por ese cambio de resolución. El botón Cerrar no elimina los resultados de divisoria vigentes.
 
-Tras confirmar Limpiar capas, los fallos de archivos bloqueados se registran en el panel de mensajes de QGIS y en la línea de estado; no se abre un segundo diálogo modal «Archivos conservados».
+Al pulsar Limpiar capas, los fallos de archivos bloqueados se registran en el panel de mensajes de QGIS y en la línea de estado; no se abre un segundo diálogo modal «Archivos conservados».
 
 ## ResolucionMejorada y configuración nativa (1.0.15)
 
@@ -200,7 +200,7 @@ Abrir **Generar capas resolución mejorada** ya no carga automáticamente los ar
 
 Al terminar **Generar capas D8**, el grupo **HidroCAUMAX · Drenaje Esri-D8** queda abierto y sus cuatro leyendas plegadas: **Red de drenaje Esri-D8** y **Relieve sombreado MDT** visibles; **Dirección de flujo D8** y **MDT** desactivados. **Mostrar red** sigue controlando la red. Una nueva generación recupera esta presentación. Las divisorias del mismo punto y resolución se reutilizan aunque cambie la ruta temporal del MDT. Para **25 × 25 m** solo queda cargada la divisoria de la última consulta: al cambiar el punto o el cierre se retira la anterior de QGIS, conservando sus GeoPackages. La variante suavizada, si se solicita, pertenece a esa misma consulta. Al abrir proyectos se retiran los resultados antiguos gestionados; se conservan las capas ajenas y las que están en edición.
 
-**Limpiar capas**, con icono E3 y fondo rojo claro, está en el extremo derecho del recuadro GEA y también a la derecha de **Ajustar punto de cierre** en la ventana D8. Ambos accesos muestran la misma lista revisable de capas y archivos antes de borrarlos, con Cancelar como opción inicial. La limpieza de la barra sigue retirando solo capas de QGIS y conserva sus archivos.
+**Limpiar capas**, con icono E3 y fondo rojo claro, está en el extremo derecho del recuadro GEA y también a la derecha de **Ajustar punto de cierre** en la ventana D8. Los accesos GEA, D8 y de la barra ejecutan la misma limpieza directamente, sin confirmación. Se eliminan los resultados y archivos generados, incluidos respaldos y cachés, respetando las fuentes protegidas. El borrado no se puede deshacer.
 
 La barra muestra icono y texto: **HidroCAUMAX v.1.0 · Capas · Abrir cuenca · Limpiar capas · Actualizar · Ayuda**. El icono C1 de capas queda inmediatamente a la derecha del logo.
 
@@ -212,7 +212,7 @@ Las exportaciones pueden conservar una copia fuera de la instalación, en `Hidro
 
 Al cargar el complemento se activan automáticamente sus herramientas y aparece la barra **HidroCAUMAX**. De izquierda a derecha: **HidroCAUMAX v.1.0** (logo elegido), **Capas** (C1, capas GIS), **Abrir cuenca**, **Limpiar capas** (E3, capas y escoba), **Actualizar** y **Ayuda**. Pulsar el logo restaura los botones, sin desactivar las herramientas. Al iniciar QGIS vuelven a activarse si el complemento está habilitado. Al deshabilitarlo en el gestor se retira la barra; al cargarlo de nuevo aparece una sola vez.
 
-**Limpiar capas** cancela el trabajo pendiente y retira de QGIS los resultados y las referencias de HidroCAUMAX, incluido el grupo de referencias y Google Satellite. La barra conserva todos los archivos; el botón rojo GEA/D8 permite borrar únicamente los archivos generados de la lista confirmada. Los archivos de referencia, incluido P0, y las capas ajenas se conservan. Los grupos con contenido ajeno se mantienen. Cambiar el punto de consulta conserva las referencias. **Cargar capas CAUMAX**, del complemento original, aplica un encuadre inicial de la península y Baleares, ajustado al tamaño del mapa y a su sistema de referencia; no altera la navegación posterior.
+**Limpiar capas** cancela el trabajo pendiente y retira de QGIS los resultados y las referencias de HidroCAUMAX, incluido el grupo de referencias y Google Satellite. La barra y los botones GEA/D8 eliminan directamente los archivos generados según el mismo plan de limpieza protegido. Los archivos de referencia, incluido P0, y las capas ajenas se conservan. Los grupos con contenido ajeno se mantienen. Cambiar el punto de consulta conserva las referencias. **Cargar capas CAUMAX**, del complemento original, aplica un encuadre inicial de la península y Baleares, ajustado al tamaño del mapa y a su sistema de referencia; no altera la navegación posterior.
 
 ## Selección de resolución en Método racional
 

@@ -1,4 +1,4 @@
-"""No blocking message boxes after the user confirms cleaning."""
+"""Direct cleanup never opens a blocking message box."""
 import unittest
 from unittest.mock import MagicMock, patch, sentinel
 
@@ -6,42 +6,46 @@ from caumax_consulta import clean_layers_ui as ui
 
 
 class CleanupDialogTests(unittest.TestCase):
-    def test_post_cleanup_failures_use_qgis_log_not_a_new_message_box(self):
+    def test_cleanup_directly_executes_reviewed_plan_and_logs_failures(self):
         plan = dict(layers={'layer': 'Divisoria anterior'},
                     files={'/tmp/obsolete.gpkg': [42, 1, 1]},
                     reference_groups=[], references_loading=False,
-                    protected=[])
+                    protected=['original'])
         result = dict(layers=1, removed=[], failed=['/tmp/obsolete.gpkg: bloqueado'])
-        fake_box = MagicMock()
-        fake_box.addButton.side_effect = [sentinel.remove, sentinel.cancel]
-        fake_box.clickedButton.return_value = sentinel.remove
-        with (patch.object(ui, 'QMessageBox') as box,
+        iface = MagicMock()
+        iface.mapCanvas.return_value = sentinel.canvas
+        with (patch.object(ui, 'QMessageBox', create=True) as box,
               patch.object(ui, 'QgsMessageLog') as log,
-              patch('caumax_consulta.generated_cleanup.deletion_plan', return_value=plan),
-              patch('caumax_consulta.generated_cleanup.delete_generated', return_value=result)):
-            box.return_value = fake_box
-            message = ui.confirm_cleanup(None)
+              patch('caumax_consulta.generated_cleanup.deletion_plan', return_value=plan) as build,
+              patch('caumax_consulta.generated_cleanup.delete_generated', return_value=result) as delete):
+            message = ui.confirm_cleanup(None, iface=iface)
+        build.assert_called_once_with()
+        delete.assert_called_once_with(plan, canvas=sentinel.canvas)
+        box.assert_not_called()
         self.assertIn('No se han podido eliminar 1 archivos', message)
-        self.assertEqual(fake_box.exec.call_count, 1)  # confirmation BEFORE deleting
-        self.assertEqual(log.logMessage.call_count, 1)  # failures logged, never backed up
-        box.warning.assert_not_called()
-        box.information.assert_not_called()
-        box.critical.assert_not_called()
+        log.logMessage.assert_called_once()
 
-    def test_cancel_never_deletes_and_has_no_followup(self):
-        plan = dict(layers={'a': 'D8 antiguo'}, files={},
-                    reference_groups=[], references_loading=False, protected=[])
-        fake_box = MagicMock()
-        fake_box.addButton.side_effect = [sentinel.remove, sentinel.cancel]
-        fake_box.clickedButton.return_value = sentinel.cancel
-        with (patch.object(ui, 'QMessageBox') as box,
+    def test_empty_plan_does_not_delete_or_open_dialog(self):
+        plan = dict(layers={}, files={}, reference_groups=[],
+                    references_loading=False, protected=[])
+        with (patch.object(ui, 'QMessageBox', create=True) as box,
               patch('caumax_consulta.generated_cleanup.deletion_plan', return_value=plan),
               patch('caumax_consulta.generated_cleanup.delete_generated') as delete):
-            box.return_value = fake_box
-            self.assertIsNone(ui.confirm_cleanup(None))
-        self.assertEqual(fake_box.exec.call_count, 1)
+            message = ui.confirm_cleanup(None)
+        self.assertIn('No hay resultados', message)
         delete.assert_not_called()
-        box.warning.assert_not_called()
+        box.assert_not_called()
+
+    def test_pending_references_also_clean_without_dialog(self):
+        plan = dict(layers={}, files={}, reference_groups=[],
+                    references_loading=True, protected=[])
+        with (patch.object(ui, 'QMessageBox', create=True) as box,
+              patch('caumax_consulta.generated_cleanup.deletion_plan', return_value=plan),
+              patch('caumax_consulta.generated_cleanup.delete_generated',
+                    return_value=dict(layers=0, removed=[], failed=[])) as delete):
+            ui.confirm_cleanup(None)
+        delete.assert_called_once_with(plan, canvas=None)
+        box.assert_not_called()
 
 
 if __name__ == '__main__':
