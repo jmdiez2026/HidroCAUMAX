@@ -396,8 +396,9 @@ class _Plots(QWidget):
 class FlowQuantileWidget(QWidget):
     changed = pyqtSignal()
 
-    def __init__(self,parent=None):
+    def __init__(self,parent=None,*,show_rational_summary=True):
         super().__init__(parent)
+        self._show_rational_summary=show_rational_summary
         self._state=None;self._updating=False
         layout=QVBoxLayout(self);layout.setContentsMargins(0,0,0,0)
         self.section_title=QLabel('Caudales máximos régimen natural SNCZI',self)
@@ -454,7 +455,7 @@ class FlowQuantileWidget(QWidget):
         self.extrapolate_check.toggled.connect(lambda value:self._changed('extrapolate',bool(value)))
 
     def _set_rational_mode(self, active):
-        self.rational_label.setVisible(active)
+        self.rational_label.setVisible(active and self._show_rational_summary)
         self.section_title.setVisible(not active)
         self.table.setVisible(not active)
         self.plots.setVisible(not active)

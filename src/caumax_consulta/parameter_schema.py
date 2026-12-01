@@ -22,6 +22,8 @@ METRICS = (
     Metric('ic', 'Índice de circularidad · Ic', '', 2, 'Ic = 4·π·A/P² = 1/Kc², con área y perímetro en unidades coherentes. Adimensional.'),
     Metric('melton', 'Índice de rugosidad de Melton', '', 2, 'Melton = (z máxima − z mínima)/√A, con desnivel en m y área en m².'),
     Metric('slope_d8_pct', 'Pendiente media de la cuenca (D8)', '%', 2, 'Media de las pendientes locales D8 según el método Esri-D8: máximo descenso de cota dividido por la distancia horizontal a uno de ocho vecinos, incluida la distancia diagonal. Esta estadística utiliza las cotas originales del MDT; se excluyen NoData, bordes sin vecindario completo y mínimos de depresiones sin salida. La procedencia identifica el motor que generó las direcciones de drenaje.'),
+    Metric('main_course_mean_slope', 'Pendiente media curso principal (J)', 'm/m', 4, 'Promedio de las pendientes por celda del curso principal. Se utiliza el desnivel hacia aguas arriba dividido por la distancia horizontal entre los centroides contiguos. En los extremos se usa el único vecino y se omiten las pendientes sin cotas válidas.'),
+    Metric('main_course_mean_slope_10_85', 'Pendiente media curso principal 10%-85% (J10-85)', 'm/m', 4, 'Mismo promedio para las celdas con centro entre el 10 % y el 85 % de la longitud del curso, medida desde el cierre.'),
     Metric('hypsometric', 'Índice hipsométrico', '', 2, 'HI = (z media − z mínima)/(z máxima − z mínima). La media se pondera por superficie cuando hay fracciones de celda. Indefinido cuando el relieve es cero.'),
     Metric('tri_m', 'Índice de Irregularidad del Terreno TRI (Riley)', 'm', 2, 'Media de √Σ(z centro − z vecino)² sobre los ocho vecinos de cada celda válida. Sin interpolar NoData.'),
     Metric('relief_m', 'Desnivel máximo (Hmáx - Hmín)', 'm', 2, 'Diferencia entre las cotas máxima y mínima válidas del MDT dentro de la cuenca.'),
@@ -75,10 +77,10 @@ def format_value(key, value):
     if not math.isfinite(number):
         return 'n.d.'
     metric = BY_KEY[key]
-    if metric.precision > 0 and 0 < number < 0.01:
+    if metric.precision > 0 and 0 < number < 10 ** -metric.precision:
         # A positive value below the display precision must not look like zero.
         # This is presentation only; the underlying measurements are unchanged.
-        return '<0,01'
+        return ('<' + f'{10 ** -metric.precision:.{metric.precision}f}').replace('.', ',')
     return f'{number:.{metric.precision}f}'.replace('.', ',')
 
 
@@ -102,6 +104,10 @@ def interpret_value(key, value, values=None):
             return f'Cada celda representa {area_text} m²; condiciona el detalle del cálculo.'
         return f'Cada celda representa {_short(width * height / 10000, 2)} ha; condiciona el detalle del cálculo.'
     number = float(value)
+    if key == 'main_course_mean_slope':
+        return 'Promedio de las pendientes válidas de todo el curso principal.'
+    if key == 'main_course_mean_slope_10_85':
+        return 'Promedio de las pendientes válidas entre el 10 % y el 85 % del curso.'
     if key not in ('zmax_m', 'zmin_m', 'zmedian_m') and number < 0:
         return 'No evaluable: valor fuera del dominio del indicador.'
     if key == 'area_km2':

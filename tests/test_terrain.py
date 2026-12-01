@@ -24,6 +24,21 @@ terrain = importlib.import_module(_PACKAGE.__name__ + ".terrain")
 class TerrainTests(unittest.TestCase):
     GT = (100.0, 10.0, 0.0, 200.0, 0.0, -10.0)
 
+    def test_course_cell_slopes_use_centroid_chords_and_central_station_range(self):
+        centres = np.array(((0., 0.), (3., 0.), (3., 4.), (3., 8.)))
+        heights = np.array((10., 12., 16., 24.))
+        stations = np.array((0., 3., 7., 11.))
+        slopes = terrain.cell_slopes(centres, heights)
+        expected = np.array((2 / 3, 6 / 5, 12 / 8, 8 / 4))
+        np.testing.assert_allclose(slopes, expected)
+        result = terrain.mean_slopes(stations, slopes)
+        self.assertAlmostEqual(result['main_course_mean_slope'], expected.mean())
+        self.assertAlmostEqual(result['main_course_mean_slope_10_85'], expected[1:3].mean())
+        heights[1] = np.nan
+        missing = terrain.cell_slopes(centres, heights)
+        np.testing.assert_allclose(missing, (np.nan, np.nan, np.nan, 2.))
+        self.assertIsNone(terrain.mean_slopes(stations, missing)['main_course_mean_slope_10_85'])
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.directory = Path(self.temp.name)

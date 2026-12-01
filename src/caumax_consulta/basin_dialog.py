@@ -261,8 +261,13 @@ class BasinDialog(QDialog):
         self.hypsometry_widget = HypsometricWidget(self)
         self.hypsometry_widget.dimensionless_check.toggled.connect(self._hypsometry_mode_changed)
         layout.addWidget(self.hypsometry_widget)
+        from .course_terrain_widget import CourseTerrainWidget
+        self.course_terrain_widget = CourseTerrainWidget(self)
+        self.course_terrain_widget.setVisible(is_rational_query(query))
+        self.course_terrain_widget.recovered.connect(self._course_terrain_recovered)
+        layout.addWidget(self.course_terrain_widget)
         from .flow_quantiles import FlowQuantileWidget
-        self.quantiles_widget = FlowQuantileWidget(self)
+        self.quantiles_widget = FlowQuantileWidget(self, show_rational_summary=False)
         self.quantiles_widget.changed.connect(self._quantiles_changed)
         layout.addWidget(self.quantiles_widget)
         from .basin_hydrology_widget import BasinHydrologyWidget
@@ -453,8 +458,9 @@ class BasinDialog(QDialog):
                 resolution_actions.addWidget(button, 0, column)
         else:
             resolution_actions.addWidget(self.cell_grid_check, 0, 0, 1, 4, Qt.AlignLeft)
-            for column, button in enumerate(self._resolution_action_buttons):
-                resolution_actions.addWidget(button, 1, column)
+            for index, button in enumerate(self._resolution_action_buttons):
+                resolution_actions.addWidget(button, 1, index)
+                resolution_actions.setColumnStretch(index, 0)
         resolution_actions.setColumnStretch(4, 1)
         resolution_layout.addLayout(resolution_actions)
         self.resolution_checkboxes = {}
@@ -990,6 +996,14 @@ class BasinDialog(QDialog):
         self.hypsometry_widget.set_analysis(self.analysis)
         self.hypsometry_widget.bind_qgis_map(
             self.iface, getattr(self.query, 'dem_path', ''))
+        try:
+            canvas = self.iface.mapCanvas() if not self._delineation_cleared else None
+        except (AttributeError, RuntimeError):
+            canvas = None
+        rational = is_rational_query(self.query)
+        self.course_terrain_widget.setVisible(rational)
+        self.course_terrain_widget.set_analysis(
+            self.analysis if rational else None, self.query.dem_path, canvas if rational else None)
         self._basin_hydrology_loading = True
         self.basin_hydrology_widget.set_analysis(self.analysis)
         self._basin_hydrology_loading = False
@@ -1815,7 +1829,7 @@ class BasinDialog(QDialog):
             opacity = previous[0].renderer().opacity() if previous and previous[0].renderer() else None
             # Register for cleanup only after the complete state is committed.
             new_layer = publish_clipped_raster(task.path,kind=kind,period=period,
-                                              register_generated=False)
+                                              register_generated=False,replace_previous=False)
             self._apply_clip_style(new_layer, kind)
             if opacity is not None:
                 new_layer.renderer().setOpacity(opacity)
@@ -1850,8 +1864,8 @@ class BasinDialog(QDialog):
             return
         from .generated_cleanup import register_dataset
         register_dataset(task.path, project=project)
-        for layer in previous:
-            project.removeMapLayer(layer.id())
+        from .po_clip import retain_latest_clip
+        retain_latest_clip(project, kind, new_layer.id())
         self.iface.messageBar().pushMessage('HidroCAUMAX',
             'Recorte editado y estadísticos actualizados. Se conserva el ráster oficial.',
             level=Qgis.Info,duration=8)
@@ -2467,10 +2481,22 @@ class BasinDialog(QDialog):
         from .delineation_cleanup import clear_delineations
         clear_delineations()
 
+    def _course_terrain_recovered(self, analysis, metrics, heights):
+        if self._disposed or self.analysis is not analysis:
+            return
+        from .course_terrain import PROFILE_HEIGHTS
+        analysis.values.update(metrics)
+        analysis.diagnostics[PROFILE_HEIGHTS] = heights
+        for row, metric in enumerate(METRICS):
+            if metric.key in metrics:
+                self.table.item(row, 1).setText(morphology_table_value(metric.key, metrics[metric.key]))
+        self._render_interpretations()
+
     def _clear_local_delineation(self):
         if self._disposed:
             return
         self._delineation_cleared = True
+        self.course_terrain_widget.unbind_map()
         self._cancel_clip_edit()
         self._close_outlet_selection()
         self._outlet_offer_pending = False
@@ -2704,6 +2730,7 @@ class BasinDialog(QDialog):
             self._base_geometry_wkb = bytes(self.analysis.geometry_wkb)
         self._cancel_drainage()
         self.hypsometry_widget._cancel_selection()
+        self.course_terrain_widget.unbind_map()
         self.quantiles_widget.course_profile.clear()
         if self._basin_hydrology_controller is not None:
             self._basin_hydrology_controller.cancel()
@@ -3868,6 +3895,7 @@ class BasinDialog(QDialog):
         self._invalidate_po_clip()
         self._invalidate_pd_clip()
         self.hypsometry_widget.dispose()
+        self.course_terrain_widget.clear()
         self.quantiles_widget.course_profile.dispose()
         from .delineation_cleanup import unregister_dialog
         unregister_dialog(self)

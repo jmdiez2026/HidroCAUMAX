@@ -874,6 +874,35 @@ class RationalLayersBridgeTests(unittest.TestCase):
                          'IC-5.2 Método Racional_Cierre_CursoPrincipal_X338326_Y4600622.shp')
         self.assertEqual(chooser.call_args.args[3], 'Shapefile (*.shp)')
 
+    def test_frequency_button_preserves_existing_basin_for_the_same_point(self):
+        cleared = Mock()
+        self.bridge.on_query_started = cleared
+        binding = self.attach()
+        self.complete_parameters(binding)
+        binding.query_opened = True
+        detail = QDialog(self.dialog)
+        detail.analysis = SimpleNamespace(cell_width=25., cell_height=25.)
+        self.bridge.register_basin_display(self.dialog, detail)
+        self.bridge.set_active_basin_resolution(self.dialog, '25')
+        detail.show()
+
+        def calculate(owner):
+            owner.txtP0.setText('13')
+            self.bridge.calculation_started(owner, 'flow')
+            self.bridge.calculation_finished(owner, 'flow',
+                dict(completed=True, flow_writes=['27'], period_writes=['100']))
+
+        self.bridge.on_frequency_requested = calculate
+        self.bridge._sync_basin(binding)
+        binding.frequency_button.click()
+        self.assertTrue(binding.query_opened)
+        self.assertTrue(detail.isVisible())
+        self.assertEqual(binding.flow_result, dict(flow=27., period=100.))
+        cleared.assert_not_called()
+        self.dialog.txtX.setText('342400')
+        cleared.assert_called_once_with(self.dialog)
+        detail.close()
+
     def test_only_new_accepted_flow_with_unchanged_inputs_is_attached_to_the_basin(self):
         self.bridge.on_basin_requested=Mock()
         binding=self.attach();self.complete_parameters(binding)

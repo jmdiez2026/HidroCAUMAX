@@ -1191,7 +1191,7 @@ def _png(raw):
 def _reference_text_limit(parent, key):
     # The per-cell D8 contributing areas are a compact portable Float64 array
     # encoded in base64. It can legitimately exceed ordinary 16 KB metadata.
-    if key == 'main_course_areas_b64':
+    if key in ('main_course_areas_b64', 'main_course_heights_b64'):
         return MAX_WKB_BYTES * 2
     # Large WKB strings are permitted only in the explicit spatial-proof
     # record. Ordinary diagnostics/provider strings keep their original cap.
@@ -1513,7 +1513,8 @@ def _decode_single(document):
         _fail('altitudes', 'extremos y media incompatibles')
     basin = BasinResult(**bdata)
     values = data['values']
-    _keys(values, _VALUE_KEYS, 'valores del análisis')
+    course_slopes = {'main_course_mean_slope', 'main_course_mean_slope_10_85'}
+    _keys(values, _VALUE_KEYS - course_slopes, 'valores del análisis', optional=course_slopes)
     values = dict(values)
     resolution = values['cell_resolution']
     if not isinstance(resolution, list) or len(resolution) != 2:

@@ -11,6 +11,7 @@ import math
 import base64
 
 import numpy as np
+from .course_terrain import PROFILE_HEIGHTS, cell_slopes, mean_slopes
 from osgeo import ogr
 
 from . import basin as _b
@@ -209,6 +210,7 @@ def _paths(directions, mask, elevations, outlet_row, outlet_col,
                                dtype='<f8')
     profile_distances = np.empty(len(path_indices), dtype=np.float64)
     profile_heights = np.empty(len(path_indices), dtype=np.float64)
+    profile_centres = np.empty((len(path_indices), 2), dtype=np.float64)
     line = ogr.Geometry(ogr.wkbLineString)
     for number, index in enumerate(path_indices):
         if number % 1000 == 0:
@@ -216,9 +218,10 @@ def _paths(directions, mask, elevations, outlet_row, outlet_col,
         row, col = divmod(index, cols)
         profile_distances[number] = distances[row, col]
         profile_heights[number] = elevations[row, col]
+        profile_centres[number] = (transform[0] + (col + 0.5) * transform[1],
+                                   transform[3] + (row + 0.5) * transform[5])
         if len(path_indices) > 1:
-            line.AddPoint_2D(transform[0] + (col + 0.5) * transform[1],
-                             transform[3] + (row + 0.5) * transform[5])
+            line.AddPoint_2D(*profile_centres[number])
     length = float(profile_distances[-1])
     main_slope = None
     if (length > 0 and np.isfinite(profile_heights).all()
@@ -238,6 +241,8 @@ def _paths(directions, mask, elevations, outlet_row, outlet_col,
             segment_slope = (z85 - z10) / (0.75 * length)
     diagnostics = {
         "main_profile_cells": len(path_indices),
+        PROFILE_HEIGHTS: base64.b64encode(profile_heights.astype('<f8', copy=False).tobytes()).decode('ascii'),
+        **mean_slopes(profile_distances, cell_slopes(profile_centres, profile_heights)),
         "main_course_areas_b64": base64.b64encode(profile_areas.tobytes()).decode('ascii'),
         "main_course_area_at_closure_km2": float(profile_areas[0]),
         "main_profile_missing_cells": int(np.count_nonzero(~np.isfinite(profile_heights))),
@@ -428,6 +433,8 @@ def analyze_basin(directions_path, dem_path, outlet_x, outlet_y,
         hypsometric = ((z_mean - z_min) / relief
                        if relief is not None and relief > 0 and z_mean is not None else None)
         values = {
+            "main_course_mean_slope": diagnostics["main_course_mean_slope"],
+            "main_course_mean_slope_10_85": diagnostics["main_course_mean_slope_10_85"],
             "area_km2": area / 1e6, "perimeter_km": perimeter / 1000,
             "cell_resolution": (selected.width, selected.height),
             "cell_count": count, "elongation_ratio": 2 * math.sqrt(area / math.pi) / length,

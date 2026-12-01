@@ -257,8 +257,16 @@ def inspect_clipped_raster(path, kind, source_path, *, fingerprint=None):
     return file
 
 
+def retain_latest_clip(project, kind, layer_id):
+    """Keep the latest plugin-owned preview of this hydrological product."""
+    project.removeMapLayers([
+        layer.id() for layer in project.mapLayers().values()
+        if layer.id() != layer_id and layer.customProperty('HidroCAUMAX/hydrology_clipped') == kind
+    ])
+
+
 def publish_clipped_raster(path, kind='po', period=None, project=None, *,
-                           register_generated=True):
+                           register_generated=True, replace_previous=True):
     """Show a generated or restored TIFF; register only newly generated files.
 
     A user-chosen exported GeoTIFF reopened from saved JSON must never be
@@ -316,6 +324,8 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
                 existing_node.setItemVisibilityChecked(True)
                 existing_node.setExpanded(False)  # Keep P₀ / Pd-T legend folded.
                 existing.triggerRepaint()
+                if replace_previous:
+                    retain_latest_clip(project, kind, existing.id())
                 return existing
     project.addMapLayer(layer, False)
     node = root.insertLayer(0, layer)
@@ -325,7 +335,13 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
     node.setItemVisibilityChecked(True)
     node.setExpanded(False)  # User can manually expand the legend later.
     if register_generated:
-        register_dataset(path, project=project)
+        try:
+            register_dataset(path, project=project)
+        except (OSError, RuntimeError, ValueError):
+            project.removeMapLayer(layer.id())
+            raise
+    if replace_previous:
+        retain_latest_clip(project, kind, layer.id())
     return layer
 
 

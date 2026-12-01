@@ -135,6 +135,7 @@ class _Binding:
     flow_start: object = None
     flow_result: object = None
     flow_signature: object = None
+    requesting_frequency: bool = False
     query_opened: bool = False
     basin_message: str = 'Primero calcula las variables intermedias en Método racional.'
 
@@ -318,16 +319,17 @@ class RationalLayersBridge(QObject):
             if self.on_query_started is not None:
                 self.on_query_started(binding.dialog)
 
-    def _invalidate_flow(self, binding):
+    def _invalidate_flow(self, binding, *, basin_changed=False):
         binding.flow_result = binding.flow_signature = None
-        self._notify_query_changed(binding)
+        if basin_changed or not binding.requesting_frequency:
+            self._notify_query_changed(binding)
 
     def _invalidate_basin(self, binding, message):
         binding.basin_ready = binding.parameters_validated = False
         binding.basin_stamp = binding.source_signature = None
         binding.generation += 1
         binding.basin_message = message
-        self._invalidate_flow(binding)
+        self._invalidate_flow(binding, basin_changed=True)
         if binding.basin_button is not None:
             binding.basin_button.setEnabled(False)
             binding.basin_button.setToolTip(message)
@@ -684,8 +686,15 @@ class RationalLayersBridge(QObject):
 
     def _request_frequency(self, binding):
         if (self._running and self._bindings.get(id(binding.dialog)) is binding
-                and self.on_frequency_requested is not None and not binding.calculating):
-            self.on_frequency_requested(binding.dialog)
+                and self.on_frequency_requested is not None and not binding.calculating
+                and not binding.requesting_frequency):
+            # The frequency action can update P₀ and Q for the same watershed.
+            # Keep its display while the native calculation observer runs.
+            binding.requesting_frequency = True
+            try:
+                self.on_frequency_requested(binding.dialog)
+            finally:
+                binding.requesting_frequency = False
 
     def _request_cleanup(self, binding):
         from .clean_layers_ui import confirm_cleanup

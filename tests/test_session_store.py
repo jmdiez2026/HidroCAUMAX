@@ -631,7 +631,7 @@ class SessionStoreTests(unittest.TestCase):
         self.assertEqual(restored.analysis, self.analysis)
         self.assertEqual(restored.query, self.query)
         self.assertEqual(restored.smoothing_state, self.state)
-        self.assertEqual(len(METRICS), 19)
+        self.assertEqual(len(METRICS), 21)
         for metric in METRICS:
             self.assertEqual(interpret_value(metric.key, restored.analysis.values[metric.key], restored.analysis.values),
                              interpret_value(metric.key, self.analysis.values[metric.key], self.analysis.values))

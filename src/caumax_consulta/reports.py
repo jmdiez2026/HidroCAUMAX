@@ -86,8 +86,8 @@ def _smoothing_report_html(state, analysis=None):
     ) if rows else '<p class="small">No hay divisorias seleccionadas.</p>'
     active = bool(analysis is not None and (getattr(analysis, 'diagnostics', {}) or {}).get('analysis_surface'))
     explanation = ('La morfología, hipsometría, P₀ y Pd se han recalculado sobre la divisoria suavizada activa.'
-                   if active else 'Estas medidas describen el contorno cartográfico seleccionado; los 19 parámetros '
-                   'de la cuenca original y sus cálculos sobre el terreno se mantienen.')
+                   if active else 'Estas medidas describen el contorno cartográfico seleccionado. '
+                   'La tabla de morfología corresponde a la cuenca original.')
     return (
         '<h2>Suavizado de la divisoria</h2><p class="small">Original: '
         + ('seleccionada' if original_checked else 'sin seleccionar')

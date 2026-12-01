@@ -125,7 +125,7 @@ class ReportTests(unittest.TestCase):
         reader = PdfReader(str(destination))
         self.assertGreaterEqual(len(reader.pages), 2)
         self.assertLessEqual(len(reader.pages), 6)
-        self.assertEqual(len(schema.METRICS), 19)
+        self.assertEqual(len(schema.METRICS), 21)
         self.assertTrue(all(float(page.mediabox.width) > float(page.mediabox.height) for page in reader.pages))
         all_text = pdf_text(reader)
         for metric in schema.METRICS:
@@ -171,7 +171,7 @@ class ReportTests(unittest.TestCase):
         self.assertLess(header.index('Parámetro'), header.index('Valor'))
         self.assertLess(header.index('Valor'), header.index('Unidad'))
         self.assertLess(header.index('Unidad'), header.index('Interpretación'))
-        self.assertEqual(content.count('<tr bgcolor="#ffffff"><td width="29%">'), 19)
+        self.assertEqual(content.count('<tr bgcolor="#ffffff"><td width="29%">'), len(schema.METRICS))
 
     def test_smoothing_pdf_contains_current_selection_decimal_degree_and_comparison(self):
         state = {
@@ -197,7 +197,7 @@ class ReportTests(unittest.TestCase):
             'Original: sin seleccionar; Suavizada: seleccionada', 'Grado de suavizado: 4,5',
             '172,12', '66,46', '1,55', '0,41', '-4,376', '-25,330',
             'Fuente de la comparación: geometrías de la vista previa actual',
-            'los 19 parámetros de la cuenca original',
+            'La tabla de morfología corresponde a la cuenca original',
         ):
             self.assertIn(expected, text)
         for metric in schema.METRICS:

@@ -44,11 +44,13 @@ class ParameterSchemaTests(unittest.TestCase):
 
     def test_qgis_morphology_label_units_are_bracketed_and_pdf_data_unmodified(self):
         titles = {metric.key: morphology_table_label(metric) for metric in METRICS}
-        self.assertEqual(len(titles), 19)
+        self.assertEqual(len(titles), 21)
         for key, expected in (
                 ('area_km2', 'Área de la cuenca [km²]'),
                 ('perimeter_km', 'Perímetro [km]'),
                 ('slope_d8_pct', 'Pendiente media de la cuenca (D8) [%]'),
+                ('main_course_mean_slope', 'Pendiente media curso principal (J) [m/m]'),
+                ('main_course_mean_slope_10_85', 'Pendiente media curso principal 10%-85% (J10-85) [m/m]'),
                 ('tri_m', 'Índice de Irregularidad del Terreno TRI (Riley) [m]'),
                 ('main_length_km', 'Longitud del curso principal total (L) [km]'),
                 ('tc_h', 'Tiempo de concentración (L) [h]'),

@@ -7,10 +7,10 @@ from unittest.mock import patch
 
 import numpy as np
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import QCoreApplication, QEvent, QObject, Qt, QSize
+from qgis.PyQt.QtCore import QCoreApplication, QEvent, QObject, QPoint, Qt, QSize
 from qgis.PyQt.QtTest import QTest
 from qgis.PyQt.QtWidgets import QDialog, QMainWindow, QPushButton
-from qgis.core import QgsGeometry, QgsPointXY, QgsProject, QgsWkbTypes
+from qgis.core import QgsGeometry, QgsPointXY, QgsProject, QgsRectangle, QgsWkbTypes
 from qgis.gui import QgsMapCanvas, QgsRubberBand
 
 from test_flow_quantiles import snapshot as raster_snapshot
@@ -225,6 +225,40 @@ class RationalBasinDialogTests(unittest.TestCase):
         self.assertNotIn('Desplazamiento desde el punto original', text)
         self.assertNotIn('Cierre aproximado a centro de celda', text)
         self.assertNotIn('Cuenca distinta aceptada', text)
+
+    def test_longitudinal_profile_links_chart_and_map_and_uses_same_slope_as_table(self):
+        dialog = self.dialog
+        profile = dialog.course_terrain_widget
+        dialog.show()
+        self.canvas.resize(400, 400)
+        self.canvas.setExtent(QgsRectangle(0, 0, 225, 225))
+        self.canvas.show()
+        self.fixture.app.processEvents()
+        self.assertTrue(dialog.quantiles_widget.rational_label.isHidden())
+        self.assertEqual(profile.limits[:2], (0., profile.rows[-1, 0]))
+        self.assertEqual(profile.axis_title, 'Altitud (m)')
+        profile.plot.resize(580, 280)
+        point = profile.plot.xy(profile.rows[0, 0], profile.heights[0]).toPoint()
+        QTest.mouseClick(profile.plot, Qt.LeftButton, pos=point)
+        self.assertEqual(profile.selected, 0)
+        self.assertIsNotNone(profile._marker)
+        self.assertTrue(profile._marker.childItems())
+        x, y = profile.rows[-1, 1:]
+        pixel = self.canvas.getCoordinateTransform().transform(float(x), float(y))
+        QTest.mouseClick(self.canvas.viewport(), Qt.LeftButton,
+                         pos=QPoint(round(pixel.x()), round(pixel.y())))
+        self.assertEqual(profile.selected, len(profile.rows) - 1)
+
+        profile.central_check.click()
+        self.assertFalse(profile.full_check.isChecked())
+        self.assertEqual(profile.limits[:2], (.1 * profile.rows[-1, 0], .85 * profile.rows[-1, 0]))
+        profile.slope_check.click()
+        self.assertEqual(profile.axis_title, 'Pendiente (m/m)')
+        self.assertAlmostEqual(float(np.mean(profile.slopes[profile.visible])),
+                               dialog.analysis.values['main_course_mean_slope_10_85'])
+        labels = [dialog.table.item(row, 0).text() for row in range(dialog.table.rowCount())]
+        self.assertIn('Pendiente media curso principal (J) [m/m]', labels)
+        self.assertIn('Pendiente media curso principal 10%-85% (J10-85) [m/m]', labels)
 
     def test_rational_window_resizes_and_keeps_actions_and_user_geometry(self):
         dialog = self.dialog

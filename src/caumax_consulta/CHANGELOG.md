@@ -2,6 +2,9 @@
 
 - El Método Racional utiliza «Generar capas D8» y la configuración manual de los TIFF antes del cálculo en CAUMAX. Se retira el botón de aplicación directa.
 - «Ver malla», «Nueva selección», «Ajuste Punto de Cierre» y «Borrar Delineado» comparten una fila. El recuadro conserva las coordenadas del cierre y los datos de la consulta.
+- El perfil longitudinal permite consultar altitud y pendiente por celda, con selección desde el gráfico o el mapa. La tabla incluye las pendientes medias J y J10–85.
+- En QGIS se conserva el último recorte P₀ y el último Pd-T. Los dos se incorporan a la raíz del árbol de capas.
+- «Calcular Q vs. T» mantiene la cuenca visible al recalcular el caudal para el mismo punto.
 
 # HidroCAUMAX 1.0.42 (01/12/2026)
 

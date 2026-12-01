@@ -99,6 +99,29 @@ class BasinPreviewCompositionTests(unittest.TestCase):
             self.assertTrue(self.tree.findLayer(layer.id()).isVisible())
         self.assertEqual(len(group.children()), 0)
 
+    def test_each_clip_keeps_the_latest_layer_without_removing_files_or_manual_layers(self):
+        native_group = self.tree.addGroup('CAUMAX_CAPAS')
+        manual_path = self.raster_path('manual')
+        manual = QgsRasterLayer(str(manual_path), 'HidroCAUMAX · Umbral P₀ · Recorte cuenca', 'gdal')
+        self.project.addMapLayer(manual, False)
+        native_group.addLayer(manual)
+        new_ids = set()
+        for kind, periods in (('po', (None, None)), ('pd', (100, 25))):
+            before, after = (self.raster_path(f'{kind}{suffix}') for suffix in ('-first', '-last'))
+            old = publish_clipped_raster(before, kind, periods[0], self.project, register_generated=False)
+            old_id, original_bytes = old.id(), before.read_bytes()
+            with self.assertRaises(ValueError):
+                publish_clipped_raster(before.with_name('missing.tif'), kind, periods[1], self.project)
+            self.assertIsNotNone(self.project.mapLayer(old_id))
+            newest = publish_clipped_raster(after, kind, periods[1], self.project, register_generated=False)
+            self.assertIsNone(self.project.mapLayer(old_id))
+            self.assertEqual(before.read_bytes(), original_bytes)
+            self.assertEqual(self.tree.findLayer(newest.id()).parent(), self.tree)
+            new_ids.add(newest.id())
+        self.assertEqual({layer.id() for layer in self.project.mapLayers().values()
+                          if layer.customProperty('HidroCAUMAX/hydrology_clipped')}, new_ids)
+        self.assertEqual(self.tree.findLayer(manual.id()).parent(), native_group)
+
     def test_po_publication_hide_and_removal_update_only_preview(self):
         layer, path = self.publish_crop()
         original_bytes = path.read_bytes()

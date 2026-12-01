@@ -187,7 +187,7 @@ class CropEditDialogTests(unittest.TestCase):
         self.assertEqual(self.widget.snapshot(), snapshot)
         self.assert_originals()
 
-    def test_fixed_pd_scale_is_shared_by_loaded_periods_and_survives_reopen(self):
+    def test_fixed_pd_scale_applies_to_latest_period_and_survives_reopen(self):
         scale_property = 'HidroCAUMAX/ramp_display_range_mm'
         po = self.crop('po')
         pd100 = self.crop('pd')
@@ -195,9 +195,10 @@ class CropEditDialogTests(unittest.TestCase):
         pd25 = self.crop('pd')
         layers = {Path(layer.source()): layer for layer in self.project.mapLayers().values()
                   if layer.source() in map(str, (po, pd100, pd25))}
+        self.assertEqual(set(layers), {po, pd25})
         original_ranges = {path: list(layer.customProperty(scale_property))
                            for path, layer in layers.items()}
-        original_crops = {path: path.read_bytes() for path in layers}
+        original_crops = {path: path.read_bytes() for path in (po, pd100, pd25)}
         stats = self.widget.snapshot()
         limits = [7.25, 99.875]
         self.dialog._map_data = {'map_png': b'previous map'}
@@ -206,9 +207,8 @@ class CropEditDialogTests(unittest.TestCase):
                    return_value=tuple(limits)):
             self.widget.clip_scale_requested.emit('pd')
         self.widget.pd_ramp_requested.emit('terrain')
-        for path in (pd100, pd25):
-            self.assertEqual(list(layers[path].customProperty(scale_property)), limits)
-            self.assertEqual(layers[path].customProperty('HidroCAUMAX/ramp_key'), 'terrain')
+        self.assertEqual(list(layers[pd25].customProperty(scale_property)), limits)
+        self.assertEqual(layers[pd25].customProperty('HidroCAUMAX/ramp_key'), 'terrain')
         self.assertEqual(list(layers[po].customProperty(scale_property)), original_ranges[po])
         self.assertEqual(self.widget.snapshot(), stats)
 
@@ -222,10 +222,9 @@ class CropEditDialogTests(unittest.TestCase):
                          {'key': 'terrain', 'fixed_range': limits})
         self.assertEqual(reopened.basin_hydrology_widget.selected_pd_period(), 25)
         reopened.basin_hydrology_widget.clip_auto_scale_requested.emit('pd')
-        for path in (pd100, pd25):
-            self.assertEqual(list(layers[path].customProperty(scale_property)), original_ranges[path])
+        self.assertEqual(list(layers[pd25].customProperty(scale_property)), original_ranges[pd25])
         self.assertEqual(reopened.get_smoothing_state()['hydrology_clip_styles']['pd']['fixed_range'], None)
-        self.assertEqual({path: path.read_bytes() for path in layers}, original_crops)
+        self.assertEqual({path: path.read_bytes() for path in original_crops}, original_crops)
         self.assert_originals()
 
     def test_edited_po_reopens_with_its_chosen_automatic_palette_and_range(self):
