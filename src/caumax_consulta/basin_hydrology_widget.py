@@ -6,7 +6,7 @@ and the screen/PDF interpolation of its six spatially averaged quantiles.
 """
 import copy
 import math
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from qgis.PyQt.QtCore import QBuffer, QIODevice, QPointF, QRectF, QSize, Qt, pyqtSignal, QTimer
 from qgis.PyQt.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPen, QPolygonF, QTextDocument
@@ -71,7 +71,7 @@ def _area(analysis):
 
 def _result(result, area):
     if (not isinstance(result, dict) or not _RESULT_KEYS <= set(result)
-            or set(result) - _RESULT_KEYS - {'statistics','distribution'}):
+            or set(result) - _RESULT_KEYS - {'statistics','distribution','edited_clip_path'}):
         raise ValueError('El resultado hidrológico no contiene los campos esperados.')
     if (not isinstance(result['source_path'], str)
             or result['status'] not in ('ok', 'partial', 'unavailable')
@@ -116,6 +116,14 @@ def _result(result, area):
     if 'distribution' in result:
         from .raster_profiles import normalise_profile
         normalised['distribution'] = normalise_profile(result['distribution'],mean,valid)
+    if 'edited_clip_path' in result:
+        path = result['edited_clip_path']
+        if (not isinstance(path,str) or len(path)>4096
+                or not path.lower().endswith(('.tif','.tiff'))
+                or not (Path(path).is_absolute() or PureWindowsPath(path).is_absolute())
+                or result['status'] not in ('ok','partial')):
+            raise ValueError('Ruta del recorte editado no válida.')
+        normalised['edited_clip_path'] = path
     return normalised
 
 
@@ -290,6 +298,8 @@ class BasinHydrologyWidget(QWidget):
     pd_period_changed = pyqtSignal(int)
     po_ramp_requested = pyqtSignal(str)
     pd_ramp_requested = pyqtSignal(str)
+    po_edit_requested = pyqtSignal()
+    pd_edit_requested = pyqtSignal()
 
     def __init__(self,parent=None):
         super().__init__(parent)
@@ -357,6 +367,8 @@ class BasinHydrologyWidget(QWidget):
         p0_row.addWidget(self.po_clip_button,0,1)
         p0_row.addWidget(self.po_ramp_button,0,2)
         p0_row.addWidget(self.po_export_button,1,1)
+        self.po_edit_button = self._edit_button(self.p0_group, self.po_edit_requested)
+        p0_row.addWidget(self.po_edit_button,1,2)
         p0_row.setColumnStretch(0,1)
         p0_layout.addLayout(p0_row)
         self.rainfall_table = QTableWidget(6,6,self)
@@ -460,6 +472,8 @@ class BasinHydrologyWidget(QWidget):
         pd_row.addWidget(self.pd_period_combo)
         pd_row.addWidget(self.pd_ramp_button)
         pd_row.addWidget(self.pd_export_button)
+        self.pd_edit_button = self._edit_button(self.rainfall_group, self.pd_edit_requested)
+        pd_row.addWidget(self.pd_edit_button)
         pd_row.addStretch()
         rainfall_layout.addLayout(pd_row)
         self.method_label = QLabel(self)
@@ -482,6 +496,16 @@ class BasinHydrologyWidget(QWidget):
         self.extrapolate_check.toggled.connect(lambda value:self._changed('extrapolate',bool(value)))
         self._refresh()
         QTimer.singleShot(0,self._fit_statistic_labels)
+
+    @staticmethod
+    def _edit_button(parent, signal):
+        button = QPushButton('Editar ráster', parent)
+        button.setFixedHeight(24)
+        button.setStyleSheet('QPushButton { padding: 1px 5px; min-height: 0px; }')
+        button.setToolTip('Modificar celdas válidas del recorte en una copia; recalcular estadísticos de la cuenca sin modificar la fuente oficial.')
+        button.setEnabled(False)
+        button.clicked.connect(lambda checked=False: signal.emit())
+        return button
 
     def _attach_ramp_menu(self, button, signal, *, kind):
         """Keep the existing menu behavior with seven palettes per raster type."""
@@ -636,6 +660,7 @@ class BasinHydrologyWidget(QWidget):
                    and not self._busy and not self._pd_clipping)
         self.pd_export_button.setEnabled(enabled)
         self.pd_ramp_button.setEnabled(enabled)
+        self.pd_edit_button.setEnabled(enabled)
 
     def set_clip_export_available(self, available):
         self._po_export_ready = bool(available)
@@ -648,6 +673,7 @@ class BasinHydrologyWidget(QWidget):
         self.po_clip_button.setEnabled(available and not self._busy)
         self.po_export_button.setEnabled(self._po_export_ready and not self._busy)
         self.po_ramp_button.setEnabled(self._po_export_ready and not self._busy)
+        self.po_edit_button.setEnabled(self._po_export_ready and not self._busy)
 
     def snapshot(self):
         return copy.deepcopy(self._state)

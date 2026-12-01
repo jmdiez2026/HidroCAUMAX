@@ -1757,7 +1757,7 @@ def _basin_raster_stats(value, area):
     required = {'source_path', 'mean_mm', 'basin_area_m2', 'covered_area_m2',
                 'valid_area_m2', 'coverage_fraction', 'valid_fraction',
                 'pixel_count', 'status', 'notes'}
-    _keys(value, required, 'estadísticas de ráster en cuenca', {'statistics','distribution'})
+    _keys(value, required, 'estadísticas de ráster en cuenca', {'statistics','distribution','edited_clip_path'})
     result = dict(value)
     result['source_path'] = _text(value['source_path'], 'ráster hidrológico de origen')
     result['basin_area_m2'] = _float(value['basin_area_m2'], 'área de estadística', positive=True)
@@ -1802,6 +1802,14 @@ def _basin_raster_stats(value, area):
     if 'distribution' in value:
         from .raster_profiles import normalise_profile
         result['distribution'] = normalise_profile(value['distribution'],mean,valid)
+    if 'edited_clip_path' in value:
+        from pathlib import Path, PureWindowsPath
+        path = _text(value['edited_clip_path'], 'ruta del recorte editado', 4096)
+        if (not path.lower().endswith(('.tif','.tiff'))
+                or not (Path(path).is_absolute() or PureWindowsPath(path).is_absolute())
+                or status not in ('ok','partial')):
+            _fail('recorte editado', 'ruta o estadísticos no válidos')
+        result['edited_clip_path'] = path
     return result
 
 
