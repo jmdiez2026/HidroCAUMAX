@@ -17,6 +17,8 @@ from qgis.PyQt.QtWidgets import (
     QPushButton, QSizePolicy, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
+from .chart_export import ChartExport
+from .chart_workbook import Chart, Series
 from .flow_quantiles import CompactTableHeader, PERIODS, estimate_flow as _estimate_precipitation
 from .flow_quantiles import estimate_period as _estimate_period
 
@@ -334,6 +336,20 @@ class _PrecipitationPlots(QWidget):
     def _render_size(self):
         return self.width(), self.height()
 
+    def export_dataset(self):
+        if self.state is None:
+            return None
+        _, known, _, _ = _precipitation_plot_inputs(self.state)
+        if not known:
+            return None
+        period, precipitation = 'Período de retorno (años)', 'Pd media (mm)'
+        return (period, precipitation), known, (
+            Chart('Pd vs. T', period, precipitation, (Series('Pd media', 0, 1, marker='1482B4'),),
+                  x_log=True, x_range=(2, 500)),
+            Chart('T vs. Pd', precipitation, period, (Series('Período de retorno', 1, 0, marker='1482B4'),),
+                  y_log=True, y_range=(2, 500)),
+        )
+
     def mousePressEvent(self,event):
         if event.button()!=Qt.LeftButton or self.state is None:
             return super().mousePressEvent(event)
@@ -572,7 +588,8 @@ class BasinHydrologyWidget(QWidget):
         self.method_label.setWordWrap(True)
         rainfall_layout.addWidget(self.method_label)
         self.plots = _PrecipitationPlots(self)
-        rainfall_layout.addWidget(self.plots)
+        self.precipitation_export = ChartExport(self.plots, self.plots.export_dataset, 'Cuantiles Pd-T')
+        rainfall_layout.addWidget(self.precipitation_export)
         self._statistics_layout_timer=QTimer(self)
         self._statistics_layout_timer.setSingleShot(True)
         self._statistics_layout_timer.timeout.connect(self._fit_statistic_labels)
@@ -1053,6 +1070,8 @@ class BasinHydrologyWidget(QWidget):
             self.inverse_label.setText(descriptions['inverse_text'])
             self.method_label.setText(descriptions['method_note'])
             self.plots.state = self.snapshot()
+        self.precipitation_export.set_available(
+            self._state is not None and any(mean is not None for mean in _means(self._state)))
         self.plots.updateGeometry();self.plots.update()
         self._rainfall_rows_timer.start(0)
         self._statistics_layout_timer.start(0)

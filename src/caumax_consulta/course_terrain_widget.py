@@ -1,24 +1,55 @@
 """Interactive elevation and local slope along the main D8 course."""
 import base64
+from itertools import zip_longest
 import math
 
 import numpy as np
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QEvent, QPointF, QRectF, Qt, pyqtSignal
-from qgis.PyQt.QtGui import QColor, QPainter, QPainterPath, QPen
-from qgis.PyQt.QtWidgets import (QButtonGroup, QCheckBox, QGraphicsRectItem, QGraphicsSimpleTextItem,
+from qgis.PyQt.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
+from qgis.PyQt.QtWidgets import (QCheckBox, QGraphicsRectItem, QGraphicsSimpleTextItem,
                                QHBoxLayout, QLabel, QSizePolicy, QToolTip, QVBoxLayout, QWidget)
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform,
                        QgsPointXY, QgsProject, QgsTask)
 from qgis.gui import QgsVertexMarker
 
+from .chart_export import ChartExport
+from .chart_workbook import Chart, Series
 from .course_flow_profile import _integer_tick_step, course_centres
-from .course_terrain import PROFILE_HEIGHTS, cell_slopes, mean_slopes, read_course_heights, station_range
+from .course_terrain import (CENTRAL_SLOPE, MEAN_SLOPE, PROFILE_HEIGHTS, cell_slopes,
+                             mean_slopes, read_course_heights)
 from .delineation_cleanup import register_overlay, remove_overlay
+from .native_decimal import format_decimal
+
+
+FULL_COLOR = '#1482b4'
+CENTRAL_COLOR = '#227345'
+ENDPOINT_COLOR = '#ffdb4d'
 
 
 def _integer_ticks(lower, upper, step):
     return range(math.ceil(lower / step) * step, math.floor(upper) + 1, step)
+
+
+def _vertical_bounds(values, slope):
+    finite = values[np.isfinite(values)]
+    if not len(finite):
+        return None
+    lower, upper = finite.min(), finite.max()
+    if not slope:
+        lower, upper = math.floor(lower), math.ceil(upper)
+    if math.isclose(lower, upper, rel_tol=1e-12, abs_tol=1e-12):
+        padding = 0.001 if slope else 1
+        lower, upper = lower - padding, upper + padding
+    return lower, upper
+
+
+def _value_at_station(stations, values, station):
+    index = np.searchsorted(stations, station)
+    if index < len(stations) and stations[index] == station:
+        return values[index]
+    # Interpolate solely along the drawn segment. NaN endpoints preserve gaps.
+    return np.interp(station, stations[index - 1:index + 1], values[index - 1:index + 1])
 
 
 class _ReadTask(QgsTask):
@@ -45,6 +76,11 @@ class _Plot(QWidget):
         self.setMouseTracking(True)
         self.setMinimumSize(320, 260)
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self.profile, 'summary'):
+            self.profile._refresh_summary(self.profile.slope_check.isChecked())
+
     def horizontal_ticks(self, box=None):
         x0, x1 = self.profile.limits[:2]
         box = self.chart_rect() if box is None else box
@@ -53,24 +89,32 @@ class _Plot(QWidget):
         return _integer_ticks(x0, x1, _integer_tick_step(x1 - x0, divisions))
 
     def vertical_ticks(self):
-        y0, y1 = self.profile.limits[2:]
-        if self.profile.slope_check.isChecked():
+        return self._vertical_ticks(self.profile.limits[2:], self.profile.slope_check.isChecked())
+
+    @staticmethod
+    def _vertical_ticks(bounds, slope):
+        y0, y1 = bounds
+        if slope:
             return np.linspace(y0, y1, 6)
         return _integer_ticks(y0, y1, _integer_tick_step(y1 - y0, 7))
 
-    def _vertical_label(self, value):
-        if self.profile.slope_check.isChecked():
+    @staticmethod
+    def _vertical_label(value, slope):
+        if slope:
             return f'{value:.4g}'.replace('.', ',')
         return str(value)
 
     def chart_rect(self):
         metrics = self.fontMetrics()
         line_height = metrics.height()
-        top = self.profile.slope_check.sizeHint().height() + 10
+        header = self.profile.header.layout()
+        top = max(header.minimumSize().height(), header.heightForWidth(max(1, self.width() - 14))) + 10
         left, right = line_height + 14, 12
         if self.profile.limits is not None:
-            left += max((metrics.horizontalAdvance(self._vertical_label(value))
-                         for value in self.vertical_ticks()), default=0)
+            # Reserve the same abscissa geometry and integer ticks in both modes.
+            left += max((metrics.horizontalAdvance(self._vertical_label(value, slope))
+                         for slope, bounds in self.profile.y_bounds.items() if bounds is not None
+                         for value in self._vertical_ticks(bounds, slope)), default=0)
             right = max(right, metrics.horizontalAdvance(str(math.ceil(self.profile.limits[1]))) // 2 + 5)
         return QRectF(self.rect()).adjusted(left, top, -right, -(2 * line_height + 10))
 
@@ -79,6 +123,21 @@ class _Plot(QWidget):
         box = self.chart_rect() if box is None else box
         return QPointF(box.left() + box.width() * (station - x0) / (x1 - x0),
                        box.bottom() - box.height() * (value - y0) / (y1 - y0))
+
+    def _line_path(self, stations, values, box):
+        path = QPainterPath()
+        connected = False
+        for station, value in zip(stations, values):
+            if np.isfinite(value):
+                point = self.xy(station, value, box)
+                if connected:
+                    path.lineTo(point)
+                else:
+                    path.moveTo(point)
+                connected = True
+            else:
+                connected = False
+        return path
 
     def paintEvent(self, event):
         profile = self.profile
@@ -102,6 +161,7 @@ class _Plot(QWidget):
         for station in guides:
             x = self.xy(station, y0, box).x()
             painter.drawLine(QPointF(x, box.top()), QPointF(x, box.bottom()))
+        slope = profile.slope_check.isChecked()
         for value in vertical:
             y = self.xy(x0, value, box).y()
             painter.drawLine(QPointF(box.left(), y), QPointF(box.right(), y))
@@ -118,7 +178,7 @@ class _Plot(QWidget):
             y = self.xy(x0, value, box).y()
             painter.drawLine(QPointF(box.left() - 3, y), QPointF(box.left(), y))
             painter.drawText(QRectF(label_left, y - line_height / 2, box.left() - label_left - 5, line_height),
-                             Qt.AlignRight | Qt.AlignVCenter, self._vertical_label(value))
+                             Qt.AlignRight | Qt.AlignVCenter, self._vertical_label(value, slope))
         painter.drawRect(box)
         painter.drawText(QRectF(box.left(), box.bottom() + line_height + 5, box.width(), line_height),
                          Qt.AlignCenter, 'Abscisado (km)')
@@ -130,20 +190,11 @@ class _Plot(QWidget):
         painter.restore()
         painter.save()
         painter.setClipRect(box.adjusted(-1, -1, 1, 1))
-        painter.setPen(QPen(QColor('#1482b4'), 2))
-        path = QPainterPath()
-        connected = False
-        for station, value in zip(profile.rows[:, 0], profile.values):
-            if np.isfinite(value):
-                point = self.xy(station, value, box)
-                if connected:
-                    path.lineTo(point)
-                else:
-                    path.moveTo(point)
-                connected = True
-            else:
-                connected = False
-        painter.drawPath(path)
+        painter.setPen(QPen(QColor(FULL_COLOR), 2))
+        painter.drawPath(self._line_path(profile.rows[:, 0], profile.values, box))
+        if profile.central_values.size:
+            painter.setPen(QPen(QColor(CENTRAL_COLOR), 4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            painter.drawPath(self._line_path(profile.central_stations, profile.central_values, box))
         if profile.selected is not None:
             index = profile.selected
             point = self.xy(profile.rows[index, 0], profile.values[index], box)
@@ -151,6 +202,13 @@ class _Plot(QWidget):
             painter.setBrush(QColor('#ffa145'))
             painter.drawEllipse(point, 5, 5)
         painter.restore()
+        if profile.central_values.size:
+            painter.setPen(QPen(QColor(CENTRAL_COLOR), 2))
+            painter.setBrush(QColor(ENDPOINT_COLOR))
+            for index in (0, -1):
+                value = profile.central_values[index]
+                if np.isfinite(value):
+                    painter.drawEllipse(self.xy(profile.central_stations[index], value, box), 5, 5)
 
     def _index_at(self, pos):
         box = self.chart_rect()
@@ -186,6 +244,9 @@ class CourseTerrainWidget(QWidget):
         super().__init__(parent)
         self.rows = np.empty((0, 3))
         self.heights = self.slopes = self.values = np.empty(0)
+        self.y_bounds = {}
+        self.slope_means = {}
+        self.central_stations = self.central_values = np.empty(0)
         self.visible = np.empty(0, dtype=int)
         self.limits = self.selected = None
         self._task = self._canvas = self._viewport = self._marker = self._press = None
@@ -207,25 +268,24 @@ class CourseTerrainWidget(QWidget):
         plot_layout = QVBoxLayout(self.plot)
         plot_layout.setContentsMargins(6, 4, 8, 0)
         plot_layout.setSpacing(0)
-        controls = QHBoxLayout()
+        self.header = QWidget(self.plot)
+        controls = QHBoxLayout(self.header)
+        controls.setContentsMargins(0, 0, 0, 0)
         controls.setSpacing(9)
-        controls.addStretch()
-        self.full_check = QCheckBox('L', self.plot)
-        self.central_check = QCheckBox('L10-85', self.plot)
-        self.slope_check = QCheckBox('Pendiente', self.plot)
-        self.full_check.setToolTip('Longitud total del curso principal')
+        self.summary = QLabel(self.header)
+        self.summary.setTextFormat(Qt.RichText)
+        self.summary.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        controls.addWidget(self.summary, 1)
+        self.central_check = QCheckBox('L10-85', self.header)
+        self.slope_check = QCheckBox('Pendiente', self.header)
         self.central_check.setToolTip('Del 10 % al 85 % de L desde el cierre')
-        self.extent = QButtonGroup(self)
-        for check in (self.full_check, self.central_check):
-            self.extent.addButton(check)
-        self.full_check.setChecked(True)
-        for check in (self.full_check, self.central_check, self.slope_check):
-            controls.addWidget(check)
-        self.extent.buttonClicked.connect(self.refresh)
-        self.slope_check.toggled.connect(self._use_slope)
-        plot_layout.addLayout(controls)
+        for check in (self.central_check, self.slope_check):
+            controls.addWidget(check, 0, Qt.AlignTop)
+            check.toggled.connect(self.refresh)
+        plot_layout.addWidget(self.header)
         plot_layout.addStretch()
-        layout.addWidget(self.plot)
+        self.export = ChartExport(self.plot, self._export_dataset, 'Perfil longitudinal curso principal')
+        layout.addWidget(self.export)
 
     def fit_width(self, width):
         height = max(190, min(260, round(width * .62)))
@@ -237,11 +297,6 @@ class CourseTerrainWidget(QWidget):
     @property
     def axis_title(self):
         return 'Pendiente (m/m)' if self.slope_check.isChecked() else 'Altitud (m)'
-
-    def _use_slope(self, checked):
-        if checked:
-            self.full_check.setChecked(True)
-        self.refresh()
 
     def set_analysis(self, analysis, dem_path, canvas):
         self.clear()
@@ -276,6 +331,9 @@ class CourseTerrainWidget(QWidget):
     def _set_heights(self, heights):
         self.heights = heights
         self.slopes = cell_slopes(self.rows[:, 1:], heights)
+        self.y_bounds = {False: _vertical_bounds(self.heights, False),
+                         True: _vertical_bounds(self.slopes, True)}
+        self.slope_means = mean_slopes(self.rows[:, 0], self.slopes)
         self.refresh()
 
     def _read_finished(self, task, success):
@@ -285,38 +343,97 @@ class CourseTerrainWidget(QWidget):
         self.note = 'Perfil longitudinal sin cotas disponibles.'
         if success:
             self._set_heights(task.heights)
-            metrics = mean_slopes(self.rows[:, 0], self.slopes)
             packed = base64.b64encode(task.heights.astype('<f8', copy=False).tobytes()).decode('ascii')
-            self.recovered.emit(self.analysis, metrics, packed)
+            self.recovered.emit(self.analysis, self.slope_means, packed)
         self.plot.update()
 
     def refresh(self, *args):
         self.limits = None
         self.visible = np.empty(0, dtype=int)
+        self.central_stations = self.central_values = np.empty(0)
         slope = self.slope_check.isChecked()
         self.values = self.slopes if slope else self.heights
-        if len(self.values) and self.rows[-1, 0] > 0:
+        bounds = self.y_bounds.get(slope)
+        if bounds is not None and self.rows[-1, 0] > 0:
             stations = self.rows[:, 0]
-            x0, x1 = 0., stations[-1]
+            length = stations[-1]
+            self.limits = (0., length, *bounds)
+            self.visible = np.flatnonzero(np.isfinite(self.values))
             if self.central_check.isChecked():
-                x0, x1 = .10 * x1, .85 * x1
-            finite = np.isfinite(self.values)
-            self.visible = np.flatnonzero(station_range(stations, x0, x1) & finite)
-            if len(self.visible):
-                active = self.values[finite]
-                y0, y1 = active.min(), active.max()
-                if not slope:
-                    y0, y1 = math.floor(y0), math.ceil(y1)
-                if y0 == y1:
-                    pad = 0.001 if slope else 1
-                    y0, y1 = y0 - pad, y1 + pad
-                self.limits = x0, x1, y0, y1
-        self.note = ('Perfil longitudinal sin datos en el tramo seleccionado.'
-                     if len(self.values) else 'Perfil longitudinal sin cotas disponibles.')
+                start, end = .10 * length, .85 * length
+                between = (stations > start) & (stations < end)
+                self.central_stations = np.r_[start, stations[between], end]
+                self.central_values = np.r_[_value_at_station(stations, self.values, start),
+                                            self.values[between],
+                                            _value_at_station(stations, self.values, end)]
+        self._refresh_summary(slope)
+        self.note = ('Perfil longitudinal sin pendientes disponibles.' if slope
+                     else 'Perfil longitudinal sin cotas disponibles.')
         if self.selected not in self.visible:
             self.selected = None
+        self.export.set_available(self.limits is not None)
         self._update_marker()
         self.plot.update()
+
+    def _refresh_summary(self, slope):
+        if not len(self.heights):
+            self.summary.clear()
+            self.summary.setToolTip('')
+            return
+        if slope:
+            total = self.slope_means[MEAN_SLOPE]
+            central = self.slope_means[CENTRAL_SLOPE]
+            labels = ('Pendiente media (L)', 'Pendiente media (L10-85)')
+            short_labels = ('J', 'J10-85')
+            unit, precision = 'm/m', '.4f'
+        else:
+            total = self.rows[-1, 0]
+            central = .75 * total
+            labels = ('Longitud total (L)', 'Longitud L10-85')
+            short_labels = ('L', 'L10-85')
+            unit, precision = 'km', '.2f'
+        count = 2 if self.central_check.isChecked() else 1
+        values = [format_decimal(value, precision) if value is not None else 'n.d.'
+                  for value in (total, central)[:count]]
+        full = [f'{label} · {value} {unit}' for label, value in zip(labels, values)]
+        self.summary.setToolTip('\n'.join(full))
+        font = QFont(self.header.font())
+        width = self.plot.width() - 32 - sum(
+            check.sizeHint().width() for check in (self.central_check, self.slope_check))
+        metrics = QFontMetrics(font)
+        if max(map(metrics.horizontalAdvance, full)) + 6 > width:
+            labels = short_labels
+        compact = [f'{label} · {value} {unit}' for label, value in zip(labels, values)]
+        if max(map(metrics.horizontalAdvance, compact)) + 6 > width:
+            unit = ''
+            minimum = max(8, round(metrics.height() * .65))
+            needed = max(metrics.horizontalAdvance(f'{label} · {value}')
+                         for label, value in zip(labels, values))
+            if needed > max(width, 1):
+                font.setPixelSize(max(minimum, round(metrics.height() * width / needed * .8)))
+        self.summary.setFont(font)
+        self.summary.setText('<br>'.join(
+            f'<span style="color:{color}">{label} · <b>'
+            f'{value} {unit}</b></span>' for label, value, color in
+            zip(labels, values, (FULL_COLOR, CENTRAL_COLOR))))
+
+    def _export_dataset(self):
+        if self.limits is None:
+            return None
+        x_title, y_title = 'Abscisado (km)', self.axis_title
+        headers = [x_title, y_title]
+        columns = [self.rows[:, 0], self.values]
+        series = [Series('L', 0, 1, FULL_COLOR[1:])]
+        if self.central_values.size:
+            headers.extend(('Abscisado L10-85 (km)', f'{y_title} L10-85',
+                            'Extremos L10-85 (km)', f'{y_title} en los extremos'))
+            columns.extend((self.central_stations, self.central_values,
+                            self.central_stations[[0, -1]], self.central_values[[0, -1]]))
+            series.extend((Series('L10-85', 2, 3, CENTRAL_COLOR[1:], 4),
+                           Series('Extremos L10-85', 4, 5, CENTRAL_COLOR[1:], 0, ENDPOINT_COLOR[1:])))
+        return (headers, list(zip_longest(*columns)),
+                (Chart('Perfil Longitudinal Curso Principal', x_title, y_title, tuple(series),
+                       x_range=self.limits[:2], y_range=self.limits[2:]),))
 
     def nearest_station(self, station):
         distances = np.abs(self.rows[self.visible, 0] - station)
@@ -411,4 +528,6 @@ class CourseTerrainWidget(QWidget):
         self.analysis = self.selected = None
         self.rows = np.empty((0, 3))
         self.heights = self.slopes = np.empty(0)
+        self.y_bounds.clear()
+        self.slope_means.clear()
         self.refresh()

@@ -250,27 +250,38 @@ class RationalBasinDialogTests(unittest.TestCase):
         self.assertEqual(profile.selected, len(profile.rows) - 1)
 
         full_altitude_limits = profile.limits[2:]
+        full_length_axis = profile.limits[:2]
+        self.assertIn('Longitud total (L)', profile.summary.toolTip())
+        self.assertNotIn('Longitud L10-85', profile.summary.toolTip())
+        self.assertEqual(profile.central_values.size, 0)
         profile.central_check.click()
-        self.assertFalse(profile.full_check.isChecked())
-        self.assertEqual(profile.limits[:2], (.1 * profile.rows[-1, 0], .85 * profile.rows[-1, 0]))
+        self.assertEqual(profile.limits[:2], full_length_axis)
         self.assertEqual(profile.limits[2:], full_altitude_limits)
+        self.assertIn('Longitud L10-85', profile.summary.toolTip())
+        self.assertEqual(profile.selected, len(profile.rows) - 1)
         profile.slope_check.click()
         self.assertEqual(profile.axis_title, 'Pendiente (m/m)')
-        self.assertTrue(profile.full_check.isChecked())
-        self.assertFalse(profile.central_check.isChecked())
-        self.assertEqual(profile.limits[:2], (0., profile.rows[-1, 0]))
+        self.assertTrue(profile.central_check.isChecked())
+        self.assertEqual(profile.limits[:2], full_length_axis)
         self.assertAlmostEqual(float(np.mean(profile.slopes[profile.visible])),
                                dialog.analysis.values['main_course_mean_slope'])
+        self.assertAlmostEqual(profile.slope_means['main_course_mean_slope_10_85'],
+                               dialog.analysis.values['main_course_mean_slope_10_85'])
+        self.assertIn('Pendiente media (L10-85)', profile.summary.toolTip())
         full_slope_limits = profile.limits[2:]
         profile.central_check.click()
         self.assertEqual(profile.limits[2:], full_slope_limits)
-        self.assertAlmostEqual(float(np.mean(profile.slopes[profile.visible])),
-                               dialog.analysis.values['main_course_mean_slope_10_85'])
+        self.assertEqual(profile.central_values.size, 0)
+        self.assertIn('Pendiente media (L)', profile.summary.toolTip())
+        self.assertNotIn('Pendiente media (L10-85)', profile.summary.toolTip())
         labels = [dialog.table.item(row, 0).text() for row in range(dialog.table.rowCount())]
         self.assertIn('Pendiente media curso principal (J) [m/m]', labels)
         self.assertIn('Pendiente media curso principal 10%-85% (J10-85) [m/m]', labels)
 
     def test_longitudinal_axes_use_integer_distance_and_altitude_ticks(self):
+        from qgis.PyQt.QtGui import QColor
+        from caumax_consulta.course_terrain_widget import CENTRAL_COLOR, ENDPOINT_COLOR, FULL_COLOR
+
         dialog = self.dialog
         dialog.show()
         self.fixture.app.processEvents()
@@ -278,24 +289,116 @@ class RationalBasinDialogTests(unittest.TestCase):
         # Use a course that spans enough kilometres to exercise integer ticks.
         stations = np.linspace(0, 15.9, 17)
         profile.rows = np.column_stack((stations, stations * 1000, np.zeros(len(stations))))
-        heights = np.linspace(857.8, 1361.6, len(stations))
+        heights = 857.8 + 503.8 * (stations / stations[-1]) ** 1.5
         profile._set_heights(heights)
-        for width in (420, 710):
+        for width in (320, 420, 710):
             with self.subTest(width=width):
+                profile.slope_check.setChecked(False)
+                profile.central_check.setChecked(False)
                 profile.plot.resize(width, 280)
                 profile.plot.layout().activate()
                 box = profile.plot.chart_rect()
-                checks = (profile.full_check, profile.central_check, profile.slope_check)
-                self.assertTrue(all(check.parentWidget() is profile.plot and check.isVisible()
+                checks = (profile.central_check, profile.slope_check)
+                self.assertEqual([check.text() for check in profile.plot.findChildren(type(checks[0]))],
+                                 ['L10-85', 'Pendiente'])
+                self.assertTrue(all(check.parentWidget() is profile.header and check.isVisible()
                                     for check in checks))
                 self.assertTrue(all(0 <= check.geometry().top()
-                                    and check.geometry().bottom() < box.top() for check in checks))
+                                    and check.mapTo(profile.plot, check.rect().bottomLeft()).y() < box.top()
+                                    for check in checks))
+                self.assertLess(profile.summary.geometry().right(), profile.central_check.x())
                 horizontal = list(profile.plot.horizontal_ticks(box))
                 vertical = list(profile.plot.vertical_ticks())
                 self.assertTrue(horizontal and vertical)
                 self.assertTrue(all(value == int(value) for value in horizontal + vertical))
                 if width == 710:
                     self.assertGreater(len(horizontal), 6)
+                for slope in (False, True):
+                    profile.slope_check.setChecked(slope)
+                    profile.central_check.setChecked(True)
+                    profile.plot.layout().activate()
+                    self.assertLess(profile.summary.mapTo(profile.plot, profile.summary.rect().bottomLeft()).y(),
+                                    profile.plot.chart_rect().top())
+                    self.assertEqual(box.left(), profile.plot.chart_rect().left())
+                    self.assertEqual(box.right(), profile.plot.chart_rect().right())
+                    self.assertEqual(horizontal, list(profile.plot.horizontal_ticks()))
+                    endpoints = (stations[-1] * .10, stations[-1] * .85)
+                    np.testing.assert_allclose(profile.central_stations[[0, -1]], endpoints)
+                    np.testing.assert_allclose(profile.central_values[[0, -1]],
+                                               np.interp(endpoints, stations, profile.values))
+                    image = profile.plot.grab().toImage()
+                    def check_color(station, target, tolerance=0):
+                        value = np.interp(station, stations, profile.values)
+                        point = (profile.plot.xy(station, value) * image.devicePixelRatio()).toPoint()
+                        target = QColor(target)
+                        colors = (image.pixelColor(point.x() + dx, point.y() + dy)
+                                  for dx in (-1, 0, 1) for dy in (-1, 0, 1))
+                        difference = min(abs(color.red() - target.red()) +
+                                         abs(color.green() - target.green()) +
+                                         abs(color.blue() - target.blue()) for color in colors)
+                        self.assertLessEqual(difference, tolerance, (
+                            slope, station, point, image.size(), profile.plot.size(), profile.plot.chart_rect()))
+                    check_color(stations[-1] * .04, FULL_COLOR, 70)
+                    check_color(stations[-1] * .5, CENTRAL_COLOR)
+                    for endpoint in endpoints:
+                        check_color(endpoint, ENDPOINT_COLOR)
+                    profile.central_check.setChecked(False)
+                profile.slope_check.setChecked(False)
+
+        # A clipped segment may begin in a NoData gap without losing the full axis.
+        heights[1:4] = np.nan
+        profile._set_heights(heights)
+        profile.central_check.setChecked(True)
+        self.assertTrue(np.isnan(profile.central_values[0]))
+        self.assertEqual(profile.limits[:2], (0., stations[-1]))
+
+    def test_three_chart_buttons_export_the_visible_modes_as_linked_workbooks(self):
+        import xml.etree.ElementTree as ET
+        from zipfile import ZipFile
+        from test_basin_hydrology_widget import result
+
+        dialog = self.dialog
+        profile = dialog.course_terrain_widget
+        profile.central_check.setChecked(True)
+        profile.slope_check.setChecked(True)
+        hypsometry = dialog.hypsometry_widget
+        hypsometry.set_dimensionless(True)
+        hydrology = dialog.basin_hydrology_widget
+        hydrology.set_result('rainfall', {str(period): result(29 + index * 6, area=dialog.analysis.area_m2)
+                                          for index, period in enumerate((2, 5, 10, 25, 100, 500))})
+        dialog.show()
+        self.fixture.app.processEvents()
+        for control, name, charts, expected_header in (
+                (hypsometry.export, 'Hipsometría', 1, 'Área relativa (a/A)'),
+                (profile.export, 'Perfil', 1, 'Pendiente (m/m)'),
+                (hydrology.precipitation_export, 'Pd-T', 2, 'Pd media (mm)')):
+            with self.subTest(name=name):
+                button = control.button
+                plot = control.layout().itemAt(1).widget()
+                self.assertEqual(button.text(), 'Exportar XLS')
+                self.assertTrue(button.isEnabled())
+                self.assertGreaterEqual(button.geometry().right(), control.width() - 7)
+                self.assertLess(button.geometry().bottom(), plot.y())
+                path = self.fixture.folder / (name + '.xlsx')
+                with patch('caumax_consulta.chart_export.QFileDialog.getSaveFileName',
+                           return_value=(str(path), 'Libro de Excel (*.xlsx)')), \
+                        patch.object(self.manager, 'addTask', return_value=1) as submit:
+                    button.click()
+                task = submit.call_args.args[0]
+                self.assertFalse(button.isEnabled())
+                self.assertTrue(task.run(), task.error)
+                task.finished(True)
+                self.assertTrue(button.isEnabled())
+                with ZipFile(path) as workbook:
+                    sheet = ET.fromstring(workbook.read('xl/worksheets/sheet1.xml'))
+                    self.assertIn(expected_header, [node.text for node in sheet.findall('.//{*}t')])
+                    names = [name for name in workbook.namelist() if name.startswith('xl/charts/chart')]
+                    self.assertEqual(len(names), charts)
+                    for part in names:
+                        chart = ET.fromstring(workbook.read(part))
+                        formulas = chart.findall('.//{*}ser//{*}f')
+                        self.assertTrue(formulas)
+                        self.assertTrue(all(node.text.startswith('Datos!$') for node in formulas))
 
     def test_rational_window_resizes_and_keeps_actions_and_user_geometry(self):
         from qgis.PyQt.QtGui import QFont, QFontDatabase

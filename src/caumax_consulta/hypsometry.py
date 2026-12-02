@@ -8,6 +8,9 @@ from qgis.PyQt.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen
 from qgis.PyQt.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSlider,
                                QVBoxLayout, QWidget)
 
+from .chart_export import ChartExport
+from .chart_workbook import Chart, Series
+
 def _finite(value):
     try:
         number = float(value)
@@ -357,7 +360,8 @@ class HypsometricWidget(QWidget):
         self.curve_title.setWordWrap(True)
         self.curve_title.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
         layout.addWidget(self.curve_title)
-        layout.addWidget(self.canvas)
+        self.export = ChartExport(self.canvas, self._export_dataset, 'Curva hipsométrica')
+        layout.addWidget(self.export)
         layout.addWidget(self.selection_label)
         self.dimensionless_check.toggled.connect(self._refresh)
         self._refresh()
@@ -398,6 +402,15 @@ class HypsometricWidget(QWidget):
 
     def plot_data(self):
         return curve_plot_data(self.analysis, self.is_dimensionless())
+
+    def _export_dataset(self):
+        data = self.plot_data()
+        if not data['available']:
+            return None
+        headers = data['x_label'], data['y_label']
+        rows = list(zip((value * data['x_scale'] for value in data['x']), data['y']))
+        return headers, rows, (Chart('Curva Hipsométrica', *headers, (Series('Curva', 0, 1),),
+                                    x_range=data['x_display_limits'], y_range=data['y_display_limits']),)
 
     def selection_state(self):
         """Portable display state; the DEM selection raster is regenerated on restore."""
@@ -546,6 +559,7 @@ class HypsometricWidget(QWidget):
 
     def _refresh(self, *unused):
         data = self.plot_data()
+        self.export.set_available(data['available'])
         self.hi_label.setText(_title(data['hi']))
         self.status_label.setText('' if data['available'] else data['reason'])
         if self._selected_index is not None:

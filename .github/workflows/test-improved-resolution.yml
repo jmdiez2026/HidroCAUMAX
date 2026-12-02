@@ -78,7 +78,7 @@ jobs:
         run: |
           sudo sed -i -E 's#https?://[^/]+\.archive\.ubuntu\.com/ubuntu/?#https://archive.ubuntu.com/ubuntu/#g' /etc/apt/sources.list.d/ubuntu.sources
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends python3-qgis python3-gdal
+          sudo apt-get install -y --no-install-recommends python3-qgis python3-gdal libreoffice-calc
       - name: Probar P0-Pd PDF y perfiles longitudinales
         env:
           QT_QPA_PLATFORM: offscreen
@@ -96,6 +96,6 @@ jobs:
         run: |
           export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg-runtime"
           export PYTHONPATH="$GITHUB_WORKSPACE/src:$GITHUB_WORKSPACE/tests"
-          for pattern in 'test_basin_hydrology_widget.py' 'test_crop_edit_dialog.py' 'test_crop_map_editor.py' 'test_session_store.py' 'test_rational_layers_bridge.py' 'test_rational_export.py' 'test_rational_basin_dialog.py'; do
+          for pattern in 'test_basin_hydrology_widget.py' 'test_crop_edit_dialog.py' 'test_crop_map_editor.py' 'test_session_store.py' 'test_rational_layers_bridge.py' 'test_rational_export.py' 'test_rational_basin_dialog.py' 'test_chart_workbook.py'; do
             timeout --signal=TERM --kill-after=5s 90s /usr/bin/python3 -m unittest discover -s tests -p "$pattern" -v
           done

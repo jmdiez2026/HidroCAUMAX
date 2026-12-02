@@ -146,10 +146,11 @@ class BasinHydrologyDialogTests(unittest.TestCase):
         altitude_limits = profile.limits[2:]
         self.assertEqual(altitude_limits, (100, 135))
         profile.central_check.click()
-        np.testing.assert_allclose(profile.limits[:2], (.010, .085))
+        np.testing.assert_allclose(profile.limits[:2], (0, .1))
+        np.testing.assert_allclose(profile.central_stations[[0, -1]], (.010, .085))
         self.assertEqual(profile.limits[2:], altitude_limits)
         profile.slope_check.click()
-        self.assertTrue(profile.full_check.isChecked())
+        self.assertTrue(profile.central_check.isChecked())
         self.assertEqual(profile.axis_title, 'Pendiente (m/m)')
         np.testing.assert_allclose(profile.limits[:2], (0., .1))
         np.testing.assert_allclose(profile.slopes, slopes)

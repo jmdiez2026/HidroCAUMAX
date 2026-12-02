@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.47 (02/12/2026)
+
+- El perfil longitudinal fija el abscisado en L, muestra L10-85 como un tramo superpuesto y presenta las longitudes o pendientes medias del modo activo.
+- La curva hipsométrica, el perfil y el par de gráficas Pd–T se exportan como tablas con gráficos vinculados en Excel. El formato predeterminado es XLSX y se ofrece XLS 97-2003 con un conversor compatible.
+
 # HidroCAUMAX 1.0.46 (02/12/2026)
 
 - El editor de recortes de P₀ y Pd-T enlaza mapa y tabla en IC-5.2 y SNCZI. La selección admite clic, Ctrl+clic para añadir o quitar y arrastre rectangular.
