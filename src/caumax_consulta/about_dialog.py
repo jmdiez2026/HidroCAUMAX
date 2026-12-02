@@ -116,14 +116,14 @@ class AboutDialog(QDialog):
             self.about_label = _plain_label(metadata['about'])
             body.addWidget(self.about_label)
 
-        links = []
+        references = []
         for key, title in (('homepage', 'Página web'), ('tracker', 'Seguimiento de errores'),
                            ('repository', 'Repositorio de código')):
             url = QUrl(metadata.get(key, ''))
             if url.isValid() and url.host() and url.scheme() in ('https', 'http'):
-                links.append(_external_link(title, url))
-        if links:
-            body.addWidget(_links_label(' · '.join(links)))
+                references.append(title)
+        if references:
+            body.addWidget(_plain_label(' · '.join(references)))
         body.addStretch()
 
         footer = QHBoxLayout()

@@ -17,6 +17,8 @@ _SUN /= np.linalg.norm(_SUN)
 _MAX_MARKS = 2200
 _MAX_ARROWS = 420
 _FLOW_OUTLINE = QColor('#19394a')
+_LONGEST_ROUTE_COLOR = QColor('#FFEA24')
+_LONGEST_ROUTE_OUTLINE = QColor('#17130B')
 _INITIAL_VIEW = (-.47, .77, 1.)
 _ZOOM_STEP = 1.18
 _MIN_ZOOM, _MAX_ZOOM = .55, 4.
@@ -94,6 +96,7 @@ class FlowAnimationRelief(QWidget):
         self._particles = np.empty((0, 3))
         self._headings = None
         self._buckets = np.empty(0, dtype=np.intp)
+        self._highlighted_particle = None
 
     def zoom_in(self):
         self._zoom_by(1.)
@@ -151,6 +154,21 @@ class FlowAnimationRelief(QWidget):
         if dx is not None and dy is not None:
             east, north = x + np.asarray(dx), y + np.asarray(dy)
             self._headings = self._coordinates(east, north, self._sample_height(east, north))
+        self.update()
+
+    def set_highlighted_particle(self, particle):
+        """Set the highlighted headwater position and receiver direction in the native CRS."""
+        self._highlighted_particle = None
+        if particle is not None:
+            try:
+                x, y, dx, dy = map(float, particle)
+            except (TypeError, ValueError):
+                pass
+            else:
+                east, north = np.array([x, x + dx]), np.array([y, y + dy])
+                if np.isfinite(east).all() and np.isfinite(north).all():
+                    heights = self._sample_height(east, north)
+                    self._highlighted_particle = self._coordinates(east, north, heights)
         self.update()
 
     def _sample_height(self, east, north):
@@ -262,6 +280,9 @@ class FlowAnimationRelief(QWidget):
                 self._draw_headings(painter, screen, indexes)
             painter.restore()
         self._draw_outlet(painter)
+        if self._highlighted_particle is not None and self._symbol_opacity:
+            painter.setOpacity(self._symbol_opacity)
+            self._draw_highlighted_particle(painter)
         painter.end()
 
     def _visible_marks(self, screen):
@@ -310,21 +331,41 @@ class FlowAnimationRelief(QWidget):
             if self._arrow_style == 'trail':
                 self._draw_trails(painter, origin[mask], direction[mask], bucket, color)
                 continue
-            axis = direction[mask] * self._arrow_size
-            start = origin[mask] - axis * (3. + bucket)
-            tip = origin[mask] + axis * (5. + bucket)
-            notch = tip - axis * (3. + bucket / 2)
-            wing = np.column_stack((-axis[:, 1], axis[:, 0])) * (2. + bucket / 2)
-            lines = [QLineF(QPointF(*a), QPointF(*b))
-                     for a, b in zip(np.concatenate((start, notch + wing, notch - wing)),
-                                     np.tile(tip, (3, 1)))]
-            if self._symbol_outline:
-                painter.setPen(QPen(_FLOW_OUTLINE, 3. * self._arrow_width,
-                                    Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-                painter.drawLines(lines)
-            painter.setPen(QPen(color, 1.65 * self._arrow_width,
-                                Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            self._draw_arrows(painter, origin[mask], direction[mask], bucket, color)
+
+    def _draw_arrows(self, painter, origin, direction, bucket, color, *,
+                     magnification=1., outline=_FLOW_OUTLINE):
+        axis = direction * (magnification * self._arrow_size)
+        start = origin - axis * (3. + bucket)
+        tip = origin + axis * (5. + bucket)
+        notch = tip - axis * (3. + bucket / 2)
+        wing = np.column_stack((-axis[:, 1], axis[:, 0])) * (2. + bucket / 2)
+        lines = [QLineF(QPointF(*a), QPointF(*b))
+                 for a, b in zip(np.concatenate((start, notch + wing, notch - wing)),
+                                 np.tile(tip, (3, 1)))]
+        width = magnification * self._arrow_width
+        if self._symbol_outline:
+            painter.setPen(QPen(outline, 3. * width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             painter.drawLines(lines)
+        painter.setPen(QPen(color, 1.65 * width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        painter.drawLines(lines)
+
+    def _draw_highlighted_particle(self, painter):
+        points = self._screen(self._project(self._highlighted_particle)[0])
+        delta = points[1] - points[0]
+        distance = math.hypot(*delta)
+        if distance > .001:
+            self._draw_arrows(painter, points[:1], (delta / distance)[None, :], 0,
+                              _LONGEST_ROUTE_COLOR, magnification=2., outline=_LONGEST_ROUTE_OUTLINE)
+            return
+        point = QPointF(*points[0])
+        diameter = 6. * self._arrow_size
+        if self._symbol_outline:
+            painter.setPen(QPen(_LONGEST_ROUTE_OUTLINE, diameter + 2. * self._arrow_width,
+                                Qt.SolidLine, Qt.RoundCap))
+            painter.drawPoint(point)
+        painter.setPen(QPen(_LONGEST_ROUTE_COLOR, diameter, Qt.SolidLine, Qt.RoundCap))
+        painter.drawPoint(point)
 
     def _draw_trails(self, painter, origin, direction, bucket, color):
         tail = direction * ((10. + 2. * bucket) * self._arrow_size)

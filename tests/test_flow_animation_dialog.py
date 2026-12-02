@@ -1,5 +1,6 @@
 """Verify timer-driven D8 playback and temporary drawing on a real QGIS canvas."""
 
+import math
 import os
 from pathlib import Path
 import struct
@@ -44,6 +45,11 @@ class _Animation:
         y = np.array([4700060. + 40. * progress, 4700070. + 30. * progress])
         weights = np.array([.05, 1.]) if concentration else np.ones(2)
         return x, y, weights, np.array([90., 80.]), np.array([40., 30.])
+
+    def farthest_particle(self, progress):
+        if progress >= 1.:
+            return None
+        return 500010. + 90. * progress, 4700060. + 40. * progress, 90., 40.
 
 
 class _DenseAnimation(_Animation):
@@ -92,6 +98,15 @@ class FlowAnimationDialogTests(unittest.TestCase):
         return view.grab().toImage()
 
     @staticmethod
+    def _has_yellow_arrow(image):
+        image = image.convertToFormat(QImage.Format_RGB888)
+        raw = np.frombuffer(image.constBits().asstring(image.sizeInBytes()), dtype=np.uint8)
+        rgb = raw.reshape(image.height(), image.bytesPerLine())[:, :3 * image.width()]
+        red, green, blue = rgb.reshape(-1, 3).T
+        # MJPEG can shift the stroke's RGB values from its painted #FFEA24.
+        return np.any((red >= 215) & (green >= 185) & (blue <= 95))
+
+    @staticmethod
     def _use_linear_motion(dialog):
         dialog.auto_settings_check.setChecked(False)
         dialog.start_slow_spin.setValue(1.)
@@ -103,6 +118,7 @@ class FlowAnimationDialogTests(unittest.TestCase):
         self.addCleanup(dialog.dispose)
         self._use_linear_motion(dialog)
         dialog.arrow_style_combo.setCurrentIndex(dialog.arrow_style_combo.findData('arrow'))
+        dialog.set_playback_rate(1.)
         dialog.show()
         self.app.processEvents()
         self.assertIn('Aportes a cota ≤ 1320,50 m', [label.text() for label in dialog.findChildren(QLabel)])
@@ -119,7 +135,7 @@ class FlowAnimationDialogTests(unittest.TestCase):
         dialog.progress_slider.setValue(500)
         self.assertTrue(dialog.progress_label.text().startswith('50 %'))
         self.assertAlmostEqual(overlay._groups[0][0][0], 500055.)
-        point = self.canvas.mapSettings().mapToPixel().transform(*overlay._groups[0][0])
+        point = self.canvas.mapSettings().mapToPixel().transform(*overlay._groups[0][1])
         image = self.canvas.viewport().grab().toImage()
         ratio = image.devicePixelRatio()
         x, y = round(point.x() * ratio), round(point.y() * ratio)
@@ -128,6 +144,7 @@ class FlowAnimationDialogTests(unittest.TestCase):
         ])
         dialog.progress_slider.setValue(1000)
         self.assertFalse(any(overlay._groups))
+        self.assertIsNone(overlay._highlight)
         self.assertEqual(overlay._outlet, (_Animation.outlet_x, _Animation.outlet_y))
         dialog.dispose()
         self.app.processEvents()
@@ -193,7 +210,8 @@ class FlowAnimationDialogTests(unittest.TestCase):
     def test_logarithmic_speed_slider_has_continuous_positions_and_full_range(self):
         dialog = self._paused_dialog(_Animation())
         slider = dialog.speed_slider
-        self.assertEqual(dialog.playback_rate(), 1.)
+        self.assertEqual(dialog.speed_value_label.text(), '0,023×')
+        self.assertAlmostEqual(dialog.playback_rate(), .023, delta=.0001)
         slider.setValue(slider.minimum())
         self.assertAlmostEqual(dialog.playback_rate(), .01, places=7)
         slider.setValue((slider.minimum() + slider.maximum()) // 2)
@@ -291,7 +309,7 @@ class FlowAnimationDialogTests(unittest.TestCase):
         data = _DenseAnimation()
         with patch.object(data, 'frame_with_direction', wraps=data.frame_with_direction) as sample:
             dialog = self._paused_dialog(data)
-            self.assertTrue(dialog.color_by_concentration_check.isChecked())
+            self.assertFalse(dialog.color_by_concentration_check.isChecked())
             dialog.progress_slider.setValue(250)
             for relief in (False, True):
                 with self.subTest(relief=relief):
@@ -335,10 +353,17 @@ class FlowAnimationDialogTests(unittest.TestCase):
         with patch.object(data, 'frame_with_direction', wraps=data.frame_with_direction) as sample:
             dialog = self._paused_dialog(data)
             dialog.settings_button.click()
-            self.assertTrue(dialog.auto_settings_check.isChecked())
+            self.assertFalse(dialog.auto_settings_check.isChecked())
+            self.assertFalse(dialog.color_by_concentration_check.isChecked())
+            self.assertFalse(dialog.relief_check.isChecked())
+            self.assertTrue(dialog.outline_check.isChecked())
             self.assertTrue(dialog.auto_settings_check.isVisible())
             controls = (dialog.density_spin, dialog.arrow_size_spin, dialog.arrow_width_spin,
                         dialog.start_slow_spin, dialog.opacity_spin)
+            self.assertEqual(tuple(control.value() for control in controls), (100, 130, 100, 1.8, 100))
+            self.assertEqual(dialog.arrow_style_combo.currentData(), 'arrow')
+            self.assertTrue(all(control.isEnabled() for control in controls))
+            dialog.auto_settings_check.setChecked(True)
             self.assertTrue(all(not control.isEnabled() for control in controls))
             self.assertTrue(dialog.speed_slider.isEnabled())
             dialog.progress_slider.setValue(400)
@@ -365,15 +390,43 @@ class FlowAnimationDialogTests(unittest.TestCase):
             self.assertFalse(dialog.outline_check.isChecked())
             self.assertAlmostEqual(sample.call_args.kwargs['density'], .43)
 
+            dialog.color_by_concentration_check.setChecked(True)
+            dialog.relief_check.setChecked(True)
             dialog.reset_settings_button.click()
-            self.assertTrue(dialog.auto_settings_check.isChecked())
-            self.assertEqual(tuple(control.value() for control in controls), (100, 100, 100, 1.8, 100))
-            self.assertEqual(dialog.arrow_style_combo.currentData(), 'trail')
+            self.assertFalse(dialog.auto_settings_check.isChecked())
+            self.assertFalse(dialog.color_by_concentration_check.isChecked())
+            self.assertFalse(dialog.relief_check.isChecked())
+            self.assertEqual(tuple(control.value() for control in controls), (100, 130, 100, 1.8, 100))
+            self.assertEqual(dialog.arrow_style_combo.currentData(), 'arrow')
             self.assertTrue(dialog.outline_check.isChecked())
-            self.assertEqual(dialog.playback_rate(), 1.)
+            self.assertEqual(dialog.speed_value_label.text(), '0,023×')
             self.assertEqual(dialog.palette_combo.currentText(), 'Azul')
             self.assertEqual(dialog.progress_slider.value(), 400)
-            self.assertIsNone(sample.call_args.kwargs['density'])
+            self.assertFalse(dialog._timer.isActive())
+            self.assertEqual(sample.call_args.kwargs['density'], 1.)
+
+    def test_longest_route_keeps_a_yellow_arrow_even_in_point_mode(self):
+        dialog = self._paused_dialog(_Animation())
+        self._use_linear_motion(dialog)
+        dialog.arrow_style_combo.setCurrentIndex(dialog.arrow_style_combo.findData('dot'))
+        dialog.density_spin.setValue(20)
+        dialog.palette_combo.setCurrentIndex(1)
+        dialog.progress_slider.setValue(350)
+        projection = self.canvas.mapSettings().mapToPixel()
+        tip, ahead = (projection.transform(*point) for point in dialog._overlay._highlight)
+        dx, dy = ahead.x() - tip.x(), ahead.y() - tip.y()
+        distance = math.hypot(dx, dy)
+        # A pixel behind the single-size arrow still lies on the double-size yellow shaft.
+        x, y = tip.x() - 15. * dx / distance, tip.y() - 15. * dy / distance
+        image = self._visible_frame(dialog)
+        ratio = image.devicePixelRatio()
+        x, y = round(x * ratio), round(y * ratio)
+        self.assertIn(QColor('#FFEA24'), [
+            image.pixelColor(x + off_x, y + off_y)
+            for off_x in (-1, 0, 1) for off_y in (-1, 0, 1)
+        ])
+        dialog.progress_slider.setValue(1000)
+        self.assertIsNone(dialog._overlay._highlight)
 
     def test_slowest_speed_advances_and_can_be_exported_at_its_full_duration(self):
         dialog = self._paused_dialog(_Animation())
@@ -424,6 +477,8 @@ class FlowAnimationDialogTests(unittest.TestCase):
             images = self._export_sample(dialog, path)
             self.assertEqual(len(images), 6)
             self.assertNotEqual(images[0], images[3])
+            self.assertTrue(self._has_yellow_arrow(images[0]))
+            self.assertFalse(self._has_yellow_arrow(images[-1]))
             self.assertEqual(dialog.progress_slider.value(), 370)
             self.assertFalse(dialog._timer.isActive())
             self.assertIn('guardado', dialog.video_status.text())
@@ -443,6 +498,8 @@ class FlowAnimationDialogTests(unittest.TestCase):
         self.assertEqual(len(images), 3)
         self.assertEqual(images[0].size(), expected)
         self.assertNotEqual(images[0], images[1])
+        self.assertTrue(self._has_yellow_arrow(images[0]))
+        self.assertFalse(self._has_yellow_arrow(images[-1]))
 
     def test_video_uses_the_selected_arrow_style_in_map_and_relief(self):
         dialog = self._paused_dialog(_DenseAnimation())
@@ -465,6 +522,7 @@ class FlowAnimationDialogTests(unittest.TestCase):
     def test_video_respects_color_by_concentration(self):
         dialog = self._paused_dialog(_DenseAnimation())
         dialog.progress_slider.setValue(250)
+        dialog.set_playback_rate(1.)
         with tempfile.TemporaryDirectory() as temporary:
             dialog.color_by_concentration_check.setChecked(True)
             concentration = self._export_sample(dialog, Path(temporary) / 'concentracion.avi')

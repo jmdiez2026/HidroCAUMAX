@@ -27,6 +27,10 @@ _SPEED_STEPS = 1000
 _NORMAL_SPEED_STEP = 768
 _MIN_SPEED = .01
 _MAX_SPEED = 4.
+_DEFAULT_SPEED = .023
+_DEFAULT_SPEED_STEP = round(_NORMAL_SPEED_STEP * (1. - math.log(_DEFAULT_SPEED) / math.log(_MIN_SPEED)))
+_DEFAULT_SYMBOL_PERCENT = 130
+_DEFAULT_START_SLOW = 1.8
 _ZOOM_FACTOR = 1.35
 _VIDEO_FPS = 24
 _ARROW_WIDTHS = (1.5, 2., 2.5, 3.)
@@ -44,7 +48,7 @@ class _AnimationSettings:
     size: float = 1.
     width: float = 1.
     style: str = 'trail'
-    start_slow: float = 1.8
+    start_slow: float = _DEFAULT_START_SLOW
     opacity: float = 1.
     outline: bool = True
     concentration: bool = True
@@ -63,6 +67,7 @@ class _FlowOverlay(QgsMapCanvasItem):
         self._native_outlet = outlet
         self._outlet = None
         self._frame = ((), (), (), (), ())
+        self._native_highlight = self._highlight = None
         self._groups = [() for _ in _ARROW_WIDTHS]
         self._heading_groups = [() for _ in _ARROW_WIDTHS]
         self._palette = _RAMPS[0][1]
@@ -91,9 +96,10 @@ class _FlowOverlay(QgsMapCanvasItem):
         self._opacity, self._outline = opacity, outline
         self.update()
 
-    def set_frame(self, x, y, weights, dx, dy, unit_weight):
+    def set_frame(self, x, y, weights, dx, dy, unit_weight, *, highlighted=None):
         buckets = np.searchsorted((2, 4, 8), weights / unit_weight, side='right')
         self._frame = (x, y, buckets, dx, dy)
+        self._native_highlight = highlighted
         self._reproject()
 
     def _reproject(self):
@@ -126,7 +132,23 @@ class _FlowOverlay(QgsMapCanvasItem):
         self._groups = groups
         self._heading_groups = headings
         self._outlet = project(*self._native_outlet)
+        self._highlight = None
+        if self._native_highlight is not None:
+            x, y, dx, dy = self._native_highlight
+            tip, ahead = project(x, y), project(x + dx, y + dy)
+            if tip is not None and ahead is not None:
+                self._highlight = tip, ahead
         self.update()
+
+    @staticmethod
+    def _append_arrow(path, tip, direction, length):
+        neck = tip - direction * (length * .42)
+        side = QPointF(-direction.y(), direction.x()) * (length * .3)
+        path.moveTo(tip - direction * length)
+        path.lineTo(tip)
+        path.moveTo(neck + side)
+        path.lineTo(tip)
+        path.lineTo(neck - side)
 
     def paint(self, painter, option=None, widget=None):
         canvas = self._canvas
@@ -172,20 +194,14 @@ class _FlowOverlay(QgsMapCanvasItem):
                     dots.addEllipse(tip, radius, radius)
                     continue
                 direction = vector / distance
-                tail = tip - direction * length
-                neck = tip - direction * (length * .42)
                 if self._symbol_style == 'trail':
-                    trails.moveTo(tail)
+                    neck = tip - direction * (length * .42)
+                    trails.moveTo(tip - direction * length)
                     trails.lineTo(neck)
                     arrows.moveTo(neck)
                     arrows.lineTo(tip)
                     continue
-                side = QPointF(-direction.y(), direction.x()) * (length * .3)
-                arrows.moveTo(tail)
-                arrows.lineTo(tip)
-                arrows.moveTo(neck + side)
-                arrows.lineTo(tip)
-                arrows.lineTo(neck - side)
+                self._append_arrow(arrows, tip, direction, length)
             if arrows.isEmpty() and dots.isEmpty():
                 continue
             visible_symbols.append((width, color, arrows, trails, dots))
@@ -211,6 +227,22 @@ class _FlowOverlay(QgsMapCanvasItem):
             painter.drawEllipse(outlet, 8, 8)
             painter.setPen(QPen(QColor('#603291'), 2))
             painter.drawEllipse(outlet, 8, 8)
+        if self._highlight is not None:
+            tip, ahead = map(canvas_point, self._highlight)
+            vector = ahead - tip
+            distance = math.hypot(vector.x(), vector.y())
+            if distance >= 1e-5:
+                arrow = QPainterPath()
+                length = 2. * _ARROW_LENGTHS[0] * self._size_scale
+                width = 2. * _ARROW_WIDTHS[0] * self._width_scale
+                self._append_arrow(arrow, tip, vector / distance, length)
+                painter.setOpacity(self._opacity)
+                if self._outline:
+                    painter.setPen(QPen(QColor('#17130B'), width + 1.4, Qt.SolidLine,
+                                        Qt.RoundCap, Qt.RoundJoin))
+                    painter.drawPath(arrow)
+                painter.setPen(QPen(QColor('#FFEA24'), width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                painter.drawPath(arrow)
         painter.restore()
 
     def dispose(self, *_):
@@ -266,11 +298,11 @@ class FlowAnimationDialog(QDialog):
                                             lambda: self._go_to(1.))
         self.speed_slider = QSlider(Qt.Horizontal, self)
         self.speed_slider.setRange(0, _SPEED_STEPS)
-        self.speed_slider.setValue(_NORMAL_SPEED_STEP)
+        self.speed_slider.setValue(_DEFAULT_SPEED_STEP)
         self.speed_slider.setSingleStep(5)
         self.speed_slider.setPageStep(50)
         self.speed_slider.setAccessibleName('Velocidad de reproducción')
-        self.speed_value_label = QLabel('1×', self)
+        self.speed_value_label = QLabel(self)
         self.speed_value_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.speed_value_label.setMinimumWidth(self.speed_value_label.fontMetrics().horizontalAdvance('0,000×') + 4)
         self.speed_slider.valueChanged.connect(self._set_duration)
@@ -387,7 +419,6 @@ class FlowAnimationDialog(QDialog):
         layout.setContentsMargins(0, 0, 0, 0)
         mode = QHBoxLayout()
         self.auto_settings_check = QCheckBox('Ajustes automáticos', panel)
-        self.auto_settings_check.setChecked(True)
         self.auto_settings_check.setToolTip('Adapta los símbolos a la cuenca y a la escala del mapa.')
         self.auto_settings_check.toggled.connect(self._settings_changed)
         self.reset_settings_button = QPushButton('Restablecer', panel)
@@ -397,7 +428,6 @@ class FlowAnimationDialog(QDialog):
         mode.addWidget(self.reset_settings_button)
         layout.addLayout(mode)
         self.color_by_concentration_check = QCheckBox('Intensificar el color por concentración', panel)
-        self.color_by_concentration_check.setChecked(True)
         self.color_by_concentration_check.setToolTip(
             'Colorea el aporte acumulado que ha llegado desde aguas arriba. '
             'Usa las celdas que aportan, aunque se dibuje una selección de partículas.'
@@ -411,6 +441,7 @@ class FlowAnimationDialog(QDialog):
         self.arrow_style_combo = QComboBox(self.manual_controls)
         for title, key in (('Rastros', 'trail'), ('Flechas', 'arrow'), ('Puntos', 'dot')):
             self.arrow_style_combo.addItem(title, key)
+        self.arrow_style_combo.setCurrentIndex(self.arrow_style_combo.findData('arrow'))
         self.arrow_style_combo.currentIndexChanged.connect(self._settings_changed)
         form.addRow('Formato', self.arrow_style_combo)
 
@@ -424,7 +455,7 @@ class FlowAnimationDialog(QDialog):
             field = QSpinBox(self.manual_controls)
             field.setRange(low, high)
             field.setSingleStep(5)
-            field.setValue(100)
+            field.setValue(_DEFAULT_SYMBOL_PERCENT if name == 'arrow_size_spin' else 100)
             field.setSuffix(' %')
             field.setKeyboardTracking(False)
             field.setToolTip(tip)
@@ -436,7 +467,7 @@ class FlowAnimationDialog(QDialog):
         self.start_slow_spin.setRange(1., 3.5)
         self.start_slow_spin.setDecimals(1)
         self.start_slow_spin.setSingleStep(.1)
-        self.start_slow_spin.setValue(1.8)
+        self.start_slow_spin.setValue(_DEFAULT_START_SLOW)
         self.start_slow_spin.setSuffix('×')
         self.start_slow_spin.setKeyboardTracking(False)
         self.start_slow_spin.setToolTip('Aumenta el tiempo dedicado a los primeros movimientos de las trayectorias.')
@@ -457,21 +488,23 @@ class FlowAnimationDialog(QDialog):
 
     def _reset_settings(self):
         values = (
-            (self.density_spin, 100), (self.arrow_size_spin, 100), (self.arrow_width_spin, 100),
-            (self.opacity_spin, 100), (self.start_slow_spin, 1.8),
+            (self.density_spin, 100), (self.arrow_size_spin, _DEFAULT_SYMBOL_PERCENT),
+            (self.arrow_width_spin, 100), (self.opacity_spin, 100),
+            (self.start_slow_spin, _DEFAULT_START_SLOW),
         )
         for field, value in values:
             with QSignalBlocker(field):
                 field.setValue(value)
         with QSignalBlocker(self.arrow_style_combo), QSignalBlocker(self.outline_check):
-            self.arrow_style_combo.setCurrentIndex(0)
+            self.arrow_style_combo.setCurrentIndex(self.arrow_style_combo.findData('arrow'))
             self.outline_check.setChecked(True)
         with QSignalBlocker(self.auto_settings_check), QSignalBlocker(self.color_by_concentration_check):
-            self.auto_settings_check.setChecked(True)
-            self.color_by_concentration_check.setChecked(True)
+            self.auto_settings_check.setChecked(False)
+            self.color_by_concentration_check.setChecked(False)
         self.palette_combo.setCurrentIndex(0)
-        self.set_playback_rate(1.)
+        self.set_playback_rate(_DEFAULT_SPEED)
         self._settings_changed()
+        self.relief_check.setChecked(False)
 
     def _settings_changed(self, *_):
         automatic = self.auto_settings_check.isChecked()
@@ -554,9 +587,11 @@ class FlowAnimationDialog(QDialog):
         self.progress_label.setText(f'{round(progress * 100)} % · {round(progress * intervals)}/{intervals}')
         if self._overlay is not None:
             settings = self._settings if settings is None else settings
+            routed = settings.routed_progress(progress)
             x, y, weights, dx, dy = self._data.frame_with_direction(
-                settings.routed_progress(progress), density=settings.density, concentration=settings.concentration,
+                routed, density=settings.density, concentration=settings.concentration,
             )
+            highlighted = self._data.farthest_particle(routed)
             if settings.concentration:
                 # The shared map and relief ramps use thresholds 2, 4 and 8.
                 weights = np.exp2(4. * weights)
@@ -566,9 +601,10 @@ class FlowAnimationDialog(QDialog):
                     self._set_unit_weight(weights)
                 unit_weight = self._unit_weight
             if self.relief_check.isChecked() and self._relief is not None:
+                self._relief.set_highlighted_particle(highlighted)
                 self._relief.set_frame(x, y, weights, dx=dx, dy=dy, unit_weight=unit_weight)
             else:
-                self._overlay.set_frame(x, y, weights, dx, dy, unit_weight)
+                self._overlay.set_frame(x, y, weights, dx, dy, unit_weight, highlighted=highlighted)
 
     def _set_palette(self):
         colors = self.palette_combo.currentData()

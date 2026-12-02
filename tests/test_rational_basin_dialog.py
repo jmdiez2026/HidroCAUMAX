@@ -331,8 +331,17 @@ class RationalBasinDialogTests(unittest.TestCase):
                 playback = dialog._flow_animation
                 self.assertIsNotNone(playback)
                 self.assertFalse(playback.isModal())
+                self.assertEqual(playback.speed_value_label.text(), '0,023×')
+                self.assertEqual(playback.arrow_style_combo.currentData(), 'arrow')
+                self.assertEqual(playback.density_spin.value(), 100)
+                self.assertEqual(playback.arrow_size_spin.value(), 130)
+                self.assertAlmostEqual(playback.start_slow_spin.value(), 1.8)
+                self.assertTrue(playback.outline_check.isChecked())
+                self.assertFalse(playback.auto_settings_check.isChecked())
+                self.assertFalse(playback.color_by_concentration_check.isChecked())
+                self.assertFalse(playback.relief_check.isChecked())
                 QTest.qWait(120)
-                self.assertGreater(playback.progress_slider.value(), 0)
+                self.assertGreater(playback._progress, 0)
                 self.assertEqual(set(self.project.mapLayers()), ids)
 
                 curve.restore_selection_state()

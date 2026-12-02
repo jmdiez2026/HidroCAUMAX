@@ -3,6 +3,7 @@ from pathlib import Path
 import unittest
 
 from qgis.core import QgsApplication
+from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtWidgets import QLabel
 
 from caumax_consulta import about_dialog
@@ -41,3 +42,13 @@ class AboutDialogTests(unittest.TestCase):
         self.dialog.set_release_version(status='unavailable')
         self.assertEqual(self.dialog.release_version_label.text(), 'Sin confirmar')
         self.assertEqual(self.dialog.installed_version_label.text(), installed)
+
+    def test_footer_references_are_plain_text_and_author_can_still_be_contacted(self):
+        labels = self.dialog.findChildren(QLabel)
+        text = 'Página web · Seguimiento de errores · Repositorio de código'
+        footer = next((label for label in labels if label.text() == text), None)
+        self.assertIsNotNone(footer)
+        self.assertEqual(footer.textFormat(), Qt.PlainText)
+        self.assertFalse(footer.openExternalLinks())
+        self.assertFalse(footer.textInteractionFlags() & Qt.LinksAccessibleByMouse)
+        self.assertTrue(self.dialog.author_label.openExternalLinks())

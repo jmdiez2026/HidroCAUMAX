@@ -320,6 +320,13 @@ def _merge_coincident(positions, fractions, weights, combine=np.add):
     return positions[representatives], fractions[representatives], combine.reduceat(weights[order], groups)
 
 
+def _playback_progress(progress):
+    progress = float(progress)
+    if not math.isfinite(progress) or not 0 <= progress <= 1:
+        raise ValueError('El avance de la animación debe estar entre 0 y 1.')
+    return progress
+
+
 @dataclass(frozen=True)
 class FlowAnimationData:
     crs_wkt: str
@@ -338,6 +345,7 @@ class FlowAnimationData:
     _max_travel_cost: float = field(repr=False)
     _density_ranks: np.ndarray = field(repr=False)
     _concentration: _Concentration = field(repr=False)
+    _farthest_origin: int | None = field(default=None, repr=False)
 
     @property
     def map_extent(self):
@@ -359,9 +367,7 @@ class FlowAnimationData:
         Concentration returns the log-scaled relative accumulated arrival
         from all eligible source cells in place of each visual sample's weight.
         """
-        progress = float(progress)
-        if not math.isfinite(progress) or not 0 <= progress <= 1:
-            raise ValueError('El avance de la animación debe estar entre 0 y 1.')
+        progress = _playback_progress(progress)
         density = 1. - .5 * max(0., (progress - .25) / .75) if density is None else float(density)
         if not math.isfinite(density) or not 0 < density <= 1:
             raise ValueError('La densidad de la animación debe ser mayor que 0 y como máximo 1.')
@@ -377,8 +383,34 @@ class FlowAnimationData:
             return self._coordinates(origins, 0., values)
 
         moving = remaining > 0
-        remaining = remaining[moving]
-        positions = origins[moving]
+        positions, fraction = self._seek_edges(origins[moving], remaining[moving])
+        if concentration:
+            # A position is reached by this time precisely when the origin's
+            # travel cost is no larger than that of the particle at that point.
+            positions, fraction, thresholds = _merge_coincident(
+                positions, fraction, origin_costs[moving], combine=np.maximum)
+            values = self._concentration.values(positions, thresholds)
+        else:
+            positions, fraction, values = _merge_coincident(positions, fraction, weights[moving])
+        return self._coordinates(positions, fraction, values)
+
+    def farthest_particle(self, progress):
+        """Return the longest physical D8 route's moving point and receiver vector."""
+        progress = _playback_progress(progress)
+        origin = self._farthest_origin
+        if origin is None or progress == 1.:
+            return None
+        remaining = self._travel_costs[origin] - progress * self._max_travel_cost
+        if remaining <= 0.:
+            return None
+        positions, fraction = self._seek_edges(np.asarray([origin], dtype=np.int32),
+                                               np.asarray([remaining]))
+        x, y, _, east, north = self._coordinates(positions, fraction, None)
+        return x.item(), y.item(), east.item(), north.item()
+
+    def _seek_edges(self, positions, remaining):
+        """Locate the native D8 edge corresponding to each remaining visual cost."""
+        costs = self._travel_costs
         while positions.size:
             parent = self._downstream[positions]
             need_more = costs[parent] >= remaining
@@ -390,15 +422,7 @@ class FlowAnimationData:
         parent = self._downstream[positions]
         start = costs[positions]
         fraction = (start - remaining) / (start - costs[parent])
-        if concentration:
-            # A position is reached by this time precisely when the origin's
-            # travel cost is no larger than that of the particle at that point.
-            positions, fraction, thresholds = _merge_coincident(
-                positions, fraction, origin_costs[moving], combine=np.maximum)
-            values = self._concentration.values(positions, thresholds)
-        else:
-            positions, fraction, values = _merge_coincident(positions, fraction, weights[moving])
-        return self._coordinates(positions, fraction, values)
+        return positions, fraction
 
     def _coordinates(self, positions, fraction, weights):
         row, col = np.divmod(positions, self._raster_width)
@@ -513,13 +537,17 @@ def load_flow_animation(directions_path, dem_path, analysis, *, max_particles=60
                                   outlet, course, dx * -dy, cancelled)
         represented, sizes, max_cost = _representative_origins(
             origins, costs, weights, limit, dispersed=variable_speed)
-        max_distance = float(distances[origins].max()) if variable_speed else max_cost
+        # Origins are ordered by row and column, so equal lengths select the
+        # first cell independently of visual speed and of the sampled origins.
+        farthest = int(origins[np.argmax(distances[origins])])
+        max_distance = float(distances[farthest])
         subtree_starts = _subtree_starts(downstream, levels, upstream_counts, outlet, cancelled)
         arrival = _Concentration(subtree_starts, upstream_counts, origins, costs, represented, weights, cancelled)
         _basin._check_cancel(cancelled)
         return FlowAnimationData(crs_wkt, len(origins), max_distance, x, y, terrain, width,
                                  local_transform, downstream, skips, costs, represented, sizes,
-                                 max_cost, _density_order(costs[represented]), arrival)
+                                 max_cost, _density_order(costs[represented]), arrival,
+                                 _farthest_origin=farthest if max_distance > 0. else None)
     except (RuntimeError, MemoryError) as error:
         raise ValueError(f'No se ha podido preparar la animación D8: {error}') from error
     finally:

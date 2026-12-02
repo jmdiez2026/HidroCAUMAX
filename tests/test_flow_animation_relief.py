@@ -1,15 +1,25 @@
 """Verify that the animated relief uses the MDT heights and paints real frames."""
 
 import unittest
+from unittest.mock import Mock
 
 import numpy as np
 
 from qgis.PyQt.QtCore import QEvent, QPoint, QPointF, Qt
-from qgis.PyQt.QtGui import QColor, QMouseEvent, QWheelEvent
+from qgis.PyQt.QtGui import QColor, QImage, QMouseEvent, QWheelEvent
 from qgis.PyQt.QtTest import QTest
 from qgis.core import QgsApplication
 
 from caumax_consulta.flow_animation_relief import FlowAnimationRelief
+
+
+def color_pixels(image, color):
+    rgb = image.convertToFormat(QImage.Format_RGB32)
+    size = rgb.sizeInBytes()
+    buffer = rgb.constBits().asstring(size)
+    pixels = np.frombuffer(buffer, dtype=np.uint32).reshape(rgb.height(), -1)
+    rows, cols = np.nonzero(pixels[:, :rgb.width()] == QColor(color).rgb())
+    return np.column_stack((cols, rows))
 
 
 class FlowAnimationReliefTests(unittest.TestCase):
@@ -168,3 +178,76 @@ class FlowAnimationReliefTests(unittest.TestCase):
         relief.set_symbol_visibility()
         self.assertEqual(relief.grab().toImage(), default)
         self.assertIs(relief._cache, terrain)
+
+    def test_longest_route_highlight_is_double_the_standard_arrow_above_other_marks(self):
+        axes = np.arange(0., 500., 100.)
+        heights = 1000. + np.add.outer(axes * .2, axes * .1)
+        relief = self.make_view((axes, axes[::-1], heights), (axes[-1], 0.))
+        backdrop = relief.grab().toImage()
+        relief.set_frame([200.], [200.], [1.], dx=[100.], dy=[0.])
+        relief.set_highlighted_particle((200., 200., 100., 0.))
+
+        standard = Mock()
+        screen = relief._screen(relief._project(relief._particles)[0])
+        relief._draw_headings(standard, screen, np.array([0]))
+        highlight = Mock()
+        relief._draw_highlighted_particle(highlight)
+        for ordinary, large in zip(standard.drawLines.call_args.args[0],
+                                   highlight.drawLines.call_args.args[0]):
+            self.assertAlmostEqual(large.length(), 2. * ordinary.length())
+        ordinary_pen = standard.setPen.call_args.args[0]
+        large_pen = highlight.setPen.call_args.args[0]
+        self.assertAlmostEqual(large_pen.widthF(), 2. * ordinary_pen.widthF())
+        self.assertEqual(large_pen.color(), QColor('#FFEA24'))
+        self.assertEqual(highlight.setPen.call_args_list[0].args[0].color(), QColor('#17130B'))
+
+        arrow = relief.grab().toImage()
+        yellow = color_pixels(arrow, '#FFEA24')
+        self.assertGreater(len(yellow), 0)
+        self.assertGreater(len(color_pixels(arrow, '#17130B')), 0)
+        relief.set_palette(('#ff82d9', '#fb59b1', '#a53888', '#752c6c'))
+        for style in ('dot', 'trail'):
+            with self.subTest(style=style):
+                relief.set_arrow_style(style=style)
+                np.testing.assert_array_equal(color_pixels(relief.grab().toImage(), '#FFEA24'), yellow)
+
+        relief.set_frame([], [], [], dx=[], dy=[])
+        relief.set_symbol_visibility(1., False)
+        unoutlined = relief.grab().toImage()
+        np.testing.assert_array_equal(color_pixels(unoutlined, '#FFEA24'), yellow)
+        self.assertEqual(len(color_pixels(unoutlined, '#17130B')), 0)
+        relief.set_symbol_visibility(.25, False)
+        dim = relief.grab().toImage()
+        self.assertNotEqual(dim, unoutlined)
+        self.assertNotEqual(dim, backdrop)
+
+    def test_longest_route_highlight_moves_with_the_particle_and_camera_then_clears(self):
+        axes = np.arange(0., 500., 100.)
+        heights = 1000. + np.add.outer(axes * .2, axes * .1)
+        relief = self.make_view((axes, axes[::-1], heights), (axes[-1], 0.))
+        backdrop = relief.grab().toImage()
+        relief.set_highlighted_particle((100., 250., 100., 0.))
+        first = color_pixels(relief.grab().toImage(), '#FFEA24')
+        relief.set_highlighted_particle((135., 250., 100., 0.))
+        second = color_pixels(relief.grab().toImage(), '#FFEA24')
+        self.assertGreater(np.linalg.norm(first.mean(axis=0) - second.mean(axis=0)), 4.)
+
+        start, target = QPoint(120, 110), QPoint(175, 136)
+        QTest.mousePress(relief, Qt.LeftButton, pos=start)
+        movement = QMouseEvent(QEvent.MouseMove, QPointF(target), Qt.NoButton,
+                               Qt.LeftButton, Qt.NoModifier)
+        self.app.sendEvent(relief, movement)
+        QTest.mouseRelease(relief, Qt.LeftButton, pos=target)
+        rotated = color_pixels(relief.grab().toImage(), '#FFEA24')
+        self.assertGreater(np.linalg.norm(rotated.mean(axis=0) - second.mean(axis=0)), 4.)
+        relief.zoom_in()
+        zoomed = color_pixels(relief.grab().toImage(), '#FFEA24')
+        self.assertGreater(np.linalg.norm(zoomed.mean(axis=0) - rotated.mean(axis=0)), 4.)
+        relief.reset_view()
+        np.testing.assert_array_equal(color_pixels(relief.grab().toImage(), '#FFEA24'), second)
+
+        for missing in (None, (np.nan, 250., 100., 0.), (100., 250., None, 0.)):
+            with self.subTest(missing=missing):
+                relief.set_highlighted_particle((135., 250., 100., 0.))
+                relief.set_highlighted_particle(missing)
+                self.assertEqual(relief.grab().toImage(), backdrop)

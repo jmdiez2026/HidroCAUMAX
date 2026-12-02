@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.57 (02/12/2026)
+
+- Flujo D8 parte en 2D con flechas, densidad del 100 %, longitud del 130 %, contorno de contraste, ralentización inicial de 1,8× y velocidad de 0,023×.
+- Una flecha amarilla de tamaño doble recorre la trayectoria D8 más larga hasta el cierre. Se muestra en el mapa, el relieve y los vídeos de IC-5.2 y SNZI.
+- Las tres referencias al pie de **Acerca de HidroCAUMAX** se muestran como texto.
+
 # HidroCAUMAX 1.0.56 (02/12/2026)
 
 - El botón **Ayuda** despliega **Manual de Usuario** y **Acerca de HidroCAUMAX**.

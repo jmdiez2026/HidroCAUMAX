@@ -162,6 +162,51 @@ class FlowAnimationDataTests(unittest.TestCase):
         self.assertGreater(len(model.frame(.99)[0]), 0)
         self.assertFalse(len(model.frame(1)[0]))
 
+    def test_farthest_particle_follows_d8_length_even_when_closer_in_a_straight_line(self):
+        directions = np.full((6, 5), 255, dtype=np.uint8)
+        directions[1, 2:5] = [64, 16, 0]
+        directions[0, 2:5] = [1, 1, 4]
+        directions[2:, 4] = 64
+        model = load_flow_animation(*self.fixture(directions, np.full((6, 5), 120), (1, 4)))
+        self.assertEqual(model.max_distance_m, 50.)
+        # This source is only one cell from the outlet in a straight line.
+        self.assertEqual(model.farthest_particle(0), (135., 185., -10., 0.))
+        np.testing.assert_allclose(model.farthest_particle(.3), (125., 190., 0., 10.))
+        np.testing.assert_allclose(model.farthest_particle(.9), (145., 190., 0., -10.))
+        self.assertIsNone(model.farthest_particle(1))
+
+    def test_farthest_particle_ignores_visual_cost_selection_and_sampling(self):
+        directions = np.full((14, 12), 255, dtype=np.uint8)
+        directions[:4, :11] = 4
+        directions[4, :11], directions[4, 11] = 1, 0
+        directions[5:, 11] = 64
+        flow, dem, native = self.fixture(directions, np.full((14, 12), 120), (4, 11))
+        analysis = analyze_basin(flow, dem, native.outlet_x, native.outlet_y)
+        full = load_flow_animation(flow, dem, analysis, variable_speed=True)
+        sparse = load_flow_animation(flow, dem, analysis, variable_speed=True, max_particles=1)
+        self.assertEqual(full.max_distance_m, 150.)
+        self.assertEqual(sparse.farthest_particle(0), (105., 195., 0., -10.))
+        # With one rendered particle, the regular frame represents the
+        # shorter branch which takes longer under the variable visual speed.
+        self.assertEqual(tuple(values.item() for values in sparse.frame(0)[:2]), (215., 65.))
+        for progress in (.15, .41, .83, .91):
+            point = sparse.farthest_particle(progress)
+            self.assertEqual(point, full.farthest_particle(progress))
+            x, y, _, east, north = full.frame_with_direction(progress)
+            edge = np.column_stack((x, y, east, north))
+            self.assertTrue(np.all(np.isclose(edge, point, atol=1e-8, rtol=0.), axis=1).any())
+        self.assertIsNone(sparse.farthest_particle(.95))
+        self.assertGreater(sparse.frame(.95)[0].size, 0)
+
+    def test_farthest_particle_breaks_ties_by_row_and_column_after_altitude_filter(self):
+        directions = [[2, 4, 8], [1, 0, 16], [128, 64, 32]]
+        altitude = [[120, 120, 40], [120, 60, 120], [40, 120, 120]]
+        inputs = self.fixture(directions, altitude, (1, 1))
+        self.assertEqual(load_flow_animation(*inputs).farthest_particle(0),
+                         (105., 195., 10., -10.))
+        self.assertEqual(load_flow_animation(*inputs, max_elevation_m=40.).farthest_particle(0),
+                         (125., 195., -10., -10.))
+
     def test_playback_slows_hillslopes_and_speeds_the_channel_at_each_mdt_resolution(self):
         directions = np.full((4, 4), 4, dtype=np.uint8)
         directions[-1, :] = [1, 1, 1, 0]
@@ -311,6 +356,10 @@ class FlowAnimationDataTests(unittest.TestCase):
         np.testing.assert_array_equal(model.frame_with_direction(0)[-2:], [[0], [0]])
         self.assertEqual(model.map_extent, (100., 190., 110., 200.))
         self.assertEqual(model.frame(0, concentration=True)[2].item(), 1.)
+        self.assertIsNone(model.farthest_particle(0))
+        self.assertIsNone(model.farthest_particle(.5))
+        with self.assertRaisesRegex(ValueError, 'avance'):
+            model.farthest_particle(math.nan)
         with self.assertRaises(InterruptedError):
             load_flow_animation(*inputs, cancelled=lambda: True)
         with self.assertRaisesRegex(ValueError, 'cuenca activa'):
