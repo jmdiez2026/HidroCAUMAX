@@ -1,7 +1,7 @@
 """Plugin entry point: extend CAUMAX's own dialog, not QGIS identify."""
 from qgis.PyQt.QtCore import QObject, Qt, QStandardPaths
 from qgis.PyQt.QtGui import QIcon, QImage, QPixmap
-from qgis.PyQt.QtWidgets import QAction, QFileDialog, QMessageBox
+from qgis.PyQt.QtWidgets import QAction, QFileDialog, QMenu, QMessageBox, QToolButton
 from qgis.core import Qgis, QgsApplication, QgsTask
 from pathlib import Path
 from .storage_layout import results_directory
@@ -13,6 +13,7 @@ from .rational_inputs import RationalInputsBridge
 from .rational_frequency_dialog import RationalFrequencyBridge
 from .rational_layers_bridge import RationalLayersBridge
 from .visible_dem import VisibleDemController
+from .update_checker import UpdateChecker
 from .update_ui import UpdateNotifier
 from .delineation_cleanup import clear_delineations
 from .clean_layers_ui import confirm_cleanup
@@ -58,6 +59,8 @@ class NativeCaumaxPlugin(QObject):
         self._saved_dialogs = []
         self._query_history = []  # Preserve earlier maximum-flow and rational closure points.
         self._manual = None
+        self._about = None
+        self._about_checker = None
         self._enabled = False
         self._migration_task = None
         self._bridge = CaumaxBridge(iface, self._open_basin, self._new_query_started)
@@ -138,8 +141,10 @@ class NativeCaumaxPlugin(QObject):
         self.update_action = QAction('Buscar actualizaciones…', self.iface.mainWindow())
         self.update_action.triggered.connect(self._check_updates)
         self.iface.addPluginToMenu(self.MENU, self.update_action)
-        self.help_action = QAction('Ayuda · Manual de usuario', self.iface.mainWindow())
-        self.help_action.triggered.connect(self._show_help)
+        self._help_menu = QMenu('Ayuda', self.iface.mainWindow())
+        self._help_menu.addAction('Manual de Usuario', self._show_help)
+        self._help_menu.addAction('Acerca de HidroCAUMAX', self._show_about)
+        self.help_action = self._help_menu.menuAction()
         self.iface.addPluginToMenu(self.MENU, self.help_action)
         self._create_toolbar()
         self._sync_reference_action()
@@ -184,11 +189,12 @@ class NativeCaumaxPlugin(QObject):
                 (self.clear_layers_action, 'Limpiar capas',
                  'Eliminar resultados HidroCAUMAX de QGIS, disco, copias de seguridad y cachés temporales.'),
                 (self.update_action, 'Actualizar', 'Descargar, verificar e instalar una nueva versión de HidroCAUMAX'),
-                (self.help_action, 'Ayuda', 'Abrir el manual de usuario incluido en PDF')):
+                (self.help_action, 'Ayuda', 'Manual de Usuario y Acerca de HidroCAUMAX')):
             action.setIconText(caption)
             action.setToolTip(tip)
             action.setStatusTip(tip)
             self._toolbar.addAction(action)
+        self._toolbar.widgetForAction(self.help_action).setPopupMode(QToolButton.InstantPopup)
         self._show_toolbar()
         # QGIS can restore a previously hidden toolbar after loading plugins.
         self._toolbar_startup_signal = getattr(self.iface, 'initializationCompleted', None)
@@ -257,6 +263,28 @@ class NativeCaumaxPlugin(QObject):
         self._manual.show()
         self._manual.raise_()
         self._manual.activateWindow()
+
+    def _show_about(self, *args):
+        if self._about is None:
+            from .about_dialog import AboutDialog
+            self._about = AboutDialog(self.iface.mainWindow())
+            # The informational check has no connection to the installer or update notices.
+            self._about_checker = UpdateChecker(self)
+            self._about_checker.completed.connect(self._about_version_checked)
+        version = self._about_checker.published_version
+        self._about.set_release_version(version, status='cached' if version else 'pending')
+        self._about.show()
+        self._about.raise_()
+        self._about.activateWindow()
+        self._about_checker.check()
+
+    def _about_version_checked(self, status, _detail):
+        if self._about is not None and self._about_checker is not None:
+            version = self._about_checker.published_version
+            if status in ('available', 'current', 'incompatible') and version:
+                self._about.set_release_version(version, status='available')
+            else:
+                self._about.set_release_version(version, status='cached' if version else 'unavailable')
 
     def _clear_generated_layers(self, *args):
         # Both Clean buttons must use the exact same reviewed destructive
@@ -591,13 +619,19 @@ class NativeCaumaxPlugin(QObject):
             self._manual.close()
             self._manual.deleteLater()
             self._manual = None
-        if hasattr(self, 'help_action'):
-            try:
-                self.help_action.triggered.disconnect(self._show_help)
-            except (RuntimeError, TypeError):
-                pass
+        if self._about is not None:
+            self._about.close()
+            self._about.deleteLater()
+            self._about = None
+        if self._about_checker is not None:
+            self._about_checker.dispose()
+            self._about_checker.deleteLater()
+            self._about_checker = None
+        if getattr(self, '_help_menu', None) is not None:
             self.iface.removePluginMenu(self.MENU, self.help_action)
-            self.help_action.deleteLater()
+            self._help_menu.close()
+            self._help_menu.deleteLater()
+            self._help_menu = None
         from .improved_storage import preserve_exports
         try:
             preserve_exports()

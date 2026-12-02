@@ -153,7 +153,8 @@ def repository_xml(metadata: dict[str, str], repository: str, tag: str, filename
         # QGIS 3.44 derives the package id from file_name.partition('.')[0].
         # Keep this stable even though the GitHub asset has a versioned name.
         'file_name': PLUGIN_ID+'.zip', 'experimental': metadata['experimental'], 'deprecated': 'False',
-        'category': metadata.get('category', 'Raster'), 'tags': 'hidrologia,cuencas,caumax'}
+        'category': metadata.get('category', 'Raster'),
+        'tags': metadata.get('tags', 'hidrologia,cuencas,caumax')}
     if metadata.get('icon'):
         # QGIS repository browsers need an absolute URL, while the installed
         # plugin's metadata.txt intentionally uses a local relative path.

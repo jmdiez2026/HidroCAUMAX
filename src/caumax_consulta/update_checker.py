@@ -76,6 +76,12 @@ def _flag(entry, name, required=False):
 
 def parse_update_feed(raw, current_version, qgis_version):
     """Return (status, update dict or None), validating only our plugin entries."""
+    status, info, _ = _inspect_update_feed(raw, current_version, qgis_version)
+    return status, info
+
+
+def _inspect_update_feed(raw, current_version, qgis_version):
+    """Return the update result and highest verified stable publication."""
     current = version_tuple(current_version)
     if len(raw) > MAX_RESPONSE_BYTES:
         raise ValueError('El índice de actualizaciones supera el tamaño permitido.')
@@ -93,7 +99,7 @@ def parse_update_feed(raw, current_version, qgis_version):
         raise ValueError('El documento recibido no es un índice de complementos QGIS.')
 
     compatible = []
-    stable_found = False
+    published = None
     newer_incompatible = False
     for entry in root.findall('pyqgis_plugin'):
         if entry.findtext('file_name', '').strip() != PLUGIN_ID + '.zip':
@@ -127,7 +133,8 @@ def parse_update_feed(raw, current_version, qgis_version):
         maximum = _qgis_bound(_field(entry, 'qgis_maximum_version'), maximum=True)
         if minimum > maximum:
             raise ValueError('El índice contiene un intervalo QGIS no válido.')
-        stable_found = True
+        if published is None or numeric > published[0]:
+            published = (numeric, version)
         if minimum <= tuple(qgis_version) <= maximum:
             compatible.append((numeric, dict(
                 plugin_id=PLUGIN_ID, installed_version=current_version, version=version,
@@ -136,11 +143,12 @@ def parse_update_feed(raw, current_version, qgis_version):
         elif numeric > current:
             newer_incompatible = True
     newer = [item for item in compatible if item[0] > current]
+    published_version = published[1] if published else None
     if newer:
-        return 'available', max(newer, key=lambda item: item[0])[1]
-    if newer_incompatible or (stable_found and not compatible):
-        return 'incompatible', None
-    return ('current' if compatible else 'not_found'), None
+        return 'available', max(newer, key=lambda item: item[0])[1], published_version
+    if newer_incompatible or (published is not None and not compatible):
+        return 'incompatible', None, published_version
+    return ('current' if compatible else 'not_found'), None, published_version
 
 
 def network_request():
@@ -173,6 +181,7 @@ class UpdateChecker(QObject):
         self._disposed = False
         self._installed = None
         self._qgis_version = None
+        self._published_version = None
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._timeout)
@@ -180,6 +189,11 @@ class UpdateChecker(QObject):
     @property
     def busy(self):
         return self._reply is not None
+
+    @property
+    def published_version(self):
+        """Last stable version confirmed by this checker, regardless of compatibility."""
+        return self._published_version
 
     def check(self):
         """Start a GET, or return False while already running/after dispose."""
@@ -234,7 +248,11 @@ class UpdateChecker(QObject):
                 raise ValueError('No se ha podido consultar el repositorio de actualizaciones.')
             if reply.url().toString() != REPOSITORY_URL:
                 raise ValueError('La respuesta no procede del repositorio de actualizaciones autorizado.')
-            status, info = parse_update_feed(bytes(self._raw), self._installed, self._qgis_version)
+            status, info, published = _inspect_update_feed(
+                bytes(self._raw), self._installed, self._qgis_version,
+            )
+            if published is not None:
+                self._published_version = published
             details = {
                 'available': 'Hay una versión estable compatible de HidroCAUMAX más reciente.',
                 'current': 'No hay una versión estable compatible más reciente.',

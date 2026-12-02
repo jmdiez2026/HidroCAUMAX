@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.56 (02/12/2026)
+
+- El botón **Ayuda** despliega **Manual de Usuario** y **Acerca de HidroCAUMAX**.
+- La ficha de **Acerca de** muestra los datos de QGIS Complementos y consulta la versión estable publicada en GitHub.
+
 # HidroCAUMAX 1.0.55 (02/12/2026)
 
 - Añade al reproductor de Flujo D8 un deslizador de 0,01× a 4×, pasos de fotograma, salto a los extremos, zoom y encuadre de la cuenca en IC-5.2 y SNZI.

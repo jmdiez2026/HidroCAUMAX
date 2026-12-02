@@ -265,6 +265,22 @@ class NetworkTests(unittest.TestCase):
             self.assertEqual(self.events[-1][1], status)
         self.assertEqual(len(self.manager.requests), 3)
 
+    def test_published_version_can_be_shown_without_triggering_an_install(self):
+        self.assertIsNone(self.checker.published_version)
+        releases = (
+            (feed(entry('1.2.6')), 'current', '1.2.6'),
+            (feed(entry('1.2.5')), 'current', '1.2.5'),
+            (feed(entry('1.3.0', qgis_minimum_version='3.44')), 'incompatible', '1.3.0'),
+            (b'bad XML', 'error', '1.3.0'),
+        )
+        for raw, status, version in releases:
+            with self.subTest(status=status, version=version):
+                self.assertTrue(self.checker.check())
+                self.finish(raw)
+                self.assertEqual(self.events[-1][:2], ('completed', status))
+                self.assertEqual(self.checker.published_version, version)
+        self.assertTrue(all(event[0] == 'completed' for event in self.events))
+
     def test_cancel_aborts_once_and_late_response_cannot_publish(self):
         self.checker.check()
         reply = self.manager.replies[-1]
