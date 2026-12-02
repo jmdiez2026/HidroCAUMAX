@@ -3,6 +3,7 @@ from copy import deepcopy
 from dataclasses import replace
 import os
 from pathlib import Path
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -119,7 +120,8 @@ class CropEditDialogTests(unittest.TestCase):
         basin = QgsGeometry()
         basin.fromWkb(analysis.geometry_wkb)
         revised = basin.buffer(250, 16)
-        extended = replace(analysis, geometry_wkb=bytes(revised.asWkb()), area_m2=revised.area())
+        extended = SimpleNamespace(geometry_wkb=bytes(revised.asWkb()), crs_wkt=analysis.crs_wkt,
+                                   area_m2=revised.area())
         for kind, offset in (('po', 10), ('pd', 40)):
             path = self.folder / (kind + '-oficial-500.tif')
             values = np.full((9, 9), 99. + offset, dtype=np.float32)
