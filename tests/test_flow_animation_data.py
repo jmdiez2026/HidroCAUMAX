@@ -1,0 +1,213 @@
+"""Analytical tests of D8 playback without a QGIS project or map canvas."""
+from dataclasses import replace
+import math
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+
+import numpy as np
+from osgeo import gdal, ogr, osr
+
+from caumax_consulta import basin
+from caumax_consulta.flow_animation_data import load_flow_animation
+from caumax_consulta.terrain import analyze_basin
+
+
+class FlowAnimationDataTests(unittest.TestCase):
+    def setUp(self):
+        scratch = TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.directory = Path(scratch.name)
+        self.crs = osr.SpatialReference()
+        self.crs.ImportFromEPSG(25830)
+        self.transform = (100., 10., 0., 200., 0., -10.)
+
+    def raster(self, name, values, nodata, *, scale=None, offset=None):
+        data = np.asarray(values)
+        file = self.directory / name
+        dataset = gdal.GetDriverByName('GTiff').Create(
+            str(file), data.shape[1], data.shape[0], 1, gdal.GDT_Float32)
+        dataset.SetGeoTransform(self.transform)
+        dataset.SetProjection(self.crs.ExportToWkt())
+        band = dataset.GetRasterBand(1)
+        band.SetNoDataValue(nodata)
+        if scale is not None:
+            band.SetScale(scale)
+        if offset is not None:
+            band.SetOffset(offset)
+        band.WriteArray(data)
+        band = dataset = None
+        return file
+
+    def fixture(self, directions, dem, outlet, **dem_options):
+        flow = self.raster('directions.tif', directions, 255)
+        terrain = self.raster('dem.tif', dem, -999, **dem_options)
+        row, col = outlet
+        x, y = gdal.ApplyGeoTransform(self.transform, col + .5, row + .5)
+        return flow, terrain, basin.delineate(flow, terrain, x, y)
+
+    def test_all_directions_follow_orthogonal_and_diagonal_lengths(self):
+        self.transform = (100., 10., 0., 200., 0., -20.)
+        inputs = self.fixture(
+            [[2, 4, 8], [1, 0, 16], [128, 64, 32]], np.full((3, 3), 120), (1, 1))
+        model = load_flow_animation(*inputs)
+        self.assertEqual(model.cell_count, 9)
+        self.assertAlmostEqual(model.max_distance_m, math.hypot(10, 20))
+        x, y, weights = model.frame(0)
+        np.testing.assert_array_equal(x, [105, 115, 125] * 3)
+        np.testing.assert_array_equal(y, [190] * 3 + [170] * 3 + [150] * 3)
+        np.testing.assert_array_equal(weights, np.ones(9))
+        dx, dy = model.frame_with_direction(0)[-2:]
+        np.testing.assert_array_equal(dx, [10, 0, -10] * 3)
+        np.testing.assert_array_equal(dy, [-20] * 3 + [0] * 3 + [20] * 3)
+        x, y, weights = model.frame(10 / model.max_distance_m)
+        fraction = 10 / model.max_distance_m
+        np.testing.assert_allclose(x, [105 + 10 * fraction, 115, 125 - 10 * fraction] * 2)
+        np.testing.assert_allclose(y, [190 - 20 * fraction, 180, 190 - 20 * fraction,
+                                       150 + 20 * fraction, 160, 150 + 20 * fraction])
+        self.assertEqual(len(weights), 6)
+        self.assertTrue(all(not values.size for values in model.frame(1)))
+
+    def test_inclusive_altitude_applies_only_to_origins_not_to_route(self):
+        directions = np.zeros((4, 5))
+        directions[0, 1:3] = [1, 4]
+        directions[1, 2] = 4
+        directions[2, 1:3] = [1, 1]
+        terrain = np.full(directions.shape, 70)
+        terrain[0, 1], terrain[2, 1] = 40, -999
+        inputs = self.fixture(directions, terrain, (2, 3), scale=.5, offset=100)
+        model = load_flow_animation(*inputs, max_elevation_m=120)
+        self.assertEqual(model.cell_count, 1)
+        self.assertEqual(model.max_distance_m, 40)
+        for progress, (x, y) in ((0, (115, 195)), (.875, (130, 175)), (.375, (125, 190))):
+            position = model.frame(progress)
+            np.testing.assert_allclose([coordinate.item() for coordinate in position], [x, y, 1])
+        with self.assertRaisesRegex(ValueError, 'No hay celdas que aporten'):
+            load_flow_animation(*inputs, max_elevation_m=119.9)
+        x, y, z = model.terrain
+        self.assertEqual(z[0, 0], 120)
+        self.assertTrue(np.isnan(z[2, 0]))
+        self.assertEqual(load_flow_animation(*inputs).cell_count, 5)
+
+    def test_equal_arrivals_merge_on_shared_downstream_edge(self):
+        inputs = self.fixture(
+            [[0, 4, 0], [1, 1, 0]], np.full((2, 3), 120), (1, 2))
+        model = load_flow_animation(*inputs)
+        values = [value.item() for value in model.frame_with_direction(.75)]
+        np.testing.assert_allclose(values, [120, 185, 2, 10, 0])
+
+    def test_active_analysis_at_all_supported_resolutions_seeks_along_long_routes(self):
+        width = 128
+        directions = np.empty((3, width), dtype=np.uint8)
+        directions[0, :], directions[1, :-1], directions[2, :] = 4, 1, 64
+        directions[1, -1] = 0
+        elevations = np.tile(np.arange(width, 0, -1), (3, 1))
+        for resolution in (500, 25, 5):
+            with self.subTest(resolution=resolution):
+                west, north = 500000., 4700000.
+                self.transform = (west, resolution, 0., north, 0., -resolution)
+                flow = self.raster(f'directions_{resolution}.tif', directions, 255)
+                dem = self.raster(f'dem_{resolution}.tif', elevations, -999)
+                outlet_x = west + (width - .5) * resolution
+                outlet_y = north - 1.5 * resolution
+                analysis = analyze_basin(flow, dem, outlet_x, outlet_y)
+                model = load_flow_animation(flow, dem, analysis)
+                self.assertEqual(model.cell_count, 3 * width)
+                self.assertEqual(model.max_distance_m, width * resolution)
+                for passed_cells in (101.5, 65.5, 112.5):
+                    x, y, weights, dx, dy = model.frame_with_direction(passed_cells / width)
+                    west_origin_x = west + (passed_cells - .5) * resolution
+                    index = np.flatnonzero(np.isclose(x, west_origin_x, rtol=0., atol=1e-8)).item()
+                    self.assertEqual(weights[index], 2.)
+                    self.assertAlmostEqual(y[index], outlet_y)
+                    self.assertEqual(dx[index], resolution)
+                    self.assertEqual(dy[index], 0.)
+                self.assertFalse(any(values.size for values in model.frame_with_direction(1.)))
+
+    def test_sampling_preserves_total_weight_and_longest_route(self):
+        inputs = self.fixture(
+            [[2, 4, 8], [1, 0, 16], [128, 64, 32]], np.full((3, 3), 120), (1, 1))
+        model = load_flow_animation(*inputs, max_particles=3)
+        self.assertEqual(model.cell_count, 9)
+        self.assertEqual(len(model.frame(0)[0]), 3)
+        self.assertEqual(model.frame(0)[2].sum(), 9)
+        self.assertGreater(len(model.frame(.99)[0]), 0)
+        self.assertFalse(len(model.frame(1)[0]))
+
+    def test_recalculated_surface_keeps_fractional_cells_and_limits_routes(self):
+        flow, dem, native = self.fixture([[1, 1, 1, 0]], [[90, 80, 70, 60]], (0, 3))
+        surface = ogr.CreateGeometryFromWkt(
+            'POLYGON ((106 190, 140 190, 140 200, 106 200, 106 190))')
+        analysis = SimpleNamespace(
+            basin=native, crs_wkt=native.crs_wkt, cell_width=10, cell_height=10,
+            outlet_x=native.outlet_x, outlet_y=native.outlet_y,
+            geometry_wkb=bytes(surface.ExportToWkb()),
+            diagnostics={'terrain_weighting': 'exact_polygon_cell_overlap'})
+        model = load_flow_animation(flow, dem, analysis)
+        self.assertEqual(model.cell_count, 4)
+        np.testing.assert_allclose(model.frame(0)[2], [.4, 1., 1., 1.])
+        self.assertAlmostEqual(load_flow_animation(flow, dem, analysis, max_particles=2).frame(0)[2].sum(), 3.4)
+        filtered = load_flow_animation(flow, dem, analysis, max_elevation_m=100)
+        self.assertEqual(filtered.cell_count, 3)
+        np.testing.assert_allclose(filtered.frame(0)[0], [115, 125, 135])
+        self.assertTrue(np.isnan(model.terrain[2][0, 0]))
+
+    def test_terrain_sampling_preserves_native_extent_and_missing_heights(self):
+        directions = np.full((55, 53), 4, dtype=np.uint8)
+        directions[-1, :] = 1
+        directions[-1, -1] = 0
+        altitude = np.full(directions.shape, 70)
+        altitude[0, 0] = -999
+        inputs = self.fixture(directions, altitude, (54, 52), scale=.5, offset=100)
+        x, y, z = load_flow_animation(*inputs).terrain
+        self.assertEqual(z.shape, (48, 48))
+        np.testing.assert_array_equal(x[[0, -1]], [105, 625])
+        np.testing.assert_array_equal(y[[0, -1]], [195, -345])
+        self.assertTrue(np.all(np.diff(x) > 0) and np.all(np.diff(y) < 0))
+        self.assertTrue(np.isnan(z[0, 0]))
+        self.assertEqual(z[-1, -1], 135)
+
+    def test_partial_surface_preserves_real_relief_without_valid_cell_centres(self):
+        flow, dem, native = self.fixture([[1, 0]], [[120, -999]], (0, 1))
+        surface = ogr.CreateGeometryFromWkt(
+            'POLYGON ((100 197,112 197,115 195,118 197,120 197,120 200,100 200,100 197))')
+        analysis = SimpleNamespace(
+            crs_wkt=native.crs_wkt, cell_width=10, cell_height=10,
+            outlet_x=native.outlet_x, outlet_y=native.outlet_y,
+            geometry_wkb=bytes(surface.ExportToWkb()),
+            diagnostics={'terrain_weighting': 'exact_polygon_cell_overlap'})
+        model = load_flow_animation(flow, dem, analysis)
+        self.assertEqual(model.cell_count, 1)
+        self.assertEqual(model.terrain[2][0, 0], 120)
+        self.assertTrue(np.isnan(model.terrain[2][0, 1]))
+        with self.assertRaisesRegex(ValueError, 'No hay celdas que aporten'):
+            load_flow_animation(flow, dem, analysis, max_elevation_m=120)
+
+    def test_single_outlet_and_early_cancellation(self):
+        inputs = self.fixture([[0]], [[120]], (0, 0))
+        model = load_flow_animation(*inputs, max_elevation_m=120)
+        self.assertEqual(model.cell_count, 1)
+        self.assertEqual(model.max_distance_m, 0)
+        self.assertEqual(model.frame(0)[0].item(), model.outlet_x)
+        self.assertFalse(any(value.size for value in model.frame_with_direction(.5)))
+        np.testing.assert_array_equal(model.frame_with_direction(0)[-2:], [[0], [0]])
+        with self.assertRaises(InterruptedError):
+            load_flow_animation(*inputs, cancelled=lambda: True)
+        with self.assertRaisesRegex(ValueError, 'cuenca activa'):
+            load_flow_animation(*inputs[:2], replace(inputs[-1], cell_count=2))
+
+    def test_cycle_at_active_outlet_is_rejected(self):
+        _, dem, native = self.fixture([[1, 0]], [[125, 120]], (0, 1))
+        flow = self.raster('loop.tif', [[1, 16]], 255)
+        analysis = SimpleNamespace(
+            crs_wkt=native.crs_wkt, cell_width=10, cell_height=10,
+            outlet_x=native.outlet_x, outlet_y=native.outlet_y,
+            geometry_wkb=native.geometry_wkb,
+            diagnostics={'terrain_weighting': 'exact_polygon_cell_overlap'})
+        with self.assertRaisesRegex(ValueError, 'contiene un ciclo'):
+            load_flow_animation(flow, dem, analysis)
+
+
+if __name__ == '__main__':
+    unittest.main()

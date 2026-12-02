@@ -1,0 +1,83 @@
+"""Verify that the animated relief uses the MDT heights and paints real frames."""
+
+import unittest
+
+import numpy as np
+
+from qgis.PyQt.QtCore import QEvent, QPoint, QPointF, Qt
+from qgis.PyQt.QtGui import QColor, QMouseEvent
+from qgis.PyQt.QtTest import QTest
+from qgis.core import QgsApplication
+
+from caumax_consulta.flow_animation_relief import FlowAnimationRelief
+
+
+class FlowAnimationReliefTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QgsApplication.instance() or QgsApplication([], False)
+        cls.app.initQgis()
+
+    def make_view(self, terrain, outlet):
+        relief = FlowAnimationRelief(terrain, outlet)
+        relief.resize(476, 268)
+        relief.show()
+        self.addCleanup(relief.close)
+        self.app.processEvents()
+        return relief
+
+    def test_perspective_animates_arrows_over_the_cached_terrain(self):
+        east = np.arange(500000., 500600., 100.)
+        north = np.arange(4700600., 4700000., -100.)
+        elevations = np.array([
+            [np.nan, 1460, 1435, 1475, 1450, np.nan],
+            [1520, 1420, 1395, 1426, 1380, 1450],
+            [1480, 1375, 1320, 1380, 1360, 1410],
+            [1425, 1350, 1300, 1350, 1320, 1395],
+            [1450, 1310, 1280, 1330, 1310, 1345],
+            [np.nan, 1295, 1255, 1300, 1290, np.nan],
+        ])
+        relief = self.make_view((east, north, elevations), (east[2], north[-1]))
+        initial = relief.grab().toImage()
+        terrain = relief._cache
+        self.assertGreater(len(relief._faces), 25)
+        self.assertEqual(relief._sample_height(east[[2]], north[[2]]).item(), 1320.)
+        high, low = relief._coordinates(
+            np.asarray([east[2], east[2]]), np.asarray([north[2], north[2]]), np.asarray([1450., 1300.])
+        )
+        self.assertLess(relief._project(np.array([high]))[0][0, 1],
+                        relief._project(np.array([low]))[0][0, 1])
+        relief.set_palette(('#fdf4d5', '#efa34c', '#f34c69', '#be42b8'))
+        relief.set_frame(east[1:3], north[1:3], np.array([3., 9.]), dx=[100., 0.], dy=[0., -100.])
+        first_frame = relief.grab().toImage()
+        self.assertNotEqual(first_frame, initial)
+        self.assertIs(relief._cache, terrain)
+        relief.set_frame(east[1:3] + 45, north[1:3] - 25, [3., 9.], dx=[100., 0.], dy=[0., -100.])
+        second_frame = relief.grab().toImage()
+        self.assertNotEqual(second_frame, first_frame)
+        self.assertIs(relief._cache, terrain)
+        pixels = {second_frame.pixelColor(x, y).name()
+                  for y in range(0, second_frame.height(), 2) for x in range(0, second_frame.width(), 2)}
+        self.assertTrue({'#efa34c', '#be42b8'} & pixels)
+
+        start = QPoint(120, 110)
+        target = QPoint(175, 136)
+        QTest.mousePress(relief, Qt.LeftButton, pos=start)
+        movement = QMouseEvent(QEvent.MouseMove, QPointF(target), Qt.NoButton,
+                               Qt.LeftButton, Qt.NoModifier)
+        self.app.sendEvent(relief, movement)
+        QTest.mouseRelease(relief, Qt.LeftButton, pos=target)
+        self.assertNotEqual(relief.grab().toImage(), second_frame)
+        self.assertIsNot(relief._cache, terrain)
+
+    def test_single_cell_still_shows_its_exit(self):
+        relief = self.make_view((np.array([500000.]), np.array([4700000.]), np.array([[1525.]])),
+                                (500000., 4700000.))
+        relief.set_frame([500000.], [4700000.], [1.], dx=[0.], dy=[0.])
+        image = relief.grab().toImage()
+        self.assertFalse(image.isNull())
+        self.assertIn(QColor('#603291'), [
+            image.pixelColor(round(relief.width() * image.devicePixelRatio() / 2) + dx,
+                             round(relief.height() * image.devicePixelRatio() / 2) + dy)
+            for dx in range(-18, 19) for dy in range(-18, 19)
+        ])

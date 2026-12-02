@@ -3,7 +3,7 @@ import math
 from pathlib import Path
 
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import QBuffer, QIODevice, QPointF, QRectF, Qt
+from qgis.PyQt.QtCore import QBuffer, QIODevice, QPointF, QRectF, Qt, pyqtSignal
 from qgis.PyQt.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen
 from qgis.PyQt.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QSizePolicy, QSlider,
                                QVBoxLayout, QWidget)
@@ -325,6 +325,8 @@ class _CurveCanvas(QWidget):
 class HypsometricWidget(QWidget):
     """Clickable hypsometric curve with native elevation-cell overlay in QGIS."""
 
+    elevation_selection_changed = pyqtSignal()
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.analysis = None
@@ -393,7 +395,7 @@ class HypsometricWidget(QWidget):
         if analysis is not self.analysis:
             self._cancel_selection()
             self.analysis = analysis
-            self._selected_index = None
+            self._set_elevation_selection(None)
             self.selection_label.clear()
             self.selection_label.hide()
         self._refresh()
@@ -402,7 +404,7 @@ class HypsometricWidget(QWidget):
         new_path = str(dem_path or '')
         if self._iface is not iface or self._dem_path != new_path:
             self._cancel_selection()
-            self._selected_index = None
+            self._set_elevation_selection(None)
             self._iface, self._dem_path = iface, new_path
             self.canvas.update()
 
@@ -431,6 +433,20 @@ class HypsometricWidget(QWidget):
             'opacity': int(100 - self.opacity_slider.value()),
         }
 
+    def selected_elevation_m(self):
+        if self.analysis is None or self._selected_index is None:
+            return None
+        curve = self.analysis.diagnostics.get('hypsometric_curve') or {}
+        elevations = curve.get('elevation_m', ())
+        if 0 <= self._selected_index < len(elevations):
+            return _finite(elevations[self._selected_index])
+        return None
+
+    def _set_elevation_selection(self, index):
+        if index != self._selected_index:
+            self._selected_index = index
+            self.elevation_selection_changed.emit()
+
     def restore_selection_state(self, selected_index=None, opacity=70):
         """Restore the physical selection and its legacy stored opacity, not slider percent."""
         if type(opacity) is not int or not 0 <= opacity <= 100:
@@ -438,7 +454,7 @@ class HypsometricWidget(QWidget):
         self.opacity_slider.setValue(100 - opacity)
         if selected_index is None:
             self._cancel_selection()
-            self._selected_index = None
+            self._set_elevation_selection(None)
             self.selection_label.clear()
             self.selection_label.hide()
             self.canvas.update()
@@ -465,7 +481,7 @@ class HypsometricWidget(QWidget):
         if not data['available'] or not 0 <= index < len(data['x']):
             return
         self._cancel_selection()
-        self._selected_index = int(index)
+        self._set_elevation_selection(int(index))
         summary = self._selection_summary()
         self.canvas.update()
         self.selection_label.show()
@@ -473,8 +489,7 @@ class HypsometricWidget(QWidget):
             self.selection_label.setText(summary + ' MDT no disponible para señalar celdas.')
             return
         from .hypsometric_selection import AltitudeSelectionTask
-        curve = self.analysis.diagnostics['hypsometric_curve']
-        upper = float(curve['elevation_m'][index])
+        upper = self.selected_elevation_m()
         lower = -math.inf
         task = AltitudeSelectionTask(
             self._selection_generation, self._dem_path,

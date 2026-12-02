@@ -30,18 +30,19 @@ _NAMES = {
 }
 
 
-def course_symbol(kind):
+def course_symbol(kind, *, for_map_layer=False):
     """One legible light-blue course style shared by GIS layers and reports."""
     if kind not in _KINDS:
         raise ValueError('Tipo de curso principal desconocido.')
     style = 'solid' if kind == 'main' else 'dash'
+    casing_width, core_width = ('0.15', '0.11') if kind == 'main' and for_map_layer else ('1.5', '1.1')
     common = {'line_width_unit': 'MM', 'line_style': style,
               'capstyle': 'round', 'joinstyle': 'round'}
     if kind == 'central':
         common.update({'use_custom_dash': '1', 'customdash': '4;2', 'customdash_unit': 'MM'})
-    symbol = QgsLineSymbol.createSimple(dict(common, line_color='22,68,107,255', line_width='1.5'))
+    symbol = QgsLineSymbol.createSimple(dict(common, line_color='22,68,107,255', line_width=casing_width))
     foreground = QgsSimpleLineSymbolLayer.create(dict(common,
-        line_color='101,199,255,255' if kind == 'main' else '166,231,255,255', line_width='1.1'))
+        line_color='101,199,255,255' if kind == 'main' else '166,231,255,255', line_width=core_width))
     symbol.appendSymbolLayer(foreground)
     return symbol
 
@@ -333,7 +334,7 @@ class CourseLayers:
         if not layer.dataProvider().addAttributes(fields):
             raise ValueError('No se pueden crear los atributos del curso principal.')
         layer.updateFields()
-        layer.renderer().setSymbol(course_symbol(kind))
+        layer.renderer().setSymbol(course_symbol(kind, for_map_layer=True))
         return layer
 
     def _populate(self, layer, geometry, attributes, crs):

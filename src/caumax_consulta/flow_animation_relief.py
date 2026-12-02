@@ -1,0 +1,311 @@
+"""Perspective view of the sampled MDT under the animated D8 trajectories."""
+
+import math
+
+import numpy as np
+
+from qgis.PyQt.QtCore import QLineF, QPointF, Qt
+from qgis.PyQt.QtGui import QColor, QImage, QLinearGradient, QPainter, QPen, QPolygonF
+from qgis.PyQt.QtWidgets import QWidget
+
+
+_DEFAULT_PALETTE = ('#d4f5ff', '#64dfff', '#30bdd8', '#13a6aa')
+_TERRAIN_COLORS = np.asarray(((63, 107, 86), (107, 140, 101), (168, 155, 102),
+                              (175, 140, 105), (229, 216, 189)), dtype=float)
+_SUN = np.array([-.45, .55, .7])
+_SUN /= np.linalg.norm(_SUN)
+_MAX_MARKS = 2200
+_MAX_ARROWS = 420
+
+
+def _filled_heights(x, y, elevations, valid):
+    """Interpolate particle heights near edges without filling holes in the mesh."""
+    heights = elevations.copy()
+    good_y, good_x = np.nonzero(valid)
+    missing_y, missing_x = np.nonzero(~valid)
+    for start in range(0, missing_x.size, 96):
+        indexes = slice(start, start + 96)
+        rows, cols = missing_y[indexes], missing_x[indexes]
+        distances = (x[cols, None] - x[good_x]) ** 2 + (y[rows, None] - y[good_y]) ** 2
+        closest = np.argmin(distances, axis=1)
+        heights[rows, cols] = heights[good_y[closest], good_x[closest]]
+    return heights
+
+
+def _brackets(axis, points):
+    if axis.size == 1:
+        zeros = np.zeros(points.shape, dtype=np.intp)
+        return zeros, zeros, zeros.astype(float)
+    upper = np.searchsorted(axis, points, side='right').clip(1, axis.size - 1)
+    lower = upper - 1
+    ratio = (points - axis[lower]) / (axis[upper] - axis[lower])
+    return lower, upper, ratio.clip(0., 1.)
+
+
+class FlowAnimationRelief(QWidget):
+    """Draw actual MDT elevations as an orbitable, shaded terrain mesh."""
+
+    def __init__(self, terrain, outlet, parent=None):
+        super().__init__(parent)
+        self.setMinimumSize(320, 220)
+        self.setCursor(Qt.OpenHandCursor)
+        self.setToolTip('Arrastra para girar el relieve y usa la rueda para acercar o alejar.')
+        self.setAccessibleName('Relieve en perspectiva del MDT')
+        self._east, self._north, self._elevations = (
+            np.asarray(values, dtype=float) for values in terrain
+        )
+        self._valid = np.isfinite(self._elevations)
+        if (self._east.ndim != 1 or self._north.ndim != 1
+                or self._elevations.shape != (self._north.size, self._east.size)
+                or not self._valid.any()
+                or not np.isfinite(self._east).all() or not np.isfinite(self._north).all()
+                or not (np.diff(self._east) > 0).all() or not (np.diff(self._north) < 0).all()):
+            raise ValueError('No hay una malla de elevaciones válida para mostrar el relieve.')
+
+        self._interpolation = _filled_heights(self._east, self._north, self._elevations, self._valid)
+        self._outlet = tuple(outlet)
+        valid_z = self._elevations[self._valid]
+        low, high = float(valid_z.min()), float(valid_z.max())
+        self._altitude_range = low, high
+        self._z_span = max(1., high - low)
+        self._origin = (float(self._east.mean()), float(self._north.mean()), (low + high) / 2)
+        horizontal_span = max(float(np.ptp(self._east)), float(np.ptp(self._north)), 1.)
+        self._vertical_scale = min(1.6, horizontal_span * .7 / self._z_span)
+        self._camera_distance = horizontal_span * 3
+        east, north = np.meshgrid(self._east, self._north)
+        self._vertices = self._coordinates(east.ravel(), north.ravel(), self._elevations.ravel())
+        self._faces, self._shades = self._make_mesh()
+        self._azimuth, self._pitch, self._zoom = -.47, .77, 1.
+        self._cache = None
+        self._view_offset = (0., 0.)
+        self._view_scale = 1.
+        self._drag = None
+        self._palette = tuple(QColor(color) for color in _DEFAULT_PALETTE)
+        self._arrows_enabled = True
+        self._particles = np.empty((0, 3))
+        self._headings = None
+        self._buckets = np.empty(0, dtype=np.intp)
+
+    def set_palette(self, colors):
+        palette = tuple(QColor(color) for color in colors)
+        if len(palette) != 4 or not all(color.isValid() for color in palette):
+            raise ValueError('La rampa del flujo D8 requiere cuatro colores válidos.')
+        self._palette = palette
+        self.update()
+
+    def set_direction_arrows(self, enabled):
+        self._arrows_enabled = bool(enabled)
+        self.update()
+
+    def set_frame(self, x, y, weights, *, dx=None, dy=None, unit_weight=1.):
+        x, y, weights = (np.asarray(values, dtype=float) for values in (x, y, weights))
+        self._particles = self._coordinates(x, y, self._sample_height(x, y))
+        self._buckets = np.searchsorted((2., 4., 8.), weights / max(1., unit_weight), side='right')
+        self._headings = None
+        if dx is not None and dy is not None:
+            east, north = x + np.asarray(dx), y + np.asarray(dy)
+            self._headings = self._coordinates(east, north, self._sample_height(east, north))
+        self.update()
+
+    def _sample_height(self, east, north):
+        left, right, X = _brackets(self._east, east)
+        top, bottom, Y = _brackets(-self._north, -north)
+        grid = self._interpolation
+        first = grid[top, left] * (1. - X) + grid[top, right] * X
+        second = grid[bottom, left] * (1. - X) + grid[bottom, right] * X
+        return first * (1. - Y) + second * Y
+
+    def _coordinates(self, east, north, elevation):
+        x, y, z = self._origin
+        return np.column_stack((east - x, north - y, (elevation - z) * self._vertical_scale))
+
+    def _make_mesh(self):
+        width = self._east.size
+        faces = []
+        valid = self._valid.ravel()
+        for row in range(self._north.size - 1):
+            for col in range(width - 1):
+                corner = row * width + col
+                indexes = (corner, corner + 1, corner + width + 1, corner + width)
+                triangle = tuple(i for i in indexes if valid[i])
+                if len(triangle) == 3:
+                    faces.append(triangle)
+                elif len(triangle) == 4:
+                    faces.extend(((indexes[0], indexes[1], indexes[2]),
+                                  (indexes[0], indexes[2], indexes[3])))
+        if not faces:
+            return np.empty((0, 3), dtype=np.intp), ()
+        faces = np.asarray(faces, dtype=np.intp)
+        vertices = self._vertices[faces]
+        normals = np.cross(vertices[:, 2] - vertices[:, 0], vertices[:, 1] - vertices[:, 0])
+        normals /= np.linalg.norm(normals, axis=1)[:, None]
+        light = .55 + np.clip(normals @ _SUN, 0., 1.) * .62
+        heights = self._elevations.ravel()[faces].mean(axis=1)
+        z = (heights - self._altitude_range[0]) / self._z_span
+        ranges = np.linspace(0., 1., len(_TERRAIN_COLORS))
+        rgb = np.column_stack([np.interp(z, ranges, _TERRAIN_COLORS[:, index]) for index in range(3)])
+        shades = (rgb * light[:, None]).clip(0, 255).astype(int)
+        return faces, tuple(QColor(*map(int, color)) for color in shades)
+
+    def _project(self, vertices):
+        east, north, z = vertices.T
+        cosine, sine = math.cos(self._azimuth), math.sin(self._azimuth)
+        across = cosine * east + sine * north
+        along = -sine * east + cosine * north
+        tilt_cosine, tilt_sine = math.cos(self._pitch), math.sin(self._pitch)
+        depth = tilt_cosine * along - tilt_sine * z
+        perspective = self._camera_distance / (self._camera_distance + depth)
+        height = -tilt_sine * along - tilt_cosine * z
+        return np.column_stack((across * perspective, height * perspective)), depth
+
+    def _screen(self, projected):
+        return projected * self._view_scale + self._view_offset
+
+    def _draw_terrain(self):
+        width, height = self.width(), self.height()
+        ratio = self.devicePixelRatioF()
+        image = QImage(max(1, round(width * ratio)), max(1, round(height * ratio)),
+                       QImage.Format_ARGB32_Premultiplied)
+        image.setDevicePixelRatio(ratio)
+        image.fill(QColor('#f0f3f5'))
+        painter = QPainter(image)
+        painter.setRenderHint(QPainter.Antialiasing)
+        sky = QLinearGradient(0., 0., 0., height)
+        sky.setColorAt(0., QColor('#f9fafb'))
+        sky.setColorAt(1., QColor('#dce5eb'))
+        painter.fillRect(self.rect(), sky)
+        points, depth = self._project(self._vertices)
+        visible = points[self._valid.ravel()]
+        low, high = visible.min(axis=0), visible.max(axis=0)
+        dx, dy = np.maximum(high - low, 1.)
+        self._view_scale = self._zoom * min(max(1, width - 48) / dx, max(1, height - 48) / dy)
+        self._view_offset = np.asarray((width, height)) / 2 - (low + high) / 2 * self._view_scale
+        screen = self._screen(points)
+        if self._faces.size:
+            face_depths = depth[self._faces].mean(axis=1)
+            for index in np.argsort(face_depths)[::-1]:
+                color = self._shades[index]
+                polygon = QPolygonF([QPointF(*point) for point in screen[self._faces[index]]])
+                painter.setPen(QPen(color, .6))
+                painter.setBrush(color)
+                painter.drawPolygon(polygon)
+        else:
+            # A one-cell or narrow basin still has visible MDT centres.
+            painter.setPen(QPen(QColor('#6f8d70'), 5., Qt.SolidLine, Qt.RoundCap))
+            painter.drawPoints(QPolygonF([QPointF(*point) for point in self._screen(visible)]))
+        painter.end()
+        return image
+
+    def paintEvent(self, event):
+        if self._cache is None:
+            self._cache = self._draw_terrain()
+        painter = QPainter(self)
+        painter.drawImage(0, 0, self._cache)
+        painter.setRenderHint(QPainter.Antialiasing)
+        if self._particles.size:
+            screen = self._screen(self._project(self._particles)[0])
+            indexes = self._visible_marks(screen)
+            self._draw_particles(painter, screen[indexes], self._buckets[indexes])
+            if self._arrows_enabled and self._headings is not None:
+                self._draw_arrows(painter, screen, indexes)
+        self._draw_outlet(painter)
+        painter.end()
+
+    def _visible_marks(self, screen):
+        bounds = np.asarray((self.width() + 10, self.height() + 10))
+        indexes = np.flatnonzero(((screen >= -10) & (screen < bounds)).all(axis=1))
+        # Keep the strongest mark when several routes share a screen pixel.
+        # This reduces paint overdraw without changing the model or its weights.
+        indexes = indexes[np.argsort(-self._buckets[indexes], kind='stable')]
+        coords = np.floor((screen[indexes] + 10) / 4).astype(np.intp)
+        stride = math.ceil((self.width() + 20) / 4)
+        _, unique = np.unique(coords[:, 0] + coords[:, 1] * stride, return_index=True)
+        visible = indexes[unique]
+        if visible.size > _MAX_MARKS:
+            visible = visible[np.linspace(0, visible.size - 1, _MAX_MARKS, dtype=np.intp)]
+        return visible
+
+    def _draw_particles(self, painter, screen, buckets):
+        for bucket, color in enumerate(self._palette):
+            points = QPolygonF([QPointF(*point) for point in screen[buckets == bucket]])
+            if not points.isEmpty():
+                painter.setPen(QPen(QColor('#19394a'), 5. + bucket, Qt.SolidLine, Qt.RoundCap))
+                painter.drawPoints(points)
+                painter.setPen(QPen(color, 3. + bucket, Qt.SolidLine, Qt.RoundCap))
+                painter.drawPoints(points)
+
+    def _draw_arrows(self, painter, screen, indexes):
+        if indexes.size > _MAX_ARROWS:
+            indexes = indexes[np.linspace(0, indexes.size - 1, _MAX_ARROWS, dtype=np.intp)]
+        origin = screen[indexes]
+        heading = self._screen(self._project(self._headings[indexes])[0]) - origin
+        distance = np.hypot(*heading.T)
+        moving = distance > .001
+        if not moving.any():
+            return
+        indexes = indexes[moving]
+        origin = origin[moving]
+        direction = heading[moving] / distance[moving, None]
+        normal = np.column_stack((-direction[:, 1], direction[:, 0]))
+        for bucket, color in enumerate(self._palette):
+            mask = self._buckets[indexes] == bucket
+            start = origin[mask] - direction[mask] * (3. + bucket)
+            tip = origin[mask] + direction[mask] * (5. + bucket)
+            notch = tip - direction[mask] * (3. + bucket / 2)
+            wing = normal[mask] * (2. + bucket / 2)
+            lines = [QLineF(QPointF(*a), QPointF(*b))
+                     for a, b in zip(np.concatenate((start, notch + wing, notch - wing)),
+                                     np.tile(tip, (3, 1)))]
+            if lines:
+                painter.setPen(QPen(QColor('#19394a'), 3., Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                painter.drawLines(lines)
+                painter.setPen(QPen(color, 1.65, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                painter.drawLines(lines)
+
+    def _draw_outlet(self, painter):
+        x = np.asarray((self._outlet[0],))
+        y = np.asarray((self._outlet[1],))
+        outlet = self._coordinates(x, y, self._sample_height(x, y))
+        point = QPointF(*self._screen(self._project(outlet)[0])[0])
+        painter.setBrush(Qt.NoBrush)
+        painter.setPen(QPen(QColor('white'), 4.))
+        painter.drawEllipse(point, 8., 8.)
+        painter.setPen(QPen(QColor('#603291'), 2.))
+        painter.drawEllipse(point, 8., 8.)
+
+    def resizeEvent(self, event):
+        self._cache = None
+        super().resizeEvent(event)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self._drag = event.pos()
+            self.setCursor(Qt.ClosedHandCursor)
+            event.accept()
+        else:
+            super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._drag is None:
+            return super().mouseMoveEvent(event)
+        change = event.pos() - self._drag
+        self._drag = event.pos()
+        self._azimuth += change.x() * .012
+        self._pitch = max(.26, min(1.42, self._pitch + change.y() * .009))
+        self._cache = None
+        self.update()
+        event.accept()
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.LeftButton and self._drag is not None:
+            self._drag = None
+            self.setCursor(Qt.OpenHandCursor)
+            event.accept()
+        else:
+            super().mouseReleaseEvent(event)
+
+    def wheelEvent(self, event):
+        self._zoom = max(.55, min(4., self._zoom * (1.18 ** (event.angleDelta().y() / 120))))
+        self._cache = None
+        self.update()
+        event.accept()

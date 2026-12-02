@@ -16,7 +16,7 @@ from qgis.gui import QgsMapCanvas, QgsRubberBand
 from test_flow_quantiles import snapshot as raster_snapshot
 from test_rational_basin import rational_fixture, _write
 from caumax_consulta import flow_quantiles, rational_basin
-from caumax_consulta.basin_dialog import AnalysisTask, BasinDialog
+from caumax_consulta.basin_dialog import AnalysisTask, BasinDialog, FlowAnimationTask
 from caumax_consulta.resolution_controller import ResolutionController, base_variant_key
 from caumax_consulta.session_store import load_session, save_session
 from caumax_consulta.terrain import analyze_basin
@@ -277,6 +277,72 @@ class RationalBasinDialogTests(unittest.TestCase):
         labels = [dialog.table.item(row, 0).text() for row in range(dialog.table.rowCount())]
         self.assertIn('Pendiente media curso principal (J) [m/m]', labels)
         self.assertIn('Pendiente media curso principal 10%-85% (J10-85) [m/m]', labels)
+
+    def test_flow_animation_uses_the_selected_elevation_in_both_basin_dialogs(self):
+        from qgis.PyQt.QtGui import QFont, QFontDatabase
+
+        font = None
+        native_font = Path('C:/Windows/Fonts/segoeui.ttf')
+        if native_font.is_file():
+            font_id = QFontDatabase.addApplicationFont(str(native_font))
+            if font_id >= 0:
+                self.addCleanup(QFontDatabase.removeApplicationFont, font_id)
+                font = QFont('Segoe UI', 9)
+        query = self.fixture.query
+        snapshot = raster_snapshot()
+        snapshot['point'] = dict(x=query.x, y=query.y, crs_wkt=query.crs.toWkt())
+        with patch('caumax_consulta.flow_quantiles.sample_quantiles', return_value=snapshot):
+            snzi = self.make_dialog(query=replace(
+                query, source_kind='caumax_raster', rational_context=None, flow=10, period=5))
+
+        for dialog in (self.dialog, snzi):
+            with self.subTest(source=dialog.query.source_kind):
+                if font is not None:
+                    dialog.setFont(font)
+                dialog._initial_placement_done = True
+                dialog.resize(780, 700)
+                dialog.show()
+                QTest.qWait(120)
+                dialog._fit_rows()
+                self.fixture.app.processEvents()
+                button = dialog.flow_animation_button
+                self.assertEqual(button.text(), 'Flujo D8')
+                self.assertFalse(button.icon().isNull())
+                self.assertIn('#62368F', button.styleSheet())
+                self.assertTrue(button.isEnabled())
+                layout = dialog._resolution_actions_layout
+                clear = dialog.clear_delineation_button
+                self.assertEqual(layout.getItemPosition(layout.indexOf(button))[0],
+                                 layout.getItemPosition(layout.indexOf(clear))[0])
+                self.assertGreater(button.geometry().left(), clear.geometry().right())
+                self.assertLessEqual(abs(button.geometry().right() - layout.contentsRect().right()), 1)
+
+                curve = dialog.hypsometry_widget
+                elevations = dialog.analysis.diagnostics['hypsometric_curve']['elevation_m']
+                index = len(elevations) // 2
+                curve.select_quantile(index)
+                ids = set(self.project.mapLayers())
+                button.click()
+                task = self.manager.tasks[-1]
+                self.assertIsInstance(task, FlowAnimationTask)
+                self.assertEqual(task.max_elevation_m, elevations[index])
+                self.assertTrue(task.run(), task.error)
+                task.finished(True)
+                playback = dialog._flow_animation
+                self.assertIsNotNone(playback)
+                self.assertFalse(playback.isModal())
+                QTest.qWait(120)
+                self.assertGreater(playback.progress_slider.value(), 0)
+                self.assertEqual(set(self.project.mapLayers()), ids)
+
+                curve.restore_selection_state()
+                self.assertIsNone(dialog._flow_animation)
+                button.click()
+                pending = self.manager.tasks[-1]
+                self.assertIsNone(pending.max_elevation_m)
+                dialog._clear_local_delineation()
+                self.assertTrue(pending.isCanceled())
+                self.assertFalse(button.isEnabled())
 
     def test_longitudinal_axes_use_integer_distance_and_altitude_ticks(self):
         from qgis.PyQt.QtGui import QColor, QFont, QFontDatabase

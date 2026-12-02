@@ -96,6 +96,32 @@ class AnalysisTask(QgsTask):
         self.callback(self, success)
 
 
+class FlowAnimationTask(QgsTask):
+    def __init__(self, directions, dem, analysis, max_elevation_m, callback):
+        super().__init__('HidroCAUMAX: preparar animación D8', QgsTask.CanCancel)
+        self.directions, self.dem = directions, dem
+        self.analysis, self.max_elevation_m = analysis, max_elevation_m
+        self.callback = callback
+        self.data = None
+        self.error = ''
+
+    def run(self):
+        try:
+            from .flow_animation_data import load_flow_animation
+            self.data = load_flow_animation(
+                self.directions, self.dem, self.analysis, max_elevation_m=self.max_elevation_m,
+                cancelled=self.isCanceled)
+            return not self.isCanceled()
+        except InterruptedError:
+            return False
+        except Exception as error:
+            self.error = str(error)
+            return False
+
+    def finished(self, success):
+        self.callback(self, success)
+
+
 class BasinDialog(QDialog):
     active_resolution_changed = pyqtSignal(str)
 
@@ -114,6 +140,8 @@ class BasinDialog(QDialog):
             self.setWindowFlag(Qt.WindowMaximizeButtonHint, True)
         self.query, self.iface = query, iface
         self.analysis = None
+        self._flow_animation_task = None
+        self._flow_animation = None
         self._interpretations_valid = False
         self._base_geometry_wkb = None
         self._pending_external_basin = None
@@ -268,6 +296,7 @@ class BasinDialog(QDialog):
         layout.addWidget(group)
         from .hypsometry import HypsometricWidget
         self.hypsometry_widget = HypsometricWidget(self)
+        self.hypsometry_widget.elevation_selection_changed.connect(self._stop_flow_animation)
         self.hypsometry_widget.dimensionless_check.toggled.connect(self._hypsometry_mode_changed)
         layout.addWidget(self.hypsometry_widget)
         from .course_terrain_widget import CourseTerrainWidget
@@ -439,6 +468,20 @@ class BasinDialog(QDialog):
                 'Generar Esri-D8 para la cuenca activa del SNCZI (red violeta >50 km²). '
                 'Usa la resolución MDT marcada arriba; no cambia el Método Racional.')
             self.d8_open_button.setEnabled(False)
+        self.flow_animation_button = QPushButton('Flujo D8', resolution_group)
+        self.flow_animation_button.setObjectName('HidroCAUMAXFlujoD8')
+        self.flow_animation_button.setStyleSheet(
+            'QPushButton { background-color: #62368F; color: white; border: 1px solid #502A77; '
+            'border-radius: 3px; padding: 2px 6px; min-height: 0px; }'
+            'QPushButton:hover { background-color: #7444A3; }'
+            'QPushButton:pressed { background-color: #502A77; }'
+            'QPushButton:disabled { background-color: #E8DEEF; color: #604B72; '
+            'border-color: #C8B2D8; }')
+        self.flow_animation_button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'flujo_d8.svg')))
+        self.flow_animation_button.setIconSize(QSize(15, 15))
+        self.flow_animation_button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
+        self.flow_animation_button.setEnabled(False)
+        self.flow_animation_button.clicked.connect(self._open_flow_animation)
         styles = [
             (self.new_selection_button, 'nueva_seleccion_mapa_renovar.svg'),
             (self.outlet_adjust_button, 'ajuste_cierre_modelo4.svg'),
@@ -477,6 +520,9 @@ class BasinDialog(QDialog):
                 resolution_actions.addWidget(button, 1, index)
                 resolution_actions.setColumnStretch(index, 0)
         resolution_actions.setColumnStretch(4, 1)
+        self._resolution_animation_slot = (0 if self.d8_open_button is None else 1, True)
+        resolution_actions.addWidget(self.flow_animation_button,
+                                     self._resolution_animation_slot[0], 5, Qt.AlignRight | Qt.AlignVCenter)
         resolution_layout.addLayout(resolution_actions)
         self.resolution_checkboxes = {}
         self._resolution_buttons = QButtonGroup(self)
@@ -779,21 +825,26 @@ class BasinDialog(QDialog):
     def _fit_resolution_actions(self):
         """Keep the actions readable across the width of the window."""
         buttons = self._resolution_action_buttons
+        animation = self.flow_animation_button
+        layout = self._resolution_actions_layout
+        available = self._usable_body_width(self.resolution_group, layout)
+        spacing = layout.horizontalSpacing()
+        action_row = 1
+        if self.d8_open_button is not None:
+            animation.setFont(buttons[-1].font())
         if self.d8_open_button is None:
-            available = self._usable_body_width(self.resolution_group, self._resolution_actions_layout)
             font = QFont(self.font())
             points = font.pointSizeF() if font.pointSizeF() > 0 else 10.
             minimum = min(points, 8.)
             while True:
                 font.setPointSizeF(points)
-                for button in buttons:
+                for button in (*buttons, animation):
                     button.setFont(font)
                 controls = (self.cell_grid_check, *buttons)
                 widths = [max(control.sizeHint().width(), control.minimumSizeHint().width())
                           for control in controls]
-                spacing = self._resolution_actions_layout.horizontalSpacing()
                 required = sum(widths) + spacing * len(buttons)
-                if required <= available or points <= minimum:
+                if required + animation.sizeHint().width() + 2 * spacing <= available or points <= minimum:
                     break
                 points = max(minimum, points - .25)
             if required <= available:
@@ -803,7 +854,22 @@ class BasinDialog(QDialog):
             else:
                 columns = 1
             self._layout_resolution_actions(columns)
-        for button in buttons:
+            action_row = (len(controls) - 1) // columns
+            required = sum(max(widths[column::columns]) for column in range(columns))
+            required += spacing * (columns - 1)
+        else:
+            required = sum(max(button.sizeHint().width(), button.minimumSizeHint().width())
+                           for button in buttons) + spacing * (len(buttons) - 1)
+        same_row = required + animation.sizeHint().width() + 2 * spacing <= available
+        slot = (action_row if same_row else action_row + 1, same_row)
+        if slot != self._resolution_animation_slot:
+            self._resolution_animation_slot = slot
+            layout.removeWidget(animation)
+            if same_row:
+                layout.addWidget(animation, slot[0], 5, Qt.AlignRight | Qt.AlignVCenter)
+            else:
+                layout.addWidget(animation, slot[0], 0, 1, 6, Qt.AlignRight | Qt.AlignVCenter)
+        for button in (*buttons, animation):
             button.setMinimumWidth(0)
             button.setMaximumWidth(16777215)
             button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
@@ -1117,6 +1183,7 @@ class BasinDialog(QDialog):
         self._auto_hydrology_timer.start(0)
 
     def _display_analysis(self, quantile_snapshot=None):
+        self._stop_flow_animation()
         self._cancel_legacy_area_recovery()
         self._invalidate_po_clip()
         self._invalidate_pd_clip()
@@ -2591,6 +2658,7 @@ class BasinDialog(QDialog):
             and not (self._drainage_controller and self._drainage_controller.busy)))
         self.clear_delineation_button.setEnabled(bool(self.analysis is not None
             and not self._disposed and not self._saving_project and not self._delineation_cleared))
+        self._refresh_flow_animation_button()
         if self._outlet_offer_pending:
             QTimer.singleShot(0, self._offer_outlet_selection)
 
@@ -2700,6 +2768,75 @@ class BasinDialog(QDialog):
         from .delineation_cleanup import clear_delineations
         clear_delineations()
 
+    def _flow_animation_available(self):
+        return (self.analysis is not None and not self._disposed and not self._delineation_cleared
+                and not self._resolution_pending and not self._surface_pending and self._surface_valid
+                and callable(getattr(self.iface, 'mapCanvas', None))
+                and bool(getattr(self.query, 'directions_path', None))
+                and bool(getattr(self.query, 'dem_path', None)))
+
+    def _refresh_flow_animation_button(self):
+        preparing = self._flow_animation_task is not None
+        self.flow_animation_button.setEnabled(self._flow_animation_available() and not preparing)
+        self.flow_animation_button.setToolTip(
+            'Preparando el recorrido de las celdas hacia el cierre…' if preparing else
+            'Anima el drenaje hacia el cierre de la cuenca activa. Una cota seleccionada '
+            'en la curva hipsométrica limita las celdas que aportan.')
+
+    def _open_flow_animation(self):
+        if not self._flow_animation_available() or self._flow_animation_task is not None:
+            return
+        if self._flow_animation is not None:
+            self._flow_animation.show()
+            self._flow_animation.raise_()
+            self._flow_animation.activateWindow()
+            return
+        directions = Path(str(self.query.directions_path).split('|', 1)[0])
+        dem = Path(str(self.query.dem_path).split('|', 1)[0])
+        task = FlowAnimationTask(directions, dem, self.analysis,
+                                 self.hypsometry_widget.selected_elevation_m(),
+                                 self._flow_animation_finished)
+        self._flow_animation_task = task
+        self._refresh_flow_animation_button()
+        if QgsApplication.taskManager().addTask(task) == 0:
+            self._flow_animation_task = None
+            self._refresh_flow_animation_button()
+            QMessageBox.warning(self, 'Flujo D8', 'No se pudo iniciar la preparación de la animación.')
+
+    def _flow_animation_finished(self, task, success):
+        if task is not self._flow_animation_task:
+            return
+        self._flow_animation_task = None
+        self._refresh_flow_animation_button()
+        if (not self._flow_animation_available() or task.analysis is not self.analysis
+                or task.isCanceled() or task.max_elevation_m != self.hypsometry_widget.selected_elevation_m()):
+            return
+        if not success:
+            QMessageBox.warning(self, 'Flujo D8', task.error or 'No se pudo preparar la animación.')
+            return
+        from .flow_animation_dialog import FlowAnimationDialog
+        try:
+            dialog = FlowAnimationDialog(self.iface.mapCanvas(), task.data, self,
+                                         max_elevation_m=task.max_elevation_m)
+        except (RuntimeError, ValueError) as error:
+            QMessageBox.warning(self, 'Flujo D8', str(error))
+            return
+        self._flow_animation = dialog
+        dialog.finished.connect(self._flow_animation_closed)
+        dialog.show()
+
+    def _flow_animation_closed(self, _result):
+        self._flow_animation = None
+
+    def _stop_flow_animation(self):
+        task, self._flow_animation_task = self._flow_animation_task, None
+        if task is not None:
+            task.cancel()
+            self._refresh_flow_animation_button()
+        dialog, self._flow_animation = self._flow_animation, None
+        if dialog is not None:
+            dialog.dispose()
+
     def _course_terrain_recovered(self, analysis, metrics, heights):
         if self._disposed or self.analysis is not analysis:
             return
@@ -2715,6 +2852,7 @@ class BasinDialog(QDialog):
         if self._disposed:
             return
         self._delineation_cleared = True
+        self._stop_flow_animation()
         self.course_terrain_widget.unbind_map()
         self._cancel_clip_edit()
         self._close_outlet_selection()
@@ -2765,6 +2903,8 @@ class BasinDialog(QDialog):
         self._close_outlet_selection()
         if self._disposed or self._saving_project or self._resolution_controller is None:
             return
+        if key != self._active_resolution_key:
+            self._stop_flow_animation()
         self._delineation_cleared = False
         self._cancel_drainage()
         self._cancel_basin_hydrology()
@@ -2787,6 +2927,7 @@ class BasinDialog(QDialog):
             return
         self._clear_interpretations()
         self._resolution_pending = True
+        self._refresh_flow_animation_button()
         self._render_interpretations()
         self.basin_hydrology_widget.setEnabled(False)
         self.report_button.setEnabled(False)
@@ -2942,6 +3083,7 @@ class BasinDialog(QDialog):
             return
         if self.analysis is None:
             return
+        self._stop_flow_animation()
         self._cancel_legacy_area_recovery()
         self._cancel_clip_edit()
         self._clear_interpretations()
@@ -4104,6 +4246,7 @@ class BasinDialog(QDialog):
         if self._disposed:
             return
         self._disposed = True
+        self._stop_flow_animation()
         for signal in self._preview_signals:
             try:
                 signal.disconnect(self._preview)

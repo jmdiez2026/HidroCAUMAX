@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.52 (02/12/2026)
+
+- «Flujo D8» anima en IC-5.2 y SNZI los aportes simultáneos de las celdas hacia el cierre, con filtro por cota hipsométrica, relieve 3D, flechas, rampas, velocidad y exportación de vídeo AVI.
+- El curso principal total cian se dibuja en QGIS con el 10 % del grosor anterior.
+
 # HidroCAUMAX 1.0.51 (02/12/2026)
 
 - En IC-5.2 y SNZI, los recortes de P₀ y Pd-T del MDT de 500 × 500 m tienen un buffer de 1.000 m oculto por defecto. Con los MDT de 25 × 25 m y 5 × 5 m, el buffer es de 500 m y se muestra por defecto. La casilla solo controla la visibilidad en QGIS y el GeoTIFF exportado conserva la franja completa.
