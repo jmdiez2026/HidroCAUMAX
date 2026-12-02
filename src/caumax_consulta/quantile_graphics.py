@@ -21,10 +21,12 @@ def integer_log_ticks(low, high, count=12):
     return sorted(values)
 
 
-def geometry(state, known, forward, inverse, width, height, font_family=None, *, fit_height=False, period_bounds=None):
-    width = max(320, int(width))
+def geometry(state, known, forward, inverse, width, height, font_family=None, *,
+             fit_height=False, period_bounds=None, responsive_pair=False):
+    width = max(240 if responsive_pair else 320, int(width))
     font = QFont(font_family or QApplication.font().family())
-    font.setPixelSize(round(max(10, min(18, int(width / 65))) * 1.10))
+    font.setPixelSize(max(8 if width < 340 else 9, min(18, round(width / 58))) if responsive_pair else
+                      round(max(10, min(18, int(width / 65))) * 1.10))
     metrics = QFontMetricsF(font)
     line = math.ceil(metrics.height())
     if period_bounds is None:
@@ -60,7 +62,7 @@ def geometry(state, known, forward, inverse, width, height, font_family=None, *,
     fractions = [math.log(value / tmin) / log_range for value in tticks]
     smallest = min((b - a for a, b in zip(fractions, fractions[1:])), default=1.)
     axis_height = max((len(qticks) - 1) * (line + 3), math.ceil((line + 3) / smallest))
-    stacked = width < 580
+    stacked = width < 580 and not responsive_pair
     rows = 2 if stacked else 1
     top, bottom, legend, gap = line + 12, line * 2 + 12, 0, 14
     # Screen widgets can reduce their established height without rescaling
@@ -91,6 +93,18 @@ def geometry(state, known, forward, inverse, width, height, font_family=None, *,
             if position - half >= right_edge + 5:
                 fitted.append(value)
                 right_edge = position + half
+        if responsive_pair and len(ys) > 1:
+            # Keep the end labels and only keep an inner tick if its text fits.
+            ys_on_axis = [(value, (value / qmax if index == 0 else
+                          math.log(value / tmin) / log_range) * rect.height()) for value in ys]
+            last_position = ys_on_axis[-1][1]
+            fitted_y, previous = [ys[0]], ys_on_axis[0][1]
+            spacing = line + 2
+            for value, position in ys_on_axis[1:-1]:
+                if position - previous >= spacing and last_position - position >= spacing:
+                    fitted_y.append(value)
+                    previous = position
+            ys = fitted_y + ys[-1:]
         ticks.append((fitted, ys))
     return dict(width=width, height=height, font=font, line=line, panels=panels, axes=axes,
                 ticks=ticks, qmax=qmax, tmin=tmin, tmax=tmax, legend=legend, stacked=stacked)
@@ -194,9 +208,10 @@ def _draw_linked_selection(painter, layout, selected, quantity, unit):
 
 
 def render(state, known, forward, inverse, width, height, font_family=None,
-           quantity='Qci', unit='m³/s', *, fit_height=False, selected=None, period_bounds=None):
+           quantity='Qci', unit='m³/s', *, fit_height=False, selected=None, period_bounds=None,
+           responsive_pair=False):
     layout = geometry(state, known, forward, inverse, width, height, font_family,
-                      fit_height=fit_height, period_bounds=period_bounds)
+                      fit_height=fit_height, period_bounds=period_bounds, responsive_pair=responsive_pair)
     if period_bounds is not None:
         known = [(period, value) for period, value in known
                  if layout['tmin'] <= period <= layout['tmax']]

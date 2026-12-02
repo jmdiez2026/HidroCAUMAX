@@ -1,3 +1,10 @@
+# HidroCAUMAX 1.0.44 (02/12/2026)
+
+- Al estrechar el diálogo IC-5.2, los controles se redistribuyen, se reducen los espacios y la tabla y las gráficas se ajustan al ancho.
+- El perfil longitudinal integra las casillas en el área blanca, añade marcas enteras en el abscisado y muestra cotas enteras. Los títulos quedan más cerca de los ejes.
+- L10-85 conserva la escala vertical de L. Al activar «Pendiente» se selecciona L.
+- Las dos gráficas de precipitación se mantienen una al lado de la otra y adaptan sus dimensiones y texto al ancho del diálogo.
+
 # HidroCAUMAX 1.0.43 (01/12/2026)
 
 - El Método Racional utiliza «Generar capas D8» y la configuración manual de los TIFF antes del cálculo en CAUMAX. Se retira el botón de aplicación directa.

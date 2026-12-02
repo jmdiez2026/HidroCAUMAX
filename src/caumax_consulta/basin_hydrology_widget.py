@@ -296,33 +296,43 @@ def _precipitation_plot_inputs(state):
     return dict(state,input_flow=state['input_precipitation']),known,forward,inverse
 
 
-def render_precipitation_plots(state,width=1100,height=500,font_family=None,*,fit_height=False,selected=None):
+def render_precipitation_plots(state,width=1100,height=500,font_family=None,*,fit_height=False,
+                               selected=None,responsive_pair=False):
     """Pd uses the same integer ticks and measured margins as the Qci plots."""
     from .quantile_graphics import render
     prepared,known,forward,inverse=_precipitation_plot_inputs(state)
     return render(prepared,known,forward,inverse,width,height,font_family,quantity='Pd',unit='mm',
-                  fit_height=fit_height,selected=selected,period_bounds=(2.,500.))
+                  fit_height=fit_height,selected=selected,period_bounds=(2.,500.),
+                  responsive_pair=responsive_pair)
 
 
 class _PrecipitationPlots(QWidget):
     # Both Pd(T) and T(Pd) share this height: 90% of the former 263 px.
     PLOT_HEIGHT = 237
+    PLOT_WIDTH = 600
+    MIN_PLOT_HEIGHT = 148
 
     def __init__(self,parent):
         super().__init__(parent)
         self.state=None
         self.selected=None
-        # Fit both views in the requested compact on-screen height.
-        # The renderer fits the two views inside this height even in a
-        # narrow QGIS dock, instead of stacking them at nearly 500 px.
-        self.setFixedHeight(self.PLOT_HEIGHT)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        policy = QSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        policy.setHeightForWidth(True)
+        self.setSizePolicy(policy)
+        self.setMaximumHeight(self.PLOT_HEIGHT)
 
     def sizeHint(self):
-        return QSize(640, self.PLOT_HEIGHT)
+        return QSize(self.PLOT_WIDTH, self.PLOT_HEIGHT)
+
+    def minimumSizeHint(self):
+        return QSize(0, self.MIN_PLOT_HEIGHT)
+
+    def heightForWidth(self, width):
+        return min(self.PLOT_HEIGHT, max(self.MIN_PLOT_HEIGHT,
+                                         round(self.PLOT_HEIGHT * width / self.PLOT_WIDTH)))
 
     def _render_size(self):
-        return max(320, self.width()), self.PLOT_HEIGHT
+        return self.width(), self.height()
 
     def mousePressEvent(self,event):
         if event.button()!=Qt.LeftButton or self.state is None:
@@ -330,8 +340,8 @@ class _PrecipitationPlots(QWidget):
         from .quantile_graphics import geometry, pick_linked_curve
         prepared,known,forward,inverse=_precipitation_plot_inputs(self.state)
         width,height=self._render_size()
-        layout=geometry(prepared,known,forward,inverse,width,height,fit_height=True,
-                        period_bounds=(2.,500.))
+        layout=geometry(prepared,known,forward,inverse,width,height,self.font().family(),
+                        fit_height=True,period_bounds=(2.,500.),responsive_pair=True)
         picked=pick_linked_curve(layout,known,
             event.x()*layout['width']/max(1,self.width()),
             event.y()*layout['height']/max(1,self.height()),
@@ -348,8 +358,8 @@ class _PrecipitationPlots(QWidget):
             painter.fillRect(self.rect(),QColor('white'))
         else:
             width,height=self._render_size()
-            png=render_precipitation_plots(self.state,width,height,
-                                          fit_height=True,selected=self.selected)
+            png=render_precipitation_plots(self.state,width,height,self.font().family(),
+                                          fit_height=True,selected=self.selected,responsive_pair=True)
             painter.drawImage(self.rect(),QImage.fromData(png))
         painter.end()
 
@@ -440,6 +450,8 @@ class BasinHydrologyWidget(QWidget):
         p0_row.addWidget(self.po_edit_button,1,2)
         p0_row.setColumnStretch(0,1)
         p0_layout.addLayout(p0_row)
+        self._po_layout = p0_row
+        self._po_compact = False
         self.rainfall_table = QTableWidget(6,6,self)
         self.rainfall_table.setHorizontalHeader(CompactTableHeader(self.rainfall_table))
         self.rainfall_table.setHorizontalHeaderLabels(
@@ -455,6 +467,7 @@ class BasinHydrologyWidget(QWidget):
         self.rainfall_table.verticalHeader().setSectionResizeMode(QHeaderView.Fixed)
         self.rainfall_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.rainfall_table.horizontalHeader().setSectionResizeMode(5,QHeaderView.ResizeToContents)
+        self._rainfall_normal_section_width = self.rainfall_table.horizontalHeader().minimumSectionSize()
         self.rainfall_table.setFixedHeight(6*row_height+self.rainfall_table.horizontalHeader().sizeHint().height()+2*self.rainfall_table.frameWidth())
         self._rainfall_rows_timer=QTimer(self)
         self._rainfall_rows_timer.setSingleShot(True)
@@ -482,10 +495,12 @@ class BasinHydrologyWidget(QWidget):
         for label in (self.forward_label,self.inverse_label):
             label.setTextFormat(Qt.RichText)
             label.setFont(result_font)
-        controls.addWidget(QLabel('Consultar Pd(T)',self),0,0)
+        self._period_label = QLabel('Consultar Pd(T)',self)
+        self._precipitation_label = QLabel('Consultar T(Pd)',self)
+        controls.addWidget(self._period_label,0,0)
         controls.addWidget(self.period_spin,0,1)
         controls.addWidget(self.forward_label,0,3)
-        controls.addWidget(QLabel('Consultar T(Pd)',self),1,0)
+        controls.addWidget(self._precipitation_label,1,0)
         controls.addWidget(self.precipitation_spin,1,1)
         controls.addWidget(self.inverse_label,1,3)
         controls.setColumnStretch(3,1)
@@ -493,9 +508,13 @@ class BasinHydrologyWidget(QWidget):
         self.extrapolate_check.setChecked(True)
         controls.addWidget(self.extrapolate_check,0,2,2,1,Qt.AlignVCenter)
         rainfall_layout.addLayout(controls)
+        self._query_layout = controls
+        self._query_compact = False
         # New CEDEX tools sit immediately below Consultar T(Pd), above the
         # methodological explanation and plots. The selector chooses one of
         # the six actual source rasters; an interpolated T is never invented.
+        self._pd_rows = QVBoxLayout()
+        self._pd_rows.setSpacing(3)
         pd_row = QHBoxLayout()
         pd_row.setSpacing(4)
         self.pd_clip_button = QPushButton('Recorte capa Pd-T CEDEX', self.rainfall_group)
@@ -544,7 +563,11 @@ class BasinHydrologyWidget(QWidget):
         self.pd_edit_button = self._edit_button(self.rainfall_group, self.pd_edit_requested)
         pd_row.addWidget(self.pd_edit_button)
         pd_row.addStretch()
-        rainfall_layout.addLayout(pd_row)
+        self._pd_rows.addLayout(pd_row)
+        self._pd_buttons = (self.pd_clip_button, self.pd_period_combo, self.pd_ramp_button,
+                            self.pd_export_button, self.pd_edit_button)
+        self._pd_bands = (self._pd_buttons,)
+        rainfall_layout.addLayout(self._pd_rows)
         self.method_label = QLabel(self)
         self.method_label.setWordWrap(True)
         rainfall_layout.addWidget(self.method_label)
@@ -646,6 +669,20 @@ class BasinHydrologyWidget(QWidget):
     def _fit_rainfall_rows(self):
         table=self.rainfall_table
         metrics=table.fontMetrics()
+        if self._query_compact:
+            header_metrics = table.horizontalHeader().fontMetrics()
+            period_words = table.horizontalHeaderItem(0).text().split()
+            period_width = max(map(header_metrics.horizontalAdvance, period_words)) + 8
+            if table.columnWidth(0) != period_width:
+                table.setColumnWidth(0, period_width)
+            status_words = ['Estado']
+            for row in range(table.rowCount()):
+                item = table.item(row, 5)
+                if item is not None:
+                    status_words.extend(item.text().split())
+            status_width = max(map(metrics.horizontalAdvance, status_words)) + 10
+            if table.columnWidth(5) != status_width:
+                table.setColumnWidth(5, status_width)
         minimum=max(metrics.height(),metrics.lineSpacing())+2
         table.verticalHeader().setMinimumSectionSize(minimum)
         table.verticalHeader().setDefaultSectionSize(minimum)
@@ -664,6 +701,124 @@ class BasinHydrologyWidget(QWidget):
         table.setFixedHeight(table.horizontalHeader().height() +
                              sum(table.rowHeight(row) for row in range(table.rowCount())) +
                              2 * table.frameWidth())
+        self._fit_group_heights()
+
+    def fit_width(self, width):
+        """Reflow based on the visible dialog width, including inside a scroll area."""
+        for button in (self.po_clip_button, self.po_ramp_button, self.po_export_button,
+                       self.po_edit_button, self.pd_clip_button, self.pd_ramp_button,
+                       self.pd_export_button, self.pd_edit_button):
+            # Qt's stylesheet polish can reset the explicit minimum on a button
+            # with padding. Preserve complete controls when the rows reflow.
+            height = max(24, button.minimumSizeHint().height())
+            if button.minimumHeight() != height:
+                button.setFixedHeight(height)
+        self._fit_p0_controls(self._group_inner_width(self.p0_group, width))
+        rainfall_width = self._group_inner_width(self.rainfall_group, width)
+        self._fit_precipitation_queries(rainfall_width)
+        self._fit_pd_buttons(rainfall_width)
+        self._fit_group_heights(width)
+
+    def _fit_group_heights(self, width=None):
+        if width is None:
+            width = self.width()
+        for group in (self.p0_group, self.rainfall_group):
+            if group.layout().hasHeightForWidth():
+                height = group.heightForWidth(width)
+                if height > 0 and group.minimumHeight() != height:
+                    group.setMinimumHeight(height)
+
+    @staticmethod
+    def _group_inner_width(group, width):
+        margins = (group.contentsMargins(), group.layout().contentsMargins())
+        return width - sum(margin.left() + margin.right() for margin in margins)
+
+    @staticmethod
+    def _control_width(widget):
+        return max(widget.minimumWidth(), widget.minimumSizeHint().width())
+
+    def _fit_p0_controls(self, width):
+        labels = (self.p0_label, self.p0_statistics_label, self.coverage_label)
+        layout = self._po_layout
+        needed = (max(self._control_width(label) for label in labels)
+                  + max(self._control_width(button) for button in (self.po_clip_button, self.po_export_button))
+                  + max(self._control_width(button) for button in (self.po_ramp_button, self.po_edit_button))
+                  + 2 * layout.horizontalSpacing())
+        compact = width < needed
+        if compact == self._po_compact:
+            return
+        self._po_compact = compact
+        while layout.count():
+            layout.takeAt(0)
+        for row, label in enumerate(labels):
+            layout.addWidget(label, row, 0, 1, 3 if compact else 1)
+        row, column = (3, 0) if compact else (0, 1)
+        layout.addWidget(self.po_clip_button, row, column)
+        layout.addWidget(self.po_ramp_button, row, column + 1)
+        layout.addWidget(self.po_export_button, row + 1, column)
+        layout.addWidget(self.po_edit_button, row + 1, column + 1)
+        layout.setColumnStretch(0, 0 if compact else 1)
+        layout.setColumnStretch(2, 1 if compact else 0)
+
+    def _fit_precipitation_queries(self, width):
+        layout = self._query_layout
+        rows = ((self._period_label, self.period_spin, self.forward_label),
+                (self._precipitation_label, self.precipitation_spin, self.inverse_label))
+        needed = (sum(max(self._control_width(first), self._control_width(second))
+                      for first, second in zip(*rows))
+                  + self._control_width(self.extrapolate_check) + 3 * layout.horizontalSpacing())
+        compact = width < needed
+        if compact == self._query_compact:
+            return
+        self._query_compact = compact
+        while layout.count():
+            layout.takeAt(0)
+        if compact:
+            for index, (label, spin, result) in enumerate(rows):
+                row = index * 2
+                layout.addWidget(label, row, 0)
+                layout.addWidget(spin, row, 1, Qt.AlignLeft)
+                layout.addWidget(result, row + 1, 0, 1, 2)
+            layout.addWidget(self.extrapolate_check, 4, 0, 1, 2)
+        else:
+            for row, (label, spin, result) in enumerate(rows):
+                layout.addWidget(label, row, 0)
+                layout.addWidget(spin, row, 1)
+                layout.addWidget(result, row, 3)
+            layout.addWidget(self.extrapolate_check, 0, 2, 2, 1, Qt.AlignVCenter)
+        layout.setColumnStretch(1, int(compact))
+        layout.setColumnStretch(3, int(not compact))
+        header = self.rainfall_table.horizontalHeader()
+        header.setMinimumSectionSize(24 if compact else self._rainfall_normal_section_width)
+        header.setSectionResizeMode(0, QHeaderView.Fixed if compact else QHeaderView.Stretch)
+        header.setSectionResizeMode(5, QHeaderView.Fixed if compact else QHeaderView.ResizeToContents)
+
+    def _fit_pd_buttons(self, width):
+        bands, band, used = [], [], 0
+        for control in self._pd_buttons:
+            minimum = self._control_width(control)
+            if band and used + 4 + minimum > width:
+                bands.append(tuple(band))
+                band, used = [], 0
+            used += (4 if band else 0) + minimum
+            band.append(control)
+        bands.append(tuple(band))
+        bands = tuple(bands)
+        if bands == self._pd_bands:
+            return
+        self._pd_bands = bands
+        while self._pd_rows.count():
+            row = self._pd_rows.takeAt(0)
+            while row.count():
+                row.takeAt(0)
+            row.deleteLater()
+        for band in bands:
+            row = QHBoxLayout()
+            row.setSpacing(4)
+            for control in band:
+                row.addWidget(control)
+            row.addStretch()
+            self._pd_rows.addLayout(row)
 
     def resizeEvent(self,event):
         super().resizeEvent(event)

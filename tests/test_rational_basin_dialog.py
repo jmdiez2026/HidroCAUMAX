@@ -249,19 +249,71 @@ class RationalBasinDialogTests(unittest.TestCase):
                          pos=QPoint(round(pixel.x()), round(pixel.y())))
         self.assertEqual(profile.selected, len(profile.rows) - 1)
 
+        full_altitude_limits = profile.limits[2:]
         profile.central_check.click()
         self.assertFalse(profile.full_check.isChecked())
         self.assertEqual(profile.limits[:2], (.1 * profile.rows[-1, 0], .85 * profile.rows[-1, 0]))
+        self.assertEqual(profile.limits[2:], full_altitude_limits)
         profile.slope_check.click()
         self.assertEqual(profile.axis_title, 'Pendiente (m/m)')
+        self.assertTrue(profile.full_check.isChecked())
+        self.assertFalse(profile.central_check.isChecked())
+        self.assertEqual(profile.limits[:2], (0., profile.rows[-1, 0]))
+        self.assertAlmostEqual(float(np.mean(profile.slopes[profile.visible])),
+                               dialog.analysis.values['main_course_mean_slope'])
+        full_slope_limits = profile.limits[2:]
+        profile.central_check.click()
+        self.assertEqual(profile.limits[2:], full_slope_limits)
         self.assertAlmostEqual(float(np.mean(profile.slopes[profile.visible])),
                                dialog.analysis.values['main_course_mean_slope_10_85'])
         labels = [dialog.table.item(row, 0).text() for row in range(dialog.table.rowCount())]
         self.assertIn('Pendiente media curso principal (J) [m/m]', labels)
         self.assertIn('Pendiente media curso principal 10%-85% (J10-85) [m/m]', labels)
 
-    def test_rational_window_resizes_and_keeps_actions_and_user_geometry(self):
+    def test_longitudinal_axes_use_integer_distance_and_altitude_ticks(self):
         dialog = self.dialog
+        dialog.show()
+        self.fixture.app.processEvents()
+        profile = dialog.course_terrain_widget
+        # Use a course that spans enough kilometres to exercise integer ticks.
+        stations = np.linspace(0, 15.9, 17)
+        profile.rows = np.column_stack((stations, stations * 1000, np.zeros(len(stations))))
+        heights = np.linspace(857.8, 1361.6, len(stations))
+        profile._set_heights(heights)
+        for width in (420, 710):
+            with self.subTest(width=width):
+                profile.plot.resize(width, 280)
+                profile.plot.layout().activate()
+                box = profile.plot.chart_rect()
+                checks = (profile.full_check, profile.central_check, profile.slope_check)
+                self.assertTrue(all(check.parentWidget() is profile.plot and check.isVisible()
+                                    for check in checks))
+                self.assertTrue(all(0 <= check.geometry().top()
+                                    and check.geometry().bottom() < box.top() for check in checks))
+                horizontal = list(profile.plot.horizontal_ticks(box))
+                vertical = list(profile.plot.vertical_ticks())
+                self.assertTrue(horizontal and vertical)
+                self.assertTrue(all(value == int(value) for value in horizontal + vertical))
+                if width == 710:
+                    self.assertGreater(len(horizontal), 6)
+
+    def test_rational_window_resizes_and_keeps_actions_and_user_geometry(self):
+        from qgis.PyQt.QtGui import QFont, QFontDatabase
+        from caumax_consulta.basin_hydrology import basin_raster_mean
+
+        dialog = self.dialog
+        # Some Windows Qt offscreen runs expose no system fonts. Measure the
+        # same legible sizes as QGIS instead of fallback box glyphs.
+        if not QFontDatabase().families():
+            native_font = Path('C:/Windows/Fonts/segoeui.ttf')
+            if native_font.is_file():
+                font_id = QFontDatabase.addApplicationFont(str(native_font))
+                if font_id >= 0:
+                    self.addCleanup(QFontDatabase.removeApplicationFont, font_id)
+                    app = self.fixture.app
+                    self.addCleanup(app.setFont, app.font())
+                    app.setFont(QFont('Segoe UI', 9))
+                    dialog = self.make_dialog()
         self.assertEqual(dialog.cell_grid_check.text(), 'Ver malla')
         self.assertTrue(dialog.windowFlags() & Qt.WindowMaximizeButtonHint)
         host = QMainWindow()
@@ -282,27 +334,105 @@ class RationalBasinDialogTests(unittest.TestCase):
         self.assertFalse(any('Aplicar' in button.text()
                              for button in dialog.resolution_group.findChildren(QPushButton)))
         resolution_controls = tuple(dialog.resolution_checkboxes.values())
-        layout = dialog._resolution_checks_layout
-        self.assertEqual([layout.getItemPosition(layout.indexOf(control))[:2]
-                          for control in resolution_controls], [(0, column) for column in range(3)])
         buttons = dialog._resolution_action_buttons
         self.assertEqual(tuple(button.text() for button in buttons),
                          ('Nueva selección', 'Ajuste Punto de Cierre', 'Borrar Delineado'))
         controls = (dialog.cell_grid_check, *buttons)
-        for width, height in ((520, 600), (650, 825), (900, 700)):
+        footer = (dialog.save_project_button, dialog.open_project_button,
+                  dialog.report_button, dialog.close_button)
+        body = dialog.body_scroll.widget()
+        viewport = dialog.body_scroll.viewport()
+        hydrology = dialog.basin_hydrology_widget
+        hydrology.set_result('both', {
+            'p0': basin_raster_mean(dialog.analysis, self.sources['p0'], statistics=True),
+            'rainfall': {period: basin_raster_mean(dialog.analysis, path, statistics=True, profile=True)
+                         for period, path in self.sources['rainfall'].items()},
+        })
+        crop_controls = (hydrology.po_clip_button, hydrology.po_ramp_button,
+                         hydrology.po_export_button, hydrology.po_edit_button,
+                         hydrology.pd_clip_button, hydrology.pd_period_combo,
+                         hydrology.pd_ramp_button, hydrology.pd_export_button,
+                         hydrology.pd_edit_button)
+
+        def assert_contained(control):
+            name = control.objectName() or type(control).__name__
+            self.assertTrue(control.isVisible(), name)
+            box = control.geometry()
+            parent = control.parentWidget().rect()
+            self.assertGreaterEqual(box.left(), parent.left(), name)
+            self.assertLessEqual(box.right(), parent.right(), name)
+
+        for width, height in ((650, 825), (430, 600), (380, 600), (520, 600), (900, 700)):
             with self.subTest(width=width, height=height):
                 dialog.resize(width, height)
                 QTest.qWait(110)
                 dialog._fit_rows()
-                self.fixture.app.processEvents()
-                self.assertEqual(dialog.height(), height)
-                self.assertLessEqual(dialog.width(), max(width, dialog.minimumSizeHint().width()) + 2)
-                for first, second in zip(controls, controls[1:]):
-                    self.assertLess(first.geometry().right(), second.x())
-                    self.assertLessEqual(abs(first.geometry().center().y()
-                                             - second.geometry().center().y()), 1)
-                self.assertTrue(all(control.width() >= control.minimumSizeHint().width()
-                                    for control in (*controls, *resolution_controls)))
+                QTest.qWait(20)
+                self.assertEqual(dialog.size(), QSize(width, height))
+                self.assertEqual(body.width(), viewport.width())
+                self.assertFalse(dialog.body_scroll.horizontalScrollBar().isVisible())
+                self.assertEqual(dialog.body_scroll.horizontalScrollBar().maximum(), 0)
+                self.assertGreater(dialog.body_scroll.verticalScrollBar().maximum(), 0)
+                for control in (*controls, *resolution_controls, *footer,
+                                *dialog._smoothing_controls, *crop_controls):
+                    assert_contained(control)
+                    self.assertGreaterEqual(control.width(), control.minimumSizeHint().width(),
+                                            getattr(control, 'text', lambda: '')())
+                for item_index in range(body.layout().count()):
+                    section = body.layout().itemAt(item_index).widget()
+                    if section is not None and section.isVisible():
+                        assert_contained(section)
+                assert_contained(dialog.hypsometry_widget.canvas)
+                assert_contained(dialog.course_terrain_widget.plot)
+                for section in (hydrology.p0_group, hydrology.rainfall_group,
+                                hydrology.p0_label, hydrology.p0_statistics_label,
+                                hydrology.rainfall_table, hydrology.period_spin,
+                                hydrology.precipitation_spin, hydrology.extrapolate_check,
+                                hydrology.forward_label, hydrology.inverse_label,
+                                hydrology.plots):
+                    assert_contained(section)
+                self.assertEqual(hydrology.rainfall_table.horizontalScrollBar().maximum(), 0)
+                option_layout = dialog._resolution_checks_layout
+                option_positions = [option_layout.getItemPosition(option_layout.indexOf(control))[:2]
+                                    for control in resolution_controls]
+                self.assertEqual(option_positions, sorted(set(option_positions)))
+                action_layout = dialog._resolution_actions_layout
+                positions = [action_layout.getItemPosition(action_layout.indexOf(control))[:2]
+                             for control in controls]
+                self.assertEqual(positions, sorted(set(positions)))
+                if width >= 650:
+                    self.assertEqual(option_positions, [(0, column) for column in range(3)])
+                    self.assertEqual(positions, [(0, column) for column in range(4)])
+                for first, second, first_pos, second_pos in zip(
+                        controls, controls[1:], positions, positions[1:]):
+                    if first_pos[0] == second_pos[0]:
+                        self.assertLess(first.geometry().right(), second.x())
+                        self.assertLessEqual(abs(first.geometry().center().y()
+                                                 - second.geometry().center().y()), 1)
+                    else:
+                        self.assertLess(first.geometry().bottom(), second.y())
+                footer_group = dialog.report_button.parentWidget()
+                assert_contained(footer_group)
+                self.assertTrue(dialog.rect().contains(footer_group.geometry()))
+                self.assertLess(dialog.body_scroll.geometry().bottom(), footer_group.y())
+                footer_layout = footer_group.layout()
+                footer_widgets = (*footer[:3], dialog.close_button.parentWidget())
+                footer_positions = [
+                    footer_layout.getItemPosition(footer_layout.indexOf(control))[:2]
+                    for control in footer_widgets
+                ]
+                self.assertEqual(footer_positions, sorted(set(footer_positions)))
+                positions = [control.mapTo(footer_group, control.rect().center())
+                             for control in footer]
+                for control in footer:
+                    self.assertTrue(footer_group.rect().contains(
+                        control.mapTo(footer_group, control.rect().bottomRight())))
+                if width >= 650:
+                    self.assertEqual({row for row, _ in footer_positions}, {0})
+                    self.assertLessEqual(max(pos.y() for pos in positions)
+                                         - min(pos.y() for pos in positions), 1)
+                    self.assertEqual([pos.x() for pos in positions],
+                                     sorted({pos.x() for pos in positions}))
         user_geometry = dialog.geometry()
         host.setGeometry(30, 40, 740, 530)
         dialog._resolution_status('Prueba tras actualizar la cuenca.')

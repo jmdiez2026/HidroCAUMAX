@@ -24,6 +24,10 @@ class InterpretationHeader(QHeaderView):
 
 
 def three_line_text(text, font, width):
+    return _wrapped_cell_text(text, font, width, max_lines=3)
+
+
+def _wrapped_cell_text(text, font, width, *, max_lines=None):
     text = ' '.join(str(text).split())
     width = max(1, width)
     layout = QTextLayout(text, font)
@@ -32,14 +36,15 @@ def three_line_text(text, font, width):
     layout.setTextOption(option)
     layout.beginLayout()
     parts = []
-    for index in range(3):
+    while True:
         line = layout.createLine()
         if not line.isValid():
             break
         line.setLineWidth(width)
         start, end = line.textStart(), line.textStart() + line.textLength()
-        if index == 2 and end < len(text):
+        if max_lines is not None and len(parts) == max_lines - 1 and end < len(text):
             parts.append(QFontMetrics(font).elidedText(text[start:], Qt.ElideRight, width))
+            break
         else:
             parts.append(text[start:end].strip())
     layout.endLayout()
@@ -47,18 +52,28 @@ def three_line_text(text, font, width):
 
 
 class InterpretationDelegate(QStyledItemDelegate):
+    wrap_full = False
+
     def paint(self, painter, option, index):
         styled = QStyleOptionViewItem(option)
         self.initStyleOption(styled, index)
         style = styled.widget.style() if styled.widget is not None else QApplication.style()
         text_rect = style.subElementRect(QStyle.SE_ItemViewItemText, styled, styled.widget)
-        styled.text = three_line_text(styled.text, styled.font, text_rect.width() - 6)
+        styled.text = _wrapped_cell_text(styled.text, styled.font, text_rect.width() - 6,
+                                         max_lines=None if self.wrap_full else 3)
         style.drawControl(QStyle.CE_ItemViewItem, styled, painter, styled.widget)
 
     def sizeHint(self, option, index):
         size = super().sizeHint(option, index)
-        metrics=QFontMetrics(option.font)
-        size.setHeight(min(size.height(), max(metrics.height(),metrics.lineSpacing()) * 3 + 6))
+        metrics = QFontMetrics(option.font)
+        line_height = max(metrics.height(), metrics.lineSpacing())
+        if self.wrap_full:
+            width = self.parent().columnWidth(index.column()) - 12
+            text = index.data(Qt.DisplayRole) or ''
+            lines = _wrapped_cell_text(text, option.font, width).count('\n') + 1
+            size.setHeight(line_height * lines + 8)
+        else:
+            size.setHeight(min(size.height(), line_height * 3 + 6))
         return size
 
 
@@ -109,8 +124,7 @@ def fit_morphology_rows(table):
 
     Keep six pixels of breathing room for a single line. Wrapped parameter
     names and interpretations retain the height required by their delegates;
-    the interpretation delegate still limits the visible text to three lines.
-    This does not change the horizontal header or any font.
+    the interpretation delegate determines its own line limit.
     """
     metrics = table.fontMetrics()
     minimum = max(metrics.height(), metrics.lineSpacing()) + 6

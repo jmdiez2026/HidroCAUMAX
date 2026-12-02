@@ -529,6 +529,70 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
             state, width=1100, height=500))
         self.assertEqual((image.width(), image.height()), (1100, 500))
 
+    def test_pd_pair_and_controls_fit_narrow_width_and_expand_again(self):
+        from caumax_consulta.quantile_graphics import geometry, plot_curve_point
+
+        original_font = self.app.font()
+        desktop_font = QFont(original_font)
+        desktop_font.setPixelSize(12)
+        self.app.setFont(desktop_font)
+        try:
+            panel = hydrology.BasinHydrologyWidget()
+            panel.setFont(desktop_font)
+        finally:
+            self.app.setFont(original_font)
+        self.addCleanup(panel.deleteLater)
+        self.addCleanup(panel.close)
+        panel.set_analysis(self.analysis)
+        state = saved_state((42, 55, 61, 73, 92, 111), input_period=100.)
+        for result in state['rainfall_results'].values():
+            mean = result['mean_mm']
+            result['statistics'] = dict(median_mm=mean, min_mm=mean-2, max_mm=mean+2, stddev_mm=1)
+        panel.restore(state)
+        panel.show()
+        observed_sizes = []
+        for width in (324, 374, 850, 374):
+            with self.subTest(width=width):
+                panel.fit_width(width)
+                panel.setFixedWidth(width)
+                QTest.qWait(70)
+                panel.fit_width(width)
+                QTest.qWait(70)
+                plot = panel.plots
+                graph_width, graph_height = plot._render_size()
+                inputs = hydrology._precipitation_plot_inputs(plot.state)
+                bounds = geometry(*inputs, graph_width, graph_height, plot.font().family(),
+                                  fit_height=True, period_bounds=(2., 500.), responsive_pair=True)
+                left, right = bounds['axes']
+                self.assertFalse(bounds['stacked'])
+                self.assertEqual(left.top(), right.top())
+                self.assertLess(left.right(), right.left())
+                self.assertLess(right.right(), graph_width)
+                self.assertEqual(bounds['height'], graph_height)
+                observed_sizes.append((graph_width, graph_height, bounds['font'].pixelSize()))
+
+                table = panel.rainfall_table
+                self.assertLess(table.geometry().bottom(), panel._query_layout.geometry().top())
+                self.assertLess(panel._pd_rows.geometry().bottom(), panel.method_label.geometry().top())
+                for button in panel._pd_buttons:
+                    self.assertGreaterEqual(button.height(), button.minimumSizeHint().height())
+                self.assertGreaterEqual(table.columnWidth(5),
+                    table.fontMetrics().horizontalAdvance(table.item(0, 5).text()) + 6)
+                self.assertGreaterEqual(table.columnWidth(0),
+                    table.horizontalHeader().fontMetrics().horizontalAdvance('Periodo') + 8)
+                self.assertEqual(sum(table.columnWidth(i) for i in range(table.columnCount())),
+                                 table.viewport().width())
+                for graph_index in (0, 1):
+                    plot.selected = None
+                    QTest.mouseClick(plot, Qt.LeftButton,
+                                     pos=plot_curve_point(bounds, 100, 92, graph_index).toPoint())
+                    self.assertIsNotNone(plot.selected)
+                    self.assertAlmostEqual(plot.selected[1], 92, delta=1)
+        narrow, compact, wide, compact_again = observed_sizes
+        self.assertEqual(compact, compact_again)
+        for small, large in zip(narrow, wide):
+            self.assertLess(small, large)
+
     def test_pd_axes_are_independent_of_extrapolated_queries(self):
         from caumax_consulta.quantile_graphics import geometry
         states = [

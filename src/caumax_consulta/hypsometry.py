@@ -5,7 +5,8 @@ from pathlib import Path
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QBuffer, QIODevice, QPointF, QRectF, Qt
 from qgis.PyQt.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen
-from qgis.PyQt.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QSlider, QVBoxLayout, QWidget
+from qgis.PyQt.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSlider,
+                               QVBoxLayout, QWidget)
 
 def _finite(value):
     try:
@@ -111,17 +112,21 @@ def _title(hi):
 
 
 
-def curve_chart_rect(bounds):
+def _curve_pixels(width, compact=False):
+    return max(9 if compact else 11, min(18, round(width / 70)))
+
+
+def curve_chart_rect(bounds, *, compact=False):
     """Use exactly the same geometry for rendering and mouse hit testing."""
     bounds = QRectF(bounds)
-    pixels = max(11, min(18, round(bounds.width() / 70)))
-    return bounds.adjusted(max(80, pixels * 8), pixels * 3,
+    pixels = _curve_pixels(bounds.width(), compact)
+    return bounds.adjusted(max(62 if compact else 80, pixels * 8), pixels * 3,
                            -pixels * 2, -pixels * 4)
 
 
-def curve_plot_point(data, bounds, index):
+def curve_plot_point(data, bounds, index, *, compact=False):
     """Screen coordinate of one saved quantile in either curve mode."""
-    chart = curve_chart_rect(bounds)
+    chart = curve_chart_rect(bounds, compact=compact)
     xmin, xmax = data['x_display_limits']
     ymin, ymax = data['y_display_limits']
     return QPointF(chart.left() +
@@ -130,14 +135,14 @@ def curve_plot_point(data, bounds, index):
                    (data['y'][index] - ymin) / (ymax - ymin) * chart.height())
 
 
-def paint_hypsometric_curve(painter, bounds, data, font_family=None, control_width=0):
+def paint_hypsometric_curve(painter, bounds, data, font_family=None, control_width=0, *, compact=False):
     """Paint the same scientific axes for the on-screen widget and PNG export."""
     bounds = QRectF(bounds)
     painter.save()
     painter.setRenderHint(QPainter.Antialiasing)
     painter.setRenderHint(QPainter.TextAntialiasing)
     painter.fillRect(bounds, QColor('white'))
-    pixels = max(11, min(18, round(bounds.width() / 70)))
+    pixels = _curve_pixels(bounds.width(), compact)
     font = QFont(font_family or painter.font().family())
     font.setPixelSize(pixels)
     painter.setFont(font)
@@ -150,7 +155,7 @@ def paint_hypsometric_curve(painter, bounds, data, font_family=None, control_wid
                          Qt.AlignCenter | Qt.TextWordWrap, data['reason'])
         painter.restore()
         return
-    chart = curve_chart_rect(bounds)
+    chart = curve_chart_rect(bounds, compact=compact)
     if chart.width() <= 0 or chart.height() <= 0:
         painter.restore()
         return
@@ -232,16 +237,18 @@ class _CurveCanvas(QWidget):
         super().__init__(owner)
         self.owner = owner
         self.setMinimumSize(320, 260)
+        self.compact = False
 
     def paintEvent(self, event):
         painter = QPainter(self)
         data = self.owner.plot_data()
         paint_hypsometric_curve(painter, self.rect(), data,
-                                control_width=self.owner.dimensionless_check.width() + self.owner.opacity_slider.width() + 36)
+                                control_width=self.owner.dimensionless_check.width() + self.owner.opacity_slider.width() + 36,
+                                compact=self.compact)
         i = self.owner._selected_index
         if data['available'] and i is not None and 0 <= i < len(data['x']):
-            point = curve_plot_point(data, self.rect(), i)
-            chart = curve_chart_rect(self.rect())
+            point = curve_plot_point(data, self.rect(), i, compact=self.compact)
+            chart = curve_chart_rect(self.rect(), compact=self.compact)
             painter.setRenderHint(QPainter.Antialiasing, True)
             painter.setPen(QPen(QColor('#DC6F13'), 1.5, Qt.DashLine))
             painter.drawLine(QPointF(point.x(), chart.top()),
@@ -273,13 +280,14 @@ class _CurveCanvas(QWidget):
         data = self.owner.plot_data()
         if not data['available']:
             return super().mousePressEvent(event)
-        chart = curve_chart_rect(self.rect())
+        chart = curve_chart_rect(self.rect(), compact=self.compact)
         if not chart.adjusted(-8, -8, 8, 8).contains(event.pos()):
             return super().mousePressEvent(event)
-        i = min(range(len(data['x'])), key=lambda index:
-                (curve_plot_point(data, self.rect(), index).x() - event.x())**2 +
-                (curve_plot_point(data, self.rect(), index).y() - event.y())**2)
-        point = curve_plot_point(data, self.rect(), i)
+        points = [curve_plot_point(data, self.rect(), index, compact=self.compact)
+                  for index in range(len(data['x']))]
+        i = min(range(len(points)), key=lambda index:
+                (points[index].x() - event.x())**2 + (points[index].y() - event.y())**2)
+        point = points[i]
         if (point.x() - event.x())**2 + (point.y() - event.y())**2 <= 23**2:
             self.owner.select_quantile(i)
             event.accept()
@@ -288,10 +296,13 @@ class _CurveCanvas(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        self.fit_controls()
+
+    def fit_controls(self):
         if not hasattr(self.owner, 'dimensionless_check'):
             return
         check = self.owner.dimensionless_check
-        pixels = max(11, min(18, round(self.width() / 70)))
+        pixels = _curve_pixels(self.width(), self.compact)
         font = QFont(self.font())
         font.setPixelSize(pixels)
         check.setFont(font)
@@ -343,11 +354,24 @@ class HypsometricWidget(QWidget):
         title_font.setBold(True)
         self.curve_title.setFont(title_font)
         self.curve_title.setAlignment(Qt.AlignCenter)
+        self.curve_title.setWordWrap(True)
+        self.curve_title.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
         layout.addWidget(self.curve_title)
         layout.addWidget(self.canvas)
         layout.addWidget(self.selection_label)
         self.dimensionless_check.toggled.connect(self._refresh)
         self._refresh()
+
+    def fit_width(self, width):
+        self.canvas.compact = width < 500
+        self.setSizePolicy(QSizePolicy.Preferred,
+                           QSizePolicy.Maximum if self.canvas.compact else QSizePolicy.Preferred)
+        height = max(190, min(260, round(width * .62)))
+        self.canvas.setMinimumSize(260, height)
+        self.canvas.setMaximumHeight(height if self.canvas.compact else 16777215)
+        self.opacity_slider.setFixedWidth(min(94, max(52, width // 6)) if self.canvas.compact else 94)
+        self.canvas.fit_controls()
+        self.canvas.update()
 
     def set_analysis(self, analysis):
         if analysis is not self.analysis:

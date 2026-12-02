@@ -1,20 +1,24 @@
 """Interactive elevation and local slope along the main D8 course."""
 import base64
+import math
 
 import numpy as np
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QEvent, QPointF, QRectF, Qt, pyqtSignal
 from qgis.PyQt.QtGui import QColor, QPainter, QPainterPath, QPen
 from qgis.PyQt.QtWidgets import (QButtonGroup, QCheckBox, QGraphicsRectItem, QGraphicsSimpleTextItem,
-                               QHBoxLayout, QLabel, QToolTip, QVBoxLayout, QWidget)
+                               QHBoxLayout, QLabel, QSizePolicy, QToolTip, QVBoxLayout, QWidget)
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform,
                        QgsPointXY, QgsProject, QgsTask)
 from qgis.gui import QgsVertexMarker
 
-from .course_flow_profile import course_centres
+from .course_flow_profile import _integer_tick_step, course_centres
 from .course_terrain import PROFILE_HEIGHTS, cell_slopes, mean_slopes, read_course_heights, station_range
 from .delineation_cleanup import register_overlay, remove_overlay
-from .hypsometry import curve_chart_rect
+
+
+def _integer_ticks(lower, upper, step):
+    return range(math.ceil(lower / step) * step, math.floor(upper) + 1, step)
 
 
 class _ReadTask(QgsTask):
@@ -41,9 +45,38 @@ class _Plot(QWidget):
         self.setMouseTracking(True)
         self.setMinimumSize(320, 260)
 
-    def xy(self, station, value):
+    def horizontal_ticks(self, box=None):
+        x0, x1 = self.profile.limits[:2]
+        box = self.chart_rect() if box is None else box
+        label_space = max(25, self.fontMetrics().horizontalAdvance(str(math.ceil(x1))) + 12)
+        divisions = max(1, min(20, int(box.width() / label_space)))
+        return _integer_ticks(x0, x1, _integer_tick_step(x1 - x0, divisions))
+
+    def vertical_ticks(self):
+        y0, y1 = self.profile.limits[2:]
+        if self.profile.slope_check.isChecked():
+            return np.linspace(y0, y1, 6)
+        return _integer_ticks(y0, y1, _integer_tick_step(y1 - y0, 7))
+
+    def _vertical_label(self, value):
+        if self.profile.slope_check.isChecked():
+            return f'{value:.4g}'.replace('.', ',')
+        return str(value)
+
+    def chart_rect(self):
+        metrics = self.fontMetrics()
+        line_height = metrics.height()
+        top = self.profile.slope_check.sizeHint().height() + 10
+        left, right = line_height + 14, 12
+        if self.profile.limits is not None:
+            left += max((metrics.horizontalAdvance(self._vertical_label(value))
+                         for value in self.vertical_ticks()), default=0)
+            right = max(right, metrics.horizontalAdvance(str(math.ceil(self.profile.limits[1]))) // 2 + 5)
+        return QRectF(self.rect()).adjusted(left, top, -right, -(2 * line_height + 10))
+
+    def xy(self, station, value, box=None):
         x0, x1, y0, y1 = self.profile.limits
-        box = curve_chart_rect(self.rect())
+        box = self.chart_rect() if box is None else box
         return QPointF(box.left() + box.width() * (station - x0) / (x1 - x0),
                        box.bottom() - box.height() * (value - y0) / (y1 - y0))
 
@@ -56,26 +89,43 @@ class _Plot(QWidget):
         if profile.limits is None:
             painter.drawText(self.rect(), Qt.AlignCenter, profile.note)
             return
-        box = curve_chart_rect(self.rect())
-        x0, x1, y0, y1 = profile.limits
-        for fraction in np.linspace(0, 1, 6):
-            station, value = x0 + fraction * (x1 - x0), y0 + fraction * (y1 - y0)
-            point = self.xy(station, value)
-            painter.setPen(QPen(QColor('#d2dfec'), 1, Qt.DashLine))
-            painter.drawLine(QPointF(point.x(), box.top()), QPointF(point.x(), box.bottom()))
-            painter.drawLine(QPointF(box.left(), point.y()), QPointF(box.right(), point.y()))
-            painter.setPen(QColor('#203449'))
-            painter.drawText(QRectF(point.x() - 28, box.bottom() + 4, 56, 20),
-                             Qt.AlignHCenter, f'{station:.3g}'.replace('.', ','))
-            painter.drawText(QRectF(box.left() - 57, point.y() - 10, 52, 20),
-                             Qt.AlignRight | Qt.AlignVCenter, f'{value:.4g}'.replace('.', ','))
+        box = self.chart_rect()
+        x0, x1, y0, _ = profile.limits
+        horizontal = self.horizontal_ticks(box)
+        vertical = self.vertical_ticks()
+        metrics = self.fontMetrics()
+        line_height = metrics.height()
+        painter.setPen(QPen(QColor('#d2dfec'), 1, Qt.DashLine))
+        # A short reach can contain fewer than five labelled whole kilometres.
+        # Retain guides at that scale while keeping every label in whole km.
+        guides = horizontal if len(horizontal) >= 5 else (*np.linspace(x0, x1, 9)[1:-1], *horizontal)
+        for station in guides:
+            x = self.xy(station, y0, box).x()
+            painter.drawLine(QPointF(x, box.top()), QPointF(x, box.bottom()))
+        for value in vertical:
+            y = self.xy(x0, value, box).y()
+            painter.drawLine(QPointF(box.left(), y), QPointF(box.right(), y))
+        painter.setPen(QColor('#203449'))
+        for station in horizontal:
+            x = self.xy(station, y0, box).x()
+            label = str(station)
+            width = metrics.horizontalAdvance(label) + 6
+            painter.drawLine(QPointF(x, box.bottom()), QPointF(x, box.bottom() + 3))
+            painter.drawText(QRectF(x - width / 2, box.bottom() + 3, width, line_height),
+                             Qt.AlignCenter, label)
+        label_left = line_height + 8
+        for value in vertical:
+            y = self.xy(x0, value, box).y()
+            painter.drawLine(QPointF(box.left() - 3, y), QPointF(box.left(), y))
+            painter.drawText(QRectF(label_left, y - line_height / 2, box.left() - label_left - 5, line_height),
+                             Qt.AlignRight | Qt.AlignVCenter, self._vertical_label(value))
         painter.drawRect(box)
-        painter.drawText(QRectF(box.left(), box.bottom() + 33, box.width(), 18),
+        painter.drawText(QRectF(box.left(), box.bottom() + line_height + 5, box.width(), line_height),
                          Qt.AlignCenter, 'Abscisado (km)')
         painter.save()
-        painter.translate(16, box.center().y())
+        painter.translate(line_height / 2 + 3, box.center().y())
         painter.rotate(-90)
-        painter.drawText(QRectF(-box.height() / 2, -10, box.height(), 20),
+        painter.drawText(QRectF(-box.height() / 2, -line_height / 2, box.height(), line_height),
                          Qt.AlignCenter, profile.axis_title)
         painter.restore()
         painter.save()
@@ -85,7 +135,7 @@ class _Plot(QWidget):
         connected = False
         for station, value in zip(profile.rows[:, 0], profile.values):
             if np.isfinite(value):
-                point = self.xy(station, value)
+                point = self.xy(station, value, box)
                 if connected:
                     path.lineTo(point)
                 else:
@@ -96,14 +146,14 @@ class _Plot(QWidget):
         painter.drawPath(path)
         if profile.selected is not None:
             index = profile.selected
-            point = self.xy(profile.rows[index, 0], profile.values[index])
+            point = self.xy(profile.rows[index, 0], profile.values[index], box)
             painter.setPen(QPen(QColor('#b75617'), 2))
             painter.setBrush(QColor('#ffa145'))
             painter.drawEllipse(point, 5, 5)
         painter.restore()
 
     def _index_at(self, pos):
-        box = curve_chart_rect(self.rect())
+        box = self.chart_rect()
         if self.profile.limits is None or not box.contains(QPointF(pos)):
             return None
         x0, x1, _, _ = self.profile.limits
@@ -143,16 +193,26 @@ class CourseTerrainWidget(QWidget):
         self.note = 'Perfil longitudinal pendiente de cálculo.'
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(3)
         title = QLabel('Perfil Longitudinal Curso Principal', self)
         font = title.font()
         font.setBold(True)
         title.setFont(font)
-        layout.addWidget(title, alignment=Qt.AlignHCenter)
+        title.setAlignment(Qt.AlignCenter)
+        title.setWordWrap(True)
+        title.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
+        layout.addWidget(title)
+        self.plot = _Plot(self)
+        self.plot.setStyleSheet('QCheckBox { background-color: white; }')
+        plot_layout = QVBoxLayout(self.plot)
+        plot_layout.setContentsMargins(6, 4, 8, 0)
+        plot_layout.setSpacing(0)
         controls = QHBoxLayout()
+        controls.setSpacing(9)
         controls.addStretch()
-        self.full_check = QCheckBox('L', self)
-        self.central_check = QCheckBox('L10-85', self)
-        self.slope_check = QCheckBox('Pendiente', self)
+        self.full_check = QCheckBox('L', self.plot)
+        self.central_check = QCheckBox('L10-85', self.plot)
+        self.slope_check = QCheckBox('Pendiente', self.plot)
         self.full_check.setToolTip('Longitud total del curso principal')
         self.central_check.setToolTip('Del 10 % al 85 % de L desde el cierre')
         self.extent = QButtonGroup(self)
@@ -162,14 +222,26 @@ class CourseTerrainWidget(QWidget):
         for check in (self.full_check, self.central_check, self.slope_check):
             controls.addWidget(check)
         self.extent.buttonClicked.connect(self.refresh)
-        self.slope_check.toggled.connect(self.refresh)
-        layout.addLayout(controls)
-        self.plot = _Plot(self)
+        self.slope_check.toggled.connect(self._use_slope)
+        plot_layout.addLayout(controls)
+        plot_layout.addStretch()
         layout.addWidget(self.plot)
+
+    def fit_width(self, width):
+        height = max(190, min(260, round(width * .62)))
+        compact = width < 500
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum if compact else QSizePolicy.Preferred)
+        self.plot.setMinimumSize(260, height)
+        self.plot.setMaximumHeight(height if compact else 16777215)
 
     @property
     def axis_title(self):
         return 'Pendiente (m/m)' if self.slope_check.isChecked() else 'Altitud (m)'
+
+    def _use_slope(self, checked):
+        if checked:
+            self.full_check.setChecked(True)
+        self.refresh()
 
     def set_analysis(self, analysis, dem_path, canvas):
         self.clear()
@@ -221,18 +293,22 @@ class CourseTerrainWidget(QWidget):
     def refresh(self, *args):
         self.limits = None
         self.visible = np.empty(0, dtype=int)
-        self.values = self.slopes if self.slope_check.isChecked() else self.heights
+        slope = self.slope_check.isChecked()
+        self.values = self.slopes if slope else self.heights
         if len(self.values) and self.rows[-1, 0] > 0:
             stations = self.rows[:, 0]
             x0, x1 = 0., stations[-1]
             if self.central_check.isChecked():
                 x0, x1 = .10 * x1, .85 * x1
-            self.visible = np.flatnonzero(station_range(stations, x0, x1) & np.isfinite(self.values))
+            finite = np.isfinite(self.values)
+            self.visible = np.flatnonzero(station_range(stations, x0, x1) & finite)
             if len(self.visible):
-                active = self.values[self.visible]
+                active = self.values[finite]
                 y0, y1 = active.min(), active.max()
+                if not slope:
+                    y0, y1 = math.floor(y0), math.ceil(y1)
                 if y0 == y1:
-                    pad = 0.001 if self.slope_check.isChecked() else 1.
+                    pad = 0.001 if slope else 1
                     y0, y1 = y0 - pad, y1 + pad
                 self.limits = x0, x1, y0, y1
         self.note = ('Perfil longitudinal sin datos en el tramo seleccionado.'
