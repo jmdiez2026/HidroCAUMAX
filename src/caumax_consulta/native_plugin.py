@@ -18,6 +18,7 @@ from .delineation_cleanup import clear_delineations
 from .clean_layers_ui import confirm_cleanup
 from .map_services import ReferenceLayerLoader
 from .native_layers_view import NativeLayersView
+from .native_dialog_resize import NativeDialogResize
 
 
 def _hidrocaumax_icons(path):
@@ -75,6 +76,7 @@ class NativeCaumaxPlugin(QObject):
         self._updates = UpdateNotifier(iface, self)
         self._map_services = ReferenceLayerLoader(iface, self)
         self._native_layers_view = NativeLayersView(iface, self)
+        self._native_dialog_resize = NativeDialogResize(self)
 
     @staticmethod
     def _tidy_legacy_layers():
@@ -434,6 +436,7 @@ class NativeCaumaxPlugin(QObject):
         # The CAUMAX-loader shortcut is independent of HidroCAUMAX's enabled
         # state. Only the dedicated restore command changes that state.
         if enabled:
+            self._native_dialog_resize.start()
             self._bridge.start()
             self._rational.start()
             self._rational_inputs.start()
@@ -442,6 +445,7 @@ class NativeCaumaxPlugin(QObject):
             self._native_layers_view.start()
             self._updates.check()
         else:
+            self._native_dialog_resize.stop()
             self._updates.cancel()
             self._close_dialogs()
             self._bridge.stop()
@@ -613,6 +617,7 @@ class NativeCaumaxPlugin(QObject):
         self._rational_layers.stop()
         self._visible_dem.stop()
         self._native_layers_view.stop()
+        self._native_dialog_resize.stop()
         if hasattr(self, 'action'):
             try:
                 self.action.triggered.disconnect(self._load_native_caumax_layers)

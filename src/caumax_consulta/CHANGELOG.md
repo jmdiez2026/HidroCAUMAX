@@ -1,3 +1,7 @@
+# HidroCAUMAX 1.0.53 (02/12/2026)
+
+- Los cuatro formularios de CAUMAX original admiten redimensionamiento desde todos los lados y esquinas. HidroCAUMAX ajusta la altura de los botones al contenido y mantiene sus acciones y valores.
+
 # HidroCAUMAX 1.0.52 (02/12/2026)
 
 - «Flujo D8» anima en IC-5.2 y SNZI los aportes simultáneos de las celdas hacia el cierre, con filtro por cota hipsométrica, relieve 3D, flechas, rampas, velocidad y exportación de vídeo AVI.

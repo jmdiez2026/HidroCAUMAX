@@ -99,12 +99,12 @@ jobs:
           for pattern in 'test_basin_hydrology_widget.py' 'test_crop_edit_dialog.py' 'test_crop_map_editor.py' 'test_session_store.py' 'test_rational_layers_bridge.py' 'test_rational_export.py' 'test_rational_basin_dialog.py' 'test_chart_workbook.py'; do
             timeout --signal=TERM --kill-after=5s 90s /usr/bin/python3 -m unittest discover -s tests -p "$pattern" -v
           done
-      - name: Validar la animación D8, el relieve y la exportación de vídeo
+      - name: Validar la animación D8 y el redimensionamiento de CAUMAX original
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
           export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg-runtime"
           export PYTHONPATH="$GITHUB_WORKSPACE/src:$GITHUB_WORKSPACE/tests"
-          for pattern in 'test_flow_animation_data.py' 'test_flow_animation_dialog.py' 'test_flow_animation_relief.py' 'test_flow_animation_video.py'; do
+          for pattern in 'test_flow_animation_data.py' 'test_flow_animation_dialog.py' 'test_flow_animation_relief.py' 'test_flow_animation_video.py' 'test_native_dialog_resize.py'; do
             timeout --signal=TERM --kill-after=5s 90s /usr/bin/python3 -m unittest discover -s tests -p "$pattern" -v
           done
