@@ -1,0 +1,53 @@
+name: QA Linux de Flujo D8 1.0.54
+
+on:
+  push:
+    branches:
+      - qa/flujo-d8-linux-1.0.54
+
+permissions:
+  contents: read
+
+jobs:
+  flujo-d8:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      RELEASE_SHA: cd55082567af84cafe902865abd1d32a0472a5fd
+      QGIS_IMAGE: qgis/qgis@sha256:ddb8e114854ddeae75923a10e807aebe6895a144f1c9504416f4cc7bf813e07c
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cd55082567af84cafe902865abd1d32a0472a5fd
+          path: release
+          persist-credentials: false
+      - name: Confirmar la revisión de HidroCAUMAX publicada
+        run: |
+          test "$(git -C release rev-parse HEAD)" = "$RELEASE_SHA"
+          git -C release log -1 --format='%H %s'
+      - name: Descargar QGIS 3.44.16 para Ubuntu 24.04
+        run: docker pull "$QGIS_IMAGE"
+      - name: Ejecutar las pruebas D8 en un perfil aislado de QGIS
+        run: |
+          docker run --rm -i --network none \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/release,dst=/release,readonly" \
+            --workdir /release --entrypoint /bin/bash \
+            -e QT_QPA_PLATFORM=offscreen -e PYTHONFAULTHANDLER=1 \
+            -e PYTHONDONTWRITEBYTECODE=1 -e PROJ_NETWORK=OFF \
+            "$QGIS_IMAGE" -s <<'CHECKS'
+          set -eu
+          export XDG_RUNTIME_DIR=/tmp/hidrocaumax-runtime
+          export QGIS_CUSTOM_CONFIG_PATH=/tmp/hidrocaumax-profile
+          export PYTHONPATH="/release/src:/release/tests${PYTHONPATH:+:$PYTHONPATH}"
+          install -d -m 700 "$XDG_RUNTIME_DIR" "$QGIS_CUSTOM_CONFIG_PATH"
+          /usr/bin/python3 -c 'from qgis.core import Qgis; from qgis.PyQt.QtCore import QT_VERSION_STR; from osgeo import gdal; print("QGIS", Qgis.QGIS_VERSION, "Qt", QT_VERSION_STR, "GDAL", gdal.VersionInfo("RELEASE_NAME"))'
+          failed=0
+          for module in test_flow_animation_data test_flow_animation_dialog test_flow_animation_relief test_flow_animation_video; do
+            echo "=== $module ==="
+            timeout --signal=TERM --kill-after=5s 90s /usr/bin/python3 -m unittest -v "$module" || failed=1
+          done
+          echo '=== Acceso desde IC-5.2 y SNZI y selección por cota ==='
+          timeout --signal=TERM --kill-after=5s 90s /usr/bin/python3 -m unittest -v \
+            test_rational_basin_dialog.RationalBasinDialogTests.test_flow_animation_uses_the_selected_elevation_in_both_basin_dialogs || failed=1
+          exit "$failed"
+          CHECKS
