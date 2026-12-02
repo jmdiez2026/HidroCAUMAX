@@ -8,12 +8,13 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 from osgeo import gdal
-from qgis.PyQt.QtWidgets import QDialog, QFileDialog, QMessageBox
-from qgis.core import Qgis
+from qgis.PyQt.QtCore import QPoint, Qt
+from qgis.PyQt.QtTest import QTest
+from qgis.PyQt.QtWidgets import QFileDialog, QMessageBox
+from qgis.core import Qgis, QgsPointXY, QgsRectangle
 
 import test_rational_basin_dialog as fixture
 from caumax_consulta.crop_edit import CropEditTask
-from caumax_consulta.crop_editor_dialog import CropEditorDialog
 from caumax_consulta.session_store import load_session, save_session
 
 
@@ -58,12 +59,17 @@ class CropEditDialogTests(unittest.TestCase):
         return getattr(self.dialog, '_' + kind + '_clip_path')
 
     def begin_edit(self, kind, value=1000):
-        def accept(editor):
-            row, col = np.argwhere(editor.model.grid.valid)[0]
-            self.assertTrue(editor.model.setData(editor.model.index(int(row), int(col)), str(value)))
-            return QDialog.Accepted
-        with patch.object(CropEditorDialog, 'exec_', accept):
-            self.dialog._edit_clipped_raster(kind)
+        previous_tool = self.case.canvas.mapTool()
+        self.dialog._edit_clipped_raster(kind)
+        editor = self.dialog._clip_editor
+        self.assertIsNotNone(editor, str(self.warnings.call_args))
+        self.assertFalse(editor.isModal())
+        self.assertIsNot(self.case.canvas.mapTool(), previous_tool)
+        row, col = np.argwhere(editor.model.grid.valid)[0]
+        self.assertTrue(editor.model.setData(editor.model.index(int(row), int(col)), str(value)))
+        editor.accept()
+        self.assertIsNone(self.dialog._clip_editor)
+        self.assertIs(self.case.canvas.mapTool(), previous_tool)
         task = self.dialog._clip_edit_task
         self.assertIsInstance(task, CropEditTask, str(self.warnings.call_args))
         self.assertFalse(self.widget.po_edit_button.isEnabled())
@@ -171,8 +177,8 @@ class CropEditDialogTests(unittest.TestCase):
     def test_cancel_editor_and_running_task_preserves_previous_state(self):
         path = self.crop('po')
         before = self.widget.snapshot()
-        with patch.object(CropEditorDialog, 'exec_', return_value=QDialog.Rejected):
-            self.dialog._edit_clipped_raster('po')
+        self.dialog._edit_clipped_raster('po')
+        self.dialog._clip_editor.reject()
         self.assertIsNone(self.dialog._clip_edit_task)
         task = self.begin_edit('po')
         self.assertTrue(task.run(), task.error)
@@ -193,6 +199,60 @@ class CropEditDialogTests(unittest.TestCase):
         self.assertFalse(task.path.exists())
         self.assertEqual(self.widget.snapshot(), before)
         self.assertIsNone(self.dialog._pd_clip_path)
+        self.assertTrue(self.widget.pd_clip_button.isEnabled())
+        self.assert_originals()
+
+    def test_changing_period_closes_modeless_pd_editor_and_releases_the_map(self):
+        self.crop('pd')
+        before = self.widget.snapshot()
+        previous_tool = self.case.canvas.mapTool()
+        self.dialog._edit_clipped_raster('pd')
+        editor = self.dialog._clip_editor
+        self.assertIsNotNone(editor)
+        row, col = np.argwhere(editor.model.grid.valid)[0]
+        self.assertTrue(editor.model.setData(editor.model.index(int(row), int(col)), '13,5'))
+        self.widget.pd_period_combo.setCurrentIndex(self.widget.pd_period_combo.findData(25))
+        self.assertIsNone(self.dialog._clip_editor)
+        self.assertIsNone(self.dialog._clip_edit_task)
+        self.assertIs(self.case.canvas.mapTool(), previous_tool)
+        self.assertTrue(self.widget.pd_clip_button.isEnabled())
+        self.assertEqual(self.widget.snapshot(), before)
+        self.assert_originals()
+
+    def test_map_value_is_saved_in_a_new_geotiff_and_updates_basin_statistics(self):
+        source_crop = self.crop('po')
+        original_bytes = source_crop.read_bytes()
+        before = self.widget.snapshot()['p0_result']['mean_mm']
+        canvas = self.case.canvas
+        canvas.resize(500, 400)
+        canvas.setExtent(QgsRectangle(0, 0, 225, 225))
+        canvas.show()
+        self.case.fixture.app.processEvents()
+        self.dialog._edit_clipped_raster('po')
+        editor = self.dialog._clip_editor
+        self.assertIsNotNone(editor)
+        grid = editor.model.grid
+        row, col = map(int, np.argwhere(grid.valid)[0])
+        x, y = gdal.ApplyGeoTransform(grid.transform, col + .5, row + .5)
+        pixel = canvas.mapSettings().mapToPixel().transform(QgsPointXY(x, y))
+        position = QPoint(round(pixel.x()), round(pixel.y()))
+        self.assertTrue(canvas.viewport().rect().contains(position))
+        QTest.mouseClick(canvas.viewport(), Qt.LeftButton, pos=position)
+        self.assertTrue(editor.selection_mask[row, col])
+        with patch('caumax_consulta.crop_editor_dialog.QInputDialog.getText',
+                   return_value=('6000,5', True)):
+            QTest.mouseClick(canvas.viewport(), Qt.RightButton, pos=position)
+        self.assertEqual(editor.model.edits, {(row, col): 6000.5})
+        self.assertEqual(source_crop.read_bytes(), original_bytes)
+        editor.accept()
+        task = self.dialog._clip_edit_task
+        self.finish_edit(task)
+        edited = gdal.Open(str(task.path), gdal.GA_ReadOnly)
+        value = edited.GetRasterBand(1).ReadAsArray(col, row, 1, 1).item()
+        edited = None
+        self.assertEqual(value, 6000.5)
+        self.assertNotEqual(self.widget.snapshot()['p0_result']['mean_mm'], before)
+        self.assertEqual(source_crop.read_bytes(), original_bytes)
         self.assert_originals()
 
     def test_recalculation_cannot_race_with_an_edit(self):

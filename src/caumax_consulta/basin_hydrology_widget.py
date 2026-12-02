@@ -451,7 +451,7 @@ class BasinHydrologyWidget(QWidget):
         p0_row.setColumnStretch(0,1)
         p0_layout.addLayout(p0_row)
         self._po_layout = p0_row
-        self._po_compact = False
+        self._po_columns = 3
         self.rainfall_table = QTableWidget(6,6,self)
         self.rainfall_table.setHorizontalHeader(CompactTableHeader(self.rainfall_table))
         self.rainfall_table.setHorizontalHeaderLabels(
@@ -705,14 +705,19 @@ class BasinHydrologyWidget(QWidget):
 
     def fit_width(self, width):
         """Reflow based on the visible dialog width, including inside a scroll area."""
-        for button in (self.po_clip_button, self.po_ramp_button, self.po_export_button,
-                       self.po_edit_button, self.pd_clip_button, self.pd_ramp_button,
-                       self.pd_export_button, self.pd_edit_button):
+        for control in (self.po_clip_button, self.po_ramp_button, self.po_export_button,
+                        self.po_edit_button, *self._pd_buttons):
             # Qt's stylesheet polish can reset the explicit minimum on a button
             # with padding. Preserve complete controls when the rows reflow.
-            height = max(24, button.minimumSizeHint().height())
-            if button.minimumHeight() != height:
-                button.setFixedHeight(height)
+            minimum = control.minimumSizeHint()
+            height = max(24, minimum.height())
+            if control.minimumHeight() != height:
+                control.setFixedHeight(height)
+            control_width = max(minimum.width(), control.sizeHint().width())
+            if control is self.pd_period_combo:
+                control_width = max(90, control_width)
+            if control.minimumWidth() != control_width:
+                control.setMinimumWidth(control_width)
         self._fit_p0_controls(self._group_inner_width(self.p0_group, width))
         rainfall_width = self._group_inner_width(self.rainfall_group, width)
         self._fit_precipitation_queries(rainfall_width)
@@ -740,25 +745,33 @@ class BasinHydrologyWidget(QWidget):
     def _fit_p0_controls(self, width):
         labels = (self.p0_label, self.p0_statistics_label, self.coverage_label)
         layout = self._po_layout
-        needed = (max(self._control_width(label) for label in labels)
-                  + max(self._control_width(button) for button in (self.po_clip_button, self.po_export_button))
-                  + max(self._control_width(button) for button in (self.po_ramp_button, self.po_edit_button))
-                  + 2 * layout.horizontalSpacing())
-        compact = width < needed
-        if compact == self._po_compact:
+        buttons = (self.po_clip_button, self.po_ramp_button, self.po_export_button, self.po_edit_button)
+        button_widths = [self._control_width(button) for button in buttons]
+        pair_width = max(button_widths[::2]) + max(button_widths[1::2]) + layout.horizontalSpacing()
+        labels_width = max(map(self._control_width, labels))
+        if width >= labels_width + layout.horizontalSpacing() + pair_width:
+            columns = 3
+        elif width >= pair_width:
+            columns = 2
+        else:
+            columns = 1
+        if columns == self._po_columns:
             return
-        self._po_compact = compact
+        self._po_columns = columns
         while layout.count():
             layout.takeAt(0)
+        beside_labels = columns == 3
         for row, label in enumerate(labels):
-            layout.addWidget(label, row, 0, 1, 3 if compact else 1)
-        row, column = (3, 0) if compact else (0, 1)
-        layout.addWidget(self.po_clip_button, row, column)
-        layout.addWidget(self.po_ramp_button, row, column + 1)
-        layout.addWidget(self.po_export_button, row + 1, column)
-        layout.addWidget(self.po_edit_button, row + 1, column + 1)
-        layout.setColumnStretch(0, 0 if compact else 1)
-        layout.setColumnStretch(2, 1 if compact else 0)
+            layout.addWidget(label, row, 0, 1, 1 if beside_labels else 3)
+        if columns == 1:
+            for row, button in enumerate(buttons, start=3):
+                layout.addWidget(button, row, 0, 1, 3, Qt.AlignLeft)
+        else:
+            row, column = (0, 1) if beside_labels else (3, 0)
+            for index, button in enumerate(buttons):
+                layout.addWidget(button, row + index // 2, column + index % 2)
+        layout.setColumnStretch(0, int(beside_labels))
+        layout.setColumnStretch(2, int(not beside_labels))
 
     def _fit_precipitation_queries(self, width):
         layout = self._query_layout

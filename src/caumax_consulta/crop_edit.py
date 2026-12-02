@@ -72,6 +72,7 @@ class EditGrid:
     valid: np.ndarray
     source_stamp: str
     crop_stamp: str
+    crs_wkt: str = ''
 
     def physical(self, row, col):
         return float(self.raw[row, col]) * self.scale + self.offset
@@ -142,7 +143,8 @@ def read_edit_grid(path, source, kind, fingerprint, *, expected_sha256=None):
         if _source_stamp(source) != source_stamp or _stamp(path) != crop_stamp:
             raise ValueError('Los archivos han cambiado durante la lectura.')
         return EditGrid(path, source, source_text, kind, fingerprint, ct, (row,col), scale,
-                        offset, float(nodata), raw, original, valid, source_stamp, crop_stamp)
+                        offset, float(nodata), raw, original, valid, source_stamp, crop_stamp,
+                        crop.GetProjectionRef())
     finally:
         src = crop = None
 

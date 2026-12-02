@@ -1,0 +1,252 @@
+"""Select editable crop cells in the QGIS canvas without changing a layer."""
+import math
+
+import numpy as np
+from qgis.PyQt import sip
+from qgis.PyQt.QtCore import QPoint, QPointF, QRect, Qt, pyqtSignal
+from qgis.PyQt.QtGui import QColor, QPolygonF
+from qgis.PyQt.QtWidgets import QApplication, QRubberBand
+from qgis.core import (Qgis, QgsCoordinateTransform, QgsCsException, QgsGeometry,
+                       QgsPointXY, QgsRectangle, QgsWkbTypes)
+from qgis.gui import QgsMapTool, QgsRubberBand
+
+from .delineation_cleanup import register_overlay, remove_overlay
+from .grid import cell_at_point
+
+
+def _selection_rectangles(mask):
+    """Yield top, left, bottom, right pixel edges of merged identical row runs."""
+    previous = {}
+    previous_row = -1
+    for row in map(int, np.flatnonzero(mask.any(axis=1))):
+        if row != previous_row + 1:
+            for (left, right), top in previous.items():
+                yield top, left, previous_row + 1, right
+            previous.clear()
+        values = mask[row]
+        boundaries = np.flatnonzero(np.diff(values, prepend=False, append=False))
+        current = {}
+        for left, right in boundaries.reshape(-1, 2):
+            run = int(left), int(right)
+            current[run] = previous.pop(run, row)
+        for (left, right), top in previous.items():
+            yield top, left, row, right
+        previous = current
+        previous_row = row
+    for (left, right), top in previous.items():
+        yield top, left, previous_row + 1, right
+
+
+class CropMapTool(QgsMapTool):
+    """Map selector with the table or dialog as the selection authority."""
+
+    cellsPicked = pyqtSignal(object, bool)
+    contextRequested = pyqtSignal(QPoint)
+    editRequested = pyqtSignal(QPoint)
+
+    def __init__(self, canvas, grid, native_crs):
+        super().__init__(canvas)
+        self._canvas = canvas
+        self._native_crs = native_crs
+        self._valid = np.asarray(grid.valid, dtype=bool)
+        self._west, self._dx, _, self._north, _, self._dy = grid.transform
+        height, width = self._valid.shape
+        self._extent = (self._west, self._north + self._dy * height,
+                        self._west + self._dx * width, self._north)
+        self._selection = np.zeros_like(self._valid)
+        self._selection_band = None
+        self._drag_band = None
+        self._press = None
+        self._disposed = False
+        self.previous_tool = None
+        self.setCursor(Qt.CrossCursor)
+        self.setToolName('HidroCAUMAX · Seleccionar celdas del recorte')
+        canvas.destinationCrsChanged.connect(self._render_selection)
+
+    def _coordinate_transform(self):
+        settings = self._canvas.mapSettings()
+        transform = QgsCoordinateTransform(self._native_crs, settings.destinationCrs(),
+                                           settings.transformContext())
+        if not transform.isValid():
+            raise ValueError('El CRS del mapa o del recorte no es válido.')
+        return transform
+
+    def _cell(self, position):
+        try:
+            point = self._coordinate_transform().transform(
+                self.toMapCoordinates(position), Qgis.TransformDirection.Reverse)
+            height, width = self._valid.shape
+            cell = cell_at_point(point.x(), point.y(), *self._extent, width, height)
+        except (ValueError, RuntimeError, QgsCsException):
+            return None
+        return (cell.row, cell.col) if self._valid[cell.row, cell.col] else None
+
+    def _emit_cell(self, row_col, toggle=False):
+        mask = np.zeros_like(self._valid)
+        mask[row_col] = True
+        self.cellsPicked.emit(mask, toggle)
+
+    def _request_cell_action(self, position, signal):
+        cell = self._cell(position)
+        if cell is not None:
+            if not self._selection[cell]:
+                self._emit_cell(cell)
+            if not self._disposed:
+                signal.emit(QPoint(position))
+
+    def canvasPressEvent(self, event):
+        if not self._disposed and event.button() == Qt.LeftButton:
+            self._press = QPoint(event.pos())
+
+    def canvasMoveEvent(self, event):
+        if self._press is None or self._disposed:
+            return
+        position = event.pos()
+        if not self._is_drag(position) and self._drag_band is None:
+            return
+        if self._drag_band is None:
+            self._drag_band = QRubberBand(QRubberBand.Rectangle, self._canvas.viewport())
+            self._drag_band.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self._drag_band.setGeometry(QRect(self._press, position).normalized())
+        self._drag_band.show()
+
+    def canvasReleaseEvent(self, event):
+        if self._disposed:
+            return
+        position = event.pos()
+        if event.button() == Qt.RightButton:
+            self._clear_drag()
+            self._request_cell_action(position, self.contextRequested)
+        elif event.button() == Qt.LeftButton and self._press is not None:
+            rectangle = QRect(self._press, position).normalized() if self._is_drag(position) else None
+            self._clear_drag()
+            toggle = bool(event.modifiers() & Qt.ControlModifier)
+            if rectangle is None:
+                cell = self._cell(position)
+                if cell is not None:
+                    self._emit_cell(cell, toggle)
+            else:
+                mask = self._rectangle_mask(rectangle)
+                if mask is not None:
+                    self.cellsPicked.emit(mask, toggle)
+
+    def canvasDoubleClickEvent(self, event):
+        if not self._disposed and event.button() == Qt.LeftButton:
+            self._clear_drag()
+            self._request_cell_action(event.pos(), self.editRequested)
+
+    def _is_drag(self, position):
+        return (self._press - position).manhattanLength() >= QApplication.startDragDistance()
+
+    def _rectangle_mask(self, rect):
+        """Check candidate cell centres against the actual rotated screen rectangle."""
+        try:
+            transform = self._coordinate_transform()
+            to_pixel = self._canvas.getCoordinateTransform()
+            corners = [to_pixel.toMapCoordinates(point) for point in
+                       (rect.topLeft(), rect.topRight(), rect.bottomRight(), rect.bottomLeft())]
+            canvas_bounds = QgsRectangle(min(point.x() for point in corners),
+                                         min(point.y() for point in corners),
+                                         max(point.x() for point in corners),
+                                         max(point.y() for point in corners))
+            crop_bounds = transform.transformBoundingBox(canvas_bounds, Qgis.TransformDirection.Reverse)
+            height, width = self._valid.shape
+            first_col = max(0, math.floor((crop_bounds.xMinimum() - self._west) / self._dx))
+            last_col = min(width, math.floor((crop_bounds.xMaximum() - self._west) / self._dx) + 1)
+            first_row = max(0, math.floor((crop_bounds.yMaximum() - self._north) / self._dy))
+            last_row = min(height, math.floor((crop_bounds.yMinimum() - self._north) / self._dy) + 1)
+            mask = np.zeros_like(self._valid)
+            if first_row >= last_row or first_col >= last_col:
+                return mask
+            rows, cols = np.nonzero(self._valid[first_row:last_row, first_col:last_col])
+            rows += first_row
+            cols += first_col
+            screen = to_pixel.transform()
+            for start in range(0, len(rows), 16_384):
+                subset = slice(start, start + 16_384)
+                rr, cc = rows[subset], cols[subset]
+                x = self._west + (cc + 0.5) * self._dx
+                y = self._north + (rr + 0.5) * self._dy
+                if not transform.isShortCircuited():
+                    projected = QPolygonF([QPointF(xi, yi) for xi, yi in zip(x, y)])
+                    transform.transformPolygon(projected)
+                    x = np.fromiter((point.x() for point in projected), dtype=float, count=len(rr))
+                    y = np.fromiter((point.y() for point in projected), dtype=float, count=len(rr))
+                sx = screen.m11() * x + screen.m21() * y + screen.dx()
+                sy = screen.m12() * x + screen.m22() * y + screen.dy()
+                inside = ((sx >= rect.left()) & (sx <= rect.right()) &
+                          (sy >= rect.top()) & (sy <= rect.bottom()))
+                mask[rr[inside], cc[inside]] = True
+            return mask
+        except (ValueError, OverflowError, RuntimeError, QgsCsException):
+            return None
+
+    def set_selection(self, mask):
+        """Display a synchronized table/map selection of editable cells."""
+        if self._disposed:
+            return
+        selection = np.asarray(mask, dtype=bool)
+        if selection.shape != self._valid.shape:
+            raise ValueError('La selección no coincide con la malla del recorte.')
+        self._selection = selection & self._valid
+        self._render_selection()
+
+    def _render_selection(self):
+        canvas = self._canvas
+        if self._disposed or sip.isdeleted(canvas):
+            return
+        self._remove_selection_band()
+        canvas_crs = canvas.mapSettings().destinationCrs()
+        if not canvas_crs.isValid() or not self._native_crs.isValid() or not np.any(self._selection):
+            return
+        polygons = []
+        for top, left, bottom, right in _selection_rectangles(self._selection):
+            xmin, xmax = self._west + self._dx * left, self._west + self._dx * right
+            ymin, ymax = self._north + self._dy * bottom, self._north + self._dy * top
+            corners = [(xmin, ymax), (xmin, ymin), (xmax, ymin), (xmax, ymax), (xmin, ymax)]
+            polygons.append([[QgsPointXY(x, y) for x, y in corners]])
+        try:
+            geometry = QgsGeometry.fromMultiPolygonXY(polygons)
+            if self._native_crs != canvas_crs:
+                geometry = geometry.densifyByCount(8)
+            self._selection_band = band = register_overlay(
+                canvas, QgsRubberBand(canvas, QgsWkbTypes.PolygonGeometry))
+            band.setFillColor(QColor(0, 164, 232, 85))
+            band.setStrokeColor(QColor('#00648d'))
+            band.setWidth(2)
+            band.setToGeometry(geometry, self._native_crs)
+        except (ValueError, RuntimeError, QgsCsException):
+            self._remove_selection_band()
+
+    def _clear_drag(self):
+        self._press = None
+        band, self._drag_band = self._drag_band, None
+        if band is not None and not sip.isdeleted(band):
+            band.hide()
+            band.deleteLater()
+
+    def _remove_selection_band(self):
+        band, self._selection_band = self._selection_band, None
+        remove_overlay(band)
+
+    def clear_overlays(self):
+        """Clear temporary graphics and the synchronized selection."""
+        self._clear_drag()
+        self._remove_selection_band()
+        self._selection.fill(False)
+
+    def deactivate(self):
+        self._clear_drag()
+        super().deactivate()
+
+    def dispose(self):
+        """Release temporary graphics and connections without setting a map tool."""
+        if self._disposed:
+            return
+        self._disposed = True
+        self.clear_overlays()
+        if not sip.isdeleted(self._canvas):
+            try:
+                self._canvas.destinationCrsChanged.disconnect(self._render_selection)
+            except (TypeError, RuntimeError):
+                pass

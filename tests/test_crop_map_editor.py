@@ -1,0 +1,203 @@
+"""Exercise clipped raster editing through a real QGIS map canvas and Qt table."""
+
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+from osgeo import gdal
+
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+from qgis.PyQt import sip
+from qgis.PyQt.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
+from qgis.PyQt.QtGui import QMouseEvent
+from qgis.PyQt.QtTest import QTest
+from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform,
+                       QgsGeometry, QgsPointXY, QgsProject, QgsRasterLayer, QgsRectangle)
+from qgis.gui import QgsMapCanvas, QgsMapToolPan
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+from caumax_consulta.crop_edit import EditGrid
+from caumax_consulta.crop_editor_dialog import CropEditorDialog
+
+
+class CropMapEditorTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QgsApplication.instance() or QgsApplication([], True)
+        cls.app.initQgis()
+
+    def setUp(self):
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory(prefix='hidrocaumax_crop_map_')))
+        self.native_crs = QgsCoordinateReferenceSystem('EPSG:25830')
+        self.canvas_crs = QgsCoordinateReferenceSystem('EPSG:3857')
+        project = QgsProject.instance()
+        self.project_layers = set(project.mapLayers())
+        self.native_to_canvas = QgsCoordinateTransform(self.native_crs, self.canvas_crs, project)
+        transform = (420000, 25, 0, 4650000, 0, -25)
+        raw = np.array([[10, 11, 12, 13], [14, -9999, 16, 17], [18, 19, 20, 21]], dtype=float)
+        crop = folder / 'crop.tif'
+        raster = gdal.GetDriverByName('GTiff').Create(str(crop), 4, 3, 1, gdal.GDT_Float64)
+        raster.SetProjection(self.native_crs.toWkt())
+        raster.SetGeoTransform(transform)
+        raster.GetRasterBand(1).SetNoDataValue(-9999)
+        raster.GetRasterBand(1).WriteArray(raw)
+        raster = None
+        self.crop_bytes = crop.read_bytes()
+        source = folder / 'source.tif'
+        self.grid = EditGrid(path=crop, source=source, source_text=str(source), kind='po',
+                             fingerprint='fixture', transform=transform, origin=(0, 0),
+                             scale=1, offset=0, nodata=-9999, raw=raw, original=raw.copy(),
+                             valid=raw != -9999, source_stamp='', crop_stamp='')
+
+        # Render the same bytes from memory because GDAL caches open raster handles on Windows.
+        self.render_path = f'/vsimem/{folder.name}.tif'
+        gdal.FileFromMemBuffer(self.render_path, self.crop_bytes)
+        self.addCleanup(gdal.Unlink, self.render_path)
+        self.raster_layer = QgsRasterLayer(self.render_path, 'Recorte de prueba', 'gdal')
+        self.assertTrue(self.raster_layer.isValid())
+        self.canvas = QgsMapCanvas()
+        self.canvas.resize(460, 420)
+        self.canvas.setDestinationCrs(self.canvas_crs)
+        self.canvas.setLayers([self.raster_layer])
+        extent = QgsRectangle(419970, 4649895, 420130, 4650030)
+        self.canvas.setExtent(self.native_to_canvas.transformBoundingBox(extent))
+        self.canvas.show()
+        self.pan = QgsMapToolPan(self.canvas)
+        self.canvas.setMapTool(self.pan)
+        self.app.processEvents()
+        self.viewport = self.canvas.viewport()
+        self.dialog = None
+
+    def tearDown(self):
+        if self.dialog is not None:
+            self.dialog.reject()
+            self.dialog.deleteLater()
+        self.canvas.stopRendering()
+        self.canvas.setLayers([])
+        self.canvas.close()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        sip.delete(self.canvas)
+        sip.delete(self.raster_layer)
+        self.assertEqual(set(QgsProject.instance().mapLayers()), self.project_layers)
+
+    def open_editor(self):
+        self.dialog = CropEditorDialog(self.grid, 'P₀', canvas=self.canvas, native_crs=self.native_crs)
+        self.dialog.setAttribute(Qt.WA_DontShowOnScreen, True)
+        self.dialog.show()
+        self.app.processEvents()
+        return self.dialog
+
+    def canvas_cell(self, row, column):
+        x, y = gdal.ApplyGeoTransform(self.grid.transform, column + .5, row + .5)
+        return self.native_to_canvas.transform(QgsPointXY(x, y))
+
+    def pixel(self, row, column):
+        pixel = self.canvas.mapSettings().mapToPixel().transform(self.canvas_cell(row, column))
+        result = QPoint(round(pixel.x()), round(pixel.y()))
+        self.assertTrue(self.viewport.rect().contains(result))
+        return result
+
+    def click_cell(self, row, column, modifiers=Qt.NoModifier):
+        QTest.mouseClick(self.viewport, Qt.LeftButton, modifiers, pos=self.pixel(row, column))
+
+    def drag(self, start, end):
+        # Extend beyond the centres to include edges of the rotated projected grid.
+        padding = QPoint(10, 10)
+        first, last = self.pixel(*start) - padding, self.pixel(*end) + padding
+        QTest.mousePress(self.viewport, Qt.LeftButton, pos=first)
+        # Send the real move event with the left button held even on offscreen Qt.
+        QCoreApplication.sendEvent(self.viewport, QMouseEvent(
+            QEvent.MouseMove, QPointF(last), Qt.NoButton, Qt.LeftButton, Qt.NoModifier))
+        QTest.mouseRelease(self.viewport, Qt.LeftButton, pos=last)
+
+    def assert_selection(self, expected):
+        mask = np.zeros_like(self.grid.valid)
+        for row, column in expected:
+            mask[row, column] = True
+        np.testing.assert_array_equal(self.dialog.selection_mask, mask)
+        selected = self.dialog.view.selectionModel().selectedIndexes()
+        self.assertEqual({(index.row(), index.column()) for index in selected}, set(expected))
+
+    def test_map_click_ctrl_drag_and_table_share_the_selection_in_another_crs(self):
+        dialog = self.open_editor()
+        self.assertEqual(dialog.windowModality(), Qt.NonModal)
+        tool = self.canvas.mapTool()
+        self.assertIsNot(tool, self.pan)
+        self.click_cell(0, 0)
+        self.assert_selection({(0, 0)})
+        self.click_cell(2, 3, Qt.ControlModifier)
+        self.assert_selection({(0, 0), (2, 3)})
+        self.click_cell(0, 0, Qt.ControlModifier)
+        self.assert_selection({(2, 3)})
+        self.click_cell(1, 1)
+        self.click_cell(-1, 1)
+        self.assert_selection({(2, 3)})
+
+        self.drag((0, 0), (2, 2))
+        self.assert_selection({(row, column) for row in range(3) for column in range(3)
+                               if (row, column) != (1, 1)})
+        index = dialog.model.index(0, 3)
+        QTest.mouseClick(dialog.view.viewport(), Qt.LeftButton, pos=dialog.view.visualRect(index).center())
+        self.assert_selection({(0, 3)})
+        highlight = tool._selection_band.asGeometry()
+        self.assertTrue(highlight.contains(QgsGeometry.fromPointXY(self.canvas_cell(0, 3))))
+        self.assertFalse(highlight.contains(QgsGeometry.fromPointXY(self.canvas_cell(0, 0))))
+        dialog.map_pick.click()
+        self.assertIs(self.canvas.mapTool(), self.pan)
+        dialog.map_pick.click()
+        self.assertIsNot(self.canvas.mapTool(), self.pan)
+        self.assert_selection({(0, 3)})
+
+    def test_bulk_values_update_selected_table_cells_without_writing_the_raster(self):
+        dialog = self.open_editor()
+        self.click_cell(0, 0)
+        self.click_cell(2, 3, Qt.ControlModifier)
+        prompt = 'caumax_consulta.crop_editor_dialog.QInputDialog.getText'
+        with patch(prompt, return_value=('32,5', True)) as input_value:
+            QTest.mouseClick(self.viewport, Qt.RightButton, pos=self.pixel(2, 3))
+        input_value.assert_called_once()
+        self.assertEqual(dialog.model.edits, {(0, 0): 32.5, (2, 3): 32.5})
+        self.assertEqual(dialog.model.index(0, 0).data(), '32,5')
+        self.assertEqual(dialog.model.index(1, 1).data(), '—')
+        self.assertIn('2', dialog.status.text())
+
+        with patch(prompt, return_value=('-7', True)):
+            QTest.mouseClick(self.viewport, Qt.RightButton, pos=self.pixel(2, 3))
+        self.assertEqual(dialog.model.edits, {(0, 0): 32.5, (2, 3): 32.5})
+        self.assertEqual(dialog.model.invalid_edits, {})
+        with patch(prompt, return_value=('41', True)) as input_value:
+            QTest.mouseDClick(self.viewport, Qt.LeftButton, pos=self.pixel(0, 2))
+        input_value.assert_called_once()
+        self.assert_selection({(0, 2)})
+        self.assertEqual(dialog.model.edits, {(0, 0): 32.5, (0, 2): 41., (2, 3): 32.5})
+        self.assertEqual(self.grid.path.read_bytes(), self.crop_bytes)
+        dialog.reject()
+        self.assertIs(self.canvas.mapTool(), self.pan)
+        self.assertEqual(self.grid.path.read_bytes(), self.crop_bytes)
+
+    def test_closing_does_not_replace_a_tool_selected_after_the_editor_opened(self):
+        dialog = self.open_editor()
+        self.click_cell(2, 3)
+        replacement = QgsMapToolPan(self.canvas)
+        self.canvas.setMapTool(replacement)
+        dialog.reject()
+        self.assertIs(self.canvas.mapTool(), replacement)
+
+    def test_two_editors_restore_the_real_qgis_tool_if_the_first_closes(self):
+        first = self.open_editor()
+        second = CropEditorDialog(self.grid, 'Pd-T', canvas=self.canvas, native_crs=self.native_crs)
+        second.setAttribute(Qt.WA_DontShowOnScreen, True)
+        second.show()
+        first.reject()
+        self.assertIs(self.canvas.mapTool(), second._map_tool)
+        second.reject()
+        second.deleteLater()
+        self.assertIs(self.canvas.mapTool(), self.pan)
+
+
+if __name__ == '__main__':
+    unittest.main()

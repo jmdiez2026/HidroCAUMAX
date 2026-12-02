@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.46 (02/12/2026)
+
+- El editor de recortes de P₀ y Pd-T enlaza mapa y tabla en IC-5.2 y SNCZI. La selección admite clic, Ctrl+clic para añadir o quitar y arrastre rectangular.
+- Un clic derecho sobre una celda válida seleccionada edita la selección. El doble clic edita una sola celda. Se excluyen las celdas NoData.
+- «Guardar copia y recalcular» guarda un GeoTIFF independiente y actualiza las estadísticas de la cuenca. «Cancelar» conserva el último estado guardado.
+
 # HidroCAUMAX 1.0.45 (02/12/2026)
 
 - SNCZI incorpora la misma tabla de morfología con J y J10-85 y el perfil longitudinal interactivo de altitud y pendiente.

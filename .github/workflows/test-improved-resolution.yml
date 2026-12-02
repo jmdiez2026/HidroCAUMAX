@@ -96,6 +96,6 @@ jobs:
         run: |
           export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg-runtime"
           export PYTHONPATH="$GITHUB_WORKSPACE/src:$GITHUB_WORKSPACE/tests"
-          for pattern in 'test_basin_hydrology_widget.py' 'test_crop_edit_dialog.py' 'test_session_store.py' 'test_rational_layers_bridge.py' 'test_rational_export.py' 'test_rational_basin_dialog.py'; do
+          for pattern in 'test_basin_hydrology_widget.py' 'test_crop_edit_dialog.py' 'test_crop_map_editor.py' 'test_session_store.py' 'test_rational_layers_bridge.py' 'test_rational_export.py' 'test_rational_basin_dialog.py'; do
             timeout --signal=TERM --kill-after=5s 90s /usr/bin/python3 -m unittest discover -s tests -p "$pattern" -v
           done
