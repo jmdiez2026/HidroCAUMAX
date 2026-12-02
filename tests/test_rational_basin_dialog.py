@@ -297,7 +297,7 @@ class RationalBasinDialogTests(unittest.TestCase):
         profile.rows = np.column_stack((stations, stations * 1000, np.zeros(len(stations))))
         heights = 857.8 + 503.8 * (stations / stations[-1]) ** 1.5
         profile._set_heights(heights)
-        for width in (320, 420, 710):
+        for width in (320, 420, 710, 320):
             with self.subTest(width=width):
                 profile.slope_check.setChecked(False)
                 profile.central_check.setChecked(False)

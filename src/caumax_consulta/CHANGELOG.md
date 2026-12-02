@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.50 (02/12/2026)
+
+- Ajusta la fila de controles del perfil en ventanas estrechas de Linux y unifica las referencias de versión del complemento.
+- Incluye la edición de rásteres por operaciones, el icono de celda y lápiz y la fila compacta de exportación XLS en IC-5.2 y SNZI.
+
 # HidroCAUMAX 1.0.49 (02/12/2026)
 
 - Exportar XLS comparte fila con las casillas de la curva hipsométrica y del perfil longitudinal en IC-5.2 y SNZI.

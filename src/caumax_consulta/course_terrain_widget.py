@@ -378,16 +378,19 @@ class CourseTerrainWidget(QWidget):
 
     def _refresh_summary(self, slope):
         font = QFont(self.header.font())
-        if self.plot.width() < 320:
+        if self.plot.width() <= 320:
             font.setPixelSize(max(9, QFontInfo(font).pixelSize() - 2))
         button = self.export.button
         button.setFont(font)
+        controls = self.header.layout()
         for check in (self.central_check, self.slope_check):
             check.setFont(font)
             style = check.style()
             check.setFixedWidth(check.fontMetrics().horizontalAdvance(check.text()) +
                                style.pixelMetric(QStyle.PM_IndicatorWidth, None, check) +
                                style.pixelMetric(QStyle.PM_CheckBoxLabelSpacing, None, check) + 6)
+        controls.invalidate()
+        controls.activate()
         if not len(self.heights):
             self.summary.clear()
             self.summary.setToolTip('')
@@ -410,7 +413,6 @@ class CourseTerrainWidget(QWidget):
         full = [f'{label} · {value} {unit}' for label, value in zip(labels, values)]
         self.summary.setToolTip('\n'.join(full))
         margins = self.plot.layout().contentsMargins()
-        controls = self.header.layout()
         width = (self.plot.width() - margins.left() - margins.right()
                  - controls.spacing() * (controls.count() - 1) - button.sizeHint().width()
                  - self.central_check.width() - self.slope_check.width())
