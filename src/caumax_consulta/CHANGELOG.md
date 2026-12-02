@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.55 (02/12/2026)
+
+- Añade al reproductor de Flujo D8 un deslizador de 0,01× a 4×, pasos de fotograma, salto a los extremos, zoom y encuadre de la cuenca en IC-5.2 y SNZI.
+- Colorea las trayectorias según el aporte que ya ha llegado desde aguas arriba. El color tiene en cuenta todas las celdas que aportan y respeta el filtro por cota, con independencia de la densidad visible. El botón Descargar vídeo guarda el AVI con los ajustes elegidos.
+
 # HidroCAUMAX 1.0.54 (02/12/2026)
 
 - Flujo D8 dedica más tiempo a la escorrentía en vertientes y le da un ritmo visual más rápido en el cauce. El mapa 2D usa rastros de partida y mantiene la selección por cota hipsométrica.

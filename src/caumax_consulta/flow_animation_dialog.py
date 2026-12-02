@@ -11,9 +11,10 @@ from qgis.PyQt.QtCore import QElapsedTimer, QPointF, QSignalBlocker, QTimer, Qt
 from qgis.PyQt.QtGui import QColor, QImage, QPainter, QPainterPath, QPen
 from qgis.PyQt.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel,
-    QMessageBox, QProgressDialog, QPushButton, QSlider, QSpinBox, QToolButton, QVBoxLayout, QWidget,
+    QMessageBox, QProgressDialog, QPushButton, QSlider, QSpinBox, QStyle, QToolButton,
+    QVBoxLayout, QWidget,
 )
-from qgis.core import QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsCsException
+from qgis.core import QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsCsException, QgsRectangle
 from qgis.gui import QgsMapCanvasItem
 
 from .flow_animation_video import MAX_VIDEO_FRAMES, FlowVideoExport
@@ -22,6 +23,11 @@ from .native_decimal import format_decimal
 
 _PLAYBACK_MS = 30000
 _PROGRESS_STEPS = 1000
+_SPEED_STEPS = 1000
+_NORMAL_SPEED_STEP = 768
+_MIN_SPEED = .01
+_MAX_SPEED = 4.
+_ZOOM_FACTOR = 1.35
 _VIDEO_FPS = 24
 _ARROW_WIDTHS = (1.5, 2., 2.5, 3.)
 _ARROW_LENGTHS = (8., 10., 12., 14.)
@@ -41,6 +47,7 @@ class _AnimationSettings:
     start_slow: float = 1.8
     opacity: float = 1.
     outline: bool = True
+    concentration: bool = True
 
     def routed_progress(self, progress):
         return progress / (1. + (self.start_slow - 1.) * (1. - progress))
@@ -247,15 +254,26 @@ class FlowAnimationDialog(QDialog):
         canvas.destroyed.connect(self.dispose)
 
         self.play_button = QPushButton('Reproducir', self)
+        self.play_button.setIcon(self.style().standardIcon(QStyle.SP_MediaPlay))
         self.play_button.clicked.connect(self._toggle_playback)
-        restart = QPushButton('Reiniciar', self)
-        restart.clicked.connect(self._restart)
-        self.speed_combo = QComboBox(self)
-        self.speed_combo.setAccessibleName('Velocidad de reproducción')
-        for rate in (.05, .1, .2, .35, .5, .75, 1., 1.5, 2., 3., 4.):
-            self.speed_combo.addItem(f'{format_decimal(rate, "g")}×', rate)
-        self.speed_combo.setCurrentIndex(self.speed_combo.findData(1.))
-        self.speed_combo.currentIndexChanged.connect(self._set_duration)
+        self.start_button = self._icon_button('Ir al inicio', QStyle.SP_MediaSkipBackward,
+                                              lambda: self._go_to(0.))
+        self.back_frame_button = self._icon_button('Retroceder un fotograma', QStyle.SP_MediaSeekBackward,
+                                                   lambda: self._step_frame(-1), repeat=True)
+        self.forward_frame_button = self._icon_button('Avanzar un fotograma', QStyle.SP_MediaSeekForward,
+                                                      lambda: self._step_frame(1), repeat=True)
+        self.end_button = self._icon_button('Ir al final', QStyle.SP_MediaSkipForward,
+                                            lambda: self._go_to(1.))
+        self.speed_slider = QSlider(Qt.Horizontal, self)
+        self.speed_slider.setRange(0, _SPEED_STEPS)
+        self.speed_slider.setValue(_NORMAL_SPEED_STEP)
+        self.speed_slider.setSingleStep(5)
+        self.speed_slider.setPageStep(50)
+        self.speed_slider.setAccessibleName('Velocidad de reproducción')
+        self.speed_value_label = QLabel('1×', self)
+        self.speed_value_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.speed_value_label.setMinimumWidth(self.speed_value_label.fontMetrics().horizontalAdvance('0,000×') + 4)
+        self.speed_slider.valueChanged.connect(self._set_duration)
         self.palette_combo = QComboBox(self)
         self.palette_combo.setAccessibleName('Rampa de aportes relativos')
         for label, colors in _RAMPS:
@@ -273,7 +291,13 @@ class FlowAnimationDialog(QDialog):
         self.settings_button.toggled.connect(self._set_settings_visible)
         self.settings_panel = self._make_settings_panel()
         self.settings_panel.hide()
-        self.video_button = QPushButton('Guardar vídeo', self)
+        self.zoom_out_button = self._zoom_button('−', 'Alejar vista', lambda: self._zoom_view(False))
+        self.zoom_in_button = self._zoom_button('+', 'Acercar vista', lambda: self._zoom_view(True))
+        self.reset_view_button = QPushButton('Encuadrar', self)
+        self.reset_view_button.setToolTip('Encuadrar la cuenca en el mapa o restaurar la perspectiva en relieve.')
+        self.reset_view_button.clicked.connect(self._reset_view)
+        self.video_button = QPushButton('Descargar vídeo', self)
+        self.video_button.setIcon(self.style().standardIcon(QStyle.SP_DialogSaveButton))
         self.video_button.clicked.connect(self._save_video)
         close = QPushButton('Cerrar', self)
         close.clicked.connect(self.reject)
@@ -288,9 +312,11 @@ class FlowAnimationDialog(QDialog):
         self.progress_slider.valueChanged.connect(self._seek)
         self.progress_slider.sliderPressed.connect(self._begin_seek)
         self.progress_slider.sliderReleased.connect(self._end_seek)
-        self.progress_label = QLabel('0 %', self)
-        self.progress_label.setMinimumWidth(self.progress_label.fontMetrics().horizontalAdvance('100 %') + 4)
+        self.progress_label = QLabel(self)
+        size = f'100 % · {self._frame_intervals()}/{self._frame_intervals()}'
+        self.progress_label.setMinimumWidth(self.progress_label.fontMetrics().horizontalAdvance(size) + 4)
         self.progress_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.progress_label.setToolTip('Posición en la animación y número de fotograma en la secuencia base.')
 
         layout = QVBoxLayout(self)
         if max_elevation_m is not None:
@@ -304,22 +330,56 @@ class FlowAnimationDialog(QDialog):
         mode.addWidget(self.palette_combo)
         layout.addLayout(mode)
         layout.addWidget(self.settings_panel)
+        view = QHBoxLayout()
+        view.addWidget(self.zoom_out_button)
+        view.addWidget(self.zoom_in_button)
+        view.addWidget(self.reset_view_button)
+        view.addStretch()
+        layout.addLayout(view)
+        speed = QHBoxLayout()
+        speed.addWidget(QLabel('Velocidad', self))
+        speed.addWidget(QLabel('0,01×', self))
+        speed.addWidget(self.speed_slider, 1)
+        speed.addWidget(QLabel('4×', self))
+        speed.addWidget(self.speed_value_label)
+        layout.addLayout(speed)
         self._set_palette()
         self._settings_changed()
         self._set_duration()
+        self._render_progress(0.)
         progress = QHBoxLayout()
         progress.addWidget(self.progress_slider, 1)
         progress.addWidget(self.progress_label)
         layout.addLayout(progress)
         controls = QHBoxLayout()
-        controls.addWidget(self.play_button)
-        controls.addWidget(restart)
-        controls.addWidget(self.speed_combo)
+        for control in (self.start_button, self.back_frame_button, self.play_button,
+                        self.forward_frame_button, self.end_button):
+            controls.addWidget(control)
         controls.addStretch()
         controls.addWidget(self.video_button)
         controls.addWidget(close)
         layout.addLayout(controls)
         layout.addWidget(self.video_status)
+
+    def _icon_button(self, label, icon, slot, *, repeat=False):
+        button = QToolButton(self)
+        button.setIcon(self.style().standardIcon(icon))
+        button.setAccessibleName(label)
+        button.setToolTip(label)
+        if repeat:
+            button.setAutoRepeat(True)
+            button.setAutoRepeatDelay(350)
+            button.setAutoRepeatInterval(80)
+        button.clicked.connect(slot)
+        return button
+
+    def _zoom_button(self, text, label, slot):
+        button = QToolButton(self)
+        button.setText(text)
+        button.setAccessibleName(label)
+        button.setToolTip(label)
+        button.clicked.connect(slot)
+        return button
 
     def _make_settings_panel(self):
         panel = QWidget(self)
@@ -336,6 +396,14 @@ class FlowAnimationDialog(QDialog):
         mode.addStretch()
         mode.addWidget(self.reset_settings_button)
         layout.addLayout(mode)
+        self.color_by_concentration_check = QCheckBox('Intensificar el color por concentración', panel)
+        self.color_by_concentration_check.setChecked(True)
+        self.color_by_concentration_check.setToolTip(
+            'Colorea el aporte acumulado que ha llegado desde aguas arriba. '
+            'Usa las celdas que aportan, aunque se dibuje una selección de partículas.'
+        )
+        self.color_by_concentration_check.toggled.connect(self._settings_changed)
+        layout.addWidget(self.color_by_concentration_check)
 
         self.manual_controls = QWidget(panel)
         form = QFormLayout(self.manual_controls)
@@ -398,29 +466,35 @@ class FlowAnimationDialog(QDialog):
         with QSignalBlocker(self.arrow_style_combo), QSignalBlocker(self.outline_check):
             self.arrow_style_combo.setCurrentIndex(0)
             self.outline_check.setChecked(True)
-        with QSignalBlocker(self.auto_settings_check):
+        with QSignalBlocker(self.auto_settings_check), QSignalBlocker(self.color_by_concentration_check):
             self.auto_settings_check.setChecked(True)
+            self.color_by_concentration_check.setChecked(True)
         self.palette_combo.setCurrentIndex(0)
-        self.speed_combo.setCurrentIndex(self.speed_combo.findData(1.))
+        self.set_playback_rate(1.)
         self._settings_changed()
 
     def _settings_changed(self, *_):
         automatic = self.auto_settings_check.isChecked()
+        concentration = self.color_by_concentration_check.isChecked()
         self.manual_controls.setEnabled(not automatic)
         if automatic:
             scale = .8 if self._data.cell_count > 2000 else 1.
-            settings = _AnimationSettings(size=scale, width=scale)
+            settings = _AnimationSettings(size=scale, width=scale, concentration=concentration)
         else:
             settings = _AnimationSettings(
                 self.density_spin.value() / 100., self.arrow_size_spin.value() / 100.,
                 self.arrow_width_spin.value() / 100., self.arrow_style_combo.currentData(),
                 self.start_slow_spin.value(), self.opacity_spin.value() / 100., self.outline_check.isChecked(),
+                concentration,
             )
-        previous_density = self._settings.density
+        previous = self._settings
         self._settings = settings
         self._apply_appearance()
+        if concentration != previous.concentration:
+            self._set_palette()
         if self._overlay is not None:
-            if settings.density != previous_density and self._progress > 0:
+            if (not concentration and self._progress > 0
+                    and (settings.density != previous.density or previous.concentration)):
                 self._set_unit_weight(self._data.frame_with_direction(0., density=settings.density)[2])
             self._render_progress(self._progress)
 
@@ -433,9 +507,27 @@ class FlowAnimationDialog(QDialog):
                 view.set_arrow_style(settings.size, settings.width, settings.style)
                 view.set_symbol_visibility(settings.opacity, settings.outline)
 
+    def playback_rate(self):
+        position = self.speed_slider.value()
+        if position <= _NORMAL_SPEED_STEP:
+            return _MIN_SPEED ** (1. - position / _NORMAL_SPEED_STEP)
+        return _MAX_SPEED ** ((position - _NORMAL_SPEED_STEP) / (_SPEED_STEPS - _NORMAL_SPEED_STEP))
+
+    def set_playback_rate(self, rate):
+        rate = max(_MIN_SPEED, min(_MAX_SPEED, float(rate)))
+        if rate <= 1.:
+            position = _NORMAL_SPEED_STEP * (1. - math.log(rate) / math.log(_MIN_SPEED))
+        else:
+            position = _NORMAL_SPEED_STEP + (_SPEED_STEPS - _NORMAL_SPEED_STEP) * math.log(rate, _MAX_SPEED)
+        self.speed_slider.setValue(round(position))
+
     def _set_duration(self, *_):
-        seconds = _PLAYBACK_MS / (1000 * self.speed_combo.currentData())
-        self.speed_combo.setToolTip(f'Duración aproximada a esta velocidad · {round(seconds)} s')
+        rate = self.playback_rate()
+        multiplier = format_decimal(rate, '.3f' if rate < .1 else '.2f').rstrip('0').rstrip(',')
+        self.speed_value_label.setText(f'{multiplier}×')
+        minutes, seconds = divmod(round(_PLAYBACK_MS / (1000 * rate)), 60)
+        duration = f'{minutes} min {seconds} s' if minutes else f'{seconds} s'
+        self.speed_slider.setToolTip(f'Duración aproximada a esta velocidad · {duration}')
         if self._timer.isActive():
             self._elapsed.restart()
 
@@ -458,23 +550,35 @@ class FlowAnimationDialog(QDialog):
         self._progress = progress
         with QSignalBlocker(self.progress_slider):
             self.progress_slider.setValue(round(progress * _PROGRESS_STEPS))
-        self.progress_label.setText(f'{round(progress * 100)} %')
+        intervals = self._frame_intervals()
+        self.progress_label.setText(f'{round(progress * 100)} % · {round(progress * intervals)}/{intervals}')
         if self._overlay is not None:
             settings = self._settings if settings is None else settings
             x, y, weights, dx, dy = self._data.frame_with_direction(
-                settings.routed_progress(progress), density=settings.density,
+                settings.routed_progress(progress), density=settings.density, concentration=settings.concentration,
             )
-            if progress == 0:
-                self._set_unit_weight(weights)
-            if self.relief_check.isChecked() and self._relief is not None:
-                self._relief.set_frame(x, y, weights, dx=dx, dy=dy, unit_weight=self._unit_weight)
+            if settings.concentration:
+                # The shared map and relief ramps use thresholds 2, 4 and 8.
+                weights = np.exp2(4. * weights)
+                unit_weight = 1.
             else:
-                self._overlay.set_frame(x, y, weights, dx, dy, self._unit_weight)
+                if progress == 0:
+                    self._set_unit_weight(weights)
+                unit_weight = self._unit_weight
+            if self.relief_check.isChecked() and self._relief is not None:
+                self._relief.set_frame(x, y, weights, dx=dx, dy=dy, unit_weight=unit_weight)
+            else:
+                self._overlay.set_frame(x, y, weights, dx, dy, unit_weight)
 
     def _set_palette(self):
         colors = self.palette_combo.currentData()
         swatches = ''.join(f'<span style="color: {color}">■</span>' for color in colors)
-        self.palette_legend.setText(f'Aporte relativo  {swatches}')
+        if self._settings.concentration:
+            label, tip = 'Concentración', 'De menor a mayor aporte acumulado al llegar el flujo.'
+        else:
+            label, tip = 'Aporte relativo', 'De menor a mayor aporte representado por la partícula.'
+        self.palette_legend.setText(f'{label}  {swatches}')
+        self.palette_legend.setToolTip(tip)
         if self._overlay is not None:
             self._overlay.set_palette(colors)
         if self._relief is not None:
@@ -506,6 +610,36 @@ class FlowAnimationDialog(QDialog):
         else:
             self.adjustSize()
 
+    def _zoom_view(self, closer):
+        if self.relief_check.isChecked() and self._relief is not None:
+            (self._relief.zoom_in if closer else self._relief.zoom_out)()
+            return
+        self._canvas.zoomByFactor(1. / _ZOOM_FACTOR if closer else _ZOOM_FACTOR)
+
+    def _reset_view(self):
+        if self.relief_check.isChecked() and self._relief is not None:
+            self._relief.reset_view()
+            return
+        bounds = getattr(self._data, 'map_extent', None)
+        if bounds is None:
+            east, north, _ = self._data.terrain
+            bounds = float(east.min()), float(north.min()), float(east.max()), float(north.max())
+        extent = QgsRectangle(*bounds)
+        if extent.isEmpty():
+            extent.grow(1.)
+        extent.scale(1.15)
+        settings = self._canvas.mapSettings()
+        destination = settings.destinationCrs()
+        if destination.isValid() and destination != self._source_crs:
+            try:
+                transform = QgsCoordinateTransform(self._source_crs, destination, settings.transformContext())
+                extent = transform.transformBoundingBox(extent)
+            except QgsCsException:
+                QMessageBox.warning(self, 'Flujo D8', 'No se pudo encuadrar la cuenca en el sistema de coordenadas del mapa.')
+                return
+        self._canvas.setExtent(extent)
+        self._canvas.refresh()
+
     def _set_playing(self, playing):
         if playing:
             self._elapsed.start()
@@ -513,6 +647,23 @@ class FlowAnimationDialog(QDialog):
         else:
             self._timer.stop()
         self.play_button.setText('Pausar' if playing else 'Reproducir')
+        icon = QStyle.SP_MediaPause if playing else QStyle.SP_MediaPlay
+        self.play_button.setIcon(self.style().standardIcon(icon))
+
+    @staticmethod
+    def _frame_intervals():
+        return max(1, round(_PLAYBACK_MS * _VIDEO_FPS / 1000))
+
+    def _go_to(self, progress):
+        self._resume_after_seek = False
+        self._set_playing(False)
+        self._render_progress(progress)
+
+    def _step_frame(self, direction):
+        intervals = self._frame_intervals()
+        position = self._progress * intervals
+        next_frame = math.ceil(position - 1e-8) - 1 if direction < 0 else math.floor(position + 1e-8) + 1
+        self._go_to(max(0, min(intervals, next_frame)) / intervals)
 
     def _restart(self):
         self._render_progress(0.)
@@ -528,7 +679,7 @@ class FlowAnimationDialog(QDialog):
 
     def _advance(self):
         elapsed = self._elapsed.restart()
-        progress = min(1., self._progress + elapsed * self.speed_combo.currentData() / _PLAYBACK_MS)
+        progress = min(1., self._progress + elapsed * self.playback_rate() / _PLAYBACK_MS)
         self._render_progress(progress)
         if progress >= 1.:
             self._set_playing(False)
@@ -568,7 +719,7 @@ class FlowAnimationDialog(QDialog):
 
         view = self._relief if self.relief_check.isChecked() else self._canvas.viewport()
         settings = self._settings
-        duration_seconds = _PLAYBACK_MS / (1000 * self.speed_combo.currentData())
+        duration_seconds = _PLAYBACK_MS / (1000 * self.playback_rate())
         fps = max(1, min(_VIDEO_FPS, math.floor(MAX_VIDEO_FRAMES / duration_seconds)))
         frames = max(2, round(fps * duration_seconds))
         original_size = view.grab().size()

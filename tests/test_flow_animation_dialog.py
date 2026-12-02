@@ -20,6 +20,7 @@ from qgis.core import (
 )
 from qgis.gui import QgsMapCanvas
 
+from caumax_consulta import flow_animation_dialog as animation_module
 from caumax_consulta.flow_animation_dialog import FlowAnimationDialog
 
 
@@ -36,12 +37,13 @@ class _Animation:
     def crs_wkt(self):
         return QgsCoordinateReferenceSystem('EPSG:25830').toWkt()
 
-    def frame_with_direction(self, progress, *, density=None):
+    def frame_with_direction(self, progress, *, density=None, concentration=False):
         if progress >= 1.:
             return (np.empty(0),) * 5
         x = np.array([500010. + 90. * progress, 500020. + 80. * progress])
         y = np.array([4700060. + 40. * progress, 4700070. + 30. * progress])
-        return x, y, np.array([1., 1.]), np.array([90., 80.]), np.array([40., 30.])
+        weights = np.array([.05, 1.]) if concentration else np.ones(2)
+        return x, y, weights, np.array([90., 80.]), np.array([40., 30.])
 
 
 class _DenseAnimation(_Animation):
@@ -50,7 +52,7 @@ class _DenseAnimation(_Animation):
     ))
     cell_count = len(origins[0])
 
-    def frame_with_direction(self, progress, *, density=None):
+    def frame_with_direction(self, progress, *, density=None, concentration=False):
         if progress >= 1.:
             return (np.empty(0),) * 5
         x, y = self.origins
@@ -58,7 +60,8 @@ class _DenseAnimation(_Animation):
             indexes = np.linspace(0, len(x) - 1, num=round(len(x) * density), dtype=int)
             x, y = x[indexes], y[indexes]
         dx, dy = self.outlet_x - x, self.outlet_y - y
-        return x + dx * progress, y + dy * progress, np.ones_like(x), dx, dy
+        weights = np.linspace(.05, 1., len(x)) if concentration else np.ones_like(x)
+        return x + dx * progress, y + dy * progress, weights, dx, dy
 
 
 class FlowAnimationDialogTests(unittest.TestCase):
@@ -92,6 +95,7 @@ class FlowAnimationDialogTests(unittest.TestCase):
     def _use_linear_motion(dialog):
         dialog.auto_settings_check.setChecked(False)
         dialog.start_slow_spin.setValue(1.)
+        dialog.color_by_concentration_check.setChecked(False)
 
     def test_autoplay_moves_particles_on_the_canvas_and_pause_allows_seek(self):
         original_layers = set(QgsProject.instance().mapLayers())
@@ -113,7 +117,7 @@ class FlowAnimationDialogTests(unittest.TestCase):
         QTest.qWait(90)
         self.assertEqual(dialog.progress_slider.value(), position)
         dialog.progress_slider.setValue(500)
-        self.assertEqual(dialog.progress_label.text(), '50 %')
+        self.assertTrue(dialog.progress_label.text().startswith('50 %'))
         self.assertAlmostEqual(overlay._groups[0][0][0], 500055.)
         point = self.canvas.mapSettings().mapToPixel().transform(*overlay._groups[0][0])
         image = self.canvas.viewport().grab().toImage()
@@ -186,6 +190,122 @@ class FlowAnimationDialogTests(unittest.TestCase):
         self.assertFalse(dialog._relief.isVisible())
         self.assertAlmostEqual(dialog._overlay._groups[0][0][0], 500077.5)
 
+    def test_logarithmic_speed_slider_has_continuous_positions_and_full_range(self):
+        dialog = self._paused_dialog(_Animation())
+        slider = dialog.speed_slider
+        self.assertEqual(dialog.playback_rate(), 1.)
+        slider.setValue(slider.minimum())
+        self.assertAlmostEqual(dialog.playback_rate(), .01, places=7)
+        slider.setValue((slider.minimum() + slider.maximum()) // 2)
+        self.assertAlmostEqual(dialog.playback_rate(), .2, delta=.005)
+        slider.setValue(slider.maximum())
+        self.assertAlmostEqual(dialog.playback_rate(), 4., places=7)
+        dialog.set_playback_rate(.23)
+        first_tick = slider.value()
+        self.assertAlmostEqual(dialog.playback_rate(), .23, delta=.005)
+        dialog.set_playback_rate(.24)
+        self.assertGreater(slider.value(), first_tick)
+        self.assertAlmostEqual(dialog.playback_rate(), .24, delta=.005)
+
+    def test_transport_pauses_and_steps_independently_of_playback_speed(self):
+        dialog = self._paused_dialog(_Animation())
+        slider = dialog.progress_slider
+        last_tick = slider.maximum()
+        last_frame = round(24 * animation_module._PLAYBACK_MS / 1000)
+        frame_ticks = last_tick / last_frame
+        dialog.set_playback_rate(.01)
+        slider.setValue(400)
+        dialog.play_button.click()
+        dialog.start_button.click()
+        self.assertEqual(slider.value(), 0)
+        self.assertFalse(dialog._timer.isActive())
+        dialog.back_frame_button.click()
+        self.assertEqual(slider.value(), 0)
+
+        dialog.play_button.click()
+        for _ in range(6):
+            dialog.forward_frame_button.click()
+        self.assertEqual(slider.value(), round(6 * frame_ticks))
+        self.assertIn(f'6/{last_frame}', dialog.progress_label.text())
+        self.assertFalse(dialog._timer.isActive())
+        dialog.set_playback_rate(4.)
+        dialog.back_frame_button.click()
+        self.assertEqual(slider.value(), round(5 * frame_ticks))
+
+        dialog.play_button.click()
+        dialog.end_button.click()
+        self.assertEqual(slider.value(), last_tick)
+        self.assertFalse(dialog._timer.isActive())
+        dialog.forward_frame_button.click()
+        self.assertEqual(slider.value(), last_tick)
+        dialog.back_frame_button.click()
+        self.assertEqual(slider.value(), round(last_tick - frame_ticks))
+        dialog.end_button.click()
+        dialog.play_button.click()
+        self.assertEqual(slider.value(), 0)
+        self.assertTrue(dialog._timer.isActive())
+
+    def test_zoom_controls_center_the_map_and_frame_the_basin_in_the_canvas_crs(self):
+        data = _Animation()
+        data.map_extent = (499950., 4699950., 500250., 4700250.)
+        dialog = self._paused_dialog(data)
+        original = self.canvas.extent()
+        dialog.zoom_in_button.click()
+        self.app.processEvents()
+        zoomed = self.canvas.extent()
+        self.assertLess(zoomed.width(), original.width())
+        self.assertAlmostEqual(zoomed.center().x(), original.center().x(), places=5)
+        self.assertAlmostEqual(zoomed.center().y(), original.center().y(), places=5)
+        dialog.zoom_out_button.click()
+        self.app.processEvents()
+        self.assertGreater(self.canvas.extent().width(), zoomed.width())
+
+        source = self.canvas.mapSettings().destinationCrs()
+        destination = QgsCoordinateReferenceSystem('EPSG:3857')
+        transform = QgsCoordinateTransform(source, destination, QgsProject.instance())
+        expected = transform.transformBoundingBox(QgsRectangle(*data.map_extent))
+        self.canvas.setDestinationCrs(destination)
+        self.canvas.setExtent(QgsRectangle(-10000., -10000., 10000., 10000.))
+        dialog.reset_view_button.click()
+        self.app.processEvents()
+        fitted = self.canvas.extent()
+        self.assertTrue(fitted.contains(expected))
+        self.assertLess(fitted.width(), 2 * expected.width())
+
+    def test_relief_zoom_controls_restore_camera_without_changing_map_extent(self):
+        dialog = self._paused_dialog(_DenseAnimation())
+        dialog.relief_check.setChecked(True)
+        dialog.progress_slider.setValue(250)
+        initial = self._visible_frame(dialog)
+        extent = self.canvas.extent()
+        dialog.zoom_in_button.click()
+        zoomed = self._visible_frame(dialog)
+        self.assertNotEqual(zoomed, initial)
+        dialog.zoom_out_button.click()
+        self.assertNotEqual(self._visible_frame(dialog), zoomed)
+        dialog.reset_view_button.click()
+        self.assertEqual(self._visible_frame(dialog), initial)
+        self.assertEqual(self.canvas.extent(), extent)
+
+    def test_color_by_concentration_repaints_each_view_at_the_same_position(self):
+        data = _DenseAnimation()
+        with patch.object(data, 'frame_with_direction', wraps=data.frame_with_direction) as sample:
+            dialog = self._paused_dialog(data)
+            self.assertTrue(dialog.color_by_concentration_check.isChecked())
+            dialog.progress_slider.setValue(250)
+            for relief in (False, True):
+                with self.subTest(relief=relief):
+                    dialog.relief_check.setChecked(relief)
+                    dialog.color_by_concentration_check.setChecked(True)
+                    colored = self._visible_frame(dialog)
+                    position = sample.call_args.args[0]
+                    self.assertTrue(sample.call_args.kwargs['concentration'])
+                    dialog.color_by_concentration_check.setChecked(False)
+                    self.assertNotEqual(self._visible_frame(dialog), colored)
+                    self.assertFalse(sample.call_args.kwargs.get('concentration', False))
+                    self.assertEqual(sample.call_args.args[0], position)
+                    self.assertEqual(dialog.progress_slider.value(), 250)
+
     def test_arrow_options_change_the_paused_frame_in_map_and_relief(self):
         dialog = self._paused_dialog(_DenseAnimation())
         dialog.auto_settings_check.setChecked(False)
@@ -220,7 +340,7 @@ class FlowAnimationDialogTests(unittest.TestCase):
             controls = (dialog.density_spin, dialog.arrow_size_spin, dialog.arrow_width_spin,
                         dialog.start_slow_spin, dialog.opacity_spin)
             self.assertTrue(all(not control.isEnabled() for control in controls))
-            self.assertTrue(dialog.speed_combo.isEnabled())
+            self.assertTrue(dialog.speed_slider.isEnabled())
             dialog.progress_slider.setValue(400)
             self.assertIsNone(sample.call_args.kwargs['density'])
             self.assertAlmostEqual(sample.call_args.args[0], .4 / (1.8 - .8 * .4))
@@ -232,7 +352,7 @@ class FlowAnimationDialogTests(unittest.TestCase):
                 control.setValue(value)
             dialog.arrow_style_combo.setCurrentIndex(dialog.arrow_style_combo.findData('dot'))
             dialog.outline_check.setChecked(False)
-            dialog.speed_combo.setCurrentIndex(dialog.speed_combo.findData(.5))
+            dialog.set_playback_rate(.5)
             dialog.palette_combo.setCurrentIndex(1)
             self.assertAlmostEqual(sample.call_args.kwargs['density'], .43)
             self.assertAlmostEqual(sample.call_args.args[0], .4 / (3. - 2. * .4))
@@ -250,46 +370,44 @@ class FlowAnimationDialogTests(unittest.TestCase):
             self.assertEqual(tuple(control.value() for control in controls), (100, 100, 100, 1.8, 100))
             self.assertEqual(dialog.arrow_style_combo.currentData(), 'trail')
             self.assertTrue(dialog.outline_check.isChecked())
-            self.assertEqual(dialog.speed_combo.currentData(), 1.)
+            self.assertEqual(dialog.playback_rate(), 1.)
             self.assertEqual(dialog.palette_combo.currentText(), 'Azul')
             self.assertEqual(dialog.progress_slider.value(), 400)
             self.assertIsNone(sample.call_args.kwargs['density'])
 
     def test_slowest_speed_advances_and_can_be_exported_at_its_full_duration(self):
         dialog = self._paused_dialog(_Animation())
-        slow = min(dialog.speed_combo.itemData(index) for index in range(dialog.speed_combo.count()))
-        self.assertLess(slow, .5)
+        dialog.speed_slider.setValue(dialog.speed_slider.minimum())
+        slow = dialog.playback_rate()
+        self.assertAlmostEqual(slow, .01, places=7)
 
         positions = []
         with patch.object(dialog, '_elapsed') as elapsed:
-            elapsed.restart.return_value = 2000
+            elapsed.restart.return_value = 3000
             for rate in (1., slow):
-                index = dialog.speed_combo.findData(rate)
-                self.assertGreaterEqual(index, 0)
-                dialog.speed_combo.setCurrentIndex(index)
+                dialog.set_playback_rate(rate)
                 dialog.progress_slider.setValue(0)
                 dialog._advance()
                 positions.append(dialog.progress_slider.value())
         self.assertGreater(positions[0], positions[1])
         self.assertGreater(positions[1], 0)
 
-        from caumax_consulta import flow_animation_dialog as module
         with tempfile.TemporaryDirectory() as temporary, \
-                patch.object(module.QFileDialog, 'getSaveFileName',
+                patch.object(animation_module.QFileDialog, 'getSaveFileName',
                              return_value=(str(Path(temporary) / 'lento.avi'), '')), \
-                patch.object(module.FlowVideoExport, 'start'):
+                patch.object(animation_module.FlowVideoExport, 'start'):
             dialog._save_video()
             exporter = dialog._video_export
             self.assertIsNotNone(exporter)
             try:
-                duration = module._PLAYBACK_MS / (1000 * slow)
+                duration = animation_module._PLAYBACK_MS / (1000 * slow)
                 self.assertAlmostEqual(exporter.frame_count / exporter.fps, duration, delta=1 / exporter.fps)
             finally:
                 exporter.cancel()
         self.assertEqual(dialog.progress_slider.value(), positions[1])
         self.assertFalse(dialog._timer.isActive())
         with tempfile.TemporaryDirectory() as temporary:
-            images = self._export_sample(dialog, Path(temporary) / 'lento.avi', playback_ms=20)
+            images = self._export_sample(dialog, Path(temporary) / 'lento.avi', playback_ms=5)
         self.assertGreater(len(images), 2)
         self.assertNotEqual(images[0], images[len(images) // 2])
         self.assertEqual(dialog.progress_slider.value(), positions[1])
@@ -300,7 +418,7 @@ class FlowAnimationDialogTests(unittest.TestCase):
         dialog.show()
         dialog.play_button.click()
         dialog.progress_slider.setValue(370)
-        dialog.speed_combo.setCurrentIndex(dialog.speed_combo.findData(.5))
+        dialog.set_playback_rate(.5)
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / 'flujo.avi'
             images = self._export_sample(dialog, path)
@@ -314,7 +432,7 @@ class FlowAnimationDialogTests(unittest.TestCase):
         dialog = FlowAnimationDialog(self.canvas, _Animation())
         self.addCleanup(dialog.dispose)
         dialog.show()
-        dialog.speed_combo.setCurrentIndex(dialog.speed_combo.findData(1.))
+        dialog.set_playback_rate(1.)
         dialog.relief_check.setChecked(True)
         self.app.processEvents()
         expected = dialog._relief.grab().size()
@@ -330,7 +448,7 @@ class FlowAnimationDialogTests(unittest.TestCase):
         dialog = self._paused_dialog(_DenseAnimation())
         dialog.auto_settings_check.setChecked(False)
         dialog.density_spin.setValue(dialog.density_spin.maximum())
-        dialog.speed_combo.setCurrentIndex(dialog.speed_combo.findData(1.))
+        dialog.set_playback_rate(1.)
         with tempfile.TemporaryDirectory() as temporary:
             for relief in (False, True):
                 with self.subTest(relief=relief):
@@ -343,6 +461,19 @@ class FlowAnimationDialogTests(unittest.TestCase):
                     self.assertNotEqual(regular[0], alternative[0])
                     self.assertEqual(dialog.arrow_style_combo.currentData(), 'dot')
                     self.assertEqual(dialog.density_spin.value(), dialog.density_spin.maximum())
+
+    def test_video_respects_color_by_concentration(self):
+        dialog = self._paused_dialog(_DenseAnimation())
+        dialog.progress_slider.setValue(250)
+        with tempfile.TemporaryDirectory() as temporary:
+            dialog.color_by_concentration_check.setChecked(True)
+            concentration = self._export_sample(dialog, Path(temporary) / 'concentracion.avi')
+            dialog.color_by_concentration_check.setChecked(False)
+            uniform = self._export_sample(dialog, Path(temporary) / 'uniforme.avi')
+        self.assertEqual(len(concentration), len(uniform))
+        self.assertNotEqual(concentration[0], uniform[0])
+        self.assertFalse(dialog.color_by_concentration_check.isChecked())
+        self.assertEqual(dialog.progress_slider.value(), 250)
 
     def test_closing_dialog_retires_unfinished_video(self):
         dialog = FlowAnimationDialog(self.canvas, _Animation())

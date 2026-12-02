@@ -17,6 +17,9 @@ _SUN /= np.linalg.norm(_SUN)
 _MAX_MARKS = 2200
 _MAX_ARROWS = 420
 _FLOW_OUTLINE = QColor('#19394a')
+_INITIAL_VIEW = (-.47, .77, 1.)
+_ZOOM_STEP = 1.18
+_MIN_ZOOM, _MAX_ZOOM = .55, 4.
 
 
 def _filled_heights(x, y, elevations, valid):
@@ -76,7 +79,7 @@ class FlowAnimationRelief(QWidget):
         east, north = np.meshgrid(self._east, self._north)
         self._vertices = self._coordinates(east.ravel(), north.ravel(), self._elevations.ravel())
         self._faces, self._shades = self._make_mesh()
-        self._azimuth, self._pitch, self._zoom = -.47, .77, 1.
+        self._azimuth, self._pitch, self._zoom = _INITIAL_VIEW
         self._cache = None
         self._view_offset = (0., 0.)
         self._view_scale = 1.
@@ -91,6 +94,27 @@ class FlowAnimationRelief(QWidget):
         self._particles = np.empty((0, 3))
         self._headings = None
         self._buckets = np.empty(0, dtype=np.intp)
+
+    def zoom_in(self):
+        self._zoom_by(1.)
+
+    def zoom_out(self):
+        self._zoom_by(-1.)
+
+    def reset_view(self):
+        if (self._azimuth, self._pitch, self._zoom) != _INITIAL_VIEW:
+            self._azimuth, self._pitch, self._zoom = _INITIAL_VIEW
+            self._update_view()
+
+    def _zoom_by(self, steps):
+        zoom = max(_MIN_ZOOM, min(_MAX_ZOOM, self._zoom * _ZOOM_STEP ** steps))
+        if zoom != self._zoom:
+            self._zoom = zoom
+            self._update_view()
+
+    def _update_view(self):
+        self._cache = None
+        self.update()
 
     def set_palette(self, colors):
         palette = tuple(QColor(color) for color in colors)
@@ -349,8 +373,7 @@ class FlowAnimationRelief(QWidget):
         self._drag = event.pos()
         self._azimuth += change.x() * .012
         self._pitch = max(.26, min(1.42, self._pitch + change.y() * .009))
-        self._cache = None
-        self.update()
+        self._update_view()
         event.accept()
 
     def mouseReleaseEvent(self, event):
@@ -362,7 +385,5 @@ class FlowAnimationRelief(QWidget):
             super().mouseReleaseEvent(event)
 
     def wheelEvent(self, event):
-        self._zoom = max(.55, min(4., self._zoom * (1.18 ** (event.angleDelta().y() / 120))))
-        self._cache = None
-        self.update()
+        self._zoom_by(event.angleDelta().y() / 120.)
         event.accept()

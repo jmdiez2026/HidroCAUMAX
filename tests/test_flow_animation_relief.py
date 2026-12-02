@@ -5,7 +5,7 @@ import unittest
 import numpy as np
 
 from qgis.PyQt.QtCore import QEvent, QPoint, QPointF, Qt
-from qgis.PyQt.QtGui import QColor, QMouseEvent
+from qgis.PyQt.QtGui import QColor, QMouseEvent, QWheelEvent
 from qgis.PyQt.QtTest import QTest
 from qgis.core import QgsApplication
 
@@ -69,6 +69,37 @@ class FlowAnimationReliefTests(unittest.TestCase):
         QTest.mouseRelease(relief, Qt.LeftButton, pos=target)
         self.assertNotEqual(relief.grab().toImage(), second_frame)
         self.assertIsNot(relief._cache, terrain)
+        relief.zoom_in()
+        relief.reset_view()
+        self.assertEqual(relief.grab().toImage(), second_frame)
+
+    def test_zoom_controls_share_the_mouse_wheel_scale_and_limits(self):
+        axes = np.arange(0., 500., 100.)
+        heights = 1000. + np.add.outer(axes * .2, axes * .1)
+        relief = self.make_view((axes, axes[::-1], heights), (axes[-1], 0.))
+        initial = relief.grab().toImage()
+
+        relief.zoom_in()
+        closer = relief.grab().toImage()
+        self.assertNotEqual(closer, initial)
+        relief.zoom_out()
+        self.assertEqual(relief.grab().toImage(), initial)
+
+        pos = QPoint(120, 110)
+        wheel = QWheelEvent(QPointF(pos), QPointF(relief.mapToGlobal(pos)), QPoint(), QPoint(0, 120),
+                            Qt.NoButton, Qt.NoModifier, Qt.ScrollUpdate, False)
+        self.app.sendEvent(relief, wheel)
+        self.assertTrue(wheel.isAccepted())
+        self.assertEqual(relief.grab().toImage(), closer)
+
+        for _ in range(30):
+            relief.zoom_in()
+        self.assertEqual(relief._zoom, 4.)
+        for _ in range(30):
+            relief.zoom_out()
+        self.assertEqual(relief._zoom, .55)
+        relief.reset_view()
+        self.assertEqual(relief.grab().toImage(), initial)
 
     def test_single_cell_still_shows_its_exit(self):
         relief = self.make_view((np.array([500000.]), np.array([4700000.]), np.array([[1525.]])),

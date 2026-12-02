@@ -97,6 +97,33 @@ class FlowAnimationDataTests(unittest.TestCase):
         values = [value.item() for value in model.frame_with_direction(.75)]
         np.testing.assert_allclose(values, [120, 185, 2, 10, 0])
 
+    def test_concentration_counts_arrivals_when_they_reach_each_edge(self):
+        directions = [[255, 4, 255], [1, 1, 0], [255, 64, 255], [255, 64, 255]]
+        elevations = np.full((4, 3), 120.)
+        elevations[1, 1] = elevations[3, 1] = 40.
+        inputs = self.fixture(directions, elevations, (1, 2))
+        full = load_flow_animation(*inputs)
+        sparse = load_flow_animation(*inputs, max_particles=1)
+        at_start = math.log1p(1) / math.log1p(6)
+        np.testing.assert_allclose(full.frame(0, concentration=True)[2], [at_start] * 6)
+        x, y, intensity, dx, dy = full.frame_with_direction(.5, concentration=True)
+        branch = np.flatnonzero(y == 180.).item()
+        joined = np.flatnonzero(x == 120.).item()
+        np.testing.assert_allclose([x[branch], y[branch], intensity[branch], dx[branch], dy[branch]],
+                                   [115., 180., math.log1p(2) / math.log1p(6), 0., 10.])
+        self.assertAlmostEqual(intensity[joined], math.log1p(4) / math.log1p(6))
+        for sample in (full.frame_with_direction(.5, density=.01, concentration=True),
+                       sparse.frame_with_direction(.5, concentration=True)):
+            self.assertAlmostEqual(sample[2].item(), intensity[branch])
+        self.assertAlmostEqual(full.frame(.9, concentration=True)[2].item(),
+                               math.log1p(5) / math.log1p(6))
+        self.assertFalse(any(value.size for value in full.frame_with_direction(1., concentration=True)))
+        selected = load_flow_animation(*inputs, max_elevation_m=40.)
+        self.assertEqual(selected.cell_count, 2)
+        self.assertAlmostEqual(selected.frame(.5, concentration=True)[2].item(),
+                               math.log1p(1) / math.log1p(2))
+        self.assertAlmostEqual(selected.frame(.9, concentration=True)[2].item(), 1.)
+
     def test_active_analysis_at_all_supported_resolutions_seeks_along_long_routes(self):
         width = 128
         directions = np.empty((3, width), dtype=np.uint8)
@@ -231,6 +258,11 @@ class FlowAnimationDataTests(unittest.TestCase):
         model = load_flow_animation(flow, dem, analysis)
         self.assertEqual(model.cell_count, 4)
         np.testing.assert_allclose(model.frame(0)[2], [.4, 1., 1., 1.])
+        self.assertEqual(model.map_extent, (100., 190., 140., 200.))
+        self.assertAlmostEqual(model.frame(0, concentration=True)[2][0],
+                               math.log1p(.4) / math.log1p(3.4))
+        self.assertAlmostEqual(model.frame(.9, concentration=True)[2].item(),
+                               math.log1p(2.4) / math.log1p(3.4))
         self.assertAlmostEqual(load_flow_animation(flow, dem, analysis, max_particles=2).frame(0)[2].sum(), 3.4)
         filtered = load_flow_animation(flow, dem, analysis, max_elevation_m=100)
         self.assertEqual(filtered.cell_count, 3)
@@ -251,6 +283,7 @@ class FlowAnimationDataTests(unittest.TestCase):
         self.assertTrue(np.all(np.diff(x) > 0) and np.all(np.diff(y) < 0))
         self.assertTrue(np.isnan(z[0, 0]))
         self.assertEqual(z[-1, -1], 135)
+        self.assertEqual(load_flow_animation(*inputs).map_extent, (100., -350., 630., 200.))
 
     def test_partial_surface_preserves_real_relief_without_valid_cell_centres(self):
         flow, dem, native = self.fixture([[1, 0]], [[120, -999]], (0, 1))
@@ -276,6 +309,8 @@ class FlowAnimationDataTests(unittest.TestCase):
         self.assertEqual(model.frame(0)[0].item(), model.outlet_x)
         self.assertFalse(any(value.size for value in model.frame_with_direction(.5)))
         np.testing.assert_array_equal(model.frame_with_direction(0)[-2:], [[0], [0]])
+        self.assertEqual(model.map_extent, (100., 190., 110., 200.))
+        self.assertEqual(model.frame(0, concentration=True)[2].item(), 1.)
         with self.assertRaises(InterruptedError):
             load_flow_animation(*inputs, cancelled=lambda: True)
         with self.assertRaisesRegex(ValueError, 'cuenca activa'):
