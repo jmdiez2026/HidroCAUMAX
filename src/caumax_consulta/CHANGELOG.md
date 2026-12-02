@@ -1,3 +1,7 @@
+# HidroCAUMAX 1.0.51 (02/12/2026)
+
+- La casilla Buffer de P₀ y Pd-T se inicia desmarcada en IC-5.2 y SNZI. Se puede marcar para mostrar en QGIS la franja que conserva el GeoTIFF.
+
 # HidroCAUMAX 1.0.50 (02/12/2026)
 
 - Ajusta la fila de controles del perfil en ventanas estrechas de Linux y unifica las referencias de versión del complemento.

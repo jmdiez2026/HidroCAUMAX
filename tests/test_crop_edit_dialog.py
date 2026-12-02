@@ -152,7 +152,7 @@ class CropEditDialogTests(unittest.TestCase):
         for kind, mean in (('po', 10), ('pd', 40)):
             with self.subTest(kind=kind):
                 check = getattr(self.widget, f'{kind}_buffer_check')
-                self.assertTrue(check.isChecked())
+                self.assertFalse(check.isChecked())
                 if legacy:
                     with patch.object(self.dialog, '_clip_buffer_metres', return_value=500):
                         path = self.crop(kind)
@@ -161,7 +161,8 @@ class CropEditDialogTests(unittest.TestCase):
                 root_bytes = path.read_bytes()
                 layer = self.dialog._active_clip_layer(kind)
                 self.assertEqual(clip_layer_path(layer).resolve(), path.resolve())
-                self.assertEqual(layer.renderer().alphaBand(), -1)
+                self.assertFalse(check.isChecked())
+                self.assertEqual(layer.renderer().alphaBand(), 2)
                 self.assertIs(self.project.layerTreeRoot().findLayer(layer.id()).parent(),
                               self.project.layerTreeRoot())
                 raster = gdal.Open(str(path), gdal.GA_ReadOnly)
@@ -191,9 +192,13 @@ class CropEditDialogTests(unittest.TestCase):
                 self.assertEqual(check.parentWidget(), button.parentWidget())
                 self.assertLess(button.geometry().right(), check.x())
                 initial = layer.renderer().block(1, layer.extent(), values.shape[1], values.shape[0])
-                self.assertGreater(QColor.fromRgba(initial.color(row, col)).alpha(), 0)
+                self.assertEqual(QColor.fromRgba(initial.color(row, col)).alpha(), 0)
                 check.click()
                 self.assertIs(self.dialog._active_clip_layer(kind), layer)
+                self.assertEqual(layer.renderer().alphaBand(), -1)
+                shown = layer.renderer().block(1, layer.extent(), values.shape[1], values.shape[0])
+                self.assertGreater(QColor.fromRgba(shown.color(row, col)).alpha(), 0)
+                check.click()
                 self.assertEqual(layer.renderer().alphaBand(), 2)
                 strict = layer.renderer().block(1, layer.extent(), values.shape[1], values.shape[0])
                 self.assertEqual(QColor.fromRgba(strict.color(row, col)).alpha(), 0)

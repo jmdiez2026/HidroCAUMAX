@@ -628,7 +628,6 @@ class BasinHydrologyWidget(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(4)
         check = QCheckBox('Buffer', controls)
-        check.setChecked(True)
         check.setEnabled(False)
         check.setToolTip('Mostrar en QGIS la franja exterior. El archivo exportado conserva toda la franja.')
         check.toggled.connect(lambda visible: self.buffer_changed.emit(kind, visible))
