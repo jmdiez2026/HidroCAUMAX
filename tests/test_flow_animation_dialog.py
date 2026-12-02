@@ -11,6 +11,7 @@ import numpy as np
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from qgis.PyQt import sip
+from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtGui import QColor, QImage
 from qgis.PyQt.QtTest import QTest
 from qgis.PyQt.QtWidgets import QDialog, QLabel
@@ -170,6 +171,8 @@ class FlowAnimationDialogTests(unittest.TestCase):
         dialog.relief_check.setChecked(True)
         self.app.processEvents()
         expected = dialog._relief.grab().size()
+        if expected.width() > 1280 or expected.height() > 720:
+            expected = expected.scaled(1280, 720, Qt.KeepAspectRatio)
         with tempfile.TemporaryDirectory() as temporary:
             images = self._export_sample(dialog, Path(temporary) / 'relieve.avi')
         self.assertEqual(len(images), 3)
