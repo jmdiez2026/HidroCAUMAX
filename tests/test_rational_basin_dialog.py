@@ -279,13 +279,19 @@ class RationalBasinDialogTests(unittest.TestCase):
         self.assertIn('Pendiente media curso principal 10%-85% (J10-85) [m/m]', labels)
 
     def test_longitudinal_axes_use_integer_distance_and_altitude_ticks(self):
-        from qgis.PyQt.QtGui import QColor
+        from qgis.PyQt.QtGui import QColor, QFont, QFontDatabase
         from caumax_consulta.course_terrain_widget import CENTRAL_COLOR, ENDPOINT_COLOR, FULL_COLOR
 
         dialog = self.dialog
         dialog.show()
         self.fixture.app.processEvents()
         profile = dialog.course_terrain_widget
+        native_font = Path('C:/Windows/Fonts/segoeui.ttf')
+        if native_font.is_file():
+            font_id = QFontDatabase.addApplicationFont(str(native_font))
+            if font_id >= 0:
+                self.addCleanup(QFontDatabase.removeApplicationFont, font_id)
+                profile.header.setFont(QFont('Segoe UI', 9))
         # Use a course that spans enough kilometres to exercise integer ticks.
         stations = np.linspace(0, 15.9, 17)
         profile.rows = np.column_stack((stations, stations * 1000, np.zeros(len(stations))))
@@ -317,6 +323,7 @@ class RationalBasinDialogTests(unittest.TestCase):
                     profile.slope_check.setChecked(slope)
                     profile.central_check.setChecked(True)
                     profile.plot.layout().activate()
+                    self.assertGreaterEqual(profile.summary.width(), profile.summary.sizeHint().width())
                     self.assertLess(profile.summary.mapTo(profile.plot, profile.summary.rect().bottomLeft()).y(),
                                     profile.plot.chart_rect().top())
                     self.assertEqual(box.left(), profile.plot.chart_rect().left())

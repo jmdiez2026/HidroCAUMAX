@@ -8,7 +8,7 @@ from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QEvent, QPointF, QRectF, Qt, pyqtSignal
 from qgis.PyQt.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from qgis.PyQt.QtWidgets import (QCheckBox, QGraphicsRectItem, QGraphicsSimpleTextItem,
-                               QHBoxLayout, QLabel, QSizePolicy, QToolTip, QVBoxLayout, QWidget)
+                               QHBoxLayout, QLabel, QSizePolicy, QStyle, QToolTip, QVBoxLayout, QWidget)
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform,
                        QgsPointXY, QgsProject, QgsTask)
 from qgis.gui import QgsVertexMarker
@@ -376,6 +376,13 @@ class CourseTerrainWidget(QWidget):
         self.plot.update()
 
     def _refresh_summary(self, slope):
+        font = QFont(self.header.font())
+        for check in (self.central_check, self.slope_check):
+            check.setFont(font)
+            style = check.style()
+            check.setFixedWidth(check.fontMetrics().horizontalAdvance(check.text()) +
+                               style.pixelMetric(QStyle.PM_IndicatorWidth, None, check) +
+                               style.pixelMetric(QStyle.PM_CheckBoxLabelSpacing, None, check) + 6)
         if not len(self.heights):
             self.summary.clear()
             self.summary.setToolTip('')
@@ -397,9 +404,8 @@ class CourseTerrainWidget(QWidget):
                   for value in (total, central)[:count]]
         full = [f'{label} · {value} {unit}' for label, value in zip(labels, values)]
         self.summary.setToolTip('\n'.join(full))
-        font = QFont(self.header.font())
         width = self.plot.width() - 32 - sum(
-            check.sizeHint().width() for check in (self.central_check, self.slope_check))
+            check.minimumWidth() for check in (self.central_check, self.slope_check))
         metrics = QFontMetrics(font)
         if max(map(metrics.horizontalAdvance, full)) + 6 > width:
             labels = short_labels
