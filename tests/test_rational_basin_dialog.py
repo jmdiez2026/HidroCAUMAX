@@ -312,7 +312,7 @@ class RationalBasinDialogTests(unittest.TestCase):
                 self.assertTrue(all(0 <= check.geometry().top()
                                     and check.mapTo(profile.plot, check.rect().bottomLeft()).y() < box.top()
                                     for check in checks))
-                self.assertLess(profile.summary.geometry().right(), profile.central_check.x())
+                self.assertFalse(profile.summary.geometry().intersects(profile.central_check.geometry()))
                 button = profile.export.button
                 self.assertIs(button.parentWidget(), profile.header)
                 self.assertLess(profile.slope_check.geometry().right(), button.x())
@@ -330,6 +330,7 @@ class RationalBasinDialogTests(unittest.TestCase):
                     profile.central_check.setChecked(True)
                     profile.plot.layout().activate()
                     self.assertGreaterEqual(profile.summary.width(), profile.summary.sizeHint().width())
+                    self.assertFalse(profile.summary.geometry().intersects(button.geometry()))
                     self.assertLess(profile.summary.mapTo(profile.plot, profile.summary.rect().bottomLeft()).y(),
                                     profile.plot.chart_rect().top())
                     self.assertEqual(box.left(), profile.plot.chart_rect().left())

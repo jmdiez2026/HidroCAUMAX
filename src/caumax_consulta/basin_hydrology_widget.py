@@ -630,7 +630,7 @@ class BasinHydrologyWidget(QWidget):
         check = QCheckBox('Buffer', controls)
         check.setChecked(True)
         check.setEnabled(False)
-        check.setToolTip('Mostrar en QGIS la franja de 500 m. El archivo exportado conserva toda la franja.')
+        check.setToolTip('Mostrar en QGIS la franja exterior. El archivo exportado conserva toda la franja.')
         check.toggled.connect(lambda visible: self.buffer_changed.emit(kind, visible))
         layout.addWidget(export_button)
         layout.addWidget(check)

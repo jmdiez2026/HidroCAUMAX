@@ -2,9 +2,9 @@
 
 Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica del paquete es **1.0.50** y la identificación visible es **HidroCAUMAX v.1.0**. Incluye procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales, **P₀ y precipitación máxima diaria de la cuenca**, e interpretación automática local. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio.
 
-## Novedades v1.0.48
+## Novedades v1.0.50
 
-En IC-5.2 y SNZI, los recortes P₀ y Pd-T del MDT de 500 × 500 m incluyen una franja de 500 m. La casilla **Buffer** aparece junto a cada botón de exportación y viene activada. Al desmarcarla, QGIS muestra las celdas estrictas del recorte. El GeoTIFF conserva la franja y los estadísticos ponderan solo la superficie de la divisoria.
+En IC-5.2 y SNZI, los nuevos recortes P₀ y Pd-T del MDT de 500 × 500 m incluyen una franja de 1.000 m. La casilla **Buffer** aparece junto a cada botón de exportación y viene activada. Al desmarcarla, QGIS muestra las celdas estrictas del recorte. El GeoTIFF conserva la franja y los estadísticos ponderan solo la superficie de la divisoria.
 
 ## Novedades v1.0.47
 

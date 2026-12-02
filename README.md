@@ -3,6 +3,7 @@
 ## HidroCAUMAX 1.0.50
 
 - El perfil mantiene **Exportar XLS** alineado con **L10-85** y **Pendiente** también en ventanas estrechas de Linux. Esta versión reúne los cambios de edición de ráster y gráficos para distribuirlos mediante **Actualizar** en QGIS.
+- Los nuevos recortes de **P₀** y **Pd-T** del MDT de **500 × 500 m** incluyen una franja de **1.000 m** en IC-5.2 y SNZI. La casilla **Buffer** controla su visibilidad y los estadísticos se calculan dentro de la divisoria.
 
 ## HidroCAUMAX 1.0.49
 

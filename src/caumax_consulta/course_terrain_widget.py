@@ -8,7 +8,8 @@ from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QEvent, QPointF, QRectF, Qt, pyqtSignal
 from qgis.PyQt.QtGui import QColor, QFont, QFontInfo, QPainter, QPainterPath, QPen
 from qgis.PyQt.QtWidgets import (QCheckBox, QGraphicsRectItem, QGraphicsSimpleTextItem,
-                               QHBoxLayout, QLabel, QSizePolicy, QStyle, QToolTip, QVBoxLayout, QWidget)
+                               QGridLayout, QHBoxLayout, QLabel, QSizePolicy, QStyle, QToolTip,
+                               QVBoxLayout, QWidget)
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform,
                        QgsPointXY, QgsProject, QgsTask)
 from qgis.gui import QgsVertexMarker
@@ -269,23 +270,27 @@ class CourseTerrainWidget(QWidget):
         plot_layout.setContentsMargins(6, 4, 8, 0)
         plot_layout.setSpacing(0)
         self.header = QWidget(self.plot)
-        controls = QHBoxLayout(self.header)
-        controls.setContentsMargins(0, 0, 0, 0)
-        controls.setSpacing(5)
+        header_layout = QGridLayout(self.header)
+        header_layout.setContentsMargins(0, 0, 0, 0)
+        header_layout.setSpacing(4)
+        header_layout.setColumnStretch(0, 1)
         self.summary = QLabel(self.header)
         self.summary.setTextFormat(Qt.RichText)
         self.summary.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        controls.addWidget(self.summary, 1)
+        header_layout.addWidget(self.summary, 0, 0)
+        self._controls = QHBoxLayout()
+        self._controls.setSpacing(5)
+        header_layout.addLayout(self._controls, 0, 1)
         self.central_check = QCheckBox('L10-85', self.header)
         self.slope_check = QCheckBox('Pendiente', self.header)
         self.central_check.setToolTip('Del 10 % al 85 % de L desde el cierre')
         for check in (self.central_check, self.slope_check):
-            controls.addWidget(check)
+            self._controls.addWidget(check)
             check.toggled.connect(self.refresh)
         plot_layout.addWidget(self.header)
         plot_layout.addStretch()
         self.export = ChartExport(self.plot, self._export_dataset,
-                                  'Perfil longitudinal curso principal', controls)
+                                  'Perfil longitudinal curso principal', self._controls)
         layout.addWidget(self.export)
 
     def fit_width(self, width):
@@ -378,19 +383,25 @@ class CourseTerrainWidget(QWidget):
 
     def _refresh_summary(self, slope):
         font = QFont(self.header.font())
-        if self.plot.width() <= 320:
+        compact = self.plot.width() <= 360
+        if compact:
             font.setPixelSize(max(9, QFontInfo(font).pixelSize() - 2))
         button = self.export.button
         button.setFont(font)
-        controls = self.header.layout()
         for check in (self.central_check, self.slope_check):
             check.setFont(font)
             style = check.style()
             check.setFixedWidth(check.fontMetrics().horizontalAdvance(check.text()) +
                                style.pixelMetric(QStyle.PM_IndicatorWidth, None, check) +
                                style.pixelMetric(QStyle.PM_CheckBoxLabelSpacing, None, check) + 6)
-        controls.invalidate()
-        controls.activate()
+        header_layout = self.header.layout()
+        summary_row = int(compact)
+        if header_layout.getItemPosition(header_layout.indexOf(self.summary))[0] != summary_row:
+            header_layout.removeWidget(self.summary)
+            header_layout.addWidget(self.summary, summary_row, 0, 1, 2 if compact else 1)
+        header_layout.invalidate()
+        self.plot.layout().activate()
+        header_layout.activate()
         if not len(self.heights):
             self.summary.clear()
             self.summary.setToolTip('')
@@ -413,9 +424,9 @@ class CourseTerrainWidget(QWidget):
         full = [f'{label} · {value} {unit}' for label, value in zip(labels, values)]
         self.summary.setToolTip('\n'.join(full))
         margins = self.plot.layout().contentsMargins()
-        width = (self.plot.width() - margins.left() - margins.right()
-                 - controls.spacing() * (controls.count() - 1) - button.sizeHint().width()
-                 - self.central_check.width() - self.slope_check.width())
+        width = self.plot.width() - margins.left() - margins.right()
+        if not compact:
+            width -= self._controls.sizeHint().width() + header_layout.horizontalSpacing()
         self.summary.setFont(font)
         for captions, units in ((labels, unit), (short_labels, unit), (short_labels, '')):
             self.summary.setText('<br>'.join(

@@ -95,7 +95,10 @@ class CropEditDialogTests(unittest.TestCase):
     def test_snczi_500_clips_share_the_same_buffer_controls_and_statistics(self):
         self.verify_native_buffer(snczi=True)
 
-    def verify_native_buffer(self, *, snczi=False):
+    def test_existing_500_metre_buffers_remain_visible_and_editable(self):
+        self.verify_native_buffer(legacy=True)
+
+    def verify_native_buffer(self, *, snczi=False, legacy=False):
         from caumax_consulta.basin_hydrology import basin_raster_mean
         from caumax_consulta.po_clip import BUFFER_METADATA, clip_layer_path
         from qgis.core import QgsGeometry
@@ -120,14 +123,15 @@ class CropEditDialogTests(unittest.TestCase):
         self.assertEqual((analysis.cell_width, analysis.cell_height), (500., 500.))
         basin = QgsGeometry()
         basin.fromWkb(analysis.geometry_wkb)
-        revised = basin.buffer(250, 16)
+        revised = basin.buffer(700, 16)
         extended = SimpleNamespace(geometry_wkb=bytes(revised.asWkb()), crs_wkt=analysis.crs_wkt,
                                    area_m2=revised.area())
+        hydrology_transform = (transform[0] - 500, 500, 0, transform[3] + 500, 0, -500)
         for kind, offset in (('po', 10), ('pd', 40)):
             path = self.folder / (kind + '-oficial-500.tif')
-            values = np.full((9, 9), 99. + offset, dtype=np.float32)
-            values[1:-1, 1:-1] = offset
-            fixture._write(path, values, transform, f.reference)
+            values = np.full((11, 11), 99. + offset, dtype=np.float32)
+            values[2:-2, 2:-2] = offset
+            fixture._write(path, values, hydrology_transform, f.reference)
             self.originals[str(path)] = path.read_bytes()
             if kind == 'po':
                 self.case.sources['p0'] = str(path)
@@ -149,7 +153,11 @@ class CropEditDialogTests(unittest.TestCase):
             with self.subTest(kind=kind):
                 check = getattr(self.widget, f'{kind}_buffer_check')
                 self.assertTrue(check.isChecked())
-                path = self.crop(kind)
+                if legacy:
+                    with patch.object(self.dialog, '_clip_buffer_metres', return_value=500):
+                        path = self.crop(kind)
+                else:
+                    path = self.crop(kind)
                 root_bytes = path.read_bytes()
                 layer = self.dialog._active_clip_layer(kind)
                 self.assertEqual(clip_layer_path(layer).resolve(), path.resolve())
@@ -158,18 +166,23 @@ class CropEditDialogTests(unittest.TestCase):
                               self.project.layerTreeRoot())
                 raster = gdal.Open(str(path), gdal.GA_ReadOnly)
                 mask_view = gdal.Open(layer.source(), gdal.GA_ReadOnly)
-                self.assertEqual(raster.GetMetadataItem(BUFFER_METADATA), '500')
-                self.assertEqual(raster.GetGeoTransform()[1:6], (500., 0., transform[3], 0., -500.))
+                self.assertEqual(raster.GetMetadataItem(BUFFER_METADATA), '500' if legacy else '1000')
+                self.assertEqual(raster.GetGeoTransform()[1:6],
+                                 (500., 0., transform[3] if legacy else hydrology_transform[3], 0., -500.))
                 values = raster.ReadAsArray()
                 opaque = mask_view.GetRasterBand(2).ReadAsArray() == 255
                 valid = values != raster.GetRasterBand(1).GetNoDataValue()
                 skirt = valid & ~opaque
-                self.assertEqual(np.count_nonzero(skirt), 32)
+                self.assertEqual(np.count_nonzero(skirt), 32 if legacy else 68)
                 self.assertEqual(np.count_nonzero(opaque), 49)
                 row, col = map(int, np.argwhere(skirt)[0])
                 raster = mask_view = None
                 self.assertAlmostEqual(basin_raster_mean(analysis, path)['mean_mm'], mean)
-                self.assertAlmostEqual(basin_raster_mean(extended, path)['valid_fraction'], 1.0)
+                coverage = basin_raster_mean(extended, path)['valid_fraction']
+                if legacy:
+                    self.assertLess(coverage, 0.99)
+                else:
+                    self.assertAlmostEqual(coverage, 1.0)
                 self.assertTrue(check.isEnabled())
                 button = getattr(self.widget, f'{kind}_export_button')
                 self.assertEqual(check.parentWidget(), button.parentWidget())

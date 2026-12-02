@@ -2,6 +2,7 @@
 
 - Ajusta la fila de controles del perfil en ventanas estrechas de Linux y unifica las referencias de versión del complemento.
 - Incluye la edición de rásteres por operaciones, el icono de celda y lápiz y la fila compacta de exportación XLS en IC-5.2 y SNZI.
+- Amplía a 1.000 m la franja de los nuevos recortes de P₀ y Pd-T sobre la cuenca de 500 × 500 m. Los recortes de 500 m ya guardados siguen siendo compatibles.
 
 # HidroCAUMAX 1.0.49 (02/12/2026)
 

@@ -16,10 +16,18 @@ from qgis.core import QgsTask
 
 
 EXPORT_FILENAME = 'CONSULTA_Umbral Po Cuenca.tif'
-BUFFER_DISTANCE_M = 500
+BUFFER_DISTANCE_M = 1000
 BUFFER_METADATA = 'HIDROCAUMAX_BUFFER_M'
 CLIP_PATH_PROPERTY = 'HidroCAUMAX/hydrology_clip_path'
 BUFFER_BAND_PROPERTY = 'HidroCAUMAX/hydrology_buffer_band'
+
+
+def crop_buffer_metres(dataset):
+    """Keep recognising the buffer on GeoTIFFs created by earlier versions."""
+    try:
+        return max(0, int(dataset.GetMetadataItem(BUFFER_METADATA) or 0))
+    except ValueError:
+        return 0
 
 
 def suggested_po_export_filename(analysis, query):
@@ -311,7 +319,7 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
         raise ValueError('QGIS no puede abrir el ráster recortado.')
     edited = dataset.GetMetadataItem('HIDROCAUMAX_EDITED') == '1'
     fingerprint = dataset.GetMetadataItem('HIDROCAUMAX_BASIN_FINGERPRINT')
-    buffered = dataset.GetMetadataItem(BUFFER_METADATA) == str(BUFFER_DISTANCE_M)
+    buffered = crop_buffer_metres(dataset) > 0
     dataset = None
     project = project or QgsProject.instance()
     root = project.layerTreeRoot()

@@ -11,7 +11,7 @@ from osgeo import gdal, osr
 from qgis.core import QgsTask
 
 from .basin_hydrology import MAX_CANDIDATE_CELLS, basin_fingerprint, basin_raster_mean
-from .po_clip import BUFFER_DISTANCE_M, BUFFER_METADATA, clipped_raster_sha256, inspect_clipped_raster
+from .po_clip import clipped_raster_sha256, crop_buffer_metres, inspect_clipped_raster
 
 
 def _stamp(path):
@@ -145,7 +145,7 @@ def read_edit_grid(path, source, kind, fingerprint, *, expected_sha256=None):
             raise ValueError('Los archivos han cambiado durante la lectura.')
         return EditGrid(path, source, source_text, kind, fingerprint, ct, (row,col), scale,
                         offset, float(nodata), raw, original, valid, source_stamp, crop_stamp,
-                        crop.GetProjectionRef(), crop.GetMetadataItem(BUFFER_METADATA) == str(BUFFER_DISTANCE_M))
+                        crop.GetProjectionRef(), crop_buffer_metres(crop) > 0)
     finally:
         src = crop = None
 
