@@ -9,6 +9,7 @@ from unittest.mock import Mock, patch
 import numpy as np
 from osgeo import gdal
 from qgis.PyQt.QtCore import QPoint, Qt
+from qgis.PyQt.QtGui import QColor
 from qgis.PyQt.QtTest import QTest
 from qgis.PyQt.QtWidgets import QFileDialog, QMessageBox
 from qgis.core import Qgis, QgsPointXY, QgsRectangle
@@ -86,6 +87,126 @@ class CropEditDialogTests(unittest.TestCase):
         for path, data in self.originals.items():
             self.assertEqual(Path(path).read_bytes(), data)
 
+    def test_native_500_clips_keep_the_fringe_on_disk_and_toggle_only_the_map(self):
+        self.verify_native_buffer()
+
+    def test_snczi_500_clips_share_the_same_buffer_controls_and_statistics(self):
+        self.verify_native_buffer(snczi=True)
+
+    def verify_native_buffer(self, *, snczi=False):
+        from caumax_consulta.basin_hydrology import basin_raster_mean
+        from caumax_consulta.po_clip import BUFFER_METADATA, clip_layer_path
+        from qgis.core import QgsGeometry
+
+        f = self.case.fixture
+        query = self.dialog.query
+        transform = (query.x - 2250, 500, 0, query.y + 2250, 0, -500)
+        directions = self.folder / 'fixture-d8-500.tif'
+        dem = self.folder / 'fixture-dem-500.tif'
+        fixture._write(directions, f.calc.dirs, transform, f.reference)
+        fixture._write(dem, f.calc.mdt, transform, f.reference)
+        query = replace(query, dem_path=str(dem), directions_path=str(directions))
+        if snczi:
+            query = replace(query, source_kind='caumax_raster', rational_context=None,
+                            flow=40., period=100)
+            with patch('caumax_consulta.flow_quantiles.sample_quantiles',
+                       return_value=fixture.raster_snapshot()):
+                self.dialog = self.case.make_dialog(query=query)
+            self.widget = self.dialog.basin_hydrology_widget
+        self.dialog.query = query
+        self.dialog.analysis = analysis = fixture.analyze_basin(directions, dem, query.x, query.y)
+        self.assertEqual((analysis.cell_width, analysis.cell_height), (500., 500.))
+        basin = QgsGeometry()
+        basin.fromWkb(analysis.geometry_wkb)
+        revised = basin.buffer(250, 16)
+        extended = replace(analysis, geometry_wkb=bytes(revised.asWkb()), area_m2=revised.area())
+        for kind, offset in (('po', 10), ('pd', 40)):
+            path = self.folder / (kind + '-oficial-500.tif')
+            values = np.full((9, 9), 99. + offset, dtype=np.float32)
+            values[1:-1, 1:-1] = offset
+            fixture._write(path, values, transform, f.reference)
+            self.originals[str(path)] = path.read_bytes()
+            if kind == 'po':
+                self.case.sources['p0'] = str(path)
+            else:
+                self.case.sources['rainfall'].update(dict.fromkeys(self.case.sources['rainfall'], str(path)))
+        snapshot = fixture.raster_snapshot()
+        snapshot['point'] = dict(x=query.x, y=query.y, crs_wkt=query.crs.toWkt())
+        with patch('caumax_consulta.flow_quantiles.sample_quantiles', return_value=snapshot):
+            self.dialog._display_analysis()
+        self.dialog._update_smoothing()
+        self.dialog.show()
+        self.case.fixture.app.processEvents()
+        self.dialog._calculate_basin_hydrology('both')
+        task = self.case.manager.tasks[-1]
+        self.assertTrue(task.run(), task.error)
+        task.finished(True)
+        before = self.widget.snapshot()
+        for kind, mean in (('po', 10), ('pd', 40)):
+            with self.subTest(kind=kind):
+                check = getattr(self.widget, f'{kind}_buffer_check')
+                self.assertTrue(check.isChecked())
+                path = self.crop(kind)
+                root_bytes = path.read_bytes()
+                layer = self.dialog._active_clip_layer(kind)
+                self.assertEqual(clip_layer_path(layer).resolve(), path.resolve())
+                self.assertEqual(layer.renderer().alphaBand(), -1)
+                self.assertIs(self.project.layerTreeRoot().findLayer(layer.id()).parent(),
+                              self.project.layerTreeRoot())
+                raster = gdal.Open(str(path), gdal.GA_ReadOnly)
+                mask_view = gdal.Open(layer.source(), gdal.GA_ReadOnly)
+                self.assertEqual(raster.GetMetadataItem(BUFFER_METADATA), '500')
+                self.assertEqual(raster.GetGeoTransform()[1:6], (500., 0., transform[3], 0., -500.))
+                values = raster.ReadAsArray()
+                opaque = mask_view.GetRasterBand(2).ReadAsArray() == 255
+                valid = values != raster.GetRasterBand(1).GetNoDataValue()
+                skirt = valid & ~opaque
+                self.assertEqual(np.count_nonzero(skirt), 32)
+                self.assertEqual(np.count_nonzero(opaque), 49)
+                row, col = map(int, np.argwhere(skirt)[0])
+                raster = mask_view = None
+                self.assertAlmostEqual(basin_raster_mean(analysis, path)['mean_mm'], mean)
+                self.assertAlmostEqual(basin_raster_mean(extended, path)['valid_fraction'], 1.0)
+                self.assertTrue(check.isEnabled())
+                button = getattr(self.widget, f'{kind}_export_button')
+                self.assertEqual(check.parentWidget(), button.parentWidget())
+                self.assertLess(button.geometry().right(), check.x())
+                initial = layer.renderer().block(1, layer.extent(), values.shape[1], values.shape[0])
+                self.assertGreater(QColor.fromRgba(initial.color(row, col)).alpha(), 0)
+                check.click()
+                self.assertIs(self.dialog._active_clip_layer(kind), layer)
+                self.assertEqual(layer.renderer().alphaBand(), 2)
+                strict = layer.renderer().block(1, layer.extent(), values.shape[1], values.shape[0])
+                self.assertEqual(QColor.fromRgba(strict.color(row, col)).alpha(), 0)
+                if kind == 'po':
+                    self.widget.po_ramp_requested.emit('terrain_warm')
+                else:
+                    self.widget.pd_ramp_requested.emit('terrain')
+                self.assertEqual(layer.renderer().alphaBand(), 2)
+                self.assertEqual(path.read_bytes(), root_bytes)
+                self.assertEqual(self.widget.snapshot(), before)
+                self.dialog._edit_clipped_raster(kind)
+                editor = self.dialog._clip_editor
+                self.assertIsNotNone(editor)
+                self.assertTrue(editor.model.setData(editor.model.index(row, col), '850'))
+                editor.accept()
+                task = self.dialog._clip_edit_task
+                self.finish_edit(task)
+                edited = self.dialog._active_clip_layer(kind)
+                self.assertEqual(edited.renderer().alphaBand(), 2)
+                self.assertAlmostEqual(basin_raster_mean(analysis, task.path)['mean_mm'], mean)
+                output = self.folder / (kind + '-exportado.tif')
+                with patch('caumax_consulta.improved_storage.generated_layers_directory',
+                           return_value=self.folder), patch.object(
+                               QFileDialog, 'getSaveFileName', return_value=(str(output), '')):
+                    getattr(self.dialog, f'_export_{kind}_clip')()
+                self.assertEqual(output.read_bytes(), task.path.read_bytes())
+                self.assertEqual(path.read_bytes(), root_bytes)
+                check.click()
+                self.assertEqual(edited.renderer().alphaBand(), -1)
+                before = self.widget.snapshot()
+        self.assert_originals()
+
     def test_edit_po_and_pd_preserves_native_calculator_and_root_layers(self):
         native_before = deepcopy(self.dialog.query.rational_context)
         native_flow = self.dialog.query.flow
@@ -97,6 +218,7 @@ class CropEditDialogTests(unittest.TestCase):
         for kind in ('po', 'pd'):
             with self.subTest(kind=kind):
                 path = self.crop(kind)
+                self.assertFalse(getattr(self.widget, f'{kind}_buffer_check').isEnabled())
                 old_layer = next(l for l in self.project.mapLayers().values() if l.source() == str(path))
                 old_id = old_layer.id()
                 old_layer.renderer().setOpacity(.42)

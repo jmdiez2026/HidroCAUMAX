@@ -392,6 +392,7 @@ class BasinHydrologyWidget(QWidget):
     pd_ramp_requested = pyqtSignal(str)
     clip_scale_requested = pyqtSignal(str)
     clip_auto_scale_requested = pyqtSignal(str)
+    buffer_changed = pyqtSignal(str, bool)
     po_edit_requested = pyqtSignal()
     pd_edit_requested = pyqtSignal()
 
@@ -406,6 +407,7 @@ class BasinHydrologyWidget(QWidget):
         self._pd_export_period = None
         self._pd_clipping = False
         self._scale_controls = {}
+        self._buffer_available = {'po': False, 'pd': False}
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0,0,0,0)
         self.p0_group = QGroupBox('Umbral de Escorrentía (P₀)',self)
@@ -461,7 +463,8 @@ class BasinHydrologyWidget(QWidget):
         self.po_export_button.clicked.connect(lambda checked=False: self.po_export_requested.emit())
         p0_row.addWidget(self.po_clip_button,0,1)
         p0_row.addWidget(self.po_ramp_button,0,2)
-        p0_row.addWidget(self.po_export_button,1,1)
+        self.po_export_controls, self.po_buffer_check = self._buffer_controls(self.po_export_button, 'po')
+        p0_row.addWidget(self.po_export_controls,1,1)
         self.po_edit_button = self._edit_button(self.p0_group, self.po_edit_requested)
         p0_row.addWidget(self.po_edit_button,1,2)
         p0_row.setColumnStretch(0,1)
@@ -575,13 +578,14 @@ class BasinHydrologyWidget(QWidget):
         pd_row.addWidget(self.pd_clip_button)
         pd_row.addWidget(self.pd_period_combo)
         pd_row.addWidget(self.pd_ramp_button)
-        pd_row.addWidget(self.pd_export_button)
+        self.pd_export_controls, self.pd_buffer_check = self._buffer_controls(self.pd_export_button, 'pd')
+        pd_row.addWidget(self.pd_export_controls)
         self.pd_edit_button = self._edit_button(self.rainfall_group, self.pd_edit_requested)
         pd_row.addWidget(self.pd_edit_button)
         pd_row.addStretch()
         self._pd_rows.addLayout(pd_row)
         self._pd_buttons = (self.pd_clip_button, self.pd_period_combo, self.pd_ramp_button,
-                            self.pd_export_button, self.pd_edit_button)
+                            self.pd_export_controls, self.pd_edit_button)
         self._pd_bands = (self._pd_buttons,)
         rainfall_layout.addLayout(self._pd_rows)
         self.method_label = QLabel(self)
@@ -615,6 +619,30 @@ class BasinHydrologyWidget(QWidget):
         button.setEnabled(False)
         button.clicked.connect(lambda checked=False: signal.emit())
         return button
+
+    def _buffer_controls(self, export_button, kind):
+        controls = QWidget(export_button.parentWidget())
+        layout = QHBoxLayout(controls)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
+        check = QCheckBox('Buffer', controls)
+        check.setChecked(True)
+        check.setEnabled(False)
+        check.setToolTip('Mostrar en QGIS la franja de 500 m. El archivo exportado conserva toda la franja.')
+        check.toggled.connect(lambda visible: self.buffer_changed.emit(kind, visible))
+        layout.addWidget(export_button)
+        layout.addWidget(check)
+        return controls, check
+
+    def buffer_visible(self, kind):
+        return (self.po_buffer_check if kind == 'po' else self.pd_buffer_check).isChecked()
+
+    def set_clip_buffer_available(self, kind, available):
+        self._buffer_available[kind] = bool(available)
+        if kind == 'po':
+            self._refresh_po_actions()
+        else:
+            self._refresh_pd_actions()
 
     def _attach_ramp_menu(self, button, signal, *, kind):
         """List the existing palettes, then the two ways to set the limits."""
@@ -722,7 +750,7 @@ class BasinHydrologyWidget(QWidget):
 
     def fit_width(self, width):
         """Reflow based on the visible dialog width, including inside a scroll area."""
-        for control in (self.po_clip_button, self.po_ramp_button, self.po_export_button,
+        for control in (self.po_clip_button, self.po_ramp_button, self.po_export_controls,
                         self.po_edit_button, *self._pd_buttons):
             # Qt's stylesheet polish can reset the explicit minimum on a button
             # with padding. Preserve complete controls when the rows reflow.
@@ -762,7 +790,7 @@ class BasinHydrologyWidget(QWidget):
     def _fit_p0_controls(self, width):
         labels = (self.p0_label, self.p0_statistics_label, self.coverage_label)
         layout = self._po_layout
-        buttons = (self.po_clip_button, self.po_ramp_button, self.po_export_button, self.po_edit_button)
+        buttons = (self.po_clip_button, self.po_ramp_button, self.po_export_controls, self.po_edit_button)
         button_widths = [self._control_width(button) for button in buttons]
         pair_width = max(button_widths[::2]) + max(button_widths[1::2]) + layout.horizontalSpacing()
         labels_width = max(map(self._control_width, labels))
@@ -938,6 +966,7 @@ class BasinHydrologyWidget(QWidget):
         enabled = (self._pd_export_ready and self._pd_export_period == period
                    and not self._busy and not self._pd_clipping)
         self.pd_export_button.setEnabled(enabled)
+        self.pd_buffer_check.setEnabled(enabled and self._buffer_available['pd'])
         self.pd_ramp_button.setEnabled(enabled)
         self.pd_edit_button.setEnabled(enabled)
 
@@ -951,6 +980,7 @@ class BasinHydrologyWidget(QWidget):
                          p0.get('status') in ('ok', 'partial'))
         self.po_clip_button.setEnabled(available and not self._busy)
         self.po_export_button.setEnabled(self._po_export_ready and not self._busy)
+        self.po_buffer_check.setEnabled(self._po_export_ready and not self._busy and self._buffer_available['po'])
         self.po_ramp_button.setEnabled(self._po_export_ready and not self._busy)
         self.po_edit_button.setEnabled(self._po_export_ready and not self._busy)
 

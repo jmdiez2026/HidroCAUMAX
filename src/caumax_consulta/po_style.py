@@ -220,6 +220,8 @@ def apply_raster_style(layer, *, key='original', kind='po', limits=None):
     if previous_key in {code for code, _, _ in _options(kind)}:
         if previous is not None and callable(getattr(previous, 'opacity', None)):
             opacity = float(previous.opacity())
+    if previous is not None and layer.customProperty('HidroCAUMAX/hydrology_buffer_band', 0):
+        renderer.setAlphaBand(previous.alphaBand())
     renderer.setOpacity(opacity)
     layer.setRenderer(renderer)
     layer.setCustomProperty('HidroCAUMAX/ramp_key', key)
@@ -245,12 +247,13 @@ def recolor_clipped_layer(path, kind, key, *, limits=None, project=None):
     """Repaint only a matching loaded P₀/Pd crop; don't touch other layers."""
     from pathlib import Path
     from qgis.core import QgsProject, QgsRasterLayer
+    from .po_clip import clip_layer_path
     project = project or QgsProject.instance()
     source = Path(path).resolve()
     matches = [layer for layer in project.mapLayers().values()
                if isinstance(layer, QgsRasterLayer) and layer.isValid()
                and layer.customProperty('HidroCAUMAX/hydrology_clipped') == kind
-               and Path(layer.source().split('|', 1)[0]).resolve() == source]
+               and clip_layer_path(layer).resolve() == source]
     for layer in matches:
         apply_raster_style(layer, key=key, kind=kind, limits=limits)
     return len(matches)

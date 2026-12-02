@@ -296,6 +296,7 @@ class BasinDialog(QDialog):
         self.basin_hydrology_widget.pd_ramp_requested.connect(self._set_pd_ramp)
         self.basin_hydrology_widget.clip_scale_requested.connect(self._choose_clip_scale)
         self.basin_hydrology_widget.clip_auto_scale_requested.connect(self._reset_clip_scale)
+        self.basin_hydrology_widget.buffer_changed.connect(self._show_clip_buffer)
         layout.addWidget(self.basin_hydrology_widget)
         self.progress = QProgressBar(self)
         self.progress.setRange(0, 0)
@@ -687,6 +688,10 @@ class BasinDialog(QDialog):
             return
         if self._responsive_rational:
             self._fit_rational_width()
+        width = self._usable_body_width()
+        self.hypsometry_widget.fit_width(width)
+        self.course_terrain_widget.fit_width(width)
+        self.basin_hydrology_widget.fit_width(width)
         self._layout_resolution_options()
         self._fit_resolution_actions()
         self._fit_context_header()
@@ -733,9 +738,6 @@ class BasinDialog(QDialog):
             font.setPointSizeF(max(min(8., size), round(size * (0.82 + 0.18 * width / 600.) * 4) / 4))
         if body.font() != font:
             body.setFont(font)
-        self.hypsometry_widget.fit_width(width)
-        self.course_terrain_widget.fit_width(width)
-        self.basin_hydrology_widget.fit_width(width)
         self._fit_report_controls()
 
     def _fit_report_controls(self):
@@ -1404,6 +1406,14 @@ class BasinDialog(QDialog):
         self._po_clip_source = None
         if hasattr(self, 'basin_hydrology_widget'):
             self.basin_hydrology_widget.set_clip_export_available(False)
+            self.basin_hydrology_widget.set_clip_buffer_available('po', False)
+
+    def _clip_buffer_metres(self):
+        from .po_clip import BUFFER_DISTANCE_M
+        if all(abs(cell_size - 500) < 1e-6 for cell_size in
+               (self.analysis.cell_width, self.analysis.cell_height)):
+            return BUFFER_DISTANCE_M
+        return 0
 
     def _clip_po_to_basin(self):
         """Compute the P₀ raster crop in a QGIS worker, publish on GUI thread."""
@@ -1434,6 +1444,7 @@ class BasinDialog(QDialog):
             task = PoClipTask(self._po_clip_generation, source,
                               self.analysis.geometry_wkb, self.analysis.crs_wkt,
                               path, self._po_clip_finished,
+                              buffer_metres=self._clip_buffer_metres(),
                               restore_official_for=self.analysis if edited else None)
             self._po_clip_task = task
             self._po_clip_fingerprint = fingerprint
@@ -1466,8 +1477,7 @@ class BasinDialog(QDialog):
                 task.error or 'No se pudo completar el recorte P₀.')
             return
         try:
-            from .po_clip import publish_clipped_raster
-            layer = publish_clipped_raster(task.result, kind='po')
+            layer = self._publish_clip_view(task.result, 'po')
             self._apply_clip_style(layer, 'po')
             self._po_clip_path = Path(task.result)
             self._po_visible_path = Path(task.result)
@@ -1539,6 +1549,7 @@ class BasinDialog(QDialog):
             self.basin_hydrology_widget.set_clip_scale(kind, style['fixed_range'])
 
     def _active_clip_layer(self, kind):
+        from .po_clip import clip_layer_path
         prefix = '_po' if kind == 'po' else '_pd'
         path = getattr(self, prefix + '_visible_path') or getattr(self, prefix + '_clip_path')
         if path is None:
@@ -1547,7 +1558,28 @@ class BasinDialog(QDialog):
         return next((layer for layer in QgsProject.instance().mapLayers().values()
                      if isinstance(layer, QgsRasterLayer) and layer.isValid()
                      and layer.customProperty('HidroCAUMAX/hydrology_clipped') == kind
-                     and Path(layer.source().split('|', 1)[0]).resolve() == source), None)
+                     and clip_layer_path(layer).resolve() == source), None)
+
+    def _publish_clip_view(self, path, kind, period=None, **options):
+        from .po_clip import BUFFER_BAND_PROPERTY, publish_clipped_raster
+
+        widget = self.basin_hydrology_widget
+        geometry = (self.analysis.geometry_wkb, self.analysis.crs_wkt)
+        layer = publish_clipped_raster(path, kind, period, view_geometry=geometry,
+                                       show_buffer=widget.buffer_visible(kind), **options)
+        widget.set_clip_buffer_available(kind, layer.customProperty(BUFFER_BAND_PROPERTY, 0))
+        return layer
+
+    def _show_clip_buffer(self, kind, visible):
+        from .po_clip import set_buffer_visible
+
+        if self._disposed:
+            return
+        layer = self._active_clip_layer(kind)
+        if layer is not None:
+            set_buffer_visible(layer, visible)
+            self._map_data = {}
+            self._restored = False
 
     def _apply_clip_style(self, layer, kind, display_range=None):
         from .po_style import apply_raster_style
@@ -1556,10 +1588,9 @@ class BasinDialog(QDialog):
                            limits=style['fixed_range'] or display_range)
 
     def _publish_restored_clip(self, path, kind, period, display_range, preserve_existing):
-        from .po_clip import publish_clipped_raster
         from .po_style import ramp_labels
         existing_ids = set(QgsProject.instance().mapLayers()) if preserve_existing else set()
-        layer = publish_clipped_raster(path, kind=kind, period=period, register_generated=False)
+        layer = self._publish_clip_view(path, kind, period, register_generated=False)
         if preserve_existing and layer.id() in existing_ids:
             # Old JSON did not contain styling. Respect an existing QGIS layer
             # and reuse its HidroCAUMAX palette for the report when available.
@@ -1637,6 +1668,7 @@ class BasinDialog(QDialog):
         if hasattr(self, 'basin_hydrology_widget'):
             self.basin_hydrology_widget.set_pd_clipping(False)
             self.basin_hydrology_widget.set_pd_clip_export_available(False)
+            self.basin_hydrology_widget.set_clip_buffer_available('pd', False)
 
     def _pd_period_changed(self, period):
         """Selecting another official CEDEX raster invalidates its old export."""
@@ -1681,6 +1713,7 @@ class BasinDialog(QDialog):
             task = PoClipTask(
                 self._pd_clip_generation, source, self.analysis.geometry_wkb,
                 self.analysis.crs_wkt, destination, self._pd_clip_finished, kind='pd',
+                buffer_metres=self._clip_buffer_metres(),
                 restore_official_for=self.analysis if edited else None)
             task.selected_period = period
             self._pd_clip_task = task
@@ -1720,8 +1753,7 @@ class BasinDialog(QDialog):
                 task.error or 'No se pudo completar el recorte Pd-T.')
             return
         try:
-            from .po_clip import publish_clipped_raster
-            layer = publish_clipped_raster(task.result, kind='pd', period=period)
+            layer = self._publish_clip_view(task.result, 'pd', period)
             self._apply_clip_style(layer, 'pd')
             self._pd_clip_path = Path(task.result)
             self._pd_visible_path = Path(task.result)
@@ -1952,7 +1984,7 @@ class BasinDialog(QDialog):
     def _crop_edit_finished(self, task, success):
         from .basin_hydrology import basin_fingerprint
         from .basin_hydrology_widget import _normalise
-        from .po_clip import publish_clipped_raster
+        from .po_clip import clip_layer_path
         kind,period = task.grid.kind,task.period
         prefix = '_po' if kind == 'po' else '_pd'
         stale = (self._disposed or task is not self._clip_edit_task
@@ -1994,11 +2026,11 @@ class BasinDialog(QDialog):
                 if isinstance(layer,QgsRasterLayer)
                 and layer.customProperty('HidroCAUMAX/hydrology_clipped') == kind
                 and old_visible is not None
-                and Path(layer.source().split('|',1)[0]).resolve() == Path(old_visible).resolve()]
+                and clip_layer_path(layer).resolve() == Path(old_visible).resolve()]
             opacity = previous[0].renderer().opacity() if previous and previous[0].renderer() else None
             # Register for cleanup only after the complete state is committed.
-            new_layer = publish_clipped_raster(task.path,kind=kind,period=period,
-                                              register_generated=False,replace_previous=False)
+            new_layer = self._publish_clip_view(task.path, kind, period,
+                                                register_generated=False, replace_previous=False)
             self._apply_clip_style(new_layer, kind)
             if opacity is not None:
                 new_layer.renderer().setOpacity(opacity)

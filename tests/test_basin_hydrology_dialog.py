@@ -177,6 +177,30 @@ class BasinHydrologyDialogTests(unittest.TestCase):
         task.finished(True)
         self.assertEqual(qci_profile._flows, [60] * len(heights))
 
+        from zipfile import ZipFile
+        self.seed_results(dialog)
+        for control, name, chart_count in (
+                (dialog.hypsometry_widget.export, 'Hipsometría', 1),
+                (profile.export, 'Perfil', 1),
+                (dialog.basin_hydrology_widget.precipitation_export, 'Pd-T', 2)):
+            with self.subTest(export=name):
+                button = control.button
+                self.assertTrue(button.isEnabled())
+                self.assertEqual(button.text(), 'Exportar XLS')
+                path = self.folder / (name + '.xlsx')
+                with patch('caumax_consulta.chart_export.QFileDialog.getSaveFileName',
+                           return_value=(str(path), 'Libro de Excel (*.xlsx)')), \
+                        patch.object(self.manager, 'addTask', return_value=1) as submit:
+                    button.click()
+                export_task = submit.call_args.args[0]
+                self.assertTrue(export_task.run(), export_task.error)
+                export_task.finished(True)
+                with ZipFile(path) as book:
+                    charts = [book.read(part) for part in book.namelist()
+                              if part.startswith('xl/charts/chart')]
+                    self.assertEqual(len(charts), chart_count)
+                    self.assertTrue(all(b'Datos!$' in chart for chart in charts))
+
     def test_consultation_paths_create_the_qgis_profile_folder_and_exact_qci_filename(self):
         profile_root = self.folder / 'QGIS3' / 'profiles' / 'default'
         destination = default_consultation_path(profile_root)

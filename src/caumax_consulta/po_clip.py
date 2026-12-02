@@ -16,6 +16,10 @@ from qgis.core import QgsTask
 
 
 EXPORT_FILENAME = 'CONSULTA_Umbral Po Cuenca.tif'
+BUFFER_DISTANCE_M = 500
+BUFFER_METADATA = 'HIDROCAUMAX_BUFFER_M'
+CLIP_PATH_PROPERTY = 'HidroCAUMAX/hydrology_clip_path'
+BUFFER_BAND_PROPERTY = 'HidroCAUMAX/hydrology_buffer_band'
 
 
 def suggested_po_export_filename(analysis, query):
@@ -73,7 +77,7 @@ def basin_clip_fingerprint(geometry_wkb, basin_crs_wkt):
 
 
 def clip_po_to_basin(source_path, geometry_wkb, basin_crs_wkt, destination,
-                     *, cancelled=lambda: False, kind='po'):
+                     *, cancelled=lambda: False, kind='po', buffer_metres=0):
     """Clip Po to active watershed without changing pixel centres or values.
 
     A source-aligned window and a vector cutline retain the native raster grid.
@@ -111,6 +115,12 @@ def clip_po_to_basin(source_path, geometry_wkb, basin_crs_wkt, destination,
             or ogr.GT_Flatten(geom.GetGeometryType()) not in
             (ogr.wkbPolygon, ogr.wkbMultiPolygon)):
         raise ValueError('La divisoria activa no es un polígono válido.')
+    if buffer_metres:
+        if not basin_crs.IsProjected() or basin_crs.GetLinearUnits() <= 0:
+            raise ValueError('La franja del recorte requiere una divisoria en un CRS proyectado.')
+        geom = geom.Buffer(buffer_metres / basin_crs.GetLinearUnits(), 16)
+        if geom is None or geom.IsEmpty() or not geom.IsValid():
+            raise ValueError('No se pudo construir la franja alrededor de la divisoria.')
     if not basin_crs.IsSame(source_crs):
         if geom.Transform(osr.CoordinateTransformation(basin_crs, source_crs)) != 0:
             raise ValueError('No se ha podido reproyectar la divisoria al CRS de P₀.')
@@ -166,6 +176,8 @@ def clip_po_to_basin(source_path, geometry_wkb, basin_crs_wkt, destination,
             result.SetMetadataItem('HIDROCAUMAX_SOURCE', source)
             result.SetMetadataItem('HIDROCAUMAX_BASIN_FINGERPRINT',
                                    basin_clip_fingerprint(geometry_wkb, basin_crs_wkt))
+            if buffer_metres:
+                result.SetMetadataItem(BUFFER_METADATA, str(buffer_metres))
             result.FlushCache()
             result = None
         if cancelled():
@@ -265,8 +277,21 @@ def retain_latest_clip(project, kind, layer_id):
     ])
 
 
+def clip_layer_path(layer):
+    return Path(layer.customProperty(CLIP_PATH_PROPERTY) or layer.source().split('|', 1)[0])
+
+
+def set_buffer_visible(layer, visible):
+    band = layer.customProperty(BUFFER_BAND_PROPERTY, 0)
+    renderer = layer.renderer()
+    if band and renderer is not None:
+        renderer.setAlphaBand(-1 if visible else int(band))
+        layer.triggerRepaint()
+
+
 def publish_clipped_raster(path, kind='po', period=None, project=None, *,
-                           register_generated=True, replace_previous=True):
+                           register_generated=True, replace_previous=True,
+                           view_geometry=None, show_buffer=True):
     """Show a generated or restored TIFF; register only newly generated files.
 
     A user-chosen exported GeoTIFF reopened from saved JSON must never be
@@ -279,24 +304,15 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
         raise ValueError('El producto ráster no está identificado.')
     name = ('HidroCAUMAX · Umbral P₀ · Recorte cuenca' if kind == 'po'
             else f'HidroCAUMAX · Precipitación Pd-T CEDEX T={int(period)} · Recorte cuenca')
-    layer = QgsRasterLayer(str(path), name, 'gdal')
-    if not layer.isValid():
+    if not Path(path).is_file():
         raise ValueError('QGIS no puede abrir el ráster recortado.')
     dataset = gdal.Open(str(path), gdal.GA_ReadOnly)
-    edited = dataset is not None and dataset.GetMetadataItem('HIDROCAUMAX_EDITED') == '1'
-    fingerprint = dataset.GetMetadataItem('HIDROCAUMAX_BASIN_FINGERPRINT') if dataset else None
-    if edited:
-        layer.setName(name + ' · Editado')
-        layer.setCustomProperty('HidroCAUMAX/hydrology_edited', True)
+    if dataset is None:
+        raise ValueError('QGIS no puede abrir el ráster recortado.')
+    edited = dataset.GetMetadataItem('HIDROCAUMAX_EDITED') == '1'
+    fingerprint = dataset.GetMetadataItem('HIDROCAUMAX_BASIN_FINGERPRINT')
+    buffered = dataset.GetMetadataItem(BUFFER_METADATA) == str(BUFFER_DISTANCE_M)
     dataset = None
-    if kind == 'po':
-        from .po_style import apply_po_style
-        apply_po_style(layer)
-    layer.setCustomProperty('HidroCAUMAX/hydrology_clipped', kind)
-    if fingerprint:
-        layer.setCustomProperty('HidroCAUMAX/hydrology_basin_fingerprint', fingerprint)
-    if kind == 'pd':
-        layer.setCustomProperty('HidroCAUMAX/return_period', int(period))
     project = project or QgsProject.instance()
     root = project.layerTreeRoot()
     # Explicit root insertion avoids QGIS' current legend insertion point
@@ -305,7 +321,8 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
     # already has from a previous opening or a switched resolution.
     for existing in project.mapLayers().values():
         if (isinstance(existing, QgsRasterLayer) and existing.isValid()
-                and existing.source() == str(path)
+                and clip_layer_path(existing).resolve() == Path(path).resolve()
+                and (not (buffered and view_geometry) or existing.customProperty(BUFFER_BAND_PROPERTY, 0))
                 and existing.customProperty('HidroCAUMAX/hydrology_clipped') == kind
                 and (kind == 'po' or
                      existing.customProperty('HidroCAUMAX/return_period') == int(period))):
@@ -323,10 +340,36 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
                     existing_node = moved
                 existing_node.setItemVisibilityChecked(True)
                 existing_node.setExpanded(False)  # Keep P₀ / Pd-T legend folded.
+                set_buffer_visible(existing, show_buffer)
                 existing.triggerRepaint()
                 if replace_previous:
                     retain_latest_clip(project, kind, existing.id())
                 return existing
+    view_files = ()
+    if buffered and view_geometry is not None:
+        from .crop_buffer_view import build_buffer_view
+        view_files = build_buffer_view(path, *view_geometry)
+    layer = QgsRasterLayer(str(view_files[0] if view_files else path), name, 'gdal')
+    if not layer.isValid():
+        del layer
+        for file in view_files:
+            file.unlink(missing_ok=True)
+        raise ValueError('QGIS no puede abrir el ráster recortado.')
+    if view_files:
+        layer.setCustomProperty(CLIP_PATH_PROPERTY, str(Path(path).absolute()))
+        layer.setCustomProperty(BUFFER_BAND_PROPERTY, 2)
+    if edited:
+        layer.setName(name + ' · Editado')
+        layer.setCustomProperty('HidroCAUMAX/hydrology_edited', True)
+    if kind == 'po':
+        from .po_style import apply_po_style
+        apply_po_style(layer)
+    layer.setCustomProperty('HidroCAUMAX/hydrology_clipped', kind)
+    if fingerprint:
+        layer.setCustomProperty('HidroCAUMAX/hydrology_basin_fingerprint', fingerprint)
+    if kind == 'pd':
+        layer.setCustomProperty('HidroCAUMAX/return_period', int(period))
+    set_buffer_visible(layer, show_buffer)
     project.addMapLayer(layer, False)
     node = root.insertLayer(0, layer)
     if node is None:
@@ -334,9 +377,12 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
         raise RuntimeError('No se pudo incorporar la capa recortada al árbol de QGIS.')
     node.setItemVisibilityChecked(True)
     node.setExpanded(False)  # User can manually expand the legend later.
-    if register_generated:
+    if register_generated or view_files:
         try:
-            register_dataset(path, project=project)
+            if register_generated:
+                register_dataset(path, project=project)
+            for file in view_files:
+                register_dataset(file, project=project)
         except (OSError, RuntimeError, ValueError):
             project.removeMapLayer(layer.id())
             raise
@@ -349,7 +395,7 @@ class PoClipTask(QgsTask):
     """Background GDAL clipping; QGIS layer publication stays on GUI thread."""
 
     def __init__(self, generation, source, geometry, crs_wkt, path, callback, *, kind='po',
-                 restore_official_for=None):
+                 restore_official_for=None, buffer_metres=0):
         if kind not in ('po', 'pd'):
             raise ValueError('Tipo de recorte no reconocido.')
         label = 'P₀' if kind == 'po' else 'Pd-T CEDEX'
@@ -365,6 +411,7 @@ class PoClipTask(QgsTask):
         self.result = None
         self.error = ''
         self.restore_official_for = restore_official_for
+        self.buffer_metres = buffer_metres
         self.official_stats = None
 
     def run(self):
@@ -379,7 +426,8 @@ class PoClipTask(QgsTask):
                 if self.official_stats['status'] not in ('ok', 'partial'):
                     raise ValueError('No se pudieron recuperar los estadísticos oficiales.')
             self.result = clip_po_to_basin(self.source, self.geometry, self.crs_wkt,
-                                           self.path, cancelled=self.isCanceled, kind=self.kind)
+                                           self.path, cancelled=self.isCanceled, kind=self.kind,
+                                           buffer_metres=self.buffer_metres)
             if self.restore_official_for is not None and _source_stamp(self.source) != stamp:
                 raise ValueError('La fuente original ha cambiado durante la recuperación.')
             return not self.isCanceled()

@@ -188,7 +188,8 @@ def _surface_area(geometry):
     return 0.0
 
 
-def basin_raster_mean(analysis, path, *, statistics=False, profile=False, cancelled=lambda: False, progress=lambda pct: None, value_overrides=None):
+def basin_raster_mean(analysis, path, *, statistics=False, profile=False, cancelled=lambda: False,
+                      progress=lambda pct: None, value_overrides=None, allow_buffer_overrides=False):
     """Mean physical millimetres weighted by exact positive-area intersections.
 
     covered_area is basin overlap with the raster grid, including NoData cells;
@@ -338,7 +339,8 @@ def basin_raster_mean(analysis, path, *, statistics=False, profile=False, cancel
                     else:
                         excluded += 1
         _check(cancelled)
-        if remaining_overrides:
+        # A buffered edit may also change pixels with no area inside the basin.
+        if remaining_overrides and not allow_buffer_overrides:
             raise ValueError('Hay celdas editadas fuera del área válida de la cuenca.')
         coverage = math.fsum(covered)
         valid = math.fsum(valid_area)

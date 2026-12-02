@@ -1,3 +1,7 @@
+# HidroCAUMAX 1.0.48 (02/12/2026)
+
+- Los recortes de P₀ y Pd-T del MDT de 500 m incorporan una franja de 500 m tanto en IC-5.2 como en SNZI. La casilla Buffer actúa sobre la vista de QGIS. Las exportaciones conservan la franja y las medias se calculan dentro de la divisoria.
+
 # HidroCAUMAX 1.0.47 (02/12/2026)
 
 - El perfil longitudinal fija el abscisado en L, muestra L10-85 como un tramo superpuesto y presenta las longitudes o pendientes medias del modo activo.

@@ -11,7 +11,7 @@ from osgeo import gdal, osr
 from qgis.core import QgsTask
 
 from .basin_hydrology import MAX_CANDIDATE_CELLS, basin_fingerprint, basin_raster_mean
-from .po_clip import clipped_raster_sha256, inspect_clipped_raster
+from .po_clip import BUFFER_DISTANCE_M, BUFFER_METADATA, clipped_raster_sha256, inspect_clipped_raster
 
 
 def _stamp(path):
@@ -73,6 +73,7 @@ class EditGrid:
     source_stamp: str
     crop_stamp: str
     crs_wkt: str = ''
+    buffered: bool = False
 
     def physical(self, row, col):
         return float(self.raw[row, col]) * self.scale + self.offset
@@ -144,7 +145,7 @@ def read_edit_grid(path, source, kind, fingerprint, *, expected_sha256=None):
             raise ValueError('Los archivos han cambiado durante la lectura.')
         return EditGrid(path, source, source_text, kind, fingerprint, ct, (row,col), scale,
                         offset, float(nodata), raw, original, valid, source_stamp, crop_stamp,
-                        crop.GetProjectionRef())
+                        crop.GetProjectionRef(), crop.GetMetadataItem(BUFFER_METADATA) == str(BUFFER_DISTANCE_M))
     finally:
         src = crop = None
 
@@ -199,6 +200,7 @@ def prepare_edited_clip(analysis, grid, edits, destination, *,
                  for y,x in zip(rows,cols)}
     stats = basin_raster_mean(analysis, grid.source_text, statistics=True,
         profile=grid.kind=='pd', value_overrides=overrides, cancelled=cancelled,
+        allow_buffer_overrides=grid.buffered,
         progress=lambda pct: progress(pct*.9))
     if stats['status'] not in ('ok','partial') or stats['mean_mm'] is None:
         raise ValueError('No se ha podido recalcular la edición: ' + '; '.join(stats['notes']))
