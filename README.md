@@ -2,7 +2,7 @@
 
 ## HidroCAUMAX 1.0.51
 
-- En IC-5.2 y SNZI, la casilla **Buffer** de los recortes de **P₀** y **Pd-T** del MDT de **500 × 500 m** aparece desmarcada por defecto. Al marcarla se muestra la franja de **1.000 m** en QGIS. El GeoTIFF conserva la franja completa.
+- En IC-5.2 y SNZI, los recortes de **P₀** y **Pd-T** del MDT de **500 × 500 m** tienen una franja de **1.000 m** y la casilla **Buffer** aparece desmarcada por defecto. Con los MDT de **25 × 25 m** y **5 × 5 m**, la franja es de **500 m** y la casilla aparece marcada por defecto. La casilla solo controla la visibilidad en QGIS. El GeoTIFF exportado conserva la franja completa.
 
 ## HidroCAUMAX 1.0.50
 

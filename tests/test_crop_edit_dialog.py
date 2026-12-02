@@ -68,7 +68,7 @@ class CropEditDialogTests(unittest.TestCase):
         self.assertIsNotNone(editor, str(self.warnings.call_args))
         self.assertFalse(editor.isModal())
         self.assertIsNot(self.case.canvas.mapTool(), previous_tool)
-        row, col = np.argwhere(editor.model.grid.valid)[0]
+        row, col = np.argwhere(editor.model.basin_mask)[0]
         self.assertTrue(editor.model.setData(editor.model.index(int(row), int(col)), str(value)))
         editor.accept()
         self.assertIsNone(self.dialog._clip_editor)
@@ -97,6 +97,112 @@ class CropEditDialogTests(unittest.TestCase):
 
     def test_existing_500_metre_buffers_remain_visible_and_editable(self):
         self.verify_native_buffer(legacy=True)
+
+    def test_rational_improved_mdt_crops_start_with_their_500_metre_buffer_visible(self):
+        for resolution in (25, 5):
+            with self.subTest(resolution=resolution):
+                self.verify_improved_buffer(resolution)
+
+    def test_snczi_improved_mdt_crops_start_with_their_500_metre_buffer_visible(self):
+        for resolution in (25, 5):
+            with self.subTest(resolution=resolution):
+                self.verify_improved_buffer(resolution, snczi=True)
+
+    def verify_improved_buffer(self, resolution, *, snczi=False):
+        from caumax_consulta.basin_hydrology import basin_raster_mean
+        from caumax_consulta.po_clip import BUFFER_METADATA, clip_layer_path
+        from qgis.core import QgsGeometry
+
+        if resolution == 5:
+            variant = self.case.fine_variant()
+            query, analysis = variant['query'], variant['analysis']
+        else:
+            query, analysis = self.case.fixture.query, self.case.fixture.analysis
+        self.assertEqual((analysis.cell_width, analysis.cell_height), (resolution, resolution))
+        basin = QgsGeometry()
+        basin.fromWkb(analysis.geometry_wkb)
+        expanded = basin.buffer(495, 16)
+        target = SimpleNamespace(geometry_wkb=bytes(expanded.asWkb()), crs_wkt=analysis.crs_wkt,
+                                 area_m2=expanded.area())
+
+        # The basin and its enlarged footprint cross the 500 m source pixels
+        # away from their edges. A centre-only cutline for the buffer would
+        # drop the diagonal neighbours and leave part of the footprint empty.
+        center_x, center_y = query.x + 5, query.y + 5
+        self.assertTrue(basin.contains(QgsPointXY(center_x, center_y)))
+        transform = (center_x - 1750, 500, 0, center_y + 1750, 0, -500)
+        sources = {}
+        for kind, offset in (('po', 10), ('pd', 40)):
+            path = self.folder / f'{kind}-source-500-for-{resolution}.tif'
+            values = np.arange(49, dtype=np.float32).reshape(7, 7) + offset
+            fixture._write(path, values, transform, self.case.fixture.reference)
+            sources[kind] = str(path)
+            self.originals[str(path)] = path.read_bytes()
+        self.case.sources['p0'] = sources['po']
+        self.case.sources['rainfall'].update(dict.fromkeys(self.case.sources['rainfall'], sources['pd']))
+
+        snapshot = fixture.raster_snapshot()
+        snapshot['point'] = dict(x=query.x, y=query.y, crs_wkt=query.crs.toWkt())
+        with patch('caumax_consulta.flow_quantiles.sample_quantiles', return_value=snapshot):
+            if snczi:
+                query = replace(query, source_kind='caumax_raster', rational_context=None,
+                                flow=40., period=100)
+            self.dialog = self.case.make_dialog(query=query)
+            self.dialog.analysis = analysis
+            self.dialog._active_resolution_key = str(resolution)
+            self.dialog._display_analysis()
+        self.widget = self.dialog.basin_hydrology_widget
+        self.dialog._calculate_basin_hydrology('both')
+        task = self.case.manager.tasks[-1]
+        self.assertTrue(task.run(), task.error)
+        task.finished(True)
+        before = self.widget.snapshot()
+
+        for kind, mean in (('po', 34), ('pd', 64)):
+            with self.subTest(kind=kind):
+                path = self.crop(kind)
+                check = getattr(self.widget, f'{kind}_buffer_check')
+                self.assertTrue(check.isEnabled())
+                self.assertTrue(check.isChecked())
+                layer = self.dialog._active_clip_layer(kind)
+                self.assertEqual(clip_layer_path(layer).resolve(), path.resolve())
+                self.assertIs(self.project.layerTreeRoot().findLayer(layer.id()).parent(),
+                              self.project.layerTreeRoot())
+                self.assertEqual(layer.renderer().alphaBand(), -1)
+                raw = gdal.Open(str(path), gdal.GA_ReadOnly)
+                self.assertEqual(raw.GetMetadataItem(BUFFER_METADATA), '500')
+                self.assertEqual(raw.GetGeoTransform()[1:3], (500., 0.))
+                self.assertEqual(raw.GetGeoTransform()[4:6], (0., -500.))
+                values = raw.ReadAsArray()
+                visible = gdal.Open(layer.source(), gdal.GA_ReadOnly)
+                strict = visible.GetRasterBand(2).ReadAsArray() == 255
+                valid = values != raw.GetRasterBand(1).GetNoDataValue()
+                self.assertEqual(np.count_nonzero(strict & valid), 1)
+                row, col = map(int, np.argwhere(valid & ~strict)[0])
+                strict_row, strict_col = map(int, np.argwhere(strict & valid)[0])
+                raw = visible = None
+                self.assertAlmostEqual(basin_raster_mean(analysis, path)['mean_mm'], mean)
+                self.assertAlmostEqual(basin_raster_mean(target, path)['valid_fraction'], 1.0)
+                shown = layer.renderer().block(1, layer.extent(), values.shape[1], values.shape[0])
+                self.assertGreater(QColor.fromRgba(shown.color(row, col)).alpha(), 0)
+                check.click()
+                self.assertFalse(check.isChecked())
+                self.assertEqual(layer.renderer().alphaBand(), 2)
+                hidden = layer.renderer().block(1, layer.extent(), values.shape[1], values.shape[0])
+                self.assertEqual(QColor.fromRgba(hidden.color(row, col)).alpha(), 0)
+                self.assertGreater(QColor.fromRgba(hidden.color(strict_row, strict_col)).alpha(), 0)
+                destination = self.folder / f'export-{kind}-{resolution}.tif'
+                with patch('caumax_consulta.improved_storage.generated_layers_directory',
+                           return_value=self.folder), patch.object(
+                               QFileDialog, 'getSaveFileName', return_value=(str(destination), '')):
+                    getattr(self.dialog, f'_export_{kind}_clip')()
+                self.assertFalse(self.warnings.called, str(self.warnings.call_args))
+                self.assertEqual(destination.read_bytes(), path.read_bytes())
+                self.assertEqual(self.widget.snapshot(), before)
+                self.crop(kind)
+                self.assertTrue(check.isChecked())
+                self.assertEqual(self.dialog._active_clip_layer(kind).renderer().alphaBand(), -1)
+        self.assert_originals()
 
     def verify_native_buffer(self, *, snczi=False, legacy=False):
         from caumax_consulta.basin_hydrology import basin_raster_mean
@@ -157,7 +263,11 @@ class CropEditDialogTests(unittest.TestCase):
                     with patch.object(self.dialog, '_clip_buffer_metres', return_value=500):
                         path = self.crop(kind)
                 else:
+                    self.crop(kind)
+                    check.click()
+                    self.assertTrue(check.isChecked())
                     path = self.crop(kind)
+                self.assertFalse(check.isChecked())
                 root_bytes = path.read_bytes()
                 layer = self.dialog._active_clip_layer(kind)
                 self.assertEqual(clip_layer_path(layer).resolve(), path.resolve())
@@ -248,9 +358,12 @@ class CropEditDialogTests(unittest.TestCase):
         self.addCleanup(bridge.setLayerInsertionPoint, tree, 0)
         for kind in ('po', 'pd'):
             with self.subTest(kind=kind):
-                path = self.crop(kind)
-                self.assertFalse(getattr(self.widget, f'{kind}_buffer_check').isEnabled())
-                old_layer = next(l for l in self.project.mapLayers().values() if l.source() == str(path))
+                self.crop(kind)
+                check = getattr(self.widget, f'{kind}_buffer_check')
+                self.assertTrue(check.isEnabled())
+                self.assertTrue(check.isChecked())
+                check.click()
+                old_layer = self.dialog._active_clip_layer(kind)
                 old_id = old_layer.id()
                 old_layer.renderer().setOpacity(.42)
                 tree.findLayer(old_id).setItemVisibilityChecked(False)
@@ -258,11 +371,13 @@ class CropEditDialogTests(unittest.TestCase):
                 task = self.begin_edit(kind)
                 self.finish_edit(task)
                 self.assertNotIn(old_id, self.project.mapLayers())
-                layer = next(l for l in self.project.mapLayers().values() if l.source() == str(task.path))
+                layer = self.dialog._active_clip_layer(kind)
                 node = tree.findLayer(layer.id())
                 self.assertIs(node.parent(), tree)
                 self.assertFalse(node.itemVisibilityChecked())
                 self.assertAlmostEqual(layer.renderer().opacity(), .42)
+                self.assertFalse(check.isChecked())
+                self.assertEqual(layer.renderer().alphaBand(), 2)
                 self.assertTrue(layer.name().endswith(' · Editado'))
                 after = self.widget.snapshot()
                 if kind == 'po':
@@ -362,7 +477,7 @@ class CropEditDialogTests(unittest.TestCase):
         self.dialog._edit_clipped_raster('pd')
         editor = self.dialog._clip_editor
         self.assertIsNotNone(editor)
-        row, col = np.argwhere(editor.model.grid.valid)[0]
+        row, col = np.argwhere(editor.model.basin_mask)[0]
         self.assertTrue(editor.model.setData(editor.model.index(int(row), int(col)), '13,5'))
         self.widget.pd_period_combo.setCurrentIndex(self.widget.pd_period_combo.findData(25))
         self.assertIsNone(self.dialog._clip_editor)
@@ -385,7 +500,7 @@ class CropEditDialogTests(unittest.TestCase):
         editor = self.dialog._clip_editor
         self.assertIsNotNone(editor)
         grid = editor.model.grid
-        row, col = map(int, np.argwhere(grid.valid)[0])
+        row, col = map(int, np.argwhere(editor.model.basin_mask)[0])
         x, y = gdal.ApplyGeoTransform(grid.transform, col + .5, row + .5)
         pixel = canvas.mapSettings().mapToPixel().transform(QgsPointXY(x, y))
         position = QPoint(round(pixel.x()), round(pixel.y()))
@@ -451,13 +566,15 @@ class CropEditDialogTests(unittest.TestCase):
         self.assert_originals()
 
     def test_fixed_pd_scale_applies_to_latest_period_and_survives_reopen(self):
+        from caumax_consulta.po_clip import clip_layer_path
+
         scale_property = 'HidroCAUMAX/ramp_display_range_mm'
         po = self.crop('po')
         pd100 = self.crop('pd')
         self.widget.pd_period_combo.setCurrentIndex(self.widget.pd_period_combo.findData(25))
         pd25 = self.crop('pd')
-        layers = {Path(layer.source()): layer for layer in self.project.mapLayers().values()
-                  if layer.source() in map(str, (po, pd100, pd25))}
+        layers = {clip_layer_path(layer): layer for layer in self.project.mapLayers().values()
+                  if clip_layer_path(layer) in (po, pd100, pd25)}
         self.assertEqual(set(layers), {po, pd25})
         original_ranges = {path: list(layer.customProperty(scale_property))
                            for path, layer in layers.items()}
@@ -563,9 +680,7 @@ class CropEditDialogTests(unittest.TestCase):
         snapshot = self.widget.snapshot()
         path = self.folder / 'edited-pixels-changed.json'
         save_session(path, self.dialog.analysis, self.dialog.query, self.dialog.get_smoothing_state())
-        layer_id = next(layer.id() for layer in self.project.mapLayers().values()
-                        if layer.source() == str(edited.path))
-        self.project.removeMapLayer(layer_id)
+        self.project.removeMapLayer(self.dialog._active_clip_layer('po').id())
         row, col = next(iter(edited.edits))
         dataset = gdal.Open(str(edited.path), gdal.GA_Update)
         self.assertIsNotNone(dataset)
@@ -598,10 +713,7 @@ class CropEditDialogTests(unittest.TestCase):
         self.finish_edit(edited)
         before = self.widget.snapshot()
         self.assertNotEqual(before['rainfall_results']['100']['mean_mm'], official['mean_mm'])
-        for layer in self.project.mapLayers().values():
-            if layer.source() == str(edited.path):
-                self.project.removeMapLayer(layer.id())
-                break
+        self.project.removeMapLayer(self.dialog._active_clip_layer('pd').id())
         edited.path.unlink()
 
         count = len(self.case.manager.tasks)
@@ -635,8 +747,7 @@ class CropEditDialogTests(unittest.TestCase):
         self.assertEqual(self.widget.snapshot(), expected)
         self.assertTrue(self.dialog._pd_clip_path.is_file())
         self.assertNotEqual(self.dialog._pd_clip_path, edited.path)
-        layer = next(layer for layer in self.project.mapLayers().values()
-                     if layer.source() == str(self.dialog._pd_clip_path))
+        layer = self.dialog._active_clip_layer('pd')
         tree = self.project.layerTreeRoot()
         self.assertEqual(tree.findLayer(layer.id()).parent(), tree)
         self.assert_originals()
@@ -700,8 +811,7 @@ class CropEditDialogTests(unittest.TestCase):
         self.dialog._clip_po_to_basin()
         self.assertFalse(self.warnings.called, str(self.warnings.call_args))
         self.assertEqual(self.dialog._po_visible_path, permanent)
-        permanent_layer = next(layer.id() for layer in self.project.mapLayers().values()
-                               if layer.source() == str(permanent))
+        permanent_layer = self.dialog._active_clip_layer('po').id()
 
         from caumax_consulta.generated_cleanup import delete_generated, deletion_plan
         plan = deletion_plan(self.project, roots=[])

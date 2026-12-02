@@ -412,6 +412,13 @@ class RationalBasinDialogTests(unittest.TestCase):
                         formulas = chart.findall('.//{*}ser//{*}f')
                         self.assertTrue(formulas)
                         self.assertTrue(all(node.text.startswith('Datos!$') for node in formulas))
+                        if control is profile.export:
+                            lines = chart.findall('.//{*}ser/{*}spPr/{*}ln')
+                            self.assertEqual(len(lines), 3)
+                            self.assertGreater(int(lines[0].get('w')), 0)
+                            self.assertEqual(lines[0].get('w'), lines[1].get('w'))
+                            marker = chart.find('.//{*}ser/{*}marker/{*}spPr/{*}solidFill/{*}srgbClr')
+                            self.assertEqual(marker.get('val').lower(), 'ffdb4d')
 
     def test_rational_window_resizes_and_keeps_actions_and_user_geometry(self):
         from qgis.PyQt.QtGui import QFont, QFontDatabase

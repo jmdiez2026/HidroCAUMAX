@@ -1408,8 +1408,14 @@ class BasinDialog(QDialog):
             self.basin_hydrology_widget.set_clip_export_available(False)
             self.basin_hydrology_widget.set_clip_buffer_available('po', False)
 
+    def _clip_uses_improved_mdt(self):
+        return max(self.analysis.cell_width, self.analysis.cell_height) < 500 - 1e-6
+
     def _clip_buffer_metres(self):
-        from .po_clip import BUFFER_DISTANCE_M
+        from .po_clip import BUFFER_DISTANCE_M, IMPROVED_BUFFER_DISTANCE_M
+
+        if self._clip_uses_improved_mdt():
+            return IMPROVED_BUFFER_DISTANCE_M
         if all(abs(cell_size - 500) < 1e-6 for cell_size in
                (self.analysis.cell_width, self.analysis.cell_height)):
             return BUFFER_DISTANCE_M
@@ -1445,6 +1451,7 @@ class BasinDialog(QDialog):
                               self.analysis.geometry_wkb, self.analysis.crs_wkt,
                               path, self._po_clip_finished,
                               buffer_metres=self._clip_buffer_metres(),
+                              buffer_all_touched=self._clip_uses_improved_mdt(),
                               restore_official_for=self.analysis if edited else None)
             self._po_clip_task = task
             self._po_clip_fingerprint = fingerprint
@@ -1477,7 +1484,7 @@ class BasinDialog(QDialog):
                 task.error or 'No se pudo completar el recorte P₀.')
             return
         try:
-            layer = self._publish_clip_view(task.result, 'po')
+            layer = self._publish_clip_view(task.result, 'po', use_buffer_default=True)
             self._apply_clip_style(layer, 'po')
             self._po_clip_path = Path(task.result)
             self._po_visible_path = Path(task.result)
@@ -1560,14 +1567,16 @@ class BasinDialog(QDialog):
                      and layer.customProperty('HidroCAUMAX/hydrology_clipped') == kind
                      and clip_layer_path(layer).resolve() == source), None)
 
-    def _publish_clip_view(self, path, kind, period=None, **options):
+    def _publish_clip_view(self, path, kind, period=None, *, use_buffer_default=False, **options):
         from .po_clip import BUFFER_BAND_PROPERTY, publish_clipped_raster
 
         widget = self.basin_hydrology_widget
         geometry = (self.analysis.geometry_wkb, self.analysis.crs_wkt)
+        visible = self._clip_uses_improved_mdt() if use_buffer_default else widget.buffer_visible(kind)
         layer = publish_clipped_raster(path, kind, period, view_geometry=geometry,
-                                       show_buffer=widget.buffer_visible(kind), **options)
-        widget.set_clip_buffer_available(kind, layer.customProperty(BUFFER_BAND_PROPERTY, 0))
+                                       show_buffer=visible, **options)
+        widget.set_clip_buffer_available(kind, layer.customProperty(BUFFER_BAND_PROPERTY, 0),
+                                         visible=visible)
         return layer
 
     def _show_clip_buffer(self, kind, visible):
@@ -1590,7 +1599,8 @@ class BasinDialog(QDialog):
     def _publish_restored_clip(self, path, kind, period, display_range, preserve_existing):
         from .po_style import ramp_labels
         existing_ids = set(QgsProject.instance().mapLayers()) if preserve_existing else set()
-        layer = self._publish_clip_view(path, kind, period, register_generated=False)
+        layer = self._publish_clip_view(path, kind, period, register_generated=False,
+                                        use_buffer_default=self._active_clip_layer(kind) is None)
         if preserve_existing and layer.id() in existing_ids:
             # Old JSON did not contain styling. Respect an existing QGIS layer
             # and reuse its HidroCAUMAX palette for the report when available.
@@ -1714,6 +1724,7 @@ class BasinDialog(QDialog):
                 self._pd_clip_generation, source, self.analysis.geometry_wkb,
                 self.analysis.crs_wkt, destination, self._pd_clip_finished, kind='pd',
                 buffer_metres=self._clip_buffer_metres(),
+                buffer_all_touched=self._clip_uses_improved_mdt(),
                 restore_official_for=self.analysis if edited else None)
             task.selected_period = period
             self._pd_clip_task = task
@@ -1753,7 +1764,7 @@ class BasinDialog(QDialog):
                 task.error or 'No se pudo completar el recorte Pd-T.')
             return
         try:
-            layer = self._publish_clip_view(task.result, 'pd', period)
+            layer = self._publish_clip_view(task.result, 'pd', period, use_buffer_default=True)
             self._apply_clip_style(layer, 'pd')
             self._pd_clip_path = Path(task.result)
             self._pd_visible_path = Path(task.result)

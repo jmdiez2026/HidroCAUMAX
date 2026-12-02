@@ -1,6 +1,7 @@
 # HidroCAUMAX 1.0.51 (02/12/2026)
 
-- La casilla Buffer de P₀ y Pd-T se inicia desmarcada en IC-5.2 y SNZI. Se puede marcar para mostrar en QGIS la franja que conserva el GeoTIFF.
+- En IC-5.2 y SNZI, los recortes de P₀ y Pd-T del MDT de 500 × 500 m tienen un buffer de 1.000 m oculto por defecto. Con los MDT de 25 × 25 m y 5 × 5 m, el buffer es de 500 m y se muestra por defecto. La casilla solo controla la visibilidad en QGIS y el GeoTIFF exportado conserva la franja completa.
+- Las series L y L10-85 del perfil longitudinal tienen el mismo grosor en el gráfico y en el libro de Excel exportado. Los extremos del tramo central se señalan en amarillo.
 
 # HidroCAUMAX 1.0.50 (02/12/2026)
 

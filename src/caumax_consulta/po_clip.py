@@ -17,6 +17,7 @@ from qgis.core import QgsTask
 
 EXPORT_FILENAME = 'CONSULTA_Umbral Po Cuenca.tif'
 BUFFER_DISTANCE_M = 1000
+IMPROVED_BUFFER_DISTANCE_M = 500
 BUFFER_METADATA = 'HIDROCAUMAX_BUFFER_M'
 CLIP_PATH_PROPERTY = 'HidroCAUMAX/hydrology_clip_path'
 BUFFER_BAND_PROPERTY = 'HidroCAUMAX/hydrology_buffer_band'
@@ -85,11 +86,11 @@ def basin_clip_fingerprint(geometry_wkb, basin_crs_wkt):
 
 
 def clip_po_to_basin(source_path, geometry_wkb, basin_crs_wkt, destination,
-                     *, cancelled=lambda: False, kind='po', buffer_metres=0):
+                     *, cancelled=lambda: False, kind='po', buffer_metres=0, buffer_all_touched=False):
     """Clip Po to active watershed without changing pixel centres or values.
 
     A source-aligned window and a vector cutline retain the native raster grid.
-    The background outside the polygon is NoData, not zero Po.
+    A buffered crop can retain every pixel intersected by the expanded polygon.
     """
     if kind not in ('po', 'pd'):
         raise ValueError('Tipo de capa hidrológica no reconocido.')
@@ -173,6 +174,7 @@ def clip_po_to_basin(source_path, geometry_wkb, basin_crs_wkt, destination,
                 format='GTiff', outputBounds=(xmin_out, ymin_out, xmax_out, ymax_out),
                 width=width, height=height, dstSRS=source_wkt, resampleAlg='near',
                 cutlineDSName=str(cutline), cutlineLayer='mascara',
+                warpOptions=['CUTLINE_ALL_TOUCHED=TRUE'] if buffer_metres and buffer_all_touched else None,
                 dstNodata=-9999., outputType=gdal.GDT_Float64,
                 creationOptions=['TILED=YES', 'COMPRESS=LZW'],
                 callback=lambda *_: not cancelled())
@@ -403,7 +405,7 @@ class PoClipTask(QgsTask):
     """Background GDAL clipping; QGIS layer publication stays on GUI thread."""
 
     def __init__(self, generation, source, geometry, crs_wkt, path, callback, *, kind='po',
-                 restore_official_for=None, buffer_metres=0):
+                 restore_official_for=None, buffer_metres=0, buffer_all_touched=False):
         if kind not in ('po', 'pd'):
             raise ValueError('Tipo de recorte no reconocido.')
         label = 'P₀' if kind == 'po' else 'Pd-T CEDEX'
@@ -420,6 +422,7 @@ class PoClipTask(QgsTask):
         self.error = ''
         self.restore_official_for = restore_official_for
         self.buffer_metres = buffer_metres
+        self.buffer_all_touched = buffer_all_touched
         self.official_stats = None
 
     def run(self):
@@ -435,7 +438,8 @@ class PoClipTask(QgsTask):
                     raise ValueError('No se pudieron recuperar los estadísticos oficiales.')
             self.result = clip_po_to_basin(self.source, self.geometry, self.crs_wkt,
                                            self.path, cancelled=self.isCanceled, kind=self.kind,
-                                           buffer_metres=self.buffer_metres)
+                                           buffer_metres=self.buffer_metres,
+                                           buffer_all_touched=self.buffer_all_touched)
             if self.restore_official_for is not None and _source_stamp(self.source) != stamp:
                 raise ValueError('La fuente original ha cambiado durante la recuperación.')
             return not self.isCanceled()

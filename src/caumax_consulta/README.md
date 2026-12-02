@@ -4,7 +4,7 @@ Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica
 
 ## Novedades v1.0.51
 
-En IC-5.2 y SNZI, los nuevos recortes P₀ y Pd-T del MDT de 500 × 500 m incluyen una franja de 1.000 m. La casilla **Buffer** aparece desmarcada junto a cada botón de exportación. Al marcarla se muestra la franja en QGIS. El GeoTIFF conserva la franja y los estadísticos ponderan solo la superficie de la divisoria.
+En IC-5.2 y SNZI, los nuevos recortes P₀ y Pd-T del MDT de **500 × 500 m** incluyen una franja de **1.000 m**, con la casilla **Buffer** desmarcada por defecto. Los recortes de los MDT de **25 × 25 m** y **5 × 5 m** incluyen una franja de **500 m**, con la casilla marcada por defecto. La casilla, junto al botón de exportación, solo controla la visibilidad en QGIS. El GeoTIFF exportado conserva la franja completa y los estadísticos ponderan solo la superficie dentro de la divisoria.
 
 ## Novedades v1.0.47
 

@@ -26,6 +26,7 @@ from .native_decimal import format_decimal
 FULL_COLOR = '#1482b4'
 CENTRAL_COLOR = '#227345'
 ENDPOINT_COLOR = '#ffdb4d'
+PROFILE_LINE_WIDTH = 2
 
 
 def _integer_ticks(lower, upper, step):
@@ -191,10 +192,11 @@ class _Plot(QWidget):
         painter.restore()
         painter.save()
         painter.setClipRect(box.adjusted(-1, -1, 1, 1))
-        painter.setPen(QPen(QColor(FULL_COLOR), 2))
+        painter.setPen(QPen(QColor(FULL_COLOR), PROFILE_LINE_WIDTH))
         painter.drawPath(self._line_path(profile.rows[:, 0], profile.values, box))
         if profile.central_values.size:
-            painter.setPen(QPen(QColor(CENTRAL_COLOR), 4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            painter.setPen(QPen(QColor(CENTRAL_COLOR), PROFILE_LINE_WIDTH,
+                                Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             painter.drawPath(self._line_path(profile.central_stations, profile.central_values, box))
         if profile.selected is not None:
             index = profile.selected
@@ -447,13 +449,13 @@ class CourseTerrainWidget(QWidget):
         x_title, y_title = 'Abscisado (km)', self.axis_title
         headers = [x_title, y_title]
         columns = [self.rows[:, 0], self.values]
-        series = [Series('L', 0, 1, FULL_COLOR[1:])]
+        series = [Series('L', 0, 1, FULL_COLOR[1:], PROFILE_LINE_WIDTH)]
         if self.central_values.size:
             headers.extend(('Abscisado L10-85 (km)', f'{y_title} L10-85',
                             'Extremos L10-85 (km)', f'{y_title} en los extremos'))
             columns.extend((self.central_stations, self.central_values,
                             self.central_stations[[0, -1]], self.central_values[[0, -1]]))
-            series.extend((Series('L10-85', 2, 3, CENTRAL_COLOR[1:], 4),
+            series.extend((Series('L10-85', 2, 3, CENTRAL_COLOR[1:], PROFILE_LINE_WIDTH),
                            Series('Extremos L10-85', 4, 5, CENTRAL_COLOR[1:], 0, ENDPOINT_COLOR[1:])))
         return (headers, list(zip_longest(*columns)),
                 (Chart('Perfil Longitudinal Curso Principal', x_title, y_title, tuple(series),

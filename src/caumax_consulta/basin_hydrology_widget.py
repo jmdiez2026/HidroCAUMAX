@@ -9,7 +9,7 @@ import math
 from pathlib import Path, PureWindowsPath
 import re
 
-from qgis.PyQt.QtCore import QBuffer, QIODevice, QPointF, QRectF, QSize, Qt, pyqtSignal, QTimer
+from qgis.PyQt.QtCore import QBuffer, QIODevice, QPointF, QRectF, QSize, QSignalBlocker, Qt, pyqtSignal, QTimer
 from qgis.PyQt.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPen, QPolygonF, QTextDocument
 from qgis.PyQt.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout,
@@ -638,8 +638,12 @@ class BasinHydrologyWidget(QWidget):
     def buffer_visible(self, kind):
         return (self.po_buffer_check if kind == 'po' else self.pd_buffer_check).isChecked()
 
-    def set_clip_buffer_available(self, kind, available):
+    def set_clip_buffer_available(self, kind, available, *, visible=None):
         self._buffer_available[kind] = bool(available)
+        if visible is not None:
+            check = self.po_buffer_check if kind == 'po' else self.pd_buffer_check
+            with QSignalBlocker(check):
+                check.setChecked(bool(available and visible))
         if kind == 'po':
             self._refresh_po_actions()
         else:

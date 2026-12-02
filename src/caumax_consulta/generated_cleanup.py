@@ -29,6 +29,19 @@ def _stamp(path):
     return [stat.st_size, stat.st_mtime_ns, stat.st_ino]
 
 
+def _matches_reviewed_file(path, stamp, view_identity=None):
+    if not _plain_file(path):
+        return False
+    current = _stamp(path)
+    if current == stamp:
+        return True
+    if view_identity is None or current[2] != stamp[2]:
+        return False
+    from .crop_buffer_view import buffer_view_identity
+
+    return buffer_view_identity(path) == view_identity and _stamp(path) == current
+
+
 def _family(path):
     path = Path(path)
     if path.suffix.lower() == '.shp':
@@ -293,7 +306,9 @@ def deletion_plan(project=None, roots=None):
     Using roots=[] intentionally limits a test/inspection to registered files.
     """
     project = project or QgsProject.instance()
-    files, layers, protected = {}, {}, []
+    files, layers, protected, buffer_views = {}, {}, [], {}
+    from .crop_buffer_view import buffer_view_identity
+    from .po_clip import BUFFER_BAND_PROPERTY
     from .map_services import reference_layers, references_loading, is_reference_group
     references = {layer.id(): layer.name() for layer in reference_layers(project)}
     references_files = _reference_files(project)
@@ -327,6 +342,11 @@ def deletion_plan(project=None, roots=None):
                 for file in _family(path):
                     if _plain_file(file):
                         files[str(file.resolve())] = _stamp(file)
+                if (path.suffix.lower() == '.vrt' and str(path.resolve()) in records
+                        and layer.customProperty(BUFFER_BAND_PROPERTY, 0) == 2):
+                    identity = buffer_view_identity(path)
+                    if identity is not None:
+                        buffer_views[str(path.resolve())] = identity
             elif disk:
                 protected.append(str(path))
     # Never infer ownership of official P0 or CAUMAX defaults from file names,
@@ -334,7 +354,7 @@ def deletion_plan(project=None, roots=None):
     for name in source_protection:
         files.pop(name, None)
     protected = sorted(set(protected) | source_protection)
-    return dict(files=files, layers=layers, protected=protected,
+    return dict(files=files, layers=layers, protected=protected, buffer_views=buffer_views,
                 owned_roots=tuple(str(p) for p in owned_roots),
                 include_references=True, references=references,
                 reference_files=sorted(references_files),
@@ -354,6 +374,17 @@ def delete_generated(plan, project=None, canvas=None):
     before = set(project.mapLayers())
     protected = _protected_sources(project) | set(plan.get('reference_files', ()))
     selected = set(plan['files']) - protected
+    buffer_views = plan.get('buffer_views', {})
+    changed_views = set()
+    # Check before GDAL closes providers as well, since closing a provider can
+    # rewrite its cached description of an already modified VRT.
+    for name in selected & buffer_views.keys():
+        path = Path(name)
+        try:
+            if path.exists() and not _matches_reviewed_file(path, plan['files'][name], buffer_views[name]):
+                changed_views.add(name)
+        except OSError:
+            changed_views.add(name)
     # Cancel producers BEFORE removing providers. Worker callbacks are
     # invalidated by the controllers so late task completion cannot redraw.
     clear_delineations(close_dialogs=True, project=project, include_exports=True,
@@ -399,7 +430,7 @@ def delete_generated(plan, project=None, canvas=None):
         try:
             if not path.exists():
                 continue
-            if not _plain_file(path) or _stamp(path) != stamp:
+            if name in changed_views or not _matches_reviewed_file(path, stamp, buffer_views.get(name)):
                 failed.append(name + ': modificado desde la confirmación')
                 continue
             path.unlink()

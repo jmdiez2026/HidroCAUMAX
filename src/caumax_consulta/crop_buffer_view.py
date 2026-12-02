@@ -1,8 +1,53 @@
 """GDAL view that masks the fringe without changing the exported TIFF."""
+from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
+from xml.etree import ElementTree as ET
 
 from osgeo import gdal, ogr, osr
+
+
+def buffer_view_identity(path):
+    """Identify a generated VRT independently of caches GDAL writes on close."""
+    limit = 64 * 1024
+    try:
+        with path.open('rb') as stream:
+            raw = stream.read(limit + 1)
+        if len(raw) > limit:
+            return None
+        contents = raw.decode('utf-8-sig')
+        if '<!' in contents:
+            return None
+        root = ET.fromstring(contents)
+    except (OSError, UnicodeDecodeError, ET.ParseError):
+        return None
+    bands = root.findall('VRTRasterBand')
+    if (root.tag != 'VRTDataset' or len(bands) != 2 or bands[1].get('band') != '2'
+            or bands[1].findtext('ColorInterp') != 'Alpha'):
+        return None
+    for band in bands:
+        for histogram in band.findall('Histograms'):
+            band.remove(histogram)
+        for metadata in band.findall('Metadata'):
+            if metadata.get('domain'):
+                continue
+            for entry in metadata.findall('MDI'):
+                if entry.get('key', '').startswith('STATISTICS_'):
+                    metadata.remove(entry)
+            if not len(metadata):
+                band.remove(metadata)
+    # The alpha source's optional properties are derived from its GeoTIFF.
+    # Source filenames, bands, windows and other VRT settings remain checked.
+    for source in bands[1].findall('SimpleSource') + bands[1].findall('ComplexSource'):
+        for properties in source.findall('SourceProperties'):
+            source.remove(properties)
+    for element in root.iter():
+        if element.text and not element.text.strip():
+            element.text = None
+        if element.tail and not element.tail.strip():
+            element.tail = None
+    xml = ET.canonicalize(ET.tostring(root, encoding='unicode'))
+    return sha256(xml.encode('utf-8')).hexdigest()
 
 
 def _rasterize_basin_mask(mask, geometry_wkb, basin_crs_wkt):

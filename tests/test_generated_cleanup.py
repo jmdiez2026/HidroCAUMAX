@@ -149,6 +149,32 @@ class GeneratedCleanupTests(unittest.TestCase):
         self.assertTrue(path.exists())
         self.assertEqual(len(result['failed']), 1)
 
+    def test_registered_buffer_view_with_changed_source_is_preserved(self):
+        from caumax_consulta.po_clip import BUFFER_BAND_PROPERTY
+
+        data, _ = self.raster('crop.tif')
+        alpha, _ = self.raster('alpha.tif')
+        path = self.root / 'view.vrt'
+        view = gdal.BuildVRT(str(path), [str(data), str(alpha)], separate=True)
+        view.GetRasterBand(2).SetColorInterpretation(gdal.GCI_AlphaBand)
+        view = None
+        layer = QgsRasterLayer(str(path), 'Vista del recorte', 'gdal')
+        self.assertTrue(layer.isValid())
+        layer.setCustomProperty(BUFFER_BAND_PROPERTY, 2)
+        self.project.addMapLayer(layer)
+        cleanup.register_dataset(path, self.project)
+        plan = cleanup.deletion_plan(self.project, roots=[])
+        self.assertIn(str(path.resolve()), plan['buffer_views'])
+        original = path.read_text(encoding='utf-8')
+        replacement = original.replace('alpha.tif', 'different-mask.tif')
+        self.assertNotEqual(original, replacement)
+        path.write_text(replacement, encoding='utf-8')
+        result = cleanup.delete_generated(plan, self.project)
+        self.assertTrue(path.exists())
+        self.assertEqual(len(result['failed']), 1)
+        self.assertTrue(data.exists())
+        self.assertTrue(alpha.exists())
+
     def test_generated_cache_without_open_layers_and_locked_file(self):
         cache = self.root / 'cache'; cache.mkdir()
         first = cache / 'mdt.tif'; first.write_bytes(b'cache terrain')
