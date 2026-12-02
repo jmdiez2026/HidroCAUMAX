@@ -1,0 +1,50 @@
+name: QA Linux de Ayuda 1.0.56
+
+on:
+  push:
+    branches:
+      - qa/ayuda-linux-1.0.56
+
+permissions:
+  contents: read
+
+jobs:
+  ayuda:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      RELEASE_SHA: f379caa8a043f2bb96daefae3e26a5c6b4f8ebf8
+      QGIS_IMAGE: qgis/qgis@sha256:ddb8e114854ddeae75923a10e807aebe6895a144f1c9504416f4cc7bf813e07c
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f379caa8a043f2bb96daefae3e26a5c6b4f8ebf8
+          path: release
+          persist-credentials: false
+      - name: Confirmar la revisión candidata de HidroCAUMAX
+        run: |
+          test "$(git -C release rev-parse HEAD)" = "$RELEASE_SHA"
+          git -C release log -1 --format='%H %s'
+      - name: Descargar QGIS 3.44.16 para Ubuntu 24.04
+        run: docker pull "$QGIS_IMAGE"
+      - name: Ejecutar las pruebas del menú Ayuda en un perfil aislado de QGIS
+        run: |
+          docker run --rm -i --network none \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/release,dst=/release,readonly" \
+            --workdir /release --entrypoint /bin/bash \
+            -e QT_QPA_PLATFORM=offscreen -e PYTHONFAULTHANDLER=1 \
+            -e PYTHONDONTWRITEBYTECODE=1 -e PROJ_NETWORK=OFF \
+            "$QGIS_IMAGE" -s <<'CHECKS'
+          set -eu
+          export XDG_RUNTIME_DIR=/tmp/hidrocaumax-runtime
+          export QGIS_CUSTOM_CONFIG_PATH=/tmp/hidrocaumax-profile
+          export PYTHONPATH="/release/src:/release/tests${PYTHONPATH:+:$PYTHONPATH}"
+          install -d -m 700 "$XDG_RUNTIME_DIR" "$QGIS_CUSTOM_CONFIG_PATH"
+          /usr/bin/python3 -c 'from qgis.core import Qgis; from qgis.PyQt.QtCore import QT_VERSION_STR; from osgeo import gdal; print("QGIS", Qgis.QGIS_VERSION, "Qt", QT_VERSION_STR, "GDAL", gdal.VersionInfo("RELEASE_NAME"))'
+          failed=0
+          for module in test_native_help_menu test_about_dialog test_update_checker test_update_ui test_automatic_update test_manual_dialog test_native_toolbar; do
+            echo "=== $module ==="
+            timeout --signal=TERM --kill-after=5s 90s /usr/bin/python3 -m unittest -v "$module" || failed=1
+          done
+          exit "$failed"
+          CHECKS
