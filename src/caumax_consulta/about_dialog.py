@@ -50,7 +50,7 @@ class AboutDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle('Acerca de HidroCAUMAX')
         self.setObjectName('HidroCAUMAXAbout')
-        self.resize(650, 560)
+        self.resize(650, 580)
 
         metadata = _plugin_metadata()
         layout = QVBoxLayout(self)

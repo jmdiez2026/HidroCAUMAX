@@ -22,7 +22,7 @@ from osgeo import gdal
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtGui import QFont, QImage, QPalette
 from qgis.PyQt.QtTest import QSignalSpy, QTest
-from qgis.PyQt.QtWidgets import QLabel
+from qgis.PyQt.QtWidgets import QLabel, QStyle, QStyleOptionComboBox
 from qgis.core import QgsApplication
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -550,6 +550,16 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
             result['statistics'] = dict(median_mm=mean, min_mm=mean-2, max_mm=mean+2, stddev_mm=1)
         panel.restore(state)
         panel.show()
+        self.assertEqual(panel.pd_clip_button.text(), 'Recorte capa Pd-T')
+        self.assertEqual(panel.po_ramp_button.text(), 'Rampa')
+        self.assertEqual(panel.pd_ramp_button.text(), 'Rampa')
+        selector = panel.pd_period_combo
+        self.assertEqual([(selector.itemText(index), selector.itemData(index))
+                          for index in range(selector.count())],
+                         [(f'{period} años', period) for period in PERIODS])
+        self.assertEqual(panel.selected_pd_period(), 100)
+        selector.setCurrentIndex(selector.findData(500))
+        view_buffer, edit = panel.pd_buffer_check, panel.pd_edit_button
         observed_sizes = []
         for width in (324, 374, 850, 374):
             with self.subTest(width=width):
@@ -561,6 +571,27 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
                 for button in (panel.po_edit_button, panel.pd_edit_button):
                     self.assertFalse(button.icon().pixmap(button.iconSize()).isNull())
                     self.assertLessEqual(button.minimumSizeHint().width(), button.width())
+                self.assertEqual(panel.selected_pd_period(), 500)
+                option = QStyleOptionComboBox()
+                option.initFrom(selector)
+                option.frame = selector.hasFrame()
+                option.currentText = selector.currentText()
+                text_field = selector.style().subControlRect(
+                    QStyle.CC_ComboBox, option, QStyle.SC_ComboBoxEditField, selector)
+                arrow = selector.style().subControlRect(
+                    QStyle.CC_ComboBox, option, QStyle.SC_ComboBoxArrow, selector)
+                text_width = selector.fontMetrics().horizontalAdvance(selector.currentText())
+                self.assertGreaterEqual(text_field.width(), text_width)
+                self.assertLessEqual(text_field.width() - text_width, 4)
+                self.assertGreater(arrow.width(), 0)
+                self.assertLess(text_field.right(), arrow.right())
+                self.assertIs(view_buffer.parentWidget(), edit.parentWidget())
+                self.assertEqual(edit.x() - view_buffer.geometry().right() - 1,
+                                 edit.parentWidget().layout().spacing())
+                self.assertLessEqual(abs(edit.geometry().center().y()
+                                         - view_buffer.geometry().center().y()), 1)
+                if width < 400:
+                    self.assertGreater(panel._pd_rows.count(), 1)
                 plot = panel.plots
                 graph_width, graph_height = plot._render_size()
                 inputs = hydrology._precipitation_plot_inputs(plot.state)

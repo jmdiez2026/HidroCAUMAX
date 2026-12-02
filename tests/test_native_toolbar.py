@@ -32,10 +32,15 @@ class ToolbarTests(unittest.TestCase):
         self.addCleanup(lambda: project.removeMapLayers(list(set(project.mapLayers()) - before)))
         self.window = QMainWindow()
         self.window.setAttribute(Qt.WA_DontShowOnScreen)
+        plugin_menu = self.window.menuBar().addMenu('Complementos')
+        caumax_menu = plugin_menu.addMenu('CAUMAX')
+        self.load_native_layers = Mock()
+        caumax_menu.addAction('CARGAR CAPAS CAUMAX', self.load_native_layers)
         self.startup = QgisStartup()
         self.messages = Mock()
         self.iface = SimpleNamespace(mainWindow=lambda: self.window,
             addToolBar=self.window.addToolBar, addPluginToMenu=Mock(), removePluginMenu=Mock(),
+            pluginMenu=lambda: plugin_menu,
             messageBar=lambda: self.messages,
             initializationCompleted=self.startup.initializationCompleted)
         self.services = []
@@ -148,7 +153,11 @@ class ToolbarTests(unittest.TestCase):
             for y in range(min(active.height(), muted.height()))
             for x in range(min(active.width(), muted.width()))))
         QTest.mouseClick(button, Qt.LeftButton)
-        self.assertFalse(p._enabled)  # Logo delegates to CAUMAX, not restore.
+        self.load_native_layers.assert_called_once()
+        self.assertFalse(p._enabled)
+        self.assertEqual(p.action.icon().pixmap(32, 32, QIcon.Normal).toImage(), muted)
+        p.restore_action.trigger()
+        self.assertTrue(p._enabled)
         restored = p.action.icon().pixmap(32, 32, QIcon.Normal).toImage()
         self.assertEqual(active, restored)
 

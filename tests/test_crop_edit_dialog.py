@@ -12,7 +12,7 @@ from osgeo import gdal
 from qgis.PyQt.QtCore import QPoint, Qt
 from qgis.PyQt.QtGui import QColor
 from qgis.PyQt.QtTest import QTest
-from qgis.PyQt.QtWidgets import QFileDialog, QMessageBox
+from qgis.PyQt.QtWidgets import QFileDialog, QMessageBox, QPushButton
 from qgis.core import Qgis, QgsPointXY, QgsRectangle
 
 import test_rational_basin_dialog as fixture
@@ -88,6 +88,33 @@ class CropEditDialogTests(unittest.TestCase):
     def assert_originals(self):
         for path, data in self.originals.items():
             self.assertEqual(Path(path).read_bytes(), data)
+
+    def assert_undo_preserves_saved_crop(self, kind, path):
+        baseline = (self.widget.snapshot(), path.read_bytes(), len(self.case.manager.tasks))
+        canvas = self.case.canvas
+        prior_tool = canvas.mapTool()
+        getattr(self.widget, f'{kind}_edit_button').click()
+        editor = self.dialog._clip_editor
+        self.assertIsNotNone(editor)
+        self.assertIs(canvas.mapTool(), editor._map_tool)
+        self.assertEqual(canvas.cursor().shape(), Qt.CrossCursor)
+        row, col = map(int, np.argwhere(editor.model.basin_mask)[0])
+        index = editor.model.index(row, col)
+        original_value = index.data()
+        self.assertTrue(editor.model.setData(index, '2468,5'))
+        self.assertEqual(index.data(), '2468,5')
+        undo = next(button for button in editor.findChildren(QPushButton)
+                    if button.text() == 'Deshacer edición')
+        undo.click()
+        self.assertEqual(index.data(), original_value)
+        self.assertFalse(editor.model.edits)
+        self.assertIs(canvas.mapTool(), editor._map_tool)
+        editor.accept()
+        self.assertIs(canvas.mapTool(), prior_tool)
+        self.assertIsNone(self.dialog._clip_edit_task)
+        self.assertIsNone(self.dialog._clip_editor)
+        self.assertEqual(getattr(self.dialog, f'_{kind}_clip_path'), path)
+        self.assertEqual((self.widget.snapshot(), path.read_bytes(), len(self.case.manager.tasks)), baseline)
 
     def test_native_500_clips_keep_the_fringe_on_disk_and_toggle_only_the_map(self):
         self.verify_native_buffer()
@@ -298,9 +325,12 @@ class CropEditDialogTests(unittest.TestCase):
                 else:
                     self.assertAlmostEqual(coverage, 1.0)
                 self.assertTrue(check.isEnabled())
-                button = getattr(self.widget, f'{kind}_export_button')
-                self.assertEqual(check.parentWidget(), button.parentWidget())
-                self.assertLess(button.geometry().right(), check.x())
+                if kind == 'po':
+                    self.assertIs(check.parentWidget(), self.widget.po_export_button.parentWidget())
+                    self.assertLess(self.widget.po_export_button.geometry().right(), check.x())
+                else:
+                    self.assertIs(check.parentWidget(), self.widget.pd_edit_button.parentWidget())
+                    self.assertLess(check.geometry().right(), self.widget.pd_edit_button.x())
                 initial = layer.renderer().block(1, layer.extent(), values.shape[1], values.shape[0])
                 self.assertEqual(QColor.fromRgba(initial.color(row, col)).alpha(), 0)
                 check.click()
@@ -387,6 +417,7 @@ class CropEditDialogTests(unittest.TestCase):
                     self.assertEqual(before['p0_result'], after['p0_result'])
                     for period in ('2', '5', '10', '25', '500'):
                         self.assertEqual(before['rainfall_results'][period], after['rainfall_results'][period])
+                self.assert_undo_preserves_saved_crop(kind, task.path)
         self.assertEqual(official.children(), [])
         self.assertEqual(self.dialog.query.rational_context, native_before)
         self.assertEqual(self.dialog.query.flow, native_flow)
@@ -421,6 +452,7 @@ class CropEditDialogTests(unittest.TestCase):
                 self.assertTrue(getattr(self.widget, f'{kind}_export_button').isEnabled())
                 task = self.begin_edit(kind)
                 self.finish_edit(task)
+                self.assert_undo_preserves_saved_crop(kind, task.path)
                 destination = self.folder / f'snczi-export-{kind}.tif'
                 with patch('caumax_consulta.improved_storage.generated_layers_directory',
                            return_value=self.folder), patch.object(

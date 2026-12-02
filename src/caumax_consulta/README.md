@@ -6,6 +6,8 @@ Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica
 
 Abre el menú **Ayuda** de la barra de HidroCAUMAX para ver el **Manual de Usuario** en el visor PDF o consultar **Acerca de HidroCAUMAX**. La ficha incluye el autor, la descripción del complemento, la versión instalada y la versión estable publicada en el repositorio de QGIS de GitHub.
 
+Al abrir **Editar ráster** en IC-5.2 o SNZI, la cruz está activa en el mapa y puedes editar también en la tabla. **Deshacer edición** recupera los valores de la capa con los que abriste la sesión. Puedes seguir editando o salir tras deshacer.
+
 ## Novedades v1.0.55
 
 En **Flujo D8**, la barra de **Velocidad** va de **0,01× a 4×**. Los botones a los lados de **Pausar/Reproducir** permiten ir al inicio o al final y retroceder o avanzar un fotograma. Mantén pulsado uno de los botones de fotograma para recorrer varios seguidos. **−**, **+** y **Encuadrar** controlan el mapa 2D o la vista en relieve. En **Ajustes de animación** puedes alternar el color según la concentración del aporte recibido y regular la densidad, el tamaño y el estilo. **Descargar vídeo** guarda el resultado como AVI.
@@ -62,7 +64,7 @@ En **IC-5.2 Análisis Cuenca**, el **Perfil Longitudinal Curso Principal** apare
 
 En el Método Racional, la fila superior GEA contiene **Guardar Cierre**, **Guardar Divisoria**, **Guardar IC-5.2** y **Limpiar capas**. La inferior contiene **Calcular Q vs. T**, **IC-5.2 Análisis Cuenca** y **Mejorar resolución MDT**. La ventana de cuenca se puede redimensionar desde sus lados y esquinas. **Ver malla** activa la trama.
 
-**Editar ráster** modifica celdas válidas de una copia de P₀ o Pd-T. Los recortes se añaden fuera de **CAUMAX_CAPAS** y se conservan las fuentes oficiales. **Rampa P₀** y **Rampa Pd** permiten guardar un intervalo fijo en milímetros con la consulta. La escala coincide en QGIS y en el PDF, donde las celdas NoData aparecen tramadas.
+**Editar ráster** modifica celdas válidas de una copia de P₀ o Pd-T. Los recortes se añaden fuera de **CAUMAX_CAPAS** y se conservan las fuentes oficiales. El botón **Rampa** de cada recorte permite guardar un intervalo fijo en milímetros con la consulta. La escala coincide en QGIS y en el PDF, donde las celdas NoData aparecen tramadas.
 
 ## Novedades v1.0.38
 

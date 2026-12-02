@@ -9,12 +9,13 @@ import math
 from pathlib import Path, PureWindowsPath
 import re
 
-from qgis.PyQt.QtCore import QBuffer, QIODevice, QPointF, QRectF, QSize, QSignalBlocker, Qt, pyqtSignal, QTimer
+from qgis.PyQt.QtCore import QBuffer, QIODevice, QPointF, QRect, QRectF, QSize, QSignalBlocker, Qt, pyqtSignal, QTimer
 from qgis.PyQt.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPen, QPolygonF, QTextDocument
 from qgis.PyQt.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout,
     QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu,
-    QPushButton, QSizePolicy, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QPushButton, QSizePolicy, QStyle, QStyleOptionComboBox, QTableWidget, QTableWidgetItem,
+    QVBoxLayout, QWidget,
 )
 
 from .chart_export import ChartExport
@@ -380,6 +381,24 @@ class _PrecipitationPlots(QWidget):
         painter.end()
 
 
+class _ClipPeriodCombo(QComboBox):
+    def sizeHint(self):
+        hint = super().sizeHint()
+        option = QStyleOptionComboBox()
+        self.initStyleOption(option)
+        option.rect = QRect(0, 0, hint.width(), hint.height())
+        text_field = self.style().subControlRect(
+            QStyle.CC_ComboBox, option, QStyle.SC_ComboBoxEditField, self)
+        metrics = self.fontMetrics()
+        label_width = max((metrics.horizontalAdvance(self.itemText(index))
+                           for index in range(self.count())), default=0)
+        hint.setWidth(label_width + hint.width() - text_field.width() + 4)
+        return hint
+
+    def minimumSizeHint(self):
+        return self.sizeHint()
+
+
 class BasinHydrologyWidget(QWidget):
     cancel_requested = pyqtSignal()
     changed = pyqtSignal()
@@ -449,7 +468,7 @@ class BasinHydrologyWidget(QWidget):
             control.setStyleSheet('QPushButton { padding: 1px 5px; min-height: 0px; }')
             control.setFixedHeight(24)
             control.setEnabled(False)
-        self.po_ramp_button = QPushButton('Rampa P₀', self.p0_group)
+        self.po_ramp_button = QPushButton('Rampa', self.p0_group)
         self.po_ramp_button.setObjectName('HidroCAUMAXPoRampButton')
         self.po_ramp_button.setIcon(QIcon(str(Path(__file__).parent / 'assets' /
                                           'rampa_gradiente_modelo2.svg')))
@@ -536,8 +555,9 @@ class BasinHydrologyWidget(QWidget):
         self._pd_rows.setSpacing(3)
         pd_row = QHBoxLayout()
         pd_row.setSpacing(4)
-        self.pd_clip_button = QPushButton('Recorte capa Pd-T CEDEX', self.rainfall_group)
-        self.pd_period_combo = QComboBox(self.rainfall_group)
+        self.pd_clip_button = QPushButton('Recorte capa Pd-T', self.rainfall_group)
+        self.pd_period_combo = _ClipPeriodCombo(self.rainfall_group)
+        self.pd_period_combo.setSizeAdjustPolicy(QComboBox.AdjustToContents)
         for period in PERIODS:
             self.pd_period_combo.addItem(f'{period} años', int(period))
         self.pd_period_combo.setCurrentIndex(self.pd_period_combo.findData(100))
@@ -557,10 +577,9 @@ class BasinHydrologyWidget(QWidget):
             button.setFixedHeight(24)
             button.setStyleSheet('QPushButton { padding: 1px 5px; min-height: 0px; }')
             button.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
-        self.pd_period_combo.setMinimumWidth(90)
         self.pd_period_combo.setFixedHeight(24)
         self.pd_period_combo.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
-        self.pd_ramp_button = QPushButton('Rampa Pd', self.rainfall_group)
+        self.pd_ramp_button = QPushButton('Rampa', self.rainfall_group)
         self.pd_ramp_button.setObjectName('HidroCAUMAXPdRampButton')
         self.pd_ramp_button.setIcon(QIcon(str(Path(__file__).parent / 'assets' /
                                           'rampa_pd_modelo2.svg')))
@@ -578,14 +597,15 @@ class BasinHydrologyWidget(QWidget):
         pd_row.addWidget(self.pd_clip_button)
         pd_row.addWidget(self.pd_period_combo)
         pd_row.addWidget(self.pd_ramp_button)
-        self.pd_export_controls, self.pd_buffer_check = self._buffer_controls(self.pd_export_button, 'pd')
-        pd_row.addWidget(self.pd_export_controls)
+        pd_row.addWidget(self.pd_export_button)
         self.pd_edit_button = self._edit_button(self.rainfall_group, self.pd_edit_requested)
-        pd_row.addWidget(self.pd_edit_button)
+        self.pd_edit_controls, self.pd_buffer_check = self._buffer_controls(
+            self.pd_edit_button, 'pd', buffer_first=True)
+        pd_row.addWidget(self.pd_edit_controls)
         pd_row.addStretch()
         self._pd_rows.addLayout(pd_row)
         self._pd_buttons = (self.pd_clip_button, self.pd_period_combo, self.pd_ramp_button,
-                            self.pd_export_controls, self.pd_edit_button)
+                            self.pd_export_button, self.pd_edit_controls)
         self._pd_bands = (self._pd_buttons,)
         rainfall_layout.addLayout(self._pd_rows)
         self.method_label = QLabel(self)
@@ -622,8 +642,8 @@ class BasinHydrologyWidget(QWidget):
         button.clicked.connect(lambda checked=False: signal.emit())
         return button
 
-    def _buffer_controls(self, export_button, kind):
-        controls = QWidget(export_button.parentWidget())
+    def _buffer_controls(self, button, kind, *, buffer_first=False):
+        controls = QWidget(button.parentWidget())
         layout = QHBoxLayout(controls)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(4)
@@ -631,8 +651,8 @@ class BasinHydrologyWidget(QWidget):
         check.setEnabled(False)
         check.setToolTip('Mostrar en QGIS la franja exterior. El archivo exportado conserva toda la franja.')
         check.toggled.connect(lambda visible: self.buffer_changed.emit(kind, visible))
-        layout.addWidget(export_button)
-        layout.addWidget(check)
+        for control in ((check, button) if buffer_first else (button, check)):
+            layout.addWidget(control)
         return controls, check
 
     def buffer_visible(self, kind):
@@ -756,7 +776,7 @@ class BasinHydrologyWidget(QWidget):
     def fit_width(self, width):
         """Reflow based on the visible dialog width, including inside a scroll area."""
         for control in (self.po_clip_button, self.po_ramp_button, self.po_export_controls,
-                        self.po_edit_button, *self._pd_buttons):
+                        self.po_edit_button, self.pd_edit_button, *self._pd_buttons):
             # Qt's stylesheet polish can reset the explicit minimum on a button
             # with padding. Preserve complete controls when the rows reflow.
             minimum = control.minimumSizeHint()
@@ -764,8 +784,6 @@ class BasinHydrologyWidget(QWidget):
             if control.minimumHeight() != height:
                 control.setFixedHeight(height)
             control_width = max(minimum.width(), control.sizeHint().width())
-            if control is self.pd_period_combo:
-                control_width = max(90, control_width)
             if control.minimumWidth() != control_width:
                 control.setMinimumWidth(control_width)
         self._fit_p0_controls(self._group_inner_width(self.p0_group, width))

@@ -16,6 +16,7 @@ from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
 from qgis.PyQt.QtGui import QMouseEvent
 from qgis.PyQt.QtTest import QTest
+from qgis.PyQt.QtWidgets import QDialog, QDialogButtonBox, QLineEdit
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform,
                        QgsGeometry, QgsPointXY, QgsProject, QgsRasterLayer, QgsRectangle)
 from qgis.gui import QgsMapCanvas, QgsMapToolPan
@@ -146,10 +147,13 @@ class CropMapEditorTests(unittest.TestCase):
         self.assertEqual({(index.row(), index.column()) for index in selected}, set(expected))
 
     def test_map_click_ctrl_drag_and_table_share_the_selection_in_another_crs(self):
+        previous_cursor = self.canvas.cursor().shape()
         dialog = self.open_editor()
         self.assertEqual(dialog.windowModality(), Qt.NonModal)
         tool = self.canvas.mapTool()
         self.assertIsNot(tool, self.pan)
+        self.assertTrue(dialog.map_pick.isChecked())
+        self.assertEqual(self.canvas.cursor().shape(), Qt.CrossCursor)
         self.click_cell(0, 0)
         self.assert_selection({(0, 0)})
         self.click_cell(2, 3, Qt.ControlModifier)
@@ -171,6 +175,7 @@ class CropMapEditorTests(unittest.TestCase):
         self.assertFalse(highlight.contains(QgsGeometry.fromPointXY(self.canvas_cell(0, 0))))
         dialog.map_pick.click()
         self.assertIs(self.canvas.mapTool(), self.pan)
+        self.assertEqual(self.canvas.cursor().shape(), previous_cursor)
         dialog.map_pick.click()
         self.assertIsNot(self.canvas.mapTool(), self.pan)
         self.assert_selection({(0, 3)})
@@ -198,6 +203,48 @@ class CropMapEditorTests(unittest.TestCase):
         self.assertEqual(dialog.model.edits, {(0, 0): 32.5, (0, 2): 41., (2, 3): 32.5})
         self.assertEqual(self.grid.path.read_bytes(), self.crop_bytes)
         dialog.reject()
+        self.assertIs(self.canvas.mapTool(), self.pan)
+        self.assertEqual(self.grid.path.read_bytes(), self.crop_bytes)
+
+    def test_undo_restores_every_pending_value_from_map_and_table(self):
+        dialog = self.open_editor()
+        model = dialog.model
+        tool = self.canvas.mapTool()
+        save = dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.Save)
+        self.assertEqual(dialog.undo_edits.text(), 'Deshacer edición')
+        self.assertLess(dialog.undo_edits.mapToGlobal(QPoint()).x(), save.mapToGlobal(QPoint()).x())
+
+        selected = {(0, 0), (2, 3)}
+        self.click_cell(0, 0)
+        self.click_cell(2, 3, Qt.ControlModifier)
+        with submit_value('add', '2,5'):
+            QTest.mouseClick(self.viewport, Qt.RightButton, pos=self.pixel(2, 3))
+        with submit_value('multiply', '2'):
+            dialog.assign_value.click()
+        self.assertTrue(model.setData(model.index(1, 0), '25,75'))
+        self.assertEqual(model.edits, {(0, 0): 25., (2, 3): 47., (1, 0): 25.75})
+
+        invalid = model.index(0, 1)
+        dialog.view.edit(invalid)
+        entry = dialog.view.findChild(QLineEdit)
+        self.assertIsNotNone(entry)
+        entry.setText('-9')
+        QTest.mouseClick(dialog.undo_edits, Qt.LeftButton)
+        self.app.processEvents()
+        self.assertEqual(model.edits, {})
+        self.assertEqual(model.invalid_edits, {})
+        for row, column, original in ((0, 0, '10'), (2, 3, '21'), (1, 0, '14'), (0, 1, '11')):
+            self.assertEqual(model.index(row, column).data(), original)
+        self.assertEqual(dialog.status.text(), 'Celdas modificadas en esta edición: 0')
+        self.assert_selection(selected)
+        self.assertIs(self.canvas.mapTool(), tool)
+        self.assertEqual(self.grid.path.read_bytes(), self.crop_bytes)
+
+        with submit_value('value', '6,25'):
+            QTest.mouseClick(self.viewport, Qt.RightButton, pos=self.pixel(2, 3))
+        QTest.mouseClick(save, Qt.LeftButton)
+        self.assertEqual(dialog.result(), QDialog.Accepted)
+        self.assertEqual(model.edits, {cell: 6.25 for cell in selected})
         self.assertIs(self.canvas.mapTool(), self.pan)
         self.assertEqual(self.grid.path.read_bytes(), self.crop_bytes)
 
@@ -254,6 +301,7 @@ class CropMapEditorTests(unittest.TestCase):
         self.click_cell(2, 3)
         replacement = QgsMapToolPan(self.canvas)
         self.canvas.setMapTool(replacement)
+        self.assertFalse(dialog.map_pick.isChecked())
         dialog.reject()
         self.assertIs(self.canvas.mapTool(), replacement)
 

@@ -5,13 +5,15 @@ from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QAbstractTableModel, QItemSelection, QItemSelectionModel, Qt, pyqtSignal
 from qgis.PyQt.QtGui import QColor
 from qgis.PyQt.QtWidgets import (
-    QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QHBoxLayout,
+    QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QGridLayout,
     QLabel, QLineEdit, QPushButton, QTableView, QVBoxLayout,
 )
 
 
 INVALID_VALUE_MESSAGE = 'Introduce un valor finito, no negativo y representable en mm.'
 _COMPACT_BUTTON_STYLE = 'QPushButton { padding: 1px 6px; min-height: 0px; }'
+_SAVE_LABEL = 'Guardar copia y recalcular'
+_SAVE_LABEL_WRAPPED = 'Guardar copia\ny recalcular'
 _NUMERIC_OPERATIONS = {
     'value': ('Asignar un valor (mm)', 'Introduce el nuevo valor en mm.'),
     'add': ('Sumar una cantidad (mm)', 'Introduce una cantidad negativa para restar.'),
@@ -118,7 +120,9 @@ class CropEditModel(QAbstractTableModel):
         if role == Qt.ToolTipRole:
             gt = self.grid.transform
             x,y = gt[0]+(col+.5)*gt[1],gt[3]+(row+.5)*gt[5]
-            return f'X: {x:.2f} m · Y: {y:.2f} m' if valid else 'NoData o celda no válida; no editable.'
+            if not valid:
+                return 'NoData o celda no válida; no editable.'
+            return f'X: {x:.2f} m · Y: {y:.2f} m\nValor: {self.data(index, Qt.DisplayRole)} mm'
         if role == Qt.BackgroundRole:
             if not valid:
                 return QColor('#e5e5e5')
@@ -177,6 +181,19 @@ class CropEditModel(QAbstractTableModel):
     def _report_edits(self):
         self.message.emit(INVALID_VALUE_MESSAGE if self.invalid_edits
                           else f'Celdas modificadas en esta edición: {len(self.edits)}')
+
+    def clear_edits(self):
+        """Restore the grid opened in this session without resetting its selection."""
+        cells = self.edits.keys() | self.invalid_edits.keys()
+        if not cells:
+            return
+        self.edits.clear()
+        self.invalid_edits.clear()
+        rows, columns = zip(*cells)
+        first = self.index(min(rows), min(columns))
+        last = self.index(max(rows), max(columns))
+        self.dataChanged.emit(first, last, [Qt.DisplayRole, Qt.EditRole, Qt.BackgroundRole])
+        self._report_edits()
 
     def _current_values(self, mask):
         grid = self.grid
@@ -239,12 +256,12 @@ class CropEditorDialog(QDialog):
     def __init__(self,grid,label,parent=None, *, canvas=None, native_crs=None, basin_mask=None):
         super().__init__(parent)
         self.setWindowTitle('HidroCAUMAX · Editar ráster ' + label)
-        self.resize(820,500)
         self._canvas = canvas
         self._map_tool = None
         self.selection_mask = np.zeros_like(grid.valid, dtype=bool)
         self._first_show = True
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(8, 8, 8, 8)
         if canvas is not None and native_crs is not None and native_crs.isValid():
             from .crop_map_tool import CropMapTool
             self._map_tool = CropMapTool(canvas, grid, native_crs)
@@ -263,38 +280,107 @@ class CropEditorDialog(QDialog):
         self.view.setModel(self.model)
         self.view.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.view.setSelectionBehavior(QAbstractItemView.SelectItems)
-        self.view.horizontalHeader().setDefaultSectionSize(92)
-        self.view.verticalHeader().setDefaultSectionSize(24)
-        toolbar = QHBoxLayout()
+        horizontal = self.view.horizontalHeader()
+        index_width = horizontal.fontMetrics().horizontalAdvance(str(self.model.columnCount()))
+        value_width = self.view.fontMetrics().horizontalAdvance('8888,888')
+        horizontal.setDefaultSectionSize(max(index_width, value_width) + 10)
+        vertical = self.view.verticalHeader()
+        row_height = max(vertical.fontMetrics().height(), self.view.fontMetrics().height()) + 4
+        vertical.setMinimumSectionSize(row_height)
+        vertical.setDefaultSectionSize(row_height)
+        self._selection_toolbar = toolbar = QGridLayout()
+        selection_buttons = []
         if self._map_tool is not None:
             self.map_pick = QPushButton('Seleccionar en mapa', self)
             self.map_pick.setStyleSheet(_COMPACT_BUTTON_STYLE)
             self.map_pick.setCheckable(True)
             self.map_pick.toggled.connect(self._toggle_map_tool)
             self._canvas.mapToolSet.connect(self._map_tool_changed)
-            toolbar.addWidget(self.map_pick)
+            selection_buttons.append(self.map_pick)
         self.assign_value = QPushButton('Asignar valor…', self)
         self.assign_value.setStyleSheet(_COMPACT_BUTTON_STYLE)
         self.assign_value.setEnabled(False)
         self.assign_value.clicked.connect(lambda: self._request_value(self))
-        toolbar.addWidget(self.assign_value)
+        selection_buttons.append(self.assign_value)
+        self._selection_columns = len(selection_buttons)
+        for column, button in enumerate(selection_buttons):
+            toolbar.addWidget(button, 0, column, Qt.AlignLeft)
         self.selection_status = QLabel('Celdas seleccionadas: 0', self)
-        toolbar.addWidget(self.selection_status)
-        toolbar.addStretch()
+        self.selection_status.setWordWrap(True)
+        toolbar.setColumnStretch(self._selection_columns, 1)
+        toolbar.addWidget(self.selection_status, 0, self._selection_columns)
+        self._selection_status_on_row = True
         layout.addLayout(toolbar)
         layout.addWidget(self.view)
         self.view.selectionModel().selectionChanged.connect(self._selection_from_table)
         self.status = QLabel('Celdas modificadas en esta edición: 0',self)
+        self.status.setWordWrap(True)
         self.model.message.connect(self.status.setText)
         layout.addWidget(self.status)
-        buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel,self)
-        buttons.button(QDialogButtonBox.Save).setText('Guardar copia y recalcular')
-        buttons.button(QDialogButtonBox.Cancel).setText('Cancelar')
-        for button in buttons.buttons():
-            button.setStyleSheet(_COMPACT_BUTTON_STYLE)
+        self._footer = footer = QGridLayout()
+        footer.setColumnStretch(0, 1)
+        self.undo_edits = QPushButton('Deshacer edición', self)
+        self.undo_edits.setAutoDefault(False)
+        self.undo_edits.clicked.connect(self._undo_edits)
+        footer.addWidget(self.undo_edits, 0, 1)
+        buttons = QDialogButtonBox(QDialogButtonBox.Save, self)
+        self._save_button = save = buttons.button(QDialogButtonBox.Save)
+        save.setAccessibleName(_SAVE_LABEL)
         buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
+        footer.addWidget(buttons, 0, 2, Qt.AlignRight)
+        self._cancel_button = cancel = QPushButton('Cancelar', self)
+        cancel.setAutoDefault(False)
+        cancel.clicked.connect(self.reject)
+        footer.addWidget(cancel, 0, 3)
+        for button in (self.undo_edits, save, cancel):
+            button.setStyleSheet(_COMPACT_BUTTON_STYLE)
+        layout.addLayout(footer)
+        undo_width = self.undo_edits.sizeHint().width() + footer.horizontalSpacing()
+        save.setText(_SAVE_LABEL_WRAPPED)
+        wrapped_footer_width = undo_width + save.sizeHint().width()
+        save.setText(_SAVE_LABEL)
+        self._unwrapped_footer_width = undo_width + save.sizeHint().width()
+        self._cancel_on_row = True
+        self._selection_buttons_width = sum(button.sizeHint().width() for button in selection_buttons)
+        self._selection_buttons_width += toolbar.horizontalSpacing() * (self._selection_columns - 1)
+        margins = layout.contentsMargins()
+        self.setMinimumWidth(max(self._selection_buttons_width, wrapped_footer_width) + margins.left() + margins.right())
+        self.resize(round(parent.width() * .6) if parent is not None else 820, 500)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        margins = self.layout().contentsMargins()
+        available = event.size().width() - margins.left() - margins.right()
+        toolbar = self._selection_toolbar
+        status_width = self.selection_status.fontMetrics().horizontalAdvance('seleccionadas: 000')
+        status_on_row = self._selection_buttons_width + toolbar.horizontalSpacing() + status_width <= available
+        if status_on_row != self._selection_status_on_row:
+            self._selection_status_on_row = status_on_row
+            toolbar.removeWidget(self.selection_status)
+            columns = self._selection_columns
+            if status_on_row:
+                toolbar.addWidget(self.selection_status, 0, columns)
+            else:
+                toolbar.addWidget(self.selection_status, 1, 0, 1, columns + 1)
+
+        label = _SAVE_LABEL if self._unwrapped_footer_width <= available else _SAVE_LABEL_WRAPPED
+        if self._save_button.text() != label:
+            self._save_button.setText(label)
+        footer = self._footer
+        cancel_width = self._cancel_button.sizeHint().width() + footer.horizontalSpacing()
+        cancel_on_row = self._unwrapped_footer_width + cancel_width <= available
+        if cancel_on_row != self._cancel_on_row:
+            self._cancel_on_row = cancel_on_row
+            footer.removeWidget(self._cancel_button)
+            if cancel_on_row:
+                footer.addWidget(self._cancel_button, 0, 3)
+            else:
+                footer.addWidget(self._cancel_button, 1, 1, 1, 3, Qt.AlignRight)
+
+    def _undo_edits(self):
+        # A cell editor commits on losing focus. Include that value in the reset.
+        self.undo_edits.setFocus(Qt.OtherFocusReason)
+        self.model.clear_edits()
 
     def showEvent(self, event):
         super().showEvent(event)

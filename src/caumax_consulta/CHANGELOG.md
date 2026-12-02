@@ -2,6 +2,8 @@
 
 - El botón **Ayuda** despliega **Manual de Usuario** y **Acerca de HidroCAUMAX**.
 - La ficha de **Acerca de** muestra los datos de QGIS Complementos y consulta la versión estable publicada en GitHub.
+- El editor compartido de P₀ y Pd-T abre con la selección en el mapa activa, compacta la tabla y permite deshacer todos los cambios de la sesión.
+- Simplifica el texto de los botones de rampa y compacta la fila de controles de Pd-T en IC-5.2 y SNZI.
 
 # HidroCAUMAX 1.0.55 (02/12/2026)
 

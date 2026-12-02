@@ -3,6 +3,8 @@
 ## HidroCAUMAX 1.0.56
 
 - **Ayuda** reúne **Manual de Usuario** y **Acerca de HidroCAUMAX**. La ficha muestra el nombre del complemento, la versión instalada, la versión estable publicada en GitHub y los datos de QGIS Complementos.
+- El editor de **P₀** y **Pd-T** tiene una tabla y una ventana más compactas. Abre con el cursor de selección en el mapa y permite deshacer todos los cambios de la sesión en IC-5.2 y SNZI.
+- Los botones de recorte, rampa y edición de **Pd-T** ocupan menos ancho. **Editar ráster** se sitúa junto a **Buffer**.
 
 ## HidroCAUMAX 1.0.55
 

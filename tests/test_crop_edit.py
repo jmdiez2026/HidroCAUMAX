@@ -180,6 +180,48 @@ class CropEditTests(unittest.TestCase):
         self.assertTrue(model.setData(model.index(0, 0), '10'))
         self.assertEqual(model.edits, {})
 
+    def test_compact_editor_keeps_values_legible_without_a_canvas(self):
+        parent = QDialog()
+        parent.setAttribute(Qt.WA_DontShowOnScreen)
+        parent.resize(900, 600)
+        parent.show()
+        self.addCleanup(parent.close)
+        for kind, label in (('po', 'P₀'), ('pd', 'Pd-T')):
+            with self.subTest(kind=kind):
+                analysis, grid = self.grid(((103.125, 210.375),), kind=kind)
+                original, crop = grid.source.read_bytes(), grid.path.read_bytes()
+                dialog = CropEditorDialog(grid, label, parent)
+                dialog.setAttribute(Qt.WA_DontShowOnScreen)
+                self.addCleanup(dialog.deleteLater)
+                dialog.show()
+                self.app.processEvents()
+
+                model, view = dialog.model, dialog.view
+                # The offscreen Windows backend can substitute an unusually large font.
+                target = max(round(0.6 * parent.width()), dialog.minimumSizeHint().width())
+                self.assertAlmostEqual(dialog.width(), target, delta=8)
+                metrics = view.fontMetrics()
+                self.assertLessEqual(view.columnWidth(0), metrics.horizontalAdvance('8888888888') + 12)
+                self.assertLessEqual(view.rowHeight(0), metrics.height() + 6)
+                self.assertGreaterEqual(view.rowHeight(0), metrics.height() + 2)
+                first = model.index(0, 0)
+                self.assertEqual(first.data(), '103,125')
+                self.assertGreaterEqual(view.columnWidth(0), metrics.horizontalAdvance(first.data()) + 6)
+                precise = '812,375123456789'
+                self.assertTrue(model.setData(first, precise))
+                self.assertEqual(first.data(), precise)
+                self.assertIn(precise, first.data(Qt.ToolTipRole))
+                QTest.mouseClick(dialog.undo_edits, Qt.LeftButton)
+                self.assertEqual(first.data(), '103,125')
+                self.assertTrue(model.setData(model.index(0, 1), '250,625'))
+                save = dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.Save)
+                QTest.mouseClick(save, Qt.LeftButton)
+                self.assertEqual(dialog.result(), QDialog.Accepted)
+                result = prepare_edited_clip(analysis, grid, model.edits, self.folder / (kind + '-new.tif'))
+                self.assertAlmostEqual(result['mean_mm'], (103.125 + 250.625) / 2)
+                self.assertEqual(grid.source.read_bytes(), original)
+                self.assertEqual(grid.path.read_bytes(), crop)
+
     def test_save_with_invalid_active_cell_leaves_the_dialog_open_for_correction(self):
         _, grid = self.grid()
         dialog = CropEditorDialog(grid, 'P₀')
