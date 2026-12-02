@@ -23,7 +23,6 @@ from caumax_consulta.flow_animation_dialog import FlowAnimationDialog
 
 
 class _Animation:
-    crs_wkt = QgsCoordinateReferenceSystem('EPSG:25830').toWkt()
     cell_count = 2
     outlet_x = 500100.
     outlet_y = 4700100.
@@ -31,6 +30,10 @@ class _Animation:
     terrain = (np.linspace(500000., 500200., 7),
                np.linspace(4700200., 4700000., 7),
                (np.arange(49) + 1100.).reshape(7, 7))
+
+    @property
+    def crs_wkt(self):
+        return QgsCoordinateReferenceSystem('EPSG:25830').toWkt()
 
     def frame_with_direction(self, progress):
         if progress >= 1.:
