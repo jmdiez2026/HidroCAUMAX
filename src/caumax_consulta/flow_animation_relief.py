@@ -16,6 +16,7 @@ _SUN = np.array([-.45, .55, .7])
 _SUN /= np.linalg.norm(_SUN)
 _MAX_MARKS = 2200
 _MAX_ARROWS = 420
+_FLOW_OUTLINE = QColor('#19394a')
 
 
 def _filled_heights(x, y, elevations, valid):
@@ -82,6 +83,11 @@ class FlowAnimationRelief(QWidget):
         self._drag = None
         self._palette = tuple(QColor(color) for color in _DEFAULT_PALETTE)
         self._arrows_enabled = True
+        self._arrow_size = 1.
+        self._arrow_width = 1.
+        self._arrow_style = 'arrow'
+        self._symbol_opacity = 1.
+        self._symbol_outline = True
         self._particles = np.empty((0, 3))
         self._headings = None
         self._buckets = np.empty(0, dtype=np.intp)
@@ -95,6 +101,22 @@ class FlowAnimationRelief(QWidget):
 
     def set_direction_arrows(self, enabled):
         self._arrows_enabled = bool(enabled)
+        self.update()
+
+    def set_arrow_style(self, size_scale=1.0, width_scale=1.0, style='arrow'):
+        size, width = float(size_scale), float(width_scale)
+        if not (math.isfinite(size) and size > 0. and math.isfinite(width) and width > 0.):
+            raise ValueError('El tamaño y el grosor del flujo D8 deben ser positivos y finitos.')
+        if style not in ('arrow', 'dot', 'trail'):
+            raise ValueError('Estilo de flujo D8 desconocido.')
+        self._arrow_size, self._arrow_width, self._arrow_style = size, width, style
+        self.update()
+
+    def set_symbol_visibility(self, opacity=1.0, outline=True):
+        opacity = float(opacity)
+        if not 0. <= opacity <= 1.:
+            raise ValueError('La opacidad del flujo D8 debe estar comprendida entre 0 y 1.')
+        self._symbol_opacity, self._symbol_outline = opacity, bool(outline)
         self.update()
 
     def set_frame(self, x, y, weights, *, dx=None, dy=None, unit_weight=1.):
@@ -202,12 +224,19 @@ class FlowAnimationRelief(QWidget):
         painter = QPainter(self)
         painter.drawImage(0, 0, self._cache)
         painter.setRenderHint(QPainter.Antialiasing)
-        if self._particles.size:
+        if self._particles.size and self._symbol_opacity:
+            painter.save()
+            painter.setOpacity(self._symbol_opacity)
             screen = self._screen(self._project(self._particles)[0])
             indexes = self._visible_marks(screen)
+            draw_headings = (self._arrows_enabled and self._headings is not None
+                             and self._arrow_style != 'dot')
+            if draw_headings and self._arrow_style == 'trail':
+                self._draw_headings(painter, screen, indexes)
             self._draw_particles(painter, screen[indexes], self._buckets[indexes])
-            if self._arrows_enabled and self._headings is not None:
-                self._draw_arrows(painter, screen, indexes)
+            if draw_headings and self._arrow_style == 'arrow':
+                self._draw_headings(painter, screen, indexes)
+            painter.restore()
         self._draw_outlet(painter)
         painter.end()
 
@@ -226,15 +255,19 @@ class FlowAnimationRelief(QWidget):
         return visible
 
     def _draw_particles(self, painter, screen, buckets):
+        size = self._arrow_size if self._arrow_style == 'dot' else 1.
         for bucket, color in enumerate(self._palette):
             points = QPolygonF([QPointF(*point) for point in screen[buckets == bucket]])
             if not points.isEmpty():
-                painter.setPen(QPen(QColor('#19394a'), 5. + bucket, Qt.SolidLine, Qt.RoundCap))
-                painter.drawPoints(points)
-                painter.setPen(QPen(color, 3. + bucket, Qt.SolidLine, Qt.RoundCap))
+                diameter = (3. + bucket) * size
+                if self._symbol_outline:
+                    outline = diameter + 2. * self._arrow_width
+                    painter.setPen(QPen(_FLOW_OUTLINE, outline, Qt.SolidLine, Qt.RoundCap))
+                    painter.drawPoints(points)
+                painter.setPen(QPen(color, diameter, Qt.SolidLine, Qt.RoundCap))
                 painter.drawPoints(points)
 
-    def _draw_arrows(self, painter, screen, indexes):
+    def _draw_headings(self, painter, screen, indexes):
         if indexes.size > _MAX_ARROWS:
             indexes = indexes[np.linspace(0, indexes.size - 1, _MAX_ARROWS, dtype=np.intp)]
         origin = screen[indexes]
@@ -246,21 +279,45 @@ class FlowAnimationRelief(QWidget):
         indexes = indexes[moving]
         origin = origin[moving]
         direction = heading[moving] / distance[moving, None]
-        normal = np.column_stack((-direction[:, 1], direction[:, 0]))
         for bucket, color in enumerate(self._palette):
             mask = self._buckets[indexes] == bucket
-            start = origin[mask] - direction[mask] * (3. + bucket)
-            tip = origin[mask] + direction[mask] * (5. + bucket)
-            notch = tip - direction[mask] * (3. + bucket / 2)
-            wing = normal[mask] * (2. + bucket / 2)
+            if not mask.any():
+                continue
+            if self._arrow_style == 'trail':
+                self._draw_trails(painter, origin[mask], direction[mask], bucket, color)
+                continue
+            axis = direction[mask] * self._arrow_size
+            start = origin[mask] - axis * (3. + bucket)
+            tip = origin[mask] + axis * (5. + bucket)
+            notch = tip - axis * (3. + bucket / 2)
+            wing = np.column_stack((-axis[:, 1], axis[:, 0])) * (2. + bucket / 2)
             lines = [QLineF(QPointF(*a), QPointF(*b))
                      for a, b in zip(np.concatenate((start, notch + wing, notch - wing)),
                                      np.tile(tip, (3, 1)))]
-            if lines:
-                painter.setPen(QPen(QColor('#19394a'), 3., Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            if self._symbol_outline:
+                painter.setPen(QPen(_FLOW_OUTLINE, 3. * self._arrow_width,
+                                    Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
                 painter.drawLines(lines)
-                painter.setPen(QPen(color, 1.65, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            painter.setPen(QPen(color, 1.65 * self._arrow_width,
+                                Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            painter.drawLines(lines)
+
+    def _draw_trails(self, painter, origin, direction, bucket, color):
+        tail = direction * ((10. + 2. * bucket) * self._arrow_size)
+        width = (2. + bucket / 2.) * self._arrow_width
+        # Fade the short tail in the projected direction immediately behind the particle.
+        for start, end, opacity in ((1., .7, .25), (.7, .35, .50), (.35, 0., .80)):
+            lines = [QLineF(QPointF(*a), QPointF(*b))
+                     for a, b in zip(origin - start * tail, origin - end * tail)]
+            if self._symbol_outline:
+                outline = QColor(_FLOW_OUTLINE)
+                outline.setAlphaF(opacity * .65)
+                painter.setPen(QPen(outline, width + self._arrow_width, Qt.SolidLine, Qt.RoundCap))
                 painter.drawLines(lines)
+            tint = QColor(color)
+            tint.setAlphaF(tint.alphaF() * opacity)
+            painter.setPen(QPen(tint, width, Qt.SolidLine, Qt.RoundCap))
+            painter.drawLines(lines)
 
     def _draw_outlet(self, painter):
         x = np.asarray((self._outlet[0],))

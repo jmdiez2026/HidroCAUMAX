@@ -8,6 +8,7 @@ from qgis.PyQt.QtCore import QBuffer, QIODevice, QObject, QTimer, pyqtSignal
 from qgis.PyQt.QtGui import QImage
 
 
+MAX_VIDEO_FRAMES = 7200
 _HAS_INDEX = 0x10
 _KEY_FRAME = 0x10
 _JPEG_FRAME = b'00dc'
@@ -51,8 +52,8 @@ class _AviWriter:
             raise ValueError('No se pudo codificar el fotograma JPEG.')
         payload = bytes(buffer.data())
         position = self.stream.tell()
-        if position + len(payload) >= 2 ** 31:
-            raise ValueError('El vídeo supera el tamaño admitido por AVI.')
+        if position + len(payload) + self.frame_count * 16 + 32 >= 2 ** 31:
+            raise ValueError('El vídeo supera el tamaño admitido por AVI. Prueba una velocidad más alta.')
         self.index.append((position - self.movie_offset, len(payload)))
         self.stream.write(_chunk(_JPEG_FRAME, payload))
 
@@ -82,7 +83,7 @@ class FlowVideoExport(QObject):
     def __init__(self, destination, render_frame, *, fps, frame_count, parent=None):
         super().__init__(parent)
         self.destination = Path(destination)
-        if not 1 <= fps <= 60 or not 2 <= frame_count <= 1200:
+        if not 1 <= fps <= 60 or not 2 <= frame_count <= MAX_VIDEO_FRAMES:
             raise ValueError('La duración o la frecuencia del vídeo no son válidas.')
         self.render_frame = render_frame
         self.fps, self.frame_count = fps, frame_count

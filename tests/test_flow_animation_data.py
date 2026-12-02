@@ -135,6 +135,90 @@ class FlowAnimationDataTests(unittest.TestCase):
         self.assertGreater(len(model.frame(.99)[0]), 0)
         self.assertFalse(len(model.frame(1)[0]))
 
+    def test_playback_slows_hillslopes_and_speeds_the_channel_at_each_mdt_resolution(self):
+        directions = np.full((4, 4), 4, dtype=np.uint8)
+        directions[-1, :] = [1, 1, 1, 0]
+        elevations = np.full((4, 4), 120.)
+        elevations[0, 0] = 40.
+        west, north = 500000., 4700000.
+        for resolution in (500, 25, 5):
+            with self.subTest(resolution=resolution):
+                self.transform = (west, resolution, 0., north, 0., -resolution)
+                flow = self.raster(f'channel_{resolution}.tif', directions, 255)
+                dem = self.raster(f'slope_{resolution}.tif', elevations, -999)
+                outlet_x, outlet_y = west + 3.5 * resolution, north - 3.5 * resolution
+                analysis = analyze_basin(flow, dem, outlet_x, outlet_y)
+                model = load_flow_animation(flow, dem, analysis, variable_speed=True)
+                self.assertEqual(model.cell_count, 16)
+                self.assertEqual(model.max_distance_m, 6 * resolution)
+                self.assertEqual(len(model.frame(0, density=None)[0]), 16)
+                x, y, _, dx, dy = model.frame_with_direction(.1)
+                upper = np.flatnonzero((x == west + .5 * resolution)
+                                       & (y > north - 1. * resolution)).item()
+                lower = np.flatnonzero((y == outlet_y)
+                                       & (np.abs(x - (west + 1.7 * resolution)) < 1e-8)).item()
+                self.assertAlmostEqual(y[upper], north - .9 * resolution)
+                np.testing.assert_array_equal([dx[upper], dy[upper]], [0., -resolution])
+                np.testing.assert_array_equal([dx[lower], dy[lower]], [resolution, 0.])
+                selected = load_flow_animation(flow, dem, analysis, variable_speed=True,
+                                               max_elevation_m=40.)
+                self.assertEqual(selected.cell_count, 1)
+                for progress, col, row in ((.875, 2., 3.5), (.625, .5, 3.)):
+                    x, y, weights = selected.frame(progress)
+                    np.testing.assert_allclose(
+                        [x.item(), y.item(), weights.item()],
+                        [west + col * resolution, north - row * resolution, 1.],
+                        rtol=0., atol=1e-8)
+                self.assertFalse(selected.frame(1)[0].size)
+
+    def test_narrow_basin_without_course_keeps_upper_route_at_hillslope_pace(self):
+        width = 17
+        elevations = np.full((1, width), 120.)
+        elevations[0, 0] = 40.
+        inputs = self.fixture([[1] * (width - 1) + [0]], elevations, (0, width - 1))
+        uniform = load_flow_animation(*inputs, max_elevation_m=40.)
+        variable = load_flow_animation(*inputs, max_elevation_m=40., variable_speed=True)
+        self.assertEqual(variable.max_distance_m, 160.)
+        self.assertAlmostEqual(uniform.frame(.5)[0].item(), 185.)
+        self.assertAlmostEqual(variable.frame(.5)[0].item(), 105. + 200. / 3.)
+        self.assertAlmostEqual(variable.frame(.95)[0].item(), 245.)
+
+    def test_active_course_drives_pace_before_the_generic_accumulation_threshold(self):
+        directions = [[255, 2, 4, 8], [1, 1, 0, 16], [255, 128, 64, 32]]
+        elevations = np.full((3, 4), 120.)
+        elevations[1, 0] = 40.
+        flow, dem, native = self.fixture(directions, elevations, (1, 2))
+        analysis = analyze_basin(flow, dem, native.outlet_x, native.outlet_y)
+        with_course = load_flow_animation(flow, dem, analysis, max_elevation_m=40.,
+                                         variable_speed=True)
+        no_course = load_flow_animation(flow, dem, replace(analysis, main_course_wkb=b''),
+                                       max_elevation_m=40., variable_speed=True)
+        self.assertAlmostEqual(no_course.frame(.5)[0].item(), 115.)
+        self.assertAlmostEqual(with_course.frame(.5)[0].item(), 105. + 20. / 3.)
+        self.assertAlmostEqual(with_course.frame(.875)[0].item(), 120.)
+
+    def test_initial_spatial_spread_and_density_with_stable_visible_routes(self):
+        size = 40
+        directions = np.full((size, size), 4, dtype=np.uint8)
+        directions[-1, :] = 1
+        directions[-1, -1] = 0
+        inputs = self.fixture(directions, np.full((size, size), 120), (size - 1, size - 1))
+        model = load_flow_animation(*inputs, max_particles=size, variable_speed=True)
+        x, y, weights = model.frame(0, density=None)
+        self.assertEqual(len(np.unique(y)), size)
+        self.assertGreater(len(np.unique(x)), size // 2)
+        self.assertEqual(weights.sum(), size * size)
+        sparse, medium = (model.frame(0, density=density) for density in (.25, .50))
+        self.assertEqual(sparse[0].size, 10)
+        self.assertEqual(medium[0].size, 20)
+        self.assertLess(set(zip(*sparse[:2])), set(zip(*medium[:2])))
+        np.testing.assert_array_equal(model.frame(.2, density=None), model.frame(.2))
+        self.assertLess(len(model.frame(.6, density=None)[0]), len(model.frame(.6)[0]))
+        self.assertGreater(len(model.frame(.99, density=.01)[0]), 0)
+        for invalid in (0., 1.1, math.nan):
+            with self.assertRaisesRegex(ValueError, 'densidad'):
+                model.frame_with_direction(.5, density=invalid)
+
     def test_recalculated_surface_keeps_fractional_cells_and_limits_routes(self):
         flow, dem, native = self.fixture([[1, 1, 1, 0]], [[90, 80, 70, 60]], (0, 3))
         surface = ogr.CreateGeometryFromWkt(

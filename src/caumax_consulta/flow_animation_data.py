@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 import math
 
 import numpy as np
-from osgeo import gdal, osr
+from osgeo import gdal, ogr, osr
 
 from . import basin as _basin
 from .crop_buffer_view import _rasterize_basin_mask
@@ -12,6 +12,7 @@ from .terrain_surface import surface_window
 
 
 _TERRAIN_POINTS = 48
+_CHANNEL_SPEED = 3.
 
 
 def _band_data(band, window):
@@ -25,7 +26,7 @@ def _band_data(band, window):
     return values, valid
 
 
-def _flow_tree(directions, valid, outlet, dx, dy, cancelled):
+def _flow_tree(directions, valid, outlet, dx, dy, cancelled, *, collect_levels=False):
     """Build centre distances and downstream links for the outlet's ancestors."""
     height, width = directions.shape
     if not valid.ravel()[outlet] or directions.ravel()[outlet] not in _basin._VALID_CODES:
@@ -36,6 +37,7 @@ def _flow_tree(directions, valid, outlet, dx, dy, cancelled):
     downstream[outlet] = skips[outlet] = outlet
     distances[outlet] = 0.
     frontier = np.array([outlet], dtype=np.int32)
+    levels = [] if collect_levels else None
     offsets = [(dc, dr, code, math.hypot(dc * dx, dr * dy))
                for dc, dr, code in _basin.DIRECTIONS]
     depth = 1
@@ -60,6 +62,8 @@ def _flow_tree(directions, valid, outlet, dx, dy, cancelled):
         if not tributaries:
             break
         frontier = np.concatenate(tributaries)
+        if levels is not None:
+            levels.append(frontier)
         # A cell at depth d skips to d minus its lowest set bit. These
         # disjoint power-of-two intervals speed seeking with one link per cell.
         skips[frontier] = downstream[frontier]
@@ -69,10 +73,76 @@ def _flow_tree(directions, valid, outlet, dx, dy, cancelled):
             span >>= 1
         depth += 1
     _basin._check_cancel(cancelled)
-    return downstream, skips, distances
+    return downstream, skips, distances, levels
 
 
-def _representative_origins(eligible, distances, weights, limit):
+def _course_cells(geometry_wkb, shape, transform, outlet, downstream):
+    """Resolve the displayed main course against the active D8 receivers."""
+    if not geometry_wkb:
+        return []
+    try:
+        line = ogr.CreateGeometryFromWkb(geometry_wkb)
+    except (RuntimeError, TypeError):
+        return []
+    if line is None or ogr.GT_Flatten(line.GetGeometryType()) != ogr.wkbLineString:
+        return []
+    points = np.asarray(line.GetPoints())
+    if points.size == 0 or not np.isfinite(points[:, :2]).all():
+        return []
+    x, dx, _, y, _, dy = transform
+    col = (points[:, 0] - x) / dx - .5
+    row = (points[:, 1] - y) / dy - .5
+    aligned_col, aligned_row = np.rint(col), np.rint(row)
+    height, width = shape
+    if not (np.all(np.abs(col - aligned_col) < 1e-6)
+            and np.all(np.abs(row - aligned_row) < 1e-6)
+            and np.all((0 <= aligned_col) & (aligned_col < width))
+            and np.all((0 <= aligned_row) & (aligned_row < height))):
+        return []
+    cells = aligned_row.astype(np.int32) * width + aligned_col.astype(np.int32)
+    if cells[-1] == outlet:
+        cells = cells[::-1]
+    if cells[0] != outlet or not np.array_equal(downstream[cells[1:]], cells[:-1]):
+        return []
+    return cells
+
+
+def _travel_costs(distances, downstream, levels, outlet, course, cell_area, cancelled):
+    """Give established channels a faster visual pace along the same D8 edges."""
+    if not levels:
+        return distances
+    accumulation = (downstream >= 0).astype(np.int32)
+    for level in reversed(levels):
+        _basin._check_cancel(cancelled)
+        np.add.at(accumulation, downstream[level], accumulation[level])
+    total = int(accumulation[outlet])
+    # Keep lightly supplied headwaters at the hillslope pace, including the
+    # uppermost cells on the main path, which is chosen by length.
+    main_threshold = max(2, math.ceil(.01 * total),
+                         min(math.ceil(50000. / cell_area), math.ceil(.10 * total)))
+    channel = accumulation >= max(2 * main_threshold, math.ceil(.06 * total))
+    if len(course):
+        channel[course] |= accumulation[course] >= main_threshold
+    # Prevent a narrow basin or a long synthetic chain from becoming almost
+    # entirely channel. The most supplied cells keep the faster pace.
+    max_channels = max(2, math.ceil(.25 * total))
+    if np.count_nonzero(channel) > max_channels:
+        supplied = accumulation[channel]
+        cutoff_index = supplied.size - max_channels - 1
+        cutoff = np.partition(supplied, cutoff_index)[cutoff_index]
+        channel &= accumulation > cutoff
+    costs = np.full_like(distances, -1.)
+    costs[outlet] = 0.
+    for level in levels:
+        _basin._check_cancel(cancelled)
+        receivers = downstream[level]
+        lengths = distances[level] - distances[receivers]
+        lengths[channel[level]] /= _CHANNEL_SPEED
+        costs[level] = costs[receivers] + lengths
+    return costs
+
+
+def _representative_origins(eligible, distances, weights, limit, *, dispersed=False):
     """Sample spatial strata of disjoint cells; retain every stratum's weight."""
     count = len(eligible)
     origin_distances = distances[eligible]
@@ -82,12 +152,28 @@ def _representative_origins(eligible, distances, weights, limit):
         sizes = np.ones(count) if weights is None else weights[eligible]
         return eligible, sizes, max_distance
     bins = np.arange(limit + 1, dtype=np.int64) * count // limit
-    representatives = eligible[(bins[:-1] + bins[1:]) // 2]
+    if dispersed:
+        # Shift the position in each row-major stratum deterministically to
+        # cover both axes, including on regular grids with aligned strata.
+        phase = np.arange(limit) * .6180339887498949 % 1.
+        sample = bins[:-1] + (np.diff(bins) * phase).astype(np.int64)
+    else:
+        sample = (bins[:-1] + bins[1:]) // 2
+    representatives = eligible[sample]
     # Keep the farthest eligible origin visible through the last part of playback.
     representatives[np.searchsorted(bins, longest, side='right') - 1] = eligible[longest]
     sizes = (np.diff(bins).astype(np.float64) if weights is None
              else np.add.reduceat(weights[eligible], bins[:-1]))
     return representatives, sizes, max_distance
+
+
+def _density_order(costs):
+    """Stable, spatially spread order with the longest journey kept first."""
+    phase = np.arange(costs.size) * .7548776662466927 % 1.
+    phase[np.argmax(costs)] = -1.
+    ranks = np.empty(costs.size, dtype=np.intp)
+    ranks[np.argsort(phase)] = np.arange(costs.size)
+    return ranks
 
 
 def _terrain_samples(elevations, valid, transform, outlet):
@@ -154,38 +240,52 @@ class FlowAnimationData:
     _transform: tuple = field(repr=False)
     _downstream: np.ndarray = field(repr=False)
     _skips: np.ndarray = field(repr=False)
-    _distances: np.ndarray = field(repr=False)
+    _travel_costs: np.ndarray = field(repr=False)
     _origins: np.ndarray = field(repr=False)
     _weights: np.ndarray = field(repr=False)
+    _max_travel_cost: float = field(repr=False)
+    _density_ranks: np.ndarray = field(repr=False)
 
-    def frame(self, progress):
+    def frame(self, progress, *, density=1.):
         """Return parallel x/y/weight arrays for the requested visual advance."""
-        return self.frame_with_direction(progress)[:3]
+        return self.frame_with_direction(progress, density=density)[:3]
 
-    def frame_with_direction(self, progress):
-        """Return frame coordinates, weights and native D8 receiver vectors."""
+    def frame_with_direction(self, progress, *, density=1.):
+        """Return frame coordinates, weights and native D8 receiver vectors.
+
+        Density is in (0, 1]; None keeps the full initial spread and thins it
+        towards the end. Density changes visibility only.
+        """
         progress = float(progress)
         if not math.isfinite(progress) or not 0 <= progress <= 1:
             raise ValueError('El avance de la animación debe estar entre 0 y 1.')
-        remaining = self._distances[self._origins] - progress * self.max_distance_m
+        density = 1. - .5 * max(0., (progress - .25) / .75) if density is None else float(density)
+        if not math.isfinite(density) or not 0 < density <= 1:
+            raise ValueError('La densidad de la animación debe ser mayor que 0 y como máximo 1.')
+        origins, weights = self._origins, self._weights
+        if density < 1.:
+            visible = self._density_ranks < math.ceil(origins.size * density)
+            origins, weights = origins[visible], weights[visible]
+        costs = self._travel_costs
+        remaining = costs[origins] - progress * self._max_travel_cost
         if progress == 0:
-            return self._coordinates(self._origins, 0., self._weights.copy())
+            return self._coordinates(origins, 0., weights.copy())
 
         moving = remaining > 0
         remaining = remaining[moving]
-        positions = self._origins[moving]
+        positions = origins[moving]
         while positions.size:
             parent = self._downstream[positions]
-            need_more = self._distances[parent] >= remaining
+            need_more = costs[parent] >= remaining
             if not np.any(need_more):
                 break
             jumps = self._skips[positions[need_more]]
-            positions[need_more] = np.where(self._distances[jumps] >= remaining[need_more],
+            positions[need_more] = np.where(costs[jumps] >= remaining[need_more],
                                             jumps, parent[need_more])
         parent = self._downstream[positions]
-        start = self._distances[positions]
-        fraction = (start - remaining) / (start - self._distances[parent])
-        points = _merge_coincident(positions, fraction, self._weights[moving])
+        start = costs[positions]
+        fraction = (start - remaining) / (start - costs[parent])
+        points = _merge_coincident(positions, fraction, weights[moving])
         return self._coordinates(*points)
 
     def _coordinates(self, positions, fraction, weights):
@@ -199,11 +299,12 @@ class FlowAnimationData:
 
 
 def load_flow_animation(directions_path, dem_path, analysis, *, max_particles=6000,
-                        max_elevation_m=None, cancelled=lambda: False):
+                        max_elevation_m=None, variable_speed=False, cancelled=lambda: False):
     """Read the active grids and prepare visual routes without writing any result.
 
     The optional altitude is applied only to origins; a route can then cross
-    cells at any altitude on the way to the same outlet.
+    cells at any altitude on the way to the same outlet. Variable speed
+    makes transport faster on the established drainage channels.
     """
     try:
         limit = int(max_particles)
@@ -258,7 +359,8 @@ def load_flow_animation(directions_path, dem_path, analysis, *, max_particles=60
             raise ValueError('El cierre queda fuera de la divisoria activa.')
         directions, valid = _band_data(flow_band, window)
         valid &= mask != 0
-        downstream, skips, distances = _flow_tree(directions, valid, outlet, dx, dy, cancelled)
+        downstream, skips, distances, levels = _flow_tree(
+            directions, valid, outlet, dx, dy, cancelled, collect_levels=variable_speed)
         _basin._check_cancel(cancelled)
 
         crs_wkt = reference.ExportToWkt()
@@ -291,10 +393,18 @@ def load_flow_animation(directions_path, dem_path, analysis, *, max_particles=60
         if not terrain_valid.any():
             terrain_valid = valid_heights & (mask != 0)
         terrain = _terrain_samples(elevations, terrain_valid, local_transform, outlet)
-        represented, sizes, max_distance = _representative_origins(origins, distances, weights, limit)
+        costs = distances
+        if variable_speed:
+            course = _course_cells(getattr(analysis, 'main_course_wkb', None),
+                                   (height, width), local_transform, outlet, downstream)
+            costs = _travel_costs(distances, downstream, levels, outlet, course, dx * -dy, cancelled)
+        represented, sizes, max_cost = _representative_origins(
+            origins, costs, weights, limit, dispersed=variable_speed)
+        max_distance = float(distances[origins].max()) if variable_speed else max_cost
         _basin._check_cancel(cancelled)
         return FlowAnimationData(crs_wkt, len(origins), max_distance, x, y, terrain, width,
-                                 local_transform, downstream, skips, distances, represented, sizes)
+                                 local_transform, downstream, skips, costs, represented, sizes,
+                                 max_cost, _density_order(costs[represented]))
     except (RuntimeError, MemoryError) as error:
         raise ValueError(f'No se ha podido preparar la animación D8: {error}') from error
     finally:

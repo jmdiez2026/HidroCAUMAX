@@ -81,3 +81,59 @@ class FlowAnimationReliefTests(unittest.TestCase):
                              round(relief.height() * image.devicePixelRatio() / 2) + dy)
             for dx in range(-18, 19) for dy in range(-18, 19)
         ])
+
+    def test_arrow_length_width_styles_and_opacity_change_the_rendered_frame(self):
+        axes = np.arange(0., 500., 100.)
+        heights = 1000. + np.add.outer(axes * .2, axes * .1)
+        relief = self.make_view((axes, axes[::-1], heights), (axes[-1], 0.))
+        terrain = relief._cache
+        background = relief.grab().toImage()
+        relief.set_frame([200.], [200.], [9.], dx=[100.], dy=[0.])
+        midpoint, heading = relief._screen(relief._project(
+            np.vstack((relief._particles, relief._headings)))[0]) * background.devicePixelRatio()
+        direction = (heading - midpoint) / np.linalg.norm(heading - midpoint)
+
+        def extent(image, axis):
+            x0, y0 = np.round(midpoint).astype(int)
+            radius = round(60 * image.devicePixelRatio())
+            pixels = np.asarray([
+                (x, y) for y in range(max(0, y0 - radius), min(image.height(), y0 + radius))
+                for x in range(max(0, x0 - radius), min(image.width(), x0 + radius))
+                if image.pixel(x, y) != background.pixel(x, y)
+            ])
+            return (pixels - midpoint) @ axis
+
+        default = relief.grab().toImage()
+        relief.set_arrow_style(size_scale=2.)
+        longer = relief.grab().toImage()
+        self.assertGreater(np.ptp(extent(longer, direction)),
+                           np.ptp(extent(default, direction)) + 5.)
+        relief.set_arrow_style(width_scale=2.5)
+        thicker = relief.grab().toImage()
+        normal = (-direction[1], direction[0])
+        self.assertGreater(np.ptp(extent(thicker, normal)), np.ptp(extent(default, normal)))
+        self.assertNotEqual(thicker, longer)
+
+        relief.set_arrow_style(style='dot')
+        dot = relief.grab().toImage()
+        relief.set_direction_arrows(False)
+        relief.set_arrow_style()
+        self.assertEqual(relief.grab().toImage(), dot)
+        relief.set_direction_arrows(True)
+        relief.set_arrow_style(style='trail')
+        trail = relief.grab().toImage()
+        self.assertLess(extent(trail, direction).min(), extent(default, direction).min())
+        self.assertNotEqual(trail, dot)
+
+        relief.set_symbol_visibility(.5)
+        dim = relief.grab().toImage()
+        self.assertNotEqual(dim, trail)
+        self.assertNotEqual(dim, background)
+        relief.set_symbol_visibility(1., False)
+        self.assertNotEqual(relief.grab().toImage(), trail)
+        relief.set_symbol_visibility(0.)
+        self.assertEqual(relief.grab().toImage(), background)
+        relief.set_arrow_style()
+        relief.set_symbol_visibility()
+        self.assertEqual(relief.grab().toImage(), default)
+        self.assertIs(relief._cache, terrain)

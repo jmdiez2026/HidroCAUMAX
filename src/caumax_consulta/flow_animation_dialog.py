@@ -1,5 +1,6 @@
 """Reproduce the D8 animation as a temporary overlay on the QGIS canvas."""
 
+from dataclasses import dataclass
 import math
 from pathlib import Path
 
@@ -9,17 +10,17 @@ from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QElapsedTimer, QPointF, QSignalBlocker, QTimer, Qt
 from qgis.PyQt.QtGui import QColor, QImage, QPainter, QPainterPath, QPen
 from qgis.PyQt.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout, QLabel, QMessageBox, QProgressDialog,
-    QPushButton, QSlider, QVBoxLayout,
+    QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel,
+    QMessageBox, QProgressDialog, QPushButton, QSlider, QSpinBox, QToolButton, QVBoxLayout, QWidget,
 )
 from qgis.core import QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsCsException
 from qgis.gui import QgsMapCanvasItem
 
-from .flow_animation_video import FlowVideoExport
+from .flow_animation_video import MAX_VIDEO_FRAMES, FlowVideoExport
 from .native_decimal import format_decimal
 
 
-_PLAYBACK_MS = 16000
+_PLAYBACK_MS = 30000
 _PROGRESS_STEPS = 1000
 _VIDEO_FPS = 24
 _ARROW_WIDTHS = (1.5, 2., 2.5, 3.)
@@ -29,6 +30,20 @@ _RAMPS = (
     ('Violeta', ('#F4D6FF', '#DA98F4', '#A85DDA', '#7138B2')),
     ('Viridis', ('#5B2A88', '#2D7D8D', '#58BA66', '#FDE725')),
 )
+
+
+@dataclass(frozen=True)
+class _AnimationSettings:
+    density: float | None = None
+    size: float = 1.
+    width: float = 1.
+    style: str = 'trail'
+    start_slow: float = 1.8
+    opacity: float = 1.
+    outline: bool = True
+
+    def routed_progress(self, progress):
+        return progress / (1. + (self.start_slow - 1.) * (1. - progress))
 
 
 class _FlowOverlay(QgsMapCanvasItem):
@@ -44,6 +59,10 @@ class _FlowOverlay(QgsMapCanvasItem):
         self._groups = [() for _ in _ARROW_WIDTHS]
         self._heading_groups = [() for _ in _ARROW_WIDTHS]
         self._palette = _RAMPS[0][1]
+        self._size_scale = self._width_scale = self._opacity = 1.
+        self._symbol_style = 'arrow'
+        self._outline = True
+        self.auto_spacing = False
         self.setZValue(100)
         self.setAcceptedMouseButtons(Qt.NoButton)
         self.updatePosition()
@@ -55,6 +74,14 @@ class _FlowOverlay(QgsMapCanvasItem):
 
     def set_palette(self, colors):
         self._palette = colors
+        self.update()
+
+    def set_arrow_style(self, size_scale=1., width_scale=1., style='arrow'):
+        self._size_scale, self._width_scale, self._symbol_style = size_scale, width_scale, style
+        self.update()
+
+    def set_symbol_visibility(self, opacity=1., outline=True):
+        self._opacity, self._outline = opacity, outline
         self.update()
 
     def set_frame(self, x, y, weights, dx, dy, unit_weight):
@@ -100,7 +127,10 @@ class _FlowOverlay(QgsMapCanvasItem):
             return
         map_to_pixel = canvas.mapSettings().mapToPixel()
         position = self.pos()
-        visible_bounds = self.boundingRect().adjusted(-10, -10, 10, 10)
+        margin = max(_ARROW_LENGTHS) * self._size_scale
+        visible_bounds = self.boundingRect().adjusted(-margin, -margin, margin, margin)
+        spacing = 7. * self._size_scale if self.auto_spacing else 0.
+        occupied = set()
 
         def canvas_point(coordinate):
             point = map_to_pixel.transform(*coordinate)
@@ -108,23 +138,41 @@ class _FlowOverlay(QgsMapCanvasItem):
 
         painter.save()
         painter.setRenderHint(QPainter.Antialiasing)
-        for width, length, color, coordinates, headings in zip(
-                _ARROW_WIDTHS, _ARROW_LENGTHS, self._palette, self._groups, self._heading_groups):
+        # Draw weaker contributions first and preserve stronger symbols in crowded map areas.
+        buckets = tuple(zip(_ARROW_WIDTHS, _ARROW_LENGTHS, self._palette,
+                            self._groups, self._heading_groups))
+        visible_symbols = []
+        for width, length, color, coordinates, headings in reversed(buckets):
+            width *= self._width_scale
+            length *= self._size_scale
             arrows = QPainterPath()
+            trails = QPainterPath()
             dots = QPainterPath()
             for coordinate, heading in zip(coordinates, headings):
                 tip = canvas_point(coordinate)
                 if not visible_bounds.contains(tip):
                     continue
+                if spacing:
+                    key = math.floor(tip.x() / spacing), math.floor(tip.y() / spacing)
+                    if key in occupied:
+                        continue
+                    occupied.add(key)
                 ahead = canvas_point(heading) if heading is not None else tip
                 vector = ahead - tip
                 distance = math.hypot(vector.x(), vector.y())
-                if distance < 1e-5:
-                    dots.addEllipse(tip, .9, .9)
+                if self._symbol_style == 'dot' or distance < 1e-5:
+                    radius = max(.6, length * .17)
+                    dots.addEllipse(tip, radius, radius)
                     continue
                 direction = vector / distance
                 tail = tip - direction * length
                 neck = tip - direction * (length * .42)
+                if self._symbol_style == 'trail':
+                    trails.moveTo(tail)
+                    trails.lineTo(neck)
+                    arrows.moveTo(neck)
+                    arrows.lineTo(tip)
+                    continue
                 side = QPointF(-direction.y(), direction.x()) * (length * .3)
                 arrows.moveTo(tail)
                 arrows.lineTo(tip)
@@ -133,12 +181,22 @@ class _FlowOverlay(QgsMapCanvasItem):
                 arrows.lineTo(neck - side)
             if arrows.isEmpty() and dots.isEmpty():
                 continue
-            painter.setPen(QPen(QColor('#182630'), width + 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-            painter.drawPath(arrows)
-            painter.drawPath(dots)
+            visible_symbols.append((width, color, arrows, trails, dots))
+        for width, color, arrows, trails, dots in reversed(visible_symbols):
+            painter.setBrush(Qt.NoBrush)
+            painter.setOpacity(self._opacity * .36)
+            painter.setPen(QPen(QColor(color), width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            painter.drawPath(trails)
+            painter.setOpacity(self._opacity)
+            if self._outline:
+                painter.setPen(QPen(QColor('#182630'), width + 1.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                painter.drawPath(arrows)
             painter.setPen(QPen(QColor(color), width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             painter.drawPath(arrows)
+            painter.setPen(QPen(QColor('#182630'), max(.5, width * .45)) if self._outline else Qt.NoPen)
+            painter.setBrush(QColor(color))
             painter.drawPath(dots)
+        painter.setOpacity(1.)
         if self._outlet is not None:
             outlet = canvas_point(self._outlet)
             painter.setBrush(Qt.NoBrush)
@@ -180,6 +238,7 @@ class FlowAnimationDialog(QDialog):
         self._closing = False
         self._progress = 0.0
         self._unit_weight = 1.0
+        self._settings = _AnimationSettings()
         self._resume_after_seek = False
         self._elapsed = QElapsedTimer()
         self._timer = QTimer(self)
@@ -193,9 +252,10 @@ class FlowAnimationDialog(QDialog):
         restart.clicked.connect(self._restart)
         self.speed_combo = QComboBox(self)
         self.speed_combo.setAccessibleName('Velocidad de reproducción')
-        for label, rate in (('0,5×', .5), ('1×', 1.), ('2×', 2.), ('4×', 4.)):
-            self.speed_combo.addItem(label, rate)
-        self.speed_combo.setCurrentIndex(1)
+        for rate in (.05, .1, .2, .35, .5, .75, 1., 1.5, 2., 3., 4.):
+            self.speed_combo.addItem(f'{format_decimal(rate, "g")}×', rate)
+        self.speed_combo.setCurrentIndex(self.speed_combo.findData(1.))
+        self.speed_combo.currentIndexChanged.connect(self._set_duration)
         self.palette_combo = QComboBox(self)
         self.palette_combo.setAccessibleName('Rampa de aportes relativos')
         for label, colors in _RAMPS:
@@ -205,6 +265,14 @@ class FlowAnimationDialog(QDialog):
         self.palette_legend.setToolTip('El color indica el aporte relativo que representa cada flecha.')
         self.relief_check = QCheckBox('Relieve 3D', self)
         self.relief_check.toggled.connect(self._set_relief)
+        self.settings_button = QToolButton(self)
+        self.settings_button.setText('Ajustes de animación')
+        self.settings_button.setCheckable(True)
+        self.settings_button.setArrowType(Qt.RightArrow)
+        self.settings_button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.settings_button.toggled.connect(self._set_settings_visible)
+        self.settings_panel = self._make_settings_panel()
+        self.settings_panel.hide()
         self.video_button = QPushButton('Guardar vídeo', self)
         self.video_button.clicked.connect(self._save_video)
         close = QPushButton('Cerrar', self)
@@ -229,12 +297,16 @@ class FlowAnimationDialog(QDialog):
             elevation = format_decimal(max_elevation_m, '.2f')
             layout.addWidget(QLabel(f'Aportes a cota ≤ {elevation} m', self))
         mode = QHBoxLayout()
+        mode.addWidget(self.settings_button)
         mode.addWidget(self.relief_check)
         mode.addStretch()
         mode.addWidget(self.palette_legend)
         mode.addWidget(self.palette_combo)
         layout.addLayout(mode)
+        layout.addWidget(self.settings_panel)
         self._set_palette()
+        self._settings_changed()
+        self._set_duration()
         progress = QHBoxLayout()
         progress.addWidget(self.progress_slider, 1)
         progress.addWidget(self.progress_label)
@@ -249,6 +321,124 @@ class FlowAnimationDialog(QDialog):
         layout.addLayout(controls)
         layout.addWidget(self.video_status)
 
+    def _make_settings_panel(self):
+        panel = QWidget(self)
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(0, 0, 0, 0)
+        mode = QHBoxLayout()
+        self.auto_settings_check = QCheckBox('Ajustes automáticos', panel)
+        self.auto_settings_check.setChecked(True)
+        self.auto_settings_check.setToolTip('Adapta los símbolos a la cuenca y a la escala del mapa.')
+        self.auto_settings_check.toggled.connect(self._settings_changed)
+        self.reset_settings_button = QPushButton('Restablecer', panel)
+        self.reset_settings_button.clicked.connect(self._reset_settings)
+        mode.addWidget(self.auto_settings_check)
+        mode.addStretch()
+        mode.addWidget(self.reset_settings_button)
+        layout.addLayout(mode)
+
+        self.manual_controls = QWidget(panel)
+        form = QFormLayout(self.manual_controls)
+        form.setContentsMargins(0, 0, 0, 0)
+        self.arrow_style_combo = QComboBox(self.manual_controls)
+        for title, key in (('Rastros', 'trail'), ('Flechas', 'arrow'), ('Puntos', 'dot')):
+            self.arrow_style_combo.addItem(title, key)
+        self.arrow_style_combo.currentIndexChanged.connect(self._settings_changed)
+        form.addRow('Formato', self.arrow_style_combo)
+
+        specs = (
+            ('density_spin', 'Densidad', 10, 100, 'Porcentaje de trayectorias representativas visibles.'),
+            ('arrow_size_spin', 'Longitud o tamaño', 35, 300, 'Longitud del rastro o la flecha. En puntos, diámetro.'),
+            ('arrow_width_spin', 'Grosor', 35, 300, 'Grosor del trazo o del contorno del punto.'),
+            ('opacity_spin', 'Opacidad', 25, 100, 'Visibilidad de los símbolos sobre el mapa o el relieve.'),
+        )
+        for name, label, low, high, tip in specs:
+            field = QSpinBox(self.manual_controls)
+            field.setRange(low, high)
+            field.setSingleStep(5)
+            field.setValue(100)
+            field.setSuffix(' %')
+            field.setKeyboardTracking(False)
+            field.setToolTip(tip)
+            field.valueChanged.connect(self._settings_changed)
+            setattr(self, name, field)
+            form.addRow(label, field)
+
+        self.start_slow_spin = QDoubleSpinBox(self.manual_controls)
+        self.start_slow_spin.setRange(1., 3.5)
+        self.start_slow_spin.setDecimals(1)
+        self.start_slow_spin.setSingleStep(.1)
+        self.start_slow_spin.setValue(1.8)
+        self.start_slow_spin.setSuffix('×')
+        self.start_slow_spin.setKeyboardTracking(False)
+        self.start_slow_spin.setToolTip('Aumenta el tiempo dedicado a los primeros movimientos de las trayectorias.')
+        self.start_slow_spin.valueChanged.connect(self._settings_changed)
+        form.addRow('Ralentización inicial', self.start_slow_spin)
+        self.outline_check = QCheckBox('Contorno de contraste', self.manual_controls)
+        self.outline_check.setChecked(True)
+        self.outline_check.toggled.connect(self._settings_changed)
+        form.addRow(self.outline_check)
+        layout.addWidget(self.manual_controls)
+        return panel
+
+    def _set_settings_visible(self, visible):
+        self.settings_panel.setVisible(visible)
+        self.settings_button.setArrowType(Qt.DownArrow if visible else Qt.RightArrow)
+        if not self.relief_check.isChecked():
+            self.adjustSize()
+
+    def _reset_settings(self):
+        values = (
+            (self.density_spin, 100), (self.arrow_size_spin, 100), (self.arrow_width_spin, 100),
+            (self.opacity_spin, 100), (self.start_slow_spin, 1.8),
+        )
+        for field, value in values:
+            with QSignalBlocker(field):
+                field.setValue(value)
+        with QSignalBlocker(self.arrow_style_combo), QSignalBlocker(self.outline_check):
+            self.arrow_style_combo.setCurrentIndex(0)
+            self.outline_check.setChecked(True)
+        with QSignalBlocker(self.auto_settings_check):
+            self.auto_settings_check.setChecked(True)
+        self.palette_combo.setCurrentIndex(0)
+        self.speed_combo.setCurrentIndex(self.speed_combo.findData(1.))
+        self._settings_changed()
+
+    def _settings_changed(self, *_):
+        automatic = self.auto_settings_check.isChecked()
+        self.manual_controls.setEnabled(not automatic)
+        if automatic:
+            scale = .8 if self._data.cell_count > 2000 else 1.
+            settings = _AnimationSettings(size=scale, width=scale)
+        else:
+            settings = _AnimationSettings(
+                self.density_spin.value() / 100., self.arrow_size_spin.value() / 100.,
+                self.arrow_width_spin.value() / 100., self.arrow_style_combo.currentData(),
+                self.start_slow_spin.value(), self.opacity_spin.value() / 100., self.outline_check.isChecked(),
+            )
+        previous_density = self._settings.density
+        self._settings = settings
+        self._apply_appearance()
+        if self._overlay is not None:
+            if settings.density != previous_density and self._progress > 0:
+                self._set_unit_weight(self._data.frame_with_direction(0., density=settings.density)[2])
+            self._render_progress(self._progress)
+
+    def _apply_appearance(self):
+        settings = self._settings
+        if self._overlay is not None:
+            self._overlay.auto_spacing = settings.density is None
+        for view in (self._overlay, self._relief):
+            if view is not None:
+                view.set_arrow_style(settings.size, settings.width, settings.style)
+                view.set_symbol_visibility(settings.opacity, settings.outline)
+
+    def _set_duration(self, *_):
+        seconds = _PLAYBACK_MS / (1000 * self.speed_combo.currentData())
+        self.speed_combo.setToolTip(f'Duración aproximada a esta velocidad · {round(seconds)} s')
+        if self._timer.isActive():
+            self._elapsed.restart()
+
     def showEvent(self, event):
         super().showEvent(event)
         if self._overlay is None:
@@ -258,17 +448,24 @@ class FlowAnimationDialog(QDialog):
             self.destroyed.connect(self._overlay.dispose)
             self._overlay.setVisible(not self.relief_check.isChecked())
             self._set_palette()
+            self._apply_appearance()
             self._restart()
 
-    def _render_progress(self, progress):
+    def _set_unit_weight(self, weights):
+        self._unit_weight = max(1., float(np.mean(weights))) if len(weights) else 1.
+
+    def _render_progress(self, progress, settings=None):
         self._progress = progress
         with QSignalBlocker(self.progress_slider):
             self.progress_slider.setValue(round(progress * _PROGRESS_STEPS))
         self.progress_label.setText(f'{round(progress * 100)} %')
         if self._overlay is not None:
-            x, y, weights, dx, dy = self._data.frame_with_direction(progress)
+            settings = self._settings if settings is None else settings
+            x, y, weights, dx, dy = self._data.frame_with_direction(
+                settings.routed_progress(progress), density=settings.density,
+            )
             if progress == 0:
-                self._unit_weight = max(1., self._data.cell_count / max(1, len(weights)))
+                self._set_unit_weight(weights)
             if self.relief_check.isChecked() and self._relief is not None:
                 self._relief.set_frame(x, y, weights, dx=dx, dy=dy, unit_weight=self._unit_weight)
             else:
@@ -298,6 +495,7 @@ class FlowAnimationDialog(QDialog):
                 return
             self.layout().insertWidget(self.layout().indexOf(self.video_status), self._relief, 1)
             self._relief.set_palette(self.palette_combo.currentData())
+            self._apply_appearance()
         if self._relief is not None:
             self._relief.setVisible(enabled)
         if self._overlay is not None:
@@ -369,16 +567,21 @@ class FlowAnimationDialog(QDialog):
                 return
 
         view = self._relief if self.relief_check.isChecked() else self._canvas.viewport()
+        settings = self._settings
+        duration_seconds = _PLAYBACK_MS / (1000 * self.speed_combo.currentData())
+        fps = max(1, min(_VIDEO_FPS, math.floor(MAX_VIDEO_FRAMES / duration_seconds)))
+        frames = max(2, round(fps * duration_seconds))
         original_size = view.grab().size()
         if original_size.isEmpty():
             QMessageBox.warning(self, 'Guardar vídeo del Flujo D8', 'No se pudo capturar la vista activa.')
             return
         frame_size = original_size
-        if original_size.width() > 1280 or original_size.height() > 720:
-            frame_size = original_size.scaled(1280, 720, Qt.KeepAspectRatio)
+        width, height = (960, 540) if frames > 3600 else (1280, 720)
+        if original_size.width() > width or original_size.height() > height:
+            frame_size = original_size.scaled(width, height, Qt.KeepAspectRatio)
 
         def capture(progress):
-            self._render_progress(progress)
+            self._render_progress(progress, settings)
             image = view.grab().toImage()
             if image.size() == frame_size:
                 return image
@@ -392,8 +595,6 @@ class FlowAnimationDialog(QDialog):
             painter.end()
             return frame
 
-        duration_seconds = _PLAYBACK_MS / (1000 * self.speed_combo.currentData())
-        frames = max(2, round(_VIDEO_FPS * duration_seconds))
         self._video_restore = self._progress, self._timer.isActive()
         self._set_playing(False)
         self.video_status.hide()
@@ -404,7 +605,7 @@ class FlowAnimationDialog(QDialog):
         progress.setAutoReset(False)
         progress.setAutoClose(False)
         self._video_progress = progress
-        exporter = FlowVideoExport(destination, capture, fps=_VIDEO_FPS, frame_count=frames, parent=self)
+        exporter = FlowVideoExport(destination, capture, fps=fps, frame_count=frames, parent=self)
         self._video_export = exporter
         exporter.progress.connect(lambda value, total: progress.setValue(value))
         exporter.finished.connect(self._video_finished)

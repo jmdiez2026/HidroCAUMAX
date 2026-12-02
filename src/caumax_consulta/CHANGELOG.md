@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.54 (02/12/2026)
+
+- Flujo D8 dedica más tiempo a la escorrentía en vertientes y le da un ritmo visual más rápido en el cauce. El mapa 2D usa rastros de partida y mantiene la selección por cota hipsométrica.
+- Añade velocidad de 0,05× a 4× y ajustes automáticos y manuales de densidad, tamaño, grosor, opacidad, contorno, formato y ralentización inicial en IC-5.2 y SNZI. La exportación AVI conserva el ritmo y el estilo elegidos.
+
 # HidroCAUMAX 1.0.53 (02/12/2026)
 
 - Los cuatro formularios de CAUMAX original admiten redimensionamiento desde todos los lados y esquinas. HidroCAUMAX ajusta la altura de los botones al contenido y mantiene sus acciones y valores.

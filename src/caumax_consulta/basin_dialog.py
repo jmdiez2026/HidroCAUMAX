@@ -110,7 +110,7 @@ class FlowAnimationTask(QgsTask):
             from .flow_animation_data import load_flow_animation
             self.data = load_flow_animation(
                 self.directions, self.dem, self.analysis, max_elevation_m=self.max_elevation_m,
-                cancelled=self.isCanceled)
+                cancelled=self.isCanceled, variable_speed=True)
             return not self.isCanceled()
         except InterruptedError:
             return False
