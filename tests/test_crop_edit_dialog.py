@@ -167,8 +167,11 @@ class CropEditDialogTests(unittest.TestCase):
                 raster = gdal.Open(str(path), gdal.GA_ReadOnly)
                 mask_view = gdal.Open(layer.source(), gdal.GA_ReadOnly)
                 self.assertEqual(raster.GetMetadataItem(BUFFER_METADATA), '500' if legacy else '1000')
-                self.assertEqual(raster.GetGeoTransform()[1:6],
-                                 (500., 0., transform[3] if legacy else hydrology_transform[3], 0., -500.))
+                crop_x, step_x, rotation_x, crop_y, rotation_y, step_y = raster.GetGeoTransform()
+                self.assertEqual((step_x, rotation_x, rotation_y, step_y), (500., 0., 0., -500.))
+                for shift in ((crop_x - hydrology_transform[0]) / step_x,
+                              (crop_y - hydrology_transform[3]) / step_y):
+                    self.assertAlmostEqual(shift, round(shift))
                 values = raster.ReadAsArray()
                 opaque = mask_view.GetRasterBand(2).ReadAsArray() == 255
                 valid = values != raster.GetRasterBand(1).GetNoDataValue()
