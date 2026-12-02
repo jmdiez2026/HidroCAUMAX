@@ -6,7 +6,7 @@ import math
 import numpy as np
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QEvent, QPointF, QRectF, Qt, pyqtSignal
-from qgis.PyQt.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
+from qgis.PyQt.QtGui import QColor, QFont, QFontInfo, QPainter, QPainterPath, QPen
 from qgis.PyQt.QtWidgets import (QCheckBox, QGraphicsRectItem, QGraphicsSimpleTextItem,
                                QHBoxLayout, QLabel, QSizePolicy, QStyle, QToolTip, QVBoxLayout, QWidget)
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform,
@@ -406,22 +406,19 @@ class CourseTerrainWidget(QWidget):
         self.summary.setToolTip('\n'.join(full))
         width = self.plot.width() - 32 - sum(
             check.minimumWidth() for check in (self.central_check, self.slope_check))
-        metrics = QFontMetrics(font)
-        if max(map(metrics.horizontalAdvance, full)) + 6 > width:
-            labels = short_labels
-        compact = [f'{label} · {value} {unit}' for label, value in zip(labels, values)]
-        if max(map(metrics.horizontalAdvance, compact)) + 6 > width:
-            unit = ''
-            minimum = max(8, round(metrics.height() * .65))
-            needed = max(metrics.horizontalAdvance(f'{label} · {value}')
-                         for label, value in zip(labels, values))
-            if needed > max(width, 1):
-                font.setPixelSize(max(minimum, round(metrics.height() * width / needed * .8)))
         self.summary.setFont(font)
-        self.summary.setText('<br>'.join(
-            f'<span style="color:{color}">{label} · <b>'
-            f'{value} {unit}</b></span>' for label, value, color in
-            zip(labels, values, (FULL_COLOR, CENTRAL_COLOR))))
+        for captions, units in ((labels, unit), (short_labels, unit), (short_labels, '')):
+            self.summary.setText('<br>'.join(
+                f'<span style="color:{color}">{label} · <b>{value} {units}</b></span>'
+                for label, value, color in zip(captions, values, (FULL_COLOR, CENTRAL_COLOR))))
+            if self.summary.sizeHint().width() <= width:
+                return
+        # QLabel's rich-text layout accounts for bold figures and font fallback.
+        for pixels in range(QFontInfo(font).pixelSize() - 1, 7, -1):
+            font.setPixelSize(pixels)
+            self.summary.setFont(font)
+            if self.summary.sizeHint().width() <= width:
+                break
 
     def _export_dataset(self):
         if self.limits is None:
