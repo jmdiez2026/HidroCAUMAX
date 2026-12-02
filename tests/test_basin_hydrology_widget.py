@@ -558,6 +558,9 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
                 QTest.qWait(70)
                 panel.fit_width(width)
                 QTest.qWait(70)
+                for button in (panel.po_edit_button, panel.pd_edit_button):
+                    self.assertFalse(button.icon().pixmap(button.iconSize()).isNull())
+                    self.assertLessEqual(button.minimumSizeHint().width(), button.width())
                 plot = panel.plots
                 graph_width, graph_height = plot._render_size()
                 inputs = hydrology._precipitation_plot_inputs(plot.state)

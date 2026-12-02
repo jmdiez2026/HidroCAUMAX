@@ -613,6 +613,8 @@ class BasinHydrologyWidget(QWidget):
     @staticmethod
     def _edit_button(parent, signal):
         button = QPushButton('Editar ráster', parent)
+        button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'editar_raster.svg')))
+        button.setIconSize(QSize(16, 16))
         button.setFixedHeight(24)
         button.setStyleSheet('QPushButton { padding: 1px 5px; min-height: 0px; }')
         button.setToolTip('Modificar celdas válidas del recorte en una copia; recalcular estadísticos de la cuenca sin modificar la fuente oficial.')
