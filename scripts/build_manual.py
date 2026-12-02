@@ -1,4 +1,4 @@
-"""Genera el manual integral de HidroCAUMAX v1.0.44.
+"""Genera el manual integral de HidroCAUMAX v1.0.45.
 
 El PDF, el manifest pages.json y las imágenes page-NN.png proceden de una
 misma generación; el manual_dialog.py de HidroCAUMAX verifica su SHA256.
@@ -46,7 +46,7 @@ CHAPTERS = [
    ('Objetivo', 'HidroCAUMAX amplía el complemento oficial <b>CAUMAX 3.0</b> en QGIS. Permite consultar los caudales máximos de SNCZI, trabajar con el Método Racional (IC-5.2), delimitar y caracterizar cuencas, visualizar información hidrológica y producir cartografía y documentos exportables.'),
    ('Dos procesos hidrológicos', 'La <b>consulta de capas de caudales máximos</b> utiliza la cartografía oficial de caudales y sus periodos de retorno. El <b>Método Racional</b> determina el caudal de cálculo a partir de las variables del emplazamiento. Los resultados guardados en JSON identifican su método de origen; no deben interpretarse como equivalentes.'),
    ('Principio de integridad', 'La aplicación distingue <b>datos originales</b> (CAUMAX y servicios cartográficos), <b>productos calculados</b> (MDT, direcciones D8, drenaje y cuenca) y <b>exportaciones</b> (JSON, TIFF, SHP o PDF). Los resultados se guardan en C:\\HidroCAUMAX, fuera de la carpeta de instalación del complemento.'),
-   ('Edición', 'Manual revisado el 02/12/2026 para el código 1.0.44. La apertura inteligente de proyectos recupera JSON SNCZI e IC-5.2 en sus ventanas originales. Los cálculos históricos se recuperan como instantáneas verificadas; para volver a calcular se necesitan las fuentes de datos originales.'),
+   ('Edición', 'Manual revisado el 02/12/2026 para el código 1.0.45. La apertura inteligente de proyectos recupera JSON SNCZI e IC-5.2 en sus ventanas originales. Los cálculos históricos se recuperan como instantáneas verificadas; para volver a calcular se necesitan las fuentes de datos originales.'),
  ]),
  ('Instalación y barra de herramientas', [
    ('Requisitos', 'Se requiere QGIS 3 compatible y el complemento <b>CAUMAX 3.0</b> activado. El paquete de HidroCAUMAX incluye herramientas para el cálculo D8 y la exportación de resultados. La instalación puede realizarse con ZIP o instalador Windows de la publicación verificada.'),
@@ -82,7 +82,7 @@ CHAPTERS = [
  ('Consulta SNCZI de caudales máximos', [
    ('Acceso', 'En CAUMAX selecciona <b>Mapa de caudales máximos → Consulta de capas de caudales máximos</b>. Este diálogo conserva la consulta nativa de CAUMAX, con coordenadas y periodos de retorno.'),
    ('Periodos', 'Los mapas de caudales máximos corresponden a <b>2, 5, 10, 25, 100 y 500 años</b>. En la ventana SNCZI se elige uno de estos mapas nativos. Las opciones de interpolación Q-T son herramientas diferentes y no sustituyen por sí mismas un mapa oficial. Verifica siempre el punto, su sistema de coordenadas y la capa oficial seleccionada.'),
-   ('Análisis de cuenca', 'El acceso <b>SNCZI - Análisis Cuenca</b> integra delineación, características morfológicas, curso principal, hipsometría y resultados disponibles de los mapas. Las áreas o periodos sin valor admisible se señalan, en lugar de sustituirse por números supuestos.'),
+   ('Análisis de cuenca', 'El acceso <b>SNCZI - Análisis Cuenca</b> integra la delineación, la tabla de morfología con <b>J y J10-85</b>, la hipsometría y el perfil longitudinal interactivo de altitud y pendiente. Permite generar, configurar la rampa, exportar y editar copias de los recortes <b>P₀</b> y <b>Pd-T</b>. Los resultados Qci conservan sus fuentes oficiales.'),
    ('Guardado', 'La consulta se guarda como documento JSON completo en <b>C:\\HidroCAUMAX\\ConsultaMapasMaximos</b>. Un nombre histórico típico es <b>Consulta_Mapas_Caudales_Máximos_naturales (Qci-n).json</b>. <b>Abrir Consulta</b>, dentro de esta ventana de cuenca, admite documentos SNCZI; para cambiar de método utiliza el botón de la barra superior.'),
    ('Restauración', 'El botón superior <b>Abrir proyecto</b> debe distinguir las consultas SNCZI leyendo el tipo del documento y devolverlas a su entorno, sin recalcular sobre fuentes distintas ni cargar automáticamente archivos temporales desaparecidos.'),
  ]),
@@ -128,11 +128,11 @@ CHAPTERS = [
  ]),
  ('Recortes de P₀ y Pd-T CEDEX', [
    ('Umbral P₀', 'El recorte P₀ de una aplicación de Método Racional utiliza el punto de cierre y su área asociada. Se propone la carpeta <b>C:\\HidroCAUMAX\\PoRecortes</b>.'),
-   ('Nombre de P₀', '<b>IC-5.2 Método Racional_Umbral Po_X347325_Y4682200.tif</b>. Los números X/Y deben sustituirse automáticamente por las coordenadas del cierre real, expresadas en metros.'),
+   ('Nombre de P₀ en IC-5.2', '<b>IC-5.2 Método Racional_Umbral Po_X347325_Y4682200.tif</b>. Los números X/Y deben sustituirse automáticamente por las coordenadas del cierre real, expresadas en metros.'),
    ('Precipitación Pd-T', 'El recorte del ráster de precipitación de duración diaria <b>Pd-T CEDEX</b> utiliza el periodo y archivo oficial seleccionados. Se propone la carpeta <b>C:\\HidroCAUMAX\\PdRecortes</b>.'),
-   ('Nombre Pd-T', '<b>IC-5.2 Método Racional_Pd-T_X347325_Y4682200IC.tif</b>. El sufijo literal <b>IC</b> aparece antes de la extensión y debe conservarse. Las coordenadas X/Y varían para cada cierre.'),
+   ('Nombre Pd-T en IC-5.2', '<b>IC-5.2 Método Racional_Pd-T_X347325_Y4682200IC.tif</b>. El sufijo literal <b>IC</b> aparece antes de la extensión y debe conservarse. Las coordenadas X/Y varían para cada cierre.'),
    ('GeoTIFF y capas', 'QGIS conserva el último recorte P₀ y el último Pd-T fuera de <b>CAUMAX_CAPAS</b>. Puedes exportarlos y personalizar su rampa de color.'),
-   ('Edición de valores', 'Pulsa <b>Editar ráster</b> para modificar celdas válidas del recorte. <b>Guardar copia y recalcular</b> crea un GeoTIFF separado y actualiza los estadísticos de la cuenca. Los datos oficiales quedan protegidos.'),
+   ('Edición de valores', 'En IC-5.2 y SNCZI, <b>Editar ráster</b> permite modificar celdas válidas. <b>Guardar copia y recalcular</b> crea un GeoTIFF separado y actualiza los estadísticos de la cuenca. Al reabrir la consulta guardada se recuperan las copias editadas. Los datos oficiales quedan protegidos.'),
    ('Gráficos de precipitación', '<b>Pd vs. T</b> y <b>T vs. Pd</b> se muestran en una fila y adaptan sus dimensiones y el texto al ancho del diálogo. El intervalo sigue siendo <b>T = 2 a 500 años</b>. La precipitación media se presenta con <b>dos decimales y coma decimal</b>.'),
  ]),
  ('Guardar cierres, divisorias y aplicaciones', [
@@ -243,10 +243,10 @@ TITLE_NAMES = ['Portada'] + [name for name,_,*rest in CHAPTERS]
 story=[]
 story.extend([Spacer(1,82),para('HidroCAUMAX v.1.0','title'),
     para('Manual integral de usuario','h1'),Spacer(1,18),
-    para('Revisión 1.0.44 · 2 de diciembre de 2026','h2'),
+    para('Revisión 1.0.45 · 2 de diciembre de 2026','h2'),
     para('Consulta de caudales máximos SNCZI, Método Racional IC-5.2, mejora de resolución MDT, análisis de cuencas, representación cartográfica, exportaciones y gestión de proyectos.'),
     Spacer(1,36),
-    para('El manual acompaña a HidroCAUMAX 1.0.44. Para ejecutar nuevos cálculos en el diálogo nativo se necesitan CAUMAX 3.0 y sus capas configuradas.','small'),
+    para('El manual acompaña a HidroCAUMAX 1.0.45. Para ejecutar nuevos cálculos en el diálogo nativo se necesitan CAUMAX 3.0 y sus capas configuradas.','small'),
     para('Capítulos','h2')])
 for i,t in enumerate(TITLE_NAMES[1:],1):
     story.append(para(f'{i:02d}. {escape(t)}','small'))
@@ -269,13 +269,13 @@ def footer(canvas,doc):
     canvas.line(48,807,547,807)
     canvas.setFillColor(NAVY); canvas.setFont('HCM',7.9)
     canvas.drawString(48,817,'HidroCAUMAX v.1.0  |  Manual integral de usuario')
-    canvas.drawString(48,29,'Revisión 1.0.44 · 02/12/2026')
+    canvas.drawString(48,29,'Revisión 1.0.45 · 02/12/2026')
     canvas.drawRightString(547,29,f'Página {doc.page}')
     canvas.restoreState()
 
 PDF = OUT/'Manual_HidroCAUMAX_v1.0.pdf'
 SimpleDocTemplate(str(PDF),pagesize=A4,leftMargin=50,rightMargin=50,topMargin=55,bottomMargin=50,
-    title='HidroCAUMAX v.1.0 | Manual integral de usuario | 1.0.44',
+    title='HidroCAUMAX v.1.0 | Manual integral de usuario | 1.0.45',
     author='HidroCAUMAX',invariant=1).build(story,onFirstPage=footer,onLaterPages=footer)
 rendered=pypdfium2.PdfDocument(str(PDF))
 expected=len(TITLE_NAMES)

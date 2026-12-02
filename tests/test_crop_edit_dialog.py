@@ -1,5 +1,6 @@
 """Functional Qt/QGIS editing and session lifecycle, on disposable rasters."""
 from copy import deepcopy
+from dataclasses import replace
 import os
 from pathlib import Path
 import unittest
@@ -115,6 +116,56 @@ class CropEditDialogTests(unittest.TestCase):
         self.assertEqual(official.children(), [])
         self.assertEqual(self.dialog.query.rational_context, native_before)
         self.assertEqual(self.dialog.query.flow, native_flow)
+        self.assert_originals()
+
+    def test_snczi_clip_tools_edit_export_and_restore_both_products(self):
+        state = self.widget.snapshot()
+        query = replace(self.dialog.query, source_kind='caumax_raster',
+                        rational_context=None, period=100, flow=40.)
+        quantiles = fixture.raster_snapshot()
+        quantiles.update(point=dict(x=query.x, y=query.y, crs_wkt=query.crs.toWkt()),
+                         input_flow=query.flow, input_period=query.period)
+        with patch('caumax_consulta.flow_quantiles.sample_quantiles',
+                   return_value=quantiles):
+            self.dialog = self.case.make_dialog(query=query)
+        self.widget = self.dialog.basin_hydrology_widget
+        self.widget.set_analysis(self.dialog.analysis, state=state)
+        tree = self.project.layerTreeRoot()
+        official = tree.addGroup('CAUMAX_CAPAS')
+        bridge = self.project.layerTreeRegistryBridge()
+        bridge.setLayerInsertionPoint(official, 0)
+        self.addCleanup(bridge.setLayerInsertionPoint, tree, 0)
+        saved = {}
+        for kind in ('po', 'pd'):
+            with self.subTest(kind=kind):
+                button = getattr(self.widget, f'{kind}_edit_button')
+                self.assertFalse(button.isHidden())
+                self.assertFalse(button.isEnabled())
+                self.crop(kind)
+                self.assertTrue(button.isEnabled())
+                self.assertTrue(getattr(self.widget, f'{kind}_ramp_button').isEnabled())
+                self.assertTrue(getattr(self.widget, f'{kind}_export_button').isEnabled())
+                task = self.begin_edit(kind)
+                self.finish_edit(task)
+                destination = self.folder / f'snczi-export-{kind}.tif'
+                with patch('caumax_consulta.improved_storage.generated_layers_directory',
+                           return_value=self.folder), patch.object(
+                               QFileDialog, 'getSaveFileName', return_value=(str(destination), '')):
+                    getattr(self.dialog, f'_export_{kind}_clip')()
+                self.assertFalse(self.warnings.called, str(self.warnings.call_args))
+                self.assertEqual(destination.read_bytes(), task.path.read_bytes())
+                saved[kind] = destination
+        self.assertEqual(official.children(), [])
+        path = self.folder / 'consulta-snczi-editada.json'
+        save_session(path, self.dialog.analysis, query, self.dialog.get_smoothing_state())
+        reopened = self.case.make_dialog(load_session(path), query=query)
+        self.assertEqual(reopened.basin_hydrology_widget.snapshot(), self.widget.snapshot())
+        for kind, destination in saved.items():
+            self.assertEqual(getattr(reopened, f'_{kind}_clip_path'), destination)
+            self.assertTrue(getattr(reopened.basin_hydrology_widget, f'{kind}_edit_button').isEnabled())
+            self.assertIs(tree.findLayer(reopened._active_clip_layer(kind).id()).parent(), tree)
+        self.assertEqual(reopened.query.flow, query.flow)
+        self.assertEqual(reopened.quantiles_widget.snapshot(), self.dialog.quantiles_widget.snapshot())
         self.assert_originals()
 
     def test_cancel_editor_and_running_task_preserves_previous_state(self):

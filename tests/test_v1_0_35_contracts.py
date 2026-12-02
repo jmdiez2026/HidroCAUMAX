@@ -59,8 +59,10 @@ class ConsolidatedReleaseTests(unittest.TestCase):
             self.assertIn("('" + key + "',", contents('po_style.py'))
 
     def test_plot_heights_are_compact(self):
-        self.assertIn('PLOT_HEIGHT = 237', contents('basin_hydrology_widget.py'))
-        self.assertIn('self.setFixedHeight(self.PLOT_HEIGHT)', contents('basin_hydrology_widget.py'))
+        source = contents('basin_hydrology_widget.py')
+        self.assertIn('PLOT_HEIGHT = 237', source)
+        self.assertIn('self.setMaximumHeight(self.PLOT_HEIGHT)', source)
+        self.assertIn('policy.setHeightForWidth(True)', source)
         self.assertIn('self.setFixedHeight(252)', contents('course_flow_profile.py'))
 
     def test_official_50_km_coverage_only(self):

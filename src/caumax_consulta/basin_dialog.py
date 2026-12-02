@@ -271,7 +271,6 @@ class BasinDialog(QDialog):
         layout.addWidget(self.hypsometry_widget)
         from .course_terrain_widget import CourseTerrainWidget
         self.course_terrain_widget = CourseTerrainWidget(self)
-        self.course_terrain_widget.setVisible(is_rational_query(query))
         self.course_terrain_widget.recovered.connect(self._course_terrain_recovered)
         layout.addWidget(self.course_terrain_widget)
         from .flow_quantiles import FlowQuantileWidget
@@ -290,8 +289,6 @@ class BasinDialog(QDialog):
         self.basin_hydrology_widget.pd_export_requested.connect(self._export_pd_clip)
         self.basin_hydrology_widget.po_edit_requested.connect(lambda: self._edit_clipped_raster('po'))
         self.basin_hydrology_widget.pd_edit_requested.connect(lambda: self._edit_clipped_raster('pd'))
-        self.basin_hydrology_widget.po_edit_button.setVisible(is_rational_query(query))
-        self.basin_hydrology_widget.pd_edit_button.setVisible(is_rational_query(query))
         self.basin_hydrology_widget.pd_period_changed.connect(self._pd_period_changed)
         self._restore_clip_styles({})
         self.basin_hydrology_widget.po_ramp_requested.connect(self._set_po_ramp)
@@ -364,7 +361,7 @@ class BasinDialog(QDialog):
         controls.addStretch()
         smoothing_layout.addLayout(controls)
         if self._responsive_rational:
-            self._smoothing_rows = (controls, QHBoxLayout(), QHBoxLayout())
+            self._smoothing_rows = (controls, QHBoxLayout(), QHBoxLayout(), QHBoxLayout())
             self._smoothing_row_sizes = (len(self._smoothing_controls),)
             for row in self._smoothing_rows[1:]:
                 row.setSpacing(4)
@@ -908,18 +905,21 @@ class BasinDialog(QDialog):
         for control in controls:
             if control.font() != font:
                 control.setFont(font)
-        for button in controls[-2:]:
+        widths = [max(control.sizeHint().width(), control.minimumSizeHint().width())
+                  for control in controls]
+        for button, width in zip(controls[-2:], widths[-2:]):
             button.setFixedHeight(max(button.fontMetrics().height() + 4,
                                       round(button.sizeHint().height() * 1.05)))
-        widths = [item.sizeHint().width() for item in controls]
+            if button.minimumWidth() != width:
+                button.setMinimumWidth(width)
         widths[2] = self.contour_transparency.minimumWidth()
         spacing = self._smoothing_controls_layout.spacing()
         if sum(widths) + spacing * 7 <= available:
             sizes = (8,)
-        elif sum(widths[:6]) + spacing * 5 <= available:
-            sizes = (6, 2)
         else:
-            sizes = (3, 3, 2)
+            controls_rows = (6,) if sum(widths[:6]) + spacing * 5 <= available else (3, 3)
+            export_rows = (2,) if sum(widths[-2:]) + spacing <= available else (1, 1)
+            sizes = controls_rows + export_rows
         if sizes == self._smoothing_row_sizes:
             return
         self._smoothing_row_sizes = sizes
@@ -1117,8 +1117,6 @@ class BasinDialog(QDialog):
         self._cancel_legacy_area_recovery()
         self._invalidate_po_clip()
         self._invalidate_pd_clip()
-        self.basin_hydrology_widget.po_edit_button.setVisible(is_rational_query(self.query))
-        self.basin_hydrology_widget.pd_edit_button.setVisible(is_rational_query(self.query))
         self._interpretations_valid = True
         key = f'{min(self.analysis.cell_width, self.analysis.cell_height):g}'
         visible = self._grid_visibility_by_resolution.get(key, key in ('500', '25'))
@@ -1134,10 +1132,7 @@ class BasinDialog(QDialog):
             canvas = self.iface.mapCanvas() if not self._delineation_cleared else None
         except (AttributeError, RuntimeError):
             canvas = None
-        rational = is_rational_query(self.query)
-        self.course_terrain_widget.setVisible(rational)
-        self.course_terrain_widget.set_analysis(
-            self.analysis if rational else None, self.query.dem_path, canvas if rational else None)
+        self.course_terrain_widget.set_analysis(self.analysis, self.query.dem_path, canvas)
         self._basin_hydrology_loading = True
         self.basin_hydrology_widget.set_analysis(self.analysis)
         self._basin_hydrology_loading = False
@@ -1379,7 +1374,9 @@ class BasinDialog(QDialog):
                 profile._update_coverage()
             self._refresh_basin_hydrology_controls()
             return
-        self.analysis = replace(self.analysis, diagnostics=diagnostics)
+        # A concurrent terrain profile or crop edit still belongs to this
+        # basin. Preserve its identity while adding the validated D8 areas.
+        self.analysis.diagnostics['main_course_areas_b64'] = task.result
         profile.set_upstream_areas(
             self.analysis, note='Áreas D8 originales recuperadas de la consulta antigua.')
         if self._resolution_controller is not None:
@@ -1415,7 +1412,7 @@ class BasinDialog(QDialog):
         state = self.basin_hydrology_widget.snapshot() or {}
         p0 = state.get('p0_result') or {}
         source = str(p0.get('source_path') or '').split('|', 1)[0]
-        edited = is_rational_query(self.query) and p0.get('edited_clip_path')
+        edited = p0.get('edited_clip_path')
         if edited and not self._confirm_official_recrop('po', p0):
             return
         if not source or not Path(source).is_file():
@@ -1659,7 +1656,7 @@ class BasinDialog(QDialog):
         state = self.basin_hydrology_widget.snapshot() or {}
         result = (state.get('rainfall_results') or {}).get(str(period)) or {}
         source = str(result.get('source_path') or '').split('|', 1)[0]
-        edited = is_rational_query(self.query) and result.get('edited_clip_path')
+        edited = result.get('edited_clip_path')
         if edited and not self._confirm_official_recrop('pd', result, period):
             return
         if (result.get('status') not in ('ok', 'partial')
@@ -1818,7 +1815,7 @@ class BasinDialog(QDialog):
         return False
 
     def _edit_clipped_raster(self, kind):
-        if (self._disposed or not is_rational_query(self.query) or self.analysis is None
+        if (self._disposed or self.analysis is None
                 or self._resolution_pending or self._saving_project
                 or self._po_clip_task is not None or self._pd_clip_task is not None
                 or self._basin_hydrology_busy() or not self._surface_valid):
@@ -2876,7 +2873,7 @@ class BasinDialog(QDialog):
         self._clear_interpretations()
         snapshot = self.basin_hydrology_widget.snapshot() or {}
         if snapshot:
-            self._surface_edit_state = snapshot if is_rational_query(self.query) else None
+            self._surface_edit_state = snapshot
             self._surface_preferences = {k:snapshot[k] for k in
                 ('input_period', 'input_precipitation', 'extrapolate')}
         self._surface_flow_preferences = {k:v for k,v in (self.quantiles_widget.snapshot() or {}).items()
@@ -3158,7 +3155,7 @@ class BasinDialog(QDialog):
         issues = []
         for kind in ('po', 'pd'):
             selected = self.basin_hydrology_widget.selected_pd_period() if kind == 'pd' else None
-            edited = self._crop_record(kind, selected) if is_rational_query(self.query) else {}
+            edited = self._crop_record(kind, selected)
             record = clips.get(kind)
             saved_style = (state.get('hydrology_clip_styles') or {}).get(kind) or {}
             preserve_existing = (not saved_style and self._clip_styles[kind] ==

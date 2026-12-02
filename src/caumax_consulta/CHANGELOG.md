@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.45 (02/12/2026)
+
+- SNCZI incorpora la misma tabla de morfología con J y J10-85 y el perfil longitudinal interactivo de altitud y pendiente.
+- Los recortes de P₀ y Pd-T en SNCZI permiten cambiar la rampa de color, exportar y editar en copia. Las copias editadas guardadas se restauran al reabrir la consulta.
+- Los resultados Qci conservan sus fuentes y los rásteres oficiales quedan protegidos.
+
 # HidroCAUMAX 1.0.44 (02/12/2026)
 
 - Al estrechar el diálogo IC-5.2, los controles se redistribuyen, se reducen los espacios y la tabla y las gráficas se ajustan al ancho.

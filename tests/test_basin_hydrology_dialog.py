@@ -15,7 +15,9 @@ from unittest.mock import patch
 
 import numpy as np
 from osgeo import gdal
+from qgis.PyQt.QtCore import QPoint, Qt
 from qgis.PyQt.QtTest import QTest
+from qgis.core import QgsRectangle
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_drainage_dialog as fixture
@@ -26,6 +28,10 @@ from caumax_consulta.consultation_paths import (
     REPORT_FOLDER, DEFAULT_REPORT_FILENAME,
     consultation_directory, default_consultation_path,
     report_directory, default_report_path,
+)
+from caumax_consulta.course_terrain import CENTRAL_SLOPE, MEAN_SLOPE
+from caumax_consulta.parameter_schema import (
+    METRICS, interpret_value, morphology_table_label, morphology_table_value,
 )
 from caumax_consulta.session_store import load_session, save_session
 from caumax_consulta.terrain import analyze_basin
@@ -86,6 +92,89 @@ class BasinHydrologyDialogTests(unittest.TestCase):
             str(period): self.stats(mean + index, analysis=dialog.analysis)
             for index, period in enumerate(PERIODS)})
         return dialog.basin_hydrology_widget.snapshot()
+
+    def course_fixture(self, resolution, heights):
+        directions = np.zeros((5, 5), dtype=np.uint8)
+        directions[4, :2] = 1  # Two eastward steps, then two northward steps to the closure.
+        directions[3:5, 2] = 64
+        elevations = np.full((5, 5), heights[0], dtype=np.float32)
+        elevations[2, 2], elevations[3, 2], elevations[4, 2], elevations[4, 1], elevations[4, 0] = heights
+        d8 = self.raster(f'course-{resolution}-d8.tif', directions, gdal.GDT_Byte, 255)
+        dem = self.raster(f'course-{resolution}-dem.tif', elevations, gdal.GDT_Float32, -9999)
+        for path in (d8, dem):
+            dataset = gdal.Open(str(path), gdal.GA_Update)
+            dataset.SetGeoTransform((self.query.x - 2.5 * resolution, resolution, 0,
+                                     self.query.y + 2.5 * resolution, 0, -resolution))
+            dataset = None
+        query = replace(self.query, directions_path=str(d8), dem_path=str(dem))
+        return analyze_basin(d8, dem, query.x, query.y), query
+
+    def test_snczi_morphology_and_linked_terrain_profile_coexist_with_qci(self):
+        dialog = self.dialog
+        heights = [100, 102, 108, 119, 135]
+        dialog.analysis, dialog.query = self.course_fixture(25, heights)
+        flows = [12, 24, 36, 48, 60, 72]
+        paths = [str(self.raster(f'q{period}.tif', np.full((5, 5), flow), gdal.GDT_Float32, -9999))
+                 for period, flow in zip(PERIODS, flows)]
+        with patch('caumax_consulta.flow_quantiles._source_paths', return_value=paths):
+            dialog._display_analysis()
+        dialog.show()
+        self.canvas.resize(400, 400)
+        x, y = dialog.query.x, dialog.query.y
+        self.canvas.setExtent(QgsRectangle(x - 100, y - 100, x + 100, y + 100))
+        self.canvas.show()
+        self.app.processEvents()
+
+        values = dict(dialog.analysis.values, cell_resolution=(25, 25))
+        slopes = [2 / 25, 8 / 50, 17 / np.hypot(25, 25), 27 / 50, 16 / 25]
+        self.assertAlmostEqual(values[MEAN_SLOPE], np.mean(slopes))
+        self.assertAlmostEqual(values[CENTRAL_SLOPE], np.mean(slopes[1:-1]))
+        self.assertEqual(dialog.table.rowCount(), len(METRICS))
+        for row, metric in enumerate(METRICS):
+            with self.subTest(metric=metric.key):
+                self.assertEqual(dialog.table.item(row, 0).text(), morphology_table_label(metric))
+                self.assertEqual(dialog.table.item(row, 1).text(),
+                                 morphology_table_value(metric.key, values.get(metric.key)))
+                self.assertEqual(dialog.table.item(row, 2).text(),
+                                 interpret_value(metric.key, values.get(metric.key), values))
+
+        profile = dialog.course_terrain_widget
+        self.assertTrue(profile.isVisible())
+        np.testing.assert_allclose(profile.rows[:, 0], np.arange(5) * .025)
+        np.testing.assert_allclose(profile.heights, heights)
+        self.assertEqual(profile.axis_title, 'Altitud (m)')
+        altitude_limits = profile.limits[2:]
+        self.assertEqual(altitude_limits, (100, 135))
+        profile.central_check.click()
+        np.testing.assert_allclose(profile.limits[:2], (.010, .085))
+        self.assertEqual(profile.limits[2:], altitude_limits)
+        profile.slope_check.click()
+        self.assertTrue(profile.full_check.isChecked())
+        self.assertEqual(profile.axis_title, 'Pendiente (m/m)')
+        np.testing.assert_allclose(profile.limits[:2], (0., .1))
+        np.testing.assert_allclose(profile.slopes, slopes)
+        profile.plot.resize(580, 280)
+        point = profile.plot.xy(profile.rows[1, 0], profile.values[1]).toPoint()
+        QTest.mouseClick(profile.plot, Qt.LeftButton, pos=point)
+        self.assertEqual(profile.selected, 1)
+        self.assertTrue(profile._marker.childItems())
+        x, y = profile.rows[3, 1:]
+        pixel = self.canvas.getCoordinateTransform().transform(float(x), float(y))
+        QTest.mouseClick(self.canvas.viewport(), Qt.LeftButton,
+                         pos=QPoint(round(pixel.x()), round(pixel.y())))
+        self.assertEqual(profile.selected, 3)
+
+        quantiles = dialog.quantiles_widget
+        self.assertTrue(quantiles.table.isVisible())
+        self.assertEqual(quantiles.snapshot()['flows'], flows)
+        self.assertEqual(quantiles.table.item(4, 1).text(), '60')
+        qci_profile = quantiles.course_profile
+        self.assertTrue(qci_profile.isVisible())
+        task = qci_profile._task
+        self.assertIn(task, self.manager.tasks)
+        self.assertTrue(task.run(), task.error)
+        task.finished(True)
+        self.assertEqual(qci_profile._flows, [60] * len(heights))
 
     def test_consultation_paths_create_the_qgis_profile_folder_and_exact_qci_filename(self):
         profile_root = self.folder / 'QGIS3' / 'profiles' / 'default'
@@ -311,16 +400,11 @@ class BasinHydrologyDialogTests(unittest.TestCase):
     def test_saved_variants_restore_distinct_means_offline_and_legacy_stays_uncalculated(self):
         dialog = self.dialog
         coarse_state = self.seed_results(mean=10.0)
-        directions = np.zeros((5, 5), dtype=np.uint8)
-        directions[1:4, 1:4] = [[2, 4, 8], [1, 0, 16], [128, 64, 32]]
-        fine_directions = self.raster('fine-d8.tif', directions, gdal.GDT_Byte, 255)
-        fine_dem = self.raster('fine-dem.tif', 100 + np.arange(25).reshape(5, 5), gdal.GDT_Float32, -9999)
-        for path in (fine_directions, fine_dem):
-            dataset = gdal.Open(str(path), gdal.GA_Update)
-            dataset.SetGeoTransform((self.query.x - 12.5, 5, 0, self.query.y + 12.5, 0, -5))
-            dataset = None
-        fine = analyze_basin(fine_directions, fine_dem, self.query.x, self.query.y)
-        fine_query = replace(self.query, directions_path=str(fine_directions), dem_path=str(fine_dem))
+        fine_heights = [200, 202, 205, 210, 221]
+        fine, fine_query = self.course_fixture(5, fine_heights)
+        profile = dialog.course_terrain_widget
+        coarse_rows, coarse_heights = profile.rows.copy(), profile.heights.copy()
+        self.assertGreater(len(coarse_rows), 1)
         options = [dict(key=key, resolution=float(key), available=True, provider='Test', label=key+' m')
                    for key in ('25', '5')]
         controller = SimpleNamespace(options=options, requested_key=None, last_errors={},
@@ -354,19 +438,33 @@ class BasinHydrologyDialogTests(unittest.TestCase):
             self.assertIsNotNone(dialog.basin_hydrology_widget.snapshot())
 
         select_and_finish('5', fine, fine_query, 55.0)
+        np.testing.assert_allclose(profile.heights, fine_heights)
+        np.testing.assert_allclose(profile.rows[:, 0], np.arange(5) * .005)
         select_and_finish('25', self.analysis, self.query, 10.0)
+        np.testing.assert_allclose(profile.rows, coarse_rows)
+        np.testing.assert_allclose(profile.heights, coarse_heights)
         self.assertEqual(dialog.basin_hydrology_widget.snapshot(), coarse_state)
         state = dialog.get_smoothing_state()
         dialog._cache_variant_state()
-        resolution = dict(active_key='25', options=options, variants=controller.variants)
+
+        # Model a session moved offline while the open QGIS providers retain their files.
+        def offline(query):
+            folder = self.folder / 'offline'
+            return replace(query, directions_path=str(folder / Path(query.directions_path).name),
+                           dem_path=str(folder / Path(query.dem_path).name))
+
+        variants = {key: dict(variant, query=offline(variant['query']))
+                    for key, variant in controller.variants.items()}
+        resolution = dict(active_key='25', options=options, variants=variants)
         path = self.folder/'hydrology-variants.caumax.json'
-        save_session(path, self.analysis, self.query, state, resolution_state=resolution)
-        for source in (self.dem, self.directions, fine_dem, fine_directions):
-            source.unlink()
+        save_session(path, self.analysis, offline(self.query), state, resolution_state=resolution)
         scheduled_tasks = len(self.manager.tasks)
         saved = load_session(path)
+        self.assertFalse(Path(saved.query.dem_path).exists())
         restored = self.make_dialog(saved)
         self.assertEqual(restored.basin_hydrology_widget.snapshot(), coarse_state)
+        np.testing.assert_allclose(restored.course_terrain_widget.rows, coarse_rows)
+        np.testing.assert_allclose(restored.course_terrain_widget.heights, coarse_heights)
         self.assertEqual(saved.resolution_state['variants']['5']['smoothing_state']['basin_hydrology']['p0_result']['mean_mm'], 55)
         self.assertEqual(len(self.manager.tasks), scheduled_tasks)
         legacy_state = {key:value for key,value in state.items() if key != 'basin_hydrology'}
