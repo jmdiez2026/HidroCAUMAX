@@ -78,7 +78,7 @@ class _Plot(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        if hasattr(self.profile, 'summary'):
+        if hasattr(self.profile, 'export'):
             self.profile._refresh_summary(self.profile.slope_check.isChecked())
 
     def horizontal_ticks(self, box=None):
@@ -271,7 +271,7 @@ class CourseTerrainWidget(QWidget):
         self.header = QWidget(self.plot)
         controls = QHBoxLayout(self.header)
         controls.setContentsMargins(0, 0, 0, 0)
-        controls.setSpacing(9)
+        controls.setSpacing(5)
         self.summary = QLabel(self.header)
         self.summary.setTextFormat(Qt.RichText)
         self.summary.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
@@ -280,11 +280,12 @@ class CourseTerrainWidget(QWidget):
         self.slope_check = QCheckBox('Pendiente', self.header)
         self.central_check.setToolTip('Del 10 % al 85 % de L desde el cierre')
         for check in (self.central_check, self.slope_check):
-            controls.addWidget(check, 0, Qt.AlignTop)
+            controls.addWidget(check)
             check.toggled.connect(self.refresh)
         plot_layout.addWidget(self.header)
         plot_layout.addStretch()
-        self.export = ChartExport(self.plot, self._export_dataset, 'Perfil longitudinal curso principal')
+        self.export = ChartExport(self.plot, self._export_dataset,
+                                  'Perfil longitudinal curso principal', controls)
         layout.addWidget(self.export)
 
     def fit_width(self, width):
@@ -377,6 +378,10 @@ class CourseTerrainWidget(QWidget):
 
     def _refresh_summary(self, slope):
         font = QFont(self.header.font())
+        if self.plot.width() < 320:
+            font.setPixelSize(max(9, QFontInfo(font).pixelSize() - 2))
+        button = self.export.button
+        button.setFont(font)
         for check in (self.central_check, self.slope_check):
             check.setFont(font)
             style = check.style()
@@ -404,8 +409,11 @@ class CourseTerrainWidget(QWidget):
                   for value in (total, central)[:count]]
         full = [f'{label} · {value} {unit}' for label, value in zip(labels, values)]
         self.summary.setToolTip('\n'.join(full))
-        width = self.plot.width() - 32 - sum(
-            check.minimumWidth() for check in (self.central_check, self.slope_check))
+        margins = self.plot.layout().contentsMargins()
+        controls = self.header.layout()
+        width = (self.plot.width() - margins.left() - margins.right()
+                 - controls.spacing() * (controls.count() - 1) - button.sizeHint().width()
+                 - self.central_check.width() - self.slope_check.width())
         self.summary.setFont(font)
         for captions, units in ((labels, unit), (short_labels, unit), (short_labels, '')):
             self.summary.setText('<br>'.join(

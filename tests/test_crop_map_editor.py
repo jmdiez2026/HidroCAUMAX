@@ -1,11 +1,12 @@
 """Exercise clipped raster editing through a real QGIS map canvas and Qt table."""
 
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 from osgeo import gdal
@@ -22,6 +23,28 @@ from qgis.gui import QgsMapCanvas, QgsMapToolPan
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from caumax_consulta.crop_edit import EditGrid
 from caumax_consulta.crop_editor_dialog import CropEditorDialog
+
+
+@contextmanager
+def submit_value(operation, value='', *, error=None):
+    """Use the production operation selector and validation from a map event."""
+    def interact(dialog):
+        dialog.operation.setCurrentIndex(dialog.operation.findData(operation))
+        dialog.value.setText(value)
+        dialog.accept()
+        if error is not None:
+            assert error in dialog.error.text()
+            assert not dialog.error.isHidden()
+            dialog.reject()
+        return dialog.result()
+
+    submitted = Mock(wraps=interact)
+
+    def run(dialog):
+        return submitted(dialog)
+
+    with patch('caumax_consulta.crop_editor_dialog._CropValueDialog.exec', new=run):
+        yield submitted
 
 
 class CropMapEditorTests(unittest.TestCase):
@@ -156,8 +179,7 @@ class CropMapEditorTests(unittest.TestCase):
         dialog = self.open_editor()
         self.click_cell(0, 0)
         self.click_cell(2, 3, Qt.ControlModifier)
-        prompt = 'caumax_consulta.crop_editor_dialog.QInputDialog.getText'
-        with patch(prompt, return_value=('32,5', True)) as input_value:
+        with submit_value('value', '32,5') as input_value:
             QTest.mouseClick(self.viewport, Qt.RightButton, pos=self.pixel(2, 3))
         input_value.assert_called_once()
         self.assertEqual(dialog.model.edits, {(0, 0): 32.5, (2, 3): 32.5})
@@ -165,11 +187,11 @@ class CropMapEditorTests(unittest.TestCase):
         self.assertEqual(dialog.model.index(1, 1).data(), '—')
         self.assertIn('2', dialog.status.text())
 
-        with patch(prompt, return_value=('-7', True)):
+        with submit_value('value', '-7', error='no negativo'):
             QTest.mouseClick(self.viewport, Qt.RightButton, pos=self.pixel(2, 3))
         self.assertEqual(dialog.model.edits, {(0, 0): 32.5, (2, 3): 32.5})
         self.assertEqual(dialog.model.invalid_edits, {})
-        with patch(prompt, return_value=('41', True)) as input_value:
+        with submit_value('value', '41') as input_value:
             QTest.mouseDClick(self.viewport, Qt.LeftButton, pos=self.pixel(0, 2))
         input_value.assert_called_once()
         self.assert_selection({(0, 2)})
@@ -177,6 +199,54 @@ class CropMapEditorTests(unittest.TestCase):
         self.assertEqual(self.grid.path.read_bytes(), self.crop_bytes)
         dialog.reject()
         self.assertIs(self.canvas.mapTool(), self.pan)
+        self.assertEqual(self.grid.path.read_bytes(), self.crop_bytes)
+
+    def test_map_selection_applies_arithmetic_to_each_current_value_atomically(self):
+        dialog = self.open_editor()
+        self.click_cell(0, 0)
+        self.click_cell(2, 3, Qt.ControlModifier)
+        for operation, value, expected in (
+                ('add', '2,5', (12.5, 23.5)),
+                ('multiply', '2', (25., 47.)),
+                ('percent', '110', (27.5, 51.7)),
+                ('change_percent', '−20', (22., 41.36)),
+                ('add', '-5', (17., 36.36))):
+            with self.subTest(operation=operation, value=value):
+                with submit_value(operation, value):
+                    dialog.assign_value.click()
+                np.testing.assert_allclose([dialog.model.edits[(0, 0)], dialog.model.edits[(2, 3)]], expected)
+        before = dialog.model.edits.copy()
+        with submit_value('add', '-30', error='no negativo'):
+            QTest.mouseClick(self.viewport, Qt.RightButton, pos=self.pixel(2, 3))
+        self.assertEqual(dialog.model.edits, before)
+        with submit_value('multiply', '1e308', error='no negativo'):
+            dialog.assign_value.click()
+        self.assertEqual(dialog.model.edits, before)
+        self.assert_selection({(0, 0), (2, 3)})
+        self.assertEqual(self.grid.path.read_bytes(), self.crop_bytes)
+
+    def test_distribution_uses_only_unselected_valid_cells_inside_the_divide(self):
+        basin = self.grid.valid.copy()
+        basin[2, :] = False
+        dialog = CropEditorDialog(self.grid, 'Pd-T', basin_mask=basin)
+        self.addCleanup(dialog.deleteLater)
+        dialog.show()
+        # A previous edit inside the basin is included as its current value.
+        self.assertTrue(dialog.model.setData(dialog.model.index(0, 1), '20'))
+        selected = np.zeros_like(basin)
+        selected[0, 0] = selected[2, 3] = True
+        dialog._pick_cells(selected, False)
+        for operation, expected in (('p10', 12.5), ('p50', 15.), ('p90', 18.5), ('mean', 92. / 6)):
+            with self.subTest(operation=operation):
+                with submit_value(operation):
+                    dialog.assign_value.click()
+                self.assertAlmostEqual(dialog.model.edits[(0, 0)], expected)
+                self.assertAlmostEqual(dialog.model.edits[(2, 3)], expected)
+        before = dialog.model.edits.copy()
+        dialog._pick_cells(self.grid.valid, False)
+        with submit_value('p50', error='No quedan celdas válidas'):
+            dialog.assign_value.click()
+        self.assertEqual(dialog.model.edits, before)
         self.assertEqual(self.grid.path.read_bytes(), self.crop_bytes)
 
     def test_closing_does_not_replace_a_tool_selected_after_the_editor_opened(self):

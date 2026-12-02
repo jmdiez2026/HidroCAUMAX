@@ -1866,6 +1866,7 @@ class BasinDialog(QDialog):
                 or self._basin_hydrology_busy() or not self._surface_valid):
             return
         from .basin_hydrology import basin_fingerprint
+        from .crop_buffer_view import basin_cell_mask
         from .crop_edit import read_edit_grid
         from .crop_editor_dialog import CropEditorDialog
 
@@ -1887,7 +1888,9 @@ class BasinDialog(QDialog):
                                   expected_sha256=self._crop_edit_digest(record))
             canvas = getattr(self.iface, 'mapCanvas', lambda: None)()
             native_crs = QgsCoordinateReferenceSystem.fromWkt(grid.crs_wkt)
-            editor = CropEditorDialog(grid, label, self, canvas=canvas, native_crs=native_crs)
+            basin_mask = basin_cell_mask(grid, analysis.geometry_wkb, analysis.crs_wkt) if grid.buffered else None
+            editor = CropEditorDialog(grid, label, self, canvas=canvas, native_crs=native_crs,
+                                      basin_mask=basin_mask)
             editor.setAttribute(Qt.WA_DeleteOnClose)
             editor.finished.connect(
                 lambda result: self._finish_clip_editor(editor, result, analysis, period, label))

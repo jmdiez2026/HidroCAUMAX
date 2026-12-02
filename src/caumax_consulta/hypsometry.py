@@ -5,7 +5,7 @@ from pathlib import Path
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QBuffer, QIODevice, QPointF, QRectF, Qt
 from qgis.PyQt.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen
-from qgis.PyQt.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSlider,
+from qgis.PyQt.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QSizePolicy, QSlider,
                                QVBoxLayout, QWidget)
 
 from .chart_export import ChartExport
@@ -138,7 +138,7 @@ def curve_plot_point(data, bounds, index, *, compact=False):
                    (data['y'][index] - ymin) / (ymax - ymin) * chart.height())
 
 
-def paint_hypsometric_curve(painter, bounds, data, font_family=None, control_width=0, *, compact=False):
+def paint_hypsometric_curve(painter, bounds, data, font_family=None, *, compact=False, index_rect=None):
     """Paint the same scientific axes for the on-screen widget and PNG export."""
     bounds = QRectF(bounds)
     painter.save()
@@ -150,9 +150,14 @@ def paint_hypsometric_curve(painter, bounds, data, font_family=None, control_wid
     font.setPixelSize(pixels)
     painter.setFont(font)
     painter.setPen(QColor('#203449'))
-    painter.drawText(QRectF(bounds.left() + 12, bounds.top() + 8,
-                           bounds.width() - 24 - control_width, pixels * 2),
-                     Qt.AlignCenter, _title(data['hi']))
+    index_label = _title(data['hi'])
+    if index_rect is None:
+        index_rect = QRectF(bounds.left() + 12, bounds.top() + 8,
+                            bounds.width() - 24, pixels * 2)
+    elif painter.fontMetrics().horizontalAdvance(index_label) > index_rect.width():
+        value = _tick(data['hi'])
+        index_label = f'HI = {value}' if data['hi'] is not None else 'HI s/d'
+    painter.drawText(index_rect, Qt.AlignCenter, index_label)
     if not data['available']:
         painter.drawText(bounds.adjusted(30, pixels * 3, -30, -20),
                          Qt.AlignCenter | Qt.TextWordWrap, data['reason'])
@@ -245,9 +250,9 @@ class _CurveCanvas(QWidget):
     def paintEvent(self, event):
         painter = QPainter(self)
         data = self.owner.plot_data()
-        paint_hypsometric_curve(painter, self.rect(), data,
-                                control_width=self.owner.dimensionless_check.width() + self.owner.opacity_slider.width() + 36,
-                                compact=self.compact)
+        slider = self.owner.opacity_slider.geometry()
+        index_rect = QRectF(5, slider.top(), max(0, slider.left() - 10), slider.height())
+        paint_hypsometric_curve(painter, self.rect(), data, compact=self.compact, index_rect=index_rect)
         i = self.owner._selected_index
         if data['available'] and i is not None and 0 <= i < len(data['x']):
             point = curve_plot_point(data, self.rect(), i, compact=self.compact)
@@ -302,20 +307,19 @@ class _CurveCanvas(QWidget):
         self.fit_controls()
 
     def fit_controls(self):
-        if not hasattr(self.owner, 'dimensionless_check'):
+        if not hasattr(self.owner, 'export'):
             return
         check = self.owner.dimensionless_check
+        button = self.owner.export.button
         pixels = _curve_pixels(self.width(), self.compact)
         font = QFont(self.font())
         font.setPixelSize(pixels)
         check.setFont(font)
-        check.adjustSize()
-        y = 8 + max(0, (2 * pixels - check.height()) // 2)
-        check.move(max(12, self.width() - check.width() - 12), y)
+        button.setFont(font)
         slider = self.owner.opacity_slider
-        slider.setFixedHeight(max(16, min(22, check.height())))
-        slider.move(max(12, check.x() - slider.width() - 10),
-                    y + max(0, (check.height() - slider.height()) // 2))
+        compact_slider = min(94, max(36, self.width() // 6))
+        slider.setFixedWidth(compact_slider if self.compact else 94)
+        slider.setFixedHeight(max(16, min(22, check.sizeHint().height())))
 
 
 class HypsometricWidget(QWidget):
@@ -343,6 +347,15 @@ class HypsometricWidget(QWidget):
         self.opacity_slider.setObjectName('HidroCAUMAXTransparenciaHipsometrica')
         self.opacity_slider.setAccessibleName('Transparencia de celdas hipsométricas')
         self.opacity_slider.valueChanged.connect(self._set_selection_opacity)
+        canvas_layout = QVBoxLayout(self.canvas)
+        canvas_layout.setContentsMargins(5, 3, 5, 0)
+        controls = QHBoxLayout()
+        controls.setSpacing(5)
+        controls.addStretch()
+        controls.addWidget(self.opacity_slider)
+        controls.addWidget(self.dimensionless_check)
+        canvas_layout.addLayout(controls)
+        canvas_layout.addStretch()
         self.hi_label = QLabel(self)
         self.status_label = QLabel(self)
         self.hi_label.hide()
@@ -360,7 +373,7 @@ class HypsometricWidget(QWidget):
         self.curve_title.setWordWrap(True)
         self.curve_title.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
         layout.addWidget(self.curve_title)
-        self.export = ChartExport(self.canvas, self._export_dataset, 'Curva hipsométrica')
+        self.export = ChartExport(self.canvas, self._export_dataset, 'Curva hipsométrica', controls)
         layout.addWidget(self.export)
         layout.addWidget(self.selection_label)
         self.dimensionless_check.toggled.connect(self._refresh)
@@ -373,7 +386,6 @@ class HypsometricWidget(QWidget):
         height = max(190, min(260, round(width * .62)))
         self.canvas.setMinimumSize(260, height)
         self.canvas.setMaximumHeight(height if self.canvas.compact else 16777215)
-        self.opacity_slider.setFixedWidth(min(94, max(52, width // 6)) if self.canvas.compact else 94)
         self.canvas.fit_controls()
         self.canvas.update()
 

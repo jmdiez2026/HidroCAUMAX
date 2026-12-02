@@ -5,20 +5,89 @@ from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QAbstractTableModel, QItemSelection, QItemSelectionModel, Qt, pyqtSignal
 from qgis.PyQt.QtGui import QColor
 from qgis.PyQt.QtWidgets import (
-    QAbstractItemView, QDialog, QDialogButtonBox, QHBoxLayout, QInputDialog,
+    QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QHBoxLayout,
     QLabel, QLineEdit, QPushButton, QTableView, QVBoxLayout,
 )
 
 
 INVALID_VALUE_MESSAGE = 'Introduce un valor finito, no negativo y representable en mm.'
+_COMPACT_BUTTON_STYLE = 'QPushButton { padding: 1px 6px; min-height: 0px; }'
+_NUMERIC_OPERATIONS = {
+    'value': ('Asignar un valor (mm)', 'Introduce el nuevo valor en mm.'),
+    'add': ('Sumar una cantidad (mm)', 'Introduce una cantidad negativa para restar.'),
+    'multiply': ('Multiplicar por un factor', 'Ejemplo: 1,2 multiplica cada valor por 1,2.'),
+    'percent': ('Aplicar un porcentaje del valor actual (%)', 'Ejemplo: 110 conserva el 110 % del valor.'),
+    'change_percent': ('Aumentar o reducir en un porcentaje (%)', 'Ejemplo: −10 reduce cada valor un 10 %.'),
+}
+_PERCENTILES = {'p10': 10, 'p50': 50, 'p90': 90}
+_REFERENCE_HINT = 'Usa las celdas válidas dentro de la divisoria que quedan fuera de la selección.'
+
+
+class _CropValueDialog(QDialog):
+    def __init__(self, parent, count, initial, apply_operation):
+        super().__init__(parent)
+        self.setWindowTitle('Editar valores del ráster')
+        self.apply_operation = apply_operation
+        layout = QVBoxLayout(self)
+        layout.addWidget(QLabel('1 celda seleccionada' if count == 1 else f'{count} celdas seleccionadas'))
+        self.operation = QComboBox(self)
+        self.operation.setAccessibleName('Operación sobre las celdas seleccionadas')
+        for key, (label, _) in _NUMERIC_OPERATIONS.items():
+            self.operation.addItem(label, key)
+        for key, percentile in _PERCENTILES.items():
+            self.operation.addItem(f'Percentil {percentile} de la cuenca', key)
+        self.operation.addItem('Media de la cuenca', 'mean')
+        layout.addWidget(self.operation)
+        self.value = QLineEdit(initial, self)
+        self.value.setAccessibleName('Valor de la operación')
+        layout.addWidget(self.value)
+        self.hint = QLabel(self)
+        self.hint.setWordWrap(True)
+        layout.addWidget(self.hint)
+        self.error = QLabel(self)
+        self.error.setStyleSheet('color: #992b2b;')
+        self.error.setWordWrap(True)
+        self.error.hide()
+        layout.addWidget(self.error)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel, self)
+        buttons.button(QDialogButtonBox.Ok).setText('Aplicar')
+        buttons.button(QDialogButtonBox.Cancel).setText('Cancelar')
+        for button in buttons.buttons():
+            button.setStyleSheet(_COMPACT_BUTTON_STYLE)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+        self.operation.currentIndexChanged.connect(self._update_operation)
+        self.value.textEdited.connect(self.error.hide)
+        self._update_operation()
+        self.value.setText(initial)
+        self.value.setFocus()
+        self.value.selectAll()
+
+    def _update_operation(self):
+        numeric = _NUMERIC_OPERATIONS.get(self.operation.currentData())
+        self.value.setVisible(numeric is not None)
+        self.value.clear()
+        self.hint.setText(numeric[1] if numeric else _REFERENCE_HINT)
+        self.error.hide()
+
+    def accept(self):
+        try:
+            self.apply_operation(self.operation.currentData(), self.value.text())
+        except ValueError as error:
+            self.error.setText(str(error))
+            self.error.show()
+            return
+        super().accept()
 
 
 class CropEditModel(QAbstractTableModel):
     message = pyqtSignal(str)
 
-    def __init__(self, grid, parent=None):
+    def __init__(self, grid, parent=None, *, basin_mask=None):
         super().__init__(parent)
         self.grid = grid
+        self.basin_mask = grid.valid if basin_mask is None else basin_mask & grid.valid
         self.edits = {}
         self.invalid_edits = {}
 
@@ -89,11 +158,14 @@ class CropEditModel(QAbstractTableModel):
 
     def _validate_value(self, value):
         number = float(str(value).strip().replace(',', '.'))
-        raw = (number - self.grid.offset) / self.grid.scale
-        if (not math.isfinite(number) or number < 0
-                or not math.isfinite(raw) or raw == self.grid.nodata):
-            raise ValueError(INVALID_VALUE_MESSAGE)
+        self._validate_values(number)
         return number
+
+    def _validate_values(self, values):
+        with np.errstate(over='ignore', invalid='ignore'):
+            raw = (values - self.grid.offset) / self.grid.scale
+        if np.any(~np.isfinite(values) | (values < 0) | ~np.isfinite(raw) | (raw == self.grid.nodata)):
+            raise ValueError(INVALID_VALUE_MESSAGE)
 
     def _assign(self, row, col, number):
         self.invalid_edits.pop((row, col), None)
@@ -106,27 +178,65 @@ class CropEditModel(QAbstractTableModel):
         self.message.emit(INVALID_VALUE_MESSAGE if self.invalid_edits
                           else f'Celdas modificadas en esta edición: {len(self.edits)}')
 
-    def set_cells(self, mask, value):
-        """Validate one value before changing any cell in the selection."""
-        rows, columns = np.nonzero(mask & self.grid.valid)
-        if not len(rows):
-            return False
+    def _current_values(self, mask):
+        grid = self.grid
+        if not self.edits:
+            return grid.raw[mask] * grid.scale + grid.offset
+        values = grid.raw * grid.scale + grid.offset
+        for cell, value in self.edits.items():
+            values[cell] = value
+        return values[mask]
+
+    def _operation_values(self, mask, operation, value):
+        if operation in _PERCENTILES or operation == 'mean':
+            reference = self.basin_mask & ~mask
+            for cell in self.invalid_edits:
+                reference[cell] = False
+            values = self._current_values(reference)
+            if not values.size:
+                raise ValueError('No quedan celdas válidas sin seleccionar dentro de la divisoria.')
+            if operation in _PERCENTILES:
+                return np.percentile(values, _PERCENTILES[operation])
+            maximum = values.max()
+            return np.mean(values / maximum) * maximum if maximum else 0.
         try:
-            number = self._validate_value(value)
-        except (ValueError, TypeError, OverflowError):
-            self.message.emit(INVALID_VALUE_MESSAGE)
-            return False
-        for row, col in zip(rows, columns):
-            self._assign(int(row), int(col), number)
+            number = float(value.strip().replace(',', '.').replace('−', '-'))
+        except ValueError:
+            raise ValueError('Introduce un número válido.') from None
+        if not math.isfinite(number):
+            raise ValueError('Introduce un número finito.')
+        if operation == 'value':
+            return number
+        current = self._current_values(mask)
+        with np.errstate(over='ignore', invalid='ignore'):
+            if operation == 'add':
+                return current + number
+            if operation == 'percent':
+                number /= 100
+            elif operation == 'change_percent':
+                number = 1 + number / 100
+            if number < 0:
+                raise ValueError('El factor resultante debe ser mayor o igual que cero.')
+            return current * number
+
+    def apply_operation(self, mask, operation, value):
+        """Validate every result before staging any change."""
+        mask = mask & self.grid.valid
+        rows, columns = np.nonzero(mask)
+        if not len(rows):
+            return
+        values = self._operation_values(mask, operation, value)
+        self._validate_values(values)
+        for row, col, number in zip(rows, columns, np.broadcast_to(values, rows.shape)):
+            self._assign(int(row), int(col), float(number))
         first = self.index(int(rows[0]), int(columns.min()))
         last = self.index(int(rows[-1]), int(columns.max()))
         self.dataChanged.emit(first, last, [Qt.DisplayRole, Qt.EditRole, Qt.BackgroundRole])
         self._report_edits()
-        return True
 
 
 class CropEditorDialog(QDialog):
-    def __init__(self,grid,label,parent=None, *, canvas=None, native_crs=None):
+    def __init__(self,grid,label,parent=None, *, canvas=None, native_crs=None, basin_mask=None):
         super().__init__(parent)
         self.setWindowTitle('HidroCAUMAX · Editar ráster ' + label)
         self.resize(820,500)
@@ -143,12 +253,12 @@ class CropEditorDialog(QDialog):
             self._map_tool.editRequested.connect(self._request_map_value)
         help_text = ('En el mapa, haz clic en una celda, usa Ctrl+clic para añadir o quitar celdas '
                      'o arrastra para seleccionar una zona. Haz clic derecho en una celda '
-                     'seleccionada para asignar el valor en mm. ' if self._map_tool else '')
+                     'seleccionada para editar sus valores. ' if self._map_tool else '')
         instructions = QLabel(help_text + 'También puedes editar en la tabla. '
                              'Las celdas grises quedan excluidas. Guardar crea una copia y recalcula los estadísticos.')
         instructions.setWordWrap(True)
         layout.addWidget(instructions)
-        self.model = CropEditModel(grid,self)
+        self.model = CropEditModel(grid, self, basin_mask=basin_mask)
         self.view = QTableView(self)
         self.view.setModel(self.model)
         self.view.setSelectionMode(QAbstractItemView.ExtendedSelection)
@@ -158,11 +268,13 @@ class CropEditorDialog(QDialog):
         toolbar = QHBoxLayout()
         if self._map_tool is not None:
             self.map_pick = QPushButton('Seleccionar en mapa', self)
+            self.map_pick.setStyleSheet(_COMPACT_BUTTON_STYLE)
             self.map_pick.setCheckable(True)
             self.map_pick.toggled.connect(self._toggle_map_tool)
             self._canvas.mapToolSet.connect(self._map_tool_changed)
             toolbar.addWidget(self.map_pick)
         self.assign_value = QPushButton('Asignar valor…', self)
+        self.assign_value.setStyleSheet(_COMPACT_BUTTON_STYLE)
         self.assign_value.setEnabled(False)
         self.assign_value.clicked.connect(lambda: self._request_value(self))
         toolbar.addWidget(self.assign_value)
@@ -178,6 +290,8 @@ class CropEditorDialog(QDialog):
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel,self)
         buttons.button(QDialogButtonBox.Save).setText('Guardar copia y recalcular')
         buttons.button(QDialogButtonBox.Cancel).setText('Cancelar')
+        for button in buttons.buttons():
+            button.setStyleSheet(_COMPACT_BUTTON_STYLE)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -252,11 +366,15 @@ class CropEditorDialog(QDialog):
         if count == 1:
             row, col = np.argwhere(mask)[0]
             initial = self.model.data(self.model.index(int(row), int(col)), Qt.EditRole)
-        caption = 'Valor (mm)' if count == 1 else f'Valor para {count} celdas seleccionadas (mm)'
-        value, accepted = QInputDialog.getText(parent, 'Editar valor del ráster', caption,
-                                               QLineEdit.Normal, initial)
-        if accepted and not sip.isdeleted(self) and self.isVisible():
-            self.model.set_cells(mask, value)
+
+        def apply(operation, value):
+            if not sip.isdeleted(self) and self.isVisible():
+                self.model.apply_operation(mask, operation, value)
+
+        dialog = _CropValueDialog(parent, count, initial, apply)
+        dialog.exec()
+        if not sip.isdeleted(dialog):
+            dialog.deleteLater()
 
     def done(self, result):
         if self._map_tool is not None:

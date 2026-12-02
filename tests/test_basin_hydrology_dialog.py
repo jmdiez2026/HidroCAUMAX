@@ -179,6 +179,16 @@ class BasinHydrologyDialogTests(unittest.TestCase):
 
         from zipfile import ZipFile
         self.seed_results(dialog)
+        dialog.resize(380, 600)
+        self.app.processEvents()
+        for check, button in ((dialog.hypsometry_widget.dimensionless_check,
+                               dialog.hypsometry_widget.export.button),
+                              (profile.slope_check, profile.export.button)):
+            self.assertIs(button.parentWidget(), check.parentWidget())
+            self.assertLess(check.geometry().right(), button.x())
+            self.assertLessEqual(abs(button.geometry().center().y()
+                                     - check.geometry().center().y()), 1)
+            self.assertLessEqual(button.geometry().right(), button.parentWidget().rect().right())
         for control, name, chart_count in (
                 (dialog.hypsometry_widget.export, 'Hipsometría', 1),
                 (profile.export, 'Perfil', 1),

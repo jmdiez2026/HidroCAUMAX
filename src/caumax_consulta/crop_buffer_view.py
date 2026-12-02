@@ -5,16 +5,11 @@ from uuid import uuid4
 from osgeo import gdal, ogr, osr
 
 
-def build_buffer_view(path, geometry_wkb, basin_crs_wkt):
-    from .boundary_layers import storage_directory
+def _rasterize_basin_mask(mask, geometry_wkb, basin_crs_wkt):
     from .po_clip import _reference
 
-    source = gdal.Open(str(path), gdal.GA_ReadOnly)
-    if source is None or source.RasterCount != 1:
-        raise ValueError('No se pudo leer el GeoTIFF del recorte con franja.')
-    projection = source.GetProjectionRef()
     basin_crs = _reference(basin_crs_wkt, 'divisoria activa')
-    raster_crs = _reference(projection, 'recorte hidrológico')
+    raster_crs = _reference(mask.GetProjectionRef(), 'recorte hidrológico')
     geometry = ogr.CreateGeometryFromWkb(bytes(geometry_wkb))
     if geometry is None or geometry.IsEmpty() or not geometry.IsValid():
         raise ValueError('La divisoria de la vista del recorte no es válida.')
@@ -27,6 +22,32 @@ def build_buffer_view(path, geometry_wkb, basin_crs_wkt):
     feature.SetGeometry(geometry)
     if layer.CreateFeature(feature) != 0:
         raise ValueError('No se pudo preparar la máscara de visualización.')
+    mask.GetRasterBand(1).Fill(0)
+    if gdal.RasterizeLayer(mask, [1], layer, burn_values=[255]) != 0:
+        raise ValueError('No se pudo rasterizar la divisoria del recorte.')
+
+
+def basin_cell_mask(grid, geometry_wkb, basin_crs_wkt):
+    """Use the same cell centres for reference values and for hiding the buffer."""
+    height, width = grid.valid.shape
+    mask = gdal.GetDriverByName('MEM').Create('', width, height, 1, gdal.GDT_Byte)
+    if mask is None:
+        raise ValueError('No se pudo crear la máscara de la divisoria.')
+    mask.SetGeoTransform(grid.transform)
+    mask.SetProjection(grid.crs_wkt)
+    _rasterize_basin_mask(mask, geometry_wkb, basin_crs_wkt)
+    cells = mask.ReadAsArray()
+    if cells is None:
+        raise ValueError('No se pudieron leer las celdas dentro de la divisoria.')
+    return cells != 0
+
+
+def build_buffer_view(path, geometry_wkb, basin_crs_wkt):
+    from .boundary_layers import storage_directory
+
+    source = gdal.Open(str(path), gdal.GA_ReadOnly)
+    if source is None or source.RasterCount != 1:
+        raise ValueError('No se pudo leer el GeoTIFF del recorte con franja.')
     folder = Path(storage_directory()) / 'vistas_recortes'
     folder.mkdir(parents=True, exist_ok=True)
     stem = 'vista_' + uuid4().hex
@@ -39,10 +60,8 @@ def build_buffer_view(path, geometry_wkb, basin_crs_wkt):
         if mask is None:
             raise ValueError('No se pudo crear la máscara de visualización del recorte.')
         mask.SetGeoTransform(source.GetGeoTransform())
-        mask.SetProjection(projection)
-        mask.GetRasterBand(1).Fill(0)
-        if gdal.RasterizeLayer(mask, [1], layer, burn_values=[255]) != 0:
-            raise ValueError('No se pudo rasterizar la divisoria para la vista de QGIS.')
+        mask.SetProjection(source.GetProjectionRef())
+        _rasterize_basin_mask(mask, geometry_wkb, basin_crs_wkt)
         mask = None
         view = gdal.BuildVRT(str(view_path), [str(Path(path).absolute()), str(mask_path)],
                             options=gdal.BuildVRTOptions(separate=True))

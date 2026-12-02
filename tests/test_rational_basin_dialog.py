@@ -313,6 +313,12 @@ class RationalBasinDialogTests(unittest.TestCase):
                                     and check.mapTo(profile.plot, check.rect().bottomLeft()).y() < box.top()
                                     for check in checks))
                 self.assertLess(profile.summary.geometry().right(), profile.central_check.x())
+                button = profile.export.button
+                self.assertIs(button.parentWidget(), profile.header)
+                self.assertLess(profile.slope_check.geometry().right(), button.x())
+                self.assertLessEqual(abs(button.geometry().center().y()
+                                         - profile.slope_check.geometry().center().y()), 1)
+                self.assertLessEqual(button.geometry().right(), profile.header.rect().right())
                 horizontal = list(profile.plot.horizontal_ticks(box))
                 vertical = list(profile.plot.vertical_ticks())
                 self.assertTrue(horizontal and vertical)
@@ -381,11 +387,10 @@ class RationalBasinDialogTests(unittest.TestCase):
                 (hydrology.precipitation_export, 'Pd-T', 2, 'Pd media (mm)')):
             with self.subTest(name=name):
                 button = control.button
-                plot = control.layout().itemAt(1).widget()
                 self.assertEqual(button.text(), 'Exportar XLS')
                 self.assertTrue(button.isEnabled())
-                self.assertGreaterEqual(button.geometry().right(), control.width() - 7)
-                self.assertLess(button.geometry().bottom(), plot.y())
+                if control is hydrology.precipitation_export:
+                    self.assertLess(button.geometry().bottom(), hydrology.plots.y())
                 path = self.fixture.folder / (name + '.xlsx')
                 with patch('caumax_consulta.chart_export.QFileDialog.getSaveFileName',
                            return_value=(str(path), 'Libro de Excel (*.xlsx)')), \
@@ -477,6 +482,15 @@ class RationalBasinDialogTests(unittest.TestCase):
                 dialog.resize(width, height)
                 QTest.qWait(110)
                 dialog._fit_rows()
+                hypsometry = dialog.hypsometry_widget
+                slider, check, button = (hypsometry.opacity_slider, hypsometry.dimensionless_check,
+                                         hypsometry.export.button)
+                self.assertIs(button.parentWidget(), hypsometry.canvas)
+                self.assertLess(slider.geometry().right(), check.x())
+                self.assertLess(check.geometry().right(), button.x())
+                self.assertLessEqual(abs(button.geometry().center().y()
+                                         - check.geometry().center().y()), 1)
+                self.assertLessEqual(button.geometry().right(), hypsometry.canvas.rect().right())
                 QTest.qWait(20)
                 self.assertEqual(dialog.size(), QSize(width, height))
                 self.assertEqual(body.width(), viewport.width())

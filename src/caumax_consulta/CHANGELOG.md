@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.49 (02/12/2026)
+
+- Exportar XLS comparte fila con las casillas de la curva hipsométrica y del perfil longitudinal en IC-5.2 y SNZI.
+- El editor de recortes P₀ y Pd-T incorpora botones compactos y permite asignar un valor, sumar o restar, multiplicar y aplicar porcentajes a las celdas seleccionadas.
+- La media y los percentiles 10, 50 y 90 se calculan sobre las celdas válidas dentro de la divisoria que quedan fuera de la selección.
+
 # HidroCAUMAX 1.0.48 (02/12/2026)
 
 - Los recortes de P₀ y Pd-T del MDT de 500 m incorporan una franja de 500 m tanto en IC-5.2 como en SNZI. La casilla Buffer actúa sobre la vista de QGIS. Las exportaciones conservan la franja y las medias se calculan dentro de la divisoria.

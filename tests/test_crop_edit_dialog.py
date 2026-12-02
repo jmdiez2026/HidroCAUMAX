@@ -16,6 +16,7 @@ from qgis.PyQt.QtWidgets import QFileDialog, QMessageBox
 from qgis.core import Qgis, QgsPointXY, QgsRectangle
 
 import test_rational_basin_dialog as fixture
+from test_crop_map_editor import submit_value
 from caumax_consulta.crop_edit import CropEditTask
 from caumax_consulta.session_store import load_session, save_session
 
@@ -190,6 +191,13 @@ class CropEditDialogTests(unittest.TestCase):
                 self.dialog._edit_clipped_raster(kind)
                 editor = self.dialog._clip_editor
                 self.assertIsNotNone(editor)
+                np.testing.assert_array_equal(editor.model.basin_mask, opaque & editor.model.grid.valid)
+                selection = np.zeros_like(opaque)
+                selection[row, col] = True
+                editor._pick_cells(selection, False)
+                with submit_value('p90'):
+                    editor.assign_value.click()
+                self.assertEqual(editor.model.edits[(row, col)], mean)
                 self.assertTrue(editor.model.setData(editor.model.index(row, col), '850'))
                 editor.accept()
                 task = self.dialog._clip_edit_task
@@ -363,8 +371,7 @@ class CropEditDialogTests(unittest.TestCase):
         self.assertTrue(canvas.viewport().rect().contains(position))
         QTest.mouseClick(canvas.viewport(), Qt.LeftButton, pos=position)
         self.assertTrue(editor.selection_mask[row, col])
-        with patch('caumax_consulta.crop_editor_dialog.QInputDialog.getText',
-                   return_value=('6000,5', True)):
+        with submit_value('value', '6000,5'):
             QTest.mouseClick(canvas.viewport(), Qt.RightButton, pos=position)
         self.assertEqual(editor.model.edits, {(row, col): 6000.5})
         self.assertEqual(source_crop.read_bytes(), original_bytes)
