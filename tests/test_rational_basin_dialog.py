@@ -220,10 +220,8 @@ class RationalBasinDialogTests(unittest.TestCase):
 
         self.assertIn('Punto original de consulta: X=112,5; Y=112,5', dialog.context_point.text())
         text = dialog.context.text()
-        self.assertIn('Origen: Método racional', text)
-        self.assertIn('Caudal del método racional:', text)
-        self.assertTrue(text.endswith('Cierre de cálculo (centro de celda): '
-                                      'X=112,500; Y=112,500 · EPSG:25830'))
+        self.assertEqual(text, 'Cierre de cálculo (centro de celda): '
+                               'X=112,500; Y=112,500 · EPSG:25830')
         self.assertNotIn('Desplazamiento desde el punto original', text)
         self.assertNotIn('Cierre aproximado a centro de celda', text)
         self.assertNotIn('Cuenca distinta aceptada', text)
@@ -1082,8 +1080,10 @@ class RationalBasinDialogTests(unittest.TestCase):
 
     def test_pending_native_flow_keeps_terrain_and_rainfall_functional(self):
         dialog = self.dialog
-        self.assertIn('Método racional', dialog.context.text())
-        self.assertIn('pendiente de cálculo', dialog.context.text())
+        self.assertIn('método racional', dialog.resolution_help.text())
+        self.assertIn('Cierre automático', dialog.context.text())
+        self.assertNotIn('pendiente de cálculo', dialog.context.text())
+        self.assertIsNone(dialog.query.flow)
         self.assertIn('25mx25m', dialog.resolution_help.text())
         self.assertNotIn('500mx500m', dialog.resolution_help.text())
         self.assertTrue(dialog.quantiles_widget.table.isHidden())

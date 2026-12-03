@@ -7,7 +7,10 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 from osgeo import gdal
-from qgis.core import QgsRasterLayer
+from qgis.PyQt.QtCore import QPoint, Qt
+from qgis.PyQt.QtTest import QTest
+from qgis.core import QgsGeometry, QgsPointXY, QgsRasterLayer, QgsRectangle
+from qgis.gui import QgsMapToolPan, QgsMapToolZoom
 
 import test_rational_basin_dialog as fixture
 from caumax_consulta import map_services, storage_layout
@@ -99,6 +102,84 @@ class SoilBasinDialogTests(unittest.TestCase):
             self.assertGreaterEqual(clear_delineation_layers(self.project), 1)
             self.assertFalse(any(layer.customProperty(SOIL_CROP_PROPERTY)
                                  for layer in self.project.mapLayers().values()))
+
+    def test_rows_and_pan_clicks_link_to_a_temporary_in_basin_highlight_in_both_dialogues(self):
+        from test_rational_basin_dialog import raster_snapshot
+
+        query = self.case.fixture.query
+        snzi = replace(query, source_kind='caumax_raster', rational_context=None, flow=40., period=100)
+        snapshot = raster_snapshot()
+        snapshot['point'] = dict(x=query.x, y=query.y, crs_wkt=query.crs.toWkt())
+        with patch('caumax_consulta.flow_quantiles.sample_quantiles', return_value=snapshot):
+            snzi_dialog = self.case.make_dialog(query=snzi)
+        canvas = self.case.canvas
+        canvas.resize(360, 360)
+        canvas.setExtent(QgsRectangle(0, 0, 225, 225))
+        canvas.show()
+        pan = QgsMapToolPan(canvas)
+        zoom = QgsMapToolZoom(canvas, False)
+        canvas.setMapTool(pan)
+        initial_layers = set(self.project.mapLayers())
+        original = self.source.read_bytes()
+
+        def run(task):
+            self.assertIsNotNone(task)
+            self.assertTrue(task.run(), task.error)
+            task.finished(True)
+
+        with patch('caumax_consulta.soil_basin_controller.soil_reference_path', return_value=self.source):
+            for dialog in (self.case.dialog, snzi_dialog):
+                with self.subTest(origin=dialog.query.source_kind):
+                    dialog.show()
+                    self.case.fixture.app.processEvents()
+                    controller = dialog._soil_basin_controller
+                    controller._start_summary()
+                    run(controller._summary_task)
+                    widget = dialog.basin_hydrology_widget
+                    table = widget.soil_groups_table
+                    self.assertTrue(widget.select_soil_group('C'))
+                    run(controller._selection_task)
+                    c_area = controller._highlight.asGeometry().area()
+                    self.assertGreater(c_area, 0)
+                    self.assertLess(c_area, dialog.analysis.area_m2)
+                    points = (QgsPointXY(*gdal.ApplyGeoTransform(self.case.fixture.transform, col + .5, row + .5))
+                              for row in range(9) for col in range(5, 9))
+                    point = next(point for point in points
+                                 if controller._map_basin.contains(QgsGeometry.fromPointXY(point)))
+                    pixel = canvas.getCoordinateTransform().transform(point)
+                    pos = QPoint(round(pixel.x()), round(pixel.y()))
+
+                    canvas.setMapTool(zoom)
+                    QTest.mouseClick(canvas.viewport(), Qt.LeftButton, Qt.NoModifier, pos)
+                    self.assertIsNone(controller._selection_task)
+                    self.assertIs(canvas.mapTool(), zoom)
+                    canvas.setExtent(QgsRectangle(0, 0, 225, 225))
+                    canvas.setMapTool(pan)
+                    pixel = canvas.getCoordinateTransform().transform(point)
+                    pos = QPoint(round(pixel.x()), round(pixel.y()))
+                    QTest.mousePress(canvas.viewport(), Qt.LeftButton, Qt.NoModifier, pos)
+                    QTest.mouseMove(canvas.viewport(), pos + QPoint(15, 0))
+                    QTest.mouseRelease(canvas.viewport(), Qt.LeftButton, Qt.NoModifier, pos + QPoint(15, 0))
+                    self.assertIsNone(controller._selection_task)
+                    canvas.setExtent(QgsRectangle(0, 0, 225, 225))
+                    pixel = canvas.getCoordinateTransform().transform(point)
+                    QTest.mouseClick(canvas.viewport(), Qt.LeftButton, Qt.NoModifier,
+                                     QPoint(round(pixel.x()), round(pixel.y())))
+                    run(controller._selection_task)
+                    self.assertEqual(table.item(table.selectionModel().selectedRows()[0].row(), 0).text(), 'B/D')
+                    self.assertTrue(controller._highlight.asGeometry().contains(QgsGeometry.fromPointXY(point)))
+                    self.assertAlmostEqual(controller._highlight.asGeometry().area() + c_area,
+                                           dialog.analysis.area_m2)
+                    self.assertIs(canvas.mapTool(), pan)
+                    self.assertEqual(set(self.project.mapLayers()), initial_layers)
+
+                    self.assertTrue(widget.select_soil_group('C'))
+                    pending = controller._selection_task
+                    dialog.hide()
+                    pending.finished(True)
+                    self.assertIsNone(controller._highlight)
+                    self.assertFalse(table.selectionModel().selectedRows())
+        self.assertEqual(self.source.read_bytes(), original)
 
     def test_outdated_group_tasks_do_not_publish(self):
         dialog = self.case.dialog

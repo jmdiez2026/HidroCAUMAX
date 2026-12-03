@@ -30,7 +30,7 @@ class DialogLayoutTests(unittest.TestCase):
         self.dialog.show()
         self.fixture.app.processEvents()
 
-    def test_diagnostic_notes_stay_out_of_layout_and_export_is_immediately_after_degree(self):
+    def test_diagnostic_notes_stay_out_of_layout_and_export_buttons_stack_beside_summary(self):
         dialog = self.dialog
         body = dialog.body_scroll.widget().layout()
         # Diagnostics remain available to reports and saved results; the user
@@ -41,23 +41,23 @@ class DialogLayoutTests(unittest.TestCase):
         self.assertLess(body.indexOf(dialog.morphology_group), body.indexOf(dialog.hypsometry_widget))
         self.assertTrue(dialog.status.isReadOnly())
         closure, button = dialog.export_closure_button, dialog.export_button
-        row = button.parentWidget().layout().itemAt(0).layout()
+        summary = dialog.smoothing_status
         self.assertEqual(closure.text(), 'Guardar Cierre')
         self.assertEqual(button.text(), 'Guardar Divisoria')
-        self.assertEqual(row.indexOf(closure), row.indexOf(dialog.smoothing_degree)+1)
-        self.assertEqual(row.indexOf(button), row.indexOf(closure)+1)
+        self.assertNotIn('Cambiar el grado recalcula', summary.text())
+        self.assertIn('Original: rojo y malla de celdas', summary.text())
         for width in (520,650,900):
             with self.subTest(width=width):
                 dialog.resize(width,1000)
                 QTest.qWait(100)
                 dialog._fit_rows()
                 self.fixture.app.processEvents()
-                spin = dialog.smoothing_degree
-                self.assertEqual(closure.x()-spin.geometry().right()-1,row.spacing())
-                self.assertEqual(button.x()-closure.geometry().right()-1,row.spacing())
+                self.assertEqual(closure.y(), summary.y())
+                self.assertEqual(closure.x(), button.x())
+                self.assertEqual(closure.width(), button.width())
+                self.assertGreater(closure.x(), summary.geometry().right())
+                self.assertGreater(button.y(), closure.geometry().bottom())
                 for current in (closure, button):
-                    self.assertLessEqual(abs(current.geometry().center().y()-
-                                             spin.geometry().center().y()),1)
                     self.assertGreaterEqual(current.width(),
                                             current.minimumSizeHint().width())
                     self.assertLessEqual(
@@ -76,7 +76,6 @@ class DialogLayoutTests(unittest.TestCase):
                     self.assertEqual(current.height(),expected)
                     baseline.setParent(None)
                     baseline.deleteLater()
-                    self.assertLess(current.width(),170)
 
     def test_report_buttons_are_compact_left_aligned_with_close_at_right_in_one_row(self):
         dialog=self.dialog

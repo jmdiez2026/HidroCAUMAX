@@ -30,7 +30,7 @@ from .metrics import shape_metrics
 from .morphology_table import (InterpretationDelegate, InterpretationHeader,
                                compact_parameter_width, fit_morphology_rows)
 from .drainage_panel import DrainageControls, DrainageStatusLabel
-from .flow_quantiles import is_rational_query, rational_flow_text
+from .flow_quantiles import is_rational_query
 from .native_decimal import format_decimal
 from .consultation_paths import (
     CONSULTATION_FILTER, consultation_directory, default_consultation_path,
@@ -343,6 +343,8 @@ class BasinDialog(QDialog):
         self.status.hide()
         smoothing = QGroupBox('Suavizado divisoria', self)
         smoothing_layout = QVBoxLayout(smoothing)
+        smoothing_layout.setContentsMargins(6, 4, 6, 5)
+        smoothing_layout.setSpacing(3)
         controls = QHBoxLayout()
         self.original_check = QCheckBox('Contorno', smoothing)
         self.original_check.setChecked(True)
@@ -383,14 +385,13 @@ class BasinDialog(QDialog):
             export_font = export_control.font()
             export_font.setPointSizeF(8.)
             export_control.setFont(export_font)
-            export_control.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+            export_control.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
             export_control.setEnabled(False)
         self.export_closure_button.clicked.connect(self._export_green_closure)
         self.export_button.clicked.connect(self._export)
         self._smoothing_controls = (
             self.original_check, self.transparency_label, self.contour_transparency,
-            self.smooth_check, degree_label,
-            self.smoothing_degree, self.export_closure_button, self.export_button)
+            self.smooth_check, degree_label, self.smoothing_degree)
         self._smoothing_controls_layout = controls
         controls.setSpacing(4)
         for control in self._smoothing_controls:
@@ -398,7 +399,7 @@ class BasinDialog(QDialog):
         controls.addStretch()
         smoothing_layout.addLayout(controls)
         if self._responsive_rational:
-            self._smoothing_rows = (controls, QHBoxLayout(), QHBoxLayout(), QHBoxLayout())
+            self._smoothing_rows = (controls, QHBoxLayout())
             self._smoothing_row_sizes = (len(self._smoothing_controls),)
             for row in self._smoothing_rows[1:]:
                 row.setSpacing(4)
@@ -410,10 +411,19 @@ class BasinDialog(QDialog):
         self.smoothing_status.setWordWrap(True)
         self.smoothing_status.setAlignment(Qt.AlignLeft | Qt.AlignTop)
         self.smoothing_status.setSizePolicy(QSizePolicy.Preferred,QSizePolicy.Maximum)
-        self.smoothing_status.setContentsMargins(6,4,6,4)
+        self.smoothing_status.setContentsMargins(5, 3, 5, 3)
         self.smoothing_status.setStyleSheet('QLabel { background-color: #FFFFFF; border: 1px solid #C8CDD2; }')
         self.smoothing_status.setText('Original: rojo y malla de celdas. Suavizada: contorno azul en el mapa de QGIS.')
-        smoothing_layout.addWidget(self.smoothing_status)
+        summary_row = QHBoxLayout()
+        summary_row.setSpacing(4)
+        summary_row.addWidget(self.smoothing_status, 1, Qt.AlignTop)
+        export_column = QVBoxLayout()
+        export_column.setSpacing(2)
+        export_column.addWidget(self.export_closure_button)
+        export_column.addWidget(self.export_button)
+        summary_row.addLayout(export_column)
+        summary_row.setAlignment(export_column, Qt.AlignTop)
+        smoothing_layout.addLayout(summary_row)
         for control in (self.original_check, self.smooth_check, self.smoothing_degree):
             control.setEnabled(False)
         self.original_check.toggled.connect(self._queue_smoothing)
@@ -926,35 +936,34 @@ class BasinDialog(QDialog):
             self.resolution_status.setText('No se puede seleccionar: ' + str(error))
 
     def _fit_smoothing_controls(self):
-        """Fit both export buttons without truncating them on narrow dialogs."""
+        """Keep the smoothing controls and export labels legible as the dialog resizes."""
         self.original_check.setText('Contorno')
         self.original_check.setToolTip('Divisoria original · contorno de celdas')
         group = self.export_button.parentWidget()
         if self._responsive_rational:
             self._fit_rational_smoothing(group)
-            return
-        margins = (self.body_scroll.widget().layout().contentsMargins(),
-                   group.contentsMargins(),group.layout().contentsMargins())
-        available = self.body_scroll.viewport().width()-sum(m.left()+m.right() for m in margins)
-        font = QFont(self.font())
-        points = font.pointSizeF() if font.pointSizeF() > 0 else 10.
-        minimum = min(points,8.)
-        while True:
-            font.setPointSizeF(points)
-            for control in self._smoothing_controls:
-                if control.font() != font:
-                    control.setFont(font)
-            needed = sum(control.sizeHint().width() for control in self._smoothing_controls)
-            needed += self._smoothing_controls_layout.spacing()*(len(self._smoothing_controls)-1)
-            if needed <= available:
-                break
-            if points <= minimum:
-                # Shrink only the slider if the panel is narrow. Labels remain
-                # intact, including Guardar Cierre and Guardar Divisoria.
-                remaining = max(40, self.contour_transparency.width() - max(0, needed - available))
-                self.contour_transparency.setFixedWidth(remaining)
-                break
-            points = max(minimum,points-.25)
+        else:
+            margins = (self.body_scroll.widget().layout().contentsMargins(),
+                       group.contentsMargins(),group.layout().contentsMargins())
+            available = self.body_scroll.viewport().width()-sum(m.left()+m.right() for m in margins)
+            font = QFont(self.font())
+            points = font.pointSizeF() if font.pointSizeF() > 0 else 10.
+            minimum = min(points,8.)
+            while True:
+                font.setPointSizeF(points)
+                for control in (*self._smoothing_controls, self.export_closure_button, self.export_button):
+                    if control.font() != font:
+                        control.setFont(font)
+                needed = sum(control.sizeHint().width() for control in self._smoothing_controls)
+                needed += self._smoothing_controls_layout.spacing()*(len(self._smoothing_controls)-1)
+                if needed <= available:
+                    break
+                if points <= minimum:
+                    # Shrink only the slider to keep the control labels intact.
+                    remaining = max(40, self.contour_transparency.width() - max(0, needed - available))
+                    self.contour_transparency.setFixedWidth(remaining)
+                    break
+                points = max(minimum,points-.25)
         # Keep the existing type size. Measure the unmodified compact QGIS
         # button at the final font, then increase its natural height by 5%.
         # Do not compound the increase when the dialog is resized again.
@@ -978,24 +987,14 @@ class BasinDialog(QDialog):
         controls = self._smoothing_controls
         font = self.body_scroll.widget().font()
         self.contour_transparency.setFixedWidth(min(94, max(42, available // 6)))
-        for control in controls:
+        for control in (*controls, self.export_closure_button, self.export_button):
             if control.font() != font:
                 control.setFont(font)
         widths = [max(control.sizeHint().width(), control.minimumSizeHint().width())
                   for control in controls]
-        for button, width in zip(controls[-2:], widths[-2:]):
-            button.setFixedHeight(max(button.fontMetrics().height() + 4,
-                                      round(button.sizeHint().height() * 1.05)))
-            if button.minimumWidth() != width:
-                button.setMinimumWidth(width)
         widths[2] = self.contour_transparency.minimumWidth()
         spacing = self._smoothing_controls_layout.spacing()
-        if sum(widths) + spacing * 7 <= available:
-            sizes = (8,)
-        else:
-            controls_rows = (6,) if sum(widths[:6]) + spacing * 5 <= available else (3, 3)
-            export_rows = (2,) if sum(widths[-2:]) + spacing <= available else (1, 1)
-            sizes = controls_rows + export_rows
+        sizes = (6,) if sum(widths) + spacing * 5 <= available else (3, 3)
         if sizes == self._smoothing_row_sizes:
             return
         self._smoothing_row_sizes = sizes
@@ -1031,8 +1030,7 @@ class BasinDialog(QDialog):
                 'El método racional utiliza el MDT ' + resolution + '. Aquí puede seleccionar '
                 'otros MDT oficiales (www.cnig.es) para actualizar la morfología, la hipsometría '
                 'y las medias de P₀ y Pd de la cuenca. El caudal conserva su cálculo nativo.')
-            context = ('Origen: Método racional · Red de drenaje ≤50 km²\n'
-                       + rational_flow_text(query))
+            context = ''
         else:
             self.resolution_help.setText(
                 'La aplicación CAUMAX original utiliza MDT de tamaño de celda 500mx500m. '
@@ -1058,7 +1056,7 @@ class BasinDialog(QDialog):
                 f"X={format_decimal(analysis.outlet_x, '.3f')}; Y={format_decimal(analysis.outlet_y, '.3f')} · "
                 f'{crs.authid() or crs.description()}. '
                 'Puedes modificarlo con «Ajuste Punto de Cierre».')
-        self.context.setText(context)
+        self.context.setText(context.lstrip('\n'))
         self._fit_context_header()
 
     def _fit_context_header(self):
@@ -3447,8 +3445,6 @@ class BasinDialog(QDialog):
             lines.append('Recalculando morfología, hipsometría, P₀ y Pd; espera al resultado completo.')
         elif self.analysis.diagnostics.get('analysis_surface'):
             lines.append('Morfología, hipsometría, P₀ y Pd recalculados sobre la divisoria suavizada activa.')
-        else:
-            lines.append('Cálculos sobre la divisoria original. Cambiar el grado recalcula automáticamente toda la cuenca.')
         self.smoothing_status.setText('\n'.join(lines))
 
     def _snapshot_hydrology_clips(self):

@@ -1,19 +1,30 @@
 """Summarize, clip and export HYSOGs for the active basin."""
 from pathlib import Path
 from uuid import uuid4
+from weakref import WeakKeyDictionary, ref
 
-from qgis.PyQt.QtCore import QTimer
-from qgis.core import Qgis, QgsApplication, QgsPalettedRasterRenderer, QgsProject, QgsRasterLayer, QgsTask
+from qgis.PyQt import sip
+from qgis.PyQt.QtCore import QEvent, QObject, QTimer, Qt
+from qgis.PyQt.QtGui import QColor
 from qgis.PyQt.QtWidgets import QFileDialog
+from qgis.core import (Qgis, QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform,
+                       QgsCsException, QgsGeometry, QgsPalettedRasterRenderer, QgsProject,
+                       QgsRasterLayer, QgsTask, QgsWkbTypes)
+from qgis.gui import QgsMapCanvas, QgsMapToolPan, QgsRubberBand
 
 from .basin_hydrology import basin_fingerprint
+from .delineation_cleanup import register_overlay, remove_overlay
 from .map_services import (HYSOGS_GROUPS, HYSOGS_ORIGINAL_URL, hysogs_style_classes,
                            soil_reference_layer, soil_reference_path)
+from .soil_basin import HYSOGS_NO_DATA
 from .storage_layout import results_directory
 
 
 SOIL_CROP_PROPERTY = 'HidroCAUMAX/soil_basin_clip'
 _HYSOGS_TITLE = 'HYSOGs250m · Grupos hidrológicos'
+_GROUP_LABELS = {**HYSOGS_GROUPS, HYSOGS_NO_DATA: 'Sin datos'}
+_GROUP_CODES = {label: code for code, label in _GROUP_LABELS.items()}
+_MAP_OWNERS = WeakKeyDictionary()
 
 
 class SoilClipTask(QgsTask):
@@ -61,8 +72,33 @@ class SoilClipTask(QgsTask):
                 pass
 
 
-class SoilBasinController:
+class SoilMapTask(QgsTask):
+    def __init__(self, analysis, key, callback, *, code=None, point=None):
+        super().__init__('Localizar grupo HYSOGs en la cuenca', QgsTask.CanCancel)
+        self.analysis, self.key, self.callback = analysis, key, callback
+        self.code, self.point = code, point
+        self.selection, self.error = None, ''
+
+    def run(self):
+        from .soil_basin import hysogs_map_selection
+
+        try:
+            self.selection = hysogs_map_selection(
+                self.analysis, self.key[1], code=self.code, point=self.point, cancelled=self.isCanceled)
+            return not self.isCanceled()
+        except Exception as error:
+            self.error = str(error)
+            return False
+
+    def finished(self, success):
+        callback, self.callback = self.callback, None
+        if callback is not None:
+            callback(self, success)
+
+
+class SoilBasinController(QObject):
     def __init__(self, dialog):
+        super().__init__(dialog)
         self.dialog = dialog
         self.widget = dialog.basin_hydrology_widget
         self.project = QgsProject.instance()
@@ -77,11 +113,24 @@ class SoilBasinController:
         self.widget.soil_analysis_changed.connect(self.set_analysis)
         self.project.layersAdded.connect(self._schedule_summary)
         self.project.layersRemoved.connect(self._schedule_summary)
+        self._selection_task = self._map_basin = self._map_crs = self._press = None
+        self._highlight = self._highlight_geometry = None
+        self._syncing_map = False
+        self.widget.soil_group_selected.connect(self._group_selected)
+        canvas = dialog.iface.mapCanvas()
+        self._canvas = canvas if isinstance(canvas, QgsMapCanvas) else None
+        self._viewport = self._canvas.viewport() if self._canvas is not None else None
+        dialog.installEventFilter(self)
+        if self._viewport is not None:
+            self._viewport.installEventFilter(self)
+            self._canvas.destinationCrsChanged.connect(self._render_highlight)
 
     def set_analysis(self, analysis):
         fingerprint = basin_fingerprint(analysis) if analysis is not None else None
         if fingerprint != self._fingerprint:
             self.cancel()
+            self._clear_map_selection()
+            self._map_basin = self._map_crs = None
             self._fingerprint = fingerprint
             self._summary_key = None
             self._remove_clip()
@@ -112,6 +161,8 @@ class SoilBasinController:
         if key == self._summary_key or (self._summary_task is not None and self._summary_task.key == key):
             return
         self._cancel_summary()
+        self._clear_map_selection()
+        self._map_basin = self._map_crs = self._summary_key = None
         self.widget.set_soil_groups_summary(())
         if source is None:
             self.widget.set_soil_groups_status('Cobertura HYSOGs250m no disponible.')
@@ -197,9 +248,156 @@ class SoilBasinController:
         remaining = max(0., result.basin_area_m2 - result.valid_area_m2)
         if remaining > result.basin_area_m2 * 1e-6:
             rows.append(('Sin datos', remaining / 1e6, 100. * remaining / result.basin_area_m2))
+        if task.key != self._summary_key:
+            self._map_basin = QgsGeometry()
+            self._map_basin.fromWkb(bytes(task.analysis.geometry_wkb))
+            self._map_crs = QgsCoordinateReferenceSystem.fromWkt(task.analysis.crs_wkt)
         self._summary_key = task.key
         self.widget.set_soil_groups_status('')
         self.widget.set_soil_groups_summary(rows)
+
+    def _map_owner(self):
+        owner = _MAP_OWNERS.get(self._canvas)
+        return owner() if owner is not None else None
+
+    def _take_map_focus(self):
+        if self._canvas is None or sip.isdeleted(self._canvas):
+            return
+        previous = self._map_owner()
+        if previous is not self:
+            _MAP_OWNERS[self._canvas] = ref(self)
+            if previous is not None and not sip.isdeleted(previous):
+                previous._clear_map_selection()
+
+    def eventFilter(self, watched, event):
+        kind = event.type()
+        if watched is self.dialog:
+            if kind == QEvent.WindowActivate:
+                self._take_map_focus()
+            elif kind == QEvent.Hide:
+                self._clear_map_selection()
+        elif (watched is self._viewport and self.dialog.isVisible() and self._map_basin is not None
+              and kind in (QEvent.MouseButtonPress, QEvent.MouseButtonRelease,
+                           QEvent.MouseButtonDblClick, QEvent.MouseMove)):
+            owner = self._map_owner()
+            if owner is None or sip.isdeleted(owner) or not owner.dialog.isVisible():
+                self._take_map_focus()
+                owner = self
+            if owner is self:
+                tool = self._canvas.mapTool()
+                if ((tool is not None and not isinstance(tool, QgsMapToolPan))
+                        or kind == QEvent.MouseButtonDblClick):
+                    self._press = None
+                elif kind == QEvent.MouseButtonPress:
+                    self._press = (event.pos() if event.button() == Qt.LeftButton
+                                   and event.modifiers() == Qt.NoModifier else None)
+                elif kind == QEvent.MouseMove and self._press is not None:
+                    if (event.pos() - self._press).manhattanLength() > 4:
+                        self._press = None
+                elif kind == QEvent.MouseButtonRelease:
+                    press, self._press = self._press, None
+                    if (press is not None and event.button() == Qt.LeftButton
+                            and event.modifiers() == Qt.NoModifier
+                            and (event.pos() - press).manhattanLength() <= 4):
+                        self._select_on_map(event.pos())
+        return super().eventFilter(watched, event)
+
+    def _select_on_map(self, pos):
+        try:
+            canvas_crs = self._canvas.mapSettings().destinationCrs()
+            operation = QgsCoordinateTransform(canvas_crs, self._map_crs, self.project)
+            point = operation.transform(self._canvas.getCoordinateTransform().toMapCoordinates(pos.x(), pos.y()))
+            if not self._map_basin.intersects(QgsGeometry.fromPointXY(point)):
+                return
+        except (RuntimeError, ValueError, QgsCsException):
+            return
+        self._start_map_selection(point=(point.x(), point.y()))
+
+    def _group_selected(self, group):
+        if self._syncing_map:
+            return
+        self._cancel_map_task()
+        self._highlight_geometry = None
+        self._render_highlight()
+        if group in _GROUP_CODES and self.dialog.isVisible():
+            self._take_map_focus()
+            self._start_map_selection(code=_GROUP_CODES[group])
+
+    def _start_map_selection(self, **selection):
+        if self._canvas is None:
+            return
+        analysis, source = self._active_context()
+        if analysis is None or source is None:
+            return
+        key = (basin_fingerprint(analysis), source)
+        if key != self._summary_key:
+            return
+        self._cancel_map_task()
+        task = SoilMapTask(analysis, key, self._finish_map_selection, **selection)
+        self._selection_task = task
+        try:
+            if QgsApplication.taskManager().addTask(task) == 0:
+                raise RuntimeError('QGIS no pudo localizar el grupo HYSOGs.')
+        except RuntimeError as error:
+            self._selection_task = None
+            self._notify(str(error), Qgis.Warning)
+
+    def _finish_map_selection(self, task, success):
+        if task is not self._selection_task:
+            return
+        self._selection_task = None
+        if not self._is_current(task) or not self.dialog.isVisible():
+            return
+        if not success:
+            if task.error and not task.isCanceled():
+                self._notify(task.error, Qgis.Warning)
+            return
+        if task.selection is None:
+            return
+        if task.point is not None:
+            self._syncing_map = True
+            try:
+                if self.widget.select_soil_group(_GROUP_LABELS[task.selection.code]) is False:
+                    return
+            finally:
+                self._syncing_map = False
+        geometry = QgsGeometry()
+        geometry.fromWkb(task.selection.geometry_wkb)
+        self._highlight_geometry = None if geometry.isEmpty() else geometry
+        self._render_highlight()
+
+    def _render_highlight(self):
+        remove_overlay(self._highlight)
+        self._highlight = None
+        if (self._highlight_geometry is None or self._canvas is None
+                or sip.isdeleted(self._canvas) or not self.dialog.isVisible()):
+            return
+        try:
+            self._highlight = band = register_overlay(
+                self._canvas, QgsRubberBand(self._canvas, QgsWkbTypes.PolygonGeometry))
+            band.setStrokeColor(QColor('#a35502'))
+            band.setFillColor(QColor(255, 195, 21, 100))
+            band.setWidth(2)
+            band.setToGeometry(self._highlight_geometry, self._map_crs)
+        except (RuntimeError, ValueError, QgsCsException):
+            remove_overlay(self._highlight)
+            self._highlight = None
+
+    def _cancel_map_task(self):
+        task, self._selection_task = self._selection_task, None
+        if task is not None:
+            task.cancel()
+
+    def _clear_map_selection(self):
+        self._press = None
+        self._cancel_map_task()
+        self._highlight_geometry = None
+        self._render_highlight()
+        self._syncing_map = True
+        try:
+            self.widget.select_soil_group(None)
+        finally:
+            self._syncing_map = False
 
     def _show_clip(self, task):
         from .generated_cleanup import register_dataset
@@ -286,6 +484,15 @@ class SoilBasinController:
 
     def dispose(self):
         self.cancel()
+        self._clear_map_selection()
+        self.dialog.removeEventFilter(self)
+        if self._canvas is not None and not sip.isdeleted(self._canvas):
+            self._canvas.destinationCrsChanged.disconnect(self._render_highlight)
+            if self._map_owner() is self:
+                _MAP_OWNERS.pop(self._canvas, None)
+        if self._viewport is not None and not sip.isdeleted(self._viewport):
+            self._viewport.removeEventFilter(self)
+        self._canvas = self._viewport = self._map_basin = self._map_crs = None
         self.project.layersAdded.disconnect(self._schedule_summary)
         self.project.layersRemoved.disconnect(self._schedule_summary)
 

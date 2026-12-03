@@ -417,6 +417,7 @@ class BasinHydrologyWidget(QWidget):
     soil_groups_clip_requested = pyqtSignal()
     soil_groups_export_requested = pyqtSignal()
     soil_analysis_changed = pyqtSignal(object)
+    soil_group_selected = pyqtSignal(object)
 
     def __init__(self,parent=None):
         super().__init__(parent)
@@ -435,8 +436,8 @@ class BasinHydrologyWidget(QWidget):
         self._buffer_available = {'po': False, 'pd': False}
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0,0,0,0)
-        self.p0_group = QGroupBox('Umbral de Escorrentía (P₀)',self)
-        self.rainfall_group = QGroupBox('Precipitación diaria máxima anual media en la cuenca',self)
+        self.p0_group = QGroupBox('Umbral de Escorrentía (Po) medio de la cuenca',self)
+        self.rainfall_group = QGroupBox('Precipitaciones máximas anuales en la cuenca (CEDEX)',self)
         p0_layout = QVBoxLayout(self.p0_group)
         p0_layout.setContentsMargins(6, 4, 6, 5)
         p0_layout.setSpacing(2)
@@ -447,7 +448,7 @@ class BasinHydrologyWidget(QWidget):
         # changes; there are no manual calculation buttons in this panel.
         self.p0_label = QLabel('P₀ medio en la cuenca: pendiente de cálculo. β no aplicado.',self)
         self.p0_label.setTextFormat(Qt.RichText)
-        self.p0_statistics_label = QLabel('Mediana, Máx, Mín y Desv. típ: no calculados.',self)
+        self.p0_statistics_label = QLabel('Mediana, Máx, Mín y Desv.: no calculados.',self)
         self.p0_statistics_label.setWordWrap(True)
         self.coverage_label = QLabel('Cobertura: no calculada.',self)
         self.coverage_label.hide()
@@ -643,34 +644,47 @@ class BasinHydrologyWidget(QWidget):
         self._soil_groups_layout = layout = QGridLayout()
         layout.setHorizontalSpacing(4)
         layout.setVerticalSpacing(2)
-        layout.setColumnStretch(0, 1)
+        layout.setColumnStretch(2, 1)
         self._soil_groups_side_by_side = True
 
-        self._soil_groups_result = result = QWidget(self.p0_group)
-        results_layout = QVBoxLayout(result)
-        results_layout.setContentsMargins(0, 0, 0, 0)
-        results_layout.setSpacing(2)
-        heading = QLabel('Grupos hidrológicos (HYSOGs)', result)
+        heading = QLabel(
+            'Grupos hidrológicos '
+            '<a href="https://daac.ornl.gov/cgi-bin/dsviewer.pl?ds_id=1566HSGs">(HYSOGs)</a>',
+            self.p0_group)
+        heading.setTextFormat(Qt.RichText)
+        heading.setTextInteractionFlags(Qt.LinksAccessibleByMouse | Qt.LinksAccessibleByKeyboard)
+        heading.setOpenExternalLinks(True)
+        heading.setToolTip('Ficha oficial de HYSOGs250m en ORNL DAAC (en inglés).')
         heading.setWordWrap(True)
         font = heading.font()
         font.setBold(True)
         heading.setFont(font)
-        results_layout.addWidget(heading)
+        layout.addWidget(heading, 0, 0, 1, 3)
+
+        self._soil_groups_result = result = QWidget(self.p0_group)
+        results_layout = QVBoxLayout(result)
+        results_layout.setContentsMargins(0, 0, 0, 0)
+        results_layout.setSpacing(0)
         self.soil_groups_status_label = QLabel('Pendiente de cálculo.', result)
         self.soil_groups_status_label.setWordWrap(True)
         results_layout.addWidget(self.soil_groups_status_label)
 
         self.soil_groups_table = table = QTableWidget(0, 3, result)
         table.setHorizontalHeader(CompactTableHeader(table))
-        table.setHorizontalHeaderLabels(('Grupo', 'Superficie (km²)', '% de cuenca'))
-        table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        table.setHorizontalHeaderLabels(('Grupo', 'Superficie (km²)', 'Superficie (%)'))
+        table.horizontalHeader().setSectionResizeMode(QHeaderView.Fixed)
         table.verticalHeader().hide()
         table.verticalHeader().setSectionResizeMode(QHeaderView.Fixed)
         table.setEditTriggers(QTableWidget.NoEditTriggers)
         table.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        table.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        table.setSelectionBehavior(QTableWidget.SelectRows)
+        table.setSelectionMode(QTableWidget.SingleSelection)
+        table.itemSelectionChanged.connect(
+            lambda: self.soil_group_selected.emit(self._selected_soil_group()))
         table.hide()
-        results_layout.addWidget(table)
-        layout.addWidget(result, 0, 0)
+        results_layout.addWidget(table, 0, Qt.AlignLeft | Qt.AlignTop)
+        layout.addWidget(result, 1, 0, Qt.AlignTop)
 
         self._soil_groups_actions = actions = QWidget(self.p0_group)
         self._soil_groups_action_layout = controls = QVBoxLayout(actions)
@@ -691,7 +705,8 @@ class BasinHydrologyWidget(QWidget):
             button.setToolTip(tip)
             button.clicked.connect(lambda checked=False, target=signal: target.emit())
             controls.addWidget(button)
-        layout.addWidget(actions, 0, 1, Qt.AlignTop)
+        layout.addWidget(actions, 1, 1, Qt.AlignTop)
+        self._fit_soil_groups_table()
         return layout
 
     def set_soil_clip_available(self, available):
@@ -714,27 +729,59 @@ class BasinHydrologyWidget(QWidget):
         self.soil_groups_status_label.setText(text)
         self.soil_groups_status_label.setVisible(bool(text) and self.soil_groups_table.isHidden())
 
+    def _selected_soil_group(self):
+        table = self.soil_groups_table
+        selected = table.selectionModel().selectedRows()
+        return table.item(selected[0].row(), 0).text() if selected else None
+
+    def select_soil_group(self, group):
+        table = self.soil_groups_table
+        if group is None:
+            table.clearSelection()
+            return True
+        for row in range(table.rowCount()):
+            item = table.item(row, 0)
+            if item.text() == group:
+                table.selectRow(row)
+                table.scrollToItem(item)
+                return True
+        return False
+
     def set_soil_groups_summary(self, rows):
         table = self.soil_groups_table
-        table.setRowCount(len(rows))
-        for row, (group, area, percent) in enumerate(rows):
-            area_text = f'{area:.6f}'.rstrip('0').rstrip('.').replace('.', ',')
-            for column, value in enumerate((group, area_text, _number(percent))):
-                item = QTableWidgetItem(value)
-                item.setTextAlignment(Qt.AlignCenter if column == 0 else Qt.AlignRight | Qt.AlignVCenter)
-                table.setItem(row, column, item)
+        group_selected = self._selected_soil_group()
+        with QSignalBlocker(table):
+            table.clearSelection()
+            table.setRowCount(len(rows))
+            for row, (group, area, percent) in enumerate(rows):
+                for column, value in enumerate((group, _number(area), _number(percent))):
+                    item = QTableWidgetItem(value)
+                    item.setTextAlignment(Qt.AlignCenter if column == 0 else Qt.AlignRight | Qt.AlignVCenter)
+                    table.setItem(row, column, item)
+            self.select_soil_group(group_selected)
+        group = self._selected_soil_group()
+        if group != group_selected:
+            self.soil_group_selected.emit(group)
         table.setVisible(bool(rows))
         self.soil_groups_status_label.setVisible(not rows and bool(self.soil_groups_status_label.text()))
         self._fit_soil_groups_table()
 
     def _fit_soil_groups_table(self):
         table = self.soil_groups_table
-        if not table.rowCount():
-            return
+        header = table.horizontalHeader()
+        metrics = header.fontMetrics()
+        for column in range(table.columnCount()):
+            label_width = metrics.horizontalAdvance(table.horizontalHeaderItem(column).text()) + 10
+            width = max(label_width, table.sizeHintForColumn(column))
+            if table.columnWidth(column) != width:
+                table.setColumnWidth(column, width)
+        width = header.length() + 2 * table.frameWidth()
+        if table.width() != width or table.minimumWidth() != width:
+            table.setFixedWidth(width)
         row_height = table.fontMetrics().height() + 4
         table.verticalHeader().setMinimumSectionSize(row_height)
         table.verticalHeader().setDefaultSectionSize(row_height)
-        table.horizontalHeader()._fit_height()
+        header._fit_height()
 
     @staticmethod
     def _edit_button(parent, signal):
@@ -904,32 +951,24 @@ class BasinHydrologyWidget(QWidget):
     def _fit_soil_groups_controls(self, width):
         layout = self._soil_groups_layout
         actions = self._soil_groups_action_layout
-        result_width = max(self._control_width(self._soil_groups_result), self._soil_groups_preferred_width())
+        self._fit_soil_groups_table()
+        result_width = max(self._control_width(self._soil_groups_result), self.soil_groups_table.width())
         button_widths = [self._control_width(button) for button in
                          (self.soil_groups_clip_button, self.soil_groups_export_button)]
         beside_results = width >= result_width + layout.horizontalSpacing() + max(button_widths)
         buttons_share_row = not beside_results and width >= sum(button_widths) + actions.spacing()
         actions.setDirection(QBoxLayout.LeftToRight if buttons_share_row else QBoxLayout.TopToBottom)
-        self._fit_soil_groups_table()
         if beside_results == self._soil_groups_side_by_side:
             return
         self._soil_groups_side_by_side = beside_results
         layout.removeWidget(self._soil_groups_result)
         layout.removeWidget(self._soil_groups_actions)
         if beside_results:
-            layout.addWidget(self._soil_groups_result, 0, 0)
-            layout.addWidget(self._soil_groups_actions, 0, 1, Qt.AlignTop)
+            layout.addWidget(self._soil_groups_result, 1, 0, Qt.AlignTop)
+            layout.addWidget(self._soil_groups_actions, 1, 1, Qt.AlignTop)
         else:
-            layout.addWidget(self._soil_groups_result, 0, 0, 1, 2)
-            layout.addWidget(self._soil_groups_actions, 1, 0, 1, 2, Qt.AlignRight)
-
-    def _soil_groups_preferred_width(self):
-        table = self.soil_groups_table
-        metrics = table.horizontalHeader().fontMetrics()
-        return sum(
-            max(map(metrics.horizontalAdvance, table.horizontalHeaderItem(column).text().split())) + 12
-            for column in range(table.columnCount())
-        ) + 2 * table.frameWidth()
+            layout.addWidget(self._soil_groups_result, 1, 0, 1, 3, Qt.AlignTop)
+            layout.addWidget(self._soil_groups_actions, 2, 0, 1, 3, Qt.AlignRight)
 
     def _fit_group_heights(self, width=None):
         if width is None:
@@ -1220,7 +1259,7 @@ class BasinHydrologyWidget(QWidget):
         p0 = self._state['p0_result'] if self._state is not None else None
         if p0 is None:
             self.p0_label.setText('P₀ medio en la cuenca: pendiente de cálculo. β no aplicado.')
-            self.p0_statistics_label.setText('Mediana, Máx, Mín y Desv. típ: no calculados.')
+            self.p0_statistics_label.setText('Mediana, Máx, Mín y Desv.: no calculados.')
             self.coverage_label.setText('Cobertura: no calculada.')
             self.p0_label.setToolTip('')
         else:
@@ -1234,7 +1273,7 @@ class BasinHydrologyWidget(QWidget):
                 numbers = {key:f'{value:.2f}'.replace('.', ',') for key,value in statistics.items()}
                 self.p0_statistics_label.setText(
                     f"Mediana: {numbers['median_mm']} mm · Máx: {numbers['max_mm']} mm · Mín: {numbers['min_mm']} mm · "
-                    f"Desv. típ: {numbers['stddev_mm']} mm")
+                    f"Desv.: {numbers['stddev_mm']} mm")
             self.p0_statistics_label.setToolTip('Mediana y desviación típica poblacional ponderadas por el área válida de los píxeles dentro de la cuenca. No se aplica β.')
             self.coverage_label.setText(
                 f"Cobertura ráster: {_number(p0['coverage_fraction']*100)} % · "

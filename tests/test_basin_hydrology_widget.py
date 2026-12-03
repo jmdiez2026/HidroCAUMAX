@@ -19,7 +19,7 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from osgeo import gdal
-from qgis.PyQt.QtCore import Qt
+from qgis.PyQt.QtCore import QPoint, Qt
 from qgis.PyQt.QtGui import QFont, QImage, QPalette
 from qgis.PyQt.QtTest import QSignalSpy, QTest
 from qgis.PyQt.QtWidgets import QLabel, QStyle, QStyleOptionComboBox
@@ -111,6 +111,11 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         self.assertTrue(widget.p0_group.isAncestorOf(widget.soil_groups_export_button))
         self.assertEqual(widget.soil_groups_clip_button.text(), 'Recorte capa HYSOGs')
         self.assertEqual(widget.soil_groups_export_button.text(), 'Exportar HYSOGs')
+        heading, = [label for label in widget.p0_group.findChildren(QLabel)
+                    if label.text().startswith('Grupos hidrológicos')]
+        self.assertTrue(heading.openExternalLinks())
+        self.assertEqual(heading.text(), 'Grupos hidrológicos '
+                         '<a href="https://daac.ornl.gov/cgi-bin/dsviewer.pl?ds_id=1566HSGs">(HYSOGs)</a>')
         self.assertFalse(hasattr(widget, 'soil_group'))
         self.assertFalse(hasattr(widget, 'soil_texture_clip_button'))
         self.assertFalse(widget.soil_groups_clip_button.isEnabled())
@@ -135,8 +140,8 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         button_width = max(widget._control_width(button) for button in
                            (widget.soil_groups_clip_button, widget.soil_groups_export_button))
         narrow = margins + button_width
-        wide = narrow + widget._soil_groups_preferred_width() + controls.horizontalSpacing() + 50
-        for width, expected_cell in ((narrow, (1, 0)), (wide, (0, 1)), (narrow, (1, 0))):
+        wide = narrow + widget.soil_groups_table.width() + controls.horizontalSpacing() + 50
+        for width, expected_cell in ((narrow, (2, 0)), (wide, (1, 1)), (narrow, (2, 0))):
             with self.subTest(width=width):
                 widget.fit_width(width)
                 self.assertEqual(controls.getItemPosition(controls.indexOf(actions))[:2], expected_cell)
@@ -146,11 +151,41 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         self.assertTrue(table.isHidden())
         self.widget.set_soil_groups_status('Calculando grupos hidrológicos…')
         self.assertFalse(self.widget.soil_groups_status_label.isHidden())
-        self.widget.set_soil_groups_summary([('B/D', 0.00075, 75.0), ('Sin datos', 0.00025, 25.0)])
+        self.widget.set_soil_groups_summary([('B/D', 2.116723, 14.854), ('Sin datos', 12.133277, 85.146)])
         self.assertFalse(table.isHidden())
         self.assertTrue(self.widget.soil_groups_status_label.isHidden())
-        self.assertEqual([table.item(0, column).text() for column in range(3)], ['B/D', '0,00075', '75'])
-        self.assertEqual([table.item(1, column).text() for column in range(3)], ['Sin datos', '0,00025', '25'])
+        self.assertEqual([table.horizontalHeaderItem(i).text() for i in range(3)],
+                         ['Grupo', 'Superficie (km²)', 'Superficie (%)'])
+        self.assertEqual([table.item(0, column).text() for column in range(3)], ['B/D', '2,12', '14,85'])
+        self.assertEqual([table.item(1, column).text() for column in range(3)], ['Sin datos', '12,13', '85,15'])
+        button_width = self.widget._control_width(self.widget.soil_groups_clip_button)
+        margins = -self.widget._group_inner_width(self.widget.p0_group, 0)
+        width = max(700, table.width() + button_width + margins + 80)
+        self.widget.resize(width, 500)
+        self.widget.show()
+        self.widget.fit_width(self.widget.width())
+        QTest.qWait(20)
+        p0 = self.widget.p0_group
+        table_position = table.mapTo(p0, QPoint())
+        clip_position = self.widget.soil_groups_clip_button.mapTo(p0, QPoint())
+        export_position = self.widget.soil_groups_export_button.mapTo(p0, QPoint())
+        self.assertEqual(clip_position.y(), table_position.y())
+        self.assertGreaterEqual(clip_position.x(), table_position.x() + table.width())
+        self.assertEqual(clip_position.x(), export_position.x())
+        self.assertGreater(export_position.y(), clip_position.y())
+        self.assertEqual(table.viewport().width(), table.horizontalHeader().length())
+        metrics = table.horizontalHeader().fontMetrics()
+        for column in range(table.columnCount()):
+            expected = max(metrics.horizontalAdvance(table.horizontalHeaderItem(column).text()) + 10,
+                           table.sizeHintForColumn(column))
+            self.assertEqual(table.columnWidth(column), expected)
+        selections = QSignalSpy(self.widget.soil_group_selected)
+        QTest.mouseClick(table.viewport(), Qt.LeftButton,
+                         pos=table.visualItemRect(table.item(0, 1)).center())
+        self.assertEqual([index.row() for index in table.selectionModel().selectedRows()], [0])
+        self.widget.select_soil_group('Sin datos')
+        self.assertEqual([index.row() for index in table.selectionModel().selectedRows()], [1])
+        self.assertEqual(list(selections), [['B/D'], ['Sin datos']])
         analyses = QSignalSpy(self.widget.soil_analysis_changed)
         self.widget.set_analysis(self.analysis)
         self.assertEqual(table.rowCount(), 2)
@@ -158,6 +193,7 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         self.widget.set_analysis(other)
         self.assertTrue(table.isHidden())
         self.assertEqual(table.rowCount(), 0)
+        self.assertEqual(list(selections), [['B/D'], ['Sin datos'], [None]])
         self.assertEqual(self.widget.soil_groups_status_label.text(), 'Pendiente de cálculo.')
         self.widget.set_analysis(None)
         self.assertEqual(list(analyses), [[self.analysis], [other], [None]])
@@ -259,8 +295,10 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         self.assertTrue(self.widget.status_label.isHidden())
         self.assertFalse(hasattr(self.widget, 'p0_button'))
         self.assertFalse(hasattr(self.widget, 'rainfall_button'))
+        self.assertEqual(self.widget.p0_group.title(),
+                         'Umbral de Escorrentía (Po) medio de la cuenca')
         self.assertEqual(self.widget.rainfall_group.title(),
-                         'Precipitación diaria máxima anual media en la cuenca')
+                         'Precipitaciones máximas anuales en la cuenca (CEDEX)')
         cancel_spy = QSignalSpy(self.widget.cancel_requested)
         before = self.widget.snapshot()
         self.widget.set_busy(True, "Calculando cobertura…")
@@ -433,7 +471,7 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         self.assertRegex(coverage, r"25(?:[,.]0+)?\s*%")
         self.assertTrue(self.widget.coverage_label.isHidden())
         self.assertEqual(self.widget.p0_statistics_label.text(),
-            'Mediana: 12,50 mm · Máx: 20,00 mm · Mín: 5,00 mm · Desv. típ: 3,00 mm')
+            'Mediana: 12,50 mm · Máx: 20,00 mm · Mín: 5,00 mm · Desv.: 3,00 mm')
         table = self.widget.rainfall_table
         self.assertEqual(table.rowCount(), 6)
         self.assertEqual([table.item(row, 0).text() for row in range(6)],

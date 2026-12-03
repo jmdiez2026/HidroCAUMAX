@@ -1,3 +1,11 @@
+# HidroCAUMAX 1.0.65 (03/12/2026)
+
+- En IC-5.2 y SNZI, compacta la tabla HYSOGs, redondea las cifras visibles a un máximo de dos decimales y alinea los botones de recorte y exportación con el borde superior de la tabla.
+- Añade el enlace a la ficha oficial de HYSOGs250m y actualiza los títulos de escorrentía y precipitación CEDEX.
+- Vincula la tabla HYSOGs con el mapa dentro de la cuenca activa.
+- Simplifica el recuadro de resolución del método racional, que muestra el MDT, el punto de consulta y el cierre.
+- Actualiza el manual PDF y el visor de ayuda integrado.
+
 # HidroCAUMAX 1.0.64 (03/12/2026)
 
 - Publica la capa HYSOGs250m de España y el resumen por grupo hidrológico en **Umbral de Escorrentía (P₀)** de IC-5.2 y SNZI. La tabla muestra la superficie y el porcentaje de la cuenca e identifica las zonas sin datos.

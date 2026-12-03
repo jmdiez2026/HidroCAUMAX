@@ -1,5 +1,5 @@
 {
-  "revision": "1.0.60",
+  "revision": "1.0.65",
   "titles": [
     "Portada",
     "Índice",
@@ -20,6 +20,7 @@
     "Flujo D8 en el mapa",
     "Flujo D8 en relieve y exportación a vídeo",
     "Recortes de P₀ y Pd-T",
+    "Grupos hidrológicos HYSOGs y textura LUCAS",
     "Rampas y escalas de los recortes",
     "Editar celdas desde el mapa y la tabla",
     "Operaciones, deshacer y guardar",
@@ -31,9 +32,9 @@
     "Actualizar, limpiar y resolver incidencias",
     "Rampas de P₀ y Pd-T"
   ],
-  "pdf_sha256": "3698b094cae563b42f2fde3f4ae9f11674317f81958e6fe1452bde95ea82ed99",
+  "pdf_sha256": "a3122aacb55344eb6d978d81ce3bb6d13d9e43b3bbeeedace048289f0683fc48",
   "sources_sha256": {
-    "scripts/build_manual.py": "1020286f13df73f52ac7d386dfb9b36bf7157f1a95a4c166bd0374fe0953cb65",
+    "scripts/build_manual.py": "2e667f777cd6c84f3bfe4dba2d21930fe491648934600d0a1b3d7e63ebe52818",
     "src/caumax_consulta/po_style.py": "cc5e95c0c5b332b232750393708f2251c4e91561a9c9d49bddffcac35eb33e98"
   }
 }

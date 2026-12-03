@@ -8,13 +8,14 @@ from pathlib import Path
 import tempfile
 
 import numpy as np
-from osgeo import gdal, osr
+from osgeo import gdal, ogr, osr
 
 from .basin_hydrology import (MAX_CANDIDATE_CELLS, _basin, _pixel, _reference,
                               _surface_area, _transformed)
 
 
 _HYSOGS_CODES = (1, 2, 3, 4, 11, 12, 13, 14)
+HYSOGS_NO_DATA = 0
 
 
 class _OutsideSoilCoverage(ValueError):
@@ -34,6 +35,12 @@ class SoilClipSummary:
     coverage_percent: float
     basin_area_m2: float
     valid_area_m2: float
+
+
+@dataclass(frozen=True)
+class SoilMapSelection:
+    code: int
+    geometry_wkb: bytes
 
 
 def _check_cancelled(cancelled):
@@ -78,7 +85,7 @@ def _source_window(dataset, transform, basin, basin_crs, source_crs):
     return (left, top, width, height), to_basin, tolerance
 
 
-def _select_cells(band, window, transform, basin, to_basin, tolerance, summarize, cancelled):
+def _read_soil_values(band, window):
     values = band.ReadAsArray(*window)
     if values is None or values.dtype.kind not in 'iuf':
         raise ValueError('No se pueden leer las clases del ráster de suelo.')
@@ -91,6 +98,11 @@ def _select_cells(band, window, transform, basin, to_basin, tolerance, summarize
         if mask is None or mask.shape != values.shape:
             raise ValueError('No se puede leer la máscara del ráster de suelo.')
         valid &= mask != 0
+    return values, valid, nodata
+
+
+def _select_cells(band, window, transform, basin, to_basin, tolerance, summarize, cancelled):
+    values, valid, nodata = _read_soil_values(band, window)
     if summarize:
         valid &= np.isin(values, _HYSOGS_CODES)
     selected = np.zeros(values.shape, dtype=bool)
@@ -204,6 +216,102 @@ def summarize_hysogs(analysis, source_path, *, cancelled=lambda: False):
                                    to_basin, tolerance, True, cancelled)
     _check_cancelled(cancelled)
     return _summary(areas, basin_area)
+
+
+def _hysogs_at_point(band, transform, point):
+    col, row = (math.floor(index) for index in gdal.ApplyGeoTransform(
+        gdal.InvGeoTransform(transform), *point))
+    if not (0 <= col < band.XSize and 0 <= row < band.YSize):
+        return HYSOGS_NO_DATA
+    values, valid, _ = _read_soil_values(band, (col, row, 1, 1))
+    value = values[0, 0]
+    return int(value) if valid[0, 0] and value in _HYSOGS_CODES else HYSOGS_NO_DATA
+
+
+def _add_polygons(target, geometry):
+    if geometry is None or geometry.IsEmpty():
+        return
+    kind = ogr.GT_Flatten(geometry.GetGeometryType())
+    if kind == ogr.wkbPolygon:
+        target.AddGeometry(geometry)
+    elif kind in (ogr.wkbMultiPolygon, ogr.wkbGeometryCollection):
+        for part in geometry:
+            _add_polygons(target, part)
+
+
+def _vectorize_mask(mask, transform, to_basin, cancelled):
+    polygons = ogr.Geometry(ogr.wkbMultiPolygon)
+    if not mask.any():
+        return polygons
+    height, width = mask.shape
+    raster = gdal.GetDriverByName('MEM').Create('', width, height, 1, gdal.GDT_Byte)
+    raster.SetGeoTransform(transform)
+    band = raster.GetRasterBand(1)
+    if band.WriteArray(mask.astype(np.uint8)) != gdal.CE_None:
+        raise ValueError('No se puede preparar el realce HYSOGs.')
+    vector = ogr.GetDriverByName('Memory').CreateDataSource('')
+    layer = vector.CreateLayer('hysogs', geom_type=ogr.wkbPolygon)
+    error = gdal.Polygonize(band, band, layer, -1,
+                            callback=lambda *_: not cancelled())
+    _check_cancelled(cancelled)
+    if error != gdal.CE_None:
+        raise ValueError('No se pueden vectorizar las zonas HYSOGs.')
+    segment = min(math.hypot(transform[1], transform[4]),
+                  math.hypot(transform[2], transform[5])) / 4
+    for feature in layer:
+        _check_cancelled(cancelled)
+        polygon = feature.GetGeometryRef()
+        if to_basin is not None:
+            polygon.Segmentize(segment)
+            if polygon.Transform(to_basin) != 0:
+                raise ValueError('No se pueden trasladar las zonas HYSOGs al CRS de la cuenca.')
+        _add_polygons(polygons, polygon)
+    if not polygons.IsEmpty() and not polygons.IsValid():
+        polygons = polygons.MakeValid()
+    return polygons
+
+
+def hysogs_map_selection(analysis, source_path, *, code=None, point=None, cancelled=lambda: False):
+    """Resolve a class or basin CRS click and polygonize only its area in the basin."""
+    if (code is None) == (point is None):
+        raise ValueError('Se requiere un grupo HYSOGs o un punto de la cuenca.')
+    if code is not None and code not in (*_HYSOGS_CODES, HYSOGS_NO_DATA):
+        raise ValueError('Grupo HYSOGs no reconocido.')
+    _check_cancelled(cancelled)
+    basin, basin_crs, _ = _basin(analysis)
+    if point is not None:
+        location = ogr.Geometry(ogr.wkbPoint)
+        location.AddPoint_2D(*point)
+        if not basin.Intersects(location):
+            return None
+    dataset, source_crs, transform = _open_source(source_path)
+    try:
+        window, to_basin, _ = _source_window(dataset, transform, basin, basin_crs, source_crs)
+    except _OutsideSoilCoverage:
+        if point is not None or code == HYSOGS_NO_DATA:
+            return SoilMapSelection(HYSOGS_NO_DATA, bytes(basin.ExportToWkb()))
+        return None
+    band = dataset.GetRasterBand(1)
+    if point is not None:
+        to_source = osr.CoordinateTransformation(basin_crs, source_crs) if to_basin is not None else None
+        code = _hysogs_at_point(band, transform, _transformed(point, to_source))
+    values, valid, _ = _read_soil_values(band, window)
+    if code == HYSOGS_NO_DATA:
+        mask = valid & np.isin(values, _HYSOGS_CODES)
+    else:
+        mask = valid & (values == code)
+    left, top, _, _ = window
+    x, y = gdal.ApplyGeoTransform(transform, left, top)
+    projected = _vectorize_mask(mask, (x, *transform[1:3], y, *transform[4:]), to_basin, cancelled)
+    if projected is None:
+        raise ValueError('No se ha podido validar la geometría del realce HYSOGs.')
+    polygons = ogr.Geometry(ogr.wkbMultiPolygon)
+    geometry = basin.Difference(projected) if code == HYSOGS_NO_DATA else basin.Intersection(projected)
+    _check_cancelled(cancelled)
+    _add_polygons(polygons, geometry)
+    if polygons.IsEmpty():
+        return None
+    return SoilMapSelection(code, bytes(polygons.ExportToWkb()))
 
 
 def clip_soil_categories(analysis, source_path, destination, *, summarize=False,

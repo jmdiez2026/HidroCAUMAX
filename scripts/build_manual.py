@@ -18,7 +18,7 @@ import pypdfium2
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'src' / 'caumax_consulta' / 'docs' / 'manual'
 RAMP_SOURCE = ROOT / 'src' / 'caumax_consulta' / 'po_style.py'
-REVISION = '1.0.60'
+REVISION = '1.0.65'
 REVIEW_DATE = '03/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -54,7 +54,7 @@ CHAPTERS = [
  ]),
  ('Primeros pasos en QGIS', [
    ('Analizar una consulta de caudales máximos', 'Carga la cartografía de CAUMAX. Abre <b>Consulta de capas de caudales máximos</b>, elige un período y sitúa el punto mediante sus coordenadas o sobre el mapa. Pulsa <b>Consultar</b> y abre <b>SNZI-Análisis Cuenca</b>. Allí puedes revisar el cierre, delinear y obtener los productos de cuenca.'),
-   ('Analizar una aplicación IC-5.2', 'Abre <b>Método Racional</b>, indica el cierre y el período, revisa las capas de entrada y ejecuta el cálculo nativo. Abre <b>IC-5.2 Análisis Cuenca</b> para estudiar la resolución, la morfología, el relieve, el drenaje, el umbral P₀ y la lluvia Pd-T.'),
+   ('Analizar una aplicación IC-5.2', 'Abre <b>Método Racional</b>, indica el cierre y el período, revisa las capas de entrada y ejecuta el cálculo nativo. Abre <b>IC-5.2 Análisis Cuenca</b> para estudiar la resolución, la morfología, el relieve, el drenaje, el umbral P₀, la precipitación Pd-T y los grupos hidrológicos del suelo.'),
    ('Trabajar con las ventanas y el mapa', 'Arrastra los bordes o las esquinas de los análisis y de los formularios originales de consulta, interpolación de cuantiles, cálculo racional y configuración de capas. En el análisis, los controles se redistribuyen y las dos gráficas de precipitación siguen una al lado de la otra.'),
    ('Entregar o retomar un trabajo', 'Guarda el proyecto de análisis para conservar el estado y los resultados. Exporta las capas, los libros de Excel, el vídeo D8 o el informe que necesites. Usa <b>Abrir proyecto</b> de la barra para recuperar una sesión de CAUMAX desde su archivo.'),
  ]),
@@ -70,7 +70,7 @@ CHAPTERS = [
    ('Ayuda','Desplegar Manual de Usuario y Acerca de HidroCAUMAX. El manual está disponible sin conexión.'),
  ]),
  ('Carpetas y organización de resultados', [
-   ('Raíz de resultados', 'En Windows las exportaciones se organizan bajo <b>C:\\HidroCAUMAX</b>, independientemente del usuario de Windows o del perfil de QGIS. La carpeta del plugin en python/plugins contiene el código y los recursos instalados.'),
+   ('Raíz de resultados', 'En Windows las salidas se organizan normalmente bajo <b>C:\\HidroCAUMAX</b>. El perfil <b>HidroCAUMAX-Suelos</b> guarda sus resultados dentro de su propio perfil para separarlos de los de la instalación habitual. En otros sistemas, la carpeta de resultados es <b>HidroCAUMAX</b> dentro del perfil activo de QGIS.'),
    ('Directorios funcionales', None),
    ('Migración de aplicaciones', 'La carpeta antigua <b>Proyectos</b> pasa a llamarse <b>IC-5.2 Aplicaciones</b>. Los archivos anteriores no deben perderse ni sobrescribirse: ante nombres idénticos con contenido diferente se detiene la migración y se informa del conflicto.'),
    ('Conservación', 'Los resultados exportados permanecen en disco aunque se cierre el diálogo; no se vuelven a introducir automáticamente en el mapa tras reiniciar QGIS. El proyecto QGIS, por sí mismo, no es sustituto del JSON de consulta.'),
@@ -79,12 +79,13 @@ CHAPTERS = [
    ('IC-5.2 Aplicaciones','Aplicaciones de Método Racional completas en .json.'),
    ('PoRecortes','Ráster de umbral P₀ recortado en GeoTIFF.'),
    ('PdRecortes','Ráster Pd-T recortado en GeoTIFF.'),
+   ('SuelosRecortes / ExportacionesSuelos','Copias de trabajo HYSOGs y carpeta propuesta para exportar sus GeoTIFF.'),
    ('ResolucionMejorada','Productos MDT, direcciones D8 y redes de drenaje generados.'),
    ('Capas_Generadas / Informes','Cierres, divisorias y documentos exportados.'),
  ]),
  ('Capas de referencia y cartografía', [
-   ('Activación y leyendas', 'El botón <b>Capas</b> administra el grupo de referencias HidroCAUMAX. Las capas y subgrupos pueden iniciarse apagados y plegados. La imagen de satélite se sitúa fuera del grupo de referencia según el árbol de capas.'),
-   ('Catálogo', 'Incluye estaciones de precipitación AEMET, extensión de zonas inundables y peligrosidad SNCZI, Google Satellite y Terrain, tramos de ríos Pfafstetter, caracterización agroclimática, IGME, Corine Land Cover y el ráster local P₀ España (CLC2000). Cada recurso tiene una fuente, escala, fecha y cobertura propias.'),
+   ('Activación y leyendas', 'El botón <b>Capas</b> administra el grupo de referencias HidroCAUMAX. Las capas y subgrupos pueden iniciarse apagados y plegados. Activa <b>HYSOGs250m · Grupos hidrológicos</b> en el árbol para ver su leyenda. El GeoTIFF de España se incluye en el complemento y puede consultarse sin conexión. La imagen de satélite se sitúa fuera del grupo de referencias.'),
+   ('Catálogo', 'Incluye estaciones de precipitación AEMET, extensión de zonas inundables y peligrosidad SNCZI, Google Satellite y Terrain, tramos de ríos Pfafstetter, caracterización agroclimática, IGME, Corine Land Cover, HYSOGs250m y el ráster local P₀ España (CLC2000). Cada recurso tiene una fuente, escala, fecha y cobertura propias.'),
    ('Comportamiento WMS/XYZ', 'Las capas de servicios remotos solicitan imágenes de la zona y escala visibles cuando están activadas. Si una referencia aparece vacía, comprueba la conexión, cobertura del servicio, escala y visibilidad en el árbol de QGIS.'),
    ('Redes de referencia', 'La <b>red superior a 50 km²</b> se muestra en violeta/rosa intenso. La red de cuencas menores de 50 km² conserva su tratamiento independiente. No deben confundirse sus geometrías al establecer el cierre o al generar capas D8.'),
    ('No destrucción', 'Al retirar las referencias se conservan los archivos originales, los productos exportados y las capas ajenas que el usuario haya añadido por su cuenta.'),
@@ -92,7 +93,7 @@ CHAPTERS = [
  ('Consulta SNCZI de caudales máximos', [
    ('Acceso', 'En CAUMAX selecciona <b>Mapa de caudales máximos → Consulta de capas de caudales máximos</b>. Este diálogo conserva la consulta nativa de CAUMAX, con coordenadas y periodos de retorno.'),
    ('Periodos', 'Los mapas de caudales máximos corresponden a <b>2, 5, 10, 25, 100 y 500 años</b>. En la ventana SNCZI se elige uno de estos mapas nativos. Las opciones de interpolación Q-T son herramientas diferentes y no sustituyen por sí mismas un mapa oficial. Verifica siempre el punto, su sistema de coordenadas y la capa oficial seleccionada.'),
-   ('Análisis de cuenca', 'El acceso <b>SNCZI - Análisis Cuenca</b> integra la delineación, la tabla de morfología con <b>J y J10-85</b>, la hipsometría y el perfil longitudinal interactivo de altitud y pendiente. Permite generar, configurar la rampa, exportar y editar copias de los recortes <b>P₀</b> y <b>Pd-T</b>. Los resultados Qci conservan sus fuentes oficiales.'),
+   ('Análisis de cuenca', 'El acceso <b>SNCZI - Análisis Cuenca</b> integra la delineación, la tabla de morfología con <b>J y J10-85</b>, la hipsometría y el perfil longitudinal interactivo de altitud y pendiente. Permite generar, configurar la rampa, exportar y editar copias de los recortes <b>P₀</b> y <b>Pd-T</b>. También permite consultar, recortar y exportar los grupos del suelo <b>HYSOGs</b>. Los resultados Qci conservan sus fuentes oficiales.'),
    ('Guardado', 'La consulta se guarda como documento JSON completo en <b>C:\\HidroCAUMAX\\ConsultaMapasMaximos</b>. Un nombre histórico típico es <b>Consulta_Mapas_Caudales_Máximos_naturales (Qci-n).json</b>. <b>Abrir Consulta</b>, dentro de esta ventana de cuenca, admite documentos SNCZI; para cambiar de método utiliza el botón de la barra superior.'),
    ('Restauración', 'El botón superior <b>Abrir proyecto</b> debe distinguir las consultas SNCZI leyendo el tipo del documento y devolverlas a su entorno, sin recalcular sobre fuentes distintas ni cargar automáticamente archivos temporales desaparecidos.'),
  ]),
@@ -120,7 +121,7 @@ CHAPTERS = [
    ('Si falta cobertura', 'Si cambia la divisoria o falta alguna hoja, añade cobertura en el lado afectado y repite el cálculo. La cuenca activa sigue disponible si falla el MDT02 o cancelas la selección.'),
  ]),
  ('Ajuste del punto de cierre y cobertura de la cuenca', [
-   ('Punto original y centro de celda', 'El marcador naranja identifica el punto original de consulta. La cruz azul señala el cierre de cálculo en un centro de celda del MDT activo. Con la malla original se usa el centro de la celda que contiene el punto. Revisa las coordenadas, el CRS y el desplazamiento en el resumen de <b>Resolución MDT</b>.'),
+   ('Punto original y centro de celda', 'El marcador naranja identifica el punto original de consulta. La cruz azul señala el cierre de cálculo en un centro de celda del MDT activo. Con la malla original se usa el centro de la celda que contiene el punto. Revisa el tamaño de celda, las coordenadas y el CRS del punto original y del cierre en <b>Resolución MDT</b>. El caudal del Método Racional se consulta en su formulario de cálculo.'),
    ('Ajuste Punto de Cierre', 'Abre <b>Ajuste Punto de Cierre</b> y mueve el candidato con <b>Norte</b>, <b>Sur</b>, <b>Este</b> u <b>Oeste</b>, según <b>Paso (celdas)</b>. También puedes usar el botón con el icono <b>Elegir en el mapa</b>. Revisa el centro propuesto y pulsa <b>Aplicar cierre</b> para recalcular. <b>Cancelar</b> conserva el último resultado aplicado.'),
    ('Ajuste al cauce D8 en IC-5.2 a 25 m', 'En este caso, <b>Ajustar automáticamente al cauce D8</b> y <b>Aceptar expresamente una cuenca diferente de la consulta original</b> están marcadas inicialmente. Con <b>Elegir en el mapa</b> también puedes arrastrar la cruz azul. El ajuste automático propone un centro conectado a un tramo compatible con la cuenca de referencia. Para escoger deliberadamente otra cuenca, desmarca el ajuste automático y conserva la aceptación expresa.'),
    ('Drenaje coherente hacia el cierre', 'La divisoria se obtiene siguiendo aguas arriba las celdas que desembocan en el cierre por D8. Un cierre sobre una ladera o un afluente puede delimitar una cuenca muy pequeña. Revisa el cierre, el curso principal y la divisoria sobre el mapa antes de aceptar. La posición del cauce en un mapa base y el centro de la celda de cálculo pueden diferir.'),
@@ -131,7 +132,7 @@ CHAPTERS = [
    ('Suavizada y Grado', 'Marca <b>Suavizada</b> y ajusta <b>Grado</b> entre 1 y 45. La divisoria azul resulta de un suavizado gaussiano. El grado 15 equivale a la dimensión menor de una celda como escala del filtro. El cierre se conserva. Si la geometría pierde validez, partes o huecos, reduce el grado.'),
    ('Superficie activa', 'Con <b>Suavizada</b> marcada, las estadísticas se recalculan sobre ese contorno. Las celdas del borde se ponderan por la superficie que queda dentro de la divisoria y se mantienen las cotas y direcciones originales. Desmarca la casilla para recuperar el análisis de la divisoria de celdas. Espera al final del cálculo antes de exportar.'),
    ('Morfología de la Cuenca', 'La tabla de ambos diálogos reúne 21 parámetros. Incluye área, perímetro, número de celdas y resolución; elongación, compacidad de Gravelius, circularidad y rugosidad de Melton; pendiente D8 de cuenca, pendientes J y J10-85, índice hipsométrico y TRI de Riley; desnivel, altitudes máxima, mínima y mediana; longitudes L y L10-85, y sus dos tiempos de concentración. La columna <b>Interpretación</b> acompaña los valores. La mediana es el percentil 50.'),
-   ('Guardar Cierre y Guardar Divisoria', '<b>Guardar Cierre</b> guarda como SHP la posición de la cruz azul. <b>Guardar Divisoria</b> permite guardar los polígonos como SHP o GPKG. Conserva juntos los archivos auxiliares de un Shapefile. En <b>Informe (PDF)</b> se documentan la resolución, el cierre y los resultados de la superficie activa.'),
+   ('Guardar Cierre y Guardar Divisoria', 'A la derecha del resumen de <b>Suavizado divisoria</b>, <b>Guardar Cierre</b> guarda la cruz azul como SHP. Debajo, <b>Guardar Divisoria</b> exporta los polígonos a SHP o GPKG. Conserva juntos los archivos auxiliares del SHP. <b>Informe (PDF)</b> documenta la resolución, el cierre y los resultados de la superficie activa.'),
    ('Retirar los dibujos del mapa', '<b>Borrar Delineado</b> retira los delineados generados de la sesión y conserva los cálculos disponibles en el diálogo. <b>Nueva selección</b> inicia una consulta sobre otro punto. Guarda o exporta los resultados que necesites antes de iniciar la nueva consulta.'),
  ]),
  ('Hipsometría y curvas de nivel', [
@@ -155,8 +156,8 @@ CHAPTERS = [
    ('Recalcular en CAUMAX', 'En el Método Racional, abre <b>Configurar capas de cálculo</b> y selecciona el par MDT/D8 exportado de 25 o 5 m. Las capas deben compartir CRS, resolución y malla. Sus extensiones han de cubrir las celdas de la cuenca. Pulsa <b>Calcular variables intermedias</b> y después <b>Calcular</b>. Los 2 m de este manual se refieren al análisis de cuenca de HidroCAUMAX.'),
  ]),
  ('Flujo D8 en el mapa', [
-   ('Iniciar la animación', 'Con una cuenca calculada, pulsa el botón violeta <b>Flujo D8</b> en <b>Resolución MDT</b>. Los aportes se visualizan desde el comienzo y recorren las direcciones D8 ya calculadas hasta el cierre. La animación es didáctica: la velocidad de reproducción y los colores representan el avance visual y aportes relativos, respectivamente.'),
-   ('Reproducir y recorrer fotogramas', 'La reproducción empieza al abrir el diálogo. <b>Pausar</b> se muestra en rojo mientras avanza. Usa <b>Ir al inicio</b>, <b>Retroceder un fotograma</b>, <b>Avanzar un fotograma</b> e <b>Ir al final</b> para revisar posiciones. Mantén pulsado un botón de fotograma para avanzar o retroceder repetidamente. El deslizador de <b>Velocidad</b> admite de 0,01× a 4× y abre a 0,13×.'),
+   ('Iniciar la animación', 'Con una cuenca calculada, pulsa el botón violeta <b>Flujo D8</b> en <b>Resolución MDT</b>. El diálogo se abre en pausa, en el primer fotograma. Ajusta el encuadre y pulsa <b>Reproducir</b> para seguir los aportes por las direcciones D8 hasta el cierre. La animación es didáctica: la velocidad de reproducción y los colores representan el avance visual y aportes relativos, respectivamente.'),
+   ('Reproducir y recorrer fotogramas', '<b>Reproducir</b> pone en marcha la animación desde la posición seleccionada. <b>Pausar</b> se muestra en rojo mientras avanza. Usa <b>Ir al inicio</b>, <b>Retroceder un fotograma</b>, <b>Avanzar un fotograma</b> e <b>Ir al final</b> para revisar posiciones. Mantén pulsado un botón de fotograma para avanzar o retroceder repetidamente. El deslizador de <b>Velocidad</b> admite de 0,01× a 4× y abre a 0,13×.'),
    ('Seguir la flecha amarilla', 'La flecha amarilla de tamaño doble señala la ruta de mayor longitud horizontal por los enlaces D8, incluidos los diagonales, desde una celda de aporte hasta el cierre. Cuando existe una cota hipsométrica seleccionada, se destaca la ruta más larga entre los orígenes que cumplen el filtro. La marca permite seguir ese recorrido también en relieve y en el vídeo.'),
    ('Ajustes de animación', 'El panel abre desplegado, en vista 2D y con la rampa <b>Azul</b>. El formato inicial es <b>Flechas</b>, con longitud del 130 %, densidad, grosor y opacidad del 100 %, ralentización inicial de 1,8× y <b>Contorno de contraste</b> marcado. Puedes elegir <b>Rastros</b> o <b>Puntos</b>, y cambiar a la rampa <b>Violeta</b> o <b>Viridis</b>.'),
    ('Densidad, aportes y encuadre', '<b>Ajustes automáticos</b> adapta los símbolos a la escala y a la cuenca. <b>Intensificar el color por concentración</b> colorea el aporte acumulado que ha llegado desde aguas arriba. <b>Restablecer</b> recupera los ajustes iniciales. Usa <b>−</b>, <b>+</b> o <b>Encuadrar</b> para ajustar la vista.'),
@@ -169,11 +170,20 @@ CHAPTERS = [
    ('Interpretar la animación en clase', 'Empieza en el primer fotograma para observar los aportes repartidos por la cuenca, sigue su confluencia y localiza el cierre. Compara el conjunto de la cuenca con los aportes seleccionados desde una cota hipsométrica. Las posiciones y direcciones proceden de D8. El ritmo de reproducción es una ayuda visual para seguir los recorridos.'),
  ]),
  ('Recortes de P₀ y Pd-T', [
-   ('Dónde empezar', 'En <b>IC-5.2 Análisis Cuenca</b> y <b>SNZI-Análisis Cuenca</b>, delinea la cuenca y comprueba el cierre y el MDT activo. Debajo de los gráficos de relieve están <b>Umbral de Escorrentía (Po)</b> y <b>Precipitación diaria máxima anual media en la cuenca</b>.'),
+   ('Dónde empezar', 'En <b>IC-5.2 Análisis Cuenca</b> y <b>SNZI-Análisis Cuenca</b>, delinea la cuenca y comprueba el cierre y el MDT activo. Debajo de los gráficos de relieve están <b>Umbral de Escorrentía (Po) medio de la cuenca</b> y <b>Precipitaciones máximas anuales en la cuenca (CEDEX)</b>.'),
    ('Umbral de escorrentía P₀', 'Pulsa <b>Recorte capa Po</b>. QGIS carga la copia de trabajo en la malla del ráster de origen y el cuadro muestra los estadísticos en milímetros. Un P₀ bajo indica que hace falta menos precipitación para iniciar la escorrentía. La media se muestra antes de aplicar el coeficiente β.'),
    ('Precipitación Pd-T', 'Elige el período en el selector situado junto a <b>Recorte capa Pd-T</b> y pulsa el botón. El selector ofrece las capas CEDEX de 2, 5, 10, 25, 100 y 500 años. El período del recorte puede elegirse independientemente del valor usado para <b>Consultar Pd(T)</b>.'),
    ('Capas en QGIS', 'QGIS muestra el último recorte de cada tipo fuera de <b>CAUMAX_CAPAS</b>. Puedes tener a la vez un recorte P₀ y otro Pd-T. El recorte guarda una copia de trabajo y conserva intacto el ráster oficial.'),
+   ('Volver a los valores del original', 'Pulsa otra vez <b>Recorte capa Po</b> o <b>Recorte capa Pd-T</b> para crear un recorte desde el ráster de referencia y recuperar sus estadísticos. QGIS sustituye la capa anterior cuando el nuevo recorte está listo. El complemento conserva los archivos exportados y los que usa una consulta o un proyecto guardado.'),
    ('Franja y estadísticos', 'Con el MDT de <b>500 × 500 m</b>, el recorte incluye 1.000 m de franja alrededor de la divisoria, con <b>Buffer</b> desmarcada al empezar. En un MDT mejorado, por ejemplo 25 × 25, 5 × 5 o 2 × 2 m, incluye 500 m y comienza marcada. Desmarca la casilla para ver las celdas del recorte estricto. La casilla controla la visualización y los estadísticos se calculan con los datos válidos dentro de la divisoria.'),
+ ]),
+ ('Grupos hidrológicos HYSOGs y textura LUCAS', [
+   ('Ver el mapa de grupos', 'Pulsa <b>Capas</b> en la barra y activa <b>HYSOGs250m · Grupos hidrológicos</b> en el árbol de QGIS. La cobertura incluida comprende la Península, Illes Balears, Canarias, Ceuta y Melilla. Puedes combinar su transparencia con <b>Corine Land Cover</b> para examinar los grupos bajo distintos usos del suelo.'),
+   ('Interpretar las clases', 'HYSOGs250m clasifica el potencial relativo de escorrentía a escala regional. El grupo A tiene el menor potencial y el D el mayor. Una clase doble, por ejemplo <b>B/D</b>, indica B en condiciones drenadas y D en condiciones sin drenar. Consulta la <link href="https://daac.ornl.gov/cgi-bin/dsviewer.pl?ds_id=1566HSGs" color="#006F9B"><u>ficha oficial de ORNL DAAC</u></link> en inglés pulsando <b>(HYSOGs)</b> en el cuadro de análisis.'),
+   ('Consultar una cuenca', 'Una vez calculada la divisoria en <b>IC-5.2 Análisis Cuenca</b> o <b>SNZI-Análisis Cuenca</b>, abre <b>Umbral de Escorrentía (Po) medio de la cuenca</b> y localiza <b>Grupos hidrológicos (HYSOGs)</b>. La tabla se rellena automáticamente. <b>Superficie (km²)</b> indica el área del grupo dentro de la divisoria y <b>Superficie (%)</b> su porcentaje de toda la cuenca. La pantalla redondea a un máximo de dos decimales. La fila <b>Sin datos</b> indica superficie sin cobertura válida.'),
+   ('Vincular la tabla y el mapa', 'Selecciona la fila de un grupo para resaltar sus zonas dentro de la cuenca en QGIS. Con la herramienta <b>Desplazar mapa</b> (mano), haz clic dentro de la divisoria para seleccionar la fila que corresponde a ese punto. El realce funciona antes de generar el recorte y desaparece al cambiar de cuenca o cerrar el análisis.'),
+   ('Recortar y guardar', 'Pulsa <b>Recorte capa HYSOGs</b> para añadir al mapa el recorte de la cuenca con los colores de sus clases. El recorte conserva la malla de HYSOGs y se carga fuera de <b>CAUMAX_CAPAS</b>. Pulsa <b>Exportar HYSOGs</b> para guardar un GeoTIFF que conserva sus clases y paleta.'),
+   ('Cargar GeoTIFF de referencia', 'En <b>Complementos → HidroCAUMAX</b>, usa <b>Cargar HYSOGs250m original…</b> si ya descargaste el GeoTIFF de ORNL DAAC. <b>Cargar textura LUCAS…</b> permite añadir el GeoTIFF de clases de textura USDA superficial, de 0 a 20 cm y 500 m, obtenido del <link href="https://esdac.jrc.ec.europa.eu/content/topsoil-physical-properties-europe-based-lucas-topsoil-data" color="#006F9B"><u>Centro Europeo de Datos de Suelos</u></link>.'),
  ]),
  ('Rampas y escalas de los recortes', [
    ('P₀ · arena a olivar', 'La rampa inicial de P₀ es <b>Terreno natural · arena → olivar</b>. La arena corresponde a valores bajos y el olivar a valores altos. La opacidad inicial es del 84 %.'),
@@ -338,7 +348,7 @@ story = [
     Spacer(1, 8),
     para(f'Revisión {REVISION} · {REVIEW_DATE}', 'h2'),
     para('Consulta de caudales máximos SNCZI y Método Racional IC-5.2 en QGIS.'),
-    para('Delineación y análisis de cuencas, MDT de 500 a 2 m, recortes y edición de P₀ y Pd-T, animación de Flujo D8, informes y exportaciones.'),
+    para('Delineación de cuencas, MDT de 500 a 2 m, recortes y edición de P₀ y Pd-T, grupos hidrológicos HYSOGs, animación de Flujo D8 e informes.'),
     Spacer(1, 26),
     para('JM Diez-Hernández', 'h2'),
     Spacer(1, 22),
