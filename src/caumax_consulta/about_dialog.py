@@ -44,15 +44,15 @@ def _external_link(title, url):
 
 
 class AboutDialog(QDialog):
-    """Display metadata from the same file that supplies QGIS Complementos."""
+    """Show the public name, capabilities and contact in a compact dialog."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle('Acerca de HidroCAUMAX')
         self.setObjectName('HidroCAUMAXAbout')
-        self.resize(540, 225)
 
         metadata = _plugin_metadata()
+        plugin_dir = Path(__file__).parent
         layout = QVBoxLayout(self)
         layout.setContentsMargins(9, 8, 9, 8)
         layout.setSpacing(5)
@@ -68,12 +68,16 @@ class AboutDialog(QDialog):
         scroll.setWidget(content)
 
         header = QHBoxLayout()
+        logo_height = 58
         if metadata.get('icon'):
-            path = Path(__file__).parent / metadata['icon']
+            path = plugin_dir / metadata['icon']
             logo = QPixmap(str(path))
             if not logo.isNull():
+                logo = logo.scaled(58, 58, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                logo_height = logo.height()
                 icon = QLabel(content)
-                icon.setPixmap(logo.scaled(58, 58, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+                icon.setAccessibleName('HidroCAUMAX')
+                icon.setPixmap(logo)
                 header.addWidget(icon)
                 self.setWindowIcon(QIcon(str(path)))
         self.name_label = _plain_label(metadata.get('name', 'HidroCAUMAX'))
@@ -84,12 +88,16 @@ class AboutDialog(QDialog):
         header.addWidget(self.name_label, 1)
         body.addLayout(header)
 
-        if metadata.get('description'):
-            self.description_label = _plain_label(metadata['description'])
-            font = self.description_label.font()
-            font.setBold(True)
-            self.description_label.setFont(font)
-            body.addWidget(self.description_label)
+        description = (
+            'Herramientas complementarias para el plugin oficial CAUMAX v3.0 espaciales y temporales.\n'
+            'Consulta de Mapas de Caudales Máximos en régimen Natural del SNCZI (Qci-n).\n'
+            'Aplicación del Método Racional Modificado IC-5.2 (Qp-T).'
+        )
+        self.description_label = _plain_label(description)
+        font = self.description_label.font()
+        font.setBold(True)
+        self.description_label.setFont(font)
+        body.addWidget(self.description_label)
 
         details = QFormLayout()
         details.setRowWrapPolicy(QFormLayout.WrapLongRows)
@@ -109,8 +117,25 @@ class AboutDialog(QDialog):
         body.addStretch()
 
         footer = QHBoxLayout()
+        for filename, name in (('acerca_gea.png', 'GEA'), ('acerca_uva.png', 'Universidad de Valladolid')):
+            logo = QPixmap(str(plugin_dir / 'assets' / filename))
+            if not logo.isNull():
+                mark = QLabel(self)
+                mark.setAccessibleName(name)
+                mark.setPixmap(logo.scaledToHeight(logo_height, Qt.SmoothTransformation))
+                footer.addWidget(mark, 0, Qt.AlignBottom)
         footer.addStretch()
         close = QPushButton('Cerrar', self)
         close.clicked.connect(self.close)
-        footer.addWidget(close)
+        footer.addWidget(close, 0, Qt.AlignBottom)
         layout.addLayout(footer)
+
+        metrics = self.description_label.fontMetrics()
+        text_width = max(metrics.horizontalAdvance(line) for line in description.splitlines())
+        margins = (layout.contentsMargins(), body.contentsMargins())
+        width = max(540, text_width + sum(m.left() + m.right() for m in margins) + 4)
+        screen = self.screen()
+        if screen is not None:
+            width = min(width, screen.availableGeometry().width() - 24)
+        logo_space = footer.sizeHint().height() - close.sizeHint().height()
+        self.resize(width, 225 + logo_space)

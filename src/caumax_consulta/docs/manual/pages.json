@@ -1,5 +1,5 @@
 {
-  "revision": "1.0.65",
+  "revision": "1.0.68",
   "titles": [
     "Portada",
     "Índice",
@@ -32,9 +32,9 @@
     "Actualizar, limpiar y resolver incidencias",
     "Rampas de P₀ y Pd-T"
   ],
-  "pdf_sha256": "a3122aacb55344eb6d978d81ce3bb6d13d9e43b3bbeeedace048289f0683fc48",
+  "pdf_sha256": "4e3f9a12bf20b967c341feac36b1484d9b2fff72cdb921bbeabe54c9e602683a",
   "sources_sha256": {
-    "scripts/build_manual.py": "2e667f777cd6c84f3bfe4dba2d21930fe491648934600d0a1b3d7e63ebe52818",
+    "scripts/build_manual.py": "a52e7c67c61ad9fc80433ecda5c78838784e7cb85d14cf3d615ac652513cd118",
     "src/caumax_consulta/po_style.py": "cc5e95c0c5b332b232750393708f2251c4e91561a9c9d49bddffcac35eb33e98"
   }
 }

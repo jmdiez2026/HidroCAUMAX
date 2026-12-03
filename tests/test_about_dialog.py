@@ -22,12 +22,18 @@ class AboutDialogTests(unittest.TestCase):
         parser.read(Path(about_dialog.__file__).with_name('metadata.txt'), encoding='utf-8-sig')
         metadata = parser['general']
         self.assertEqual(self.dialog.name_label.text(), metadata['name'])
-        self.assertEqual(self.dialog.description_label.text(), metadata['description'])
         self.assertIn(metadata['author'], self.dialog.author_label.text())
         self.assertIn('mailto:' + metadata['email'], self.dialog.author_label.text())
         self.assertIn(metadata['category'],
                       [label.text() for label in self.dialog.findChildren(QLabel)])
         self.assertFalse(self.dialog.windowIcon().isNull())
+
+    def test_description_uses_the_three_requested_lines(self):
+        self.assertEqual(self.dialog.description_label.text().splitlines(), [
+            'Herramientas complementarias para el plugin oficial CAUMAX v3.0 espaciales y temporales.',
+            'Consulta de Mapas de Caudales Máximos en régimen Natural del SNCZI (Qci-n).',
+            'Aplicación del Método Racional Modificado IC-5.2 (Qp-T).',
+        ])
 
     def test_only_the_public_name_and_requested_details_are_displayed(self):
         labels = [label.text() for label in self.dialog.findChildren(QLabel) if label.text()]
@@ -38,10 +44,22 @@ class AboutDialogTests(unittest.TestCase):
             self.assertFalse(any(hidden in text for text in labels))
         self.assertTrue(self.dialog.author_label.openExternalLinks())
 
+    def test_affiliation_logos_match_the_header_logo_height(self):
+        self.dialog.show()
+        self.app.processEvents()
+        logos = {label.accessibleName(): label for label in self.dialog.findChildren(QLabel)
+                 if label.accessibleName()}
+        gea = logos['GEA']
+        uva = logos['Universidad de Valladolid']
+        self.assertEqual(gea.pixmap().height(), logos['HidroCAUMAX'].pixmap().height())
+        self.assertEqual(uva.pixmap().height(), gea.pixmap().height())
+        self.assertLess(gea.geometry().right(), uva.geometry().left())
+        self.assertEqual(gea.geometry().bottom(), uva.geometry().bottom())
+
     def test_compact_dialog_has_a_scroll_area_and_visible_close_button(self):
         self.dialog.show()
         self.app.processEvents()
-        self.assertLess(self.dialog.width(), 650)
+        self.assertLessEqual(self.dialog.width(), self.dialog.screen().availableGeometry().width())
         self.assertLess(self.dialog.height(), 300)
         self.assertTrue(self.dialog.findChild(QScrollArea).isVisible())
         close, = self.dialog.findChildren(QPushButton)

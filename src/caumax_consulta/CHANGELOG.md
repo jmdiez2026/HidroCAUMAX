@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.68 (03/12/2026)
+
+- Presenta en tres líneas la descripción de **Acerca de HidroCAUMAX** y añade los logotipos de GEA y de la UVa.
+- Actualiza el Manual de Usuario y su visor de Ayuda para documentar las herramientas y opciones de esta revisión.
+
 # HidroCAUMAX 1.0.67 (03/12/2026)
 
 - Centra los valores de superficie y porcentaje en la tabla de grupos hidrológicos HYSOGs de IC-5.2 y SNZI.
