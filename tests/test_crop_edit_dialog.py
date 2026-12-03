@@ -1103,14 +1103,14 @@ class CropEditDialogTests(unittest.TestCase):
         dataset = gdal.Open(str(vrt), gdal.GA_ReadOnly)
         np.testing.assert_array_equal(dataset.ReadAsArray(), previous)
 
-    def test_recrop_retires_gdal_vrt_cache_rewrites_and_preserves_geometry_changes(self):
+    def test_recrop_ignores_empty_vrt_units_and_preserves_units_and_geometry_changes(self):
         from xml.etree import ElementTree as ET
         from caumax_consulta import generated_cleanup
 
         self.crop('po')
         compare = generated_cleanup._matches_reviewed_file
-        for geometry_changed in (False, True):
-            with self.subTest(geometry_changed=geometry_changed):
+        for change in ('empty_unit', 'unit', 'geometry'):
+            with self.subTest(change=change):
                 old_tiff = self.dialog._po_clip_path
                 old_layer = self.dialog._active_clip_layer('po')
                 old_layer_id = old_layer.id()
@@ -1122,15 +1122,19 @@ class CropEditDialogTests(unittest.TestCase):
                     if path == old_view.resolve() and not rewritten:
                         tree = ET.fromstring(path.read_bytes())
                         band = tree.find('./VRTRasterBand[@band="1"]')
-                        source = next(element for element in band
-                                      if element.tag in ('SimpleSource', 'ComplexSource'))
-                        properties = source.find('SourceProperties')
-                        if properties is None:
-                            ET.SubElement(source, 'SourceProperties', RasterXSize=tree.get('rasterXSize'),
-                                          RasterYSize=tree.get('rasterYSize'))
+                        unit = band.find('UnitType')
+                        if change == 'unit':
+                            if unit is None:
+                                unit = ET.SubElement(band, 'UnitType')
+                            unit.text = 'cm'
+                        elif unit is None:
+                            band.insert(1, ET.Element('UnitType'))
                         else:
-                            source.remove(properties)
-                        if geometry_changed:
+                            self.assertFalse(unit.text)
+                            band.remove(unit)
+                        if change == 'geometry':
+                            source = next(element for element in band
+                                          if element.tag in ('SimpleSource', 'ComplexSource'))
                             window = source.find('DstRect')
                             window.set('xOff', str(float(window.get('xOff')) + 1))
                         path.write_bytes(ET.tostring(tree, encoding='utf-8'))
@@ -1143,8 +1147,8 @@ class CropEditDialogTests(unittest.TestCase):
                 self.assertEqual(rewritten, [old_view.resolve()])
                 self.assertIsNone(self.project.mapLayer(old_layer_id))
                 self.assertNotEqual(self.dialog._po_clip_path, old_tiff)
-                self.assertEqual(old_view.exists(), geometry_changed)
-                self.assertEqual(old_tiff.exists(), geometry_changed)
+                self.assertEqual(old_view.exists(), change != 'empty_unit')
+                self.assertEqual(old_tiff.exists(), change != 'empty_unit')
         self.assert_originals()
 
     def test_recrop_task_rejection_keeps_the_edited_raster_and_allows_retry(self):

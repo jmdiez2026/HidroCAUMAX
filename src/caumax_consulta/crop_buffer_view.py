@@ -28,6 +28,10 @@ def buffer_view_identity(path):
     for band in bands:
         for histogram in band.findall('Histograms'):
             band.remove(histogram)
+        # GDAL may omit an empty unit when it saves cached statistics.
+        for unit in band.findall('UnitType'):
+            if not unit.text:
+                band.remove(unit)
         for metadata in band.findall('Metadata'):
             if metadata.get('domain'):
                 continue
@@ -36,11 +40,11 @@ def buffer_view_identity(path):
                     metadata.remove(entry)
             if not len(metadata):
                 band.remove(metadata)
-        # GDAL can rewrite derived source properties in either band on close.
-        # Source filenames, bands, windows and other settings remain checked.
-        for source in band.findall('SimpleSource') + band.findall('ComplexSource'):
-            for properties in source.findall('SourceProperties'):
-                source.remove(properties)
+    # The alpha source's optional properties are derived from its GeoTIFF.
+    # Source filenames, bands, windows and other VRT settings remain checked.
+    for source in bands[1].findall('SimpleSource') + bands[1].findall('ComplexSource'):
+        for properties in source.findall('SourceProperties'):
+            source.remove(properties)
     for element in root.iter():
         if element.text and not element.text.strip():
             element.text = None
@@ -118,7 +122,9 @@ def build_buffer_view(path, geometry_wkb, basin_crs_wkt):
             data.SetScale(band.GetScale())
         if band.GetOffset() is not None:
             data.SetOffset(band.GetOffset())
-        data.SetUnitType(band.GetUnitType())
+        unit = band.GetUnitType()
+        if unit:
+            data.SetUnitType(unit)
         view.GetRasterBand(2).SetColorInterpretation(gdal.GCI_AlphaBand)
         view.FlushCache()
         return view_path, mask_path
