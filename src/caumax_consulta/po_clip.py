@@ -355,9 +355,18 @@ def retire_crop_files(files, project):
             if layer.providerType() == 'gdal' and source and _vrt_uses_crop(Path(source), files):
                 return
         registry = _registry(project)
-        if any(registry.get(name) != stamp or not _matches_reviewed_file(Path(name), stamp, identity)
-               for name, (stamp, identity) in files.items() if Path(name).exists()):
-            return
+        for name, (stamp, identity) in files.items():
+            path = Path(name)
+            if path.exists() and (registry.get(name) != stamp or
+                                  not _matches_reviewed_file(path, stamp, identity)):
+                from .crop_buffer_view import buffer_view_identity
+                from .generated_cleanup import _stamp
+                print('RECROP FILE CHANGED', path.suffix, path.name[-12:], registry.get(name) == stamp,
+                      stamp, _stamp(path), identity, buffer_view_identity(path) if identity else None,
+                      flush=True)
+                if path.suffix == '.vrt' or path.name.endswith('.aux.xml'):
+                    print(path.read_text(encoding='utf-8'), flush=True)
+                return
         # Release the view before removing the TIFFs it depends on.
         for name in sorted(files, key=lambda item: Path(item).suffix != '.vrt'):
             try:
