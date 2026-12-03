@@ -110,6 +110,28 @@ class AutomaticUpdateTests(unittest.TestCase):
         self.assertIn('Termina o cancela',bar.currentItem().text())
         window.deleteLater()
 
+    def test_install_checks_exact_package_version_and_shows_generic_success(self):
+        from qgis import utils
+
+        window = QMainWindow()
+        self.addCleanup(window.deleteLater)
+        bar = QgsMessageBar(window)
+        updater = module.AutomaticUpdater(SimpleNamespace(mainWindow=lambda: window, messageBar=lambda: bar))
+        task = SimpleNamespace(folder=self.root, files=(), info=self.info)
+        metadata = Mock(return_value=self.info['version'])
+        with (
+            patch.object(module, 'FileTransaction') as transaction,
+            patch.object(module, 'work_pending', return_value=False),
+            patch.object(module, '_load_without_modal_error', return_value=True),
+            patch('caumax_consulta.improved_storage.preserve_exports'),
+            patch.multiple(utils, isPluginLoaded=Mock(return_value=True), unloadPlugin=Mock(return_value=True),
+                           updateAvailablePlugins=Mock(), pluginMetadata=metadata),
+        ):
+            updater._install(task)
+        transaction.return_value.apply.assert_called_once_with()
+        metadata.assert_called_once_with(module.PLUGIN_ID, 'version')
+        self.assertEqual(bar.currentItem().text(), 'Actualización de HidroCAUMAX completada.')
+
     def test_family_display_name_is_accepted_by_feed(self):
         xml=('''<plugins><pyqgis_plugin name="HidroCAUMAX v.1.0" version="1.0.11">
         <file_name>caumax_consulta.zip</file_name><experimental>False</experimental>

@@ -1,4 +1,4 @@
-"""Show the installed plugin metadata and the verified stable release."""
+"""Show the public identity and contact information of HidroCAUMAX."""
 
 import configparser
 from html import escape
@@ -50,18 +50,20 @@ class AboutDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle('Acerca de HidroCAUMAX')
         self.setObjectName('HidroCAUMAXAbout')
-        self.resize(650, 580)
+        self.resize(540, 225)
 
         metadata = _plugin_metadata()
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(9, 8, 9, 8)
+        layout.setSpacing(5)
         scroll = QScrollArea(self)
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         content = QWidget(scroll)
         body = QVBoxLayout(content)
-        body.setContentsMargins(2, 2, 10, 4)
-        body.setSpacing(12)
+        body.setContentsMargins(2, 2, 5, 2)
+        body.setSpacing(8)
         layout.addWidget(scroll, 1)
         scroll.setWidget(content)
 
@@ -92,10 +94,6 @@ class AboutDialog(QDialog):
         details = QFormLayout()
         details.setRowWrapPolicy(QFormLayout.WrapLongRows)
         details.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
-        self.installed_version_label = _plain_label(metadata.get('version') or 'Sin identificar')
-        self.release_version_label = _plain_label('')
-        details.addRow('Versión instalada', self.installed_version_label)
-        details.addRow('Versión estable en GitHub', self.release_version_label)
         author = metadata.get('author', '')
         email = metadata.get('email', '').strip()
         if author or email:
@@ -107,23 +105,7 @@ class AboutDialog(QDialog):
             details.addRow('Autor', self.author_label)
         if metadata.get('category'):
             details.addRow('Categoría', _plain_label(metadata['category']))
-        tags = [tag.strip() for tag in metadata.get('tags', '').split(',') if tag.strip()]
-        if tags:
-            details.addRow('Etiquetas', _plain_label(', '.join(tags)))
         body.addLayout(details)
-
-        if metadata.get('about'):
-            self.about_label = _plain_label(metadata['about'])
-            body.addWidget(self.about_label)
-
-        references = []
-        for key, title in (('homepage', 'Página web'), ('tracker', 'Seguimiento de errores'),
-                           ('repository', 'Repositorio de código')):
-            url = QUrl(metadata.get(key, ''))
-            if url.isValid() and url.host() and url.scheme() in ('https', 'http'):
-                references.append(title)
-        if references:
-            body.addWidget(_plain_label(' · '.join(references)))
         body.addStretch()
 
         footer = QHBoxLayout()
@@ -132,16 +114,3 @@ class AboutDialog(QDialog):
         close.clicked.connect(self.close)
         footer.addWidget(close)
         layout.addLayout(footer)
-        self.set_release_version()
-
-    def set_release_version(self, version=None, *, status='pending'):
-        """Accept only the results supplied by the release checker."""
-        if status == 'available' and version:
-            text = version
-        elif status == 'cached' and version:
-            text = f'{version} (última comprobada)'
-        elif status == 'pending':
-            text = 'Consultando…'
-        else:
-            text = 'Sin confirmar'
-        self.release_version_label.setText(text)

@@ -1,57 +1,17 @@
-"""Exercise the shared Help menu and the independent About version lookup."""
+"""Exercise the shared Help menu and its dialog lifecycle."""
 
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, call, patch
 
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import QEvent, QObject, QTimer, Qt, pyqtSignal
+from qgis.PyQt.QtCore import QEvent, QTimer, Qt
 from qgis.PyQt.QtTest import QSignalSpy, QTest
-from qgis.PyQt.QtWidgets import QDialog, QMainWindow, QToolButton
+from qgis.PyQt.QtWidgets import QMainWindow, QToolButton
 from qgis.core import QgsApplication
 
 from caumax_consulta import native_plugin as native
-
-
-class _AboutDialog(QDialog):
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.release_states = []
-
-    def set_release_version(self, version=None, *, status='pending'):
-        self.release_states.append((version, status))
-
-
-class _Checker(QObject):
-    completed = pyqtSignal(str, str)
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.published_version = None
-        self.busy = False
-        self.disposed = False
-        self.requests = 0
-
-    def check(self):
-        if self.disposed or self.busy:
-            return False
-        self.busy = True
-        self.requests += 1
-        return True
-
-    def resolve(self, status, version=None):
-        if version is not None:
-            self.published_version = version
-        self.busy = False
-        self.completed.emit(status, '')
-
-    def cancel(self):
-        if self.busy:
-            self.resolve('cancelled')
-
-    def dispose(self):
-        self.disposed = True
-        self.cancel()
+from caumax_consulta.about_dialog import AboutDialog
 
 
 class NativeHelpMenuTests(unittest.TestCase):
@@ -132,46 +92,25 @@ class NativeHelpMenuTests(unittest.TestCase):
         self.assertIsNone(self.plugin._about)
         self.plugin._updates.check.assert_not_called()
 
-    def test_about_refreshes_the_remote_version_without_running_the_updater(self):
-        with patch.object(native, 'UpdateChecker', _Checker), \
-                patch('caumax_consulta.about_dialog.AboutDialog', _AboutDialog):
-            about = self._menu().actions()[1]
-            about.trigger()
-            dialog = self.plugin._about
-            checker = self.plugin._about_checker
-            self.assertIsInstance(dialog, _AboutDialog)
-            self.assertTrue(dialog.isVisible())
-            self.assertEqual(dialog.release_states[-1], (None, 'pending'))
-            self.assertEqual(checker.requests, 1)
-
-            checker.resolve('error')
-            self.assertEqual(dialog.release_states[-1], (None, 'unavailable'))
-            about.trigger()
-            self.assertIs(self.plugin._about, dialog)
-            self.assertEqual(checker.requests, 2)
-
-            checker.resolve('available', '1.0.87')
-            self.assertEqual(dialog.release_states[-1], ('1.0.87', 'available'))
-            about.trigger()
-            checker.resolve('timeout')
-            self.assertEqual(dialog.release_states[-1], ('1.0.87', 'cached'))
+    def test_about_reuses_its_dialog_without_running_the_updater(self):
+        about = self._menu().actions()[1]
+        about.trigger()
+        dialog = self.plugin._about
+        self.assertIsInstance(dialog, AboutDialog)
+        self.assertTrue(dialog.isVisible())
+        about.trigger()
+        self.assertIs(self.plugin._about, dialog)
         self.assertIsNone(self.plugin._manual)
         self.plugin._updates.check.assert_not_called()
 
-    def test_unload_disposes_pending_about_check_and_removes_help_menu(self):
-        with patch.object(native, 'UpdateChecker', _Checker), \
-                patch('caumax_consulta.about_dialog.AboutDialog', _AboutDialog):
-            menu = self._menu()
-            action = self.plugin.help_action
-            menu.actions()[1].trigger()
-            dialog = self.plugin._about
-            checker = self.plugin._about_checker
-            self.assertTrue(checker.busy)
-            self.plugin.unload()
-            self.plugin = None
-            self.iface.removePluginMenu.assert_any_call('HidroCAUMAX', action)
-            self.assertTrue(checker.disposed)
-            self.assertFalse(checker.busy)
-            self.app.sendPostedEvents(None, QEvent.DeferredDelete)
-            self.assertTrue(sip.isdeleted(dialog))
-            self.assertTrue(sip.isdeleted(menu))
+    def test_unload_removes_about_dialog_and_help_menu(self):
+        menu = self._menu()
+        action = self.plugin.help_action
+        menu.actions()[1].trigger()
+        dialog = self.plugin._about
+        self.plugin.unload()
+        self.plugin = None
+        self.iface.removePluginMenu.assert_any_call('HidroCAUMAX', action)
+        self.app.sendPostedEvents(None, QEvent.DeferredDelete)
+        self.assertTrue(sip.isdeleted(dialog))
+        self.assertTrue(sip.isdeleted(menu))

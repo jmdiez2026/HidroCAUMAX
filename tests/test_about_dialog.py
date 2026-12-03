@@ -3,8 +3,7 @@ from pathlib import Path
 import unittest
 
 from qgis.core import QgsApplication
-from qgis.PyQt.QtCore import Qt
-from qgis.PyQt.QtWidgets import QLabel
+from qgis.PyQt.QtWidgets import QLabel, QPushButton, QScrollArea
 
 from caumax_consulta import about_dialog
 
@@ -23,32 +22,28 @@ class AboutDialogTests(unittest.TestCase):
         parser.read(Path(about_dialog.__file__).with_name('metadata.txt'), encoding='utf-8-sig')
         metadata = parser['general']
         self.assertEqual(self.dialog.name_label.text(), metadata['name'])
-        self.assertEqual(self.dialog.installed_version_label.text(), metadata['version'])
         self.assertEqual(self.dialog.description_label.text(), metadata['description'])
-        self.assertEqual(self.dialog.about_label.text(), metadata['about'])
         self.assertIn(metadata['author'], self.dialog.author_label.text())
         self.assertIn('mailto:' + metadata['email'], self.dialog.author_label.text())
-        self.assertIn('hidrologia, cuencas, caumax',
+        self.assertIn(metadata['category'],
                       [label.text() for label in self.dialog.findChildren(QLabel)])
         self.assertFalse(self.dialog.windowIcon().isNull())
 
-    def test_public_release_never_replaces_the_installed_version(self):
-        installed = self.dialog.installed_version_label.text()
-        self.assertEqual(self.dialog.release_version_label.text(), 'Consultando…')
-        self.dialog.set_release_version('1.0.987', status='available')
-        self.assertEqual(self.dialog.release_version_label.text(), '1.0.987')
-        self.dialog.set_release_version('1.0.987', status='cached')
-        self.assertEqual(self.dialog.release_version_label.text(), '1.0.987 (última comprobada)')
-        self.dialog.set_release_version(status='unavailable')
-        self.assertEqual(self.dialog.release_version_label.text(), 'Sin confirmar')
-        self.assertEqual(self.dialog.installed_version_label.text(), installed)
-
-    def test_footer_references_are_plain_text_and_author_can_still_be_contacted(self):
-        labels = self.dialog.findChildren(QLabel)
-        text = 'Página web · Seguimiento de errores · Repositorio de código'
-        footer = next((label for label in labels if label.text() == text), None)
-        self.assertIsNotNone(footer)
-        self.assertEqual(footer.textFormat(), Qt.PlainText)
-        self.assertFalse(footer.openExternalLinks())
-        self.assertFalse(footer.textInteractionFlags() & Qt.LinksAccessibleByMouse)
+    def test_only_the_public_name_and_requested_details_are_displayed(self):
+        labels = [label.text() for label in self.dialog.findChildren(QLabel) if label.text()]
+        self.assertEqual(self.dialog.name_label.text(), 'HidroCAUMAX v.1.0')
+        self.assertEqual(len(labels), 6)
+        for hidden in ('Versión instalada', 'Versión estable en GitHub', 'Etiquetas',
+                       'Página web', 'Seguimiento de errores', 'Repositorio de código'):
+            self.assertFalse(any(hidden in text for text in labels))
         self.assertTrue(self.dialog.author_label.openExternalLinks())
+
+    def test_compact_dialog_has_a_scroll_area_and_visible_close_button(self):
+        self.dialog.show()
+        self.app.processEvents()
+        self.assertLess(self.dialog.width(), 650)
+        self.assertLess(self.dialog.height(), 300)
+        self.assertTrue(self.dialog.findChild(QScrollArea).isVisible())
+        close, = self.dialog.findChildren(QPushButton)
+        self.assertEqual(close.text(), 'Cerrar')
+        self.assertTrue(close.isVisible())

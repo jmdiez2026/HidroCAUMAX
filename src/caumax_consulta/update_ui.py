@@ -88,7 +88,7 @@ class UpdateNotifier(QObject):
         if self._manual or version not in self._seen:
             self._seen.add(version)
             self._message(
-                f"Versión {version} disponible; instalada: {info['installed_version']}. "
+                'Hay una nueva actualización de HidroCAUMAX. '
                 'Pulsa Actualizar para descargarla e instalarla.',
                 duration=0, update=True)
 

@@ -111,7 +111,8 @@ class UpdateUiTests(unittest.TestCase):
             self.assertEqual(self.notifier.checker.starts, expected)
             self.assertEqual(len(self.bar.items()), 1)
         item = self.bar.currentItem()
-        self.assertIn('1.2.7', item.text())
+        self.assertEqual(item.text(), 'Hay una nueva actualización de HidroCAUMAX. '
+                         'Pulsa Actualizar para descargarla e instalarla.')
         self.assertEqual(item.findChild(QPushButton).text(), 'Actualizar')
         self.manager.reloadAndExportData.assert_not_called()
         self.assertEqual(self.values(), {})
@@ -121,11 +122,14 @@ class UpdateUiTests(unittest.TestCase):
         self.bar.pushWidget(other)
         self.notifier.check()
         self.notifier.checker.finish()
+        previous = self.bar.currentItem()
         self.notifier.check()
         self.notifier.checker.finish(info=dict(INFO, version='1.2.8'))
         self.assertIn(other, self.bar.items())
         self.assertEqual(len(self.bar.items()), 2)
-        self.assertIn('1.2.8', self.bar.currentItem().text())
+        self.assertIsNot(self.bar.currentItem(), previous)
+        self.assertEqual(self.bar.currentItem().text(), 'Hay una nueva actualización de HidroCAUMAX. '
+                         'Pulsa Actualizar para descargarla e instalarla.')
 
     def test_manual_check_during_automatic_request_shares_get_and_reports_result(self):
         self.notifier.check()

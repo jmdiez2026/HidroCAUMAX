@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.66 (03/12/2026)
+
+- Compacta **Acerca de HidroCAUMAX** y muestra el nombre público **HidroCAUMAX v.1.0**, el icono, la descripción, el autor y la categoría.
+- Unifica el nombre visible de IC-5.2 y SNZI y simplifica los avisos de actualización. El catálogo y el instalador siguen comprobando la revisión técnica del paquete.
+
 # HidroCAUMAX 1.0.65 (03/12/2026)
 
 - En IC-5.2 y SNZI, compacta la tabla HYSOGs, redondea las cifras visibles a un máximo de dos decimales y alinea los botones de recorte y exportación con el borde superior de la tabla.

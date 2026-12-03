@@ -14,7 +14,6 @@ from .rational_inputs import RationalInputsBridge
 from .rational_frequency_dialog import RationalFrequencyBridge
 from .rational_layers_bridge import RationalLayersBridge
 from .visible_dem import VisibleDemController
-from .update_checker import UpdateChecker
 from .update_ui import UpdateNotifier
 from .delineation_cleanup import clear_delineations
 from .clean_layers_ui import confirm_cleanup
@@ -61,7 +60,6 @@ class NativeCaumaxPlugin(QObject):
         self._query_history = []  # Preserve earlier maximum-flow and rational closure points.
         self._manual = None
         self._about = None
-        self._about_checker = None
         self._enabled = False
         self._migration_task = None
         self._bridge = CaumaxBridge(iface, self._open_basin, self._new_query_started)
@@ -318,23 +316,9 @@ class NativeCaumaxPlugin(QObject):
         if self._about is None:
             from .about_dialog import AboutDialog
             self._about = AboutDialog(self.iface.mainWindow())
-            # The informational check has no connection to the installer or update notices.
-            self._about_checker = UpdateChecker(self)
-            self._about_checker.completed.connect(self._about_version_checked)
-        version = self._about_checker.published_version
-        self._about.set_release_version(version, status='cached' if version else 'pending')
         self._about.show()
         self._about.raise_()
         self._about.activateWindow()
-        self._about_checker.check()
-
-    def _about_version_checked(self, status, _detail):
-        if self._about is not None and self._about_checker is not None:
-            version = self._about_checker.published_version
-            if status in ('available', 'current', 'incompatible') and version:
-                self._about.set_release_version(version, status='available')
-            else:
-                self._about.set_release_version(version, status='cached' if version else 'unavailable')
 
     def _clear_generated_layers(self, *args):
         # Both Clean buttons must use the exact same reviewed destructive
@@ -673,10 +657,6 @@ class NativeCaumaxPlugin(QObject):
             self._about.close()
             self._about.deleteLater()
             self._about = None
-        if self._about_checker is not None:
-            self._about_checker.dispose()
-            self._about_checker.deleteLater()
-            self._about_checker = None
         if getattr(self, '_help_menu', None) is not None:
             self.iface.removePluginMenu(self.MENU, self.help_action)
             self._help_menu.close()

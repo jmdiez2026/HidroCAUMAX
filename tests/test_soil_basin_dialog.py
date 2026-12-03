@@ -67,6 +67,7 @@ class SoilBasinDialogTests(unittest.TestCase):
         with patch('caumax_consulta.soil_basin_controller.soil_reference_path', return_value=self.source):
             for dialog in (self.case.dialog, snzi_dialog):
                 with self.subTest(origin=dialog.query.source_kind):
+                    self.assertTrue(dialog.windowTitle().startswith('HidroCAUMAX v.1.0'))
                     widget = dialog.basin_hydrology_widget
                     layers_before = set(self.project.mapLayers())
                     dialog._soil_basin_controller._start_summary()

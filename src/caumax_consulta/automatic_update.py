@@ -294,7 +294,7 @@ class AutomaticUpdater(QObject):
                 raise RuntimeError('QGIS no ha podido activar la versión nueva.')
             if utils.pluginMetadata(PLUGIN_ID, 'version') != task.info['version']:
                 raise RuntimeError('QGIS no confirma la versión instalada.')
-            self.message('Actualización completada. Versión instalada: ' + task.info['version'] + '.')
+            self.message('Actualización de HidroCAUMAX completada.')
         except Exception as error:
             recovery = ''
             if unloaded:
