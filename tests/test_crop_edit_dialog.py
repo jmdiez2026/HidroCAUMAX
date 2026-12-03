@@ -1103,6 +1103,50 @@ class CropEditDialogTests(unittest.TestCase):
         dataset = gdal.Open(str(vrt), gdal.GA_ReadOnly)
         np.testing.assert_array_equal(dataset.ReadAsArray(), previous)
 
+    def test_recrop_retires_gdal_vrt_cache_rewrites_and_preserves_geometry_changes(self):
+        from xml.etree import ElementTree as ET
+        from caumax_consulta import generated_cleanup
+
+        self.crop('po')
+        compare = generated_cleanup._matches_reviewed_file
+        for geometry_changed in (False, True):
+            with self.subTest(geometry_changed=geometry_changed):
+                old_tiff = self.dialog._po_clip_path
+                old_layer = self.dialog._active_clip_layer('po')
+                old_layer_id = old_layer.id()
+                old_view = Path(old_layer.source().split('|', 1)[0])
+                self.assertEqual(old_view.suffix, '.vrt')
+                rewritten = []
+
+                def check_after_provider_rewrite(path, stamp, identity=None):
+                    if path == old_view.resolve() and not rewritten:
+                        tree = ET.fromstring(path.read_bytes())
+                        band = tree.find('./VRTRasterBand[@band="1"]')
+                        source = next(element for element in band
+                                      if element.tag in ('SimpleSource', 'ComplexSource'))
+                        properties = source.find('SourceProperties')
+                        if properties is None:
+                            ET.SubElement(source, 'SourceProperties', RasterXSize=tree.get('rasterXSize'),
+                                          RasterYSize=tree.get('rasterYSize'))
+                        else:
+                            source.remove(properties)
+                        if geometry_changed:
+                            window = source.find('DstRect')
+                            window.set('xOff', str(float(window.get('xOff')) + 1))
+                        path.write_bytes(ET.tostring(tree, encoding='utf-8'))
+                        rewritten.append(path)
+                    return compare(path, stamp, identity)
+
+                with patch.object(generated_cleanup, '_matches_reviewed_file',
+                                  side_effect=check_after_provider_rewrite):
+                    self.crop('po')
+                self.assertEqual(rewritten, [old_view.resolve()])
+                self.assertIsNone(self.project.mapLayer(old_layer_id))
+                self.assertNotEqual(self.dialog._po_clip_path, old_tiff)
+                self.assertEqual(old_view.exists(), geometry_changed)
+                self.assertEqual(old_tiff.exists(), geometry_changed)
+        self.assert_originals()
+
     def test_recrop_task_rejection_keeps_the_edited_raster_and_allows_retry(self):
         for kind in ('po', 'pd'):
             with self.subTest(kind=kind):
