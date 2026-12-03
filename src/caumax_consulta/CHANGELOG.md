@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.64 (03/12/2026)
+
+- Publica la capa HYSOGs250m de España y el resumen por grupo hidrológico en **Umbral de Escorrentía (P₀)** de IC-5.2 y SNZI. La tabla muestra la superficie y el porcentaje de la cuenca e identifica las zonas sin datos.
+- **Recorte capa HYSOGs** añade la capa recortada al mapa y **Exportar HYSOGs** guarda el GeoTIFF con su paleta. La textura LUCAS se puede incorporar a partir del GeoTIFF de ESDAC.
+- **Flujo D8** abre en el primer fotograma y espera a que el usuario pulse **Reproducir**.
+
 # HidroCAUMAX Suelos 1.0.63 · Edición de prueba (03/12/2026)
 
 - Integra el resumen HYSOGs y los botones de recorte y exportación en **Umbral de Escorrentía (P₀)**. El GeoTIFF exportado conserva la paleta.
