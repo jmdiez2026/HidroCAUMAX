@@ -36,11 +36,11 @@ def buffer_view_identity(path):
                     metadata.remove(entry)
             if not len(metadata):
                 band.remove(metadata)
-    # The alpha source's optional properties are derived from its GeoTIFF.
-    # Source filenames, bands, windows and other VRT settings remain checked.
-    for source in bands[1].findall('SimpleSource') + bands[1].findall('ComplexSource'):
-        for properties in source.findall('SourceProperties'):
-            source.remove(properties)
+        # GDAL can rewrite derived source properties in either band on close.
+        # Source filenames, bands, windows and other settings remain checked.
+        for source in band.findall('SimpleSource') + band.findall('ComplexSource'):
+            for properties in source.findall('SourceProperties'):
+                source.remove(properties)
     for element in root.iter():
         if element.text and not element.text.strip():
             element.text = None
