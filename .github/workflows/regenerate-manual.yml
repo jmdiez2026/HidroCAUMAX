@@ -46,16 +46,25 @@ jobs:
       - name: Verificar el manual regenerado
         run: |
           python - <<'PY'
-          import hashlib, json
+          import hashlib, json, sys
+          from contextlib import closing
           from pathlib import Path
           import pypdfium2
           from PIL import Image
+          sys.path.insert(0, 'scripts')
+          from build_manual import page_links
           d = Path('src/caumax_consulta/docs/manual')
           pdf = d / 'Manual_HidroCAUMAX_v1.0.pdf'
           manifest = json.loads((d / 'pages.json').read_text(encoding='utf-8'))
           assert hashlib.sha256(pdf.read_bytes()).hexdigest() == manifest['pdf_sha256']
           document = pypdfium2.PdfDocument(str(pdf))
           assert len(document) == len(manifest['titles'])
+          assert len(document) == len(manifest['links'])
+          for index, expected in enumerate(manifest['links']):
+              with closing(document[index]) as page:
+                  assert page_links(document, page) == expected
+          assert [link.get('page') for link in manifest['links'][0]] == [1]
+          assert [link.get('page') for link in manifest['links'][1]] == list(range(2, len(document)))
           images = sorted(d.glob('page-*.png'))
           assert len(images) == len(document)
           for image in images:

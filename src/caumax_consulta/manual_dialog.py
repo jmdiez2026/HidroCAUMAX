@@ -3,13 +3,67 @@ import hashlib
 import json
 from pathlib import Path
 
-from qgis.PyQt.QtCore import Qt, QUrl
+from qgis.PyQt.QtCore import Qt, QUrl, pyqtSignal
 from qgis.PyQt.QtGui import QDesktopServices, QPixmap
 from qgis.PyQt.QtWidgets import (QComboBox, QDialog, QHBoxLayout, QLabel,
-    QMessageBox, QPushButton, QScrollArea, QVBoxLayout)
+    QMessageBox, QPushButton, QScrollArea, QStyle, QVBoxLayout)
 
 MANUAL_DIR = Path(__file__).resolve().parent/'docs'/'manual'
 PDF_NAME = 'Manual_HidroCAUMAX_v1.0.pdf'
+
+
+class _ManualPage(QLabel):
+    link_selected = pyqtSignal(object)
+
+    def __init__(self):
+        super().__init__()
+        self._links = ()
+        self._pressed_link = None
+        self.setMouseTracking(True)
+        self.setAlignment(Qt.AlignTop | Qt.AlignHCenter)
+
+    def set_links(self, links):
+        self._links = links
+        self._pressed_link = None
+        self.unsetCursor()
+
+    def _link_at(self, point):
+        pixmap = self.pixmap()
+        if pixmap is None or pixmap.isNull():
+            return None
+        image = QStyle.alignedRect(
+            self.layoutDirection(), self.alignment(), pixmap.size(), self.contentsRect())
+        if not image.contains(point):
+            return None
+        x = (point.x() - image.left()) / image.width()
+        y = (point.y() - image.top()) / image.height()
+        for link in self._links:
+            left, top, right, bottom = link['rect']
+            if left <= x <= right and top <= y <= bottom:
+                return link
+        return None
+
+    def mouseMoveEvent(self, event):
+        self.setCursor(Qt.PointingHandCursor if self._link_at(event.pos()) is not None
+                       else Qt.ArrowCursor)
+        super().mouseMoveEvent(event)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self._pressed_link = self._link_at(event.pos())
+            if self._pressed_link is not None:
+                event.accept()
+                return
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        pressed, self._pressed_link = self._pressed_link, None
+        if (event.button() == Qt.LeftButton and pressed is not None
+                and self._link_at(event.pos()) is pressed):
+            self.link_selected.emit(pressed)
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
 
 
 class ManualDialog(QDialog):
@@ -30,8 +84,8 @@ class ManualDialog(QDialog):
         layout.addLayout(controls)
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
-        self.page = QLabel()
-        self.page.setAlignment(Qt.AlignTop | Qt.AlignHCenter)
+        self.page = _ManualPage()
+        self.page.link_selected.connect(self._follow_link)
         self.scroll.setWidget(self.page)
         layout.addWidget(self.scroll, 1)
         close = QPushButton('Cerrar')
@@ -53,6 +107,8 @@ class ManualDialog(QDialog):
             self.open_pdf.setEnabled(False)
 
     def _show_page(self, index):
+        links = self._document.get('links', [])
+        self.page.set_links(links[index] if 0 <= index < len(links) else ())
         self._pixmap = QPixmap(str(MANUAL_DIR/f'page-{index+1:02d}.png'))
         if self._pixmap.isNull():
             self.page.setText('No se ha podido mostrar esta página. Utiliza Abrir PDF.')
@@ -71,6 +127,16 @@ class ManualDialog(QDialog):
         super().resizeEvent(event)
         if hasattr(self, '_pixmap'):
             self._fit_page()
+
+    def _follow_link(self, link):
+        if 'page' in link:
+            index = link['page']
+            if 0 <= index < self.pages.count():
+                self.pages.setCurrentIndex(index)
+            return
+        url = QUrl(link.get('url', ''))
+        if url.scheme() == 'https' and url.host():
+            QDesktopServices.openUrl(url)
 
     def _open_pdf(self):
         if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(MANUAL_DIR/PDF_NAME))):

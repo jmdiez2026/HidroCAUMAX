@@ -3,8 +3,11 @@
 El PDF, el manifest pages.json y las imágenes page-NN.png proceden de una
 misma generación; el manual_dialog.py de HidroCAUMAX verifica su SHA256.
 """
+from contextlib import closing
+from ctypes import byref, c_int, create_string_buffer
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
+from urllib.parse import urlsplit
 from xml.sax.saxutils import escape
 import ast, hashlib, json
 from reportlab.lib import colors
@@ -18,7 +21,7 @@ import pypdfium2
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'src' / 'caumax_consulta' / 'docs' / 'manual'
 RAMP_SOURCE = ROOT / 'src' / 'caumax_consulta' / 'po_style.py'
-REVISION = '1.0.68'
+REVISION = '1.0.69'
 REVIEW_DATE = '03/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -249,7 +252,7 @@ CHAPTERS = [
    ('Limpieza de mapa', 'El botón de la barra y los botones rojos de los diálogos ejecutan la <b>misma limpieza directa</b>, sin confirmación. Se retiran capas y se eliminan del disco los productos generados, copias y cachés. El borrado no se puede deshacer. Se protegen los datos originales de CAUMAX, el P₀ de referencia y las capas ajenas. Si quedan archivos por eliminar, abre en QGIS <b>Ver → Paneles → Mensajes del registro</b> y consulta la pestaña <b>HidroCAUMAX</b> para ver sus rutas.'),
    ('Resolución de fallos', 'Si un MDT 5 m no genera productos, revisa cobertura, descargas, cierre, CRS y TauDEM. Si faltan direcciones, comprueba que la exportación ESRI D8 ha terminado. Si no aparece una capa WMS, comprueba red, zona, escala y visibilidad.'),
    ('Al comunicar un error', 'Indica la versión de QGIS y CAUMAX, las coordenadas X/Y, el CRS, la resolución, la acción ejecutada y el texto del aviso. Para un problema de D8, incluye también el umbral y si ocurrió durante la descarga, el cálculo o la exportación.'),
-   ('Ayuda sin conexión', 'Abre <b>Ayuda → Manual de Usuario</b>. Elige una página en el desplegable <b>Página</b>. <b>Abrir PDF</b> abre el documento completo con su índice en el lector del equipo.'),
+   ('Ayuda sin conexión', 'Abre <b>Ayuda → Manual de Usuario</b>. Pulsa <b>Abrir el índice</b> en la portada y elige un capítulo con un clic. También puedes usar el desplegable <b>Página</b>. <b>Abrir PDF</b> abre el documento con sus enlaces en el lector del equipo.'),
    ('Acerca de HidroCAUMAX', 'En <b>Ayuda → Acerca de HidroCAUMAX</b> verás <b>HidroCAUMAX v.1.0</b> con su logotipo, el autor, la categoría y los logotipos de GEA y UVa. La descripción contiene estas tres líneas.<br/>Herramientas complementarias para el plugin oficial CAUMAX v3.0 espaciales y temporales.<br/>Consulta de Mapas de Caudales Máximos en régimen Natural del SNCZI (Qci-n).<br/>Aplicación del Método Racional Modificado IC-5.2 (Qp-T).'),
  ]),
  ('Rampas de P₀ y Pd-T', [
@@ -394,6 +397,49 @@ def publish_file(source):
         replacement.unlink(missing_ok=True)
 
 
+def page_links(document, page):
+    """Mirror native PDF link annotations in top-left preview coordinates."""
+    pdfium = pypdfium2.raw
+    if page.get_rotation():
+        raise ValueError('Las vistas del manual requieren páginas sin rotación.')
+    left, bottom, right, top = page.get_bbox()
+    width, height = right - left, top - bottom
+    position, annotation = c_int(), pdfium.FPDF_LINK()
+    links = []
+    while pdfium.FPDFLink_Enumerate(page.raw, byref(position), byref(annotation)):
+        bounds = pdfium.FS_RECTF()
+        if not pdfium.FPDFLink_GetAnnotRect(annotation, byref(bounds)):
+            raise ValueError('No se pudo leer el área del enlace del manual.')
+        rect = [(bounds.left - left) / width, (top - bounds.top) / height,
+                (bounds.right - left) / width, (top - bounds.bottom) / height]
+        if not (0 <= rect[0] < rect[2] <= 1 and 0 <= rect[1] < rect[3] <= 1):
+            raise ValueError('Un enlace del manual está fuera de su página.')
+        link = {'rect': rect}
+        destination = pdfium.FPDFLink_GetDest(document.raw, annotation)
+        if destination:
+            target = pdfium.FPDFDest_GetDestPageIndex(document.raw, destination)
+            if not 0 <= target < len(document):
+                raise ValueError('Un enlace del manual apunta a una página inexistente.')
+            link['page'] = target
+        else:
+            action = pdfium.FPDFLink_GetAction(annotation)
+            if not action or pdfium.FPDFAction_GetType(action) != pdfium.PDFACTION_URI:
+                raise ValueError('El manual solo admite vínculos internos y enlaces HTTPS.')
+            length = pdfium.FPDFAction_GetURIPath(document.raw, action, None, 0)
+            if not length:
+                raise ValueError('Un enlace web del manual no tiene destino.')
+            buffer = create_string_buffer(length)
+            if pdfium.FPDFAction_GetURIPath(document.raw, action, buffer, length) != length:
+                raise ValueError('No se pudo leer la dirección del enlace del manual.')
+            url = buffer.value.decode('utf-8')
+            parsed = urlsplit(url)
+            if parsed.scheme != 'https' or not parsed.hostname:
+                raise ValueError('El manual solo admite vínculos internos y enlaces HTTPS.')
+            link['url'] = url
+        links.append(link)
+    return links
+
+
 def build_manual():
     pdf_name = 'Manual_HidroCAUMAX_v1.0.pdf'
     with TemporaryDirectory(dir=OUT) as folder:
@@ -408,14 +454,20 @@ def build_manual():
             page_count = len(rendered)
             if page_count != len(TITLE_NAMES):
                 raise SystemExit(f'ERROR: {page_count} páginas frente a {len(TITLE_NAMES)} títulos. Revisa la maquetación.')
-            previews = []
+            previews, links = [], []
             for index in range(page_count):
                 preview = staging / f'page-{index + 1:02d}.png'
-                rendered[index].render(scale=1.5).to_pil().save(preview, optimize=True)
+                with closing(rendered[index]) as page:
+                    page.render(scale=1.5).to_pil().save(preview, optimize=True)
+                    links.append(page_links(rendered, page))
                 previews.append(preview)
+        if ([link.get('page') for link in links[0]] != [1] or
+                [link.get('page') for link in links[1]] != list(range(2, page_count))):
+            raise ValueError('La portada y el índice deben enlazar a todas las páginas previstas.')
         manifest = {
             'revision': REVISION,
             'titles': TITLE_NAMES,
+            'links': links,
             'pdf_sha256': hashlib.sha256(pdf.read_bytes()).hexdigest(),
             'sources_sha256': {
                 path.relative_to(ROOT).as_posix(): hashlib.sha256(path.read_bytes().replace(b'\r\n', b'\n')).hexdigest()

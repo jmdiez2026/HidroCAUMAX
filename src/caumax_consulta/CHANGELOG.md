@@ -1,3 +1,7 @@
+# HidroCAUMAX 1.0.69 (03/12/2026)
+
+- Activa los enlaces de la portada y del índice del manual en el visor de QGIS, con los mismos destinos que en el PDF.
+
 # HidroCAUMAX 1.0.68 (03/12/2026)
 
 - Presenta en tres líneas la descripción de **Acerca de HidroCAUMAX** y añade los logotipos de GEA y de la UVa.
