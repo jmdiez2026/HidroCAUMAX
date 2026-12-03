@@ -71,10 +71,14 @@ class TerrainContourDialogTests(unittest.TestCase):
                         left = check.mapTo(panel.canvas, QPoint())
                         right = slider.mapTo(panel.canvas, QPoint())
                         self.assertTrue(check.isVisible())
-                        self.assertLessEqual(left.x() + check.width(), right.x())
                         self.assertLessEqual(right.x() + slider.width(), panel.canvas.width())
-                        self.assertLessEqual(abs(left.y() + check.height() / 2
-                                                 - right.y() - slider.height() / 2), 3)
+                        if panel.controls_wrapped:
+                            self.assertLessEqual(left.x(), right.x())
+                            self.assertLess(left.y() + check.height(), right.y())
+                        else:
+                            self.assertLessEqual(left.x() + check.width(), right.x())
+                            self.assertLessEqual(abs(left.y() + check.height() / 2
+                                                     - right.y() - slider.height() / 2), 3)
 
     def test_real_contours_interval_changes_and_cleanup_for_each_entry(self):
         reference = QgsVectorLayer('LineString?crs=EPSG:25830', 'Curvas de otro origen', 'memory')

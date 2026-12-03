@@ -462,7 +462,8 @@ class RationalBasinDialogTests(unittest.TestCase):
                 self.assertFalse(button.isEnabled())
 
     def test_longitudinal_axes_use_integer_distance_and_altitude_ticks(self):
-        from qgis.PyQt.QtGui import QColor, QFont, QFontDatabase
+        from qgis.PyQt.QtCore import QRectF
+        from qgis.PyQt.QtGui import QColor, QFont, QFontDatabase, QFontMetrics
         from caumax_consulta.course_terrain_widget import CENTRAL_COLOR, ENDPOINT_COLOR, FULL_COLOR
 
         dialog = self.dialog
@@ -523,6 +524,23 @@ class RationalBasinDialogTests(unittest.TestCase):
                         slope, profile.plot.size(), profile.plot.chart_rect(), profile.plot.fontMetrics().height(),
                         profile.header.size(), profile.header.layout().minimumSize(),
                     ))
+                    plot = profile.plot
+                    label_spacing = QFontMetrics(plot._axis_font()).height() + 1
+                    roomy_height = max(220, 12 * label_spacing)
+                    for chart_height in (79, 95, 200, roomy_height):
+                        chart = QRectF(plot.chart_rect())
+                        chart.setHeight(chart_height)
+                        ticks = plot.vertical_ticks(chart)
+                        labels = plot.vertical_tick_labels(chart, ticks)
+                        self.assertGreaterEqual(len(ticks), 7)
+                        positions = np.array([plot.xy(0., value, chart).y() for value in labels])
+                        self.assertTrue(np.all(-np.diff(positions) >= label_spacing - 1e-9))
+                        if chart_height == 79:
+                            self.assertLess(len(labels), len(ticks))
+                        else:
+                            marked = np.array([plot.xy(0., value, chart).y() for value in ticks])
+                            if chart_height == roomy_height or np.all(-np.diff(marked) >= label_spacing - 1e-9):
+                                self.assertEqual(list(labels), list(ticks))
                     self.assertFalse(profile.summary.geometry().intersects(button.geometry()))
                     self.assertLess(profile.summary.mapTo(profile.plot, profile.summary.rect().bottomLeft()).y(),
                                     profile.plot.chart_rect().top())

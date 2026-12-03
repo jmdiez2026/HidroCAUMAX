@@ -101,9 +101,17 @@ class _Plot(QWidget):
 
     def vertical_ticks(self, box=None):
         box = self.chart_rect() if box is None else box
-        spacing = QFontMetrics(self._axis_font()).height() + 1
-        divisions = max(1, min(MAX_VERTICAL_DIVISIONS, int(box.height() / spacing)))
+        divisions = max(1, min(MAX_VERTICAL_DIVISIONS, int(box.height() / 9)))
         return self._vertical_ticks(self.profile.limits[2:], self.profile.slope_check.isChecked(), divisions)
+
+    def vertical_tick_labels(self, box, ticks):
+        if len(ticks) < 2 or box.height() <= 0:
+            return ticks[:1]
+        y0, y1 = self.profile.limits[2:]
+        tick_spacing = box.height() * (ticks[1] - ticks[0]) / (y1 - y0)
+        label_spacing = QFontMetrics(self._axis_font()).height() + 1
+        step = max(1, math.ceil(label_spacing / tick_spacing - 1e-9))
+        return ticks[::step]
 
     @staticmethod
     def _vertical_ticks(bounds, slope, divisions):
@@ -200,6 +208,8 @@ class _Plot(QWidget):
         for value in vertical:
             y = self.xy(x0, value, box).y()
             painter.drawLine(QPointF(box.left() - 3, y), QPointF(box.left(), y))
+        for value in self.vertical_tick_labels(box, vertical):
+            y = self.xy(x0, value, box).y()
             painter.drawText(QRectF(label_left, y - line_height / 2, box.left() - label_left - 5, line_height),
                              Qt.AlignRight | Qt.AlignVCenter, self._vertical_label(value, slope))
         painter.drawRect(box)

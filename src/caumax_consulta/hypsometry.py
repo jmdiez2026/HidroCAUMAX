@@ -252,14 +252,14 @@ class _CurveCanvas(QWidget):
         extra_height = 0
         if self.owner.controls_wrapped:
             chart_margin = 3 * _curve_pixels(self.width(), self.compact)
-            extra_height = max(0, self.owner.second_controls.geometry().bottom() + 10 - chart_margin)
+            extra_height = max(0, self.owner.controls.geometry().bottom() + 10 - chart_margin)
         return QRectF(self.rect()).adjusted(0, extra_height, 0, 0)
 
     def paintEvent(self, event):
         painter = QPainter(self)
         data = self.owner.plot_data()
         bounds = self.plot_bounds()
-        first_control = (self.owner.dimensionless_check if self.owner.controls_wrapped
+        first_control = (self.owner.opacity_slider if self.owner.controls_wrapped
                          else self.owner.contours_check)
         position = first_control.mapTo(self, first_control.rect().topLeft())
         index_rect = QRectF(5, position.y(), max(0, position.x() - 10), first_control.height())
@@ -373,10 +373,12 @@ class HypsometricWidget(QWidget):
         self._contour_timer.timeout.connect(self._start_contours)
         self.canvas = _CurveCanvas(self)
         self.contours_check = QCheckBox('Curvas de Nivel', self.canvas)
+        self.contours_check.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.contours_check.setToolTip('Dibujar las curvas del MDT dentro de la divisoria activa.')
         self.contours_check.setEnabled(False)
         self.contours_check.toggled.connect(self._toggle_contours)
         self.interval_group = QWidget(self.canvas)
+        self.interval_group.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
         interval_layout = QHBoxLayout(self.interval_group)
         interval_layout.setContentsMargins(0, 0, 0, 0)
         interval_layout.setSpacing(3)
@@ -410,6 +412,11 @@ class HypsometricWidget(QWidget):
         canvas_layout = QVBoxLayout(self.canvas)
         canvas_layout.setContentsMargins(5, 3, 5, 0)
         canvas_layout.setSpacing(2)
+        self.controls_wrapped = False
+        self.upper_controls = QHBoxLayout()
+        self.upper_controls.setSpacing(5)
+        self.upper_controls.addStretch()
+        canvas_layout.addLayout(self.upper_controls)
         self.controls = controls = QHBoxLayout()
         controls.setSpacing(5)
         controls.addStretch()
@@ -418,12 +425,6 @@ class HypsometricWidget(QWidget):
         controls.addWidget(self.opacity_slider)
         controls.addWidget(self.dimensionless_check)
         canvas_layout.addLayout(controls)
-        self.controls_wrapped = False
-        self.second_controls = QHBoxLayout()
-        self.second_controls.setContentsMargins(0, 0, 0, 0)
-        self.second_controls.setSpacing(5)
-        self.second_controls.addStretch()
-        canvas_layout.addLayout(self.second_controls)
         canvas_layout.addStretch()
         self.hi_label = QLabel(self)
         self.status_label = QLabel(self)
@@ -456,9 +457,10 @@ class HypsometricWidget(QWidget):
         if wrapped == self.controls_wrapped:
             return
         self.controls_wrapped = wrapped
-        target = self.second_controls if wrapped else self.controls
-        for control in (self.dimensionless_check, self.export.button):
-            target.addWidget(control)
+        target = self.upper_controls if wrapped else self.controls
+        first_index = 0 if wrapped else 1
+        for index, control in enumerate((self.contours_check, self.interval_group), first_index):
+            target.insertWidget(index, control)
 
     def fit_width(self, width):
         self.canvas.compact = width < 500

@@ -114,7 +114,7 @@ class ToolbarTests(unittest.TestCase):
         exported_id = exported.id()
         clear_delineations()
         self.assertIs(project.mapLayer(exported_id), exported)
-        # Restore the four owned kinds to exercise the full toolbar sweep.
+        # Restore every owned kind to exercise the full toolbar sweep.
         for index, key in enumerate(OWNER_PROPERTIES):
             layer = QgsVectorLayer('Point?crs=EPSG:25830', f'Resultado {index}', 'memory')
             layer.setCustomProperty(key, f'cuenca-{index}')
@@ -131,7 +131,7 @@ class ToolbarTests(unittest.TestCase):
         self.assertIs(project.mapLayer(foreign.id()), foreign)
         self.assertIs(project.mapLayer(reference.id()), reference)
         self.assertIsNone(project.mapLayer(exported_id))
-        self.assertIn('5 capas', self.messages.pushMessage.call_args.args[1])
+        self.assertIn(f'{len(OWNER_PROPERTIES) + 1} capas', self.messages.pushMessage.call_args.args[1])
         with patch.object(native, 'confirm_cleanup',
                           return_value='No hay resultados ni referencias de HidroCAUMAX para limpiar.'):
             self.plugin.clear_layers_action.trigger()
