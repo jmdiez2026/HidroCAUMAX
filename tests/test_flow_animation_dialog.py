@@ -89,7 +89,6 @@ class FlowAnimationDialogTests(unittest.TestCase):
         dialog = FlowAnimationDialog(self.canvas, data)
         self.addCleanup(dialog.dispose)
         dialog.show()
-        dialog.play_button.click()
         return dialog
 
     def _visible_frame(self, dialog):
@@ -127,12 +126,13 @@ class FlowAnimationDialogTests(unittest.TestCase):
         self.assertEqual(dialog.speed_value_label.text(), '0,13×')
         self.assertAlmostEqual(dialog.playback_rate(), .13, delta=.0006)
 
-    def test_initial_settings_are_expanded_and_autoplay_starts_from_frame_zero(self):
-        dialog = FlowAnimationDialog(self.canvas, _Animation())
-        self.addCleanup(dialog.dispose)
-        dialog.show()
+    def test_initial_settings_are_expanded_and_frame_zero_remains_paused(self):
+        dialog = self._paused_dialog(_Animation())
         self.assert_default_settings(dialog)
-        self.assertTrue(dialog._timer.isActive())
+        self.assertFalse(dialog._timer.isActive())
+        self.assertEqual(dialog.play_button.text(), 'Reproducir')
+        self.assertTrue(any(dialog._overlay._groups))
+        QTest.qWait(120)
         self.assertEqual(dialog.progress_slider.value(), 0)
         self.assertEqual(dialog.progress_label.text(), '0 % · 0/720')
 
@@ -149,8 +149,8 @@ class FlowAnimationDialogTests(unittest.TestCase):
 
         dialog.show()
         self.app.processEvents()
-        self.assertEqual(play.text(), 'Pausar')
-        self.assertIn(red, middle_row())
+        self.assertEqual(play.text(), 'Reproducir')
+        self.assertNotIn(red, middle_row())
         frame_buttons = (dialog.start_button, dialog.back_frame_button,
                          dialog.forward_frame_button, dialog.end_button)
         self.assertEqual({button.height() for button in frame_buttons}, {play.height()})
@@ -158,6 +158,10 @@ class FlowAnimationDialogTests(unittest.TestCase):
             self.assertTrue(button.isVisible(), button.text())
             self.assertLessEqual(button.height(), play.height() + 2, button.text())
 
+        play.click()
+        self.assertTrue(dialog._timer.isActive())
+        self.assertEqual(play.text(), 'Pausar')
+        self.assertIn(red, middle_row())
         play.click()
         self.assertFalse(dialog._timer.isActive())
         self.assertEqual(play.text(), 'Reproducir')
@@ -168,7 +172,7 @@ class FlowAnimationDialogTests(unittest.TestCase):
         self.assertEqual(play.text(), 'Pausar')
         self.assertIn(red, middle_row())
 
-    def test_autoplay_moves_particles_on_the_canvas_and_pause_allows_seek(self):
+    def test_play_moves_particles_on_the_canvas_and_pause_allows_seek(self):
         original_layers = set(QgsProject.instance().mapLayers())
         dialog = FlowAnimationDialog(self.canvas, _Animation(), max_elevation_m=1320.5)
         self.addCleanup(dialog.dispose)
@@ -181,6 +185,7 @@ class FlowAnimationDialogTests(unittest.TestCase):
         overlay = dialog._overlay
         self.assertIn(overlay, self.canvas.scene().items())
         start = overlay._groups[0][0]
+        dialog.play_button.click()
         QTest.qWait(170)
         self.assertGreater(dialog.progress_slider.value(), 0)
         self.assertGreater(overlay._groups[0][0][0], start[0])
@@ -188,7 +193,10 @@ class FlowAnimationDialogTests(unittest.TestCase):
         position = dialog.progress_slider.value()
         QTest.qWait(90)
         self.assertEqual(dialog.progress_slider.value(), position)
+        dialog.progress_slider.sliderPressed.emit()
         dialog.progress_slider.setValue(500)
+        dialog.progress_slider.sliderReleased.emit()
+        self.assertFalse(dialog._timer.isActive())
         self.assertTrue(dialog.progress_label.text().startswith('50 %'))
         self.assertAlmostEqual(overlay._groups[0][0][0], 500055.)
         point = self.canvas.mapSettings().mapToPixel().transform(*overlay._groups[0][1])
@@ -198,7 +206,14 @@ class FlowAnimationDialogTests(unittest.TestCase):
         self.assertIn(QColor('#64DFFF'), [
             image.pixelColor(x + dx, y + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)
         ])
+        dialog.play_button.click()
+        dialog.progress_slider.sliderPressed.emit()
+        self.assertFalse(dialog._timer.isActive())
+        dialog.progress_slider.setValue(700)
+        dialog.progress_slider.sliderReleased.emit()
+        self.assertTrue(dialog._timer.isActive())
         dialog.progress_slider.setValue(1000)
+        self.assertFalse(dialog._timer.isActive())
         self.assertFalse(any(overlay._groups))
         self.assertIsNone(overlay._highlight)
         self.assertEqual(overlay._outlet, (_Animation.outlet_x, _Animation.outlet_y))
@@ -223,7 +238,6 @@ class FlowAnimationDialogTests(unittest.TestCase):
         self.addCleanup(dialog.dispose)
         self._use_linear_motion(dialog)
         dialog.show()
-        dialog.play_button.click()
         dialog.progress_slider.setValue(500)
         source = self.canvas.mapSettings().destinationCrs()
         destination = QgsCoordinateReferenceSystem('EPSG:3857')
@@ -243,7 +257,6 @@ class FlowAnimationDialogTests(unittest.TestCase):
         self.addCleanup(dialog.dispose)
         self._use_linear_motion(dialog)
         dialog.show()
-        dialog.play_button.click()
         dialog.progress_slider.setValue(350)
         heading = dialog._overlay._heading_groups[0][0]
         position = dialog._overlay._groups[0][0]
@@ -325,6 +338,8 @@ class FlowAnimationDialogTests(unittest.TestCase):
         dialog.zoom_in_button.click()
         self.app.processEvents()
         zoomed = self.canvas.extent()
+        self.assertFalse(dialog._timer.isActive())
+        self.assertEqual(dialog.progress_slider.value(), 0)
         self.assertLess(zoomed.width(), original.width())
         self.assertAlmostEqual(zoomed.center().x(), original.center().x(), places=5)
         self.assertAlmostEqual(zoomed.center().y(), original.center().y(), places=5)
@@ -504,10 +519,7 @@ class FlowAnimationDialogTests(unittest.TestCase):
         self.assertEqual(dialog.progress_slider.value(), positions[1])
 
     def test_video_uses_selected_speed_and_restores_paused_playback(self):
-        dialog = FlowAnimationDialog(self.canvas, _Animation())
-        self.addCleanup(dialog.dispose)
-        dialog.show()
-        dialog.play_button.click()
+        dialog = self._paused_dialog(_Animation())
         dialog.progress_slider.setValue(370)
         dialog.set_playback_rate(.5)
         with tempfile.TemporaryDirectory() as temporary:

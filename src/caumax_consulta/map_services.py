@@ -61,6 +61,17 @@ def clear_reference_layers(project):
     return len(identifiers)
 
 
+def _retire_soilgrids_references(project):
+    """Detach the catalogue's old SoilGrids entries when reloading references."""
+    identifiers = [layer.id() for layer in reference_layers(project)
+                   if layer.customProperty(SERVICE_PROPERTY) == 'soilgrids']
+    if identifiers:
+        project.removeMapLayers(identifiers)
+    for group in reversed(project.layerTreeRoot().findGroups(recursive=True)):
+        if group.customProperty(SERVICE_PROPERTY) == 'soilgrids' and not group.children():
+            group.parent().removeChildNode(group)
+
+
 @dataclass(frozen=True)
 class WmsLayerSpec:
     layer_id: str
@@ -233,16 +244,6 @@ PO_SERVICE = LocalRasterServiceSpec('po_clc2000', PO_TITLE,
                 'Ráster local de 100 × 100 m, ETRS89 / UTM huso 30N (EPSG:25830), '
                 'incluido en ResolucionMejorada y disponible para selección manual como P0; '
                 'cargar su referencia en el mapa no cambia la configuración.')
-SOILGRIDS_SERVICE = WmsServiceSpec(
-    'soilgrids', 'SoilGrids · Textura superficial (0–5 cm)', '',
-    tuple(WmsLayerSpec(
-        name, f'{title} · 0–5 cm (g/kg)', f'{name}_0-5cm_mean', 'default', crs='EPSG:4326',
-        url=f'https://maps.isric.org/mapserv/{name}')
-        for name, title in (('sand', 'Arena'), ('silt', 'Limo'), ('clay', 'Arcilla'))),
-    visible=False, exclusive=True,
-    description='Fuente: ISRIC SoilGrids 2.0, CC BY 4.0. Predicción media a 250 m '
-                'del contenido de arena, limo o arcilla en los primeros 5 cm de suelo. '
-                'https://isric.org/explore/soilgrids/')
 LUCAS_TEXTURE_URL = ('https://esdac.jrc.ec.europa.eu/content/'
                      'topsoil-physical-properties-europe-based-lucas-topsoil-data')
 LUCAS_TEXTURE_TITLE = 'LUCAS · Textura USDA (0–20 cm, 500 m)'
@@ -279,19 +280,37 @@ def _hysogs_original(path):
 
 
 REFERENCE_SERVICES = ((AEMET_SERVICE, FLOOD_EXTENT_SERVICE, WMS_SERVICES[0], GOOGLE_SERVICE)
-                      + WMS_SERVICES[1:-1] + (HYSOGS_SERVICE, WMS_SERVICES[-1], SOILGRIDS_SERVICE, PO_SERVICE))
+                      + WMS_SERVICES[1:-1] + (HYSOGS_SERVICE, WMS_SERVICES[-1], PO_SERVICE))
 
 
 HYSOGS_GROUPS = {1: 'A', 2: 'B', 3: 'C', 4: 'D', 11: 'A/D', 12: 'B/D', 13: 'C/D', 14: 'D/D'}
 
 
-def style_hysogs(layer):
+def hysogs_style_classes(layer=None):
+    """Use the source palette or the standard HYSOGs legend for unstyled TIFFs."""
+    if layer is not None:
+        renderer = layer.renderer()
+        if isinstance(renderer, QgsPalettedRasterRenderer):
+            classes = renderer.classes()
+            if classes:
+                return classes
+        provider = layer.dataProvider()
+        colors = provider.colorTable(1) if provider is not None else []
+        if colors:
+            return [QgsPalettedRasterRenderer.Class(item.value, item.color, item.label)
+                    for item in colors]
     classes = [(1, '#177c80', 'A · Bajo'), (2, '#8ca43e', 'B · Moderadamente bajo'),
                (3, '#ee9f32', 'C · Moderadamente alto'), (4, '#a53653', 'D · Alto'),
                (11, '#6dcbc7', 'A/D'), (12, '#c7d680', 'B/D'),
                (13, '#ffcf80', 'C/D'), (14, '#d78b9d', 'D/D')]
-    renderer = QgsPalettedRasterRenderer(layer.dataProvider(), 1, [
-        QgsPalettedRasterRenderer.Class(value, QColor(color), label) for value, color, label in classes])
+    return [QgsPalettedRasterRenderer.Class(value, QColor(color), label) for value, color, label in classes]
+
+
+def style_hysogs(layer):
+    existing = layer.renderer()
+    if isinstance(existing, QgsPalettedRasterRenderer) and existing.classes():
+        return
+    renderer = QgsPalettedRasterRenderer(layer.dataProvider(), 1, hysogs_style_classes(layer))
     renderer.setOpacity(0.62)
     layer.setRenderer(renderer)
 
@@ -349,16 +368,24 @@ def _owned_layers(project):
             if layer.customProperty(SERVICE_PROPERTY, '') and layer.customProperty(LAYER_PROPERTY, '')}
 
 
+def soil_reference_layer(project, selection):
+    """Return the registered soil reference when its local GeoTIFF exists."""
+    key = (('lucas_texture', 'usda_texture') if selection == 'lucas' else
+           (HYSOGS_SERVICE.service_id, HYSOGS_SERVICE.layers[0].layer_id))
+    layer = _owned_layers(project).get(key)
+    if (layer is not None and layer.isValid() and layer.providerType() == 'gdal'
+            and Path(layer.source()).is_file()):
+        return layer
+    return None
+
+
 def soil_reference_path(project, selection):
     """Resolve the same local GeoTIFF used by the source layer in the map."""
-    layer_key, setting, bundled = (
-        (('lucas_texture', 'usda_texture'), _LUCAS_TEXTURE_SETTING, None) if selection == 'lucas' else
-        ((HYSOGS_SERVICE.service_id, HYSOGS_SERVICE.layers[0].layer_id), _HYSOGS_SETTING, HYSOGS_SERVICE.path))
-    layer = _owned_layers(project).get(layer_key)
-    if layer is not None and layer.isValid() and layer.providerType() == 'gdal':
-        path = Path(layer.source())
-        if path.is_file():
-            return path
+    layer = soil_reference_layer(project, selection)
+    if layer is not None:
+        return Path(layer.source())
+    setting, bundled = ((_LUCAS_TEXTURE_SETTING, None) if selection == 'lucas' else
+                        (_HYSOGS_SETTING, HYSOGS_SERVICE.path))
     configured = QgsSettings().value(setting, '', type=str)
     if configured and Path(configured).is_file():
         return Path(configured)
@@ -664,6 +691,7 @@ def _publish_layers(project, prepared, services, failures=(), *, replace_local=F
 def load_reference_layers(project, services=REFERENCE_SERVICES, layer_factory=QgsRasterLayer,
                           station_factory=None):
     """Synchronous core for headless callers. The plugin uses the task below."""
+    _retire_soilgrids_references(project)
     pending, _, failures = _pending_layers(project, services)
     prepared, errors = _prepare_layers(pending, layer_factory, station_factory=station_factory)
     return _publish_layers(project, prepared, services, failures + errors)
@@ -726,7 +754,8 @@ class ReferenceLayerLoader(QObject):
     def _reference_ids(self):
         # Ownership survives renaming, moving and restoring a saved project.
         # Do not infer ownership from a layer/group title or its data source.
-        return [layer.id() for layer in reference_layers(self.project)]
+        return [layer.id() for layer in reference_layers(self.project)
+                if layer.customProperty(SERVICE_PROPERTY) != 'soilgrids']
 
     @property
     def has_references(self):
@@ -776,12 +805,12 @@ class ReferenceLayerLoader(QObject):
     def load(self, *unused):
         if self._disposed or self.busy:
             return False
+        _retire_soilgrids_references(self.project)
         services = self.services
-        if SOILGRIDS_SERVICE in services:
+        if HYSOGS_SERVICE in services:
             path = QgsSettings().value(_LUCAS_TEXTURE_SETTING, '', type=str)
             if path:
                 services += (_lucas_texture(path),)
-        if HYSOGS_SERVICE in services:
             path = QgsSettings().value(_HYSOGS_SETTING, '', type=str)
             if path and Path(path).is_file():
                 services = tuple(_hysogs_original(path) if service is HYSOGS_SERVICE else service

@@ -449,6 +449,13 @@ class RationalBasinDialogTests(unittest.TestCase):
                 self.assertFalse(playback.color_by_concentration_check.isChecked())
                 self.assertFalse(playback.relief_check.isChecked())
                 QTest.qWait(120)
+                self.assertEqual(playback.progress_slider.value(), 0)
+                self.assertEqual(playback._progress, 0)
+                self.assertEqual(playback.play_button.text(), 'Reproducir')
+                self.assertFalse(playback._timer.isActive())
+                playback.play_button.click()
+                self.assertTrue(playback._timer.isActive())
+                QTest.qWait(120)
                 self.assertGreater(playback._progress, 0)
                 self.assertEqual(set(self.project.mapLayers()), ids)
 

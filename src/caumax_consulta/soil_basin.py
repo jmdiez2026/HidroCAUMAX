@@ -17,6 +17,10 @@ from .basin_hydrology import (MAX_CANDIDATE_CELLS, _basin, _pixel, _reference,
 _HYSOGS_CODES = (1, 2, 3, 4, 11, 12, 13, 14)
 
 
+class _OutsideSoilCoverage(ValueError):
+    pass
+
+
 @dataclass(frozen=True)
 class SoilClassArea:
     code: int
@@ -68,7 +72,7 @@ def _source_window(dataset, transform, basin, basin_crs, source_crs):
     bottom = min(dataset.RasterYSize, math.ceil(max(y for _, y in corners)))
     width, height = right - left, bottom - top
     if width <= 0 or height <= 0:
-        raise ValueError('La cuenca queda fuera de la cobertura del ráster de suelo.')
+        raise _OutsideSoilCoverage('La cuenca queda fuera de la cobertura del ráster de suelo.')
     if width * height > MAX_CANDIDATE_CELLS:
         raise ValueError('La ventana de recorte de suelo excede el límite de celdas admisible.')
     return (left, top, width, height), to_basin, tolerance
@@ -109,14 +113,12 @@ def _select_cells(band, window, transform, basin, to_basin, tolerance, summarize
             selected[row, col] = True
             if summarize:
                 areas[int(values[row, col])] += overlap
-    if not selected.any():
-        raise ValueError('La cuenca no contiene celdas de suelo válidas.')
     if values.dtype.kind == 'f' and np.any(values[selected] != np.trunc(values[selected])):
         raise ValueError('El ráster de suelo debe contener códigos de clase enteros.')
     return values, selected, nodata, areas
 
 
-def _write_clip(staging, dataset, window, values, selected, nodata):
+def _write_clip(staging, dataset, window, values, selected, nodata, palette):
     previous_mask = gdal.GetThreadLocalConfigOption('GDAL_TIFF_INTERNAL_MASK')
     output = band = mask = None
     try:
@@ -126,6 +128,14 @@ def _write_clip(staging, dataset, window, values, selected, nodata):
         if output is None:
             raise ValueError('No se ha podido escribir el GeoTIFF de suelo.')
         band = output.GetRasterBand(1)
+        if (palette and band.GetRasterColorTable() is None
+                and band.DataType in (gdal.GDT_Byte, gdal.GDT_UInt16)):
+            colors = gdal.ColorTable()
+            for value, rgba in palette.items():
+                colors.SetColorEntry(value, rgba)
+            if (band.SetRasterColorTable(colors) != gdal.CE_None
+                    or band.SetRasterColorInterpretation(gdal.GCI_PaletteIndex) != gdal.CE_None):
+                raise ValueError('No se ha podido guardar la paleta del recorte de suelo.')
         if not selected.all():
             if nodata is None:
                 if values.dtype.kind == 'f':
@@ -156,17 +166,10 @@ def _write_clip(staging, dataset, window, values, selected, nodata):
         gdal.SetThreadLocalConfigOption('GDAL_TIFF_INTERNAL_MASK', previous_mask)
 
 
-def clip_soil_categories(analysis, source_path, destination, *, summarize=False, cancelled=lambda: False):
-    """Keep the original grid and palette, weight class areas inside the basin."""
-    _check_cancelled(cancelled)
+def _open_source(source_path):
     path = str(source_path or '').split('|', 1)[0]
     if not path or (not path.startswith('/vsicurl/https://') and not Path(path).is_file()):
         raise ValueError('No se encuentra el ráster de suelo.')
-    target = Path(destination)
-    if (target.suffix.lower() not in ('.tif', '.tiff') or target.exists() or target.is_symlink()
-            or not target.parent.is_dir()):
-        raise ValueError('Se requiere un destino GeoTIFF nuevo en una carpeta disponible.')
-    basin, basin_crs, basin_area = _basin(analysis)
     dataset = gdal.Open(path, gdal.GA_ReadOnly)
     if dataset is None or dataset.RasterCount != 1:
         raise ValueError('El ráster de suelo debe tener una única banda categórica.')
@@ -174,27 +177,59 @@ def clip_soil_categories(analysis, source_path, destination, *, summarize=False,
     transform = dataset.GetGeoTransform(can_return_null=True)
     if transform is None or not all(math.isfinite(value) for value in transform):
         raise ValueError('El ráster de suelo no tiene una malla georreferenciada válida.')
+    return dataset, source_crs, transform
+
+
+def _summary(areas, basin_area):
+    total = math.fsum(areas.values())
+    complete = math.isclose(total, basin_area, rel_tol=1e-7, abs_tol=1e-5)
+    if total > basin_area and not complete:
+        raise ValueError('La superficie clasificada del suelo supera el área de la cuenca.')
+    valid_area = basin_area if complete else total
+    return SoilClipSummary(
+        tuple(SoilClassArea(code, area, 100 * area / basin_area) for code, area in sorted(areas.items())),
+        100 * valid_area / basin_area, basin_area, valid_area)
+
+
+def summarize_hysogs(analysis, source_path, *, cancelled=lambda: False):
+    """Measure class coverage without creating a raster."""
+    _check_cancelled(cancelled)
+    basin, basin_crs, basin_area = _basin(analysis)
+    dataset, source_crs, transform = _open_source(source_path)
+    try:
+        window, to_basin, tolerance = _source_window(dataset, transform, basin, basin_crs, source_crs)
+    except _OutsideSoilCoverage:
+        return _summary({}, basin_area)
+    _, _, _, areas = _select_cells(dataset.GetRasterBand(1), window, transform, basin,
+                                   to_basin, tolerance, True, cancelled)
+    _check_cancelled(cancelled)
+    return _summary(areas, basin_area)
+
+
+def clip_soil_categories(analysis, source_path, destination, *, summarize=False,
+                        palette=None, cancelled=lambda: False):
+    """Keep the original grid and palette, weight class areas inside the basin."""
+    _check_cancelled(cancelled)
+    target = Path(destination)
+    if (target.suffix.lower() not in ('.tif', '.tiff') or target.exists() or target.is_symlink()
+            or not target.parent.is_dir()):
+        raise ValueError('Se requiere un destino GeoTIFF nuevo en una carpeta disponible.')
+    basin, basin_crs, basin_area = _basin(analysis)
+    dataset, source_crs, transform = _open_source(source_path)
     window, to_basin, tolerance = _source_window(dataset, transform, basin, basin_crs, source_crs)
     band = dataset.GetRasterBand(1)
     values, selected, nodata, areas = _select_cells(
         band, window, transform, basin, to_basin, tolerance, summarize, cancelled)
-    summary = None
-    if summarize:
-        total = math.fsum(areas.values())
-        complete = math.isclose(total, basin_area, rel_tol=1e-7, abs_tol=1e-5)
-        if total > basin_area and not complete:
-            raise ValueError('La superficie clasificada del suelo supera el área de la cuenca.')
-        valid_area = basin_area if complete else total
-        summary = SoilClipSummary(
-            tuple(SoilClassArea(code, area, 100 * area / basin_area) for code, area in sorted(areas.items())),
-            100 * valid_area / basin_area, basin_area, valid_area)
+    if not selected.any():
+        raise ValueError('La cuenca no contiene celdas de suelo válidas.')
+    summary = _summary(areas, basin_area) if summarize else None
     _check_cancelled(cancelled)
     handle, staging_name = tempfile.mkstemp(prefix='.hc-soil-', suffix='.tif', dir=target.parent)
     os.close(handle)
     staging = Path(staging_name)
     checked = None
     try:
-        _write_clip(staging, dataset, window, values, selected, nodata)
+        _write_clip(staging, dataset, window, values, selected, nodata, palette)
         checked = gdal.Open(str(staging), gdal.GA_ReadOnly)
         start_x, start_y = gdal.ApplyGeoTransform(transform, *window[:2])
         expected = (start_x, transform[1], transform[2], start_y, transform[4], transform[5])

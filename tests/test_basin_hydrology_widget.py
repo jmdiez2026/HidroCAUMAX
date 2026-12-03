@@ -102,46 +102,53 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         self.widget.deleteLater()
         self.app.processEvents()
 
-    def test_soil_controls_follow_rainfall_and_send_the_selected_texture_source(self):
+    def test_hysogs_controls_stay_in_p0_and_keep_export_eligibility_separate(self):
         widget = self.widget
-        layout = widget.layout()
-        self.assertIs(layout.itemAt(layout.indexOf(widget.rainfall_group) + 1).widget(), widget.soil_group)
-        self.assertEqual([widget.soil_texture_combo.itemData(index)
-                          for index in range(widget.soil_texture_combo.count())],
-                         ['lucas', 'sand', 'silt', 'clay'])
-        self.assertFalse(widget.soil_texture_clip_button.isEnabled())
+        p0_layout = widget.p0_group.layout()
+        self.assertIs(p0_layout.itemAt(p0_layout.count() - 1).layout(), widget._soil_groups_layout)
+        self.assertTrue(widget.p0_group.isAncestorOf(widget.soil_groups_table))
+        self.assertTrue(widget.p0_group.isAncestorOf(widget.soil_groups_clip_button))
+        self.assertTrue(widget.p0_group.isAncestorOf(widget.soil_groups_export_button))
+        self.assertEqual(widget.soil_groups_clip_button.text(), 'Recorte capa HYSOGs')
+        self.assertEqual(widget.soil_groups_export_button.text(), 'Exportar HYSOGs')
+        self.assertFalse(hasattr(widget, 'soil_group'))
+        self.assertFalse(hasattr(widget, 'soil_texture_clip_button'))
         self.assertFalse(widget.soil_groups_clip_button.isEnabled())
-        textures = QSignalSpy(widget.soil_texture_clip_requested)
+        self.assertFalse(widget.soil_groups_export_button.isEnabled())
         groups = QSignalSpy(widget.soil_groups_clip_requested)
+        exports = QSignalSpy(widget.soil_groups_export_requested)
         widget.set_soil_clip_available(True)
-        widget.soil_texture_combo.setCurrentIndex(widget.soil_texture_combo.findData('silt'))
-        widget.soil_texture_clip_button.click()
+        self.assertFalse(widget.soil_groups_export_button.isEnabled())
         widget.soil_groups_clip_button.click()
+        widget.set_soil_groups_export_available(True)
         widget.set_soil_clipping(True)
-        self.assertFalse(widget.soil_texture_combo.isEnabled())
-        widget.soil_texture_clip_button.click()
+        self.assertFalse(widget.soil_groups_clip_button.isEnabled())
+        self.assertTrue(widget.soil_groups_export_button.isEnabled())
         widget.soil_groups_clip_button.click()
-        self.assertEqual(list(textures), [['silt']])
+        widget.soil_groups_export_button.click()
         self.assertEqual(list(groups), [[]])
+        self.assertEqual(list(exports), [[]])
         widget.set_soil_clipping(False)
-        self.assertTrue(widget.soil_texture_clip_button.isEnabled())
-        controls = widget._soil_controls
-        button = widget.soil_groups_clip_button
-        margins = -widget._group_inner_width(widget.soil_group, 0)
-        pair_width = sum(control.minimumSizeHint().width()
-                         for control in (widget.soil_texture_combo, widget.soil_texture_clip_button))
-        pair_width += controls.horizontalSpacing() + margins
-        full_width = pair_width + button.minimumSizeHint().width() + controls.horizontalSpacing()
-        for width, expected_row in ((pair_width - 1, 2), (pair_width, 1), (full_width, 0)):
+        controls = widget._soil_groups_layout
+        actions = widget._soil_groups_actions
+        margins = -widget._group_inner_width(widget.p0_group, 0)
+        button_width = max(widget._control_width(button) for button in
+                           (widget.soil_groups_clip_button, widget.soil_groups_export_button))
+        narrow = margins + button_width
+        wide = narrow + widget._soil_groups_preferred_width() + controls.horizontalSpacing() + 50
+        for width, expected_cell in ((narrow, (1, 0)), (wide, (0, 1)), (narrow, (1, 0))):
             with self.subTest(width=width):
                 widget.fit_width(width)
-                self.assertEqual(controls.getItemPosition(controls.indexOf(button))[0], expected_row)
+                self.assertEqual(controls.getItemPosition(controls.indexOf(actions))[:2], expected_cell)
 
     def test_hydrologic_groups_show_area_and_basin_fraction_until_basin_changes(self):
         table = self.widget.soil_groups_table
         self.assertTrue(table.isHidden())
+        self.widget.set_soil_groups_status('Calculando grupos hidrológicos…')
+        self.assertFalse(self.widget.soil_groups_status_label.isHidden())
         self.widget.set_soil_groups_summary([('B/D', 0.00075, 75.0), ('Sin datos', 0.00025, 25.0)])
         self.assertFalse(table.isHidden())
+        self.assertTrue(self.widget.soil_groups_status_label.isHidden())
         self.assertEqual([table.item(0, column).text() for column in range(3)], ['B/D', '0,00075', '75'])
         self.assertEqual([table.item(1, column).text() for column in range(3)], ['Sin datos', '0,00025', '25'])
         analyses = QSignalSpy(self.widget.soil_analysis_changed)
@@ -151,6 +158,7 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         self.widget.set_analysis(other)
         self.assertTrue(table.isHidden())
         self.assertEqual(table.rowCount(), 0)
+        self.assertEqual(self.widget.soil_groups_status_label.text(), 'Pendiente de cálculo.')
         self.widget.set_analysis(None)
         self.assertEqual(list(analyses), [[self.analysis], [other], [None]])
 

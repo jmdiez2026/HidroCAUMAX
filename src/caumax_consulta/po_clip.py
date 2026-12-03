@@ -216,14 +216,14 @@ def clipped_raster_sha256(path):
     return digest.hexdigest()
 
 
-def export_po_clip(source_path, destination, *, expected_sha256=None):
+def export_clipped_raster(source_path, destination, *, label, expected_sha256=None):
     """Copy the generated raster to the user export folder, never overwrite."""
     source = Path(source_path)
     destination = Path(destination)
     if not source.is_file() or source.is_symlink():
-        raise ValueError('Primero genera un recorte válido de la capa P₀.')
+        raise ValueError(f'Primero genera un recorte válido de la capa {label}.')
     if destination.suffix.lower() not in ('.tif', '.tiff'):
-        raise ValueError('La exportación P₀ debe ser GeoTIFF.')
+        raise ValueError(f'La exportación {label} debe ser GeoTIFF.')
     if not destination.parent.is_dir() or destination.exists() or destination.is_symlink():
         raise ValueError('Ya existe el GeoTIFF de destino o la carpeta no está disponible.')
     handle, staging = tempfile.mkstemp(prefix='.po-export-', suffix='.tif',
@@ -242,6 +242,10 @@ def export_po_clip(source_path, destination, *, expected_sha256=None):
         return destination
     finally:
         staging.unlink(missing_ok=True)
+
+
+def export_po_clip(source_path, destination, *, expected_sha256=None):
+    return export_clipped_raster(source_path, destination, label='P₀', expected_sha256=expected_sha256)
 
 
 def export_pd_clip(source_path, destination, *, expected_sha256=None):

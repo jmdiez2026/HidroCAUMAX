@@ -12,7 +12,7 @@ import re
 from qgis.PyQt.QtCore import QBuffer, QIODevice, QPointF, QRect, QRectF, QSize, QSignalBlocker, Qt, pyqtSignal, QTimer
 from qgis.PyQt.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPen, QPolygonF, QTextDocument
 from qgis.PyQt.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout,
+    QBoxLayout, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout,
     QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu,
     QPushButton, QSizePolicy, QStyle, QStyleOptionComboBox, QTableWidget, QTableWidgetItem,
     QVBoxLayout, QWidget,
@@ -414,8 +414,8 @@ class BasinHydrologyWidget(QWidget):
     buffer_changed = pyqtSignal(str, bool)
     po_edit_requested = pyqtSignal()
     pd_edit_requested = pyqtSignal()
-    soil_texture_clip_requested = pyqtSignal(str)
     soil_groups_clip_requested = pyqtSignal()
+    soil_groups_export_requested = pyqtSignal()
     soil_analysis_changed = pyqtSignal(object)
 
     def __init__(self,parent=None):
@@ -430,6 +430,7 @@ class BasinHydrologyWidget(QWidget):
         self._pd_clipping = False
         self._soil_clip_available = False
         self._soil_clipping = False
+        self._soil_groups_export_ready = False
         self._scale_controls = {}
         self._buffer_available = {'po': False, 'pd': False}
         layout = QVBoxLayout(self)
@@ -495,6 +496,8 @@ class BasinHydrologyWidget(QWidget):
         p0_layout.addLayout(p0_row)
         self._po_layout = p0_row
         self._po_columns = 3
+        p0_layout.addSpacing(3)
+        p0_layout.addLayout(self._build_soil_groups())
         self.rainfall_table = QTableWidget(6,6,self)
         self.rainfall_table.setHorizontalHeader(CompactTableHeader(self.rainfall_table))
         self.rainfall_table.setHorizontalHeaderLabels(
@@ -619,7 +622,7 @@ class BasinHydrologyWidget(QWidget):
         self.plots = _PrecipitationPlots(self)
         self.precipitation_export = ChartExport(self.plots, self.plots.export_dataset, 'Cuantiles Pd-T')
         rainfall_layout.addWidget(self.precipitation_export)
-        layout.addWidget(self._build_soil_group())
+        self._refresh_soil_actions()
         self._statistics_layout_timer=QTimer(self)
         self._statistics_layout_timer.setSingleShot(True)
         self._statistics_layout_timer.timeout.connect(self._fit_statistic_labels)
@@ -636,54 +639,60 @@ class BasinHydrologyWidget(QWidget):
         self._refresh()
         QTimer.singleShot(0,self._fit_statistic_labels)
 
-    def _build_soil_group(self):
-        self.soil_group = group = QGroupBox('Suelos de la cuenca', self)
-        layout = QVBoxLayout(group)
-        layout.setContentsMargins(6, 4, 6, 5)
-        layout.setSpacing(3)
-        self._soil_controls = controls = QGridLayout()
-        controls.setSpacing(4)
-        controls.setColumnStretch(0, 1)
-        self.soil_texture_combo = QComboBox(group)
-        self.soil_texture_combo.setToolTip('Fuente de textura del suelo que se recortará.')
-        self.soil_texture_combo.setSizeAdjustPolicy(QComboBox.AdjustToContents)
-        for label, key in (('LUCAS · Textura USDA', 'lucas'), ('SoilGrids · Arena', 'sand'),
-                           ('SoilGrids · Limo', 'silt'), ('SoilGrids · Arcilla', 'clay')):
-            self.soil_texture_combo.addItem(label, key)
-        self.soil_texture_clip_button = QPushButton('Recortar textura', group)
-        self.soil_texture_clip_button.setToolTip('Recortar la fuente de textura con la divisoria activa.')
-        self.soil_groups_clip_button = QPushButton('Recortar grupos hidrológicos', group)
-        self.soil_groups_clip_button.setToolTip(
-            'Recortar HYSOGs250m con la divisoria activa y calcular la superficie de cada grupo.')
-        for button in (self.soil_texture_clip_button, self.soil_groups_clip_button):
-            button.setStyleSheet('QPushButton { padding: 1px 5px; min-height: 0px; }')
-            button.setMinimumHeight(24)
-            button.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
-        self.soil_texture_combo.setMinimumHeight(24)
-        self.soil_texture_clip_button.clicked.connect(
-            lambda checked=False: self.soil_texture_clip_requested.emit(self.soil_texture_combo.currentData()))
-        self.soil_groups_clip_button.clicked.connect(
-            lambda checked=False: self.soil_groups_clip_requested.emit())
-        controls.addWidget(self.soil_texture_combo, 0, 0)
-        controls.addWidget(self.soil_texture_clip_button, 1, 0, Qt.AlignLeft)
-        controls.addWidget(self.soil_groups_clip_button, 2, 0, Qt.AlignLeft)
-        self._soil_columns = 1
-        layout.addLayout(controls)
+    def _build_soil_groups(self):
+        self._soil_groups_layout = layout = QGridLayout()
+        layout.setHorizontalSpacing(4)
+        layout.setVerticalSpacing(2)
+        layout.setColumnStretch(0, 1)
+        self._soil_groups_side_by_side = True
 
-        self.soil_groups_table = table = QTableWidget(0, 3, group)
+        self._soil_groups_result = result = QWidget(self.p0_group)
+        results_layout = QVBoxLayout(result)
+        results_layout.setContentsMargins(0, 0, 0, 0)
+        results_layout.setSpacing(2)
+        heading = QLabel('Grupos hidrológicos (HYSOGs)', result)
+        heading.setWordWrap(True)
+        font = heading.font()
+        font.setBold(True)
+        heading.setFont(font)
+        results_layout.addWidget(heading)
+        self.soil_groups_status_label = QLabel('Pendiente de cálculo.', result)
+        self.soil_groups_status_label.setWordWrap(True)
+        results_layout.addWidget(self.soil_groups_status_label)
+
+        self.soil_groups_table = table = QTableWidget(0, 3, result)
         table.setHorizontalHeader(CompactTableHeader(table))
-        table.setHorizontalHeaderLabels(['Grupo', 'Superficie (km²)', '% de cuenca'])
+        table.setHorizontalHeaderLabels(('Grupo', 'Superficie (km²)', '% de cuenca'))
         table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         table.verticalHeader().hide()
         table.verticalHeader().setSectionResizeMode(QHeaderView.Fixed)
-        row_height = table.fontMetrics().height() + 4
-        table.verticalHeader().setMinimumSectionSize(row_height)
-        table.verticalHeader().setDefaultSectionSize(row_height)
         table.setEditTriggers(QTableWidget.NoEditTriggers)
+        table.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         table.hide()
-        layout.addWidget(table)
-        self._refresh_soil_actions()
-        return group
+        results_layout.addWidget(table)
+        layout.addWidget(result, 0, 0)
+
+        self._soil_groups_actions = actions = QWidget(self.p0_group)
+        self._soil_groups_action_layout = controls = QVBoxLayout(actions)
+        controls.setContentsMargins(0, 0, 0, 0)
+        controls.setSpacing(2)
+        self.soil_groups_clip_button = QPushButton('Recorte capa HYSOGs', actions)
+        self.soil_groups_export_button = QPushButton('Exportar HYSOGs', actions)
+        for button, asset, tip, signal in (
+            (self.soil_groups_clip_button, 'recorte_hysogs.svg',
+             'Recortar HYSOGs250m con la divisoria activa.', self.soil_groups_clip_requested),
+            (self.soil_groups_export_button, 'exportar_po_modelo2.svg',
+             'Exportar el recorte HYSOGs como GeoTIFF.', self.soil_groups_export_requested),
+        ):
+            button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / asset)))
+            button.setIconSize(QSize(16, 16))
+            button.setStyleSheet('QPushButton { padding: 1px 5px; min-height: 0px; }')
+            button.setFixedHeight(24)
+            button.setToolTip(tip)
+            button.clicked.connect(lambda checked=False, target=signal: target.emit())
+            controls.addWidget(button)
+        layout.addWidget(actions, 0, 1, Qt.AlignTop)
+        return layout
 
     def set_soil_clip_available(self, available):
         self._soil_clip_available = bool(available)
@@ -693,10 +702,17 @@ class BasinHydrologyWidget(QWidget):
         self._soil_clipping = bool(active)
         self._refresh_soil_actions()
 
+    def set_soil_groups_export_available(self, available):
+        self._soil_groups_export_ready = bool(available)
+        self._refresh_soil_actions()
+
     def _refresh_soil_actions(self):
-        enabled = self._soil_clip_available and not self._soil_clipping
-        for control in (self.soil_texture_combo, self.soil_texture_clip_button, self.soil_groups_clip_button):
-            control.setEnabled(enabled)
+        self.soil_groups_clip_button.setEnabled(self._soil_clip_available and not self._soil_clipping)
+        self.soil_groups_export_button.setEnabled(self._soil_clip_available and self._soil_groups_export_ready)
+
+    def set_soil_groups_status(self, text):
+        self.soil_groups_status_label.setText(text)
+        self.soil_groups_status_label.setVisible(bool(text) and self.soil_groups_table.isHidden())
 
     def set_soil_groups_summary(self, rows):
         table = self.soil_groups_table
@@ -708,8 +724,17 @@ class BasinHydrologyWidget(QWidget):
                 item.setTextAlignment(Qt.AlignCenter if column == 0 else Qt.AlignRight | Qt.AlignVCenter)
                 table.setItem(row, column, item)
         table.setVisible(bool(rows))
-        if rows:
-            table.horizontalHeader()._fit_height()
+        self.soil_groups_status_label.setVisible(not rows and bool(self.soil_groups_status_label.text()))
+        self._fit_soil_groups_table()
+
+    def _fit_soil_groups_table(self):
+        table = self.soil_groups_table
+        if not table.rowCount():
+            return
+        row_height = table.fontMetrics().height() + 4
+        table.verticalHeader().setMinimumSectionSize(row_height)
+        table.verticalHeader().setDefaultSectionSize(row_height)
+        table.horizontalHeader()._fit_height()
 
     @staticmethod
     def _edit_button(parent, signal):
@@ -857,7 +882,8 @@ class BasinHydrologyWidget(QWidget):
     def fit_width(self, width):
         """Reflow based on the visible dialog width, including inside a scroll area."""
         for control in (self.po_clip_button, self.po_ramp_button, self.po_export_controls,
-                        self.po_edit_button, self.pd_edit_button, *self._pd_buttons):
+                        self.po_edit_button, self.pd_edit_button, *self._pd_buttons,
+                        self.soil_groups_clip_button, self.soil_groups_export_button):
             # Qt's stylesheet polish can reset the explicit minimum on a button
             # with padding. Preserve complete controls when the rows reflow.
             minimum = control.minimumSizeHint()
@@ -867,32 +893,43 @@ class BasinHydrologyWidget(QWidget):
             control_width = max(minimum.width(), control.sizeHint().width())
             if control.minimumWidth() != control_width:
                 control.setMinimumWidth(control_width)
-        self._fit_p0_controls(self._group_inner_width(self.p0_group, width))
+        p0_width = self._group_inner_width(self.p0_group, width)
+        self._fit_p0_controls(p0_width)
+        self._fit_soil_groups_controls(p0_width)
         rainfall_width = self._group_inner_width(self.rainfall_group, width)
         self._fit_precipitation_queries(rainfall_width)
         self._fit_pd_buttons(rainfall_width)
-        self._fit_soil_controls(self._group_inner_width(self.soil_group, width))
         self._fit_group_heights(width)
 
-    def _fit_soil_controls(self, width):
-        controls = self._soil_controls
-        widgets = (self.soil_texture_combo, self.soil_texture_clip_button, self.soil_groups_clip_button)
-        widths = [self._control_width(widget) for widget in widgets]
-        spacing = controls.horizontalSpacing()
-        if sum(widths) + spacing * 2 <= width:
-            columns = 3
-        elif sum(widths[:2]) + spacing <= width:
-            columns = 2
-        else:
-            columns = 1
-        if columns == self._soil_columns:
+    def _fit_soil_groups_controls(self, width):
+        layout = self._soil_groups_layout
+        actions = self._soil_groups_action_layout
+        result_width = max(self._control_width(self._soil_groups_result), self._soil_groups_preferred_width())
+        button_widths = [self._control_width(button) for button in
+                         (self.soil_groups_clip_button, self.soil_groups_export_button)]
+        beside_results = width >= result_width + layout.horizontalSpacing() + max(button_widths)
+        buttons_share_row = not beside_results and width >= sum(button_widths) + actions.spacing()
+        actions.setDirection(QBoxLayout.LeftToRight if buttons_share_row else QBoxLayout.TopToBottom)
+        self._fit_soil_groups_table()
+        if beside_results == self._soil_groups_side_by_side:
             return
-        self._soil_columns = columns
-        for index, widget in enumerate(widgets):
-            controls.removeWidget(widget)
-            span = 2 if columns == 2 and index == 2 else 1
-            alignment = Qt.AlignLeft if index else Qt.Alignment()
-            controls.addWidget(widget, index // columns, index % columns, 1, span, alignment)
+        self._soil_groups_side_by_side = beside_results
+        layout.removeWidget(self._soil_groups_result)
+        layout.removeWidget(self._soil_groups_actions)
+        if beside_results:
+            layout.addWidget(self._soil_groups_result, 0, 0)
+            layout.addWidget(self._soil_groups_actions, 0, 1, Qt.AlignTop)
+        else:
+            layout.addWidget(self._soil_groups_result, 0, 0, 1, 2)
+            layout.addWidget(self._soil_groups_actions, 1, 0, 1, 2, Qt.AlignRight)
+
+    def _soil_groups_preferred_width(self):
+        table = self.soil_groups_table
+        metrics = table.horizontalHeader().fontMetrics()
+        return sum(
+            max(map(metrics.horizontalAdvance, table.horizontalHeaderItem(column).text().split())) + 12
+            for column in range(table.columnCount())
+        ) + 2 * table.frameWidth()
 
     def _fit_group_heights(self, width=None):
         if width is None:
@@ -1015,6 +1052,8 @@ class BasinHydrologyWidget(QWidget):
             self._analysis = None
             self._state = None
             self.set_soil_groups_summary(())
+            self.set_soil_groups_status('Pendiente de cálculo.')
+            self.set_soil_groups_export_available(False)
             self.soil_analysis_changed.emit(None)
             self._refresh()
             self.changed.emit()
@@ -1058,6 +1097,8 @@ class BasinHydrologyWidget(QWidget):
         try:
             if self._state is None or self._state['basin_fingerprint'] != state['basin_fingerprint']:
                 self.set_soil_groups_summary(())
+                self.set_soil_groups_status('Pendiente de cálculo.')
+                self.set_soil_groups_export_available(False)
             self._state = state
             self.period_spin.setMaximum(max(1e9,state['input_period']))
             self.precipitation_spin.setMaximum(max(1e9,state['input_precipitation']))

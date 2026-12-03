@@ -1,3 +1,9 @@
+# HidroCAUMAX Suelos 1.0.63 · Edición de prueba (03/12/2026)
+
+- Integra el resumen HYSOGs y los botones de recorte y exportación en **Umbral de Escorrentía (P₀)**. El GeoTIFF exportado conserva la paleta.
+- Retira SoilGrids del catálogo y elimina el recuadro inferior de suelos.
+- Abre **Flujo D8** en pausa en el primer fotograma para permitir ajustar el zoom antes de reproducir.
+
 # HidroCAUMAX Suelos 1.0.62 · Edición de prueba (03/12/2026)
 
 - Capas de referencia de grupos hidrológicos HYSOGs250m para España, textura SoilGrids y GeoTIFF LUCAS.

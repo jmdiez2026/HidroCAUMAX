@@ -1,9 +1,10 @@
 # HidroCAUMAX
 
-## HidroCAUMAX Suelos 1.0.62 · Edición de prueba
+## HidroCAUMAX Suelos 1.0.63 · Edición de prueba
 
-- **Capas** incorpora HYSOGs250m para España y SoilGrids para arena, limo y arcilla superficial. **Cargar textura LUCAS…** incorpora el GeoTIFF obtenido de ESDAC.
-- **Suelos de la cuenca**, debajo de Pd‑T en IC‑5.2 y SNZI, recorta las capas a la cuenca activa y muestra la superficie y el porcentaje de cada grupo hidrológico.
+- El recuadro **Umbral de Escorrentía (P₀)** de IC‑5.2 y SNZI muestra los grupos HYSOGs presentes, su superficie y el porcentaje de la cuenca. **Recorte capa HYSOGs** crea el recorte y **Exportar HYSOGs** lo guarda como GeoTIFF con su paleta.
+- **Capas** carga HYSOGs250m para España. **Cargar textura LUCAS…** incorpora el GeoTIFF obtenido de ESDAC.
+- **Flujo D8** abre en el primer fotograma. Ajusta el zoom y pulsa **Reproducir** para empezar.
 - El ZIP experimental se instala solo en el perfil **HidroCAUMAX-Suelos**. La [versión estable 1.0.61](https://github.com/jmdiez2026/HidroCAUMAX/releases/tag/v1.0.61) y su catálogo de actualizaciones siguen disponibles. [Instrucciones para usar ambos perfiles](packaging/windows/Prueba-Suelos-QGIS.md).
 
 ## HidroCAUMAX 1.0.61
@@ -149,7 +150,7 @@ Véase [verificación v1.0.36](docs/verification-1.0.36.md).
 
 Véase [verificación v1.0.35](docs/verification-1.0.35.md).
 
-Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y análisis de cuencas, selección de MDT, morfología, curva hipsométrica, umbral de escorrentía P₀, precipitación diaria máxima Pd y consultas de cuantiles. Nombre visible: **HidroCAUMAX v.1.0**; revisión técnica del paquete: **1.0.62**. Repositorio: **jmdiez2026/HidroCAUMAX**.
+Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y análisis de cuencas, selección de MDT, morfología, curva hipsométrica, umbral de escorrentía P₀, precipitación diaria máxima Pd y consultas de cuantiles. Nombre visible: **HidroCAUMAX v.1.0**; revisión técnica del paquete: **1.0.63**. Repositorio: **jmdiez2026/HidroCAUMAX**.
 
 **Cuenca hidrográfica** admite las capas configuradas manualmente en CAUMAX, incluidas las de 25 m. MDT y direcciones pueden tener distinta extensión si comparten origen, resolución y CRS y cubren toda la cuenca. Se conservan la máscara, divisoria, área y caudal nativos, sin remuestrear ni modificar los archivos. La divisoria de 25 m de la última consulta sustituye a la anterior en QGIS. Véase la [verificación de 1.0.16](docs/verification-1.0.16.md).
 
@@ -284,7 +285,7 @@ AEMET · precipitación (inventario histórico), Tramos de ríos · Pfafstetter 
 - La interpretación morfológica funciona localmente y sin conexión. No necesita claves, cuentas ni servicios de IA.
 - En **Windows de 64 bits**, TauDEM 5.5.0, MPI y sus bibliotecas y datos de GDAL/PROJ están incluidos en el ZIP y se preparan automáticamente. **CAUMAX es el único complemento previo**; el usuario no instala otro complemento ni un motor hidrológico adicional. Se reutilizan las bibliotecas de ejecución de C++ de QGIS/Windows. El paquete de ejecutables integrado es para Windows: en Linux/macOS se requieren los motores GRASS o TauDEM/MPI ya disponibles en esa instalación; no se presenta el ZIP de Windows como un runtime multiplataforma.
 
-La edición Suelos 1.0.62 se distribuye como **experimental** en esta rama. El canal estable continúa en la 1.0.61.
+La edición Suelos 1.0.63 se distribuye como **experimental** en esta rama. El canal estable continúa en la 1.0.61.
 
 ## Instalación
 
@@ -327,7 +328,6 @@ La carga incorpora estas referencias:
 | IGME · Mapa Hidrogeológico | Mapa a escala 1:1.000.000 con hidrogeología, cuencas y unidades hidrogeológicas. |
 | Corine Land Cover · Ocupación del suelo | Servicio multiescala oficial del IGN/SCNE: CLC2018, SIOSE2014 y SIOSE AR2017, según la escala de visualización. |
 | HYSOGs250m · Grupos hidrológicos | Capa local para España con grupos A–D y clases dobles. Se sitúa por encima de la ocupación del suelo y tiene transparencia inicial para combinarlas. |
-| SoilGrids · Textura superficial (0–5 cm) | Capas en línea de arena, limo y arcilla a 250 m. |
 | LUCAS · Textura USDA | GeoTIFF superficial de 500 m. El archivo obtenido de ESDAC se selecciona en **Complementos → HidroCAUMAX → Cargar textura LUCAS…**. |
 
 Las capas WMS se solicitan al servidor al visualizar el mapa y requieren conexión. El comando conserva el CRS y la extensión actual del proyecto. **Limpiar capas** también retira las referencias y sus grupos vacíos; **Capas** permite cargarlas de nuevo. Cambiar el punto de consulta conserva las referencias.
@@ -463,7 +463,7 @@ No se incluyen capas de proyectos, sesiones guardadas, cachés, credenciales ni 
 El empaquetado utiliza **Python 3.10 o posterior** y su biblioteca estándar; no necesita iniciar QGIS:
 
 ```text
-python scripts/build_release.py --output dist --tag v1.0.62
+python scripts/build_release.py --output dist --tag v1.0.63
 ```
 
 Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. Los archivos resultantes quedan fuera del control de versiones mediante `.gitignore`.
@@ -471,8 +471,8 @@ Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. L
 Para añadir el instalador Windows se necesitan **NSIS (`makensis`) y 7-Zip (`7z` o `7zz`)** en la máquina de compilación. No se requiere Python en el equipo donde se ejecuta el instalador:
 
 ```text
-python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_62.zip --manifest dist/release_manifest.json --output-dir dist
-python scripts/build_release.py --output dist --tag v1.0.62 --reuse-zip dist/HidroCAUMAX_v1_0_62.zip --installer dist/HidroCAUMAX_v1_0_62_Setup.exe --installer-manifest dist/installer_manifest.json
+python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_63.zip --manifest dist/release_manifest.json --output-dir dist
+python scripts/build_release.py --output dist --tag v1.0.63 --reuse-zip dist/HidroCAUMAX_v1_0_63.zip --installer dist/HidroCAUMAX_v1_0_63_Setup.exe --installer-manifest dist/installer_manifest.json
 ```
 
 El empaquetador verifica los archivos realmente contenidos en el EXE frente al ZIP, registra las fuentes y la versión del compilador y añade el instalador a las sumas SHA-256 y la página de descarga. El ZIP es reproducible byte a byte; no se presupone que dos versiones distintas de NSIS produzcan un EXE idéntico.

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import numpy as np
 from osgeo import gdal, ogr, osr
 
-from caumax_consulta.soil_basin import clip_soil_categories
+from caumax_consulta.soil_basin import clip_soil_categories, summarize_hysogs
 
 
 class SoilBasinTests(unittest.TestCase):
@@ -60,7 +60,11 @@ class SoilBasinTests(unittest.TestCase):
         original = source.read_bytes()
         basin = self.basin(((1.5, 1), (4.5, 1), (4.5, 3), (1.5, 3)))
         target = self.root / 'clipped.tif'
-        summary = clip_soil_categories(basin, source, target, summarize=True)
+        expected = summarize_hysogs(basin, source)
+        self.assertFalse(target.exists())
+        summary = clip_soil_categories(basin, source, target, summarize=True,
+                                      palette={14: (0, 0, 0, 255)})
+        self.assertEqual(summary, expected)
 
         dataset = gdal.Open(str(target))
         self.assertEqual(dataset.GetGeoTransform(), (340100., 100., 0., 4599900., 0., -100.))
@@ -89,6 +93,23 @@ class SoilBasinTests(unittest.TestCase):
         dataset = gdal.Open(str(target))
         np.testing.assert_array_equal(dataset.ReadAsArray(), [[1, 255], [4, 255]])
         dataset = None
+
+    def test_summary_reports_no_coverage_as_zero_and_unstyled_clip_embeds_palette(self):
+        source = self.root / 'unstyled.tif'
+        dataset = gdal.GetDriverByName('GTiff').Create(str(source), 1, 1, 1, gdal.GDT_Byte)
+        dataset.SetGeoTransform(self.transform)
+        dataset.SetProjection(self.crs.ExportToWkt())
+        dataset.GetRasterBand(1).WriteArray(np.array([[3]], dtype=np.uint8))
+        dataset = None
+        outside = self.basin(((2, 0), (3, 0), (3, 1), (2, 1)))
+        summary = summarize_hysogs(outside, source)
+        self.assertEqual((summary.classes, summary.coverage_percent, summary.valid_area_m2), ((), 0., 0.))
+        inside = self.basin(((0, 0), (1, 0), (1, 1), (0, 1)))
+        target = self.root / 'clipped.tif'
+        colors = {3: (232, 150, 41, 255)}
+        clip_soil_categories(inside, source, target, summarize=True, palette=colors)
+        dataset = gdal.Open(str(target))
+        self.assertEqual(dataset.GetRasterBand(1).GetRasterColorTable().GetColorEntry(3), colors[3])
 
     def test_lucas_mask_retains_valid_zero_and_rejects_cells_outside_divisoria(self):
         source = self.make_source([[0, 2, 3], [4, 11, 12], [13, 14, 15]])

@@ -4364,7 +4364,7 @@ class BasinDialog(QDialog):
         if self._disposed:
             return
         self._disposed = True
-        self._soil_basin_controller.cancel()
+        self._soil_basin_controller.dispose()
         self._stop_flow_animation()
         for signal in self._preview_signals:
             try:

@@ -593,7 +593,7 @@ class FlowAnimationDialog(QDialog):
             self._overlay.setVisible(not self.relief_check.isChecked())
             self._set_palette()
             self._apply_appearance()
-            self._restart()
+            self._render_progress(self._progress)
 
     def _set_unit_weight(self, weights):
         self._unit_weight = max(1., float(np.mean(weights))) if len(weights) else 1.

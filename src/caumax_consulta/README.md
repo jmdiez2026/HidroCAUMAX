@@ -1,6 +1,6 @@
 # HidroCAUMAX v.1.0
 
-Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica del paquete es **1.0.62** y la identificación visible es **HidroCAUMAX v.1.0**. Incluye procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales, **P₀ y precipitación máxima diaria de la cuenca**, e interpretación automática local. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio.
+Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica del paquete es **1.0.63** y la identificación visible es **HidroCAUMAX v.1.0**. Incluye procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales, **P₀ y precipitación máxima diaria de la cuenca**, e interpretación automática local. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio.
 
 Esta edición experimental de suelos se instala desde ZIP en el perfil **HidroCAUMAX-Suelos**. Para volver a la versión estable 1.0.61, cambia al perfil habitual de QGIS.
 
@@ -354,12 +354,11 @@ La carga incorpora estas referencias:
 | IGME · Mapa Hidrogeológico | Mapa a escala 1:1.000.000 con hidrogeología, cuencas y unidades hidrogeológicas. |
 | Corine Land Cover · Ocupación del suelo | Servicio multiescala oficial del IGN/SCNE: CLC2018, SIOSE2014 y SIOSE AR2017, según la escala de visualización. |
 | HYSOGs250m · Grupos hidrológicos | GeoTIFF de España a unos 250 m, con clases dobles y simbología transparente para la superposición. |
-| SoilGrids · Textura superficial (0–5 cm) | Arena, limo y arcilla a 250 m mediante los servicios de ISRIC. |
 | LUCAS · Textura USDA | GeoTIFF de 500 m obtenido de ESDAC y seleccionado desde **Cargar textura LUCAS…**. |
 
 **Po España (CLC2000) 100mx100m · AdrLBallesteros** es un GeoTIFF local de 100 × 100 m en EPSG:25830 incluido en `ResolucionMejorada/` del complemento. Se conserva el archivo original y su atribución. `data/po_clc2000_provenance.json` registra su huella SHA-256. Es también el P0 propuesto al abrir Configurar capas de cálculo.
 
-Las capas WMS se solicitan al servidor al visualizar el mapa y requieren conexión. **Suelos de la cuenca**, debajo de Pd‑T, recorta la fuente elegida y muestra, para HYSOGs250m, las superficies y porcentajes sobre la cuenca completa. La tabla distingue las clases dobles y las zonas sin datos.
+Las capas WMS se solicitan al servidor al visualizar el mapa y requieren conexión. Dentro de **Umbral de Escorrentía (P₀)**, la tabla HYSOGs muestra las superficies y porcentajes sobre la cuenca completa. Distingue las clases dobles y las zonas sin datos. **Recorte capa HYSOGs** añade el recorte al mapa y **Exportar HYSOGs** guarda una copia GeoTIFF con su paleta.
 
 **Google Satellite** se coloca fuera del grupo de referencias, inmediatamente debajo de **Google Terrain**. Comienza desactivada en cada carga de referencias y se retira con ellas al volver a pulsar **Capas**. Utiliza teselas XYZ del servidor de Google, con atribución a Google y sus proveedores.
 
@@ -412,7 +411,7 @@ El runtime empaquetado es para Windows de 64 bits. Linux/macOS pueden utilizar m
 
 ## Instalación y uso
 
-La [publicación estable 1.0.61](https://github.com/jmdiez2026/HidroCAUMAX/releases/tag/v1.0.61) incluye el instalador de Windows. Para probar Suelos 1.0.62, usa el ZIP experimental en el perfil **HidroCAUMAX-Suelos**.
+La [publicación estable 1.0.61](https://github.com/jmdiez2026/HidroCAUMAX/releases/tag/v1.0.61) incluye el instalador de Windows. Para probar Suelos 1.0.63, usa el ZIP experimental en el perfil **HidroCAUMAX-Suelos**.
 
 1. Antes de actualizar, realiza la migración previa de resultados a `C:\HidroCAUMAX` y conserva los originales; después instala **HidroCAUMAX_v1_0_48.zip**, sin descomprimir, desde **Complementos → Administrar e instalar complementos → Instalar a partir de ZIP**. Acepta sustituir la instalación auxiliar anterior y reinicia QGIS después de actualizar para cargar todos los módulos de esta revisión. El nombre visible es **HidroCAUMAX v.1.0**; la carpeta interna sigue siendo **caumax_consulta** para conservar la continuidad de la actualización.
 2. Activa CAUMAX, carga sus capas y abre **Mapa de caudales máximos → Consulta de capas de caudales máximos**. Selecciona periodo y punto; pulsa **Consultar**.

@@ -34,9 +34,14 @@ class SoilBasinDialogTests(unittest.TestCase):
         source = gdal.GetDriverByName('GTiff').Create(str(self.source), 9, 9, 1, gdal.GDT_Byte)
         source.SetGeoTransform(self.case.fixture.transform)
         source.SetProjection(self.case.fixture.reference.ExportToWkt())
-        source.GetRasterBand(1).SetNoDataValue(255)
-        source.GetRasterBand(1).WriteArray(values)
-        source = None
+        band = source.GetRasterBand(1)
+        colors = gdal.ColorTable()
+        colors.SetColorEntry(3, (49, 74, 160, 255))
+        colors.SetColorEntry(12, (118, 212, 81, 255))
+        band.SetRasterColorTable(colors)
+        band.SetNoDataValue(255)
+        band.WriteArray(values)
+        band = source = None
 
     def complete(self, button):
         button.click()
@@ -60,6 +65,16 @@ class SoilBasinDialogTests(unittest.TestCase):
             for dialog in (self.case.dialog, snzi_dialog):
                 with self.subTest(origin=dialog.query.source_kind):
                     widget = dialog.basin_hydrology_widget
+                    layers_before = set(self.project.mapLayers())
+                    dialog._soil_basin_controller._start_summary()
+                    summary = self.case.manager.tasks[-1]
+                    self.assertIsNone(summary.destination)
+                    self.assertTrue(summary.run(), summary.error)
+                    summary.finished(True)
+                    table = widget.soil_groups_table
+                    self.assertEqual({table.item(row, 0).text() for row in range(table.rowCount())}, {'C', 'B/D'})
+                    self.assertEqual(set(self.project.mapLayers()), layers_before)
+                    self.assertFalse(widget.soil_groups_export_button.isEnabled())
                     task = self.complete(widget.soil_groups_clip_button)
                     groups = [layer for layer in self.project.mapLayers().values()
                               if layer.customProperty(SOIL_CROP_PROPERTY) == 'groups']
@@ -69,8 +84,15 @@ class SoilBasinDialogTests(unittest.TestCase):
                     self.assertFalse(official.findLayer(layer.id()))
                     self.assertEqual(layer.renderer().type(), 'paletted')
                     self.assertLess(layer.renderer().opacity(), 1.)
-                    table = widget.soil_groups_table
-                    self.assertEqual({table.item(row, 0).text() for row in range(table.rowCount())}, {'C', 'B/D'})
+                    classes = {int(item.value): item.color.getRgb() for item in layer.renderer().classes()}
+                    self.assertEqual(classes[3], (49, 74, 160, 255))
+                    self.assertEqual(classes[12], (118, 212, 81, 255))
+                    self.assertTrue(widget.soil_groups_export_button.isEnabled())
+                    output = self.folder / f'HYSOGs_{dialog.query.source_kind}'
+                    with patch('caumax_consulta.soil_basin_controller.QFileDialog.getSaveFileName',
+                               return_value=(str(output), '')):
+                        widget.soil_groups_export_button.click()
+                    self.assertEqual(output.with_suffix('.tif').read_bytes(), task.destination.read_bytes())
                     self.assertAlmostEqual(task.summary.coverage_percent, 100.)
                     self.assertAlmostEqual(sum(record.percent for record in task.summary.classes), 100.)
             self.assertEqual(self.source.read_bytes(), original)
@@ -78,21 +100,19 @@ class SoilBasinDialogTests(unittest.TestCase):
             self.assertFalse(any(layer.customProperty(SOIL_CROP_PROPERTY)
                                  for layer in self.project.mapLayers().values()))
 
-    def test_lucas_is_distinct_from_group_cut_and_outdated_tasks_do_not_publish(self):
+    def test_outdated_group_tasks_do_not_publish(self):
         dialog = self.case.dialog
         widget = dialog.basin_hydrology_widget
         with patch('caumax_consulta.soil_basin_controller.soil_reference_path', return_value=self.source):
-            widget.soil_texture_combo.setCurrentIndex(widget.soil_texture_combo.findData('lucas'))
-            task = self.complete(widget.soil_texture_clip_button)
-            self.assertEqual(task.selection, 'lucas')
-            self.assertTrue(task.destination.is_file())
-            self.assertEqual(widget.soil_groups_table.rowCount(), 0)
+            self.assertFalse(hasattr(widget, 'soil_group'))
             widget.soil_groups_clip_button.click()
             pending = self.case.manager.tasks[-1]
             self.assertTrue(pending.run(), pending.error)
             widget.set_analysis(None)
             pending.finished(True)
             self.assertFalse(pending.destination.exists())
+            self.assertEqual(widget.soil_groups_table.rowCount(), 0)
+            self.assertFalse(widget.soil_groups_export_button.isEnabled())
             self.assertFalse(any(layer.customProperty(SOIL_CROP_PROPERTY)
                                  for layer in self.project.mapLayers().values()))
 
