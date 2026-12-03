@@ -4,7 +4,7 @@ Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica
 
 ## Novedades v1.0.58
 
-**Flujo D8** abre con los ajustes desplegados, la vista 2D y la rampa azul. Aplica el formato **Flechas**, densidad, longitud, grosor y opacidad del **100 %**, ralentización inicial de **1,8×**, contorno de contraste y velocidad de **0,14×**. **Pausar** se muestra en rojo durante la reproducción y queda a la altura de los botones de fotograma.
+**Flujo D8** abre con los ajustes desplegados, la vista 2D y la rampa azul. Aplica el formato **Flechas**, longitud del **130 %**, densidad, grosor y opacidad del **100 %**, ralentización inicial de **1,8×**, contorno de contraste y velocidad de **0,13×**. **Pausar** se muestra en rojo durante la reproducción y queda a la altura de los botones de fotograma.
 
 ## Novedades v1.0.57
 

@@ -2,7 +2,7 @@
 
 ## HidroCAUMAX 1.0.58
 
-- **Flujo D8** abre con el panel de ajustes visible, flechas al **100 %** y velocidad de **0,14×** en IC-5.2 y SNZI. **Pausar** se muestra en rojo y a la altura de los controles de avance y retroceso. **Restablecer**, **Descargar vídeo** y **Cerrar** son más compactos.
+- **Flujo D8** abre con el panel de ajustes visible, flechas con longitud del **130 %** y velocidad de **0,13×** en IC-5.2 y SNZI. **Pausar** se muestra en rojo y a la altura de los controles de avance y retroceso. **Restablecer**, **Descargar vídeo** y **Cerrar** son más compactos.
 
 ## HidroCAUMAX 1.0.57
 

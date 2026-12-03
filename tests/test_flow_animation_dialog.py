@@ -120,12 +120,12 @@ class FlowAnimationDialogTests(unittest.TestCase):
         self.assertTrue(dialog.outline_check.isChecked())
         controls = (dialog.density_spin, dialog.arrow_size_spin, dialog.arrow_width_spin,
                     dialog.start_slow_spin, dialog.opacity_spin)
-        self.assertEqual(tuple(control.value() for control in controls), (100, 100, 100, 1.8, 100))
+        self.assertEqual(tuple(control.value() for control in controls), (100, 130, 100, 1.8, 100))
         self.assertTrue(all(control.isEnabled() for control in controls))
         self.assertEqual(dialog.arrow_style_combo.currentData(), 'arrow')
         self.assertEqual(dialog.palette_combo.currentText(), 'Azul')
-        self.assertEqual(dialog.speed_value_label.text(), '0,14×')
-        self.assertAlmostEqual(dialog.playback_rate(), .14, delta=.0006)
+        self.assertEqual(dialog.speed_value_label.text(), '0,13×')
+        self.assertAlmostEqual(dialog.playback_rate(), .13, delta=.0006)
 
     def test_initial_settings_are_expanded_and_autoplay_starts_from_frame_zero(self):
         dialog = FlowAnimationDialog(self.canvas, _Animation())
