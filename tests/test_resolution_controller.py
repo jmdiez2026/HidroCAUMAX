@@ -67,6 +67,7 @@ class ResolutionControllerTests(unittest.TestCase):
         self.snap_options=[]
         self.controllers=[]
         self.catalog=[option(25),option(5),option(2,False),option(.5,False)]
+        self.production_download=rc._download_dem
         self.patchers=[
             patch.object(rc,'_discover_resolutions',side_effect=self.fake_discover),
             patch.object(rc,'_download_dem',side_effect=self.fake_download),
@@ -163,6 +164,66 @@ class ResolutionControllerTests(unittest.TestCase):
         self.assertFalse(by_key['0.5']['available'])
         self.assertTrue(all(t is self.app.thread() for t in self.threads))
         self.assertEqual(self.downloads,[])
+
+    def write_local_mdt2(self, width=250):
+        source = self.folder/'hoja-MDT02.tif'
+        dataset = gdal.GetDriverByName('GTiff').Create(str(source), width, 250, 1, gdal.GDT_Float32)
+        dataset.SetGeoTransform((0, 2, 0, 500, 0, -2))
+        dataset.SetProjection(self.query.crs.toWkt())
+        dataset.GetRasterBand(1).Fill(100.)
+        dataset = None
+        return source
+
+    def test_select_local_mdt2_runs_the_shared_controller_and_preserves_native_query(self):
+        controller = self.controller()
+        self.discover(controller)
+        source = self.write_local_mdt2()
+        original_bytes = source.read_bytes()
+        with patch.object(rc, '_buffered_bounds', return_value=(0., 0., 500., 500.)), \
+                patch.object(rc, '_download_dem', wraps=self.production_download):
+            self.assertTrue(controller.select('2', local_mdt2=(source,)))
+            self.wait(lambda: not controller.busy)
+        self.assertEqual(self.errors, [])
+        self.assertEqual(controller.active_key, '2')
+        metadata = controller.variants['2']['metadata']
+        self.assertEqual(metadata['native_resolution'], 2.)
+        self.assertEqual(metadata['mdt_source'], 'GeoTIFF MDT02 local')
+        key, analysis, query = self.results[-1]
+        self.assertEqual(key, '2')
+        self.assertEqual((analysis.cell_width, analysis.cell_height), (2., 2.))
+        self.assertEqual((query.x, query.y, query.flow, query.period),
+                         (self.query.x, self.query.y, self.query.flow, self.query.period))
+        self.assertNotEqual(query.dem_path, str(source))
+        self.assertEqual(source.read_bytes(), original_bytes)
+
+    def test_incomplete_local_mdt2_does_not_replace_active_variant(self):
+        controller = self.controller()
+        self.discover(controller)
+        source = self.write_local_mdt2(width=125)
+        with patch.object(rc, '_buffered_bounds', return_value=(0., 0., 500., 500.)), \
+                patch.object(rc, '_download_dem', wraps=self.production_download):
+            self.assertTrue(controller.select('2', local_mdt2=(source,)))
+            self.wait(lambda: not controller.busy)
+        self.assertEqual(controller.active_key, '500')
+        self.assertIsNone(controller.requested_key)
+        self.assertNotIn('2', controller.variants)
+        self.assertEqual(self.results, [])
+        self.assertIn('no cubren', self.errors[-1].lower())
+
+    def test_regional_mdt2_only_checks_coverage_when_selected(self):
+        controller = self.controller()
+        self.discover(controller)
+        with patch.object(controller, 'can_try_regional_mdt2', return_value=True), \
+                patch('caumax_consulta.regional_mdt2.prepare_regional_mdt2',
+                      side_effect=ValueError('Sin cobertura regional de 2 m.')) as remote, \
+                patch.object(rc, '_download_dem', wraps=self.production_download):
+            remote.assert_not_called()
+            self.assertTrue(controller.select('2'))
+            self.wait(lambda: not controller.busy)
+            remote.assert_called_once()
+        self.assertEqual(controller.active_key, '500')
+        self.assertEqual(self.results, [])
+        self.assertIn('Sin cobertura regional', self.errors[-1])
 
     def test_ambiguous_snap_keeps_active_basin_and_offers_reviewable_native_context(self):
         c=self.controller()

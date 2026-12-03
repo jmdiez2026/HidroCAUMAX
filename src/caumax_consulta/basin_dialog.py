@@ -218,6 +218,7 @@ class BasinDialog(QDialog):
         self._resolution_controller = None
         self._active_resolution_key = None
         self._resolution_pending = False
+        self._mdt2_request = None
         self._saving_project = False
         self._resolution_loading = False
         self._resolution_discovering = False
@@ -1125,7 +1126,7 @@ class BasinDialog(QDialog):
                 {'key': key, 'resolution': float(key), 'available': False,
                  'label': 'MDT ' + key + ' m',
                  'status': 'Preparando cuenca de referencia'}
-                for key in ('500', '25', '5')
+                for key in ('500', '25', '5', '2')
             ])
         try:
             directions = QgsRasterLayer(str(self.query.directions_path), 'Direcciones de drenaje', 'gdal')
@@ -1261,6 +1262,7 @@ class BasinDialog(QDialog):
 
     def _setup_resolutions(self, resolution_state=None):
         self._close_outlet_selection()
+        self._mdt2_request = None
         from .resolution_controller import ResolutionController, base_variant_key
         if self._resolution_controller is not None:
             self._resolution_controller.dispose()
@@ -1288,6 +1290,7 @@ class BasinDialog(QDialog):
             self._resolution_options(controller.options)
             self._cache_variant_state()
             self._resolution_discovering = True
+            self._refresh_mdt2_choice()
             self.save_project_button.setEnabled(False)
             controller.discover()
 
@@ -2571,9 +2574,15 @@ class BasinDialog(QDialog):
         self.resolution_checkboxes = {}
         self._resolution_layout_columns = None
         rational = is_rational_query(self.query)
-        for option in options:
+        displayed = list(options)
+        mdt2 = next((option for option in displayed if option['key'] == '2'), None)
+        mdt5 = next((option for option in displayed if option['key'] == '5'), None)
+        if mdt2 is not None and mdt5 is not None:
+            displayed.remove(mdt2)
+            displayed.insert(displayed.index(mdt5) + 1, mdt2)
+        for option in displayed:
             key = option['key']
-            if rational and key in ('2', '0.5'):
+            if rational and key == '0.5':
                 continue
             text = _compact_resolution(option['resolution'])
             box = QCheckBox(text, self._resolution_checks_widget)
@@ -2584,9 +2593,32 @@ class BasinDialog(QDialog):
             box.setChecked(key == self._active_resolution_key)
             box.clicked.connect(lambda checked=False, key=key: self._select_resolution(key))
             self.resolution_checkboxes[key] = box
+        self._refresh_mdt2_choice()
         self._layout_resolution_options()
         self._refresh_outlet_button()
         self._sync_d8_resolution_options()
+
+    def _refresh_mdt2_choice(self):
+        box = self.resolution_checkboxes.get('2')
+        if box is not None:
+            box.setEnabled(self.analysis is not None and self._resolution_controller is not None
+                           and not self._resolution_discovering and not self._saving_project)
+
+    def _choose_local_mdt2(self, status):
+        notice = QMessageBox(QMessageBox.Information, 'MDT de 2 m', str(status), parent=self)
+        notice.setTextFormat(Qt.PlainText)
+        notice.setInformativeText('Puedes seleccionar uno o varios GeoTIFF o COG nativos del MDT02 '
+                                  'que cubran la cuenca. Se conserva la cuenca activa mientras tanto.')
+        choose = notice.addButton('Elegir archivos MDT02…', QMessageBox.AcceptRole)
+        cancel = notice.addButton(QMessageBox.Cancel)
+        notice.setDefaultButton(choose)
+        notice.setEscapeButton(cancel)
+        notice.exec_()
+        if notice.clickedButton() is not choose or self._disposed:
+            return ()
+        paths, _ = QFileDialog.getOpenFileNames(self, 'Elegir archivos MDT02', '',
+                                               'GeoTIFF o COG (*.tif *.tiff *.TIF *.TIFF)')
+        return tuple(paths)
 
     def _layout_resolution_options(self):
         """Wrap legacy resolution labels instead of clipping the checkbox text."""
@@ -2629,6 +2661,7 @@ class BasinDialog(QDialog):
     def _resolution_error(self, text):
         if self._disposed:
             return
+        request, self._mdt2_request = self._mdt2_request, None
         self._resolution_pending = False
         self._resolution_discovering = False
         self.resolution_status.setText(str(text))
@@ -2643,6 +2676,17 @@ class BasinDialog(QDialog):
         self.save_project_button.setEnabled(self.analysis is not None)
         self._set_export_enabled(self._smoothing_ready)
         self._refresh_basin_hydrology_controls()
+        if request is not None:
+            reason = str(text) + '\nSe conserva la cuenca y el MDT anteriores.'
+            if (request == 'automatic' and controller is not None
+                    and not getattr(controller, 'outlet_selection_context', None)):
+                paths = self._choose_local_mdt2(reason)
+                if paths and controller is self._resolution_controller:
+                    self._select_resolution('2', local_mdt2=paths)
+                return
+            QMessageBox.warning(self, 'MDT de 2 m', reason)
+            if self._disposed or controller is not self._resolution_controller:
+                return
         if self._outlet_apply_pending:
             self._resume_outlet_selection(str(text))
         if (controller is not None and getattr(controller, 'outlet_selection_context', None)
@@ -2869,6 +2913,8 @@ class BasinDialog(QDialog):
         if task is not None:
             task.cancel()
         self._resolution_pending = self._resolution_discovering = False
+        self._mdt2_request = None
+        self._refresh_mdt2_choice()
         self.progress.hide()
         self.resolution_progress.hide()
         if hasattr(self, 'drainage_progress'):
@@ -2887,7 +2933,9 @@ class BasinDialog(QDialog):
     def _refresh_resolutions(self):
         self._close_outlet_selection()
         if self._resolution_controller is not None and not self._saving_project:
+            self._mdt2_request = None
             self._resolution_discovering = True
+            self._refresh_mdt2_choice()
             self.save_project_button.setEnabled(False)
             self._resolution_controller.discover()
 
@@ -2899,21 +2947,50 @@ class BasinDialog(QDialog):
             controller.variants[key]['analysis'] = self.analysis
             controller.variants[key]['smoothing_state'] = self.get_smoothing_state()
 
-    def _select_resolution(self, key):
-        self._close_outlet_selection()
-        if self._disposed or self._saving_project or self._resolution_controller is None:
-            return
+    def _leave_resolution(self, key):
         if key != self._active_resolution_key:
             self._stop_flow_animation()
         self._delineation_cleared = False
         self._cancel_drainage()
         self._cancel_basin_hydrology()
         self._cancel_surface()
+
+    def _select_resolution(self, key, *, local_mdt2=None):
+        controller = self._resolution_controller
+        if self._disposed or self._saving_project or controller is None:
+            return
+        if key == '2':
+            if self.analysis is None or self._resolution_discovering:
+                return
+            if self._resolution_pending and controller.requested_key == key:
+                return
+            option = next((item for item in controller.options if item['key'] == '2'), {})
+            regional = getattr(controller, 'can_try_regional_mdt2', None)
+            if (not local_mdt2 and not option.get('available')
+                    and not (callable(regional) and regional() is True)):
+                checked_key = (controller.requested_key if self._resolution_pending else None)
+                checked = self.resolution_checkboxes.get(checked_key or self._active_resolution_key)
+                if checked is not None:
+                    checked.setChecked(True)
+                local_mdt2 = self._choose_local_mdt2(
+                    option.get('status') or 'No hay cobertura automática comprobada de MDT de 2 m.')
+                if (not local_mdt2 or self._disposed or self._saving_project
+                        or self._resolution_discovering or controller is not self._resolution_controller):
+                    return
+            choice = self.resolution_checkboxes.get('2')
+            if local_mdt2 and choice is not None:
+                choice.setChecked(True)
+        self._close_outlet_selection()
+        # A new MDT02 can still fail while its coverage is being checked. Keep
+        # current workers and layers until the replacement has been validated.
+        if key != '2' or key == self._active_resolution_key:
+            self._leave_resolution(key)
         self._cache_variant_state()
         if (key == self._active_resolution_key
-                and not self._resolution_controller.needs_reference_check(key)):
+                and not local_mdt2 and not controller.needs_reference_check(key)):
             if self._resolution_pending:
-                self._resolution_controller.cancel()
+                self._mdt2_request = None
+                controller.cancel()
                 self._resolution_pending = False
                 self.resolution_progress.hide()
                 self.resolution_refresh_button.setEnabled(True)
@@ -2923,9 +3000,10 @@ class BasinDialog(QDialog):
                 self.resolution_status.setText('Se mantiene el MDT activo; descarga anterior cancelada.')
             self._queue_smoothing()
             return
-        if self._resolution_pending and self._resolution_controller.requested_key == key:
+        if self._resolution_pending and controller.requested_key == key:
             return
-        self._clear_interpretations()
+        if key != '2':
+            self._clear_interpretations()
         self._resolution_pending = True
         self._refresh_flow_animation_button()
         self._render_interpretations()
@@ -2935,17 +3013,27 @@ class BasinDialog(QDialog):
         self._set_export_enabled(False)
         self.resolution_progress.show()
         self.resolution_refresh_button.setEnabled(False)
-        self._resolution_controller.select(key)
+        self._mdt2_request = ('local' if local_mdt2 else 'automatic') if key == '2' else None
+        if local_mdt2:
+            try:
+                controller.select(key, local_mdt2=local_mdt2)
+            except (OSError, ValueError) as error:
+                self._resolution_error(str(error))
+        else:
+            controller.select(key)
         self._sync_d8_resolution_options()
         self._refresh_drainage_controls()
 
     def _resolution_result(self, key, analysis, query):
         if self._disposed:
             return
+        request, self._mdt2_request = self._mdt2_request, None
         if not self._outlet_apply_pending:
             self._close_outlet_selection()
         previous_hydrology = self.basin_hydrology_widget.snapshot() or {}
         previous_quantiles = self.quantiles_widget.snapshot() or {}
+        if key == '2' and request is not None:
+            self._leave_resolution(key)
         # A manual outlet can replace the current resolution in the controller.
         # Do not write the previous basin/smoothing back over that new result.
         if key != self._active_resolution_key or analysis is self.analysis:

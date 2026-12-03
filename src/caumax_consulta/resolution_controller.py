@@ -5,12 +5,13 @@ callbacks are delivered by QObject slots or QgsTask.finished on the Qt thread.
 The native caudal query remains unchanged apart from its DEM/direction paths.
 """
 from copy import deepcopy
-from dataclasses import replace
+from dataclasses import dataclass, replace
 import hashlib
 import math
 from pathlib import Path
 import tempfile
 import time
+from uuid import uuid4
 
 from osgeo import gdal, ogr, osr
 from qgis.PyQt.QtCore import QObject, pyqtSignal, pyqtSlot
@@ -18,6 +19,17 @@ from qgis.core import QgsApplication, QgsTask
 
 
 _STANDARD_RESOLUTIONS=(25.0,5.0,2.0,.5)
+
+
+@dataclass(frozen=True)
+class _Mdt2Source:
+    resolution_m = 2.0
+    local_paths: tuple = ()
+    cache_tag: str = 'regional'
+
+    @property
+    def provider(self):
+        return 'GeoTIFF MDT02 local' if self.local_paths else 'ITACyL · MDT02 PNOA-LiDAR'
 
 
 def _key(resolution):
@@ -74,6 +86,14 @@ def _discover_resolutions(bounds,crs_wkt,cancelled,progress):
 
 
 def _download_dem(option,bounds,crs_wkt,destination,cancelled,progress):
+    if isinstance(option, _Mdt2Source):
+        if option.local_paths:
+            from .local_mdt2 import prepare_local_mdt2
+            return prepare_local_mdt2(option.local_paths, bounds, crs_wkt, destination,
+                                      cancelled=cancelled, progress=progress)
+        from .regional_mdt2 import prepare_regional_mdt2
+        return prepare_regional_mdt2(bounds, crs_wkt, destination,
+                                     cancelled=cancelled, progress=progress)
     from .dem_provider import download_dem
     return download_dem(option,bounds,crs_wkt,destination,
                         cancelled=cancelled,progress=progress)
@@ -169,9 +189,10 @@ def _build(option,bounds,basin_crs,source_crs,x,y,cache_root,snap_options,cancel
         directory=Path(cache_root)/('extent_'+str(attempt))
         directory.mkdir(parents=True,exist_ok=True)
         label='MDT de '+_key(getattr(option,'resolution_m',getattr(option,'resolution',None)))+' m'
-        publish(label+': descargando cobertura'+(' ampliada' if attempt else ''),0)
+        action = 'preparando' if isinstance(option, _Mdt2Source) and option.local_paths else 'descargando'
+        publish(label+': '+action+' cobertura'+(' ampliada' if attempt else ''),0)
         path=_download_dem(option,current,basin_crs,directory/'mdt.tif',cancelled,
-                           lambda p:publish(label+': descargando',float(p)*.45))
+                           lambda p:publish(label+': '+action,float(p)*.45))
         _check(cancelled)
         native_x,native_y=_dem_point(path,source_crs,x,y)
         publish(label+': calculando drenaje y cuenca',45)
@@ -196,6 +217,8 @@ def _build(option,bounds,basin_crs,source_crs,x,y,cache_root,snap_options,cancel
     metadata=dict(getattr(result,'metadata',{}) or {})
     metadata.update(download_bounds=current,coverage_attempts=attempt+1,
                     native_resolution=float(getattr(option,'resolution_m',getattr(option,'resolution',None))))
+    if isinstance(option, _Mdt2Source):
+        metadata['mdt_source'] = option.provider
     snap=(getattr(analysis,'diagnostics',{}) or {}).get('outlet_snap')
     if snap:
         metadata['outlet_snap']=deepcopy(snap)
@@ -294,6 +317,7 @@ class ResolutionController(QObject):
              'metadata_url':'','url':''}
             for r in _STANDARD_RESOLUTIONS if _key(r)!=self._base_key]
         self._option_objects={}
+        self._mdt2_source=None
         if parent is not None:
             parent.destroyed.connect(self.dispose)
 
@@ -403,10 +427,36 @@ class ResolutionController(QObject):
             (item for key,item in by_key.items() if key!=self._base_key),
             key=lambda item:item['resolution'],reverse=True)
 
-    def select(self,key):
+    def can_try_regional_mdt2(self):
+        from .regional_mdt2 import can_try_regional_mdt2
+        reference, geometry = self._current_reference()
+        return can_try_regional_mdt2(_buffered_bounds(reference, geometry), reference.crs_wkt)
+
+    def _source_option(self, key):
+        if key == '2' and self._mdt2_source is not None:
+            return self._mdt2_source
+        return self._option_objects.get(key)
+
+    def _select_mdt2_source(self, source):
+        if self.engine and not self.engine.get('available', False):
+            self._on_error('MDT 2 m: motor hidrológico no disponible. ' + self.engine.get('reason', ''))
+            return False
+        self.cancel()
+        self.requested_key = '2'
+        self._start_build('2', 'select', source=source)
+        return True
+
+    def select(self,key,*,local_mdt2=None):
         if self._disposed:return False
         key=str(key)
         option=next((item for item in self.options if item['key']==key),None)
+        if local_mdt2 is not None:
+            if key != '2' or isinstance(local_mdt2, (str, Path)):
+                raise ValueError('Selecciona uno o varios GeoTIFF para la resolución de 2 m.')
+            paths = tuple(dict.fromkeys(Path(path).absolute() for path in local_mdt2))
+            if not paths:
+                raise ValueError('Selecciona uno o varios GeoTIFF para la resolución de 2 m.')
+            return self._select_mdt2_source(_Mdt2Source(paths, 'local_'+uuid4().hex))
         # A retired resolution's temporary MDT/D8 may no longer exist. Rebuild
         # it from the verified provider rather than reusing broken file paths.
         if (key != self._base_key and key in self._verified_cache_sources
@@ -427,12 +477,14 @@ class ResolutionController(QObject):
             self._on_result(key,variant['analysis'],variant['query'])
             return True
         if (variant is not None and recheck and self._cached_sources_available(key)
-                and (reference_override or key not in self._option_objects)):
+                and (reference_override or self._source_option(key) is None)):
             self.cancel()
             self.requested_key=key
             self._start_cached_refinement(key,'select')
             return True
-        if option is None or not option['available'] or key not in self._option_objects:
+        if option is None or not option['available'] or self._source_option(key) is None:
+            if key == '2' and option is not None and self.can_try_regional_mdt2():
+                return self._select_mdt2_source(_Mdt2Source())
             if variant is not None and recheck:
                 message=('Los resultados guardados necesitan comprobarse con la cuenca de referencia. '
                          'Sus rásteres no están disponibles; consulta las resoluciones para recalcularlos. '
@@ -506,7 +558,7 @@ class ResolutionController(QObject):
             except ValueError as error:
                 from .manual_outlet import ManualOutletConsistencyError
                 reason=getattr(error,'reason_code',None)
-                option=self._option_objects.get(key)
+                option=self._source_option(key)
                 if (not isinstance(error,ManualOutletConsistencyError)
                         or reason not in ('clipped_manual_basin','unrelated_manual_basin')
                         or key==self._base_key or option is None):
@@ -555,8 +607,8 @@ class ResolutionController(QObject):
         self._task.confirm_different=confirm_different
         return True
 
-    def _start_build(self,key,kind):
-        option=self._option_objects[key]
+    def _start_build(self,key,kind,*,source=None):
+        option=self._source_option(key) if source is None else source
         reference_analysis,reference_geometry=self._current_reference()
         refinement_reference=None
         if float(key)<min(reference_analysis.cell_width,reference_analysis.cell_height):
@@ -576,11 +628,16 @@ class ResolutionController(QObject):
             'snap_minimum_fraction':float(self.snap_minimum_fraction),
         }
         bounds=_buffered_bounds(reference_analysis,reference_geometry)
+        directory = self.cache_dir/('resolution_'+key.replace('.','_'))
+        if isinstance(option, _Mdt2Source):
+            directory = directory/option.cache_tag
         args=(option,bounds,str(reference_analysis.crs_wkt),self._query_crs,self._query_x,self._query_y,
-              self.cache_dir/('resolution_'+key.replace('.','_')),snap_options)
+              directory,snap_options)
         operation=lambda cancelled,publish:_build(*args,cancelled,publish)
         self._on_status('Preparando el MDT de '+key+' m…')
         self._start('CAUMAX: MDT de '+key+' m',operation,kind,key)
+        if isinstance(option, _Mdt2Source):
+            self._task.mdt2_source = option
         self._task.reference_signature=self._reference_signature() if refinement_reference is not None else None
 
     def _current_reference(self):
@@ -690,7 +747,7 @@ class ResolutionController(QObject):
             if callback is not None:callback(dict(self.variants))
             return
         key=self._ensure_queue.pop(0)
-        if key not in self._option_objects:
+        if self._source_option(key) is None:
             if (key in self.variants and self._needs_reference_rebuild(key)
                     and self._cached_sources_available(key)):
                 self._start_cached_refinement(key,'ensure')
@@ -731,6 +788,7 @@ class ResolutionController(QObject):
                 self._on_error('No se pudo consultar la cobertura de MDT: '+task.error)
             return
         key=task.key
+        mdt2_source = getattr(task, 'mdt2_source', None)
         if success:
             data=task.payload
             confirm=getattr(task,'confirm_different',None)
@@ -745,6 +803,8 @@ class ResolutionController(QObject):
                                    'o activar el ajuste automático al cauce.')
                     return
             self.outlet_selection_context=None
+            if mdt2_source is not None:
+                self._mdt2_source = mdt2_source
             query=replace(self.base_query,directions_path=data['directions_path'],dem_path=data['dem_path'])
             self.variants[key]={'analysis':data['analysis'],'query':query,
                                 'smoothing_state':None,'metadata':data['metadata']}
@@ -761,6 +821,8 @@ class ResolutionController(QObject):
                 if item['key']==key:
                     item['status']='Análisis disponible en caché'
                     item['available']=True
+                    if mdt2_source is not None:
+                        item['provider'] = mdt2_source.provider
             self._on_options(deepcopy(self.options))
             if task.kind=='select':
                 self.active_key=key
@@ -773,6 +835,8 @@ class ResolutionController(QObject):
             context=getattr(task,'selection_context',None)
             self.outlet_selection_context=(dict(deepcopy(context),resolution_key=key,
                                                 reason=task.error) if context else None)
+            if context and mdt2_source is not None:
+                self._mdt2_source = mdt2_source
             self._failed_key(key,task.error)
         if task.kind=='ensure':self._next_bulk()
 
@@ -802,6 +866,7 @@ class ResolutionController(QObject):
         base=self.variants[base_variant_key(self.variants, active, self._base_key)]
         self._set_base(base['analysis'],base['query'])
         self._option_objects={}
+        self._mdt2_source=None
         self._on_options(deepcopy(self.options))
         selected=self.variants[active]
         self._on_result(active,selected['analysis'],selected['query'])

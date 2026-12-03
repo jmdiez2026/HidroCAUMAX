@@ -125,13 +125,13 @@ class DrainageDialogTests(unittest.TestCase):
         with patch('caumax_consulta.basin_dialog.QgsApplication.taskManager',
                    return_value=manager):
             dialog._start()
-        self.assertEqual(set(dialog.resolution_checkboxes), {'500', '25', '5'})
+        self.assertEqual(tuple(dialog.resolution_checkboxes), ('500', '25', '5', '2'))
         self.assertEqual(len(manager.tasks), 1)
         self.assertTrue(all(not control.isEnabled()
                             for control in dialog.resolution_checkboxes.values()))
         dialog._failed('El punto está fuera de la extensión de la malla.')
         self.assertIn('cálculo no disponible', dialog.context_mdt.text())
-        self.assertEqual(set(dialog.resolution_checkboxes), {'500', '25', '5'})
+        self.assertEqual(tuple(dialog.resolution_checkboxes), ('500', '25', '5', '2'))
 
     def test_exportar_cierre_green_shapefile_from_visible_blue_cross_button(self):
         dialog = self.dialog

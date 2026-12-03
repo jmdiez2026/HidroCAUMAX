@@ -1,6 +1,12 @@
 # HidroCAUMAX v.1.0
 
-Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica del paquete es **1.0.58** y la identificación visible es **HidroCAUMAX v.1.0**. Incluye procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales, **P₀ y precipitación máxima diaria de la cuenca**, e interpretación automática local. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio.
+Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica del paquete es **1.0.59** y la identificación visible es **HidroCAUMAX v.1.0**. Incluye procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales, **P₀ y precipitación máxima diaria de la cuenca**, e interpretación automática local. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio.
+
+## Novedades v1.0.59
+
+En **Resolución MDT**, la casilla **2mx2m** se coloca tras **5mx5m** en IC-5.2 y SNZI. El complemento puede buscar el MDT02 de Castilla y León en los datos públicos de ITACyL. También puedes aportar una o varias hojas GeoTIFF del CNIG en proyección UTM y con píxeles nativos de 2 × 2 m. [MDT02 del CNIG](https://centrodedescargas.cnig.es/CentroDescargas/modelo-digital-terreno-mdt02-segunda-cobertura) · [Inventario de Castilla y León](https://open.scayle.es/dataset/modelo-digital-del-terreno-mdt02)
+
+La resolución se aplica después de verificar las cotas del área de cálculo y generar el drenaje D8. Si faltan hojas, hay celdas NoData o la cuenca alcanza el límite de la cobertura, se conserva la cuenca activa y aparece un aviso.
 
 ## Novedades v1.0.58
 
@@ -393,7 +399,7 @@ El runtime empaquetado es para Windows de 64 bits. Linux/macOS pueden utilizar m
 
 ## Instalación y uso
 
-Como alternativa al ZIP, Windows dispone de **HidroCAUMAX_v1_0_58_Setup.exe** en la misma [publicación de GitHub](https://github.com/jmdiez2026/HidroCAUMAX/releases/tag/v1.0.58). Cierra QGIS, ejecuta el asistente: usa automáticamente el perfil default. La instalación es por usuario, sin permisos de administrador, y conserva una copia de la versión anterior. Después abre QGIS con ese perfil y activa el complemento. El instalador no incluye QGIS ni CAUMAX original y no está firmado digitalmente.
+Como alternativa al ZIP, Windows dispone de **HidroCAUMAX_v1_0_59_Setup.exe** en la misma [publicación de GitHub](https://github.com/jmdiez2026/HidroCAUMAX/releases/tag/v1.0.59). Cierra QGIS, ejecuta el asistente: usa automáticamente el perfil default. La instalación es por usuario, sin permisos de administrador, y conserva una copia de la versión anterior. Después abre QGIS con ese perfil y activa el complemento. El instalador no incluye QGIS ni CAUMAX original y no está firmado digitalmente.
 
 1. Antes de actualizar, realiza la migración previa de resultados a `C:\HidroCAUMAX` y conserva los originales; después instala **HidroCAUMAX_v1_0_48.zip**, sin descomprimir, desde **Complementos → Administrar e instalar complementos → Instalar a partir de ZIP**. Acepta sustituir la instalación auxiliar anterior y reinicia QGIS después de actualizar para cargar todos los módulos de esta revisión. El nombre visible es **HidroCAUMAX v.1.0**; la carpeta interna sigue siendo **caumax_consulta** para conservar la continuidad de la actualización.
 2. Activa CAUMAX, carga sus capas y abre **Mapa de caudales máximos → Consulta de capas de caudales máximos**. Selecciona periodo y punto; pulsa **Consultar**.

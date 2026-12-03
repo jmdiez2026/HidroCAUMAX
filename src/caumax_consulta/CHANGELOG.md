@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.59 (03/12/2026)
+
+- Añade **2 × 2 m** en los análisis de cuenca IC-5.2 y SNZI, con MDT02 de ITACyL en Castilla y León y hojas locales GeoTIFF de 2 m.
+- Comprueba la cobertura de las elevaciones y muestra un aviso cuando la extensión necesaria queda sin datos suficientes. La cuenca activa se conserva.
+
 # HidroCAUMAX 1.0.58 (03/12/2026)
 
 - Flujo D8 abre con los ajustes desplegados, velocidad de 0,13×, longitud de flecha del 130 % y densidad, grosor y opacidad del 100 % en IC-5.2 y SNZI.

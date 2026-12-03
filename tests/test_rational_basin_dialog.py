@@ -3,13 +3,13 @@ from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 
 import numpy as np
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QCoreApplication, QEvent, QObject, QPoint, Qt, QSize
 from qgis.PyQt.QtTest import QTest
-from qgis.PyQt.QtWidgets import QDialog, QMainWindow, QPushButton
+from qgis.PyQt.QtWidgets import QFileDialog, QDialog, QMainWindow, QMessageBox, QPushButton
 from qgis.core import QgsGeometry, QgsPointXY, QgsProject, QgsRectangle, QgsWkbTypes
 from qgis.gui import QgsMapCanvas, QgsRubberBand
 
@@ -99,10 +99,12 @@ class RationalBasinDialogTests(unittest.TestCase):
         self.assertTrue(success, task.error + '\n' + task.trace)
         task.finished(success)
 
-    def fine_variant(self):
+    def fine_variant(self, resolution=5):
         f = self.fixture
-        transform = (90, 5, 0, 135, 0, -5)
-        dem, directions = f.folder / 'dem5.tif', f.folder / 'directions5.tif'
+        x, y = self.dialog.query.x, self.dialog.query.y
+        transform = (x - 4.5 * resolution, resolution, 0, y + 4.5 * resolution, 0, -resolution)
+        dem = f.folder / f'dem{resolution}.tif'
+        directions = f.folder / f'directions{resolution}.tif'
         _write(dem, f.calc.mdt, transform, f.reference)
         _write(directions, f.calc.dirs, transform, f.reference)
         query = replace(self.dialog.query, dem_path=str(dem), directions_path=str(directions))
@@ -529,7 +531,7 @@ class RationalBasinDialogTests(unittest.TestCase):
                    for key in ('500', '25', '5', '2', '0.5')]
         dialog._resolution_options(options)
         dialog._resolution_options(options)
-        self.assertEqual(tuple(dialog.resolution_checkboxes), ('500', '25', '5'))
+        self.assertEqual(tuple(dialog.resolution_checkboxes), ('500', '25', '5', '2'))
         self.assertFalse(any('Aplicar' in button.text()
                              for button in dialog.resolution_group.findChildren(QPushButton)))
         resolution_controls = tuple(dialog.resolution_checkboxes.values())
@@ -609,7 +611,7 @@ class RationalBasinDialogTests(unittest.TestCase):
                              for control in controls]
                 self.assertEqual(positions, sorted(set(positions)))
                 if width >= 650:
-                    self.assertEqual(option_positions, [(0, column) for column in range(3)])
+                    self.assertEqual(option_positions, [(0, column) for column in range(4)])
                     self.assertEqual(positions, [(0, column) for column in range(4)])
                 for first, second, first_pos, second_pos in zip(
                         controls, controls[1:], positions, positions[1:]):
@@ -957,6 +959,127 @@ class RationalBasinDialogTests(unittest.TestCase):
         self.assertEqual(restored.analysis, dialog.analysis)
         self.assertIsNone(restored.quantiles_widget.snapshot())
         self.assertEqual(restored.basin_hydrology_widget.snapshot(), dialog.basin_hydrology_widget.snapshot())
+
+    def test_mdt2_lets_both_entry_points_choose_local_files_without_discarding_the_basin(self):
+        query = self.fixture.query
+        quantiles = raster_snapshot()
+        quantiles['point'] = dict(x=query.x, y=query.y, crs_wkt=query.crs.toWkt())
+        with patch('caumax_consulta.flow_quantiles.sample_quantiles', return_value=quantiles):
+            snzi = self.make_dialog(query=replace(
+                query, source_kind='caumax_raster', rational_context=None, flow=10, period=5))
+        status = 'CNIG no publica cobertura automática de MDT02 en esta zona.'
+        files = [str(self.fixture.folder / name) for name in ('mdt02-a.tif', 'mdt02-b.tiff')]
+        # A custom 5 m baseline can be presented first by the controller.
+        options = [dict(key=key, resolution=float(key), available=key in ('500', '25', '5'), status=status)
+                   for key in ('5', '500', '25', '2', '0.5')]
+
+        def act_on_notice(notice, choose):
+            self.assertIn(status, notice.text())
+            self.assertIn('GeoTIFF o COG', notice.informativeText())
+            button = (next(button for button in notice.buttons() if button.text() == 'Elegir archivos MDT02…')
+                      if choose else notice.button(QMessageBox.Cancel))
+            button.click()
+            return notice.result()
+
+        for dialog in (self.dialog, snzi):
+            with self.subTest(source=dialog.query.source_kind):
+                controller = SimpleNamespace(options=options, variants={}, busy=False, requested_key=None,
+                    outlet_selection_context=None, can_try_regional_mdt2=lambda: False,
+                    select=Mock(), cancel=Mock(), dispose=Mock(), discover=Mock())
+                dialog._resolution_controller = controller
+                dialog._resolution_options(options)
+                keys = tuple(dialog.resolution_checkboxes)
+                self.assertEqual(keys[keys.index('5') + 1], '2')
+                self.assertEqual(dialog.resolution_checkboxes['2'].text(), '2mx2m')
+                self.assertEqual('0.5' in keys, dialog is snzi)
+                dialog._refresh_resolutions()
+                self.assertFalse(dialog.resolution_checkboxes['2'].isEnabled())
+                dialog._resolution_options(options)
+                self.assertTrue(dialog.resolution_checkboxes['2'].isEnabled())
+
+                before = dialog.analysis, dialog.query, set(self.project.mapLayers())
+                with patch.object(dialog, '_leave_resolution') as leave, \
+                        patch.object(QFileDialog, 'getOpenFileNames', return_value=([], '')) as picker:
+                    with patch.object(QMessageBox, 'exec_', new=lambda notice: act_on_notice(notice, False)):
+                        dialog.resolution_checkboxes['2'].click()
+                    picker.assert_not_called()
+                    with patch.object(QMessageBox, 'exec_', new=lambda notice: act_on_notice(notice, True)):
+                        dialog.resolution_checkboxes['2'].click()
+                    picker.assert_called_once()
+                    self.assertTrue(dialog.resolution_checkboxes['25'].isChecked())
+                    self.assertFalse(dialog.resolution_checkboxes['2'].isChecked())
+                    self.assertFalse(dialog._resolution_pending)
+                    controller.select.assert_not_called()
+                    picker.return_value = (files, 'GeoTIFF o COG')
+                    with patch.object(QMessageBox, 'exec_', new=lambda notice: act_on_notice(notice, True)):
+                        dialog.resolution_checkboxes['2'].click()
+                    controller.select.assert_called_once_with('2', local_mdt2=tuple(files))
+                    self.assertTrue(dialog._resolution_pending)
+                    leave.assert_not_called()
+                self.assertIs(dialog.analysis, before[0])
+                self.assertIs(dialog.query, before[1])
+                self.assertEqual(set(self.project.mapLayers()), before[2])
+
+    def test_mdt2_regional_failure_offers_local_sheets_and_restores_active_choice(self):
+        dialog = self.dialog
+        options = [dict(key=key, resolution=float(key), available=key != '2') for key in ('25', '5', '2')]
+        controller = SimpleNamespace(options=options, variants={}, busy=False, requested_key=None,
+            outlet_selection_context=None, can_try_regional_mdt2=lambda: True,
+            select=Mock(), cancel=Mock(), dispose=Mock())
+        dialog._resolution_controller = controller
+        dialog._resolution_options(options)
+        reason = 'El MDT02 regional no cubre toda la extensión.'
+        paths = ('hoja.tif',)
+        previous = dialog.analysis
+        with patch.object(dialog, '_choose_local_mdt2', return_value=paths) as local, \
+                patch.object(QMessageBox, 'warning') as warning, \
+                patch.object(dialog, '_leave_resolution') as leave:
+            dialog.resolution_checkboxes['2'].click()
+            controller.select.assert_called_once_with('2')
+            local.assert_not_called()
+            dialog._resolution_error(reason)
+            self.assertEqual(controller.select.call_args_list, [call('2'), call('2', local_mdt2=paths)])
+            self.assertIn(reason, local.call_args.args[0])
+            self.assertTrue(dialog._resolution_pending)
+            self.assertTrue(dialog.resolution_checkboxes['2'].isChecked())
+            controller.outlet_selection_context = {'resolution_key': '2'}
+            dialog._resolution_error('El cierre necesita ajuste en la malla de 2 m.')
+            self.assertIn('El cierre necesita ajuste', warning.call_args.args[-1])
+            self.assertTrue(dialog._outlet_offer_pending)
+            self.assertFalse(dialog._resolution_pending)
+            local.assert_called_once()
+            leave.assert_not_called()
+        self.assertIs(dialog.analysis, previous)
+        self.assertTrue(dialog.resolution_checkboxes['25'].isChecked())
+        self.assertTrue(dialog.report_button.isEnabled())
+        self.assertTrue(dialog.save_project_button.isEnabled())
+
+    def test_verified_mdt2_replaces_basin_only_when_result_is_ready(self):
+        dialog = self.dialog
+        active = dialog.analysis
+        accepted = rational_basin.capture_rational_query(self.fixture.dialog,
+                    flow_result=dict(flow=17.25, period=100))
+        dialog.query = accepted
+        fine = self.fine_variant(2)
+        options = [dict(key=key, resolution=float(key), available=True) for key in ('25', '5', '2')]
+        controller = SimpleNamespace(options=options, variants={}, busy=False, requested_key=None,
+                                     select=Mock(), cancel=Mock(), dispose=Mock())
+        dialog._resolution_controller = controller
+        dialog._resolution_options(options)
+        with patch.object(dialog, '_choose_local_mdt2') as local:
+            dialog.resolution_checkboxes['2'].click()
+        local.assert_not_called()
+        controller.select.assert_called_once_with('2')
+        self.assertIs(dialog.analysis, active)
+        self.assertEqual(dialog._active_resolution_key, '25')
+        controller.variants['2'] = fine
+        dialog._resolution_result('2', fine['analysis'], fine['query'])
+        self.assertEqual(dialog._active_resolution_key, '2')
+        self.assertEqual(dialog.analysis.cell_width, 2.)
+        self.assertEqual(dialog.query.flow, 17.25)
+        self.assertEqual(dialog.query.rational_context, accepted.rational_context)
+        self.assertTrue(dialog.resolution_checkboxes['2'].isChecked())
+        self.assertFalse(dialog._resolution_pending)
 
     def test_resolution_selection_retains_accepted_native_flow(self):
         accepted = rational_basin.capture_rational_query(self.fixture.dialog,
