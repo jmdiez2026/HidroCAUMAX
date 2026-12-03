@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_drainage_dialog as fixture
 
 from caumax_consulta.basin_hydrology import basin_fingerprint
+from caumax_consulta.basin_hydrology_controller import _MeanTask
 from caumax_consulta.consultation_paths import (
     CONSULTATION_FILTER, CONSULTATION_FOLDER, DEFAULT_CONSULTATION_FILENAME,
     REPORT_FOLDER, DEFAULT_REPORT_FILENAME,
@@ -314,8 +315,10 @@ class BasinHydrologyDialogTests(unittest.TestCase):
         # Simulate the automatic callback scheduled after the native basin is ready.
         dialog._auto_hydrology_timer.start(0)
         QTest.qWait(30)
-        self.assertEqual(len(self.manager.tasks), 1)
-        task = self.manager.tasks[-1]
+        # The independent HYSOGs summary also uses the QGIS task manager.
+        mean_tasks = [task for task in self.manager.tasks if isinstance(task, _MeanTask)]
+        self.assertEqual(len(mean_tasks), 1)
+        task = mean_tasks[0]
         self.assertEqual(task.kind, 'both')
         self.assertIs(task.analysis, dialog.analysis)
         self.assertEqual(task.key, basin_fingerprint(dialog.analysis))
@@ -338,7 +341,8 @@ class BasinHydrologyDialogTests(unittest.TestCase):
         self.assertTrue(dialog.report_button.isEnabled())
         self.assertTrue(dialog.save_project_button.isEnabled())
         dialog._calculate_auto_basin_hydrology()
-        self.assertEqual(len(self.manager.tasks), 1, 'No duplicate automatic work')
+        mean_tasks = [task for task in self.manager.tasks if isinstance(task, _MeanTask)]
+        self.assertEqual(mean_tasks, [task], 'No duplicate automatic work')
         self.assertEqual(dialog.query, before_query)
         self.assertEqual((dialog.query.flow, dialog.query.period), (12.0, 100))
 
