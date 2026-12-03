@@ -50,6 +50,7 @@ def plan(root: Path, target: str) -> dict[Path, bytes]:
     document.read_string(metadata_raw.decode('utf-8-sig'))
     existing = document.get('general', 'version')
     current_parts = version_parts(existing)
+    experimental = document.getboolean('general', 'experimental', fallback=False)
     if target_parts < current_parts:
         raise ValueError(f'No se puede retroceder de {existing} a {target}.')
     current_name = document.get('general', 'name')
@@ -104,12 +105,15 @@ def plan(root: Path, target: str) -> dict[Path, bytes]:
         content = _one(content, introduction,
             f'Nombre visible: **{next_name}**; '
             f'revisión técnica del paquete: **{target}**', str(path))
-    content = _one(content, f'Descargas de la versión **{old_tag}**:',
-                   f'Descargas de la versión **{next_tag}**:', str(path))
-    content = _one(content, f'La versión {old_tag} se distribuye',
-                   f'La versión {next_tag} se distribuye', str(path))
-    content = _many(content, f'/releases/download/{old_tag}/',
-                    f'/releases/download/{next_tag}/', str(path))
+    if experimental:
+        content = content.replace(f'Suelos {existing}', f'Suelos {target}')
+    else:
+        content = _one(content, f'Descargas de la versión **{old_tag}**:',
+                       f'Descargas de la versión **{next_tag}**:', str(path))
+        content = _one(content, f'La versión {old_tag} se distribuye',
+                       f'La versión {next_tag} se distribuye', str(path))
+        content = _many(content, f'/releases/download/{old_tag}/',
+                        f'/releases/download/{next_tag}/', str(path))
     content = _many(content, old_zip, next_zip, str(path))
     content = _many(content, f'--tag {old_tag}', f'--tag {next_tag}', str(path))
     files[path] = content
@@ -124,9 +128,12 @@ def plan(root: Path, target: str) -> dict[Path, bytes]:
         content = _one(content,
             f'La versión técnica del paquete es **{existing}** y la identificación pública y del diálogo es **{old_tag}**',
             f'La versión técnica del paquete es **{target}** y la identificación pública y del diálogo es **{next_tag}**', str(path))
-    content = _many(content, old_zip, next_zip, str(path))
-    content = _many(content, f'/releases/tag/{old_tag}',
-                    f'/releases/tag/{next_tag}', str(path))
+    if experimental:
+        content = content.replace(f'Suelos {existing}', f'Suelos {target}')
+    else:
+        content = _many(content, old_zip, next_zip, str(path))
+        content = _many(content, f'/releases/tag/{old_tag}',
+                        f'/releases/tag/{next_tag}', str(path))
     content = _many(content, f'El nombre visible es **{current_name}**',
                     f'El nombre visible es **{next_name}**', str(path))
     files[path] = content
