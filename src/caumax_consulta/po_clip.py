@@ -21,6 +21,7 @@ IMPROVED_BUFFER_DISTANCE_M = 500
 BUFFER_METADATA = 'HIDROCAUMAX_BUFFER_M'
 CLIP_PATH_PROPERTY = 'HidroCAUMAX/hydrology_clip_path'
 BUFFER_BAND_PROPERTY = 'HidroCAUMAX/hydrology_buffer_band'
+CLIP_VIEW_FILES_PROPERTY = 'HidroCAUMAX/hydrology_clip_view_files'
 
 
 def crop_buffer_metres(dataset):
@@ -291,6 +292,102 @@ def clip_layer_path(layer):
     return Path(layer.customProperty(CLIP_PATH_PROPERTY) or layer.source().split('|', 1)[0])
 
 
+def tracked_crop_files(path, layer, project):
+    """Record only the exact, registered files from a newly created crop."""
+    from .crop_buffer_view import buffer_view_identity
+    from .generated_cleanup import _family, _plain_file, _registry
+
+    registered = _registry(project)
+    paths = (path, *layer.customProperty(CLIP_VIEW_FILES_PROPERTY, []))
+    result = {}
+    for candidate in paths:
+        for file in _family(Path(candidate)):
+            if not _plain_file(file):
+                continue
+            name = str(file.resolve())
+            if name in registered:
+                identity = buffer_view_identity(file) if file.suffix.lower() == '.vrt' else None
+                result[name] = (registered[name], identity)
+    return result
+
+
+def _vrt_uses_crop(path, files):
+    """Keep the TIFF when a live VRT's dependencies cannot be read."""
+    from .generated_cleanup import _plain_file
+
+    pending = [path]
+    checked = set()
+    while pending:
+        candidate = pending.pop().absolute()
+        name = str(candidate.resolve())
+        if name in files:
+            return True
+        if candidate.suffix.lower() != '.vrt' or name in checked:
+            continue
+        checked.add(name)
+        if not _plain_file(candidate):
+            return True
+        dataset = gdal.Open(str(candidate), gdal.GA_ReadOnly)
+        if dataset is None:
+            return True
+        dependencies = dataset.GetFileList()
+        dataset = None
+        if not dependencies:
+            return True
+        for dependency in dependencies:
+            reference = Path(dependency)
+            pending.append(reference if reference.is_absolute() else candidate.parent / reference)
+    return False
+
+
+def retire_crop_files(files, project):
+    """Remove a checked working family once no layer uses any of its files."""
+    from .generated_cleanup import _matches_reviewed_file, _protected_sources, _registry, _save_registry
+
+    try:
+        if not files or files.keys() & _protected_sources(project):
+            return
+        for layer in project.mapLayers().values():
+            source = layer.source().split('|', 1)[0]
+            clip = layer.customProperty(CLIP_PATH_PROPERTY, '')
+            if any(name and str(Path(name).resolve()) in files for name in (source, clip)):
+                return
+            if layer.providerType() == 'gdal' and source and _vrt_uses_crop(Path(source), files):
+                return
+        registry = _registry(project)
+        if any(registry.get(name) != stamp or not _matches_reviewed_file(Path(name), stamp, identity)
+               for name, (stamp, identity) in files.items() if Path(name).exists()):
+            return
+        # Release the view before removing the TIFFs it depends on.
+        for name in sorted(files, key=lambda item: Path(item).suffix != '.vrt'):
+            try:
+                Path(name).unlink(missing_ok=True)
+            except OSError:
+                break
+            registry.pop(name, None)
+        _save_registry(project, registry)
+    except (OSError, ValueError, RuntimeError):
+        return
+
+
+def discard_crop_output(path, layer=None, project=None):
+    """Discard the new output of a failed or stale publication."""
+    if path is None:
+        return
+    if layer is not None:
+        files = tracked_crop_files(path, layer, project)
+        project.removeMapLayer(layer.id())
+        retire_crop_files(files, project)
+        return
+    from .generated_cleanup import _family, _plain_file
+    for file in _family(Path(path)):
+        if _plain_file(file):
+            try:
+                file.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
 def set_buffer_visible(layer, visible):
     band = layer.customProperty(BUFFER_BAND_PROPERTY, 0)
     renderer = layer.renderer()
@@ -368,6 +465,7 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
     if view_files:
         layer.setCustomProperty(CLIP_PATH_PROPERTY, str(Path(path).absolute()))
         layer.setCustomProperty(BUFFER_BAND_PROPERTY, 2)
+        layer.setCustomProperty(CLIP_VIEW_FILES_PROPERTY, [str(file.absolute()) for file in view_files])
     if edited:
         layer.setName(name + ' · Editado')
         layer.setCustomProperty('HidroCAUMAX/hydrology_edited', True)

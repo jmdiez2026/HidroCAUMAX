@@ -194,6 +194,7 @@ class BasinDialog(QDialog):
         self._legacy_area_task = None
         self._clip_edit_task = None
         self._clip_editor = None
+        self._retirable_crops = {}
         self._surface_edit_state = None
         self._po_clip_generation = 0
         self._po_clip_task = None
@@ -670,6 +671,7 @@ class BasinDialog(QDialog):
         )
         for signal in self._preview_signals:
             signal.connect(self._preview)
+        QgsProject.instance().writeProject.connect(self._preserve_working_crops)
         if parent is not None and hasattr(parent, 'finished') and saved_session is None:
             self._connect_parent(parent.finished, self.reject)
             for name in ('txtX', 'txtY'):
@@ -1494,84 +1496,175 @@ class BasinDialog(QDialog):
         return 0
 
     def _clip_po_to_basin(self):
-        """Compute the P₀ raster crop in a QGIS worker, publish on GUI thread."""
-        if (self._disposed or self.analysis is None or self._resolution_pending
-                or self._saving_project or self._basin_hydrology_busy()
-                or not self._surface_valid):
-            return
+        """Generate a fresh copy from the original P₀ of the active basin."""
+        self._start_official_crop('po')
+
+    def _start_official_crop(self, kind, period=None):
         from .basin_hydrology import basin_fingerprint
         from .po_clip import PoClipTask
         from uuid import uuid4
-        state = self.basin_hydrology_widget.snapshot() or {}
-        p0 = state.get('p0_result') or {}
-        source = str(p0.get('source_path') or '').split('|', 1)[0]
-        edited = p0.get('edited_clip_path')
-        if edited and not self._confirm_official_recrop('po', p0):
-            return
-        if not source or not Path(source).is_file():
-            QMessageBox.warning(
-                self, 'Recorte capa Po',
-                'El ráster P₀ de esta consulta no está disponible en disco.')
-            return
-        try:
-            self._invalidate_po_clip()
-            folder = results_directory('PoRecortes')
-            folder.mkdir(parents=True, exist_ok=True)
-            path = folder / ('Po_Cuenca_' + uuid4().hex + '.tif')
-            fingerprint = basin_fingerprint(self.analysis)
-            task = PoClipTask(self._po_clip_generation, source,
-                              self.analysis.geometry_wkb, self.analysis.crs_wkt,
-                              path, self._po_clip_finished,
-                              buffer_metres=self._clip_buffer_metres(),
-                              buffer_all_touched=self._clip_uses_improved_mdt(),
-                              restore_official_for=self.analysis if edited else None)
-            self._po_clip_task = task
-            self._po_clip_fingerprint = fingerprint
-            self.basin_hydrology_widget.po_clip_button.setEnabled(False)
-            self.basin_hydrology_widget.set_clip_export_available(False)
-            self.basin_hydrology_widget.po_clip_button.setToolTip(
-                'Recortando P₀ a la divisoria activa…')
-            QgsApplication.taskManager().addTask(task)
-        except (OSError, ValueError, RuntimeError) as error:
-            QMessageBox.warning(self, 'Recorte capa Po', str(error))
 
-    def _po_clip_finished(self, task, success):
-        """Accept only the latest valid basin crop and keep its QGIS layer."""
-        from .basin_hydrology import basin_fingerprint
-        stale = (self._disposed or task is not self._po_clip_task
-                 or task.generation != self._po_clip_generation
-                 or self.analysis is None
-                 or basin_fingerprint(self.analysis) != self._po_clip_fingerprint)
-        if stale:
-            task.path.unlink(missing_ok=True)
+        prefix = '_po' if kind == 'po' else '_pd'
+        if (self._disposed or self.analysis is None or self._resolution_pending
+                or self._saving_project or self._basin_hydrology_busy()
+                or getattr(self, prefix + '_clip_task') is not None
+                or not self._surface_valid):
             return
-        self._po_clip_task = None
-        self.basin_hydrology_widget.po_clip_button.setToolTip(
-            'Recortar el ráster P₀ oficial utilizando la divisoria activa.')
-        self.basin_hydrology_widget._refresh_po_actions()
-        if not success:
-            task.path.unlink(missing_ok=True)
-            QMessageBox.warning(
-                self, 'Recorte capa Po',
-                task.error or 'No se pudo completar el recorte P₀.')
+        title = 'Recorte capa Po' if kind == 'po' else 'Recorte capa Pd-T CEDEX'
+        record = self._crop_record(kind, period)
+        source = str(record.get('source_path') or '').split('|', 1)[0]
+        if (record.get('status') not in ('ok', 'partial')
+                or not source or not Path(source).is_file()):
+            missing = ('El ráster P₀ de esta consulta no está disponible en disco.' if kind == 'po'
+                       else f'No se encuentra una capa CEDEX válida para T={period} años.')
+            QMessageBox.warning(self, title, missing)
             return
         try:
-            layer = self._publish_clip_view(task.result, 'po', use_buffer_default=True)
-            self._apply_clip_style(layer, 'po')
-            self._po_clip_path = Path(task.result)
-            self._po_visible_path = Path(task.result)
-            self._po_clip_source = task.source
-            if task.official_stats is not None:
-                self._apply_official_crop_stats('po', task.official_stats)
-            self.basin_hydrology_widget.set_clip_export_available(True)
-            self.iface.messageBar().pushMessage(
-                'HidroCAUMAX', 'Recorte de P₀ visible en QGIS: ' + str(task.result),
-                level=Qgis.Info, duration=8)
-        except (ValueError, RuntimeError, OSError) as error:
-            self._po_clip_path = None
-            self._po_visible_path = None
-            self.basin_hydrology_widget.set_clip_export_available(False)
-            QMessageBox.warning(self, 'Recorte capa Po', str(error))
+            folder = results_directory('PoRecortes' if kind == 'po' else 'PdRecortes', create=True)
+            folder.mkdir(parents=True, exist_ok=True)
+            name = 'Po_Cuenca_' if kind == 'po' else f'Pd_T{period}_Cuenca_'
+            destination = folder / (name + uuid4().hex + '.tif')
+            generation = getattr(self, prefix + '_clip_generation') + 1
+            previous = getattr(self, prefix + '_visible_path')
+            task = PoClipTask(
+                generation, source, self.analysis.geometry_wkb, self.analysis.crs_wkt,
+                destination, self._official_crop_finished, kind=kind,
+                buffer_metres=self._clip_buffer_metres(),
+                buffer_all_touched=self._clip_uses_improved_mdt(),
+                restore_official_for=self.analysis if previous or record.get('edited_clip_path') else None)
+            task.selected_period = period
+            task.basin_fingerprint = basin_fingerprint(self.analysis)
+            setattr(self, prefix + '_clip_generation', generation)
+            setattr(self, prefix + '_clip_task', task)
+            if kind == 'po':
+                self.basin_hydrology_widget.set_clip_export_available(False)
+                button = self.basin_hydrology_widget.po_clip_button
+                button.setEnabled(False)
+                button.setToolTip('Recortando P₀ a la divisoria activa…')
+            else:
+                self.basin_hydrology_widget.set_pd_clipping(True)
+            if QgsApplication.taskManager().addTask(task) == 0:
+                raise RuntimeError('QGIS no pudo iniciar el recorte.')
+        except (OSError, ValueError, RuntimeError) as error:
+            setattr(self, prefix + '_clip_task', None)
+            self._restore_crop_actions(kind, period)
+            QMessageBox.warning(self, title, str(error))
+
+    def _restore_crop_actions(self, kind, period):
+        widget = self.basin_hydrology_widget
+        if kind == 'po':
+            widget.po_clip_button.setToolTip(
+                'Recortar P₀ desde el ráster original y sustituir el recorte anterior.')
+            widget.set_clip_export_available(self._po_clip_path is not None)
+        else:
+            widget.set_pd_clipping(False)
+            widget.set_pd_clip_export_available(
+                self._pd_clip_path is not None and self._pd_clip_period == period, period)
+
+    def _official_crop_finished(self, task, success):
+        """Prepare new raster and statistics before retiring the previous layer."""
+        from .basin_hydrology import basin_fingerprint
+        from .basin_hydrology_widget import _normalise
+        from .po_clip import (BUFFER_BAND_PROPERTY, discard_crop_output,
+                              publish_clipped_raster, retain_latest_clip)
+
+        kind, period = task.kind, task.selected_period
+        prefix = '_po' if kind == 'po' else '_pd'
+        if self._disposed or task is not getattr(self, prefix + '_clip_task'):
+            discard_crop_output(task.result)
+            return
+        setattr(self, prefix + '_clip_task', None)
+        self._restore_crop_actions(kind, period)
+        current = self._crop_record(kind, period)
+        if (task.generation != getattr(self, prefix + '_clip_generation')
+                or self.analysis is None or not self._surface_valid or self._resolution_pending
+                or basin_fingerprint(self.analysis) != task.basin_fingerprint
+                or str(current.get('source_path') or '').split('|', 1)[0] != task.source
+                or (kind == 'pd' and period != self.basin_hydrology_widget.selected_pd_period())):
+            discard_crop_output(task.result)
+            return
+        label = 'P₀' if kind == 'po' else f'Pd-T CEDEX T={period} años'
+        if not success:
+            discard_crop_output(task.result)
+            QMessageBox.warning(self, f'Recorte de {label}', task.error or 'No se pudo completar el recorte.')
+            return
+
+        project = QgsProject.instance()
+        old_visible = getattr(self, prefix + '_visible_path')
+        layer = None
+        try:
+            stats = task.official_stats
+            if stats is not None:
+                snapshot = self.basin_hydrology_widget.snapshot()
+                if kind == 'po':
+                    snapshot['p0_result'] = stats
+                else:
+                    snapshot['rainfall_results'][str(period)] = stats
+                _normalise(snapshot)
+            visible = self._clip_uses_improved_mdt()
+            layer = publish_clipped_raster(
+                task.result, kind, period, project=project, replace_previous=False,
+                view_geometry=(self.analysis.geometry_wkb, self.analysis.crs_wkt),
+                show_buffer=visible)
+            self._apply_clip_style(layer, kind)
+        except (OSError, ValueError, RuntimeError) as error:
+            discard_crop_output(task.result, layer, project)
+            QMessageBox.warning(self, f'Recorte de {label}', str(error))
+            return
+
+        setattr(self, prefix + '_clip_path', Path(task.result))
+        setattr(self, prefix + '_visible_path', Path(task.result))
+        setattr(self, prefix + '_clip_fingerprint', task.basin_fingerprint)
+        setattr(self, prefix + '_clip_source', task.source)
+        if kind == 'pd':
+            self._pd_clip_period = period
+        if stats is not None:
+            self._apply_official_crop_stats(kind, stats, period)
+        self.basin_hydrology_widget.set_clip_buffer_available(
+            kind, layer.customProperty(BUFFER_BAND_PROPERTY, 0), visible=visible)
+        self._restore_crop_actions(kind, period)
+        self._cache_variant_state()
+        self._track_working_crop(task.path, layer, project)
+        retain_latest_clip(project, kind, layer.id())
+        self._retire_working_crop(old_visible, project)
+        self.iface.messageBar().pushMessage(
+            'HidroCAUMAX', f'Recorte de {label} desde el ráster original visible en QGIS.',
+            level=Qgis.Info, duration=8)
+
+    def _track_working_crop(self, path, layer, project):
+        from .po_clip import tracked_crop_files
+        key = Path(path).absolute()
+        files = tracked_crop_files(key, layer, project)
+        if files:
+            self._retirable_crops[key] = files
+
+    def _preserve_working_crops(self, *args):
+        # A QGIS or analysis-project save can reference a working TIFF or VRT.
+        # The current dialog will no longer retire its earlier crops on repeat.
+        self._retirable_crops.clear()
+
+    def _retire_working_crop(self, path, project):
+        from .po_clip import retire_crop_files
+        if path is None:
+            return
+        key = Path(path).absolute()
+        files = self._retirable_crops.pop(key, None)
+        if not files:
+            return
+        controller = self._resolution_controller
+        states = [self.get_smoothing_state()]
+        if controller is not None:
+            states.extend(variant.get('smoothing_state') or {} for variant in controller.variants.values())
+        for state in states:
+            clips = (state.get('hydrology_clips') or {}).values()
+            hydrology = state.get('basin_hydrology') or {}
+            records = [hydrology.get('p0_result'), *(hydrology.get('rainfall_results') or {}).values()]
+            if any(record and record.get('path') and Path(record['path']).absolute() == key for record in clips):
+                return
+            if any(record and record.get('edited_clip_path') and
+                   Path(record['edited_clip_path']).absolute() == key for record in records):
+                return
+        retire_crop_files(files, project)
 
     def _export_po_clip(self):
         from .po_clip import export_po_clip, suggested_po_export_filename
@@ -1760,98 +1853,15 @@ class BasinDialog(QDialog):
             self._refresh_basin_hydrology_controls()
 
     def _clip_pd_to_basin(self, period):
-        """Crop the selected real CEDEX Pd-T raster to the active geometry."""
-        if (self._disposed or self.analysis is None or self._resolution_pending
-                or self._saving_project or self._basin_hydrology_busy()
-                or not self._surface_valid):
-            return
-        from .basin_hydrology import basin_fingerprint
+        """Generate a fresh crop from the selected official CEDEX raster."""
         from .flow_quantiles import PERIODS
-        from .po_clip import PoClipTask
-        from uuid import uuid4
 
         period = int(period)
         if period not in PERIODS:
             QMessageBox.warning(self, 'Recorte capa Pd-T CEDEX',
                                 'El período de retorno seleccionado no es oficial.')
             return
-        state = self.basin_hydrology_widget.snapshot() or {}
-        result = (state.get('rainfall_results') or {}).get(str(period)) or {}
-        source = str(result.get('source_path') or '').split('|', 1)[0]
-        edited = result.get('edited_clip_path')
-        if edited and not self._confirm_official_recrop('pd', result, period):
-            return
-        if (result.get('status') not in ('ok', 'partial')
-                or not source or not Path(source).is_file()):
-            QMessageBox.warning(self, 'Recorte capa Pd-T CEDEX',
-                f'No se encuentra una capa CEDEX válida para T={period} años.')
-            return
-        try:
-            self._invalidate_pd_clip()
-            folder = results_directory('PdRecortes')
-            folder.mkdir(parents=True, exist_ok=True)
-            destination = folder / f'Pd_T{period}_Cuenca_{uuid4().hex}.tif'
-            fingerprint = basin_fingerprint(self.analysis)
-            task = PoClipTask(
-                self._pd_clip_generation, source, self.analysis.geometry_wkb,
-                self.analysis.crs_wkt, destination, self._pd_clip_finished, kind='pd',
-                buffer_metres=self._clip_buffer_metres(),
-                buffer_all_touched=self._clip_uses_improved_mdt(),
-                restore_official_for=self.analysis if edited else None)
-            task.selected_period = period
-            self._pd_clip_task = task
-            self._pd_clip_fingerprint = fingerprint
-            self._pd_clip_period = period
-            self._pd_clip_source = source
-            self.basin_hydrology_widget.set_pd_clipping(True)
-            self.basin_hydrology_widget.set_pd_clip_export_available(False)
-            QgsApplication.taskManager().addTask(task)
-        except (OSError, ValueError, RuntimeError) as error:
-            self._invalidate_pd_clip()
-            QMessageBox.warning(self, 'Recorte capa Pd-T CEDEX', str(error))
-
-    def _pd_clip_finished(self, task, success):
-        """Only show the requested period with the correct basin fingerprint."""
-        from .basin_hydrology import basin_fingerprint
-        state = self.basin_hydrology_widget.snapshot() or {}
-        period = getattr(task, 'selected_period', None)
-        current = (state.get('rainfall_results') or {}).get(str(period)) or {}
-        stale = (self._disposed or task is not self._pd_clip_task
-                 or task.generation != self._pd_clip_generation
-                 or self.analysis is None
-                 or period != self._pd_clip_period
-                 or period != self.basin_hydrology_widget.selected_pd_period()
-                 or (self.analysis is not None and
-                     basin_fingerprint(self.analysis) != self._pd_clip_fingerprint)
-                 or str(current.get('source_path') or '').split('|', 1)[0]
-                    != self._pd_clip_source)
-        if stale:
-            task.path.unlink(missing_ok=True)
-            return
-        self._pd_clip_task = None
-        self.basin_hydrology_widget.set_pd_clipping(False)
-        if not success:
-            task.path.unlink(missing_ok=True)
-            QMessageBox.warning(self, 'Recorte capa Pd-T CEDEX',
-                task.error or 'No se pudo completar el recorte Pd-T.')
-            return
-        try:
-            layer = self._publish_clip_view(task.result, 'pd', period, use_buffer_default=True)
-            self._apply_clip_style(layer, 'pd')
-            self._pd_clip_path = Path(task.result)
-            self._pd_visible_path = Path(task.result)
-            if task.official_stats is not None:
-                self._apply_official_crop_stats('pd', task.official_stats, period)
-            self.basin_hydrology_widget.set_pd_clip_export_available(True, period)
-            self.iface.messageBar().pushMessage(
-                'HidroCAUMAX',
-                f'Pd-T CEDEX T={period} años: ráster recortado y visible en QGIS.',
-                level=Qgis.Info, duration=8)
-        except (ValueError, RuntimeError, OSError) as error:
-            self._pd_clip_path = None
-            self._pd_visible_path = None
-            self.basin_hydrology_widget.set_pd_clip_export_available(False)
-            QMessageBox.warning(self, 'Recorte capa Pd-T CEDEX', str(error))
+        self._start_official_crop('pd', period)
 
     def _export_pd_clip(self):
         """Export the generated selected CEDEX raster as a GeoTIFF."""
@@ -2043,28 +2053,6 @@ class BasinDialog(QDialog):
         self._restored = False
         self._set_crop_record(kind, stats, period)
 
-    def _confirm_official_recrop(self, kind, record, period=None):
-        """Display a valid edit or ask before replacing an unavailable one."""
-        analysis = self.analysis
-        try:
-            self._show_edited_crop(kind, record, period)
-            return False
-        except (ValueError, RuntimeError, OSError) as error:
-            source = str(record.get('source_path') or '').split('|', 1)[0]
-            if not source or not Path(source).is_file():
-                QMessageBox.warning(self, 'Recorte editado', str(error))
-                return False
-            replace = QMessageBox.question(
-                self, 'Recorte editado',
-                f'{error}\n\n¿Quieres generar un recorte nuevo y recuperar sus estadísticos oficiales?',
-                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
-        return (replace == QMessageBox.Yes and not self._disposed
-                and self.analysis is analysis and not self._saving_project
-                and not self._resolution_pending and self._surface_valid
-                and not self._basin_hydrology_busy()
-                and self._crop_record(kind, period) == record
-                and (kind == 'po' or self.basin_hydrology_widget.selected_pd_period() == period))
-
     def _show_edited_crop(self, kind, record, period=None, *, display_range=None,
                           preserve_existing=False):
         """Validate an edited TIFF before displaying it and enabling its controls."""
@@ -2177,6 +2165,7 @@ class BasinDialog(QDialog):
             return
         from .generated_cleanup import register_dataset
         register_dataset(task.path, project=project)
+        self._track_working_crop(task.path, new_layer, project)
         from .po_clip import retain_latest_clip
         retain_latest_clip(project, kind, new_layer.id())
         if editor is not None:
@@ -3886,7 +3875,9 @@ class BasinDialog(QDialog):
         self._cache_variant_state()
         controller = self._resolution_controller
         if controller is None:
-            return save_session(destination, self.analysis, self.query, state)
+            saved = save_session(destination, self.analysis, self.query, state)
+            self._preserve_working_crops()
+            return saved
         missing = [o['key'] for o in controller.options if o.get('available') and o['key'] not in controller.variants]
         if missing:
             raise ValueError('Aún faltan resoluciones por calcular. Pulsa Guardar proyecto para preparar el conjunto completo.')
@@ -3899,7 +3890,9 @@ class BasinDialog(QDialog):
                 active_state[name] = deepcopy(state[name])
             else:
                 active_state.pop(name, None)
-        return save_session(destination, self.analysis, self.query, state, resolution_state=resolution_state)
+        saved = save_session(destination, self.analysis, self.query, state, resolution_state=resolution_state)
+        self._preserve_working_crops()
+        return saved
 
     def _new_resolution_state(self, key, analysis):
         """Presentation settings for an unvisited variant, before its calculation."""
@@ -4095,6 +4088,7 @@ class BasinDialog(QDialog):
         return saved
 
     def _restore_session(self, saved):
+        self._preserve_working_crops()
         self._clear_interpretations()
         self._cancel_save_surfaces()
         self._saving_project = False
@@ -4374,6 +4368,10 @@ class BasinDialog(QDialog):
             except (RuntimeError, TypeError):
                 pass
         self._preview_signals = ()
+        try:
+            QgsProject.instance().writeProject.disconnect(self._preserve_working_crops)
+        except (RuntimeError, TypeError):
+            pass
         self._cancel_legacy_area_recovery()
         self._invalidate_po_clip()
         self._invalidate_pd_clip()

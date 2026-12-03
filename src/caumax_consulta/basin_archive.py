@@ -265,6 +265,7 @@ def save_complete_basin(destination, *, project=None, iface=None,
                 # and return period. Keep each valid session alongside QGIS
                 # layer sources; a partially computed session is not invented.
                 from .session_store import save_session
+                saved_dialogs = []
                 for index, dialog in enumerate(sessions):
                     analysis = getattr(dialog, 'analysis', None)
                     query = getattr(dialog, 'query', None)
@@ -278,6 +279,7 @@ def save_complete_basin(destination, *, project=None, iface=None,
                             archive, native_path, 'sessions/%04d.caumax.json' % index,
                             digests, total)
                         manifest['native_sessions'].append(member)
+                        saved_dialogs.append(dialog)
                     except (ValueError, AttributeError, RuntimeError, TypeError) as error:
                         manifest['unavailable_layers'].append(
                             'Descripción de cuenca no serializable: ' + str(error)[:250])
@@ -299,6 +301,11 @@ def save_complete_basin(destination, *, project=None, iface=None,
             if destination.exists():
                 destination.unlink()
             raise
+    # Session JSON in the archive can still refer to local working GeoTIFFs.
+    for dialog in saved_dialogs:
+        preserve = getattr(dialog, '_preserve_working_crops', None)
+        if callable(preserve):
+            preserve()
     return destination, manifest
 
 

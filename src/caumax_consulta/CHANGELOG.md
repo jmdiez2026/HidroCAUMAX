@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.61 (03/12/2026)
+
+- Repetir el recorte P₀ o Pd-T utiliza el TIFF de origen y vuelve a calcular los estadísticos oficiales. QGIS sustituye la capa cuando el nuevo recorte está listo y retira los archivos temporales que puede eliminar con seguridad.
+- Las copias exportadas o vinculadas a una consulta o proyecto guardado se conservan. Si falla el nuevo recorte, sigue disponible el anterior.
+
 # HidroCAUMAX 1.0.60 (03/12/2026)
 
 - Guarda las asignaciones confirmadas de P₀ o Pd-T en una copia, recolorea la capa y actualiza los estadísticos en IC-5.2 y SNZI.

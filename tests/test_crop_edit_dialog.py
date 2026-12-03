@@ -13,11 +13,12 @@ from qgis.PyQt.QtCore import QPoint, Qt
 from qgis.PyQt.QtGui import QColor
 from qgis.PyQt.QtTest import QTest
 from qgis.PyQt.QtWidgets import QFileDialog, QLineEdit, QMessageBox, QPushButton
-from qgis.core import Qgis, QgsPointXY, QgsRectangle
+from qgis.core import Qgis, QgsPointXY, QgsRasterLayer, QgsRectangle
 
 import test_rational_basin_dialog as fixture
 from test_crop_map_editor import submit_value
 from caumax_consulta.crop_edit import CropEditTask
+from caumax_consulta.po_clip import PoClipTask
 from caumax_consulta.session_store import load_session, save_session
 
 
@@ -723,9 +724,9 @@ class CropEditDialogTests(unittest.TestCase):
         edited = self.dialog._pd_clip_path
         self.widget.pd_period_combo.setCurrentIndex(self.widget.pd_period_combo.findData(25))
         self.widget.pd_period_combo.setCurrentIndex(self.widget.pd_period_combo.findData(100))
-        self.dialog._clip_pd_to_basin(100)
-        self.assertEqual(self.dialog._pd_clip_path, edited)
         self.assertEqual(self.widget.snapshot(), snapshot)
+        self.assertTrue(edited.is_file())
+        self.assertEqual(reopened._pd_clip_path, edited)
         self.assert_originals()
 
     def test_rational_crops_use_new_palettes_and_retain_explicit_choices(self):
@@ -767,6 +768,7 @@ class CropEditDialogTests(unittest.TestCase):
                 verify_style(self.dialog, kind, expected)
                 previous = getattr(self.dialog, f'_{kind}_clip_path')
                 self.assertNotEqual(self.crop(kind), previous)
+                self.assertFalse(previous.exists())
                 verify_style(self.dialog, kind, expected)
 
         state = self.dialog.get_smoothing_state()
@@ -919,7 +921,230 @@ class CropEditDialogTests(unittest.TestCase):
         self.assertTrue(any('P₀' in message for message in warnings), warnings)
         self.assert_originals()
 
-    def test_missing_edited_period_recovers_official_clip_only_after_confirmation_and_success(self):
+    def recrop(self, kind):
+        count = len(self.case.manager.tasks)
+        with patch.object(QMessageBox, 'question', return_value=QMessageBox.Yes) as prompt:
+            getattr(self.widget, f'{kind}_clip_button').click()
+        prompt.assert_not_called()
+        self.assertEqual(len(self.case.manager.tasks), count + 1)
+        task = self.case.manager.tasks[-1]
+        self.assertIsInstance(task, PoClipTask)
+        return task
+
+    def test_rational_recrop_replaces_work_copies_and_preserves_exports(self):
+        self.verify_recrop_replaces_work_copies()
+
+    def test_snczi_recrop_replaces_work_copies_and_preserves_exports(self):
+        self.open_snczi_clip_dialog()
+        self.verify_recrop_replaces_work_copies()
+
+    def verify_recrop_replaces_work_copies(self):
+        project = self.project
+        root = project.layerTreeRoot()
+        for kind in ('po', 'pd'):
+            with self.subTest(kind=kind):
+                period = self.widget.selected_pd_period() if kind == 'pd' else None
+                official = self.dialog._crop_record(kind, period)
+                original_crop = self.crop(kind)
+                dataset = gdal.Open(str(original_crop), gdal.GA_ReadOnly)
+                original_pixels = dataset.ReadAsArray()
+                dataset = None
+                edited = self.begin_edit(kind, value=20000)
+                self.finish_edit(edited)
+                previous = self.dialog._active_clip_layer(kind)
+                old_layer = previous.id()
+                old_view = Path(previous.source().split('|', 1)[0])
+                edited_bytes = edited.path.read_bytes()
+                exported = self.folder / f'permanent-{kind}.tif'
+                with patch('caumax_consulta.improved_storage.generated_layers_directory',
+                           return_value=self.folder), patch.object(
+                               QFileDialog, 'getSaveFileName', return_value=(str(exported), '')):
+                    getattr(self.dialog, f'_export_{kind}_clip')()
+                self.assertEqual(exported.read_bytes(), edited_bytes)
+                before = self.widget.snapshot()
+                self.assertNotEqual(self.dialog._crop_record(kind, period)['mean_mm'], official['mean_mm'])
+
+                failed = self.recrop(kind)
+                self.assertTrue(failed.run(), failed.error)
+                self.assertIsNotNone(project.mapLayer(old_layer))
+                self.assertEqual(edited.path.read_bytes(), edited_bytes)
+                self.assertTrue(old_view.is_file())
+                failed.finished(False)
+                self.assertEqual(self.widget.snapshot(), before)
+                self.assertEqual(self.dialog._active_clip_layer(kind).id(), old_layer)
+                self.assertEqual(edited.path.read_bytes(), edited_bytes)
+                self.assertFalse(failed.path.exists())
+                self.assertTrue(self.warnings.called)
+                self.warnings.reset_mock()
+
+                ready = self.recrop(kind)
+                self.assertTrue(ready.run(), ready.error)
+                self.assertEqual(self.widget.snapshot(), before)
+                ready.finished(True)
+                self.assertFalse(self.warnings.called, str(self.warnings.call_args))
+                self.assertEqual(self.dialog._crop_record(kind, period), official)
+                self.assertEqual(getattr(self.dialog, f'_{kind}_clip_path'), ready.path)
+                dataset = gdal.Open(str(ready.path), gdal.GA_ReadOnly)
+                np.testing.assert_array_equal(dataset.ReadAsArray(), original_pixels)
+                dataset = None
+                self.assertFalse(edited.path.exists())
+                self.assertFalse(old_view.exists())
+                self.assertEqual(exported.read_bytes(), edited_bytes)
+                self.assertIsNone(project.mapLayer(old_layer))
+                layer = self.dialog._active_clip_layer(kind)
+                self.assertIsNotNone(layer)
+                self.assertEqual(root.findLayer(layer.id()).parent(), root)
+                self.assertEqual([current.id() for current in project.mapLayers().values()
+                                  if current.customProperty('HidroCAUMAX/hydrology_clipped') == kind],
+                                 [layer.id()])
+        self.assert_originals()
+
+    def test_recrop_preserves_edits_referenced_by_a_saved_consultation(self):
+        edits = {}
+        for kind in ('po', 'pd'):
+            self.crop(kind)
+            edit = self.begin_edit(kind)
+            self.finish_edit(edit)
+            edits[kind] = (edit.path, edit.path.read_bytes())
+        state = self.dialog.get_smoothing_state()
+        consultation = self.folder / 'con-ediciones.caumax.json'
+        with patch.object(self.dialog, '_state_for_output', return_value=state):
+            self.dialog.save_project(consultation)
+        for kind, (path, data) in edits.items():
+            with self.subTest(kind=kind):
+                previous_layer = self.dialog._active_clip_layer(kind).id()
+                recrop = self.recrop(kind)
+                self.assertTrue(recrop.run(), recrop.error)
+                recrop.finished(True)
+                self.assertEqual(path.read_bytes(), data)
+                self.assertIsNone(self.project.mapLayer(previous_layer))
+        reopened = self.case.make_dialog(load_session(consultation))
+        for kind, (path, _) in edits.items():
+            self.assertEqual(getattr(reopened, f'_{kind}_clip_path'), path)
+            self.assertIsNotNone(reopened._active_clip_layer(kind))
+        self.assert_originals()
+
+    def test_recrop_preserves_the_tiff_referenced_by_a_complete_basin_archive(self):
+        from zipfile import ZipFile
+        from caumax_consulta.basin_archive import save_complete_basin
+
+        self.crop('po')
+        edit = self.begin_edit('po')
+        self.finish_edit(edit)
+        previous = self.dialog._active_clip_layer('po').id()
+        payload = edit.path.read_bytes()
+        archive = self.folder / 'con-recorte-editado.hidrocuenca'
+        with patch('caumax_consulta.improved_storage.export_directory',
+                   return_value=self.folder / 'resolucion-mejorada'):
+            path, manifest = save_complete_basin(archive, project=self.project, sessions=[self.dialog])
+        self.assertEqual(path, archive)
+        self.assertEqual(len(manifest['native_sessions']), 1)
+        extracted = self.folder / 'consulta-del-archivo.caumax.json'
+        with ZipFile(archive) as bundle:
+            extracted.write_bytes(bundle.read(manifest['native_sessions'][0]))
+        self.assertEqual(Path(load_session(extracted).smoothing_state['hydrology_clips']['po']['path']),
+                         edit.path)
+
+        recrop = self.recrop('po')
+        self.assertTrue(recrop.run(), recrop.error)
+        recrop.finished(True)
+        self.assertIsNone(self.project.mapLayer(previous))
+        self.assertEqual(edit.path.read_bytes(), payload)
+
+    def test_recrop_preserves_the_tiff_and_view_needed_by_a_saved_qgis_project(self):
+        consultation = self.folder / 'consulta-antes-del-recorte.caumax.json'
+        save_session(consultation, self.dialog.analysis, self.dialog.query, self.dialog.get_smoothing_state())
+        self.dialog = self.case.make_dialog(load_session(consultation))
+        self.widget = self.dialog.basin_hydrology_widget
+        self.crop('po')
+        edit = self.begin_edit('po')
+        self.finish_edit(edit)
+        previous = self.dialog._active_clip_layer('po')
+        previous_layer = previous.id()
+        view = Path(previous.source().split('|', 1)[0])
+        self.assertTrue(view.is_file())
+        native_project = self.folder / 'con-recorte-editado.qgz'
+        self.addCleanup(self.project.setFileName, self.project.fileName())
+        self.addCleanup(self.project.setDirty, self.project.isDirty())
+        self.assertTrue(self.project.write(str(native_project)))
+        edit_bytes = edit.path.read_bytes()
+
+        recrop = self.recrop('po')
+        self.assertTrue(recrop.run(), recrop.error)
+        recrop.finished(True)
+        self.assertIsNone(self.project.mapLayer(previous_layer))
+        self.assertEqual(edit.path.read_bytes(), edit_bytes)
+        self.assertTrue(view.is_file())
+        self.assert_originals()
+
+    def test_recrop_preserves_a_tiff_used_by_an_unrelated_vrt_layer(self):
+        self.crop('po')
+        edit = self.begin_edit('po')
+        self.finish_edit(edit)
+        preview_id = self.dialog._active_clip_layer('po').id()
+        vrt = self.folder / 'capa-independiente.vrt'
+        dataset = gdal.BuildVRT(str(vrt), [str(edit.path)])
+        self.assertIsNotNone(dataset)
+        dataset.FlushCache()
+        previous = dataset.ReadAsArray()
+        dataset = None
+        external = QgsRasterLayer(str(vrt), 'Capa independiente', 'gdal')
+        self.assertTrue(external.isValid())
+        self.assertFalse(external.customProperty('HidroCAUMAX/hydrology_clipped'))
+        self.project.addMapLayer(external)
+
+        recrop = self.recrop('po')
+        self.assertTrue(recrop.run(), recrop.error)
+        recrop.finished(True)
+        self.assertFalse(self.warnings.called, str(self.warnings.call_args))
+        self.assertIsNone(self.project.mapLayer(preview_id))
+        self.assertIs(self.project.mapLayer(external.id()), external)
+        self.assertTrue(edit.path.is_file())
+        dataset = gdal.Open(str(vrt), gdal.GA_ReadOnly)
+        np.testing.assert_array_equal(dataset.ReadAsArray(), previous)
+
+    def test_recrop_task_rejection_keeps_the_edited_raster_and_allows_retry(self):
+        for kind in ('po', 'pd'):
+            with self.subTest(kind=kind):
+                self.crop(kind)
+                edit = self.begin_edit(kind)
+                self.finish_edit(edit)
+                previous = self.dialog._active_clip_layer(kind).id()
+                before = self.widget.snapshot()
+                button = getattr(self.widget, f'{kind}_clip_button')
+                with patch.object(self.case.manager, 'addTask', return_value=0) as rejected:
+                    button.click()
+                rejected.assert_called_once()
+                self.assertIsNone(getattr(self.dialog, f'_{kind}_clip_task'))
+                self.assertEqual(self.widget.snapshot(), before)
+                self.assertTrue(edit.path.is_file())
+                self.assertEqual(self.dialog._active_clip_layer(kind).id(), previous)
+                self.assertTrue(button.isEnabled())
+                self.assertTrue(getattr(self.widget, f'{kind}_edit_button').isEnabled())
+                self.assertTrue(getattr(self.widget, f'{kind}_export_button').isEnabled())
+                self.warnings.reset_mock()
+                retry = self.recrop(kind)
+                self.assertTrue(retry.run(), retry.error)
+                retry.finished(True)
+                self.assertIsNone(self.project.mapLayer(previous))
+
+    def test_recrop_publication_failure_keeps_previous_edited_layer(self):
+        self.crop('po')
+        edit = self.begin_edit('po')
+        self.finish_edit(edit)
+        previous_layer = self.dialog._active_clip_layer('po').id()
+        before = self.widget.snapshot()
+        recrop = self.recrop('po')
+        self.assertTrue(recrop.run(), recrop.error)
+        with patch.object(self.dialog, '_apply_clip_style', side_effect=ValueError('fallo simulado')):
+            recrop.finished(True)
+        self.assertTrue(self.warnings.called)
+        self.assertFalse(recrop.path.exists())
+        self.assertEqual(self.widget.snapshot(), before)
+        self.assertEqual(self.dialog._active_clip_layer('po').id(), previous_layer)
+        self.assertTrue(edit.path.is_file())
+
+    def test_missing_edited_period_recovers_official_clip_after_success(self):
         official = self.widget.snapshot()['rainfall_results']['100']
         self.crop('po')
         self.finish_edit(self.begin_edit('po'))
@@ -935,28 +1160,13 @@ class CropEditDialogTests(unittest.TestCase):
         self.project.removeMapLayer(self.dialog._active_clip_layer('pd').id())
         edited.path.unlink()
 
-        count = len(self.case.manager.tasks)
-        with patch.object(QMessageBox, 'question', return_value=QMessageBox.No) as prompt:
-            self.widget.pd_clip_button.click()
-        prompt.assert_called_once()
-        default = prompt.call_args.kwargs.get('defaultButton', prompt.call_args.args[-1])
-        self.assertEqual(default, QMessageBox.No)
-        self.assertEqual(len(self.case.manager.tasks), count)
-        self.assertEqual(self.widget.snapshot(), before)
-
-        with patch.object(QMessageBox, 'question', return_value=QMessageBox.Yes) as prompt:
-            self.widget.pd_clip_button.click()
-        prompt.assert_called_once()
-        self.assertEqual(len(self.case.manager.tasks), count + 1)
-        failed = self.case.manager.tasks[-1]
+        failed = self.recrop('pd')
         self.assertTrue(failed.run(), failed.error)
         failed.finished(False)
         self.assertEqual(self.widget.snapshot(), before)
         self.assertFalse(failed.path.exists())
 
-        with patch.object(QMessageBox, 'question', return_value=QMessageBox.Yes):
-            self.widget.pd_clip_button.click()
-        recovery = self.case.manager.tasks[-1]
+        recovery = self.recrop('pd')
         self.assertIsNot(recovery, failed)
         self.assertTrue(recovery.run(), recovery.error)
         self.assertEqual(self.widget.snapshot(), before)
@@ -1027,10 +1237,11 @@ class CropEditDialogTests(unittest.TestCase):
             self.dialog._export_po_clip()
         self.assertFalse(self.warnings.called, str(self.warnings.call_args))
         self.assertEqual(permanent.read_bytes(), edited_bytes)
-        self.dialog._clip_po_to_basin()
-        self.assertFalse(self.warnings.called, str(self.warnings.call_args))
-        self.assertEqual(self.dialog._po_visible_path, permanent)
-        permanent_layer = self.dialog._active_clip_layer('po').id()
+        path = self.folder / 'consulta-exportada.json'
+        save_session(path, self.dialog.analysis, self.dialog.query, self.dialog.get_smoothing_state())
+        reopened = self.case.make_dialog(load_session(path))
+        self.assertEqual(reopened._po_visible_path, permanent)
+        permanent_layer = reopened._active_clip_layer('po').id()
 
         from caumax_consulta.generated_cleanup import delete_generated, deletion_plan
         plan = deletion_plan(self.project, roots=[])
