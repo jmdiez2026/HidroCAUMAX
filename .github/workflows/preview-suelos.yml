@@ -68,7 +68,13 @@ jobs:
         run: |
           set -euo pipefail
           build="$RUNNER_TEMP/preview-builder"
-          python3 scripts/build_release.py --output "$build" --repository "$REPOSITORY"
+          source="$RUNNER_TEMP/preview-source"
+          mkdir -p "$source"
+          # GDAL may generate auxiliary statistics during PyQGIS tests.
+          # Package exactly the committed source and reference layers.
+          git archive "$GITHUB_SHA" src/caumax_consulta | tar -xf - -C "$source"
+          python3 scripts/build_release.py --source "$source/src/caumax_consulta" \
+            --output "$build" --repository "$REPOSITORY"
           manifest="$build/release_manifest.json"
           test "$(jq -er .version "$manifest")" = "$PREVIEW_VERSION"
           jq -e '.experimental == true and (.windows_installer | not)' "$manifest" >/dev/null
