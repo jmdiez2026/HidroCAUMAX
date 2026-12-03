@@ -2,11 +2,13 @@
 import math
 import numpy as np
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import QAbstractTableModel, QItemSelection, QItemSelectionModel, Qt, pyqtSignal
+from qgis.PyQt.QtCore import (
+    QAbstractTableModel, QEvent, QItemSelection, QItemSelectionModel, QTimer, Qt, pyqtSignal,
+)
 from qgis.PyQt.QtGui import QColor
 from qgis.PyQt.QtWidgets import (
-    QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QGridLayout,
-    QLabel, QLineEdit, QPushButton, QTableView, QVBoxLayout,
+    QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QGridLayout, QLabel, QLineEdit,
+    QPushButton, QStyledItemDelegate, QTableView, QVBoxLayout,
 )
 
 
@@ -183,12 +185,20 @@ class CropEditModel(QAbstractTableModel):
                           else f'Celdas modificadas en esta edición: {len(self.edits)}')
 
     def clear_edits(self):
-        """Restore the grid opened in this session without resetting its selection."""
+        """Clear pending edits without resetting selection."""
         cells = self.edits.keys() | self.invalid_edits.keys()
         if not cells:
             return
         self.edits.clear()
         self.invalid_edits.clear()
+        self._refresh_cells(cells)
+
+    def restore_values(self, values):
+        for (row, col), value in values.items():
+            self._assign(row, col, value)
+        self._refresh_cells(values)
+
+    def _refresh_cells(self, cells):
         rows, columns = zip(*cells)
         first = self.index(min(rows), min(columns))
         last = self.index(max(rows), max(columns))
@@ -252,14 +262,34 @@ class CropEditModel(QAbstractTableModel):
         self._report_edits()
 
 
+class _CropCellDelegate(QStyledItemDelegate):
+    confirmed = pyqtSignal()
+
+    def eventFilter(self, editor, event):
+        if event.type() == QEvent.KeyPress and event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            self.commitData.emit(editor)
+            self.closeEditor.emit(editor, QStyledItemDelegate.NoHint)
+            self.confirmed.emit()
+            return True
+        return super().eventFilter(editor, event)
+
+
 class CropEditorDialog(QDialog):
-    def __init__(self,grid,label,parent=None, *, canvas=None, native_crs=None, basin_mask=None):
+    def __init__(self, grid, label, parent=None, *, canvas=None, native_crs=None,
+                 basin_mask=None, on_save=None):
         super().__init__(parent)
         self.setWindowTitle('HidroCAUMAX · Editar ráster ' + label)
         self._canvas = canvas
         self._map_tool = None
+        self._on_save = on_save
         self.selection_mask = np.zeros_like(grid.valid, dtype=bool)
         self._first_show = True
+        self._saving = False
+        self._close_after_save = False
+        self._initial_values = {}
+        self._cell_save_timer = QTimer(self)
+        self._cell_save_timer.setSingleShot(True)
+        self._cell_save_timer.timeout.connect(self._request_save)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 8, 8, 8)
         if canvas is not None and native_crs is not None and native_crs.isValid():
@@ -271,8 +301,12 @@ class CropEditorDialog(QDialog):
         help_text = ('En el mapa, haz clic en una celda, usa Ctrl+clic para añadir o quitar celdas '
                      'o arrastra para seleccionar una zona. Haz clic derecho en una celda '
                      'seleccionada para editar sus valores. ' if self._map_tool else '')
-        instructions = QLabel(help_text + 'También puedes editar en la tabla. '
-                             'Las celdas grises quedan excluidas. Guardar crea una copia y recalcula los estadísticos.')
+        if self._on_save is None:
+            help_text += 'También puedes editar en la tabla. Guardar crea una copia y recalcula los estadísticos. '
+        else:
+            help_text += ('En la tabla, pulsa Intro para confirmar una celda. '
+                          'Aplicar o confirmar crea una copia y actualiza los estadísticos y el mapa. ')
+        instructions = QLabel(help_text + 'Las celdas grises quedan excluidas.')
         instructions.setWordWrap(True)
         layout.addWidget(instructions)
         self.model = CropEditModel(grid, self, basin_mask=basin_mask)
@@ -280,6 +314,9 @@ class CropEditorDialog(QDialog):
         self.view.setModel(self.model)
         self.view.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.view.setSelectionBehavior(QAbstractItemView.SelectItems)
+        delegate = _CropCellDelegate(self.view)
+        delegate.confirmed.connect(self._queue_cell_save)
+        self.view.setItemDelegate(delegate)
         horizontal = self.view.horizontalHeader()
         index_width = horizontal.fontMetrics().horizontalAdvance(str(self.model.columnCount()))
         value_width = self.view.fontMetrics().horizontalAdvance('8888,888')
@@ -320,13 +357,14 @@ class CropEditorDialog(QDialog):
         self._footer = footer = QGridLayout()
         footer.setColumnStretch(0, 1)
         self.undo_edits = QPushButton('Deshacer edición', self)
+        self.undo_edits.setToolTip('Restaura los valores que tenía el ráster al abrir esta ventana.')
         self.undo_edits.setAutoDefault(False)
         self.undo_edits.clicked.connect(self._undo_edits)
         footer.addWidget(self.undo_edits, 0, 1)
         buttons = QDialogButtonBox(QDialogButtonBox.Save, self)
         self._save_button = save = buttons.button(QDialogButtonBox.Save)
         save.setAccessibleName(_SAVE_LABEL)
-        buttons.accepted.connect(self.accept)
+        buttons.accepted.connect(self._save_and_close)
         footer.addWidget(buttons, 0, 2, Qt.AlignRight)
         self._cancel_button = cancel = QPushButton('Cancelar', self)
         cancel.setAutoDefault(False)
@@ -379,8 +417,60 @@ class CropEditorDialog(QDialog):
 
     def _undo_edits(self):
         # A cell editor commits on losing focus. Include that value in the reset.
+        self._cell_save_timer.stop()
         self.undo_edits.setFocus(Qt.OtherFocusReason)
         self.model.clear_edits()
+        if self._initial_values:
+            self.model.restore_values(self._initial_values)
+            self._request_save()
+
+    def _queue_cell_save(self):
+        # Let the table finish closing the cell before disabling it during writing.
+        self._cell_save_timer.start(0)
+
+    def _request_save(self):
+        if (self._on_save is not None and self.isVisible() and not self._saving
+                and not self.model.invalid_edits and self.model.edits):
+            self._on_save(self)
+
+    def _save_and_close(self):
+        if self._on_save is None or self.model.invalid_edits or not self.model.edits:
+            self.accept()
+            return
+        self._close_after_save = True
+        self._request_save()
+
+    def set_saving(self, saving):
+        self._saving = saving
+        self.view.setEnabled(not saving)
+        self.assign_value.setEnabled(not saving and bool(self.selection_mask.any()))
+        self.undo_edits.setEnabled(not saving)
+        self._save_button.setEnabled(not saving)
+        if self._map_tool is not None:
+            self.map_pick.setEnabled(not saving)
+        if saving:
+            self.status.setText('Guardando copia y recalculando los estadísticos…')
+        else:
+            self.model._report_edits()
+
+    def use_saved_grid(self, grid):
+        for cell, value in self.model.edits.items():
+            initial = self._initial_values.get(cell, self.model.grid.physical(*cell))
+            if value == initial:
+                self._initial_values.pop(cell, None)
+            else:
+                self._initial_values[cell] = initial
+        self.model.grid = grid
+        self.model.clear_edits()
+        self.set_saving(False)
+        self.status.setText('Copia guardada. Estadísticos y mapa actualizados.')
+        if self._close_after_save:
+            self._close_after_save = False
+            self.accept()
+
+    def save_failed(self):
+        self._close_after_save = False
+        self.set_saving(False)
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -420,10 +510,12 @@ class CropEditorDialog(QDialog):
         if self._map_tool is not None:
             self._map_tool.set_selection(self.selection_mask)
         count = np.count_nonzero(self.selection_mask)
-        self.assign_value.setEnabled(bool(count))
+        self.assign_value.setEnabled(not self._saving and bool(count))
         self.selection_status.setText(f'Celdas seleccionadas: {count}')
 
     def _pick_cells(self, mask, toggle):
+        if self._saving:
+            return
         mask = self.selection_mask ^ mask if toggle else mask
         selection = QItemSelection()
         anchor = None
@@ -446,7 +538,7 @@ class CropEditorDialog(QDialog):
     def _request_value(self, parent):
         mask = self.selection_mask
         count = np.count_nonzero(mask)
-        if count == 0:
+        if self._saving or count == 0:
             return
         initial = ''
         if count == 1:
@@ -458,11 +550,14 @@ class CropEditorDialog(QDialog):
                 self.model.apply_operation(mask, operation, value)
 
         dialog = _CropValueDialog(parent, count, initial, apply)
-        dialog.exec()
+        result = dialog.exec()
         if not sip.isdeleted(dialog):
             dialog.deleteLater()
+        if result == QDialog.Accepted and not sip.isdeleted(self):
+            self._request_save()
 
     def done(self, result):
+        self._cell_save_timer.stop()
         if self._map_tool is not None:
             self._toggle_map_tool(False)
             if self._canvas is not None and not sip.isdeleted(self._canvas):
@@ -473,6 +568,8 @@ class CropEditorDialog(QDialog):
         super().done(result)
 
     def accept(self):
+        if self._saving:
+            return
         if self.model.invalid_edits:
             row, col = next(iter(self.model.invalid_edits))
             self.view.setCurrentIndex(self.model.index(row, col))

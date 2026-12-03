@@ -39,11 +39,12 @@ class PoGradualRampTests(unittest.TestCase):
         band.FlushCache()
         ds = None
         self.layer = QgsRasterLayer(str(self.source), 'Recorte P₀', 'gdal')
+        self.addCleanup(setattr, self, 'layer', None)
         self.assertTrue(self.layer.isValid())
 
     def test_auto_stretch_has_many_interpolated_colors_and_continuous_legend(self):
         before_hash = hashlib.sha256(self.source.read_bytes()).hexdigest()
-        self.assertEqual(po_style.apply_po_style(self.layer), 'original')
+        self.assertEqual(po_style.apply_po_style(self.layer), 'terrain')
         renderer = self.layer.renderer()
         shader = renderer.shader().rasterShaderFunction()
         self.assertIsInstance(shader, QgsColorRampShader)
@@ -75,14 +76,14 @@ class PoGradualRampTests(unittest.TestCase):
                 ramp = self.layer.renderer().shader().rasterShaderFunction()
                 self.assertEqual(len(ramp.colorRampItemList()), 129)
                 self.assertTrue(ramp.legendSettings().useContinuousLegend())
-        self.assertEqual(po_style.apply_pd_style(self.layer), 'contrast')
+        self.assertEqual(po_style.apply_pd_style(self.layer), 'contrast_max')
         rainfall_ramp = self.layer.renderer().shader().rasterShaderFunction()
         self.assertEqual(rainfall_ramp.classificationMode(), QgsColorRampShader.Continuous)
         items = rainfall_ramp.colorRampItemList()
         self.assertEqual((items[0].value, items[-1].value), (1., 150.))
         self.assertAlmostEqual(items[64].value, 75.5)
-        self.assertEqual(items[0].color.name(), '#f2f8fb')
-        self.assertEqual(items[-1].color.name(), '#286386')
+        self.assertEqual(items[0].color.name(), '#f2f7f8')
+        self.assertEqual(items[-1].color.name(), '#344e84')
         self.assertEqual(self.source.read_bytes(), original)
 
     def test_ramp_change_preserves_user_opacity_and_source(self):

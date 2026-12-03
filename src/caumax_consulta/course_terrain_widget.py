@@ -6,13 +6,13 @@ import math
 import numpy as np
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QEvent, QPointF, QRectF, Qt, pyqtSignal
-from qgis.PyQt.QtGui import QColor, QFont, QFontInfo, QPainter, QPainterPath, QPen
+from qgis.PyQt.QtGui import QColor, QFont, QFontInfo, QFontMetrics, QPainter, QPainterPath, QPen
 from qgis.PyQt.QtWidgets import (QCheckBox, QGraphicsRectItem, QGraphicsSimpleTextItem,
                                QGridLayout, QHBoxLayout, QLabel, QSizePolicy, QStyle, QToolTip,
                                QVBoxLayout, QWidget)
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform,
-                       QgsPointXY, QgsProject, QgsTask)
-from qgis.gui import QgsVertexMarker
+                       QgsCsException, QgsGeometry, QgsPointXY, QgsProject, QgsTask, QgsWkbTypes)
+from qgis.gui import QgsRubberBand, QgsVertexMarker
 
 from .chart_export import ChartExport
 from .chart_workbook import Chart, Series
@@ -25,8 +25,10 @@ from .native_decimal import format_decimal
 
 FULL_COLOR = '#1482b4'
 CENTRAL_COLOR = '#227345'
+HIGHLIGHT_COLOR = '#7536a6'
 ENDPOINT_COLOR = '#ffdb4d'
 PROFILE_LINE_WIDTH = 2
+MAX_VERTICAL_DIVISIONS = 11
 
 
 def _integer_ticks(lower, upper, step):
@@ -83,22 +85,39 @@ class _Plot(QWidget):
         if hasattr(self.profile, 'export'):
             self.profile._refresh_summary(self.profile.slope_check.isChecked())
 
+    def _axis_font(self):
+        font = QFont(self.font())
+        cap = 13 if self.width() <= 360 else 14
+        font.setPixelSize(min(QFontInfo(font).pixelSize(), cap))
+        return font
+
     def horizontal_ticks(self, box=None):
         x0, x1 = self.profile.limits[:2]
         box = self.chart_rect() if box is None else box
-        label_space = max(25, self.fontMetrics().horizontalAdvance(str(math.ceil(x1))) + 12)
+        metrics = QFontMetrics(self._axis_font())
+        label_space = max(25, metrics.horizontalAdvance(str(math.ceil(x1))) + 12)
         divisions = max(1, min(20, int(box.width() / label_space)))
         return _integer_ticks(x0, x1, _integer_tick_step(x1 - x0, divisions))
 
-    def vertical_ticks(self):
-        return self._vertical_ticks(self.profile.limits[2:], self.profile.slope_check.isChecked())
+    def vertical_ticks(self, box=None):
+        box = self.chart_rect() if box is None else box
+        spacing = QFontMetrics(self._axis_font()).height() + 1
+        divisions = max(1, min(MAX_VERTICAL_DIVISIONS, int(box.height() / spacing)))
+        return self._vertical_ticks(self.profile.limits[2:], self.profile.slope_check.isChecked(), divisions)
 
     @staticmethod
-    def _vertical_ticks(bounds, slope):
+    def _vertical_ticks(bounds, slope, divisions):
         y0, y1 = bounds
         if slope:
-            return np.linspace(y0, y1, 6)
-        return _integer_ticks(y0, y1, _integer_tick_step(y1 - y0, 7))
+            ticks = np.linspace(y0, y1, divisions + 1)
+            ticks[np.abs(ticks) < (y1 - y0) * 1e-12] = 0.
+            return ticks
+        interval = max(1., (y1 - y0) / divisions)
+        magnitude = 10 ** math.floor(math.log10(interval))
+        step = next(math.ceil(multiplier * magnitude)
+                    for multiplier in (1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 7, 8, 9, 10)
+                    if multiplier * magnitude >= interval)
+        return _integer_ticks(y0, y1, step)
 
     @staticmethod
     def _vertical_label(value, slope):
@@ -107,16 +126,17 @@ class _Plot(QWidget):
         return str(value)
 
     def chart_rect(self):
-        metrics = self.fontMetrics()
+        metrics = QFontMetrics(self._axis_font())
         line_height = metrics.height()
         header = self.profile.header.layout()
         top = max(header.minimumSize().height(), header.heightForWidth(max(1, self.width() - 14))) + 10
-        left, right = line_height + 14, 12
+        left, right = line_height + 9, 12
         if self.profile.limits is not None:
             # Reserve the same abscissa geometry and integer ticks in both modes.
             left += max((metrics.horizontalAdvance(self._vertical_label(value, slope))
                          for slope, bounds in self.profile.y_bounds.items() if bounds is not None
-                         for value in self._vertical_ticks(bounds, slope)), default=0)
+                         for divisions in range(1, MAX_VERTICAL_DIVISIONS + 1)
+                         for value in self._vertical_ticks(bounds, slope, divisions)), default=0)
             right = max(right, metrics.horizontalAdvance(str(math.ceil(self.profile.limits[1]))) // 2 + 5)
         return QRectF(self.rect()).adjusted(left, top, -right, -(2 * line_height + 10))
 
@@ -153,8 +173,9 @@ class _Plot(QWidget):
         box = self.chart_rect()
         x0, x1, y0, _ = profile.limits
         horizontal = self.horizontal_ticks(box)
-        vertical = self.vertical_ticks()
-        metrics = self.fontMetrics()
+        vertical = self.vertical_ticks(box)
+        painter.setFont(self._axis_font())
+        metrics = painter.fontMetrics()
         line_height = metrics.height()
         painter.setPen(QPen(QColor('#d2dfec'), 1, Qt.DashLine))
         # A short reach can contain fewer than five labelled whole kilometres.
@@ -175,7 +196,7 @@ class _Plot(QWidget):
             painter.drawLine(QPointF(x, box.bottom()), QPointF(x, box.bottom() + 3))
             painter.drawText(QRectF(x - width / 2, box.bottom() + 3, width, line_height),
                              Qt.AlignCenter, label)
-        label_left = line_height + 8
+        label_left = line_height + 4
         for value in vertical:
             y = self.xy(x0, value, box).y()
             painter.drawLine(QPointF(box.left() - 3, y), QPointF(box.left(), y))
@@ -200,10 +221,16 @@ class _Plot(QWidget):
             painter.drawPath(self._line_path(profile.central_stations, profile.central_values, box))
         if profile.selected is not None:
             index = profile.selected
-            point = self.xy(profile.rows[index, 0], profile.values[index], box)
-            painter.setPen(QPen(QColor('#b75617'), 2))
-            painter.setBrush(QColor('#ffa145'))
-            painter.drawEllipse(point, 5, 5)
+            if index > 0:
+                painter.setPen(QPen(QColor(HIGHLIGHT_COLOR), PROFILE_LINE_WIDTH + 1,
+                                    Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                painter.drawPath(self._line_path(profile.rows[:index + 1, 0],
+                                                 profile.values[:index + 1], box))
+            if np.isfinite(profile.values[index]):
+                point = self.xy(profile.rows[index, 0], profile.values[index], box)
+                painter.setPen(QPen(QColor('#b75617'), 2))
+                painter.setBrush(QColor('#ffa145'))
+                painter.drawEllipse(point, 5, 5)
         painter.restore()
         if profile.central_values.size:
             painter.setPen(QPen(QColor(CENTRAL_COLOR), 2))
@@ -235,6 +262,15 @@ class _Plot(QWidget):
                 self.profile.select(index)
                 QToolTip.showText(event.globalPos(), self.profile.details(index), self)
 
+    def mouseDoubleClickEvent(self, event):
+        if event.button() == Qt.LeftButton and self.chart_rect().contains(QPointF(event.pos())):
+            QToolTip.hideText()
+            self.profile.clear_selection()
+            self.profile.selection_reset_requested.emit()
+            event.accept()
+        else:
+            super().mouseDoubleClickEvent(event)
+
     def leaveEvent(self, event):
         QToolTip.hideText()
         super().leaveEvent(event)
@@ -242,6 +278,7 @@ class _Plot(QWidget):
 
 class CourseTerrainWidget(QWidget):
     recovered = pyqtSignal(object, dict, str)
+    selection_reset_requested = pyqtSignal()
 
     def __init__(self, parent):
         super().__init__(parent)
@@ -253,6 +290,7 @@ class CourseTerrainWidget(QWidget):
         self.visible = np.empty(0, dtype=int)
         self.limits = self.selected = None
         self._task = self._canvas = self._viewport = self._marker = self._press = None
+        self._highlight = None
         self.analysis = None
         self.note = 'Perfil longitudinal pendiente de cálculo.'
         layout = QVBoxLayout(self)
@@ -280,6 +318,10 @@ class CourseTerrainWidget(QWidget):
         self.summary.setTextFormat(Qt.RichText)
         self.summary.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         header_layout.addWidget(self.summary, 0, 0)
+        self.closure_label = QLabel(self.header)
+        self.closure_label.setTextFormat(Qt.RichText)
+        self.closure_label.hide()
+        header_layout.addWidget(self.closure_label, 2, 0, 1, 2)
         self._controls = QHBoxLayout()
         self._controls.setSpacing(5)
         header_layout.addLayout(self._controls, 0, 1)
@@ -377,8 +419,6 @@ class CourseTerrainWidget(QWidget):
         self._refresh_summary(slope)
         self.note = ('Perfil longitudinal sin pendientes disponibles.' if slope
                      else 'Perfil longitudinal sin cotas disponibles.')
-        if self.selected not in self.visible:
-            self.selected = None
         self.export.set_available(self.limits is not None)
         self._update_marker()
         self.plot.update()
@@ -407,6 +447,7 @@ class CourseTerrainWidget(QWidget):
         if not len(self.heights):
             self.summary.clear()
             self.summary.setToolTip('')
+            self.closure_label.hide()
             return
         if slope:
             total = self.slope_means[MEAN_SLOPE]
@@ -424,7 +465,12 @@ class CourseTerrainWidget(QWidget):
         values = [format_decimal(value, precision) if value is not None else 'n.d.'
                   for value in (total, central)[:count]]
         full = [f'{label} · {value} {unit}' for label, value in zip(labels, values)]
-        self.summary.setToolTip('\n'.join(full))
+        height = self.heights[0]
+        closure = f'{format_decimal(height, ".2f")} m' if np.isfinite(height) else 'n.d.'
+        self.summary.setToolTip('\n'.join((*full, f'Cota del cierre (0 km) · {closure}')))
+        self.closure_label.setFont(font)
+        self.closure_label.setText(f'<span style="color:#203449">Cota del cierre (0 km) · <b>{closure}</b></span>')
+        self.closure_label.show()
         margins = self.plot.layout().contentsMargins()
         width = self.plot.width() - margins.left() - margins.right()
         if not compact:
@@ -479,6 +525,11 @@ class CourseTerrainWidget(QWidget):
         self.plot.update()
         self._update_marker()
 
+    def clear_selection(self):
+        self.selected = None
+        self._update_marker()
+        self.plot.update()
+
     def eventFilter(self, watched, event):
         if watched is self._viewport and self.isVisible() and self.isEnabled() and len(self.visible):
             if event.type() == QEvent.MouseButtonPress:
@@ -503,14 +554,30 @@ class CourseTerrainWidget(QWidget):
             distance = np.hypot(self.rows[self.visible, 1] - point.x(),
                                 self.rows[self.visible, 2] - point.y())
             best = distance.argmin()
-            if distance[best] <= max(point.distance(near), self.analysis.cell_width / 2):
+            tolerance = max(point.distance(near), self.analysis.cell_width / 2)
+            if distance[best] <= tolerance:
                 self.select(int(self.visible[best]))
-        except (RuntimeError, ValueError):
+            elif len(self.rows) > 1:
+                # At a diagonal midpoint the course can be within a click,
+                # even though neither D8 centre is within the pixel tolerance.
+                offsets = (point.x(), point.y()) - self.rows[:-1, 1:]
+                vectors = np.diff(self.rows[:, 1:], axis=0)
+                squared_lengths = np.sum(vectors * vectors, axis=1)
+                fraction = np.clip(np.sum(offsets * vectors, axis=1) / squared_lengths, 0., 1.)
+                residual = offsets - fraction[:, None] * vectors
+                squared_distance = np.sum(residual * residual, axis=1)
+                segment = squared_distance.argmin()
+                if squared_distance[segment] <= tolerance * tolerance:
+                    start, end = self.rows[segment:segment + 2, 0]
+                    self.select(self.nearest_station(start + fraction[segment] * (end - start)))
+        except (RuntimeError, ValueError, QgsCsException):
             pass
 
     def _update_marker(self):
         remove_overlay(self._marker)
+        remove_overlay(self._highlight)
         self._marker = None
+        self._highlight = None
         if self._canvas is None or sip.isdeleted(self._canvas) or self.selected is None:
             return
         try:
@@ -518,6 +585,13 @@ class CourseTerrainWidget(QWidget):
             native = QgsCoordinateReferenceSystem.fromWkt(self.analysis.crs_wkt)
             operation = self._transform(native, self._canvas.mapSettings().destinationCrs())
             point = operation.transform(QgsPointXY(x, y))
+            if self.selected > 0:
+                self._highlight = highlight = register_overlay(
+                    self._canvas, QgsRubberBand(self._canvas, QgsWkbTypes.LineGeometry))
+                highlight.setColor(QColor(HIGHLIGHT_COLOR))
+                highlight.setWidth(4)
+                coords = [QgsPointXY(x, y) for x, y in self.rows[:self.selected + 1, 1:]]
+                highlight.setToGeometry(QgsGeometry.fromPolylineXY(coords), native)
             self._marker = marker = register_overlay(self._canvas, QgsVertexMarker(self._canvas))
             marker.setCenter(point)
             marker.setColor(QColor('#d06a18'))
@@ -533,13 +607,15 @@ class CourseTerrainWidget(QWidget):
             label.setAcceptedMouseButtons(Qt.NoButton)
             label.setPos(6, 4)
             background.setRect(label.boundingRect().adjusted(0, 0, 12, 8))
-        except (RuntimeError, ValueError, TypeError):
+        except (RuntimeError, ValueError, TypeError, QgsCsException):
             remove_overlay(self._marker)
+            remove_overlay(self._highlight)
             self._marker = None
+            self._highlight = None
 
     def unbind_map(self):
-        remove_overlay(self._marker)
-        self._marker = self._press = None
+        self.clear_selection()
+        self._press = None
         if self._canvas is not None and not sip.isdeleted(self._canvas):
             self._canvas.destinationCrsChanged.disconnect(self._update_marker)
         if self._viewport is not None and not sip.isdeleted(self._viewport):

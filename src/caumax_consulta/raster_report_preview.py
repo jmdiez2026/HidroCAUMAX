@@ -14,7 +14,7 @@ from qgis.PyQt.QtGui import (QBrush, QColor, QImage, QLinearGradient,
                              QPainter, QPen)
 from qgis.core import QgsRasterLayer
 
-from .po_style import _palette, color_scale_labels, raster_color_scale
+from .po_style import RAMP_DEFAULTS, _palette, color_scale_labels, raster_color_scale
 
 _MAX_WIDTH = 760
 _MAX_HEIGHT = 375
@@ -50,14 +50,14 @@ def _nodata_hatch(painter, rectangle):
     painter.fillRect(rectangle, QBrush(QColor('#A5ADB1'), Qt.BDiagPattern))
 
 
-def render_clip_map(path, *, key='original', kind='po', max_width=_MAX_WIDTH,
+def render_clip_map(path, *, key=None, kind='po', max_width=_MAX_WIDTH,
                     max_height=_MAX_HEIGHT, limits=None):
     """Render a bounded PNG and actual values metadata for a clip raster.
 
     Return a dict with png/min/max/CRS/data fraction. Using an explicitly
     bounded GDAL read avoids loading the entire high-resolution D8 raster.
     """
-    palette = _palette(key, kind)
+    palette = _palette(RAMP_DEFAULTS.get(kind) if key is None else key, kind)
     source = Path(path)
     if source.suffix.lower() not in ('.tif', '.tiff') or not source.is_file():
         raise ValueError('El ráster recortado no está disponible para el informe.')

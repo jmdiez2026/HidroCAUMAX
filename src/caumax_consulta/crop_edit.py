@@ -151,6 +151,11 @@ def read_edit_grid(path, source, kind, fingerprint, *, expected_sha256=None):
 
 
 def inspect_edited_clip(path, kind, source, fingerprint, *, expected_sha256=None):
+    return _inspect_edited_grid(path, kind, source, fingerprint,
+                                expected_sha256=expected_sha256).path
+
+
+def _inspect_edited_grid(path, kind, source, fingerprint, *, expected_sha256=None):
     grid = read_edit_grid(path, source, kind, fingerprint, expected_sha256=expected_sha256)
     path = grid.path
     dataset = gdal.Open(str(path),gdal.GA_ReadOnly)
@@ -161,7 +166,7 @@ def inspect_edited_clip(path, kind, source, fingerprint, *, expected_sha256=None
         dataset = None
     if _stamp(path) != grid.crop_stamp:
         raise ValueError('El TIFF editado ha cambiado durante la verificación.')
-    return path
+    return grid
 
 
 def prepare_edited_clip(analysis, grid, edits, destination, *,
@@ -171,6 +176,13 @@ def prepare_edited_clip(analysis, grid, edits, destination, *,
     The centre-masked clip is only the editing surface. Unedited boundary cells
     remain in the original weighted calculation, even if not displayed in it.
     """
+    stats, _ = _prepare_edited_clip(analysis, grid, edits, destination,
+                                    cancelled=cancelled, progress=progress)
+    return stats
+
+
+def _prepare_edited_clip(analysis, grid, edits, destination, *, cancelled, progress,
+                         keep_grid=False):
     target = Path(destination)
     if (target.exists() or target.is_symlink() or not target.parent.is_dir()
             or target.suffix.lower() not in ('.tif', '.tiff')
@@ -243,7 +255,11 @@ def prepare_edited_clip(analysis, grid, edits, destination, *,
         out.SetMetadataItem('HIDROCAUMAX_EDIT_SOURCE_STAMP',grid.source_stamp)
         out.FlushCache()
         band = out = src = None
-        inspect_edited_clip(staging,grid.kind,grid.source_text,grid.fingerprint)
+        saved_grid = _inspect_edited_grid(staging, grid.kind, grid.source_text, grid.fingerprint)
+        if keep_grid:
+            saved_grid.path = target
+        else:
+            saved_grid = None
         if (_source_stamp(grid.source) != grid.source_stamp or _stamp(grid.path) != grid.crop_stamp):
             raise ValueError('Los archivos han cambiado durante el cálculo.')
         if cancelled():
@@ -259,7 +275,7 @@ def prepare_edited_clip(analysis, grid, edits, destination, *,
             os.rename(staging, target)
         else:
             os.link(staging, target)
-        return stats
+        return stats, saved_grid
     finally:
         mask = band = out = src = None
         gdal.SetThreadLocalConfigOption('GDAL_TIFF_INTERNAL_MASK', previous_mask_setting)
@@ -268,17 +284,20 @@ def prepare_edited_clip(analysis, grid, edits, destination, *,
 
 
 class CropEditTask(QgsTask):
-    def __init__(self, analysis, grid, edits, destination, period, callback):
+    def __init__(self, analysis, grid, edits, destination, period, callback, *, keep_grid=False):
         super().__init__('HidroCAUMAX: edición de ráster hidrológico',QgsTask.CanCancel)
         self.analysis, self.grid, self.edits = analysis, grid, dict(edits)
         self.path, self.period, self.callback = Path(destination), period, callback
+        self.keep_grid = keep_grid
         self.result = None
+        self.saved_grid = None
         self.error = ''
 
     def run(self):
         try:
-            self.result = prepare_edited_clip(self.analysis,self.grid,self.edits,self.path,
-                cancelled=self.isCanceled,progress=self.setProgress)
+            self.result, self.saved_grid = _prepare_edited_clip(
+                self.analysis, self.grid, self.edits, self.path,
+                cancelled=self.isCanceled, progress=self.setProgress, keep_grid=self.keep_grid)
             return not self.isCanceled()
         except InterruptedError:
             return False
@@ -291,6 +310,7 @@ class CropEditTask(QgsTask):
 
     def discard_result(self):
         """Remove only a file successfully created by this task."""
+        self.saved_grid = None
         if self.result is not None:
             for file in (self.path, Path(str(self.path) + '.aux.xml'), Path(str(self.path) + '.msk')):
                 file.unlink(missing_ok=True)

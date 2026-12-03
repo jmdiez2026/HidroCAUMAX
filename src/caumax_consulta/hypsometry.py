@@ -3,10 +3,11 @@ import math
 from pathlib import Path
 
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import QBuffer, QIODevice, QPointF, QRectF, Qt, pyqtSignal
+from qgis.PyQt.QtCore import (QBuffer, QIODevice, QLocale, QPointF, QRectF,
+                            QSignalBlocker, Qt, QTimer, pyqtSignal)
 from qgis.PyQt.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen
-from qgis.PyQt.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QSizePolicy, QSlider,
-                               QVBoxLayout, QWidget)
+from qgis.PyQt.QtWidgets import (QCheckBox, QDoubleSpinBox, QHBoxLayout, QLabel, QSizePolicy,
+                               QSlider, QVBoxLayout, QWidget)
 
 from .chart_export import ChartExport
 from .chart_workbook import Chart, Series
@@ -247,16 +248,27 @@ class _CurveCanvas(QWidget):
         self.setMinimumSize(320, 260)
         self.compact = False
 
+    def plot_bounds(self):
+        extra_height = 0
+        if self.owner.controls_wrapped:
+            chart_margin = 3 * _curve_pixels(self.width(), self.compact)
+            extra_height = max(0, self.owner.second_controls.geometry().bottom() + 10 - chart_margin)
+        return QRectF(self.rect()).adjusted(0, extra_height, 0, 0)
+
     def paintEvent(self, event):
         painter = QPainter(self)
         data = self.owner.plot_data()
-        slider = self.owner.opacity_slider.geometry()
-        index_rect = QRectF(5, slider.top(), max(0, slider.left() - 10), slider.height())
-        paint_hypsometric_curve(painter, self.rect(), data, compact=self.compact, index_rect=index_rect)
+        bounds = self.plot_bounds()
+        first_control = (self.owner.dimensionless_check if self.owner.controls_wrapped
+                         else self.owner.contours_check)
+        position = first_control.mapTo(self, first_control.rect().topLeft())
+        index_rect = QRectF(5, position.y(), max(0, position.x() - 10), first_control.height())
+        painter.fillRect(self.rect(), QColor('white'))
+        paint_hypsometric_curve(painter, bounds, data, compact=self.compact, index_rect=index_rect)
         i = self.owner._selected_index
         if data['available'] and i is not None and 0 <= i < len(data['x']):
-            point = curve_plot_point(data, self.rect(), i, compact=self.compact)
-            chart = curve_chart_rect(self.rect(), compact=self.compact)
+            point = curve_plot_point(data, bounds, i, compact=self.compact)
+            chart = curve_chart_rect(bounds, compact=self.compact)
             painter.setRenderHint(QPainter.Antialiasing, True)
             painter.setPen(QPen(QColor('#DC6F13'), 1.5, Qt.DashLine))
             painter.drawLine(QPointF(point.x(), chart.top()),
@@ -288,10 +300,11 @@ class _CurveCanvas(QWidget):
         data = self.owner.plot_data()
         if not data['available']:
             return super().mousePressEvent(event)
-        chart = curve_chart_rect(self.rect(), compact=self.compact)
+        bounds = self.plot_bounds()
+        chart = curve_chart_rect(bounds, compact=self.compact)
         if not chart.adjusted(-8, -8, 8, 8).contains(event.pos()):
             return super().mousePressEvent(event)
-        points = [curve_plot_point(data, self.rect(), index, compact=self.compact)
+        points = [curve_plot_point(data, bounds, index, compact=self.compact)
                   for index in range(len(data['x']))]
         i = min(range(len(points)), key=lambda index:
                 (points[index].x() - event.x())**2 + (points[index].y() - event.y())**2)
@@ -301,6 +314,15 @@ class _CurveCanvas(QWidget):
             event.accept()
         else:
             super().mousePressEvent(event)
+
+    def mouseDoubleClickEvent(self, event):
+        chart = curve_chart_rect(self.plot_bounds(), compact=self.compact)
+        if event.button() == Qt.LeftButton and chart.contains(event.pos()):
+            self.owner.clear_selection()
+            self.owner.selection_reset_requested.emit()
+            event.accept()
+        else:
+            super().mouseDoubleClickEvent(event)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -314,18 +336,23 @@ class _CurveCanvas(QWidget):
         pixels = _curve_pixels(self.width(), self.compact)
         font = QFont(self.font())
         font.setPixelSize(pixels)
-        check.setFont(font)
-        button.setFont(font)
+        owner = self.owner
+        for control in (check, button, owner.contours_check, owner.interval_label, owner.contour_interval):
+            control.setFont(font)
         slider = self.owner.opacity_slider
         compact_slider = min(94, max(36, self.width() // 6))
         slider.setFixedWidth(compact_slider if self.compact else 94)
         slider.setFixedHeight(max(16, min(22, check.sizeHint().height())))
+        required_width = (sum(widget.sizeHint().width() for widget in (
+            owner.contours_check, owner.interval_group, slider, check, button)) + 100)
+        owner.wrap_controls(self.width() < required_width)
 
 
 class HypsometricWidget(QWidget):
     """Clickable hypsometric curve with native elevation-cell overlay in QGIS."""
 
     elevation_selection_changed = pyqtSignal()
+    selection_reset_requested = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -337,7 +364,38 @@ class HypsometricWidget(QWidget):
         self._selection_task = None
         self._selection_layer = None
         self._selection_path = None
+        self._contour_task = None
+        self._contour_layer_id = None
+        self._manual_contour_interval = False
+        self._contour_timer = QTimer(self)
+        self._contour_timer.setSingleShot(True)
+        self._contour_timer.setInterval(240)
+        self._contour_timer.timeout.connect(self._start_contours)
         self.canvas = _CurveCanvas(self)
+        self.contours_check = QCheckBox('Curvas de Nivel', self.canvas)
+        self.contours_check.setToolTip('Dibujar las curvas del MDT dentro de la divisoria activa.')
+        self.contours_check.setEnabled(False)
+        self.contours_check.toggled.connect(self._toggle_contours)
+        self.interval_group = QWidget(self.canvas)
+        interval_layout = QHBoxLayout(self.interval_group)
+        interval_layout.setContentsMargins(0, 0, 0, 0)
+        interval_layout.setSpacing(3)
+        self.interval_label = QLabel('Intervalo', self.interval_group)
+        self.contour_interval = QDoubleSpinBox(self.interval_group)
+        self.contour_interval.setAccessibleName('Intervalo de curvas de nivel')
+        self.contour_interval.setToolTip('Equidistancia vertical entre las curvas, en metros.')
+        self.contour_interval.setLocale(QLocale(QLocale.Spanish, QLocale.Spain))
+        self.contour_interval.setDecimals(1)
+        self.contour_interval.setRange(.1, 2000)
+        self.contour_interval.setValue(5)
+        self.contour_interval.setSuffix(' m')
+        self.contour_interval.setKeyboardTracking(False)
+        self.contour_interval.setMinimumWidth(60)
+        self.contour_interval.valueChanged.connect(self._change_contour_interval)
+        self.interval_label.setBuddy(self.contour_interval)
+        self.interval_group.setEnabled(False)
+        interval_layout.addWidget(self.interval_label)
+        interval_layout.addWidget(self.contour_interval)
         self.dimensionless_check = QCheckBox('Adimensional', self.canvas)
         self.dimensionless_check.setChecked(False)
         self.dimensionless_check.setStyleSheet('QCheckBox { background-color: white; }')
@@ -351,12 +409,21 @@ class HypsometricWidget(QWidget):
         self.opacity_slider.valueChanged.connect(self._set_selection_opacity)
         canvas_layout = QVBoxLayout(self.canvas)
         canvas_layout.setContentsMargins(5, 3, 5, 0)
-        controls = QHBoxLayout()
+        canvas_layout.setSpacing(2)
+        self.controls = controls = QHBoxLayout()
         controls.setSpacing(5)
         controls.addStretch()
+        controls.addWidget(self.contours_check)
+        controls.addWidget(self.interval_group)
         controls.addWidget(self.opacity_slider)
         controls.addWidget(self.dimensionless_check)
         canvas_layout.addLayout(controls)
+        self.controls_wrapped = False
+        self.second_controls = QHBoxLayout()
+        self.second_controls.setContentsMargins(0, 0, 0, 0)
+        self.second_controls.setSpacing(5)
+        self.second_controls.addStretch()
+        canvas_layout.addLayout(self.second_controls)
         canvas_layout.addStretch()
         self.hi_label = QLabel(self)
         self.status_label = QLabel(self)
@@ -365,6 +432,9 @@ class HypsometricWidget(QWidget):
         self.selection_label = QLabel('', self)
         self.selection_label.setWordWrap(True)
         self.selection_label.hide()
+        self.contour_status = QLabel('', self)
+        self.contour_status.setWordWrap(True)
+        self.contour_status.hide()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         self.curve_title = QLabel('Curva Hipsométrica', self)
@@ -378,8 +448,17 @@ class HypsometricWidget(QWidget):
         self.export = ChartExport(self.canvas, self._export_dataset, 'Curva hipsométrica', controls)
         layout.addWidget(self.export)
         layout.addWidget(self.selection_label)
+        layout.addWidget(self.contour_status)
         self.dimensionless_check.toggled.connect(self._refresh)
         self._refresh()
+
+    def wrap_controls(self, wrapped):
+        if wrapped == self.controls_wrapped:
+            return
+        self.controls_wrapped = wrapped
+        target = self.second_controls if wrapped else self.controls
+        for control in (self.dimensionless_check, self.export.button):
+            target.addWidget(control)
 
     def fit_width(self, width):
         self.canvas.compact = width < 500
@@ -395,6 +474,7 @@ class HypsometricWidget(QWidget):
         if analysis is not self.analysis:
             self._cancel_selection()
             self.analysis = analysis
+            self._update_contour_context()
             self._set_elevation_selection(None)
             self.selection_label.clear()
             self.selection_label.hide()
@@ -406,7 +486,137 @@ class HypsometricWidget(QWidget):
             self._cancel_selection()
             self._set_elevation_selection(None)
             self._iface, self._dem_path = iface, new_path
+            self._update_contour_context()
             self.canvas.update()
+
+    def _contour_range(self):
+        values = getattr(self.analysis, 'values', {}) or {}
+        minimum, maximum = _finite(values.get('zmin_m')), _finite(values.get('zmax_m'))
+        if minimum is None or maximum is None:
+            data = curve_plot_data(self.analysis)
+            minimum, maximum = data.get('zmin_m'), data.get('zmax_m')
+        return minimum, maximum
+
+    def _update_contour_context(self):
+        available = bool(self._iface is not None and self._dem_path
+                         and Path(self._dem_path).is_file()
+                         and getattr(self.analysis, 'geometry_wkb', None))
+        self.contours_check.setEnabled(available)
+        self.interval_group.setEnabled(available)
+        if available and not self._manual_contour_interval:
+            self._set_default_contour_interval()
+        self._schedule_contours()
+
+    def _set_default_contour_interval(self):
+        from .contour_levels import suggest_contour_interval
+        try:
+            scale = self._iface.mapCanvas().scale()
+        except (AttributeError, RuntimeError):
+            scale = None
+        interval = suggest_contour_interval(*self._contour_range(), scale)
+        with QSignalBlocker(self.contour_interval):
+            self.contour_interval.setValue(interval)
+            self.contour_interval.setSingleStep(.1 if interval < 1 else 1.)
+
+    def _toggle_contours(self, checked):
+        if checked and not self._manual_contour_interval:
+            self._set_default_contour_interval()
+        self._schedule_contours()
+
+    def _change_contour_interval(self, value):
+        self._manual_contour_interval = True
+        self.contour_interval.setSingleStep(.1 if value < 1 else 1.)
+        self._schedule_contours()
+
+    def _schedule_contours(self):
+        self.cancel_contours()
+        if self.contours_check.isChecked() and self.contours_check.isEnabled():
+            self._contour_timer.start()
+
+    def _start_contours(self):
+        if not self.contours_check.isEnabled() or not self.contours_check.isChecked():
+            return
+        from qgis.core import QgsApplication
+        from .contour_levels import ContourTask
+
+        minimum, maximum = self._contour_range()
+        task = ContourTask(self._dem_path, self.analysis.geometry_wkb, self.analysis.crs_wkt,
+                           self.contour_interval.value(), self._contours_finished,
+                           min_elevation_m=minimum, max_elevation_m=maximum)
+        self._contour_task = task
+        self._contour_notice('Calculando curvas de nivel…')
+        QgsApplication.taskManager().addTask(task)
+
+    def _contours_finished(self, task, success):
+        if task is not self._contour_task:
+            return
+        self._contour_task = None
+        if not success:
+            self._contour_notice(task.error or 'Cálculo de curvas de nivel cancelado.')
+            return
+        result = task.result
+        if not result.features:
+            self._contour_notice('El intervalo elegido no cruza ninguna cota dentro de la cuenca.')
+            return
+        from qgis.PyQt.QtCore import QVariant
+        from qgis.core import (QgsCoordinateReferenceSystem, QgsFeature, QgsField, QgsGeometry,
+                               QgsLineSymbol, QgsProject, QgsVectorLayer)
+        from .delineation_cleanup import HYPSOMETRIC_CONTOURS_OWNER
+
+        interval = f'{result.interval_m:g}'.replace('.', ',')
+        layer = QgsVectorLayer('MultiLineString', f'HidroCAUMAX · Curvas de nivel · {interval} m', 'memory')
+        crs = QgsCoordinateReferenceSystem.fromWkt(result.crs_wkt)
+        if not layer.isValid() or not crs.isValid():
+            self._contour_notice('QGIS no puede mostrar las curvas con el CRS del MDT activo.')
+            return
+        layer.setCrs(crs)
+        provider = layer.dataProvider()
+        provider.addAttributes([QgsField('cota_m', QVariant.Double)])
+        layer.updateFields()
+        features = []
+        for elevation, wkb in result.features:
+            geometry = QgsGeometry()
+            geometry.fromWkb(wkb)
+            if geometry.isEmpty() or not geometry.convertToMultiType():
+                continue
+            feature = QgsFeature(layer.fields())
+            feature.setGeometry(geometry)
+            feature.setAttributes([elevation])
+            features.append(feature)
+        added, _ = provider.addFeatures(features)
+        if not added or not features:
+            self._contour_notice('QGIS no ha podido cargar las curvas de nivel.')
+            return
+        layer.updateExtents()
+        layer.renderer().setSymbol(QgsLineSymbol.createSimple({'line_color': '#825A3C', 'line_width': '0.22'}))
+        layer.setCustomProperty(HYPSOMETRIC_CONTOURS_OWNER, 'true')
+        project = QgsProject.instance()
+        project.addMapLayer(layer)
+        self._contour_layer_id = layer.id()
+        node = project.layerTreeRoot().findLayer(self._contour_layer_id)
+        if node is not None:
+            node.setExpanded(False)
+        self._contour_notice('')
+
+    def _contour_notice(self, message):
+        self.contour_status.setText(message)
+        self.contour_status.setVisible(bool(message))
+
+    def cancel_contours(self):
+        self._contour_timer.stop()
+        task, self._contour_task = self._contour_task, None
+        if task is not None:
+            task.cancel()
+        layer_id, self._contour_layer_id = self._contour_layer_id, None
+        if layer_id is not None:
+            from qgis.core import QgsProject
+            QgsProject.instance().removeMapLayer(layer_id)
+        self._contour_notice('')
+
+    def clear_contours(self):
+        with QSignalBlocker(self.contours_check):
+            self.contours_check.setChecked(False)
+        self.cancel_contours()
 
     def set_dimensionless(self, value):
         self.dimensionless_check.setChecked(bool(value))
@@ -453,17 +663,20 @@ class HypsometricWidget(QWidget):
             raise ValueError('La opacidad hipsométrica debe estar entre 0 y 100 %.')
         self.opacity_slider.setValue(100 - opacity)
         if selected_index is None:
-            self._cancel_selection()
-            self._set_elevation_selection(None)
-            self.selection_label.clear()
-            self.selection_label.hide()
-            self.canvas.update()
+            self.clear_selection()
             return
         data = self.plot_data()
         if (type(selected_index) is not int or not data['available']
                 or not 0 <= selected_index < len(data['x'])):
             raise ValueError('La cota hipsométrica guardada no existe en la curva activa.')
         self.select_quantile(selected_index)
+
+    def clear_selection(self):
+        self._cancel_selection()
+        self._set_elevation_selection(None)
+        self.selection_label.clear()
+        self.selection_label.hide()
+        self.canvas.update()
 
     def _selection_summary(self):
         i = self._selected_index
@@ -594,8 +807,9 @@ class HypsometricWidget(QWidget):
         self.canvas.update()
 
     def closeEvent(self, event):
-        self._cancel_selection()
+        self.dispose()
         super().closeEvent(event)
 
     def dispose(self):
         self._cancel_selection()
+        self.clear_contours()

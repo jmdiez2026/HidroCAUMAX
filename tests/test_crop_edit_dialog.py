@@ -12,7 +12,7 @@ from osgeo import gdal
 from qgis.PyQt.QtCore import QPoint, Qt
 from qgis.PyQt.QtGui import QColor
 from qgis.PyQt.QtTest import QTest
-from qgis.PyQt.QtWidgets import QFileDialog, QMessageBox, QPushButton
+from qgis.PyQt.QtWidgets import QFileDialog, QLineEdit, QMessageBox, QPushButton
 from qgis.core import Qgis, QgsPointXY, QgsRectangle
 
 import test_rational_basin_dialog as fixture
@@ -359,6 +359,9 @@ class CropEditDialogTests(unittest.TestCase):
                 with submit_value('p90'):
                     editor.assign_value.click()
                 self.assertEqual(editor.model.edits[(row, col)], mean)
+                self.finish_edit(self.dialog._clip_edit_task)
+                self.assertIs(self.dialog._clip_editor, editor)
+                self.assertEqual(editor.model.grid.physical(row, col), mean)
                 self.assertTrue(editor.model.setData(editor.model.index(row, col), '850'))
                 editor.accept()
                 task = self.dialog._clip_edit_task
@@ -423,7 +426,7 @@ class CropEditDialogTests(unittest.TestCase):
         self.assertEqual(self.dialog.query.flow, native_flow)
         self.assert_originals()
 
-    def test_snczi_clip_tools_edit_export_and_restore_both_products(self):
+    def open_snczi_clip_dialog(self):
         state = self.widget.snapshot()
         query = replace(self.dialog.query, source_kind='caumax_raster',
                         rational_context=None, period=100, flow=40.)
@@ -435,6 +438,10 @@ class CropEditDialogTests(unittest.TestCase):
             self.dialog = self.case.make_dialog(query=query)
         self.widget = self.dialog.basin_hydrology_widget
         self.widget.set_analysis(self.dialog.analysis, state=state)
+        return query
+
+    def test_snczi_clip_tools_edit_export_and_restore_both_products(self):
+        query = self.open_snczi_clip_dialog()
         tree = self.project.layerTreeRoot()
         official = tree.addGroup('CAUMAX_CAPAS')
         bridge = self.project.layerTreeRegistryBridge()
@@ -519,40 +526,164 @@ class CropEditDialogTests(unittest.TestCase):
         self.assertEqual(self.widget.snapshot(), before)
         self.assert_originals()
 
-    def test_map_value_is_saved_in_a_new_geotiff_and_updates_basin_statistics(self):
-        source_crop = self.crop('po')
+    def test_ic52_applies_raster_edits_from_map_and_table_and_can_undo(self):
+        for kind in ('po', 'pd'):
+            with self.subTest(kind=kind):
+                self.verify_automatic_crop_save(kind)
+
+    def test_snczi_applies_raster_edits_from_map_and_table_and_can_undo(self):
+        self.open_snczi_clip_dialog()
+        for kind in ('po', 'pd'):
+            with self.subTest(kind=kind):
+                self.verify_automatic_crop_save(kind)
+
+    def verify_automatic_crop_save(self, kind):
+        source_crop = self.crop(kind)
         original_bytes = source_crop.read_bytes()
-        before = self.widget.snapshot()['p0_result']['mean_mm']
+        period = self.widget.selected_pd_period() if kind == 'pd' else None
+        before = self.dialog._crop_record(kind, period)['mean_mm']
+        source_layer = self.dialog._active_clip_layer(kind)
+        layer_id = source_layer.id()
+        ramp = source_layer.customProperty('HidroCAUMAX/ramp_key')
+        scale_property = 'HidroCAUMAX/ramp_display_range_mm'
+        old_scale = source_layer.customProperty(scale_property)
         canvas = self.case.canvas
         canvas.resize(500, 400)
         canvas.setExtent(QgsRectangle(0, 0, 225, 225))
         canvas.show()
         self.case.fixture.app.processEvents()
-        self.dialog._edit_clipped_raster('po')
+        self.dialog._edit_clipped_raster(kind)
         editor = self.dialog._clip_editor
         self.assertIsNotNone(editor)
         grid = editor.model.grid
-        row, col = map(int, np.argwhere(editor.model.basin_mask)[0])
-        x, y = gdal.ApplyGeoTransform(grid.transform, col + .5, row + .5)
-        pixel = canvas.mapSettings().mapToPixel().transform(QgsPointXY(x, y))
-        position = QPoint(round(pixel.x()), round(pixel.y()))
-        self.assertTrue(canvas.viewport().rect().contains(position))
-        QTest.mouseClick(canvas.viewport(), Qt.LeftButton, pos=position)
-        self.assertTrue(editor.selection_mask[row, col])
-        with submit_value('value', '6000,5'):
+        cells = [tuple(map(int, cell)) for cell in np.argwhere(editor.model.basin_mask)[:2]]
+        initial = {cell: grid.physical(*cell) for cell in cells}
+        for (row, col), modifiers in zip(cells, (Qt.NoModifier, Qt.ControlModifier)):
+            x, y = gdal.ApplyGeoTransform(grid.transform, col + .5, row + .5)
+            pixel = canvas.mapSettings().mapToPixel().transform(QgsPointXY(x, y))
+            position = QPoint(round(pixel.x()), round(pixel.y()))
+            self.assertTrue(canvas.viewport().rect().contains(position))
+            QTest.mouseClick(canvas.viewport(), Qt.LeftButton, modifiers, pos=position)
+        self.assertEqual(np.count_nonzero(editor.selection_mask), len(cells))
+        with submit_value('value', '16000,5'):
             QTest.mouseClick(canvas.viewport(), Qt.RightButton, pos=position)
-        self.assertEqual(editor.model.edits, {(row, col): 6000.5})
+        self.assertEqual(editor.model.edits, dict.fromkeys(cells, 16000.5))
         self.assertEqual(source_crop.read_bytes(), original_bytes)
-        editor.accept()
         task = self.dialog._clip_edit_task
+        self.assertIsNotNone(task)
+        self.assertFalse(editor.assign_value.isEnabled())
+        self.assertEqual(self.dialog._crop_record(kind, period)['mean_mm'], before)
         self.finish_edit(task)
+        self.assertIs(self.dialog._clip_editor, editor)
+        self.assertEqual(np.count_nonzero(editor.selection_mask), len(cells))
+        self.assertEqual(editor.model.grid.path, task.path)
+        self.assertFalse(editor.model.edits)
         edited = gdal.Open(str(task.path), gdal.GA_ReadOnly)
         value = edited.GetRasterBand(1).ReadAsArray(col, row, 1, 1).item()
         edited = None
-        self.assertEqual(value, 6000.5)
-        self.assertNotEqual(self.widget.snapshot()['p0_result']['mean_mm'], before)
+        self.assertEqual(value, 16000.5)
+        self.assertNotEqual(self.dialog._crop_record(kind, period)['mean_mm'], before)
+        layer = self.dialog._active_clip_layer(kind)
+        self.assertNotEqual(layer.id(), layer_id)
+        self.assertIsNone(self.project.mapLayer(layer_id))
+        self.assertEqual(layer.customProperty('HidroCAUMAX/ramp_key'), ramp)
+        self.assertGreater(layer.customProperty(scale_property)[-1], old_scale[-1])
+
+        row, col = cells[0]
+        index = editor.model.index(row, col)
+        editor.view.scrollTo(index)
+        center = editor.view.visualRect(index).center()
+        QTest.mouseClick(editor.view.viewport(), Qt.LeftButton, pos=center)
+        QTest.mouseDClick(editor.view.viewport(), Qt.LeftButton, pos=center)
+        field = editor.view.findChild(QLineEdit)
+        self.assertIsNotNone(field)
+        field.setText('17001,5')
+        QTest.keyClick(field, Qt.Key_Return)
+        QTest.qWait(5)
+        next_task = self.dialog._clip_edit_task
+        self.assertIsNotNone(next_task)
+        self.assertEqual(next_task.grid.path, task.path)
+        self.finish_edit(next_task)
+        self.assertEqual(editor.model.grid.physical(row, col), 17001.5)
+        self.assertEqual(editor.model.grid.physical(*cells[1]), 16000.5)
+
+        editor.undo_edits.click()
+        undo_task = self.dialog._clip_edit_task
+        self.assertIsNotNone(undo_task)
+        self.assertEqual(undo_task.edits, initial)
+        self.finish_edit(undo_task)
+        self.assertEqual(editor.model.grid.path, undo_task.path)
+        self.assertAlmostEqual(self.dialog._crop_record(kind, period)['mean_mm'], before)
+        for cell, value in initial.items():
+            self.assertEqual(editor.model.grid.physical(*cell), value)
+        editor.undo_edits.click()
+        self.assertIsNone(self.dialog._clip_edit_task)
+        editor.reject()
+
+        destination = self.folder / f'exported-auto-{kind}.tif'
+        with patch('caumax_consulta.improved_storage.generated_layers_directory',
+                   return_value=self.folder), patch.object(
+                       QFileDialog, 'getSaveFileName', return_value=(str(destination), '')):
+            getattr(self.dialog, f'_export_{kind}_clip')()
+        self.assertEqual(destination.read_bytes(), undo_task.path.read_bytes())
         self.assertEqual(source_crop.read_bytes(), original_bytes)
         self.assert_originals()
+
+    def test_auto_save_can_retry_after_a_failed_publication(self):
+        source = self.crop('po')
+        self.dialog._edit_clipped_raster('po')
+        editor = self.dialog._clip_editor
+        cell = tuple(map(int, np.argwhere(editor.model.basin_mask)[0]))
+        initial = editor.model.grid.physical(*cell)
+        selected = np.zeros_like(editor.selection_mask)
+        selected[cell] = True
+        editor._pick_cells(selected, False)
+        with submit_value('add', '10'):
+            editor.assign_value.click()
+        task = self.dialog._clip_edit_task
+        self.assertTrue(task.run(), task.error)
+        with patch.object(self.dialog, '_cache_variant_state', side_effect=ValueError('fallo simulado')):
+            task.finished(True)
+        self.assertTrue(self.warnings.called)
+        self.assertFalse(task.path.exists())
+        self.assertIs(self.dialog._clip_editor, editor)
+        self.assertTrue(editor.assign_value.isEnabled())
+        self.assertEqual(editor.model.edits, {cell: initial + 10})
+        self.assertEqual(self.dialog._po_clip_path, source)
+
+        self.warnings.reset_mock()
+        editor._save_button.click()
+        retry = self.dialog._clip_edit_task
+        self.assertIsNotNone(retry)
+        self.assertEqual(retry.edits, task.edits)
+        self.finish_edit(retry)
+        self.assertIsNone(self.dialog._clip_editor)
+        self.assertEqual(self.dialog._po_clip_path, retry.path)
+
+    def test_cancel_pending_auto_save_preserves_the_last_applied_copy(self):
+        self.crop('pd')
+        self.dialog._edit_clipped_raster('pd')
+        editor = self.dialog._clip_editor
+        cell = tuple(map(int, np.argwhere(editor.model.basin_mask)[0]))
+        selected = np.zeros_like(editor.selection_mask)
+        selected[cell] = True
+        editor._pick_cells(selected, False)
+        with submit_value('add', '10'):
+            editor.assign_value.click()
+        applied = self.dialog._clip_edit_task
+        self.finish_edit(applied)
+        before = self.widget.snapshot()
+        with submit_value('add', '20'):
+            editor.assign_value.click()
+        cancelled = self.dialog._clip_edit_task
+        self.assertTrue(cancelled.run(), cancelled.error)
+        editor.reject()
+        self.assertIsNone(self.dialog._clip_edit_task)
+        self.assertIsNone(self.dialog._clip_editor)
+        cancelled.finished(True)
+        self.assertFalse(cancelled.path.exists())
+        self.assertEqual(self.dialog._pd_clip_path, applied.path)
+        self.assertEqual(self.widget.snapshot(), before)
 
     def test_recalculation_cannot_race_with_an_edit(self):
         self.crop('po')
@@ -595,6 +726,62 @@ class CropEditDialogTests(unittest.TestCase):
         self.dialog._clip_pd_to_basin(100)
         self.assertEqual(self.dialog._pd_clip_path, edited)
         self.assertEqual(self.widget.snapshot(), snapshot)
+        self.assert_originals()
+
+    def test_rational_crops_use_new_palettes_and_retain_explicit_choices(self):
+        self.verify_default_and_explicit_clip_palettes(self.dialog.query)
+
+    def test_snczi_crops_use_new_palettes_and_retain_explicit_choices(self):
+        self.verify_default_and_explicit_clip_palettes(self.open_snczi_clip_dialog())
+
+    def verify_default_and_explicit_clip_palettes(self, query):
+        from caumax_consulta.po_style import ramp_labels
+
+        default_styles = {'po': ('terrain', ('#f2e8d3', '#526c55')),
+                          'pd': ('contrast_max', ('#f2f7f8', '#344e84'))}
+        explicit_styles = {'po': ('original', ('#f4eddd', '#457683')),
+                           'pd': ('contrast', ('#f2f8fb', '#286386'))}
+
+        def verify_style(dialog, kind, expected):
+            key, colors = expected
+            layer = dialog._active_clip_layer(kind)
+            self.assertIsNotNone(layer)
+            self.assertEqual(layer.customProperty('HidroCAUMAX/ramp_key'), key)
+            shader = layer.renderer().shader().rasterShaderFunction()
+            stops = shader.colorRampItemList()
+            self.assertEqual((stops[0].color.name(), stops[-1].color.name()), colors)
+            return layer
+
+        for kind, expected in default_styles.items():
+            with self.subTest(kind=kind, stage='new'):
+                self.crop(kind)
+                verify_style(self.dialog, kind, expected)
+        self.assertNotIn('hydrology_clip_styles', self.dialog.get_smoothing_state())
+
+        for kind, expected in explicit_styles.items():
+            with self.subTest(kind=kind, stage='recrop'):
+                key, _ = expected
+                label = dict(ramp_labels(kind))[key]
+                menu = getattr(self.widget, f'{kind}_ramp_button').menu()
+                next(action for action in menu.actions() if action.text() == label).trigger()
+                verify_style(self.dialog, kind, expected)
+                previous = getattr(self.dialog, f'_{kind}_clip_path')
+                self.assertNotEqual(self.crop(kind), previous)
+                verify_style(self.dialog, kind, expected)
+
+        state = self.dialog.get_smoothing_state()
+        self.assertEqual(state['hydrology_clip_styles'], {
+            kind: {'key': key, 'fixed_range': None}
+            for kind, (key, _) in explicit_styles.items()
+        })
+        path = self.folder / 'paletas-elegidas.json'
+        save_session(path, self.dialog.analysis, query, state)
+        for kind in explicit_styles:
+            self.project.removeMapLayer(self.dialog._active_clip_layer(kind).id())
+        reopened = self.case.make_dialog(load_session(path), query=query)
+        for kind, expected in explicit_styles.items():
+            with self.subTest(kind=kind, stage='reopen'):
+                verify_style(reopened, kind, expected)
         self.assert_originals()
 
     def test_fixed_pd_scale_applies_to_latest_period_and_survives_reopen(self):

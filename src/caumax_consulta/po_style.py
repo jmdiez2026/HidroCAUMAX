@@ -53,7 +53,7 @@ PD_RAMP_OPTIONS = (
 
 # Backward-compatible public constant for callers that only knew P₀.
 RAMP_OPTIONS = PO_RAMP_OPTIONS
-RAMP_DEFAULTS = {'po': 'original', 'pd': 'contrast'}
+RAMP_DEFAULTS = {'po': 'terrain', 'pd': 'contrast_max'}
 RAMP_OPACITY = {'po': 0.84, 'pd': 0.90}
 
 
@@ -166,8 +166,10 @@ def color_scale_labels(low, high):
     return left.replace('.', ','), right.replace('.', ',')
 
 
-def apply_raster_style(layer, *, key='original', kind='po', limits=None):
+def apply_raster_style(layer, *, key=None, kind='po', limits=None):
     """Apply a cartographic style only, preserving original raster pixels."""
+    if key is None:
+        key = RAMP_DEFAULTS.get(kind)
     palette = _palette(key, kind)
     (true_low, true_high), (low, high) = raster_color_scale(layer, kind, limits)
     labels = color_scale_labels(low, high)
@@ -235,11 +237,11 @@ def apply_raster_style(layer, *, key='original', kind='po', limits=None):
     return key
 
 
-def apply_po_style(layer, key='original'):
+def apply_po_style(layer, key=None):
     return apply_raster_style(layer, key=key, kind='po')
 
 
-def apply_pd_style(layer, key='contrast'):
+def apply_pd_style(layer, key=None):
     return apply_raster_style(layer, key=key, kind='pd')
 
 

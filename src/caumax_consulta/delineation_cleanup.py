@@ -10,11 +10,14 @@ from qgis.PyQt import sip
 from qgis.core import QgsProject
 
 
+HYPSOMETRIC_CONTOURS_OWNER = 'HidroCAUMAX/hypsometry_contours_owner'
+
 OWNER_PROPERTIES = (
     'HidroCAUMAX/course_owner',
     'HidroCAUMAX/boundary_owner',
     'HidroCAUMAX/terrain_owner',
     'HidroCAUMAX/drainage_owner',
+    HYPSOMETRIC_CONTOURS_OWNER,
 )
 _dialogs = WeakSet()
 _participants = WeakSet()

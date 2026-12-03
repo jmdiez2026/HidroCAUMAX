@@ -1,3 +1,11 @@
+# HidroCAUMAX 1.0.60 (03/12/2026)
+
+- Guarda las asignaciones confirmadas de P₀ o Pd-T en una copia, recolorea la capa y actualiza los estadísticos en IC-5.2 y SNZI.
+- Establece **arena–olivar** para P₀ e **hielo–añil** para Pd-T como rampas iniciales y conserva las configuraciones guardadas.
+- Añade **Curvas de Nivel** e **Intervalo** a la curva hipsométrica de IC-5.2 y SNZI. La equidistancia inicial se propone con el desnivel y la escala.
+- Resalta en violeta el tramo del curso principal entre el cierre y el punto elegido en el mapa o en el perfil. El doble clic en cualquiera de las dos gráficas quita el tramo y el sombreado de altitud.
+- Actualiza el manual PDF y el visor de ayuda con índice, recortes y edición, MDT de 2 m, animación D8 y exportación de vídeo, capas e informes.
+
 # HidroCAUMAX 1.0.59 (03/12/2026)
 
 - Añade **2 × 2 m** en los análisis de cuenca IC-5.2 y SNZI, con MDT02 de ITACyL en Castilla y León y hojas locales GeoTIFF de 2 m.

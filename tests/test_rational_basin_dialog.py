@@ -280,6 +280,111 @@ class RationalBasinDialogTests(unittest.TestCase):
         self.assertIn('Pendiente media curso principal (J) [m/m]', labels)
         self.assertIn('Pendiente media curso principal 10%-85% (J10-85) [m/m]', labels)
 
+    def test_longitudinal_profile_highlights_course_from_outlet_and_clears_both_charts(self):
+        from qgis.PyQt.QtGui import QColor
+        from qgis.core import QgsCoordinateReferenceSystem, QgsCoordinateTransform
+        from caumax_consulta.course_terrain_widget import HIGHLIGHT_COLOR
+        from caumax_consulta.hypsometry import curve_chart_rect
+
+        query = self.fixture.query
+        snapshot = raster_snapshot()
+        snapshot['point'] = dict(x=query.x, y=query.y, crs_wkt=query.crs.toWkt())
+        with patch('caumax_consulta.flow_quantiles.sample_quantiles', return_value=snapshot):
+            snzi = self.make_dialog(query=replace(
+                query, source_kind='caumax_raster', rational_context=None, period=100, flow=40.))
+
+        def locate_color(profile, station, value, color):
+            image = profile.plot.grab().toImage()
+            point = (profile.plot.xy(station, value) * image.devicePixelRatio()).toPoint()
+            return any(image.pixelColor(point.x() + dx, point.y() + dy) == QColor(color)
+                       for dx in (-2, -1, 0, 1, 2) for dy in (-2, -1, 0, 1, 2))
+
+        def select_elevation(curve):
+            curve.select_quantile(len(curve.plot_data()['x']) // 2)
+            task = curve._selection_task
+            self.assertIsNotNone(task)
+            self.assertTrue(task.run(), task.error)
+            task.finished(True)
+            self.assertIsNotNone(curve.selected_elevation_m())
+            self.assertIsNotNone(curve._selection_layer)
+            return curve._selection_layer.id()
+
+        for dialog in (self.dialog, snzi):
+            with self.subTest(source=dialog.query.source_kind):
+                dialog.show()
+                self.canvas.resize(400, 400)
+                self.canvas.setDestinationCrs(query.crs)
+                self.canvas.setExtent(QgsRectangle(0, 0, 225, 225))
+                self.canvas.show()
+                self.fixture.app.processEvents()
+                profile, curve = dialog.course_terrain_widget, dialog.hypsometry_widget
+                profile.plot.resize(580, 280)
+                curve.canvas.resize(580, 280)
+                maps = set(self.project.mapLayers())
+
+                index = len(profile.rows) - 2
+                point = profile.plot.xy(profile.rows[index, 0], profile.values[index]).toPoint()
+                QTest.mouseClick(profile.plot, Qt.LeftButton, pos=point)
+                self.assertEqual(profile.selected, index)
+                highlight = profile._highlight
+                vertices = highlight.asGeometry().asPolyline()
+                self.assertEqual(len(vertices), index + 1)
+                for vertex, row in zip(vertices, profile.rows):
+                    np.testing.assert_allclose((vertex.x(), vertex.y()), row[1:])
+                mid_station = np.mean(profile.rows[:2, 0])
+                mid_value = np.mean(profile.values[:2])
+                self.assertTrue(locate_color(profile, mid_station, mid_value, HIGHLIGHT_COLOR))
+                end_station = np.mean(profile.rows[-2:, 0])
+                end_value = np.mean(profile.values[-2:])
+                self.assertFalse(locate_color(profile, end_station, end_value, HIGHLIGHT_COLOR))
+                QTest.mouseMove(profile.plot, profile.plot.xy(end_station, end_value).toPoint())
+                self.assertIs(profile._highlight, highlight)
+                self.assertEqual(profile.selected, index)
+                self.assertEqual(set(self.project.mapLayers()), maps)
+
+                # Zoom in on the midpoint of a diagonal, outside the tolerance
+                # of the individual centres but directly on the course.
+                i = len(profile.rows) - 2
+                x, y = np.mean(profile.rows[i:, 1:], axis=0)
+                self.canvas.setExtent(QgsRectangle(x - 25, y - 25, x + 25, y + 25))
+                pixel = self.canvas.getCoordinateTransform().transform(float(x), float(y))
+                profile.clear_selection()
+                QTest.mouseClick(self.canvas.viewport(), Qt.LeftButton,
+                                 pos=QPoint(round(pixel.x()), round(pixel.y())))
+                self.assertIn(profile.selected, (i, i + 1))
+                self.assertIsNotNone(profile._highlight)
+                target_crs = QgsCoordinateReferenceSystem.fromEpsgId(4326)
+                self.canvas.setDestinationCrs(target_crs)
+                transform = QgsCoordinateTransform(query.crs, target_crs, self.project)
+                vertex = profile._highlight.asGeometry().asPolyline()[-1]
+                expected = transform.transform(QgsPointXY(*profile.rows[profile.selected, 1:]))
+                self.assertLess(vertex.distance(expected), 1e-8)
+
+                profile.central_check.setChecked(True)
+                profile.slope_check.setChecked(True)
+                curve.opacity_slider.setValue(32)
+                chart_point = profile.plot.chart_rect().center().toPoint()
+                curve_point = curve_chart_rect(curve.canvas.plot_bounds(),
+                                               compact=curve.canvas.compact).center().toPoint()
+                for plot, position in ((profile.plot, chart_point), (curve.canvas, curve_point)):
+                    shade_id = select_elevation(curve)
+                    profile.select(index)
+                    self.assertIsNotNone(profile._highlight)
+                    QTest.mouseDClick(plot, Qt.LeftButton, pos=position)
+                    self.assertIsNone(profile.selected)
+                    self.assertIsNone(profile._marker)
+                    self.assertIsNone(profile._highlight)
+                    self.assertIsNone(curve.selected_elevation_m())
+                    self.assertIsNone(self.project.mapLayer(shade_id))
+                    self.assertEqual(curve.opacity_slider.value(), 32)
+                    self.assertTrue(profile.central_check.isChecked())
+                    self.assertTrue(profile.slope_check.isChecked())
+                profile.select(index)
+                dialog._clear_local_delineation()
+                self.assertIsNone(profile.selected)
+                self.assertIsNone(profile._highlight)
+                dialog.hide()
+
     def test_flow_animation_uses_the_selected_elevation_in_both_basin_dialogs(self):
         from qgis.PyQt.QtGui import QFont, QFontDatabase
 
@@ -401,6 +506,7 @@ class RationalBasinDialogTests(unittest.TestCase):
                 vertical = list(profile.plot.vertical_ticks())
                 self.assertTrue(horizontal and vertical)
                 self.assertTrue(all(value == int(value) for value in horizontal + vertical))
+                self.assertGreater(len(vertical), 5, (vertical, box))
                 if width == 710:
                     self.assertGreater(len(horizontal), 6)
                 for slope in (False, True):
@@ -408,6 +514,15 @@ class RationalBasinDialogTests(unittest.TestCase):
                     profile.central_check.setChecked(True)
                     profile.plot.layout().activate()
                     self.assertGreaterEqual(profile.summary.width(), profile.summary.sizeHint().width())
+                    self.assertIn('Cota del cierre (0 km) · 857,80 m', profile.summary.toolTip())
+                    self.assertIn('857,80 m', profile.closure_label.text())
+                    self.assertFalse(profile.closure_label.geometry().intersects(button.geometry()))
+                    self.assertLess(profile.closure_label.mapTo(profile.plot, profile.closure_label.rect().bottomLeft()).y(),
+                                    profile.plot.chart_rect().top())
+                    self.assertGreater(len(profile.plot.vertical_ticks()), 6, (
+                        slope, profile.plot.size(), profile.plot.chart_rect(), profile.plot.fontMetrics().height(),
+                        profile.header.size(), profile.header.layout().minimumSize(),
+                    ))
                     self.assertFalse(profile.summary.geometry().intersects(button.geometry()))
                     self.assertLess(profile.summary.mapTo(profile.plot, profile.summary.rect().bottomLeft()).y(),
                                     profile.plot.chart_rect().top())

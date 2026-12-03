@@ -303,6 +303,8 @@ class BasinDialog(QDialog):
         from .course_terrain_widget import CourseTerrainWidget
         self.course_terrain_widget = CourseTerrainWidget(self)
         self.course_terrain_widget.recovered.connect(self._course_terrain_recovered)
+        self.course_terrain_widget.selection_reset_requested.connect(self.hypsometry_widget.clear_selection)
+        self.hypsometry_widget.selection_reset_requested.connect(self.course_terrain_widget.clear_selection)
         layout.addWidget(self.course_terrain_widget)
         from .flow_quantiles import FlowQuantileWidget
         self.quantiles_widget = FlowQuantileWidget(self, show_rational_summary=False)
@@ -1316,8 +1318,8 @@ class BasinDialog(QDialog):
         self._render_interpretations()
         self._cache_variant_state()
 
-    def _basin_hydrology_busy(self):
-        return bool(self._surface_pending or self._clip_editor is not None
+    def _basin_hydrology_busy(self, *, include_editor=True):
+        return bool(self._surface_pending or (include_editor and self._clip_editor is not None)
                     or self._clip_edit_task is not None or
                     (self._basin_hydrology_controller and self._basin_hydrology_controller.busy))
 
@@ -1970,8 +1972,10 @@ class BasinDialog(QDialog):
             canvas = getattr(self.iface, 'mapCanvas', lambda: None)()
             native_crs = QgsCoordinateReferenceSystem.fromWkt(grid.crs_wkt)
             basin_mask = basin_cell_mask(grid, analysis.geometry_wkb, analysis.crs_wkt) if grid.buffered else None
-            editor = CropEditorDialog(grid, label, self, canvas=canvas, native_crs=native_crs,
-                                      basin_mask=basin_mask)
+            editor = CropEditorDialog(
+                grid, label, self, canvas=canvas, native_crs=native_crs, basin_mask=basin_mask,
+                on_save=lambda dialog: self._start_clip_edit(dialog, analysis, period, label),
+            )
             editor.setAttribute(Qt.WA_DeleteOnClose)
             editor.finished.connect(
                 lambda result: self._finish_clip_editor(editor, result, analysis, period, label))
@@ -1989,18 +1993,27 @@ class BasinDialog(QDialog):
         self._clip_editor = None
         if self._disposed:
             return
-        if result != QDialog.Accepted or not editor.model.edits:
+        if result != QDialog.Accepted:
+            self._cancel_clip_edit(editor.model.grid.kind)
             self._refresh_basin_hydrology_controls()
-            return
+        elif editor.model.edits:
+            self._start_clip_edit(editor, analysis, period, label)
+        else:
+            self._refresh_basin_hydrology_controls()
+
+    def _start_clip_edit(self, editor, analysis, period, label):
         from .crop_edit import CropEditTask
         from uuid import uuid4
 
+        keep_editor = self._clip_editor is editor
+        if (self._disposed or self._basin_hydrology_busy(include_editor=not keep_editor)
+                or not editor.model.edits):
+            return
         grid = editor.model.grid
         kind = grid.kind
         prefix = '_po' if kind == 'po' else '_pd'
         try:
-            if (self._disposed or self.analysis is not analysis or self._resolution_pending
-                    or self._saving_project or self._basin_hydrology_busy()
+            if (self.analysis is not analysis or self._resolution_pending or self._saving_project
                     or not self._surface_valid or getattr(self,prefix+'_clip_path') != grid.path
                     or (kind == 'pd' and self.basin_hydrology_widget.selected_pd_period() != period)):
                 raise ValueError('La cuenca o el recorte han cambiado. Vuelve a abrir la edición.')
@@ -2008,12 +2021,20 @@ class BasinDialog(QDialog):
             folder.mkdir(parents=True, exist_ok=True)
             name = 'Po_Editado_' if kind == 'po' else f'Pd_T{period}_Editado_'
             destination = folder / (name + uuid4().hex + '.tif')
-            task = CropEditTask(analysis,grid,editor.model.edits,destination,period,self._crop_edit_finished)
+            task = CropEditTask(analysis, grid, editor.model.edits, destination, period,
+                                self._crop_edit_finished, keep_grid=keep_editor)
             self._clip_edit_task = task
+            if keep_editor:
+                editor.set_saving(True)
             self._refresh_basin_hydrology_controls()
             QgsApplication.taskManager().addTask(task)
         except (ValueError,RuntimeError,OSError) as error:
-            self._cancel_clip_edit()
+            task = self._clip_edit_task
+            self._clip_edit_task = None
+            if task is not None:
+                task.cancel()
+            if keep_editor:
+                editor.save_failed()
             self._refresh_basin_hydrology_controls()
             QMessageBox.warning(self,'Editar ráster '+label,str(error))
 
@@ -2071,6 +2092,7 @@ class BasinDialog(QDialog):
         from .po_clip import clip_layer_path
         kind,period = task.grid.kind,task.period
         prefix = '_po' if kind == 'po' else '_pd'
+        editor = self._clip_editor if task is self._clip_edit_task else None
         stale = (self._disposed or task is not self._clip_edit_task
             or self.analysis is not task.analysis or not self._surface_valid
             or self._resolution_pending or self._surface_pending
@@ -2082,6 +2104,8 @@ class BasinDialog(QDialog):
             if task is self._clip_edit_task:
                 self._clip_edit_task = None
                 if not self._disposed:
+                    if editor is not None:
+                        editor.save_failed()
                     self._refresh_basin_hydrology_controls()
             task.discard_result()
             return
@@ -2089,6 +2113,8 @@ class BasinDialog(QDialog):
         self._refresh_basin_hydrology_controls()
         if not success:
             task.discard_result()
+            if editor is not None:
+                editor.save_failed()
             if task.error:
                 QMessageBox.warning(self,'Editar ráster',task.error)
             return
@@ -2145,12 +2171,17 @@ class BasinDialog(QDialog):
             if new_layer is not None:
                 project.removeMapLayer(new_layer.id())
             task.discard_result()
+            if editor is not None:
+                editor.save_failed()
             QMessageBox.warning(self,'Editar ráster',str(error))
             return
         from .generated_cleanup import register_dataset
         register_dataset(task.path, project=project)
         from .po_clip import retain_latest_clip
         retain_latest_clip(project, kind, new_layer.id())
+        if editor is not None:
+            editor.use_saved_grid(task.saved_grid)
+            task.saved_grid = None
         self.iface.messageBar().pushMessage('HidroCAUMAX',
             'Recorte editado y estadísticos actualizados. Se conserva el ráster oficial.',
             level=Qgis.Info,duration=8)
@@ -2897,6 +2928,7 @@ class BasinDialog(QDialog):
             return
         self._delineation_cleared = True
         self._stop_flow_animation()
+        self.hypsometry_widget.clear_contours()
         self.course_terrain_widget.unbind_map()
         self._cancel_clip_edit()
         self._close_outlet_selection()
@@ -3179,6 +3211,7 @@ class BasinDialog(QDialog):
             self._base_geometry_wkb = bytes(self.analysis.geometry_wkb)
         self._cancel_drainage()
         self.hypsometry_widget._cancel_selection()
+        self.hypsometry_widget.cancel_contours()
         self.course_terrain_widget.unbind_map()
         self.quantiles_widget.course_profile.clear()
         if self._basin_hydrology_controller is not None:
