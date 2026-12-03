@@ -461,7 +461,7 @@ class RationalBasinDialogTests(unittest.TestCase):
                 self.assertTrue(pending.isCanceled())
                 self.assertFalse(button.isEnabled())
 
-    def test_longitudinal_axes_use_integer_distance_and_altitude_ticks(self):
+    def test_longitudinal_axes_use_exact_extremes_and_readable_ticks(self):
         from qgis.PyQt.QtCore import QRectF
         from qgis.PyQt.QtGui import QColor, QFont, QFontDatabase, QFontMetrics
         from caumax_consulta.course_terrain_widget import CENTRAL_COLOR, ENDPOINT_COLOR, FULL_COLOR
@@ -506,7 +506,8 @@ class RationalBasinDialogTests(unittest.TestCase):
                 horizontal = list(profile.plot.horizontal_ticks(box))
                 vertical = list(profile.plot.vertical_ticks())
                 self.assertTrue(horizontal and vertical)
-                self.assertTrue(all(value == int(value) for value in horizontal + vertical))
+                self.assertTrue(all(value == int(value) for value in horizontal + vertical[1:-1]))
+                self.assertEqual((vertical[0], vertical[-1]), (heights[0], heights[-1]))
                 self.assertGreater(len(vertical), 5, (vertical, box))
                 if width == 710:
                     self.assertGreater(len(horizontal), 6)
@@ -520,12 +521,22 @@ class RationalBasinDialogTests(unittest.TestCase):
                     self.assertFalse(profile.closure_label.geometry().intersects(button.geometry()))
                     self.assertLess(profile.closure_label.mapTo(profile.plot, profile.closure_label.rect().bottomLeft()).y(),
                                     profile.plot.chart_rect().top())
-                # Platform font metrics can leave only about 60 px for the narrow plot.
-                self.assertGreaterEqual(len(profile.plot.vertical_ticks()), 6, (
+                    # Platform font metrics can leave about 60 px for the narrow plot.
+                    self.assertGreaterEqual(len(profile.plot.vertical_ticks()), 6, (
                         slope, profile.plot.size(), profile.plot.chart_rect(), profile.plot.fontMetrics().height(),
                         profile.header.size(), profile.header.layout().minimumSize(),
                     ))
                     plot = profile.plot
+                    bounds = tuple(float(function(profile.values)) for function in (np.nanmin, np.nanmax))
+                    self.assertEqual(profile.limits, (0., stations[-1], *bounds))
+                    self.assertEqual(profile._export_dataset()[2][0].y_range, bounds)
+                    chart = plot.chart_rect()
+                    self.assertAlmostEqual(plot.xy(0., bounds[0], chart).y(), chart.bottom())
+                    self.assertAlmostEqual(plot.xy(0., bounds[1], chart).y(), chart.top())
+                    for value in bounds:
+                        label = plot._vertical_label(value, slope, bounds)
+                        self.assertLessEqual(len(label.partition(',')[2]), 4 if slope else 2)
+                        self.assertAlmostEqual(float(label.replace(',', '.')), value, places=4 if slope else 2)
                     label_spacing = QFontMetrics(plot._axis_font()).height() + 1
                     roomy_height = max(220, 12 * label_spacing)
                     for chart_height in (79, 95, 200, roomy_height):
@@ -534,6 +545,8 @@ class RationalBasinDialogTests(unittest.TestCase):
                         ticks = plot.vertical_ticks(chart)
                         labels = plot.vertical_tick_labels(chart, ticks)
                         self.assertGreaterEqual(len(ticks), 7)
+                        self.assertEqual((ticks[0], ticks[-1]), bounds)
+                        self.assertEqual((labels[0], labels[-1]), bounds)
                         positions = np.array([plot.xy(0., value, chart).y() for value in labels])
                         self.assertTrue(np.all(-np.diff(positions) >= label_spacing - 1e-9))
                         if chart_height == 79:
@@ -576,7 +589,36 @@ class RationalBasinDialogTests(unittest.TestCase):
         profile._set_heights(heights)
         profile.central_check.setChecked(True)
         self.assertTrue(np.isnan(profile.central_values[0]))
-        self.assertEqual(profile.limits[:2], (0., stations[-1]))
+        self.assertEqual(profile.limits, (0., stations[-1], np.nanmin(heights), np.nanmax(heights)))
+
+    def test_flat_longitudinal_profile_shows_only_its_real_value(self):
+        profile = self.dialog.course_terrain_widget
+        stations = np.linspace(0, 3., 7)
+        profile.rows = np.column_stack((stations, stations * 1000, np.zeros(len(stations))))
+        profile._set_heights(np.full(len(stations), 821.123456))
+        profile.central_check.setChecked(True)
+        for slope, expected in ((False, 821.123456), (True, 0.)):
+            with self.subTest(slope=slope):
+                profile.slope_check.setChecked(slope)
+                chart = profile.plot.chart_rect()
+                self.assertEqual(profile.limits, (0., 3., expected, expected))
+                self.assertEqual(list(profile.plot.vertical_ticks(chart)), [expected])
+                self.assertEqual(profile.plot.xy(1.5, expected, chart).y(), chart.center().y())
+                self.assertIsNone(profile._export_dataset()[2][0].y_range)
+                self.assertFalse(profile.plot.grab().isNull())
+
+        # Distinct values close enough for a conventional tolerance still have two ends.
+        lower = 821.123456
+        upper = np.nextafter(lower, np.inf)
+        profile.slope_check.setChecked(False)
+        profile._set_heights(np.array([lower] * 6 + [upper]))
+        self.assertEqual(profile.limits[2:], (lower, upper))
+        self.assertEqual(list(profile.plot.vertical_ticks()), [lower, upper])
+        labels = [profile.plot._vertical_label(value, False, (lower, upper)) for value in (lower, upper)]
+        self.assertNotEqual(*labels)
+        slopes = (-0.00001, 0.00001)
+        self.assertEqual([profile.plot._vertical_label(value, True, slopes) for value in slopes],
+                         ['-0,00001', '0,00001'])
 
     def test_three_chart_buttons_export_the_visible_modes_as_linked_workbooks(self):
         import xml.etree.ElementTree as ET

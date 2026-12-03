@@ -35,17 +35,11 @@ def _integer_ticks(lower, upper, step):
     return range(math.ceil(lower / step) * step, math.floor(upper) + 1, step)
 
 
-def _vertical_bounds(values, slope):
+def _vertical_bounds(values):
     finite = values[np.isfinite(values)]
     if not len(finite):
         return None
-    lower, upper = finite.min(), finite.max()
-    if not slope:
-        lower, upper = math.floor(lower), math.ceil(upper)
-    if math.isclose(lower, upper, rel_tol=1e-12, abs_tol=1e-12):
-        padding = 0.001 if slope else 1
-        lower, upper = lower - padding, upper + padding
-    return lower, upper
+    return float(finite.min()), float(finite.max())
 
 
 def _value_at_station(stations, values, station):
@@ -108,40 +102,61 @@ class _Plot(QWidget):
         if len(ticks) < 2 or box.height() <= 0:
             return ticks[:1]
         y0, y1 = self.profile.limits[2:]
-        tick_spacing = box.height() * (ticks[1] - ticks[0]) / (y1 - y0)
         label_spacing = QFontMetrics(self._axis_font()).height() + 1
-        step = max(1, math.ceil(label_spacing / tick_spacing - 1e-9))
-        return ticks[::step]
+        value_spacing = (y1 - y0) * (label_spacing - 1e-9) / box.height()
+        # Both endpoints describe the axis domain. Skip interior labels near
+        # either endpoint or the preceding label, including nonuniform ticks.
+        labels = [ticks[0]]
+        for value in ticks[1:-1]:
+            if value - labels[-1] >= value_spacing and ticks[-1] - value >= value_spacing:
+                labels.append(value)
+        labels.append(ticks[-1])
+        return labels
 
     @staticmethod
     def _vertical_ticks(bounds, slope, divisions):
         y0, y1 = bounds
-        if slope:
+        if y0 == y1:
+            return (y0,)
+        interval = (y1 - y0) / divisions
+        if slope or interval < 1:
             ticks = np.linspace(y0, y1, divisions + 1)
-            ticks[np.abs(ticks) < (y1 - y0) * 1e-12] = 0.
-            return ticks
-        interval = max(1., (y1 - y0) / divisions)
+            interior = ticks[1:-1]
+            interior[np.abs(interior) < (y1 - y0) * 1e-12] = 0.
+            return np.unique(ticks)
         magnitude = 10 ** math.floor(math.log10(interval))
         step = next(math.ceil(multiplier * magnitude)
                     for multiplier in (1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 7, 8, 9, 10)
                     if multiplier * magnitude >= interval)
-        return _integer_ticks(y0, y1, step)
+        margin = interval / 3
+        return (y0, *_integer_ticks(y0 + margin, y1 - margin, step), y1)
 
     @staticmethod
-    def _vertical_label(value, slope):
+    def _vertical_label(value, slope, bounds):
+        if value in bounds:
+            def compact(number, decimals):
+                text = f'{number:.{decimals}f}'.rstrip('0').rstrip('.')
+                return '0' if text == '-0' else text
+
+            low, high = bounds
+            for decimals in range(4 if slope else 2, 13):
+                left, right = compact(low, decimals), compact(high, decimals)
+                if low == high or left != right:
+                    return (left if value == low else right).replace('.', ',')
+            return repr(float(value)).removesuffix('.0').replace('.', ',')
         if slope:
             return f'{value:.4g}'.replace('.', ',')
-        return str(value)
+        return f'{value:g}'.replace('.', ',')
 
     def chart_rect(self):
         metrics = QFontMetrics(self._axis_font())
         line_height = metrics.height()
         header = self.profile.header.layout()
         top = max(header.minimumSize().height(), header.heightForWidth(max(1, self.width() - 14))) + 10
-        left, right = line_height + 9, 12
+        left, right = line_height + 6, 12
         if self.profile.limits is not None:
             # Reserve the same abscissa geometry and integer ticks in both modes.
-            left += max((metrics.horizontalAdvance(self._vertical_label(value, slope))
+            left += max((metrics.horizontalAdvance(self._vertical_label(value, slope, bounds))
                          for slope, bounds in self.profile.y_bounds.items() if bounds is not None
                          for divisions in range(1, MAX_VERTICAL_DIVISIONS + 1)
                          for value in self._vertical_ticks(bounds, slope, divisions)), default=0)
@@ -151,8 +166,8 @@ class _Plot(QWidget):
     def xy(self, station, value, box=None):
         x0, x1, y0, y1 = self.profile.limits
         box = self.chart_rect() if box is None else box
-        return QPointF(box.left() + box.width() * (station - x0) / (x1 - x0),
-                       box.bottom() - box.height() * (value - y0) / (y1 - y0))
+        y = box.center().y() if y0 == y1 else box.bottom() - box.height() * (value - y0) / (y1 - y0)
+        return QPointF(box.left() + box.width() * (station - x0) / (x1 - x0), y)
 
     def _line_path(self, stations, values, box):
         path = QPainterPath()
@@ -204,19 +219,19 @@ class _Plot(QWidget):
             painter.drawLine(QPointF(x, box.bottom()), QPointF(x, box.bottom() + 3))
             painter.drawText(QRectF(x - width / 2, box.bottom() + 3, width, line_height),
                              Qt.AlignCenter, label)
-        label_left = line_height + 4
+        label_left = line_height + 2
         for value in vertical:
             y = self.xy(x0, value, box).y()
             painter.drawLine(QPointF(box.left() - 3, y), QPointF(box.left(), y))
         for value in self.vertical_tick_labels(box, vertical):
             y = self.xy(x0, value, box).y()
-            painter.drawText(QRectF(label_left, y - line_height / 2, box.left() - label_left - 5, line_height),
-                             Qt.AlignRight | Qt.AlignVCenter, self._vertical_label(value, slope))
+            painter.drawText(QRectF(label_left, y - line_height / 2, box.left() - label_left - 4, line_height),
+                             Qt.AlignRight | Qt.AlignVCenter, self._vertical_label(value, slope, profile.limits[2:]))
         painter.drawRect(box)
         painter.drawText(QRectF(box.left(), box.bottom() + line_height + 5, box.width(), line_height),
                          Qt.AlignCenter, 'Abscisado (km)')
         painter.save()
-        painter.translate(line_height / 2 + 3, box.center().y())
+        painter.translate(line_height / 2 + 1, box.center().y())
         painter.rotate(-90)
         painter.drawText(QRectF(-box.height() / 2, -line_height / 2, box.height(), line_height),
                          Qt.AlignCenter, profile.axis_title)
@@ -391,8 +406,7 @@ class CourseTerrainWidget(QWidget):
     def _set_heights(self, heights):
         self.heights = heights
         self.slopes = cell_slopes(self.rows[:, 1:], heights)
-        self.y_bounds = {False: _vertical_bounds(self.heights, False),
-                         True: _vertical_bounds(self.slopes, True)}
+        self.y_bounds = {False: _vertical_bounds(self.heights), True: _vertical_bounds(self.slopes)}
         self.slope_means = mean_slopes(self.rows[:, 0], self.slopes)
         self.refresh()
 
@@ -513,9 +527,10 @@ class CourseTerrainWidget(QWidget):
                             self.central_stations[[0, -1]], self.central_values[[0, -1]]))
             series.extend((Series('L10-85', 2, 3, CENTRAL_COLOR[1:], PROFILE_LINE_WIDTH),
                            Series('Extremos L10-85', 4, 5, CENTRAL_COLOR[1:], 0, ENDPOINT_COLOR[1:])))
+        y_range = self.limits[2:] if self.limits[2] != self.limits[3] else None
         return (headers, list(zip_longest(*columns)),
                 (Chart('Perfil Longitudinal Curso Principal', x_title, y_title, tuple(series),
-                       x_range=self.limits[:2], y_range=self.limits[2:]),))
+                       x_range=self.limits[:2], y_range=y_range),))
 
     def nearest_station(self, station):
         distances = np.abs(self.rows[self.visible, 0] - station)

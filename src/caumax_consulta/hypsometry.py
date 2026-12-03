@@ -5,7 +5,7 @@ from pathlib import Path
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import (QBuffer, QIODevice, QLocale, QPointF, QRectF,
                             QSignalBlocker, Qt, QTimer, pyqtSignal)
-from qgis.PyQt.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen
+from qgis.PyQt.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPainterPath, QPen
 from qgis.PyQt.QtWidgets import (QCheckBox, QDoubleSpinBox, QHBoxLayout, QLabel, QSizePolicy,
                                QSlider, QVBoxLayout, QWidget)
 
@@ -33,17 +33,17 @@ def _area_axis(area_km2):
 
 
 def _altitude_axis(minimum, maximum):
-    """Integer metre marks; display bounds never alter the sampled elevations."""
+    """Keep the real extrema at the ends, with regular metre marks in between."""
     if minimum == maximum:
         padding = max(1.0, abs(minimum) * .005)
-        minimum, maximum = minimum - padding, maximum + padding
+        return (minimum - padding, maximum + padding), (minimum,)
     target = max(1.0, (maximum - minimum) / 8)
     magnitude = 10 ** math.floor(math.log10(target))
     step = min((int(factor * magnitude) for factor in (1, 2, 5, 10)),
                key=lambda candidate: abs(math.log(candidate / target)))
-    first = math.floor(minimum / step) * step
-    last = max(first + step, math.ceil(maximum / step) * step)
-    return (first, last), tuple(range(first, last + 1, step))
+    first = (math.floor(minimum / step) + 1) * step
+    last = math.ceil(maximum / step) * step
+    return (minimum, maximum), (minimum, *range(first, last, step), maximum)
 
 
 def curve_plot_data(analysis, dimensionless=False):
@@ -120,17 +120,35 @@ def _curve_pixels(width, compact=False):
     return max(9 if compact else 11, min(18, round(width / 70)))
 
 
-def curve_chart_rect(bounds, *, compact=False):
+def _ordinate_labels(data):
+    if data['dimensionless']:
+        return tuple(f'{value:.2f}'.replace('.', ',') for value in data['y_ticks'])
+    relief = data['zmax_m'] - data['zmin_m']
+    decimals = max(2, min(8, math.ceil(-math.log10(relief)) + 1)) if relief > 0 else 2
+    labels = (f'{value:.{decimals}f}'.rstrip('0').rstrip('.') for value in data['y_ticks'])
+    return tuple('0' if label == '-0' else label.replace('.', ',') for label in labels)
+
+
+def curve_chart_rect(bounds, *, compact=False, data=None, font_family=None):
     """Use exactly the same geometry for rendering and mouse hit testing."""
     bounds = QRectF(bounds)
     pixels = _curve_pixels(bounds.width(), compact)
-    return bounds.adjusted(max(62 if compact else 80, pixels * 8), pixels * 3,
+    font = QFont(font_family) if font_family else QFont()
+    font.setPixelSize(pixels)
+    metrics = QFontMetrics(font)
+    label_width = max(map(metrics.horizontalAdvance, _ordinate_labels(data)), default=0) if (
+        data and data['available']) else pixels * 4
+    return bounds.adjusted(label_width + pixels * 2 + 5, pixels * 3,
                            -pixels * 2, -pixels * 4)
 
 
-def curve_plot_point(data, bounds, index, *, compact=False):
+def curve_plot_point(data, bounds, index, *, compact=False, font_family=None):
     """Screen coordinate of one saved quantile in either curve mode."""
-    chart = curve_chart_rect(bounds, compact=compact)
+    chart = curve_chart_rect(bounds, compact=compact, data=data, font_family=font_family)
+    return _curve_position(data, chart, index)
+
+
+def _curve_position(data, chart, index):
     xmin, xmax = data['x_display_limits']
     ymin, ymax = data['y_display_limits']
     return QPointF(chart.left() +
@@ -164,7 +182,7 @@ def paint_hypsometric_curve(painter, bounds, data, font_family=None, *, compact=
                          Qt.AlignCenter | Qt.TextWordWrap, data['reason'])
         painter.restore()
         return
-    chart = curve_chart_rect(bounds, compact=compact)
+    chart = curve_chart_rect(bounds, compact=compact, data=data, font_family=font.family())
     if chart.width() <= 0 or chart.height() <= 0:
         painter.restore()
         return
@@ -195,13 +213,22 @@ def paint_hypsometric_curve(painter, bounds, data, font_family=None, *, compact=
             painter.drawText(QRectF(position-label_width/2, chart.bottom()+4,
                                    label_width, pixels*1.5),
                              Qt.AlignHCenter | Qt.AlignTop, labels[index])
-    for value in data['y_ticks']:
+    y_labels = _ordinate_labels(data)
+    metrics = painter.fontMetrics()
+    y_label_width = max(map(metrics.horizontalAdvance, y_labels))
+    minimum_separation = metrics.height() + 2
+    last_label = chart.bottom() + minimum_separation
+    for index, (value, label) in enumerate(zip(data['y_ticks'], y_labels)):
         position = point(xmin, value).y()
         painter.setPen(QPen(QColor('#dce4ec'), 1, Qt.DashLine))
         painter.drawLine(QPointF(chart.left(), position), QPointF(chart.right(), position))
+        if (0 < index < len(y_labels) - 1
+                and (last_label - position < minimum_separation or position - chart.top() < minimum_separation)):
+            continue
         painter.setPen(QColor('#203449'))
-        painter.drawText(QRectF(chart.left() - pixels * 5.5, position - pixels, pixels * 5, pixels * 2),
-                         Qt.AlignRight | Qt.AlignVCenter, tick_label(value))
+        painter.drawText(QRectF(chart.left() - y_label_width - 6, position - pixels,
+                               y_label_width + 1, pixels * 2), Qt.AlignRight | Qt.AlignVCenter, label)
+        last_label = position
     painter.setPen(QPen(QColor('#334155'), 1.2))
     painter.drawRect(chart)
     painter.save()
@@ -216,7 +243,7 @@ def paint_hypsometric_curve(painter, bounds, data, font_family=None, *, compact=
     painter.drawText(QRectF(chart.left(), chart.bottom() + pixels * 1.9,
                            chart.width(), pixels * 1.6), Qt.AlignCenter, data['x_label'])
     painter.save()
-    painter.translate(bounds.left() + pixels * 1.1, chart.center().y())
+    painter.translate(chart.left() - y_label_width - pixels - 7, chart.center().y())
     painter.rotate(-90)
     painter.drawText(QRectF(-chart.height() / 2, -pixels, chart.height(), pixels * 2),
                      Qt.AlignCenter, data['y_label'])
@@ -267,8 +294,9 @@ class _CurveCanvas(QWidget):
         paint_hypsometric_curve(painter, bounds, data, compact=self.compact, index_rect=index_rect)
         i = self.owner._selected_index
         if data['available'] and i is not None and 0 <= i < len(data['x']):
-            point = curve_plot_point(data, bounds, i, compact=self.compact)
-            chart = curve_chart_rect(bounds, compact=self.compact)
+            family = painter.font().family()
+            chart = curve_chart_rect(bounds, compact=self.compact, data=data, font_family=family)
+            point = _curve_position(data, chart, i)
             painter.setRenderHint(QPainter.Antialiasing, True)
             painter.setPen(QPen(QColor('#DC6F13'), 1.5, Qt.DashLine))
             painter.drawLine(QPointF(point.x(), chart.top()),
@@ -301,11 +329,11 @@ class _CurveCanvas(QWidget):
         if not data['available']:
             return super().mousePressEvent(event)
         bounds = self.plot_bounds()
-        chart = curve_chart_rect(bounds, compact=self.compact)
+        family = self.font().family()
+        chart = curve_chart_rect(bounds, compact=self.compact, data=data, font_family=family)
         if not chart.adjusted(-8, -8, 8, 8).contains(event.pos()):
             return super().mousePressEvent(event)
-        points = [curve_plot_point(data, bounds, index, compact=self.compact)
-                  for index in range(len(data['x']))]
+        points = [_curve_position(data, chart, index) for index in range(len(data['x']))]
         i = min(range(len(points)), key=lambda index:
                 (points[index].x() - event.x())**2 + (points[index].y() - event.y())**2)
         point = points[i]
@@ -316,7 +344,8 @@ class _CurveCanvas(QWidget):
             super().mousePressEvent(event)
 
     def mouseDoubleClickEvent(self, event):
-        chart = curve_chart_rect(self.plot_bounds(), compact=self.compact)
+        chart = curve_chart_rect(self.plot_bounds(), compact=self.compact, data=self.owner.plot_data(),
+                                 font_family=self.font().family())
         if event.button() == Qt.LeftButton and chart.contains(event.pos()):
             self.owner.clear_selection()
             self.owner.selection_reset_requested.emit()

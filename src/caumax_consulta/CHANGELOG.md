@@ -4,6 +4,7 @@
 - Establece **arena–olivar** para P₀ e **hielo–añil** para Pd-T como rampas iniciales y conserva las configuraciones guardadas.
 - Añade **Curvas de Nivel** e **Intervalo** a la curva hipsométrica de IC-5.2 y SNZI. La equidistancia inicial se propone con el desnivel y la escala.
 - Resalta en violeta el tramo del curso principal entre el cierre y el punto elegido en el mapa o en el perfil. El doble clic en cualquiera de las dos gráficas quita el tramo y el sombreado de altitud.
+- Los ejes verticales de la curva hipsométrica y el perfil muestran los extremos reales y acercan los títulos al eje. El perfil indica la altitud del cierre en el abscisado 0 km.
 - Actualiza el manual PDF y el visor de ayuda con índice, recortes y edición, MDT de 2 m, animación D8 y exportación de vídeo, capas e informes.
 
 # HidroCAUMAX 1.0.59 (03/12/2026)

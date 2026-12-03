@@ -9,8 +9,11 @@ import unittest
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from qgis.core import QgsApplication
+from qgis.PyQt.QtCore import QRectF
 from qgis.PyQt.QtGui import QImage
-from caumax_consulta.hypsometry import HypsometricWidget, curve_plot_data, render_hypsometric_png, _tick
+from caumax_consulta.hypsometry import (HypsometricWidget, _ordinate_labels, _tick,
+                                       curve_chart_rect, curve_plot_data, curve_plot_point,
+                                       render_hypsometric_png)
 from caumax_consulta.hypsometry_data import build_hypsometric_curve
 
 
@@ -59,10 +62,23 @@ class HypsometryTests(unittest.TestCase):
         dimensional = curve_plot_data(source)
         self.assertTrue(dimensional['available'])
         self.assertTrue(all(value == 100 for value in dimensional['y']))
+        self.assertEqual(dimensional['y_ticks'], (100,))
         relative = curve_plot_data(source, True)
         self.assertFalse(relative['available'])
         self.assertIn('no tiene desnivel', relative['reason'])
         self.assertIsNone(relative['hi'])
+
+    def test_dimensional_axis_labels_and_places_both_real_extrema(self):
+        data = curve_plot_data(analysis((958.75, 970, 1040, 1125.25)))
+        self.assertEqual(data['y_display_limits'], (958.75, 1125.25))
+        self.assertEqual((data['y_ticks'][0], data['y_ticks'][-1]), (958.75, 1125.25))
+        self.assertEqual((_ordinate_labels(data)[0], _ordinate_labels(data)[-1]), ('958,75', '1125,25'))
+        for width in (320, 680):
+            bounds = QRectF(0, 0, width, 260)
+            chart = curve_chart_rect(bounds, compact=width < 500, data=data)
+            self.assertAlmostEqual(curve_plot_point(data, bounds, 0, compact=width < 500).y(), chart.top())
+            self.assertAlmostEqual(curve_plot_point(data, bounds, len(data['y']) - 1,
+                                                   compact=width < 500).y(), chart.bottom())
 
     def test_missing_legacy_distribution_is_explicit_and_does_not_read_a_dem(self):
         widget = HypsometricWidget()
