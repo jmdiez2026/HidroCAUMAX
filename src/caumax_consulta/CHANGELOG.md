@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.58 (03/12/2026)
+
+- Flujo D8 abre con los ajustes desplegados, velocidad de 0,14× y densidad, longitud, grosor y opacidad de las flechas al 100 % en IC-5.2 y SNZI.
+- El botón **Pausar** se muestra en rojo y alineado con los controles de fotograma. **Restablecer**, **Descargar vídeo** y **Cerrar** ocupan menos altura.
+
 # HidroCAUMAX 1.0.57 (02/12/2026)
 
 - Flujo D8 parte en 2D con flechas, densidad del 100 %, longitud del 130 %, contorno de contraste, ralentización inicial de 1,8× y velocidad de 0,023×.

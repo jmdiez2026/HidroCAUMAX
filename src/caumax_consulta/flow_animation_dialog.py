@@ -8,7 +8,7 @@ import numpy as np
 
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QElapsedTimer, QPointF, QSignalBlocker, QTimer, Qt
-from qgis.PyQt.QtGui import QColor, QImage, QPainter, QPainterPath, QPen
+from qgis.PyQt.QtGui import QColor, QIcon, QImage, QPainter, QPainterPath, QPen
 from qgis.PyQt.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel,
     QMessageBox, QProgressDialog, QPushButton, QSlider, QSpinBox, QStyle, QToolButton,
@@ -27,14 +27,22 @@ _SPEED_STEPS = 1000
 _NORMAL_SPEED_STEP = 768
 _MIN_SPEED = .01
 _MAX_SPEED = 4.
-_DEFAULT_SPEED = .023
+_DEFAULT_SPEED = .14
 _DEFAULT_SPEED_STEP = round(_NORMAL_SPEED_STEP * (1. - math.log(_DEFAULT_SPEED) / math.log(_MIN_SPEED)))
-_DEFAULT_SYMBOL_PERCENT = 130
+_DEFAULT_SYMBOL_PERCENT = 100
 _DEFAULT_START_SLOW = 1.8
 _ZOOM_FACTOR = 1.35
 _VIDEO_FPS = 24
 _ARROW_WIDTHS = (1.5, 2., 2.5, 3.)
 _ARROW_LENGTHS = (8., 10., 12., 14.)
+_COMPACT_BUTTON_STYLE = 'QPushButton { padding: 1px 6px; min-height: 0px; }'
+_PAUSE_BUTTON_STYLE = _COMPACT_BUTTON_STYLE + '''
+QPushButton {
+    background-color: #b91c1c; color: #ffffff; border: 1px solid #991b1b; border-radius: 3px;
+}
+QPushButton:hover { background-color: #991b1b; }
+QPushButton:pressed { background-color: #7f1d1d; }
+'''
 _RAMPS = (
     ('Azul', ('#64DFFF', '#39AAF4', '#2376DB', '#174D91')),
     ('Violeta', ('#F4D6FF', '#DA98F4', '#A85DDA', '#7138B2')),
@@ -318,11 +326,11 @@ class FlowAnimationDialog(QDialog):
         self.settings_button = QToolButton(self)
         self.settings_button.setText('Ajustes de animación')
         self.settings_button.setCheckable(True)
-        self.settings_button.setArrowType(Qt.RightArrow)
+        self.settings_button.setChecked(True)
+        self.settings_button.setArrowType(Qt.DownArrow)
         self.settings_button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self.settings_button.toggled.connect(self._set_settings_visible)
         self.settings_panel = self._make_settings_panel()
-        self.settings_panel.hide()
         self.zoom_out_button = self._zoom_button('−', 'Alejar vista', lambda: self._zoom_view(False))
         self.zoom_in_button = self._zoom_button('+', 'Acercar vista', lambda: self._zoom_view(True))
         self.reset_view_button = QPushButton('Encuadrar', self)
@@ -331,8 +339,18 @@ class FlowAnimationDialog(QDialog):
         self.video_button = QPushButton('Descargar vídeo', self)
         self.video_button.setIcon(self.style().standardIcon(QStyle.SP_DialogSaveButton))
         self.video_button.clicked.connect(self._save_video)
-        close = QPushButton('Cerrar', self)
-        close.clicked.connect(self.reject)
+        self.close_button = QPushButton('Cerrar', self)
+        self.close_button.clicked.connect(self.reject)
+        navigation = (self.start_button, self.back_frame_button, self.forward_frame_button, self.end_button)
+        compact_buttons = (self.play_button, self.reset_settings_button, self.video_button, self.close_button)
+        for button in compact_buttons:
+            button.setStyleSheet(_COMPACT_BUTTON_STYLE)
+        control_height = max(
+            max(button.sizeHint().height() for button in navigation),
+            max(button.fontMetrics().height() + 4 for button in compact_buttons),
+        )
+        for button in (*navigation, *compact_buttons):
+            button.setFixedHeight(control_height)
         self.video_status = QLabel(self)
         self.video_status.hide()
 
@@ -389,7 +407,7 @@ class FlowAnimationDialog(QDialog):
             controls.addWidget(control)
         controls.addStretch()
         controls.addWidget(self.video_button)
-        controls.addWidget(close)
+        controls.addWidget(self.close_button)
         layout.addLayout(controls)
         layout.addWidget(self.video_status)
 
@@ -505,6 +523,7 @@ class FlowAnimationDialog(QDialog):
         self.set_playback_rate(_DEFAULT_SPEED)
         self._settings_changed()
         self.relief_check.setChecked(False)
+        self.settings_button.setChecked(True)
 
     def _settings_changed(self, *_):
         automatic = self.auto_settings_check.isChecked()
@@ -683,8 +702,16 @@ class FlowAnimationDialog(QDialog):
         else:
             self._timer.stop()
         self.play_button.setText('Pausar' if playing else 'Reproducir')
-        icon = QStyle.SP_MediaPause if playing else QStyle.SP_MediaPlay
-        self.play_button.setIcon(self.style().standardIcon(icon))
+        self.play_button.setStyleSheet(_PAUSE_BUTTON_STYLE if playing else _COMPACT_BUTTON_STYLE)
+        if playing:
+            pixmap = self.style().standardIcon(QStyle.SP_MediaPause).pixmap(self.play_button.iconSize())
+            painter = QPainter(pixmap)
+            painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
+            painter.fillRect(pixmap.rect(), Qt.white)
+            painter.end()
+            self.play_button.setIcon(QIcon(pixmap))
+        else:
+            self.play_button.setIcon(self.style().standardIcon(QStyle.SP_MediaPlay))
 
     @staticmethod
     def _frame_intervals():
