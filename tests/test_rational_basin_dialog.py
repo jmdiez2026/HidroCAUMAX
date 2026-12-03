@@ -1159,6 +1159,9 @@ class RationalBasinDialogTests(unittest.TestCase):
         def act_on_notice(notice, choose):
             self.assertIn(status, notice.text())
             self.assertIn('GeoTIFF o COG', notice.informativeText())
+            for control in notice.buttons():
+                self.assertEqual(control.maximumHeight(), max(22, control.fontMetrics().height() + 6))
+                self.assertEqual(control.minimumHeight(), control.maximumHeight())
             button = (next(button for button in notice.buttons() if button.text() == 'Elegir archivos MDT02…')
                       if choose else notice.button(QMessageBox.Cancel))
             button.click()

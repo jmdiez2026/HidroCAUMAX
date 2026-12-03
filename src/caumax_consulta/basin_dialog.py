@@ -2631,6 +2631,9 @@ class BasinDialog(QDialog):
                                   'que cubran la cuenca. Se conserva la cuenca activa mientras tanto.')
         choose = notice.addButton('Elegir archivos MDT02…', QMessageBox.AcceptRole)
         cancel = notice.addButton(QMessageBox.Cancel)
+        for button in (choose, cancel):
+            button.setStyleSheet('QPushButton { padding: 1px 5px; min-height: 0px; }')
+            button.setFixedHeight(max(22, button.fontMetrics().height() + 6))
         notice.setDefaultButton(choose)
         notice.setEscapeButton(cancel)
         notice.exec_()
