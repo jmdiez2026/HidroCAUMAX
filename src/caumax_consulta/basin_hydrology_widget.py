@@ -756,7 +756,7 @@ class BasinHydrologyWidget(QWidget):
             for row, (group, area, percent) in enumerate(rows):
                 for column, value in enumerate((group, _number(area), _number(percent))):
                     item = QTableWidgetItem(value)
-                    item.setTextAlignment(Qt.AlignCenter if column == 0 else Qt.AlignRight | Qt.AlignVCenter)
+                    item.setTextAlignment(Qt.AlignCenter)
                     table.setItem(row, column, item)
             self.select_soil_group(group_selected)
         group = self._selected_soil_group()

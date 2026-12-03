@@ -77,6 +77,9 @@ class SoilBasinDialogTests(unittest.TestCase):
                     summary.finished(True)
                     table = widget.soil_groups_table
                     self.assertEqual({table.item(row, 0).text() for row in range(table.rowCount())}, {'C', 'B/D'})
+                    for row in range(table.rowCount()):
+                        for column in (1, 2):
+                            self.assertEqual(table.item(row, column).textAlignment(), Qt.AlignCenter)
                     self.assertEqual(set(self.project.mapLayers()), layers_before)
                     self.assertFalse(widget.soil_groups_export_button.isEnabled())
                     task = self.complete(widget.soil_groups_clip_button)

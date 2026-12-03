@@ -1,3 +1,7 @@
+# HidroCAUMAX 1.0.67 (03/12/2026)
+
+- Centra los valores de superficie y porcentaje en la tabla de grupos hidrológicos HYSOGs de IC-5.2 y SNZI.
+
 # HidroCAUMAX 1.0.66 (03/12/2026)
 
 - Compacta **Acerca de HidroCAUMAX** y muestra el nombre público **HidroCAUMAX v.1.0**, el icono, la descripción, el autor y la categoría.
