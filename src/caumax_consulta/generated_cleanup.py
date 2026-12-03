@@ -83,6 +83,12 @@ def cache_roots():
     # Do not include TauDEM executables, original CAUMAX data or arbitrary
     # parent directories. Earlier QGIS sessions use the ordinary Windows TEMP.
     from .boundary_layers import storage_directory
+    from .storage_layout import is_soils_preview_profile, temporary_namespace
+    if is_soils_preview_profile():
+        temporary = Path(tempfile.gettempdir())
+        runtime = Path.home() / 'AppData/Local/Temp' if os.name == 'nt' else temporary
+        return (storage_directory(), temporary / temporary_namespace('HidroCAUMAX') / 'dem_variants',
+                runtime / temporary_namespace('hc_gis') / 'cache')
     return tuple({storage_directory(), Path(tempfile.gettempdir()) / 'HidroCAUMAX' / 'dem_variants',
         Path.home() / 'AppData/Local/Temp/HidroCAUMAX/dem_variants',
         Path.home() / 'AppData/Local/Temp/hc_gis/cache'})
@@ -144,7 +150,14 @@ def _legacy_preserved_path(path):
 def _protected_sources(project):
     """Neither bundled P0 nor native CAUMAX default datasets are disposable."""
     from .improved_storage import po_path, profile_po_path, PO_REFERENCE_FILES
+    from .map_services import HYSOGS_SERVICE, soil_reference_path
+
     protected = _reference_files(project)
+    soil_sources = (HYSOGS_SERVICE.path, soil_reference_path(project, 'groups'),
+                    soil_reference_path(project, 'lucas'))
+    for path in soil_sources:
+        if path is not None and _plain_file(path):
+            protected.update(str(file.resolve()) for file in _family(path))
     for reference in (po_path(), profile_po_path()):
         # Both exact reference locations are permanent. Include expected
         # sidecar paths even before GDAL writes them during provider release.

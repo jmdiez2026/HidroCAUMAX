@@ -313,6 +313,8 @@ class BasinDialog(QDialog):
         layout.addWidget(self.quantiles_widget)
         from .basin_hydrology_widget import BasinHydrologyWidget
         self.basin_hydrology_widget = BasinHydrologyWidget(body)
+        from .soil_basin_controller import SoilBasinController
+        self._soil_basin_controller = SoilBasinController(self)
         # P₀ and all six precipitation means are computed automatically in
         # background. The active basin/closure is the only calculation input.
         self.basin_hydrology_widget.changed.connect(self._basin_hydrology_changed)
@@ -2916,6 +2918,7 @@ class BasinDialog(QDialog):
         if self._disposed:
             return
         self._delineation_cleared = True
+        self._soil_basin_controller.clear()
         self._stop_flow_animation()
         self.hypsometry_widget.clear_contours()
         self.course_terrain_widget.unbind_map()
@@ -4361,6 +4364,7 @@ class BasinDialog(QDialog):
         if self._disposed:
             return
         self._disposed = True
+        self._soil_basin_controller.cancel()
         self._stop_flow_animation()
         for signal in self._preview_signals:
             try:

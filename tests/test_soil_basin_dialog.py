@@ -1,0 +1,119 @@
+"""Verify the soil controls in both real QGIS basin dialogues."""
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+import numpy as np
+from osgeo import gdal
+from qgis.core import QgsRasterLayer
+
+import test_rational_basin_dialog as fixture
+from caumax_consulta import map_services, storage_layout
+from caumax_consulta.soil_basin_controller import SOIL_CROP_PROPERTY
+from caumax_consulta.delineation_cleanup import clear_delineation_layers
+
+
+class SoilBasinDialogTests(unittest.TestCase):
+    def setUp(self):
+        self.case = fixture.RationalBasinDialogTests()
+        self.case.setUp()
+        self.addCleanup(self.case.doCleanups)
+        self.addCleanup(self.case.tearDown)
+        self.case.iface.messageBar = lambda: self.bar
+        self.bar = Mock()
+        self.project = self.case.project
+        self.folder = self.case.fixture.folder
+        output = patch('caumax_consulta.soil_basin_controller.results_directory', return_value=self.folder)
+        output.start()
+        self.addCleanup(output.stop)
+        self.source = self.folder / 'hysogs-test.tif'
+        values = np.full((9, 9), 3, np.uint8)
+        values[:, 5:] = 12
+        source = gdal.GetDriverByName('GTiff').Create(str(self.source), 9, 9, 1, gdal.GDT_Byte)
+        source.SetGeoTransform(self.case.fixture.transform)
+        source.SetProjection(self.case.fixture.reference.ExportToWkt())
+        source.GetRasterBand(1).SetNoDataValue(255)
+        source.GetRasterBand(1).WriteArray(values)
+        source = None
+
+    def complete(self, button):
+        button.click()
+        task = self.case.manager.tasks[-1]
+        self.assertTrue(task.run(), task.error)
+        task.finished(True)
+        return task
+
+    def test_group_cut_and_summary_are_available_in_ic52_and_snzi(self):
+        from test_rational_basin_dialog import raster_snapshot
+
+        query = self.case.fixture.query
+        snzi = replace(query, source_kind='caumax_raster', rational_context=None, flow=40., period=100)
+        snapshot = raster_snapshot()
+        snapshot['point'] = dict(x=query.x, y=query.y, crs_wkt=query.crs.toWkt())
+        with patch('caumax_consulta.flow_quantiles.sample_quantiles', return_value=snapshot):
+            snzi_dialog = self.case.make_dialog(query=snzi)
+        official = self.project.layerTreeRoot().addGroup('CAUMAX_CAPAS')
+        original = self.source.read_bytes()
+        with patch('caumax_consulta.soil_basin_controller.soil_reference_path', return_value=self.source):
+            for dialog in (self.case.dialog, snzi_dialog):
+                with self.subTest(origin=dialog.query.source_kind):
+                    widget = dialog.basin_hydrology_widget
+                    task = self.complete(widget.soil_groups_clip_button)
+                    groups = [layer for layer in self.project.mapLayers().values()
+                              if layer.customProperty(SOIL_CROP_PROPERTY) == 'groups']
+                    self.assertEqual(len(groups), 1)
+                    layer = groups[0]
+                    self.assertEqual(Path(layer.source()), task.destination)
+                    self.assertFalse(official.findLayer(layer.id()))
+                    self.assertEqual(layer.renderer().type(), 'paletted')
+                    self.assertLess(layer.renderer().opacity(), 1.)
+                    table = widget.soil_groups_table
+                    self.assertEqual({table.item(row, 0).text() for row in range(table.rowCount())}, {'C', 'B/D'})
+                    self.assertAlmostEqual(task.summary.coverage_percent, 100.)
+                    self.assertAlmostEqual(sum(record.percent for record in task.summary.classes), 100.)
+            self.assertEqual(self.source.read_bytes(), original)
+            self.assertGreaterEqual(clear_delineation_layers(self.project), 1)
+            self.assertFalse(any(layer.customProperty(SOIL_CROP_PROPERTY)
+                                 for layer in self.project.mapLayers().values()))
+
+    def test_lucas_is_distinct_from_group_cut_and_outdated_tasks_do_not_publish(self):
+        dialog = self.case.dialog
+        widget = dialog.basin_hydrology_widget
+        with patch('caumax_consulta.soil_basin_controller.soil_reference_path', return_value=self.source):
+            widget.soil_texture_combo.setCurrentIndex(widget.soil_texture_combo.findData('lucas'))
+            task = self.complete(widget.soil_texture_clip_button)
+            self.assertEqual(task.selection, 'lucas')
+            self.assertTrue(task.destination.is_file())
+            self.assertEqual(widget.soil_groups_table.rowCount(), 0)
+            widget.soil_groups_clip_button.click()
+            pending = self.case.manager.tasks[-1]
+            self.assertTrue(pending.run(), pending.error)
+            widget.set_analysis(None)
+            pending.finished(True)
+            self.assertFalse(pending.destination.exists())
+            self.assertFalse(any(layer.customProperty(SOIL_CROP_PROPERTY)
+                                 for layer in self.project.mapLayers().values()))
+
+    def test_bundled_hysogs_reference_precedes_corine_and_keeps_dual_codes(self):
+        layer = QgsRasterLayer(str(map_services.HYSOGS_SERVICE.path), 'HYSOGs250m', 'gdal')
+        self.assertTrue(layer.isValid())
+        self.assertEqual(layer.crs().authid(), 'EPSG:4326')
+        self.assertTrue(layer.extent().xMinimum() < -18.1 and layer.extent().yMinimum() < 28.)
+        self.assertTrue(layer.extent().xMaximum() > 4.3 and layer.extent().yMaximum() > 43.8)
+        map_services.style_hysogs(layer)
+        self.assertEqual([item.value for item in layer.renderer().classes()], [1, 2, 3, 4, 11, 12, 13, 14])
+        catalog = [service.service_id for service in map_services.REFERENCE_SERVICES]
+        self.assertLess(catalog.index('hysogs250m'), catalog.index('corine'))
+
+
+class SoilsProfileTests(unittest.TestCase):
+    def test_results_and_caches_are_separate_from_default_profile(self):
+        folder = Path('profiles') / storage_layout.SOILS_PREVIEW_PROFILE
+        with patch.object(storage_layout, 'os', SimpleNamespace(name='nt')):
+            self.assertEqual(storage_layout.results_root(folder), folder / 'HidroCAUMAX')
+            self.assertEqual(storage_layout.results_root(Path('profiles/default')),
+                             Path(storage_layout.WINDOWS_RESULTS_ROOT))
+        with patch.object(storage_layout, 'is_soils_preview_profile', return_value=True):
+            self.assertEqual(storage_layout.temporary_namespace('hc_gis'), 'hc_gis_suelos')

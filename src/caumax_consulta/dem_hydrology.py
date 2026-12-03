@@ -224,10 +224,13 @@ def _source_key(dataset, dem_path):
 
 def _runtime_folder():
     """Short private job root, independent of host-virtualized TEMP paths."""
+    from .storage_layout import temporary_namespace
+
+    name = temporary_namespace("hc_gis")
     if os.name == "nt":
-        root = Path.home() / "AppData" / "Local" / "Temp" / "hc_gis"
+        root = Path.home() / "AppData" / "Local" / "Temp" / name
     else:
-        root = Path(tempfile.gettempdir()) / "hc_gis"
+        root = Path(tempfile.gettempdir()) / name
     root.mkdir(parents=True, exist_ok=True)
     if os.name == "nt":
         # Existing 8.3 aliases also support user names that contain non-ASCII

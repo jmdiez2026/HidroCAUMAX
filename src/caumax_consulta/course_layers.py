@@ -17,7 +17,7 @@ from qgis.core import (
 )
 
 from .layer_order import activate_result_group, create_result_group, ensure_results_above_official
-from .storage_layout import results_directory
+from .storage_layout import results_directory, temporary_namespace
 
 
 _KINDS = ('main', 'central')
@@ -131,7 +131,7 @@ def _private_course_files(layer):
         return ()
     roots = (
         results_directory('courses'),
-        Path(tempfile.gettempdir()) / 'HidroCAUMAX' / 'courses',
+        Path(tempfile.gettempdir()) / temporary_namespace('HidroCAUMAX') / 'courses',
     )
     try:
         path = source.resolve()
@@ -254,7 +254,7 @@ def retire_other_course_groups(project=None, *, keep_group=None,
     # behind. Never touch shared dem_variants, Esri-D8 or CAUMAX source roots.
     private_roots = (
         results_directory('courses'),
-        Path(tempfile.gettempdir()) / 'HidroCAUMAX' / 'courses',
+        Path(tempfile.gettempdir()) / temporary_namespace('HidroCAUMAX') / 'courses',
     ) if disk else ()
     for root_dir in private_roots:
         try:

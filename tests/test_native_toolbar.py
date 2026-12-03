@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 
 from qgis.PyQt.QtCore import QEvent, QObject, Qt, pyqtSignal
 from qgis.PyQt.QtTest import QTest
-from qgis.PyQt.QtWidgets import QMainWindow, QToolBar
+from qgis.PyQt.QtWidgets import QDialogButtonBox, QMainWindow, QToolBar
 from qgis.core import QgsApplication, QgsProject, QgsVectorLayer
 
 from caumax_consulta import native_plugin as native
@@ -72,6 +72,34 @@ class ToolbarTests(unittest.TestCase):
             self.assertFalse(action.icon().isNull(), action.text())
             self.assertTrue(action.toolTip())
             self.assertIs(p._toolbar.widgetForAction(action).defaultAction(), action)
+
+    def test_soil_menus_open_official_pages_and_load_selected_geotiffs(self):
+        plugin = self.plugin
+        actions = [call.args[1] for call in self.iface.addPluginToMenu.call_args_list]
+        index = actions.index(plugin.reference_action)
+        self.assertEqual(actions[index + 1:index + 3],
+                         [plugin.lucas_texture_action, plugin.hysogs_original_action])
+        for action, url, method, downloaded in (
+                (plugin.lucas_texture_action, maps.LUCAS_TEXTURE_URL,
+                 'add_lucas_texture', 'textura-lucas.tif'),
+                (plugin.hysogs_original_action, maps.HYSOGS_ORIGINAL_URL,
+                 'add_hysogs_original', 'HYSOGs250m.tif')):
+            with self.subTest(action=action.text()):
+                self.assertNotIn(action, plugin._toolbar.actions())
+
+                def select(dialog):
+                    buttons = dialog.findChild(QDialogButtonBox).buttons()
+                    next(button for button in buttons if button.text() == 'Descarga oficial').click()
+                    self.assertEqual(open_url.call_args.args[0].toString(), url)
+                    next(button for button in buttons if button.text() == 'Seleccionar GeoTIFF…').click()
+                    return dialog.result()
+
+                with patch.object(native.QDialog, 'exec_', new=select), \
+                        patch.object(native.QDesktopServices, 'openUrl') as open_url, \
+                        patch.object(native.QFileDialog, 'getOpenFileName', return_value=(downloaded, '')), \
+                        patch.object(plugin._map_services, method) as load:
+                    action.trigger()
+                load.assert_called_once_with(downloaded)
 
     def test_startup_prepares_the_folder_without_recovering_old_results(self):
         self.storage_mocks['prepare_export_directory'].assert_called_once()
@@ -283,6 +311,8 @@ class ToolbarTests(unittest.TestCase):
         p = self.plugin
         toolbar = p._toolbar
         p.unload()
+        self.iface.removePluginMenu.assert_any_call('HidroCAUMAX', p.lucas_texture_action)
+        self.iface.removePluginMenu.assert_any_call('HidroCAUMAX', p.hysogs_original_action)
         self.assertIsNone(p._toolbar)
         self.assertFalse(toolbar.isVisible())
         self.assertFalse(toolbar.actions())

@@ -335,8 +335,10 @@ class ResolutionController(QObject):
              +repr((self._query_x,self._query_y,self._query_crs)).encode('utf-8'))
         # Temporary storage is writable both in ordinary QGIS and restricted
         # test hosts; portable consultations keep every computed variant.
+        from .storage_layout import temporary_namespace
+
         directory=tempfile.gettempdir()
-        self.cache_dir=Path(directory)/'HidroCAUMAX'/'dem_variants'/hashlib.sha256(raw).hexdigest()[:20]
+        self.cache_dir=Path(directory)/temporary_namespace('HidroCAUMAX')/'dem_variants'/hashlib.sha256(raw).hexdigest()[:20]
 
     def _base_option(self):
         rational = getattr(self.base_query, 'source_kind', 'caumax_raster') == 'rational'

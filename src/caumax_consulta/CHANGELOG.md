@@ -1,3 +1,9 @@
+# HidroCAUMAX Suelos 1.0.62 · Edición de prueba (03/12/2026)
+
+- Capas de referencia de grupos hidrológicos HYSOGs250m para España, textura SoilGrids y GeoTIFF LUCAS.
+- Recortes de suelo y tabla de superficie y porcentaje por grupo en el apartado **Suelos de la cuenca**.
+- ZIP experimental para el perfil **HidroCAUMAX-Suelos**, con carpetas de resultados y cachés separadas.
+
 # HidroCAUMAX 1.0.61 (03/12/2026)
 
 - Repetir el recorte P₀ o Pd-T utiliza el TIFF de origen y vuelve a calcular los estadísticos oficiales. QGIS sustituye la capa cuando el nuevo recorte está listo y retira los archivos temporales que puede eliminar con seguridad.

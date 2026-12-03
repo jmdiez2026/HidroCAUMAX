@@ -102,6 +102,58 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         self.widget.deleteLater()
         self.app.processEvents()
 
+    def test_soil_controls_follow_rainfall_and_send_the_selected_texture_source(self):
+        widget = self.widget
+        layout = widget.layout()
+        self.assertIs(layout.itemAt(layout.indexOf(widget.rainfall_group) + 1).widget(), widget.soil_group)
+        self.assertEqual([widget.soil_texture_combo.itemData(index)
+                          for index in range(widget.soil_texture_combo.count())],
+                         ['lucas', 'sand', 'silt', 'clay'])
+        self.assertFalse(widget.soil_texture_clip_button.isEnabled())
+        self.assertFalse(widget.soil_groups_clip_button.isEnabled())
+        textures = QSignalSpy(widget.soil_texture_clip_requested)
+        groups = QSignalSpy(widget.soil_groups_clip_requested)
+        widget.set_soil_clip_available(True)
+        widget.soil_texture_combo.setCurrentIndex(widget.soil_texture_combo.findData('silt'))
+        widget.soil_texture_clip_button.click()
+        widget.soil_groups_clip_button.click()
+        widget.set_soil_clipping(True)
+        self.assertFalse(widget.soil_texture_combo.isEnabled())
+        widget.soil_texture_clip_button.click()
+        widget.soil_groups_clip_button.click()
+        self.assertEqual(list(textures), [['silt']])
+        self.assertEqual(list(groups), [[]])
+        widget.set_soil_clipping(False)
+        self.assertTrue(widget.soil_texture_clip_button.isEnabled())
+        controls = widget._soil_controls
+        button = widget.soil_groups_clip_button
+        margins = -widget._group_inner_width(widget.soil_group, 0)
+        pair_width = sum(control.minimumSizeHint().width()
+                         for control in (widget.soil_texture_combo, widget.soil_texture_clip_button))
+        pair_width += controls.horizontalSpacing() + margins
+        full_width = pair_width + button.minimumSizeHint().width() + controls.horizontalSpacing()
+        for width, expected_row in ((pair_width - 1, 2), (pair_width, 1), (full_width, 0)):
+            with self.subTest(width=width):
+                widget.fit_width(width)
+                self.assertEqual(controls.getItemPosition(controls.indexOf(button))[0], expected_row)
+
+    def test_hydrologic_groups_show_area_and_basin_fraction_until_basin_changes(self):
+        table = self.widget.soil_groups_table
+        self.assertTrue(table.isHidden())
+        self.widget.set_soil_groups_summary([('B/D', 0.00075, 75.0), ('Sin datos', 0.00025, 25.0)])
+        self.assertFalse(table.isHidden())
+        self.assertEqual([table.item(0, column).text() for column in range(3)], ['B/D', '0,00075', '75'])
+        self.assertEqual([table.item(1, column).text() for column in range(3)], ['Sin datos', '0,00025', '25'])
+        analyses = QSignalSpy(self.widget.soil_analysis_changed)
+        self.widget.set_analysis(self.analysis)
+        self.assertEqual(table.rowCount(), 2)
+        other = SimpleNamespace(fingerprint=FINGERPRINT_B, basin=SimpleNamespace(area_m2=2_500.0))
+        self.widget.set_analysis(other)
+        self.assertTrue(table.isHidden())
+        self.assertEqual(table.rowCount(), 0)
+        self.widget.set_analysis(None)
+        self.assertEqual(list(analyses), [[self.analysis], [other], [None]])
+
     def test_initial_analysis_is_uncalculated_and_never_reads_sources(self):
         widget = hydrology.BasinHydrologyWidget()
         try:

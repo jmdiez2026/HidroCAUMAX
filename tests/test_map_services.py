@@ -110,6 +110,99 @@ class ReferenceLayerTests(unittest.TestCase):
         report = maps.load_reference_layers(self.project, services=(maps.FLOOD_EXTENT_SERVICE,), layer_factory=factory)
         self.assertEqual((report.added, report.failed), (3, 1))
 
+    def test_soilgrids_catalogue_loads_three_official_references_and_clears_only_those(self):
+        service = maps.SOILGRIDS_SERVICE
+        self.assertIn(service, maps.REFERENCE_SERVICES)
+        native_group = self.project.layerTreeRoot().addGroup('CAUMAX_CAPAS')
+        native_layer = QgsVectorLayer('Point?crs=EPSG:4326', 'Referencia CAUMAX', 'memory')
+        self.project.addMapLayer(native_layer, False)
+        native_group.addLayer(native_layer)
+        report = maps.load_reference_layers(self.project, services=(service,), layer_factory=self.layer_factory)
+        self.assertEqual((report.added, report.failed), (3, 0))
+        root, groups = self.groups()
+        soil = groups['soilgrids']
+        self.assertIs(soil.parent(), root)
+        self.assertIsNot(root, native_group)
+        self.assertFalse(soil.isExpanded())
+        self.assertTrue(soil.isMutuallyExclusive())
+        self.assertFalse(any(node.isVisible() for node in soil.children()))
+        self.assertEqual([node.layer().customProperty(maps.LAYER_PROPERTY) for node in soil.children()],
+                         ['sand', 'silt', 'clay'])
+        for request, name in zip(self.requests, ('sand', 'silt', 'clay'), strict=True):
+            source, _, provider, _ = request
+            uri = QgsDataSourceUri()
+            uri.setEncodedUri(source)
+            self.assertEqual(provider, 'wms')
+            self.assertEqual(uri.param('url'), f'https://maps.isric.org/mapserv/{name}')
+            self.assertEqual(uri.param('layers'), f'{name}_0-5cm_mean')
+            self.assertEqual(uri.param('styles'), 'default')
+            self.assertEqual(uri.param('crs'), 'EPSG:4326')
+            self.assertEqual(uri.param('format'), 'image/png')
+        soil.setItemVisibilityChecked(True)
+        soil.children()[1].setItemVisibilityChecked(True)
+        factory = Mock(side_effect=AssertionError('El catálogo no debe duplicar las capas.'))
+        report = maps.load_reference_layers(self.project, services=(service,), layer_factory=factory)
+        factory.assert_not_called()
+        self.assertEqual((report.added, report.existing, report.failed), (0, 3, 0))
+        self.assertTrue(soil.children()[1].isVisible())
+        self.assertEqual(maps.clear_reference_layers(self.project), 3)
+        self.assertEqual(self.project.mapLayers(), {native_layer.id(): native_layer})
+
+    def test_lucas_local_texture_replacement_and_reload_keep_data_and_preference(self):
+        loader = self.make_loader()
+        loader.services = (maps.SOILGRIDS_SERVICE,)
+        loader.layer_factory = lambda uri, title, provider: (
+            QgsRasterLayer(uri, title, provider) if provider == 'gdal'
+            else self.layer_factory(uri, title, provider))
+        settings = {}
+        qsettings = Mock()
+        qsettings.setValue.side_effect = settings.__setitem__
+        qsettings.value.side_effect = lambda key, default, **kwargs: settings.get(key, default)
+        current_source = Path(self.path)
+        replacement_source = current_source.with_name('lucas-replacement.tif')
+        replacement_source.write_bytes(current_source.read_bytes())
+        expected = replacement_source.read_bytes()
+
+        def loaded_texture():
+            return next(layer for layer in maps.reference_layers(self.project)
+                        if layer.customProperty(maps.SERVICE_PROPERTY) == 'lucas_texture')
+
+        maps.load_reference_layers(self.project, services=loader.services, layer_factory=loader.layer_factory)
+        with patch.object(maps, 'QgsSettings', return_value=qsettings):
+            self.assertTrue(loader.add_lucas_texture(current_source))
+            layer = loaded_texture()
+            first_id = layer.id()
+            node = self.project.layerTreeRoot().findLayer(first_id)
+            root, _ = self.groups()
+            self.assertIs(node.parent(), root)
+            self.assertFalse(node.isVisible())
+            self.assertEqual(layer.name(), maps.LUCAS_TEXTURE_TITLE)
+            self.assertEqual(Path(settings[maps._LUCAS_TEXTURE_SETTING]), current_source)
+            self.assertIn('LUCAS', layer.metadata().abstract())
+            node.setItemVisibilityChecked(True)
+            self.assertTrue(loader.add_lucas_texture(current_source))
+            self.assertEqual(loaded_texture().id(), first_id)
+            self.assertTrue(loader.add_lucas_texture(replacement_source))
+            replacement_id = loaded_texture().id()
+            self.assertIsNone(self.project.mapLayer(first_id))
+            self.assertTrue(self.project.layerTreeRoot().findLayer(replacement_id).isVisible())
+            self.assertFalse(loader.add_lucas_texture(current_source.with_name('missing.tif')))
+            self.assertEqual(loaded_texture().id(), replacement_id)
+            self.assertEqual(Path(settings[maps._LUCAS_TEXTURE_SETTING]), replacement_source)
+            self.assertEqual(loader.remove(), 4)
+            self.assertEqual(replacement_source.read_bytes(), expected)
+            with patch.object(maps.QgsApplication, 'taskManager',
+                              return_value=SimpleNamespace(addTask=Mock())):
+                self.assertTrue(loader.load())
+            for task in tuple(loader._tasks):
+                self.assertTrue(task.run())
+                task.finished(True)
+        restored = loaded_texture()
+        self.assertEqual(Path(restored.source()), replacement_source)
+        self.assertNotEqual(restored.id(), replacement_id)
+        self.assertFalse(self.project.layerTreeRoot().findLayer(restored.id()).isVisible())
+        self.assertEqual(replacement_source.read_bytes(), expected)
+
     def load(self, **kwargs):
         return maps.load_reference_layers(self.project, services=maps.WMS_SERVICES, layer_factory=self.layer_factory, **kwargs)
 

@@ -17,6 +17,7 @@ OWNER_PROPERTIES = (
     'HidroCAUMAX/boundary_owner',
     'HidroCAUMAX/terrain_owner',
     'HidroCAUMAX/drainage_owner',
+    'HidroCAUMAX/soil_basin_clip',
     HYPSOMETRIC_CONTOURS_OWNER,
 )
 _dialogs = WeakSet()

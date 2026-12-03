@@ -414,6 +414,9 @@ class BasinHydrologyWidget(QWidget):
     buffer_changed = pyqtSignal(str, bool)
     po_edit_requested = pyqtSignal()
     pd_edit_requested = pyqtSignal()
+    soil_texture_clip_requested = pyqtSignal(str)
+    soil_groups_clip_requested = pyqtSignal()
+    soil_analysis_changed = pyqtSignal(object)
 
     def __init__(self,parent=None):
         super().__init__(parent)
@@ -425,6 +428,8 @@ class BasinHydrologyWidget(QWidget):
         self._pd_export_ready = False
         self._pd_export_period = None
         self._pd_clipping = False
+        self._soil_clip_available = False
+        self._soil_clipping = False
         self._scale_controls = {}
         self._buffer_available = {'po': False, 'pd': False}
         layout = QVBoxLayout(self)
@@ -614,6 +619,7 @@ class BasinHydrologyWidget(QWidget):
         self.plots = _PrecipitationPlots(self)
         self.precipitation_export = ChartExport(self.plots, self.plots.export_dataset, 'Cuantiles Pd-T')
         rainfall_layout.addWidget(self.precipitation_export)
+        layout.addWidget(self._build_soil_group())
         self._statistics_layout_timer=QTimer(self)
         self._statistics_layout_timer.setSingleShot(True)
         self._statistics_layout_timer.timeout.connect(self._fit_statistic_labels)
@@ -629,6 +635,81 @@ class BasinHydrologyWidget(QWidget):
         self.extrapolate_check.toggled.connect(lambda value:self._changed('extrapolate',bool(value)))
         self._refresh()
         QTimer.singleShot(0,self._fit_statistic_labels)
+
+    def _build_soil_group(self):
+        self.soil_group = group = QGroupBox('Suelos de la cuenca', self)
+        layout = QVBoxLayout(group)
+        layout.setContentsMargins(6, 4, 6, 5)
+        layout.setSpacing(3)
+        self._soil_controls = controls = QGridLayout()
+        controls.setSpacing(4)
+        controls.setColumnStretch(0, 1)
+        self.soil_texture_combo = QComboBox(group)
+        self.soil_texture_combo.setToolTip('Fuente de textura del suelo que se recortará.')
+        self.soil_texture_combo.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        for label, key in (('LUCAS · Textura USDA', 'lucas'), ('SoilGrids · Arena', 'sand'),
+                           ('SoilGrids · Limo', 'silt'), ('SoilGrids · Arcilla', 'clay')):
+            self.soil_texture_combo.addItem(label, key)
+        self.soil_texture_clip_button = QPushButton('Recortar textura', group)
+        self.soil_texture_clip_button.setToolTip('Recortar la fuente de textura con la divisoria activa.')
+        self.soil_groups_clip_button = QPushButton('Recortar grupos hidrológicos', group)
+        self.soil_groups_clip_button.setToolTip(
+            'Recortar HYSOGs250m con la divisoria activa y calcular la superficie de cada grupo.')
+        for button in (self.soil_texture_clip_button, self.soil_groups_clip_button):
+            button.setStyleSheet('QPushButton { padding: 1px 5px; min-height: 0px; }')
+            button.setMinimumHeight(24)
+            button.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+        self.soil_texture_combo.setMinimumHeight(24)
+        self.soil_texture_clip_button.clicked.connect(
+            lambda checked=False: self.soil_texture_clip_requested.emit(self.soil_texture_combo.currentData()))
+        self.soil_groups_clip_button.clicked.connect(
+            lambda checked=False: self.soil_groups_clip_requested.emit())
+        controls.addWidget(self.soil_texture_combo, 0, 0)
+        controls.addWidget(self.soil_texture_clip_button, 1, 0, Qt.AlignLeft)
+        controls.addWidget(self.soil_groups_clip_button, 2, 0, Qt.AlignLeft)
+        self._soil_columns = 1
+        layout.addLayout(controls)
+
+        self.soil_groups_table = table = QTableWidget(0, 3, group)
+        table.setHorizontalHeader(CompactTableHeader(table))
+        table.setHorizontalHeaderLabels(['Grupo', 'Superficie (km²)', '% de cuenca'])
+        table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        table.verticalHeader().hide()
+        table.verticalHeader().setSectionResizeMode(QHeaderView.Fixed)
+        row_height = table.fontMetrics().height() + 4
+        table.verticalHeader().setMinimumSectionSize(row_height)
+        table.verticalHeader().setDefaultSectionSize(row_height)
+        table.setEditTriggers(QTableWidget.NoEditTriggers)
+        table.hide()
+        layout.addWidget(table)
+        self._refresh_soil_actions()
+        return group
+
+    def set_soil_clip_available(self, available):
+        self._soil_clip_available = bool(available)
+        self._refresh_soil_actions()
+
+    def set_soil_clipping(self, active):
+        self._soil_clipping = bool(active)
+        self._refresh_soil_actions()
+
+    def _refresh_soil_actions(self):
+        enabled = self._soil_clip_available and not self._soil_clipping
+        for control in (self.soil_texture_combo, self.soil_texture_clip_button, self.soil_groups_clip_button):
+            control.setEnabled(enabled)
+
+    def set_soil_groups_summary(self, rows):
+        table = self.soil_groups_table
+        table.setRowCount(len(rows))
+        for row, (group, area, percent) in enumerate(rows):
+            area_text = f'{area:.6f}'.rstrip('0').rstrip('.').replace('.', ',')
+            for column, value in enumerate((group, area_text, _number(percent))):
+                item = QTableWidgetItem(value)
+                item.setTextAlignment(Qt.AlignCenter if column == 0 else Qt.AlignRight | Qt.AlignVCenter)
+                table.setItem(row, column, item)
+        table.setVisible(bool(rows))
+        if rows:
+            table.horizontalHeader()._fit_height()
 
     @staticmethod
     def _edit_button(parent, signal):
@@ -790,7 +871,28 @@ class BasinHydrologyWidget(QWidget):
         rainfall_width = self._group_inner_width(self.rainfall_group, width)
         self._fit_precipitation_queries(rainfall_width)
         self._fit_pd_buttons(rainfall_width)
+        self._fit_soil_controls(self._group_inner_width(self.soil_group, width))
         self._fit_group_heights(width)
+
+    def _fit_soil_controls(self, width):
+        controls = self._soil_controls
+        widgets = (self.soil_texture_combo, self.soil_texture_clip_button, self.soil_groups_clip_button)
+        widths = [self._control_width(widget) for widget in widgets]
+        spacing = controls.horizontalSpacing()
+        if sum(widths) + spacing * 2 <= width:
+            columns = 3
+        elif sum(widths[:2]) + spacing <= width:
+            columns = 2
+        else:
+            columns = 1
+        if columns == self._soil_columns:
+            return
+        self._soil_columns = columns
+        for index, widget in enumerate(widgets):
+            controls.removeWidget(widget)
+            span = 2 if columns == 2 and index == 2 else 1
+            alignment = Qt.AlignLeft if index else Qt.Alignment()
+            controls.addWidget(widget, index // columns, index % columns, 1, span, alignment)
 
     def _fit_group_heights(self, width=None):
         if width is None:
@@ -912,6 +1014,8 @@ class BasinHydrologyWidget(QWidget):
         if analysis is None:
             self._analysis = None
             self._state = None
+            self.set_soil_groups_summary(())
+            self.soil_analysis_changed.emit(None)
             self._refresh()
             self.changed.emit()
             return
@@ -924,6 +1028,7 @@ class BasinHydrologyWidget(QWidget):
             self._check_identity(self._state,fingerprint,area)
             self._analysis = analysis
             self._sync_busy()
+            self.soil_analysis_changed.emit(analysis)
             return
         else:
             restored = _normalise(dict(version=1,basin_fingerprint=fingerprint,basin_area_m2=area,
@@ -931,6 +1036,7 @@ class BasinHydrologyWidget(QWidget):
                 input_precipitation=100.,extrapolate=True,method=METHOD))
         self._analysis = analysis
         self._apply(restored)
+        self.soil_analysis_changed.emit(analysis)
 
     @staticmethod
     def _check_identity(state,fingerprint,area):
@@ -950,6 +1056,8 @@ class BasinHydrologyWidget(QWidget):
     def _apply(self,state):
         self._updating = True
         try:
+            if self._state is None or self._state['basin_fingerprint'] != state['basin_fingerprint']:
+                self.set_soil_groups_summary(())
             self._state = state
             self.period_spin.setMaximum(max(1e9,state['input_period']))
             self.precipitation_spin.setMaximum(max(1e9,state['input_precipitation']))

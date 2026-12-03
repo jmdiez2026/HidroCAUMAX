@@ -1,10 +1,11 @@
 """Plugin entry point: extend CAUMAX's own dialog, not QGIS identify."""
-from qgis.PyQt.QtCore import QObject, Qt, QStandardPaths
-from qgis.PyQt.QtGui import QIcon, QImage, QPixmap
-from qgis.PyQt.QtWidgets import QAction, QFileDialog, QMenu, QMessageBox, QToolButton
+from qgis.PyQt.QtCore import QObject, Qt, QStandardPaths, QUrl
+from qgis.PyQt.QtGui import QDesktopServices, QIcon, QImage, QPixmap
+from qgis.PyQt.QtWidgets import (QAction, QDialog, QDialogButtonBox, QFileDialog, QLabel,
+                                 QMenu, QMessageBox, QToolButton, QVBoxLayout)
 from qgis.core import Qgis, QgsApplication, QgsTask
 from pathlib import Path
-from .storage_layout import results_directory
+from .storage_layout import is_soils_preview_profile, results_directory
 
 from .caumax_bridge import CaumaxBridge
 from .basin_dialog import BasinDialog
@@ -17,7 +18,7 @@ from .update_checker import UpdateChecker
 from .update_ui import UpdateNotifier
 from .delineation_cleanup import clear_delineations
 from .clean_layers_ui import confirm_cleanup
-from .map_services import ReferenceLayerLoader
+from .map_services import HYSOGS_ORIGINAL_URL, LUCAS_TEXTURE_URL, ReferenceLayerLoader
 from .native_layers_view import NativeLayersView
 from .native_dialog_resize import NativeDialogResize
 
@@ -130,11 +131,19 @@ class NativeCaumaxPlugin(QObject):
                                      self.iface.mainWindow())
         self.migrate_action.triggered.connect(self._start_results_migration)
         self.iface.addPluginToMenu(self.MENU, self.migrate_action)
+        if is_soils_preview_profile():
+            self.migrate_action.setEnabled(False)
         self.reference_action = QAction('Cargar o retirar capas HidroCAUMAX', self.iface.mainWindow())
         self.reference_action.setCheckable(True)
         self.reference_action.triggered.connect(self._map_services.toggle)
         self._map_services.state_changed.connect(self._sync_reference_action)
         self.iface.addPluginToMenu(self.MENU, self.reference_action)
+        self.lucas_texture_action = QAction('Cargar textura LUCAS…', self.iface.mainWindow())
+        self.lucas_texture_action.triggered.connect(self._load_lucas_texture)
+        self.iface.addPluginToMenu(self.MENU, self.lucas_texture_action)
+        self.hysogs_original_action = QAction('Cargar HYSOGs250m original…', self.iface.mainWindow())
+        self.hysogs_original_action.triggered.connect(self._load_hysogs_original)
+        self.iface.addPluginToMenu(self.MENU, self.hysogs_original_action)
         self.clear_layers_action = QAction('Limpiar resultados y referencias de HidroCAUMAX', self.iface.mainWindow())
         self.clear_layers_action.triggered.connect(self._clear_generated_layers)
         self.iface.addPluginToMenu(self.MENU, self.clear_layers_action)
@@ -163,6 +172,47 @@ class NativeCaumaxPlugin(QObject):
                'Cargar las capas de referencia HidroCAUMAX')
         self.reference_action.setToolTip(tip)
         self.reference_action.setStatusTip(tip)
+
+    def _load_lucas_texture(self):
+        self._load_soil_raster(
+            'Textura del suelo LUCAS',
+            'ESDAC proporciona el GeoTIFF de textura USDA a 500 m mediante una solicitud '
+            'individual. Si ya tienes el archivo, selecciónalo para incorporarlo a las capas '
+            'de referencia.',
+            LUCAS_TEXTURE_URL, self._map_services.add_lucas_texture)
+
+    def _load_hysogs_original(self):
+        self._load_soil_raster(
+            'HYSOGs250m original',
+            'ORNL DAAC proporciona el GeoTIFF original de grupos hidrológicos del suelo a '
+            '250 m. Si ya tienes el archivo, selecciónalo para consultar también los grupos duales.',
+            HYSOGS_ORIGINAL_URL, self._map_services.add_hysogs_original)
+
+    def _load_soil_raster(self, title, text, source_url, load):
+        parent = self.iface.mainWindow()
+        dialog = QDialog(parent)
+        dialog.setWindowTitle('HidroCAUMAX · ' + title)
+        description = QLabel(text, dialog)
+        description.setWordWrap(True)
+        description.setMinimumWidth(380)
+        buttons = QDialogButtonBox(QDialogButtonBox.Cancel, dialog)
+        open_source = buttons.addButton('Descarga oficial', QDialogButtonBox.ActionRole)
+        open_source.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(source_url)))
+        choose = buttons.addButton('Seleccionar GeoTIFF…', QDialogButtonBox.AcceptRole)
+        choose.setDefault(True)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(description)
+        layout.addWidget(buttons)
+        result = dialog.exec_()
+        dialog.deleteLater()
+        if result == QDialog.Accepted:
+            path, _ = QFileDialog.getOpenFileName(
+                parent, 'Seleccionar GeoTIFF · ' + title, '',
+                'GeoTIFF (*.tif *.tiff)')
+            if path:
+                load(path)
 
     def _create_toolbar(self):
         """Share the menu actions so busy and trigger states agree."""
@@ -702,3 +752,15 @@ class NativeCaumaxPlugin(QObject):
                 pass
             self.iface.removePluginMenu(self.MENU, self.reference_action)
             self.reference_action.deleteLater()
+        for attribute, callback in (
+                ('lucas_texture_action', self._load_lucas_texture),
+                ('hysogs_original_action', self._load_hysogs_original)):
+            action = getattr(self, attribute, None)
+            if action is None:
+                continue
+            try:
+                action.triggered.disconnect(callback)
+            except (RuntimeError, TypeError):
+                pass
+            self.iface.removePluginMenu(self.MENU, action)
+            action.deleteLater()

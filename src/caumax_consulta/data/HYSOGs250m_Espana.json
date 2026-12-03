@@ -1,0 +1,36 @@
+{
+  "product": "HYSOGs250m",
+  "citation": "Ross, C.W., et al. (2018). Global Hydrologic Soil Groups (HYSOGs250m) for Curve Number-Based Runoff Modeling. ORNL DAAC.",
+  "doi": "https://doi.org/10.3334/ORNLDAAC/1566",
+  "archive_mirror": "https://euroaquae.tu-cottbus.de/HydroEurope/Ahr/Data/SoilData_GHSG/Global_Hydrologic_Soil_Group_1566.zip",
+  "archive_sha256": "4fc0cc1f158ac049eaa089ef0ce579c8e78563a5671c54255db4ea84d3977b14",
+  "source_member": "Global_Hydrologic_Soil_Group_1566/data/HYSOGs250m.tif",
+  "source_sha256": "e79664462208012772208121ac0d50433bf9b545f65ef0c69795535a1d678f72",
+  "source_crc32": "525c8d79",
+  "coverage": "España peninsular, Baleares, Canarias, Ceuta y Melilla y áreas limítrofes",
+  "requested_extent_longitude_latitude": [
+    -18.5,
+    27.5,
+    5.0,
+    44.15
+  ],
+  "source_window": [
+    77520,
+    19127,
+    11281,
+    7993
+  ],
+  "resolution": "7.5 arcsec (aproximadamente 250 m)",
+  "nodata": 255,
+  "groups": {
+    "1": "A",
+    "2": "B",
+    "3": "C",
+    "4": "D",
+    "11": "A/D",
+    "12": "B/D",
+    "13": "C/D",
+    "14": "D/D"
+  },
+  "subset_sha256": "31f1062c654ccc677dabfee699b4b7e31b0115fb28c1de30d5387878f51fe603"
+}

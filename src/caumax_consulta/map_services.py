@@ -10,9 +10,10 @@ from weakref import WeakSet
 
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QObject, QTimer, Qt, pyqtSignal
+from qgis.PyQt.QtGui import QColor
 from qgis.core import (Qgis, QgsApplication, QgsCoordinateReferenceSystem,
-                       QgsDataSourceUri, QgsLayerTreeGroup, QgsProject,
-                       QgsRasterLayer, QgsRectangle, QgsTask)
+                       QgsDataSourceUri, QgsLayerTreeGroup, QgsPalettedRasterRenderer, QgsProject,
+                       QgsRasterLayer, QgsRectangle, QgsSettings, QgsTask)
 
 
 ROOT_TITLE = 'HidroCAUMAX · Capas de referencia'
@@ -135,6 +136,8 @@ class LocalRasterServiceSpec:
     visible: bool = False
     exclusive: bool = False
     description: str = ''
+    attribution: str = ''
+    attribution_url: str = ''
 
 
 _AGRO_LAYERS = (
@@ -230,8 +233,67 @@ PO_SERVICE = LocalRasterServiceSpec('po_clc2000', PO_TITLE,
                 'Ráster local de 100 × 100 m, ETRS89 / UTM huso 30N (EPSG:25830), '
                 'incluido en ResolucionMejorada y disponible para selección manual como P0; '
                 'cargar su referencia en el mapa no cambia la configuración.')
+SOILGRIDS_SERVICE = WmsServiceSpec(
+    'soilgrids', 'SoilGrids · Textura superficial (0–5 cm)', '',
+    tuple(WmsLayerSpec(
+        name, f'{title} · 0–5 cm (g/kg)', f'{name}_0-5cm_mean', 'default', crs='EPSG:4326',
+        url=f'https://maps.isric.org/mapserv/{name}')
+        for name, title in (('sand', 'Arena'), ('silt', 'Limo'), ('clay', 'Arcilla'))),
+    visible=False, exclusive=True,
+    description='Fuente: ISRIC SoilGrids 2.0, CC BY 4.0. Predicción media a 250 m '
+                'del contenido de arena, limo o arcilla en los primeros 5 cm de suelo. '
+                'https://isric.org/explore/soilgrids/')
+LUCAS_TEXTURE_URL = ('https://esdac.jrc.ec.europa.eu/content/'
+                     'topsoil-physical-properties-europe-based-lucas-topsoil-data')
+LUCAS_TEXTURE_TITLE = 'LUCAS · Textura USDA (0–20 cm, 500 m)'
+_LUCAS_TEXTURE_SETTING = 'HidroCAUMAX/reference/lucas_texture_path'
+HYSOGS_ORIGINAL_URL = 'https://doi.org/10.3334/ORNLDAAC/1566'
+_HYSOGS_SETTING = 'HidroCAUMAX/reference/hysogs_original_path'
+_HYSOGS_CITATION = 'Ross et al. (2018), HYSOGs250m, ORNL DAAC'
+HYSOGS_SERVICE = LocalRasterServiceSpec(
+    'hysogs250m', 'HYSOGs250m · Grupos hidrológicos',
+    Path(__file__).resolve().parent / 'data' / 'HYSOGs250m_Espana.tif',
+    (StationLayerSpec('hydrologic_groups', 'HYSOGs250m · Grupos hidrológicos', visible=False),),
+    description='Grupos hidrológicos del suelo a unos 250 m. A indica menor potencial '
+                'de escorrentía y D mayor. El GeoTIFF conserva las clases dobles y '
+                'cubre la España peninsular, Baleares, Canarias, Ceuta y Melilla.',
+    attribution=_HYSOGS_CITATION, attribution_url=HYSOGS_ORIGINAL_URL)
+
+
+def _lucas_texture(path):
+    return LocalRasterServiceSpec(
+        'lucas_texture', LUCAS_TEXTURE_TITLE, Path(path),
+        (StationLayerSpec('usda_texture', LUCAS_TEXTURE_TITLE, visible=False),),
+        description='Fuente: Centro Europeo de Datos de Suelos, JRC–Comisión Europea. '
+                    'Clases USDA del suelo superficial basadas en LUCAS. ' + LUCAS_TEXTURE_URL)
+
+
+def _hysogs_original(path):
+    title = 'HYSOGs250m · Grupos hidrológicos (original)'
+    return LocalRasterServiceSpec(
+        HYSOGS_SERVICE.service_id, title, Path(path),
+        (StationLayerSpec(HYSOGS_SERVICE.layers[0].layer_id, title, visible=False),),
+        description='Grupos hidrológicos del suelo a unos 250 m. Las clases dobles '
+                    'indican el grupo con drenaje / sin drenaje.',
+        attribution=_HYSOGS_CITATION, attribution_url=HYSOGS_ORIGINAL_URL)
+
+
 REFERENCE_SERVICES = ((AEMET_SERVICE, FLOOD_EXTENT_SERVICE, WMS_SERVICES[0], GOOGLE_SERVICE)
-                      + WMS_SERVICES[1:] + (PO_SERVICE,))
+                      + WMS_SERVICES[1:-1] + (HYSOGS_SERVICE, WMS_SERVICES[-1], SOILGRIDS_SERVICE, PO_SERVICE))
+
+
+HYSOGS_GROUPS = {1: 'A', 2: 'B', 3: 'C', 4: 'D', 11: 'A/D', 12: 'B/D', 13: 'C/D', 14: 'D/D'}
+
+
+def style_hysogs(layer):
+    classes = [(1, '#177c80', 'A · Bajo'), (2, '#8ca43e', 'B · Moderadamente bajo'),
+               (3, '#ee9f32', 'C · Moderadamente alto'), (4, '#a53653', 'D · Alto'),
+               (11, '#6dcbc7', 'A/D'), (12, '#c7d680', 'B/D'),
+               (13, '#ffcf80', 'C/D'), (14, '#d78b9d', 'D/D')]
+    renderer = QgsPalettedRasterRenderer(layer.dataProvider(), 1, [
+        QgsPalettedRasterRenderer.Class(value, QColor(color), label) for value, color, label in classes])
+    renderer.setOpacity(0.62)
+    layer.setRenderer(renderer)
 
 
 def build_wms_uri(service, layer):
@@ -287,6 +349,22 @@ def _owned_layers(project):
             if layer.customProperty(SERVICE_PROPERTY, '') and layer.customProperty(LAYER_PROPERTY, '')}
 
 
+def soil_reference_path(project, selection):
+    """Resolve the same local GeoTIFF used by the source layer in the map."""
+    layer_key, setting, bundled = (
+        (('lucas_texture', 'usda_texture'), _LUCAS_TEXTURE_SETTING, None) if selection == 'lucas' else
+        ((HYSOGS_SERVICE.service_id, HYSOGS_SERVICE.layers[0].layer_id), _HYSOGS_SETTING, HYSOGS_SERVICE.path))
+    layer = _owned_layers(project).get(layer_key)
+    if layer is not None and layer.isValid() and layer.providerType() == 'gdal':
+        path = Path(layer.source())
+        if path.is_file():
+            return path
+    configured = QgsSettings().value(setting, '', type=str)
+    if configured and Path(configured).is_file():
+        return Path(configured)
+    return bundled if bundled is not None and bundled.is_file() else None
+
+
 def _pending_layers(project, services):
     existing = _owned_layers(project)
     pending, failures, present = [], [], 0
@@ -338,10 +416,16 @@ def _prepare_layers(pending, layer_factory, cancelled=lambda: False, progress=la
                         layer = layer_factory(uri, spec.title, 'wms')
                     if not layer.isValid():
                         error = layer.error().summary() or 'La fuente de referencia no está disponible.'
+                    elif service.service_id == 'lucas_texture' and not layer.crs().isValid():
+                        error = 'El GeoTIFF LUCAS debe tener un sistema de coordenadas definido.'
+                    elif service.service_id == 'hysogs250m' and (not layer.crs().isValid() or layer.bandCount() != 1):
+                        error = 'El GeoTIFF HYSOGs250m debe tener una banda y un sistema de coordenadas definido.'
                     else:
                         if service.service_id == 'po_clc2000':
                             from .po_style import apply_po_style
                             apply_po_style(layer)
+                        elif service.service_id == 'hysogs250m':
+                            style_hysogs(layer)
                         layer.setCustomProperty(SERVICE_PROPERTY, service.service_id)
                         layer.setCustomProperty(LAYER_PROPERTY, spec.layer_id)
                         metadata = layer.metadata()
@@ -355,7 +439,7 @@ def _prepare_layers(pending, layer_factory, cancelled=lambda: False, progress=la
                         metadata.setTitle(spec.title)
                         metadata.setAbstract(description)
                         layer.setMetadata(metadata)
-                        if isinstance(service, XyzServiceSpec):
+                        if isinstance(service, (XyzServiceSpec, LocalRasterServiceSpec)) and service.attribution:
                             layer.setAttribution(service.attribution)
                             layer.setAttributionUrl(service.attribution_url)
                         prepared.append((service, spec, layer))
@@ -495,7 +579,7 @@ def _root_group(project, create=True):
     return group
 
 
-def _publish_layers(project, prepared, services, failures=()):
+def _publish_layers(project, prepared, services, failures=(), *, replace_local=False):
     """Publish on the GUI thread; preserve existing groups and visibility."""
     original_crs = QgsCoordinateReferenceSystem(project.crs())
     existing = _owned_layers(project)
@@ -506,7 +590,8 @@ def _publish_layers(project, prepared, services, failures=()):
     try:
         for service, spec, layer in prepared:
             key = service.service_id, spec.layer_id
-            if key in existing:
+            previous = existing.get(key)
+            if previous is not None and not (replace_local and isinstance(service, LocalRasterServiceSpec)):
                 layer.deleteLater()
                 continue
             if root is None:
@@ -522,13 +607,18 @@ def _publish_layers(project, prepared, services, failures=()):
                 continue
             if isinstance(service, LocalRasterServiceSpec) or service.service_id in FLAT_SERVICE_IDS:
                 project.addMapLayer(layer, False)
-                position = next((index for index, node in enumerate(root.children())
+                siblings = root.children()
+                old_node = root.findLayer(previous.id()) if previous is not None else None
+                position = siblings.index(old_node) if old_node in siblings else next(
+                    (index for index, node in enumerate(siblings)
                     if order.get(str(node.customProperty(SERVICE_PROPERTY, '')), len(order))
-                    > order[service.service_id]), len(root.children()))
+                    > order[service.service_id]), len(siblings))
                 node = root.insertLayer(position, layer)
                 node.setCustomProperty(SERVICE_PROPERTY, service.service_id)
-                node.setItemVisibilityChecked(False)
+                node.setItemVisibilityChecked(old_node is not None and old_node.isVisible())
                 node.setExpanded(False)
+                if previous is not None:
+                    project.removeMapLayer(previous.id())
                 existing[key] = layer
                 added += 1
                 continue
@@ -686,7 +776,17 @@ class ReferenceLayerLoader(QObject):
     def load(self, *unused):
         if self._disposed or self.busy:
             return False
-        pending, self._present, self._failures = _pending_layers(self.project, self.services)
+        services = self.services
+        if SOILGRIDS_SERVICE in services:
+            path = QgsSettings().value(_LUCAS_TEXTURE_SETTING, '', type=str)
+            if path:
+                services += (_lucas_texture(path),)
+        if HYSOGS_SERVICE in services:
+            path = QgsSettings().value(_HYSOGS_SETTING, '', type=str)
+            if path and Path(path).is_file():
+                services = tuple(_hysogs_original(path) if service is HYSOGS_SERVICE else service
+                                 for service in services)
+        pending, self._present, self._failures = _pending_layers(self.project, services)
         self._added = 0
         # A cancelled provider may still be leaving a blocking network call.
         # Do not pile up duplicate tasks on repeated clicks while it exits.
@@ -697,7 +797,7 @@ class ReferenceLayerLoader(QObject):
                     'La solicitud anterior todavía está terminando. Reintenta en unos segundos.') for spec in specs)
         pending = [(service, specs) for service, specs in pending if service.service_id not in retiring]
         if not pending:
-            self._report(self._publish_preserving_view([], self._failures))
+            self._report(self._publish_preserving_view([], self._failures, services=services))
             self._state_changed()
             return True
         # Independent services publish as soon as ready. No national image is
@@ -724,7 +824,32 @@ class ReferenceLayerLoader(QObject):
             if self._message is not None and not sip.isdeleted(self._message):
                 self._message.setText(f'Preparando: {title} ({done}/{total}). Servicios pendientes: {len(self._tasks)}.')
 
-    def _publish_preserving_view(self, prepared, failures):
+    def add_lucas_texture(self, path):
+        """Load a user-selected ESDAC file and remember it for reference reloads."""
+        return self._add_soil_raster(_lucas_texture(Path(path).absolute()), _LUCAS_TEXTURE_SETTING)
+
+    def add_hysogs_original(self, path):
+        """Prefer the original HYSOGs GeoTIFF whenever it is available locally."""
+        return self._add_soil_raster(_hysogs_original(Path(path).absolute()), _HYSOGS_SETTING)
+
+    def _add_soil_raster(self, service, setting):
+        if self._disposed:
+            return False
+        spec = service.layers[0]
+        previous = _owned_layers(self.project).get((service.service_id, spec.layer_id))
+        if (previous is not None and previous.isValid()
+                and Path(previous.source()) == service.path):
+            report = LoadReport(0, 1)
+        else:
+            prepared, failures = _prepare_layers([(service, service.layers)], self.layer_factory)
+            report = self._publish_preserving_view(prepared, failures, services=(service,), replace_local=True)
+        loaded = not report.failed and bool(report.added or report.existing)
+        if loaded:
+            QgsSettings().setValue(setting, str(service.path))
+        self._report(report)
+        return loaded
+
+    def _publish_preserving_view(self, prepared, failures, *, services=None, replace_local=False):
         bridge = getattr(self.iface, 'layerTreeCanvasBridge', lambda: None)()
         canvas = getattr(self.iface, 'mapCanvas', lambda: None)()
         extent = QgsRectangle(canvas.extent()) if canvas is not None else None
@@ -733,7 +858,8 @@ class ReferenceLayerLoader(QObject):
         if bridge is not None:
             bridge.setAutoSetupOnFirstLayer(False)
         try:
-            result = _publish_layers(self.project, prepared, self.services, failures)
+            services = self.services if services is None else services
+            result = _publish_layers(self.project, prepared, services, failures, replace_local=replace_local)
             if bridge is not None:
                 bridge.setCanvasLayers()
             if canvas is not None:
@@ -755,7 +881,8 @@ class ReferenceLayerLoader(QObject):
         self._tasks.remove(task)
         try:
             if success:
-                report = self._publish_preserving_view(task.prepared, task.failures)
+                services = tuple(service for service, _ in task.pending)
+                report = self._publish_preserving_view(task.prepared, task.failures, services=services)
                 self._added += report.added
                 self._failures.extend(report.failures)
             else:

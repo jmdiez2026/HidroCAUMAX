@@ -75,8 +75,10 @@ def adopt_legacy_published_drainage(project=None):
 
 def _private_generated_directory(source):
     """Identify only one resolution/TauDEM temp subtree, never an export."""
+    from .storage_layout import temporary_namespace
+
     try:
-        root = (Path(tempfile.gettempdir()).resolve() / 'HidroCAUMAX' / 'dem_variants')
+        root = (Path(tempfile.gettempdir()).resolve() / temporary_namespace('HidroCAUMAX') / 'dem_variants')
         source = Path(str(source).split('|', 1)[0]).resolve()
         parts = source.relative_to(root).parts
         if len(parts) < 3 or not re.fullmatch(r'[a-f0-9]{20}', parts[0]):

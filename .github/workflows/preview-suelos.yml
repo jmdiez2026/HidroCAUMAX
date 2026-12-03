@@ -1,0 +1,133 @@
+name: Validar y publicar preview de suelos
+
+on:
+  push:
+    branches: [revision/suelos-20261203]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-suelos-${{ github.sha }}
+  cancel-in-progress: false
+
+env:
+  PREVIEW_VERSION: '1.0.62'
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/revision/suelos-20261203'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Comprobar la identidad de la preview
+        run: |
+          python3 - <<'PY'
+          import configparser
+          import os
+
+          config = configparser.ConfigParser(interpolation=None)
+          config.read('src/caumax_consulta/metadata.txt', encoding='utf-8-sig')
+          general = config['general']
+          if general['version'] != os.environ['PREVIEW_VERSION'] or general['experimental'] != 'True':
+              raise SystemExit('La revisión debe indicar la versión de suelos prevista y ser experimental.')
+          PY
+          python3 -m compileall -q src/caumax_consulta tests
+      - name: Preparar Qt y GDAL para PyQGIS
+        run: |
+          sudo sed -i -E 's#https?://[^/]+\.archive\.ubuntu\.com/ubuntu/?#https://archive.ubuntu.com/ubuntu/#g' /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-qgis python3-gdal
+      - name: Probar las capas de suelo y los diálogos existentes
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          set -euo pipefail
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg-runtime"
+          export QGIS_CUSTOM_CONFIG_PATH="$RUNNER_TEMP/profile"
+          export PYTHONPATH="$GITHUB_WORKSPACE/src:$GITHUB_WORKSPACE/tests"
+          mkdir -p "$XDG_RUNTIME_DIR" "$QGIS_CUSTOM_CONFIG_PATH"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          modules=(
+            test_soil_basin.py test_soilgrids_coverage.py test_soil_basin_dialog.py
+            test_native_toolbar.py test_basin_hydrology_widget.py
+            test_rational_basin_dialog.py test_crop_edit_dialog.py
+            test_release_packaging.py test_future_qgis_updates.py
+          )
+          for module in "${modules[@]}"; do
+            test -f "tests/$module"
+            timeout --kill-after=5s 120s /usr/bin/python3 -m unittest discover -s tests -p "$module" -v
+          done
+          timeout --kill-after=5s 90s /usr/bin/python3 -m unittest discover -s tests -p test_map_services.py -k soilgrids -k lucas -k hysogs -v
+      - name: Construir y comprobar solo el ZIP experimental
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          build="$RUNNER_TEMP/preview-builder"
+          python3 scripts/build_release.py --output "$build" --repository "$REPOSITORY"
+          manifest="$build/release_manifest.json"
+          test "$(jq -er .version "$manifest")" = "$PREVIEW_VERSION"
+          jq -e '.experimental == true and (.windows_installer | not)' "$manifest" >/dev/null
+          package="$build/$(jq -er .package "$manifest")"
+          test "$(sha256sum "$package" | cut -d' ' -f1)" = "$(jq -er .sha256 "$manifest")"
+          short_sha="${GITHUB_SHA:0:12}"
+          zip="HidroCAUMAX_Suelos_v${PREVIEW_VERSION//./_}_${short_sha}.zip"
+          mkdir -p preview
+          cp "$package" "preview/$zip"
+          cp packaging/windows/Prueba-Suelos-QGIS.md preview/
+          (cd preview && sha256sum "$zip" > SHA256SUMS.txt)
+      - name: Guardar el ZIP verificado y sus instrucciones
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-suelos-${{ github.sha }}
+          path: preview/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+  publish:
+    if: github.ref == 'refs/heads/revision/suelos-20261203'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - name: Obtener el ZIP probado
+        uses: actions/download-artifact@v4
+        with:
+          name: preview-suelos-${{ github.sha }}
+          path: preview
+      - name: Publicar como versión preliminar
+        working-directory: preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          short_sha="${GITHUB_SHA:0:12}"
+          tag="preview-suelos-${PREVIEW_VERSION}-${short_sha}"
+          zip="HidroCAUMAX_Suelos_v${PREVIEW_VERSION//./_}_${short_sha}.zip"
+          cmp SHA256SUMS.txt <(sha256sum "$zip")
+          if existing_ref=$(gh api "repos/$REPOSITORY/git/ref/tags/$tag" 2>/dev/null); then
+            jq -e --arg sha "$GITHUB_SHA" '.object.type == "commit" and .object.sha == $sha' <<< "$existing_ref" >/dev/null
+          fi
+          if existing_release=$(gh release view "$tag" --repo "$REPOSITORY" --json isDraft,isPrerelease 2>/dev/null); then
+            jq -e '(.isDraft | not) and .isPrerelease' <<< "$existing_release" >/dev/null
+            mkdir -p "$RUNNER_TEMP/preview-existing"
+            gh release download "$tag" --repo "$REPOSITORY" -D "$RUNNER_TEMP/preview-existing" -p "$zip" -p SHA256SUMS.txt -p Prueba-Suelos-QGIS.md
+            for name in "$zip" SHA256SUMS.txt Prueba-Suelos-QGIS.md; do
+              cmp "$name" "$RUNNER_TEMP/preview-existing/$name"
+            done
+            exit 0
+          fi
+          options=(
+            --repo "$REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false
+            --title "HidroCAUMAX Suelos $PREVIEW_VERSION ($short_sha)"
+            --notes-file Prueba-Suelos-QGIS.md
+          )
+          gh release create "$tag" "$zip" SHA256SUMS.txt Prueba-Suelos-QGIS.md "${options[@]}"
