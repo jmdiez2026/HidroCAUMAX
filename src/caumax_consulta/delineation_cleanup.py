@@ -11,6 +11,8 @@ from qgis.core import QgsProject
 
 
 HYPSOMETRIC_CONTOURS_OWNER = 'HidroCAUMAX/hypsometry_contours_owner'
+HYPSOMETRIC_SELECTION_OWNER = 'HidroCAUMAX/hypsometry_selection_owner'
+HYPSOMETRIC_GROUP_OWNER = 'HidroCAUMAX/hypsometry_group_owner'
 
 OWNER_PROPERTIES = (
     'HidroCAUMAX/course_owner',
@@ -19,6 +21,8 @@ OWNER_PROPERTIES = (
     'HidroCAUMAX/drainage_owner',
     'HidroCAUMAX/soil_basin_clip',
     HYPSOMETRIC_CONTOURS_OWNER,
+    HYPSOMETRIC_SELECTION_OWNER,
+    HYPSOMETRIC_GROUP_OWNER,
 )
 _dialogs = WeakSet()
 _participants = WeakSet()

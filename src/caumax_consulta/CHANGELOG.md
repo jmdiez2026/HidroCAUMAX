@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.72 (04/12/2026)
+
+- Muestra Relieve MDT y Altitud MDT de la resolución mejorada activa en IC-5.2 y SNZI. Oculta los demás grupos de relieve y los conserva en el proyecto.
+- Agrupa las curvas y el área bajo la cota elegida en **HidroCAUMAX · Hipsometría** al principio del árbol de capas.
+- Resalta en amarillo las celdas bajo la cota elegida en la curva hipsométrica.
+
 # HidroCAUMAX 1.0.71 (04/12/2026)
 
 - Muestra las curvas de nivel y el área bajo la cota elegida en IC-5.2 y SNZI aunque esté seleccionado un grupo oculto o haya un orden de dibujo personalizado en QGIS.

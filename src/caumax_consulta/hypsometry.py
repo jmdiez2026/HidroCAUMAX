@@ -12,6 +12,32 @@ from qgis.PyQt.QtWidgets import (QCheckBox, QDoubleSpinBox, QHBoxLayout, QLabel,
 from .chart_export import ChartExport
 from .chart_workbook import Chart, Series
 
+
+def _hypsometry_group(root):
+    from .delineation_cleanup import HYPSOMETRIC_GROUP_OWNER
+
+    group = next((node for node in root.findGroups() if node.customProperty(HYPSOMETRIC_GROUP_OWNER)), None)
+    if group is None:
+        group = root.insertGroup(0, 'HidroCAUMAX · Hipsometría')
+        group.setCustomProperty(HYPSOMETRIC_GROUP_OWNER, 'true')
+    elif root.children()[0] is not group:
+        # Keep a reference in the tree to every child layer during the move.
+        first = group.clone()
+        root.insertChildNode(0, first)
+        group.parent().removeChildNode(group)
+        group = first
+    return group
+
+
+def _remove_map_overlay(project, layer_id):
+    from .delineation_cleanup import HYPSOMETRIC_GROUP_OWNER
+
+    project.removeMapLayer(layer_id)
+    for group in project.layerTreeRoot().findGroups():
+        if not sip.isdeleted(group) and group.customProperty(HYPSOMETRIC_GROUP_OWNER) and not group.children():
+            group.parent().removeChildNode(group)
+
+
 def _finite(value):
     try:
         number = float(value)
@@ -560,6 +586,7 @@ class HypsometricWidget(QWidget):
 
     def _add_map_overlay(self, layer, *, below_layer_id=None):
         from qgis.core import QgsProject
+        from .delineation_cleanup import HYPSOMETRIC_CONTOURS_OWNER, HYPSOMETRIC_SELECTION_OWNER
 
         project = QgsProject.instance()
         root = project.layerTreeRoot()
@@ -567,21 +594,27 @@ class HypsometricWidget(QWidget):
         if project.addMapLayer(layer, False) is None:
             return False
         try:
-            # The current QGIS insertion point can belong to a hidden group.
-            above = root.findLayer(below_layer_id) if below_layer_id else None
-            index = root.children().index(above) + 1 if above is not None and above.parent() is root else 0
-            node = root.insertLayer(index, layer)
+            group = _hypsometry_group(root)
+            index = next((i + 1 for i, child in enumerate(group.children())
+                          if hasattr(child, 'layerId') and child.layerId() == below_layer_id), 0)
+            node = group.insertLayer(index, layer)
             if node is None:
-                project.removeMapLayer(layer_id)
+                _remove_map_overlay(project, layer_id)
                 return False
             node.setExpanded(False)
+            node.setItemVisibilityChecked(True)
+            group.setItemVisibilityChecked(True)
+            group.setExpanded(True)
             if root.hasCustomLayerOrder():
-                order = [item for item in root.customLayerOrder() if item.id() != layer_id]
-                index = next((i + 1 for i, item in enumerate(order) if item.id() == below_layer_id), 0)
-                order.insert(index, layer)
-                root.setCustomLayerOrder(order)
+                children = (child.layer() for child in group.findLayers())
+                overlays = [item for item in children if item is not None
+                            and (item.customProperty(HYPSOMETRIC_CONTOURS_OWNER)
+                                 or item.customProperty(HYPSOMETRIC_SELECTION_OWNER))]
+                ids = {item.id() for item in overlays}
+                other = [item for item in root.customLayerOrder() if item.id() not in ids]
+                root.setCustomLayerOrder(overlays + other)
         except RuntimeError:
-            project.removeMapLayer(layer_id)
+            _remove_map_overlay(project, layer_id)
             return False
         return True
 
@@ -646,7 +679,7 @@ class HypsometricWidget(QWidget):
         layer_id, self._contour_layer_id = self._contour_layer_id, None
         if layer_id is not None:
             from qgis.core import QgsProject
-            QgsProject.instance().removeMapLayer(layer_id)
+            _remove_map_overlay(QgsProject.instance(), layer_id)
         self._contour_notice('')
 
     def clear_contours(self):
@@ -774,15 +807,16 @@ class HypsometricWidget(QWidget):
             return
         try:
             from qgis.core import QgsPalettedRasterRenderer, QgsRasterLayer
+            from .delineation_cleanup import HYPSOMETRIC_SELECTION_OWNER
             qlayer = QgsRasterLayer(path, 'HidroCAUMAX · Celdas de la cota elegida', 'gdal')
             if not qlayer.isValid():
                 raise ValueError('No se puede cargar la selección georreferenciada.')
             qlayer.setRenderer(QgsPalettedRasterRenderer(
                 qlayer.dataProvider(), 1, [
                     QgsPalettedRasterRenderer.Class(
-                        1, QColor('#8B6B42'), 'Celdas marrones bajo la altitud seleccionada')]))
+                        1, QColor('#FAFE02'), 'Celdas bajo la altitud seleccionada')]))
             qlayer.renderer().setOpacity(1.0 - self.opacity_slider.value() / 100.0)
-            qlayer.setCustomProperty('HidroCAUMAX/hypsometry_selection_owner', 'true')
+            qlayer.setCustomProperty(HYPSOMETRIC_SELECTION_OWNER, 'true')
             if not self._add_map_overlay(qlayer, below_layer_id=self._contour_layer_id):
                 raise ValueError('QGIS no ha podido mostrar las celdas resaltadas en el mapa.')
             self._selection_layer = qlayer
@@ -814,7 +848,7 @@ class HypsometricWidget(QWidget):
         if layer is not None:
             from qgis.core import QgsProject
             try:
-                QgsProject.instance().removeMapLayer(layer.id())
+                _remove_map_overlay(QgsProject.instance(), layer.id())
             except RuntimeError:
                 pass
         path, self._selection_path = self._selection_path, None

@@ -80,7 +80,7 @@ class AltitudeMapSelectionTests(unittest.TestCase):
         widget._selection_finished(task, True)
         layer = widget._selection_layer
         self.assertIsNotNone(layer)
-        self.assertEqual(layer.renderer().classes()[0].color.name(), '#8b6b42')
+        self.assertEqual(layer.renderer().classes()[0].color.name(), '#fafe02')
         widget.opacity_slider.setValue(0)
         self.assertAlmostEqual(layer.renderer().opacity(), 1.0)
         self.assertEqual(widget.selection_state()['opacity'], 100)

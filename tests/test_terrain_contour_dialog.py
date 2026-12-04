@@ -20,6 +20,7 @@ from caumax_consulta.terrain import analyze_basin
 
 
 CONTOUR_OWNER = 'HidroCAUMAX/hypsometry_contours_owner'
+HYPSOMETRY_GROUP = 'HidroCAUMAX · Hipsometría'
 
 
 class TerrainContourDialogTests(unittest.TestCase):
@@ -158,6 +159,7 @@ class TerrainContourDialogTests(unittest.TestCase):
     def test_disabling_one_analysis_preserves_contours_in_the_other(self):
         snzi = self.dialogs['caumax_raster']
         rational = self.dialogs['rational']
+        root = self.project.layerTreeRoot()
         snzi.show()
         rational.show()
         self.fixture.app.processEvents()
@@ -165,13 +167,22 @@ class TerrainContourDialogTests(unittest.TestCase):
         snzi_layer = self.wait_for(lambda: next(iter(self.owned_layers()), None),
                                    'SNZI no cargó las curvas con el intervalo inicial')
         snzi_id = snzi_layer.id()
+        group = root.findGroup(HYPSOMETRY_GROUP)
+        self.assertIsNotNone(group)
+        self.assertEqual([node.layerId() for node in group.findLayers()], [snzi_id])
         rational.hypsometry_widget.contours_check.click()
         self.wait_for(lambda: len(self.owned_layers()) == 2,
                       'IC-5.2 no conservó la capa de curvas de SNZI')
         rational_id, = {layer.id() for layer in self.owned_layers()} - {snzi_id}
+        self.assertIs(root.findGroup(HYPSOMETRY_GROUP), group)
+        self.assertEqual({node.layerId() for node in group.findLayers()}, {snzi_id, rational_id})
 
         snzi.hypsometry_widget.contours_check.click()
         self.assertEqual([layer.id() for layer in self.owned_layers()], [rational_id])
+        self.assertIs(root.findGroup(HYPSOMETRY_GROUP), group)
+        self.assertEqual([node.layerId() for node in group.findLayers()], [rational_id])
+        rational.hypsometry_widget.contours_check.click()
+        self.assertIsNone(root.findGroup(HYPSOMETRY_GROUP))
 
     def test_map_overlays_are_visible_with_a_hidden_insertion_group_and_custom_order(self):
         # Reuse the same D8 codes and elevations on a finer native grid.
@@ -236,12 +247,25 @@ class TerrainContourDialogTests(unittest.TestCase):
                 panel.contours_check.click()
                 curves = self.wait_for(lambda: self.project.mapLayer(panel._contour_layer_id or ''),
                                        'QGIS no generó las curvas de nivel de 1 m')
+                group = root.findGroup(HYPSOMETRY_GROUP)
+                self.assertIsNotNone(group)
+                self.assertIs(root.children()[0], group)
+                self.assertTrue(group.itemVisibilityChecked())
+                curves_id = curves.id()
+                displaced_by = root.insertGroup(0, 'Grupo ajeno colocado arriba')
+                self.assertIs(root.children()[1], group)
                 panel.select_quantile(len(panel.plot_data()['x']) // 2)
                 shade = self.wait_for(lambda: panel._selection_layer,
                                       'QGIS no generó el sombreado hipsométrico')
                 self.assertEqual(shade.rasterUnitsPerPixelX(), dialog.analysis.cell_width)
+                self.assertEqual(shade.renderer().classes()[0].color.name(), '#fafe02')
+                group = root.findGroup(HYPSOMETRY_GROUP)
+                self.assertIs(root.children()[0], group)
+                self.assertIs(root.children()[1], displaced_by)
+                self.assertIs(self.project.mapLayer(curves_id), curves)
                 nodes = [root.findLayer(layer.id()) for layer in (curves, shade)]
-                self.assertEqual([node.parent() for node in nodes], [root, root])
+                self.assertEqual([node.parent() for node in nodes], [group, group])
+                self.assertEqual(group.children(), nodes)
                 self.assertTrue(all(node.isVisible() for node in nodes))
                 order = [layer.id() for layer in root.layerOrder()]
                 own_ids = [curves.id(), shade.id()]
@@ -259,9 +283,12 @@ class TerrainContourDialogTests(unittest.TestCase):
                                     render(dialog.analysis, shaded))
 
                 panel.clear_selection()
+                self.assertIs(root.findGroup(HYPSOMETRY_GROUP), group)
+                self.assertEqual([node.layerId() for node in group.findLayers()], [own_ids[0]])
                 panel.contours_check.click()
                 self.assertEqual(self.owned_layers(), [])
                 self.assertIsNone(self.project.mapLayer(own_ids[1]))
+                self.assertIsNone(root.findGroup(HYPSOMETRY_GROUP))
                 self.assertEqual([layer.id() for layer in root.layerOrder()], base_ids)
 
 

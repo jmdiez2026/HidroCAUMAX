@@ -11,7 +11,7 @@ import numpy as np
 from osgeo import gdal
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import Qt
-from qgis.core import QgsCoordinateReferenceSystem, QgsGeometry, QgsWkbTypes
+from qgis.core import QgsCoordinateReferenceSystem, QgsGeometry, QgsVectorLayer, QgsWkbTypes
 from qgis.gui import QgsRubberBand
 
 import test_drainage_dialog as fixture
@@ -32,6 +32,8 @@ class ActiveBasinLayersTests(unittest.TestCase):
                               return_value=Path(self.storage.name)/'boundaries')
         storage_patch.start()
         self.addCleanup(storage_patch.stop)
+        self.enterContext(patch('caumax_consulta.storage_layout.results_root',
+                                return_value=Path(self.storage.name)))
         self.fixture = fixture.DrainageDialogTests()
         self.fixture.setUp()
         self.addCleanup(self.fixture.doCleanups)
@@ -109,6 +111,107 @@ class ActiveBasinLayersTests(unittest.TestCase):
             self.assertIsNotNone(item, name)
             self.assertFalse(sip.isdeleted(item), name)
             self.assertTrue(item.isVisible(), name)
+
+    def cached_resolution_variants(self):
+        query = self.fixture.query
+        variants = {'25': (self.fixture.analysis, query)}
+        for size in (5, 2):
+            paths = {}
+            shape = (5, 5)
+            for name, data in (
+                ('dem_path', 100 + np.arange(25, dtype=np.float64).reshape(shape)),
+                ('directions_path', np.pad(np.array([[2, 4, 8], [1, 0, 16], [128, 64, 32]]), 1)),
+            ):
+                path = self.fixture.folder / f'{name}_{size}m.tif'
+                dataset = gdal.GetDriverByName('GTiff').Create(str(path), *shape, 1, gdal.GDT_Float64)
+                dataset.SetProjection(self.fixture.crs.toWkt())
+                dataset.SetGeoTransform((query.x - 2.5 * size, size, 0, query.y + 2.5 * size, 0, -size))
+                dataset.GetRasterBand(1).WriteArray(data)
+                dataset = None
+                paths[name] = str(path)
+            updated = replace(query, **paths)
+            variants[str(size)] = (analyze_basin(updated.directions_path, updated.dem_path,
+                                                updated.x, updated.y), updated)
+        variants['500'] = self.coarse_variant()
+        return variants
+
+    def analysis_dialog(self, source, variants):
+        context = None
+        if source == 'rational':
+            native = gdal.Open(variants['500'][1].dem_path, gdal.GA_ReadOnly)
+            context = {'geotransform': native.GetGeoTransform()}
+            native = None
+        state = {
+            'active_key': '500',
+            'options': [{'key': key, 'resolution': float(key), 'available': True} for key in variants],
+            'variants': {key: {'analysis': analysis, 'query': replace(query, source_kind=source,
+                                                                     rational_context=context),
+                               'metadata': {'manual_outlet_selected': True}}
+                         for key, (analysis, query) in variants.items()},
+        }
+        with patch.object(BasinDialog, '_start'), patch.object(BasinDialog, '_setup_resolutions'):
+            dialog = BasinDialog(state['variants']['500']['query'], self.fixture.iface)
+        dialog.setAttribute(Qt.WA_DontShowOnScreen, True)
+        self.fixture.dialogs.append(dialog)
+        dialog._setup_resolutions(state)
+        return dialog
+
+    def test_only_confirmed_fine_dem_is_visible_between_both_analysis_dialogs(self):
+        variants = self.cached_resolution_variants()
+        inputs = {Path(path) for _, query in variants.values()
+                  for path in (query.dem_path, query.directions_path)}
+        hashes = {path: hashlib.sha256(path.read_bytes()).digest() for path in inputs}
+        project = self.fixture.project
+        official = self.tree.addGroup('CAUMAX_CAPAS')
+        user_group = self.tree.addGroup('Capas ajenas')
+        external = []
+        for group in (official, user_group):
+            layer = QgsVectorLayer('LineString?crs=EPSG:25830', group.name(), 'memory')
+            project.addMapLayer(layer, False)
+            external.append(group.addLayer(layer))
+        snzi = self.analysis_dialog('caumax_raster', variants)
+        rational = self.analysis_dialog('rational', variants)
+
+        def visible_terrain():
+            return [group for group in self.tree.findGroups()
+                    if group.customProperty('HidroCAUMAX/terrain_owner', '') and group.isVisible()]
+
+        def select(dialog, key):
+            with patch.object(dialog, '_queue_smoothing'):
+                dialog.resolution_checkboxes[key].click()
+            self.assertEqual(dialog._active_resolution_key, key)
+            self.assertTrue(dialog.resolution_checkboxes[key].isChecked())
+            expected = f'HidroCAUMAX · MDT {key} × {key} m · Relieve'
+            group = dialog._terrain_layers._group
+            self.assertEqual(group.name(), expected)
+            self.assertEqual(visible_terrain(), [group])
+            nodes = group.findLayers()
+            self.assertEqual([node.layer().name() for node in nodes],
+                             [f'HidroCAUMAX · Relieve MDT {key}×{key} m',
+                              f'HidroCAUMAX · Altitud MDT {key}×{key} m'])
+            self.assertTrue(all(node.isVisible() for node in nodes))
+            return nodes
+
+        self.assertEqual(visible_terrain(), [])
+        original_nodes = select(snzi, '25')
+        original_ids = [node.layerId() for node in original_nodes]
+        select(rational, '5')
+        select(snzi, '2')
+        select(rational, '25')
+        reactivated_nodes = select(snzi, '25')
+        self.assertEqual([node.layerId() for node in reactivated_nodes], original_ids)
+
+        reactivated_nodes[0].setItemVisibilityChecked(False)
+        snzi._display_analysis()
+        self.assertFalse(reactivated_nodes[0].isVisible())
+        self.assertTrue(reactivated_nodes[1].isVisible())
+
+        with patch.object(snzi, '_queue_smoothing'):
+            snzi.resolution_checkboxes['500'].click()
+        self.assertEqual(snzi._active_resolution_key, '500')
+        self.assertEqual(visible_terrain(), [])
+        self.assertTrue(all(node.isVisible() for node in external))
+        self.assertEqual({path: hashlib.sha256(path.read_bytes()).digest() for path in inputs}, hashes)
 
     def test_hidden_resolution_overlays_follow_groups_and_stay_hidden_after_canvas_changes(self):
         coarse, fine, groups = self.two_resolution_dialogs()

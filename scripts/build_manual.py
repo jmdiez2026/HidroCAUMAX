@@ -21,7 +21,7 @@ import pypdfium2
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'src' / 'caumax_consulta' / 'docs' / 'manual'
 RAMP_SOURCE = ROOT / 'src' / 'caumax_consulta' / 'po_style.py'
-REVISION = '1.0.71'
+REVISION = '1.0.72'
 REVIEW_DATE = '04/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -120,6 +120,7 @@ CHAPTERS = [
  ]),
  ('Resolución MDT y hojas nativas de 2 m', [
    ('Elegir la resolución', 'En <b>Resolución MDT</b> de <b>IC-5.2 Análisis Cuenca</b> o <b>SNZI-Análisis Cuenca</b>, puedes elegir el MDT original o una resolución de <b>25mx25m</b>, <b>5mx5m</b> o <b>2mx2m</b> tras calcular la cuenca inicial. El MDT original de SNCZI es de <b>500mx500m</b>. En IC-5.2 se toma el MDT configurado en el cálculo nativo. Cambiar la malla recalcula la cuenca y sus parámetros. El caudal consultado y su periodo de retorno permanecen asociados a la consulta original.'),
+   ('Relieve y altitud en el mapa', 'Al activar un MDT mejorado, QGIS muestra <b>Relieve MDT</b> y <b>Altitud MDT</b> de esa resolución. Los otros grupos de relieve quedan ocultos y se conservan en el árbol de capas. Si vuelves a la malla de 500 m, se ocultan los grupos mejorados. Puedes ajustar la visibilidad en el árbol mientras trabajas con la misma resolución.'),
    ('Cobertura oficial de 25 y 5 m', 'El complemento consulta la cobertura IGN/CNIG mediante la API de coberturas de IDEE. Si hay datos válidos para la zona, descarga y prepara el terreno a su resolución nativa. El estado y el texto de ayuda de cada casilla muestran la disponibilidad.'),
    ('MDT02 regional de Castilla y León', 'Al elegir <b>2mx2m</b>, HidroCAUMAX puede buscar teselas de la cobertura regional de ITACyL distribuida por SCAYLE. La búsqueda comprueba la extensión de trabajo. Si la cobertura regional no basta, el aviso ofrece seleccionar hojas locales.'),
    ('Elegir archivos MDT02…', 'Para usar el MDT02 nacional, descarga las hojas necesarias del <link href="https://centrodedescargas.cnig.es/CentroDescargas/modelo-digital-terreno-mdt02-segunda-cobertura" color="#006F9B"><u>Centro de Descargas del CNIG</u></link>. En el aviso <b>MDT de 2 m</b>, pulsa <b>Elegir archivos MDT02…</b> y selecciona los GeoTIFF o COG nativos de 2 m en UTM. Incluye hojas vecinas si la extensión de cálculo lo requiere. HidroCAUMAX abre las hojas en solo lectura y valida el mosaico.'),
@@ -142,15 +143,15 @@ CHAPTERS = [
  ]),
  ('Hipsometría y curvas de nivel', [
    ('Curva Hipsométrica', 'La curva relaciona la altitud con el área acumulada por encima de esa cota. El eje vertical muestra las cotas mínima y máxima de la cuenca en sus extremos. <b>Adimensional</b> expresa ambas magnitudes de forma relativa. El índice hipsométrico compara la cota media con el rango altitudinal.'),
-   ('Seleccionar una cota', 'Haz clic en la curva para resaltar en el mapa las celdas situadas a la cota elegida o por debajo de ella. El rótulo muestra altitud y área acumulada. Al iniciar <b>Flujo D8</b> con una cota seleccionada, los aportes arrancan únicamente en esas celdas y siguen la red hasta el cierre.'),
+   ('Seleccionar una cota', 'Haz clic en la curva para resaltar en amarillo las celdas situadas a la cota elegida o por debajo de ella. El rótulo muestra altitud y área acumulada. Al iniciar <b>Flujo D8</b> con una cota seleccionada, los aportes arrancan únicamente en esas celdas y siguen la red hasta el cierre.'),
    ('Transparencia del resaltado', 'La transparencia aumenta de 0 a 100 % hacia la derecha. Si enseñas el mapa junto con el gráfico, ajusta el deslizador para conservar legibles los cauces y el fondo.'),
-   ('Curvas de Nivel e Intervalo', 'Marca <b>Curvas de Nivel</b> a la izquierda de la barra de transparencia para dibujar las líneas del MDT activo dentro de la divisoria. <b>Intervalo</b> muestra la equidistancia vertical, que por defecto es de 10 m. Usa las flechas o escribe otro valor. Desmarca la casilla para retirar las líneas. Las curvas y el área resaltada aparecen en el nivel principal del árbol de capas de QGIS.'),
+   ('Curvas de Nivel e Intervalo', 'Marca <b>Curvas de Nivel</b> a la izquierda de la barra de transparencia para dibujar las líneas del MDT activo dentro de la divisoria. <b>Intervalo</b> muestra la equidistancia vertical, que por defecto es de 10 m. Usa las flechas o escribe otro valor. Desmarca la casilla para retirar las líneas. Las curvas y el área resaltada se añaden al grupo <b>HidroCAUMAX · Hipsometría</b>, que queda primero en el árbol de capas de QGIS.'),
  ]),
  ('Perfil longitudinal y selecciones en el mapa', [
    ('Perfil Longitudinal Curso Principal', 'El eje <b>Abscisado (km)</b> mantiene la escala de la longitud total L, desde el cierre hacia aguas arriba. El gráfico indica la cota del cierre y los extremos del eje vertical muestran los valores mínimo y máximo del curso completo. Marca <b>L10-85</b> para superponer el tramo del 10 al 85 % en verde, con extremos circulares amarillos.'),
    ('Capas del curso en QGIS', 'En el mapa, el curso total <b>L</b> se muestra en cian y el tramo <b>10–85 %</b> en verde oscuro, con círculos amarillos en los extremos. Ambas líneas tienen el mismo grosor. Activa cada capa en el árbol de QGIS para mostrarla.'),
    ('Pendiente por celda y medias', 'Marca <b>Pendiente</b> para mostrar valores en m/m. La pendiente local divide el desnivel hacia aguas arriba por la distancia horizontal entre los centroides contiguos. En los extremos se usa el vecino disponible. J y J10-85 promedian las pendientes válidas de todo L o de las celdas que caen dentro del tramo. El tiempo de concentración utiliza el desnivel entre los extremos del recorrido correspondiente.'),
-   ('Tramo seleccionado y doble clic', 'Haz clic en el perfil o sobre el curso principal del mapa. El tramo entre el cierre y el punto seleccionado aparece en violeta en ambas vistas. Haz doble clic dentro de cualquiera de las dos gráficas para quitar el tramo, los marcadores y el sombreado marrón que seleccionaste por altitud. Las curvas de nivel y las opciones de los gráficos se conservan.'),
+   ('Tramo seleccionado y doble clic', 'Haz clic en el perfil o sobre el curso principal del mapa. El tramo entre el cierre y el punto seleccionado aparece en violeta en ambas vistas. Haz doble clic dentro de cualquiera de las dos gráficas para quitar el tramo, los marcadores y el sombreado amarillo que seleccionaste por altitud. Las curvas de nivel y las opciones de los gráficos se conservan.'),
    ('Lectura y Excel', 'Pasa el cursor por el perfil para consultar abscisado, altitud y pendiente. <b>Exportar XLS</b> guarda las tablas y sus gráficos vinculados. El formato predeterminado es XLSX.'),
  ]),
  ('Generar capas Esri-D8 y configurar el cálculo', [

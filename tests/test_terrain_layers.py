@@ -195,34 +195,108 @@ class TerrainLayersTests(unittest.TestCase):
         for events in changes.values():
             self.assertEqual(events, ['hidrocaumax/dem_basin_bounds'])
 
-    def test_retained_visible_background_tracks_active_basin_at_other_resolution(self):
+    def test_retained_terrain_shows_only_the_current_improved_resolution(self):
         obj = self.controller()
         obj.retain_variants = True
-        first_bounds = (330000., 4729500., 330250., 4729750.)
-        layers25 = obj.update(self.basin_analysis(first_bounds), self.query)
         root = self.project.layerTreeRoot()
-        self.assertFalse(obj._group.itemVisibilityChecked())
-        self.assertTrue(all(not root.findLayer(layer.id()).itemVisibilityChecked()
-                            for layer in layers25))
-        obj._group.setItemVisibilityChecked(True)
-        for layer in layers25:
+        source_paths = {25: self.path, 5: self.dem('mdt5.tif', 5), 2: self.dem('mdt2.tif', 2),
+                        500: self.dem('mdt500.tif', 500)}
+        sources = {key: path.read_bytes() for key, path in source_paths.items()}
+        background = QgsRasterLayer(str(source_paths[500]), 'MDT ajeno', 'gdal')
+        self.assertTrue(background.isValid())
+        self.project.addMapLayer(background)
+        foreign = root.findLayer(background.id())
+        bounds = (330000., 4729970., 330030., 4730000.)
+        layers, groups = {}, {}
+
+        for resolution in (25, 5, 2):
+            analysis = self.basin_analysis(bounds, resolution)
+            query = SimpleNamespace(dem_path=str(source_paths[resolution]))
+            active = obj.update(analysis, query)
+            self.assertEqual(len(active), 2)
+            layers[resolution] = active
+            groups[resolution] = obj._group
+            nodes = [root.findLayer(layer.id()) for layer in active]
+            self.assertTrue(all(node.isVisible() for node in nodes))
+            self.assertEqual([key for key, group in groups.items() if group.itemVisibilityChecked()],
+                             [resolution])
+            self.assertTrue(foreign.isVisible())
+
+        # A previously selected variant is reactivated in place with both children checked.
+        cached_nodes = [root.findLayer(layer.id()) for layer in layers[25]]
+        cached_nodes[0].setItemVisibilityChecked(False)
+        analysis = self.basin_analysis(bounds)
+        self.assertEqual(obj.update(analysis, self.query), layers[25])
+        self.assertTrue(all(node.isVisible() for node in cached_nodes))
+        self.assertFalse(groups[5].itemVisibilityChecked())
+        self.assertFalse(groups[2].itemVisibilityChecked())
+
+        cached_nodes[0].setItemVisibilityChecked(False)
+        analysis.z_max = 190.
+        self.assertEqual(obj.update(analysis, self.query), layers[25])
+        self.assertFalse(cached_nodes[0].itemVisibilityChecked())
+        self.assertTrue(cached_nodes[1].isVisible())
+        groups[25].setItemVisibilityChecked(False)
+        self.assertEqual(obj.update(analysis, self.query), layers[25])
+        self.assertFalse(groups[25].itemVisibilityChecked())
+        groups[25].setItemVisibilityChecked(True)
+
+        retained = [layer for variant in layers.values() for layer in variant]
+        nodes = [root.findLayer(layer.id()) for layer in retained]
+        checks = [node.itemVisibilityChecked() for node in nodes]
+        bounds500 = (330000., 4729000., 331000., 4730000.)
+        analysis500 = self.basin_analysis(bounds500, 500)
+        query500 = SimpleNamespace(dem_path=str(source_paths[500]))
+        self.assertEqual(obj.update(analysis500, query500), [])
+        self.assertIsNone(root.findGroup('HidroCAUMAX · MDT 500 × 500 m · Relieve'))
+        self.assertTrue(all(not group.itemVisibilityChecked() for group in groups.values()))
+        self.assertEqual([node.itemVisibilityChecked() for node in nodes], checks)
+        self.assertTrue(all(self.project.mapLayer(layer.id()) is layer for layer in retained))
+        self.assert_context(retained, bounds500, analysis500)
+        self.assertTrue(foreign.isVisible())
+        self.assertEqual({key: path.read_bytes() for key, path in source_paths.items()}, sources)
+
+    def test_new_improved_resolution_hides_relief_from_earlier_analysis(self):
+        earlier = self.controller()
+        earlier.retain_variants = True
+        active = self.controller()
+        active.retain_variants = True
+        earlier_layers = earlier.update(self.analysis, self.query)
+        root = self.project.layerTreeRoot()
+        earlier._group.setItemVisibilityChecked(True)
+        for layer in earlier_layers:
             root.findLayer(layer.id()).setItemVisibilityChecked(True)
-        path500 = self.dem('mdt500.tif', 500)
-        query500 = SimpleNamespace(dem_path=str(path500))
-        second_bounds = (330000., 4729000., 331000., 4730000.)
-        second = self.basin_analysis(second_bounds, 500)
-        layers500 = obj.update(second, query500)
-        self.assertEqual(layers500, [])
-        self.assert_context(layers25+layers500, second_bounds, second)
-        self.assertTrue(all(root.findLayer(layer.id()).isVisible() for layer in layers25))
-        self.assertTrue(all(not root.findLayer(layer.id()).isVisible() for layer in layers500))
-        final_bounds = (330025., 4729525., 330450., 4729975.)
-        final = self.basin_analysis(final_bounds)
-        self.assertEqual([layer.id() for layer in obj.update(final, self.query)],
-                         [layer.id() for layer in layers25])
-        self.assert_context(layers25+layers500, final_bounds, final)
-        self.assertTrue(all(root.findLayer(layer.id()).isVisible() for layer in layers25))
-        self.assertTrue(all(not root.findLayer(layer.id()).isVisible() for layer in layers500))
+        bounds = (330000., 4729970., 330030., 4730000.)
+        path5 = self.dem('mdt5.tif', 5)
+        layers = active.update(self.basin_analysis(bounds, 5), SimpleNamespace(dem_path=str(path5)))
+        self.assertFalse(earlier._group.itemVisibilityChecked())
+        self.assertTrue(all(root.findLayer(layer.id()).itemVisibilityChecked() for layer in earlier_layers))
+        self.assertTrue(all(root.findLayer(layer.id()).isVisible() for layer in layers))
+
+    def test_replacement_dem_at_same_resolution_inherits_manual_visibility(self):
+        earlier = self.controller()
+        earlier.retain_variants = True
+        bounds = (330000., 4729970., 330030., 4730000.)
+        path5 = self.dem('mdt5.tif', 5)
+        earlier.update(self.basin_analysis(bounds, 5), SimpleNamespace(dem_path=str(path5)))
+
+        current = self.controller()
+        current.retain_variants = True
+        old_layers = current.update(self.analysis, self.query)
+        old_group = current._group
+        old_group.findLayer(old_layers[0].id()).setItemVisibilityChecked(False)
+        earlier._group.setItemVisibilityChecked(True)
+
+        path = self.dem('mdt25_preparado_d8.tif', 25)
+        new_layers = current.update(self.analysis, SimpleNamespace(dem_path=str(path)))
+        self.assertIsNot(current._group, old_group)
+        self.assertFalse(old_group.itemVisibilityChecked())
+        self.assertTrue(current._group.itemVisibilityChecked())
+        self.assertEqual([current._group.findLayer(layer.id()).itemVisibilityChecked()
+                          for layer in new_layers], [False, True])
+        self.assertEqual([old_group.findLayer(layer.id()).itemVisibilityChecked()
+                          for layer in old_layers], [False, True])
+        self.assertTrue(earlier._group.itemVisibilityChecked())
 
     def test_legacy_layers_gain_context_on_reuse_and_missing_geometry_is_not_invented(self):
         obj = self.controller()

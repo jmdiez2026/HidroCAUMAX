@@ -287,6 +287,9 @@ class DelineationCleanupDialogTests(unittest.TestCase):
 
     def setUp(self):
         import test_drainage_dialog as fixture
+        storage = self.enterContext(tempfile.TemporaryDirectory(
+            prefix='hidrocaumax_cleanup_output_', ignore_cleanup_errors=True))
+        self.enterContext(patch('caumax_consulta.storage_layout.results_root', return_value=Path(storage)))
         self.fixture = fixture.DrainageDialogTests()
         self.fixture.setUp()
         self.addCleanup(self.fixture.doCleanups)
@@ -383,7 +386,7 @@ class DelineationCleanupDialogTests(unittest.TestCase):
         # while red/blue canvas objects remain independently of those layers.
         cleanup.clear_delineation_layers()
         self.assertFalse(owned_ids(self.fixture.project))
-        self.assertTrue(any(item.isVisible() for item in current + previous))
+        self.assertTrue(any(not sip.isdeleted(item) and item.isVisible() for item in current + previous))
         with patch.object(canvas, 'stopRendering', wraps=canvas.stopRendering) as stop, \
                 patch.object(canvas, 'clearCache', wraps=canvas.clearCache) as clear_cache, \
                 patch.object(canvas, 'refresh', wraps=canvas.refresh) as refresh:

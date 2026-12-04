@@ -1,5 +1,5 @@
 {
-  "revision": "1.0.71",
+  "revision": "1.0.72",
   "titles": [
     "Portada",
     "Índice",
@@ -310,9 +310,9 @@
       {
         "rect": [
           0.6271632970179929,
-          0.49650201739628214,
+          0.6188458248734442,
           0.8828984327378411,
-          0.5121810441162163
+          0.6345248515933783
         ],
         "url": "https://centrodedescargas.cnig.es/CentroDescargas/modelo-digital-terreno-mdt02-segunda-cobertura"
       }
@@ -356,9 +356,9 @@
     [],
     []
   ],
-  "pdf_sha256": "0ef8095d6c09b6cf15476ab12c98caff1a00447b9b4d289f208cb7300c96ffc8",
+  "pdf_sha256": "b947fc21bb9a48139ddca479f5bc16aad2aa1d7b08487674468cc4bb995237dc",
   "sources_sha256": {
-    "scripts/build_manual.py": "0a7fe54a26907332a3c39ada2bba0724e15a10e48a89c07e557ea01e07304bde",
+    "scripts/build_manual.py": "40e806e64d51cb47305dbf1d37b33470e3ac3206bdb470b3c9a41b9b910cf346",
     "src/caumax_consulta/po_style.py": "cc5e95c0c5b332b232750393708f2251c4e91561a9c9d49bddffcac35eb33e98"
   }
 }
