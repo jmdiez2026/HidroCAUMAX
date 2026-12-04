@@ -19,6 +19,7 @@ OWNER_PROPERTY = 'HidroCAUMAX/boundary_owner'
 KIND_PROPERTY = 'HidroCAUMAX/boundary_kind'
 QUERY_PROPERTY = 'HidroCAUMAX/boundary_query'
 UPDATED_PROPERTY = 'HidroCAUMAX/boundary_updated_ns'
+DEFAULT_COLLAPSED_PROPERTY = 'HidroCAUMAX/boundary_default_collapsed'
 _NAMES = {'original': 'Divisoria original', 'suavizada': 'Divisoria suavizada'}
 
 
@@ -159,7 +160,7 @@ def _keep_latest_fine(project, preferred):
 
 
 def deduplicate_boundaries(project=None, preferred_ids=(), *, storage_roots=()):
-    """Keep one latest outline at 500, 25 and 5 m; retire old owned files."""
+    """Keep the latest managed outlines and apply their initial legend state."""
     project = project or QgsProject.instance()
     root = project.layerTreeRoot()
     preferred = set(preferred_ids)
@@ -203,8 +204,16 @@ def deduplicate_boundaries(project=None, preferred_ids=(), *, storage_roots=()):
         project.removeMapLayers(duplicates)
     obsolete_ids, obsolete_paths = _keep_latest_fine(project, preferred)
     for group in reversed(root.findGroups()):
-        if group.customProperty(OWNER_PROPERTY, '') and not group.children():
+        owner = group.customProperty(OWNER_PROPERTY, '')
+        if not owner:
+            continue
+        if not group.children():
             group.parent().removeChildNode(group)
+        elif not group.customProperty(DEFAULT_COLLAPSED_PROPERTY, False) and any(
+                node.layer() is not None and node.layer().customProperty(OWNER_PROPERTY) == owner
+                for node in group.findLayers()):
+            group.setExpanded(False)
+            group.setCustomProperty(DEFAULT_COLLAPSED_PROPERTY, True)
     if obsolete_paths:
         # On project opening we also clean the private profile-local store.
         # Never delete external output folders unless an owning controller

@@ -11,7 +11,8 @@ from qgis.PyQt.QtCore import Qt
 from qgis.core import QgsApplication, QgsCoordinateReferenceSystem, QgsGeometry, QgsProject, QgsVectorLayer
 
 from caumax_consulta.boundary_layers import (BoundaryLayers, OWNER_PROPERTY, KIND_PROPERTY,
-                                           UPDATED_PROPERTY, deduplicate_boundaries)
+                                           DEFAULT_COLLAPSED_PROPERTY, UPDATED_PROPERTY,
+                                           deduplicate_boundaries)
 import test_drainage_dialog as fixture
 
 
@@ -81,6 +82,72 @@ class BoundaryLayersTests(unittest.TestCase):
         self.assertEqual(fine_group.name(), 'HidroCAUMAX · Divisoria 5x5 m')
         self.assertEqual(fine['original'].name(), 'HidroCAUMAX · Divisoria 5x5 m')
         self.assertNotEqual(fine_group, group)
+
+    def test_new_boundary_groups_start_collapsed_and_keep_manual_expansion(self):
+        root = self.project.layerTreeRoot()
+
+        def update_resolution(size, degree=3):
+            self.analysis.cell_width = self.analysis.cell_height = float(size)
+            self.query.dem_path = str(self.folder / f'mdt{size}.tif')
+            layers = self.update(degree=degree, visibility={'original': True, 'suavizada': False})
+            return {kind: root.findLayer(layer.id()) for kind, layer in layers.items()}
+
+        for size in (500, 25, 5, 2):
+            with self.subTest(size=size):
+                nodes = update_resolution(size)
+                group = nodes['original'].parent()
+                self.assertEqual(group.name(), f'HidroCAUMAX · Divisoria {size}x{size} m')
+                self.assertFalse(group.isExpanded())
+                self.assertTrue(group.itemVisibilityChecked())
+                for kind, visible in (('original', True), ('suavizada', False)):
+                    node = nodes[kind]
+                    self.assertIs(node.parent(), group)
+                    self.assertFalse(node.isExpanded())
+                    self.assertEqual(node.itemVisibilityChecked(), visible)
+                    self.assertEqual(node.isVisible(), visible)
+
+        original = update_resolution(25)['original']
+        group = original.parent()
+        group.setExpanded(True)
+        self.assertEqual(update_resolution(25, degree=7)['original'].layerId(), original.layerId())
+        self.assertTrue(group.isExpanded())
+        update_resolution(5)
+        self.assertFalse(group.isVisible())
+        self.assertTrue(group.isExpanded())
+        self.assertEqual(update_resolution(25)['original'].layerId(), original.layerId())
+        self.assertTrue(group.isExpanded())
+        self.assertTrue(original.isVisible())
+
+    def test_existing_boundary_groups_apply_collapsed_default_once(self):
+        root = self.project.layerTreeRoot()
+        layers = self.update(visibility={'original': True, 'suavizada': False})
+        original = root.findLayer(layers['original'].id())
+        smoothed = root.findLayer(layers['suavizada'].id())
+        legacy = original.parent()
+        legacy.removeCustomProperty(DEFAULT_COLLAPSED_PROPERTY)
+        legacy.setExpanded(True)
+        original.setExpanded(True)
+
+        user_group = root.addGroup(legacy.name())
+        user_layer = QgsVectorLayer('LineString?crs=EPSG:25830', legacy.name(), 'memory')
+        self.project.addMapLayer(user_layer, False)
+        user_node = user_group.addLayer(user_layer)
+        user_group.setExpanded(True)
+
+        self.assertEqual(deduplicate_boundaries(self.project), 0)
+        self.assertFalse(legacy.isExpanded())
+        self.assertTrue(legacy.customProperty(DEFAULT_COLLAPSED_PROPERTY))
+        self.assertTrue(legacy.itemVisibilityChecked())
+        self.assertTrue(original.isExpanded())
+        self.assertTrue(original.isVisible())
+        self.assertFalse(smoothed.isVisible())
+        self.assertTrue(user_group.isExpanded())
+        self.assertTrue(user_node.isVisible())
+
+        legacy.setExpanded(True)
+        self.assertEqual(deduplicate_boundaries(self.project), 0)
+        self.assertTrue(legacy.isExpanded())
+        self.assertTrue(user_group.isExpanded())
 
     def test_degree_updates_geometry_and_attributes_without_replacing_layer_ids(self):
         before = self.update()

@@ -1,6 +1,7 @@
 # HidroCAUMAX 1.0.75 (04/12/2026)
 
 - Repinta el mapa de QGIS al retirar las **Curvas de Nivel** en IC-5.2 y SNZI para evitar que quede visible su dibujo anterior.
+- Pliega inicialmente los grupos **Divisoria** en el árbol de capas de QGIS sin cambiar su visibilidad en el mapa.
 
 # HidroCAUMAX 1.0.74 (04/12/2026)
 
