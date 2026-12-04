@@ -57,7 +57,7 @@ class TerrainContourDialogTests(unittest.TestCase):
                 panel = dialog.hypsometry_widget
                 self.assertFalse(panel.contours_check.isChecked())
                 self.assertTrue(panel.contours_check.isEnabled())
-                self.assertGreater(panel.contour_interval.value(), 0)
+                self.assertEqual(panel.contour_interval.value(), 10)
                 self.assertEqual(self.owned_layers(), [])
                 dialog.show()
                 for width in (680, 420):
@@ -65,7 +65,7 @@ class TerrainContourDialogTests(unittest.TestCase):
                         dialog.resize(width, 900)
                         QTest.qWait(100)
                         dialog._fit_rows()
-                        self.fixture.app.processEvents()
+                        QTest.qWait(150)
                         check = panel.contours_check
                         slider = panel.opacity_slider
                         left = check.mapTo(panel.canvas, QPoint())
@@ -91,11 +91,10 @@ class TerrainContourDialogTests(unittest.TestCase):
                 panel = dialog.hypsometry_widget
                 dialog.show()
                 self.fixture.app.processEvents()
-                panel.contour_interval.setValue(5)
                 self.assertEqual(self.owned_layers(), [])
                 panel.contours_check.click()
                 layer = self.wait_for(lambda: next(iter(self.owned_layers()), None),
-                                      'QGIS no cargó las curvas de nivel de 5 m')
+                                      'QGIS no cargó las curvas de nivel iniciales de 10 m')
                 self.assertEqual(len(self.owned_layers()), 1)
                 self.assertIsInstance(layer, QgsVectorLayer)
                 self.assertEqual(layer.geometryType(), QgsWkbTypes.LineGeometry)
@@ -107,7 +106,7 @@ class TerrainContourDialogTests(unittest.TestCase):
                 features = list(layer.getFeatures())
                 self.assertTrue(features)
                 self.assertTrue(all(tolerance.contains(feature.geometry()) for feature in features))
-                self.assertTrue(all(float(feature['cota_m']) % 5 == 0 for feature in features))
+                self.assertTrue(all(float(feature['cota_m']) % 10 == 0 for feature in features))
 
                 panel.contour_interval.setValue(3)
 
@@ -118,7 +117,7 @@ class TerrainContourDialogTests(unittest.TestCase):
                         if levels and all(level % 3 == 0 for level in levels):
                             return levels
                 levels = self.wait_for(updated_contours, 'QGIS no actualizó la equidistancia a 3 m')
-                self.assertTrue(any(level % 5 != 0 for level in levels))
+                self.assertTrue(any(level % 10 != 0 for level in levels))
                 self.assertIsNotNone(self.project.mapLayer(reference_id))
 
                 # Resetting a graph selection leaves the independent line overlay in place.
@@ -144,7 +143,8 @@ class TerrainContourDialogTests(unittest.TestCase):
                 self.assertIsNotNone(self.project.mapLayer(reference_id))
 
                 panel.contours_check.click()
-                self.wait_for(self.owned_layers, 'QGIS no volvió a cargar las curvas de nivel')
+                self.assertEqual(panel.contour_interval.value(), 3)
+                self.wait_for(updated_contours, 'QGIS no conservó la equidistancia de 3 m')
                 dialog.close()
                 self.fixture.app.processEvents()
                 self.assertEqual(self.owned_layers(), [])
@@ -160,7 +160,7 @@ class TerrainContourDialogTests(unittest.TestCase):
         self.fixture.app.processEvents()
         snzi.hypsometry_widget.contours_check.click()
         snzi_layer = self.wait_for(lambda: next(iter(self.owned_layers()), None),
-                                   'SNZI no cargó las curvas con el intervalo automático')
+                                   'SNZI no cargó las curvas con el intervalo inicial')
         snzi_id = snzi_layer.id()
         rational.hypsometry_widget.contours_check.click()
         self.wait_for(lambda: len(self.owned_layers()) == 2,

@@ -424,7 +424,7 @@ class SoilBasinController(QObject):
             node = self.project.layerTreeRoot().insertLayer(0, layer)
             if node is None:
                 raise RuntimeError('No se pudo añadir el recorte HYSOGs al panel de capas.')
-            node.setExpanded(True)
+            node.setExpanded(False)
             register_dataset(task.destination, project=self.project)
         except (OSError, RuntimeError, ValueError):
             self.project.removeMapLayer(layer.id())

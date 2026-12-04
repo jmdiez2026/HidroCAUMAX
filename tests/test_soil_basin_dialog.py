@@ -89,17 +89,22 @@ class SoilBasinDialogTests(unittest.TestCase):
                     layer = groups[0]
                     self.assertEqual(Path(layer.source()), task.destination)
                     self.assertFalse(official.findLayer(layer.id()))
+                    node = self.project.layerTreeRoot().findLayer(layer.id())
+                    self.assertTrue(node.isVisible())
+                    self.assertFalse(node.isExpanded())
                     self.assertEqual(layer.renderer().type(), 'paletted')
                     self.assertLess(layer.renderer().opacity(), 1.)
                     classes = {int(item.value): item.color.getRgb() for item in layer.renderer().classes()}
                     self.assertEqual(classes[3], (49, 74, 160, 255))
                     self.assertEqual(classes[12], (118, 212, 81, 255))
                     self.assertTrue(widget.soil_groups_export_button.isEnabled())
+                    node.setExpanded(True)
                     output = self.folder / f'HYSOGs_{dialog.query.source_kind}'
                     with patch('caumax_consulta.soil_basin_controller.QFileDialog.getSaveFileName',
                                return_value=(str(output), '')):
                         widget.soil_groups_export_button.click()
                     self.assertEqual(output.with_suffix('.tif').read_bytes(), task.destination.read_bytes())
+                    self.assertTrue(node.isExpanded())
                     self.assertAlmostEqual(task.summary.coverage_percent, 100.)
                     self.assertAlmostEqual(sum(record.percent for record in task.summary.classes), 100.)
             self.assertEqual(self.source.read_bytes(), original)

@@ -395,7 +395,6 @@ class HypsometricWidget(QWidget):
         self._selection_path = None
         self._contour_task = None
         self._contour_layer_id = None
-        self._manual_contour_interval = False
         self._contour_timer = QTimer(self)
         self._contour_timer.setSingleShot(True)
         self._contour_timer.setInterval(240)
@@ -405,7 +404,7 @@ class HypsometricWidget(QWidget):
         self.contours_check.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.contours_check.setToolTip('Dibujar las curvas del MDT dentro de la divisoria activa.')
         self.contours_check.setEnabled(False)
-        self.contours_check.toggled.connect(self._toggle_contours)
+        self.contours_check.toggled.connect(self._schedule_contours)
         self.interval_group = QWidget(self.canvas)
         self.interval_group.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
         interval_layout = QHBoxLayout(self.interval_group)
@@ -418,7 +417,7 @@ class HypsometricWidget(QWidget):
         self.contour_interval.setLocale(QLocale(QLocale.Spanish, QLocale.Spain))
         self.contour_interval.setDecimals(1)
         self.contour_interval.setRange(.1, 2000)
-        self.contour_interval.setValue(5)
+        self.contour_interval.setValue(10)
         self.contour_interval.setSuffix(' m')
         self.contour_interval.setKeyboardTracking(False)
         self.contour_interval.setMinimumWidth(60)
@@ -534,28 +533,9 @@ class HypsometricWidget(QWidget):
                          and getattr(self.analysis, 'geometry_wkb', None))
         self.contours_check.setEnabled(available)
         self.interval_group.setEnabled(available)
-        if available and not self._manual_contour_interval:
-            self._set_default_contour_interval()
-        self._schedule_contours()
-
-    def _set_default_contour_interval(self):
-        from .contour_levels import suggest_contour_interval
-        try:
-            scale = self._iface.mapCanvas().scale()
-        except (AttributeError, RuntimeError):
-            scale = None
-        interval = suggest_contour_interval(*self._contour_range(), scale)
-        with QSignalBlocker(self.contour_interval):
-            self.contour_interval.setValue(interval)
-            self.contour_interval.setSingleStep(.1 if interval < 1 else 1.)
-
-    def _toggle_contours(self, checked):
-        if checked and not self._manual_contour_interval:
-            self._set_default_contour_interval()
         self._schedule_contours()
 
     def _change_contour_interval(self, value):
-        self._manual_contour_interval = True
         self.contour_interval.setSingleStep(.1 if value < 1 else 1.)
         self._schedule_contours()
 

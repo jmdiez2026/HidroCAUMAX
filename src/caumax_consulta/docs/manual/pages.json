@@ -1,5 +1,5 @@
 {
-  "revision": "1.0.69",
+  "revision": "1.0.70",
   "titles": [
     "Portada",
     "Índice",
@@ -338,9 +338,9 @@
       {
         "rect": [
           0.09407407673232684,
-          0.8017676341111429,
+          0.8219603013646551,
           0.39095354811522,
-          0.817446642706627
+          0.8376393099601392
         ],
         "url": "https://esdac.jrc.ec.europa.eu/content/topsoil-physical-properties-europe-based-lucas-topsoil-data"
       }
@@ -356,9 +356,9 @@
     [],
     []
   ],
-  "pdf_sha256": "201a8097ad4af8d36e72350cf2e51270aecd991a218fa8d47917423b30185f0e",
+  "pdf_sha256": "690a5216e9d3e45f0f71b6bdb97e7711fd74de628431b4ed9d53203815af2673",
   "sources_sha256": {
-    "scripts/build_manual.py": "2e861fc7185c33ca1ca9348325123fc144187a5f4fd1c81521074849a5fe49ee",
+    "scripts/build_manual.py": "2dc7895881222b017f807c40dfcc53edbfbb88b3157f25135d8c33a0b16665ab",
     "src/caumax_consulta/po_style.py": "cc5e95c0c5b332b232750393708f2251c4e91561a9c9d49bddffcac35eb33e98"
   }
 }

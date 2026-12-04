@@ -21,8 +21,8 @@ import pypdfium2
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'src' / 'caumax_consulta' / 'docs' / 'manual'
 RAMP_SOURCE = ROOT / 'src' / 'caumax_consulta' / 'po_style.py'
-REVISION = '1.0.69'
-REVIEW_DATE = '03/12/2026'
+REVISION = '1.0.70'
+REVIEW_DATE = '04/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
     (Path('C:/Windows/Fonts/arial.ttf'), Path('C:/Windows/Fonts/arialbd.ttf')),
@@ -144,7 +144,7 @@ CHAPTERS = [
    ('Curva Hipsométrica', 'La curva relaciona la altitud con el área acumulada por encima de esa cota. El eje vertical muestra las cotas mínima y máxima de la cuenca en sus extremos. <b>Adimensional</b> expresa ambas magnitudes de forma relativa. El índice hipsométrico compara la cota media con el rango altitudinal.'),
    ('Seleccionar una cota', 'Haz clic en la curva para resaltar en el mapa las celdas situadas a la cota elegida o por debajo de ella. El rótulo muestra altitud y área acumulada. Al iniciar <b>Flujo D8</b> con una cota seleccionada, los aportes arrancan únicamente en esas celdas y siguen la red hasta el cierre.'),
    ('Transparencia del resaltado', 'La transparencia aumenta de 0 a 100 % hacia la derecha. Si enseñas el mapa junto con el gráfico, ajusta el deslizador para conservar legibles los cauces y el fondo.'),
-   ('Curvas de Nivel e Intervalo', 'Marca <b>Curvas de Nivel</b> a la izquierda de la barra de transparencia para dibujar las líneas del MDT activo dentro de la divisoria. <b>Intervalo</b> indica la equidistancia vertical en metros y propone un valor según el desnivel y la escala. Usa las flechas o escribe otro valor. Desmarca la casilla para retirar las líneas.'),
+   ('Curvas de Nivel e Intervalo', 'Marca <b>Curvas de Nivel</b> a la izquierda de la barra de transparencia para dibujar las líneas del MDT activo dentro de la divisoria. <b>Intervalo</b> muestra la equidistancia vertical, que por defecto es de 10 m. Usa las flechas o escribe otro valor. Desmarca la casilla para retirar las líneas.'),
  ]),
  ('Perfil longitudinal y selecciones en el mapa', [
    ('Perfil Longitudinal Curso Principal', 'El eje <b>Abscisado (km)</b> mantiene la escala de la longitud total L, desde el cierre hacia aguas arriba. El gráfico indica la cota del cierre y los extremos del eje vertical muestran los valores mínimo y máximo del curso completo. Marca <b>L10-85</b> para superponer el tramo del 10 al 85 % en verde, con extremos circulares amarillos.'),
@@ -187,7 +187,7 @@ CHAPTERS = [
    ('Interpretar las clases', 'HYSOGs250m clasifica el potencial relativo de escorrentía a escala regional. El grupo A tiene el menor potencial y el D el mayor. Una clase doble, por ejemplo <b>B/D</b>, indica B en condiciones drenadas y D en condiciones sin drenar. Consulta la <link href="https://daac.ornl.gov/cgi-bin/dsviewer.pl?ds_id=1566HSGs" color="#006F9B"><u>ficha oficial de ORNL DAAC</u></link> en inglés pulsando <b>(HYSOGs)</b> en el cuadro de análisis.'),
    ('Consultar una cuenca', 'Una vez calculada la divisoria en <b>IC-5.2 Análisis Cuenca</b> o <b>SNZI-Análisis Cuenca</b>, abre <b>Umbral de Escorrentía (Po) medio de la cuenca</b> y localiza <b>Grupos hidrológicos (HYSOGs)</b>. La tabla se rellena automáticamente. <b>Superficie (km²)</b> indica el área del grupo dentro de la divisoria y <b>Superficie (%)</b> su porcentaje de toda la cuenca. Los valores se muestran centrados, con un máximo de dos decimales. La fila <b>Sin datos</b> indica superficie sin cobertura válida.'),
    ('Vincular la tabla y el mapa', 'En cualquiera de los dos análisis, selecciona una fila para resaltar en QGIS las zonas del grupo dentro de la cuenca. Con la herramienta <b>Desplazar mapa</b> (mano), un clic dentro de la divisoria selecciona la fila del punto. El realce temporal funciona antes de generar el recorte y desaparece al cambiar de cuenca o cerrar el análisis.'),
-   ('Recortar y guardar', 'Pulsa <b>Recorte capa HYSOGs</b> para añadir al mapa el recorte de la cuenca con los colores de sus clases. El recorte conserva la malla de HYSOGs y se carga fuera de <b>CAUMAX_CAPAS</b>. Pulsa <b>Exportar HYSOGs</b> para guardar un GeoTIFF que conserva sus clases y paleta.'),
+   ('Recortar y guardar', 'Pulsa <b>Recorte capa HYSOGs</b> para añadir al mapa el recorte de la cuenca con los colores de sus clases. El recorte conserva la malla de HYSOGs, se carga fuera de <b>CAUMAX_CAPAS</b> y aparece visible con la leyenda plegada. Pulsa <b>Exportar HYSOGs</b> para guardar un GeoTIFF que conserva sus clases y paleta.'),
    ('Cargar GeoTIFF de referencia', 'En <b>Complementos → HidroCAUMAX</b>, <b>Cargar HYSOGs250m original…</b> admite el ráster de ORNL DAAC y <b>Cargar textura LUCAS…</b> el de textura USDA superficial (0 a 20 cm, 500 m) del <link href="https://esdac.jrc.ec.europa.eu/content/topsoil-physical-properties-europe-based-lucas-topsoil-data" color="#006F9B"><u>Centro Europeo de Datos de Suelos</u></link>. Usa <b>Descarga oficial</b> para abrir la fuente y <b>Seleccionar GeoTIFF…</b> para incorporar el archivo que hayas obtenido.'),
  ]),
  ('Rampas y escalas de los recortes', [

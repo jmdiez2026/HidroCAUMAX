@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.70 (04/12/2026)
+
+- Fija en 10 m el intervalo inicial de las curvas de nivel en IC-5.2 y SNZI. El intervalo se puede ajustar desde la curva hipsométrica.
+- Carga los recortes de HYSOGs250m con la leyenda plegada y mantiene su visibilidad en el mapa.
+
 # HidroCAUMAX 1.0.69 (03/12/2026)
 
 - Activa los enlaces de la portada y del índice del manual en el visor de QGIS, con los mismos destinos que en el PDF.
