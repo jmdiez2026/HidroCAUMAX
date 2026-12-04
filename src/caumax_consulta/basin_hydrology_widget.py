@@ -647,14 +647,7 @@ class BasinHydrologyWidget(QWidget):
         layout.setColumnStretch(2, 1)
         self._soil_groups_side_by_side = True
 
-        heading = QLabel(
-            'Grupos hidrológicos '
-            '<a href="https://daac.ornl.gov/cgi-bin/dsviewer.pl?ds_id=1566HSGs">(HYSOGs)</a>',
-            self.p0_group)
-        heading.setTextFormat(Qt.RichText)
-        heading.setTextInteractionFlags(Qt.LinksAccessibleByMouse | Qt.LinksAccessibleByKeyboard)
-        heading.setOpenExternalLinks(True)
-        heading.setToolTip('Ficha oficial de HYSOGs250m en ORNL DAAC (en inglés).')
+        heading = QLabel('Grupos hidrológicos (HYSOGs)', self.p0_group)
         heading.setWordWrap(True)
         font = heading.font()
         font.setBold(True)

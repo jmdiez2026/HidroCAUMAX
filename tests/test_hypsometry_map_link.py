@@ -1,0 +1,214 @@
+"""Exercise chart and map clicks in both Qt basin-analysis dialogs."""
+from dataclasses import replace
+from pathlib import Path
+import re
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+from osgeo import gdal
+from qgis.PyQt.QtCore import QPoint, Qt
+from qgis.PyQt.QtTest import QTest
+from qgis.core import QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsPointXY, QgsRectangle
+from qgis.gui import QgsMapToolEmitPoint, QgsMapToolPan
+
+import test_drainage_dialog as fixture
+from caumax_consulta.basin_dialog import BasinDialog
+from caumax_consulta.hypsometry import curve_plot_point
+from caumax_consulta.terrain import analyze_basin
+
+
+class HypsometryMapLinkTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        fixture.DrainageDialogTests.setUpClass()
+
+    def setUp(self):
+        private_storage = tempfile.TemporaryDirectory(prefix='hidrocaumax_hipsometria_')
+        self.addCleanup(private_storage.cleanup)
+        root = Path(private_storage.name)
+        self.enterContext(patch('caumax_consulta.storage_layout.results_root', return_value=root))
+        self.enterContext(patch('caumax_consulta.boundary_layers.storage_directory',
+                                return_value=root / 'boundaries'))
+        self.fixture = fixture.DrainageDialogTests()
+        with patch.object(fixture.DrainageDialogTests, 'make_dialog', return_value=None):
+            self.fixture.setUp()
+        self.addCleanup(self.fixture.doCleanups)
+        self.addCleanup(self.fixture.tearDown)
+        self.canvas = self.fixture.canvas
+        self.canvas.resize(460, 440)
+        chart_crs = QgsCoordinateReferenceSystem('EPSG:3857')
+        self.canvas.setDestinationCrs(chart_crs)
+        self.to_map = QgsCoordinateTransform(self.fixture.crs, chart_crs, self.fixture.project)
+        self.canvas.setExtent(self.to_map.transformBoundingBox(
+            QgsRectangle(499970, 4699850, 500150, 4700030)))
+        self.pan = QgsMapToolPan(self.canvas)
+        self.canvas.setMapTool(self.pan)
+        self.canvas.show()
+
+        elevation = 100 + np.arange(25, dtype=np.float32).reshape(5, 5)
+        elevation[1, 1] = -9999  # A cell in the delineation with missing elevation.
+        self.dem = self.fixture.raster('hypsometric-dem.tif', elevation, gdal.GDT_Float32, -9999)
+        self.sources = {path: path.read_bytes() for path in (self.dem, self.fixture.directions)}
+        self.analysis = analyze_basin(self.fixture.directions, self.dem,
+                                      self.fixture.query.x, self.fixture.query.y)
+
+    def open_dialog(self, source_kind, title):
+        query = replace(self.fixture.query, dem_path=str(self.dem), source_kind=source_kind)
+        with patch.object(BasinDialog, '_start'), patch.object(BasinDialog, '_setup_resolutions'):
+            dialog = BasinDialog(query, self.fixture.iface)
+        self.fixture.dialogs.append(dialog)
+        dialog.setAttribute(Qt.WA_DontShowOnScreen, True)
+        dialog.analysis = self.analysis
+        dialog._active_resolution_key = '25'
+        dialog._display_analysis()
+        dialog.show()
+        self.fixture.app.processEvents()
+        self.assertIn(title, dialog.windowTitle())
+        self.assertTrue(dialog.hypsometry_widget.isVisible())
+        return dialog.hypsometry_widget
+
+    def map_click(self, x, y):
+        point = self.to_map.transform(QgsPointXY(x, y))
+        pixel = self.canvas.getCoordinateTransform().transform(point.x(), point.y())
+        QTest.mouseClick(self.canvas.viewport(), Qt.LeftButton,
+                         pos=QPoint(round(pixel.x()), round(pixel.y())))
+        return point
+
+    def chart_position(self, widget, index):
+        plot = widget.canvas
+        point = curve_plot_point(widget.plot_data(), plot.plot_bounds(), index,
+                                 compact=plot.compact, font_family=plot.font().family())
+        return point.toPoint()
+
+    def wait_for(self, widget, condition):
+        for _ in range(160):
+            if condition():
+                return
+            QTest.qWait(25)
+        self.fail('La actualización de la selección hipsométrica no terminó. '
+                  + widget.selection_label.text())
+
+    def assert_callout(self, widget, elevation, fraction):
+        label = widget._map_selection.label
+        self.assertIsNotNone(label)
+        self.assertTrue(label.isVisible())
+        text = label.text()
+        self.assertIn('Altitud', text)
+        self.assertIn('Área', text)
+        for expected, unit, decimals in (
+                (elevation, 'm', 2),
+                (self.analysis.area_m2 / 1e6 * fraction, 'km²', 3),
+                (fraction * 100, '%', 2)):
+            digits = rf'(-?\d+(?:[,.]\d+)?)\s*{unit}(?!\w)'
+            match = re.search(digits, text)
+            self.assertIsNotNone(match, (unit, text))
+            tolerance = .5 * 10 ** -decimals + 1e-10
+            self.assertAlmostEqual(float(match.group(1).replace(',', '.')), expected, delta=tolerance)
+        self.assertIs(self.canvas.mapTool(), self.pan)
+        self.assertIs(widget._map_selection.marker.scene(), self.canvas.scene())
+
+    def check_chart_and_map(self, source_kind, title):
+        widget = self.open_dialog(source_kind, title)
+        self.assertEqual(self.analysis.diagnostics['dem_missing_cells'], 1)
+        curve = self.analysis.diagnostics['hypsometric_curve']
+
+        # A reprojected map click reads the original cell rather than a nearby
+        # percentile sample or the value of the visible hillshade.
+        point = self.map_click(500087.5, 4699937.5)
+        self.wait_for(widget, lambda: widget._selection_layer is not None)
+        selected = widget.selection_state()['selected_index']
+        self.assertIsNotNone(selected)
+        self.assertAlmostEqual(curve['elevation_m'][selected], 113.0, delta=.06)
+        fraction = float(np.interp(113.0, curve['elevation_m'][::-1], curve['fraction'][::-1]))
+        self.assert_callout(widget, 113.0, fraction)
+        marker = widget._map_selection.marker
+        self.assertLessEqual(marker.center().distance(point), 2 * self.canvas.mapUnitsPerPixel())
+
+        # Both a NoData cell inside the basin and one outside it are ignored.
+        for x, y in ((500037.5, 4699962.5), (500012.5, 4699987.5)):
+            self.map_click(x, y)
+            self.assertEqual(widget.selection_state()['selected_index'], selected)
+            self.assertIs(widget._map_selection.marker, marker)
+
+        # A click on the main course still operates both graphs. The new
+        # hipsometry callout must not cover the existing profile callout.
+        dialog = self.fixture.dialogs[-1]
+        profile = dialog.course_terrain_widget
+        self.map_click(500037.5, 4699912.5)
+        self.wait_for(widget, lambda: widget._selection_layer is not None and
+                      widget._map_selection.marker is not marker)
+        self.assertIsNotNone(profile.selected)
+        self.assertEqual(profile.heights[profile.selected], 116.0)
+        self.assertEqual(widget.selected_elevation_m(), 116.0)
+        profile_box = profile._marker.childItems()[0]
+        self.assertFalse(profile_box.sceneBoundingRect().intersects(
+            widget._map_selection.background.sceneBoundingRect()))
+        selected = widget.selection_state()['selected_index']
+        marker = widget._map_selection.marker
+
+        # A CAUMAX/custom tool continues receiving its own clicks.
+        native_clicks = []
+        custom_tool = QgsMapToolEmitPoint(self.canvas)
+        custom_tool.canvasClicked.connect(lambda point, button: native_clicks.append(point))
+        self.canvas.setMapTool(custom_tool)
+        self.map_click(500087.5, 4699912.5)
+        self.assertEqual(len(native_clicks), 1)
+        self.assertEqual(widget.selection_state()['selected_index'], selected)
+        self.assertIs(self.canvas.mapTool(), custom_tool)
+        self.canvas.setMapTool(self.pan)
+
+        # Clicking the curve changes the native raster selection and puts the
+        # callout at a real cell inside the active basin without changing tools.
+        target = self.chart_position(widget, 44)
+        QTest.mouseClick(widget.canvas, Qt.LeftButton, pos=target)
+        self.wait_for(widget, lambda: widget._selection_layer is not None and
+                      widget._map_selection.marker is not None and widget._map_selection.marker is not marker)
+        updated = widget.selection_state()['selected_index']
+        self.assertNotEqual(updated, selected)
+        self.assertLessEqual(abs(updated - 44), 2)
+        selected_elevation = curve['elevation_m'][updated]
+        self.assert_callout(widget, selected_elevation, curve['fraction'][updated])
+        column = 1 if selected_elevation <= 116.5 else 2
+        expected_anchor = self.to_map.transform(QgsPointXY(500000 + (column + .5) * 25, 4699912.5))
+        self.assertLess(widget._map_selection.marker.center().distance(expected_anchor), 1e-6)
+        map_callout = widget._map_selection.label.text()
+        widget.set_dimensionless(True)
+        self.assertEqual(widget._map_selection.label.text(), map_callout)
+        self.assertEqual(widget._selection_layer.renderer().classes()[0].color.name(), '#fafe02')
+
+        previous_extent = self.canvas.extent()
+        self.canvas.setExtent(self.to_map.transformBoundingBox(
+            QgsRectangle(499970, 4700010, 499985, 4700025)))
+        self.fixture.app.processEvents()
+        box = widget._map_selection.background.sceneBoundingRect()
+        self.assertTrue(self.canvas.viewport().rect().contains(
+            self.canvas.mapFromScene(box.topLeft())))
+        self.assertTrue(self.canvas.viewport().rect().contains(
+            self.canvas.mapFromScene(box.bottomRight())))
+        self.canvas.setExtent(previous_extent)
+
+        target = self.chart_position(widget, updated)
+        QTest.mouseDClick(widget.canvas, Qt.LeftButton, pos=target)
+        self.assertIsNone(widget.selection_state()['selected_index'])
+        self.assertIsNone(widget._map_selection.marker)
+        self.assertIsNone(widget._selection_layer)
+
+        # A session clear must retire the canvas observer and any graphics.
+        self.map_click(500087.5, 4699937.5)
+        self.wait_for(widget, lambda: widget._map_selection.marker is not None)
+        self.assertTrue(dialog.clear_delineation_button.isEnabled())
+        dialog.clear_delineation_button.click()
+        self.assertIsNone(widget._map_selection.marker)
+        self.assertIsNone(widget._selection_layer)
+        self.map_click(500087.5, 4699937.5)
+        self.assertIsNone(widget.selection_state()['selected_index'])
+        self.assertIs(self.canvas.mapTool(), self.pan)
+        self.assertEqual({path: path.read_bytes() for path in self.sources}, self.sources)
+
+    def test_ic52_map_and_chart(self):
+        self.check_chart_and_map('rational', 'IC-5.2')
+
+    def test_snzi_map_and_chart(self):
+        self.check_chart_and_map('caumax_raster', 'SNZI')

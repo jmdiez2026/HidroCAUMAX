@@ -1,11 +1,13 @@
 """Real Qt/QGIS checks for the requested dialog layout and result placement."""
+from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 from html import unescape
 import unittest
 from unittest.mock import patch
 
 from qgis.PyQt.QtCore import QPoint, QRect, Qt
-from qgis.PyQt.QtGui import QFontMetrics
+from qgis.PyQt.QtGui import QFont, QFontDatabase, QFontMetrics
 from qgis.PyQt.QtWidgets import QLabel, QMainWindow, QPushButton
 from qgis.PyQt.QtTest import QTest
 from qgis.core import QgsApplication, QgsProject, QgsVectorLayer
@@ -30,7 +32,7 @@ class DialogLayoutTests(unittest.TestCase):
         self.dialog.show()
         self.fixture.app.processEvents()
 
-    def test_diagnostic_notes_stay_out_of_layout_and_export_buttons_stack_beside_summary(self):
+    def test_diagnostic_notes_stay_out_of_layout_and_exports_start_beside_contour(self):
         dialog = self.dialog
         body = dialog.body_scroll.widget().layout()
         # Diagnostics remain available to reports and saved results; the user
@@ -40,42 +42,67 @@ class DialogLayoutTests(unittest.TestCase):
         self.assertTrue(dialog.status.text())
         self.assertLess(body.indexOf(dialog.morphology_group), body.indexOf(dialog.hypsometry_widget))
         self.assertTrue(dialog.status.isReadOnly())
+        self.fixture.query = replace(self.fixture.query, source_kind='rational')
+        rational = self.fixture.make_dialog()
+        # Windows offscreen Qt may expose no fonts and otherwise measures
+        # placeholder boxes instead of the actual button labels.
+        arial = Path('C:/Windows/Fonts/arial.ttf')
+        if not QFontDatabase().families() and arial.is_file():
+            QFontDatabase.addApplicationFont(str(arial))
+            for current in (self.dialog, rational):
+                current.setFont(QFont('Arial', 9))
+        rational.show()
+        for dialog in (self.dialog, rational):
+            closure, button = dialog.export_closure_button, dialog.export_button
+            summary = dialog.smoothing_status
+            self.assertEqual(closure.text(), 'Guardar Cierre')
+            self.assertEqual(button.text(), 'Guardar Divisoria')
+            self.assertNotIn('Cambiar el grado recalcula', summary.text())
+            self.assertIn('Original: rojo y malla de celdas', summary.text())
+            for width in (420, 520, 650, 900):
+                with self.subTest(rational=dialog is rational, width=width):
+                    self._assert_smoothing_export_layout(dialog, width)
+
+    def _assert_smoothing_export_layout(self, dialog, width):
         closure, button = dialog.export_closure_button, dialog.export_button
         summary = dialog.smoothing_status
-        self.assertEqual(closure.text(), 'Guardar Cierre')
-        self.assertEqual(button.text(), 'Guardar Divisoria')
-        self.assertNotIn('Cambiar el grado recalcula', summary.text())
-        self.assertIn('Original: rojo y malla de celdas', summary.text())
-        for width in (520,650,900):
-            with self.subTest(width=width):
-                dialog.resize(width,1000)
-                QTest.qWait(100)
-                dialog._fit_rows()
-                self.fixture.app.processEvents()
-                self.assertEqual(closure.y(), summary.y())
-                self.assertEqual(closure.x(), button.x())
-                self.assertEqual(closure.width(), button.width())
-                self.assertGreater(closure.x(), summary.geometry().right())
-                self.assertGreater(button.y(), closure.geometry().bottom())
-                for current in (closure, button):
-                    self.assertGreaterEqual(current.width(),
-                                            current.minimumSizeHint().width())
-                    self.assertLessEqual(
-                        current.mapTo(dialog.body_scroll.viewport(),QPoint()).x()+
-                        current.width(),dialog.body_scroll.viewport().width())
-                    # Both controls are exactly 105% of the compact
-                    # native height at their actual fitted QGIS font.
-                    baseline=QPushButton(current.text(),current.parentWidget())
-                    baseline.setFont(current.font())
-                    baseline.setStyleSheet(current.styleSheet())
-                    baseline.setIcon(current.icon())
-                    baseline.setIconSize(current.iconSize())
-                    baseline.ensurePolished()
-                    expected=max(current.fontMetrics().height()+4,
-                                 round(baseline.sizeHint().height()*1.05))
-                    self.assertEqual(current.height(),expected)
-                    baseline.setParent(None)
-                    baseline.deleteLater()
+        dialog.resize(width, 1000)
+        QTest.qWait(100)
+        dialog._fit_rows()
+        self.fixture.app.processEvents()
+        self.assertLessEqual(abs(closure.geometry().center().y()
+                                 - dialog.original_check.geometry().center().y()), 2)
+        self.assertLess(closure.y(), summary.y())
+        self.assertEqual(closure.x(), button.x())
+        self.assertEqual(closure.width(), button.width())
+        self.assertGreater(closure.x(), summary.geometry().right())
+        self.assertEqual(button.y() - closure.geometry().bottom() - 1, 2)
+        for control in dialog._smoothing_controls:
+            self.assertLess(control.geometry().right(), closure.x())
+        group = closure.parentWidget()
+        scroll = dialog.body_scroll
+        # The SNZI resolution selector can already require horizontal scrolling.
+        # The smoothing section must fit on its own even at that viewport width.
+        self.assertLessEqual(group.minimumSizeHint().width(), scroll.viewport().width())
+        expected_width = (scroll.viewport().width() if dialog._responsive_rational
+                          else scroll.widget().width())
+        for current in (closure, button):
+            self.assertGreaterEqual(current.width(), current.minimumSizeHint().width())
+            self.assertLessEqual(
+                current.mapTo(scroll.widget(), QPoint()).x() + current.width(),
+                expected_width)
+            # Both controls retain 105% of their compact native button height.
+            baseline = QPushButton(current.text(), current.parentWidget())
+            baseline.setFont(current.font())
+            baseline.setStyleSheet(current.styleSheet())
+            baseline.setIcon(current.icon())
+            baseline.setIconSize(current.iconSize())
+            baseline.ensurePolished()
+            expected = max(current.fontMetrics().height() + 4,
+                           round(baseline.sizeHint().height() * 1.05))
+            self.assertEqual(current.height(), expected)
+            baseline.setParent(None)
+            baseline.deleteLater()
 
     def test_report_buttons_are_compact_left_aligned_with_close_at_right_in_one_row(self):
         dialog=self.dialog

@@ -113,9 +113,8 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         self.assertEqual(widget.soil_groups_export_button.text(), 'Exportar HYSOGs')
         heading, = [label for label in widget.p0_group.findChildren(QLabel)
                     if label.text().startswith('Grupos hidrológicos')]
-        self.assertTrue(heading.openExternalLinks())
-        self.assertEqual(heading.text(), 'Grupos hidrológicos '
-                         '<a href="https://daac.ornl.gov/cgi-bin/dsviewer.pl?ds_id=1566HSGs">(HYSOGs)</a>')
+        self.assertFalse(heading.openExternalLinks())
+        self.assertEqual(heading.text(), 'Grupos hidrológicos (HYSOGs)')
         self.assertFalse(hasattr(widget, 'soil_group'))
         self.assertFalse(hasattr(widget, 'soil_texture_clip_button'))
         self.assertFalse(widget.soil_groups_clip_button.isEnabled())

@@ -1,3 +1,10 @@
+# HidroCAUMAX 1.0.73 (04/12/2026)
+
+- Vincula la selección de cotas en la curva hipsométrica y el mapa de QGIS. El mapa muestra altitud, área por encima de la cota en km² y su porcentaje de la cuenca.
+- Compacta el control **Intervalo**, reduce el ancho del deslizador de transparencia y añade **Etiquetas** para las curvas de nivel principales.
+- Muestra el encabezado **Grupos hidrológicos (HYSOGs)** como texto en IC-5.2 y SNZI.
+- Coloca **Guardar Cierre** y **Guardar Divisoria** arriba a la derecha para compactar el panel de suavizado.
+
 # HidroCAUMAX 1.0.72 (04/12/2026)
 
 - Muestra Relieve MDT y Altitud MDT de la resolución mejorada activa en IC-5.2 y SNZI. Oculta los demás grupos de relieve y los conserva en el proyecto.

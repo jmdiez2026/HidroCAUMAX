@@ -1,16 +1,45 @@
 """Hypsometric plots shared by the QGIS dialog and the PDF (Qt only)."""
+from bisect import bisect_left
 import math
 from pathlib import Path
 
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import (QBuffer, QIODevice, QLocale, QPointF, QRectF,
+from qgis.PyQt.QtCore import (QBuffer, QIODevice, QLocale, QPointF, QRectF, QSize,
                             QSignalBlocker, Qt, QTimer, pyqtSignal)
 from qgis.PyQt.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPainterPath, QPen
 from qgis.PyQt.QtWidgets import (QCheckBox, QDoubleSpinBox, QHBoxLayout, QLabel, QSizePolicy,
-                               QSlider, QVBoxLayout, QWidget)
+                               QSlider, QStyle, QStyleOptionSpinBox, QVBoxLayout, QWidget)
 
 from .chart_export import ChartExport
 from .chart_workbook import Chart, Series
+
+
+def _set_contour_labeling(layer, interval, features, enabled):
+    from qgis.core import (QgsPalLayerSettings, QgsTextBufferSettings, QgsTextFormat,
+                           QgsVectorLayerSimpleLabeling)
+
+    levels = sorted({round(elevation / interval) for elevation, _ in features})
+    level = f'round("cota_m" / {interval:g})'
+    condition = f'{level} % 5 = 0'
+    if not any(index % 5 == 0 for index in levels):
+        # A low-relief basin can contain curves without reaching a major level.
+        condition = f'{level} = {levels[len(levels) // 2]}'
+    settings = QgsPalLayerSettings()
+    settings.placement = QgsPalLayerSettings.Curved
+    settings.isExpression = True
+    settings.fieldName = (f"CASE WHEN {condition} THEN "
+                          "format_number(\"cota_m\", 1, 'es_ES', true, true) || ' m' END")
+    label_format = QgsTextFormat()
+    label_format.setSize(8)
+    label_format.setColor(QColor('#503420'))
+    halo = QgsTextBufferSettings()
+    halo.setEnabled(True)
+    halo.setSize(.65)
+    halo.setColor(QColor('white'))
+    label_format.setBuffer(halo)
+    settings.setFormat(label_format)
+    layer.setLabeling(QgsVectorLayerSimpleLabeling(settings))
+    layer.setLabelsEnabled(enabled)
 
 
 def _hypsometry_group(root):
@@ -175,12 +204,16 @@ def curve_plot_point(data, bounds, index, *, compact=False, font_family=None):
 
 
 def _curve_position(data, chart, index):
+    return _curve_xy(data, chart, data['x'][index], data['y'][index])
+
+
+def _curve_xy(data, chart, x, y):
     xmin, xmax = data['x_display_limits']
     ymin, ymax = data['y_display_limits']
     return QPointF(chart.left() +
-                   (data['x'][index] * data['x_scale'] - xmin) / (xmax - xmin) * chart.width(),
+                   (x * data['x_scale'] - xmin) / (xmax - xmin) * chart.width(),
                    chart.bottom() -
-                   (data['y'][index] - ymin) / (ymax - ymin) * chart.height())
+                   (y - ymin) / (ymax - ymin) * chart.height())
 
 
 def paint_hypsometric_curve(painter, bounds, data, font_family=None, *, compact=False, index_rect=None):
@@ -294,6 +327,23 @@ def render_hypsometric_png(analysis, dimensionless=False, width=1280, height=600
     return bytes(stream.data())
 
 
+class _ContourInterval(QDoubleSpinBox):
+    def textFromValue(self, value):
+        return self.locale().toString(value, 'f', 0 if float(value).is_integer() else 1)
+
+    def sizeHint(self):
+        metrics = self.fontMetrics()
+        text_width = metrics.horizontalAdvance(self.text() + ' ')
+        option = QStyleOptionSpinBox()
+        self.initStyleOption(option)
+        width = self.style().sizeFromContents(QStyle.CT_SpinBox, option,
+                                             QSize(text_width, metrics.height()), self).width()
+        return QSize(width, super().sizeHint().height())
+
+    def minimumSizeHint(self):
+        return self.sizeHint()
+
+
 class _CurveCanvas(QWidget):
     def __init__(self, owner):
         super().__init__(owner)
@@ -318,11 +368,19 @@ class _CurveCanvas(QWidget):
         index_rect = QRectF(5, position.y(), max(0, position.x() - 10), first_control.height())
         painter.fillRect(self.rect(), QColor('white'))
         paint_hypsometric_curve(painter, bounds, data, compact=self.compact, index_rect=index_rect)
-        i = self.owner._selected_index
-        if data['available'] and i is not None and 0 <= i < len(data['x']):
+        selection = self.owner._selected_elevation_fraction()
+        if data['available'] and selection is not None:
             family = painter.font().family()
             chart = curve_chart_rect(bounds, compact=self.compact, data=data, font_family=family)
-            point = _curve_position(data, chart, i)
+            z, fraction = selection
+            altitude = max(data['zmin_m'], min(z, data['zmax_m']))
+            if data['dimensionless']:
+                area = fraction
+                y = (altitude - data['zmin_m']) / (data['zmax_m'] - data['zmin_m'])
+            else:
+                area = fraction * data['area_km2']
+                y = altitude
+            point = _curve_xy(data, chart, area, y)
             painter.setRenderHint(QPainter.Antialiasing, True)
             painter.setPen(QPen(QColor('#DC6F13'), 1.5, Qt.DashLine))
             painter.drawLine(QPointF(point.x(), chart.top()),
@@ -330,8 +388,6 @@ class _CurveCanvas(QWidget):
             painter.setPen(QPen(QColor('#C15E12'), 2))
             painter.setBrush(QColor('#FDA23A'))
             painter.drawEllipse(point, 5, 5)
-            z = self.owner.analysis.diagnostics['hypsometric_curve']['elevation_m'][i]
-            area = data['x'][i]
             label = (f'Altitud: {z:.2f} m · Área: {area:.3f}'.replace('.', ',')
                      + (' (a/A)' if data['dimensionless'] else ' km²'))
             metrics = painter.fontMetrics()
@@ -392,14 +448,17 @@ class _CurveCanvas(QWidget):
         font = QFont(self.font())
         font.setPixelSize(pixels)
         owner = self.owner
-        for control in (check, button, owner.contours_check, owner.interval_label, owner.contour_interval):
+        for control in (check, button, owner.contours_check, owner.contour_labels_check,
+                        owner.interval_label, owner.contour_interval):
             control.setFont(font)
         slider = self.owner.opacity_slider
-        compact_slider = min(94, max(36, self.width() // 6))
-        slider.setFixedWidth(compact_slider if self.compact else 94)
+        previous_width = min(94, max(36, self.width() // 6)) if self.compact else 94
+        slider.setFixedWidth(round(.8 * previous_width))
         slider.setFixedHeight(max(16, min(22, check.sizeHint().height())))
+        index_width = QFontMetrics(font).horizontalAdvance('HI = 0,00')
         required_width = (sum(widget.sizeHint().width() for widget in (
-            owner.contours_check, owner.interval_group, slider, check, button)) + 100)
+            owner.contours_check, owner.interval_group, owner.contour_labels_check, check, button))
+                          + slider.width() + index_width + 40)
         owner.wrap_controls(self.width() < required_width)
 
 
@@ -419,6 +478,9 @@ class HypsometricWidget(QWidget):
         self._selection_task = None
         self._selection_layer = None
         self._selection_path = None
+        self._selected_elevation_and_fraction = None
+        from .hypsometry_map import HypsometryMapSelection
+        self._map_selection = HypsometryMapSelection(self, self._select_from_map)
         self._contour_task = None
         self._contour_layer_id = None
         self._contour_timer = QTimer(self)
@@ -437,28 +499,34 @@ class HypsometricWidget(QWidget):
         interval_layout.setContentsMargins(0, 0, 0, 0)
         interval_layout.setSpacing(3)
         self.interval_label = QLabel('Intervalo', self.interval_group)
-        self.contour_interval = QDoubleSpinBox(self.interval_group)
+        self.contour_interval = _ContourInterval(self.interval_group)
         self.contour_interval.setAccessibleName('Intervalo de curvas de nivel')
         self.contour_interval.setToolTip('Equidistancia vertical entre las curvas, en metros.')
-        self.contour_interval.setLocale(QLocale(QLocale.Spanish, QLocale.Spain))
+        locale = QLocale(QLocale.Spanish, QLocale.Spain)
+        locale.setNumberOptions(QLocale.OmitGroupSeparator)
+        self.contour_interval.setLocale(locale)
         self.contour_interval.setDecimals(1)
         self.contour_interval.setRange(.1, 2000)
         self.contour_interval.setValue(10)
         self.contour_interval.setSuffix(' m')
         self.contour_interval.setKeyboardTracking(False)
-        self.contour_interval.setMinimumWidth(60)
         self.contour_interval.valueChanged.connect(self._change_contour_interval)
         self.interval_label.setBuddy(self.contour_interval)
         self.interval_group.setEnabled(False)
         interval_layout.addWidget(self.interval_label)
         interval_layout.addWidget(self.contour_interval)
+        self.contour_labels_check = QCheckBox('Etiquetas', self.canvas)
+        self.contour_labels_check.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.contour_labels_check.setToolTip('Rotular las curvas principales del MDT con su altitud en el mapa.')
+        self.contour_labels_check.setEnabled(False)
+        self.contour_labels_check.toggled.connect(self._toggle_contour_labels)
         self.dimensionless_check = QCheckBox('Adimensional', self.canvas)
         self.dimensionless_check.setChecked(False)
         self.dimensionless_check.setStyleSheet('QCheckBox { background-color: white; }')
         self.opacity_slider = QSlider(Qt.Horizontal, self.canvas)
         self.opacity_slider.setRange(0, 100)
         self.opacity_slider.setValue(30)
-        self.opacity_slider.setFixedWidth(94)
+        self.opacity_slider.setFixedWidth(75)
         self.opacity_slider.setToolTip('Transparencia de las celdas: 30 % · a la derecha, 100 % transparente')
         self.opacity_slider.setObjectName('HidroCAUMAXTransparenciaHipsometrica')
         self.opacity_slider.setAccessibleName('Transparencia de celdas hipsométricas')
@@ -476,6 +544,7 @@ class HypsometricWidget(QWidget):
         controls.addStretch()
         controls.addWidget(self.contours_check)
         controls.addWidget(self.interval_group)
+        controls.addWidget(self.contour_labels_check)
         controls.addWidget(self.opacity_slider)
         controls.addWidget(self.dimensionless_check)
         canvas_layout.addLayout(controls)
@@ -513,7 +582,8 @@ class HypsometricWidget(QWidget):
         self.controls_wrapped = wrapped
         target = self.upper_controls if wrapped else self.controls
         first_index = 0 if wrapped else 1
-        for index, control in enumerate((self.contours_check, self.interval_group), first_index):
+        for index, control in enumerate((self.contours_check, self.interval_group,
+                                         self.contour_labels_check), first_index):
             target.insertWidget(index, control)
 
     def fit_width(self, width):
@@ -539,11 +609,14 @@ class HypsometricWidget(QWidget):
     def bind_qgis_map(self, iface, dem_path):
         new_path = str(dem_path or '')
         if self._iface is not iface or self._dem_path != new_path:
-            self._cancel_selection()
-            self._set_elevation_selection(None)
+            self.clear_selection()
             self._iface, self._dem_path = iface, new_path
             self._update_contour_context()
-            self.canvas.update()
+        try:
+            canvas = iface.mapCanvas() if new_path else None
+        except (AttributeError, RuntimeError):
+            canvas = None
+        self._map_selection.bind(canvas)
 
     def _contour_range(self):
         values = getattr(self.analysis, 'values', {}) or {}
@@ -559,11 +632,22 @@ class HypsometricWidget(QWidget):
                          and getattr(self.analysis, 'geometry_wkb', None))
         self.contours_check.setEnabled(available)
         self.interval_group.setEnabled(available)
+        self.contour_labels_check.setEnabled(available)
         self._schedule_contours()
 
     def _change_contour_interval(self, value):
         self.contour_interval.setSingleStep(.1 if value < 1 else 1.)
+        self.contour_interval.updateGeometry()
+        self.canvas.fit_controls()
         self._schedule_contours()
+
+    def _toggle_contour_labels(self, enabled):
+        from qgis.core import QgsProject
+
+        layer = QgsProject.instance().mapLayer(self._contour_layer_id) if self._contour_layer_id else None
+        if layer is not None:
+            layer.setLabelsEnabled(enabled)
+            layer.triggerRepaint()
 
     def _schedule_contours(self):
         self.cancel_contours()
@@ -660,6 +744,7 @@ class HypsometricWidget(QWidget):
             return
         layer.updateExtents()
         layer.renderer().setSymbol(QgsLineSymbol.createSimple({'line_color': '#825A3C', 'line_width': '0.22'}))
+        _set_contour_labeling(layer, result.interval_m, result.features, self.contour_labels_check.isChecked())
         layer.setCustomProperty(HYPSOMETRIC_CONTOURS_OWNER, 'true')
         if not self._add_map_overlay(layer):
             self._contour_notice('QGIS no ha podido mostrar las curvas de nivel en el mapa.')
@@ -713,17 +798,27 @@ class HypsometricWidget(QWidget):
         }
 
     def selected_elevation_m(self):
+        selection = self._selected_elevation_fraction()
+        return selection[0] if selection is not None else None
+
+    def _selected_elevation_fraction(self):
         if self.analysis is None or self._selected_index is None:
             return None
+        if self._selected_elevation_and_fraction is not None:
+            return self._selected_elevation_and_fraction
         curve = self.analysis.diagnostics.get('hypsometric_curve') or {}
         elevations = curve.get('elevation_m', ())
-        if 0 <= self._selected_index < len(elevations):
-            return _finite(elevations[self._selected_index])
+        fractions = curve.get('fraction', ())
+        if 0 <= self._selected_index < min(len(elevations), len(fractions)):
+            elevation, fraction = (_finite(values[self._selected_index]) for values in (elevations, fractions))
+            if elevation is not None and fraction is not None:
+                return elevation, fraction
         return None
 
-    def _set_elevation_selection(self, index):
-        if index != self._selected_index:
+    def _set_elevation_selection(self, index, elevation_and_fraction=None):
+        if index != self._selected_index or elevation_and_fraction != self._selected_elevation_and_fraction:
             self._selected_index = index
+            self._selected_elevation_and_fraction = elevation_and_fraction
             self.elevation_selection_changed.emit()
 
     def restore_selection_state(self, selected_index=None, opacity=70):
@@ -748,22 +843,70 @@ class HypsometricWidget(QWidget):
         self.canvas.update()
 
     def _selection_summary(self):
-        i = self._selected_index
+        selection = self._selected_elevation_fraction()
         data = self.plot_data()
-        if (self.analysis is None or i is None or not data['available']
-                or not 0 <= i < len(data['x'])):
+        if selection is None or not data['available']:
             return ''
-        elevation = float(self.analysis.diagnostics['hypsometric_curve']['elevation_m'][i])
-        area = (f'{data["x"][i]:.3f} (a/A)' if data['dimensionless']
-                else f'{data["x"][i]:.3f} km²')
+        elevation, fraction = selection
+        area = (f'{fraction:.3f} (a/A)' if data['dimensionless']
+                else f'{fraction * data["area_km2"]:.3f} km²')
         return (f'Altitud: {elevation:.2f} m · Área acumulada: {area}'.replace('.', ',') + '.')
 
-    def select_quantile(self, index):
+    def _map_selection_details(self):
+        elevation, fraction = self._selected_elevation_fraction()
+        curve = self.analysis.diagnostics['hypsometric_curve']
+        area = fraction * float(curve['area_km2'])
+        total = _finite((getattr(self.analysis, 'values', {}) or {}).get('area_km2'))
+        if total is None or total <= 0:
+            total = float(curve['area_km2'])
+        percentage = area / total * 100
+        return (f'Altitud: {elevation:.2f} m\nÁrea sobre la cota: {area:.3f} km²\n'
+                f'{percentage:.2f} % de la cuenca').replace('.', ',')
+
+    def _select_from_map(self, pos):
+        if not self._dem_path or not self.plot_data()['available']:
+            return
+        from qgis.core import QgsCsException, QgsGeometry
+        from .hypsometric_selection import sample_dem_elevation
+
+        try:
+            crs_wkt = self.analysis.crs_wkt
+            point = self._map_selection.point_at(pos, crs_wkt)
+            basin = QgsGeometry()
+            basin.fromWkb(bytes(self.analysis.geometry_wkb))
+            if not basin.intersects(QgsGeometry.fromPointXY(point)):
+                return
+            elevation = sample_dem_elevation(self._dem_path, point.x(), point.y(), crs_wkt)
+        except (OSError, RuntimeError, TypeError, ValueError, QgsCsException):
+            return
+        if elevation is None:
+            return
+
+        curve = self.analysis.diagnostics['hypsometric_curve']
+        heights = [-float(value) for value in curve['elevation_m']]
+        fractions = curve['fraction']
+        left = bisect_left(heights, -elevation)
+        if left < len(heights) and heights[left] == -elevation:
+            # At the start of a plateau the area excludes cells at the same elevation.
+            index, fraction = left, fractions[left]
+        elif left == 0 or left == len(heights):
+            index = min(left, len(heights) - 1)
+            fraction = fractions[index]
+        else:
+            weight = (-elevation - heights[left - 1]) / (heights[left] - heights[left - 1])
+            fraction = fractions[left - 1] + weight * (fractions[left] - fractions[left - 1])
+            index = left - 1 if weight <= .5 else left
+        self.select_quantile(index, map_point=(point.x(), point.y()),
+                             elevation_and_fraction=(elevation, fraction))
+
+    def select_quantile(self, index, *, map_point=None, elevation_and_fraction=None):
         data = self.plot_data()
         if not data['available'] or not 0 <= index < len(data['x']):
             return
         self._cancel_selection()
-        self._set_elevation_selection(int(index))
+        self._set_elevation_selection(int(index), elevation_and_fraction)
+        if map_point is not None:
+            self._map_selection.set_point(map_point, self.analysis.crs_wkt, self._map_selection_details())
         summary = self._selection_summary()
         self.canvas.update()
         self.selection_label.show()
@@ -776,7 +919,8 @@ class HypsometricWidget(QWidget):
         task = AltitudeSelectionTask(
             self._selection_generation, self._dem_path,
             self.analysis.geometry_wkb, self.analysis.crs_wkt,
-            lower, upper, self._selection_finished)
+            lower, upper, self._selection_finished,
+            find_anchor=map_point is None and self._map_selection.canvas is not None)
         self._selection_task = task
         self.selection_label.setText(summary + ' Localizando todas las celdas bajo esta cota…')
         from qgis.core import QgsApplication
@@ -798,6 +942,9 @@ class HypsometricWidget(QWidget):
                 summary + ' No se han podido señalar las celdas: ' +
                 (task.error or 'Cálculo cancelado.'))
             return
+        anchor = task.result.get('anchor')
+        if anchor is not None:
+            self._map_selection.set_point(anchor, task.result['anchor_crs_wkt'], self._map_selection_details())
         if task.result.get('count', 0) <= 0:
             try:
                 Path(path).unlink(missing_ok=True)
@@ -864,6 +1011,7 @@ class HypsometricWidget(QWidget):
         if task is not None:
             task.cancel()
         self._remove_layer()
+        self._map_selection.clear()
 
     def _refresh(self, *unused):
         data = self.plot_data()
@@ -880,4 +1028,5 @@ class HypsometricWidget(QWidget):
 
     def dispose(self):
         self._cancel_selection()
+        self._map_selection.unbind()
         self.clear_contours()

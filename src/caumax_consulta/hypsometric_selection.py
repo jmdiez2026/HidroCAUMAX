@@ -47,8 +47,62 @@ def _reference(wkt):
     return srs
 
 
+def sample_dem_elevation(dem_path, x, y, point_crs_wkt):
+    """Read one physical elevation at the clicked position on the native grid."""
+    dem = gdal.Open(str(dem_path), gdal.GA_ReadOnly)
+    if dem is None or dem.RasterCount != 1:
+        return None
+    source = _reference(point_crs_wkt)
+    target = _reference(dem.GetProjectionRef())
+    if not source.IsSame(target):
+        x, y, _ = osr.CoordinateTransformation(source, target).TransformPoint(x, y)
+    inverse = gdal.InvGeoTransform(dem.GetGeoTransform())
+    if inverse is None or not all(math.isfinite(value) for value in (x, y)):
+        return None
+    col, row = (math.floor(value) for value in gdal.ApplyGeoTransform(inverse, x, y))
+    if not (0 <= col < dem.RasterXSize and 0 <= row < dem.RasterYSize):
+        return None
+    band = dem.GetRasterBand(1)
+    data = band.ReadAsArray(col, row, 1, 1)
+    if data is None or not math.isfinite(float(data[0, 0])) or data[0, 0] == band.GetNoDataValue():
+        return None
+    if not band.GetMaskFlags() & gdal.GMF_ALL_VALID:
+        mask = band.GetMaskBand().ReadAsArray(col, row, 1, 1)
+        if mask is None or not mask[0, 0]:
+            return None
+    scale, offset = band.GetScale(), band.GetOffset()
+    elevation = float(data[0, 0]) * (1. if scale is None else scale) + (0. if offset is None else offset)
+    return elevation if math.isfinite(elevation) else None
+
+
+def _representative_cell(values, valid, elevation, transform, cancelled):
+    """Find the nearest native elevation within the basin using bounded scratch space."""
+    width = values.shape[1]
+    rows_per_stripe = max(1, 262_144 // width)
+    best_distance = math.inf
+    best_cell = None
+    for row in range(0, values.shape[0], rows_per_stripe):
+        if cancelled():
+            raise InterruptedError('Selección hipsométrica cancelada.')
+        end = row + rows_per_stripe
+        distance = np.abs(values[row:end] - elevation)
+        distance[~valid[row:end]] = math.inf
+        local_index = int(np.argmin(distance))
+        local_distance = distance.flat[local_index]
+        if local_distance < best_distance:
+            best_distance = local_distance
+            offset, col = divmod(local_index, width)
+            best_cell = col, row + offset
+            if best_distance == 0:
+                break
+    if best_cell is None:
+        return None
+    col, row = best_cell
+    return tuple(gdal.ApplyGeoTransform(transform, col + .5, row + .5))
+
+
 def altitude_mask(dem_path, geometry_wkb, basin_crs_wkt, lower, upper,
-                  *, cancelled=lambda: False):
+                  *, cancelled=lambda: False, find_anchor=False):
     """Return a temporary GeoTIFF with exactly the eligible DEM cells.
 
     Pixel centres belong to the active geometry (including holes). The
@@ -122,7 +176,11 @@ def altitude_mask(dem_path, geometry_wkb, basin_crs_wkt, lower, upper,
     if not math.isfinite(scale) or not math.isfinite(offset):
         raise ValueError('La escala de alturas del MDT no es válida.')
     values = raw * scale + offset
-    selected = coverage & valid & np.isfinite(values)
+    valid &= coverage & np.isfinite(values)
+    anchor = None
+    if find_anchor and math.isfinite(upper):
+        anchor = _representative_cell(values, valid, upper, cropped, cancelled)
+    selected = valid
     selected &= values >= lower
     selected &= values <= upper
     if cancelled():
@@ -144,7 +202,8 @@ def altitude_mask(dem_path, geometry_wkb, basin_crs_wkt, lower, upper,
         output = None
         if cancelled():
             raise InterruptedError('Selección hipsométrica cancelada.')
-        return dict(path=path, count=count, window_cells=width*height)
+        return dict(path=path, count=count, window_cells=width*height,
+                    anchor=anchor, anchor_crs_wkt=dem.GetProjectionRef() if anchor is not None else None)
     except BaseException:
         Path(path).unlink(missing_ok=True)
         raise
@@ -154,11 +213,12 @@ def altitude_mask(dem_path, geometry_wkb, basin_crs_wkt, lower, upper,
 
 class AltitudeSelectionTask(QgsTask):
     def __init__(self, generation, dem_path, geometry_wkb, crs_wkt,
-                 lower, upper, callback):
+                 lower, upper, callback, *, find_anchor=False):
         super().__init__('HidroCAUMAX: localizar celdas de la cota elegida', QgsTask.CanCancel)
         self.generation, self.callback = generation, callback
         self.dem_path, self.geometry_wkb = str(dem_path), bytes(geometry_wkb)
         self.crs_wkt, self.lower, self.upper = str(crs_wkt), lower, upper
+        self.find_anchor = find_anchor
         self.result = None
         self.error = ''
 
@@ -166,7 +226,7 @@ class AltitudeSelectionTask(QgsTask):
         try:
             self.result = altitude_mask(self.dem_path, self.geometry_wkb,
                                         self.crs_wkt, self.lower, self.upper,
-                                        cancelled=self.isCanceled)
+                                        cancelled=self.isCanceled, find_anchor=self.find_anchor)
             return not self.isCanceled()
         except InterruptedError:
             return False

@@ -12,8 +12,8 @@ import test_drainage_dialog as drainage_fixture
 from osgeo import gdal
 from qgis.PyQt.QtCore import QPoint, QSize, Qt
 from qgis.PyQt.QtTest import QTest
-from qgis.core import (QgsGeometry, QgsMapRendererSequentialJob, QgsMapSettings,
-                       QgsRasterLayer, QgsVectorLayer, QgsWkbTypes)
+from qgis.core import (QgsExpression, QgsExpressionContext, QgsGeometry, QgsMapRendererSequentialJob,
+                       QgsMapSettings, QgsRasterLayer, QgsVectorLayer, QgsWkbTypes)
 
 from caumax_consulta.hypsometry import curve_plot_point
 from caumax_consulta.terrain import analyze_basin
@@ -62,20 +62,40 @@ class TerrainContourDialogTests(unittest.TestCase):
                 self.assertFalse(panel.contours_check.isChecked())
                 self.assertTrue(panel.contours_check.isEnabled())
                 self.assertEqual(panel.contour_interval.value(), 10)
+                self.assertFalse(panel.contour_labels_check.isChecked())
+                self.assertTrue(panel.contour_labels_check.isEnabled())
                 self.assertEqual(self.owned_layers(), [])
                 dialog.show()
                 for width in (680, 420):
                     with self.subTest(width=width):
+                        # The outer dialog may enforce its own minimum width.
+                        panel.setFixedWidth(width)
+                        spin = panel.contour_interval
+                        spin.setValue(10)
                         dialog.resize(width, 900)
                         QTest.qWait(100)
                         dialog._fit_rows()
+                        panel.fit_width(width)
                         QTest.qWait(150)
                         check = panel.contours_check
                         slider = panel.opacity_slider
                         left = check.mapTo(panel.canvas, QPoint())
                         right = slider.mapTo(panel.canvas, QPoint())
-                        self.assertTrue(check.isVisible())
-                        self.assertLessEqual(right.x() + slider.width(), panel.canvas.width())
+                        self.assertEqual(panel.canvas.width(), width)
+                        self.assertEqual(spin.text(), '10 m')
+                        metrics = spin.fontMetrics()
+                        available = spin.lineEdit().width()
+                        needed = metrics.horizontalAdvance(spin.text())
+                        self.assertLessEqual(needed, available)
+                        self.assertLessEqual(available - needed, metrics.horizontalAdvance('00 '))
+                        expected_slider = 56 if width == 420 and panel.canvas.compact else 75
+                        self.assertEqual(slider.width(), expected_slider)
+                        for control in (check, panel.contour_labels_check, spin, slider,
+                                        panel.dimensionless_check, panel.export.button):
+                            position = control.mapTo(panel.canvas, QPoint())
+                            self.assertTrue(control.isVisible())
+                            self.assertGreaterEqual(position.x(), 0)
+                            self.assertLessEqual(position.x() + control.width(), panel.canvas.width())
                         if panel.controls_wrapped:
                             self.assertLessEqual(left.x(), right.x())
                             self.assertLess(left.y() + check.height(), right.y())
@@ -83,6 +103,86 @@ class TerrainContourDialogTests(unittest.TestCase):
                             self.assertLessEqual(left.x() + check.width(), right.x())
                             self.assertLessEqual(abs(left.y() + check.height() / 2
                                                      - right.y() - slider.height() / 2), 3)
+                        spin.setValue(1999.9 if width == 680 else .1)
+                        QTest.qWait(150)
+                        self.assertEqual(spin.text(), '1999,9 m' if width == 680 else '0,1 m')
+                        self.assertLessEqual(spin.fontMetrics().horizontalAdvance(spin.text()),
+                                             spin.lineEdit().width())
+
+    def test_labels_only_follow_main_contours_without_rebuilding_on_toggle(self):
+        dem = self.fixture.folder / 'dem_desplazado.tif'
+        dataset = gdal.Translate(str(dem), str(self.fixture.dem))
+        self.assertIsNotNone(dataset)
+        band = dataset.GetRasterBand(1)
+        band.WriteArray(band.ReadAsArray() + 100)
+        band = dataset = None
+
+        def find_contours(panel):
+            return self.wait_for(lambda: self.project.mapLayer(panel._contour_layer_id or ''),
+                                 'QGIS no cargó las curvas de nivel para etiquetar')
+
+        def altitude_labels(layer):
+            settings = layer.labeling().settings()
+            self.assertTrue(settings.isExpression)
+            expression = QgsExpression(settings.fieldName)
+            self.assertFalse(expression.hasParserError(), expression.parserErrorString())
+            context = QgsExpressionContext()
+            context.setFields(layer.fields())
+            labels = set()
+            for feature in layer.getFeatures():
+                context.setFeature(feature)
+                value = expression.evaluate(context)
+                self.assertFalse(expression.hasEvalError(), expression.evalErrorString())
+                if isinstance(value, str) and value:
+                    labels.add(value)
+            return labels
+
+        for kind, dialog in self.dialogs.items():
+            panel = dialog.hypsometry_widget
+            with self.subTest(kind=kind):
+                labels = panel.contour_labels_check
+                try:
+                    labels.click()
+                    self.assertTrue(labels.isChecked())
+                    self.assertEqual(self.owned_layers(), [])
+                    panel.contours_check.click()
+                    fallback = find_contours(panel)
+                    self.assertTrue(fallback.labelsEnabled())
+                    self.assertEqual(altitude_labels(fallback), {'110 m'})
+
+                    panel.contour_interval.setValue(1)
+                    layer = find_contours(panel)
+                    layer_id = layer.id()
+                    self.assertTrue(layer.labelsEnabled())
+                    self.assertGreater(layer.featureCount(), 2)
+                    self.assertEqual(altitude_labels(layer), {'110 m', '115 m'})
+
+                    labels.click()
+                    self.assertFalse(layer.labelsEnabled())
+                    self.assertIs(self.project.mapLayer(layer_id), layer)
+                    labels.click()
+                    self.assertTrue(layer.labelsEnabled())
+                    QTest.qWait(panel._contour_timer.interval() + 20)
+                    self.assertIs(self.project.mapLayer(layer_id), layer)
+                    self.assertEqual([item.id() for item in self.owned_layers()], [layer_id])
+
+                    panel.contour_interval.setValue(.9)
+                    self.assertEqual(panel.contour_interval.text(), '0,9 m')
+                    regenerated = find_contours(panel)
+                    self.assertIsNone(self.project.mapLayer(layer_id))
+                    self.assertTrue(regenerated.labelsEnabled())
+                    self.assertEqual(altitude_labels(regenerated), {'108 m', '112,5 m', '117 m'})
+
+                    newer = analyze_basin(self.fixture.directions, dem, dialog.query.x, dialog.query.y)
+                    panel.set_analysis(newer)
+                    panel.bind_qgis_map(dialog.iface, dem)
+                    refreshed = find_contours(panel)
+                    self.assertTrue(refreshed.labelsEnabled())
+                    self.assertEqual(altitude_labels(refreshed), {'207 m', '211,5 m', '216 m'})
+                    panel.contours_check.click()
+                    self.assertEqual(self.owned_layers(), [])
+                finally:
+                    panel.clear_contours()
 
     def test_real_contours_interval_changes_and_cleanup_for_each_entry(self):
         reference = QgsVectorLayer('LineString?crs=EPSG:25830', 'Curvas de otro origen', 'memory')

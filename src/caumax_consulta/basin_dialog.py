@@ -342,9 +342,12 @@ class BasinDialog(QDialog):
         # Keep diagnostics for reports and saved results, without a visible notes box.
         self.status.hide()
         smoothing = QGroupBox('Suavizado divisoria', self)
-        smoothing_layout = QVBoxLayout(smoothing)
+        smoothing_layout = QHBoxLayout(smoothing)
         smoothing_layout.setContentsMargins(6, 4, 6, 5)
-        smoothing_layout.setSpacing(3)
+        smoothing_layout.setSpacing(4)
+        smoothing_details = QVBoxLayout()
+        smoothing_details.setSpacing(3)
+        smoothing_layout.addLayout(smoothing_details, 1)
         controls = QHBoxLayout()
         self.original_check = QCheckBox('Contorno', smoothing)
         self.original_check.setChecked(True)
@@ -397,14 +400,13 @@ class BasinDialog(QDialog):
         for control in self._smoothing_controls:
             controls.addWidget(control)
         controls.addStretch()
-        smoothing_layout.addLayout(controls)
-        if self._responsive_rational:
-            self._smoothing_rows = (controls, QHBoxLayout())
-            self._smoothing_row_sizes = (len(self._smoothing_controls),)
-            for row in self._smoothing_rows[1:]:
-                row.setSpacing(4)
-                row.addStretch()
-                smoothing_layout.addLayout(row)
+        smoothing_details.addLayout(controls)
+        overflow = QHBoxLayout()
+        overflow.setSpacing(controls.spacing())
+        overflow.addStretch()
+        smoothing_details.addLayout(overflow)
+        self._smoothing_rows = (controls, overflow)
+        self._smoothing_row_sizes = (len(self._smoothing_controls),)
         self.smoothing_status = QLabel(smoothing)
         self.smoothing_status.setTextFormat(Qt.PlainText)
         self.smoothing_status.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
@@ -414,16 +416,13 @@ class BasinDialog(QDialog):
         self.smoothing_status.setContentsMargins(5, 3, 5, 3)
         self.smoothing_status.setStyleSheet('QLabel { background-color: #FFFFFF; border: 1px solid #C8CDD2; }')
         self.smoothing_status.setText('Original: rojo y malla de celdas. Suavizada: contorno azul en el mapa de QGIS.')
-        summary_row = QHBoxLayout()
-        summary_row.setSpacing(4)
-        summary_row.addWidget(self.smoothing_status, 1, Qt.AlignTop)
+        smoothing_details.addWidget(self.smoothing_status, 0, Qt.AlignTop)
         export_column = QVBoxLayout()
         export_column.setSpacing(2)
         export_column.addWidget(self.export_closure_button)
         export_column.addWidget(self.export_button)
-        summary_row.addLayout(export_column)
-        summary_row.setAlignment(export_column, Qt.AlignTop)
-        smoothing_layout.addLayout(summary_row)
+        smoothing_layout.addLayout(export_column)
+        smoothing_layout.setAlignment(export_column, Qt.AlignTop)
         for control in (self.original_check, self.smooth_check, self.smoothing_degree):
             control.setEnabled(False)
         self.original_check.toggled.connect(self._queue_smoothing)
@@ -940,34 +939,39 @@ class BasinDialog(QDialog):
         self.original_check.setText('Contorno')
         self.original_check.setToolTip('Divisoria original · contorno de celdas')
         group = self.export_button.parentWidget()
-        if self._responsive_rational:
-            self._fit_rational_smoothing(group)
-        else:
-            margins = (self.body_scroll.widget().layout().contentsMargins(),
-                       group.contentsMargins(),group.layout().contentsMargins())
-            available = self.body_scroll.viewport().width()-sum(m.left()+m.right() for m in margins)
-            font = QFont(self.font())
-            points = font.pointSizeF() if font.pointSizeF() > 0 else 10.
-            minimum = min(points,8.)
-            while True:
-                font.setPointSizeF(points)
-                for control in (*self._smoothing_controls, self.export_closure_button, self.export_button):
-                    if control.font() != font:
-                        control.setFont(font)
-                needed = sum(control.sizeHint().width() for control in self._smoothing_controls)
-                needed += self._smoothing_controls_layout.spacing()*(len(self._smoothing_controls)-1)
-                if needed <= available:
-                    break
-                if points <= minimum:
-                    # Shrink only the slider to keep the control labels intact.
-                    remaining = max(40, self.contour_transparency.width() - max(0, needed - available))
-                    self.contour_transparency.setFixedWidth(remaining)
-                    break
-                points = max(minimum,points-.25)
+        controls = self._smoothing_controls
+        buttons = (self.export_closure_button, self.export_button)
+        group_width = self._usable_body_width(group)
+        slider_width = min(94, max(42, group_width // 6)) if self._responsive_rational else 94
+        font = QFont(self.body_scroll.widget().font() if self._responsive_rational else self.font())
+        points = font.pointSizeF() if font.pointSizeF() > 0 else 10.
+        minimum = min(points, 8.)
+        spacing = self._smoothing_controls_layout.spacing()
+        while True:
+            font.setPointSizeF(points)
+            for control in (*controls, *buttons):
+                if control.font() != font:
+                    control.setFont(font)
+            export_width = max(max(button.sizeHint().width(), button.minimumSizeHint().width())
+                               for button in buttons)
+            available = group_width - export_width - group.layout().spacing()
+            widths = [max(control.sizeHint().width(), control.minimumSizeHint().width())
+                      for control in controls]
+            widths[2] = slider_width
+            needed = sum(widths) + spacing * (len(controls) - 1)
+            if needed <= available or self._responsive_rational or points <= minimum:
+                break
+            points = max(minimum, points - .25)
+        sizes = (len(controls),) if needed <= available else (3, 3)
+        if len(sizes) == 2:
+            first_row_width = sum(widths[:3]) + spacing * 2
+            slider_width = max(40, slider_width - max(0, first_row_width - available))
+        self.contour_transparency.setFixedWidth(slider_width)
+        self._flow_smoothing_controls(sizes)
         # Keep the existing type size. Measure the unmodified compact QGIS
         # button at the final font, then increase its natural height by 5%.
         # Do not compound the increase when the dialog is resized again.
-        for button in (self.export_closure_button, self.export_button):
+        for button in buttons:
             native = QPushButton(button.text(), group)
             native.setFont(button.font())
             native.setStyleSheet(button.styleSheet())
@@ -982,22 +986,11 @@ class BasinDialog(QDialog):
             if button.minimumHeight() != requested or button.maximumHeight() != requested:
                 button.setFixedHeight(requested)
 
-    def _fit_rational_smoothing(self, group):
-        available = self._usable_body_width(group)
-        controls = self._smoothing_controls
-        font = self.body_scroll.widget().font()
-        self.contour_transparency.setFixedWidth(min(94, max(42, available // 6)))
-        for control in (*controls, self.export_closure_button, self.export_button):
-            if control.font() != font:
-                control.setFont(font)
-        widths = [max(control.sizeHint().width(), control.minimumSizeHint().width())
-                  for control in controls]
-        widths[2] = self.contour_transparency.minimumWidth()
-        spacing = self._smoothing_controls_layout.spacing()
-        sizes = (6,) if sum(widths) + spacing * 5 <= available else (3, 3)
+    def _flow_smoothing_controls(self, sizes):
         if sizes == self._smoothing_row_sizes:
             return
         self._smoothing_row_sizes = sizes
+        controls = self._smoothing_controls
         for row in self._smoothing_rows:
             for control in controls:
                 row.removeWidget(control)
@@ -1202,7 +1195,8 @@ class BasinDialog(QDialog):
             widget.setEnabled(not self._surface_pending)
         self.hypsometry_widget.set_analysis(self.analysis)
         self.hypsometry_widget.bind_qgis_map(
-            self.iface, getattr(self.query, 'dem_path', ''))
+            self.iface if not self._delineation_cleared else None,
+            getattr(self.query, 'dem_path', ''))
         try:
             canvas = self.iface.mapCanvas() if not self._delineation_cleared else None
         except (AttributeError, RuntimeError):
@@ -2921,6 +2915,7 @@ class BasinDialog(QDialog):
         self._delineation_cleared = True
         self._soil_basin_controller.clear()
         self._stop_flow_animation()
+        self.hypsometry_widget.bind_qgis_map(None, '')
         self.hypsometry_widget.clear_contours()
         self.course_terrain_widget.unbind_map()
         self._cancel_clip_edit()

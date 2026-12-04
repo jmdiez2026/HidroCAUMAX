@@ -67,7 +67,7 @@ jobs:
           for pattern in 'test_reference_outlet_snap.py' 'test_outlet_marker_drag.py' 'test_about_dialog.py' 'test_native_help_menu.py' 'test_update_checker.py' 'test_local_mdt2.py' 'test_regional_mdt2.py'; do
             timeout --signal=TERM --kill-after=5s 90s /usr/bin/python3 -m unittest discover -s tests -p "$pattern" -v || failure=1
           done
-          for pattern in 'test_contour_levels.py' 'test_terrain_contour_dialog.py'; do
+          for pattern in 'test_contour_levels.py' 'test_terrain_contour_dialog.py' 'test_hypsometry_map_link.py'; do
             timeout --signal=TERM --kill-after=5s 90s /usr/bin/python3 -m unittest discover -s tests -p "$pattern" -v || failure=1
           done
           exit "$failure"
