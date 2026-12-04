@@ -1,3 +1,7 @@
+# HidroCAUMAX 1.0.74 (04/12/2026)
+
+- Redistribuye los controles de suavizado en ventanas estrechas y mantiene arriba a la derecha **Guardar Cierre** y **Guardar Divisoria**.
+
 # HidroCAUMAX 1.0.73 (04/12/2026)
 
 - Vincula la selección de cotas en la curva hipsométrica y el mapa de QGIS. El mapa muestra altitud, área por encima de la cota en km² y su porcentaje de la cuenca.

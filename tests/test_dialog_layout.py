@@ -70,8 +70,8 @@ class DialogLayoutTests(unittest.TestCase):
         QTest.qWait(100)
         dialog._fit_rows()
         self.fixture.app.processEvents()
-        self.assertLessEqual(abs(closure.geometry().center().y()
-                                 - dialog.original_check.geometry().center().y()), 2)
+        self.assertIn(dialog.original_check.geometry().center().y(),
+                      range(closure.geometry().top(), closure.geometry().bottom() + 1))
         self.assertLess(closure.y(), summary.y())
         self.assertEqual(closure.x(), button.x())
         self.assertEqual(closure.width(), button.width())

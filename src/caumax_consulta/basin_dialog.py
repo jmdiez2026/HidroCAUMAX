@@ -348,6 +348,7 @@ class BasinDialog(QDialog):
         smoothing_details = QVBoxLayout()
         smoothing_details.setSpacing(3)
         smoothing_layout.addLayout(smoothing_details, 1)
+        smoothing_layout.setAlignment(smoothing_details, Qt.AlignTop)
         controls = QHBoxLayout()
         self.original_check = QCheckBox('Contorno', smoothing)
         self.original_check.setChecked(True)
@@ -401,11 +402,13 @@ class BasinDialog(QDialog):
             controls.addWidget(control)
         controls.addStretch()
         smoothing_details.addLayout(controls)
-        overflow = QHBoxLayout()
-        overflow.setSpacing(controls.spacing())
-        overflow.addStretch()
-        smoothing_details.addLayout(overflow)
-        self._smoothing_rows = (controls, overflow)
+        self._smoothing_rows = [controls]
+        for _ in self._smoothing_controls[1:]:
+            overflow = QHBoxLayout()
+            overflow.setSpacing(controls.spacing())
+            overflow.addStretch()
+            smoothing_details.addLayout(overflow)
+            self._smoothing_rows.append(overflow)
         self._smoothing_row_sizes = (len(self._smoothing_controls),)
         self.smoothing_status = QLabel(smoothing)
         self.smoothing_status.setTextFormat(Qt.PlainText)
@@ -962,12 +965,20 @@ class BasinDialog(QDialog):
             if needed <= available or self._responsive_rational or points <= minimum:
                 break
             points = max(minimum, points - .25)
-        sizes = (len(controls),) if needed <= available else (3, 3)
-        if len(sizes) == 2:
-            first_row_width = sum(widths[:3]) + spacing * 2
-            slider_width = max(40, slider_width - max(0, first_row_width - available))
+        if needed > available:
+            slider_width = min(slider_width, max(40, available - widths[1] - spacing))
+            widths[2] = slider_width
         self.contour_transparency.setFixedWidth(slider_width)
-        self._flow_smoothing_controls(sizes)
+        breaks = (1, 3, 4, len(controls))
+        sizes = []
+        start = 0
+        while start < len(controls):
+            stop = next((end for end in reversed(breaks) if end > start
+                         and sum(widths[start:end]) + spacing * (end - start - 1) <= available),
+                        start + 1)
+            sizes.append(stop - start)
+            start = stop
+        self._flow_smoothing_controls(tuple(sizes))
         # Keep the existing type size. Measure the unmodified compact QGIS
         # button at the final font, then increase its natural height by 5%.
         # Do not compound the increase when the dialog is resized again.
