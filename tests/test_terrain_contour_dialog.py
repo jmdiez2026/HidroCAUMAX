@@ -13,7 +13,8 @@ from osgeo import gdal
 from qgis.PyQt.QtCore import QPoint, QSize, Qt
 from qgis.PyQt.QtTest import QTest
 from qgis.core import (QgsExpression, QgsExpressionContext, QgsGeometry, QgsMapRendererSequentialJob,
-                       QgsMapSettings, QgsRasterLayer, QgsVectorLayer, QgsWkbTypes)
+                       QgsMapSettings, QgsRasterLayer, QgsRectangle, QgsVectorLayer, QgsWkbTypes)
+from qgis.gui import QgsLayerTreeMapCanvasBridge
 
 from caumax_consulta.hypsometry import curve_plot_point
 from caumax_consulta.terrain import analyze_basin
@@ -283,6 +284,62 @@ class TerrainContourDialogTests(unittest.TestCase):
         self.assertEqual([node.layerId() for node in group.findLayers()], [rational_id])
         rational.hypsometry_widget.contours_check.click()
         self.assertIsNone(root.findGroup(HYPSOMETRY_GROUP))
+
+    def test_disabling_contours_repaints_cached_canvas_in_both_dialogs(self):
+        x, y = 500000., 4700000.
+        dem = self.fixture.folder / 'contour_preview_dem5.tif'
+        directions = self.fixture.folder / 'contour_preview_d85.tif'
+        for source, target in ((self.fixture.dem, dem), (self.fixture.directions, directions)):
+            dataset = gdal.Translate(str(target), str(source), outputBounds=(x, y, x + 25, y - 25))
+            self.assertIsNotNone(dataset)
+            dataset = None
+
+        canvas = self.fixture.canvas
+        root = self.project.layerTreeRoot()
+        bridge = QgsLayerTreeMapCanvasBridge(root, canvas)
+        bridge.setAutoSetupOnFirstLayer(False)
+        canvas.setAttribute(Qt.WA_DontShowOnScreen)
+        canvas.setCanvasColor(Qt.white)
+        canvas.setCachingEnabled(True)
+        canvas.resize(400, 400)
+        canvas.show()
+
+        def frame():
+            QTest.qWait(120)
+            canvas.waitWhileRendering()
+            QTest.qWait(20)
+            return canvas.viewport().grab().toImage()
+
+        for kind, dialog in self.dialogs.items():
+            with self.subTest(kind=kind):
+                dialog.query = replace(dialog.query, x=x + 12.5, y=y - 12.5,
+                                       dem_path=str(dem), directions_path=str(directions))
+                dialog.analysis = analyze_basin(directions, dem, dialog.query.x, dialog.query.y)
+                dialog._active_resolution_key = '5'
+                dialog._drainage_state = None
+                dialog._display_analysis()
+                dialog.show()
+                panel = dialog.hypsometry_widget
+                panel.contour_interval.setValue(1)
+                canvas.setExtent(QgsRectangle(x, y - 25, x + 25, y))
+                canvas.refresh()
+                without_contours = frame()
+
+                panel.contours_check.click()
+                layer = self.wait_for(lambda: next(iter(self.owned_layers()), None),
+                                      'Las curvas no se crearon tras activar la casilla')
+                layer_id = layer.id()
+                self.wait_for(lambda: layer_id in {layer.id() for layer in canvas.layers()},
+                              'El lienzo no recibió las curvas activadas')
+                self.assertNotEqual(frame(), without_contours)
+
+                panel.contours_check.click()
+                self.wait_for(lambda: layer_id not in {layer.id() for layer in canvas.layers()},
+                              'El lienzo conserva la capa al desactivar la casilla')
+                self.assertIsNone(self.project.mapLayer(layer_id))
+                self.assertIsNone(root.findGroup(HYPSOMETRY_GROUP))
+                self.assertEqual(frame(), without_contours,
+                                 'El lienzo conserva los píxeles de las curvas retiradas')
 
     def test_map_overlays_are_visible_with_a_hidden_insertion_group_and_custom_order(self):
         # Reuse the same D8 codes and elevations on a finer native grid.

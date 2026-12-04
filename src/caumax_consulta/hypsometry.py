@@ -765,6 +765,10 @@ class HypsometricWidget(QWidget):
         if layer_id is not None:
             from qgis.core import QgsProject
             _remove_map_overlay(QgsProject.instance(), layer_id)
+            canvas = self._map_selection.canvas
+            if canvas is not None and not sip.isdeleted(canvas):
+                # The layer tree can be current while the canvas still shows the last rendering.
+                canvas.refresh()
         self._contour_notice('')
 
     def clear_contours(self):
@@ -1028,5 +1032,5 @@ class HypsometricWidget(QWidget):
 
     def dispose(self):
         self._cancel_selection()
-        self._map_selection.unbind()
         self.clear_contours()
+        self._map_selection.unbind()
