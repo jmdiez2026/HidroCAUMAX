@@ -558,6 +558,33 @@ class HypsometricWidget(QWidget):
         self._contour_notice('Calculando curvas de nivel…')
         QgsApplication.taskManager().addTask(task)
 
+    def _add_map_overlay(self, layer, *, below_layer_id=None):
+        from qgis.core import QgsProject
+
+        project = QgsProject.instance()
+        root = project.layerTreeRoot()
+        layer_id = layer.id()
+        if project.addMapLayer(layer, False) is None:
+            return False
+        try:
+            # The current QGIS insertion point can belong to a hidden group.
+            above = root.findLayer(below_layer_id) if below_layer_id else None
+            index = root.children().index(above) + 1 if above is not None and above.parent() is root else 0
+            node = root.insertLayer(index, layer)
+            if node is None:
+                project.removeMapLayer(layer_id)
+                return False
+            node.setExpanded(False)
+            if root.hasCustomLayerOrder():
+                order = [item for item in root.customLayerOrder() if item.id() != layer_id]
+                index = next((i + 1 for i, item in enumerate(order) if item.id() == below_layer_id), 0)
+                order.insert(index, layer)
+                root.setCustomLayerOrder(order)
+        except RuntimeError:
+            project.removeMapLayer(layer_id)
+            return False
+        return True
+
     def _contours_finished(self, task, success):
         if task is not self._contour_task:
             return
@@ -571,7 +598,7 @@ class HypsometricWidget(QWidget):
             return
         from qgis.PyQt.QtCore import QVariant
         from qgis.core import (QgsCoordinateReferenceSystem, QgsFeature, QgsField, QgsGeometry,
-                               QgsLineSymbol, QgsProject, QgsVectorLayer)
+                               QgsLineSymbol, QgsVectorLayer)
         from .delineation_cleanup import HYPSOMETRIC_CONTOURS_OWNER
 
         interval = f'{result.interval_m:g}'.replace('.', ',')
@@ -601,12 +628,10 @@ class HypsometricWidget(QWidget):
         layer.updateExtents()
         layer.renderer().setSymbol(QgsLineSymbol.createSimple({'line_color': '#825A3C', 'line_width': '0.22'}))
         layer.setCustomProperty(HYPSOMETRIC_CONTOURS_OWNER, 'true')
-        project = QgsProject.instance()
-        project.addMapLayer(layer)
+        if not self._add_map_overlay(layer):
+            self._contour_notice('QGIS no ha podido mostrar las curvas de nivel en el mapa.')
+            return
         self._contour_layer_id = layer.id()
-        node = project.layerTreeRoot().findLayer(self._contour_layer_id)
-        if node is not None:
-            node.setExpanded(False)
         self._contour_notice('')
 
     def _contour_notice(self, message):
@@ -748,7 +773,7 @@ class HypsometricWidget(QWidget):
             self.selection_label.setText(summary + ' No hay celdas bajo esta cota.')
             return
         try:
-            from qgis.core import QgsPalettedRasterRenderer, QgsProject, QgsRasterLayer
+            from qgis.core import QgsPalettedRasterRenderer, QgsRasterLayer
             qlayer = QgsRasterLayer(path, 'HidroCAUMAX · Celdas de la cota elegida', 'gdal')
             if not qlayer.isValid():
                 raise ValueError('No se puede cargar la selección georreferenciada.')
@@ -758,10 +783,8 @@ class HypsometricWidget(QWidget):
                         1, QColor('#8B6B42'), 'Celdas marrones bajo la altitud seleccionada')]))
             qlayer.renderer().setOpacity(1.0 - self.opacity_slider.value() / 100.0)
             qlayer.setCustomProperty('HidroCAUMAX/hypsometry_selection_owner', 'true')
-            QgsProject.instance().addMapLayer(qlayer)
-            node = QgsProject.instance().layerTreeRoot().findLayer(qlayer.id())
-            if node is not None:
-                node.setExpanded(False)
+            if not self._add_map_overlay(qlayer, below_layer_id=self._contour_layer_id):
+                raise ValueError('QGIS no ha podido mostrar las celdas resaltadas en el mapa.')
             self._selection_layer = qlayer
             self._selection_path = path
             self.selection_label.setText(

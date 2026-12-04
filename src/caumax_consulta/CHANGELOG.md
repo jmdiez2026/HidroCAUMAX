@@ -1,3 +1,7 @@
+# HidroCAUMAX 1.0.71 (04/12/2026)
+
+- Muestra las curvas de nivel y el área bajo la cota elegida en IC-5.2 y SNZI aunque esté seleccionado un grupo oculto o haya un orden de dibujo personalizado en QGIS.
+
 # HidroCAUMAX 1.0.70 (04/12/2026)
 
 - Fija en 10 m el intervalo inicial de las curvas de nivel en IC-5.2 y SNZI. El intervalo se puede ajustar desde la curva hipsométrica.

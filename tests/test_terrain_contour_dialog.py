@@ -9,11 +9,14 @@ from unittest.mock import patch
 
 import test_drainage_dialog as drainage_fixture
 
-from qgis.PyQt.QtCore import QPoint, Qt
+from osgeo import gdal
+from qgis.PyQt.QtCore import QPoint, QSize, Qt
 from qgis.PyQt.QtTest import QTest
-from qgis.core import QgsGeometry, QgsVectorLayer, QgsWkbTypes
+from qgis.core import (QgsGeometry, QgsMapRendererSequentialJob, QgsMapSettings,
+                       QgsRasterLayer, QgsVectorLayer, QgsWkbTypes)
 
 from caumax_consulta.hypsometry import curve_plot_point
+from caumax_consulta.terrain import analyze_basin
 
 
 CONTOUR_OWNER = 'HidroCAUMAX/hypsometry_contours_owner'
@@ -169,6 +172,97 @@ class TerrainContourDialogTests(unittest.TestCase):
 
         snzi.hypsometry_widget.contours_check.click()
         self.assertEqual([layer.id() for layer in self.owned_layers()], [rational_id])
+
+    def test_map_overlays_are_visible_with_a_hidden_insertion_group_and_custom_order(self):
+        # Reuse the same D8 codes and elevations on a finer native grid.
+        fine = self.dialogs['rational']
+        x, y = 500000., 4700000.
+        dem = self.fixture.folder / 'dem_mdt2.tif'
+        directions = self.fixture.folder / 'd8_mdt2.tif'
+        for source, target in ((self.fixture.dem, dem), (self.fixture.directions, directions)):
+            dataset = gdal.Translate(str(target), str(source), outputBounds=(x, y, x + 10, y - 10))
+            self.assertIsNotNone(dataset)
+            dataset = None
+        fine.query = replace(fine.query, x=x + 5, y=y - 5, dem_path=str(dem),
+                             directions_path=str(directions))
+        fine.analysis = analyze_basin(directions, dem, fine.query.x, fine.query.y)
+        fine._active_resolution_key = '2'
+        fine._drainage_state = None
+        fine._display_analysis()
+        self.assertEqual((fine.analysis.cell_width, fine.analysis.cell_height), (2., 2.))
+
+        root = self.project.layerTreeRoot()
+        background = QgsRasterLayer(str(self.fixture.dem), 'Fondo ajeno y opaco', 'gdal')
+        unrelated = QgsVectorLayer('LineString?crs=EPSG:25830', 'Vía ajena', 'memory')
+        for layer in (background, unrelated):
+            self.assertTrue(layer.isValid())
+            self.project.addMapLayer(layer, False)
+            root.insertLayer(0, layer)
+        original_order = root.customLayerOrder()
+        original_custom = root.hasCustomLayerOrder()
+        self.addCleanup(root.setHasCustomLayerOrder, original_custom)
+        self.addCleanup(root.setCustomLayerOrder, original_order)
+        root.setHasCustomLayerOrder(True)
+        base_order = [background, unrelated] + [layer for layer in root.layerOrder()
+                                                if layer not in (background, unrelated)]
+        root.setCustomLayerOrder(base_order)
+        base_ids = [layer.id() for layer in base_order]
+        hidden = root.addGroup('CAUMAX_CAPAS')
+        hidden.setItemVisibilityChecked(False)
+        bridge = self.project.layerTreeRegistryBridge()
+        self.addCleanup(bridge.setLayerInsertionPoint, root, 0)
+        bridge.setLayerInsertionPoint(hidden, 0)
+
+        def render(analysis, included):
+            geometry = QgsGeometry()
+            geometry.fromWkb(bytes(analysis.geometry_wkb))
+            settings = QgsMapSettings()
+            settings.setDestinationCrs(self.fixture.crs)
+            settings.setOutputSize(QSize(150, 150))
+            settings.setExtent(geometry.boundingBox())
+            settings.setLayers([layer for layer in root.layerOrder()
+                                if layer.id() in included and root.findLayer(layer.id()).isVisible()])
+            job = QgsMapRendererSequentialJob(settings)
+            job.start()
+            job.waitForFinished()
+            return job.renderedImage()
+
+        for kind, dialog in self.dialogs.items():
+            with self.subTest(kind=kind, resolution=dialog.analysis.cell_width):
+                panel = dialog.hypsometry_widget
+                dialog.show()
+                self.fixture.app.processEvents()
+                panel.contour_interval.setValue(1)
+                panel.contours_check.click()
+                curves = self.wait_for(lambda: self.project.mapLayer(panel._contour_layer_id or ''),
+                                       'QGIS no generó las curvas de nivel de 1 m')
+                panel.select_quantile(len(panel.plot_data()['x']) // 2)
+                shade = self.wait_for(lambda: panel._selection_layer,
+                                      'QGIS no generó el sombreado hipsométrico')
+                self.assertEqual(shade.rasterUnitsPerPixelX(), dialog.analysis.cell_width)
+                nodes = [root.findLayer(layer.id()) for layer in (curves, shade)]
+                self.assertEqual([node.parent() for node in nodes], [root, root])
+                self.assertTrue(all(node.isVisible() for node in nodes))
+                order = [layer.id() for layer in root.layerOrder()]
+                own_ids = [curves.id(), shade.id()]
+                self.assertLess(order.index(curves.id()), order.index(shade.id()))
+                self.assertLess(order.index(shade.id()), order.index(background.id()))
+                foreign_ids = [layer_id for layer_id in order if layer_id not in own_ids]
+                self.assertEqual(foreign_ids, base_ids)
+                self.assertFalse(hidden.isVisible())
+
+                only_background = {background.id()}
+                shaded = only_background | {shade.id()}
+                self.assertNotEqual(render(dialog.analysis, shaded),
+                                    render(dialog.analysis, only_background))
+                self.assertNotEqual(render(dialog.analysis, shaded | {curves.id()}),
+                                    render(dialog.analysis, shaded))
+
+                panel.clear_selection()
+                panel.contours_check.click()
+                self.assertEqual(self.owned_layers(), [])
+                self.assertIsNone(self.project.mapLayer(own_ids[1]))
+                self.assertEqual([layer.id() for layer in root.layerOrder()], base_ids)
 
 
 if __name__ == '__main__':

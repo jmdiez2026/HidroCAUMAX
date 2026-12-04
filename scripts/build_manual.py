@@ -21,7 +21,7 @@ import pypdfium2
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'src' / 'caumax_consulta' / 'docs' / 'manual'
 RAMP_SOURCE = ROOT / 'src' / 'caumax_consulta' / 'po_style.py'
-REVISION = '1.0.70'
+REVISION = '1.0.71'
 REVIEW_DATE = '04/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -144,7 +144,7 @@ CHAPTERS = [
    ('Curva Hipsométrica', 'La curva relaciona la altitud con el área acumulada por encima de esa cota. El eje vertical muestra las cotas mínima y máxima de la cuenca en sus extremos. <b>Adimensional</b> expresa ambas magnitudes de forma relativa. El índice hipsométrico compara la cota media con el rango altitudinal.'),
    ('Seleccionar una cota', 'Haz clic en la curva para resaltar en el mapa las celdas situadas a la cota elegida o por debajo de ella. El rótulo muestra altitud y área acumulada. Al iniciar <b>Flujo D8</b> con una cota seleccionada, los aportes arrancan únicamente en esas celdas y siguen la red hasta el cierre.'),
    ('Transparencia del resaltado', 'La transparencia aumenta de 0 a 100 % hacia la derecha. Si enseñas el mapa junto con el gráfico, ajusta el deslizador para conservar legibles los cauces y el fondo.'),
-   ('Curvas de Nivel e Intervalo', 'Marca <b>Curvas de Nivel</b> a la izquierda de la barra de transparencia para dibujar las líneas del MDT activo dentro de la divisoria. <b>Intervalo</b> muestra la equidistancia vertical, que por defecto es de 10 m. Usa las flechas o escribe otro valor. Desmarca la casilla para retirar las líneas.'),
+   ('Curvas de Nivel e Intervalo', 'Marca <b>Curvas de Nivel</b> a la izquierda de la barra de transparencia para dibujar las líneas del MDT activo dentro de la divisoria. <b>Intervalo</b> muestra la equidistancia vertical, que por defecto es de 10 m. Usa las flechas o escribe otro valor. Desmarca la casilla para retirar las líneas. Las curvas y el área resaltada aparecen en el nivel principal del árbol de capas de QGIS.'),
  ]),
  ('Perfil longitudinal y selecciones en el mapa', [
    ('Perfil Longitudinal Curso Principal', 'El eje <b>Abscisado (km)</b> mantiene la escala de la longitud total L, desde el cierre hacia aguas arriba. El gráfico indica la cota del cierre y los extremos del eje vertical muestran los valores mínimo y máximo del curso completo. Marca <b>L10-85</b> para superponer el tramo del 10 al 85 % en verde, con extremos circulares amarillos.'),
