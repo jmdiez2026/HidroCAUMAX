@@ -11,9 +11,10 @@ from tempfile import TemporaryDirectory
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from qgis.PyQt import sip
+from qgis.PyQt.QtCore import QSize
 from qgis.core import (
-    QgsApplication, QgsCoordinateReferenceSystem, QgsGeometry, QgsProject,
-    QgsVectorLayer, QgsWkbTypes,
+    QgsApplication, QgsCoordinateReferenceSystem, QgsGeometry, QgsMapRendererSequentialJob,
+    QgsMapSettings, QgsMarkerLineSymbolLayer, QgsProject, QgsRectangle, QgsVectorLayer, QgsWkbTypes,
 )
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
@@ -101,20 +102,58 @@ class CourseLayersTests(unittest.TestCase):
         main_style = layers['main'].renderer().symbol().symbolLayer(0).properties()
         central_style = layers['central'].renderer().symbol().symbolLayer(0).properties()
         self.assertEqual(layers['main'].renderer().symbol().symbolLayerCount(),2)
-        self.assertEqual(layers['central'].renderer().symbol().symbolLayerCount(),2)
+        self.assertEqual(layers['central'].renderer().symbol().symbolLayerCount(),4)
         self.assertEqual(main_style['line_style'],'solid')
         self.assertEqual(central_style['line_style'],'dash')
         for kind in ('main','central'):
             symbol=layers[kind].renderer().symbol()
-            self.assertEqual(symbol.symbolLayer(0).color().name(),'#16446b')
-            self.assertEqual(symbol.symbolLayer(1).color().name(),'#65c7ff' if kind=='main' else '#a6e7ff')
-            self.assertAlmostEqual(symbol.symbolLayer(0).width(), .15 if kind == 'main' else 1.5)
-            self.assertAlmostEqual(symbol.symbolLayer(1).width(), .11 if kind == 'main' else 1.1)
+            self.assertEqual(symbol.symbolLayer(0).color().name(),'#16446b' if kind=='main' else '#164d2f')
+            self.assertEqual(symbol.symbolLayer(1).color().name(),'#65c7ff' if kind=='main' else '#227345')
+            self.assertAlmostEqual(symbol.symbolLayer(0).width(), .30)
+            self.assertAlmostEqual(symbol.symbolLayer(1).width(), .22)
+        central_symbol = layers['central'].renderer().symbol()
+        for index, placement in ((2, QgsMarkerLineSymbolLayer.FirstVertex),
+                                 (3, QgsMarkerLineSymbolLayer.LastVertex)):
+            endpoint = central_symbol.symbolLayer(index)
+            self.assertIsInstance(endpoint, QgsMarkerLineSymbolLayer)
+            self.assertEqual(endpoint.placement(), placement)
+            marker = endpoint.subSymbol().symbolLayer(0)
+            self.assertEqual(marker.properties()['name'], 'circle')
+            self.assertEqual(marker.fillColor().name(), '#ffdb4d')
+            self.assertEqual(marker.strokeColor().name(), '#164d2f')
+        report_symbol = course_symbol('central')
+        self.assertEqual(report_symbol.symbolLayerCount(), 2)
+        self.assertEqual(report_symbol.symbolLayer(1).color().name(), '#a6e7ff')
         name = self.project.layerTreeRoot().findLayer(layers['main'].id()).parent().name()
         self.assertIn('HidroCAUMAX · Curso principal',name)
         self.assertIn('500000',name)
         self.assertIn('celda Q 5,9',name)
         self.assertIn('10×20 m',name)
+
+    def test_map_marks_actual_central_endpoints_at_full_extent_and_when_zoomed(self):
+        layers = self.controller().update(self.analysis, self.query)
+        settings = QgsMapSettings()
+        settings.setOutputSize(QSize(420, 320))
+        settings.setOutputDpi(96)
+        settings.setDestinationCrs(layers['central'].crs())
+        settings.setLayers([layers['central'], layers['main']])
+
+        def render(extent):
+            settings.setExtent(extent)
+            job = QgsMapRendererSequentialJob(settings)
+            job.start()
+            job.waitForFinished()
+            return job.renderedImage()
+
+        full = render(QgsRectangle(499990, 4699990, 500200, 4700150))
+        points = self.feature(layers['central']).geometry().asPolyline()
+        for endpoint in (points[0], points[-1]):
+            pixel = settings.mapToPixel().transform(endpoint)
+            self.assertEqual(full.pixelColor(round(pixel.x()), round(pixel.y())).name(), '#ffdb4d')
+
+        zoomed = render(QgsRectangle(500055, 4700022, 500085, 4700058))
+        self.assertTrue(all(zoomed.pixelColor(x, y).name() != '#ffdb4d'
+                            for y in range(zoomed.height()) for x in range(zoomed.width())))
 
     def test_course_group_is_created_above_existing_terrain_and_symbols_are_independent(self):
         terrain=self.project.layerTreeRoot().insertGroup(0,'HidroCAUMAX · Terreno')

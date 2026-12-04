@@ -2,6 +2,7 @@
 
 - Fija en 10 m el intervalo inicial de las curvas de nivel en IC-5.2 y SNZI. El intervalo se puede ajustar desde la curva hipsométrica.
 - Carga los recortes de HYSOGs250m con la leyenda plegada y mantiene su visibilidad en el mapa.
+- Muestra el curso completo en cian y el tramo 10–85 % en verde oscuro con círculos amarillos en sus extremos, con el mismo grosor en el mapa.
 
 # HidroCAUMAX 1.0.69 (03/12/2026)
 

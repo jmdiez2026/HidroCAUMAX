@@ -12,7 +12,8 @@ from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QVariant
 from qgis.core import (
     QgsCoordinateReferenceSystem, QgsFeature, QgsField, QgsGeometry,
-    QgsApplication, QgsLineSymbol, QgsMessageLog, Qgis, QgsPointXY, QgsProject,
+    QgsApplication, QgsLineSymbol, QgsMarkerLineSymbolLayer, QgsMarkerSymbol,
+    QgsMessageLog, Qgis, QgsPointXY, QgsProject,
     QgsSimpleLineSymbolLayer, QgsVectorLayer, QgsWkbTypes,
 )
 
@@ -31,19 +32,34 @@ _NAMES = {
 
 
 def course_symbol(kind, *, for_map_layer=False):
-    """One legible light-blue course style shared by GIS layers and reports."""
+    """Style the course layers in QGIS and the separate map in reports."""
     if kind not in _KINDS:
         raise ValueError('Tipo de curso principal desconocido.')
     style = 'solid' if kind == 'main' else 'dash'
-    casing_width, core_width = ('0.15', '0.11') if kind == 'main' and for_map_layer else ('1.5', '1.1')
+    casing_width, core_width = ('0.30', '0.22') if for_map_layer else ('1.5', '1.1')
+    casing_color = '22,68,107,255'
+    core_color = '101,199,255,255' if kind == 'main' else '166,231,255,255'
     common = {'line_width_unit': 'MM', 'line_style': style,
               'capstyle': 'round', 'joinstyle': 'round'}
     if kind == 'central':
         common.update({'use_custom_dash': '1', 'customdash': '4;2', 'customdash_unit': 'MM'})
-    symbol = QgsLineSymbol.createSimple(dict(common, line_color='22,68,107,255', line_width=casing_width))
-    foreground = QgsSimpleLineSymbolLayer.create(dict(common,
-        line_color='101,199,255,255' if kind == 'main' else '166,231,255,255', line_width=core_width))
+        if for_map_layer:
+            casing_color, core_color = '22,77,47,255', '34,115,69,255'
+    symbol = QgsLineSymbol.createSimple(dict(common, line_color=casing_color, line_width=casing_width))
+    foreground = QgsSimpleLineSymbolLayer.create(dict(common, line_color=core_color, line_width=core_width))
     symbol.appendSymbolLayer(foreground)
+    if kind == 'central' and for_map_layer:
+        # Clipping the geometry before rendering would move the endpoint markers
+        # to the edges of the map when the true endpoints are outside the view.
+        symbol.setClipFeaturesToExtent(False)
+        for placement in ('firstvertex', 'lastvertex'):
+            endpoint = QgsMarkerLineSymbolLayer.create({'placement': placement})
+            endpoint.setSubSymbol(QgsMarkerSymbol.createSimple({
+                'name': 'circle', 'color': '255,219,77,255', 'outline_color': casing_color,
+                'outline_width': '0.35', 'outline_width_unit': 'MM',
+                'size': '2.8', 'size_unit': 'MM',
+            }))
+            symbol.appendSymbolLayer(endpoint)
     return symbol
 
 
