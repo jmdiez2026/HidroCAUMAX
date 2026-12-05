@@ -6,6 +6,7 @@
 - **Guardar Cierre** y **Guardar Divisoria** proponen, respectivamente, `IC-5.2 Método Racional Punto de Cierre.shp` e `IC-5.2 Método Racional Divisoria.shp` en todos los diálogos. Se conserva la carpeta sugerida en cada acceso.
 - **Exportar capa Po** sugiere `Umbral Escorrentia Po.tif` en ambos diálogos.
 - **Exportar capa Pd-T** sugiere un nombre que identifica el período del recorte, como `Pd-T100.tif` para 100 años. La carpeta de exportación sigue siendo la de cada diálogo.
+- **Exportar HYSOGs** propone `Grupos Hidrológicos HYSOGs.tif` en ambos diálogos.
 
 ## HidroCAUMAX 1.0.65
 

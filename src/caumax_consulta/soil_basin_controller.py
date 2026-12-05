@@ -447,7 +447,7 @@ class SoilBasinController(QObject):
             return
         try:
             folder = results_directory('ExportacionesSuelos', create=True)
-            suggested = folder / 'HYSOGs_Recorte_Cuenca.tif'
+            suggested = folder / 'Grupos Hidrológicos HYSOGs.tif'
             target, _ = QFileDialog.getSaveFileName(
                 self.dialog, 'Exportar HYSOGs', str(suggested), 'GeoTIFF (*.tif *.tiff)')
             if not target:

@@ -99,11 +99,23 @@ class SoilBasinDialogTests(unittest.TestCase):
                     self.assertEqual(classes[12], (118, 212, 81, 255))
                     self.assertTrue(widget.soil_groups_export_button.isEnabled())
                     node.setExpanded(True)
+                    layers_after_clip = set(self.project.mapLayers())
                     output = self.folder / f'HYSOGs_{dialog.query.source_kind}'
-                    with patch('caumax_consulta.soil_basin_controller.QFileDialog.getSaveFileName',
-                               return_value=(str(output), '')):
+                    with (
+                        patch.object(storage_layout, 'results_root', return_value=self.folder),
+                        patch('caumax_consulta.soil_basin_controller.results_directory',
+                              wraps=storage_layout.results_directory),
+                        patch('caumax_consulta.soil_basin_controller.QFileDialog.getSaveFileName',
+                              return_value=(str(output), '')) as chooser,
+                    ):
                         widget.soil_groups_export_button.click()
+                    chooser.assert_called_once()
+                    self.assertEqual(Path(chooser.call_args.args[2]),
+                                     self.folder / 'ExportacionesSuelos' /
+                                     'Grupos Hidrológicos HYSOGs.tif')
+                    self.assertEqual(chooser.call_args.args[3], 'GeoTIFF (*.tif *.tiff)')
                     self.assertEqual(output.with_suffix('.tif').read_bytes(), task.destination.read_bytes())
+                    self.assertEqual(set(self.project.mapLayers()), layers_after_clip)
                     self.assertTrue(node.isExpanded())
                     self.assertAlmostEqual(task.summary.coverage_percent, 100.)
                     self.assertAlmostEqual(sum(record.percent for record in task.summary.classes), 100.)

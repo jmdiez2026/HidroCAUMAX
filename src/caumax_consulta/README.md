@@ -358,7 +358,7 @@ La carga incorpora estas referencias:
 
 **Po España (CLC2000) 100mx100m · AdrLBallesteros** es un GeoTIFF local de 100 × 100 m en EPSG:25830 incluido en `ResolucionMejorada/` del complemento. Se conserva el archivo original y su atribución. `data/po_clc2000_provenance.json` registra su huella SHA-256. Es también el P0 propuesto al abrir Configurar capas de cálculo.
 
-Las capas WMS se solicitan al servidor al visualizar el mapa y requieren conexión. Dentro de **Umbral de Escorrentía (P₀)**, la tabla HYSOGs muestra las superficies y porcentajes sobre la cuenca completa. Distingue las clases dobles y las zonas sin datos. **Recorte capa HYSOGs** añade el recorte al mapa y **Exportar HYSOGs** guarda una copia GeoTIFF con su paleta.
+Las capas WMS se solicitan al servidor al visualizar el mapa y requieren conexión. Dentro de **Umbral de Escorrentía (P₀)**, la tabla HYSOGs muestra las superficies y porcentajes sobre la cuenca completa. Distingue las clases dobles y las zonas sin datos. **Recorte capa HYSOGs** añade el recorte al mapa y **Exportar HYSOGs** propone `Grupos Hidrológicos HYSOGs.tif` y guarda una copia GeoTIFF con su paleta.
 
 **Google Satellite** se coloca fuera del grupo de referencias, inmediatamente debajo de **Google Terrain**. Comienza desactivada en cada carga de referencias y se retira con ellas al volver a pulsar **Capas**. Utiliza teselas XYZ del servidor de Google, con atribución a Google y sus proveedores.
 
