@@ -1,0 +1,16 @@
+{
+  "title": "Umbral de escorrentía P₀ de CAUMAX para España peninsular (CLC2000)",
+  "source": "Ministerio para la Transición Ecológica y el Reto Demográfico, Dirección General del Agua, y Centro de Estudios Hidrográficos del CEDEX",
+  "source_version": "CAUMAX 3.0 para QGIS",
+  "source_member": "caumax/data/p0.tif",
+  "source_page": "https://www.miteco.gob.es/es/cartografia-y-sig/ide/descargas/agua/mapa-caudales.html",
+  "source_archive": "https://ceh.cedex.es/caumax/caumax_v30.zip",
+  "reuse_terms": "https://www.miteco.gob.es/es/atencion-al-ciudadano/aviso-legal.html",
+  "file": "Po_Spain_CLC2000_500x500_30N_MITECO.tif",
+  "sha256": "9b32533700e5c5b4c70a3c42d401ac1cb50d752c131c6f7c5732e8b20e37d8b9",
+  "crs": "EPSG:25830",
+  "size": [2118, 1768],
+  "cell_size_m": [500, 500],
+  "values_unit": "mm",
+  "changes": "Se conserva el GeoTIFF original byte por byte con un nombre de archivo que identifica la fuente y el tamaño de celda."
+}

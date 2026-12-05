@@ -307,24 +307,28 @@ public static class HcauWin32 {
 
     $initialImprovedFiles = @(
         'Po_Spain_CLC2000_100x100_30N_AdrLBallesteros.tif',
-        'Po_Spain_CLC2000_100x100_30N_AdrLBallesteros.tif.aux.xml'
+        'Po_Spain_CLC2000_100x100_30N_AdrLBallesteros.tif.aux.xml',
+        'Po_Spain_CLC2000_500x500_30N_MITECO.tif',
+        'Po_Spain_CLC2000_500x500_30N_MITECO.json'
     )
     $improvedItems = @(Get-ChildItem -LiteralPath (Join-Path $pluginPath 'ResolucionMejorada') -Force)
-    Assert-True ($improvedItems.Count -eq 2 -and @($improvedItems | Where-Object PSIsContainer).Count -eq 0) 'Fresh ResolucionMejorada must contain exactly the two P0 files.'
+    Assert-True ($improvedItems.Count -eq $initialImprovedFiles.Count -and @($improvedItems | Where-Object PSIsContainer).Count -eq 0) 'Fresh ResolucionMejorada must contain only the two P0 grids and their companion files.'
     Assert-True ((@($improvedItems.Name | Sort-Object) -join '|') -ceq (@($initialImprovedFiles | Sort-Object) -join '|')) 'Unexpected initial file in ResolucionMejorada.'
-    Record-Check 'fresh_improved_folder_only_p0_and_auxiliary' @{ files = $initialImprovedFiles }
-    # The EXE must create both references in C:\HidroCAUMAX immediately,
+    Record-Check 'fresh_improved_folder_only_p0_grids_and_companions' @{ files = $initialImprovedFiles }
+    # The EXE must create the P0 references in C:\HidroCAUMAX immediately,
     # even before the QGIS plugin has ever been imported or started.
+    $externalP0Hashes = @{}
     foreach ($name in $initialImprovedFiles) {
         $external = Join-Path (Join-Path $resultsRoot 'ResolucionMejorada') $name
         Assert-True (Test-Path -LiteralPath $external -PathType Leaf) "Reference not copied: $external"
         $expectedHash = $expected['ResolucionMejorada/' + $name]
         Assert-True ((Get-FileHash -LiteralPath $external -Algorithm SHA256).Hash.ToLowerInvariant() -eq $expectedHash) "P0 bytes differ: $external"
+        $externalP0Hashes[$name] = $expectedHash
     }
     foreach ($folder in @('Capas_Generadas','Informes','PdRecortes','PoRecortes','ResolucionMejorada','IC-5.2 Aplicaciones')) {
         Assert-True (Test-Path -LiteralPath (Join-Path $resultsRoot $folder) -PathType Container) "Missing result folder: $folder"
     }
-    Record-Check 'fresh_windows_install_places_both_p0_files_outside_plugin' @{ root = $resultsRoot; files = $initialImprovedFiles }
+    Record-Check 'fresh_windows_install_places_both_p0_grids_outside_plugin' @{ root = $resultsRoot; files = $initialImprovedFiles }
     $newApps = Join-Path $resultsRoot 'IC-5.2 Aplicaciones'
     Assert-True (-not (Test-Path -LiteralPath $oldApps)) 'Legacy Proyectos was not renamed.'
     Assert-True ([IO.File]::ReadAllText((Join-Path $newApps 'old-IC52.json')) -eq
@@ -334,6 +338,10 @@ public static class HcauWin32 {
     # Reinstall is a genuine replacement with a preserved full previous directory.
     $oldExtra = Join-Path $pluginPath 'datos-del-usuario.txt'
     [IO.File]::WriteAllText($oldExtra, "preserve-old-extra-$tag")
+    $userP0Name = 'Po_Spain_CLC2000_500x500_30N_MITECO.tif'
+    $userP0 = Join-Path (Join-Path $resultsRoot 'ResolucionMejorada') $userP0Name
+    [IO.File]::WriteAllText($userP0, "preserve-external-p0-$tag")
+    $externalP0Hashes[$userP0Name] = (Get-FileHash -LiteralPath $userP0 -Algorithm SHA256).Hash.ToLowerInvariant()
     $oldTree = Hash-Tree $pluginPath
     Run-Install
     Assert-Payload $pluginPath
@@ -347,7 +355,7 @@ public static class HcauWin32 {
     Record-Check 'update_preserves_complete_backup_and_foreign_data' @{ backup = $backupPath; files = $backupTree.Count }
     foreach ($name in $initialImprovedFiles) {
         $external = Join-Path (Join-Path $resultsRoot 'ResolucionMejorada') $name
-        Assert-True ((Get-FileHash -LiteralPath $external -Algorithm SHA256).Hash.ToLowerInvariant() -eq $expected['ResolucionMejorada/' + $name]) "Reinstall changed a previously installed reference: $external"
+        Assert-True ((Get-FileHash -LiteralPath $external -Algorithm SHA256).Hash.ToLowerInvariant() -eq $externalP0Hashes[$name]) "Reinstall changed a previously installed reference: $external"
     }
     Record-Check 'reinstall_retains_external_p0_files' @{ root = $resultsRoot }
 
@@ -411,6 +419,7 @@ public static class HcauWin32 {
     foreach ($name in $initialImprovedFiles) {
         $external = Join-Path (Join-Path $resultsRoot 'ResolucionMejorada') $name
         Assert-True (Test-Path -LiteralPath $external -PathType Leaf) "Uninstall deleted external reference: $external"
+        Assert-True ((Get-FileHash -LiteralPath $external -Algorithm SHA256).Hash.ToLowerInvariant() -eq $externalP0Hashes[$name]) "Uninstall changed an external reference: $external"
     }
     Assert-True (Test-Path -LiteralPath (Join-Path $newApps 'old-IC52.json') -PathType Leaf) 'Uninstaller deleted a saved IC-5.2 application.'
     Record-Check 'uninstall_preserves_external_results' @{ root = $resultsRoot }

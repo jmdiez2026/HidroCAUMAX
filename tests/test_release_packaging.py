@@ -136,7 +136,7 @@ class ReleasePackagingTests(unittest.TestCase):
         self.assertIn('caumax_consulta/assets/hidrocaumax.png',
                       builder.source_files(source))
 
-    def test_actual_package_has_original_p0_in_improved_folder(self):
+    def test_actual_package_contains_both_bundled_p0_grids_and_provenance(self):
         files = builder.source_files(ROOT/'src/caumax_consulta')
         name = 'Po_Spain_CLC2000_100x100_30N_AdrLBallesteros.tif'
         self.assertIn('caumax_consulta/ResolucionMejorada/'+name, files)
@@ -145,7 +145,15 @@ class ReleasePackagingTests(unittest.TestCase):
                          '611b41dbedfd64a0d0c84c710e85c80251b4bc8db55959ee9830cd2fa36bb871')
         prefix = 'caumax_consulta/ResolucionMejorada/'
         self.assertEqual({key[len(prefix):] for key in files if key.startswith(prefix)},
-                         {name, name + '.aux.xml'})
+                         builder.BUNDLED_IMPROVED_FILES)
+        checksum = builder.sha256(files[prefix + builder.PO_CAUMAX_FILENAME])
+        self.assertEqual(checksum, '9b32533700e5c5b4c70a3c42d401ac1cb50d752c131c6f7c5732e8b20e37d8b9')
+        provenance = json.loads(files[prefix + builder.PO_CAUMAX_PROVENANCE].read_text('utf-8'))
+        self.assertEqual(provenance['sha256'], checksum)
+        self.assertEqual(provenance['file'], builder.PO_CAUMAX_FILENAME)
+        self.assertEqual(provenance['source_member'], 'caumax/data/p0.tif')
+        self.assertEqual(provenance['cell_size_m'], [500, 500])
+        self.assertEqual(provenance['crs'], 'EPSG:25830')
 
     def setUp(self):
         self.temporary=tempfile.TemporaryDirectory(prefix='hidrocaumax-build-')
@@ -267,7 +275,7 @@ class ReleasePackagingTests(unittest.TestCase):
                 finally:
                     extra.unlink()
 
-    def test_both_p0_files_are_required_and_fresh_zip_extracts_only_those_two(self):
+    def test_both_p0_sources_and_companions_are_required_in_fresh_zip(self):
         for name in builder.BUNDLED_IMPROVED_FILES:
             path = self.source / builder.IMPROVED_FOLDER / name
             contents = path.read_bytes()

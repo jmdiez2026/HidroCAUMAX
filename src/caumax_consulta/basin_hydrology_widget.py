@@ -426,6 +426,7 @@ class BasinHydrologyWidget(QWidget):
         self._updating = False
         self._busy = False
         self._po_export_ready = False
+        self._po_clipping = False
         self._pd_export_ready = False
         self._pd_export_period = None
         self._pd_clipping = False
@@ -466,7 +467,7 @@ class BasinHydrologyWidget(QWidget):
         self.po_export_button = QPushButton('Exportar capa Po', self.p0_group)
         for control, asset, tip in (
             (self.po_clip_button, 'recorte_po_modelo2.svg',
-             'Recortar el ráster P₀ oficial utilizando la divisoria activa.'),
+             'Elegir el ráster P₀ de origen y recortarlo con la divisoria activa.'),
             (self.po_export_button, 'exportar_po_modelo2.svg',
              'Exportar el recorte de P₀ como Umbral Escorrentia Po.tif.')):
             control.setIcon(QIcon(str(Path(__file__).parent / 'assets' / asset)))
@@ -1178,15 +1179,18 @@ class BasinHydrologyWidget(QWidget):
         self._po_export_ready = bool(available)
         self._refresh_po_actions()
 
+    def set_po_clipping(self, active):
+        self._po_clipping = bool(active)
+        self._refresh_po_actions()
+
     def _refresh_po_actions(self):
-        p0 = self._state.get('p0_result') if self._state else None
-        available = bool(p0 and p0.get('source_path') and
-                         p0.get('status') in ('ok', 'partial'))
-        self.po_clip_button.setEnabled(available and not self._busy)
-        self.po_export_button.setEnabled(self._po_export_ready and not self._busy)
-        self.po_buffer_check.setEnabled(self._po_export_ready and not self._busy and self._buffer_available['po'])
-        self.po_ramp_button.setEnabled(self._po_export_ready and not self._busy)
-        self.po_edit_button.setEnabled(self._po_export_ready and not self._busy)
+        available = not self._busy and not self._po_clipping
+        self.po_clip_button.setEnabled(self._state is not None and available)
+        export_ready = self._po_export_ready and available
+        self.po_export_button.setEnabled(export_ready)
+        self.po_buffer_check.setEnabled(export_ready and self._buffer_available['po'])
+        self.po_ramp_button.setEnabled(export_ready)
+        self.po_edit_button.setEnabled(export_ready)
 
     def snapshot(self):
         return copy.deepcopy(self._state)

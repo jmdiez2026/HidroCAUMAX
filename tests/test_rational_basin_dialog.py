@@ -889,6 +889,7 @@ class RationalBasinDialogTests(unittest.TestCase):
 
     def test_po_exports_use_fixed_name_in_both_dialogs_and_preserve_bytes(self):
         import hashlib
+        from caumax_consulta.basin_hydrology import basin_fingerprint
 
         baseline_layers = set(self.project.mapLayers())
         dialog = self.dialog
@@ -902,6 +903,9 @@ class RationalBasinDialogTests(unittest.TestCase):
                 with (
                     patch.object(dialog, 'query', query),
                     patch.object(dialog, '_po_clip_path', original),
+                    patch.object(dialog, '_po_clip_fingerprint', basin_fingerprint(dialog.analysis)),
+                    patch.object(dialog, '_po_clip_source', str(original)),
+                    patch.object(dialog, '_crop_record', return_value={'source_path': str(original)}),
                     patch.object(dialog.iface, 'messageBar', create=True),
                     patch.object(widget, '_busy', False),
                     patch('caumax_consulta.storage_layout.results_root',

@@ -16,10 +16,12 @@ FOLDER_NAME = 'ResolucionMejorada'
 PO_FILENAME = 'Po_Spain_CLC2000_100x100_30N_AdrLBallesteros.tif'
 PO_USER_FILENAME = 'Po_Spain_CLC2000_100x100_30N_AdrLBallesteros(1).tif'
 PO_AUX_FILENAME = PO_FILENAME + '.aux.xml'
-PO_REFERENCE_FILES = frozenset((PO_FILENAME, PO_AUX_FILENAME,
-                                PO_FILENAME + '.ovr', PO_FILENAME + '.msk',
-                                PO_USER_FILENAME, PO_USER_FILENAME + '.aux.xml',
-                                PO_USER_FILENAME + '.ovr', PO_USER_FILENAME + '.msk'))
+PO_CAUMAX_FILENAME = 'Po_Spain_CLC2000_500x500_30N_MITECO.tif'
+PO_CAUMAX_PROVENANCE_FILENAME = 'Po_Spain_CLC2000_500x500_30N_MITECO.json'
+PO_REFERENCE_FILES = frozenset(
+    name + suffix for name in (PO_FILENAME, PO_USER_FILENAME, PO_CAUMAX_FILENAME)
+    for suffix in ('', '.aux.xml', '.ovr', '.msk')
+) | {PO_CAUMAX_PROVENANCE_FILENAME}
 PAIR_INDEX = '.hidrocaumax-calculation-pairs.json'
 BACKUP_INDEX = '.hidrocaumax-preserved-files.json'
 GENERATED_INDEX = '.hidrocaumax-generated-files.json'
@@ -46,6 +48,11 @@ def suggested_boundary_shapefile():
 
 def po_path():
     return PLUGIN_ROOT / FOLDER_NAME / PO_FILENAME
+
+
+def caumax_po_500_path():
+    """Unmodified official CAUMAX P₀ source packaged with the plugin."""
+    return PLUGIN_ROOT / FOLDER_NAME / PO_CAUMAX_FILENAME
 
 
 def backup_directory():
@@ -132,25 +139,30 @@ def _same_contents(source, target):
 
 
 def install_profile_reference():
-    """Install the bundled P0 once; keep the user's existing profile files.
+    """Install the bundled P₀ sources once; keep existing external files.
 
     ZIP installations can run code only after the plugin is activated. The
     source stays in the plugin package; the profile copy is independent so
     editing it cannot modify the bundled reference through a hard link.
     No generated terrain, settings or calculation sources are restored here.
     """
-    source, target = po_path(), profile_po_path()
+    target_100 = profile_po_path()
+    _install_reference(po_path(), target_100, PO_AUX_FILENAME)
+    source_500 = caumax_po_500_path()
+    _install_reference(source_500, target_100.with_name(source_500.name),
+                       PO_CAUMAX_PROVENANCE_FILENAME)
+
+
+def _install_reference(source, target, companion_name):
     if not _plain(source):
         return
     copied = _copy_missing(source, target, hardlink=False)
-    source_aux, target_aux = (source.parent / PO_AUX_FILENAME,
-                              target.parent / PO_AUX_FILENAME)
-    if (_plain(source_aux) and not target_aux.exists() and not target_aux.is_symlink()
+    companion = source.with_name(companion_name)
+    target_companion = target.with_name(companion_name)
+    if (_plain(companion) and not target_companion.exists()
+            and not target_companion.is_symlink()
             and (copied or _same_contents(source, target))):
-        _copy_missing(source_aux, target_aux, hardlink=False)
-    # Fresh installations keep exactly the two bundled P₀ reference files:
-    # the GeoTIFF and its .aux.xml. A pre-existing (1).tif is preserved,
-    # but no longer created as a duplicate when QGIS first opens.
+        _copy_missing(companion, target_companion, hardlink=False)
 
 
 def preserve_exports():

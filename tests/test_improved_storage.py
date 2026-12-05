@@ -25,7 +25,9 @@ class StorageTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(prefix='improved_storage_')
         self.root = Path(self.temp.name)
         self.patches = [patch.object(storage, 'PLUGIN_ROOT', self.root/'plugin'),
-                        patch.object(storage, 'backup_directory', return_value=self.root/'backup')]
+                        patch.object(storage, 'backup_directory', return_value=self.root/'backup'),
+                        patch('caumax_consulta.storage_layout.results_root',
+                              return_value=self.root/'results')]
         for p in self.patches: p.start()
         self.folder = storage.export_directory()
         self.project = QgsProject()
@@ -107,6 +109,34 @@ class StorageTests(unittest.TestCase):
         storage.prepare_export_directory()
         self.assertEqual(generated.read_bytes(), b'new result')
 
+    def test_startup_installs_both_bundled_references_without_overwriting_user_files(self):
+        packaged_100 = storage.po_path()
+        packaged_100.parent.mkdir(parents=True)
+        packaged_100.write_bytes(b'100 m reference')
+        packaged_100.with_name(storage.PO_AUX_FILENAME).write_bytes(b'<PAMDataset/>')
+        packaged_500 = storage.caumax_po_500_path()
+        packaged_500.write_bytes(b'original CAUMAX')
+        packaged_500.with_name(storage.PO_CAUMAX_PROVENANCE_FILENAME).write_bytes(b'{"source":"CAUMAX"}')
+
+        storage.prepare_export_directory()
+        external_500 = self.folder / packaged_500.name
+        external_provenance = self.folder / storage.PO_CAUMAX_PROVENANCE_FILENAME
+        self.assertEqual(len(list(self.folder.iterdir())), 4)
+        self.assertEqual((self.folder / packaged_100.name).read_bytes(), packaged_100.read_bytes())
+        self.assertEqual(external_500.read_bytes(), packaged_500.read_bytes())
+        self.assertEqual(external_provenance.read_bytes(), b'{"source":"CAUMAX"}')
+        self.assertFalse(external_500.samefile(packaged_500))
+
+        external_500.write_bytes(b'user file')
+        external_provenance.unlink()
+        storage.prepare_export_directory()
+        self.assertEqual(external_500.read_bytes(), b'user file')
+        self.assertEqual(packaged_500.read_bytes(), b'original CAUMAX')
+        self.assertFalse(external_provenance.exists())
+        self.assertEqual(list(storage.generated_files()), [])
+        storage.preserve_exports()
+        self.assertFalse((self.root / 'backup' / packaged_500.name).exists())
+
     def test_latest_complete_pair_survives_incomplete_and_falls_back_if_changed(self):
         first, second = self.pair('25'), self.pair('5')
         self.assertEqual(storage.latest_pair(), second)
@@ -130,6 +160,7 @@ class StorageTests(unittest.TestCase):
     def test_update_restores_exact_exports_sidecars_and_latest_pair(self):
         pair = self.pair()
         self.shape()
+        storage.po_path().parent.mkdir(parents=True)
         storage.po_path().write_bytes(b'bundled source')
         storage.preserve_exports()
         before = {p.name: p.read_bytes() for p in self.folder.iterdir() if p.name != storage.PO_FILENAME}
@@ -140,7 +171,7 @@ class StorageTests(unittest.TestCase):
         self.assertEqual({p.name: p.read_bytes() for p in self.folder.iterdir() if p.name != storage.PO_FILENAME}, before)
         self.assertEqual(storage.latest_pair(), pair)
         self.assertEqual(storage.po_path().read_bytes(), b'new bundled source')
-        self.assertEqual((storage.PLUGIN_ROOT/'data'/storage.PO_FILENAME).read_bytes(), b'new bundled source')
+        self.assertEqual(storage.profile_po_path().read_bytes(), b'new bundled source')
 
     def test_explicit_cleaning_is_not_resurrected_and_existing_files_are_not_overwritten(self):
         self.pair()

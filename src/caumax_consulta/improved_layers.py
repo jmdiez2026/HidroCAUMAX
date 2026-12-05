@@ -3,7 +3,7 @@ from pathlib import Path
 
 from qgis.core import QgsProject, QgsProviderRegistry, QgsProviderSublayerDetails, QgsVectorLayer, QgsWkbTypes
 
-from .improved_storage import export_directory, _plain, PO_FILENAME
+from .improved_storage import export_directory, _plain, PO_CAUMAX_FILENAME, PO_FILENAME
 
 
 GROUP_NAME = 'HidroCAUMAX mejoradas'
@@ -92,7 +92,7 @@ def load_improved_layers(project=None):
                     layer.setName(path.stem if len(details) == 1 else path.stem + ' · ' + detail.name())
                     layer.setCustomProperty(SOURCE_PROPERTY, key)
                     # The imported P0 is source data, not a generated product.
-                    if path.name != PO_FILENAME:
+                    if path.name not in (PO_FILENAME, PO_CAUMAX_FILENAME):
                         layer.setCustomProperty('HidroCAUMAX/export_owner', 'HidroCAUMAX')
                     else:
                         from .po_style import apply_po_style

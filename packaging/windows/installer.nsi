@@ -189,7 +189,7 @@ Section "HidroCAUMAX" Main
   applications_ready:
   CreateDirectory "C:\HidroCAUMAX\IC-5.2 Aplicaciones"
   IfErrors results_failed
-  ; Install the two exact bundled P₀ files on first installation.
+  ; Install the bundled P₀ grids on first installation.
   ; If a destination exists, preserve its bytes, even when the file differs.
   IfFileExists "C:\HidroCAUMAX\ResolucionMejorada\Po_Spain_CLC2000_100x100_30N_AdrLBallesteros.tif" po_tif_done
     ClearErrors
@@ -201,6 +201,15 @@ Section "HidroCAUMAX" Main
     CopyFiles /SILENT "$StageDir\ResolucionMejorada\Po_Spain_CLC2000_100x100_30N_AdrLBallesteros.tif.aux.xml" "C:\HidroCAUMAX\ResolucionMejorada"
     IfErrors results_failed
   po_aux_done:
+  IfFileExists "C:\HidroCAUMAX\ResolucionMejorada\Po_Spain_CLC2000_500x500_30N_MITECO.tif" po_caumax_done
+    ClearErrors
+    CopyFiles /SILENT "$StageDir\ResolucionMejorada\Po_Spain_CLC2000_500x500_30N_MITECO.tif" "C:\HidroCAUMAX\ResolucionMejorada"
+    IfErrors results_failed
+    IfFileExists "C:\HidroCAUMAX\ResolucionMejorada\Po_Spain_CLC2000_500x500_30N_MITECO.json" po_caumax_done
+    ClearErrors
+    CopyFiles /SILENT "$StageDir\ResolucionMejorada\Po_Spain_CLC2000_500x500_30N_MITECO.json" "C:\HidroCAUMAX\ResolucionMejorada"
+    IfErrors results_failed
+  po_caumax_done:
   DetailPrint "Referencias P₀ preparadas en C:\HidroCAUMAX\ResolucionMejorada"
   SetOutPath "$StageDir"
   File /oname=HidroCAUMAX_payload_manifest.json "${HCAU_PROOF}"

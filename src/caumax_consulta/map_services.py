@@ -14,6 +14,7 @@ from qgis.PyQt.QtGui import QColor
 from qgis.core import (Qgis, QgsApplication, QgsCoordinateReferenceSystem,
                        QgsDataSourceUri, QgsLayerTreeGroup, QgsPalettedRasterRenderer, QgsProject,
                        QgsRasterLayer, QgsRectangle, QgsSettings, QgsTask)
+from .improved_storage import caumax_po_500_path
 
 
 ROOT_TITLE = 'HidroCAUMAX · Capas de referencia'
@@ -244,6 +245,17 @@ PO_SERVICE = LocalRasterServiceSpec('po_clc2000', PO_TITLE,
                 'Ráster local de 100 × 100 m, ETRS89 / UTM huso 30N (EPSG:25830), '
                 'incluido en ResolucionMejorada y disponible para selección manual como P0; '
                 'cargar su referencia en el mapa no cambia la configuración.')
+PO_CAUMAX_TITLE = 'Po España (CLC2000) 500mx500v MITECO'
+PO_CAUMAX_SOURCE_URL = ('https://www.miteco.gob.es/es/cartografia-y-sig/'
+                        'ide/descargas/agua/mapa-caudales.html')
+PO_CAUMAX_SERVICE = LocalRasterServiceSpec(
+    'po_caumax_500', PO_CAUMAX_TITLE, caumax_po_500_path(),
+    (StationLayerSpec('runoff_threshold', PO_CAUMAX_TITLE, visible=False),),
+    description='Umbral de escorrentía P₀ del CAUMAX 3.0 para España peninsular. '
+                'GeoTIFF original del MITECO y el CEDEX basado en CLC2000. '
+                'Celda de 500 × 500 m en ETRS89 / UTM 30N (EPSG:25830).',
+    attribution='MITECO · Dirección General del Agua y Centro de Estudios Hidrográficos del CEDEX',
+    attribution_url=PO_CAUMAX_SOURCE_URL)
 LUCAS_TEXTURE_URL = ('https://esdac.jrc.ec.europa.eu/content/'
                      'topsoil-physical-properties-europe-based-lucas-topsoil-data')
 LUCAS_TEXTURE_TITLE = 'LUCAS · Textura USDA (0–20 cm, 500 m)'
@@ -280,7 +292,8 @@ def _hysogs_original(path):
 
 
 REFERENCE_SERVICES = ((AEMET_SERVICE, FLOOD_EXTENT_SERVICE, WMS_SERVICES[0], GOOGLE_SERVICE)
-                      + WMS_SERVICES[1:-1] + (HYSOGS_SERVICE, WMS_SERVICES[-1], PO_SERVICE))
+                      + WMS_SERVICES[1:-1] + (HYSOGS_SERVICE, WMS_SERVICES[-1],
+                                              PO_CAUMAX_SERVICE, PO_SERVICE))
 
 
 HYSOGS_GROUPS = {1: 'A', 2: 'B', 3: 'C', 4: 'D', 11: 'A/D', 12: 'B/D', 13: 'C/D', 14: 'D/D'}
@@ -448,7 +461,7 @@ def _prepare_layers(pending, layer_factory, cancelled=lambda: False, progress=la
                     elif service.service_id == 'hysogs250m' and (not layer.crs().isValid() or layer.bandCount() != 1):
                         error = 'El GeoTIFF HYSOGs250m debe tener una banda y un sistema de coordenadas definido.'
                     else:
-                        if service.service_id == 'po_clc2000':
+                        if service.service_id in (PO_SERVICE.service_id, PO_CAUMAX_SERVICE.service_id):
                             from .po_style import apply_po_style
                             apply_po_style(layer)
                         elif service.service_id == 'hysogs250m':
@@ -597,7 +610,8 @@ def _root_group(project, create=True):
     _bind_collapsed_groups(group)
     for node in group.findLayers():
         layer = node.layer()
-        if (layer is not None and layer.customProperty(SERVICE_PROPERTY, '') == 'po_clc2000'
+        if (layer is not None and layer.customProperty(SERVICE_PROPERTY, '')
+                in (PO_SERVICE.service_id, PO_CAUMAX_SERVICE.service_id)
                 and not layer.customProperty('HidroCAUMAX/po_style', '')):
             from .po_style import apply_po_style
             apply_po_style(layer)
@@ -860,6 +874,24 @@ class ReferenceLayerLoader(QObject):
     def add_hysogs_original(self, path):
         """Prefer the original HYSOGs GeoTIFF whenever it is available locally."""
         return self._add_soil_raster(_hysogs_original(Path(path).absolute()), _HYSOGS_SETTING)
+
+    def add_bundled_po500_to_existing_group(self, *unused):
+        """Upgrade a reference group already present in an open QGIS project."""
+        service = PO_CAUMAX_SERVICE
+        if self._disposed or self.busy or service not in self.services:
+            return False
+        root = self.project.layerTreeRoot()
+        if not any(group.customProperty(ROOT_PROPERTY, '') == 'v1'
+                   for group in root.findGroups(recursive=True)):
+            return False
+        previous = _owned_layers(self.project).get((service.service_id, service.layers[0].layer_id))
+        if previous is not None and previous.isValid():
+            return False
+        prepared, failures = _prepare_layers([(service, service.layers)], self.layer_factory)
+        report = self._publish_preserving_view(prepared, failures, services=(service,), replace_local=True)
+        if report.failed:
+            self._report(report)
+        return bool(report.added)
 
     def _add_soil_raster(self, service, setting):
         if self._disposed:

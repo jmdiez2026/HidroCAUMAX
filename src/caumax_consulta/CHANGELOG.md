@@ -1,3 +1,10 @@
+# HidroCAUMAX 1.0.78 (05/12/2026)
+
+- Las acciones de **CAUMAX** e **HidroCAUMAX** configuran **EPSG:25830** en el proyecto y en el lienzo principal. Se conserva la zona visible y se respeta el CRS de cada capa.
+- **Abrir proyecto** recupera el encuadre de los paquetes `.hidrocuenca` en EPSG:25830.
+- **Recorte capa Po** permite elegir **P0 de CAUMAX_CAPAS (500 m)** o **Po España (CLC2000) de AdrLBallesteros (100 m)**, preseleccionada, en IC-5.2 y SNZI.
+- El GeoTIFF P₀ original de MITECO/CEDEX de **500 × 500 m** se incluye en el instalador y en **Capas de referencia** con el nombre **Po España (CLC2000) 500mx500v MITECO**.
+
 # HidroCAUMAX 1.0.77 (05/12/2026)
 
 - Los botones **Exportar MDT (.tif)**, **Exportar Dirección de Flujo (.tif)** y **Exportar Red de Drenaje (.shp)** proponen nombres que incorporan la resolución de los productos D8.

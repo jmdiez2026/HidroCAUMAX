@@ -32,6 +32,7 @@ venv/
 *.aux.xml
 !/src/caumax_consulta/ResolucionMejorada/Po_Spain_CLC2000_100x100_30N_AdrLBallesteros.tif
 !/src/caumax_consulta/ResolucionMejorada/Po_Spain_CLC2000_100x100_30N_AdrLBallesteros.tif.aux.xml
+!/src/caumax_consulta/ResolucionMejorada/Po_Spain_CLC2000_500x500_30N_MITECO.tif
 !/src/caumax_consulta/data/HYSOGs250m_Espana.tif
 *.sqlite
 *.db

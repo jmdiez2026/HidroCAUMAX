@@ -21,7 +21,7 @@ import pypdfium2
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'src' / 'caumax_consulta' / 'docs' / 'manual'
 RAMP_SOURCE = ROOT / 'src' / 'caumax_consulta' / 'po_style.py'
-REVISION = '1.0.77'
+REVISION = '1.0.78'
 REVIEW_DATE = '05/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -56,6 +56,7 @@ CHAPTERS = [
    ('Edición', 'Los diálogos <b>IC-5.2 Análisis Cuenca</b> y <b>SNZI-Análisis Cuenca</b> comparten las herramientas de análisis de cuenca. El manual indica qué acciones son específicas de cada método. Para repetir un cálculo necesitas las fuentes originales de su consulta.'),
  ]),
  ('Primeros pasos en QGIS', [
+   ('Sistema de coordenadas del trabajo', 'Al ejecutar un comando de <b>CAUMAX</b> o <b>HidroCAUMAX</b>, el proyecto y el lienzo principal se ajustan a <b>EPSG:25830 (ETRS89 / UTM zona 30N)</b> si usan otro sistema. QGIS conserva la zona visible y dibuja cada capa a partir de su CRS original.'),
    ('Analizar una consulta de caudales máximos', 'Carga la cartografía de CAUMAX. Abre <b>Consulta de capas de caudales máximos</b>, elige un período y sitúa el punto mediante sus coordenadas o sobre el mapa. Pulsa <b>Consultar</b> y abre <b>SNZI-Análisis Cuenca</b>. Allí puedes revisar el cierre, delinear y obtener los productos de cuenca.'),
    ('Analizar una aplicación IC-5.2', 'Abre <b>Método Racional</b>, indica el cierre y el período, revisa las capas de entrada y ejecuta el cálculo nativo. Abre <b>IC-5.2 Análisis Cuenca</b> para estudiar la resolución, la morfología, el relieve, el drenaje, el umbral P₀, la precipitación Pd-T y los grupos hidrológicos del suelo.'),
    ('Trabajar con las ventanas y el mapa', 'Arrastra los bordes o las esquinas de los análisis y de los formularios originales de consulta, interpolación de cuantiles, cálculo racional y configuración de capas. En el análisis, los controles se redistribuyen y las dos gráficas de precipitación siguen una al lado de la otra.'),
@@ -88,7 +89,7 @@ CHAPTERS = [
  ]),
  ('Capas de referencia y cartografía', [
    ('Activación y leyendas', 'El botón <b>Capas</b> administra el grupo de referencias HidroCAUMAX. Las capas y subgrupos pueden iniciarse apagados y plegados. Activa <b>HYSOGs250m · Grupos hidrológicos</b> en el árbol para ver su leyenda. El GeoTIFF de España se incluye en el complemento y puede consultarse sin conexión. La imagen de satélite se sitúa fuera del grupo de referencias.'),
-   ('Catálogo', 'Incluye estaciones de precipitación AEMET, extensión de zonas inundables y peligrosidad SNCZI, Google Satellite y Terrain, tramos de ríos Pfafstetter, caracterización agroclimática, IGME, Corine Land Cover, HYSOGs250m y el ráster local P₀ España (CLC2000). Cada recurso tiene una fuente, escala, fecha y cobertura propias.'),
+   ('Catálogo', 'Incluye estaciones de precipitación AEMET, extensión de zonas inundables y peligrosidad SNCZI, Google Satellite y Terrain, tramos de ríos Pfafstetter, caracterización agroclimática, IGME, Corine Land Cover, HYSOGs250m y los rásteres locales P₀ España (CLC2000) de <b>100 m</b> de AdrLBallesteros y <b>500 m</b> de MITECO/CEDEX. Cada recurso tiene una fuente, escala, fecha y cobertura propias.'),
    ('Comportamiento WMS/XYZ', 'Las capas de servicios remotos solicitan imágenes de la zona y escala visibles cuando están activadas. Si una referencia aparece vacía, comprueba la conexión, cobertura del servicio, escala y visibilidad en el árbol de QGIS.'),
    ('Redes de referencia', 'La <b>red superior a 50 km²</b> se muestra en violeta/rosa intenso. La red de cuencas menores de 50 km² conserva su tratamiento independiente. No deben confundirse sus geometrías al establecer el cierre o al generar capas D8.'),
    ('No destrucción', 'Al retirar las referencias se conservan los archivos originales, los productos exportados y las capas ajenas que el usuario haya añadido por su cuenta.'),
@@ -178,10 +179,10 @@ CHAPTERS = [
  ]),
  ('Recortes de P₀ y Pd-T', [
    ('Dónde empezar', 'En <b>IC-5.2 Análisis Cuenca</b> y <b>SNZI-Análisis Cuenca</b>, delinea la cuenca y comprueba el cierre y el MDT activo. Debajo de los gráficos de relieve están <b>Umbral de Escorrentía (Po) medio de la cuenca</b> y <b>Precipitaciones máximas anuales en la cuenca (CEDEX)</b>.'),
-   ('Umbral de escorrentía P₀', 'Pulsa <b>Recorte capa Po</b>. QGIS carga la copia de trabajo en la malla del ráster de origen y el cuadro muestra los estadísticos en milímetros. Un P₀ bajo indica que hace falta menos precipitación para iniciar la escorrentía. La media se muestra antes de aplicar el coeficiente β.'),
+   ('Umbral de escorrentía P₀', 'Pulsa <b>Recorte capa Po</b> y elige la capa base. Se propone <b>Po España (CLC2000)</b> de AdrLBallesteros, de <b>100 × 100 m</b>, del grupo de referencia de HidroCAUMAX. La otra opción es el <b>P0 de CAUMAX</b> de <b>500 × 500 m</b>, incluido también en Capas de referencia como <b>Po España (CLC2000) 500mx500v MITECO</b>. El recorte conserva la malla elegida y el cuadro muestra sus estadísticos en milímetros antes de aplicar β.'),
    ('Precipitación Pd-T', 'Elige el período en el selector situado junto a <b>Recorte capa Pd-T</b> y pulsa el botón. El selector ofrece las capas CEDEX de 2, 5, 10, 25, 100 y 500 años. El período del recorte puede elegirse independientemente del valor usado para <b>Consultar Pd(T)</b>.'),
    ('Capas en QGIS', 'QGIS muestra el último recorte de cada tipo fuera de <b>CAUMAX_CAPAS</b>. Puedes tener a la vez un recorte P₀ y otro Pd-T. El recorte guarda una copia de trabajo y conserva intacto el ráster oficial.'),
-   ('Volver a los valores del original', 'Pulsa otra vez <b>Recorte capa Po</b> o <b>Recorte capa Pd-T</b> para crear un recorte desde el ráster de referencia y recuperar sus estadísticos. QGIS sustituye la capa anterior cuando el nuevo recorte está listo. El complemento conserva los archivos exportados y los que usa una consulta o un proyecto guardado.'),
+   ('Volver a los valores del original', 'Pulsa otra vez <b>Recorte capa Po</b> o <b>Recorte capa Pd-T</b> para crear una nueva copia y calcular sus estadísticos. Para P₀ puedes elegir la fuente en cada recorte. QGIS sustituye la capa anterior cuando el nuevo recorte está listo. El complemento conserva los archivos exportados y los que usa una consulta o un proyecto guardado.'),
    ('Franja y estadísticos', 'Con el MDT de <b>500 × 500 m</b>, el recorte incluye 1.000 m de franja alrededor de la divisoria, con <b>Buffer</b> desmarcada al empezar. En un MDT mejorado, por ejemplo 25 × 25, 5 × 5 o 2 × 2 m, incluye 500 m y comienza marcada. Desmarca la casilla para ver las celdas del recorte estricto. La casilla controla la visualización y los estadísticos se calculan con los datos válidos dentro de la divisoria.'),
  ]),
  ('Grupos hidrológicos HYSOGs y textura LUCAS', [
@@ -237,7 +238,7 @@ CHAPTERS = [
    ('Antes de guardar', 'Verifica coordenadas, resolución, caudales, geometría y estado de los recortes. Si el guardado muestra algún aviso, lee qué resultados ha podido conservar.'),
  ]),
  ('Abrir proyecto: identificación automática', [
-   ('Una sola entrada', 'El botón <b>Abrir proyecto</b> de la barra superior permite elegir un JSON de cualquiera de las dos carpetas de C:\\HidroCAUMAX o un paquete <b>.hidrocuenca</b>. El JSON recupera los formularios y los resultados históricos. El paquete extrae y carga las capas con sus estilos.'),
+   ('Una sola entrada', 'El botón <b>Abrir proyecto</b> de la barra superior permite elegir un JSON de cualquiera de las dos carpetas de C:\\HidroCAUMAX o un paquete <b>.hidrocuenca</b>. El JSON recupera los formularios y los resultados históricos. El paquete carga las capas con sus estilos y recupera su encuadre en EPSG:25830.'),
    ('Identificación por contenido', 'HidroCAUMAX distingue la consulta SNCZI de la aplicación IC-5.2 mediante el contenido del JSON. Puedes seleccionar el archivo desde otra carpeta aunque se haya cambiado su nombre.'),
    ('Restauración', 'Según el tipo, se abre el diálogo oficial <b>consulta de capas de caudales máximos (SNCZI)</b> o <b>Método Racional IC-5.2</b>, junto a la ventana HidroCAUMAX que recupera el análisis completo y sus estados válidos. Los campos nativos recuperados se muestran como <b>instantánea histórica</b>: no se reconstruye el objeto original de cálculo CAUMAX ni se recalculan rásteres en silencio. Para generar un cálculo o informe nativo nuevo, hay que ejecutarlo expresamente.'),
    ('Seguridad y trazabilidad', 'Un JSON inválido, con campos duplicados, corrupto, demasiado grande o sin integridad suficiente produce un error comprensible y no modifica la sesión vigente. El lector conserva la validación del formato y no carga ni ejecuta contenido externo.'),

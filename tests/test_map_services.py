@@ -81,6 +81,47 @@ class ReferenceLayerTests(unittest.TestCase):
         self.assertTrue(node.isVisible())
         self.assertEqual(clear_delineation_layers(self.project), 0)
 
+    def test_caumax_po_is_an_independent_offline_reference_and_upgrades_open_groups(self):
+        service = maps.PO_CAUMAX_SERVICE
+        self.assertIn(service, maps.REFERENCE_SERVICES)
+        canvas = QgsMapCanvas()
+        self.addCleanup(canvas.close)
+        original_crs = QgsCoordinateReferenceSystem('EPSG:4326')
+        canvas.setDestinationCrs(original_crs)
+        canvas.setExtent(QgsRectangle(-4.9, 41.5, -4.5, 41.8))
+        original_extent = QgsRectangle(canvas.extent())
+        loader = maps.ReferenceLayerLoader(SimpleNamespace(mapCanvas=lambda: canvas),
+                                           project=self.project)
+        self.addCleanup(loader.dispose)
+        self.assertFalse(loader.add_bundled_po500_to_existing_group())
+        self.assertFalse(self.project.layerTreeRoot().findGroup(maps.ROOT_TITLE))
+
+        maps.load_reference_layers(self.project, services=(maps.PO_SERVICE,))
+        group = self.project.layerTreeRoot().findGroup(maps.ROOT_TITLE)
+        fine = group.children()[0]
+        fine.setItemVisibilityChecked(True)
+        self.assertTrue(loader.add_bundled_po500_to_existing_group())
+        self.assertIs(self.project.layerTreeRoot().findGroup(maps.ROOT_TITLE), group)
+        self.assertTrue(fine.itemVisibilityChecked())
+        official = next(node for node in group.findLayers()
+                        if node.layer().customProperty(maps.SERVICE_PROPERTY) == service.service_id)
+        layer = official.layer()
+        self.assertEqual(layer.name(), 'Po España (CLC2000) 500mx500v MITECO')
+        self.assertEqual(layer.providerType(), 'gdal')
+        self.assertEqual(layer.crs().authid(), 'EPSG:25830')
+        self.assertEqual((layer.rasterUnitsPerPixelX(), layer.rasterUnitsPerPixelY()), (500, 500))
+        self.assertEqual(Path(layer.source()), service.path)
+        self.assertIn('CEDEX', layer.attribution())
+        self.assertFalse(official.itemVisibilityChecked())
+        self.assertFalse(official.isExpanded())
+        self.assertFalse(loader.add_bundled_po500_to_existing_group())
+        repeated = maps.load_reference_layers(self.project, services=(service,))
+        self.assertEqual((repeated.added, repeated.existing, repeated.failed), (0, 1, 0))
+        self.assertEqual(len(group.findLayers()), 2)
+        self.assertEqual(self.project.crs(), original_crs)
+        self.assertEqual(canvas.mapSettings().destinationCrs(), original_crs)
+        self.assertEqual(canvas.extent(), original_extent)
+
     def test_flood_extents_follow_aemet_exact_titles_off_and_distinct_endpoints(self):
         service = maps.FLOOD_EXTENT_SERVICE
         services = (maps.AEMET_SERVICE, service, maps.WMS_SERVICES[0])

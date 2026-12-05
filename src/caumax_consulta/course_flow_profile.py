@@ -785,6 +785,7 @@ class CourseFlowProfile(QWidget):
             return
         self._previous_tool = self._canvas.mapTool()
         self._map_tool = QgsMapToolEmitPoint(self._canvas)
+        self._map_tool.setProperty('HidroCAUMAXCommandTool', True)
         self._map_tool.canvasClicked.connect(self._map_clicked)
         self._canvas.mapToolSet.connect(self._tool_changed)
         self._canvas.setMapTool(self._map_tool)

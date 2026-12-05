@@ -9,6 +9,8 @@ from .storage_layout import is_soils_preview_profile, results_directory
 
 from .caumax_bridge import CaumaxBridge
 from .basin_dialog import BasinDialog
+from .command_crs import ensure_project_crs
+from .command_crs_guard import CommandCrsGuard
 from .rational_export import RationalExportBridge
 from .rational_inputs import RationalInputsBridge
 from .rational_frequency_dialog import RationalFrequencyBridge
@@ -62,6 +64,7 @@ class NativeCaumaxPlugin(QObject):
         self._about = None
         self._enabled = False
         self._migration_task = None
+        self._command_crs = CommandCrsGuard(iface)
         self._bridge = CaumaxBridge(iface, self._open_basin, self._new_query_started)
         self._rational = RationalExportBridge(iface)
         self._rational_inputs = RationalInputsBridge(iface)
@@ -95,6 +98,10 @@ class NativeCaumaxPlugin(QObject):
         adopt_legacy_published_drainage()
         remove_native_terrain()
 
+    def _prepare_project_layers(self):
+        self._tidy_legacy_layers()
+        self._map_services.add_bundled_po500_to_existing_group()
+
     def initGui(self):
         from .improved_storage import prepare_export_directory
         try:
@@ -116,49 +123,52 @@ class NativeCaumaxPlugin(QObject):
         # menu action. It must not restore tools, toggle the plugin, load
         # HidroCAUMAX references or invoke any parallel raster loader.
         self.action = QAction('Cargar capas CAUMAX', self.iface.mainWindow())
-        self.action.triggered.connect(self._load_native_caumax_layers)
+        self._command_crs.bind(self.action.triggered, self._load_native_caumax_layers)
         self.iface.addPluginToMenu(self.MENU, self.action)
         self.restore_action = QAction('Restaurar herramientas HidroCAUMAX',
                                       self.iface.mainWindow())
-        self.restore_action.triggered.connect(self._activate_tools)
+        self._command_crs.bind(self.restore_action.triggered, self._activate_tools)
         self.iface.addPluginToMenu(self.MENU, self.restore_action)
         self.open_action = QAction('Abrir proyecto…', self.iface.mainWindow())
-        self.open_action.triggered.connect(self._open_saved_project)
+        self._command_crs.bind(self.open_action.triggered, self._open_saved_project)
         self.iface.addPluginToMenu(self.MENU, self.open_action)
         self.migrate_action = QAction('Migrar resultados antiguos a C:\\HidroCAUMAX…',
                                      self.iface.mainWindow())
-        self.migrate_action.triggered.connect(self._start_results_migration)
+        self._command_crs.bind(self.migrate_action.triggered, self._start_results_migration)
         self.iface.addPluginToMenu(self.MENU, self.migrate_action)
         if is_soils_preview_profile():
             self.migrate_action.setEnabled(False)
         self.reference_action = QAction('Cargar o retirar capas HidroCAUMAX', self.iface.mainWindow())
         self.reference_action.setCheckable(True)
-        self.reference_action.triggered.connect(self._map_services.toggle)
+        self._command_crs.bind(self.reference_action.triggered, self._map_services.toggle)
         self._map_services.state_changed.connect(self._sync_reference_action)
         self.iface.addPluginToMenu(self.MENU, self.reference_action)
         self.lucas_texture_action = QAction('Cargar textura LUCAS…', self.iface.mainWindow())
-        self.lucas_texture_action.triggered.connect(self._load_lucas_texture)
+        self._command_crs.bind(self.lucas_texture_action.triggered, self._load_lucas_texture)
         self.iface.addPluginToMenu(self.MENU, self.lucas_texture_action)
         self.hysogs_original_action = QAction('Cargar HYSOGs250m original…', self.iface.mainWindow())
-        self.hysogs_original_action.triggered.connect(self._load_hysogs_original)
+        self._command_crs.bind(self.hysogs_original_action.triggered, self._load_hysogs_original)
         self.iface.addPluginToMenu(self.MENU, self.hysogs_original_action)
         self.clear_layers_action = QAction('Limpiar resultados y referencias de HidroCAUMAX', self.iface.mainWindow())
-        self.clear_layers_action.triggered.connect(self._clear_generated_layers)
+        self._command_crs.bind(self.clear_layers_action.triggered, self._clear_generated_layers)
         self.iface.addPluginToMenu(self.MENU, self.clear_layers_action)
         self.update_action = QAction('Buscar actualizaciones…', self.iface.mainWindow())
-        self.update_action.triggered.connect(self._check_updates)
+        self._command_crs.bind(self.update_action.triggered, self._check_updates)
         self.iface.addPluginToMenu(self.MENU, self.update_action)
         self._help_menu = QMenu('Ayuda', self.iface.mainWindow())
-        self._help_menu.addAction('Manual de Usuario', self._show_help)
-        self._help_menu.addAction('Acerca de HidroCAUMAX', self._show_about)
+        manual = self._help_menu.addAction('Manual de Usuario')
+        about = self._help_menu.addAction('Acerca de HidroCAUMAX')
+        self._command_crs.bind(manual.triggered, self._show_help)
+        self._command_crs.bind(about.triggered, self._show_about)
         self.help_action = self._help_menu.menuAction()
         self.iface.addPluginToMenu(self.MENU, self.help_action)
         self._create_toolbar()
         self._sync_reference_action()
-        self._tidy_legacy_layers()
+        self._prepare_project_layers()
         self._legacy_project_signal = getattr(self.iface, 'projectRead', None)
         if self._legacy_project_signal is not None:
-            self._legacy_project_signal.connect(self._tidy_legacy_layers)
+            self._legacy_project_signal.connect(self._prepare_project_layers)
+        self._command_crs.start()
         self.set_enabled(True)
 
     def _sync_reference_action(self):
@@ -465,6 +475,10 @@ class NativeCaumaxPlugin(QObject):
             if source.lower().endswith('.hidrocuenca'):
                 from .basin_archive import open_complete_basin
                 manifest, folder = open_complete_basin(source, iface=self.iface)
+                # The archive restores its saved extent in its own historical CRS.
+                # Let QGIS reproject that view before returning to the user.
+                if not ensure_project_crs(self.iface):
+                    return
                 QMessageBox.information(
                     self.iface.mainWindow(), 'Abrir proyecto',
                     'Cuenca recuperada: ' + str(len(manifest['layers'])) +
@@ -638,11 +652,12 @@ class NativeCaumaxPlugin(QObject):
                 pass
 
     def unload(self):
+        self._command_crs.stop()
         if self._migration_task is not None:
             self._migration_task.cancel()
         signal = getattr(self, '_legacy_project_signal', None)
         if signal is not None:
-            signal.disconnect(self._tidy_legacy_layers)
+            signal.disconnect(self._prepare_project_layers)
             self._legacy_project_signal = None
         if self._manual is not None:
             self._manual.close()
@@ -677,65 +692,15 @@ class NativeCaumaxPlugin(QObject):
         self._visible_dem.stop()
         self._native_layers_view.stop()
         self._native_dialog_resize.stop()
-        if hasattr(self, 'action'):
-            try:
-                self.action.triggered.disconnect(self._load_native_caumax_layers)
-            except (RuntimeError, TypeError):
-                pass
-            self.iface.removePluginMenu(self.MENU, self.action)
-            self.action.deleteLater()
-        if hasattr(self, 'restore_action'):
-            try:
-                self.restore_action.triggered.disconnect(self._activate_tools)
-            except (RuntimeError, TypeError):
-                pass
-            self.iface.removePluginMenu(self.MENU, self.restore_action)
-            self.restore_action.deleteLater()
-        if hasattr(self, 'open_action'):
-            try:
-                self.open_action.triggered.disconnect(self._open_saved_project)
-            except (RuntimeError, TypeError):
-                pass
-            self.iface.removePluginMenu(self.MENU, self.open_action)
-            self.open_action.deleteLater()
-        if hasattr(self, 'migrate_action'):
-            try:
-                self.migrate_action.triggered.disconnect(self._start_results_migration)
-            except (RuntimeError, TypeError):
-                pass
-            self.iface.removePluginMenu(self.MENU, self.migrate_action)
-            self.migrate_action.deleteLater()
-        if hasattr(self, 'update_action'):
-            try:
-                self.update_action.triggered.disconnect(self._check_updates)
-            except (RuntimeError, TypeError):
-                pass
-            self.iface.removePluginMenu(self.MENU, self.update_action)
-            self.update_action.deleteLater()
-        if hasattr(self, 'clear_layers_action'):
-            try:
-                self.clear_layers_action.triggered.disconnect(self._clear_generated_layers)
-            except (RuntimeError, TypeError):
-                pass
-            self.iface.removePluginMenu(self.MENU, self.clear_layers_action)
-            self.clear_layers_action.deleteLater()
         if hasattr(self, 'reference_action'):
             try:
-                self.reference_action.triggered.disconnect(self._map_services.toggle)
                 self._map_services.state_changed.disconnect(self._sync_reference_action)
             except (RuntimeError, TypeError):
                 pass
-            self.iface.removePluginMenu(self.MENU, self.reference_action)
-            self.reference_action.deleteLater()
-        for attribute, callback in (
-                ('lucas_texture_action', self._load_lucas_texture),
-                ('hysogs_original_action', self._load_hysogs_original)):
+        for attribute in ('action', 'restore_action', 'open_action', 'migrate_action',
+                          'update_action', 'clear_layers_action', 'reference_action',
+                          'lucas_texture_action', 'hysogs_original_action'):
             action = getattr(self, attribute, None)
-            if action is None:
-                continue
-            try:
-                action.triggered.disconnect(callback)
-            except (RuntimeError, TypeError):
-                pass
-            self.iface.removePluginMenu(self.MENU, action)
-            action.deleteLater()
+            if action is not None:
+                self.iface.removePluginMenu(self.MENU, action)
+                action.deleteLater()
