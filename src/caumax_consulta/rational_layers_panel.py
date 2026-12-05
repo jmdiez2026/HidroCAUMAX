@@ -139,8 +139,7 @@ class RationalLayersPanel(DrainageControls):
         """An unchanged point never restarts work, including after Clear."""
         if self._disposed:
             return False
-        # A destructive disk purge releases the complete controller and must
-        # not silently start a new task on the next 400 ms bridge scan.
+        # A bridge refresh must not restart work on an empty, cleared panel.
         if self._cleared and self._controller.query is None:
             return False
         try:
@@ -366,7 +365,7 @@ class RationalLayersPanel(DrainageControls):
 
     def _delete_generated_layers(self):
         from .clean_layers_ui import confirm_cleanup
-        message = confirm_cleanup(self)
+        message = confirm_cleanup(self, iface=self.iface)
         if message:
             self._status(message, 0)
 
@@ -737,21 +736,6 @@ class RationalLayersPanel(DrainageControls):
         self._controller.cancel()
         self._discard_result(clear_boundary=True, remove_boundaries=True)
         self._status('Delineado borrado. Selecciona otra resolución o pulsa Generar capas D8.', 0)
-
-    def purge_generated_memory(self):
-        """Only explicit destructive Clear drops all cached basin/D8 arrays."""
-        if self._disposed:
-            return
-        self._threshold_timer.stop()
-        self._outline_timer.stop()
-        self._controller.set_context(None)
-        self._products = self._state = self._basin = None
-        self._outlines.clear()
-        self._outline_choices.clear()
-        self._cleared = True
-        self._queued_prepare = self._generation_running = False
-        self.context_label.setText('Resultados borrados del disco y memoria.')
-        self._status('Resultados eliminados. Pulsa Generar capas D8 para una nueva consulta.', 0)
 
     def dispose(self, *args):
         if self._disposed:

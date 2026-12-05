@@ -48,6 +48,17 @@ class BasinArchiveTests(unittest.TestCase):
             if group not in self.original_groups:
                 self.project.layerTreeRoot().removeChildNode(group)
 
+    def test_archive_can_be_saved_inside_improved_directory_without_including_itself(self):
+        existing = self.improved / 'registro.json'
+        existing.write_bytes(b'{"datos": true}')
+        destination = self.improved / 'mi-cuenca.hidrocuenca'
+        archive.save_complete_basin(destination, project=self.project)
+
+        with ZipFile(destination) as bundle:
+            self.assertEqual(set(bundle.namelist()), {'improved/registro.json', 'manifest.json'})
+            self.assertEqual(bundle.read('improved/registro.json'), existing.read_bytes())
+        self.assertEqual(set(self.improved.iterdir()), {existing, destination})
+
     def test_complete_archive_restores_mixed_memory_network_raster_yellow_point_and_improved_files(self):
         source_dem = self.improved / 'MDT_25m.tif'
         raster = gdal.GetDriverByName('GTiff').Create(str(source_dem), 3, 3,

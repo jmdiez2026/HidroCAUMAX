@@ -221,7 +221,8 @@ class SoilBasinController(QObject):
 
     def finish(self, task, success):
         if task is not self._task:
-            task.discard()
+            if not getattr(task, 'preserve_generated_files', False):
+                task.discard()
             return
         self._task = None
         self.widget.set_soil_clipping(False)
@@ -471,19 +472,21 @@ class SoilBasinController(QObject):
         if task is not None:
             task.cancel()
 
-    def cancel(self):
+    def cancel(self, *, preserve_generated_files=False):
         self._summary_timer.stop()
         self._cancel_summary()
         task, self._task = self._task, None
         if task is not None:
+            if preserve_generated_files:
+                task.preserve_generated_files = True
             task.cancel()
             self.widget.set_soil_clipping(False)
 
     def clear(self):
         self.set_analysis(None)
 
-    def dispose(self):
-        self.cancel()
+    def dispose(self, *, preserve_generated_files=False):
+        self.cancel(preserve_generated_files=preserve_generated_files)
         self._clear_map_selection()
         self.dialog.removeEventFilter(self)
         if self._canvas is not None and not sip.isdeleted(self._canvas):

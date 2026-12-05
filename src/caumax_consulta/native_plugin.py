@@ -16,7 +16,7 @@ from .rational_layers_bridge import RationalLayersBridge
 from .visible_dem import VisibleDemController
 from .update_ui import UpdateNotifier
 from .delineation_cleanup import clear_delineations
-from .clean_layers_ui import confirm_cleanup
+from .clean_layers_ui import CLEAR_LAYERS_TOOLTIP, confirm_cleanup
 from .map_services import HYSOGS_ORIGINAL_URL, LUCAS_TEXTURE_URL, ReferenceLayerLoader
 from .native_layers_view import NativeLayersView
 from .native_dialog_resize import NativeDialogResize
@@ -234,8 +234,7 @@ class NativeCaumaxPlugin(QObject):
                  'Complementos > CAUMAX > CARGAR CAPAS CAUMAX'),
                 (self.reference_action, 'Capas', 'Cargar las capas de referencia HidroCAUMAX'),
                 (self.open_action, 'Abrir proyecto', 'Abrir consultas SNCZI y aplicaciones IC-5.2 desde JSON'),
-                (self.clear_layers_action, 'Limpiar capas',
-                 'Eliminar resultados HidroCAUMAX de QGIS, disco, copias de seguridad y cachés temporales.'),
+                (self.clear_layers_action, 'Limpiar capas', CLEAR_LAYERS_TOOLTIP),
                 (self.update_action, 'Actualizar', 'Descargar, verificar e instalar una nueva versión de HidroCAUMAX'),
                 (self.help_action, 'Ayuda', 'Manual de Usuario y Acerca de HidroCAUMAX')):
             action.setIconText(caption)
@@ -321,16 +320,12 @@ class NativeCaumaxPlugin(QObject):
         self._about.activateWindow()
 
     def _clear_generated_layers(self, *args):
-        # Both Clean buttons must use the exact same reviewed destructive
-        # operation; a toolbar-only visual reset would leave disk caches.
         self.clear_layers_action.setEnabled(False)
         try:
             message = confirm_cleanup(self.iface.mainWindow(), iface=self.iface)
             if message:
-                warning = 'No se han podido eliminar' in message
                 self.iface.messageBar().pushMessage(
-                    'HidroCAUMAX', message,
-                    level=Qgis.Warning if warning else Qgis.Info, duration=10)
+                    'HidroCAUMAX', message, level=Qgis.Info, duration=10)
         finally:
             self.clear_layers_action.setEnabled(True)
 

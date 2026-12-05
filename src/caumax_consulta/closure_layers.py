@@ -97,8 +97,7 @@ def analysis_closure_layer(analysis):
 def persist_generated_closure(layer):
     """Materialize the automatic D8 closure as SHP in ResolucionMejorada.
 
-    Unlike a temporary memory marker, this one-point layer is portable and
-    registered for the explicit Limpiar capas operation.
+    The registry lets Limpiar capas identify the loaded layer by its source.
     """
     from uuid import uuid4
     from .improved_storage import export_directory

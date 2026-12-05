@@ -156,7 +156,7 @@ Véase [verificación v1.0.36](docs/verification-1.0.36.md).
 
 Véase [verificación v1.0.35](docs/verification-1.0.35.md).
 
-Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y análisis de cuencas, selección de MDT, morfología, curva hipsométrica, umbral de escorrentía P₀, precipitación diaria máxima Pd y consultas de cuantiles. Nombre visible: **HidroCAUMAX v.1.0**; revisión técnica del paquete: **1.0.75**. Repositorio: **jmdiez2026/HidroCAUMAX**.
+Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y análisis de cuencas, selección de MDT, morfología, curva hipsométrica, umbral de escorrentía P₀, precipitación diaria máxima Pd y consultas de cuantiles. Nombre visible: **HidroCAUMAX v.1.0**; revisión técnica del paquete: **1.0.76**. Repositorio: **jmdiez2026/HidroCAUMAX**.
 
 **Cuenca hidrográfica** admite las capas configuradas manualmente en CAUMAX, incluidas las de 25 m. MDT y direcciones pueden tener distinta extensión si comparten origen, resolución y CRS y cubren toda la cuenca. Se conservan la máscara, divisoria, área y caudal nativos, sin remuestrear ni modificar los archivos. La divisoria de 25 m de la última consulta sustituye a la anterior en QGIS. Véase la [verificación de 1.0.16](docs/verification-1.0.16.md).
 
@@ -187,7 +187,7 @@ El icono oficial de HidroCAUMAX es el mismo **PNG azul de relieve, caudal e hidr
 
 ## Cuenca completa portable, nuevos botones y cierres con SHP (1.0.30)
 
-En el diálogo principal del Método racional, los botones **Guardar Divisoria**, **Descripción cuenca** y **Mejorar resolución** identifican sus funciones sin ambigüedad. La fila GEA incorpora **Guardar Cierre**, que exporta el punto picado en SHP con un círculo amarillo, y **Guardar CUENCA**, que prepara un archivo portable `.hidrocuenca` con capas propias cargadas en QGIS, sus estilos y visibilidad, ficheros de `ResolucionMejorada`, los puntos de consulta de capas y Método racional, parámetros racionales y documentos de descripción disponibles. **Abrir cuenca** reconoce ese formato y conserva la compatibilidad con `.caumax.json`. El archivo completo debe guardarse fuera de `ResolucionMejorada` para evitar que «Limpiar capas» lo borre.
+En el diálogo principal del Método racional, los botones **Guardar Divisoria**, **Descripción cuenca** y **Mejorar resolución** identifican sus funciones sin ambigüedad. La fila GEA incorpora **Guardar Cierre**, que exporta el punto picado en SHP con un círculo amarillo, y **Guardar CUENCA**, que prepara un archivo portable `.hidrocuenca` con capas propias cargadas en QGIS, sus estilos y visibilidad, ficheros de `ResolucionMejorada`, los puntos de consulta de capas y Método racional, parámetros racionales y documentos de descripción disponibles. **Abrir cuenca** reconoce ese formato y conserva la compatibilidad con `.caumax.json`. El archivo completo se conserva cuando se ejecuta «Limpiar capas».
 
 En **Descripción cuenca**, el antiguo botón «Exportar shape» se denomina **Exportar Cuenca** y conserva el contorno poligonal. A su izquierda aparece **Exportar Cierre**: utiliza las coordenadas exactas de la **cruz azul** (cierre calculado) y crea un SHP de punto que se incorpora a QGIS con un círculo **verde intenso de 5 mm** y contorno oscuro. Incluye un estilo `.qml` adjunto para conservar su aspecto al volver a abrirlo. Es distinto del **marcador amarillo** del punto seleccionado durante la generación D8. Al publicar la red D8 se crea automáticamente su propio SHP de cierre amarillo como primera capa del grupo y no se altera el MDT original.
 
@@ -197,7 +197,7 @@ La categoría **sup=2 («Red > 50 km²»)** de la capa CAUMAX **«Red 10 km²»*
 
 ## Conservación de grupos Esri-D8 y limpieza completa (1.0.24)
 
-Al generar correctamente las capas D8 de 25 o 5 m, el grupo «HidroCAUMAX · Drenaje Esri-D8» queda cargado y la red de drenaje cian puede utilizarse como referencia en una nueva ejecución del Método racional. El grupo, el MDT y el D8 permanecen en QGIS al cambiar de cierre, volver a calcular y cerrar o reabrir el panel. Las limpiezas automáticas no lo eliminan; «Limpiar capas» y el borrado manual sí pueden retirarlo. Al terminar otra generación D8 se conserva la última y se retira la anterior. Los grupos «HidroCAUMAX · Curso principal» anteriores se eliminan al publicar D8, sin borrar las fuentes ráster compartidas. Se identifican grupos D8 completos de proyectos anteriores al abrirlos. La limpieza destructiva revisada incluye resultados, archivos auxiliares, copias de seguridad y cachés privadas; nunca borra las fuentes oficiales de CAUMAX ni el P₀ incluido.
+Al generar correctamente las capas D8 de 25 o 5 m, el grupo «HidroCAUMAX · Drenaje Esri-D8» queda cargado y la red de drenaje cian puede utilizarse como referencia en una nueva ejecución del Método racional. El grupo, el MDT y el D8 permanecen en QGIS al cambiar de cierre, volver a calcular y cerrar o reabrir el panel. Las limpiezas automáticas no lo eliminan; «Limpiar capas» y el borrado manual sí pueden retirarlo. Al terminar otra generación D8 se conserva la última y se retira la anterior. Los grupos «HidroCAUMAX · Curso principal» anteriores se eliminan al publicar D8, sin borrar las fuentes ráster compartidas. Se identifican grupos D8 completos de proyectos anteriores al abrirlos. «Limpiar capas» retira resultados de QGIS y conserva todos sus archivos, incluidos los auxiliares, respaldos y cachés.
 
 ## Coherencia del Método racional con MDT/ESRI-D8 (1.0.23)
 
@@ -261,7 +261,7 @@ Abrir **Generar capas resolución mejorada** ya no carga automáticamente los ar
 
 Al terminar **Generar capas D8**, el grupo **HidroCAUMAX · Drenaje Esri-D8** queda abierto y sus cuatro leyendas plegadas: **Red de drenaje Esri-D8** y **Relieve sombreado MDT** visibles; **Dirección de flujo D8** y **MDT** desactivados. **Mostrar red** sigue controlando la red. Una nueva generación recupera esta presentación. Las divisorias del mismo punto y resolución se reutilizan aunque cambie la ruta temporal del MDT. Para **25 × 25 m** solo queda cargada la divisoria de la última consulta: al cambiar el punto o el cierre se retira la anterior de QGIS, conservando sus GeoPackages. La variante suavizada, si se solicita, pertenece a esa misma consulta. Al abrir proyectos se retiran los resultados antiguos gestionados; se conservan las capas ajenas y las que están en edición.
 
-**Limpiar capas**, con icono E3 y fondo rojo claro, está en el extremo derecho del recuadro GEA y también a la derecha de **Ajustar punto de cierre** en la ventana D8. Los accesos GEA, D8 y de la barra ejecutan la misma limpieza directamente, sin confirmación. Se eliminan los resultados y archivos generados, incluidos respaldos y cachés, respetando las fuentes protegidas. El borrado no se puede deshacer.
+**Limpiar capas**, con icono E3 y fondo rojo claro, está en el extremo derecho del recuadro GEA y también a la derecha de **Ajustar punto de cierre** en la ventana D8. Los accesos GEA, D8 y de la barra ejecutan la misma limpieza directamente, sin confirmación. Se retiran de QGIS los resultados y referencias de HidroCAUMAX. Se conservan todos los archivos generados, estén en la carpeta de resultados o en otra ubicación.
 
 La barra muestra icono y texto: **HidroCAUMAX · Capas · Abrir cuenca · Limpiar capas · Actualizar**. El icono C1 de capas queda inmediatamente a la derecha del logo.
 
@@ -273,7 +273,7 @@ Las exportaciones pueden conservar una copia fuera de la instalación, en `Hidro
 
 La barra y las herramientas se activan automáticamente al cargar el complemento y al iniciar QGIS con HidroCAUMAX habilitado. De izquierda a derecha: **HidroCAUMAX v.1.0** (logo elegido), **Capas** (icono C1 de capas GIS), **Abrir cuenca**, **Limpiar capas** (icono E3 de capas y escoba) , **Actualizar** y **Ayuda**. Pulsar el logo restaura las herramientas y no las desactiva. Comparte las acciones del menú Complementos; puede moverse u ocultarse durante la sesión y se retira al deshabilitar el complemento en el gestor.
 
-**Limpiar capas** retira del proyecto los resultados y las referencias de HidroCAUMAX, incluido el grupo **HidroCAUMAX · Capas de referencia** y Google Satellite. Cancela las cargas pendientes para evitar que reaparezcan. La barra y los botones GEA/D8 eliminan directamente los archivos generados según el mismo plan de limpieza protegido. Los archivos de referencia, incluido P0, se conservan siempre. Las capas ajenas y los grupos que las contienen se mantienen. El inicio de otra consulta de cuenca conserva las referencias.
+**Limpiar capas** retira del proyecto los resultados y las referencias de HidroCAUMAX, incluido el grupo **HidroCAUMAX · Capas de referencia** y Google Satellite. Cancela las cargas pendientes para evitar que reaparezcan. La barra y los botones GEA/D8 conservan todos los archivos generados, exportaciones, respaldos y cachés. Los archivos de referencia, incluido P0, se conservan siempre. Las capas ajenas y los grupos que las contienen se mantienen. El inicio de otra consulta de cuenca conserva las referencias.
 
 El comando nativo **Cargar capas CAUMAX** encuadra la península ibérica y Baleares con un margen, adaptándose al tamaño del mapa y a su sistema de referencia. El encuadre no se impone al abrir un proyecto existente ni al navegar después.
 
@@ -291,17 +291,17 @@ AEMET · precipitación (inventario histórico), Tramos de ríos · Pfafstetter 
 - La interpretación morfológica funciona localmente y sin conexión. No necesita claves, cuentas ni servicios de IA.
 - En **Windows de 64 bits**, TauDEM 5.5.0, MPI y sus bibliotecas y datos de GDAL/PROJ están incluidos en el ZIP y se preparan automáticamente. **CAUMAX es el único complemento previo**; el usuario no instala otro complemento ni un motor hidrológico adicional. Se reutilizan las bibliotecas de ejecución de C++ de QGIS/Windows. El paquete de ejecutables integrado es para Windows: en Linux/macOS se requieren los motores GRASS o TauDEM/MPI ya disponibles en esa instalación; no se presenta el ZIP de Windows como un runtime multiplataforma.
 
-La versión v1.0.75 se distribuye en el canal **estable** (`experimental=False`). El código contiene controles de cobertura, NoData y errores. Sus resultados deben revisarse con las fuentes y la resolución de cada proyecto.
+La versión v1.0.76 se distribuye en el canal **estable** (`experimental=False`). El código contiene controles de cobertura, NoData y errores. Sus resultados deben revisarse con las fuentes y la resolución de cada proyecto.
 
 ## Instalación
 
 **Cambio de numeración anterior:** v1.0 reinició la serie pública desde 1.2.13. Los usuarios que aún tengan 1.2.13 deben instalar manualmente el ZIP de la serie 1.0.x; quienes ya tengan 1.0.0 podrán actualizar a 1.0.5 y posteriores desde el gestor de QGIS, con este repositorio habilitado.
 
 
-Descargas de la versión **v1.0.75**:
+Descargas de la versión **v1.0.76**:
 
-- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.75/HidroCAUMAX_v1_0_75.zip).
-- [Instalador de Windows](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.75/HidroCAUMAX_v1_0_75_Setup.exe), con icono propio de río en crecida.
+- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.76/HidroCAUMAX_v1_0_76.zip).
+- [Instalador de Windows](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.76/HidroCAUMAX_v1_0_76_Setup.exe), con icono propio de río en crecida.
 
 **En Windows**, cierra QGIS, ejecuta el instalador y selecciona tu perfil de QGIS 3. El asistente muestra el destino dentro de `%APPDATA%\QGIS\QGIS3\profiles`, trabaja con el usuario actual y no necesita permisos de administrador. Después, abre QGIS con ese perfil y activa HidroCAUMAX. QGIS y CAUMAX original deben estar instalados previamente. Los perfiles ubicados fuera de la carpeta habitual pueden usar el ZIP desde QGIS.
 
@@ -309,7 +309,7 @@ La instalación nueva se prepara antes de sustituir la anterior. Si ya había Hi
 
 **Instalación mediante ZIP**, válida también en Linux y macOS:
 
-1. Utiliza el archivo **HidroCAUMAX_v1_0_75.zip** de la publicación estable, en la sección **Assets** de GitHub Releases.
+1. Utiliza el archivo **HidroCAUMAX_v1_0_76.zip** de la publicación estable, en la sección **Assets** de GitHub Releases.
 2. En QGIS abre **Complementos → Administrar e instalar complementos → Instalar a partir de ZIP** y selecciona el instalable, sin descomprimirlo.
 3. Si ya utilizas HidroCAUMAX, acepta sustituir el complemento anterior y reinicia QGIS para cargar juntos todos los módulos de la nueva versión. La carpeta interna permanece como **caumax_consulta** para conservar la identidad de instalación.
 4. Activa CAUMAX 3.0, carga sus capas y realiza una consulta válida. Pulsa **Cuenca hidrográfica** para abrir las herramientas ampliadas.
@@ -469,7 +469,7 @@ No se incluyen capas de proyectos, sesiones guardadas, cachés, credenciales ni 
 El empaquetado utiliza **Python 3.10 o posterior** y su biblioteca estándar; no necesita iniciar QGIS:
 
 ```text
-python scripts/build_release.py --output dist --tag v1.0.75
+python scripts/build_release.py --output dist --tag v1.0.76
 ```
 
 Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. Los archivos resultantes quedan fuera del control de versiones mediante `.gitignore`.
@@ -477,8 +477,8 @@ Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. L
 Para añadir el instalador Windows se necesitan **NSIS (`makensis`) y 7-Zip (`7z` o `7zz`)** en la máquina de compilación. No se requiere Python en el equipo donde se ejecuta el instalador:
 
 ```text
-python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_75.zip --manifest dist/release_manifest.json --output-dir dist
-python scripts/build_release.py --output dist --tag v1.0.75 --reuse-zip dist/HidroCAUMAX_v1_0_75.zip --installer dist/HidroCAUMAX_v1_0_75_Setup.exe --installer-manifest dist/installer_manifest.json
+python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_76.zip --manifest dist/release_manifest.json --output-dir dist
+python scripts/build_release.py --output dist --tag v1.0.76 --reuse-zip dist/HidroCAUMAX_v1_0_76.zip --installer dist/HidroCAUMAX_v1_0_76_Setup.exe --installer-manifest dist/installer_manifest.json
 ```
 
 El empaquetador verifica los archivos realmente contenidos en el EXE frente al ZIP, registra las fuentes y la versión del compilador y añade el instalador a las sumas SHA-256 y la página de descarga. El ZIP es reproducible byte a byte; no se presupone que dos versiones distintas de NSIS produzcan un EXE idéntico.

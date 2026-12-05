@@ -3,6 +3,7 @@ from dataclasses import replace
 from pathlib import Path
 import re
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -15,7 +16,11 @@ from qgis.gui import QgsMapToolEmitPoint, QgsMapToolPan
 
 import test_drainage_dialog as fixture
 from caumax_consulta.basin_dialog import BasinDialog
+from caumax_consulta.crop_edit import CropEditTask
+from caumax_consulta.hypsometric_selection import AltitudeSelectionTask
 from caumax_consulta.hypsometry import curve_plot_point
+from caumax_consulta.po_clip import PoClipTask
+from caumax_consulta.soil_basin_controller import SoilClipTask
 from caumax_consulta.terrain import analyze_basin
 
 
@@ -212,3 +217,53 @@ class HypsometryMapLinkTests(unittest.TestCase):
 
     def test_snzi_map_and_chart(self):
         self.check_chart_and_map('caumax_raster', 'SNZI')
+
+    def test_map_cleanup_preserves_displayed_raster_and_late_task_outputs(self):
+        for kind, title in (('rational', 'IC-5.2'), ('caumax_raster', 'SNZI')):
+            with self.subTest(kind=kind):
+                widget = self.open_dialog(kind, title)
+                dialog = self.fixture.dialogs[-1]
+                self.map_click(500087.5, 4699937.5)
+                self.wait_for(widget, lambda: widget._selection_layer is not None)
+                selected_id = widget._selection_layer.id()
+                selected_path = Path(widget._selection_path)
+                self.addCleanup(selected_path.unlink, missing_ok=True)
+                expected = {selected_path: selected_path.read_bytes()}
+
+                # The worker has saved each file but its GUI callback is still queued.
+                def completed_path(product):
+                    path = self.fixture.folder / f'{kind}-{product}.tif'
+                    expected[path] = self.sources[self.dem]
+                    path.write_bytes(expected[path])
+                    return path
+
+                geometry, crs = self.analysis.geometry_wkb, self.analysis.crs_wkt
+                crops = []
+                for crop_kind in ('po', 'pd'):
+                    path = completed_path(crop_kind)
+                    task = PoClipTask(0, self.dem, geometry, crs, path,
+                                      dialog._official_crop_finished, kind=crop_kind)
+                    task.selected_period = 100 if crop_kind == 'pd' else None
+                    task.result = path
+                    setattr(dialog, f'_{crop_kind}_clip_task', task)
+                    crops.append(task)
+                edit = CropEditTask(self.analysis, SimpleNamespace(kind='po'), {},
+                                    completed_path('edited'), None, dialog._crop_edit_finished)
+                edit.result = {}
+                dialog._clip_edit_task = edit
+                soil = SoilClipTask(self.analysis, str(self.dem), dialog._soil_basin_controller.finish,
+                                    destination=completed_path('soil'))
+                dialog._soil_basin_controller._task = soil
+                shade = AltitudeSelectionTask(widget._selection_generation, self.dem, geometry,
+                                              crs, 100, 120, widget._selection_finished)
+                shade.result = {'path': str(completed_path('shade'))}
+                widget._selection_task = shade
+
+                dialog.dispose(preserve_generated_files=True)
+                dialog.close()
+                for task in (*crops, edit, soil, shade):
+                    task.finished(False)
+
+                self.assertIsNone(self.fixture.project.mapLayer(selected_id))
+                self.assertIsNone(widget._map_selection.marker)
+                self.assertEqual({path: path.read_bytes() for path in expected}, expected)

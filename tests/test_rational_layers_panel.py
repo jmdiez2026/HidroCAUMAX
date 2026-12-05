@@ -466,6 +466,11 @@ class RationalLayersPanelTests(unittest.TestCase):
         self.assertIs(clean.parent(), outlet.parent())
         self.assertLess(outlet.geometry().right(), clean.x())
         self.assertLessEqual(abs(clean.geometry().center().y()-outlet.geometry().center().y()), 1)
+        with patch('caumax_consulta.clean_layers_ui.confirm_cleanup',
+                   return_value='Los archivos generados se conservan.') as cleanup:
+            clean.click()
+        cleanup.assert_called_once_with(panel, iface=panel.iface)
+        self.assertIn('archivos generados se conservan', panel.drainage_status.text())
         from caumax_consulta import improved_storage as storage
         folder = storage.export_directory()
         with patch.object(module.QFileDialog, 'getSaveFileName', return_value=('', '')) as chooser:

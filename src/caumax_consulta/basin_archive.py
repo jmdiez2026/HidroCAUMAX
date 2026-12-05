@@ -189,12 +189,8 @@ def save_complete_basin(destination, *, project=None, iface=None,
         raise ValueError('El destino ya existe o no es una carpeta válida.')
     project = project or QgsProject.instance()
     improved = export_directory().resolve()
-    # User archives must survive the destructive "Limpiar capas" action, which
-    # deliberately clears ResolucionMejorada and its private backups.
-    if improved == destination.parent or improved in destination.parents:
-        raise ValueError('Guarda CUENCA fuera de ResolucionMejorada para que Limpiar capas no borre el archivo.')
     with tempfile.TemporaryDirectory(prefix='.hidrocuenca-stage-', dir=destination.parent) as tmp:
-        stage = Path(tmp)
+        stage = Path(tmp).resolve()
         zip_path = stage / 'complete.tmp'
         digests = {}
         total = [0]
@@ -285,7 +281,7 @@ def save_complete_basin(destination, *, project=None, iface=None,
                             'Descripción de cuenca no serializable: ' + str(error)[:250])
                 if improved.is_dir():
                     for file in sorted(improved.rglob('*')):
-                        if (not file.is_file() or file.is_symlink()
+                        if (stage in file.parents or not file.is_file() or file.is_symlink()
                                 or EXTENSION in file.suffix.lower()
                                 or 'CuencasGuardadas' in file.relative_to(improved).parts):
                             continue

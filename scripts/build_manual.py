@@ -21,8 +21,8 @@ import pypdfium2
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'src' / 'caumax_consulta' / 'docs' / 'manual'
 RAMP_SOURCE = ROOT / 'src' / 'caumax_consulta' / 'po_style.py'
-REVISION = '1.0.75'
-REVIEW_DATE = '04/12/2026'
+REVISION = '1.0.76'
+REVIEW_DATE = '05/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
     (Path('C:/Windows/Fonts/arial.ttf'), Path('C:/Windows/Fonts/arialbd.ttf')),
@@ -68,7 +68,7 @@ CHAPTERS = [
  ], [
    ('Capas','Cargar o retirar las referencias gestionadas en el árbol de QGIS. Permite cancelar la carga.'),
    ('Abrir proyecto','Recuperar una consulta SNCZI o aplicación IC-5.2 desde un JSON, o importar las capas de un paquete .hidrocuenca.'),
-   ('Limpiar capas','Retirar los resultados o referencias gestionados, con las reglas de conservación específicas.'),
+   ('Limpiar capas','Retirar de QGIS los resultados y referencias de HidroCAUMAX. Conserva los archivos generados.'),
    ('Actualizar','Consultar la publicación estable, verificarla e instalar una versión compatible.'),
    ('Ayuda','Desplegar Manual de Usuario y Acerca de HidroCAUMAX. El manual está disponible sin conexión.'),
  ]),
@@ -251,7 +251,7 @@ CHAPTERS = [
  ]),
  ('Actualizar, limpiar y resolver incidencias', [
    ('Actualizar', 'Pulsa <b>Actualizar</b> en la barra o en el aviso de QGIS. Si hay una actualización compatible, se descarga el paquete, se comprueba su integridad y se instala. Espera al aviso <b>Actualización de HidroCAUMAX completada</b>. Si hay un cálculo activo, termina o cancela el trabajo antes de volver a intentarlo.'),
-   ('Limpieza de mapa', 'El botón de la barra y los botones rojos de los diálogos ejecutan la <b>misma limpieza directa</b>, sin confirmación. Se retiran capas y se eliminan del disco los productos generados, copias y cachés. El borrado no se puede deshacer. Se protegen los datos originales de CAUMAX, el P₀ de referencia y las capas ajenas. Si quedan archivos por eliminar, abre en QGIS <b>Ver → Paneles → Mensajes del registro</b> y consulta la pestaña <b>HidroCAUMAX</b> para ver sus rutas.'),
+   ('Limpieza de mapa', 'El menú, el botón de la barra y los botones rojos del Método Racional y de la ventana D8 ejecutan la <b>misma limpieza directa</b>. Retiran de QGIS las capas de resultados y referencias gestionadas, y cancelan las tareas que podrían volver a añadirlas. Conservan todos los archivos generados, exportaciones, copias de seguridad y cachés, dentro de <b>C:\\HidroCAUMAX</b> o en cualquier otra carpeta. Las capas oficiales de CAUMAX y las capas ajenas a HidroCAUMAX siguen cargadas.'),
    ('Resolución de fallos', 'Si un MDT 5 m no genera productos, revisa cobertura, descargas, cierre, CRS y TauDEM. Si faltan direcciones, comprueba que la exportación ESRI D8 ha terminado. Si no aparece una capa WMS, comprueba red, zona, escala y visibilidad.'),
    ('Al comunicar un error', 'Indica la versión de QGIS y CAUMAX, las coordenadas X/Y, el CRS, la resolución, la acción ejecutada y el texto del aviso. Para un problema de D8, incluye también el umbral y si ocurrió durante la descarga, el cálculo o la exportación.'),
    ('Ayuda sin conexión', 'Abre <b>Ayuda → Manual de Usuario</b>. Pulsa <b>Abrir el índice</b> en la portada y elige un capítulo con un clic. También puedes usar el desplegable <b>Página</b>. <b>Abrir PDF</b> abre el documento con sus enlaces en el lector del equipo.'),

@@ -380,7 +380,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.assertLessEqual(frame.width() - 1 - clean.geometry().right(), right_margin + 2)
         with patch('caumax_consulta.clean_layers_ui.confirm_cleanup', return_value='Limpieza terminada') as cleanup:
             clean.click()
-        cleanup.assert_called_once_with(self.dialog)
+        cleanup.assert_called_once_with(self.dialog, iface=self.bridge.iface)
         self.assertEqual(binding.error.text(), 'Limpieza terminada')
 
     def test_separate_gea_calculate_leaves_native_button_unchanged_and_cleans_up(self):

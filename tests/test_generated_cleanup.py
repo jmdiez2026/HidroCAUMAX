@@ -1,194 +1,139 @@
-"""Disk removal is exercised only on temporary datasets, never user caches."""
+"""Removing generated layers from QGIS leaves all files on disk intact."""
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
-from osgeo import gdal, osr
+
+from osgeo import gdal, ogr, osr
 from qgis.core import QgsApplication, QgsProject, QgsRasterLayer, QgsVectorLayer
+
 from caumax_consulta import generated_cleanup as cleanup
+from caumax_consulta import improved_layers, map_services
+from caumax_consulta.layer_order import EXPORT_OWNER_PROPERTY
 
 
 class GeneratedCleanupTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QgsApplication.instance() or QgsApplication([], False)
+        cls.app.initQgis()
 
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
         self.project = QgsProject()
         self.addCleanup(self.project.clear)
 
-    def raster(self, name, tagged=False):
-        path = self.root / name
-        ds = gdal.GetDriverByName('GTiff').Create(str(path), 3, 3, 1, gdal.GDT_Float32)
-        ds.SetGeoTransform((300000, 5, 0, 4700000, 0, -5))
-        crs = osr.SpatialReference(); crs.ImportFromEPSG(25830)
-        ds.SetProjection(crs.ExportToWkt()); ds.GetRasterBand(1).Fill(100)
-        if tagged:
-            ds.SetMetadataItem('HIDROCAUMAX_PRODUCT', 'ELEVATION')
-        ds = None
-        layer = QgsRasterLayer(str(path), name)
-        self.project.addMapLayer(layer)
-        return path, layer
-
-    def test_prior_tagged_export_removed_but_original_and_named_foreign_layer_survive(self):
-        exported, layer = self.raster('exported.tif', True)
-        native, original = self.raster('original.tif')
-        original.setCustomProperty('HidroCAUMAX/terrain_owner', 'original-display')
-        foreign, other = self.raster('MDT_5x5m.tif')
-        other_id = other.id()
-        memory = QgsVectorLayer('LineString?crs=EPSG:25830', 'network', 'memory')
-        memory.setCustomProperty('HidroCAUMAX/drainage_owner', 'test')
-        self.project.addMapLayer(memory)
-        plan = cleanup.deletion_plan(self.project, roots=[])
-        self.assertEqual(len(plan['layers']), 3)
-        self.assertIn(str(native), plan['protected'])
-        result = cleanup.delete_generated(plan, self.project)
-        self.assertFalse(exported.exists())
-        self.assertTrue(native.exists())
-        self.assertTrue(foreign.exists())
-        self.assertIsNotNone(self.project.mapLayer(other_id))
-        self.assertFalse(result['failed'])
-
-    def test_strict_cleanup_removes_exports_backups_all_cache_files_and_registry(self):
-        from caumax_consulta import improved_storage as storage
-        exported = self.root / 'plugin' / 'ResolucionMejorada'
-        backups = self.root / 'profile' / 'HidroCAUMAX' / 'ResolucionMejorada'
-        temp_cache = self.root / 'private-cache'
-        for root in (exported, backups, temp_cache / 'nested'):
-            root.mkdir(parents=True)
-        po = exported / storage.PO_FILENAME
-        po.write_bytes(b'Original included P0: never delete')
-        auxiliary = Path(str(po) + '.aux.xml')
-        auxiliary.write_bytes(b'Original P0 auxiliary')
-        (exported / storage.PAIR_INDEX).write_text('[]')
-        (exported / storage.GENERATED_INDEX).write_text('{}')
-        (backups / storage.BACKUP_INDEX).write_text('[]')
-        (backups / 'MDT_25m.tif').write_bytes(b'old preserved copy')
-        (backups / 'extra.tmp').write_bytes(b'stale temporary')
-        (temp_cache / 'nested' / 'directions.dat').write_bytes(b'worker data')
-        (temp_cache / 'nested' / 'worker.part').write_bytes(b'unfinished')
-        result_tif = exported / 'MDT_25m.tif'
-        ds = gdal.GetDriverByName('GTiff').Create(str(result_tif), 4, 4, 1, gdal.GDT_Float32)
-        ds.GetRasterBand(1).Fill(42)
-        ds = None
-        layer = QgsRasterLayer(str(result_tif), 'MDT mejorado')
-        layer.setCustomProperty('HidroCAUMAX/drainage_owner', 'test')
-        self.project.addMapLayer(layer)
-        manually_loaded = exported / 'unknown-old-file.txt'
-        manually_loaded.write_text('also from dedicated output store')
-        foreign = self.root / 'user-owned-original.tif'
-        foreign.write_bytes(b'unrelated file outside private stores')
-        with patch.object(storage, 'PLUGIN_ROOT', self.root / 'plugin'), \
-             patch.object(storage, 'po_path', return_value=po), \
-             patch.object(storage, 'backup_directory', return_value=backups), \
-             patch.object(cleanup, 'cache_roots', return_value=(temp_cache,)):
-            plan = cleanup.deletion_plan(self.project)
-            self.assertNotIn(str(result_tif.resolve()), plan['files'])
-            self.assertIn(str((temp_cache / 'nested' / 'worker.part').resolve()), plan['files'])
-            self.assertNotIn(str(po.resolve()), plan['files'])
-            self.assertNotIn(str(auxiliary.resolve()), plan['files'])
-            outcome = cleanup.delete_generated(plan, self.project)
-            self.assertFalse(outcome['failed'], outcome['failed'])
-            self.assertEqual(self.project.mapLayers(), {})
-            self.assertTrue(result_tif.exists())
-            self.assertTrue((exported / storage.PAIR_INDEX).exists())
-            self.assertTrue((exported / storage.GENERATED_INDEX).exists())
-            self.assertTrue(manually_loaded.exists())
-            self.assertFalse(backups.exists())
-            self.assertFalse(temp_cache.exists())
-            self.assertTrue(po.exists())
-            self.assertTrue(auxiliary.exists())
-            self.assertTrue(foreign.exists())
-            self.assertNotIn(cleanup.REGISTRY, self.project.customVariables())
-            # Repeated cleanup cannot resurrect any preserved export.
-            again = cleanup.deletion_plan(self.project)
-            self.assertFalse(again['files'])
-            self.assertFalse(again['layers'])
-
-    def test_late_gdal_auxiliary_is_deleted_after_original_tif(self):
-        cache = self.root / 'private-cache'
-        cache.mkdir()
-        target = cache / 'dem.tif'
-        target.write_bytes(b'generated')
-        auxiliary = Path(str(target) + '.aux.xml')
-        plan = cleanup.deletion_plan(self.project, roots=[cache])
-        real_unlink = Path.unlink
-        def unlink(path, *args, **kwargs):
-            if path == target:
-                auxiliary.write_bytes(b'GDAL sidecar written during release')
-            return real_unlink(path, *args, **kwargs)
-        with patch.object(Path, 'unlink', unlink):
-            result = cleanup.delete_generated(plan, self.project)
-        self.assertFalse(target.exists())
-        self.assertFalse(auxiliary.exists())
-        self.assertFalse(cache.exists())
-        self.assertFalse(result['failed'])
-        self.assertEqual(len(result['removed']), 2)
-
-    def test_registered_shapefile_family_and_unloaded_exports_are_included(self):
-        target = self.root / 'network.shp'
-        for suffix in ('.shp', '.shx', '.dbf', '.prj'):
-            target.with_suffix(suffix).write_bytes(b'created by the test')
-        unrelated = self.root / 'network.txt'; unrelated.write_text('keep')
-        cleanup.register_dataset(target, self.project)
-        plan = cleanup.deletion_plan(self.project, roots=[])
-        self.assertEqual(len(plan['files']), 4)
-        result = cleanup.delete_generated(plan, self.project)
-        self.assertEqual(len(result['removed']), 4)
-        self.assertTrue(unrelated.exists())
-
-    def test_replaced_file_after_review_is_preserved_and_reported(self):
-        path = self.root / 'saved.tif'; path.write_bytes(b'old')
-        cleanup.register_dataset(path, self.project)
-        plan = cleanup.deletion_plan(self.project, roots=[])
-        path.write_bytes(b'a different dataset')
-        result = cleanup.delete_generated(plan, self.project)
-        self.assertTrue(path.exists())
-        self.assertEqual(len(result['failed']), 1)
-
-    def test_registered_buffer_view_with_changed_source_is_preserved(self):
-        from caumax_consulta.po_clip import BUFFER_BAND_PROPERTY
-
-        data, _ = self.raster('crop.tif')
-        alpha, _ = self.raster('alpha.tif')
-        path = self.root / 'view.vrt'
-        view = gdal.BuildVRT(str(path), [str(data), str(alpha)], separate=True)
-        view.GetRasterBand(2).SetColorInterpretation(gdal.GCI_AlphaBand)
-        view = None
-        layer = QgsRasterLayer(str(path), 'Vista del recorte', 'gdal')
+    def raster(self, path, *, product=None):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        dataset = gdal.GetDriverByName('GTiff').Create(str(path), 3, 3, 1, gdal.GDT_Float32)
+        dataset.SetGeoTransform((300000, 5, 0, 4700000, 0, -5))
+        crs = osr.SpatialReference()
+        crs.ImportFromEPSG(25830)
+        dataset.SetProjection(crs.ExportToWkt())
+        dataset.GetRasterBand(1).Fill(100)
+        if product is not None:
+            dataset.SetMetadataItem('HIDROCAUMAX_PRODUCT', product)
+        dataset = None
+        layer = QgsRasterLayer(str(path), path.stem, 'gdal')
         self.assertTrue(layer.isValid())
-        layer.setCustomProperty(BUFFER_BAND_PROPERTY, 2)
-        self.project.addMapLayer(layer)
-        cleanup.register_dataset(path, self.project)
-        plan = cleanup.deletion_plan(self.project, roots=[])
-        self.assertIn(str(path.resolve()), plan['buffer_views'])
-        original = path.read_text(encoding='utf-8')
-        replacement = original.replace('alpha.tif', 'different-mask.tif')
-        self.assertNotEqual(original, replacement)
-        path.write_text(replacement, encoding='utf-8')
-        result = cleanup.delete_generated(plan, self.project)
-        self.assertTrue(path.exists())
-        self.assertEqual(len(result['failed']), 1)
-        self.assertTrue(data.exists())
-        self.assertTrue(alpha.exists())
+        return layer
 
-    def test_generated_cache_without_open_layers_and_locked_file(self):
-        cache = self.root / 'cache'; cache.mkdir()
-        first = cache / 'mdt.tif'; first.write_bytes(b'cache terrain')
-        second = cache / 'd8.tif'; second.write_bytes(b'cache directions')
-        plan = cleanup.deletion_plan(self.project, roots=[cache])
-        original = Path.unlink
-        def unlink(path, *args, **kwargs):
-            if path == second:
-                raise PermissionError('used by another process')
-            return original(path, *args, **kwargs)
-        with patch.object(Path, 'unlink', unlink):
-            result = cleanup.delete_generated(plan, self.project)
-        self.assertFalse(first.exists()); self.assertTrue(second.exists())
-        self.assertEqual(len(result['failed']), 1)
+    def vector_export(self, path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        dataset = ogr.GetDriverByName('ESRI Shapefile').CreateDataSource(str(path))
+        crs = osr.SpatialReference()
+        crs.ImportFromEPSG(25830)
+        layer = dataset.CreateLayer(path.stem, crs, ogr.wkbLineString)
+        feature = ogr.Feature(layer.GetLayerDefn())
+        feature.SetGeometry(ogr.CreateGeometryFromWkt('LINESTRING (300000 4700000,300005 4700005)'))
+        self.assertEqual(layer.CreateFeature(feature), ogr.OGRERR_NONE)
+        feature = layer = dataset = None
+        vector = QgsVectorLayer(str(path), 'Red de drenaje exportada', 'ogr')
+        self.assertTrue(vector.isValid())
+        return vector
+
+    def test_removes_loaded_results_and_keeps_generated_files_inside_and_outside(self):
+        managed = self.root / 'HidroCAUMAX'
+        cache = self.root / 'temp_qgis'
+        external = self.root / 'trabajos' / 'Proyecto docente'
+        official_group = self.project.layerTreeRoot().addGroup('CAUMAX_CAPAS')
+        official = self.raster(self.root / 'datos' / 'MDT_original.tif')
+        self.project.addMapLayer(official, False)
+        official_group.addLayer(official)
+        cleanup.register_dataset(Path(official.source()), self.project)
+        foreign = self.raster(external / 'MDT_5x5m.tif')
+        foreign.setName('HidroCAUMAX · MDT 5 m')
+        self.project.addMapLayer(foreign)
+
+        model = self.raster(managed / 'ResolucionMejorada' / 'MDT_25m.tif', product='ELEVATION')
+        model.setCustomProperty('HidroCAUMAX/drainage_owner', 'test')
+        exported = self.vector_export(external / 'Capas' / 'red.shp')
+        legacy = self.raster(external / 'capa_antes_exportada.tif', product='ELEVATION')
+        cached = self.raster(cache / 'work' / 'previous_display.tif')
+        outputs = (model, exported, legacy, cached)
+        for layer in outputs:
+            self.project.addMapLayer(layer)
+        cleanup.register_dataset(Path(exported.source().split('|', 1)[0]), self.project)
+        unloaded = external / 'cierre_no_cargado.shp'
+        unloaded.write_bytes(b'export not loaded')
+        unloaded.with_suffix('.dbf').write_bytes(b'companion data')
+        cleanup.register_dataset(unloaded, self.project)
+        for path in (managed / 'CopiasSeguridad' / 'previous.tif',
+                     cache / 'work' / 'cache.bin',
+                     external / 'Resumen.pdf'):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b'generated file outside the active layer tree')
+
+        remaining_ids = {official.id(), foreign.id()}
+        contents = {path: path.read_bytes() for path in self.root.rglob('*') if path.is_file()}
+        registry = self.project.customVariables()
+        with (patch.object(cleanup, '_owned_storage_roots', return_value=(managed, cache)),
+              patch.object(Path, 'unlink', side_effect=AssertionError('Limpiar capas no elimina archivos'))):
+            self.assertEqual(cleanup.clear_loaded_layers(self.project), len(outputs))
+            self.assertEqual(cleanup.clear_loaded_layers(self.project), 0)
+        self.assertEqual(set(self.project.mapLayers()), remaining_ids)
+        self.assertEqual(self.project.customVariables(), registry)
+        for path, content in contents.items():
+            with self.subTest(path=path):
+                self.assertEqual(path.read_bytes(), content)
+
+    def test_detaches_edited_crops_exports_and_legacy_imports_by_ownership(self):
+        tree = self.project.layerTreeRoot()
+        group = tree.addGroup('HidroCAUMAX mejoradas')
+        group.setCustomProperty(improved_layers.GROUP_PROPERTY, True)
+        imported = self.raster(self.root / 'legacy' / 'imported.tif')
+        imported.setCustomProperty(improved_layers.SOURCE_PROPERTY, 'legacy import')
+        self.project.addMapLayer(imported, False)
+        group.addLayer(imported)
+        # A foreign layer sharing even the same source must keep its own tree node.
+        foreign = QgsRasterLayer(imported.source(), 'Mi ráster', 'gdal')
+        self.project.addMapLayer(foreign, False)
+        group.addLayer(foreign)
+        exported = QgsVectorLayer('LineString?crs=EPSG:25830', 'Divisoria exportada', 'memory')
+        exported.setCustomProperty(EXPORT_OWNER_PROPERTY, 'HidroCAUMAX')
+        self.project.addMapLayer(exported)
+        edited = self.raster(self.root / 'another' / 'edited.tif')
+        edited.setCustomProperty('HidroCAUMAX/hydrology_edited', True)
+        self.project.addMapLayer(edited)
+        crop = self.raster(self.root / 'another' / 'crop.tif')
+        crop.setCustomProperty('HidroCAUMAX/hydrology_clipped', 'po')
+        self.project.addMapLayer(crop)
+        reference = self.raster(self.root / 'data' / 'reference.tif')
+        reference.setCustomProperty(map_services.SERVICE_PROPERTY, 'test')
+        reference.setCustomProperty(map_services.LAYER_PROPERTY, 'raster')
+        self.project.addMapLayer(reference)
+        contents = {Path(layer.source()): Path(layer.source()).read_bytes()
+                    for layer in (imported, edited, crop, reference)}
+        foreign_id = foreign.id()
+
+        self.assertEqual(cleanup.clear_loaded_layers(self.project), 5)
+        self.assertEqual(set(self.project.mapLayers()), {foreign_id})
+        self.assertIsNotNone(tree.findLayer(foreign_id))
+        self.assertIsNone(tree.findGroup('HidroCAUMAX mejoradas'))
+        for path, content in contents.items():
+            self.assertEqual(path.read_bytes(), content)
 
 
 if __name__ == '__main__':

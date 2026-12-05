@@ -221,17 +221,26 @@ class StorageTests(unittest.TestCase):
             self.assertEqual((self.folder/name).read_bytes(), payload, name)
         self.assertEqual(remove_improved_folder_group(self.project), 0)
 
-    def test_network_reexport_does_not_change_latest_pair_and_cleanup_survives_project_reopen(self):
+    def test_network_reexport_and_layer_cleanup_keep_the_exported_pair_and_files(self):
         first = self.pair('25'); second = self.pair('5')
         network = self.shape()
-        storage.po_path().write_bytes(b'protected bundled source')
+        source = storage.po_path()
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_bytes(b'protected bundled source')
         storage.record_exports({'dem':str(first[0]),'directions_caumax':str(first[1]),'network':str(network)})
         self.assertEqual(storage.latest_pair(), second)
-        from caumax_consulta.generated_cleanup import deletion_plan
-        plan = deletion_plan(project=self.project, roots=[])
-        self.assertIn(str(network.resolve()), plan['files'])
-        self.assertIn(str(network.with_suffix('.dbf').resolve()), plan['files'])
-        self.assertNotIn(str(storage.po_path().resolve()), plan['files'])
+        from caumax_consulta.generated_cleanup import clear_loaded_layers
+
+        layer = QgsVectorLayer(str(network), 'Red de drenaje', 'ogr')
+        self.assertTrue(layer.isValid())
+        layer_id = layer.id()
+        self.project.addMapLayer(layer)
+        paths = (*second, network, network.with_suffix('.dbf'), source)
+        saved = {path: path.read_bytes() for path in paths}
+        self.assertEqual(clear_loaded_layers(self.project), 1)
+        self.assertIsNone(self.project.mapLayer(layer_id))
+        self.assertEqual(storage.latest_pair(), second)
+        self.assertEqual({path: path.read_bytes() for path in paths}, saved)
 
 
 if __name__ == '__main__': unittest.main()

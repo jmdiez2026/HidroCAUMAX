@@ -1,3 +1,7 @@
+# HidroCAUMAX 1.0.76 (05/12/2026)
+
+- **Limpiar capas** retira de QGIS los resultados y referencias gestionados y conserva los archivos generados en cualquier carpeta, incluidas las exportaciones, copias de seguridad y cachés.
+
 # HidroCAUMAX 1.0.75 (04/12/2026)
 
 - Repinta el mapa de QGIS al retirar las **Curvas de Nivel** en IC-5.2 y SNZI para evitar que quede visible su dibujo anterior.

@@ -123,17 +123,22 @@ def clear_canvas_overlays():
             _canvases.discard(canvas)
 
 
+def refresh_canvas(canvas):
+    # A running render can publish an earlier layer set after removal.
+    try:
+        canvas.stopRendering()
+        canvas.clearCache()
+        canvas.refresh()
+        canvas.scene().update()
+        canvas.viewport().update()
+        return True
+    except RuntimeError:
+        return False
+
+
 def _refresh_canvases():
     for canvas in tuple(_canvases):
-        try:
-            # A render started before layer removal must not publish its stale
-            # image after the graphics items have already been cleared.
-            canvas.stopRendering()
-            canvas.clearCache()
-            canvas.refresh()
-            canvas.scene().update()
-            canvas.viewport().update()
-        except RuntimeError:
+        if not refresh_canvas(canvas):
             _canvases.discard(canvas)
 
 
@@ -176,7 +181,8 @@ def clear_delineation_layers(project=None, *, preserve_published_drainage=False)
 
 
 def clear_delineations(*, close_dialogs=False, project=None, include_exports=False,
-                       include_references=False, preserve_published_drainage=False):
+                       include_references=False, preserve_published_drainage=False,
+                       preserve_generated_files=False):
     """Clear every query, keeping dialogs open unless a new red point begins."""
     project = QgsProject.instance() if project is None else project
     before = set(project.mapLayers())
@@ -197,7 +203,10 @@ def clear_delineations(*, close_dialogs=False, project=None, include_exports=Fal
             if getattr(dialog, '_disposed', False):
                 continue
             if close_dialogs:
-                dialog.dispose()
+                if preserve_generated_files:
+                    dialog.dispose(preserve_generated_files=True)
+                else:
+                    dialog.dispose()
                 dialog.close()
             else:
                 dialog._clear_local_delineation()

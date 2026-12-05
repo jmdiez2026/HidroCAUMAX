@@ -1576,7 +1576,8 @@ class BasinDialog(QDialog):
         kind, period = task.kind, task.selected_period
         prefix = '_po' if kind == 'po' else '_pd'
         if self._disposed or task is not getattr(self, prefix + '_clip_task'):
-            discard_crop_output(task.result)
+            if not getattr(task, 'preserve_generated_files', False):
+                discard_crop_output(task.result)
             return
         setattr(self, prefix + '_clip_task', None)
         self._restore_crop_actions(kind, period)
@@ -2100,7 +2101,8 @@ class BasinDialog(QDialog):
                     if editor is not None:
                         editor.save_failed()
                     self._refresh_basin_hydrology_controls()
-            task.discard_result()
+            if not getattr(task, 'preserve_generated_files', False):
+                task.discard_result()
             return
         self._clip_edit_task = None
         self._refresh_basin_hydrology_controls()
@@ -4365,11 +4367,16 @@ class BasinDialog(QDialog):
             except Exception as error:
                 QMessageBox.critical(self, 'Abrir proyecto', str(error))
 
-    def dispose(self, *args):
+    def dispose(self, *args, preserve_generated_files=False):
         if self._disposed:
             return
         self._disposed = True
-        self._soil_basin_controller.dispose()
+        if preserve_generated_files:
+            # A worker may already have finalized a file whose callback is queued.
+            for task in (self._po_clip_task, self._pd_clip_task, self._clip_edit_task):
+                if task is not None:
+                    task.preserve_generated_files = True
+        self._soil_basin_controller.dispose(preserve_generated_files=preserve_generated_files)
         self._stop_flow_animation()
         for signal in self._preview_signals:
             try:
@@ -4384,7 +4391,7 @@ class BasinDialog(QDialog):
         self._cancel_legacy_area_recovery()
         self._invalidate_po_clip()
         self._invalidate_pd_clip()
-        self.hypsometry_widget.dispose()
+        self.hypsometry_widget.dispose(preserve_generated_files=preserve_generated_files)
         self.course_terrain_widget.clear()
         self.quantiles_widget.course_profile.dispose()
         from .delineation_cleanup import unregister_dialog

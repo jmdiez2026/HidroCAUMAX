@@ -933,7 +933,7 @@ class HypsometricWidget(QWidget):
     def _selection_finished(self, task, success):
         path = (task.result or {}).get('path')
         if task is not self._selection_task or task.generation != self._selection_generation:
-            if path:
+            if path and not getattr(task, 'preserve_generated_files', False):
                 try:
                     Path(path).unlink(missing_ok=True)
                 except OSError:
@@ -994,7 +994,7 @@ class HypsometricWidget(QWidget):
             except RuntimeError:
                 pass
 
-    def _remove_layer(self):
+    def _remove_layer(self, *, preserve_generated_files=False):
         layer, self._selection_layer = self._selection_layer, None
         if layer is not None:
             from qgis.core import QgsProject
@@ -1003,18 +1003,20 @@ class HypsometricWidget(QWidget):
             except RuntimeError:
                 pass
         path, self._selection_path = self._selection_path, None
-        if path:
+        if path and not preserve_generated_files:
             try:
                 Path(path).unlink(missing_ok=True)
             except OSError:
                 pass
 
-    def _cancel_selection(self):
+    def _cancel_selection(self, *, preserve_generated_files=False):
         self._selection_generation += 1
         task, self._selection_task = self._selection_task, None
         if task is not None:
+            if preserve_generated_files:
+                task.preserve_generated_files = True
             task.cancel()
-        self._remove_layer()
+        self._remove_layer(preserve_generated_files=preserve_generated_files)
         self._map_selection.clear()
 
     def _refresh(self, *unused):
@@ -1030,7 +1032,7 @@ class HypsometricWidget(QWidget):
         self.dispose()
         super().closeEvent(event)
 
-    def dispose(self):
-        self._cancel_selection()
+    def dispose(self, *, preserve_generated_files=False):
+        self._cancel_selection(preserve_generated_files=preserve_generated_files)
         self.clear_contours()
         self._map_selection.unbind()

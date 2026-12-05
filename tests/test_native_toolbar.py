@@ -1,12 +1,13 @@
 """Automatic tools and shared toolbar actions, including busy state and unload."""
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, patch, sentinel
 
 from qgis.PyQt.QtCore import QEvent, QObject, Qt, pyqtSignal
 from qgis.PyQt.QtTest import QTest
-from qgis.PyQt.QtWidgets import QDialogButtonBox, QMainWindow, QToolBar
-from qgis.core import QgsApplication, QgsProject, QgsVectorLayer
+from qgis.PyQt.QtWidgets import QDialog, QDialogButtonBox, QLineEdit, QMainWindow, QPushButton, QToolBar
+from qgis.core import QgsApplication, QgsProject, QgsVectorLayer, QgsWkbTypes
+from qgis.gui import QgsMapCanvas, QgsRubberBand
 
 from caumax_consulta import native_plugin as native
 from caumax_consulta import map_services as maps
@@ -109,13 +110,14 @@ class ToolbarTests(unittest.TestCase):
         self.assertEqual(self.storage_mocks['prepare_export_directory'].call_count, 2)
         self.storage_mocks['restore_exports'].assert_not_called()
 
-    def test_delete_button_uses_the_same_confirmed_disk_cleanup_as_the_d8_panel(self):
+    def test_delete_button_delegates_to_shared_layer_cleanup(self):
         p = self.plugin
         with patch.object(native, 'confirm_cleanup',
-                          return_value='Se han retirado 7 capas y eliminado 5 archivos.') as cleanup:
+                          return_value='Se han retirado 7 capas de QGIS. '
+                                       'Los archivos generados se conservan.') as cleanup:
             QTest.mouseClick(p._toolbar.widgetForAction(p.clear_layers_action), Qt.LeftButton)
         cleanup.assert_called_once_with(self.window, iface=self.iface)
-        self.assertIn('eliminado 5 archivos', self.messages.pushMessage.call_args.args[1])
+        self.assertIn('7 capas de QGIS', self.messages.pushMessage.call_args.args[1])
         self.assertEqual(self.messages.pushMessage.call_args.kwargs['duration'], 10)
         self.assertTrue(p.clear_layers_action.isEnabled())
 
@@ -148,22 +150,14 @@ class ToolbarTests(unittest.TestCase):
             layer.setCustomProperty(key, f'cuenca-{index}')
             project.addMapLayer(layer)
             owned.append(layer.id())
-        with patch.object(native, 'confirm_cleanup',
-                          side_effect=lambda *args, **kwargs: (
-                              'Se han retirado ' + str(clear_delineations(
-                                  close_dialogs=False, include_exports=True,
-                                  include_references=True)) +
-                              ' capas y eliminado 0 archivos.')):
-            self.plugin.clear_layers_action.trigger()
+        self.plugin.clear_layers_action.trigger()
         self.assertTrue(all(project.mapLayer(key) is None for key in owned))
         self.assertIs(project.mapLayer(foreign.id()), foreign)
         self.assertIs(project.mapLayer(reference.id()), reference)
         self.assertIsNone(project.mapLayer(exported_id))
         self.assertIn(f'{len(OWNER_PROPERTIES) + 1} capas', self.messages.pushMessage.call_args.args[1])
-        with patch.object(native, 'confirm_cleanup',
-                          return_value='No hay resultados ni referencias de HidroCAUMAX para limpiar.'):
-            self.plugin.clear_layers_action.trigger()
-        self.assertIn('No hay resultados', self.messages.pushMessage.call_args.args[1])
+        self.plugin.clear_layers_action.trigger()
+        self.assertIn('No hay capas', self.messages.pushMessage.call_args.args[1])
 
     def test_hidrocaumax_logo_changes_with_tool_state_without_disabling_restore(self):
         from qgis.PyQt.QtGui import QIcon
@@ -217,18 +211,31 @@ class ToolbarTests(unittest.TestCase):
         reference.setCustomProperty(maps.LAYER_PROPERTY, 'stations')
         project.addMapLayer(reference, False); group.addLayer(reference)
         self.assertTrue(self.plugin.reference_action.isChecked())
-        from caumax_consulta.delineation_cleanup import clear_delineations
-        with patch.object(native, 'confirm_cleanup',
-                          side_effect=lambda *args, **kwargs: (
-                              'Se han retirado ' + str(clear_delineations(
-                                  close_dialogs=False, include_exports=True,
-                                  include_references=True)) +
-                              ' capas y eliminado 0 archivos.')):
-            self.plugin.clear_layers_action.trigger()
+        self.plugin.clear_layers_action.trigger()
         self.assertFalse(project.mapLayers())
         self.assertFalse(project.layerTreeRoot().findGroups())
         self.assertFalse(self.plugin.reference_action.isChecked())
-        self.assertIn('1 capas', self.messages.pushMessage.call_args.args[1])
+        self.assertIn('1 capa', self.messages.pushMessage.call_args.args[1])
+
+    def test_clean_button_retires_native_outline_and_keeps_calculated_values(self):
+        class RationalMethodDialog(QDialog):
+            __module__ = 'caumax.rationalmethoddialog'
+
+        canvas = QgsMapCanvas(self.window)
+        dialog = RationalMethodDialog(self.window)
+        dialog.basinCalc = sentinel.native_calculation
+        dialog.txtArea = QLineEdit('17,25', dialog)
+        dialog.txtResultFlow = QLineEdit('8,51', dialog)
+        dialog.btnCalculate = QPushButton('Calcular', dialog)
+        dialog.rubberBand = QgsRubberBand(canvas, QgsWkbTypes.LineGeometry)
+
+        self.plugin.clear_layers_action.trigger()
+
+        self.assertIsNone(dialog.rubberBand)
+        self.assertIs(dialog.basinCalc, sentinel.native_calculation)
+        self.assertEqual(dialog.txtArea.text(), '17,25')
+        self.assertEqual(dialog.txtResultFlow.text(), '8,51')
+        self.assertTrue(dialog.btnCalculate.isEnabled())
 
     def test_toolbar_visible_on_load_and_after_qgis_restores_hidden_state(self):
         toolbar = self.plugin._toolbar

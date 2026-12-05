@@ -1259,20 +1259,18 @@ class CropEditDialogTests(unittest.TestCase):
         self.assertTrue(path.is_file())
         self.assert_originals()
 
-    def test_clean_layers_removes_the_edit_copy_not_the_official_raster(self):
-        self.crop('po')
+    def test_clean_layers_unloads_edited_crop_and_keeps_both_raster_files(self):
+        original_crop = self.crop('po')
         task = self.begin_edit('po')
         self.finish_edit(task)
-        from caumax_consulta.generated_cleanup import delete_generated, deletion_plan
+        from caumax_consulta.generated_cleanup import clear_loaded_layers
 
-        plan = deletion_plan(self.project, roots=[])
-        self.assertIn(str(task.path.resolve()), plan['files'])
-        # This dialog fixture uses a list-backed task manager so asynchronous
-        # work can be completed synchronously. Cleanup itself is real.
+        layer_id = self.dialog._active_clip_layer('po').id()
+        previous = {path: path.read_bytes() for path in (original_crop, task.path)}
         with patch('caumax_consulta.generated_cleanup._cancel_plugin_tasks'):
-            result = delete_generated(plan, self.project)
-        self.assertFalse(task.path.exists())
-        self.assertFalse(result['failed'], result['failed'])
+            self.assertGreaterEqual(clear_loaded_layers(self.project), 1)
+        self.assertIsNone(self.project.mapLayer(layer_id))
+        self.assertEqual({path: path.read_bytes() for path in previous}, previous)
         self.assert_originals()
 
     def test_clean_layers_keeps_user_export_after_loading_it_on_the_map(self):
@@ -1291,16 +1289,12 @@ class CropEditDialogTests(unittest.TestCase):
         self.assertEqual(reopened._po_visible_path, permanent)
         permanent_layer = reopened._active_clip_layer('po').id()
 
-        from caumax_consulta.generated_cleanup import delete_generated, deletion_plan
-        plan = deletion_plan(self.project, roots=[])
-        self.assertIn(permanent_layer, plan['layers'])
-        self.assertNotIn(str(permanent.resolve()), plan['files'])
-        self.assertIn(str(edited.path.resolve()), plan['files'])
+        from caumax_consulta.generated_cleanup import clear_loaded_layers
+
         with patch('caumax_consulta.generated_cleanup._cancel_plugin_tasks'):
-            result = delete_generated(plan, self.project)
-        self.assertFalse(result['failed'], result['failed'])
+            self.assertGreaterEqual(clear_loaded_layers(self.project), 1)
         self.assertNotIn(permanent_layer, self.project.mapLayers())
-        self.assertFalse(edited.path.exists())
+        self.assertEqual(edited.path.read_bytes(), edited_bytes)
         self.assertEqual(permanent.read_bytes(), edited_bytes)
         self.assert_originals()
 

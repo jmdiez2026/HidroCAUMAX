@@ -703,7 +703,7 @@ class RationalLayersBridge(QObject):
 
     def _request_cleanup(self, binding):
         from .clean_layers_ui import confirm_cleanup
-        message = confirm_cleanup(binding.dialog)
+        message = confirm_cleanup(binding.dialog, iface=self.iface)
         if message:
             binding.error.setText(message)
             binding.error.show()
