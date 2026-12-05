@@ -2,6 +2,7 @@
 from dataclasses import replace
 import os
 from pathlib import Path
+import shutil
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -21,6 +22,7 @@ from qgis.gui import QgsLayerTreeMapCanvasBridge, QgsMapCanvas, QgsMessageBar
 
 from caumax_consulta.delineation_cleanup import clear_delineation_layers
 from caumax_consulta import map_services as maps
+from caumax_consulta.po_style import PO_GRADUAL_STOPS
 
 
 class ReferenceLayerTests(unittest.TestCase):
@@ -48,14 +50,25 @@ class ReferenceLayerTests(unittest.TestCase):
         self.requests.append((uri, title, provider, QThread.currentThread()))
         return QgsRasterLayer(self.path, title, 'gdal')
 
+    def private_po_service(self, service):
+        source = service.path
+        path = Path(self.temp.name) / source.name
+        shutil.copyfile(source, path)
+        auxiliary = source.with_suffix(source.suffix + '.aux.xml')
+        # Preserve the shipped 100 m provider statistics in its test copy.
+        if service is maps.PO_SERVICE and auxiliary.is_file():
+            shutil.copyfile(auxiliary, path.with_suffix(path.suffix + '.aux.xml'))
+        return replace(service, path=path)
+
     def tearDown(self):
         QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
     def test_bundled_po_is_last_local_offline_layer_and_kept_on_repeat(self):
         self.assertTrue(maps.PO_SERVICE.path.is_file())
         self.assertEqual(maps.REFERENCE_SERVICES[-1], maps.PO_SERVICE)
+        service = self.private_po_service(maps.PO_SERVICE)
         self.load()
-        report = maps.load_reference_layers(self.project, services=(maps.PO_SERVICE,))
+        report = maps.load_reference_layers(self.project, services=(service,))
         self.assertEqual((report.added, report.failed), (1, 0))
         root, _ = self.groups()
         node = root.children()[-1]
@@ -65,25 +78,30 @@ class ReferenceLayerTests(unittest.TestCase):
         self.assertEqual(layer.crs().authid(), 'EPSG:25830')
         self.assertEqual((layer.rasterUnitsPerPixelX(), layer.rasterUnitsPerPixelY()), (100, 100))
         self.assertFalse(node.isVisible())
-        self.assertEqual(Path(layer.source()), maps.PO_SERVICE.path)
+        self.assertEqual(Path(layer.source()), service.path)
         renderer=layer.renderer()
         self.assertEqual(renderer.type(),'singlebandpseudocolor')
-        self.assertEqual((renderer.classificationMin(),renderer.classificationMax()),(0,152))
+        self.assertEqual(layer.customProperty('HidroCAUMAX/po_true_range_mm'), [0, 152])
+        low, high = layer.customProperty('HidroCAUMAX/po_display_range_mm')
+        self.assertLess(0, low)
+        self.assertLess(low, high)
+        self.assertLess(high, 152)
+        self.assertEqual((renderer.classificationMin(), renderer.classificationMax()), (low, high))
         colors=renderer.shader().rasterShaderFunction()
-        self.assertEqual(len(colors.colorRampItemList()),16)
-        self.assertEqual(len({item.color.name() for item in colors.colorRampItemList()}),16)
-        self.assertEqual(colors.colorRampItemList()[0].color.name(),'#d7191c')
-        self.assertEqual(colors.colorRampItemList()[-1].color.name(),'#1a9641')
-        self.assertEqual(colors.labelPrecision(),0)
+        self.assertEqual(len(colors.colorRampItemList()), PO_GRADUAL_STOPS)
+        self.assertEqual(colors.colorRampItemList()[0].color.name(), '#f2e8d3')
+        self.assertEqual(colors.colorRampItemList()[-1].color.name(), '#526c55')
+        self.assertTrue(colors.legendSettings().useContinuousLegend())
         node.setItemVisibilityChecked(True)
-        report = maps.load_reference_layers(self.project, services=(maps.PO_SERVICE,))
+        report = maps.load_reference_layers(self.project, services=(service,))
         self.assertEqual((report.added, report.existing), (0, 1))
         self.assertTrue(node.isVisible())
         self.assertEqual(clear_delineation_layers(self.project), 0)
 
     def test_caumax_po_is_an_independent_offline_reference_and_upgrades_open_groups(self):
-        service = maps.PO_CAUMAX_SERVICE
-        self.assertIn(service, maps.REFERENCE_SERVICES)
+        self.assertIn(maps.PO_CAUMAX_SERVICE, maps.REFERENCE_SERVICES)
+        official_source = self.private_po_service(maps.PO_CAUMAX_SERVICE)
+        fine_source = self.private_po_service(maps.PO_SERVICE)
         canvas = QgsMapCanvas()
         self.addCleanup(canvas.close)
         original_crs = QgsCoordinateReferenceSystem('EPSG:4326')
@@ -91,31 +109,34 @@ class ReferenceLayerTests(unittest.TestCase):
         canvas.setExtent(QgsRectangle(-4.9, 41.5, -4.5, 41.8))
         original_extent = QgsRectangle(canvas.extent())
         loader = maps.ReferenceLayerLoader(SimpleNamespace(mapCanvas=lambda: canvas),
-                                           project=self.project)
+                                           project=self.project, services=(official_source, fine_source))
         self.addCleanup(loader.dispose)
-        self.assertFalse(loader.add_bundled_po500_to_existing_group())
+        with patch.object(maps, 'PO_CAUMAX_SERVICE', official_source):
+            self.assertFalse(loader.add_bundled_po500_to_existing_group())
         self.assertFalse(self.project.layerTreeRoot().findGroup(maps.ROOT_TITLE))
 
-        maps.load_reference_layers(self.project, services=(maps.PO_SERVICE,))
+        maps.load_reference_layers(self.project, services=(fine_source,))
         group = self.project.layerTreeRoot().findGroup(maps.ROOT_TITLE)
         fine = group.children()[0]
         fine.setItemVisibilityChecked(True)
-        self.assertTrue(loader.add_bundled_po500_to_existing_group())
+        with patch.object(maps, 'PO_CAUMAX_SERVICE', official_source):
+            self.assertTrue(loader.add_bundled_po500_to_existing_group())
         self.assertIs(self.project.layerTreeRoot().findGroup(maps.ROOT_TITLE), group)
         self.assertTrue(fine.itemVisibilityChecked())
         official = next(node for node in group.findLayers()
-                        if node.layer().customProperty(maps.SERVICE_PROPERTY) == service.service_id)
+                        if node.layer().customProperty(maps.SERVICE_PROPERTY) == official_source.service_id)
         layer = official.layer()
         self.assertEqual(layer.name(), 'Po España (CLC2000) 500mx500v MITECO')
         self.assertEqual(layer.providerType(), 'gdal')
         self.assertEqual(layer.crs().authid(), 'EPSG:25830')
         self.assertEqual((layer.rasterUnitsPerPixelX(), layer.rasterUnitsPerPixelY()), (500, 500))
-        self.assertEqual(Path(layer.source()), service.path)
+        self.assertEqual(Path(layer.source()), official_source.path)
         self.assertIn('CEDEX', layer.attribution())
         self.assertFalse(official.itemVisibilityChecked())
         self.assertFalse(official.isExpanded())
-        self.assertFalse(loader.add_bundled_po500_to_existing_group())
-        repeated = maps.load_reference_layers(self.project, services=(service,))
+        with patch.object(maps, 'PO_CAUMAX_SERVICE', official_source):
+            self.assertFalse(loader.add_bundled_po500_to_existing_group())
+        repeated = maps.load_reference_layers(self.project, services=(official_source,))
         self.assertEqual((repeated.added, repeated.existing, repeated.failed), (0, 1, 0))
         self.assertEqual(len(group.findLayers()), 2)
         self.assertEqual(self.project.crs(), original_crs)

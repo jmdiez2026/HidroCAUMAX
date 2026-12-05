@@ -256,7 +256,7 @@ class ReleasePackagingTests(unittest.TestCase):
         cache=self.source/'__pycache__'
         cache.mkdir()
         (cache/'module.pyc').write_bytes(b'junk')
-        self.assertEqual(len(builder.source_files(self.source)),5)
+        self.assertEqual(len(builder.source_files(self.source)), 3 + len(builder.BUNDLED_IMPROVED_FILES))
         (self.source/'.env').write_text('secret-placeholder',encoding='utf-8')
         with self.assertRaisesRegex(ValueError,'hidden file'):
             self.build()
