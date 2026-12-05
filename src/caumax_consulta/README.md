@@ -1,6 +1,6 @@
 # HidroCAUMAX v.1.0
 
-Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica del paquete es **1.0.76** y la identificación visible es **HidroCAUMAX v.1.0**. Incluye procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales, **P₀ y precipitación máxima diaria de la cuenca**, e interpretación automática local. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio.
+Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica del paquete es **1.0.77** y la identificación visible es **HidroCAUMAX v.1.0**. Incluye procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales, **P₀ y precipitación máxima diaria de la cuenca**, e interpretación automática local. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio.
 
 En IC-5.2 y SNZI, el recuadro de Po incluye las superficies y porcentajes por grupo hidrológico HYSOGs, con recorte y exportación. Seleccionar una fila resalta ese grupo en la cuenca. Con la mano de QGIS, un clic dentro de la cuenca selecciona la fila correspondiente. **Flujo D8** abre en el primer fotograma y espera a que pulses **Reproducir**.
 
@@ -270,7 +270,7 @@ Al abrir la generación de resolución mejorada, sus grupos y leyendas aparecen 
 
 ## Correcciones de exportación y limpieza (1.0.17)
 
-La exportación de direcciones D8 CAUMAX/ESRI conserva la máscara real del MDT original aunque TauDEM haya asignado códigos en algunas celdas NoData del MDT; el GeoTIFF publicado se reabre y verifica. La ruta predeterminada de Exportar dirección de drenaje sigue siendo `ResolucionMejorada/Direccion_D8_caumax_25m.tif` (o el tamaño elegido). La exportación se confirma sólo al pulsar el botón correspondiente y aceptar el destino.
+La exportación de direcciones D8 CAUMAX/ESRI conserva la máscara real del MDT original aunque TauDEM haya asignado códigos en algunas celdas NoData del MDT; el GeoTIFF publicado se reabre y verifica. **Exportar Dirección de Flujo (.tif)** propone, por ejemplo, `ResolucionMejorada/Dirección de Flujo_D8_caumax_25m.tif` para 25 m. La exportación se confirma sólo al pulsar el botón correspondiente y aceptar el destino.
 
 La última divisoria de 25 m y la última de 5 m se conservan simultáneamente, con su contorno suavizado opcional, mientras las divisorias gestionadas anteriores de la misma resolución se retiran de QGIS. Sólo queda un grupo Drenaje TauDEM, el de la resolución elegida, incluso cuando existían grupos previos de la misma resolución. Se intentan limpiar exclusivamente los datos temporales propios sin uso y los GeoPackages de divisorias obsoletas que no utiliza ninguna otra capa. Los TIFF y SHP exportados manualmente y los datos originales nunca se eliminan por ese cambio de resolución. El botón Cerrar no elimina los resultados de divisoria vigentes.
 
@@ -411,9 +411,9 @@ El runtime empaquetado es para Windows de 64 bits. Linux/macOS pueden utilizar m
 
 ## Instalación y uso
 
-Como alternativa al ZIP, Windows dispone de **HidroCAUMAX_v1_0_76_Setup.exe** en la misma [publicación de GitHub](https://github.com/jmdiez2026/HidroCAUMAX/releases/tag/v1.0.76). Cierra QGIS y ejecuta el asistente. Usa automáticamente el perfil default. La instalación es por usuario y conserva una copia de la versión anterior. Después abre QGIS con ese perfil y activa el complemento.
+Como alternativa al ZIP, Windows dispone de **HidroCAUMAX_v1_0_77_Setup.exe** en la misma [publicación de GitHub](https://github.com/jmdiez2026/HidroCAUMAX/releases/tag/v1.0.77). Cierra QGIS y ejecuta el asistente. Usa automáticamente el perfil default. La instalación es por usuario y conserva una copia de la versión anterior. Después abre QGIS con ese perfil y activa el complemento.
 
-1. Antes de actualizar, realiza la migración previa de resultados a `C:\HidroCAUMAX` y conserva los originales; después instala **HidroCAUMAX_v1_0_76.zip**, sin descomprimir, desde **Complementos → Administrar e instalar complementos → Instalar a partir de ZIP**. Acepta sustituir la instalación auxiliar anterior y reinicia QGIS después de actualizar para cargar todos los módulos de esta revisión. El nombre visible es **HidroCAUMAX v.1.0**; la carpeta interna sigue siendo **caumax_consulta** para conservar la continuidad de la actualización.
+1. Antes de actualizar, realiza la migración previa de resultados a `C:\HidroCAUMAX` y conserva los originales; después instala **HidroCAUMAX_v1_0_77.zip**, sin descomprimir, desde **Complementos → Administrar e instalar complementos → Instalar a partir de ZIP**. Acepta sustituir la instalación auxiliar anterior y reinicia QGIS después de actualizar para cargar todos los módulos de esta revisión. El nombre visible es **HidroCAUMAX v.1.0**; la carpeta interna sigue siendo **caumax_consulta** para conservar la continuidad de la actualización.
 2. Activa CAUMAX, carga sus capas y abre **Mapa de caudales máximos → Consulta de capas de caudales máximos**. Selecciona periodo y punto; pulsa **Consultar**.
 3. Una consulta válida habilita **Cuenca hidrográfica**, a la izquierda del informe nativo. Su texto conserva el **110 %** del tamaño de los botones de la derecha; en esta revisión la altura del botón aumenta otro **10 %** respecto a 1.2.10, con redondeo al píxel más cercano. La anchura reserva espacio para el texto completo y el logotipo **GEA-UVa**.
 4. Pulsa el botón para calcular la cuenca. El diálogo se alinea con el borde derecho de QGIS, usa toda su altura y aproximadamente el **36 %** de su anchura. Sigue los cambios de posición y tamaño de QGIS. **Morfología de la Cuenca** presenta la tabla blanca de 19 parámetros: **Parámetro, Valor, Unidad e Interpretación**, con anchuras orientativas **40/13/9/38 %** y espacio mínimo para leer la cabecera Unidad. Valor y Unidad se centran. Interpretación se rellena automáticamente al terminar el cálculo; cada texto ocupa como máximo tres líneas y se conserva completo, con su criterio y referencia, en la ayuda de la celda. Las observaciones técnicas se conservan en los resultados y el informe; se retira su recuadro bajo la tabla.
@@ -604,9 +604,9 @@ Los cuatro botones azules de generación y exportación tienen anchura y altura 
 
 | Botón | Producto |
 |---|---|
-| **Exportar MDT (TIFF)…** | MDT original, con sus cotas, resolución, extensión, CRS y NoData. |
-| **Exportar dirección de drenaje (TIFF)…** | Direcciones D8 en la misma malla, con codificación CAUMAX/ESRI para Método Racional. |
-| **Exportar Red de Drenaje (SHP)…** | Red de cauces generada por TauDEM, con geometrías y atributos conservados. |
+| **Exportar MDT (.tif)** | MDT original con sus cotas, resolución, extensión, CRS y NoData. A 25 m se propone `MDT_D8_caumax_25m.tif`. |
+| **Exportar Dirección de Flujo (.tif)** | Direcciones D8 en la misma malla, con codificación CAUMAX/ESRI para Método Racional. A 25 m se propone `Dirección de Flujo_D8_caumax_25m.tif`. |
+| **Exportar Red de Drenaje (.shp)** | Red de cauces generada por TauDEM, con sus geometrías y atributos. A 25 m se propone `Red de Drenaje_D8_caumax_25m.shp`. |
 
 Las direcciones se exportan siempre como **CAUMAX / ESRI · Método Racional**. No hay un desplegable de codificación; el TIFF nativo de TauDEM sigue siendo un producto interno. La recodificación utiliza estas correspondencias:
 

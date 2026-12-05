@@ -1,3 +1,7 @@
+# HidroCAUMAX 1.0.77 (05/12/2026)
+
+- Los botones **Exportar MDT (.tif)**, **Exportar Dirección de Flujo (.tif)** y **Exportar Red de Drenaje (.shp)** proponen nombres que incorporan la resolución de los productos D8.
+
 # HidroCAUMAX 1.0.76 (05/12/2026)
 
 - **Limpiar capas** retira de QGIS los resultados y referencias gestionados y conserva los archivos generados en cualquier carpeta, incluidas las exportaciones, copias de seguridad y cachés.

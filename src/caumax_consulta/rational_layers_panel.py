@@ -11,7 +11,7 @@ from qgis.core import QgsGeometry, QgsPointXY
 
 from .drainage_layers import DrainageLayers, prune_managed_drainage
 from .boundary_layers import BoundaryLayers, deduplicate_boundaries
-from .drainage_panel import DrainageControls
+from .drainage_panel import DrainageControls, suggested_drainage_export_filename
 from .drainage_threshold import manual_step, recommended_threshold
 from .rational_layers_controller import RationalLayersController
 
@@ -682,14 +682,11 @@ class RationalLayersPanel(DrainageControls):
                 or self.refresh_context() or self._state is None or self._products is None):
             return
         products, state = self._products, self._state
-        size = f'{products.analysis.cell_width:g}m'
-        names = {'dem': f'MDT_{size}.tif',
-                 'directions': f'Direccion_D8_caumax_{size}.tif',
-                 'network': f'Red_drenaje_{size}.shp'}
+        suggested = suggested_drainage_export_filename(kind, products.analysis.cell_width)
         filters = 'Shapefile (*.shp)' if kind == 'network' else 'GeoTIFF (*.tif *.tiff)'
         from .improved_storage import export_directory, record_exports
         destination, _ = QFileDialog.getSaveFileName(self, 'Exportar capa hidrológica',
-            str(export_directory() / names[kind]), filters)
+            str(export_directory() / suggested), filters)
         if not destination:
             return
         try:

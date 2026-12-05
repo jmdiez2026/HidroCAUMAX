@@ -21,7 +21,7 @@ import pypdfium2
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'src' / 'caumax_consulta' / 'docs' / 'manual'
 RAMP_SOURCE = ROOT / 'src' / 'caumax_consulta' / 'po_style.py'
-REVISION = '1.0.76'
+REVISION = '1.0.77'
 REVIEW_DATE = '05/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -158,7 +158,7 @@ CHAPTERS = [
    ('Abrir Generación capas resolución mejorada', 'En el Método Racional, pulsa <b>Mejorar resolución MDT</b> y elige una resolución mejorada disponible en ese panel, por ejemplo 25 o 5 m. En SNZI, selecciona el MDT en el análisis de cuenca y abre el panel con <b>Generar capas D8</b>. En ambos casos, pulsa <b>Generar capas D8</b> en el panel para obtener terreno, direcciones y red. <b>Mostrar red</b> controla la visibilidad de los cauces en QGIS.'),
    ('Umbral inicio corriente', 'El umbral se expresa en km² de superficie contribuyente. Con <b>Automático</b>, el primer ensayo se orienta al 0,5 % de la cuenca, ajustado a las celdas de la malla. Si no se genera red, se ensayan valores menores. Para ajustarlo manualmente, desmarca <b>Automático</b>. Las flechas cambian el equivalente al 0,01 % del área, con un mínimo de una celda. Un valor menor genera una red más densa.'),
    ('Motores de delineación y red', 'En el análisis de cuenca, el complemento usa GRASS r.watershed cuando está disponible y puede usar TauDEM con PitRemove y D8FlowDir en su ausencia. La herramienta de generación completa utiliza TauDEM con PitRemove, D8FlowDir, AreaD8, Threshold y StreamNet. En Windows de 64 bits, el motor TauDEM 5.5.0 y sus dependencias vienen incluidos. El terreno relleno sirve para encaminar el flujo y las estadísticas se calculan sobre las cotas originales.'),
-   ('Exportar los tres productos', '<b>Exportar MDT (TIFF)…</b> guarda el terreno con sus cotas y malla. <b>Exportar dirección de drenaje (TIFF)…</b> guarda el D8 CAUMAX/Esri en esa misma malla. <b>Exportar Red de Drenaje (SHP)…</b> guarda los cauces y sus atributos. Los códigos de dirección son E=1, SE=2, S=4, SO=8, O=16, NO=32, N=64 y NE=128. Conserva los archivos asociados al SHP.'),
+   ('Exportar los tres productos', '<b>Exportar MDT (.tif)</b> guarda el terreno en su malla. <b>Exportar Dirección de Flujo (.tif)</b> guarda el D8 CAUMAX/Esri en esa malla. <b>Exportar Red de Drenaje (.shp)</b> guarda los cauces y sus atributos. A 25 m se proponen <b>MDT_D8_caumax_25m.tif</b>, <b>Dirección de Flujo_D8_caumax_25m.tif</b> y <b>Red de Drenaje_D8_caumax_25m.shp</b> en la carpeta <b>ResolucionMejorada</b>. Los códigos de dirección son E=1, SE=2, S=4, SO=8, O=16, NO=32, N=64 y NE=128. Conserva los archivos asociados al SHP.'),
    ('Ver las capas de salida', 'El grupo <b>HidroCAUMAX · Drenaje Esri-D8</b> muestra la red y el relieve sombreado. Los rásteres de MDT y dirección de flujo quedan disponibles en el grupo. Verifica los tres productos antes de usarlos en otro cálculo.'),
    ('Recalcular en CAUMAX', 'En el Método Racional, abre <b>Configurar capas de cálculo</b> y selecciona el par MDT/D8 exportado de 25 o 5 m. Las capas deben compartir CRS, resolución y malla. Sus extensiones han de cubrir las celdas de la cuenca. Pulsa <b>Calcular variables intermedias</b> y después <b>Calcular</b>. Los 2 m de este manual se refieren al análisis de cuenca de HidroCAUMAX.'),
  ]),

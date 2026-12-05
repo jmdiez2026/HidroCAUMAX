@@ -387,12 +387,17 @@ class DrainageDialogTests(unittest.TestCase):
         self.assertEqual(snapshot['drainage_state']['flow_encoding'],'caumax')
         self.assertEqual(snapshot['base_drainage_state']['flow_encoding'],'caumax')
         self.assertEqual(Path(restored._drainage_layers.layers['directions'].source()),caumax_export)
-        destination=self.folder/'only-caumax.tif'
-        with patch('caumax_consulta.basin_dialog.QFileDialog.getSaveFileName',
-                   return_value=(str(destination),'')), \
-                patch('caumax_consulta.basin_dialog.QMessageBox.critical') as errors:
-            restored._export_hydrology('directions')
+        destination = self.folder / 'ResolucionMejorada' / 'Dirección de Flujo_D8_caumax_25m.tif'
+        with (
+            patch('caumax_consulta.storage_layout.results_root', return_value=self.folder),
+            patch('caumax_consulta.basin_dialog.QFileDialog.getSaveFileName',
+                  side_effect=lambda *args: (args[2], args[3])) as chooser,
+            patch('caumax_consulta.basin_dialog.QMessageBox.critical') as errors,
+        ):
+            restored.directions_export_button.click()
         errors.assert_not_called()
+        chooser.assert_called_once()
+        self.assertEqual(Path(chooser.call_args.args[2]), destination)
         self.assertTrue(destination.is_file())
         actual=gdal.Open(str(destination));expected=gdal.Open(str(caumax_export))
         self.assertTrue(np.array_equal(actual.ReadAsArray(),expected.ReadAsArray()))
@@ -428,7 +433,7 @@ class DrainageDialogTests(unittest.TestCase):
         grid=group._drainage_exports_widget.layout()
         self.assertIsInstance(grid,QGridLayout)
         labels=['Modelo Digital Terreno','Direcciones de Drenaje','Red de drenaje']
-        texts=['Exportar MDT (TIFF)…','Exportar dirección de drenaje (TIFF)…','Exportar Red de Drenaje (SHP)…']
+        texts=['Exportar MDT (.tif)', 'Exportar Dirección de Flujo (.tif)', 'Exportar Red de Drenaje (.shp)']
         for width in (520,650,900):
             with self.subTest(width=width):
                 group.resize(width,400)

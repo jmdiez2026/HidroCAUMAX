@@ -29,7 +29,7 @@ from .drainage_threshold import manual_step, recommended_threshold
 from .metrics import shape_metrics
 from .morphology_table import (InterpretationDelegate, InterpretationHeader,
                                compact_parameter_width, fit_morphology_rows)
-from .drainage_panel import DrainageControls, DrainageStatusLabel
+from .drainage_panel import DrainageControls, DrainageStatusLabel, suggested_drainage_export_filename
 from .flow_quantiles import is_rational_query
 from .native_decimal import format_decimal
 from .consultation_paths import (
@@ -2559,11 +2559,10 @@ class BasinDialog(QDialog):
             for key,export_key in (('dem_path','dem'),('tau_d8_path','directions_taudem'),('caumax_d8_path','directions_caumax'),('network_path','network')):
                 if not Path(paths[key]).is_file() and exported.get(export_key):paths[key]=exported[export_key]
             products=SimpleNamespace(analysis=self.analysis,metadata=state['metadata'],**paths)
-        size=f'{self.analysis.cell_width:g}m'
-        names={'dem':f'MDT_{size}.tif','directions':f'Direccion_D8_caumax_{size}.tif','network':f'Red_drenaje_{size}.shp'}
+        suggested = suggested_drainage_export_filename(kind, products.analysis.cell_width)
         filters='Shapefile (*.shp)' if kind=='network' else 'GeoTIFF (*.tif *.tiff)'
         from .improved_storage import export_directory, record_exports
-        destination,_=QFileDialog.getSaveFileName(self,'Exportar capa hidrológica',str(export_directory()/names[kind]),filters)
+        destination,_=QFileDialog.getSaveFileName(self,'Exportar capa hidrológica',str(export_directory()/suggested),filters)
         if not destination:return
         try:
             from .hydro_export import export_dem,export_directions,export_network

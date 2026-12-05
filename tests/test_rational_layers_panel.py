@@ -455,7 +455,7 @@ class RationalLayersPanelTests(unittest.TestCase):
         self.assertLessEqual(self.panel.resolution_combo.width(),
                              self.panel.fontMetrics().horizontalAdvance('500×500 m') + 38)
 
-    def test_clean_button_and_default_export_folder(self):
+    def test_clean_button_uses_project_layer_cleanup(self):
         self.prepared()
         panel = self.panel
         panel.resize(760, 480); self.window.show(); panel.show(); self.app.processEvents()
@@ -471,13 +471,33 @@ class RationalLayersPanelTests(unittest.TestCase):
             clean.click()
         cleanup.assert_called_once_with(panel, iface=panel.iface)
         self.assertIn('archivos generados se conservan', panel.drainage_status.text())
-        from caumax_consulta import improved_storage as storage
-        folder = storage.export_directory()
-        with patch.object(module.QFileDialog, 'getSaveFileName', return_value=('', '')) as chooser:
-            for kind, name in (('dem','MDT_25m.tif'), ('directions','Direccion_D8_caumax_25m.tif'),
-                               ('network','Red_drenaje_25m.shp')):
-                panel._export(kind)
-                self.assertEqual(Path(chooser.call_args.args[2]), folder/name)
+
+    def test_d8_export_suggestions_follow_the_current_product_resolution(self):
+        panel = self.panel
+        resolution = self.discovered()
+        resolution.options.append(dict(key='2', resolution=2.0, available=True))
+        resolution.discovered()
+        root = Path(self.temp.name)
+        folder = root / 'ResolucionMejorada'
+        with patch('caumax_consulta.storage_layout.results_root', return_value=root):
+            for metres in (25, 5, 2):
+                with self.subTest(resolution=metres):
+                    key = str(metres)
+                    panel.resolution_combo.setCurrentIndex(panel.resolution_combo.findData(key))
+                    resolution.selected(key)
+                    panel.drainage_prepare_button.click()
+                    panel._controller.drainage.complete()
+                    with patch.object(module.QFileDialog, 'getSaveFileName',
+                                      return_value=('', '')) as chooser:
+                        for button in panel.product_buttons:
+                            button.click()
+                    self.assertEqual([Path(c.args[2]) for c in chooser.call_args_list], [
+                        folder / f'MDT_D8_caumax_{metres}m.tif',
+                        folder / f'Dirección de Flujo_D8_caumax_{metres}m.tif',
+                        folder / f'Red de Drenaje_D8_caumax_{metres}m.shp',
+                    ])
+                    self.assertEqual([c.args[3] for c in chooser.call_args_list],
+                                     ['GeoTIFF (*.tif *.tiff)'] * 2 + ['Shapefile (*.shp)'])
 
     def test_actual_panel_autosizes_at_rest_during_work_and_after_cancel(self):
         from caumax_consulta.rational_layers_dialog import RationalLayersDialog

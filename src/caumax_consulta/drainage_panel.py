@@ -19,6 +19,15 @@ QPushButton:disabled { background-color: #EEF6FB; color: #8A9EA8; border-color: 
 '''
 
 
+def suggested_drainage_export_filename(kind, cell_width):
+    name, extension = {
+        'dem': ('MDT', '.tif'),
+        'directions': ('Dirección de Flujo', '.tif'),
+        'network': ('Red de Drenaje', '.shp'),
+    }[kind]
+    return f'{name}_D8_caumax_{cell_width:g}m{extension}'
+
+
 class DrainageStatusLabel(QLabel):
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -100,9 +109,9 @@ class DrainageControls(QGroupBox):
         exports.setContentsMargins(0, 0, 0, 0)
         exports.setHorizontalSpacing(4)
         exports.setVerticalSpacing(3)
-        self.dem_export_button = QPushButton('Exportar MDT (TIFF)…', self)
-        self.directions_export_button = QPushButton('Exportar dirección de drenaje (TIFF)…', self)
-        self.network_export_button = QPushButton('Exportar Red de Drenaje (SHP)…', self)
+        self.dem_export_button = QPushButton('Exportar MDT (.tif)', self)
+        self.directions_export_button = QPushButton('Exportar Dirección de Flujo (.tif)', self)
+        self.network_export_button = QPushButton('Exportar Red de Drenaje (.shp)', self)
         for column, (title, button, kind) in enumerate((
             ('Modelo Digital Terreno', self.dem_export_button, 'dem'),
             ('Direcciones de Drenaje', self.directions_export_button, 'directions'),
