@@ -24,6 +24,30 @@ BUFFER_BAND_PROPERTY = 'HidroCAUMAX/hydrology_buffer_band'
 CLIP_VIEW_FILES_PROPERTY = 'HidroCAUMAX/hydrology_clip_view_files'
 
 
+def po_filename_for_grid(filename, raster_path):
+    """Include the P₀ pixel size in names for the two standard source grids."""
+    try:
+        dataset = gdal.Open(str(raster_path), gdal.GA_ReadOnly)
+    except RuntimeError:
+        return filename
+    if dataset is None:
+        return filename
+    reference = dataset.GetSpatialRef()
+    transform = dataset.GetGeoTransform(can_return_null=True)
+    if reference is None or not reference.IsProjected() or transform is None:
+        return filename
+    units = reference.GetLinearUnits()
+    width = math.hypot(transform[1], transform[4]) * units
+    height = math.hypot(transform[2], transform[5]) * units
+    for metres in (100, 500):
+        if all(math.isclose(side, metres, rel_tol=0, abs_tol=1e-6) for side in (width, height)):
+            path = Path(filename)
+            suffix = f'_{metres}x{metres}'
+            stem = path.stem.removesuffix('_100x100').removesuffix('_500x500')
+            return path.with_name(stem + suffix + path.suffix).name
+    return filename
+
+
 def crop_buffer_metres(dataset):
     """Keep recognising the buffer on GeoTIFFs created by earlier versions."""
     try:

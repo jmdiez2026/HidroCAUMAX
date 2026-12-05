@@ -977,12 +977,14 @@ class CropEditDialogTests(unittest.TestCase):
 
     def verify_po_source_chooser(self):
         from caumax_consulta import po_crop_source
+        from caumax_consulta.po_clip import po_filename_for_grid
 
         official = self.folder / 'source-500.tif'
         reference = self.folder / 'source-100.tif'
         for path, metres, n, value in ((official, 500, 4, 17), (reference, 100, 20, 42)):
             fixture._write(path, np.full((n, n), value, dtype=np.float32),
                            (-1000, metres, 0, 1000, 0, -metres), self.case.fixture.reference)
+        self.assertEqual(po_filename_for_grid('Recorte_100x100.tif', reference), 'Recorte_100x100.tif')
         originals = {path: path.read_bytes() for path in (official, reference)}
         group = self.project.layerTreeRoot().addGroup('CAUMAX_CAPAS')
         official_layer = QgsRasterLayer(str(official), 'P0', 'gdal')
@@ -1019,6 +1021,13 @@ class CropEditDialogTests(unittest.TestCase):
             QTimer.singleShot(0, choose)
             self.widget.po_clip_button.click()
 
+        def verify_export_name(dialog, suffix):
+            with patch.object(QFileDialog, 'getSaveFileName', return_value=('', '')) as chooser:
+                dialog.basin_hydrology_widget.po_export_button.click()
+            chooser.assert_called_once()
+            self.assertEqual(Path(chooser.call_args.args[2]).name,
+                             f'Umbral Escorrentia Po_{suffix}.tif')
+
         with patch.object(po_crop_source, 'PO_SERVICE', replace(po_crop_source.PO_SERVICE, path=reference)):
             def clips():
                 return [task for task in self.case.manager.tasks if isinstance(task, PoClipTask)]
@@ -1033,6 +1042,7 @@ class CropEditDialogTests(unittest.TestCase):
             self.assertEqual(self.widget.snapshot()['p0_result']['mean_mm'], 42)
             map_layer = self.dialog._active_clip_layer('po')
             map_path = self.dialog._po_clip_path
+            self.assertRegex(map_path.name, r'^Po_Cuenca_[a-f0-9]{32}_100x100\.tif$')
             previous = (self.widget.snapshot(), map_layer.id(), map_path.read_bytes())
 
             click(None)
@@ -1044,6 +1054,8 @@ class CropEditDialogTests(unittest.TestCase):
             edited = self.begin_edit('po')
             self.finish_edit(edited)
             self.assertIn('edited_clip_path', self.widget.snapshot()['p0_result'])
+            self.assertRegex(edited.path.name, r'^Po_Editado_[a-f0-9]{32}_100x100\.tif$')
+            verify_export_name(self.dialog, '100x100')
             click(0)
             self.assertEqual(len(clips()), first + 2)
             task = clips()[-1]
@@ -1051,6 +1063,8 @@ class CropEditDialogTests(unittest.TestCase):
             self.assertTrue(task.run(), task.error)
             task.finished(True)
             self.assertFalse(self.warnings.called, str(self.warnings.call_args))
+            self.assertRegex(task.path.name, r'^Po_Cuenca_[a-f0-9]{32}_500x500\.tif$')
+            verify_export_name(self.dialog, '500x500')
         self.assertEqual(choices_seen, [
             ('HidroCAUMAXPoCropSource', [po_crop_source.CAUMAX_PO_TITLE, po_crop_source.PO_TITLE],
              [False, True], True)] * 3)
@@ -1064,11 +1078,15 @@ class CropEditDialogTests(unittest.TestCase):
         self.assertEqual({path: path.read_bytes() for path in originals}, originals)
         state = self.dialog.get_smoothing_state()
         self.assertEqual(Path(state['hydrology_clips']['po']['source_path']), official)
+        legacy = self.folder / 'Recorte anterior.tif'
+        legacy.write_bytes(self.dialog._po_clip_path.read_bytes())
+        state['hydrology_clips']['po']['path'] = str(legacy)
         path = self.folder / 'consultation-selected-po.json'
         save_session(path, self.dialog.analysis, query, state)
         reopened = self.case.make_dialog(load_session(path), query=query)
         self.assertEqual(reopened.basin_hydrology_widget.snapshot()['p0_result'], after['p0_result'])
-        self.assertEqual(reopened._po_clip_path, self.dialog._po_clip_path)
+        self.assertEqual(reopened._po_clip_path, legacy)
+        verify_export_name(reopened, '500x500')
 
     def test_rational_recrop_replaces_work_copies_and_preserves_exports(self):
         self.verify_recrop_replaces_work_copies()
@@ -1299,7 +1317,9 @@ class CropEditDialogTests(unittest.TestCase):
                 previous = self.dialog._active_clip_layer(kind).id()
                 before = self.widget.snapshot()
                 button = getattr(self.widget, f'{kind}_clip_button')
-                with patch.object(self.case.manager, 'addTask', return_value=0) as rejected:
+                po_source = (before.get('p0_result') or {}).get('source_path')
+                with patch.object(self.case.manager, 'addTask', return_value=0) as rejected, \
+                        patch('caumax_consulta.po_crop_source.choose_po_crop_source', return_value=po_source):
                     button.click()
                 rejected.assert_called_once()
                 self.assertIsNone(getattr(self.dialog, f'_{kind}_clip_task'))

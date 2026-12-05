@@ -469,7 +469,7 @@ class BasinHydrologyWidget(QWidget):
             (self.po_clip_button, 'recorte_po_modelo2.svg',
              'Elegir el ráster P₀ de origen y recortarlo con la divisoria activa.'),
             (self.po_export_button, 'exportar_po_modelo2.svg',
-             'Exportar el recorte de P₀ como Umbral Escorrentia Po.tif.')):
+             'Exportar el recorte de P₀ como GeoTIFF con la resolución del ráster en el nombre.')):
             control.setIcon(QIcon(str(Path(__file__).parent / 'assets' / asset)))
             control.setIconSize(QSize(16, 16))
             control.setToolTip(tip)

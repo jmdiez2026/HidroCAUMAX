@@ -5,6 +5,7 @@
 - Los comandos de **CAUMAX** e **HidroCAUMAX** ajustan el CRS del proyecto y del lienzo principal a **EPSG:25830** cuando hace falta. Se conserva la zona visible y cada capa mantiene su CRS original.
 - **Recorte capa Po** permite elegir entre **Po España (CLC2000), 100 × 100 m**, preseleccionada, y **P0 de CAUMAX_CAPAS, 500 × 500 m**, en ambos análisis de cuenca.
 - El instalador incluye el GeoTIFF original de 500 m de MITECO/CEDEX y lo ofrece en **Capas de referencia** como **Po España (CLC2000) 500mx500v MITECO**.
+- Los recortes de P₀ y sus exportaciones añaden al nombre `_100x100` o `_500x500`, según la malla del ráster de P₀.
 
 ## HidroCAUMAX 1.0.77
 

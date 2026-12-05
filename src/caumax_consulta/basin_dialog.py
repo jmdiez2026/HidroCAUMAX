@@ -1526,7 +1526,7 @@ class BasinDialog(QDialog):
 
     def _start_official_crop(self, kind, period=None, *, source=None):
         from .basin_hydrology import basin_fingerprint
-        from .po_clip import PoClipTask
+        from .po_clip import PoClipTask, po_filename_for_grid
         from uuid import uuid4
 
         prefix = '_po' if kind == 'po' else '_pd'
@@ -1546,7 +1546,8 @@ class BasinDialog(QDialog):
             folder = results_directory('PoRecortes' if kind == 'po' else 'PdRecortes', create=True)
             folder.mkdir(parents=True, exist_ok=True)
             name = 'Po_Cuenca_' if kind == 'po' else f'Pd_T{period}_Cuenca_'
-            destination = folder / (name + uuid4().hex + '.tif')
+            filename = name + uuid4().hex + '.tif'
+            destination = folder / (po_filename_for_grid(filename, source) if kind == 'po' else filename)
             generation = getattr(self, prefix + '_clip_generation') + 1
             previous = getattr(self, prefix + '_visible_path')
             task = PoClipTask(
@@ -1694,7 +1695,7 @@ class BasinDialog(QDialog):
 
     def _export_po_clip(self):
         from .basin_hydrology import basin_fingerprint
-        from .po_clip import PO_EXPORT_FILENAME, export_po_clip
+        from .po_clip import PO_EXPORT_FILENAME, export_po_clip, po_filename_for_grid
         from .improved_storage import generated_layers_directory
         path = self._po_clip_path
         record = self._crop_record('po')
@@ -1712,7 +1713,7 @@ class BasinDialog(QDialog):
             directory = (results_directory('PoRecortes', create=True)
                          if is_rational_query(self.query)
                          else generated_layers_directory())
-            suggested = directory / PO_EXPORT_FILENAME
+            suggested = directory / po_filename_for_grid(PO_EXPORT_FILENAME, path)
         except (OSError, ValueError, TypeError) as error:
             QMessageBox.warning(self, 'Exportar capa Po', str(error))
             return
@@ -2039,6 +2040,7 @@ class BasinDialog(QDialog):
 
     def _start_clip_edit(self, editor, analysis, period, label):
         from .crop_edit import CropEditTask
+        from .po_clip import po_filename_for_grid
         from uuid import uuid4
 
         keep_editor = self._clip_editor is editor
@@ -2056,7 +2058,8 @@ class BasinDialog(QDialog):
             folder = results_directory('PoRecortes' if kind == 'po' else 'PdRecortes', create=True)
             folder.mkdir(parents=True, exist_ok=True)
             name = 'Po_Editado_' if kind == 'po' else f'Pd_T{period}_Editado_'
-            destination = folder / (name + uuid4().hex + '.tif')
+            filename = name + uuid4().hex + '.tif'
+            destination = folder / (po_filename_for_grid(filename, grid.path) if kind == 'po' else filename)
             task = CropEditTask(analysis, grid, editor.model.edits, destination, period,
                                 self._crop_edit_finished, keep_grid=keep_editor)
             self._clip_edit_task = task

@@ -4,6 +4,7 @@
 - **Abrir proyecto** recupera el encuadre de los paquetes `.hidrocuenca` en EPSG:25830.
 - **Recorte capa Po** permite elegir **P0 de CAUMAX_CAPAS (500 m)** o **Po España (CLC2000) de AdrLBallesteros (100 m)**, preseleccionada, en IC-5.2 y SNZI.
 - El GeoTIFF P₀ original de MITECO/CEDEX de **500 × 500 m** se incluye en el instalador y en **Capas de referencia** con el nombre **Po España (CLC2000) 500mx500v MITECO**.
+- Los nombres de los recortes de P₀, sus copias editadas y sus exportaciones incorporan la resolución de P₀. Por ejemplo, **Exportar capa Po** propone `Umbral Escorrentia Po_100x100.tif` o `Umbral Escorrentia Po_500x500.tif`.
 
 # HidroCAUMAX 1.0.77 (05/12/2026)
 
