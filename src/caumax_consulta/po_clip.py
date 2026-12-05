@@ -15,7 +15,7 @@ from osgeo import gdal, ogr, osr
 from qgis.core import QgsTask
 
 
-EXPORT_FILENAME = 'CONSULTA_Umbral Po Cuenca.tif'
+PO_EXPORT_FILENAME = 'Umbral Escorrentia Po.tif'
 BUFFER_DISTANCE_M = 1000
 IMPROVED_BUFFER_DISTANCE_M = 500
 BUFFER_METADATA = 'HIDROCAUMAX_BUFFER_M'
@@ -30,25 +30,6 @@ def crop_buffer_metres(dataset):
         return max(0, int(dataset.GetMetadataItem(BUFFER_METADATA) or 0))
     except ValueError:
         return 0
-
-
-def suggested_po_export_filename(analysis, query):
-    """Select the default P₀ GeoTIFF name without changing the saved raster.
-
-    IC-5.2 uses the actual accepted basin outlet; the SNCZI consultation
-    retains its existing default filename. This is a filename suggestion only.
-    """
-    if getattr(query, 'source_kind', 'caumax_raster') != 'rational':
-        return EXPORT_FILENAME
-    try:
-        x, y = float(analysis.outlet_x), float(analysis.outlet_y)
-    except (AttributeError, TypeError, ValueError, OverflowError) as error:
-        raise ValueError('No están disponibles las coordenadas del cierre racional.') from error
-    if not math.isfinite(x) or not math.isfinite(y):
-        raise ValueError('Las coordenadas del cierre racional deben ser finitas.')
-    return (
-        f'IC-5.2 Método Racional_Umbral Po_X{round(x)}_Y{round(y)}.tif'
-    )
 
 
 def suggested_pd_export_filename(period):

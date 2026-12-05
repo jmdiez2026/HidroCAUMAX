@@ -1673,7 +1673,7 @@ class BasinDialog(QDialog):
         retire_crop_files(files, project)
 
     def _export_po_clip(self):
-        from .po_clip import export_po_clip, suggested_po_export_filename
+        from .po_clip import PO_EXPORT_FILENAME, export_po_clip
         from .improved_storage import generated_layers_directory
         path = self._po_clip_path
         if (self._disposed or path is None or not path.is_file()
@@ -1688,8 +1688,7 @@ class BasinDialog(QDialog):
             directory = (results_directory('PoRecortes', create=True)
                          if is_rational_query(self.query)
                          else generated_layers_directory())
-            suggested = directory / suggested_po_export_filename(
-                self.analysis, self.query)
+            suggested = directory / PO_EXPORT_FILENAME
         except (OSError, ValueError, TypeError) as error:
             QMessageBox.warning(self, 'Exportar capa Po', str(error))
             return

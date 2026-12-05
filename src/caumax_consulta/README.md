@@ -119,7 +119,7 @@ Se reducen las alturas de los seis botones del Método Racional y del botón «L
 
 **Guardar Cierre** propone `IC-5.2 Método Racional Punto de Cierre.shp` y **Guardar Divisoria** propone `IC-5.2 Método Racional Divisoria.shp` en todos los diálogos. La carpeta inicial sigue siendo la de cada acceso. Puedes editar el nombre antes de exportar.
 
-**Exportación de ráster.** En IC-5.2, P₀ mantiene su nombre con coordenadas en `C:\\HidroCAUMAX\\PoRecortes`. **Exportar capa Pd-T** propone el nombre según el período, por ejemplo `Pd-T100.tif` para 100 años. Las carpetas sugeridas son `C:\\HidroCAUMAX\\PdRecortes` en IC-5.2 y `C:\\HidroCAUMAX\\Capas_Generadas` en SNZI.
+**Exportación de ráster.** En ambos diálogos, **Exportar capa Po** propone `Umbral Escorrentia Po.tif` y **Exportar capa Pd-T** usa el período de retorno, por ejemplo `Pd-T100.tif` para 100 años. En IC-5.2 se sugieren `C:\\HidroCAUMAX\\PoRecortes` y `C:\\HidroCAUMAX\\PdRecortes`, respectivamente. En SNZI ambos parten de `C:\\HidroCAUMAX\\Capas_Generadas`.
 
 **Guardar Cierre** y **Guardar Divisoria**, tanto en Método Racional como en SNZI, escriben en disco sin incorporar las copias al proyecto QGIS. Los rásteres P₀/Pd recortados sí pueden seguir visibles durante el análisis. La capa de selección hipsométrica es amarilla y su deslizador aumenta la transparencia hacia la derecha, hasta el 100 %. El cambio de rampa tras exportar conserva el vínculo con la capa visible.
 

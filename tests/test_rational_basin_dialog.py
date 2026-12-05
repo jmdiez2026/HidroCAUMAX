@@ -887,65 +887,37 @@ class RationalBasinDialogTests(unittest.TestCase):
             self.assertLessEqual(button.minimumHeight(), button.maximumHeight())
             native.deleteLater()
 
-    def test_rational_po_export_proposes_ic52_closure_filename_and_keeps_raster_bytes(self):
-        """The selected basin closure, not a hardcoded example, determines X/Y."""
+    def test_po_exports_use_fixed_name_in_both_dialogs_and_preserve_bytes(self):
         import hashlib
-        from caumax_consulta.po_clip import (
-            EXPORT_FILENAME, export_po_clip, suggested_po_export_filename)
 
-        analysis = SimpleNamespace(outlet_x=347325.2, outlet_y=4682199.7)
         baseline_layers = set(self.project.mapLayers())
-        rational = SimpleNamespace(source_kind='rational')
-        snzi = SimpleNamespace(source_kind='caumax_raster')
-        name = 'IC-5.2 Método Racional_Umbral Po_X347325_Y4682200.tif'
-        self.assertEqual(suggested_po_export_filename(analysis, rational), name)
-        self.assertEqual(suggested_po_export_filename(analysis, snzi), EXPORT_FILENAME)
-        self.assertEqual(suggested_po_export_filename(
-            SimpleNamespace(outlet_x=347330.2, outlet_y=4682210.6), rational),
-            'IC-5.2 Método Racional_Umbral Po_X347330_Y4682211.tif')
-        with self.assertRaisesRegex(ValueError, 'finitas'):
-            suggested_po_export_filename(
-                SimpleNamespace(outlet_x=float('nan'), outlet_y=4682200), rational)
-
         dialog = self.dialog
-        original_path = dialog._po_clip_path
-        dialog._po_clip_path = Path(self.sources['p0'])
-        rational_folder = self.fixture.folder / 'PoRecortes'
-        rational_folder.mkdir(exist_ok=True)
-        try:
-            with patch.object(dialog, 'analysis', analysis), \
-                 patch('caumax_consulta.basin_dialog.results_directory',
-                       return_value=rational_folder) as destination_folder, \
-                 patch('caumax_consulta.basin_dialog.QFileDialog.getSaveFileName',
-                       return_value=('', '')) as chooser:
-                dialog._export_po_clip()
-            destination_folder.assert_called_once_with('PoRecortes', create=True)
-            chooser.assert_called_once()
-            self.assertEqual(
-                Path(chooser.call_args.args[2]),
-                rational_folder / name)
-            self.assertEqual(chooser.call_args.args[3], 'GeoTIFF (*.tif)')
-            # Another SNCZI (nonrational) consultation retains its prior default.
-            with patch.object(dialog, 'query', snzi), \
-                 patch.object(dialog, 'analysis', analysis), \
-                 patch('caumax_consulta.basin_dialog.results_directory') as rational_output, \
-                 patch('caumax_consulta.basin_dialog.QFileDialog.getSaveFileName',
-                       return_value=('', '')) as chooser, \
-                 patch('caumax_consulta.improved_storage.generated_layers_directory',
-                       return_value=self.fixture.folder):
-                dialog._export_po_clip()
-            rational_output.assert_not_called()
-            self.assertEqual(Path(chooser.call_args.args[2]),
-                             self.fixture.folder / EXPORT_FILENAME)
-        finally:
-            dialog._po_clip_path = original_path
-
+        widget = dialog.basin_hydrology_widget
         original = Path(self.sources['p0'])
         expected_sha = hashlib.sha256(original.read_bytes()).hexdigest()
-        output = self.fixture.folder / name
-        self.assertEqual(export_po_clip(original, output), output)
-        self.assertEqual(hashlib.sha256(output.read_bytes()).hexdigest(),
-                         expected_sha)
+        cases = ((dialog.query, 'PoRecortes'),
+                 (SimpleNamespace(source_kind='caumax_raster'), 'Capas_Generadas'))
+        for query, folder in cases:
+            with self.subTest(folder=folder):
+                with (
+                    patch.object(dialog, 'query', query),
+                    patch.object(dialog, '_po_clip_path', original),
+                    patch.object(dialog.iface, 'messageBar', create=True),
+                    patch.object(widget, '_busy', False),
+                    patch('caumax_consulta.storage_layout.results_root',
+                          return_value=self.fixture.folder),
+                    patch.object(QFileDialog, 'getSaveFileName',
+                                 side_effect=lambda *args: (args[2], args[3])) as chooser,
+                    patch.object(QMessageBox, 'warning') as warning,
+                ):
+                    widget.set_clip_export_available(True)
+                    widget.po_export_button.click()
+                warning.assert_not_called()
+                chooser.assert_called_once()
+                output = self.fixture.folder / folder / 'Umbral Escorrentia Po.tif'
+                self.assertEqual(Path(chooser.call_args.args[2]), output)
+                self.assertEqual(chooser.call_args.args[3], 'GeoTIFF (*.tif)')
+                self.assertEqual(hashlib.sha256(output.read_bytes()).hexdigest(), expected_sha)
         self.assertEqual(set(self.project.mapLayers()), baseline_layers)
 
     def test_pd_exports_use_selected_period_in_both_dialogs_and_preserve_bytes(self):
