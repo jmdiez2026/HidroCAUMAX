@@ -16,21 +16,32 @@ SetOverwrite on
 !include "FileFunc.nsh"
 !include "${PAYLOAD_INCLUDE}"
 
-Name "HidroCAUMAX ${HCAU_VERSION}"
+!ifdef HCAU_PREVIEW_PROFILE
+  !define HCAU_PRODUCT_NAME "HidroCAUMAX PRUEBA"
+  !define HCAU_PROFILE_NAME "${HCAU_PREVIEW_PROFILE}"
+  !define HCAU_PROFILE_DESCRIPTION "HidroCAUMAX PRUEBA se instalará en su perfil de pruebas de QGIS."
+!else
+  !define HCAU_PRODUCT_NAME "HidroCAUMAX"
+  !define HCAU_PROFILE_NAME "default"
+  !define HCAU_PROFILE_DESCRIPTION "HidroCAUMAX se instalará automáticamente en el perfil predeterminado de QGIS."
+!endif
+
+Name "${HCAU_PRODUCT_NAME} ${HCAU_VERSION}"
 OutFile "${HCAU_OUTPUT}"
 Icon "${HCAU_ICON}"
 UninstallIcon "${HCAU_ICON}"
-BrandingText "HidroCAUMAX · complemento para QGIS 3"
+BrandingText "${HCAU_PRODUCT_NAME} · complemento para QGIS 3"
 VIProductVersion "${HCAU_VERSION}.0"
-VIAddVersionKey /LANG=1034 "ProductName" "HidroCAUMAX"
+VIAddVersionKey /LANG=1034 "ProductName" "${HCAU_PRODUCT_NAME}"
 VIAddVersionKey /LANG=1034 "ProductVersion" "${HCAU_VERSION}"
 VIAddVersionKey /LANG=1034 "FileVersion" "${HCAU_VERSION}"
-VIAddVersionKey /LANG=1034 "FileDescription" "Instalador de HidroCAUMAX para QGIS 3"
+VIAddVersionKey /LANG=1034 "FileDescription" "Instalador de ${HCAU_PRODUCT_NAME} para QGIS 3"
 VIAddVersionKey /LANG=1034 "LegalCopyright" "HidroCAUMAX · JM"
 
 Var ProfilesRoot
 Var ProfileName
 Var ProfilePath
+Var ResultsPath
 Var ProfileCombo
 Var DestinationText
 Var Dialog
@@ -47,13 +58,21 @@ Var Installed
 !define MUI_UNICON "${HCAU_ICON}"
 !define MUI_WELCOMEFINISHPAGE_BITMAP "${HCAU_WIZARD_BITMAP}"
 !define MUI_ABORTWARNING
-!define MUI_WELCOMEPAGE_TITLE "HidroCAUMAX ${HCAU_VERSION}"
-!define MUI_WELCOMEPAGE_TEXT "Instala HidroCAUMAX en el perfil habitual de QGIS 3 (default).$\r$\n$\r$\nLos resultados se guardan en C:\HidroCAUMAX, separados del complemento.$\r$\n$\r$\nCierra QGIS antes de continuar. No se necesitan permisos de administrador."
+!define MUI_WELCOMEPAGE_TITLE "${HCAU_PRODUCT_NAME} ${HCAU_VERSION}"
+!ifdef HCAU_PREVIEW_PROFILE
+  !define MUI_WELCOMEPAGE_TEXT "Instala HidroCAUMAX PRUEBA en el perfil ${HCAU_PROFILE_NAME} de QGIS 3.$\r$\n$\r$\nLos resultados y los datos de referencia se guardan dentro del perfil de pruebas.$\r$\n$\r$\nCierra QGIS antes de continuar. No se necesitan permisos de administrador."
+!else
+  !define MUI_WELCOMEPAGE_TEXT "Instala HidroCAUMAX en el perfil habitual de QGIS 3 (default).$\r$\n$\r$\nLos resultados se guardan en C:\HidroCAUMAX, separados del complemento.$\r$\n$\r$\nCierra QGIS antes de continuar. No se necesitan permisos de administrador."
+!endif
 !insertmacro MUI_PAGE_WELCOME
 Page custom ProfilePage ProfilePageLeave
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_TITLE "HidroCAUMAX instalado"
-!define MUI_FINISHPAGE_TEXT "Destino: $INSTDIR$\r$\n$\r$\nSe ha creado la carpeta C:\HidroCAUMAX para guardar las consultas, aplicaciones y capas exportadas por el usuario."
+!define MUI_FINISHPAGE_TITLE "${HCAU_PRODUCT_NAME} instalado"
+!ifdef HCAU_PREVIEW_PROFILE
+  !define MUI_FINISHPAGE_TEXT "Destino: $INSTDIR$\r$\n$\r$\nResultados: $ResultsPath$\r$\n$\r$\nPara usar esta versión, abre en QGIS el perfil ${HCAU_PROFILE_NAME}."
+!else
+  !define MUI_FINISHPAGE_TEXT "Destino: $INSTDIR$\r$\n$\r$\nSe ha creado la carpeta C:\HidroCAUMAX para guardar las consultas, aplicaciones y capas exportadas por el usuario."
+!endif
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
@@ -63,7 +82,7 @@ Page custom ProfilePage ProfilePageLeave
 Function .onInit
   SetShellVarContext current
   StrCpy $ProfilesRoot "$APPDATA\QGIS\QGIS3\profiles"
-  StrCpy $ProfileName "default"
+  StrCpy $ProfileName "${HCAU_PROFILE_NAME}"
   StrCpy $MovedPrevious "0"
   StrCpy $Installed "0"
   StrCpy $OperationDir ""
@@ -76,15 +95,19 @@ Function .onInit
 FunctionEnd
 
 Function UpdateDestination
-  ; Use the standard QGIS profile automatically, without a profile picker.
-  StrCpy $ProfileName "default"
-  StrCpy $ProfilePath "$ProfilesRoot\default"
+  ; Each build has one fixed QGIS profile and one results location.
+  StrCpy $ProfilePath "$ProfilesRoot\$ProfileName"
+!ifdef HCAU_PREVIEW_PROFILE
+  StrCpy $ResultsPath "$ProfilePath\HidroCAUMAX"
+!else
+  StrCpy $ResultsPath "C:\HidroCAUMAX"
+!endif
   StrCpy $INSTDIR "$ProfilePath\python\plugins\caumax_consulta"
   ${NSD_SetText} $DestinationText $INSTDIR
 FunctionEnd
 
 Function ProfilePage
-  !insertmacro MUI_HEADER_TEXT "Destino de instalación" "HidroCAUMAX se instalará automáticamente en el perfil predeterminado de QGIS."
+  !insertmacro MUI_HEADER_TEXT "Destino de instalación" "${HCAU_PROFILE_DESCRIPTION}"
   nsDialogs::Create 1018
   Pop $Dialog
   StrCmp $Dialog error 0 +2
@@ -94,9 +117,9 @@ Function ProfilePage
   ${NSD_CreateMLText} 0 18u 100% 31u ""
   Pop $DestinationText
   SendMessage $DestinationText ${EM_SETREADONLY} 1 0
-  ${NSD_CreateLabel} 0 62u 100% 24u "Resultados: C:\HidroCAUMAX"
-  Pop $0
   Call UpdateDestination
+  ${NSD_CreateLabel} 0 62u 100% 24u "Resultados: $ResultsPath"
+  Pop $0
   nsDialogs::Show
 FunctionEnd
 
@@ -163,54 +186,54 @@ Section "HidroCAUMAX" Main
   ; Prepare the five requested external result folders before replacing code.
   ; Never delete or overwrite results from any earlier QGIS installation.
   ClearErrors
-  CreateDirectory "C:\HidroCAUMAX"
+  CreateDirectory "$ResultsPath"
   IfErrors results_failed
-  CreateDirectory "C:\HidroCAUMAX\Capas_Generadas"
+  CreateDirectory "$ResultsPath\Capas_Generadas"
   IfErrors results_failed
-  CreateDirectory "C:\HidroCAUMAX\Informes"
+  CreateDirectory "$ResultsPath\Informes"
   IfErrors results_failed
-  CreateDirectory "C:\HidroCAUMAX\PdRecortes"
+  CreateDirectory "$ResultsPath\PdRecortes"
   IfErrors results_failed
-  CreateDirectory "C:\HidroCAUMAX\PoRecortes"
+  CreateDirectory "$ResultsPath\PoRecortes"
   IfErrors results_failed
-  CreateDirectory "C:\HidroCAUMAX\ResolucionMejorada"
+  CreateDirectory "$ResultsPath\ResolucionMejorada"
   IfErrors results_failed
   ; Rename previous application projects without overwriting existing results.
   ; If both directories already exist, the Python plugin safely merges them
   ; on startup; no old file is ever deleted on a collision.
-  IfFileExists "C:\HidroCAUMAX\Proyectos\." 0 applications_ready
-    IfFileExists "C:\HidroCAUMAX\IC-5.2 Aplicaciones\." applications_merge_pending
+  IfFileExists "$ResultsPath\Proyectos\." 0 applications_ready
+    IfFileExists "$ResultsPath\IC-5.2 Aplicaciones\." applications_merge_pending
     ClearErrors
-    Rename "C:\HidroCAUMAX\Proyectos" "C:\HidroCAUMAX\IC-5.2 Aplicaciones"
+    Rename "$ResultsPath\Proyectos" "$ResultsPath\IC-5.2 Aplicaciones"
     IfErrors applications_merge_pending
     Goto applications_ready
   applications_merge_pending:
     DetailPrint "Hay aplicaciones antiguas en Proyectos; HidroCAUMAX conciliará las carpetas sin sobrescribir."
   applications_ready:
-  CreateDirectory "C:\HidroCAUMAX\IC-5.2 Aplicaciones"
+  CreateDirectory "$ResultsPath\IC-5.2 Aplicaciones"
   IfErrors results_failed
   ; Install the bundled P₀ grids on first installation.
   ; If a destination exists, preserve its bytes, even when the file differs.
-  IfFileExists "C:\HidroCAUMAX\ResolucionMejorada\Po_Spain_CLC2000_100x100_30N_AdrLBallesteros.tif" po_tif_done
+  IfFileExists "$ResultsPath\ResolucionMejorada\Po_Spain_CLC2000_100x100_30N_AdrLBallesteros.tif" po_tif_done
     ClearErrors
-    CopyFiles /SILENT "$StageDir\ResolucionMejorada\Po_Spain_CLC2000_100x100_30N_AdrLBallesteros.tif" "C:\HidroCAUMAX\ResolucionMejorada"
+    CopyFiles /SILENT "$StageDir\ResolucionMejorada\Po_Spain_CLC2000_100x100_30N_AdrLBallesteros.tif" "$ResultsPath\ResolucionMejorada"
     IfErrors results_failed
   po_tif_done:
-  IfFileExists "C:\HidroCAUMAX\ResolucionMejorada\Po_Spain_CLC2000_100x100_30N_AdrLBallesteros.tif.aux.xml" po_aux_done
+  IfFileExists "$ResultsPath\ResolucionMejorada\Po_Spain_CLC2000_100x100_30N_AdrLBallesteros.tif.aux.xml" po_aux_done
     ClearErrors
-    CopyFiles /SILENT "$StageDir\ResolucionMejorada\Po_Spain_CLC2000_100x100_30N_AdrLBallesteros.tif.aux.xml" "C:\HidroCAUMAX\ResolucionMejorada"
+    CopyFiles /SILENT "$StageDir\ResolucionMejorada\Po_Spain_CLC2000_100x100_30N_AdrLBallesteros.tif.aux.xml" "$ResultsPath\ResolucionMejorada"
     IfErrors results_failed
   po_aux_done:
-  IfFileExists "C:\HidroCAUMAX\ResolucionMejorada\Po_Spain_CLC2000_500x500_30N_MITECO.tif" po_caumax_done
+  IfFileExists "$ResultsPath\ResolucionMejorada\Po_Spain_CLC2000_500x500_30N_MITECO.tif" po_caumax_done
     ClearErrors
-    CopyFiles /SILENT "$StageDir\ResolucionMejorada\Po_Spain_CLC2000_500x500_30N_MITECO.tif" "C:\HidroCAUMAX\ResolucionMejorada"
+    CopyFiles /SILENT "$StageDir\ResolucionMejorada\Po_Spain_CLC2000_500x500_30N_MITECO.tif" "$ResultsPath\ResolucionMejorada"
     IfErrors results_failed
-    IfFileExists "C:\HidroCAUMAX\ResolucionMejorada\Po_Spain_CLC2000_500x500_30N_MITECO.json" po_caumax_done
+    IfFileExists "$ResultsPath\ResolucionMejorada\Po_Spain_CLC2000_500x500_30N_MITECO.json" po_caumax_done
     ClearErrors
-    CopyFiles /SILENT "$StageDir\ResolucionMejorada\Po_Spain_CLC2000_500x500_30N_MITECO.json" "C:\HidroCAUMAX\ResolucionMejorada"
+    CopyFiles /SILENT "$StageDir\ResolucionMejorada\Po_Spain_CLC2000_500x500_30N_MITECO.json" "$ResultsPath\ResolucionMejorada"
     IfErrors results_failed
   po_caumax_done:
-  DetailPrint "Referencias P₀ preparadas en C:\HidroCAUMAX\ResolucionMejorada"
+  DetailPrint "Referencias P₀ preparadas en $ResultsPath\ResolucionMejorada"
   SetOutPath "$StageDir"
   File /oname=HidroCAUMAX_payload_manifest.json "${HCAU_PROOF}"
   WriteINIStr "$StageDir\HidroCAUMAX-install.ini" "install" "id" "caumax_consulta"
@@ -233,7 +256,7 @@ Section "HidroCAUMAX" Main
   IfErrors activate_failed
   StrCpy $Installed "1"
   StrCpy $StageDir ""
-  WriteRegStr HKCU "$RegistryKey" "DisplayName" "HidroCAUMAX ${HCAU_VERSION} · QGIS 3 · $ProfileName"
+  WriteRegStr HKCU "$RegistryKey" "DisplayName" "${HCAU_PRODUCT_NAME} ${HCAU_VERSION} · QGIS 3 · $ProfileName"
   WriteRegStr HKCU "$RegistryKey" "DisplayVersion" "${HCAU_VERSION}"
   WriteRegStr HKCU "$RegistryKey" "Publisher" "JM"
   WriteRegStr HKCU "$RegistryKey" "InstallLocation" "$INSTDIR"
@@ -248,11 +271,11 @@ Section "HidroCAUMAX" Main
     RMDir "$OperationDir"
     StrCpy $BackupDir "No existía una instalación anterior."
   ${EndIf}
-  DetailPrint "HidroCAUMAX instalado en $INSTDIR"
+  DetailPrint "${HCAU_PRODUCT_NAME} instalado en $INSTDIR"
   Goto install_end
   results_failed:
     Call CleanupStage
-    MessageBox MB_OK|MB_ICONSTOP "No se han podido preparar los resultados en C:\HidroCAUMAX. Comprueba los permisos de escritura. La instalación anterior sigue intacta."
+    MessageBox MB_OK|MB_ICONSTOP "No se han podido preparar los resultados en $ResultsPath. Comprueba los permisos de escritura. La instalación anterior sigue intacta."
     SetErrorLevel 1
     Abort
   prepare_failed:
@@ -291,6 +314,9 @@ Function un.onInit
   GetFullPathName $1 "$INSTDIR"
   StrCmp $0 $1 0 uninstall_refused
   ReadINIStr $ProfileName "$INSTDIR\HidroCAUMAX-install.ini" "install" "profile_name"
+!ifdef HCAU_PREVIEW_PROFILE
+  StrCmp $ProfileName "${HCAU_PROFILE_NAME}" 0 uninstall_refused
+!endif
   StrCmp $ProfileName "" uninstall_refused
   StrCmp $ProfileName "." uninstall_refused
   StrCmp $ProfileName ".." uninstall_refused

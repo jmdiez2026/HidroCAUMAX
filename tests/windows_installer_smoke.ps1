@@ -1,13 +1,15 @@
 # Windows-only integration test. Drives the actual NSIS wizard; never uses /S.
 # Invoke on windows-latest with pwsh -File tests/windows_installer_smoke.ps1
 #   -InstallerPath <Setup.exe> -ZipPath <release.zip> -ReportPath <report.json>
+# Use -Preview to test the separate HidroCAUMAX-Pruebas installer.
 # Only unique, newly-created QGIS profiles and processes launched here are touched.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$InstallerPath,
     [Parameter(Mandatory = $true)][string]$ZipPath,
     [string]$ReportPath = (Join-Path $PWD 'windows_installer_smoke.json'),
-    [ValidateRange(30, 300)][int]$TimeoutSeconds = 180
+    [ValidateRange(30, 300)][int]$TimeoutSeconds = 180,
+    [switch]$Preview
 )
 
 Set-StrictMode -Version Latest
@@ -21,8 +23,10 @@ $report = [ordered]@{
 }
 $owned = @{}
 $createdProfiles = [Collections.Generic.List[string]]::new()
-$createdResultsRoot = $false
-$resultsRoot = 'C:\HidroCAUMAX'
+$stableResultsRoot = 'C:\HidroCAUMAX'
+$resultsRoot = $stableResultsRoot
+$ownedResultsRoot = $null
+$previewControlTrees = [ordered]@{}
 $steps = [Collections.Generic.List[object]]::new()
 $ReportPath = [IO.Path]::GetFullPath($ReportPath)
 [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($ReportPath)) | Out-Null
@@ -49,6 +53,9 @@ function Check-Deadline {
 
 try {
     Assert-True ([Environment]::OSVersion.Platform -eq 'Win32NT') 'This test requires Windows.'
+    if ($Preview) {
+        Assert-True ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted') 'Preview smoke requires a disposable GitHub-hosted Windows runner.'
+    }
     $InstallerPath = (Resolve-Path -LiteralPath $InstallerPath).Path
     $ZipPath = (Resolve-Path -LiteralPath $ZipPath).Path
     $report.installer = $InstallerPath
@@ -200,8 +207,7 @@ public static class HcauWin32 {
         Start-OwnProcess $InstallerPath
         $next = Wait-Control 'Welcome: Next' { Find-Button '(?i)siguiente|next' }
         [HcauWin32]::Click($next.Handle)
-        # The installer now always targets the standard QGIS profile.
-        $null = Wait-Control "Automatic default profile destination: $pluginPath" {
+        $null = Wait-Control "Automatic profile destination: $pluginPath" {
             foreach ($win in @(Get-OwnWindows)) {
                 foreach ($control in @([HcauWin32]::Children($win.Handle))) {
                     if ($control.Text -eq $pluginPath) { return $true }
@@ -219,14 +225,19 @@ public static class HcauWin32 {
         [HcauWin32]::Click($finish.Handle)
         Wait-Closed
     }
-    function Hash-Tree([string]$Directory) {
+    function Hash-Tree([string]$Directory, [switch]$IncludeHidden) {
         $result = [ordered]@{}
-        foreach ($file in @(Get-ChildItem -LiteralPath $Directory -File -Recurse | Sort-Object FullName)) {
+        foreach ($file in @(Get-ChildItem -LiteralPath $Directory -File -Recurse -Force:$IncludeHidden | Sort-Object FullName)) {
             Check-Deadline
             $relative = [IO.Path]::GetRelativePath($Directory, $file.FullName).Replace('\', '/')
             $result[$relative] = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
         }
         return $result
+    }
+    function Get-ControlTree([string]$Directory) {
+        $directories = @(Get-ChildItem -LiteralPath $Directory -Directory -Recurse -Force |
+            Sort-Object FullName | ForEach-Object { [IO.Path]::GetRelativePath($Directory, $_.FullName) })
+        return [ordered]@{ files = (Hash-Tree $Directory -IncludeHidden); directories = $directories }
     }
     function Assert-Payload([string]$Directory) {
         foreach ($item in $expected.GetEnumerator()) {
@@ -240,6 +251,13 @@ public static class HcauWin32 {
         foreach ($item in $controlFiles.GetEnumerator()) {
             Assert-True (Test-Path -LiteralPath $item.Key -PathType Leaf) "Foreign/control file disappeared: $($item.Key)"
             Assert-True ([IO.File]::ReadAllText($item.Key) -eq $item.Value) "Foreign/control file changed: $($item.Key)"
+        }
+        foreach ($tree in $previewControlTrees.GetEnumerator()) {
+            $actual = Get-ControlTree $tree.Key
+            Assert-True (($actual | ConvertTo-Json -Compress) -ceq ($tree.Value | ConvertTo-Json -Compress)) "Preview modified the stable installation or results: $($tree.Key)"
+        }
+        if ($Preview) {
+            Assert-True (-not (Test-Path -LiteralPath $stableRegistryPath)) 'Preview registered a stable uninstaller.'
         }
     }
     function Record-Check([string]$Name, [object]$Details) {
@@ -264,38 +282,62 @@ public static class HcauWin32 {
     # Shell-known APPDATA, not an environment override ignored by NSIS CSIDL_APPDATA.
     $profilesRoot = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'QGIS\QGIS3\profiles'
     $tag = [Guid]::NewGuid().ToString('N')
-    $profileName = "default"
+    $profileName = if ($Preview) { 'HidroCAUMAX-Pruebas' } else { 'default' }
     $profilePath = Join-Path $profilesRoot $profileName
-    $controlProfile = Join-Path $profilesRoot "$profileName-control-$tag"
+    $controlProfile = if ($Preview) { Join-Path $profilesRoot 'default' } else { Join-Path $profilesRoot "$profileName-control-$tag" }
+    $registryBase = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\HidroCAUMAX-QGIS3-'
+    $stableRegistryPath = $registryBase + 'default'
+    if ($Preview) {
+        Assert-True (-not (Test-Path -LiteralPath $stableRegistryPath)) 'Refusing a pre-existing stable uninstall registry key.'
+        Assert-True (-not (Test-Path -LiteralPath $stableResultsRoot)) 'Refusing a pre-existing C:\HidroCAUMAX tree.'
+    }
     foreach ($path in @($profilePath, $controlProfile)) {
         Assert-True (-not (Test-Path -LiteralPath $path)) "Refusing an existing test profile: $path"
         [IO.Directory]::CreateDirectory($path) | Out-Null
         $createdProfiles.Add($path)
     }
     $pluginPath = Join-Path $profilePath 'python\plugins\caumax_consulta'
-    # Never touch any pre-existing result tree in these real Windows tests.
-    $resultsRoot = 'C:\HidroCAUMAX'
-    Assert-True (-not (Test-Path -LiteralPath $resultsRoot)) 'Refusing a pre-existing C:\HidroCAUMAX tree.'
-    $createdResultsRoot = $true
+    if ($Preview) {
+        $resultsRoot = Join-Path $profilePath 'HidroCAUMAX'
+        [IO.Directory]::CreateDirectory($stableResultsRoot) | Out-Null
+        $ownedResultsRoot = $stableResultsRoot
+    } else {
+        Assert-True (-not (Test-Path -LiteralPath $resultsRoot)) 'Refusing a pre-existing C:\HidroCAUMAX tree.'
+        $ownedResultsRoot = $resultsRoot
+    }
     # Controlled, newly-created legacy directory: the installer must rename it.
     $oldApps = Join-Path $resultsRoot 'Proyectos'
     [IO.Directory]::CreateDirectory($oldApps) | Out-Null
     [IO.File]::WriteAllText((Join-Path $oldApps 'old-IC52.json'),
         '{"schema":"caumax-consulta"}', [Text.UTF8Encoding]::new($false))
-    $registryPath = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\HidroCAUMAX-QGIS3-$profileName"
+    $registryPath = $registryBase + $profileName
     Assert-True (-not (Test-Path -LiteralPath $registryPath)) 'Unique test registry key already exists.'
     $registryCleanupAllowed = $true
     $report.profile = $profilePath
     $report.control_profile = $controlProfile
-    $report.isolation = 'Only a fresh default profile and unique control profile; pre-existing profiles and data are never touched'
+    $report.isolation = if ($Preview) {
+        'Fresh HidroCAUMAX-Pruebas profile with profile-local results; default profile and shared results are controlled sentinels'
+    } else {
+        'Only a fresh default profile and unique control profile; pre-existing profiles and data are never touched'
+    }
     $controlFiles = [ordered]@{
         (Join-Path $profilePath 'proyecto-ajeno.txt') = "project-$tag"
         (Join-Path $profilePath 'python\plugins\otro_complemento\datos.txt') = "other-plugin-$tag"
         (Join-Path $controlProfile 'python\plugins\caumax_consulta\datos.txt') = "other-profile-$tag"
     }
+    if ($Preview) {
+        $controlFiles[(Join-Path $controlProfile 'python\plugins\caumax_consulta\metadata.txt')] = "[general]`nname=HidroCAUMAX stable sentinel`nversion=1.0.77`n"
+        $controlFiles[(Join-Path $stableResultsRoot 'Proyectos\stable.json')] = "stable-application-$tag"
+        $controlFiles[(Join-Path $stableResultsRoot 'ResolucionMejorada\Po_Spain_CLC2000_500x500_30N_MITECO.tif')] = "stable-p0-$tag"
+    }
     foreach ($item in $controlFiles.GetEnumerator()) {
         [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($item.Key)) | Out-Null
         [IO.File]::WriteAllText($item.Key, $item.Value)
+    }
+    if ($Preview) {
+        foreach ($path in @($controlProfile, $stableResultsRoot)) {
+            $previewControlTrees[$path] = Get-ControlTree $path
+        }
     }
     Write-Step "Isolated target profile: $profilePath"
     Run-Install
@@ -315,8 +357,8 @@ public static class HcauWin32 {
     Assert-True ($improvedItems.Count -eq $initialImprovedFiles.Count -and @($improvedItems | Where-Object PSIsContainer).Count -eq 0) 'Fresh ResolucionMejorada must contain only the two P0 grids and their companion files.'
     Assert-True ((@($improvedItems.Name | Sort-Object) -join '|') -ceq (@($initialImprovedFiles | Sort-Object) -join '|')) 'Unexpected initial file in ResolucionMejorada.'
     Record-Check 'fresh_improved_folder_only_p0_grids_and_companions' @{ files = $initialImprovedFiles }
-    # The EXE must create the P0 references in C:\HidroCAUMAX immediately,
-    # even before the QGIS plugin has ever been imported or started.
+    # The EXE must create the P0 references in the selected results root
+    # before the QGIS plugin has ever been imported or started.
     $externalP0Hashes = @{}
     foreach ($name in $initialImprovedFiles) {
         $external = Join-Path (Join-Path $resultsRoot 'ResolucionMejorada') $name
@@ -423,6 +465,11 @@ public static class HcauWin32 {
     }
     Assert-True (Test-Path -LiteralPath (Join-Path $newApps 'old-IC52.json') -PathType Leaf) 'Uninstaller deleted a saved IC-5.2 application.'
     Record-Check 'uninstall_preserves_external_results' @{ root = $resultsRoot }
+    if ($Preview) {
+        Record-Check 'preview_preserves_stable_profile_and_results_across_lifecycle' @{
+            stable_profile = $controlProfile; stable_results = $stableResultsRoot
+        }
+    }
     $report.success = $true
 }
 catch {
@@ -445,13 +492,23 @@ finally {
     }
     # Only the isolated Windows runner's newly-created test result tree may be
     # removed; never touch a tree that existed before this test.
-    if ($createdResultsRoot -and (Test-Path -LiteralPath $resultsRoot)) {
-        try { Remove-Item -LiteralPath $resultsRoot -Recurse -Force -ErrorAction Stop }
+    if ($null -ne $ownedResultsRoot -and (Test-Path -LiteralPath $ownedResultsRoot)) {
+        try {
+            $resolved = Get-Item -LiteralPath $ownedResultsRoot -ErrorAction Stop
+            Assert-True ($resolved.FullName -eq $stableResultsRoot -and
+                         -not ($resolved.Attributes -band [IO.FileAttributes]::ReparsePoint)) 'Refusing an unexpected results cleanup path.'
+            Remove-Item -LiteralPath $resolved.FullName -Recurse -Force -ErrorAction Stop
+        }
         catch { Write-Step "Own results cleanup: $($_.Exception.Message)" }
     }
     # Delete only directories that this script created after asserting absence.
     foreach ($path in $createdProfiles) {
-        try { Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction Stop }
+        try {
+            $resolved = Get-Item -LiteralPath $path -ErrorAction Stop
+            Assert-True ($resolved.FullName -eq $path -and $resolved.Parent.FullName -eq $profilesRoot -and
+                         -not ($resolved.Attributes -band [IO.FileAttributes]::ReparsePoint)) 'Refusing an unexpected profile cleanup path.'
+            Remove-Item -LiteralPath $resolved.FullName -Recurse -Force -ErrorAction Stop
+        }
         catch { Write-Step "Own profile cleanup: $($_.Exception.Message)" }
     }
     if ($registryCleanupAllowed -and $null -ne $registryPath -and (Test-Path -LiteralPath $registryPath)) {

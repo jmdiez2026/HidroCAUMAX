@@ -1,4 +1,4 @@
-"""Compile and inspect the per-user Windows installer from an official ZIP.
+"""Compile and inspect a per-user Windows installer from a verified ZIP.
 
 Requires NSIS 3 (makensis) and 7-Zip (7z or 7zz) on the build host; neither is
 needed on the Windows computer. No Windows execution is implied by these checks.
@@ -29,6 +29,12 @@ VERSION_RE = re.compile(r'(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)\Z')
 BUILD_SOURCES = ('scripts/build_windows_installer.py', 'packaging/windows/installer.nsi',
                  'packaging/windows/hidrocaumax.ico', 'packaging/windows/hidrocaumax-wizard.bmp')
 PROFILE_ROOT = r'%APPDATA%\QGIS\QGIS3\profiles'
+PREVIEW_PROFILE = 'HidroCAUMAX-Pruebas'
+PREVIEW_INSTALLATION = {
+    'preview': True,
+    'profile_name': PREVIEW_PROFILE,
+    'results_root': PROFILE_ROOT + '\\' + PREVIEW_PROFILE + '\\HidroCAUMAX',
+}
 
 
 def sha256(path):
@@ -64,6 +70,9 @@ def validate_payload(zip_path, release_manifest):
     version = manifest.get('version', '')
     if not VERSION_RE.fullmatch(version) or manifest.get('plugin_id') != PLUGIN_ID:
         raise ValueError('Invalid plugin/version in release manifest.')
+    experimental = manifest.get('experimental', False)
+    if not isinstance(experimental, bool):
+        raise ValueError('The release manifest must have a boolean experimental channel.')
     if (manifest.get('package') != path.name or manifest.get('sha256') != sha256(path)
             or manifest.get('bytes') != path.stat().st_size):
         raise ValueError('The ZIP does not match its release manifest.')
@@ -86,10 +95,20 @@ def validate_payload(zip_path, release_manifest):
         metadata.read_string(archive.read(PLUGIN_ID + '/metadata.txt').decode('utf-8-sig'))
         if metadata.get('general', 'version') != version:
             raise ValueError('The plugin metadata version differs from the release manifest.')
+        if metadata.getboolean('general', 'experimental', fallback=False) != experimental:
+            raise ValueError('The plugin metadata experimental channel differs from the release manifest.')
         for name, value in (('qgisMinimumVersion', '3.34'), ('qgisMaximumVersion', '3.99')):
             if metadata.get('general', name) != value:
                 raise ValueError('Unexpected QGIS compatibility: ' + name)
     return manifest
+
+
+def _payload_proof(release):
+    proof = {'plugin_id': PLUGIN_ID, 'version': release['version'],
+             'zip_sha256': release['sha256'], 'source_files': release['source_files']}
+    if release.get('experimental', False):
+        proof.update(PREVIEW_INSTALLATION)
+    return proof
 
 
 def _quote(value):
@@ -225,6 +244,11 @@ def verify_installer(exe_path, installer_manifest, zip_path, release_manifest, *
                     payload_zip=Path(zip_path).name, payload_sha256=release['sha256'],
                     payload_bytes=release['bytes'], payload_source_files=release['source_files'],
                     requires_admin=False, profile_root=PROFILE_ROOT)
+    preview = release.get('experimental', False)
+    if preview:
+        required.update(PREVIEW_INSTALLATION)
+    elif manifest.get('preview', False) is not False:
+        raise ValueError('A stable ZIP cannot have a PRUEBA installer manifest.')
     for key, value in required.items():
         if manifest.get(key) != value:
             raise ValueError('Installer manifest mismatch: ' + key)
@@ -240,6 +264,9 @@ def verify_installer(exe_path, installer_manifest, zip_path, release_manifest, *
             or manifest.get('icon_sha256') != sources['packaging/windows/hidrocaumax.ico']):
         raise ValueError('Installer template/icon hashes are inconsistent.')
     resources = _pe_resources(exe)
+    preview_name = 'HidroCAUMAX PRUEBA'.encode('utf-16-le')
+    if any(preview_name in info for info in resources.get(16, [])) != preview:
+        raise ValueError('The Windows executable branding differs from its release channel.')
     icons = resources.get(3, [])
     if not all(image in icons for image in _icon_images(root / 'packaging/windows/hidrocaumax.ico')):
         raise ValueError('The EXE does not contain the versioned installer icon images.')
@@ -252,9 +279,8 @@ def verify_installer(exe_path, installer_manifest, zip_path, release_manifest, *
         if len(proofs) != 1:
             raise ValueError('The installer must contain exactly one payload proof.')
         proof = json.loads(proofs[0].read_text(encoding='utf-8'))
-        if proof != {'plugin_id': PLUGIN_ID, 'version': release['version'],
-                     'zip_sha256': release['sha256'], 'source_files': release['source_files']}:
-            raise ValueError('Embedded payload proof differs from the official ZIP.')
+        if proof != _payload_proof(release):
+            raise ValueError('Embedded payload proof differs from the verified ZIP.')
         payload = proofs[0].parent
         expected = {name.removeprefix(PLUGIN_ID + '/'): digest for name, digest in release['source_files'].items()}
         allowed = set(expected) | {PROOF_NAME, 'uninstall-HidroCAUMAX.exe'}
@@ -269,10 +295,13 @@ def verify_installer(exe_path, installer_manifest, zip_path, release_manifest, *
             'windows_executed': False}
 
 
-def build(zip_path, release_manifest, output_dir, *, icon=None, makensis=None, extractor=None, source_root=None):
+def build(zip_path, release_manifest, output_dir, *, icon=None, makensis=None, extractor=None,
+          source_root=None, preview=False):
     root = DEFAULT_ROOT if source_root is None else Path(source_root)
     zip_path = Path(zip_path).resolve()
     release = validate_payload(zip_path, release_manifest)
+    if preview != release.get('experimental', False):
+        raise ValueError('Use --preview exactly when building an experimental ZIP.')
     icon = root / 'packaging/windows/hidrocaumax.ico' if icon is None else Path(icon)
     if sha256(icon) != sha256(root / 'packaging/windows/hidrocaumax.ico'):
         raise ValueError('The selected icon must match the versioned packaging/windows/hidrocaumax.ico.')
@@ -301,8 +330,7 @@ def build(zip_path, release_manifest, output_dir, *, icon=None, makensis=None, e
         include = work / 'payload.nsh'
         include.write_text(_generate_payload_include(payload, release['source_files']), encoding='utf-8')
         proof = work / PROOF_NAME
-        proof.write_text(json.dumps({'plugin_id': PLUGIN_ID, 'version': release['version'],
-            'zip_sha256': release['sha256'], 'source_files': release['source_files']},
+        proof.write_text(json.dumps(_payload_proof(release),
             ensure_ascii=False, sort_keys=True, separators=(',', ':')), encoding='utf-8')
         staging_exe = work / target.name
         defines = {'PAYLOAD_INCLUDE': include, 'HCAU_VERSION': release['version'],
@@ -310,6 +338,8 @@ def build(zip_path, release_manifest, output_dir, *, icon=None, makensis=None, e
             'HCAU_WIZARD_BITMAP': (root / 'packaging/windows/hidrocaumax-wizard.bmp').resolve(),
             'HCAU_PAYLOAD_SHA256': release['sha256'], 'HCAU_QGIS_MIN': '3.34', 'HCAU_QGIS_MAX': '3.99',
             'HCAU_ESTIMATED_KB': math.ceil(sum(path.stat().st_size for path in payload.rglob('*') if path.is_file()) / 1024)}
+        if preview:
+            defines['HCAU_PREVIEW_PROFILE'] = PREVIEW_PROFILE
         script = work / 'build.nsi'
         script.write_text('\n'.join('!define ' + key + ' "' + _compile_quote(value) + '"' for key, value in defines.items())
                           + '\n!include "' + _compile_quote(root / 'packaging/windows/installer.nsi') + '"\n', encoding='utf-8')
@@ -325,6 +355,8 @@ def build(zip_path, release_manifest, output_dir, *, icon=None, makensis=None, e
             script_sha256=sources['packaging/windows/installer.nsi'], build_sources=sources,
             requires_admin=False, profile_root=PROFILE_ROOT, windows_executed=False,
             validation='PE resources and complete extracted payload verified; Windows execution not performed')
+        if preview:
+            manifest.update(PREVIEW_INSTALLATION)
         verify_installer(staging_exe, manifest, zip_path, release, source_root=root, extractor=extract)
         shutil.copyfile(staging_exe, target)
     manifest_path = output / 'installer_manifest.json'
@@ -340,9 +372,11 @@ def main():
     parser.add_argument('--icon', type=Path)
     parser.add_argument('--makensis', type=Path)
     parser.add_argument('--extractor', type=Path)
+    parser.add_argument('--preview', action='store_true',
+                        help='Instala solo el ZIP experimental en el perfil HidroCAUMAX-Pruebas.')
     args = parser.parse_args()
     result = build(args.zip_path, args.manifest, args.output_dir, icon=args.icon,
-                   makensis=args.makensis, extractor=args.extractor)
+                   makensis=args.makensis, extractor=args.extractor, preview=args.preview)
     print(json.dumps({key: value for key, value in result.items() if key not in ('payload_source_files', 'build_sources')},
                      ensure_ascii=False, indent=2))
 

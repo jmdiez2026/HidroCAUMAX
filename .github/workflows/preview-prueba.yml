@@ -1,0 +1,140 @@
+name: Publicar edición de PRUEBA
+
+on:
+  push:
+    branches: [prueba/1.0.78]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hidrocaumax-prueba-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Preparar NSIS y 7-Zip
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends nsis p7zip-full
+      - name: Construir y verificar el ZIP y el EXE experimental
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          python -m compileall -q src/caumax_consulta
+          python scripts/build_release.py --output build --repository "$REPOSITORY"
+          jq -e '.experimental == true and .version == "1.0.78"' build/release_manifest.json >/dev/null
+          zip=$(jq -er .package build/release_manifest.json)
+          python scripts/build_windows_installer.py --preview --zip "build/$zip" --manifest build/release_manifest.json --output-dir build
+          exe=$(jq -er .installer build/installer_manifest.json)
+          mkdir preview
+          cp "build/$zip" preview/HidroCAUMAX_PRUEBA_v1_0_78.zip
+          cp "build/$exe" preview/HidroCAUMAX_PRUEBA_v1_0_78_Setup.exe
+          cd preview
+          sha256sum *.zip *.exe > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hidrocaumax-prueba-${{ github.sha }}
+          path: preview/
+          if-no-files-found: error
+          compression-level: 0
+
+  windows-smoke:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 12
+    outputs:
+      zip_sha256: ${{ steps.test.outputs.zip_sha256 }}
+      installer_sha256: ${{ steps.test.outputs.installer_sha256 }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: hidrocaumax-prueba-${{ github.sha }}
+          path: preview
+      - name: Probar el instalador en un perfil independiente
+        id: test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = Join-Path $PWD 'preview/HidroCAUMAX_PRUEBA_v1_0_78_Setup.exe'
+          $zip = Join-Path $PWD 'preview/HidroCAUMAX_PRUEBA_v1_0_78.zip'
+          $reportPath = Join-Path $env:RUNNER_TEMP 'hidrocaumax-prueba-smoke/reporte.json'
+          & pwsh -NoProfile -File tests/windows_installer_smoke.ps1 -Preview -InstallerPath $installer -ZipPath $zip -ReportPath $reportPath -TimeoutSeconds 180
+          if ($LASTEXITCODE -ne 0) { throw 'La prueba real del instalador de PRUEBA ha fallado.' }
+          $report = Get-Content -LiteralPath $reportPath -Raw | ConvertFrom-Json
+          $installerHash = (Get-FileHash -LiteralPath $installer).Hash.ToLowerInvariant()
+          $zipHash = (Get-FileHash -LiteralPath $zip).Hash.ToLowerInvariant()
+          $isolation = $report.checks | Where-Object name -eq 'preview_preserves_stable_profile_and_results_across_lifecycle'
+          if (-not $isolation.passed -or -not $report.success -or -not $report.windows_executed -or
+              $report.installer_sha256 -cne $installerHash -or $report.zip_sha256 -cne $zipHash) {
+            throw 'El informe no corresponde a los archivos que se van a publicar.'
+          }
+          "installer_sha256=$installerHash" >> $env:GITHUB_OUTPUT
+          "zip_sha256=$zipHash" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verificacion-prueba-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/hidrocaumax-prueba-smoke/
+          if-no-files-found: warn
+
+  publish:
+    needs: [build, windows-smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: hidrocaumax-prueba-${{ github.sha }}
+          path: preview
+      - name: Publicar como edición preliminar
+        working-directory: preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          TESTED_ZIP: ${{ needs.windows-smoke.outputs.zip_sha256 }}
+          TESTED_EXE: ${{ needs.windows-smoke.outputs.installer_sha256 }}
+        run: |
+          set -euo pipefail
+          zip=HidroCAUMAX_PRUEBA_v1_0_78.zip
+          exe=HidroCAUMAX_PRUEBA_v1_0_78_Setup.exe
+          tag="prueba-1.0.78-$GITHUB_SHA"
+          test "$(sha256sum "$zip" | cut -d' ' -f1)" = "$TESTED_ZIP"
+          test "$(sha256sum "$exe" | cut -d' ' -f1)" = "$TESTED_EXE"
+          sha256sum -c SHA256SUMS.txt
+          if existing_ref=$(gh api "repos/$REPOSITORY/git/ref/tags/$tag" 2>/dev/null); then
+            jq -e --arg sha "$GITHUB_SHA" '.object.type == "commit" and .object.sha == $sha' <<< "$existing_ref" >/dev/null
+          fi
+          if existing=$(gh release view "$tag" --repo "$REPOSITORY" --json isDraft,isPrerelease 2>/dev/null); then
+            jq -e '(.isDraft | not) and .isPrerelease' <<< "$existing" >/dev/null
+            gh release download "$tag" --repo "$REPOSITORY" -D "$RUNNER_TEMP/existing" -p "$zip" -p "$exe" -p SHA256SUMS.txt
+            for name in "$zip" "$exe" SHA256SUMS.txt; do
+              cmp "$name" "$RUNNER_TEMP/existing/$name"
+            done
+            exit 0
+          fi
+          cat > notes.md <<'END'
+          Edición de PRUEBA basada en HidroCAUMAX 1.0.78. Los cálculos y las herramientas son los de esa versión.
+
+          El EXE instala el complemento en el perfil **HidroCAUMAX-Pruebas**. Para instalar el ZIP manualmente, crea primero ese perfil en **Configuración → Perfiles de usuario → Nuevo perfil** e instala el ZIP desde él. Abre QGIS con ese perfil y activa el complemento original **CAUMAX** para utilizar sus herramientas.
+
+          Los resultados de la edición de PRUEBA se guardan en la subcarpeta **HidroCAUMAX** del perfil de pruebas. Puedes volver a tu instalación habitual desde **Configuración → Perfiles de usuario**.
+          END
+          gh release create "$tag" "$zip" "$exe" SHA256SUMS.txt --repo "$REPOSITORY" \
+            --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "HidroCAUMAX PRUEBA 1.0.78 (${GITHUB_SHA:0:8})" --notes-file notes.md

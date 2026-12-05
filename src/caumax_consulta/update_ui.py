@@ -5,6 +5,7 @@ from qgis.core import Qgis, QgsSettings
 
 from .update_checker import REPOSITORY_URL, UpdateChecker
 from .automatic_update import controller
+from .storage_layout import is_test_profile
 
 
 def ensure_repository(settings=None):
@@ -46,6 +47,10 @@ class UpdateNotifier(QObject):
 
     def check(self, manual=False):
         if self._disposed:
+            return False
+        if is_test_profile():
+            if manual:
+                self._message('Instala las nuevas revisiones de PRUEBA desde su ZIP o instalador.')
             return False
         if manual and controller(self.iface).busy:
             return False
