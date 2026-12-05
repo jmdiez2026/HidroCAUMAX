@@ -1,6 +1,8 @@
 # HidroCAUMAX 1.0.76 (05/12/2026)
 
 - **Limpiar capas** retira de QGIS los resultados y referencias gestionados y conserva los archivos generados en cualquier carpeta, incluidas las exportaciones, copias de seguridad y cachés.
+- **Guardar Cierre** y **Guardar Divisoria** sugieren `IC-5.2 Método Racional Punto de Cierre.shp` e `IC-5.2 Método Racional Divisoria.shp` en todos sus accesos.
+- **Exportar capa Pd-T** propone nombres como `Pd-T100.tif` según el período de retorno del recorte, tanto en IC-5.2 como en SNZI. Se mantienen las carpetas de exportación de cada diálogo.
 
 # HidroCAUMAX 1.0.75 (04/12/2026)
 

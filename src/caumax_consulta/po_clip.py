@@ -49,24 +49,11 @@ def suggested_po_export_filename(analysis, query):
     return (
         f'IC-5.2 Método Racional_Umbral Po_X{round(x)}_Y{round(y)}.tif'
     )
-PD_EXPORT_FILENAME = 'CONSULTA_Pd-T CEDEX.tif'
 
 
-def suggested_pd_export_filename(analysis, query):
-    """Suggest a coordinate-based Pd-T name only for the rational method.
-
-    The literal IC suffix before .tif is part of the requested filename.
-    Quantile/period selection still uses the real CEDEX raster, unchanged.
-    """
-    if getattr(query, 'source_kind', 'caumax_raster') != 'rational':
-        return PD_EXPORT_FILENAME
-    try:
-        x, y = float(analysis.outlet_x), float(analysis.outlet_y)
-    except (AttributeError, TypeError, ValueError, OverflowError) as error:
-        raise ValueError('No están disponibles las coordenadas del cierre racional.') from error
-    if not math.isfinite(x) or not math.isfinite(y):
-        raise ValueError('Las coordenadas del cierre racional deben ser finitas.')
-    return f'IC-5.2 Método Racional_Pd-T_X{round(x)}_Y{round(y)}IC.tif'
+def suggested_pd_export_filename(period):
+    """Name the export using the return period of the clipped raster."""
+    return f'Pd-T{period:d}.tif'
 
 
 def _reference(wkt, label):

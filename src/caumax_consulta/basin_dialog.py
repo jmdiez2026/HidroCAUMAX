@@ -1888,13 +1888,10 @@ class BasinDialog(QDialog):
                 'Primero recorta la capa Pd-T del período seleccionado.')
             return
         try:
-            # IC-5.2 Pd-T exports default to PdRecortes; SNCZI consultations
-            # retain the existing Capas_Generadas filename and destination.
             directory = (results_directory('PdRecortes', create=True)
                          if is_rational_query(self.query)
                          else generated_layers_directory())
-            suggested = directory / suggested_pd_export_filename(
-                self.analysis, self.query)
+            suggested = directory / suggested_pd_export_filename(period)
         except (OSError, ValueError, TypeError) as error:
             QMessageBox.warning(self, 'Exportar capa Pd-T CEDEX', str(error))
             return

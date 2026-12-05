@@ -576,7 +576,7 @@ class BasinHydrologyWidget(QWidget):
         self.pd_clip_button.setToolTip(
             'Recortar la capa CEDEX del período seleccionado con la divisoria activa.')
         self.pd_export_button.setToolTip(
-            'Exportar como CONSULTA_Pd-T CEDEX.tif a Capas_Generadas.')
+            'Exportar el recorte Pd-T como GeoTIFF con su período de retorno en el nombre.')
         for button, asset in (
             (self.pd_clip_button, 'recorte_pd_modelo2.svg'),
             (self.pd_export_button, 'exportar_pd_modelo3.svg')):
