@@ -11,6 +11,7 @@ on:
       - revision/v1.0.38-aplicaciones-20261129
       - revision/recortes-edicion-20261201
       - revision/aplicar-mdt-d8-caumax-20261201
+      - revision/limpiar-solo-qgis-20261205
       - fix/1.0.17-retencion-d8-export
       - fix/1.0.18-fine-rational-and-pink-network
       - fix/1.0.19-restore-basin-selector-outlet

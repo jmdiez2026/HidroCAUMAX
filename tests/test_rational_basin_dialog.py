@@ -99,6 +99,19 @@ class RationalBasinDialogTests(unittest.TestCase):
         self.assertTrue(success, task.error + '\n' + task.trace)
         task.finished(success)
 
+    def test_rational_basin_uses_fixed_shapefile_names(self):
+        dialog = self.dialog
+        dialog._set_export_enabled(True)
+        with patch('caumax_consulta.storage_layout.results_root', return_value=self.fixture.folder), \
+                patch.object(QFileDialog, 'getSaveFileName', return_value=('', '')) as chooser:
+            dialog.export_closure_button.click()
+            dialog.export_button.click()
+        folder = self.fixture.folder / 'Capas_Generadas'
+        self.assertEqual([Path(call.args[2]) for call in chooser.call_args_list], [
+            folder / 'IC-5.2 Método Racional Punto de Cierre.shp',
+            folder / 'IC-5.2 Método Racional Divisoria.shp',
+        ])
+
     def fine_variant(self, resolution=5):
         f = self.fixture
         x, y = self.dialog.query.x, self.dialog.query.y

@@ -3781,10 +3781,11 @@ class BasinDialog(QDialog):
                 or self._resolution_pending or not self._surface_valid
                 or self._basin_hydrology_busy() or self._saving_project):
             return
-        from .closure_layers import export_green_course_closure, suggested_course_closure_path
+        from .closure_layers import export_green_course_closure
+        from .improved_storage import suggested_closure_shapefile
         analysis = self.analysis
         try:
-            suggested = suggested_course_closure_path(analysis)
+            suggested = suggested_closure_shapefile()
         except OSError as error:
             QMessageBox.critical(self, 'Guardar Cierre',
                                  'No se pudo crear Capas_Generadas: ' + str(error))

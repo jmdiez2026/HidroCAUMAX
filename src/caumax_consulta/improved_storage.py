@@ -36,6 +36,14 @@ def generated_layers_directory():
     return results_directory('Capas_Generadas', create=True)
 
 
+def suggested_closure_shapefile():
+    return generated_layers_directory() / 'IC-5.2 Método Racional Punto de Cierre.shp'
+
+
+def suggested_boundary_shapefile():
+    return generated_layers_directory() / 'IC-5.2 Método Racional Divisoria.shp'
+
+
 def po_path():
     return PLUGIN_ROOT / FOLDER_NAME / PO_FILENAME
 

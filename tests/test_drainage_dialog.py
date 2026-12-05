@@ -142,9 +142,12 @@ class DrainageDialogTests(unittest.TestCase):
         self.assertFalse(dialog._basin_hydrology_busy())
         target = self.folder / 'Cierre_visible.shp'
         dialog._set_export_enabled(True)
-        with patch('caumax_consulta.basin_dialog.QFileDialog.getSaveFileName',
-                   return_value=(str(target), 'Shapefile (*.shp)')):
+        with patch('caumax_consulta.storage_layout.results_root', return_value=self.folder), \
+                patch('caumax_consulta.basin_dialog.QFileDialog.getSaveFileName',
+                      return_value=(str(target), 'Shapefile (*.shp)')) as chooser:
             dialog.export_closure_button.click()
+        self.assertEqual(Path(chooser.call_args.args[2]), self.folder / 'Capas_Generadas' /
+                         'IC-5.2 Método Racional Punto de Cierre.shp')
         self.assertTrue(target.is_file())
         self.assertTrue(target.with_suffix('.qml').is_file())
         # A manual save must not add anything to QGIS; the QML preserves its
@@ -165,6 +168,16 @@ class DrainageDialogTests(unittest.TestCase):
         dialog._mark_drainage_pending()
         self.assertFalse(dialog.export_closure_button.isEnabled())
         self.assertFalse(dialog.export_button.isEnabled())
+
+    def test_snzi_basin_divisoria_suggests_fixed_filename(self):
+        self.dialog._set_export_enabled(True)
+        with patch('caumax_consulta.storage_layout.results_root', return_value=self.folder), \
+                patch('caumax_consulta.basin_dialog.QFileDialog.getSaveFileName',
+                      return_value=('', '')) as chooser:
+            self.dialog.export_button.click()
+        chooser.assert_called_once()
+        self.assertEqual(Path(chooser.call_args.args[2]), self.folder / 'Capas_Generadas' /
+                         'IC-5.2 Método Racional Divisoria.shp')
 
     def test_pending_threshold_blocks_save_and_export_until_effective_network_arrives(self):
         dialog=self.dialog;self.choose_manual_threshold()

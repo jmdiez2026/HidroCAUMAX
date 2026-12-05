@@ -289,13 +289,15 @@ class SmoothExportTests(unittest.TestCase):
         original=QgsGeometry()
         original.fromWkb(self.basin.geometry_wkb)
         geometries={'suavizada':original.smooth(1,.3,-1,180),'original':original}
-        with patch('caumax_consulta.smooth_export.QFileDialog.getSaveFileName',
+        with patch('caumax_consulta.storage_layout.results_root', return_value=self.folder), \
+             patch('caumax_consulta.smooth_export.QFileDialog.getSaveFileName',
                    return_value=(str(self.folder/'chosen'),'Shapefile (*.shp)')) as chooser, \
              patch('caumax_consulta.smooth_export.SmoothExportDialog',
                    side_effect=AssertionError('no extra preview dialog')):
             saved=choose_export_destination(None,self.analysis,self.query,geometries,20.5)
         self.saved.extend(saved)
-        self.assertTrue(chooser.call_args.args[2].endswith('.shp'))
+        self.assertEqual(Path(chooser.call_args.args[2]), self.folder / 'Capas_Generadas' /
+                         'IC-5.2 Método Racional Divisoria.shp')
         self.assertTrue(chooser.call_args.args[3].startswith('Shapefile'))
         self.assertEqual(len(saved),2)
         self.assertEqual(set(QgsProject.instance().mapLayers()), self.initial_ids)

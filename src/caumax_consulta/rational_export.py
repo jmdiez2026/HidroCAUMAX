@@ -300,11 +300,10 @@ class RationalExportBridge(QObject):
 
     def export_dialog(self, dialog):
         """Capture the computed result before the nested save-file dialog."""
-        from .improved_storage import generated_layers_directory
+        from .improved_storage import suggested_boundary_shapefile
         try:
             snapshot = _snapshot(dialog)
-            suggested = str(generated_layers_directory() / (
-                f'IC-5.2 Método Racional_Divisoria_X{round(snapshot.x)}_Y{round(snapshot.y)}.shp'))
+            suggested = str(suggested_boundary_shapefile())
         except (ValueError, TypeError, AttributeError, RuntimeError, OSError) as error:
             QMessageBox.warning(dialog, _TITLE, str(error))
             return None

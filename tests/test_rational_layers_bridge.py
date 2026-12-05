@@ -845,7 +845,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
         warnings.assert_not_called()
         chooser.assert_called_once()
         self.assertEqual(Path(chooser.call_args.args[2]).name,
-            'IC-5.2 Método Racional_Cierre_CursoPrincipal_X353387_Y4725249.shp')
+            'IC-5.2 Método Racional Punto de Cierre.shp')
         self.assertTrue(output.is_file(), f'No se generó el SHP: {current.error.text()}')
         saved = QgsVectorLayer(str(output), 'Cierre verificado', 'ogr')
         try:
@@ -864,7 +864,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
             for layer in QgsProject.instance().mapLayers().values()))
         self.assertIn(str(output), current.error.text())
 
-    def test_default_rational_closure_filename_uses_selected_actual_coordinates(self):
+    def test_default_rational_closure_filename_is_fixed_in_generated_layers_directory(self):
         from caumax_consulta import rational_layers_bridge as ui
         binding = self.attach()
         self.dialog.txtX.setText('338325,6')
@@ -875,7 +875,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.assertEqual(chooser.call_count, 1)
         suggested = Path(chooser.call_args.args[2])
         self.assertEqual(suggested, Path(self.temp.name) / 'Capas_Generadas' /
-                         'IC-5.2 Método Racional_Cierre_CursoPrincipal_X338326_Y4600622.shp')
+                         'IC-5.2 Método Racional Punto de Cierre.shp')
         self.assertEqual(chooser.call_args.args[3], 'Shapefile (*.shp)')
 
     def test_frequency_button_preserves_existing_basin_for_the_same_point(self):

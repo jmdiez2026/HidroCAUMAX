@@ -662,11 +662,10 @@ class RationalLayersBridge(QObject):
         if not self._running or self._bindings.get(id(binding.dialog)) is not binding:
             return
         try:
-            from .improved_storage import generated_layers_directory
+            from .improved_storage import suggested_closure_shapefile
             from .closure_layers import export_closure
             x, y = map(_number, self._fields(binding.dialog))
-            suggested = generated_layers_directory() / (
-                'IC-5.2 Método Racional_Cierre_CursoPrincipal_X%.0f_Y%.0f.shp' % (x, y))
+            suggested = suggested_closure_shapefile()
             path, selected = QFileDialog.getSaveFileName(
                 binding.dialog, 'Guardar Cierre · SHP', str(suggested),
                 'Shapefile (*.shp)')

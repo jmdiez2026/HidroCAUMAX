@@ -155,13 +155,8 @@ class RationalExportTests(unittest.TestCase):
         self.saved.append(saved)
         self.assert_result(saved, expected)
 
-    def test_default_divisoria_name_uses_the_actual_calculated_outlet(self):
+    def test_default_divisoria_name_is_fixed_in_generated_layers_directory(self):
         self.calculate()
-        self.dialog.basinCalc.pt = QgsPointXY(338325.6, 4600621.8)
-        # Later edits to the input boxes must never replace the point used
-        # by the computed basin when saving its divisoria.
-        self.dialog.txtX.setText('999999')
-        self.dialog.txtY.setText('111111')
         self.bridge.start()
         button = self.dialog.findChild(QPushButton, exporter.BUTTON_NAME)
         self.assertTrue(button.isEnabled())
@@ -171,7 +166,7 @@ class RationalExportTests(unittest.TestCase):
         chooser.assert_called_once()
         suggested = Path(chooser.call_args.args[2])
         self.assertEqual(suggested, self.folder / 'Capas_Generadas' /
-                         'IC-5.2 Método Racional_Divisoria_X338326_Y4600622.shp')
+                         'IC-5.2 Método Racional Divisoria.shp')
         self.assertIn('ESRI Shapefile (*.shp)', chooser.call_args.args[3])
         self.assertEqual(set(QgsProject.instance().mapLayers()), self.project_ids)
 

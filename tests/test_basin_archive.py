@@ -196,11 +196,6 @@ class BasinArchiveTests(unittest.TestCase):
             archive.open_complete_basin(malicious, project=self.project)
         self.assertFalse((self.folder / 'outside.txt').exists())
 
-    def test_archive_cannot_live_in_directory_cleaned_by_limpiar_capas(self):
-        with self.assertRaisesRegex(ValueError, 'fuera de ResolucionMejorada'):
-            archive.save_complete_basin(
-                self.improved / 'archive.hidrocuenca', project=self.project)
-
 
 if __name__ == '__main__':
     unittest.main()

@@ -228,7 +228,7 @@ def export_previewed(analysis, query, geometries, destination, degree,
 
 
 def _suggested_basin_destination(analysis, query):
-    """Use the persistent QGIS profile folder for CAUMAX basin exports."""
+    """Keep distinct filenames for automatic basin exports without a chooser."""
     from .improved_storage import generated_layers_directory
     if getattr(query, 'source_kind', 'caumax_raster') == 'rational':
         return generated_layers_directory() / suggested_filename(query)
@@ -252,8 +252,9 @@ def choose_export_destination(parent, analysis, query, geometries, degree):
         QMessageBox.warning(parent, 'CAUMAX · Exportar divisoria',
                             'Selecciona una divisoria mostrada en el mapa.')
         return []
+    from .improved_storage import suggested_boundary_shapefile
     try:
-        suggested = str(_suggested_basin_destination(analysis, query))
+        suggested = str(suggested_boundary_shapefile())
     except (OSError, ValueError, TypeError) as error:
         QMessageBox.critical(parent, 'Guardar divisoria',
                              'No se pudo preparar Capas_Generadas: ' + str(error))
@@ -483,8 +484,9 @@ class SmoothExportDialog(QDialog):
     def _choose_destination(self):
         if not self._preview_ready:
             return
+        from .improved_storage import suggested_boundary_shapefile
         try:
-            suggested = str(_suggested_basin_destination(self.analysis, self.query))
+            suggested = str(suggested_boundary_shapefile())
         except (OSError, ValueError, TypeError) as error:
             QMessageBox.critical(self, 'Guardar divisoria',
                                  'No se pudo preparar Capas_Generadas: ' + str(error))

@@ -1,5 +1,10 @@
 # HidroCAUMAX
 
+## HidroCAUMAX 1.0.76
+
+- **Limpiar capas** retira de QGIS las capas gestionadas por HidroCAUMAX y conserva todos los archivos generados.
+- **Guardar Cierre** y **Guardar Divisoria** proponen, respectivamente, `IC-5.2 Método Racional Punto de Cierre.shp` e `IC-5.2 Método Racional Divisoria.shp` en todos los diálogos. Se conserva la carpeta sugerida en cada acceso.
+
 ## HidroCAUMAX 1.0.65
 
 - En IC-5.2 y SNZI, seleccionar una fila HYSOGs destaca sus zonas dentro de la cuenca. Con **Desplazar mapa** (la mano de QGIS), un clic en la cuenca selecciona el grupo en la tabla. El encabezado **(HYSOGs)** abre la ficha oficial de los datos.
