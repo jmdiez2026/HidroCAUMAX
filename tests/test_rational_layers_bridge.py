@@ -891,6 +891,20 @@ class RationalLayersBridgeTests(unittest.TestCase):
         cleared.assert_called_once_with(self.dialog)
         detail.close()
 
+    def test_frequency_anchors_are_captured_from_the_successful_native_calculation(self):
+        binding = self.attach()
+        self.complete_parameters(binding)
+        self.dialog.txtResultFlow.setText('27')
+        self.dialog.txtResultReturnPeriod.setText('100')
+        self.bridge.calculation_started(self.dialog, 'flow')
+        event = dict(completed=True, flow_writes=['27'], period_writes=['100'],
+                     accepted_flow=27, accepted_period=100, supporting_flows=[2, 5, 9, 15, 27, 38])
+        self.bridge.calculation_finished(self.dialog, 'flow', event)
+        self.assertEqual(binding.flow_result['frequency'],
+                         dict(flows=[2, 5, 9, 15, 27, 38], maximum_period=500))
+        self.dialog.txtP0.setText('13')
+        self.assertIsNone(binding.flow_result)
+
     def test_only_new_accepted_flow_with_unchanged_inputs_is_attached_to_the_basin(self):
         self.bridge.on_basin_requested=Mock()
         binding=self.attach();self.complete_parameters(binding)

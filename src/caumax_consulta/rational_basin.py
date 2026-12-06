@@ -63,6 +63,31 @@ def _keys(value, expected, label):
         raise ValueError(f'El esquema de {label} no es compatible.')
 
 
+def _validate_flow_result(value):
+    keys = {'flow', 'period'}
+    if isinstance(value, dict) and 'frequency' in value:
+        keys.add('frequency')
+    _keys(value, keys, 'el resultado racional')
+    flow = _finite(value['flow'], 'Caudal racional', minimum=0)
+    period = _finite(value['period'], 'Período racional', minimum=2, maximum=500)
+    result = {'flow': flow, 'period': period}
+    if 'frequency' in value:
+        frequency = value['frequency']
+        _keys(frequency, {'flows', 'maximum_period'}, 'la serie de caudales racionales')
+        flows, maximum = frequency['flows'], frequency['maximum_period']
+        if (type(maximum) is not int or maximum not in (25, 500) or period > maximum
+                or not isinstance(flows, list) or len(flows) != len(_PERIODS)):
+            raise ValueError('Los períodos de la serie de caudales racionales no son válidos.')
+        if any(value is not None and p > maximum for p, value in zip(_PERIODS, flows)):
+            raise ValueError('Hay caudales fuera del intervalo aplicable al método racional.')
+        result['frequency'] = {
+            'flows': [_finite(value, 'Caudal racional de la serie', minimum=0, optional=True)
+                      for value in flows],
+            'maximum_period': maximum,
+        }
+    return result
+
+
 def _reference(wkt):
     if not isinstance(wkt, str) or not wkt or len(wkt) > 16_384:
         raise ValueError('La cuenca racional no tiene un CRS válido.')
@@ -198,11 +223,7 @@ def validate_rational_context(context):
         if result['flow_result'] is not None:
             raise ValueError('Un caudal pendiente no puede tener un resultado.')
     elif result['flow_status'] == 'calculated':
-        _keys(result['flow_result'], {'flow', 'period'}, 'el resultado racional')
-        result['flow_result'] = {
-            'flow': _finite(result['flow_result']['flow'], 'Caudal racional', minimum=0),
-            'period': _finite(result['flow_result']['period'], 'Período racional', minimum=2, maximum=500),
-        }
+        result['flow_result'] = _validate_flow_result(result['flow_result'])
     else:
         raise ValueError('El estado del caudal racional no es válido.')
     if _identity(result) != result['fingerprint']:
@@ -273,7 +294,6 @@ def _period(dialog, flow_result):
     ordinary = getattr(dialog, 'chkOrdinaryMaxFlood', None)
     ordinary = bool(ordinary is not None and ordinary.isChecked())
     if flow_result is not None:
-        _keys(flow_result, {'flow', 'period'}, 'el resultado racional explícito')
         period = _finite(flow_result['period'], 'Período racional', minimum=2, maximum=500)
         if not ordinary and not math.isclose(_number(dialog.comboReturnPeriod.currentText()), period, rel_tol=0, abs_tol=1e-7):
             raise ValueError('El período ha cambiado desde el último cálculo racional.')
@@ -346,6 +366,8 @@ def capture_rational_query(dialog, *, flow_result=None, parameters_validated=Fal
         }
     except (OSError, RuntimeError) as error:
         raise ValueError('No se pudieron verificar las capas originales de la cuenca racional.') from error
+    if flow_result is not None:
+        flow_result = _validate_flow_result(flow_result)
     period = _period(dialog, flow_result)
     flow = None if flow_result is None else _finite(flow_result['flow'], 'Caudal racional', minimum=0)
     native_values = {key: (None if getattr(calculator, attribute, None) is None else float(getattr(calculator, attribute)))
@@ -359,7 +381,7 @@ def capture_rational_query(dialog, *, flow_result=None, parameters_validated=Fal
         'outlet': {'x': x, 'y': y, 'row': cell.row, 'col': cell.col, 'center_x': cell.x, 'center_y': cell.y},
         'sources': sources, 'native': native_values,
         'flow_status': 'pending' if flow is None else 'calculated',
-        'flow_result': None if flow is None else {'flow': flow, 'period': period},
+        'flow_result': flow_result,
     }
     context['fingerprint'] = _identity(context)
     context = validate_rational_context(context)

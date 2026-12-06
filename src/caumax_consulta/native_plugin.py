@@ -532,7 +532,8 @@ class NativeCaumaxPlugin(QObject):
         context = getattr(query, 'rational_context', None) or {}
         return (getattr(query, 'source_kind', 'caumax_raster'), context.get('fingerprint'),
                 query.x, query.y, query.period, query.flow,
-                str(query.directions_path), str(query.dem_path), query.crs.toWkt())
+                str(query.directions_path), str(query.dem_path), query.crs.toWkt(),
+                (context.get('flow_result') or {}).get('frequency'))
 
     def _new_query_started(self, native_dialog):
         if getattr(self, '_opening_saved_project', False):

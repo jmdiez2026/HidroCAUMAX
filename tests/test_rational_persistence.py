@@ -56,6 +56,18 @@ class RationalPersistenceTests(unittest.TestCase):
             self.assertEqual(restored.query.period, 100.5)
             self.assertEqual(restored.query.rational_context, context)
 
+    def test_native_frequency_roundtrips_with_its_applicable_periods(self):
+        with rational_fixture() as fixture:
+            context = deepcopy(fixture.query.rational_context)
+            series = dict(flows=[4., 7., 13., 20., None, None], maximum_period=25)
+            context.update(flow_status='calculated', flow_result=dict(flow=17., period=12.5, frequency=series))
+            query = replace(fixture.query, flow=17., period=12.5, rational_context=context)
+            target = fixture.folder / 'frecuencia.caumax.json'
+            session_store.save_session(target, fixture.analysis, query, self.state())
+            restored = session_store.load_session(target)
+            self.assertEqual(restored.query.rational_context, context)
+            self.assertNotIn('flow_quantiles', restored.smoothing_state)
+
     def test_pending_result_roundtrips_through_resolution_variants(self):
         with rational_fixture() as fixture:
             state = self.state()

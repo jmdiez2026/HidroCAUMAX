@@ -58,11 +58,10 @@ class CLCDialogTests(TestCase):
                     'caumax_consulta.clc2000_controller.results_directory', return_value=self.folder):
                 self.ui._show(dialog)
                 widget = dialog.basin_hydrology_widget.clc2000_widget
-                if method == 'SNCZI':
-                    self.ui._select_tab(dialog, 1)
-                    self.assertFalse(widget.isVisible())
-                    self.ui._select_tab(dialog, 3)
-                    self.assertEqual(dialog.analysis_tabs.tabText(3), 'Umbral Escorrentía (Po)')
+                self.ui._select_tab(dialog, 1)
+                self.assertFalse(widget.isVisible())
+                self.ui._select_tab(dialog, 3)
+                self.assertEqual(dialog.analysis_tabs.tabText(3), 'Umbral Escorrentía (Po)')
                 self.assertTrue(widget.isVisible())
                 basin_shape = replace(dialog.analysis.basin, area_m2=30000,
                                       geometry_wkb=self.wkb((500000, 4699800, 500150, 4700000)))

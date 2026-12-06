@@ -128,7 +128,7 @@ class BasinDialog(QDialog):
     def __init__(self, query, iface, parent=None, saved_session=None, *, rational_d8_handler=None):
         super().__init__(parent)
         self.setObjectName('CaumaxCuencaHidrograficaDialog')
-        self.setWindowTitle('HidroCAUMAX v.1.0 · IC-5.2 Análisis Cuenca' if is_rational_query(query)
+        self.setWindowTitle('HidroCAUMAX · IC-5.2-Análisis Cuenca' if is_rational_query(query)
                             else 'HidroCAUMAX · SNCZI-Análisis Cuenca')
         self.setStyleSheet(BLUE_BUTTON_STYLE)
         self.setAttribute(Qt.WA_DeleteOnClose)
@@ -246,25 +246,22 @@ class BasinDialog(QDialog):
 
         self.analysis_tabs = QTabWidget(self)
         self.analysis_tabs.setObjectName('HidroCAUMAXAnalysisTabs')
+        self.analysis_tabs.tabBar().setStyleSheet('QTabBar::tab { padding: 4px 6px; }')
         self._tab_scroll_positions = []
         self._active_analysis_tab = -1
         self._analysis_scroll_pending = False
         self._analysis_scroll_restore = QTimer(self)
         self._analysis_scroll_restore.setSingleShot(True)
         self._analysis_scroll_restore.timeout.connect(self._restore_analysis_scroll)
-        tab_count = 4 if self._responsive_rational else 5
-        for number in range(1, tab_count + 1):
+        discharge_tab = ('Caudales Máximos (Qp-T)' if self._responsive_rational else
+                         'Caudales Máximos (Qci-n)')
+        for title in (discharge_tab, 'Lluvias Máximas (Pd-T)', 'Morfología Cuenca',
+                      'Umbral Escorrentía (Po)', 'Clima'):
             page = QWidget(self.analysis_tabs)
             page_layout = QVBoxLayout(page)
             page_layout.setContentsMargins(4, 4, 4, 4)
-            self.analysis_tabs.addTab(page, f'Pestaña {number}')
+            self.analysis_tabs.addTab(page, title)
             self._tab_scroll_positions.append((0, 0))
-        if not self._responsive_rational:
-            self.analysis_tabs.setTabText(0, 'Caudales Máximos (Qci-n)')
-            self.analysis_tabs.setTabText(1, 'Lluvias Máximas (Pd-T)')
-            self.analysis_tabs.setTabText(2, 'Morfología Cuenca')
-            self.analysis_tabs.setTabText(3, 'Umbral Escorrentía (Po)')
-            self.analysis_tabs.setTabText(4, 'Clima')
         outer.addWidget(self.analysis_tabs, 1)
         self.analysis_content = QWidget(self.analysis_tabs)
         content_layout = QVBoxLayout(self.analysis_content)
@@ -351,7 +348,8 @@ class BasinDialog(QDialog):
         self.hypsometry_widget.selection_reset_requested.connect(self.course_terrain_widget.clear_selection)
         layout.addWidget(self.course_terrain_widget)
         from .flow_quantiles import FlowQuantileWidget
-        self.quantiles_widget = FlowQuantileWidget(self, show_rational_summary=False)
+        self.quantiles_widget = FlowQuantileWidget(self, show_rational_summary=False,
+                                                   show_rational_frequency=True)
         self.quantiles_widget.changed.connect(self._quantiles_changed)
         layout.addWidget(self.quantiles_widget)
         from .basin_hydrology_widget import BasinHydrologyWidget
@@ -379,24 +377,21 @@ class BasinDialog(QDialog):
         self.basin_hydrology_widget.clip_scale_requested.connect(self._choose_clip_scale)
         self.basin_hydrology_widget.clip_auto_scale_requested.connect(self._reset_clip_scale)
         self.basin_hydrology_widget.buffer_changed.connect(self._show_clip_buffer)
+        from .agroclimate_controller import AgroclimateController
+
+        self._agroclimate_controller = AgroclimateController(self)
+        climate = self._agroclimate_controller.widget
         terrain_sections = (self.morphology_group, self.hypsometry_widget, self.course_terrain_widget)
-        self._analysis_sections = (*terrain_sections, self.quantiles_widget, self.basin_hydrology_widget)
-        self._analysis_sections_by_tab = {} if self._responsive_rational else {
+        self._analysis_sections = (*terrain_sections, self.quantiles_widget, self.basin_hydrology_widget, climate)
+        self._analysis_sections_by_tab = {
             0: (self.quantiles_widget,),
             1: (self.basin_hydrology_widget,),
             2: terrain_sections,
             3: (self.basin_hydrology_widget,),
+            4: (climate,),
         }
         layout.addWidget(self.basin_hydrology_widget)
-        self._agroclimate_controller = None
-        if not self._responsive_rational:
-            from .agroclimate_controller import AgroclimateController
-
-            self._agroclimate_controller = AgroclimateController(self)
-            climate = self._agroclimate_controller.widget
-            layout.addWidget(climate)
-            self._analysis_sections += (climate,)
-            self._analysis_sections_by_tab[4] = (climate,)
+        layout.addWidget(climate)
         self.progress = QProgressBar(self)
         self.progress.setRange(0, 0)
         self.progress.setTextVisible(False)
@@ -506,12 +501,11 @@ class BasinDialog(QDialog):
         self._resolution_checks_widget = QWidget(resolution_group)
         self._resolution_checks_layout = QGridLayout(self._resolution_checks_widget)
         self._resolution_checks_layout.setContentsMargins(0, 0, 0, 0)
-        self._resolution_checks_layout.setHorizontalSpacing(10 if self._responsive_rational else 6)
+        self._resolution_checks_layout.setHorizontalSpacing(6)
         self._resolution_layout_columns = None
         self._resolution_checks_widget.installEventFilter(self)
         resolution_layout.addWidget(self._resolution_checks_widget)
-        self.cell_grid_check = QCheckBox(
-            'Ver malla' if is_rational_query(query) else 'Ver Malla', resolution_group)
+        self.cell_grid_check = QCheckBox('Ver Malla', resolution_group)
         self.cell_grid_check.setChecked(True)
         self.cell_grid_check.toggled.connect(self._grid_visibility_changed)
         resolution_actions = QGridLayout()
@@ -589,26 +583,20 @@ class BasinDialog(QDialog):
                 'color: #8A9EA8; border-color: #C6DAE5; }')
             button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / icon_name)))
             button.setIconSize(QSize(15, 15))
-            if maximum_flow_query:
-                font = button.font()
-                if font.pointSizeF() > 8.5:
-                    font.setPointSizeF(8.5)
-                    button.setFont(font)
+            font = button.font()
+            if font.pointSizeF() > 8.5:
+                font.setPointSizeF(8.5)
+                button.setFont(font)
             button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
             button.ensurePolished()
         self._resolution_actions_layout = resolution_actions
-        self._resolution_action_columns = len(self._resolution_action_buttons) + int(self._responsive_rational)
+        self._resolution_action_columns = len(self._resolution_action_buttons)
         self._resolution_animation_column = self._resolution_action_columns + 1
-        if self._responsive_rational:
-            resolution_actions.addWidget(self.cell_grid_check, 0, 0, Qt.AlignLeft | Qt.AlignVCenter)
-            for column, button in enumerate(self._resolution_action_buttons, start=1):
-                resolution_actions.addWidget(button, 0, column, Qt.AlignVCenter)
-        else:
-            for index, button in enumerate(self._resolution_action_buttons):
-                resolution_actions.addWidget(button, 1, index)
-                resolution_actions.setColumnStretch(index, 0)
+        for index, button in enumerate(self._resolution_action_buttons):
+            resolution_actions.addWidget(button, 0, index, Qt.AlignLeft | Qt.AlignVCenter)
+            resolution_actions.setColumnStretch(index, 0)
         resolution_actions.setColumnStretch(self._resolution_action_columns, 1)
-        self._resolution_animation_slot = (0 if self._responsive_rational else 1, True)
+        self._resolution_animation_slot = (0, True)
         resolution_actions.addWidget(self.flow_animation_button,
                                      self._resolution_animation_slot[0], self._resolution_animation_column,
                                      Qt.AlignRight | Qt.AlignVCenter)
@@ -793,18 +781,18 @@ class BasinDialog(QDialog):
         page_layout = self.analysis_tabs.widget(index).layout()
         page_layout.addWidget(self.analysis_content)
         self.analysis_content.show()
-        tab_sections = self._analysis_sections_by_tab.get(index)
-        self._analysis_report_group.setVisible(tab_sections is None or index == 4)
+        tab_sections = self._analysis_sections_by_tab[index]
+        self._analysis_report_group.setVisible(index == 4)
         hydrology = self.basin_hydrology_widget
-        only_p0 = not self._responsive_rational and index == 3
-        hydrology.p0_group.setVisible(self._responsive_rational or index != 1)
-        hydrology.clc2000_widget.setVisible(self._responsive_rational or index != 1)
-        hydrology.igme_hydrogeology_widget.setVisible(self._responsive_rational or index != 1)
+        only_p0 = index == 3
+        hydrology.p0_group.setVisible(index != 1)
+        hydrology.clc2000_widget.setVisible(index != 1)
+        hydrology.igme_hydrogeology_widget.setVisible(index != 1)
         hydrology.rainfall_group.setVisible(not only_p0)
         hydrology.layout().setAlignment(hydrology.p0_group, Qt.AlignTop if only_p0 else Qt.Alignment())
         for section in self._analysis_sections:
-            section.setVisible(tab_sections is None or section in tab_sections)
-        if index == 4 and self._agroclimate_controller is not None:
+            section.setVisible(section in tab_sections)
+        if index == 4:
             self._agroclimate_controller.enter()
         page_layout.activate()
         self.body_scroll.widget().layout().activate()
@@ -991,7 +979,7 @@ class BasinDialog(QDialog):
         layout = self._resolution_actions_layout
         available = self._usable_group_width(self.resolution_group, layout)
         spacing = layout.horizontalSpacing()
-        action_row = 1
+        action_row = 0
         if self._responsive_rational:
             # Keep the trailing stretch and animation columns out of the
             # space available to the action buttons, even while reflowing.
@@ -1003,21 +991,20 @@ class BasinDialog(QDialog):
                 font.setPointSizeF(points)
                 for button in (*buttons, animation):
                     button.setFont(font)
-                controls = (self.cell_grid_check, *buttons)
-                widths = [max(control.sizeHint().width(), control.minimumSizeHint().width())
-                          for control in controls]
-                required = sum(widths) + spacing * len(buttons)
+                widths = [max(button.sizeHint().width(), button.minimumSizeHint().width())
+                          for button in buttons]
+                required = sum(widths) + spacing * (len(buttons) - 1)
                 if required + animation.sizeHint().width() + 2 * spacing <= available or points <= minimum:
                     break
                 points = max(minimum, points - .25)
             if required <= available:
-                columns = len(controls)
+                columns = len(buttons)
             elif max(widths[::2]) + max(widths[1::2]) + spacing <= available:
                 columns = 2
             else:
                 columns = 1
             self._layout_resolution_actions(columns)
-            action_row = (len(controls) - 1) // columns
+            action_row = (len(buttons) - 1) // columns
             required = sum(max(widths[column::columns]) for column in range(columns))
             required += spacing * (columns - 1)
         else:
@@ -1046,7 +1033,7 @@ class BasinDialog(QDialog):
             return
         self._resolution_action_columns = columns
         layout = self._resolution_actions_layout
-        controls = (self.cell_grid_check, *self._resolution_action_buttons)
+        controls = self._resolution_action_buttons
         for control in controls:
             layout.removeWidget(control)
         for index, control in enumerate(controls):
@@ -1167,9 +1154,8 @@ class BasinDialog(QDialog):
         query,analysis = self.query,self.analysis
         rational = is_rational_query(query)
         coordinates = lambda value: format_decimal(value, '.3f').rstrip('0').rstrip(',')
-        point_label = 'Punto original de consulta' if rational else 'Punto de cierre original'
         self.context_point.setText(
-            f'{point_label}: X={coordinates(query.x)}; Y={coordinates(query.y)} · '
+            f'Punto de cierre original: X={coordinates(query.x)}; Y={coordinates(query.y)} · '
             f'{query.crs.authid() or query.crs.description()}')
         if analysis is not None:
             self.context_mdt.setText('MDT activo: '+_compact_resolution(analysis.cell_width,analysis.cell_height))
@@ -1182,7 +1168,11 @@ class BasinDialog(QDialog):
                 'El método racional utiliza el MDT ' + resolution + '. Aquí puede seleccionar '
                 'otros MDT oficiales (www.cnig.es) para actualizar la morfología, la hipsometría '
                 'y las medias de P₀ y Pd de la cuenca. El caudal conserva su cálculo nativo.')
-            context = ''
+            context = 'Caudal IC-5.2 pendiente de cálculo'
+            if query.flow is not None:
+                context = f'Caudal IC-5.2 original: {format_decimal(query.flow)} m³/s'
+                if query.period is not None:
+                    context += f' · T={query.period:g} años'
         else:
             self.resolution_help.setText(
                 'La aplicación CAUMAX original utiliza MDT de tamaño de celda 500mx500m. '
@@ -1201,13 +1191,6 @@ class BasinDialog(QDialog):
                     'Mapa: original naranja; cierre ajustado azul.'
                     '\nCierre aproximado a centro de celda; no es una sección topográfica exacta. '
                     'La referencia sigue siendo el punto original.')
-        elif rational and analysis is not None:
-            crs = QgsCoordinateReferenceSystem.fromWkt(analysis.crs_wkt)
-            context += (
-                f'\nCierre automático (centro de la celda del punto de consulta): '
-                f"X={format_decimal(analysis.outlet_x, '.3f')}; Y={format_decimal(analysis.outlet_y, '.3f')} · "
-                f'{crs.authid() or crs.description()}. '
-                'Puedes modificarlo con «Ajuste Punto de Cierre».')
         self.context.setText(context.lstrip('\n'))
         self._fit_context_header()
 
@@ -1460,10 +1443,10 @@ class BasinDialog(QDialog):
 
     def _quantiles_changed(self,*args):
         if self._quantiles_loading or self._smoothing_loading or self._disposed:return
-        if self.quantiles_widget.snapshot() is not None:
-            state = self.quantiles_widget.snapshot()
-            self.quantiles_widget.course_profile.set_period(
-                state['input_period'], state['extrapolate'])
+        state = self.quantiles_widget.snapshot()
+        if state is None:
+            return
+        self.quantiles_widget.course_profile.set_period(state['input_period'], state['extrapolate'])
         self._render_interpretations()
         self._cache_variant_state()
 
@@ -2821,11 +2804,7 @@ class BasinDialog(QDialog):
 
     def _layout_resolution_options(self):
         """Wrap legacy resolution labels instead of clipping the checkbox text."""
-        controls = list(self.resolution_checkboxes.values())
-        if not self._responsive_rational:
-            controls.append(self.cell_grid_check)
-        if not controls:
-            return
+        controls = [*self.resolution_checkboxes.values(), self.cell_grid_check]
         columns = len(controls)
         available = (self._usable_group_width(self.resolution_group) if self._responsive_rational
                      else max(1, self._resolution_checks_widget.contentsRect().width()))
@@ -2846,16 +2825,12 @@ class BasinDialog(QDialog):
         for index, control in enumerate(controls):
             self._resolution_checks_layout.addWidget(
                 control, index // columns, index % columns, Qt.AlignLeft)
-        if self._responsive_rational:
-            for column in range(columns):
-                self._resolution_checks_layout.setColumnStretch(column, 1)
-        else:
-            self._resolution_checks_layout.setColumnStretch(columns, 1)
+        self._resolution_checks_layout.setColumnStretch(columns, 1)
         self._resolution_layout_columns = columns
 
     def _set_resolution_status_text(self, text):
         text = str(text)
-        completed = not self._responsive_rational and text == 'Consulta de resoluciones terminada.'
+        completed = text == 'Consulta de resoluciones terminada.'
         self.resolution_status.setText('' if completed else text)
         self.resolution_status.setVisible(not completed)
 

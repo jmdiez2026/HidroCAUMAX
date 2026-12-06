@@ -172,11 +172,12 @@ class NativeQueryCleanupTests(unittest.TestCase):
                 dialog._fit_resolution_actions()
                 self.helper.app.processEvents()
                 layout = dialog._resolution_actions_layout
-                controls = (dialog.cell_grid_check, dialog.new_selection_button, dialog.outlet_adjust_button,
+                controls = (dialog.new_selection_button, dialog.outlet_adjust_button,
                             dialog.clear_delineation_button, dialog.d8_open_button)
                 positions = [layout.getItemPosition(layout.indexOf(control))[:2] for control in controls]
                 self.assertEqual(positions, sorted(set(positions)))
                 self.assertTrue(all(control.isVisible() for control in controls))
+                self.assertIs(dialog.cell_grid_check.parentWidget(), dialog._resolution_checks_widget)
         self.assertEqual(dialog.d8_open_button.text(), 'Generar capas D8')
         self.assertIsNone(dialog._d8_window)
         dialog.d8_open_button.click()

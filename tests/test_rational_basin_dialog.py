@@ -231,9 +231,9 @@ class RationalBasinDialogTests(unittest.TestCase):
         dialog.analysis = replace(dialog.analysis, diagnostics=diagnostics)
         dialog._update_context()
 
-        self.assertIn('Punto original de consulta: X=112,5; Y=112,5', dialog.context_point.text())
+        self.assertIn('Punto de cierre original: X=112,5; Y=112,5', dialog.context_point.text())
         text = dialog.context.text()
-        self.assertEqual(text, 'Cierre de cálculo (centro de celda): '
+        self.assertEqual(text, 'Caudal IC-5.2 pendiente de cálculo\nCierre de cálculo (centro de celda): '
                                'X=112,500; Y=112,500 · EPSG:25830')
         self.assertNotIn('Desplazamiento desde el punto original', text)
         self.assertNotIn('Cierre aproximado a centro de celda', text)
@@ -242,6 +242,7 @@ class RationalBasinDialogTests(unittest.TestCase):
     def test_longitudinal_profile_links_chart_and_map_and_uses_same_slope_as_table(self):
         dialog = self.dialog
         profile = dialog.course_terrain_widget
+        dialog.analysis_tabs.setCurrentIndex(2)
         dialog.show()
         self.canvas.resize(400, 400)
         self.canvas.setExtent(QgsRectangle(0, 0, 225, 225))
@@ -322,8 +323,7 @@ class RationalBasinDialogTests(unittest.TestCase):
 
         for dialog in (self.dialog, snzi):
             with self.subTest(source=dialog.query.source_kind):
-                if dialog is snzi:
-                    dialog.analysis_tabs.setCurrentIndex(2)
+                dialog.analysis_tabs.setCurrentIndex(2)
                 dialog.show()
                 self.canvas.resize(400, 400)
                 self.canvas.setDestinationCrs(query.crs)
@@ -487,6 +487,7 @@ class RationalBasinDialogTests(unittest.TestCase):
         from caumax_consulta.course_terrain_widget import CENTRAL_COLOR, ENDPOINT_COLOR, FULL_COLOR
 
         dialog = self.dialog
+        dialog.analysis_tabs.setCurrentIndex(2)
         dialog.show()
         self.fixture.app.processEvents()
         profile = dialog.course_terrain_widget
@@ -661,6 +662,8 @@ class RationalBasinDialogTests(unittest.TestCase):
                 (profile.export, 'Perfil', 1, 'Pendiente (m/m)'),
                 (hydrology.precipitation_export, 'Pd-T', 2, 'Pd media (mm)')):
             with self.subTest(name=name):
+                dialog.analysis_tabs.setCurrentIndex(1 if name == 'Pd-T' else 2)
+                self.fixture.app.processEvents()
                 button = control.button
                 self.assertEqual(button.text(), 'Exportar XLS')
                 self.assertTrue(button.isEnabled())
@@ -711,7 +714,7 @@ class RationalBasinDialogTests(unittest.TestCase):
                     self.addCleanup(app.setFont, app.font())
                     app.setFont(QFont('Segoe UI', 9))
                     dialog = self.make_dialog()
-        self.assertEqual(dialog.cell_grid_check.text(), 'Ver malla')
+        self.assertEqual(dialog.cell_grid_check.text(), 'Ver Malla')
         self.assertTrue(dialog.windowFlags() & Qt.WindowMaximizeButtonHint)
         host = QMainWindow()
         host.setAttribute(Qt.WA_DontShowOnScreen)
@@ -730,11 +733,11 @@ class RationalBasinDialogTests(unittest.TestCase):
         self.assertEqual(tuple(dialog.resolution_checkboxes), ('500', '25', '5', '2'))
         self.assertFalse(any('Aplicar' in button.text()
                              for button in dialog.resolution_group.findChildren(QPushButton)))
-        resolution_controls = tuple(dialog.resolution_checkboxes.values())
+        resolution_controls = (*dialog.resolution_checkboxes.values(), dialog.cell_grid_check)
         buttons = dialog._resolution_action_buttons
         self.assertEqual(tuple(button.text() for button in buttons),
                          ('Nueva selección', 'Ajuste Punto de Cierre', 'Borrar Delineado'))
-        controls = (dialog.cell_grid_check, *buttons)
+        controls = buttons
         footer = (dialog.save_project_button, dialog.open_project_button,
                   dialog.report_button, dialog.close_button)
         body = dialog.body_scroll.widget()
@@ -762,6 +765,7 @@ class RationalBasinDialogTests(unittest.TestCase):
         for width, height in ((650, 825), (430, 600), (380, 600), (520, 600), (900, 700)):
             with self.subTest(width=width, height=height):
                 dialog.resize(width, height)
+                dialog.analysis_tabs.setCurrentIndex(2)
                 QTest.qWait(110)
                 dialog._fit_rows()
                 hypsometry = dialog.hypsometry_widget
@@ -779,8 +783,7 @@ class RationalBasinDialogTests(unittest.TestCase):
                 self.assertFalse(dialog.body_scroll.horizontalScrollBar().isVisible())
                 self.assertEqual(dialog.body_scroll.horizontalScrollBar().maximum(), 0)
                 self.assertGreater(dialog.body_scroll.verticalScrollBar().maximum(), 0)
-                for control in (*controls, *resolution_controls, *footer,
-                                *dialog._smoothing_controls, *crop_controls):
+                for control in (*controls, *resolution_controls, *dialog._smoothing_controls):
                     assert_contained(control)
                     self.assertGreaterEqual(control.width(), control.minimumSizeHint().width(),
                                             getattr(control, 'text', lambda: '')())
@@ -790,8 +793,14 @@ class RationalBasinDialogTests(unittest.TestCase):
                         assert_contained(section)
                 assert_contained(dialog.hypsometry_widget.canvas)
                 assert_contained(dialog.course_terrain_widget.plot)
-                for section in (hydrology.p0_group, hydrology.rainfall_group,
-                                hydrology.p0_label, hydrology.p0_statistics_label,
+                dialog.analysis_tabs.setCurrentIndex(3)
+                QTest.qWait(20)
+                for section in (hydrology.p0_group, hydrology.p0_label,
+                                hydrology.p0_statistics_label, *crop_controls[:4]):
+                    assert_contained(section)
+                dialog.analysis_tabs.setCurrentIndex(1)
+                QTest.qWait(20)
+                for section in (hydrology.rainfall_group, *crop_controls[4:],
                                 hydrology.rainfall_table, hydrology.period_spin,
                                 hydrology.precipitation_spin, hydrology.extrapolate_check,
                                 hydrology.forward_label, hydrology.inverse_label,
@@ -807,8 +816,8 @@ class RationalBasinDialogTests(unittest.TestCase):
                              for control in controls]
                 self.assertEqual(positions, sorted(set(positions)))
                 if width >= 650:
-                    self.assertEqual(option_positions, [(0, column) for column in range(4)])
-                    self.assertEqual(positions, [(0, column) for column in range(4)])
+                    self.assertEqual(option_positions, [(0, column) for column in range(5)])
+                    self.assertEqual(positions, [(0, column) for column in range(3)])
                 for first, second, first_pos, second_pos in zip(
                         controls, controls[1:], positions, positions[1:]):
                     if first_pos[0] == second_pos[0]:
@@ -817,6 +826,8 @@ class RationalBasinDialogTests(unittest.TestCase):
                                                  - second.geometry().center().y()), 1)
                     else:
                         self.assertLess(first.geometry().bottom(), second.y())
+                dialog.analysis_tabs.setCurrentIndex(4)
+                QTest.qWait(20)
                 footer_group = dialog.report_button.parentWidget()
                 assert_contained(footer_group)
                 self.assertTrue(dialog.rect().contains(footer_group.geometry()))
@@ -1026,13 +1037,14 @@ class RationalBasinDialogTests(unittest.TestCase):
     def test_pending_native_flow_keeps_terrain_and_rainfall_functional(self):
         dialog = self.dialog
         self.assertIn('método racional', dialog.resolution_help.text())
-        self.assertIn('Cierre automático', dialog.context.text())
-        self.assertNotIn('pendiente de cálculo', dialog.context.text())
+        self.assertNotIn('Cierre automático', dialog.context.text())
+        self.assertIn('Caudal IC-5.2 pendiente de cálculo', dialog.context.text())
         self.assertIsNone(dialog.query.flow)
         self.assertIn('25mx25m', dialog.resolution_help.text())
         self.assertNotIn('500mx500m', dialog.resolution_help.text())
-        self.assertTrue(dialog.quantiles_widget.table.isHidden())
-        self.assertTrue(dialog.quantiles_widget.plots.isHidden())
+        self.assertFalse(dialog.quantiles_widget.table.isHidden())
+        self.assertFalse(dialog.quantiles_widget.plots.isHidden())
+        self.assertTrue(dialog.quantiles_widget.course_profile.isHidden())
         self.assertIsNone(dialog.quantiles_widget.snapshot())
         dialog.smooth_check.setChecked(True); dialog.smoothing_degree.setValue(21)
         dialog._smoothing_timer.stop(); dialog._update_smoothing()
@@ -1122,7 +1134,7 @@ class RationalBasinDialogTests(unittest.TestCase):
                 keys = tuple(dialog.resolution_checkboxes)
                 self.assertEqual(keys[keys.index('5') + 1], '2')
                 self.assertEqual(dialog.resolution_checkboxes['2'].text(), '2mx2m')
-                self.assertEqual('0.5' in keys, dialog is snzi)
+                self.assertNotIn('0.5', keys)
                 dialog._refresh_resolutions()
                 self.assertFalse(dialog.resolution_checkboxes['2'].isEnabled())
                 dialog._resolution_options(options)

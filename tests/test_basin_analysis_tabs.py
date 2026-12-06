@@ -87,7 +87,7 @@ class BasinAnalysisTabTests(unittest.TestCase):
         self.assertTrue(task.run(), task.error)
         controller._show_summary(task)
 
-    def _assert_runoff_page(self, hydrology):
+    def _assert_runoff_page(self, hydrology, expected_soils):
         self.assertTrue(hydrology.p0_group.isVisible())
         self.assertFalse(hydrology.rainfall_group.isVisible())
         self.assertFalse(hydrology.rainfall_table.isVisible())
@@ -105,7 +105,7 @@ class BasinAnalysisTabTests(unittest.TestCase):
         self.assertTrue(table.isVisible())
         self.assertEqual(table.rowCount(), 2)
         self.assertEqual({table.item(row, 0).text(): table.item(row, 2).text()
-                          for row in range(table.rowCount())}, {'C': '40', 'B/D': '60'})
+                          for row in range(table.rowCount())}, expected_soils)
 
     def _assert_chart_export(self, export):
         button = export.button
@@ -147,8 +147,8 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 course_flows = quantiles.course_profile
                 if snczi:
                     quantiles.period_spin.setValue(25)
-                    dialog.course_terrain_widget.slope_check.setChecked(True)
-                    self._seed_soil_groups(dialog)
+                dialog.course_terrain_widget.slope_check.setChecked(True)
+                self._seed_soil_groups(dialog)
                 flow_state = quantiles.snapshot()
                 profile_state = course_flows.snapshot()
                 morphology_values = tuple(dialog.table.item(row, 1).text()
@@ -160,23 +160,21 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 footer = dialog.report_button.parentWidget()
                 sections = (dialog.morphology_group, dialog.hypsometry_widget,
                             dialog.course_terrain_widget, dialog.quantiles_widget, dialog.basin_hydrology_widget)
-                if snczi:
-                    climate = dialog._agroclimate_controller.widget
-                    sections += (climate,)
+                climate = dialog._agroclimate_controller.widget
+                sections += (climate,)
                 sections += (dialog.progress,)
 
                 self.assertIsInstance(tabs, QTabWidget)
                 self.assertIsInstance(scroll, QScrollArea)
-                count = 5 if snczi else 4
+                count = 5
                 self.assertEqual(tabs.count(), count)
                 self.assertEqual(tabs.currentIndex(), 0)
-                labels = [f'Pestaña {n}' for n in range(1, count + 1)]
                 if snczi:
                     self.assertEqual(dialog.windowTitle(), 'HidroCAUMAX · SNCZI-Análisis Cuenca')
-                    labels[:] = ['Caudales Máximos (Qci-n)', 'Lluvias Máximas (Pd-T)', 'Morfología Cuenca',
-                                 'Umbral Escorrentía (Po)', 'Clima']
                 else:
-                    self.assertEqual(dialog.windowTitle(), 'HidroCAUMAX v.1.0 · IC-5.2 Análisis Cuenca')
+                    self.assertEqual(dialog.windowTitle(), 'HidroCAUMAX · IC-5.2-Análisis Cuenca')
+                labels = ['Caudales Máximos (Qci-n)' if snczi else 'Caudales Máximos (Qp-T)',
+                          'Lluvias Máximas (Pd-T)', 'Morfología Cuenca', 'Umbral Escorrentía (Po)', 'Clima']
                 self.assertEqual([tabs.tabText(i) for i in range(count)], labels)
                 pages = tuple(tabs.widget(i) for i in range(count))
                 self.assertLess(dialog.layout().indexOf(dialog.analysis_header_scroll), dialog.layout().indexOf(tabs))
@@ -197,34 +195,33 @@ class BasinAnalysisTabTests(unittest.TestCase):
                         self.assertIs(tabs.currentWidget(), pages[index])
                         self.assertTrue(pages[index].isAncestorOf(dialog.analysis_content))
                         self.assertTrue(pages[index].isAncestorOf(footer))
-                        self.assertEqual(footer.isVisible(), not (snczi and index < 4))
+                        self.assertEqual(footer.isVisible(), index == 4)
                         self.assertTrue(all(pages[index].isAncestorOf(section)
                                             for section in sections))
                         visible_sections = tuple(section for section in sections
                                                  if not section.isHidden())
-                        if snczi and index == 0:
+                        if index == 0:
                             self.assertEqual(visible_sections, (quantiles,))
                             self.assertTrue(quantiles.table.isVisible())
+                            self.assertTrue(quantiles.plots.isVisible())
                             self.assertTrue(quantiles.isAncestorOf(course_flows))
-                            self.assertTrue(course_flows.graph.isVisible())
-                            self.assertTrue(course_flows.specific_graph.isVisible())
-                            self.assertEqual(course_flows._flows, [48] * 5)
-                        elif snczi and index == 1:
+                            self.assertEqual(course_flows.graph.isVisible(), snczi)
+                            self.assertEqual(course_flows.specific_graph.isVisible(), snczi)
+                            if snczi:
+                                self.assertEqual(course_flows._flows, [48] * 5)
+                        elif index == 1:
                             self.assertEqual(visible_sections, (hydrology,))
                             self._assert_precipitation_page(hydrology)
-                        elif snczi and index == 2:
+                        elif index == 2:
                             self.assertEqual(visible_sections, sections[:3])
                             self._assert_morphology_page(dialog)
-                        elif snczi and index == 3:
+                        elif index == 3:
                             self.assertEqual(visible_sections, (hydrology,))
-                            self._assert_runoff_page(hydrology)
-                        elif snczi:
+                            expected_soils = {'C': '40', 'B/D': '60'} if snczi else {'C': '33,33', 'B/D': '66,67'}
+                            self._assert_runoff_page(hydrology, expected_soils)
+                        else:
                             self.assertEqual(visible_sections, (climate,))
                             self.assertEqual(climate.table.rowCount(), 17)
-                        else:
-                            self.assertEqual(visible_sections, sections[:-1])
-                            self.assertTrue(hydrology.p0_group.isVisible())
-                            self.assertTrue(hydrology.rainfall_group.isVisible())
                         for other in (page for page in pages if page is not pages[index]):
                             self.assertFalse(other.isAncestorOf(scroll))
                         self.assertIs(dialog.body_scroll, scroll)
@@ -247,8 +244,7 @@ class BasinAnalysisTabTests(unittest.TestCase):
             with self.subTest(source=dialog.query.source_kind):
                 self._show(dialog)
                 initial_size = dialog.size()
-                snczi = dialog.query.source_kind != 'rational'
-                count = 5 if snczi else 4
+                count = 5
                 scroll = dialog.body_scroll
                 header = dialog.analysis_header
                 footer = dialog.report_button.parentWidget()
@@ -257,14 +253,12 @@ class BasinAnalysisTabTests(unittest.TestCase):
                     self._select_tab(dialog, index)
                     self.assertEqual(dialog.size(), initial_size, f'Pestaña {index + 1}')
                     bar = scroll.verticalScrollBar()
-                    show_footer = not (snczi and index < 4)
+                    show_footer = index == 4
                     self.assertTrue(header.isVisible())
                     self.assertEqual(footer.isVisible(), show_footer)
                     header_position = header.mapTo(dialog, QPoint())
                     if show_footer:
                         footer_position = footer.mapTo(dialog, QPoint())
-                        if not snczi:
-                            self.assertGreater(bar.maximum(), 10)
                     if bar.maximum() > 0:
                         bar.setSliderDown(True)
                         bar.setValue(max(1, round(bar.maximum() * (index + 1) / (count + 1))))
@@ -274,13 +268,44 @@ class BasinAnalysisTabTests(unittest.TestCase):
                     self.assertEqual(header.mapTo(dialog, QPoint()), header_position)
                     if show_footer:
                         self.assertEqual(footer.mapTo(dialog, QPoint()), footer_position)
-                shared_tabs = range(4 if snczi else 0, count)
-                self.assertEqual(len({positions[index] for index in shared_tabs}), len(shared_tabs))
-
                 for index in reversed(range(count)):
                     self._select_tab(dialog, index)
                     self.assertEqual(dialog.size(), initial_size, f'Pestaña {index + 1}')
                     self.assertEqual(scroll.verticalScrollBar().value(), positions[index], f'Pestaña {index + 1}')
                     self.assertTrue(header.isVisible())
-                    self.assertEqual(footer.isVisible(), not (snczi and index < 4))
+                    self.assertEqual(footer.isVisible(), index == 4)
                 dialog.hide()
+
+    def test_ic52_discharge_uses_native_frequency_and_preserves_a_custom_anchor(self):
+        dialog = self.dialogs[1]
+        self._show(dialog)
+        quantiles = dialog.quantiles_widget
+        pending = replace(dialog.query, flow=None, period=10, rational_context=None)
+        quantiles.set_query(pending)
+        self.assertIn('Pulsa «Calcular»', quantiles.method_label.text())
+        self.assertFalse(quantiles.period_spin.isEnabled())
+        self.assertIsNone(quantiles.snapshot())
+
+        flow_result = {'flow': 35.25, 'period': 12.5,
+                       'frequency': {'flows': [9, 17, 29, 42, None, None], 'maximum_period': 25}}
+        query = replace(pending, flow=35.25, period=12.5, rational_context={'flow_result': flow_result})
+        quantiles.set_query(query)
+        self.assertTrue(quantiles.period_spin.isEnabled())
+        self.assertEqual(quantiles.period_spin.maximum(), 25)
+        self.assertEqual(quantiles.table.rowCount(), 7)
+        self.assertEqual(quantiles.table.item(3, 0).text(), '12,5')
+        self.assertEqual(quantiles.table.item(3, 1).text(), '35,25')
+        self.assertEqual(quantiles.table.item(6, 1).text(), 'No aplicable')
+        self.assertIn('Q(12,5 años) = 35,25 m³/s', quantiles.forward_label.text())
+        self.assertIn('12,5 años', quantiles.inverse_label.text())
+        self.assertFalse(quantiles.course_profile.isVisible())
+        quantiles.period_spin.setValue(20)
+        self.assertIn('interpolación', quantiles.forward_label.text())
+        self._select_tab(dialog, 2)
+        self._select_tab(dialog, 0)
+        quantiles.set_query(query)
+        self.assertEqual(quantiles.period_spin.value(), 20)
+        quantiles.extrapolate_check.setChecked(True)
+        quantiles.flow_spin.setValue(100)
+        self.assertIn('no disponible', quantiles.inverse_label.text())
+        self.assertIsNone(quantiles.snapshot())

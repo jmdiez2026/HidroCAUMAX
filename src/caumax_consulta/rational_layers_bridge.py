@@ -22,6 +22,7 @@ from qgis.core import (QgsCoordinateReferenceSystem, QgsCoordinateTransform,
 from .rational_export import (BUTTON_NAME as SAVE_BUTTON_NAME,
     ACTION_FRAME_NAME, ACTION_BUTTON_STYLE, EXPORT_OWNER_PROPERTY, SAVE_CLOSURE_NAME,
     compact_gea_button, _place_export_button)
+from .rational_frequency import PERIODS, capture_frequency
 from .caumax_bridge import LOGO_PATH
 
 
@@ -428,6 +429,17 @@ class RationalLayersBridge(QObject):
                     if flow >= 0 and 1 < period <= 500:
                         binding.flow_result = dict(flow=flow, period=period)
                         binding.flow_signature = signature
+                        try:
+                            frequency = capture_frequency(dialog, event)
+                        except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
+                            frequency = None
+                        if frequency is not None:
+                            points = {point.period: point for point in frequency.points}
+                            binding.flow_result['frequency'] = {
+                                'flows': [points[p].flow for p in PERIODS],
+                                'maximum_period': 25 if period <= 25 and
+                                points[100].origin == 'No aplicable' else 500,
+                            }
                 binding.flow_start = None
         except (AttributeError, OSError, RuntimeError, TypeError, ValueError) as error:
             if stage == 'parameters':

@@ -379,18 +379,18 @@
       {
         "rect": [
           0.7812558091129955,
-          0.3325851077049067,
+          0.3123924404513945,
           0.8624074963639374,
-          0.34826406192704085
+          0.32807139467352864
         ],
         "url": "https://centrodedescargas.cnig.es/CentroDescargas/corine-land-cover"
       },
       {
         "rect": [
           0.09407407673232684,
-          0.3527777749584189,
+          0.3325851077049067,
           0.2635234868878739,
-          0.368456729180553
+          0.34826406192704085
         ],
         "url": "https://centrodedescargas.cnig.es/CentroDescargas/corine-land-cover"
       }
@@ -410,18 +410,18 @@
       {
         "rect": [
           0.6641569589649128,
-          0.2720071059443701,
+          0.2518144386908579,
           0.8859933794695886,
-          0.2876860601665042
+          0.26749339291299207
         ],
         "url": "https://www.mapa.gob.es/es/cartografia-y-sig/ide/directorio_datos_servicios/agricultura/wms-inspire-agricultura"
       },
       {
         "rect": [
           0.09407407673232684,
-          0.2921997731978823,
+          0.2720071059443701,
           0.2922794228849702,
-          0.30787872742001643
+          0.2876860601665042
         ],
         "url": "https://www.mapa.gob.es/es/cartografia-y-sig/ide/directorio_datos_servicios/agricultura/wms-inspire-agricultura"
       }
@@ -437,9 +437,9 @@
     [],
     []
   ],
-  "pdf_sha256": "879ebd32e6fe0c07c8097254dc8289d38fa29391b53308325eeff5bcbc0c0944",
+  "pdf_sha256": "78466fbc38c79c6957f40b35e48313ea195ebe91ef611e6b100a3dc34a470d77",
   "sources_sha256": {
-    "scripts/build_manual.py": "1b3aea8814ee3c9e6b02ac40fa9ef227d3e1a2c90446a5cf1d56d59fa2a55e56",
+    "scripts/build_manual.py": "5db695beb6c22acb2a21f7c07dcdc94c9a9540f7425d168532d1268be18b17ee",
     "src/caumax_consulta/po_style.py": "cc5e95c0c5b332b232750393708f2251c4e91561a9c9d49bddffcac35eb33e98"
   }
 }
