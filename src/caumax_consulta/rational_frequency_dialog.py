@@ -1,7 +1,7 @@
 """Linked table/plot and reversible result-window integration for CAUMAX."""
 import math
 
-from qgis.PyQt.QtCore import QObject, QPointF, QRectF, Qt, QTimer, pyqtSignal
+from qgis.PyQt.QtCore import QEvent, QObject, QPointF, QRectF, Qt, QTimer, pyqtSignal
 from qgis.PyQt.QtGui import QColor, QPainter, QPainterPath, QPen
 from qgis.PyQt.QtWidgets import (
     QApplication, QAbstractItemView, QCheckBox,
@@ -13,7 +13,7 @@ from qgis.PyQt.QtCore import QLocale
 
 from .native_decimal import format_decimal
 from .quantile_graphics import integer_log_ticks
-from .rational_frequency import FrequencyPoint, capture_frequency
+from .rational_frequency import FrequencyPoint, capture_frequency, frequency_from_query
 
 
 def display(value, decimals=3):
@@ -95,6 +95,19 @@ class FrequencyPlot(QWidget):
             xticks = integer_log_ticks(low, high, max(6, min(12, self.width() // 65)))
         else:
             xticks = integer_ticks(x0, x1, max(6, self.width() // 65))
+        if self.width() < 350 and len(xticks) > 2:
+            metrics = self.fontMetrics()
+            edges = [(self.coordinate(value, y0).x(), metrics.horizontalAdvance(str(value)) / 2)
+                     for value in xticks]
+            visible = [xticks[0]]
+            first_x, half_width = edges[0]
+            left = first_x + half_width + 4
+            right = edges[-1][0] - edges[-1][1] - 4
+            for value, (x, half_width) in zip(xticks[1:-1], edges[1:-1]):
+                if x - half_width >= left and x + half_width <= right:
+                    visible.append(value)
+                    left = x + half_width + 4
+            xticks = [*visible, xticks[-1]]
         count_y = max(6, min(10, int(self.plot_rect().height() / (self.fontMetrics().height() + 8))))
         return xticks, integer_ticks(y0, y1, count_y)
 
@@ -126,8 +139,11 @@ class FrequencyPlot(QWidget):
             painter.drawText(QRectF(20, y - 10, rect.left() - 28, 20), Qt.AlignRight | Qt.AlignVCenter, str(q))
         painter.setPen(QPen(QColor('#677581'), 1))
         painter.drawRect(rect)
+        x_title = 'Periodo de retorno (T) · años'
+        if metrics.horizontalAdvance(x_title) > rect.width():
+            x_title = 'T (años)'
         painter.drawText(QRectF(rect.left(), rect.bottom() + 23, rect.width(), 20),
-                         Qt.AlignCenter, 'Periodo de retorno (T) · años')
+                         Qt.AlignCenter, x_title)
         painter.save()
         painter.translate(14, rect.center().y())
         painter.rotate(-90)
@@ -259,34 +275,43 @@ class FrequencyPlot(QWidget):
         self.reset_view()
 
 
-class RationalFrequencyDialog(QDialog):
-    def __init__(self, model, parent=None):
+class RationalFrequencyWidget(QWidget):
+    HEADERS = ('Periodo de\nretorno T (años)', 'Caudal punta\n(m³/s)')
+
+    def __init__(self, model, parent=None, *, embedded=False):
         super().__init__(parent)
-        self.setObjectName('hidrocaumax_rational_frequency')
-        self.setWindowTitle('HidroCAUMAX · Periodo de retorno y caudal punta')
-        self.setAttribute(Qt.WA_DeleteOnClose)
+        self._embedded = embedded
         self.model = model
         self.rows = {p.period: p for p in model.points}
         self.setLocale(QLocale(QLocale.Spanish, QLocale.Spain))
         layout = QVBoxLayout(self)
-        layout.setSpacing(10)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4 if embedded else 10)
         description = QLabel('Caudales del método racional para la cuenca calculada. '
             'Seleccione una fila o un punto para resaltarlo en ambos.', self)
         description.setWordWrap(True)
         layout.addWidget(description)
-        splitter = QSplitter(Qt.Horizontal, self)
+        self.splitter = splitter = QSplitter(Qt.Horizontal, self)
         self.table = QTableWidget(0, 2, self)
-        self.table.setHorizontalHeaderLabels(['Periodo de\nretorno T (años)', 'Caudal punta\n(m³/s)'])
+        self.table.setHorizontalHeaderLabels(self.HEADERS)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table.verticalHeader().hide()
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table.setMinimumWidth(230)
+        self.table.setMinimumWidth(136 if embedded else 230)
         self.table.verticalHeader().setMinimumSectionSize(20)
         self.table.verticalHeader().setDefaultSectionSize(24)
+        if embedded:
+            self.table.verticalHeader().setDefaultSectionSize(max(20, self.table.fontMetrics().height() + 5))
+            self.table.viewport().installEventFilter(self)
         self.plot = FrequencyPlot(model, self)
-        self.plot.setFixedSize(422, 268)
+        if embedded:
+            self.plot.setMinimumWidth(164)
+            self.plot.setFixedHeight(268)
+            splitter.setChildrenCollapsible(False)
+        else:
+            self.plot.setFixedSize(422, 268)
         splitter.setFixedHeight(268)
         table_host = QWidget(splitter)
         table_layout = QVBoxLayout(table_host)
@@ -297,11 +322,11 @@ class RationalFrequencyDialog(QDialog):
         splitter.addWidget(table_host)
         splitter.addWidget(self.plot)
         splitter.setStretchFactor(0, 1)
-        splitter.setStretchFactor(1, 0)
-        splitter.setSizes([250, 422])
+        splitter.setStretchFactor(1, int(embedded))
+        splitter.setSizes([250, 400 if embedded else 422])
         layout.addWidget(splitter, 1)
         controls = QHBoxLayout()
-        controls.setSpacing(12)
+        controls.setSpacing(6 if embedded else 12)
         self.labels_check = QCheckBox('Etiqueta', self)
         self.grid_check = QCheckBox('Cuadrícula', self)
         self.grid_check.setChecked(True)
@@ -312,6 +337,8 @@ class RationalFrequencyDialog(QDialog):
         controls.addStretch()
         layout.addLayout(controls)
         queries = QVBoxLayout()
+        if embedded:
+            queries.setSpacing(3)
         self.period_spin = self._spin(2, 1e6, model.accepted_period, decimals=0)
         self.flow_spin = self._spin(0, max(1e6, model.accepted_flow * 100), model.accepted_flow)
         self.flow_spin.setDecimals(2)
@@ -333,10 +360,6 @@ class RationalFrequencyDialog(QDialog):
                              + ' años. ' + ' '.join(dict.fromkeys(p.note for p in unavailable)), self)
             warning.setWordWrap(True)
             layout.addWidget(warning)
-        buttons = QDialogButtonBox(QDialogButtonBox.Close, self)
-        buttons.button(QDialogButtonBox.Close).setText('Cerrar')
-        buttons.rejected.connect(self.close)
-        layout.addWidget(buttons)
         self.table.itemSelectionChanged.connect(self._table_selected)
         self.plot.selected.connect(self.select_period)
         self.labels_check.toggled.connect(lambda value: self._plot_setting('labels', value))
@@ -356,10 +379,16 @@ class RationalFrequencyDialog(QDialog):
         self._refresh(model.accepted_period)
         self.estimate_forward(add=False)
         self.estimate_inverse(add=False)
-        available = (self.screen() or QApplication.primaryScreen()).availableGeometry()
-        self.resize(min(698, available.width() - 40), min(self.sizeHint().height(), available.height() - 60))
-        layout.activate()
-        splitter.setSizes([250, 422])
+
+    def eventFilter(self, watched, event):
+        if watched is self.table.viewport() and event.type() == QEvent.Resize:
+            header = self.table.horizontalHeader()
+            threshold = 2 * (header.fontMetrics().horizontalAdvance('retorno T (años)') + 12)
+            labels = self.HEADERS if watched.width() >= threshold else (
+                'Periodo\nT (años)', 'Caudal\npunta\n(m³/s)')
+            if self.table.horizontalHeaderItem(0).text() != labels[0]:
+                self.table.setHorizontalHeaderLabels(labels)
+        return super().eventFilter(watched, event)
 
     def _spin(self, low, high, value, *, decimals=2):
         spin = QDoubleSpinBox(self)
@@ -378,12 +407,18 @@ class RationalFrequencyDialog(QDialog):
     def _query_box(self, title, caption, spin, result, extra=None):
         box = QGroupBox(title, self)
         content = QVBoxLayout(box)
+        if self._embedded:
+            content.setContentsMargins(6, 3, 6, 4)
+            content.setSpacing(2)
         row = QHBoxLayout()
         row.setSpacing(6)
         label = QLabel(caption, box)
+        if self._embedded:
+            label.setWordWrap(True)
         row.addWidget(label)
         row.addWidget(spin)
-        row.addSpacing(18)
+        if not self._embedded:
+            row.addSpacing(18)
         row.addWidget(result, 1)
         content.addLayout(row)
         if extra is not None:
@@ -492,6 +527,61 @@ class RationalFrequencyDialog(QDialog):
                 self._refresh(selected)
         except ValueError as error:
             self.inverse_result.setText(str(error))
+
+
+class RationalFrequencyDialog(QDialog):
+    def __init__(self, model, parent=None):
+        super().__init__(parent)
+        self.setObjectName('hidrocaumax_rational_frequency')
+        self.setWindowTitle('HidroCAUMAX · Periodo de retorno y caudal punta')
+        self.setAttribute(Qt.WA_DeleteOnClose)
+        self.setLocale(QLocale(QLocale.Spanish, QLocale.Spain))
+        layout = QVBoxLayout(self)
+        layout.setSpacing(10)
+        self.content = RationalFrequencyWidget(model, self)
+        layout.addWidget(self.content, 1)
+        buttons = QDialogButtonBox(QDialogButtonBox.Close, self)
+        buttons.button(QDialogButtonBox.Close).setText('Cerrar')
+        buttons.rejected.connect(self.close)
+        layout.addWidget(buttons)
+        available = (self.screen() or QApplication.primaryScreen()).availableGeometry()
+        self.resize(min(698, available.width() - 40), min(self.sizeHint().height(), available.height() - 60))
+        layout.activate()
+        self.content.splitter.setSizes([250, 422])
+
+
+class BasinRationalFrequencyWidget(QWidget):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.frequency = None
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
+        self.heading = heading = QLabel('Caudales máximos del Método Racional IC-5.2', self)
+        font = heading.font()
+        font.setBold(True)
+        heading.setFont(font)
+        heading.setWordWrap(True)
+        layout.addWidget(heading)
+        self.pending = QLabel('Calcula el caudal en Método Racional y vuelve a abrir el análisis '
+                              'para ver la tabla y la gráfica.', self)
+        self.pending.setWordWrap(True)
+        layout.addWidget(self.pending)
+        layout.addStretch()
+
+    def set_query(self, query):
+        model = frequency_from_query(query)
+        if self.frequency is not None:
+            if self.frequency.model == model:
+                return
+            self.layout().removeWidget(self.frequency)
+            self.frequency.hide()
+            self.frequency.deleteLater()
+            self.frequency = None
+        self.pending.setVisible(model is None)
+        if model is not None:
+            self.frequency = RationalFrequencyWidget(model, self, embedded=True)
+            self.layout().insertWidget(self.layout().count() - 1, self.frequency)
 
 
 class RationalFrequencyBridge(QObject):

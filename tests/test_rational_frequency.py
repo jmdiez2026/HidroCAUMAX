@@ -102,13 +102,14 @@ class DialogTests(unittest.TestCase):
         cls.app.initQgis()
 
     def setUp(self):
-        self.dialog = RationalFrequencyDialog(model(custom=(60., 10.25)))
-        self.dialog.setAttribute(Qt.WA_DontShowOnScreen)
-        self.dialog.show()
+        self.window = RationalFrequencyDialog(model(custom=(60., 10.25)))
+        self.dialog = self.window.content
+        self.window.setAttribute(Qt.WA_DontShowOnScreen)
+        self.window.show()
         self.app.processEvents()
 
     def tearDown(self):
-        self.dialog.close()
+        self.window.close()
         self.app.processEvents()
 
     def row(self, period):
@@ -219,7 +220,7 @@ class DialogTests(unittest.TestCase):
                          ['Etiqueta', 'Cuadrícula', 'Escala logarítmica T'])
         for left, right in ((d.labels_check, d.grid_check), (d.grid_check, d.log_check)):
             self.assertLessEqual(right.x() - (left.x() + left.width()), 14)
-        self.assertEqual([b.text() for b in d.findChildren(QPushButton)], ['Cerrar'])
+        self.assertEqual([b.text() for b in self.window.findChildren(QPushButton)], ['Cerrar'])
         labels = ' '.join(label.text() for label in d.findChildren(QLabel))
         self.assertNotIn('Rueda:', labels)
         self.assertNotIn('Estimaciones:', labels)
@@ -249,12 +250,12 @@ class DialogTests(unittest.TestCase):
         self.assertEqual(d.model.points, initial)
 
     def test_disabling_extrapolation_restores_unavailable_original_period(self):
-        self.dialog.close()
+        self.window.close()
         restricted = model((1., 2., 3., 4., None, None), custom=(20., 3.5))
-        self.dialog = RationalFrequencyDialog(restricted)
-        d = self.dialog
-        d.setAttribute(Qt.WA_DontShowOnScreen)
-        d.show()
+        self.window = RationalFrequencyDialog(restricted)
+        d = self.dialog = self.window.content
+        self.window.setAttribute(Qt.WA_DontShowOnScreen)
+        self.window.show()
         d.period_spin.setValue(100)
         d.extrapolation_check.setChecked(True)
         self.assertIsNotNone(d.rows[100].flow)
@@ -340,7 +341,7 @@ class NativeFormulaTests(unittest.TestCase):
         self.assertNotIn(id(d), self.presentation.dialogs)
         self.presentation.request_calculation(d)
         self.assertIn(id(d), self.presentation.dialogs)
-        dialog = self.presentation.dialogs[id(d)]
+        dialog = self.presentation.dialogs[id(d)].content
         curve = dialog.model
         self.assertEqual(curve.accepted_period, 100)
         expected_intensity, expected_runoff = d.factorsFromRainfall(84.93, 42.15 * .70 * 1.44, 3.28)
@@ -363,7 +364,7 @@ class NativeFormulaTests(unittest.TestCase):
         self.zone, d.period = 72, 25
         del d.basinCalc.rain[5]
         self.presentation.request_calculation(d)
-        curve = self.presentation.dialogs[id(d)].model
+        curve = self.presentation.dialogs[id(d)].content.model
         missing = {p.period: p for p in curve.points if p.flow is None}
         self.assertEqual(set(missing), {5., 100., 500.})
         self.assertIn('25', missing[100.].note)
@@ -420,11 +421,11 @@ class NativeFormulaTests(unittest.TestCase):
         self.assertEqual(d.txtP0Corrector.text(), '0.35')
         self.presentation.request_calculation(d)
         self.assertEqual(d.txtP0Corrector.text(), '0.70')
-        first = self.presentation.dialogs[id(d)].model.accepted_flow
+        first = self.presentation.dialogs[id(d)].content.model.accepted_flow
         self.corrections['beta'] = 1.20
         self.presentation.request_calculation(d)
         self.assertEqual(d.txtP0Corrector.text(), '1.20')
-        self.assertNotEqual(self.presentation.dialogs[id(d)].model.accepted_flow, first)
+        self.assertNotEqual(self.presentation.dialogs[id(d)].content.model.accepted_flow, first)
 
     def test_missing_recommendation_keeps_input_and_does_not_calculate(self):
         self.corrections['beta'] = None

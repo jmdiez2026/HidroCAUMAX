@@ -348,10 +348,18 @@ class BasinDialog(QDialog):
         self.hypsometry_widget.selection_reset_requested.connect(self.course_terrain_widget.clear_selection)
         layout.addWidget(self.course_terrain_widget)
         from .flow_quantiles import FlowQuantileWidget
-        self.quantiles_widget = FlowQuantileWidget(self, show_rational_summary=False,
-                                                   show_rational_frequency=True)
+        self.quantiles_widget = FlowQuantileWidget(self, show_rational_summary=False)
         self.quantiles_widget.changed.connect(self._quantiles_changed)
-        layout.addWidget(self.quantiles_widget)
+        self.rational_frequency_widget = None
+        discharge_widget = self.quantiles_widget
+        if self._responsive_rational:
+            from .rational_frequency_dialog import BasinRationalFrequencyWidget
+
+            self.quantiles_widget.hide()
+            self.rational_frequency_widget = BasinRationalFrequencyWidget(body)
+            self.rational_frequency_widget.set_query(query)
+            discharge_widget = self.rational_frequency_widget
+        layout.addWidget(discharge_widget)
         from .basin_hydrology_widget import BasinHydrologyWidget
         self.basin_hydrology_widget = BasinHydrologyWidget(body)
         from .soil_basin_controller import SoilBasinController
@@ -382,9 +390,9 @@ class BasinDialog(QDialog):
         self._agroclimate_controller = AgroclimateController(self)
         climate = self._agroclimate_controller.widget
         terrain_sections = (self.morphology_group, self.hypsometry_widget, self.course_terrain_widget)
-        self._analysis_sections = (*terrain_sections, self.quantiles_widget, self.basin_hydrology_widget, climate)
+        self._analysis_sections = (*terrain_sections, discharge_widget, self.basin_hydrology_widget, climate)
         self._analysis_sections_by_tab = {
-            0: (self.quantiles_widget,),
+            0: (discharge_widget,),
             1: (self.basin_hydrology_widget,),
             2: terrain_sections,
             3: (self.basin_hydrology_widget,),
@@ -1349,6 +1357,8 @@ class BasinDialog(QDialog):
         self._basin_hydrology_loading = False
         self._quantiles_loading=True
         self.quantiles_widget.set_query(self.query, snapshot=quantile_snapshot)
+        if self.rational_frequency_widget is not None:
+            self.rational_frequency_widget.set_query(self.query)
         if self._surface_pending:
             self.quantiles_widget.course_profile.clear()
         else:

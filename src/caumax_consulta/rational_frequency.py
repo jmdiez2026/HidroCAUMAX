@@ -85,6 +85,30 @@ class RationalFrequency:
         return tuple(unique), tuple(intervals)
 
 
+def frequency_from_query(query):
+    """Rebuild the curve from the frozen rational calculation in a basin session."""
+    if query.flow is None or query.period is None:
+        return None
+    result = ((query.rational_context or {}).get('flow_result') or {}).get('frequency') or {}
+    flows = result.get('flows', (None,) * len(PERIODS))
+    maximum = result.get('maximum_period', 500)
+    points = {}
+    for period, flow in zip(PERIODS, flows):
+        if period > maximum:
+            point = FrequencyPoint(period, None, 'No aplicable',
+                                   'CAUMAX limita el método racional a T ≤ 25 años en esta región.')
+        elif flow is None:
+            point = FrequencyPoint(period, None, 'No disponible',
+                                   'No se dispone de caudal calculado para este periodo.')
+        else:
+            point = FrequencyPoint(period, flow, 'Método racional')
+        points[period] = point
+    accepted = points.get(query.period)
+    flow = accepted.flow if accepted is not None and accepted.flow is not None else query.flow
+    points[query.period] = FrequencyPoint(query.period, flow, 'Cálculo CAUMAX')
+    return RationalFrequency(tuple(points[period] for period in sorted(points)), query.period, flow)
+
+
 def capture_frequency(dialog, event):
     """Read a newly accepted native result; cancelled/failed writes are ignored."""
     if not event.get('completed') or 'accepted_flow' not in event:

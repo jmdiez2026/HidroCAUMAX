@@ -97,17 +97,17 @@ def _normalise(snapshot):
         extrapolate=snapshot['extrapolate'], method=METHOD)
 
 
-def _known(flows, periods=PERIODS):
-    if len(flows) != len(periods):
-        raise ValueError('Cada periodo debe tener un caudal asociado.')
-    return [(float(period), _finite(flow, 0)) for period, flow in zip(periods, flows)
+def _known(flows):
+    if len(flows) != 6:
+        raise ValueError('Se requieren los seis periodos CAUMAX.')
+    return [(float(period), _finite(flow, 0)) for period, flow in zip(PERIODS, flows)
             if flow is not None]
 
 
-def estimate_flow(period, flows, extrapolate=False, *, periods=PERIODS):
+def estimate_flow(period, flows, extrapolate=False):
     """Linear Q interpolation in log(T); missing rasters never become zero."""
     period = _finite(period, 1, strict=True)
-    known = _known(flows, periods)
+    known = _known(flows)
     for p, q in known:
         if period == p:
             return {'status':'exact', 'flow':q, 'extrapolated':False}
@@ -127,10 +127,10 @@ def estimate_flow(period, flows, extrapolate=False, *, periods=PERIODS):
             'flow':q, 'extrapolated':outside}
 
 
-def estimate_period(flow, flows, extrapolate=False, *, periods=PERIODS, bounds=None):
+def estimate_period(flow, flows, extrapolate=False):
     """Return every inverse solution, including intervals for flat segments."""
     flow = _finite(flow, 0)
-    known = _known(flows, periods)
+    known = _known(flows)
     solutions = []
     intervals = []
     tolerance = max(1.,abs(flow)) * 1e-12
@@ -147,21 +147,17 @@ def estimate_period(flow, flows, extrapolate=False, *, periods=PERIODS, bounds=N
         if 0 <= fraction <= 1:
             solutions.append((math.exp(math.log(p1)+fraction*math.log(p2/p1)),False))
     if extrapolate and len(known) >= 2:
-        lower, upper = bounds if bounds is not None else (1., None)
         for left,(p1,q1),(p2,q2) in ((True,*known[:2]),(False,*known[-2:])):
-            if (left and lower >= p1) or (not left and upper is not None and upper <= p2):
-                continue
             if q1 == q2:
                 if abs(flow-q1) <= tolerance:
-                    intervals.append(dict(min_period=lower if left else p2,
-                        max_period=p1 if left else upper, min_inclusive=not left or bounds is not None,
+                    intervals.append(dict(min_period=1. if left else p2,
+                        max_period=p1 if left else None, min_inclusive=not left,
                         max_inclusive=True,extrapolated=True))
                 continue
             logarithm = math.log(p1)+(flow-q1)/(q2-q1)*math.log(p2/p1)
             if 0 < logarithm < 709:
                 p = math.exp(logarithm)
-                if (left and p < p1 and (p > lower or bounds is not None and p == lower)
-                        or not left and p > p2 and (upper is None or p <= upper)):
+                if (left and 1 < p < p1) or (not left and p > p2):
                     solutions.append((p,True))
     intervals.sort(key=lambda value:value['min_period'])
     merged = []
@@ -198,37 +194,23 @@ def _years(value):
     return f'{value:.0f}'
 
 
-def _estimates(state):
-    periods = state['periods']
-    bounds = state.get('period_bounds')
-    return (
-        estimate_flow(state['input_period'], state['flows'], state['extrapolate'], periods=periods),
-        estimate_period(state['input_flow'], state['flows'], state['extrapolate'],
-                        periods=periods, bounds=bounds),
-    )
-
-
 def describe_estimates(snapshot):
-    return _describe_estimates(_normalise(snapshot))
-
-
-def _describe_estimates(state):
-    forward, inverse = _estimates(state)
-    rational = 'period_bounds' in state
-    years = _number if rational else _years
+    state = _normalise(snapshot)
+    forward = estimate_flow(state['input_period'],state['flows'],state['extrapolate'])
+    inverse = estimate_period(state['input_flow'],state['flows'],state['extrapolate'])
     if forward['flow'] is None:
         forward_text = 'Q(T): no disponible para este periodo con los cuantiles válidos.'
     else:
-        kind = {'exact':'cálculo IC-5.2' if rational else 'cuantil de la capa','interpolated':'interpolación',
+        kind = {'exact':'cuantil de la capa','interpolated':'interpolación',
                 'extrapolated':'extrapolación'}[forward['status']]
-        forward_text = f"Q({years(state['input_period'])} años) = {_number(forward['flow'])} m³/s ({kind})."
-    parts = [f"{years(v['period'])} años" for v in inverse['solutions']]
+        forward_text = f"Q({_years(state['input_period'])} años) = {_number(forward['flow'])} m³/s ({kind})."
+    parts = [f"{_years(v['period'])} años" for v in inverse['solutions']]
     for value in inverse['intervals']:
         low,high = value['min_period'],value['max_period']
         if high is None:
-            parts.append(f'desde {years(low)} años sin límite superior (meseta)')
+            parts.append(f'desde {_years(low)} años sin límite superior (meseta)')
         else:
-            parts.append(f"{'más de' if not value['min_inclusive'] else 'entre'} {years(low)} y {years(high)} años (meseta)")
+            parts.append(f"{'más de' if not value['min_inclusive'] else 'entre'} {_years(low)} y {_years(high)} años (meseta)")
     if not parts:
         inverse_text = 'T(Q): no disponible para este caudal con los cuantiles válidos.'
     else:
@@ -239,12 +221,10 @@ def _describe_estimates(state):
         if inverse['extrapolated']:
             inverse_text += ' Incluye extrapolación.'
     missing = sum(value is None for value in state['flows'])
-    source = ('Caudales IC-5.2 del punto de cierre original.' if rational else
-              'Datos del punto original consultado en CAUMAX.')
     note = ('Interpolación lineal de Q frente a ln(T) entre los cuantiles disponibles. '
-            f'La consulta inversa utiliza los mismos tramos. {source} '
+            'La consulta inversa utiliza los mismos tramos. Datos del punto original consultado en CAUMAX. '
             + ('Extrapolación permitida.' if state['extrapolate'] else 'Sin extrapolación fuera de los cuantiles disponibles.'))
-    if missing and not rational:
+    if missing:
         note += f' {missing} capa(s) sin valor válido; no se sustituyen por cero.'
     return dict(forward_text=forward_text,inverse_text=inverse_text,method_note=note)
 
@@ -347,31 +327,16 @@ def sample_quantiles(query, paths=None):
         input_flow=_finite(query.flow,0),extrapolate=True,method=METHOD)
 
 
-def _rational_state(query):
-    context = getattr(query, 'rational_context', None) or {}
-    frequency = (context.get('flow_result') or {}).get('frequency') or {}
-    flows = dict(zip(PERIODS, frequency.get('flows', (None,) * len(PERIODS))))
-    if query.flow is not None and query.period is not None:
-        flows[query.period] = query.flow
-    periods = sorted(flows)
-    maximum = frequency.get('maximum_period', 500)
-    return dict(periods=periods, flows=[flows[p] for p in periods], source_paths=[''] * len(periods),
-                period_bounds=(2., float(maximum)), input_period=min(max(query.period or 5., 2.), maximum),
-                input_flow=query.flow or 0., extrapolate=False)
-
-
 def render_quantile_plots(snapshot,width=1100,height=500,font_family=None,*,fit_height=False,
                           selected=None,responsive_pair=False):
     """Render the same responsive, integer-labelled Qci/T plots for screen and PDF."""
-    return _render_plots(_normalise(snapshot), width, height, font_family, fit_height, selected, responsive_pair)
-
-
-def _render_plots(state, width, height, font_family, fit_height, selected, responsive_pair):
     from .quantile_graphics import render
-    period_bounds = state.get('period_bounds')
-    return render(state, _known(state['flows'], state['periods']), *_estimates(state), width, height,
-                  font_family, quantity='Qp' if period_bounds else 'Qci', fit_height=fit_height,
-                  selected=selected, responsive_pair=responsive_pair, period_bounds=period_bounds)
+    state=_normalise(snapshot)
+    return render(state,_known(state['flows']),
+                  estimate_flow(state['input_period'],state['flows'],state['extrapolate']),
+                  estimate_period(state['input_flow'],state['flows'],state['extrapolate']),
+                  width,height,font_family,fit_height=fit_height,selected=selected,
+                  responsive_pair=responsive_pair)
 
 
 class _Plots(QWidget):
@@ -401,10 +366,12 @@ class _Plots(QWidget):
             return super().mousePressEvent(event)
         from .quantile_graphics import geometry, pick_linked_curve
         state=self.state
-        known=_known(state['flows'], state['periods'])
+        known=_known(state['flows'])
         width,height=self._render_size()
-        layout=geometry(state,known,*_estimates(state),width,height,self.font().family(),
-                        fit_height=True,responsive_pair=True,period_bounds=state.get('period_bounds'))
+        layout=geometry(state,known,
+            estimate_flow(state['input_period'],state['flows'],state['extrapolate']),
+            estimate_period(state['input_flow'],state['flows'],state['extrapolate']),
+            width,height,self.font().family(),fit_height=True,responsive_pair=True)
         picked=pick_linked_curve(layout,known,
             event.x()*layout['width']/max(1,self.width()),
             event.y()*layout['height']/max(1,self.height()),
@@ -419,31 +386,19 @@ class _Plots(QWidget):
         painter=QPainter(self)
         if self.state is not None:
             width,height=self._render_size()
-            if self.state.get('period_bounds'):
-                png=_render_plots(self.state,width,height,self.font().family(),True,self.selected,True)
-            else:
-                png=render_quantile_plots(self.state,width,height,self.font().family(),
-                    fit_height=True,selected=self.selected,responsive_pair=True)
+            png=render_quantile_plots(self.state,width,height,self.font().family(),
+                fit_height=True,selected=self.selected,responsive_pair=True)
             painter.drawImage(self.rect(),QImage.fromData(png))
         else:painter.fillRect(self.rect(),QColor('white'))
         painter.end()
 
 
-class _ReturnPeriodSpinBox(QDoubleSpinBox):
-    def textFromValue(self, value):
-        text = super().textFromValue(value)
-        if self.decimals() > 0:
-            return text.rstrip('0').rstrip(self.locale().decimalPoint())
-        return text
-
-
 class FlowQuantileWidget(QWidget):
     changed = pyqtSignal()
 
-    def __init__(self,parent=None,*,show_rational_summary=True,show_rational_frequency=False):
+    def __init__(self,parent=None,*,show_rational_summary=True):
         super().__init__(parent)
         self._show_rational_summary=show_rational_summary
-        self._show_rational_frequency=show_rational_frequency
         self._state=None;self._updating=False
         layout=QVBoxLayout(self);layout.setContentsMargins(0,0,0,0)
         self.section_title=QLabel('Caudales máximos régimen natural SNCZI',self)
@@ -472,7 +427,7 @@ class FlowQuantileWidget(QWidget):
         self.table.viewport().installEventFilter(self)
         layout.addWidget(self.table)
         controls=QGridLayout()
-        self.period_spin=_ReturnPeriodSpinBox(self);self.period_spin.setDecimals(0)
+        self.period_spin=QDoubleSpinBox(self);self.period_spin.setDecimals(0)
         self.period_spin.setRange(2,1e9);self.period_spin.setValue(5)
         self.period_spin.setSuffix(' años')
         self.flow_spin=QDoubleSpinBox(self);self.flow_spin.setDecimals(2)
@@ -493,9 +448,7 @@ class FlowQuantileWidget(QWidget):
         self.controls_layout=controls;layout.addLayout(controls)
         self._compact_controls = False
         self.method_label=QLabel(self);self.method_label.hide()
-        self.method_label.setWordWrap(True)
         self.plots=_Plots(self);layout.addWidget(self.plots)
-        layout.addWidget(self.method_label)
         # Third chart shows the native D8 course rather than inventing Q.
         from .course_flow_profile import CourseFlowProfile
         self.course_profile=CourseFlowProfile(self)
@@ -505,46 +458,28 @@ class FlowQuantileWidget(QWidget):
         self.extrapolate_check.toggled.connect(lambda value:self._changed('extrapolate',bool(value)))
 
     def _set_rational_mode(self, active):
-        show_series = not active or self._show_rational_frequency
         self.rational_label.setVisible(active and self._show_rational_summary)
-        self.section_title.setVisible(show_series)
-        self.table.setVisible(show_series)
-        self.plots.setVisible(show_series)
+        self.section_title.setVisible(not active)
+        self.table.setVisible(not active)
+        self.plots.setVisible(not active)
         self.course_profile.setVisible(not active)
-        self.method_label.setVisible(active and show_series)
-        self.section_title.setText('Caudales máximos del Método Racional IC-5.2' if active else
-                                   'Caudales máximos régimen natural SNCZI')
-        self.table.horizontalHeaderItem(1).setText('Caudal punta (Qp) [m³/s]' if active else
-                                                  'Caudal máximo instantáneo (Qci-n) [m3/s]')
         for index in range(self.controls_layout.count()):
             widget=self.controls_layout.itemAt(index).widget()
-            if widget is not None:widget.setVisible(show_series)
+            if widget is not None:widget.setVisible(not active)
         if active:
+            self._table_timer.stop()
+            self._state=None
+            self.table.clearContents()
+            self.plots.state=None
+            self.plots.selected=None
             self.course_profile.clear()
             self.rational_label.setText(rational_flow_text(self._query))
-            if not self._show_rational_frequency:
-                self._table_timer.stop()
-                self._state=None
-                self.table.clearContents()
-                self.plots.state=None
-                self.plots.selected=None
 
     def set_query(self,query,paths=None,snapshot=None):
-        previous_query = getattr(self, '_query', None)
         self._query=query
         if is_rational_query(query):
             self._set_rational_mode(True)
-            if self._show_rational_frequency:
-                state = _rational_state(query)
-                previous = self._state or {}
-                if (is_rational_query(previous_query)
-                        and (query.x, query.y, query.period, query.flow) ==
-                        (previous_query.x, previous_query.y, previous_query.period, previous_query.flow)
-                        and all(state[key] == previous.get(key) for key in ('periods', 'flows', 'period_bounds'))):
-                    state.update({key: previous[key] for key in ('input_period', 'input_flow', 'extrapolate')})
-                self._display_state(state)
-            else:
-                self.changed.emit()
+            self.changed.emit()
             return
         self._set_rational_mode(False)
         self.restore(snapshot if snapshot is not None else sample_quantiles(query,paths))
@@ -607,47 +542,34 @@ class FlowQuantileWidget(QWidget):
                     height=max(height,bounds.height()+2)
             self.table.setRowHeight(row,height)
         self.table.horizontalHeader()._fit_height()
-        if self._show_rational_frequency and is_rational_query(getattr(self, '_query', None)):
-            self.table.setFixedHeight(self.table.horizontalHeader().height() +
-                                      self.table.verticalHeader().length() + 2 * self.table.frameWidth())
 
     def restore(self,snapshot):
         if is_rational_query(getattr(self,'_query',None)):
-            self.set_query(self._query)
+            self._set_rational_mode(True)
+            self.changed.emit()
             return
-        self._display_state(_normalise(snapshot))
-
-    def _display_state(self, state):
-        bounds = state.get('period_bounds')
+        state=_normalise(snapshot)
         self._updating=True
         try:
             self._state=state
             self.plots.selected=None
-            self.table.setRowCount(len(state['periods']))
-            for row,(period,flow,path) in enumerate(zip(state['periods'],state['flows'],state['source_paths'])):
-                period_item=QTableWidgetItem(_number(period));period_item.setTextAlignment(Qt.AlignCenter)
+            for row,(period,flow,path) in enumerate(zip(PERIODS,state['flows'],state['source_paths'])):
+                period_item=QTableWidgetItem(str(period));period_item.setTextAlignment(Qt.AlignCenter)
                 self.table.setItem(row,0,period_item)
-                value = 'No aplicable' if bounds and period > bounds[1] else 'No disponible'
-                item=QTableWidgetItem(value if flow is None else _number(flow))
+                item=QTableWidgetItem('No disponible' if flow is None else _number(flow))
                 item.setTextAlignment(Qt.AlignCenter)
                 item.setToolTip(path);self.table.setItem(row,1,item)
             self._table_timer.start(0)
-            self.period_spin.setDecimals(2 if bounds else 0)
-            self.period_spin.setMaximum(bounds[1] if bounds else max(1e9,state['input_period']))
+            self.period_spin.setMaximum(max(1e9,state['input_period']))
             self.flow_spin.setMaximum(max(1e12,state['input_flow']))
             self.period_spin.setValue(state['input_period']);self.flow_spin.setValue(state['input_flow'])
             self.extrapolate_check.setChecked(state['extrapolate'])
-            count = sum(value is not None for value in state['flows'])
-            self.period_spin.setEnabled(not bounds or count > 0)
-            self.flow_spin.setEnabled(not bounds or count > 0)
-            self.extrapolate_check.setEnabled(not bounds or count > 1)
             self._refresh()
         finally:self._updating=False
         self.changed.emit()
 
     def snapshot(self):
-        # This archive field contains SNCZI raster quantiles exclusively.
-        return None if is_rational_query(getattr(self, '_query', None)) else copy.deepcopy(self._state)
+        return copy.deepcopy(self._state)
 
     def _changed(self,key,value):
         if self._updating or self._state is None:return
@@ -655,18 +577,11 @@ class FlowQuantileWidget(QWidget):
         self._refresh();self.changed.emit()
 
     def _refresh(self):
-        text=_describe_estimates(self._state)
+        text=describe_estimates(self._state)
         self.forward_label.setText(text['forward_text']);self.inverse_label.setText(text['inverse_text'])
-        note = text['method_note']
-        if self._state.get('period_bounds'):
-            count = sum(value is not None for value in self._state['flows'])
-            if count == 0:
-                note = 'Pulsa «Calcular» en Método Racional y vuelve a abrir el análisis para cargar los caudales.'
-            elif count == 1:
-                note = 'Solo se conserva el caudal del cálculo original. Ejecuta «Calcular» para cargar la serie.'
-        self.method_label.setText(note)
+        self.method_label.setText(text['method_note'])
         self.extrapolate_check.setToolTip(text['method_note'])
-        self.plots.state=copy.deepcopy(self._state)
+        self.plots.state=self.snapshot()
         self.plots.updateGeometry();self.plots.update()
-        if not is_rational_query(getattr(self, '_query', None)):
-            self.course_profile.set_period(self._state['input_period'], self._state['extrapolate'])
+        self.course_profile.set_period(self._state['input_period'],
+                                       self._state['extrapolate'])

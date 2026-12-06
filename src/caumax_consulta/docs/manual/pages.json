@@ -437,9 +437,9 @@
     [],
     []
   ],
-  "pdf_sha256": "78466fbc38c79c6957f40b35e48313ea195ebe91ef611e6b100a3dc34a470d77",
+  "pdf_sha256": "d2aa7a239eb79c90b0f410b572f9100f494b8c4318d9ee51a030b61a232a1610",
   "sources_sha256": {
-    "scripts/build_manual.py": "5db695beb6c22acb2a21f7c07dcdc94c9a9540f7425d168532d1268be18b17ee",
+    "scripts/build_manual.py": "e9c63cda918eb032406453a071e9ace5372da65b89112224dcb3b56bc54a82af",
     "src/caumax_consulta/po_style.py": "cc5e95c0c5b332b232750393708f2251c4e91561a9c9d49bddffcac35eb33e98"
   }
 }

@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import numpy as np
 from osgeo import gdal
-from qgis.PyQt.QtCore import QPoint
+from qgis.PyQt.QtCore import QPoint, Qt
 from qgis.PyQt.QtTest import QSignalSpy, QTest
 from qgis.PyQt.QtWidgets import QScrollArea, QTabWidget
 
@@ -158,8 +158,9 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 header = dialog.analysis_header
                 smoothing = dialog.export_button.parentWidget()
                 footer = dialog.report_button.parentWidget()
+                discharge = quantiles if snczi else dialog.rational_frequency_widget
                 sections = (dialog.morphology_group, dialog.hypsometry_widget,
-                            dialog.course_terrain_widget, dialog.quantiles_widget, dialog.basin_hydrology_widget)
+                            dialog.course_terrain_widget, discharge, dialog.basin_hydrology_widget)
                 climate = dialog._agroclimate_controller.widget
                 sections += (climate,)
                 sections += (dialog.progress,)
@@ -201,14 +202,15 @@ class BasinAnalysisTabTests(unittest.TestCase):
                         visible_sections = tuple(section for section in sections
                                                  if not section.isHidden())
                         if index == 0:
-                            self.assertEqual(visible_sections, (quantiles,))
-                            self.assertTrue(quantiles.table.isVisible())
-                            self.assertTrue(quantiles.plots.isVisible())
-                            self.assertTrue(quantiles.isAncestorOf(course_flows))
+                            self.assertEqual(visible_sections, (discharge,))
+                            self.assertEqual(quantiles.table.isVisible(), snczi)
+                            self.assertEqual(quantiles.plots.isVisible(), snczi)
                             self.assertEqual(course_flows.graph.isVisible(), snczi)
                             self.assertEqual(course_flows.specific_graph.isVisible(), snczi)
                             if snczi:
                                 self.assertEqual(course_flows._flows, [48] * 5)
+                            else:
+                                self.assertTrue(discharge.heading.isVisible())
                         elif index == 1:
                             self.assertEqual(visible_sections, (hydrology,))
                             self._assert_precipitation_page(hydrology)
@@ -279,33 +281,51 @@ class BasinAnalysisTabTests(unittest.TestCase):
     def test_ic52_discharge_uses_native_frequency_and_preserves_a_custom_anchor(self):
         dialog = self.dialogs[1]
         self._show(dialog)
-        quantiles = dialog.quantiles_widget
+        basin_frequency = dialog.rational_frequency_widget
         pending = replace(dialog.query, flow=None, period=10, rational_context=None)
-        quantiles.set_query(pending)
-        self.assertIn('Pulsa «Calcular»', quantiles.method_label.text())
-        self.assertFalse(quantiles.period_spin.isEnabled())
-        self.assertIsNone(quantiles.snapshot())
+        basin_frequency.set_query(pending)
+        self.assertTrue(basin_frequency.pending.isVisible())
+        self.assertIsNone(basin_frequency.frequency)
 
         flow_result = {'flow': 35.25, 'period': 12.5,
                        'frequency': {'flows': [9, 17, 29, 42, None, None], 'maximum_period': 25}}
         query = replace(pending, flow=35.25, period=12.5, rational_context={'flow_result': flow_result})
-        quantiles.set_query(query)
-        self.assertTrue(quantiles.period_spin.isEnabled())
-        self.assertEqual(quantiles.period_spin.maximum(), 25)
-        self.assertEqual(quantiles.table.rowCount(), 7)
-        self.assertEqual(quantiles.table.item(3, 0).text(), '12,5')
-        self.assertEqual(quantiles.table.item(3, 1).text(), '35,25')
-        self.assertEqual(quantiles.table.item(6, 1).text(), 'No aplicable')
-        self.assertIn('Q(12,5 años) = 35,25 m³/s', quantiles.forward_label.text())
-        self.assertIn('12,5 años', quantiles.inverse_label.text())
-        self.assertFalse(quantiles.course_profile.isVisible())
-        quantiles.period_spin.setValue(20)
-        self.assertIn('interpolación', quantiles.forward_label.text())
+        dialog.query = query
+        dialog._display_analysis()
+        frequency = basin_frequency.frequency
+        self.assertIsNotNone(frequency)
+        self.assertFalse(basin_frequency.pending.isVisible())
+        self.assertEqual(frequency.table.rowCount(), 7)
+        self.assertEqual(frequency.table.item(3, 0).text(), '12,5')
+        self.assertEqual(frequency.table.item(3, 1).text(), '35,25')
+        self.assertIn('T ≤ 25 años', frequency.table.item(6, 1).toolTip())
+        self.assertIn('12,5 años', frequency.inverse_result.text())
+        self.assertFalse(dialog.quantiles_widget.isVisible())
+        self.assertEqual([box.text() for box in (frequency.labels_check, frequency.grid_check, frequency.log_check)],
+                         ['Etiqueta', 'Cuadrícula', 'Escala logarítmica T'])
+        for width in (700, 380):
+            dialog.resize(width, 960)
+            QTest.qWait(120)
+            self.assertEqual(dialog.body_scroll.horizontalScrollBar().maximum(), 0)
+            self.assertLessEqual(basin_frequency.heading.y(), 4)
+            self.assertLessEqual(frequency.y() - basin_frequency.heading.geometry().bottom(), 5)
+            self.assertLess(frequency.table.mapTo(frequency, QPoint()).x(),
+                            frequency.plot.mapTo(frequency, QPoint()).x())
+            self.assertLessEqual(frequency.plot.mapTo(frequency, frequency.plot.rect().bottomRight()).x(),
+                                 frequency.rect().right())
+            self.assertLessEqual(frequency.width(), basin_frequency.width())
+        frequency.table.selectRow(2)
+        self.assertEqual(frequency.plot.selected_period, 10)
+        QTest.mouseClick(frequency.plot, Qt.LeftButton,
+                         pos=frequency.plot.coordinate(25, 42).toPoint())
+        self.assertEqual(frequency.table.currentRow(), 4)
+        frequency.period_spin.setValue(20)
+        frequency.estimate_forward()
+        self.assertIn('Caudal punta (m³/s):', frequency.forward_result.text())
+        self.assertIn(20, frequency.rows)
         self._select_tab(dialog, 2)
         self._select_tab(dialog, 0)
-        quantiles.set_query(query)
-        self.assertEqual(quantiles.period_spin.value(), 20)
-        quantiles.extrapolate_check.setChecked(True)
-        quantiles.flow_spin.setValue(100)
-        self.assertIn('no disponible', quantiles.inverse_label.text())
-        self.assertIsNone(quantiles.snapshot())
+        basin_frequency.set_query(query)
+        self.assertIs(basin_frequency.frequency, frequency)
+        self.assertEqual(frequency.period_spin.value(), 20)
+        self.assertIsNone(dialog.quantiles_widget.snapshot())
