@@ -18,7 +18,8 @@ class V136Contracts(unittest.TestCase):
 
     def test_installer_creates_external_results_and_never_overwrites_p0(self):
         source = (ROOT/'packaging/windows/installer.nsi').read_text(encoding='utf-8')
-        root = 'C:' + chr(92) + 'HidroCAUMAX' + chr(92)
+        self.assertIn('!else\n  StrCpy $ResultsPath "C:\\HidroCAUMAX"\n!endif', source)
+        root = '$ResultsPath' + chr(92)
         for folder in ('Capas_Generadas', 'Informes', 'PoRecortes', 'PdRecortes', 'ResolucionMejorada', 'IC-5.2 Aplicaciones'):
             self.assertIn('CreateDirectory "' + root + folder + '"', source)
         for suffix in ('.tif', '.tif.aux.xml'):
@@ -30,7 +31,8 @@ class V136Contracts(unittest.TestCase):
         self.assertIn('IfErrors results_failed', source)
         self.assertNotIn('Selecciona el perfil de QGIS', source)
         self.assertNotIn('Otros perfiles, complementos y datos se conservan.', source)
-        self.assertIn('StrCpy $ProfileName "default"', source)
+        self.assertIn('!define HCAU_PROFILE_NAME "default"', source)
+        self.assertIn('StrCpy $ProfileName "${HCAU_PROFILE_NAME}"', source)
         self.assertNotIn('RMDir /r', source)
 
     def test_po_render_is_continuous_automatically_stretched(self):
@@ -46,7 +48,7 @@ class V136Contracts(unittest.TestCase):
     def test_compact_four_actions_keep_texts_and_accessibility(self):
         code = (PLUGIN/'basin_dialog.py').read_text(encoding='utf-8')
         for text in ('Nueva selección', 'Ajuste Punto de Cierre', 'Borrar Delineado',
-                     'Generar capas D8', 'resolution_actions.setColumnStretch(4, 1)',
+                     'Generar capas D8', 'resolution_actions.setColumnStretch(self._resolution_action_columns, 1)',
                      'padding: 2px 3px'):
             self.assertIn(text, code)
 

@@ -32,7 +32,7 @@ class ConsolidatedReleaseTests(unittest.TestCase):
         source = contents('basin_dialog.py')
         for name in ('Nueva selección', 'Ajuste Punto de Cierre', 'Borrar Delineado', 'Generar capas D8'):
             self.assertIn(name, source)
-        self.assertIn("resolution_actions.addWidget(button, 1, index)", source)
+        self.assertIn("resolution_actions.addWidget(button, 0, index,", source)
         self.assertIn('setColumnStretch(index, 0)', source)
 
     def test_d8_has_single_resolution_selector(self):
