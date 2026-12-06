@@ -168,7 +168,7 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 if snczi:
                     self.assertEqual(dialog.windowTitle(), 'HidroCAUMAX · SNCZI-Análisis Cuenca')
                     labels[:4] = ['Caudales Máximos (Qci-n)', 'Lluvias Máximas (Pd-T)', 'Morfología Cuenca',
-                                  'Umbral de Escorrentía (Po)']
+                                  'Umbral Escorrentía (Po)']
                 else:
                     self.assertEqual(dialog.windowTitle(), 'HidroCAUMAX v.1.0 · IC-5.2 Análisis Cuenca')
                 self.assertEqual([tabs.tabText(i) for i in range(count)], labels)

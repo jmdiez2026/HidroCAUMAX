@@ -572,7 +572,8 @@ class NativeCaumaxPlugin(QObject):
         # Cleanup owns only HidroCAUMAX results and MaxFlowDialog's tracked
         # marker. A rational dialog's authoritative rubberBand/basinCalc is
         # deliberately neither registered nor removed here.
-        if getattr(query, 'source_kind', 'caumax_raster') == 'rational':
+        rational = getattr(query, 'source_kind', 'caumax_raster') == 'rational'
+        if rational:
             # The native calculator is already the source of this reference.
             # Do not erase its active improved-D8 panel and owned outlines when
             # opening the detailed basin dialog for the *same* native point.
@@ -585,7 +586,11 @@ class NativeCaumaxPlugin(QObject):
         else:
             clear_delineations(close_dialogs=True,
                                preserve_published_drainage=True)
-        dialog = BasinDialog(query, self.iface, native_dialog)
+        if rational:
+            dialog = BasinDialog(query, self.iface, native_dialog,
+                rational_d8_handler=lambda: self._rational_layers.open_layers_dialog(native_dialog))
+        else:
+            dialog = BasinDialog(query, self.iface, native_dialog)
         dialog._native_query = query
         # New selection invokes the original native CAUMAX map tool. Never
         # substitute a locally computed flow for CAUMAX's validated result.

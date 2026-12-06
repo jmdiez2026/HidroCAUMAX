@@ -1,0 +1,392 @@
+"""Keep the CLC2000 table and QGIS vector layers tied to the active basin."""
+
+from dataclasses import replace
+from pathlib import Path
+from uuid import uuid4
+
+from qgis.PyQt.QtCore import QByteArray, QObject, QSignalBlocker, QTimer, QVariant
+from qgis.PyQt.QtGui import QColor
+from qgis.PyQt.QtWidgets import QFileDialog
+from qgis.core import (
+    Qgis, QgsApplication, QgsCategorizedSymbolRenderer, QgsCoordinateReferenceSystem,
+    QgsEditorWidgetSetup, QgsFeature, QgsField, QgsFillSymbol, QgsGeometry, QgsProject, QgsRendererCategory,
+    QgsTask, QgsVectorFileWriter, QgsVectorLayer,
+)
+
+from .basin_hydrology import basin_fingerprint
+from .clc2000_source import CLC_ATTRIBUTION, CLC_DATASET_URL, CLC_LEGEND
+from .delineation_cleanup import CLC_OWNER
+from .storage_layout import results_directory
+
+
+CLC_BUFFER_METRES = 500
+_FILTERS = 'Shapefile (*.shp);;GeoPackage (*.gpkg)'
+_TITLE = 'HidroCAUMAX · Usos del suelo CLC2000 · Recorte cuenca'
+_CODE, _USE = 'CODIGO_CLC', 'USO_SUELO'
+
+
+def _render(layer, classes, palette, *, buffer=False):
+    categories = []
+    for code, name in sorted(classes.items()):
+        color = QColor(CLC_LEGEND.get(code, ('', '#9a9a9a'))[1])
+        if palette == 'contraste':
+            color = color.darker(150)
+        elif palette == 'suave':
+            color = color.lighter(145)
+        symbol = QgsFillSymbol.createSimple({
+            'color': color.name(), 'outline_color': color.darker(175).name(),
+            'outline_width': '0.14', 'joinstyle': 'round',
+        })
+        categories.append(QgsRendererCategory(code, symbol, f'{code} · {name}'))
+    layer.setRenderer(QgsCategorizedSymbolRenderer(_CODE, categories))
+    layer.setOpacity(0.35 if buffer else 0.63)
+    layer.triggerRepaint()
+
+
+def _write_layer(layer, path):
+    options = QgsVectorFileWriter.SaveVectorOptions()
+    options.driverName = 'ESRI Shapefile' if path.suffix.lower() == '.shp' else 'GPKG'
+    options.fileEncoding = 'UTF-8'
+    if options.driverName == 'GPKG':
+        options.layerName = 'CLC2000'
+    outcome = QgsVectorFileWriter.writeAsVectorFormatV3(
+        layer, str(path), QgsProject.instance().transformContext(), options)
+    if outcome[0] != QgsVectorFileWriter.NoError:
+        raise ValueError(f'No se pudo guardar la capa CLC2000. {outcome[1]}')
+
+
+def _prepare_layer(features, crs_wkt, name):
+    layer = QgsVectorLayer('MultiPolygon', name, 'memory')
+    layer.setCrs(QgsCoordinateReferenceSystem.fromWkt(crs_wkt))
+    provider = layer.dataProvider()
+    provider.addAttributes([QgsField(_CODE, QVariant.String, len=3),
+                            QgsField(_USE, QVariant.String, len=180)])
+    layer.updateFields()
+    records = []
+    for item in features:
+        geom = QgsGeometry()
+        geom.fromWkb(QByteArray(item.geometry_wkb))
+        if geom.isEmpty():
+            continue
+        geom.convertToMultiType()
+        feature = QgsFeature(layer.fields())
+        feature.setAttributes([item.code, item.name])
+        feature.setGeometry(geom)
+        records.append(feature)
+    if not provider.addFeatures(records)[0]:
+        raise ValueError('QGIS no pudo preparar los polígonos CLC2000.')
+    layer.updateExtents()
+    return layer
+
+
+class _ClipTask(QgsTask):
+    def __init__(self, analysis, source_path, callback):
+        super().__init__('Recortar usos del suelo CLC2000', QgsTask.CanCancel)
+        self.geometry = bytes(analysis.geometry_wkb)
+        self.crs_wkt = str(analysis.crs_wkt)
+        self.source_path = source_path
+        self.callback = callback
+        self.result = None
+        self.error = ''
+
+    def run(self):
+        from .clc2000 import clip_basin
+
+        try:
+            self.result = clip_basin(self.geometry, self.crs_wkt, buffer_m=CLC_BUFFER_METRES,
+                                    source_path=self.source_path, cancelled=self.isCanceled)
+            return not self.isCanceled()
+        except Exception as error:
+            self.error = str(error)
+            return False
+
+    def finished(self, success):
+        callback, self.callback = self.callback, None
+        if callback is not None:
+            callback(self, success)
+
+
+class Clc2000Controller(QObject):
+    def __init__(self, dialog):
+        super().__init__(dialog)
+        self.dialog = dialog
+        self.widget = dialog.basin_hydrology_widget.clc2000_widget
+        self.project = QgsProject.instance()
+        self.analysis = self.key = self.result = self._task = None
+        self._source_path = None
+        self._layers, self._paths = {}, {}
+        self._show_on_map = False
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.timeout.connect(self._calculate)
+        dialog.basin_hydrology_widget.soil_analysis_changed.connect(self.set_analysis)
+        self.widget.clip_requested.connect(self.show_clip)
+        self.widget.export_requested.connect(self.export)
+        self.widget.edit_requested.connect(self.edit)
+        self.widget.buffer_changed.connect(self._toggle_buffer)
+        self.widget.palette_changed.connect(self._apply_palette)
+        self.widget.set_actions_enabled(clip=False)
+
+    def set_analysis(self, analysis):
+        key = None if analysis is None else (
+            basin_fingerprint(analysis), analysis.cell_width, analysis.cell_height)
+        if key == self.key:
+            return
+        self._cancel()
+        self._retire_layers()
+        self.analysis, self.key, self.result = analysis, key, None
+        self.widget.set_rows(())
+        self.widget.set_actions_enabled(clip=analysis is not None)
+        self.widget.set_status('' if analysis is None else 'Consultando el inventario CLC2000…')
+        if analysis is not None:
+            self._timer.start(0)
+
+    def _cancel(self):
+        self._timer.stop()
+        task, self._task = self._task, None
+        if task is not None:
+            task.callback = None
+            task.cancel()
+
+    def _calculate(self):
+        if self.analysis is None or self._task is not None:
+            return
+        task = _ClipTask(self.analysis, self._source_path, self._finished)
+        self._task = task
+        self.widget.set_status('Recortando CLC2000 con la divisoria activa…')
+        self.widget.set_actions_enabled(clip=False)
+        if QgsApplication.taskManager().addTask(task) == 0:
+            self._finished(task, False)
+
+    def _finished(self, task, success):
+        if task is not self._task:
+            return
+        self._task = None
+        if not success:
+            detail = task.error or 'No se pudo obtener el recorte CLC2000.'
+            self.widget.set_status(detail + '\nPulsa «Recorte capa CLC» para elegir el archivo vectorial CLC2000.')
+            self.widget.set_actions_enabled(clip=True)
+            if self._show_on_map and not task.isCanceled():
+                self._notify('El recorte no está disponible. Pulsa «Recorte capa CLC» para elegir un archivo CLC2000.')
+            return
+        self.result = task.result
+        self._show_summary(self.result.rows)
+        ready = bool(self.result.features)
+        self.widget.set_actions_enabled(clip=True, export=ready, edit=ready,
+                                        buffer=bool(self.result.buffered_features), palette=ready)
+        if self._show_on_map:
+            self._show_layers()
+
+    def _show_summary(self, rows):
+        values = [(row.code or None, row.name, row.area_km2, row.percent) for row in rows]
+        self.widget.set_rows(values)
+        self.widget.set_status('' if any(row.code for row in rows) else 'La divisoria queda fuera de la cobertura CLC2000.')
+
+    def show_clip(self):
+        if self.analysis is None:
+            return
+        self._show_on_map = True
+        if self.result is not None:
+            self._show_layers()
+        elif self._task is None and not self._timer.isActive():
+            path, _ = QFileDialog.getOpenFileName(
+                self.dialog, 'Seleccionar la capa CLC2000', '',
+                'Capas vectoriales CLC2000 (*.gpkg *.shp *.zip)')
+            if path:
+                self._source_path = path
+                self._calculate()
+
+    def _layer(self, kind):
+        return self.project.mapLayer(self._layers.get(kind, ''))
+
+    def _make_map_layer(self, kind, features):
+        layer = self._layer(kind)
+        if layer is not None:
+            return layer
+        is_buffer = kind == 'buffer'
+        name = f'{_TITLE} · Buffer {CLC_BUFFER_METRES} m' if is_buffer else _TITLE
+        path = self._paths.get(kind)
+        if path is None:
+            folder = results_directory('CLC2000Recortes', create=True)
+            path = folder / f'CLC2000_{kind}_{uuid4().hex}.gpkg'
+            _write_layer(_prepare_layer(features, self.result.crs_wkt, name), path)
+            self._paths[kind] = path
+        layer = QgsVectorLayer(f'{path}|layername=CLC2000', name, 'ogr')
+        if not layer.isValid():
+            raise ValueError('QGIS no pudo abrir el recorte vectorial CLC2000.')
+        layer.setAttribution(CLC_ATTRIBUTION)
+        layer.setAttributionUrl(CLC_DATASET_URL)
+        layer.setCustomProperty(CLC_OWNER, kind)
+        layer.setReadOnly(is_buffer)
+        if not is_buffer:
+            from .clc2000 import CLC_NAMES
+
+            code_field = layer.fields().indexFromName(_CODE)
+            use_field = layer.fields().indexFromName(_USE)
+            entries = [{f'{code} · {label}': code} for code, label in CLC_NAMES.items()]
+            layer.setEditorWidgetSetup(code_field, QgsEditorWidgetSetup('ValueMap', {'map': entries}))
+            form = layer.editFormConfig()
+            form.setReadOnly(use_field, True)
+            layer.setEditFormConfig(form)
+            layer.editingStarted.connect(self._editing_started)
+            layer.editingStopped.connect(self._editing_stopped)
+            layer.attributeValueChanged.connect(self._code_changed)
+        self.project.addMapLayer(layer, False)
+        root = self.project.layerTreeRoot()
+        above = root.findLayer(self._layers.get('basin', '')) if is_buffer else None
+        position = root.children().index(above) + 1 if above in root.children() else 0
+        node = root.insertLayer(position, layer)
+        node.setExpanded(False)
+        self._layers[kind] = layer.id()
+        return layer
+
+    def _show_layers(self):
+        try:
+            if self.result.features:
+                layer = self._make_map_layer('basin', self.result.features)
+                self.project.layerTreeRoot().findLayer(layer.id()).setItemVisibilityChecked(True)
+            self._toggle_buffer(self.widget.buffer_check.isChecked())
+            self._apply_palette(self.widget.selected_palette())
+        except (OSError, RuntimeError, ValueError) as error:
+            self._notify(str(error))
+
+    def _toggle_buffer(self, checked):
+        if self.result is None:
+            return
+        if not self._show_on_map:
+            if checked:
+                self._show_on_map = True
+                self._show_layers()
+            return
+        try:
+            layer = self._layer('buffer')
+            if checked and layer is None and self.result.buffered_features:
+                layer = self._make_map_layer('buffer', self.result.buffered_features)
+                self._apply_palette(self.widget.selected_palette())
+            if layer is not None:
+                self.project.layerTreeRoot().findLayer(layer.id()).setItemVisibilityChecked(checked)
+        except (OSError, RuntimeError, ValueError) as error:
+            with QSignalBlocker(self.widget.buffer_check):
+                self.widget.buffer_check.setChecked(False)
+            self._notify(str(error))
+
+    def _apply_palette(self, palette):
+        for kind in ('basin', 'buffer'):
+            layer = self._layer(kind)
+            if layer is not None:
+                classes = {str(f[_CODE]): str(f[_USE]) for f in layer.getFeatures()}
+                _render(layer, classes, palette, buffer=kind == 'buffer')
+
+    def export(self):
+        if self.result is None or not self.result.features:
+            return
+        try:
+            layer = self._layer('basin')
+            if layer is not None and layer.isEditable() and layer.isModified():
+                self._notify('Guarda la edición antes de exportar el recorte CLC2000.')
+                return
+            folder = results_directory('Capas_Generadas', create=True)
+            filename, selected = QFileDialog.getSaveFileName(
+                self.dialog, 'Exportar capa CLC', str(folder / 'Usos del suelo CLC2000.shp'), _FILTERS)
+            if not filename:
+                return
+            path = Path(filename)
+            if path.suffix.lower() not in ('.shp', '.gpkg'):
+                path = path.with_suffix('.gpkg' if selected.startswith('GeoPackage') else '.shp')
+            protected = list(self._paths.values())
+            if self._source_path is not None:
+                protected.append(Path(self._source_path))
+            if any(path.resolve() == source.resolve() for source in protected):
+                raise ValueError('Elige un archivo distinto de la capa de origen y del recorte de trabajo.')
+            strict = _prepare_layer(self.result.features, self.result.crs_wkt, _TITLE)
+            _write_layer(strict, path)
+            self._notify(f'Recorte CLC2000 exportado a {path}.', Qgis.Success)
+        except (OSError, RuntimeError, ValueError) as error:
+            self._notify(str(error))
+
+    def edit(self):
+        if self.result is None:
+            return
+        self._show_on_map = True
+        self._show_layers()
+        layer = self._layer('basin')
+        if layer is None:
+            return
+        if layer.isEditable():
+            try:
+                self._summarize_edition(layer)
+                if not layer.commitChanges():
+                    raise ValueError('No se pudo guardar la edición CLC2000. ' + ' '.join(layer.commitErrors()))
+            except (RuntimeError, ValueError) as error:
+                self._notify(str(error))
+            return
+        if not layer.startEditing():
+            self._notify('QGIS no pudo iniciar la edición vectorial CLC2000.')
+            return
+        self.dialog.iface.setActiveLayer(layer)
+        self.dialog.iface.showAttributeTable(layer)
+
+    def _editing_started(self):
+        if self.sender() is self._layer('basin'):
+            self.widget.edit_button.setText('Guardar edición')
+
+    def _code_changed(self, feature_id, index, value):
+        from .clc2000 import CLC_NAMES
+
+        layer = self.sender()
+        if index != layer.fields().indexFromName(_CODE):
+            return
+        use_index = layer.fields().indexFromName(_USE)
+        if str(value) in CLC_NAMES:
+            layer.changeAttributeValue(feature_id, use_index, CLC_NAMES[str(value)])
+
+    def _summarize_edition(self, layer):
+        from .clc2000 import CLCFeature, clipped_edition
+
+        features = tuple(CLCFeature(str(feature[_CODE]), str(feature[_USE]),
+                                    bytes(feature.geometry().asWkb()))
+                         for feature in layer.getFeatures() if feature.hasGeometry())
+        return clipped_edition(features, bytes(self.analysis.geometry_wkb), self.result.crs_wkt)
+
+    def _editing_stopped(self):
+        layer = self._layer('basin')
+        if self.sender() is not layer or self.result is None or self.analysis is None:
+            return
+        self.widget.edit_button.setText('Editar capa')
+        try:
+            edited = self._summarize_edition(layer)
+            self.result = replace(edited, buffered_features=self.result.buffered_features)
+            self._show_summary(edited.rows)
+            self.widget.set_actions_enabled(clip=True, export=bool(edited.features), edit=True,
+                buffer=bool(self.result.buffered_features), palette=True)
+            self._apply_palette(self.widget.selected_palette())
+        except (RuntimeError, ValueError) as error:
+            self.widget.set_status(str(error))
+            self.widget.set_actions_enabled(clip=True, edit=True, palette=True,
+                                            buffer=bool(self.result.buffered_features))
+            self._notify(str(error))
+
+    def _retire_layers(self):
+        for kind, layer_id in self._layers.items():
+            layer = self.project.mapLayer(layer_id)
+            if layer is None:
+                continue
+            if kind == 'basin' and layer.isEditable() and layer.isModified():
+                self.project.layerTreeRoot().findLayer(layer_id).setItemVisibilityChecked(False)
+                self._notify('La edición CLC2000 anterior sigue abierta en QGIS para que puedas guardarla.')
+            else:
+                self.project.removeMapLayer(layer_id)
+        self._layers.clear()
+        self._paths.clear()
+        self.widget.edit_button.setText('Editar capa')
+
+    def clear(self):
+        self._show_on_map = False
+        self.set_analysis(None)
+
+    def dispose(self):
+        self._cancel()
+
+    def _notify(self, text, level=Qgis.Warning):
+        if hasattr(self.dialog.iface, 'messageBar'):
+            self.dialog.iface.messageBar().pushMessage('HidroCAUMAX', text, level=level, duration=8)

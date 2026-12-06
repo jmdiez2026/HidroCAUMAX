@@ -125,7 +125,7 @@ class FlowAnimationTask(QgsTask):
 class BasinDialog(QDialog):
     active_resolution_changed = pyqtSignal(str)
 
-    def __init__(self, query, iface, parent=None, saved_session=None):
+    def __init__(self, query, iface, parent=None, saved_session=None, *, rational_d8_handler=None):
         super().__init__(parent)
         self.setObjectName('CaumaxCuencaHidrograficaDialog')
         self.setWindowTitle('HidroCAUMAX v.1.0 · IC-5.2 Análisis Cuenca' if is_rational_query(query)
@@ -263,7 +263,7 @@ class BasinDialog(QDialog):
             self.analysis_tabs.setTabText(0, 'Caudales Máximos (Qci-n)')
             self.analysis_tabs.setTabText(1, 'Lluvias Máximas (Pd-T)')
             self.analysis_tabs.setTabText(2, 'Morfología Cuenca')
-            self.analysis_tabs.setTabText(3, 'Umbral de Escorrentía (Po)')
+            self.analysis_tabs.setTabText(3, 'Umbral Escorrentía (Po)')
         outer.addWidget(self.analysis_tabs, 1)
         self.analysis_content = QWidget(self.analysis_tabs)
         content_layout = QVBoxLayout(self.analysis_content)
@@ -357,6 +357,8 @@ class BasinDialog(QDialog):
         self.basin_hydrology_widget = BasinHydrologyWidget(body)
         from .soil_basin_controller import SoilBasinController
         self._soil_basin_controller = SoilBasinController(self)
+        from .clc2000_controller import Clc2000Controller
+        self._clc2000_controller = Clc2000Controller(self)
         # P₀ and all six precipitation means are computed automatically in
         # background. The active basin/closure is the only calculation input.
         self.basin_hydrology_widget.changed.connect(self._basin_hydrology_changed)
@@ -526,15 +528,22 @@ class BasinDialog(QDialog):
             'en esta sesión; conserva los cálculos y las capas del usuario.')
         self.clear_delineation_button.setEnabled(False)
         self.clear_delineation_button.clicked.connect(self._clear_delineation)
-        # The maximum-flow query displays D8 beside the other three actions.
-        # The rational-method context retains its independent controls.
+        # Both basin analyses use the header action while retaining their own
+        # D8 query context and auxiliary window.
+        maximum_flow_query = not is_rational_query(query)
         self.d8_open_button = None
-        if not is_rational_query(query):
+        if maximum_flow_query or rational_d8_handler is not None:
             self.d8_open_button = QPushButton('Generar capas D8', resolution_group)
-            self.d8_open_button.setObjectName('HidroCAUMAXGenerarD8Caudales')
-            self.d8_open_button.setToolTip(
-                'Generar Esri-D8 para la cuenca activa del SNCZI (red violeta >50 km²). '
-                'Usa la resolución MDT marcada arriba; no cambia el Método Racional.')
+            if maximum_flow_query:
+                self.d8_open_button.setObjectName('HidroCAUMAXGenerarD8Caudales')
+                self.d8_open_button.setToolTip(
+                    'Generar Esri-D8 para la cuenca activa del SNCZI (red violeta >50 km²). '
+                    'Usa la resolución MDT marcada arriba; no cambia el Método Racional.')
+            else:
+                self.d8_open_button.setObjectName('HidroCAUMAXGenerarD8Racional')
+                self.d8_open_button.setToolTip(
+                    'Abrir la generación de capas de resolución mejorada del Método Racional.')
+                self.d8_open_button.clicked.connect(lambda checked=False: rational_d8_handler())
             self.d8_open_button.setEnabled(False)
         self.flow_animation_button = QPushButton('Flujo D8', resolution_group)
         self.flow_animation_button.setObjectName('HidroCAUMAXFlujoD8')
@@ -568,8 +577,7 @@ class BasinDialog(QDialog):
                 'color: #8A9EA8; border-color: #C6DAE5; }')
             button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / icon_name)))
             button.setIconSize(QSize(15, 15))
-            # Four legible, evenly sized buttons instead of three oversized ones.
-            if self.d8_open_button is not None:
+            if maximum_flow_query:
                 font = button.font()
                 if font.pointSizeF() > 8.5:
                     font.setPointSizeF(8.5)
@@ -577,8 +585,9 @@ class BasinDialog(QDialog):
             button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
             button.ensurePolished()
         self._resolution_actions_layout = resolution_actions
-        self._resolution_action_columns = 4
-        if self.d8_open_button is None:
+        self._resolution_action_columns = len(self._resolution_action_buttons) + int(self._responsive_rational)
+        self._resolution_animation_column = self._resolution_action_columns + 1
+        if self._responsive_rational:
             resolution_actions.addWidget(self.cell_grid_check, 0, 0, Qt.AlignLeft | Qt.AlignVCenter)
             for column, button in enumerate(self._resolution_action_buttons, start=1):
                 resolution_actions.addWidget(button, 0, column, Qt.AlignVCenter)
@@ -586,10 +595,11 @@ class BasinDialog(QDialog):
             for index, button in enumerate(self._resolution_action_buttons):
                 resolution_actions.addWidget(button, 1, index)
                 resolution_actions.setColumnStretch(index, 0)
-        resolution_actions.setColumnStretch(4, 1)
-        self._resolution_animation_slot = (0 if self.d8_open_button is None else 1, True)
+        resolution_actions.setColumnStretch(self._resolution_action_columns, 1)
+        self._resolution_animation_slot = (0 if self._responsive_rational else 1, True)
         resolution_actions.addWidget(self.flow_animation_button,
-                                     self._resolution_animation_slot[0], 5, Qt.AlignRight | Qt.AlignVCenter)
+                                     self._resolution_animation_slot[0], self._resolution_animation_column,
+                                     Qt.AlignRight | Qt.AlignVCenter)
         resolution_layout.addLayout(resolution_actions)
         self.resolution_checkboxes = {}
         self._resolution_buttons = QButtonGroup(self)
@@ -625,7 +635,7 @@ class BasinDialog(QDialog):
         self.d8_resolution_combo = None
         self.d8_context_label = None
         self.d8_cancel_button = None
-        if not is_rational_query(query):
+        if maximum_flow_query:
             # There is only one resolution selector, in the main dialog.
             # The auxiliary window contains ONLY the D8 generation group.
             self._d8_window = QDialog(self)
@@ -776,6 +786,7 @@ class BasinDialog(QDialog):
         hydrology = self.basin_hydrology_widget
         only_p0 = not self._responsive_rational and index == 3
         hydrology.p0_group.setVisible(self._responsive_rational or index != 1)
+        hydrology.clc2000_widget.setVisible(self._responsive_rational or index != 1)
         hydrology.rainfall_group.setVisible(not only_p0)
         hydrology.layout().setAlignment(hydrology.p0_group, Qt.AlignTop if only_p0 else Qt.Alignment())
         for section in self._analysis_sections:
@@ -966,9 +977,7 @@ class BasinDialog(QDialog):
         available = self._usable_group_width(self.resolution_group, layout)
         spacing = layout.horizontalSpacing()
         action_row = 1
-        if self.d8_open_button is not None:
-            animation.setFont(buttons[-1].font())
-        if self.d8_open_button is None:
+        if self._responsive_rational:
             # Keep the trailing stretch and animation columns out of the
             # space available to the action buttons, even while reflowing.
             available = max(1, available - 2 * max(0, spacing))
@@ -987,7 +996,7 @@ class BasinDialog(QDialog):
                     break
                 points = max(minimum, points - .25)
             if required <= available:
-                columns = 4
+                columns = len(controls)
             elif max(widths[::2]) + max(widths[1::2]) + spacing <= available:
                 columns = 2
             else:
@@ -997,6 +1006,7 @@ class BasinDialog(QDialog):
             required = sum(max(widths[column::columns]) for column in range(columns))
             required += spacing * (columns - 1)
         else:
+            animation.setFont(buttons[-1].font())
             required = sum(max(button.sizeHint().width(), button.minimumSizeHint().width())
                            for button in buttons) + spacing * (len(buttons) - 1)
         same_row = required + animation.sizeHint().width() + 2 * spacing <= available
@@ -1005,9 +1015,11 @@ class BasinDialog(QDialog):
             self._resolution_animation_slot = slot
             layout.removeWidget(animation)
             if same_row:
-                layout.addWidget(animation, slot[0], 5, Qt.AlignRight | Qt.AlignVCenter)
+                layout.addWidget(animation, slot[0], self._resolution_animation_column,
+                                 Qt.AlignRight | Qt.AlignVCenter)
             else:
-                layout.addWidget(animation, slot[0], 0, 1, 6, Qt.AlignRight | Qt.AlignVCenter)
+                layout.addWidget(animation, slot[0], 0, 1, self._resolution_animation_column + 1,
+                                 Qt.AlignRight | Qt.AlignVCenter)
         for button in (*buttons, animation):
             button.setMinimumWidth(0)
             button.setMaximumWidth(16777215)
@@ -3080,6 +3092,7 @@ class BasinDialog(QDialog):
             return
         self._delineation_cleared = True
         self._soil_basin_controller.clear()
+        self._clc2000_controller.clear()
         self._stop_flow_animation()
         self.hypsometry_widget.bind_qgis_map(None, '')
         self.hypsometry_widget.clear_contours()
@@ -4531,6 +4544,7 @@ class BasinDialog(QDialog):
                 if task is not None:
                     task.preserve_generated_files = True
         self._soil_basin_controller.dispose(preserve_generated_files=preserve_generated_files)
+        self._clc2000_controller.dispose()
         self._stop_flow_animation()
         for signal in self._preview_signals:
             try:

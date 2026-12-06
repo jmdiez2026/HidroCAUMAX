@@ -137,9 +137,11 @@ jobs:
 
           La pestaña **Morfología Cuenca** reúne la tabla morfológica, la curva hipsométrica y el perfil longitudinal del curso principal.
 
-          La pestaña **Umbral de Escorrentía (Po)** muestra sus estadísticas y controles del ráster, junto con la tabla y los controles de los grupos hidrológicos HYSOGs.
+          La pestaña **Umbral Escorrentía (Po)** muestra sus estadísticas y controles del ráster, los grupos HYSOGs y la nueva tabla **Usos del suelo CLC2000**. También disponible en IC-5.2, la tabla recalcula las superficies por clase al cambiar la divisoria o el MDT. Se puede cargar el recorte vectorial en QGIS, elegir una rampa por clases, mostrar una franja de contexto de 500 m, exportar el recorte estricto y editar una copia de la capa. El manual incluido documenta este flujo.
 
           La cabecera de SNCZI muestra «Punto de cierre original» y conserva el caudal CAUMAX original. Las cuatro resoluciones y «Ver Malla» comparten una fila compacta.
+
+          El diálogo nativo **Método racional** tiene un pie más compacto. **Limpiar capas** está disponible en la barra de HidroCAUMAX y la generación de capas de resolución mejorada se abre con **Generar capas D8** en la cabecera de **IC-5.2 Análisis Cuenca**.
 
           **Pestaña 5** muestra el análisis SNCZI completo, incluido **Informe**. **IC-5.2 Análisis Cuenca** conserva sus cuatro pestañas completas.
 

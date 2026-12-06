@@ -13,6 +13,7 @@ from qgis.core import QgsProject
 HYPSOMETRIC_CONTOURS_OWNER = 'HidroCAUMAX/hypsometry_contours_owner'
 HYPSOMETRIC_SELECTION_OWNER = 'HidroCAUMAX/hypsometry_selection_owner'
 HYPSOMETRIC_GROUP_OWNER = 'HidroCAUMAX/hypsometry_group_owner'
+CLC_OWNER = 'HidroCAUMAX/clc2000_basin_clip'
 
 OWNER_PROPERTIES = (
     'HidroCAUMAX/course_owner',
@@ -20,6 +21,7 @@ OWNER_PROPERTIES = (
     'HidroCAUMAX/terrain_owner',
     'HidroCAUMAX/drainage_owner',
     'HidroCAUMAX/soil_basin_clip',
+    CLC_OWNER,
     HYPSOMETRIC_CONTOURS_OWNER,
     HYPSOMETRIC_SELECTION_OWNER,
     HYPSOMETRIC_GROUP_OWNER,
@@ -157,6 +159,11 @@ def _owned(item):
                for key in OWNER_PROPERTIES)
 
 
+def clc_has_pending_edits(layer):
+    return (layer.customProperty(CLC_OWNER, '') == 'basin'
+            and layer.isEditable() and layer.isModified())
+
+
 def clear_delineation_layers(project=None, *, preserve_published_drainage=False):
     """Remove all tool-owned result layers and only empty owned groups.
 
@@ -167,7 +174,7 @@ def clear_delineation_layers(project=None, *, preserve_published_drainage=False)
     project = QgsProject.instance() if project is None else project
     from .drainage_layers import PIN_PROPERTY
     layer_ids = [layer.id() for layer in project.mapLayers().values()
-                 if _owned(layer) and not
+                 if _owned(layer) and not clc_has_pending_edits(layer) and not
                  (preserve_published_drainage and
                   layer.customProperty(PIN_PROPERTY, False))]
     if layer_ids:

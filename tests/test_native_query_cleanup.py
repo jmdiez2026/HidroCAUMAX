@@ -2,7 +2,7 @@
 from dataclasses import replace
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import ANY, Mock, patch
 
 from osgeo import gdal
 from qgis.PyQt import sip
@@ -12,7 +12,7 @@ from qgis.core import QgsGeometry, QgsProject, QgsVectorLayer, QgsWkbTypes
 from qgis.gui import QgsRubberBand
 
 import test_drainage_dialog as fixture
-from caumax_consulta.basin_dialog import AnalysisTask
+from caumax_consulta.basin_dialog import AnalysisTask, BasinDialog
 from caumax_consulta.native_plugin import NativeCaumaxPlugin
 from caumax_consulta.session_store import load_session, save_session
 from caumax_consulta.terrain import analyze_basin
@@ -145,7 +145,7 @@ class NativeQueryCleanupTests(unittest.TestCase):
         child.dispose=Mock()
         with patch('caumax_consulta.native_plugin.BasinDialog',return_value=child) as factory:
             self.plugin._open_basin(native,query)
-        factory.assert_called_once_with(query,self.helper.iface,native)
+        factory.assert_called_once_with(query, self.helper.iface, native, rational_d8_handler=ANY)
         self.assertIs(native.basinCalc,calculator)
         self.assertIs(native.rubberBand,rubber)
         self.assertFalse(sip.isdeleted(rubber))
@@ -153,6 +153,34 @@ class NativeQueryCleanupTests(unittest.TestCase):
         self.assertIs(self.plugin._dialogs[native],child)
         sip.delete(child)
         self.assertNotIn(native,self.plugin._dialogs)
+
+    def test_rational_d8_action_reflows_in_the_analysis_header(self):
+        launch = Mock()
+        query = replace(self.helper.query, source_kind='rational')
+        with patch.object(BasinDialog, '_start'), patch.object(BasinDialog, '_setup_resolutions'):
+            dialog = BasinDialog(query, self.helper.iface, self.native, rational_d8_handler=launch)
+        self.helper.dialogs.append(dialog)
+        dialog.setAttribute(Qt.WA_DontShowOnScreen, True)
+        self.assertFalse(dialog.d8_open_button.isEnabled())
+        dialog.analysis = self.helper.analysis
+        dialog._refresh_drainage_controls()
+        dialog.show()
+        for width in (700, 420):
+            with self.subTest(width=width):
+                dialog.resize(width, 630)
+                self.helper.app.processEvents()
+                dialog._fit_resolution_actions()
+                self.helper.app.processEvents()
+                layout = dialog._resolution_actions_layout
+                controls = (dialog.cell_grid_check, dialog.new_selection_button, dialog.outlet_adjust_button,
+                            dialog.clear_delineation_button, dialog.d8_open_button)
+                positions = [layout.getItemPosition(layout.indexOf(control))[:2] for control in controls]
+                self.assertEqual(positions, sorted(set(positions)))
+                self.assertTrue(all(control.isVisible() for control in controls))
+        self.assertEqual(dialog.d8_open_button.text(), 'Generar capas D8')
+        self.assertIsNone(dialog._d8_window)
+        dialog.d8_open_button.click()
+        launch.assert_called_once_with()
 
 
 if __name__=='__main__':

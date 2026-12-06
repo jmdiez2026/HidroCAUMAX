@@ -9,7 +9,9 @@ from osgeo import gdal
 from qgis.PyQt.QtWidgets import QApplication
 from qgis.core import QgsApplication, QgsProject
 
-from .delineation_cleanup import _owned, _refresh_canvases, clear_delineations, refresh_canvas, remove_overlay
+from .delineation_cleanup import (
+    _owned, _refresh_canvases, clear_delineations, clc_has_pending_edits, refresh_canvas, remove_overlay,
+)
 
 REGISTRY = 'HidroCAUMAX/generated_files_v1'
 SHAPE_SUFFIXES = ('.shp', '.shx', '.dbf', '.prj', '.cpg', '.qix', '.sbn', '.sbx', '.qpj', '.qml', '.shp.xml')
@@ -227,6 +229,8 @@ def _loaded_results(project):
     official = project.layerTreeRoot().findGroup('CAUMAX_CAPAS')
     official_ids = {node.layerId() for node in official.findLayers()} if official is not None else set()
     for layer in project.mapLayers().values():
+        if clc_has_pending_edits(layer):
+            continue
         if (_owned(layer) or layer.customProperty(EXPORT_OWNER_PROPERTY, '') == 'HidroCAUMAX'
                 or layer.customProperty('HidroCAUMAX/hydrology_edited', False)
                 or layer.customProperty('HidroCAUMAX/hydrology_clipped') in ('po', 'pd')):

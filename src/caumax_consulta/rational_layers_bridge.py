@@ -10,7 +10,7 @@ from pathlib import Path
 import sys
 import weakref
 
-from qgis.PyQt.QtCore import QObject, QTimer, Qt, QSize
+from qgis.PyQt.QtCore import QObject, QTimer, Qt
 from qgis.PyQt.QtGui import QIcon, QPixmap
 from qgis.PyQt.QtWidgets import (
     QApplication, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QMessageBox,
@@ -19,7 +19,7 @@ from qgis.PyQt.QtWidgets import (
 from qgis.core import (QgsCoordinateReferenceSystem, QgsCoordinateTransform,
                        QgsPointXY, QgsProject, QgsCsException)
 
-from .rational_export import (BUTTON_STYLE, BUTTON_NAME as SAVE_BUTTON_NAME,
+from .rational_export import (BUTTON_NAME as SAVE_BUTTON_NAME,
     ACTION_FRAME_NAME, ACTION_BUTTON_STYLE, EXPORT_OWNER_PROPERTY, SAVE_CLOSURE_NAME,
     compact_gea_button, _place_export_button)
 from .caumax_bridge import LOGO_PATH
@@ -30,7 +30,6 @@ BUTTON_NAME = 'btnGenerarCapasResolucionMejoradaHidroCAUMAX'
 PANEL_NAME = 'HidroCAUMAXRationalLayersContainer'
 BASIN_BUTTON_NAME = 'btnCuencaHidrograficaRacionalHidroCAUMAX'
 FREQUENCY_BUTTON_NAME = 'btnCalcularFrecuenciaHidroCAUMAX'
-CLEAN_BUTTON_NAME = 'btnLimpiarCapasHidroCAUMAX'
 SAVE_COMPLETE_NAME = 'btnGuardarCuencaCompletaHidroCAUMAX'
 FREQUENCY_BUTTON_STYLE = '''QPushButton { background-color: #174A79; color: #FFFFFF;
 border: 1px solid #12395F; border-radius: 3px; padding: 2px 6px; }
@@ -99,7 +98,6 @@ def _layer_paths(dialog):
 class _Binding:
     dialog: object
     container: object
-    button: object
     scroll: object
     error: object
     input_crs: object
@@ -117,7 +115,6 @@ class _Binding:
     fitting: bool = False
     basin_button: object = None
     frequency_button: object = None
-    clean_button: object = None
     closure_button: object = None
     complete_button: object = None
     native_height: object = None
@@ -483,6 +480,7 @@ class RationalLayersBridge(QObject):
                         or _native_module(dialog) is None or id(dialog) in self._bindings
                         or not isinstance(dialog.layout(), QVBoxLayout)
                         or not all(hasattr(dialog, name) for name in ('horizontalLayout_2', 'txtX', 'txtY'))
+                        or dialog.findChild(QWidget, PANEL_NAME) is not None
                         or dialog.findChild(QPushButton, BUTTON_NAME) is not None):
                     continue
                 self._attach(dialog)
@@ -557,34 +555,17 @@ class RationalLayersBridge(QObject):
         basin_button.setStyleSheet(ACTION_BUTTON_STYLE)
         basin_button.setEnabled(False)
         analysis_row.addWidget(basin_button, 0, Qt.AlignLeft)
-        button = QPushButton('Mejorar resolución MDT', frame)
-        button.setObjectName(BUTTON_NAME)
-        button.setIcon(QIcon(str(
-            Path(__file__).parent / 'assets' / 'mejorar_resolucion_mdt_modelo1.svg')))
-        compact_gea_button(button)
-        button.setStyleSheet(ACTION_BUTTON_STYLE)
-        button.setToolTip('Abrir en una ventana independiente las opciones de generación para el punto actual.')
-        analysis_row.addWidget(button, 0, Qt.AlignLeft)
         analysis_row.addStretch()
         save_row.addStretch()
-        from .clean_layers_ui import clean_button
-        clean = clean_button(frame)
-        clean.setObjectName(CLEAN_BUTTON_NAME)
-        # The red cleanup action is equally compact; its warning colour and
-        # cleanup behaviour are unchanged.
-        clean.setStyleSheet(clean.styleSheet().replace(
-            'padding: 2px 4px', 'padding: 2px 6px'))
-        compact_gea_button(clean)
-        save_row.addWidget(clean, 0, Qt.AlignRight)
         logo = QLabel(frame)
         logo.setObjectName('HidroCAUMAXSharedGEALogo')
         logo.setToolTip('GEA · Universidad de Valladolid')
         logo.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         pixmap = QPixmap(str(LOGO_PATH))
         if not pixmap.isNull():
-            height = (max(control.minimumHeight() for control in (closure_button, complete_button, clean))
+            height = (max(control.minimumHeight() for control in (closure_button, complete_button))
                       + rows.verticalSpacing()
-                      + max(control.minimumHeight() for control in (frequency_button, basin_button, button)))
+                      + max(control.minimumHeight() for control in (frequency_button, basin_button)))
             pixel_ratio = frame.devicePixelRatioF()
             logo_pixmap = pixmap.scaledToHeight(round(height * pixel_ratio), Qt.SmoothTransformation)
             logo_pixmap.setDevicePixelRatio(pixel_ratio)
@@ -599,7 +580,7 @@ class RationalLayersBridge(QObject):
         # Do not enlarge or rearrange the native CAUMAX window: the full D8
         # section belongs to its own independently resizable dialog.
         dialog.layout().addWidget(container)
-        binding = _Binding(dialog, container, button, None, error, self._native_crs())
+        binding = _Binding(dialog, container, None, error, self._native_crs())
         from .native_decimal import RationalDecimalPresentation
         binding.decimal_presentation = RationalDecimalPresentation(dialog)
         binding.basin_button, binding.action_row = basin_button, save_row
@@ -607,7 +588,6 @@ class RationalLayersBridge(QObject):
         binding.frequency_button = frequency_button
         binding.closure_button = closure_button
         binding.complete_button = complete_button
-        binding.clean_button = clean
         self._group_save_button(binding)
         binding.native_height = native_height
         binding.native_width = native_width
@@ -615,13 +595,11 @@ class RationalLayersBridge(QObject):
         self._bindings[key] = binding
         self._connect(binding, frequency_button.clicked,
                       lambda checked=False: self._request_frequency(binding))
-        self._connect(binding, button.clicked, lambda checked=False: self._open_layers_dialog(binding))
         self._connect(binding, closure_button.clicked,
                       lambda checked=False: self._save_closure(binding))
         self._connect(binding, complete_button.clicked,
                       lambda checked=False: self._save_complete(binding))
         self._connect(binding, basin_button.clicked, lambda checked=False: self._request_basin(binding))
-        self._connect(binding, clean.clicked, lambda checked=False: self._request_cleanup(binding))
         for field_widget in (dialog.txtX, dialog.txtY):
             self._connect(binding, field_widget.textChanged, lambda *unused: self._coordinates_changed(binding))
         for name in _FLOW_INPUTS:
@@ -699,13 +677,6 @@ class RationalLayersBridge(QObject):
                 self.on_frequency_requested(binding.dialog)
             finally:
                 binding.requesting_frequency = False
-
-    def _request_cleanup(self, binding):
-        from .clean_layers_ui import confirm_cleanup
-        message = confirm_cleanup(binding.dialog, iface=self.iface)
-        if message:
-            binding.error.setText(message)
-            binding.error.show()
 
     def _fit_native_height(self, binding):
         if not self._running or self._bindings.get(id(binding.dialog)) is not binding:
@@ -856,9 +827,10 @@ class RationalLayersBridge(QObject):
             except RuntimeError:
                 pass
 
-    def _open_layers_dialog(self, binding):
+    def open_layers_dialog(self, native_dialog):
         """Open the complete D8 tools in a separate, non-modal QGIS window."""
-        if not self._running or self._bindings.get(id(binding.dialog)) is not binding:
+        binding = self._bindings.get(id(native_dialog))
+        if not self._running or binding is None:
             return
         from .improved_layers import remove_improved_folder_group
         remove_improved_folder_group()
