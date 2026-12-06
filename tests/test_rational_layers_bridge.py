@@ -22,7 +22,7 @@ from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsGeometry
 from qgis.gui import QgsMapCanvas, QgsMapToolEmitPoint, QgsRubberBand
 
 from caumax_consulta.caumax_bridge import LOGO_PATH
-from caumax_consulta.rational_layers_bridge import BASIN_BUTTON_NAME, BUTTON_NAME, FREQUENCY_BUTTON_NAME, PANEL_NAME, RationalLayersBridge
+from caumax_consulta.rational_layers_bridge import BASIN_BUTTON_NAME, BUTTON_NAME, PANEL_NAME, RationalLayersBridge
 
 
 class _PointTool(QObject):
@@ -371,9 +371,9 @@ class RationalLayersBridgeTests(unittest.TestCase):
     def test_native_footer_excludes_cleanup_and_generation(self):
         binding = self.attach()
         self.assertEqual({button.text() for button in binding.container.findChildren(QPushButton)},
-                         {'Guardar Cierre', 'Guardar IC-5.2', 'Calcular Q vs. T', 'IC-5.2 Análisis Cuenca'})
+                         {'Guardar Cierre', 'Guardar IC-5.2', 'IC-5.2 Análisis Cuenca'})
 
-    def test_separate_gea_calculate_leaves_native_button_unchanged_and_cleans_up(self):
+    def test_analysis_toolbar_leaves_native_calculate_button_unchanged(self):
         button = self.dialog.btnCalculate
         original_size = QSize(19, 13)
         button.setIconSize(original_size)
@@ -381,35 +381,23 @@ class RationalLayersBridgeTests(unittest.TestCase):
         clicked = Mock()
         button.clicked.connect(clicked)
         self.assertTrue(button.icon().isNull())
-        requested = Mock()
-        self.bridge.on_frequency_requested = requested
         binding = self.attach()
         self.app.processEvents()
         self.assertIs(self.dialog.btnCalculate, button)
         self.assertTrue(button.icon().isNull())
         self.assertEqual(button.iconSize(), original_size)
-        self.assertFalse(binding.frequency_button.icon().isNull())
-        self.assertEqual(binding.frequency_button.text(), 'Calcular Q vs. T')
-        self.assertIn('background-color: #174A79', binding.frequency_button.styleSheet())
-        self.assertIn('color: #FFFFFF', binding.frequency_button.styleSheet())
-        self.assertIn('background-color: #D9F0FF', binding.basin_button.styleSheet())
-        self.assertEqual(binding.action_row_bottom.indexOf(binding.frequency_button), 0)
-        self.assertEqual(binding.action_row_bottom.indexOf(binding.basin_button), 1)
+        self.assertFalse(binding.basin_button.icon().isNull())
+        self.assertIn('background-color: #174A79', binding.basin_button.styleSheet())
+        self.assertIn('color: #FFFFFF', binding.basin_button.styleSheet())
+        self.assertEqual(binding.action_row_bottom.indexOf(binding.basin_button), 0)
         self.assertEqual(binding.action_row.spacing(), 6)
         self.assertEqual(binding.action_row_bottom.spacing(), 6)
         self.assertEqual((button.text(), button.styleSheet()), (text, style))
         button.setEnabled(True)
         button.click()
         clicked.assert_called_once()
-        self.bridge.scan()
-        binding.frequency_button.click()
-        requested.assert_called_once_with(self.dialog)
-        clicked.assert_called_once()
-        button.setEnabled(False)
-        self.bridge.scan()
-        self.assertFalse(binding.frequency_button.isEnabled())
+        self.assertIsNone(self.dialog.findChild(QPushButton, 'btnCalcularFrecuenciaHidroCAUMAX'))
         self.bridge.stop()
-        self.assertIsNone(self.dialog.findChild(QPushButton, FREQUENCY_BUTTON_NAME))
         self.assertTrue(button.icon().isNull())
         self.assertEqual(button.iconSize(), original_size)
         # Preserve a pre-existing icon too, rather than always clearing it.
@@ -422,7 +410,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.assertEqual(button.icon().cacheKey(), original_icon.cacheKey())
         self.assertEqual(button.iconSize(), original_size)
 
-    def test_four_blue_buttons_share_one_gea_logo_and_restore_export_on_detach(self):
+    def test_four_buttons_share_one_gea_logo_and_restore_export_on_detach(self):
         from caumax_consulta.rational_export import RationalExportBridge, BUTTON_NAME as SAVE_NAME
         self.dialog.rubberBand = None
         exporter = RationalExportBridge(self.iface)
@@ -436,7 +424,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
             self.assertTrue(button.isVisible())
             self.assertEqual(self.dialog.horizontalLayout_2.indexOf(button), -1)
             self.assertEqual(binding.action_row.indexOf(button), 1)
-            self.assertEqual(binding.action_row_bottom.indexOf(binding.basin_button), 1)
+            self.assertEqual(binding.action_row_bottom.indexOf(binding.basin_button), 0)
             self.assertEqual(len(self.dialog.findChildren(QPushButton, SAVE_NAME)), 1)
             self.assertEqual(binding.container.findChildren(QPushButton, SAVE_NAME), [button])
             logos = binding.container.findChildren(QLabel, 'HidroCAUMAXSharedGEALogo')
@@ -447,7 +435,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
             original = QPixmap(str(LOGO_PATH))
             self.assertEqual(logo_pixmap.size(), original.scaledToHeight(logo_pixmap.height()).size())
             top_buttons = (binding.closure_button, button, binding.complete_button)
-            bottom_buttons = (binding.frequency_button, binding.basin_button)
+            bottom_buttons = (binding.basin_button,)
             strip = logo.parentWidget().layout()
             self.assertEqual(strip.getItemPosition(strip.indexOf(logo)), (0, 0, 2, 1))
             self.assertLess(logo.geometry().right(), top_buttons[0].x())
@@ -464,7 +452,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
                     self.assertLess(previous.geometry().right(), following.x())
             for b in (*top_buttons, *bottom_buttons):
                 self.assertFalse(b.icon().isNull())
-                background = '#174A79' if b is binding.frequency_button else '#D9F0FF'
+                background = '#174A79' if b is binding.basin_button else '#D9F0FF'
                 self.assertIn('background-color: ' + background, b.styleSheet())
                 self.assertIn('padding: 2px 6px', b.styleSheet())
                 # No elided text and both rows use a uniform compact height.
@@ -500,7 +488,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
             exporter.start()
             binding = self.attach()
             self.app.processEvents()
-            buttons = (binding.frequency_button, binding.basin_button,
+            buttons = (binding.basin_button,
                        binding.closure_button,
                        self.dialog.findChild(QPushButton, 'btnExportarCuencaAuxiliar'),
                        binding.complete_button)
@@ -791,8 +779,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.assertTrue(binding.basin_button.isEnabled())
         self.assertEqual(binding.basin_button.text(),'IC-5.2 Análisis Cuenca')
         self.assertFalse(binding.basin_button.icon().isNull())
-        self.assertEqual(binding.action_row_bottom.indexOf(binding.frequency_button), 0)
-        self.assertEqual(binding.action_row_bottom.indexOf(binding.basin_button), 1)
+        self.assertEqual(binding.action_row_bottom.indexOf(binding.basin_button), 0)
         self.assertEqual(binding.action_row.indexOf(binding.closure_button), 0)
         self.assertEqual(binding.action_row.indexOf(binding.complete_button), 1)
         self.assertEqual(binding.closure_button.text(), 'Guardar Cierre')
@@ -861,35 +848,6 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.assertEqual(suggested, Path(self.temp.name) / 'Capas_Generadas' /
                          'IC-5.2 Método Racional Punto de Cierre.shp')
         self.assertEqual(chooser.call_args.args[3], 'Shapefile (*.shp)')
-
-    def test_frequency_button_preserves_existing_basin_for_the_same_point(self):
-        cleared = Mock()
-        self.bridge.on_query_started = cleared
-        binding = self.attach()
-        self.complete_parameters(binding)
-        binding.query_opened = True
-        detail = QDialog(self.dialog)
-        detail.analysis = SimpleNamespace(cell_width=25., cell_height=25.)
-        self.bridge.register_basin_display(self.dialog, detail)
-        self.bridge.set_active_basin_resolution(self.dialog, '25')
-        detail.show()
-
-        def calculate(owner):
-            owner.txtP0.setText('13')
-            self.bridge.calculation_started(owner, 'flow')
-            self.bridge.calculation_finished(owner, 'flow',
-                dict(completed=True, flow_writes=['27'], period_writes=['100']))
-
-        self.bridge.on_frequency_requested = calculate
-        self.bridge._sync_basin(binding)
-        binding.frequency_button.click()
-        self.assertTrue(binding.query_opened)
-        self.assertTrue(detail.isVisible())
-        self.assertEqual(binding.flow_result, dict(flow=27., period=100.))
-        cleared.assert_not_called()
-        self.dialog.txtX.setText('342400')
-        cleared.assert_called_once_with(self.dialog)
-        detail.close()
 
     def test_frequency_anchors_are_captured_from_the_successful_native_calculation(self):
         binding = self.attach()

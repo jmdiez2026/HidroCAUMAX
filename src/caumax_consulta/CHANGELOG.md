@@ -1,3 +1,11 @@
+# HidroCAUMAX 1.0.79 (06/12/2026)
+
+- Los análisis **SNCZI** e **IC-5.2** tienen cinco pestañas y una cabecera fija con la resolución del MDT y el suavizado de la divisoria.
+- **Caudales Máximos** presenta los cuantiles SNCZI y sus perfiles a lo largo del curso principal. En **IC-5.2**, integra la tabla y la gráfica Qp-T vinculadas para el cierre, con una gráfica más baja y la casilla de extrapolación junto al caudal punta.
+- **Umbral Escorrentía (Po)** incluye usos del suelo **CLC2000** e hidrogeología **IGME**. **Clima** reúne los 17 parámetros agroclimáticos y sus herramientas de recorte, exportación y edición.
+- Los botones de acceso a los dos análisis tienen fondo azul oscuro. En el Método Racional, **Calcular** proporciona los resultados para la pestaña **Caudales Máximos (Qp-T)**.
+- El manual PDF recoge el nuevo recorrido y conserva el índice interactivo.
+
 # HidroCAUMAX 1.0.78 (05/12/2026)
 
 - Las acciones de **CAUMAX** e **HidroCAUMAX** configuran **EPSG:25830** en el proyecto y en el lienzo principal. Se conserva la zona visible y se respeta el CRS de cada capa.

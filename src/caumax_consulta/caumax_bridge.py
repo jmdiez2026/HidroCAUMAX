@@ -28,12 +28,15 @@ from .native_dialog_resize import SNZI_FOOTER_HEIGHT
 BUTTON_NAME = 'btnCuencaHidrograficaAuxiliar'
 _FOOTER_HEIGHT_SCALE = 1.10
 LOGO_PATH = Path(__file__).resolve().parent / 'assets' / 'gea_uva.png'
-BUTTON_STYLE = '''
-QPushButton { background-color: #D9F0FF; border: 1px solid #7EB4D0;
- color: #173D52; border-radius: 3px; padding: 0px 9px; }
-QPushButton:hover { background-color: #C7E8FF; }
-QPushButton:disabled { color: #7A8790; background-color: #EAF3F8; }
+ANALYSIS_BUTTON_COLORS = '''
+QPushButton { background-color: #174A79; color: #FFFFFF; }
+QPushButton:hover { background-color: #205989; }
+QPushButton:pressed { background-color: #11395F; }
+QPushButton:disabled { background-color: #405D79; color: #DFE8F0; }
 '''
+BUTTON_STYLE = '''
+QPushButton { border: 1px solid #12395F; border-radius: 3px; padding: 0px 9px; }
+''' + ANALYSIS_BUTTON_COLORS
 
 
 def _gea_state_icon(logo):

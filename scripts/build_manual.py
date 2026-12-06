@@ -21,7 +21,7 @@ import pypdfium2
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'src' / 'caumax_consulta' / 'docs' / 'manual'
 RAMP_SOURCE = ROOT / 'src' / 'caumax_consulta' / 'po_style.py'
-REVISION = '1.0.78'
+REVISION = '1.0.79'
 REVIEW_DATE = '06/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -107,12 +107,12 @@ CHAPTERS = [
  ]),
  ('Método Racional IC-5.2: funcionamiento', [
    ('Preparar las entradas', 'Selecciona el punto de cierre, coordenadas en el sistema nativo del método y el periodo de retorno. En <b>Configurar capas de cálculo</b> puedes elegir MDT, direcciones de flujo, P₀, precipitación, factor de torrencialidad y cuenca mínima; la pareja MDT/D8 debe ser compatible en CRS, tamaño de celda y origen de malla.'),
-   ('Dos cálculos', 'El <b>Calcular</b> original de CAUMAX obtiene el resultado individual. <b>Calcular Q vs. T</b>, incorporado por HidroCAUMAX, utiliza las variables del método y abre la tabla y gráfica de frecuencia. No deben confundirse los resultados provisionales con un cálculo final validado.'),
+   ('Calcular el caudal', 'Tras calcular las variables intermedias, pulsa <b>Calcular</b> para obtener el resultado del Método Racional. Abre <b>IC-5.2 Análisis Cuenca</b> para consultar la tabla y la gráfica de frecuencia del cierre.'),
    ('Barra GEA', None),
-   ('Presentación', 'El logotipo GEA ocupa las dos filas. <b>Guardar Cierre</b> y el botón azul <b>Calcular Q vs. T</b> quedan alineados. Si abres la curva Q-T para el mismo punto, el delineado mejorado sigue visible en QGIS.'),
+   ('Presentación', 'El logotipo GEA ocupa las dos filas. El botón azul oscuro <b>IC-5.2 Análisis Cuenca</b> se sitúa debajo de <b>Guardar Cierre</b>.'),
  ], [
    ('Fila superior','Guardar Cierre | Guardar Divisoria | Guardar IC-5.2'),
-   ('Fila inferior','Calcular Q vs. T | IC-5.2 Análisis Cuenca'),
+   ('Fila inferior','IC-5.2 Análisis Cuenca'),
  ]),
  ('Tabla Q-T e interpolación', [
    ('Tabla de caudales', 'La tabla Q(T) reúne los periodos 2, 5, 10, 25, 100 y 500 años y el introducido por el usuario, evitando periodos duplicados. Los caudales se presentan en m³/s, con coma decimal y redondeo de visualización que no afecta al cálculo interno.'),
@@ -120,7 +120,7 @@ CHAPTERS = [
    ('Consultas bidireccionales', 'En <b>Periodo → caudal</b>, el campo <b>Periodo de retorno (T)</b> utiliza años enteros, sin decimales: por ejemplo, <b>97</b>. Sus flechas avanzan de uno en uno. <b>Caudal → periodo</b> admite caudales con dos decimales y puede devolver un periodo fraccionario. La interpolación se realiza respecto a log(T) entre resultados disponibles; el formato de pantalla no altera la precisión interna.'),
    ('Extrapolación', '<b>Permitir extrapolación</b> se encuentra desmarcado por defecto. Si se activa, permite prolongar Q respecto de T mediante la tendencia extrema según el algoritmo implementado; el tramo extrapolado se dibuja discontinuo. La consulta inversa Q → T se mantiene dentro del rango admisible.'),
    ('Interpretación', 'La tabla y el gráfico tienen carácter auxiliar a la evaluación hidrológica. Compara los resultados con los datos básicos, las hipótesis del método y el periodo de retorno exigible en la aplicación.'),
-   ('Caudales en el análisis IC-5.2', 'Calcula el caudal en Método Racional y abre <b>Caudales Máximos (Qp-T)</b>. La pestaña incorpora la tabla y la gráfica vinculadas de <b>Calcular Q vs. T</b>, con sus opciones de vista y las consultas <b>Periodo → caudal</b> y <b>Caudal → periodo</b>. Los valores proceden del cálculo para el cierre original.'),
+   ('Caudales en el análisis IC-5.2', 'Calcula el caudal en Método Racional y abre <b>Caudales Máximos (Qp-T)</b>. La pestaña contiene la tabla y la gráfica vinculadas para el cierre original. En <b>Periodo → caudal</b>, la casilla <b>Permitir extrapolación</b> aparece a la derecha del caudal punta.'),
  ]),
  ('Resolución MDT y hojas nativas de 2 m', [
    ('Elegir la resolución', 'En <b>Resolución MDT</b> de <b>IC-5.2 Análisis Cuenca</b> o <b>SNZI-Análisis Cuenca</b>, puedes elegir el MDT original o una resolución de <b>25mx25m</b>, <b>5mx5m</b> o <b>2mx2m</b> tras calcular la cuenca inicial. El MDT original de SNCZI es de <b>500mx500m</b>. En IC-5.2 se toma el MDT configurado en el cálculo nativo. Cambiar la malla recalcula la cuenca y sus parámetros. El caudal consultado y su periodo de retorno permanecen asociados a la consulta original.'),

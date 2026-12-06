@@ -23,20 +23,17 @@ from .rational_export import (BUTTON_NAME as SAVE_BUTTON_NAME,
     ACTION_FRAME_NAME, ACTION_BUTTON_STYLE, EXPORT_OWNER_PROPERTY, SAVE_CLOSURE_NAME,
     compact_gea_button, _place_export_button)
 from .rational_frequency import PERIODS, capture_frequency
-from .caumax_bridge import LOGO_PATH
+from .caumax_bridge import ANALYSIS_BUTTON_COLORS, LOGO_PATH
 
 
 RATIONAL_CRS = 'EPSG:25830'  # CAUMAX's native outletPoint() is UTM 30N, never canvas CRS.
 BUTTON_NAME = 'btnGenerarCapasResolucionMejoradaHidroCAUMAX'
 PANEL_NAME = 'HidroCAUMAXRationalLayersContainer'
 BASIN_BUTTON_NAME = 'btnCuencaHidrograficaRacionalHidroCAUMAX'
-FREQUENCY_BUTTON_NAME = 'btnCalcularFrecuenciaHidroCAUMAX'
 SAVE_COMPLETE_NAME = 'btnGuardarCuencaCompletaHidroCAUMAX'
-FREQUENCY_BUTTON_STYLE = '''QPushButton { background-color: #174A79; color: #FFFFFF;
-border: 1px solid #12395F; border-radius: 3px; padding: 2px 6px; }
-QPushButton:hover { background-color: #205989; }
-QPushButton:pressed { background-color: #11395F; }
-QPushButton:disabled { background-color: #405D79; color: #DFE8F0; }'''
+BASIN_BUTTON_STYLE = '''
+QPushButton { border: 1px solid #12395F; border-radius: 3px; padding: 2px 6px; }
+''' + ANALYSIS_BUTTON_COLORS
 _FLOW_INPUTS = ('txtArea', 'txtConcentrationTime', 'txtI1Id', 'txtRainfall',
                 'txtIntensityFactor', 'txtP0', 'txtP0Corrector', 'txtUniformity',
                 'txtCorrectedRainfall', 'txtP0CorrectorReturnPeriod', 'txtRainfallCorrection')
@@ -115,7 +112,6 @@ class _Binding:
     auto_geometry: object = None
     fitting: bool = False
     basin_button: object = None
-    frequency_button: object = None
     closure_button: object = None
     complete_button: object = None
     native_height: object = None
@@ -138,7 +134,6 @@ class _Binding:
     flow_start: object = None
     flow_result: object = None
     flow_signature: object = None
-    requesting_frequency: bool = False
     query_opened: bool = False
     basin_message: str = 'Primero calcula las variables intermedias en Método racional.'
 
@@ -146,13 +141,11 @@ class _Binding:
 class RationalLayersBridge(QObject):
     """Own the native buttons and an independent, modeless D8-generation window."""
     def __init__(self, iface, on_basin_requested=None, on_query_started=None,
-                 on_basin_refined=None, on_frequency_requested=None,
-                 on_complete_basin_requested=None):
+                 on_basin_refined=None, on_complete_basin_requested=None):
         super().__init__(iface.mainWindow())
         self.iface = iface
         self.on_basin_requested = on_basin_requested
         self.on_query_started = on_query_started
-        self.on_frequency_requested = on_frequency_requested
         self.on_basin_refined = on_basin_refined
         self.on_complete_basin_requested = on_complete_basin_requested
         self._running = False
@@ -322,17 +315,16 @@ class RationalLayersBridge(QObject):
             if self.on_query_started is not None:
                 self.on_query_started(binding.dialog)
 
-    def _invalidate_flow(self, binding, *, basin_changed=False):
+    def _invalidate_flow(self, binding):
         binding.flow_result = binding.flow_signature = None
-        if basin_changed or not binding.requesting_frequency:
-            self._notify_query_changed(binding)
+        self._notify_query_changed(binding)
 
     def _invalidate_basin(self, binding, message):
         binding.basin_ready = binding.parameters_validated = False
         binding.basin_stamp = binding.source_signature = None
         binding.generation += 1
         binding.basin_message = message
-        self._invalidate_flow(binding, basin_changed=True)
+        self._invalidate_flow(binding)
         if binding.basin_button is not None:
             binding.basin_button.setEnabled(False)
             binding.basin_button.setToolTip(message)
@@ -354,9 +346,6 @@ class RationalLayersBridge(QObject):
                                  'El caudal queda pendiente hasta completar su cálculo.')
 
     def _sync_basin(self, binding):
-        calculate = getattr(binding.dialog, 'btnCalculate', None)
-        binding.frequency_button.setEnabled(self.on_frequency_requested is not None
-            and calculate is not None and calculate.isEnabled() and not binding.calculating)
         if binding.calculating:
             binding.basin_button.setEnabled(False)
             return
@@ -394,7 +383,6 @@ class RationalLayersBridge(QObject):
             return
         binding.calculating.add(stage)
         binding.basin_button.setEnabled(False)
-        binding.frequency_button.setEnabled(False)
 
     def calculation_finished(self, dialog, stage, event):
         binding = self._bindings.get(id(dialog))
@@ -527,19 +515,6 @@ class RationalLayersBridge(QObject):
         analysis_row.setContentsMargins(0, 0, 0, 0)
         analysis_row.setSpacing(6)
         rows.addLayout(analysis_row, 1, 1)
-        frequency_button = QPushButton('Calcular Q vs. T', frame)
-        frequency_button.setObjectName(FREQUENCY_BUTTON_NAME)
-        # Model 2 expressly selected by the user: Q/T line chart with
-        # five outlined markers, to the LEFT of the original action label.
-        frequency_button.setIcon(QIcon(str(
-            Path(__file__).parent / 'assets' / 'calcular_q_vs_t_modelo2.svg')))
-        compact_gea_button(frequency_button)
-        frequency_button.setLayoutDirection(Qt.LeftToRight)
-        frequency_button.setStyleSheet(FREQUENCY_BUTTON_STYLE)
-        frequency_button.setToolTip('Calcular y mostrar la tabla y el gráfico de caudales '
-                                   'para varios periodos de retorno.')
-        frequency_button.setEnabled(False)
-        analysis_row.addWidget(frequency_button, 0, Qt.AlignLeft)
         closure_button = QPushButton('Guardar Cierre', frame)
         closure_button.setObjectName(SAVE_CLOSURE_NAME)
         closure_button.setStyleSheet(ACTION_BUTTON_STYLE)
@@ -564,7 +539,7 @@ class RationalLayersBridge(QObject):
             Path(__file__).parent / 'assets' / 'ic52_analisis_cuenca_modelo3.svg')))
         compact_gea_button(basin_button)
         basin_button.setLayoutDirection(Qt.LeftToRight)
-        basin_button.setStyleSheet(ACTION_BUTTON_STYLE)
+        basin_button.setStyleSheet(BASIN_BUTTON_STYLE)
         basin_button.setEnabled(False)
         analysis_row.addWidget(basin_button, 0, Qt.AlignLeft)
         analysis_row.addStretch()
@@ -577,7 +552,7 @@ class RationalLayersBridge(QObject):
         if not pixmap.isNull():
             height = (max(control.minimumHeight() for control in (closure_button, complete_button))
                       + rows.verticalSpacing()
-                      + max(control.minimumHeight() for control in (frequency_button, basin_button)))
+                      + basin_button.minimumHeight())
             pixel_ratio = frame.devicePixelRatioF()
             logo_pixmap = pixmap.scaledToHeight(round(height * pixel_ratio), Qt.SmoothTransformation)
             logo_pixmap.setDevicePixelRatio(pixel_ratio)
@@ -597,7 +572,6 @@ class RationalLayersBridge(QObject):
         binding.decimal_presentation = RationalDecimalPresentation(dialog)
         binding.basin_button, binding.action_row = basin_button, save_row
         binding.action_row_bottom = analysis_row
-        binding.frequency_button = frequency_button
         binding.closure_button = closure_button
         binding.complete_button = complete_button
         self._group_save_button(binding)
@@ -605,8 +579,6 @@ class RationalLayersBridge(QObject):
         binding.native_width = native_width
         key = id(dialog)
         self._bindings[key] = binding
-        self._connect(binding, frequency_button.clicked,
-                      lambda checked=False: self._request_frequency(binding))
         self._connect(binding, closure_button.clicked,
                       lambda checked=False: self._save_closure(binding))
         self._connect(binding, complete_button.clicked,
@@ -677,18 +649,6 @@ class RationalLayersBridge(QObject):
             self.on_complete_basin_requested(binding.dialog)
         except (ValueError, RuntimeError, OSError) as error:
             QMessageBox.warning(binding.dialog, 'Guardar CUENCA', str(error))
-
-    def _request_frequency(self, binding):
-        if (self._running and self._bindings.get(id(binding.dialog)) is binding
-                and self.on_frequency_requested is not None and not binding.calculating
-                and not binding.requesting_frequency):
-            # The frequency action can update P₀ and Q for the same watershed.
-            # Keep its display while the native calculation observer runs.
-            binding.requesting_frequency = True
-            try:
-                self.on_frequency_requested(binding.dialog)
-            finally:
-                binding.requesting_frequency = False
 
     def _fit_native_height(self, binding):
         if not self._running or self._bindings.get(id(binding.dialog)) is not binding:

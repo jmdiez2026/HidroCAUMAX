@@ -314,6 +314,17 @@ class BasinAnalysisTabTests(unittest.TestCase):
             self.assertLessEqual(frequency.plot.mapTo(frequency, frequency.plot.rect().bottomRight()).x(),
                                  frequency.rect().right())
             self.assertLessEqual(frequency.width(), basin_frequency.width())
+            self.assertEqual(' '.join(frequency.table.horizontalHeaderItem(0).text().split()),
+                             'Periodo Retorno T (años)')
+            self.assertEqual(frequency.plot.height(), 214)
+            result = frequency.forward_result
+            checkbox = frequency.extrapolation_check
+            self.assertLess(result.mapTo(frequency, result.rect().topRight()).x(),
+                            checkbox.mapTo(frequency, QPoint()).x())
+            self.assertLessEqual(abs(result.mapTo(frequency, result.rect().center()).y()
+                                     - checkbox.mapTo(frequency, checkbox.rect().center()).y()), 2)
+            self.assertLessEqual(checkbox.mapTo(frequency, checkbox.rect().topRight()).x(),
+                                 frequency.rect().right())
         frequency.table.selectRow(2)
         self.assertEqual(frequency.plot.selected_period, 10)
         QTest.mouseClick(frequency.plot, Qt.LeftButton,

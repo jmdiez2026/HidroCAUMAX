@@ -6,7 +6,7 @@ from qgis.PyQt.QtGui import QColor, QPainter, QPainterPath, QPen
 from qgis.PyQt.QtWidgets import (
     QApplication, QAbstractItemView, QCheckBox,
     QDialog, QDialogButtonBox, QDoubleSpinBox, QGroupBox,
-    QHBoxLayout, QHeaderView, QLabel, QSizePolicy,
+    QBoxLayout, QHBoxLayout, QHeaderView, QLabel, QSizePolicy,
     QSplitter, QTableWidget, QTableWidgetItem, QToolTip, QVBoxLayout, QWidget,
 )
 from qgis.PyQt.QtCore import QLocale
@@ -277,10 +277,13 @@ class FrequencyPlot(QWidget):
 
 class RationalFrequencyWidget(QWidget):
     HEADERS = ('Periodo de\nretorno T (años)', 'Caudal punta\n(m³/s)')
+    EMBEDDED_HEADERS = ('Periodo Retorno\nT (años)', 'Caudal punta\n(m³/s)')
+    PLOT_HEIGHT = 268
 
     def __init__(self, model, parent=None, *, embedded=False):
         super().__init__(parent)
         self._embedded = embedded
+        self._forward_query_layout = None
         self.model = model
         self.rows = {p.period: p for p in model.points}
         self.setLocale(QLocale(QLocale.Spanish, QLocale.Spain))
@@ -293,7 +296,7 @@ class RationalFrequencyWidget(QWidget):
         layout.addWidget(description)
         self.splitter = splitter = QSplitter(Qt.Horizontal, self)
         self.table = QTableWidget(0, 2, self)
-        self.table.setHorizontalHeaderLabels(self.HEADERS)
+        self.table.setHorizontalHeaderLabels(self.EMBEDDED_HEADERS if embedded else self.HEADERS)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table.verticalHeader().hide()
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -306,13 +309,14 @@ class RationalFrequencyWidget(QWidget):
             self.table.verticalHeader().setDefaultSectionSize(max(20, self.table.fontMetrics().height() + 5))
             self.table.viewport().installEventFilter(self)
         self.plot = FrequencyPlot(model, self)
+        plot_height = round(self.PLOT_HEIGHT * .8) if embedded else self.PLOT_HEIGHT
         if embedded:
             self.plot.setMinimumWidth(164)
-            self.plot.setFixedHeight(268)
+            self.plot.setFixedHeight(plot_height)
             splitter.setChildrenCollapsible(False)
         else:
-            self.plot.setFixedSize(422, 268)
-        splitter.setFixedHeight(268)
+            self.plot.setFixedSize(422, plot_height)
+        splitter.setFixedHeight(plot_height)
         table_host = QWidget(splitter)
         table_layout = QVBoxLayout(table_host)
         # Match the visible plot border, excluding the axes' outer margins.
@@ -383,12 +387,31 @@ class RationalFrequencyWidget(QWidget):
     def eventFilter(self, watched, event):
         if watched is self.table.viewport() and event.type() == QEvent.Resize:
             header = self.table.horizontalHeader()
-            threshold = 2 * (header.fontMetrics().horizontalAdvance('retorno T (años)') + 12)
-            labels = self.HEADERS if watched.width() >= threshold else (
-                'Periodo\nT (años)', 'Caudal\npunta\n(m³/s)')
+            threshold = 2 * (header.fontMetrics().horizontalAdvance('Periodo Retorno') + 12)
+            labels = self.EMBEDDED_HEADERS if watched.width() >= threshold else (
+                'Periodo\nRetorno\nT (años)', 'Caudal\npunta\n(m³/s)')
             if self.table.horizontalHeaderItem(0).text() != labels[0]:
                 self.table.setHorizontalHeaderLabels(labels)
         return super().eventFilter(watched, event)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit_forward_query()
+
+    def _fit_forward_query(self):
+        layout = self._forward_query_layout
+        if layout is not None:
+            inputs = layout.itemAt(0).sizeHint().width() + layout.spacing()
+            text = self.forward_result.text()
+            result_width = self.forward_result.fontMetrics().horizontalAdvance(text) + 2
+            available = self.width() - self.extrapolation_check.sizeHint().width() - 24
+            inline = available >= inputs + result_width
+            direction = QBoxLayout.LeftToRight if inline else QBoxLayout.TopToBottom
+            if layout.direction() != direction:
+                layout.setDirection(direction)
+            if inline:
+                available -= inputs
+            self.forward_result.setMinimumWidth(max(0, min(result_width, available)))
 
     def _spin(self, low, high, value, *, decimals=2):
         spin = QDoubleSpinBox(self)
@@ -417,6 +440,18 @@ class RationalFrequencyWidget(QWidget):
             label.setWordWrap(True)
         row.addWidget(label)
         row.addWidget(spin)
+        if self._embedded and extra is not None:
+            value_row = QHBoxLayout()
+            value_row.setSpacing(8)
+            value_row.addWidget(result)
+            value_row.addWidget(extra, 0, Qt.AlignVCenter)
+            value_row.addStretch()
+            self._forward_query_layout = QBoxLayout(QBoxLayout.LeftToRight)
+            self._forward_query_layout.setSpacing(6)
+            self._forward_query_layout.addLayout(row)
+            self._forward_query_layout.addLayout(value_row, 1)
+            content.addLayout(self._forward_query_layout)
+            return box
         if not self._embedded:
             row.addSpacing(18)
         row.addWidget(result, 1)
@@ -510,6 +545,7 @@ class RationalFrequencyWidget(QWidget):
                     self.plot.reset_view()
         except ValueError as error:
             self.forward_result.setText(str(error))
+        self._fit_forward_query()
 
     def estimate_inverse(self, add=True):
         self._inverse_timer.stop()

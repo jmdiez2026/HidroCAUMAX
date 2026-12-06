@@ -29,7 +29,7 @@ class NativeHelpMenuTests(unittest.TestCase):
             addPluginToMenu=Mock(), removePluginMenu=Mock(), messageBar=Mock(),
         )
         for name in ('CaumaxBridge', 'RationalExportBridge', 'RationalInputsBridge',
-                     'RationalFrequencyBridge', 'RationalLayersBridge', 'VisibleDemController',
+                     'RationalLayersBridge', 'VisibleDemController',
                      'UpdateNotifier', 'NativeLayersView', 'NativeDialogResize'):
             mocked = patch.object(native, name)
             mocked.start()

@@ -207,7 +207,8 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(self.dialog.buttons_layout.indexOf(button) + 1,
                          self.dialog.buttons_layout.indexOf(self.dialog.btnReport))
         self.assertEqual(len(self.dialog.findChildren(QPushButton, bridge_module.BUTTON_NAME)), 1)
-        self.assertIn('#D9F0FF', button.styleSheet())
+        self.assertIn('background-color: #174A79', button.styleSheet())
+        self.assertIn('color: #FFFFFF', button.styleSheet())
         button.click()
         self.assertEqual(len(self.calls), 1)
         native, query = self.calls[0]
