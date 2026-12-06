@@ -103,6 +103,7 @@ class DialogLayoutTests(unittest.TestCase):
 
     def test_report_buttons_are_compact_left_aligned_with_close_at_right_in_one_row(self):
         dialog=self.dialog
+        dialog.analysis_tabs.setCurrentIndex(1)
         buttons=(dialog.save_project_button,dialog.open_project_button,dialog.report_button,dialog.close_button)
         group=dialog.report_button.parentWidget()
         self.assertTrue(group.isAncestorOf(dialog.close_button))
@@ -257,6 +258,7 @@ class DialogLayoutTests(unittest.TestCase):
 
     def test_morphology_widths_alignments_and_complete_interpretation_are_retained(self):
         dialog = self.dialog
+        dialog.analysis_tabs.setCurrentIndex(1)
         for width in (520, 650, 900):
             with self.subTest(width=width):
                 dialog.resize(width, 900)

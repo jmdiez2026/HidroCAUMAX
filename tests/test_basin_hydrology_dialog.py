@@ -139,6 +139,8 @@ class BasinHydrologyDialogTests(unittest.TestCase):
                 self.assertEqual(dialog.table.item(row, 2).text(),
                                  interpret_value(metric.key, values.get(metric.key), values))
 
+        dialog.analysis_tabs.setCurrentIndex(1)
+        self.app.processEvents()
         profile = dialog.course_terrain_widget
         self.assertTrue(profile.isVisible())
         np.testing.assert_allclose(profile.rows[:, 0], np.arange(5) * .025)
@@ -166,6 +168,8 @@ class BasinHydrologyDialogTests(unittest.TestCase):
                          pos=QPoint(round(pixel.x()), round(pixel.y())))
         self.assertEqual(profile.selected, 3)
 
+        dialog.analysis_tabs.setCurrentIndex(0)
+        self.app.processEvents()
         quantiles = dialog.quantiles_widget
         self.assertTrue(quantiles.table.isVisible())
         self.assertEqual(quantiles.snapshot()['flows'], flows)
@@ -179,6 +183,7 @@ class BasinHydrologyDialogTests(unittest.TestCase):
         self.assertEqual(qci_profile._flows, [60] * len(heights))
 
         from zipfile import ZipFile
+        dialog.analysis_tabs.setCurrentIndex(1)
         self.seed_results(dialog)
         dialog.resize(380, 600)
         self.app.processEvents()

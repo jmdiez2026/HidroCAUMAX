@@ -129,7 +129,7 @@ class BasinDialog(QDialog):
         super().__init__(parent)
         self.setObjectName('CaumaxCuencaHidrograficaDialog')
         self.setWindowTitle('HidroCAUMAX v.1.0 · IC-5.2 Análisis Cuenca' if is_rational_query(query)
-                            else 'HidroCAUMAX v.1.0 · SNZI-Análisis Cuenca')
+                            else 'HidroCAUMAX · SNCZI-Análisis Cuenca')
         self.setStyleSheet(BLUE_BUTTON_STYLE)
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.setModal(False)
@@ -245,12 +245,17 @@ class BasinDialog(QDialog):
         self.analysis_tabs.setObjectName('HidroCAUMAXAnalysisTabs')
         self._tab_scroll_positions = []
         self._active_analysis_tab = -1
+        self._analysis_scroll_restore = QTimer(self)
+        self._analysis_scroll_restore.setSingleShot(True)
+        self._analysis_scroll_restore.timeout.connect(self._restore_analysis_scroll)
         for number in range(1, 5):
             page = QWidget(self.analysis_tabs)
             page_layout = QVBoxLayout(page)
             page_layout.setContentsMargins(4, 4, 4, 4)
             self.analysis_tabs.addTab(page, f'Pestaña {number}')
             self._tab_scroll_positions.append((0, 0))
+        if not self._responsive_rational:
+            self.analysis_tabs.setTabText(0, 'Caudales Máximos (Qci-n)')
         outer.addWidget(self.analysis_tabs, 1)
         self.analysis_content = QWidget(self.analysis_tabs)
         content_layout = QVBoxLayout(self.analysis_content)
@@ -359,6 +364,9 @@ class BasinDialog(QDialog):
         self.basin_hydrology_widget.clip_scale_requested.connect(self._choose_clip_scale)
         self.basin_hydrology_widget.clip_auto_scale_requested.connect(self._reset_clip_scale)
         self.basin_hydrology_widget.buffer_changed.connect(self._show_clip_buffer)
+        self._analysis_sections = (
+            self.morphology_group, self.hypsometry_widget, self.course_terrain_widget,
+            self.quantiles_widget, self.basin_hydrology_widget)
         layout.addWidget(self.basin_hydrology_widget)
         self.progress = QProgressBar(self)
         self.progress.setRange(0, 0)
@@ -634,6 +642,7 @@ class BasinDialog(QDialog):
         drainage_group.export_requested.connect(self._export_hydrology)
         self._refresh_drainage_controls()
         reports = QGroupBox('Informe', self.analysis_content)
+        self._analysis_report_group = reports
         reports.setSizePolicy(QSizePolicy.Preferred,QSizePolicy.Fixed)
         report_layout = QGridLayout(reports) if self._responsive_rational else QHBoxLayout(reports)
         report_layout.setContentsMargins(6,4,6,4)
@@ -745,19 +754,31 @@ class BasinDialog(QDialog):
         horizontal = self.body_scroll.horizontalScrollBar()
         vertical = self.body_scroll.verticalScrollBar()
         previous = self._active_analysis_tab
-        if previous >= 0:
+        if previous >= 0 and not self._analysis_scroll_restore.isActive():
             self._tab_scroll_positions[previous] = (horizontal.value(), vertical.value())
         self._active_analysis_tab = index
-        # The four pages present the same live controls. Moving their container
-        # preserves active tasks, map links and the selected analysis state.
+        # Both views use the same live controls, including when a page
+        # shows a subset of the analysis.
         page_layout = self.analysis_tabs.widget(index).layout()
         page_layout.addWidget(self.analysis_content)
         self.analysis_content.show()
+        show_full_analysis = self._responsive_rational or index != 0
+        self._analysis_report_group.setVisible(show_full_analysis)
+        for section in self._analysis_sections:
+            section.setVisible(show_full_analysis or section is self.quantiles_widget)
         page_layout.activate()
-        x, y = self._tab_scroll_positions[index]
-        horizontal.setValue(x)
-        vertical.setValue(y)
+        self.body_scroll.widget().layout().activate()
         self._row_timer.start(0)
+        # Reapply after Qt updates the scroll ranges for the shorter or longer page.
+        self._restore_analysis_scroll()
+        self._analysis_scroll_restore.start(0)
+
+    def _restore_analysis_scroll(self):
+        if self._disposed:
+            return
+        x, y = self._tab_scroll_positions[self._active_analysis_tab]
+        self.body_scroll.horizontalScrollBar().setValue(x)
+        self.body_scroll.verticalScrollBar().setValue(y)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -4500,6 +4521,7 @@ class BasinDialog(QDialog):
         self._cancel_save_surfaces()
         self._placement_timer.stop()
         self._row_timer.stop()
+        self._analysis_scroll_restore.stop()
         if self._qgis_window is not None:
             self._qgis_window.removeEventFilter(self)
         self._smoothing_timer.stop()
