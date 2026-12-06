@@ -69,9 +69,9 @@ class SoilBasinDialogTests(unittest.TestCase):
                 with self.subTest(origin=dialog.query.source_kind):
                     if dialog is snzi_dialog:
                         self.assertEqual(dialog.windowTitle(), 'HidroCAUMAX · SNCZI-Análisis Cuenca')
-                        dialog.analysis_tabs.setCurrentIndex(3)
                     else:
-                        self.assertTrue(dialog.windowTitle().startswith('HidroCAUMAX v.1.0'))
+                        self.assertEqual(dialog.windowTitle(), 'HidroCAUMAX · IC-5.2-Análisis Cuenca')
+                    dialog.analysis_tabs.setCurrentIndex(3)
                     widget = dialog.basin_hydrology_widget
                     layers_before = set(self.project.mapLayers())
                     dialog._soil_basin_controller._start_summary()
