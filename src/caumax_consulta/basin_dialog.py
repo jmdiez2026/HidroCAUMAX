@@ -13,7 +13,7 @@ from qgis.PyQt.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QDialog, QDialogButtonBox,
     QComboBox, QDoubleSpinBox, QSpinBox, QFileDialog, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QMessageBox,
     QHeaderView, QLabel, QLayout, QPlainTextEdit, QProgressBar, QPushButton, QSlider, QTableWidget,
-    QTableWidgetItem, QVBoxLayout, QScrollArea, QSizePolicy, QWidget,
+    QTableWidgetItem, QVBoxLayout, QScrollArea, QSizePolicy, QTabWidget, QWidget,
 )
 from qgis.core import (
     Qgis, QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform,
@@ -229,7 +229,33 @@ class BasinDialog(QDialog):
         self._smoothing_timer.timeout.connect(self._update_smoothing)
         outer = QVBoxLayout(self)
         self._responsive_rational = is_rational_query(query)
-        self.body_scroll = QScrollArea(self)
+        self.analysis_header_scroll = QScrollArea(self)
+        self.analysis_header_scroll.setFrameShape(QFrame.NoFrame)
+        self.analysis_header_scroll.setWidgetResizable(True)
+        if self._responsive_rational:
+            self.analysis_header_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.analysis_header = QWidget(self.analysis_header_scroll)
+        header_layout = QVBoxLayout(self.analysis_header)
+        header_layout.setContentsMargins(0, 0, 0, 0)
+        self.analysis_header_scroll.setWidget(self.analysis_header)
+        self.analysis_header_scroll.viewport().installEventFilter(self)
+        outer.addWidget(self.analysis_header_scroll)
+
+        self.analysis_tabs = QTabWidget(self)
+        self.analysis_tabs.setObjectName('HidroCAUMAXAnalysisTabs')
+        self._tab_scroll_positions = []
+        self._active_analysis_tab = -1
+        for number in range(1, 5):
+            page = QWidget(self.analysis_tabs)
+            page_layout = QVBoxLayout(page)
+            page_layout.setContentsMargins(4, 4, 4, 4)
+            self.analysis_tabs.addTab(page, f'Pestaña {number}')
+            self._tab_scroll_positions.append((0, 0))
+        outer.addWidget(self.analysis_tabs, 1)
+        self.analysis_content = QWidget(self.analysis_tabs)
+        content_layout = QVBoxLayout(self.analysis_content)
+        content_layout.setContentsMargins(0, 0, 0, 0)
+        self.body_scroll = QScrollArea(self.analysis_content)
         self.body_scroll.setWidgetResizable(True)
         body = QWidget(self.body_scroll)
         layout = QVBoxLayout(body)
@@ -238,11 +264,12 @@ class BasinDialog(QDialog):
             outer.setSizeConstraint(QLayout.SetNoConstraint)
             self.setMinimumSize(380, 280)
             body.setMinimumWidth(1)
+            self.analysis_header.setMinimumWidth(1)
             self.body_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
             self.body_scroll.viewport().installEventFilter(self)
         self.body_scroll.setWidget(body)
-        outer.addWidget(self.body_scroll, 1)
-        self.context_header = QWidget(body)
+        content_layout.addWidget(self.body_scroll, 1)
+        self.context_header = QWidget(self.analysis_header)
         context_header_layout = QHBoxLayout(self.context_header)
         context_header_layout.setContentsMargins(0, 0, 0, 0)
         context_header_layout.setSpacing(12)
@@ -531,7 +558,7 @@ class BasinDialog(QDialog):
         if self.d8_open_button is None:
             resolution_actions.addWidget(self.cell_grid_check, 0, 0, Qt.AlignLeft | Qt.AlignVCenter)
             for column, button in enumerate(self._resolution_action_buttons, start=1):
-                resolution_actions.addWidget(button, 0, column)
+                resolution_actions.addWidget(button, 0, column, Qt.AlignVCenter)
         else:
             resolution_actions.addWidget(self.cell_grid_check, 0, 0, 1, 4, Qt.AlignLeft)
             for index, button in enumerate(self._resolution_action_buttons):
@@ -566,7 +593,8 @@ class BasinDialog(QDialog):
         self.resolution_refresh_button.setEnabled(False)
         self.resolution_refresh_button.clicked.connect(self._refresh_resolutions)
         self.resolution_refresh_button.hide()
-        layout.insertWidget(0, resolution_group)
+        header_layout.addWidget(resolution_group)
+        header_layout.addWidget(smoothing)
         # The maximum-flow query already owns its verified outlet, native 500 m
         # watershed and fine-resolution variants. Reuse that same controller for
         # Esri-D8: never borrow the independent rational-method context.
@@ -576,7 +604,6 @@ class BasinDialog(QDialog):
         self.d8_context_label = None
         self.d8_cancel_button = None
         if not is_rational_query(query):
-            layout.insertWidget(1, smoothing)
             # There is only one resolution selector, in the main dialog.
             # The auxiliary window contains ONLY the D8 generation group.
             self._d8_window = QDialog(self)
@@ -591,7 +618,6 @@ class BasinDialog(QDialog):
             self._d8_window.resize(760, 260)
             self.d8_open_button.clicked.connect(self._open_maximum_flow_d8)
         else:
-            layout.insertWidget(1, smoothing)
             # The rational-method panel already provides D8 tools independently.
             drainage_group = DrainageControls(self)
             drainage_group.hide()
@@ -607,7 +633,7 @@ class BasinDialog(QDialog):
         drainage_group.visibility_changed.connect(self._drainage_visibility_changed)
         drainage_group.export_requested.connect(self._export_hydrology)
         self._refresh_drainage_controls()
-        reports = QGroupBox('Informe', self)
+        reports = QGroupBox('Informe', self.analysis_content)
         reports.setSizePolicy(QSizePolicy.Preferred,QSizePolicy.Fixed)
         report_layout = QGridLayout(reports) if self._responsive_rational else QHBoxLayout(reports)
         report_layout.setContentsMargins(6,4,6,4)
@@ -674,7 +700,9 @@ class BasinDialog(QDialog):
                 report_layout.addWidget(button)
             report_layout.addStretch()
             report_layout.addWidget(buttons)
-        outer.addWidget(reports)
+        content_layout.addWidget(reports)
+        self.analysis_tabs.currentChanged.connect(self._show_analysis_tab)
+        self._show_analysis_tab(self.analysis_tabs.currentIndex())
         self.finished.connect(self.dispose)
         tree = QgsProject.instance().layerTreeRoot()
         self._preview_signals = (
@@ -711,6 +739,26 @@ class BasinDialog(QDialog):
         else:
             self._restore_session(saved_session)
 
+    def _show_analysis_tab(self, index):
+        if self._disposed or index < 0:
+            return
+        horizontal = self.body_scroll.horizontalScrollBar()
+        vertical = self.body_scroll.verticalScrollBar()
+        previous = self._active_analysis_tab
+        if previous >= 0:
+            self._tab_scroll_positions[previous] = (horizontal.value(), vertical.value())
+        self._active_analysis_tab = index
+        # The four pages present the same live controls. Moving their container
+        # preserves active tasks, map links and the selected analysis state.
+        page_layout = self.analysis_tabs.widget(index).layout()
+        page_layout.addWidget(self.analysis_content)
+        self.analysis_content.show()
+        page_layout.activate()
+        x, y = self._tab_scroll_positions[index]
+        horizontal.setValue(x)
+        vertical.setValue(y)
+        self._row_timer.start(0)
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
         if hasattr(self, '_row_timer'):
@@ -729,7 +777,8 @@ class BasinDialog(QDialog):
             self._placement_timer.start(0)
         if (hasattr(self, '_row_timer')
                 and watched in (self.table.viewport(), getattr(self, '_resolution_checks_widget', None),
-                                getattr(self, 'context_header', None), self.body_scroll.viewport())
+                                getattr(self, 'context_header', None), self.body_scroll.viewport(),
+                                self.analysis_header_scroll.viewport())
                 and event.type() == QEvent.Resize):
             self._row_timer.start(0)
         return super().eventFilter(watched, event)
@@ -761,6 +810,7 @@ class BasinDialog(QDialog):
         self._fit_resolution_actions()
         self._fit_context_header()
         self._fit_smoothing_controls()
+        self._fit_analysis_header()
         self._fit_drainage_controls()
         width = self.table.viewport().width()
         header = self.table.horizontalHeader()
@@ -785,14 +835,38 @@ class BasinDialog(QDialog):
         self.table.itemDelegateForColumn(2).wrap_full = self._responsive_rational and width < 500
         fit_morphology_rows(self.table)
 
-    def _usable_body_width(self, group=None, nested=None):
-        margins = [self.body_scroll.widget().layout().contentsMargins()]
-        if group is not None:
-            margins.extend((group.contentsMargins(), group.layout().contentsMargins()))
+    def _fit_analysis_header(self):
+        scroll = self.analysis_header_scroll
+        header_layout = self.analysis_header.layout()
+        # At ordinary heights the header is fully visible. A short window
+        # can scroll it separately without obscuring the tabs or their footer.
+        minimum = header_layout.minimumSize()
+        width = scroll.viewport().width()
+        horizontal_bar = 0
+        if not self._responsive_rational and width < minimum.width():
+            width = minimum.width()
+            horizontal_bar = scroll.horizontalScrollBar().sizeHint().height()
+        required = max(minimum.height(), header_layout.heightForWidth(width))
+        if self.analysis_header.minimumHeight() != required:
+            self.analysis_header.setMinimumHeight(required)
+        layout = self.layout()
+        margins = layout.contentsMargins()
+        available = (self.height() - margins.top() - margins.bottom() - layout.spacing()
+                     - self.analysis_tabs.minimumSizeHint().height())
+        height = min(required + horizontal_bar, max(1, available))
+        if scroll.minimumHeight() != height or scroll.maximumHeight() != height:
+            scroll.setFixedHeight(height)
+
+    def _usable_body_width(self):
+        margins = self.body_scroll.widget().layout().contentsMargins()
+        return max(1, self.body_scroll.viewport().width() - margins.left() - margins.right())
+
+    @staticmethod
+    def _usable_group_width(group, nested=None):
+        margins = [group.contentsMargins(), group.layout().contentsMargins()]
         if nested is not None:
             margins.append(nested.contentsMargins())
-        return max(1, self.body_scroll.viewport().width() -
-                   sum(margin.left() + margin.right() for margin in margins))
+        return max(1, group.width() - sum(margin.left() + margin.right() for margin in margins))
 
     def _fit_rational_width(self):
         body = self.body_scroll.widget()
@@ -801,14 +875,14 @@ class BasinDialog(QDialog):
         size = font.pointSizeF()
         if 0 < size and width < 600:
             font.setPointSizeF(max(min(8., size), round(size * (0.82 + 0.18 * width / 600.) * 4) / 4))
-        if body.font() != font:
-            body.setFont(font)
+        for panel in (body, self.analysis_header):
+            if panel.font() != font:
+                panel.setFont(font)
         self._fit_report_controls()
 
     def _fit_report_controls(self):
         margins = self._report_layout.contentsMargins()
-        outer = self.layout().contentsMargins()
-        available = self.width() - outer.left() - outer.right() - margins.left() - margins.right()
+        available = self.analysis_content.width() - margins.left() - margins.right()
         buttons = (*self._report_contents[:3], self.close_button)
         font = QFont(self.body_scroll.widget().font())
         for button in buttons:
@@ -846,12 +920,15 @@ class BasinDialog(QDialog):
         buttons = self._resolution_action_buttons
         animation = self.flow_animation_button
         layout = self._resolution_actions_layout
-        available = self._usable_body_width(self.resolution_group, layout)
+        available = self._usable_group_width(self.resolution_group, layout)
         spacing = layout.horizontalSpacing()
         action_row = 1
         if self.d8_open_button is not None:
             animation.setFont(buttons[-1].font())
         if self.d8_open_button is None:
+            # Keep the trailing stretch and animation columns out of the
+            # space available to the action buttons, even while reflowing.
+            available = max(1, available - 2 * max(0, spacing))
             font = QFont(self.font())
             points = font.pointSizeF() if font.pointSizeF() > 0 else 10.
             minimum = min(points, 8.)
@@ -944,7 +1021,7 @@ class BasinDialog(QDialog):
         group = self.export_button.parentWidget()
         controls = self._smoothing_controls
         buttons = (self.export_closure_button, self.export_button)
-        group_width = self._usable_body_width(group)
+        group_width = self._usable_group_width(group)
         slider_width = min(94, max(42, group_width // 6)) if self._responsive_rational else 94
         font = QFont(self.body_scroll.widget().font() if self._responsive_rational else self.font())
         points = font.pointSizeF() if font.pointSizeF() > 0 else 10.
@@ -2678,7 +2755,7 @@ class BasinDialog(QDialog):
         if not controls:
             return
         columns = len(controls)
-        available = (self._usable_body_width(self.resolution_group) if self._responsive_rational
+        available = (self._usable_group_width(self.resolution_group) if self._responsive_rational
                      else max(1, self._resolution_checks_widget.contentsRect().width()))
         spacing = self._resolution_checks_layout.horizontalSpacing()
         widths = [box.minimumSizeHint().width() for box in controls]

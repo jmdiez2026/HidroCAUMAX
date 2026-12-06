@@ -129,7 +129,9 @@ jobs:
             exit 0
           fi
           cat > notes.md <<'END'
-          Edición de PRUEBA basada en HidroCAUMAX 1.0.78. Los cálculos y las herramientas son los de esa versión.
+          Edición de PRUEBA basada en HidroCAUMAX 1.0.78.
+
+          En **IC-5.2 Análisis Cuenca** y **SNZI-Análisis Cuenca**, «Resolución MDT» y «Suavizado divisoria» quedan fijos encima de cuatro pestañas provisionales. Las cuatro muestran el análisis completo y el cuadro de informe, con desplazamiento independiente y los mismos resultados de la cuenca activa.
 
           El EXE instala el complemento en el perfil **HidroCAUMAX-Pruebas**. Para instalar el ZIP manualmente, crea primero ese perfil en **Configuración → Perfiles de usuario → Nuevo perfil** e instala el ZIP desde él. Abre QGIS con ese perfil y activa el complemento original **CAUMAX** para utilizar sus herramientas.
 

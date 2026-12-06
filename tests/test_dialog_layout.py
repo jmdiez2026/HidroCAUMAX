@@ -80,16 +80,13 @@ class DialogLayoutTests(unittest.TestCase):
         for control in dialog._smoothing_controls:
             self.assertLess(control.geometry().right(), closure.x())
         group = closure.parentWidget()
-        scroll = dialog.body_scroll
-        # The SNZI resolution selector can already require horizontal scrolling.
-        # The smoothing section must fit on its own even at that viewport width.
-        self.assertLessEqual(group.minimumSizeHint().width(), scroll.viewport().width())
-        expected_width = (scroll.viewport().width() if dialog._responsive_rational
-                          else scroll.widget().width())
+        header = dialog.analysis_header
+        self.assertLessEqual(group.minimumSizeHint().width(), header.contentsRect().width())
+        expected_width = header.contentsRect().right() + 1
         for current in (closure, button):
             self.assertGreaterEqual(current.width(), current.minimumSizeHint().width())
             self.assertLessEqual(
-                current.mapTo(scroll.widget(), QPoint()).x() + current.width(),
+                current.mapTo(header, QPoint()).x() + current.width(),
                 expected_width)
             # Both controls retain 105% of their compact native button height.
             baseline = QPushButton(current.text(), current.parentWidget())
@@ -149,10 +146,10 @@ class DialogLayoutTests(unittest.TestCase):
 
     def test_resolution_and_complete_smoothing_section_are_first(self):
         dialog = self.dialog
-        body = dialog.body_scroll.widget().layout()
+        header = dialog.analysis_header.layout()
         smoothing = dialog.export_button.parentWidget()
-        self.assertIs(body.itemAt(0).widget(), dialog.resolution_group)
-        self.assertIs(body.itemAt(1).widget(), smoothing)
+        self.assertIs(header.itemAt(0).widget(), dialog.resolution_group)
+        self.assertIs(header.itemAt(1).widget(), smoothing)
         self.assertEqual(smoothing.title(), 'Suavizado divisoria')
         self.assertLess(dialog.resolution_group.geometry().bottom(), smoothing.geometry().top())
         for control in (dialog.original_check, dialog.smooth_check, dialog.smoothing_degree,
