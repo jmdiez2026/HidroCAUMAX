@@ -21,6 +21,7 @@ from qgis.PyQt.QtWidgets import (
 from .chart_export import ChartExport
 from .chart_workbook import Chart, Series
 from .clc2000_widget import Clc2000Widget
+from .igme_hydrogeology_widget import IgmeHydrogeologyWidget
 from .flow_quantiles import CompactTableHeader, PERIODS, estimate_flow as _estimate_precipitation
 from .flow_quantiles import estimate_period as _estimate_period
 
@@ -440,6 +441,7 @@ class BasinHydrologyWidget(QWidget):
         layout.setContentsMargins(0,0,0,0)
         self.p0_group = QGroupBox('Umbral de Escorrentía (Po) medio de la cuenca',self)
         self.clc2000_widget = Clc2000Widget(self)
+        self.igme_hydrogeology_widget = IgmeHydrogeologyWidget(self)
         self.rainfall_group = QGroupBox('Precipitaciones máximas anuales en la cuenca (CEDEX)',self)
         p0_layout = QVBoxLayout(self.p0_group)
         p0_layout.setContentsMargins(6, 4, 6, 5)
@@ -447,6 +449,7 @@ class BasinHydrologyWidget(QWidget):
         rainfall_layout = QVBoxLayout(self.rainfall_group)
         layout.addWidget(self.p0_group)
         layout.addWidget(self.clc2000_widget)
+        layout.addWidget(self.igme_hydrogeology_widget)
         layout.addWidget(self.rainfall_group)
         # P₀ and rainfall are evaluated automatically whenever the basin
         # changes; there are no manual calculation buttons in this panel.

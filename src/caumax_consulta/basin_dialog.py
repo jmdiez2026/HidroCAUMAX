@@ -264,6 +264,7 @@ class BasinDialog(QDialog):
             self.analysis_tabs.setTabText(1, 'Lluvias Máximas (Pd-T)')
             self.analysis_tabs.setTabText(2, 'Morfología Cuenca')
             self.analysis_tabs.setTabText(3, 'Umbral Escorrentía (Po)')
+            self.analysis_tabs.setTabText(4, 'Clima')
         outer.addWidget(self.analysis_tabs, 1)
         self.analysis_content = QWidget(self.analysis_tabs)
         content_layout = QVBoxLayout(self.analysis_content)
@@ -359,6 +360,8 @@ class BasinDialog(QDialog):
         self._soil_basin_controller = SoilBasinController(self)
         from .clc2000_controller import Clc2000Controller
         self._clc2000_controller = Clc2000Controller(self)
+        from .igme_hydrogeology_controller import IgmeHydrogeologyController
+        self._igme_hydrogeology_controller = IgmeHydrogeologyController(self)
         # P₀ and all six precipitation means are computed automatically in
         # background. The active basin/closure is the only calculation input.
         self.basin_hydrology_widget.changed.connect(self._basin_hydrology_changed)
@@ -385,6 +388,15 @@ class BasinDialog(QDialog):
             3: (self.basin_hydrology_widget,),
         }
         layout.addWidget(self.basin_hydrology_widget)
+        self._agroclimate_controller = None
+        if not self._responsive_rational:
+            from .agroclimate_controller import AgroclimateController
+
+            self._agroclimate_controller = AgroclimateController(self)
+            climate = self._agroclimate_controller.widget
+            layout.addWidget(climate)
+            self._analysis_sections += (climate,)
+            self._analysis_sections_by_tab[4] = (climate,)
         self.progress = QProgressBar(self)
         self.progress.setRange(0, 0)
         self.progress.setTextVisible(False)
@@ -782,15 +794,18 @@ class BasinDialog(QDialog):
         page_layout.addWidget(self.analysis_content)
         self.analysis_content.show()
         tab_sections = self._analysis_sections_by_tab.get(index)
-        self._analysis_report_group.setVisible(tab_sections is None)
+        self._analysis_report_group.setVisible(tab_sections is None or index == 4)
         hydrology = self.basin_hydrology_widget
         only_p0 = not self._responsive_rational and index == 3
         hydrology.p0_group.setVisible(self._responsive_rational or index != 1)
         hydrology.clc2000_widget.setVisible(self._responsive_rational or index != 1)
+        hydrology.igme_hydrogeology_widget.setVisible(self._responsive_rational or index != 1)
         hydrology.rainfall_group.setVisible(not only_p0)
         hydrology.layout().setAlignment(hydrology.p0_group, Qt.AlignTop if only_p0 else Qt.Alignment())
         for section in self._analysis_sections:
             section.setVisible(tab_sections is None or section in tab_sections)
+        if index == 4 and self._agroclimate_controller is not None:
+            self._agroclimate_controller.enter()
         page_layout.activate()
         self.body_scroll.widget().layout().activate()
         self._row_timer.start(0)
@@ -3093,6 +3108,9 @@ class BasinDialog(QDialog):
         self._delineation_cleared = True
         self._soil_basin_controller.clear()
         self._clc2000_controller.clear()
+        self._igme_hydrogeology_controller.clear()
+        if self._agroclimate_controller is not None:
+            self._agroclimate_controller.clear()
         self._stop_flow_animation()
         self.hypsometry_widget.bind_qgis_map(None, '')
         self.hypsometry_widget.clear_contours()
@@ -4545,6 +4563,9 @@ class BasinDialog(QDialog):
                     task.preserve_generated_files = True
         self._soil_basin_controller.dispose(preserve_generated_files=preserve_generated_files)
         self._clc2000_controller.dispose()
+        self._igme_hydrogeology_controller.dispose()
+        if self._agroclimate_controller is not None:
+            self._agroclimate_controller.dispose()
         self._stop_flow_animation()
         for signal in self._preview_signals:
             try:

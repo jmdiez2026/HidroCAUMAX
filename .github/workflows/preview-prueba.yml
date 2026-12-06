@@ -139,11 +139,15 @@ jobs:
 
           La pestaña **Umbral Escorrentía (Po)** muestra sus estadísticas y controles del ráster, los grupos HYSOGs y la nueva tabla **Usos del suelo CLC2000**. También disponible en IC-5.2, la tabla recalcula las superficies por clase al cambiar la divisoria o el MDT. Se puede cargar el recorte vectorial en QGIS, elegir una rampa por clases, mostrar una franja de contexto de 500 m, exportar el recorte estricto y editar una copia de la capa. El manual incluido documenta este flujo.
 
+          El bloque **Hidrogeología de la cuenca** consulta el mapa del IGME-CSIC a escala 1:1.000.000. Presenta códigos, descripciones, superficies, porcentajes y una interpretación cualitativa. Permite mostrar el recorte en QGIS, activar una franja de contexto y exportar los polígonos dentro de la divisoria en GeoPackage.
+
           La cabecera de SNCZI muestra «Punto de cierre original» y conserva el caudal CAUMAX original. Las cuatro resoluciones y «Ver Malla» comparten una fila compacta.
 
           El diálogo nativo **Método racional** tiene un pie más compacto. **Limpiar capas** está disponible en la barra de HidroCAUMAX y la generación de capas de resolución mejorada se abre con **Generar capas D8** en la cabecera de **IC-5.2 Análisis Cuenca**.
 
-          **Pestaña 5** muestra el análisis SNCZI completo, incluido **Informe**. **IC-5.2 Análisis Cuenca** conserva sus cuatro pestañas completas.
+          La pestaña **Clima** resume las 17 capas de **Caracterización agroclimática** del MAPA en la cuenca activa. Incluye unidades, número de celdas válidas, información por parámetro, recorte, exportación, rampas, franja de contexto y edición de copias de trabajo. **Informe** queda al final de la pestaña. Las gráficas de caudales SNCZI se mantienen lado a lado en ventanas estrechas.
+
+          En la ventana de consulta de capas de caudales máximos, los cuatro botones del pie tienen el 110 % de su altura anterior.
 
           El EXE instala el complemento en el perfil **HidroCAUMAX-Pruebas**. Para instalar el ZIP manualmente, crea primero ese perfil en **Configuración → Perfiles de usuario → Nuevo perfil** e instala el ZIP desde él. Abre QGIS con ese perfil y activa el complemento original **CAUMAX** para utilizar sus herramientas.
 

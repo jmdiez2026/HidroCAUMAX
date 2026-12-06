@@ -23,6 +23,9 @@ class BasinAnalysisTabTests(unittest.TestCase):
         self.fixture.setUp()
         self.addCleanup(self.fixture.doCleanups)
         self.addCleanup(self.fixture.tearDown)
+        skip_climate_download = patch('caumax_consulta.agroclimate_controller.AgroclimateController._start')
+        skip_climate_download.start()
+        self.addCleanup(skip_climate_download.stop)
         snzi = self.fixture.dialog
         self.fixture.query = replace(self.fixture.query, source_kind='rational')
         self.dialogs = (snzi, self.fixture.make_dialog())
@@ -156,8 +159,11 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 smoothing = dialog.export_button.parentWidget()
                 footer = dialog.report_button.parentWidget()
                 sections = (dialog.morphology_group, dialog.hypsometry_widget,
-                            dialog.course_terrain_widget, dialog.quantiles_widget,
-                            dialog.basin_hydrology_widget, dialog.progress)
+                            dialog.course_terrain_widget, dialog.quantiles_widget, dialog.basin_hydrology_widget)
+                if snczi:
+                    climate = dialog._agroclimate_controller.widget
+                    sections += (climate,)
+                sections += (dialog.progress,)
 
                 self.assertIsInstance(tabs, QTabWidget)
                 self.assertIsInstance(scroll, QScrollArea)
@@ -167,8 +173,8 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 labels = [f'Pestaña {n}' for n in range(1, count + 1)]
                 if snczi:
                     self.assertEqual(dialog.windowTitle(), 'HidroCAUMAX · SNCZI-Análisis Cuenca')
-                    labels[:4] = ['Caudales Máximos (Qci-n)', 'Lluvias Máximas (Pd-T)', 'Morfología Cuenca',
-                                  'Umbral Escorrentía (Po)']
+                    labels[:] = ['Caudales Máximos (Qci-n)', 'Lluvias Máximas (Pd-T)', 'Morfología Cuenca',
+                                 'Umbral Escorrentía (Po)', 'Clima']
                 else:
                     self.assertEqual(dialog.windowTitle(), 'HidroCAUMAX v.1.0 · IC-5.2 Análisis Cuenca')
                 self.assertEqual([tabs.tabText(i) for i in range(count)], labels)
@@ -212,12 +218,13 @@ class BasinAnalysisTabTests(unittest.TestCase):
                         elif snczi and index == 3:
                             self.assertEqual(visible_sections, (hydrology,))
                             self._assert_runoff_page(hydrology)
+                        elif snczi:
+                            self.assertEqual(visible_sections, (climate,))
+                            self.assertEqual(climate.table.rowCount(), 17)
                         else:
                             self.assertEqual(visible_sections, sections[:-1])
                             self.assertTrue(hydrology.p0_group.isVisible())
                             self.assertTrue(hydrology.rainfall_group.isVisible())
-                            if snczi:
-                                self.assertEqual(hydrology.soil_groups_table.rowCount(), 2)
                         for other in (page for page in pages if page is not pages[index]):
                             self.assertFalse(other.isAncestorOf(scroll))
                         self.assertIs(dialog.body_scroll, scroll)
@@ -256,7 +263,8 @@ class BasinAnalysisTabTests(unittest.TestCase):
                     header_position = header.mapTo(dialog, QPoint())
                     if show_footer:
                         footer_position = footer.mapTo(dialog, QPoint())
-                        self.assertGreater(bar.maximum(), 10)
+                        if not snczi:
+                            self.assertGreater(bar.maximum(), 10)
                     if bar.maximum() > 0:
                         bar.setSliderDown(True)
                         bar.setValue(max(1, round(bar.maximum() * (index + 1) / (count + 1))))

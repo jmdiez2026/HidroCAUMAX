@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'src' / 'caumax_consulta' / 'docs' / 'manual'
 RAMP_SOURCE = ROOT / 'src' / 'caumax_consulta' / 'po_style.py'
 REVISION = '1.0.78'
-REVIEW_DATE = '05/12/2026'
+REVIEW_DATE = '06/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
     (Path('C:/Windows/Fonts/arial.ttf'), Path('C:/Windows/Fonts/arialbd.ttf')),
@@ -84,6 +84,8 @@ CHAPTERS = [
    ('PoRecortes','Ráster de umbral P₀ recortado en GeoTIFF.'),
    ('PdRecortes','Ráster Pd-T recortado en GeoTIFF.'),
    ('SuelosRecortes / ExportacionesSuelos','Copias de trabajo HYSOGs y carpeta propuesta para exportar sus GeoTIFF.'),
+   ('Agroclimatologia_Recortes','Recortes agroclimáticos en GeoTIFF y estilos QML.'),
+   ('Hidrogeologia_Recortes','Recortes vectoriales de hidrogeología del IGME en GeoPackage.'),
    ('ResolucionMejorada','Productos MDT, direcciones D8 y redes de drenaje generados.'),
    ('Capas_Generadas / Informes','Cierres, divisorias y documentos exportados.'),
  ]),
@@ -98,7 +100,7 @@ CHAPTERS = [
    ('Acceso', 'En CAUMAX selecciona <b>Mapa de caudales máximos → Consulta de capas de caudales máximos</b>. Este diálogo conserva la consulta nativa de CAUMAX, con coordenadas y periodos de retorno.'),
    ('Periodos', 'Los mapas de caudales máximos corresponden a <b>2, 5, 10, 25, 100 y 500 años</b>. En la ventana SNCZI se elige uno de estos mapas nativos. Las opciones de interpolación Q-T son herramientas diferentes y no sustituyen por sí mismas un mapa oficial. Verifica siempre el punto, su sistema de coordenadas y la capa oficial seleccionada.'),
    ('Análisis de cuenca', 'El acceso <b>SNZI-Análisis Cuenca</b> integra la delineación, la tabla de morfología con <b>J y J10-85</b>, la hipsometría y el perfil longitudinal interactivo de altitud y pendiente. Permite generar, configurar la rampa, exportar y editar copias de los recortes <b>P₀</b> y <b>Pd-T</b>. También permite consultar, recortar y exportar los grupos del suelo <b>HYSOGs</b>. Los resultados Qci conservan sus fuentes oficiales.'),
-   ('Caudales máximos régimen natural SNCZI', 'La tabla muestra los seis cuantiles oficiales del punto. Usa <b>Consultar Q(T)</b> o <b>Consultar T(Q)</b> para estimar la relación entre caudal y período. Los gráficos muestran ambas relaciones y <b>Permitir extrapolación</b> empieza marcada.'),
+   ('Caudales máximos régimen natural SNCZI', 'La tabla muestra los seis cuantiles oficiales del punto. Usa <b>Consultar Q(T)</b> o <b>Consultar T(Q)</b> para estimar la relación entre caudal y período. Los dos gráficos se mantienen lado a lado al estrechar la ventana. <b>Permitir extrapolación</b> empieza marcada.'),
    ('Caudal a lo largo del curso', '<b>Caudal máximo (Qci-n) · Curso principal</b> muestra las celdas del curso con caudal de la red SNCZI &gt; 50 km². El gráfico termina en la última celda con caudal. Si está disponible el área drenante D8, aparece también <b>Aportación específica · Curso principal</b>, calculada al dividir caudal entre área. Haz clic en el gráfico para localizar la celda en el mapa.'),
    ('Guardado', 'La consulta se guarda como documento JSON completo en <b>C:\\HidroCAUMAX\\ConsultaMapasMaximos</b>. Un nombre histórico típico es <b>Consulta_Mapas_Caudales_Máximos_naturales (Qci-n).json</b>. <b>Abrir Consulta</b>, dentro de esta ventana de cuenca, admite documentos SNCZI; para cambiar de método utiliza el botón de la barra superior.'),
    ('Restauración', 'El botón <b>Abrir proyecto</b> de la barra reconoce las consultas SNCZI por el tipo del documento y abre su entorno con los resultados guardados.'),
@@ -199,6 +201,19 @@ CHAPTERS = [
    ('Interpretar las superficies', 'La tabla muestra el <b>Código CLC</b>, el <b>Uso del suelo</b> y las superficies en <b>km²</b> y como <b>porcentaje de toda la cuenca</b>. Los valores proceden de la intersección de los polígonos con la divisoria activa. <b>Sin datos</b> identifica superficie sin una clase disponible. Un MDT más fino puede cambiar la divisoria y las superficies recortadas. El inventario CLC2000 conserva su propia escala cartográfica.'),
    ('Ver y exportar el recorte', 'Pulsa <b>Recorte capa CLC</b> para cargar los polígonos en QGIS. <b>Rampa</b> cambia los colores por categoría. <b>Buffer</b>, desmarcada al empezar, muestra una franja de contexto de 500 m fuera de la divisoria. <b>Exportar capa CLC</b> guarda en Shapefile o GeoPackage el recorte estricto de la cuenca. La franja solo afecta al mapa.'),
    ('Editar en QGIS', '<b>Editar capa</b> activa la edición vectorial de la copia de trabajo en QGIS. Puedes editar la geometría y los códigos de clase con las herramientas de QGIS. Al guardar la edición se vuelven a calcular las superficies de la tabla. El inventario oficial permanece intacto.'),
+ ]),
+ ('Hidrogeología de la cuenca', [
+   ('Localizar el análisis', 'El bloque <b>Hidrogeología de la cuenca</b> aparece debajo de <b>Usos del suelo CLC2000</b> en el análisis de P₀. Consulta la capa de polígonos <link href="https://mapas.igme.es/gis/rest/services/Cartografia_Tematica/IGME_Hidrogeologico_1M/MapServer/2" color="#006F9B"><u>Hidrogeología 1:1.000.000 del IGME-CSIC</u></link>. Los resultados se actualizan con la divisoria activa al cambiar la resolución del MDT.'),
+   ('Leer la tabla', 'El <b>Código</b> recoge los identificadores de litología y permeabilidad. La <b>Denominación</b> y la <b>Descripción</b> proceden de la cartografía oficial. La intersección de los polígonos con la divisoria determina la <b>Superficie (km²)</b> de cada clase y su <b>Superficie (%)</b> respecto a toda la cuenca.'),
+   ('Interpretación hidrogeológica', 'El texto que sigue a la tabla resume cómo los materiales pueden influir en la infiltración y la escorrentía. Ayuda a interpretar el balance hídrico, la secuencia de formaciones y su relación con la lluvia. La cartografía aporta una lectura cualitativa regional a escala 1:1.000.000.'),
+   ('Ver y exportar el recorte', 'Pulsa <b>Recorte capa IGME</b> para cargar los polígonos en QGIS. <b>Buffer</b>, desmarcada inicialmente, muestra una franja de contexto de 500 m. <b>Exportar capa IGME</b> guarda en GeoPackage el recorte estricto en <b>C:\\HidroCAUMAX\\Hidrogeologia_Recortes</b> en Windows. La tabla conserva los valores dentro de la divisoria.'),
+ ]),
+ ('Clima de la cuenca', [
+   ('Consultar los parámetros', 'Abre la pestaña <b>Clima</b> en <b>HidroCAUMAX · SNCZI-Análisis Cuenca</b>. Los 17 parámetros de <b>Caracterización agroclimática</b> se actualizan con la divisoria activa al cambiar la resolución del MDT. El botón <b>i</b> de cada fila explica el significado del parámetro y cómo interpretarlo. El bloque <b>Informe</b> se encuentra al final de la pestaña.'),
+   ('Fuente y malla de análisis', 'El complemento consulta los atributos de las zonas publicadas por el <link href="https://www.mapa.gob.es/es/cartografia-y-sig/ide/directorio_datos_servicios/agricultura/wms-inspire-agricultura" color="#006F9B"><u>servicio de Caracterización Agroclimática del MAPA</u></link>. Para el factor R consulta los valores numéricos publicados en los puntos de muestreo. Ambos se incorporan a una malla de análisis en EPSG:25830, normalmente de 1 km. En cuencas extensas, la malla puede ser más gruesa. <b>N.º de celdas</b> cuenta las celdas válidas del ráster agroclimático que aportan al resultado.'),
+   ('Leer el valor de cuenca', 'La media pondera cada celda por su superficie dentro de la divisoria. Para intervalos cerrados se usa el punto medio y se indica <b>Media estimada (intervalos)</b>. Cuando hay intervalos abiertos se muestra la clase dominante y el límite de la media que pueda calcularse. En las clasificaciones, el resultado es la <b>Clase dominante</b> y su porcentaje de cuenca. La tabla indica la unidad publicada cuando está disponible.'),
+   ('Ver capas y cambiar la simbología', 'Marca las capas en la primera columna y pulsa <b>Recortar capas</b> para verlas en QGIS. La rampa inicial se ajusta a cada parámetro. Selecciona una fila y usa <b>Rampa</b> para cambiar sus colores. <b>Buffer</b>, desmarcada inicialmente, muestra 500 m de contexto fuera de la divisoria. La tabla y la exportación usan el recorte estricto.'),
+   ('Exportar y editar', '<b>Exportar capas</b> guarda las capas marcadas como GeoTIFF y su estilo QML en <b>C:\\HidroCAUMAX\\Agroclimatologia_Recortes</b> en Windows. Los nombres indican el parámetro y el MDT activo. Para editar, selecciona una fila y pulsa <b>Editar ráster</b>. Al aplicar cambios se guarda una copia de trabajo y se actualizan el mapa y la tabla.'),
  ]),
  ('Rampas y escalas de los recortes', [
    ('P₀ · arena a olivar', 'La rampa inicial de P₀ es <b>Terreno natural · arena → olivar</b>. La arena corresponde a valores bajos y el olivar a valores altos. La opacidad inicial es del 84 %.'),
@@ -363,7 +378,7 @@ story = [
     Spacer(1, 8),
     para(f'Revisión {REVISION} · {REVIEW_DATE}', 'h2'),
     para('Consulta de caudales máximos SNCZI y Método Racional IC-5.2 en QGIS.'),
-    para('Delineación de cuencas, MDT de 500 a 2 m, recortes y edición de P₀ y Pd-T, grupos hidrológicos HYSOGs, usos del suelo CLC2000, animación de Flujo D8 e informes.'),
+    para('Delineación de cuencas, MDT de 500 a 2 m, recortes y edición de P₀ y Pd-T, grupos hidrológicos HYSOGs, usos del suelo CLC2000, hidrogeología, clima de cuenca, animación de Flujo D8 e informes.'),
     Spacer(1, 26),
     para('JM Diez-Hernández', 'h2'),
     Spacer(1, 22),

@@ -1,0 +1,276 @@
+"""Connect the IGME analysis in both runoff views to QGIS layers and exports."""
+
+import os
+from pathlib import Path
+from uuid import uuid4
+from zlib import crc32
+
+from qgis.PyQt.QtCore import QByteArray, QObject, QSignalBlocker, QTimer, QVariant
+from qgis.PyQt.QtGui import QColor
+from qgis.core import (
+    Qgis, QgsApplication, QgsCategorizedSymbolRenderer, QgsCoordinateReferenceSystem,
+    QgsFeature, QgsField, QgsFillSymbol, QgsGeometry, QgsProject, QgsRendererCategory,
+    QgsTask, QgsVectorFileWriter, QgsVectorLayer,
+)
+
+from .basin_hydrology import basin_fingerprint
+from .delineation_cleanup import IGME_OWNER
+from .igme_hydrogeology_source import IGME_ATTRIBUTION
+from .storage_layout import results_directory
+
+
+_BUFFER_METRES = 500
+_TITLE = 'HidroCAUMAX · Hidrogeología IGME 1:1.000.000 · Recorte cuenca'
+_CATALOG = 'https://datos.gob.es/es/catalogo/ea0010987-mapa-hidrogeologico-de-espana-a-escala-1-1-000-0002'
+_FIELDS = ('CODIGO', 'DENOMINACION', 'DESCRIPCION')
+
+
+def _export_directory():
+    if os.name == 'nt':
+        return Path('C:/HidroCAUMAX/Hidrogeologia_Recortes')
+    return results_directory('Hidrogeologia_Recortes')
+
+
+def _vector(features, crs_wkt, name):
+    layer = QgsVectorLayer('MultiPolygon', name, 'memory')
+    layer.setCrs(QgsCoordinateReferenceSystem.fromWkt(crs_wkt))
+    provider = layer.dataProvider()
+    provider.addAttributes([QgsField(name, QVariant.String) for name in _FIELDS])
+    layer.updateFields()
+    records = []
+    for item in features:
+        polygon = QgsGeometry()
+        polygon.fromWkb(QByteArray(item.geometry_wkb))
+        if polygon.isEmpty():
+            continue
+        polygon.convertToMultiType()
+        feature = QgsFeature(layer.fields())
+        feature.setAttributes([item.code, item.name, item.description])
+        feature.setGeometry(polygon)
+        records.append(feature)
+    if not provider.addFeatures(records)[0]:
+        raise ValueError('QGIS no pudo preparar los polígonos hidrogeológicos.')
+    layer.updateExtents()
+    return layer
+
+
+def _write(layer, path):
+    if path.exists() or path.is_symlink():
+        raise ValueError('Ya existe un archivo con ese nombre.')
+    options = QgsVectorFileWriter.SaveVectorOptions()
+    options.driverName = 'GPKG'
+    options.layerName = 'Hidrogeologia_IGME'
+    options.fileEncoding = 'UTF-8'
+    result = QgsVectorFileWriter.writeAsVectorFormatV3(
+        layer, str(path), QgsProject.instance().transformContext(), options)
+    if result[0] != QgsVectorFileWriter.NoError:
+        raise ValueError(f'No se pudo guardar la capa hidrogeológica. {result[1]}')
+
+
+def _style(layer, features, *, buffer=False):
+    classes = {feature.code: feature for feature in features}
+    colors = []
+    for code, feature in sorted(classes.items()):
+        source_color = getattr(feature, 'color', None)
+        if isinstance(source_color, (tuple, list)):
+            color = QColor(*source_color[:3])
+        else:
+            color = QColor(source_color) if source_color else QColor.fromHsv(crc32(code.encode('utf-8')) % 360, 116, 190)
+        if not color.isValid():
+            color = QColor('#789fa3')
+        symbol = QgsFillSymbol.createSimple({'color': color.name(),
+            'outline_color': color.darker(165).name(), 'outline_width': '0.14', 'joinstyle': 'round'})
+        colors.append(QgsRendererCategory(code, symbol, f'{code} · {feature.name}'))
+    layer.setRenderer(QgsCategorizedSymbolRenderer(_FIELDS[0], colors))
+    layer.setOpacity(.34 if buffer else .62)
+    layer.triggerRepaint()
+
+
+class _HydrogeologyTask(QgsTask):
+    def __init__(self, analysis, callback):
+        super().__init__('Recortar la hidrogeología del IGME', QgsTask.CanCancel)
+        self.geometry = bytes(analysis.geometry_wkb)
+        self.crs_wkt = str(analysis.crs_wkt)
+        self.callback = callback
+        self.result = None
+        self.error = ''
+
+    def run(self):
+        from .igme_hydrogeology import analyze_hydrogeology
+
+        try:
+            self.result = analyze_hydrogeology(self.geometry, self.crs_wkt,
+                                              buffer_m=_BUFFER_METRES, cancelled=self.isCanceled)
+            return not self.isCanceled()
+        except Exception as error:
+            self.error = str(error)
+            return False
+
+    def finished(self, success):
+        callback, self.callback = self.callback, None
+        if callback is not None:
+            callback(self, success)
+
+
+class IgmeHydrogeologyController(QObject):
+    def __init__(self, dialog):
+        super().__init__(dialog)
+        self.dialog = dialog
+        self.widget = dialog.basin_hydrology_widget.igme_hydrogeology_widget
+        self.project = QgsProject.instance()
+        self.analysis = self._key = self.result = self._task = None
+        self._layers, self._paths = {}, {}
+        self._show_on_map = False
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.timeout.connect(self._calculate)
+        self.widget.clip_requested.connect(self.show_clip)
+        self.widget.export_requested.connect(self.export)
+        self.widget.buffer_changed.connect(self._toggle_buffer)
+        dialog.basin_hydrology_widget.soil_analysis_changed.connect(self.set_analysis)
+        self.widget.set_actions_enabled(clip=False)
+
+    def set_analysis(self, analysis):
+        key = None if analysis is None else (
+            basin_fingerprint(analysis), analysis.cell_width, analysis.cell_height)
+        if key == self._key:
+            return
+        self._cancel()
+        self.project.removeMapLayers(list(self._layers.values()))
+        self._layers.clear()
+        self._paths.clear()
+        self.analysis, self._key, self.result = analysis, key, None
+        self.widget.set_rows(())
+        self.widget.set_summary('')
+        self.widget.set_actions_enabled(clip=False)
+        self.widget.set_status('' if analysis is None else 'Consultando el mapa hidrogeológico del IGME…')
+        if analysis is not None:
+            self._timer.start(0)
+
+    def _calculate(self):
+        if self.analysis is None or self._task is not None:
+            return
+        task = _HydrogeologyTask(self.analysis, self._finished)
+        self._task = task
+        self.widget.set_actions_enabled(clip=False)
+        self.widget.set_status('Recortando la hidrogeología con la divisoria activa…')
+        if QgsApplication.taskManager().addTask(task) == 0:
+            self._finished(task, False)
+
+    def _finished(self, task, success):
+        if task is not self._task:
+            return
+        self._task = None
+        if not success:
+            self.widget.set_actions_enabled(clip=True)
+            error = task.error or 'No se pudo completar el recorte hidrogeológico.'
+            self.widget.set_status(error + '\nPulsa «Recorte capa IGME» para volver a consultar el servicio.')
+            return
+        self.result = task.result
+        self.widget.set_rows((row.code, row.name, row.description, row.area_km2, row.percent)
+                             for row in self.result.rows)
+        self.widget.set_summary(self.result.summary)
+        ready = bool(self.result.features)
+        self.widget.set_status('' if ready else 'La divisoria queda fuera de la cobertura hidrogeológica del IGME.')
+        self.widget.set_actions_enabled(clip=ready, export=ready, buffer=bool(self.result.buffered_features))
+        if self._show_on_map:
+            self.show_clip()
+
+    def show_clip(self):
+        self._show_on_map = True
+        if self.result is None:
+            self._calculate()
+            return
+        try:
+            if self.result.features:
+                self._show_layer('basin', self.result.features)
+            self._toggle_buffer(self.widget.buffer_check.isChecked())
+        except (OSError, RuntimeError, ValueError) as error:
+            self._notify(str(error))
+
+    def _show_layer(self, kind, features):
+        root = self.project.layerTreeRoot()
+        layer = self.project.mapLayer(self._layers.get(kind, ''))
+        if layer is not None:
+            root.findLayer(layer.id()).setItemVisibilityChecked(True)
+            return
+        is_buffer = kind == 'buffer'
+        name = f'{_TITLE} · Buffer {_BUFFER_METRES} m' if is_buffer else _TITLE
+        path = self._paths.get(kind)
+        if path is None:
+            work = results_directory('Hidrogeologia_Trabajo', create=True)
+            path = work / f'IGME_{kind}_{uuid4().hex}.gpkg'
+            _write(_vector(features, self.result.crs_wkt, name), path)
+            self._paths[kind] = path
+        layer = QgsVectorLayer(f'{path}|layername=Hidrogeologia_IGME', name, 'ogr')
+        if not layer.isValid():
+            raise ValueError('QGIS no pudo abrir el recorte hidrogeológico.')
+        layer.setReadOnly(True)
+        layer.setAttribution(IGME_ATTRIBUTION)
+        layer.setAttributionUrl(_CATALOG)
+        layer.setCustomProperty(IGME_OWNER, kind)
+        _style(layer, features, buffer=is_buffer)
+        self.project.addMapLayer(layer, False)
+        above = root.findLayer(self._layers.get('basin', '')) if is_buffer else None
+        position = root.children().index(above) + 1 if above in root.children() else 0
+        root.insertLayer(position, layer).setExpanded(False)
+        self._layers[kind] = layer.id()
+
+    def _toggle_buffer(self, checked):
+        if self.result is None:
+            return
+        if checked and not self._show_on_map:
+            self.show_clip()
+            return
+        try:
+            if checked and self.result.buffered_features:
+                self._show_layer('buffer', self.result.buffered_features)
+            elif not checked:
+                band = self.project.layerTreeRoot().findLayer(self._layers.get('buffer', ''))
+                if band is not None:
+                    band.setItemVisibilityChecked(False)
+        except (OSError, RuntimeError, ValueError) as error:
+            with QSignalBlocker(self.widget.buffer_check):
+                self.widget.buffer_check.setChecked(False)
+            self._notify(str(error))
+
+    def export(self):
+        if self.analysis is None or self.result is None or not self.result.features:
+            return
+        try:
+            folder = _export_directory()
+            folder.mkdir(parents=True, exist_ok=True)
+            x, y = self.analysis.cell_width, self.analysis.cell_height
+            size = f'{x:g}m' if x == y else f'{x:g}x{y:g}m'
+            stem = f'Hidrogeologia_IGME_MDT{size}'
+            target = folder / f'{stem}.gpkg'
+            index = 2
+            while target.exists() or target.with_suffix('.qml').exists():
+                target = folder / f'{stem}_{index}.gpkg'
+                index += 1
+            _write(_vector(self.result.features, self.result.crs_wkt, _TITLE), target)
+            layer = QgsVectorLayer(str(target), _TITLE, 'ogr')
+            if layer.isValid():
+                _style(layer, self.result.features)
+                layer.saveNamedStyle(str(target.with_suffix('.qml')))
+            self._notify(f'Recorte hidrogeológico guardado en {target}.', Qgis.Success)
+        except (OSError, RuntimeError, ValueError) as error:
+            self._notify(str(error))
+
+    def _cancel(self):
+        self._timer.stop()
+        task, self._task = self._task, None
+        if task is not None:
+            task.callback = None
+            task.cancel()
+
+    def clear(self):
+        self._show_on_map = False
+        self.set_analysis(None)
+
+    def dispose(self):
+        self._cancel()
+
+    def _notify(self, text, level=Qgis.Warning):
+        if hasattr(self.dialog.iface, 'messageBar'):
+            self.dialog.iface.messageBar().pushMessage('HidroCAUMAX', text, level=level, duration=10)

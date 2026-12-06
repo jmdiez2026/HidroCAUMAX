@@ -327,39 +327,39 @@ def sample_quantiles(query, paths=None):
         input_flow=_finite(query.flow,0),extrapolate=True,method=METHOD)
 
 
-def render_quantile_plots(snapshot,width=1100,height=500,font_family=None,*,fit_height=False,selected=None):
+def render_quantile_plots(snapshot,width=1100,height=500,font_family=None,*,fit_height=False,
+                          selected=None,responsive_pair=False):
     """Render the same responsive, integer-labelled Qci/T plots for screen and PDF."""
     from .quantile_graphics import render
     state=_normalise(snapshot)
     return render(state,_known(state['flows']),
                   estimate_flow(state['input_period'],state['flows'],state['extrapolate']),
                   estimate_period(state['input_flow'],state['flows'],state['extrapolate']),
-                  width,height,font_family,fit_height=fit_height,selected=selected)
+                  width,height,font_family,fit_height=fit_height,selected=selected,
+                  responsive_pair=responsive_pair)
 
 
 class _Plots(QWidget):
+    PLOT_WIDTH = 640
+    PLOT_HEIGHT = 263
+    MIN_PLOT_HEIGHT = 148
+
     def __init__(self,parent):
-        super().__init__(parent);self.state=None;self.selected=None;self.setMinimumHeight(263)
+        super().__init__(parent);self.state=None;self.selected=None
         policy=QSizePolicy(QSizePolicy.Expanding,QSizePolicy.Preferred)
         policy.setHeightForWidth(True);self.setSizePolicy(policy)
-    def sizeHint(self):return QSize(640,263)
+        self.setMaximumHeight(self.PLOT_HEIGHT)
+
+    def sizeHint(self):return QSize(self.PLOT_WIDTH,self.PLOT_HEIGHT)
+
+    def minimumSizeHint(self):return QSize(0,self.MIN_PLOT_HEIGHT)
+
     def heightForWidth(self,width):
-        # Another 10% reduction of the *current* Qci panel, without scaling fonts.
-        base=680 if width<580 else 360
-        if self.state is None:return round(base*.729)
-        from .quantile_graphics import geometry
-        state=self.state
-        height=geometry(state,_known(state['flows']),
-            estimate_flow(state['input_period'],state['flows'],state['extrapolate']),
-            estimate_period(state['input_flow'],state['flows'],state['extrapolate']),width,base)['height']
-        return round(height*.729)
-    def resizeEvent(self,event):
-        super().resizeEvent(event)
-        height=self.heightForWidth(self.width())
-        if self.minimumHeight()!=height:
-            self.setMinimumHeight(height);self.updateGeometry()
+        return min(self.PLOT_HEIGHT,max(self.MIN_PLOT_HEIGHT,
+                                       round(self.PLOT_HEIGHT*width/self.PLOT_WIDTH)))
+
     def _render_size(self):
-        return max(320,self.width()),max(self.heightForWidth(self.width()),self.height())
+        return self.width(),self.height()
 
     def mousePressEvent(self,event):
         if event.button()!=Qt.LeftButton or self.state is None:
@@ -371,7 +371,7 @@ class _Plots(QWidget):
         layout=geometry(state,known,
             estimate_flow(state['input_period'],state['flows'],state['extrapolate']),
             estimate_period(state['input_flow'],state['flows'],state['extrapolate']),
-            width,height,fit_height=True)
+            width,height,self.font().family(),fit_height=True,responsive_pair=True)
         picked=pick_linked_curve(layout,known,
             event.x()*layout['width']/max(1,self.width()),
             event.y()*layout['height']/max(1,self.height()),
@@ -386,8 +386,8 @@ class _Plots(QWidget):
         painter=QPainter(self)
         if self.state is not None:
             width,height=self._render_size()
-            png=render_quantile_plots(self.state,width,height,
-                fit_height=True,selected=self.selected)
+            png=render_quantile_plots(self.state,width,height,self.font().family(),
+                fit_height=True,selected=self.selected,responsive_pair=True)
             painter.drawImage(self.rect(),QImage.fromData(png))
         else:painter.fillRect(self.rect(),QColor('white'))
         painter.end()
@@ -555,7 +555,6 @@ class FlowQuantileWidget(QWidget):
         self.method_label.setText(text['method_note'])
         self.extrapolate_check.setToolTip(text['method_note'])
         self.plots.state=self.snapshot()
-        self.plots.setMinimumHeight(self.plots.heightForWidth(self.plots.width()))
         self.plots.updateGeometry();self.plots.update()
         self.course_profile.set_period(self._state['input_period'],
                                        self._state['extrapolate'])

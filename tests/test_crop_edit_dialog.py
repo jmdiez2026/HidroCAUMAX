@@ -288,6 +288,9 @@ class CropEditDialogTests(unittest.TestCase):
         before = self.widget.snapshot()
         for kind, mean in (('po', 10), ('pd', 40)):
             with self.subTest(kind=kind):
+                if snczi:
+                    self.dialog.analysis_tabs.setCurrentIndex(3 if kind == 'po' else 1)
+                    self.case.fixture.app.processEvents()
                 check = getattr(self.widget, f'{kind}_buffer_check')
                 self.assertFalse(check.isChecked())
                 if legacy:

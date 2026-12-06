@@ -15,6 +15,7 @@ _NATIVE_DIALOGS = {
 }
 _MAXIMUM_WIDGET_SIZE = 16777215
 _COMPACT_HEIGHT = '_hidrocaumax_original_button_height'
+SNZI_FOOTER_HEIGHT = '_hidrocaumax_snzi_footer_height'
 
 
 def _is_native_dialog(widget):
@@ -29,7 +30,7 @@ def _is_native_dialog(widget):
 
 
 def _compact_button(button):
-    if button.property(_COMPACT_HEIGHT) is not None:
+    if button.property(_COMPACT_HEIGHT) is not None or button.property(SNZI_FOOTER_HEIGHT):
         return
     hint = button.sizeHint()
     option = QStyleOptionButton()

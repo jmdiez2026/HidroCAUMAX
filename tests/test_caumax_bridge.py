@@ -565,6 +565,8 @@ class BridgeTests(unittest.TestCase):
 
     def test_logo_reserves_width_and_scales_label_and_height(self):
         self.valid_query()
+        reference = max(control.height() for control in (self.dialog.btnReport, self.dialog.btnCalculate,
+                                                         self.dialog.btnClose))
         with patch.object(bridge_module.QTimer,'singleShot'):
             self.bridge.start()
         button=self.basin_button()
@@ -575,12 +577,41 @@ class BridgeTests(unittest.TestCase):
         self.assertFalse(button.icon().isNull())
         self.assertGreater(button.sizeHint().width(),before_width)
         self.assertAlmostEqual(button.font().pointSizeF()/self.dialog.btnReport.font().pointSizeF(),1.1)
-        self.assertEqual(button.height(),round(round(self.dialog.btnReport.height()*1.1)*1.1))
+        self.assertEqual(button.height(), round(round(round(reference * 1.1) * 1.1) * 1.1))
         self.assertGreaterEqual(button.minimumWidth(),button.fontMetrics().horizontalAdvance(button.text())+button.iconSize().width()+4)
         self.assertEqual(button.text(),'SNZI-Análisis Cuenca')
         self.assertLessEqual(button.iconSize().height(),button.height()-4)
         self.assertGreater(button.iconSize().width(),0)
         self.assertAlmostEqual(button.iconSize().width()/button.iconSize().height(),344/150,delta=.25)
+
+    def test_native_footer_adds_ten_percent_to_each_normal_height_once(self):
+        self.dialog.resize(700, 500)
+        native = (self.dialog.btnReport, self.dialog.btnCalculate, self.dialog.btnClose)
+        for control, height in zip(native, (21, 24, 27)):
+            control.setFixedHeight(height)
+        self.app.processEvents()
+        with patch.object(bridge_module, '_FOOTER_HEIGHT_SCALE', 1.):
+            self.bridge.start()
+            for _ in range(3):
+                self.bridge.scan()
+                self.app.processEvents()
+            normal = [(control.text(), control.width(), control.height())
+                      for control in (self.basin_button(), *native)]
+            self.bridge.stop()
+            self.app.processEvents()
+        self.assertEqual([control.height() for control in native], [21, 24, 27])
+        self.bridge.start()
+        for _ in range(3):
+            self.bridge.scan()
+            self.app.processEvents()
+        footer = (self.basin_button(), *native)
+        after = [(control.text(), control.width(), control.height()) for control in footer]
+        self.assertEqual(after, [(label, width, round(height * 1.1)) for label, width, height in normal])
+        centres = [control.geometry().center().y() for control in footer]
+        self.assertLessEqual(max(centres) - min(centres), 1)
+        self.bridge.stop()
+        self.app.processEvents()
+        self.assertEqual([control.height() for control in native], [21, 24, 27])
 
     def test_only_successful_pdf_with_real_header_opens_the_exact_selected_path(self):
         self.valid_query()
@@ -686,6 +717,8 @@ def outer():
             native.txtResultReturnPeriod.setText('5')
             native.lastValidPoint = QgsPointXY(341825, 4646700)
             native.btnReport.setEnabled(True)
+            self.app.processEvents()
+            reference = max(control.height() for control in (native.btnReport, native.btnCalculate, native.btnClose))
             with patch.object(bridge_module.QTimer,'singleShot'):
                 self.bridge.start()
                 self.bridge.scan()
@@ -697,7 +730,7 @@ def outer():
             self.assertIsNotNone(button)
             self.assertFalse(button.icon().isNull())
             self.assertAlmostEqual(button.font().pointSizeF()/native.btnReport.font().pointSizeF(),1.1)
-            self.assertEqual(button.height(),round(round(native.btnReport.height()*1.1)*1.1))
+            self.assertEqual(button.height(), round(round(round(reference * 1.1) * 1.1) * 1.1))
             self.assertGreaterEqual(button.minimumWidth(),button.fontMetrics().horizontalAdvance(button.text())+button.iconSize().width()+4)
             self.assertGreaterEqual(native.width(),dialog_size_before_logo.width())
             self.assertTrue(button.isEnabled())

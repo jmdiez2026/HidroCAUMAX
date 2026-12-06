@@ -28,7 +28,7 @@ _REFERENCE_HINT = 'Usa las celdas válidas dentro de la divisoria que quedan fue
 
 
 class _CropValueDialog(QDialog):
-    def __init__(self, parent, count, initial, apply_operation):
+    def __init__(self, parent, count, initial, apply_operation, *, unit='mm', categories=None):
         super().__init__(parent)
         self.setWindowTitle('Editar valores del ráster')
         self.apply_operation = apply_operation
@@ -36,15 +36,34 @@ class _CropValueDialog(QDialog):
         layout.addWidget(QLabel('1 celda seleccionada' if count == 1 else f'{count} celdas seleccionadas'))
         self.operation = QComboBox(self)
         self.operation.setAccessibleName('Operación sobre las celdas seleccionadas')
-        for key, (label, _) in _NUMERIC_OPERATIONS.items():
+        self._numeric_operations = dict(_NUMERIC_OPERATIONS)
+        if unit != 'mm':
+            suffix = f' ({unit})' if unit else ''
+            self._numeric_operations['value'] = (f'Asignar un valor{suffix}', 'Introduce el nuevo valor.')
+            self._numeric_operations['add'] = (f'Sumar una cantidad{suffix}', _NUMERIC_OPERATIONS['add'][1])
+        if categories:
+            self._numeric_operations = {'value': ('Asignar una clase', 'Selecciona la nueva clase.')}
+        for key, (label, _) in self._numeric_operations.items():
             self.operation.addItem(label, key)
-        for key, percentile in _PERCENTILES.items():
-            self.operation.addItem(f'Percentil {percentile} de la cuenca', key)
-        self.operation.addItem('Media de la cuenca', 'mean')
+        if not categories:
+            for key, percentile in _PERCENTILES.items():
+                self.operation.addItem(f'Percentil {percentile} de la cuenca', key)
+            self.operation.addItem('Media de la cuenca', 'mean')
         layout.addWidget(self.operation)
         self.value = QLineEdit(initial, self)
         self.value.setAccessibleName('Valor de la operación')
         layout.addWidget(self.value)
+        self.category = None
+        if categories:
+            self.category = QComboBox(self)
+            self.category.setAccessibleName('Clase de la celda')
+            self.category.addItem('Selecciona una clase', '')
+            for code, label in categories.items():
+                code_text = format(code, 'g')
+                self.category.addItem(f'{code_text} · {label}', code_text)
+            selected = self.category.findData(initial)
+            self.category.setCurrentIndex(max(0, selected))
+            layout.addWidget(self.category)
         self.hint = QLabel(self)
         self.hint.setWordWrap(True)
         layout.addWidget(self.hint)
@@ -65,19 +84,25 @@ class _CropValueDialog(QDialog):
         self.value.textEdited.connect(self.error.hide)
         self._update_operation()
         self.value.setText(initial)
-        self.value.setFocus()
-        self.value.selectAll()
+        if self.category is None:
+            self.value.setFocus()
+            self.value.selectAll()
+        else:
+            self.category.setFocus()
 
     def _update_operation(self):
-        numeric = _NUMERIC_OPERATIONS.get(self.operation.currentData())
-        self.value.setVisible(numeric is not None)
+        numeric = self._numeric_operations.get(self.operation.currentData())
+        self.value.setVisible(numeric is not None and self.category is None)
         self.value.clear()
         self.hint.setText(numeric[1] if numeric else _REFERENCE_HINT)
         self.error.hide()
 
     def accept(self):
         try:
-            self.apply_operation(self.operation.currentData(), self.value.text())
+            value = self.value.text() if self.category is None else self.category.currentData()
+            if self.category is not None and not value:
+                raise ValueError('Selecciona una clase del ráster.')
+            self.apply_operation(self.operation.currentData(), value)
         except ValueError as error:
             self.error.setText(str(error))
             self.error.show()
@@ -88,10 +113,16 @@ class _CropValueDialog(QDialog):
 class CropEditModel(QAbstractTableModel):
     message = pyqtSignal(str)
 
-    def __init__(self, grid, parent=None, *, basin_mask=None):
+    def __init__(self, grid, parent=None, *, basin_mask=None, unit='mm', minimum=0, categories=None):
         super().__init__(parent)
         self.grid = grid
         self.basin_mask = grid.valid if basin_mask is None else basin_mask & grid.valid
+        self.unit = unit
+        self.minimum = minimum
+        self.categories = dict(categories or ())
+        self.invalid_value_message = ('Elige un código de clase del ráster.' if self.categories else
+            INVALID_VALUE_MESSAGE if unit == 'mm' and minimum == 0 else
+            'Introduce un valor finito y representable en este ráster.')
         self.edits = {}
         self.invalid_edits = {}
 
@@ -124,7 +155,10 @@ class CropEditModel(QAbstractTableModel):
             x,y = gt[0]+(col+.5)*gt[1],gt[3]+(row+.5)*gt[5]
             if not valid:
                 return 'NoData o celda no válida; no editable.'
-            return f'X: {x:.2f} m · Y: {y:.2f} m\nValor: {self.data(index, Qt.DisplayRole)} mm'
+            value = self.data(index, Qt.DisplayRole)
+            class_label = self.categories.get(self.edits.get((row, col), self.grid.physical(row, col)))
+            detail = f'{value} · {class_label}' if class_label else f'{value} {self.unit}'.rstrip()
+            return f'X: {x:.2f} m · Y: {y:.2f} m\nValor: {detail}'
         if role == Qt.BackgroundRole:
             if not valid:
                 return QColor('#e5e5e5')
@@ -155,7 +189,7 @@ class CropEditModel(QAbstractTableModel):
         except (ValueError,TypeError,OverflowError):
             self.invalid_edits[row, col] = entered
             self.dataChanged.emit(index, index, [Qt.DisplayRole, Qt.EditRole, Qt.BackgroundRole])
-            self.message.emit(INVALID_VALUE_MESSAGE)
+            self.message.emit(self.invalid_value_message)
             return False
         self._assign(row, col, number)
         self.dataChanged.emit(index,index,[Qt.DisplayRole,Qt.EditRole,Qt.BackgroundRole])
@@ -170,8 +204,13 @@ class CropEditModel(QAbstractTableModel):
     def _validate_values(self, values):
         with np.errstate(over='ignore', invalid='ignore'):
             raw = (values - self.grid.offset) / self.grid.scale
-        if np.any(~np.isfinite(values) | (values < 0) | ~np.isfinite(raw) | (raw == self.grid.nodata)):
-            raise ValueError(INVALID_VALUE_MESSAGE)
+        invalid = ~np.isfinite(values) | ~np.isfinite(raw) | (raw == self.grid.nodata)
+        if self.minimum is not None:
+            invalid |= values < self.minimum
+        if self.categories:
+            invalid |= ~np.isin(values, tuple(self.categories))
+        if np.any(invalid):
+            raise ValueError(self.invalid_value_message)
 
     def _assign(self, row, col, number):
         self.invalid_edits.pop((row, col), None)
@@ -181,7 +220,7 @@ class CropEditModel(QAbstractTableModel):
             self.edits[row, col] = number
 
     def _report_edits(self):
-        self.message.emit(INVALID_VALUE_MESSAGE if self.invalid_edits
+        self.message.emit(self.invalid_value_message if self.invalid_edits
                           else f'Celdas modificadas en esta edición: {len(self.edits)}')
 
     def clear_edits(self):
@@ -224,7 +263,7 @@ class CropEditModel(QAbstractTableModel):
                 raise ValueError('No quedan celdas válidas sin seleccionar dentro de la divisoria.')
             if operation in _PERCENTILES:
                 return np.percentile(values, _PERCENTILES[operation])
-            maximum = values.max()
+            maximum = np.max(np.abs(values))
             return np.mean(values / maximum) * maximum if maximum else 0.
         try:
             number = float(value.strip().replace(',', '.').replace('−', '-'))
@@ -276,7 +315,7 @@ class _CropCellDelegate(QStyledItemDelegate):
 
 class CropEditorDialog(QDialog):
     def __init__(self, grid, label, parent=None, *, canvas=None, native_crs=None,
-                 basin_mask=None, on_save=None):
+                 basin_mask=None, on_save=None, unit='mm', minimum=0, categories=None):
         super().__init__(parent)
         self.setWindowTitle('HidroCAUMAX · Editar ráster ' + label)
         self._canvas = canvas
@@ -309,7 +348,8 @@ class CropEditorDialog(QDialog):
         instructions = QLabel(help_text + 'Las celdas grises quedan excluidas.')
         instructions.setWordWrap(True)
         layout.addWidget(instructions)
-        self.model = CropEditModel(grid, self, basin_mask=basin_mask)
+        self.model = CropEditModel(grid, self, basin_mask=basin_mask, unit=unit,
+                                   minimum=minimum, categories=categories)
         self.view = QTableView(self)
         self.view.setModel(self.model)
         self.view.setSelectionMode(QAbstractItemView.ExtendedSelection)
@@ -549,7 +589,8 @@ class CropEditorDialog(QDialog):
             if not sip.isdeleted(self) and self.isVisible():
                 self.model.apply_operation(mask, operation, value)
 
-        dialog = _CropValueDialog(parent, count, initial, apply)
+        dialog = _CropValueDialog(parent, count, initial, apply,
+                                  unit=self.model.unit, categories=self.model.categories)
         result = dialog.exec()
         if not sip.isdeleted(dialog):
             dialog.deleteLater()

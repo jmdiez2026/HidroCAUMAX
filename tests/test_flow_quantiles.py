@@ -12,8 +12,9 @@ from unittest.mock import patch
 os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
 import numpy as np
 from osgeo import gdal,osr
+from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtGui import QImage
-from qgis.PyQt.QtTest import QSignalSpy
+from qgis.PyQt.QtTest import QSignalSpy, QTest
 from qgis.core import QgsApplication,QgsCoordinateReferenceSystem
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -165,6 +166,48 @@ class QtAndSamplingTests(unittest.TestCase):
         widget.period_spin.setValue(20)
         self.assertEqual(widget.snapshot()['input_flow'],state['input_flow'])
         widget.close()
+
+    def test_snczi_screen_pair_stays_horizontal_and_clickable_when_narrow(self):
+        from caumax_consulta.quantile_graphics import geometry, plot_curve_point
+
+        widget = f.FlowQuantileWidget()
+        state = snapshot([8, 14, 23, 45, 70, 120])
+        widget.restore(state)
+        widget.show()
+        self.addCleanup(widget.close)
+        known = f._known(state['flows'])
+        forward = f.estimate_flow(state['input_period'], state['flows'], state['extrapolate'])
+        inverse = f.estimate_period(state['input_flow'], state['flows'], state['extrapolate'])
+        sizes = []
+        for width in (360, 480, 720, 480):
+            with self.subTest(width=width):
+                widget.resize(width, widget.sizeHint().height())
+                self.app.processEvents()
+                plot = widget.plots
+                rendered_width, rendered_height = plot._render_size()
+                layout = geometry(state, known, forward, inverse, rendered_width, rendered_height,
+                                  plot.font().family(), fit_height=True, responsive_pair=True)
+                left, right = layout['axes']
+                self.assertFalse(layout['stacked'])
+                self.assertEqual(left.top(), right.top())
+                self.assertEqual(left.bottom(), right.bottom())
+                self.assertLess(left.right(), right.left())
+                self.assertLess(right.right(), rendered_width)
+                self.assertEqual(layout['height'], rendered_height)
+                self.assertLessEqual(rendered_height, plot.PLOT_HEIGHT)
+                with patch.object(f, 'render_quantile_plots', wraps=f.render_quantile_plots) as render:
+                    self.assertFalse(plot.grab().isNull())
+                self.assertTrue(render.call_args.kwargs['responsive_pair'])
+                for index in (0, 1):
+                    plot.selected = None
+                    QTest.mouseClick(plot, Qt.LeftButton,
+                                     pos=plot_curve_point(layout, 25, 45, index).toPoint())
+                    self.assertIsNotNone(plot.selected)
+                    self.assertAlmostEqual(plot.selected[1], 45, delta=1)
+                sizes.append((rendered_width, rendered_height, layout['font'].pixelSize()))
+        self.assertEqual(sizes[1], sizes[3])
+        for small, large in zip(sizes[0], sizes[2]):
+            self.assertLess(small, large)
 
     def test_actual_pngs_render_empty_single_ambiguous_and_regular_panels(self):
         for label,flows in [('empty',[None]*6),('single',[None,None,20,None,None,None]),

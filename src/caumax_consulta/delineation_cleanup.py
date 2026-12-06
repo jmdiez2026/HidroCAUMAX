@@ -14,6 +14,8 @@ HYPSOMETRIC_CONTOURS_OWNER = 'HidroCAUMAX/hypsometry_contours_owner'
 HYPSOMETRIC_SELECTION_OWNER = 'HidroCAUMAX/hypsometry_selection_owner'
 HYPSOMETRIC_GROUP_OWNER = 'HidroCAUMAX/hypsometry_group_owner'
 CLC_OWNER = 'HidroCAUMAX/clc2000_basin_clip'
+CLIMATE_OWNER = 'HidroCAUMAX/agroclimate_basin_clip'
+IGME_OWNER = 'HidroCAUMAX/igme_hydrogeology_basin_clip'
 
 OWNER_PROPERTIES = (
     'HidroCAUMAX/course_owner',
@@ -22,6 +24,8 @@ OWNER_PROPERTIES = (
     'HidroCAUMAX/drainage_owner',
     'HidroCAUMAX/soil_basin_clip',
     CLC_OWNER,
+    CLIMATE_OWNER,
+    IGME_OWNER,
     HYPSOMETRIC_CONTOURS_OWNER,
     HYPSOMETRIC_SELECTION_OWNER,
     HYPSOMETRIC_GROUP_OWNER,

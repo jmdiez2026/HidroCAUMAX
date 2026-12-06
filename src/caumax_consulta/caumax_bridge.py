@@ -14,7 +14,7 @@ import types
 from typing import Optional, Union
 
 from osgeo import gdal, osr
-from qgis.PyQt.QtCore import QObject, QEvent, QSize, QTimer, QUrl
+from qgis.PyQt.QtCore import QObject, QEvent, QSize, QTimer, Qt, QUrl
 from qgis.PyQt.QtGui import QDesktopServices, QFont, QFontInfo, QIcon, QImage, QPixmap
 from qgis.PyQt.QtWidgets import QApplication, QBoxLayout, QDialog, QPushButton
 from qgis.core import (
@@ -22,9 +22,11 @@ from qgis.core import (
 )
 
 from .grid import cell_at_point
+from .native_dialog_resize import SNZI_FOOTER_HEIGHT
 
 
 BUTTON_NAME = 'btnCuencaHidrograficaAuxiliar'
+_FOOTER_HEIGHT_SCALE = 1.10
 LOGO_PATH = Path(__file__).resolve().parent / 'assets' / 'gea_uva.png'
 BUTTON_STYLE = '''
 QPushButton { background-color: #D9F0FF; border: 1px solid #7EB4D0;
@@ -68,37 +70,36 @@ def _set_gea_icon(button):
 
 
 class _LogoBasinButton(QPushButton):
-    """Keep the label and logo size while making the existing button 10% taller."""
+    """Keep the existing label and logo proportions in the taller footer."""
     SCALE = 1.10
     HEIGHT_SCALE = 1.10
 
     def __init__(self, text, parent=None):
-        self._reference_buttons = ()
+        self._reference_button = None
+        self._reference_height = 0
         self._logo = QPixmap()
         super().__init__(text, parent)
+        self.setProperty(SNZI_FOOTER_HEIGHT, True)
 
-    def match_reference_buttons(self, buttons):
-        self._reference_buttons = tuple(buttons)
-        for button in self._reference_buttons:
-            button.ensurePolished()
-            button.installEventFilter(self)
+    def match_reference_button(self, button, height):
+        self._reference_button = button
+        self._reference_height = height
+        button.installEventFilter(self)
         self._update_relative_size()
 
     def _update_relative_size(self):
         try:
-            if not self._reference_buttons:
+            if self._reference_button is None:
                 return
-            font = QFont(self._reference_buttons[0].font())
+            font = QFont(self._reference_button.font())
             points = font.pointSizeF()
             if points <= 0:
                 points = QFontInfo(font).pointSizeF()
             font.setPointSizeF(points * self.SCALE)
             self.setFont(font)
-            reference_height = max(
-                button.height() if button.isVisible() else button.sizeHint().height()
-                for button in self._reference_buttons)
-            original_height = max(1, round(reference_height * self.SCALE))
-            self.setFixedHeight(max(1, round(original_height * self.HEIGHT_SCALE)))
+            original_height = max(1, round(self._reference_height * self.SCALE))
+            existing_height = round(original_height * self.HEIGHT_SCALE)
+            self.setFixedHeight(max(1, round(existing_height * _FOOTER_HEIGHT_SCALE)))
             if not self._logo.isNull():
                 height = max(1, min(self.fontMetrics().height(), original_height - 4))
                 width = max(1, round(height * self._logo.width() / self._logo.height()))
@@ -112,9 +113,7 @@ class _LogoBasinButton(QPushButton):
             return
 
     def eventFilter(self, watched, event):
-        if (event.type() in (QEvent.FontChange, QEvent.StyleChange)
-                or (event.type() == QEvent.Resize
-                    and event.size().height() != event.oldSize().height())):
+        if event.type() in (QEvent.FontChange, QEvent.StyleChange):
             QTimer.singleShot(0, self._update_relative_size)
         return super().eventFilter(watched, event)
 
@@ -455,6 +454,7 @@ class _Binding:
     observed_signature: object = None
     auto_reselection: bool = False
     reselect_connections: list = None
+    footer_constraints: tuple = ()
 
 
 class CaumaxBridge(QObject):
@@ -539,13 +539,22 @@ class CaumaxBridge(QObject):
         button.setStyleSheet(BUTTON_STYLE)
         button.setToolTip('Delimitar la cuenca del último punto consultado correctamente en CAUMAX')
         button.setEnabled(False)
-        button.match_reference_buttons(
-            layout.itemAt(index).widget()
-            for index in range(layout.indexOf(dialog.btnReport), layout.count())
-            if isinstance(layout.itemAt(index).widget(), QPushButton))
-        layout.insertWidget(layout.indexOf(dialog.btnReport), button)
+        native_buttons = tuple(control for name in ('btnReport', 'btnCalculate', 'btnClose')
+                               if isinstance(control := getattr(dialog, name, None), QPushButton)
+                               and layout.indexOf(control) >= 0)
+        heights = tuple(control.height() if control.isVisible() else control.sizeHint().height()
+                        for control in native_buttons)
+        button.match_reference_button(dialog.btnReport, max(heights, default=dialog.btnReport.sizeHint().height()))
+        footer_constraints = tuple((control, control.minimumHeight(), control.maximumHeight(),
+                                    layout.itemAt(layout.indexOf(control)).alignment())
+                                   for control in native_buttons)
+        for (control, _, _, alignment), height in zip(footer_constraints, heights):
+            control.setProperty(SNZI_FOOTER_HEIGHT, True)
+            control.setFixedHeight(max(1, round(height * _FOOTER_HEIGHT_SCALE)))
+            layout.setAlignment(control, (alignment & ~Qt.AlignVertical_Mask) | Qt.AlignVCenter)
+        layout.insertWidget(layout.indexOf(dialog.btnReport), button, alignment=Qt.AlignVCenter)
         key = id(dialog)
-        binding = _Binding(dialog, module, button, layout, [])
+        binding = _Binding(dialog, module, button, layout, [], footer_constraints=footer_constraints)
         self._bindings[key] = binding
         dialog.btnReport.installEventFilter(self)
 
@@ -778,6 +787,14 @@ class CaumaxBridge(QObject):
             except (RuntimeError, TypeError):
                 pass
         binding.connections.clear()
+        for control, minimum, maximum, alignment in binding.footer_constraints:
+            try:
+                control.setMinimumHeight(minimum)
+                control.setMaximumHeight(maximum)
+                control.setProperty(SNZI_FOOTER_HEIGHT, None)
+                binding.layout.setAlignment(control, alignment)
+            except RuntimeError:
+                pass
         try:
             binding.layout.removeWidget(binding.button)
             binding.button.setParent(None)

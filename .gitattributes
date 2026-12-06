@@ -9,3 +9,5 @@ tests/** text eol=lf
 
 # Last rule wins: preserve every packaged file, including README.md, exactly.
 src/caumax_consulta/** -text
+# The existing Qci module uses CRLF. Keep its packaged bytes and check real trailing spaces.
+src/caumax_consulta/flow_quantiles.py whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
