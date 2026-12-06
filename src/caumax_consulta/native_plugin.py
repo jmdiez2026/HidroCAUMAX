@@ -5,7 +5,7 @@ from qgis.PyQt.QtWidgets import (QAction, QDialog, QDialogButtonBox, QFileDialog
                                  QMenu, QMessageBox, QToolButton, QVBoxLayout)
 from qgis.core import Qgis, QgsApplication, QgsTask
 from pathlib import Path
-from .storage_layout import is_isolated_preview_profile, is_test_profile, results_directory
+from .storage_layout import is_soils_preview_profile, results_directory
 
 from .caumax_bridge import CaumaxBridge
 from .basin_dialog import BasinDialog
@@ -131,7 +131,7 @@ class NativeCaumaxPlugin(QObject):
                                      self.iface.mainWindow())
         self._command_crs.bind(self.migrate_action.triggered, self._start_results_migration)
         self.iface.addPluginToMenu(self.MENU, self.migrate_action)
-        if is_isolated_preview_profile():
+        if is_soils_preview_profile():
             self.migrate_action.setEnabled(False)
         self.reference_action = QAction('Cargar o retirar capas HidroCAUMAX', self.iface.mainWindow())
         self.reference_action.setCheckable(True)
@@ -235,7 +235,7 @@ class NativeCaumaxPlugin(QObject):
         self.update_action.setIcon(QgsApplication.getThemeIcon('/mActionRefresh.svg'))
         self.help_action.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'help_manual.svg')))
         for action, caption, tip in (
-                (self.action, 'HidroCAUMAX PRUEBA' if is_test_profile() else 'HidroCAUMAX v.1.0',
+                (self.action, 'HidroCAUMAX v.1.0',
                  'Complementos > CAUMAX > CARGAR CAPAS CAUMAX'),
                 (self.reference_action, 'Capas', 'Cargar las capas de referencia HidroCAUMAX'),
                 (self.open_action, 'Abrir proyecto', 'Abrir consultas SNCZI y aplicaciones IC-5.2 desde JSON'),

@@ -82,8 +82,8 @@ def cache_roots():
     # Do not include TauDEM executables, original CAUMAX data or arbitrary
     # parent directories. Earlier QGIS sessions use the ordinary Windows TEMP.
     from .boundary_layers import storage_directory
-    from .storage_layout import is_isolated_preview_profile, temporary_namespace
-    if is_isolated_preview_profile():
+    from .storage_layout import is_soils_preview_profile, temporary_namespace
+    if is_soils_preview_profile():
         temporary = Path(tempfile.gettempdir())
         runtime = Path.home() / 'AppData/Local/Temp' if os.name == 'nt' else temporary
         return (storage_directory(), temporary / temporary_namespace('HidroCAUMAX') / 'dem_variants',

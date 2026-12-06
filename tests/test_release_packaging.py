@@ -96,6 +96,31 @@ def attach_windows_fixture(test):
 
 
 class ReleasePackagingTests(unittest.TestCase):
+    def test_official_package_activates_from_qgis_default_profile(self):
+        source = ROOT / 'src/caumax_consulta'
+        if builder.read_metadata(source)['experimental'] == 'True':
+            self.skipTest('This launch contract applies to the official package.')
+        with tempfile.TemporaryDirectory() as folder:
+            profile = Path(folder) / 'profiles/default'
+            name = 'hidrocaumax_default_activation'
+            spec = importlib.util.spec_from_file_location(name, source / '__init__.py')
+            plugin = importlib.util.module_from_spec(spec)
+            native_instance, iface = object(), object()
+
+            def create_native(received_iface):
+                self.assertIs(received_iface, iface)
+                return native_instance
+
+            core = SimpleNamespace(QgsApplication=SimpleNamespace(qgisSettingsDirPath=lambda: str(profile)))
+            with patch.dict('sys.modules', {
+                name: plugin,
+                name + '.native_plugin': SimpleNamespace(NativeCaumaxPlugin=create_native),
+                'qgis': SimpleNamespace(core=core),
+                'qgis.core': core,
+            }):
+                spec.loader.exec_module(plugin)
+                self.assertIs(plugin.classFactory(iface), native_instance)
+
     def test_actual_plugin_manager_metadata_description_category_and_author(self):
         """The shipped plugin ZIP and the self-hosted QGIS feed share exact labels."""
         source = ROOT / 'src/caumax_consulta'

@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.80 (06/12/2026)
+
+- La edición oficial se activa en el perfil `default` de QGIS y recibe actualizaciones del repositorio estable.
+- Mantiene la cabecera fija y las cinco pestañas de análisis en SNCZI e IC-5.2.
+
 # HidroCAUMAX 1.0.79 (06/12/2026)
 
 - Los análisis **SNCZI** e **IC-5.2** tienen cinco pestañas y una cabecera fija con la resolución del MDT y el suavizado de la divisoria.
