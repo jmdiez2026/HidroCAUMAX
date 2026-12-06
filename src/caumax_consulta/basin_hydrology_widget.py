@@ -632,6 +632,7 @@ class BasinHydrologyWidget(QWidget):
         self.status_label.setWordWrap(True)
         layout.addWidget(self.status_label)
         self.cancel_button = QPushButton('Cancelar cálculo',self)
+        self.cancel_button.setStyleSheet('QPushButton { padding: 3px 14px; min-height: 0px; }')
         self.cancel_button.hide()
         layout.addWidget(self.cancel_button)
         self.cancel_button.clicked.connect(lambda checked=False:self.cancel_requested.emit())
