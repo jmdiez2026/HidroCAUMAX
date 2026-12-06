@@ -322,6 +322,8 @@ class RationalBasinDialogTests(unittest.TestCase):
 
         for dialog in (self.dialog, snzi):
             with self.subTest(source=dialog.query.source_kind):
+                if dialog is snzi:
+                    dialog.analysis_tabs.setCurrentIndex(2)
                 dialog.show()
                 self.canvas.resize(400, 400)
                 self.canvas.setDestinationCrs(query.crs)
@@ -848,6 +850,8 @@ class RationalBasinDialogTests(unittest.TestCase):
         from qgis.PyQt.QtWidgets import QDialogButtonBox
 
         dialog = self.dialog
+        dialog.show()
+        self.fixture.app.processEvents()
         controls = dialog.save_project_button.parentWidget().layout()
         self.assertEqual(dialog.save_project_button.text(), 'Guardar Aplicación')
         self.assertEqual(dialog.open_project_button.text(), 'Abrir Aplicación')

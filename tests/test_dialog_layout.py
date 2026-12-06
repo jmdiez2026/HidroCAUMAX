@@ -101,9 +101,9 @@ class DialogLayoutTests(unittest.TestCase):
             baseline.setParent(None)
             baseline.deleteLater()
 
-    def test_report_buttons_are_compact_left_aligned_with_close_at_right_in_one_row(self):
+    def test_report_buttons_stay_compact_and_wrap_at_narrow_widths(self):
         dialog=self.dialog
-        dialog.analysis_tabs.setCurrentIndex(1)
+        dialog.analysis_tabs.setCurrentIndex(4)
         buttons=(dialog.save_project_button,dialog.open_project_button,dialog.report_button,dialog.close_button)
         group=dialog.report_button.parentWidget()
         self.assertTrue(group.isAncestorOf(dialog.close_button))
@@ -124,22 +124,23 @@ class DialogLayoutTests(unittest.TestCase):
             with self.subTest(width=width):
                 dialog.resize(width,900)
                 self.fixture.app.processEvents()
-                # QGIS must allow enough room for both full consultation labels
-                # and their icons; the native minimum may exceed 520 px.
-                self.assertGreaterEqual(dialog.width(),width)
-                self.assertLessEqual(dialog.width(),
-                                     max(width,dialog.minimumSizeHint().width())+2)
+                dialog._fit_rows()
+                self.fixture.app.processEvents()
+                self.assertEqual(dialog.width(), width)
                 row=group.layout()
                 margins=row.contentsMargins()
                 bounds=group.contentsRect().adjusted(margins.left(),margins.top(),-margins.right(),-margins.bottom())
-                self.assertEqual(len({button.mapTo(group,button.rect().center()).y() for button in buttons}),1)
-                self.assertLessEqual(abs(buttons[0].x()-bounds.left()),1)
-                close_right=dialog.close_button.mapTo(group,dialog.close_button.rect().topRight()).x()
-                self.assertLessEqual(abs(close_right-bounds.right()),1)
-                for left,right in zip(buttons[:2],buttons[1:3]):
-                    self.assertEqual(right.x()-left.geometry().right()-1,row.spacing())
-                close_left=dialog.close_button.mapTo(group,QPoint()).x()
-                self.assertGreater(close_left,dialog.open_project_button.geometry().right())
+                centers = [button.mapTo(group, button.rect().center()) for button in buttons]
+                if dialog._report_columns == 4:
+                    self.assertEqual(len({point.y() for point in centers}), 1)
+                    self.assertLessEqual(abs(buttons[0].x()-bounds.left()),1)
+                    close_right=dialog.close_button.mapTo(group,dialog.close_button.rect().topRight()).x()
+                    self.assertLessEqual(abs(close_right-bounds.right()),1)
+                    close_left=dialog.close_button.mapTo(group,QPoint()).x()
+                    self.assertGreater(close_left,dialog.open_project_button.geometry().right())
+                else:
+                    self.assertGreater(centers[-1].y(), centers[0].y())
+                    self.assertEqual(centers, sorted(centers, key=lambda point: (point.y(), point.x())))
                 for button in buttons:
                     self.assertLessEqual(button.width(),button.sizeHint().width()+1)
                     self.assertGreaterEqual(button.width(),button.fontMetrics().horizontalAdvance(button.text())+12)
@@ -258,7 +259,7 @@ class DialogLayoutTests(unittest.TestCase):
 
     def test_morphology_widths_alignments_and_complete_interpretation_are_retained(self):
         dialog = self.dialog
-        dialog.analysis_tabs.setCurrentIndex(1)
+        dialog.analysis_tabs.setCurrentIndex(2)
         for width in (520, 650, 900):
             with self.subTest(width=width):
                 dialog.resize(width, 900)

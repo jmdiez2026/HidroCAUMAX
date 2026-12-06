@@ -139,7 +139,7 @@ class BasinHydrologyDialogTests(unittest.TestCase):
                 self.assertEqual(dialog.table.item(row, 2).text(),
                                  interpret_value(metric.key, values.get(metric.key), values))
 
-        dialog.analysis_tabs.setCurrentIndex(1)
+        dialog.analysis_tabs.setCurrentIndex(2)
         self.app.processEvents()
         profile = dialog.course_terrain_widget
         self.assertTrue(profile.isVisible())
@@ -183,7 +183,7 @@ class BasinHydrologyDialogTests(unittest.TestCase):
         self.assertEqual(qci_profile._flows, [60] * len(heights))
 
         from zipfile import ZipFile
-        dialog.analysis_tabs.setCurrentIndex(1)
+        dialog.analysis_tabs.setCurrentIndex(2)
         self.seed_results(dialog)
         dialog.resize(380, 600)
         self.app.processEvents()
@@ -200,7 +200,10 @@ class BasinHydrologyDialogTests(unittest.TestCase):
                 (profile.export, 'Perfil', 1),
                 (dialog.basin_hydrology_widget.precipitation_export, 'Pd-T', 2)):
             with self.subTest(export=name):
+                dialog.analysis_tabs.setCurrentIndex(1 if name == 'Pd-T' else 2)
+                self.app.processEvents()
                 button = control.button
+                self.assertTrue(button.isVisible())
                 self.assertTrue(button.isEnabled())
                 self.assertEqual(button.text(), 'Exportar XLS')
                 path = self.folder / (name + '.xlsx')

@@ -133,7 +133,15 @@ jobs:
 
           La ventana **HidroCAUMAX · SNCZI-Análisis Cuenca** incorpora la pestaña **Caudales Máximos (Qci-n)**. Incluye la tabla de cuantiles, las consultas Q(T) y T(Q), las gráficas de frecuencia y los perfiles del curso principal de caudal máximo y aportación específica.
 
-          El resto del análisis SNCZI, incluido **Informe**, está disponible en las pestañas 2 a 4. **IC-5.2 Análisis Cuenca** conserva sus cuatro pestañas completas.
+          La pestaña **Lluvias Máximas (Pd-T)** muestra las precipitaciones máximas anuales del CEDEX en la cuenca, las consultas Pd(T) y T(Pd), los controles del ráster y los dos gráficos completos con su exportación a Excel.
+
+          La pestaña **Morfología Cuenca** reúne la tabla morfológica, la curva hipsométrica y el perfil longitudinal del curso principal.
+
+          La pestaña **Umbral de Escorrentía (Po)** muestra sus estadísticas y controles del ráster, junto con la tabla y los controles de los grupos hidrológicos HYSOGs.
+
+          La cabecera de SNCZI muestra «Punto de cierre original» y conserva el caudal CAUMAX original. Las cuatro resoluciones y «Ver Malla» comparten una fila compacta.
+
+          **Pestaña 5** muestra el análisis SNCZI completo, incluido **Informe**. **IC-5.2 Análisis Cuenca** conserva sus cuatro pestañas completas.
 
           El EXE instala el complemento en el perfil **HidroCAUMAX-Pruebas**. Para instalar el ZIP manualmente, crea primero ese perfil en **Configuración → Perfiles de usuario → Nuevo perfil** e instala el ZIP desde él. Abre QGIS con ese perfil y activa el complemento original **CAUMAX** para utilizar sus herramientas.
 

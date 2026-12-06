@@ -228,6 +228,9 @@ class BasinDialog(QDialog):
         self._smoothing_timer.setInterval(100)
         self._smoothing_timer.timeout.connect(self._update_smoothing)
         outer = QVBoxLayout(self)
+        # Showing a different page must not replace the user's window size.
+        outer.setSizeConstraint(QLayout.SetNoConstraint)
+        self.setMinimumSize(380, 280)
         self._responsive_rational = is_rational_query(query)
         self.analysis_header_scroll = QScrollArea(self)
         self.analysis_header_scroll.setFrameShape(QFrame.NoFrame)
@@ -245,10 +248,12 @@ class BasinDialog(QDialog):
         self.analysis_tabs.setObjectName('HidroCAUMAXAnalysisTabs')
         self._tab_scroll_positions = []
         self._active_analysis_tab = -1
+        self._analysis_scroll_pending = False
         self._analysis_scroll_restore = QTimer(self)
         self._analysis_scroll_restore.setSingleShot(True)
         self._analysis_scroll_restore.timeout.connect(self._restore_analysis_scroll)
-        for number in range(1, 5):
+        tab_count = 4 if self._responsive_rational else 5
+        for number in range(1, tab_count + 1):
             page = QWidget(self.analysis_tabs)
             page_layout = QVBoxLayout(page)
             page_layout.setContentsMargins(4, 4, 4, 4)
@@ -256,18 +261,23 @@ class BasinDialog(QDialog):
             self._tab_scroll_positions.append((0, 0))
         if not self._responsive_rational:
             self.analysis_tabs.setTabText(0, 'Caudales Máximos (Qci-n)')
+            self.analysis_tabs.setTabText(1, 'Lluvias Máximas (Pd-T)')
+            self.analysis_tabs.setTabText(2, 'Morfología Cuenca')
+            self.analysis_tabs.setTabText(3, 'Umbral de Escorrentía (Po)')
         outer.addWidget(self.analysis_tabs, 1)
         self.analysis_content = QWidget(self.analysis_tabs)
         content_layout = QVBoxLayout(self.analysis_content)
         content_layout.setContentsMargins(0, 0, 0, 0)
         self.body_scroll = QScrollArea(self.analysis_content)
         self.body_scroll.setWidgetResizable(True)
+        for bar in (self.body_scroll.horizontalScrollBar(), self.body_scroll.verticalScrollBar()):
+            bar.rangeChanged.connect(self._queue_analysis_scroll_restore)
+            bar.actionTriggered.connect(self._stop_analysis_scroll_restore)
+            bar.sliderPressed.connect(self._stop_analysis_scroll_restore)
         body = QWidget(self.body_scroll)
         layout = QVBoxLayout(body)
         if self._responsive_rational:
             # Use the visible scroll width even while controls are switching rows.
-            outer.setSizeConstraint(QLayout.SetNoConstraint)
-            self.setMinimumSize(380, 280)
             body.setMinimumWidth(1)
             self.analysis_header.setMinimumWidth(1)
             self.body_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -364,9 +374,14 @@ class BasinDialog(QDialog):
         self.basin_hydrology_widget.clip_scale_requested.connect(self._choose_clip_scale)
         self.basin_hydrology_widget.clip_auto_scale_requested.connect(self._reset_clip_scale)
         self.basin_hydrology_widget.buffer_changed.connect(self._show_clip_buffer)
-        self._analysis_sections = (
-            self.morphology_group, self.hypsometry_widget, self.course_terrain_widget,
-            self.quantiles_widget, self.basin_hydrology_widget)
+        terrain_sections = (self.morphology_group, self.hypsometry_widget, self.course_terrain_widget)
+        self._analysis_sections = (*terrain_sections, self.quantiles_widget, self.basin_hydrology_widget)
+        self._analysis_sections_by_tab = {} if self._responsive_rational else {
+            0: (self.quantiles_widget,),
+            1: (self.basin_hydrology_widget,),
+            2: terrain_sections,
+            3: (self.basin_hydrology_widget,),
+        }
         layout.addWidget(self.basin_hydrology_widget)
         self.progress = QProgressBar(self)
         self.progress.setRange(0, 0)
@@ -477,12 +492,12 @@ class BasinDialog(QDialog):
         self._resolution_checks_widget = QWidget(resolution_group)
         self._resolution_checks_layout = QGridLayout(self._resolution_checks_widget)
         self._resolution_checks_layout.setContentsMargins(0, 0, 0, 0)
-        self._resolution_checks_layout.setHorizontalSpacing(10)
+        self._resolution_checks_layout.setHorizontalSpacing(10 if self._responsive_rational else 6)
         self._resolution_layout_columns = None
         self._resolution_checks_widget.installEventFilter(self)
         resolution_layout.addWidget(self._resolution_checks_widget)
         self.cell_grid_check = QCheckBox(
-            'Ver malla' if is_rational_query(query) else 'Malla de celdas', resolution_group)
+            'Ver malla' if is_rational_query(query) else 'Ver Malla', resolution_group)
         self.cell_grid_check.setChecked(True)
         self.cell_grid_check.toggled.connect(self._grid_visibility_changed)
         resolution_actions = QGridLayout()
@@ -568,7 +583,6 @@ class BasinDialog(QDialog):
             for column, button in enumerate(self._resolution_action_buttons, start=1):
                 resolution_actions.addWidget(button, 0, column, Qt.AlignVCenter)
         else:
-            resolution_actions.addWidget(self.cell_grid_check, 0, 0, 1, 4, Qt.AlignLeft)
             for index, button in enumerate(self._resolution_action_buttons):
                 resolution_actions.addWidget(button, 1, index)
                 resolution_actions.setColumnStretch(index, 0)
@@ -644,7 +658,7 @@ class BasinDialog(QDialog):
         reports = QGroupBox('Informe', self.analysis_content)
         self._analysis_report_group = reports
         reports.setSizePolicy(QSizePolicy.Preferred,QSizePolicy.Fixed)
-        report_layout = QGridLayout(reports) if self._responsive_rational else QHBoxLayout(reports)
+        report_layout = QGridLayout(reports)
         report_layout.setContentsMargins(6,4,6,4)
         report_layout.setSpacing(4)
         # Save and open the current consultation first; PDF output is last.
@@ -699,16 +713,10 @@ class BasinDialog(QDialog):
             'QPushButton:hover { background-color: #F5C6C2; } '
             'QPushButton:pressed { background-color: #EDB0AA; } '
             'QPushButton:disabled { background-color: #F8ECEA; color: #A79390; border-color: #E3CBC7; }')
-        if self._responsive_rational:
-            self._report_layout = report_layout
-            self._report_contents = (*report_buttons[:3], buttons)
-            self._report_columns = None
-            self._layout_report_controls(4)
-        else:
-            for button in report_buttons[:3]:
-                report_layout.addWidget(button)
-            report_layout.addStretch()
-            report_layout.addWidget(buttons)
+        self._report_layout = report_layout
+        self._report_contents = (*report_buttons[:3], buttons)
+        self._report_columns = None
+        self._layout_report_controls(4)
         content_layout.addWidget(reports)
         self.analysis_tabs.currentChanged.connect(self._show_analysis_tab)
         self._show_analysis_tab(self.analysis_tabs.currentIndex())
@@ -757,21 +765,35 @@ class BasinDialog(QDialog):
         if previous >= 0 and not self._analysis_scroll_restore.isActive():
             self._tab_scroll_positions[previous] = (horizontal.value(), vertical.value())
         self._active_analysis_tab = index
+        self._analysis_scroll_pending = True
         # Both views use the same live controls, including when a page
         # shows a subset of the analysis.
         page_layout = self.analysis_tabs.widget(index).layout()
         page_layout.addWidget(self.analysis_content)
         self.analysis_content.show()
-        show_full_analysis = self._responsive_rational or index != 0
-        self._analysis_report_group.setVisible(show_full_analysis)
+        tab_sections = self._analysis_sections_by_tab.get(index)
+        self._analysis_report_group.setVisible(tab_sections is None)
+        hydrology = self.basin_hydrology_widget
+        only_p0 = not self._responsive_rational and index == 3
+        hydrology.p0_group.setVisible(self._responsive_rational or index != 1)
+        hydrology.rainfall_group.setVisible(not only_p0)
+        hydrology.layout().setAlignment(hydrology.p0_group, Qt.AlignTop if only_p0 else Qt.Alignment())
         for section in self._analysis_sections:
-            section.setVisible(show_full_analysis or section is self.quantiles_widget)
+            section.setVisible(tab_sections is None or section in tab_sections)
         page_layout.activate()
         self.body_scroll.widget().layout().activate()
         self._row_timer.start(0)
         # Reapply after Qt updates the scroll ranges for the shorter or longer page.
         self._restore_analysis_scroll()
-        self._analysis_scroll_restore.start(0)
+        self._queue_analysis_scroll_restore()
+
+    def _queue_analysis_scroll_restore(self, *_):
+        if self._analysis_scroll_pending and not self._disposed:
+            self._analysis_scroll_restore.start(0)
+
+    def _stop_analysis_scroll_restore(self, *_):
+        self._analysis_scroll_pending = False
+        self._analysis_scroll_restore.stop()
 
     def _restore_analysis_scroll(self):
         if self._disposed:
@@ -823,6 +845,7 @@ class BasinDialog(QDialog):
             return
         if self._responsive_rational:
             self._fit_rational_width()
+        self._fit_report_controls()
         width = self._usable_body_width()
         self.hypsometry_widget.fit_width(width)
         self.course_terrain_widget.fit_width(width)
@@ -899,7 +922,6 @@ class BasinDialog(QDialog):
         for panel in (body, self.analysis_header):
             if panel.font() != font:
                 panel.setFont(font)
-        self._fit_report_controls()
 
     def _fit_report_controls(self):
         margins = self._report_layout.contentsMargins()
@@ -1014,7 +1036,7 @@ class BasinDialog(QDialog):
         if self._disposed or not callable(self._new_selection_handler):
             return
         if self._saving_project:
-            self.resolution_status.setText(
+            self._set_resolution_status_text(
                 'Espera a que termine el guardado antes de iniciar una nueva selección.')
             return
         try:
@@ -1022,7 +1044,7 @@ class BasinDialog(QDialog):
             if self._disposed:
                 return
             if started:
-                self.resolution_status.setText(
+                self._set_resolution_status_text(
                     'Método Racional: selecciona el nuevo cierre, pulsa '
                     '«Calcular variables intermedias» y abre IC-5.2 Análisis Cuenca.'
                     if is_rational_query(self.query) else
@@ -1030,10 +1052,10 @@ class BasinDialog(QDialog):
                     'CAUMAX consultará el caudal y HidroCAUMAX recalculará '
                     'automáticamente la nueva cuenca.')
             else:
-                self.resolution_status.setText(
+                self._set_resolution_status_text(
                     'No se pudo activar la selección de punto en CAUMAX.')
         except (RuntimeError, ValueError, AttributeError) as error:
-            self.resolution_status.setText('No se puede seleccionar: ' + str(error))
+            self._set_resolution_status_text('No se puede seleccionar: ' + str(error))
 
     def _fit_smoothing_controls(self):
         """Keep the smoothing controls and export labels legible as the dialog resizes."""
@@ -1118,8 +1140,9 @@ class BasinDialog(QDialog):
         query,analysis = self.query,self.analysis
         rational = is_rational_query(query)
         coordinates = lambda value: format_decimal(value, '.3f').rstrip('0').rstrip(',')
+        point_label = 'Punto original de consulta' if rational else 'Punto de cierre original'
         self.context_point.setText(
-            f'Punto original de consulta: X={coordinates(query.x)}; Y={coordinates(query.y)} · '
+            f'{point_label}: X={coordinates(query.x)}; Y={coordinates(query.y)} · '
             f'{query.crs.authid() or query.crs.description()}')
         if analysis is not None:
             self.context_mdt.setText('MDT activo: '+_compact_resolution(analysis.cell_width,analysis.cell_height))
@@ -1151,7 +1174,7 @@ class BasinDialog(QDialog):
                     'Mapa: original naranja; cierre ajustado azul.'
                     '\nCierre aproximado a centro de celda; no es una sección topográfica exacta. '
                     'La referencia sigue siendo el punto original.')
-        elif analysis is not None:
+        elif rational and analysis is not None:
             crs = QgsCoordinateReferenceSystem.fromWkt(analysis.crs_wkt)
             context += (
                 f'\nCierre automático (centro de la celda del punto de consulta): '
@@ -1253,7 +1276,7 @@ class BasinDialog(QDialog):
         for row, metric in enumerate(METRICS):
             self.table.item(row, 1).setText(morphology_table_value(metric.key, None))
         self.status.setText(message)
-        self.resolution_status.setText(message)
+        self._set_resolution_status_text(message)
         self._row_timer.start(0)
 
     def _completed(self, task, success):
@@ -2715,12 +2738,11 @@ class BasinDialog(QDialog):
         while self._resolution_checks_layout.count():
             item = self._resolution_checks_layout.takeAt(0)
             box = item.widget()
-            if box:
+            if box is not None and box is not self.cell_grid_check:
                 self._resolution_buttons.removeButton(box)
                 box.deleteLater()
         self.resolution_checkboxes = {}
         self._resolution_layout_columns = None
-        rational = is_rational_query(self.query)
         displayed = list(options)
         mdt2 = next((option for option in displayed if option['key'] == '2'), None)
         mdt5 = next((option for option in displayed if option['key'] == '5'), None)
@@ -2729,7 +2751,7 @@ class BasinDialog(QDialog):
             displayed.insert(displayed.index(mdt5) + 1, mdt2)
         for option in displayed:
             key = option['key']
-            if rational and key == '0.5':
+            if key == '0.5':
                 continue
             text = _compact_resolution(option['resolution'])
             box = QCheckBox(text, self._resolution_checks_widget)
@@ -2773,6 +2795,8 @@ class BasinDialog(QDialog):
     def _layout_resolution_options(self):
         """Wrap legacy resolution labels instead of clipping the checkbox text."""
         controls = list(self.resolution_checkboxes.values())
+        if not self._responsive_rational:
+            controls.append(self.cell_grid_check)
         if not controls:
             return
         columns = len(controls)
@@ -2795,14 +2819,23 @@ class BasinDialog(QDialog):
         for index, control in enumerate(controls):
             self._resolution_checks_layout.addWidget(
                 control, index // columns, index % columns, Qt.AlignLeft)
-        for column in range(columns):
-            self._resolution_checks_layout.setColumnStretch(column,1)
+        if self._responsive_rational:
+            for column in range(columns):
+                self._resolution_checks_layout.setColumnStretch(column, 1)
+        else:
+            self._resolution_checks_layout.setColumnStretch(columns, 1)
         self._resolution_layout_columns = columns
+
+    def _set_resolution_status_text(self, text):
+        text = str(text)
+        completed = not self._responsive_rational and text == 'Consulta de resoluciones terminada.'
+        self.resolution_status.setText('' if completed else text)
+        self.resolution_status.setVisible(not completed)
 
     def _resolution_status(self, text):
         if self._disposed:
             return
-        self.resolution_status.setText(str(text))
+        self._set_resolution_status_text(str(text))
         controller = self._resolution_controller
         if controller is not None:
             self.resolution_progress.setValue(int(controller.progress))
@@ -2814,7 +2847,7 @@ class BasinDialog(QDialog):
         request, self._mdt2_request = self._mdt2_request, None
         self._resolution_pending = False
         self._resolution_discovering = False
-        self.resolution_status.setText(str(text))
+        self._set_resolution_status_text(str(text))
         self.resolution_progress.hide()
         controller = self._resolution_controller
         if controller is not None:
@@ -3079,7 +3112,7 @@ class BasinDialog(QDialog):
                 layers.remove()
         self._map_data = {}
         self._restored = False
-        self.resolution_status.setText('Delineados de la sesión retirados. Los cálculos se conservan. Puedes usar «Ajuste Punto de Cierre» o elegir otra resolución para dibujar de nuevo esta cuenca.')
+        self._set_resolution_status_text('Delineados de la sesión retirados. Los cálculos se conservan. Puedes usar «Ajuste Punto de Cierre» o elegir otra resolución para dibujar de nuevo esta cuenca.')
         self._refresh_basin_hydrology_controls()
         self._refresh_outlet_button()
 
@@ -3150,7 +3183,7 @@ class BasinDialog(QDialog):
                 self.report_button.setEnabled(True)
                 self.save_project_button.setEnabled(not self._resolution_discovering)
                 self._set_export_enabled(self._smoothing_ready)
-                self.resolution_status.setText('Se mantiene el MDT activo; descarga anterior cancelada.')
+                self._set_resolution_status_text('Se mantiene el MDT activo; descarga anterior cancelada.')
             self._queue_smoothing()
             return
         if self._resolution_pending and controller.requested_key == key:
@@ -3283,7 +3316,7 @@ class BasinDialog(QDialog):
             if (original.area() <= 0 or refined.area() <= 0
                     or common_area <= .5 * original.area()
                     or common_area <= .5 * refined.area()):
-                self.resolution_status.setText(
+                self._set_resolution_status_text(
                     'La divisoria refinada no acredita correspondencia espacial '
                     'con la cuenca racional original. Selecciona el MDT aquí para recalcular.')
                 return False
@@ -3306,7 +3339,7 @@ class BasinDialog(QDialog):
             self._resolution_result(key, analysis, query)
             return True
         except (AttributeError, RuntimeError, TypeError, ValueError, OSError) as error:
-            self.resolution_status.setText('No se ha podido sincronizar la cuenca: ' + str(error))
+            self._set_resolution_status_text('No se ha podido sincronizar la cuenca: ' + str(error))
             return False
 
     def _resolution_metadata(self, key=None):
@@ -3448,7 +3481,7 @@ class BasinDialog(QDialog):
             return
         self.smoothing_status.setText(f'{text} {percent:.0f} %')
         self.basin_hydrology_widget.set_busy(True, f'{text} {percent:.0f} %')
-        self.resolution_status.setText(f'{text} {percent:.0f} %')
+        self._set_resolution_status_text(f'{text} {percent:.0f} %')
         self.resolution_progress.setValue(round(percent))
         self.resolution_progress.show()
 
@@ -3462,7 +3495,7 @@ class BasinDialog(QDialog):
             self._surface_valid = False
             self._smoothing_error = task.error or 'Recálculo cancelado.'
             self.smoothing_status.setText('No se publican resultados parciales: ' + self._smoothing_error)
-            self.resolution_status.setText(self._smoothing_error)
+            self._set_resolution_status_text(self._smoothing_error)
             self.resolution_progress.hide()
             self._refresh_basin_hydrology_controls()
             self.basin_hydrology_widget.set_busy(False, self._smoothing_error)
@@ -3502,7 +3535,7 @@ class BasinDialog(QDialog):
                 issues.append(label + (' parcial' if result.get('status') == 'partial' else ' no disponible'))
         if quantiles is not None and any(value is None for value in quantiles['flows']):
             issues.append('cuantiles CAUMAX incompletos')
-        self.resolution_status.setText(
+        self._set_resolution_status_text(
             'Recálculo terminado con incidencias: ' + '; '.join(issues) + '.' if issues else
             f'MDT de {format_decimal(self.analysis.cell_width)} m: todos los cálculos actualizados automáticamente.')
         self.resolution_progress.hide()
@@ -4115,7 +4148,7 @@ class BasinDialog(QDialog):
         task.save_item = item
         task.update.connect(self._save_surface_status)
         self._save_surface_task = task
-        self.resolution_status.setText('Preparando resultados completos del MDT de '+item['key']+' m…')
+        self._set_resolution_status_text('Preparando resultados completos del MDT de '+item['key']+' m…')
         self.resolution_progress.setValue(0)
         self.resolution_progress.show()
         QgsApplication.taskManager().addTask(task)
@@ -4124,7 +4157,7 @@ class BasinDialog(QDialog):
         if self._disposed or generation != self._save_surface_generation or self._save_surface_task is None:
             return
         key = self._save_surface_task.save_item['key']
-        self.resolution_status.setText(f'MDT de {str(key).replace(".", ",")} m: {text} {percent:.0f} %')
+        self._set_resolution_status_text(f'MDT de {str(key).replace(".", ",")} m: {text} {percent:.0f} %')
         self.resolution_progress.setValue(round(percent))
 
     def _save_surface_finished(self, task, success):
@@ -4435,7 +4468,7 @@ class BasinDialog(QDialog):
                             if error:
                                 raise ValueError(error)
                             self._finish_save_consultation(effective)
-                            self.resolution_status.setText('Proyecto guardado con todas las resoluciones disponibles.')
+                            self._set_resolution_status_text('Proyecto guardado con todas las resoluciones disponibles.')
                         except Exception as error:
                             if not self._disposed:
                                 QMessageBox.critical(self,'Guardar proyecto',str(error))
@@ -4521,7 +4554,7 @@ class BasinDialog(QDialog):
         self._cancel_save_surfaces()
         self._placement_timer.stop()
         self._row_timer.stop()
-        self._analysis_scroll_restore.stop()
+        self._stop_analysis_scroll_restore()
         if self._qgis_window is not None:
             self._qgis_window.removeEventFilter(self)
         self._smoothing_timer.stop()

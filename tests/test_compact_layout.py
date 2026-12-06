@@ -16,7 +16,7 @@ import test_drainage_dialog as fixture
 OPTIONS = [dict(key=key,resolution=float(key),available=key in ('500','25','5'),
                 provider='CAUMAX' if key=='500' else 'CNIG',label=key+' m',status='Disponible')
            for key in ('500','25','5','2','0.5')]
-LABELS = ['500mx500m','25mx25m','5mx5m','2mx2m','0,5mx0,5m']
+LABELS = ['500mx500m', '25mx25m', '5mx5m', '2mx2m']
 
 
 class CompactLayoutTests(unittest.TestCase):
@@ -47,12 +47,14 @@ class CompactLayoutTests(unittest.TestCase):
                 self.resize(width)
                 boxes = list(dialog.resolution_checkboxes.values())
                 self.assertEqual([box.text() for box in boxes],LABELS)
-                self.assertEqual(dialog._resolution_layout_columns,5)
-                self.assertEqual(len({box.y() for box in boxes}),1)
-                for box in boxes:
+                self.assertNotIn('0.5', dialog.resolution_checkboxes)
+                self.assertEqual(dialog.cell_grid_check.text(), 'Ver Malla')
+                self.assertNotIn(dialog.cell_grid_check, dialog._resolution_buttons.buttons())
+                self.assertEqual(dialog._resolution_layout_columns, 5)
+                self.assertEqual(len({box.y() for box in (*boxes, dialog.cell_grid_check)}), 1)
+                for box in (*boxes, dialog.cell_grid_check):
                     self.assertGreaterEqual(box.width(),box.minimumSizeHint().width())
                     self.assertLessEqual(box.geometry().right(),dialog._resolution_checks_widget.width())
-                self.assertLessEqual(dialog.body_scroll.widget().width(),dialog.body_scroll.viewport().width())
 
     def test_resolution_labels_wrap_whole_choices_in_a_narrow_container(self):
         widget = self.dialog._resolution_checks_widget
@@ -76,15 +78,17 @@ class CompactLayoutTests(unittest.TestCase):
                          resolution_layout.indexOf(dialog.resolution_status)+1)
         self.assertEqual(resolution_layout.indexOf(dialog.resolution_progress),
                          resolution_layout.indexOf(dialog.context_frame)+1)
-        body=dialog.body_scroll.widget().layout()
-        self.assertEqual([body.itemAt(i).widget() for i in range(3)],
-                         [dialog.resolution_group,dialog.export_button.parentWidget(),dialog.morphology_group])
+        header = dialog.analysis_header.layout()
+        self.assertEqual([header.itemAt(i).widget() for i in range(2)],
+                         [dialog.resolution_group, dialog.export_button.parentWidget()])
+        self.assertLess(dialog.layout().indexOf(dialog.analysis_header_scroll),
+                        dialog.layout().indexOf(dialog.analysis_tabs))
         for width in (650,900):
             with self.subTest(width=width):
                 self.resize(width)
                 left,right = dialog.context_mdt,dialog.context_point
                 self.assertEqual(left.text(),'MDT activo: 25mx25m')
-                self.assertEqual(right.text(),'Punto original de consulta: X=500062,5; Y=4699937,5 · EPSG:25830')
+                self.assertEqual(right.text(),'Punto de cierre original: X=500062,5; Y=4699937,5 · EPSG:25830')
                 self.assertEqual(left.y(),right.y())
                 self.assertLess(left.geometry().right(),right.geometry().left())
                 self.assertFalse(right.wordWrap())
@@ -92,27 +96,38 @@ class CompactLayoutTests(unittest.TestCase):
                     self.assertLessEqual(QFontMetrics(label.font()).horizontalAdvance(label.text()),label.width())
                 self.assertLess(dialog.context_header.geometry().bottom(),dialog.context.geometry().top())
                 self.assertTrue(dialog.context.text().startswith('Caudal CAUMAX original:'))
+                self.assertNotIn('Cierre automático', dialog.context.text())
                 self.assertLess(dialog.resolution_status.geometry().bottom(),dialog.context_frame.geometry().top())
                 self.assertLessEqual(dialog.context.geometry().bottom(),dialog.context_frame.height()-6)
 
     def test_automatic_interpretation_removes_both_ai_buttons(self):
         from qgis.PyQt.QtWidgets import QPushButton
         dialog = self.dialog
-        self.assertIs(dialog.layout().itemAt(0).widget(), dialog.body_scroll)
+        self.assertIs(dialog.layout().itemAt(0).widget(), dialog.analysis_header_scroll)
         self.assertFalse(hasattr(dialog, 'analysis_ai_button'))
         self.assertFalse(hasattr(dialog, 'analysis_header_button'))
+        dialog.analysis_tabs.setCurrentIndex(2)
         for width in (520, 650, 900):
             with self.subTest(width=width):
                 self.resize(width)
                 self.assertFalse(any('Análisis IA' in b.text() for b in dialog.findChildren(QPushButton)))
-                self.assertEqual(dialog.table.horizontalHeaderItem(3).text(), 'Interpretación')
-                self.assertTrue(all(dialog.table.item(row, 3).text() for row in range(dialog.table.rowCount())))
+                self.assertEqual(dialog.table.horizontalHeaderItem(2).text(), 'Interpretación')
+                self.assertTrue(all(dialog.table.item(row, 2).text() for row in range(dialog.table.rowCount())))
 
     def test_hydrology_uses_its_own_groups_without_combined_outer_frame(self):
         dialog = self.dialog
         self.assertIs(dialog.basin_hydrology_widget.parentWidget(),dialog.body_scroll.widget())
         titles = [group.title() for group in dialog.findChildren(QGroupBox)]
         self.assertNotIn('P₀ y precipitación máxima diaria de la cuenca',titles)
+
+    def test_resolution_completion_hides_only_the_routine_status(self):
+        dialog = self.dialog
+        dialog._resolution_status('Consulta de resoluciones terminada.')
+        self.assertTrue(dialog.resolution_status.isHidden())
+        self.assertEqual(dialog.resolution_status.text(), '')
+        dialog._set_resolution_status_text('No se pudo consultar el MDT.')
+        self.assertTrue(dialog.resolution_status.isVisible())
+        self.assertEqual(dialog.resolution_status.text(), 'No se pudo consultar el MDT.')
 
     def test_grid_outlet_approximation_is_identified_below_the_query_header(self):
         dialog = self.dialog

@@ -10,6 +10,7 @@ from qgis.PyQt.QtTest import QSignalSpy, QTest
 from qgis.PyQt.QtWidgets import QScrollArea, QTabWidget
 
 import test_basin_hydrology_dialog as hydrology_fixture
+from caumax_consulta.soil_basin_controller import SoilClipTask
 
 
 class BasinAnalysisTabTests(unittest.TestCase):
@@ -54,6 +55,81 @@ class BasinAnalysisTabTests(unittest.TestCase):
         self.assertTrue(task.run(), task.error)
         task.finished(True)
 
+    def _assert_precipitation_page(self, hydrology):
+        self.assertTrue(hydrology.rainfall_group.isVisible())
+        self.assertFalse(hydrology.p0_group.isVisible())
+        self.assertFalse(hydrology.soil_groups_table.isVisible())
+        self.assertTrue(hydrology.rainfall_table.isVisible())
+        self.assertEqual(float(hydrology.rainfall_table.item(4, 1).text().replace(',', '.')), 31.5)
+        self.assertTrue(hydrology.plots.isVisible())
+        _, values, charts = hydrology.plots.export_dataset()
+        self.assertEqual(values, [(period, 27.5 + i) for i, period in enumerate(hydrology_fixture.PERIODS)])
+        self.assertEqual([chart.title for chart in charts], ['Pd vs. T', 'T vs. Pd'])
+        self.assertTrue(hydrology.pd_clip_button.isVisible())
+        self.assertTrue(hydrology.pd_export_button.isVisible())
+        self._assert_chart_export(hydrology.precipitation_export)
+
+    def _seed_soil_groups(self, dialog):
+        codes = np.full((5, 5), 3, np.uint8)
+        codes[:, 2:] = 12
+        raster = self.fixture.raster('hysogs-course.tif', codes, gdal.GDT_Byte, 255)
+        dem = gdal.Open(dialog.query.dem_path)
+        data = gdal.Open(str(raster), gdal.GA_Update)
+        data.SetGeoTransform(dem.GetGeoTransform())
+        data = dem = None
+        controller = dialog._soil_basin_controller
+        controller._summary_timer.stop()
+        controller._cancel_summary()
+        task = SoilClipTask(dialog.analysis, raster, None)
+        self.assertTrue(task.run(), task.error)
+        controller._show_summary(task)
+
+    def _assert_runoff_page(self, hydrology):
+        self.assertTrue(hydrology.p0_group.isVisible())
+        self.assertFalse(hydrology.rainfall_group.isVisible())
+        self.assertFalse(hydrology.rainfall_table.isVisible())
+        self.assertFalse(hydrology.plots.isVisible())
+        self.assertIn('27,50 mm', hydrology.p0_label.text())
+        self.assertTrue(hydrology.po_clip_button.isEnabled())
+        self.assertTrue(hydrology.soil_groups_clip_button.isEnabled())
+        self.assertFalse(hydrology.soil_groups_export_button.isEnabled())
+        for control in (hydrology.p0_label, hydrology.p0_statistics_label, hydrology.po_clip_button,
+                        hydrology.po_ramp_button, hydrology.po_export_button, hydrology.po_buffer_check,
+                        hydrology.po_edit_button, hydrology.soil_groups_clip_button,
+                        hydrology.soil_groups_export_button):
+            self.assertTrue(control.isVisible())
+        table = hydrology.soil_groups_table
+        self.assertTrue(table.isVisible())
+        self.assertEqual(table.rowCount(), 2)
+        self.assertEqual({table.item(row, 0).text(): table.item(row, 2).text()
+                          for row in range(table.rowCount())}, {'C': '40', 'B/D': '60'})
+
+    def _assert_chart_export(self, export):
+        button = export.button
+        self.assertTrue(button.isVisible())
+        self.assertTrue(button.isEnabled())
+        with patch('caumax_consulta.chart_export.QFileDialog.getSaveFileName',
+                   return_value=('', '')) as chooser:
+            button.click()
+        chooser.assert_called_once()
+
+    def _assert_morphology_page(self, dialog):
+        self.assertTrue(dialog.table.isVisible())
+        self.assertGreater(dialog.table.rowCount(), 0)
+        self.assertNotEqual(dialog.table.item(0, 1).text(), 'Calculando…')
+        curve = dialog.hypsometry_widget
+        terrain = dialog.course_terrain_widget
+        for control in (curve.contours_check, curve.contour_interval, curve.dimensionless_check,
+                        terrain.central_check, terrain.slope_check, terrain.plot):
+            self.assertTrue(control.isVisible())
+        self.assertTrue(curve.plot_data()['available'])
+        self.assertEqual(terrain.axis_title, 'Pendiente (m/m)')
+        for export in (curve.export, terrain.export):
+            _, values, charts = export.dataset()
+            self.assertGreater(len(values), 1)
+            self.assertEqual(len(charts), 1)
+            self._assert_chart_export(export)
+
     def test_tabs_show_the_same_widget_instances_with_existing_results_in_both_modes(self):
         for dialog in self.dialogs:
             with self.subTest(source=dialog.query.source_kind):
@@ -63,12 +139,17 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 self._show(dialog)
                 state = self.fixture.seed_results(dialog, mean=27.5)
                 query, analysis = dialog.query, dialog.analysis
+                hydrology = dialog.basin_hydrology_widget
                 quantiles = dialog.quantiles_widget
                 course_flows = quantiles.course_profile
                 if snczi:
                     quantiles.period_spin.setValue(25)
+                    dialog.course_terrain_widget.slope_check.setChecked(True)
+                    self._seed_soil_groups(dialog)
                 flow_state = quantiles.snapshot()
                 profile_state = course_flows.snapshot()
+                morphology_values = tuple(dialog.table.item(row, 1).text()
+                                          for row in range(dialog.table.rowCount()))
                 context = dialog.context_mdt.text()
                 tabs, scroll = dialog.analysis_tabs, dialog.body_scroll
                 header = dialog.analysis_header
@@ -80,16 +161,18 @@ class BasinAnalysisTabTests(unittest.TestCase):
 
                 self.assertIsInstance(tabs, QTabWidget)
                 self.assertIsInstance(scroll, QScrollArea)
-                self.assertEqual(tabs.count(), 4)
+                count = 5 if snczi else 4
+                self.assertEqual(tabs.count(), count)
                 self.assertEqual(tabs.currentIndex(), 0)
-                labels = [f'Pestaña {n}' for n in range(1, 5)]
+                labels = [f'Pestaña {n}' for n in range(1, count + 1)]
                 if snczi:
                     self.assertEqual(dialog.windowTitle(), 'HidroCAUMAX · SNCZI-Análisis Cuenca')
-                    labels[0] = 'Caudales Máximos (Qci-n)'
+                    labels[:4] = ['Caudales Máximos (Qci-n)', 'Lluvias Máximas (Pd-T)', 'Morfología Cuenca',
+                                  'Umbral de Escorrentía (Po)']
                 else:
                     self.assertEqual(dialog.windowTitle(), 'HidroCAUMAX v.1.0 · IC-5.2 Análisis Cuenca')
-                self.assertEqual([tabs.tabText(i) for i in range(4)], labels)
-                pages = tuple(tabs.widget(i) for i in range(tabs.count()))
+                self.assertEqual([tabs.tabText(i) for i in range(count)], labels)
+                pages = tuple(tabs.widget(i) for i in range(count))
                 self.assertLess(dialog.layout().indexOf(dialog.analysis_header_scroll), dialog.layout().indexOf(tabs))
                 self.assertIs(header.layout().itemAt(0).widget(), dialog.resolution_group)
                 self.assertIs(header.layout().itemAt(1).widget(), smoothing)
@@ -103,12 +186,12 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 flow_changes = QSignalSpy(quantiles.changed)
                 layer_ids = set(self.fixture.project.mapLayers())
                 with patch.object(dialog, '_calculate_basin_hydrology') as recalculate:
-                    for index in (0, 1, 2, 3, 0):
+                    for index in (*range(count), *reversed(range(count))):
                         self._select_tab(dialog, index)
                         self.assertIs(tabs.currentWidget(), pages[index])
                         self.assertTrue(pages[index].isAncestorOf(dialog.analysis_content))
                         self.assertTrue(pages[index].isAncestorOf(footer))
-                        self.assertEqual(footer.isVisible(), not (snczi and index == 0))
+                        self.assertEqual(footer.isVisible(), not (snczi and index < 4))
                         self.assertTrue(all(pages[index].isAncestorOf(section)
                                             for section in sections))
                         visible_sections = tuple(section for section in sections
@@ -120,8 +203,21 @@ class BasinAnalysisTabTests(unittest.TestCase):
                             self.assertTrue(course_flows.graph.isVisible())
                             self.assertTrue(course_flows.specific_graph.isVisible())
                             self.assertEqual(course_flows._flows, [48] * 5)
+                        elif snczi and index == 1:
+                            self.assertEqual(visible_sections, (hydrology,))
+                            self._assert_precipitation_page(hydrology)
+                        elif snczi and index == 2:
+                            self.assertEqual(visible_sections, sections[:3])
+                            self._assert_morphology_page(dialog)
+                        elif snczi and index == 3:
+                            self.assertEqual(visible_sections, (hydrology,))
+                            self._assert_runoff_page(hydrology)
                         else:
                             self.assertEqual(visible_sections, sections[:-1])
+                            self.assertTrue(hydrology.p0_group.isVisible())
+                            self.assertTrue(hydrology.rainfall_group.isVisible())
+                            if snczi:
+                                self.assertEqual(hydrology.soil_groups_table.rowCount(), 2)
                         for other in (page for page in pages if page is not pages[index]):
                             self.assertFalse(other.isAncestorOf(scroll))
                         self.assertIs(dialog.body_scroll, scroll)
@@ -131,6 +227,8 @@ class BasinAnalysisTabTests(unittest.TestCase):
                         self.assertEqual(dialog.basin_hydrology_widget.snapshot(), state)
                         self.assertEqual(quantiles.snapshot(), flow_state)
                         self.assertEqual(course_flows.snapshot(), profile_state)
+                        self.assertEqual(tuple(dialog.table.item(row, 1).text()
+                                               for row in range(dialog.table.rowCount())), morphology_values)
                     recalculate.assert_not_called()
                 self.assertEqual(len(changes), 0)
                 self.assertEqual(len(flow_changes), 0)
@@ -141,15 +239,18 @@ class BasinAnalysisTabTests(unittest.TestCase):
         for dialog in self.dialogs:
             with self.subTest(source=dialog.query.source_kind):
                 self._show(dialog)
+                initial_size = dialog.size()
                 snczi = dialog.query.source_kind != 'rational'
+                count = 5 if snczi else 4
                 scroll = dialog.body_scroll
                 header = dialog.analysis_header
                 footer = dialog.report_button.parentWidget()
                 positions = {}
-                for index in range(4):
+                for index in range(count):
                     self._select_tab(dialog, index)
+                    self.assertEqual(dialog.size(), initial_size, f'Pestaña {index + 1}')
                     bar = scroll.verticalScrollBar()
-                    show_footer = not (snczi and index == 0)
+                    show_footer = not (snczi and index < 4)
                     self.assertTrue(header.isVisible())
                     self.assertEqual(footer.isVisible(), show_footer)
                     header_position = header.mapTo(dialog, QPoint())
@@ -157,18 +258,21 @@ class BasinAnalysisTabTests(unittest.TestCase):
                         footer_position = footer.mapTo(dialog, QPoint())
                         self.assertGreater(bar.maximum(), 10)
                     if bar.maximum() > 0:
-                        bar.setValue(max(1, round(bar.maximum() * (index + 1) / 5)))
+                        bar.setSliderDown(True)
+                        bar.setValue(max(1, round(bar.maximum() * (index + 1) / (count + 1))))
+                        bar.setSliderDown(False)
                     self.fixture.app.processEvents()
                     positions[index] = bar.value()
                     self.assertEqual(header.mapTo(dialog, QPoint()), header_position)
                     if show_footer:
                         self.assertEqual(footer.mapTo(dialog, QPoint()), footer_position)
-                shared_tabs = range(1 if snczi else 0, 4)
+                shared_tabs = range(4 if snczi else 0, count)
                 self.assertEqual(len({positions[index] for index in shared_tabs}), len(shared_tabs))
 
-                for index in (2, 1, 0, 3):
+                for index in reversed(range(count)):
                     self._select_tab(dialog, index)
-                    self.assertEqual(scroll.verticalScrollBar().value(), positions[index])
+                    self.assertEqual(dialog.size(), initial_size, f'Pestaña {index + 1}')
+                    self.assertEqual(scroll.verticalScrollBar().value(), positions[index], f'Pestaña {index + 1}')
                     self.assertTrue(header.isVisible())
-                    self.assertEqual(footer.isVisible(), not (snczi and index == 0))
+                    self.assertEqual(footer.isVisible(), not (snczi and index < 4))
                 dialog.hide()
