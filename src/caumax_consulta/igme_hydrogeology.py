@@ -188,17 +188,14 @@ def _decimal(value):
 def _summary(rows, uncovered_km2, overlapping_km2):
     formations = [row for row in rows if row.code]
     if not formations:
-        return ('La divisoria activa no tiene superficie atribuible a una formación en este recorte. '
-                'La lectura de infiltración, caudal de base, sequía y lluvia torrencial requiere '
-                'cartografía hidrogeológica con cobertura de la cuenca.')
+        return 'Faltan formaciones cartografiadas para interpretar la respuesta de esta cuenca.'
 
     formations.sort(key=lambda row: (-row.percent, row.code))
     head = [f'{row.name} ({row.code}, {_decimal(row.percent)} %)' for row in formations[:2]]
-    opening = ('Las formaciones con mayor superficie en la divisoria son ' if len(head) > 1 else
-               'La formación de mayor superficie en la divisoria es ') + ' y '.join(head) + '.'
+    opening = ('Predominan ' if len(head) > 1 else 'Predomina ') + ' y '.join(head) + '.'
     known = math.fsum(row.percent for row in formations)
     if uncovered_km2 or overlapping_km2:
-        opening += f' Las formaciones con una asignación cartográfica inequívoca ocupan el {_decimal(known)} %.'
+        opening += f' El {_decimal(known)} % tiene asignación cartográfica inequívoca.'
 
     shares = defaultdict(float)
     for row in formations:
@@ -211,58 +208,39 @@ def _summary(rows, uncovered_km2, overlapping_km2):
     karst = any(row.family in ('B-1', 'B-2') and _CARBONATE.search(row.name) for row in formations)
 
     balance = ['Balance hídrico.']
-    if low and low >= permeable:
-        balance.append(f'Los afloramientos de baja o muy baja permeabilidad ocupan el {_decimal(low)} % de '
-                       'la cuenca. Favorecen el drenaje superficial si el suelo y la pendiente limitan '
-                       'la infiltración. El agua infiltrada puede alimentar acuíferos locales, y las '
-                       'formaciones poco permeables pueden cubrir acuíferos en profundidad.')
+    if low:
+        balance.append(f'Las unidades poco permeables ({_decimal(low)} %) favorecen la escorrentía.')
     if porous:
         balance.append(f'Los acuíferos porosos ({_decimal(porous)} %) pueden favorecer la recarga difusa '
-                       'y el almacenamiento si la lluvia percola más allá del suelo y la zona de raíces.')
+                       'y el almacenamiento.')
     if fissured:
-        path = 'fisuras y posibles conductos kársticos' if karst else 'fisuras conectadas'
-        balance.append(f'Las formaciones fisuradas ({_decimal(fissured)} %) pueden concentrar la '
-                       f'recarga en {path}, con descargas localizadas en manantiales.')
+        balance.append(f'La recarga puede concentrarse en las formaciones fisuradas ({_decimal(fissured)} %).')
     if volcanics:
-        balance.append(f'Los materiales volcánicos ({_decimal(volcanics)} %) permiten recorridos '
-                       'preferentes a través de fracturas o contactos entre coladas.')
-        if shares['C-3']:
-            balance.append('En las unidades C-3 son posibles acuíferos colgados y manantiales de contacto.')
-    if low and low < permeable:
-        balance.append(f'Las unidades de baja o muy baja permeabilidad ({_decimal(low)} %) '
-                       'favorecen la escorrentía local y pueden desviar el agua hacia afloramientos contiguos.')
+        balance.append(f'Los materiales volcánicos ({_decimal(volcanics)} %) pueden conducir agua por fracturas.')
     if len(balance) == 1:
-        balance.append('El tipo de afloramiento visible orienta la lectura de la infiltración y la '
-                       'circulación subterránea. La conexión con el cauce requiere observaciones locales.')
+        balance.append('La infiltración y la conexión con el cauce dependen de las condiciones locales.')
 
     if permeable > low:
-        drought = ('Durante una sequía. El almacenamiento en formaciones acuíferas conectadas puede '
-                   'sostener parte del caudal de base en estiaje. El descenso de niveles por menor recarga o '
-                   'por bombeo reduce la descarga a manantiales y cauces.')
+        drought = ('Durante una sequía. Los acuíferos conectados pueden sostener el caudal de base '
+                   'mientras tengan reservas.')
     else:
-        drought = ('Durante una sequía. El aporte subterráneo al cauce puede depender especialmente de '
-                   'los sectores acuíferos conectados, de las fracturas y de los manantiales. Al disminuir '
-                   'la recarga y el nivel freático, suele reducirse el caudal de base.')
+        drought = 'Durante una sequía. La menor recarga puede reducir el caudal de base.'
     if karst:
-        drought += (' Donde exista karstificación, la descarga rápida de los conductos '
-                    'puede decaer pronto tras el cese de la recarga.')
+        drought += ' Los manantiales kársticos pueden perder caudal pronto.'
     if shares['C-3']:
-        drought += ' Las reservas locales de los acuíferos colgados pueden agotarse en el estiaje.'
+        drought += ' Los acuíferos colgados pueden agotarse en estiaje.'
 
-    storm = ('Con lluvia torrencial. La intensidad, la humedad previa, la pendiente y la cobertura del '
-             'suelo gobiernan la respuesta del episodio. La escorrentía aumenta si el suelo está saturado '
-             'o la lluvia supera su capacidad de infiltración.')
+    storm = ('Con lluvia torrencial. Aumenta la escorrentía si el suelo se satura o la lluvia '
+             'supera su capacidad de infiltración.')
     if low:
-        storm += ' En las formaciones poco permeables son plausibles respuestas superficiales rápidas.'
+        storm += ' Los sectores poco permeables pueden responder rápido.'
     if karst:
-        storm += (' En sectores kársticos, la infiltración rápida por conductos puede provocar '
-                  'también subidas bruscas en las surgencias.')
+        storm += ' El caudal de las surgencias kársticas puede aumentar bruscamente.'
     elif permeable:
-        storm += ' Los afloramientos permeables con almacenamiento disponible pueden recibir parte del agua.'
+        storm += ' Los afloramientos permeables pueden absorber parte del agua.'
 
-    scope = ('Alcance. El mapa IGME a escala 1:1.000.000 caracteriza los afloramientos a escala regional. '
-             'La divisoria subterránea puede diferir de la superficial. Para cuantificar recarga, reservas '
-             'o caudales hacen falta datos de suelos, aforos y piezometría.')
+    scope = ('Alcance. Mapa regional del IGME a escala 1:1.000.000. '
+             'La divisoria subterránea puede diferir de la superficial.')
     return '\n\n'.join((opening, ' '.join(balance), drought, storm, scope))
 
 

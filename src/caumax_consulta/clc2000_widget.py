@@ -5,7 +5,7 @@ from qgis.PyQt.QtCore import QRect, QSize, Qt, QTimer, pyqtSignal
 from qgis.PyQt.QtGui import QIcon
 from qgis.PyQt.QtWidgets import (
     QActionGroup, QCheckBox, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
-    QMenu, QPushButton, QSizePolicy, QTableWidget, QTableWidgetItem, QWidget,
+    QMenu, QPushButton, QSizePolicy, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 from qgis.core import QgsApplication
 
@@ -62,7 +62,7 @@ class Clc2000Widget(QGroupBox):
         self._layout.addWidget(self.table, 0, 0, Qt.AlignTop)
 
         self._actions = QWidget(self)
-        controls = QGridLayout(self._actions)
+        controls = QVBoxLayout(self._actions)
         controls.setContentsMargins(0, 0, 0, 0)
         controls.setSpacing(3)
         assets = Path(__file__).parent / 'assets'
@@ -97,10 +97,10 @@ class Clc2000Widget(QGroupBox):
         export_layout.addWidget(self.export_button)
         export_layout.addWidget(self.buffer_check)
 
-        controls.addWidget(self.clip_button, 0, 0)
-        controls.addWidget(self.palette_button, 0, 1)
-        controls.addWidget(export_controls, 1, 0)
-        controls.addWidget(self.edit_button, 1, 1)
+        controls.addWidget(self.clip_button)
+        controls.addWidget(self.palette_button)
+        controls.addWidget(export_controls)
+        controls.addWidget(self.edit_button)
         self._layout.addWidget(self._actions, 0, 1, Qt.AlignTop | Qt.AlignRight)
         self._side_by_side = True
 

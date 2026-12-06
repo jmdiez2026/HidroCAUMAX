@@ -68,8 +68,8 @@ class AgroclimateWidget(QWidget):
         self._busy = False
         self._compact_table = False
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(6, 6, 6, 6)
-        layout.setSpacing(4)
+        layout.setContentsMargins(6, 3, 6, 3)
+        layout.setSpacing(3)
 
         self.table = QTableWidget(len(self._parameters), 7, self)
         self.table.setObjectName('HidroCAUMAXAgroclimaTabla')
@@ -81,7 +81,7 @@ class AgroclimateWidget(QWidget):
         self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.table.setWordWrap(True)
         self.table.setTextElideMode(Qt.ElideNone)
-        self.table.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.table.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Expanding)
         self._info_size = max(17, self.table.fontMetrics().height() + 2)
         self.table.verticalHeader().hide()
         self.table.verticalHeader().setSectionResizeMode(QHeaderView.Fixed)
@@ -115,7 +115,7 @@ class AgroclimateWidget(QWidget):
                 self.table.setItem(index, column, cell)
         self.table.itemChanged.connect(self._checked_changed)
         self.table.currentCellChanged.connect(self._refresh_actions)
-        layout.addWidget(self.table)
+        layout.addWidget(self.table, 1)
 
         toolbar = QWidget(self)
         toolbar.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
@@ -138,6 +138,7 @@ class AgroclimateWidget(QWidget):
         self.status_label.setWordWrap(True)
         self.status_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         layout.addWidget(self.status_label)
+        layout.addStretch(0)
 
         self._ramp_menu = QMenu(self.ramp_button)
         self._ramp_actions = {}
@@ -348,7 +349,7 @@ class AgroclimateWidget(QWidget):
 
     def _fit_rows(self):
         metrics = self.table.fontMetrics()
-        displayed_height = 0
+        minimum_rows_height = 0
         for row in range(self.table.rowCount()):
             height = max(metrics.height(), self._info_size)
             for column in (_NAME, _VALUE, _UNIT, _STATUS):
@@ -359,7 +360,10 @@ class AgroclimateWidget(QWidget):
                 rect = metrics.boundingRect(QRect(0, 0, width, 2048), Qt.TextWordWrap, text)
                 height = max(height, rect.height())
             self.table.setRowHeight(row, height + 6)
-            if row < 12:
-                displayed_height += height + 6
+            if row < 6:
+                minimum_rows_height += self.table.rowHeight(row)
         header_height = self.table.horizontalHeader().sizeHint().height()
-        self.table.setFixedHeight(header_height + displayed_height + 2 * self.table.frameWidth())
+        table_frame_height = header_height + 2 * self.table.frameWidth()
+        # Show more rows when space allows and keep the controls close to the table.
+        self.table.setMinimumHeight(table_frame_height + minimum_rows_height)
+        self.table.setMaximumHeight(table_frame_height + self.table.verticalHeader().length())
