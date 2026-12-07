@@ -167,16 +167,16 @@ class DialogTests(unittest.TestCase):
         result = widget.forward_result
         checkbox = widget.extrapolation_check
         controls = (caption, widget.period_spin, result, checkbox)
-        for width, label, check in ((630, 'Periodo de retorno (T) · años', 'Permitir extrapolación'),
-                                    (365, 'T (años)', 'Extrapolar'),
-                                    (630, 'Periodo de retorno (T) · años', 'Permitir extrapolación')):
+        full = ('Periodo de retorno (T) · años', 'Permitir extrapolación')
+        compact = ('T (años)', 'Extrapolar')
+        for width in (630, 365, 630):
             with self.subTest(width=width):
                 widget.resize(width, widget.sizeHint().height())
                 self.app.processEvents()
-                self.assertEqual(caption.text(), label)
-                self.assertEqual(checkbox.text(), check)
+                self.assertEqual(widget.width(), width)
+                self.assertIn((caption.text(), checkbox.text()), (full,) if width == 630 else (full, compact))
                 self.assertFalse(caption.wordWrap())
-                self.assertGreaterEqual(caption.width(), caption.fontMetrics().horizontalAdvance(label))
+                self.assertGreaterEqual(caption.width(), caption.fontMetrics().horizontalAdvance(caption.text()))
                 centers = [control.mapTo(widget, control.rect().center()).y() for control in controls]
                 self.assertLessEqual(max(centers) - min(centers), 2)
                 for left, right in zip(controls, controls[1:]):

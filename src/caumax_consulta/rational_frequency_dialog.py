@@ -416,9 +416,11 @@ class RationalFrequencyWidget(QWidget):
         for caption, result, check in (
                 (caption_label.toolTip(), self._forward_text, self.EXTRAPOLATION_TEXT),
                 ('T (años)', compact_result, 'Extrapolar')):
-            inputs = caption_label.fontMetrics().horizontalAdvance(caption) + self.period_spin.width() + input_spacing
+            inputs = (caption_label.fontMetrics().horizontalAdvance(caption)
+                      + self.period_spin.width() + input_spacing)
             result_width = result_label.fontMetrics().horizontalAdvance(result) + 2
-            available = self.width() - check_chrome - check_metrics.horizontalAdvance(check) - result_spacing - group_padding
+            available = (self.width() - check_chrome - check_metrics.horizontalAdvance(check)
+                         - result_spacing - group_padding)
             inline = available >= inputs + result_width
             if inline:
                 break
