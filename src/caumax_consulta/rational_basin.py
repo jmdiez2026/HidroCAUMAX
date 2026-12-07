@@ -6,6 +6,7 @@ those arrays, in bounded blocks, before a query is accepted. The JSON context
 stores spatial/content hashes and native scalars, never arrays or background
 polygons. Its declarative validator also works with offline saved projects.
 """
+from dataclasses import replace
 import hashlib
 import json
 import math
@@ -301,6 +302,24 @@ def _period(dialog, flow_result):
     if ordinary:
         return None
     return _finite(_number(dialog.comboReturnPeriod.currentText()), 'Período racional', minimum=2, maximum=500)
+
+
+def rational_query_with_flow(query, flow_result, period=None):
+    """Attach an updated native discharge without altering the verified watershed."""
+    result = _validate_flow_result(flow_result) if flow_result is not None else None
+    context = dict(query.rational_context, flow_result=result,
+                   flow_status='calculated' if result is not None else 'pending')
+    return replace(query, rational_context=context,
+                   flow=result['flow'] if result is not None else None,
+                   period=result['period'] if result is not None else period)
+
+
+def same_rational_reference(first, second):
+    first_context = getattr(first, 'rational_context', None) or {}
+    second_context = getattr(second, 'rational_context', None) or {}
+    return (bool(first_context.get('fingerprint')) and first.x == second.x and first.y == second.y
+            and all(first_context.get(key) == second_context.get(key)
+                    for key in ('fingerprint', 'sources')))
 
 
 def capture_rational_query(dialog, *, flow_result=None, parameters_validated=False):

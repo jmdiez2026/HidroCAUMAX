@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.85 (07/12/2026)
+
+- La tabla de Morfometría coloca los dos tiempos de concentración debajo del área de la cuenca en SNCZI e IC-5.2.
+- En IC-5.2, las tres primeras filas permiten trasladar el área o el tiempo de concentración al Método Racional previa confirmación. Las ediciones del cálculo actualizan el caudal con ambas ventanas abiertas.
+
 # HidroCAUMAX 1.0.84 (07/12/2026)
 
 - Los grupos de resultados se cargan plegados. Al generar una divisoria, un relieve, rásteres de Morfometría o recortes agroclimáticos, el nuevo grupo sustituye al anterior en QGIS y se conservan los archivos.

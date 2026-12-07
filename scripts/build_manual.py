@@ -21,7 +21,7 @@ import pypdfium2
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'src' / 'caumax_consulta' / 'docs' / 'manual'
 RAMP_SOURCE = ROOT / 'src' / 'caumax_consulta' / 'po_style.py'
-REVISION = '1.0.84'
+REVISION = '1.0.85'
 REVIEW_DATE = '07/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -109,7 +109,8 @@ CHAPTERS = [
  ('Método Racional IC-5.2: funcionamiento', [
    ('Preparar las entradas', 'Selecciona el punto de cierre, coordenadas en el sistema nativo del método y el periodo de retorno. En <b>Configurar capas de cálculo</b> puedes elegir MDT, direcciones de flujo, P₀, precipitación, factor de torrencialidad y cuenca mínima; la pareja MDT/D8 debe ser compatible en CRS, tamaño de celda y origen de malla.'),
    ('Calcular desde el mapa', 'Pulsa <b>Seleccionar en mapa</b> y elige un punto válido. Al soltar el ratón, CAUMAX calcula las variables intermedias, HidroCAUMAX rellena el coeficiente corrector de P₀ con la media regional y CAUMAX calcula el caudal. Revisa las variables y abre <b>IC-5.2 Análisis Cuenca</b> para consultar los resultados y la curva de frecuencia.'),
-   ('Revisión y cálculo manual', 'El proceso conserva las comprobaciones y los avisos de CAUMAX. Si falta la media regional, introduce el coeficiente y pulsa <b>Calcular</b>. Para introducir coordenadas o revisar las variables puedes usar <b>Calcular variables intermedias</b>, ajustar el coeficiente y pulsar <b>Calcular</b>. Cuando CAUMAX interpola el caudal, algunos campos del cálculo directo quedan en blanco.'),
+   ('Recalcular', 'CAUMAX revisa las entradas y recalcula el caudal al editar una variable o cambiar el periodo de retorno. Al introducir coordenadas, termina la edición del campo para recalcular. Si falta el coeficiente corrector de P₀, puedes introducirlo manualmente. El análisis de cuenca se actualiza con ambas ventanas abiertas.'),
+   ('Aplicar área y tiempo de concentración', 'En <b>Morfometría</b>, selecciona una de las tres primeras filas y confirma. <b>Área de la cuenca</b> actualiza <b>Área (A)</b>. <b>Tiempo de concentración (L)</b> y <b>(L10-85)</b> son dos alternativas para el mismo campo de tiempo. El caudal se recalcula al aplicar el valor.'),
    ('Barra GEA', None),
    ('Presentación', 'La barra GEA del formulario del Método Racional ocupa una sola fila. A la derecha del logotipo aparece primero el botón azul oscuro <b>IC-5.2 Análisis Cuenca</b>.'),
  ], [

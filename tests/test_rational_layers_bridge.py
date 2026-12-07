@@ -21,7 +21,7 @@ from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsGeometry
                        QgsPointXY, QgsProject, QgsVectorLayer, QgsWkbTypes)
 from qgis.gui import QgsMapCanvas, QgsMapToolEmitPoint, QgsRubberBand
 
-from caumax_consulta.caumax_bridge import LOGO_PATH
+from caumax_consulta.caumax_bridge import LOGO_PATH, NativeQuery
 from caumax_consulta.rational_layers_bridge import BASIN_BUTTON_NAME, BUTTON_NAME, PANEL_NAME, RationalLayersBridge
 
 
@@ -262,6 +262,57 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.assertEqual(self.dialog.txtP0Corrector.text(), '0.82')
         self.assertTrue(binding.basin_button.isEnabled())
         self.assertIsNone(binding.flow_result)
+
+    def test_confirmed_morphology_and_native_edits_recalculate_in_the_same_window(self):
+        stages = self.native_automatic_calculation()
+        native = self.dialog
+        initial = dict(txtArea='14.040', txtConcentrationTime='3.300', txtIntensityFactor='4.45',
+                       txtUniformity='1.24', txtRainfallCorrection='0.92',
+                       txtCorrectedRainfall='81.01', txtP0CorrectorReturnPeriod='1.44')
+        for name, value in initial.items():
+            field = QLineEdit(value, native)
+            field.setObjectName(name)
+            setattr(native, name, field)
+        native.txtP0Corrector.setText('0.70')
+        binding = self.attach()
+        self.complete_parameters(binding)
+        point = native.basinCalc.pt
+        x, y = point.x(), point.y()
+        native_query = NativeQuery(None, 100, x, y, self.canvas.mapSettings().destinationCrs(),
+                                   self.paths['FLOWDIRS'], self.paths['MDT'], 'Cuenca',
+                                   source_kind='rational', rational_context={'fingerprint': 'test'})
+        detail = QDialog(native)
+        detail.setAttribute(Qt.WA_DontShowOnScreen)
+        detail._native_query = detail.query = native_query
+        detail.set_rational_input_handler = Mock()
+        detail.update_rational_query = Mock()
+        detail.show()
+        self.bridge.register_basin_display(native, detail)
+        apply = detail.set_rational_input_handler.call_args.args[0]
+        self.bridge.on_query_started = Mock()
+        binding.query_opened = True
+        binding.recalculation_timer.setInterval(20)
+
+        apply('area_km2', 14.25)
+        apply('tc_h', 3.60)
+        apply('tc_10_85_h', 2.85)
+        QTest.qWait(70)
+        self.assertEqual(native.txtArea.text(), '14.250')
+        self.assertEqual(native.txtConcentrationTime.text(), '2.850')
+        self.assertEqual(stages, [('flow', '0.70')])
+        self.assertEqual(detail.update_rational_query.call_args.args[0].flow, 27.)
+
+        native.txtP0Corrector.setText('')
+        QTest.qWait(70)
+        self.assertIsNone(binding.flow_result)
+        self.assertEqual(len(stages), 1)
+        native.txtP0Corrector.setText('0.85')
+        QTest.qWait(70)
+        self.assertEqual(stages[-1], ('flow', '0.85'))
+        self.assertEqual(len(stages), 2)
+        self.assertTrue(native.isVisible() and detail.isVisible())
+        self.bridge.on_query_started.assert_not_called()
+        detail.close()
 
     def test_rational_new_selection_uses_native_picker_without_resetting_current_layers(self):
         from caumax_consulta.native_plugin import NativeCaumaxPlugin

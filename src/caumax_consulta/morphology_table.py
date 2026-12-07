@@ -1,10 +1,31 @@
 """Compact automatic interpretation cells with complete accessible tooltips."""
-from qgis.PyQt.QtCore import QEvent, Qt
+from qgis.PyQt.QtCore import QEvent, Qt, pyqtSignal
 from qgis.PyQt.QtGui import QFontMetrics, QTextLayout, QTextOption
 from qgis.PyQt.QtWidgets import (
     QApplication, QHeaderView, QStyle, QStyledItemDelegate,
-    QStyleOptionViewItem, QToolTip,
+    QStyleOptionViewItem, QTableWidget, QToolTip,
 )
+
+
+class MorphologyTable(QTableWidget):
+    """Report deliberate row selections, excluding Qt's initial focus selection."""
+    row_chosen = pyqtSignal(int)
+
+    def __init__(self, rows, columns, parent=None):
+        super().__init__(rows, columns, parent)
+        self.cellClicked.connect(self._choose_row)
+
+    def _choose_row(self, row, _column=0):
+        item = self.item(row, 0)
+        if item is not None and item.isSelected():
+            self.row_chosen.emit(row)
+
+    def keyPressEvent(self, event):
+        previous = self.currentRow()
+        super().keyPressEvent(event)
+        row = self.currentRow()
+        if row >= 0 and (row != previous or event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space)):
+            self._choose_row(row)
 
 
 class InterpretationHeader(QHeaderView):

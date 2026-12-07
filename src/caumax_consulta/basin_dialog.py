@@ -1,5 +1,6 @@
 """Shared basin tools for native CAUMAX raster and rational-method contexts."""
 import traceback
+import math
 from html import escape
 from pathlib import Path
 from .storage_layout import results_directory
@@ -12,7 +13,7 @@ from qgis.PyQt.QtGui import QColor, QFont, QFontMetrics, QIcon
 from qgis.PyQt.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QDialog, QDialogButtonBox,
     QComboBox, QDoubleSpinBox, QSpinBox, QFileDialog, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QMessageBox,
-    QHeaderView, QLabel, QLayout, QPlainTextEdit, QProgressBar, QPushButton, QSlider, QTableWidget,
+    QHeaderView, QLabel, QLayout, QPlainTextEdit, QProgressBar, QPushButton, QSlider,
     QTableWidgetItem, QVBoxLayout, QScrollArea, QSizePolicy, QTabWidget, QWidget,
 )
 from qgis.core import (
@@ -22,12 +23,12 @@ from qgis.core import (
 from qgis.gui import QgsRubberBand, QgsVertexMarker
 
 from .parameter_schema import (
-    METRICS, format_value, interpret_value, interpretation_reference,
-    morphology_table_label, morphology_table_value,
+    MORPHOLOGY_TABLE_METRICS, RATIONAL_TRANSFER_KEYS, format_value,
+    interpret_value, interpretation_reference, morphology_table_label, morphology_table_value,
 )
 from .drainage_threshold import manual_step, recommended_threshold
 from .metrics import shape_metrics
-from .morphology_table import (InterpretationDelegate, InterpretationHeader,
+from .morphology_table import (InterpretationDelegate, InterpretationHeader, MorphologyTable,
                                compact_parameter_width, fit_morphology_rows)
 from .drainage_panel import DrainageControls, DrainageStatusLabel, suggested_drainage_export_filename
 from .flow_quantiles import is_rational_query
@@ -154,6 +155,8 @@ class BasinDialog(QDialog):
         self._delineation_cleared = False
         self._new_selection_handler = None
         self._new_selection_pending = None
+        self._rational_input_handler = None
+        self._incoming_rational_query = None
         self._surface_task = None
         self._surface_generation = 0
         self._surface_pending = False
@@ -305,7 +308,7 @@ class BasinDialog(QDialog):
         group = QGroupBox('Morfología de la Cuenca', self)
         self.morphology_group = group
         box = QVBoxLayout(group)
-        self.table = QTableWidget(len(METRICS), 3, group)
+        self.table = MorphologyTable(len(MORPHOLOGY_TABLE_METRICS), 3, group)
         self.table.setHorizontalHeaderLabels(['Parámetro', 'Valor', 'Interpretación'])
         self.table.setHorizontalHeader(InterpretationHeader(self.table))
         self.table.verticalHeader().setVisible(False)
@@ -323,7 +326,7 @@ class BasinDialog(QDialog):
         self.table.horizontalHeader().setMinimumSectionSize(20)
         self.table.setItemDelegateForColumn(2, InterpretationDelegate(self.table))
         self.table.setMinimumHeight(280)
-        for row, metric in enumerate(METRICS):
+        for row, metric in enumerate(MORPHOLOGY_TABLE_METRICS):
             for column, text in enumerate((morphology_table_label(metric),
                                           'Calculando…', '')):
                 item = QTableWidgetItem(text)
@@ -331,6 +334,7 @@ class BasinDialog(QDialog):
                 if column == 1:
                     item.setTextAlignment(Qt.AlignCenter)
                 self.table.setItem(row, column, item)
+        self.table.row_chosen.connect(self._offer_rational_input)
         self._row_timer = QTimer(self)
         self._row_timer.setSingleShot(True)
         self._row_timer.timeout.connect(self._fit_rows)
@@ -756,12 +760,13 @@ class BasinDialog(QDialog):
         QgsProject.instance().writeProject.connect(self._preserve_working_crops)
         if parent is not None and hasattr(parent, 'finished') and saved_session is None:
             self._connect_parent(parent.finished, self.reject)
-            for name in ('txtX', 'txtY'):
-                field = getattr(parent, name, None)
-                if field is not None:
-                    self._connect_parent(field.textChanged, self._parent_query_changed)
-            for button in getattr(parent, 'buttonsAndLayers', {}):
-                self._connect_parent(button.toggled, self._parent_query_changed)
+            if not is_rational_query(query):
+                for name in ('txtX', 'txtY'):
+                    field = getattr(parent, name, None)
+                    if field is not None:
+                        self._connect_parent(field.textChanged, self._parent_query_changed)
+                for button in getattr(parent, 'buttonsAndLayers', {}):
+                    self._connect_parent(button.toggled, self._parent_query_changed)
         self._qgis_window = getattr(self.iface, 'mainWindow', lambda: None)()
         self._placement_timer = QTimer(self)
         self._placement_timer.setSingleShot(True)
@@ -1233,7 +1238,7 @@ class BasinDialog(QDialog):
         if ready:
             values['cell_resolution'] = (self.analysis.cell_width, self.analysis.cell_height)
         self.table.horizontalHeaderItem(2).setText('Interpretación')
-        for row, metric in enumerate(METRICS):
+        for row, metric in enumerate(MORPHOLOGY_TABLE_METRICS):
             text = interpret_value(metric.key, values.get(metric.key), values) if ready else ''
             self.table.item(row, 2).setText(text)
             detail = text + '\n\n' + interpretation_reference(metric.key) if text else ''
@@ -1244,7 +1249,7 @@ class BasinDialog(QDialog):
     def _clear_interpretations(self):
         """Do not retain comments from an earlier basin while recalculating."""
         self._interpretations_valid = False
-        for row in range(len(METRICS)):
+        for row in range(self.table.rowCount()):
             self.table.item(row, 2).setText('')
             self.table.item(row, 2).setToolTip('')
         self._row_timer.start(0)
@@ -1262,7 +1267,84 @@ class BasinDialog(QDialog):
             return
         self.reject()
 
-    def _start(self):
+    def set_rational_input_handler(self, handler):
+        self._rational_input_handler = handler
+        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+
+    def _offer_rational_input(self, row):
+        if (self._rational_input_handler is None or self._disposed or self.analysis is None
+                or not self._interpretations_valid or not self._surface_valid
+                or self._task is not None or self._surface_pending or self._resolution_pending):
+            return
+        metric = MORPHOLOGY_TABLE_METRICS[row]
+        if metric.key not in RATIONAL_TRANSFER_KEYS:
+            return
+        analysis = self.analysis
+        value = analysis.values.get(metric.key)
+        if value is None or not math.isfinite(value) or value <= 0:
+            return
+        target = 'Área (A)' if metric.key == 'area_km2' else 'Tiempo de concentración'
+        choice = QMessageBox.question(
+            self, 'Aplicar al Método Racional',
+            f'¿Quieres aplicar «{metric.label}» ({format_decimal(value, ".3f")} {metric.unit}) '
+            f'al campo «{target}» del Método Racional? Se recalculará el caudal.',
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        if choice != QMessageBox.Yes or self._disposed:
+            return
+        if analysis is not self.analysis or self._surface_pending or self._resolution_pending:
+            return
+        try:
+            self._rational_input_handler(metric.key, value)
+        except ValueError as error:
+            QMessageBox.warning(self, 'Aplicar al Método Racional', str(error))
+
+    def update_rational_query(self, query):
+        """Keep the detail window and its active terrain while native Q changes."""
+        from .rational_basin import same_rational_reference
+
+        if self._disposed:
+            return
+        pending = self._incoming_rational_query
+        if pending is not None and same_rational_reference(pending, query):
+            self._incoming_rational_query = query
+            return
+        native = getattr(self, '_native_query', self.query)
+        if same_rational_reference(native, query):
+            if pending is not None:
+                task, self._task = self._task, None
+                self._incoming_rational_query = None
+                if task is not None:
+                    task.cancel()
+                self.progress.hide()
+            if native == query:
+                return
+            self._native_query = query
+            flow = dict(flow=query.flow, period=query.period, rational_context=query.rational_context)
+            self.query = replace(self.query, **flow)
+            controller = self._resolution_controller
+            if controller is not None:
+                controller.base_query = replace(controller.base_query, **flow)
+                for variant in controller.variants.values():
+                    variant['query'] = replace(variant['query'], **flow)
+            self._quantiles_loading = True
+            try:
+                self.quantiles_widget.set_query(self.query)
+            finally:
+                self._quantiles_loading = False
+            self.rational_frequency_widget.set_query(self.query)
+            return
+
+        # A new closing point replaces the current terrain only after analysis
+        # has independently verified the snapshot of the native watershed.
+        task, self._task = self._task, None
+        if task is not None:
+            task.cancel()
+        self._incoming_rational_query = query
+        self._set_resolution_status_text('Calculando la nueva cuenca del Método Racional…')
+        self.progress.show()
+        self._start(query)
+
+    def _start(self, query=None):
         # Yesterday's resolution choices are populated only after a valid
         # initial basin; keep the controls visible while it is being computed.
         if not self.resolution_checkboxes:
@@ -1273,22 +1355,30 @@ class BasinDialog(QDialog):
                 for key in ('500', '25', '5', '2')
             ])
         try:
-            directions = QgsRasterLayer(str(self.query.directions_path), 'Direcciones de drenaje', 'gdal')
+            query = self.query if query is None else query
+            directions = QgsRasterLayer(str(query.directions_path), 'Direcciones de drenaje', 'gdal')
             if not directions.isValid() or not directions.crs().isValid():
                 raise ValueError('Las direcciones de drenaje no tienen un sistema de referencia válido.')
-            point = QgsCoordinateTransform(self.query.crs, directions.crs(), QgsProject.instance()).transform(
-                QgsPointXY(self.query.x, self.query.y))
-            task = AnalysisTask(self.query, self._completed, (point.x(), point.y()))
+            point = QgsCoordinateTransform(query.crs, directions.crs(), QgsProject.instance()).transform(
+                QgsPointXY(query.x, query.y))
+            task = AnalysisTask(query, self._completed, (point.x(), point.y()))
             self._task = task
-            QgsApplication.taskManager().addTask(task)
+            if QgsApplication.taskManager().addTask(task) == 0:
+                raise RuntimeError('No se pudo iniciar el cálculo de la cuenca.')
         except Exception as error:
+            self._task = None
             self._failed(str(error))
 
     def _failed(self, message):
-        self._clear_interpretations()
         self.progress.hide()
+        if self._incoming_rational_query is not None:
+            self._incoming_rational_query = None
+            if self.analysis is not None:
+                self._set_resolution_status_text('No se pudo actualizar la cuenca del Método Racional. ' + message)
+                return
+        self._clear_interpretations()
         self.context_mdt.setText('MDT activo: cálculo no disponible')
-        for row, metric in enumerate(METRICS):
+        for row, metric in enumerate(MORPHOLOGY_TABLE_METRICS):
             self.table.item(row, 1).setText(morphology_table_value(metric.key, None))
         self.status.setText(message)
         self._set_resolution_status_text(message)
@@ -1304,6 +1394,20 @@ class BasinDialog(QDialog):
             if task.trace:
                 QgsMessageLog.logMessage(task.trace, 'CAUMAX · Cuenca', Qgis.Warning)
             return
+        if self._incoming_rational_query is not None:
+            incoming, self._incoming_rational_query = self._incoming_rational_query, None
+            self._preserve_working_crops()
+            self._cancel_basin_hydrology()
+            self._clear_local_delineation()
+            if self._resolution_controller is not None:
+                self._resolution_controller.dispose()
+                self._resolution_controller = None
+            self._drainage_state = self._base_drainage_state = self._pending_external_basin = None
+            self._active_resolution_key = None
+            self._boundary_adopt_existing = True
+            self._delineation_cleared = False
+            self._surface_valid = True
+            self.query = self._native_query = incoming
         self.analysis = task.result
         self._base_geometry_wkb = bytes(self.analysis.geometry_wkb)
         self._display_analysis()
@@ -1366,7 +1470,7 @@ class BasinDialog(QDialog):
         self._quantiles_loading=False
         self._update_context()
         self.progress.hide()
-        for row, metric in enumerate(METRICS):
+        for row, metric in enumerate(MORPHOLOGY_TABLE_METRICS):
             self.table.item(row, 1).setText(morphology_table_value(metric.key, self.analysis.values.get(metric.key)))
         self._render_interpretations()
         crs = QgsCoordinateReferenceSystem.fromWkt(self.analysis.crs_wkt)
@@ -3102,7 +3206,7 @@ class BasinDialog(QDialog):
         from .course_terrain import PROFILE_HEIGHTS
         analysis.values.update(metrics)
         analysis.diagnostics[PROFILE_HEIGHTS] = heights
-        for row, metric in enumerate(METRICS):
+        for row, metric in enumerate(MORPHOLOGY_TABLE_METRICS):
             if metric.key in metrics:
                 self.table.item(row, 1).setText(morphology_table_value(metric.key, metrics[metric.key]))
         self._render_interpretations()
@@ -4308,6 +4412,7 @@ class BasinDialog(QDialog):
         if self._resolution_controller is not None:
             self._resolution_controller.dispose()
         task, self._task = self._task, None
+        self._incoming_rational_query = None
         if task is not None:
             task.cancel()
         self._smoothing_timer.stop()

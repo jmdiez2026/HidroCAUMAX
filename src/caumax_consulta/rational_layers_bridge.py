@@ -10,6 +10,7 @@ from pathlib import Path
 import sys
 import weakref
 
+from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QObject, QTimer, Qt
 from qgis.PyQt.QtGui import QIcon, QPixmap
 from qgis.PyQt.QtWidgets import (
@@ -24,6 +25,7 @@ from .rational_export import (BUTTON_NAME as SAVE_BUTTON_NAME,
     compact_gea_button, _place_export_button)
 from .rational_frequency import PERIODS, capture_frequency
 from .caumax_bridge import ANALYSIS_BUTTON_COLORS, LOGO_PATH
+from .rational_basin import rational_query_with_flow, same_rational_reference
 
 
 RATIONAL_CRS = 'EPSG:25830'  # CAUMAX's native outletPoint() is UTM 30N, never canvas CRS.
@@ -36,6 +38,9 @@ QPushButton { border: 1px solid #12395F; border-radius: 3px; padding: 2px 6px; }
 _FLOW_INPUTS = ('txtArea', 'txtConcentrationTime', 'txtI1Id', 'txtRainfall',
                 'txtIntensityFactor', 'txtP0', 'txtP0Corrector', 'txtUniformity',
                 'txtCorrectedRainfall', 'txtP0CorrectorReturnPeriod', 'txtRainfallCorrection')
+_MORPHOLOGY_FIELDS = {'area_km2': 'txtArea', 'tc_h': 'txtConcentrationTime',
+                      'tc_10_85_h': 'txtConcentrationTime'}
+_PERIOD_INDEPENDENT_EDITS = ('txtArea', 'txtConcentrationTime', 'txtI1Id', 'txtIntensityFactor', 'txtP0')
 
 
 @dataclass(frozen=True)
@@ -105,6 +110,10 @@ class _Binding:
     exact_fields: object = None
     picked_point_request: object = None
     automatic_p0_text: str | None = None
+    recalculation_timer: object = None
+    recalculate_parameters: bool = False
+    coordinates_edited: bool = False
+    automatic_running: bool = False
     body_scroll: object = None
     body_host: object = None
     body_items: list = field(default_factory=list)
@@ -122,6 +131,8 @@ class _Binding:
     hidden_native_outline: object = None
     native_outline_visibility: object = None
     basin_display_ref: object = None
+    basin_display_query: object = None
+    basin_display_basis: object = None
     action_row: object = None
     basin_ready: bool = False
     parameters_validated: bool = False
@@ -229,8 +240,16 @@ class RationalLayersBridge(QObject):
         binding.exact_point = binding.exact_fields = None
         binding.picked_point_request = None
         binding.input_crs = self._native_crs()
+        binding.coordinates_edited = True
+        binding.recalculation_timer.stop()
+        binding.recalculate_parameters = False
         self._invalidate_basin(binding, 'Las coordenadas han cambiado. Vuelve a calcular las variables intermedias.')
+        self._clear_native_flow(binding)
         self._refresh(binding)
+
+    def _coordinates_committed(self, binding):
+        if binding.coordinates_edited and not binding.picked_point_request:
+            self._schedule_recalculation(binding, parameters=True)
 
     def _point_clicked(self, binding, point, button=Qt.LeftButton):
         try:
@@ -290,30 +309,123 @@ class RationalLayersBridge(QObject):
         flow = getattr(dialog, 'btnCalculate', None)
         if parameters is None or flow is None or not parameters.isEnabled():
             return
+        binding.automatic_running = True
         try:
             parameters.click()
             if (self._bindings.get(id(dialog)) is not binding or binding.calculating
                     or binding.generation != generation + 1 or fields != self._fields(dialog)
                     or not binding.parameters_validated or not binding.basin_ready or not flow.isEnabled()):
                 return
-            from .recommended_p0 import apply_recommended_mean
-
-            corrector = dialog.txtP0Corrector
-            try:
-                apply_recommended_mean(dialog, point=dialog.basinCalc.pt)
-            except ValueError as error:
-                if corrector.text() == binding.automatic_p0_text:
-                    corrector.clear()
-                binding.automatic_p0_text = None
-                binding.error.setText(f'{error} Introduce el coeficiente y pulsa «Calcular».')
-                binding.error.show()
-                return
-            binding.automatic_p0_text = corrector.text()
-            flow.click()
+            if self._set_regional_corrector(binding):
+                flow.click()
         except (AttributeError, RuntimeError, TypeError, ValueError) as error:
-            if self._bindings.get(id(dialog)) is binding:
-                binding.error.setText('No se pudo completar el cálculo automático del Método racional: ' + str(error))
-                binding.error.show()
+            self._automatic_error(binding, str(error))
+        finally:
+            binding.automatic_running = False
+
+    def _automatic_error(self, binding, detail):
+        if self._bindings.get(id(binding.dialog)) is binding:
+            binding.error.setText(detail)
+            binding.error.show()
+
+    def _set_regional_corrector(self, binding):
+        from .recommended_p0 import apply_recommended_mean
+
+        dialog = binding.dialog
+        corrector = dialog.txtP0Corrector
+        try:
+            apply_recommended_mean(dialog, point=dialog.basinCalc.pt)
+        except ValueError as error:
+            if corrector.text() == binding.automatic_p0_text:
+                corrector.clear()
+            binding.automatic_p0_text = None
+            self._automatic_error(binding, f'{error} Introduce el coeficiente para calcular el caudal.')
+            return False
+        binding.automatic_p0_text = corrector.text()
+        return True
+
+    @staticmethod
+    def _selected_period(dialog):
+        ordinary = getattr(dialog, 'chkOrdinaryMaxFlood', None)
+        if ordinary is not None and ordinary.isChecked():
+            return None
+        combo = getattr(dialog, 'comboReturnPeriod', None)
+        try:
+            period = float(combo.currentText()) if combo is not None else 0
+        except ValueError:
+            return None
+        return period if 2 <= period <= 500 else None
+
+    def _schedule_recalculation(self, binding, *, parameters=False):
+        if binding.automatic_running or binding.calculating:
+            return
+        binding.recalculate_parameters |= parameters
+        if binding.basin_ready or binding.recalculate_parameters:
+            binding.recalculation_timer.start()
+
+    def _native_inputs_ready(self, binding):
+        dialog = binding.dialog
+        period = self._selected_period(dialog)
+        if period is None and not dialog.chkOrdinaryMaxFlood.isChecked():
+            return False
+        required = ('txtArea', 'txtConcentrationTime', 'txtIntensityFactor', 'txtUniformity',
+                    'txtP0', 'txtP0Corrector', 'txtRainfallCorrection')
+        if period in PERIODS:
+            required += ('txtCorrectedRainfall', 'txtP0CorrectorReturnPeriod')
+        try:
+            values = {name: float(getattr(dialog, name).text()) for name in required}
+        except (AttributeError, TypeError, ValueError):
+            return False
+        return (all(math.isfinite(value) and value >= 0 for value in values.values())
+                and values['txtArea'] > 0 and values['txtConcentrationTime'] > 0)
+
+    def _recalculate_native(self, binding):
+        dialog = binding.dialog
+        if (not self._running or self._bindings.get(id(dialog)) is not binding
+                or binding.calculating or binding.automatic_running or binding.picked_point_request):
+            return
+        binding.automatic_running = True
+        try:
+            if binding.recalculate_parameters and not self._recalculate_native_parameters(binding):
+                return
+            flow = getattr(dialog, 'btnCalculate', None)
+            if binding.basin_ready and flow is not None and flow.isEnabled() and self._native_inputs_ready(binding):
+                flow.click()
+        except (AttributeError, OSError, RuntimeError, TypeError, ValueError) as error:
+            self._automatic_error(binding, 'No se pudo completar el cálculo automático. ' + str(error))
+        finally:
+            binding.automatic_running = False
+
+    def _recalculate_native_parameters(self, binding):
+        dialog = binding.dialog
+        parameters = getattr(dialog, 'btnCalculateParameters', None)
+        if parameters is None or not parameters.isEnabled():
+            return False
+        if self._selected_period(dialog) is None and not dialog.chkOrdinaryMaxFlood.isChecked():
+            return False
+        try:
+            self._context(binding)
+        except ValueError:
+            return False
+        # A period change updates its rainfall and regional multiplier. Keep
+        # manual edits that belong to this same basin and apply to any period.
+        same_basin = binding.basin_ready
+        edits = []
+        if same_basin:
+            for name in _PERIOD_INDEPENDENT_EDITS:
+                widget = getattr(dialog, name, None)
+                if getattr(widget, 'hasBeenEdited', False):
+                    edits.append((widget, widget.text()))
+        parameters.click()
+        if not binding.basin_ready:
+            return False
+        for widget, value in edits:
+            widget.setText(value)
+            if not getattr(widget, 'hasBeenEdited', False):
+                mark_as_edited = getattr(dialog, 'setTextBoxAsEdited', None)
+                if callable(mark_as_edited):
+                    mark_as_edited(widget)
+        return same_basin or self._set_regional_corrector(binding)
 
     def _refresh(self, binding):
         if binding.panel is not None:
@@ -356,10 +468,29 @@ class RationalLayersBridge(QObject):
                 ordinary.isChecked() if ordinary is not None else None)
 
     def _notify_query_changed(self, binding):
+        display = self._linked_basin(binding)
+        if display is not None:
+            query = binding.basin_display_query
+            if query is not None:
+                display.update_rational_query(rational_query_with_flow(
+                    query, None, self._selected_period(binding.dialog)))
+            return
         if binding.query_opened:
             binding.query_opened = False
             if self.on_query_started is not None:
                 self.on_query_started(binding.dialog)
+
+    @staticmethod
+    def _clear_native_flow(binding):
+        dialog = binding.dialog
+        for name in ('txtResultFlow', 'txtResultReturnPeriod'):
+            field = getattr(dialog, name, None)
+            if field is not None:
+                field.clear()
+        for name in ('btnReport', 'btnFrequencyLaw', 'btnFitInfo'):
+            control = getattr(dialog, name, None)
+            if control is not None:
+                control.setEnabled(False)
 
     def _invalidate_flow(self, binding):
         binding.flow_result = binding.flow_signature = None
@@ -375,10 +506,14 @@ class RationalLayersBridge(QObject):
             binding.basin_button.setEnabled(False)
             binding.basin_button.setToolTip(message)
 
-    def _hydrology_changed(self, binding):
-        if not binding.calculating:
+    def _hydrology_changed(self, binding, *, period=False):
+        if not binding.calculating and not binding.automatic_running:
+            if binding.basin_ready or binding.flow_result is not None:
+                self._clear_native_flow(binding)
             self._invalidate_flow(binding)
             self._sync_basin(binding)
+            if binding.basin_ready or binding.recalculate_parameters:
+                self._schedule_recalculation(binding, parameters=period)
 
     def _accept_parameters(self, binding, *, observed):
         button = getattr(binding.dialog, 'btnCalculate', None)
@@ -412,6 +547,8 @@ class RationalLayersBridge(QObject):
         binding = self._bindings.get(id(dialog))
         if binding is None or not self._running:
             return
+        binding.recalculation_timer.stop()
+        binding.recalculate_parameters = False
         if stage == 'parameters':
             self._invalidate_basin(binding, 'Calculando las variables intermedias de la cuenca…')
             try:
@@ -441,6 +578,7 @@ class RationalLayersBridge(QObject):
                 if (event.get('completed') and event.get('ready_writes')
                         and event['ready_writes'][-1] is True and current == binding.parameter_start):
                     self._accept_parameters(binding, observed=True)
+                    binding.coordinates_edited = False
                     binding.error.hide()
                 else:
                     detail = event.get('failure_reason')
@@ -474,6 +612,7 @@ class RationalLayersBridge(QObject):
                                 'maximum_period': 25 if period <= 25 and
                                 points[100].origin == 'No aplicable' else 500,
                             }
+                        binding.error.hide()
                 binding.flow_start = None
         except (AttributeError, OSError, RuntimeError, TypeError, ValueError) as error:
             if stage == 'parameters':
@@ -485,6 +624,7 @@ class RationalLayersBridge(QObject):
         # Their numeric values still change, so refresh the comma overlay.
         if binding.decimal_presentation is not None:
             binding.decimal_presentation.sync()
+        self._publish_linked_query(binding)
 
     def _request_basin(self, binding):
         if not self._running or self._bindings.get(id(binding.dialog)) is not binding:
@@ -493,7 +633,15 @@ class RationalLayersBridge(QObject):
         if not binding.basin_ready or binding.calculating or self.on_basin_requested is None:
             return
         try:
+            display = self._linked_basin(binding)
+            if display is not None:
+                self._publish_linked_query(binding)
+                display.show()
+                display.raise_()
+                display.activateWindow()
+                return
             from .rational_basin import capture_rational_query
+
             query = capture_rational_query(binding.dialog, flow_result=binding.flow_result,
                                            parameters_validated=binding.parameters_validated)
             self._sync_basin(binding)
@@ -601,6 +749,11 @@ class RationalLayersBridge(QObject):
         binding.decimal_presentation = RationalDecimalPresentation(dialog)
         binding.basin_button, binding.action_row = basin_button, action_row
         binding.closure_button = closure_button
+        binding.recalculation_timer = QTimer(container)
+        binding.recalculation_timer.setSingleShot(True)
+        binding.recalculation_timer.setInterval(350)
+        self._connect(binding, binding.recalculation_timer.timeout,
+                      lambda: self._recalculate_native(binding))
         self._group_save_button(binding)
         binding.native_height = native_height
         binding.native_width = native_width
@@ -611,6 +764,9 @@ class RationalLayersBridge(QObject):
         self._connect(binding, basin_button.clicked, lambda checked=False: self._request_basin(binding))
         for field_widget in (dialog.txtX, dialog.txtY):
             self._connect(binding, field_widget.textChanged, lambda *unused: self._coordinates_changed(binding))
+        for field in binding.decimal_presentation.fields:
+            if field.native in (dialog.txtX, dialog.txtY):
+                self._connect(binding, field.editor.editingFinished, lambda: self._coordinates_committed(binding))
         for name in _FLOW_INPUTS:
             signal = getattr(getattr(dialog, name, None), 'textChanged', None)
             if signal is not None:
@@ -618,20 +774,22 @@ class RationalLayersBridge(QObject):
         for name, signal_name in (('comboReturnPeriod', 'currentTextChanged'), ('chkOrdinaryMaxFlood', 'toggled')):
             signal = getattr(getattr(dialog, name, None), signal_name, None)
             if signal is not None:
-                self._connect(binding, signal, lambda *unused: self._hydrology_changed(binding))
-        canvas_signal = getattr(self.iface.mapCanvas(), 'destinationCrsChanged', None)
+                self._connect(binding, signal, lambda *unused: self._hydrology_changed(binding, period=True))
+        canvas = self.iface.mapCanvas()
+        canvas_signal = getattr(canvas, 'destinationCrsChanged', None)
         if canvas_signal is not None:
-            self._connect(binding, canvas_signal, lambda *unused: self._refresh(binding))
+            self._connect(binding, canvas_signal, lambda *unused: self._refresh(binding), external_sender=canvas)
         tool = getattr(dialog, 'tool', None)
         click_signal = getattr(tool, 'canvasClicked', None)
         if click_signal is not None:
-            self._connect(binding, click_signal, lambda point, *rest: self._point_clicked(binding, point, *rest))
+            self._connect(binding, click_signal, lambda point, *rest: self._point_clicked(binding, point, *rest),
+                          external_sender=tool)
             complete_signal = getattr(tool, 'complete', None)
             if complete_signal is not None:
-                self._connect(binding, complete_signal, lambda *_: self._queue_picked_point(binding))
-        closed = lambda *unused: self._detach(key)
-        self._connect(binding, dialog.finished, closed)
-        self._connect(binding, dialog.destroyed, closed)
+                self._connect(binding, complete_signal, lambda *_: self._queue_picked_point(binding),
+                              external_sender=tool)
+        self._connect(binding, dialog.finished, lambda *unused: self._detach(key))
+        self._connect(binding, dialog.destroyed, lambda *unused: self._detach(key, destroying=True))
         try:
             self._accept_parameters(binding, observed=False)
         except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
@@ -688,9 +846,9 @@ class RationalLayersBridge(QObject):
             pass
 
     @staticmethod
-    def _connect(binding, signal, slot):
+    def _connect(binding, signal, slot, *, external_sender=None):
         signal.connect(slot)
-        binding.connections.append((signal, slot))
+        binding.connections.append((signal, slot, external_sender))
 
     def _compact_native_layout(self, binding):
         """Reduce vertical whitespace of native CAUMAX layouts, reversibly.
@@ -746,6 +904,55 @@ class RationalLayersBridge(QObject):
         if self.on_basin_refined is not None:
             self.on_basin_refined(binding.dialog, key, analysis, query)
 
+    @staticmethod
+    def _linked_basin(binding):
+        display = binding.basin_display_ref() if binding.basin_display_ref is not None else None
+        if (display is not None and not sip.isdeleted(display) and not getattr(display, '_disposed', False)
+                and callable(getattr(display, 'update_rational_query', None))):
+            return display
+        return None
+
+    @staticmethod
+    def _display_basis(binding):
+        return binding.basin_stamp[3:5], binding.source_signature
+
+    def _publish_linked_query(self, binding):
+        display = self._linked_basin(binding)
+        if display is None or not binding.basin_ready or binding.calculating:
+            return
+        try:
+            basis = self._display_basis(binding)
+            if binding.basin_display_basis == basis and binding.basin_display_query is not None:
+                query = rational_query_with_flow(binding.basin_display_query, binding.flow_result,
+                                                 self._selected_period(binding.dialog))
+            else:
+                from .rational_basin import capture_rational_query
+
+                query = capture_rational_query(binding.dialog, flow_result=binding.flow_result,
+                                               parameters_validated=binding.parameters_validated)
+            display.update_rational_query(query)
+            binding.basin_display_query, binding.basin_display_basis = query, basis
+        except (AttributeError, OSError, RuntimeError, TypeError, ValueError) as error:
+            self._automatic_error(binding, 'No se pudo actualizar el análisis de cuenca. ' + str(error))
+
+    def _apply_morphology_input(self, binding, display, key, value):
+        self._sync_basin(binding)
+        if (self._linked_basin(binding) is not display or not binding.basin_ready or binding.calculating
+                or binding.basin_display_basis != self._display_basis(binding)
+                or not same_rational_reference(getattr(display, '_native_query', display.query),
+                                               binding.basin_display_query)):
+            raise ValueError('Completa el cálculo del cierre actual en Método Racional antes de aplicar el parámetro.')
+        if key == 'area_km2' and value > 50:
+            raise ValueError('El Método Racional admite una superficie de hasta 50 km².')
+        field = getattr(binding.dialog, _MORPHOLOGY_FIELDS[key], None)
+        if field is None or field.isReadOnly() or not field.isEnabled():
+            raise ValueError('El campo del Método Racional no está disponible para editar.')
+        field.setText(f'{value:.3f}' if value >= .001 else f'{value:g}')
+        mark_as_edited = getattr(binding.dialog, 'setTextBoxAsEdited', None)
+        if callable(mark_as_edited) and not getattr(field, 'hasBeenEdited', False):
+            mark_as_edited(field)
+        self._schedule_recalculation(binding)
+
     def register_basin_display(self, native_dialog, dialog):
         """Let a live detailed preview own the drawing, not the native overlay."""
         binding = self._bindings.get(id(native_dialog))
@@ -753,6 +960,11 @@ class RationalLayersBridge(QObject):
             return
         owner_ref = weakref.ref(dialog)
         binding.basin_display_ref = owner_ref
+        binding.basin_display_query = getattr(dialog, '_native_query', None)
+        binding.basin_display_basis = self._display_basis(binding) if binding.basin_ready else None
+        if self._linked_basin(binding) is not None:
+            dialog.set_rational_input_handler(
+                lambda key, value: self._apply_morphology_input(binding, dialog, key, value))
         release = lambda *unused: self._release_basin_display(binding, owner_ref)
         dialog.finished.connect(release)
         dialog.destroyed.connect(release)
@@ -762,6 +974,7 @@ class RationalLayersBridge(QObject):
                 or binding.basin_display_ref is not owner_ref):
             return
         binding.basin_display_ref = None
+        binding.basin_display_query = binding.basin_display_basis = None
         owner = owner_ref()
         try:
             analysis = getattr(owner, 'analysis', None)
@@ -897,13 +1110,17 @@ class RationalLayersBridge(QObject):
             except RuntimeError:
                 pass
 
-    def _detach(self, key):
+    def _detach(self, key, *, destroying=False):
         binding = self._bindings.pop(key, None)
         if binding is None:
             return
-        if binding.decimal_presentation is not None:
-            binding.decimal_presentation.dispose()
-        for signal, slot in binding.connections:
+        if not destroying:
+            binding.recalculation_timer.stop()
+            if binding.decimal_presentation is not None:
+                binding.decimal_presentation.dispose()
+        for signal, slot, external_sender in binding.connections:
+            if destroying and (external_sender is None or sip.isdeleted(external_sender)):
+                continue  # Qt disconnects native child signals during destruction.
             try:
                 signal.disconnect(slot)
             except (RuntimeError, TypeError):
@@ -915,6 +1132,8 @@ class RationalLayersBridge(QObject):
                 pass
         if binding.panel is not None:
             self._layers_closed(binding, binding.layers_dialog)
+        if destroying:
+            return
         try:
             restore_height = binding.dialog.height() == binding.fitted_height
             restore_width = binding.dialog.width() == binding.fitted_width

@@ -628,7 +628,7 @@ class BasinRationalFrequencyWidget(QWidget):
         heading.setFont(font)
         heading.setWordWrap(True)
         layout.addWidget(heading)
-        self.pending = QLabel('Calcula el caudal en Método Racional y vuelve a abrir el análisis '
+        self.pending = QLabel('Calcula el caudal en Método Racional '
                               'para ver la tabla y la gráfica.', self)
         self.pending.setWordWrap(True)
         layout.addWidget(self.pending)

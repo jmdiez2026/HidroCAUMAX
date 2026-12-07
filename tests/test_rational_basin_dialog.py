@@ -99,6 +99,58 @@ class RationalBasinDialogTests(unittest.TestCase):
         self.assertTrue(success, task.error + '\n' + task.trace)
         task.finished(success)
 
+    def test_only_the_first_three_morphology_rows_offer_their_value_to_rational(self):
+        dialog = self.dialog
+        measured = dict(area_km2=14.25, tc_h=3.30, tc_10_85_h=2.79)
+        dialog.analysis = replace(dialog.analysis, values=dict(dialog.analysis.values, **measured))
+        dialog._display_analysis()
+        handler = Mock()
+        dialog.set_rational_input_handler(handler)
+        dialog.show()
+        dialog.analysis_tabs.setCurrentIndex(2)
+        self.fixture.app.processEvents()
+        table = dialog.table
+        self.assertEqual([table.item(row, 0).text() for row in range(3)], [
+            'Área de la cuenca [km²]', 'Tiempo de concentración (L) [h]',
+            'Tiempo de concentración (L10-85) [h]'])
+        with patch.object(QMessageBox, 'question', side_effect=[
+                QMessageBox.No, QMessageBox.Yes, QMessageBox.Yes, QMessageBox.Yes]) as confirm:
+            for row in (0, 0, 1, 2, 3):
+                item = table.item(row, 1)
+                table.scrollToItem(item)
+                QTest.mouseClick(table.viewport(), Qt.LeftButton, pos=table.visualItemRect(item).center())
+                self.assertTrue(item.isSelected())
+        self.assertEqual(confirm.call_count, 4)
+        self.assertIn('Área (A)', confirm.call_args_list[0].args[2])
+        self.assertIn('L10-85', confirm.call_args_list[3].args[2])
+        self.assertEqual(handler.call_args_list, [call(key, value) for key, value in measured.items()])
+
+    def test_native_flow_updates_the_current_and_cached_dem_without_reopening(self):
+        dialog = self.dialog
+        controller = self.controller_with_fine_variant()
+        controller.base_query = dialog.query
+        native_query = dialog.query
+        fine = controller.variants['5']
+        dialog.analysis, dialog.query = fine['analysis'], fine['query']
+        dialog._native_query = native_query
+        dialog._display_analysis()
+        dialog.show()
+        dialog.analysis_tabs.setCurrentIndex(2)
+        new_query = rational_basin.rational_query_with_flow(native_query, {'flow': 25.49, 'period': 25})
+        number_of_tasks = len(self.manager.tasks)
+        with patch.object(dialog, 'reject') as closed:
+            dialog.update_rational_query(new_query)
+        closed.assert_not_called()
+        self.assertTrue(dialog.isVisible())
+        self.assertEqual(dialog.analysis_tabs.currentIndex(), 2)
+        self.assertIs(dialog.analysis, fine['analysis'])
+        self.assertEqual(dialog.query.dem_path, fine['query'].dem_path)
+        self.assertEqual((dialog.query.flow, dialog.query.period), (25.49, 25))
+        self.assertEqual(controller.base_query.flow, 25.49)
+        self.assertTrue(all(variant['query'].flow == 25.49 for variant in controller.variants.values()))
+        self.assertEqual(dialog.rational_frequency_widget.frequency.model.accepted_flow, 25.49)
+        self.assertEqual(len(self.manager.tasks), number_of_tasks)
+
     def test_rational_basin_uses_fixed_shapefile_names(self):
         dialog = self.dialog
         dialog._set_export_enabled(True)

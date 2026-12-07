@@ -32,7 +32,7 @@ from caumax_consulta.consultation_paths import (
 )
 from caumax_consulta.course_terrain import CENTRAL_SLOPE, MEAN_SLOPE
 from caumax_consulta.parameter_schema import (
-    METRICS, interpret_value, morphology_table_label, morphology_table_value,
+    MORPHOLOGY_TABLE_METRICS, interpret_value, morphology_table_label, morphology_table_value,
 )
 from caumax_consulta.session_store import load_session, save_session
 from caumax_consulta.terrain import analyze_basin
@@ -130,8 +130,8 @@ class BasinHydrologyDialogTests(unittest.TestCase):
         slopes = [2 / 25, 8 / 50, 17 / np.hypot(25, 25), 27 / 50, 16 / 25]
         self.assertAlmostEqual(values[MEAN_SLOPE], np.mean(slopes))
         self.assertAlmostEqual(values[CENTRAL_SLOPE], np.mean(slopes[1:-1]))
-        self.assertEqual(dialog.table.rowCount(), len(METRICS))
-        for row, metric in enumerate(METRICS):
+        self.assertEqual(dialog.table.rowCount(), len(MORPHOLOGY_TABLE_METRICS))
+        for row, metric in enumerate(MORPHOLOGY_TABLE_METRICS):
             with self.subTest(metric=metric.key):
                 self.assertEqual(dialog.table.item(row, 0).text(), morphology_table_label(metric))
                 self.assertEqual(dialog.table.item(row, 1).text(),

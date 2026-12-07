@@ -15,7 +15,7 @@ from qgis.core import QgsApplication, QgsProject, QgsVectorLayer
 import test_drainage_dialog as fixture
 from caumax_consulta.layer_order import add_result_layer, create_result_group, ensure_results_above_official
 from caumax_consulta.morphology_table import three_line_text, wrapped_line_count
-from caumax_consulta.parameter_schema import METRICS, morphology_table_label
+from caumax_consulta.parameter_schema import MORPHOLOGY_TABLE_METRICS, morphology_table_label
 
 
 class DialogLayoutTests(unittest.TestCase):
@@ -295,7 +295,7 @@ class DialogLayoutTests(unittest.TestCase):
                 self.assertGreaterEqual(actual[2], text_width + 10)
                 self.assertEqual(header.font(), dialog.font())
                 metrics = table.fontMetrics()
-                for row, metric in enumerate(METRICS):
+                for row, metric in enumerate(MORPHOLOGY_TABLE_METRICS):
                     label = table.item(row, 0)
                     self.assertEqual(label.text(), morphology_table_label(metric))
                     self.assertEqual(label.toolTip(), metric.definition)

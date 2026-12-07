@@ -37,6 +37,11 @@ METRICS = (
 )
 
 BY_KEY = {metric.key: metric for metric in METRICS}
+RATIONAL_TRANSFER_KEYS = ('area_km2', 'tc_h', 'tc_10_85_h')
+MORPHOLOGY_TABLE_METRICS = (
+    *(BY_KEY[key] for key in RATIONAL_TRANSFER_KEYS),
+    *(metric for metric in METRICS if metric.key not in RATIONAL_TRANSFER_KEYS),
+)
 
 
 def morphology_table_label(metric):
