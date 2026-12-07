@@ -524,6 +524,25 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         self.assertIn("Máximo: 12 mm · Mínimo: 8 mm", description["forward_text"])
         self.assertIn("Desviación típica espacial: 1 mm", description["forward_text"])
 
+    def test_precipitation_note_and_charts_stay_close_to_controls_with_spare_height(self):
+        panel = self.widget
+        panel.restore(saved_state())
+        for group in (panel.p0_group, panel.clc2000_widget, panel.igme_hydrogeology_widget):
+            group.hide()
+        panel.show()
+        for width in (460, 655):
+            with self.subTest(width=width):
+                panel.resize(width, 1200)
+                QTest.qWait(70)
+                spacing = panel.rainfall_group.layout().spacing()
+                controls_end = panel._pd_rows.geometry().bottom() + 1
+                note = panel.method_label
+                chart = panel.precipitation_export
+                self.assertEqual(note.y() - controls_end, spacing)
+                self.assertEqual(chart.y() - note.geometry().bottom() - 1, spacing)
+                self.assertGreaterEqual(note.height(), note.heightForWidth(note.width()))
+                self.assertGreaterEqual(panel.plots.height(), panel.plots.MIN_PLOT_HEIGHT)
+
     def test_automatic_precipitation_six_rows_fit_narrow_width_without_clipping(self):
         state = saved_state()
         for item in state["rainfall_results"].values():

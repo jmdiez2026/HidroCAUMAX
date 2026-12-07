@@ -17,7 +17,8 @@ from caumax_consulta.rational_frequency import (
     PERIODS, FrequencyPoint, RationalFrequency, capture_frequency,
 )
 from caumax_consulta.rational_frequency_dialog import (
-    RationalFrequencyBridge, RationalFrequencyDialog, integer_ticks, period_flow_label,
+    RationalFrequencyBridge, RationalFrequencyDialog, RationalFrequencyWidget,
+    integer_ticks, period_flow_label,
 )
 from caumax_consulta.rational_inputs import RationalInputsBridge
 
@@ -155,6 +156,35 @@ class DialogTests(unittest.TestCase):
         self.assertEqual(self.dialog.flow_spin.decimals(), 2)
         # Native model values are not rounded or rewritten by this UI control.
         self.assertEqual(self.dialog.model.accepted_period, 60.)
+
+    def test_embedded_period_query_fits_one_line_at_normal_and_narrow_widths(self):
+        widget = RationalFrequencyWidget(model(custom=(60., 10.25)), embedded=True)
+        widget.setAttribute(Qt.WA_DontShowOnScreen)
+        self.addCleanup(widget.deleteLater)
+        self.addCleanup(widget.close)
+        widget.show()
+        caption = widget._forward_caption
+        result = widget.forward_result
+        checkbox = widget.extrapolation_check
+        controls = (caption, widget.period_spin, result, checkbox)
+        for width, label, check in ((630, 'Periodo de retorno (T) · años', 'Permitir extrapolación'),
+                                    (365, 'T (años)', 'Extrapolar'),
+                                    (630, 'Periodo de retorno (T) · años', 'Permitir extrapolación')):
+            with self.subTest(width=width):
+                widget.resize(width, widget.sizeHint().height())
+                self.app.processEvents()
+                self.assertEqual(caption.text(), label)
+                self.assertEqual(checkbox.text(), check)
+                self.assertFalse(caption.wordWrap())
+                self.assertGreaterEqual(caption.width(), caption.fontMetrics().horizontalAdvance(label))
+                centers = [control.mapTo(widget, control.rect().center()).y() for control in controls]
+                self.assertLessEqual(max(centers) - min(centers), 2)
+                for left, right in zip(controls, controls[1:]):
+                    self.assertLess(left.mapTo(widget, left.rect().topRight()).x(),
+                                    right.mapTo(widget, QPoint()).x())
+                self.assertLessEqual(checkbox.mapTo(widget, checkbox.rect().topRight()).x(),
+                                     widget.rect().right())
+                self.assertIn('Caudal punta (m³/s): 10,25', result.toolTip() or result.text())
 
     def test_actual_mouse_clicks_link_table_and_plot_selection(self):
         d = self.dialog

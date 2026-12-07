@@ -175,7 +175,7 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 else:
                     self.assertEqual(dialog.windowTitle(), 'HidroCAUMAX · IC-5.2-Análisis Cuenca')
                 labels = ['Caudales Máximos (Qci-n)' if snczi else 'Caudales Máximos (Qp-T)',
-                          'Lluvias Máximas (Pd-T)', 'Morfología Cuenca', 'Umbral Escorrentía (Po)', 'Clima']
+                          'Lluvias Máximas (Pd-T)', 'Morfometría', 'Umbral Escorrentía (Po)', 'Agroclimático']
                 self.assertEqual([tabs.tabText(i) for i in range(count)], labels)
                 pages = tuple(tabs.widget(i) for i in range(count))
                 self.assertLess(dialog.layout().indexOf(dialog.analysis_header_scroll), dialog.layout().indexOf(tabs))
@@ -332,7 +332,8 @@ class BasinAnalysisTabTests(unittest.TestCase):
         self.assertEqual(frequency.table.currentRow(), 4)
         frequency.period_spin.setValue(20)
         frequency.estimate_forward()
-        self.assertIn('Caudal punta (m³/s):', frequency.forward_result.text())
+        self.assertIn('Caudal punta (m³/s):',
+                      frequency.forward_result.toolTip() or frequency.forward_result.text())
         self.assertIn(20, frequency.rows)
         self._select_tab(dialog, 2)
         self._select_tab(dialog, 0)

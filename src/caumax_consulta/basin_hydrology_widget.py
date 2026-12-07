@@ -630,6 +630,7 @@ class BasinHydrologyWidget(QWidget):
         self.plots = _PrecipitationPlots(self)
         self.precipitation_export = ChartExport(self.plots, self.plots.export_dataset, 'Cuantiles Pd-T')
         rainfall_layout.addWidget(self.precipitation_export)
+        rainfall_layout.addStretch()
         self._refresh_soil_actions()
         self._statistics_layout_timer=QTimer(self)
         self._statistics_layout_timer.setSingleShot(True)

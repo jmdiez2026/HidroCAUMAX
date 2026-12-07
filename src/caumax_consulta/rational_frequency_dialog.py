@@ -278,12 +278,14 @@ class FrequencyPlot(QWidget):
 class RationalFrequencyWidget(QWidget):
     HEADERS = ('Periodo de\nretorno T (años)', 'Caudal punta\n(m³/s)')
     EMBEDDED_HEADERS = ('Periodo Retorno\nT (años)', 'Caudal punta\n(m³/s)')
+    EXTRAPOLATION_TEXT = 'Permitir extrapolación'
     PLOT_HEIGHT = 268
 
     def __init__(self, model, parent=None, *, embedded=False):
         super().__init__(parent)
         self._embedded = embedded
         self._forward_query_layout = None
+        self._forward_text = ''
         self.model = model
         self.rows = {p.period: p for p in model.points}
         self.setLocale(QLocale(QLocale.Spanish, QLocale.Spain))
@@ -349,7 +351,7 @@ class RationalFrequencyWidget(QWidget):
         self.forward_result, self.inverse_result = QLabel(self), QLabel(self)
         self.forward_result.setWordWrap(True)
         self.inverse_result.setWordWrap(True)
-        self.extrapolation_check = QCheckBox('Permitir extrapolación', self)
+        self.extrapolation_check = QCheckBox(self.EXTRAPOLATION_TEXT, self)
         self.extrapolation_check.setChecked(False)
         self.extrapolation_check.setToolTip('Prolonga la tendencia de los dos valores extremos fuera '
             'del intervalo disponible. No modifica el cálculo de CAUMAX.')
@@ -400,18 +402,37 @@ class RationalFrequencyWidget(QWidget):
 
     def _fit_forward_query(self):
         layout = self._forward_query_layout
-        if layout is not None:
-            inputs = layout.itemAt(0).sizeHint().width() + layout.spacing()
-            text = self.forward_result.text()
-            result_width = self.forward_result.fontMetrics().horizontalAdvance(text) + 2
-            available = self.width() - self.extrapolation_check.sizeHint().width() - 24
+        if layout is None:
+            return
+        caption_label = self._forward_caption
+        result_label = self.forward_result
+        checkbox = self.extrapolation_check
+        check_metrics = checkbox.fontMetrics()
+        check_chrome = checkbox.sizeHint().width() - check_metrics.horizontalAdvance(checkbox.text())
+        input_spacing = layout.itemAt(0).layout().spacing() + layout.spacing()
+        result_spacing = layout.itemAt(1).layout().spacing()
+        group_padding = 16
+        compact_result = self._forward_text.replace('Caudal punta (m³/s):', 'Qp (m³/s):', 1)
+        for caption, result, check in (
+                (caption_label.toolTip(), self._forward_text, self.EXTRAPOLATION_TEXT),
+                ('T (años)', compact_result, 'Extrapolar')):
+            inputs = caption_label.fontMetrics().horizontalAdvance(caption) + self.period_spin.width() + input_spacing
+            result_width = result_label.fontMetrics().horizontalAdvance(result) + 2
+            available = self.width() - check_chrome - check_metrics.horizontalAdvance(check) - result_spacing - group_padding
             inline = available >= inputs + result_width
-            direction = QBoxLayout.LeftToRight if inline else QBoxLayout.TopToBottom
-            if layout.direction() != direction:
-                layout.setDirection(direction)
             if inline:
-                available -= inputs
-            self.forward_result.setMinimumWidth(max(0, min(result_width, available)))
+                break
+
+        caption_label.setText(caption)
+        result_label.setText(result)
+        result_label.setToolTip(self._forward_text if result != self._forward_text else '')
+        checkbox.setText(check)
+        direction = QBoxLayout.LeftToRight if inline else QBoxLayout.TopToBottom
+        if layout.direction() != direction:
+            layout.setDirection(direction)
+        if inline:
+            available -= inputs
+        result_label.setMinimumWidth(max(0, min(result_width, available)))
 
     def _spin(self, low, high, value, *, decimals=2):
         spin = QDoubleSpinBox(self)
@@ -436,11 +457,14 @@ class RationalFrequencyWidget(QWidget):
         row = QHBoxLayout()
         row.setSpacing(6)
         label = QLabel(caption, box)
-        if self._embedded:
+        if self._embedded and extra is None:
             label.setWordWrap(True)
         row.addWidget(label)
         row.addWidget(spin)
         if self._embedded and extra is not None:
+            box.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+            self._forward_caption = label
+            label.setToolTip(caption)
             value_row = QHBoxLayout()
             value_row.setSpacing(8)
             value_row.addWidget(result)
@@ -535,8 +559,8 @@ class RationalFrequencyWidget(QWidget):
             flow = self.model.flow_at(period, allow_extrapolation=self.extrapolation_check.isChecked())
             known = self.model.known
             extrapolated = period < known[0][0] or period > known[-1][0]
-            self.forward_result.setText(f'Caudal punta (m³/s): {display_flow(flow)}'
-                                       + (' (extrapolado)' if extrapolated else ''))
+            self._forward_text = (f'Caudal punta (m³/s): {display_flow(flow)}'
+                                  + (' (extrapolado)' if extrapolated else ''))
             if add:
                 note = 'Estimación extrapolada; no es un cuantil calculado por CAUMAX.' if extrapolated else ''
                 period = self._add(period, flow, 'Extrapolación T → Q' if extrapolated else 'Consulta T → Q', note)
@@ -544,8 +568,11 @@ class RationalFrequencyWidget(QWidget):
                 if extrapolated:
                     self.plot.reset_view()
         except ValueError as error:
-            self.forward_result.setText(str(error))
-        self._fit_forward_query()
+            self._forward_text = str(error)
+        if self._embedded:
+            self._fit_forward_query()
+        else:
+            self.forward_result.setText(self._forward_text)
 
     def estimate_inverse(self, add=True):
         self._inverse_timer.stop()

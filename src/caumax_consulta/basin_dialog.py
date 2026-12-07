@@ -255,8 +255,8 @@ class BasinDialog(QDialog):
         self._analysis_scroll_restore.timeout.connect(self._restore_analysis_scroll)
         discharge_tab = ('Caudales Máximos (Qp-T)' if self._responsive_rational else
                          'Caudales Máximos (Qci-n)')
-        for title in (discharge_tab, 'Lluvias Máximas (Pd-T)', 'Morfología Cuenca',
-                      'Umbral Escorrentía (Po)', 'Clima'):
+        for title in (discharge_tab, 'Lluvias Máximas (Pd-T)', 'Morfometría',
+                      'Umbral Escorrentía (Po)', 'Agroclimático'):
             page = QWidget(self.analysis_tabs)
             page_layout = QVBoxLayout(page)
             page_layout.setContentsMargins(4, 4, 4, 4)
