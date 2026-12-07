@@ -1,8 +1,13 @@
 """Controls and QGIS layer lifecycle for the active basin terrain products."""
+from functools import partial
+from html import escape
+from pathlib import Path
+
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QEvent, QRect, QSize, Qt
-from qgis.PyQt.QtGui import QColor, QPalette
-from qgis.PyQt.QtWidgets import (QCheckBox, QFrame, QGroupBox, QHBoxLayout, QLabel, QScrollArea,
+from qgis.PyQt.QtGui import QColor, QIcon, QPalette
+from qgis.PyQt.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFrame, QGroupBox, QHBoxLayout, QLabel,
+                                QPushButton, QScrollArea, QSizePolicy, QSlider,
                                 QStyle, QStyleOptionButton, QStyleOptionFocusRect, QStylePainter,
                                 QVBoxLayout, QWidget)
 from qgis.core import (QgsApplication, QgsColorRampShader, QgsPalettedRasterRenderer,
@@ -10,31 +15,49 @@ from qgis.core import (QgsApplication, QgsColorRampShader, QgsPalettedRasterRend
 
 from .delineation_cleanup import TERRAIN_RASTER_OWNER
 from .layer_order import create_result_group, ensure_results_above_official
+from .po_clip import export_clipped_raster
 from .storage_layout import results_directory
-from .terrain_raster_products import PRODUCTS, write_basin_product
+from .terrain_raster_interpretation import interpret_terrain_rasters
+from .terrain_raster_products import (FLOW_DIRECTIONS, LANDFORMS, PANEL_PRODUCTS, PRODUCTS,
+                                      write_basin_product)
 
 
 _DIRECTION_CLASSES = (
-    (0, '#aaaaaa', 'Sin salida'), (1, '#d43529', 'Este'), (2, '#e78c2e', 'Sureste'),
-    (4, '#e9c83a', 'Sur'), (8, '#5e9f4d', 'Suroeste'), (16, '#178d91', 'Oeste'),
-    (32, '#3f6ea7', 'Noroeste'), (64, '#6957a2', 'Norte'), (128, '#b45088', 'Noreste'),
+    '#aaaaaa', '#d43529', '#e78c2e', '#e9c83a', '#5e9f4d', '#178d91', '#3f6ea7', '#6957a2', '#b45088',
 )
 _LANDFORM_CLASSES = (
-    (1, '#dfe1c4', 'Llanura'), (2, '#a12036', 'Cumbre'), (3, '#ce6144', 'Cresta'),
-    (4, '#e6a054', 'Hombro'), (5, '#d2bd62', 'Espolón'), (6, '#90a655', 'Ladera'),
-    (7, '#7896a3', 'Vaguada'), (8, '#569879', 'Pie de ladera'),
-    (9, '#3775ab', 'Valle'), (10, '#433c7f', 'Depresión'),
+    '#dfe1c4', '#a12036', '#ce6144', '#e6a054', '#d2bd62', '#90a655', '#7896a3', '#569879',
+    '#3775ab', '#433c7f',
 )
 _DIVERGING = {'tpi', 'profile_curvature', 'plan_curvature'}
+
+
+def _copy_products(task, sources, directory, resolution):
+    written, errors = [], []
+    for source, title in sources:
+        if task.isCanceled():
+            break
+        stem = f'{title}_{resolution}'
+        target = directory / f'{stem}.tif'
+        number = 2
+        while target.exists() or target.is_symlink():
+            target = directory / f'{stem}_{number}.tif'
+            number += 1
+        try:
+            written.append(export_clipped_raster(source, target, label=title))
+        except (OSError, ValueError) as error:
+            errors.append(f'{title}. {error}')
+    return written, errors
 
 
 def _style(layer, key, low, high, maximum):
     provider = layer.dataProvider()
     if key in ('direction', 'geomorphons'):
-        classes = _DIRECTION_CLASSES if key == 'direction' else _LANDFORM_CLASSES
+        labels, colors = ((FLOW_DIRECTIONS.items(), _DIRECTION_CLASSES) if key == 'direction'
+                          else (enumerate(LANDFORMS, 1), _LANDFORM_CLASSES))
         layer.setRenderer(QgsPalettedRasterRenderer(provider, 1, [
             QgsPalettedRasterRenderer.Class(value, QColor(color), label)
-            for value, color, label in classes]))
+            for (value, label), color in zip(labels, colors)]))
         return
     if key == 'hillshade':
         return  # QGIS's default grey-band renderer displays the relief values.
@@ -62,9 +85,10 @@ def _style(layer, key, low, high, maximum):
 
 
 class TerrainRasterTask(QgsTask):
-    def __init__(self, key, analysis, dem_path, direction_path, directory, callback):
+    def __init__(self, key, analysis, dem_path, direction_path, directory, callback, *, slope_degrees=False):
         super().__init__('HidroCAUMAX · ' + PRODUCTS[key].title, QgsTask.CanCancel)
         self.key = key
+        self.slope_degrees = slope_degrees
         self.inputs = (dem_path, direction_path, analysis, directory)
         self.callback = callback
         self.result = None
@@ -73,7 +97,7 @@ class TerrainRasterTask(QgsTask):
     def run(self):
         try:
             self.result = write_basin_product(self.key, *self.inputs, cancelled=self.isCanceled,
-                                              progress=self.setProgress)
+                                              progress=self.setProgress, slope_degrees=self.slope_degrees)
             return not self.isCanceled()
         except InterruptedError:
             return False
@@ -88,9 +112,11 @@ class TerrainRasterTask(QgsTask):
 class TerrainCheckBox(QCheckBox):
     """Use a native indicator above the caption when the panel is narrow."""
     def __init__(self, product, parent):
-        super().__init__(product.title, parent)
-        self._product = product
-        self.setAccessibleName(product.title)
+        caption = product.caption or product.title
+        super().__init__(caption, parent)
+        self._caption = caption
+        self._compact_caption = product.compact or caption
+        self.setAccessibleName(caption)
         self.setToolTip(product.tooltip)
         self._compact = False
 
@@ -98,7 +124,7 @@ class TerrainCheckBox(QCheckBox):
         if self._compact == compact:
             return
         self._compact = compact
-        self.setText((self._product.compact or self._product.title) if compact else self._product.title)
+        self.setText(self._compact_caption if compact else self._caption)
         self.updateGeometry()
         self.update()
 
@@ -148,6 +174,10 @@ class TerrainRasterPanel(QGroupBox):
         super().__init__('Rásteres Morfología y Drenaje', parent)
         self._context = None
         self._task = None
+        self._export_task = None
+        self._interpretation_task = None
+        self._interpreted_context = None
+        self._interpretation_active = False
         self._project = QgsProject.instance()
         self._layers = {}
         self._group = None
@@ -163,24 +193,65 @@ class TerrainRasterPanel(QGroupBox):
         self._scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self._scroll.setWidgetResizable(True)
+        self._scroll.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self._scroll.viewport().installEventFilter(self)
         self._row = QWidget()
         controls = QHBoxLayout(self._row)
         controls.setContentsMargins(0, 0, 0, 0)
-        controls.setSpacing(4)
+        controls.setSpacing(3)
+        self.slope_units = QComboBox(self._row)
+        self.slope_units.setAccessibleName('Unidad del ráster de pendientes')
+        self.slope_units.setToolTip('Unidad de los valores del ráster de pendientes D8.')
+        self.slope_units.setFixedHeight(21)
+        self.slope_units.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.slope_units.addItem('%', False)
+        self.slope_units.addItem('º', True)
         self.checkboxes = {}
-        for key, product in PRODUCTS.items():
-            check = TerrainCheckBox(product, self._row)
+        for key in PANEL_PRODUCTS:
+            check = TerrainCheckBox(PRODUCTS[key], self._row)
             check.toggled.connect(lambda checked, item=key: self._toggle(item, checked))
             self.checkboxes[key] = check
             controls.addWidget(check, alignment=Qt.AlignTop)
+            if key == 'slope':
+                controls.addWidget(self.slope_units, alignment=Qt.AlignTop)
         controls.addStretch()
         self._scroll.setWidget(self._row)
-        layout.addWidget(self._scroll)
+        toolbar = QHBoxLayout()
+        toolbar.setSpacing(4)
+        toolbar.addWidget(self._scroll, 1)
+        self.transparency_slider = QSlider(Qt.Horizontal, self)
+        self.transparency_slider.setLayoutDirection(Qt.LeftToRight)
+        self.transparency_slider.setAccessibleName('Transparencia de los rásteres marcados')
+        self.transparency_slider.setRange(0, 100)
+        self.transparency_slider.setFixedWidth(64)
+        self.transparency_slider.valueChanged.connect(self._change_transparency)
+        self._change_transparency(0)
+        toolbar.addWidget(self.transparency_slider, alignment=Qt.AlignVCenter)
+        self.export_button = QPushButton('Exportar capas', self)
+        self.export_button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'exportar_pd_modelo3.svg')))
+        self.export_button.setIconSize(QSize(16, 16))
+        self.export_button.setFixedHeight(24)
+        self.export_button.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+        self.export_button.setStyleSheet('QPushButton { padding: 1px 5px; min-height: 0px; }')
+        self.export_button.setToolTip('Copiar los rásteres marcados a una carpeta como archivos GeoTIFF.')
+        self.export_button.setEnabled(False)
+        self.export_button.clicked.connect(self._export)
+        toolbar.addWidget(self.export_button, alignment=Qt.AlignRight | Qt.AlignVCenter)
+        layout.addLayout(toolbar)
         self.status = QLabel(self)
+        self.status.setTextFormat(Qt.PlainText)
         self.status.setWordWrap(True)
         self.status.hide()
         layout.addWidget(self.status)
+        self.interpretation = QLabel(self)
+        self.interpretation.setTextFormat(Qt.RichText)
+        self.interpretation.setWordWrap(True)
+        self.interpretation.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.interpretation.setStyleSheet('QLabel { background: white; color: #17202A; '
+                                          'border: 1px solid #C8CDD2; padding: 5px; }')
+        self.interpretation.hide()
+        layout.addWidget(self.interpretation)
+        self.slope_units.currentIndexChanged.connect(self._change_slope_unit)
         self.setEnabled(False)
 
     def eventFilter(self, obj, event):
@@ -213,21 +284,30 @@ class TerrainRasterPanel(QGroupBox):
         self._suspended = False
         if self._task is not None:
             self._task.cancel()
+        if self._interpretation_task is not None:
+            self._interpretation_task.cancel()
+        self._interpreted_context = None
+        self.interpretation.hide()
         self._remove_layers()
         self._errors.clear()
         self._show_status('')
         self.setEnabled(current is not None)
         self._start_next()
+        self._start_interpretation()
 
     def suspend(self, on):
         if self._suspended == on:
             return
         self._suspended = on
         self.setEnabled(self._context is not None and not on)
+        self._refresh_export_button()
         if on and self._task is not None:
             self._task.cancel()
+        if on and self._interpretation_task is not None:
+            self._interpretation_task.cancel()
         if not on:
             self._start_next()
+            self._start_interpretation()
 
     def clear(self):
         for check in self.checkboxes.values():
@@ -240,6 +320,39 @@ class TerrainRasterPanel(QGroupBox):
         self._disposed = True
         if self._task is not None:
             self._task.cancel()
+        if self._export_task is not None:
+            self._export_task.cancel()
+        if self._interpretation_task is not None:
+            self._interpretation_task.cancel()
+
+    def set_interpretation_active(self, active):
+        self._interpretation_active = active
+        self._start_interpretation()
+
+    def _start_interpretation(self):
+        context = self._context
+        if (self._disposed or self._suspended or not self._interpretation_active or context is None
+                or self._interpretation_task is not None or self._interpreted_context is context):
+            return
+        self.interpretation.setText('<b>Interpretación conjunta</b><br>Analizando los siete rásteres de la cuenca…')
+        self.interpretation.show()
+        analysis, dem_path, direction_path = context
+        self._interpretation_task = QgsTask.fromFunction('HidroCAUMAX · Interpretación del relieve y drenaje',
+            interpret_terrain_rasters, on_finished=partial(self._interpretation_finished, context),
+            analysis=analysis, dem_path=dem_path, direction_path=direction_path)
+        if QgsApplication.taskManager().addTask(self._interpretation_task) == 0:
+            self._interpretation_finished(context, RuntimeError('No se pudo iniciar el cálculo.'))
+
+    def _interpretation_finished(self, context, error, result=None):
+        task, self._interpretation_task = self._interpretation_task, None
+        if self._disposed:
+            return
+        if task is not None and self._context is context and not self._suspended:
+            self._interpreted_context = context
+            self.interpretation.setText(result if result else
+                '<b>Interpretación conjunta</b><br>' + escape(str(error or 'Análisis cancelado.')))
+            self.interpretation.show()
+        self._start_interpretation()
 
     def _remove_layers(self):
         layers, self._layers = list(self._layers.values()), {}
@@ -252,12 +365,90 @@ class TerrainRasterPanel(QGroupBox):
     def _node(self, key):
         return self._project.layerTreeRoot().findLayer(self._layers.get(key, ''))
 
+    def _checked_keys(self):
+        return tuple(key for key, check in self.checkboxes.items() if check.isChecked())
+
+    def _slope_degrees(self):
+        return bool(self.slope_units.currentData())
+
+    def _change_slope_unit(self):
+        if self._task is not None and self._task.key == 'slope':
+            self._task.cancel()
+        layer_id = self._layers.pop('slope', '')
+        if layer_id:
+            self._project.removeMapLayer(layer_id)
+        self._errors.pop('slope', None)
+        self._start_next()
+
+    def _refresh_export_button(self):
+        keys = self._checked_keys()
+        self.export_button.setEnabled(self._context is not None and not self._suspended
+                                      and self._export_task is None and bool(keys)
+                                      and all(self._node(key) is not None for key in keys))
+
+    def _change_transparency(self, value):
+        self.transparency_slider.setToolTip(f'Transparencia: {value} % · Solo capas marcadas')
+        for key in self._checked_keys():
+            node = self._node(key)
+            if node is not None:
+                self._apply_transparency(node.layer())
+
+    def _apply_transparency(self, layer):
+        renderer = layer.renderer()
+        if renderer is not None:
+            renderer.setOpacity(1. - self.transparency_slider.value() / 100.)
+            layer.triggerRepaint()
+
+    def _export(self):
+        self._refresh_export_button()
+        if not self.export_button.isEnabled():
+            return
+        context = self._context
+        sources = []
+        for key in self._checked_keys():
+            title = PRODUCTS[key].title
+            if key == 'slope':
+                title += '_grados' if self._slope_degrees() else '_porcentaje'
+            sources.append((self._node(key).layer().source(), title))
+        default = results_directory('Capas_Generadas')
+        if not default.is_dir():
+            default = Path(sources[0][0]).parent
+        folder = QFileDialog.getExistingDirectory(self, 'Exportar capas', str(default))
+        if not folder or self._disposed or self._suspended or self._context is not context:
+            return
+        analysis = context[0]
+        resolution = f'{analysis.cell_width:g}x{analysis.cell_height:g}m'
+        self._export_task = QgsTask.fromFunction('HidroCAUMAX · Exportar capas', _copy_products,
+            on_finished=self._export_finished, sources=sources, directory=Path(folder), resolution=resolution)
+        if QgsApplication.taskManager().addTask(self._export_task) == 0:
+            self._export_finished(RuntimeError('No se pudo iniciar la exportación.'))
+            return
+        self._refresh_export_button()
+        self._show_status('Exportando rásteres…')
+
+    def _export_finished(self, error, result=None):
+        self._export_task = None
+        if self._disposed:
+            return
+        self._refresh_export_button()
+        if error is not None:
+            self._show_status(f'Exportar capas. {error}')
+            return
+        if result is None:
+            self._show_status('Exportación cancelada.')
+            return
+        written, errors = result
+        if written:
+            errors.insert(0, f'Archivos GeoTIFF exportados: {len(written)}. Carpeta: {written[0].parent}')
+        self._show_status('\n'.join(errors))
+
     def _toggle(self, key, checked):
         self._errors.pop(key, None)
         node = self._node(key)
         if node is not None:
             node.setItemVisibilityChecked(checked)
             if checked:
+                self._apply_transparency(node.layer())
                 node.parent().setItemVisibilityChecked(True)
         elif not checked and self._task is not None and self._task.key == key:
             self._task.cancel()
@@ -268,6 +459,8 @@ class TerrainRasterPanel(QGroupBox):
         self.status.setVisible(bool(message))
 
     def _start_next(self):
+        if not self._disposed:
+            self._refresh_export_button()
         if self._disposed or self._context is None or self._task is not None or self._suspended:
             return
         for key, check in self.checkboxes.items():
@@ -275,7 +468,8 @@ class TerrainRasterPanel(QGroupBox):
                 continue
             try:
                 directory = results_directory('Morfologia_Drenaje', create=True)
-                self._task = TerrainRasterTask(key, *self._context, directory, self._finished)
+                self._task = TerrainRasterTask(key, *self._context, directory, self._finished,
+                    slope_degrees=key == 'slope' and self._slope_degrees())
                 if QgsApplication.taskManager().addTask(self._task) == 0:
                     raise RuntimeError('No se pudo iniciar el cálculo.')
                 self._show_status(f'Calculando {PRODUCTS[key].title}…')
@@ -283,7 +477,9 @@ class TerrainRasterPanel(QGroupBox):
             except (OSError, RuntimeError) as error:
                 self._task = None
                 self._failed(key, str(error))
-        self._show_status('\n'.join(self._errors.values()))
+        self._refresh_export_button()
+        if self._export_task is None:
+            self._show_status('\n'.join(self._errors.values()))
 
     def _failed(self, key, message):
         check = self.checkboxes[key]
@@ -299,7 +495,8 @@ class TerrainRasterPanel(QGroupBox):
         key = task.key
         current = self._context
         if current is not None and task.inputs[2] is current[0] and task.inputs[:2] == current[1:]:
-            if not task.isCanceled() and self.checkboxes[key].isChecked():
+            current_unit = key != 'slope' or task.slope_degrees == self._slope_degrees()
+            if not task.isCanceled() and current_unit and self.checkboxes[key].isChecked():
                 if success:
                     try:
                         self._add_layer(key, *task.result)
@@ -311,11 +508,15 @@ class TerrainRasterPanel(QGroupBox):
 
     def _add_layer(self, key, path, low, high, maximum):
         analysis = self._context[0]
-        label = f'{PRODUCTS[key].title} · {analysis.cell_width:g}×{analysis.cell_height:g} m'
+        title = PRODUCTS[key].title
+        if key == 'slope':
+            title += ' (º)' if self._slope_degrees() else ' (%)'
+        label = f'{title} · {analysis.cell_width:g}×{analysis.cell_height:g} m'
         layer = QgsRasterLayer(str(path), label, 'gdal')
         if not layer.isValid():
             raise ValueError('QGIS no pudo abrir el GeoTIFF generado.')
         _style(layer, key, low, high, maximum)
+        self._apply_transparency(layer)
         layer.setCustomProperty(TERRAIN_RASTER_OWNER, key)
         if self._group is None or sip.isdeleted(self._group):
             self._group = create_result_group(self._project, 'HidroCAUMAX · Rásteres Morfología y Drenaje', 25)

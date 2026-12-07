@@ -11,16 +11,28 @@ MAX_CHART_PNG_BYTES = 5 * 1024 * 1024
 
 def _render_widget_png(widget):
     """Render the complete graph, not a crop of the current scroll viewport."""
-    width, height = int(widget.width()), int(widget.height())
+    original = widget.size()
+    width, height = original.width(), original.height()
     if not (64 <= width <= 4096 and 64 <= height <= 2048):
-        raise ValueError('El gráfico no tiene dimensiones válidas para el PDF.')
-    image = QImage(width, height, QImage.Format_RGB32)
-    image.fill(Qt.white)
-    painter = QPainter(image)
+        # A computed graph on another tab may never have received a layout yet.
+        width = min(4096, max(640, width, widget.sizeHint().width()))
+        height = min(2048, max(240, height, widget.sizeHint().height()))
+        widget.resize(width, height)
+        if widget.layout() is not None:
+            widget.layout().activate()
     try:
-        widget.render(painter)
+        image = QImage(width, height, QImage.Format_RGB32)
+        image.fill(Qt.white)
+        painter = QPainter(image)
+        try:
+            widget.render(painter)
+        finally:
+            painter.end()
     finally:
-        painter.end()
+        if widget.size() != original:
+            widget.resize(original)
+            if widget.layout() is not None:
+                widget.layout().activate()
     buffer = QBuffer()
     buffer.open(QIODevice.WriteOnly)
     if not image.save(buffer, 'PNG'):

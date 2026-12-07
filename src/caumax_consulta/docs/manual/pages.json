@@ -1,5 +1,5 @@
 {
-  "revision": "1.0.82",
+  "revision": "1.0.83",
   "titles": [
     "Portada",
     "Índice",
@@ -448,9 +448,9 @@
     [],
     []
   ],
-  "pdf_sha256": "29069355dfa475b314313b10d22de2fd8c476b0d6df20dbe7866d9b32f717432",
+  "pdf_sha256": "2dac1b8c983e802e6cd37c14aca155d9fa421fe6e064cfac5b0fcd8c61477e5d",
   "sources_sha256": {
-    "scripts/build_manual.py": "db37a23e839a480e1afe798bd5623b4c6729ee0791005de16d98c27c2e9baa6c",
+    "scripts/build_manual.py": "85f63120a9aedcb096756b64ef55a34a08337d91bfbe24038b711a555e7a7333",
     "src/caumax_consulta/po_style.py": "cc5e95c0c5b332b232750393708f2251c4e91561a9c9d49bddffcac35eb33e98"
   }
 }

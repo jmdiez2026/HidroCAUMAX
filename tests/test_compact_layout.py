@@ -98,11 +98,10 @@ class CompactLayoutTests(unittest.TestCase):
                 self.assertFalse(right.wordWrap())
                 for label in (left,right):
                     self.assertLessEqual(QFontMetrics(label.font()).horizontalAdvance(label.text()),label.width())
-                self.assertLess(dialog.context_header.geometry().bottom(),dialog.context.geometry().top())
-                self.assertTrue(dialog.context.text().startswith('Caudal CAUMAX original:'))
-                self.assertNotIn('Cierre automático', dialog.context.text())
+                self.assertEqual(dialog.context.text(), '')
+                self.assertTrue(dialog.context.isHidden())
                 self.assertLess(dialog.resolution_status.geometry().bottom(),dialog.context_frame.geometry().top())
-                self.assertLessEqual(dialog.context.geometry().bottom(),dialog.context_frame.height()-6)
+                self.assertLessEqual(dialog.context_header.geometry().bottom(),dialog.context_frame.height()-6)
 
     def test_automatic_interpretation_removes_both_ai_buttons(self):
         from qgis.PyQt.QtWidgets import QPushButton

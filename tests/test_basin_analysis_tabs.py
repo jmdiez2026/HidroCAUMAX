@@ -10,7 +10,7 @@ import numpy as np
 from osgeo import gdal
 from qgis.PyQt.QtCore import QPoint, Qt
 from qgis.PyQt.QtTest import QSignalSpy, QTest
-from qgis.PyQt.QtWidgets import QScrollArea, QTabWidget
+from qgis.PyQt.QtWidgets import QPushButton, QScrollArea, QTabWidget
 from qgis.core import QgsApplication
 
 import test_basin_hydrology_dialog as hydrology_fixture
@@ -193,6 +193,8 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 self.assertIs(header.layout().itemAt(0).widget(), dialog.resolution_group)
                 self.assertIs(header.layout().itemAt(1).widget(), smoothing)
                 self.assertFalse(tabs.isAncestorOf(header))
+                self.assertLess(dialog.layout().indexOf(tabs), dialog.layout().indexOf(footer))
+                self.assertFalse(tabs.isAncestorOf(footer))
                 self.assertFalse(scroll.isAncestorOf(header))
                 self.assertFalse(scroll.isAncestorOf(footer))
                 self.assertEqual([scroll.widget().layout().itemAt(i).widget()
@@ -206,8 +208,10 @@ class BasinAnalysisTabTests(unittest.TestCase):
                         self._select_tab(dialog, index)
                         self.assertIs(tabs.currentWidget(), pages[index])
                         self.assertTrue(pages[index].isAncestorOf(dialog.analysis_content))
-                        self.assertTrue(pages[index].isAncestorOf(footer))
-                        self.assertEqual(footer.isVisible(), index == 4)
+                        self.assertTrue(footer.isVisible())
+                        for button in (dialog.save_project_button, dialog.open_project_button,
+                                       dialog.report_button, dialog.close_button):
+                            self.assertTrue(button.isVisible())
                         self.assertTrue(all(pages[index].isAncestorOf(section)
                                             for section in sections))
                         visible_sections = tuple(section for section in sections
@@ -287,8 +291,8 @@ class BasinAnalysisTabTests(unittest.TestCase):
 
     def test_terrain_checkbox_row_generates_clipped_rasters_in_both_basin_modes(self):
         expected = (
-            'Pendientes', 'TRI', 'TPI', 'Curvatura perfil', 'Curvatura planta',
-            'Geomorphons', 'Dirección de Flujo D8', 'Acumulación de flujo', 'Sombreado multidireccional',
+            'Pendiente', 'TRI', 'TPI',
+            'Geomorphons', 'Dirección flujo D8', 'Acumulación Flujo', 'Sombreado multi-d',
         )
         active = np.array([[False, False, True], [False, False, True], [True, True, True]])
         project = self.fixture.project
@@ -304,18 +308,38 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 panel = dialog.terrain_raster_panel
                 self.assertEqual(panel.title(), 'Rásteres Morfología y Drenaje')
                 self.assertTrue(panel.isVisibleTo(dialog))
+                self.assertTrue(panel.export_button.isVisible())
+                self.assertFalse(panel.export_button.icon().isNull())
+                self.assertFalse(panel.export_button.isEnabled())
+                self.assertEqual(panel.slope_units.currentText(), '%')
+                self.assertLess(panel.checkboxes['slope'].geometry().right(), panel.slope_units.x())
+                self.assertEqual((panel.transparency_slider.minimum(), panel.transparency_slider.maximum()), (0, 100))
+                self.assertEqual(panel.transparency_slider.value(), 0)
+                self.assertLess(panel.transparency_slider.geometry().right(), panel.export_button.x())
                 self.assertEqual(tuple(check.accessibleName() for check in panel.checkboxes.values()), expected)
                 positions = [check.mapTo(panel._row, QPoint(check.width() // 2, 0))
                              for check in panel.checkboxes.values()]
                 self.assertLessEqual(max(pos.y() for pos in positions) - min(pos.y() for pos in positions), 1)
                 self.assertEqual([pos.x() for pos in positions], sorted(pos.x() for pos in positions))
                 self.assertEqual(dialog.body_scroll.horizontalScrollBar().maximum(), 0)
+                for _ in range(160):
+                    if panel._interpretation_task is None:
+                        break
+                    QTest.qWait(15)
+                self.assertIsNone(panel._interpretation_task)
+                self.assertTrue(panel.interpretation.isVisible())
+                self.assertEqual(panel._layers, {})
+                for text in ('Pendiente D8', 'TRI', 'TPI', 'Formas dominantes', 'dirección D8',
+                             'reúne 5 celdas', 'sombreado', 'Crecidas', 'Sequía', 'Incendios',
+                             'Erosión', 'Restauración hidrológico-forestal'):
+                    self.assertIn(text, panel.interpretation.text())
                 for check in panel.checkboxes.values():
                     self.assertFalse(check.isChecked())
                     panel._scroll.ensureWidgetVisible(check, 0, 0)
                     QTest.mouseClick(check, Qt.LeftButton, pos=QPoint(7, check.height() // 2))
                     self.assertTrue(check.isChecked(), check.accessibleName())
                 self._wait_for_terrain(panel, len(expected))
+                self.assertTrue(panel.export_button.isEnabled())
 
                 rasters = {}
                 first_paths = []
@@ -336,6 +360,7 @@ class BasinAnalysisTabTests(unittest.TestCase):
                     nodata = band.GetNoDataValue()
                     self.assertTrue(np.all(values[~active] == nodata), key)
                     if key == 'slope':
+                        self.assertEqual(band.GetUnitType(), '%')
                         self.assertEqual(values[0, 2], nodata)
                     else:
                         self.assertTrue(np.all(values[active] != nodata), key)
@@ -348,14 +373,59 @@ class BasinAnalysisTabTests(unittest.TestCase):
 
                 slope_check = panel.checkboxes['slope']
                 panel._scroll.ensureWidgetVisible(slope_check, 0, 0)
+                panel.transparency_slider.setValue(100)
+                self.assertTrue(all(project.mapLayer(layer_id).renderer().opacity() == 0.
+                                    for layer_id in first_ids.values()))
                 slope_check.click()
                 self.assertFalse(project.layerTreeRoot().findLayer(first_ids['slope']).isVisible())
+                panel.transparency_slider.setValue(40)
+                self.assertEqual(project.mapLayer(first_ids['slope']).renderer().opacity(), 0.)
+                self.assertEqual(project.mapLayer(first_ids['tri']).renderer().opacity(), .6)
                 slope_check.click()
                 self.assertTrue(project.layerTreeRoot().findLayer(first_ids['slope']).isVisible())
+                self.assertEqual(project.mapLayer(first_ids['slope']).renderer().opacity(), .6)
                 self.assertEqual(panel._layers, first_ids)
                 for key, check in panel.checkboxes.items():
                     if key != 'slope':
                         check.setChecked(False)
+
+                exports = self.fixture.folder / f'export-{dialog.query.source_kind}'
+                exports.mkdir()
+                original = Path(project.mapLayer(first_ids['slope']).source()).read_bytes()
+                with patch('caumax_consulta.terrain_raster_panel.QFileDialog.getExistingDirectory',
+                           return_value=str(exports)) as chooser:
+                    for sequence, filename in enumerate(('Pendientes_porcentaje_25x25m.tif',
+                                                         'Pendientes_porcentaje_25x25m_2.tif'), 1):
+                        panel.export_button.click()
+                        for _ in range(160):
+                            if panel._export_task is None:
+                                break
+                            QTest.qWait(15)
+                        self.assertIsNone(panel._export_task)
+                        self.assertEqual(sorted(len(path.read_bytes()) for path in exports.iterdir()),
+                                         [len(original)] * sequence, panel.status.text())
+                        self.assertEqual((exports / filename).read_bytes(), original)
+                self.assertEqual(chooser.call_count, 2)
+
+                panel.slope_units.setCurrentIndex(1)
+                self.assertFalse(panel.export_button.isEnabled())
+                self._wait_for_terrain(panel, len(expected))
+                self.assertIsNone(project.mapLayer(first_ids['slope']))
+                degrees_layer = project.mapLayer(panel._layers['slope'])
+                self.assertIn('(º)', degrees_layer.name())
+                dataset = gdal.Open(degrees_layer.source())
+                self.assertEqual(dataset.GetRasterBand(1).GetUnitType(), 'degree')
+                self.assertAlmostEqual(dataset.ReadAsArray()[2, 0], np.degrees(np.arctan(.64)), places=5)
+                dataset = None
+                with patch('caumax_consulta.terrain_raster_panel.QFileDialog.getExistingDirectory',
+                           return_value=str(exports)):
+                    panel.export_button.click()
+                    for _ in range(160):
+                        if panel._export_task is None:
+                            break
+                        QTest.qWait(15)
+                self.assertEqual((exports / 'Pendientes_grados_25x25m.tif').read_bytes(),
+                                 Path(degrees_layer.source()).read_bytes())
 
                 self._set_terrain_course(dialog, 5)
                 self._wait_for_terrain(panel, 1)
@@ -365,12 +435,13 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 layer = project.mapLayer(updated_id)
                 self.assertIn('5×5 m', layer.name())
                 dataset = gdal.Open(layer.source())
-                self.assertAlmostEqual(dataset.ReadAsArray()[2, 0], 320.)
+                self.assertAlmostEqual(dataset.ReadAsArray()[2, 0], np.degrees(np.arctan(3.2)), places=5)
                 first_paths.append(Path(layer.source()))
                 dataset = None
 
                 dialog._clear_local_delineation()
                 self.assertFalse(panel.isEnabled())
+                self.assertFalse(panel.export_button.isEnabled())
                 self.assertTrue(all(not check.isChecked() for check in panel.checkboxes.values()))
                 self.assertIsNone(project.mapLayer(updated_id))
                 self.assertTrue(all(path.is_file() for path in first_paths))
@@ -385,17 +456,25 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 scroll = dialog.body_scroll
                 header = dialog.analysis_header
                 footer = dialog.report_button.parentWidget()
+                for button in (dialog.save_project_button, dialog.open_project_button,
+                               dialog.report_button, dialog.close_button):
+                    native = QPushButton(button.text(), footer)
+                    native.setFont(footer.font())
+                    native.setIcon(button.icon())
+                    native.setIconSize(button.iconSize())
+                    native.ensurePolished()
+                    previous_height = round(native.sizeHint().height() * .90)
+                    self.assertLessEqual(abs(button.height() - round(previous_height * .80)), 4, button.text())
+                    native.deleteLater()
+                footer_bottom = footer.mapTo(dialog, QPoint(0, footer.height() - 1))
                 positions = {}
                 for index in range(count):
                     self._select_tab(dialog, index)
                     self.assertEqual(dialog.size(), initial_size, f'Pestaña {index + 1}')
                     bar = scroll.verticalScrollBar()
-                    show_footer = index == 4
                     self.assertTrue(header.isVisible())
-                    self.assertEqual(footer.isVisible(), show_footer)
+                    self.assertTrue(footer.isVisible())
                     header_position = header.mapTo(dialog, QPoint())
-                    if show_footer:
-                        footer_position = footer.mapTo(dialog, QPoint())
                     if bar.maximum() > 0:
                         bar.setSliderDown(True)
                         bar.setValue(max(1, round(bar.maximum() * (index + 1) / (count + 1))))
@@ -403,14 +482,14 @@ class BasinAnalysisTabTests(unittest.TestCase):
                     self.fixture.app.processEvents()
                     positions[index] = bar.value()
                     self.assertEqual(header.mapTo(dialog, QPoint()), header_position)
-                    if show_footer:
-                        self.assertEqual(footer.mapTo(dialog, QPoint()), footer_position)
+                    self.assertEqual(footer.mapTo(dialog, QPoint(0, footer.height() - 1)), footer_bottom)
                 for index in reversed(range(count)):
                     self._select_tab(dialog, index)
                     self.assertEqual(dialog.size(), initial_size, f'Pestaña {index + 1}')
                     self.assertEqual(scroll.verticalScrollBar().value(), positions[index], f'Pestaña {index + 1}')
                     self.assertTrue(header.isVisible())
-                    self.assertEqual(footer.isVisible(), index == 4)
+                    self.assertTrue(footer.isVisible())
+                    self.assertEqual(footer.mapTo(dialog, QPoint(0, footer.height() - 1)), footer_bottom)
                 dialog.hide()
 
     def test_ic52_discharge_uses_native_frequency_and_preserves_a_custom_anchor(self):

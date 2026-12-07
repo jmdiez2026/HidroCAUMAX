@@ -300,6 +300,7 @@ class BasinDialog(QDialog):
         self.context = QLabel(self)
         self.context.setTextFormat(Qt.PlainText)
         self.context.setWordWrap(True)
+        self.context.hide()
         group = QGroupBox('Morfología de la Cuenca', self)
         self.morphology_group = group
         box = QVBoxLayout(group)
@@ -680,7 +681,7 @@ class BasinDialog(QDialog):
         drainage_group.visibility_changed.connect(self._drainage_visibility_changed)
         drainage_group.export_requested.connect(self._export_hydrology)
         self._refresh_drainage_controls()
-        reports = QGroupBox('Informe', self.analysis_content)
+        reports = QGroupBox('Informe', self)
         self._analysis_report_group = reports
         reports.setSizePolicy(QSizePolicy.Preferred,QSizePolicy.Fixed)
         report_layout = QGridLayout(reports)
@@ -714,27 +715,23 @@ class BasinDialog(QDialog):
                 (self.report_button, 'informe_pdf_modelo1.svg')):
             button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / icon_name)))
             button.setIconSize(QSize(16, 16))
-        # Each of the four buttons is exactly 90% of its own original
-        # (pre-compact-style) QGIS height. Keep the font size unchanged.
         report_buttons = (self.save_project_button, self.open_project_button,
                           self.report_button, self.close_button)
         for button in report_buttons:
-            # The live button may inherit a compact Qt minimum size from an
-            # earlier style. Measure a fresh *native* button before setting
-            # 90%: otherwise Qt 5 can calculate an 8 px tall control.
+            # Measure the native button before applying either compact style.
             baseline = QPushButton(button.text(), reports)
             baseline.setFont(button.font())
             baseline.setIcon(button.icon())
             baseline.setIconSize(button.iconSize())
             baseline.ensurePolished()
-            original_height = baseline.sizeHint().height()
+            previous_height = round(baseline.sizeHint().height() * .90)
             baseline.setParent(None)
             baseline.deleteLater()
-            button.setStyleSheet('QPushButton { padding: 3px 6px; }')
+            button.setStyleSheet('QPushButton { padding: 0px 6px; }')
             button.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
-            button.setFixedHeight(max(1, round(original_height * 0.90)))
+            button.setFixedHeight(max(1, round(previous_height * .80)))
         self.close_button.setStyleSheet('QPushButton { background-color: #FADBD8; color: #742A2A; '
-            'border: 1px solid #D69A9A; border-radius: 3px; padding: 3px 6px; } '
+            'border: 1px solid #D69A9A; border-radius: 3px; padding: 0px 6px; } '
             'QPushButton:hover { background-color: #F5C6C2; } '
             'QPushButton:pressed { background-color: #EDB0AA; } '
             'QPushButton:disabled { background-color: #F8ECEA; color: #A79390; border-color: #E3CBC7; }')
@@ -742,7 +739,7 @@ class BasinDialog(QDialog):
         self._report_contents = (*report_buttons[:3], buttons)
         self._report_columns = None
         self._layout_report_controls(4)
-        content_layout.addWidget(reports)
+        outer.addWidget(reports)
         self.analysis_tabs.currentChanged.connect(self._show_analysis_tab)
         self._show_analysis_tab(self.analysis_tabs.currentIndex())
         self.finished.connect(self.dispose)
@@ -799,7 +796,6 @@ class BasinDialog(QDialog):
         page_layout.addWidget(self.analysis_content)
         self.analysis_content.show()
         tab_sections = self._analysis_sections_by_tab[index]
-        self._analysis_report_group.setVisible(index == 4)
         hydrology = self.basin_hydrology_widget
         only_p0 = index == 3
         hydrology.p0_group.setVisible(index != 1)
@@ -809,6 +805,7 @@ class BasinDialog(QDialog):
         hydrology.layout().setAlignment(hydrology.p0_group, Qt.AlignTop if only_p0 else Qt.Alignment())
         for section in self._analysis_sections:
             section.setVisible(section in tab_sections)
+        self.terrain_raster_panel.set_interpretation_active(index == 2)
         if index == 4:
             self._agroclimate_controller.enter()
         page_layout.activate()
@@ -955,8 +952,7 @@ class BasinDialog(QDialog):
                 panel.setFont(font)
 
     def _fit_report_controls(self):
-        margins = self._report_layout.contentsMargins()
-        available = self.analysis_content.width() - margins.left() - margins.right()
+        available = self._usable_group_width(self._analysis_report_group)
         buttons = (*self._report_contents[:3], self.close_button)
         font = QFont(self.body_scroll.widget().font())
         for button in buttons:
@@ -1185,30 +1181,21 @@ class BasinDialog(QDialog):
                 'El método racional utiliza el MDT ' + resolution + '. Aquí puede seleccionar '
                 'otros MDT oficiales (www.cnig.es) para actualizar la morfología, la hipsometría '
                 'y las medias de P₀ y Pd de la cuenca. El caudal conserva su cálculo nativo.')
-            context = 'Caudal IC-5.2 pendiente de cálculo'
-            if query.flow is not None:
-                context = f'Caudal IC-5.2 original: {format_decimal(query.flow)} m³/s'
-                if query.period is not None:
-                    context += f' · T={query.period:g} años'
         else:
             self.resolution_help.setText(
                 'La aplicación CAUMAX original utiliza MDT de tamaño de celda 500mx500m. '
                 'Aquí puede seleccionar una resolución mejorada con MDT oficiales (www.cnig.es). '
                 'Todos los cálculos se actualizarán automáticamente')
-            context = f'Caudal CAUMAX original: {format_decimal(query.flow)} m³/s · T={query.period} años'
         snap = analysis.diagnostics.get('outlet_snap') if analysis is not None else None
-        if snap:
-            crs = QgsCoordinateReferenceSystem.fromWkt(analysis.crs_wkt)
-            context += (
-                f"\nCierre de cálculo (centro de celda): X={format_decimal(analysis.outlet_x, '.3f')}; "
-                f"Y={format_decimal(analysis.outlet_y, '.3f')} · {crs.authid() or crs.description()}")
-            if not rational:
-                context += (
-                    f"\nDesplazamiento desde el punto original: {format_decimal(snap['distance_m'], '.2f')} m. "
-                    'Mapa: original naranja; cierre ajustado azul.'
-                    '\nCierre aproximado a centro de celda; no es una sección topográfica exacta. '
-                    'La referencia sigue siendo el punto original.')
-        self.context.setText(context.lstrip('\n'))
+        context = ''
+        if snap and not rational:
+            context = (
+                f"Desplazamiento desde el punto original: {format_decimal(snap['distance_m'], '.2f')} m. "
+                'Mapa: original naranja; cierre ajustado azul.'
+                '\nCierre aproximado a centro de celda; no es una sección topográfica exacta. '
+                'La referencia sigue siendo el punto original.')
+        self.context.setText(context)
+        self.context.setVisible(bool(context))
         self._fit_context_header()
 
     def _fit_context_header(self):

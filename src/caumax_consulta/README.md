@@ -1,6 +1,6 @@
 # HidroCAUMAX v.1.0
 
-Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica del paquete es **1.0.82** y la identificación visible es **HidroCAUMAX v.1.0**. Incluye procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales, **P₀ y precipitación máxima diaria de la cuenca**, e interpretación automática local. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio.
+Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica del paquete es **1.0.83** y la identificación visible es **HidroCAUMAX v.1.0**. Incluye procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales, **P₀ y precipitación máxima diaria de la cuenca**, e interpretación automática local. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio.
 
 En IC-5.2 y SNZI, el recuadro de Po incluye las superficies y porcentajes por grupo hidrológico HYSOGs, con recorte y exportación. Seleccionar una fila resalta ese grupo en la cuenca. Con la mano de QGIS, un clic dentro de la cuenca selecciona la fila correspondiente. **Flujo D8** abre en el primer fotograma y espera a que pulses **Reproducir**.
 
@@ -88,7 +88,7 @@ La pestaña **Caudales Máximos (Qp-T)** presenta la serie de caudales en el cie
 
 ## Novedades v1.0.42
 
-En el Método Racional, la fila superior GEA contiene **Guardar Cierre**, **Guardar Divisoria** y **Guardar IC-5.2**. La inferior contiene **IC-5.2 Análisis Cuenca**. El diálogo de cuenca se puede redimensionar desde sus lados y esquinas. **Ver Malla** activa la trama.
+En el Método Racional, la barra GEA contiene una fila con **IC-5.2 Análisis Cuenca**, **Guardar Cierre** y **Guardar Divisoria**. El diálogo de cuenca se puede redimensionar desde sus lados y esquinas. **Ver Malla** activa la trama. El pie **Informe** permanece visible debajo de las cinco pestañas de ambos análisis de cuenca.
 
 **Editar ráster** modifica celdas válidas de una copia de P₀ o Pd-T. Los recortes se añaden fuera de **CAUMAX_CAPAS** y se conservan las fuentes oficiales. El botón **Rampa** de cada recorte permite guardar un intervalo fijo en milímetros con la consulta. La escala coincide en QGIS y en el PDF, donde las celdas NoData aparecen tramadas.
 
@@ -411,7 +411,7 @@ El runtime empaquetado es para Windows de 64 bits. Linux/macOS pueden utilizar m
 
 ## Instalación y uso
 
-Como alternativa al ZIP, Windows dispone de **HidroCAUMAX_v1_0_82_Setup.exe** en la misma publicación. Cierra QGIS y ejecuta el asistente. Usa automáticamente el perfil default. La instalación es por usuario y conserva una copia de la versión anterior. Después abre QGIS con ese perfil y activa el complemento. [Publicación de GitHub](https://github.com/jmdiez2026/HidroCAUMAX/releases/tag/v1.0.82)
+Como alternativa al ZIP, Windows dispone de **HidroCAUMAX_v1_0_83_Setup.exe** en la misma publicación. Cierra QGIS y ejecuta el asistente. Usa automáticamente el perfil default. La instalación es por usuario y conserva una copia de la versión anterior. Después abre QGIS con ese perfil y activa el complemento. [Publicación de GitHub](https://github.com/jmdiez2026/HidroCAUMAX/releases/tag/v1.0.83)
 
 1. Antes de actualizar, realiza la migración previa de resultados a `C:\HidroCAUMAX` y conserva los originales; después instala **HidroCAUMAX_v1_0_78.zip**, sin descomprimir, desde **Complementos → Administrar e instalar complementos → Instalar a partir de ZIP**. Acepta sustituir la instalación auxiliar anterior y reinicia QGIS después de actualizar para cargar todos los módulos de esta revisión. El nombre visible es **HidroCAUMAX v.1.0**; la carpeta interna sigue siendo **caumax_consulta** para conservar la continuidad de la actualización.
 2. Activa CAUMAX, carga sus capas y abre **Mapa de caudales máximos → Consulta de capas de caudales máximos**. Selecciona periodo y punto; pulsa **Consultar**.

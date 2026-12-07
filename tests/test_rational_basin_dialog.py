@@ -233,11 +233,8 @@ class RationalBasinDialogTests(unittest.TestCase):
 
         self.assertIn('Punto de cierre original: X=112,5; Y=112,5', dialog.context_point.text())
         text = dialog.context.text()
-        self.assertEqual(text, 'Caudal IC-5.2 pendiente de cálculo\nCierre de cálculo (centro de celda): '
-                               'X=112,500; Y=112,500 · EPSG:25830')
-        self.assertNotIn('Desplazamiento desde el punto original', text)
-        self.assertNotIn('Cierre aproximado a centro de celda', text)
-        self.assertNotIn('Cuenca distinta aceptada', text)
+        self.assertEqual(text, '')
+        self.assertTrue(dialog.context.isHidden())
 
     def test_longitudinal_profile_links_chart_and_map_and_uses_same_slope_as_table(self):
         dialog = self.dialog
@@ -894,9 +891,9 @@ class RationalBasinDialogTests(unittest.TestCase):
             native.setIcon(button.icon())
             native.setIconSize(button.iconSize())
             native.ensurePolished()
-            expected = max(1, round(native.sizeHint().height() * 0.90))
+            expected = max(1, round(round(native.sizeHint().height() * .90) * .80))
             # Qt 5 may adjust the effective native hint after the dialog is polished.
-            # The compact 90% target remains within 4 physical pixels.
+            # The compact target remains within 4 physical pixels.
             self.assertLessEqual(abs(button.height() - expected), 4)
             self.assertLessEqual(abs(button.maximumHeight() - expected), 4)
             self.assertLessEqual(button.minimumHeight(), button.maximumHeight())
@@ -1038,7 +1035,7 @@ class RationalBasinDialogTests(unittest.TestCase):
         dialog = self.dialog
         self.assertIn('método racional', dialog.resolution_help.text())
         self.assertNotIn('Cierre automático', dialog.context.text())
-        self.assertIn('Caudal IC-5.2 pendiente de cálculo', dialog.context.text())
+        self.assertTrue(dialog.context.isHidden())
         self.assertIsNone(dialog.query.flow)
         self.assertIn('25mx25m', dialog.resolution_help.text())
         self.assertNotIn('500mx500m', dialog.resolution_help.text())

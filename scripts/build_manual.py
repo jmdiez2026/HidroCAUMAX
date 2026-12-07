@@ -21,7 +21,7 @@ import pypdfium2
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'src' / 'caumax_consulta' / 'docs' / 'manual'
 RAMP_SOURCE = ROOT / 'src' / 'caumax_consulta' / 'po_style.py'
-REVISION = '1.0.82'
+REVISION = '1.0.83'
 REVIEW_DATE = '07/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -111,10 +111,9 @@ CHAPTERS = [
    ('Calcular desde el mapa', 'Pulsa <b>Seleccionar en mapa</b> y elige un punto válido. Al soltar el ratón, CAUMAX calcula las variables intermedias, HidroCAUMAX rellena el coeficiente corrector de P₀ con la media regional y CAUMAX calcula el caudal. Revisa las variables y abre <b>IC-5.2 Análisis Cuenca</b> para consultar los resultados y la curva de frecuencia.'),
    ('Revisión y cálculo manual', 'El proceso conserva las comprobaciones y los avisos de CAUMAX. Si falta la media regional, introduce el coeficiente y pulsa <b>Calcular</b>. Para introducir coordenadas o revisar las variables puedes usar <b>Calcular variables intermedias</b>, ajustar el coeficiente y pulsar <b>Calcular</b>. Cuando CAUMAX interpola el caudal, algunos campos del cálculo directo quedan en blanco.'),
    ('Barra GEA', None),
-   ('Presentación', 'El logotipo GEA ocupa las dos filas. El botón azul oscuro <b>IC-5.2 Análisis Cuenca</b> se sitúa debajo de <b>Guardar Cierre</b>.'),
+   ('Presentación', 'La barra GEA del formulario del Método Racional ocupa una sola fila. A la derecha del logotipo aparece primero el botón azul oscuro <b>IC-5.2 Análisis Cuenca</b>.'),
  ], [
-   ('Fila superior','Guardar Cierre | Guardar Divisoria | Guardar IC-5.2'),
-   ('Fila inferior','IC-5.2 Análisis Cuenca'),
+   ('Botones de izquierda a derecha','IC-5.2 Análisis Cuenca | Guardar Cierre | Guardar Divisoria'),
  ]),
  ('Tabla Q-T e interpolación', [
    ('Tabla de caudales', 'La tabla Q(T) reúne los periodos 2, 5, 10, 25, 100 y 500 años y el introducido por el usuario, evitando periodos duplicados. Los caudales se presentan en m³/s, con coma decimal y redondeo de visualización que no afecta al cálculo interno.'),
@@ -133,7 +132,7 @@ CHAPTERS = [
    ('Si falta cobertura', 'Aunque el CNIG publique una hoja de la zona, puede faltar una tesela en el catálogo regional. Si el mosaico deja celdas sin cota en la extensión solicitada, añade hojas que cubran el hueco y repite el cálculo. Si falla el MDT02 o cancelas la selección, se mantiene la cuenca y el MDT anteriores.'),
  ]),
  ('Ajuste del punto de cierre y cobertura de la cuenca', [
-   ('Punto original y centro de celda', 'El marcador naranja identifica el punto original de consulta. La cruz azul señala el cierre de cálculo en un centro de celda del MDT activo. Con la malla original se usa el centro de la celda que contiene el punto. En el resumen blanco de <b>Resolución MDT</b>, revisa el MDT activo, las coordenadas y el CRS del punto original y del cierre. Consulta el caudal del Método Racional en su formulario de cálculo.'),
+   ('Punto original y centro de celda', 'El marcador naranja identifica el punto original de consulta. La cruz azul señala el cierre de cálculo en un centro de celda del MDT activo. Con la malla original se usa el centro de la celda que contiene el punto. El recuadro de <b>Resolución MDT</b> indica el MDT activo y las coordenadas y el CRS del punto original. Consulta el caudal del Método Racional en su formulario de cálculo.'),
    ('Ajuste Punto de Cierre', 'Abre <b>Ajuste Punto de Cierre</b> y mueve el candidato con <b>Norte</b>, <b>Sur</b>, <b>Este</b> u <b>Oeste</b>, según <b>Paso (celdas)</b>. También puedes usar el botón con el icono <b>Elegir en el mapa</b>. Revisa el centro propuesto y pulsa <b>Aplicar cierre</b> para recalcular. <b>Cancelar</b> conserva el último resultado aplicado.'),
    ('Ajuste al cauce D8 en IC-5.2 a 25 m', 'En este caso, <b>Ajustar automáticamente al cauce D8</b> y <b>Aceptar expresamente una cuenca diferente de la consulta original</b> están marcadas inicialmente. Con <b>Elegir en el mapa</b> también puedes arrastrar la cruz azul. El ajuste automático propone un centro conectado a un tramo compatible con la cuenca de referencia. Para escoger deliberadamente otra cuenca, desmarca el ajuste automático y conserva la aceptación expresa.'),
    ('Drenaje coherente hacia el cierre', 'La divisoria se obtiene siguiendo aguas arriba las celdas que desembocan en el cierre por D8. Un cierre sobre una ladera o un afluente puede delimitar una cuenca muy pequeña. Revisa el cierre, el curso principal y la divisoria sobre el mapa antes de aceptar. La posición del cauce en un mapa base y el centro de la celda de cálculo pueden diferir.'),
@@ -148,19 +147,19 @@ CHAPTERS = [
    ('Retirar los dibujos del mapa', '<b>Borrar Delineado</b> retira los delineados generados de la sesión y conserva los cálculos disponibles en el diálogo. <b>Nueva selección</b> inicia una consulta sobre otro punto. Guarda o exporta los resultados que necesites antes de iniciar la nueva consulta.'),
  ]),
  ('Rásteres Morfología y Drenaje', [
-   ('Generar y mostrar capas', 'Abre <b>Morfometría</b> en el análisis IC-5.2 o SNCZI. Entre la tabla de morfología y la curva hipsométrica, marca una o varias casillas de <b>Rásteres Morfología y Drenaje</b>. Los cálculos se ejecutan en segundo plano y cada resultado aparece en el grupo <b>HidroCAUMAX · Rásteres Morfología y Drenaje</b> de QGIS. Si falta espacio, desplaza la fila horizontalmente. Al desmarcar una casilla, se oculta la capa ya calculada y se conserva el archivo.'),
+   ('Generar y mostrar capas', 'En <b>Morfometría</b> (IC-5.2 o SNCZI), marca las capas para generarlas. En QGIS aparecen en <b>HidroCAUMAX · Rásteres Morfología y Drenaje</b>. Al desmarcar una casilla, se oculta la capa y se conserva el archivo.'),
+   ('Exportar capas y transparencia', 'El deslizador de la derecha va de opaco a transparente y afecta a las capas marcadas. <b>Exportar capas</b> copia sus GeoTIFF a la carpeta elegida. Los nombres indican la resolución, la unidad de pendiente y, si hay coincidencias, un número.'),
+   ('Interpretación conjunta', 'El recuadro blanco sintetiza los siete rásteres aunque estén desmarcados. Relaciona el relieve con crecidas, sequía, incendios, erosión y restauración hidrológico-forestal. Contrasta las conclusiones con datos locales de suelo, vegetación y lluvia.'),
    ('Casillas, de izquierda a derecha', None),
-   ('Malla y divisoria activas', 'Los GeoTIFF se guardan en <b>C:\\HidroCAUMAX\\Morfologia_Drenaje</b> en Windows. Las capas marcadas se recalculan al aplicar otra malla, otro cierre o un cambio en el suavizado. El recorte sigue la divisoria activa, original o suavizada. Las métricas locales emplean el terreno vecino cuando está disponible, incluso al otro lado de la divisoria.'),
+   ('Malla y divisoria activas', 'Al cambiar la malla, el cierre o el suavizado se recalculan las capas marcadas y la interpretación. Los GeoTIFF de trabajo se guardan en <b>C:\\HidroCAUMAX\\Morfologia_Drenaje</b> en Windows.'),
  ], [
-   ('Pendientes','Descenso porcentual hasta la celda receptora D8, medido entre centros. Los tramos planos dan cero y el resultado queda sin dato si falta la cota receptora.'),
+   ('Pendiente','Descenso hasta la celda receptora D8. El selector cambia entre porcentaje (%) y grados (º). La unidad inicial es porcentaje. Las celdas sin cota receptora quedan como NoData.'),
    ('TRI','Índice de irregularidad del terreno de Riley. Raíz de la suma de las diferencias de cota al cuadrado respecto a las ocho celdas vecinas, en metros.'),
    ('TPI','Índice de posición topográfica. Cota de la celda menos la media de sus ocho vecinas, en metros.'),
-   ('Curvatura perfil','Curvatura en la dirección de máxima pendiente, en 1/m. Los valores positivos corresponden a perfiles convexos.'),
-   ('Curvatura planta','Curvatura horizontal a lo largo de la curva de nivel, en 1/m. Los valores positivos indican divergencia potencial del flujo.'),
    ('Geomorphons','Llanura, cumbre, cresta, hombro, espolón, ladera, vaguada, pie de ladera, valle y depresión. Usa ocho direcciones, un radio de cinco veces el lado menor de la celda y un umbral de planitud de 1°.'),
-   ('Dirección de Flujo D8','Dirección hacia la celda receptora según la codificación Esri-D8 activa.'),
-   ('Acumulación de flujo','Número de celdas que aportan por D8 desde el interior de la divisoria activa, incluida la celda de cálculo.'),
-   ('Sombreado multidireccional','Sombreado del MDT que combina cuatro direcciones de iluminación.'),
+   ('Dirección flujo D8','Dirección hacia la celda receptora con la codificación Esri-D8.'),
+   ('Acumulación Flujo','Celdas aportantes dentro de la divisoria, incluida la propia. Sin umbral.'),
+   ('Sombreado multi-d','Sombreado del MDT con cuatro direcciones de iluminación.'),
  ]),
  ('Hipsometría y curvas de nivel', [
    ('Curva Hipsométrica', 'La curva relaciona la altitud con el área acumulada por encima de esa cota. El eje vertical muestra las cotas mínima y máxima de la cuenca en sus extremos. <b>Adimensional</b> expresa ambas magnitudes de forma relativa. El índice hipsométrico compara la cota media con el rango altitudinal.'),
@@ -269,13 +268,12 @@ CHAPTERS = [
    ('Nombres propuestos', 'Para P₀, ambos diálogos sugieren <b>Umbral Escorrentia Po_100x100.tif</b> o <b>Umbral Escorrentia Po_500x500.tif</b>, según la resolución de la capa base. Para Pd-T, ambos diálogos sugieren <b>Pd-T100.tif</b> para 100 años, <b>Pd-T25.tif</b> para 25 años y el nombre equivalente para los demás períodos del selector. Puedes cambiar el destino.'),
    ('Gráficos vinculados a sus tablas', 'Pulsa <b>Exportar XLS</b> en la esquina superior derecha de la <b>Curva Hipsométrica</b>, el <b>Perfil Longitudinal Curso Principal</b> o el par de gráficas <b>Pd vs. T</b> y <b>T vs. Pd</b>. El libro contiene los datos en tablas y los gráficos vinculados a las celdas del propio archivo.'),
    ('Elegir el formato Excel', 'El formato predeterminado es <b>XLSX</b>. <b>Excel 97-2003 (.xls)</b> se ofrece cuando hay un conversor compatible y el contenido cabe en los límites del formato. Conserva el libro XLSX si necesitas trabajar con una serie extensa.'),
-   ('Informe PDF y sesión de trabajo', 'Usa <b>Informe (PDF)</b> para documentar la cuenca con sus datos y figuras disponibles. Usa <b>Guardar Aplicación</b> o la opción de guardar consulta del diálogo correspondiente si quieres recuperar más adelante el estado del análisis y las copias editadas.'),
+   ('Informe PDF y sesión de trabajo', 'El pie <b>Informe</b> permanece visible debajo de las cinco pestañas de los análisis IC-5.2 y SNCZI. Usa <b>Informe (PDF)</b> para documentar la cuenca. Usa <b>Guardar Aplicación</b> o <b>Guardar consulta Caudales SNZI</b> para recuperar más adelante el estado del análisis y las copias editadas.'),
  ]),
  ('Guardar cierres, divisorias y aplicaciones', [
    ('Guardar Cierre', 'En el análisis, guarda la posición de la cruz azul. Desde la barra GEA, guarda el punto del cálculo nativo de CAUMAX. En todos los diálogos propone <b>IC-5.2 Método Racional Punto de Cierre.shp</b>. Puedes cambiar el nombre o elegir otra carpeta.'),
    ('Guardar Divisoria', 'Exporta la divisoria del cálculo a SHP o GeoPackage. El nombre SHP propuesto es <b>IC-5.2 Método Racional Divisoria.shp</b> en todos los diálogos. En la barra GEA, la carpeta sugerida es <b>C:\\HidroCAUMAX\\Capas_Generadas</b>. Conserva juntos los archivos auxiliares del SHP y el estilo QML cuando se genere.'),
    ('Guardar Aplicación', 'En el análisis de cuenca IC-5.2, esta acción guarda un JSON en <b>C:\\HidroCAUMAX\\IC-5.2 Aplicaciones</b>. El nombre identifica el cierre, por ejemplo <b>IC-5.2 Método Racional_X347325_Y4682200.json</b>.'),
-   ('Guardar IC-5.2', 'En el formulario del Método Racional, esta acción guarda un paquete <b>.hidrocuenca</b> con las capas, estilos y productos de resolución mejorada disponibles. Usa <b>Abrir proyecto</b> para extraer y cargar esas capas con sus estilos.'),
    ('Guardar consulta SNCZI', 'Usa <b>Guardar consulta Caudales SNZI</b> en el análisis de la consulta de caudales máximos. Se propone la carpeta <b>ConsultaMapasMaximos</b>. Los datos de ambos procesos siguen separados y no se renombran de forma indiscriminada. En la cuenca IC-5.2, <b>Abrir Aplicación</b> permite recuperar aplicaciones del mismo método.'),
    ('Antes de guardar', 'Verifica coordenadas, resolución, caudales, geometría y estado de los recortes. Si el guardado muestra algún aviso, lee qué resultados ha podido conservar.'),
  ]),

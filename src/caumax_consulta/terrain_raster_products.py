@@ -18,19 +18,25 @@ class Product:
     unit: str
     tooltip: str
     compact: str = ''
+    caption: str = ''
 
 
 PRODUCTS = {
-    'slope': Product('Pendientes', '%', 'Descenso por unidad de distancia hasta la celda receptora D8, en porcentaje.'),
+    'slope': Product('Pendientes', '%', 'Descenso hasta la celda receptora D8. El selector aplica la unidad elegida al ráster.', caption='Pendiente'),
     'tri': Product('TRI', 'm', 'Índice de irregularidad del terreno de Riley. Diferencias de cota respecto a las ocho celdas vecinas.'),
     'tpi': Product('TPI', 'm', 'Índice de posición topográfica. Diferencia entre la cota de la celda y la media de sus ocho vecinas.'),
     'profile_curvature': Product('Curvatura perfil', 'm⁻¹', 'Curvatura a lo largo de la pendiente. Los valores positivos indican un perfil convexo.', 'Curvatura\nperfil'),
     'plan_curvature': Product('Curvatura planta', 'm⁻¹', 'Curvatura transversal a la pendiente. Los valores positivos indican divergencia.', 'Curvatura\nplanta'),
     'geomorphons': Product('Geomorphons', '', 'Clasifica diez formas del relieve a partir de ocho direcciones de observación.'),
-    'direction': Product('Dirección de Flujo D8', '', 'Dirección hacia la celda receptora con la codificación Esri-D8 del MDT activo.', 'Dirección de\nFlujo D8'),
-    'accumulation': Product('Acumulación de flujo', 'celdas', 'Número de celdas aportantes por D8 dentro de la divisoria activa, incluida la propia celda.', 'Acumulación\nde flujo'),
-    'hillshade': Product('Sombreado multidireccional', '', 'Relieve sombreado combinando varias direcciones de iluminación.', 'Sombreado\nmultidireccional'),
+    'direction': Product('Dirección de Flujo D8', '', 'Dirección hacia la celda receptora con la codificación Esri-D8 del MDT activo.', 'Dirección\nflujo D8', 'Dirección flujo D8'),
+    'accumulation': Product('Acumulación de flujo', 'celdas', 'Número de celdas aportantes por D8 dentro de la divisoria activa, incluida la propia celda. Sin umbral.', 'Acumulación\nFlujo', 'Acumulación Flujo'),
+    'hillshade': Product('Sombreado multidireccional', '', 'Relieve sombreado combinando varias direcciones de iluminación.', 'Sombreado\nmulti-d', 'Sombreado multi-d'),
 }
+PANEL_PRODUCTS = tuple(key for key in PRODUCTS if key not in ('profile_curvature', 'plan_curvature'))
+FLOW_DIRECTIONS = {0: 'Sin salida', 1: 'Este', 2: 'Sureste', 4: 'Sur', 8: 'Suroeste',
+                   16: 'Oeste', 32: 'Noroeste', 64: 'Norte', 128: 'Noreste'}
+LANDFORMS = ('Llanura', 'Cumbre', 'Cresta', 'Hombro', 'Espolón', 'Ladera',
+             'Vaguada', 'Pie de ladera', 'Valle', 'Depresión')
 
 _DRAINAGE = {'slope', 'direction', 'accumulation'}
 _CATEGORICAL = {'direction', 'geomorphons'}
@@ -131,9 +137,11 @@ def _compute_block(key, dem, directions, transform, window, inside, cancelled):
     return data
 
 
-def write_basin_product(key, dem_path, direction_path, analysis, directory, *, cancelled, progress):
+def write_basin_product(key, dem_path, direction_path, analysis, directory, *, cancelled, progress,
+                        slope_degrees=False):
     """Return a finished GeoTIFF path and display bounds. Every GDAL handle is worker-local."""
     product = PRODUCTS[key]
+    degrees = key == 'slope' and slope_degrees
     dem = basin._open_raster(dem_path, 'MDT')
     transform, (left, top, width, height) = _window(dem, analysis)
     crs = dem.GetProjectionRef()
@@ -142,7 +150,8 @@ def write_basin_product(key, dem_path, direction_path, analysis, directory, *, c
         directions = basin._open_raster(direction_path, 'direcciones D8')
         basin._aligned(directions, dem, same_dimensions=False)
     resolution = f'{transform[1]:g}x{-transform[5]:g}m'
-    target = Path(directory) / f'{key}_{resolution}_{uuid4().hex[:12]}.tif'
+    name = 'slope_degrees' if degrees else key
+    target = Path(directory) / f'{name}_{resolution}_{uuid4().hex[:12]}.tif'
     staging = target.with_suffix('.partial.tif')
     categorical = key in _CATEGORICAL
     exact_count = key == 'accumulation'
@@ -166,7 +175,7 @@ def write_basin_product(key, dem_path, direction_path, analysis, directory, *, c
         band.SetNoDataValue(nodata)
         band.SetDescription(product.title)
         if product.unit:
-            band.SetUnitType(product.unit.replace('⁻¹', '^-1'))
+            band.SetUnitType('degree' if degrees else product.unit.replace('⁻¹', '^-1'))
         for offset_y in range(0, height, ystep):
             for offset_x in range(0, width, xstep):
                 basin._check_cancel(cancelled)
@@ -176,6 +185,8 @@ def write_basin_product(key, dem_path, direction_path, analysis, directory, *, c
                 data = None
                 if inside.any():
                     result = _compute_block(key, dem, directions, transform, (x, y, columns, rows), inside, cancelled)
+                    if degrees:
+                        result = np.degrees(np.arctan(result / 100.))
                     valid = np.isfinite(result)
                     if valid.any():
                         maximum = max(maximum, float(np.max(result, where=valid, initial=0)))

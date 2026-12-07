@@ -260,7 +260,7 @@ class ManualOutletDialogIntegrationTests(unittest.TestCase):
         controller=self.dialog._resolution_controller
         discovery=controller._task
         self.assertTrue(controller.busy)
-        self.assertIn('centro de la celda del punto de consulta',self.dialog.context.text())
+        self.assertTrue(self.dialog.context.isHidden())
         QTest.qWait(10)
         self.assertIsNone(self.dialog._outlet_selector)
         self.dialog._queue_smoothing()
@@ -329,8 +329,9 @@ class ManualOutletDialogIntegrationTests(unittest.TestCase):
                  and actions.itemAt(i).layout().indexOf(dialog.outlet_adjust_button)>=0)
         actions_found = [row.itemAt(i).widget() for i in range(row.count())
                          if row.itemAt(i).widget() is not None]
-        for control in (dialog.cell_grid_check, dialog.new_selection_button,
-                        dialog.outlet_adjust_button, dialog.clear_delineation_button):
+        self.assertNotIn(dialog.cell_grid_check, actions_found)
+        for control in (dialog.new_selection_button, dialog.outlet_adjust_button,
+                        dialog.clear_delineation_button):
             self.assertIn(control, actions_found)
         self.assertTrue(all(not button.icon().isNull() for button in
                             (dialog.new_selection_button, dialog.outlet_adjust_button,

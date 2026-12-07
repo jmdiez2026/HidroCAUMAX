@@ -227,10 +227,11 @@ def export_clipped_raster(source_path, destination, *, label, expected_sha256=No
         if expected_sha256 is not None:
             if clipped_raster_sha256(staging) != expected_sha256:
                 raise ValueError('El TIFF editado ha cambiado y no coincide con los estadísticos guardados.')
-            if os.name == 'nt':
-                os.rename(staging, destination)
-                return destination
-        os.link(staging, destination)
+        if os.name == 'nt':
+            # Windows rename is atomic and refuses an existing destination.
+            os.rename(staging, destination)
+        else:
+            os.link(staging, destination)
         return destination
     finally:
         staging.unlink(missing_ok=True)

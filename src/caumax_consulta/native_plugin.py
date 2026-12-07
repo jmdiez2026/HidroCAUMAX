@@ -70,8 +70,7 @@ class NativeCaumaxPlugin(QObject):
         self._rational = RationalExportBridge(iface)
         self._rational_inputs = RationalInputsBridge(iface)
         self._rational_layers = RationalLayersBridge(iface, self._open_basin,
-            self._new_query_started, self._rational_basin_refined,
-            on_complete_basin_requested=self._save_complete_basin)
+            self._new_query_started, self._rational_basin_refined)
         self._rational_inputs.calculation_started.connect(self._rational_layers.calculation_started)
         self._rational_inputs.calculation_finished.connect(self._rational_layers.calculation_finished)
         self._visible_dem = VisibleDemController(iface, self)
@@ -339,39 +338,6 @@ class NativeCaumaxPlugin(QObject):
                     'HidroCAUMAX', message, level=Qgis.Info, duration=10)
         finally:
             self.clear_layers_action.setEnabled(True)
-
-    def _save_complete_basin(self, native_dialog):
-        """Portable save, independent of temporary QGIS/GDAL product paths."""
-        from .basin_archive import save_complete_basin, EXTENSION
-        from .storage_layout import results_directory
-        from .consultation_paths import application_directory
-        folder = application_directory()
-        suggested = str(folder / 'Cuenca_HidroCAUMAX.hidrocuenca')
-        path, _ = QFileDialog.getSaveFileName(
-            native_dialog, 'Guardar CUENCA completa', suggested,
-            'Cuenca completa HidroCAUMAX (*.hidrocuenca)')
-        if not path:
-            return
-        if not Path(path).suffix:
-            path += EXTENSION
-        if Path(path).exists():
-            QMessageBox.warning(native_dialog, 'Guardar CUENCA',
-                                'Ya existe ese archivo. Elige otro nombre para no sobrescribir la cuenca guardada.')
-            return
-        contexts = list(getattr(self, '_query_history', ()))
-        contexts.extend(getattr(dialog, 'query', None)
-                        for dialog in list(self._dialogs.values()) + self._saved_dialogs)
-        saved, manifest = save_complete_basin(
-            path, iface=self.iface, native_dialog=native_dialog,
-            queries=contexts,
-            sessions=list(self._dialogs.values()) + self._saved_dialogs)
-        QMessageBox.information(
-            native_dialog, 'Guardar CUENCA',
-            'Cuenca completa guardada en:\n' + str(saved) +
-            '\nCapas incorporadas: ' + str(len(manifest['layers'])) +
-            '\nArchivos de ResolucionMejorada: ' +
-            str(len(manifest['improved_files'])) +
-            '\nPuedes recuperarla con Abrir proyecto de la barra de QGIS.')
 
     def _start_results_migration(self):
         """User-initiated, verified copy. No files are removed from old paths."""

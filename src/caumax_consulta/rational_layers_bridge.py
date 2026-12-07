@@ -30,7 +30,6 @@ RATIONAL_CRS = 'EPSG:25830'  # CAUMAX's native outletPoint() is UTM 30N, never c
 BUTTON_NAME = 'btnGenerarCapasResolucionMejoradaHidroCAUMAX'
 PANEL_NAME = 'HidroCAUMAXRationalLayersContainer'
 BASIN_BUTTON_NAME = 'btnCuencaHidrograficaRacionalHidroCAUMAX'
-SAVE_COMPLETE_NAME = 'btnGuardarCuencaCompletaHidroCAUMAX'
 BASIN_BUTTON_STYLE = '''
 QPushButton { border: 1px solid #12395F; border-radius: 3px; padding: 2px 6px; }
 ''' + ANALYSIS_BUTTON_COLORS
@@ -115,7 +114,6 @@ class _Binding:
     fitting: bool = False
     basin_button: object = None
     closure_button: object = None
-    complete_button: object = None
     native_height: object = None
     native_width: object = None
     fitted_height: object = None
@@ -125,7 +123,6 @@ class _Binding:
     native_outline_visibility: object = None
     basin_display_ref: object = None
     action_row: object = None
-    action_row_bottom: object = None
     basin_ready: bool = False
     parameters_validated: bool = False
     basin_stamp: object = None
@@ -143,13 +140,12 @@ class _Binding:
 class RationalLayersBridge(QObject):
     """Own the native buttons and an independent, modeless D8-generation window."""
     def __init__(self, iface, on_basin_requested=None, on_query_started=None,
-                 on_basin_refined=None, on_complete_basin_requested=None):
+                 on_basin_refined=None):
         super().__init__(iface.mainWindow())
         self.iface = iface
         self.on_basin_requested = on_basin_requested
         self.on_query_started = on_query_started
         self.on_basin_refined = on_basin_refined
-        self.on_complete_basin_requested = on_complete_basin_requested
         self._running = False
         self._bindings = {}
         from .recommended_p0 import RecommendedP0Presentation
@@ -549,22 +545,16 @@ class RationalLayersBridge(QObject):
         frame.setObjectName(ACTION_FRAME_NAME)
         frame.setStyleSheet(f'QFrame#{ACTION_FRAME_NAME} {{ border: 1px solid #7EB4D0; '
                            'border-radius: 3px; background-color: #F2F9FD; }')
-        # Both rows start in the same column next to the shared GEA logo.
         rows = QGridLayout(frame)
         rows.setContentsMargins(5, 3, 5, 3)
         rows.setHorizontalSpacing(6)
         rows.setVerticalSpacing(3)
         rows.setColumnStretch(1, 1)
-        save_row = QHBoxLayout()
-        save_row.setObjectName('HidroCAUMAXSecondaryActions')
-        save_row.setContentsMargins(0, 0, 0, 0)
-        save_row.setSpacing(6)
-        rows.addLayout(save_row, 0, 1)
-        analysis_row = QHBoxLayout()
-        analysis_row.setObjectName('HidroCAUMAXPrimaryActions')
-        analysis_row.setContentsMargins(0, 0, 0, 0)
-        analysis_row.setSpacing(6)
-        rows.addLayout(analysis_row, 1, 1)
+        action_row = QHBoxLayout()
+        action_row.setObjectName('HidroCAUMAXPrimaryActions')
+        action_row.setContentsMargins(0, 0, 0, 0)
+        action_row.setSpacing(6)
+        rows.addLayout(action_row, 0, 1)
         closure_button = QPushButton('Guardar Cierre', frame)
         closure_button.setObjectName(SAVE_CLOSURE_NAME)
         closure_button.setStyleSheet(ACTION_BUTTON_STYLE)
@@ -572,15 +562,6 @@ class RationalLayersBridge(QObject):
             Path(__file__).parent / 'assets' / 'guardar_cierre_modelo3.svg')))
         compact_gea_button(closure_button)
         closure_button.setToolTip('Guardar el punto exacto seleccionado en un SHP amarillo y cargarlo en QGIS.')
-        save_row.addWidget(closure_button, 0, Qt.AlignLeft)
-        complete_button = QPushButton('Guardar IC-5.2', frame)
-        complete_button.setObjectName(SAVE_COMPLETE_NAME)
-        complete_button.setStyleSheet(ACTION_BUTTON_STYLE)
-        complete_button.setIcon(QIcon(str(
-            Path(__file__).parent / 'assets' / 'guardar_ic52_modelo2.svg')))
-        compact_gea_button(complete_button)
-        complete_button.setToolTip('Guardar el análisis completo IC-5.2, sus capas, estilos, MDT/D8 y coordenadas en .hidrocuenca.')
-        save_row.addWidget(complete_button, 0, Qt.AlignLeft)
         basin_button = QPushButton('IC-5.2 Análisis Cuenca', frame)
         basin_button.setObjectName(BASIN_BUTTON_NAME)
         # Model 3 chosen by the user: watershed outline with a magnifying glass,
@@ -591,23 +572,21 @@ class RationalLayersBridge(QObject):
         basin_button.setLayoutDirection(Qt.LeftToRight)
         basin_button.setStyleSheet(BASIN_BUTTON_STYLE)
         basin_button.setEnabled(False)
-        analysis_row.addWidget(basin_button, 0, Qt.AlignLeft)
-        analysis_row.addStretch()
-        save_row.addStretch()
+        action_row.addWidget(basin_button, 0, Qt.AlignLeft)
+        action_row.addWidget(closure_button, 0, Qt.AlignLeft)
+        action_row.addStretch()
         logo = QLabel(frame)
         logo.setObjectName('HidroCAUMAXSharedGEALogo')
         logo.setToolTip('GEA · Universidad de Valladolid')
         logo.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         pixmap = QPixmap(str(LOGO_PATH))
         if not pixmap.isNull():
-            height = (max(control.minimumHeight() for control in (closure_button, complete_button))
-                      + rows.verticalSpacing()
-                      + basin_button.minimumHeight())
+            previous_height = closure_button.minimumHeight() + rows.verticalSpacing() + basin_button.minimumHeight()
             pixel_ratio = frame.devicePixelRatioF()
-            logo_pixmap = pixmap.scaledToHeight(round(height * pixel_ratio), Qt.SmoothTransformation)
+            logo_pixmap = pixmap.scaledToHeight(round(previous_height * .60 * pixel_ratio), Qt.SmoothTransformation)
             logo_pixmap.setDevicePixelRatio(pixel_ratio)
             logo.setPixmap(logo_pixmap)
-        rows.addWidget(logo, 0, 0, 2, 1, Qt.AlignVCenter)
+        rows.addWidget(logo, 0, 0, Qt.AlignVCenter)
         layout.addWidget(frame)
         error = QLabel(container)
         error.setTextFormat(Qt.PlainText)
@@ -620,10 +599,8 @@ class RationalLayersBridge(QObject):
         binding = _Binding(dialog, container, None, error, self._native_crs())
         from .native_decimal import RationalDecimalPresentation
         binding.decimal_presentation = RationalDecimalPresentation(dialog)
-        binding.basin_button, binding.action_row = basin_button, save_row
-        binding.action_row_bottom = analysis_row
+        binding.basin_button, binding.action_row = basin_button, action_row
         binding.closure_button = closure_button
-        binding.complete_button = complete_button
         self._group_save_button(binding)
         binding.native_height = native_height
         binding.native_width = native_width
@@ -631,8 +608,6 @@ class RationalLayersBridge(QObject):
         self._bindings[key] = binding
         self._connect(binding, closure_button.clicked,
                       lambda checked=False: self._save_closure(binding))
-        self._connect(binding, complete_button.clicked,
-                      lambda checked=False: self._save_complete(binding))
         self._connect(binding, basin_button.clicked, lambda checked=False: self._request_basin(binding))
         for field_widget in (dialog.txtX, dialog.txtY):
             self._connect(binding, field_widget.textChanged, lambda *unused: self._coordinates_changed(binding))
@@ -694,15 +669,6 @@ class RationalLayersBridge(QObject):
             binding.error.show()
         except (ValueError, RuntimeError, OSError) as error:
             QMessageBox.warning(binding.dialog, 'Guardar Cierre', str(error))
-
-    def _save_complete(self, binding):
-        if (not self._running or self._bindings.get(id(binding.dialog)) is not binding
-                or self.on_complete_basin_requested is None):
-            return
-        try:
-            self.on_complete_basin_requested(binding.dialog)
-        except (ValueError, RuntimeError, OSError) as error:
-            QMessageBox.warning(binding.dialog, 'Guardar CUENCA', str(error))
 
     def _fit_native_height(self, binding):
         if not self._running or self._bindings.get(id(binding.dialog)) is not binding:

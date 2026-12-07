@@ -1,3 +1,10 @@
+# HidroCAUMAX 1.0.83 (07/12/2026)
+
+- **Morfometría** ofrece siete rásteres. La pendiente se puede calcular en porcentaje o grados. La transparencia afecta a las capas marcadas y el botón **Exportar capas** guarda sus GeoTIFF en una carpeta elegida.
+- La interpretación reúne los siete rásteres de la cuenca activa para valorar crecidas, sequía, incendios, erosión y restauración hidrológico-forestal.
+- El formulario del Método Racional muestra una barra GEA compacta, con **IC-5.2 Análisis Cuenca** primero. El pie **Informe** permanece visible en las cinco pestañas de ambos análisis, con botones más bajos.
+- La cabecera de **Resolución MDT** muestra el MDT activo y el punto de cierre original. Manual actualizado.
+
 # HidroCAUMAX 1.0.82 (07/12/2026)
 
 - En **Morfometría**, los análisis de cuenca de SNCZI e IC-5.2 pueden generar nueve rásteres en la malla del MDT activo. Incluye pendientes según D8, TRI, TPI, curvaturas, Geomorphons, dirección y acumulación D8, y sombreado multidireccional.
