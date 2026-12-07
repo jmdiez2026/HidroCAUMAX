@@ -223,7 +223,7 @@ class DrainageLayersTests(unittest.TestCase):
         self.assertEqual(ordered, [layers[k].id()
             for k in ('network', 'directions', 'dem', 'hillshade')])
         self.assertEqual(layers['dem'].name(), 'MDT 25x25m')
-        self.assertTrue(group.isExpanded())
+        self.assertFalse(group.isExpanded())
         self.assertTrue(all(not node.isExpanded() for node in group.children()))
         self.assertEqual(Path(layers['dem'].source()), path)
         self.assertEqual(Path(layers['hillshade'].source()), path)
@@ -232,11 +232,13 @@ class DrainageLayersTests(unittest.TestCase):
         self.assertEqual(layers['dem'].renderer().type(), 'singlebandpseudocolor')
         self.assertEqual(layers['hillshade'].renderer().type(), 'hillshade')
         # The user's legend visibility choices survive a second D8 refresh.
+        group.setExpanded(True)
         group.children()[2].setItemVisibilityChecked(True)
         after = controller.update(self.analysis, state)
         self.assertTrue(self.project.layerTreeRoot()
             .findLayer(after['dem'].id()).itemVisibilityChecked())
         self.assertEqual(after['dem'].name(), 'MDT 25x25m')
+        self.assertTrue(group.isExpanded())
 
     def test_real_layers_network_visible_and_categorical_caumax_d8_hidden(self):
         state = self.snapshot()

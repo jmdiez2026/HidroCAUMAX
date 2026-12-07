@@ -1,3 +1,10 @@
+# HidroCAUMAX 1.0.84 (07/12/2026)
+
+- Los grupos de resultados se cargan plegados. Al generar una divisoria, un relieve, rásteres de Morfometría o recortes agroclimáticos, el nuevo grupo sustituye al anterior en QGIS y se conservan los archivos.
+- En ambos análisis, **Flujo D8** prepara la visibilidad del curso principal, la divisoria y el relieve del MDT activo. Al cerrar la animación se recupera la vista anterior.
+- El resumen de **Morfometría** presenta cuatro líneas con pendiente y TRI, formas dominantes, dirección D8 y proporción de celdas con TPI negativo.
+- La altura del botón azul **SNZI-Análisis Cuenca** aumenta un 20 %. Manual PDF actualizado.
+
 # HidroCAUMAX 1.0.83 (07/12/2026)
 
 - **Morfometría** ofrece siete rásteres. La pendiente se puede calcular en porcentaje o grados. La transparencia afecta a las capas marcadas y el botón **Exportar capas** guarda sus GeoTIFF en una carpeta elegida.

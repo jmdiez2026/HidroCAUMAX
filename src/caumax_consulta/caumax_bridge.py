@@ -27,6 +27,7 @@ from .native_dialog_resize import SNZI_FOOTER_HEIGHT
 
 BUTTON_NAME = 'btnCuencaHidrograficaAuxiliar'
 _FOOTER_HEIGHT_SCALE = 1.10
+_BLUE_BUTTON_HEIGHT_SCALE = 1.20
 LOGO_PATH = Path(__file__).resolve().parent / 'assets' / 'gea_uva.png'
 ANALYSIS_BUTTON_COLORS = '''
 QPushButton { background-color: #174A79; color: #FFFFFF; }
@@ -101,8 +102,8 @@ class _LogoBasinButton(QPushButton):
             font.setPointSizeF(points * self.SCALE)
             self.setFont(font)
             original_height = max(1, round(self._reference_height * self.SCALE))
-            existing_height = round(original_height * self.HEIGHT_SCALE)
-            self.setFixedHeight(max(1, round(existing_height * _FOOTER_HEIGHT_SCALE)))
+            existing_height = round(round(original_height * self.HEIGHT_SCALE) * _FOOTER_HEIGHT_SCALE)
+            self.setFixedHeight(max(1, round(existing_height * _BLUE_BUTTON_HEIGHT_SCALE)))
             if not self._logo.isNull():
                 height = max(1, min(self.fontMetrics().height(), original_height - 4))
                 width = max(1, round(height * self._logo.width() / self._logo.height()))

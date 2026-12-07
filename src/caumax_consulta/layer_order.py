@@ -1,4 +1,5 @@
 """Place HidroCAUMAX results above the official CAUMAX layer-tree block."""
+from qgis.PyQt import sip
 from qgis.core import QgsProject
 
 
@@ -105,7 +106,32 @@ def create_result_group(project, name, rank):
     root = project.layerTreeRoot()
     group = root.insertGroup(result_index(root, rank), name)
     group.setCustomProperty(ORDER_PROPERTY, rank)
+    group.setExpanded(False)
     return group
+
+
+def retire_other_result_groups(project, active, owner_property):
+    """Unload superseded groups and retain their files and any user layers."""
+    root = project.layerTreeRoot()
+    kept = {node.layerId() for node in active.findLayers()} if active is not None else set()
+    for group in reversed(root.findGroups()):
+        if sip.isdeleted(group) or group is active or not group.customProperty(owner_property, ''):
+            continue
+        layers = [node.layer() for node in group.findLayers() if node.layerId() not in kept]
+        owned = [layer for layer in layers if layer is not None and layer.customProperty(owner_property, '')]
+        if any(layer.isEditable() for layer in owned):
+            continue
+        project.removeMapLayers([layer.id() for layer in owned])
+        if sip.isdeleted(group) or group.parent() is None:
+            continue
+        parent = group.parent()
+        position = parent.children().index(group)
+        for child in list(group.children()):
+            replacement = child.clone()
+            replacement.setItemVisibilityChecked(child.itemVisibilityChecked() and group.itemVisibilityChecked())
+            parent.insertChildNode(position, replacement)
+            position += 1
+        parent.removeChildNode(group)
 
 
 def activate_result_group(project, active, owner_property):

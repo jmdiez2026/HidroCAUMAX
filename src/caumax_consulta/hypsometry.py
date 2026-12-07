@@ -49,6 +49,7 @@ def _hypsometry_group(root):
     if group is None:
         group = root.insertGroup(0, 'HidroCAUMAX · Hipsometría')
         group.setCustomProperty(HYPSOMETRIC_GROUP_OWNER, 'true')
+        group.setExpanded(False)
     elif root.children()[0] is not group:
         # Keep a reference in the tree to every child layer during the move.
         first = group.clone()
@@ -688,7 +689,6 @@ class HypsometricWidget(QWidget):
             node.setExpanded(False)
             node.setItemVisibilityChecked(True)
             group.setItemVisibilityChecked(True)
-            group.setExpanded(True)
             if root.hasCustomLayerOrder():
                 children = (child.layer() for child in group.findLayers())
                 overlays = [item for item in children if item is not None

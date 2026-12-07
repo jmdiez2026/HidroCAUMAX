@@ -271,12 +271,15 @@ class TerrainContourDialogTests(unittest.TestCase):
         snzi_id = snzi_layer.id()
         group = root.findGroup(HYPSOMETRY_GROUP)
         self.assertIsNotNone(group)
+        self.assertFalse(group.isExpanded())
         self.assertEqual([node.layerId() for node in group.findLayers()], [snzi_id])
+        group.setExpanded(True)
         rational.hypsometry_widget.contours_check.click()
         self.wait_for(lambda: len(self.owned_layers()) == 2,
                       'IC-5.2 no conservó la capa de curvas de SNZI')
         rational_id, = {layer.id() for layer in self.owned_layers()} - {snzi_id}
         self.assertIs(root.findGroup(HYPSOMETRY_GROUP), group)
+        self.assertTrue(group.isExpanded())
         self.assertEqual({node.layerId() for node in group.findLayers()}, {snzi_id, rational_id})
 
         snzi.hypsometry_widget.contours_check.click()

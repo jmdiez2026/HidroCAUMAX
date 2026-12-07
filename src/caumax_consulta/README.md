@@ -1,6 +1,6 @@
 # HidroCAUMAX v.1.0
 
-Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica del paquete es **1.0.83** y la identificación visible es **HidroCAUMAX v.1.0**. Incluye procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales, **P₀ y precipitación máxima diaria de la cuenca**, e interpretación automática local. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio.
+Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica del paquete es **1.0.84** y la identificación visible es **HidroCAUMAX v.1.0**. Incluye procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales, **P₀ y precipitación máxima diaria de la cuenca**, e interpretación automática local. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio.
 
 En IC-5.2 y SNZI, el recuadro de Po incluye las superficies y porcentajes por grupo hidrológico HYSOGs, con recorte y exportación. Seleccionar una fila resalta ese grupo en la cuenca. Con la mano de QGIS, un clic dentro de la cuenca selecciona la fila correspondiente. **Flujo D8** abre en el primer fotograma y espera a que pulses **Reproducir**.
 
@@ -288,7 +288,7 @@ La instalación contiene únicamente dos archivos en `ResolucionMejorada`: `Po_S
 
 Abrir **Generar capas resolución mejorada** ya no carga automáticamente los archivos de `ResolucionMejorada` ni crea **HidroCAUMAX mejoradas**. Al actualizar o abrir un proyecto se retira ese antiguo grupo gestionado, conservando todos sus archivos y cualquier capa ajena añadida por el usuario. La carpeta sigue siendo el destino predeterminado de exportación; P0 continúa disponible en las referencias y para selección manual.
 
-Al terminar **Generar capas D8**, el grupo **HidroCAUMAX · Drenaje Esri-D8** queda abierto y sus cuatro leyendas plegadas: **Red de drenaje Esri-D8** y **Relieve sombreado MDT** visibles; **Dirección de flujo D8** y **MDT** desactivados. **Mostrar red** sigue controlando la red. Una nueva generación recupera esta presentación. Las divisorias del mismo punto y resolución se reutilizan aunque cambie la ruta temporal del MDT. Para **25 × 25 m** solo queda cargada la divisoria de la última consulta: al cambiar el punto o el cierre se retira la anterior de QGIS, conservando sus GeoPackages. La variante suavizada, si se solicita, pertenece a esa misma consulta. Al abrir proyectos se retiran los resultados antiguos gestionados; se conservan las capas ajenas y las que están en edición.
+Al terminar **Generar capas D8**, el grupo nuevo **HidroCAUMAX · Drenaje Esri-D8** aparece plegado. La **Red de drenaje Esri-D8** y el **Relieve sombreado MDT** están visibles, con la **Dirección de flujo D8** y el **MDT** disponibles en el grupo. **Mostrar red** controla la red. En **Divisoria** queda cargado el grupo más reciente para el cierre y la resolución activos, con la variante suavizada si se solicita. QGIS descarga el grupo anterior y se conservan sus GeoPackages. Las capas ajenas y las que están en edición se preservan.
 
 **Limpiar capas**, con icono E3 y fondo rojo claro, está en el extremo derecho del recuadro GEA y también a la derecha de **Ajustar punto de cierre** en la ventana D8. Los accesos GEA, D8 y de la barra ejecutan la misma limpieza directamente, sin confirmación. Se retiran de QGIS los resultados y referencias de HidroCAUMAX. Se conservan todos los archivos generados, estén en la carpeta de resultados o en otra ubicación.
 
@@ -411,7 +411,7 @@ El runtime empaquetado es para Windows de 64 bits. Linux/macOS pueden utilizar m
 
 ## Instalación y uso
 
-Como alternativa al ZIP, Windows dispone de **HidroCAUMAX_v1_0_83_Setup.exe** en la misma publicación. Cierra QGIS y ejecuta el asistente. Usa automáticamente el perfil default. La instalación es por usuario y conserva una copia de la versión anterior. Después abre QGIS con ese perfil y activa el complemento. [Publicación de GitHub](https://github.com/jmdiez2026/HidroCAUMAX/releases/tag/v1.0.83)
+Como alternativa al ZIP, Windows dispone de **HidroCAUMAX_v1_0_84_Setup.exe** en la misma publicación. Cierra QGIS y ejecuta el asistente. Usa automáticamente el perfil default. La instalación es por usuario y conserva una copia de la versión anterior. Después abre QGIS con ese perfil y activa el complemento. [Publicación de GitHub](https://github.com/jmdiez2026/HidroCAUMAX/releases/tag/v1.0.84)
 
 1. Antes de actualizar, realiza la migración previa de resultados a `C:\HidroCAUMAX` y conserva los originales; después instala **HidroCAUMAX_v1_0_78.zip**, sin descomprimir, desde **Complementos → Administrar e instalar complementos → Instalar a partir de ZIP**. Acepta sustituir la instalación auxiliar anterior y reinicia QGIS después de actualizar para cargar todos los módulos de esta revisión. El nombre visible es **HidroCAUMAX v.1.0**; la carpeta interna sigue siendo **caumax_consulta** para conservar la continuidad de la actualización.
 2. Activa CAUMAX, carga sus capas y abre **Mapa de caudales máximos → Consulta de capas de caudales máximos**. Selecciona periodo y punto; pulsa **Consultar**.
@@ -638,7 +638,7 @@ Las capas generadas permanecen en el proyecto al cerrar el diálogo, hasta pulsa
 
 ## Fondo MDT y legibilidad de la cuenca
 
-Al activar un MDT mejorado, se muestran **Relieve MDT** y **Altitud MDT** de esa resolución. Puedes cambiar sus casillas en el panel de capas mientras conservas la misma resolución. Al volver a la malla de 500 m se ocultan los grupos de relieve mejorado.
+Al activar un MDT mejorado, se muestran **Relieve MDT** y **Altitud MDT** de esa resolución. Puedes cambiar sus casillas en el panel de capas mientras conservas la misma resolución. Al volver a la malla de 500 m se retira el grupo de relieve mejorado.
 
 Cuando se activa, el MDT de la resolución seleccionada se representa con una **paleta natural de verdes salvia luminosos, ocres suaves y tonos de roca**, combinada con **sombreado con luz del noroeste más marcado** para apreciar mejor el relieve. QGIS dibuja ambos directamente desde el MDT real a su resolución nativa, según la escala solicitada. Los ajustes de color y sombreado son exclusivamente visuales: no modifican cotas, direcciones D8, punto de cierre ni parámetros hidrológicos.
 
@@ -652,7 +652,7 @@ El cálculo cartográfico se realiza en segundo plano tras una pausa breve de na
 
 El relleno de la cuenca original es **rojo al 20 % de opacidad**, equivalente al **80 % de transparencia** (alfa 51/255), para ver el terreno a través de él. La casilla **Malla de celdas** muestra u oculta la trama independientemente del contorno original y conserva su elección por resolución, también en el proyecto y el PDF. Para 500 y 25 m aparece activada por defecto; en resoluciones más finas, desactivada.
 
-Cada MDT mejorado dispone de su grupo de relieve y altitud como capas normales del proyecto. Al volver a una resolución se reutiliza el grupo y se activan sus dos capas. Los demás grupos se conservan ocultos. **Borrar Delineado** o un nuevo punto de consulta retira esos grupos generados del mapa y conserva los rásteres de disco. El mapa mantiene su extensión. El PDF representa la resolución de cálculo activa con sus cursos y su divisoria.
+El proyecto carga plegado el grupo de relieve y altitud del MDT mejorado activo. Al cambiar de resolución, se vuelve a cargar el grupo usando los rásteres del MDT correspondiente. **Borrar Delineado** retira los grupos generados del mapa y conserva los rásteres de disco. El mapa mantiene su extensión. El PDF representa la resolución de cálculo activa con sus cursos y su divisoria.
 
 ## Suavizado y exportación
 

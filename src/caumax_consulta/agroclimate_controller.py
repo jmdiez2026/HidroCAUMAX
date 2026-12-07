@@ -21,6 +21,7 @@ from .agroclimate_source import AGROCLIMATE_BY_KEY, AGROCLIMATE_VARIABLES, get_s
 from .agroclimate_widget import AgroclimateRow, AgroclimateWidget
 from .basin_hydrology import basin_fingerprint
 from .delineation_cleanup import CLIMATE_OWNER
+from .layer_order import retire_other_result_groups
 from .po_clip import export_clipped_raster
 from .storage_layout import results_directory
 
@@ -315,6 +316,7 @@ class AgroclimateController(QObject):
                 return group
         group = root.insertGroup(0, _GROUP_TITLE)
         group.setCustomProperty(CLIMATE_OWNER, str(id(self)))
+        group.setExpanded(False)
         return group
 
     def _show_raster(self, key):
@@ -334,10 +336,12 @@ class AgroclimateController(QObject):
         layer.setAttribution('Ministerio de Agricultura, Pesca y Alimentación · SIGA')
         layer.setAttributionUrl('https://www.mapa.gob.es/es/cartografia-y-sig/ide/directorio_datos_servicios/agricultura/')
         self.project.addMapLayer(layer, False)
-        self._group().addLayer(layer).setExpanded(False)
+        group = self._group()
+        group.addLayer(layer).setExpanded(False)
         self._layer_ids[key] = layer.id()
         if previous is not None:
             self.project.removeMapLayer(previous.id())
+        retire_other_result_groups(self.project, group, CLIMATE_OWNER)
 
     def _retire_layers(self):
         self.project.removeMapLayers(list(self._layer_ids.values()))

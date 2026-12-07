@@ -329,10 +329,12 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 self.assertIsNone(panel._interpretation_task)
                 self.assertTrue(panel.interpretation.isVisible())
                 self.assertEqual(panel._layers, {})
-                for text in ('Pendiente D8', 'TRI', 'TPI', 'Formas dominantes', 'dirección D8',
-                             'reúne 5 celdas', 'sombreado', 'Crecidas', 'Sequía', 'Incendios',
-                             'Erosión', 'Restauración hidrológico-forestal'):
-                    self.assertIn(text, panel.interpretation.text())
+                lines = panel.interpretation.text().splitlines()
+                self.assertEqual(len(lines), 4)
+                self.assertRegex(lines[0], r'^Pendiente media de .+ % y .+ % de celdas con ≥ 20 %\. TRI medio de .+ m\.$')
+                self.assertRegex(lines[1], r'^Formas? dominantes? .+\.$')
+                self.assertEqual(lines[2], 'La dirección de flujo D8 más frecuente es este (50,0 % de celdas con salida).')
+                self.assertRegex(lines[3], r'^El .+ % de celdas tiene TPI negativo\.$')
                 for check in panel.checkboxes.values():
                     self.assertFalse(check.isChecked())
                     panel._scroll.ensureWidgetVisible(check, 0, 0)
@@ -351,6 +353,7 @@ class BasinAnalysisTabTests(unittest.TestCase):
                     self.assertEqual(layer.crs().authid(), 'EPSG:25830')
                     self.assertTrue(node.isVisible(), key)
                     self.assertEqual(node.parent().name(), 'HidroCAUMAX · Rásteres Morfología y Drenaje')
+                    self.assertFalse(node.parent().isExpanded())
                     first_paths.append(Path(layer.source()))
                     dataset = gdal.Open(layer.source())
                     self.assertEqual((dataset.RasterXSize, dataset.RasterYSize), (3, 3))
@@ -446,6 +449,34 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 self.assertIsNone(project.mapLayer(updated_id))
                 self.assertTrue(all(path.is_file() for path in first_paths))
                 dialog.hide()
+
+    def test_latest_morphometry_replaces_the_group_from_the_other_analysis(self):
+        project = self.fixture.project
+        root = project.layerTreeRoot()
+        task_application = SimpleNamespace(taskManager=lambda: self.terrain_task_manager)
+        with patch.multiple('caumax_consulta.terrain_raster_panel', QgsApplication=task_application,
+                            results_directory=lambda *args, **kwargs: self.fixture.folder):
+            old_dialog, new_dialog = self.dialogs
+            old, new = old_dialog.terrain_raster_panel, new_dialog.terrain_raster_panel
+            self._set_terrain_course(old_dialog, 25)
+            old.checkboxes['slope'].setChecked(True)
+            self._wait_for_terrain(old, 1)
+            old_id = old._layers['slope']
+            old_file = Path(project.mapLayer(old_id).source())
+            contents = old_file.read_bytes()
+            old._group.setExpanded(True)
+
+            self._set_terrain_course(new_dialog, 5)
+            new.checkboxes['tri'].setChecked(True)
+            self._wait_for_terrain(new, 1)
+            groups = [group for group in root.findGroups()
+                      if group.name() == 'HidroCAUMAX · Rásteres Morfología y Drenaje']
+            self.assertEqual(groups, [new._group])
+            self.assertFalse(new._group.isExpanded())
+            self.assertIsNone(project.mapLayer(old_id))
+            self.assertFalse(old.checkboxes['slope'].isChecked())
+            self.assertFalse(old.export_button.isEnabled())
+            self.assertEqual(old_file.read_bytes(), contents)
 
     def test_each_tab_retains_its_scroll_position_with_header_and_footer_pinned(self):
         for dialog in self.dialogs:

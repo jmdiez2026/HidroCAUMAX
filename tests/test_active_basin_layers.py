@@ -17,7 +17,8 @@ from qgis.gui import QgsRubberBand
 import test_drainage_dialog as fixture
 from caumax_consulta.terrain import analyze_basin
 from caumax_consulta.basin_dialog import BasinDialog
-from caumax_consulta.delineation_cleanup import PREVIEW_ATTRIBUTES
+from caumax_consulta.delineation_cleanup import PREVIEW_ATTRIBUTES, TERRAIN_RASTER_OWNER
+from caumax_consulta.native_layers_view import TERRAIN_PROPERTY
 
 
 class ActiveBasinLayersTests(unittest.TestCase):
@@ -76,8 +77,11 @@ class ActiveBasinLayersTests(unittest.TestCase):
         self.assertAlmostEqual(feature.geometry().length()/1000,dialog.analysis.values['main_length_km'])
 
     def two_resolution_dialogs(self):
-        """Publish two real basins on the same canvas; keep both layers loaded."""
+        """Publish two real basins on the same canvas, finer result first."""
         fine = self.dialog
+        older = fine._boundary_layers.layers['original']
+        older_id = older.id()
+        older_file = Path(older.source().split('|', 1)[0])
         analysis, query = self.coarse_variant()
         with patch.object(BasinDialog, '_start'), patch.object(BasinDialog, '_setup_resolutions'):
             coarse = BasinDialog(query, self.fixture.iface)
@@ -90,15 +94,11 @@ class ActiveBasinLayersTests(unittest.TestCase):
         coarse._update_smoothing()
         self.assertEqual(fine.analysis.cell_width, 25)
         self.assertEqual(coarse.analysis.cell_width, 500)
-        groups = {}
-        for key, dialog in (('25', fine), ('500', coarse)):
-            layer = dialog._boundary_layers.layers['original']
-            node = self.tree.findLayer(layer.id())
-            self.assertIsNotNone(node)
-            groups[key] = node.parent()
-            self.assertTrue(dialog.original_check.isChecked())
-            self.assertTrue(dialog.cell_grid_check.isChecked())
-        return coarse, fine, groups
+        self.assertIsNone(self.fixture.project.mapLayer(older_id))
+        self.assertTrue(older_file.is_file())
+        self.assertTrue(coarse.original_check.isChecked())
+        self.assertTrue(coarse.cell_grid_check.isChecked())
+        return coarse, fine
 
     def assert_preview_hidden(self, dialog):
         for name in PREVIEW_ATTRIBUTES:
@@ -156,6 +156,64 @@ class ActiveBasinLayersTests(unittest.TestCase):
         dialog._setup_resolutions(state)
         return dialog
 
+    def test_flow_animation_prepares_and_restores_the_map_in_both_basin_modes(self):
+        project = self.fixture.project
+        official = self.tree.addGroup('CAUMAX_CAPAS')
+        official.setItemVisibilityChecked(False)
+        terrain = QgsVectorLayer('Point?crs=EPSG:25830', 'Fondo de prueba', 'memory')
+        terrain.setCustomProperty(TERRAIN_PROPERTY, True)
+        project.addMapLayer(terrain, False)
+        base = self.tree.addLayer(terrain)
+        base.setItemVisibilityChecked(False)
+        user_group = self.tree.addGroup('Capas ajenas')
+        user_group.setExpanded(True)
+        products = self.tree.addGroup('Rásteres de prueba')
+        products.setCustomProperty(TERRAIN_RASTER_OWNER, 'group')
+        products.setItemVisibilityChecked(True)
+
+        variants = self.cached_resolution_variants()
+        for source in ('caumax_raster', 'rational'):
+            with self.subTest(source=source):
+                dialog = self.analysis_dialog(source, variants)
+                with patch.object(dialog, '_queue_smoothing'):
+                    dialog.resolution_checkboxes['25'].click()
+                nodes = [self.tree.findLayer(layer.id()) for layer in dialog._terrain_layers.layers]
+                main, central = (self.tree.findLayer(dialog._course_layers.layers[key].id())
+                                 for key in ('main', 'central'))
+                outline = self.tree.findLayer(dialog._boundary_layers.layers['original'].id())
+                for group in (main.parent(), outline.parent(), nodes[0].parent()):
+                    self.assertFalse(group.isExpanded())
+                    group.setItemVisibilityChecked(False)
+                for node in (*nodes, main, outline):
+                    node.setItemVisibilityChecked(False)
+                central.setItemVisibilityChecked(True)
+
+                manager = SimpleNamespace(tasks=[])
+                manager.addTask = manager.tasks.append
+                with patch('caumax_consulta.basin_dialog.QgsApplication.taskManager', return_value=manager):
+                    dialog.flow_animation_button.click()
+                    task = manager.tasks[-1]
+                    self.assertTrue(all(node.isVisible() for node in (*nodes, main, outline, base, official)))
+                    self.assertFalse(central.isVisible())
+                    self.assertFalse(products.isVisible())
+                    self.assertTrue(user_group.isVisible() and user_group.isExpanded())
+                    self.assertTrue(task.run(), task.error)
+                    task.finished(True)
+                    self.assertIsNotNone(dialog._flow_animation)
+                    dialog._flow_animation.reject()
+                    self.assertFalse(any(node.itemVisibilityChecked()
+                                         for node in (*nodes, main, outline, base, official)))
+                    self.assertTrue(central.itemVisibilityChecked())
+                    self.assertTrue(products.isVisible())
+                    self.assertIsNone(dialog._flow_animation_map)
+
+                    dialog.flow_animation_button.click()
+                    manager.tasks[-1].finished(False)
+                    self.assertTrue(products.isVisible())
+                    self.assertFalse(base.isVisible())
+                    self.assertIsNone(dialog._flow_animation_map)
+                dialog.dispose()
+
     def test_only_confirmed_fine_dem_is_visible_between_both_analysis_dialogs(self):
         variants = self.cached_resolution_variants()
         inputs = {Path(path) for _, query in variants.values()
@@ -174,7 +232,7 @@ class ActiveBasinLayersTests(unittest.TestCase):
 
         def visible_terrain():
             return [group for group in self.tree.findGroups()
-                    if group.customProperty('HidroCAUMAX/terrain_owner', '') and group.isVisible()]
+                    if group.customProperty('HidroCAUMAX/terrain_owner', '')]
 
         def select(dialog, key):
             with patch.object(dialog, '_queue_smoothing'):
@@ -185,6 +243,7 @@ class ActiveBasinLayersTests(unittest.TestCase):
             group = dialog._terrain_layers._group
             self.assertEqual(group.name(), expected)
             self.assertEqual(visible_terrain(), [group])
+            self.assertFalse(group.isExpanded())
             nodes = group.findLayers()
             self.assertEqual([node.layer().name() for node in nodes],
                              [f'HidroCAUMAX · Relieve MDT {key}×{key} m',
@@ -199,7 +258,7 @@ class ActiveBasinLayersTests(unittest.TestCase):
         select(snzi, '2')
         select(rational, '25')
         reactivated_nodes = select(snzi, '25')
-        self.assertEqual([node.layerId() for node in reactivated_nodes], original_ids)
+        self.assertFalse(set(original_ids).intersection(project.mapLayers()))
 
         reactivated_nodes[0].setItemVisibilityChecked(False)
         snzi._display_analysis()
@@ -213,8 +272,8 @@ class ActiveBasinLayersTests(unittest.TestCase):
         self.assertTrue(all(node.isVisible() for node in external))
         self.assertEqual({path: hashlib.sha256(path.read_bytes()).digest() for path in inputs}, hashes)
 
-    def test_hidden_resolution_overlays_follow_groups_and_stay_hidden_after_canvas_changes(self):
-        coarse, fine, groups = self.two_resolution_dialogs()
+    def test_retired_resolution_overlays_stay_hidden_after_canvas_changes(self):
+        coarse, fine = self.two_resolution_dialogs()
         canvas, project = self.fixture.canvas, self.fixture.project
         foreign = QgsRubberBand(canvas, QgsWkbTypes.LineGeometry)
         foreign.setToGeometry(QgsGeometry.fromWkt(
@@ -234,29 +293,22 @@ class ActiveBasinLayersTests(unittest.TestCase):
                   for path in files if path.is_file()}
         self.assertTrue(hashes)
 
-        # The tree switch must affect overlays immediately, before any pan.
-        groups['500'].setItemVisibilityChecked(False)
-        groups['25'].setItemVisibilityChecked(True)
-        self.assert_preview_hidden(coarse)
-        self.assert_preview_visible(fine)
-        canvas.extentsChanged.emit()
-        self.assert_preview_hidden(coarse)
-        self.assert_preview_visible(fine)
-        canvas.setDestinationCrs(QgsCoordinateReferenceSystem('EPSG:3857'))
-        self.assert_preview_hidden(coarse)
-        self.assert_preview_visible(fine)
-
-        # Selecting the other existing result reverses the drawings, without
-        # recreating layers or removing a user-owned graphics item.
-        groups['25'].setItemVisibilityChecked(False)
-        groups['500'].setItemVisibilityChecked(True)
-        self.assert_preview_hidden(fine)
+        # Retiring older results must also clear their independent canvas drawings.
         self.assert_preview_visible(coarse)
+        self.assert_preview_hidden(fine)
+        canvas.extentsChanged.emit()
+        self.assert_preview_visible(coarse)
+        self.assert_preview_hidden(fine)
+        canvas.setDestinationCrs(QgsCoordinateReferenceSystem('EPSG:3857'))
+        self.assert_preview_visible(coarse)
+        self.assert_preview_hidden(fine)
+
+        self.assertEqual({key: layer.source() for key, layer in project.mapLayers().items()}, layers)
+        fine._update_smoothing()
         canvas.extentsChanged.emit()
         canvas.setDestinationCrs(self.fixture.crs)
-        self.assert_preview_hidden(fine)
-        self.assert_preview_visible(coarse)
-        self.assertEqual({key: layer.source() for key, layer in project.mapLayers().items()}, layers)
+        self.assert_preview_hidden(coarse)
+        self.assert_preview_visible(fine)
         for path, digest in hashes.items():
             self.assertTrue(path.is_file(), str(path))
             self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), digest, str(path))
@@ -266,12 +318,11 @@ class ActiveBasinLayersTests(unittest.TestCase):
         self.assertEqual(bytes(foreign.asGeometry().asWkb()), foreign_geometry)
 
     def test_group_visibility_does_not_merge_contour_and_grid_controls(self):
-        coarse, fine, groups = self.two_resolution_dialogs()
-        groups['500'].setItemVisibilityChecked(False)
-        groups['25'].setItemVisibilityChecked(True)
+        coarse, fine = self.two_resolution_dialogs()
         fine.original_check.setChecked(False)
         fine._update_smoothing()
-        self.assertTrue(groups['25'].isVisible())
+        layer = fine._boundary_layers.layers['original']
+        self.assertTrue(self.tree.findLayer(layer.id()).parent().isVisible())
         self.assertFalse(fine.original_check.isChecked())
         self.assertTrue(fine.cell_grid_check.isChecked())
         self.assertIsNone(fine._rubber)
@@ -305,7 +356,9 @@ class ActiveBasinLayersTests(unittest.TestCase):
         self.assertTrue(all(self.fixture.project.mapLayer(key) is None for key in old_ids))
         self.assertFalse(any(g.customProperty('HidroCAUMAX/course_owner', '')
                              for g in self.tree.findGroups(recursive=True)))
-        self.assertTrue(terrain_ids.issubset(self.fixture.project.mapLayers()))
+        new_terrain = [layer for layer in self.fixture.project.mapLayers().values()
+                       if layer.customProperty('HidroCAUMAX/terrain_owner', '')]
+        self.assertEqual(len(new_terrain), len(terrain_ids))
         published = [g for g in self.tree.findGroups(recursive=True)
                      if g.customProperty(OWNER_PROPERTY, '')
                      and g.customProperty(PIN_PROPERTY, False)]

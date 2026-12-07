@@ -391,7 +391,6 @@ class DrainageLayers:
         if self._group is None or sip.isdeleted(self._group):
             self._group=create_result_group(QgsProject.instance(),DRAINAGE_GROUP_LABEL,10)
             self._group.setCustomProperty(OWNER_PROPERTY,self.owner_key)
-            self._group.setExpanded(True)
         return self._group
 
     def display_dem(self, analysis, dem_path):
@@ -486,7 +485,6 @@ class DrainageLayers:
         group = self._ensure_group()
         if reset_presentation:
             group.setItemVisibilityChecked(True)
-            group.setExpanded(True)
         group.setName(
             f'{DRAINAGE_GROUP_LABEL} [{analysis.cell_width:g}×{analysis.cell_height:g} m]')
         # Insert by final visual order, not by reversing a sequence of index 0

@@ -142,6 +142,7 @@ class BasinDialog(QDialog):
         self.analysis = None
         self._flow_animation_task = None
         self._flow_animation = None
+        self._flow_animation_map = None
         self._interpretations_valid = False
         self._base_geometry_wkb = None
         self._pending_external_basin = None
@@ -3030,6 +3031,14 @@ class BasinDialog(QDialog):
             self._flow_animation.raise_()
             self._flow_animation.activateWindow()
             return
+        from .flow_animation_map import FlowAnimationMap
+
+        self._flow_animation_map = FlowAnimationMap(QgsProject.instance())
+        self._flow_animation_map.apply(
+            course=self._course_layers.layers if self._course_layers else {},
+            outlines=self._boundary_layers.layers if self._boundary_layers else {},
+            relief=self._terrain_layers.layers if self._terrain_layers else (),
+            smoothed=self.smooth_check.isChecked())
         directions = Path(str(self.query.directions_path).split('|', 1)[0])
         dem = Path(str(self.query.dem_path).split('|', 1)[0])
         task = FlowAnimationTask(directions, dem, self.analysis,
@@ -3039,6 +3048,7 @@ class BasinDialog(QDialog):
         self._refresh_flow_animation_button()
         if QgsApplication.taskManager().addTask(task) == 0:
             self._flow_animation_task = None
+            self._restore_flow_animation_map()
             self._refresh_flow_animation_button()
             QMessageBox.warning(self, 'Flujo D8', 'No se pudo iniciar la preparación de la animación.')
 
@@ -3049,8 +3059,10 @@ class BasinDialog(QDialog):
         self._refresh_flow_animation_button()
         if (not self._flow_animation_available() or task.analysis is not self.analysis
                 or task.isCanceled() or task.max_elevation_m != self.hypsometry_widget.selected_elevation_m()):
+            self._restore_flow_animation_map()
             return
         if not success:
+            self._restore_flow_animation_map()
             QMessageBox.warning(self, 'Flujo D8', task.error or 'No se pudo preparar la animación.')
             return
         from .flow_animation_dialog import FlowAnimationDialog
@@ -3058,6 +3070,7 @@ class BasinDialog(QDialog):
             dialog = FlowAnimationDialog(self.iface.mapCanvas(), task.data, self,
                                          max_elevation_m=task.max_elevation_m)
         except (RuntimeError, ValueError) as error:
+            self._restore_flow_animation_map()
             QMessageBox.warning(self, 'Flujo D8', str(error))
             return
         self._flow_animation = dialog
@@ -3066,6 +3079,12 @@ class BasinDialog(QDialog):
 
     def _flow_animation_closed(self, _result):
         self._flow_animation = None
+        self._restore_flow_animation_map()
+
+    def _restore_flow_animation_map(self):
+        view, self._flow_animation_map = self._flow_animation_map, None
+        if view is not None:
+            view.restore()
 
     def _stop_flow_animation(self):
         task, self._flow_animation_task = self._flow_animation_task, None
@@ -3075,6 +3094,7 @@ class BasinDialog(QDialog):
         dialog, self._flow_animation = self._flow_animation, None
         if dialog is not None:
             dialog.dispose()
+        self._restore_flow_animation_map()
 
     def _course_terrain_recovered(self, analysis, metrics, heights):
         if self._disposed or self.analysis is not analysis:

@@ -1,5 +1,4 @@
 """Real GeoPackage/QGIS checks for outlines surviving their basin dialog."""
-from copy import copy
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -112,11 +111,10 @@ class BoundaryLayersTests(unittest.TestCase):
         self.assertEqual(update_resolution(25, degree=7)['original'].layerId(), original.layerId())
         self.assertTrue(group.isExpanded())
         update_resolution(5)
-        self.assertFalse(group.isVisible())
-        self.assertTrue(group.isExpanded())
-        self.assertEqual(update_resolution(25)['original'].layerId(), original.layerId())
-        self.assertTrue(group.isExpanded())
-        self.assertTrue(original.isVisible())
+        self.assertTrue(sip.isdeleted(group))
+        reloaded = update_resolution(25)['original']
+        self.assertFalse(reloaded.parent().isExpanded())
+        self.assertTrue(reloaded.isVisible())
 
     def test_existing_boundary_groups_apply_collapsed_default_once(self):
         root = self.project.layerTreeRoot()
@@ -172,29 +170,30 @@ class BoundaryLayersTests(unittest.TestCase):
         self.assertEqual({l.id() for l in result.values()}, {l.id() for l in layers.values()})
         self.assertFalse(root.findLayer(result['original'].id()).itemVisibilityChecked())
 
-    def test_resolution_variants_are_distinct_and_keep_previous_visibility(self):
+    def test_resolution_variant_reopens_its_file_and_restores_the_selected_outline(self):
         old = self.update(visibility={'original': False, 'suavizada': True})
+        old_ids = {layer.id() for layer in old.values()}
+        old_sources = {kind: layer.source() for kind, layer in old.items()}
         self.query.dem_path = str(self.folder/'dem5.tif')
         self.analysis.cell_width = self.analysis.cell_height = 5.
         new = self.update(visibility={'original': True, 'suavizada': False})
-        self.assertFalse({l.id() for l in old.values()} & {l.id() for l in new.values()})
+        new_ids = {layer.id() for layer in new.values()}
         root = self.project.layerTreeRoot()
-        self.assertFalse(root.findLayer(old['original'].id()).itemVisibilityChecked())
-        self.assertTrue(root.findLayer(old['suavizada'].id()).itemVisibilityChecked())
-        self.assertFalse(root.findLayer(old['suavizada'].id()).isVisible())
+        self.assertFalse(old_ids.intersection(self.project.mapLayers()))
         self.assertTrue(root.findLayer(new['original'].id()).isVisible())
         self.assertEqual(new['original'].featureCount(), 1)
         self.query.dem_path = str(self.folder/'dem.tif')
         self.analysis.cell_width = self.analysis.cell_height = 25.
-        self.update(visibility={'original': False, 'suavizada': True})
-        self.assertTrue(root.findLayer(old['suavizada'].id()).isVisible())
-        self.assertFalse(root.findLayer(new['original'].id()).isVisible())
+        again = self.update(visibility={'original': False, 'suavizada': True})
+        self.assertEqual({kind: layer.source() for kind, layer in again.items()}, old_sources)
+        self.assertTrue(root.findLayer(again['suavizada'].id()).isVisible())
+        self.assertFalse(new_ids.intersection(self.project.mapLayers()))
 
-    def test_latest_25m_and_latest_5m_coexist_without_previous_copies(self):
+    def test_latest_5m_replaces_the_25m_group_and_previous_5m_query(self):
         old_25 = self.update(smooth=False)['original']
         old_25_id = old_25.id()
         self.query.x += 100.
-        current_25 = self.update(smooth=False)['original']
+        current_25_id = self.update(smooth=False)['original'].id()
         self.analysis.cell_width = self.analysis.cell_height = 5.
         old_5 = self.update(smooth=False)['original']
         old_5_id = old_5.id()
@@ -202,16 +201,15 @@ class BoundaryLayersTests(unittest.TestCase):
         current_5 = self.update(smooth=False)['original']
         self.assertIsNone(self.project.mapLayer(old_25_id))
         self.assertIsNone(self.project.mapLayer(old_5_id))
-        self.assertIs(self.project.mapLayer(current_25.id()), current_25)
+        self.assertIsNone(self.project.mapLayer(current_25_id))
         self.assertIs(self.project.mapLayer(current_5.id()), current_5)
         owned = [layer for layer in self.project.mapLayers().values()
                  if layer.customProperty(OWNER_PROPERTY)
                  and layer.customProperty(KIND_PROPERTY) == 'original']
-        self.assertEqual({layer.id() for layer in owned},
-                         {current_25.id(), current_5.id()})
+        self.assertEqual({layer.id() for layer in owned}, {current_5.id()})
         self.assertEqual(deduplicate_boundaries(self.project), 0)
 
-    def test_only_latest_500m_divisoria_remains_loaded_and_old_gpkg_is_deleted(self):
+    def test_only_latest_500m_divisoria_remains_loaded_and_old_gpkg_is_kept(self):
         self.analysis.cell_width = self.analysis.cell_height = 500.
         old = self.update(smooth=False)['original']
         old_id = old.id()
@@ -223,12 +221,11 @@ class BoundaryLayersTests(unittest.TestCase):
         self.assertIs(self.project.mapLayer(latest.id()), latest)
         self.assertNotEqual(old_file, Path(latest.source().split('|', 1)[0]))
         self.app.processEvents()
-        self.assertFalse(old_file.exists(),
-                         'El GeoPackage gestionado antiguo de 500 m debe eliminarse')
+        self.assertTrue(old_file.exists())
         self.assertEqual(len([g for g in self.project.layerTreeRoot().findGroups()
                               if g.customProperty(OWNER_PROPERTY)]), 1)
 
-    def test_latest_500_25_and_5m_divisorias_can_coexist(self):
+    def test_500_25_and_5m_divisorias_replace_each_other(self):
         identifiers = {}
         for size in (500., 25., 5.):
             self.analysis.cell_width = self.analysis.cell_height = size
@@ -236,13 +233,15 @@ class BoundaryLayersTests(unittest.TestCase):
             layer = self.update(smooth=False)['original']
             identifiers[size] = layer.id()
         self.assertEqual(len(set(identifiers.values())), 3)
-        self.assertTrue(all(self.project.mapLayer(identifier) is not None
-                            for identifier in identifiers.values()))
+        self.assertIsNone(self.project.mapLayer(identifiers[500.]))
+        self.assertIsNone(self.project.mapLayer(identifiers[25.]))
+        self.assertIsNotNone(self.project.mapLayer(identifiers[5.]))
         self.assertEqual(deduplicate_boundaries(self.project), 0)
 
     def test_restored_500m_duplicate_is_cleaned_without_deleting_user_reference(self):
         self.analysis.cell_width = self.analysis.cell_height = 500.
-        with patch('caumax_consulta.boundary_layers.deduplicate_boundaries'):
+        with patch('caumax_consulta.boundary_layers.deduplicate_boundaries'), \
+                patch('caumax_consulta.boundary_layers.retire_other_result_groups'):
             previous = self.update(smooth=False)['original']
             previous_id = previous.id()
             previous_file = Path(previous.source().split('|', 1)[0])
@@ -331,9 +330,10 @@ class BoundaryLayersTests(unittest.TestCase):
         self.assertAlmostEqual(next(current['original'].getFeatures()).geometry().area(), 22500.)
         self.assertTrue(all(path.read_bytes() == saved[path] for path in paths))
 
-    def test_old_project_keeps_latest_25m_query_even_when_hidden_and_preserves_5m_and_foreign(self):
+    def test_new_result_unloads_groups_from_old_projects_and_keeps_user_layers(self):
         # Reproduce a project saved before the one-current-result policy.
-        with patch('caumax_consulta.boundary_layers.deduplicate_boundaries'):
+        with patch('caumax_consulta.boundary_layers.deduplicate_boundaries'), \
+                patch('caumax_consulta.boundary_layers.retire_other_result_groups'):
             old = self.update(smooth=False)['original']
             self.query.x += 1.
             latest = self.update(smooth=False, visibility={'original': False})['original']
@@ -344,18 +344,20 @@ class BoundaryLayersTests(unittest.TestCase):
         root.findLayer(old_id).parent().setItemVisibilityChecked(True)
         root.findLayer(old_id).setItemVisibilityChecked(True)
         foreign = QgsVectorLayer(old.source(), old.name(), 'ogr')
-        self.project.addMapLayer(foreign)
+        self.project.addMapLayer(foreign, False)
+        root.findLayer(old_id).parent().addLayer(foreign)
         self.analysis.cell_width = self.analysis.cell_height = 5.
         fine = self.update(smooth=False)['original']
         self.assertIsNone(self.project.mapLayer(old_id))
-        self.assertIs(self.project.mapLayer(latest_id), latest)
+        self.assertIsNone(self.project.mapLayer(latest_id))
         self.assertIs(self.project.mapLayer(foreign.id()), foreign)
         self.assertIs(self.project.mapLayer(fine.id()), fine)
-        self.assertFalse(root.findLayer(latest_id).itemVisibilityChecked())
+        self.assertIs(root.findLayer(foreign.id()).parent(), root)
         self.assertEqual(deduplicate_boundaries(self.project), 0)
 
     def test_existing_legacy_queries_without_timestamp_keep_the_visible_one(self):
-        with patch('caumax_consulta.boundary_layers.deduplicate_boundaries'):
+        with patch('caumax_consulta.boundary_layers.deduplicate_boundaries'), \
+                patch('caumax_consulta.boundary_layers.retire_other_result_groups'):
             old = self.update(smooth=False)['original']
             self.query.x += 1.
             current = self.update(smooth=False)['original']
@@ -456,16 +458,8 @@ class BoundaryLayersTests(unittest.TestCase):
         second = self.update()
         ids.update(layer.id() for layer in second.values())
         paths.update(Path(layer.source().split('|')[0]) for layer in second.values())
-        other_query = copy(self.query)
-        other_query.x += 1000
-        other = BoundaryLayers(self.folder/'other')
-        other_ids = {layer.id() for layer in other.update(
-            self.analysis, other_query, self.original).values()}
         root = self.project.layerTreeRoot()
-        # The other 5 m query supersedes the controller's earlier 5 m result.
-        # Keep the user layer inside the still-current 25 m result group: explicit
-        # removal must remove only its owned layers, not this foreign layer.
-        group = root.findLayer(first['original'].id()).parent()
+        group = root.findLayer(second['original'].id()).parent()
         user_layer = QgsVectorLayer('LineString?crs=EPSG:25830', 'Divisoria original', 'memory')
         self.project.addMapLayer(user_layer, False)
         group.addLayer(user_layer)
@@ -473,7 +467,6 @@ class BoundaryLayersTests(unittest.TestCase):
         still_loaded = len(ids & set(self.project.mapLayers()))
         self.assertEqual(self.controller.remove(), still_loaded)
         self.assertTrue(all(self.project.mapLayer(layer_id) is None for layer_id in ids))
-        self.assertTrue(all(self.project.mapLayer(layer_id) is not None for layer_id in other_ids))
         self.assertIs(self.project.mapLayer(user_id), user_layer)
         self.assertEqual([node.layerId() for node in group.findLayers()], [user_id])
         self.assertTrue(all(path.is_file() for path in paths))

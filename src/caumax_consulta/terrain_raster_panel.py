@@ -1,6 +1,5 @@
 """Controls and QGIS layer lifecycle for the active basin terrain products."""
 from functools import partial
-from html import escape
 from pathlib import Path
 
 from qgis.PyQt import sip
@@ -14,7 +13,7 @@ from qgis.core import (QgsApplication, QgsColorRampShader, QgsPalettedRasterRend
                        QgsProject, QgsRasterLayer, QgsRasterShader, QgsSingleBandPseudoColorRenderer, QgsTask)
 
 from .delineation_cleanup import TERRAIN_RASTER_OWNER
-from .layer_order import create_result_group, ensure_results_above_official
+from .layer_order import create_result_group, ensure_results_above_official, retire_other_result_groups
 from .po_clip import export_clipped_raster
 from .storage_layout import results_directory
 from .terrain_raster_interpretation import interpret_terrain_rasters
@@ -244,7 +243,7 @@ class TerrainRasterPanel(QGroupBox):
         self.status.hide()
         layout.addWidget(self.status)
         self.interpretation = QLabel(self)
-        self.interpretation.setTextFormat(Qt.RichText)
+        self.interpretation.setTextFormat(Qt.PlainText)
         self.interpretation.setWordWrap(True)
         self.interpretation.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.interpretation.setStyleSheet('QLabel { background: white; color: #17202A; '
@@ -252,6 +251,7 @@ class TerrainRasterPanel(QGroupBox):
         self.interpretation.hide()
         layout.addWidget(self.interpretation)
         self.slope_units.currentIndexChanged.connect(self._change_slope_unit)
+        self._project.layersRemoved.connect(self._layers_removed)
         self.setEnabled(False)
 
     def eventFilter(self, obj, event):
@@ -334,7 +334,7 @@ class TerrainRasterPanel(QGroupBox):
         if (self._disposed or self._suspended or not self._interpretation_active or context is None
                 or self._interpretation_task is not None or self._interpreted_context is context):
             return
-        self.interpretation.setText('<b>Interpretación conjunta</b><br>Analizando los siete rásteres de la cuenca…')
+        self.interpretation.setText('Calculando el resumen de la cuenca…')
         self.interpretation.show()
         analysis, dem_path, direction_path = context
         self._interpretation_task = QgsTask.fromFunction('HidroCAUMAX · Interpretación del relieve y drenaje',
@@ -349,8 +349,7 @@ class TerrainRasterPanel(QGroupBox):
             return
         if task is not None and self._context is context and not self._suspended:
             self._interpreted_context = context
-            self.interpretation.setText(result if result else
-                '<b>Interpretación conjunta</b><br>' + escape(str(error or 'Análisis cancelado.')))
+            self.interpretation.setText(result or str(error or 'Análisis cancelado.'))
             self.interpretation.show()
         self._start_interpretation()
 
@@ -361,6 +360,25 @@ class TerrainRasterPanel(QGroupBox):
         group, self._group = self._group, None
         if group is not None and not sip.isdeleted(group) and not group.children():
             group.parent().removeChildNode(group)
+
+    def _layers_removed(self, removed):
+        if self._disposed:
+            return
+        keys = [key for key, layer_id in self._layers.items() if layer_id in removed]
+        if not keys:
+            return
+        for key in keys:
+            self._layers.pop(key)
+        if not self._layers:
+            keys = self._checked_keys()
+            if self._task is not None:
+                self._task.cancel()
+        for key in keys:
+            check = self.checkboxes[key]
+            check.blockSignals(True)
+            check.setChecked(False)
+            check.blockSignals(False)
+        self._refresh_export_button()
 
     def _node(self, key):
         return self._project.layerTreeRoot().findLayer(self._layers.get(key, ''))
@@ -527,4 +545,5 @@ class TerrainRasterPanel(QGroupBox):
         node.setItemVisibilityChecked(True)
         self._group.setItemVisibilityChecked(True)
         self._layers[key] = layer.id()
+        retire_other_result_groups(self._project, self._group, TERRAIN_RASTER_OWNER)
         ensure_results_above_official(self._project)

@@ -6,7 +6,7 @@ from uuid import uuid4
 from qgis.PyQt import sip
 from qgis.core import QgsCoordinateReferenceSystem, QgsGeometry, QgsProject, QgsWkbTypes
 
-from .layer_order import create_result_group, ensure_results_above_official
+from .layer_order import create_result_group, ensure_results_above_official, retire_other_result_groups
 from .dem_display import apply_terrain_style, RESOLUTION_PROPERTY
 
 
@@ -110,22 +110,12 @@ class TerrainLayers:
         self.layers = []
         self._signature = None
 
-    def _activate_retained_terrain(self, project, group=None, layers=()):
-        root = project.layerTreeRoot()
-        for other in root.findGroups():
-            if other is not group and other.customProperty(_TERRAIN_OWNER, ''):
-                other.setItemVisibilityChecked(False)
-        if group is not None:
-            for layer in layers:
-                node = group.findLayer(layer.id())
-                if node is not None:
-                    node.setItemVisibilityChecked(True)
-            group.setItemVisibilityChecked(True)
-
     def _select_retained_variant(self, project, group, layers, signature, resolution):
-        if self._resolution != resolution:
-            self._activate_retained_terrain(project, group, layers)
-        elif self._group is not group and self._group is not None and not sip.isdeleted(self._group):
+        if self._resolution != resolution or self._group is None or sip.isdeleted(self._group):
+            for node in group.findLayers():
+                node.setItemVisibilityChecked(True)
+            group.setItemVisibilityChecked(True)
+        elif self._group is not group:
             # A new source at the same resolution (e.g. after generating D8)
             # inherits the display choices without reactivating a hidden group.
             for old, new in zip(self.layers, layers):
@@ -134,10 +124,11 @@ class TerrainLayers:
                 if node is not None and replacement is not None:
                     replacement.setItemVisibilityChecked(node.itemVisibilityChecked())
             visible = self._group.itemVisibilityChecked()
-            self._group.setItemVisibilityChecked(False)
             group.setItemVisibilityChecked(visible)
         self.layers, self._group, self._signature = layers, group, signature
         self._resolution = resolution
+        retire_other_result_groups(project, group, _TERRAIN_OWNER)
+        self._variants = {signature[:3]: dict(layers=layers, group=group)}
         return list(layers)
 
     def update(self, analysis, query):
@@ -158,8 +149,9 @@ class TerrainLayers:
         resolution = (analysis.cell_width, analysis.cell_height)
         if _native_resolution(*resolution):
             remove_native_terrain(project)
-            if self.retain_variants and self._resolution != resolution:
-                self._activate_retained_terrain(project)
+            if self.retain_variants:
+                retire_other_result_groups(project, None, _TERRAIN_OWNER)
+                self._variants.clear()
             self._resolution = resolution
             self.layers, self._group, self._signature, self.note = [], None, None, ''
             return []
@@ -199,7 +191,6 @@ class TerrainLayers:
                 node = group.insertLayer(index, layer)
                 node.setItemVisibilityChecked(False)
                 node.setExpanded(False)
-            self._variants[key] = dict(layers=layers, group=group)
             ensure_results_above_official(project)
             return self._select_retained_variant(project, group, layers, signature, resolution)
         if (signature == self._signature and len(self.layers) == 2

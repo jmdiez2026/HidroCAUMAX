@@ -12,7 +12,8 @@ from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsFeature,
                        QgsField, QgsFillSymbol, QgsGeometry, QgsProject,
                        QgsVectorFileWriter, QgsVectorLayer, QgsWkbTypes, QgsMessageLog, Qgis)
 
-from .layer_order import activate_result_group, create_result_group, ensure_results_above_official, ORDER_PROPERTY
+from .layer_order import (ORDER_PROPERTY, activate_result_group, create_result_group,
+                          ensure_results_above_official, retire_other_result_groups)
 from .storage_layout import results_directory
 
 OWNER_PROPERTY = 'HidroCAUMAX/boundary_owner'
@@ -244,7 +245,7 @@ def _polygon(geometry):
 
 
 class BoundaryLayers:
-    """Durable outlines: latest 500, 25 and 5 m queries remain in QGIS."""
+    """Show the latest outlines and keep reusable GeoPackages on disk."""
     def __init__(self, directory=None):
         self.directory = Path(directory) if directory is not None else storage_directory()
         self.layers = {}
@@ -393,6 +394,7 @@ class BoundaryLayers:
                 group.addLayer(layer).setExpanded(False)
         self.layers, self.key = layers, key
         self.set_visibility(visibility or {'original': True, 'suavizada': smooth is not None})
+        retire_other_result_groups(project, group, OWNER_PROPERTY)
         deduplicate_boundaries(project, [layer.id() for layer in layers.values()],
                                storage_roots=(self.directory,))
         activate_result_group(project, group, OWNER_PROPERTY)

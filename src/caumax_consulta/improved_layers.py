@@ -50,6 +50,7 @@ def _group(project):
     index = parent.children().index(anchor) if anchor is not None else 0
     if group is None:
         group = parent.insertGroup(index, GROUP_NAME)
+        group.setExpanded(False)
     elif group.parent() != parent or parent.children().index(group) != index - 1:
         # Insert the clone before removing the old node, retaining layer IDs.
         old = group
@@ -59,7 +60,6 @@ def _group(project):
     group.setName(GROUP_NAME)
     group.setCustomProperty(GROUP_PROPERTY, True)
     group.setItemVisibilityChecked(True)
-    group.setExpanded(True)
     return group
 
 
