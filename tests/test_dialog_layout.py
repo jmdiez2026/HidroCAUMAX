@@ -102,22 +102,34 @@ class DialogLayoutTests(unittest.TestCase):
             baseline.deleteLater()
 
     def test_report_buttons_stay_compact_and_wrap_at_narrow_widths(self):
-        dialog=self.dialog
+        dialog = self.dialog
+        arial = Path('C:/Windows/Fonts/arial.ttf')
+        if not QFontDatabase().families() and arial.is_file():
+            QFontDatabase.addApplicationFont(str(arial))
+            app = self.fixture.app
+            self.addCleanup(app.setFont, app.font())
+            app.setFont(QFont('Arial', 9))
+            dialog = self.fixture.make_dialog()
+            dialog.show()
+            app.processEvents()
         dialog.analysis_tabs.setCurrentIndex(4)
         buttons=(dialog.save_project_button,dialog.open_project_button,dialog.report_button,dialog.close_button)
         group=dialog.report_button.parentWidget()
         self.assertTrue(group.isAncestorOf(dialog.close_button))
         self.assertEqual(dialog.layout().indexOf(dialog.close_button.parentWidget()),-1)
-        # All four buttons are 90% of their own original QGIS size. The PDF
-        # icon may affect its native height; Cerrar is measured independently.
+        # Compare with 80% of the previous compact size. Native fonts and
+        # icon sizes can produce a different pixel height for each button.
         for button in buttons:
             baseline=QPushButton(button.text(),button.parentWidget())
             baseline.setFont(button.font())
             baseline.setIcon(button.icon())
             baseline.setIconSize(button.iconSize())
             baseline.ensurePolished()
-            self.assertLessEqual(abs(button.height()-round(baseline.sizeHint().height()*.90)),4)
-            self.assertGreaterEqual(button.height(),button.fontMetrics().height()+4)
+            previous_height = round(baseline.sizeHint().height() * .90)
+            self.assertLessEqual(abs(button.height() - round(previous_height * .80)), 4)
+            self.assertGreaterEqual(button.height(), button.fontMetrics().height())
+            if not button.icon().isNull():
+                self.assertGreaterEqual(button.height(), button.iconSize().height())
             baseline.setParent(None)
             baseline.deleteLater()
         for width in (520,650,900):
