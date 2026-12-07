@@ -70,6 +70,9 @@ jobs:
           for pattern in 'test_contour_levels.py' 'test_terrain_contour_dialog.py' 'test_hypsometry_map_link.py' 'test_reference_cleanup.py' 'test_soil_basin_dialog.py' 'test_map_services.py' 'test_improved_storage.py'; do
             timeout --signal=TERM --kill-after=5s 90s /usr/bin/python3 -m unittest discover -s tests -p "$pattern" -v || failure=1
           done
+          for pattern in 'test_basin_analysis_tabs.py' 'test_terrain_drainage.py' 'test_terrain_morphometry.py'; do
+            timeout --signal=TERM --kill-after=5s 90s /usr/bin/python3 -m unittest discover -s tests -p "$pattern" -v || failure=1
+          done
           exit "$failure"
 
   v135-smoke:

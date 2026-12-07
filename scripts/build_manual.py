@@ -21,7 +21,7 @@ import pypdfium2
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'src' / 'caumax_consulta' / 'docs' / 'manual'
 RAMP_SOURCE = ROOT / 'src' / 'caumax_consulta' / 'po_style.py'
-REVISION = '1.0.81'
+REVISION = '1.0.82'
 REVIEW_DATE = '07/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -86,6 +86,7 @@ CHAPTERS = [
    ('SuelosRecortes / ExportacionesSuelos','Copias de trabajo HYSOGs y carpeta propuesta para exportar sus GeoTIFF.'),
    ('Agroclimatologia_Recortes','Recortes agroclimáticos en GeoTIFF y estilos QML.'),
    ('Hidrogeologia_Recortes','Recortes vectoriales de hidrogeología del IGME en GeoPackage.'),
+   ('Morfologia_Drenaje','Rásteres de la pestaña Morfometría guardados como GeoTIFF.'),
    ('ResolucionMejorada','Productos MDT, direcciones D8 y redes de drenaje generados.'),
    ('Capas_Generadas / Informes','Cierres, divisorias y documentos exportados.'),
  ]),
@@ -145,6 +146,21 @@ CHAPTERS = [
    ('Morfología de la Cuenca', 'La tabla de ambos diálogos reúne 21 parámetros. Incluye área, perímetro, número de celdas y resolución; elongación, compacidad de Gravelius, circularidad y rugosidad de Melton; pendiente D8 de cuenca, pendientes J y J10-85, índice hipsométrico y TRI de Riley; desnivel, altitudes máxima, mínima y mediana; longitudes L y L10-85, y sus dos tiempos de concentración. La columna <b>Interpretación</b> acompaña los valores. La mediana es el percentil 50.'),
    ('Guardar Cierre y Guardar Divisoria', 'A la derecha de <b>Suavizado divisoria</b>, <b>Guardar Cierre</b> guarda la cruz azul como SHP. Justo debajo, <b>Guardar Divisoria</b> exporta los polígonos a SHP o GPKG. Conserva juntos los archivos auxiliares del SHP. <b>Informe (PDF)</b> documenta la resolución, el cierre y los resultados de la superficie activa.'),
    ('Retirar los dibujos del mapa', '<b>Borrar Delineado</b> retira los delineados generados de la sesión y conserva los cálculos disponibles en el diálogo. <b>Nueva selección</b> inicia una consulta sobre otro punto. Guarda o exporta los resultados que necesites antes de iniciar la nueva consulta.'),
+ ]),
+ ('Rásteres Morfología y Drenaje', [
+   ('Generar y mostrar capas', 'Abre <b>Morfometría</b> en el análisis IC-5.2 o SNCZI. Entre la tabla de morfología y la curva hipsométrica, marca una o varias casillas de <b>Rásteres Morfología y Drenaje</b>. Los cálculos se ejecutan en segundo plano y cada resultado aparece en el grupo <b>HidroCAUMAX · Rásteres Morfología y Drenaje</b> de QGIS. Si falta espacio, desplaza la fila horizontalmente. Al desmarcar una casilla, se oculta la capa ya calculada y se conserva el archivo.'),
+   ('Casillas, de izquierda a derecha', None),
+   ('Malla y divisoria activas', 'Los GeoTIFF se guardan en <b>C:\\HidroCAUMAX\\Morfologia_Drenaje</b> en Windows. Las capas marcadas se recalculan al aplicar otra malla, otro cierre o un cambio en el suavizado. El recorte sigue la divisoria activa, original o suavizada. Las métricas locales emplean el terreno vecino cuando está disponible, incluso al otro lado de la divisoria.'),
+ ], [
+   ('Pendientes','Descenso porcentual hasta la celda receptora D8, medido entre centros. Los tramos planos dan cero y el resultado queda sin dato si falta la cota receptora.'),
+   ('TRI','Índice de irregularidad del terreno de Riley. Raíz de la suma de las diferencias de cota al cuadrado respecto a las ocho celdas vecinas, en metros.'),
+   ('TPI','Índice de posición topográfica. Cota de la celda menos la media de sus ocho vecinas, en metros.'),
+   ('Curvatura perfil','Curvatura en la dirección de máxima pendiente, en 1/m. Los valores positivos corresponden a perfiles convexos.'),
+   ('Curvatura planta','Curvatura horizontal a lo largo de la curva de nivel, en 1/m. Los valores positivos indican divergencia potencial del flujo.'),
+   ('Geomorphons','Llanura, cumbre, cresta, hombro, espolón, ladera, vaguada, pie de ladera, valle y depresión. Usa ocho direcciones, un radio de cinco veces el lado menor de la celda y un umbral de planitud de 1°.'),
+   ('Dirección de Flujo D8','Dirección hacia la celda receptora según la codificación Esri-D8 activa.'),
+   ('Acumulación de flujo','Número de celdas que aportan por D8 desde el interior de la divisoria activa, incluida la celda de cálculo.'),
+   ('Sombreado multidireccional','Sombreado del MDT que combina cuatro direcciones de iluminación.'),
  ]),
  ('Hipsometría y curvas de nivel', [
    ('Curva Hipsométrica', 'La curva relaciona la altitud con el área acumulada por encima de esa cota. El eje vertical muestra las cotas mínima y máxima de la cuenca en sus extremos. <b>Adimensional</b> expresa ambas magnitudes de forma relativa. El índice hipsométrico compara la cota media con el rango altitudinal.'),
@@ -382,7 +398,7 @@ story = [
     Spacer(1, 8),
     para(f'Revisión {REVISION} · {REVIEW_DATE}', 'h2'),
     para('Consulta de caudales máximos SNCZI y Método Racional IC-5.2 en QGIS.'),
-    para('Delineación de cuencas, MDT de 500 a 2 m, recortes y edición de P₀ y Pd-T, grupos hidrológicos HYSOGs, usos del suelo CLC2000, hidrogeología, clima de cuenca, animación de Flujo D8 e informes.'),
+    para('Delineación de cuencas, MDT de 500 a 2 m, rásteres de morfología y drenaje, recortes y edición de P₀ y Pd-T, grupos hidrológicos HYSOGs, usos del suelo CLC2000, hidrogeología, clima de cuenca, animación de Flujo D8 e informes.'),
     Spacer(1, 26),
     para('JM Diez-Hernández', 'h2'),
     Spacer(1, 22),

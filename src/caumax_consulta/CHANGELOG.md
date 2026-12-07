@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.82 (07/12/2026)
+
+- En **Morfometría**, los análisis de cuenca de SNCZI e IC-5.2 pueden generar nueve rásteres en la malla del MDT activo. Incluye pendientes según D8, TRI, TPI, curvaturas, Geomorphons, dirección y acumulación D8, y sombreado multidireccional.
+- Las casillas muestran u ocultan las capas en QGIS. Las opciones seleccionadas se recalculan cuando cambia la cuenca activa y se guardan como GeoTIFF.
+
 # HidroCAUMAX 1.0.81 (07/12/2026)
 
 - En **Método racional**, al seleccionar un cierre en el mapa se calculan las variables intermedias, se aplica la media regional recomendada del coeficiente corrector de P₀ y se solicita el caudal a CAUMAX. El análisis IC-5.2 se puede abrir con el resultado obtenido.

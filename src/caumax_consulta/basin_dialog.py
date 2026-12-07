@@ -336,6 +336,9 @@ class BasinDialog(QDialog):
         self.table.viewport().installEventFilter(self)
         box.addWidget(self.table)
         layout.addWidget(group)
+        from .terrain_raster_panel import TerrainRasterPanel
+        self.terrain_raster_panel = TerrainRasterPanel(self)
+        layout.addWidget(self.terrain_raster_panel)
         from .hypsometry import HypsometricWidget
         self.hypsometry_widget = HypsometricWidget(self)
         self.hypsometry_widget.elevation_selection_changed.connect(self._stop_flow_animation)
@@ -391,7 +394,8 @@ class BasinDialog(QDialog):
 
         self._agroclimate_controller = AgroclimateController(self)
         climate = self._agroclimate_controller.widget
-        terrain_sections = (self.morphology_group, self.hypsometry_widget, self.course_terrain_widget)
+        terrain_sections = (self.morphology_group, self.terrain_raster_panel, self.hypsometry_widget,
+                            self.course_terrain_widget)
         self._analysis_sections = (*terrain_sections, discharge_widget, self.basin_hydrology_widget, climate)
         self._analysis_sections_by_tab = {
             0: (discharge_widget,),
@@ -1352,6 +1356,9 @@ class BasinDialog(QDialog):
         self.hypsometry_widget.bind_qgis_map(
             self.iface if not self._delineation_cleared else None,
             getattr(self.query, 'dem_path', ''))
+        self.terrain_raster_panel.set_context(
+            None if self._delineation_cleared else self.analysis,
+            self.query.dem_path, self.query.directions_path)
         try:
             canvas = self.iface.mapCanvas() if not self._delineation_cleared else None
         except (AttributeError, RuntimeError):
@@ -1521,6 +1528,7 @@ class BasinDialog(QDialog):
         drainage_busy = bool(self._drainage_timer.isActive()
             or (self._drainage_controller and self._drainage_controller.busy))
         available = self.analysis is not None and not self._resolution_pending and self._surface_valid
+        self.terrain_raster_panel.suspend(self._surface_pending or not available)
         recovering_legacy_areas = self._legacy_area_task is not None
         editing = self._clip_editor is not None
         self.course_terrain_widget.setEnabled(not editing)
@@ -3096,6 +3104,7 @@ class BasinDialog(QDialog):
         if self._disposed:
             return
         self._delineation_cleared = True
+        self.terrain_raster_panel.clear()
         self._soil_basin_controller.clear()
         self._clc2000_controller.clear()
         self._igme_hydrogeology_controller.clear()
@@ -3212,6 +3221,7 @@ class BasinDialog(QDialog):
         if key != '2':
             self._clear_interpretations()
         self._resolution_pending = True
+        self.terrain_raster_panel.suspend(True)
         self._refresh_flow_animation_button()
         self._render_interpretations()
         self.basin_hydrology_widget.setEnabled(False)
@@ -3393,6 +3403,7 @@ class BasinDialog(QDialog):
             self._basin_hydrology_controller.cancel()
         self._cancel_surface()
         self._surface_pending = True
+        self.terrain_raster_panel.suspend(True)
         self._surface_requested = True
         self._surface_valid = False
         self._clear_interpretations()
@@ -4552,6 +4563,7 @@ class BasinDialog(QDialog):
                 if task is not None:
                     task.preserve_generated_files = True
         self._soil_basin_controller.dispose(preserve_generated_files=preserve_generated_files)
+        self.terrain_raster_panel.dispose()
         self._clc2000_controller.dispose()
         self._igme_hydrogeology_controller.dispose()
         self._vector_map_link.dispose()

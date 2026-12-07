@@ -1,0 +1,329 @@
+"""Controls and QGIS layer lifecycle for the active basin terrain products."""
+from qgis.PyQt import sip
+from qgis.PyQt.QtCore import QEvent, QRect, QSize, Qt
+from qgis.PyQt.QtGui import QColor, QPalette
+from qgis.PyQt.QtWidgets import (QCheckBox, QFrame, QGroupBox, QHBoxLayout, QLabel, QScrollArea,
+                                QStyle, QStyleOptionButton, QStyleOptionFocusRect, QStylePainter,
+                                QVBoxLayout, QWidget)
+from qgis.core import (QgsApplication, QgsColorRampShader, QgsPalettedRasterRenderer,
+                       QgsProject, QgsRasterLayer, QgsRasterShader, QgsSingleBandPseudoColorRenderer, QgsTask)
+
+from .delineation_cleanup import TERRAIN_RASTER_OWNER
+from .layer_order import create_result_group, ensure_results_above_official
+from .storage_layout import results_directory
+from .terrain_raster_products import PRODUCTS, write_basin_product
+
+
+_DIRECTION_CLASSES = (
+    (0, '#aaaaaa', 'Sin salida'), (1, '#d43529', 'Este'), (2, '#e78c2e', 'Sureste'),
+    (4, '#e9c83a', 'Sur'), (8, '#5e9f4d', 'Suroeste'), (16, '#178d91', 'Oeste'),
+    (32, '#3f6ea7', 'Noroeste'), (64, '#6957a2', 'Norte'), (128, '#b45088', 'Noreste'),
+)
+_LANDFORM_CLASSES = (
+    (1, '#dfe1c4', 'Llanura'), (2, '#a12036', 'Cumbre'), (3, '#ce6144', 'Cresta'),
+    (4, '#e6a054', 'Hombro'), (5, '#d2bd62', 'Espolón'), (6, '#90a655', 'Ladera'),
+    (7, '#7896a3', 'Vaguada'), (8, '#569879', 'Pie de ladera'),
+    (9, '#3775ab', 'Valle'), (10, '#433c7f', 'Depresión'),
+)
+_DIVERGING = {'tpi', 'profile_curvature', 'plan_curvature'}
+
+
+def _style(layer, key, low, high, maximum):
+    provider = layer.dataProvider()
+    if key in ('direction', 'geomorphons'):
+        classes = _DIRECTION_CLASSES if key == 'direction' else _LANDFORM_CLASSES
+        layer.setRenderer(QgsPalettedRasterRenderer(provider, 1, [
+            QgsPalettedRasterRenderer.Class(value, QColor(color), label)
+            for value, color, label in classes]))
+        return
+    if key == 'hillshade':
+        return  # QGIS's default grey-band renderer displays the relief values.
+    if key in _DIVERGING:
+        limit = max(abs(low), abs(high), 1e-10)
+        stops = [(-limit, '#2b6aa2'), (0., '#f8f6ee'), (limit, '#b84b29')]
+    elif key == 'accumulation':
+        limit = max(2., maximum)
+        stops = [(limit ** (index / 4.), color) for index, color in enumerate(
+            ('#edf7ff', '#afd9f1', '#5aace0', '#207db9', '#123a78'))]
+    else:
+        low = 0.
+        high = max(high, maximum * .005, 1e-10)
+        stops = [(0., '#fbf7da'), (high * .4, '#e6a64c'), (high, '#9d362a')]
+    low, high = stops[0][0], stops[-1][0]
+    ramp = QgsColorRampShader(low, high)
+    ramp.setColorRampItemList([QgsColorRampShader.ColorRampItem(value, QColor(color), f'{value:.4g}')
+                               for value, color in stops])
+    shader = QgsRasterShader(low, high)
+    shader.setRasterShaderFunction(ramp)
+    renderer = QgsSingleBandPseudoColorRenderer(provider, 1, shader)
+    renderer.setClassificationMin(low)
+    renderer.setClassificationMax(high)
+    layer.setRenderer(renderer)
+
+
+class TerrainRasterTask(QgsTask):
+    def __init__(self, key, analysis, dem_path, direction_path, directory, callback):
+        super().__init__('HidroCAUMAX · ' + PRODUCTS[key].title, QgsTask.CanCancel)
+        self.key = key
+        self.inputs = (dem_path, direction_path, analysis, directory)
+        self.callback = callback
+        self.result = None
+        self.error = ''
+
+    def run(self):
+        try:
+            self.result = write_basin_product(self.key, *self.inputs, cancelled=self.isCanceled,
+                                              progress=self.setProgress)
+            return not self.isCanceled()
+        except InterruptedError:
+            return False
+        except Exception as error:
+            self.error = str(error)
+            return False
+
+    def finished(self, success):
+        self.callback(self, success)
+
+
+class TerrainCheckBox(QCheckBox):
+    """Use a native indicator above the caption when the panel is narrow."""
+    def __init__(self, product, parent):
+        super().__init__(product.title, parent)
+        self._product = product
+        self.setAccessibleName(product.title)
+        self.setToolTip(product.tooltip)
+        self._compact = False
+
+    def set_compact(self, compact):
+        if self._compact == compact:
+            return
+        self._compact = compact
+        self.setText((self._product.compact or self._product.title) if compact else self._product.title)
+        self.updateGeometry()
+        self.update()
+
+    def _indicator_size(self):
+        style = self.style()
+        return QSize(style.pixelMetric(QStyle.PM_IndicatorWidth, widget=self),
+                     style.pixelMetric(QStyle.PM_IndicatorHeight, widget=self))
+
+    def sizeHint(self):
+        if not self._compact:
+            return super().sizeHint()
+        indicator = self._indicator_size()
+        metrics = self.fontMetrics()
+        lines = self.text().splitlines()
+        size = QSize(max(metrics.horizontalAdvance(line) for line in lines),
+                     metrics.height() + (len(lines) - 1) * metrics.lineSpacing())
+        return QSize(max(size.width(), indicator.width()) + 2, size.height() + indicator.height() + 4)
+
+    def minimumSizeHint(self):
+        return self.sizeHint() if self._compact else super().minimumSizeHint()
+
+    def hitButton(self, pos):
+        return self.rect().contains(pos) if self._compact else super().hitButton(pos)
+
+    def paintEvent(self, event):
+        if not self._compact:
+            return super().paintEvent(event)
+        option = QStyleOptionButton()
+        self.initStyleOption(option)
+        indicator = self._indicator_size()
+        option.rect = QRect((self.width() - indicator.width()) // 2, 1,
+                            indicator.width(), indicator.height())
+        painter = QStylePainter(self)
+        painter.drawPrimitive(QStyle.PE_IndicatorCheckBox, option)
+        caption = self.rect().adjusted(0, indicator.height() + 2, 0, 0)
+        painter.drawItemText(caption, Qt.AlignHCenter | Qt.AlignTop, option.palette,
+                             self.isEnabled(), self.text(), QPalette.WindowText)
+        if self.hasFocus() and option.state & QStyle.State_KeyboardFocusChange:
+            focus = QStyleOptionFocusRect()
+            focus.initFrom(self)
+            focus.rect = self.rect().adjusted(0, 0, -1, -1)
+            painter.drawPrimitive(QStyle.PE_FrameFocusRect, focus)
+
+
+class TerrainRasterPanel(QGroupBox):
+    def __init__(self, parent=None):
+        super().__init__('Rásteres Morfología y Drenaje', parent)
+        self._context = None
+        self._task = None
+        self._project = QgsProject.instance()
+        self._layers = {}
+        self._group = None
+        self._disposed = False
+        self._errors = {}
+        self._suspended = False
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(5, 3, 5, 4)
+        layout.setSpacing(2)
+        self._scroll = QScrollArea(self)
+        self._scroll.setFrameShape(QFrame.NoFrame)
+        self._scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self._scroll.setWidgetResizable(True)
+        self._scroll.viewport().installEventFilter(self)
+        self._row = QWidget()
+        controls = QHBoxLayout(self._row)
+        controls.setContentsMargins(0, 0, 0, 0)
+        controls.setSpacing(4)
+        self.checkboxes = {}
+        for key, product in PRODUCTS.items():
+            check = TerrainCheckBox(product, self._row)
+            check.toggled.connect(lambda checked, item=key: self._toggle(item, checked))
+            self.checkboxes[key] = check
+            controls.addWidget(check, alignment=Qt.AlignTop)
+        controls.addStretch()
+        self._scroll.setWidget(self._row)
+        layout.addWidget(self._scroll)
+        self.status = QLabel(self)
+        self.status.setWordWrap(True)
+        self.status.hide()
+        layout.addWidget(self.status)
+        self.setEnabled(False)
+
+    def eventFilter(self, obj, event):
+        if obj is self._scroll.viewport() and event.type() == QEvent.Resize:
+            self.fit_width(event.size().width())
+        return super().eventFilter(obj, event)
+
+    def fit_width(self, width):
+        controls = self._row.layout()
+        self._row.setMinimumWidth(0)
+        for check in self.checkboxes.values():
+            check.set_compact(False)
+        controls.invalidate()
+        if controls.minimumSize().width() > width:
+            for check in self.checkboxes.values():
+                check.set_compact(True)
+            controls.invalidate()
+        size = controls.minimumSize()
+        self._row.setMinimumWidth(size.width())
+        bar = self._scroll.horizontalScrollBar().sizeHint().height() if size.width() > width else 0
+        self._scroll.setFixedHeight(size.height() + bar)
+
+    def set_context(self, analysis, dem_path='', direction_path=''):
+        previous = self._context
+        current = (analysis, str(dem_path), str(direction_path)) if analysis is not None else None
+        if previous is not None and current is not None and previous[0] is analysis and previous[1:] == current[1:]:
+            self.suspend(False)
+            return
+        self._context = current
+        self._suspended = False
+        if self._task is not None:
+            self._task.cancel()
+        self._remove_layers()
+        self._errors.clear()
+        self._show_status('')
+        self.setEnabled(current is not None)
+        self._start_next()
+
+    def suspend(self, on):
+        if self._suspended == on:
+            return
+        self._suspended = on
+        self.setEnabled(self._context is not None and not on)
+        if on and self._task is not None:
+            self._task.cancel()
+        if not on:
+            self._start_next()
+
+    def clear(self):
+        for check in self.checkboxes.values():
+            check.blockSignals(True)
+            check.setChecked(False)
+            check.blockSignals(False)
+        self.set_context(None)
+
+    def dispose(self):
+        self._disposed = True
+        if self._task is not None:
+            self._task.cancel()
+
+    def _remove_layers(self):
+        layers, self._layers = list(self._layers.values()), {}
+        if layers:
+            self._project.removeMapLayers(layers)
+        group, self._group = self._group, None
+        if group is not None and not sip.isdeleted(group) and not group.children():
+            group.parent().removeChildNode(group)
+
+    def _node(self, key):
+        return self._project.layerTreeRoot().findLayer(self._layers.get(key, ''))
+
+    def _toggle(self, key, checked):
+        self._errors.pop(key, None)
+        node = self._node(key)
+        if node is not None:
+            node.setItemVisibilityChecked(checked)
+            if checked:
+                node.parent().setItemVisibilityChecked(True)
+        elif not checked and self._task is not None and self._task.key == key:
+            self._task.cancel()
+        self._start_next()
+
+    def _show_status(self, message):
+        self.status.setText(message)
+        self.status.setVisible(bool(message))
+
+    def _start_next(self):
+        if self._disposed or self._context is None or self._task is not None or self._suspended:
+            return
+        for key, check in self.checkboxes.items():
+            if not check.isChecked() or self._node(key) is not None:
+                continue
+            try:
+                directory = results_directory('Morfologia_Drenaje', create=True)
+                self._task = TerrainRasterTask(key, *self._context, directory, self._finished)
+                if QgsApplication.taskManager().addTask(self._task) == 0:
+                    raise RuntimeError('No se pudo iniciar el cálculo.')
+                self._show_status(f'Calculando {PRODUCTS[key].title}…')
+                return
+            except (OSError, RuntimeError) as error:
+                self._task = None
+                self._failed(key, str(error))
+        self._show_status('\n'.join(self._errors.values()))
+
+    def _failed(self, key, message):
+        check = self.checkboxes[key]
+        check.blockSignals(True)
+        check.setChecked(False)
+        check.blockSignals(False)
+        self._errors[key] = f'{PRODUCTS[key].title}. {message}'
+
+    def _finished(self, task, success):
+        self._task = None
+        if self._disposed:
+            return
+        key = task.key
+        current = self._context
+        if current is not None and task.inputs[2] is current[0] and task.inputs[:2] == current[1:]:
+            if not task.isCanceled() and self.checkboxes[key].isChecked():
+                if success:
+                    try:
+                        self._add_layer(key, *task.result)
+                    except (ValueError, RuntimeError) as error:
+                        self._failed(key, str(error))
+                else:
+                    self._failed(key, task.error or 'No se pudo generar el ráster.')
+        self._start_next()
+
+    def _add_layer(self, key, path, low, high, maximum):
+        analysis = self._context[0]
+        label = f'{PRODUCTS[key].title} · {analysis.cell_width:g}×{analysis.cell_height:g} m'
+        layer = QgsRasterLayer(str(path), label, 'gdal')
+        if not layer.isValid():
+            raise ValueError('QGIS no pudo abrir el GeoTIFF generado.')
+        _style(layer, key, low, high, maximum)
+        layer.setCustomProperty(TERRAIN_RASTER_OWNER, key)
+        if self._group is None or sip.isdeleted(self._group):
+            self._group = create_result_group(self._project, 'HidroCAUMAX · Rásteres Morfología y Drenaje', 25)
+            self._group.setCustomProperty(TERRAIN_RASTER_OWNER, 'group')
+        self._project.addMapLayer(layer, False)
+        node = self._group.addLayer(layer) if key == 'hillshade' else self._group.insertLayer(0, layer)
+        node.setExpanded(False)
+        node.setItemVisibilityChecked(True)
+        self._group.setItemVisibilityChecked(True)
+        self._layers[key] = layer.id()
+        ensure_results_above_official(self._project)

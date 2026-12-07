@@ -1,5 +1,8 @@
 """Verify the shared basin-analysis tabs in both native CAUMAX workflows."""
 from dataclasses import replace
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -8,17 +11,25 @@ from osgeo import gdal
 from qgis.PyQt.QtCore import QPoint, Qt
 from qgis.PyQt.QtTest import QSignalSpy, QTest
 from qgis.PyQt.QtWidgets import QScrollArea, QTabWidget
+from qgis.core import QgsApplication
 
 import test_basin_hydrology_dialog as hydrology_fixture
 from caumax_consulta.soil_basin_controller import SoilClipTask
+from caumax_consulta.terrain import analyze_basin
 
 
 class BasinAnalysisTabTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         hydrology_fixture.BasinHydrologyDialogTests.setUpClass()
+        cls.terrain_task_manager = QgsApplication.taskManager()
 
     def setUp(self):
+        outputs = TemporaryDirectory(prefix='hidrocaumax_tab_outputs_', ignore_cleanup_errors=True)
+        self.addCleanup(outputs.cleanup)
+        output_patch = patch('caumax_consulta.storage_layout.WINDOWS_RESULTS_ROOT', outputs.name)
+        output_patch.start()
+        self.addCleanup(output_patch.stop)
         self.fixture = hydrology_fixture.BasinHydrologyDialogTests()
         self.fixture.setUp()
         self.addCleanup(self.fixture.doCleanups)
@@ -159,7 +170,7 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 smoothing = dialog.export_button.parentWidget()
                 footer = dialog.report_button.parentWidget()
                 discharge = quantiles if snczi else dialog.rational_frequency_widget
-                sections = (dialog.morphology_group, dialog.hypsometry_widget,
+                sections = (dialog.morphology_group, dialog.terrain_raster_panel, dialog.hypsometry_widget,
                             dialog.course_terrain_widget, discharge, dialog.basin_hydrology_widget)
                 climate = dialog._agroclimate_controller.widget
                 sections += (climate,)
@@ -215,7 +226,7 @@ class BasinAnalysisTabTests(unittest.TestCase):
                             self.assertEqual(visible_sections, (hydrology,))
                             self._assert_precipitation_page(hydrology)
                         elif index == 2:
-                            self.assertEqual(visible_sections, sections[:3])
+                            self.assertEqual(visible_sections, sections[:4])
                             self._assert_morphology_page(dialog)
                         elif index == 3:
                             self.assertEqual(visible_sections, (hydrology,))
@@ -239,6 +250,130 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 self.assertEqual(len(changes), 0)
                 self.assertEqual(len(flow_changes), 0)
                 self.assertEqual(set(self.fixture.project.mapLayers()), layer_ids)
+                dialog.hide()
+
+    def _wait_for_terrain(self, panel, layer_count):
+        for _ in range(160):
+            if panel._task is None:
+                break
+            QTest.qWait(15)
+        self.assertIsNone(panel._task, 'La tarea de ráster no terminó.')
+        self.assertEqual(len(panel._layers), layer_count, panel.status.text())
+        self.assertFalse(panel.status.isVisible(), panel.status.text())
+
+    def _set_terrain_course(self, dialog, resolution):
+        pointers = np.zeros((7, 7), dtype=np.uint8)
+        pointers[5, 1:3] = 1
+        pointers[4:6, 3] = 64
+        elevations = np.full((7, 7), 100., dtype=np.float32)
+        elevations[4, 3], elevations[5, 3], elevations[5, 2], elevations[5, 1] = 102, 108, 119, 135
+        x, y = dialog.query.x, dialog.query.y
+        transform = (x - 3.5 * resolution, resolution, 0, y + 3.5 * resolution, 0, -resolution)
+        prefix = f'{dialog.query.source_kind}-{resolution}'
+        paths = []
+        for label, data, kind, nodata in (('directions', pointers, gdal.GDT_Byte, 255),
+                                          ('dem', elevations, gdal.GDT_Float32, -9999)):
+            path = str(self.fixture.folder / f'{prefix}-{label}.tif')
+            dataset = gdal.GetDriverByName('GTiff').Create(path, 7, 7, 1, kind)
+            dataset.SetProjection(dialog.query.crs.toWkt())
+            dataset.SetGeoTransform(transform)
+            dataset.GetRasterBand(1).SetNoDataValue(nodata)
+            dataset.GetRasterBand(1).WriteArray(data)
+            dataset = None
+            paths.append(path)
+        dialog.analysis = analyze_basin(*paths, x, y)
+        dialog.query = replace(dialog.query, directions_path=paths[0], dem_path=paths[1])
+        dialog._display_analysis()
+
+    def test_terrain_checkbox_row_generates_clipped_rasters_in_both_basin_modes(self):
+        expected = (
+            'Pendientes', 'TRI', 'TPI', 'Curvatura perfil', 'Curvatura planta',
+            'Geomorphons', 'Dirección de Flujo D8', 'Acumulación de flujo', 'Sombreado multidireccional',
+        )
+        active = np.array([[False, False, True], [False, False, True], [True, True, True]])
+        project = self.fixture.project
+        task_application = SimpleNamespace(taskManager=lambda: self.terrain_task_manager)
+        for dialog in self.dialogs:
+            with self.subTest(source=dialog.query.source_kind), patch.multiple(
+                    'caumax_consulta.terrain_raster_panel', QgsApplication=task_application,
+                    results_directory=lambda *args, **kwargs: self.fixture.folder):
+                self._set_terrain_course(dialog, 25)
+                self._show(dialog)
+                dialog.resize(680, 720)
+                self._select_tab(dialog, 2)
+                panel = dialog.terrain_raster_panel
+                self.assertEqual(panel.title(), 'Rásteres Morfología y Drenaje')
+                self.assertTrue(panel.isVisibleTo(dialog))
+                self.assertEqual(tuple(check.accessibleName() for check in panel.checkboxes.values()), expected)
+                positions = [check.mapTo(panel._row, QPoint(check.width() // 2, 0))
+                             for check in panel.checkboxes.values()]
+                self.assertLessEqual(max(pos.y() for pos in positions) - min(pos.y() for pos in positions), 1)
+                self.assertEqual([pos.x() for pos in positions], sorted(pos.x() for pos in positions))
+                self.assertEqual(dialog.body_scroll.horizontalScrollBar().maximum(), 0)
+                for check in panel.checkboxes.values():
+                    self.assertFalse(check.isChecked())
+                    panel._scroll.ensureWidgetVisible(check, 0, 0)
+                    QTest.mouseClick(check, Qt.LeftButton, pos=QPoint(7, check.height() // 2))
+                    self.assertTrue(check.isChecked(), check.accessibleName())
+                self._wait_for_terrain(panel, len(expected))
+
+                rasters = {}
+                first_paths = []
+                first_ids = dict(panel._layers)
+                for key, layer_id in first_ids.items():
+                    layer = project.mapLayer(layer_id)
+                    node = project.layerTreeRoot().findLayer(layer_id)
+                    self.assertTrue(layer.isValid(), key)
+                    self.assertEqual(layer.crs().authid(), 'EPSG:25830')
+                    self.assertTrue(node.isVisible(), key)
+                    self.assertEqual(node.parent().name(), 'HidroCAUMAX · Rásteres Morfología y Drenaje')
+                    first_paths.append(Path(layer.source()))
+                    dataset = gdal.Open(layer.source())
+                    self.assertEqual((dataset.RasterXSize, dataset.RasterYSize), (3, 3))
+                    self.assertEqual(dataset.GetGeoTransform()[1:6], (25, 0, dialog.query.y + 12.5, 0, -25))
+                    band = dataset.GetRasterBand(1)
+                    values = band.ReadAsArray()
+                    nodata = band.GetNoDataValue()
+                    self.assertTrue(np.all(values[~active] == nodata), key)
+                    if key == 'slope':
+                        self.assertEqual(values[0, 2], nodata)
+                    else:
+                        self.assertTrue(np.all(values[active] != nodata), key)
+                    rasters[key] = values
+                    band = dataset = None
+                self.assertAlmostEqual(rasters['slope'][2, 0], 64.)
+                np.testing.assert_array_equal(rasters['accumulation'][active], [5, 4, 1, 2, 3])
+                np.testing.assert_array_equal(rasters['direction'][active], [0, 64, 1, 1, 64])
+                self.assertTrue(np.all(np.isin(rasters['geomorphons'][active], np.arange(1, 11))))
+
+                slope_check = panel.checkboxes['slope']
+                panel._scroll.ensureWidgetVisible(slope_check, 0, 0)
+                slope_check.click()
+                self.assertFalse(project.layerTreeRoot().findLayer(first_ids['slope']).isVisible())
+                slope_check.click()
+                self.assertTrue(project.layerTreeRoot().findLayer(first_ids['slope']).isVisible())
+                self.assertEqual(panel._layers, first_ids)
+                for key, check in panel.checkboxes.items():
+                    if key != 'slope':
+                        check.setChecked(False)
+
+                self._set_terrain_course(dialog, 5)
+                self._wait_for_terrain(panel, 1)
+                self.assertTrue(slope_check.isChecked())
+                self.assertFalse(set(first_ids.values()).intersection(project.mapLayers()))
+                updated_id = panel._layers['slope']
+                layer = project.mapLayer(updated_id)
+                self.assertIn('5×5 m', layer.name())
+                dataset = gdal.Open(layer.source())
+                self.assertAlmostEqual(dataset.ReadAsArray()[2, 0], 320.)
+                first_paths.append(Path(layer.source()))
+                dataset = None
+
+                dialog._clear_local_delineation()
+                self.assertFalse(panel.isEnabled())
+                self.assertTrue(all(not check.isChecked() for check in panel.checkboxes.values()))
+                self.assertIsNone(project.mapLayer(updated_id))
+                self.assertTrue(all(path.is_file() for path in first_paths))
                 dialog.hide()
 
     def test_each_tab_retains_its_scroll_position_with_header_and_footer_pinned(self):

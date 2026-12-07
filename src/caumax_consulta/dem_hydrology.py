@@ -554,9 +554,7 @@ def _flow_accumulation(band, cancelled=lambda: False, progress=lambda fraction: 
     _check(cancelled)
     progress(0.0)
     raw = _b._read(band)
-    rows, cols = raw.shape
-    total = rows * cols
-    if total > MAX_RASTER_CELLS:
+    if raw.size > MAX_RASTER_CELLS:
         raise ValueError("La malla de acumulación supera el límite de celdas de esta versión.")
     valid = np.isfinite(raw)
     nodata = band.GetNoDataValue()
@@ -564,6 +562,16 @@ def _flow_accumulation(band, cancelled=lambda: False, progress=lambda fraction: 
         valid &= raw != nodata
     if not band.GetMaskFlags() & gdal.GMF_ALL_VALID:
         valid &= _b._read(band.GetMaskBand()) != 0
+    return _flow_accumulation_data(raw, valid, cancelled, progress, weights=weights)
+
+
+def _flow_accumulation_data(raw, valid, cancelled, progress=lambda fraction: None, *, weights=None):
+    """Apply the same inclusive D8 counts to a caller's aligned data and mask."""
+    _check(cancelled)
+    rows, cols = raw.shape
+    total = rows * cols
+    if total > MAX_RASTER_CELLS:
+        raise ValueError("La malla de acumulación supera el límite de celdas de esta versión.")
     data = raw if raw.dtype == np.uint8 else np.zeros(raw.shape, dtype=np.uint8)
     raw_flat, data_flat, valid_flat = raw.ravel(), data.ravel(), valid.ravel()
     chunk = 262144
