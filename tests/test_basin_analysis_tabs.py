@@ -37,6 +37,10 @@ class BasinAnalysisTabTests(unittest.TestCase):
         skip_climate_download = patch('caumax_consulta.agroclimate_controller.AgroclimateController._start')
         skip_climate_download.start()
         self.addCleanup(skip_climate_download.stop)
+        # IC-5.2 starts the relief summary when the first basin is displayed.
+        # Run terrain tasks normally while the hydrology fixture holds its workers.
+        self.enterContext(patch('caumax_consulta.terrain_raster_panel.QgsApplication',
+                                SimpleNamespace(taskManager=lambda: self.terrain_task_manager)))
         snzi = self.fixture.dialog
         self.fixture.query = replace(self.fixture.query, source_kind='rational')
         self.dialogs = (snzi, self.fixture.make_dialog())
@@ -180,7 +184,9 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 self.assertIsInstance(scroll, QScrollArea)
                 count = 5
                 self.assertEqual(tabs.count(), count)
-                self.assertEqual(tabs.currentIndex(), 0)
+                self.assertEqual(tabs.tabText(tabs.currentIndex()),
+                                 'Caudales Máximos (Qci-n)' if snczi else 'Morfometría')
+                self.assertEqual(dialog.morphology_group.isVisible(), not snczi)
                 if snczi:
                     self.assertEqual(dialog.windowTitle(), 'HidroCAUMAX · SNCZI-Análisis Cuenca')
                 else:
@@ -526,6 +532,7 @@ class BasinAnalysisTabTests(unittest.TestCase):
     def test_ic52_discharge_uses_native_frequency_and_preserves_a_custom_anchor(self):
         dialog = self.dialogs[1]
         self._show(dialog)
+        self._select_tab(dialog, 0)
         basin_frequency = dialog.rational_frequency_widget
         pending = replace(dialog.query, flow=None, period=10, rational_context=None)
         basin_frequency.set_query(pending)
@@ -586,3 +593,30 @@ class BasinAnalysisTabTests(unittest.TestCase):
         self.assertIs(basin_frequency.frequency, frequency)
         self.assertEqual(frequency.period_spin.value(), 20)
         self.assertIsNone(dialog.quantiles_widget.snapshot())
+
+    def test_ic52_ordinary_flood_is_selected_in_the_table_and_plot(self):
+        dialog = self.dialogs[1]
+        self._show(dialog)
+        self._select_tab(dialog, 0)
+        for period in (3.5, 5):
+            with self.subTest(period=period):
+                result = {'flow': 106.46, 'period': 100, 'frequency': {
+                    'flows': [13.89, 26.21, 37.83, 61.36, 106.46, 179], 'maximum_period': 500,
+                    'ordinary_flood': {'period': period, 'flow': 21.07}}}
+                query = replace(dialog.query, flow=106.46, period=100,
+                                rational_context={'flow_result': result})
+                dialog.rational_frequency_widget.set_query(query)
+                frequency = dialog.rational_frequency_widget.frequency
+                self.fixture.app.processEvents()
+                row = frequency.table.currentRow()
+                self.assertEqual(frequency.table.rowCount(), 7)
+                self.assertIn('(MCO)', frequency.table.item(row, 0).text())
+                self.assertEqual(frequency.table.item(row, 1).text(), '21,07')
+                self.assertEqual(frequency.period_spin.value(), period)
+                self.assertEqual(frequency.plot.selected_period, period)
+                self.assertTrue(frequency.plot.selected_ordinary)
+                self.assertEqual(frequency.rows[5].flow, 26.21)
+                frequency.table.selectRow(0)
+                QTest.mouseClick(frequency.plot, Qt.LeftButton,
+                                 pos=frequency.plot.coordinate(period, 21.07).toPoint())
+                self.assertEqual(frequency.table.currentRow(), row)

@@ -74,7 +74,10 @@ def _validate_flow_result(value):
     result = {'flow': flow, 'period': period}
     if 'frequency' in value:
         frequency = value['frequency']
-        _keys(frequency, {'flows', 'maximum_period'}, 'la serie de caudales racionales')
+        frequency_keys = {'flows', 'maximum_period'}
+        if isinstance(frequency, dict) and 'ordinary_flood' in frequency:
+            frequency_keys.add('ordinary_flood')
+        _keys(frequency, frequency_keys, 'la serie de caudales racionales')
         flows, maximum = frequency['flows'], frequency['maximum_period']
         if (type(maximum) is not int or maximum not in (25, 500) or period > maximum
                 or not isinstance(flows, list) or len(flows) != len(_PERIODS)):
@@ -86,6 +89,14 @@ def _validate_flow_result(value):
                       for value in flows],
             'maximum_period': maximum,
         }
+        if 'ordinary_flood' in frequency:
+            ordinary = frequency['ordinary_flood']
+            _keys(ordinary, {'period', 'flow'}, 'la máxima crecida ordinaria')
+            result['frequency']['ordinary_flood'] = {
+                'period': _finite(ordinary['period'], 'Periodo de la máxima crecida ordinaria',
+                                  minimum=2, maximum=maximum),
+                'flow': _finite(ordinary['flow'], 'Caudal de la máxima crecida ordinaria', minimum=0),
+            }
     return result
 
 

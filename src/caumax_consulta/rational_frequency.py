@@ -7,9 +7,11 @@ linearly in log(T), through these anchors; they are not a new native GEV fit.
 """
 from dataclasses import dataclass
 import math
+from types import MethodType, SimpleNamespace
 
 PERIODS = (2, 5, 10, 25, 100, 500)
 LIMITED_ZONES = (72, 73, 84, 821, 822)
+ORDINARY_FLOOD = 'Máxima crecida ordinaria'
 
 
 def number(value, minimum=0):
@@ -32,6 +34,7 @@ class RationalFrequency:
     points: tuple
     accepted_period: float
     accepted_flow: float
+    ordinary_flood: FrequencyPoint | None = None
 
     @property
     def known(self):
@@ -85,6 +88,39 @@ class RationalFrequency:
         return tuple(unique), tuple(intervals)
 
 
+def _ordinary_point(period, flow):
+    return FrequencyPoint(period, flow, ORDINARY_FLOOD,
+                          'Periodo regional y caudal estimado con el ajuste de CAUMAX.')
+
+
+def _capture_ordinary_flood(dialog, anchors, accepted_t, accepted_q, *, fitted):
+    """Use the same regional period and GEV fit as the native MCO check box."""
+    try:
+        native = dialog.factorsFromRainfall.__func__.__globals__
+        period = number(native['getValueAtPoint'](
+            native['ZONES'], dialog.outletPoint(), native['ORDINARY_PEAK_DISCHARGE_FIELD']), 2)
+        applicable = [point for point in anchors if point.origin != 'No aplicable']
+        if period > applicable[-1].period:
+            return None
+        if dialog.chkOrdinaryMaxFlood.isChecked() and math.isclose(period, accepted_t):
+            flow = accepted_q
+        elif fitted:
+            flow = number(dialog._getInterpolatedFlow(period))
+        else:
+            if any(point.flow is None or point.flow <= 0 for point in applicable):
+                return None
+            # The native methods use only these fit attributes. Keep the
+            # active native result and its fitted curve intact.
+            fit = SimpleNamespace()
+            fit.getSquaredDiff = MethodType(dialog.getSquaredDiff.__func__, fit)
+            dialog.setFittedValues.__func__(fit, [point.period for point in applicable],
+                                           [point.flow for point in applicable])
+            flow = number(dialog._getInterpolatedFlow.__func__(fit, period))
+        return _ordinary_point(period, flow)
+    except (AttributeError, KeyError, TypeError, ValueError, ArithmeticError, RuntimeError):
+        return None
+
+
 def frequency_from_query(query):
     """Rebuild the curve from the frozen rational calculation in a basin session."""
     if query.flow is None or query.period is None:
@@ -106,10 +142,12 @@ def frequency_from_query(query):
     accepted = points.get(query.period)
     flow = accepted.flow if accepted is not None and accepted.flow is not None else query.flow
     points[query.period] = FrequencyPoint(query.period, flow, 'Cálculo CAUMAX')
-    return RationalFrequency(tuple(points[period] for period in sorted(points)), query.period, flow)
+    ordinary = result.get('ordinary_flood')
+    ordinary = _ordinary_point(ordinary['period'], ordinary['flow']) if ordinary is not None else None
+    return RationalFrequency(tuple(points[period] for period in sorted(points)), query.period, flow, ordinary)
 
 
-def capture_frequency(dialog, event):
+def capture_frequency(dialog, event, *, include_ordinary=False):
     """Read a newly accepted native result; cancelled/failed writes are ignored."""
     if not event.get('completed') or 'accepted_flow' not in event:
         return None
@@ -164,6 +202,9 @@ def capture_frequency(dialog, event):
                         'Datos ausentes o caudal no válido para este periodo.')
         except (AttributeError, KeyError, TypeError, ValueError, ArithmeticError):
             pass
+    ordinary = (_capture_ordinary_flood(dialog, values.values(), accepted_t, accepted_q,
+                                       fitted=len(supporting) in (4, 6))
+                if include_ordinary else None)
     values[accepted_t] = FrequencyPoint(accepted_t, accepted_q, 'Cálculo CAUMAX',
         'Periodo elegido en CAUMAX y caudal aceptado, conservados sin recalcular.')
-    return RationalFrequency(tuple(values[p] for p in sorted(values)), accepted_t, accepted_q)
+    return RationalFrequency(tuple(values[p] for p in sorted(values)), accepted_t, accepted_q, ordinary)

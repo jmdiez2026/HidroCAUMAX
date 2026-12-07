@@ -13,7 +13,7 @@ from qgis.PyQt.QtCore import QLocale
 
 from .native_decimal import format_decimal
 from .quantile_graphics import integer_log_ticks
-from .rational_frequency import FrequencyPoint, capture_frequency, frequency_from_query
+from .rational_frequency import ORDINARY_FLOOD, FrequencyPoint, capture_frequency, frequency_from_query
 
 
 def display(value, decimals=3):
@@ -36,15 +36,16 @@ def integer_ticks(low, high, count=9):
 
 
 class FrequencyPlot(QWidget):
-    selected = pyqtSignal(float)
+    selected = pyqtSignal(float, bool)
     TOP_MARGIN = 22
     BOTTOM_MARGIN = 45
 
     def __init__(self, model, parent=None):
         super().__init__(parent)
         self.model = model
-        self.points = model.points
+        self.points = model.points + ((model.ordinary_flood,) if model.ordinary_flood is not None else ())
         self.selected_period = model.accepted_period
+        self.selected_ordinary = False
         self.labels = False
         self.grid = True
         self.logarithmic = True
@@ -166,11 +167,13 @@ class FrequencyPlot(QWidget):
         for point in self.points:
             if point.flow is None:
                 continue
-            selected = math.isclose(point.period, self.selected_period, rel_tol=1e-10)
+            ordinary = point.origin == ORDINARY_FLOOD
+            selected = (ordinary == self.selected_ordinary
+                        and math.isclose(point.period, self.selected_period, rel_tol=1e-10))
             pos = self.coordinate(point.period, point.flow)
-            painter.setPen(QPen(QColor('#b84d12') if selected else self.color, 2))
-            painter.setBrush(QColor('#ffe0b2') if selected else QColor('white'))
-            radius = 6 if selected else 4
+            painter.setPen(QPen(QColor('#b84d12') if selected or ordinary else self.color, 2))
+            painter.setBrush(QColor('#ffe0b2') if selected or ordinary else QColor('white'))
+            radius = 6 if selected else 5 if ordinary else 4
             painter.drawEllipse(pos, radius, radius)
         painter.restore()
         if self.labels:
@@ -183,6 +186,8 @@ class FrequencyPlot(QWidget):
                 if not rect.adjusted(-.5, -.5, .5, .5).contains(pos):
                     continue
                 text = period_flow_label(point.period, point.flow)
+                if point.origin == ORDINARY_FLOOD:
+                    text = 'MCO · ' + text
                 width = metrics.horizontalAdvance(text) + 8
                 height = metrics.height() + 4
                 for dx, dy in ((8, -height - 4), (8, 5), (-width - 8, -height - 4),
@@ -211,14 +216,16 @@ class FrequencyPlot(QWidget):
                                  self.coordinate(p.period, p.flow).y() - position.y()), p)
                       for p in self.points if p.flow is not None and
                       self.plot_rect().adjusted(-.5, -.5, .5, .5).contains(self.coordinate(p.period, p.flow))]
-        distance, point = min(candidates, key=lambda item: item[0]) if candidates else (100, None)
+        if not candidates:
+            return None
+        distance, point = min(candidates, key=lambda item: (item[0], item[1].origin != ORDINARY_FLOOD))
         return point if distance <= 10 else None
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:
             point = self.nearest(event.pos())
             if point is not None:
-                self.selected.emit(point.period)
+                self.selected.emit(point.period, point.origin == ORDINARY_FLOOD)
             elif self.plot_rect().contains(event.pos()):
                 self._drag = (event.pos(), list(self.view))
                 self.setCursor(Qt.ClosedHandCursor)
@@ -240,8 +247,9 @@ class FrequencyPlot(QWidget):
         else:
             point = self.nearest(event.pos())
             if point:
-                QToolTip.showText(event.globalPos(),
-                    f'T = {display(point.period)} años · Q = {display_flow(point.flow)} m³/s'
+                prefix = ORDINARY_FLOOD + '\n' if point.origin == ORDINARY_FLOOD else ''
+                QToolTip.showText(event.globalPos(), prefix
+                    + f'T = {display(point.period)} años · Q = {display_flow(point.flow)} m³/s'
                     + (' (extrapolado)' if point.origin == 'Extrapolación T → Q' else ''), self)
             else:
                 QToolTip.hideText()
@@ -345,8 +353,11 @@ class RationalFrequencyWidget(QWidget):
         queries = QVBoxLayout()
         if embedded:
             queries.setSpacing(3)
-        self.period_spin = self._spin(2, 1e6, model.accepted_period, decimals=0)
-        self.flow_spin = self._spin(0, max(1e6, model.accepted_flow * 100), model.accepted_flow)
+        ordinary = model.ordinary_flood
+        initial_period = model.accepted_period if ordinary is None else ordinary.period
+        initial_flow = model.accepted_flow if ordinary is None else ordinary.flow
+        self.period_spin = self._spin(2, 1e6, initial_period, decimals=1 if ordinary is not None else 0)
+        self.flow_spin = self._spin(0, max(1e6, initial_flow * 100), initial_flow)
         self.flow_spin.setDecimals(2)
         self.forward_result, self.inverse_result = QLabel(self), QLabel(self)
         self.forward_result.setWordWrap(True)
@@ -382,7 +393,7 @@ class RationalFrequencyWidget(QWidget):
         self.flow_spin.valueChanged.connect(self._queue_inverse)
         self.period_spin.editingFinished.connect(self.estimate_forward)
         self.flow_spin.editingFinished.connect(self.estimate_inverse)
-        self._refresh(model.accepted_period)
+        self._refresh(initial_period, ordinary is not None)
         self.estimate_forward(add=False)
         self.estimate_inverse(add=False)
 
@@ -439,8 +450,6 @@ class RationalFrequencyWidget(QWidget):
     def _spin(self, low, high, value, *, decimals=2):
         spin = QDoubleSpinBox(self)
         spin.setLocale(self.locale())
-        # Editable return periods are whole years. The Q-value widget retains
-        # two decimals; the underlying native calculation is left unchanged.
         spin.setDecimals(decimals)
         spin.setRange(low, high)
         spin.setSingleStep(1)
@@ -514,35 +523,48 @@ class RationalFrequencyWidget(QWidget):
             self.plot.reset_view()
         self.estimate_forward()
 
-    def _refresh(self, selected):
+    def _refresh(self, selected, ordinary=False):
         self.table.blockSignals(True)
-        ordered = sorted(self.rows.values(), key=lambda p: p.period)
+        points = list(self.rows.values())
+        if self.model.ordinary_flood is not None:
+            points.append(self.model.ordinary_flood)
+        ordered = sorted(points, key=lambda p: p.period)
         self.table.setRowCount(len(ordered))
         for row, point in enumerate(ordered):
-            values = (display(point.period), '—' if point.flow is None else display_flow(point.flow))
+            is_ordinary = point.origin == ORDINARY_FLOOD
+            values = (display(point.period) + (' (MCO)' if is_ordinary else ''),
+                      '—' if point.flow is None else display_flow(point.flow))
+            tooltip = (f'{ORDINARY_FLOOD}\nT = {display(point.period)} años · Qp = {values[1]} m³/s\n{point.note}'
+                       if is_ordinary else point.note or f'T = {display(point.period)} · Q = {values[1]}')
             for column, text in enumerate(values):
                 item = QTableWidgetItem(text)
                 item.setData(Qt.UserRole, point.period)
-                item.setToolTip(point.note or f'T = {display(point.period)} · Q = {values[1]}')
+                item.setData(Qt.UserRole + 1, is_ordinary)
+                item.setToolTip(tooltip)
                 item.setTextAlignment(Qt.AlignCenter)
                 self.table.setItem(row, column, item)
         self.plot.points = tuple(ordered)
         self.table.blockSignals(False)
-        self.select_period(selected)
+        if selected is not None:
+            self.select_period(selected, ordinary)
 
-    def select_period(self, period):
+    def select_period(self, period, ordinary=False):
         for row in range(self.table.rowCount()):
-            if math.isclose(self.table.item(row, 0).data(Qt.UserRole), period, rel_tol=1e-10):
+            item = self.table.item(row, 0)
+            if item.data(Qt.UserRole + 1) == ordinary and math.isclose(item.data(Qt.UserRole), period, rel_tol=1e-10):
                 self.table.selectRow(row)
-                self.table.scrollToItem(self.table.item(row, 0))
+                self.table.scrollToItem(item)
                 self.plot.selected_period = period
+                self.plot.selected_ordinary = ordinary
                 self.plot.update()
                 return
 
     def _table_selected(self):
         row = self.table.currentRow()
         if row >= 0 and self.table.item(row, 0):
-            self.plot.selected_period = self.table.item(row, 0).data(Qt.UserRole)
+            item = self.table.item(row, 0)
+            self.plot.selected_period = item.data(Qt.UserRole)
+            self.plot.selected_ordinary = item.data(Qt.UserRole + 1)
             self.plot.update()
 
     def _add(self, period, flow, origin, note=''):
@@ -558,17 +580,23 @@ class RationalFrequencyWidget(QWidget):
         self._forward_timer.stop()
         try:
             period = self.period_spin.value()
-            flow = self.model.flow_at(period, allow_extrapolation=self.extrapolation_check.isChecked())
-            known = self.model.known
-            extrapolated = period < known[0][0] or period > known[-1][0]
-            self._forward_text = (f'Caudal punta (m³/s): {display_flow(flow)}'
-                                  + (' (extrapolado)' if extrapolated else ''))
-            if add:
-                note = 'Estimación extrapolada; no es un cuantil calculado por CAUMAX.' if extrapolated else ''
-                period = self._add(period, flow, 'Extrapolación T → Q' if extrapolated else 'Consulta T → Q', note)
-                self._refresh(period)
-                if extrapolated:
-                    self.plot.reset_view()
+            ordinary = self.model.ordinary_flood
+            if ordinary is not None and math.isclose(period, ordinary.period):
+                self._forward_text = f'Caudal punta (m³/s): {display_flow(ordinary.flow)} (MCO)'
+                if add:
+                    self.select_period(ordinary.period, True)
+            else:
+                flow = self.model.flow_at(period, allow_extrapolation=self.extrapolation_check.isChecked())
+                known = self.model.known
+                extrapolated = period < known[0][0] or period > known[-1][0]
+                self._forward_text = (f'Caudal punta (m³/s): {display_flow(flow)}'
+                                      + (' (extrapolado)' if extrapolated else ''))
+                if add:
+                    note = 'Estimación extrapolada; no es un cuantil calculado por CAUMAX.' if extrapolated else ''
+                    period = self._add(period, flow, 'Extrapolación T → Q' if extrapolated else 'Consulta T → Q', note)
+                    self._refresh(period)
+                    if extrapolated:
+                        self.plot.reset_view()
         except ValueError as error:
             self._forward_text = str(error)
         if self._embedded:
@@ -580,6 +608,12 @@ class RationalFrequencyWidget(QWidget):
         self._inverse_timer.stop()
         try:
             flow = self.flow_spin.value()
+            ordinary = self.model.ordinary_flood
+            if ordinary is not None and flow == round(ordinary.flow, self.flow_spin.decimals()):
+                self.inverse_result.setText(f'Periodo de retorno (T): {display(ordinary.period)} años (MCO)')
+                if add:
+                    self.select_period(ordinary.period, True)
+                return
             periods, intervals = self.model.periods_at(flow)
             texts = [display(period) for period in periods]
             texts += [f'{display(a)}–{display(b)}' for a, b in intervals]

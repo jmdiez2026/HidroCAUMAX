@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.86 (07/12/2026)
+
+- IC-5.2 se abre en **Morfometría**. El resumen de **Suavizado divisoria** compacta A, P, Kc e Ic y muestra T y Qp en IC-5.2.
+- El P₀ medio de la cuenca activa se aplica automáticamente en el campo **P0 (mm)** del Método Racional, se muestra en rojo y actualiza el cálculo de caudales.
+- **Caudales Máximos (Qp-T)** incorpora la máxima crecida ordinaria a la tabla y al gráfico con el periodo regional y el ajuste de CAUMAX. Manual PDF actualizado.
+
 # HidroCAUMAX 1.0.85 (07/12/2026)
 
 - La tabla de Morfometría coloca los dos tiempos de concentración debajo del área de la cuenca en SNCZI e IC-5.2.

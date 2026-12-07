@@ -134,9 +134,12 @@ class RationalBasinDialogTests(unittest.TestCase):
         dialog.analysis, dialog.query = fine['analysis'], fine['query']
         dialog._native_query = native_query
         dialog._display_analysis()
+        dialog._update_smoothing()
         dialog.show()
         dialog.analysis_tabs.setCurrentIndex(2)
-        new_query = rational_basin.rational_query_with_flow(native_query, {'flow': 25.49, 'period': 25})
+        initial_summary = dialog.smoothing_status.text().splitlines()[0]
+        self.assertNotIn('Qp=', initial_summary)
+        new_query = rational_basin.rational_query_with_flow(native_query, {'flow': 103.90, 'period': 25})
         number_of_tasks = len(self.manager.tasks)
         with patch.object(dialog, 'reject') as closed:
             dialog.update_rational_query(new_query)
@@ -145,10 +148,12 @@ class RationalBasinDialogTests(unittest.TestCase):
         self.assertEqual(dialog.analysis_tabs.currentIndex(), 2)
         self.assertIs(dialog.analysis, fine['analysis'])
         self.assertEqual(dialog.query.dem_path, fine['query'].dem_path)
-        self.assertEqual((dialog.query.flow, dialog.query.period), (25.49, 25))
-        self.assertEqual(controller.base_query.flow, 25.49)
-        self.assertTrue(all(variant['query'].flow == 25.49 for variant in controller.variants.values()))
-        self.assertEqual(dialog.rational_frequency_widget.frequency.model.accepted_flow, 25.49)
+        self.assertEqual((dialog.query.flow, dialog.query.period), (103.90, 25))
+        self.assertEqual(controller.base_query.flow, 103.90)
+        self.assertTrue(all(variant['query'].flow == 103.90 for variant in controller.variants.values()))
+        self.assertEqual(dialog.rational_frequency_widget.frequency.model.accepted_flow, 103.90)
+        self.assertEqual(dialog.smoothing_status.text().splitlines()[0],
+                         initial_summary + ' Para T=25 -> Qp=103,90 m3/s.')
         self.assertEqual(len(self.manager.tasks), number_of_tasks)
 
     def test_rational_basin_uses_fixed_shapefile_names(self):

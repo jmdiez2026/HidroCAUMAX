@@ -3,6 +3,7 @@ import ast
 import math
 import os
 from pathlib import Path
+import sys
 import types
 import unittest
 from unittest.mock import Mock
@@ -305,8 +306,10 @@ class NativeFormulaTests(unittest.TestCase):
         node = next(n for n in ast.parse(source.read_text(encoding='utf-8-sig')).body
                     if isinstance(n, ast.ClassDef) and n.name == 'RationalMethodDialog')
         methods = [n for n in node.body if isinstance(n, ast.FunctionDef)
-                   and n.name in ('calculate', 'getFlow', 'factorsFromRainfall')]
-        cls.namespace = dict(math=math, ZONES='zones', ZONE_NAME_FIELD='zone', ZONE_BETA='beta', MDT='dem',
+                   and n.name in ('calculate', 'getFlow', 'factorsFromRainfall', 'setFittedValues',
+                                  'getSquaredDiff', '_getInterpolatedFlow')]
+        cls.namespace = dict(math=math, sys=sys, ZONES='zones', ZONE_NAME_FIELD='zone', ZONE_BETA='beta', MDT='dem',
+                             ORDINARY_PEAK_DISCHARGE_FIELD='tmco',
                              usesOnlyDefaultLayers=lambda: True, QMessageBox=Mock(),
                              waitcursor=lambda method: method)
         exec(compile(ast.Module(body=methods, type_ignores=[]), str(source), 'exec'), cls.namespace)
@@ -323,7 +326,8 @@ class NativeFormulaTests(unittest.TestCase):
         parameters = dict(BasinCalculator=lambda: None)
         exec('def calculateParameters(self):\n    self.basinCalc = BasinCalculator()\n', parameters)
         RationalMethodDialog.calculateParameters = parameters['calculateParameters']
-        for name in ('calculate', 'getFlow', 'factorsFromRainfall'):
+        for name in ('calculate', 'getFlow', 'factorsFromRainfall', 'setFittedValues',
+                     'getSquaredDiff', '_getInterpolatedFlow'):
             setattr(RationalMethodDialog, name, self.namespace[name])
         self.owner = RationalMethodDialog(self.window)
         d = self.owner
@@ -344,6 +348,7 @@ class NativeFormulaTests(unittest.TestCase):
         self.zone = 21
         self.corrections = dict(zip(PERIODS, (.72, .90, 1., 1.17, 1.44, 1.75)))
         self.corrections['beta'] = .70
+        self.corrections['tmco'] = 3.5
         self.namespace['getValueAtPoint'] = lambda layer, pt, field=None: (
             self.zone if field == 'zone' else self.corrections[field] if layer == 'zones' else 100)
         self.inputs = RationalInputsBridge(self.iface)
@@ -398,7 +403,24 @@ class NativeFormulaTests(unittest.TestCase):
         missing = {p.period: p for p in curve.points if p.flow is None}
         self.assertEqual(set(missing), {5., 100., 500.})
         self.assertIn('25', missing[100.].note)
-        with self.assertRaises(ValueError): curve.flow_at(50)
+        with self.assertRaises(ValueError):
+            curve.flow_at(50)
+
+    def test_ordinary_quantile_matches_native_mco_and_leaves_the_selected_result_intact(self):
+        dialog = self.owner
+        dialog.calculate()
+        result = dialog.txtResultFlow.text(), dialog.txtResultReturnPeriod.text()
+        self.assertFalse(hasattr(dialog, 'alpha'))
+        series = capture_frequency(dialog, self.events[-1], include_ordinary=True)
+        self.assertEqual(series.ordinary_flood.period, 3.5)
+        self.assertEqual(series.accepted_period, 100)
+        self.assertEqual((dialog.txtResultFlow.text(), dialog.txtResultReturnPeriod.text()), result)
+        self.assertFalse(hasattr(dialog, 'alpha'))
+
+        dialog.chkOrdinaryMaxFlood.setChecked(True)
+        dialog.period = self.corrections['tmco']
+        dialog.calculate()
+        self.assertAlmostEqual(series.ordinary_flood.flow, self.events[-1]['accepted_flow'])
 
     def test_early_native_validation_does_not_reopen_old_result(self):
         d = self.owner

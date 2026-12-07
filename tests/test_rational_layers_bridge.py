@@ -314,6 +314,73 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.bridge.on_query_started.assert_not_called()
         detail.close()
 
+    def test_committed_basin_p0_is_applied_in_red_and_recalculates_automatically(self):
+        from caumax_consulta.basin_dialog import BasinDialog
+        from caumax_consulta.basin_hydrology_widget import BasinHydrologyWidget
+
+        stages = self.native_automatic_calculation()
+        native = self.dialog
+        for name, value in dict(txtArea='14.040', txtConcentrationTime='3.300', txtIntensityFactor='4.45',
+                                txtUniformity='1.24', txtRainfallCorrection='0.92',
+                                txtCorrectedRainfall='81.01', txtP0CorrectorReturnPeriod='1.44').items():
+            setattr(native, name, QLineEdit(value, native))
+        native.txtP0.setObjectName('txtP0')
+        native.txtP0Corrector.setText('1.45')
+
+        def mark_edited(field):
+            field.setStyleSheet('color: red;')
+            field.hasBeenEdited = True
+
+        native.setTextBoxAsEdited = mark_edited
+        binding = self.attach()
+        self.complete_parameters(binding)
+        native.basinCalc.p0 = 12
+        point = native.basinCalc.pt
+        query = NativeQuery(None, 100, point.x(), point.y(), self.canvas.mapSettings().destinationCrs(),
+                            self.paths['FLOWDIRS'], self.paths['MDT'], 'Cuenca',
+                            source_kind='rational', rational_context={'fingerprint': 'test'})
+        detail = QDialog(native)
+        detail.query = query
+        detail.update_rational_query = Mock()
+        detail.set_rational_input_handler = Mock()
+        detail.basin_hydrology_widget = hydrology = BasinHydrologyWidget(detail)
+        detail.analysis = SimpleNamespace(geometry_wkb=native.basinCalc.basinGeometry[0].asWkb(),
+                                          crs_wkt=query.crs.toWkt(), area_m2=5625.)
+        detail._surface_valid = True
+        detail._disposed = detail._delineation_cleared = detail._surface_pending = detail._resolution_pending = False
+        detail._task = None
+        detail.rational_p0_input = lambda: BasinDialog.rational_p0_input(detail)
+        self.bridge.register_basin_display(native, detail)
+        binding.recalculation_timer.setInterval(20)
+        hydrology.set_analysis(detail.analysis)
+        result = dict(mean_mm=24.194, source_path='p0.tif', basin_area_m2=5625., covered_area_m2=5625.,
+                      valid_area_m2=5625., coverage_fraction=1., valid_fraction=1., pixel_count=9,
+                      status='ok', notes=[])
+        hydrology.set_result('p0', result)
+        QTest.qWait(70)
+        self.assertIn('24,19 mm', hydrology.p0_label.text())
+        self.assertEqual(native.txtP0.text(), '24.19')
+        self.assertEqual(native.findChild(QLineEdit, 'hidrocaumax_decimal_txtP0').text(), '24,19')
+        self.assertTrue(native.txtP0.hasBeenEdited)
+        self.assertEqual(native.txtP0.styleSheet(), 'color: red;')
+        self.assertEqual(stages, [('flow', '1.45')])
+        self.assertEqual(detail.update_rational_query.call_args.args[0].flow, 27.)
+
+        hydrology.precipitation_spin.setValue(110)
+        QTest.qWait(70)
+        self.assertEqual(len(stages), 1)
+        hydrology.set_result('p0', dict(result, mean_mm=28.21))
+        QTest.qWait(70)
+        self.assertEqual(native.txtP0.text(), '28.21')
+        self.assertEqual(len(stages), 2)
+
+        native.txtX.setText('342400.1')
+        hydrology.set_result('p0', dict(result, mean_mm=99.99))
+        QTest.qWait(70)
+        self.assertEqual(native.txtP0.text(), '28.21')
+        self.assertEqual(len(stages), 2)
+        detail.close()
+
     def test_rational_new_selection_uses_native_picker_without_resetting_current_layers(self):
         from caumax_consulta.native_plugin import NativeCaumaxPlugin
 

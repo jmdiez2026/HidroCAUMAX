@@ -59,7 +59,8 @@ class RationalPersistenceTests(unittest.TestCase):
     def test_native_frequency_roundtrips_with_its_applicable_periods(self):
         with rational_fixture() as fixture:
             context = deepcopy(fixture.query.rational_context)
-            series = dict(flows=[4., 7., 13., 20., None, None], maximum_period=25)
+            series = dict(flows=[4., 7., 13., 20., None, None], maximum_period=25,
+                          ordinary_flood={'period': 3.5, 'flow': 5.85})
             context.update(flow_status='calculated', flow_result=dict(flow=17., period=12.5, frequency=series))
             query = replace(fixture.query, flow=17., period=12.5, rational_context=context)
             target = fixture.folder / 'frecuencia.caumax.json'

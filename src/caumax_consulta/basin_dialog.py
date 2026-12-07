@@ -745,6 +745,8 @@ class BasinDialog(QDialog):
         self._report_columns = None
         self._layout_report_controls(4)
         outer.addWidget(reports)
+        if self._responsive_rational:
+            self.analysis_tabs.setCurrentIndex(2)
         self.analysis_tabs.currentChanged.connect(self._show_analysis_tab)
         self._show_analysis_tab(self.analysis_tabs.currentIndex())
         self.finished.connect(self.dispose)
@@ -1186,7 +1188,8 @@ class BasinDialog(QDialog):
             self.resolution_help.setText(
                 'El método racional utiliza el MDT ' + resolution + '. Aquí puede seleccionar '
                 'otros MDT oficiales (www.cnig.es) para actualizar la morfología, la hipsometría '
-                'y las medias de P₀ y Pd de la cuenca. El caudal conserva su cálculo nativo.')
+                'y las medias de P₀ y Pd de la cuenca. Con Método Racional abierto, el P₀ medio '
+                'se aplica al cálculo del caudal.')
         else:
             self.resolution_help.setText(
                 'La aplicación CAUMAX original utiliza MDT de tamaño de celda 500mx500m. '
@@ -1271,6 +1274,18 @@ class BasinDialog(QDialog):
         self._rational_input_handler = handler
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
 
+    def rational_p0_input(self):
+        """Return the committed raw P₀ and its source for the live rational dialog."""
+        if (self._disposed or self.analysis is None or self._delineation_cleared
+                or self._task is not None or not self._surface_valid
+                or self._surface_pending or self._resolution_pending):
+            return None
+        state = self.basin_hydrology_widget.snapshot() or {}
+        record = state.get('p0_result')
+        if record is None:
+            return None
+        return state['basin_fingerprint'], record['source_path'], record['mean_mm']
+
     def _offer_rational_input(self, row):
         if (self._rational_input_handler is None or self._disposed or self.analysis is None
                 or not self._interpretations_valid or not self._surface_valid
@@ -1332,6 +1347,8 @@ class BasinDialog(QDialog):
             finally:
                 self._quantiles_loading = False
             self.rational_frequency_widget.set_query(self.query)
+            if self.analysis is not None and not (self._surface_pending or self._smoothing_error):
+                self._show_smoothing_summary()
             return
 
         # A new closing point replaces the current terrain only after analysis
@@ -3727,24 +3744,28 @@ class BasinDialog(QDialog):
 
     def _show_smoothing_summary(self):
         lines = []
-        number = lambda value, spec='g': format(value,spec).replace('.',',')
         stats = self._geometry_stats()
-        for kind in ('suavizada','original'):
-            if kind not in stats:
-                continue
-            values = stats[kind]
-            if kind == 'original' and 'suavizada' in stats:
-                continue  # The original measurements are already in the table above.
-            label = 'Original' if kind == 'original' else f'Suavizada · grado {self.smoothing_degree.value():g}'
-            lines.append(f"{label}: área {number(values['area_km2'],'.3f')} km²; "
-                         f"perímetro {number(values['perimeter_km'],'.3f')} km; "
-                         f"Kc {number(values['kc'],'.4f')}; Ic {number(values['ic'],'.4f')}.")
-            if kind == 'suavizada':
-                lines.append(f"Variación: área {number(values['delta_area_pct'],'+.3f')} %; "
-                             f"perímetro {number(values['delta_perimeter_pct'],'+.3f')} %.")
+        if 'suavizada' in stats:
+            values = stats['suavizada']
+            lines.append(f"Suavizada · grado {self.smoothing_degree.value():g}: "
+                         f"área {format_decimal(values['area_km2'], '.3f')} km²; "
+                         f"perímetro {format_decimal(values['perimeter_km'], '.3f')} km; "
+                         f"Kc {format_decimal(values['kc'], '.4f')}; Ic {format_decimal(values['ic'], '.4f')}.")
+            lines.append(f"Variación: área {format_decimal(values['delta_area_pct'], '+.3f')} %; "
+                         f"perímetro {format_decimal(values['delta_perimeter_pct'], '+.3f')} %.")
+        elif 'original' in stats:
+            values = stats['original']
+            summary = (f"A={format_decimal(values['area_km2'], '.2f')} km²; "
+                       f"P={format_decimal(values['perimeter_km'], '.2f')} km; "
+                       f"Kc={format_decimal(values['kc'], '.2f')}; Ic={format_decimal(values['ic'], '.2f')}.")
+            flow, period = self.query.flow, self.query.period
+            if is_rational_query(self.query) and flow is not None and period is not None:
+                summary += (f" Para T={format_decimal(period, '.10g')} -> "
+                            f"Qp={format_decimal(flow, '.2f')} m3/s.")
+            lines.append(summary)
         if self.smooth_check.isChecked():
             sigma = min(self.analysis.cell_width, self.analysis.cell_height) * self.smoothing_degree.value() / 15
-            lines.append(f'Gauss gradual · escala {number(sigma)} m · sección de cierre fija.')
+            lines.append(f'Gauss gradual · escala {format_decimal(sigma)} m · sección de cierre fija.')
         if not stats:
             lines.append('Selecciona al menos una divisoria para exportarla.')
         lines.append('Original: rojo y malla de celdas. Suavizada: contorno azul en QGIS.')

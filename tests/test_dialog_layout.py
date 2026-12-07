@@ -188,12 +188,15 @@ class DialogLayoutTests(unittest.TestCase):
             stats = dialog._geometry_stats()
             dialog._show_smoothing_summary()
             self.assertEqual(stats,dialog._geometry_stats())
-            for title,digits in (('área',3),('perímetro',3),('Kc',4),('Ic',4)):
-                self.assertRegex(summary.text(),rf'{title} [-+]?\d+,\d{{{digits}}}')
             self.assertNotRegex(summary.text(),r'\d\.\d')
             if smoothed:
+                for title,digits in (('área',3),('perímetro',3),('Kc',4),('Ic',4)):
+                    self.assertRegex(summary.text(),rf'{title} [-+]?\d+,\d{{{digits}}}')
                 self.assertIn('Gauss gradual · escala 3,33333 m',summary.text())
                 self.assertRegex(summary.text(),r'Variación: área [-+]\d+,\d{3} %; perímetro [-+]\d+,\d{3}')
+            else:
+                self.assertRegex(summary.text().splitlines()[0],
+                                 r'^A=\d+,\d{2} km²; P=\d+,\d{2} km; Kc=\d+,\d{2}; Ic=\d+,\d{2}\.$')
             for width in (650,900):
                 dialog.resize(width,1000)
                 QTest.qWait(100)
