@@ -51,8 +51,10 @@ class CompactLayoutTests(unittest.TestCase):
                 self.assertEqual(dialog.cell_grid_check.text(), 'Ver Malla')
                 self.assertNotIn(dialog.cell_grid_check, dialog._resolution_buttons.buttons())
                 self.assertEqual(dialog._resolution_layout_columns, 5)
-                self.assertEqual(len({box.y() for box in (*boxes, dialog.cell_grid_check)}), 1)
-                for box in (*boxes, dialog.cell_grid_check):
+                controls = [dialog.cell_grid_check, *boxes]
+                self.assertEqual(len({box.y() for box in controls}), 1)
+                self.assertEqual(sorted(controls, key=lambda box: box.x()), controls)
+                for box in controls:
                     self.assertGreaterEqual(box.width(),box.minimumSizeHint().width())
                     self.assertLessEqual(box.geometry().right(),dialog._resolution_checks_widget.width())
 
@@ -61,6 +63,8 @@ class CompactLayoutTests(unittest.TestCase):
         widget.setFixedWidth(320)
         self.dialog._layout_resolution_options()
         widget.layout().activate()
+        grid = widget.layout()
+        self.assertIs(grid.itemAtPosition(0, 0).widget(), self.dialog.cell_grid_check)
         boxes = list(self.dialog.resolution_checkboxes.values())
         self.assertGreater(len({box.y() for box in boxes}),1)
         self.assertEqual([box.text() for box in boxes],LABELS)

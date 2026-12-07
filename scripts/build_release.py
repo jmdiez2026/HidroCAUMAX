@@ -151,7 +151,8 @@ def repository_xml(metadata: dict[str, str], repository: str, tag: str, filename
     plugin = ET.SubElement(root, 'pyqgis_plugin', name=metadata['name'], version=metadata['version'])
     values = {'description': metadata['description'], 'about': metadata.get('about', metadata['description']),
         'version': metadata['version'], 'qgis_minimum_version': '3.34', 'qgis_maximum_version': '3.99',
-        'homepage': base, 'repository': base, 'tracker': base+'/issues', 'author_name': metadata['author'],
+        'homepage': metadata.get('homepage', base), 'repository': metadata.get('repository', base),
+        'tracker': metadata.get('tracker', base+'/issues'), 'author_name': metadata['author'],
         'email': metadata.get('email', ''), 'download_url': f'{base}/releases/download/{tag}/{filename}',
         # QGIS 3.44 derives the package id from file_name.partition('.')[0].
         # Keep this stable even though the GitHub asset has a versioned name.

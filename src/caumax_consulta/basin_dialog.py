@@ -361,7 +361,9 @@ class BasinDialog(QDialog):
             discharge_widget = self.rational_frequency_widget
         layout.addWidget(discharge_widget)
         from .basin_hydrology_widget import BasinHydrologyWidget
+        from .basin_vector_table_link import BasinVectorTableLink
         self.basin_hydrology_widget = BasinHydrologyWidget(body)
+        self._vector_map_link = BasinVectorTableLink(self)
         from .soil_basin_controller import SoilBasinController
         self._soil_basin_controller = SoilBasinController(self)
         from .clc2000_controller import Clc2000Controller
@@ -523,8 +525,9 @@ class BasinDialog(QDialog):
         self.new_selection_button = QPushButton('Nueva selección', resolution_group)
         self.new_selection_button.setObjectName('HidroCAUMAXNuevaSeleccion')
         self.new_selection_button.setToolTip(
-            'Activa Seleccionar en mapa del Método Racional; selecciona el nuevo '
-            'cierre, pulsa «Calcular variables intermedias» y abre IC-5.2 Análisis Cuenca.'
+            'Activa Seleccionar en mapa del Método Racional. Al elegir un cierre, '
+            'se calculan las variables intermedias y el caudal con el coeficiente '
+            'de P₀ recomendado para la región.'
             if is_rational_query(query) else
             'Activa Seleccionar en mapa de CAUMAX; cuando se consulta el nuevo '
             'punto válido, vuelve a calcular automáticamente la cuenca.')
@@ -780,6 +783,8 @@ class BasinDialog(QDialog):
         horizontal = self.body_scroll.horizontalScrollBar()
         vertical = self.body_scroll.verticalScrollBar()
         previous = self._active_analysis_tab
+        if previous == 3 and index != 3:
+            self._vector_map_link.clear()
         if previous >= 0 and not self._analysis_scroll_restore.isActive():
             self._tab_scroll_positions[previous] = (horizontal.value(), vertical.value())
         self._active_analysis_tab = index
@@ -1067,8 +1072,8 @@ class BasinDialog(QDialog):
                 return
             if started:
                 self._set_resolution_status_text(
-                    'Método Racional: selecciona el nuevo cierre, pulsa '
-                    '«Calcular variables intermedias» y abre IC-5.2 Análisis Cuenca.'
+                    'Método Racional: selecciona el nuevo cierre en el mapa. '
+                    'Cuando termine el cálculo, abre IC-5.2 Análisis Cuenca.'
                     if is_rational_query(self.query) else
                     'Nueva selección activa: haz clic en el mapa de QGIS. '
                     'CAUMAX consultará el caudal y HidroCAUMAX recalculará '
@@ -2814,7 +2819,7 @@ class BasinDialog(QDialog):
 
     def _layout_resolution_options(self):
         """Wrap legacy resolution labels instead of clipping the checkbox text."""
-        controls = [*self.resolution_checkboxes.values(), self.cell_grid_check]
+        controls = [self.cell_grid_check, *self.resolution_checkboxes.values()]
         columns = len(controls)
         available = (self._usable_group_width(self.resolution_group) if self._responsive_rational
                      else max(1, self._resolution_checks_widget.contentsRect().width()))
@@ -4549,6 +4554,7 @@ class BasinDialog(QDialog):
         self._soil_basin_controller.dispose(preserve_generated_files=preserve_generated_files)
         self._clc2000_controller.dispose()
         self._igme_hydrogeology_controller.dispose()
+        self._vector_map_link.dispose()
         if self._agroclimate_controller is not None:
             self._agroclimate_controller.dispose()
         self._stop_flow_animation()

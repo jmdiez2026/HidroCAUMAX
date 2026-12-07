@@ -125,7 +125,7 @@ class ReleasePackagingTests(unittest.TestCase):
         """The shipped plugin ZIP and the self-hosted QGIS feed share exact labels."""
         source = ROOT / 'src/caumax_consulta'
         metadata = builder.read_metadata(source)
-        description = "Herramienta complementaria del plugin oficial CAUMAX v3.0: Consulta de Mapas de Caudales Máximos en régimen Natural (Qci-n) del SNZI. Aplicación del Método Racional Modificado IC-5.2."
+        description = "Herramienta complementaria de CAUMAX v3.0 (MITECO): (1) MDT 25x25 y 5x5m; (2) Suavizado/guardado divisoria; (3) Cálculo automático cuantiles vs. T (Qmáx y Pmáx); (4) Morfología de la cuenca; (5) Umbral de escorrentía (Po), usos del suelo (CLC2000) e Hidrogeología; (6) Caracterización agroclimática."
         category = "Caudales máximos - CAUMAX"
         author = "JM Diez-Hernández (jmdiez@uva.es)"
         self.assertEqual(metadata['description'], description)
@@ -140,6 +140,10 @@ class ReleasePackagingTests(unittest.TestCase):
         for field, expected in (('description', description), ('category', category),
                                 ('author_name', author), ('email', 'jmdiez@uva.es')):
             self.assertEqual(entry.findtext(field), expected)
+        for field in ('about', 'homepage', 'repository', 'tracker'):
+            self.assertEqual(metadata.get(field), '')
+            self.assertEqual(entry.findtext(field), '')
+        self.assertIn(f'/releases/download/v{version}/', entry.findtext('download_url'))
 
     def test_qgis_plugin_manager_uses_existing_toolbar_icon_from_second_screenshot(self):
         """The installed listing and remote plugin feed use one PNG asset."""

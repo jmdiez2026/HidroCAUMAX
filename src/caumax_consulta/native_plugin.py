@@ -19,8 +19,10 @@ from .update_ui import UpdateNotifier
 from .delineation_cleanup import clear_delineations
 from .clean_layers_ui import CLEAR_LAYERS_TOOLTIP, confirm_cleanup
 from .map_services import HYSOGS_ORIGINAL_URL, LUCAS_TEXTURE_URL, ReferenceLayerLoader
+from .native_application_icon import NativeApplicationIcon
 from .native_layers_view import NativeLayersView
 from .native_dialog_resize import NativeDialogResize
+from .plugin_manager_card import PluginManagerCard
 
 
 def _hidrocaumax_icons(path):
@@ -77,6 +79,8 @@ class NativeCaumaxPlugin(QObject):
         self._map_services = ReferenceLayerLoader(iface, self)
         self._native_layers_view = NativeLayersView(iface, self)
         self._native_dialog_resize = NativeDialogResize(self)
+        self._application_icon = NativeApplicationIcon(iface.mainWindow(), self)
+        self._plugin_manager_card = PluginManagerCard(self)
 
     @staticmethod
     def _tidy_legacy_layers():
@@ -98,6 +102,8 @@ class NativeCaumaxPlugin(QObject):
         self._map_services.add_bundled_po500_to_existing_group()
 
     def initGui(self):
+        self._application_icon.start()
+        self._plugin_manager_card.start()
         from .improved_storage import prepare_export_directory
         try:
             prepare_export_directory(legacy_alias=Path(__file__).resolve().parent.parent.name == 'plugins')
@@ -652,6 +658,8 @@ class NativeCaumaxPlugin(QObject):
                 pass
 
     def unload(self):
+        self._plugin_manager_card.stop()
+        self._application_icon.stop()
         self._command_crs.stop()
         if self._migration_task is not None:
             self._migration_task.cancel()

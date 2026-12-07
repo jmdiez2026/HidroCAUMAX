@@ -1,15 +1,20 @@
 """Exercise the shared CLC panel and vector actions through both QGIS dialogs."""
 
 from dataclasses import replace
+from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 
 from osgeo import ogr, osr
-from qgis.core import QgsGeometry, QgsRectangle, QgsVectorLayer
+from qgis.PyQt.QtCore import QPoint, Qt
+from qgis.PyQt.QtTest import QTest
+from qgis.core import QgsGeometry, QgsPointXY, QgsRectangle, QgsVectorLayer
+from qgis.gui import QgsLayerTreeMapCanvasBridge, QgsMapToolPan, QgsMapToolZoom
 
 import test_basin_analysis_tabs as analysis_fixture
 from caumax_consulta.clc2000_controller import _ClipTask, _CODE, _USE
-from caumax_consulta.delineation_cleanup import clear_delineation_layers
+from caumax_consulta.delineation_cleanup import IGME_OWNER, clear_delineation_layers
+from caumax_consulta.igme_hydrogeology import HydrogeologyFeature, HydrogeologyResult, HydrogeologyRow
 
 
 class CLCDialogTests(TestCase):
@@ -51,6 +56,29 @@ class CLCDialogTests(TestCase):
         self.assertTrue(task.run(), task.error)
         task.finished(True)
         return controller
+
+    def publish_hydrogeology(self, dialog):
+        controller = dialog._igme_hydrogeology_controller
+        features = tuple(HydrogeologyFeature(code, name, '', self.wkb(rectangle))
+                         for code, name, rectangle in (
+            ('A-1,2', 'Gravas', (500000, 4699800, 500050, 4699900)),
+            ('A-1,2', 'Gravas', (500100, 4699800, 500150, 4699900)),
+            ('B-2,7', 'Calizas', (500000, 4699900, 500150, 4700000)),
+        ))
+        rows = (HydrogeologyRow('A-1,2', 'Gravas', '', .01, 100 / 3),
+                HydrogeologyRow('B-2,7', 'Calizas', '', .015, 50),
+                HydrogeologyRow('', 'Sin datos', '', .005, 50 / 3))
+        summary = 'Sustrato calizo.\n\nRecarga potencial en las zonas permeables.'
+        result = HydrogeologyResult(rows, summary, features, (), controller.analysis.crs_wkt, .03, .005, 0.)
+        task = SimpleNamespace(result=result)
+        controller._task = task
+        controller._finished(task, True)
+        return controller
+
+    @staticmethod
+    def selected_code(table):
+        selected = table.selectionModel().selectedRows()
+        return selected[0].data(Qt.UserRole) if selected else None
 
     def test_summary_recalculation_and_vector_controls_in_both_dialogs(self):
         for method, dialog in zip(('SNCZI', 'IC52'), self.ui.dialogs):
@@ -115,6 +143,117 @@ class CLCDialogTests(TestCase):
                 self.assertEqual(widget.table.item(0, 0).text(), '311')
                 self.assertEqual(widget.table.item(0, 3).text(), '100')
                 controller.clear()
+
+    def test_both_vector_tables_link_to_the_canvas_in_each_analysis(self):
+        canvas, project = self.ui.fixture.canvas, self.ui.fixture.project
+        root = project.layerTreeRoot()
+        bridge = QgsLayerTreeMapCanvasBridge(root, canvas)
+        bridge.setAutoSetupOnFirstLayer(False)
+        canvas.setAttribute(Qt.WA_DontShowOnScreen)
+        canvas.resize(360, 360)
+        canvas.show()
+        extent = QgsRectangle(499970, 4699770, 500180, 4700030)
+        pan, zoom = QgsMapToolPan(canvas), QgsMapToolZoom(canvas, False)
+        canvas.setMapTool(pan)
+        lower_left, lower_right, lower_gap, upper_right = (QgsPointXY(*xy) for xy in (
+            (500025, 4699850), (500125, 4699850), (500075, 4699850), (500125, 4699950)))
+
+        def pixel(point):
+            location = canvas.getCoordinateTransform().transform(point)
+            return QPoint(round(location.x()), round(location.y()))
+
+        def click(point, modifiers=Qt.NoModifier):
+            QTest.mouseClick(canvas.viewport(), Qt.LeftButton, modifiers, pixel(point))
+
+        def refresh_canvas_layers():
+            self.ui.fixture.app.processEvents()
+            bridge.setCanvasLayers()
+            self.ui.fixture.app.processEvents()
+
+        with patch('caumax_consulta.clc2000_controller.results_directory', return_value=self.folder), \
+                patch('caumax_consulta.igme_hydrogeology_controller.results_directory', return_value=self.folder):
+            for dialog in self.ui.dialogs:
+                with self.subTest(method=dialog.query.source_kind):
+                    self.ui._show(dialog)
+                    self.ui._select_tab(dialog, 3)
+                    canvas.setExtent(extent)
+                    basin = replace(dialog.analysis.basin, area_m2=30000,
+                                    geometry_wkb=self.wkb((500000, 4699800, 500150, 4700000)))
+                    clc = self.calculate(dialog, replace(dialog.analysis, basin=basin))
+                    igme = self.publish_hydrogeology(dialog)
+                    self.assertTrue(igme.widget.summary_label.isVisible())
+                    self.assertIn('\n\n', igme.result.summary)
+                    self.assertEqual(igme.widget.summary_label.text(), igme.result.summary.replace('\n\n', '\n'))
+                    clc.widget.table.selectRow(0)
+                    refresh_canvas_layers()
+                    clc_layer = clc._layer('basin')
+                    self.assertIn(clc_layer, canvas.layers())
+                    highlight = clc._map_link.selection._highlight
+                    self.assertIsNotNone(highlight)
+                    self.assertTrue(highlight.isVisible())
+                    self.assertTrue(highlight.asGeometry().contains(QgsGeometry.fromPointXY(lower_left)))
+                    self.assertFalse(highlight.asGeometry().contains(QgsGeometry.fromPointXY(lower_right)))
+
+                    igme.widget.table.selectRow(0)
+                    refresh_canvas_layers()
+                    igme_layer = next(layer for layer in canvas.layers()
+                                      if layer.customProperty(IGME_OWNER) == 'basin')
+                    self.assertIsNone(clc._map_link.selection._highlight)
+                    highlight = igme._map_link.selection._highlight
+                    self.assertIsNotNone(highlight)
+                    self.assertTrue(highlight.isVisible())
+                    geometry = highlight.asGeometry()
+                    self.assertTrue(geometry.contains(QgsGeometry.fromPointXY(lower_left)))
+                    self.assertTrue(geometry.contains(QgsGeometry.fromPointXY(lower_right)))
+                    self.assertFalse(geometry.intersects(QgsGeometry.fromPointXY(lower_gap)))
+
+                    canvas.setCurrentLayer(clc_layer)
+                    click(upper_right)
+                    self.assertEqual(self.selected_code(clc.widget.table), '311')
+                    self.assertNotEqual(self.selected_code(igme.widget.table), 'B-2,7')
+                    canvas.setCurrentLayer(igme_layer)
+                    click(upper_right)
+                    self.assertEqual(self.selected_code(igme.widget.table), 'B-2,7')
+                    click(lower_gap)
+                    click(lower_left, Qt.ControlModifier)
+                    self.assertEqual(self.selected_code(igme.widget.table), 'B-2,7')
+                    self.assertFalse(clc_layer.selectedFeatureIds())
+                    self.assertFalse(igme_layer.selectedFeatureIds())
+
+                    start = pixel(lower_left)
+                    QTest.mousePress(canvas.viewport(), Qt.LeftButton, pos=start)
+                    QTest.mouseMove(canvas.viewport(), start + QPoint(14, 0))
+                    QTest.mouseRelease(canvas.viewport(), Qt.LeftButton, pos=start + QPoint(14, 0))
+                    self.assertEqual(self.selected_code(igme.widget.table), 'B-2,7')
+                    canvas.setExtent(extent)
+                    canvas.setMapTool(zoom)
+                    click(lower_left)
+                    self.assertEqual(self.selected_code(igme.widget.table), 'B-2,7')
+                    self.assertIs(canvas.mapTool(), zoom)
+                    canvas.setMapTool(pan)
+                    canvas.setExtent(extent)
+
+                    self.ui._select_tab(dialog, 1)
+                    self.assertIsNone(igme._map_link.selection._highlight)
+                    previous = self.selected_code(igme.widget.table)
+                    click(lower_left)
+                    self.assertEqual(self.selected_code(igme.widget.table), previous)
+                    self.ui._select_tab(dialog, 3)
+                    click(upper_right)
+                    self.assertIsNotNone(igme._map_link.selection._highlight)
+
+                    root.findLayer(igme_layer.id()).setItemVisibilityChecked(False)
+                    refresh_canvas_layers()
+                    self.assertIsNone(igme._map_link.selection._highlight)
+                    canvas.setCurrentLayer(clc_layer)
+                    click(lower_left)
+                    self.assertEqual(self.selected_code(clc.widget.table), '211')
+                    project.removeMapLayer(clc_layer.id())
+                    refresh_canvas_layers()
+                    self.assertIsNone(clc._map_link.selection._highlight)
+                    clc.clear()
+                    igme.clear()
+                    dialog.hide()
 
     def test_pending_vector_edits_are_kept_when_clearing_delineation(self):
         dialog = self.ui.dialogs[0]

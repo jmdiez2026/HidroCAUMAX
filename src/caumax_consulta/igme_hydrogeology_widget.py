@@ -39,6 +39,7 @@ class IgmeHydrogeologyWidget(QGroupBox):
             ('Código', 'Denominación', 'Descripción', 'Superficie\n(km²)', 'Superficie\n(%)'))
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
+        self.table.setSelectionMode(QTableWidget.SingleSelection)
         self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.table.setWordWrap(True)
         self.table.setTextElideMode(Qt.ElideRight)
@@ -107,22 +108,27 @@ class IgmeHydrogeologyWidget(QGroupBox):
     def set_rows(self, rows):
         """Display (code, name, description, area in km², percentage) rows."""
         rows = list(rows)
-        self.table.setRowCount(len(rows))
-        for index, (code, name, description, area, percent) in enumerate(rows):
-            values = tuple('—' if val is None or val == '' else str(val)
-                           for val in (code, name, description)) + (_surface(area), _surface(percent))
-            for column, value in enumerate(values):
-                cell = QTableWidgetItem(value)
-                cell.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter if column in (1, 2) else Qt.AlignCenter)
-                if column in (0, 1, 2):
-                    cell.setToolTip(f'<qt>{escape(value).replace(chr(10), "<br/>")}</qt>')
-                self.table.setItem(index, column, cell)
+        with QSignalBlocker(self.table):
+            self.table.clearSelection()
+            self.table.setRowCount(len(rows))
+            for index, (code, name, description, area, percent) in enumerate(rows):
+                values = tuple('—' if val is None or val == '' else str(val)
+                               for val in (code, name, description)) + (_surface(area), _surface(percent))
+                for column, value in enumerate(values):
+                    cell = QTableWidgetItem(value)
+                    cell.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter if column in (1, 2) else Qt.AlignCenter)
+                    if column == 0 and code:
+                        cell.setData(Qt.UserRole, str(code))
+                    if column in (0, 1, 2):
+                        cell.setToolTip(f'<qt>{escape(value).replace(chr(10), "<br/>")}</qt>')
+                    self.table.setItem(index, column, cell)
         self.table.setVisible(bool(rows))
         self._fit_columns()
 
     def set_summary(self, text):
-        self.summary_label.setText(text or '')
-        self._summary_box.setVisible(bool(text))
+        compact = '\n'.join(line for line in (text or '').splitlines() if line.strip())
+        self.summary_label.setText(compact)
+        self._summary_box.setVisible(bool(compact))
 
     def set_status(self, text):
         self.status_label.setText(text or '')

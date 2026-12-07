@@ -1,8 +1,8 @@
 [general]
 name=HidroCAUMAX v.1.0
-description=Herramienta complementaria del plugin oficial CAUMAX v3.0: Consulta de Mapas de Caudales Máximos en régimen Natural (Qci-n) del SNZI. Aplicación del Método Racional Modificado IC-5.2.
-about=Punto original de consulta conservado. Ajuste automático del cierre compatible más próximo en Método racional con MDT de 25 y 5 m; ajuste manual con flechas o clic en el mapa. Borrado de los delineados de toda la sesión; relieve y altitud de la resolución de MDT mejorada activa. Complemento auxiliar para Mapa de caudales máximos > Consulta de capas de caudales máximos y Método Racional > Método Racional. Cuenca racional nativa con caudal pendiente o calculado, sin sustituirlo por capas ráster. Cinco pestañas organizan caudales, lluvias máximas, morfología, umbral de escorrentía y clima. Incluye curva hipsométrica, perfil longitudinal, consultas Q(T)/T(Q), usos del suelo CLC2000 y cartografía hidrogeológica del IGME. Calcula P₀ medio y precipitaciones máximas diarias medias de la cuenca, con cobertura, consultas P(T)/T(P) y gráficos. Ofrece el mapa HYSOGs250m de España y calcula superficies y porcentajes por grupo hidrológico de la cuenca, con recorte y exportación. Exporta MDT, direcciones D8 y red con umbral editable. PDF con mapa, proyectos multirresolución e interpretación automática sin conexión, basada en los valores calculados y en criterios docentes documentados. CAUMAX es el único complemento previo. Sin dependencia de Processing ni plugins de terceros. TauDEM 5.5.0 y dependencias incluidos para Windows de 64 bits, también para delinear MDT finos cuando GRASS no está disponible.
-version=1.0.80
+description=Herramienta complementaria de CAUMAX v3.0 (MITECO): (1) MDT 25x25 y 5x5m; (2) Suavizado/guardado divisoria; (3) Cálculo automático cuantiles vs. T (Qmáx y Pmáx); (4) Morfología de la cuenca; (5) Umbral de escorrentía (Po), usos del suelo (CLC2000) e Hidrogeología; (6) Caracterización agroclimática.
+about=
+version=1.0.81
 icon=assets/hidrocaumax.png
 qgisMinimumVersion=3.34
 qgisMaximumVersion=3.99
@@ -13,6 +13,6 @@ tags=hidrologia,cuencas,caumax
 experimental=False
 deprecated=False
 hasProcessingProvider=False
-repository=https://github.com/jmdiez2026/HidroCAUMAX
-homepage=https://jmdiez2026.github.io/HidroCAUMAX
-tracker=https://github.com/jmdiez2026/HidroCAUMAX/issues
+repository=
+homepage=
+tracker=

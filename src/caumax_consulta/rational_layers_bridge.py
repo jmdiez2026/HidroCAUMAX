@@ -104,6 +104,8 @@ class _Binding:
     layers_dialog: object = None
     exact_point: object = None
     exact_fields: object = None
+    picked_point_request: object = None
+    automatic_p0_text: str | None = None
     body_scroll: object = None
     body_host: object = None
     body_items: list = field(default_factory=list)
@@ -205,9 +207,8 @@ class RationalLayersBridge(QObject):
     def start_map_selection(self, native_dialog):
         """Activate CAUMAX's existing picker without changing the current query.
 
-        Rational CAUMAX updates its coordinates after the map click; its normal
-        parameter calculation and basin-opening actions remain the next steps.
         Starting the picker does not invalidate results or alter map layers.
+        A completed pick triggers the native parameter and flow calculations.
         """
         binding = self._bindings.get(id(native_dialog))
         if not self._running or binding is None or binding.calculating:
@@ -230,11 +231,12 @@ class RationalLayersBridge(QObject):
 
     def _coordinates_changed(self, binding):
         binding.exact_point = binding.exact_fields = None
+        binding.picked_point_request = None
         binding.input_crs = self._native_crs()
         self._invalidate_basin(binding, 'Las coordenadas han cambiado. Vuelve a calcular las variables intermedias.')
         self._refresh(binding)
 
-    def _point_clicked(self, binding, point, *unused):
+    def _point_clicked(self, binding, point, button=Qt.LeftButton):
         try:
             x, y = float(point.x()), float(point.y())
             entered = tuple(map(_number, self._fields(binding.dialog)))
@@ -266,8 +268,56 @@ class RationalLayersBridge(QObject):
             binding.exact_point = (actual_x, actual_y, QgsCoordinateReferenceSystem(native_crs))
             binding.exact_fields = fields
             self._refresh(binding)
+            if button == Qt.LeftButton and not binding.calculating:
+                binding.picked_point_request = (binding.generation, fields)
+                if getattr(binding.dialog.tool, 'complete', None) is None:
+                    self._queue_picked_point(binding)
         except (AttributeError, RuntimeError, TypeError, ValueError, QgsCsException):
             return
+
+    def _queue_picked_point(self, binding):
+        request = binding.picked_point_request
+        if request is not None:
+            # The native release handler restores the dialog and normal map tool.
+            QTimer.singleShot(0, lambda: self._calculate_picked_point(binding, request))
+
+    def _calculate_picked_point(self, binding, request):
+        dialog = binding.dialog
+        if (not self._running or self._bindings.get(id(dialog)) is not binding
+                or binding.picked_point_request is not request):
+            return
+        binding.picked_point_request = None
+        generation, fields = request
+        if binding.calculating or generation != binding.generation or fields != self._fields(dialog):
+            return
+        parameters = getattr(dialog, 'btnCalculateParameters', None)
+        flow = getattr(dialog, 'btnCalculate', None)
+        if parameters is None or flow is None or not parameters.isEnabled():
+            return
+        try:
+            parameters.click()
+            if (self._bindings.get(id(dialog)) is not binding or binding.calculating
+                    or binding.generation != generation + 1 or fields != self._fields(dialog)
+                    or not binding.parameters_validated or not binding.basin_ready or not flow.isEnabled()):
+                return
+            from .recommended_p0 import apply_recommended_mean
+
+            corrector = dialog.txtP0Corrector
+            try:
+                apply_recommended_mean(dialog, point=dialog.basinCalc.pt)
+            except ValueError as error:
+                if corrector.text() == binding.automatic_p0_text:
+                    corrector.clear()
+                binding.automatic_p0_text = None
+                binding.error.setText(f'{error} Introduce el coeficiente y pulsa «Calcular».')
+                binding.error.show()
+                return
+            binding.automatic_p0_text = corrector.text()
+            flow.click()
+        except (AttributeError, RuntimeError, TypeError, ValueError) as error:
+            if self._bindings.get(id(dialog)) is binding:
+                binding.error.setText('No se pudo completar el cálculo automático del Método racional: ' + str(error))
+                binding.error.show()
 
     def _refresh(self, binding):
         if binding.panel is not None:
@@ -597,9 +647,13 @@ class RationalLayersBridge(QObject):
         canvas_signal = getattr(self.iface.mapCanvas(), 'destinationCrsChanged', None)
         if canvas_signal is not None:
             self._connect(binding, canvas_signal, lambda *unused: self._refresh(binding))
-        click_signal = getattr(getattr(dialog, 'tool', None), 'canvasClicked', None)
+        tool = getattr(dialog, 'tool', None)
+        click_signal = getattr(tool, 'canvasClicked', None)
         if click_signal is not None:
             self._connect(binding, click_signal, lambda point, *rest: self._point_clicked(binding, point, *rest))
+            complete_signal = getattr(tool, 'complete', None)
+            if complete_signal is not None:
+                self._connect(binding, complete_signal, lambda *_: self._queue_picked_point(binding))
         closed = lambda *unused: self._detach(key)
         self._connect(binding, dialog.finished, closed)
         self._connect(binding, dialog.destroyed, closed)

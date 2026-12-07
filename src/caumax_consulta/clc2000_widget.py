@@ -1,7 +1,7 @@
 """Controls and area summary for the CLC2000 vector crop."""
 from pathlib import Path
 
-from qgis.PyQt.QtCore import QRect, QSize, Qt, QTimer, pyqtSignal
+from qgis.PyQt.QtCore import QRect, QSignalBlocker, QSize, Qt, QTimer, pyqtSignal
 from qgis.PyQt.QtGui import QIcon
 from qgis.PyQt.QtWidgets import (
     QActionGroup, QCheckBox, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
@@ -44,6 +44,7 @@ class Clc2000Widget(QGroupBox):
             ('Código\nCLC', 'Uso del suelo', 'Superficie\n(km²)', 'Superficie\n(%)'))
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
+        self.table.setSelectionMode(QTableWidget.SingleSelection)
         self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.table.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.table.setWordWrap(True)
@@ -126,16 +127,20 @@ class Clc2000Widget(QGroupBox):
     def set_rows(self, rows):
         """Display (code, name, km², percentage) rows in the supplied order."""
         rows = list(rows or ())
-        self.table.setRowCount(len(rows))
-        for index, (code, name, area, percent) in enumerate(rows):
-            values = ('—' if code is None else str(code), str(name),
-                      _surface_text(area), _surface_text(percent))
-            for column, value in enumerate(values):
-                item = QTableWidgetItem(value)
-                item.setTextAlignment((Qt.AlignLeft | Qt.AlignVCenter) if column == 1 else Qt.AlignCenter)
-                if column == 1:
-                    item.setToolTip(value)
-                self.table.setItem(index, column, item)
+        with QSignalBlocker(self.table):
+            self.table.clearSelection()
+            self.table.setRowCount(len(rows))
+            for index, (code, name, area, percent) in enumerate(rows):
+                values = ('—' if code is None else str(code), str(name),
+                          _surface_text(area), _surface_text(percent))
+                for column, value in enumerate(values):
+                    item = QTableWidgetItem(value)
+                    item.setTextAlignment((Qt.AlignLeft | Qt.AlignVCenter) if column == 1 else Qt.AlignCenter)
+                    if column == 0 and code is not None:
+                        item.setData(Qt.UserRole, str(code))
+                    if column == 1:
+                        item.setToolTip(value)
+                    self.table.setItem(index, column, item)
         self.table.setVisible(bool(rows))
         self._fit_layout()
         self._fit_rows()

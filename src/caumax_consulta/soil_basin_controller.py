@@ -304,6 +304,8 @@ class SoilBasinController(QObject):
         return super().eventFilter(watched, event)
 
     def _select_on_map(self, pos):
+        if self.dialog._vector_map_link.has_map_target():
+            return
         try:
             canvas_crs = self._canvas.mapSettings().destinationCrs()
             operation = QgsCoordinateTransform(canvas_crs, self._map_crs, self.project)
@@ -321,6 +323,7 @@ class SoilBasinController(QObject):
         self._highlight_geometry = None
         self._render_highlight()
         if group in _GROUP_CODES and self.dialog.isVisible():
+            self.dialog._vector_map_link.prefer_soil()
             self._take_map_focus()
             self._start_map_selection(code=_GROUP_CODES[group])
 

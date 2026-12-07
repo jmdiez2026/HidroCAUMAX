@@ -29,6 +29,10 @@ class _PointTool(QObject):
     canvasClicked = pyqtSignal(object, object)
 
 
+class _CompletingMapTool(QgsMapToolEmitPoint):
+    complete = pyqtSignal()
+
+
 class RationalMethodDialog(QDialog):
     def __init__(self, parent):
         super().__init__(parent)
@@ -149,14 +153,115 @@ class RationalLayersBridgeTests(unittest.TestCase):
             self.app.processEvents()
         return binding
 
-    def native_picker(self):
-        self.dialog.tool = QgsMapToolEmitPoint(self.canvas)
+    def native_picker(self, *, complete_on_release=False):
+        picker_type = _CompletingMapTool if complete_on_release else QgsMapToolEmitPoint
+        self.dialog.tool = picker_type(self.canvas)
         self.dialog.tool.canvasClicked.connect(self.dialog.updatePoint)
+        if complete_on_release:
+            self.dialog.tool.complete.connect(lambda: self.canvas.unsetMapTool(self.dialog.tool))
         self.dialog.btnGetPoint = QPushButton('Seleccionar en mapa', self.dialog)
         clicked = Mock(side_effect=lambda checked=False:
                        self.canvas.setMapTool(self.dialog.tool))
         self.dialog.btnGetPoint.clicked.connect(clicked)
         return clicked
+
+    def native_automatic_calculation(self, *, complete_on_release=False):
+        self.native_picker(complete_on_release=complete_on_release)
+        dialog = self.dialog
+        dialog.btnCalculateParameters = QPushButton('Calcular variables intermedias', dialog)
+        dialog.txtP0Corrector = QLineEdit(dialog.body)
+        dialog.txtP0Corrector.setObjectName('txtP0Corrector')
+        dialog.body.layout().addWidget(dialog.txtP0Corrector)
+        dialog.btnCalculate.setEnabled(False)
+        stages = []
+
+        def parameters():
+            stages.append(('parameters', dialog.txtX.text(), dialog.txtY.text()))
+            dialog.txtResultFlow.clear()
+            dialog.txtResultReturnPeriod.clear()
+            self.complete_parameters(self.bridge._bindings[id(dialog)])
+
+        def flow():
+            stages.append(('flow', dialog.txtP0Corrector.text()))
+            self.bridge.calculation_started(dialog, 'flow')
+            dialog.txtResultFlow.setText('27.00')
+            dialog.txtResultReturnPeriod.setText('100')
+            self.bridge.calculation_finished(dialog, 'flow', dict(
+                completed=True, flow_writes=['27.00'], period_writes=['100']))
+
+        dialog.btnCalculateParameters.clicked.connect(parameters)
+        dialog.btnCalculate.clicked.connect(flow)
+        self.bridge.on_basin_requested = Mock()
+        return stages
+
+    def test_map_pick_calculates_parameters_regional_p0_and_flow_once(self):
+        stages = self.native_automatic_calculation(complete_on_release=True)
+        binding = self.attach()
+        self.assertFalse(binding.basin_button.isEnabled())
+        self.assertTrue(self.bridge.start_map_selection(self.dialog))
+        point = QgsPointXY(342400.1, 4709600.8)
+
+        def apply_mean(owner, *, point):
+            stages.append(('regional_p0', point.x(), point.y()))
+            owner.txtP0Corrector.setText('0.70')
+            return True
+
+        with patch('caumax_consulta.recommended_p0.apply_recommended_mean',
+                   side_effect=apply_mean) as recommendation:
+            self.dialog.tool.canvasClicked.emit(point, Qt.LeftButton)
+            self.dialog.tool.canvasClicked.emit(point, Qt.LeftButton)
+            QTest.qWait(20)
+            self.assertEqual(stages, [])
+            self.dialog.tool.complete.emit()
+            self.dialog.tool.complete.emit()
+            QTest.qWait(20)
+            self.bridge.scan()
+            QTest.qWait(20)
+            recommendation.assert_called_once_with(self.dialog, point=self.dialog.basinCalc.pt)
+
+        self.assertEqual(stages, [
+            ('parameters', '342400.1', '4709600.8'),
+            ('regional_p0', point.x(), point.y()), ('flow', '0.70'),
+        ])
+        self.assertEqual(binding.flow_result, dict(flow=27., period=100.))
+        self.assertTrue(binding.basin_button.isEnabled())
+        query = object()
+        with patch('caumax_consulta.rational_basin.capture_rational_query', return_value=query) as capture:
+            binding.basin_button.click()
+        capture.assert_called_once_with(self.dialog, flow_result=binding.flow_result, parameters_validated=True)
+        self.bridge.on_basin_requested.assert_called_once_with(self.dialog, query)
+
+    def test_map_pick_without_a_regional_recommendation_leaves_manual_flow_available(self):
+        stages = self.native_automatic_calculation()
+        binding = self.attach()
+        self.assertTrue(self.bridge.start_map_selection(self.dialog))
+        with patch('caumax_consulta.recommended_p0.apply_recommended_mean',
+                   side_effect=ValueError('No hay valor recomendado.')) as recommendation:
+            self.dialog.tool.canvasClicked.emit(QgsPointXY(342400.1, 4709600.8), Qt.LeftButton)
+            QTest.qWait(20)
+            recommendation.assert_called_once_with(self.dialog, point=self.dialog.basinCalc.pt)
+
+        self.assertEqual(stages, [('parameters', '342400.1', '4709600.8')])
+        self.assertEqual(self.dialog.txtP0Corrector.text(), '')
+        self.assertTrue(self.dialog.btnCalculate.isEnabled())
+        self.assertTrue(binding.basin_button.isEnabled())
+        self.assertIsNone(binding.flow_result)
+        self.assertIn('Introduce el coeficiente', binding.error.text())
+
+    def test_manual_parameter_recalculation_preserves_user_p0_and_does_not_calculate_flow(self):
+        stages = self.native_automatic_calculation()
+        binding = self.attach()
+        self.complete_parameters(binding)
+        self.dialog.txtP0Corrector.setText('0.82')
+        with patch('caumax_consulta.recommended_p0.apply_recommended_mean') as recommendation:
+            self.dialog.btnCalculateParameters.click()
+            QTest.qWait(20)
+            recommendation.assert_not_called()
+
+        self.assertEqual(stages, [('parameters', '342324.8', '4709533.9')])
+        self.assertEqual(self.dialog.txtP0Corrector.text(), '0.82')
+        self.assertTrue(binding.basin_button.isEnabled())
+        self.assertIsNone(binding.flow_result)
 
     def test_rational_new_selection_uses_native_picker_without_resetting_current_layers(self):
         from caumax_consulta.native_plugin import NativeCaumaxPlugin

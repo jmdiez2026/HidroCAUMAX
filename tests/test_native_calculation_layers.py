@@ -1,15 +1,15 @@
 """The native layer chooser and its Defaults button remain under CAUMAX control."""
 import sys
-from types import ModuleType, SimpleNamespace
+from types import FunctionType, MethodType, ModuleType, SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 from qgis.PyQt import sip
 from qgis.PyQt.QtWidgets import QComboBox, QDialog, QLineEdit, QPushButton, QMessageBox, QMainWindow
-from qgis.core import QgsApplication
+from qgis.core import NULL, QgsApplication, QgsPointXY
 
 from caumax_consulta import native_plugin as module
-from caumax_consulta.recommended_p0 import RecommendedP0Presentation, TITLE
+from caumax_consulta.recommended_p0 import RecommendedP0Presentation, TITLE, apply_recommended_mean
 
 
 class LayersDialog(QDialog):
@@ -105,6 +105,36 @@ class NativeCalculationLayersTests(unittest.TestCase):
             box.show(); self.app.processEvents(); self.assertEqual(box.text(), original)
         finally:
             presentation.stop(); sip.delete(box)
+
+
+class RecommendedP0Tests(unittest.TestCase):
+    def setUp(self):
+        def unexpected_popup(_dialog):
+            raise AssertionError('No se debe abrir el mensaje de valores recomendados.')
+
+        self.point = QgsPointXY(377339.55849691, 4686183.89023406)
+        self.sample = Mock()
+        popup = FunctionType(unexpected_popup.__code__, dict(
+            getValueAtPoint=self.sample, ZONES='ZONES', ZONE_NAME_FIELD='region', ZONE_BETA='betamedio'))
+        self.dialog = SimpleNamespace(outletPoint=Mock(), txtP0Corrector=Mock())
+        self.dialog.showRecommendedValues = MethodType(popup, self.dialog)
+
+    def test_validated_point_reads_native_region_mean_without_warning_or_dialog(self):
+        self.sample.side_effect = (23, 0.70)
+        self.assertEqual(apply_recommended_mean(self.dialog, point=self.point), 0.70)
+        self.dialog.outletPoint.assert_not_called()
+        self.assertEqual(self.sample.call_args_list, [call('ZONES', self.point, 'region'),
+                                                     call('ZONES', self.point, 'betamedio')])
+        self.dialog.txtP0Corrector.setText.assert_called_once_with('0.70')
+
+    def test_missing_region_or_invalid_mean_preserves_existing_value(self):
+        for region, mean in ((None, 0.70), (NULL, 0.70), (23, None), (23, float('nan')), (23, -0.5)):
+            with self.subTest(region=region, mean=mean):
+                self.sample.side_effect = (region, mean)
+                with self.assertRaises(ValueError):
+                    apply_recommended_mean(self.dialog, point=self.point)
+        self.dialog.outletPoint.assert_not_called()
+        self.dialog.txtP0Corrector.setText.assert_not_called()
 
 
 if __name__ == '__main__': unittest.main()

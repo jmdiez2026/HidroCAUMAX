@@ -1,13 +1,17 @@
 """Exercise the shared Help menu and its dialog lifecycle."""
 
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, call, patch
 
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QEvent, QTimer, Qt
+from qgis.PyQt.QtGui import QColor, QIcon, QPixmap
 from qgis.PyQt.QtTest import QSignalSpy, QTest
-from qgis.PyQt.QtWidgets import QMainWindow, QToolButton
+from qgis.PyQt.QtWidgets import QDialog, QMainWindow, QToolButton
 from qgis.core import QgsApplication
 
 from caumax_consulta import native_plugin as native
@@ -114,3 +118,50 @@ class NativeHelpMenuTests(unittest.TestCase):
         self.app.sendPostedEvents(None, QEvent.DeferredDelete)
         self.assertTrue(sip.isdeleted(dialog))
         self.assertTrue(sip.isdeleted(menu))
+
+    def test_application_icon_is_restored_only_from_caumax_until_unload(self):
+        def image(icon):
+            return icon.pixmap(32, 32).toImage()
+
+        def swatch(color):
+            pixmap = QPixmap(32, 32)
+            pixmap.fill(QColor(color))
+            return pixmap
+
+        self.addCleanup(QgsApplication.setWindowIcon, QgsApplication.windowIcon())
+        self.plugin.unload()
+        self.plugin = None
+        official = image(QIcon(QgsApplication.appIconPath()))
+        self.assertFalse(official.isNull())
+        with TemporaryDirectory() as folder:
+            caumax_module = Path(folder) / '__init__.py'
+            logo = caumax_module.parent / 'resources' / 'cedex_icon.png'
+            logo.parent.mkdir()
+            self.assertTrue(swatch('#123e98').save(str(logo)))
+            caumax_icon = QIcon(str(logo))
+            unrelated = QIcon(swatch('#ba5972'))
+            with patch.dict(sys.modules, {'caumax': SimpleNamespace(__file__=str(caumax_module))}):
+                QgsApplication.setWindowIcon(caumax_icon)
+                self.window.setWindowIcon(caumax_icon)
+                caumax_dialog = QDialog(self.window)
+                caumax_dialog.setWindowIcon(caumax_icon)
+                self.plugin = native.NativeCaumaxPlugin(self.iface)
+                self.plugin.initGui()
+                self.app.processEvents()
+                self.assertEqual(image(QgsApplication.windowIcon()), official)
+                self.assertEqual(image(self.window.windowIcon()), official)
+                self.assertEqual(image(caumax_dialog.windowIcon()), image(caumax_icon))
+
+                QgsApplication.setWindowIcon(unrelated)
+                self.app.processEvents()
+                self.assertEqual(image(QgsApplication.windowIcon()), image(unrelated))
+                QgsApplication.setWindowIcon(QIcon(str(logo)))
+                self.app.processEvents()
+                self.assertEqual(image(QgsApplication.windowIcon()), official)
+                self.assertEqual(image(caumax_dialog.windowIcon()), image(caumax_icon))
+
+                self.plugin.unload()
+                self.plugin = None
+                QgsApplication.setWindowIcon(caumax_icon)
+                self.app.processEvents()
+                self.assertEqual(image(QgsApplication.windowIcon()), image(caumax_icon))

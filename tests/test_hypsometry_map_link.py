@@ -68,6 +68,7 @@ class HypsometryMapLinkTests(unittest.TestCase):
         dialog.analysis = self.analysis
         dialog._active_resolution_key = '25'
         dialog._display_analysis()
+        dialog.analysis_tabs.setCurrentIndex(2)
         dialog.show()
         self.fixture.app.processEvents()
         self.assertIn(title, dialog.windowTitle())
@@ -216,10 +217,10 @@ class HypsometryMapLinkTests(unittest.TestCase):
         self.check_chart_and_map('rational', 'IC-5.2')
 
     def test_snzi_map_and_chart(self):
-        self.check_chart_and_map('caumax_raster', 'SNZI')
+        self.check_chart_and_map('caumax_raster', 'SNCZI')
 
     def test_map_cleanup_preserves_displayed_raster_and_late_task_outputs(self):
-        for kind, title in (('rational', 'IC-5.2'), ('caumax_raster', 'SNZI')):
+        for kind, title in (('rational', 'IC-5.2'), ('caumax_raster', 'SNCZI')):
             with self.subTest(kind=kind):
                 widget = self.open_dialog(kind, title)
                 dialog = self.fixture.dialogs[-1]

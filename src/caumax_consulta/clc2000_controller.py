@@ -116,6 +116,8 @@ class Clc2000Controller(QObject):
         self._source_path = None
         self._layers, self._paths = {}, {}
         self._show_on_map = False
+        self._map_link = dialog._vector_map_link.register(
+            self.widget.table, self._basin_layer, lambda feature: str(feature[_CODE]), self.show_clip)
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._calculate)
@@ -178,6 +180,7 @@ class Clc2000Controller(QObject):
             self._show_layers()
 
     def _show_summary(self, rows):
+        self._map_link.clear()
         values = [(row.code or None, row.name, row.area_km2, row.percent) for row in rows]
         self.widget.set_rows(values)
         self.widget.set_status('' if any(row.code for row in rows) else 'La divisoria queda fuera de la cobertura CLC2000.')
@@ -198,6 +201,9 @@ class Clc2000Controller(QObject):
 
     def _layer(self, kind):
         return self.project.mapLayer(self._layers.get(kind, ''))
+
+    def _basin_layer(self):
+        return self._layer('basin')
 
     def _make_map_layer(self, kind, features):
         layer = self._layer(kind)
@@ -367,6 +373,7 @@ class Clc2000Controller(QObject):
             self._notify(str(error))
 
     def _retire_layers(self):
+        self._map_link.clear()
         for kind, layer_id in self._layers.items():
             layer = self.project.mapLayer(layer_id)
             if layer is None:
@@ -386,6 +393,7 @@ class Clc2000Controller(QObject):
 
     def dispose(self):
         self._cancel()
+        self._map_link.clear()
 
     def _notify(self, text, level=Qgis.Warning):
         if hasattr(self.dialog.iface, 'messageBar'):

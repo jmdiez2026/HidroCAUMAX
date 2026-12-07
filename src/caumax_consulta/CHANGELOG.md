@@ -1,3 +1,12 @@
+# HidroCAUMAX 1.0.81 (07/12/2026)
+
+- En **Método racional**, al seleccionar un cierre en el mapa se calculan las variables intermedias, se aplica la media regional recomendada del coeficiente corrector de P₀ y se solicita el caudal a CAUMAX. El análisis IC-5.2 se puede abrir con el resultado obtenido.
+- En **SNCZI** e **IC-5.2**, las tablas de usos del suelo **CLC2000** e hidrogeología **IGME** están vinculadas en ambos sentidos con los recortes de QGIS. La interpretación hidrogeológica presenta los párrafos seguidos.
+- La casilla **Ver Malla** abre la fila de **Resolución MDT** en los dos diálogos de análisis de cuenca.
+- QGIS conserva su icono de aplicación cuando CAUMAX asigna su logotipo al iniciarse.
+- La ficha de HidroCAUMAX en el gestor de complementos de QGIS muestra la nueva descripción abreviada. El catálogo estable conserva la actualización del complemento.
+- Manual de usuario actualizado con índice interactivo.
+
 # HidroCAUMAX 1.0.80 (06/12/2026)
 
 - La edición oficial se activa en el perfil `default` de QGIS y recibe actualizaciones del repositorio estable.

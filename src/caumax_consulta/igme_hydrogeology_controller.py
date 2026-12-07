@@ -127,6 +127,9 @@ class IgmeHydrogeologyController(QObject):
         self.widget.clip_requested.connect(self.show_clip)
         self.widget.export_requested.connect(self.export)
         self.widget.buffer_changed.connect(self._toggle_buffer)
+        self._map_link = dialog._vector_map_link.register(
+            self.widget.table, self._basin_layer, lambda feature: str(feature[_FIELDS[0]]),
+            self.show_clip)
         dialog.basin_hydrology_widget.soil_analysis_changed.connect(self.set_analysis)
         self.widget.set_actions_enabled(clip=False)
 
@@ -136,6 +139,7 @@ class IgmeHydrogeologyController(QObject):
         if key == self._key:
             return
         self._cancel()
+        self._map_link.clear()
         self.project.removeMapLayers(list(self._layers.values()))
         self._layers.clear()
         self._paths.clear()
@@ -187,6 +191,9 @@ class IgmeHydrogeologyController(QObject):
             self._toggle_buffer(self.widget.buffer_check.isChecked())
         except (OSError, RuntimeError, ValueError) as error:
             self._notify(str(error))
+
+    def _basin_layer(self):
+        return self.project.mapLayer(self._layers.get('basin', ''))
 
     def _show_layer(self, kind, features):
         root = self.project.layerTreeRoot()
@@ -270,6 +277,7 @@ class IgmeHydrogeologyController(QObject):
 
     def dispose(self):
         self._cancel()
+        self._map_link.clear()
 
     def _notify(self, text, level=Qgis.Warning):
         if hasattr(self.dialog.iface, 'messageBar'):

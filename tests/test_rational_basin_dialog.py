@@ -733,7 +733,7 @@ class RationalBasinDialogTests(unittest.TestCase):
         self.assertEqual(tuple(dialog.resolution_checkboxes), ('500', '25', '5', '2'))
         self.assertFalse(any('Aplicar' in button.text()
                              for button in dialog.resolution_group.findChildren(QPushButton)))
-        resolution_controls = (*dialog.resolution_checkboxes.values(), dialog.cell_grid_check)
+        resolution_controls = (dialog.cell_grid_check, *dialog.resolution_checkboxes.values())
         buttons = dialog._resolution_action_buttons
         self.assertEqual(tuple(button.text() for button in buttons),
                          ('Nueva selección', 'Ajuste Punto de Cierre', 'Borrar Delineado'))
