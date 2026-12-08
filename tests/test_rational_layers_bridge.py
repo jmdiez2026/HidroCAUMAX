@@ -755,7 +755,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
         finally:
             exporter.stop()
 
-    def test_native_height_fits_content_preserves_width_and_restores_on_unload(self):
+    def test_native_size_stays_fixed_with_actions_and_restores_on_unload(self):
         self.app.processEvents()
         original = self.dialog.size()
         original_spacing = self.dialog.layout().spacing()
@@ -763,7 +763,8 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.app.processEvents()
         self.assertGreaterEqual(self.dialog.width(), original.width())
         self.assertLessEqual(binding.closure_button.geometry().right(), binding.closure_button.parentWidget().width())
-        self.assertLess(self.dialog.height(), original.height())
+        self.assertEqual(self.dialog.size(), original)
+        self.assertEqual(self.dialog.minimumSize(), self.dialog.maximumSize())
         self.bridge.stop()
         self.app.processEvents()
         self.assertEqual(self.dialog.size(), original)
@@ -957,13 +958,15 @@ class RationalLayersBridgeTests(unittest.TestCase):
         original = [self.dialog.layout().itemAt(i)
                     for i in range(self.dialog.layout().count())]
         original_width = self.dialog.width()
+        original_height = self.dialog.height()
         binding = self.attach()
         self.app.processEvents()
         self.app.processEvents()
-        # Nested native group boxes update their cached minimum on a later
-        # layout event. The fit must use that settled size, not leave a gap.
+        # Keep the observed native dimensions, expanding only for their own
+        # intrinsic minimum; the separately resizable D8 window cannot reflow it.
         self.assertGreaterEqual(self.dialog.width(), original_width)
-        self.assertEqual(self.dialog.height(), self.dialog.minimumSizeHint().height())
+        self.assertGreaterEqual(self.dialog.height(), original_height)
+        self.assertEqual(self.dialog.minimumSize(), self.dialog.maximumSize())
         native_geometry = QRect(self.dialog.geometry())
         for width, height in ((800, 600), (1200, 900)):
             with self.subTest(screen=(width, height)):

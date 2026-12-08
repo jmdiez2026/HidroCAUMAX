@@ -136,6 +136,7 @@ class _Binding:
     closure_button: object = None
     native_height: object = None
     native_width: object = None
+    native_layout_controller: object = None
     fitted_height: object = None
     fitted_width: object = None
     decimal_presentation: object = None
@@ -787,11 +788,13 @@ class RationalLayersBridge(QObject):
                 continue
 
     def _attach(self, dialog):
+        from .native_dialog_resize import keep_rational_dialog_native
+        native_layout_controller = keep_rational_dialog_native(dialog)
         native_height = dialog.height()
         native_width = dialog.width()
         container = QWidget(dialog)
         container.setObjectName(PANEL_NAME)
-        container.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        container.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
         layout = QVBoxLayout(container)
         layout.setContentsMargins(0, 0, 0, 0)
         frame = QFrame(container)
@@ -869,6 +872,7 @@ class RationalLayersBridge(QObject):
         self._group_save_button(binding)
         binding.native_height = native_height
         binding.native_width = native_width
+        binding.native_layout_controller = native_layout_controller
         key = id(dialog)
         self._bindings[key] = binding
         self._connect(binding, closure_button.clicked,
@@ -951,18 +955,11 @@ class RationalLayersBridge(QObject):
         if not self._running or self._bindings.get(id(binding.dialog)) is not binding:
             return
         try:
-            responsive = getattr(binding.dialog, '_hidrocaumax_rational_layout', None)
-            if responsive is not None:
-                responsive.fit_initial_size()
-                return
             self._compact_native_layout(binding)
             dialog = binding.dialog
-            dialog.layout().activate()
-            # Native expanding spacers have a large preferred height; their
-            # minimum excludes that empty space without changing any widget.
-            height = max(1, dialog.minimumSizeHint().height())
-            needed = binding.container.minimumSizeHint().width() + 16
-            dialog.resize(max(binding.native_width, needed), height)
+            # The rational form keeps CAUMAX's original dimensions and rows.
+            # Its own natural minimum includes the existing GEA action strip.
+            binding.native_layout_controller.fit()
             binding.fitted_height = dialog.height()
             binding.fitted_width = dialog.width()
         except RuntimeError:
@@ -2105,7 +2102,9 @@ class RationalLayersBridge(QObject):
             binding.dialog.layout().removeWidget(binding.container)
             binding.container.setParent(None)
             binding.container.deleteLater()
-            if restore_height and binding.native_height is not None:
+            if binding.native_layout_controller is not None:
+                binding.native_layout_controller.dispose()
+            elif restore_height and binding.native_height is not None:
                 binding.dialog.layout().activate()
                 binding.dialog.resize(binding.native_width if restore_width else binding.dialog.width(),
                                       binding.native_height)

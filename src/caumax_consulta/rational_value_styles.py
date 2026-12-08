@@ -103,10 +103,11 @@ class RationalValueStyles(QObject):
             if isinstance(widget, QLabel) and name in ('label_17', 'label_20', 'labelRainfall'):
                 text = widget.text()
                 if name == 'labelRainfall':
-                    self._label_formats[name] = widget.textFormat()
-                    link = install_precipitation_link(widget)
+                    link = install_precipitation_link(widget, getattr(self.dialog, 'txtRainfall', None))
                     self._precipitation_links.append(link)
-                    desired = link.html
+                    # The link owns its text, including the image height that
+                    # follows the native cell. Do not retain a stale HTML copy.
+                    continue
                 else:
                     desired = ('Coeficiente de uniformidad (Kt)' if name == 'label_17'
                                else text + ' (-valor medio-)')

@@ -4,37 +4,42 @@ from html import escape
 from pathlib import Path
 
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import QObject, Qt, QUrl
+from qgis.PyQt.QtCore import QEvent, QObject, Qt, QTimer, QUrl
 from qgis.PyQt.QtGui import QCursor, QDesktopServices
 
 
 HIDROMET_ESP_URL = 'https://hidromet-esp.streamlit.app'
-HIDROMET_LINK_TEXT = 'Estimación Serie Histórica con HidroMet ESP'
+HIDROMET_LINK_TEXT = 'Estimación Serie Histórica HidroMet ESP'
 LOGO_PATH = Path(__file__).parent / 'icons' / 'hidromet_esp.png'
 _ATTRIBUTE = '_hidrocaumax_precipitation_link'
 _TOOLTIP = ('Abrir HidroMet ESP en el navegador para estimar la serie histórica. '
-            'Activa el texto o el logotipo con el ratón, o usa Tab e Intro.')
+            'Activa «HidroMet ESP» o el logotipo con el ratón, o usa Tab e Intro.')
 
 
-def _label_html():
+def _label_html(icon_height=24):
     source = QUrl.fromLocalFile(str(LOGO_PATH.resolve())).toString(QUrl.FullyEncoded)
     target = escape(HIDROMET_ESP_URL, quote=True)
     return (
         'Precipitación (mm) '
-        '<span style="font-style: italic; color: #003366;">[rásteres CEDEX]</span> '
-        f'<a href="{target}" style="color: #003366;">{escape(HIDROMET_LINK_TEXT)}</a> '
+        '<span style="font-style: normal; font-weight: normal; color: #000000;">'
+        '[rásteres CEDEX] Estimación Serie Histórica</span> '
+        f'<a href="{target}" style="color: #003366;">HidroMet ESP</a> '
         f'<a href="{target}"><img src="{escape(source, quote=True)}" '
-        'width="24" height="24" style="vertical-align: middle;" '
+        f'width="{icon_height}" height="{icon_height}" style="vertical-align: middle;" '
         'alt="Logo de HidroMet ESP" /></a>'
     )
 
 
 class PrecipitationLink(QObject):
-    def __init__(self, label):
+    def __init__(self, label, field=None):
         super().__init__(label)
         self.label = label
-        self.html = _label_html()
+        self.field = field
+        self.html = _label_html(max(1, field.height()) if field is not None else 24)
         self._disposed = False
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.timeout.connect(self._match_cell_height)
         self._original = dict(
             text=label.text(), text_format=label.textFormat(),
             flags=label.textInteractionFlags(), external=label.openExternalLinks(),
@@ -58,6 +63,25 @@ class PrecipitationLink(QObject):
         label.linkActivated.connect(self._activate)
         label.linkHovered.connect(self._hover)
         label.setText(self.html)
+        if field is not None:
+            field.installEventFilter(self)
+            self._timer.start(0)
+
+    def _match_cell_height(self):
+        if (self._disposed or sip.isdeleted(self.label) or self.field is None
+                or sip.isdeleted(self.field)):
+            return
+        html = _label_html(max(1, self.field.height()))
+        if html != self.html:
+            previous, self.html = self.html, html
+            if self.label.text() == previous:
+                self.label.setText(html)
+
+    def eventFilter(self, watched, event):
+        if (not self._disposed and watched is self.field
+                and event.type() in (QEvent.Resize, QEvent.Show, QEvent.FontChange, QEvent.StyleChange)):
+            self._timer.start(0)
+        return False
 
     def _activate(self, target):
         if (not self._disposed and not sip.isdeleted(self.label)
@@ -81,6 +105,11 @@ class PrecipitationLink(QObject):
         if self._disposed:
             return
         self._disposed = True
+        if sip.isdeleted(self.label):
+            return
+        self._timer.stop()
+        if self.field is not None and not sip.isdeleted(self.field):
+            self.field.removeEventFilter(self)
         label = self.label
         if sip.isdeleted(label):
             return
@@ -110,10 +139,10 @@ class PrecipitationLink(QObject):
             delattr(label, _ATTRIBUTE)
 
 
-def install_precipitation_link(label):
+def install_precipitation_link(label, field=None):
     """Install once; return the HTML and a reversible label-owned controller."""
     controller = getattr(label, _ATTRIBUTE, None)
     if controller is None or controller._disposed:
-        controller = PrecipitationLink(label)
+        controller = PrecipitationLink(label, field)
         setattr(label, _ATTRIBUTE, controller)
     return controller

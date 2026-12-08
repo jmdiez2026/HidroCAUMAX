@@ -1,3 +1,13 @@
+# HidroCAUMAX 1.0.88 (08/12/2026)
+
+- **Método Racional** recupera el tamaño y la distribución original de CAUMAX. Se retiran las asas de redimensionamiento y la redistribución automática añadidas a ese formulario. Los análisis **IC-5.2** y **SNCZI** conservan su comportamiento actual.
+- La anotación `[rásteres CEDEX]` de **Precipitación (mm)** aparece en negro y con peso normal, sin cursiva.
+- El texto pasa a ser exactamente **Estimación Serie Histórica HidroMet ESP**. El enlace se aplica únicamente a **HidroMet ESP** y al icono original de la aplicación.
+- La altura del icono coincide con la celda de precipitación y se adapta a sus cambios de tamaño.
+- En **IC-5.2 y SNCZI**, el valor de **Factor de Torrencialidad (K) [I1/Id]** queda inmediatamente después de su etiqueta.
+- El recorte K conserva el renderizador, los colores, las clases y la transparencia del ráster original de CAUMAX, con NoData y Buffer correctos. La simbología se recupera tras editar, exportar y reabrir la aplicación, incluso sin la capa original; los recortes históricos se abren sin modificar sus archivos ni sus huellas guardadas.
+- Documentación y manual de **35 páginas** actualizados a la revisión **1.0.88**.
+
 # HidroCAUMAX 1.0.87 (08/12/2026)
 
 - **Método Racional** se puede redimensionar desde los cuatro bordes y las cuatro esquinas. Las filas se redistribuyen según el ancho, las variables usan dos columnas cuando caben y el formulario ofrece desplazamiento vertical al reducir su altura. Los botones de acción permanecen visibles.

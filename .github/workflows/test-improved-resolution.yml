@@ -111,7 +111,7 @@ jobs:
         run: |
           export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg-runtime"
           export PYTHONPATH="$GITHUB_WORKSPACE/src:$GITHUB_WORKSPACE/tests"
-          for pattern in 'test_flow_animation_data.py' 'test_flow_animation_dialog.py' 'test_flow_animation_relief.py' 'test_flow_animation_video.py' 'test_native_dialog_resize.py' 'test_dialog_edge_resize.py' 'test_rational_dialog_layout.py' 'test_rational_morphology_rows.py' 'test_rational_morphology_auto.py' 'test_rational_effective_inputs.py' 'test_rational_value_styles.py' 'test_rational_precipitation_widget.py' 'test_rational_precipitation_dialog.py' 'test_rational_precipitation_bridge.py' 'test_rational_precipitation_link.py' 'test_basin_torrentiality.py' 'test_torrentiality_widget.py' 'test_torrentiality_dialog.py'; do
+          for pattern in 'test_flow_animation_data.py' 'test_flow_animation_dialog.py' 'test_flow_animation_relief.py' 'test_flow_animation_video.py' 'test_native_dialog_resize.py' 'test_dialog_edge_resize.py' 'test_rational_dialog_layout.py' 'test_rational_original_layout.py' 'test_rational_morphology_rows.py' 'test_rational_morphology_auto.py' 'test_rational_effective_inputs.py' 'test_rational_value_styles.py' 'test_rational_precipitation_widget.py' 'test_rational_precipitation_dialog.py' 'test_rational_precipitation_bridge.py' 'test_rational_precipitation_link.py' 'test_basin_torrentiality.py' 'test_torrentiality_widget.py' 'test_torrentiality_dialog.py'; do
             timeout --signal=TERM --kill-after=5s 90s /usr/bin/python3 -m unittest discover -s tests -p "$pattern" -v
           done
       - name: Validar Aguacero Bloques, datos CAUMAX y exportaciones

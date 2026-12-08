@@ -237,10 +237,12 @@ class BasinTorrentialityController(QObject):
         analysis = self.dialog.analysis
         record = ratio_result(record)
         normalise_snapshot(dict(version=1, basin_fingerprint=basin_fingerprint(analysis), result=record), analysis)
-        digest = clipped_raster_sha256(path)
         layer = publish_clipped_raster(path, 'k', project=self.project,
             register_generated=register_generated,
             view_geometry=(analysis.geometry_wkb, analysis.crs_wkt), show_buffer=buffer_visible)
+        digest = clipped_raster_sha256(path)
+        if record.get('edited_clip_path'):
+            record['edited_clip_sha256'] = digest
         self._clip_path, self._clip_id, self._clip_digest = Path(path), layer.id(), digest
         self.widget.set_clip_buffer_available('k', bool(layer.customProperty(BUFFER_BAND_PROPERTY, 0)),
                                              visible=buffer_visible)
@@ -260,7 +262,7 @@ class BasinTorrentialityController(QObject):
             self.dialog._restored = False
 
     def export(self):
-        from .po_clip import export_clipped_raster
+        from .po_clip import clipped_raster_sha256, export_clipped_raster, raster_renderer_xml
 
         analysis, _, key = self._context()
         if (analysis is None or self.busy or not self._clip_path or key != self._key
@@ -275,10 +277,13 @@ class BasinTorrentialityController(QObject):
             if not Path(destination).suffix:
                 destination += '.tif'
             path = export_clipped_raster(self._clip_path, destination, label='K (I1/Id)',
-                                         expected_sha256=self._clip_digest)
+                expected_sha256=self._clip_digest,
+                renderer_xml=raster_renderer_xml(self.project.mapLayer(self._clip_id)))
             self._clip_path = Path(path)
+            self._clip_digest = clipped_raster_sha256(path)
             if self._record.get('edited_clip_path'):
                 self._record['edited_clip_path'] = str(self._clip_path.absolute())
+                self._record['edited_clip_sha256'] = self._clip_digest
             self.dialog._cache_variant_state()
             self._notify('Capa K exportada: ' + str(path))
         except (OSError, ValueError, RuntimeError) as error:
@@ -368,6 +373,9 @@ class BasinTorrentialityController(QObject):
             try:
                 self._adopt_clip(task.path, task.result, self.widget.buffer_visible('k'))
                 if editor is not None:
+                    if task.saved_grid is not None:
+                        from .crop_edit import _stamp
+                        task.saved_grid.crop_stamp = _stamp(task.path)
                     editor.use_saved_grid(task.saved_grid)
                     task.saved_grid = None
                 self._notify('K (I1/Id) actualizado con la edición del recorte.')

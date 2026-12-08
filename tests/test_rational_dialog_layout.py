@@ -219,7 +219,7 @@ class RationalDialogLayoutTests(unittest.TestCase):
         self.assertLess(scroll.verticalScrollBar().maximum(), compact_range)
         self.assertEqual(scroll.verticalScrollBar().maximum(), 0)
 
-    def test_smallest_allowed_window_has_no_inaccessible_horizontal_content(self):
+    def test_native_integration_keeps_original_form_fixed_at_each_font(self):
         from caumax_consulta.native_dialog_resize import make_native_dialog_resizable
         for points in (9, 12, 16):
             with self.subTest(font_size=points):
@@ -229,17 +229,19 @@ class RationalDialogLayoutTests(unittest.TestCase):
                 self.flush()
                 make_native_dialog_resizable(dialog)
                 self.flush()
-                controller = dialog._hidrocaumax_rational_layout
+                controller = dialog._hidrocaumax_native_rational_layout
                 try:
+                    original = dialog.size()
                     dialog.resize(1, 1)
                     self.flush()
-                    # The normal Show adaptation must retain the layout's
-                    # readable floor (e.g. after selecting a point on the map).
+                    # The native integration no longer activates the optional
+                    # responsive form or any internal scroll/resize handles.
                     make_native_dialog_resizable(dialog)
                     self.flush()
-                    scroll = controller.scroll
-                    self.assertEqual(scroll.horizontalScrollBar().maximum(), 0)
-                    self.assertLessEqual(scroll.widget().width(), scroll.viewport().width())
+                    self.assertEqual(dialog.size(), original)
+                    self.assertEqual(dialog.minimumSize(), dialog.maximumSize())
+                    self.assertFalse(dialog.findChildren(QScrollArea))
+                    self.assertIsNone(getattr(dialog, '_hidrocaumax_rational_layout', None))
                     for name in ('btnReport', 'btnCalculate', 'btnClose'):
                         button = getattr(dialog, name)
                         self.assertTrue(dialog.rect().contains(QRect(button.mapTo(dialog, QPoint()), button.size())))

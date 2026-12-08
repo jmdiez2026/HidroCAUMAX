@@ -43,6 +43,7 @@ class TerrainContourDialogTests(unittest.TestCase):
         self.fixture.dialog.analysis_tabs.setCurrentIndex(2)
         self.fixture.query = replace(self.fixture.query, source_kind='rational')
         self.dialogs['rational'] = self.fixture.make_dialog()
+        self.dialogs['rational'].analysis_tabs.setCurrentIndex(2)
 
     def owned_layers(self):
         return [layer for layer in self.project.mapLayers().values()

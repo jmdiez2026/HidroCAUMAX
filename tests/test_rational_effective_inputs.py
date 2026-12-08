@@ -218,8 +218,8 @@ class RationalEffectiveInputsTests(unittest.TestCase):
                     item += 1
                 block = block.next()
             self.assertEqual(len(suffixes), 1)
-            self.assertTrue(suffixes[0].fontItalic())
-            self.assertEqual(suffixes[0].foreground().color().name(), '#003366')
+            self.assertFalse(suffixes[0].fontItalic())
+            self.assertEqual(suffixes[0].foreground().color().name(), '#000000')
 
             # Legacy, pre-input snapshots at a nonstandard T cannot inherit
             # the previous period's precipitation already shown in the form.

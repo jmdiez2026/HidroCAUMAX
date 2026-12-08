@@ -8,15 +8,19 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 from osgeo import gdal
+from qgis.PyQt.QtCore import QSize
+from qgis.PyQt.QtGui import QColor
 from qgis.PyQt.QtWidgets import QFileDialog
-from qgis.core import QgsRasterLayer
+from qgis.core import (QgsMapRendererSequentialJob, QgsMapSettings,
+                       QgsPalettedRasterRenderer, QgsRasterLayer)
 
 import test_rational_basin_dialog as fixture
 from caumax_consulta.basin_hydrology import basin_fingerprint
 from caumax_consulta.basin_torrentiality import torrentiality_mean
 from caumax_consulta.basin_torrentiality_controller import TorrentialityTask
 from caumax_consulta.crop_edit import CropEditTask
-from caumax_consulta.po_clip import PoClipTask, clipped_raster_sha256
+from caumax_consulta.po_clip import (K_RENDERER_METADATA, PoClipTask, clip_po_to_basin,
+                                    clipped_raster_sha256)
 from caumax_consulta.session_store import load_session, save_session
 
 
@@ -36,19 +40,61 @@ class TorrentialityDialogTests(unittest.TestCase):
         self.addCleanup(output.stop)
         self.source = self.folder / 'i1id.tif'
         values = np.full((9, 9), 9., dtype=np.float64)
+        values[0, 0] = -9999.
         values[4, 4] = 3.
         fixture._write(self.source, values, self.case.fixture.transform, self.case.fixture.reference)
         data = gdal.Open(str(self.source), gdal.GA_Update)
         data.GetRasterBand(1).SetUnitType('1')
         data = None
         self.original = self.source.read_bytes()
-        self.source_layer = QgsRasterLayer(str(self.source), 'I1Id')
-        self.assertTrue(self.source_layer.isValid())
-        self.project.addMapLayer(self.source_layer, False)
         self.group = self.project.layerTreeRoot().addGroup('CAPAS_CAUMAX')
-        self.group.addLayer(self.source_layer)
+        self.add_styled_source()
         self.dialog = self.case.dialog
         self.dialog._auto_hydrology_timer.stop()
+
+    def add_styled_source(self):
+        self.source_layer = QgsRasterLayer(str(self.source), 'I1Id')
+        self.assertTrue(self.source_layer.isValid())
+        colors = ((3., '#126db8', 'Clase baja'), (9., '#37bf86', 'Clase nueve'),
+                  (15.123456789, '#9e43bb', 'Clase editada'))
+        classes = []
+        for value, color, label in colors:
+            color = QColor(color)
+            color.setAlpha(210)
+            classes.append(QgsPalettedRasterRenderer.Class(value, color, label))
+        self.source_layer.setRenderer(QgsPalettedRasterRenderer(self.source_layer.dataProvider(), 1, classes))
+        self.source_layer.renderer().setOpacity(.73)
+        self.style = self.style_signature(self.source_layer)
+        self.project.addMapLayer(self.source_layer, False)
+        self.group.addLayer(self.source_layer)
+
+    @staticmethod
+    def style_signature(layer):
+        renderer = layer.renderer()
+        return (renderer.type(), renderer.opacity(),
+                tuple((item.value, item.color.rgba(), item.label) for item in renderer.classes())
+                if isinstance(renderer, QgsPalettedRasterRenderer) else ())
+
+    def assert_original_style(self, layer):
+        self.assertEqual(self.style_signature(layer), self.style)
+
+    @staticmethod
+    def render(layer):
+        settings = QgsMapSettings()
+        settings.setDestinationCrs(layer.crs())
+        settings.setLayers([layer])
+        settings.setExtent(layer.extent())
+        settings.setOutputSize(QSize(layer.width(), layer.height()))
+        settings.setBackgroundColor(QColor(0, 0, 0, 0))
+        job = QgsMapRendererSequentialJob(settings)
+        job.start()
+        job.waitForFinished()
+        return job.renderedImage()
+
+    @staticmethod
+    def visible_pixels(image):
+        return sum(image.pixelColor(x, y).alpha() > 0
+                   for x in range(image.width()) for y in range(image.height()))
 
     def drain(self):
         for _ in range(3):
@@ -176,12 +222,20 @@ class TorrentialityDialogTests(unittest.TestCase):
                 initial_reference = deepcopy(self.dialog.query.rational_context)
                 crop = self.crop()
                 layer = self.project.mapLayer(self.controller._clip_id)
+                self.assert_original_style(layer)
+                data = gdal.Open(str(crop), gdal.GA_ReadOnly)
+                self.assertIn('Clase nueve', data.GetMetadataItem(K_RENDERER_METADATA))
+                data = None
+                buffered = self.render(layer)
+                self.assertEqual(buffered.pixelColor(0, 0).alpha(), 0)
+                self.assertGreater(self.visible_pixels(buffered), 0)
                 self.assertIs(self.project.layerTreeRoot().findLayer(layer.id()).parent(),
                               self.project.layerTreeRoot())
                 self.assertEqual(layer.customProperty('HidroCAUMAX/hydrology_clipped'), 'k')
                 self.assertTrue(self.widget.k_buffer_check.isEnabled())
                 self.widget.k_buffer_check.click()
                 self.assertEqual(layer.renderer().alphaBand(), 2)
+                self.assertLess(self.visible_pixels(self.render(layer)), self.visible_pixels(buffered))
                 self.widget.k_edit_button.click()
                 editor = self.controller._editor
                 self.assertIsNotNone(editor, str(self.bar.pushMessage.call_args))
@@ -198,6 +252,8 @@ class TorrentialityDialogTests(unittest.TestCase):
                 self.assertNotEqual(self.controller._record['mean'], initial_mean)
                 self.assertNotEqual(self.controller._clip_path, crop)
                 self.assertEqual(self.controller._record['edited_clip_path'], str(self.controller._clip_path))
+                self.assert_original_style(self.project.mapLayer(self.controller._clip_id))
+                self.assertEqual(self.controller._record['edited_clip_sha256'], self.controller._clip_digest)
                 self.assertEqual(self.source.read_bytes(), self.original)
                 export = self.folder / f'K-export-{kind}.tif'
                 with patch.object(QFileDialog, 'getSaveFileName', return_value=(str(export), '')):
@@ -225,6 +281,71 @@ class TorrentialityDialogTests(unittest.TestCase):
                 self.assertTrue(self.widget.k_export_button.isEnabled())
                 self.assertTrue(self.widget.k_edit_button.isEnabled())
                 self.assertFalse(self.widget.k_buffer_check.isChecked())
+                self.assert_original_style(self.project.mapLayer(self.controller._clip_id))
+
+    def test_factor_value_stays_immediately_after_its_label_in_both_dialogs(self):
+        for kind in ('rational', 'snczi'):
+            with self.subTest(kind=kind):
+                self.open_kind(kind)
+                self.complete_mean()
+                self.dialog.resize(1100, 950)
+                self.dialog.analysis_tabs.setCurrentIndex(1)
+                self.dialog.show()
+                self.drain()
+                label, value = self.widget.k_factor_label, self.widget.k_value_label
+                self.assertLessEqual(value.geometry().left() - label.geometry().right(), 8)
+                self.assertLess(label.width(), self.widget.k_group.width() * .8)
+                self.assertTrue(value.font().bold())
+
+    def test_legacy_crop_keeps_hash_then_export_restores_style_without_original_in_both_dialogs(self):
+        for kind in ('rational', 'snczi'):
+            with self.subTest(kind=kind):
+                self.open_kind(kind)
+                self.complete_mean()
+                analysis = self.dialog.analysis
+                legacy = self.folder / f'K-legacy-{kind}.tif'
+                clip_po_to_basin(self.source, analysis.geometry_wkb, analysis.crs_wkt, legacy,
+                                 kind='k', buffer_metres=500)
+                digest = clipped_raster_sha256(legacy)
+                self.controller._adopt_clip(legacy, self.controller._record, False,
+                                           register_generated=False, commit=False)
+                self.assertEqual(clipped_raster_sha256(legacy), digest)
+                self.assert_original_style(self.project.mapLayer(self.controller._clip_id))
+                self.controller.refresh()
+                self.drain()
+                exported = self.folder / f'K-legacy-export-{kind}.tif'
+                with patch.object(QFileDialog, 'getSaveFileName', return_value=(str(exported), '')):
+                    self.widget.k_export_button.click()
+                data = gdal.Open(str(exported), gdal.GA_ReadOnly)
+                self.assertIn('Clase nueve', data.GetMetadataItem(K_RENDERER_METADATA))
+                data = None
+                self.assertEqual(clipped_raster_sha256(exported), self.controller._clip_digest)
+                session = self.folder / f'K-offline-style-{kind}.json'
+                save_session(session, self.dialog.analysis, self.dialog.query, self.dialog.get_smoothing_state())
+                saved = load_session(session)
+                expected = self.controller.snapshot()
+                self.dialog.dispose(preserve_generated_files=True)
+                self.project.removeMapLayer(self.source_layer.id())
+                backup = self.source.with_suffix('.offline')
+                self.source.rename(backup)
+                try:
+                    reopened = self.case.make_dialog(saved=saved, query=saved.query)
+                    reopened._auto_hydrology_timer.stop()
+                    self.dialog = reopened
+                    self.widget = reopened.basin_hydrology_widget
+                    self.controller = reopened._torrentiality_controller
+                    self.drain()
+                    self.assertEqual(self.controller.snapshot(), expected)
+                    layer = self.project.mapLayer(self.controller._clip_id)
+                    self.assertIsNotNone(layer)
+                    self.assert_original_style(layer)
+                    self.assertEqual(layer.renderer().alphaBand(), 2)
+                    self.assertGreater(self.visible_pixels(self.render(layer)), 0)
+                    self.assertEqual(clipped_raster_sha256(legacy), digest)
+                    self.dialog.dispose(preserve_generated_files=True)
+                finally:
+                    backup.rename(self.source)
+                    self.add_styled_source()
 
     def test_stale_crop_is_discarded_after_another_mdt_becomes_active(self):
         self.open_kind('rational')

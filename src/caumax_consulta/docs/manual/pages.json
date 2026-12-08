@@ -1,5 +1,5 @@
 {
-  "revision": "1.0.87",
+  "revision": "1.0.88",
   "titles": [
     "Portada",
     "Índice",
@@ -357,10 +357,10 @@
     [
       {
         "rect": [
-          0.4268464968965943,
-          0.8397773607059894,
-          0.7996353427844473,
-          0.8554563783636986
+          0.17108429256859048,
+          0.8599700279595016,
+          0.2881559459427591,
+          0.8756490456172108
         ],
         "url": "https://hidromet-esp.streamlit.app"
       }
@@ -479,9 +479,9 @@
     [],
     []
   ],
-  "pdf_sha256": "064708ea806b9734e705ce2a2781c9161acb91800c339424536925248f86164f",
+  "pdf_sha256": "76fdf1b4f688530206b08b07628f2f7e574bc9159795cb69a026e19cade1ba4c",
   "sources_sha256": {
-    "scripts/build_manual.py": "b99bd90dd7511a8a989eceb16b77b214f03d2453ef6ca6377ff067d24011bc02",
+    "scripts/build_manual.py": "0154b55fc1a890ee18919e8f4cacd1902d5b2db9a2bdd56789fd677532eef691",
     "src/caumax_consulta/po_style.py": "cc5e95c0c5b332b232750393708f2251c4e91561a9c9d49bddffcac35eb33e98"
   }
 }

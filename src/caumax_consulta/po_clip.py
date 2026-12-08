@@ -22,6 +22,7 @@ BUFFER_METADATA = 'HIDROCAUMAX_BUFFER_M'
 CLIP_PATH_PROPERTY = 'HidroCAUMAX/hydrology_clip_path'
 BUFFER_BAND_PROPERTY = 'HidroCAUMAX/hydrology_buffer_band'
 CLIP_VIEW_FILES_PROPERTY = 'HidroCAUMAX/hydrology_clip_view_files'
+K_RENDERER_METADATA = 'HIDROCAUMAX_K_RENDERER_XML'
 
 
 def po_filename_for_grid(filename, raster_path):
@@ -208,7 +209,7 @@ def clipped_raster_sha256(path):
     return digest.hexdigest()
 
 
-def export_clipped_raster(source_path, destination, *, label, expected_sha256=None):
+def export_clipped_raster(source_path, destination, *, label, expected_sha256=None, renderer_xml=None):
     """Copy the generated raster to the user export folder, never overwrite."""
     source = Path(source_path)
     destination = Path(destination)
@@ -227,6 +228,8 @@ def export_clipped_raster(source_path, destination, *, label, expected_sha256=No
         if expected_sha256 is not None:
             if clipped_raster_sha256(staging) != expected_sha256:
                 raise ValueError('El TIFF editado ha cambiado y no coincide con los estadísticos guardados.')
+        if renderer_xml:
+            _store_k_renderer(staging, renderer_xml)
         if os.name == 'nt':
             # Windows rename is atomic and refuses an existing destination.
             os.rename(staging, destination)
@@ -393,6 +396,75 @@ def set_buffer_visible(layer, visible):
         layer.triggerRepaint()
 
 
+def raster_renderer_xml(layer):
+    """Keep the renderer, classes and transparency without a source/provider path."""
+    from qgis.PyQt.QtXml import QDomDocument
+
+    if layer is None or layer.renderer() is None:
+        return ''
+    document = QDomDocument('qgis')
+    root = document.createElement('qgis')
+    document.appendChild(root)
+    pipe = document.createElement('pipe')
+    root.appendChild(pipe)
+    layer.renderer().writeXml(document, pipe)
+    # The second band belongs only to our display VRT. The saved GeoTIFF is
+    # single-band; publication reapplies its current buffer mask separately.
+    pipe.firstChildElement('rasterrenderer').setAttribute('alphaBand', -1)
+    return document.toString()
+
+
+def _k_renderer_xml(project, source, saved):
+    from qgis.core import QgsRasterLayer
+
+    if saved:
+        return saved
+    if not source:
+        return ''
+    canonical = lambda name: os.path.normcase(os.path.realpath(str(name).split('|', 1)[0]))
+    wanted = canonical(source)
+    for candidate in project.mapLayers().values():
+        if (isinstance(candidate, QgsRasterLayer) and candidate.isValid()
+                and not candidate.customProperty('HidroCAUMAX/hydrology_clipped')
+                and canonical(candidate.source()) == wanted):
+            return raster_renderer_xml(candidate)
+    # Loading the actual source also recovers a palette or a QML supplied by
+    # CAUMAX when its layer is not currently present in the project.
+    if Path(source).is_file():
+        original = QgsRasterLayer(str(source), 'I1/Id original', 'gdal')
+        if original.isValid():
+            return raster_renderer_xml(original)
+    return ''
+
+
+def _apply_k_renderer(layer, xml):
+    from qgis.PyQt.QtXml import QDomDocument
+    from qgis.core import QgsMapLayer
+
+    document = QDomDocument()
+    valid, *_ = document.setContent(xml)
+    if (not valid or document.documentElement().tagName() != 'qgis'
+            or document.elementsByTagName('rasterrenderer').count() != 1):
+        raise ValueError('La simbología guardada del recorte K no es válida.')
+    success, message = layer.importNamedStyle(document, QgsMapLayer.Symbology | QgsMapLayer.Rendering)
+    if not success:
+        raise ValueError('No se pudo recuperar la simbología original de K: ' + str(message))
+
+
+def _store_k_renderer(path, xml):
+    """Write presentation only into a new private/exported K file."""
+    dataset = gdal.Open(str(path), gdal.GA_Update)
+    try:
+        if dataset is None or dataset.GetMetadataItem('HIDROCAUMAX_PRODUCT') != 'K_BASIN_CLIP':
+            raise ValueError('La simbología K solo puede guardarse en su recorte generado.')
+        if dataset.GetMetadataItem(K_RENDERER_METADATA) != xml:
+            if dataset.SetMetadataItem(K_RENDERER_METADATA, xml) not in (0, None):
+                raise ValueError('No se pudo conservar la simbología del recorte K.')
+            dataset.FlushCache()
+    finally:
+        dataset = None
+
+
 def publish_clipped_raster(path, kind='po', period=None, project=None, *,
                            register_generated=True, replace_previous=True,
                            view_geometry=None, show_buffer=True):
@@ -417,8 +489,11 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
     edited = dataset.GetMetadataItem('HIDROCAUMAX_EDITED') == '1'
     fingerprint = dataset.GetMetadataItem('HIDROCAUMAX_BASIN_FINGERPRINT')
     buffered = crop_buffer_metres(dataset) > 0
+    source = dataset.GetMetadataItem('HIDROCAUMAX_SOURCE')
+    saved_renderer = dataset.GetMetadataItem(K_RENDERER_METADATA) if kind == 'k' else None
     dataset = None
     project = project or QgsProject.instance()
+    renderer_xml = _k_renderer_xml(project, source, saved_renderer) if kind == 'k' else ''
     root = project.layerTreeRoot()
     # Explicit root insertion avoids QGIS' current legend insertion point
     # (often inside the native CAUMAX_CAPAS group).
@@ -445,11 +520,17 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
                     existing_node = moved
                 existing_node.setItemVisibilityChecked(True)
                 existing_node.setExpanded(False)  # Keep P₀ / Pd-T legend folded.
+                if renderer_xml:
+                    _apply_k_renderer(existing, renderer_xml)
                 set_buffer_visible(existing, show_buffer)
                 existing.triggerRepaint()
                 if replace_previous:
                     retain_latest_clip(project, kind, existing.id())
                 return existing
+    if renderer_xml and not saved_renderer and register_generated:
+        # Restoring a historical TIFF is read-only: its validated hash must
+        # remain usable by every older saved consultation referring to it.
+        _store_k_renderer(path, renderer_xml)
     view_files = ()
     if buffered and view_geometry is not None:
         from .crop_buffer_view import build_buffer_view
@@ -470,6 +551,8 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
     if kind == 'po':
         from .po_style import apply_po_style
         apply_po_style(layer)
+    elif renderer_xml:
+        _apply_k_renderer(layer, renderer_xml)
     layer.setCustomProperty('HidroCAUMAX/hydrology_clipped', kind)
     if fingerprint:
         layer.setCustomProperty('HidroCAUMAX/hydrology_basin_fingerprint', fingerprint)

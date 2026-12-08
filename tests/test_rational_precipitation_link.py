@@ -11,7 +11,7 @@ from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QPoint, Qt, QUrl
 from qgis.PyQt.QtGui import QFont, QImage, QTextDocument
 from qgis.PyQt.QtTest import QTest
-from qgis.PyQt.QtWidgets import QLabel
+from qgis.PyQt.QtWidgets import QLabel, QLineEdit
 from qgis.core import QgsApplication
 
 from caumax_consulta import rational_precipitation_link as link
@@ -68,18 +68,38 @@ class RationalPrecipitationLinkTests(unittest.TestCase):
         self.assertTrue(self.label.textInteractionFlags() & Qt.LinksAccessibleByKeyboard)
         document, fragments = self.fragments(controller.html)
         self.assertIn('Precipitación (mm) [rásteres CEDEX]', document.toPlainText())
-        self.assertEqual(document.toPlainText().count('Estimación Serie Histórica con HidroMet ESP'), 1)
+        self.assertEqual(document.toPlainText().count('Estimación Serie Histórica HidroMet ESP'), 1)
         annotation = [fmt for text, fmt in fragments if 'rásteres CEDEX' in text]
         self.assertEqual(len(annotation), 1)
-        self.assertTrue(annotation[0].fontItalic())
-        self.assertEqual(annotation[0].foreground().color().name(), '#003366')
+        self.assertFalse(annotation[0].fontItalic())
+        self.assertEqual(annotation[0].fontWeight(), QFont.Normal)
+        self.assertEqual(annotation[0].foreground().color().name(), '#000000')
+        self.assertFalse(annotation[0].isAnchor())
         links = [(text, fmt) for text, fmt in fragments if fmt.isAnchor()]
-        self.assertTrue(any('Estimación Serie Histórica con HidroMet ESP' in text for text, _ in links))
+        self.assertEqual([text for text, fmt in links if not fmt.isImageFormat()], ['HidroMet ESP'])
         self.assertTrue(all(fmt.anchorHref() == 'https://hidromet-esp.streamlit.app' for _, fmt in links))
         images = [fmt.toImageFormat() for _, fmt in links if fmt.isImageFormat()]
         self.assertEqual(len(images), 1)
         self.assertEqual((images[0].width(), images[0].height()), (24, 24))
         self.assertEqual(QUrl(images[0].name()).toLocalFile(), str(link.LOGO_PATH.resolve()))
+
+    def test_icon_tracks_full_cell_height_and_detaches_on_dispose(self):
+        field = QLineEdit('80.76')
+        self.addCleanup(field.close)
+        field.resize(100, 21)
+        field.show()
+        controller = link.install_precipitation_link(self.label, field)
+        for height in (21, 28, 19):
+            field.resize(100, height)
+            self.app.processEvents()
+            _, fragments = self.fragments(self.label.text())
+            image = next(fmt.toImageFormat() for _, fmt in fragments if fmt.isImageFormat())
+            self.assertEqual((image.width(), image.height()), (field.height(), field.height()))
+            self.assertEqual(field.text(), '80.76')
+        controller.dispose()
+        field.resize(100, 31)
+        self.app.processEvents()
+        self.assertEqual(self.label.text(), 'Precipitación (mm)')
 
     def test_real_mouse_and_keyboard_activation_open_only_the_exact_qurl(self):
         link.install_precipitation_link(self.label)

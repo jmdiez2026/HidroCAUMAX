@@ -75,7 +75,7 @@ class RationalPrecipitationBridgeTests(unittest.TestCase):
         checkbox.blockSignals(old)
         self.binding.value_presentation._period_changed()
 
-    def test_equal_original_is_blue_with_pale_cell_and_italic_cedex_annotation(self):
+    def test_equal_original_is_blue_with_pale_cell_and_plain_black_cedex_annotation(self):
         field = self.native.txtRainfall
         editor = field.findChild(QLineEdit, 'hidrocaumax_decimal_txtRainfall')
         for widget in (field, editor):
@@ -86,8 +86,9 @@ class RationalPrecipitationBridgeTests(unittest.TestCase):
         text = QTextDocument()
         text.setHtml(label.text())
         self.assertIn('Precipitación (mm) [rásteres CEDEX]', text.toPlainText())
-        self.assertIn('font-style: italic', label.text())
-        self.assertIn('#003366', label.text())
+        annotation = text.find('[rásteres CEDEX]').charFormat()
+        self.assertFalse(annotation.fontItalic())
+        self.assertEqual(annotation.foreground().color().name(), '#000000')
         self.assertFalse(label.font().bold())
         self.assertFalse(field.hasBeenEdited)
         self.assertIs(self.native.basinCalc.rain, self.original)

@@ -21,7 +21,7 @@ import pypdfium2
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'src' / 'caumax_consulta' / 'docs' / 'manual'
 RAMP_SOURCE = ROOT / 'src' / 'caumax_consulta' / 'po_style.py'
-REVISION = '1.0.87'
+REVISION = '1.0.88'
 REVIEW_DATE = '08/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -61,7 +61,7 @@ CHAPTERS = [
    ('Sistema de coordenadas del trabajo', 'Al ejecutar un comando de <b>CAUMAX</b> o <b>HidroCAUMAX</b>, el proyecto y el lienzo principal se ajustan a <b>EPSG:25830 (ETRS89 / UTM zona 30N)</b> si usan otro sistema. QGIS conserva la zona visible y dibuja cada capa a partir de su CRS original.'),
    ('Analizar una consulta de caudales máximos', 'Carga la cartografía de CAUMAX. Abre <b>Consulta de capas de caudales máximos</b>, elige un período y sitúa el punto mediante sus coordenadas o sobre el mapa. Pulsa <b>Consultar</b> y abre <b>SNZI-Análisis Cuenca</b>. Allí puedes revisar el cierre, delinear y obtener los productos de cuenca.'),
    ('Analizar una aplicación IC-5.2', 'Abre <b>Método Racional</b>, elige el periodo y pulsa <b>Seleccionar en mapa</b>. Al elegir un cierre válido se calculan las variables intermedias, se aplica el coeficiente corrector de P₀ recomendado para la región y se calcula el caudal. Después abre <b>IC-5.2 Análisis Cuenca</b>.'),
-   ('Trabajar con las ventanas y el mapa', 'Arrastra los bordes o las esquinas de las ventanas. En <b>Método Racional</b>, las filas se adaptan al ancho y las variables se distribuyen en dos columnas cuando hay espacio. Si falta altura, desplaza los campos verticalmente; los botones de acción permanecen visibles. En el análisis, las dos gráficas de precipitación siguen una al lado de la otra.'),
+   ('Trabajar con las ventanas y el mapa', 'El diálogo <b>Método Racional</b> utiliza el tamaño y la distribución original de CAUMAX. Los diálogos de análisis <b>IC-5.2</b> y <b>SNCZI</b> mantienen su ajuste desde los bordes y las esquinas; sus controles y gráficas se adaptan al espacio. En el análisis, las dos gráficas de precipitación siguen una al lado de la otra.'),
    ('Entregar o retomar un trabajo', 'Guarda el proyecto de análisis para conservar el estado y los resultados. Exporta las capas, los libros de Excel, el vídeo D8 o el informe que necesites. Usa <b>Abrir proyecto</b> de la barra para recuperar una sesión de CAUMAX desde su archivo.'),
  ]),
  ('Instalación y barra de herramientas', [
@@ -115,7 +115,7 @@ CHAPTERS = [
    ('Aplicar área y tiempo de concentración', 'En <b>IC-5.2</b>, un MDT más fino que 500 m transfiere automáticamente el área y <b>Tc(L)</b> de la cuenca activa al Método Racional y recalcula Q. Sus etiquetas y cifras aparecen rojas; el valor de A se resalta además en negrita. Las dos primeras filas no piden confirmación; <b>Tc(L10-85)</b> conserva la pregunta antes de sustituir el tiempo de concentración.'),
    ('Aplicar P₀ medio', 'El <b>P₀ medio en la cuenca</b> se copia automáticamente a <b>P0 (mm)</b> y actualiza el caudal, también al cambiar de MDT o editar el recorte. La etiqueta y el valor de <b>P0</b> y de <b>P0 corregido</b> aparecen rojos, sin negrita, cuando cambian respecto al original.'),
    ('Barra GEA', None),
-   ('Presentación', 'Las celdas finales <b>A, I, C y Kt</b> están en negrita; la uniformidad se denomina <b>Coeficiente de uniformidad (Kt)</b>. El valor de <b>Coeficiente corrector de P0 (-valor medio-)</b> es azul oscuro. Precipitación añade <i>[rásteres CEDEX]</i> y <link href="https://hidromet-esp.streamlit.app" color="#003366">Estimación Serie Histórica con HidroMet ESP</link>, con el logo enlazado. La barra GEA se adapta al ancho.'),
+   ('Presentación', 'Las celdas finales <b>A, I, C y Kt</b> están en negrita; la uniformidad se denomina <b>Coeficiente de uniformidad (Kt)</b>. El valor de <b>Coeficiente corrector de P0 (-valor medio-)</b> es azul oscuro. Precipitación añade <font color="#000000">[rásteres CEDEX]</font> en negro, sin cursiva ni negrita, y el texto Estimación Serie Histórica <link href="https://hidromet-esp.streamlit.app" color="#003366">HidroMet ESP</link>. El enlace se limita a <b>HidroMet ESP</b> y al icono, de igual altura que la celda de precipitación.'),
  ], [
    ('Botones de izquierda a derecha','IC-5.2 Análisis Cuenca | Guardar Cierre | Guardar Divisoria'),
  ]),
@@ -276,8 +276,8 @@ CHAPTERS = [
    ('Aplicar al Método Racional', 'La media del período utilizado en el cálculo se aplica automáticamente a <b>Precipitación (mm)</b> y recalcula Q. La celda tiene fondo azul muy claro y valor azul oscuro, que pasa a rojo al cambiar respecto al original. Consultar otro T en el gráfico no cambia el T del cálculo. Los períodos no estándar y la crecida ordinaria usan los seis cuantiles actualizados.'),
    ('Consultar T(Pd) y extrapolar', 'Introduce milímetros para buscar T. Lee las soluciones múltiples o intervalos que devuelva la curva. <b>Permitir extrapolación</b> habilita estimaciones fuera de los cuantiles disponibles; la consulta lo indica. Pd es la media en la cuenca de cuantiles puntuales de lluvia máxima diaria.'),
    ('Gráficos en paralelo', '<b>Pd vs. T</b> y <b>T vs. Pd</b> se ajustan al ancho del cuadro. El selector CEDEX y el botón de recorte permiten obtener el ráster del período elegido.'),
-   ('Torrencialidad de la lluvia', 'Bajo las gráficas, IC-5.2 y SNCZI muestran <b>Factor de Torrencialidad (K) [I1/Id]</b> en rojo y negrita: media adimensional de <b>I1Id</b> de CAPAS_CAUMAX (también CAUMAX_CAPAS), ponderada por área válida dentro de la divisoria. Se recalcula con el MDT y excluye NoData y valores no positivos.'),
-   ('Recortar, exportar y editar K', '<b>Recortar capa K</b> genera el GeoTIFF. <b>Exportar capa K</b> guarda la copia vigente. <b>Buffer</b> muestra la franja exterior, que no participa en la media. <b>Editar ráster</b> modifica una copia y actualiza la media. En IC-5.2, el resultado se aplica al campo <b>Factor de torrencialidad (I1/Id)</b> del Método Racional y recalcula el caudal; su etiqueta y valor aparecen rojos, sin negrita.'),
+   ('Torrencialidad de la lluvia', 'Bajo las gráficas, IC-5.2 y SNCZI muestran el valor de <b>Factor de Torrencialidad (K) [I1/Id]</b> inmediatamente tras su etiqueta, en rojo y negrita. Es la media adimensional de <b>I1Id</b> de CAUMAX, ponderada por área válida dentro de la divisoria. Se actualiza con el MDT y excluye NoData y valores no positivos.'),
+   ('Recortar, exportar y editar K', '<b>Recortar capa K</b> crea el GeoTIFF con los colores, clases y transparencias de la fuente original. Su simbología se conserva al editar, exportar y reabrir la aplicación. <b>Buffer</b> muestra la franja exterior, excluida de la media. <b>Editar ráster</b> modifica una copia y actualiza la media. <b>Exportar capa K</b> guarda la copia vigente. En IC-5.2, la media se aplica a <b>Factor de torrencialidad (I1/Id)</b> del Método Racional, se muestra en rojo y actualiza Q.'),
  ]),
  ('Exportar GeoTIFF, Excel e informe PDF', [
    ('Guardar el recorte', 'Pulsa <b>Exportar capa Po</b> o <b>Exportar capa Pd-T</b> para guardar el GeoTIFF correspondiente en una ubicación elegida. El archivo exportado conserva la franja del recorte aunque <b>Buffer</b> esté desmarcada en QGIS. Si has guardado ediciones, la exportación toma la copia vigente.'),
