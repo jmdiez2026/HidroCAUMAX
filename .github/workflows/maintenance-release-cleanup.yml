@@ -23,6 +23,7 @@ jobs:
           python3 - <<'PY_CLEANUP'
           import json
           import os
+          import time
           import urllib.request
 
           REPOSITORY = "jmdiez2026/HidroCAUMAX"
@@ -93,6 +94,7 @@ jobs:
               api("/releases/" + rid, method="DELETE")
               removed.append(item["tag_name"])
               print("DELETED", rid, item["tag_name"], flush=True)
+              time.sleep(1.1)
 
           after = releases()
           assert identity(after) == KEEP and len(after) == 5, "Final release list does not match the protected five"
