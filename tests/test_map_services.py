@@ -65,7 +65,8 @@ class ReferenceLayerTests(unittest.TestCase):
 
     def test_bundled_po_is_last_local_offline_layer_and_kept_on_repeat(self):
         self.assertTrue(maps.PO_SERVICE.path.is_file())
-        self.assertEqual(maps.REFERENCE_SERVICES[-1], maps.PO_SERVICE)
+        self.assertEqual([service for service in maps.REFERENCE_SERVICES
+                          if isinstance(service, maps.LocalRasterServiceSpec)][-1], maps.PO_SERVICE)
         service = self.private_po_service(maps.PO_SERVICE)
         self.load()
         report = maps.load_reference_layers(self.project, services=(service,))

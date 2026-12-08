@@ -62,7 +62,7 @@ def _metadata(result, *, compact=False):
     number = lambda value: (f'{float(_number(value)):.2f}' if compact else _number(value)).replace('.', ',')
     period = 'sin asignar' if inputs.return_period is None else number(inputs.return_period) + ' años'
     return (
-        'HidroCAUMAX · IC-5.2 · Aguacero Bloques',
+        'HidroCAUMAX · Aguacero Bloques · IDF genérica 5.2-IC',
         f'T = {period} · A = {number(inputs.area_km2)} km² · Tc = {number(inputs.concentration_time_h)} h',
         f'Pd = {number(inputs.precipitation_mm)} mm · I1/Id = {number(inputs.torrentiality)} · '
         f'Pd corregida = {number(result.adjusted_daily_precipitation_mm)} mm',
@@ -194,7 +194,7 @@ def _storm_series(index, title, rows, column, *, line=None, color=None, labels=F
 def _storm_chart(result, rows, config):
     precipitation = config.get('ordinate') == 'precipitation'
     column = 3 if precipitation else 4
-    title = 'Precipitación por bloque (mm)' if precipitation else 'Intensidad incremental (mm/h)'
+    title = 'Pluviograma (mm)' if precipitation else 'Hietograma (mm/h)'
     color, _, _ = _style(config, 'block_style', '4B9DC1')
     bars = _storm_series(0, title, rows, column, color=color, labels=config.get('labels', False))
     plot = ('<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/>'
@@ -415,7 +415,7 @@ class StormBlocksExportController(QObject):
             if not Path(directory).is_dir():
                 directory = default
             path, selected = QFileDialog.getSaveFileName(
-                self.widget, 'Exportar IDF y Pluviograma', str(Path(directory) / 'IDF_y_Pluviograma.xlsx'),
+                self.widget, 'Exportar Aguacero e IDF', str(Path(directory) / 'Aguacero_e_IDF.xlsx'),
                 ';;'.join(label for label, _ in _FILTERS))
             if not path or self._disposed or sip.isdeleted(self.widget):
                 return
@@ -437,6 +437,6 @@ class StormBlocksExportController(QObject):
             settings.setValue(_DIRECTORY_KEY, str(destination.absolute().parent))
         except (OSError, ValueError, RuntimeError) as error:
             if not self._disposed and not sip.isdeleted(self.widget):
-                QMessageBox.warning(self.widget, 'Exportar IDF y Pluviograma', str(error))
+                QMessageBox.warning(self.widget, 'Exportar Aguacero e IDF', str(error))
         finally:
             self._busy = False

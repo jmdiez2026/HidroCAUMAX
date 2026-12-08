@@ -205,7 +205,7 @@ def basin_raster_mean(analysis, path, *, statistics=False, profile=False, cancel
     polylines, measured in the basin metre CRS. Unsupported inputs/failures
     return unavailable with no mean. Cancellation always raises InterruptedError.
     """
-    if physical_unit not in ('mm', 'ratio'):
+    if physical_unit not in ('mm', 'ratio', 'erosivity'):
         raise ValueError('Unidad de media ráster no reconocida.')
     statistics = statistics or profile
     # Only the explicit crop editor supplies physical-mm overrides. The
@@ -277,11 +277,16 @@ def basin_raster_mean(analysis, path, *, statistics=False, profile=False, cancel
             raise ValueError(f"La ventana supera el límite de {MAX_CANDIDATE_CELLS:,} píxeles candidatos; no se calcula una media incompleta.")
         band = dataset.GetRasterBand(1)
         unit = (band.GetUnitType() or "").strip().lower()
-        allowed_units = (("mm", "millimeter", "millimeters", "millimetre", "millimetres")
-                         if physical_unit == 'mm' else
-                         ('1', 'ratio', 'dimensionless', 'adimensional', 'i1/id', 'i1id'))
+        if physical_unit == 'erosivity':
+            from .basin_erosivity import R_BAND_UNITS
+            allowed_units = R_BAND_UNITS
+        else:
+            allowed_units = (("mm", "millimeter", "millimeters", "millimetre", "millimetres")
+                             if physical_unit == 'mm' else
+                             ('1', 'ratio', 'dimensionless', 'adimensional', 'i1/id', 'i1id'))
         if unit and unit not in allowed_units:
-            expected = 'milímetros' if physical_unit == 'mm' else 'I1/Id adimensional'
+            expected = ('milímetros' if physical_unit == 'mm' else
+                        'unidades originales INES de R' if physical_unit == 'erosivity' else 'I1/Id adimensional')
             raise ValueError('La banda no está declarada en ' + expected + ': ' + unit)
         scale, offset = band.GetScale(), band.GetOffset()
         scale, offset = (1.0 if scale is None else float(scale)), (0.0 if offset is None else float(offset))
@@ -324,7 +329,7 @@ def basin_raster_mean(analysis, path, *, statistics=False, profile=False, cancel
                     raw = float(values[local_row, local_col])
                     value = raw * scale + offset
                     good = (math.isfinite(raw) and math.isfinite(value)
-                            and (value >= 0 if physical_unit == 'mm' else value > 0) and
+                            and (value > 0 if physical_unit == 'ratio' else value >= 0) and
                             (nodata is None or raw != nodata) and
                             (mask is None or mask[local_row, local_col] != 0))
                     if good:

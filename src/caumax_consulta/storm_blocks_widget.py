@@ -1,32 +1,43 @@
 """Interactive IC-5.2 design-storm plots using the current CAUMAX inputs.
 
 All hydrological arithmetic belongs to :mod:`storm_blocks`.  This widget owns
-only the three storm controls, graph presentation and portable configuration.
-It never looks up, interpolates or substitutes the native daily precipitation.
+the duration controls, graph presentation and portable configuration. It never
+looks up, interpolates or substitutes the supplied daily precipitation.
 """
 from copy import deepcopy
+from html import escape
 import math
 
-from qgis.PyQt.QtCore import QLocale, QPointF, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
+from qgis.PyQt.QtCore import QEvent, QLocale, QPointF, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
 from qgis.PyQt.QtGui import QColor, QPainter, QPainterPath, QPen
 from qgis.PyQt.QtWidgets import (
-    QAbstractItemView, QBoxLayout, QCheckBox, QColorDialog, QComboBox, QDialog,
-    QDialogButtonBox, QDoubleSpinBox, QFormLayout, QGridLayout, QGroupBox,
+    QAbstractItemView, QBoxLayout, QCheckBox, QComboBox,
+    QDoubleSpinBox, QGridLayout, QGroupBox,
     QHBoxLayout, QHeaderView, QLabel, QPushButton, QSizePolicy, QSpinBox,
-    QStyle, QStyleOptionComboBox, QStylePainter, QTableWidget, QTableWidgetItem,
-    QToolTip, QVBoxLayout, QWidget,
+    QScrollArea, QTableWidget, QTableWidgetItem, QToolButton,
+    QStyle, QStyleOptionComboBox, QStylePainter, QToolTip, QVBoxLayout, QWhatsThis, QWidget,
 )
 
 from .native_decimal import format_decimal
-from .storm_blocks import FORMULA_DESCRIPTION, MAX_BLOCKS, STORM_PATTERNS, calculate_storm, idf_point
+from .storm_blocks import (
+    FORMULA_DESCRIPTION, MAX_BLOCKS, STORM_PATTERNS, calculate_storm,
+    idf_point, resolve_duration_config,
+)
 
 
 PATTERNS = STORM_PATTERNS
 
+SNCZI_DURATION_WARNING = (
+    'Para cuencas de tamaño >50 km² el escenario D=Tc no necesariamente es '
+    'el más desfavorable como ocurre en el Método Racional.'
+)
+
 DEFAULT_CONFIG = {
-    'version': 1, 'block_count': 10, 'block_minutes': 3.,
+    'version': 2, 'duration_mode': 'tc', 'duration_hours': None,
+    'block_count': 10, 'block_minutes': None,
     'pattern': PATTERNS[0][0], 'labels': True, 'grid': True,
     'show_accumulated': True, 'ordinate': 'precipitation',
+    'pluviogram_table_expanded': False, 'idf_table_expanded': False,
     'idf_style': {'color': '#207caa', 'width': 2., 'line_style': 'dashed'},
     'block_style': {'color': '#4b9dc1', 'width': 2., 'line_style': 'dashed'},
 }
@@ -60,40 +71,90 @@ def _limits(maximum):
     return high, [step * i for i in range(round(high / step) + 1)]
 
 
-class _WrappingComboBox(QComboBox):
-    """Keep the complete pattern name readable in the narrow basin window."""
-    def __init__(self, parent=None):
+class _CompactDoubleSpinBox(QDoubleSpinBox):
+    """Format the editor compactly without rounding the calculation state."""
+    def __init__(self, sample, parent=None):
         super().__init__(parent)
-        self.currentIndexChanged.connect(self._fit_text)
-        self.setMinimumWidth(0)
-        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self._width_sample = sample
+        self.setDecimals(12)
+        self.setLocale(QLocale(QLocale.Spanish, QLocale.Spain))
+        self.setKeyboardTracking(False)
 
-    def _text_rect(self):
-        option = QStyleOptionComboBox()
-        self.initStyleOption(option)
-        return self.style().subControlRect(QStyle.CC_ComboBox, option, QStyle.SC_ComboBoxEditField, self)
+    def textFromValue(self, value):
+        text = self.locale().toString(value, 'f', 6)
+        return text.rstrip('0').rstrip(self.locale().decimalPoint())
 
-    def _fit_text(self, *args):
-        width = max(40, self._text_rect().width() - 3)
-        text_height = self.fontMetrics().boundingRect(QRect(0, 0, width, 1000),
-                                                       Qt.TextWordWrap, self.currentText()).height()
-        height = max(super().sizeHint().height(), text_height + 10)
-        if self.minimumHeight() != height:
-            self.setFixedHeight(height)
-        self.setToolTip(self.currentText())
-        self.update()
+    def sizeHint(self):
+        hint = super().sizeHint()
+        return QSize(self.fontMetrics().horizontalAdvance(self._width_sample) + 28, hint.height())
 
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._fit_text()
+    def minimumSizeHint(self):
+        return self.sizeHint()
 
+
+class _DurationHoursSpinBox(_CompactDoubleSpinBox):
+    steps_requested = pyqtSignal(int)
+
+    def stepBy(self, steps):
+        # The owner uses its exact hours and an integer minute offset, so
+        # repeated stepping never feeds the rounded display back into D.
+        self.steps_requested.emit(steps)
+
+
+class _SingleLinePatternCombo(QComboBox):
+    """Elide only the selected label; tooltip and popup keep its complete text."""
     def paintEvent(self, event):
         painter = QStylePainter(self)
         option = QStyleOptionComboBox()
         self.initStyleOption(option)
         painter.drawComplexControl(QStyle.CC_ComboBox, option)
-        painter.drawText(self._text_rect().adjusted(1, 0, -2, 0),
-                         Qt.AlignLeft | Qt.AlignVCenter | Qt.TextWordWrap, self.currentText())
+        rect = self.style().subControlRect(QStyle.CC_ComboBox, option,
+                                          QStyle.SC_ComboBoxEditField, self)
+        option.currentText = self.fontMetrics().elidedText(self.currentText(), Qt.ElideRight,
+                                                         max(0, rect.width() - 3))
+        painter.drawControl(QStyle.CE_ComboBoxLabel, option)
+
+
+class _HorizontalControlArea(QScrollArea):
+    """One stable control row; scroll only when its readable width cannot fit."""
+    def __init__(self, content, parent=None):
+        super().__init__(parent)
+        self.setFrameShape(QScrollArea.NoFrame)
+        self.setWidgetResizable(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setMinimumWidth(0)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.setWidget(content)
+        self._fitting = False
+        self._fit_timer = QTimer(self)
+        self._fit_timer.setSingleShot(True)
+        self._fit_timer.timeout.connect(self.fit_contents)
+        content.installEventFilter(self)
+
+    def fit_contents(self):
+        if self._fitting:
+            return
+        self._fitting = True
+        try:
+            minimum = self.widget().layout().minimumSize()
+            self.widget().setMinimumSize(minimum)
+            scrollbar = (self.horizontalScrollBar().sizeHint().height()
+                         if minimum.width() > self.width() else 0)
+            height = minimum.height() + scrollbar
+            if self.minimumHeight() != height:
+                self.setFixedHeight(height)
+        finally:
+            self._fitting = False
+
+    def eventFilter(self, watched, event):
+        if event.type() in (QEvent.LayoutRequest, QEvent.FontChange, QEvent.StyleChange):
+            self._fit_timer.start(0)
+        return super().eventFilter(watched, event)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.fit_contents()
 
 
 class _StormPlot(QWidget):
@@ -103,20 +164,22 @@ class _StormPlot(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.result = None
+        self.empty_message = 'Las gráficas se actualizarán con los datos del Método racional.'
         self.grid = True
         self.labels = True
         self.style = deepcopy(DEFAULT_CONFIG['idf_style'])
         self._view = None
         self._full_view = (0., 1.)
         self._drag = None
-        self.setMinimumSize(0, 250)
+        self.setMinimumSize(0, 200)
+        self.setMaximumHeight(224)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.StrongFocus)
         self.setToolTip('Rueda: ampliar. Arrastrar: desplazar. Doble clic: restablecer vista.')
 
     def sizeHint(self):
-        return QSize(500, 280)
+        return QSize(500, 224)
 
     @property
     def view(self):
@@ -179,7 +242,7 @@ class _StormPlot(QWidget):
             painter.setPen(QColor('#60717e'))
             painter.drawText(self.rect().adjusted(15, 15, -15, -15),
                              Qt.AlignCenter | Qt.TextWordWrap,
-                             'Las gráficas se actualizarán con los datos del Método racional.')
+                             self.empty_message)
         else:
             self._draw(painter)
         painter.restore()
@@ -438,7 +501,7 @@ class StormBlocksPlot(_StormPlot):
 
 
 class StormBlocksWidget(QWidget):
-    """Configuration, linked plots and tables for the native rational inputs."""
+    """Linked design-storm controls and plots for either basin analysis."""
     changed = pyqtSignal()
     result_changed = pyqtSignal()
     export_requested = pyqtSignal()
@@ -448,12 +511,22 @@ class StormBlocksWidget(QWidget):
         self.setObjectName('HidroCAUMAXStormBlocks')
         self.inputs = None
         self._input_message = ''
+        self._source_context = 'rational'
         self._disposed = False
         self.result = None
         self._restoring = False
+        self._syncing_duration = False
         self._fitting = False
         self._arranged_key = None
         self._configuration = deepcopy(DEFAULT_CONFIG)
+        self._custom_duration_hours = None
+        self._duration_step_origin = None
+        self._duration_step_count = 0
+        self._duration_config = None
+        self._duration_hours_value = None
+        self._block_minutes_exact = None
+        self._duration_error = ''
+        self._grid = True
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.setInterval(80)
@@ -465,7 +538,7 @@ class StormBlocksWidget(QWidget):
         self.main_layout.setSpacing(8)
         self.main_layout.setAlignment(Qt.AlignTop)
 
-        self.source_label = QLabel('IDF genérica 5.2-IC (Fa) · Pd del Método Racional de CAUMAX', self)
+        self.source_label = QLabel(self)
         self.source_label.setWordWrap(True)
         self.source_label.setToolTip(FORMULA_DESCRIPTION)
         self.main_layout.addWidget(self.source_label)
@@ -473,39 +546,88 @@ class StormBlocksWidget(QWidget):
         self.inputs_label.setWordWrap(True)
         self.inputs_label.setTextFormat(Qt.PlainText)
         self.main_layout.addWidget(self.inputs_label)
+
         self.controls = QWidget(self)
-        self.controls.setMinimumWidth(0)
-        self.controls.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.controls_layout = QGridLayout(self.controls)
         self.controls_layout.setContentsMargins(0, 0, 0, 0)
-        self.count_label = QLabel('Número de bloques', self.controls)
-        self.minutes_label = QLabel('Duración de cada bloque (min)', self.controls)
+        self.controls_layout.setHorizontalSpacing(4)
+        self.controls_layout.setVerticalSpacing(3)
+        self.duration_label = QLabel('Duración (h)', self.controls)
+        self.duration_heading = QWidget(self.controls)
+        duration_heading_layout = QHBoxLayout(self.duration_heading)
+        duration_heading_layout.setContentsMargins(0, 0, 0, 0)
+        duration_heading_layout.setSpacing(2)
+        self.duration_warning = QToolButton(self.duration_heading)
+        self.duration_warning.setObjectName('HidroCAUMAXSNCZIDurationWarning')
+        self.duration_warning.setIcon(self.style().standardIcon(QStyle.SP_MessageBoxWarning))
+        self.duration_warning.setIconSize(QSize(16, 16))
+        self.duration_warning.setFixedSize(20, 20)
+        self.duration_warning.setAutoRaise(True)
+        self.duration_warning.setToolTip('<qt>' + escape(SNCZI_DURATION_WARNING) + '</qt>')
+        self.duration_warning.setAccessibleName('Advertencia sobre duración D=Tc')
+        self.duration_warning.setAccessibleDescription(SNCZI_DURATION_WARNING)
+        self.duration_warning.clicked.connect(self._show_duration_warning)
+        self.duration_warning.hide()
+        duration_heading_layout.addWidget(self.duration_label, 1, Qt.AlignTop)
+        duration_heading_layout.addWidget(self.duration_warning, 0, Qt.AlignTop)
+        self.count_label = QLabel('N.º bloques', self.controls)
+        self.minutes_label = QLabel('Δt (min)', self.controls)
         self.pattern_label = QLabel('Patrón de distribución temporal', self.controls)
-        for label in (self.count_label, self.minutes_label, self.pattern_label):
-            label.setWordWrap(True)
+        self.duration_controls = QWidget(self.controls)
+        duration_layout = QHBoxLayout(self.duration_controls)
+        duration_layout.setContentsMargins(0, 0, 0, 0)
+        duration_layout.setSpacing(4)
+        self.duration_mode_combo = QComboBox(self.duration_controls)
+        self.duration_mode_combo.setObjectName('HidroCAUMAXStormDurationMode')
+        self.duration_mode_combo.addItem('Tc', 'tc')
+        self.duration_mode_combo.addItem('Otra (h)', 'custom')
+        self.duration_mode_combo.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.duration_mode_combo.setToolTip('Tc usa el tiempo de concentración actual. Otra permite indicar la duración total en horas.')
+        self.duration_hours = _DurationHoursSpinBox('24,000000 h', self.duration_controls)
+        self.duration_hours.setObjectName('HidroCAUMAXStormDurationHours')
+        # Invalid saved drafts remain editable and visible; the engine checks
+        # the 24-hour limit instead of silently clamping the displayed hours.
+        self.duration_hours.setRange(0., 1e9)
+        self.duration_hours.setSpecialValueText('—')
+        self.duration_hours.setSuffix(' h')
+        self.duration_hours.setSingleStep(1 / 60)
+        self.duration_hours.setToolTip('Duración total en horas. Cada paso añade o resta un minuto (1/60 h).')
+        duration_layout.addWidget(self.duration_mode_combo)
+        duration_layout.addWidget(self.duration_hours)
+        self.duration_hours.hide()
         self.block_count = QSpinBox(self.controls)
         self.block_count.setObjectName('HidroCAUMAXStormBlockCount')
         self.block_count.setRange(1, MAX_BLOCKS)
         self.block_count.setValue(10)
-        self.block_minutes = QDoubleSpinBox(self.controls)
+        self.block_count.setKeyboardTracking(False)
+        self.block_count.setToolTip('Número de bloques. Al cambiar N, Δt = D/N conserva la duración total.')
+        self.block_minutes = _CompactDoubleSpinBox('0,000000', self.controls)
         self.block_minutes.setObjectName('HidroCAUMAXStormBlockMinutes')
-        self.block_minutes.setDecimals(2)
-        self.block_minutes.setRange(.01, 1440.)
-        self.block_minutes.setValue(3.)
-        self.block_minutes.setLocale(QLocale(QLocale.Spanish, QLocale.Spain))
-        self.pattern_combo = _WrappingComboBox(self.controls)
+        self.block_minutes.setRange(1e-12, 6e10)
+        self.block_minutes.setSpecialValueText('—')
+        self.block_minutes.setSingleStep(1.)
+        self.block_minutes.setToolTip('Duración de cada bloque en minutos. Al editar Δt, se elige el número entero de bloques más próximo y se ajusta Δt = D/N para conservar exactamente D.')
+        self.pattern_combo = _SingleLinePatternCombo(self.controls)
         self.pattern_combo.setObjectName('HidroCAUMAXStormPattern')
+        self.pattern_combo.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         for key, label in PATTERNS:
             self.pattern_combo.addItem(label, key)
-        self.pattern_combo.setMinimumWidth(0)
-        self.pattern_combo.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
-        self.pattern_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.pattern_combo.setMinimumContentsLength(0)
+        self.pattern_combo.setToolTip(self.pattern_combo.currentText())
+        for column, (label, control) in enumerate((
+                (self.duration_label, self.duration_controls), (self.count_label, self.block_count),
+                (self.minutes_label, self.block_minutes), (self.pattern_label, self.pattern_combo))):
+            label.setWordWrap(True)
+            label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+            self.controls_layout.addWidget(self.duration_heading if column == 0 else label, 0, column)
+            self.controls_layout.addWidget(control, 1, column)
+        self.controls_layout.setColumnStretch(3, 1)
+        self.duration_label.setBuddy(self.duration_mode_combo)
         self.count_label.setBuddy(self.block_count)
         self.minutes_label.setBuddy(self.block_minutes)
         self.pattern_label.setBuddy(self.pattern_combo)
-        self.main_layout.addWidget(self.controls)
-        self.status_label = QLabel('Faltan datos del Método racional.', self)
+        self.controls_scroll = _HorizontalControlArea(self.controls, self)
+        self.main_layout.addWidget(self.controls_scroll)
+        self.status_label = QLabel(self)
         self.status_label.setWordWrap(True)
         self.status_label.setTextFormat(Qt.PlainText)
         self.main_layout.addWidget(self.status_label)
@@ -515,70 +637,66 @@ class StormBlocksWidget(QWidget):
 
         self.panels = QWidget(self)
         self.panels.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        self.panels_layout = QBoxLayout(QBoxLayout.LeftToRight, self.panels)
+        self.panels_layout = QBoxLayout(QBoxLayout.TopToBottom, self.panels)
         self.panels_layout.setContentsMargins(0, 0, 0, 0)
-        self.panels_layout.setSpacing(10)
+        self.panels_layout.setSpacing(8)
         self.idf_panel = self._panel('Función IDF (Intensidad-Duración-Frecuencia)')
-        self.block_panel = self._panel('Pluviograma Sintético por Bloques')
+        self.block_panel = self._panel('Pluviograma Sintético')
         self.idf_plot = StormIdfPlot(self.idf_panel)
         self.block_plot = StormBlocksPlot(self.block_panel)
-        self.idf_table = self._table(('Duración\n(min)', 'I\n(mm/h)', 'P\n(mm)'), self.idf_panel)
-        self.block_table = self._table(('Bloque', 'Intervalo\n(min)', 'P\n(mm)', 'I\n(mm/h)', 'ΣP\n(mm)'), self.block_panel)
-        self.block_table.horizontalHeader().setSectionResizeMode(QHeaderView.Fixed)
-        self.block_table.horizontalHeaderItem(4).setToolTip('Precipitación acumulada (mm)')
-        self.idf_controls = QWidget(self.idf_panel)
+        self.idf_panel.layout().addWidget(self.idf_plot)
+
         self.block_controls = QWidget(self.block_panel)
-        self.idf_controls.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        self.block_controls.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        self._idf_controls = QGridLayout(self.idf_controls)
-        self._block_controls = QGridLayout(self.block_controls)
-        for layout in (self._idf_controls, self._block_controls):
-            layout.setContentsMargins(0, 0, 0, 0)
-            layout.setSpacing(5)
-            layout.setAlignment(Qt.AlignTop)
-        self.grid_check = QCheckBox('Cuadrícula', self.idf_controls)
-        self.grid_check.setChecked(True)
-        self.idf_format_button = QPushButton('Formato', self.idf_controls)
-        self.idf_reset_button = QPushButton('Restablecer vista', self.idf_controls)
+        self._block_controls = QHBoxLayout(self.block_controls)
+        self._block_controls.setContentsMargins(0, 0, 0, 0)
+        self._block_controls.setSpacing(6)
+        self.ordinate_label = QLabel('Tipo gráfico', self.block_controls)
+        self.ordinate_combo = QComboBox(self.block_controls)
+        self.ordinate_combo.addItem('Pluviograma (mm)', 'precipitation')
+        self.ordinate_combo.addItem('Hietograma (mm/h)', 'intensity')
+        self.ordinate_label.setBuddy(self.ordinate_combo)
         self.labels_check = QCheckBox('Etiquetas', self.block_controls)
         self.labels_check.setChecked(True)
         self.accumulated_check = QCheckBox('Acumulada', self.block_controls)
         self.accumulated_check.setChecked(True)
-        self.ordinate_combo = QComboBox(self.block_controls)
-        self.ordinate_combo.addItem('Precipitación por bloque', 'precipitation')
-        self.ordinate_combo.addItem('Intensidad', 'intensity')
-        self.ordinate_combo.setMinimumWidth(0)
-        self.ordinate_combo.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
-        self.block_format_button = QPushButton('Formato', self.block_controls)
-        self.block_reset_button = QPushButton('Restablecer vista', self.block_controls)
-        self.export_button = QPushButton('Exportar IDF y Pluviograma', self)
+        for control in (self.ordinate_label, self.ordinate_combo, self.labels_check, self.accumulated_check):
+            self._block_controls.addWidget(control)
+        self._block_controls.addStretch(1)
+        self.block_controls_scroll = _HorizontalControlArea(self.block_controls, self.block_panel)
+        self.block_panel.layout().addWidget(self.block_controls_scroll)
+        self.block_panel.layout().addWidget(self.block_plot)
+        self.main_layout.addWidget(self.panels)
+
+        self.block_table_section = QWidget(self)
+        self.idf_table_section = QWidget(self)
+        self.idf_table = self._table(('Duración\n(min)', 'I\n(mm/h)', 'P\n(mm)'), self.idf_table_section)
+        self.block_table = self._table(('Bloque', 'Intervalo\n(min)', 'P\n(mm)', 'I\n(mm/h)', 'ΣP\n(mm)'), self.block_table_section)
+        self.block_table.horizontalHeader().setSectionResizeMode(QHeaderView.Fixed)
+        self.block_table.horizontalHeaderItem(4).setToolTip('Precipitación acumulada (mm)')
+        self.pluviogram_disclosure = self._disclosure(
+            self.block_table_section, 'Valores del pluviograma', self.block_table)
+        self.idf_disclosure = self._disclosure(
+            self.idf_table_section, 'Valores de la curva IDF', self.idf_table)
+        self.main_layout.addWidget(self.block_table_section)
+        self.main_layout.addWidget(self.idf_table_section)
+        self.export_button = QPushButton('Exportar Aguacero e IDF', self)
+        self.export_button.setMinimumHeight(28)
         self.export_button.setEnabled(False)
         self.export_button.clicked.connect(self.export_requested.emit)
-        self.main_layout.addWidget(self.panels)
         self.main_layout.addWidget(self.export_button, alignment=Qt.AlignRight)
-        for panel, controls, plot, table, title in (
-                (self.idf_panel, self.idf_controls, self.idf_plot, self.idf_table, 'Valores de la curva IDF'),
-                (self.block_panel, self.block_controls, self.block_plot, self.block_table, 'Valores por bloque')):
-            panel.layout().addWidget(controls)
-            panel.layout().addWidget(plot)
-            label = QLabel(title, panel)
-            font = label.font()
-            font.setBold(True)
-            label.setFont(font)
-            panel.layout().addWidget(label)
-            panel.layout().addWidget(table)
-        self.idf_reset_button.clicked.connect(self.idf_plot.reset_view)
-        self.block_reset_button.clicked.connect(self.block_plot.reset_view)
-        self.idf_format_button.clicked.connect(lambda: self._choose_style('idf'))
-        self.block_format_button.clicked.connect(lambda: self._choose_style('block'))
-        for control in (self.block_count, self.block_minutes):
-            control.valueChanged.connect(self._controls_changed)
-        self.pattern_combo.currentIndexChanged.connect(self._controls_changed)
+
+        self.duration_mode_combo.currentIndexChanged.connect(self._duration_mode_changed)
+        self.duration_hours.valueChanged.connect(self._duration_hours_changed)
+        self.duration_hours.steps_requested.connect(self._step_duration_hours)
+        self.block_count.valueChanged.connect(lambda: self._controls_changed('block_count'))
+        self.block_minutes.valueChanged.connect(lambda: self._controls_changed('block_minutes'))
+        self.pattern_combo.currentIndexChanged.connect(lambda: self._controls_changed('pattern'))
         self.ordinate_combo.currentIndexChanged.connect(self._presentation_changed)
-        for control in (self.labels_check, self.grid_check, self.accumulated_check):
+        for control in (self.labels_check, self.accumulated_check):
             control.toggled.connect(self._presentation_changed)
-        self._arrange(700)
-        self._update_input_label()
+        self.set_source_context('rational')
+        self._resolve_duration()
+        self._arrange(670)
 
     def _panel(self, title):
         panel = QGroupBox(self.panels)
@@ -591,8 +709,36 @@ class StormBlocksWidget(QWidget):
         label.setWordWrap(True)
         label.setStyleSheet('color: #205a74; font-weight: bold;')
         layout.addWidget(label)
-        self.panels_layout.addWidget(panel, 1)
+        self.panels_layout.addWidget(panel)
         return panel
+
+    def _disclosure(self, section, title, table):
+        section.setMinimumWidth(0)
+        section.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        layout = QVBoxLayout(section)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(3)
+        button = QToolButton(section)
+        button.setText(title)
+        button.setCheckable(True)
+        button.setChecked(False)
+        button.setArrowType(Qt.RightArrow)
+        button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        table.hide()
+        layout.addWidget(button)
+        layout.addWidget(table)
+
+        def toggle(expanded):
+            button.setArrowType(Qt.DownArrow if expanded else Qt.RightArrow)
+            table.setVisible(expanded)
+            self._fit_block_columns()
+            self.updateGeometry()
+            if not self._restoring and not self._disposed:
+                self.changed.emit()
+
+        button.toggled.connect(toggle)
+        return button
 
     def _table(self, headers, parent):
         table = QTableWidget(0, len(headers), parent)
@@ -612,7 +758,7 @@ class StormBlocksWidget(QWidget):
         return table
 
     def set_inputs(self, values, message='', *, status=None):
-        """Accept current native A/Pd/Tc/I1Id; a missing value stays missing."""
+        """Accept the active basin's A/Pd/Tc/I1Id; missing values stay missing."""
         if self._disposed:
             return
         values = deepcopy(values) if isinstance(values, dict) else None
@@ -624,18 +770,54 @@ class StormBlocksWidget(QWidget):
         self._timer.stop()
         self._clear_result()
         self._update_input_label()
+        self._resolve_duration()
         if message:
             self.status_label.setText(str(message))
             self.status_label.show()
             return
         missing = self._missing_inputs()
         if missing:
-            self.status_label.setText('Faltan datos del Método racional: ' + ', '.join(missing) + '.')
+            self.status_label.setText(self._missing_message(missing))
             self.status_label.show()
         else:
             self.status_label.setText('Actualizando aguacero…')
             self.status_label.show()
             self._timer.start()
+
+    def set_source_context(self, context):
+        """Name the supplied data without implying a native dialog in SNCZI."""
+        if self._disposed:
+            return
+        if context not in ('rational', 'snczi'):
+            raise ValueError('Contexto de aguacero desconocido.')
+        self._source_context = context
+        self.duration_warning.setVisible(context == 'snczi')
+        self._arranged_key = None
+        self._arrange(self.width())
+        self.source_label.setText(
+            'IDF genérica 5.2-IC (Fa) · Pd del Método Racional de CAUMAX'
+            if context == 'rational' else 'IDF genérica 5.2-IC (Fa) · Datos de la cuenca SNCZI')
+        empty = ('Las gráficas se actualizarán con los datos del Método racional.'
+                 if context == 'rational' else 'Las gráficas se actualizarán con los datos de la cuenca SNCZI.')
+        for plot in (self.idf_plot, self.block_plot):
+            plot.empty_message = empty
+            plot.update()
+        self._update_input_label()
+        if self.result is None and not self._input_message and self._missing_inputs():
+            self.status_label.setText(self._missing_message(self._missing_inputs()))
+            self.status_label.show()
+
+    def _show_duration_warning(self):
+        if self._disposed or self._source_context != 'snczi':
+            return
+        QWhatsThis.showText(
+            self.duration_warning.mapToGlobal(self.duration_warning.rect().bottomRight()),
+            '<qt>' + escape(SNCZI_DURATION_WARNING) + '</qt>', self.duration_warning)
+
+    def _missing_message(self, missing):
+        prefix = ('Faltan datos del Método racional: ' if self._source_context == 'rational'
+                  else 'Faltan datos de la cuenca SNCZI: ')
+        return prefix + ', '.join(missing) + '.'
 
     def _missing_inputs(self):
         values = self.inputs or {}
@@ -652,8 +834,87 @@ class StormBlocksWidget(QWidget):
             parts.append(f'{label} = {_number(value) if _finite(value, zero=True) else "—"}' + (f' {unit}' if unit else ''))
         if _finite(values.get('return_period')):
             parts.append(f'T = {_compact(values["return_period"])} años')
-        self.inputs_label.setText('Método racional: ' + ' · '.join(parts))
-        self.inputs_label.setToolTip('Valores actuales de Método racional. Pd corresponde exclusivamente a su celda Precipitación (mm).')
+        prefix = 'Método racional: ' if self._source_context == 'rational' else 'Cuenca SNCZI: '
+        self.inputs_label.setText(prefix + ' · '.join(parts))
+        self.inputs_label.setToolTip(
+            'Valores actuales de Método racional. Pd corresponde exclusivamente a su celda Precipitación (mm).'
+            if self._source_context == 'rational' else 'Valores actuales de la cuenca SNCZI y del periodo de retorno seleccionado.')
+
+    def _duration_mode_changed(self, *args):
+        if self._disposed or self._restoring:
+            return
+        custom = self.duration_mode_combo.currentData() == 'custom'
+        if custom and self._custom_duration_hours is None:
+            tc = (self.inputs or {}).get('concentration_time_h')
+            self._custom_duration_hours = float(tc) if _finite(tc) else None
+        self.duration_hours.setVisible(custom)
+        self._arranged_key = None
+        self._arrange(self.width())
+        self._controls_changed('duration')
+
+    def _duration_hours_changed(self, value):
+        if self._disposed or self._restoring or self._syncing_duration:
+            return
+        self._custom_duration_hours = float(value)
+        self._duration_step_origin = None
+        self._duration_step_count = 0
+        self._controls_changed('duration')
+
+    def _step_duration_hours(self, steps):
+        if self._disposed or self._restoring:
+            return
+        if self._duration_step_origin is None:
+            self._duration_step_origin = self._custom_duration_hours or self.duration_hours.value()
+            self._duration_step_count = 0
+        self._duration_step_count += int(steps)
+        value = self._duration_step_origin + self._duration_step_count / 60
+        if value < 0:
+            value, self._duration_step_origin, self._duration_step_count = 0., 0., 0
+        self._custom_duration_hours = value
+        self._controls_changed('duration')
+
+    def _resolve_duration(self, changed='duration'):
+        """Keep exact D and Δt separate from the spin boxes' display precision."""
+        if self._syncing_duration:
+            return
+        self._syncing_duration = True
+        try:
+            mode = self.duration_mode_combo.currentData()
+            if mode == 'custom' and self._custom_duration_hours is None:
+                tc = (self.inputs or {}).get('concentration_time_h')
+                if _finite(tc):
+                    self._custom_duration_hours = float(tc)
+            self.duration_hours.setSpecialValueText('—' if self._custom_duration_hours is None else '')
+            if mode == 'custom' and self._custom_duration_hours is not None:
+                self.duration_hours.setValue(self._custom_duration_hours)
+            hours = ((self.inputs or {}).get('concentration_time_h')
+                     if mode == 'tc' else self._custom_duration_hours)
+            self._duration_hours_value = float(hours) if _finite(hours, zero=True) else None
+            self._block_minutes_exact = (None if self._duration_hours_value is None else
+                                        self._duration_hours_value * 60 / self.block_count.value())
+            self._duration_config = resolve_duration_config(
+                concentration_time_h=(self.inputs or {}).get('concentration_time_h'),
+                duration_mode=mode, duration_hours=self._custom_duration_hours,
+                block_count=self.block_count.value(), block_minutes=self.block_minutes.value(),
+                pattern=self.pattern_combo.currentData(),
+                changed=changed if changed in ('block_count', 'block_minutes') else 'duration')
+            self._duration_error = ''
+            resolved = self._duration_config
+            self._duration_hours_value = resolved.duration_hours
+            self._block_minutes_exact = resolved.block_minutes
+            self.block_count.setValue(resolved.block_count)
+            self.block_minutes.setValue(resolved.block_minutes or 0.)
+            self.duration_hours.setValue(self._custom_duration_hours or resolved.duration_hours or 0.)
+        except (ValueError, TypeError, ArithmeticError) as error:
+            self._duration_config = None
+            self._duration_error = str(error)
+            # Keep even an out-of-domain draft internally consistent and
+            # visibly editable; the motor remains responsible for rejecting D.
+            self.block_minutes.setValue(self._block_minutes_exact or 0.)
+        finally:
+            self._syncing_duration = False
+        self._arranged_key = None
+        self._arrange(self.width())
 
     def _clear_result(self):
         self.result = None
@@ -676,10 +937,17 @@ class StormBlocksWidget(QWidget):
             return
         if self._missing_inputs():
             self._clear_result()
+            self.status_label.setText(self._missing_message(self._missing_inputs()))
+            self.status_label.show()
             return
         try:
-            result = calculate_storm(self.inputs, block_count=self.block_count.value(),
-                                     block_minutes=self.block_minutes.value(), pattern=self.pattern_combo.currentData())
+            if self._duration_error:
+                raise ValueError(self._duration_error)
+            config = self._duration_config
+            result = calculate_storm(
+                self.inputs, block_count=config.block_count, block_minutes=config.block_minutes,
+                pattern=config.pattern, duration_mode=config.duration_mode,
+                duration_hours=config.duration_hours)
         except (ValueError, TypeError, ArithmeticError) as error:
             self._clear_result()
             self.status_label.setText(str(error))
@@ -722,12 +990,13 @@ class StormBlocksWidget(QWidget):
                     table.setItem(index, column, item)
         self._fit_block_columns()
 
-    def _controls_changed(self, *args):
-        if self._disposed:
+    def _controls_changed(self, changed='duration'):
+        if self._disposed or self._syncing_duration:
             return
         self.pattern_combo.setToolTip(self.pattern_combo.currentText())
         if self._restoring:
             return
+        self._resolve_duration(changed)
         self._clear_result()
         if not self._missing_inputs() and not self._input_message:
             self.status_label.setText('Actualizando aguacero…')
@@ -739,7 +1008,7 @@ class StormBlocksWidget(QWidget):
         if self._disposed:
             return
         self.idf_plot.labels = self.block_plot.labels = self.labels_check.isChecked()
-        self.idf_plot.grid = self.block_plot.grid = self.grid_check.isChecked()
+        self.idf_plot.grid = self.block_plot.grid = self._grid
         self.block_plot.show_accumulated = self.accumulated_check.isChecked()
         self.block_plot.ordinate = self.ordinate_combo.currentData()
         self._fit_block_columns()
@@ -749,14 +1018,20 @@ class StormBlocksWidget(QWidget):
             self.changed.emit()
 
     def snapshot(self):
-        return dict(version=1, block_count=self.block_count.value(), block_minutes=self.block_minutes.value(),
-                    pattern=self.pattern_combo.currentData(), labels=self.labels_check.isChecked(),
-                    grid=self.grid_check.isChecked(), show_accumulated=self.accumulated_check.isChecked(),
-                    ordinate=self.ordinate_combo.currentData(), idf_style=deepcopy(self.idf_plot.style),
-                    block_style=deepcopy(self.block_plot.style))
+        return dict(
+            version=2, duration_mode=self.duration_mode_combo.currentData(),
+            duration_hours=self._duration_hours_value,
+            block_count=self.block_count.value(),
+            block_minutes=self._block_minutes_exact,
+            pattern=self.pattern_combo.currentData(), labels=self.labels_check.isChecked(),
+            grid=self._grid, show_accumulated=self.accumulated_check.isChecked(),
+            ordinate=self.ordinate_combo.currentData(), idf_style=deepcopy(self.idf_plot.style),
+            block_style=deepcopy(self.block_plot.style),
+            pluviogram_table_expanded=self.pluviogram_disclosure.isChecked(),
+            idf_table_expanded=self.idf_disclosure.isChecked())
 
     def restore(self, config):
-        """Restore display choices only; never restore a stale native Pd value."""
+        """Restore controls and legacy styles, never saved precipitation inputs."""
         if self._disposed or not isinstance(config, dict):
             return
         self._restoring = True
@@ -764,16 +1039,38 @@ class StormBlocksWidget(QWidget):
             count, minutes = config.get('block_count'), config.get('block_minutes')
             if isinstance(count, int) and not isinstance(count, bool) and 1 <= count <= MAX_BLOCKS:
                 self.block_count.setValue(count)
-            if _finite(minutes) and .01 <= float(minutes) <= 1440:
+            if _finite(minutes) and float(minutes) <= 1440:
                 self.block_minutes.setValue(float(minutes))
+            if config.get('version', 1) == 1:
+                # An older session defined D only through N×Δt. Preserve that D.
+                hours = (float(count) * float(minutes) / 60
+                         if _finite(count) and _finite(minutes) else None)
+                mode = 'custom'
+            else:
+                mode = config.get('duration_mode', 'tc')
+                hours = config.get('duration_hours')
+            if mode not in ('tc', 'custom'):
+                mode = 'tc'
+            self._custom_duration_hours = (float(hours) if mode == 'custom' and _finite(hours, zero=True)
+                                           else None)
+            self._duration_step_origin = None
+            self._duration_step_count = 0
+            self.duration_mode_combo.setCurrentIndex(self.duration_mode_combo.findData(mode))
+            self.duration_hours.setVisible(mode == 'custom')
+            if self._custom_duration_hours is not None:
+                self.duration_hours.setValue(self._custom_duration_hours)
             for combo, key in ((self.pattern_combo, 'pattern'), (self.ordinate_combo, 'ordinate')):
                 index = combo.findData(config.get(key))
                 if index >= 0:
                     combo.setCurrentIndex(index)
-            for check, key in ((self.labels_check, 'labels'), (self.grid_check, 'grid'),
-                                (self.accumulated_check, 'show_accumulated')):
+            for check, key in ((self.labels_check, 'labels'),
+                                (self.accumulated_check, 'show_accumulated'),
+                                (self.pluviogram_disclosure, 'pluviogram_table_expanded'),
+                                (self.idf_disclosure, 'idf_table_expanded')):
                 if isinstance(config.get(key), bool):
                     check.setChecked(config[key])
+            if isinstance(config.get('grid'), bool):
+                self._grid = config['grid']
             for name, plot in (('idf_style', self.idf_plot), ('block_style', self.block_plot)):
                 style = config.get(name)
                 if isinstance(style, dict):
@@ -786,52 +1083,17 @@ class StormBlocksWidget(QWidget):
                         valid['line_style'] = style['line_style']
                     plot.set_style(valid)
             self._presentation_changed()
+            self._resolve_duration()
         finally:
             self._restoring = False
+        self._arranged_key = None
+        self._arrange(self.width())
         self._clear_result()
         if not self._missing_inputs() and not self._input_message:
             self._timer.start()
 
-    def _choose_style(self, name):
-        plot = self.idf_plot if name == 'idf' else self.block_plot
-        style = deepcopy(plot.style)
-        dialog = QDialog(self)
-        dialog.setWindowTitle('Formato de la curva IDF' if name == 'idf' else 'Formato del pluviograma')
-        form = QFormLayout(dialog)
-        color_button = QPushButton(style['color'], dialog)
-        color_button.setStyleSheet(f"color: {style['color']};")
-
-        def choose_color():
-            color = QColorDialog.getColor(QColor(style['color']), dialog, 'Color de la gráfica')
-            if color.isValid():
-                style['color'] = color.name()
-                color_button.setText(color.name())
-                color_button.setStyleSheet(f'color: {color.name()};')
-
-        color_button.clicked.connect(choose_color)
-        width = QDoubleSpinBox(dialog)
-        width.setRange(.5, 6.)
-        width.setSingleStep(.5)
-        width.setValue(style['width'])
-        line = QComboBox(dialog)
-        for key, title in (('solid', 'Continua'), ('dashed', 'Discontinua'), ('dotted', 'Punteada')):
-            line.addItem(title, key)
-        line.setCurrentIndex(line.findData(style['line_style']))
-        form.addRow('Color', color_button)
-        form.addRow('Grosor de línea', width)
-        form.addRow('Tipo de línea', line)
-        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel, dialog)
-        buttons.accepted.connect(dialog.accept)
-        buttons.rejected.connect(dialog.reject)
-        form.addRow(buttons)
-        if dialog.exec_() == QDialog.Accepted:
-            style['width'], style['line_style'] = width.value(), line.currentData()
-            plot.set_style(style)
-            self.changed.emit()
-        dialog.deleteLater()
-
     def fit_width(self, width):
-        """Called by the IC-5.2 scroll area with its usable viewport width."""
+        """Called by either basin scroll area with its usable viewport width."""
         self._arrange(max(200, int(width)))
 
     def dispose(self):
@@ -866,52 +1128,59 @@ class StormBlocksWidget(QWidget):
         super().resizeEvent(event)
         self._arrange(event.size().width())
 
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() in (QEvent.FontChange, QEvent.StyleChange) and hasattr(self, 'controls_scroll'):
+            QTimer.singleShot(0, self._refit_controls)
+
+    def _refit_controls(self):
+        self._arranged_key = None
+        self._arrange(self.width())
+
     def _arrange(self, width):
-        key = (width, self.font().toString())
+        key = (width, self.font().toString(), self.pattern_combo.font().toString(),
+               self.duration_mode_combo.currentData())
         if self._disposed or self._fitting or self._arranged_key == key:
             return
         self._fitting = True
         self._arranged_key = key
         try:
-            controls = self.controls_layout
-            for widget in (self.count_label, self.block_count, self.minutes_label, self.block_minutes,
-                           self.pattern_label, self.pattern_combo):
-                controls.removeWidget(widget)
-            if width >= 340:
-                controls.addWidget(self.count_label, 0, 0)
-                controls.addWidget(self.minutes_label, 0, 1)
-                controls.addWidget(self.block_count, 1, 0)
-                controls.addWidget(self.block_minutes, 1, 1)
-                controls.addWidget(self.pattern_label, 2, 0, 1, 2)
-                controls.addWidget(self.pattern_combo, 3, 0, 1, 2)
-            else:
-                for row, widget in enumerate((self.count_label, self.block_count, self.minutes_label,
-                                               self.block_minutes, self.pattern_label, self.pattern_combo)):
-                    controls.addWidget(widget, row, 0, 1, 2)
-            self.panels_layout.setDirection(QBoxLayout.LeftToRight if width >= 900 else QBoxLayout.TopToBottom)
-            self.idf_controls.setMinimumHeight(0)
-            panel_width = (width - 10) // 2 if width >= 900 else width
-            for layout, widgets in ((self._idf_controls, (self.grid_check, self.idf_format_button, self.idf_reset_button)),
-                                    (self._block_controls, (self.labels_check, self.accumulated_check,
-                                                           self.ordinate_combo, self.block_format_button, self.block_reset_button))):
-                for widget in widgets:
-                    layout.removeWidget(widget)
-                if layout is self._idf_controls:
-                    if sum(w.sizeHint().width() for w in widgets) + 28 <= panel_width:
-                        for column, widget in enumerate(widgets):
-                            layout.addWidget(widget, 0, column)
-                    else:
-                        layout.addWidget(widgets[0], 0, 0)
-                        layout.addWidget(widgets[1], 0, 1)
-                        layout.addWidget(widgets[2], 1, 0, 1, 2)
-                else:
-                    layout.addWidget(widgets[0], 0, 0)
-                    layout.addWidget(widgets[1], 0, 1)
-                    layout.addWidget(widgets[2], 1, 0, 1, 2)
-                    layout.addWidget(widgets[3], 2, 0)
-                    layout.addWidget(widgets[4], 2, 1)
-            if width >= 900:
-                self.idf_controls.setMinimumHeight(self._block_controls.sizeHint().height())
+            controls = (self.duration_mode_combo, self.duration_hours, self.block_count,
+                        self.block_minutes, self.pattern_combo)
+            control_height = max(control.sizeHint().height() for control in controls)
+            for control in controls:
+                control.setFixedHeight(control_height)
+                control.setMinimumWidth(control.minimumSizeHint().width())
+            self.duration_mode_combo.setMinimumWidth(max(
+                self.duration_label.fontMetrics().horizontalAdvance(self.duration_label.text()),
+                self.duration_mode_combo.fontMetrics().horizontalAdvance(self.duration_mode_combo.currentText()) + 30))
+            full_pattern_width = max(
+                self.pattern_combo.fontMetrics().horizontalAdvance(self.pattern_combo.itemText(index))
+                for index in range(self.pattern_combo.count())) + 30
+            self.pattern_combo.setMinimumWidth(min(full_pattern_width, max(160,
+                self.pattern_combo.fontMetrics().horizontalAdvance('Bloques alternos') + 20)))
+            self.pattern_combo.view().setMinimumWidth(full_pattern_width)
+            self.duration_controls.setFixedHeight(control_height)
+            widths = (self.duration_controls.layout().minimumSize().width(),
+                      self.block_count.minimumWidth(), self.block_minutes.minimumWidth(),
+                      self.pattern_combo.minimumWidth())
+            labels = (self.duration_label, self.count_label, self.minutes_label, self.pattern_label)
+            warning_width = self.duration_warning.width() + 2 if self._source_context == 'snczi' else 0
+            label_widths = (max(1, widths[0] - warning_width), *widths[1:])
+            label_height = max(label.fontMetrics().boundingRect(
+                QRect(0, 0, max(1, label_width), 1000), Qt.TextWordWrap, label.text()).height()
+                for label, label_width in zip(labels, label_widths))
+            label_height = max(label_height, self.duration_warning.height() if warning_width else 0)
+            for label in labels:
+                label.setFixedHeight(label_height)
+            self.duration_heading.setFixedHeight(label_height)
+            self.controls_scroll.fit_contents()
+            for control in (self.ordinate_combo, self.labels_check, self.accumulated_check):
+                control.setMinimumWidth(control.minimumSizeHint().width())
+            self.ordinate_combo.setMinimumWidth(max(
+                self.ordinate_combo.fontMetrics().horizontalAdvance(self.ordinate_combo.itemText(index))
+                for index in range(self.ordinate_combo.count())) + 30)
+            self.block_controls_scroll.fit_contents()
             self._fit_block_columns()
             QTimer.singleShot(0, self._fit_block_columns)
             self.updateGeometry()

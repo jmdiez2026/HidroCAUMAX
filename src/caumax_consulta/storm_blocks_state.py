@@ -1,4 +1,9 @@
-"""Portable, finite design-storm inputs and presentation preferences."""
+"""Portable, finite design-storm inputs and presentation preferences.
+
+Control version 2 stores the selected Tc/custom duration without display
+rounding.  Version 1 is migrated to a custom N*dt duration, so reopening a
+legacy application never substitutes the basin's Tc for its saved design.
+"""
 
 from collections.abc import Mapping
 import math
@@ -8,31 +13,77 @@ from .rational_storm_inputs import STORM_INPUT_KEYS
 from .storm_blocks import MAX_BLOCKS, PATTERN_IDS
 
 
-_CONTROL_KEYS = {'version', 'block_count', 'block_minutes', 'pattern', 'labels',
-                 'grid', 'show_accumulated', 'ordinate', 'idf_style', 'block_style'}
+_CONTROL_KEYS_V1 = {'version', 'block_count', 'block_minutes', 'pattern', 'labels',
+                    'grid', 'show_accumulated', 'ordinate', 'idf_style', 'block_style'}
+_TABLE_FLAGS = ('pluviogram_table_expanded', 'idf_table_expanded')
+_CONTROL_KEYS_V2 = _CONTROL_KEYS_V1 | {'duration_mode', 'duration_hours', *_TABLE_FLAGS}
+
+
+def _finite_number(value):
+    if type(value) not in (int, float):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def _positive_number(value):
+    return _finite_number(value) and value > 0
 
 
 def normalise_controls(value):
-    if not isinstance(value, Mapping) or set(value) != _CONTROL_KEYS:
+    """Return independent v2 controls, preserving invalid-domain draft data.
+
+    The calculation owns the positive, <=24-hour restriction.  Persistence
+    retains a missing or finite, consistent draft outside that domain so the
+    user can correct it; it never invents or shortens an exportable storm.
+    """
+    if not isinstance(value, Mapping):
         raise ValueError('La configuración de Aguacero Bloques no es válida.')
-    if type(value['version']) is not int or value['version'] != 1:
+    version = value.get('version')
+    if type(version) is not int or version not in (1, 2):
         raise ValueError('La versión de Aguacero Bloques no es compatible.')
+    expected_keys = _CONTROL_KEYS_V1 if version == 1 else _CONTROL_KEYS_V2
+    if set(value) != expected_keys:
+        raise ValueError('La configuración de Aguacero Bloques no es válida.')
     count, minutes, pattern = value['block_count'], value['block_minutes'], value['pattern']
     if type(count) is not int or not 1 <= count <= MAX_BLOCKS:
         raise ValueError('El número de bloques guardado no es válido.')
-    if (type(minutes) not in (int, float) or not math.isfinite(minutes)
-            or not .01 <= minutes <= 1440 or abs(minutes - round(minutes, 2)) > 1e-8):
-        raise ValueError('La duración de bloque guardada no es válida.')
     if pattern not in PATTERN_IDS:
         raise ValueError('El patrón temporal guardado no es válido.')
-    # A draft N×dt outside the calculation domain is retained like any other
-    # visible input. The widget reports it and exports no stale result; it
-    # must not make an otherwise valid basin application impossible to save.
-    result = dict(version=1, block_count=count, block_minutes=float(minutes), pattern=pattern)
+    if version == 1:
+        if (not _positive_number(minutes) or not .01 <= minutes <= 1440
+                or abs(minutes - round(minutes, 2)) > 1e-8):
+            raise ValueError('La duración de bloque guardada no es válida.')
+        mode, hours = 'custom', count * float(minutes) / 60
+    else:
+        mode, hours = value['duration_mode'], value['duration_hours']
+        if mode not in ('tc', 'custom'):
+            raise ValueError('El modo de duración guardado no es válido.')
+        pending = hours is None and minutes is None
+        if not pending:
+            if (not _finite_number(hours) or hours < 0
+                    or not math.isfinite(float(hours) * 60)):
+                raise ValueError('La duración del aguacero guardada no es válida.')
+            if not _finite_number(minutes) or minutes < 0:
+                raise ValueError('La duración de bloque guardada no es válida.')
+            # Serialisation and a legacy minutes->hours conversion can differ
+            # by one floating-point bit; display rounding is not acceptable.
+            if not math.isclose(minutes, float(hours) * 60 / count, rel_tol=1e-12, abs_tol=0):
+                raise ValueError('La duración guardada no coincide con N × Δt.')
+    result = dict(version=2, block_count=count,
+                  block_minutes=None if minutes is None else float(minutes), pattern=pattern,
+                  duration_mode=mode, duration_hours=None if hours is None else float(hours))
     for key in ('labels', 'grid', 'show_accumulated'):
         if type(value[key]) is not bool:
             raise ValueError('Una casilla de Aguacero Bloques no es válida.')
         result[key] = value[key]
+    for key in _TABLE_FLAGS:
+        flag = False if version == 1 else value[key]
+        if type(flag) is not bool:
+            raise ValueError('El despliegue de una tabla del aguacero no es válido.')
+        result[key] = flag
     if value['ordinate'] not in ('precipitation', 'intensity'):
         raise ValueError('La variable del pluviograma no es válida.')
     result['ordinate'] = value['ordinate']
@@ -43,7 +94,7 @@ def normalise_controls(value):
         if not isinstance(style['color'], str) or not re.fullmatch(r'#[0-9A-Fa-f]{6}', style['color']):
             raise ValueError('El color de una gráfica del aguacero no es válido.')
         width = style['width']
-        if type(width) not in (int, float) or not math.isfinite(width) or not .5 <= width <= 6:
+        if not _finite_number(width) or not .5 <= width <= 6:
             raise ValueError('El grosor de una gráfica del aguacero no es válido.')
         if style['line_style'] not in ('solid', 'dashed', 'dotted'):
             raise ValueError('El tipo de línea del aguacero no es válido.')
@@ -59,11 +110,11 @@ def normalise_storm_state(value):
     inputs = value['inputs']
     if inputs is not None:
         if not isinstance(inputs, Mapping) or set(inputs) != set(STORM_INPUT_KEYS):
-            raise ValueError('Faltan entradas del Método Racional para el aguacero.')
+            raise ValueError('Faltan entradas de la cuenca para el aguacero.')
         checked = {}
         for key in STORM_INPUT_KEYS:
             number = inputs[key]
-            if number is not None and (type(number) not in (int, float) or not math.isfinite(number)):
+            if number is not None and not _finite_number(number):
                 raise ValueError('Una entrada guardada del aguacero no es finita.')
             # Preserve a missing/out-of-domain native input as such. The
             # calculation reports it; neither persistence nor display invents

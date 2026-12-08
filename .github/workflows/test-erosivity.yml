@@ -1,0 +1,47 @@
+name: Validar Factor R, torrencialidad y Aguacero
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rainfall-factors:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar PyQGIS y GDAL
+        run: |
+          sudo sed -i -E 's#https?://[^/]+\.archive\.ubuntu\.com/ubuntu/?#https://archive.ubuntu.com/ubuntu/#g' /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-qgis python3-gdal
+      - name: Validar descarga numérica, estadísticos, recortes y ambos diálogos
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          mkdir -p "$RUNNER_TEMP/xdg-runtime"
+          chmod 700 "$RUNNER_TEMP/xdg-runtime"
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg-runtime"
+          export PYTHONPATH="$GITHUB_WORKSPACE/src:$GITHUB_WORKSPACE/tests"
+          /usr/bin/python3 -m compileall -q src/caumax_consulta
+          timeout --signal=TERM --kill-after=5s 180s /usr/bin/python3 -m unittest \
+            test_erosivity_source test_erosivity_reference test_basin_erosivity \
+            test_erosivity_widget test_erosivity_dialog \
+            test_basin_torrentiality test_torrentiality_widget test_torrentiality_dialog \
+            test_basin_hydrology test_crop_edit test_session_store \
+            test_map_services test_reference_cleanup -v
+      - name: Validar duración, gráficas, tablas y exportación del aguacero
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg-runtime"
+          export PYTHONPATH="$GITHUB_WORKSPACE/src:$GITHUB_WORKSPACE/tests"
+          timeout --signal=TERM --kill-after=5s 180s /usr/bin/python3 -m unittest \
+            test_storm_blocks test_storm_blocks_state test_storm_blocks_widget \
+            test_storm_blocks_integration test_storm_blocks_export \
+            test_basin_analysis_tabs test_snczi_storm test_basin_dialog_placement -v

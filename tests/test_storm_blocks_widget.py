@@ -1,5 +1,6 @@
-"""Actual Qt interaction with IC-5.2 storm inputs, graphs and state."""
+"""Qt interaction with exact storm duration and the compact vertical layout."""
 from copy import deepcopy
+import math
 import os
 import unittest
 from unittest.mock import patch
@@ -10,11 +11,12 @@ from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QEvent, QPoint, QPointF, QRectF, Qt
 from qgis.PyQt.QtGui import QFont, QImage, QMouseEvent, QPainter, QWheelEvent
 from qgis.PyQt.QtTest import QSignalSpy, QTest
-from qgis.PyQt.QtWidgets import QBoxLayout, QScrollArea
+from qgis.PyQt.QtWidgets import QBoxLayout, QCheckBox, QComboBox, QPushButton, QScrollArea
 from qgis.core import QgsApplication
 
 from caumax_consulta import storm_blocks_widget as ui
 from caumax_consulta.storm_blocks import STORM_PATTERNS, calculate_storm
+from caumax_consulta.storm_blocks_state import normalise_controls
 
 
 def native_inputs(**changes):
@@ -35,11 +37,12 @@ class StormBlocksWidgetTests(unittest.TestCase):
         self.original_font = self.app.font()
         self.app.setFont(QFont('DejaVu Sans', 9))
         self.widget = ui.StormBlocksWidget()
-        self.widget.resize(1000, 900)
+        self.widget.resize(670, 900)
         self.widget.show()
         self.app.processEvents()
 
     def tearDown(self):
+        self.widget.dispose()
         self.widget.close()
         if not sip.isdeleted(self.widget):
             sip.delete(self.widget)
@@ -54,18 +57,54 @@ class StormBlocksWidgetTests(unittest.TestCase):
         self.assertIsNotNone(self.widget.result)
         return self.widget.result
 
-    def test_requested_defaults_patterns_and_two_tables_below_plots(self):
+    def test_requested_controls_and_vertical_order_with_both_tables_collapsed(self):
         w = self.widget
+        self.assertEqual(w.duration_label.text(), 'Duración (h)')
+        self.assertEqual(w.duration_mode_combo.currentData(), 'tc')
+        self.assertEqual([w.duration_mode_combo.itemText(i) for i in range(2)], ['Tc', 'Otra (h)'])
+        self.assertTrue(w.duration_hours.isHidden())
         self.assertEqual(w.block_count.value(), 10)
-        self.assertEqual(w.block_minutes.value(), 3.)
+        self.assertIsNone(w.snapshot()['block_minutes'])
         self.assertEqual([(w.pattern_combo.itemData(i), w.pattern_combo.itemText(i))
                           for i in range(w.pattern_combo.count())], list(STORM_PATTERNS))
-        self.assertEqual(w.export_button.text(), 'Exportar IDF y Pluviograma')
-        for panel, plot, table in ((w.idf_panel, w.idf_plot, w.idf_table),
-                                  (w.block_panel, w.block_plot, w.block_table)):
-            self.assertLess(panel.layout().indexOf(plot), panel.layout().indexOf(table))
+        self.assertEqual(w.export_button.text(), 'Exportar Aguacero e IDF')
+        self.assertGreaterEqual(w.export_button.minimumHeight(), 28)
+        self.assertEqual(w.panels_layout.direction(), QBoxLayout.TopToBottom)
+        self.assertLess(w.panels_layout.indexOf(w.idf_panel), w.panels_layout.indexOf(w.block_panel))
+        self.assertLess(w.main_layout.indexOf(w.panels), w.main_layout.indexOf(w.block_table_section))
+        self.assertLess(w.main_layout.indexOf(w.block_table_section), w.main_layout.indexOf(w.idf_table_section))
+        self.assertTrue(w.block_table.isHidden())
+        self.assertTrue(w.idf_table.isHidden())
+        self.assertEqual(w.pluviogram_disclosure.text(), 'Valores del pluviograma')
+        self.assertEqual(w.idf_disclosure.text(), 'Valores de la curva IDF')
         self.assertFalse(w.export_button.isEnabled())
         self.assertNotIn('HidroMet', w.source_label.text())
+        self.assertNotIn('Cuadrícula', [control.text() for control in w.findChildren(QCheckBox)])
+        self.assertFalse({'Formato', 'Restablecer vista'} &
+                         {control.text() for control in w.findChildren(QPushButton)})
+        for removed in ('grid_check', 'idf_format_button', 'block_format_button',
+                        'idf_reset_button', 'block_reset_button'):
+            self.assertFalse(hasattr(w, removed))
+
+    def test_snczi_duration_warning_is_available_on_hover_and_click_without_changing_result(self):
+        w = self.widget
+        result = self.ready()
+        self.assertTrue(w.duration_warning.isHidden())
+        w.set_source_context('snczi')
+        self.app.processEvents()
+        self.assertEqual(w.duration_mode_combo.currentData(), 'tc')
+        self.assertTrue(w.duration_warning.isVisible())
+        self.assertIn('cuencas de tamaño &gt;50 km²', w.duration_warning.toolTip())
+        self.assertIn('D=Tc', w.duration_warning.accessibleDescription())
+        self.assertGreater(w.duration_warning.mapTo(w, QPoint()).x(),
+                           w.duration_label.mapTo(w, QPoint()).x())
+        with patch.object(ui.QWhatsThis, 'showText') as popup:
+            w.duration_warning.click()
+        popup.assert_called_once()
+        self.assertEqual(popup.call_args.args[1], w.duration_warning.toolTip())
+        self.assertIs(w.result, result)
+        w.set_source_context('rational')
+        self.assertTrue(w.duration_warning.isHidden())
 
     def test_native_values_and_table_metadata_keep_full_precision(self):
         w = self.widget
@@ -73,10 +112,11 @@ class StormBlocksWidgetTests(unittest.TestCase):
         copied = deepcopy(original)
         w.set_inputs(original)
         w.recalculate()
-        expected = calculate_storm(copied)
+        expected = calculate_storm(copied, duration_mode='tc')
         self.assertEqual(w.result, expected)
         self.assertEqual(original, copied)
         self.assertEqual(w.result.inputs.precipitation_mm, 80.76123456)
+        self.assertEqual(w.result.duration_minutes, copied['concentration_time_h'] * 60)
         self.assertEqual(w.block_table.rowCount(), 10)
         self.assertEqual(w.idf_table.rowCount(), len(expected.idf))
         for index, row in enumerate(expected.blocks):
@@ -87,32 +127,94 @@ class StormBlocksWidgetTests(unittest.TestCase):
         original['precipitation_mm'] = 999
         self.assertEqual(w.inputs['precipitation_mm'], copied['precipitation_mm'])
 
-    def test_missing_native_Pd_and_pending_updates_clear_results_and_block_every_recalculation(self):
+    def test_Tc_duration_tracks_inputs_and_N_divides_the_exact_duration(self):
+        w = self.widget
+        result = self.ready()
+        duration = native_inputs()['concentration_time_h'] * 60
+        self.assertEqual(result.duration_minutes, duration)
+        for count in (7, 37, 10):
+            w.block_count.setValue(count)
+            w.recalculate()
+            self.assertEqual(w.result.duration_minutes, duration)
+            self.assertEqual(w.result.config.block_minutes, duration / count)
+            self.assertEqual(w.snapshot()['block_minutes'], duration / count)
+        updated_tc = 1.23456789012345
+        self.ready(concentration_time_h=updated_tc)
+        self.assertEqual(w.result.duration_minutes, updated_tc * 60)
+        self.assertEqual(w.snapshot()['duration_hours'], updated_tc)
+
+    def test_custom_hours_initialize_from_Tc_then_keep_user_duration_and_minute_step(self):
         w = self.widget
         self.ready()
-        w.set_inputs(native_inputs(precipitation_mm=None))
-        self.assertIsNone(w.result)
-        self.assertIn('Pd (mm)', w.status_label.text())
-        self.assertEqual(w.idf_table.rowCount(), 0)
-        self.assertEqual(w.block_table.rowCount(), 0)
-        self.assertIsNone(w.idf_plot.result)
-        self.assertIsNone(w.block_plot.result)
-        self.assertFalse(w.export_button.isEnabled())
-        w.set_inputs(native_inputs(), message='Actualizando delimitación de cuenca…')
-        self.assertIn('80,76', w.inputs_label.text())
-        with patch.object(ui, 'calculate_storm', wraps=calculate_storm) as calculate:
-            w.block_count.setValue(12)
-            QTest.qWait(120)
-            w.recalculate()
-            self.assertFalse(calculate.called)
-            self.assertIsNone(w.result)
-            self.assertEqual(w.status_label.text(), 'Actualizando delimitación de cuenca…')
-        w.set_inputs(native_inputs())
+        tc = native_inputs()['concentration_time_h']
+        w.duration_mode_combo.setCurrentIndex(w.duration_mode_combo.findData('custom'))
+        self.assertFalse(w.duration_hours.isHidden())
+        self.assertEqual(w.snapshot()['duration_hours'], tc)
+        self.assertAlmostEqual(w.duration_hours.singleStep(), 1 / 60, places=14)
+        w.duration_hours.stepUp()
         w.recalculate()
-        self.assertIsNotNone(w.result)
-        w.set_inputs(None)
-        self.assertIsNone(w.result)
-        self.assertIn('Pd (mm)', w.status_label.text())
+        self.assertEqual(w.snapshot()['duration_hours'], tc + 1 / 60)
+        for _ in range(59):
+            w.duration_hours.stepUp()
+        w.recalculate()
+        self.assertEqual(w.snapshot()['duration_hours'], tc + 1)
+        w.duration_hours.setValue(1.23456789)
+        exact = w.snapshot()['duration_hours']
+        self.ready(concentration_time_h=2.3456789)
+        self.assertEqual(w.result.duration_minutes, exact * 60)
+        self.assertEqual(w.snapshot()['duration_hours'], exact)
+        w.duration_mode_combo.setCurrentIndex(0)
+        w.recalculate()
+        self.assertEqual(w.result.duration_minutes, 2.3456789 * 60)
+        w.duration_mode_combo.setCurrentIndex(1)
+        w.recalculate()
+        self.assertEqual(w.result.duration_minutes, exact * 60)
+        self.assertIn('horas', w.duration_hours.toolTip())
+        self.assertIn('minutos', w.block_minutes.toolTip())
+
+    def test_manual_delta_t_chooses_nearest_N_then_reconciles_exact_duration(self):
+        w = self.widget
+        self.ready(concentration_time_h=1.0000123456789)
+        duration = w.result.duration_minutes
+        w.block_minutes.setValue(7.)
+        count = int(math.floor(duration / 7. + .5))
+        w.recalculate()
+        self.assertEqual(w.block_count.value(), count)
+        self.assertEqual(w.result.duration_minutes, duration)
+        self.assertEqual(w.result.config.block_minutes, duration / count)
+        self.assertEqual(w.snapshot()['block_minutes'], duration / count)
+        self.assertIn('entero', w.block_minutes.toolTip())
+
+    def test_missing_Pd_or_pending_update_clears_and_blocks_result_in_either_context(self):
+        w = self.widget
+        for context in ('rational', 'snczi'):
+            w.set_source_context(context)
+            self.ready()
+            w.set_inputs(native_inputs(precipitation_mm=None))
+            self.assertIsNone(w.result)
+            self.assertIn('Pd (mm)', w.status_label.text())
+            self.assertEqual(w.idf_table.rowCount(), 0)
+            self.assertEqual(w.block_table.rowCount(), 0)
+            self.assertIsNone(w.idf_plot.result)
+            self.assertIsNone(w.block_plot.result)
+            self.assertFalse(w.export_button.isEnabled())
+            if context == 'snczi':
+                for text in (w.source_label.text(), w.inputs_label.text(), w.inputs_label.toolTip(),
+                             w.status_label.text(), w.idf_plot.empty_message):
+                    self.assertNotIn('racional', text.casefold())
+            w.set_inputs(native_inputs(), message='Actualizando delimitación de cuenca…')
+            self.assertIn('80,76', w.inputs_label.text())
+            with patch.object(ui, 'calculate_storm', wraps=calculate_storm) as calculate:
+                w.block_count.setValue(w.block_count.value() + 1)
+                QTest.qWait(120)
+                w.recalculate()
+                self.assertFalse(calculate.called)
+                self.assertIsNone(w.result)
+                self.assertEqual(w.status_label.text(), 'Actualizando delimitación de cuenca…')
+            w.set_inputs(None)
+            self.assertIsNone(w.result)
+            self.assertIsNone(w.snapshot()['duration_hours'])
+            self.assertIsNone(w.snapshot()['block_minutes'])
 
     def test_configuration_changes_are_debounced_and_patterns_preserve_engine_results(self):
         w = self.widget
@@ -126,45 +228,55 @@ class StormBlocksWidgetTests(unittest.TestCase):
             self.assertFalse(calculate.called)
             QTest.qWait(130)
             self.assertEqual(calculate.call_count, 1)
-        self.assertEqual(w.result, calculate_storm(native_inputs(), block_count=8,
-                                                  block_minutes=4., pattern='early'))
+        self.assertEqual(w.result, calculate_storm(native_inputs(), block_count=w.block_count.value(),
+                                                  duration_mode='tc', pattern='early'))
         self.assertEqual(len(changed), 3)
         for key, _label in STORM_PATTERNS:
             w.pattern_combo.setCurrentIndex(w.pattern_combo.findData(key))
             w.recalculate()
             self.assertEqual(w.result.config.pattern, key)
-        w.block_count.setValue(1000)
+        w.duration_mode_combo.setCurrentIndex(1)
+        w.duration_hours.setValue(0.)
         w.recalculate()
         self.assertIsNone(w.result)
-        self.assertIn('24 horas', w.status_label.text())
+        self.assertTrue(w.status_label.text())
         self.assertFalse(w.export_button.isEnabled())
 
-    def test_presentation_options_and_export_do_not_recalculate_or_mutate_inputs(self):
+    def test_presentation_options_disclosures_and_export_do_not_recalculate(self):
         w = self.widget
         result = self.ready()
         changes = QSignalSpy(w.changed)
         exports = QSignalSpy(w.export_requested)
         with patch.object(ui, 'calculate_storm', wraps=calculate_storm) as calculate:
             w.labels_check.setChecked(False)
-            w.grid_check.setChecked(False)
             w.accumulated_check.setChecked(False)
             w.ordinate_combo.setCurrentIndex(w.ordinate_combo.findData('intensity'))
+            w.pluviogram_disclosure.click()
+            w.idf_disclosure.click()
             w.export_button.click()
             self.assertFalse(calculate.called)
-        self.assertEqual(len(changes), 4)
+        self.assertEqual(len(changes), 5)
         self.assertEqual(list(exports), [[]])
         self.assertFalse(w.idf_plot.labels)
-        self.assertFalse(w.block_plot.grid)
         self.assertFalse(w.block_plot.show_accumulated)
         self.assertEqual(w.block_plot.ordinate, 'intensity')
+        self.assertEqual([w.ordinate_combo.itemText(i) for i in range(2)],
+                         ['Pluviograma (mm)', 'Hietograma (mm/h)'])
+        self.assertEqual(w.ordinate_label.text(), 'Tipo gráfico')
+        self.assertFalse(w.block_table.isHidden())
+        self.assertFalse(w.idf_table.isHidden())
+        self.assertTrue(w.snapshot()['pluviogram_table_expanded'])
+        self.assertTrue(w.snapshot()['idf_table_expanded'])
         self.assertIs(w.result, result)
         self.assertEqual(w.inputs, native_inputs())
 
-    def test_snapshot_restore_keeps_configuration_and_styles_without_saved_precipitation(self):
+    def test_snapshot_restore_keeps_v2_configuration_styles_and_disclosures(self):
         w = self.widget
         self.ready()
-        config = dict(ui.DEFAULT_CONFIG, block_count=9, block_minutes=2.5, pattern='late',
-                      labels=False, ordinate='intensity',
+        config = dict(ui.DEFAULT_CONFIG, block_count=9, block_minutes=2.5,
+                      duration_mode='custom', duration_hours=.375, pattern='late',
+                      labels=False, grid=False, ordinate='intensity',
+                      pluviogram_table_expanded=True, idf_table_expanded=True,
                       idf_style=dict(color='#124578', width=3., line_style='solid'))
         original = deepcopy(config)
         changed = QSignalSpy(w.changed)
@@ -176,10 +288,75 @@ class StormBlocksWidgetTests(unittest.TestCase):
         self.assertEqual(w.result.inputs.precipitation_mm, native_inputs()['precipitation_mm'])
         self.assertNotIn('inputs', w.snapshot())
         self.assertNotIn('precipitation_mm', w.snapshot())
+        self.assertFalse(w.idf_plot.grid)
+        self.assertFalse(w.block_plot.grid)
         config['idf_style']['color'] = '#ffffff'
         self.assertEqual(w.idf_plot.style['color'], '#124578')
 
-    def test_dispose_stops_queued_work_and_ignores_later_native_updates(self):
+    def test_legacy_config_retains_its_N_times_delta_t_duration_and_styles(self):
+        w = self.widget
+        self.ready()
+        old = dict(version=1, block_count=9, block_minutes=2.5, pattern='late',
+                   labels=False, grid=False, show_accumulated=False, ordinate='intensity',
+                   idf_style=dict(color='#124578', width=3., line_style='solid'),
+                   block_style=dict(color='#abcdef', width=1., line_style='dotted'))
+        w.restore(old)
+        w.recalculate()
+        self.assertEqual(w.result.duration_minutes, 22.5)
+        self.assertEqual(w.result.config.block_minutes, 2.5)
+        self.assertEqual(w.duration_mode_combo.currentData(), 'custom')
+        self.assertEqual(w.snapshot()['version'], 2)
+        for key in ('grid', 'idf_style', 'block_style'):
+            self.assertEqual(w.snapshot()[key], old[key])
+        self.assertFalse(w.pluviogram_disclosure.isChecked())
+        self.assertFalse(w.idf_disclosure.isChecked())
+
+    def test_invalid_legacy_duration_is_visible_without_clamping_and_can_be_corrected(self):
+        w = self.widget
+        self.ready()
+        w.restore(dict(version=1, block_count=1000, block_minutes=3., pattern='alternating'))
+        w.recalculate()
+        self.assertEqual(w.duration_hours.value(), 50.)
+        self.assertEqual(w.snapshot()['duration_hours'], 50.)
+        self.assertIsNone(w.result)
+        self.assertIn('24 horas', w.status_label.text())
+        self.assertFalse(w.export_button.isEnabled())
+        w.duration_hours.setValue(30.)
+        w.block_count.setValue(20)
+        w.recalculate()
+        self.assertEqual(w.snapshot()['duration_hours'], 30.)
+        self.assertEqual(w.snapshot()['block_minutes'], 90.)
+        self.assertEqual(w.block_minutes.value(), 90.)
+        self.assertEqual(normalise_controls(w.snapshot()), w.snapshot())
+        w.duration_hours.setValue(1.)
+        w.recalculate()
+        self.assertEqual(w.result.duration_minutes, 60.)
+        self.assertEqual(w.result.config.block_count, 20)
+
+    def test_incomplete_custom_and_zero_hour_drafts_remain_portable_without_result(self):
+        w = self.widget
+        w.set_source_context('snczi')
+        w.duration_mode_combo.setCurrentIndex(1)
+        pending = w.snapshot()
+        self.assertEqual(pending['duration_mode'], 'custom')
+        self.assertIsNone(pending['duration_hours'])
+        self.assertIsNone(pending['block_minutes'])
+        self.assertEqual(normalise_controls(pending), pending)
+        self.assertIsNone(w.result)
+        self.ready()
+        w.duration_hours.setValue(0.)
+        w.recalculate()
+        empty = w.snapshot()
+        self.assertEqual(empty['duration_hours'], 0.)
+        self.assertEqual(empty['block_minutes'], 0.)
+        self.assertEqual(normalise_controls(empty), empty)
+        w.restore(empty)
+        w.recalculate()
+        self.assertEqual(w.snapshot(), empty)
+        self.assertIsNone(w.result)
+        self.assertFalse(w.export_button.isEnabled())
+
+    def test_dispose_stops_queued_work_and_ignores_later_updates(self):
         w = self.widget
         with patch.object(ui, 'calculate_storm', wraps=calculate_storm) as calculate:
             w.set_inputs(native_inputs())
@@ -195,10 +372,10 @@ class StormBlocksWidgetTests(unittest.TestCase):
         self.assertFalse(w._timer.isActive())
         self.assertFalse(w.export_button.isEnabled())
 
-    def test_zoom_pan_reset_and_vector_paint_remain_interactive(self):
+    def test_zoom_pan_double_click_and_vector_paint_remain_interactive(self):
         w = self.widget
         self.ready()
-        for plot, button in ((w.idf_plot, w.idf_reset_button), (w.block_plot, w.block_reset_button)):
+        for plot in (w.idf_plot, w.block_plot):
             before = plot.view
             pos = plot.plot_rect().center()
             wheel = QWheelEvent(pos, QPointF(plot.mapToGlobal(pos.toPoint())), QPoint(), QPoint(0, 120),
@@ -218,10 +395,10 @@ class StormBlocksWidgetTests(unittest.TestCase):
             plot.paint_to(painter, QRectF(0, 0, 800, 420))
             painter.end()
             self.assertEqual(image.pixelColor(2, 2).name(), '#ffffff')
-            button.click()
+            QTest.mouseDClick(plot, Qt.LeftButton, pos=pos.toPoint())
             self.assertEqual(plot.view, before)
 
-    def test_plots_stack_and_controls_fit_at_narrow_and_wide_width_with_larger_font(self):
+    def test_single_control_rows_and_stacked_shorter_plots_at_both_widths_and_fonts(self):
         w = self.widget
         self.ready()
         scroll = QScrollArea()
@@ -230,30 +407,44 @@ class StormBlocksWidgetTests(unittest.TestCase):
         self.addCleanup(scroll.close)
         for font_size in (9, 12):
             w.setFont(QFont('DejaVu Sans', font_size))
-            for width in (1120, 380, 328, 1120):
-                with self.subTest(width=width, font=font_size):
-                    scroll.resize(width, 850)
-                    scroll.show()
-                    for _ in range(3):
-                        self.app.processEvents()
-                        w.fit_width(scroll.viewport().width())
-                    usable = scroll.viewport().width()
-                    self.assertLessEqual(w.width(), usable)
-                    self.assertEqual(w.panels_layout.direction(),
-                                     QBoxLayout.LeftToRight if usable >= 900 else QBoxLayout.TopToBottom)
-                    for control in (w.block_count, w.block_minutes, w.pattern_combo, w.grid_check,
-                                    w.labels_check, w.accumulated_check, w.ordinate_combo,
-                                    w.idf_format_button, w.idf_reset_button, w.block_format_button,
-                                    w.block_reset_button, w.export_button):
-                        edge = control.mapTo(w, control.rect().bottomRight())
-                        self.assertLess(edge.x(), usable, control.objectName() or type(control).__name__)
-                        self.assertGreaterEqual(control.height(), control.minimumSizeHint().height())
-                    for button in (w.idf_format_button, w.idf_reset_button, w.block_format_button,
-                                   w.block_reset_button, w.export_button):
-                        self.assertGreaterEqual(button.width(), button.sizeHint().width())
-                    self.assertEqual(w.block_table.horizontalScrollBar().maximum(), 0)
-                    if usable < 330 and font_size == 12:
-                        self.assertGreater(w.pattern_combo.height(), w.block_minutes.height())
+            for width in (670, 400, 1120):
+                for mode in ('tc', 'custom'):
+                    with self.subTest(width=width, font=font_size, mode=mode):
+                        w.duration_mode_combo.setCurrentIndex(w.duration_mode_combo.findData(mode))
+                        scroll.resize(width, 900)
+                        scroll.show()
+                        for _ in range(4):
+                            self.app.processEvents()
+                            w.fit_width(scroll.viewport().width())
+                        usable = scroll.viewport().width()
+                        self.assertLessEqual(w.width(), usable)
+                        self.assertEqual(w.panels_layout.direction(), QBoxLayout.TopToBottom)
+                        tops = [control.mapTo(w.controls, QPoint()).y() for control in
+                                (w.duration_mode_combo, w.block_count, w.block_minutes, w.pattern_combo)]
+                        self.assertEqual(len(set(tops)), 1)
+                        for combo in (w.duration_mode_combo, w.pattern_combo, w.ordinate_combo):
+                            self.assertIsInstance(combo, QComboBox)
+                            self.assertLessEqual(combo.height(), w.block_minutes.height() + 2)
+                            if combo is not w.pattern_combo:
+                                self.assertGreaterEqual(combo.width(),
+                                    combo.fontMetrics().horizontalAdvance(combo.currentText()) + 20)
+                        self.assertEqual(w.pattern_combo.toolTip(), w.pattern_combo.currentText())
+                        self.assertGreaterEqual(w.pattern_combo.view().minimumWidth(),
+                            w.pattern_combo.fontMetrics().horizontalAdvance(w.pattern_combo.currentText()) + 20)
+                        checks = (w.ordinate_label, w.ordinate_combo, w.labels_check, w.accumulated_check)
+                        centers = [control.geometry().center().y() for control in checks]
+                        self.assertLessEqual(max(centers) - min(centers), 1)
+                        for plot in (w.idf_plot, w.block_plot):
+                            self.assertGreaterEqual(plot.height(), 200)
+                            self.assertLessEqual(plot.height(), 224)
+                        self.assertGreater(w.block_plot.mapTo(w, QPoint()).y(),
+                                           w.idf_plot.mapTo(w, QPoint(0, w.idf_plot.height())).y())
+                        if width == 400 and (mode == 'custom' or font_size == 12):
+                            self.assertGreater(w.controls_scroll.horizontalScrollBar().maximum(), 0)
+                        elif width == 670:
+                            self.assertEqual(w.controls_scroll.horizontalScrollBar().maximum(), 0)
+                        self.assertFalse(w.block_table.isVisible())
+                        self.assertFalse(w.idf_table.isVisible())
         scroll.takeWidget()
 
 

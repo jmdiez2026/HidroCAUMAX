@@ -52,7 +52,8 @@ class TorrentialityWidgetTests(unittest.TestCase):
         self.assertTrue(widget.rainfall_group.isAncestorOf(widget.k_group))
         self.assertEqual(widget.k_title_label.text(), 'Torrencialidad de la lluvia')
         self.assertTrue(widget.k_title_label.font().bold())
-        self.assertEqual(widget.k_factor_label.text(), 'Factor de Torrencialidad (K) [I1/Id]')
+        self.assertEqual(widget.k_factor_label.text(), 'Factor de Torrencialidad (K) [I1/Id] =')
+        self.assertFalse(widget.k_factor_label.wordWrap())
         self.assertEqual(widget.k_clip_button.text(), 'Recortar capa K')
         self.assertEqual(widget.k_export_button.text(), 'Exportar capa K')
         self.assertEqual(widget.k_edit_button.text(), 'Editar ráster')
@@ -200,14 +201,48 @@ class TorrentialityWidgetTests(unittest.TestCase):
                 group = widget.k_group
                 self.assertLessEqual(group.width(), visible_width)
                 self.assertGreaterEqual(group.height(), group.heightForWidth(group.width()))
-                for control in (widget.k_factor_label, widget.k_value_label,
-                                widget.k_clip_button, widget.k_export_button,
+                for control in (widget.k_result_row, widget.k_clip_button, widget.k_export_button,
                                 widget.k_buffer_check, widget.k_edit_button):
                     self.assertLessEqual(control.mapTo(group, control.rect().bottomRight()).x(),
-                                         group.rect().right(), control.text())
+                                         group.rect().right(), control.objectName())
                 for button in (widget.k_clip_button, widget.k_export_button, widget.k_edit_button):
                     self.assertGreaterEqual(button.width(), button.sizeHint().width())
                     self.assertGreaterEqual(button.height(), button.minimumSizeHint().height())
+
+    def test_complete_K_label_equals_and_dynamic_value_stay_on_one_line_at_670_and_400_pixels(self):
+        widget = self.widget
+        for other in (widget.p0_group, widget.clc2000_widget, widget.igme_hydrogeology_widget,
+                      widget.rainfall_table, widget.precipitation_export):
+            other.hide()
+        for point_size in (9, 12):
+            widget.setFont(QFont('DejaVu Sans', point_size))
+            for width in (670, 400, 670):
+                with self.subTest(point_size=point_size, width=width):
+                    widget.set_torrentiality_result(result(10.))
+                    widget.fit_width(width)
+                    widget.resize(width, 1200)
+                    widget.show()
+                    for _ in range(5):
+                        self.app.processEvents()
+                    row = widget.k_result_row
+                    factor, value = widget.k_factor_label, widget.k_value_label
+                    self.assertFalse(factor.wordWrap())
+                    self.assertFalse(value.wordWrap())
+                    self.assertEqual(factor.text(), 'Factor de Torrencialidad (K) [I1/Id] =')
+                    self.assertEqual(value.text(), '10,00')
+                    self.assertGreaterEqual(factor.width(), factor.sizeHint().width())
+                    self.assertGreaterEqual(value.width(), value.sizeHint().width())
+                    self.assertLessEqual(abs(factor.geometry().center().y() - value.geometry().center().y()), 1)
+                    self.assertLessEqual(factor.height(), factor.sizeHint().height())
+                    self.assertGreater(value.geometry().left(), factor.geometry().right())
+                    self.assertLessEqual(row.width(), width)
+                    if width == 670:
+                        self.assertEqual(row.horizontalScrollBar().maximum(), 0)
+                    elif row.widget().minimumWidth() > row.viewport().width():
+                        self.assertGreater(row.horizontalScrollBar().maximum(), 0)
+                        row.horizontalScrollBar().setValue(row.horizontalScrollBar().maximum())
+                        self.assertLessEqual(value.mapTo(row.viewport(), value.rect().bottomRight()).x(),
+                                             row.viewport().rect().right())
 
 
 if __name__ == '__main__':

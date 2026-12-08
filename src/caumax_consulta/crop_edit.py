@@ -116,9 +116,13 @@ def read_edit_grid(path, source, kind, fingerprint, *, expected_sha256=None):
         if band.DataType != gdal.GDT_Float64:
             raise ValueError('Solo se editan recortes GeoTIFF Float64 de HidroCAUMAX.')
         unit = (source_band.GetUnitType() or '').strip().lower()
-        allowed = (('1', 'ratio', 'dimensionless', 'adimensional', 'i1/id', 'i1id')
-                   if kind == 'k' else
-                   ('mm', 'millimeter', 'millimeters', 'millimetre', 'millimetres'))
+        if kind == 'r':
+            from .basin_erosivity import R_BAND_UNITS
+            allowed = R_BAND_UNITS
+        else:
+            allowed = (('1', 'ratio', 'dimensionless', 'adimensional', 'i1/id', 'i1id')
+                       if kind == 'k' else
+                       ('mm', 'millimeter', 'millimeters', 'millimetre', 'millimetres'))
         if unit and unit not in allowed:
             raise ValueError('La fuente no está expresada en la unidad del recorte.')
         scale = source_band.GetScale()
@@ -219,7 +223,8 @@ def _prepare_edited_clip(analysis, grid, edits, destination, *, cancelled, progr
     stats = basin_raster_mean(analysis, grid.source_text, statistics=grid.kind != 'k',
         profile=grid.kind=='pd', value_overrides=overrides, cancelled=cancelled,
         allow_buffer_overrides=grid.buffered,
-        physical_unit='ratio' if grid.kind == 'k' else 'mm',
+        physical_unit=('ratio' if grid.kind == 'k' else
+                       'erosivity' if grid.kind == 'r' else 'mm'),
         progress=lambda pct: progress(pct*.9))
     if stats['status'] not in ('ok','partial') or stats['mean_mm'] is None:
         raise ValueError('No se ha podido recalcular la edición: ' + '; '.join(stats['notes']))
@@ -252,7 +257,11 @@ def _prepare_edited_clip(analysis, grid, edits, destination, *, cancelled, progr
             mask = None
         band.SetScale(grid.scale)
         band.SetOffset(grid.offset)
-        band.SetUnitType('1' if grid.kind == 'k' else 'mm')
+        if grid.kind == 'r':
+            from .basin_erosivity import R_BAND_UNIT
+            band.SetUnitType(R_BAND_UNIT)
+        else:
+            band.SetUnitType('1' if grid.kind == 'k' else 'mm')
         # CreateCopy can carry cached statistics from the unedited crop.
         # QGIS must calculate its rendering range from the new values.
         for key in list(band.GetMetadata()):

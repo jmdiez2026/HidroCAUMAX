@@ -1,5 +1,21 @@
 # HidroCAUMAX
 
+## HidroCAUMAX 1.0.90 (08/12/2026)
+
+- En **Lluvias Máximas (Pd-T)** de **IC-5.2 y SNCZI**, la torrencialidad se presenta en una sola línea: **Factor de Torrencialidad (K) [I1/Id] = 10,00**, con el valor calculado de cada cuenca en rojo y negrita.
+- Debajo aparece **Erosionabilidad de la lluvia Factor R - USLE**, con la **media, el máximo, el mínimo y la desviación típica** del Factor R dentro de la divisoria activa. Los resultados se actualizan automáticamente al cambiar la cuenca o la resolución del MDT, y al aplicar una edición del recorte R.
+- Se utiliza el **ráster numérico continuo de Factor R del INES (MITECO)**, de **25 m**, mediante su servicio oficial WCS. La referencia nacional queda al final de **HidroCAUMAX · Capas de referencia**, con una rampa desde azul claro para R bajo hasta azul oscuro para R alto. La descarga de datos de cálculo se limita a la zona de la cuenca y se conserva para posteriores consultas.
+- El cálculo mantiene la malla y los valores originales de R: el MDT seleccionado determina la divisoria, sin remuestrear R a una resolución más fina. La media y la desviación típica se ponderan por la superficie real de intersección de las celdas, excluyendo NoData y la franja exterior de Buffer. Se indica cualquier cobertura parcial.
+- Las unidades originales del INES son **10²·J·cm·m⁻²·h⁻¹ (media anual)**. Este Factor R representa la **erosividad de la lluvia**; no es la erodibilidad del suelo ni una nueva entrada del cálculo de caudales del Método Racional. Véanse la [integración nacional del INES](https://www.miteco.gob.es/es/biodiversidad/temas/inventarios-nacionales/inventario-nacional-erosion-suelos/estado_actual.html) y su [memoria metodológica y unidades](https://www.miteco.gob.es/content/dam/miteco/es/biodiversidad/servicios/banco-datos-naturaleza/1-ines/1memorias/libro_ines_40_segovia_tcm30-153960.pdf).
+- **Recortar capa R**, **Exportar capa R**, **Buffer** y **Editar Raster** completan la sección. Los GeoTIFF se guardan por defecto en **Factor R_Recortes**. La edición trabaja sobre una copia y recalcula los estadísticos; los resultados, la rampa y los recortes se conservan al guardar y abrir una aplicación.
+- **Aguacero Bloques** reúne en una fila **Duración (h)**, **Número de bloques**, **Duración de cada bloque (min)** y **Patrón de distribución temporal**. **Tc** utiliza la duración del tiempo de concentración actual; **Otra (h)** comienza con Tc y permite escribir otro valor o variarlo de minuto en minuto con las flechas. Cambiar N ajusta Δt; cambiar Δt ajusta N al entero más próximo, conservando la duración seleccionada y la precisión del cálculo.
+- Las gráficas de **Función IDF** y **Pluviograma Sintético** tienen el **80 %** de la altura anterior. Se retiran los controles visibles de Cuadrícula, Formato y Restablecer vista; se conservan rueda, arrastre y doble clic. **Valores del pluviograma** y **Valores de la curva IDF** se muestran debajo de las gráficas, plegados inicialmente.
+- **Tipo gráfico** ofrece **Pluviograma (mm)** y **Hietograma (mm/h)** en la misma línea que **Etiquetas** y **Acumulada**. El botón compacto **Exportar Aguacero e IDF** conserva XLSX, PNG, SVG y PDF. Las aplicaciones antiguas recuperan su duración N×Δt en modo Otra, sin alterar sus resultados.
+- La pestaña **Aguacero Bloques** también se incorpora a **SNCZI**. Utiliza **A, Tc(L) e I1/Id de la cuenca activa** y **Pd(T) de Lluvias Máximas** para el período consultado en Caudales Máximos. Se actualiza al cambiar el período, la resolución del MDT o los resultados de los rásteres de lluvia y torrencialidad. En IC-5.2 se mantienen como origen los campos actuales del Método Racional.
+- Los diálogos **IC-5.2 y SNCZI** se abren superpuestos al diálogo de CAUMAX de origen, con la misma anchura exterior y el borde derecho alineado. El título de CAUMAX queda visible por encima y el análisis se extiende hasta el límite útil de la pantalla, por encima de la barra de tareas. Esta colocación se aplica una sola vez: después se puede mover y redimensionar libremente la ventana de análisis.
+- La etiqueta es **Duración (h)**. En **SNCZI** aparece a su derecha un icono de advertencia que, al pasar el ratón o pulsarlo, recuerda que para cuencas de más de 50 km² el escenario D=Tc no necesariamente es el más desfavorable. **Tc** sigue seleccionado inicialmente; el aviso es informativo.
+- El [manual de usuario](src/caumax_consulta/docs/manual/Manual_HidroCAUMAX_v1.0.pdf) se actualiza a la revisión **1.0.90**, con **38 páginas**, el flujo del Factor R y los nuevos controles de Aguacero Bloques. Se mantienen las mejoras anteriores de Método Racional, K, Pd y P₀.
+
 ## HidroCAUMAX 1.0.89 (08/12/2026)
 
 - **Método Racional** recupera el tamaño y la distribución original de CAUMAX. Se retiran de este formulario las asas añadidas para redimensionar y la redistribución automática de filas y columnas. Los análisis **IC-5.2** y **SNCZI** mantienen sus controles de tamaño y distribución.
@@ -193,7 +209,7 @@ Véase [verificación v1.0.36](docs/verification-1.0.36.md).
 
 Véase [verificación v1.0.35](docs/verification-1.0.35.md).
 
-Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y análisis de cuencas, selección de MDT, morfología, curva hipsométrica, umbral de escorrentía P₀, precipitación diaria máxima Pd y consultas de cuantiles. En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.89**.
+Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y análisis de cuencas, selección de MDT, morfología, curva hipsométrica, umbral de escorrentía P₀, precipitación diaria máxima Pd y consultas de cuantiles. En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.90**.
 
 **Cuenca hidrográfica** admite las capas configuradas manualmente en CAUMAX, incluidas las de 25 m. MDT y direcciones pueden tener distinta extensión si comparten origen, resolución y CRS y cubren toda la cuenca. Se conservan la máscara, divisoria, área y caudal nativos, sin remuestrear ni modificar los archivos. La divisoria de 25 m de la última consulta sustituye a la anterior en QGIS. Véase la [verificación de 1.0.16](docs/verification-1.0.16.md).
 
@@ -319,6 +335,8 @@ En **Método racional**, el recuadro inferior contiene un único logo GEA, cuatr
 
 AEMET · precipitación (inventario histórico), Tramos de ríos · Pfafstetter y Corine Land Cover son capas directas del grupo general, sin un subgrupo intermedio. Los cuatro subgrupos restantes son Extensión zonas inundables, Peligrosidad de inundación · SNCZI, Caracterización agroclimática e IGME.
 
+**Factor R · Erosividad de la lluvia · INES** ocupa el último lugar del grupo de referencia, también cuando se añaden referencias locales opcionales. Se carga con **Capas** y conserva los valores numéricos del servicio oficial; su rampa va de azul claro a azul oscuro. El cálculo de R de cada cuenca utiliza una descarga local de la ventana necesaria y funciona independientemente de que la referencia esté visible.
+
 ## Requisitos
 
 - **QGIS 3.34 a 3.x**, con Python, Qt 5, GDAL y NumPy de su distribución. El código incluye pruebas automatizadas para QGIS; los ensayos con QGIS 3.40.6/GDAL 3.10.3 y los ensayos históricos con Windows corresponden a entregas previas. La nueva entrega requiere comprobarse en sus propios entornos y con los MDT del proyecto.
@@ -328,17 +346,17 @@ AEMET · precipitación (inventario histórico), Tramos de ríos · Pfafstetter 
 - La interpretación morfológica funciona localmente y sin conexión. No necesita claves, cuentas ni servicios de IA.
 - En **Windows de 64 bits**, TauDEM 5.5.0, MPI y sus bibliotecas y datos de GDAL/PROJ están incluidos en el ZIP y se preparan automáticamente. **CAUMAX es el único complemento previo**; el usuario no instala otro complemento ni un motor hidrológico adicional. Se reutilizan las bibliotecas de ejecución de C++ de QGIS/Windows. El paquete de ejecutables integrado es para Windows: en Linux/macOS se requieren los motores GRASS o TauDEM/MPI ya disponibles en esa instalación; no se presenta el ZIP de Windows como un runtime multiplataforma.
 
-La versión v1.0.89 se distribuye en el canal **estable** (`experimental=False`). El código contiene controles de cobertura, NoData y errores. Sus resultados deben revisarse con las fuentes y la resolución de cada proyecto.
+La versión v1.0.90 se distribuye en el canal **estable** (`experimental=False`). El código contiene controles de cobertura, NoData y errores. Sus resultados deben revisarse con las fuentes y la resolución de cada proyecto.
 
 ## Instalación
 
 **Cambio de numeración anterior:** v1.0 reinició la serie pública desde 1.2.13. Los usuarios que aún tengan 1.2.13 deben instalar manualmente el ZIP de la serie 1.0.x; quienes ya tengan 1.0.0 podrán actualizar a 1.0.5 y posteriores desde el gestor de QGIS, con este repositorio habilitado.
 
 
-Descargas de la versión **v1.0.89**
+Descargas de la versión **v1.0.90**
 
-- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.89/HidroCAUMAX_v1_0_89.zip).
-- [Instalador de Windows](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.89/HidroCAUMAX_v1_0_89_Setup.exe), con icono propio de río en crecida.
+- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.90/HidroCAUMAX_v1_0_90.zip).
+- [Instalador de Windows](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.90/HidroCAUMAX_v1_0_90_Setup.exe), con icono propio de río en crecida.
 
 **En Windows**, cierra QGIS, ejecuta el instalador y selecciona tu perfil de QGIS 3. El asistente muestra el destino dentro de `%APPDATA%\QGIS\QGIS3\profiles`, trabaja con el usuario actual y no necesita permisos de administrador. Después, abre QGIS con ese perfil y activa HidroCAUMAX. QGIS y CAUMAX original deben estar instalados previamente. Los perfiles ubicados fuera de la carpeta habitual pueden usar el ZIP desde QGIS.
 
@@ -346,7 +364,7 @@ La instalación nueva se prepara antes de sustituir la anterior. Si ya había Hi
 
 **Instalación mediante ZIP**, válida también en Linux y macOS:
 
-1. Utiliza el archivo **HidroCAUMAX_v1_0_89.zip** de la publicación estable, en la sección **Assets** de GitHub Releases.
+1. Utiliza el archivo **HidroCAUMAX_v1_0_90.zip** de la publicación estable, en la sección **Assets** de GitHub Releases.
 2. En QGIS abre **Complementos → Administrar e instalar complementos → Instalar a partir de ZIP** y selecciona el instalable, sin descomprimirlo.
 3. Si ya utilizas HidroCAUMAX, acepta sustituir el complemento anterior y reinicia QGIS para cargar juntos todos los módulos de la nueva versión. La carpeta interna permanece como **caumax_consulta** para conservar la identidad de instalación.
 4. Activa CAUMAX 3.0, carga sus capas y realiza una consulta válida. Pulsa **Cuenca hidrográfica** para abrir las herramientas ampliadas.
@@ -506,7 +524,7 @@ No se incluyen capas de proyectos, sesiones guardadas, cachés, credenciales ni 
 El empaquetado utiliza **Python 3.10 o posterior** y su biblioteca estándar; no necesita iniciar QGIS:
 
 ```text
-python scripts/build_release.py --output dist --tag v1.0.89
+python scripts/build_release.py --output dist --tag v1.0.90
 ```
 
 Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. Los archivos resultantes quedan fuera del control de versiones mediante `.gitignore`.
@@ -514,8 +532,8 @@ Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. L
 Para añadir el instalador Windows se necesitan **NSIS (`makensis`) y 7-Zip (`7z` o `7zz`)** en la máquina de compilación. No se requiere Python en el equipo donde se ejecuta el instalador:
 
 ```text
-python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_89.zip --manifest dist/release_manifest.json --output-dir dist
-python scripts/build_release.py --output dist --tag v1.0.89 --reuse-zip dist/HidroCAUMAX_v1_0_89.zip --installer dist/HidroCAUMAX_v1_0_89_Setup.exe --installer-manifest dist/installer_manifest.json
+python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_90.zip --manifest dist/release_manifest.json --output-dir dist
+python scripts/build_release.py --output dist --tag v1.0.90 --reuse-zip dist/HidroCAUMAX_v1_0_90.zip --installer dist/HidroCAUMAX_v1_0_90_Setup.exe --installer-manifest dist/installer_manifest.json
 ```
 
 El empaquetador verifica los archivos realmente contenidos en el EXE frente al ZIP, registra las fuentes y la versión del compilador y añade el instalador a las sumas SHA-256 y la página de descarga. El ZIP es reproducible byte a byte; no se presupone que dos versiones distintas de NSIS produzcan un EXE idéntico.

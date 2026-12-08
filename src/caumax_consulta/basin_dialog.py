@@ -8,7 +8,7 @@ from dataclasses import replace
 from copy import deepcopy
 from types import SimpleNamespace
 
-from qgis.PyQt.QtCore import Qt, QTimer, QSettings, QEvent, QSize, pyqtSignal
+from qgis.PyQt.QtCore import Qt, QTimer, QSettings, QEvent, QPoint, QRect, QSize, pyqtSignal
 from qgis.PyQt.QtGui import QBrush, QColor, QFont, QFontMetrics, QIcon, QPalette
 from qgis.PyQt.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QDialog, QDialogButtonBox,
@@ -46,6 +46,40 @@ QPushButton:hover { background-color: #C7E8FF; }
 QPushButton:pressed { background-color: #B1DDF6; }
 QPushButton:disabled { background-color: #EEF6FB; color: #8A9EA8; border-color: #C6DAE5; }
 '''
+
+
+def _available_screen_geometry(window):
+    """Use Qt logical coordinates and the anchor's actual monitor work area."""
+    try:
+        handle = window.windowHandle() if window is not None else None
+        screen = handle.screen() if handle is not None else None
+        if screen is None and window is not None:
+            screen = QApplication.screenAt(window.frameGeometry().center())
+        if screen is not None:
+            return QRect(screen.availableGeometry())
+    except (AttributeError, RuntimeError):
+        pass
+    return QRect(QApplication.desktop().availableGeometry(window))
+
+
+def _initial_basin_frame(available, *, source_frame=None, source_client_top=None,
+                         fallback_frame=None, minimum_width=380, minimum_frame_height=1):
+    """Plan an exterior frame without assuming a title or taskbar height."""
+    if source_frame is not None and not source_frame.isEmpty():
+        width, right = source_frame.width(), source_frame.right()
+        top = source_frame.top() if source_client_top is None else source_client_top
+    else:
+        target = (fallback_frame.intersected(available)
+                  if fallback_frame is not None else QRect(available))
+        if target.isEmpty():
+            target = QRect(available)
+        width = max(minimum_width, round(target.width() * .36))
+        right, top = target.right(), target.top()
+    width = max(1, min(width, available.width()))
+    right = max(available.left() + width - 1, min(right, available.right()))
+    minimum_frame_height = max(1, min(minimum_frame_height, available.height()))
+    top = max(available.top(), min(top, available.bottom() - minimum_frame_height + 1))
+    return QRect(right - width + 1, top, width, available.bottom() - top + 1)
 
 
 def _rational_morphology_color(key):
@@ -166,9 +200,9 @@ class BasinDialog(QDialog):
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.setModal(False)
         self.setWindowModality(Qt.NonModal)
-        self._place_once = is_rational_query(query)
+        self._place_once = True
         self._initial_placement_done = False
-        if self._place_once:
+        if is_rational_query(query):
             self.setWindowFlag(Qt.WindowMaximizeButtonHint, True)
         self.query, self.iface = query, iface
         self.analysis = None
@@ -291,9 +325,7 @@ class BasinDialog(QDialog):
         discharge_tab = ('Caudales Máximos (Qp-T)' if self._responsive_rational else
                          'Caudales Máximos (Qci-n)')
         analysis_titles = [discharge_tab, 'Lluvias Máximas (Pd-T)', 'Morfometría',
-                           'Umbral Escorrentía (Po)', 'Agroclimático']
-        if self._responsive_rational:
-            analysis_titles.append('Aguacero Bloques')
+                           'Umbral Escorrentía (Po)', 'Agroclimático', 'Aguacero Bloques']
         for title in analysis_titles:
             page = QWidget(self.analysis_tabs)
             page_layout = QVBoxLayout(page)
@@ -434,6 +466,8 @@ class BasinDialog(QDialog):
         self.basin_hydrology_widget.set_rational_precipitation_style(is_rational_query(query))
         from .basin_torrentiality_controller import BasinTorrentialityController
         self._torrentiality_controller = BasinTorrentialityController(self)
+        from .basin_erosivity_controller import BasinErosivityController
+        self._erosivity_controller = BasinErosivityController(self)
         self._vector_map_link = BasinVectorTableLink(self)
         from .soil_basin_controller import SoilBasinController
         self._soil_basin_controller = SoilBasinController(self)
@@ -464,19 +498,24 @@ class BasinDialog(QDialog):
         climate = self._agroclimate_controller.widget
         self.storm_blocks_widget = None
         self._storm_export_controller = None
+        self._snczi_storm_controller = None
         self._storm_inputs = None
         self._storm_input_message = ''
         self._storm_native_bound = False
-        if self._responsive_rational:
-            from .rational_storm_inputs import saved_native_storm_inputs
-            from .storm_blocks_widget import StormBlocksWidget
-            from .storm_blocks_export import StormBlocksExportController
+        from .rational_storm_inputs import saved_native_storm_inputs
+        from .storm_blocks_widget import StormBlocksWidget
+        from .storm_blocks_export import StormBlocksExportController
 
-            self.storm_blocks_widget = StormBlocksWidget(body)
+        self.storm_blocks_widget = StormBlocksWidget(body)
+        self.storm_blocks_widget.set_source_context('rational' if self._responsive_rational else 'snczi')
+        if self._responsive_rational:
             self._storm_inputs = saved_native_storm_inputs(query)
-            self.storm_blocks_widget.set_inputs(self._storm_inputs)
-            self.storm_blocks_widget.changed.connect(self._storm_controls_changed)
-            self._storm_export_controller = StormBlocksExportController(self.storm_blocks_widget, parent=self)
+        self.storm_blocks_widget.set_inputs(self._storm_inputs)
+        self.storm_blocks_widget.changed.connect(self._storm_controls_changed)
+        self._storm_export_controller = StormBlocksExportController(self.storm_blocks_widget, parent=self)
+        if not self._responsive_rational:
+            from .snczi_storm_controller import SNCZIStormController
+            self._snczi_storm_controller = SNCZIStormController(self, self._set_snczi_storm_inputs)
         terrain_sections = (self.morphology_group, self.terrain_raster_panel, self.hypsometry_widget,
                             self.course_terrain_widget)
         self._analysis_sections = (*terrain_sections, discharge_widget, self.basin_hydrology_widget, climate)
@@ -852,14 +891,18 @@ class BasinDialog(QDialog):
                 for button in getattr(parent, 'buttonsAndLayers', {}):
                     self._connect_parent(button.toggled, self._parent_query_changed)
         self._qgis_window = getattr(self.iface, 'mainWindow', lambda: None)()
+        self._placement_origin = None
+        if parent is not None:
+            origin = parent.window()
+            if isinstance(origin, QDialog) and origin is not self._qgis_window:
+                self._placement_origin = origin
         self._placement_timer = QTimer(self)
         self._placement_timer.setSingleShot(True)
         self._placement_timer.timeout.connect(self._place_beside_map)
         if self._qgis_window is not None:
             self._qgis_window.installEventFilter(self)
-        available = (self._qgis_window.frameGeometry() if self._qgis_window is not None
-                     else QApplication.desktop().availableGeometry(self))
-        self.resize(round(available.width() * .36), max(300, available.height() - 40))
+        available = _available_screen_geometry(self._placement_origin or self._qgis_window or self)
+        self.resize(round(available.width() * .36), available.height())
         self._row_timer.start(0)
         from .delineation_cleanup import register_dialog
         register_dialog(self)
@@ -907,12 +950,29 @@ class BasinDialog(QDialog):
 
     def set_rational_storm_inputs(self, inputs, message=''):
         """Publish the current native fields without reading rainfall rasters."""
-        if self._disposed or self.storm_blocks_widget is None:
+        if self._disposed or self.storm_blocks_widget is None or not self._responsive_rational:
             return
         self._storm_native_bound = True
         self._storm_inputs = deepcopy(inputs)
         self._storm_input_message = str(message)
         self.storm_blocks_widget.set_inputs(self._storm_inputs, message=message)
+
+    def _set_snczi_storm_inputs(self, inputs, message=''):
+        """Publish the current SNCZI basin and Pd(T), preserving its own context."""
+        if self._disposed or self._responsive_rational or self.storm_blocks_widget is None:
+            return
+        self._storm_inputs = deepcopy(inputs)
+        self._storm_input_message = str(message)
+        self.storm_blocks_widget.set_inputs(self._storm_inputs, message=message)
+        if not (self._smoothing_loading or self._basin_hydrology_loading or self._quantiles_loading):
+            # Derived storm inputs do not change the map. Retain the saved
+            # offline image when the original MDT is unavailable on reopening.
+            self._cache_variant_state()
+
+    def _refresh_snczi_storm_inputs(self):
+        controller = getattr(self, '_snczi_storm_controller', None)
+        if controller is not None:
+            controller.refresh()
 
     def _block_storm_inputs(self, message='Esperando a que termine la actualización de la cuenca activa.'):
         if getattr(self, 'storm_blocks_widget', None) is None:
@@ -966,18 +1026,40 @@ class BasinDialog(QDialog):
         return super().eventFilter(watched, event)
 
     def _place_beside_map(self):
-        if (self._disposed or self._initial_placement_done or self._qgis_window is None
-                or self._qgis_window.isMinimized()):
+        """Place once over the source CAUMAX dialog, then leave user geometry alone."""
+        if self._disposed or self._initial_placement_done or not self.isVisible():
             return
-        available = QApplication.desktop().availableGeometry(self._qgis_window)
-        target = self._qgis_window.frameGeometry().intersected(available)
+        if self.isMaximized() or self.isMinimized():
+            self._initial_placement_done = True
+            return
+        origin = self._placement_origin
+        try:
+            if origin is not None and (not origin.isVisible() or origin.isMinimized()):
+                origin = None
+        except RuntimeError:
+            origin = None
+        anchor = origin or self._qgis_window or self
+        available = _available_screen_geometry(anchor)
+        source_frame = origin.frameGeometry() if origin is not None else None
+        source_top = origin.mapToGlobal(QPoint(0, 0)).y() if origin is not None else None
+        fallback = self._qgis_window.frameGeometry() if self._qgis_window is not None else None
         frame = self.frameGeometry()
         border_width = max(0, frame.width() - self.width())
         border_height = max(0, frame.height() - self.height())
-        self.resize(max(1, round(target.width() * .36) - border_width),
-                    max(1, target.height() - border_height))
-        self.move(target.right() - self.frameGeometry().width() + 1, target.top())
-        self._initial_placement_done = self._place_once
+        target = _initial_basin_frame(available, source_frame=source_frame,
+            source_client_top=source_top, fallback_frame=fallback,
+            minimum_width=self.minimumWidth() + border_width,
+            minimum_frame_height=self.minimumHeight() + border_height)
+        # A small source window or work area can be below the usual minimum.
+        # Preserve its requested exterior bounds; internal areas can scroll.
+        width = max(1, target.width() - border_width)
+        height = max(1, target.height() - border_height)
+        self.setMinimumSize(min(self.minimumWidth(), width), min(self.minimumHeight(), height))
+        self.resize(width, height)
+        actual = self.frameGeometry()
+        destination = QPoint(target.right() - actual.width() + 1, target.top())
+        self.move(self.pos() + destination - actual.topLeft())
+        self._initial_placement_done = True
 
     def _fit_rows(self):
         if self._disposed:
@@ -1355,6 +1437,7 @@ class BasinDialog(QDialog):
     def _clear_interpretations(self):
         """Do not retain comments from an earlier basin while recalculating."""
         self._interpretations_valid = False
+        self._refresh_snczi_storm_inputs()
         for row in range(self.table.rowCount()):
             self.table.item(row, 2).setText('')
             self.table.item(row, 2).setToolTip('')
@@ -1749,18 +1832,29 @@ class BasinDialog(QDialog):
             return
         self.quantiles_widget.course_profile.set_period(state['input_period'], state['extrapolate'])
         self._render_interpretations()
+        self._refresh_snczi_storm_inputs()
         self._cache_variant_state()
 
     def _basin_hydrology_changed(self, *args):
         if self._basin_hydrology_loading or self._smoothing_loading or self._disposed:
             return
         self._render_interpretations()
+        self._refresh_snczi_storm_inputs()
         self._cache_variant_state()
 
     def _basin_hydrology_busy(self, *, include_editor=True):
+        # R is a separate rainfall-erosivity result. Downloading its source or
+        # calculating its mean must not block K, P0/Pd or the rational workflow.
+        # Its crop/editor still owns the map during a mutation, like the other
+        # crop tools. A changed basin cancels/discards the independent R task.
+        erosivity_editing = any(item is not None for item in (
+            self._erosivity_controller._crop_task,
+            self._erosivity_controller._edit_task,
+            self._erosivity_controller._editor))
         return bool(self._surface_pending or (include_editor and self._clip_editor is not None)
                     or self._clip_edit_task is not None or
                     self._torrentiality_controller.busy or
+                    erosivity_editing or
                     (self._basin_hydrology_controller and self._basin_hydrology_controller.busy))
 
     def _calculate_auto_basin_hydrology(self):
@@ -1785,6 +1879,7 @@ class BasinDialog(QDialog):
         if (self._disposed or self.analysis is None or self._saving_project
                 or self._resolution_pending or self._surface_pending or not self._surface_valid
                 or self._clip_editor is not None or self._clip_edit_task is not None
+                or self._erosivity_controller._editor is not None
                 or self._po_clip_task is not None):
             return
         if self._drainage_timer.isActive() or (self._drainage_controller and self._drainage_controller.busy):
@@ -1810,7 +1905,9 @@ class BasinDialog(QDialog):
         available = self.analysis is not None and not self._resolution_pending and self._surface_valid
         self.terrain_raster_panel.suspend(self._surface_pending or not available)
         recovering_legacy_areas = self._legacy_area_task is not None
-        editing = self._clip_editor is not None or self._torrentiality_controller._editor is not None
+        editing = (self._clip_editor is not None
+                   or self._torrentiality_controller._editor is not None
+                   or self._erosivity_controller._editor is not None)
         self.course_terrain_widget.setEnabled(not editing)
         self.basin_hydrology_widget.cancel_button.setText('Cancelar edición' if editing else 'Cancelar cálculo')
         self.basin_hydrology_widget.set_busy(busy, 'Edición del recorte en curso.' if editing else '')
@@ -1828,8 +1925,12 @@ class BasinDialog(QDialog):
         self._refresh_drainage_controls()
         self._refresh_outlet_button()
         self._torrentiality_controller.refresh()
+        self._erosivity_controller.refresh()
+        self.basin_hydrology_widget.cancel_button.setVisible(
+            busy or self._erosivity_controller.busy)
         if self._storm_native_bound and self._torrentiality_controller.storm_pending:
             self._block_storm_inputs('Esperando al factor de torrencialidad de la cuenca activa.')
+        self._refresh_snczi_storm_inputs()
 
     def _cancel_legacy_area_recovery(self):
         """Cancel out-of-date D8 area reconstruction when the basin changes."""
@@ -2218,6 +2319,9 @@ class BasinDialog(QDialog):
             return
         if kind == 'k':
             self._torrentiality_controller.show_buffer(visible)
+            return
+        if kind == 'r':
+            self._erosivity_controller.show_buffer(visible)
             return
         layer = self._active_clip_layer(kind)
         if layer is not None:
@@ -2682,9 +2786,12 @@ class BasinDialog(QDialog):
 
     def _cancel_basin_hydrology(self):
         self._auto_hydrology_timer.stop()
-        was_busy = self._basin_hydrology_busy()
-        was_editing = self._clip_editor is not None or self._torrentiality_controller._editor is not None
+        was_busy = self._basin_hydrology_busy() or self._erosivity_controller.busy
+        was_editing = (self._clip_editor is not None
+                       or self._torrentiality_controller._editor is not None
+                       or self._erosivity_controller._editor is not None)
         self._torrentiality_controller.cancel()
+        self._erosivity_controller.cancel()
         if self._surface_pending:
             self._cancel_surface()
             self._surface_valid = False
@@ -3418,6 +3525,7 @@ class BasinDialog(QDialog):
         self.terrain_raster_panel.clear()
         self._soil_basin_controller.clear()
         self._torrentiality_controller.clear()
+        self._erosivity_controller.clear()
         self._clc2000_controller.clear()
         self._igme_hydrogeology_controller.clear()
         if self._agroclimate_controller is not None:
@@ -4095,6 +4203,9 @@ class BasinDialog(QDialog):
         torrentiality = self._torrentiality_controller.snapshot()
         if torrentiality is not None:
             state['torrentiality'] = torrentiality
+        erosivity = self._erosivity_controller.snapshot()
+        if erosivity is not None:
+            state['erosivity'] = erosivity
         if self.storm_blocks_widget is not None:
             state['storm_blocks'] = dict(version=1,
                 controls=self.storm_blocks_widget.snapshot(),
@@ -4684,12 +4795,13 @@ class BasinDialog(QDialog):
             self.quantiles_widget.course_profile.restore_snapshot(state['course_flow_profile'])
         self.basin_hydrology_widget.set_analysis(self.analysis, state=state.get('basin_hydrology'))
         self._torrentiality_controller.restore(state.get('torrentiality'))
+        self._erosivity_controller.restore(state.get('erosivity'))
         storm = state.get('storm_blocks')
         if self.storm_blocks_widget is not None and storm is not None:
             self.storm_blocks_widget.restore(storm['controls'])
             # A cached MDT's saved inputs cannot replace fields currently
             # being displayed in the live CAUMAX calculation.
-            if not self._storm_native_bound:
+            if self._responsive_rational and not self._storm_native_bound:
                 self._storm_inputs = deepcopy(storm['inputs'])
                 self._storm_input_message = ''
                 self.storm_blocks_widget.set_inputs(self._storm_inputs)
@@ -4721,6 +4833,7 @@ class BasinDialog(QDialog):
         if (self.smooth_check.isChecked()
                 and float(state['degree']) != self.smoothing_degree.value()):
             self._queue_smoothing()
+        self._refresh_snczi_storm_inputs()
 
     def _export_consultation_layers(self):
         """Export the current closure and basin without prompting for two paths.
@@ -4903,6 +5016,8 @@ class BasinDialog(QDialog):
         if self._disposed:
             return
         self._disposed = True
+        if self._snczi_storm_controller is not None:
+            self._snczi_storm_controller.dispose()
         if self._storm_export_controller is not None:
             self._storm_export_controller.dispose()
         if self.storm_blocks_widget is not None:
@@ -4914,6 +5029,7 @@ class BasinDialog(QDialog):
                     task.preserve_generated_files = True
         self._soil_basin_controller.dispose(preserve_generated_files=preserve_generated_files)
         self._torrentiality_controller.dispose(preserve_generated_files=preserve_generated_files)
+        self._erosivity_controller.dispose(preserve_generated_files=preserve_generated_files)
         self.terrain_raster_panel.dispose()
         self._clc2000_controller.dispose()
         self._igme_hydrogeology_controller.dispose()

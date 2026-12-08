@@ -4,8 +4,17 @@ La pestaña del análisis IC-5.2 toma una instantánea de los cuatro valores act
 del Método racional: `txtArea` (km²), `txtRainfall` (Pd, mm),
 `txtConcentrationTime` (Tc(L), h) y `txtI1Id` (factor de torrencialidad).
 El periodo de retorno acompaña a la instantánea como información de procedencia.
-El motor no consulta la pestaña Pd(T), no estima otra precipitación y no cambia
-el cálculo nativo ni sus campos.
+En este flujo no se sustituye Pd por otra estimación de la pestaña de lluvias,
+y el aguacero no cambia el cálculo nativo ni sus campos.
+
+En **SNCZI**, la misma pestaña toma A y Tc(L) de la morfología de la cuenca
+activa, I1/Id de su resultado de torrencialidad y Pd(T) de **Lluvias Máximas**
+para el período actualmente consultado en **Caudales Máximos**. Se reutilizan
+los estadísticos de lluvia y su interpolación por celda, con la misma opción
+de extrapolación. Los cambios de período, MDT, cuenca o resultados de los
+rásteres de lluvia e I1/Id actualizan el aguacero. Durante la actualización se
+retira el resultado anterior hasta que las entradas correspondan a la cuenca
+activa; un dato ausente se conserva como ausente.
 
 ## IDF genérica
 
@@ -23,7 +32,8 @@ F_a(t)=K^{3.5287-2.5287t^{0.1}},\qquad
 I(t)=I_d F_a(t),\qquad P(t)=I(t)t.
 \]
 
-KA se aplica **una sola vez** a Pd sin corregir (`txtRainfall`). Se conservan
+KA se aplica **una sola vez** a Pd sin corregir (`txtRainfall` en IC-5.2;
+media espacial Pd(T) en SNCZI). Se conservan
 los coeficientes decimales publicados y no se fuerza artificialmente P(24 h)=Pd.
 Sin una IDF observada no se determina Fb ni se evalúa max(Fa,Fb); la salida se
 identifica como IDF genérica. No se añade otro factor regional ni un
@@ -31,9 +41,26 @@ multiplicador de cambio climático.
 
 ## Duración y reparto de bloques
 
-La duración del aguacero es D=N×Δt, con valores iniciales N=10 y Δt=3 min.
-**D es independiente de Tc(L)**. Tc se conserva como punto de referencia en la
-curva y se evalúa I(Tc). Las muestras de tabla incluyen los tiempos estándar
+La duración del aguacero se selecciona con **Duración (h)**. La opción inicial
+**Tc** utiliza el tiempo de concentración actual: D=60×Tc(L), en minutos.
+**Otra (h)** permite escribir una duración distinta; al seleccionarla se
+inicializa con el Tc vigente y sus flechas avanzan o retroceden un minuto
+(1/60 h). Esta duración manual se conserva cuando cambia el Tc de la cuenca.
+
+Siempre se cumple **D=N×Δt**. N comienza en 10. Cambiar N recalcula Δt=D/N;
+al introducir otro intervalo se elige el número entero de bloques más próximo
+y se vuelve a resolver Δt=D/N, conservando exactamente la duración seleccionada.
+El cálculo usa la precisión interna, no el intervalo redondeado en pantalla.
+Las configuraciones antiguas se recuperan como **Otra (h)** con su duración
+original N×Δt, sin alterar un aguacero guardado.
+
+En SNCZI, el icono junto a **Duración (h)** informa, al pasar el ratón o
+pulsarlo: «Para cuencas de tamaño >50 km² el escenario D=Tc no necesariamente
+es el más desfavorable como ocurre en el Método Racional.» Es un aviso
+informativo y la duración inicial sigue siendo Tc.
+
+Tc también se conserva como punto de referencia en la curva y se evalúa I(Tc).
+Las muestras de tabla incluyen los tiempos estándar
 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 360, 720 y 1440 min, más Δt, D y Tc.
 
 Se forman los incrementos ΔPi=P(iΔt)−P((i−1)Δt), con P(0)=0. Los cinco
@@ -71,5 +98,20 @@ los seis patrones, los casos par/impar y la conservación de masa.
 
 Ejemplo de referencia: A=3 km², Pd=84,32 mm, Tc=0,5 h, I1/Id=10, N=5 y
 Δt=6 min. Se obtiene P(D)=25,11830254314708 mm e I(D)=50,23660508629416 mm/h.
-El orden central de los incrementos es 4, 2, 1, 3, 5. Modificar Tc sin modificar
-N, Δt ni los restantes datos cambia su marcador IDF, conservando el aguacero.
+El orden central de los incrementos es 4, 2, 1, 3, 5. En modo **Otra (h)**,
+modificar Tc sin cambiar D, N ni los restantes datos cambia su marcador IDF,
+conservando el aguacero. En modo **Tc**, el cambio actualiza también D y Δt.
+
+## Presentación
+
+Duración, Número de bloques, Duración de cada bloque y Patrón de distribución
+temporal comparten una fila compacta. La curva IDF y el **Pluviograma Sintético**
+se presentan en vertical y sus gráficas tienen el 80 % de la altura anterior.
+Las tablas **Valores del pluviograma** y **Valores de la curva IDF** aparecen
+debajo de los gráficos, plegadas inicialmente.
+
+**Tipo gráfico** permite elegir **Pluviograma (mm)** o **Hietograma (mm/h)**,
+junto a **Etiquetas** y **Acumulada**. Las gráficas conservan ampliación,
+desplazamiento y doble clic para recuperar la vista. **Exportar Aguacero e IDF**
+guarda los datos y las dos gráficas en los formatos existentes; el plegado de
+las tablas no elimina sus valores ni limita su exportación.

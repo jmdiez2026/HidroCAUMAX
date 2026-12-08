@@ -11,9 +11,9 @@ import math
 import unittest
 
 from caumax_consulta.storm_blocks import (
-    PATTERN_IDS, STANDARD_DURATIONS_MINUTES, StormConfig, StormInputs,
+    MAX_BLOCKS, PATTERN_IDS, STANDARD_DURATIONS_MINUTES, StormConfig, StormInputs,
     areal_factor, calculate_storm, factor_at, idf_point, intensity_at,
-    normalise_config, normalise_inputs,
+    normalise_config, normalise_inputs, resolve_duration_config,
 )
 
 
@@ -122,6 +122,7 @@ class StormBlocksTests(unittest.TestCase):
                         previous = row.cumulative_mm
 
     def test_tc_is_an_independent_marker_and_period_is_only_provenance(self):
+        # Legacy API calls retain their original explicit N*dt duration.
         short = calculate_storm(self.inputs)
         long = calculate_storm(dict(self.inputs, concentration_time_h=3.7, return_period=100))
         self.assertEqual(short.duration_minutes, 30)
@@ -137,6 +138,110 @@ class StormBlocksTests(unittest.TestCase):
         without_period = dict(self.inputs)
         without_period.pop('return_period')
         self.assertEqual(calculate_storm(without_period).blocks, short.blocks)
+
+    def test_selected_tc_retains_full_precision_and_exact_last_endpoint(self):
+        tc = 0.123456789012345
+        duration = tc * 60
+        resolved = resolve_duration_config(concentration_time_h=tc, block_count=3)
+        self.assertEqual(resolved.duration_mode, 'tc')
+        self.assertEqual(resolved.duration_hours, tc)
+        self.assertEqual(resolved.duration_minutes, duration)
+        self.assertEqual(resolved.block_minutes, duration / 3)
+        self.assertNotEqual(resolved.block_count * resolved.block_minutes, duration)
+        with self.assertRaises(FrozenInstanceError):
+            resolved.duration_hours = 1
+        for pattern in PATTERN_IDS:
+            with self.subTest(pattern=pattern):
+                result = calculate_storm(
+                    dict(self.inputs, concentration_time_h=tc), block_count=3,
+                    block_minutes=round(resolved.block_minutes, 2),
+                    duration_mode='tc', duration_hours=12, pattern=pattern)
+                self.assertEqual(result.duration_minutes, duration)
+                self.assertEqual(result.config.block_minutes, duration / 3)
+                self.assertEqual(result.blocks[-1].end_minutes, duration)
+                self.assertEqual(result.increments[-1].duration_minutes, duration)
+                self.assertEqual(result.total_depth_mm, result.tc_point.depth_mm)
+                self.assertNear(math.fsum(row.depth_mm for row in result.blocks),
+                                result.total_depth_mm)
+
+    def test_tc_tracks_new_inputs_while_custom_duration_remains_unchanged(self):
+        first = calculate_storm(self.inputs, duration_mode='tc', block_count=7)
+        changed_inputs = dict(self.inputs, concentration_time_h=4.111234567890123)
+        updated = calculate_storm(changed_inputs, duration_mode='tc', duration_hours=.5,
+                                  block_count=7)
+        self.assertEqual(first.duration_minutes, 30)
+        self.assertEqual(updated.duration_minutes, changed_inputs['concentration_time_h'] * 60)
+        self.assertNotEqual(first.total_depth_mm, updated.total_depth_mm)
+        hours = 1.23456789012345
+        custom = calculate_storm(self.inputs, duration_mode='custom', duration_hours=hours,
+                                 block_count=17)
+        custom_updated = calculate_storm(changed_inputs, duration_mode='custom',
+                                         duration_hours=hours, block_count=17)
+        self.assertEqual(custom.duration_minutes, hours * 60)
+        self.assertEqual(custom.blocks, custom_updated.blocks)
+        self.assertEqual(custom.increments, custom_updated.increments)
+        self.assertNotEqual(custom.tc_point, custom_updated.tc_point)
+        self.assertEqual(custom.total_depth_mm,
+                         idf_point(self.inputs, hours * 60).depth_mm)
+
+    def test_changing_count_changes_only_subdivision_of_selected_duration(self):
+        hours = 4.111234567890123
+        initial = resolve_duration_config(duration_mode='custom', duration_hours=hours)
+        updated = resolve_duration_config(duration_mode='custom', duration_hours=hours,
+                                           block_count=29, changed='block_count',
+                                           block_minutes=round(initial.block_minutes, 2))
+        self.assertEqual(initial.duration_hours, updated.duration_hours)
+        self.assertEqual(initial.duration_minutes, updated.duration_minutes)
+        self.assertEqual(updated.block_count, 29)
+        self.assertEqual(updated.block_minutes, hours * 60 / 29)
+        self.assertNotEqual(updated.block_minutes, round(updated.block_minutes, 2))
+
+    def test_editing_interval_chooses_nearest_valid_count_and_keeps_duration(self):
+        # D=30: N=2.5 rounds upwards, extremes choose the nearest valid N.
+        for requested, count in ((12., 3), (12.01, 2), (11.99, 3),
+                                  (40., 1), (1e300, 1), (1e-300, MAX_BLOCKS)):
+            with self.subTest(requested=requested):
+                resolved = resolve_duration_config(
+                    concentration_time_h=.5, block_minutes=requested, changed='block_minutes')
+                self.assertEqual(resolved.duration_minutes, 30)
+                self.assertEqual(resolved.duration_hours, .5)
+                self.assertEqual(resolved.block_count, count)
+                self.assertEqual(resolved.block_minutes, 30 / count)
+
+    def test_missing_tc_stays_pending_and_first_custom_duration_initialises_from_tc(self):
+        pending = resolve_duration_config(duration_hours=8, block_count=13)
+        self.assertIsNone(pending.duration_hours)
+        self.assertIsNone(pending.duration_minutes)
+        self.assertIsNone(pending.block_minutes)
+        self.assertEqual(pending.block_count, 13)
+        hours = .123456789012345
+        custom = resolve_duration_config(concentration_time_h=hours, duration_mode='custom')
+        self.assertEqual(custom.duration_hours, hours)
+        selected = resolve_duration_config(concentration_time_h=2, duration_mode='custom',
+                                            duration_hours=custom.duration_hours)
+        self.assertEqual(custom, selected)
+
+    def test_selected_duration_rejects_nonfinite_or_out_of_domain_without_clamping(self):
+        for mode, field in (('tc', 'concentration_time_h'), ('custom', 'duration_hours')):
+            for value in (0, -1, 24.00001, math.nan, math.inf, 1e308, True, '2'):
+                with self.subTest(mode=mode, value=value), self.assertRaises(ValueError):
+                    resolve_duration_config(duration_mode=mode, **{field: value})
+        for settings in ({'duration_mode': 'unknown'}, {'changed': 'unknown'},
+                         {'duration_mode': 'custom'}, {'block_count': 0},
+                         {'block_count': 2.5}, {'block_count': True},
+                         {'concentration_time_h': 5e-324, 'block_count': MAX_BLOCKS}):
+            with self.subTest(settings=settings), self.assertRaises(ValueError):
+                resolve_duration_config(**settings)
+        for minutes in (None, 0, -1, True, '3', math.nan, math.inf):
+            with self.subTest(minutes=minutes), self.assertRaises(ValueError):
+                resolve_duration_config(concentration_time_h=1, block_minutes=minutes,
+                                         changed='block_minutes')
+        for hours in (24.00001, math.nan, math.inf):
+            with self.subTest(hours=hours), self.assertRaises(ValueError):
+                calculate_storm(self.inputs, duration_mode='custom', duration_hours=hours)
+        self.assertEqual(resolve_duration_config(concentration_time_h=24).duration_minutes, 1440)
+        with self.assertRaises(ValueError):
+            calculate_storm(self.inputs, duration_hours=1)
 
     def test_flat_ratio_and_single_block_have_no_hidden_multiplier(self):
         result = calculate_storm(dict(self.inputs, torrentiality=1), block_minutes=7)

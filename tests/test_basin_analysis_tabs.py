@@ -1,4 +1,5 @@
 """Verify the shared basin-analysis tabs in both native CAUMAX workflows."""
+from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -178,13 +179,12 @@ class BasinAnalysisTabTests(unittest.TestCase):
                             dialog.course_terrain_widget, discharge, dialog.basin_hydrology_widget)
                 climate = dialog._agroclimate_controller.widget
                 sections += (climate,)
-                if not snczi:
-                    sections += (dialog.storm_blocks_widget,)
+                sections += (dialog.storm_blocks_widget,)
                 sections += (dialog.progress,)
 
                 self.assertIsInstance(tabs, QTabWidget)
                 self.assertIsInstance(scroll, QScrollArea)
-                count = 5 if snczi else 6
+                count = 6
                 self.assertEqual(tabs.count(), count)
                 self.assertEqual(tabs.tabText(tabs.currentIndex()),
                                  'Caudales Máximos (Qci-n)' if snczi else 'Caudales Máximos (Qp-T)')
@@ -195,8 +195,7 @@ class BasinAnalysisTabTests(unittest.TestCase):
                     self.assertEqual(dialog.windowTitle(), 'HidroCAUMAX · IC-5.2-Análisis Cuenca')
                 labels = ['Caudales Máximos (Qci-n)' if snczi else 'Caudales Máximos (Qp-T)',
                           'Lluvias Máximas (Pd-T)', 'Morfometría', 'Umbral Escorrentía (Po)', 'Agroclimático']
-                if not snczi:
-                    labels.append('Aguacero Bloques')
+                labels.append('Aguacero Bloques')
                 self.assertEqual([tabs.tabText(i) for i in range(count)], labels)
                 pages = tuple(tabs.widget(i) for i in range(count))
                 self.assertLess(dialog.layout().indexOf(dialog.analysis_header_scroll), dialog.layout().indexOf(tabs))
@@ -251,6 +250,17 @@ class BasinAnalysisTabTests(unittest.TestCase):
                             self.assertEqual(climate.table.rowCount(), 17)
                         else:
                             self.assertEqual(visible_sections, (dialog.storm_blocks_widget,))
+                            if snczi:
+                                # A concurrently open rational calculation must
+                                # never supply another basin's rainfall.
+                                own_inputs = deepcopy(dialog.storm_blocks_widget.inputs)
+                                own_result = dialog.storm_blocks_widget.result
+                                dialog.set_rational_storm_inputs(dict(
+                                    area_km2=3., precipitation_mm=84.32,
+                                    concentration_time_h=.5, torrentiality=10.,
+                                    return_period=100.))
+                                self.assertEqual(dialog.storm_blocks_widget.inputs, own_inputs)
+                                self.assertIs(dialog.storm_blocks_widget.result, own_result)
                         for other in (page for page in pages if page is not pages[index]):
                             self.assertFalse(other.isAncestorOf(scroll))
                         self.assertIs(dialog.body_scroll, scroll)

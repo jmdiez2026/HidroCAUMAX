@@ -94,7 +94,10 @@ class StormLiveBridgeTests(unittest.TestCase):
         self.widget.block_minutes.setValue(4.)
         self.widget.pattern_combo.setCurrentIndex(self.widget.pattern_combo.findData('late'))
         self.fixture.flush(160)
-        self.assertEqual(self.widget.result.duration_minutes, 48.)
+        self.assertEqual(self.widget.result.duration_minutes,
+                         self.widget.result.inputs.concentration_time_h * 60.)
+        self.assertAlmostEqual(self.widget.result.config.block_minutes * self.widget.result.config.block_count,
+                               self.widget.result.duration_minutes)
         self.assertEqual(self.fixture.stages, [])
         self.assertEqual({name: getattr(self.native, name).text() for name in values}, values)
 
@@ -166,7 +169,8 @@ class StormPortableApplicationTests(unittest.TestCase):
 
     def configure(self):
         config = self.widget.snapshot()
-        config.update(block_count=16, block_minutes=5., pattern='early',
+        config.update(block_count=16, block_minutes=5., duration_mode='custom',
+                      duration_hours=16 * 5 / 60, pattern='early',
                       labels=False, grid=False, show_accumulated=False, ordinate='intensity')
         config['idf_style'] = dict(color='#173d52', width=3., line_style='solid')
         self.widget.restore(config)
@@ -227,8 +231,13 @@ class StormPortableApplicationTests(unittest.TestCase):
         self.assertTrue(controller.storm_pending)
 
     def test_invalid_duration_draft_survives_save_but_has_no_exportable_result(self):
-        self.widget.block_count.setValue(1000)
-        self.widget.block_minutes.setValue(3.)
+        # A legacy application may contain an invalid draft. The new duration
+        # controls keep D fixed, so changing N or dt cannot create this draft.
+        legacy = self.widget.snapshot()
+        for key in ('duration_mode', 'duration_hours', 'pluviogram_table_expanded', 'idf_table_expanded'):
+            legacy.pop(key)
+        legacy.update(version=1, block_count=1000, block_minutes=3.)
+        self.widget.restore(legacy)
         self.widget.recalculate()
         self.assertIsNone(self.widget.result)
         state = self.dialog.get_smoothing_state()['storm_blocks']

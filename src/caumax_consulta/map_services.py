@@ -15,13 +15,15 @@ from qgis.core import (Qgis, QgsApplication, QgsCoordinateReferenceSystem,
                        QgsDataSourceUri, QgsLayerTreeGroup, QgsPalettedRasterRenderer, QgsProject,
                        QgsRasterLayer, QgsRectangle, QgsSettings, QgsTask)
 from .improved_storage import caumax_po_500_path
+from .erosivity_source import (SOURCE_METADATA_URL as R_METADATA_URL,
+                               SOURCE_UNITS as R_SOURCE_UNITS, WCS_URL as R_WCS_URL)
 
 
 ROOT_TITLE = 'HidroCAUMAX · Capas de referencia'
 ROOT_PROPERTY = 'HidroCAUMAX/reference_group'
 SERVICE_PROPERTY = 'HidroCAUMAX/service_id'
 LAYER_PROPERTY = 'HidroCAUMAX/layer_id'
-FLAT_SERVICE_IDS = frozenset(('aemet', 'google_satellite', 'pfafstetter', 'corine'))
+FLAT_SERVICE_IDS = frozenset(('aemet', 'google_satellite', 'pfafstetter', 'corine', 'erosivity_r'))
 _reference_loaders = WeakSet()
 
 
@@ -148,6 +150,22 @@ class LocalRasterServiceSpec:
     visible: bool = False
     exclusive: bool = False
     description: str = ''
+    attribution: str = ''
+    attribution_url: str = ''
+
+
+@dataclass(frozen=True)
+class WcsServiceSpec:
+    service_id: str
+    title: str
+    url: str
+    identifier: str
+    layers: tuple
+    visible: bool = False
+    exclusive: bool = False
+    description: str = ''
+    crs: str = 'EPSG:25830'
+    version: str = '2.0.1'
     attribution: str = ''
     attribution_url: str = ''
 
@@ -291,9 +309,22 @@ def _hysogs_original(path):
         attribution=_HYSOGS_CITATION, attribution_url=HYSOGS_ORIGINAL_URL)
 
 
+R_SERVICE = WcsServiceSpec(
+    'erosivity_r', 'Factor R · Erosividad de la lluvia · INES', R_WCS_URL, 'INES__FactorR',
+    (StationLayerSpec('r_factor', 'Factor R · Erosividad de la lluvia · INES', visible=False),),
+    description='Fuente: MITECO · Inventario Nacional de Erosión de Suelos (2002–2019), '
+                'integración nacional 2022. Ráster continuo FactorR de 25 × 25 m; '
+                'Península, Baleares y Canarias. Unidad: ' + R_SOURCE_UNITS + '. '
+                'La rampa azul claro–azul oscuro representa R creciente; '
+                'su rango nacional se obtiene de una muestra acotada para visualizar. '
+                'Los cálculos de cuenca utilizan los valores nativos del subconjunto descargado.',
+    attribution='Ministerio para la Transición Ecológica y el Reto Demográfico · INES',
+    attribution_url=R_METADATA_URL)
+
+
 REFERENCE_SERVICES = ((AEMET_SERVICE, FLOOD_EXTENT_SERVICE, WMS_SERVICES[0], GOOGLE_SERVICE)
                       + WMS_SERVICES[1:-1] + (HYSOGS_SERVICE, WMS_SERVICES[-1],
-                                              PO_CAUMAX_SERVICE, PO_SERVICE))
+                                              PO_CAUMAX_SERVICE, PO_SERVICE, R_SERVICE))
 
 
 HYSOGS_GROUPS = {1: 'A', 2: 'B', 3: 'C', 4: 'D', 11: 'A/D', 12: 'B/D', 13: 'C/D', 14: 'D/D'}
@@ -445,6 +476,9 @@ def _prepare_layers(pending, layer_factory, cancelled=lambda: False, progress=la
                 try:
                     if isinstance(service, LocalRasterServiceSpec):
                         layer = layer_factory(str(service.path), spec.title, 'gdal')
+                    elif isinstance(service, WcsServiceSpec):
+                        from .erosivity_source import reference_descriptor
+                        layer = layer_factory(str(reference_descriptor()), spec.title, 'gdal')
                     elif isinstance(service, StationServiceSpec):
                         if station_factory is None:
                             from .aemet_stations import create_station_layer
@@ -466,11 +500,17 @@ def _prepare_layers(pending, layer_factory, cancelled=lambda: False, progress=la
                             apply_po_style(layer)
                         elif service.service_id == 'hysogs250m':
                             style_hysogs(layer)
+                        elif service.service_id == R_SERVICE.service_id:
+                            from .erosivity_source import apply_erosivity_style
+                            apply_erosivity_style(layer)
                         layer.setCustomProperty(SERVICE_PROPERTY, service.service_id)
                         layer.setCustomProperty(LAYER_PROPERTY, spec.layer_id)
                         metadata = layer.metadata()
                         content = ('Lectura local de la zona visible a la escala del mapa.'
                             if isinstance(service, LocalRasterServiceSpec) else
+                            'Cobertura numérica WCS en línea; descarga únicamente la vista solicitada. '
+                            'Las medias de cuenca se calculan a partir de un GeoTIFF local independiente.'
+                            if isinstance(service, WcsServiceSpec) else
                             metadata.abstract() if isinstance(service, StationServiceSpec) else (
                             ('Visualización mediante teselas XYZ en línea; ' if isinstance(service, XyzServiceSpec)
                              else 'Visualización mediante WMS en línea; ') +
@@ -479,7 +519,7 @@ def _prepare_layers(pending, layer_factory, cancelled=lambda: False, progress=la
                         metadata.setTitle(spec.title)
                         metadata.setAbstract(description)
                         layer.setMetadata(metadata)
-                        if isinstance(service, (XyzServiceSpec, LocalRasterServiceSpec)) and service.attribution:
+                        if isinstance(service, (XyzServiceSpec, LocalRasterServiceSpec, WcsServiceSpec)) and service.attribution:
                             layer.setAttribution(service.attribution)
                             layer.setAttributionUrl(service.attribution_url)
                         prepared.append((service, spec, layer))
@@ -627,6 +667,9 @@ def _publish_layers(project, prepared, services, failures=(), *, replace_local=F
     root, groups, created, added = _root_group(project, create=bool(prepared)), {}, set(), 0
     ordered = list(REFERENCE_SERVICES) + [item for item in services
         if item.service_id not in {known.service_id for known in REFERENCE_SERVICES}]
+    # Optional local references (e.g. LUCAS) precede R as well, even when
+    # their asynchronous load finishes after the national WCS reference.
+    ordered = [item for item in ordered if item.service_id != R_SERVICE.service_id] + [R_SERVICE]
     order = {item.service_id: index for index, item in enumerate(ordered)}
     try:
         for service, spec, layer in prepared:

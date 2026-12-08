@@ -11,12 +11,12 @@ import math
 from pathlib import Path, PureWindowsPath
 import re
 
-from qgis.PyQt.QtCore import QBuffer, QIODevice, QPointF, QRect, QRectF, QSize, QSignalBlocker, Qt, pyqtSignal, QTimer
+from qgis.PyQt.QtCore import QBuffer, QEvent, QIODevice, QPointF, QRect, QRectF, QSize, QSignalBlocker, Qt, pyqtSignal, QTimer
 from qgis.PyQt.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPen, QPolygonF, QTextDocument
 from qgis.PyQt.QtWidgets import (
     QBoxLayout, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout,
     QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu,
-    QPushButton, QSizePolicy, QStyle, QStyleOptionComboBox, QTableWidget, QTableWidgetItem,
+    QPushButton, QScrollArea, QSizePolicy, QStyle, QStyleOptionComboBox, QTableWidget, QTableWidgetItem,
     QVBoxLayout, QWidget,
 )
 
@@ -446,6 +446,60 @@ class _ClipPeriodCombo(QComboBox):
         return self.sizeHint()
 
 
+class _SingleLineResultRow(QScrollArea):
+    """Keep a label and its value together without shrinking the user's font."""
+
+    def __init__(self, labels, parent=None):
+        super().__init__(parent)
+        self.setFrameShape(QScrollArea.NoFrame)
+        self.setWidgetResizable(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.setMinimumWidth(0)
+        self._content = QWidget(self)
+        self._row = QHBoxLayout(self._content)
+        self._row.setContentsMargins(0, 0, 0, 0)
+        self._row.setSpacing(6)
+        for label in labels:
+            label.setWordWrap(False)
+            label.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+            self._row.addWidget(label)
+        self._row.addStretch(1)
+        self.setWidget(self._content)
+        self._fitting = False
+        self._fit_timer = QTimer(self)
+        self._fit_timer.setSingleShot(True)
+        self._fit_timer.timeout.connect(self.fit_contents)
+        self._content.installEventFilter(self)
+        self.fit_contents()
+
+    def fit_contents(self):
+        if self._fitting:
+            return
+        self._fitting = True
+        try:
+            minimum = self._row.minimumSize()
+            self._content.setMinimumSize(minimum)
+            visible_width = max(1, self.width() - 2 * self.frameWidth())
+            scrollbar = (self.horizontalScrollBar().sizeHint().height()
+                         if minimum.width() > visible_width else 0)
+            height = minimum.height() + scrollbar + 2 * self.frameWidth()
+            if self.minimumHeight() != height:
+                self.setFixedHeight(height)
+        finally:
+            self._fitting = False
+
+    def eventFilter(self, watched, event):
+        if event.type() in (QEvent.LayoutRequest, QEvent.FontChange, QEvent.StyleChange):
+            self._fit_timer.start(0)
+        return super().eventFilter(watched, event)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.fit_contents()
+
+
 class BasinHydrologyWidget(QWidget):
     cancel_requested = pyqtSignal()
     changed = pyqtSignal()
@@ -464,6 +518,9 @@ class BasinHydrologyWidget(QWidget):
     k_clip_requested = pyqtSignal()
     k_export_requested = pyqtSignal()
     k_edit_requested = pyqtSignal()
+    r_clip_requested = pyqtSignal()
+    r_export_requested = pyqtSignal()
+    r_edit_requested = pyqtSignal()
     soil_groups_clip_requested = pyqtSignal()
     soil_groups_export_requested = pyqtSignal()
     soil_analysis_changed = pyqtSignal(object)
@@ -485,11 +542,15 @@ class BasinHydrologyWidget(QWidget):
         self._k_clip_available = False
         self._k_export_ready = False
         self._k_clipping = False
+        self._r_result = None
+        self._r_clip_available = False
+        self._r_export_ready = False
+        self._r_clipping = False
         self._soil_clip_available = False
         self._soil_clipping = False
         self._soil_groups_export_ready = False
         self._scale_controls = {}
-        self._buffer_available = {'po': False, 'pd': False, 'k': False}
+        self._buffer_available = {'po': False, 'pd': False, 'k': False, 'r': False}
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0,0,0,0)
         self.p0_group = QGroupBox('Umbral de Escorrentía (Po) medio de la cuenca',self)
@@ -684,6 +745,7 @@ class BasinHydrologyWidget(QWidget):
         self.precipitation_export = ChartExport(self.plots, self.plots.export_dataset, 'Cuantiles Pd-T')
         rainfall_layout.addWidget(self.precipitation_export)
         rainfall_layout.addWidget(self._build_torrentiality(), 0, Qt.AlignLeft)
+        rainfall_layout.addWidget(self._build_erosivity(), 0, Qt.AlignLeft)
         rainfall_layout.addStretch()
         self._refresh_soil_actions()
         self._statistics_layout_timer=QTimer(self)
@@ -715,20 +777,13 @@ class BasinHydrologyWidget(QWidget):
         self.k_title_label.setFont(bold)
         self.k_title_label.setWordWrap(True)
         layout.addWidget(self.k_title_label)
-        result_row = QHBoxLayout()
-        result_row.setSpacing(6)
-        self.k_factor_label = QLabel('Factor de Torrencialidad (K) [I1/Id]', self.k_group)
-        self.k_factor_label.setWordWrap(True)
-        self.k_factor_label.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
+        self.k_factor_label = QLabel('Factor de Torrencialidad (K) [I1/Id] =', self.k_group)
         self.k_value_label = QLabel('—', self.k_group)
         self.k_value_label.setObjectName('HidroCAUMAXTorrentialityValue')
         self.k_value_label.setFont(bold)
         self.k_value_label.setStyleSheet('QLabel { color: #C00000; }')
-        self.k_value_label.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Preferred)
-        result_row.addWidget(self.k_factor_label)
-        result_row.addWidget(self.k_value_label)
-        result_row.addStretch(1)
-        layout.addLayout(result_row)
+        self.k_result_row = _SingleLineResultRow((self.k_factor_label, self.k_value_label), self.k_group)
+        layout.addWidget(self.k_result_row)
         self.k_status_label = QLabel('Pendiente de cálculo.', self.k_group)
         self.k_status_label.setWordWrap(True)
         self.k_status_label.setTextFormat(Qt.PlainText)
@@ -782,8 +837,132 @@ class BasinHydrologyWidget(QWidget):
                     else 'Sin dato válido.' if record is not None else 'Pendiente de cálculo.')
         self.k_status_label.setText(text)
         self.k_status_label.setVisible(bool(text))
+        self.k_result_row.fit_contents()
         self._fit_k_height()
         self.k_group.updateGeometry()
+
+    def _build_erosivity(self):
+        self.r_group = QWidget(self.rainfall_group)
+        self.r_group.setObjectName('HidroCAUMAXErosivitySection')
+        layout = QVBoxLayout(self.r_group)
+        layout.setContentsMargins(0, 6, 0, 0)
+        layout.setSpacing(3)
+        bold = QFont(self.font())
+        bold.setBold(True)
+        self.r_title_label = QLabel('Erosionabilidad de la lluvia Factor R - USLE', self.r_group)
+        self.r_title_label.setFont(bold)
+        self.r_title_label.setWordWrap(True)
+        layout.addWidget(self.r_title_label)
+        self.r_factor_label = QLabel('Factor R medio =', self.r_group)
+        self.r_value_label = QLabel('—', self.r_group)
+        self.r_value_label.setObjectName('HidroCAUMAXErosivityValue')
+        self.r_value_label.setFont(bold)
+        self.r_value_label.setStyleSheet('QLabel { color: #C00000; }')
+        self.r_result_row = _SingleLineResultRow((self.r_factor_label, self.r_value_label), self.r_group)
+        layout.addWidget(self.r_result_row)
+        self.r_stats_label = QLabel('Máximo: — · Mínimo: — · Desv. típica: —', self.r_group)
+        self.r_units_label = QLabel(self.r_group)
+        self.r_source_label = QLabel(self.r_group)
+        self.r_status_label = QLabel('Pendiente de cálculo.', self.r_group)
+        for label in (self.r_stats_label, self.r_units_label, self.r_source_label, self.r_status_label):
+            label.setTextFormat(Qt.PlainText)
+            label.setWordWrap(True)
+            layout.addWidget(label)
+        self.r_units_label.hide()
+        self.r_source_label.hide()
+        self.r_clip_button = QPushButton('Recortar capa R', self.r_group)
+        self.r_export_button = QPushButton('Exportar capa R', self.r_group)
+        for button, asset, tip in (
+                (self.r_clip_button, 'recorte_pd_modelo2.svg',
+                 'Recortar el factor R de erosividad con la divisoria activa.'),
+                (self.r_export_button, 'exportar_pd_modelo3.svg',
+                 'Exportar el recorte del factor R como GeoTIFF.')):
+            button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / asset)))
+            button.setIconSize(QSize(16, 16))
+            button.setStyleSheet('QPushButton { padding: 1px 5px; min-height: 0px; }')
+            button.setFixedHeight(24)
+            button.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+            button.setToolTip(tip)
+            button.setEnabled(False)
+        self.r_clip_button.clicked.connect(lambda checked=False: self.r_clip_requested.emit())
+        self.r_export_button.clicked.connect(lambda checked=False: self.r_export_requested.emit())
+        self.r_edit_button = self._edit_button(self.r_group, self.r_edit_requested)
+        self.r_edit_button.setText('Editar Raster')
+        self.r_edit_controls, self.r_buffer_check = self._buffer_controls(
+            self.r_edit_button, 'r', buffer_first=True)
+        self._r_buttons = (self.r_clip_button, self.r_export_button, self.r_edit_controls)
+        self._r_rows = QVBoxLayout()
+        self._r_rows.setSpacing(3)
+        self._r_bands = None
+        layout.addLayout(self._r_rows)
+        self._fit_r_buttons(max(1, self.width() - 24))
+        return self.r_group
+
+    def set_erosivity_result(self, record, status=''):
+        """Display R in its source units, independently of P₀/Pd and native inputs."""
+        self._r_result = None
+        self.r_value_label.setText('—')
+        self.r_value_label.setToolTip('')
+        statistics = dict.fromkeys(('maximum', 'minimum', 'stddev'), '—')
+        if isinstance(record, dict) and record.get('status') in ('ok', 'partial'):
+            try:
+                mean = _finite(record.get('mean'))
+                _finite(record.get('valid_area_m2'), strict=True)
+            except ValueError:
+                pass
+            else:
+                self._r_result = copy.deepcopy(record)
+                self.r_value_label.setText(f'{mean:.2f}'.replace('.', ','))
+                self.r_value_label.setToolTip(str(record.get('source_path') or ''))
+                for key in statistics:
+                    try:
+                        value = _finite(record.get(key))
+                    except ValueError:
+                        continue
+                    statistics[key] = f'{value:.2f}'.replace('.', ',')
+        self.r_stats_label.setText('Máximo: {maximum} · Mínimo: {minimum} · Desv. típica: {stddev}'.format(**statistics))
+        units = str(self._r_result.get('source_units') or '') if self._r_result is not None else ''
+        source = str(self._r_result.get('source_label') or self._r_result.get('source_path') or '') if self._r_result is not None else ''
+        self.r_units_label.setText('Unidades: ' + (units or 'no especificadas en la fuente.'))
+        self.r_units_label.setVisible(self._r_result is not None)
+        self.r_source_label.setText('Fuente: ' + source if source else '')
+        self.r_source_label.setToolTip(str(record.get('source_path') or '') if self._r_result is not None else '')
+        self.r_source_label.setVisible(bool(source))
+        text = str(status)
+        if not text:
+            text = ('Cobertura parcial de la cuenca.' if self._r_result is not None
+                    and self._r_result['status'] == 'partial' else '' if self._r_result is not None
+                    else 'Sin dato válido.' if record is not None else 'Pendiente de cálculo.')
+        self.r_status_label.setText(text)
+        self.r_status_label.setVisible(bool(text))
+        self.r_result_row.fit_contents()
+        self._fit_r_height()
+        self.r_group.updateGeometry()
+
+    def set_r_clipping(self, active):
+        self._r_clipping = bool(active)
+        self._refresh_r_actions()
+
+    def set_r_clip_export_available(self, available):
+        self._r_export_ready = bool(available)
+        self._refresh_r_actions()
+
+    def set_r_clip_available(self, available):
+        self._r_clip_available = bool(available)
+        self._refresh_r_actions()
+
+    def _refresh_r_actions(self):
+        ready = not self._busy and not self._r_clipping
+        self.r_clip_button.setEnabled(self._r_clip_available and ready)
+        exported = self._r_export_ready and ready
+        self.r_export_button.setEnabled(exported)
+        self.r_edit_button.setEnabled(exported)
+        self.r_buffer_check.setEnabled(exported and self._buffer_available['r'])
+
+    def _reset_erosivity(self):
+        self._r_clip_available = self._r_export_ready = self._r_clipping = False
+        self.set_erosivity_result(None)
+        self.set_clip_buffer_available('r', False, visible=False)
 
     def set_rational_precipitation_style(self, enabled):
         """Opt into the IC-5.2 Pd label without changing persisted hydrology."""
@@ -818,8 +997,14 @@ class BasinHydrologyWidget(QWidget):
         self.set_clip_buffer_available('k', False, visible=False)
 
     def _fit_k_buttons(self, width):
+        self._fit_factor_buttons('k', width)
+
+    def _fit_r_buttons(self, width):
+        self._fit_factor_buttons('r', width)
+
+    def _fit_factor_buttons(self, kind, width):
         bands, band, used = [], [], 0
-        for control in self._k_buttons:
+        for control in getattr(self, f'_{kind}_buttons'):
             minimum = self._control_width(control)
             if band and used + 4 + minimum > width:
                 bands.append(tuple(band))
@@ -828,11 +1013,12 @@ class BasinHydrologyWidget(QWidget):
             band.append(control)
         bands.append(tuple(band))
         bands = tuple(bands)
-        if bands == self._k_bands:
+        if bands == getattr(self, f'_{kind}_bands'):
             return
-        self._k_bands = bands
-        while self._k_rows.count():
-            row = self._k_rows.takeAt(0)
+        setattr(self, f'_{kind}_bands', bands)
+        rows = getattr(self, f'_{kind}_rows')
+        while rows.count():
+            row = rows.takeAt(0)
             while row.count():
                 row.takeAt(0)
             row.deleteLater()
@@ -842,15 +1028,22 @@ class BasinHydrologyWidget(QWidget):
             for control in band:
                 row.addWidget(control)
             row.addStretch()
-            self._k_rows.addLayout(row)
+            rows.addLayout(row)
 
     def _fit_k_height(self):
+        self._fit_factor_height(self.k_group)
+
+    def _fit_r_height(self):
+        self._fit_factor_height(self.r_group)
+
+    @staticmethod
+    def _fit_factor_height(group):
         # A wider legacy parent may ask heightForWidth using its own width,
         # although this section is constrained to the visible scroll width.
-        width = self.k_group.minimumWidth() or self.k_group.width()
-        height = self.k_group.heightForWidth(max(1, width))
-        if height > 0 and self.k_group.minimumHeight() != height:
-            self.k_group.setMinimumHeight(height)
+        width = group.minimumWidth() or group.width()
+        height = group.heightForWidth(max(1, width))
+        if height > 0 and group.minimumHeight() != height:
+            group.setMinimumHeight(height)
 
     def _build_soil_groups(self):
         self._soil_groups_layout = layout = QGridLayout()
@@ -1015,19 +1208,21 @@ class BasinHydrologyWidget(QWidget):
 
     def buffer_visible(self, kind):
         return {'po': self.po_buffer_check, 'pd': self.pd_buffer_check,
-                'k': self.k_buffer_check}[kind].isChecked()
+                'k': self.k_buffer_check, 'r': self.r_buffer_check}[kind].isChecked()
 
     def set_clip_buffer_available(self, kind, available, *, visible=None):
         self._buffer_available[kind] = bool(available)
         if visible is not None:
             check = {'po': self.po_buffer_check, 'pd': self.pd_buffer_check,
-                     'k': self.k_buffer_check}[kind]
+                     'k': self.k_buffer_check, 'r': self.r_buffer_check}[kind]
             with QSignalBlocker(check):
                 check.setChecked(bool(available and visible))
         if kind == 'po':
             self._refresh_po_actions()
         elif kind == 'k':
             self._refresh_k_actions()
+        elif kind == 'r':
+            self._refresh_r_actions()
         else:
             self._refresh_pd_actions()
 
@@ -1140,6 +1335,7 @@ class BasinHydrologyWidget(QWidget):
         for control in (self.po_clip_button, self.po_ramp_button, self.po_export_controls,
                         self.po_edit_button, self.pd_edit_button, *self._pd_buttons,
                         self.k_edit_button, *self._k_buttons,
+                        self.r_edit_button, *self._r_buttons,
                         self.soil_groups_clip_button, self.soil_groups_export_button):
             # Qt's stylesheet polish can reset the explicit minimum on a button
             # with padding. Preserve complete controls when the rows reflow.
@@ -1157,11 +1353,15 @@ class BasinHydrologyWidget(QWidget):
         self._fit_precipitation_queries(rainfall_width)
         self._fit_pd_buttons(rainfall_width)
         # A legacy SNCZI panel can remain wider than its scroll viewport.
-        # Keep the new K result and actions inside the actual usable width.
-        if self.k_group.minimumWidth() != max(1, rainfall_width):
-            self.k_group.setFixedWidth(max(1, rainfall_width))
-        self._fit_k_buttons(rainfall_width)
-        self._fit_k_height()
+        # Keep K/R actions inside the actual usable width. K remains one line
+        # and scrolls horizontally only when the user's font cannot fit it.
+        for kind in ('k', 'r'):
+            group = getattr(self, f'{kind}_group')
+            if group.minimumWidth() != max(1, rainfall_width):
+                group.setFixedWidth(max(1, rainfall_width))
+            self._fit_factor_buttons(kind, rainfall_width)
+            getattr(self, f'{kind}_result_row').fit_contents()
+            self._fit_factor_height(group)
         self._fit_group_heights(width)
 
     def _fit_soil_groups_controls(self, width):
@@ -1307,6 +1507,7 @@ class BasinHydrologyWidget(QWidget):
             self._analysis = None
             self._state = None
             self._reset_torrentiality()
+            self._reset_erosivity()
             self.set_soil_groups_summary(())
             self.set_soil_groups_status('Pendiente de cálculo.')
             self.set_soil_groups_export_available(False)
@@ -1353,6 +1554,7 @@ class BasinHydrologyWidget(QWidget):
         try:
             if self._state is None or self._state['basin_fingerprint'] != state['basin_fingerprint']:
                 self._reset_torrentiality()
+                self._reset_erosivity()
                 self.set_soil_groups_summary(())
                 self.set_soil_groups_status('Pendiente de cálculo.')
                 self.set_soil_groups_export_available(False)
@@ -1457,6 +1659,7 @@ class BasinHydrologyWidget(QWidget):
         self._refresh_po_actions()
         self._refresh_pd_actions()
         self._refresh_k_actions()
+        self._refresh_r_actions()
 
     def _changed(self,key,value):
         if self._updating or self._state is None:

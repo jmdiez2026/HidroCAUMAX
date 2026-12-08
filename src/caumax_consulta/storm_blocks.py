@@ -1,10 +1,12 @@
-"""Pure generic IDF and design-storm blocks for the IC-5.2 analysis.
+"""Pure generic IDF and design-storm blocks.
 
 The IDF uses the Fa expression in Norma 5.2-IC, section 2.2.2.  Storm
 ordering follows HidroMet-ESP's design_rainfall_core.js at SOURCE_REVISION.
-The native rational dialog supplies A, Pd, Tc and I1/Id; this module neither
-looks up rainfall nor modifies a native calculation.  No regional adjustment
-or climate multiplier is added.  Tc is an IDF marker, independent of N * dt.
+A, Pd, Tc and I1/Id are the supplied storm inputs; this module neither looks
+up rainfall nor modifies a native calculation.
+The selected duration is Tc or a separate duration in hours.  N and dt divide
+that duration without rounding it.  No regional or climate multiplier is
+added.  Legacy calls without a duration mode retain their original N * dt.
 """
 
 from collections.abc import Mapping
@@ -37,12 +39,14 @@ FORMULA_DESCRIPTION = (
     'Fa(t) = K^(3.5287 − 2.5287 × t^0.1); I(t) = Id × Fa(t); '
     'P(t) = I(t) × t (mm). Se representa la IDF genérica Fa; '
     'no se calcula Fb ni max(Fa, Fb), porque no se aporta una IDF observada. '
-    'La duración del aguacero es D = N × Δt y no se sustituye por Tc. '
+    'La duración D se elige como Tc o como Otra (h), manteniendo D = N × Δt. '
+    'Al cambiar N se obtiene Δt = D/N; al cambiar Δt se elige el número entero '
+    'de bloques más próximo y se ajusta Δt = D/N sin alterar D. '
     'Para cada i, ΔPi = P(i × Δt) − P((i − 1) × Δt), con P(0) = 0. '
     'Los cinco patrones no uniformes reordenan estos incrementos sin cambiar '
     'su volumen; el uniforme reparte P(D)/N. La intensidad de cada bloque '
-    'es ΔPi/(Δt/60). A, Pd, Tc e I1/Id proceden de los campos actuales '
-    'del Método racional. No se aplica ningún multiplicador regional adicional '
+    'es ΔPi/(Δt/60). A, Pd, Tc e I1/Id son los datos de entrada del aguacero. '
+    'No se aplica ningún multiplicador regional adicional '
     'ni de cambio climático.'
 )
 
@@ -61,6 +65,22 @@ class StormConfig:
     block_count: int = 10
     block_minutes: float = 3.0
     pattern: str = 'alternating'
+
+
+@dataclass(frozen=True)
+class StormDurationConfig:
+    """Resolved full-precision duration and subdivision, independent of a UI.
+
+    Pending Tc has no hours, minutes or interval.  A custom duration is
+    always explicit; when first selected it can be initialised from Tc.
+    """
+
+    duration_mode: str
+    duration_hours: float | None
+    duration_minutes: float | None
+    block_count: int
+    block_minutes: float | None
+    pattern: str
 
 
 @dataclass(frozen=True)
@@ -184,7 +204,7 @@ def normalise_inputs(values):
     elif isinstance(values, Mapping):
         raw = values
     else:
-        raise ValueError('Faltan los datos actuales del Método racional para calcular el aguacero.')
+        raise ValueError('Faltan los datos actuales de la cuenca para calcular el aguacero.')
     area = _positive(raw.get('area_km2'), 'La superficie de la cuenca')
     precipitation = _positive(raw.get('precipitation_mm'), 'La precipitación diaria Pd')
     tc = _positive(raw.get('concentration_time_h'), 'El tiempo de concentración Tc(L)')
@@ -200,15 +220,67 @@ def normalise_inputs(values):
     return StormInputs(area, precipitation, tc, ratio, period)
 
 
-def _config(block_count, block_minutes, pattern):
+def _block_count(block_count):
     count = _finite(block_count, 'El número de bloques')
     if not count.is_integer() or not 1 <= count <= MAX_BLOCKS:
         raise ValueError('El número de bloques debe ser un entero entre 1 y 1440.')
+    return int(count)
+
+
+def resolve_duration_config(*, concentration_time_h=None, duration_mode='tc',
+                            duration_hours=None, block_count=10, block_minutes=None,
+                            pattern='alternating', changed='duration'):
+    """Resolve Tc/custom D and keep its subdivision at full numeric precision.
+
+    Tc mode uses the supplied current Tc, ignoring any previous saved hours.
+    Custom mode retains ``duration_hours`` when Tc changes; its first value
+    can be initialised from Tc by passing no hours.  A missing Tc returns a
+    pending value, without inventing a duration or rounding a display value.
+
+    Editing N (``changed='block_count'``) or D keeps N and derives dt=D/N.
+    Editing dt chooses the nearest valid integer N in [1, MAX_BLOCKS], with
+    exact half ties upward, then derives dt=D/N.  Only the subdivision is
+    adjusted: a nonpositive, nonfinite or over-24-hour D is always an error.
+    """
+    if duration_mode not in ('tc', 'custom'):
+        raise ValueError('El modo de duración del aguacero no es válido.')
+    if changed not in ('duration', 'block_count', 'block_minutes'):
+        raise ValueError('El control de duración modificado no es válido.')
+    count = _block_count(block_count)
+    if pattern not in PATTERN_IDS:
+        raise ValueError('El patrón temporal del aguacero no es válido.')
+    hours = concentration_time_h if duration_mode == 'tc' else duration_hours
+    if hours is None and duration_mode == 'custom':
+        hours = concentration_time_h
+    if hours is None:
+        if duration_mode == 'custom':
+            raise ValueError('Indica la duración del aguacero en horas.')
+        if changed == 'block_minutes':
+            _positive(block_minutes, 'El intervalo Δt')
+        return StormDurationConfig(duration_mode, None, None, count, None, pattern)
+    hours = _positive(hours, 'La duración en horas')
+    duration = _duration(hours * 60)
+    if changed == 'block_minutes':
+        requested = _positive(block_minutes, 'El intervalo Δt')
+        # Compare before dividing so even a subnormal requested interval
+        # cannot overflow the ratio used to select the closest valid count.
+        if requested >= duration:
+            count = 1
+        elif requested <= duration / MAX_BLOCKS:
+            count = MAX_BLOCKS
+        else:
+            count = int(math.floor(duration / requested + 0.5))
+    minutes = _positive(duration / count, 'El intervalo Δt calculado')
+    return StormDurationConfig(duration_mode, hours, duration, count, minutes, pattern)
+
+
+def _config(block_count, block_minutes, pattern):
+    count = _block_count(block_count)
     minutes = _positive(block_minutes, 'El intervalo Δt')
     if pattern not in PATTERN_IDS:
         raise ValueError('El patrón temporal del aguacero no es válido.')
     duration = _duration(count * minutes)
-    return StormConfig(int(count), minutes, pattern), duration
+    return StormConfig(count, minutes, pattern), duration
 
 
 def normalise_config(values=None):
@@ -259,17 +331,31 @@ def _alternating_positions(count, fraction):
     return center, positions
 
 
-def calculate_storm(inputs, *, block_count=10, block_minutes=3.0, pattern='alternating'):
+def calculate_storm(inputs, *, block_count=10, block_minutes=3.0, pattern='alternating',
+                    duration_mode=None, duration_hours=None):
     """Compute an immutable IDF and storm without changing any input.
 
-    A/Pd/Tc/I1/Id must be the current native rational values. Return period is
-    optional provenance only: the supplied Pd already corresponds to that T.
+    A/Pd/Tc/I1/Id are the supplied storm inputs. Return period is optional
+    provenance: supplied Pd corresponds to T.
+    With a duration mode, D comes directly from Tc or custom hours and dt=D/N;
+    a rounded or stale ``block_minutes`` display cannot change that duration.
+    Calls omitting the mode retain the legacy D=N*dt behaviour.
     Results retain floating-point precision; rounding belongs to presentation.
     The 24-hour depth is *not* forced to Pd: the rounded published Fa constants
     are evaluated as written, matching HidroMet-ESP.
     """
     values = normalise_inputs(inputs)
-    config, duration = _config(block_count, block_minutes, pattern)
+    if duration_mode is None:
+        if duration_hours is not None:
+            raise ValueError('Selecciona el modo de duración del aguacero.')
+        config, duration = _config(block_count, block_minutes, pattern)
+    else:
+        resolved = resolve_duration_config(
+            concentration_time_h=values.concentration_time_h,
+            duration_mode=duration_mode, duration_hours=duration_hours,
+            block_count=block_count, pattern=pattern)
+        config = StormConfig(resolved.block_count, resolved.block_minutes, resolved.pattern)
+        duration = resolved.duration_minutes
     ka = areal_factor(values.area_km2)
     adjusted_precipitation = values.precipitation_mm * ka
     daily_intensity = _positive(adjusted_precipitation / 24, 'La intensidad diaria calculada')

@@ -1,3 +1,19 @@
+# HidroCAUMAX 1.0.90 (08/12/2026)
+
+- **Factor de Torrencialidad (K) [I1/Id] = valor** queda en una única línea en los análisis **IC-5.2 y SNCZI**, con el valor dinámico rojo y en negrita.
+- Nueva sección **Erosionabilidad de la lluvia Factor R - USLE** debajo de K, con media, máximo, mínimo y desviación típica sobre la divisoria de la cuenca activa, recalculados al cambiar MDT o aplicar una edición del recorte.
+- Fuente numérica oficial **MITECO · INES · Factor R** a **25 m**, mediante WCS, añadida en último lugar de **HidroCAUMAX · Capas de referencia**. Rampa continua de azul claro para valores bajos a azul oscuro para valores altos.
+- Descarga y caché de la zona necesaria; valores y unidades originales **10²·J·cm·m⁻²·h⁻¹ (media anual)**. Se mantiene la resolución de R y se pondera por la superficie de intersección real de cada celda con la divisoria del MDT seleccionado. NoData y Buffer exterior quedan fuera de los estadísticos.
+- **Recortar capa R**, **Exportar capa R**, **Buffer** y **Editar Raster** disponibles en ambos accesos. Carpeta predeterminada **Factor R_Recortes**. Se conserva el original, la edición recalcula los resultados y las aplicaciones guardadas recuperan sus valores y recortes.
+- El Factor R describe erosividad de la lluvia y no modifica las variables del cálculo racional. Se mantienen las funciones de K, Pd, P₀, selección de período y Aguacero Bloques.
+- **Aguacero Bloques** compacta los controles en una fila y añade **Duración (h): Tc / Otra (h)**. Otra se inicializa con Tc y permite edición directa y pasos de un minuto. N y Δt se coordinan para conservar la duración exacta seleccionada; las configuraciones antiguas mantienen su duración original en modo Otra.
+- Ambas gráficas reducen su altura al **80 %**. **Pluviograma Sintético** aparece antes de las tablas; **Valores del pluviograma** y **Valores de la curva IDF** quedan plegados inicialmente. Se retiran Cuadrícula, Formato y Restablecer vista de la interfaz, conservando zoom, desplazamiento y doble clic.
+- **Tipo gráfico: Pluviograma (mm) / Hietograma (mm/h)** se alinea con **Etiquetas** y **Acumulada**. **Exportar Aguacero e IDF** reduce su altura y mantiene todos los formatos.
+- La pestaña se incorpora también al diálogo **SNCZI**, utilizando **A, Tc(L) e I1/Id de la cuenca activa** y **Pd(T) de Lluvias Máximas** para el período consultado en Caudales Máximos. Actualización automática al cambiar período, MDT o los rásteres de lluvia y torrencialidad. IC-5.2 conserva las entradas de su cálculo nativo.
+- **IC-5.2 y SNCZI** se abren sobre el diálogo CAUMAX de origen: misma anchura exterior, borde derecho alineado y título de CAUMAX visible por encima. La altura llega hasta el límite útil de la pantalla, respetando la barra de tareas. Después de la colocación inicial se conservan los movimientos y redimensionamientos manuales.
+- **Duración (h)** incluye, exclusivamente en SNCZI, un icono consultable al pasar el ratón o pulsarlo: para cuencas de tamaño >50 km², D=Tc no necesariamente es el escenario más desfavorable. La selección inicial sigue siendo Tc y el aviso no bloquea el cálculo.
+- Manual, ayuda integrada, documentación e instaladores actualizados a **1.0.90**.
+
 # HidroCAUMAX 1.0.89 (08/12/2026)
 
 - Publicación conjunta de las mejoras del **Método Racional**, los análisis **IC-5.2 y SNCZI** y **Aguacero Bloques**, con la misma revisión en el paquete y el manual de usuario.
