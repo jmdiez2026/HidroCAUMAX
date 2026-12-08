@@ -35,6 +35,7 @@ class RationalFrequency:
     accepted_period: float
     accepted_flow: float
     ordinary_flood: FrequencyPoint | None = None
+    accepted_ordinary: bool = False
 
     @property
     def known(self):
@@ -139,15 +140,23 @@ def frequency_from_query(query):
         else:
             point = FrequencyPoint(period, flow, 'Método racional')
         points[period] = point
-    accepted = points.get(query.period)
-    flow = accepted.flow if accepted is not None and accepted.flow is not None else query.flow
-    points[query.period] = FrequencyPoint(query.period, flow, 'Cálculo CAUMAX')
-    ordinary = result.get('ordinary_flood')
-    ordinary = _ordinary_point(ordinary['period'], ordinary['flow']) if ordinary is not None else None
-    return RationalFrequency(tuple(points[period] for period in sorted(points)), query.period, flow, ordinary)
+    # The query carries the accepted native result. A stored standard anchor
+    # must not substitute a different value for that active calculation.
+    flow = query.flow
+    accepted_ordinary = result.get('accepted_ordinary', False) is True
+    if accepted_ordinary:
+        # MCO is a separate fitted point, even when its period equals a
+        # standard anchor; it must not replace that anchor's rational Q.
+        ordinary = _ordinary_point(query.period, flow)
+    else:
+        points[query.period] = FrequencyPoint(query.period, flow, 'Cálculo CAUMAX')
+        ordinary = result.get('ordinary_flood')
+        ordinary = _ordinary_point(ordinary['period'], ordinary['flow']) if ordinary is not None else None
+    return RationalFrequency(tuple(points[period] for period in sorted(points)), query.period, flow, ordinary,
+                             accepted_ordinary)
 
 
-def capture_frequency(dialog, event, *, include_ordinary=False):
+def capture_frequency(dialog, event, *, include_ordinary=False, rainfall=None):
     """Read a newly accepted native result; cancelled/failed writes are ignored."""
     if not event.get('completed') or 'accepted_flow' not in event:
         return None
@@ -159,6 +168,12 @@ def capture_frequency(dialog, event, *, include_ordinary=False):
     accepted_q = number(event['accepted_flow'])
     if accepted_t > 500:
         return None
+    checkbox = getattr(dialog, 'chkOrdinaryMaxFlood', None)
+    accepted_ordinary = bool(checkbox is not None and checkbox.isChecked())
+    if rainfall is None:
+        reader = getattr(dialog, '_hidrocaumax_precipitation_series', None)
+        if callable(reader):
+            rainfall = reader()
     missing = 'No se dispone de los datos necesarios para este periodo.'
     values = {float(p): FrequencyPoint(float(p), None, 'No disponible', missing) for p in PERIODS}
     supporting = event.get('supporting_flows', ())
@@ -183,7 +198,7 @@ def capture_frequency(dialog, event, *, include_ordinary=False):
             factor = number(dialog.txtIntensityFactor.text())
             p0 = number(dialog.txtP0.text()) * number(dialog.txtP0Corrector.text())
             area_correction = number(dialog.txtRainfallCorrection.text())
-            rain = dialog.basinCalc.rain
+            rain = dialog.basinCalc.rain if rainfall is None else rainfall
             for i, period in enumerate(PERIODS):
                 if zone in LIMITED_ZONES and period > 25:
                     values[float(period)] = FrequencyPoint(float(period), None, 'No aplicable',
@@ -202,9 +217,13 @@ def capture_frequency(dialog, event, *, include_ordinary=False):
                         'Datos ausentes o caudal no válido para este periodo.')
         except (AttributeError, KeyError, TypeError, ValueError, ArithmeticError):
             pass
-    ordinary = (_capture_ordinary_flood(dialog, values.values(), accepted_t, accepted_q,
-                                       fitted=len(supporting) in (4, 6))
-                if include_ordinary else None)
-    values[accepted_t] = FrequencyPoint(accepted_t, accepted_q, 'Cálculo CAUMAX',
-        'Periodo elegido en CAUMAX y caudal aceptado, conservados sin recalcular.')
-    return RationalFrequency(tuple(values[p] for p in sorted(values)), accepted_t, accepted_q, ordinary)
+    if accepted_ordinary:
+        ordinary = _ordinary_point(accepted_t, accepted_q)
+    else:
+        ordinary = (_capture_ordinary_flood(dialog, values.values(), accepted_t, accepted_q,
+                                           fitted=len(supporting) in (4, 6))
+                    if include_ordinary else None)
+        values[accepted_t] = FrequencyPoint(accepted_t, accepted_q, 'Cálculo CAUMAX',
+            'Periodo elegido en CAUMAX y caudal aceptado, conservados sin recalcular.')
+    return RationalFrequency(tuple(values[p] for p in sorted(values)), accepted_t, accepted_q, ordinary,
+                             accepted_ordinary)

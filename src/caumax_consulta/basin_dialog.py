@@ -9,12 +9,12 @@ from copy import deepcopy
 from types import SimpleNamespace
 
 from qgis.PyQt.QtCore import Qt, QTimer, QSettings, QEvent, QSize, pyqtSignal
-from qgis.PyQt.QtGui import QColor, QFont, QFontMetrics, QIcon
+from qgis.PyQt.QtGui import QBrush, QColor, QFont, QFontMetrics, QIcon, QPalette
 from qgis.PyQt.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QDialog, QDialogButtonBox,
     QComboBox, QDoubleSpinBox, QSpinBox, QFileDialog, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QMessageBox,
     QHeaderView, QLabel, QLayout, QPlainTextEdit, QProgressBar, QPushButton, QSlider,
-    QTableWidgetItem, QVBoxLayout, QScrollArea, QSizePolicy, QTabWidget, QWidget,
+    QTableWidgetItem, QVBoxLayout, QScrollArea, QSizePolicy, QStyledItemDelegate, QTabWidget, QWidget,
 )
 from qgis.core import (
     Qgis, QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform,
@@ -23,7 +23,7 @@ from qgis.core import (
 from qgis.gui import QgsRubberBand, QgsVertexMarker
 
 from .parameter_schema import (
-    MORPHOLOGY_TABLE_METRICS, RATIONAL_TRANSFER_KEYS, format_value,
+    MORPHOLOGY_TABLE_METRICS, format_value,
     interpret_value, interpretation_reference, morphology_table_label, morphology_table_value,
 )
 from .drainage_threshold import manual_step, recommended_threshold
@@ -46,6 +46,36 @@ QPushButton:hover { background-color: #C7E8FF; }
 QPushButton:pressed { background-color: #B1DDF6; }
 QPushButton:disabled { background-color: #EEF6FB; color: #8A9EA8; border-color: #C6DAE5; }
 '''
+
+
+def _rational_morphology_color(key):
+    """Mix the existing selection blue with white, keeping text opaque."""
+    fraction = {'area_km2': .50, 'tc_h': .50, 'tc_10_85_h': .75}.get(key)
+    if fraction is None:
+        return None
+    base = QColor('#D9F0FF')
+    return QColor(*(round(channel + (255 - channel) * fraction)
+                    for channel in (base.red(), base.green(), base.blue())))
+
+
+class _RationalMorphologyColors:
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        color = _rational_morphology_color(MORPHOLOGY_TABLE_METRICS[index.row()].key)
+        if color is not None:
+            # Selection retains the three intentional row backgrounds. Qt's
+            # focus indicator still identifies the current keyboard cell.
+            option.backgroundBrush = QBrush(color)
+            option.palette.setColor(QPalette.Highlight, color)
+            option.palette.setColor(QPalette.HighlightedText, QColor('#17202A'))
+
+
+class _RationalMorphologyDelegate(_RationalMorphologyColors, QStyledItemDelegate):
+    pass
+
+
+class _RationalInterpretationDelegate(_RationalMorphologyColors, InterpretationDelegate):
+    pass
 
 
 def _compact_resolution(width, height=None):
@@ -125,6 +155,7 @@ class FlowAnimationTask(QgsTask):
 
 class BasinDialog(QDialog):
     active_resolution_changed = pyqtSignal(str)
+    torrentiality_changed = pyqtSignal()
 
     def __init__(self, query, iface, parent=None, saved_session=None, *, rational_d8_handler=None):
         super().__init__(parent)
@@ -259,8 +290,11 @@ class BasinDialog(QDialog):
         self._analysis_scroll_restore.timeout.connect(self._restore_analysis_scroll)
         discharge_tab = ('Caudales Máximos (Qp-T)' if self._responsive_rational else
                          'Caudales Máximos (Qci-n)')
-        for title in (discharge_tab, 'Lluvias Máximas (Pd-T)', 'Morfometría',
-                      'Umbral Escorrentía (Po)', 'Agroclimático'):
+        analysis_titles = [discharge_tab, 'Lluvias Máximas (Pd-T)', 'Morfometría',
+                           'Umbral Escorrentía (Po)', 'Agroclimático']
+        if self._responsive_rational:
+            analysis_titles.append('Aguacero Bloques')
+        for title in analysis_titles:
             page = QWidget(self.analysis_tabs)
             page_layout = QVBoxLayout(page)
             page_layout.setContentsMargins(4, 4, 4, 4)
@@ -322,15 +356,40 @@ class BasinDialog(QDialog):
             QTableWidget::item:selected { background-color: #D9F0FF; color: #17202A; }
             QHeaderView::section { background-color: white; color: #17202A; padding: 4px; }
         ''')
+        if is_rational_query(query):
+            # Item roles provide the three row colours; a global white item
+            # stylesheet would otherwise hide those backgrounds.
+            self.table.setStyleSheet('''
+                QTableWidget { background-color: white; color: #17202A; }
+                QHeaderView::section { background-color: white; color: #17202A; padding: 4px; }
+            ''')
+            palette = self.table.palette()
+            palette.setColor(QPalette.Highlight, QColor('#D9F0FF'))
+            palette.setColor(QPalette.HighlightedText, QColor('#17202A'))
+            self.table.setPalette(palette)
+            self.table.setItemDelegate(_RationalMorphologyDelegate(self.table))
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Fixed)
         self.table.horizontalHeader().setMinimumSectionSize(20)
-        self.table.setItemDelegateForColumn(2, InterpretationDelegate(self.table))
+        interpretation_delegate = (_RationalInterpretationDelegate if is_rational_query(query)
+                                   else InterpretationDelegate)
+        self.table.setItemDelegateForColumn(2, interpretation_delegate(self.table))
         self.table.setMinimumHeight(280)
         for row, metric in enumerate(MORPHOLOGY_TABLE_METRICS):
             for column, text in enumerate((morphology_table_label(metric),
                                           'Calculando…', '')):
                 item = QTableWidgetItem(text)
                 item.setToolTip('' if column == 2 else metric.definition)
+                if is_rational_query(query):
+                    color = _rational_morphology_color(metric.key)
+                    if color is not None:
+                        item.setBackground(color)
+                        item.setForeground(QColor('#17202A'))
+                        if column != 2:
+                            action = ('Se aplica automáticamente al Método Racional al cambiar '
+                                      'la cuenca activa del MDT mejorado.' if metric.key != 'tc_10_85_h'
+                                      else 'Selecciona esta fila para aplicar el valor al Método '
+                                           'Racional previa confirmación.')
+                            item.setToolTip(metric.definition + '\n\n' + action)
                 if column == 1:
                     item.setTextAlignment(Qt.AlignCenter)
                 self.table.setItem(row, column, item)
@@ -372,6 +431,9 @@ class BasinDialog(QDialog):
         from .basin_hydrology_widget import BasinHydrologyWidget
         from .basin_vector_table_link import BasinVectorTableLink
         self.basin_hydrology_widget = BasinHydrologyWidget(body)
+        self.basin_hydrology_widget.set_rational_precipitation_style(is_rational_query(query))
+        from .basin_torrentiality_controller import BasinTorrentialityController
+        self._torrentiality_controller = BasinTorrentialityController(self)
         self._vector_map_link = BasinVectorTableLink(self)
         from .soil_basin_controller import SoilBasinController
         self._soil_basin_controller = SoilBasinController(self)
@@ -400,6 +462,21 @@ class BasinDialog(QDialog):
 
         self._agroclimate_controller = AgroclimateController(self)
         climate = self._agroclimate_controller.widget
+        self.storm_blocks_widget = None
+        self._storm_export_controller = None
+        self._storm_inputs = None
+        self._storm_input_message = ''
+        self._storm_native_bound = False
+        if self._responsive_rational:
+            from .rational_storm_inputs import saved_native_storm_inputs
+            from .storm_blocks_widget import StormBlocksWidget
+            from .storm_blocks_export import StormBlocksExportController
+
+            self.storm_blocks_widget = StormBlocksWidget(body)
+            self._storm_inputs = saved_native_storm_inputs(query)
+            self.storm_blocks_widget.set_inputs(self._storm_inputs)
+            self.storm_blocks_widget.changed.connect(self._storm_controls_changed)
+            self._storm_export_controller = StormBlocksExportController(self.storm_blocks_widget, parent=self)
         terrain_sections = (self.morphology_group, self.terrain_raster_panel, self.hypsometry_widget,
                             self.course_terrain_widget)
         self._analysis_sections = (*terrain_sections, discharge_widget, self.basin_hydrology_widget, climate)
@@ -410,8 +487,13 @@ class BasinDialog(QDialog):
             3: (self.basin_hydrology_widget,),
             4: (climate,),
         }
+        if self.storm_blocks_widget is not None:
+            self._analysis_sections += (self.storm_blocks_widget,)
+            self._analysis_sections_by_tab[5] = (self.storm_blocks_widget,)
         layout.addWidget(self.basin_hydrology_widget)
         layout.addWidget(climate)
+        if self.storm_blocks_widget is not None:
+            layout.addWidget(self.storm_blocks_widget)
         self.progress = QProgressBar(self)
         self.progress.setRange(0, 0)
         self.progress.setTextVisible(False)
@@ -490,7 +572,7 @@ class BasinDialog(QDialog):
             self._smoothing_rows.append(overflow)
         self._smoothing_row_sizes = (len(self._smoothing_controls),)
         self.smoothing_status = QLabel(smoothing)
-        self.smoothing_status.setTextFormat(Qt.PlainText)
+        self.smoothing_status.setTextFormat(Qt.RichText if self._responsive_rational else Qt.PlainText)
         self.smoothing_status.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
         self.smoothing_status.setWordWrap(True)
         self.smoothing_status.setAlignment(Qt.AlignLeft | Qt.AlignTop)
@@ -746,7 +828,7 @@ class BasinDialog(QDialog):
         self._layout_report_controls(4)
         outer.addWidget(reports)
         if self._responsive_rational:
-            self.analysis_tabs.setCurrentIndex(2)
+            self.analysis_tabs.setCurrentIndex(0)
         self.analysis_tabs.currentChanged.connect(self._show_analysis_tab)
         self._show_analysis_tab(self.analysis_tabs.currentIndex())
         self.finished.connect(self.dispose)
@@ -822,6 +904,27 @@ class BasinDialog(QDialog):
         # Reapply after Qt updates the scroll ranges for the shorter or longer page.
         self._restore_analysis_scroll()
         self._queue_analysis_scroll_restore()
+
+    def set_rational_storm_inputs(self, inputs, message=''):
+        """Publish the current native fields without reading rainfall rasters."""
+        if self._disposed or self.storm_blocks_widget is None:
+            return
+        self._storm_native_bound = True
+        self._storm_inputs = deepcopy(inputs)
+        self._storm_input_message = str(message)
+        self.storm_blocks_widget.set_inputs(self._storm_inputs, message=message)
+
+    def _block_storm_inputs(self, message='Esperando a que termine la actualización de la cuenca activa.'):
+        if getattr(self, 'storm_blocks_widget', None) is None:
+            return
+        self._storm_input_message = message
+        self.storm_blocks_widget.set_inputs(self._storm_inputs, message=self._storm_input_message)
+
+    def _storm_controls_changed(self):
+        if self._disposed or self._smoothing_loading or self.analysis is None:
+            return
+        self._restored = False
+        self._cache_variant_state()
 
     def _queue_analysis_scroll_restore(self, *_):
         if self._analysis_scroll_pending and not self._disposed:
@@ -1286,13 +1389,80 @@ class BasinDialog(QDialog):
             return None
         return state['basin_fingerprint'], record['source_path'], record['mean_mm']
 
+    def _rational_precipitation_state(self):
+        if (not is_rational_query(self.query) or self._disposed or self.analysis is None
+                or self._delineation_cleared or self._task is not None
+                or not self._surface_valid or self._surface_pending or self._resolution_pending):
+            return None
+        from .basin_hydrology import basin_fingerprint
+        state = self.basin_hydrology_widget.snapshot()
+        if state is None or state['basin_fingerprint'] != basin_fingerprint(self.analysis):
+            return None
+        return state
+
+    def rational_precipitation_input(self, period):
+        """Mean for the calculator's T; a separate chart query cannot change T."""
+        from .basin_hydrology_widget import estimate_precipitation_input
+        state = self._rational_precipitation_state()
+        if state is None:
+            return None
+        estimated = estimate_precipitation_input(state, period)
+        if estimated is None:
+            return None
+        return state['basin_fingerprint'], estimated['source_identity'], estimated['mean_mm']
+
+    def rational_precipitation_series(self):
+        """Complete current CEDEX quantiles for native interpolation/ordinary Q."""
+        from hashlib import sha256
+        import json
+        from .basin_hydrology import PERIODS
+        state = self._rational_precipitation_state()
+        if state is None:
+            return None
+        series, sources = {}, []
+        for period in PERIODS:
+            record = state['rainfall_results'].get(str(period)) or {}
+            value = record.get('mean_mm')
+            if (record.get('status') not in ('ok', 'partial') or isinstance(value, bool)
+                    or not isinstance(value, (float, int)) or not math.isfinite(value) or value < 0):
+                return None
+            series[period] = float(value)
+            sources.append((period, record['source_path'], record.get('edited_clip_sha256'), value))
+        identity = sha256(json.dumps((state['basin_fingerprint'], sources),
+                                     ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
+        return state['basin_fingerprint'], identity, series
+
+    def rational_torrentiality_input(self):
+        if not is_rational_query(self.query):
+            return None
+        return self._torrentiality_controller.rational_input()
+
+    def rational_morphology_input(self):
+        """Expose committed full-precision terrain A/Tc to the rational host."""
+        if (not is_rational_query(self.query) or self._disposed or self.analysis is None
+                or self._delineation_cleared or self._task is not None
+                or not self._interpretations_valid or not self._surface_valid
+                or self._surface_pending or self._resolution_pending):
+            return None
+        analysis = self.analysis
+        area, time = (analysis.values.get(key) for key in ('area_km2', 'tc_h'))
+        resolution = min(analysis.cell_width, analysis.cell_height)
+        if not all(isinstance(value, (int, float)) and math.isfinite(value) and value > 0
+                   for value in (area, time, resolution)):
+            return None
+        from .basin_hydrology import basin_fingerprint
+        return basin_fingerprint(analysis), resolution, area, time
+
     def _offer_rational_input(self, row):
-        if (self._rational_input_handler is None or self._disposed or self.analysis is None
+        if (not is_rational_query(self.query) or self._rational_input_handler is None
+                or self._disposed or self.analysis is None
                 or not self._interpretations_valid or not self._surface_valid
                 or self._task is not None or self._surface_pending or self._resolution_pending):
             return
+        if not 0 <= row < len(MORPHOLOGY_TABLE_METRICS):
+            return
         metric = MORPHOLOGY_TABLE_METRICS[row]
-        if metric.key not in RATIONAL_TRANSFER_KEYS:
+        if metric.key != 'tc_10_85_h':
             return
         analysis = self.analysis
         value = analysis.values.get(metric.key)
@@ -1590,6 +1760,7 @@ class BasinDialog(QDialog):
     def _basin_hydrology_busy(self, *, include_editor=True):
         return bool(self._surface_pending or (include_editor and self._clip_editor is not None)
                     or self._clip_edit_task is not None or
+                    self._torrentiality_controller.busy or
                     (self._basin_hydrology_controller and self._basin_hydrology_controller.busy))
 
     def _calculate_auto_basin_hydrology(self):
@@ -1639,7 +1810,7 @@ class BasinDialog(QDialog):
         available = self.analysis is not None and not self._resolution_pending and self._surface_valid
         self.terrain_raster_panel.suspend(self._surface_pending or not available)
         recovering_legacy_areas = self._legacy_area_task is not None
-        editing = self._clip_editor is not None
+        editing = self._clip_editor is not None or self._torrentiality_controller._editor is not None
         self.course_terrain_widget.setEnabled(not editing)
         self.basin_hydrology_widget.cancel_button.setText('Cancelar edición' if editing else 'Cancelar cálculo')
         self.basin_hydrology_widget.set_busy(busy, 'Edición del recorte en curso.' if editing else '')
@@ -1656,6 +1827,9 @@ class BasinDialog(QDialog):
         self._set_export_enabled(available and self._smoothing_ready and not busy and not self._saving_project)
         self._refresh_drainage_controls()
         self._refresh_outlet_button()
+        self._torrentiality_controller.refresh()
+        if self._storm_native_bound and self._torrentiality_controller.storm_pending:
+            self._block_storm_inputs('Esperando al factor de torrencialidad de la cuenca activa.')
 
     def _cancel_legacy_area_recovery(self):
         """Cancel out-of-date D8 area reconstruction when the basin changes."""
@@ -2041,6 +2215,9 @@ class BasinDialog(QDialog):
         from .po_clip import set_buffer_visible
 
         if self._disposed:
+            return
+        if kind == 'k':
+            self._torrentiality_controller.show_buffer(visible)
             return
         layer = self._active_clip_layer(kind)
         if layer is not None:
@@ -2505,14 +2682,15 @@ class BasinDialog(QDialog):
 
     def _cancel_basin_hydrology(self):
         self._auto_hydrology_timer.stop()
+        was_busy = self._basin_hydrology_busy()
+        was_editing = self._clip_editor is not None or self._torrentiality_controller._editor is not None
+        self._torrentiality_controller.cancel()
         if self._surface_pending:
             self._cancel_surface()
             self._surface_valid = False
             self._refresh_basin_hydrology_controls()
             self.basin_hydrology_widget.set_busy(False, 'Recálculo cancelado. Cambia el grado para volver a calcular la cuenca.')
             return
-        was_busy = self._basin_hydrology_busy()
-        was_editing = self._clip_editor is not None
         self._cancel_clip_edit()
         if self._basin_hydrology_controller is not None:
             self._basin_hydrology_controller.cancel()
@@ -3086,6 +3264,7 @@ class BasinDialog(QDialog):
         self._cancel_basin_hydrology()
         self._cancel_surface()
         self._resolution_pending = True
+        self._block_storm_inputs()
         self._clear_interpretations()
         self.resolution_progress.show()
         self._refresh_basin_hydrology_controls()
@@ -3227,13 +3406,18 @@ class BasinDialog(QDialog):
             if metric.key in metrics:
                 self.table.item(row, 1).setText(morphology_table_value(metric.key, metrics[metric.key]))
         self._render_interpretations()
+        if is_rational_query(self.query) and {'area_km2', 'tc_h'}.intersection(metrics):
+            self.active_resolution_changed.emit(
+                f'{min(analysis.cell_width, analysis.cell_height):g}')
 
     def _clear_local_delineation(self):
         if self._disposed:
             return
         self._delineation_cleared = True
+        self._block_storm_inputs()
         self.terrain_raster_panel.clear()
         self._soil_basin_controller.clear()
+        self._torrentiality_controller.clear()
         self._clc2000_controller.clear()
         self._igme_hydrogeology_controller.clear()
         if self._agroclimate_controller is not None:
@@ -3349,6 +3533,7 @@ class BasinDialog(QDialog):
         if key != '2':
             self._clear_interpretations()
         self._resolution_pending = True
+        self._block_storm_inputs()
         self.terrain_raster_panel.suspend(True)
         self._refresh_flow_animation_button()
         self._render_interpretations()
@@ -3531,6 +3716,7 @@ class BasinDialog(QDialog):
             self._basin_hydrology_controller.cancel()
         self._cancel_surface()
         self._surface_pending = True
+        self._block_storm_inputs()
         self.terrain_raster_panel.suspend(True)
         self._surface_requested = True
         self._surface_valid = False
@@ -3744,6 +3930,7 @@ class BasinDialog(QDialog):
 
     def _show_smoothing_summary(self):
         lines = []
+        flow_summary = None
         stats = self._geometry_stats()
         if 'suavizada' in stats:
             values = stats['suavizada']
@@ -3758,11 +3945,12 @@ class BasinDialog(QDialog):
             summary = (f"A={format_decimal(values['area_km2'], '.2f')} km²; "
                        f"P={format_decimal(values['perimeter_km'], '.2f')} km; "
                        f"Kc={format_decimal(values['kc'], '.2f')}; Ic={format_decimal(values['ic'], '.2f')}.")
-            flow, period = self.query.flow, self.query.period
-            if is_rational_query(self.query) and flow is not None and period is not None:
-                summary += (f" Para T={format_decimal(period, '.10g')} -> "
-                            f"Qp={format_decimal(flow, '.2f')} m3/s.")
             lines.append(summary)
+        flow, period = self.query.flow, self.query.period
+        if lines and is_rational_query(self.query) and flow is not None and period is not None:
+            flow_summary = (f"Para T={format_decimal(period, '.10g')} -> "
+                            f"Qp={format_decimal(flow, '.2f')} m3/s")
+            lines[0] += ' ' + flow_summary + '.'
         if self.smooth_check.isChecked():
             sigma = min(self.analysis.cell_width, self.analysis.cell_height) * self.smoothing_degree.value() / 15
             lines.append(f'Gauss gradual · escala {format_decimal(sigma)} m · sección de cierre fija.')
@@ -3773,7 +3961,15 @@ class BasinDialog(QDialog):
             lines.append('Recalculando morfología, hipsometría, P₀ y Pd; espera al resultado completo.')
         elif self.analysis.diagnostics.get('analysis_surface'):
             lines.append('Morfología, hipsometría, P₀ y Pd recalculados sobre la divisoria suavizada activa.')
-        self.smoothing_status.setText('\n'.join(lines))
+        if is_rational_query(self.query):
+            markup = [escape(line) for line in lines]
+            if flow_summary is not None:
+                highlighted = ('<span style="font-weight: bold; background-color: #DDFBFF;">'
+                               + escape(flow_summary) + '</span>')
+                markup[0] = markup[0].replace(escape(flow_summary), highlighted, 1)
+            self.smoothing_status.setText('<br>'.join(markup))
+        else:
+            self.smoothing_status.setText('\n'.join(lines))
 
     def _snapshot_hydrology_clips(self):
         """Only persist clips still tied to the active geometry and sources."""
@@ -3896,6 +4092,13 @@ class BasinDialog(QDialog):
         state['hypsometric_selected_index'] = hypso_selection['selected_index']
         state['hypsometric_opacity'] = hypso_selection['opacity']
         state['pd_clip_period'] = self.basin_hydrology_widget.selected_pd_period()
+        torrentiality = self._torrentiality_controller.snapshot()
+        if torrentiality is not None:
+            state['torrentiality'] = torrentiality
+        if self.storm_blocks_widget is not None:
+            state['storm_blocks'] = dict(version=1,
+                controls=self.storm_blocks_widget.snapshot(),
+                inputs=None if self._storm_input_message else deepcopy(self._storm_inputs))
         clips = self._snapshot_hydrology_clips()
         if clips is not None:
             state['hydrology_clips'] = clips
@@ -3985,7 +4188,7 @@ class BasinDialog(QDialog):
             if (not node.isVisible() or not isinstance(layer, QgsRasterLayer)
                     or not layer.isValid()):
                 continue
-            owned = (layer.customProperty('HidroCAUMAX/hydrology_clipped') in ('po', 'pd')
+            owned = (layer.customProperty('HidroCAUMAX/hydrology_clipped') in ('po', 'pd', 'k')
                      or layer.customProperty('HidroCAUMAX/hypsometry_selection_owner') == 'true')
             if owned and layer.renderer() is not None and layer.renderer().opacity() > 0:
                 return True
@@ -4480,6 +4683,16 @@ class BasinDialog(QDialog):
         if state.get('course_flow_profile') and not is_rational_query(self.query):
             self.quantiles_widget.course_profile.restore_snapshot(state['course_flow_profile'])
         self.basin_hydrology_widget.set_analysis(self.analysis, state=state.get('basin_hydrology'))
+        self._torrentiality_controller.restore(state.get('torrentiality'))
+        storm = state.get('storm_blocks')
+        if self.storm_blocks_widget is not None and storm is not None:
+            self.storm_blocks_widget.restore(storm['controls'])
+            # A cached MDT's saved inputs cannot replace fields currently
+            # being displayed in the live CAUMAX calculation.
+            if not self._storm_native_bound:
+                self._storm_inputs = deepcopy(storm['inputs'])
+                self._storm_input_message = ''
+                self.storm_blocks_widget.set_inputs(self._storm_inputs)
         selected_pd = state.get('pd_clip_period', 100)
         index = self.basin_hydrology_widget.pd_period_combo.findData(selected_pd)
         if index >= 0:
@@ -4690,12 +4903,17 @@ class BasinDialog(QDialog):
         if self._disposed:
             return
         self._disposed = True
+        if self._storm_export_controller is not None:
+            self._storm_export_controller.dispose()
+        if self.storm_blocks_widget is not None:
+            self.storm_blocks_widget.dispose()
         if preserve_generated_files:
             # A worker may already have finalized a file whose callback is queued.
             for task in (self._po_clip_task, self._pd_clip_task, self._clip_edit_task):
                 if task is not None:
                     task.preserve_generated_files = True
         self._soil_basin_controller.dispose(preserve_generated_files=preserve_generated_files)
+        self._torrentiality_controller.dispose(preserve_generated_files=preserve_generated_files)
         self.terrain_raster_panel.dispose()
         self._clc2000_controller.dispose()
         self._igme_hydrogeology_controller.dispose()

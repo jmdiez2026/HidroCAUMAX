@@ -82,6 +82,11 @@ def make_native_dialog_resizable(dialog):
         if visible:
             dialog.show()
     dialog.resize(previous_size)
+    if any(cls.__name__ == 'RationalMethodDialog'
+           and cls.__module__.endswith('.rationalmethoddialog')
+           for cls in type(dialog).__mro__):
+        from .rational_dialog_layout import make_rational_dialog_responsive
+        make_rational_dialog_responsive(dialog)
 
 
 class NativeDialogResize(QObject):
@@ -118,6 +123,9 @@ class NativeDialogResize(QObject):
         for dialog in self._windows:
             if sip.isdeleted(dialog):
                 continue
+            responsive = getattr(dialog, '_hidrocaumax_rational_layout', None)
+            if responsive is not None:
+                responsive.dispose()
             for button in dialog.findChildren(QPushButton):
                 saved = button.property(_COMPACT_HEIGHT)
                 if saved is not None:

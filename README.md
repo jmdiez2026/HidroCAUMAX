@@ -1,5 +1,22 @@
 # HidroCAUMAX
 
+## HidroCAUMAX 1.0.87 (08/12/2026)
+
+- **Método Racional** se puede redimensionar desde los cuatro bordes y las cuatro esquinas. Las filas se redistribuyen según el ancho, las variables usan dos columnas cuando caben y el formulario ofrece desplazamiento vertical al reducir su altura. Los botones de acción permanecen visibles.
+- En **IC-5.2**, aplicar un MDT más fino que 500 m traslada automáticamente el área y **Tc(L)** de la cuenca activa al cálculo racional. Sus etiquetas y valores se muestran en rojo y se actualiza el caudal.
+- Las dos primeras filas de Morfometría tienen un azul aclarado un **50 %** y ya no ofrecen confirmación manual. **Tc(L10-85)** tiene un azul aclarado un **75 %** y conserva la consulta antes de aplicarlo. Estos cambios se limitan a Método Racional e IC-5.2.
+- En **Lluvias Máximas (Pd-T)** de **IC-5.2 y SNCZI**, la sección **Torrencialidad de la lluvia** muestra en rojo y negrita la media de **I1/Id** sobre la divisoria activa. Se actualiza al cambiar el MDT e incluye **Recortar capa K**, **Exportar capa K**, **Buffer** y **Editar ráster**.
+- El **Método Racional** recibe automáticamente ese I1/Id y recalcula el caudal. Las etiquetas de A, Tc, I1/Id, P0 y P0 corregido se muestran rojas cuando cambia su valor, con texto de peso normal. Los valores modificados también son rojos; **A, I, C y Kt** son las cuatro celdas finales resaltadas en negrita.
+- El **Coeficiente corrector de P0 (-valor medio-)** muestra su valor en azul oscuro. La etiqueta de uniformidad pasa a **Coeficiente de uniformidad (Kt)**.
+- En **IC-5.2**, la consulta de lluvia presenta **Pd(T100) media = 80,76 mm**, con el período y el resultado efectivos y el fragmento `= 80,76 mm` en rojo y negrita. La media del período utilizado en el Método Racional se aplica automáticamente a **Precipitación (mm)** y actualiza Q al cambiar el MDT o editar el ráster.
+- La celda de precipitación tiene fondo azul muy claro: su valor aparece azul oscuro en el estado original y rojo cuando cambia. La etiqueta añade **[rásteres CEDEX]** en cursiva azul oscuro y el acceso **Estimación Serie Histórica con HidroMet ESP**, con el logo y enlace a [HidroMet ESP](https://hidromet-esp.streamlit.app).
+- **IC-5.2** abre en **Caudales Máximos (Qp-T)**. El período calculado en CAUMAX selecciona su fila en azul oscuro y su punto con un círculo amarillo. La MCO permanece como un resultado más y se selecciona automáticamente solo al calcularla. El resumen **Para T=… → Qp=… m³/s** aparece en negrita con fondo cian claro.
+- Guardar y abrir una aplicación conserva los valores efectivos utilizados en el cálculo, su precisión y las marcas de edición, junto con el caudal guardado.
+- **Aguacero Bloques** añade una sexta pestaña exclusiva de **IC-5.2**, junto a las cinco pestañas comunes de los análisis. Utiliza los cuatro valores actuales del Método Racional: **A**, **Pd**, **Tc(L)** e **I1/Id**. Pd procede exactamente de **Precipitación (mm)** (`txtRainfall`), antes de la corrección por área; la reducción areal se aplica una sola vez.
+- Sus tres controles son **Número de bloques**, **Duración de cada bloque (min)** y **Patrón de distribución temporal**. Ofrece máximo central, al 25 %, al 75 %, al inicio, al final y uniforme. La duración es **D = N × Δt**, independiente de Tc; los valores iniciales son 10 bloques de 3 minutos. Los repartos conservan la precipitación total del aguacero.
+- La **IDF genérica 5.2-IC (Fa)** y el **pluviograma** disponen de tablas, etiquetas, cuadrícula, zoom y formato. El pluviograma puede mostrar precipitación por bloque o intensidad, con la acumulada opcional. **Exportar IDF y Pluviograma** guarda un **XLSX** con tablas y gráficos editables vinculados, o ambas figuras en **PNG, SVG o PDF**. Los valores internos conservan su precisión y la exportación no recalcula CAUMAX.
+- El [manual de usuario](src/caumax_consulta/docs/manual/Manual_HidroCAUMAX_v1.0.pdf) contiene **35 páginas**, con un capítulo específico de Aguacero Bloques. La fórmula, el dominio y la procedencia se detallan en [Aguacero Bloques: cálculo y procedencia](docs/aguacero_bloques_calculo.md).
+
 ## HidroCAUMAX 1.0.78
 
 - Los comandos de **CAUMAX** e **HidroCAUMAX** ajustan el CRS del proyecto y del lienzo principal a **EPSG:25830** cuando hace falta. Se conserva la zona visible y cada capa mantiene su CRS original.
@@ -175,7 +192,7 @@ Véase [verificación v1.0.36](docs/verification-1.0.36.md).
 
 Véase [verificación v1.0.35](docs/verification-1.0.35.md).
 
-Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y análisis de cuencas, selección de MDT, morfología, curva hipsométrica, umbral de escorrentía P₀, precipitación diaria máxima Pd y consultas de cuantiles. En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.86**.
+Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y análisis de cuencas, selección de MDT, morfología, curva hipsométrica, umbral de escorrentía P₀, precipitación diaria máxima Pd y consultas de cuantiles. En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.87**.
 
 **Cuenca hidrográfica** admite las capas configuradas manualmente en CAUMAX, incluidas las de 25 m. MDT y direcciones pueden tener distinta extensión si comparten origen, resolución y CRS y cubren toda la cuenca. Se conservan la máscara, divisoria, área y caudal nativos, sin remuestrear ni modificar los archivos. La divisoria de 25 m de la última consulta sustituye a la anterior en QGIS. Véase la [verificación de 1.0.16](docs/verification-1.0.16.md).
 
@@ -310,17 +327,17 @@ AEMET · precipitación (inventario histórico), Tramos de ríos · Pfafstetter 
 - La interpretación morfológica funciona localmente y sin conexión. No necesita claves, cuentas ni servicios de IA.
 - En **Windows de 64 bits**, TauDEM 5.5.0, MPI y sus bibliotecas y datos de GDAL/PROJ están incluidos en el ZIP y se preparan automáticamente. **CAUMAX es el único complemento previo**; el usuario no instala otro complemento ni un motor hidrológico adicional. Se reutilizan las bibliotecas de ejecución de C++ de QGIS/Windows. El paquete de ejecutables integrado es para Windows: en Linux/macOS se requieren los motores GRASS o TauDEM/MPI ya disponibles en esa instalación; no se presenta el ZIP de Windows como un runtime multiplataforma.
 
-La versión v1.0.86 se distribuye en el canal **estable** (`experimental=False`). El código contiene controles de cobertura, NoData y errores. Sus resultados deben revisarse con las fuentes y la resolución de cada proyecto.
+La versión v1.0.87 se distribuye en el canal **estable** (`experimental=False`). El código contiene controles de cobertura, NoData y errores. Sus resultados deben revisarse con las fuentes y la resolución de cada proyecto.
 
 ## Instalación
 
 **Cambio de numeración anterior:** v1.0 reinició la serie pública desde 1.2.13. Los usuarios que aún tengan 1.2.13 deben instalar manualmente el ZIP de la serie 1.0.x; quienes ya tengan 1.0.0 podrán actualizar a 1.0.5 y posteriores desde el gestor de QGIS, con este repositorio habilitado.
 
 
-Descargas de la versión **v1.0.86**
+Descargas de la versión **v1.0.87**
 
-- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.86/HidroCAUMAX_v1_0_86.zip).
-- [Instalador de Windows](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.86/HidroCAUMAX_v1_0_86_Setup.exe), con icono propio de río en crecida.
+- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.87/HidroCAUMAX_v1_0_87.zip).
+- [Instalador de Windows](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.87/HidroCAUMAX_v1_0_87_Setup.exe), con icono propio de río en crecida.
 
 **En Windows**, cierra QGIS, ejecuta el instalador y selecciona tu perfil de QGIS 3. El asistente muestra el destino dentro de `%APPDATA%\QGIS\QGIS3\profiles`, trabaja con el usuario actual y no necesita permisos de administrador. Después, abre QGIS con ese perfil y activa HidroCAUMAX. QGIS y CAUMAX original deben estar instalados previamente. Los perfiles ubicados fuera de la carpeta habitual pueden usar el ZIP desde QGIS.
 
@@ -328,7 +345,7 @@ La instalación nueva se prepara antes de sustituir la anterior. Si ya había Hi
 
 **Instalación mediante ZIP**, válida también en Linux y macOS:
 
-1. Utiliza el archivo **HidroCAUMAX_v1_0_86.zip** de la publicación estable, en la sección **Assets** de GitHub Releases.
+1. Utiliza el archivo **HidroCAUMAX_v1_0_87.zip** de la publicación estable, en la sección **Assets** de GitHub Releases.
 2. En QGIS abre **Complementos → Administrar e instalar complementos → Instalar a partir de ZIP** y selecciona el instalable, sin descomprimirlo.
 3. Si ya utilizas HidroCAUMAX, acepta sustituir el complemento anterior y reinicia QGIS para cargar juntos todos los módulos de la nueva versión. La carpeta interna permanece como **caumax_consulta** para conservar la identidad de instalación.
 4. Activa CAUMAX 3.0, carga sus capas y realiza una consulta válida. Pulsa **Cuenca hidrográfica** para abrir las herramientas ampliadas.
@@ -488,7 +505,7 @@ No se incluyen capas de proyectos, sesiones guardadas, cachés, credenciales ni 
 El empaquetado utiliza **Python 3.10 o posterior** y su biblioteca estándar; no necesita iniciar QGIS:
 
 ```text
-python scripts/build_release.py --output dist --tag v1.0.86
+python scripts/build_release.py --output dist --tag v1.0.87
 ```
 
 Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. Los archivos resultantes quedan fuera del control de versiones mediante `.gitignore`.
@@ -496,8 +513,8 @@ Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. L
 Para añadir el instalador Windows se necesitan **NSIS (`makensis`) y 7-Zip (`7z` o `7zz`)** en la máquina de compilación. No se requiere Python en el equipo donde se ejecuta el instalador:
 
 ```text
-python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_86.zip --manifest dist/release_manifest.json --output-dir dist
-python scripts/build_release.py --output dist --tag v1.0.86 --reuse-zip dist/HidroCAUMAX_v1_0_86.zip --installer dist/HidroCAUMAX_v1_0_86_Setup.exe --installer-manifest dist/installer_manifest.json
+python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_87.zip --manifest dist/release_manifest.json --output-dir dist
+python scripts/build_release.py --output dist --tag v1.0.87 --reuse-zip dist/HidroCAUMAX_v1_0_87.zip --installer dist/HidroCAUMAX_v1_0_87_Setup.exe --installer-manifest dist/installer_manifest.json
 ```
 
 El empaquetador verifica los archivos realmente contenidos en el EXE frente al ZIP, registra las fuentes y la versión del compilador y añade el instalador a las sumas SHA-256 y la página de descarga. El ZIP es reproducible byte a byte; no se presupone que dos versiones distintas de NSIS produzcan un EXE idéntico.

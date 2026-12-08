@@ -1,11 +1,12 @@
 """Linked table/plot and reversible result-window integration for CAUMAX."""
+from copy import deepcopy
 import math
 
 from qgis.PyQt.QtCore import QEvent, QObject, QPointF, QRectF, Qt, QTimer, pyqtSignal
-from qgis.PyQt.QtGui import QColor, QPainter, QPainterPath, QPen
+from qgis.PyQt.QtGui import QColor, QPainter, QPainterPath, QPalette, QPen
 from qgis.PyQt.QtWidgets import (
     QApplication, QAbstractItemView, QCheckBox,
-    QDialog, QDialogButtonBox, QDoubleSpinBox, QGroupBox,
+    QDialog, QDialogButtonBox, QDoubleSpinBox, QGridLayout, QGroupBox,
     QBoxLayout, QHBoxLayout, QHeaderView, QLabel, QSizePolicy,
     QSplitter, QTableWidget, QTableWidgetItem, QToolTip, QVBoxLayout, QWidget,
 )
@@ -45,7 +46,7 @@ class FrequencyPlot(QWidget):
         self.model = model
         self.points = model.points + ((model.ordinary_flood,) if model.ordinary_flood is not None else ())
         self.selected_period = model.accepted_period
-        self.selected_ordinary = False
+        self.selected_ordinary = bool(model.accepted_ordinary and model.ordinary_flood is not None)
         self.labels = False
         self.grid = True
         self.logarithmic = True
@@ -164,22 +165,23 @@ class FrequencyPlot(QWidget):
                 painter.drawPath(self._curve_path((extrapolated[0], known[0])))
             if extrapolated[-1][0] > known[-1][0]:
                 painter.drawPath(self._curve_path((known[-1], extrapolated[-1])))
-        for point in self.points:
+        painter.setClipRect(rect.adjusted(-7, -7, 7, 7))
+        # Paint the selected point last, including when a manual T coincides
+        # with the regional MCO period and both quantiles share a position.
+        for point in sorted(self.points, key=self._is_selected):
             if point.flow is None:
                 continue
-            ordinary = point.origin == ORDINARY_FLOOD
-            selected = (ordinary == self.selected_ordinary
-                        and math.isclose(point.period, self.selected_period, rel_tol=1e-10))
+            selected = self._is_selected(point)
             pos = self.coordinate(point.period, point.flow)
-            painter.setPen(QPen(QColor('#b84d12') if selected or ordinary else self.color, 2))
-            painter.setBrush(QColor('#ffe0b2') if selected or ordinary else QColor('white'))
-            radius = 6 if selected else 5 if ordinary else 4
+            painter.setPen(QPen(QColor('#b77900') if selected else self.color, 2))
+            painter.setBrush(QColor('#ffdb4d') if selected else QColor('white'))
+            radius = 6 if selected else 4
             painter.drawEllipse(pos, radius, radius)
         painter.restore()
         if self.labels:
             # Test placements against preceding labels and the plot bounds.
             occupied = []
-            for point in sorted(self.points, key=lambda p: p.period != self.selected_period):
+            for point in sorted(self.points, key=lambda p: not self._is_selected(p)):
                 if point.flow is None:
                     continue
                 pos = self.coordinate(point.period, point.flow)
@@ -200,6 +202,10 @@ class FrequencyPlot(QWidget):
                         occupied.append(label)
                         break
 
+    def _is_selected(self, point):
+        return ((point.origin == ORDINARY_FLOOD) == self.selected_ordinary
+                and math.isclose(point.period, self.selected_period, rel_tol=1e-10))
+
     def _curve_path(self, known):
         curve = QPainterPath()
         for index, ((p1, q1), (p2, q2)) in enumerate(zip(known, known[1:])):
@@ -218,7 +224,8 @@ class FrequencyPlot(QWidget):
                       self.plot_rect().adjusted(-.5, -.5, .5, .5).contains(self.coordinate(p.period, p.flow))]
         if not candidates:
             return None
-        distance, point = min(candidates, key=lambda item: (item[0], item[1].origin != ORDINARY_FLOOD))
+        distance, point = min(candidates, key=lambda item: (
+            item[0], not self._is_selected(item[1]), item[1].origin == ORDINARY_FLOOD))
         return point if distance <= 10 else None
 
     def mousePressEvent(self, event):
@@ -311,6 +318,12 @@ class RationalFrequencyWidget(QWidget):
         self.table.verticalHeader().hide()
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.table.setStyleSheet('QTableWidget::item:selected { background-color: #003366; color: white; }')
+        palette = self.table.palette()
+        for state in (QPalette.Active, QPalette.Inactive):
+            palette.setColor(state, QPalette.Highlight, QColor('#003366'))
+            palette.setColor(state, QPalette.HighlightedText, QColor('white'))
+        self.table.setPalette(palette)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setMinimumWidth(136 if embedded else 230)
         self.table.verticalHeader().setMinimumSectionSize(20)
@@ -339,23 +352,29 @@ class RationalFrequencyWidget(QWidget):
         splitter.setStretchFactor(1, int(embedded))
         splitter.setSizes([250, 400 if embedded else 422])
         layout.addWidget(splitter, 1)
-        controls = QHBoxLayout()
+        controls_host = QWidget(self)
+        if embedded:
+            controls_host.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self._plot_controls_layout = controls = QGridLayout(controls_host)
+        controls.setContentsMargins(0, 0, 0, 0)
+        self._plot_control_positions = None
         controls.setSpacing(6 if embedded else 12)
         self.labels_check = QCheckBox('Etiqueta', self)
         self.grid_check = QCheckBox('Cuadrícula', self)
         self.grid_check.setChecked(True)
         self.log_check = QCheckBox('Escala logarítmica T', self)
         self.log_check.setChecked(True)
-        for check in (self.labels_check, self.grid_check, self.log_check):
-            controls.addWidget(check)
-        controls.addStretch()
-        layout.addLayout(controls)
+        for column, check in enumerate((self.labels_check, self.grid_check, self.log_check)):
+            controls.addWidget(check, 0, column)
+        controls.setColumnStretch(3, 1)
+        layout.addWidget(controls_host)
         queries = QVBoxLayout()
         if embedded:
             queries.setSpacing(3)
         ordinary = model.ordinary_flood
-        initial_period = model.accepted_period if ordinary is None else ordinary.period
-        initial_flow = model.accepted_flow if ordinary is None else ordinary.flow
+        initial_period = model.accepted_period
+        initial_flow = model.accepted_flow
+        initial_ordinary = bool(model.accepted_ordinary and ordinary is not None)
         self.period_spin = self._spin(2, 1e6, initial_period, decimals=1 if ordinary is not None else 0)
         self.flow_spin = self._spin(0, max(1e6, initial_flow * 100), initial_flow)
         self.flow_spin.setDecimals(2)
@@ -393,7 +412,7 @@ class RationalFrequencyWidget(QWidget):
         self.flow_spin.valueChanged.connect(self._queue_inverse)
         self.period_spin.editingFinished.connect(self.estimate_forward)
         self.flow_spin.editingFinished.connect(self.estimate_inverse)
-        self._refresh(initial_period, ordinary is not None)
+        self._refresh(initial_period, initial_ordinary)
         self.estimate_forward(add=False)
         self.estimate_inverse(add=False)
 
@@ -409,7 +428,29 @@ class RationalFrequencyWidget(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        self._fit_plot_controls()
         self._fit_forward_query()
+
+    def _fit_plot_controls(self):
+        if not self._embedded:
+            return
+        layout = self._plot_controls_layout
+        controls = (self.labels_check, self.grid_check, self.log_check)
+        widths = [control.sizeHint().width() for control in controls]
+        spacing = layout.horizontalSpacing()
+        if sum(widths) + spacing * 2 <= self.width():
+            positions = ((0, 0, 1), (0, 1, 1), (0, 2, 1))
+        elif sum(widths[:2]) + spacing <= self.width():
+            positions = ((0, 0, 1), (0, 1, 1), (1, 0, 2))
+        else:
+            positions = ((0, 0, 1), (1, 0, 1), (2, 0, 1))
+        if positions == self._plot_control_positions:
+            return
+        self._plot_control_positions = positions
+        for control in controls:
+            layout.removeWidget(control)
+        for control, (row, column, span) in zip(controls, positions):
+            layout.addWidget(control, row, column, 1, span, Qt.AlignLeft)
 
     def _fit_forward_query(self):
         layout = self._forward_query_layout
@@ -519,7 +560,8 @@ class RationalFrequencyWidget(QWidget):
                         self.rows[period] = original[period]
                     else:
                         del self.rows[period]
-            self._refresh(self.model.accepted_period)
+            self._refresh(self.model.accepted_period,
+                          bool(self.model.accepted_ordinary and self.model.ordinary_flood is not None))
             self.plot.reset_view()
         self.estimate_forward()
 
@@ -581,7 +623,8 @@ class RationalFrequencyWidget(QWidget):
         try:
             period = self.period_spin.value()
             ordinary = self.model.ordinary_flood
-            if ordinary is not None and math.isclose(period, ordinary.period):
+            if (ordinary is not None and self.plot.selected_ordinary
+                    and math.isclose(period, ordinary.period)):
                 self._forward_text = f'Caudal punta (m³/s): {display_flow(ordinary.flow)} (MCO)'
                 if add:
                     self.select_period(ordinary.period, True)
@@ -609,7 +652,8 @@ class RationalFrequencyWidget(QWidget):
         try:
             flow = self.flow_spin.value()
             ordinary = self.model.ordinary_flood
-            if ordinary is not None and flow == round(ordinary.flow, self.flow_spin.decimals()):
+            if (ordinary is not None and self.plot.selected_ordinary
+                    and flow == round(ordinary.flow, self.flow_spin.decimals())):
                 self.inverse_result.setText(f'Periodo de retorno (T): {display(ordinary.period)} años (MCO)')
                 if add:
                     self.select_period(ordinary.period, True)
@@ -653,6 +697,7 @@ class BasinRationalFrequencyWidget(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.frequency = None
+        self._calculation_identity = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(4)
@@ -670,14 +715,17 @@ class BasinRationalFrequencyWidget(QWidget):
 
     def set_query(self, query):
         model = frequency_from_query(query)
+        context = query.rational_context or {}
+        identity = deepcopy((context.get('fingerprint'), context.get('flow_result')))
         if self.frequency is not None:
-            if self.frequency.model == model:
+            if self.frequency.model == model and self._calculation_identity == identity:
                 return
             self.layout().removeWidget(self.frequency)
             self.frequency.hide()
             self.frequency.deleteLater()
             self.frequency = None
         self.pending.setVisible(model is None)
+        self._calculation_identity = identity
         if model is not None:
             self.frequency = RationalFrequencyWidget(model, self, embedded=True)
             self.layout().insertWidget(self.layout().count() - 1, self.frequency)

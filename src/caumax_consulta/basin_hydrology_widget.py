@@ -5,6 +5,8 @@ This widget owns portable presentation state, tied to the actual basin geometry,
 and the screen/PDF interpolation of its six spatially averaged quantiles.
 """
 import copy
+import hashlib
+import json
 import math
 from pathlib import Path, PureWindowsPath
 import re
@@ -226,18 +228,65 @@ def _means(state):
     return [state['rainfall_results'].get(str(period), {}).get('mean_mm') for period in PERIODS]
 
 
-def describe_precipitation_estimates(state, rich_text=False):
+def _precipitation_forward(state):
+    """Use the same spatial estimate in labels, plots and native handoff."""
+    forward = _estimate_precipitation(state['input_period'], _means(state), state['extrapolate'])
+    from .raster_profiles import statistics_for_period
+    statistics = statistics_for_period(state) if forward['flow'] is not None else None
+    if statistics is not None:
+        forward['flow'] = statistics['mean_mm']
+    return forward, statistics
+
+
+def estimate_precipitation_input(state, period):
+    """Read Pd for a requested T without changing query controls or reading rasters.
+
+    Return None when that T cannot be estimated from the saved results. Otherwise
+    return the full-precision mean, estimate status and a stable source identity;
+    invalid state/period input raises ValueError like the existing estimator.
+    """
+    if state is None:
+        return None
+    selected = _normalise(state)
+    selected['input_period'] = _finite(period, 1, strict=True)
+    forward, _statistics = _precipitation_forward(selected)
+    if forward['flow'] is None:
+        return None
+    source_fields = ('source_path', 'edited_clip_path', 'edited_clip_sha256',
+                     'mean_mm', 'status', 'coverage_fraction', 'valid_fraction')
+    identity = dict(basin_fingerprint=selected['basin_fingerprint'],
+                    basin_area_m2=selected['basin_area_m2'], period=selected['input_period'],
+                    method=selected['method'], extrapolate=selected['extrapolate'],
+                    mean_mm=forward['flow'],
+                    sources={key: {name: record.get(name) for name in source_fields}
+                             for key, record in selected['rainfall_results'].items()})
+    digest = hashlib.sha256(json.dumps(identity, sort_keys=True, separators=(',', ':'),
+                                      allow_nan=False).encode('utf-8')).hexdigest()
+    return dict(period=selected['input_period'], mean_mm=forward['flow'],
+                source_identity=digest, status=forward['status'],
+                extrapolated=forward['extrapolated'])
+
+
+def describe_precipitation_estimates(state, rich_text=False, *, rational_style=False):
     state = _normalise(state)
     highlight = lambda text: '<b>'+text+'</b>' if rich_text else text
     means = _means(state)
-    forward = _estimate_precipitation(state['input_period'], means, state['extrapolate'])
+    forward, statistics = _precipitation_forward(state)
     inverse = _estimate_period(state['input_precipitation'], means, state['extrapolate'])
+
+    def rational_mean(value):
+        text = f'= {value:.2f} mm'.replace('.', ',')
+        if rich_text:
+            text = f'<span style="color:#C00000; font-weight:700">{text}</span>'
+        return f"Pd(T{_years(state['input_period'])}) media {text}"
+
     if forward['flow'] is None:
         direct_text = 'Pd(T): no disponible para este periodo con las medias calculadas.'
     else:
         kind = {'exact':'media del cuantil de la capa', 'interpolated':'interpolación',
                 'extrapolated':'extrapolación'}[forward['status']]
-        direct_text = (f"Pd({_years(state['input_period'])} años) = "
+        direct_text = (rational_mean(forward['flow']) + f' ({kind}).' if rational_style else
+                       f"Pd({_years(state['input_period'])} años) = "
                        f"{highlight(_number(forward['flow']))} mm ({kind}).")
     parts = [f"{highlight(_years(item['period']))} años" for item in inverse['solutions']]
     for interval in inverse['intervals']:
@@ -269,13 +318,13 @@ def describe_precipitation_estimates(state, rich_text=False):
         note += ' Los periodos no calculados o sin datos válidos no se sustituyen por cero.'
     if any(result['status'] == 'partial' for result in state['rainfall_results'].values()):
         note += ' Hay coberturas parciales: las medias representan únicamente el área válida indicada.'
-    from .raster_profiles import statistics_for_period
-    statistics=statistics_for_period(state)
     if statistics is not None and forward['flow'] is not None:
         maximum,minimum,deviation = (('Máx','Mín','Desv. típ. espacial') if rich_text else
                                     ('Máximo','Mínimo','Desviación típica espacial'))
         deviation_separator = ' · ' if rich_text else '\n'
-        direct_text=(f"Pd({_years(state['input_period'])} años): media {highlight(_number(statistics['mean_mm']))} mm · "
+        prefix = (rational_mean(statistics['mean_mm']) if rational_style else
+                  f"Pd({_years(state['input_period'])} años): media {highlight(_number(statistics['mean_mm']))} mm")
+        direct_text=(prefix + ' · '
             f"mediana {_number(statistics['median_mm'])} mm\n"
             f"{maximum}: {_number(statistics['max_mm'])} mm · {minimum}: {_number(statistics['min_mm'])} mm{deviation_separator}"
             f"{deviation}: {_number(statistics['stddev_mm'])} mm")
@@ -292,12 +341,8 @@ def _precipitation_plot_inputs(state):
     state=_normalise(state)
     means=_means(state)
     known=[(float(period),mean) for period,mean in zip(PERIODS,means) if mean is not None]
-    forward=_estimate_precipitation(state['input_period'],means,state['extrapolate'])
+    forward,_statistics=_precipitation_forward(state)
     inverse=_estimate_period(state['input_precipitation'],means,state['extrapolate'])
-    from .raster_profiles import statistics_for_period
-    statistics=statistics_for_period(state)
-    if statistics is not None and forward['flow'] is not None:
-        forward['flow']=statistics['mean_mm']
     return dict(state,input_flow=state['input_precipitation']),known,forward,inverse
 
 
@@ -416,6 +461,9 @@ class BasinHydrologyWidget(QWidget):
     buffer_changed = pyqtSignal(str, bool)
     po_edit_requested = pyqtSignal()
     pd_edit_requested = pyqtSignal()
+    k_clip_requested = pyqtSignal()
+    k_export_requested = pyqtSignal()
+    k_edit_requested = pyqtSignal()
     soil_groups_clip_requested = pyqtSignal()
     soil_groups_export_requested = pyqtSignal()
     soil_analysis_changed = pyqtSignal(object)
@@ -427,16 +475,21 @@ class BasinHydrologyWidget(QWidget):
         self._state = None
         self._updating = False
         self._busy = False
+        self._rational_precipitation_style = False
         self._po_export_ready = False
         self._po_clipping = False
         self._pd_export_ready = False
         self._pd_export_period = None
         self._pd_clipping = False
+        self._k_result = None
+        self._k_clip_available = False
+        self._k_export_ready = False
+        self._k_clipping = False
         self._soil_clip_available = False
         self._soil_clipping = False
         self._soil_groups_export_ready = False
         self._scale_controls = {}
-        self._buffer_available = {'po': False, 'pd': False}
+        self._buffer_available = {'po': False, 'pd': False, 'k': False}
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0,0,0,0)
         self.p0_group = QGroupBox('Umbral de Escorrentía (Po) medio de la cuenca',self)
@@ -630,6 +683,7 @@ class BasinHydrologyWidget(QWidget):
         self.plots = _PrecipitationPlots(self)
         self.precipitation_export = ChartExport(self.plots, self.plots.export_dataset, 'Cuantiles Pd-T')
         rainfall_layout.addWidget(self.precipitation_export)
+        rainfall_layout.addWidget(self._build_torrentiality(), 0, Qt.AlignLeft)
         rainfall_layout.addStretch()
         self._refresh_soil_actions()
         self._statistics_layout_timer=QTimer(self)
@@ -648,6 +702,154 @@ class BasinHydrologyWidget(QWidget):
         self.extrapolate_check.toggled.connect(lambda value:self._changed('extrapolate',bool(value)))
         self._refresh()
         QTimer.singleShot(0,self._fit_statistic_labels)
+
+    def _build_torrentiality(self):
+        self.k_group = QWidget(self.rainfall_group)
+        self.k_group.setObjectName('HidroCAUMAXTorrentialitySection')
+        layout = QVBoxLayout(self.k_group)
+        layout.setContentsMargins(0, 6, 0, 0)
+        layout.setSpacing(3)
+        self.k_title_label = QLabel('Torrencialidad de la lluvia', self.k_group)
+        bold = QFont(self.font())
+        bold.setBold(True)
+        self.k_title_label.setFont(bold)
+        self.k_title_label.setWordWrap(True)
+        layout.addWidget(self.k_title_label)
+        result_row = QHBoxLayout()
+        result_row.setSpacing(6)
+        self.k_factor_label = QLabel('Factor de Torrencialidad (K) [I1/Id]', self.k_group)
+        self.k_factor_label.setWordWrap(True)
+        self.k_factor_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        self.k_value_label = QLabel('—', self.k_group)
+        self.k_value_label.setObjectName('HidroCAUMAXTorrentialityValue')
+        self.k_value_label.setFont(bold)
+        self.k_value_label.setStyleSheet('QLabel { color: #C00000; }')
+        self.k_value_label.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Preferred)
+        result_row.addWidget(self.k_factor_label)
+        result_row.addWidget(self.k_value_label)
+        layout.addLayout(result_row)
+        self.k_status_label = QLabel('Pendiente de cálculo.', self.k_group)
+        self.k_status_label.setWordWrap(True)
+        self.k_status_label.setTextFormat(Qt.PlainText)
+        layout.addWidget(self.k_status_label)
+        self.k_clip_button = QPushButton('Recortar capa K', self.k_group)
+        self.k_export_button = QPushButton('Exportar capa K', self.k_group)
+        for button, asset, tip in (
+                (self.k_clip_button, 'recorte_pd_modelo2.svg',
+                 'Recortar el factor de torrencialidad con la divisoria activa.'),
+                (self.k_export_button, 'exportar_pd_modelo3.svg',
+                 'Exportar el recorte del factor de torrencialidad como GeoTIFF.')):
+            button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / asset)))
+            button.setIconSize(QSize(16, 16))
+            button.setStyleSheet('QPushButton { padding: 1px 5px; min-height: 0px; }')
+            button.setFixedHeight(24)
+            button.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+            button.setToolTip(tip)
+            button.setEnabled(False)
+        self.k_clip_button.clicked.connect(lambda checked=False: self.k_clip_requested.emit())
+        self.k_export_button.clicked.connect(lambda checked=False: self.k_export_requested.emit())
+        self.k_edit_button = self._edit_button(self.k_group, self.k_edit_requested)
+        self.k_edit_controls, self.k_buffer_check = self._buffer_controls(
+            self.k_edit_button, 'k', buffer_first=True)
+        self._k_buttons = (self.k_clip_button, self.k_export_button, self.k_edit_controls)
+        self._k_rows = QVBoxLayout()
+        self._k_rows.setSpacing(3)
+        self._k_bands = None
+        layout.addLayout(self._k_rows)
+        self._fit_k_buttons(max(1, self.width() - 24))
+        return self.k_group
+
+    def set_torrentiality_result(self, record, status=''):
+        """Display K separately from the portable P₀/Pd hydrology schema."""
+        self._k_result = None
+        self.k_value_label.setText('—')
+        self.k_value_label.setToolTip('')
+        if isinstance(record, dict) and record.get('status') in ('ok', 'partial'):
+            try:
+                mean = _finite(record.get('mean'), strict=True)
+                _finite(record.get('valid_area_m2'), strict=True)
+            except ValueError:
+                pass
+            else:
+                self._k_result = copy.deepcopy(record)
+                self.k_value_label.setText(f'{mean:.2f}'.replace('.', ','))
+                self.k_value_label.setToolTip(str(record.get('source_path') or ''))
+        text = str(status)
+        if not text:
+            text = ('Cobertura parcial de la cuenca.' if self._k_result is not None
+                    and self._k_result['status'] == 'partial' else '' if self._k_result is not None
+                    else 'Sin dato válido.' if record is not None else 'Pendiente de cálculo.')
+        self.k_status_label.setText(text)
+        self.k_status_label.setVisible(bool(text))
+        self._fit_k_height()
+        self.k_group.updateGeometry()
+
+    def set_rational_precipitation_style(self, enabled):
+        """Opt into the IC-5.2 Pd label without changing persisted hydrology."""
+        enabled = bool(enabled)
+        if self._rational_precipitation_style != enabled:
+            self._rational_precipitation_style = enabled
+            self._refresh()
+
+    def set_k_clipping(self, active):
+        self._k_clipping = bool(active)
+        self._refresh_k_actions()
+
+    def set_k_clip_export_available(self, available):
+        self._k_export_ready = bool(available)
+        self._refresh_k_actions()
+
+    def set_k_clip_available(self, available):
+        self._k_clip_available = bool(available)
+        self._refresh_k_actions()
+
+    def _refresh_k_actions(self):
+        ready = not self._busy and not self._k_clipping
+        self.k_clip_button.setEnabled(self._k_clip_available and ready)
+        exported = self._k_export_ready and ready
+        self.k_export_button.setEnabled(exported)
+        self.k_edit_button.setEnabled(exported)
+        self.k_buffer_check.setEnabled(exported and self._buffer_available['k'])
+
+    def _reset_torrentiality(self):
+        self._k_clip_available = self._k_export_ready = self._k_clipping = False
+        self.set_torrentiality_result(None)
+        self.set_clip_buffer_available('k', False, visible=False)
+
+    def _fit_k_buttons(self, width):
+        bands, band, used = [], [], 0
+        for control in self._k_buttons:
+            minimum = self._control_width(control)
+            if band and used + 4 + minimum > width:
+                bands.append(tuple(band))
+                band, used = [], 0
+            used += (4 if band else 0) + minimum
+            band.append(control)
+        bands.append(tuple(band))
+        bands = tuple(bands)
+        if bands == self._k_bands:
+            return
+        self._k_bands = bands
+        while self._k_rows.count():
+            row = self._k_rows.takeAt(0)
+            while row.count():
+                row.takeAt(0)
+            row.deleteLater()
+        for band in bands:
+            row = QHBoxLayout()
+            row.setSpacing(4)
+            for control in band:
+                row.addWidget(control)
+            row.addStretch()
+            self._k_rows.addLayout(row)
+
+    def _fit_k_height(self):
+        # A wider legacy parent may ask heightForWidth using its own width,
+        # although this section is constrained to the visible scroll width.
+        width = self.k_group.minimumWidth() or self.k_group.width()
+        height = self.k_group.heightForWidth(max(1, width))
+        if height > 0 and self.k_group.minimumHeight() != height:
+            self.k_group.setMinimumHeight(height)
 
     def _build_soil_groups(self):
         self._soil_groups_layout = layout = QGridLayout()
@@ -811,16 +1013,20 @@ class BasinHydrologyWidget(QWidget):
         return controls, check
 
     def buffer_visible(self, kind):
-        return (self.po_buffer_check if kind == 'po' else self.pd_buffer_check).isChecked()
+        return {'po': self.po_buffer_check, 'pd': self.pd_buffer_check,
+                'k': self.k_buffer_check}[kind].isChecked()
 
     def set_clip_buffer_available(self, kind, available, *, visible=None):
         self._buffer_available[kind] = bool(available)
         if visible is not None:
-            check = self.po_buffer_check if kind == 'po' else self.pd_buffer_check
+            check = {'po': self.po_buffer_check, 'pd': self.pd_buffer_check,
+                     'k': self.k_buffer_check}[kind]
             with QSignalBlocker(check):
                 check.setChecked(bool(available and visible))
         if kind == 'po':
             self._refresh_po_actions()
+        elif kind == 'k':
+            self._refresh_k_actions()
         else:
             self._refresh_pd_actions()
 
@@ -932,6 +1138,7 @@ class BasinHydrologyWidget(QWidget):
         """Reflow based on the visible dialog width, including inside a scroll area."""
         for control in (self.po_clip_button, self.po_ramp_button, self.po_export_controls,
                         self.po_edit_button, self.pd_edit_button, *self._pd_buttons,
+                        self.k_edit_button, *self._k_buttons,
                         self.soil_groups_clip_button, self.soil_groups_export_button):
             # Qt's stylesheet polish can reset the explicit minimum on a button
             # with padding. Preserve complete controls when the rows reflow.
@@ -948,6 +1155,12 @@ class BasinHydrologyWidget(QWidget):
         rainfall_width = self._group_inner_width(self.rainfall_group, width)
         self._fit_precipitation_queries(rainfall_width)
         self._fit_pd_buttons(rainfall_width)
+        # A legacy SNCZI panel can remain wider than its scroll viewport.
+        # Keep the new K result and actions inside the actual usable width.
+        if self.k_group.minimumWidth() != max(1, rainfall_width):
+            self.k_group.setFixedWidth(max(1, rainfall_width))
+        self._fit_k_buttons(rainfall_width)
+        self._fit_k_height()
         self._fit_group_heights(width)
 
     def _fit_soil_groups_controls(self, width):
@@ -1092,6 +1305,7 @@ class BasinHydrologyWidget(QWidget):
         if analysis is None:
             self._analysis = None
             self._state = None
+            self._reset_torrentiality()
             self.set_soil_groups_summary(())
             self.set_soil_groups_status('Pendiente de cálculo.')
             self.set_soil_groups_export_available(False)
@@ -1137,6 +1351,7 @@ class BasinHydrologyWidget(QWidget):
         self._updating = True
         try:
             if self._state is None or self._state['basin_fingerprint'] != state['basin_fingerprint']:
+                self._reset_torrentiality()
                 self.set_soil_groups_summary(())
                 self.set_soil_groups_status('Pendiente de cálculo.')
                 self.set_soil_groups_export_available(False)
@@ -1240,6 +1455,7 @@ class BasinHydrologyWidget(QWidget):
         self.cancel_button.setVisible(self._busy)
         self._refresh_po_actions()
         self._refresh_pd_actions()
+        self._refresh_k_actions()
 
     def _changed(self,key,value):
         if self._updating or self._state is None:
@@ -1311,7 +1527,8 @@ class BasinHydrologyWidget(QWidget):
             self.method_label.setText('P₀ sin aplicar β. La precipitación se calcula automáticamente para la cuenca activa.')
             self.plots.state = None
         else:
-            descriptions = describe_precipitation_estimates(self._state,rich_text=True)
+            descriptions = describe_precipitation_estimates(
+                self._state, rich_text=True, rational_style=self._rational_precipitation_style)
             self.forward_label.setText(descriptions['forward_text'])
             self.inverse_label.setText(descriptions['inverse_text'])
             self.method_label.setText(descriptions['method_note'])

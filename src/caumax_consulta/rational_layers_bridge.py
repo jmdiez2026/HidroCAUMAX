@@ -5,6 +5,7 @@ belong to the canvas CRS at entry time; a later canvas CRS change does not
 reinterpret the numbers already present in the fields.
 """
 from dataclasses import dataclass, field
+from contextlib import contextmanager, nullcontext
 import math
 from pathlib import Path
 import sys
@@ -26,6 +27,8 @@ from .rational_export import (BUTTON_NAME as SAVE_BUTTON_NAME,
 from .rational_frequency import PERIODS, capture_frequency
 from .caumax_bridge import ANALYSIS_BUTTON_COLORS, LOGO_PATH
 from .rational_basin import rational_query_with_flow, same_rational_reference
+from .rational_value_styles import (apply_rational_value_styles, rational_style_base,
+                                    rational_value_weight)
 
 
 RATIONAL_CRS = 'EPSG:25830'  # CAUMAX's native outletPoint() is UTM 30N, never canvas CRS.
@@ -40,6 +43,14 @@ _FLOW_INPUTS = ('txtArea', 'txtConcentrationTime', 'txtI1Id', 'txtRainfall',
                 'txtCorrectedRainfall', 'txtP0CorrectorReturnPeriod', 'txtRainfallCorrection')
 _MORPHOLOGY_FIELDS = {'area_km2': 'txtArea', 'tc_h': 'txtConcentrationTime',
                       'tc_10_85_h': 'txtConcentrationTime'}
+_MORPHOLOGY_LABELS = {'txtArea': 'label_2', 'txtConcentrationTime': 'label_7',
+                      'txtI1Id': 'label_14', 'txtP0': 'label_19'}
+_MORPHOLOGY_DECIMALS = 'HidroCAUMAX/morphology_display_decimals'
+_TORRENTIALITY_DECIMALS = 'HidroCAUMAX/torrentiality_display_decimals'
+_PRECIPITATION_DECIMALS = 'HidroCAUMAX/precipitation_display_decimals'
+_PRECIPITATION_CONTEXT = '_hidrocaumax_precipitation_context'
+_PRECIPITATION_SERIES = '_hidrocaumax_precipitation_series'
+_MISSING = object()
 _PERIOD_INDEPENDENT_EDITS = ('txtArea', 'txtConcentrationTime', 'txtI1Id', 'txtIntensityFactor', 'txtP0')
 
 
@@ -128,12 +139,37 @@ class _Binding:
     fitted_height: object = None
     fitted_width: object = None
     decimal_presentation: object = None
+    value_presentation: object = None
     hidden_native_outline: object = None
     native_outline_visibility: object = None
     basin_display_ref: object = None
     basin_display_query: object = None
     basin_display_basis: object = None
     applied_basin_p0: tuple | None = None
+    morphology_basis: object = None
+    morphology_signature: tuple | None = None
+    morphology_inputs: dict = field(default_factory=dict)
+    morphology_sync_queued: bool = False
+    morphology_blocked: object = None
+    torrentiality_inputs: dict = field(default_factory=dict)
+    torrentiality_basis: object = None
+    torrentiality_signature: tuple | None = None
+    torrentiality_sync_queued: bool = False
+    p0_inputs: dict = field(default_factory=dict)
+    precipitation_inputs: dict = field(default_factory=dict)
+    precipitation_basis: object = None
+    precipitation_signature: object = None
+    precipitation_sync_queued: bool = False
+    precipitation_series: object = None
+    precipitation_series_signature: object = None
+    precipitation_blocked: object = None
+    precipitation_active: object = None
+    precipitation_context: object = None
+    previous_precipitation_context: object = None
+    precipitation_series_reader: object = None
+    previous_precipitation_series_reader: object = None
+    storm_sync_queued: bool = False
+    p0_basis: object = None
     action_row: object = None
     basin_ready: bool = False
     parameters_validated: bool = False
@@ -343,6 +379,7 @@ class RationalLayersBridge(QObject):
             self._automatic_error(binding, f'{error} Introduce el coeficiente para calcular el caudal.')
             return False
         binding.automatic_p0_text = corrector.text()
+        self._update_native_value_reference(binding, mean=corrector.text())
         return True
 
     @staticmethod
@@ -358,13 +395,17 @@ class RationalLayersBridge(QObject):
         return period if 2 <= period <= 500 else None
 
     def _schedule_recalculation(self, binding, *, parameters=False):
-        if binding.automatic_running or binding.calculating:
+        if (binding.automatic_running or binding.calculating
+                or ((binding.morphology_blocked is not None or binding.precipitation_blocked is not None)
+                    and not parameters)):
             return
         binding.recalculate_parameters |= parameters
         if binding.basin_ready or binding.recalculate_parameters:
             binding.recalculation_timer.start()
 
     def _native_inputs_ready(self, binding):
+        if binding.morphology_blocked is not None or binding.precipitation_blocked is not None:
+            return False
         dialog = binding.dialog
         period = self._selected_period(dialog)
         if period is None and not dialog.chkOrdinaryMaxFlood.isChecked():
@@ -389,6 +430,9 @@ class RationalLayersBridge(QObject):
         try:
             if binding.recalculate_parameters and not self._recalculate_native_parameters(binding):
                 return
+            owner = binding.basin_display_ref
+            if owner is not None:
+                self._apply_linked_precipitation(binding, owner, automatic=True, schedule=False)
             flow = getattr(dialog, 'btnCalculate', None)
             if binding.basin_ready and flow is not None and flow.isEnabled() and self._native_inputs_ready(binding):
                 flow.click()
@@ -466,7 +510,8 @@ class RationalLayersBridge(QObject):
         ordinary = getattr(dialog, 'chkOrdinaryMaxFlood', None)
         return (binding.generation, self._fields(dialog), self._source_signature(dialog), fields,
                 period.currentText() if period is not None else None,
-                ordinary.isChecked() if ordinary is not None else None)
+                ordinary.isChecked() if ordinary is not None else None,
+                binding.precipitation_series_signature)
 
     def _notify_query_changed(self, binding):
         display = self._linked_basin(binding)
@@ -524,10 +569,37 @@ class RationalLayersBridge(QObject):
         binding.source_signature = self._source_signature(binding.dialog)
         binding.basin_ready = True
         binding.parameters_validated = observed
+        self._update_native_value_reference(binding)
+        if (binding.morphology_blocked is not None
+                and binding.morphology_blocked[3] != self._display_basis(binding)):
+            self._unblock_morphology(binding)
         binding.basin_message = ('Abrir la cuenca delineada por Método racional. '
                                  'El caudal queda pendiente hasta completar su cálculo.')
 
+    def _update_native_value_reference(self, binding, *, mean=None):
+        presentation = binding.value_presentation
+        if presentation is None or not binding.basin_ready or binding.basin_stamp is None:
+            return
+        dialog = binding.dialog
+        rain = getattr(getattr(dialog, 'basinCalc', None), 'rain', None)
+        if isinstance(rain, dict):
+            presentation.set_rainfall_references(rain)
+        identity = self._display_basis(binding)
+        corrector = getattr(dialog, 'txtP0Corrector', None)
+        if (mean is None and not presentation.has_native_mean(identity)
+                and corrector is not None and not getattr(corrector, 'hasBeenEdited', False)):
+            mean = corrector.text()
+        p0 = getattr(getattr(dialog, 'basinCalc', None), 'p0', None)
+        if p0 is None:
+            original = getattr(dialog, 'txtP0', None)
+            p0 = self._native_input_reference(binding, 'txtP0', original.text() if original is not None else '')
+        period_corrector = getattr(dialog, 'txtP0CorrectorReturnPeriod', None)
+        presentation.accept_native_reference(
+            identity=identity, p0=p0, mean_corrector=mean, period=self._selected_period(dialog),
+            period_corrector=period_corrector.text() if period_corrector is not None else None)
+
     def _sync_basin(self, binding):
+        self._queue_linked_storm_inputs(binding)
         if binding.calculating:
             binding.basin_button.setEnabled(False)
             return
@@ -579,6 +651,14 @@ class RationalLayersBridge(QObject):
                 if (event.get('completed') and event.get('ready_writes')
                         and event['ready_writes'][-1] is True and current == binding.parameter_start):
                     self._accept_parameters(binding, observed=True)
+                    if not binding.automatic_running:
+                        # Explicit native parameter calculation starts from
+                        # its own fields. A period-only automatic refresh keeps
+                        # the edited values and their restore ownership.
+                        self._clear_linked_morphology(binding)
+                        self._clear_linked_torrentiality(binding)
+                        self._clear_linked_p0(binding)
+                        self._clear_linked_precipitation(binding)
                     binding.coordinates_edited = False
                     binding.error.hide()
                 else:
@@ -601,9 +681,18 @@ class RationalLayersBridge(QObject):
                     flow, period = _number(flow_writes[-1]), _number(period_writes[-1])
                     if flow >= 0 and 1 < period <= 500:
                         binding.flow_result = dict(flow=flow, period=period)
+                        from .rational_basin import capture_effective_inputs, capture_effective_input_edits
+                        effective = capture_effective_inputs(dialog)
+                        if effective is not None:
+                            binding.flow_result['inputs'] = effective
+                            binding.flow_result['input_edits'] = capture_effective_input_edits(dialog)
+                            if binding.value_presentation is not None:
+                                binding.flow_result['corrected_p0_reference'] = (
+                                    binding.value_presentation.corrected_p0_reference)
                         binding.flow_signature = signature
                         try:
-                            frequency = capture_frequency(dialog, event, include_ordinary=True)
+                            frequency = capture_frequency(dialog, event, include_ordinary=True,
+                                                          rainfall=binding.precipitation_series)
                         except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
                             frequency = None
                         if frequency is not None:
@@ -612,6 +701,7 @@ class RationalLayersBridge(QObject):
                                 'flows': [points[p].flow for p in PERIODS],
                                 'maximum_period': 25 if period <= 25 and
                                 points[100].origin == 'No aplicable' else 500,
+                                'accepted_ordinary': frequency.accepted_ordinary,
                             }
                             ordinary = frequency.ordinary_flood
                             if ordinary is not None:
@@ -630,11 +720,16 @@ class RationalLayersBridge(QObject):
         # Their numeric values still change, so refresh the comma overlay.
         if binding.decimal_presentation is not None:
             binding.decimal_presentation.sync()
+        if binding.value_presentation is not None:
+            binding.value_presentation.sync()
         self._publish_linked_query(binding)
         owner = binding.basin_display_ref
         if owner is not None and binding.basin_ready:
             refresh = stage == 'parameters' and not binding.automatic_running
             QTimer.singleShot(0, lambda: self._apply_linked_p0(binding, owner, refresh=refresh))
+            self._queue_linked_morphology(binding)
+            self._queue_linked_torrentiality(binding)
+            self._queue_linked_precipitation(binding)
 
     def _request_basin(self, binding):
         if not self._running or self._bindings.get(id(binding.dialog)) is not binding:
@@ -757,6 +852,13 @@ class RationalLayersBridge(QObject):
         binding = _Binding(dialog, container, None, error, self._native_crs())
         from .native_decimal import RationalDecimalPresentation
         binding.decimal_presentation = RationalDecimalPresentation(dialog)
+        binding.value_presentation = apply_rational_value_styles(dialog)
+        binding.previous_precipitation_context = vars(dialog).get(_PRECIPITATION_CONTEXT, _MISSING)
+        binding.precipitation_context = lambda: self._prepare_precipitation_context(binding)
+        setattr(dialog, _PRECIPITATION_CONTEXT, binding.precipitation_context)
+        binding.previous_precipitation_series_reader = vars(dialog).get(_PRECIPITATION_SERIES, _MISSING)
+        binding.precipitation_series_reader = lambda: self._current_precipitation_series(binding)
+        setattr(dialog, _PRECIPITATION_SERIES, binding.precipitation_series_reader)
         binding.basin_button, binding.action_row = basin_button, action_row
         binding.closure_button = closure_button
         binding.recalculation_timer = QTimer(container)
@@ -781,6 +883,13 @@ class RationalLayersBridge(QObject):
             signal = getattr(getattr(dialog, name, None), 'textChanged', None)
             if signal is not None:
                 self._connect(binding, signal, lambda *unused: self._hydrology_changed(binding))
+                if name in _MORPHOLOGY_LABELS or name == 'txtRainfall':
+                    self._connect(binding, signal,
+                                  lambda *unused, field_name=name:
+                                  self._morphology_edited(binding, field_name))
+                elif name == 'txtIntensityFactor':
+                    self._connect(binding, signal,
+                                  lambda *unused: self._torrentiality_factor_edited(binding))
         for name, signal_name in (('comboReturnPeriod', 'currentTextChanged'), ('chkOrdinaryMaxFlood', 'toggled')):
             signal = getattr(getattr(dialog, name, None), signal_name, None)
             if signal is not None:
@@ -842,6 +951,10 @@ class RationalLayersBridge(QObject):
         if not self._running or self._bindings.get(id(binding.dialog)) is not binding:
             return
         try:
+            responsive = getattr(binding.dialog, '_hidrocaumax_rational_layout', None)
+            if responsive is not None:
+                responsive.fit_initial_size()
+                return
             self._compact_native_layout(binding)
             dialog = binding.dialog
             dialog.layout().activate()
@@ -867,7 +980,8 @@ class RationalLayersBridge(QObject):
         Only inherited layout spacing/margins change, and everything is restored
         when the native dialog is detached.
         """
-        if binding.native_compact_layouts:
+        if (getattr(binding.dialog, '_hidrocaumax_rational_layout', None) is not None
+                or binding.native_compact_layouts):
             return
         root = binding.dialog.layout()
         seen = set()
@@ -961,11 +1075,730 @@ class RationalLayersBridge(QObject):
         field = getattr(binding.dialog, _MORPHOLOGY_FIELDS[key], None)
         if field is None or field.isReadOnly() or not field.isEnabled():
             raise ValueError('El campo del Método Racional no está disponible para editar.')
+        # A deliberate Tc(L10-85) transfer owns the field from this point on.
+        # Redrawing the same terrain must not immediately replace that choice.
+        state = self._remember_morphology_input(binding, _MORPHOLOGY_FIELDS[key])
+        self._morphology_edited(binding, _MORPHOLOGY_FIELDS[key], explicit=True)
         field.setText(f'{value:.3f}' if value >= .001 else f'{value:g}')
-        mark_as_edited = getattr(binding.dialog, 'setTextBoxAsEdited', None)
-        if callable(mark_as_edited) and not getattr(field, 'hasBeenEdited', False):
-            mark_as_edited(field)
+        self._mark_morphology_input(binding, state)
+        state['manual_field_style'] = self._manual_native_style(state)
+        if binding.decimal_presentation is not None:
+            binding.decimal_presentation.sync()
         self._schedule_recalculation(binding)
+
+    @staticmethod
+    def _same_morphology_value(text, value):
+        try:
+            return _number(text) == value
+        except (TypeError, ValueError, OverflowError):
+            return False
+
+    @staticmethod
+    def _morphology_style(widget, original, color=None):
+        # Preserve local font/background rules as well as the inherited QGIS
+        # theme. The native calculator still owns hasBeenEdited and its slots.
+        original = rational_style_base(original)
+        style = (f'color: {color}; ' if color else '') + f'font-weight: {rational_value_weight(widget)};'
+        if '{' in original:
+            kind = 'QLabel' if isinstance(widget, QLabel) else 'QLineEdit'
+            return original + f'\n{kind} {{ {style} }}'
+        return (original.rstrip().rstrip(';') + '; ' if original.strip() else '') + style
+
+    @staticmethod
+    def _transferred_input_states(binding, name):
+        if name == 'txtRainfall':
+            return binding.precipitation_inputs
+        if name == 'txtI1Id':
+            return binding.torrentiality_inputs
+        if name == 'txtP0':
+            return binding.p0_inputs
+        return binding.morphology_inputs
+
+    @staticmethod
+    def _manual_native_style(state):
+        """Keep the native manual color, without retaining our font override."""
+        widget = state['field']
+        original = next((record[1] for record in state['styles'] if record[0] is widget), '')
+        original = rational_style_base(original)
+        color = 'red' if getattr(widget, 'hasBeenEdited', False) else 'black'
+        if '{' in original:
+            return original + f'\nQLineEdit {{ color: {color}; }}'
+        return (original.rstrip().rstrip(';') + '; ' if original.strip() else '') + f'color: {color};'
+
+    @staticmethod
+    def _native_input_reference(binding, name, fallback):
+        # A field may already contain a manual choice when the analysis first
+        # links it. Compare with the frozen CAUMAX values, at the calculator's
+        # original display precision, rather than treating that edit as native.
+        context = getattr(binding.basin_display_query, 'rational_context', None) or {}
+        native = context.get('native') or {}
+        if name == 'txtRainfall':
+            try:
+                period = float(binding.dialog.comboReturnPeriod.currentText())
+                value = float(native['rainfall_mm'][str(int(period))])
+                if period in PERIODS and math.isfinite(value):
+                    return f'{value:.2f}'
+            except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+                pass
+            return fallback
+        key, divisor, precision = {
+            'txtArea': ('area_m2', 1e6, 3),
+            'txtConcentrationTime': ('tc_h', 1., 3),
+            'txtI1Id': ('i1id', 1., 2),
+            'txtP0': ('p0_mm', 1., 2),
+        }[name]
+        try:
+            value = float(native[key]) / divisor
+            if math.isfinite(value):
+                return f'{value:.{precision}f}'
+        except (KeyError, TypeError, ValueError, OverflowError):
+            pass
+        return fallback
+
+    def _morphology_edited(self, binding, name, *, explicit=False):
+        if binding.automatic_running or binding.calculating:
+            return
+        states = self._transferred_input_states(binding, name)
+        state = states.get(name)
+        if state is None:
+            return
+        field_widget = state['field']
+        if explicit or field_widget.text() != state['applied_text']:
+            state['owned'] = False
+            if name == 'txtI1Id':
+                state['factor_owned'] = False
+            if not explicit:
+                # The label follows manual edits too, including a deliberate
+                # return to the original native value. Keep restoration styles
+                # separate from the initial reference used by the marker.
+                self._mark_morphology_input(binding, state)
+                state['manual_field_style'] = self._manual_native_style(state)
+
+    def _remember_morphology_input(self, binding, name):
+        field_widget = getattr(binding.dialog, name)
+        states = self._transferred_input_states(binding, name)
+        decimals_property = (_PRECIPITATION_DECIMALS if name == 'txtRainfall' else
+                             _TORRENTIALITY_DECIMALS if name == 'txtI1Id' else
+                             None if name == 'txtP0' else _MORPHOLOGY_DECIMALS)
+        state = states.get(name)
+        if state is None:
+            state = dict(field=field_widget, original_text=field_widget.text(),
+                         reference_text=self._native_input_reference(binding, name, field_widget.text()),
+                         original_edited=getattr(field_widget, 'hasBeenEdited', False),
+                         applied_text=None, owned=True, styles=[],
+                         decimals=field_widget.property(decimals_property) if decimals_property else None,
+                         decimals_property=decimals_property)
+            states[name] = state
+        elif not state['owned'] or field_widget.text() != state['applied_text']:
+            # A later real terrain change may supersede a manual choice. Its
+            # immediate predecessor, not an older auto value, is the fallback.
+            state['original_text'] = field_widget.text()
+            state['original_edited'] = getattr(field_widget, 'hasBeenEdited', False)
+            state['owned'] = True
+        label = _MORPHOLOGY_LABELS.get(name)
+        widgets = [field_widget,
+                   binding.dialog.findChild(QLabel, label) if label else None,
+                   field_widget.findChild(QWidget, 'hidrocaumax_decimal_' + name)]
+        for widget in widgets:
+            if widget is not None and not any(record[0] is widget for record in state['styles']):
+                state['styles'].append([widget, widget.styleSheet(), None])
+        return state
+
+    def _mark_morphology_input(self, binding, state):
+        field_widget = state['field']
+        try:
+            changed = not self._same_morphology_value(field_widget.text(), _number(state['reference_text']))
+        except (TypeError, ValueError, OverflowError):
+            changed = field_widget.text() != state['reference_text']
+        if changed:
+            marker = getattr(binding.dialog, 'setTextBoxAsEdited', None)
+            if callable(marker):
+                marker(field_widget)
+            else:
+                field_widget.hasBeenEdited = True
+        elif not (state['original_edited'] and field_widget.text() == state['original_text']):
+            field_widget.hasBeenEdited = False
+        if state['decimals_property']:
+            field_widget.setProperty(state['decimals_property'], 2)
+        for record in state['styles']:
+            widget, original, _ = record
+            if not sip.isdeleted(widget):
+                color = 'red' if changed else None
+                if widget is field_widget and not changed and not getattr(field_widget, 'hasBeenEdited', False):
+                    color = 'black'
+                record[2] = self._morphology_style(widget, original, color)
+                widget.setStyleSheet(record[2])
+        state['applied_text'] = field_widget.text()
+
+    @staticmethod
+    def _release_morphology_styles(state):
+        field_widget = state['field']
+        if state['decimals_property'] and not sip.isdeleted(field_widget):
+            field_widget.setProperty(state['decimals_property'], state['decimals'])
+        for widget, original, applied in state['styles']:
+            if (not sip.isdeleted(widget) and applied is not None
+                    and rational_style_base(widget.styleSheet()) == rational_style_base(applied)):
+                widget.setStyleSheet(state.get('manual_field_style', original)
+                                     if widget is field_widget else original)
+
+    def _clear_transferred_inputs(self, binding, states, *, restore_values=False):
+        """Restore only values still owned by the requested input transfer."""
+        changed = False
+        retained = {}
+        running = binding.automatic_running
+        binding.automatic_running = True
+        try:
+            for name, state in states.items():
+                field_widget = state['field']
+                if restore_values and not state['owned'] and not sip.isdeleted(field_widget):
+                    # The analysis no longer owns this value, but its label
+                    # must continue to describe the user's actual native input.
+                    retained[name] = state
+                    continue
+                if (restore_values and not sip.isdeleted(field_widget) and state['owned']
+                        and field_widget.text() == state['applied_text']):
+                    try:
+                        changed |= not self._same_morphology_value(field_widget.text(), _number(state['original_text']))
+                    except (TypeError, ValueError, OverflowError):
+                        changed |= field_widget.text() != state['original_text']
+                    field_widget.setText(state['original_text'])
+                    field_widget.hasBeenEdited = state['original_edited']
+                    if state['original_edited'] and state.get('manual_field_style'):
+                        state['owned'] = False
+                        self._mark_morphology_input(binding, state)
+                        retained[name] = state
+                        continue
+                    # The native textChanged marker fires during restoration.
+                    # Restore its previous presentation after those callbacks.
+                    for widget, original, _ in state['styles']:
+                        if widget is field_widget:
+                            field_widget.setStyleSheet(original)
+                self._release_morphology_styles(state)
+        finally:
+            binding.automatic_running = running
+        states.clear()
+        states.update(retained)
+        if binding.decimal_presentation is not None:
+            binding.decimal_presentation.sync()
+        if changed and not running:
+            self._hydrology_changed(binding)
+        return changed
+
+    def _clear_linked_morphology(self, binding, *, restore_values=False):
+        binding.morphology_signature = binding.morphology_basis = None
+        return self._clear_transferred_inputs(binding, binding.morphology_inputs,
+                                              restore_values=restore_values)
+
+    def _clear_linked_torrentiality(self, binding, *, restore_values=False):
+        binding.torrentiality_signature = binding.torrentiality_basis = None
+        mode = None
+        state = binding.torrentiality_inputs.get('txtI1Id')
+        if (restore_values and state is not None and state['owned'] and state.get('factor_owned')
+                and state['field'].text() == state['applied_text']):
+            mode = state.get('factor_mode')
+        running = binding.automatic_running
+        binding.automatic_running = True
+        try:
+            changed = self._clear_transferred_inputs(binding, binding.torrentiality_inputs,
+                                                     restore_values=restore_values)
+            if mode is not None:
+                field_widget, field_enabled, factor, enabled, edited, text, style = mode
+                if not sip.isdeleted(factor):
+                    if edited:
+                        changed |= factor.text() != text
+                        factor.setText(text)
+                    factor.hasBeenEdited = edited
+                    factor.setStyleSheet(style)
+                    factor.setEnabled(enabled)
+                if not sip.isdeleted(field_widget):
+                    field_widget.setEnabled(field_enabled)
+        finally:
+            binding.automatic_running = running
+        if binding.decimal_presentation is not None:
+            binding.decimal_presentation.sync()
+        if changed and not running:
+            self._hydrology_changed(binding)
+        return changed
+
+    def _clear_linked_p0(self, binding, *, restore_values=False):
+        binding.p0_basis = None
+        return self._clear_transferred_inputs(binding, binding.p0_inputs,
+                                              restore_values=restore_values)
+
+    def _torrentiality_factor_edited(self, binding):
+        if binding.automatic_running or binding.calculating:
+            return
+        state = binding.torrentiality_inputs.get('txtI1Id')
+        if state is not None:
+            state['owned'] = state['factor_owned'] = False
+
+    def _block_morphology_area(self, binding):
+        """An out-of-range fine basin must not keep an older displayed Q."""
+        if binding.morphology_blocked is not None:
+            button = binding.morphology_blocked[0]
+            if button is not None:
+                button.setEnabled(False)
+            return
+        button = getattr(binding.dialog, 'btnCalculate', None)
+        message = ('La cuenca del MDT mejorado supera 50 km², límite del Método Racional de CAUMAX. '
+                   'No se trasladan el área ni el tiempo de concentración y se retira el caudal anterior. '
+                   'Selecciona una cuenca válida o vuelve al MDT de 500 × 500 m.')
+        binding.morphology_blocked = (button, button.isEnabled() if button is not None else False,
+                                      message, self._display_basis(binding))
+        binding.morphology_signature = None
+        binding.recalculation_timer.stop()
+        self._clear_native_flow(binding)
+        self._invalidate_flow(binding)
+        if button is not None:
+            button.setEnabled(False)
+        self._automatic_error(binding, message)
+
+    @staticmethod
+    def _unblock_morphology(binding):
+        state = binding.morphology_blocked
+        if state is None:
+            return False
+        binding.morphology_blocked = None
+        button, enabled, message, _ = state
+        if button is not None and not sip.isdeleted(button) and not button.isEnabled():
+            button.setEnabled(bool(enabled and binding.basin_ready and binding.precipitation_blocked is None))
+        if binding.error is not None and binding.error.text() == message:
+            binding.error.hide()
+        return True
+
+    def _queue_linked_morphology(self, binding):
+        owner_ref = binding.basin_display_ref
+        if owner_ref is None or binding.morphology_sync_queued:
+            return
+        binding.morphology_sync_queued = True
+
+        def apply():
+            binding.morphology_sync_queued = False
+            # A new detail window can replace the old owner before this turn.
+            # Read the current owner rather than dropping its initial update.
+            current_owner = binding.basin_display_ref
+            if current_owner is not None:
+                self._apply_linked_morphology(binding, current_owner)
+
+        QTimer.singleShot(0, apply)
+
+    def _apply_linked_morphology(self, binding, owner_ref):
+        """Copy committed fine-terrain A and Tc(L), once per actual result.
+
+        Native field signals remain active so rainfall reduction, intensity
+        and uniformity follow their original CAUMAX implementation. Only the
+        cooperative flow scheduler is suspended while both inputs change.
+        """
+        if (not self._running or self._bindings.get(id(binding.dialog)) is not binding
+                or owner_ref is not binding.basin_display_ref
+                or binding.automatic_running or binding.calculating):
+            return
+        display = self._linked_basin(binding)
+        reader = getattr(display, 'rational_morphology_input', None)
+        if (not callable(reader)
+                or getattr(getattr(display, 'query', None), 'source_kind', None) != 'rational'):
+            return
+        result = reader()
+        if result is None or not self._basin_input_matches(binding, display):
+            return
+        fingerprint, resolution, area, tc = result
+        try:
+            resolution = float(resolution)
+        except (TypeError, ValueError, OverflowError):
+            return
+        basis = self._display_basis(binding)
+        if binding.morphology_basis is not None and binding.morphology_basis != basis:
+            self._clear_linked_morphology(binding)
+        if math.isclose(resolution, 500., rel_tol=0, abs_tol=1e-9):
+            # Initial 500 m display never copies analysis values over CAUMAX.
+            # Returning from finer terrain restores only our unchanged edits.
+            blocked = self._unblock_morphology(binding)
+            changed = (self._clear_linked_morphology(binding, restore_values=True)
+                       if binding.morphology_inputs else False)
+            if blocked and not changed:
+                self._hydrology_changed(binding)
+            return
+        try:
+            area, tc = float(area), float(tc)
+        except (TypeError, ValueError, OverflowError):
+            return
+        if (not all(math.isfinite(value) for value in (resolution, area, tc))
+                or not 0 < resolution < 500 or area <= 0 or tc <= 0):
+            return
+        if area > 50:
+            self._block_morphology_area(binding)
+            return
+        blocked = self._unblock_morphology(binding)
+        signature = (fingerprint, resolution, area, tc)
+        if signature == binding.morphology_signature:
+            return
+        values = (('txtArea', area), ('txtConcentrationTime', tc))
+        for name, _ in values:
+            widget = getattr(binding.dialog, name, None)
+            if widget is None or widget.isReadOnly() or not widget.isEnabled():
+                return  # Both fields belong to the same committed terrain.
+        states = [(self._remember_morphology_input(binding, name), value) for name, value in values]
+        binding.morphology_basis = basis
+        binding.morphology_signature = signature
+        changed = False
+        binding.automatic_running = True
+        try:
+            for state, value in states:
+                widget = state['field']
+                if not self._same_morphology_value(widget.text(), value):
+                    # Shortest round-trip representation retains analysis
+                    # precision; the decimal overlay controls visible digits.
+                    widget.setText(repr(value))
+                    changed = True
+                self._mark_morphology_input(binding, state)
+        finally:
+            binding.automatic_running = False
+        if binding.decimal_presentation is not None:
+            binding.decimal_presentation.sync()
+        if changed or blocked:
+            self._hydrology_changed(binding)
+
+    def _queue_linked_torrentiality(self, binding, owner_ref=None):
+        current = binding.basin_display_ref
+        if (current is None or binding.torrentiality_sync_queued
+                or (owner_ref is not None and owner_ref is not current)):
+            return
+        binding.torrentiality_sync_queued = True
+
+        def apply():
+            binding.torrentiality_sync_queued = False
+            current_owner = binding.basin_display_ref
+            if current_owner is not None:
+                self._apply_linked_torrentiality(binding, current_owner)
+                # Confirmation matters even when K has the same numeric
+                # value as the previous basin or the previous raster edit.
+                self._queue_linked_storm_inputs(binding)
+
+        QTimer.singleShot(0, apply)
+
+    def _apply_linked_torrentiality(self, binding, owner_ref):
+        """Apply basin I1/Id to its native input, never to uniformity K."""
+        if (not self._running or self._bindings.get(id(binding.dialog)) is not binding
+                or owner_ref is not binding.basin_display_ref
+                or binding.automatic_running or binding.calculating):
+            return
+        display = self._linked_basin(binding)
+        reader = getattr(display, 'rational_torrentiality_input', None)
+        if (not callable(reader)
+                or getattr(getattr(display, 'query', None), 'source_kind', None) != 'rational'):
+            return
+        result = reader()
+        if result is None or not self._basin_input_matches(binding, display):
+            return
+        fingerprint, source, mean = result
+        if mean is None:
+            self._clear_linked_torrentiality(binding, restore_values=True)
+            return
+        try:
+            mean = float(mean)
+        except (TypeError, ValueError, OverflowError):
+            return
+        if not math.isfinite(mean) or mean <= 0:
+            return
+        basis = self._display_basis(binding)
+        if binding.torrentiality_basis is not None and binding.torrentiality_basis != basis:
+            self._clear_linked_torrentiality(binding)
+        signature = (basis, fingerprint, str(source), mean)
+        if signature == binding.torrentiality_signature:
+            return
+        field_widget = getattr(binding.dialog, 'txtI1Id', None)
+        if field_widget is None or field_widget.isReadOnly():
+            return
+        previous = binding.torrentiality_inputs.get('txtI1Id')
+        capture_mode = (previous is None or not previous.get('factor_owned')
+                        or not previous['owned'] or field_widget.text() != previous['applied_text'])
+        state = self._remember_morphology_input(binding, 'txtI1Id')
+        factor = getattr(binding.dialog, 'txtIntensityFactor', None)
+        if capture_mode and factor is not None:
+            state['factor_mode'] = (field_widget, field_widget.isEnabled(), factor,
+                                    factor.isEnabled(), getattr(factor, 'hasBeenEdited', False),
+                                    factor.text(), factor.styleSheet())
+        state['factor_owned'] = True
+        binding.torrentiality_basis = basis
+        binding.torrentiality_signature = signature
+        changed = not self._same_morphology_value(field_widget.text(), mean)
+        previous_factor = factor.text() if factor is not None else None
+        binding.automatic_running = True
+        try:
+            field_widget.setEnabled(True)
+            if factor is not None:
+                # Basin I1/Id becomes the selected source of intensity. Leave
+                # subsequent Tc changes to the original native derivative.
+                factor.hasBeenEdited = False
+            if changed:
+                field_widget.setText(repr(mean))
+            else:
+                native_slot = getattr(binding.dialog, 'i1idChanged', None)
+                if callable(native_slot):
+                    native_slot()
+            if factor is not None:
+                factor.hasBeenEdited = False
+                original_style = state['factor_mode'][-1] if state.get('factor_mode') else factor.styleSheet()
+                factor.setStyleSheet(self._morphology_style(factor, original_style, 'black'))
+                changed |= factor.text() != previous_factor
+            self._mark_morphology_input(binding, state)
+        finally:
+            binding.automatic_running = False
+        if binding.decimal_presentation is not None:
+            binding.decimal_presentation.sync()
+        if changed:
+            self._hydrology_changed(binding)
+
+    def _clear_linked_precipitation(self, binding):
+        binding.precipitation_basis = binding.precipitation_signature = None
+        binding.precipitation_series = binding.precipitation_series_signature = None
+        self._unblock_precipitation(binding)
+        return self._clear_transferred_inputs(binding, binding.precipitation_inputs)
+
+    def _block_precipitation(self, binding, *, period=None):
+        message = ((f'La precipitación de la cuenca activa para T={period:g} años está pendiente '
+                    'o no es válida. El caudal se actualizará cuando esté disponible ese dato.')
+                   if period in PERIODS else
+                   ('La precipitación de la cuenca activa está pendiente o incompleta. '
+                    'Se necesitan los seis cuantiles CEDEX para calcular un período interpolado '
+                    'o la crecida ordinaria; no se mezclan con precipitaciones de otra cuenca.'))
+        button = getattr(binding.dialog, 'btnCalculate', None)
+        first = binding.precipitation_blocked is None
+        binding.precipitation_blocked = message
+        binding.precipitation_signature = None
+        binding.precipitation_series = binding.precipitation_series_signature = None
+        binding.recalculation_timer.stop()
+        if button is not None:
+            button.setEnabled(False)
+        if first:
+            self._clear_native_flow(binding)
+            self._invalidate_flow(binding)
+        self._automatic_error(binding, message)
+        self._queue_linked_storm_inputs(binding)
+
+    def _queue_linked_storm_inputs(self, binding):
+        """Coalesce live native fields for the read-only design-storm tab."""
+        if binding.basin_display_ref is None or binding.storm_sync_queued:
+            return
+        binding.storm_sync_queued = True
+
+        def publish():
+            try:
+                if not self._running or self._bindings.get(id(binding.dialog)) is not binding:
+                    return
+                display = self._linked_basin(binding)
+                setter = getattr(display, 'set_rational_storm_inputs', None)
+                if not callable(setter):
+                    return
+                from .rational_storm_inputs import read_native_storm_inputs
+
+                message = ''
+                if (getattr(display, '_resolution_pending', False)
+                        or getattr(display, '_surface_pending', False)
+                        or getattr(display, '_delineation_cleared', False)
+                        or getattr(display, '_task', None) is not None
+                        or not getattr(display, '_surface_valid', True)):
+                    message = 'Esperando a que termine la actualización de la cuenca activa.'
+                elif binding.calculating or binding.recalculate_parameters:
+                    message = 'Esperando a que CAUMAX termine de actualizar las variables intermedias.'
+                elif binding.precipitation_blocked is not None:
+                    message = binding.precipitation_blocked
+                elif getattr(getattr(display, '_torrentiality_controller', None), 'storm_pending', False):
+                    message = 'Esperando al factor de torrencialidad de la cuenca activa.'
+                elif not binding.basin_ready or not self._basin_input_matches(binding, display):
+                    message = 'Completa las variables intermedias del Método Racional para esta cuenca.'
+                setter(read_native_storm_inputs(binding.dialog), message=message)
+            finally:
+                # _basin_input_matches calls _sync_basin. Keep the guard until
+                # publication finishes so it cannot enqueue itself forever.
+                binding.storm_sync_queued = False
+
+        QTimer.singleShot(0, publish)
+
+    @staticmethod
+    def _unblock_precipitation(binding):
+        message = binding.precipitation_blocked
+        if message is None:
+            return False
+        binding.precipitation_blocked = None
+        button = getattr(binding.dialog, 'btnCalculate', None)
+        if button is not None and not sip.isdeleted(button):
+            button.setEnabled(bool(binding.basin_ready and binding.morphology_blocked is None))
+        if binding.error is not None and binding.error.text() == message:
+            binding.error.hide()
+        return True
+
+    def _queue_linked_precipitation(self, binding, owner_ref=None):
+        current = binding.basin_display_ref
+        if (current is None or binding.precipitation_sync_queued
+                or (owner_ref is not None and owner_ref is not current)):
+            return
+        binding.precipitation_sync_queued = True
+
+        def apply():
+            binding.precipitation_sync_queued = False
+            current_owner = binding.basin_display_ref
+            if current_owner is not None:
+                self._apply_linked_precipitation(binding, current_owner)
+
+        QTimer.singleShot(0, apply)
+
+    @staticmethod
+    def _valid_precipitation_series(result):
+        if result is None:
+            return None
+        try:
+            fingerprint, source, values = result
+            if set(values) != set(PERIODS):
+                return None
+            values = {period: float(values[period]) for period in PERIODS}
+            if not all(math.isfinite(value) and value >= 0 for value in values.values()):
+                return None
+            return fingerprint, str(source), values
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return None
+
+    def _apply_linked_precipitation(self, binding, owner_ref, *, automatic=False, schedule=True):
+        """Use the native period, independently of the analysis query spinner."""
+        if (not self._running or self._bindings.get(id(binding.dialog)) is not binding
+                or owner_ref is not binding.basin_display_ref or binding.calculating
+                or (not automatic and (binding.automatic_running or binding.recalculate_parameters))):
+            return False
+        display = self._linked_basin(binding)
+        reader = getattr(display, 'rational_precipitation_input', None)
+        series_reader = getattr(display, 'rational_precipitation_series', None)
+        if (not callable(reader)
+                or getattr(getattr(display, 'query', None), 'source_kind', None) != 'rational'):
+            return True
+        if not self._basin_input_matches(binding, display):
+            return True  # A previous consultation cannot replace a new native basin.
+        basis = self._display_basis(binding)
+        if binding.precipitation_basis is not None and binding.precipitation_basis[0] != basis:
+            self._clear_linked_precipitation(binding)
+        period = self._selected_period(binding.dialog)
+        direct = period in PERIODS
+        series = self._valid_precipitation_series(series_reader()) if callable(series_reader) else None
+        if not direct and series is None:
+            self._block_precipitation(binding)
+            return False
+        result = reader(period) if direct else None
+        if direct:
+            try:
+                fingerprint, source, mean = result
+                mean = float(mean)
+                valid = math.isfinite(mean) and mean >= 0
+            except (TypeError, ValueError, OverflowError):
+                valid = False
+            if not valid:
+                self._block_precipitation(binding, period=period)
+                return False
+            if series is None or fingerprint != series[0]:
+                # The direct native formula needs only Pd(T). Other anchors
+                # remain unavailable instead of borrowing the native basin's
+                # old rainfall when some active-basin quantiles are missing.
+                series = (fingerprint, str(source), {period: mean})
+            widget = getattr(binding.dialog, 'txtRainfall', None)
+            if widget is None or not widget.isEnabled():
+                return False
+        old_series = binding.precipitation_series_signature
+        series_signature = ((basis, series[0], series[1], tuple(series[2].items()))
+                            if series is not None else None)
+        signature = (basis, period, (fingerprint, str(source), mean) if direct else None,
+                     series_signature)
+        blocked = self._unblock_precipitation(binding)
+        if signature == binding.precipitation_signature:
+            if blocked and schedule:
+                self._hydrology_changed(binding)
+            return True
+        if binding.precipitation_basis != (basis, period):
+            self._clear_transferred_inputs(binding, binding.precipitation_inputs)
+        binding.precipitation_basis = (basis, period)
+        binding.precipitation_signature = signature
+        binding.precipitation_series = series[2] if series is not None else None
+        binding.precipitation_series_signature = series_signature
+        changed = old_series is not None and old_series != series_signature
+        if old_series is None and series is not None:
+            original = getattr(getattr(binding.dialog, 'basinCalc', None), 'rain', {})
+            try:
+                changed = (len(series[2]) != len(PERIODS)
+                           or any(float(original[p]) != series[2][p] for p in PERIODS))
+            except (KeyError, TypeError, ValueError, OverflowError):
+                changed = not direct
+        running = binding.automatic_running
+        binding.automatic_running = True
+        try:
+            if direct:
+                state = self._remember_morphology_input(binding, 'txtRainfall')
+                if not self._same_morphology_value(widget.text(), mean):
+                    widget.setText(repr(mean))
+                    changed = True
+                self._mark_morphology_input(binding, state)
+        finally:
+            binding.automatic_running = running
+        if binding.decimal_presentation is not None:
+            binding.decimal_presentation.sync()
+        if not changed and not blocked and binding.flow_result is not None:
+            # A newly linked series identical to the accepted native inputs
+            # changes provenance, not Q; retain that verified result.
+            binding.flow_signature = self._flow_signature(binding)
+        if (changed or blocked) and schedule and not running:
+            self._hydrology_changed(binding)
+        return True
+
+    def _restore_precipitation_rain(self, binding):
+        active = binding.precipitation_active
+        binding.precipitation_active = None
+        if active is not None:
+            calculator, original, replacement = active
+            if getattr(calculator, 'rain', None) is replacement:
+                calculator.rain = original
+
+    @contextmanager
+    def _precipitation_rain_context(self, binding, values):
+        calculator = getattr(binding.dialog, 'basinCalc', None)
+        original = getattr(calculator, 'rain', None)
+        if calculator is None or not isinstance(original, dict):
+            yield
+            return
+        if binding.precipitation_active is not None:
+            yield
+            return
+        replacement = dict(original)
+        replacement.update(values)
+        binding.precipitation_active = (calculator, original, replacement)
+        calculator.rain = replacement
+        try:
+            yield
+        finally:
+            self._restore_precipitation_rain(binding)
+
+    def _prepare_precipitation_context(self, binding):
+        """Prepare before the observer starts; restore before it publishes Q."""
+        if not self._running or self._bindings.get(id(binding.dialog)) is not binding:
+            return nullcontext()
+        owner_ref = binding.basin_display_ref
+        if owner_ref is not None:
+            accepted = self._apply_linked_precipitation(binding, owner_ref, automatic=True, schedule=False)
+            if not accepted and binding.precipitation_blocked is not None:
+                raise ValueError(binding.precipitation_blocked)
+        if binding.precipitation_blocked is not None:
+            raise ValueError(binding.precipitation_blocked)
+        values = binding.precipitation_series
+        if values is None or binding.precipitation_basis is None:
+            return nullcontext()
+        if not binding.basin_ready or binding.precipitation_basis[0] != self._display_basis(binding):
+            return nullcontext()
+        if self._selected_period(binding.dialog) in PERIODS:
+            return nullcontext()  # The direct formula uses txtRainfall.
+        return self._precipitation_rain_context(binding, dict(values))
+
+    def _current_precipitation_series(self, binding):
+        if (self._running and self._bindings.get(id(binding.dialog)) is binding
+                and binding.basin_ready and binding.precipitation_blocked is None
+                and binding.precipitation_series is not None and binding.precipitation_basis is not None
+                and binding.precipitation_basis[0] == self._display_basis(binding)):
+            return dict(binding.precipitation_series)
+        return None
 
     def _apply_linked_p0(self, binding, owner_ref, *, refresh=False):
         if (not self._running or self._bindings.get(id(binding.dialog)) is not binding
@@ -986,24 +1819,28 @@ class RationalLayersBridge(QObject):
         field = getattr(native, 'txtP0', None)
         if field is None or field.isReadOnly() or not field.isEnabled():
             return
+        basis = self._display_basis(binding)
+        if binding.p0_basis is not None and binding.p0_basis != basis:
+            self._clear_linked_p0(binding)
         binding.applied_basin_p0 = current
         if text is None:
-            # A completed result with no valid cells replaces a previous mean.
-            # Restore the native P₀ only when the automatic value is still in use.
-            native_p0 = getattr(native.basinCalc, 'p0', None)
-            if (previous is not None and previous[-1] == field.text()
-                    and native_p0 is not None and math.isfinite(native_p0)):
-                field.setText(f'{native_p0:.2f}')
-                field.setStyleSheet('color: black;')
-                field.hasBeenEdited = False
-                self._schedule_recalculation(binding)
+            self._clear_linked_p0(binding, restore_values=True)
             return
-        changed = field.text() != text or not getattr(field, 'hasBeenEdited', False)
-        field.setText(text)
-        if not getattr(field, 'hasBeenEdited', False):
-            native.setTextBoxAsEdited(field)
+        state = self._remember_morphology_input(binding, 'txtP0')
+        binding.p0_basis = basis
+        changed = not self._same_morphology_value(field.text(), float(text))
+        running = binding.automatic_running
+        binding.automatic_running = True
+        try:
+            if changed:
+                field.setText(text)
+            self._mark_morphology_input(binding, state)
+        finally:
+            binding.automatic_running = running
+        if binding.decimal_presentation is not None:
+            binding.decimal_presentation.sync()
         if changed or binding.flow_result is None:
-            self._schedule_recalculation(binding)
+            self._hydrology_changed(binding)
 
     def register_basin_display(self, native_dialog, dialog):
         """Let a live detailed preview own the drawing, not the native overlay."""
@@ -1014,14 +1851,30 @@ class RationalLayersBridge(QObject):
         binding.basin_display_ref = owner_ref
         binding.basin_display_query = getattr(dialog, '_native_query', getattr(dialog, 'query', None))
         binding.basin_display_basis = self._display_basis(binding) if binding.basin_ready else None
+        native = (getattr(binding.basin_display_query, 'rational_context', None) or {}).get('native', {})
+        if binding.value_presentation is not None and isinstance(native.get('rainfall_mm'), dict):
+            binding.value_presentation.set_rainfall_references(native['rainfall_mm'])
         binding.applied_basin_p0 = None
+        self._queue_linked_morphology(binding)
+        self._queue_linked_torrentiality(binding)
+        self._queue_linked_precipitation(binding)
         if self._linked_basin(binding) is not None:
+            self._queue_linked_storm_inputs(binding)
             dialog.set_rational_input_handler(
                 lambda key, value: self._apply_morphology_input(binding, dialog, key, value))
             if callable(getattr(dialog, 'rational_p0_input', None)):
                 sync_p0 = lambda: self._apply_linked_p0(binding, owner_ref)
                 dialog.basin_hydrology_widget.changed.connect(sync_p0, Qt.QueuedConnection)
                 QTimer.singleShot(0, sync_p0)
+            if callable(getattr(dialog, 'rational_precipitation_input', None)):
+                self._connect(binding, dialog.basin_hydrology_widget.changed,
+                              lambda *unused: self._queue_linked_precipitation(binding, owner_ref),
+                              external_sender=dialog.basin_hydrology_widget)
+            torrentiality = getattr(dialog, 'torrentiality_changed', None)
+            if torrentiality is not None:
+                self._connect(binding, torrentiality,
+                              lambda *unused: self._queue_linked_torrentiality(binding, owner_ref),
+                              external_sender=dialog)
         release = lambda *unused: self._release_basin_display(binding, owner_ref)
         dialog.finished.connect(release)
         dialog.destroyed.connect(release)
@@ -1030,6 +1883,16 @@ class RationalLayersBridge(QObject):
         if (self._bindings.get(id(binding.dialog)) is not binding
                 or binding.basin_display_ref is not owner_ref):
             return
+        # Closing the analysis keeps its transferred values in CAUMAX; retain
+        # their red labels/precision presentation until a native reset, a new
+        # terrain transition, or unloading the integration.
+        binding.morphology_signature = None
+        binding.torrentiality_signature = None
+        binding.precipitation_signature = None
+        # A pending rain update may already accompany a new area/Tc. Closing
+        # its analysis cannot certify the previous rainfall for that basin.
+        # Keep the block until another committed analysis or native reset.
+        self._unblock_morphology(binding)
         binding.basin_display_ref = None
         binding.basin_display_query = binding.basin_display_basis = None
         binding.applied_basin_p0 = None
@@ -1059,6 +1922,9 @@ class RationalLayersBridge(QObject):
         binding = self._bindings.get(id(native_dialog))
         if binding is None:
             return
+        self._queue_linked_morphology(binding)
+        self._queue_linked_torrentiality(binding)
+        self._queue_linked_precipitation(binding)
         owner = binding.basin_display_ref() if binding.basin_display_ref is not None else None
         detailed = owner is not None and getattr(owner, 'analysis', None) is not None
         # CAUMAX retains its native red polygon after a fine delineation.
@@ -1172,8 +2038,44 @@ class RationalLayersBridge(QObject):
         binding = self._bindings.pop(key, None)
         if binding is None:
             return
+        self._restore_precipitation_rain(binding)
+        if getattr(binding.dialog, _PRECIPITATION_CONTEXT, None) is binding.precipitation_context:
+            if binding.previous_precipitation_context is _MISSING:
+                delattr(binding.dialog, _PRECIPITATION_CONTEXT)
+            else:
+                setattr(binding.dialog, _PRECIPITATION_CONTEXT, binding.previous_precipitation_context)
+        if getattr(binding.dialog, _PRECIPITATION_SERIES, None) is binding.precipitation_series_reader:
+            if binding.previous_precipitation_series_reader is _MISSING:
+                delattr(binding.dialog, _PRECIPITATION_SERIES)
+            else:
+                setattr(binding.dialog, _PRECIPITATION_SERIES, binding.previous_precipitation_series_reader)
         if not destroying:
             binding.recalculation_timer.stop()
+            if binding.precipitation_blocked is not None:
+                # Leaving the integration cannot make a newer A/Tc and older
+                # Pd a valid native calculation. Require fresh parameters,
+                # while preserving the original calculator and its geometry.
+                binding.basin_ready = binding.parameters_validated = False
+                binding.flow_result = binding.flow_signature = None
+                running = binding.automatic_running
+                binding.automatic_running = True
+                try:
+                    rain = getattr(binding.dialog, 'txtRainfall', None)
+                    if rain is not None:
+                        rain.clear()
+                    self._clear_native_flow(binding)
+                    button = getattr(binding.dialog, 'btnCalculate', None)
+                    if button is not None:
+                        button.setEnabled(False)
+                finally:
+                    binding.automatic_running = running
+            self._unblock_morphology(binding)
+            self._clear_linked_morphology(binding)
+            self._clear_linked_torrentiality(binding)
+            self._clear_linked_p0(binding)
+            self._clear_linked_precipitation(binding)
+            if binding.value_presentation is not None:
+                binding.value_presentation.dispose()
             if binding.decimal_presentation is not None:
                 binding.decimal_presentation.dispose()
         for signal, slot, external_sender in binding.connections:

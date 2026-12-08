@@ -189,7 +189,8 @@ def _surface_area(geometry):
 
 
 def basin_raster_mean(analysis, path, *, statistics=False, profile=False, cancelled=lambda: False,
-                      progress=lambda pct: None, value_overrides=None, allow_buffer_overrides=False):
+                      progress=lambda pct: None, value_overrides=None, allow_buffer_overrides=False,
+                      physical_unit='mm'):
     """Mean physical millimetres weighted by exact positive-area intersections.
 
     covered_area is basin overlap with the raster grid, including NoData cells;
@@ -204,6 +205,8 @@ def basin_raster_mean(analysis, path, *, statistics=False, profile=False, cancel
     polylines, measured in the basin metre CRS. Unsupported inputs/failures
     return unavailable with no mean. Cancellation always raises InterruptedError.
     """
+    if physical_unit not in ('mm', 'ratio'):
+        raise ValueError('Unidad de media ráster no reconocida.')
     statistics = statistics or profile
     # Only the explicit crop editor supplies physical-mm overrides. The
     # ordinary source calculation retains exactly its existing algorithm.
@@ -274,8 +277,12 @@ def basin_raster_mean(analysis, path, *, statistics=False, profile=False, cancel
             raise ValueError(f"La ventana supera el límite de {MAX_CANDIDATE_CELLS:,} píxeles candidatos; no se calcula una media incompleta.")
         band = dataset.GetRasterBand(1)
         unit = (band.GetUnitType() or "").strip().lower()
-        if unit and unit not in ("mm", "millimeter", "millimeters", "millimetre", "millimetres"):
-            raise ValueError("La banda no está declarada en milímetros: " + unit)
+        allowed_units = (("mm", "millimeter", "millimeters", "millimetre", "millimetres")
+                         if physical_unit == 'mm' else
+                         ('1', 'ratio', 'dimensionless', 'adimensional', 'i1/id', 'i1id'))
+        if unit and unit not in allowed_units:
+            expected = 'milímetros' if physical_unit == 'mm' else 'I1/Id adimensional'
+            raise ValueError('La banda no está declarada en ' + expected + ': ' + unit)
         scale, offset = band.GetScale(), band.GetOffset()
         scale, offset = (1.0 if scale is None else float(scale)), (0.0 if offset is None else float(offset))
         if not math.isfinite(scale) or not math.isfinite(offset):
@@ -316,7 +323,8 @@ def basin_raster_mean(analysis, path, *, statistics=False, profile=False, cancel
                     pixel_count += 1
                     raw = float(values[local_row, local_col])
                     value = raw * scale + offset
-                    good = (math.isfinite(raw) and math.isfinite(value) and value >= 0 and
+                    good = (math.isfinite(raw) and math.isfinite(value)
+                            and (value >= 0 if physical_unit == 'mm' else value > 0) and
                             (nodata is None or raw != nodata) and
                             (mask is None or mask[local_row, local_col] != 0))
                     if good:
@@ -324,8 +332,9 @@ def basin_raster_mean(analysis, path, *, statistics=False, profile=False, cancel
                             cell = (row, col)
                             if cell in remaining_overrides:
                                 value = float(remaining_overrides.pop(cell))
-                                if not math.isfinite(value) or value < 0:
-                                    raise ValueError('Valor editado no válido en milímetros.')
+                                if (not math.isfinite(value) or value < 0
+                                        or (physical_unit == 'ratio' and value == 0)):
+                                    raise ValueError('Valor editado no válido para la unidad del ráster.')
                         valid_area.append(overlap)
                         weighted.append(value * overlap)
                         if statistics:

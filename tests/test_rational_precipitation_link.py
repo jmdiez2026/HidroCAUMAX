@@ -1,0 +1,164 @@
+"""Original HidroMet logo, real link activation and reversible QLabel setup."""
+
+from hashlib import sha256
+import os
+import unittest
+from unittest.mock import Mock, patch
+
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+from qgis.PyQt import sip
+from qgis.PyQt.QtCore import QPoint, Qt, QUrl
+from qgis.PyQt.QtGui import QFont, QImage, QTextDocument
+from qgis.PyQt.QtTest import QTest
+from qgis.PyQt.QtWidgets import QLabel
+from qgis.core import QgsApplication
+
+from caumax_consulta import rational_precipitation_link as link
+
+
+class RationalPrecipitationLinkTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QgsApplication.instance() or QgsApplication([], False)
+
+    def setUp(self):
+        self.label = QLabel('Precipitación (mm)')
+        self.label.setFont(QFont('DejaVu Sans', 10))
+        self.label.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+        self.label.resize(900, 70)
+        self.addCleanup(self.cleanup)
+
+    def cleanup(self):
+        if not sip.isdeleted(self.label):
+            self.label.close()
+            sip.delete(self.label)
+
+    def fragments(self, html):
+        document = QTextDocument()
+        document.setHtml(html)
+        fragments = []
+        block = document.begin()
+        while block.isValid():
+            item = block.begin()
+            while not item.atEnd():
+                fragment = item.fragment()
+                fragments.append((fragment.text(), fragment.charFormat()))
+                item += 1
+            block = block.next()
+        return document, fragments
+
+    def test_exact_url_original_logo_and_inline_rich_text_install_without_navigation(self):
+        image = QImage(str(link.LOGO_PATH))
+        self.assertFalse(image.isNull())
+        self.assertEqual((image.width(), image.height()), (34, 34))
+        rgba = image.convertToFormat(QImage.Format_RGBA8888)
+        data = rgba.constBits().asstring(rgba.bytesPerLine() * rgba.height())
+        self.assertEqual(sha256(data).hexdigest(),
+                         '0d3ba4645ecbcc59acc793951ae09e62c78dbb50bc443d89b0553ac0cdec6413')
+        with patch.object(link.QDesktopServices, 'openUrl') as opened:
+            controller = link.install_precipitation_link(self.label)
+            self.assertIs(link.install_precipitation_link(self.label), controller)
+            self.app.processEvents()
+            opened.assert_not_called()
+        self.assertEqual(self.label.text(), controller.html)
+        self.assertTrue(self.label.wordWrap())
+        self.assertFalse(self.label.openExternalLinks())
+        self.assertTrue(self.label.textInteractionFlags() & Qt.LinksAccessibleByMouse)
+        self.assertTrue(self.label.textInteractionFlags() & Qt.LinksAccessibleByKeyboard)
+        document, fragments = self.fragments(controller.html)
+        self.assertIn('Precipitación (mm) [rásteres CEDEX]', document.toPlainText())
+        self.assertEqual(document.toPlainText().count('Estimación Serie Histórica con HidroMet ESP'), 1)
+        annotation = [fmt for text, fmt in fragments if 'rásteres CEDEX' in text]
+        self.assertEqual(len(annotation), 1)
+        self.assertTrue(annotation[0].fontItalic())
+        self.assertEqual(annotation[0].foreground().color().name(), '#003366')
+        links = [(text, fmt) for text, fmt in fragments if fmt.isAnchor()]
+        self.assertTrue(any('Estimación Serie Histórica con HidroMet ESP' in text for text, _ in links))
+        self.assertTrue(all(fmt.anchorHref() == 'https://hidromet-esp.streamlit.app' for _, fmt in links))
+        images = [fmt.toImageFormat() for _, fmt in links if fmt.isImageFormat()]
+        self.assertEqual(len(images), 1)
+        self.assertEqual((images[0].width(), images[0].height()), (24, 24))
+        self.assertEqual(QUrl(images[0].name()).toLocalFile(), str(link.LOGO_PATH.resolve()))
+
+    def test_real_mouse_and_keyboard_activation_open_only_the_exact_qurl(self):
+        link.install_precipitation_link(self.label)
+        hovered = []
+        self.label.linkHovered.connect(hovered.append)
+        self.label.show()
+        self.app.processEvents()
+        target = None
+        # Locate a live text anchor through QLabel's own hover hit-testing.
+        for y in range(4, self.label.height(), 4):
+            for x in range(4, self.label.width(), 8):
+                QTest.mouseMove(self.label, QPoint(x, y), delay=0)
+                if hovered and hovered[-1] == link.HIDROMET_ESP_URL:
+                    target = QPoint(x, y)
+                    break
+            if target is not None:
+                break
+        self.assertIsNotNone(target)
+        with patch.object(link.QDesktopServices, 'openUrl', return_value=True) as opened:
+            QTest.mouseClick(self.label, Qt.LeftButton, pos=target)
+            opened.assert_called_once_with(QUrl('https://hidromet-esp.streamlit.app'))
+            opened.reset_mock()
+            self.label.clearFocus()
+            self.label.setFocus(Qt.TabFocusReason)
+            # Qt first focuses the label, then Tab selects its first anchor.
+            QTest.keyClick(self.label, Qt.Key_Tab)
+            QTest.keyClick(self.label, Qt.Key_Return)
+            opened.assert_called_once_with(QUrl('https://hidromet-esp.streamlit.app'))
+
+    def test_dispose_restores_all_attributes_and_preserves_unrelated_signal_handlers(self):
+        self.label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.label.setOpenExternalLinks(True)
+        self.label.setToolTip('Original tooltip')
+        self.label.setCursor(Qt.CrossCursor)
+        self.label.setFocusPolicy(Qt.NoFocus)
+        self.label.setAccessibleName('Original name')
+        self.label.setAccessibleDescription('Original description')
+        original_format = self.label.textFormat()
+        outside = Mock()
+        self.label.linkActivated.connect(outside)
+        controller = link.install_precipitation_link(self.label)
+        self.label.linkHovered.emit(link.HIDROMET_ESP_URL)
+        self.assertEqual(self.label.cursor().shape(), Qt.PointingHandCursor)
+        with patch.object(link.QDesktopServices, 'openUrl') as opened:
+            controller.dispose()
+            controller.dispose()
+            self.label.linkActivated.emit(link.HIDROMET_ESP_URL)
+            opened.assert_not_called()
+        outside.assert_called_once_with(link.HIDROMET_ESP_URL)
+        self.assertEqual(self.label.text(), 'Precipitación (mm)')
+        self.assertEqual(self.label.textFormat(), original_format)
+        self.assertEqual(self.label.textInteractionFlags(), Qt.TextSelectableByMouse)
+        self.assertTrue(self.label.openExternalLinks())
+        self.assertEqual(self.label.toolTip(), 'Original tooltip')
+        self.assertEqual(self.label.cursor().shape(), Qt.CrossCursor)
+        self.assertTrue(self.label.testAttribute(Qt.WA_SetCursor))
+        self.assertFalse(self.label.wordWrap())
+        self.assertEqual(self.label.focusPolicy(), Qt.NoFocus)
+        self.assertEqual(self.label.accessibleName(), 'Original name')
+        self.assertEqual(self.label.accessibleDescription(), 'Original description')
+
+    def test_inherited_cursor_unrelated_text_and_deleted_label_are_safe(self):
+        self.assertFalse(self.label.testAttribute(Qt.WA_SetCursor))
+        controller = link.install_precipitation_link(self.label)
+        self.label.linkHovered.emit(link.HIDROMET_ESP_URL)
+        self.label.linkHovered.emit('')
+        self.assertFalse(self.label.testAttribute(Qt.WA_SetCursor))
+        self.label.setText('A later owner replaced this text')
+        controller.dispose()
+        self.assertEqual(self.label.text(), 'A later owner replaced this text')
+        controller = link.install_precipitation_link(self.label)
+        with patch.object(link.QDesktopServices, 'openUrl') as opened:
+            self.label.linkActivated.emit('https://example.invalid/')
+            opened.assert_not_called()
+            sip.delete(self.label)
+            controller._activate(link.HIDROMET_ESP_URL)
+            controller.dispose()
+            opened.assert_not_called()
+
+
+if __name__ == '__main__':
+    unittest.main()

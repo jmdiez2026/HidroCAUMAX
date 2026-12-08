@@ -1,0 +1,261 @@
+"""Native CAUMAX source, live updates and portable storm configuration."""
+
+from copy import deepcopy
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from caumax_consulta.rational_storm_inputs import (
+    read_native_storm_inputs, saved_native_storm_inputs,
+)
+from caumax_consulta.session_store import load_session, save_session
+from caumax_consulta.storm_blocks import calculate_storm
+from caumax_consulta.storm_blocks_state import normalise_storm_state
+from caumax_consulta.storm_blocks_widget import StormBlocksWidget
+import test_rational_basin_dialog as basin_fixtures
+import test_rational_morphology_auto as native_fixtures
+
+
+def inputs(**changes):
+    values = dict(area_km2=15.9312345678, precipitation_mm=80.7654321987,
+                  concentration_time_h=3.7045678912, torrentiality=9.123456789,
+                  return_period=100.)
+    values.update(changes)
+    return values
+
+
+class StormNativeSourceTests(unittest.TestCase):
+    def test_reads_actual_precipitation_not_corrected_rain_or_original_raster_mean(self):
+        def field(text):
+            return SimpleNamespace(text=lambda: text)
+
+        native = SimpleNamespace(
+            txtArea=field('15,9312345678'), txtRainfall=field('80,7654321987'),
+            txtCorrectedRainfall=field('73,93'), txtConcentrationTime=field('3,7045678912'),
+            txtI1Id=field('9,123456789'), txtUniformity=field('1,29'),
+            comboReturnPeriod=SimpleNamespace(currentText=lambda: '100'),
+            chkOrdinaryMaxFlood=SimpleNamespace(isChecked=lambda: False),
+            basinCalc=SimpleNamespace(rain={100: 111.}, area=999., tc=8., i1Id=12.))
+        self.assertEqual(read_native_storm_inputs(native), inputs())
+        native.txtRainfall = field('')
+        self.assertIsNone(read_native_storm_inputs(native)['precipitation_mm'])
+        native.txtRainfall = field('nan')
+        self.assertIsNone(read_native_storm_inputs(native)['precipitation_mm'])
+
+    def test_saved_copy_requires_actual_native_input_capture(self):
+        context = dict(native=dict(rainfall_mm=200., rainfall={100: 200.}),
+                       flow_result=dict(flow=25., period=100.))
+        query = SimpleNamespace(rational_context=context, period=100.)
+        self.assertTrue(all(value is None for value in saved_native_storm_inputs(query).values()))
+        context['flow_result']['inputs'] = dict(txtArea=15.9312345678,
+            txtRainfall=80.7654321987, txtConcentrationTime=3.7045678912,
+            txtI1Id=9.123456789, txtCorrectedRainfall=73.93, txtUniformity=1.29)
+        self.assertEqual(saved_native_storm_inputs(query), inputs())
+        del context['flow_result']['inputs']['txtRainfall']
+        self.assertIsNone(saved_native_storm_inputs(query)['precipitation_mm'])
+
+
+class StormLiveBridgeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        native_fixtures.RationalMorphologyAutoTests.setUpClass()
+
+    def setUp(self):
+        self.fixture = native_fixtures.RationalMorphologyAutoTests()
+        self.fixture.setUp()
+        self.native = self.fixture.native
+        self.bridge = self.fixture.bridge
+        self.binding = self.fixture.binding
+        self.widget = StormBlocksWidget(self.fixture.detail)
+        self.fixture.detail.set_rational_storm_inputs = self.widget.set_inputs
+        self.bridge.register_basin_display(self.native, self.fixture.detail)
+        self.fixture.flush(160)
+
+    def tearDown(self):
+        self.widget.dispose()
+        self.fixture.tearDown()
+        self.fixture.doCleanups()
+
+    def test_manual_native_edits_and_mdt_transfer_refresh_without_rewriting_inputs(self):
+        self.assertEqual(self.widget.result.inputs.precipitation_mm, 88.05)
+        self.fixture.activate(25, 15.9312345678, 3.7045678912)
+        self.fixture.flush(160)
+        self.assertEqual(self.widget.result.inputs.area_km2, 15.9312345678)
+        self.assertEqual(self.widget.result.inputs.concentration_time_h, 3.7045678912)
+        self.native.txtRainfall.setText('80.7654321987')
+        self.native.txtI1Id.setText('9.123456789')
+        self.fixture.flush(220)
+        self.assertEqual(self.widget.result.inputs.precipitation_mm, 80.7654321987)
+        self.assertEqual(self.widget.result.inputs.torrentiality, 9.123456789)
+        values = {name: getattr(self.native, name).text() for name in (
+            'txtArea', 'txtRainfall', 'txtConcentrationTime', 'txtI1Id')}
+        self.fixture.stages.clear()
+        self.widget.block_count.setValue(12)
+        self.widget.block_minutes.setValue(4.)
+        self.widget.pattern_combo.setCurrentIndex(self.widget.pattern_combo.findData('late'))
+        self.fixture.flush(160)
+        self.assertEqual(self.widget.result.duration_minutes, 48.)
+        self.assertEqual(self.fixture.stages, [])
+        self.assertEqual({name: getattr(self.native, name).text() for name in values}, values)
+
+    def test_pending_precipitation_never_exposes_previous_storm(self):
+        self.assertIsNotNone(self.widget.result)
+        self.bridge._block_precipitation(self.binding, period=100)
+        self.fixture.flush(160)
+        self.assertIsNone(self.widget.result)
+        self.assertFalse(self.widget.export_button.isEnabled())
+        self.widget.block_count.setValue(8)
+        self.fixture.flush(160)
+        self.assertIsNone(self.widget.result)
+        self.bridge._unblock_precipitation(self.binding)
+        self.native.txtRainfall.setText('81.23456789')
+        self.fixture.flush(220)
+        self.assertEqual(self.widget.result.inputs.precipitation_mm, 81.23456789)
+
+    def test_missing_native_precipitation_stays_missing_after_period_change(self):
+        self.native.txtRainfall.clear()
+        self.fixture.flush(220)
+        self.assertIsNone(self.widget.result)
+        self.assertIn('Pd (mm)', self.widget.status_label.text())
+        self.assertFalse(self.widget.export_button.isEnabled())
+
+    def test_scanning_pending_surface_cannot_republish_previous_values(self):
+        detail = self.fixture.detail
+        for flag, pending in (('_resolution_pending', True), ('_surface_pending', True),
+                              ('_surface_valid', False), ('_delineation_cleared', True)):
+            with self.subTest(flag=flag):
+                original = getattr(detail, flag)
+                setattr(detail, flag, pending)
+                self.bridge.scan()
+                self.fixture.flush(160)
+                self.assertIsNone(self.widget.result)
+                self.assertFalse(self.widget.export_button.isEnabled())
+                setattr(detail, flag, original)
+                self.bridge.scan()
+                self.fixture.flush(160)
+                self.assertIsNotNone(self.widget.result)
+
+    def test_new_precipitation_waits_for_confirmed_K_even_when_K_number_is_unchanged(self):
+        detail = self.fixture.detail
+        detail._torrentiality_controller = SimpleNamespace(storm_pending=True)
+        self.native.txtRainfall.setText('80.7654321987')
+        self.fixture.flush(160)
+        self.assertIsNone(self.widget.result)
+        self.assertIn('torrencialidad', self.widget.status_label.text())
+        self.assertFalse(self.widget.export_button.isEnabled())
+        detail._torrentiality_controller.storm_pending = False
+        detail.torrentiality_result = ('confirmed-basin', 'I1Id.tif', 9.)
+        detail.torrentiality_changed.emit()
+        self.fixture.flush(160)
+        self.assertEqual(self.widget.result.inputs.precipitation_mm, 80.7654321987)
+        self.assertEqual(self.widget.result.inputs.torrentiality, 9.)
+
+
+class StormPortableApplicationTests(unittest.TestCase):
+    def setUp(self):
+        self.fixture = basin_fixtures.RationalBasinDialogTests()
+        self.fixture.setUp()
+        self.dialog = self.fixture.dialog
+        self.widget = self.dialog.storm_blocks_widget
+        self.dialog.set_rational_storm_inputs(inputs())
+        self.widget.recalculate()
+
+    def tearDown(self):
+        self.fixture.tearDown()
+        self.fixture.doCleanups()
+
+    def configure(self):
+        config = self.widget.snapshot()
+        config.update(block_count=16, block_minutes=5., pattern='early',
+                      labels=False, grid=False, show_accumulated=False, ordinate='intensity')
+        config['idf_style'] = dict(color='#173d52', width=3., line_style='solid')
+        self.widget.restore(config)
+        return config
+
+    def test_save_open_restores_configuration_and_exact_inputs_without_raster_reads(self):
+        config = self.configure()
+        path = self.fixture.fixture.folder / 'aguacero.caumax.json'
+        save_session(path, self.dialog.analysis, self.dialog.query, self.dialog.get_smoothing_state())
+        with patch('osgeo.gdal.Open', side_effect=AssertionError('Offline storm read a raster')):
+            saved = load_session(path)
+        self.assertEqual(saved.smoothing_state['storm_blocks']['inputs'], inputs())
+        restored = self.fixture.make_dialog(saved)
+        restored.storm_blocks_widget.recalculate()
+        self.assertEqual(restored.storm_blocks_widget.snapshot(), config)
+        self.assertEqual(restored.storm_blocks_widget.result,
+                         calculate_storm(inputs(), block_count=16, block_minutes=5., pattern='early'))
+
+    def test_live_native_inputs_take_precedence_over_a_cached_mdt_copy(self):
+        state = self.dialog.get_smoothing_state()
+        state['storm_blocks']['inputs'] = inputs(precipitation_mm=17., area_km2=2.)
+        state['storm_blocks']['controls']['pattern'] = 'back-loaded'
+        self.dialog._apply_smoothing_snapshot(state)
+        self.widget.recalculate()
+        self.assertEqual(self.widget.result.inputs.precipitation_mm, inputs()['precipitation_mm'])
+        self.assertEqual(self.widget.result.inputs.area_km2, inputs()['area_km2'])
+        self.assertEqual(self.widget.result.config.pattern, 'back-loaded')
+
+    def test_pending_native_inputs_are_not_saved_as_a_valid_calculation(self):
+        self.dialog.set_rational_storm_inputs(inputs(), message='Actualizando las variables…')
+        state = self.dialog.get_smoothing_state()['storm_blocks']
+        self.assertIsNone(state['inputs'])
+        self.assertIsNone(self.widget.result)
+        self.assertFalse(self.widget.export_button.isEnabled())
+        self.assertIsNone(normalise_storm_state(state)['inputs'])
+
+    def test_smoothing_change_clears_storm_immediately_before_native_poll(self):
+        self.assertIsNotNone(self.widget.result)
+        self.dialog._queue_smoothing()
+        self.assertIsNone(self.widget.result)
+        self.assertFalse(self.widget.export_button.isEnabled())
+        self.widget.block_count.setValue(12)
+        self.widget.recalculate()
+        self.assertIsNone(self.widget.result)
+        self.assertIsNone(self.dialog.get_smoothing_state()['storm_blocks']['inputs'])
+
+    def test_unconfirmed_torrentiality_blocks_before_native_poll_and_after_task_failure(self):
+        controller = self.dialog._torrentiality_controller
+        controller._basis = controller._basin_key(self.dialog.analysis)
+        controller._record = None
+        controller._key = controller._context()[2]
+        self.assertTrue(controller.storm_pending)
+        controller._refresh_dialog()
+        self.assertIsNone(self.widget.result)
+        self.assertFalse(self.widget.export_button.isEnabled())
+        self.assertIn('torrencialidad', self.widget.status_label.text())
+        controller._task = None  # A failed/cancelled mean is still unconfirmed.
+        self.assertTrue(controller.storm_pending)
+
+    def test_invalid_duration_draft_survives_save_but_has_no_exportable_result(self):
+        self.widget.block_count.setValue(1000)
+        self.widget.block_minutes.setValue(3.)
+        self.widget.recalculate()
+        self.assertIsNone(self.widget.result)
+        state = self.dialog.get_smoothing_state()['storm_blocks']
+        self.assertEqual(normalise_storm_state(state)['controls']['block_count'], 1000)
+        path = self.fixture.fixture.folder / 'aguacero-borrador.caumax.json'
+        save_session(path, self.dialog.analysis, self.dialog.query, self.dialog.get_smoothing_state())
+        restored = self.fixture.make_dialog(load_session(path))
+        restored.storm_blocks_widget.recalculate()
+        self.assertEqual(restored.storm_blocks_widget.block_count.value(), 1000)
+        self.assertIsNone(restored.storm_blocks_widget.result)
+        self.assertFalse(restored.storm_blocks_widget.export_button.isEnabled())
+
+    def test_corrupted_saved_inputs_and_styles_are_rejected(self):
+        original = self.dialog.get_smoothing_state()['storm_blocks']
+        for value in (float('nan'), float('inf'), True, '80.76'):
+            with self.subTest(value=value):
+                state = deepcopy(original)
+                state['inputs']['precipitation_mm'] = value
+                with self.assertRaises(ValueError):
+                    normalise_storm_state(state)
+        for key, value in (('width', 7.), ('color', 'red'), ('line_style', 'unknown')):
+            with self.subTest(key=key):
+                state = deepcopy(original)
+                state['controls']['idf_style'][key] = value
+                with self.assertRaises(ValueError):
+                    normalise_storm_state(state)
+
+
+if __name__ == '__main__':
+    unittest.main()

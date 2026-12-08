@@ -362,7 +362,8 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.assertEqual(native.txtP0.text(), '24.19')
         self.assertEqual(native.findChild(QLineEdit, 'hidrocaumax_decimal_txtP0').text(), '24,19')
         self.assertTrue(native.txtP0.hasBeenEdited)
-        self.assertEqual(native.txtP0.styleSheet(), 'color: red;')
+        self.assertIn('color: red;', native.txtP0.styleSheet())
+        self.assertIn('font-weight: normal;', native.txtP0.styleSheet())
         self.assertEqual(stages, [('flow', '1.45')])
         self.assertEqual(detail.update_rational_query.call_args.args[0].flow, 27.)
 
@@ -1068,7 +1069,8 @@ class RationalLayersBridgeTests(unittest.TestCase):
                      accepted_flow=27, accepted_period=100, supporting_flows=[2, 5, 9, 15, 27, 38])
         self.bridge.calculation_finished(self.dialog, 'flow', event)
         self.assertEqual(binding.flow_result['frequency'],
-                         dict(flows=[2, 5, 9, 15, 27, 38], maximum_period=500))
+                         dict(flows=[2, 5, 9, 15, 27, 38], maximum_period=500,
+                              accepted_ordinary=False))
         self.dialog.txtP0.setText('13')
         self.assertIsNone(binding.flow_result)
 

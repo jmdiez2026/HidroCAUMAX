@@ -178,21 +178,25 @@ class BasinAnalysisTabTests(unittest.TestCase):
                             dialog.course_terrain_widget, discharge, dialog.basin_hydrology_widget)
                 climate = dialog._agroclimate_controller.widget
                 sections += (climate,)
+                if not snczi:
+                    sections += (dialog.storm_blocks_widget,)
                 sections += (dialog.progress,)
 
                 self.assertIsInstance(tabs, QTabWidget)
                 self.assertIsInstance(scroll, QScrollArea)
-                count = 5
+                count = 5 if snczi else 6
                 self.assertEqual(tabs.count(), count)
                 self.assertEqual(tabs.tabText(tabs.currentIndex()),
-                                 'Caudales Máximos (Qci-n)' if snczi else 'Morfometría')
-                self.assertEqual(dialog.morphology_group.isVisible(), not snczi)
+                                 'Caudales Máximos (Qci-n)' if snczi else 'Caudales Máximos (Qp-T)')
+                self.assertFalse(dialog.morphology_group.isVisible())
                 if snczi:
                     self.assertEqual(dialog.windowTitle(), 'HidroCAUMAX · SNCZI-Análisis Cuenca')
                 else:
                     self.assertEqual(dialog.windowTitle(), 'HidroCAUMAX · IC-5.2-Análisis Cuenca')
                 labels = ['Caudales Máximos (Qci-n)' if snczi else 'Caudales Máximos (Qp-T)',
                           'Lluvias Máximas (Pd-T)', 'Morfometría', 'Umbral Escorrentía (Po)', 'Agroclimático']
+                if not snczi:
+                    labels.append('Aguacero Bloques')
                 self.assertEqual([tabs.tabText(i) for i in range(count)], labels)
                 pages = tuple(tabs.widget(i) for i in range(count))
                 self.assertLess(dialog.layout().indexOf(dialog.analysis_header_scroll), dialog.layout().indexOf(tabs))
@@ -242,9 +246,11 @@ class BasinAnalysisTabTests(unittest.TestCase):
                             self.assertEqual(visible_sections, (hydrology,))
                             expected_soils = {'C': '40', 'B/D': '60'} if snczi else {'C': '33,33', 'B/D': '66,67'}
                             self._assert_runoff_page(hydrology, expected_soils)
-                        else:
+                        elif index == 4:
                             self.assertEqual(visible_sections, (climate,))
                             self.assertEqual(climate.table.rowCount(), 17)
+                        else:
+                            self.assertEqual(visible_sections, (dialog.storm_blocks_widget,))
                         for other in (page for page in pages if page is not pages[index]):
                             self.assertFalse(other.isAncestorOf(scroll))
                         self.assertIs(dialog.body_scroll, scroll)
@@ -489,7 +495,7 @@ class BasinAnalysisTabTests(unittest.TestCase):
             with self.subTest(source=dialog.query.source_kind):
                 self._show(dialog)
                 initial_size = dialog.size()
-                count = 5
+                count = dialog.analysis_tabs.count()
                 scroll = dialog.body_scroll
                 header = dialog.analysis_header
                 footer = dialog.report_button.parentWidget()
@@ -594,29 +600,33 @@ class BasinAnalysisTabTests(unittest.TestCase):
         self.assertEqual(frequency.period_spin.value(), 20)
         self.assertIsNone(dialog.quantiles_widget.snapshot())
 
-    def test_ic52_ordinary_flood_is_selected_in_the_table_and_plot(self):
+    def test_ic52_selects_current_calculation_and_keeps_MCO_available(self):
         dialog = self.dialogs[1]
         self._show(dialog)
         self._select_tab(dialog, 0)
-        for period in (3.5, 5):
-            with self.subTest(period=period):
-                result = {'flow': 106.46, 'period': 100, 'frequency': {
+        for period, active in ((3.5, False), (5, False), (3.5, True), (5, True)):
+            with self.subTest(period=period, active_MCO=active):
+                accepted_period, accepted_flow = (period, 21.07) if active else (100, 106.46)
+                result = {'flow': accepted_flow, 'period': accepted_period, 'frequency': {
                     'flows': [13.89, 26.21, 37.83, 61.36, 106.46, 179], 'maximum_period': 500,
-                    'ordinary_flood': {'period': period, 'flow': 21.07}}}
-                query = replace(dialog.query, flow=106.46, period=100,
+                    'ordinary_flood': {'period': period, 'flow': 21.07},
+                    'accepted_ordinary': active}}
+                query = replace(dialog.query, flow=accepted_flow, period=accepted_period,
                                 rational_context={'flow_result': result})
                 dialog.rational_frequency_widget.set_query(query)
                 frequency = dialog.rational_frequency_widget.frequency
                 self.fixture.app.processEvents()
                 row = frequency.table.currentRow()
                 self.assertEqual(frequency.table.rowCount(), 7)
-                self.assertIn('(MCO)', frequency.table.item(row, 0).text())
-                self.assertEqual(frequency.table.item(row, 1).text(), '21,07')
-                self.assertEqual(frequency.period_spin.value(), period)
-                self.assertEqual(frequency.plot.selected_period, period)
-                self.assertTrue(frequency.plot.selected_ordinary)
+                self.assertEqual('(MCO)' in frequency.table.item(row, 0).text(), active)
+                self.assertEqual(frequency.table.item(row, 1).text(), '21,07' if active else '106,46')
+                self.assertEqual(frequency.period_spin.value(), accepted_period)
+                self.assertEqual(frequency.plot.selected_period, accepted_period)
+                self.assertEqual(frequency.plot.selected_ordinary, active)
                 self.assertEqual(frequency.rows[5].flow, 26.21)
+                ordinary_row = next(index for index in range(frequency.table.rowCount())
+                                    if frequency.table.item(index, 0).data(Qt.UserRole + 1))
                 frequency.table.selectRow(0)
                 QTest.mouseClick(frequency.plot, Qt.LeftButton,
                                  pos=frequency.plot.coordinate(period, 21.07).toPoint())
-                self.assertEqual(frequency.table.currentRow(), row)
+                self.assertEqual(frequency.table.currentRow(), ordinary_row)

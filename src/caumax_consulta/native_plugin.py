@@ -483,7 +483,6 @@ class NativeCaumaxPlugin(QObject):
             self._native_layers_view.start()
             self._updates.check()
         else:
-            self._native_dialog_resize.stop()
             self._updates.cancel()
             self._close_dialogs()
             self._bridge.stop()
@@ -492,6 +491,7 @@ class NativeCaumaxPlugin(QObject):
             self._rational_layers.stop()
             self._visible_dem.stop()
             self._native_layers_view.stop()
+            self._native_dialog_resize.stop()
 
     @staticmethod
     def _key(query):

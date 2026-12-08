@@ -1,3 +1,20 @@
+# HidroCAUMAX 1.0.87 (08/12/2026)
+
+- **Método Racional** se puede redimensionar desde los cuatro bordes y las cuatro esquinas. Las filas se redistribuyen según el ancho, las variables usan dos columnas cuando caben y el formulario ofrece desplazamiento vertical al reducir su altura. Los botones de acción permanecen visibles.
+- En **IC-5.2**, aplicar un MDT más fino que 500 m traslada automáticamente el área y **Tc(L)** de la cuenca activa al cálculo racional. Sus etiquetas y valores se muestran en rojo y se actualiza el caudal.
+- Las dos primeras filas de Morfometría tienen un azul aclarado un **50 %** y ya no ofrecen confirmación manual. **Tc(L10-85)** tiene un azul aclarado un **75 %** y conserva la consulta antes de aplicarlo. Estos cambios se limitan a Método Racional e IC-5.2.
+- En **Lluvias Máximas (Pd-T)** de **IC-5.2 y SNCZI**, la sección **Torrencialidad de la lluvia** muestra en rojo y negrita la media de **I1/Id** sobre la divisoria activa. Se actualiza al cambiar el MDT e incluye **Recortar capa K**, **Exportar capa K**, **Buffer** y **Editar ráster**.
+- El **Método Racional** recibe automáticamente ese I1/Id y recalcula el caudal. Las etiquetas de A, Tc, I1/Id, P0 y P0 corregido se muestran rojas cuando cambia su valor, con texto de peso normal. Los valores modificados también son rojos; **A, I, C y Kt** son las cuatro celdas finales resaltadas en negrita.
+- El **Coeficiente corrector de P0 (-valor medio-)** muestra su valor en azul oscuro. La etiqueta de uniformidad pasa a **Coeficiente de uniformidad (Kt)**.
+- En **IC-5.2**, Pd(T) muestra el formato **Pd(T100) media = 80,76 mm**, con `= 80,76 mm` en rojo y negrita. La precipitación del período del Método Racional se aplica automáticamente y recalcula Q al actualizar el MDT o editar el ráster. Los períodos no estándar y la máxima crecida ordinaria utilizan la serie completa de seis cuantiles actualizados.
+- **Precipitación (mm)** tiene fondo azul muy claro y valor azul oscuro, que pasa a rojo al cambiar respecto al original. Su etiqueta incorpora **[rásteres CEDEX]** en cursiva azul oscuro, **Estimación Serie Histórica con HidroMet ESP** y el logo enlazado a la aplicación. La fila admite ajuste de líneas al estrechar la ventana.
+- IC-5.2 abre en **Caudales Máximos (Qp-T)**. La fila y el punto seleccionados corresponden al cálculo vigente: azul oscuro en la tabla y círculo amarillo en el gráfico. La MCO conserva su fila y punto sin resaltado automático salvo cuando es el cálculo activo. El fragmento **Para T=… → Qp=… m³/s** del resumen aparece en negrita con fondo cian claro.
+- Guardar y abrir una aplicación conserva los valores efectivos utilizados en el cálculo, su precisión y las marcas de edición, junto con el caudal guardado.
+- **Aguacero Bloques** es la sexta pestaña de **IC-5.2**, además de las cinco comunes con SNCZI. Lee A, Pd, Tc(L) e I1/Id del Método Racional actual; Pd es exactamente el contenido de **Precipitación (mm)** (`txtRainfall`) y recibe la reducción areal una sola vez.
+- **Número de bloques**, **Duración de cada bloque (min)** y **Patrón de distribución temporal** controlan el aguacero. Hay seis repartos: máximo central, al 25 %, al 75 %, al inicio, al final y uniforme. La duración D = N × Δt es independiente de Tc; los bloques conservan P(D) sin redondear los resultados internos.
+- La **IDF genérica 5.2-IC (Fa)** y el **pluviograma** incorporan tablas, controles de presentación y marcadores Tc/D. El botón **Exportar IDF y Pluviograma** ofrece XLSX con datos y gráficos vinculados y exportación conjunta de las figuras a PNG, SVG y PDF.
+- Manual regenerado con **35 páginas**, capítulo específico de Aguacero Bloques e índice interactivo actualizado. Revisión **1.0.87**, de **08/12/2026**.
+
 # HidroCAUMAX 1.0.86 (07/12/2026)
 
 - IC-5.2 se abre en **Morfometría**. El resumen de **Suavizado divisoria** compacta A, P, Kc e Ic y muestra T y Qp en IC-5.2.

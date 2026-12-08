@@ -1,0 +1,530 @@
+"""Transfer committed fine-terrain morphology without replacing native logic."""
+
+import ast
+from contextlib import redirect_stdout
+from dataclasses import replace
+from io import StringIO
+import math
+import os
+from pathlib import Path
+from types import MethodType, SimpleNamespace
+import unittest
+from unittest.mock import Mock
+
+from qgis.PyQt import sip
+from qgis.PyQt.QtCore import QObject, Qt, pyqtSignal
+from qgis.PyQt.QtTest import QTest
+from qgis.PyQt.QtWidgets import QDialog, QLabel, QLineEdit
+from qgis.core import QgsGeometry
+
+from caumax_consulta.basin_dialog import BasinDialog
+from caumax_consulta.caumax_bridge import NativeQuery
+from caumax_consulta.rational_value_styles import rational_style_base
+import test_rational_layers_bridge as fixtures
+
+
+PROPERTY = 'HidroCAUMAX/morphology_display_decimals'
+
+
+class _UpdateSignal(QObject):
+    changed = pyqtSignal()
+
+
+class RationalMorphologyAutoTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        fixtures.RationalLayersBridgeTests.setUpClass()
+        cls.app = fixtures.RationalLayersBridgeTests.app
+
+    def setUp(self):
+        self.fixture = fixtures.RationalLayersBridgeTests()
+        self.fixture.setUp()
+        self.native = native = self.fixture.dialog
+        self.bridge = self.fixture.bridge
+        self.stages = self.fixture.native_automatic_calculation()
+        initial = dict(txtArea='14.040', txtConcentrationTime='3.300', txtI1Id='9.00',
+                       txtIntensityFactor='4.45', txtUniformity='1.24', txtRainfall='88.05',
+                       txtRainfallCorrection='0.92', txtCorrectedRainfall='81.01',
+                       txtP0CorrectorReturnPeriod='1.44')
+        for name, value in initial.items():
+            widget = QLineEdit(value, native.body)
+            widget.setObjectName(name)
+            widget.hasBeenEdited = False
+            widget.setStyleSheet('color: black;')
+            native.body.layout().addWidget(widget)
+            setattr(native, name, widget)
+        for name, title in (('label_2', 'Área (A) (km²)'),
+                            ('label_7', 'Tiempo de concentración (h)'),
+                            ('label_14', 'Factor de torrencialidad (I1/Id)'),
+                            ('label_19', 'P0 (mm)')):
+            label = QLabel(title, native.body)
+            label.setObjectName(name)
+            label.setStyleSheet('color: #173D52;')
+            native.body.layout().addWidget(label)
+            setattr(native, name, label)
+        native.txtP0.setObjectName('txtP0')
+        native.txtP0Corrector.setText('0.70')
+
+        def mark(field):
+            field.hasBeenEdited = True
+            field.setStyleSheet('color: red;')
+
+        native.setTextBoxAsEdited = mark
+        for field in (native.txtArea, native.txtConcentrationTime):
+            field.textChanged.connect(lambda *unused, widget=field: mark(widget))
+        self.binding = self.fixture.attach()
+        self.fixture.complete_parameters(self.binding)
+        self.binding.recalculation_timer.setInterval(20)
+        self.details = []
+        self.detail = self.new_detail()
+        self.bridge.register_basin_display(native, self.detail)
+        self.flush()
+
+    def tearDown(self):
+        for detail in self.details:
+            if not sip.isdeleted(detail):
+                detail.close()
+        self.fixture.tearDown()
+        self.fixture.doCleanups()
+
+    def flush(self, milliseconds=0):
+        for _ in range(4):
+            self.app.processEvents()
+        if milliseconds:
+            QTest.qWait(milliseconds)
+            self.app.processEvents()
+
+    def new_detail(self, *, source_kind='rational'):
+        native = self.native
+        point = native.basinCalc.pt
+        query = NativeQuery(None, 100, point.x(), point.y(),
+                            self.fixture.canvas.mapSettings().destinationCrs(),
+                            self.fixture.paths['FLOWDIRS'], self.fixture.paths['MDT'], 'Cuenca',
+                            source_kind=source_kind, rational_context={'fingerprint': 'native-test'})
+        detail = QDialog(native)
+        detail.setAttribute(Qt.WA_DontShowOnScreen)
+        detail._native_query = detail.query = query
+        detail.update_rational_query = Mock()
+        detail.set_rational_input_handler = Mock()
+        detail._disposed = detail._delineation_cleared = False
+        detail._surface_pending = detail._resolution_pending = False
+        detail._surface_valid = detail._interpretations_valid = True
+        detail._task = None
+        detail.analysis = self.analysis(500, 18.5, 4.1)
+        detail.rational_morphology_input = lambda: BasinDialog.rational_morphology_input(detail)
+        detail.torrentiality_result = None
+        detail.rational_torrentiality_input = lambda: detail.torrentiality_result
+        detail._torrentiality_signals = _UpdateSignal(detail)
+        detail.torrentiality_changed = detail._torrentiality_signals.changed
+        detail.p0_result = None
+        detail.rational_p0_input = lambda: detail.p0_result
+        detail.basin_hydrology_widget = _UpdateSignal(detail)
+        detail.show()
+        self.details.append(detail)
+        return detail
+
+    def analysis(self, resolution, area, tc, *, geometry_tag=0):
+        side = 75 + geometry_tag
+        geometry = QgsGeometry.fromWkt(
+            f'POLYGON ((0 0,{side} 0,{side} {side},0 {side},0 0))')
+        return SimpleNamespace(
+            geometry_wkb=geometry.asWkb(),
+            crs_wkt=self.fixture.canvas.mapSettings().destinationCrs().toWkt(),
+            cell_width=resolution, cell_height=resolution,
+            values={'area_km2': area, 'tc_h': tc, 'tc_10_85_h': 2.85})
+
+    def activate(self, resolution, area, tc, *, geometry_tag=0, wait=True):
+        self.detail.analysis = self.analysis(resolution, area, tc, geometry_tag=geometry_tag)
+        self.bridge.set_active_basin_resolution(self.native, str(resolution))
+        if wait:
+            self.flush(70)
+
+    def texts(self):
+        return self.native.txtArea.text(), self.native.txtConcentrationTime.text()
+
+    def test_initial_native_resolution_preserves_existing_inputs_and_does_not_calculate(self):
+        self.activate(500, 18.5, 4.1)
+        self.assertEqual(self.texts(), ('14.040', '3.300'))
+        self.assertEqual(self.stages, [])
+        self.assertEqual(rational_style_base(self.native.label_2.styleSheet()), 'color: #173D52;')
+        self.assertIsNone(self.native.txtArea.property(PROPERTY))
+
+    def test_fine_terrain_transfers_full_precision_both_fields_and_calculates_only_flow_once(self):
+        area, tc = 15.931234567890123, 3.704567890123456
+        calculator = self.native.basinCalc
+        others = (self.native.comboReturnPeriod.currentText(), self.native.txtP0.text(),
+                  self.native.txtP0Corrector.text(), self.native.txtRainfall.text())
+        self.activate(25, area, tc)
+        self.assertEqual(float(self.native.txtArea.text()), area)
+        self.assertEqual(float(self.native.txtConcentrationTime.text()), tc)
+        for name, label, shown in (('txtArea', 'label_2', '15,93'),
+                                   ('txtConcentrationTime', 'label_7', '3,70')):
+            field = getattr(self.native, name)
+            editor = field.findChild(QLineEdit, 'hidrocaumax_decimal_' + name)
+            self.assertEqual(editor.text(), shown)
+            self.assertIn('color: red;', editor.styleSheet())
+            self.assertIn('color: red;', field.styleSheet())
+            self.assertIn('color: red;', getattr(self.native, label).styleSheet())
+            self.assertTrue(field.hasBeenEdited)
+        self.assertEqual(self.stages, [('flow', '0.70')])
+        self.assertIs(self.native.basinCalc, calculator)
+        self.assertEqual((self.native.comboReturnPeriod.currentText(), self.native.txtP0.text(),
+                          self.native.txtP0Corrector.text(), self.native.txtRainfall.text()), others)
+        self.bridge.scan()
+        self.bridge.set_active_basin_resolution(self.native, '25')
+        self.flush(70)
+        self.assertEqual(self.stages, [('flow', '0.70')])
+
+    def test_repeated_preview_preserves_manual_tc_10_85_until_actual_terrain_changes(self):
+        self.activate(25, 15.93, 3.70)
+        apply = self.detail.set_rational_input_handler.call_args.args[0]
+        apply('tc_10_85_h', 2.85)
+        self.flush(70)
+        self.assertEqual(self.native.txtConcentrationTime.text(), '2.850')
+        for _ in range(4):
+            self.bridge.set_active_basin_resolution(self.native, '25')
+        self.flush(70)
+        self.assertEqual(self.native.txtConcentrationTime.text(), '2.850')
+        self.assertEqual(len(self.stages), 2)
+        self.activate(5, 16.012345, 3.912345, geometry_tag=1)
+        self.assertEqual(float(self.native.txtConcentrationTime.text()), 3.912345)
+        self.assertEqual(len(self.stages), 3)
+
+    def test_return_to_native_grid_restores_the_original_pair_and_its_presentation(self):
+        self.activate(25, 15.9312, 3.7045)
+        self.activate(5, 16.0444, 3.8123)
+        self.activate(500, 40., 9.)  # These displayed values are not the saved inputs.
+        self.assertEqual(self.texts(), ('14.040', '3.300'))
+        self.assertEqual(len(self.stages), 3)
+        for name, label in (('txtArea', 'label_2'), ('txtConcentrationTime', 'label_7')):
+            field = getattr(self.native, name)
+            self.assertFalse(field.hasBeenEdited)
+            self.assertEqual(rational_style_base(field.styleSheet()), 'color: black;')
+            self.assertEqual(rational_style_base(getattr(self.native, label).styleSheet()), 'color: #173D52;')
+            self.assertIsNone(field.property(PROPERTY))
+            self.assertEqual(rational_style_base(field.findChild(
+                QLineEdit, 'hidrocaumax_decimal_' + name).styleSheet()), '')
+            self.assertEqual(field.font().bold(), name == 'txtArea')
+
+    def test_return_to_native_grid_does_not_undo_a_later_manual_field_choice(self):
+        self.activate(25, 15.93, 3.70)
+        apply = self.detail.set_rational_input_handler.call_args.args[0]
+        apply('tc_10_85_h', 2.85)
+        self.flush(70)
+        self.activate(500, 14., 3.)
+        self.assertEqual(self.texts(), ('14.040', '2.850'))
+        self.assertTrue(self.native.txtConcentrationTime.hasBeenEdited)
+        self.assertIn('color: red;', self.native.txtConcentrationTime.styleSheet())
+        self.assertIn('color: red;', self.native.label_7.styleSheet())
+        self.assertFalse(self.native.label_7.font().bold())
+
+    def test_invalid_pending_stale_or_snzi_analysis_cannot_replace_the_pair(self):
+        for area, tc in ((float('nan'), 3.), (15., None), (51., 3.), (0., 3.), (15., -1.)):
+            with self.subTest(area=area, tc=tc):
+                self.activate(25, area, tc)
+                self.assertEqual(self.texts(), ('14.040', '3.300'))
+        self.detail._resolution_pending = True
+        self.activate(25, 15.93, 3.70)
+        self.assertEqual(self.texts(), ('14.040', '3.300'))
+        self.detail._resolution_pending = False
+        self.detail._native_query = replace(self.detail.query,
+                                             rational_context={'fingerprint': 'other-basin'})
+        self.activate(25, 15.93, 3.70)
+        self.assertEqual(self.texts(), ('14.040', '3.300'))
+        self.detail._native_query = self.detail.query
+        self.detail.query = replace(self.detail.query, source_kind='caumax_raster')
+        self.activate(25, 15.93, 3.70)
+        self.assertEqual(self.texts(), ('14.040', '3.300'))
+        self.assertEqual(self.stages, [])
+
+    def test_queued_update_uses_latest_analysis_and_replacement_owner(self):
+        self.activate(25, 15.93, 3.70, wait=False)
+        replacement = self.new_detail()
+        replacement.analysis = self.analysis(5, 16.4321, 3.8765, geometry_tag=3)
+        self.bridge.register_basin_display(self.native, replacement)
+        self.detail.close()  # Closing the replaced owner must not unlink the new one.
+        self.detail = replacement
+        self.flush(70)
+        self.assertEqual(tuple(map(float, self.texts())), (16.4321, 3.8765))
+        self.assertEqual(self.stages, [('flow', '0.70')])
+
+    def test_out_of_range_fine_basin_removes_old_flow_until_valid_terrain_is_restored(self):
+        self.activate(25, 15.93, 3.70)
+        previous = self.texts()
+        self.assertTrue(self.native.txtResultFlow.text())
+        self.activate(5, 51.25, 4.20)
+        self.assertEqual(self.texts(), previous)
+        self.assertEqual(self.native.txtResultFlow.text(), '')
+        self.assertEqual(self.native.txtResultReturnPeriod.text(), '')
+        self.assertFalse(self.native.btnCalculate.isEnabled())
+        self.assertTrue(self.binding.error.isVisible())
+        self.assertIn('50 km²', self.binding.error.text())
+        self.native.txtP0Corrector.setText('0.80')
+        self.flush(70)
+        self.assertEqual(len(self.stages), 1)
+        self.activate(500, 14., 3.)
+        self.assertEqual(self.texts(), ('14.040', '3.300'))
+        self.assertTrue(self.native.btnCalculate.isEnabled())
+        self.assertFalse(self.binding.error.isVisible())
+        self.assertEqual(self.stages, [('flow', '0.70'), ('flow', '0.80')])
+
+    def test_original_caumax_callbacks_update_dependent_inputs_before_one_flow_calculation(self):
+        source = os.environ.get('HIDROCAUMAX_CAUMAX_SOURCE', '')
+        path = Path(source) / 'rationalmethoddialog.py'
+        if not source or not path.is_file():
+            self.skipTest('Set HIDROCAUMAX_CAUMAX_SOURCE to exercise original native slots')
+        module = ast.parse(path.read_text(encoding='utf-8-sig'))
+        owner = next(node for node in module.body
+                     if isinstance(node, ast.ClassDef) and node.name == 'RationalMethodDialog')
+        names = {'areaChanged', 'concentrationTimeChanged', 'calculateIntensityFactor'}
+        callbacks = [node for node in owner.body
+                     if isinstance(node, ast.FunctionDef) and node.name in names]
+        self.assertEqual({node.name for node in callbacks}, names)
+        namespace = {'math': math}
+        exec(compile(ast.Module(body=callbacks, type_ignores=[]), str(path), 'exec'), namespace)
+        native = self.native
+        for name in names:
+            setattr(native, name, MethodType(namespace[name], native))
+        native.returnPeriod = lambda: 100
+        native.allReturns = [2, 5, 10, 25, 100, 500]
+        native.txtArea.textChanged.connect(native.areaChanged)
+        native.txtConcentrationTime.textChanged.connect(native.concentrationTimeChanged)
+        fields = ('txtRainfallCorrection', 'txtCorrectedRainfall', 'txtIntensityFactor', 'txtUniformity')
+        before = {name: getattr(native, name).text() for name in fields}
+        observed = []
+        native.btnCalculate.clicked.connect(
+            lambda: observed.append({name: getattr(native, name).text() for name in fields}))
+        with redirect_stdout(StringIO()):
+            self.activate(25, 1.23456789012345, .612345678901234)
+        self.assertEqual(self.stages, [('flow', '0.70')])
+        self.assertEqual(len(observed), 1)
+        for name in fields:
+            with self.subTest(field=name):
+                self.assertNotEqual(observed[0][name], before[name])
+                self.assertTrue(math.isfinite(float(observed[0][name])))
+                self.assertEqual(observed[0][name], getattr(native, name).text())
+        self.assertEqual(float(native.txtArea.text()), 1.23456789012345)
+        self.assertEqual(float(native.txtConcentrationTime.text()), .612345678901234)
+
+    def test_close_preserves_transfer_markers_but_unload_restores_owned_presentation(self):
+        self.activate(25, 15.931234, 3.704567)
+        retained = self.texts()
+        self.detail.close()
+        self.flush()
+        self.assertEqual(self.texts(), retained)
+        self.assertIn('color: red;', self.native.label_2.styleSheet())
+        self.assertEqual(self.native.txtArea.property(PROPERTY), 2)
+        self.bridge.stop()
+        self.flush()
+        self.assertEqual(self.texts(), retained)
+        self.assertEqual(self.native.label_2.styleSheet(), 'color: #173D52;')
+        self.assertEqual(self.native.label_7.styleSheet(), 'color: #173D52;')
+        self.assertIsNone(self.native.txtArea.property(PROPERTY))
+        self.assertIsNone(self.native.findChild(QLineEdit, 'hidrocaumax_decimal_txtArea'))
+
+    def test_unchanged_values_and_closed_pending_owner_do_not_start_a_calculation(self):
+        self.activate(25, 14.04, 3.3)
+        self.assertEqual(self.texts(), ('14.040', '3.300'))
+        self.assertEqual(self.stages, [])
+        self.activate(5, 16.43, 3.87, wait=False)
+        self.detail.close()
+        self.flush(70)
+        self.assertEqual(self.texts(), ('14.040', '3.300'))
+        self.assertEqual(self.stages, [])
+
+    def test_torrentiality_applies_i1id_and_batches_with_morphology_without_writing_uniformity(self):
+        uniformity = self.native.txtUniformity.text()
+        self.activate(25, 15.93, 3.70, wait=False)
+        mean = 8.123456789012345
+        self.detail.torrentiality_result = ('fine-basin', 'i1id.tif', mean)
+        self.detail.torrentiality_changed.emit()
+        self.flush(70)
+        self.assertEqual(float(self.native.txtI1Id.text()), mean)
+        self.assertEqual(self.native.txtUniformity.text(), uniformity)
+        self.assertEqual(self.stages, [('flow', '0.70')])
+        self.assertIn('color: red;', self.native.label_14.styleSheet())
+        self.assertFalse(self.native.label_14.font().bold())
+        editor = self.native.txtI1Id.findChild(QLineEdit, 'hidrocaumax_decimal_txtI1Id')
+        self.assertEqual(editor.text(), '8,12')
+        self.assertFalse(editor.font().bold())
+        self.detail.torrentiality_changed.emit()
+        self.flush(70)
+        self.assertEqual(len(self.stages), 1)
+
+    def test_native_i1id_callback_returns_intensity_to_derived_and_restores_owned_manual_mode(self):
+        source = os.environ.get('HIDROCAUMAX_CAUMAX_SOURCE', '')
+        path = Path(source) / 'rationalmethoddialog.py'
+        if not source or not path.is_file():
+            self.skipTest('Set HIDROCAUMAX_CAUMAX_SOURCE to exercise original native slots')
+        module = ast.parse(path.read_text(encoding='utf-8-sig'))
+        owner = next(node for node in module.body
+                     if isinstance(node, ast.ClassDef) and node.name == 'RationalMethodDialog')
+        names = {'i1idChanged', 'concentrationTimeChanged', 'calculateIntensityFactor', 'intensityChanged'}
+        callbacks = [node for node in owner.body
+                     if isinstance(node, ast.FunctionDef) and node.name in names]
+        namespace = {'math': math}
+        exec(compile(ast.Module(body=callbacks, type_ignores=[]), str(path), 'exec'), namespace)
+        native = self.native
+        for name in names:
+            setattr(native, name, MethodType(namespace[name], native))
+        native.txtI1Id.textChanged.connect(native.i1idChanged)
+        native.txtIntensityFactor.textChanged.connect(native.intensityChanged)
+        native.txtConcentrationTime.textChanged.connect(native.concentrationTimeChanged)
+        native.txtI1Id.setEnabled(False)
+        native.txtIntensityFactor.setText('7.50')
+        native.txtIntensityFactor.hasBeenEdited = True
+        native.txtIntensityFactor.setStyleSheet('color: red;')
+        self.binding.recalculation_timer.stop()
+        self.detail.torrentiality_result = ('base-basin', 'i1id.tif', 8.123456)
+        self.detail.torrentiality_changed.emit()
+        self.flush(70)
+        self.assertTrue(native.txtI1Id.isEnabled())
+        self.assertFalse(native.txtIntensityFactor.hasBeenEdited)
+        self.assertFalse(native.txtIntensityFactor.isEnabled())
+        first_factor = native.txtIntensityFactor.text()
+        self.assertNotEqual(first_factor, '7.50')
+        self.activate(25, 15.93, 3.70)
+        self.assertNotEqual(native.txtIntensityFactor.text(), first_factor)
+        self.assertEqual(len(self.stages), 2)
+        self.detail.torrentiality_result = ('fine-basin', 'missing-i1id.tif', None)
+        self.detail.torrentiality_changed.emit()
+        self.flush(70)
+        self.assertEqual(native.txtI1Id.text(), '9.00')
+        self.assertFalse(native.txtI1Id.isEnabled())
+        self.assertEqual(native.txtIntensityFactor.text(), '7.50')
+        self.assertTrue(native.txtIntensityFactor.hasBeenEdited)
+        self.assertTrue(native.txtIntensityFactor.isEnabled())
+        self.assertEqual(len(self.stages), 3)
+
+    def test_p0_label_and_value_are_red_without_bold_also_at_500_and_unmark_original_value(self):
+        font = self.native.label_19.font()
+        font.setBold(True)
+        self.native.label_19.setFont(font)
+        self.detail.p0_result = ('native-basin', 'p0.tif', 24.194)
+        self.detail.basin_hydrology_widget.changed.emit()
+        self.flush(70)
+        self.assertEqual(self.native.txtP0.text(), '24.19')
+        self.assertIn('color: red;', self.native.label_19.styleSheet())
+        self.assertFalse(self.native.label_19.font().bold())
+        self.assertFalse(self.native.txtP0.font().bold())
+        self.assertEqual(len(self.stages), 1)
+        self.detail.p0_result = ('native-basin', 'p0-edited.tif', 12.)
+        self.detail.basin_hydrology_widget.changed.emit()
+        self.flush(70)
+        self.assertEqual(float(self.native.txtP0.text()), 12.)
+        self.assertFalse(self.native.txtP0.hasBeenEdited)
+        self.assertNotIn('color: red;', self.native.label_19.styleSheet())
+        self.assertEqual(len(self.stages), 2)
+
+    def test_equal_native_values_do_not_acquire_automatic_red_markers(self):
+        self.activate(25, 14.04, 3.3)
+        self.detail.torrentiality_result = ('fine-basin', 'i1id.tif', 9.)
+        self.detail.torrentiality_changed.emit()
+        self.flush(70)
+        for name, label in (('txtArea', 'label_2'), ('txtConcentrationTime', 'label_7'),
+                            ('txtI1Id', 'label_14')):
+            self.assertFalse(getattr(self.native, name).hasBeenEdited)
+            self.assertNotIn('color: red;', getattr(self.native, label).styleSheet())
+        self.assertEqual(self.stages, [])
+        self.activate(5, 15.93, 3.70)
+        self.activate(25, 14.04, 3.3)
+        self.assertFalse(self.native.txtArea.hasBeenEdited)
+        self.assertFalse(self.native.txtConcentrationTime.hasBeenEdited)
+        self.assertNotIn('color: red;', self.native.label_2.styleSheet())
+        self.assertNotIn('color: red;', self.native.label_7.styleSheet())
+
+    def test_manual_return_to_original_unmarks_all_four_labels_and_values(self):
+        self.activate(25, 15.93, 3.70, wait=False)
+        self.detail.torrentiality_result = ('fine-basin', 'i1id.tif', 8.12)
+        self.detail.p0_result = ('fine-basin', 'p0.tif', 24.19)
+        self.detail.torrentiality_changed.emit()
+        self.detail.basin_hydrology_widget.changed.emit()
+        self.flush(70)
+        for name, label, value in (('txtArea', 'label_2', '14.04'),
+                                   ('txtConcentrationTime', 'label_7', '3.3'),
+                                   ('txtI1Id', 'label_14', '9.00'),
+                                   ('txtP0', 'label_19', '12')):
+            field = getattr(self.native, name)
+            field.setText(value)
+            self.assertFalse(field.hasBeenEdited)
+            self.assertNotIn('color: red;', field.styleSheet())
+            self.assertNotIn('color: red;', getattr(self.native, label).styleSheet())
+            self.assertEqual(field.font().bold(), name == 'txtArea')
+            self.assertFalse(getattr(self.native, label).font().bold())
+        self.activate(500, 18.5, 4.1)
+        self.assertEqual(tuple(map(float, self.texts())), (14.04, 3.3))
+        self.assertNotIn('color: red;', self.native.label_2.styleSheet())
+        self.assertNotIn('color: red;', self.native.label_7.styleSheet())
+        self.bridge.stop()
+        self.assertFalse(self.native.txtArea.font().bold())
+        self.assertFalse(self.native.txtArea.hasBeenEdited)
+        self.assertEqual(float(self.native.txtArea.text()), 14.04)
+
+    def test_manual_tc_10_85_before_any_refinement_marks_and_tracks_original_reference(self):
+        apply = self.detail.set_rational_input_handler.call_args.args[0]
+        apply('tc_10_85_h', 2.85)
+        self.flush(70)
+        self.assertEqual(self.native.txtConcentrationTime.text(), '2.850')
+        self.assertIn('color: red;', self.native.label_7.styleSheet())
+        self.assertFalse(self.native.label_7.font().bold())
+        self.assertFalse(self.native.txtConcentrationTime.font().bold())
+        self.activate(500, 18.5, 4.1)
+        self.assertEqual(self.native.txtConcentrationTime.text(), '2.850')
+        self.assertIn('color: red;', self.native.label_7.styleSheet())
+        self.native.txtConcentrationTime.setText('3.300')
+        self.assertFalse(self.native.txtConcentrationTime.hasBeenEdited)
+        self.assertNotIn('color: red;', self.native.label_7.styleSheet())
+        self.assertNotIn('color: red;', self.native.txtConcentrationTime.styleSheet())
+
+    def test_existing_manual_inputs_are_compared_with_the_frozen_native_reference(self):
+        query = replace(self.detail.query, rational_context={
+            'fingerprint': 'native-test',
+            'native': {'area_m2': 14.04e6, 'tc_h': 3.3, 'i1id': 9., 'p0_mm': 12.}})
+        self.detail._native_query = self.detail.query = query
+        self.binding.basin_display_query = query
+        for name, value in (('txtArea', '15.93'), ('txtConcentrationTime', '3.70'),
+                            ('txtI1Id', '8.12'), ('txtP0', '24.19')):
+            field = getattr(self.native, name)
+            field.setText(value)
+            self.native.setTextBoxAsEdited(field)
+        self.binding.recalculation_timer.stop()
+        self.activate(25, 15.93, 3.70, wait=False)
+        self.detail.torrentiality_result = ('fine-basin', 'i1id.tif', 8.12)
+        self.detail.p0_result = ('fine-basin', 'p0.tif', 24.19)
+        self.detail.torrentiality_changed.emit()
+        self.detail.basin_hydrology_widget.changed.emit()
+        self.flush(70)
+        for name, label in (('txtArea', 'label_2'), ('txtConcentrationTime', 'label_7'),
+                            ('txtI1Id', 'label_14'), ('txtP0', 'label_19')):
+            self.assertTrue(getattr(self.native, name).hasBeenEdited)
+            self.assertIn('color: red;', getattr(self.native, label).styleSheet())
+            self.assertFalse(getattr(self.native, label).font().bold())
+
+    def test_automatic_p0_result_marks_corrected_p0_on_native_result_signal(self):
+        field = self.native.txtCorrectedP0 = QLineEdit('12.10', self.native.body)
+        field.setObjectName('txtCorrectedP0')
+        self.native.body.layout().addWidget(field)
+        label = self.native.label_21 = QLabel('P0 corregido (mm)', self.native.body)
+        label.setObjectName('label_21')
+        self.native.body.layout().addWidget(label)
+        self.binding.value_presentation.refresh_widgets()
+        self.assertEqual(self.binding.value_presentation.corrected_p0_reference, 12.10)
+        self.assertNotIn('color: red;', label.styleSheet())
+        # The native calculation publishes its derived result after the P0
+        # transfer. The presenter reacts to that signal, without calculating Q.
+        self.native.btnCalculate.clicked.connect(lambda: field.setText('24.38'))
+        self.detail.p0_result = ('native-basin', 'p0.tif', 24.19)
+        self.detail.basin_hydrology_widget.changed.emit()
+        self.flush(70)
+        self.assertEqual(self.stages, [('flow', '0.70')])
+        self.assertIn('color: red;', field.styleSheet())
+        self.assertIn('color: red;', label.styleSheet())
+        self.assertFalse(field.font().bold())
+        self.assertFalse(label.font().bold())
+        field.setText('12.10')
+        self.assertNotIn('color: red;', field.styleSheet())
+        self.assertNotIn('color: red;', label.styleSheet())
+
+
+if __name__ == '__main__':
+    unittest.main()

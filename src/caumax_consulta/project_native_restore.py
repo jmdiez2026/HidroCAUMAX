@@ -7,6 +7,7 @@ QAction.trigger y se restauran en el siguiente ciclo de eventos Qt.
 """
 
 import math
+import re
 from .project_session_routing import classify_session
 
 
@@ -77,6 +78,66 @@ def _print_number(value):
     return format(float(value), '.15g')
 
 
+def _restore_effective_inputs(dialog, result, reference=None):
+    """Restore historical inputs without invoking native formulas or slots."""
+    inputs = result.get('inputs') if isinstance(result, dict) else None
+    if inputs is None:
+        return
+    from .rational_basin import EFFECTIVE_INPUT_FIELDS
+    edited = set(result.get('input_edits', ()))
+    labels = {'txtArea': 'label_2', 'txtConcentrationTime': 'label_7',
+              'txtI1Id': 'label_14', 'txtP0': 'label_19'}
+    highlighted = set(edited)
+    if 'input_edits' not in result and reference:
+        # Optional edit metadata may be absent. Highlight a changed snapshot
+        # without inventing native hasBeenEdited flags that affect formulas.
+        highlighted.update(name for name in labels
+                           if inputs.get(name) is not None and reference.get(name) is not None
+                           and not math.isclose(inputs[name], reference[name],
+                                                rel_tol=1e-12, abs_tol=1e-12))
+    for name in EFFECTIVE_INPUT_FIELDS:
+        field = getattr(dialog, name, None)
+        value = inputs[name]
+        # repr preserves the accepted float exactly. Display precision belongs
+        # to NativeDecimalPresentation and must never round the native value.
+        _set_text_quiet(field, None if value is None else repr(float(value)), clear_missing=True)
+        if field is None:
+            continue
+        field.hasBeenEdited = name in edited
+        if name not in highlighted:
+            continue
+        targets = [(field, 'QLineEdit'), (getattr(dialog, labels.get(name, ''), None), 'QLabel')]
+        for widget, kind in targets:
+            setter = getattr(widget, 'setStyleSheet', None)
+            if not callable(setter):
+                continue
+            getter = getattr(widget, 'styleSheet', None)
+            original = getter() if callable(getter) else ''
+            original = re.sub(r'(font-weight\s*:)\s*[^;}]+', r'\1 normal',
+                              original, flags=re.IGNORECASE)
+            if '{' in original:
+                style = original + f'\n{kind} {{ color: red; font-weight: normal; }}'
+            else:
+                style = ((original.rstrip().rstrip(';') + '; ' if original.strip() else '')
+                         + 'color: red; font-weight: normal;')
+            setter(style)
+            if callable(getattr(widget, 'font', None)) and callable(getattr(widget, 'setFont', None)):
+                font = widget.font()
+                font.setBold(False)
+                widget.setFont(font)
+        if name in ('txtArea', 'txtConcentrationTime') and callable(getattr(field, 'setProperty', None)):
+            field.setProperty('HidroCAUMAX/morphology_display_decimals', 2)
+        elif name == 'txtI1Id' and callable(getattr(field, 'setProperty', None)):
+            field.setProperty('HidroCAUMAX/torrentiality_display_decimals', 2)
+    # Keep one shared presentation rule for live and historical forms. The
+    # original corrected P0 is optional; never reconstruct it from edited
+    # coefficients or trigger a calculation while opening a saved project.
+    from .rational_value_styles import apply_rational_value_styles
+    apply_rational_value_styles(
+        dialog, corrected_p0_reference=result.get('corrected_p0_reference'),
+        rainfall_reference=(reference or {}).get('txtRainfall'))
+
+
 def _restore_native_snapshot(dialog, saved, kind):
     """Display persisted values but never fabricate the original calculation.
 
@@ -111,6 +172,15 @@ def _restore_native_snapshot(dialog, saved, kind):
                     radio.blockSignals(old)
                 break
     else:
+        result = query.rational_context.get('flow_result') or {}
+        frequency = result.get('frequency') or {}
+        ordinary = getattr(dialog, 'chkOrdinaryMaxFlood', None)
+        if ordinary is not None:
+            old = ordinary.blockSignals(True)
+            try:
+                ordinary.setChecked(frequency.get('accepted_ordinary', False) is True)
+            finally:
+                ordinary.blockSignals(old)
         combo = getattr(dialog, 'comboReturnPeriod', None)
         if combo is not None and query.period is not None:
             old = combo.blockSignals(True)
@@ -128,13 +198,15 @@ def _restore_native_snapshot(dialog, saved, kind):
             'txtLowest': native.get('outlet_elevation_m'),
             'txtP0': native.get('p0_mm'),
             'txtI1Id': native.get('i1id'),
+            'txtRainfall': None,
         }
         rain = native.get('rainfall_mm') or {}
-        if query.period is not None and float(query.period).is_integer():
+        if query.period in (2, 5, 10, 25, 100, 500):
             numeric_fields['txtRainfall'] = rain.get(str(int(query.period)))
         for name, value in numeric_fields.items():
             _set_text_quiet(getattr(dialog, name, None), _print_number(value),
                             clear_missing=True)
+        _restore_effective_inputs(dialog, query.rational_context.get('flow_result'), numeric_fields)
 
     # Keep the native SNCZI Calculate button usable: CAUMAX only disables its
     # report action when X/Y change, and does not automatically re-enable

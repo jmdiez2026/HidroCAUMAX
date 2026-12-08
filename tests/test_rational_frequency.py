@@ -1,5 +1,6 @@
 """Real Qt interactions and native CAUMAX formula equivalence for T/Q curves."""
 import ast
+from dataclasses import replace
 import math
 import os
 from pathlib import Path
@@ -9,16 +10,16 @@ import unittest
 from unittest.mock import Mock
 
 from qgis.PyQt.QtCore import QPoint, QPointF, Qt
-from qgis.PyQt.QtGui import QWheelEvent
+from qgis.PyQt.QtGui import QFont, QPalette, QWheelEvent
 from qgis.PyQt.QtTest import QTest
 from qgis.PyQt.QtWidgets import QCheckBox, QDialog, QLabel, QLineEdit, QMainWindow, QPushButton
 from qgis.core import QgsApplication
 
 from caumax_consulta.rational_frequency import (
-    PERIODS, FrequencyPoint, RationalFrequency, capture_frequency,
+    ORDINARY_FLOOD, PERIODS, FrequencyPoint, RationalFrequency, capture_frequency,
 )
 from caumax_consulta.rational_frequency_dialog import (
-    RationalFrequencyBridge, RationalFrequencyDialog, RationalFrequencyWidget,
+    BasinRationalFrequencyWidget, RationalFrequencyBridge, RationalFrequencyDialog, RationalFrequencyWidget,
     integer_ticks, period_flow_label,
 )
 from caumax_consulta.rational_inputs import RationalInputsBridge
@@ -33,6 +34,15 @@ def model(flows=(1.5, 3.1, 4.7, 7.2, 12.5, 20.4), custom=None):
         points.append(FrequencyPoint(*custom, 'Cálculo CAUMAX'))
     points.sort(key=lambda p: p.period)
     return RationalFrequency(tuple(points), *(custom or (100., 12.5)))
+
+
+def model_with_ordinary(*, active=False, period=3.5, flow=11.85, accepted=(35., 21.23)):
+    base = model((9.22, 13.22, 16.28, 20.25, 25.44, 32.2),
+                 custom=None if active else accepted)
+    return replace(base, accepted_period=period if active else accepted[0],
+                   accepted_flow=flow if active else accepted[1],
+                   ordinary_flood=FrequencyPoint(period, flow, ORDINARY_FLOOD),
+                   accepted_ordinary=active)
 
 
 class ModelTests(unittest.TestCase):
@@ -118,6 +128,110 @@ class DialogTests(unittest.TestCase):
         return next(row for row in range(self.dialog.table.rowCount())
                     if math.isclose(self.dialog.table.item(row, 0).data(Qt.UserRole), period))
 
+    def show_model(self, curve):
+        self.window.close()
+        self.window = RationalFrequencyDialog(curve)
+        self.dialog = self.window.content
+        self.window.setAttribute(Qt.WA_DontShowOnScreen)
+        self.window.show()
+        self.app.processEvents()
+        return self.dialog
+
+    def test_native_T35_is_selected_and_only_its_point_is_yellow_with_MCO_unselected(self):
+        d = self.show_model(model_with_ordinary())
+        self.assertEqual(d.table.item(d.table.currentRow(), 0).text(), '35')
+        self.assertEqual(d.table.item(d.table.currentRow(), 1).text(), '21,23')
+        self.assertEqual(d.period_spin.value(), 35.)
+        self.assertEqual(d.flow_spin.value(), 21.23)
+        self.assertEqual(d.plot.selected_period, 35.)
+        self.assertFalse(d.plot.selected_ordinary)
+        self.assertNotIn('(MCO)', d.forward_result.text())
+        image = d.plot.grab().toImage()
+        for point in d.plot.points:
+            if point.flow is not None:
+                position = d.plot.coordinate(point.period, point.flow).toPoint()
+                expected = '#ffdb4d' if point.period == 35. else '#ffffff'
+                self.assertEqual(image.pixelColor(position).name(), expected, point)
+        for state in (QPalette.Active, QPalette.Inactive):
+            self.assertEqual(d.table.palette().color(state, QPalette.Highlight).name(), '#003366')
+            self.assertEqual(d.table.palette().color(state, QPalette.HighlightedText).name(), '#ffffff')
+        selected = d.table.visualRect(d.table.model().index(d.table.currentRow(), 0))
+        rendered = d.table.viewport().grab().toImage()
+        self.assertEqual(rendered.pixelColor(selected.left() + 3, selected.center().y()).name(), '#003366')
+        ordinary = d.model.ordinary_flood
+        QTest.mouseClick(d.plot, Qt.LeftButton,
+                         pos=d.plot.coordinate(ordinary.period, ordinary.flow).toPoint())
+        self.assertTrue(d.plot.selected_ordinary)
+        self.assertIn('(MCO)', d.table.item(d.table.currentRow(), 0).text())
+        image = d.plot.grab().toImage()
+        self.assertEqual(image.pixelColor(d.plot.coordinate(35., 21.23).toPoint()).name(), '#ffffff')
+        self.assertEqual(image.pixelColor(d.plot.coordinate(3.5, 11.85).toPoint()).name(), '#ffdb4d')
+
+    def test_active_MCO_selects_its_distinct_row_without_replacing_the_standard_T5(self):
+        d = self.show_model(model_with_ordinary(active=True, period=5., flow=9.5))
+        row = d.table.currentRow()
+        self.assertEqual(d.table.item(row, 0).text(), '5 (MCO)')
+        self.assertEqual(d.table.item(row, 1).text(), '9,50')
+        self.assertEqual(d.rows[5.].flow, 13.22)
+        self.assertTrue(d.plot.selected_ordinary)
+        self.assertIn('(MCO)', d.forward_result.text())
+        self.assertIn('(MCO)', d.inverse_result.text())
+        image = d.plot.grab().toImage()
+        self.assertEqual(image.pixelColor(d.plot.coordinate(5., 9.5).toPoint()).name(), '#ffdb4d')
+        self.assertEqual(image.pixelColor(d.plot.coordinate(5., 13.22).toPoint()).name(), '#ffffff')
+        d.select_period(5., False)
+        self.assertFalse(d.plot.selected_ordinary)
+        self.assertEqual(d.table.item(d.table.currentRow(), 0).text(), '5')
+
+    def test_manual_T_equal_to_MCO_never_implies_MCO_mode_even_with_identical_Q(self):
+        d = self.show_model(model_with_ordinary(accepted=(3.5, 11.85)))
+        self.assertEqual(d.table.item(d.table.currentRow(), 0).text(), '3,5')
+        self.assertFalse(d.plot.selected_ordinary)
+        self.assertNotIn('(MCO)', d.forward_result.text())
+        self.assertNotIn('(MCO)', d.inverse_result.text())
+        position = d.plot.coordinate(3.5, 11.85).toPoint()
+        self.assertEqual(d.plot.grab().toImage().pixelColor(position).name(), '#ffdb4d')
+        QTest.mouseClick(d.plot, Qt.LeftButton, pos=position)
+        self.assertFalse(d.plot.selected_ordinary)
+        d.select_period(3.5, True)
+        self.assertTrue(d.plot.selected_ordinary)
+
+    def test_same_calculation_preserves_manual_selection_and_new_calculation_selects_active_Q(self):
+        host = BasinRationalFrequencyWidget()
+        host.setAttribute(Qt.WA_DontShowOnScreen)
+        self.addCleanup(host.deleteLater)
+        self.addCleanup(host.close)
+        result = dict(flow=21.23, period=35., inputs={'txtArea': 18.5}, frequency=dict(
+            flows=[9.22, 13.22, 16.28, 20.25, 25.44, 32.2], maximum_period=500,
+            ordinary_flood={'period': 3.5, 'flow': 11.85}, accepted_ordinary=False))
+        query = types.SimpleNamespace(flow=21.23, period=35.,
+                                      rational_context={'fingerprint': 'a' * 64, 'flow_result': result})
+        host.set_query(query)
+        host.show(); self.app.processEvents()
+        frequency = host.frequency
+        frequency.select_period(10.)
+        host.set_query(query)
+        self.assertIs(host.frequency, frequency)
+        self.assertEqual(frequency.plot.selected_period, 10.)
+        # A newly accepted calculation can retain T/Q but change an input.
+        changed = dict(result, inputs={'txtArea': 19.})
+        host.set_query(types.SimpleNamespace(flow=21.23, period=35.,
+            rational_context={'fingerprint': 'a' * 64, 'flow_result': changed}))
+        self.assertIsNot(host.frequency, frequency)
+        self.assertEqual(host.frequency.plot.selected_period, 35.)
+        self.assertFalse(host.frequency.plot.selected_ordinary)
+        changed = dict(result, flow=32.2, period=500.)
+        host.set_query(types.SimpleNamespace(flow=32.2, period=500.,
+            rational_context={'fingerprint': 'a' * 64, 'flow_result': changed}))
+        self.app.processEvents()
+        frequency = host.frequency
+        self.assertEqual(frequency.table.item(frequency.table.currentRow(), 0).text(), '500')
+        self.assertEqual(frequency.plot.selected_period, 500.)
+        rect = frequency.table.visualRect(frequency.table.model().index(frequency.table.currentRow(), 0))
+        self.assertTrue(frequency.table.viewport().rect().intersects(rect))
+        position = frequency.plot.coordinate(500., 32.2).toPoint()
+        self.assertEqual(frequency.plot.grab().toImage().pixelColor(position).name(), '#ffdb4d')
+
     def test_required_rows_comma_decimals_and_aligned_table_plot(self):
         d = self.dialog
         self.assertEqual(d.table.rowCount(), 7)
@@ -159,7 +273,17 @@ class DialogTests(unittest.TestCase):
         self.assertEqual(self.dialog.model.accepted_period, 60.)
 
     def test_embedded_period_query_fits_one_line_at_normal_and_narrow_widths(self):
-        widget = RationalFrequencyWidget(model(custom=(60., 10.25)), embedded=True)
+        # A normal desktop font at 100%: 9 pt / 96 DPI is 12 physical pixels.
+        # Do not let the execution host's 12 pt application font redefine this
+        # fixed-width, one-line check; larger text has its own responsive test.
+        original_font = self.app.font()
+        font = QFont('DejaVu Sans'); font.setPixelSize(12)
+        self.app.setFont(font)
+        try:
+            widget = RationalFrequencyWidget(model(custom=(60., 10.25)), embedded=True)
+            widget.setFont(font)
+        finally:
+            self.app.setFont(original_font)
         widget.setAttribute(Qt.WA_DontShowOnScreen)
         self.addCleanup(widget.deleteLater)
         self.addCleanup(widget.close)
@@ -186,6 +310,35 @@ class DialogTests(unittest.TestCase):
                 self.assertLessEqual(checkbox.mapTo(widget, checkbox.rect().topRight()).x(),
                                      widget.rect().right())
                 self.assertIn('Caudal punta (m³/s): 10,25', result.toolTip() or result.text())
+
+    def test_large_font_embedded_controls_wrap_without_forcing_a_wider_window(self):
+        original_font = self.app.font()
+        font = QFont('DejaVu Sans', 12)
+        self.app.setFont(font)
+        try:
+            widget = RationalFrequencyWidget(model(custom=(35., 21.23)), embedded=True)
+            widget.setFont(font)
+        finally:
+            self.app.setFont(original_font)
+        widget.setAttribute(Qt.WA_DontShowOnScreen)
+        self.addCleanup(widget.deleteLater)
+        self.addCleanup(widget.close)
+        widget.show()
+        for width in (630, 365, 630):
+            with self.subTest(width=width):
+                widget.resize(width, widget.sizeHint().height())
+                for _ in range(3):
+                    self.app.processEvents()
+                self.assertEqual(widget.width(), width)
+                for control in (widget.labels_check, widget.grid_check, widget.log_check,
+                                widget._forward_caption, widget.period_spin,
+                                widget.forward_result, widget.extrapolation_check):
+                    point = control.mapTo(widget, QPoint())
+                    self.assertGreaterEqual(point.x(), 0)
+                    self.assertLessEqual(point.x() + control.width(), width)
+                for check in (widget.labels_check, widget.grid_check, widget.log_check,
+                              widget.extrapolation_check):
+                    self.assertGreaterEqual(check.width(), check.minimumSizeHint().width())
 
     def test_actual_mouse_clicks_link_table_and_plot_selection(self):
         d = self.dialog

@@ -5,6 +5,7 @@ Only calculators created by a watched dialog from an explicitly tagged ESRI
 D8 product receive an iterative equivalent of its recursive upstream walk.
 """
 from dataclasses import dataclass, field
+from contextlib import nullcontext
 import functools
 import math
 import os
@@ -656,6 +657,18 @@ class RationalInputsBridge(QObject):
         def observed(owner, *args, **kwargs):
             if not self._running or self._bindings.get(id(owner)) is not binding:
                 return original(*args, **kwargs)
+            precipitation_context = nullcontext()
+            if stage == 'flow':
+                factory = getattr(owner, '_hidrocaumax_precipitation_context', None)
+                if callable(factory):
+                    try:
+                        # The linked basin validates the complete CEDEX series
+                        # before observing a flow. This preflight changes no
+                        # native rain values; its ValueError is already shown
+                        # by the owner and invalidates the previous result.
+                        precipitation_context = factory()
+                    except ValueError:
+                        return None
             event = dict(completed=False, ready_writes=[], flow_writes=[], period_writes=[])
             restorations = []
             direct_flows, interpolated_flows, requested_periods = [], [], []
@@ -795,7 +808,10 @@ class RationalInputsBridge(QObject):
                 capture_method('returnPeriod', requested_periods)
             try:
                 try:
-                    result = original(*args, **kwargs)
+                    # The temporary rainfall inputs leave scope before the
+                    # observer validates/captures Q and its immutable source.
+                    with precipitation_context:
+                        result = original(*args, **kwargs)
                     if (stage == 'parameters'
                             and not owner.btnCalculate.isEnabled()):
                         # An early native return (outside BASINS, restricted

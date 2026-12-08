@@ -1,5 +1,6 @@
 """Exact native DFS equivalence and reversible, owned-product-only hooks."""
 import ast
+from contextlib import contextmanager
 from collections import defaultdict
 import math
 import os
@@ -577,6 +578,70 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(events[-1]['flow_writes'],[])
         self.assertNotIn('setText',vars(self.dialog.txtResultFlow))
         self.assertNotIn('setText',vars(self.dialog.txtResultReturnPeriod))
+
+    def test_precipitation_context_restores_native_series_before_finished_on_every_exit(self):
+        self.bridge.start()
+        self.dialog.calculateParameters()
+        calculator = self.dialog.basinCalc
+        original = {100: 80.76}
+        calculator.rain = original
+        order = []
+
+        @contextmanager
+        def current_rainfall():
+            order.append('enter')
+            calculator.rain = {100: 91.25}
+            try:
+                yield
+            finally:
+                calculator.rain = original
+                order.append('restore')
+
+        self.dialog._hidrocaumax_precipitation_context = lambda: current_rainfall()
+        self.dialog.getFlow = types.MethodType(lambda owner, *args: owner.basinCalc.rain[100], self.dialog)
+
+        def started(owner, stage):
+            if stage == 'flow':
+                self.assertIs(calculator.rain, original)
+                order.append('started')
+
+        def finished(owner, stage, event):
+            if stage == 'flow':
+                self.assertIs(calculator.rain, original)
+                order.append('finished')
+
+        self.bridge.calculation_started.connect(started)
+        self.bridge.calculation_finished.connect(finished)
+        for behavior in ('direct', 'abort', 'raise'):
+            with self.subTest(behavior=behavior):
+                order.clear()
+                self.dialog.flow_behavior = behavior
+                if behavior == 'raise':
+                    with self.assertRaisesRegex(ValueError, 'native failure'):
+                        self.dialog.calculate()
+                else:
+                    self.dialog.calculate()
+                self.assertEqual(order, ['started', 'enter', 'restore', 'finished'])
+                self.assertIs(calculator.rain, original)
+                self.assertEqual(original, {100: 80.76})
+                if behavior == 'direct':
+                    self.assertEqual(self.dialog.txtResultFlow.text(), '91.25')
+
+    def test_missing_precipitation_preflight_does_not_invoke_native_calculation(self):
+        self.bridge.start()
+        events = []
+        self.bridge.calculation_started.connect(lambda *args: events.append('started'))
+        self.bridge.calculation_finished.connect(lambda *args: events.append('finished'))
+
+        def unavailable():
+            self.dialog.txtResultFlow.clear()
+            raise ValueError('Faltan medias de lluvia de la cuenca activa.')
+
+        self.dialog._hidrocaumax_precipitation_context = unavailable
+        self.assertIsNone(self.dialog.calculate())
+        self.assertEqual(events, [])
+        self.assertEqual(self.dialog.txtResultFlow.text(), '')
+        self.assertNotIn('setText', vars(self.dialog.txtResultFlow))
 
     def test_foreign_flow_method_is_not_adopted_or_replaced(self):
         foreign=lambda:'foreign flow'

@@ -8,6 +8,7 @@ from unittest.mock import Mock, call, patch
 import numpy as np
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QCoreApplication, QEvent, QObject, QPoint, Qt, QSize
+from qgis.PyQt.QtGui import QFont, QTextDocument
 from qgis.PyQt.QtTest import QTest
 from qgis.PyQt.QtWidgets import QFileDialog, QDialog, QMainWindow, QMessageBox, QPushButton
 from qgis.core import QgsGeometry, QgsPointXY, QgsProject, QgsRectangle, QgsWkbTypes
@@ -99,7 +100,7 @@ class RationalBasinDialogTests(unittest.TestCase):
         self.assertTrue(success, task.error + '\n' + task.trace)
         task.finished(success)
 
-    def test_only_the_first_three_morphology_rows_offer_their_value_to_rational(self):
+    def test_only_central_course_time_offers_its_value_to_rational(self):
         dialog = self.dialog
         measured = dict(area_km2=14.25, tc_h=3.30, tc_10_85_h=2.79)
         dialog.analysis = replace(dialog.analysis, values=dict(dialog.analysis.values, **measured))
@@ -114,16 +115,16 @@ class RationalBasinDialogTests(unittest.TestCase):
             'Área de la cuenca [km²]', 'Tiempo de concentración (L) [h]',
             'Tiempo de concentración (L10-85) [h]'])
         with patch.object(QMessageBox, 'question', side_effect=[
-                QMessageBox.No, QMessageBox.Yes, QMessageBox.Yes, QMessageBox.Yes]) as confirm:
-            for row in (0, 0, 1, 2, 3):
+                QMessageBox.No, QMessageBox.Yes]) as confirm:
+            for row in (0, 0, 1, 2, 2, 3):
                 item = table.item(row, 1)
                 table.scrollToItem(item)
                 QTest.mouseClick(table.viewport(), Qt.LeftButton, pos=table.visualItemRect(item).center())
                 self.assertTrue(item.isSelected())
-        self.assertEqual(confirm.call_count, 4)
-        self.assertIn('Área (A)', confirm.call_args_list[0].args[2])
-        self.assertIn('L10-85', confirm.call_args_list[3].args[2])
-        self.assertEqual(handler.call_args_list, [call(key, value) for key, value in measured.items()])
+        self.assertEqual(confirm.call_count, 2)
+        self.assertIn('L10-85', confirm.call_args_list[0].args[2])
+        self.assertIn('L10-85', confirm.call_args_list[1].args[2])
+        self.assertEqual(handler.call_args_list, [call('tc_10_85_h', measured['tc_10_85_h'])])
 
     def test_native_flow_updates_the_current_and_cached_dem_without_reopening(self):
         dialog = self.dialog
@@ -137,7 +138,9 @@ class RationalBasinDialogTests(unittest.TestCase):
         dialog._update_smoothing()
         dialog.show()
         dialog.analysis_tabs.setCurrentIndex(2)
-        initial_summary = dialog.smoothing_status.text().splitlines()[0]
+        summary_document = QTextDocument()
+        summary_document.setHtml(dialog.smoothing_status.text())
+        initial_summary = summary_document.toPlainText().splitlines()[0]
         self.assertNotIn('Qp=', initial_summary)
         new_query = rational_basin.rational_query_with_flow(native_query, {'flow': 103.90, 'period': 25})
         number_of_tasks = len(self.manager.tasks)
@@ -152,9 +155,29 @@ class RationalBasinDialogTests(unittest.TestCase):
         self.assertEqual(controller.base_query.flow, 103.90)
         self.assertTrue(all(variant['query'].flow == 103.90 for variant in controller.variants.values()))
         self.assertEqual(dialog.rational_frequency_widget.frequency.model.accepted_flow, 103.90)
-        self.assertEqual(dialog.smoothing_status.text().splitlines()[0],
+        summary_document.setHtml(dialog.smoothing_status.text())
+        self.assertEqual(summary_document.toPlainText().splitlines()[0],
                          initial_summary + ' Para T=25 -> Qp=103,90 m3/s.')
         self.assertEqual(len(self.manager.tasks), number_of_tasks)
+
+    def test_ic52_opens_discharge_tab_and_highlights_only_accepted_flow_summary(self):
+        dialog = self.dialog
+        self.assertEqual(dialog.analysis_tabs.currentIndex(), 0)
+        self.assertEqual(dialog.analysis_tabs.tabText(0), 'Caudales Máximos (Qp-T)')
+        query = rational_basin.rational_query_with_flow(dialog.query, {'flow': 21.23, 'period': 35})
+        dialog.update_rational_query(query)
+        self.assertEqual(dialog.smoothing_status.textFormat(), Qt.RichText)
+        document = QTextDocument()
+        document.setHtml(dialog.smoothing_status.text())
+        text = document.toPlainText()
+        self.assertIn('Para T=35 -> Qp=21,23 m3/s', text)
+        highlighted = document.find('Para T=35 -> Qp=21,23 m3/s').charFormat()
+        self.assertEqual(highlighted.fontWeight(), QFont.Bold)
+        self.assertEqual(highlighted.background().color().name(), '#ddfbff')
+        ordinary = document.find('A=').charFormat()
+        self.assertNotEqual(ordinary.fontWeight(), QFont.Bold)
+        self.assertEqual(ordinary.background().style(), Qt.NoBrush)
+        self.assertEqual(dialog.analysis_tabs.currentIndex(), 0)
 
     def test_rational_basin_uses_fixed_shapefile_names(self):
         dialog = self.dialog
@@ -222,7 +245,11 @@ class RationalBasinDialogTests(unittest.TestCase):
         # unrelated native Qt controls is bypassed for this raster fixture.
         bridge = RationalLayersBridge.__new__(RationalLayersBridge)
         QObject.__init__(bridge, native)
+        # This fixture exercises overlay ownership without native input
+        # controls; queued P0/morphology calculations are intentionally idle.
+        bridge._running = False
         binding = _Binding(native, None, None, None, None, None)
+        binding.connections = []
         bridge._bindings = {id(native): binding}
         plugin = NativeCaumaxPlugin.__new__(NativeCaumaxPlugin)
         QObject.__init__(plugin, native)

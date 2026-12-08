@@ -1,0 +1,442 @@
+"""Export the displayed storm snapshot, with editable Excel charts and figures.
+
+No hydrological formula is evaluated here. The workbook references the exact
+numeric rows returned by ``storm_blocks``; figure export uses the same painters
+as the two on-screen plots.
+"""
+from __future__ import annotations
+
+from html import escape
+import math
+import os
+from pathlib import Path
+import re
+from tempfile import TemporaryDirectory
+from zipfile import ZIP_DEFLATED, ZipFile
+
+from qgis.PyQt import sip
+from qgis.PyQt.QtCore import QObject, QRectF, QSettings, QSize, QStandardPaths, Qt
+from qgis.PyQt.QtGui import QColor, QFont, QImage, QPainter, QPageLayout, QPageSize, QPdfWriter
+from qgis.PyQt.QtSvg import QSvgGenerator
+from qgis.PyQt.QtWidgets import QFileDialog, QMessageBox
+
+from . import chart_workbook as workbook
+
+
+_REL = workbook._REL
+_SHEET = workbook._SHEET
+_DRAW = workbook._DRAW
+_CHART = workbook._CHART
+_HEADER_ROW = 35
+_FIRST_ROW = _HEADER_ROW + 1
+_DIRECTORY_KEY = 'HidroCAUMAX/storm_blocks/export_directory'
+_FILTERS = (
+    ('Libro de Excel con datos y gráficos (*.xlsx)', '.xlsx'),
+    ('Imagen PNG (*.png)', '.png'),
+    ('Gráficos vectoriales SVG (*.svg)', '.svg'),
+    ('Documento PDF (*.pdf)', '.pdf'),
+)
+_PATTERNS = {
+    'alternating': 'Bloques alternos · máximo central',
+    'early': 'Bloques alternos · máximo al 25 %',
+    'late': 'Bloques alternos · máximo al 75 %',
+    'front-loaded': 'Máximo al inicio',
+    'back-loaded': 'Máximo al final',
+    'uniform': 'Uniforme',
+}
+
+
+def _number(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ValueError('El aguacero contiene un valor numérico no válido.')
+    return str(value)
+
+
+def _text(value):
+    return escape(str(value), quote=False)
+
+
+def _metadata(result, *, compact=False):
+    from .storm_blocks import FORMULA_DESCRIPTION, REFERENCE_IMPLEMENTATION_URL, SOURCE_URL
+    inputs, config = result.inputs, result.config
+    number = lambda value: (f'{float(_number(value)):.2f}' if compact else _number(value)).replace('.', ',')
+    period = 'sin asignar' if inputs.return_period is None else number(inputs.return_period) + ' años'
+    return (
+        'HidroCAUMAX · IC-5.2 · Aguacero Bloques',
+        f'T = {period} · A = {number(inputs.area_km2)} km² · Tc = {number(inputs.concentration_time_h)} h',
+        f'Pd = {number(inputs.precipitation_mm)} mm · I1/Id = {number(inputs.torrentiality)} · '
+        f'Pd corregida = {number(result.adjusted_daily_precipitation_mm)} mm',
+        f'D = {number(result.duration_minutes)} min · Δt = {number(config.block_minutes)} min · '
+        f'{config.block_count} bloques · {_PATTERNS[config.pattern]}',
+        'Datos del estado exportado; gráficos editables vinculados a las tablas.',
+        str(FORMULA_DESCRIPTION),
+        f'Norma de referencia: {SOURCE_URL}',
+        f'Implementación de referencia: {REFERENCE_IMPLEMENTATION_URL}',
+    )
+
+
+def _style(config, name, default):
+    value = config.get(name, {})
+    value = value if isinstance(value, dict) else {}
+    color = str(value.get('color', default)).lstrip('#')
+    if not re.fullmatch('[0-9A-Fa-f]{6}', color):
+        color = default
+    try:
+        width = float(value.get('width', 2))
+    except (TypeError, ValueError):
+        width = 2
+    width = width if math.isfinite(width) and 0.1 <= width <= 12 else 2
+    dash = {'solid': 'solid', 'dashed': 'dash', 'dotted': 'dot'}.get(value.get('line_style'), 'solid')
+    return color.upper(), width, dash
+
+
+def _cell(column, row, value, style=0):
+    address = f'{workbook._column(column)}{row}'
+    if isinstance(value, str):
+        return f'<c r="{address}" s="{style}" t="inlineStr"><is><t>{_text(value)}</t></is></c>'
+    if value is None:
+        return ''
+    return f'<c r="{address}" s="{style}"><v>{_number(value)}</v></c>'
+
+
+def _worksheet(title, headers, rows, metadata):
+    data = []
+    for row, value in enumerate((title, *metadata[1:5]), 1):
+        data.append(f'<row r="{row}" ht="22" customHeight="1">{_cell(0, row, value, 1 if row == 1 else 0)}</row>')
+    data.append(f'<row r="{_HEADER_ROW}" ht="34" customHeight="1">' + ''.join(
+        _cell(col, _HEADER_ROW, value, 2) for col, value in enumerate(headers)) + '</row>')
+    for row, values in enumerate(rows, _FIRST_ROW):
+        data.append(f'<row r="{row}">' + ''.join(_cell(col, row, value, 3) for col, value in enumerate(values)) + '</row>')
+    last = _FIRST_ROW + len(rows)
+    for row, value in enumerate(metadata[5:], last + 1):
+        data.append(f'<row r="{row}">{_cell(0, row, value)}</row>')
+    end = workbook._column(len(headers) - 1)
+    return (f'<worksheet xmlns="{_SHEET}" xmlns:r="{_REL}">'
+            '<sheetViews><sheetView workbookViewId="0" showGridLines="0">'
+            f'<pane ySplit="{_HEADER_ROW}" topLeftCell="A{_FIRST_ROW}" activePane="bottomLeft" state="frozen"/>'
+            '</sheetView></sheetViews><sheetFormatPr defaultRowHeight="17"/>'
+            '<cols><col min="1" max="12" width="18" customWidth="1"/></cols>'
+            f'<sheetData>{"".join(data)}</sheetData>'
+            f'<autoFilter ref="A{_HEADER_ROW}:{end}{last - 1}"/>'
+            '<pageMargins left="0.25" right="0.25" top="0.35" bottom="0.35" header="0" footer="0"/>'
+            '<pageSetup paperSize="8" orientation="landscape" fitToWidth="1" fitToHeight="0"/>'
+            '<drawing r:id="rId1"/></worksheet>')
+
+
+def _reference(sheet, column, values):
+    column = workbook._column(column)
+    formula = f"'{sheet}'!${column}${_FIRST_ROW}:${column}${_FIRST_ROW + len(values) - 1}"
+    points = ''.join(f'<c:pt idx="{index}"><c:v>{_number(value)}</c:v></c:pt>'
+                     for index, value in enumerate(values) if value is not None)
+    return (f'<c:numRef><c:f>{_text(formula)}</c:f><c:numCache><c:formatCode>0.00</c:formatCode>'
+            f'<c:ptCount val="{len(values)}"/>{points}</c:numCache></c:numRef>')
+
+
+def _line(style):
+    color, width, dash = style
+    return (f'<a:ln w="{round(12700 * width)}"><a:solidFill><a:srgbClr val="{color}"/>'
+            f'</a:solidFill><a:prstDash val="{dash}"/></a:ln>')
+
+
+def _xy_series(index, name, sheet, rows, x_column, y_column, style, *, marker=False):
+    symbol = (f'<c:marker><c:symbol val="circle"/><c:size val="7"/><c:spPr>'
+              f'<a:solidFill><a:srgbClr val="{style[0]}"/></a:solidFill></c:spPr></c:marker>' if marker else
+              '<c:marker><c:symbol val="none"/></c:marker>')
+    line = '<a:ln><a:noFill/></a:ln>' if marker else _line(style)
+    return (f'<c:ser><c:idx val="{index}"/><c:order val="{index}"/>'
+            f'<c:tx><c:v>{_text(name)}</c:v></c:tx><c:spPr>{line}</c:spPr>{symbol}'
+            f'<c:xVal>{_reference(sheet, x_column, [row[x_column] for row in rows])}</c:xVal>'
+            f'<c:yVal>{_reference(sheet, y_column, [row[y_column] for row in rows])}</c:yVal>'
+            '<c:smooth val="0"/></c:ser>')
+
+
+def _chart(title, plot, *, legend=False):
+    legend_xml = '<c:legend><c:legendPos val="t"/></c:legend>' if legend else ''
+    return (f'<c:chartSpace xmlns:c="{_CHART}" xmlns:a="{_DRAW}"><c:chart>'
+            f'{workbook._rich_title(title)}<c:plotArea><c:layout/>{plot}</c:plotArea>'
+            f'{legend_xml}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart></c:chartSpace>')
+
+
+def _axis(*args, grid=True):
+    xml = workbook._axis(*args)
+    return xml if grid else xml.replace('<c:majorGridlines/>', '')
+
+
+def _idf_chart(result, rows, config):
+    style = _style(config, 'idf_style', '207CAA')
+    series = _xy_series(0, 'Intensidad IDF', 'Curva IDF', rows, 0, 2, style)
+    series += _xy_series(1, 'Intensidad en Tc', 'Curva IDF', rows[:1], 5, 6, ('6D7F44', 0, 'solid'), marker=True)
+    series += _xy_series(2, 'Intensidad en D', 'Curva IDF', rows[:1], 8, 9, ('B8852E', 0, 'solid'), marker=True)
+    limits = config.get('idf_range', (5, 1440))
+    if (not isinstance(limits, (tuple, list)) or len(limits) != 2
+            or not all(isinstance(value, (int, float)) and math.isfinite(value) for value in limits)
+            or not 0 < limits[0] < limits[1] <= 1440):
+        limits = (5, 1440)
+    plot = ('<c:scatterChart><c:scatterStyle val="lineMarker"/><c:varyColors val="0"/>' + series +
+            '<c:axId val="1"/><c:axId val="2"/></c:scatterChart>' +
+            _axis(1, 2, 'b', 'Duración (min) · escala logarítmica', True, limits, grid=config.get('grid', True)) +
+            _axis(2, 1, 'l', 'Intensidad (mm/h)', False, None, grid=config.get('grid', True)))
+    return _chart('Función IDF', plot, legend=True)
+
+
+def _storm_series(index, title, rows, column, *, line=None, color=None, labels=False):
+    graphical = (_line(line) if line else
+                 f'<a:solidFill><a:srgbClr val="{color}"/></a:solidFill><a:ln><a:noFill/></a:ln>')
+    symbols = '<c:marker><c:symbol val="none"/></c:marker>' if line else '<c:invertIfNegative val="0"/>'
+    label_xml = '<c:dLbls><c:showVal val="1"/></c:dLbls>' if labels else ''
+    return (f'<c:ser><c:idx val="{index}"/><c:order val="{index}"/>'
+            f'<c:tx><c:v>{_text(title)}</c:v></c:tx><c:spPr>{graphical}</c:spPr>{symbols}{label_xml}'
+            f'<c:cat>{_reference("Aguacero", 2, [row[2] for row in rows])}</c:cat>'
+            f'<c:val>{_reference("Aguacero", column, [row[column] for row in rows])}</c:val>'
+            + ('<c:smooth val="0"/>' if line else '') + '</c:ser>')
+
+
+def _storm_chart(result, rows, config):
+    precipitation = config.get('ordinate') == 'precipitation'
+    column = 3 if precipitation else 4
+    title = 'Precipitación por bloque (mm)' if precipitation else 'Intensidad incremental (mm/h)'
+    color, _, _ = _style(config, 'block_style', '4B9DC1')
+    bars = _storm_series(0, title, rows, column, color=color, labels=config.get('labels', False))
+    plot = ('<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/>'
+            f'{bars}<c:gapWidth val="0"/><c:overlap val="0"/>'
+            '<c:axId val="10"/><c:axId val="20"/></c:barChart>')
+    accumulated = bool(config.get('show_accumulated', True))
+    if accumulated:
+        series = _storm_series(1, 'Acumulada · ' + _PATTERNS[result.config.pattern], rows, 5,
+                               line=('CF8824', 2, 'solid'))
+        plot += ('<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>' + series +
+                 '<c:axId val="10"/><c:axId val="30"/></c:lineChart>')
+    plot += ('<c:catAx><c:axId val="10"/><c:scaling><c:orientation val="minMax"/></c:scaling>'
+             '<c:axPos val="b"/>' + workbook._rich_title('Tiempo al final del intervalo (min)') +
+             '<c:numFmt formatCode="0.##" sourceLinked="0"/><c:crossAx val="20"/>'
+             '<c:crosses val="autoZero"/><c:lblOffset val="100"/></c:catAx>')
+    plot += _axis(20, 10, 'l', title, False, None, grid=config.get('grid', True)).replace(
+        '</c:valAx>', '<c:crossBetween val="between"/></c:valAx>')
+    if accumulated:
+        plot += _axis(30, 10, 'r', 'Precipitación acumulada (mm)', False, None, grid=False).replace(
+            '<c:crosses val="min"/>', '<c:crosses val="max"/>').replace(
+            '</c:valAx>', '<c:crossBetween val="between"/></c:valAx>')
+    return _chart('Pluviograma de cálculo', plot, legend=accumulated)
+
+
+def _styles():
+    return (f'<styleSheet xmlns="{_SHEET}">'
+            '<fonts count="3"><font><sz val="10"/><name val="Arial"/></font>'
+            '<font><b/><sz val="16"/><color rgb="FF003366"/><name val="Arial"/></font>'
+            '<font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Arial"/></font></fonts>'
+            '<fills count="3"><fill><patternFill patternType="none"/></fill>'
+            '<fill><patternFill patternType="gray125"/></fill>'
+            '<fill><patternFill patternType="solid"><fgColor rgb="FF003366"/><bgColor indexed="64"/></patternFill></fill></fills>'
+            '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
+            '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+            '<cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+            '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
+            '<xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1">'
+            '<alignment horizontal="center" vertical="center" wrapText="1"/></xf>'
+            '<xf numFmtId="2" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>'
+            '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>')
+
+
+def _write_xlsx(destination, result, config):
+    if not result.idf or not result.blocks or len(result.idf) > 1500 or len(result.blocks) > 1440:
+        raise ValueError('No hay tablas válidas del aguacero para exportar.')
+    metadata = _metadata(result)
+    idf = [(point.duration_minutes, point.factor, point.intensity_mm_h, point.depth_mm, None,
+            result.tc_point.duration_minutes if index == 0 else None,
+            result.tc_point.intensity_mm_h if index == 0 else None, None,
+            result.duration_minutes if index == 0 else None,
+            result.average_intensity_mm_h if index == 0 else None)
+           for index, point in enumerate(result.idf)]
+    storm = [(block.index, block.start_minutes, block.end_minutes, block.depth_mm,
+              block.intensity_mm_h, block.cumulative_mm, block.increment_index, block.increment_duration_minutes)
+             for block in result.blocks]
+    sheets = (
+        ('Curva IDF', ('Duración (min)', 'Factor Fa', 'Intensidad (mm/h)', 'Precipitación (mm)', '',
+                       'Tc (min)', 'Intensidad en Tc (mm/h)', '', 'D (min)', 'Intensidad en D (mm/h)'),
+         idf, _idf_chart(result, idf, config)),
+        ('Aguacero', ('Bloque', 'Inicio (min)', 'Fin (min)', 'Precipitación (mm)', 'Intensidad (mm/h)',
+                      'Acumulada (mm)', 'Incremento de origen', 'Duración del incremento (min)'),
+         storm, _storm_chart(result, storm, config)),
+    )
+    types = {'/xl/workbook.xml': 'spreadsheetml.sheet.main', '/xl/styles.xml': 'spreadsheetml.styles'}
+    for index in (1, 2):
+        types.update({f'/xl/worksheets/sheet{index}.xml': 'spreadsheetml.worksheet',
+                      f'/xl/drawings/drawing{index}.xml': 'drawing',
+                      f'/xl/charts/chart{index}.xml': 'drawingml.chart'})
+    with ZipFile(destination, 'w', compression=ZIP_DEFLATED) as book:
+        book.writestr('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+                      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+                      '<Default Extension="xml" ContentType="application/xml"/>' + ''.join(
+                          f'<Override PartName="{part}" ContentType="application/vnd.openxmlformats-officedocument.{kind}+xml"/>'
+                          for part, kind in types.items()) + '</Types>')
+        book.writestr('_rels/.rels', workbook._relationships((('officeDocument', 'xl/workbook.xml'),)))
+        book.writestr('xl/workbook.xml', f'<workbook xmlns="{_SHEET}" xmlns:r="{_REL}">'
+                      '<bookViews><workbookView/></bookViews><sheets>' + ''.join(
+                          f'<sheet name="{name}" sheetId="{index}" r:id="rId{index}"/>'
+                          for index, (name, *_rest) in enumerate(sheets, 1)) + '</sheets></workbook>')
+        book.writestr('xl/_rels/workbook.xml.rels', workbook._relationships(
+            (('worksheet', 'worksheets/sheet1.xml'), ('worksheet', 'worksheets/sheet2.xml'), ('styles', 'styles.xml'))))
+        book.writestr('xl/styles.xml', _styles())
+        drawing = workbook._drawing(0, (None,)).replace('<xdr:row>0</xdr:row>', '<xdr:row>5</xdr:row>').replace(
+            '<xdr:row>18</xdr:row>', '<xdr:row>33</xdr:row>').replace('<xdr:col>9</xdr:col>', '<xdr:col>11</xdr:col>')
+        for index, (name, headers, rows, chart) in enumerate(sheets, 1):
+            book.writestr(f'xl/worksheets/sheet{index}.xml', _worksheet('HidroCAUMAX · ' + name, headers, rows, metadata))
+            book.writestr(f'xl/worksheets/_rels/sheet{index}.xml.rels', workbook._relationships(
+                (('drawing', f'../drawings/drawing{index}.xml'),)))
+            book.writestr(f'xl/drawings/drawing{index}.xml', drawing)
+            book.writestr(f'xl/drawings/_rels/drawing{index}.xml.rels', workbook._relationships(
+                (('chart', f'../charts/chart{index}.xml'),)))
+            book.writestr(f'xl/charts/chart{index}.xml', chart)
+
+
+def export_storm_workbook(destination, result, config=None):
+    """Atomically export both numeric tables and their linked Excel charts."""
+    destination = Path(destination).absolute()
+    if destination.suffix.lower() != '.xlsx':
+        raise ValueError('El libro del aguacero debe guardarse con extensión .xlsx.')
+    with TemporaryDirectory(prefix='.hidrocaumax-storm-', dir=destination.parent) as folder:
+        temporary = Path(folder) / 'aguacero.xlsx'
+        _write_xlsx(temporary, result, config or {})
+        os.replace(temporary, destination)
+    return destination
+
+
+def _paint_figure(painter, result, plots, width=1600, height=800):
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.fillRect(QRectF(0, 0, width, height), Qt.white)
+    metadata = _metadata(result, compact=True)
+    painter.setPen(QColor('#003366'))
+    painter.setFont(QFont('Arial', 15, QFont.Bold))
+    painter.drawText(QRectF(24, 12, width - 48, 34), Qt.AlignLeft | Qt.AlignVCenter, metadata[0])
+    painter.setFont(QFont('Arial', 10))
+    for offset, line in enumerate(metadata[1:4]):
+        painter.drawText(QRectF(24, 46 + offset * 22, width - 48, 22), Qt.AlignLeft | Qt.AlignVCenter, line)
+    panel_width = (width - 72) / 2
+    for index, plot in enumerate(plots):
+        painter.save()
+        try:
+            painter.translate(24 + index * (panel_width + 24), 122)
+            panel = QRectF(0, 0, panel_width, height - 154)
+            painter.setClipRect(panel)
+            size = plot.size()
+            scale = min(panel.width() / max(1, size.width()), panel.height() / max(1, size.height()))
+            fitted = QRectF((panel.width() - size.width() * scale) / 2,
+                            (panel.height() - size.height() * scale) / 2,
+                            size.width() * scale, size.height() * scale)
+            plot.paint_to(painter, fitted)
+        finally:
+            painter.restore()
+    painter.setFont(QFont('Arial', 8))
+    painter.setPen(QColor('#4a5967'))
+    painter.drawText(QRectF(24, height - 25, width - 48, 18), Qt.AlignLeft | Qt.AlignVCenter,
+                     'HidroCAUMAX · Datos del estado exportado · Modelo de aguacero de HidroMet ESP')
+
+
+def export_storm_figure(destination, result, plots):
+    """Export both current plot views in a PNG, SVG or PDF without resizing UI."""
+    destination = Path(destination).absolute()
+    suffix = destination.suffix.lower()
+    if suffix not in ('.png', '.svg', '.pdf') or len(plots) != 2:
+        raise ValueError('Selecciona PNG, SVG o PDF para exportar las dos gráficas.')
+    width = 1600
+    panel_width = (width - 72) / 2
+    height = math.ceil(min(900, max(260, *(panel_width * plot.height() / max(1, plot.width())
+                                          for plot in plots)))) + 154
+    dpi = max(72, round(plots[0].logicalDpiY()))
+    with TemporaryDirectory(prefix='.hidrocaumax-storm-', dir=destination.parent) as folder:
+        temporary = Path(folder) / ('aguacero' + suffix)
+        if suffix == '.png':
+            device = QImage(width, height, QImage.Format_RGB32)
+            device.setDotsPerMeterX(round(dpi / .0254))
+            device.setDotsPerMeterY(round(dpi / .0254))
+        elif suffix == '.svg':
+            device = QSvgGenerator()
+            device.setFileName(str(temporary))
+            device.setSize(QSize(width, height))
+            device.setResolution(dpi)
+            device.setViewBox(QRectF(0, 0, width, height))
+            device.setTitle('HidroCAUMAX · IDF y Pluviograma')
+            device.setDescription('Dos gráficas del estado calculado de Aguacero Bloques.')
+        else:
+            device = QPdfWriter(str(temporary))
+            device.setResolution(dpi)
+            device.setPageSize(QPageSize(QPageSize.A4))
+            device.setPageOrientation(QPageLayout.Landscape)
+            device.setTitle('HidroCAUMAX · IDF y Pluviograma')
+            device.setCreator('HidroCAUMAX')
+        painter = QPainter(device)
+        if not painter.isActive():
+            raise OSError('No se pudo crear el archivo de gráficas.')
+        try:
+            if suffix == '.pdf':
+                scale = min(device.width() / width, device.height() / height)
+                painter.translate((device.width() - width * scale) / 2, (device.height() - height * scale) / 2)
+                painter.scale(scale, scale)
+            _paint_figure(painter, result, plots, width, height)
+        finally:
+            painter.end()
+        if suffix == '.png' and not device.save(str(temporary), 'PNG'):
+            raise OSError('No se pudo guardar la imagen PNG.')
+        # Finish the PDF writer before replacing its file, including on Windows.
+        del device
+        if not temporary.is_file() or temporary.stat().st_size == 0:
+            raise OSError('No se pudo guardar el archivo de gráficas.')
+        os.replace(temporary, destination)
+    return destination
+
+
+class StormBlocksExportController(QObject):
+    """Connect one export button to the current snapshot and remember its folder."""
+    def __init__(self, widget, parent=None):
+        super().__init__(parent or widget)
+        self.widget = widget
+        self._busy = False
+        self._disposed = False
+        widget.export_requested.connect(self.export)
+
+    def dispose(self):
+        if self._disposed:
+            return
+        self._disposed = True
+        if not sip.isdeleted(self.widget):
+            try:
+                self.widget.export_requested.disconnect(self.export)
+            except (TypeError, RuntimeError):
+                pass
+
+    def export(self):
+        if self._disposed or self._busy or sip.isdeleted(self.widget) or self.widget.result is None:
+            return
+        self._busy = True
+        try:
+            settings = QSettings()
+            default = QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation) or str(Path.home())
+            directory = str(settings.value(_DIRECTORY_KEY, default))
+            if not Path(directory).is_dir():
+                directory = default
+            path, selected = QFileDialog.getSaveFileName(
+                self.widget, 'Exportar IDF y Pluviograma', str(Path(directory) / 'IDF_y_Pluviograma.xlsx'),
+                ';;'.join(label for label, _ in _FILTERS))
+            if not path or self._disposed or sip.isdeleted(self.widget):
+                return
+            suffix = next((extension for label, extension in _FILTERS if label == selected), '.xlsx')
+            destination = Path(path)
+            if destination.suffix.lower() not in {extension for _, extension in _FILTERS}:
+                destination = Path(path + suffix)
+            result = self.widget.result
+            if result is None:
+                return
+            if destination.suffix.lower() == '.xlsx':
+                config = dict(self.widget.snapshot())
+                view = getattr(self.widget.idf_plot, 'view', None)
+                if isinstance(view, (tuple, list)) and len(view) == 2:
+                    config['idf_range'] = tuple(10 ** value for value in view)
+                export_storm_workbook(destination, result, config)
+            else:
+                export_storm_figure(destination, result, (self.widget.idf_plot, self.widget.block_plot))
+            settings.setValue(_DIRECTORY_KEY, str(destination.absolute().parent))
+        except (OSError, ValueError, RuntimeError) as error:
+            if not self._disposed and not sip.isdeleted(self.widget):
+                QMessageBox.warning(self.widget, 'Exportar IDF y Pluviograma', str(error))
+        finally:
+            self._busy = False

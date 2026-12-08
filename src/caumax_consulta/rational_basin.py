@@ -40,6 +40,21 @@ _CONTEXT_KEYS = {
     'outlet', 'sources', 'native', 'flow_status', 'flow_result',
 }
 
+# Snapshot the real native controls, never their decimal-comma overlays. The
+# immutable ``native`` context remains the original calculator/reference basin.
+EFFECTIVE_INPUT_FIELDS = (
+    'txtArea', 'txtConcentrationTime', 'txtDistance', 'txtHighest', 'txtLowest',
+    'txtRainfall', 'txtRainfallCorrection', 'txtCorrectedRainfall',
+    'txtIntensityFactor', 'txtI1Id', 'txtIntensity', 'txtCFactor',
+    'txtUniformity', 'txtP0', 'txtP0Corrector', 'txtP0CorrectorReturnPeriod',
+    'txtCorrectedP0',
+)
+_REQUIRED_EFFECTIVE_INPUTS = frozenset((
+    'txtArea', 'txtConcentrationTime', 'txtRainfallCorrection',
+    'txtIntensityFactor', 'txtI1Id', 'txtUniformity', 'txtP0', 'txtP0Corrector',
+))
+_ELEVATION_INPUTS = frozenset(('txtHighest', 'txtLowest'))
+
 
 def _finite(value, label, *, minimum=None, maximum=None, optional=False):
     if optional and value is None:
@@ -64,19 +79,83 @@ def _keys(value, expected, label):
         raise ValueError(f'El esquema de {label} no es compatible.')
 
 
+def _validate_effective_inputs(value):
+    _keys(value, EFFECTIVE_INPUT_FIELDS, 'las entradas efectivas del Método Racional')
+    result = {}
+    for name in EFFECTIVE_INPUT_FIELDS:
+        result[name] = _finite(value[name], 'Entrada efectiva ' + name,
+                               minimum=None if name in _ELEVATION_INPUTS else 0,
+                               optional=name not in _REQUIRED_EFFECTIVE_INPUTS)
+    if not 0 < result['txtArea'] <= 50 or result['txtConcentrationTime'] <= 0:
+        raise ValueError('El área o el tiempo de concentración efectivos no son válidos.')
+    return result
+
+
+def capture_effective_inputs(dialog):
+    """Return the accepted calculation's full-precision field snapshot.
+
+    Interpolated/ordinary floods can leave some intermediate display fields
+    blank, represented explicitly by None. A partial or invalid native form
+    has no snapshot, preserving compatibility with other CAUMAX versions.
+    """
+    values = {}
+    for name in EFFECTIVE_INPUT_FIELDS:
+        widget = getattr(dialog, name, None)
+        reader = getattr(widget, 'text', None)
+        try:
+            text = str(reader()).strip() if callable(reader) else ''
+            values[name] = float(text) if text else None
+        except (RuntimeError, TypeError, ValueError, OverflowError):
+            return None
+    try:
+        return _validate_effective_inputs(values)
+    except ValueError:
+        return None
+
+
+def capture_effective_input_edits(dialog):
+    """Preserve native edit flags separately from numerical inputs."""
+    return [name for name in EFFECTIVE_INPUT_FIELDS
+            if bool(getattr(getattr(dialog, name, None), 'hasBeenEdited', False))]
+
+
 def _validate_flow_result(value):
     keys = {'flow', 'period'}
     if isinstance(value, dict) and 'frequency' in value:
         keys.add('frequency')
+    if isinstance(value, dict) and 'inputs' in value:
+        keys.add('inputs')
+        if 'input_edits' in value:
+            keys.add('input_edits')
+        if 'corrected_p0_reference' in value:
+            keys.add('corrected_p0_reference')
     _keys(value, keys, 'el resultado racional')
     flow = _finite(value['flow'], 'Caudal racional', minimum=0)
     period = _finite(value['period'], 'Período racional', minimum=2, maximum=500)
     result = {'flow': flow, 'period': period}
+    if 'inputs' in value:
+        result['inputs'] = _validate_effective_inputs(value['inputs'])
+        if 'corrected_p0_reference' in value:
+            # Presentation-only original value, captured before P0/corrector
+            # edits. It must not replace the immutable native basin context.
+            result['corrected_p0_reference'] = _finite(
+                value['corrected_p0_reference'], 'Referencia de P0 corregido',
+                minimum=0, optional=True)
+        if 'input_edits' in value:
+            edits = value['input_edits']
+            if (not isinstance(edits, list) or len(edits) > len(EFFECTIVE_INPUT_FIELDS)
+                    or any(not isinstance(name, str) or name not in EFFECTIVE_INPUT_FIELDS
+                           for name in edits)
+                    or len(edits) != len(set(edits))):
+                raise ValueError('Las marcas de edición de las entradas efectivas no son válidas.')
+            result['input_edits'] = list(edits)
     if 'frequency' in value:
         frequency = value['frequency']
         frequency_keys = {'flows', 'maximum_period'}
         if isinstance(frequency, dict) and 'ordinary_flood' in frequency:
             frequency_keys.add('ordinary_flood')
+        if isinstance(frequency, dict) and 'accepted_ordinary' in frequency:
+            frequency_keys.add('accepted_ordinary')
         _keys(frequency, frequency_keys, 'la serie de caudales racionales')
         flows, maximum = frequency['flows'], frequency['maximum_period']
         if (type(maximum) is not int or maximum not in (25, 500) or period > maximum
@@ -89,6 +168,10 @@ def _validate_flow_result(value):
                       for value in flows],
             'maximum_period': maximum,
         }
+        if 'accepted_ordinary' in frequency:
+            if type(frequency['accepted_ordinary']) is not bool:
+                raise ValueError('El modo de máxima crecida ordinaria debe ser un booleano.')
+            result['frequency']['accepted_ordinary'] = frequency['accepted_ordinary']
         if 'ordinary_flood' in frequency:
             ordinary = frequency['ordinary_flood']
             _keys(ordinary, {'period', 'flow'}, 'la máxima crecida ordinaria')

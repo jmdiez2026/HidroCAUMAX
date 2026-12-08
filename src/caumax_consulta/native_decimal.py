@@ -44,6 +44,22 @@ def canonical_numeric(text):
 
 class _FieldPresentation(QObject):
     def _display(self, text):
+        # Refined IC-5.2 morphology keeps full precision in the native fields;
+        # its linked presentation matches the two decimals of the source table.
+        morphology = (self.native.objectName() in ('txtArea', 'txtConcentrationTime')
+                      and self.native.property('HidroCAUMAX/morphology_display_decimals') == 2)
+        torrentiality = (self.native.objectName() == 'txtI1Id'
+                        and self.native.property('HidroCAUMAX/torrentiality_display_decimals') == 2)
+        precipitation = (self.native.objectName() == 'txtRainfall'
+                         and self.native.property('HidroCAUMAX/precipitation_display_decimals') == 2)
+        if ((morphology or torrentiality or precipitation)
+                and _NUMERIC.fullmatch(str(text))):
+            try:
+                value = float(text)
+                if math.isfinite(value):
+                    return f'{value:.2f}'.replace('.', ',')
+            except (TypeError, ValueError, OverflowError):
+                pass
         # CAUMAX originally displays Q rounded to an integer. Maintain two
         # decimals in the visual output, including already populated fields.
         if self.native.objectName() == 'txtResultFlow' and _NUMERIC.fullmatch(str(text)):

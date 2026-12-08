@@ -1,0 +1,340 @@
+"""Pure generic IDF and design-storm blocks for the IC-5.2 analysis.
+
+The IDF uses the Fa expression in Norma 5.2-IC, section 2.2.2.  Storm
+ordering follows HidroMet-ESP's design_rainfall_core.js at SOURCE_REVISION.
+The native rational dialog supplies A, Pd, Tc and I1/Id; this module neither
+looks up rainfall nor modifies a native calculation.  No regional adjustment
+or climate multiplier is added.  Tc is an IDF marker, independent of N * dt.
+"""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+import math
+
+
+SOURCE_URL = 'https://www.boe.es/eli/es/o/2016/02/15/fom298/dof/spa/pdf'
+SOURCE_REVISION = '775a79e59786e5466a48d1abfe8a416549c3d8cc'
+REFERENCE_IMPLEMENTATION_URL = (
+    'https://github.com/jmdiez2026/Hidromet-ESP/blob/' + SOURCE_REVISION
+    + '/streamlit_app/design_rainfall_core.js'
+)
+MAX_DURATION_MINUTES = 1440.0
+MAX_BLOCKS = 1440
+STANDARD_DURATIONS_MINUTES = (5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 360, 720, 1440)
+STORM_PATTERNS = (
+    ('alternating', 'Bloques alternos · máximo central'),
+    ('early', 'Bloques alternos · máximo al 25 %'),
+    ('late', 'Bloques alternos · máximo al 75 %'),
+    ('front-loaded', 'Máximo al inicio'),
+    ('back-loaded', 'Máximo al final'),
+    ('uniform', 'Uniforme'),
+)
+PATTERN_IDS = tuple(key for key, _label in STORM_PATTERNS)
+FORMULA_DESCRIPTION = (
+    'Norma 5.2-IC, apartados 2.2.2.1–2.2.2.4: '
+    'KA = 1 para A ≤ 1 km²; KA = 1 − log10(A)/15 para A > 1 km². '
+    'Id = Pd × KA / 24 (mm/h). Con t en horas y K = I1/Id, '
+    'Fa(t) = K^(3.5287 − 2.5287 × t^0.1); I(t) = Id × Fa(t); '
+    'P(t) = I(t) × t (mm). Se representa la IDF genérica Fa; '
+    'no se calcula Fb ni max(Fa, Fb), porque no se aporta una IDF observada. '
+    'La duración del aguacero es D = N × Δt y no se sustituye por Tc. '
+    'Para cada i, ΔPi = P(i × Δt) − P((i − 1) × Δt), con P(0) = 0. '
+    'Los cinco patrones no uniformes reordenan estos incrementos sin cambiar '
+    'su volumen; el uniforme reparte P(D)/N. La intensidad de cada bloque '
+    'es ΔPi/(Δt/60). A, Pd, Tc e I1/Id proceden de los campos actuales '
+    'del Método racional. No se aplica ningún multiplicador regional adicional '
+    'ni de cambio climático.'
+)
+
+
+@dataclass(frozen=True)
+class StormInputs:
+    area_km2: float
+    precipitation_mm: float
+    concentration_time_h: float
+    torrentiality: float
+    return_period: float | None = None
+
+
+@dataclass(frozen=True)
+class StormConfig:
+    block_count: int = 10
+    block_minutes: float = 3.0
+    pattern: str = 'alternating'
+
+
+@dataclass(frozen=True)
+class IdfPoint:
+    duration_minutes: float
+    intensity_mm_h: float
+    depth_mm: float
+    factor: float
+
+
+@dataclass(frozen=True)
+class StormIncrement:
+    index: int
+    duration_minutes: float
+    depth_mm: float
+    cumulative_mm: float
+    intensity_mm_h: float
+
+
+@dataclass(frozen=True)
+class StormBlock:
+    index: int
+    start_minutes: float
+    end_minutes: float
+    depth_mm: float
+    intensity_mm_h: float
+    cumulative_mm: float
+    increment_index: int | None
+    increment_duration_minutes: float | None
+
+
+@dataclass(frozen=True)
+class StormBlocksResult:
+    inputs: StormInputs
+    config: StormConfig
+    duration_minutes: float
+    area_factor: float
+    daily_intensity_mm_h: float
+    adjusted_daily_precipitation_mm: float
+    total_depth_mm: float
+    average_intensity_mm_h: float
+    tc_point: IdfPoint
+    idf: tuple[IdfPoint, ...]
+    increments: tuple[StormIncrement, ...]
+    blocks: tuple[StormBlock, ...]
+    peak_block_index: int
+    peak_intensity_mm_h: float
+    mass_balance_error_mm: float
+
+
+def _finite(value, label):
+    # Native readers pass numbers. Reject textual values and booleans instead
+    # of accepting accidental UI strings or silently converting a check box.
+    if isinstance(value, (str, bytes, bool)):
+        raise ValueError(f'{label} debe ser un número finito.')
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError) as error:
+        raise ValueError(f'{label} debe ser un número finito.') from error
+    if not math.isfinite(number):
+        raise ValueError(f'{label} debe ser un número finito.')
+    return number
+
+
+def _positive(value, label):
+    number = _finite(value, label)
+    if number <= 0:
+        raise ValueError(f'{label} debe ser mayor que cero.')
+    return number
+
+
+def _duration(minutes):
+    minutes = _positive(minutes, 'La duración')
+    if minutes > MAX_DURATION_MINUTES:
+        raise ValueError('La duración debe ser de 24 horas o menos en esta IDF genérica.')
+    return minutes
+
+
+def _torrentiality(value):
+    number = _finite(value, 'El factor de torrencialidad (I1/Id)')
+    if number < 1:
+        raise ValueError('El factor de torrencialidad (I1/Id) debe ser igual o mayor que 1.')
+    return number
+
+
+def areal_factor(area_km2):
+    """Return the Norma 5.2-IC KA for a positive area in square kilometres."""
+    area = _positive(area_km2, 'La superficie de la cuenca')
+    factor = 1.0 if area <= 1 else 1 - math.log10(area) / 15
+    if not math.isfinite(factor) or factor <= 0:
+        raise ValueError('La superficie no produce un factor de reducción areal positivo.')
+    return factor
+
+
+def factor_at(duration_minutes, torrentiality):
+    """Generic Fa, retaining the decimal constants of the published formula."""
+    hours = _duration(duration_minutes) / 60
+    ratio = _torrentiality(torrentiality)
+    try:
+        factor = ratio ** (3.5287 - 2.5287 * hours ** 0.1)
+    except (ArithmeticError, ValueError) as error:
+        raise ValueError('La duración e I1/Id no producen un factor de intensidad finito.') from error
+    if not math.isfinite(factor) or factor <= 0:
+        raise ValueError('La duración e I1/Id no producen un factor de intensidad finito y positivo.')
+    return factor
+
+
+def intensity_at(duration_minutes, daily_intensity_mm_h, torrentiality):
+    """Evaluate the generic IDF at a duration in minutes, returning mm/h."""
+    intensity = _positive(daily_intensity_mm_h, 'La intensidad diaria') * factor_at(
+        duration_minutes, torrentiality)
+    if not math.isfinite(intensity) or intensity <= 0:
+        raise ValueError('La intensidad calculada no es finita y positiva.')
+    return intensity
+
+
+def normalise_inputs(values):
+    """Validate numeric native fields and return an independent frozen value."""
+    if isinstance(values, StormInputs):
+        raw = {name: getattr(values, name) for name in StormInputs.__dataclass_fields__}
+    elif isinstance(values, Mapping):
+        raw = values
+    else:
+        raise ValueError('Faltan los datos actuales del Método racional para calcular el aguacero.')
+    area = _positive(raw.get('area_km2'), 'La superficie de la cuenca')
+    precipitation = _positive(raw.get('precipitation_mm'), 'La precipitación diaria Pd')
+    tc = _positive(raw.get('concentration_time_h'), 'El tiempo de concentración Tc(L)')
+    if tc > MAX_DURATION_MINUTES / 60:
+        raise ValueError('Tc(L) debe ser de 24 horas o menos para representarlo en esta IDF genérica.')
+    ratio = _torrentiality(raw.get('torrentiality'))
+    areal_factor(area)
+    period = raw.get('return_period')
+    if period is not None:
+        period = _finite(period, 'El periodo de retorno')
+        if period <= 1:
+            raise ValueError('El periodo de retorno debe ser mayor que un año.')
+    return StormInputs(area, precipitation, tc, ratio, period)
+
+
+def _config(block_count, block_minutes, pattern):
+    count = _finite(block_count, 'El número de bloques')
+    if not count.is_integer() or not 1 <= count <= MAX_BLOCKS:
+        raise ValueError('El número de bloques debe ser un entero entre 1 y 1440.')
+    minutes = _positive(block_minutes, 'El intervalo Δt')
+    if pattern not in PATTERN_IDS:
+        raise ValueError('El patrón temporal del aguacero no es válido.')
+    duration = _duration(count * minutes)
+    return StormConfig(int(count), minutes, pattern), duration
+
+
+def normalise_config(values=None):
+    """Validate a saved configuration; omitted keys use the tab defaults."""
+    if values is None:
+        values = {}
+    elif isinstance(values, StormConfig):
+        values = {name: getattr(values, name) for name in StormConfig.__dataclass_fields__}
+    if not isinstance(values, Mapping):
+        raise ValueError('La configuración del aguacero no es válida.')
+    config, _ = _config(values.get('block_count', 10), values.get('block_minutes', 3.0),
+                        values.get('pattern', 'alternating'))
+    return config
+
+
+def _sample(duration_minutes, daily_intensity, ratio):
+    factor = factor_at(duration_minutes, ratio)
+    intensity = daily_intensity * factor
+    depth = intensity * (duration_minutes / 60)
+    if not all(math.isfinite(value) and value > 0 for value in (intensity, depth)):
+        raise ValueError('La IDF no produce intensidades y precipitaciones finitas y positivas.')
+    return IdfPoint(duration_minutes, intensity, depth, factor)
+
+
+def idf_point(inputs, duration_minutes):
+    """Sample the same IDF for plotting, without building or changing blocks."""
+    values = normalise_inputs(inputs)
+    minutes = _duration(duration_minutes)
+    daily_intensity = _positive(values.precipitation_mm * areal_factor(values.area_km2) / 24,
+                                'La intensidad diaria calculada')
+    return _sample(minutes, daily_intensity, values.torrentiality)
+
+
+def _alternating_positions(count, fraction):
+    center = max(0, min(count - 1, math.ceil(count * fraction) - 1))
+    positions = [center]
+    # Exact HidroMet ordering: central odd -> left then right; central even
+    # -> the left central block then right. Displaced peaks use the longer
+    # side first. Original indices break ties between equal increments.
+    direction = 1 if count - 1 - center > center else -1
+    offset = 1
+    while len(positions) < count:
+        for sign in (direction, -direction):
+            position = center + sign * offset
+            if 0 <= position < count:
+                positions.append(position)
+        offset += 1
+    return center, positions
+
+
+def calculate_storm(inputs, *, block_count=10, block_minutes=3.0, pattern='alternating'):
+    """Compute an immutable IDF and storm without changing any input.
+
+    A/Pd/Tc/I1/Id must be the current native rational values. Return period is
+    optional provenance only: the supplied Pd already corresponds to that T.
+    Results retain floating-point precision; rounding belongs to presentation.
+    The 24-hour depth is *not* forced to Pd: the rounded published Fa constants
+    are evaluated as written, matching HidroMet-ESP.
+    """
+    values = normalise_inputs(inputs)
+    config, duration = _config(block_count, block_minutes, pattern)
+    ka = areal_factor(values.area_km2)
+    adjusted_precipitation = values.precipitation_mm * ka
+    daily_intensity = _positive(adjusted_precipitation / 24, 'La intensidad diaria calculada')
+    tc_minutes = values.concentration_time_h * 60
+    durations = sorted(set((*STANDARD_DURATIONS_MINUTES, config.block_minutes,
+                            duration, tc_minutes)))
+    idf = tuple(_sample(minutes, daily_intensity, values.torrentiality) for minutes in durations)
+    by_duration = {point.duration_minutes: point for point in idf}
+    total = by_duration[duration]
+    tc_point = by_duration[tc_minutes]
+
+    increments = []
+    previous = 0.0
+    for index in range(1, config.block_count + 1):
+        minutes = duration if index == config.block_count else index * config.block_minutes
+        point = by_duration.get(minutes) or _sample(minutes, daily_intensity, values.torrentiality)
+        depth = point.depth_mm - previous
+        if not math.isfinite(depth) or depth < 0:
+            raise ValueError(
+                'La IDF no produce precipitaciones acumuladas crecientes para estos datos. '
+                'No se pueden construir bloques no negativos; revisa I1/Id y la duración.')
+        increments.append(StormIncrement(index, minutes, depth, point.depth_mm,
+                                         point.intensity_mm_h))
+        previous = point.depth_mm
+
+    ranked = sorted(increments, key=lambda point: (-point.depth_mm, point.index))
+    fraction = 0.25 if pattern == 'early' else 0.75 if pattern == 'late' else 0.5
+    center, positions = _alternating_positions(config.block_count, fraction)
+    arranged = [None] * config.block_count
+    if pattern in ('alternating', 'early', 'late'):
+        for position, point in zip(positions, ranked):
+            arranged[position] = point
+    elif pattern == 'front-loaded':
+        arranged = ranked
+    elif pattern == 'back-loaded':
+        arranged = list(reversed(ranked))
+
+    blocks = []
+    cumulative, correction = 0.0, 0.0
+    step_hours = config.block_minutes / 60
+    for index, point in enumerate(arranged):
+        depth = total.depth_mm / config.block_count if point is None else point.depth_mm
+        # Compensated running sum keeps the displayed cumulative column in
+        # agreement with the independently checked total after reordering.
+        adjusted = depth - correction
+        next_sum = cumulative + adjusted
+        correction = (next_sum - cumulative) - adjusted
+        cumulative = next_sum
+        block_intensity = depth / step_hours
+        if not math.isfinite(block_intensity):
+            raise ValueError('La intensidad de un bloque no es finita; revisa los datos.')
+        blocks.append(StormBlock(
+            index + 1, index * config.block_minutes,
+            duration if index + 1 == config.block_count else (index + 1) * config.block_minutes,
+            depth, block_intensity, cumulative,
+            None if point is None else point.index,
+            None if point is None else point.duration_minutes,
+        ))
+    difference = math.fsum(point.depth_mm for point in blocks) - total.depth_mm
+    if abs(difference) > max(total.depth_mm, 1.0) * 1e-12:
+        raise ValueError('El reparto temporal no conserva la precipitación total con precisión suficiente.')
+    peak_index = (1 if pattern in ('front-loaded', 'uniform') else
+                  config.block_count if pattern == 'back-loaded' else center + 1)
+    return StormBlocksResult(
+        values, config, duration, ka, daily_intensity, adjusted_precipitation,
+        total.depth_mm, total.intensity_mm_h, tc_point, idf, tuple(increments),
+        tuple(blocks), peak_index, max(point.intensity_mm_h for point in blocks), difference,
+    )
