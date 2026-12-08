@@ -1,3 +1,11 @@
+# HidroCAUMAX 1.0.89 (08/12/2026)
+
+- Publicación conjunta de las mejoras del **Método Racional**, los análisis **IC-5.2 y SNCZI** y **Aguacero Bloques**, con la misma revisión en el paquete y el manual de usuario.
+- Manual ampliado a **36 páginas**, con una referencia de las variables, sus colores y las transferencias automáticas al Método Racional. Documenta el formulario fijo, los fondos de Morfometría y los enlaces de precipitación.
+- El recorrido de **Torrencialidad de la lluvia** explica el valor junto a la etiqueta, la simbología original **I1Id** y las operaciones de recorte, edición, exportación y reapertura.
+- El capítulo **Aguacero Bloques** identifica la precipitación diaria del cálculo nativo y el alcance de la IDF, las gráficas, los controles y las exportaciones.
+- PDF, índice interactivo y vistas de ayuda regenerados; documentación y enlaces de instalación actualizados a **1.0.89**.
+
 # HidroCAUMAX 1.0.88 (08/12/2026)
 
 - **Método Racional** recupera el tamaño y la distribución original de CAUMAX. Se retiran las asas de redimensionamiento y la redistribución automática añadidas a ese formulario. Los análisis **IC-5.2** y **SNCZI** conservan su comportamiento actual.

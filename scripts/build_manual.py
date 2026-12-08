@@ -21,7 +21,7 @@ import pypdfium2
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'src' / 'caumax_consulta' / 'docs' / 'manual'
 RAMP_SOURCE = ROOT / 'src' / 'caumax_consulta' / 'po_style.py'
-REVISION = '1.0.88'
+REVISION = '1.0.89'
 REVIEW_DATE = '08/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -61,7 +61,7 @@ CHAPTERS = [
    ('Sistema de coordenadas del trabajo', 'Al ejecutar un comando de <b>CAUMAX</b> o <b>HidroCAUMAX</b>, el proyecto y el lienzo principal se ajustan a <b>EPSG:25830 (ETRS89 / UTM zona 30N)</b> si usan otro sistema. QGIS conserva la zona visible y dibuja cada capa a partir de su CRS original.'),
    ('Analizar una consulta de caudales máximos', 'Carga la cartografía de CAUMAX. Abre <b>Consulta de capas de caudales máximos</b>, elige un período y sitúa el punto mediante sus coordenadas o sobre el mapa. Pulsa <b>Consultar</b> y abre <b>SNZI-Análisis Cuenca</b>. Allí puedes revisar el cierre, delinear y obtener los productos de cuenca.'),
    ('Analizar una aplicación IC-5.2', 'Abre <b>Método Racional</b>, elige el periodo y pulsa <b>Seleccionar en mapa</b>. Al elegir un cierre válido se calculan las variables intermedias, se aplica el coeficiente corrector de P₀ recomendado para la región y se calcula el caudal. Después abre <b>IC-5.2 Análisis Cuenca</b>.'),
-   ('Trabajar con las ventanas y el mapa', 'El diálogo <b>Método Racional</b> utiliza el tamaño y la distribución original de CAUMAX. Los diálogos de análisis <b>IC-5.2</b> y <b>SNCZI</b> mantienen su ajuste desde los bordes y las esquinas; sus controles y gráficas se adaptan al espacio. En el análisis, las dos gráficas de precipitación siguen una al lado de la otra.'),
+   ('Trabajar con las ventanas y el mapa', 'El diálogo <b>Método Racional</b> conserva el tamaño fijo y la distribución original de CAUMAX: sus bordes y esquinas no permiten redimensionarlo mediante arrastre. Los diálogos de análisis <b>IC-5.2</b> y <b>SNCZI</b> siguen siendo ajustables; sus controles y gráficas se adaptan al espacio. En el análisis, las dos gráficas de precipitación siguen una al lado de la otra.'),
    ('Entregar o retomar un trabajo', 'Guarda el proyecto de análisis para conservar el estado y los resultados. Exporta las capas, los libros de Excel, el vídeo D8 o el informe que necesites. Usa <b>Abrir proyecto</b> de la barra para recuperar una sesión de CAUMAX desde su archivo.'),
  ]),
  ('Instalación y barra de herramientas', [
@@ -112,12 +112,27 @@ CHAPTERS = [
    ('Preparar las entradas', 'Selecciona el punto de cierre, coordenadas en el sistema nativo del método y el periodo de retorno. En <b>Configurar capas de cálculo</b> puedes elegir MDT, direcciones de flujo, P₀, precipitación, factor de torrencialidad y cuenca mínima; la pareja MDT/D8 debe ser compatible en CRS, tamaño de celda y origen de malla.'),
    ('Calcular desde el mapa', 'Pulsa <b>Seleccionar en mapa</b> y elige un punto válido. Al soltar el ratón, CAUMAX calcula las variables intermedias, HidroCAUMAX rellena el coeficiente corrector de P₀ con la media regional y CAUMAX calcula el caudal. Revisa las variables y abre <b>IC-5.2 Análisis Cuenca</b> para consultar los resultados y la curva de frecuencia.'),
    ('Recalcular', 'Editar una variable o cambiar el período actualiza el caudal. Termina la edición de las coordenadas para recalcular. El análisis de cuenca se actualiza con ambas ventanas abiertas.'),
-   ('Aplicar área y tiempo de concentración', 'En <b>IC-5.2</b>, un MDT más fino que 500 m transfiere automáticamente el área y <b>Tc(L)</b> de la cuenca activa al Método Racional y recalcula Q. Sus etiquetas y cifras aparecen rojas; el valor de A se resalta además en negrita. Las dos primeras filas no piden confirmación; <b>Tc(L10-85)</b> conserva la pregunta antes de sustituir el tiempo de concentración.'),
+   ('Aplicar área y tiempo de concentración', 'En <b>IC-5.2</b>, un MDT más fino que 500 m transfiere automáticamente el área y <b>Tc(L)</b> y recalcula Q. Sus dos filas de Morfometría tienen un azul aclarado un <b>50 %</b> y no piden confirmación. <b>Tc(L10-85)</b>, con azul aclarado un <b>75 %</b>, mantiene la pregunta antes de sustituir Tc. SNCZI conserva sus filas y comportamiento propios.'),
    ('Aplicar P₀ medio', 'El <b>P₀ medio en la cuenca</b> se copia automáticamente a <b>P0 (mm)</b> y actualiza el caudal, también al cambiar de MDT o editar el recorte. La etiqueta y el valor de <b>P0</b> y de <b>P0 corregido</b> aparecen rojos, sin negrita, cuando cambian respecto al original.'),
    ('Barra GEA', None),
-   ('Presentación', 'Las celdas finales <b>A, I, C y Kt</b> están en negrita; la uniformidad se denomina <b>Coeficiente de uniformidad (Kt)</b>. El valor de <b>Coeficiente corrector de P0 (-valor medio-)</b> es azul oscuro. Precipitación añade <font color="#000000">[rásteres CEDEX]</font> en negro, sin cursiva ni negrita, y el texto Estimación Serie Histórica <link href="https://hidromet-esp.streamlit.app" color="#003366">HidroMet ESP</link>. El enlace se limita a <b>HidroMet ESP</b> y al icono, de igual altura que la celda de precipitación.'),
+   ('Interpretar las variables', 'La página siguiente reúne los colores, el peso de las cifras y las reglas de sincronización. Los valores visibles pueden tener dos decimales, mientras que las transferencias y los cálculos conservan la precisión interna.'),
  ], [
    ('Botones de izquierda a derecha','IC-5.2 Análisis Cuenca | Guardar Cierre | Guardar Divisoria'),
+ ]),
+ ('Método Racional: variables y colores', [
+   ('Reglas de lectura', 'Todas las etiquetas de variables tienen peso normal. Solo las cifras de <b>A, I, C y Kt</b> están en negrita. El rojo indica un cambio respecto a la referencia original disponible; al recuperar el valor original se retira esa marca. La coma y los decimales de presentación no redondean los datos internos.'),
+   ('Referencia de las celdas', None),
+   ('Fila de precipitación', 'Tras <font color="#000000">Precipitación (mm) [rásteres CEDEX]</font> aparece Estimación Serie Histórica <link href="https://hidromet-esp.streamlit.app" color="#003366">HidroMet ESP</link> y el icono. El texto es negro, sin cursiva ni negrita; el enlace azul oscuro se limita a HidroMet ESP y al icono. El icono tiene la altura de la celda de precipitación.'),
+   ('Sincronización y guardado', 'Cambiar entradas intermedias, el MDT activo o un recorte actualiza los valores válidos y agrupa el recálculo de Q. Mientras falta Pd de la cuenca activa, el cálculo queda pendiente. La referencia original de CAUMAX se conserva. Al abrir un JSON se recupera la instantánea guardada, sin recalcularla automáticamente.'),
+ ], [
+   ('A · Área (km²)', 'Área de la cuenca activa con MDT inferior a 500 m. Si cambia, etiqueta roja y cifra roja en negrita.'),
+   ('Tc · Tiempo de concentración (h)', 'Tc(L) automático con MDT inferior a 500 m. Etiqueta y cifra rojas al cambiar, sin negrita. La elección confirmada de Tc(L10-85) se conserva hasta un nuevo cambio de terreno.'),
+   ('I1/Id · Torrencialidad', 'Media adimensional de I1Id dentro de la cuenca. Cambia en rojo, sin negrita, y actualiza el factor de intensidad. Es distinta de la uniformidad Kt.'),
+   ('Pd · Precipitación (mm)', 'Media CEDEX del T nativo vigente. Fondo azul muy claro; cifra azul oscuro, roja si cambia respecto al original. Consultar otro T en el gráfico no sustituye el T de cálculo.'),
+   ('P0 · Umbral (mm)', 'Media de la cuenca activa; se actualiza al cambiar MDT o aplicar una edición. Etiqueta y cifra rojas si cambia, sin negrita.'),
+   ('P0 corregido (mm)', 'Resultado de P0 y sus correctores. Etiqueta y cifra rojas si difiere del resultado original conocido, sin negrita.'),
+   ('β · Corrector de P0', 'Cifra azul oscuro, sin negrita. La etiqueta añade exactamente «(-valor medio-)». Se propone la media regional al seleccionar el cierre.'),
+   ('I · C · Kt', 'Cifras finales en negrita: intensidad, coeficiente de escorrentía y Coeficiente de uniformidad (Kt). Sus etiquetas mantienen peso normal.'),
  ]),
  ('Tabla Q-T e interpolación', [
    ('Tabla de caudales', 'La tabla Q(T) reúne los periodos 2, 5, 10, 25, 100 y 500 años y el calculado por el usuario. IC-5.2 abre en esta pestaña y selecciona el cálculo vigente: fila azul oscuro y punto con círculo amarillo. El resumen <b>Para T=… → Qp=… m³/s</b> usa negrita y fondo cian claro.'),
@@ -131,7 +146,7 @@ CHAPTERS = [
  ('Aguacero Bloques en IC-5.2', [
    ('Acceso y cuatro entradas', 'Abre <b>Aguacero Bloques</b>, la sexta pestaña del análisis IC-5.2. Recibe los valores actuales del Método Racional: <b>A</b> (km²), <b>Pd</b> (mm), <b>Tc(L)</b> (h) e <b>I1/Id</b>. Pd coincide exactamente con <b>Precipitación (mm)</b>, antes de la corrección por área. La pestaña se actualiza al cambiar estas entradas y avisa si faltan datos válidos.'),
    ('Duración y patrones', 'Ajusta <b>Número de bloques</b>, <b>Duración de cada bloque (min)</b> y <b>Patrón de distribución temporal</b>. Hay seis repartos: máximo central, al 25 %, al 75 %, al inicio, al final y uniforme. Inicialmente son <b>10 bloques de 3 minutos</b>. La duración <b>D = N × Δt</b> es independiente de Tc y puede llegar a 24 horas.'),
-   ('IDF genérica y volumen', 'La rama <b>Fa</b> de la <link href="https://www.boe.es/eli/es/o/2016/02/15/fom298/dof/spa/pdf" color="#006F9B"><u>Norma 5.2-IC</u></link> utiliza Pd con una única reducción areal. La precipitación P(D) se distribuye entre los bloques conservando su suma. La intensidad de cada bloque es su precipitación dividida por su duración en horas. Los resultados internos mantienen toda su precisión.'),
+   ('IDF genérica y volumen', 'La rama <b>Fa</b> de la <link href="https://www.boe.es/eli/es/o/2016/02/15/fom298/dof/spa/pdf" color="#006F9B"><u>Norma 5.2-IC</u></link> utiliza la Pd de la celda nativa con una única reducción areal. P(D) se reparte conservando su suma y la intensidad de cada bloque es su precipitación dividida por su duración en horas. Se conserva toda la precisión interna. Este aguacero no incorpora mapa o factor regional ni ajuste por cambio climático (CC).'),
    ('Gráficas, tablas y formato', 'La <b>IDF</b> muestra intensidad frente a duración logarítmica y marca <b>Tc</b> y <b>D</b>. El <b>pluviograma</b> muestra precipitación por bloque o intensidad, con <b>Acumulada</b> opcional. Debajo están las dos tablas numéricas. Usa <b>Cuadrícula</b>, <b>Etiquetas</b> y <b>Formato</b> para ajustar color, grosor y tipo de línea. La rueda amplía, el arrastre desplaza y <b>Restablecer vista</b> recupera el encuadre.'),
    ('Exportar las dos gráficas', 'Pulsa <b>Exportar IDF y Pluviograma</b> y elige destino. <b>XLSX</b> guarda las hojas <b>Curva IDF</b> y <b>Aguacero</b>, con tablas completas y gráficos editables vinculados a sus celdas. <b>PNG</b>, <b>SVG</b> y <b>PDF</b> reúnen las dos figuras de la vista actual. Se recuerda la última carpeta utilizada. Exportar conserva el estado calculado y no ejecuta otro cálculo de CAUMAX.'),
  ]),
@@ -277,7 +292,7 @@ CHAPTERS = [
    ('Consultar T(Pd) y extrapolar', 'Introduce milímetros para buscar T. Lee las soluciones múltiples o intervalos que devuelva la curva. <b>Permitir extrapolación</b> habilita estimaciones fuera de los cuantiles disponibles; la consulta lo indica. Pd es la media en la cuenca de cuantiles puntuales de lluvia máxima diaria.'),
    ('Gráficos en paralelo', '<b>Pd vs. T</b> y <b>T vs. Pd</b> se ajustan al ancho del cuadro. El selector CEDEX y el botón de recorte permiten obtener el ráster del período elegido.'),
    ('Torrencialidad de la lluvia', 'Bajo las gráficas, IC-5.2 y SNCZI muestran el valor de <b>Factor de Torrencialidad (K) [I1/Id]</b> inmediatamente tras su etiqueta, en rojo y negrita. Es la media adimensional de <b>I1Id</b> de CAUMAX, ponderada por área válida dentro de la divisoria. Se actualiza con el MDT y excluye NoData y valores no positivos.'),
-   ('Recortar, exportar y editar K', '<b>Recortar capa K</b> crea el GeoTIFF con los colores, clases y transparencias de la fuente original. Su simbología se conserva al editar, exportar y reabrir la aplicación. <b>Buffer</b> muestra la franja exterior, excluida de la media. <b>Editar ráster</b> modifica una copia y actualiza la media. <b>Exportar capa K</b> guarda la copia vigente. En IC-5.2, la media se aplica a <b>Factor de torrencialidad (I1/Id)</b> del Método Racional, se muestra en rojo y actualiza Q.'),
+   ('Recortar, exportar y editar K', '<b>Recortar capa K</b> conserva los colores, clases y transparencias originales al editar, exportar y reabrir. <b>Buffer</b> muestra la franja exterior, excluida de la media. <b>Editar ráster</b> modifica una copia y actualiza la media; <b>Exportar capa K</b> la guarda. En IC-5.2 se aplica a <b>I1/Id</b> del Método Racional y actualiza Q. Si un recorte antiguo sigue negro tras actualizar, pulsa otra vez <b>Recortar capa K</b> y exporta la nueva copia.'),
  ]),
  ('Exportar GeoTIFF, Excel e informe PDF', [
    ('Guardar el recorte', 'Pulsa <b>Exportar capa Po</b> o <b>Exportar capa Pd-T</b> para guardar el GeoTIFF correspondiente en una ubicación elegida. El archivo exportado conserva la franja del recorte aunque <b>Buffer</b> esté desmarcada en QGIS. Si has guardado ediciones, la exportación toma la copia vigente.'),
@@ -322,8 +337,8 @@ CHAPTERS = [
 def para(txt, style='body'):
     return Paragraph(txt.replace('P₀', 'P<sub>0</sub>'), styles[style])
 
-def make_table(rows):
-    body=[[para(escape(str(a)),'table'),para(escape(str(b)),'table')] for a,b in [('Control','Función / destino'), *rows]]
+def make_table(rows, headers=('Control', 'Función / destino')):
+    body=[[para(escape(str(a)),'table'),para(escape(str(b)),'table')] for a,b in [headers, *rows]]
     obj=Table(body,colWidths=[145,347],hAlign='LEFT')
     obj.setStyle(TableStyle([
        ('VALIGN',(0,0),(-1,-1),'TOP'),('BACKGROUND',(0,0),(-1,0),colors.HexColor('#DBEEF5')),
@@ -432,7 +447,10 @@ for num, (name, entries, *tables) in enumerate(CHAPTERS, 1):
         story.append(para(escape(key),'h2'))
         if body: story.append(para(body))
         if body is None and tables:
-            story.append(make_table(tables[0]))
+            headers = (('Campo / variable', 'Origen, color y actualización')
+                       if name == 'Método Racional: variables y colores'
+                       else ('Control', 'Función / destino'))
+            story.append(make_table(tables[0], headers))
             story.append(Spacer(1,5))
 
 def footer(canvas,doc):
