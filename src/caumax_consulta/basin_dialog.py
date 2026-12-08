@@ -33,6 +33,9 @@ from .morphology_table import (InterpretationDelegate, InterpretationHeader, Mor
 from .drainage_panel import DrainageControls, DrainageStatusLabel, suggested_drainage_export_filename
 from .flow_quantiles import is_rational_query
 from .native_decimal import format_decimal
+from .resolution_action_style import (
+    D8_ACTION_ICON, D8_ACTION_TEXT, D8_RATIONAL_TOOLTIP, style_resolution_action,
+)
 from .consultation_paths import (
     CONSULTATION_FILTER, consultation_directory, default_consultation_path,
     application_directory, default_application_path,
@@ -681,7 +684,7 @@ class BasinDialog(QDialog):
         maximum_flow_query = not is_rational_query(query)
         self.d8_open_button = None
         if maximum_flow_query or rational_d8_handler is not None:
-            self.d8_open_button = QPushButton('Generar capas D8', resolution_group)
+            self.d8_open_button = QPushButton(D8_ACTION_TEXT, resolution_group)
             if maximum_flow_query:
                 self.d8_open_button.setObjectName('HidroCAUMAXGenerarD8Caudales')
                 self.d8_open_button.setToolTip(
@@ -689,8 +692,7 @@ class BasinDialog(QDialog):
                     'Usa la resolución MDT marcada arriba; no cambia el Método Racional.')
             else:
                 self.d8_open_button.setObjectName('HidroCAUMAXGenerarD8Racional')
-                self.d8_open_button.setToolTip(
-                    'Abrir la generación de capas de resolución mejorada del Método Racional.')
+                self.d8_open_button.setToolTip(D8_RATIONAL_TOOLTIP)
                 self.d8_open_button.clicked.connect(lambda checked=False: rational_d8_handler())
             self.d8_open_button.setEnabled(False)
         self.flow_animation_button = QPushButton('Flujo D8', resolution_group)
@@ -713,24 +715,10 @@ class BasinDialog(QDialog):
             (self.clear_delineation_button, 'borrar_delineado_modelo1.svg'),
         ]
         if self.d8_open_button is not None:
-            styles.append((self.d8_open_button, 'mejorar_resolucion_mdt_modelo1.svg'))
+            styles.append((self.d8_open_button, D8_ACTION_ICON))
         self._resolution_action_buttons = tuple(button for button, _ in styles)
         for button, icon_name in styles:
-            button.setStyleSheet('QPushButton { background-color: #D9F0FF; '
-                'border: 1px solid #7EB4D0; border-radius: 3px; '
-                'color: #17374B; padding: 2px 3px; min-height: 0px; }'
-                'QPushButton:hover { background-color: #C7E8FF; }'
-                'QPushButton:pressed { background-color: #B1DDF6; }'
-                'QPushButton:disabled { background-color: #EEF6FB; '
-                'color: #8A9EA8; border-color: #C6DAE5; }')
-            button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / icon_name)))
-            button.setIconSize(QSize(15, 15))
-            font = button.font()
-            if font.pointSizeF() > 8.5:
-                font.setPointSizeF(8.5)
-                button.setFont(font)
-            button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
-            button.ensurePolished()
+            style_resolution_action(button, icon_name)
         self._resolution_actions_layout = resolution_actions
         self._resolution_action_columns = len(self._resolution_action_buttons)
         self._resolution_animation_column = self._resolution_action_columns + 1

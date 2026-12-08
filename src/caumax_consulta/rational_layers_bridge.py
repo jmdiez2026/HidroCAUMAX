@@ -29,6 +29,9 @@ from .caumax_bridge import ANALYSIS_BUTTON_COLORS, LOGO_PATH
 from .rational_basin import rational_query_with_flow, same_rational_reference
 from .rational_value_styles import (apply_rational_value_styles, rational_style_base,
                                     rational_value_weight)
+from .resolution_action_style import (
+    D8_ACTION_ICON, D8_ACTION_TEXT, D8_RATIONAL_TOOLTIP, style_resolution_action,
+)
 
 
 RATIONAL_CRS = 'EPSG:25830'  # CAUMAX's native outletPoint() is UTM 30N, never canvas CRS.
@@ -133,6 +136,7 @@ class _Binding:
     auto_geometry: object = None
     fitting: bool = False
     basin_button: object = None
+    d8_button: object = None
     closure_button: object = None
     native_height: object = None
     native_width: object = None
@@ -552,6 +556,9 @@ class RationalLayersBridge(QObject):
         if binding.basin_button is not None:
             binding.basin_button.setEnabled(False)
             binding.basin_button.setToolTip(message)
+        if binding.d8_button is not None:
+            binding.d8_button.setEnabled(False)
+            binding.d8_button.setToolTip(message)
 
     def _hydrology_changed(self, binding, *, period=False):
         if not binding.calculating and not binding.automatic_running:
@@ -603,6 +610,7 @@ class RationalLayersBridge(QObject):
         self._queue_linked_storm_inputs(binding)
         if binding.calculating:
             binding.basin_button.setEnabled(False)
+            binding.d8_button.setEnabled(False)
             return
         if binding.basin_ready:
             try:
@@ -615,6 +623,13 @@ class RationalLayersBridge(QObject):
                 self._invalidate_basin(binding, str(error))
         binding.basin_button.setEnabled(binding.basin_ready and self.on_basin_requested is not None)
         binding.basin_button.setToolTip(binding.basin_message)
+        display = self._linked_basin(binding)
+        pending = display is not None and (
+            getattr(display, '_resolution_pending', False) or getattr(display, '_saving_project', False))
+        binding.d8_button.setEnabled(binding.basin_ready and not pending)
+        binding.d8_button.setToolTip(
+            'Espera a que termine la actualización de la cuenca.' if pending else
+            D8_RATIONAL_TOOLTIP if binding.basin_ready else binding.basin_message)
 
     def calculation_started(self, dialog, stage):
         """Receive the reversible native-calculation observer's start signal."""
@@ -640,6 +655,7 @@ class RationalLayersBridge(QObject):
             return
         binding.calculating.add(stage)
         binding.basin_button.setEnabled(False)
+        binding.d8_button.setEnabled(False)
 
     def calculation_finished(self, dialog, stage, event):
         binding = self._bindings.get(id(dialog))
@@ -828,7 +844,13 @@ class RationalLayersBridge(QObject):
         basin_button.setLayoutDirection(Qt.LeftToRight)
         basin_button.setStyleSheet(BASIN_BUTTON_STYLE)
         basin_button.setEnabled(False)
+        d8_button = QPushButton(D8_ACTION_TEXT, frame)
+        d8_button.setObjectName(BUTTON_NAME)
+        style_resolution_action(d8_button, D8_ACTION_ICON)
+        d8_button.setToolTip(D8_RATIONAL_TOOLTIP)
+        d8_button.setEnabled(False)
         action_row.addWidget(basin_button, 0, Qt.AlignLeft)
+        action_row.addWidget(d8_button, 0, Qt.AlignLeft | Qt.AlignVCenter)
         action_row.addWidget(closure_button, 0, Qt.AlignLeft)
         action_row.addStretch()
         logo = QLabel(frame)
@@ -843,6 +865,28 @@ class RationalLayersBridge(QObject):
             logo_pixmap.setDevicePixelRatio(pixel_ratio)
             logo.setPixmap(logo_pixmap)
         rows.addWidget(logo, 0, 0, Qt.AlignVCenter)
+        # Reserve the separately owned Divisoria button even when its bridge
+        # loads later. Wrap only the GEA actions before Qt computes the native
+        # window's minimum: the calculator must not grow to fit a fourth button.
+        export_width = (closure_button.sizeHint().width()
+                        + closure_button.fontMetrics().horizontalAdvance('Guardar Divisoria')
+                        - closure_button.fontMetrics().horizontalAdvance(closure_button.text()))
+        required_width = frame.minimumSizeHint().width() + export_width + action_row.spacing()
+        native_margins = dialog.layout().contentsMargins()
+        available_width = native_width - native_margins.left() - native_margins.right()
+        if required_width > available_width:
+            rows.setContentsMargins(5, 0, 5, 0)
+            rows.setVerticalSpacing(0)
+            save_row = QHBoxLayout()
+            save_row.setObjectName('HidroCAUMAXSecondaryActions')
+            save_row.setContentsMargins(0, 0, 0, 0)
+            save_row.setSpacing(action_row.spacing())
+            action_row.removeWidget(closure_button)
+            save_row.addWidget(closure_button, 0, Qt.AlignLeft)
+            save_row.addStretch()
+            rows.addLayout(save_row, 1, 1)
+            rows.removeWidget(logo)
+            rows.addWidget(logo, 0, 0, 2, 1, Qt.AlignVCenter)
         layout.addWidget(frame)
         error = QLabel(container)
         error.setTextFormat(Qt.PlainText)
@@ -863,6 +907,7 @@ class RationalLayersBridge(QObject):
         binding.precipitation_series_reader = lambda: self._current_precipitation_series(binding)
         setattr(dialog, _PRECIPITATION_SERIES, binding.precipitation_series_reader)
         binding.basin_button, binding.action_row = basin_button, action_row
+        binding.d8_button = d8_button
         binding.closure_button = closure_button
         binding.recalculation_timer = QTimer(container)
         binding.recalculation_timer.setSingleShot(True)
@@ -878,6 +923,8 @@ class RationalLayersBridge(QObject):
         self._connect(binding, closure_button.clicked,
                       lambda checked=False: self._save_closure(binding))
         self._connect(binding, basin_button.clicked, lambda checked=False: self._request_basin(binding))
+        self._connect(binding, d8_button.clicked,
+                      lambda checked=False: self.open_layers_dialog(binding.dialog))
         for field_widget in (dialog.txtX, dialog.txtY):
             self._connect(binding, field_widget.textChanged, lambda *unused: self._coordinates_changed(binding))
         for field in binding.decimal_presentation.fields:

@@ -592,10 +592,10 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.assertEqual(received, [(self.dialog, '25', False),
                                     (self.dialog, '5', False), (self.dialog, '500', True)])
 
-    def test_native_footer_excludes_cleanup_and_generation(self):
+    def test_native_footer_has_direct_d8_access_without_cleanup(self):
         binding = self.attach()
         self.assertEqual({button.text() for button in binding.container.findChildren(QPushButton)},
-                         {'Guardar Cierre', 'IC-5.2 Análisis Cuenca'})
+                         {'Guardar Cierre', 'IC-5.2 Análisis Cuenca', 'Generar capas D8'})
 
     def test_analysis_toolbar_leaves_native_calculate_button_unchanged(self):
         button = self.dialog.btnCalculate
@@ -633,8 +633,9 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.assertEqual(button.icon().cacheKey(), original_icon.cacheKey())
         self.assertEqual(button.iconSize(), original_size)
 
-    def test_three_buttons_share_one_gea_row_and_restore_export_on_detach(self):
+    def test_four_buttons_share_one_gea_row_and_restore_export_on_detach(self):
         from caumax_consulta.rational_export import RationalExportBridge, BUTTON_NAME as SAVE_NAME
+        self.dialog.resize(900, self.dialog.height())
         self.dialog.rubberBand = None
         exporter = RationalExportBridge(self.iface)
         try:
@@ -646,8 +647,15 @@ class RationalLayersBridgeTests(unittest.TestCase):
             self.assertFalse(button.icon().isNull())
             self.assertTrue(button.isVisible())
             self.assertEqual(self.dialog.horizontalLayout_2.indexOf(button), -1)
-            self.assertEqual(binding.action_row.indexOf(button), 2)
+            self.assertEqual(binding.action_row.indexOf(button), 3)
             self.assertEqual(binding.action_row.indexOf(binding.basin_button), 0)
+            self.assertEqual(binding.action_row.indexOf(binding.d8_button), 1)
+            self.assertEqual(binding.action_row.indexOf(binding.closure_button), 2)
+            self.assertFalse(binding.d8_button.icon().isNull())
+            self.assertEqual(binding.d8_button.iconSize(), QSize(15, 15))
+            self.assertGreaterEqual(binding.d8_button.width(), binding.d8_button.sizeHint().width())
+            self.assertLess(binding.basin_button.geometry().right(), binding.d8_button.x())
+            self.assertLess(binding.d8_button.geometry().right(), binding.closure_button.x())
             self.assertEqual(len(self.dialog.findChildren(QPushButton, SAVE_NAME)), 1)
             self.assertEqual(binding.container.findChildren(QPushButton, SAVE_NAME), [button])
             logos = binding.container.findChildren(QLabel, 'HidroCAUMAXSharedGEALogo')
@@ -716,7 +724,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
             self.assertIsNotNone(frame)
             margins = frame.layout().contentsMargins()
             self.assertLessEqual(margins.top() + margins.bottom(), 6)
-            self.assertEqual(frame.layout().verticalSpacing(), 3)
+            self.assertLessEqual(frame.layout().verticalSpacing(), 3)
             self.assertEqual(frame.layout().horizontalSpacing(), 6)
             heights = {b.height() for b in buttons}
             # Button heights may differ by a few pixels before the offscreen
@@ -729,7 +737,8 @@ class RationalLayersBridgeTests(unittest.TestCase):
                 self.assertGreaterEqual(b.width(), b.sizeHint().width(), b.text())
                 self.assertGreaterEqual(b.height(), b.fontMetrics().height() + 2)
                 self.assertLessEqual(b.height(), b.fontMetrics().height() + 11)
-            self.assertLessEqual(frame.height(), max(heights) + 16)
+            self.assertLessEqual(frame.height(), 2 * max(heights) + 6)
+            self.assertEqual(self.dialog.size(), QSize(650, 600))
         finally:
             exporter.stop()
 
@@ -745,7 +754,11 @@ class RationalLayersBridgeTests(unittest.TestCase):
                 self.bridge.scan()
                 exporter.scan()
             self.app.processEvents()
-            self.assertEqual(binding.action_row.indexOf(button), 2)
+            save_row = binding.container.findChild(QHBoxLayout, 'HidroCAUMAXSecondaryActions')
+            self.assertIsNotNone(save_row)
+            self.assertEqual(save_row.indexOf(binding.closure_button), 0)
+            self.assertEqual(save_row.indexOf(button), 1)
+            self.assertEqual(self.dialog.size(), QSize(650, 600))
             self.assertEqual(len(self.dialog.findChildren(QPushButton, SAVE_NAME)), 1)
             exporter.stop()
             self.app.sendPostedEvents(None, QEvent.DeferredDelete)
@@ -795,7 +808,8 @@ class RationalLayersBridgeTests(unittest.TestCase):
         original_items = [self.dialog.layout().itemAt(i) for i in range(self.dialog.layout().count())]
         binding = self.attach()
         self.bridge.start()
-        self.assertIsNone(self.dialog.findChild(QPushButton, BUTTON_NAME))
+        self.assertIs(self.dialog.findChild(QPushButton, BUTTON_NAME), binding.d8_button)
+        self.assertEqual(len(self.dialog.findChildren(QPushButton, BUTTON_NAME)), 1)
         self.assertIsNone(binding.panel)
         self.assertIsNone(self.dialog.basinCalc)
         self.assertEqual(self.dialog.layout().itemAt(len(original_items)).widget(), binding.container)
@@ -880,10 +894,12 @@ class RationalLayersBridgeTests(unittest.TestCase):
         listener = Mock()
         self.dialog.btnClose.clicked.connect(listener)
         binding = self.attach()
+        self.complete_parameters(binding)
+        self.assertTrue(binding.d8_button.isEnabled())
         QTest.qWait(30)  # Settle queued logo sizes before measuring the parent.
         native_geometry = QRect(self.dialog.geometry())
         native_body = self.dialog.body
-        self.bridge.open_layers_dialog(self.dialog)
+        binding.d8_button.click()
         self.app.processEvents()
         window = binding.layers_dialog
         panel = binding.panel
@@ -899,7 +915,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
             self.assertIs(self.dialog.layout().itemAt(index), item)
 
         # Opening twice focuses the same dialog without duplicating it.
-        self.bridge.open_layers_dialog(self.dialog)
+        binding.d8_button.click()
         self.app.processEvents()
         self.assertIs(binding.layers_dialog, window)
         window.close()
@@ -913,6 +929,8 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.assertIsNotNone(binding.panel)
         self.assertIsNot(binding.layers_dialog, window)
         next_panel = binding.panel
+        self.dialog.txtX.setText('')
+        self.assertFalse(binding.d8_button.isEnabled())
         self.dialog.btnClose.click()
         listener.assert_called_once()
         self.dialog.close()
@@ -1000,7 +1018,9 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.assertEqual(binding.basin_button.text(),'IC-5.2 Análisis Cuenca')
         self.assertFalse(binding.basin_button.icon().isNull())
         self.assertEqual(binding.action_row.indexOf(binding.basin_button), 0)
-        self.assertEqual(binding.action_row.indexOf(binding.closure_button), 1)
+        self.assertEqual(binding.action_row.indexOf(binding.d8_button), 1)
+        save_row = binding.container.findChild(QHBoxLayout, 'HidroCAUMAXSecondaryActions')
+        self.assertEqual(save_row.indexOf(binding.closure_button), 0)
         self.assertEqual(binding.closure_button.text(), 'Guardar Cierre')
         self.assertEqual(len(self.dialog.findChildren(QPushButton,BASIN_BUTTON_NAME)),1)
         query=object();calculator=self.dialog.basinCalc

@@ -21,8 +21,8 @@ import pypdfium2
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'src' / 'caumax_consulta' / 'docs' / 'manual'
 RAMP_SOURCE = ROOT / 'src' / 'caumax_consulta' / 'po_style.py'
-REVISION = '1.0.90'
-REVIEW_DATE = '08/12/2026'
+REVISION = '1.0.91'
+REVIEW_DATE = '09/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
     (Path('C:/Windows/Fonts/arial.ttf'), Path('C:/Windows/Fonts/arialbd.ttf')),
@@ -118,7 +118,8 @@ CHAPTERS = [
    ('Barra GEA', None),
    ('Interpretar las variables', 'La página siguiente reúne los colores, el peso de las cifras y las reglas de sincronización. Los valores visibles pueden tener dos decimales, mientras que las transferencias y los cálculos conservan la precisión interna.'),
  ], [
-   ('Botones de izquierda a derecha','IC-5.2 Análisis Cuenca | Guardar Cierre | Guardar Divisoria'),
+   ('Una fila, si caben los cuatro','IC-5.2 Análisis Cuenca | Generar capas D8 | Guardar Cierre | Guardar Divisoria'),
+   ('Dos filas, si no caben','Arriba: IC-5.2 Análisis Cuenca | Generar capas D8. Abajo: Guardar Cierre | Guardar Divisoria. Logo a la izquierda, abarcando ambas filas. Se conservan el ancho y el alto originales.'),
  ]),
  ('Método Racional: variables y colores', [
    ('Reglas de lectura', 'Todas las etiquetas de variables tienen peso normal. Solo las cifras de <b>A, I, C y Kt</b> están en negrita. El rojo indica un cambio respecto a la referencia original disponible; al recuperar el valor original se retira esa marca. La coma y los decimales de presentación no redondean los datos internos.'),
@@ -214,7 +215,7 @@ CHAPTERS = [
    ('Lectura y Excel', 'Pasa el cursor por el perfil para consultar abscisado, altitud y pendiente. <b>Exportar XLS</b> guarda las tablas y sus gráficos vinculados. El formato predeterminado es XLSX.'),
  ]),
  ('Generar capas Esri-D8 y configurar el cálculo', [
-   ('Abrir Generación capas resolución mejorada', 'En <b>IC-5.2 Análisis Cuenca</b>, pulsa <b>Generar capas D8</b> en la cabecera y elige la resolución deseada en el panel que se abre. En <b>SNCZI-Análisis Cuenca</b>, selecciona el MDT en el diálogo de análisis y abre el panel con <b>Generar capas D8</b>. En ambos casos, pulsa <b>Generar capas D8</b> en el panel para obtener terreno, direcciones y red. <b>Mostrar red</b> controla la visibilidad de los cauces en QGIS.'),
+   ('Abrir Generación capas resolución mejorada', 'En <b>Método Racional</b>, pulsa <b>Generar capas D8</b> en la zona GEA, justo a la derecha de <b>IC-5.2 Análisis Cuenca</b>. Este acceso conserva el estilo, el icono y la función del botón original, que sigue disponible en la cabecera del análisis. Elige la resolución en el panel que se abre. En <b>SNCZI-Análisis Cuenca</b>, selecciona el MDT y abre el panel con <b>Generar capas D8</b>. En el panel, pulsa <b>Generar capas D8</b> para obtener terreno, direcciones y red. <b>Mostrar red</b> controla la visibilidad de los cauces en QGIS.'),
    ('Umbral inicio corriente', 'El umbral se expresa en km² de superficie contribuyente. Con <b>Automático</b>, el primer ensayo se orienta al 0,5 % de la cuenca, ajustado a las celdas de la malla. Si no se genera red, se ensayan valores menores. Para ajustarlo manualmente, desmarca <b>Automático</b>. Las flechas cambian el equivalente al 0,01 % del área, con un mínimo de una celda. Un valor menor genera una red más densa.'),
    ('Motores de delineación y red', 'En el análisis de cuenca, el complemento usa GRASS r.watershed cuando está disponible y puede usar TauDEM con PitRemove y D8FlowDir en su ausencia. La herramienta de generación completa utiliza TauDEM con PitRemove, D8FlowDir, AreaD8, Threshold y StreamNet. En Windows de 64 bits, el motor TauDEM 5.5.0 y sus dependencias vienen incluidos. El terreno relleno sirve para encaminar el flujo y las estadísticas se calculan sobre las cotas originales.'),
    ('Exportar los tres productos', '<b>Exportar MDT (.tif)</b> guarda el terreno en su malla. <b>Exportar Dirección de Flujo (.tif)</b> guarda el D8 CAUMAX/Esri en esa malla. <b>Exportar Red de Drenaje (.shp)</b> guarda los cauces y sus atributos. A 25 m se proponen <b>MDT_D8_caumax_25m.tif</b>, <b>Dirección de Flujo_D8_caumax_25m.tif</b> y <b>Red de Drenaje_D8_caumax_25m.shp</b> en la carpeta <b>ResolucionMejorada</b>. Los códigos de dirección son E=1, SE=2, S=4, SO=8, O=16, NO=32, N=64 y NE=128. Conserva los archivos asociados al SHP.'),

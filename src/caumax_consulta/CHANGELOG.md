@@ -1,3 +1,10 @@
+# HidroCAUMAX 1.0.91 (09/12/2026)
+
+- Nuevo acceso directo **Generar capas D8** en la zona GEA del **Método Racional**, inmediatamente a la derecha de **IC-5.2 Análisis Cuenca**.
+- El acceso mantiene el estilo, el icono y la función del botón original de **IC-5.2 Análisis Cuenca**, que se conserva en su ubicación.
+- Los cuatro botones ocupan una fila si caben al ancho original; en caso contrario, **IC-5.2 Análisis Cuenca | Generar capas D8** quedan en la primera fila y **Guardar Cierre | Guardar Divisoria** en la segunda, con el logo a la izquierda abarcando ambas. Se conserva el **ancho y el alto originales** del diálogo.
+- Manual de **38 páginas**, índice interactivo y vistas de ayuda regenerados para documentar ambos accesos, con revisión **1.0.91** y fecha **09/12/2026**.
+
 # HidroCAUMAX 1.0.90 (08/12/2026)
 
 - **Factor de Torrencialidad (K) [I1/Id] = valor** queda en una única línea en los análisis **IC-5.2 y SNCZI**, con el valor dinámico rojo y en negrita.
