@@ -1,0 +1,109 @@
+name: Limpieza puntual de versiones antiguas
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: hidrocaumax-release-cleanup
+  cancel-in-progress: false
+
+jobs:
+  retain-five:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Conservar las cinco versiones verificadas y retirar las anteriores
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          python3 - <<'PY_CLEANUP'
+          import json
+          import os
+          import urllib.request
+
+          REPOSITORY = "jmdiez2026/HidroCAUMAX"
+          KEEP = {'474149256': 'v1.0.90', '473875717': 'v1.0.89', '473596734': 'v1.0.88', '473554769': 'v1.0.87', '472082234': 'v1.0.86'}
+          ALLOWED = {'474149256': 'v1.0.90', '473875717': 'v1.0.89', '473596734': 'v1.0.88', '473554769': 'v1.0.87', '472082234': 'v1.0.86', '472002322': 'v1.0.85', '471979819': 'v1.0.84', '471956564': 'v1.0.83', '471928607': 'v1.0.82', '471897520': 'v1.0.81', '471171072': 'v1.0.80', '471094437': 'v1.0.79', '471075952': 'prueba-1.0.78-cb6ba062fed162013e5c8a56e4c7851be98eaf1f', '471065218': 'prueba-1.0.78-eca71b19c18a4b060d540b75b361c9e55611fb19', '471058502': 'prueba-1.0.78-a30567fd1e2ca4d1096b8a47e67ad59c804ca4ac', '471044314': 'prueba-1.0.78-2776d5cdd2637474e33d77be8602035d1c2e0be1', '471032869': 'prueba-1.0.78-9cd3fe1c40b2895908da80234885263493220b0a', '471022528': 'prueba-1.0.78-c74025367756d2eef1f96a06810025be9463984c', '471008468': 'prueba-1.0.78-ef0c0a0ede5854ad3496bb57b4618e3ab8e6b6b0', '471001120': 'prueba-1.0.78-0dc7c628e56e9a53e3f4d3227998c617ea959c0c', '470988733': 'prueba-1.0.78-466023b1ef5d5f8b94bc3a4cf7694d262c0d5eac', '470599231': 'prueba-1.0.78-61ae9bb2dede44fd6e763d8036b1d8ed2c034dcc', '470303589': 'v1.0.78', '470174938': 'v1.0.77', '470166956': 'v1.0.76', '468980668': 'v1.0.75', '468946556': 'v1.0.74', '468937348': 'v1.0.73', '468917351': 'v1.0.72', '468906984': 'v1.0.71', '468786421': 'v1.0.70', '467869398': 'v1.0.69', '467861393': 'v1.0.68', '467848420': 'v1.0.67', '467703163': 'v1.0.66', '467691811': 'v1.0.65', '467652967': 'v1.0.64', '467622953': 'preview-suelos-1.0.63-92535984b87e', '467532964': 'preview-suelos-1.0.62-b2be48a337d0', '467528798': 'preview-suelos-1.0.62-f337911bea9b', '467474615': 'v1.0.61', '467420711': 'v1.0.60', '467362763': 'v1.0.59', '467354709': 'v1.0.58', '467339051': 'v1.0.57', '466934468': 'v1.0.56', '466901962': 'v1.0.55', '466602144': 'v1.0.54', '466432873': 'v1.0.53', '466404873': 'v1.0.52', '466328161': 'v1.0.51', '466040273': 'v1.0.50', '466018243': 'v1.0.49', '465985288': 'v1.0.48', '465976352': 'v1.0.47', '465927950': 'v1.0.46', '465913716': 'v1.0.44', '465476566': 'v1.0.43', '465203915': 'v1.0.42', '464443815': 'v1.0.41', '464370017': 'v1.0.40', '462476573': 'v1.0.39', '462402519': 'v1.0.38', '462390490': 'v1.0.37', '462362044': 'v1.0.36', '462327870': 'v1.0.35', '461906986': 'v1.0.33', '461513265': 'v1.0.30', '461510716': 'v1.0.29', '461505071': 'v1.0.28', '461472199': 'v1.0.27', '461103011': 'v1.0.26', '461078871': 'v1.0.25', '461036327': 'v1.0.24', '460917794': 'v1.0.23', '460546682': 'v1.0.22', '460486901': 'v1.0.21', '460467811': 'v1.0.20', '460448546': 'v1.0.19', '460417609': 'v1.0.18', '460370877': 'v1.0.17', '460252303': 'v1.0.16', '460009158': 'v1.0.15', '459855057': 'v1.0.14', '459838009': 'v1.0.13', '459819274': 'v1.0.12', '459758410': 'v1.0.11', '459745014': 'v1.0.10', '459671520': 'v1.0.9', '459424348': 'v1.0.8', '459370352': 'v1.0.7', '459340403': 'v1.0.6', '459267573': 'v1.0.5', '459242709': 'v1.0.4', '459109573': 'v1.0.3', '458782478': 'v1.0.2', '458723048': 'v1.0.1', '458698128': 'v1.0'}
+          assert os.environ["GITHUB_REPOSITORY"] == REPOSITORY
+          BASE = "https://api.github.com/repos/" + REPOSITORY
+          HEADERS = {
+              "Authorization": "Bearer " + os.environ["GITHUB_TOKEN"],
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28",
+              "User-Agent": "HidroCAUMAX-authorized-release-cleanup",
+          }
+
+          def api(path, method="GET"):
+              request = urllib.request.Request(BASE + path, headers=HEADERS, method=method)
+              with urllib.request.urlopen(request, timeout=45) as response:
+                  data = response.read()
+                  if method == "DELETE":
+                      assert response.status == 204, response.status
+                      return None
+                  return json.loads(data)
+
+          def releases():
+              result = []
+              page = 1
+              while True:
+                  batch = api("/releases?per_page=100&page=" + str(page))
+                  result.extend(batch)
+                  if len(batch) < 100:
+                      return result
+                  page += 1
+
+          def identity(items):
+              return {str(item["id"]): item["tag_name"] for item in items}
+
+          def assets(items):
+              return {
+                  str(item["id"]): sorted(
+                      (asset["id"], asset["name"], asset["size"], asset.get("digest"))
+                      for asset in item["assets"]
+                  )
+                  for item in items if str(item["id"]) in KEEP
+              }
+
+          def tags():
+              return {
+                  item["ref"]: (item["object"]["type"], item["object"]["sha"])
+                  for item in api("/git/matching-refs/tags/")
+              }
+
+          before = releases()
+          initial = identity(before)
+          assert len(initial) == len(before), "Duplicate release IDs"
+          assert all(ALLOWED.get(rid) == tag for rid, tag in initial.items()), "Unexpected release: aborting"
+          assert all(initial.get(rid) == tag for rid, tag in KEEP.items()), "Protected release missing"
+          latest = sorted(before, key=lambda item: (item["published_at"] or item["created_at"], item["id"]), reverse=True)[:5]
+          assert identity(latest) == KEEP, "The latest five releases have changed"
+          protected_assets = assets(before)
+          original_tags = tags()
+          pending = [item for item in before if str(item["id"]) not in KEEP]
+          print("Protected releases:", ", ".join(KEEP.values()), flush=True)
+          print("Releases currently present:", len(before), "; releases to delete:", len(pending), flush=True)
+          removed = []
+          for item in reversed(pending):
+              rid = str(item["id"])
+              assert rid not in KEEP and ALLOWED[rid] == item["tag_name"]
+              api("/releases/" + rid, method="DELETE")
+              removed.append(item["tag_name"])
+              print("DELETED", rid, item["tag_name"], flush=True)
+
+          after = releases()
+          assert identity(after) == KEEP and len(after) == 5, "Final release list does not match the protected five"
+          assert assets(after) == protected_assets, "An asset of a protected release has changed"
+          assert tags() == original_tags, "Tag references have changed"
+          summary = ["# Limpieza puntual de versiones", "", "Resultado: **correcto**.", "",
+                     "- Publicaciones eliminadas en este proceso: " + str(len(removed)),
+                     "- Publicaciones conservadas: " + ", ".join(KEEP.values()),
+                     "- Archivos de las cinco publicaciones conservadas: sin cambios.",
+                     "- Etiquetas Git y sus commits: sin cambios."]
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
+              handle.write("\n".join(summary) + "\n")
+          print("SUCCESS: exactly five releases remain; their assets and all Git tags are unchanged.", flush=True)
+          PY_CLEANUP
