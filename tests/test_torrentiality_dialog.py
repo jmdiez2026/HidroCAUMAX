@@ -288,9 +288,13 @@ class TorrentialityDialogTests(unittest.TestCase):
             with self.subTest(kind=kind):
                 self.open_kind(kind)
                 self.complete_mean()
-                self.dialog.resize(1100, 950)
                 self.dialog.analysis_tabs.setCurrentIndex(1)
                 self.dialog.show()
+                self.drain()
+                # The first show applies the requested CAUMAX overlay. This
+                # test measures the K row after an explicit user-sized view.
+                self.assertTrue(self.dialog._initial_placement_done)
+                self.dialog.resize(1100, 950)
                 self.drain()
                 label, value = self.widget.k_factor_label, self.widget.k_value_label
                 self.assertLessEqual(value.geometry().left() - label.geometry().right(), 8)
