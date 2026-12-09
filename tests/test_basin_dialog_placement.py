@@ -123,7 +123,10 @@ class BasinDialogPlacementTests(unittest.TestCase):
                 self.addCleanup(source.close)
                 dialog = self.make_dialog(kind, source)
                 self.show(dialog)
-                self.assertIsNone(dialog.parentWidget())
+                # Only IC-5.2 shares the QGIS window group with its native
+                # calculator; SNCZI keeps its original independent ownership.
+                self.assertIs(dialog.parentWidget(), self.host if kind == 'rational' else None)
+                self.assertTrue(dialog.isWindow())
                 self.assertFalse(bool(dialog.windowFlags() & Qt.WindowStaysOnTopHint))
                 self.assertFalse(dialog.isModal())
                 self.assertIs(dialog._placement_origin, source)
@@ -131,6 +134,7 @@ class BasinDialogPlacementTests(unittest.TestCase):
                 source.activateWindow()
                 self.app.processEvents()
                 self.assertTrue(source.isVisible())
+                self.assertTrue(dialog.isVisible())
                 dialog.raise_()
                 dialog.activateWindow()
                 self.app.processEvents()

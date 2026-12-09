@@ -195,10 +195,13 @@ class BasinDialog(QDialog):
     torrentiality_changed = pyqtSignal()
 
     def __init__(self, query, iface, parent=None, saved_session=None, *, rational_d8_handler=None):
-        # No dialog-owner stacking: both title bars must raise their window.
+        # Independent title bars, but keep IC-5.2 in QGIS's window group so
+        # focusing the native calculator cannot put its analysis behind QGIS.
         source_window = parent.window() if parent is not None else None
         independent_window = isinstance(source_window, QDialog)
-        super().__init__(None if independent_window else parent)
+        qgis_owner = (iface.mainWindow() if independent_window and is_rational_query(query)
+                      else None)
+        super().__init__(qgis_owner if independent_window else parent)
         self.setObjectName('CaumaxCuencaHidrograficaDialog')
         self.setWindowTitle('HidroCAUMAX · IC-5.2-Análisis Cuenca' if is_rational_query(query)
                             else 'HidroCAUMAX · SNCZI-Análisis Cuenca')
