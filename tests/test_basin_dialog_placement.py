@@ -137,7 +137,9 @@ class BasinDialogPlacementTests(unittest.TestCase):
                 self.assertTrue(dialog.isVisible())
                 source.close()
                 self.app.processEvents()
-                self.assertFalse(dialog.isVisible())
+                # WA_DeleteOnClose deletes the C++ widget after native closes.
+                from qgis.PyQt import sip
+                self.assertTrue(sip.isdeleted(dialog) or not dialog.isVisible())
 
     def test_user_geometry_survives_parent_QGIS_tab_and_hide_show_events_in_both_accesses(self):
         for kind in ('rational', 'snczi'):
