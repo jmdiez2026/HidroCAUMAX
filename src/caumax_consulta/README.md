@@ -1,5 +1,11 @@
 # HidroCAUMAX v.1.0
 
+## HidroCAUMAX 1.0.93 (09/12/2026)
+
+- En **Lluvias Máximas (Pd-T)** de los dos análisis, **IC-5.2 y SNCZI**, los títulos pasan a ser exactamente **Precipitaciones máximas anuales en la cuenca (CEDEX, 500x500m)** y **Torrencialidad de la lluvia (CEDEX, 500x500m)**.
+- La sección de Factor R utiliza el título exacto **Erosividad de la lluvia: Factor R - USLE (INES, 25x25m)**, también en **IC-5.2 y SNCZI**.
+- Manual de usuario de **38 páginas**, índice interactivo y vistas de ayuda actualizados a **1.0.93** con los tres encabezados. Se conservan las mejoras de la revisión 1.0.92.
+
 ## HidroCAUMAX 1.0.92 (09/12/2026)
 
 - En **Método Racional**, la fila **Factor de Intensidad (mm/h)** muestra automáticamente la intensidad media diaria corregida: **Id = precipitación corregida / 24**, con dos decimales y coma decimal. Por ejemplo, **63,91 / 24 = 2,66 mm/h**. La celda es de solo lectura y se actualiza al cambiar la precipitación corregida.
@@ -31,7 +37,7 @@
 - **IC-5.2** abre en **Caudales Máximos (Qp-T)**. El período calculado en CAUMAX selecciona su fila en azul oscuro y su punto con un círculo amarillo. La MCO permanece como un resultado más y se selecciona automáticamente solo al calcularla. El resumen **Para T=… → Qp=… m³/s** aparece en negrita con fondo cian claro.
 - Guardar y abrir una aplicación conserva los valores efectivos utilizados en el cálculo, su precisión y las marcas de edición, junto con el caudal guardado.
 
-Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica del paquete es **1.0.92** y la identificación visible es **HidroCAUMAX v.1.0**. Incluye procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales, **P₀ y precipitación máxima diaria de la cuenca**, e interpretación automática local. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio.
+Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica del paquete es **1.0.93** y la identificación visible es **HidroCAUMAX v.1.0**. Incluye procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales, **P₀ y precipitación máxima diaria de la cuenca**, e interpretación automática local. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio.
 
 En IC-5.2 y SNZI, el recuadro de Po incluye las superficies y porcentajes por grupo hidrológico HYSOGs, con recorte y exportación. Seleccionar una fila resalta ese grupo en la cuenca. Con la mano de QGIS, un clic dentro de la cuenca selecciona la fila correspondiente. **Flujo D8** abre en el primer fotograma y espera a que pulses **Reproducir**.
 
@@ -446,9 +452,9 @@ El runtime empaquetado es para Windows de 64 bits. Linux/macOS pueden utilizar m
 
 ## Instalación y uso
 
-Como alternativa al ZIP, Windows dispone de **HidroCAUMAX_v1_0_92_Setup.exe** en la misma publicación. Cierra QGIS y ejecuta el asistente. Usa automáticamente el perfil default. La instalación es por usuario y conserva una copia de la versión anterior. Después abre QGIS con ese perfil y activa el complemento. [Publicación de GitHub](https://github.com/jmdiez2026/HidroCAUMAX/releases/tag/v1.0.92)
+Como alternativa al ZIP, Windows dispone de **HidroCAUMAX_v1_0_93_Setup.exe** en la misma publicación. Cierra QGIS y ejecuta el asistente. Usa automáticamente el perfil default. La instalación es por usuario y conserva una copia de la versión anterior. Después abre QGIS con ese perfil y activa el complemento. [Publicación de GitHub](https://github.com/jmdiez2026/HidroCAUMAX/releases/tag/v1.0.93)
 
-1. Antes de actualizar, realiza la migración previa de resultados a `C:\HidroCAUMAX` y conserva los originales; después instala **HidroCAUMAX_v1_0_92.zip**, sin descomprimir, desde **Complementos → Administrar e instalar complementos → Instalar a partir de ZIP**. Acepta sustituir la instalación auxiliar anterior y reinicia QGIS después de actualizar para cargar todos los módulos de esta revisión. El nombre visible es **HidroCAUMAX v.1.0**; la carpeta interna sigue siendo **caumax_consulta** para conservar la continuidad de la actualización.
+1. Antes de actualizar, realiza la migración previa de resultados a `C:\HidroCAUMAX` y conserva los originales; después instala **HidroCAUMAX_v1_0_93.zip**, sin descomprimir, desde **Complementos → Administrar e instalar complementos → Instalar a partir de ZIP**. Acepta sustituir la instalación auxiliar anterior y reinicia QGIS después de actualizar para cargar todos los módulos de esta revisión. El nombre visible es **HidroCAUMAX v.1.0**; la carpeta interna sigue siendo **caumax_consulta** para conservar la continuidad de la actualización.
 2. Activa CAUMAX, carga sus capas y abre **Mapa de caudales máximos → Consulta de capas de caudales máximos**. Selecciona periodo y punto; pulsa **Consultar**.
 3. Una consulta válida habilita **Cuenca hidrográfica**, a la izquierda del informe nativo. Su texto conserva el **110 %** del tamaño de los botones de la derecha; en esta revisión la altura del botón aumenta otro **10 %** respecto a 1.2.10, con redondeo al píxel más cercano. La anchura reserva espacio para el texto completo y el logotipo **GEA-UVa**.
 4. Pulsa el botón para calcular la cuenca. El diálogo se alinea con el borde derecho de QGIS, usa toda su altura y aproximadamente el **36 %** de su anchura. Sigue los cambios de posición y tamaño de QGIS. **Morfología de la Cuenca** presenta la tabla blanca de 19 parámetros: **Parámetro, Valor, Unidad e Interpretación**, con anchuras orientativas **40/13/9/38 %** y espacio mínimo para leer la cabecera Unidad. Valor y Unidad se centran. Interpretación se rellena automáticamente al terminar el cálculo; cada texto ocupa como máximo tres líneas y se conserva completo, con su criterio y referencia, en la ayuda de la celda. Las observaciones técnicas se conservan en los resultados y el informe; se retira su recuadro bajo la tabla.
@@ -581,7 +587,7 @@ Bajo los parámetros, la curva hipsométrica muestra **área situada por encima 
 
 El panel de cuantiles consulta **T = 2, 5, 10, 25, 100 y 500 años** en la **celda original de CAUMAX**, usando el punto original de consulta, aunque después se ajuste el cierre manualmente. Ofrece **Q(T)** y **T(Q)** por interpolación lineal de Q respecto a log(T). La extrapolación está **activada por defecto** en las consultas nuevas y se respeta la opción de los proyectos guardados. La tabla muestra **Periodo de retorno T (años)** y **Caudal máximo instantáneo (Qci-n) [m3/s]**, centrados. Los años se presentan como enteros y los demás valores del panel con un máximo de dos decimales, conservando la precisión de los datos originales. Los gráficos **Qci vs. T** y **T vs. Qci** usan marcas enteras, diez marcas verticales de caudal y doce de periodo cuando el intervalo permite esos enteros, con márgenes medidos y disposición vertical si falta anchura. Conserva los cuantiles originales y los NoData sin forzar su monotonía; si la inversa ofrece varias soluciones o un intervalo, los muestra. Datos, entradas y casillas se guardan por resolución y se recuperan sin los rásteres fuente.
 
-## Torrencialidad de la lluvia
+## Torrencialidad de la lluvia (CEDEX, 500x500m)
 
 La pestaña **Lluvias Máximas (Pd-T)** incorpora esta sección debajo de las dos gráficas en **IC-5.2 y SNCZI**. El **Factor de Torrencialidad (K) [I1/Id]** es adimensional y se calcula como `Σ(I1/Id × área válida intersectada) / Σ(área válida intersectada)` dentro de la divisoria de la resolución activa. Se toma la capa **I1Id** del grupo **CAPAS_CAUMAX**, admitiendo también el nombre nativo **CAUMAX_CAPAS**. Se conservan la malla, la escala y el desplazamiento del ráster de origen; las celdas NoData, enmascaradas o con valores no positivos se excluyen y se indica la cobertura parcial.
 
@@ -591,7 +597,7 @@ Cuando el análisis IC-5.2 está vinculado al Método Racional, se actualiza **F
 
 ## P₀ y precipitación máxima diaria de la cuenca
 
-La interfaz presenta dos recuadros separados: **Umbral de Escorrentía (P₀)** y **Precipitación máxima diaria de la cuenca**.
+La interfaz presenta dos recuadros separados: **Umbral de Escorrentía (P₀)** y **Precipitaciones máximas anuales en la cuenca (CEDEX, 500x500m)**. El segundo título aparece en **Lluvias Máximas (Pd-T)** de los análisis **IC-5.2 y SNCZI**.
 
 Los botones permiten calcular estos datos para la **superficie activa de la cuenca**. Además, cambiar la resolución o el grado de suavizado desencadena el recálculo automático. Se usa toda la superficie seleccionada, incluida la divisoria suavizada cuando está activa; no solo la celda de cierre. Consulta las capas P₀ y de precipitación para **T = 2, 5, 10, 25, 100 y 500 años** configuradas en CAUMAX y conserva sus rutas y resultados. Cambiar de MDT no modifica los valores de esas cartografías: cambia el polígono sobre el que se obtiene la media.
 

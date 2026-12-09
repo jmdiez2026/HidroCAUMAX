@@ -1,5 +1,5 @@
 {
-  "revision": "1.0.92",
+  "revision": "1.0.93",
   "titles": [
     "Portada",
     "Índice",
@@ -32,7 +32,7 @@
     "Editar celdas desde el mapa y la tabla",
     "Operaciones, deshacer y guardar",
     "Consultar los cuantiles Pd y el período T",
-    "Erosionabilidad de la lluvia Factor R - USLE",
+    "Erosividad de la lluvia: Factor R - USLE (INES, 25x25m)",
     "Exportar GeoTIFF, Excel e informe PDF",
     "Guardar cierres, divisorias y aplicaciones",
     "Abrir proyecto: identificación automática",
@@ -318,7 +318,7 @@
         "rect": [
           0.09407407673232684,
           0.776823751033275,
-          0.4689049876473842,
+          0.564994957959068,
           0.791647539330419
         ],
         "page": 31
@@ -508,27 +508,27 @@
       {
         "rect": [
           0.7245289780216231,
-          0.2720071059443701,
+          0.30051440089050496,
           0.8877888279446468,
-          0.2876860601665042
+          0.31619335511263913
         ],
         "url": "https://iepnb.gob.es/geoserver/INES/wcs"
       },
       {
         "rect": [
           0.11976217305555883,
-          0.4347362116796566,
+          0.46324350662579145,
           0.21629781415862512,
-          0.45041523839959074
+          0.4789225333457256
         ],
         "url": "https://www.miteco.gob.es/es/biodiversidad/temas/inventarios-nacionales/inventario-nacional-erosion-suelos/estado_actual.html"
       },
       {
         "rect": [
           0.45563855000438325,
-          0.45492887893316875,
+          0.48343617387930365,
           0.5758412159546888,
-          0.47060790565310295
+          0.4991152005992378
         ],
         "url": "https://www.miteco.gob.es/content/dam/miteco/es/biodiversidad/servicios/banco-datos-naturaleza/1-ines/1memorias/libro_ines_40_segovia_tcm30-153960.pdf#page=65"
       }
@@ -540,9 +540,9 @@
     [],
     []
   ],
-  "pdf_sha256": "23ff436b3d506debdb41161736fac36515229465db423e3bbe62e04cb104f431",
+  "pdf_sha256": "357340ca98fa972dda9bc5cb49e3deac0a7fd884d8c6ed4bdcf8431b776ccefb",
   "sources_sha256": {
-    "scripts/build_manual.py": "4005afdeed45a9e920dc9e1ef6e343cf00ab3f91a74633aa00ed57c007818ad2",
+    "scripts/build_manual.py": "bf7d8c106f1ebd0e0855dadad44b24938bd5f5391060e2b35ed4ccc0a2cd79f2",
     "src/caumax_consulta/po_style.py": "cc5e95c0c5b332b232750393708f2251c4e91561a9c9d49bddffcac35eb33e98"
   }
 }

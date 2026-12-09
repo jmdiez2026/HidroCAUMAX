@@ -50,7 +50,7 @@ class TorrentialityWidgetTests(unittest.TestCase):
         self.assertGreaterEqual(chart_index, 0)
         self.assertEqual(layout.indexOf(widget.k_group), chart_index + 1)
         self.assertTrue(widget.rainfall_group.isAncestorOf(widget.k_group))
-        self.assertEqual(widget.k_title_label.text(), 'Torrencialidad de la lluvia')
+        self.assertEqual(widget.k_title_label.text(), 'Torrencialidad de la lluvia (CEDEX, 500x500m)')
         self.assertTrue(widget.k_title_label.font().bold())
         self.assertEqual(widget.k_factor_label.text(), 'Factor de Torrencialidad (K) [I1/Id] =')
         self.assertFalse(widget.k_factor_label.wordWrap())

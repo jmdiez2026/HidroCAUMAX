@@ -297,7 +297,7 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         self.assertEqual(self.widget.p0_group.title(),
                          'Umbral de Escorrentía (Po) medio de la cuenca')
         self.assertEqual(self.widget.rainfall_group.title(),
-                         'Precipitaciones máximas anuales en la cuenca (CEDEX)')
+                         'Precipitaciones máximas anuales en la cuenca (CEDEX, 500x500m)')
         cancel_spy = QSignalSpy(self.widget.cancel_requested)
         before = self.widget.snapshot()
         self.widget.set_busy(True, "Calculando cobertura…")
