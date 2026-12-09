@@ -68,11 +68,13 @@ class StormBlocksWidgetTests(unittest.TestCase):
         self.assertEqual([(w.pattern_combo.itemData(i), w.pattern_combo.itemText(i))
                           for i in range(w.pattern_combo.count())], list(STORM_PATTERNS))
         self.assertEqual(w.export_button.text(), 'Exportar Aguacero e IDF')
-        self.assertGreaterEqual(w.export_button.minimumHeight(), 28)
+        self.assertEqual(w.export_button.height(), 17)
         self.assertEqual(w.panels_layout.direction(), QBoxLayout.TopToBottom)
-        self.assertLess(w.panels_layout.indexOf(w.idf_panel), w.panels_layout.indexOf(w.block_panel))
-        self.assertLess(w.main_layout.indexOf(w.panels), w.main_layout.indexOf(w.block_table_section))
-        self.assertLess(w.main_layout.indexOf(w.block_table_section), w.main_layout.indexOf(w.idf_table_section))
+        self.assertLess(w.panels_layout.indexOf(w.block_panel), w.panels_layout.indexOf(w.idf_panel))
+        self.assertLess(w.block_panel.layout().indexOf(w.block_plot),
+                        w.block_panel.layout().indexOf(w.block_table_section))
+        self.assertLess(w.idf_panel.layout().indexOf(w.idf_plot),
+                        w.idf_panel.layout().indexOf(w.idf_table_section))
         self.assertTrue(w.block_table.isHidden())
         self.assertTrue(w.idf_table.isHidden())
         self.assertEqual(w.pluviogram_disclosure.text(), 'Valores del pluviograma')
@@ -437,8 +439,8 @@ class StormBlocksWidgetTests(unittest.TestCase):
                         for plot in (w.idf_plot, w.block_plot):
                             self.assertGreaterEqual(plot.height(), 200)
                             self.assertLessEqual(plot.height(), 224)
-                        self.assertGreater(w.block_plot.mapTo(w, QPoint()).y(),
-                                           w.idf_plot.mapTo(w, QPoint(0, w.idf_plot.height())).y())
+                        self.assertGreater(w.idf_plot.mapTo(w, QPoint()).y(),
+                                           w.block_plot.mapTo(w, QPoint(0, w.block_plot.height())).y())
                         if width == 400 and (mode == 'custom' or font_size == 12):
                             self.assertGreater(w.controls_scroll.horizontalScrollBar().maximum(), 0)
                         elif width == 670:

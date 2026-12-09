@@ -39,7 +39,7 @@ BUTTON_NAME = 'btnGenerarCapasResolucionMejoradaHidroCAUMAX'
 PANEL_NAME = 'HidroCAUMAXRationalLayersContainer'
 BASIN_BUTTON_NAME = 'btnCuencaHidrograficaRacionalHidroCAUMAX'
 BASIN_BUTTON_STYLE = '''
-QPushButton { border: 1px solid #12395F; border-radius: 3px; padding: 2px 6px; }
+QPushButton { border: 1px solid #12395F; border-radius: 3px; padding: 1px 3px; }
 ''' + ANALYSIS_BUTTON_COLORS
 _FLOW_INPUTS = ('txtArea', 'txtConcentrationTime', 'txtI1Id', 'txtRainfall',
                 'txtIntensityFactor', 'txtP0', 'txtP0Corrector', 'txtUniformity',
@@ -817,21 +817,18 @@ class RationalLayersBridge(QObject):
         frame.setObjectName(ACTION_FRAME_NAME)
         frame.setStyleSheet(f'QFrame#{ACTION_FRAME_NAME} {{ border: 1px solid #7EB4D0; '
                            'border-radius: 3px; background-color: #F2F9FD; }')
-        rows = QGridLayout(frame)
-        rows.setContentsMargins(5, 0, 5, 0)
-        rows.setHorizontalSpacing(6)
-        rows.setVerticalSpacing(0)
-        rows.setColumnStretch(1, 1)
+        # Single compact GEA band, independent of bridge loading order.
+        rows = QHBoxLayout(frame)
+        rows.setContentsMargins(5, 1, 5, 1)
+        rows.setSpacing(3)
         save_row = QHBoxLayout()
         save_row.setObjectName(SAVE_ACTION_ROW_NAME)
         save_row.setContentsMargins(0, 0, 0, 0)
-        save_row.setSpacing(6)
-        rows.addLayout(save_row, 0, 1)
+        save_row.setSpacing(3)
         action_row = QHBoxLayout()
         action_row.setObjectName('HidroCAUMAXPrimaryActions')
         action_row.setContentsMargins(0, 0, 0, 0)
-        action_row.setSpacing(6)
-        rows.addLayout(action_row, 1, 1)
+        action_row.setSpacing(3)
         closure_button = QPushButton('Guardar Cierre', frame)
         closure_button.setObjectName(SAVE_CLOSURE_NAME)
         closure_button.setStyleSheet(ACTION_BUTTON_STYLE)
@@ -855,27 +852,27 @@ class RationalLayersBridge(QObject):
         # This native shortcut uses the dark GEA palette; the original basin
         # action keeps its own appearance, icon, compact font and callback.
         d8_button.setStyleSheet(d8_button.styleSheet() + ANALYSIS_BUTTON_COLORS)
+        compact_gea_button(d8_button)
         d8_button.setToolTip(D8_RATIONAL_TOOLTIP)
         d8_button.setEnabled(False)
-        action_row.addWidget(basin_button, 0, Qt.AlignLeft)
-        action_row.addStretch()
         save_row.addWidget(closure_button, 0, Qt.AlignLeft | Qt.AlignVCenter)
         save_row.addWidget(d8_button, 0, Qt.AlignLeft | Qt.AlignVCenter)
-        save_row.addStretch()
+        action_row.addWidget(basin_button, 0, Qt.AlignRight | Qt.AlignVCenter)
         logo = QLabel(frame)
         logo.setObjectName('HidroCAUMAXSharedGEALogo')
         logo.setToolTip('GEA · Universidad de Valladolid')
         logo.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         pixmap = QPixmap(str(LOGO_PATH))
         if not pixmap.isNull():
-            previous_height = closure_button.minimumHeight() + rows.verticalSpacing() + basin_button.minimumHeight()
             pixel_ratio = frame.devicePixelRatioF()
-            logo_pixmap = pixmap.scaledToHeight(round(previous_height * .60 * pixel_ratio), Qt.SmoothTransformation)
+            height = closure_button.minimumHeight()
+            logo_pixmap = pixmap.scaledToHeight(round(height * pixel_ratio), Qt.SmoothTransformation)
             logo_pixmap.setDevicePixelRatio(pixel_ratio)
             logo.setPixmap(logo_pixmap)
-        # Always keep the requested two rows. The export bridge inserts
-        # Divisoria after Cierre, before D8, independently of load order.
-        rows.addWidget(logo, 0, 0, 2, 1, Qt.AlignVCenter)
+        rows.addWidget(logo, 0, Qt.AlignVCenter)
+        rows.addLayout(save_row, 0)
+        rows.addStretch(1)
+        rows.addLayout(action_row, 0)
         layout.addWidget(frame)
         error = QLabel(container)
         error.setTextFormat(Qt.PlainText)

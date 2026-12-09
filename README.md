@@ -1,5 +1,13 @@
 # HidroCAUMAX
 
+## HidroCAUMAX 1.0.95 (09/12/2026)
+
+- **IC-5.2 y SNCZI:** los diálogos de análisis son ventanas independientes a efectos de activación. Al pulsar su título, CAUMAX o HidroCAUMAX pasa delante sin cerrar el otro; conservan posición inicial, tamaños manuales, avisos y cierre coordinado.
+- **Método Racional:** la banda GEA pasa a una única fila: **GEA → Guardar Cierre → Guardar Divisoria → Generar capas D8 → IC-5.2 Análisis Cuenca**. El logo reduce su altura y los botones quedan alineados; el análisis ocupa el extremo derecho sin ensanchar el diálogo.
+- **Aguacero Bloques:** el **Pluviograma Sintético** se presenta antes de la función IDF. Cada desplegable de valores queda debajo de su propia gráfica. El botón **Exportar Aguacero e IDF** reduce la altura al 60 % (17 px).
+- Se sugiere **IDF-Pluviograma Sintético.xlsx** y se pregunta ruta/nombre. Un único archivo Excel contiene una sola hoja con las **dos tablas** y **dos gráficos Excel editables vinculados**; el de aguacero representa precipitación e intensidad en escalas separadas y, si está activada, la precipitación acumulada. Se mantiene la exportación a PNG, SVG y PDF.
+- Se conserva el cálculo nativo y la precisión numérica. El nombre público del instalador sigue siendo **HidroCAUMAX 1.0**.
+
 ## HidroCAUMAX 1.0.94 (09/12/2026)
 
 - El asistente de instalación de Windows muestra el nombre público exacto **HidroCAUMAX 1.0**. La revisión técnica **1.0.94** se conserva para las actualizaciones y la verificación del paquete.

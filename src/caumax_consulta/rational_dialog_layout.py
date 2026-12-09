@@ -265,19 +265,23 @@ class RationalDialogLayout(QObject):
                         self._gea_rows.append((row, row.direction()))
                     buttons = [row.itemAt(i).widget() for i in range(row.count())
                                if row.itemAt(i).widget() is not None]
-                    logo = frame.findChild(QLabel, 'HidroCAUMAXSharedGEALogo')
-                    logo_width = logo.sizeHint().width() if logo is not None else 0
-                    needed = logo_width + sum(button.sizeHint().width() for button in buttons)
-                    needed += max(0, len(buttons) - 1) * row.spacing() + 24
                     if not any(saved[0] is frame for saved in self._gea_frames):
                         self._gea_frames.append((frame, frame.minimumWidth()))
-                    # The horizontal row must not impose its total width as a
-                    # hard dialog minimum before it can switch to a column.
-                    frame.setMinimumWidth(logo_width + max((button.sizeHint().width()
-                                                          for button in buttons), default=0) + 24)
-                    direction = QBoxLayout.LeftToRight if self.dialog.width() - 16 >= needed else QBoxLayout.TopToBottom
-                    if row.direction() != direction:
-                        row.setDirection(direction)
+                    if isinstance(frame.layout(), QBoxLayout):
+                        frame.setMinimumWidth(0)
+                        if row.direction() != QBoxLayout.LeftToRight:
+                            row.setDirection(QBoxLayout.LeftToRight)
+                    else:
+                        logo = frame.findChild(QLabel, 'HidroCAUMAXSharedGEALogo')
+                        logo_width = logo.sizeHint().width() if logo is not None else 0
+                        needed = logo_width + sum(button.sizeHint().width() for button in buttons)
+                        needed += max(0, len(buttons) - 1) * row.spacing() + 24
+                        frame.setMinimumWidth(logo_width + max((button.sizeHint().width()
+                                                              for button in buttons), default=0) + 24)
+                        direction = (QBoxLayout.LeftToRight if self.dialog.width() - 16 >= needed
+                                     else QBoxLayout.TopToBottom)
+                        if row.direction() != direction:
+                            row.setDirection(direction)
                     # Propagate the new footer height synchronously before
                     # settling a drag against the opposite window edge.
                     ancestor = frame

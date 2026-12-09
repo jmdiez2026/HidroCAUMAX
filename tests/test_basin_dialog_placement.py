@@ -113,6 +113,32 @@ class BasinDialogPlacementTests(unittest.TestCase):
                 self.assertGreater(dialog.maximumHeight(), dialog.height())
                 dialog.hide()
 
+    def test_independent_title_bars_allow_both_dialogs_to_raise(self):
+        for kind in ('rational', 'snczi'):
+            with self.subTest(kind=kind):
+                source = QDialog(self.host)
+                source.setAttribute(Qt.WA_DontShowOnScreen)
+                source.setGeometry(150, 30, 600, 450)
+                source.show()
+                self.addCleanup(source.close)
+                dialog = self.make_dialog(kind, source)
+                self.show(dialog)
+                self.assertIsNone(dialog.parentWidget())
+                self.assertFalse(bool(dialog.windowFlags() & Qt.WindowStaysOnTopHint))
+                self.assertFalse(dialog.isModal())
+                self.assertIs(dialog._placement_origin, source)
+                source.raise_()
+                source.activateWindow()
+                self.app.processEvents()
+                self.assertTrue(source.isVisible())
+                dialog.raise_()
+                dialog.activateWindow()
+                self.app.processEvents()
+                self.assertTrue(dialog.isVisible())
+                source.close()
+                self.app.processEvents()
+                self.assertFalse(dialog.isVisible())
+
     def test_user_geometry_survives_parent_QGIS_tab_and_hide_show_events_in_both_accesses(self):
         for kind in ('rational', 'snczi'):
             with self.subTest(kind=kind):

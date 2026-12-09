@@ -30,6 +30,8 @@ _CHART = workbook._CHART
 _HEADER_ROW = 35
 _FIRST_ROW = _HEADER_ROW + 1
 _DIRECTORY_KEY = 'HidroCAUMAX/storm_blocks/export_directory'
+_WORKSHEET_NAME = 'IDF y Pluviograma'
+_STORM_OFFSET = 11
 _FILTERS = (
     ('Libro de Excel con datos y gráficos (*.xlsx)', '.xlsx'),
     ('Imagen PNG (*.png)', '.png'),
@@ -164,9 +166,9 @@ def _axis(*args, grid=True):
 
 def _idf_chart(result, rows, config):
     style = _style(config, 'idf_style', '207CAA')
-    series = _xy_series(0, 'Intensidad IDF', 'Curva IDF', rows, 0, 2, style)
-    series += _xy_series(1, 'Intensidad en Tc', 'Curva IDF', rows[:1], 5, 6, ('6D7F44', 0, 'solid'), marker=True)
-    series += _xy_series(2, 'Intensidad en D', 'Curva IDF', rows[:1], 8, 9, ('B8852E', 0, 'solid'), marker=True)
+    series = _xy_series(0, 'Intensidad IDF', _WORKSHEET_NAME, rows, 0, 2, style)
+    series += _xy_series(1, 'Intensidad en Tc', _WORKSHEET_NAME, rows[:1], 5, 6, ('6D7F44', 0, 'solid'), marker=True)
+    series += _xy_series(2, 'Intensidad en D', _WORKSHEET_NAME, rows[:1], 8, 9, ('B8852E', 0, 'solid'), marker=True)
     limits = config.get('idf_range', (5, 1440))
     if (not isinstance(limits, (tuple, list)) or len(limits) != 2
             or not all(isinstance(value, (int, float)) and math.isfinite(value) for value in limits)
@@ -186,37 +188,41 @@ def _storm_series(index, title, rows, column, *, line=None, color=None, labels=F
     label_xml = '<c:dLbls><c:showVal val="1"/></c:dLbls>' if labels else ''
     return (f'<c:ser><c:idx val="{index}"/><c:order val="{index}"/>'
             f'<c:tx><c:v>{_text(title)}</c:v></c:tx><c:spPr>{graphical}</c:spPr>{symbols}{label_xml}'
-            f'<c:cat>{_reference("Aguacero", 2, [row[2] for row in rows])}</c:cat>'
-            f'<c:val>{_reference("Aguacero", column, [row[column] for row in rows])}</c:val>'
+            f'<c:cat>{_reference(_WORKSHEET_NAME, _STORM_OFFSET + 2, [row[2] for row in rows])}</c:cat>'
+            f'<c:val>{_reference(_WORKSHEET_NAME, _STORM_OFFSET + column, [row[column] for row in rows])}</c:val>'
             + ('<c:smooth val="0"/>' if line else '') + '</c:ser>')
 
 
 def _storm_chart(result, rows, config):
-    precipitation = config.get('ordinate') == 'precipitation'
-    column = 3 if precipitation else 4
-    title = 'Pluviograma (mm)' if precipitation else 'Hietograma (mm/h)'
     color, _, _ = _style(config, 'block_style', '4B9DC1')
-    bars = _storm_series(0, title, rows, column, color=color, labels=config.get('labels', False))
-    plot = ('<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/>'
-            f'{bars}<c:gapWidth val="0"/><c:overlap val="0"/>'
+    bars = _storm_series(0, 'Pluviograma (mm)', rows, 3,
+                         color=color, labels=config.get('labels', False))
+    # Precipitation and intensity are both native, editable Excel series.
+    intensity = _storm_series(1, 'Hietograma (mm/h)', rows, 4,
+                              line=('207CAA', 2, 'solid'))
+    plot = ('<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>'
+            '<c:varyColors val="0"/>' + bars + '<c:gapWidth val="0"/>'
             '<c:axId val="10"/><c:axId val="20"/></c:barChart>')
-    accumulated = bool(config.get('show_accumulated', True))
-    if accumulated:
-        series = _storm_series(1, 'Acumulada · ' + _PATTERNS[result.config.pattern], rows, 5,
-                               line=('CF8824', 2, 'solid'))
-        plot += ('<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>' + series +
-                 '<c:axId val="10"/><c:axId val="30"/></c:lineChart>')
-    plot += ('<c:catAx><c:axId val="10"/><c:scaling><c:orientation val="minMax"/></c:scaling>'
-             '<c:axPos val="b"/>' + workbook._rich_title('Tiempo al final del intervalo (min)') +
-             '<c:numFmt formatCode="0.##" sourceLinked="0"/><c:crossAx val="20"/>'
-             '<c:crosses val="autoZero"/><c:lblOffset val="100"/></c:catAx>')
-    plot += _axis(20, 10, 'l', title, False, None, grid=config.get('grid', True)).replace(
-        '</c:valAx>', '<c:crossBetween val="between"/></c:valAx>')
-    if accumulated:
-        plot += _axis(30, 10, 'r', 'Precipitación acumulada (mm)', False, None, grid=False).replace(
-            '<c:crosses val="min"/>', '<c:crosses val="max"/>').replace(
-            '</c:valAx>', '<c:crossBetween val="between"/></c:valAx>')
-    return _chart('Pluviograma de cálculo', plot, legend=accumulated)
+    if config.get('show_accumulated', True):
+        accumulated = _storm_series(2, 'Precipitación acumulada (mm)', rows, 5,
+                                   line=('CF8824', 2, 'solid'))
+        plot += ('<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>'
+                 + accumulated + '<c:axId val="10"/><c:axId val="20"/></c:lineChart>')
+    plot += ('<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>'
+             + intensity + '<c:axId val="11"/><c:axId val="21"/></c:lineChart>')
+    categories = ('<c:scaling><c:orientation val="minMax"/></c:scaling>'
+                  '<c:numFmt formatCode="0.##" sourceLinked="0"/>')
+    plot += ('<c:catAx><c:axId val="10"/>' + categories + '<c:axPos val="b"/>'
+             + workbook._rich_title('Tiempo al final del intervalo (min)')
+             + '<c:crossAx val="20"/><c:crosses val="autoZero"/></c:catAx>')
+    plot += _axis(20, 10, 'l', 'Precipitación (mm)', False, None,
+                  grid=config.get('grid', True))
+    plot += ('<c:catAx><c:axId val="11"/>' + categories + '<c:delete val="1"/>'
+             '<c:axPos val="b"/><c:crossAx val="21"/>'
+             '<c:crosses val="autoZero"/></c:catAx>')
+    plot += _axis(21, 11, 'r', 'Intensidad (mm/h)', False, None, grid=False).replace(
+        '<c:crosses val="min"/>', '<c:crosses val="max"/>')
+    return _chart('Pluviograma sintético · precipitación e intensidad', plot, legend=True)
 
 
 def _styles():
@@ -237,6 +243,44 @@ def _styles():
             '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>')
 
 
+def _combined_worksheet(idf_headers, idf_rows, storm_headers, storm_rows, metadata):
+    data = []
+    for row, value in enumerate(metadata[:5], 1):
+        data.append(f'<row r="{row}" ht="22" customHeight="1">'
+                    + _cell(0, row, value, 1 if row == 1 else 0) + '</row>')
+    data.append('<row r="33">' + _cell(0, 33, 'Valores de la curva IDF', 1)
+                + _cell(_STORM_OFFSET, 33, 'Valores del pluviograma sintético', 1) + '</row>')
+    data.append(f'<row r="{_HEADER_ROW}" ht="34" customHeight="1">'
+                + ''.join(_cell(col, _HEADER_ROW, value, 2)
+                          for col, value in enumerate(idf_headers))
+                + ''.join(_cell(_STORM_OFFSET + col, _HEADER_ROW, value, 2)
+                          for col, value in enumerate(storm_headers)) + '</row>')
+    for index in range(max(len(idf_rows), len(storm_rows))):
+        row = _FIRST_ROW + index
+        cells = (''.join(_cell(col, row, value, 3)
+                         for col, value in enumerate(idf_rows[index]))
+                 if index < len(idf_rows) else '')
+        cells += (''.join(_cell(_STORM_OFFSET + col, row, value, 3)
+                          for col, value in enumerate(storm_rows[index]))
+                  if index < len(storm_rows) else '')
+        data.append(f'<row r="{row}">{cells}</row>')
+    for row, value in enumerate(metadata[5:], _FIRST_ROW + max(len(idf_rows), len(storm_rows)) + 2):
+        data.append(f'<row r="{row}">{_cell(0, row, value)}</row>')
+    return (f'<worksheet xmlns="{_SHEET}" xmlns:r="{_REL}">'
+            '<sheetViews><sheetView workbookViewId="0" showGridLines="0">'
+            f'<pane ySplit="{_HEADER_ROW}" topLeftCell="A{_FIRST_ROW}" '
+            'activePane="bottomLeft" state="frozen"/>'
+            '</sheetView></sheetViews><sheetFormatPr defaultRowHeight="17"/>'
+            '<cols><col min="1" max="10" width="17" customWidth="1"/>'
+            '<col min="11" max="11" width="3" customWidth="1"/>'
+            '<col min="12" max="19" width="19" customWidth="1"/></cols>'
+            f'<sheetData>{"".join(data)}</sheetData>'
+            '<pageMargins left="0.25" right="0.25" top="0.35" bottom="0.35" '
+            'header="0" footer="0"/>'
+            '<pageSetup paperSize="8" orientation="landscape" fitToWidth="1" fitToHeight="0"/>'
+            '<drawing r:id="rId1"/></worksheet>')
+
+
 def _write_xlsx(destination, result, config):
     if not result.idf or not result.blocks or len(result.idf) > 1500 or len(result.blocks) > 1440:
         raise ValueError('No hay tablas válidas del aguacero para exportar.')
@@ -248,45 +292,46 @@ def _write_xlsx(destination, result, config):
             result.average_intensity_mm_h if index == 0 else None)
            for index, point in enumerate(result.idf)]
     storm = [(block.index, block.start_minutes, block.end_minutes, block.depth_mm,
-              block.intensity_mm_h, block.cumulative_mm, block.increment_index, block.increment_duration_minutes)
-             for block in result.blocks]
-    sheets = (
-        ('Curva IDF', ('Duración (min)', 'Factor Fa', 'Intensidad (mm/h)', 'Precipitación (mm)', '',
-                       'Tc (min)', 'Intensidad en Tc (mm/h)', '', 'D (min)', 'Intensidad en D (mm/h)'),
-         idf, _idf_chart(result, idf, config)),
-        ('Aguacero', ('Bloque', 'Inicio (min)', 'Fin (min)', 'Precipitación (mm)', 'Intensidad (mm/h)',
-                      'Acumulada (mm)', 'Incremento de origen', 'Duración del incremento (min)'),
-         storm, _storm_chart(result, storm, config)),
-    )
-    types = {'/xl/workbook.xml': 'spreadsheetml.sheet.main', '/xl/styles.xml': 'spreadsheetml.styles'}
-    for index in (1, 2):
-        types.update({f'/xl/worksheets/sheet{index}.xml': 'spreadsheetml.worksheet',
-                      f'/xl/drawings/drawing{index}.xml': 'drawing',
-                      f'/xl/charts/chart{index}.xml': 'drawingml.chart'})
+              block.intensity_mm_h, block.cumulative_mm, block.increment_index,
+              block.increment_duration_minutes) for block in result.blocks]
+    idf_headers = ('Duración (min)', 'Factor Fa', 'Intensidad (mm/h)', 'Precipitación (mm)', '',
+                   'Tc (min)', 'Intensidad en Tc (mm/h)', '', 'D (min)', 'Intensidad en D (mm/h)')
+    storm_headers = ('Bloque', 'Inicio (min)', 'Fin (min)', 'Precipitación (mm)',
+                     'Intensidad (mm/h)', 'Acumulada (mm)', 'Incremento de origen',
+                     'Duración del incremento (min)')
+    parts = {'/xl/workbook.xml': 'spreadsheetml.sheet.main',
+             '/xl/styles.xml': 'spreadsheetml.styles',
+             '/xl/worksheets/sheet1.xml': 'spreadsheetml.worksheet',
+             '/xl/drawings/drawing1.xml': 'drawing',
+             '/xl/charts/chart1.xml': 'drawingml.chart',
+             '/xl/charts/chart2.xml': 'drawingml.chart'}
     with ZipFile(destination, 'w', compression=ZIP_DEFLATED) as book:
-        book.writestr('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        book.writestr('[Content_Types].xml',
+                      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
                       '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
                       '<Default Extension="xml" ContentType="application/xml"/>' + ''.join(
                           f'<Override PartName="{part}" ContentType="application/vnd.openxmlformats-officedocument.{kind}+xml"/>'
-                          for part, kind in types.items()) + '</Types>')
+                          for part, kind in parts.items()) + '</Types>')
         book.writestr('_rels/.rels', workbook._relationships((('officeDocument', 'xl/workbook.xml'),)))
         book.writestr('xl/workbook.xml', f'<workbook xmlns="{_SHEET}" xmlns:r="{_REL}">'
-                      '<bookViews><workbookView/></bookViews><sheets>' + ''.join(
-                          f'<sheet name="{name}" sheetId="{index}" r:id="rId{index}"/>'
-                          for index, (name, *_rest) in enumerate(sheets, 1)) + '</sheets></workbook>')
+                      '<bookViews><workbookView/></bookViews><sheets>'
+                      f'<sheet name="{_WORKSHEET_NAME}" sheetId="1" r:id="rId1"/>'
+                      '</sheets></workbook>')
         book.writestr('xl/_rels/workbook.xml.rels', workbook._relationships(
-            (('worksheet', 'worksheets/sheet1.xml'), ('worksheet', 'worksheets/sheet2.xml'), ('styles', 'styles.xml'))))
+            (('worksheet', 'worksheets/sheet1.xml'), ('styles', 'styles.xml'))))
         book.writestr('xl/styles.xml', _styles())
-        drawing = workbook._drawing(0, (None,)).replace('<xdr:row>0</xdr:row>', '<xdr:row>5</xdr:row>').replace(
-            '<xdr:row>18</xdr:row>', '<xdr:row>33</xdr:row>').replace('<xdr:col>9</xdr:col>', '<xdr:col>11</xdr:col>')
-        for index, (name, headers, rows, chart) in enumerate(sheets, 1):
-            book.writestr(f'xl/worksheets/sheet{index}.xml', _worksheet('HidroCAUMAX · ' + name, headers, rows, metadata))
-            book.writestr(f'xl/worksheets/_rels/sheet{index}.xml.rels', workbook._relationships(
-                (('drawing', f'../drawings/drawing{index}.xml'),)))
-            book.writestr(f'xl/drawings/drawing{index}.xml', drawing)
-            book.writestr(f'xl/drawings/_rels/drawing{index}.xml.rels', workbook._relationships(
-                (('chart', f'../charts/chart{index}.xml'),)))
-            book.writestr(f'xl/charts/chart{index}.xml', chart)
+        book.writestr('xl/worksheets/sheet1.xml', _combined_worksheet(
+            idf_headers, idf, storm_headers, storm, metadata))
+        book.writestr('xl/worksheets/_rels/sheet1.xml.rels', workbook._relationships(
+            (('drawing', '../drawings/drawing1.xml'),)))
+        drawing = workbook._drawing(0, (None, None)).replace(
+            '<xdr:row>0</xdr:row>', '<xdr:row>6</xdr:row>').replace(
+            '<xdr:row>18</xdr:row>', '<xdr:row>31</xdr:row>')
+        book.writestr('xl/drawings/drawing1.xml', drawing)
+        book.writestr('xl/drawings/_rels/drawing1.xml.rels', workbook._relationships((
+            ('chart', '../charts/chart1.xml'), ('chart', '../charts/chart2.xml'))))
+        book.writestr('xl/charts/chart1.xml', _idf_chart(result, idf, config))
+        book.writestr('xl/charts/chart2.xml', _storm_chart(result, storm, config))
 
 
 def export_storm_workbook(destination, result, config=None):
@@ -415,7 +460,7 @@ class StormBlocksExportController(QObject):
             if not Path(directory).is_dir():
                 directory = default
             path, selected = QFileDialog.getSaveFileName(
-                self.widget, 'Exportar Aguacero e IDF', str(Path(directory) / 'Aguacero_e_IDF.xlsx'),
+                self.widget, 'Exportar Aguacero e IDF', str(Path(directory) / 'IDF-Pluviograma Sintético.xlsx'),
                 ';;'.join(label for label, _ in _FILTERS))
             if not path or self._disposed or sip.isdeleted(self.widget):
                 return

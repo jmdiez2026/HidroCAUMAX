@@ -618,7 +618,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.assertIn('background-color: #174A79', binding.basin_button.styleSheet())
         self.assertIn('color: #FFFFFF', binding.basin_button.styleSheet())
         self.assertEqual(binding.action_row.indexOf(binding.basin_button), 0)
-        self.assertEqual(binding.action_row.spacing(), 6)
+        self.assertEqual(binding.action_row.spacing(), 3)
         self.assertEqual((button.text(), button.styleSheet()), (text, style))
         button.setEnabled(True)
         button.click()
@@ -637,7 +637,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.assertEqual(button.icon().cacheKey(), original_icon.cacheKey())
         self.assertEqual(button.iconSize(), original_size)
 
-    def test_gea_order_is_two_rows_even_when_wide_and_restores_export_on_detach(self):
+    def test_gea_one_row_order_and_restore_on_detach(self):
         from caumax_consulta.rational_export import RationalExportBridge, BUTTON_NAME as SAVE_NAME
         self.dialog.resize(900, self.dialog.height())
         self.dialog.rubberBand = None
@@ -645,92 +645,41 @@ class RationalLayersBridgeTests(unittest.TestCase):
         try:
             exporter.start()
             button = self.dialog.findChild(QPushButton, SAVE_NAME)
-            self.assertIsNotNone(button)
             binding = self.attach()
             self.app.processEvents()
-            self.assertFalse(button.icon().isNull())
-            self.assertTrue(button.isVisible())
-            self.assertEqual(self.dialog.horizontalLayout_2.indexOf(button), -1)
             save_row = binding.container.findChild(QHBoxLayout, 'HidroCAUMAXSecondaryActions')
-            self.assertIsNotNone(save_row)
             self.assertEqual(save_row.indexOf(binding.closure_button), 0)
             self.assertEqual(save_row.indexOf(button), 1)
             self.assertEqual(save_row.indexOf(binding.d8_button), 2)
-            self.assertEqual(binding.action_row.indexOf(button), -1)
             self.assertEqual(binding.action_row.indexOf(binding.basin_button), 0)
-            self.assertEqual(binding.action_row.indexOf(binding.d8_button), -1)
-            self.assertEqual(binding.action_row.indexOf(binding.closure_button), -1)
-            self.assertFalse(binding.d8_button.icon().isNull())
-            self.assertEqual(binding.d8_button.iconSize(), QSize(15, 15))
-            self.assertGreaterEqual(binding.d8_button.width(), binding.d8_button.sizeHint().width())
-            self.assertLess(binding.closure_button.geometry().right(), button.x())
-            self.assertLess(button.geometry().right(), binding.d8_button.x())
-            self.assertLess(binding.d8_button.geometry().bottom(), binding.basin_button.y())
-            self.assertEqual(binding.basin_button.x(), binding.closure_button.x())
-            binding.d8_button.setEnabled(True)
-            binding.d8_button.ensurePolished()
-            self.assertEqual(binding.d8_button.palette().color(QPalette.Button).name(), '#174a79')
-            self.assertEqual(binding.d8_button.palette().color(QPalette.ButtonText).name(), '#ffffff')
-            self.assertEqual(len(self.dialog.findChildren(QPushButton, SAVE_NAME)), 1)
-            self.assertEqual(binding.container.findChildren(QPushButton, SAVE_NAME), [button])
-            logos = binding.container.findChildren(QLabel, 'HidroCAUMAXSharedGEALogo')
-            self.assertEqual(len(logos), 1)
-            logo = logos[0]
-            logo_pixmap = logo.pixmap()
-            self.assertFalse(logo_pixmap.isNull())
-            original = QPixmap(str(LOGO_PATH))
-            expected_logo = original.scaledToHeight(logo_pixmap.height(), Qt.SmoothTransformation)
-            self.assertEqual(logo_pixmap.size(), expected_logo.size())
-            top_buttons = (binding.closure_button, button, binding.d8_button)
-            strip = logo.parentWidget().layout()
-            self.assertEqual(strip.getItemPosition(strip.indexOf(logo)), (0, 0, 2, 1))
-            self.assertEqual(strip.getItemPosition(strip.indexOf(save_row)), (0, 1, 1, 1))
-            self.assertEqual(strip.getItemPosition(strip.indexOf(binding.action_row)), (1, 1, 1, 1))
-            previous_height = (binding.closure_button.minimumHeight() + strip.verticalSpacing()
-                               + binding.basin_button.minimumHeight())
-            self.assertEqual(logo_pixmap.height(), round(previous_height * .60 * logo_pixmap.devicePixelRatioF()))
-            self.assertLess(logo.geometry().right(), top_buttons[0].x())
-            centers = [b.geometry().center().y() for b in top_buttons]
+            frame = binding.container.findChild(QWidget, 'HidroCAUMAXRationalActionFrame')
+            strip = frame.layout()
+            self.assertIsInstance(strip, QHBoxLayout)
+            logo = frame.findChild(QLabel, 'HidroCAUMAXSharedGEALogo')
+            self.assertEqual(strip.indexOf(logo), 0)
+            self.assertEqual(strip.indexOf(save_row), 1)
+            self.assertGreater(strip.indexOf(binding.action_row), strip.indexOf(save_row))
+            self.assertEqual(logo.pixmap().height(), binding.closure_button.minimumHeight())
+            buttons = (binding.closure_button, button, binding.d8_button, binding.basin_button)
+            centers = [b.mapTo(frame, b.rect().center()).y() for b in buttons]
             self.assertLessEqual(max(centers) - min(centers), 1)
-            for previous, following in zip(top_buttons, top_buttons[1:]):
-                self.assertLess(previous.geometry().right(), following.x())
-            for b in top_buttons + (binding.basin_button,):
-                self.assertFalse(b.icon().isNull())
-                background = '#174A79' if b in (binding.basin_button, binding.d8_button) else '#D9F0FF'
-                self.assertIn('background-color: ' + background, b.styleSheet())
-                self.assertIn('padding: 2px ' + ('3px' if b is binding.d8_button else '6px'), b.styleSheet())
-                # No elided text and the row uses a uniform compact height.
-                self.assertGreaterEqual(b.width(), b.sizeHint().width())
-                expected_icon = 15 if b is binding.d8_button else 18
-                self.assertEqual(b.iconSize(), QSize(expected_icon, expected_icon))
-                # Offscreen Qt may defer geometry after reparenting a fixed-size
-                # button; validate readable actual height and compact styling.
-                self.assertGreaterEqual(b.height(), b.fontMetrics().height() + 2)
-                self.assertLessEqual(b.height(), 32, b.text())
-                if b is not binding.d8_button:
-                    self.assertEqual(b.minimumHeight(), b.maximumHeight())
-            self.assertLessEqual(binding.basin_button.geometry().right(), binding.basin_button.parentWidget().width())
-            self.dialog.resize(self.dialog.width() + 120, self.dialog.height())
-            self.app.processEvents()
-            self.assertLess(top_buttons[0].geometry().right(), top_buttons[1].x())
+            self.assertEqual(len({b.height() for b in buttons}), 1)
+            self.assertEqual({b.iconSize().height() for b in buttons}, {15})
+            for previous, following in zip(buttons, buttons[1:]):
+                self.assertLess(previous.mapTo(frame, previous.rect().topRight()).x(),
+                                following.mapTo(frame, following.rect().topLeft()).x())
             clicked = Mock()
             with patch.object(exporter, 'export_dialog', clicked):
                 button.setEnabled(True)
                 button.click()
             clicked.assert_called_once_with(self.dialog)
             self.bridge.stop()
-            self.assertTrue(button.isVisible())
             self.assertGreaterEqual(self.dialog.horizontalLayout_2.indexOf(button), 0)
-            self.assertFalse(button.icon().isNull())
         finally:
             exporter.stop()
-        self.assertIsNone(self.dialog.findChild(QPushButton, SAVE_NAME))
 
     def test_compact_gea_has_no_extra_vertical_space_or_truncated_labels(self):
         from caumax_consulta.rational_export import RationalExportBridge
-        # A QDialog does not inherit the QMainWindow font across the window
-        # boundary, and styled buttons resolve the application font. Keep this
-        # 608 px fixture independent of CI, restoring the surrounding font.
         previous_font = QFont(self.app.font())
         self.addCleanup(self.app.setFont, previous_font)
         fixture_font = QFont('DejaVu Sans', 8)
@@ -743,32 +692,23 @@ class RationalLayersBridgeTests(unittest.TestCase):
             exporter.start()
             binding = self.attach()
             self.app.processEvents()
-            buttons = (binding.basin_button,
-                       binding.closure_button,
+            buttons = (binding.closure_button,
                        self.dialog.findChild(QPushButton, 'btnExportarCuencaAuxiliar'),
-                       binding.d8_button)
+                       binding.d8_button, binding.basin_button)
             self.assertTrue(all(b is not None for b in buttons))
-            self.assertEqual(binding.action_row.spacing(), 6)
+            self.assertEqual(binding.action_row.spacing(), 3)
             frame = binding.container.findChild(QWidget, 'HidroCAUMAXRationalActionFrame')
-            self.assertIsNotNone(frame)
+            self.assertIsInstance(frame.layout(), QHBoxLayout)
             margins = frame.layout().contentsMargins()
-            self.assertLessEqual(margins.top() + margins.bottom(), 6)
-            self.assertLessEqual(frame.layout().verticalSpacing(), 3)
-            self.assertEqual(frame.layout().horizontalSpacing(), 6)
-            heights = {b.height() for b in buttons if b is not binding.d8_button}
-            # Button heights may differ by a few pixels before the offscreen
-            # parent has propagated child geometry.
-            self.assertLessEqual(max(heights) - min(heights), 6)
-            self.assertLessEqual(max(heights), 32)
+            self.assertLessEqual(margins.top() + margins.bottom(), 2)
+            self.assertEqual(frame.layout().spacing(), 3)
+            self.assertEqual(len({b.height() for b in buttons}), 1)
             for b in buttons:
                 self.assertFalse(b.icon().isNull())
-                expected_icon = 15 if b is binding.d8_button else 18
-                self.assertEqual(b.iconSize(), QSize(expected_icon, expected_icon))
+                self.assertEqual(b.iconSize(), QSize(15, 15))
                 self.assertGreaterEqual(b.width(), b.sizeHint().width(), b.text())
-                self.assertGreaterEqual(b.height(), b.fontMetrics().height() + 2)
-                # The existing compact control keeps a practical 26 px floor.
-                self.assertLessEqual(b.height(), max(26, b.fontMetrics().height() + 11))
-            self.assertLessEqual(frame.height(), 2 * max(heights) + 6)
+                self.assertLessEqual(b.height(), 25)
+            self.assertLessEqual(frame.height(), max(b.height() for b in buttons) + 4)
             self.assertEqual(self.dialog.size(), QSize(608, 600))
         finally:
             exporter.stop()

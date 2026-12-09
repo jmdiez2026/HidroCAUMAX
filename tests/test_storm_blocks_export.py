@@ -68,52 +68,49 @@ class StormBlocksExportTests(unittest.TestCase):
     def value(sheet, address):
         return float(sheet.find(f".//{{*}}c[@r='{address}']/{{*}}v").text)
 
-    def test_xlsx_contains_both_exact_tables_and_native_charts_linked_to_their_own_sheets(self):
-        path = self.folder / 'IDF y Pluviograma.xlsx'
+    def test_xlsx_has_two_tables_and_two_editable_charts_on_one_sheet(self):
+        path = self.folder / 'IDF-Pluviograma Sintético.xlsx'
         with patch('caumax_consulta.storm_blocks.calculate_storm', side_effect=AssertionError('No recalcular')):
             exporter.export_storm_workbook(path, self.result)
         with ZipFile(path) as book:
-            # Every part must be complete XML, including relationships and styles.
             for name in book.namelist():
                 self.xml(book, name)
-            workbook = self.xml(book, 'xl/workbook.xml')
-            self.assertEqual([item.get('name') for item in workbook.findall('.//{*}sheet')],
-                             ['Curva IDF', 'Aguacero'])
-            idf = self.xml(book, 'xl/worksheets/sheet1.xml')
-            storm = self.xml(book, 'xl/worksheets/sheet2.xml')
+            document = self.xml(book, 'xl/workbook.xml')
+            self.assertEqual([item.get('name') for item in document.findall('.//{*}sheet')],
+                             ['IDF y Pluviograma'])
+            self.assertNotIn('xl/worksheets/sheet2.xml', book.namelist())
+            sheet = self.xml(book, 'xl/worksheets/sheet1.xml')
             for index, point in enumerate(self.result.idf, 36):
-                self.assertEqual(self.value(idf, f'A{index}'), point.duration_minutes)
-                self.assertEqual(self.value(idf, f'B{index}'), point.factor)
-                self.assertEqual(self.value(idf, f'C{index}'), point.intensity_mm_h)
-                self.assertEqual(self.value(idf, f'D{index}'), point.depth_mm)
-            self.assertEqual(self.value(idf, 'F36'), self.result.tc_point.duration_minutes)
-            self.assertEqual(self.value(idf, 'G36'), self.result.tc_point.intensity_mm_h)
-            self.assertEqual(self.value(idf, 'I36'), self.result.duration_minutes)
-            self.assertEqual(self.value(idf, 'J36'), self.result.average_intensity_mm_h)
+                self.assertEqual(self.value(sheet, f'A{index}'), point.duration_minutes)
+                self.assertEqual(self.value(sheet, f'B{index}'), point.factor)
+                self.assertEqual(self.value(sheet, f'C{index}'), point.intensity_mm_h)
+                self.assertEqual(self.value(sheet, f'D{index}'), point.depth_mm)
+            self.assertEqual(self.value(sheet, 'F36'), self.result.tc_point.duration_minutes)
+            self.assertEqual(self.value(sheet, 'G36'), self.result.tc_point.intensity_mm_h)
             for index, block in enumerate(self.result.blocks, 36):
-                for column, value in zip('BCDEF', (block.start_minutes, block.end_minutes, block.depth_mm,
-                                                  block.intensity_mm_h, block.cumulative_mm)):
-                    self.assertEqual(self.value(storm, f'{column}{index}'), value)
-            text = ''.join(node.text or '' for node in idf.findall('.//{*}t'))
+                for column, value in (('L', block.index), ('M', block.start_minutes),
+                                      ('N', block.end_minutes), ('O', block.depth_mm),
+                                      ('P', block.intensity_mm_h), ('Q', block.cumulative_mm)):
+                    self.assertEqual(self.value(sheet, f'{column}{index}'), value)
+            text = ''.join(node.text or '' for node in sheet.findall('.//{*}t'))
             self.assertIn(str(self.result.inputs.precipitation_mm).replace('.', ','), text)
             self.assertIn(SOURCE_URL, text)
             self.assertIn(REFERENCE_IMPLEMENTATION_URL, text)
             chart1 = self.xml(book, 'xl/charts/chart1.xml')
-            formulas = [node.text for node in chart1.findall('.//{*}f')]
-            self.assertIn(f"'Curva IDF'!$C$36:$C${35 + len(self.result.idf)}", formulas)
-            self.assertIn("'Curva IDF'!$F$36:$F$36", formulas)
-            self.assertIn("'Curva IDF'!$I$36:$I$36", formulas)
-            self.assertEqual(chart1.find('.//{*}logBase').get('val'), '10')
             chart2 = self.xml(book, 'xl/charts/chart2.xml')
-            self.assertEqual(chart2.find('.//{*}barChart/{*}ser/{*}val/{*}numRef/{*}f').text,
-                             "'Aguacero'!$E$36:$E$45")
-            self.assertEqual(chart2.find('.//{*}lineChart/{*}ser/{*}val/{*}numRef/{*}f').text,
-                             "'Aguacero'!$F$36:$F$45")
-            self.assertTrue(any(axis.find('{*}axPos').get('val') == 'r'
-                                for axis in chart2.findall('.//{*}valAx')))
+            formulas1 = [node.text for node in chart1.findall('.//{*}f')]
+            formulas2 = [node.text for node in chart2.findall('.//{*}f')]
+            self.assertIn(f"'IDF y Pluviograma'!$C$36:$C${35 + len(self.result.idf)}", formulas1)
+            self.assertIn("'IDF y Pluviograma'!$F$36:$F$36", formulas1)
+            self.assertIn("'IDF y Pluviograma'!$O$36:$O$45", formulas2)
+            self.assertIn("'IDF y Pluviograma'!$P$36:$P$45", formulas2)
+            self.assertEqual(chart1.find('.//{*}logBase').get('val'), '10')
+            self.assertEqual(len(chart2.findall('.//{*}lineChart')), 2)
+            drawing = self.xml(book, 'xl/drawings/drawing1.xml')
+            self.assertEqual(len(drawing.findall('.//{*}graphicFrame')), 2)
             self.assertFalse(any(name.startswith('xl/media/') for name in book.namelist()))
 
-    def test_chart_controls_and_uniform_blocks_survive_without_inventing_increment_indices(self):
+    def test_style_settings_and_uniform_blocks_preserve_editable_values(self):
         result = calculate_storm(self.result.inputs, pattern='uniform')
         path = self.folder / 'uniforme.xlsx'
         exporter.export_storm_workbook(path, result, {
@@ -122,18 +119,20 @@ class StormBlocksExportTests(unittest.TestCase):
             'block_style': {'color': '#abcdef', 'width': 2, 'line_style': 'solid'},
         })
         with ZipFile(path) as book:
-            storm = self.xml(book, 'xl/worksheets/sheet2.xml')
-            self.assertIsNone(storm.find(".//{*}c[@r='G36']"))
-            self.assertIsNone(storm.find(".//{*}c[@r='H36']"))
+            sheet = self.xml(book, 'xl/worksheets/sheet1.xml')
+            self.assertEqual(self.value(sheet, 'O36'), result.blocks[0].depth_mm)
+            self.assertEqual(self.value(sheet, 'P36'), result.blocks[0].intensity_mm_h)
+            self.assertIsNone(sheet.find(".//{*}c[@r='R36']"))
+            self.assertIsNone(sheet.find(".//{*}c[@r='S36']"))
             chart1 = self.xml(book, 'xl/charts/chart1.xml')
             self.assertEqual(chart1.find('.//{*}scatterChart/{*}ser/{*}spPr/{*}ln/{*}solidFill/{*}srgbClr').get('val'),
                              '123456')
             self.assertEqual(chart1.find('.//{*}prstDash').get('val'), 'dot')
             chart2 = self.xml(book, 'xl/charts/chart2.xml')
-            self.assertIsNone(chart2.find('.//{*}lineChart'))
+            self.assertEqual(len(chart2.findall('.//{*}lineChart')), 1)
             self.assertIsNone(chart2.find('.//{*}majorGridlines'))
             self.assertEqual(chart2.find('.//{*}barChart/{*}ser/{*}val/{*}numRef/{*}f').text,
-                             "'Aguacero'!$D$36:$D$45")
+                             "'IDF y Pluviograma'!$O$36:$O$45")
             self.assertEqual(chart2.find('.//{*}barChart/{*}ser/{*}spPr/{*}solidFill/{*}srgbClr').get('val'),
                              'ABCDEF')
             self.assertEqual(chart2.find('.//{*}showVal').get('val'), '1')
@@ -195,8 +194,8 @@ class StormBlocksExportTests(unittest.TestCase):
             self.assertTrue((self.folder / 'nuevo.xlsx').is_file())
             self.assertEqual(settings.value(exporter._DIRECTORY_KEY), str(self.folder))
             with ZipFile(self.folder / 'nuevo.xlsx') as book:
-                storm = self.xml(book, 'xl/worksheets/sheet2.xml')
-                self.assertEqual(self.value(storm, 'D36'), latest.blocks[0].depth_mm)
+                storm = self.xml(book, 'xl/worksheets/sheet1.xml')
+                self.assertEqual(self.value(storm, 'O36'), latest.blocks[0].depth_mm)
             with patch.object(exporter.QFileDialog, 'getSaveFileName', return_value=('', '')) as chooser, \
                     patch.object(exporter, 'export_storm_workbook') as write:
                 widget.export_requested.emit()

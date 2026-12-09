@@ -34,16 +34,16 @@ SAVE_ACTION_ROW_NAME = 'HidroCAUMAXSecondaryActions'
 # Compact styling applies only to the six GEA actions. Standalone export
 # keeps the native button dimensions and original QGIS integration.
 ACTION_BUTTON_STYLE = '''QPushButton { background-color: #D9F0FF; color: #173D52;
-border: 1px solid #7EB4D0; border-radius: 3px; padding: 2px 6px; }
+border: 1px solid #7EB4D0; border-radius: 3px; padding: 1px 3px; }
 QPushButton:hover { background-color: #C7E8FF; }
 QPushButton:disabled { background-color: #EAF3F8; color: #7A8790; }'''
-GEA_ICON_SIZE = 18
+GEA_ICON_SIZE = 15
 
 
 def compact_gea_button(button):
     """Keep the complete caption visible while reducing vertical chrome."""
     button.setIconSize(QSize(GEA_ICON_SIZE, GEA_ICON_SIZE))
-    button.setFixedHeight(max(26, button.fontMetrics().height() + 8))
+    button.setFixedHeight(max(20, button.fontMetrics().height() + 4))
     return button
 EXPORT_OWNER_PROPERTY = 'HidroCAUMAX/rational_export_owned'
 EXPORT_SIZE_SNAPSHOT_PROPERTY = 'HidroCAUMAX/rational_export_initial_size'
