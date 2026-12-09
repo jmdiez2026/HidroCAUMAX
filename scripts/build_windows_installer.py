@@ -334,6 +334,7 @@ def build(zip_path, release_manifest, output_dir, *, icon=None, makensis=None, e
             ensure_ascii=False, sort_keys=True, separators=(',', ':')), encoding='utf-8')
         staging_exe = work / target.name
         defines = {'PAYLOAD_INCLUDE': include, 'HCAU_VERSION': release['version'],
+            'HCAU_PUBLIC_VERSION': '.'.join(release['version'].split('.')[:2]),
             'HCAU_OUTPUT': staging_exe, 'HCAU_ICON': icon.resolve(), 'HCAU_PROOF': proof,
             'HCAU_WIZARD_BITMAP': (root / 'packaging/windows/hidrocaumax-wizard.bmp').resolve(),
             'HCAU_PAYLOAD_SHA256': release['sha256'], 'HCAU_QGIS_MIN': '3.34', 'HCAU_QGIS_MAX': '3.99',

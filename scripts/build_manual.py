@@ -21,7 +21,7 @@ import pypdfium2
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'src' / 'caumax_consulta' / 'docs' / 'manual'
 RAMP_SOURCE = ROOT / 'src' / 'caumax_consulta' / 'po_style.py'
-REVISION = '1.0.93'
+REVISION = '1.0.94'
 REVIEW_DATE = '09/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -66,6 +66,7 @@ CHAPTERS = [
  ]),
  ('Instalación y barra de herramientas', [
    ('Requisitos', 'Activa <b>CAUMAX 3.0</b> en QGIS 3.34 o posterior de la serie QGIS 3. Para instalar el ZIP, abre <b>Complementos → Administrar e instalar complementos → Instalar a partir de ZIP</b>. En Windows de 64 bits, cierra QGIS y ejecuta el EXE para instalar en el perfil <b>default</b>. Para otro perfil, ábrelo e instala el ZIP desde QGIS. Activa <b>HidroCAUMAX v.1.0</b> en el perfil utilizado.'),
+   ('Nombre del instalador Windows', 'El asistente muestra <b>HidroCAUMAX 1.0</b> como nombre público. La revisión técnica del paquete, <b>1.0.94</b>, se conserva para identificar las actualizaciones y verificar su contenido.'),
    ('Barra HidroCAUMAX', 'El botón <b>HidroCAUMAX v.1.0</b> activa la acción original <b>CAUMAX → Cargar capas CAUMAX</b>; no sustituye al cargador de CAUMAX. El menú del complemento incluye una acción independiente para <b>restaurar las herramientas HidroCAUMAX</b>.'),
    ('Acciones', None),
  ], [

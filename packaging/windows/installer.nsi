@@ -26,16 +26,19 @@ SetOverwrite on
   !define HCAU_PROFILE_DESCRIPTION "HidroCAUMAX se instalará automáticamente en el perfil predeterminado de QGIS."
 !endif
 
-Name "${HCAU_PRODUCT_NAME} ${HCAU_VERSION}"
+; The public family name is distinct from the full technical patch revision.
+!define HCAU_DISPLAY_NAME "${HCAU_PRODUCT_NAME} ${HCAU_PUBLIC_VERSION}"
+
+Name "${HCAU_DISPLAY_NAME}"
 OutFile "${HCAU_OUTPUT}"
 Icon "${HCAU_ICON}"
 UninstallIcon "${HCAU_ICON}"
-BrandingText "${HCAU_PRODUCT_NAME} · complemento para QGIS 3"
+BrandingText "${HCAU_DISPLAY_NAME} · complemento para QGIS 3"
 VIProductVersion "${HCAU_VERSION}.0"
-VIAddVersionKey /LANG=1034 "ProductName" "${HCAU_PRODUCT_NAME}"
+VIAddVersionKey /LANG=1034 "ProductName" "${HCAU_DISPLAY_NAME}"
 VIAddVersionKey /LANG=1034 "ProductVersion" "${HCAU_VERSION}"
 VIAddVersionKey /LANG=1034 "FileVersion" "${HCAU_VERSION}"
-VIAddVersionKey /LANG=1034 "FileDescription" "Instalador de ${HCAU_PRODUCT_NAME} para QGIS 3"
+VIAddVersionKey /LANG=1034 "FileDescription" "Instalador de ${HCAU_DISPLAY_NAME} para QGIS 3"
 VIAddVersionKey /LANG=1034 "LegalCopyright" "HidroCAUMAX · JM"
 
 Var ProfilesRoot
@@ -58,7 +61,7 @@ Var Installed
 !define MUI_UNICON "${HCAU_ICON}"
 !define MUI_WELCOMEFINISHPAGE_BITMAP "${HCAU_WIZARD_BITMAP}"
 !define MUI_ABORTWARNING
-!define MUI_WELCOMEPAGE_TITLE "${HCAU_PRODUCT_NAME} ${HCAU_VERSION}"
+!define MUI_WELCOMEPAGE_TITLE "${HCAU_DISPLAY_NAME}"
 !ifdef HCAU_PREVIEW_PROFILE
   !define MUI_WELCOMEPAGE_TEXT "Instala HidroCAUMAX PRUEBA en el perfil ${HCAU_PROFILE_NAME} de QGIS 3.$\r$\n$\r$\nLos resultados y los datos de referencia se guardan dentro del perfil de pruebas.$\r$\n$\r$\nCierra QGIS antes de continuar. No se necesitan permisos de administrador."
 !else
@@ -67,7 +70,7 @@ Var Installed
 !insertmacro MUI_PAGE_WELCOME
 Page custom ProfilePage ProfilePageLeave
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_TITLE "${HCAU_PRODUCT_NAME} instalado"
+!define MUI_FINISHPAGE_TITLE "${HCAU_DISPLAY_NAME} instalado"
 !ifdef HCAU_PREVIEW_PROFILE
   !define MUI_FINISHPAGE_TEXT "Destino: $INSTDIR$\r$\n$\r$\nResultados: $ResultsPath$\r$\n$\r$\nPara usar esta versión, abre en QGIS el perfil ${HCAU_PROFILE_NAME}."
 !else
@@ -256,7 +259,7 @@ Section "HidroCAUMAX" Main
   IfErrors activate_failed
   StrCpy $Installed "1"
   StrCpy $StageDir ""
-  WriteRegStr HKCU "$RegistryKey" "DisplayName" "${HCAU_PRODUCT_NAME} ${HCAU_VERSION} · QGIS 3 · $ProfileName"
+  WriteRegStr HKCU "$RegistryKey" "DisplayName" "${HCAU_DISPLAY_NAME} · QGIS 3 · $ProfileName"
   WriteRegStr HKCU "$RegistryKey" "DisplayVersion" "${HCAU_VERSION}"
   WriteRegStr HKCU "$RegistryKey" "Publisher" "JM"
   WriteRegStr HKCU "$RegistryKey" "InstallLocation" "$INSTDIR"

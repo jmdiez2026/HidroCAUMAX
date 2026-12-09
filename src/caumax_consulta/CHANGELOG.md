@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.94 (09/12/2026)
+
+- El asistente de instalación de Windows muestra el nombre público exacto **HidroCAUMAX 1.0**. La revisión técnica **1.0.94** se conserva para las actualizaciones y la verificación del paquete.
+- Manual de usuario de **38 páginas**, índice interactivo y vistas de ayuda actualizados a **1.0.94**, con la nueva identificación del instalador.
+
 # HidroCAUMAX 1.0.93 (09/12/2026)
 
 - En **Lluvias Máximas (Pd-T)** de los dos análisis, **IC-5.2 y SNCZI**, los títulos pasan a ser exactamente **Precipitaciones máximas anuales en la cuenca (CEDEX, 500x500m)** y **Torrencialidad de la lluvia (CEDEX, 500x500m)**.
