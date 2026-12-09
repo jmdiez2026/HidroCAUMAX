@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from qgis.PyQt.QtCore import QPoint, QRect, Qt
+from qgis.PyQt.QtCore import QCoreApplication, QEvent, QPoint, QRect, Qt
 from qgis.PyQt.QtTest import QTest
 from qgis.PyQt.QtWidgets import QDialog, QMainWindow
 
@@ -127,7 +127,7 @@ class BasinDialogPlacementTests(unittest.TestCase):
                 # calculator; SNCZI keeps its original independent ownership.
                 self.assertIs(dialog.parentWidget(), self.host if kind == 'rational' else None)
                 self.assertTrue(dialog.isWindow())
-                self.assertFalse(bool(dialog.windowFlags() & Qt.WindowStaysOnTopHint))
+                self.assertTrue(bool(dialog.windowFlags() & Qt.WindowStaysOnTopHint))
                 self.assertFalse(dialog.isModal())
                 self.assertIs(dialog._placement_origin, source)
                 source.raise_()
@@ -141,9 +141,35 @@ class BasinDialogPlacementTests(unittest.TestCase):
                 self.assertTrue(dialog.isVisible())
                 source.close()
                 self.app.processEvents()
-                # WA_DeleteOnClose deletes the C++ widget after native closes.
                 from qgis.PyQt import sip
-                self.assertTrue(sip.isdeleted(dialog) or not dialog.isVisible())
+                self.assertFalse(sip.isdeleted(dialog))
+                self.assertTrue(dialog.isVisible())
+
+    def test_native_source_destroyed_keeps_analysis_and_user_position(self):
+        from qgis.PyQt import sip
+
+        for kind in ('rational', 'snczi'):
+            with self.subTest(kind=kind):
+                source = QDialog(self.host)
+                source.setAttribute(Qt.WA_DontShowOnScreen)
+                source.setAttribute(Qt.WA_DeleteOnClose)
+                source.show()
+                dialog = self.make_dialog(kind, source)
+                self.show(dialog)
+                dialog.resize(510, 420)
+                dialog.move(65, 75)
+                self.app.processEvents()
+                chosen = dialog.geometry()
+
+                source.close()
+                QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+                self.app.processEvents()
+
+                self.assertTrue(sip.isdeleted(source))
+                self.assertFalse(sip.isdeleted(dialog))
+                self.assertTrue(dialog.isVisible())
+                self.assertEqual(dialog.geometry(), chosen)
+                dialog.close()
 
     def test_user_geometry_survives_parent_QGIS_tab_and_hide_show_events_in_both_accesses(self):
         for kind in ('rational', 'snczi'):

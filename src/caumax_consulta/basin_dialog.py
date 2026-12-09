@@ -209,6 +209,9 @@ class BasinDialog(QDialog):
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.setModal(False)
         self.setWindowModality(Qt.NonModal)
+        # Keep the independent analysis visible when another CAUMAX dialog
+        # takes focus. Apply to both IC-5.2 and SNCZI.
+        self.setWindowFlag(Qt.WindowStaysOnTopHint, True)
         self._place_once = True
         self._initial_placement_done = False
         if is_rational_query(query):
@@ -875,18 +878,16 @@ class BasinDialog(QDialog):
         for signal in self._preview_signals:
             signal.connect(self._preview)
         QgsProject.instance().writeProject.connect(self._preserve_working_crops)
-        if parent is not None and hasattr(parent, 'finished') and saved_session is None:
-            self._connect_parent(parent.finished, self.reject)
-            if not is_rational_query(query):
-                for name in ('txtX', 'txtY'):
-                    field = getattr(parent, name, None)
-                    if field is not None:
-                        self._connect_parent(field.textChanged, self._parent_query_changed)
-                for button in getattr(parent, 'buttonsAndLayers', {}):
-                    self._connect_parent(button.toggled, self._parent_query_changed)
-        if independent_window:
-            # Keep the source dialog's lifecycle without making it a Qt owner.
-            self._connect_parent(source_window.destroyed, lambda *_: self.close())
+        # Closing the native CAUMAX window must not close its independent
+        # analysis. Keep the existing SNCZI invalidation on a changed query.
+        if (parent is not None and not is_rational_query(query)
+                and saved_session is None):
+            for name in ('txtX', 'txtY'):
+                field = getattr(parent, name, None)
+                if field is not None:
+                    self._connect_parent(field.textChanged, self._parent_query_changed)
+            for button in getattr(parent, 'buttonsAndLayers', {}):
+                self._connect_parent(button.toggled, self._parent_query_changed)
         self._qgis_window = getattr(self.iface, 'mainWindow', lambda: None)()
         self._placement_origin = None
         if parent is not None:
