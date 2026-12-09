@@ -52,7 +52,7 @@ class ErosivityWidgetTests(unittest.TestCase):
                 widget.set_rational_precipitation_style(rational)
                 layout = widget.rainfall_group.layout()
                 self.assertEqual(layout.indexOf(widget.r_group), layout.indexOf(widget.k_group) + 1)
-                self.assertEqual(widget.r_title_label.text(), 'Erosionabilidad de la lluvia Factor R - USLE')
+                self.assertEqual(widget.r_title_label.text(), 'Erosividad de la lluvia: Factor R - USLE (INES, 25x25m)')
                 self.assertTrue(widget.r_title_label.font().bold())
                 self.assertEqual(widget.r_factor_label.text(), 'Factor R medio =')
                 self.assertEqual(widget.r_clip_button.text(), 'Recortar capa R')
