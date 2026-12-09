@@ -30,6 +30,7 @@ border: 1px solid #7EB4D0; border-radius: 3px; padding: 5px 9px; }
 QPushButton:hover { background-color: #C7E8FF; }
 QPushButton:disabled { background-color: #EAF3F8; color: #7A8790; }'''
 ACTION_FRAME_NAME = 'HidroCAUMAXRationalActionFrame'
+SAVE_ACTION_ROW_NAME = 'HidroCAUMAXSecondaryActions'
 # Compact styling applies only to the six GEA actions. Standalone export
 # keeps the native button dimensions and original QGIS integration.
 ACTION_BUTTON_STYLE = '''QPushButton { background-color: #D9F0FF; color: #173D52;
@@ -45,21 +46,22 @@ def compact_gea_button(button):
     button.setFixedHeight(max(26, button.fontMetrics().height() + 8))
     return button
 EXPORT_OWNER_PROPERTY = 'HidroCAUMAX/rational_export_owned'
+EXPORT_SIZE_SNAPSHOT_PROPERTY = 'HidroCAUMAX/rational_export_initial_size'
 _TITLE = 'HidroCAUMAX v.1.0 · Guardar Divisoria'
 
 
 def _place_export_button(dialog, button, grouped=True):
-    """Share one GEA strip while each bridge retains its own button lifecycle."""
+    """Keep Cierre / Divisoria / D8 together without taking button ownership."""
     frame = dialog.findChild(QFrame, ACTION_FRAME_NAME) if grouped else None
     if frame is not None:
-        # Anchor the separately owned export after "Guardar Cierre", whether
-        # the export bridge or the rational tools load first.
-        target = frame.findChild(QHBoxLayout, 'HidroCAUMAXSecondaryActions')
+        # The upper row belongs to the terrain bridge. Insert our separately
+        # owned export between Cierre and D8, including when we load later.
+        target = frame.findChild(QHBoxLayout, SAVE_ACTION_ROW_NAME)
         if target is None:
             target = frame.findChild(QHBoxLayout, 'HidroCAUMAXPrimaryActions')
         if target is None:
             return
-        desired_index = 1 if target.objectName() == 'HidroCAUMAXSecondaryActions' else 2
+        desired_index = 1 if target.objectName() == SAVE_ACTION_ROW_NAME else 2
         closure = frame.findChild(QPushButton, SAVE_CLOSURE_NAME)
         current_index = target.indexOf(button)
         closure_index = target.indexOf(closure) if closure is not None else -1
@@ -262,6 +264,9 @@ class RationalExportBridge(QObject):
             # connect, restyle, delete, stop or otherwise adopt its button.
             if legacy_active or dialog.findChild(QPushButton, BUTTON_NAME) is not None:
                 continue
+            native_size = dialog.size()
+            native_minimum = dialog.minimumSize()
+            standalone = dialog.findChild(QFrame, ACTION_FRAME_NAME) is None
             button = QPushButton('Guardar Divisoria', dialog)
             button.setObjectName(BUTTON_NAME)
             button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'guardar_divisoria_modelo2.svg')))
@@ -269,6 +274,20 @@ class RationalExportBridge(QObject):
             button.setProperty(EXPORT_OWNER_PROPERTY, True)
             button.setToolTip('Guardar los polígonos rojos y el cierre calculados por CAUMAX')
             _place_export_button(dialog, button)
+            if standalone:
+                # The provisional standalone button is taller than CAUMAX's
+                # own footer. Remember its automatic growth so the later GEA
+                # bridge can recover the real initial size, but never undo a
+                # manual resize made between the two independent bridges.
+                if dialog.layout() is not None:
+                    dialog.layout().activate()
+                placed_size = dialog.size()
+                placed_minimum = dialog.minimumSize()
+                button.setProperty(EXPORT_SIZE_SNAPSHOT_PROPERTY, [
+                    native_size.width(), native_size.height(),
+                    placed_size.width(), placed_size.height(),
+                    native_minimum.width(), native_minimum.height(),
+                    placed_minimum.width(), placed_minimum.height()])
             key = id(dialog)
             clicked = lambda checked=False, current=dialog: self.export_dialog(current)
             closed = lambda *args, current=key: self._detach(current)

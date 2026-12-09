@@ -23,7 +23,7 @@ from qgis.core import (QgsCoordinateReferenceSystem, QgsCoordinateTransform,
 
 from .rational_export import (BUTTON_NAME as SAVE_BUTTON_NAME,
     ACTION_FRAME_NAME, ACTION_BUTTON_STYLE, EXPORT_OWNER_PROPERTY, SAVE_CLOSURE_NAME,
-    compact_gea_button, _place_export_button)
+    SAVE_ACTION_ROW_NAME, compact_gea_button, _place_export_button)
 from .rational_frequency import PERIODS, capture_frequency
 from .caumax_bridge import ANALYSIS_BUTTON_COLORS, LOGO_PATH
 from .rational_basin import rational_query_with_flow, same_rational_reference
@@ -818,15 +818,20 @@ class RationalLayersBridge(QObject):
         frame.setStyleSheet(f'QFrame#{ACTION_FRAME_NAME} {{ border: 1px solid #7EB4D0; '
                            'border-radius: 3px; background-color: #F2F9FD; }')
         rows = QGridLayout(frame)
-        rows.setContentsMargins(5, 3, 5, 3)
+        rows.setContentsMargins(5, 0, 5, 0)
         rows.setHorizontalSpacing(6)
-        rows.setVerticalSpacing(3)
+        rows.setVerticalSpacing(0)
         rows.setColumnStretch(1, 1)
+        save_row = QHBoxLayout()
+        save_row.setObjectName(SAVE_ACTION_ROW_NAME)
+        save_row.setContentsMargins(0, 0, 0, 0)
+        save_row.setSpacing(6)
+        rows.addLayout(save_row, 0, 1)
         action_row = QHBoxLayout()
         action_row.setObjectName('HidroCAUMAXPrimaryActions')
         action_row.setContentsMargins(0, 0, 0, 0)
         action_row.setSpacing(6)
-        rows.addLayout(action_row, 0, 1)
+        rows.addLayout(action_row, 1, 1)
         closure_button = QPushButton('Guardar Cierre', frame)
         closure_button.setObjectName(SAVE_CLOSURE_NAME)
         closure_button.setStyleSheet(ACTION_BUTTON_STYLE)
@@ -847,12 +852,16 @@ class RationalLayersBridge(QObject):
         d8_button = QPushButton(D8_ACTION_TEXT, frame)
         d8_button.setObjectName(BUTTON_NAME)
         style_resolution_action(d8_button, D8_ACTION_ICON)
+        # This native shortcut uses the dark GEA palette; the original basin
+        # action keeps its own appearance, icon, compact font and callback.
+        d8_button.setStyleSheet(d8_button.styleSheet() + ANALYSIS_BUTTON_COLORS)
         d8_button.setToolTip(D8_RATIONAL_TOOLTIP)
         d8_button.setEnabled(False)
         action_row.addWidget(basin_button, 0, Qt.AlignLeft)
-        action_row.addWidget(d8_button, 0, Qt.AlignLeft | Qt.AlignVCenter)
-        action_row.addWidget(closure_button, 0, Qt.AlignLeft)
         action_row.addStretch()
+        save_row.addWidget(closure_button, 0, Qt.AlignLeft | Qt.AlignVCenter)
+        save_row.addWidget(d8_button, 0, Qt.AlignLeft | Qt.AlignVCenter)
+        save_row.addStretch()
         logo = QLabel(frame)
         logo.setObjectName('HidroCAUMAXSharedGEALogo')
         logo.setToolTip('GEA · Universidad de Valladolid')
@@ -864,29 +873,9 @@ class RationalLayersBridge(QObject):
             logo_pixmap = pixmap.scaledToHeight(round(previous_height * .60 * pixel_ratio), Qt.SmoothTransformation)
             logo_pixmap.setDevicePixelRatio(pixel_ratio)
             logo.setPixmap(logo_pixmap)
-        rows.addWidget(logo, 0, 0, Qt.AlignVCenter)
-        # Reserve the separately owned Divisoria button even when its bridge
-        # loads later. Wrap only the GEA actions before Qt computes the native
-        # window's minimum: the calculator must not grow to fit a fourth button.
-        export_width = (closure_button.sizeHint().width()
-                        + closure_button.fontMetrics().horizontalAdvance('Guardar Divisoria')
-                        - closure_button.fontMetrics().horizontalAdvance(closure_button.text()))
-        required_width = frame.minimumSizeHint().width() + export_width + action_row.spacing()
-        native_margins = dialog.layout().contentsMargins()
-        available_width = native_width - native_margins.left() - native_margins.right()
-        if required_width > available_width:
-            rows.setContentsMargins(5, 0, 5, 0)
-            rows.setVerticalSpacing(0)
-            save_row = QHBoxLayout()
-            save_row.setObjectName('HidroCAUMAXSecondaryActions')
-            save_row.setContentsMargins(0, 0, 0, 0)
-            save_row.setSpacing(action_row.spacing())
-            action_row.removeWidget(closure_button)
-            save_row.addWidget(closure_button, 0, Qt.AlignLeft)
-            save_row.addStretch()
-            rows.addLayout(save_row, 1, 1)
-            rows.removeWidget(logo)
-            rows.addWidget(logo, 0, 0, 2, 1, Qt.AlignVCenter)
+        # Always keep the requested two rows. The export bridge inserts
+        # Divisoria after Cierre, before D8, independently of load order.
+        rows.addWidget(logo, 0, 0, 2, 1, Qt.AlignVCenter)
         layout.addWidget(frame)
         error = QLabel(container)
         error.setTextFormat(Qt.PlainText)

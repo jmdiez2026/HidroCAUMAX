@@ -1,5 +1,15 @@
 # HidroCAUMAX v.1.0
 
+## HidroCAUMAX 1.0.92 (09/12/2026)
+
+- En **Método Racional**, la fila **Factor de Intensidad (mm/h)** muestra automáticamente la intensidad media diaria corregida: **Id = precipitación corregida / 24**, con dos decimales y coma decimal. Por ejemplo, **63,91 / 24 = 2,66 mm/h**. La celda es de solo lectura y se actualiza al cambiar la precipitación corregida.
+- CAUMAX conserva por separado el multiplicador adimensional **Fa**, necesario para obtener **I = Id × Fa** y el caudal. En el ejemplo, **Fa = 3,00** e **I = 7,99 mm/h**; los dos decimales de Id son de presentación.
+- La barra **GEA** usa siempre dos filas: arriba **Guardar Cierre → Guardar Divisoria → Generar capas D8**, con **D8 en azul oscuro**; debajo, **IC-5.2 Análisis Cuenca**. El logo queda a la izquierda de ambas filas.
+- **Búsqueda de ríos** aparece plegada y su botón de flecha despliega los controles originales **Nombre** y **Zoom**. Se elimina el espacio vacío de 40 px bajo **P0 corregido** y las cifras reciben margen interior izquierdo para que se vea el primer dígito completo.
+- **Método Racional** abre con el tamaño original, ajustado al área útil si la pantalla es más pequeña, y permite redimensionar desde sus **cuatro esquinas**. Conserva la cuadrícula original; solo **Variables intermedias** incorpora desplazamiento cuando falta espacio. **Resultado** y los botones permanecen accesibles y se respetan los ajustes manuales de tamaño.
+- **Factor R**, en **IC-5.2 y SNCZI**, acepta las descargas WCS válidas con bloques TIFF de borde completos y utiliza compresión sin pérdida **DEFLATE**. Mantiene los valores y la malla oficial de **25 m**. La referencia, los recortes y sus estilos de exportación utilizan la rampa **cpt-city `ncl/precip2_17lev`**.
+- Manual de usuario, índice interactivo y vistas de ayuda actualizados a **1.0.92**, con **38 páginas** y los cambios de variables, formulario y Factor R documentados.
+
 ## HidroCAUMAX 1.0.91 (09/12/2026)
 
 - **Método Racional** incluye **Generar capas D8** junto a **IC-5.2 Análisis Cuenca** en la zona GEA. Conserva el estilo, el icono y la función del botón original del análisis, que permanece disponible.
@@ -21,7 +31,7 @@
 - **IC-5.2** abre en **Caudales Máximos (Qp-T)**. El período calculado en CAUMAX selecciona su fila en azul oscuro y su punto con un círculo amarillo. La MCO permanece como un resultado más y se selecciona automáticamente solo al calcularla. El resumen **Para T=… → Qp=… m³/s** aparece en negrita con fondo cian claro.
 - Guardar y abrir una aplicación conserva los valores efectivos utilizados en el cálculo, su precisión y las marcas de edición, junto con el caudal guardado.
 
-Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica del paquete es **1.0.91** y la identificación visible es **HidroCAUMAX v.1.0**. Incluye procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales, **P₀ y precipitación máxima diaria de la cuenca**, e interpretación automática local. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio.
+Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica del paquete es **1.0.92** y la identificación visible es **HidroCAUMAX v.1.0**. Incluye procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales, **P₀ y precipitación máxima diaria de la cuenca**, e interpretación automática local. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio.
 
 En IC-5.2 y SNZI, el recuadro de Po incluye las superficies y porcentajes por grupo hidrológico HYSOGs, con recorte y exportación. Seleccionar una fila resalta ese grupo en la cuenca. Con la mano de QGIS, un clic dentro de la cuenca selecciona la fila correspondiente. **Flujo D8** abre en el primer fotograma y espera a que pulses **Reproducir**.
 
@@ -412,6 +422,10 @@ Fuentes y procedencia verificadas:
 
 En **Método Racional → Método Racional**, selecciona el punto y calcula las **variables intermedias**. **IC-5.2 Análisis Cuenca** abre el diálogo de cuenca.
 
+El formulario abre con el tamaño original de CAUMAX, ajustado al área útil de la pantalla cuando sea necesario. Puedes redimensionarlo desde las **cuatro esquinas**; se conserva la cuadrícula original y el tamaño que ajustes manualmente. Si falta altura, **Variables intermedias** permite desplazamiento, manteniendo **Resultado** y los botones accesibles. **Búsqueda de ríos** comienza plegada; pulsa su flecha para mostrar **Nombre** y **Zoom**.
+
+La barra **GEA** conserva dos filas: **Guardar Cierre → Guardar Divisoria → Generar capas D8** arriba, con D8 azul oscuro, e **IC-5.2 Análisis Cuenca** debajo; el logo ocupa la izquierda de ambas filas. Se suprime el hueco bajo P0 corregido y las cifras disponen de margen interior izquierdo.
+
 La cuenca inicial es la delineada por el calculador racional. Se conservan el punto y su CRS, y se contrastan la máscara, la geometría, el área y las fuentes MDT/D8. El área nativa debe ser como máximo 50 km²; la red negra sirve como referencia cartográfica, sin mover el cierre automáticamente hacia otro tramo. Los controles nativos de CAUMAX permanecen: CAUMAX 3.0 rechaza exactamente 50 km² durante las variables intermedias.
 
 Puedes utilizar las herramientas de cuenca antes de calcular Q. **Pendiente de cálculo** significa que aún no hay un caudal racional vigente. Después de pulsar **Calcular** en CAUMAX, vuelve a abrir la cuenca para incorporar el resultado aceptado. Una edición de las entradas invalida el Q anterior aunque CAUMAX siga mostrando su texto. Las capas de caudales máximos no se muestrean en este modo y no se fabrica una curva Q(T) a partir de ellas.
@@ -432,9 +446,9 @@ El runtime empaquetado es para Windows de 64 bits. Linux/macOS pueden utilizar m
 
 ## Instalación y uso
 
-Como alternativa al ZIP, Windows dispone de **HidroCAUMAX_v1_0_91_Setup.exe** en la misma publicación. Cierra QGIS y ejecuta el asistente. Usa automáticamente el perfil default. La instalación es por usuario y conserva una copia de la versión anterior. Después abre QGIS con ese perfil y activa el complemento. [Publicación de GitHub](https://github.com/jmdiez2026/HidroCAUMAX/releases/tag/v1.0.91)
+Como alternativa al ZIP, Windows dispone de **HidroCAUMAX_v1_0_92_Setup.exe** en la misma publicación. Cierra QGIS y ejecuta el asistente. Usa automáticamente el perfil default. La instalación es por usuario y conserva una copia de la versión anterior. Después abre QGIS con ese perfil y activa el complemento. [Publicación de GitHub](https://github.com/jmdiez2026/HidroCAUMAX/releases/tag/v1.0.92)
 
-1. Antes de actualizar, realiza la migración previa de resultados a `C:\HidroCAUMAX` y conserva los originales; después instala **HidroCAUMAX_v1_0_91.zip**, sin descomprimir, desde **Complementos → Administrar e instalar complementos → Instalar a partir de ZIP**. Acepta sustituir la instalación auxiliar anterior y reinicia QGIS después de actualizar para cargar todos los módulos de esta revisión. El nombre visible es **HidroCAUMAX v.1.0**; la carpeta interna sigue siendo **caumax_consulta** para conservar la continuidad de la actualización.
+1. Antes de actualizar, realiza la migración previa de resultados a `C:\HidroCAUMAX` y conserva los originales; después instala **HidroCAUMAX_v1_0_92.zip**, sin descomprimir, desde **Complementos → Administrar e instalar complementos → Instalar a partir de ZIP**. Acepta sustituir la instalación auxiliar anterior y reinicia QGIS después de actualizar para cargar todos los módulos de esta revisión. El nombre visible es **HidroCAUMAX v.1.0**; la carpeta interna sigue siendo **caumax_consulta** para conservar la continuidad de la actualización.
 2. Activa CAUMAX, carga sus capas y abre **Mapa de caudales máximos → Consulta de capas de caudales máximos**. Selecciona periodo y punto; pulsa **Consultar**.
 3. Una consulta válida habilita **Cuenca hidrográfica**, a la izquierda del informe nativo. Su texto conserva el **110 %** del tamaño de los botones de la derecha; en esta revisión la altura del botón aumenta otro **10 %** respecto a 1.2.10, con redondeo al píxel más cercano. La anchura reserva espacio para el texto completo y el logotipo **GEA-UVa**.
 4. Pulsa el botón para calcular la cuenca. El diálogo se alinea con el borde derecho de QGIS, usa toda su altura y aproximadamente el **36 %** de su anchura. Sigue los cambios de posición y tamaño de QGIS. **Morfología de la Cuenca** presenta la tabla blanca de 19 parámetros: **Parámetro, Valor, Unidad e Interpretación**, con anchuras orientativas **40/13/9/38 %** y espacio mínimo para leer la cabecera Unidad. Valor y Unidad se centran. Interpretación se rellena automáticamente al terminar el cálculo; cada texto ocupa como máximo tres líneas y se conserva completo, con su criterio y referencia, en la ayuda de la celda. Las observaciones técnicas se conservan en los resultados y el informe; se retira su recuadro bajo la tabla.

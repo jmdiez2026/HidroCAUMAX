@@ -5,12 +5,14 @@ handlers which also parse the signal's *string* argument. Changing the native
 widgets to comma text therefore breaks both calculations and dependent fields.
 This UI-only editor delegates edits using canonical dot strings, so neither
 CAUMAX files nor their widget values or signals are modified.
+The intensity-factor row presents corrected daily intensity in mm/h while
+the native field retains the dimensionless multiplier needed by CAUMAX.
 """
 import math
 import re
 
 from qgis.PyQt.QtCore import QEvent, QObject
-from qgis.PyQt.QtWidgets import QLineEdit
+from qgis.PyQt.QtWidgets import QLineEdit, QStyle, QStyleOptionFrame
 
 
 # Only the rational dialog's native numeric fields. Do not attach to plugins'
@@ -78,7 +80,7 @@ class _FieldPresentation(QObject):
         self.editor = QLineEdit(native)
         self.editor.setObjectName('hidrocaumax_decimal_' + native.objectName())
         self.editor.setFrame(False)
-        self.editor.setTextMargins(0, 0, 0, 0)
+        self.editor.setTextMargins(5, 0, 3, 0)
         self.editor.setAlignment(native.alignment())
         self.editor.setFont(native.font())
         self.editor.setPalette(native.palette())
@@ -95,8 +97,13 @@ class _FieldPresentation(QObject):
     def _fit(self):
         native = self.native
         editor = self.editor
-        # Leave the real QLineEdit's frame visible; cover only its text area.
-        editor.setGeometry(3, 1, max(1, native.width() - 6), max(1, native.height() - 2))
+        # Cover the complete native text area. A fixed x=3 inset left a sliver
+        # of the unrounded native number visible beside the localized value.
+        # Keep the native frame, with clear padding *inside* the child editor.
+        option = QStyleOptionFrame()
+        native.initStyleOption(option)
+        contents = native.style().subElementRect(QStyle.SE_LineEditContents, option, native)
+        editor.setGeometry(contents)
         editor.setFont(native.font())
         editor.setAlignment(native.alignment())
         editor.setPalette(native.palette())
@@ -164,6 +171,55 @@ class _FieldPresentation(QObject):
             pass
 
 
+class _DailyIntensityPresentation(_FieldPresentation):
+    """Display Id = corrected daily rainfall / 24 without overwriting Fa.
+
+    CAUMAX reads txtIntensityFactor directly for flow, frequency curves,
+    reports and saved calculations. Its native value must remain the
+    dimensionless multiplier, including CAUMAX's original rounding.
+    """
+    def __init__(self, native, corrected_rainfall):
+        self.corrected_rainfall = corrected_rainfall
+        self._native_read_only = native.isReadOnly()
+        # A read-only child can propagate unhandled keys to its QLineEdit
+        # parent. Protect that editor too; setText() by CAUMAX still works.
+        native.setReadOnly(True)
+        super().__init__(native)
+        corrected_rainfall.textChanged.connect(self._native_changed)
+
+    def _display(self, _native_factor):
+        try:
+            rainfall = float(canonical_numeric(self.corrected_rainfall.text()))
+        except (TypeError, ValueError, OverflowError):
+            return ''
+        if not math.isfinite(rainfall) or rainfall < 0:
+            return ''
+        return format_decimal(max(0.0, rainfall) / 24.0, '.2f')
+
+    def _fit(self):
+        super()._fit()
+        self.editor.setReadOnly(True)
+        self.editor.setAccessibleName('Factor de Intensidad (mm/h)')
+        self.editor.setToolTip(
+            'Intensidad media diaria corregida: Id = precipitación corregida / 24. '
+            'Se actualiza automáticamente y se muestra con dos decimales. '
+            'Para calcular la intensidad de lluvia, CAUMAX conserva internamente '
+            'el multiplicador adimensional obtenido de Tc e I1/Id.')
+
+    def _user_edited(self, _text):
+        # Also reject programmatic writes to the presentation: they must not
+        # trigger native hasBeenEdited flags, K ownership or flow recalculation.
+        self._native_changed(self.native.text())
+
+    def dispose(self):
+        try:
+            self.corrected_rainfall.textChanged.disconnect(self._native_changed)
+            self.native.setReadOnly(self._native_read_only)
+        except (AttributeError, RuntimeError, TypeError):
+            pass
+        super().dispose()
+
+
 class RationalDecimalPresentation:
     """Reversible comma-decimal front end for one live native rational dialog."""
     def __init__(self, dialog):
@@ -171,7 +227,11 @@ class RationalDecimalPresentation:
         for name in DECIMAL_FIELDS:
             native = getattr(dialog, name, None)
             if isinstance(native, QLineEdit):
-                self.fields.append(_FieldPresentation(native))
+                rainfall = getattr(dialog, 'txtCorrectedRainfall', None)
+                if name == 'txtIntensityFactor' and isinstance(rainfall, QLineEdit):
+                    self.fields.append(_DailyIntensityPresentation(native, rainfall))
+                else:
+                    self.fields.append(_FieldPresentation(native))
 
     def sync(self):
         """Refresh fields written with blockSignals(True) by original CAUMAX.

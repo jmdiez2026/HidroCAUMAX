@@ -1,7 +1,9 @@
 """Rainfall erosivity on the active basin, retaining the source raster grid."""
 from copy import deepcopy
 import math
+import os
 from pathlib import Path, PureWindowsPath
+import tempfile
 
 from .basin_hydrology import basin_fingerprint, basin_raster_mean
 
@@ -127,6 +129,41 @@ def normalise_snapshot(value, analysis):
 
 
 def apply_erosivity_style(layer, *, limits=None):
-    """Use the official-source blue ramp without scanning data on the UI thread."""
+    """Use precip2_17lev without scanning raster data on the UI thread."""
     from .erosivity_source import apply_erosivity_style as apply_source_style
     return apply_source_style(layer, limits=limits)
+
+
+def export_erosivity_clip(source, destination, layer, *, expected_sha256=None):
+    """Export unchanged R pixels and a sibling QML, refusing existing files."""
+    from .po_clip import export_clipped_raster, raster_renderer_xml
+
+    destination = Path(destination)
+    if destination.exists() or destination.is_symlink():
+        raise ValueError('Ya existe el GeoTIFF de destino del factor R.')
+    style = destination.with_suffix('.qml')
+    if style.exists() or style.is_symlink():
+        raise ValueError('Ya existe la simbología QML de destino del factor R.')
+    content = raster_renderer_xml(layer)
+    if not content:
+        raise ValueError('No se pudo obtener la simbología de la capa R para exportarla.')
+    handle, temporary = tempfile.mkstemp(prefix='.r-style-export-', suffix='.qml',
+                                         dir=destination.parent)
+    temporary = Path(temporary)
+    try:
+        with os.fdopen(handle, 'w', encoding='utf-8') as stream:
+            stream.write(content)
+        # Match the TIFF exporter: publish atomically without replacing a
+        # pre-existing file, even if it appeared after the initial check.
+        if os.name == 'nt':
+            os.rename(temporary, style)
+        else:
+            os.link(temporary, style)
+        try:
+            return export_clipped_raster(source, destination, label='R-USLE',
+                                          expected_sha256=expected_sha256)
+        except Exception:
+            style.unlink(missing_ok=True)
+            raise
+    finally:
+        temporary.unlink(missing_ok=True)

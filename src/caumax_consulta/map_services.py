@@ -315,7 +315,7 @@ R_SERVICE = WcsServiceSpec(
     description='Fuente: MITECO · Inventario Nacional de Erosión de Suelos (2002–2019), '
                 'integración nacional 2022. Ráster continuo FactorR de 25 × 25 m; '
                 'Península, Baleares y Canarias. Unidad: ' + R_SOURCE_UNITS + '. '
-                'La rampa azul claro–azul oscuro representa R creciente; '
+                'La rampa cpt-city precip2_17lev representa R creciente; '
                 'su rango nacional se obtiene de una muestra acotada para visualizar. '
                 'Los cálculos de cuenca utilizan los valores nativos del subconjunto descargado.',
     attribution='Ministerio para la Transición Ecológica y el Reto Demográfico · INES',
@@ -446,6 +446,9 @@ def _pending_layers(project, services):
             if layer is None:
                 missing.append(spec)
             elif layer.isValid():
+                if service.service_id == R_SERVICE.service_id:
+                    from .erosivity_source import upgrade_legacy_erosivity_style
+                    upgrade_legacy_erosivity_style(layer)
                 present += 1
             else:
                 failures.append(LayerFailure(service.service_id, spec.layer_id, service.title,

@@ -6,7 +6,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtTest import QTest
-from qgis.PyQt.QtWidgets import QDialog, QLineEdit
+from qgis.PyQt.QtWidgets import QDialog, QLineEdit, QStyle, QStyleOptionFrame
 from qgis.core import QgsApplication
 
 from caumax_consulta.native_decimal import (
@@ -101,6 +101,33 @@ class NativeDecimalTests(unittest.TestCase):
         self.assertEqual(decimal_display('-.25'), '-,25')
         self.assertEqual(decimal_display('N/A 2.5'), 'N/A 2.5')
         self.assertEqual(canonical_numeric('-0,001'), '-0.001')
+
+    def test_numeric_padding_covers_native_text_and_keeps_complete_display_value(self):
+        field = self.dialog.txtArea
+        field.resize(100, 24)
+        field.setProperty('HidroCAUMAX/morphology_display_decimals', 2)
+        field.setStyleSheet('color: red;')
+        field.setText('5.8357123456789')
+        self.presentation.sync()
+        editor = self.editor('txtArea')
+        option = QStyleOptionFrame()
+        field.initStyleOption(option)
+        contents = field.style().subElementRect(QStyle.SE_LineEditContents, option, field)
+        self.assertEqual(editor.geometry(), contents)
+        self.assertGreaterEqual(editor.textMargins().left(), 5)
+        self.assertEqual(editor.text(), '5,84')
+        available = editor.width() - editor.textMargins().left() - editor.textMargins().right() - 4
+        self.assertGreaterEqual(available, editor.fontMetrics().horizontalAdvance(editor.text()))
+        # The first digits of the longer underlying native number must not
+        # show through the clear left margin of the visible rounded editor.
+        editor.clearFocus()
+        rendered = field.grab().toImage()
+        for x in range(contents.left() + 1, contents.left() + 5):
+            for y in range(contents.top() + 2, contents.bottom() - 1):
+                color = rendered.pixelColor(x, y)
+                self.assertFalse(color.red() > 150 and color.green() < 80 and color.blue() < 80,
+                                 (x, y, color.name()))
+        self.assertEqual(field.text(), '5.8357123456789')
 
     def test_dispose_restores_native_fields(self):
         self.presentation.dispose()

@@ -1,5 +1,5 @@
 {
-  "revision": "1.0.91",
+  "revision": "1.0.92",
   "titles": [
     "Portada",
     "Índice",
@@ -389,9 +389,9 @@
       {
         "rect": [
           0.7389746944400156,
-          0.6586372574024241,
+          0.7114945334483825,
           0.8560463734473359,
-          0.6743162841223583
+          0.7271735420438666
         ],
         "url": "https://hidromet-esp.streamlit.app"
       }
@@ -517,18 +517,18 @@
       {
         "rect": [
           0.11976217305555883,
-          0.4145435444261444,
+          0.4347362116796566,
           0.21629781415862512,
-          0.4302225711460786
+          0.45041523839959074
         ],
         "url": "https://www.miteco.gob.es/es/biodiversidad/temas/inventarios-nacionales/inventario-nacional-erosion-suelos/estado_actual.html"
       },
       {
         "rect": [
           0.45563855000438325,
-          0.4347362116796566,
+          0.45492887893316875,
           0.5758412159546888,
-          0.45041523839959074
+          0.47060790565310295
         ],
         "url": "https://www.miteco.gob.es/content/dam/miteco/es/biodiversidad/servicios/banco-datos-naturaleza/1-ines/1memorias/libro_ines_40_segovia_tcm30-153960.pdf#page=65"
       }
@@ -540,9 +540,9 @@
     [],
     []
   ],
-  "pdf_sha256": "78c8e0aa48938af92d79a4d492c0ee06d8d605538e7002247c48d7b24ea6f033",
+  "pdf_sha256": "23ff436b3d506debdb41161736fac36515229465db423e3bbe62e04cb104f431",
   "sources_sha256": {
-    "scripts/build_manual.py": "b5ad6c812a0f8a7438fcd1f608ead61e3204dc5cfaecdaebbb6648ef71c109b7",
+    "scripts/build_manual.py": "4005afdeed45a9e920dc9e1ef6e343cf00ab3f91a74633aa00ed57c007818ad2",
     "src/caumax_consulta/po_style.py": "cc5e95c0c5b332b232750393708f2251c4e91561a9c9d49bddffcac35eb33e98"
   }
 }

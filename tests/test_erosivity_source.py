@@ -24,6 +24,7 @@ class ErosivitySourceTests(unittest.TestCase):
         patch.object(source, '_cache_folder', return_value=self.folder / 'cache').start()
         self.requests = []
         self.responses = []
+        self.response_sizes = []
         self.server = patch.object(source, 'urlopen', side_effect=self.response).start()
 
     def basin(self, x=400000, y=4500000, width=200, height=200, epsg=25830):
@@ -43,6 +44,7 @@ class ErosivitySourceTests(unittest.TestCase):
                    for s in params['subset']}
         xmin, xmax = subsets['E']; ymin, ymax = subsets['N']
         width, height = round((xmax - xmin) / 25), round((ymax - ymin) / 25)
+        width += getattr(self, 'response_extra_column', 0)
         # A continuous numeric raster, including provider NoData; the test
         # does not derive values from any INES/model formula.
         values = np.full((height, width), 137.125, dtype=np.float32)
@@ -54,7 +56,8 @@ class ErosivitySourceTests(unittest.TestCase):
             values[0, 1:4] = [-3.0, -3.4028230607370965e38, np.nan]
         path = self.folder / 'response.tif'
         dataset = gdal.GetDriverByName('GTiff').Create(str(path), width, height, 1,
-            getattr(self, 'response_type', gdal.GDT_Float32))
+            getattr(self, 'response_type', gdal.GDT_Float32),
+            options=getattr(self, 'response_options', []))
         crs = osr.SpatialReference(); crs.ImportFromEPSG(25830)
         dataset.SetProjection(crs.ExportToWkt())
         dataset.SetGeoTransform((xmin, 25, 0, ymax, 0, -25))
@@ -62,7 +65,9 @@ class ErosivitySourceTests(unittest.TestCase):
         dataset.GetRasterBand(1).WriteArray(values)
         dataset = None
         self.responses.append(values)
-        return io.BytesIO(path.read_bytes())
+        content = path.read_bytes()
+        self.response_sizes.append(len(content))
+        return io.BytesIO(content)
 
     def test_native_values_units_and_grid_survive_fine_mdt_and_offline_cache(self):
         basin = self.basin()
@@ -73,6 +78,10 @@ class ErosivitySourceTests(unittest.TestCase):
         request = self.requests[0]
         self.assertEqual(request['coverageId'], ['INES__FactorR'])
         self.assertEqual(request['format'], ['image/tiff'])
+        self.assertEqual(request['geotiff:compression'], ['Deflate'])
+        self.assertEqual(request['geotiff:tiling'], ['true'])
+        self.assertEqual(request['geotiff:tilewidth'], ['256'])
+        self.assertEqual(request['geotiff:tileheight'], ['256'])
         self.assertFalse(any('scale' in key.lower() or 'style' in key.lower() for key in request))
         dataset = gdal.Open(str(path))
         self.assertEqual(dataset.GetRasterBand(1).GetNoDataValue(), 0)
@@ -139,6 +148,29 @@ class ErosivitySourceTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     source._download('https://iepnb.gob.es/geoserver/INES/wcs',
                                      self.folder / 'bad.tif', 20, lambda: False)
+
+    def test_padded_geotiff_from_real_ines_response_fits_without_changing_pixels(self):
+        # Reproduced against INES near Palencia: 521 x 637 requested pixels,
+        # stored as four uncompressed 512 x 512 blocks, exceed the former
+        # requested-pixels-only budget despite being the exact valid subset.
+        window = (55221, 7538, 55742, 8175)
+        self.response_options = ['TILED=YES', 'BLOCKXSIZE=512', 'BLOCKYSIZE=512']
+        with patch.object(source, '_source_window', return_value=window):
+            path = source.ensure_source(self.basin())
+        self.assertGreater(self.response_sizes[0], 521 * 637 * 8 + 1048576)
+        dataset = gdal.Open(str(path))
+        self.assertEqual((dataset.RasterXSize, dataset.RasterYSize), (521, 637))
+        self.assertEqual(dataset.GetRasterBand(1).DataType, gdal.GDT_Float32)
+        self.assertEqual(dataset.GetGeoTransform(), source._transform(window))
+        np.testing.assert_array_equal(dataset.ReadAsArray(), self.responses[0])
+        source._validate_dataset(dataset, window, cached=True)
+
+    def test_block_budget_still_rejects_an_incorrect_window_and_leaves_no_cache(self):
+        self.response_options = ['TILED=YES', 'BLOCKXSIZE=512', 'BLOCKYSIZE=512']
+        self.response_extra_column = 1
+        with self.assertRaisesRegex(ValueError, 'ventana numérica solicitada'):
+            source.ensure_source(self.basin())
+        self.assertEqual(list((self.folder / 'cache').iterdir()), [])
 
     def test_no_classified_raster_can_replace_the_continuous_source(self):
         window = source._source_window(self.basin())

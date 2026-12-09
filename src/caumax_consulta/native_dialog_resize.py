@@ -4,7 +4,10 @@ from weakref import WeakSet
 
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer
-from qgis.PyQt.QtWidgets import QApplication, QDialog, QGridLayout, QLayout, QPushButton, QStyle, QStyleOptionButton
+from qgis.PyQt.QtWidgets import (
+    QApplication, QBoxLayout, QDialog, QFrame, QGridLayout, QLayout, QPushButton,
+    QScrollArea, QSizePolicy, QStyle, QStyleOptionButton,
+)
 
 
 _NATIVE_DIALOGS = {
@@ -36,20 +39,43 @@ def _is_rational_dialog(widget):
                for cls in type(widget).__mro__)
 
 
+def _available_geometry(dialog):
+    screen = dialog.screen() or QApplication.primaryScreen()
+    return screen.availableGeometry() if screen is not None else QRect()
+
+
+class _NativeVariablesScroll(QScrollArea):
+    """Keep the original grid intact while allowing a shorter native window."""
+    def minimumSizeHint(self):
+        return QSize(240, 100)
+
+    def sizeHint(self):
+        content = self.widget()
+        return content.sizeHint() if content is not None else super().sizeHint()
+
+
 class NativeRationalLayout(QObject):
-    """Keep the original CAUMAX rows and a fixed, naturally fitting size.
+    """Open at the native size and allow corner resizing without grid reflow.
 
 Only the long precipitation label uses the adjacent, originally empty cell.
 The original fields, calculation/footer layouts and their signals stay intact.
 """
-    def __init__(self, dialog, original_size):
+    def __init__(self, dialog, original_size, *, original_minimum=None):
         super().__init__(dialog)
         self.dialog = dialog
         self.original_size = QSize(original_size)
-        self._limits = (dialog.minimumSize(), dialog.maximumSize())
+        self._limits = (QSize(original_minimum) if original_minimum is not None else dialog.minimumSize(),
+                        dialog.maximumSize())
         self._size_grip = dialog.isSizeGripEnabled()
+        self._root_constraint = dialog.layout().sizeConstraint() if dialog.layout() is not None else None
+        self._initial_applied = False
         self._disposed = self._queued = self._fitting = False
         self._rainfall = None
+        self._variables = None
+        self._scroll = None
+        self._root_margins = None
+        from .rational_dialog_sections import install_compact_rational_sections
+        self.sections = install_compact_rational_sections(dialog)
         label = getattr(dialog, 'labelRainfall', None)
         grid = label.parentWidget().layout() if label is not None else None
         if isinstance(grid, QGridLayout):
@@ -62,7 +88,33 @@ The original fields, calculation/footer layouts and their signals stay intact.
                 if column == 0 and columns == 1:
                     grid.removeWidget(label)
                     grid.addWidget(label, row, column, rows, 2, alignment)
+        root = dialog.layout()
+        group = getattr(dialog, 'groupBox_5', None)
+        if root is not None:
+            root.setSizeConstraint(QLayout.SetDefaultConstraint)
+            margins = root.contentsMargins()
+            self._root_margins = (margins.left(), margins.top(), margins.right(), margins.bottom())
+            root.setContentsMargins(*(max(6, value) for value in self._root_margins))
+        if isinstance(root, QBoxLayout) and group is not None and root.indexOf(group) >= 0:
+            index = root.indexOf(group)
+            item = root.itemAt(index)
+            self._variables = (group, index, root.stretch(index), item.alignment(), group.maximumHeight())
+            root.removeWidget(group)
+            scroll = _NativeVariablesScroll(dialog)
+            scroll.setObjectName('HidroCAUMAXNativeVariablesScroll')
+            scroll.setFrameShape(QFrame.NoFrame)
+            scroll.setWidgetResizable(True)
+            scroll.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+            scroll.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+            scroll.setMinimumHeight(100)
+            scroll.setWidget(group)
+            root.insertWidget(index, scroll, 1)
+            self._scroll = scroll
         dialog.setSizeGripEnabled(False)
+        dialog.setMaximumSize(_MAXIMUM_WIDGET_SIZE, _MAXIMUM_WIDGET_SIZE)
+        dialog.setMinimumSize(0, 0)
+        from .dialog_edge_resize import install_dialog_edge_resize
+        self.edges = install_dialog_edge_resize(dialog, corners_only=True)
         dialog.installEventFilter(self)
 
     def fit(self):
@@ -75,16 +127,32 @@ The original fields, calculation/footer layouts and their signals stay intact.
             layout = dialog.layout()
             if layout is None:
                 return
+            if self._variables is not None:
+                # Extra window height belongs to the viewport, never to a
+                # blank band inside the native Variables intermedias frame.
+                group = self._variables[0]
+                group.setMaximumHeight(group.minimumSizeHint().height())
             layout.invalidate()
             layout.activate()
-            target = self.original_size.expandedTo(layout.minimumSize())
-            height = layout.totalHeightForWidth(target.width())
-            if height >= 0:
-                target.setHeight(max(target.height(), height))
-            # Repeated rich-label/decimal-editor layout events converge on the
-            # same intrinsic size; no drag target or responsive reflow exists.
-            if dialog.minimumSize() != target or dialog.maximumSize() != target:
-                dialog.setFixedSize(target)
+            if not self._initial_applied:
+                minimum = layout.minimumSize()
+                target = self.original_size.expandedTo(minimum)
+                available = _available_geometry(dialog)
+                if available.isValid():
+                    frame = dialog.frameGeometry().size() - dialog.size()
+                    usable = QSize(max(1, available.width() - max(0, frame.width())),
+                                   max(1, available.height() - max(0, frame.height())))
+                    target = target.boundedTo(usable).expandedTo(minimum)
+                dialog.resize(target)
+                if available.isValid():
+                    frame = dialog.frameGeometry()
+                    x = min(max(frame.left(), available.left()),
+                            max(available.left(), available.right() - frame.width() + 1))
+                    y = min(max(frame.top(), available.top()),
+                            max(available.top(), available.bottom() - frame.height() + 1))
+                    dialog.move(x, y)
+                self._initial_applied = True
+            self.edges.layout_updated()
         finally:
             self._fitting = False
 
@@ -104,11 +172,27 @@ The original fields, calculation/footer layouts and their signals stay intact.
         if sip.isdeleted(dialog):
             return
         dialog.removeEventFilter(self)
+        self.edges.dispose()
+        if self._variables is not None:
+            group, index, stretch, alignment, maximum = self._variables
+            self._scroll.takeWidget()
+            dialog.layout().removeWidget(self._scroll)
+            self._scroll.setParent(None)
+            self._scroll.deleteLater()
+            group.setParent(dialog)
+            group.setMaximumHeight(maximum)
+            dialog.layout().insertWidget(index, group, stretch, alignment)
+            group.show()
+        self.sections.dispose()
         if self._rainfall is not None:
             grid, label, position, alignment = self._rainfall
             if not sip.isdeleted(label):
                 grid.removeWidget(label)
                 grid.addWidget(label, *position, alignment)
+        if self._root_margins is not None:
+            dialog.layout().setContentsMargins(*self._root_margins)
+        if self._root_constraint is not None:
+            dialog.layout().setSizeConstraint(self._root_constraint)
         dialog.setMaximumSize(self._limits[1])
         dialog.setMinimumSize(self._limits[0])
         dialog.setSizeGripEnabled(self._size_grip)
@@ -119,11 +203,32 @@ The original fields, calculation/footer layouts and their signals stay intact.
 
 def keep_rational_dialog_native(dialog):
     """Retire the optional responsive overlay and keep CAUMAX's original form."""
+    original_size = dialog.size()
+    original_minimum = None
+    from .rational_export import (BUTTON_NAME, EXPORT_OWNER_PROPERTY,
+                                  EXPORT_SIZE_SNAPSHOT_PROPERTY)
+    export = dialog.findChild(QPushButton, BUTTON_NAME)
+    if export is not None and export.property(EXPORT_OWNER_PROPERTY):
+        snapshot = export.property(EXPORT_SIZE_SNAPSHOT_PROPERTY)
+        # Consume only our exporter's one-time geometry record. If the user
+        # has resized since that temporary insertion, their size takes priority.
+        export.setProperty(EXPORT_SIZE_SNAPSHOT_PROPERTY, None)
+        if (isinstance(snapshot, (list, tuple)) and len(snapshot) in (4, 8)
+                and all(isinstance(value, int) and 0 < value <= _MAXIMUM_WIDGET_SIZE
+                        for value in snapshot[:4])
+                and original_size == QSize(snapshot[2], snapshot[3])):
+            original_size = QSize(snapshot[0], snapshot[1])
+            if (len(snapshot) == 8
+                    and all(isinstance(value, int) and 0 <= value <= _MAXIMUM_WIDGET_SIZE
+                            for value in snapshot[4:])
+                    and dialog.minimumSize() == QSize(snapshot[6], snapshot[7])):
+                # Qt's automatic footer minimum must not reintroduce the
+                # temporary growth when the native layout is restored later.
+                original_minimum = QSize(snapshot[4], snapshot[5])
     controller = getattr(dialog, _NATIVE_RATIONAL_LAYOUT, None)
     if controller is not None and not controller._disposed:
         controller.fit()
         return controller
-    original_size = dialog.size()
     responsive = getattr(dialog, '_hidrocaumax_rational_layout', None)
     if responsive is not None:
         original_size = QSize(responsive._initial_size)
@@ -131,7 +236,7 @@ def keep_rational_dialog_native(dialog):
     edges = getattr(dialog, '_hidrocaumax_edge_resize', None)
     if edges is not None:
         edges.dispose()
-    controller = NativeRationalLayout(dialog, original_size)
+    controller = NativeRationalLayout(dialog, original_size, original_minimum=original_minimum)
     setattr(dialog, _NATIVE_RATIONAL_LAYOUT, controller)
     controller.fit()
     return controller

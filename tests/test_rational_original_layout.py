@@ -1,7 +1,8 @@
-"""The native rational form keeps CAUMAX's original rows and fixed geometry."""
+"""The rational form keeps native rows while its four corners can resize it."""
 import os
 from pathlib import Path
 import unittest
+from unittest.mock import Mock, patch
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
@@ -54,6 +55,10 @@ class RationalOriginalLayoutTests(unittest.TestCase):
     def setUp(self):
         self.original_font = self.app.font()
         self.app.setFont(QFont('DejaVu Sans', 9))
+        self.screen = patch('caumax_consulta.native_dialog_resize._available_geometry',
+                            return_value=QRect(0, 0, 1920, 1080))
+        self.available = self.screen.start()
+        self.addCleanup(self.screen.stop)
         self.dialog = native_form()
         self.dialog.show()
         self.flush()
@@ -83,7 +88,7 @@ class RationalOriginalLayoutTests(unittest.TestCase):
         self.controller = keep_rational_dialog_native(self.dialog)
         self.flush()
 
-    def test_original_rows_and_recommended_values_are_preserved_without_added_scroll(self):
+    def test_original_rows_and_recommended_values_are_preserved_inside_viewport(self):
         self.prepare()
         expected = dict(self.original_positions)
         grid, (row, column, rows, _columns) = expected['labelRainfall']
@@ -92,38 +97,75 @@ class RationalOriginalLayoutTests(unittest.TestCase):
         actual_root = [self.dialog.layout().itemAt(index).widget()
                        or self.dialog.layout().itemAt(index).layout()
                        for index in range(self.dialog.layout().count())]
+        scroll = self.dialog.findChild(QScrollArea, 'HidroCAUMAXNativeVariablesScroll')
+        self.assertIs(scroll.widget(), self.dialog.groupBox_5)
+        actual_root.remove(self.controller.sections.river_toggle)
+        actual_root[actual_root.index(scroll)] = self.dialog.groupBox_5
         self.assertEqual(actual_root, self.original_root)
         self.assertEqual(expected['btnRecommendedValues'][1][0], expected['txtP0Corrector'][1][0])
         self.assertEqual(expected['txtRainfall'][1][1], 2)
-        self.assertFalse(self.dialog.findChildren(QScrollArea))
+        self.assertEqual(len(self.dialog.findChildren(QScrollArea)), 1)
+        self.assertEqual(self.dialog.size(), self.original_size)
+        self.assertFalse(scroll.verticalScrollBar().isVisible())
         self.assertIsNone(getattr(self.dialog, '_hidrocaumax_rational_layout', None))
-        self.assertIsNone(getattr(self.dialog, '_hidrocaumax_edge_resize', None))
+        self.assertEqual(set(self.controller.edges.handles),
+                         {'TopLeft', 'TopRight', 'BottomLeft', 'BottomRight'})
 
-    def test_four_edges_and_four_corners_cannot_resize_the_original_window(self):
+    def test_four_corners_resize_without_reflow_or_later_fit_resetting_user_size(self):
         self.prepare()
         dialog = self.dialog
         size = dialog.size()
-        self.assertEqual(dialog.minimumSize(), size)
-        self.assertEqual(dialog.maximumSize(), size)
+        self.assertLess(dialog.minimumHeight(), size.height())
+        self.assertGreater(dialog.maximumHeight(), size.height())
         self.assertFalse(dialog.isSizeGripEnabled())
-        self.assertFalse([w for w in dialog.findChildren(QWidget)
-                          if w.objectName().startswith('HidroCAUMAXResize')])
-        for x, y in ((1, size.height() // 2), (size.width() - 2, size.height() // 2),
-                     (size.width() // 2, 1), (size.width() // 2, size.height() - 2),
-                     (1, 1), (size.width() - 2, 1), (1, size.height() - 2),
-                     (size.width() - 2, size.height() - 2)):
-            start = QPoint(x, y)
-            QTest.mousePress(dialog, Qt.LeftButton, pos=start)
-            move = QMouseEvent(QEvent.MouseMove, QPointF(start + QPoint(40, 35)),
-                               Qt.NoButton, Qt.LeftButton, Qt.NoModifier)
-            self.app.sendEvent(dialog, move)
-            QTest.mouseRelease(dialog, Qt.LeftButton, pos=start + QPoint(40, 35))
+        self.controller.edges._start_system_resize = Mock(return_value=False)
+        fixed_rows = positions(dialog)
+        for name, delta in (('TopLeft', QPoint(-40, -35)), ('TopRight', QPoint(40, -35)),
+                            ('BottomLeft', QPoint(-40, 35)), ('BottomRight', QPoint(40, 35))):
+            dialog.resize(size)
             self.flush()
-            self.assertEqual(dialog.size(), size)
-        for requested in (QSize(200, 200), size + QSize(300, 200)):
-            dialog.resize(requested)
+            before = dialog.geometry()
+            handle = self.controller.edges.handles[name]
+            origin = handle.mapToGlobal(handle.rect().center())
+            for kind, point in ((QEvent.MouseButtonPress, origin),
+                                (QEvent.MouseMove, origin + delta),
+                                (QEvent.MouseButtonRelease, origin + delta)):
+                button = Qt.NoButton if kind == QEvent.MouseMove else Qt.LeftButton
+                buttons = Qt.NoButton if kind == QEvent.MouseButtonRelease else Qt.LeftButton
+                event = QMouseEvent(kind, QPointF(handle.mapFromGlobal(point)), QPointF(point),
+                                    button, buttons, Qt.NoModifier)
+                self.app.sendEvent(handle, event)
+                self.flush()
+            self.assertEqual(dialog.size(), size + QSize(40, 35))
+            opposite = ('bottomRight' if name == 'TopLeft' else
+                        'bottomLeft' if name == 'TopRight' else
+                        'topRight' if name == 'BottomLeft' else 'topLeft')
+            self.assertEqual(getattr(dialog.geometry(), opposite)(), getattr(before, opposite)())
+            self.controller.fit()
             self.flush()
-            self.assertEqual(dialog.size(), size)
+            self.assertEqual(dialog.size(), size + QSize(40, 35))
+            self.assertEqual(positions(dialog), fixed_rows)
+
+    def test_short_window_scrolls_variables_and_keeps_results_and_footer_visible(self):
+        self.available.return_value = QRect(0, 0, 1366, 540)
+        self.prepare()
+        dialog = self.dialog
+        scroll = self.controller._scroll
+        self.assertLess(dialog.height(), self.original_size.height())
+        self.assertLessEqual(dialog.frameGeometry().height(), 540)
+        self.assertGreater(scroll.verticalScrollBar().maximum(), 0)
+        for name in ('groupBox_4', 'btnCalculate', 'btnClose'):
+            widget = getattr(dialog, name)
+            self.assertTrue(dialog.rect().contains(QRect(widget.mapTo(dialog, QPoint()), widget.size())))
+        scroll.ensureWidgetVisible(dialog.txtCorrectedP0)
+        self.flush()
+        field = QRect(dialog.txtCorrectedP0.mapTo(scroll.viewport(), QPoint()), dialog.txtCorrectedP0.size())
+        self.assertTrue(scroll.viewport().rect().contains(field))
+        requested = QSize(dialog.width() + 40, dialog.minimumHeight() + 20)
+        dialog.resize(requested)
+        self.controller.fit()
+        self.flush()
+        self.assertEqual(dialog.size(), requested)
 
     def test_decimal_styles_dynamic_link_and_GEA_fit_without_geometry_feedback(self):
         dialog = self.dialog
@@ -178,12 +220,14 @@ class RationalOriginalLayoutTests(unittest.TestCase):
         self.flush()
         self.assertTrue(responsive._disposed)
         self.assertEqual(self.controller.original_size, self.original_size)
-        self.assertFalse(self.dialog.findChildren(QScrollArea))
+        self.assertEqual(len(self.dialog.findChildren(QScrollArea)), 1)
         restored = positions(self.dialog)
         for name, position in self.original_positions.items():
             if name != 'labelRainfall':
                 self.assertEqual(restored[name], position)
         self.controller.dispose()
+        self.assertFalse(self.dialog.findChildren(QScrollArea))
+        self.assertIsNone(getattr(self.dialog, '_hidrocaumax_edge_resize', None))
         self.assertEqual(positions(self.dialog), self.original_positions)
         self.assertEqual(self.dialog.size(), self.original_size)
 

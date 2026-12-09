@@ -136,22 +136,28 @@ class _EdgeHandle(QWidget):
 
 
 class DialogEdgeResize(QObject):
-    """Eight transparent drag targets; call ``dispose`` when detaching."""
+    """Transparent edge/corner targets; call ``dispose`` when detaching."""
 
-    def __init__(self, dialog, margin=6):
+    def __init__(self, dialog, margin=6, *, corners_only=False):
         super().__init__(dialog)
         self.dialog = dialog
         self.margin = max(2, int(margin))
+        self.corners_only = bool(corners_only)
         self._disposed = False
         self._layout_notifications = False
         self.handles = {
             name: _EdgeHandle(self, name, edges, cursor)
             for name, edges, cursor in _TARGETS
+            if not self.corners_only or name in ('TopLeft', 'TopRight', 'BottomLeft', 'BottomRight')
         }
         dialog.installEventFilter(self)
         self._layout_handles()
 
     def _start_system_resize(self, edges):
+        if self.dialog.windowFlags() & Qt.MSWindowsFixedSizeDialogHint:
+            # Keep the original frame; custom corner handles can still resize
+            # a native fixed-frame dialog through the geometry fallback.
+            return False
         window = self.dialog.windowHandle()
         start = getattr(window, 'startSystemResize', None)
         if start is None:
@@ -231,11 +237,13 @@ class DialogEdgeResize(QObject):
             self.deleteLater()
 
 
-def install_dialog_edge_resize(dialog, margin=6):
+def install_dialog_edge_resize(dialog, margin=6, *, corners_only=False):
     """Install once; the surrounding layout must reserve ``margin`` pixels."""
     existing = getattr(dialog, _OWNER_ATTRIBUTE, None)
     if existing is not None and not sip.isdeleted(existing) and not existing._disposed:
-        return existing
-    handler = DialogEdgeResize(dialog, margin)
+        if existing.corners_only == bool(corners_only):
+            return existing
+        existing.dispose()
+    handler = DialogEdgeResize(dialog, margin, corners_only=corners_only)
     setattr(dialog, _OWNER_ATTRIBUTE, handler)
     return handler

@@ -241,6 +241,18 @@ class DialogEdgeResizeTests(unittest.TestCase):
         self.adapter = install_dialog_edge_resize(self.dialog)
         self.assertEqual(len(self.adapter.handles), 8)
 
+    def test_corner_only_mode_keeps_the_four_diagonal_targets(self):
+        old = self.adapter
+        self.adapter = install_dialog_edge_resize(self.dialog, corners_only=True)
+        self.assertTrue(old._disposed)
+        self.assertEqual(set(self.adapter.handles),
+                         {'TopLeft', 'TopRight', 'BottomLeft', 'BottomRight'})
+        self.assertIs(install_dialog_edge_resize(self.dialog, corners_only=True), self.adapter)
+        self.adapter._start_system_resize = Mock(return_value=False)
+        original = self.dialog.size()
+        self.drag('BottomRight', QPoint(60, 40))
+        self.assertEqual(self.dialog.size(), original + QSize(60, 40))
+
     def test_destroyed_dialog_also_destroys_adapter_and_targets(self):
         handles = list(self.adapter.handles.values())
         sip.delete(self.dialog)

@@ -9,10 +9,10 @@ from osgeo import gdal
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_map_services as fixture
-from qgis.core import QgsRasterLayer
+from qgis.core import QgsCptCityColorRamp, QgsRasterLayer
 from qgis.PyQt.QtGui import QColor
 from caumax_consulta import map_services as maps
-from caumax_consulta.erosivity_source import apply_erosivity_style, BLUE_COLORS
+from caumax_consulta.erosivity_source import apply_erosivity_style, PRECIP2_COLORS
 from caumax_consulta import erosivity_source as source
 
 
@@ -61,7 +61,7 @@ class ErosivityReferenceTests(unittest.TestCase):
         self.assertEqual((repeated.added, repeated.existing), (0, 1))
         self.assertTrue(r_node.isVisible())
 
-    def test_actual_r_extrema_make_a_light_to_dark_blue_continuous_ramp_without_io(self):
+    def test_actual_r_extrema_use_exact_cpt_city_precip2_17lev_without_io(self):
         path = Path(self.fixture.path)
         original = path.read_bytes()
         layer = QgsRasterLayer(str(path), 'R de la cuenca', 'gdal')
@@ -71,10 +71,14 @@ class ErosivityReferenceTests(unittest.TestCase):
         self.assertEqual((renderer.classificationMin(), renderer.classificationMax()), (17.25, 421.5))
         colors = renderer.shader().rasterShaderFunction()
         items = colors.colorRampItemList()
-        self.assertEqual((items[0].value, items[-1].value), (17.25, 421.5))
-        self.assertEqual((items[0].color.name(), items[-1].color.name()), (BLUE_COLORS[0], BLUE_COLORS[-1]))
-        self.assertGreater(items[0].color.lightness(), items[-1].color.lightness())
-        self.assertTrue(colors.legendSettings().useContinuousLegend())
+        self.assertEqual(tuple(item.color.name() for item in items), PRECIP2_COLORS)
+        self.assertEqual(colors.sourceColorRamp().properties()['schemeName'], 'ncl/precip2_17lev')
+        self.assertTrue(colors.sourceColorRamp().isDiscrete())
+        expected = QgsCptCityColorRamp('ncl/precip2_17lev', '')
+        self.assertEqual([(stop.offset, stop.color.name()) for stop in colors.sourceColorRamp().stops()],
+                         [(stop.offset, stop.color.name()) for stop in expected.stops()])
+        self.assertFalse(colors.legendSettings().useContinuousLegend())
+        self.assertEqual(layer.customProperty('HidroCAUMAX/r_style'), 'cpt-city:ncl/precip2_17lev')
         self.assertEqual(path.read_bytes(), original)
 
     def test_constant_valid_zero_r_uses_one_real_value_and_does_not_invent_classes(self):
@@ -84,6 +88,17 @@ class ErosivityReferenceTests(unittest.TestCase):
         self.assertEqual(len(colors.colorRampItemList()), 1)
         self.assertEqual(colors.colorRampItemList()[0].value, 0)
         self.assertFalse(colors.legendSettings().useContinuousLegend())
+
+    def test_portable_palette_fallback_matches_qgis_cpt_city_exactly(self):
+        from qgis.core import QgsGradientColorRamp
+        expected = QgsCptCityColorRamp('ncl/precip2_17lev', '')
+        with patch('qgis.core.QgsCptCityColorRamp', return_value=QgsGradientColorRamp()):
+            fallback = source._erosivity_color_ramp()
+        self.assertTrue(fallback.isDiscrete())
+        bounds = [0.] + [stop.offset for stop in expected.stops()] + [1.]
+        for lower, upper in zip(bounds, bounds[1:]):
+            middle = (lower + upper) / 2
+            self.assertEqual(fallback.color(middle).name(), expected.color(middle).name())
 
     def test_wcs_descriptor_is_not_mistaken_for_a_local_basin_tiff(self):
         path = source.reference_descriptor()
@@ -95,7 +110,7 @@ class ErosivityReferenceTests(unittest.TestCase):
         with patch.object(layer, 'source', return_value=str(path)):
             self.assertEqual(source.source_path({}, self.project), '')
 
-    def test_initial_private_qml_disables_automatic_contrast_before_blue_sampling(self):
+    def test_initial_private_qml_disables_automatic_contrast_before_r_sampling(self):
         descriptor = source.reference_descriptor()
         default = descriptor.with_suffix('.qml')
         self.assertTrue(default.is_file())
@@ -125,9 +140,9 @@ class ErosivityReferenceTests(unittest.TestCase):
         self.assertTrue(data.isNoData(0, 0))
         rendered = layer.renderer().block(1, layer.extent(), 2, 1)
         self.assertEqual(QColor.fromRgba(rendered.color(0, 0)).alpha(), 0)
-        self.assertEqual(QColor.fromRgba(rendered.color(0, 1)).name(), BLUE_COLORS[-1])
+        self.assertEqual(QColor.fromRgba(rendered.color(0, 1)).name(), PRECIP2_COLORS[-1])
 
-    def test_sampled_range_excludes_all_real_mosaic_sentinels_and_keeps_blue_precision(self):
+    def test_sampled_range_excludes_all_real_mosaic_sentinels_and_keeps_r_precision(self):
         path = Path(self.fixture.temp.name) / 'mosaic_r.tif'
         dataset = gdal.GetDriverByName('GTiff').Create(str(path), 6, 1, 1, gdal.GDT_Float32)
         dataset.SetProjection(source._reference().ExportToWkt())
@@ -146,11 +161,32 @@ class ErosivityReferenceTests(unittest.TestCase):
         rendered = layer.renderer().block(1, layer.extent(), 6, 1)
         for column in range(4):
             self.assertEqual(QColor.fromRgba(rendered.color(0, column)).alpha(), 0)
-        self.assertEqual(QColor.fromRgba(rendered.color(0, 4)).name(), BLUE_COLORS[0])
-        self.assertEqual(QColor.fromRgba(rendered.color(0, 5)).name(), BLUE_COLORS[-1])
+        self.assertEqual(QColor.fromRgba(rendered.color(0, 4)).name(), PRECIP2_COLORS[0])
+        self.assertEqual(QColor.fromRgba(rendered.color(0, 5)).name(), PRECIP2_COLORS[-1])
         count = len(layer.dataProvider().userNoDataValues(1))
         apply_erosivity_style(layer, limits=(low, high))
         self.assertEqual(len(layer.dataProvider().userNoDataValues(1)), count)
+
+    def test_existing_blue_reference_updates_palette_without_fetching_wcs_or_changing_visibility(self):
+        maps.load_reference_layers(self.project, services=(maps.R_SERVICE,),
+                                   layer_factory=self.fixture.layer_factory)
+        layer = next(layer for layer in self.project.mapLayers().values()
+                     if layer.customProperty(maps.SERVICE_PROPERTY, '') == source.SOURCE_SERVICE_ID)
+        layer.setCustomProperty('HidroCAUMAX/r_style', 'blue-continuous-v1')
+        layer.setCustomProperty('HidroCAUMAX/r_display_range', [17.25, 421.5])
+        layer.setCustomProperty('HidroCAUMAX/r_display_range_sampled', True)
+        layer.renderer().setOpacity(.43)
+        node = self.project.layerTreeRoot().findLayer(layer.id())
+        node.setItemVisibilityChecked(True)
+        with patch.object(layer.dataProvider(), 'bandStatistics', side_effect=AssertionError('No raster reads')):
+            report = maps.load_reference_layers(self.project, services=(maps.R_SERVICE,),
+                                                layer_factory=self.fixture.layer_factory)
+        self.assertEqual((report.added, report.existing), (0, 1))
+        self.assertTrue(node.isVisible())
+        self.assertEqual(layer.customProperty('HidroCAUMAX/r_style'), source.RAMP_STYLE)
+        self.assertEqual(layer.customProperty('HidroCAUMAX/r_display_range'), [17.25, 421.5])
+        self.assertTrue(layer.customProperty('HidroCAUMAX/r_display_range_sampled'))
+        self.assertAlmostEqual(layer.renderer().opacity(), .43)
 
 
 if __name__ == '__main__':

@@ -48,9 +48,19 @@ GRID_COLUMNS, GRID_ROWS = 85296, 70228
 BUFFER_METRES = 1000.0
 MAX_SOURCE_CELLS = 8_000_000
 _TILE_SIDE = 1024
+_TIFF_BLOCK_SIDE = 256
 _TIMEOUT = 25
 _CHUNK = 65536
-BLUE_COLORS = ('#eff7ff', '#c6dbef', '#9ecae1', '#6baed6', '#3182bd', '#08519c', '#08306b')
+RAMP_SCHEME = 'ncl/precip2_17lev'
+RAMP_STYLE = 'cpt-city:' + RAMP_SCHEME
+# Exact stops from QGIS's cpt-city-qgis-min/ncl/precip2_17lev.svg. Keep a
+# portable fallback for QGIS builds without that optional palette collection.
+# This is a discrete palette, including its white and black endpoint classes.
+PRECIP2_COLORS = ('#ffffff', '#ebf6ff', '#d6e2ff', '#b5c9ff', '#8eb2ff', '#7f96ff',
+    '#7285f8', '#6370f8', '#009e1e', '#3cbc3d', '#b3d16e', '#b9f96e', '#fff913',
+    '#ffa309', '#e50000', '#bd0000', '#810000', '#000000')
+PRECIP2_OFFSETS = (.0556, .1111, .1667, .2222, .2778, .3333, .3889, .4444,
+                   .5, .5556, .6111, .6667, .7222, .7778, .8333, .8889, .9444)
 
 
 def _check_cancelled(cancelled):
@@ -143,13 +153,31 @@ def _transform(window):
 
 
 def coverage_url(window):
-    """Request numerical GeoTIFF pixels; no styling or scaling parameters."""
+    """Request losslessly encoded pixels; no styling or scaling parameters."""
     xmin, ymin, xmax, ymax = _bounds(window)
     return WCS_URL + '?' + urlencode([
         ('service', 'WCS'), ('version', '2.0.1'), ('request', 'GetCoverage'),
         ('coverageId', WCS_COVERAGE), ('format', 'image/tiff'),
         ('subset', f'E({xmin:.9f},{xmax:.9f})'),
-        ('subset', f'N({ymin:.9f},{ymax:.9f})')])
+        ('subset', f'N({ymin:.9f},{ymax:.9f})'),
+        ('geotiff:compression', 'Deflate'), ('geotiff:tiling', 'true'),
+        ('geotiff:tilewidth', str(_TIFF_BLOCK_SIDE)),
+        ('geotiff:tileheight', str(_TIFF_BLOCK_SIDE))])
+
+
+def _response_byte_limit(window):
+    """Budget whole TIFF blocks, including the padded boundary blocks.
+
+    INES can return an uncompressed tiled image: a valid 521 x 637 Float32
+    subset occupies four 512 x 512 blocks (over 4 MiB), not just its requested
+    pixels. Explicit 256-pixel blocks and lossless DEFLATE reduce transfers;
+    the bound still permits padded uncompressed data and framing overhead.
+    Dataset dimensions, type, CRS and grid are validated after the download.
+    """
+    left, top, right, bottom = window
+    block_cols = math.ceil((right - left) / _TIFF_BLOCK_SIDE)
+    block_rows = math.ceil((bottom - top) / _TIFF_BLOCK_SIDE)
+    return block_cols * block_rows * _TIFF_BLOCK_SIDE ** 2 * 8 + 1048576
 
 
 def _cache_folder():
@@ -342,8 +370,7 @@ def ensure_source(analysis, query=None, *, cancelled=lambda: False, progress=lam
                 for x in range(left, right, _TILE_SIDE):
                     _check_cancelled(cancelled)
                     tile = (x, y, min(right, x + _TILE_SIDE), min(bottom, y + _TILE_SIDE))
-                    pixels = (tile[2] - x) * (tile[3] - y)
-                    _download(coverage_url(tile), tile_path, pixels * 8 + 1048576, cancelled)
+                    _download(coverage_url(tile), tile_path, _response_byte_limit(tile), cancelled)
                     source = gdal.Open(str(tile_path), gdal.GA_ReadOnly)
                     try:
                         _validate_dataset(source, tile)
@@ -408,16 +435,43 @@ def source_metadata(path):
         dataset = None
 
 
+def _erosivity_color_ramp():
+    from qgis.PyQt.QtGui import QColor
+    from qgis.core import QgsCptCityColorRamp, QgsGradientColorRamp, QgsGradientStop
+
+    ramp = QgsCptCityColorRamp(RAMP_SCHEME, '')
+    if ramp.count() > 2:
+        return ramp
+    return QgsGradientColorRamp(QColor(PRECIP2_COLORS[0]), QColor(PRECIP2_COLORS[-1]), True,
+        [QgsGradientStop(offset, QColor(color))
+         for offset, color in zip(PRECIP2_OFFSETS, PRECIP2_COLORS[1:])])
+
+
+def upgrade_legacy_erosivity_style(layer):
+    """Refresh an owned older blue R layer using its saved display range."""
+    if layer.customProperty('HidroCAUMAX/r_style', '') != 'blue-continuous-v1':
+        return False
+    limits = layer.customProperty('HidroCAUMAX/r_display_range', None)
+    if not isinstance(limits, (tuple, list)) or len(limits) != 2:
+        return False
+    sampled = layer.customProperty('HidroCAUMAX/r_display_range_sampled', False)
+    try:
+        apply_erosivity_style(layer, limits=limits)
+    except (AttributeError, TypeError, ValueError, RuntimeError):
+        return False
+    layer.setCustomProperty('HidroCAUMAX/r_display_range_sampled', sampled)
+    return True
+
+
 def apply_erosivity_style(layer, *, limits=None):
-    """Continuous low-to-high blue ramp, without changing numerical pixels.
+    """Exact cpt-city precip2_17lev palette, without changing numeric pixels.
 
     Basin callers pass their already computed extrema, avoiding raster reads
     on the GUI thread. Reference preparation runs in its worker and obtains
     a bounded 10,000-cell sample of the national WCS for its display range.
     """
-    from qgis.PyQt.QtGui import QColor
     from qgis.core import (QgsColorRampLegendNodeSettings, QgsColorRampShader,
-        QgsGradientColorRamp, QgsGradientStop, QgsRasterBandStats, QgsRasterRange, QgsRasterShader,
+        QgsRasterBandStats, QgsRasterRange, QgsRasterShader,
         QgsRectangle, QgsSingleBandPseudoColorRenderer)
 
     provider = layer.dataProvider()
@@ -441,20 +495,26 @@ def apply_erosivity_style(layer, *, limits=None):
     if not (math.isfinite(low) and math.isfinite(high) and 0 <= low <= high):
         raise ValueError('No hay valores válidos del factor R para crear su rampa.')
     maximum = high if high > low else low + max(.001, abs(low) * 1e-6)
-    ramp = QgsGradientColorRamp(QColor(BLUE_COLORS[0]), QColor(BLUE_COLORS[-1]), False,
-        [QgsGradientStop(i / (len(BLUE_COLORS) - 1), QColor(color))
-         for i, color in enumerate(BLUE_COLORS[1:-1], 1)])
-    colors = QgsColorRampShader(low, maximum, ramp, QgsColorRampShader.Interpolated,
+    ramp = _erosivity_color_ramp()
+    count = ramp.count()
+    middle = ramp.color(.5)
+    colors = QgsColorRampShader(low, maximum, ramp, QgsColorRampShader.Discrete,
                                 QgsColorRampShader.Continuous)
-    colors.setColorRampItemList([
-        QgsColorRampShader.ColorRampItem(low + (high - low) * i / (len(BLUE_COLORS) - 1),
-            QColor(color), f'{low + (high - low) * i / (len(BLUE_COLORS) - 1):.2f}'.replace('.', ','))
-        for i, color in enumerate(BLUE_COLORS)] if high > low else [
-        QgsColorRampShader.ColorRampItem(low, QColor(BLUE_COLORS[len(BLUE_COLORS) // 2]),
-                                         f'{low:.2f}'.replace('.', ','))])
+    if high > low:
+        # QGIS uses the original cpt-city stop positions and keeps its step
+        # boundaries instead of inventing an interpolated rainbow gradient.
+        colors.classifyColorRamp(count - 1)
+        items = colors.colorRampItemList()
+        for item in items:
+            value = item.value if math.isfinite(item.value) else high
+            item.label = f'{value:.2f}'.replace('.', ',')
+        colors.setColorRampItemList(items)
+    else:
+        colors.setColorRampItemList([
+            QgsColorRampShader.ColorRampItem(low, middle, f'{low:.2f}'.replace('.', ','))])
     colors.setClip(False)
     legend = QgsColorRampLegendNodeSettings()
-    legend.setUseContinuousLegend(high > low)
+    legend.setUseContinuousLegend(False)
     legend.setMinimumLabel(f'{low:.2f}'.replace('.', ','))
     legend.setMaximumLabel(f'{high:.2f}'.replace('.', ','))
     colors.setLegendSettings(legend)
@@ -467,7 +527,7 @@ def apply_erosivity_style(layer, *, limits=None):
     if previous is not None:
         renderer.setOpacity(previous.opacity())
     layer.setRenderer(renderer)
-    layer.setCustomProperty('HidroCAUMAX/r_style', 'blue-continuous-v1')
+    layer.setCustomProperty('HidroCAUMAX/r_style', RAMP_STYLE)
     layer.setCustomProperty('HidroCAUMAX/r_display_range', [low, high])
     layer.setCustomProperty('HidroCAUMAX/r_display_range_sampled', sampled)
     layer.triggerRepaint()

@@ -55,13 +55,15 @@ class ErosivityDialogTests(unittest.TestCase):
         self.dialog = self.case.dialog
         self.dialog._auto_hydrology_timer.stop()
 
-    def assert_blue_style(self, layer):
+    def assert_precip2_style(self, layer):
         renderer = layer.renderer()
         self.assertEqual(renderer.type(), 'singlebandpseudocolor')
         items = renderer.shader().rasterShaderFunction().colorRampItemList()
-        self.assertGreaterEqual(len(items), 2)
-        self.assertGreater(items[0].color.lightness(), items[-1].color.lightness())
-        self.assertGreater(items[-1].color.blue(), items[-1].color.red())
+        from caumax_consulta.erosivity_source import PRECIP2_COLORS, RAMP_STYLE
+        self.assertEqual(tuple(item.color.name() for item in items), PRECIP2_COLORS)
+        self.assertEqual(layer.customProperty('HidroCAUMAX/r_style'), RAMP_STYLE)
+        self.assertEqual(renderer.shader().rasterShaderFunction().sourceColorRamp().properties()['schemeName'],
+                         'ncl/precip2_17lev')
 
     @staticmethod
     def render(layer):
@@ -173,6 +175,17 @@ class ErosivityDialogTests(unittest.TestCase):
                 self.assertAlmostEqual(record['mean'], erosivity_mean(self.dialog.analysis, self.source)['mean'])
                 self.assertEqual(self.source.read_bytes(), self.original)
 
+    def test_opening_either_context_updates_owned_legacy_reference_without_raster_reads(self):
+        for kind in ('rational', 'snczi'):
+            with self.subTest(kind=kind):
+                self.source_layer.setCustomProperty('HidroCAUMAX/r_style', 'blue-continuous-v1')
+                self.source_layer.setCustomProperty('HidroCAUMAX/r_display_range', [100., 300.])
+                with patch.object(self.source_layer.dataProvider(), 'bandStatistics',
+                                  side_effect=AssertionError('No raster reads while opening')):
+                    self.open_kind(kind)
+                self.assert_precip2_style(self.source_layer)
+                self.assertEqual(self.source.read_bytes(), self.original)
+
 
     def test_late_old_basin_result_and_disposed_callback_are_ignored(self):
         for kind in ('rational', 'snczi'):
@@ -203,7 +216,7 @@ class ErosivityDialogTests(unittest.TestCase):
                 initial_reference = deepcopy(self.dialog.query.rational_context)
                 crop = self.crop()
                 layer = self.project.mapLayer(self.controller._clip_id)
-                self.assert_blue_style(layer)
+                self.assert_precip2_style(layer)
                 buffered = self.render(layer)
                 self.assertEqual(buffered.pixelColor(0, 0).alpha(), 0)
                 self.assertGreater(self.visible_pixels(buffered), 0)
@@ -230,13 +243,21 @@ class ErosivityDialogTests(unittest.TestCase):
                 self.assertNotEqual(self.controller._record['mean'], initial_mean)
                 self.assertNotEqual(self.controller._clip_path, crop)
                 self.assertEqual(self.controller._record['edited_clip_path'], str(self.controller._clip_path))
-                self.assert_blue_style(self.project.mapLayer(self.controller._clip_id))
+                self.assert_precip2_style(self.project.mapLayer(self.controller._clip_id))
                 self.assertEqual(self.controller._record['edited_clip_sha256'], self.controller._clip_digest)
                 self.assertEqual(self.source.read_bytes(), self.original)
                 export = self.folder / f'R-export-{kind}.tif'
                 with patch.object(QFileDialog, 'getSaveFileName', return_value=(str(export), '')):
                     self.widget.r_export_button.click()
                 self.assertTrue(export.is_file(), str(self.bar.pushMessage.call_args))
+                self.assertTrue(export.with_suffix('.qml').is_file())
+                standalone = QgsRasterLayer(str(export), 'R exportado', 'gdal')
+                self.assertTrue(standalone.isValid())
+                self.assertEqual(standalone.renderer().type(), 'singlebandpseudocolor')
+                exported_ramp = standalone.renderer().shader().rasterShaderFunction().sourceColorRamp()
+                self.assertEqual(exported_ramp.properties()['schemeName'], 'ncl/precip2_17lev')
+                self.assertTrue(exported_ramp.isDiscrete())
+                self.assertEqual(standalone.renderer().alphaBand(), -1)
                 self.output.assert_called_with('Factor R_Recortes', create=True)
                 self.assertEqual(clipped_raster_sha256(export), self.controller._clip_digest)
                 self.assertEqual(self.controller._record['edited_clip_path'], str(export))
@@ -260,7 +281,33 @@ class ErosivityDialogTests(unittest.TestCase):
                 self.assertTrue(self.widget.r_export_button.isEnabled())
                 self.assertTrue(self.widget.r_edit_button.isEnabled())
                 self.assertFalse(self.widget.r_buffer_check.isChecked())
-                self.assert_blue_style(self.project.mapLayer(self.controller._clip_id))
+                self.assert_precip2_style(self.project.mapLayer(self.controller._clip_id))
+
+    def test_r_export_refuses_an_existing_qml_without_creating_a_tiff(self):
+        self.open_kind('rational')
+        self.complete_mean()
+        crop = self.crop()
+        export = self.folder / 'existing-style-r.tif'
+        style = export.with_suffix('.qml')
+        style.write_text('existing unrelated style', encoding='utf-8')
+        with patch.object(QFileDialog, 'getSaveFileName', return_value=(str(export), '')):
+            self.widget.r_export_button.click()
+        self.assertFalse(export.exists())
+        self.assertEqual(style.read_text(encoding='utf-8'), 'existing unrelated style')
+        self.assertEqual(self.controller._clip_path, crop)
+        self.assertIn('Ya existe la simbología QML', str(self.bar.pushMessage.call_args))
+
+    def test_failed_r_export_removes_only_its_new_style(self):
+        self.open_kind('rational')
+        self.complete_mean()
+        crop = self.crop()
+        export = self.folder / 'failed-r.tif'
+        with patch.object(QFileDialog, 'getSaveFileName', return_value=(str(export), '')), patch(
+                'caumax_consulta.po_clip.export_clipped_raster', side_effect=OSError('Sin espacio')):
+            self.widget.r_export_button.click()
+        self.assertFalse(export.exists())
+        self.assertFalse(export.with_suffix('.qml').exists())
+        self.assertEqual(self.controller._clip_path, crop)
 
     def test_cancelled_mean_stays_paused_until_explicit_crop_retry(self):
         self.open_kind('rational')

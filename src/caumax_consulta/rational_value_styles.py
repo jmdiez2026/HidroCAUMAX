@@ -100,7 +100,7 @@ class RationalValueStyles(QObject):
             if isinstance(widget, QLineEdit) and not widget.objectName().startswith('hidrocaumax_decimal_'):
                 self._connect(widget.textChanged, self.sync)
             name = widget.objectName()
-            if isinstance(widget, QLabel) and name in ('label_17', 'label_20', 'labelRainfall'):
+            if isinstance(widget, QLabel) and name in ('label_13', 'label_17', 'label_20', 'labelRainfall'):
                 text = widget.text()
                 if name == 'labelRainfall':
                     link = install_precipitation_link(widget, getattr(self.dialog, 'txtRainfall', None))
@@ -108,6 +108,11 @@ class RationalValueStyles(QObject):
                     # The link owns its text, including the image height that
                     # follows the native cell. Do not retain a stale HTML copy.
                     continue
+                elif name == 'label_13':
+                    if not all(isinstance(getattr(self.dialog, field, None), QLineEdit)
+                               for field in ('txtIntensityFactor', 'txtCorrectedRainfall')):
+                        continue
+                    desired = 'Factor de Intensidad (mm/h)'
                 else:
                     desired = ('Coeficiente de uniformidad (Kt)' if name == 'label_17'
                                else text + ' (-valor medio-)')

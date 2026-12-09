@@ -44,6 +44,9 @@ class BasinErosivityController(QObject):
         super().__init__(dialog)
         self.dialog, self.widget = dialog, dialog.basin_hydrology_widget
         self.project = QgsProject.instance()
+        from .erosivity_source import upgrade_legacy_erosivity_style
+        for layer in self.project.mapLayers().values():
+            upgrade_legacy_erosivity_style(layer)
         self._disposed = False
         self._basis = self._key = self._record = None
         self._paused_key = None
@@ -268,7 +271,8 @@ class BasinErosivityController(QObject):
             self.dialog._restored = False
 
     def export(self):
-        from .po_clip import clipped_raster_sha256, export_clipped_raster
+        from .po_clip import clipped_raster_sha256
+        from .basin_erosivity import export_erosivity_clip
 
         analysis, _, key = self._context()
         if (analysis is None or self.busy or not self._clip_path or key != self._key
@@ -282,8 +286,8 @@ class BasinErosivityController(QObject):
                 return
             if not Path(destination).suffix:
                 destination += '.tif'
-            path = export_clipped_raster(self._clip_path, destination, label='R-USLE',
-                expected_sha256=self._clip_digest)
+            path = export_erosivity_clip(self._clip_path, destination,
+                self.project.mapLayer(self._clip_id), expected_sha256=self._clip_digest)
             self._clip_path = Path(path)
             self._clip_digest = clipped_raster_sha256(path)
             if self._record.get('edited_clip_path'):

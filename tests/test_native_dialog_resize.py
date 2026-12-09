@@ -176,8 +176,11 @@ class NativeDialogResizeTests(unittest.TestCase):
             self.assertGreater(dialog.maximumWidth(), dialog.minimumWidth())
             self.assertGreater(dialog.maximumHeight(), dialog.minimumHeight())
         self.assertTrue(rational.isVisible())
-        self.assertEqual(rational.minimumSize(), rational.maximumSize())
+        self.assertGreater(rational.maximumWidth(), rational.minimumWidth())
+        self.assertGreater(rational.maximumHeight(), rational.minimumHeight())
         self.assertTrue(rational.windowFlags() & Qt.MSWindowsFixedSizeDialogHint)
+        self.assertEqual(set(rational._hidrocaumax_edge_resize.handles),
+                         {'TopLeft', 'TopRight', 'BottomLeft', 'BottomRight'})
         self.assertEqual(unrelated.windowTitle(), rational.windowTitle())
         self.assertEqual(unrelated.minimumSize(), unrelated.maximumSize())
         self.assertTrue(unrelated.windowFlags() & Qt.MSWindowsFixedSizeDialogHint)

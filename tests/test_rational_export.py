@@ -14,7 +14,7 @@ from unittest.mock import Mock, patch
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import Qt, QTimer
-from qgis.PyQt.QtWidgets import QDialog, QHBoxLayout, QLineEdit, QMainWindow, QPushButton
+from qgis.PyQt.QtWidgets import QDialog, QFrame, QGridLayout, QHBoxLayout, QLineEdit, QMainWindow, QPushButton
 from qgis.core import QgsApplication, QgsCoordinateReferenceSystem, QgsGeometry, QgsPointXY, QgsProject
 from qgis.gui import QgsMapCanvas, QgsRubberBand
 import qgis.utils
@@ -123,6 +123,45 @@ class RationalExportTests(unittest.TestCase):
         self.bridge.stop()
         self.assertFalse(self.bridge.timer.isActive())
         self.assertIsNone(self.dialog.findChild(QPushButton, exporter.BUTTON_NAME))
+
+    def test_owned_divisoria_stays_between_cierre_and_d8_in_the_top_gea_row(self):
+        frame = QFrame(self.dialog)
+        frame.setObjectName(exporter.ACTION_FRAME_NAME)
+        grid = QGridLayout(frame)
+        top = QHBoxLayout()
+        top.setObjectName(exporter.SAVE_ACTION_ROW_NAME)
+        bottom = QHBoxLayout()
+        bottom.setObjectName('HidroCAUMAXPrimaryActions')
+        grid.addLayout(top, 0, 0)
+        grid.addLayout(bottom, 1, 0)
+        closure = QPushButton('Guardar Cierre', frame)
+        closure.setObjectName(exporter.SAVE_CLOSURE_NAME)
+        d8 = QPushButton('Generar capas D8', frame)
+        analysis = QPushButton('IC-5.2 Análisis Cuenca', frame)
+        top.addWidget(closure)
+        top.addWidget(d8)
+        top.addStretch()
+        bottom.addWidget(analysis)
+        bottom.addStretch()
+        self.dialog.horizontalLayout_2.addWidget(frame)
+        self.bridge.start()
+        for _ in range(3):
+            self.bridge.scan()
+        button = self.dialog.findChild(QPushButton, exporter.BUTTON_NAME)
+        self.assertEqual([top.itemAt(index).widget() for index in range(3)],
+                         [closure, button, d8])
+        self.assertEqual(bottom.indexOf(analysis), 0)
+        self.assertEqual(bottom.indexOf(button), -1)
+        self.assertEqual(len(self.dialog.findChildren(QPushButton, exporter.BUTTON_NAME)), 1)
+        with patch.object(self.bridge, 'export_dialog') as clicked:
+            button.setEnabled(True)
+            button.click()
+        clicked.assert_called_once_with(self.dialog)
+        self.bridge.stop()
+        self.assertIsNone(self.dialog.findChild(QPushButton, exporter.BUTTON_NAME))
+        self.assertIs(closure.parentWidget(), frame)
+        self.assertIs(d8.parentWidget(), frame)
+        self.assertIs(analysis.parentWidget(), frame)
 
     def test_exact_original_filter_and_geometries_round_trip_shapefile_and_gpkg(self):
         expected = self.calculate()
