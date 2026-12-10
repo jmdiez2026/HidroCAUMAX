@@ -152,6 +152,7 @@ class _Binding:
     basin_display_basis: object = None
     applied_basin_p0: tuple | None = None
     climate_adjustment: object = None
+    climate_report_tooltip: object = None
     morphology_basis: object = None
     morphology_signature: tuple | None = None
     morphology_inputs: dict = field(default_factory=dict)
@@ -743,6 +744,7 @@ class RationalLayersBridge(QObject):
             else:
                 self._invalidate_flow(binding)
         self._sync_basin(binding)
+        self._guard_climate_report(binding)
         # CAUMAX intentionally blocks textChanged on I1/Id and intensity.
         # Their numeric values still change, so refresh the comma overlay.
         if binding.decimal_presentation is not None:
@@ -1833,11 +1835,30 @@ class RationalLayersBridge(QObject):
         finally:
             self._restore_precipitation_rain(binding)
 
+    def _guard_climate_report(self, binding):
+        # The unmodified CAUMAX PDF recalculates corrected rainfall internally
+        # without the CEDEX factor. Never let it publish a contradictory Q.
+        # HidroCAUMAX's basin report includes the accepted Q and Ccc provenance.
+        button = getattr(binding.dialog, 'btnReport', None)
+        if button is None:
+            return
+        climate = binding.climate_adjustment
+        if climate is not None and climate.selection is not None and climate.factor != 1.0:
+            if binding.climate_report_tooltip is None:
+                binding.climate_report_tooltip = button.toolTip()
+            button.setEnabled(False)
+            button.setToolTip('Con Ccc distinto de 1,00, exporta el informe desde HidroCAUMAX · '
+                              'Análisis Cuenca. El informe original de CAUMAX no incorpora Ccc.')
+        elif binding.climate_report_tooltip is not None:
+            button.setToolTip(binding.climate_report_tooltip)
+            binding.climate_report_tooltip = None
+
     def _reset_climate(self, binding):
         climate = binding.climate_adjustment
         if climate is None:
             return False
         changed = climate.reset()
+        self._guard_climate_report(binding)
         if changed and binding.decimal_presentation is not None:
             binding.decimal_presentation.sync()
         return changed
@@ -1928,6 +1949,7 @@ class RationalLayersBridge(QObject):
             else:
                 climate.reset()
             raise
+        self._guard_climate_report(binding)
         if binding.decimal_presentation is not None:
             binding.decimal_presentation.sync()
         self._hydrology_changed(binding)
@@ -2225,7 +2247,9 @@ class RationalLayersBridge(QObject):
             else:
                 setattr(binding.dialog, _PRECIPITATION_SERIES, binding.previous_precipitation_series_reader)
         if not destroying:
-            self._reset_climate(binding)
+            if self._reset_climate(binding):
+                self._clear_native_flow(binding)
+                binding.flow_result = binding.flow_signature = None
             binding.recalculation_timer.stop()
             if binding.precipitation_blocked is not None:
                 # Leaving the integration cannot make a newer A/Tc and older
