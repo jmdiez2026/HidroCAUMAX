@@ -1,0 +1,210 @@
+"""CEDEX catalogue, Ccc mathematics, explicit selection and editable basin crop."""
+import math
+import os
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+import numpy as np
+from osgeo import gdal, ogr, osr
+from qgis.PyQt.QtWidgets import QDialog, QLineEdit
+from qgis.core import QgsProject
+from test_rational_basin import _app
+
+from caumax_consulta import climate_cedex as cc
+from caumax_consulta.basin_hydrology import basin_fingerprint
+from caumax_consulta.climate_cedex_panel import ClimateAlternativesTask, ClimateCedexPanel, OWNER
+from caumax_consulta.crop_edit import prepare_edited_clip, read_edit_grid
+from caumax_consulta.po_clip import clip_po_to_basin
+from caumax_consulta.rational_climate import RationalClimateAdjustment, corrected_precipitation, validate_climate_selection
+
+
+class ClimateCedexTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = _app()
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.folder = Path(self.temp.name)
+        self.ref = osr.SpatialReference()
+        self.ref.ImportFromEPSG(25830)
+        self.ref.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
+        self.project = QgsProject.instance()
+        self.project.clear()
+        self.addCleanup(self.project.clear)
+
+    def raster(self, name, values, unit='%', gt=(0, 500, 0, 1000, 0, -500)):
+        path = self.folder / (name + '.tif')
+        values = np.asarray(values, dtype=np.float64)
+        ds = gdal.GetDriverByName('GTiff').Create(str(path), values.shape[1], values.shape[0],
+                                               1, gdal.GDT_Float64)
+        ds.SetProjection(self.ref.ExportToWkt())
+        ds.SetGeoTransform(gt)
+        band = ds.GetRasterBand(1)
+        band.SetNoDataValue(-9999.)
+        band.SetUnitType(unit)
+        band.WriteArray(values)
+        band = ds = None
+        return path
+
+    def basin(self, bounds=(0, 500, 750, 1000)):
+        x0, y0, x1, y1 = bounds
+        geom = ogr.CreateGeometryFromWkt(
+            f'POLYGON(({x0} {y0},{x1} {y0},{x1} {y1},{x0} {y1},{x0} {y0}))')
+        return SimpleNamespace(geometry_wkb=bytes(geom.ExportToWkb()),
+            crs_wkt=self.ref.ExportToWkt(), area_m2=geom.GetArea(), cell_width=25, cell_height=25)
+
+    def selection(self, analysis, factor=1.2, period=100):
+        return dict(factor=factor, period=period, rcp='RCP4.5', horizon='2011-2040',
+                    fingerprint=basin_fingerprint(analysis), valid_fraction=1.,
+                    sources=[str(self.folder / ('source' + str(t) + '.asc'))
+                             for t, _ in cc.period_anchors(period)], edited=False)
+
+    def factor_grid(self, values=((-10, 20),)):
+        src = self.raster('official', values)
+        path = cc.factor_raster([(str(src), 1.)], self.folder / 'factor.tif',
+                               period=100, rcp='RCP4.5', horizon='2011-2040')
+        return src, path
+
+    def test_exact_catalogue_keys_and_log_period_interpolation(self):
+        names = {cc.cedex_filename(s, h, t) for s in cc.SCENARIOS
+                 for h in cc.HORIZONS for t in cc.PERIODS}
+        self.assertEqual(len(names), 24)
+        self.assertIn('asr45202010', names)
+        self.assertIn('asr8520801_3', names)
+        self.assertEqual(cc.period_anchors(100), ((100, 1.),))
+        anchors = cc.period_anchors(math.sqrt(1000.))
+        self.assertEqual([t for t, _ in anchors], [10, 100])
+        self.assertAlmostEqual(anchors[0][1], .5)
+        self.assertAlmostEqual(anchors[1][1], .5)
+        for t in (2, 5, 1001, float('nan')):
+            with self.assertRaises(ValueError):
+                cc.period_anchors(t)
+
+    def test_percent_and_weighted_intersection(self):
+        analysis = self.basin()
+        source, path = self.factor_grid()
+        before = source.read_bytes()
+        result = cc.factor_statistics(analysis, path)
+        self.assertAlmostEqual(result['factor'], (0.9*250000 + 1.2*125000)/375000)
+        self.assertAlmostEqual(result['valid_fraction'], 1.)
+        self.assertEqual(source.read_bytes(), before)
+        self.assertEqual(cc.percent_factor(-10), .9)
+        self.assertEqual(cc.percent_factor(0), 1.)
+        with self.assertRaises(ValueError):
+            cc.percent_factor(-100)
+
+    def test_interpolation_combines_cells_and_intersects_valid_masks(self):
+        source_a = self.raster('ten', [[-20, 10, 30, -9999]])
+        source_b = self.raster('hundred', [[20, 30, -9999, 0]])
+        period = math.sqrt(1000.)
+        weights = cc.period_anchors(period)
+        path = cc.factor_raster([(str(source_a), weights[0][1]),
+                                (str(source_b), weights[1][1])], self.folder / 'mid.tif',
+                                period=period, rcp='RCP8.5', horizon='2071-2100')
+        ds = gdal.Open(str(path))
+        np.testing.assert_allclose(ds.ReadAsArray(), [[1., 1.2, -9999, -9999]])
+        self.assertEqual(ds.GetRasterBand(1).GetUnitType(), '1')
+        ds = None
+
+    def test_tiny_basin_crop_and_edit_preserve_source(self):
+        source, path = self.factor_grid()
+        before = path.read_bytes()
+        analysis = self.basin((10, 990, 20, 1000))
+        crop = self.folder / 'tiny.tif'
+        clip_po_to_basin(path, analysis.geometry_wkb, analysis.crs_wkt, crop, kind='ccc')
+        grid = read_edit_grid(crop, path, 'ccc', basin_fingerprint(analysis))
+        self.assertTrue(grid.valid[0, 0])
+        self.assertAlmostEqual(grid.physical(0, 0), .9)
+        result = prepare_edited_clip(analysis, grid, {(0, 0): 1.3}, self.folder / 'edit.tif')
+        self.assertAlmostEqual(result['mean_mm'], 1.3)
+        self.assertEqual(path.read_bytes(), before)
+        self.assertAlmostEqual(cc.factor_statistics(analysis, path)['factor'], .9)
+
+    def test_rational_factor_is_single_reversible_and_never_compounded(self):
+        dialog = QDialog()
+        for name, value in (('txtRainfall', '100'), ('txtRainfallCorrection', '0.8'),
+                            ('txtCorrectedRainfall', '80.00'), ('txtClimateChangeCcc', '1,00')):
+            setattr(dialog, name, QLineEdit(value, dialog))
+        adjustment = RationalClimateAdjustment(dialog)
+        self.assertEqual(adjustment.factor, 1.)
+        adjustment.update_corrected(True)
+        self.assertEqual(dialog.txtCorrectedRainfall.text(), '80.00')
+        analysis = self.basin()
+        adjustment.select(self.selection(analysis), 'basis', analysis)
+        adjustment.update_corrected(True)
+        adjustment.update_corrected(True)
+        self.assertAlmostEqual(float(dialog.txtCorrectedRainfall.text()), 96.)
+        self.assertEqual(dialog.txtClimateChangeCcc.text(), '1,20')
+        self.assertEqual(dialog.txtRainfall.text(), '100')
+        self.assertEqual(dialog.txtRainfallCorrection.text(), '0.8')
+        adjustment.select(self.selection(analysis, .9), 'basis', analysis)
+        adjustment.update_corrected(True)
+        self.assertAlmostEqual(float(dialog.txtCorrectedRainfall.text()), 72.)
+        original = {10: 70., 100: 100.}
+        self.assertEqual(adjustment.scaled_series(original), {10: 63., 100: 90.})
+        self.assertEqual(original, {10: 70., 100: 100.})
+        adjustment.reset()
+        self.assertEqual(dialog.txtCorrectedRainfall.text(), '80.00')
+        self.assertEqual(dialog.txtClimateChangeCcc.text(), '1,00')
+        self.assertEqual(corrected_precipitation(100, .8, 1), 80)
+        dialog.close()
+
+    def test_persisted_selection_validation(self):
+        data = self.selection(self.basin())
+        self.assertEqual(validate_climate_selection(data), data)
+        for factor in (0, -1, True, None, float('nan')):
+            with self.subTest(factor=factor), self.assertRaises(ValueError):
+                validate_climate_selection(dict(data, factor=factor))
+
+    def test_panel_comparison_never_applies_until_explicit_single_selection(self):
+        analysis = self.basin()
+        owner = QDialog()
+        owner.analysis = analysis
+        owner.query = SimpleNamespace(period=100, rational_context=None)
+        owner._surface_valid = True
+        owner._clip_buffer_metres = lambda: 0
+        applied = []
+        selection = [None]
+        panel = ClimateCedexPanel(owner, owner)
+        self.addCleanup(panel.dispose)
+        panel.set_link(lambda: owner.query.period,
+                       lambda record: (applied.append(record), selection.__setitem__(0, record)),
+                       lambda: selection[0])
+        self.assertEqual(len(panel._alternatives()), 6)
+        src = self.raster('percentage', [[-10, 20]])
+        task = ClimateAlternativesTask(analysis, 100, panel._alternatives(),
+            self.folder / 'cache', self.folder / 'results', panel._calculated)
+        panel._task = task
+        with patch('caumax_consulta.climate_cedex_panel.resolve_sources',
+                   return_value=[(str(src), 1.)]):
+            self.assertTrue(task.run(), task.error)
+        panel._calculated(task, True)
+        self.assertEqual(panel.table.rowCount(), 6)
+        self.assertEqual(applied, [])
+        self.assertFalse(panel.apply.isEnabled())
+        panel.table.selectRow(4)
+        self.assertTrue(panel.apply.isEnabled())
+        panel._apply()
+        self.assertEqual(len(applied), 1)
+        self.assertEqual(applied[0]['rcp'], 'RCP8.5')
+        self.assertEqual(applied[0]['horizon'], '2041-2070')
+        self.assertEqual(len([l for l in self.project.mapLayers().values()
+                             if l.customProperty(OWNER, '')]), 1)
+        self.assertTrue(panel.clip.isEnabled())
+        panel._reset()
+        self.assertIsNone(applied[-1])
+        self.assertFalse(panel.clip.isEnabled())
+        owner.query.period = 25
+        panel.refresh_context()
+        self.assertEqual(panel.table.rowCount(), 0)
+        self.assertFalse(panel.apply.isEnabled())
+
+
+if __name__ == '__main__':
+    unittest.main()
