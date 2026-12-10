@@ -1,0 +1,101 @@
+name: Validar diálogo racional nativo
+
+on:
+  push:
+    branches:
+      - main
+      - fix/rational-dialog-1.0.100
+    paths:
+      - 'src/caumax_consulta/rational_dialog_sections.py'
+      - 'src/caumax_consulta/rational_layers_bridge.py'
+      - 'src/caumax_consulta/native_dialog_resize.py'
+      - 'tests/test_rational*.py'
+      - '.github/workflows/test-rational-dialog.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rational-dialog-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-form:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar Qt y PyQGIS
+        run: |
+          sudo sed -i -E 's#https?://[^/]+\.archive\.ubuntu\.com/ubuntu/?#https://archive.ubuntu.com/ubuntu/#g' /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-qgis python3-gdal fonts-dejavu-core
+          mkdir -p "$RUNNER_TEMP/xdg-runtime" "$RUNNER_TEMP/caumax-original"
+          chmod 700 "$RUNNER_TEMP/xdg-runtime"
+          echo "XDG_RUNTIME_DIR=$RUNNER_TEMP/xdg-runtime" >> "$GITHUB_ENV"
+          echo "PYTHONPATH=$GITHUB_WORKSPACE/src:$GITHUB_WORKSPACE/tests" >> "$GITHUB_ENV"
+      - name: Comprobar controles, señales y restauración
+        run: |
+          /usr/bin/python3 -m compileall -q src/caumax_consulta tests
+          /usr/bin/python3 -m unittest -v test_rational_original_layout test_rational_dialog_sections test_native_dialog_resize test_dialog_edge_resize test_rational_layers_bridge test_rational_export test_native_decimal test_rational_value_styles test_rational_precipitation_link
+      - name: Descargar formulario CAUMAX de referencia fija
+        run: |
+          curl -fsSL --retry 2 --max-time 45 https://raw.githubusercontent.com/samuelsl27/Caumax_v30_QGIS_4/5d8e5ddd92e552d5fba627fda0836ef0255e0be7/desarrollo/caumax/rationalmethoddialog.ui -o "$RUNNER_TEMP/caumax-original/rationalmethoddialog.ui"
+          test "$(git hash-object "$RUNNER_TEMP/caumax-original/rationalmethoddialog.ui")" = f836350457c61f1dd0da27170ca422d659a5fbfc
+      - name: Comprobar el formulario original sin sustituir sus controles
+        env:
+          HIDROCAUMAX_CAUMAX_SOURCE: ${{ runner.temp }}/caumax-original
+        run: /usr/bin/python3 -m unittest -v test_rational_original_layout
+      - name: Capturar la disposición nativa Qt
+        env:
+          HIDROCAUMAX_CAUMAX_SOURCE: ${{ runner.temp }}/caumax-original
+        run: |
+          /usr/bin/python3 - <<'PY'
+          import base64
+          from pathlib import Path
+          from types import SimpleNamespace
+          from qgis.PyQt.QtCore import QPoint
+          from qgis.PyQt.QtWidgets import QFrame, QGridLayout, QPushButton
+          from qgis.core import QgsApplication
+          from test_rational_original_layout import native_form
+          from caumax_consulta.native_dialog_resize import keep_rational_dialog_native
+          from caumax_consulta.rational_layers_bridge import RationalLayersBridge
+          from caumax_consulta.rational_value_styles import apply_rational_value_styles
+          app = QgsApplication([], False)
+          app.initQgis()
+          dialog = native_form()
+          dialog.show()
+          layout = keep_rational_dialog_native(dialog)
+          styles = apply_rational_value_styles(dialog)
+          frame = QFrame(dialog)
+          frame.setObjectName('HidroCAUMAXRationalActionFrame')
+          row = QGridLayout(frame)
+          buttons = [QPushButton(text, frame) for text in
+                     ('Guardar Cierre', 'Guardar Divisoria', 'Generar capas D8', 'IC-5.2 Análisis Cuenca')]
+          for index, button in enumerate(buttons):
+              button.setFixedHeight(22)
+              row.addWidget(button, index // 2, index % 2)
+          dialog.layout().addWidget(frame)
+          binding = SimpleNamespace(dialog=dialog, closure_button=buttons[0],
+                                    d8_button=buttons[2], basin_button=buttons[3])
+          RationalLayersBridge._group_save_button(binding)
+          buttons[1].setFixedHeight(buttons[0].height())
+          for _ in range(10):
+              app.processEvents()
+          layout.fit(finalize_initial=True)
+          for _ in range(10):
+              app.processEvents()
+          names = ('btnCalculate', 'btnFrequencyLaw', 'btnFitInfo', 'btnReport', 'btnClose')
+          assert {getattr(dialog, name).height() for name in names} == {buttons[0].height()}
+          assert len({getattr(dialog, name).mapTo(dialog, QPoint()).y() for name in names[1:]}) == 1
+          output = Path('rational-dialog-native.png')
+          assert dialog.grab().save(str(output))
+          print('HIDROCAUMAX_UI_PNG=' + base64.b64encode(output.read_bytes()).decode())
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rational-dialog-native
+          path: rational-dialog-native.png

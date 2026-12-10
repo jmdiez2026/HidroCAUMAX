@@ -7,7 +7,8 @@ from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QObject, QSize, Qt
 from qgis.PyQt.QtGui import QIcon
 from qgis.PyQt.QtWidgets import (QBoxLayout, QCheckBox, QComboBox, QGridLayout, QGroupBox,
-                               QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QToolButton)
+                               QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy,
+                               QStyle, QStyleOptionGroupBox, QToolButton)
 
 
 _ATTRIBUTE = '_hidrocaumax_rational_sections'
@@ -169,8 +170,10 @@ class RationalCompactSections(QObject):
             field.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         if isinstance(recommended, QPushButton):
             self._recommended = (recommended, recommended.minimumWidth(), recommended.maximumWidth())
-            recommended.setFixedWidth(max(recommended.sizeHint().width(),
-                                          recommended.fontMetrics().horizontalAdvance(recommended.text()) + 12))
+            self._remember_size(recommended)
+            width = max(recommended.sizeHint().width(),
+                        recommended.fontMetrics().horizontalAdvance(recommended.text()) + 12)
+            recommended.setFixedSize(round(width * .95), round(recommended.sizeHint().height() * .95))
             label = getattr(self.dialog, 'label_20', None)
             if isinstance(label, QLabel):
                 self._pack_row(grid, (label, recommended))
@@ -179,6 +182,7 @@ class RationalCompactSections(QObject):
 
     def fit_captions(self):
         """Recheck the live rich label after HidroMet and fonts are installed."""
+        self._align_river_title()
         for label, *_ in self._label_geometry:
             if sip.isdeleted(label):
                 continue
@@ -192,6 +196,18 @@ class RationalCompactSections(QObject):
                     'Precipitación Pd-T (mm) [CEDEX] Serie histórica HidroMet ESP ') + icon_width + 6)
             if label.minimumWidth() != width:
                 label.setMinimumWidth(width)
+
+    def _align_river_title(self):
+        reference = getattr(self.dialog, 'groupBox_2', None)
+        if self.river_toggle is None or not isinstance(reference, QGroupBox):
+            return
+        option = QStyleOptionGroupBox()
+        reference.initStyleOption(option)
+        inset = max(0, reference.style().subControlRect(
+            QStyle.CC_GroupBox, option, QStyle.SC_GroupBoxLabel, reference).left())
+        style = f'QToolButton {{ border: 0; padding: 0; padding-left: {inset}px; }}'
+        if self.river_toggle.styleSheet() != style:
+            self.river_toggle.setStyleSheet(style)
 
     def _pack_row(self, grid, widgets, *, right=False, last_at_right=False):
         """Keep the native widgets and restore their original grid on unload."""
@@ -247,8 +263,7 @@ class RationalCompactSections(QObject):
             labels = period_group.findChildren(QLabel)
             if len(labels) == 1:
                 self._pack_row(period_group.layout(),
-                               (labels[0], combo, getattr(self.dialog, 'chkOrdinaryMaxFlood', None)),
-                               right=True)
+                               (labels[0], combo, getattr(self.dialog, 'chkOrdinaryMaxFlood', None)))
         point_group = getattr(self.dialog, 'groupBox_3', None)
         if isinstance(point_group, QGroupBox):
             labels = {label.text().strip(): label for label in point_group.findChildren(QLabel)}
@@ -257,7 +272,7 @@ class RationalCompactSections(QObject):
                            last_at_right=True)
 
     def _arrange_results(self):
-        """Compact calculation, outputs and document actions on one line."""
+        """Keep calculation and outputs above the four native action buttons."""
         dialog = self.dialog
         group = getattr(dialog, 'groupBox_4', None)
         grid = group.layout() if isinstance(group, QGroupBox) else None
@@ -302,22 +317,28 @@ class RationalCompactSections(QObject):
         for widget in footer_widgets:
             footer.removeWidget(widget)
         rows = []
-        for row, widgets in enumerate(((calc, flow_label, flow, period_label, period, report, close),
-                                       (graph, info))):
+        for row, widgets in enumerate(((calc, flow_label, flow, period_label, period),
+                                       (graph, info, report, close))):
             line = QHBoxLayout()
             line.setContentsMargins(0, 0, 0, 0)
             line.setSpacing(3)
-            if row:
-                line.addStretch(1)
             for widget in widgets:
                 line.addWidget(widget)
-            if row:
-                line.addStretch(1)
+            line.addStretch(1)
             grid.addLayout(line, row, 0, 1, 5)
             rows.append(line)
         self._result = (grid, footer, grid_positions, footer_positions, spacers, rows)
         grid.invalidate()
         footer.invalidate()
+
+    def set_result_button_height(self, height):
+        """Match the GEA footer after its controls have been attached."""
+        if self._disposed or self._result is None:
+            return
+        for name in ('btnCalculate', 'btnFrequencyLaw', 'btnFitInfo', 'btnReport', 'btnClose'):
+            button = getattr(self.dialog, name)
+            if button.minimumHeight() != height or button.maximumHeight() != height:
+                button.setFixedHeight(height)
 
     def _restore_results(self):
         if self._result is None:
@@ -356,6 +377,7 @@ class RationalCompactSections(QObject):
         button.setCheckable(True)
         button.setChecked(False)
         button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        button.setLayoutDirection(Qt.RightToLeft)
         button.setAutoRaise(True)
         button.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
         font = group.font()
@@ -371,7 +393,10 @@ class RationalCompactSections(QObject):
     def _set_river_expanded(self, expanded):
         if self._disposed or self._river is None:
             return
-        self.river_toggle.setArrowType(Qt.DownArrow if expanded else Qt.RightArrow)
+        # A standard icon follows the RTL placement; QToolButton's arrowType
+        # can paint over the text in Qt5 when the button direction is RTL.
+        icon = QStyle.SP_ArrowDown if expanded else QStyle.SP_ArrowRight
+        self.river_toggle.setIcon(self.river_toggle.style().standardIcon(icon))
         self.river_toggle.setToolTip(
             'Plegar la búsqueda de ríos' if expanded else 'Desplegar Nombre y Zoom')
         self._river[0].setVisible(expanded)

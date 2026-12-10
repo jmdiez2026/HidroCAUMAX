@@ -998,6 +998,9 @@ class RationalLayersBridge(QObject):
                     item.setFixedHeight(common)
                 if item.minimumWidth() != width:
                     item.setMinimumWidth(width)
+            sections = getattr(binding.dialog, '_hidrocaumax_rational_sections', None)
+            if sections is not None:
+                sections.set_result_button_height(common)
             logo = frame.findChild(QLabel, 'HidroCAUMAXSharedGEALogo') if frame is not None else None
             if logo is not None:
                 pixmap = logo.pixmap()

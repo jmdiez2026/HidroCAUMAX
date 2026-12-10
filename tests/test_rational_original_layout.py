@@ -114,9 +114,9 @@ class RationalOriginalLayoutTests(unittest.TestCase):
             line = field.parentWidget().layout().itemAt(0).layout()
             preceding = line.itemAt(line.indexOf(field) - 1).widget()
             self.assertLessEqual(field.x() - preceding.geometry().right(), 4)
-        check = self.dialog.chkOrdinaryMaxFlood
-        self.assertLessEqual(self.dialog.groupBox_2.width() - check.geometry().right(),
-                             self.dialog.groupBox_2.layout().contentsMargins().right() + 4)
+        period_label = self.dialog.label_18
+        self.assertLessEqual(period_label.x(),
+                             self.dialog.groupBox_2.layout().contentsMargins().left() + 4)
         actual_root = [self.dialog.layout().itemAt(index).widget()
                        or self.dialog.layout().itemAt(index).layout()
                        for index in range(self.dialog.layout().count())]
@@ -159,24 +159,39 @@ class RationalOriginalLayoutTests(unittest.TestCase):
         flow_width, period_width = dialog.txtResultFlow.width(), dialog.txtResultReturnPeriod.width()
         spies = {name: QSignalSpy(button.clicked) for name, button in buttons.items()}
         self.prepare()
-        self.assertEqual(len({button.height() for button in buttons.values()}), 1)
+        from types import SimpleNamespace
+        from caumax_consulta.rational_layers_bridge import RationalLayersBridge
+        gea_buttons = [QPushButton(text, dialog) for text in ('Cierre', 'D8', 'Cuenca')]
+        for button in gea_buttons:
+            button.setFixedHeight(22)
+            button.hide()
+        binding = SimpleNamespace(dialog=dialog, closure_button=gea_buttons[0],
+                                  d8_button=gea_buttons[1], basin_button=gea_buttons[2])
+        RationalLayersBridge._group_save_button(binding)
+        self.flush()
+        self.assertEqual({button.height() for button in buttons.values()}, {gea_buttons[0].height()})
         points = {name: button.mapTo(dialog, QPoint()) for name, button in buttons.items()}
         calc, graph, info, report, close = (points[name] for name in names)
         self.assertEqual(graph.y(), info.y())
         self.assertEqual(report.y(), close.y())
-        self.assertEqual(calc.y(), report.y())
+        self.assertEqual(graph.y(), report.y())
+        self.assertEqual(calc.x(), graph.x())
         self.assertLess(calc.y(), graph.y())
         self.assertLess(graph.x(), info.x())
+        self.assertLess(info.x(), report.x())
         self.assertLess(report.x(), close.x())
-        # Calculation, outputs, PDF and Close form one line without overlaps.
+        # Calculation and outputs form one line without overlaps.
         result_line = (buttons['btnCalculate'], dialog.label_5, dialog.txtResultFlow,
-                       dialog.label_6, dialog.txtResultReturnPeriod,
-                       buttons['btnReport'], buttons['btnClose'])
+                       dialog.label_6, dialog.txtResultReturnPeriod)
         for previous, following in zip(result_line, result_line[1:]):
             self.assertLessEqual(previous.mapTo(dialog, QPoint()).x() + previous.width(),
                                  following.mapTo(dialog, QPoint()).x())
         centers = [widget.mapTo(dialog, widget.rect().center()).y() for widget in result_line]
         self.assertLessEqual(max(centers) - min(centers), 2)
+        actions = tuple(buttons[name] for name in names[1:])
+        for previous, following in zip(actions, actions[1:]):
+            self.assertLessEqual(previous.mapTo(dialog, QPoint()).x() + previous.width(),
+                                 following.mapTo(dialog, QPoint()).x())
         # Both pairs must also remain visible when the dialog is narrowed.
         dialog.resize(dialog.minimumWidth(), dialog.height())
         self.flush()
