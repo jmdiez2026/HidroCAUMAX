@@ -77,16 +77,14 @@ class RationalCompactSections(QObject):
         if index < 0:
             return
         after = grid.getItemPosition(index)[0] + 1
-        items = []
-        while grid.count():
-            item = grid.itemAt(0)
-            position = grid.getItemPosition(0)
-            alignment = item.alignment()
-            grid.takeAt(0)
-            items.append((item, position, alignment))
-        for item, (row, column, rows, columns), alignment in items:
-            grid.addItem(item, row + (1 if row >= after else 0),
-                         column, rows, columns, alignment)
+        row_settings = [(grid.rowMinimumHeight(row), grid.rowStretch(row))
+                        for row in range(after, grid.rowCount())]
+        self._shift_rows(grid, after, 1)
+        for row, (minimum, stretch) in enumerate(row_settings, after + 1):
+            grid.setRowMinimumHeight(row, minimum)
+            grid.setRowStretch(row, stretch)
+        grid.setRowMinimumHeight(after, 0)
+        grid.setRowStretch(after, 0)
         label = QLabel('Tasa de Cambio por Cambio Climático (Ccc)', reference.parentWidget())
         label.setObjectName('labelClimateChangeCcc')
         field = QLineEdit('1,00', reference.parentWidget())
@@ -99,9 +97,22 @@ class RationalCompactSections(QObject):
         grid.addWidget(label, after, 0)
         grid.addWidget(field, after, 2)
         setattr(self.dialog, 'txtClimateChangeCcc', field)
-        self._climate_grid_items = (grid, items)
+        self._climate_grid_items = (grid, after, row_settings)
         self._climate_controls = (label, field)
         grid.invalidate()
+
+    @staticmethod
+    def _shift_rows(grid, first, offset):
+        # Do not detach rainfall's own QLayoutItem; the independent native
+        # layout controller may replace it when widening its label.
+        items = []
+        for index in reversed(range(grid.count())):
+            row, column, rows, columns = grid.getItemPosition(index)
+            if row >= first:
+                item = grid.takeAt(index)
+                items.append((item, row + offset, column, rows, columns, item.alignment()))
+        for item, row, column, rows, columns, alignment in reversed(items):
+            grid.addItem(item, row, column, rows, columns, alignment)
 
     def _compact_variable_columns(self):
         """Constrain presentation columns; the native grid and values remain."""
@@ -214,16 +225,18 @@ class RationalCompactSections(QObject):
             return
         if self._climate_controls is not None:
             label, field = self._climate_controls
-            grid, items = self._climate_grid_items
+            grid, after, row_settings = self._climate_grid_items
             if not sip.isdeleted(grid):
                 for widget in (label, field):
                     grid.removeWidget(widget)
                     widget.setParent(None)
                     widget.deleteLater()
-                while grid.count():
-                    grid.takeAt(0)
-                for item, (row, column, rows, columns), alignment in items:
-                    grid.addItem(item, row, column, rows, columns, alignment)
+                self._shift_rows(grid, after + 1, -1)
+                for row, (minimum, stretch) in enumerate(row_settings, after):
+                    grid.setRowMinimumHeight(row, minimum)
+                    grid.setRowStretch(row, stretch)
+                grid.setRowMinimumHeight(after + len(row_settings), 0)
+                grid.setRowStretch(after + len(row_settings), 0)
                 grid.invalidate()
             try:
                 delattr(self.dialog, 'txtClimateChangeCcc')
