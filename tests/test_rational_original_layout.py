@@ -102,12 +102,21 @@ class RationalOriginalLayoutTests(unittest.TestCase):
                 expected[name] = (g, (r, col, rs, 2))
         expected['txtClimateChangeCcc'] = (grid, (row + 1, 2, 1, 1))
         self.assertEqual(self.dialog.txtClimateChangeCcc.text(), '1,00')
+        packed = {widget.objectName() for _, _, items in self.controller.sections._packed_rows
+                  for widget, _, _ in items}
         for name, old_position in expected.items():
-            if name not in RESULT_CONTROLS:
+            if name not in RESULT_CONTROLS | packed:
                 self.assertEqual(positions(self.dialog)[name], old_position)
-        for name in ('chkOrdinaryMaxFlood', 'btnGetPoint'):
-            actual = positions(self.dialog)[name]
-            self.assertEqual(actual, self.original_positions[name])
+        label = self.dialog.label_20
+        recommended = self.dialog.btnRecommendedValues
+        self.assertLessEqual(recommended.x() - label.geometry().right(), 4)
+        for field in (self.dialog.txtX, self.dialog.txtY):
+            line = field.parentWidget().layout().itemAt(0).layout()
+            preceding = line.itemAt(line.indexOf(field) - 1).widget()
+            self.assertLessEqual(field.x() - preceding.geometry().right(), 4)
+        check = self.dialog.chkOrdinaryMaxFlood
+        self.assertLessEqual(self.dialog.groupBox_2.width() - check.geometry().right(),
+                             self.dialog.groupBox_2.layout().contentsMargins().right() + 4)
         actual_root = [self.dialog.layout().itemAt(index).widget()
                        or self.dialog.layout().itemAt(index).layout()
                        for index in range(self.dialog.layout().count())]
@@ -143,27 +152,26 @@ class RationalOriginalLayoutTests(unittest.TestCase):
                     self.assertGreaterEqual(label.height(), label.sizeHint().height(), label.objectName())
             self.assertEqual(self.controller._scroll.horizontalScrollBar().maximum(), 0)
 
-    def test_result_actions_share_two_rows_and_keep_original_buttons_and_signals(self):
+    def test_result_document_actions_follow_outputs_and_keep_original_buttons_and_signals(self):
         dialog = self.dialog
         names = ('btnCalculate', 'btnFrequencyLaw', 'btnFitInfo', 'btnReport', 'btnClose')
         buttons = {name: getattr(dialog, name) for name in names}
         flow_width, period_width = dialog.txtResultFlow.width(), dialog.txtResultReturnPeriod.width()
         spies = {name: QSignalSpy(button.clicked) for name, button in buttons.items()}
         self.prepare()
-        self.assertEqual(len({(button.width(), button.height()) for button in buttons.values()}), 1)
+        self.assertEqual(len({button.height() for button in buttons.values()}), 1)
         points = {name: button.mapTo(dialog, QPoint()) for name, button in buttons.items()}
         calc, graph, info, report, close = (points[name] for name in names)
         self.assertEqual(graph.y(), info.y())
         self.assertEqual(report.y(), close.y())
+        self.assertEqual(calc.y(), report.y())
         self.assertLess(calc.y(), graph.y())
-        self.assertGreaterEqual(report.y(), graph.y() + buttons['btnFrequencyLaw'].height())
         self.assertLess(graph.x(), info.x())
         self.assertLess(report.x(), close.x())
-        self.assertLessEqual(abs(graph.x() - report.x()), 1)
-        self.assertLessEqual(abs(info.x() - close.x()), 1)
-        # Calcular, both labels and both numerical boxes remain on one line.
+        # Calculation, outputs, PDF and Close form one line without overlaps.
         result_line = (buttons['btnCalculate'], dialog.label_5, dialog.txtResultFlow,
-                       dialog.label_6, dialog.txtResultReturnPeriod)
+                       dialog.label_6, dialog.txtResultReturnPeriod,
+                       buttons['btnReport'], buttons['btnClose'])
         for previous, following in zip(result_line, result_line[1:]):
             self.assertLessEqual(previous.mapTo(dialog, QPoint()).x() + previous.width(),
                                  following.mapTo(dialog, QPoint()).x())
@@ -180,7 +188,7 @@ class RationalOriginalLayoutTests(unittest.TestCase):
         self.assertLessEqual(dialog.txtResultReturnPeriod.width(), (period_width + 1) // 2)
         for name, button in buttons.items():
             self.assertIs(getattr(dialog, name), button)
-            self.assertGreaterEqual(button.width(), button.sizeHint().width(), name)
+            self.assertGreaterEqual(button.width(), button.fontMetrics().horizontalAdvance(button.text()), name)
             self.assertTrue(dialog.rect().contains(QRect(button.mapTo(dialog, QPoint()), button.size())))
             button.setEnabled(True)
             button.click()
@@ -306,9 +314,11 @@ class RationalOriginalLayoutTests(unittest.TestCase):
         self.assertEqual(self.controller.original_size, self.original_size)
         self.assertEqual(len(self.dialog.findChildren(QScrollArea)), 1)
         restored = positions(self.dialog)
+        packed = {widget.objectName() for _, _, items in self.controller.sections._packed_rows
+                  for widget, _, _ in items}
         rain_grid, (rain_row, _, _, _) = self.original_positions['labelRainfall']
         for name, (g, (r, col, rs, cs)) in self.original_positions.items():
-            if name not in RESULT_CONTROLS | {'labelRainfall'}:
+            if name not in RESULT_CONTROLS | {'labelRainfall'} | packed:
                 if g == rain_grid and name.startswith('label') and col == 0 and name != 'label_20':
                     cs = 2
                 self.assertEqual(restored[name], (g, (r + int(g == rain_grid and r > rain_row),

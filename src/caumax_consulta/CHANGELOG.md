@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.99 (10/12/2026)
+
+- Método racional: periodo y MCO alineados a la derecha; coordenadas X/Y junto a sus casillas; Valores recomendados junto al coeficiente regional.
+- Resultado: Calcular, Caudal, Periodo de retorno, Informe (PDF) y Cerrar en una línea compacta. Gráfico ley de frecuencia e Información del ajuste permanecen debajo. Casillas de resultados más estrechas.
+- Seleccionar en mapa y los cuatro botones GEA aumentan su altura un 5 %, redondeado al píxel más próximo. Se conservan cálculos, precisión y conexiones originales.
+
 # HidroCAUMAX 1.0.96 (09/12/2026)
 
 - **IC-5.2 y SNCZI:** los diálogos «Análisis Cuenca» permanecen visibles sobre las demás ventanas de CAUMAX y QGIS, conservan la posición y el tamaño elegidos y no se cierran cuando se cierra el diálogo nativo de Método racional o de Consulta de caudales máximos. Se conserva el resto del comportamiento y de los cálculos.

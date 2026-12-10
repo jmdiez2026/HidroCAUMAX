@@ -987,7 +987,11 @@ class RationalLayersBridge(QObject):
             buttons.append(button)
         # Align the two pairs with the same heights and readable widths.
         if all(isinstance(item, QPushButton) for item in buttons):
-            common = max(item.minimumHeight() for item in buttons)
+            # Keep the 5% increase stable across repeated attachment/refresh.
+            for item in buttons:
+                if item.property('hidrocaumax_base_gea_height') is None:
+                    item.setProperty('hidrocaumax_base_gea_height', item.minimumHeight())
+            common = round(max(item.property('hidrocaumax_base_gea_height') for item in buttons) * 1.05)
             width = max(item.sizeHint().width() for item in buttons)
             for item in buttons:
                 if item.minimumHeight() != common or item.maximumHeight() != common:

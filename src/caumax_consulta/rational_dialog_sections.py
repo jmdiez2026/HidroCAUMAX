@@ -47,6 +47,7 @@ class RationalCompactSections(QObject):
         self._control_sizes = []
         self._label_spans = []
         self._result = None
+        self._packed_rows = []
         self._point_style = None
         self._climate_grid_items = None
         self._climate_controls = None
@@ -170,6 +171,9 @@ class RationalCompactSections(QObject):
             self._recommended = (recommended, recommended.minimumWidth(), recommended.maximumWidth())
             recommended.setFixedWidth(max(recommended.sizeHint().width(),
                                           recommended.fontMetrics().horizontalAdvance(recommended.text()) + 12))
+            label = getattr(self.dialog, 'label_20', None)
+            if isinstance(label, QLabel):
+                self._pack_row(grid, (label, recommended))
         self.fit_captions()
         grid.invalidate()
 
@@ -188,6 +192,31 @@ class RationalCompactSections(QObject):
                     'Precipitación Pd-T (mm) [CEDEX] Serie histórica HidroMet ESP ') + icon_width + 6)
             if label.minimumWidth() != width:
                 label.setMinimumWidth(width)
+
+    def _pack_row(self, grid, widgets, *, right=False, last_at_right=False):
+        """Keep the native widgets and restore their original grid on unload."""
+        if (not isinstance(grid, QGridLayout)
+                or any(widget is None or grid.indexOf(widget) < 0 for widget in widgets)):
+            return
+        positions = [(widget, grid.getItemPosition(grid.indexOf(widget)),
+                      grid.itemAt(grid.indexOf(widget)).alignment()) for widget in widgets]
+        first_row = min(position[0] for _, position, _ in positions)
+        first_col = min(position[1] for _, position, _ in positions)
+        last_col = max(position[1] + position[3] for _, position, _ in positions)
+        line = QHBoxLayout()
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(3)
+        if right:
+            line.addStretch(1)
+        for widget in widgets:
+            grid.removeWidget(widget)
+            if last_at_right and widget is widgets[-1]:
+                line.addStretch(1)
+            line.addWidget(widget)
+        if not right and not last_at_right:
+            line.addStretch(1)
+        grid.addLayout(line, first_row, first_col, 1, last_col - first_col)
+        self._packed_rows.append((grid, line, positions))
 
     def _compact_top_controls(self):
         combo = getattr(self.dialog, 'comboReturnPeriod', None)
@@ -211,9 +240,24 @@ class RationalCompactSections(QObject):
                 'QPushButton:disabled { background-color: #DCE7DE; color: #788D7C; }')
             button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'seleccionar_mapa_mira.svg')))
             button.setIconSize(QSize(15, 15))
+            self._remember_size(button)
+            button.setFixedHeight(round(button.sizeHint().height() * 1.05))
+        period_group = getattr(self.dialog, 'groupBox_2', None)
+        if isinstance(period_group, QGroupBox):
+            labels = period_group.findChildren(QLabel)
+            if len(labels) == 1:
+                self._pack_row(period_group.layout(),
+                               (labels[0], combo, getattr(self.dialog, 'chkOrdinaryMaxFlood', None)),
+                               right=True)
+        point_group = getattr(self.dialog, 'groupBox_3', None)
+        if isinstance(point_group, QGroupBox):
+            labels = {label.text().strip(): label for label in point_group.findChildren(QLabel)}
+            self._pack_row(point_group.layout(),
+                           (labels.get('X'), coordinates[0], labels.get('Y'), coordinates[1], button),
+                           last_at_right=True)
 
     def _arrange_results(self):
-        """Calculation first, then two centered rows of two equal action buttons."""
+        """Compact calculation, outputs and document actions on one line."""
         dialog = self.dialog
         group = getattr(dialog, 'groupBox_4', None)
         grid = group.layout() if isinstance(group, QGroupBox) else None
@@ -240,12 +284,10 @@ class RationalCompactSections(QObject):
             if spacer is not None:
                 spacers.append((spacer, spacer.sizeHint(), spacer.sizePolicy()))
                 spacer.changeSize(0, 0, QSizePolicy.Fixed, QSizePolicy.Fixed)
-        # Half of the original displayed result-field width, not half the text.
-        # Leave room for a typical numerical result at the actual font/DPI.
-        for field in (flow, period):
+        # Size only the display; the native values and their precision remain.
+        for field, sample in ((flow, '9999,99'), (period, '500')):
             self._remember_size(field)
-            width = max(self._line_width(field, '9999,99'), math.ceil(field.width() * .5))
-            field.setFixedWidth(width)
+            field.setFixedWidth(self._line_width(field, sample))
         buttons = (calc, graph, info, report, close)
         height = math.ceil(max(graph.height(), info.height(), graph.sizeHint().height(),
                                info.sizeHint().height()) * 1.10)
@@ -253,14 +295,15 @@ class RationalCompactSections(QObject):
         height = max(height, max(button.sizeHint().height() for button in buttons))
         for button in buttons:
             self._remember_size(button)
-            button.setFixedSize(width, height)
+            compact_width = button.fontMetrics().horizontalAdvance(button.text()) + 12
+            button.setFixedSize(compact_width if button in (calc, report, close) else width, height)
         for widget in grid_widgets:
             grid.removeWidget(widget)
         for widget in footer_widgets:
             footer.removeWidget(widget)
         rows = []
-        for row, widgets in enumerate(((calc, flow_label, flow, period_label, period),
-                                       (graph, info), (report, close))):
+        for row, widgets in enumerate(((calc, flow_label, flow, period_label, period, report, close),
+                                       (graph, info))):
             line = QHBoxLayout()
             line.setContentsMargins(0, 0, 0, 0)
             line.setSpacing(3)
@@ -364,6 +407,15 @@ class RationalCompactSections(QObject):
         if sip.isdeleted(self.dialog):
             return
         self._restore_results()
+        for grid, line, positions in reversed(self._packed_rows):
+            if sip.isdeleted(grid):
+                continue
+            while line.count():
+                line.takeAt(0)
+            grid.removeItem(line)
+            line.deleteLater()
+            for widget, position, alignment in positions:
+                grid.addWidget(widget, *position, alignment)
         if self._point_style is not None:
             button, style, icon, size = self._point_style
             if not sip.isdeleted(button):
