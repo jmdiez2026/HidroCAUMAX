@@ -276,7 +276,10 @@ class ClimateCedexPanel(QGroupBox):
                 if scenario.isChecked() for horizon, box in self.horizons.items() if box.isChecked()]
 
     def _selected_record(self):
-        row = self.table.currentRow()
+        rows = self.table.selectionModel().selectedRows()
+        if len(rows) != 1:
+            return None
+        row = rows[0].row()
         return self._records[row] if 0 <= row < len(self._records) else None
 
     def _layer(self, layer_id):
@@ -368,6 +371,10 @@ class ClimateCedexPanel(QGroupBox):
         if (self._disposed or task is not self._task or context is None
                 or (task.period, task.fingerprint) != (context[1], context[2])):
             task.discard()
+            if not self._disposed and task is self._task:
+                self._task = None
+                self.progress.hide()
+                self.refresh_context()
             return
         self._task = None
         self.progress.hide()
@@ -378,7 +385,12 @@ class ClimateCedexPanel(QGroupBox):
             return
         self._records = task.records
         self._fill_table()
-        self.status.setText('Selecciona una fila y pulsa Aplicar. Las otras alternativas no modifican CAUMAX.')
+        errors = [record['error'] for record in self._records if 'error' in record]
+        if errors and len(errors) == len(self._records):
+            self.status.setText('No se pudo calcular ninguna alternativa: ' + errors[0])
+        else:
+            self.status.setText('Selecciona una fila y pulsa Aplicar. Las otras alternativas no modifican CAUMAX.'
+                                + (' Alternativas no disponibles: ' + str(len(errors)) if errors else ''))
         self._controls()
 
     def _fill_table(self):
@@ -421,8 +433,16 @@ class ClimateCedexPanel(QGroupBox):
                 'sobre el área válida, sin rellenar NoData. ¿Aplicar esta alternativa?',
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
             return
-        layer = None
+        if self._active == record and self._read_selection() is not None:
+            self.status.setText('Esta alternativa ya está aplicada.')
+            return
+        layer = crop_layer = None
+        previous_clip_id = self._clip_layer_id
         try:
+            if record.get('edited'):
+                from .crop_edit import read_edit_grid
+                read_edit_grid(record['edited_clip_path'], record['path'], 'ccc', record['fingerprint'],
+                               expected_sha256=record['edited_clip_sha256'])
             layer = QgsRasterLayer(record['path'], _layer_name(record), 'gdal')
             if not layer.isValid() or not layer.crs().isValid():
                 raise ValueError('No se pudo cargar el ráster Ccc seleccionado.')
@@ -436,16 +456,26 @@ class ClimateCedexPanel(QGroupBox):
             node.setExpanded(False)
             from .generated_cleanup import register_dataset
             register_dataset(record['path'], project=project)
+            if record.get('edited'):
+                crop_layer = self._make_crop_layer(record['edited_clip_path'], record, self.owner.analysis,
+                                                   register=False)
+                node.setItemVisibilityChecked(False)
             self._apply_handler(record)
         except Exception as error:
+            if crop_layer is not None and crop_layer.id() != previous_clip_id:
+                self._remove_layer(crop_layer.id())
             if layer is not None:
                 self._remove_layer(layer.id())
             self._warn(error)
             return
-        self._remove_active_layers()
+        if crop_layer is None or crop_layer.id() != previous_clip_id:
+            self._remove_layer(previous_clip_id)
+        self._remove_layer(self._source_layer_id)
         self._source_layer_id = layer.id()
+        self._clip_layer_id = crop_layer.id() if crop_layer is not None else None
         self._active = dict(record)
-        self._clip_path = self._clip_digest = None
+        self._clip_path = Path(record['edited_clip_path']) if record.get('edited') else None
+        self._clip_digest = record.get('edited_clip_sha256')
         self.status.setText('Alternativa única aplicada y cargada en QGIS.')
         self.refresh_context()
 
@@ -502,7 +532,7 @@ class ClimateCedexPanel(QGroupBox):
         return (context is not None and self._active is not None
                 and identity == (context[1], context[2], self._active['path']))
 
-    def _publish_crop(self, path, record, analysis, *, register=True):
+    def _make_crop_layer(self, path, record, analysis, *, register=True):
         project = QgsProject.instance()
         layer = publish_clipped_raster(path, 'ccc', project=project, replace_previous=False,
                                       register_generated=register,
@@ -511,6 +541,11 @@ class ClimateCedexPanel(QGroupBox):
         layer.setCustomProperty(OWNER, self._token)
         layer.setName(_layer_name(record, clipped=True))
         apply_ccc_style(layer, self._ramp)
+        return layer
+
+    def _publish_crop(self, path, record, analysis, *, register=True):
+        layer = self._make_crop_layer(path, record, analysis, register=register)
+        project = QgsProject.instance()
         if self._clip_layer_id != layer.id():
             self._remove_layer(self._clip_layer_id)
         self._clip_layer_id = layer.id()
@@ -523,6 +558,9 @@ class ClimateCedexPanel(QGroupBox):
         if (self._disposed or task is not self._crop_task
                 or not self._active_context(task.ccc_identity)):
             discard_crop_output(task.result)
+            if not self._disposed and task is self._crop_task:
+                self._crop_task = None
+                self.refresh_context()
             return
         self._crop_task = None
         try:
@@ -632,19 +670,30 @@ class ClimateCedexPanel(QGroupBox):
         if (self._disposed or task is not self._edit_task
                 or not self._active_context(task.ccc_identity)):
             task.discard_result()
+            if not self._disposed and task is self._edit_task:
+                self._edit_task = None
+                self.refresh_context()
             return
         self._edit_task = None
+        layer = None
+        applied = False
         try:
             if not success or task.result is None:
                 raise ValueError(task.error or 'No se ha completado la edición Ccc.')
             record = dict(self._active)
             record.update(factor=float(task.result['mean_mm']),
-                          valid_fraction=task.result['valid_fraction'], edited=True)
+                          valid_fraction=task.result['valid_fraction'], edited=True,
+                          edited_clip_path=str(task.path),
+                          edited_clip_sha256=task.result['edited_clip_sha256'])
             record['delta_percent'] = 100 * (record['factor'] - 1)
             # Saving an edit of the already selected alternative is explicit;
             # never select another scenario or transfer an unselected row.
+            layer = self._make_crop_layer(task.path, record, self.owner.analysis)
             self._apply_handler(record)
-            self._publish_crop(task.path, record, self.owner.analysis)
+            applied = True
+            if self._clip_layer_id != layer.id():
+                self._remove_layer(self._clip_layer_id)
+            self._clip_layer_id = layer.id()
             self._active = record
             self._clip_path = Path(task.path)
             self._clip_digest = task.result['edited_clip_sha256']
@@ -656,10 +705,13 @@ class ClimateCedexPanel(QGroupBox):
         except Exception as error:
             # If the layer or factor could not be committed coherently,
             # restore the previous selected alternative.
-            try:
-                self._apply_handler(self._active)
-            except Exception:
-                pass
+            if applied:
+                try:
+                    self._apply_handler(self._active)
+                except Exception:
+                    pass
+            if layer is not None and layer.id() != self._clip_layer_id:
+                self._remove_layer(layer.id())
             task.discard_result()
             self._warn(error)
         self.refresh_context()
