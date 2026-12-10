@@ -1,6 +1,6 @@
 # HidroCAUMAX 1.0.103 (10/12/2026)
 
-- Panel climático: separación azul oscura de 3 píxeles entre escenarios y columnas un 10 % más anchas. Aviso azul y controles de aplicación en una columna a la derecha; estado de Ccc debajo. Nota inferior abreviada.
+- Panel climático: líneas azul oscuro de 3 píxeles entre escenarios y a la derecha de Horizonte. Columnas ampliadas un 10 % y un 5 % adicional. Aviso azul y controles de aplicación en una columna a la derecha; estado de Ccc debajo. Nota inferior: «Tasas del CEDEX (SQRT-R, α=0,10)».
 - Método racional: Ccc comparte fondo, color y alineación con Pd-T. Campos de variables más estrechos, ajustados a la fuente, y menor anchura mínima del diálogo. Se mantienen valores, precisión, señales y cálculos.
 
 # HidroCAUMAX 1.0.102 (10/12/2026)

@@ -22,9 +22,20 @@ OWNER = 'HidroCAUMAX/climate_ccc'
 TITLE = 'Efecto del Cambio Climático (CEDEX)'
 
 
+class _ClimateTableHeader(QHeaderView):
+    def paintSection(self, painter, rect, logical_index):
+        super().paintSection(painter, rect, logical_index)
+        if logical_index == 1:
+            painter.fillRect(rect.right() - 2, rect.top(), 3, rect.height(), QColor('#17365D'))
+
+
 class _ClimateAlternativesTable(QTableWidget):
     """Keep scenario separation visible without adding selectable data rows."""
     scenario_boundaries = ()
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.setHorizontalHeader(_ClimateTableHeader(Qt.Horizontal, self))
 
     def paintEvent(self, event):
         super().paintEvent(event)
@@ -33,6 +44,9 @@ class _ClimateAlternativesTable(QTableWidget):
             if 0 < row < self.rowCount():
                 y = self.rowViewportPosition(row)
                 painter.fillRect(0, y - 1, self.viewport().width(), 3, QColor('#17365D'))
+        if self.columnCount() > 1:
+            x = self.columnViewportPosition(1) + self.columnWidth(1) - 3
+            painter.fillRect(x, 0, 3, self.viewport().height(), QColor('#17365D'))
         painter.end()
 
 
@@ -285,7 +299,7 @@ class ClimateCedexPanel(QGroupBox):
             self.table.setRowHeight(row, height)
         self.table.resizeColumnsToContents()
         for column in range(self.table.columnCount()):
-            self.table.setColumnWidth(column, round(self.table.columnWidth(column) * 1.10))
+            self.table.setColumnWidth(column, round(round(self.table.columnWidth(column) * 1.10) * 1.05))
         self.table.setFixedSize(
             self.table.horizontalHeader().length() + 2 * self.table.frameWidth(),
             self.table.horizontalHeader().sizeHint().height()
