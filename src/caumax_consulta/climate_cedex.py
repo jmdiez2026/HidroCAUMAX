@@ -169,7 +169,7 @@ def factor_raster(sources, destination, *, period, rcp, horizon, cancelled=lambd
     destination = Path(destination)
     if destination.exists() or destination.suffix.lower() not in ('.tif', '.tiff'):
         raise ValueError('Se requiere un GeoTIFF nuevo.')
-    datasets, output = [], None
+    datasets, output, out = [], None, None
     try:
         for source, weight in sources:
             dataset = gdal.Open(str(source), gdal.GA_ReadOnly)
@@ -238,7 +238,7 @@ def factor_raster(sources, destination, *, period, rcp, horizon, cancelled=lambd
         out = output = None
         return destination
     except Exception:
-        output = None
+        out = output = None
         destination.unlink(missing_ok=True)
         raise
     finally:
