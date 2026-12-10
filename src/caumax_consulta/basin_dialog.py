@@ -476,6 +476,14 @@ class BasinDialog(QDialog):
         from .basin_vector_table_link import BasinVectorTableLink
         self.basin_hydrology_widget = BasinHydrologyWidget(body)
         self.basin_hydrology_widget.set_rational_precipitation_style(is_rational_query(query))
+        self._climate_panel = None
+        if self._responsive_rational:
+            from .climate_cedex_panel import ClimateCedexPanel
+            hydrology = self.basin_hydrology_widget
+            self._climate_panel = ClimateCedexPanel(self, hydrology.rainfall_group)
+            rainfall_layout = hydrology.rainfall_group.layout()
+            rainfall_layout.insertWidget(rainfall_layout.indexOf(hydrology.precipitation_export) + 1,
+                                         self._climate_panel)
         from .basin_torrentiality_controller import BasinTorrentialityController
         self._torrentiality_controller = BasinTorrentialityController(self)
         from .basin_erosivity_controller import BasinErosivityController
@@ -1457,6 +1465,10 @@ class BasinDialog(QDialog):
     def set_rational_input_handler(self, handler):
         self._rational_input_handler = handler
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+
+    def set_rational_climate_handler(self, read_period, apply_record, read_selection):
+        if self._climate_panel is not None:
+            self._climate_panel.set_link(read_period, apply_record, read_selection)
 
     def rational_p0_input(self):
         """Return the committed raw P₀ and its source for the live rational dialog."""
@@ -5014,6 +5026,8 @@ class BasinDialog(QDialog):
         if self._disposed:
             return
         self._disposed = True
+        if self._climate_panel is not None:
+            self._climate_panel.dispose()
         if self._snczi_storm_controller is not None:
             self._snczi_storm_controller.dispose()
         if self._storm_export_controller is not None:
