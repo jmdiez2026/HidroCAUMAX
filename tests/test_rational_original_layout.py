@@ -96,8 +96,12 @@ class RationalOriginalLayoutTests(unittest.TestCase):
         for name, old_position in expected.items():
             if name not in ('chkOrdinaryMaxFlood', 'btnGetPoint'):
                 self.assertEqual(positions(self.dialog)[name], old_position)
-        self.assertEqual(positions(self.dialog)['chkOrdinaryMaxFlood'][1][:2], (1, 0))
-        self.assertEqual(positions(self.dialog)['btnGetPoint'][1][:2], (1, 0))
+        for name in ('chkOrdinaryMaxFlood', 'btnGetPoint'):
+            actual = positions(self.dialog)[name]
+            if self.dialog.width() < 560:
+                self.assertEqual(actual[1][:2], (1, 0))
+            else:
+                self.assertEqual(actual, self.original_positions[name])
         actual_root = [self.dialog.layout().itemAt(index).widget()
                        or self.dialog.layout().itemAt(index).layout()
                        for index in range(self.dialog.layout().count())]
