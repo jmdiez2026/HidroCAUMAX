@@ -829,7 +829,7 @@ class RationalLayersBridge(QObject):
         frame.setObjectName(ACTION_FRAME_NAME)
         frame.setStyleSheet(f'QFrame#{ACTION_FRAME_NAME} {{ border: 1px solid #7EB4D0; '
                            'border-radius: 3px; background-color: #F2F9FD; }')
-        # Single compact GEA band, independent of bridge loading order.
+        # Exactly two GEA rows, with the logo to the left of both.
         rows = QHBoxLayout(frame)
         rows.setContentsMargins(3, 1, 3, 1)
         rows.setSpacing(2)
@@ -867,9 +867,9 @@ class RationalLayersBridge(QObject):
         compact_gea_button(d8_button)
         d8_button.setToolTip(D8_RATIONAL_TOOLTIP)
         d8_button.setEnabled(False)
-        save_row.addWidget(closure_button, 0, Qt.AlignLeft | Qt.AlignVCenter)
-        save_row.addWidget(d8_button, 0, Qt.AlignLeft | Qt.AlignVCenter)
-        action_row.addWidget(basin_button, 0, Qt.AlignRight | Qt.AlignVCenter)
+        save_row.addWidget(closure_button, 1)
+        action_row.addWidget(d8_button, 1)
+        action_row.addWidget(basin_button, 1)
         logo = QLabel(frame)
         logo.setObjectName('HidroCAUMAXSharedGEALogo')
         logo.setToolTip('GEA · Universidad de Valladolid')
@@ -877,22 +877,18 @@ class RationalLayersBridge(QObject):
         pixmap = QPixmap(str(LOGO_PATH))
         if not pixmap.isNull():
             pixel_ratio = frame.devicePixelRatioF()
-            height = closure_button.minimumHeight()
+            height = 2 * closure_button.minimumHeight() + 2
             logo_pixmap = pixmap.scaledToHeight(round(height * pixel_ratio), Qt.SmoothTransformation)
             logo_pixmap.setDevicePixelRatio(pixel_ratio)
             logo.setPixmap(logo_pixmap)
         rows.addWidget(logo, 0, Qt.AlignVCenter)
-        rows.addLayout(save_row, 0)
-        rows.addStretch(1)
-        rows.addLayout(action_row, 0)
-        # Preparar las dos filas compactas ANTES de incorporar el marco al
-        # diálogo. De lo contrario Qt amplía la ventana para todos los botones
-        # en horizontal y anula el ancho inicial reducido.
-        required = (sum(rows.itemAt(index).sizeHint().width()
-                        for index in (0, 1, 3)) + 3 * rows.spacing() + 16)
-        if dialog.width() < required:
-            rows.setDirection(QBoxLayout.TopToBottom)
-            rows.setStretch(2, 0)
+        buttons_column = QVBoxLayout()
+        buttons_column.setObjectName('HidroCAUMAXGEATwoRows')
+        buttons_column.setContentsMargins(0, 0, 0, 0)
+        buttons_column.setSpacing(2)
+        buttons_column.addLayout(save_row)
+        buttons_column.addLayout(action_row)
+        rows.addLayout(buttons_column, 1)
         layout.addWidget(frame)
         error = QLabel(container)
         error.setTextFormat(Qt.PlainText)
@@ -989,12 +985,26 @@ class RationalLayersBridge(QObject):
         if (button is not None and frame is not None
                 and frame.isAncestorOf(button)):
             buttons.append(button)
-        # Cada botón debe compartir la altura de referencia incrementada.
+        # Align the two pairs with the same heights and readable widths.
         if all(isinstance(item, QPushButton) for item in buttons):
             common = max(item.minimumHeight() for item in buttons)
+            width = max(item.sizeHint().width() for item in buttons)
             for item in buttons:
                 if item.minimumHeight() != common or item.maximumHeight() != common:
                     item.setFixedHeight(common)
+                if item.minimumWidth() != width:
+                    item.setMinimumWidth(width)
+            logo = frame.findChild(QLabel, 'HidroCAUMAXSharedGEALogo') if frame is not None else None
+            if logo is not None:
+                pixmap = logo.pixmap()
+                ratio = logo.devicePixelRatioF()
+                height = round((2 * common + 2) * ratio)
+                if pixmap is None or pixmap.height() != height:
+                    original = QPixmap(str(LOGO_PATH))
+                    if not original.isNull():
+                        image = original.scaledToHeight(height, Qt.SmoothTransformation)
+                        image.setDevicePixelRatio(ratio)
+                        logo.setPixmap(image)
 
     def _save_closure(self, binding):
         if not self._running or self._bindings.get(id(binding.dialog)) is not binding:
@@ -1023,9 +1033,9 @@ class RationalLayersBridge(QObject):
         try:
             self._compact_native_layout(binding)
             dialog = binding.dialog
-            # The rational form keeps CAUMAX's original dimensions and rows.
-            # Its own natural minimum includes the existing GEA action strip.
-            binding.native_layout_controller.fit()
+            # Complete the initial fit after GEA, rich labels and compact
+            # margins have settled. Earlier Show events see a partial layout.
+            binding.native_layout_controller.fit(finalize_initial=True)
             binding.fitted_height = dialog.height()
             binding.fitted_width = dialog.width()
         except RuntimeError:

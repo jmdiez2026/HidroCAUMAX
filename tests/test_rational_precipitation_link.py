@@ -1,6 +1,7 @@
 """Original HidroMet logo, real link activation and reversible QLabel setup."""
 
 from hashlib import sha256
+from pathlib import Path
 import os
 import unittest
 from unittest.mock import Mock, patch
@@ -81,7 +82,7 @@ class RationalPrecipitationLinkTests(unittest.TestCase):
         images = [fmt.toImageFormat() for _, fmt in links if fmt.isImageFormat()]
         self.assertEqual(len(images), 1)
         self.assertEqual((images[0].width(), images[0].height()), (24, 24))
-        self.assertEqual(QUrl(images[0].name()).toLocalFile(), str(link.LOGO_PATH.resolve()))
+        self.assertEqual(Path(QUrl(images[0].name()).toLocalFile()), link.LOGO_PATH.resolve())
 
     def test_icon_tracks_full_cell_height_and_detaches_on_dispose(self):
         field = QLineEdit('80.76')

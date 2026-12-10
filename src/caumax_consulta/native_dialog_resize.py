@@ -72,41 +72,14 @@ remain authoritative, including when a user resizes or closes this form.
         self._root_constraint = dialog.layout().sizeConstraint() if dialog.layout() is not None else None
         self._initial_applied = False
         self._disposed = self._queued = self._fitting = False
-        self._rainfall = None
+        self._initial_target = None
+        self._gea_fitted = False
         self._variables = None
         self._scroll = None
         self._root_margins = None
         self._root_spacing = None
-        self._flow_controls = []
-        self._compact_active = None
-        self._gea_row = None
         from .rational_dialog_sections import install_compact_rational_sections
         self.sections = install_compact_rational_sections(dialog)
-        label = getattr(dialog, 'labelRainfall', None)
-        grid = label.parentWidget().layout() if label is not None else None
-        if isinstance(grid, QGridLayout):
-            index = grid.indexOf(label)
-            if index >= 0:
-                position = grid.getItemPosition(index)
-                alignment = grid.itemAt(index).alignment()
-                self._rainfall = (grid, label, position, alignment)
-                row, column, rows, columns = position
-                if column == 0 and columns == 1:
-                    grid.removeWidget(label)
-                    grid.addWidget(label, row, column, rows, 2, alignment)
-        # Mover únicamente los dos controles que no caben junto a sus
-        # entradas cuando el ancho se reduce. Conservar su ubicación nativa.
-        for name, compact_position in (
-                ('chkOrdinaryMaxFlood', (1, 0, 1, 3)),
-                ('btnGetPoint', (1, 0, 1, 5))):
-            widget = getattr(dialog, name, None)
-            grid = widget.parentWidget().layout() if widget is not None else None
-            if isinstance(grid, QGridLayout):
-                index = grid.indexOf(widget)
-                if index >= 0:
-                    self._flow_controls.append((
-                        grid, widget, grid.getItemPosition(index),
-                        grid.itemAt(index).alignment(), compact_position))
         root = dialog.layout()
         group = getattr(dialog, 'groupBox_5', None)
         if root is not None:
@@ -128,6 +101,7 @@ remain authoritative, including when a user resizes or closes this form.
             scroll.setAlignment(Qt.AlignLeft | Qt.AlignTop)
             scroll.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
             scroll.setMinimumHeight(100)
+            scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
             scroll.setWidget(group)
             root.insertWidget(index, scroll, 1)
             self._scroll = scroll
@@ -139,38 +113,7 @@ remain authoritative, including when a user resizes or closes this form.
         self.edges = install_dialog_edge_resize(dialog, margin=6, corners_only=False)
         dialog.installEventFilter(self)
 
-    def _arrange_compact_controls(self, compact):
-        if compact == self._compact_active:
-            return
-        for grid, widget, original, alignment, narrow in self._flow_controls:
-            if sip.isdeleted(widget):
-                continue
-            grid.removeWidget(widget)
-            grid.addWidget(widget, *(narrow if compact else original),
-                           Qt.AlignLeft if compact else alignment)
-            grid.invalidate()
-        self._compact_active = compact
-
-    def _arrange_gea(self, width):
-        frame = self.dialog.findChild(QFrame, 'HidroCAUMAXRationalActionFrame')
-        row = frame.layout() if frame is not None else None
-        if (not isinstance(row, QBoxLayout) or row.count() < 4
-                or row.itemAt(2).spacerItem() is None):
-            return
-        if self._gea_row is None:
-            # La banda puede nacer ya apilada para evitar que Qt ensanche
-            # automáticamente el diálogo; su orientación amplia es horizontal.
-            self._gea_row = (row, QBoxLayout.LeftToRight, 1)
-        required = sum(row.itemAt(index).sizeHint().width()
-                       for index in (0, 1, 3)) + 3 * row.spacing() + 16
-        narrow = width < required
-        direction = QBoxLayout.TopToBottom if narrow else self._gea_row[1]
-        if row.direction() != direction:
-            row.setDirection(direction)
-        row.setStretch(2, 0 if narrow else self._gea_row[2])
-        row.invalidate()
-
-    def fit(self):
+    def fit(self, *, finalize_initial=False):
         self._queued = False
         if self._disposed or self._fitting or sip.isdeleted(self.dialog):
             return
@@ -180,34 +123,42 @@ remain authoritative, including when a user resizes or closes this form.
             layout = dialog.layout()
             if layout is None:
                 return
-            # Preparamos primero la distribución compacta: medir la versión
-            # ancha daría un mínimo que impediría alcanzar aproximadamente
-            # el 70 % del ancho inicial.
-            width = (self.original_size.width() if self._preserve_initial_size
-                     else max(390, round(self.original_size.width() * .70)))
-            if self._initial_applied:
-                width = dialog.width()
-            self._arrange_compact_controls(width < 560)
-            self._arrange_gea(width)
+            self.sections.fit_captions()
             if self._variables is not None:
-                # El exceso de altura debe desaparecer; con ventanas pequeñas
-                # las variables se desplazan, pero Resultado queda accesible.
                 group = self._variables[0]
-                group.setMaximumHeight(group.minimumSizeHint().height())
+                # The vertical scroll can shorten the window; its width must
+                # always accommodate every complete single-line caption.
+                group.layout().invalidate()
+                group.layout().activate()
+                hint = group.minimumSizeHint()
+                width = hint.width() + self._scroll.verticalScrollBar().sizeHint().width()
+                if self._scroll.minimumWidth() != width:
+                    self._scroll.setMinimumWidth(width)
+                height = max(100, hint.height())
+                if group.maximumHeight() != height:
+                    group.setMaximumHeight(height)
+                if self._scroll.maximumHeight() != height:
+                    self._scroll.setMaximumHeight(height)
             layout.invalidate()
             layout.activate()
-            if not self._initial_applied:
-                minimum = layout.minimumSize()
+            minimum = layout.minimumSize()
+            frame_exists = dialog.findChild(QFrame, 'HidroCAUMAXRationalActionFrame') is not None
+            # The GEA bridge may arrive after Show. Fit its added rows once,
+            # without subsequently resetting any user-selected window size.
+            refit_gea = (finalize_initial and frame_exists and not self._gea_fitted and self._initial_applied
+                         and not self._preserve_initial_size and self._initial_target is not None
+                         and dialog.size() == self._initial_target.expandedTo(minimum))
+            if not self._initial_applied or refit_gea:
+                width = max(minimum.width(), round(self.original_size.width() * .70))
                 natural_height = layout.sizeHint().height()
                 if self._variables is not None:
-                    # Sustituir solo el mínimo del área desplazable por la
-                    # altura real de la tabla, sin dejar una franja vacía.
-                    natural_height = (minimum.height() - self._scroll.minimumHeight()
-                                      + self._variables[0].minimumSizeHint().height())
+                    # QScrollArea can retain its initial 100 px size hint.
+                    # Open with the actual table height, shrinking it only
+                    # when the available screen height requires scrolling.
+                    natural_height = minimum.height() - self._scroll.minimumHeight() + height
                 target = (self.original_size.expandedTo(minimum)
                           if self._preserve_initial_size else
-                          QSize(max(width, minimum.width()),
-                                max(minimum.height(), min(self.original_size.height(), natural_height))))
+                          QSize(width, max(minimum.height(), natural_height)))
                 available = _available_geometry(dialog)
                 if available.isValid():
                     frame = dialog.frameGeometry().size() - dialog.size()
@@ -222,7 +173,10 @@ remain authoritative, including when a user resizes or closes this form.
                     y = min(max(frame.top(), available.top()),
                             max(available.top(), available.bottom() - frame.height() + 1))
                     dialog.move(x, y)
+                self._initial_target = QSize(dialog.size())
                 self._initial_applied = True
+            if finalize_initial and frame_exists:
+                self._gea_fitted = True
             self.edges.layout_updated()
         finally:
             self._fitting = False
@@ -244,12 +198,6 @@ remain authoritative, including when a user resizes or closes this form.
             return
         dialog.removeEventFilter(self)
         self.edges.dispose()
-        self._arrange_compact_controls(False)
-        if self._gea_row is not None:
-            row, direction, stretch = self._gea_row
-            if not sip.isdeleted(row):
-                row.setDirection(direction)
-                row.setStretch(2, stretch)
         if self._variables is not None:
             group, index, stretch, alignment, maximum = self._variables
             self._scroll.takeWidget()
@@ -261,11 +209,6 @@ remain authoritative, including when a user resizes or closes this form.
             dialog.layout().insertWidget(index, group, stretch, alignment)
             group.show()
         self.sections.dispose()
-        if self._rainfall is not None:
-            grid, label, position, alignment = self._rainfall
-            if not sip.isdeleted(label):
-                grid.removeWidget(label)
-                grid.addWidget(label, *position, alignment)
         if self._root_margins is not None:
             dialog.layout().setContentsMargins(*self._root_margins)
         if self._root_spacing is not None:
@@ -361,13 +304,13 @@ def make_native_dialog_resizable(dialog):
     """Use the native window frame, with the layout determining the minimum."""
     previous_size = dialog.size()
     layout = dialog.layout()
-    for button in dialog.findChildren(QPushButton):
-        if button.window() is dialog:
-            _compact_button(button)
-
     if _is_rational_dialog(dialog):
         keep_rational_dialog_native(dialog)
         return
+
+    for button in dialog.findChildren(QPushButton):
+        if button.window() is dialog:
+            _compact_button(button)
 
     if layout is not None and layout.sizeConstraint() in (
             QLayout.SetFixedSize, QLayout.SetMaximumSize, QLayout.SetMinAndMaxSize):
@@ -442,6 +385,7 @@ class NativeDialogResize(QObject):
         if event.type() == QEvent.Show:
             if _is_native_dialog(watched):
                 self._prepare(watched)
-            elif isinstance(watched, QPushButton) and _is_native_dialog(watched.window()):
+            elif (isinstance(watched, QPushButton) and _is_native_dialog(watched.window())
+                    and not _is_rational_dialog(watched.window())):
                 _compact_button(watched)
         return False

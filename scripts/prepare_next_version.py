@@ -81,10 +81,14 @@ def plan(root: Path, target: str) -> dict[Path, bytes]:
                    '\nversion=' + target + '\n', str(path))
     files[path] = content
 
-    for filename in (('basin_dialog.py', 'reports.py', 'rational_export.py', 'native_plugin.py') if family
-                     else ('basin_dialog.py', 'reports.py', 'rational_export.py')):
-        path, content = source(PLUGIN / filename)
-        files[path] = _many(content, current_name, next_name, filename)
+    # A patch release keeps the public family name (HidroCAUMAX v.1.0).
+    # Do not require that unchanged title in implementation files: the basin
+    # dialog now uses the IC-5.2/SNCZI context in its window title.
+    if current_name != next_name:
+        for filename in (('basin_dialog.py', 'reports.py', 'rational_export.py', 'native_plugin.py') if family
+                         else ('basin_dialog.py', 'reports.py', 'rational_export.py')):
+            path, content = source(PLUGIN / filename)
+            files[path] = _many(content, current_name, next_name, filename)
 
     path, content = source(PLUGIN / 'ai_analysis.py')
     files[path] = _one(content, "b'HidroCAUMAX/" + old_tag[1:] + "'",
@@ -99,6 +103,10 @@ def plan(root: Path, target: str) -> dict[Path, bytes]:
         content = _one(content, historic,
             f'Versión pública actual: **{next_tag}** '
             f'(versión técnica del paquete: **{target}**)', str(path))
+    elif f'En QGIS aparece como **{current_name}** y la revisión técnica del paquete es **{existing}**' in content:
+        introduction = (f'En QGIS aparece como **{current_name}** y la revisión técnica del paquete es **{existing}**')
+        content = _one(content, introduction,
+            f'En QGIS aparece como **{next_name}** y la revisión técnica del paquete es **{target}**', str(path))
     else:
         introduction = (f'Nombre visible: **{current_name}**; '
                         f'revisión técnica del paquete: **{existing}**')

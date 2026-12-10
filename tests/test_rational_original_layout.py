@@ -23,6 +23,8 @@ from test_rational_dialog_layout import RationalMethodDialog, native_fixture
 
 NATIVE_SOURCE = Path(os.environ.get('HIDROCAUMAX_CAUMAX_SOURCE',
     str(Path(__file__).resolve().parents[2] / 'inputs/caumax/caumax')))
+RESULT_CONTROLS = {'label_5', 'txtResultFlow', 'label_6', 'txtResultReturnPeriod',
+                   'btnFrequencyLaw', 'btnFitInfo'}
 
 
 def native_form():
@@ -95,17 +97,17 @@ class RationalOriginalLayoutTests(unittest.TestCase):
         expected = {name: (g, (r + int(g == grid and r > row), col, rs, cs))
                     for name, (g, (r, col, rs, cs)) in expected.items()}
         expected['labelRainfall'] = (grid, (row, column, rows, 2))
+        for name, (g, (r, col, rs, cs)) in list(expected.items()):
+            if g == grid and name.startswith('label') and col == 0 and name != 'label_20':
+                expected[name] = (g, (r, col, rs, 2))
         expected['txtClimateChangeCcc'] = (grid, (row + 1, 2, 1, 1))
         self.assertEqual(self.dialog.txtClimateChangeCcc.text(), '1,00')
         for name, old_position in expected.items():
-            if name not in ('chkOrdinaryMaxFlood', 'btnGetPoint'):
+            if name not in RESULT_CONTROLS:
                 self.assertEqual(positions(self.dialog)[name], old_position)
         for name in ('chkOrdinaryMaxFlood', 'btnGetPoint'):
             actual = positions(self.dialog)[name]
-            if self.dialog.width() < 560:
-                self.assertEqual(actual[1][:2], (1, 0))
-            else:
-                self.assertEqual(actual, self.original_positions[name])
+            self.assertEqual(actual, self.original_positions[name])
         actual_root = [self.dialog.layout().itemAt(index).widget()
                        or self.dialog.layout().itemAt(index).layout()
                        for index in range(self.dialog.layout().count())]
@@ -117,8 +119,7 @@ class RationalOriginalLayoutTests(unittest.TestCase):
         self.assertEqual(expected['btnRecommendedValues'][1][0], expected['txtP0Corrector'][1][0])
         self.assertEqual(expected['txtRainfall'][1][1], 2)
         self.assertEqual(len(self.dialog.findChildren(QScrollArea)), 1)
-        self.assertLess(self.dialog.width(), self.original_size.width())
-        self.assertLessEqual(self.dialog.height(), self.original_size.height())
+        self.assertGreaterEqual(self.dialog.width(), self.dialog.minimumWidth())
         self.assertIsNone(getattr(self.dialog, '_hidrocaumax_rational_layout', None))
         self.assertEqual(set(self.controller.edges.handles), {
             'Left', 'Right', 'Top', 'Bottom',
@@ -126,6 +127,42 @@ class RationalOriginalLayoutTests(unittest.TestCase):
         })
         self.assertEqual(self.dialog.groupBox_2.title(),
                          'Periodo de retorno (entre 2 y 500; desplegable o manual)')
+
+    def test_native_labels_are_complete_single_lines_at_minimum_width(self):
+        self.prepare()
+        self.styles = apply_rational_value_styles(self.dialog)
+        for width in (self.dialog.minimumWidth(), self.dialog.width() + 200):
+            self.dialog.resize(width, self.dialog.height())
+            self.flush()
+            self.controller.fit()
+            self.flush()
+            for label in self.dialog.groupBox_5.findChildren(QLabel):
+                if label.text():
+                    self.assertFalse(label.wordWrap(), label.objectName())
+                    self.assertGreaterEqual(label.width(), label.sizeHint().width(), label.objectName())
+                    self.assertGreaterEqual(label.height(), label.sizeHint().height(), label.objectName())
+            self.assertEqual(self.controller._scroll.horizontalScrollBar().maximum(), 0)
+
+    def test_result_actions_share_one_row_and_keep_original_buttons_and_signals(self):
+        dialog = self.dialog
+        names = ('btnCalculate', 'btnFrequencyLaw', 'btnFitInfo', 'btnReport', 'btnClose')
+        buttons = {name: getattr(dialog, name) for name in names}
+        flow_width, period_width = dialog.txtResultFlow.width(), dialog.txtResultReturnPeriod.width()
+        spies = {name: QSignalSpy(button.clicked) for name, button in buttons.items()}
+        self.prepare()
+        self.assertEqual(len({(button.width(), button.height()) for button in buttons.values()}), 1)
+        ys = [buttons[name].mapTo(dialog, QPoint()).y() for name in names[1:]]
+        self.assertEqual(len(set(ys)), 1)
+        self.assertLess(buttons['btnCalculate'].mapTo(dialog, QPoint()).y(), ys[0])
+        self.assertLessEqual(dialog.txtResultFlow.width(), (flow_width + 1) // 2)
+        self.assertLessEqual(dialog.txtResultReturnPeriod.width(), (period_width + 1) // 2)
+        for name, button in buttons.items():
+            self.assertIs(getattr(dialog, name), button)
+            self.assertGreaterEqual(button.width(), button.sizeHint().width(), name)
+            self.assertTrue(dialog.rect().contains(QRect(button.mapTo(dialog, QPoint()), button.size())))
+            button.setEnabled(True)
+            button.click()
+            self.assertEqual(len(spies[name]), 1)
 
     def test_four_edges_and_corners_resize_without_losing_native_controls(self):
         self.prepare()
@@ -205,8 +242,9 @@ class RationalOriginalLayoutTests(unittest.TestCase):
         self.decimal = RationalDecimalPresentation(dialog)
         self.styles = apply_rational_value_styles(dialog)
         self.flush()
-        self.controller.fit()
+        self.controller.fit(finalize_initial=True)
         self.flush()
+        self.assertEqual(self.controller._scroll.verticalScrollBar().maximum(), 0)
         settled = dialog.size()
         for _ in range(12):
             self.decimal.sync()
@@ -248,7 +286,9 @@ class RationalOriginalLayoutTests(unittest.TestCase):
         restored = positions(self.dialog)
         rain_grid, (rain_row, _, _, _) = self.original_positions['labelRainfall']
         for name, (g, (r, col, rs, cs)) in self.original_positions.items():
-            if name not in ('labelRainfall', 'chkOrdinaryMaxFlood', 'btnGetPoint'):
+            if name not in RESULT_CONTROLS | {'labelRainfall'}:
+                if g == rain_grid and name.startswith('label') and col == 0 and name != 'label_20':
+                    cs = 2
                 self.assertEqual(restored[name], (g, (r + int(g == rain_grid and r > rain_row),
                                                     col, rs, cs)))
         self.controller.dispose()
