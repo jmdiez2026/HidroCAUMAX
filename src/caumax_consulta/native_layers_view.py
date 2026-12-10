@@ -246,6 +246,9 @@ class NativeLayersView(QObject):
         group = project.layerTreeRoot().findGroup('CAUMAX_CAPAS')
         if group is None or not any(n.layer() and n.layer().isValid() for n in group.findLayers()):
             return
+        # La leyenda nativa es extensa: plegar solo su grupo, sin desactivar
+        # capas ni cambiar sus estados de visibilidad o los demás grupos.
+        group.setExpanded(False)
         terrain_background(project, group)
         style_query_network(project)
         canvas = self.iface.mapCanvas()
