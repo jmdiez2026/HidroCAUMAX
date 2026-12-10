@@ -33,4 +33,6 @@ jobs:
             test_rational_dialog_sections test_rational_original_layout \
             test_native_decimal test_rational_value_styles \
             test_rational_precipitation_link test_native_layers_view \
-            test_rational_effective_inputs -v
+            test_rational_effective_inputs test_rational_layers_bridge \
+            test_rational_export test_rational_daily_intensity \
+            test_rational_morphology_auto -v
