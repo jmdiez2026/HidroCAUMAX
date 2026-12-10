@@ -35,9 +35,16 @@ QPushButton:hover { background-color: #205989; }
 QPushButton:pressed { background-color: #11395F; }
 QPushButton:disabled { background-color: #405D79; color: #DFE8F0; }
 '''
+BASIN_ANALYSIS_ACCENT = '''
+QPushButton:enabled { color: #00E5FF; border-color: #00E5FF; }
+QPushButton:enabled:hover { border-color: #9AF7FF; }
+QPushButton:enabled:pressed { border-color: #00BCD4; }
+QPushButton:enabled:focus { border-color: #C4FBFF; }
+QPushButton:disabled { color: #86CFD8; border-color: #6DABB8; }
+'''
 BUTTON_STYLE = '''
 QPushButton { border: 1px solid #12395F; border-radius: 3px; padding: 0px 9px; }
-''' + ANALYSIS_BUTTON_COLORS
+''' + ANALYSIS_BUTTON_COLORS + BASIN_ANALYSIS_ACCENT
 
 
 def _gea_state_icon(logo):

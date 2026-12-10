@@ -310,6 +310,9 @@ class RationalFrequencyWidget(QWidget):
     def __init__(self, model, parent=None, *, embedded=False):
         super().__init__(parent)
         self._embedded = embedded
+        self._table_fit_timer = QTimer(self)
+        self._table_fit_timer.setSingleShot(True)
+        self._table_fit_timer.timeout.connect(self._fit_embedded_table)
         self._forward_query_layout = None
         self._forward_text = ''
         self.model = model
@@ -342,6 +345,8 @@ class RationalFrequencyWidget(QWidget):
         if embedded:
             self.table.verticalHeader().setDefaultSectionSize(max(20, self.table.fontMetrics().height() + 5))
             self.table.viewport().installEventFilter(self)
+            self.table.installEventFilter(self)
+            self.table.horizontalHeader().installEventFilter(self)
         self.plot = FrequencyPlot(model, self, visual_scale=.95 if embedded else 1.0)
         plot_height = round(round(self.PLOT_HEIGHT * .8) * .95) if embedded else self.PLOT_HEIGHT
         if embedded:
@@ -353,9 +358,9 @@ class RationalFrequencyWidget(QWidget):
         splitter.setFixedHeight(plot_height)
         table_host = QWidget(splitter)
         table_layout = QVBoxLayout(table_host)
-        # Match the visible plot border, excluding the axes' outer margins.
-        table_layout.setContentsMargins(0, self.plot.TOP_MARGIN, 0,
-                                       0 if embedded else self.plot.BOTTOM_MARGIN)
+        # The embedded table uses the whole chart height for complete rows.
+        table_layout.setContentsMargins(0, 0 if embedded else self.plot.TOP_MARGIN,
+                                       0, 0 if embedded else self.plot.BOTTOM_MARGIN)
         table_layout.setSpacing(0)
         table_layout.addWidget(self.table)
         splitter.addWidget(table_host)
@@ -377,9 +382,8 @@ class RationalFrequencyWidget(QWidget):
         self.log_check = QCheckBox('Escala logarítmica T', self)
         self.log_check.setChecked(True)
         if embedded:
-            # Use the space below the table, beside the horizontal plot axis.
-            labels_host = QWidget(table_host)
-            labels_host.setFixedHeight(self.plot.BOTTOM_MARGIN)
+            # Reserve only the checkbox's natural height below the table.
+            self._labels_host = labels_host = QWidget(table_host)
             labels_layout = QVBoxLayout(labels_host)
             labels_layout.setContentsMargins(0, 4, 0, 0)
             labels_layout.addWidget(self.labels_check, 0, Qt.AlignLeft | Qt.AlignTop)
@@ -449,7 +453,32 @@ class RationalFrequencyWidget(QWidget):
                 'Periodo\nRetorno\nT (años)', 'Caudal\npunta\n(m³/s)')
             if self.table.horizontalHeaderItem(0).text() != labels[0]:
                 self.table.setHorizontalHeaderLabels(labels)
+        if self._embedded and event.type() in (
+                QEvent.Resize, QEvent.FontChange, QEvent.StyleChange, QEvent.Show):
+            self._queue_table_fit()
         return super().eventFilter(watched, event)
+
+    def _queue_table_fit(self):
+        if self._embedded and not self._table_fit_timer.isActive():
+            self._table_fit_timer.start(0)
+
+    def _fit_embedded_table(self):
+        if not self._embedded:
+            return
+        table = self.table
+        table.resizeRowsToContents()
+        labels_height = self.labels_check.sizeHint().height() + 4
+        required = (table.horizontalHeader().sizeHint().height()
+                    + table.verticalHeader().length() + 2 * table.frameWidth())
+        horizontal = table.horizontalScrollBar()
+        if horizontal.maximum() > 0:
+            required += horizontal.sizeHint().height()
+        table_height = max(required, self.plot.height() - labels_height)
+        for widget, height in ((self._labels_host, labels_height),
+                               (table, table_height),
+                               (self.splitter, table_height + labels_height)):
+            if widget.minimumHeight() != height or widget.maximumHeight() != height:
+                widget.setFixedHeight(height)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -592,6 +621,7 @@ class RationalFrequencyWidget(QWidget):
         self.table.blockSignals(False)
         if selected is not None:
             self.select_period(selected, ordinary)
+        self._queue_table_fit()
 
     def select_period(self, period, ordinary=False):
         for row in range(self.table.rowCount()):

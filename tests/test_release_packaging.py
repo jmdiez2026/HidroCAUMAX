@@ -184,6 +184,54 @@ class ReleasePackagingTests(unittest.TestCase):
         self.assertEqual(provenance['cell_size_m'], [500, 500])
         self.assertEqual(provenance['crs'], 'EPSG:25830')
 
+    def test_actual_package_contains_all_offline_climate_sources(self):
+        source = ROOT / 'src/caumax_consulta'
+        files = builder.source_files(source)
+        prefix = 'caumax_consulta/data/climate_cedex/'
+        manifest = json.loads(files[prefix + 'catalogue.json'].read_text('utf-8'))
+        self.assertEqual(len(manifest['rasters']), 24)
+        for record in manifest['rasters']:
+            with self.subTest(rcp=record['rcp'], horizon=record['horizon'], period=record['period']):
+                self.assertEqual(builder.sha256(files[prefix + record['path']]), record['sha256'])
+        # The ZIP uses STORED entries. Stay below the existing updater limit
+        # with room for its per-file ZIP directory overhead.
+        self.assertLess(sum(path.stat().st_size for path in files.values()) + len(files) * 1024,
+                        150 * 1024 * 1024)
+
+    def test_offline_climate_module_requires_complete_unchanged_sources_before_build(self):
+        (self.source / 'climate_cedex.py').write_text('# Offline climate module\n', encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'CEDEX climate catalogue is missing'):
+            self.build()
+        folder = self.source / 'data/climate_cedex'
+        folder.mkdir(parents=True)
+        records = []
+        for rcp in ('RCP4.5', 'RCP8.5'):
+            for horizon, year in (('2011-2040', '2020'), ('2041-2070', '2050'), ('2071-2100', '2080')):
+                for period in (10, 100, 500, 1000):
+                    name = 'asr' + rcp[3:].replace('.', '') + year + (
+                        '1_3' if period == 1000 else str(period)) + '.tif'
+                    path = folder / name
+                    path.write_bytes(b'Climate packaging fixture\n')
+                    records.append(dict(rcp=rcp, horizon=horizon, period=period,
+                                        path=name, sha256=builder.sha256(path)))
+        document = dict(schema_version=1, rasters=records)
+        catalogue = folder / 'catalogue.json'
+        catalogue.write_text(json.dumps(document), encoding='utf-8')
+        result = self.build()
+        self.assertEqual(len([name for name in result['source_files']
+                              if name.startswith('caumax_consulta/data/climate_cedex/')]), 25)
+        catalogue.write_text(json.dumps(dict(document, rasters=records[:-1])), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'all 24 combinations'):
+            self.build()
+        catalogue.write_text(json.dumps(document), encoding='utf-8')
+        target = folder / records[0]['path']
+        target.write_bytes(b'Corrupted climate source')
+        with self.assertRaisesRegex(ValueError, 'raster is missing or changed'):
+            self.build()
+        target.unlink()
+        with self.assertRaisesRegex(ValueError, 'raster is missing or changed'):
+            self.build()
+
     def setUp(self):
         self.temporary=tempfile.TemporaryDirectory(prefix='hidrocaumax-build-')
         self.addCleanup(self.temporary.cleanup)

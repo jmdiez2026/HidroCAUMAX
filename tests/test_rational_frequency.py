@@ -343,6 +343,55 @@ class DialogTests(unittest.TestCase):
                 for check in (widget.labels_check, widget.extrapolation_check):
                     self.assertGreaterEqual(check.width(), check.minimumSizeHint().width())
 
+    def test_embedded_all_rows_fit_with_mco_custom_period_and_large_font(self):
+        curve = model_with_ordinary(active=False, accepted=(35., 21.23))
+        widget = RationalFrequencyWidget(curve, embedded=True)
+        widget.setAttribute(Qt.WA_DontShowOnScreen)
+        self.addCleanup(widget.deleteLater)
+        self.addCleanup(widget.close)
+        widget.show()
+
+        def flush():
+            for _ in range(8):
+                self.app.processEvents()
+
+        def assert_rows_fit():
+            table = widget.table
+            self.assertEqual(table.verticalScrollBar().maximum(), 0)
+            self.assertGreaterEqual(table.rowViewportPosition(0), 0)
+            last = table.rowCount() - 1
+            self.assertLessEqual(table.rowViewportPosition(last) + table.rowHeight(last),
+                                 table.viewport().height())
+            for row in range(table.rowCount()):
+                self.assertFalse(table.isRowHidden(row))
+                rect = table.visualRect(table.model().index(row, 0))
+                self.assertGreaterEqual(rect.top(), 0)
+                self.assertLessEqual(rect.bottom(), table.viewport().rect().bottom())
+            self.assertEqual(widget.plot.height(), round(round(widget.PLOT_HEIGHT * .8) * .95))
+            self.assertGreater(widget.labels_check.mapTo(widget, QPoint()).y(),
+                               table.mapTo(widget, table.rect().bottomLeft()).y())
+
+        self.assertEqual(widget.table.rowCount(), 8)
+        for width, pixels in ((550, 12), (365, 20), (550, 12)):
+            with self.subTest(width=width, font_pixels=pixels):
+                font = QFont('DejaVu Sans')
+                font.setPixelSize(pixels)
+                widget.setFont(font)
+                widget.resize(width, widget.sizeHint().height())
+                flush()
+                # Platform fonts can set a wider minimum through query controls;
+                # every table row must fit at the actual permitted width too.
+                self.assertEqual(widget.width(), max(width, widget.minimumWidth()))
+                assert_rows_fit()
+
+        # A further query must keep every original row visible too.
+        widget.period_spin.setValue(37)
+        widget.estimate_forward()
+        flush()
+        self.assertEqual(widget.table.rowCount(), 9)
+        assert_rows_fit()
+        self.assertEqual(widget.model, curve)
+
     def test_actual_mouse_clicks_link_table_and_plot_selection(self):
         d = self.dialog
         index = d.table.model().index(self.row(10), 1)

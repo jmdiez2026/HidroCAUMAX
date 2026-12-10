@@ -11,3 +11,8 @@ tests/** text eol=lf
 src/caumax_consulta/** -text
 # The existing Qci module uses CRLF. Keep its packaged bytes and check real trailing spaces.
 src/caumax_consulta/flow_quantiles.py whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
+
+# Preserve official CEDEX metadata byte-for-byte, including original line endings and spaces.
+src/caumax_consulta/data/climate_cedex/source_metadata/** -text whitespace=-blank-at-eol,cr-at-eol
+src/caumax_consulta/data/climate_cedex/catalogue.json whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
+src/caumax_consulta/data/climate_cedex/*.tif binary

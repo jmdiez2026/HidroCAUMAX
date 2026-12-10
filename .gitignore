@@ -34,6 +34,8 @@ venv/
 !/src/caumax_consulta/ResolucionMejorada/Po_Spain_CLC2000_100x100_30N_AdrLBallesteros.tif.aux.xml
 !/src/caumax_consulta/ResolucionMejorada/Po_Spain_CLC2000_500x500_30N_MITECO.tif
 !/src/caumax_consulta/data/HYSOGs250m_Espana.tif
+!/src/caumax_consulta/data/climate_cedex/*.tif
+!/src/caumax_consulta/data/climate_cedex/source_metadata/*.prj
 *.sqlite
 *.db
 

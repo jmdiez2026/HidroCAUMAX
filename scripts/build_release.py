@@ -106,7 +106,48 @@ def source_files(source: Path) -> dict[str, Path]:
     if not {PLUGIN_ID+'/'+IMPROVED_FOLDER+'/'+name
             for name in BUNDLED_IMPROVED_FILES} <= result.keys():
         raise ValueError('ResolucionMejorada requires both bundled P0 TIFFs and their companion files.')
+    if PLUGIN_ID+'/climate_cedex.py' in result:
+        validate_climate_catalogue(source, result)
     return result
+
+
+def validate_climate_catalogue(source: Path, files: dict[str, Path]) -> None:
+    """Never distribute the offline Ccc module without all verified sources."""
+    folder = source / 'data' / 'climate_cedex'
+    manifest = folder / 'catalogue.json'
+    if not manifest.is_file():
+        raise ValueError('The offline CEDEX climate catalogue is missing.')
+    document = json.loads(manifest.read_text(encoding='utf-8'))
+    records = document.get('rasters', [])
+    expected = {(rcp, horizon, period)
+                for rcp in ('RCP4.5', 'RCP8.5')
+                for horizon in ('2011-2040', '2041-2070', '2071-2100')
+                for period in (10, 100, 500, 1000)}
+    if document.get('schema_version') != 1 or not isinstance(records, list):
+        raise ValueError('The offline CEDEX climate catalogue format is invalid.')
+    found = set()
+    for record in records:
+        if not isinstance(record, dict):
+            raise ValueError('The offline CEDEX climate catalogue entry is invalid.')
+        key = (record.get('rcp'), record.get('horizon'), record.get('period'))
+        if key not in expected or key in found:
+            raise ValueError('The offline CEDEX climate catalogue has an invalid or duplicate combination.')
+        found.add(key)
+        relative = record.get('path', '')
+        rcp, horizon, period = key
+        year = {'2011-2040': '2020', '2041-2070': '2050', '2071-2100': '2080'}[horizon]
+        expected_name = 'asr' + rcp[3:].replace('.', '') + year + (
+            '1_3' if period == 1000 else str(period)) + '.tif'
+        if relative != expected_name:
+            raise ValueError('The offline CEDEX climate raster filename is invalid.')
+        path = folder / relative
+        name = PLUGIN_ID + '/data/climate_cedex/' + relative
+        checksum = record.get('sha256', '')
+        if (name not in files or files[name] != path or
+                not re.fullmatch(r'[0-9a-f]{64}', str(checksum)) or sha256(path) != checksum):
+            raise ValueError('The offline CEDEX climate raster is missing or changed: ' + relative)
+    if found != expected:
+        raise ValueError('The offline CEDEX climate catalogue requires all 24 combinations.')
 
 
 def validate_zip(path: Path, files: dict[str, Path]) -> None:

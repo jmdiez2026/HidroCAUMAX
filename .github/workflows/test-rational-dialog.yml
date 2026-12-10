@@ -5,14 +5,20 @@ on:
     branches:
       - main
       - fix/rational-dialog-1.0.100
+      - fix/offline-climate-1.0.101
     paths:
       - 'src/caumax_consulta/rational_dialog_sections.py'
       - 'src/caumax_consulta/rational_layers_bridge.py'
+      - 'src/caumax_consulta/caumax_bridge.py'
+      - 'src/caumax_consulta/climate_cedex*.py'
+      - 'src/caumax_consulta/data/climate_cedex/**'
       - 'src/caumax_consulta/native_dialog_resize.py'
       - 'src/caumax_consulta/rational_frequency_dialog.py'
       - 'src/caumax_consulta/basin_dialog.py'
       - 'tests/test_rational*.py'
       - 'tests/test_resolution_notices.py'
+      - 'tests/test_caumax_bridge.py'
+      - 'tests/test_climate_cedex.py'
       - '.github/workflows/test-rational-dialog.yml'
   workflow_dispatch:
 
@@ -47,6 +53,7 @@ jobs:
           xvfb-run -a /usr/bin/python3 -m unittest -v test_rational_original_layout test_rational_dialog_sections test_native_dialog_resize test_dialog_edge_resize test_rational_layers_bridge test_rational_export test_native_decimal test_rational_value_styles test_rational_precipitation_link
           xvfb-run -a /usr/bin/python3 -m unittest -v test_rational_frequency
           xvfb-run -a /usr/bin/python3 -m unittest -v test_resolution_notices
+          xvfb-run -a /usr/bin/python3 -m unittest -v test_caumax_bridge test_climate_cedex
       - name: Descargar formulario CAUMAX de referencia fija
         run: |
           curl -fsSL --retry 2 --max-time 45 https://raw.githubusercontent.com/samuelsl27/Caumax_v30_QGIS_4/5d8e5ddd92e552d5fba627fda0836ef0255e0be7/desarrollo/caumax/rationalmethoddialog.ui -o "$RUNNER_TEMP/caumax-original/rationalmethoddialog.ui"
@@ -68,7 +75,7 @@ jobs:
           from qgis.core import QgsApplication
           from test_rational_original_layout import native_form
           from caumax_consulta.native_dialog_resize import keep_rational_dialog_native
-          from caumax_consulta.rational_layers_bridge import RationalLayersBridge
+          from caumax_consulta.rational_layers_bridge import RationalLayersBridge, BASIN_BUTTON_STYLE
           from caumax_consulta.rational_value_styles import apply_rational_value_styles
           app = QgsApplication([], False)
           app.initQgis()
@@ -84,6 +91,7 @@ jobs:
           for index, button in enumerate(buttons):
               button.setFixedHeight(22)
               row.addWidget(button, index // 2, index % 2)
+          buttons[3].setStyleSheet(BASIN_BUTTON_STYLE)
           dialog.layout().addWidget(frame)
           binding = SimpleNamespace(dialog=dialog, closure_button=buttons[0],
                                     d8_button=buttons[2], basin_button=buttons[3])
@@ -100,13 +108,14 @@ jobs:
           output = Path('rational-dialog-native.png')
           assert dialog.grab().save(str(output))
           print('HIDROCAUMAX_UI_PNG=' + base64.b64encode(output.read_bytes()).decode())
-          from test_rational_frequency import model
+          from test_rational_frequency import model_with_ordinary
           from caumax_consulta.rational_frequency_dialog import RationalFrequencyWidget
-          frequency = RationalFrequencyWidget(model(custom=(25., 5.65)), embedded=True)
+          frequency = RationalFrequencyWidget(model_with_ordinary(accepted=(35., 21.23)), embedded=True)
           frequency.resize(550, frequency.sizeHint().height())
           frequency.show()
           for _ in range(10):
               app.processEvents()
+          assert frequency.table.verticalScrollBar().maximum() == 0
           chart_output = Path('rational-frequency-native.png')
           assert frequency.grab().save(str(chart_output))
           print('HIDROCAUMAX_FREQUENCY_PNG=' + base64.b64encode(chart_output.read_bytes()).decode())

@@ -25,7 +25,7 @@ from .rational_export import (BUTTON_NAME as SAVE_BUTTON_NAME,
     ACTION_FRAME_NAME, ACTION_BUTTON_STYLE, EXPORT_OWNER_PROPERTY, SAVE_CLOSURE_NAME,
     SAVE_ACTION_ROW_NAME, compact_gea_button, _place_export_button)
 from .rational_frequency import PERIODS, capture_frequency
-from .caumax_bridge import ANALYSIS_BUTTON_COLORS, LOGO_PATH
+from .caumax_bridge import ANALYSIS_BUTTON_COLORS, BASIN_ANALYSIS_ACCENT, LOGO_PATH
 from .rational_basin import rational_query_with_flow, same_rational_reference
 from .rational_value_styles import (apply_rational_value_styles, rational_style_base,
                                     rational_value_weight)
@@ -40,7 +40,7 @@ PANEL_NAME = 'HidroCAUMAXRationalLayersContainer'
 BASIN_BUTTON_NAME = 'btnCuencaHidrograficaRacionalHidroCAUMAX'
 BASIN_BUTTON_STYLE = '''
 QPushButton { border: 1px solid #12395F; border-radius: 3px; padding: 1px 3px; }
-''' + ANALYSIS_BUTTON_COLORS
+''' + ANALYSIS_BUTTON_COLORS + BASIN_ANALYSIS_ACCENT
 _FLOW_INPUTS = ('txtArea', 'txtConcentrationTime', 'txtI1Id', 'txtRainfall',
                 'txtIntensityFactor', 'txtP0', 'txtP0Corrector', 'txtUniformity',
                 'txtCorrectedRainfall', 'txtP0CorrectorReturnPeriod', 'txtRainfallCorrection')

@@ -1,6 +1,8 @@
 """CEDEX catalogue, Ccc mathematics, explicit selection and editable basin crop."""
 import math
 import os
+import json
+import shutil
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -99,6 +101,92 @@ class ClimateCedexTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             cc.percent_factor(-100)
 
+    def test_all_24_real_official_layers_calculate_with_network_blocked(self):
+        cache = self.folder / 'unused-online-cache'
+        seen = set()
+        with patch('urllib.request.urlopen', side_effect=AssertionError('Network forbidden')), \
+             patch('socket.create_connection', side_effect=AssertionError('Network forbidden')):
+            for rcp in cc.SCENARIOS:
+                for horizon in cc.HORIZONS:
+                    for period in cc.PERIODS:
+                        with self.subTest(rcp=rcp, horizon=horizon, period=period):
+                            sources = cc.resolve_sources(None, cache, rcp, horizon, period)
+                            seen.add(sources[0][0])
+                            original = gdal.Open(sources[0][0])
+                            raw = original.ReadAsArray().astype(np.float64)
+                            nodata = original.GetRasterBand(1).GetNoDataValue()
+                            output = self.folder / (cc.cedex_filename(rcp, horizon, period) + '.tif')
+                            cc.factor_raster(sources, output, period=period, rcp=rcp, horizon=horizon)
+                            result = gdal.Open(str(output))
+                            valid = raw != nodata
+                            self.assertTrue(valid.any())
+                            np.testing.assert_array_equal(result.ReadAsArray()[valid], 1. + raw[valid] / 100.)
+                            self.assertTrue(np.all(result.ReadAsArray()[~valid] == -9999.))
+                            self.assertEqual(result.GetGeoTransform(), original.GetGeoTransform())
+                            self.assertTrue(result.GetSpatialRef().IsSame(original.GetSpatialRef()))
+                            original = result = None
+        self.assertEqual(len(seen), 24)
+        self.assertFalse(cache.exists())
+
+    def test_real_offline_alternative_task_uses_the_basin_without_downloading(self):
+        source = cc.official_raster(None, 'RCP4.5', '2011-2040', 100)
+        dataset = gdal.Open(source)
+        values = dataset.ReadAsArray()
+        row, col = map(int, np.argwhere(values != dataset.GetRasterBand(1).GetNoDataValue())[0])
+        x, dx, _, y, _, dy = dataset.GetGeoTransform()
+        x0, x1 = x + (col + .2) * dx, x + (col + .8) * dx
+        y0, y1 = y + (row + .8) * dy, y + (row + .2) * dy
+        geometry = ogr.CreateGeometryFromWkt(
+            f'POLYGON(({x0} {y0},{x1} {y0},{x1} {y1},{x0} {y1},{x0} {y0}))')
+        geographic = dataset.GetSpatialRef().Clone()
+        geographic.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
+        geometry.Transform(osr.CoordinateTransformation(geographic, self.ref))
+        analysis = SimpleNamespace(geometry_wkb=bytes(geometry.ExportToWkb()),
+            crs_wkt=self.ref.ExportToWkt(), area_m2=geometry.GetArea(), cell_width=25., cell_height=25.)
+        expected = 1. + float(values[row, col]) / 100.
+        dataset = None
+        task = ClimateAlternativesTask(analysis, 100, [('RCP4.5', '2011-2040')],
+            self.folder / 'cache', self.folder / 'results', lambda *args: None)
+        with patch('urllib.request.urlopen', side_effect=AssertionError('Network forbidden')), \
+             patch('socket.create_connection', side_effect=AssertionError('Network forbidden')):
+            self.assertTrue(task.run(), task.error)
+        self.assertEqual(len(task.records), 1)
+        self.assertNotIn('error', task.records[0], task.records[0])
+        self.assertAlmostEqual(task.records[0]['factor'], expected)
+        self.assertTrue(Path(task.records[0]['path']).is_file())
+
+    def test_offline_catalogue_missing_incomplete_or_corrupt_fails_without_network(self):
+        original_root = cc.BUNDLED_CATALOGUE.parent
+        for defect in ('missing_catalogue', 'incomplete', 'missing_raster', 'corrupt_raster', 'missing_prj'):
+            with self.subTest(defect=defect):
+                root = self.folder / defect
+                shutil.copytree(original_root, root)
+                manifest = root / 'catalogue.json'
+                content = json.loads(manifest.read_text(encoding='utf-8'))
+                first = content['rasters'][0]
+                if defect == 'missing_catalogue':
+                    manifest.unlink()
+                elif defect == 'incomplete':
+                    content['rasters'].pop()
+                    manifest.write_text(json.dumps(content), encoding='utf-8')
+                elif defect == 'missing_raster':
+                    (root / first['path']).unlink()
+                elif defect == 'corrupt_raster':
+                    (root / first['path']).write_bytes(b'Not a CEDEX raster')
+                else:
+                    (root / first['source']['prj_path']).unlink()
+                with patch.object(cc, 'BUNDLED_CATALOGUE', manifest), \
+                     patch('urllib.request.urlopen', side_effect=AssertionError('Network forbidden')):
+                    with self.assertRaisesRegex(ValueError, '(?i)reinstala'):
+                        cc.resolve_sources(None, self.folder / 'cache', 'RCP4.5', '2011-2040', 10)
+
+    def test_manual_official_directory_remains_available_without_the_bundle(self):
+        source = self.raster('asr452020100', [[10., 20.]])
+        with patch.object(cc, 'BUNDLED_CATALOGUE', self.folder / 'absent.json'), \
+             patch('urllib.request.urlopen', side_effect=AssertionError('Network forbidden')):
+            self.assertEqual(cc.resolve_sources(self.folder, None, 'RCP4.5', '2011-2040', 100),
+                             [(str(source.resolve()), 1.)])
+
     def test_interpolation_combines_cells_and_intersects_valid_masks(self):
         source_a = self.raster('ten', [[-20, 10, 30, -9999]])
         source_b = self.raster('hundred', [[20, 30, -9999, 0]])
@@ -110,6 +198,8 @@ class ClimateCedexTests(unittest.TestCase):
         ds = gdal.Open(str(path))
         np.testing.assert_allclose(ds.ReadAsArray(), [[1., 1.2, -9999, -9999]])
         self.assertEqual(ds.GetRasterBand(1).GetUnitType(), '1')
+        with self.assertRaisesRegex(ValueError, 'no contiene valores válidos en esta cuenca'):
+            cc.factor_statistics(self.basin(bounds=(1000, 500, 1500, 1000)), path)
         ds = None
 
     def test_tiny_basin_crop_and_edit_preserve_source(self):

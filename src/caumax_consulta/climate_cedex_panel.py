@@ -185,6 +185,7 @@ class ClimateCedexPanel(QGroupBox):
         layout.addWidget(self.status)
         self.note = QLabel(
             'CEDEX: SQRT-R, tasas medias significativas (α = 0,10). '
+            'Capas oficiales incluidas en HidroCAUMAX; cálculo sin conexión a Internet. '
             'Ccc = 1 + ΔPd/100. Interpolación en ln(T), sin extrapolación; '
             'media ponderada por la intersección exacta de las celdas con la cuenca activa. '
             'La capa conserva la rejilla climática original. Para periodos manuales '
@@ -352,7 +353,7 @@ class ClimateCedexPanel(QGroupBox):
             task.progressChanged.connect(self._progress)
             self.progress.setValue(0)
             self.progress.show()
-            self.status.setText('Descargando las fuentes CEDEX necesarias y calculando las alternativas…')
+            self.status.setText('Calculando las alternativas con las capas CEDEX incluidas…')
             self._controls()
             if QgsApplication.taskManager().addTask(task) == 0:
                 raise RuntimeError('No se pudo iniciar el cálculo Ccc.')

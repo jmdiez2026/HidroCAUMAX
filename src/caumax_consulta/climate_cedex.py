@@ -5,9 +5,8 @@ the active basin's exact polygon and verified rasters may produce a factor.
 The original CEDEX rasters and native CAUMAX calculator are never modified.
 """
 import math
-import os
-import tempfile
-from urllib.request import urlopen
+import hashlib
+import json
 from pathlib import Path
 
 import numpy as np
@@ -96,63 +95,73 @@ def source_pair(mapping, rcp, horizon, period):
     return sources
 
 
-# Exact public links from CEDEX's SQRT-R significant-mean catalogues.
+# Provenance link only: calculations never request the network.
 CATALOGUE = 'https://ceh.cedex.es/web/Imp_CClimatico_Pmax.htm'
-_DOWNLOAD_BASE = 'https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/'
-_DOWNLOAD_FOLDERS = {
-    False: 'SQRT_R/meanrelc_sig010_M4500/',
-    True: 'Capas_enviadas_finales_adicionales_T1000/meanrelc_sig0.10_M4500/',
-}
+BUNDLED_CATALOGUE = Path(__file__).resolve().parent / 'data' / 'climate_cedex' / 'catalogue.json'
 
 
-def _download(url, destination, cancelled):
-    from urllib.parse import urlparse
-    target = Path(destination)
-    handle, staging_name = tempfile.mkstemp(prefix='.cedex-', dir=target.parent)
-    staging = Path(staging_name)
+def _bundled_records():
+    """Require the complete installed catalogue, never a partial online cache."""
     try:
-        with os.fdopen(handle, 'wb') as stream, urlopen(url, timeout=30) as response:
-            final = urlparse(response.geturl())
-            if final.scheme != 'https' or final.hostname != 'ceh.cedex.es':
-                raise ValueError('Descarga redirigida a un origen no autorizado.')
-            total = 0
-            while True:
-                if cancelled():
-                    raise InterruptedError('Descarga CEDEX cancelada.')
-                chunk = response.read(65536)
-                if not chunk:
-                    break
-                total += len(chunk)
-                if total > 32 * 1024 * 1024:
-                    raise ValueError('Descarga CEDEX demasiado grande.')
-                stream.write(chunk)
-        if not total:
-            raise ValueError('El fichero CEDEX está vacío.')
-        os.replace(staging, target)
-    finally:
-        staging.unlink(missing_ok=True)
+        document = json.loads(BUNDLED_CATALOGUE.read_text(encoding='utf-8'))
+        entries = document['rasters']
+        expected = {(s, h, p) for s in SCENARIOS for h in HORIZONS for p in PERIODS}
+        records = {(r['rcp'], r['horizon'], r['period']): r for r in entries}
+        if document['schema_version'] != 1 or len(entries) != 24 or set(records) != expected:
+            raise ValueError('Se requieren las 24 combinaciones CEDEX originales.')
+        return records
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise ValueError('El catálogo CEDEX incorporado falta o está incompleto. '
+                         'Reinstala el paquete completo de HidroCAUMAX; no se descargan capas durante el cálculo.') from error
+
+
+def _verified_file(relative, digest):
+    root = BUNDLED_CATALOGUE.parent.resolve()
+    try:
+        path = (root / relative).resolve()
+        path.relative_to(root)
+        if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+            raise ValueError('Fichero ausente o modificado: ' + str(relative))
+        return path
+    except (OSError, ValueError, TypeError) as error:
+        raise ValueError('La capa CEDEX incorporada falta o está dañada. '
+                         'Reinstala el paquete completo de HidroCAUMAX.') from error
 
 
 def official_raster(folder, rcp, horizon, period, cancelled=lambda: False):
-    stem = cedex_filename(rcp, horizon, period)
-    directory = Path(folder) / ('T1000' if period == 1000 else 'T10-500')
-    directory.mkdir(parents=True, exist_ok=True)
-    asc, prj = directory / (stem + '.asc'), directory / (stem + '.prj')
-    base = _DOWNLOAD_BASE + _DOWNLOAD_FOLDERS[period == 1000]
-    for target, remote in ((asc, stem + '.asc'), (prj, 'aSR' + stem[3:] + '.prj')):
-        if not target.is_file():
-            _download(base + remote, target, cancelled)
-    dataset = gdal.Open(str(asc), gdal.GA_ReadOnly)
+    """Return the verified bundled layer. ``folder`` is retained for API compatibility."""
+    key = raster_key(rcp, horizon, period)
+    if cancelled():
+        raise InterruptedError('Cálculo CEDEX cancelado.')
+    record = _bundled_records()[key]
+    try:
+        path = _verified_file(record['path'], record['sha256'])
+        for kind in ('prj', 'metadata'):
+            _verified_file(record['source'][kind + '_path'], record['source'][kind + '_sha256'])
+        grid = record['grid']
+    except (KeyError, TypeError) as error:
+        raise ValueError('Registro CEDEX incorporado incompleto; reinstala HidroCAUMAX.') from error
+    dataset = gdal.Open(str(path), gdal.GA_ReadOnly)
     try:
         if dataset is None or dataset.RasterCount != 1 or not dataset.GetProjectionRef():
-            raise ValueError('CEDEX no ha proporcionado un ráster monobanda con CRS válido.')
+            raise ValueError('La capa CEDEX incorporada no es monobanda o carece de CRS válido.')
+        reference = osr.SpatialReference()
+        reference.SetFromUserInput(grid['crs'])
+        reference.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
+        band = dataset.GetRasterBand(1)
+        if (not dataset.GetSpatialRef().IsSame(reference)
+                or dataset.RasterXSize != grid['width'] or dataset.RasterYSize != grid['height']
+                or list(dataset.GetGeoTransform()) != grid['geotransform']
+                or band.GetNoDataValue() != grid['nodata']
+                or gdal.GetDataTypeName(band.DataType) != grid['data_type']):
+            raise ValueError('La capa CEDEX incorporada no coincide con su rejilla original.')
     finally:
         dataset = None
-    return str(asc.resolve())
+    return str(path)
 
 
 def resolve_sources(folder, cache, rcp, horizon, period, cancelled=lambda: False):
-    """Use a user-selected original directory or the official public catalogue."""
+    """Use a selected original directory or the complete offline CEDEX catalogue."""
     mapping = discover_rasters(folder) if folder else {}
     if not folder:
         for anchor, _weight in period_anchors(period):
@@ -249,7 +258,11 @@ def factor_statistics(analysis, path, cancelled=lambda: False):
     from .basin_hydrology import basin_raster_mean
     record = basin_raster_mean(analysis, str(path), statistics=True, physical_unit='ratio',
                                cancelled=cancelled)
-    if record.get('status') not in ('ok', 'partial') or record.get('mean_mm') is None:
+    if record.get('mean_mm') is None:
+        detail = '; '.join(record.get('notes', ()))
+        raise ValueError('La capa CEDEX seleccionada no contiene valores válidos en esta cuenca; '
+                         'no se puede obtener Ccc para esta combinación.' + (' ' + detail if detail else ''))
+    if record.get('status') not in ('ok', 'partial'):
         raise ValueError('; '.join(record.get('notes', ())) or 'Sin cobertura CEDEX sobre la cuenca.')
     record = dict(record)
     record['factor'] = float(record['mean_mm'])

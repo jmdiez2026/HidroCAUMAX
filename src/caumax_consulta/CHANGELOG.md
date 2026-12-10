@@ -1,3 +1,10 @@
+# HidroCAUMAX 1.0.101 (10/12/2026)
+
+- Ccc sin conexión: se incorporan las 24 capas oficiales CEDEX SQRT-R de tasas medias significativas (RCP4.5/RCP8.5; 2011-2040/2041-2070/2071-2100; T=10/100/500/1000). La lectura local sustituye la descarga que podía fallar con WinError 10054. Se conservan valores, rejilla, CRS, NoData y fórmulas; las capas y su procedencia se verifican con SHA-256.
+- Análisis Cuenca: texto y borde cian en los accesos del Método racional y la consulta de caudales máximos, con estado deshabilitado diferenciado y sin cambiar D8.
+- Tabla Qp-T integrada: todas las filas visibles sin desplazamiento vertical, incluida MCO y periodos adicionales; Etiqueta debajo y gráfico con la altura anterior de 203 píxeles.
+- El empaquetado exige las 24 capas íntegras para generar ZIP, EXE e índice QGIS coherentes.
+
 # HidroCAUMAX 1.0.100 (10/12/2026)
 
 - Método racional: los elementos de Periodo de retorno y las dos líneas de Resultado quedan alineados a la izquierda de sus recuadros.
