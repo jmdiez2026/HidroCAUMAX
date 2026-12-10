@@ -32,10 +32,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Preparar Qt y PyQGIS
+        timeout-minutes: 6
         run: |
           sudo sed -i -E 's#https?://[^/]+\.archive\.ubuntu\.com/ubuntu/?#https://archive.ubuntu.com/ubuntu/#g' /etc/apt/sources.list.d/ubuntu.sources
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends python3-qgis python3-gdal fonts-dejavu-core xvfb xauth
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update -qq
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends python3-qgis python3-gdal fonts-dejavu-core xvfb xauth
           mkdir -p "$RUNNER_TEMP/xdg-runtime" "$RUNNER_TEMP/caumax-original"
           chmod 700 "$RUNNER_TEMP/xdg-runtime"
           echo "XDG_RUNTIME_DIR=$RUNNER_TEMP/xdg-runtime" >> "$GITHUB_ENV"

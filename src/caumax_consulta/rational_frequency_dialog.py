@@ -46,12 +46,13 @@ class FrequencyPlot(QWidget):
         self.visual_scale = visual_scale
         self.TOP_MARGIN = round(type(self).TOP_MARGIN * visual_scale)
         self.BOTTOM_MARGIN = round(type(self).BOTTOM_MARGIN * visual_scale)
-        font = self.font()
-        if font.pointSizeF() > 0:
-            font.setPointSizeF(font.pointSizeF() * visual_scale)
-        else:
-            font.setPixelSize(max(1, round(font.pixelSize() * visual_scale)))
-        self.setFont(font)
+        if visual_scale != 1.0:
+            font = self.font()
+            if font.pointSizeF() > 0:
+                font.setPointSizeF(font.pointSizeF() * visual_scale)
+            else:
+                font.setPixelSize(max(1, round(font.pixelSize() * visual_scale)))
+            self.setFont(font)
         self.model = model
         self.points = model.points + ((model.ordinary_flood,) if model.ordinary_flood is not None else ())
         self.selected_period = model.accepted_period
