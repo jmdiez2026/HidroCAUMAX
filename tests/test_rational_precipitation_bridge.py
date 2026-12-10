@@ -85,8 +85,8 @@ class RationalPrecipitationBridgeTests(unittest.TestCase):
         label = self.native.labelRainfall
         text = QTextDocument()
         text.setHtml(label.text())
-        self.assertIn('Precipitación (mm) [rásteres CEDEX]', text.toPlainText())
-        annotation = text.find('[rásteres CEDEX]').charFormat()
+        self.assertIn('Precipitación Pd-T (mm) [CEDEX]', text.toPlainText())
+        annotation = text.find('[CEDEX]').charFormat()
         self.assertFalse(annotation.fontItalic())
         self.assertEqual(annotation.foreground().color().name(), '#000000')
         self.assertFalse(label.font().bold())
@@ -282,6 +282,32 @@ class RationalPrecipitationBridgeTests(unittest.TestCase):
         self.native.btnCalculate.click()
         self.assertEqual(len(self.fixture.stages), count)
 
+    def test_ccc_applies_one_factor_to_native_rainfall_and_resets_on_period_change(self):
+        from caumax_consulta.basin_hydrology import basin_fingerprint
+        dialog = self.native
+        dialog.txtClimateChangeCcc = QLineEdit('1,00', dialog)
+        dialog.txtClimateChangeCcc.setReadOnly(True)
+        data = dict(factor=1.2, period=100., rcp='RCP4.5', horizon='2011-2040',
+                    fingerprint=basin_fingerprint(self.detail.analysis),
+                    valid_fraction=1., sources=[str(Path(self.fixture.fixture.temp.name) / 'cedex.asc')],
+                    edited=False)
+        original = dialog.txtRainfall.text()
+        self.bridge._apply_climate_selection(self.binding, self.detail, data)
+        self.fixture.flush(70)
+        self.assertEqual(dialog.txtClimateChangeCcc.text(), '1,20')
+        self.assertEqual(dialog.txtRainfall.text(), original)
+        self.assertAlmostEqual(float(dialog.txtCorrectedRainfall.text()), float(original)*.92*1.2)
+        self.assertEqual(self.fixture.stages, [('flow', '0.70')])
+        self.assertEqual(self.binding.flow_result['climate_change']['factor'], 1.2)
+        self.assertIs(dialog.basinCalc.rain, self.original)
+        with self.assertRaises(ValueError):
+            self.bridge._apply_climate_selection(self.binding, self.detail,
+                dict(data, fingerprint='a'*64))
+        self.change_native_period_quietly('25')
+        self.bridge._sync_climate_context(self.binding)
+        self.assertIsNone(self.binding.climate_adjustment.selection)
+        self.assertEqual(dialog.txtClimateChangeCcc.text(), '1,00')
+
     def test_return_to_original_mean_restores_blue_and_retains_background(self):
         self.values[100], self.source = 105., 'new-source'
         self.update()
@@ -304,6 +330,30 @@ class RationalPrecipitationFrequencyTests(unittest.TestCase):
 
     def tearDown(self):
         self.fixture.tearDown()
+
+    def test_native_formula_uses_ccc_corrected_precipitation_without_mutating_sources(self):
+        from caumax_consulta.rational_climate import RationalClimateAdjustment
+        dialog = self.fixture.owner
+        dialog.txtRainfall = QLineEdit('92.10', dialog)
+        dialog.txtClimateChangeCcc = QLineEdit('1,00', dialog)
+        adjustment = RationalClimateAdjustment(dialog)
+        data = dict(factor=1.2, period=100., rcp='RCP8.5', horizon='2071-2100',
+                    fingerprint='a'*64, valid_fraction=1.,
+                    sources=[str(Path(__file__).resolve().parent / 'official.asc')], edited=False)
+        original = dialog.basinCalc.rain
+        dialog.calculate()
+        baseline = self.fixture.events[-1]['accepted_flow']
+        adjustment.select(data, 'basis', None)
+        adjustment.update_corrected(True)
+        dialog.calculate()
+        result = self.fixture.events[-1]['accepted_flow']
+        intensity, runoff = dialog.factorsFromRainfall(92.1*.92*1.2, 42.15*.70*1.44, 3.28)
+        self.assertAlmostEqual(result, dialog.getFlow(runoff, intensity))
+        self.assertGreater(result, baseline)
+        self.assertIs(dialog.basinCalc.rain, original)
+        adjustment.reset()
+        dialog.calculate()
+        self.assertAlmostEqual(self.fixture.events[-1]['accepted_flow'], baseline)
 
     def test_official_frequency_uses_active_quantiles_after_original_rain_is_restored(self):
         dialog = self.fixture.owner
