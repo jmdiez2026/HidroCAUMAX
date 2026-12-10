@@ -1,0 +1,667 @@
+{
+  "schema_version": 1,
+  "title": "HidroCAUMAX estimated extension of CEDEX official complete means",
+  "rasters": [
+    {
+      "rcp": "RCP4.5",
+      "horizon": "2011-2040",
+      "period": 10,
+      "path": "asr45202010i.tif",
+      "sha256": "5d37550965c4376b5665fb8aa282a6b0771dd55176aeb87a7c992e0655cfb497",
+      "official_sha256": "98fb58ab3940391b5238c8deb59612c2a6c32288842aeb7c2f76d31ecf1b0c3f",
+      "method": "ordinary_kriging",
+      "validation": {
+        "ordinary_kriging": {
+          "rmse_percent": 1.509027117947058,
+          "mae_percent": 1.1426780545983266,
+          "bias_percent": 0.08339375511694384,
+          "validation_cells": 300
+        },
+        "regression_kriging_altitude": {
+          "rmse_percent": 1.5295926266777844,
+          "mae_percent": 1.1521378897123016,
+          "bias_percent": 0.07773535955511,
+          "validation_cells": 300
+        },
+        "validation": "5 spatial block folds, 4x4 climate cells; 60 held-out cells per fold; models refitted per fold"
+      },
+      "model_sd_path": "asr45202010i_model_sd.tif",
+      "model_sd_sha256": "c711aed021c5e1cd5ca0ca1ac4d058dc84bafc945b0e3d866838dff2205e1c8b",
+      "selected_cv_rmse_percent": 1.509027117947058
+    },
+    {
+      "rcp": "RCP4.5",
+      "horizon": "2011-2040",
+      "period": 100,
+      "path": "asr452020100i.tif",
+      "sha256": "1058f3079aa5bf1cd0d52152d27b2c34870f1d8dab53194dabe2eaea387c3e98",
+      "official_sha256": "e0ffb9bab0454b7a63b25f9a7bcf2b4d01f159bb75a9dd665c1d454c0d9f8386",
+      "method": "ordinary_kriging",
+      "validation": {
+        "ordinary_kriging": {
+          "rmse_percent": 1.684982172628674,
+          "mae_percent": 1.2480722994011493,
+          "bias_percent": 0.10052951269892567,
+          "validation_cells": 300
+        },
+        "regression_kriging_altitude": {
+          "rmse_percent": 1.7228097287247004,
+          "mae_percent": 1.2681063860060522,
+          "bias_percent": 0.09440821071673025,
+          "validation_cells": 300
+        },
+        "validation": "5 spatial block folds, 4x4 climate cells; 60 held-out cells per fold; models refitted per fold"
+      },
+      "model_sd_path": "asr452020100i_model_sd.tif",
+      "model_sd_sha256": "0f4d77cd5ea224323a3b6c72b15dc85e014097eedd6fda4757611656befdde14",
+      "selected_cv_rmse_percent": 1.684982172628674
+    },
+    {
+      "rcp": "RCP4.5",
+      "horizon": "2011-2040",
+      "period": 500,
+      "path": "asr452020500i.tif",
+      "sha256": "a65e73bfa35683a16543852c0dc24d714d7f1e4129750e2e79ac03b286d40864",
+      "official_sha256": "4d3e4afa161b322e82bc3d27e4dc947a841f3d77a121c5a4a556bf47fc632c5e",
+      "method": "ordinary_kriging",
+      "validation": {
+        "ordinary_kriging": {
+          "rmse_percent": 1.7883558762359408,
+          "mae_percent": 1.3194783003367259,
+          "bias_percent": 0.10935199547401182,
+          "validation_cells": 300
+        },
+        "regression_kriging_altitude": {
+          "rmse_percent": 1.8350513793938905,
+          "mae_percent": 1.3455490223482365,
+          "bias_percent": 0.10300397921761421,
+          "validation_cells": 300
+        },
+        "validation": "5 spatial block folds, 4x4 climate cells; 60 held-out cells per fold; models refitted per fold"
+      },
+      "model_sd_path": "asr452020500i_model_sd.tif",
+      "model_sd_sha256": "7a6a6bb18832cc038a0113c3d7041bb2f0928a0a235ce703963b8371c5edd9e3",
+      "selected_cv_rmse_percent": 1.7883558762359408
+    },
+    {
+      "rcp": "RCP4.5",
+      "horizon": "2011-2040",
+      "period": 1000,
+      "path": "asr4520201_3i.tif",
+      "sha256": "a6f1ac0af32c6b16a78f8cea42929967208c78776b9d49366ffebd28dd2101e9",
+      "official_sha256": "ed195008c0b03382d2c1da8c7210514b1b06c44cd3beba6b63af2d00ea6b5bdd",
+      "method": "ordinary_kriging",
+      "validation": {
+        "ordinary_kriging": {
+          "rmse_percent": 1.8277590977724765,
+          "mae_percent": 1.3467136008547187,
+          "bias_percent": 0.11259849366236227,
+          "validation_cells": 300
+        },
+        "regression_kriging_altitude": {
+          "rmse_percent": 1.8777093428376175,
+          "mae_percent": 1.3748554231065568,
+          "bias_percent": 0.10616446975342755,
+          "validation_cells": 300
+        },
+        "validation": "5 spatial block folds, 4x4 climate cells; 60 held-out cells per fold; models refitted per fold"
+      },
+      "model_sd_path": "asr4520201_3i_model_sd.tif",
+      "model_sd_sha256": "88bcce529dafae339db27252ac0c9fe4cbd0aed857bbb5bf326a995ea4d4ea4b",
+      "selected_cv_rmse_percent": 1.8277590977724765
+    },
+    {
+      "rcp": "RCP4.5",
+      "horizon": "2041-2070",
+      "period": 10,
+      "path": "asr45205010i.tif",
+      "sha256": "2f2318786ff925b720c40251ef3303319aa56852aa17cc7618afefc866ce0111",
+      "official_sha256": "29a97034561fdf867d57074fc58e2cab27058fbb9fd794c7948573f8d0cc175d",
+      "method": "ordinary_kriging",
+      "validation": {
+        "ordinary_kriging": {
+          "rmse_percent": 1.7022515827044342,
+          "mae_percent": 1.2682662088751477,
+          "bias_percent": 0.04498157655143336,
+          "validation_cells": 300
+        },
+        "regression_kriging_altitude": {
+          "rmse_percent": 1.7147829818916356,
+          "mae_percent": 1.2766343274652734,
+          "bias_percent": 0.04794837078906274,
+          "validation_cells": 300
+        },
+        "validation": "5 spatial block folds, 4x4 climate cells; 60 held-out cells per fold; models refitted per fold"
+      },
+      "model_sd_path": "asr45205010i_model_sd.tif",
+      "model_sd_sha256": "b845a6aa853e532bbd69b93d207cf0cac84cea9349f815ce03ad02b4ae90fd53",
+      "selected_cv_rmse_percent": 1.7022515827044342
+    },
+    {
+      "rcp": "RCP4.5",
+      "horizon": "2041-2070",
+      "period": 100,
+      "path": "asr452050100i.tif",
+      "sha256": "1c542012c78a44daa3f03627a7cc18506ae8aa16fd4f86338d4a561e8164317f",
+      "official_sha256": "642afc518213a20ead675f680a73a758f2ac48cd1c744e13fd116a0d225462a0",
+      "method": "ordinary_kriging",
+      "validation": {
+        "ordinary_kriging": {
+          "rmse_percent": 1.9255713428026835,
+          "mae_percent": 1.397280804494496,
+          "bias_percent": 0.05833578885054983,
+          "validation_cells": 300
+        },
+        "regression_kriging_altitude": {
+          "rmse_percent": 1.931573664350779,
+          "mae_percent": 1.399766670265743,
+          "bias_percent": 0.06308146592697192,
+          "validation_cells": 300
+        },
+        "validation": "5 spatial block folds, 4x4 climate cells; 60 held-out cells per fold; models refitted per fold"
+      },
+      "model_sd_path": "asr452050100i_model_sd.tif",
+      "model_sd_sha256": "d431aa4e11f27efae5bdb333e91f64f42629a5e8cfd6a52589bce03039e3e47d",
+      "selected_cv_rmse_percent": 1.9255713428026835
+    },
+    {
+      "rcp": "RCP4.5",
+      "horizon": "2041-2070",
+      "period": 500,
+      "path": "asr452050500i.tif",
+      "sha256": "af556a2403bc39c8801ebc2a4cf24e4f480185a40eccf916fa28d1ab23133018",
+      "official_sha256": "f055c082ea217d3bdf3c4edef70511e764348faddc9fb09cb16ee8c1581d8e66",
+      "method": "ordinary_kriging",
+      "validation": {
+        "ordinary_kriging": {
+          "rmse_percent": 2.045822817495463,
+          "mae_percent": 1.464031137312917,
+          "bias_percent": 0.06610081591438838,
+          "validation_cells": 300
+        },
+        "regression_kriging_altitude": {
+          "rmse_percent": 2.0502895182864163,
+          "mae_percent": 1.466540363647974,
+          "bias_percent": 0.07138969136608816,
+          "validation_cells": 300
+        },
+        "validation": "5 spatial block folds, 4x4 climate cells; 60 held-out cells per fold; models refitted per fold"
+      },
+      "model_sd_path": "asr452050500i_model_sd.tif",
+      "model_sd_sha256": "db02af0869bd4f557dad30ed19225f5a03f1f30a144e1481a4102c628881fb78",
+      "selected_cv_rmse_percent": 2.045822817495463
+    },
+    {
+      "rcp": "RCP4.5",
+      "horizon": "2041-2070",
+      "period": 1000,
+      "path": "asr4520501_3i.tif",
+      "sha256": "dc153e1f0dbb0b3c77604e8ebaeea0325ac8e1b842aa609ffa0c8e2c6db24537",
+      "official_sha256": "068f469dd750e4f7035a0031c0f2bca27e1a39d820f39d5fdccfc5aeb73c3dc5",
+      "method": "ordinary_kriging",
+      "validation": {
+        "ordinary_kriging": {
+          "rmse_percent": 2.090529389589899,
+          "mae_percent": 1.4888129238377,
+          "bias_percent": 0.06898550766045745,
+          "validation_cells": 300
+        },
+        "regression_kriging_altitude": {
+          "rmse_percent": 2.0947328387281137,
+          "mae_percent": 1.491933148084126,
+          "bias_percent": 0.0745155565441209,
+          "validation_cells": 300
+        },
+        "validation": "5 spatial block folds, 4x4 climate cells; 60 held-out cells per fold; models refitted per fold"
+      },
+      "model_sd_path": "asr4520501_3i_model_sd.tif",
+      "model_sd_sha256": "9eb5ecedc2ff7495f842cbcc6232bd7b1e4312c1acb900cfe3aea423d06a2aec",
+      "selected_cv_rmse_percent": 2.090529389589899
+    },
+    {
+      "rcp": "RCP4.5",
+      "horizon": "2071-2100",
+      "period": 10,
+      "path": "asr45208010i.tif",
+      "sha256": "48aebe918866d640a69255e6778bcee7a4f250988884b11e8df65abdb71d5797",
+      "official_sha256": "8ad7dfc14fd22cb8d5db803c4d42be59b7c6afd7c46f30d98371d6cd12fb9b11",
+      "method": "ordinary_kriging",
+      "validation": {
+        "ordinary_kriging": {
+          "rmse_percent": 1.8151707361977243,
+          "mae_percent": 1.2784542777953618,
+          "bias_percent": -0.012785338510486058,
+          "validation_cells": 300
+        },
+        "regression_kriging_altitude": {
+          "rmse_percent": 1.8375071316995273,
+          "mae_percent": 1.292435785981726,
+          "bias_percent": -0.007454062547660255,
+          "validation_cells": 300
+        },
+        "validation": "5 spatial block folds, 4x4 climate cells; 60 held-out cells per fold; models refitted per fold"
+      },
+      "model_sd_path": "asr45208010i_model_sd.tif",
+      "model_sd_sha256": "2c3257a8799e1fb9e184a1583a8b64a77e787bd47e0fdcfddac1a9a1392eb81e",
+      "selected_cv_rmse_percent": 1.8151707361977243
+    },
+    {
+      "rcp": "RCP4.5",
+      "horizon": "2071-2100",
+      "period": 100,
+      "path": "asr452080100i.tif",
+      "sha256": "6d1bfe9fc081bac5aede6149f78bc585ae682cf4af4cc705369c8b506e45521f",
+      "official_sha256": "0878a13542f1b7219549571e8cc2c143e5510714f5cac282411629ddc51268aa",
+      "method": "ordinary_kriging",
+      "validation": {
+        "ordinary_kriging": {
+          "rmse_percent": 2.0690378374391343,
+          "mae_percent": 1.4263626910266252,
+          "bias_percent": -0.006575644575719994,
+          "validation_cells": 300
+        },
+        "regression_kriging_altitude": {
+          "rmse_percent": 2.090676461727285,
+          "mae_percent": 1.4382256162845928,
+          "bias_percent": 0.0014144722837475144,
+          "validation_cells": 300
+        },
+        "validation": "5 spatial block folds, 4x4 climate cells; 60 held-out cells per fold; models refitted per fold"
+      },
+      "model_sd_path": "asr452080100i_model_sd.tif",
+      "model_sd_sha256": "9738689e9152a163a58288bbe22d681d9b0e62a341a8fb4bc6a4c86d71b7c6ce",
+      "selected_cv_rmse_percent": 2.0690378374391343
+    },
+    {
+      "rcp": "RCP4.5",
+      "horizon": "2071-2100",
+      "period": 500,
+      "path": "asr452080500i.tif",
+      "sha256": "91cfa501cbdc6fda3d282941af165fc97098a8051a18101b3594cc050e3486de",
+      "official_sha256": "e02169a7bf3a52b730f10b8825be43fc1e4fb551a112c03214767a20edfebf68",
+      "method": "ordinary_kriging",
+      "validation": {
+        "ordinary_kriging": {
+          "rmse_percent": 2.206644192367505,
+          "mae_percent": 1.5134906180304053,
+          "bias_percent": -0.0018471042534348688,
+          "validation_cells": 300
+        },
+        "regression_kriging_altitude": {
+          "rmse_percent": 2.2284043763766572,
+          "mae_percent": 1.5248983747108729,
+          "bias_percent": 0.007273454554211287,
+          "validation_cells": 300
+        },
+        "validation": "5 spatial block folds, 4x4 climate cells; 60 held-out cells per fold; models refitted per fold"
+      },
+      "model_sd_path": "asr452080500i_model_sd.tif",
+      "model_sd_sha256": "c3f0e6561094ab3631b6a0defad993981a2960b5dc65173b6cc0a1a1b41188e1",
+      "selected_cv_rmse_percent": 2.206644192367505
+    },
+    {
+      "rcp": "RCP4.5",
+      "horizon": "2071-2100",
+      "period": 1000,
+      "path": "asr4520801_3i.tif",
+      "sha256": "3738fd4f641ca5f0c8f1ffe3938293f6d099a079a24c6481d645dddc3f427d2e",
+      "official_sha256": "b300c27c134e6df0337a17c0d987e480331c875563e031034831a0165ba7af7d",
+      "method": "ordinary_kriging",
+      "validation": {
+        "ordinary_kriging": {
+          "rmse_percent": 2.257915340143976,
+          "mae_percent": 1.5446557242354555,
+          "bias_percent": 0.00010707239833585902,
+          "validation_cells": 300
+        },
+        "regression_kriging_altitude": {
+          "rmse_percent": 2.279798376534942,
+          "mae_percent": 1.5562229261911102,
+          "bias_percent": 0.009612593202852486,
+          "validation_cells": 300
+        },
+        "validation": "5 spatial block folds, 4x4 climate cells; 60 held-out cells per fold; models refitted per fold"
+      },
+      "model_sd_path": "asr4520801_3i_model_sd.tif",
+      "model_sd_sha256": "5d89fefc8713ebf301cdba9a374bd53ced605d6e2fc2e31936f7daa24f0236a2",
+      "selected_cv_rmse_percent": 2.257915340143976
+    },
+    {
+      "rcp": "RCP8.5",
+      "horizon": "2011-2040",
+      "period": 10,
+      "path": "asr85202010i.tif",
+      "sha256": "c04dd6d6a63880011ffa914ff20e1d5f45ee19d463a6e7012987c5f041c09a82",
+      "official_sha256": "c5c33be3dc59d1fd49cb1146947fd85f26d2b77122e3f4161142785752709af4",
+      "method": "ordinary_kriging",
+      "validation": {
+        "ordinary_kriging": {
+          "rmse_percent": 1.4271352496316707,
+          "mae_percent": 1.0886669197957588,
+          "bias_percent": 0.1365653908009753,
+          "validation_cells": 300
+        },
+        "regression_kriging_altitude": {
+          "rmse_percent": 1.4457666630901935,
+          "mae_percent": 1.102048644194728,
+          "bias_percent": 0.13970799560512953,
+          "validation_cells": 300
+        },
+        "validation": "5 spatial block folds, 4x4 climate cells; 60 held-out cells per fold; models refitted per fold"
+      },
+      "model_sd_path": "asr85202010i_model_sd.tif",
+      "model_sd_sha256": "835786df98e1d4e38f903bfba598e6a5dd51bfd35f74f28dfe242eb02c5e4d33",
+      "selected_cv_rmse_percent": 1.4271352496316707
+    },
+    {
+      "rcp": "RCP8.5",
+      "horizon": "2011-2040",
+      "period": 100,
+      "path": "asr852020100i.tif",
+      "sha256": "7c89ca116cd4f8a8392d3c3268d24e1f47791785e4460bab0333b80b1a70a6fe",
+      "official_sha256": "0940b3d31a33350b0f3b73852b2def87f1b197a861fc2dfcfba2ee11874a18ef",
+      "method": "ordinary_kriging",
+      "validation": {
+        "ordinary_kriging": {
+          "rmse_percent": 1.5331815710376322,
+          "mae_percent": 1.163661682444998,
+          "bias_percent": 0.16162831857872248,
+          "validation_cells": 300
+        },
+        "regression_kriging_altitude": {
+          "rmse_percent": 1.5521268134459953,
+          "mae_percent": 1.1794457615027776,
+          "bias_percent": 0.16432133534627424,
+          "validation_cells": 300
+        },
+        "validation": "5 spatial block folds, 4x4 climate cells; 60 held-out cells per fold; models refitted per fold"
+      },
+      "model_sd_path": "asr852020100i_model_sd.tif",
+      "model_sd_sha256": "51c9339a17ae6b396e3dd19efff9175f125e21aec7bf136f3c103fb8347b3004",
+      "selected_cv_rmse_percent": 1.5331815710376322
+    },
+    {
+      "rcp": "RCP8.5",
+      "horizon": "2011-2040",
+      "period": 500,
+      "path": "asr852020500i.tif",
+      "sha256": "996be5e8af28d90ca1f682c81fd6d22546110a11b0fe2b0b6bf0ff57c6079dde",
+      "official_sha256": "fd6ba6083799b0e9a3d7edca51d25247b756658b8c02458f1fc640cf22ad0477",
+      "method": "ordinary_kriging",
+      "validation": {
+        "ordinary_kriging": {
+          "rmse_percent": 1.5965607949014302,
+          "mae_percent": 1.2082677041294552,
+          "bias_percent": 0.1715565012253706,
+          "validation_cells": 300
+        },
+        "regression_kriging_altitude": {
+          "rmse_percent": 1.6171570562251443,
+          "mae_percent": 1.2251440944711354,
+          "bias_percent": 0.1755412749470202,
+          "validation_cells": 300
+        },
+        "validation": "5 spatial block folds, 4x4 climate cells; 60 held-out cells per fold; models refitted per fold"
+      },
+      "model_sd_path": "asr852020500i_model_sd.tif",
+      "model_sd_sha256": "8616acb6b52ed502cfaa501c1f473dd078ec875b8f53e32ac2de10a4cb1e3802",
+      "selected_cv_rmse_percent": 1.5965607949014302
+    },
+    {
+      "rcp": "RCP8.5",
+      "horizon": "2011-2040",
+      "period": 1000,
+      "path": "asr8520201_3i.tif",
+      "sha256": "a90bccbc04da4d83d00addedd26104f39f7b422f8aa5877cb374942b458990f7",
+      "official_sha256": "39f5b4914d2cb51771ce56eb4e031f7ef81bc878f59328963bdf49c4ddfa0992",
+      "method": "ordinary_kriging",
+      "validation": {
+        "ordinary_kriging": {
+          "rmse_percent": 1.6188346544006953,
+          "mae_percent": 1.2243244986370594,
+          "bias_percent": 0.17338645800881325,
+          "validation_cells": 300
+        },
+        "regression_kriging_altitude": {
+          "rmse_percent": 1.6423714595598373,
+          "mae_percent": 1.2429278471652616,
+          "bias_percent": 0.17949083460639148,
+          "validation_cells": 300
+        },
+        "validation": "5 spatial block folds, 4x4 climate cells; 60 held-out cells per fold; models refitted per fold"
+      },
+      "model_sd_path": "asr8520201_3i_model_sd.tif",
+      "model_sd_sha256": "204e2a7d44eaa87fead2771b8020e735142ead022af9f1739a10a44819134ff1",
+      "selected_cv_rmse_percent": 1.6188346544006953
+    },
+    {
+      "rcp": "RCP8.5",
+      "horizon": "2041-2070",
+      "period": 10,
+      "path": "asr85205010i.tif",
+      "sha256": "3797928c4ec13b20a8f8162687f1d0c93fa7ea7fc5bbab41efc8c64620e5d735",
+      "official_sha256": "0f1cf5944ca52427108a2b5345bac3ba9b4dbed13cb6699de19a52f4f7c4a7ab",
+      "method": "ordinary_kriging",
+      "validation": {
+        "ordinary_kriging": {
+          "rmse_percent": 1.7309992642223313,
+          "mae_percent": 1.334608248074901,
+          "bias_percent": -0.05767939087524617,
+          "validation_cells": 300
+        },
+        "regression_kriging_altitude": {
+          "rmse_percent": 1.7587272561413727,
+          "mae_percent": 1.3505758883000911,
+          "bias_percent": -0.05634186126576111,
+          "validation_cells": 300
+        },
+        "validation": "5 spatial block folds, 4x4 climate cells; 60 held-out cells per fold; models refitted per fold"
+      },
+      "model_sd_path": "asr85205010i_model_sd.tif",
+      "model_sd_sha256": "93631b13e67293ae4a2b9400f512c8fe53ef880c3c5de208926f78919ee286d0",
+      "selected_cv_rmse_percent": 1.7309992642223313
+    },
+    {
+      "rcp": "RCP8.5",
+      "horizon": "2041-2070",
+      "period": 100,
+      "path": "asr852050100i.tif",
+      "sha256": "c5bc985252e641e04caa8e084da2d5a05c00e5e9dabf286497abb07b2828f76d",
+      "official_sha256": "429535f2e9b91a9876996c2cd575fcf5ba6238777630414629607f39e4d6b6cd",
+      "method": "ordinary_kriging",
+      "validation": {
+        "ordinary_kriging": {
+          "rmse_percent": 1.9809354360610874,
+          "mae_percent": 1.511007973008556,
+          "bias_percent": -0.052817095589618064,
+          "validation_cells": 300
+        },
+        "regression_kriging_altitude": {
+          "rmse_percent": 2.0213828589103513,
+          "mae_percent": 1.5360056987098425,
+          "bias_percent": -0.04984604305428873,
+          "validation_cells": 300
+        },
+        "validation": "5 spatial block folds, 4x4 climate cells; 60 held-out cells per fold; models refitted per fold"
+      },
+      "model_sd_path": "asr852050100i_model_sd.tif",
+      "model_sd_sha256": "47dd5bd59d3201776bfc9ff6e629d82d7d190028a04a695d8fb270514c8cb641",
+      "selected_cv_rmse_percent": 1.9809354360610874
+    },
+    {
+      "rcp": "RCP8.5",
+      "horizon": "2041-2070",
+      "period": 500,
+      "path": "asr852050500i.tif",
+      "sha256": "05242b9815b78be7ec74863e48a38c4cabb928a1897b7e52a03305045d1da024",
+      "official_sha256": "6b9b8c4e98bab08cc76f8dcdaf2fd0685fae3839b199649e760808f844a2c7b3",
+      "method": "ordinary_kriging",
+      "validation": {
+        "ordinary_kriging": {
+          "rmse_percent": 2.1231321573900384,
+          "mae_percent": 1.6039634104059615,
+          "bias_percent": -0.049245585505556924,
+          "validation_cells": 300
+        },
+        "regression_kriging_altitude": {
+          "rmse_percent": 2.170451288616885,
+          "mae_percent": 1.6348711049359066,
+          "bias_percent": -0.0456536500073975,
+          "validation_cells": 300
+        },
+        "validation": "5 spatial block folds, 4x4 climate cells; 60 held-out cells per fold; models refitted per fold"
+      },
+      "model_sd_path": "asr852050500i_model_sd.tif",
+      "model_sd_sha256": "86834096dc7a2e01204b90c1f8d8bc35c17a76173a6526a13679c2915011aa4b",
+      "selected_cv_rmse_percent": 2.1231321573900384
+    },
+    {
+      "rcp": "RCP8.5",
+      "horizon": "2041-2070",
+      "period": 1000,
+      "path": "asr8520501_3i.tif",
+      "sha256": "55d46fb499a646bff77e416179a78bc7ce0bab831c31441884b5774baf524a64",
+      "official_sha256": "0d82c7d396d0f3663debf351eb60fb59c1cb78a3728f3158f537852f12e640f4",
+      "method": "ordinary_kriging",
+      "validation": {
+        "ordinary_kriging": {
+          "rmse_percent": 2.1768222171458427,
+          "mae_percent": 1.6375929199106936,
+          "bias_percent": -0.04778226189704736,
+          "validation_cells": 300
+        },
+        "regression_kriging_altitude": {
+          "rmse_percent": 2.2267084750757817,
+          "mae_percent": 1.6706148831344922,
+          "bias_percent": -0.043993199359645005,
+          "validation_cells": 300
+        },
+        "validation": "5 spatial block folds, 4x4 climate cells; 60 held-out cells per fold; models refitted per fold"
+      },
+      "model_sd_path": "asr8520501_3i_model_sd.tif",
+      "model_sd_sha256": "b1b7a4ed18a3a9f6b2dd419b19752a7bb5f23e29553b451597c2fa1c02e77341",
+      "selected_cv_rmse_percent": 2.1768222171458427
+    },
+    {
+      "rcp": "RCP8.5",
+      "horizon": "2071-2100",
+      "period": 10,
+      "path": "asr85208010i.tif",
+      "sha256": "0bfda88db28a99c52f0606209b9906371e62a5062174c2e621051355aae5a387",
+      "official_sha256": "5897655d29134689ec3564afeeaa366d12db4d6f9a54886cbcc8545988532534",
+      "method": "ordinary_kriging",
+      "validation": {
+        "ordinary_kriging": {
+          "rmse_percent": 2.340477311393946,
+          "mae_percent": 1.649538338784049,
+          "bias_percent": 0.03692881815709011,
+          "validation_cells": 300
+        },
+        "regression_kriging_altitude": {
+          "rmse_percent": 2.3273943789597946,
+          "mae_percent": 1.6421857426152446,
+          "bias_percent": 0.03604223707186637,
+          "validation_cells": 300
+        },
+        "validation": "5 spatial block folds, 4x4 climate cells; 60 held-out cells per fold; models refitted per fold"
+      },
+      "model_sd_path": "asr85208010i_model_sd.tif",
+      "model_sd_sha256": "5d084f87c658807d5a2f1ba6c4772540f083bbe45fba3f2dfec8d54a741e61ca",
+      "selected_cv_rmse_percent": 2.340477311393946
+    },
+    {
+      "rcp": "RCP8.5",
+      "horizon": "2071-2100",
+      "period": 100,
+      "path": "asr852080100i.tif",
+      "sha256": "39b2bbf68ccaa1225918f8b4a0fb7c38c84ce7c75ebfaa28d1647d64bf7639e3",
+      "official_sha256": "5f457b6b13f1f8a077ca7fa2eb575b307bc0016db1ee70656441afa6771ac2aa",
+      "method": "ordinary_kriging",
+      "validation": {
+        "ordinary_kriging": {
+          "rmse_percent": 2.6657282760105865,
+          "mae_percent": 1.8555033258590417,
+          "bias_percent": 0.0374118933969306,
+          "validation_cells": 300
+        },
+        "regression_kriging_altitude": {
+          "rmse_percent": 2.65234687827498,
+          "mae_percent": 1.8510117597647808,
+          "bias_percent": 0.039805953084570266,
+          "validation_cells": 300
+        },
+        "validation": "5 spatial block folds, 4x4 climate cells; 60 held-out cells per fold; models refitted per fold"
+      },
+      "model_sd_path": "asr852080100i_model_sd.tif",
+      "model_sd_sha256": "03f73929f575a22c7675a5168f7182eda79da1f233c12bb665c72593731fc867",
+      "selected_cv_rmse_percent": 2.6657282760105865
+    },
+    {
+      "rcp": "RCP8.5",
+      "horizon": "2071-2100",
+      "period": 500,
+      "path": "asr852080500i.tif",
+      "sha256": "8fc565687e0ba7f461ee1f5408eb9224899dba95dbe99c992040944ace4590ab",
+      "official_sha256": "9f42895436e28b08a7e0e9a05558794e7df3ea84a554ffbf9acf78a88ea992df",
+      "method": "ordinary_kriging",
+      "validation": {
+        "ordinary_kriging": {
+          "rmse_percent": 2.838203884859275,
+          "mae_percent": 1.9583312541993643,
+          "bias_percent": 0.04025108196737733,
+          "validation_cells": 300
+        },
+        "regression_kriging_altitude": {
+          "rmse_percent": 2.827945284099148,
+          "mae_percent": 1.9561167804931103,
+          "bias_percent": 0.04387625682263291,
+          "validation_cells": 300
+        },
+        "validation": "5 spatial block folds, 4x4 climate cells; 60 held-out cells per fold; models refitted per fold"
+      },
+      "model_sd_path": "asr852080500i_model_sd.tif",
+      "model_sd_sha256": "ce8328517c921fa0b18e151c418384bdb746a931cade6ad8ae0da6db86c869a0",
+      "selected_cv_rmse_percent": 2.838203884859275
+    },
+    {
+      "rcp": "RCP8.5",
+      "horizon": "2071-2100",
+      "period": 1000,
+      "path": "asr8520801_3i.tif",
+      "sha256": "97e1e0d4fc9466ea3371de48c562c3042c7e1d0db9f11479d117124fe2a585ac",
+      "official_sha256": "61f9064e1e94c8f77d8614f84cfaddf2dd6da214a18af76006b8cba9af4bb62d",
+      "method": "ordinary_kriging",
+      "validation": {
+        "ordinary_kriging": {
+          "rmse_percent": 2.902157229949287,
+          "mae_percent": 1.9959726732104097,
+          "bias_percent": 0.041642187622622374,
+          "validation_cells": 300
+        },
+        "regression_kriging_altitude": {
+          "rmse_percent": 2.893450517179708,
+          "mae_percent": 1.9950324985955195,
+          "bias_percent": 0.045660413507502565,
+          "validation_cells": 300
+        },
+        "validation": "5 spatial block folds, 4x4 climate cells; 60 held-out cells per fold; models refitted per fold"
+      },
+      "model_sd_path": "asr8520801_3i_model_sd.tif",
+      "model_sd_sha256": "e47b8250bfd56c8f8cc7cd1c80356004684b2ca837e04438ba241f14f679bbb4",
+      "selected_cv_rmse_percent": 2.902157229949287
+    }
+  ],
+  "mask_path": "coverage_mask.tif",
+  "mask_sha256": "23f6d3431fc974518fa48fd2b2e1b2ae2423451f495fa512d5c3ad32b2dc5f24",
+  "official_cells": 3653,
+  "estimated_cells": 383,
+  "max_support_distance_km": 34.56353726196472,
+  "neighbors": 32,
+  "domain": "Every valid CAUMAX DEM/direction cell plus one climate-cell boundary margin; Spain peninsular",
+  "native_valid_cells": 2043541,
+  "native_cells_without_rate": 0,
+  "dem_sha256": "0b2a7d3deda6da22725e2f97a0d3fa577c417ecb9d8492982b9403b67ca73b72",
+  "directions_sha256": "019bc04903f59d0ba200757f39a03a66625551ef5c5fd6f90bc741dd59604e7f",
+  "altitude": "Mean CAUMAX 500m elevation per original CEDEX cell; no elevation imputation; ordinary kriging where absent",
+  "covariance": "Exponential, nonnegative fitted nugget; local ordinary residual kriging, constrained local value range"
+}

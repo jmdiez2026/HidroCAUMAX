@@ -304,11 +304,25 @@ def complete_factor_statistics(analysis, path, significant_sources, *, period, r
 
 def coverage_notice(record):
     """Visible provenance for official values outside the significance mask."""
-    if not record or record.get('data_basis') != 'official_mean_complete':
+    if not record or record.get('data_basis') not in ('official_mean_complete', 'official_mean_spatial_extension'):
         return ''
     fraction = float(record.get('non_significant_fraction', 0.))
-    if fraction <= 1e-8:
-        return ''
-    area = f'{100 * fraction:.2f}'.replace('.', ',')
-    return (f'{area} % de la cuenca usa tasas medias oficiales no significativas (α=0,10). '
-            'Huecos cubiertos con datos CEDEX, sin interpolación espacial.')
+    estimated = float(record.get('estimated_fraction', 0.))
+    messages = []
+    if fraction > 1e-8:
+        area = f'{100 * fraction:.2f}'.replace('.', ',')
+        messages.append(f'{area} % de la cuenca usa tasas medias oficiales no significativas (α=0,10).')
+    if estimated > 1e-8:
+        area = f'{100 * estimated:.2f}'.replace('.', ',')
+        method = 'kriging espacial'
+        if 'regression_kriging_altitude' in record.get('spatial_methods', ()):
+            method += ' con altitud donde mejora la validación'
+        error = f"{record['spatial_cv_rmse_percent']:.2f}".replace('.', ',')
+        distance = f"{record['spatial_max_distance_km']:.1f}".replace('.', ',')
+        messages.append(f'{area} % de la cuenca usa estimaciones por {method}, no datos oficiales CEDEX. '
+                        f'RMSE de validación espacial: {error} puntos porcentuales de tasa de precipitación. '
+                        f'Distancia máxima de apoyo del conjunto ampliado: {distance} km. '
+                        'La validación no garantiza el error local ni el del caudal calculado.')
+    elif messages:
+        messages.append('Huecos cubiertos con datos CEDEX, sin interpolación espacial.')
+    return ' '.join(messages)

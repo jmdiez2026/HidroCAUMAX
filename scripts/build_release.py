@@ -115,6 +115,36 @@ def validate_climate_catalogue(source: Path, files: dict[str, Path]) -> None:
     """Never distribute the offline Ccc module without all verified sources."""
     for complete in (False, True):
         _validate_climate_catalogue(source, files, complete)
+    if PLUGIN_ID + '/climate_coverage.py' in files:
+        _validate_climate_extension(source, files)
+
+
+def _validate_climate_extension(source: Path, files: dict[str, Path]) -> None:
+    folder = source / 'data/climate_cedex/completed'
+    try:
+        document = json.loads((folder / 'catalogue.json').read_text(encoding='utf-8'))
+        originals = json.loads((folder.parent / 'all_mean/catalogue.json').read_text(encoding='utf-8'))
+        expected = {(r['rcp'], r['horizon'], r['period']): r for r in originals['rasters']}
+        found = set()
+        required = [(document['mask_path'], document['mask_sha256'])]
+        for r in document['rasters']:
+            key = (r['rcp'], r['horizon'], r['period'])
+            if (key in found or key not in expected or r['official_sha256'] != expected[key]['sha256']
+                    or r['method'] not in ('ordinary_kriging', 'regression_kriging_altitude')):
+                raise ValueError('Invalid climate extension provenance.')
+            found.add(key)
+            required.extend([(r['path'], r['sha256']), (r['model_sd_path'], r['model_sd_sha256'])])
+        if found != set(expected) or document['schema_version'] != 1 or document['native_cells_without_rate'] != 0:
+            raise ValueError('Incomplete climate extension.')
+        for relative, digest in required:
+            if PurePosixPath(relative).name != relative:
+                raise ValueError('Invalid climate extension path.')
+            path = folder / relative
+            name = PLUGIN_ID + '/' + path.relative_to(source).as_posix()
+            if name not in files or files[name] != path or sha256(path) != digest:
+                raise ValueError('Missing or changed climate extension: ' + relative)
+    except (OSError, KeyError, TypeError, ValueError) as error:
+        raise ValueError('The offline climate extension or its provenance is invalid.') from error
 
 
 def _validate_climate_catalogue(source: Path, files: dict[str, Path], complete: bool) -> None:

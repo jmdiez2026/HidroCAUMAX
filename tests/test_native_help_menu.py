@@ -131,9 +131,14 @@ class NativeHelpMenuTests(unittest.TestCase):
         self.addCleanup(QgsApplication.setWindowIcon, QgsApplication.windowIcon())
         self.plugin.unload()
         self.plugin = None
-        official = image(QIcon(QgsApplication.appIconPath()))
-        self.assertFalse(official.isNull())
         with TemporaryDirectory() as folder:
+            qgis_logo = Path(folder) / 'qgis-reference.png'
+            self.assertTrue(swatch('#589632').save(str(qgis_logo)))
+            icon_path = patch.object(QgsApplication, 'appIconPath', return_value=str(qgis_logo))
+            icon_path.start()
+            self.addCleanup(icon_path.stop)
+            official = image(QIcon(QgsApplication.appIconPath()))
+            self.assertFalse(official.isNull())
             caumax_module = Path(folder) / '__init__.py'
             logo = caumax_module.parent / 'resources' / 'cedex_icon.png'
             logo.parent.mkdir()

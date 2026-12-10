@@ -334,10 +334,12 @@ class CropEditDialogTests(unittest.TestCase):
                 self.assertTrue(check.isEnabled())
                 if kind == 'po':
                     self.assertIs(check.parentWidget(), self.widget.po_export_button.parentWidget())
-                    self.assertLess(self.widget.po_export_button.geometry().right(), check.x())
+                    layout = check.parentWidget().layout()
+                    self.assertLess(layout.indexOf(self.widget.po_export_button), layout.indexOf(check))
                 else:
                     self.assertIs(check.parentWidget(), self.widget.pd_edit_button.parentWidget())
-                    self.assertLess(check.geometry().right(), self.widget.pd_edit_button.x())
+                    layout = check.parentWidget().layout()
+                    self.assertLess(layout.indexOf(check), layout.indexOf(self.widget.pd_edit_button))
                 initial = layer.renderer().block(1, layer.extent(), values.shape[1], values.shape[0])
                 self.assertEqual(QColor.fromRgba(initial.color(row, col)).alpha(), 0)
                 check.click()

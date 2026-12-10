@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - fix/climate-layout-1.0.103
       - revision/v1.0.33-completa-20261128
       - revision/v1.0.35-completa-20261129
       - revision/v1.0.36-instalacion-po-botones-20261129

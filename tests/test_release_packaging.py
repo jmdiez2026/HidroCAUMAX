@@ -210,7 +210,7 @@ class ReleasePackagingTests(unittest.TestCase):
         records = document['rasters']
         result = self.build()
         self.assertEqual(len([name for name in result['source_files']
-                              if name.startswith('caumax_consulta/data/climate_cedex/') and name.endswith('.tif')]), 48)
+                              if name.startswith('caumax_consulta/data/climate_cedex/') and name.endswith('.tif')]), 97)
         catalogue.write_text(json.dumps(dict(document, rasters=records[:-1])), encoding='utf-8')
         with self.assertRaisesRegex(ValueError, 'all 24 combinations'):
             self.build()
@@ -221,6 +221,25 @@ class ReleasePackagingTests(unittest.TestCase):
             self.build()
         target.unlink()
         with self.assertRaisesRegex(ValueError, 'raster is missing or changed'):
+            self.build()
+
+    def test_operational_climate_extension_requires_mask_uncertainty_and_official_provenance(self):
+        (self.source / 'climate_cedex.py').write_text('# Offline climate\n', encoding='utf-8')
+        (self.source / 'climate_coverage.py').write_text('# Offline extension\n', encoding='utf-8')
+        folder = self.source / 'data/climate_cedex'
+        shutil.copytree(ROOT / 'src/caumax_consulta/data/climate_cedex', folder)
+        manifest = folder / 'completed/catalogue.json'
+        document = json.loads(manifest.read_text('utf-8'))
+        self.build()
+        target = folder / 'completed' / document['rasters'][0]['model_sd_path']
+        original = target.read_bytes()
+        target.write_bytes(b'changed uncertainty')
+        with self.assertRaisesRegex(ValueError, 'extension or its provenance is invalid'):
+            self.build()
+        target.write_bytes(original)
+        document['rasters'][0]['official_sha256'] = '0' * 64
+        manifest.write_text(json.dumps(document), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'extension or its provenance is invalid'):
             self.build()
 
     def setUp(self):

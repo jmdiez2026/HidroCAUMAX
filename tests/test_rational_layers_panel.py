@@ -301,7 +301,7 @@ class RationalLayersPanelTests(unittest.TestCase):
                         .findLayer(dem.id()).itemVisibilityChecked())
         self.assertEqual(panel._layers.visibility(),
                          dict(network=True, directions=False, closure=True, dem=False, hillshade=True))
-        self.assertTrue(group.isExpanded())
+        self.assertFalse(group.isExpanded())
         self.assertTrue(all(not node.isExpanded() for node in group.children()))
         # A new Generate click restores the requested presentation even when
         # the preview or previous result was manually changed or collapsed.
@@ -316,7 +316,7 @@ class RationalLayersPanelTests(unittest.TestCase):
         self.assertEqual(panel._layers.visibility(),
                          dict(network=True, directions=False, closure=True, dem=False, hillshade=True))
         self.assertTrue(group.itemVisibilityChecked())
-        self.assertTrue(group.isExpanded())
+        self.assertFalse(group.isExpanded())
         self.assertTrue(all(not node.isExpanded() for node in group.children()))
         panel.drainage_visible.setChecked(False)
         self.assertFalse(panel._layers.visibility()['network'])

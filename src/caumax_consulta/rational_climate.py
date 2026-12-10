@@ -50,15 +50,17 @@ def validate_climate_selection(record):
                 valid_fraction=fraction, sources=list(sources),
                 edited=record.get('edited', False))
     if 'data_basis' in record:
-        if record['data_basis'] != 'official_mean_complete':
+        spatial = record['data_basis'] == 'official_mean_spatial_extension'
+        if record['data_basis'] not in ('official_mean_complete', 'official_mean_spatial_extension'):
             raise ValueError('Procedencia climática no reconocida.')
         try:
             portions = [record[k] for k in ('significant_fraction', 'non_significant_fraction')]
             if any(isinstance(v, bool) for v in portions):
                 raise ValueError('Cobertura booleana.')
             significant, extra = map(float, portions)
-            if (not all(math.isfinite(v) and 0 <= v <= 1 for v in (significant, extra))
-                    or not math.isclose(significant + extra, fraction, rel_tol=0, abs_tol=1e-8)):
+            estimated = float(record['estimated_fraction']) if spatial else 0.
+            if (not all(math.isfinite(v) and 0 <= v <= 1 for v in (significant, extra, estimated))
+                    or not math.isclose(significant + extra + estimated, fraction, rel_tol=0, abs_tol=1e-8)):
                 raise ValueError('Coberturas incoherentes.')
             references = record['significant_sources']
             if (not isinstance(references, (list, tuple)) or len(references) != len(anchors)
@@ -69,6 +71,27 @@ def validate_climate_selection(record):
             raise ValueError('La cobertura climática completa no contiene una procedencia válida.') from error
         result.update(data_basis=record['data_basis'], significant_fraction=significant,
                       non_significant_fraction=extra, significant_sources=list(references))
+        if spatial:
+            try:
+                official = float(record['official_fraction'])
+                methods = record['spatial_methods']
+                rmse, distance = (float(record[k]) for k in ('spatial_cv_rmse_percent', 'spatial_max_distance_km'))
+                sources_official = record['official_sources']
+                if (isinstance(record['estimated_fraction'], bool) or isinstance(record['official_fraction'], bool)
+                        or not math.isfinite(official) or not 0 <= official <= 1
+                        or not math.isclose(official, significant + extra, rel_tol=0, abs_tol=1e-8)
+                        or not isinstance(methods, (list, tuple)) or not methods
+                        or any(m not in ('ordinary_kriging', 'regression_kriging_altitude') for m in methods)
+                        or not all(math.isfinite(v) and v >= 0 for v in (rmse, distance))
+                        or not isinstance(sources_official, (list, tuple)) or len(sources_official) != len(anchors)
+                        or any(not isinstance(s, str) or not s or len(s)>4096 or '\x00' in s
+                               or not (Path(s).is_absolute() or PureWindowsPath(s).is_absolute()) for s in sources_official)):
+                    raise ValueError('Estimación incoherente.')
+            except (KeyError, TypeError, ValueError, OverflowError) as error:
+                raise ValueError('La estimación espacial no contiene una procedencia válida.') from error
+            result.update(official_fraction=official, estimated_fraction=estimated,
+                          official_sources=list(sources_official), spatial_methods=list(methods),
+                          spatial_cv_rmse_percent=rmse, spatial_max_distance_km=distance)
     return result
 
 

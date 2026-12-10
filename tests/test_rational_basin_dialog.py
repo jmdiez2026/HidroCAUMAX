@@ -914,7 +914,7 @@ class RationalBasinDialogTests(unittest.TestCase):
                 self.assertTrue(dialog.rect().contains(footer_group.geometry()))
                 self.assertLess(dialog.body_scroll.geometry().bottom(), footer_group.y())
                 footer_layout = footer_group.layout()
-                footer_widgets = (*footer[:3], dialog.close_button.parentWidget())
+                footer_widgets = (dialog.project_save_row, *footer[1:3], dialog.close_button.parentWidget())
                 footer_positions = [
                     footer_layout.getItemPosition(footer_layout.indexOf(control))[:2]
                     for control in footer_widgets
@@ -944,11 +944,13 @@ class RationalBasinDialogTests(unittest.TestCase):
         dialog = self.dialog
         dialog.show()
         self.fixture.app.processEvents()
-        controls = dialog.save_project_button.parentWidget().layout()
-        self.assertEqual(dialog.save_project_button.text(), 'Guardar Aplicación')
+        controls = dialog._analysis_report_group.layout()
+        self.assertEqual(dialog.save_project_button.text(), 'Guardar APLICACIÓN')
         self.assertEqual(dialog.open_project_button.text(), 'Abrir Aplicación')
         self.assertEqual(dialog.report_button.text(), 'Informe (PDF)')
-        self.assertIs(controls.itemAt(0).widget(), dialog.save_project_button)
+        self.assertIs(controls.itemAt(0).widget(), dialog.project_save_row)
+        self.assertIs(dialog.project_save_row.layout().itemAt(0).widget(), dialog.project_management_label)
+        self.assertIs(dialog.project_save_row.layout().itemAt(1).widget(), dialog.save_project_button)
         self.assertIs(controls.itemAt(1).widget(), dialog.open_project_button)
         self.assertIs(controls.itemAt(2).widget(), dialog.report_button)
         closing_group = controls.itemAt(controls.count() - 1).widget()

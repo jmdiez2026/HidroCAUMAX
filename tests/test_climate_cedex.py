@@ -362,7 +362,8 @@ class ClimateCedexTests(unittest.TestCase):
         task = ClimateAlternativesTask(analysis, 100, panel._alternatives(),
             self.folder / 'cache', self.folder / 'results', panel._calculated)
         panel._task = task
-        with patch('caumax_consulta.climate_cedex_panel.resolve_complete_sources', return_value=[(str(source), 1.)]), \
+        with patch('caumax_consulta.climate_cedex_panel.resolve_operational_sources', return_value=([(str(source), 1.)], dict(spatial_methods=['ordinary_kriging'], spatial_cv_rmse_percent=2., spatial_max_distance_km=35.))), \
+             patch('caumax_consulta.climate_cedex_panel.resolve_complete_sources', return_value=[(str(source), 1.)]), \
              patch('caumax_consulta.climate_cedex_panel.resolve_sources',
                    return_value=[(str(source), 1.)]):
             self.assertTrue(task.run(), task.error)
@@ -460,6 +461,7 @@ class ClimateCedexTests(unittest.TestCase):
         with patch.object(QgsApplication, 'taskManager', return_value=manager), \
              patch('caumax_consulta.climate_cedex_panel.results_directory', return_value=self.folder), \
              patch('caumax_consulta.climate_cedex_panel.resolve_sources', return_value=[(str(source), 1.)]), \
+             patch('caumax_consulta.climate_cedex_panel.resolve_operational_sources', return_value=([(str(source), 1.)], dict(spatial_methods=['ordinary_kriging'], spatial_cv_rmse_percent=2., spatial_max_distance_km=35.))), \
              patch('caumax_consulta.climate_cedex_panel.resolve_complete_sources', return_value=[(str(source), 1.)]):
             panel = ClimateCedexPanel(owner, owner)
             self.addCleanup(panel.dispose)
@@ -523,7 +525,8 @@ class ClimateCedexTests(unittest.TestCase):
         task = ClimateAlternativesTask(analysis, 100, panel._alternatives(),
             self.folder / 'cache', self.folder / 'results', panel._calculated)
         panel._task = task
-        with patch('caumax_consulta.climate_cedex_panel.resolve_complete_sources', return_value=[(str(source), 1.)]), \
+        with patch('caumax_consulta.climate_cedex_panel.resolve_operational_sources', return_value=([(str(source), 1.)], dict(spatial_methods=['ordinary_kriging'], spatial_cv_rmse_percent=2., spatial_max_distance_km=35.))), \
+             patch('caumax_consulta.climate_cedex_panel.resolve_complete_sources', return_value=[(str(source), 1.)]), \
              patch('caumax_consulta.climate_cedex_panel.resolve_sources',
                    return_value=[(str(source), 1.)]):
             self.assertTrue(task.run(), task.error)

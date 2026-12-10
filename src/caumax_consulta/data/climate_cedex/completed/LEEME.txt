@@ -1,0 +1,18 @@
+RÁSTERES OPERATIVOS HIDROCAUMAX — EXTENSIÓN DE TASAS CEDEX SQRT-R
+
+Ámbito: España peninsular y todas las cuencas admitidas por CAUMAX. No se afirma cobertura de todo Portugal.
+Son tasas porcentuales de cambio de precipitación, no tasas de cambio directo del caudal.
+RCP4.5 y RCP8.5; horizontes 2011–2040, 2041–2070 y 2071–2100; T=10/100/500/1000 años.
+
+Datos: todas las celdas medias originales CEDEX se mantienen exactamente; solamente se estiman celdas sin dato. No se transforma una tasa no significativa en significativa.
+Método: kriging ordinario local con 32 vecinos, variograma exponencial ajustado y predicción limitada al intervalo de valores de los vecinos. Se comparó con regresión por altitud media del MDT nativo; no mejoró la validación y no se incorporó al modelo final.
+Validación: cinco particiones de bloques espaciales de 4×4 celdas, 60 celdas reservadas por partición; ajuste repetido excluyendo la partición. RMSE 1,51–2,90 puntos porcentuales. Esta validación interior no demuestra el mismo error en los bordes extrapolados ni en caudales.
+Se conservan 3.653 celdas climáticas originales y se añaden 383. La mayor distancia al dato oficial más próximo es 34,6 km. La rejilla no se refina artificialmente: 0,125 grados.
+Comprobación de cobertura: 0 celdas sin tasa sobre 2.043.541 celdas válidas de MDT/dirección CAUMAX, para las 24 capas. Las 29.119 celdas nativas que antes carecían de tasa equivalen al 1,42 % del ámbito verificado.
+
+Archivos: los 24 asr*.tif sin sufijo model_sd son tasas en %. coverage_mask.tif: 1=dato oficial; 2=estimación; -9999=fuera del ámbito. *_model_sd.tif: desviación estándar condicional del modelo, en puntos porcentuales; solo en celdas estimadas, sin garantía de intervalo de confianza. catalogue.json conserva hashes, validación por capa y hashes del terreno/drenaje usados.
+
+Ccc = 1 + tasa/100. El plugin calcula la media ponderada por intersección exacta con la cuenca, mantiene la interpolación en ln(T), avisa de la fracción estimada y aplica el Método Racional existente. No se asume que el caudal cambie en el mismo porcentaje.
+La extensión se produce fuera de línea y se distribuye precalculada. Reproducir: python scripts/prepare_climate_coverage.py --dem <mdt.tif> --directions <dir.tif>.
+Fuente oficial: https://ceh.cedex.es/web/Imp_CClimatico_Pmax.htm
+Descripción oficial: https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/Descripcion_de_las_capas_de_resultados.pdf

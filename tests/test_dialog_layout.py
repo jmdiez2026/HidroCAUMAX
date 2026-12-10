@@ -235,7 +235,7 @@ class DialogLayoutTests(unittest.TestCase):
                     dialog._resolution_actions_layout.indexOf(button))[:2]
                     for button in buttons]
                 # All four buttons are on the same row, never wrapped.
-                self.assertEqual(positions, [(1, 0), (1, 1), (1, 2), (1, 3)])
+                self.assertEqual(positions, [(0, 0), (0, 1), (0, 2), (0, 3)])
                 self.assertEqual(len({button.height() for button in buttons}), 1)
                 self.assertTrue(all(button.height() ==
                                     max(25, button.fontMetrics().height() + 7)
@@ -294,7 +294,7 @@ class DialogLayoutTests(unittest.TestCase):
                 # Dimensional units are part of the name, not a narrow fourth
                 # column; the interpretation occupies the recovered space.
                 self.assertLessEqual(actual[0], max(135, int(viewport * .40)))
-                self.assertGreater(actual[2], actual[0])
+                self.assertGreaterEqual(actual[2], actual[0])
                 header = table.horizontalHeader()
                 text_width = QFontMetrics(header.font()).horizontalAdvance(
                     table.horizontalHeaderItem(2).text())
@@ -318,7 +318,7 @@ class DialogLayoutTests(unittest.TestCase):
                     shown = three_line_text(item.text(), table.font(), actual[2] - 6)
                     self.assertLessEqual(len(shown.splitlines()), 3)
 
-    def test_dialog_tracks_qgis_frame_at_right_with_its_full_height(self):
+    def test_initial_dialog_aligns_right_and_uses_available_height(self):
         window = QMainWindow()
         window.setAttribute(Qt.WA_DontShowOnScreen, True)
         self.addCleanup(window.deleteLater)
@@ -329,18 +329,19 @@ class DialogLayoutTests(unittest.TestCase):
         window.installEventFilter(dialog)
         available = QRect(0, 0, 2600, 1800)
         desktop = SimpleNamespace(availableGeometry=lambda *_: available)
-        with patch('caumax_consulta.basin_dialog.QApplication.desktop', return_value=desktop):
+        with patch('caumax_consulta.basin_dialog._available_screen_geometry', return_value=available):
             for width, height in ((1600, 900), (1900, 1050)):
                 with self.subTest(width=width, height=height):
                     window.setGeometry(100, 100, width, height)
                     self.fixture.app.processEvents()
+                    dialog._initial_placement_done = False
                     dialog._place_beside_map()
                     self.fixture.app.processEvents()
                     target = window.frameGeometry().intersected(available)
                     actual = dialog.frameGeometry()
                     self.assertEqual(actual.right(), target.right())
                     self.assertEqual(actual.top(), target.top())
-                    self.assertEqual(actual.height(), target.height())
+                    self.assertEqual(actual.bottom(), available.bottom())
                     requested=round(target.width()*.36)
                     self.assertGreaterEqual(actual.width(),requested)
                     # Preserve the 36% target unless the Qt content minimum

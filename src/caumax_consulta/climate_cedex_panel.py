@@ -1,6 +1,8 @@
 """One climate comparison section, linked only to the active rational basin."""
 from pathlib import Path
 from uuid import uuid4
+import json
+from osgeo import gdal
 
 from qgis.PyQt.QtCore import QEvent, Qt, QTimer
 from qgis.PyQt.QtGui import QColor, QPainter
@@ -14,6 +16,7 @@ from qgis.core import QgsApplication, QgsCoordinateReferenceSystem, QgsProject, 
 from .basin_hydrology import basin_fingerprint
 from .climate_cedex import SCENARIOS, HORIZONS, period_anchors, resolve_sources, factor_raster, factor_statistics
 from .climate_cedex import resolve_complete_sources, complete_factor_statistics, coverage_notice
+from .climate_coverage import BASIS, resolve_operational_sources, operational_factor_statistics
 from .climate_cedex_style import DEFAULT_RAMP, RAMPS, apply_ccc_style
 from .po_clip import (PoClipTask, BUFFER_BAND_PROPERTY, discard_crop_output,
                       export_clipped_raster, publish_clipped_raster, set_buffer_visible)
@@ -56,7 +59,8 @@ def _number(value, digits=2):
 
 
 def _layer_name(record, clipped=False):
-    return (f"HidroCAUMAX · Ccc CEDEX · {record['rcp']} · {record['horizon']} · "
+    origin = 'CEDEX + estimación' if record.get('estimated_fraction', 0.) > 1e-8 else 'CEDEX'
+    return (f"HidroCAUMAX · Ccc {origin} · {record['rcp']} · {record['horizon']} · "
             f"T={record['period']:g}" + (' · Recorte cuenca' if clipped else '')
             + (' · Editado' if clipped and record.get('edited') else ''))
 
@@ -84,13 +88,21 @@ class ClimateAlternativesTask(QgsTask):
                 try:
                     significant_sources = resolve_sources(None, self.cache, rcp, horizon, self.period,
                                                           cancelled=self.isCanceled)
-                    sources = resolve_complete_sources(rcp, horizon, self.period, cancelled=self.isCanceled)
+                    official_sources = resolve_complete_sources(rcp, horizon, self.period, cancelled=self.isCanceled)
+                    sources, provenance = resolve_operational_sources(rcp, horizon, self.period, cancelled=self.isCanceled)
                     factor_raster(sources, path, period=self.period, rcp=rcp, horizon=horizon,
-                                  cancelled=self.isCanceled, data_basis='official_mean_complete')
+                                  cancelled=self.isCanceled, data_basis=BASIS)
                     self.generated.append(path)
-                    record.update(complete_factor_statistics(self.analysis, path, significant_sources,
+                    record.update(operational_factor_statistics(self.analysis, path, significant_sources, official_sources, provenance,
                         period=self.period, rcp=rcp, horizon=horizon, cancelled=self.isCanceled))
                     record.update(path=str(path), sources=[source for source, _ in sources])
+                    dataset = gdal.Open(str(path), gdal.GA_Update)
+                    dataset.SetMetadataItem('HIDROCAUMAX_CCC_COVERAGE', json.dumps({
+                        key: record[key] for key in ('significant_fraction', 'non_significant_fraction',
+                        'estimated_fraction', 'official_fraction', 'spatial_methods',
+                        'spatial_cv_rmse_percent', 'spatial_max_distance_km')}, ensure_ascii=False))
+                    dataset.SetMetadataItem('HIDROCAUMAX_CCC_NOTICE', coverage_notice(record))
+                    dataset = None
                 except InterruptedError:
                     return False
                 except Exception as error:
@@ -454,7 +466,7 @@ class ClimateCedexPanel(QGroupBox):
         notice_record = record or self._read_selection()
         notice = coverage_notice(notice_record)
         if not notice_record and any(coverage_notice(r) for r in self._records):
-            notice = 'Las alternativas incluyen tasas medias oficiales no significativas. Selecciona una fila para ver su superficie.'
+            notice = 'Las alternativas incluyen tasas no significativas o estimaciones espaciales. Selecciona una fila para ver su procedencia y superficie.'
         self.coverage.setText(notice)
         self.coverage.setVisible(bool(notice))
         self.apply.setEnabled(calculation_ready and self._apply_handler is not None and record is not None

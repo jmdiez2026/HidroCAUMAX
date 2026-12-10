@@ -156,6 +156,7 @@ class NativeQueryCleanupTests(unittest.TestCase):
 
     def test_rational_d8_action_reflows_in_the_analysis_header(self):
         launch = Mock()
+        self.helper.iface.mainWindow = lambda: self.native
         query = replace(self.helper.query, source_kind='rational')
         with patch.object(BasinDialog, '_start'), patch.object(BasinDialog, '_setup_resolutions'):
             dialog = BasinDialog(query, self.helper.iface, self.native, rational_d8_handler=launch)
