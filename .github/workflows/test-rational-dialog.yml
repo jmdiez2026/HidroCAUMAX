@@ -25,14 +25,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
-      QT_QPA_PLATFORM: offscreen
+      QT_QPA_PLATFORM: xcb
     steps:
       - uses: actions/checkout@v4
       - name: Preparar Qt y PyQGIS
         run: |
           sudo sed -i -E 's#https?://[^/]+\.archive\.ubuntu\.com/ubuntu/?#https://archive.ubuntu.com/ubuntu/#g' /etc/apt/sources.list.d/ubuntu.sources
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends python3-qgis python3-gdal fonts-dejavu-core
+          sudo apt-get install -y --no-install-recommends python3-qgis python3-gdal fonts-dejavu-core xvfb xauth
           mkdir -p "$RUNNER_TEMP/xdg-runtime" "$RUNNER_TEMP/caumax-original"
           chmod 700 "$RUNNER_TEMP/xdg-runtime"
           echo "XDG_RUNTIME_DIR=$RUNNER_TEMP/xdg-runtime" >> "$GITHUB_ENV"
@@ -40,7 +40,7 @@ jobs:
       - name: Comprobar controles, señales y restauración
         run: |
           /usr/bin/python3 -m compileall -q src/caumax_consulta tests
-          /usr/bin/python3 -m unittest -v test_rational_original_layout test_rational_dialog_sections test_native_dialog_resize test_dialog_edge_resize test_rational_layers_bridge test_rational_export test_native_decimal test_rational_value_styles test_rational_precipitation_link
+          xvfb-run -a /usr/bin/python3 -m unittest -v test_rational_original_layout test_rational_dialog_sections test_native_dialog_resize test_dialog_edge_resize test_rational_layers_bridge test_rational_export test_native_decimal test_rational_value_styles test_rational_precipitation_link
       - name: Descargar formulario CAUMAX de referencia fija
         run: |
           curl -fsSL --retry 2 --max-time 45 https://raw.githubusercontent.com/samuelsl27/Caumax_v30_QGIS_4/5d8e5ddd92e552d5fba627fda0836ef0255e0be7/desarrollo/caumax/rationalmethoddialog.ui -o "$RUNNER_TEMP/caumax-original/rationalmethoddialog.ui"
@@ -48,12 +48,12 @@ jobs:
       - name: Comprobar el formulario original sin sustituir sus controles
         env:
           HIDROCAUMAX_CAUMAX_SOURCE: ${{ runner.temp }}/caumax-original
-        run: /usr/bin/python3 -m unittest -v test_rational_original_layout
+        run: xvfb-run -a /usr/bin/python3 -m unittest -v test_rational_original_layout
       - name: Capturar la disposición nativa Qt
         env:
           HIDROCAUMAX_CAUMAX_SOURCE: ${{ runner.temp }}/caumax-original
         run: |
-          /usr/bin/python3 - <<'PY'
+          xvfb-run -a /usr/bin/python3 - <<'PY'
           import base64
           from pathlib import Path
           from types import SimpleNamespace
