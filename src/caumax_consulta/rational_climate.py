@@ -18,8 +18,13 @@ def validate_climate_selection(record):
     names = ('factor', 'period', 'rcp', 'horizon', 'fingerprint', 'valid_fraction', 'sources')
     if not all(name in record for name in names):
         raise ValueError('La alternativa Ccc no contiene sus datos de procedencia.')
-    factor, period, fraction = (float(record[name]) for name in
-                                ('factor', 'period', 'valid_fraction'))
+    try:
+        if any(isinstance(record[name], bool) for name in ('factor', 'period', 'valid_fraction')):
+            raise ValueError('Valores booleanos no válidos.')
+        factor, period, fraction = (float(record[name]) for name in
+                                    ('factor', 'period', 'valid_fraction'))
+    except (TypeError, ValueError, OverflowError) as error:
+        raise ValueError('El coeficiente Ccc, T o su cobertura no son números válidos.') from error
     if (not math.isfinite(factor) or factor <= 0 or not math.isfinite(fraction)
             or not 0 < fraction <= 1):
         raise ValueError('El coeficiente Ccc o su cobertura no son válidos.')
