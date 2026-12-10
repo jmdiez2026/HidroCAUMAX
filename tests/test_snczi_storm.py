@@ -57,7 +57,8 @@ class SNCZIStormTests(unittest.TestCase):
     def test_real_dialog_uses_active_A_Tc_L_K_and_Pd_without_native_rational_fields(self):
         result = self.widget.result
         self.assertIsNotNone(result, self.widget.status_label.text())
-        self.assertEqual(self.dialog.analysis_tabs.count(), 6)
+        self.assertEqual(self.dialog.analysis_tabs.count(), 7)
+        self.assertEqual(self.dialog.analysis_tabs.tabText(6), 'Aguacero Escorrentía')
         self.assertEqual(self.dialog.analysis_tabs.tabText(5), 'Aguacero Bloques')
         self.assertEqual(result.inputs.area_km2, self.dialog.analysis.values['area_km2'])
         self.assertEqual(result.inputs.concentration_time_h, self.dialog.analysis.values['tc_h'])

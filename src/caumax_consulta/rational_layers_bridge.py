@@ -945,6 +945,12 @@ class RationalLayersBridge(QObject):
                 elif name == 'txtIntensityFactor':
                     self._connect(binding, signal,
                                   lambda *unused: self._torrentiality_factor_edited(binding))
+        # P0' is a derived native output. Observe it without invalidating
+        # or scheduling the authoritative rational calculation a second time.
+        corrected_p0_signal = getattr(getattr(dialog, 'txtCorrectedP0', None), 'textChanged', None)
+        if corrected_p0_signal is not None:
+            self._connect(binding, corrected_p0_signal,
+                          lambda *unused: self._queue_linked_storm_inputs(binding))
         for name, signal_name in (('comboReturnPeriod', 'currentTextChanged'), ('chkOrdinaryMaxFlood', 'toggled')):
             signal = getattr(getattr(dialog, name, None), signal_name, None)
             if signal is not None:
@@ -1670,7 +1676,7 @@ class RationalLayersBridge(QObject):
                 setter = getattr(display, 'set_rational_storm_inputs', None)
                 if not callable(setter):
                     return
-                from .rational_storm_inputs import read_native_storm_inputs
+                from .rational_storm_inputs import read_native_storm_inputs, read_native_corrected_p0
 
                 message = ''
                 if (getattr(display, '_resolution_pending', False)
@@ -1688,6 +1694,13 @@ class RationalLayersBridge(QObject):
                 elif not binding.basin_ready or not self._basin_input_matches(binding, display):
                     message = 'Completa las variables intermedias del Método Racional para esta cuenca.'
                 setter(read_native_storm_inputs(binding.dialog), message=message)
+                runoff_setter = getattr(display, 'set_rational_runoff_threshold', None)
+                if callable(runoff_setter):
+                    threshold_message = message
+                    if not threshold_message and binding.recalculation_timer.isActive():
+                        threshold_message = "Esperando a que CAUMAX actualice P0′ corregido."
+                    runoff_setter(None if threshold_message else read_native_corrected_p0(binding.dialog),
+                                  message=threshold_message)
             finally:
                 # _basin_input_matches calls _sync_basin. Keep the guard until
                 # publication finishes so it cannot enqueue itself forever.

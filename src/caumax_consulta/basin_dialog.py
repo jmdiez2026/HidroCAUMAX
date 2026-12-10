@@ -337,7 +337,8 @@ class BasinDialog(QDialog):
         discharge_tab = ('Caudales Máximos (Qp-T)' if self._responsive_rational else
                          'Caudales Máximos (Qci-n)')
         analysis_titles = [discharge_tab, 'Lluvias Máximas (Pd-T)', 'Morfometría',
-                           'Umbral Escorrentía (Po)', 'Agroclimático', 'Aguacero Bloques']
+                           '(Umbral Esc. Po)', 'Agroclimático', 'Aguacero Bloques',
+                           'Aguacero Escorrentía']
         for title in analysis_titles:
             page = QWidget(self.analysis_tabs)
             page_layout = QVBoxLayout(page)
@@ -522,7 +523,7 @@ class BasinDialog(QDialog):
         self._storm_inputs = None
         self._storm_input_message = ''
         self._storm_native_bound = False
-        from .rational_storm_inputs import saved_native_storm_inputs
+        from .rational_storm_inputs import saved_native_storm_inputs, saved_native_corrected_p0
         from .storm_blocks_widget import StormBlocksWidget
         from .storm_blocks_export import StormBlocksExportController
 
@@ -533,6 +534,14 @@ class BasinDialog(QDialog):
         self.storm_blocks_widget.set_inputs(self._storm_inputs)
         self.storm_blocks_widget.changed.connect(self._storm_controls_changed)
         self._storm_export_controller = StormBlocksExportController(self.storm_blocks_widget, parent=self)
+        from .storm_runoff_widget import StormRunoffWidget
+        self._runoff_native_bound = False
+        self._runoff_native_p0 = saved_native_corrected_p0(query) if self._responsive_rational else None
+        self._runoff_threshold_message = ''
+        self.storm_runoff_widget = StormRunoffWidget(self._responsive_rational, body)
+        self.storm_blocks_widget.result_changed.connect(self._refresh_storm_runoff)
+        self.storm_runoff_widget.correction_changed.connect(self._storm_controls_changed)
+        self._refresh_storm_runoff()
         if not self._responsive_rational:
             from .snczi_storm_controller import SNCZIStormController
             self._snczi_storm_controller = SNCZIStormController(self, self._set_snczi_storm_inputs)
@@ -549,10 +558,13 @@ class BasinDialog(QDialog):
         if self.storm_blocks_widget is not None:
             self._analysis_sections += (self.storm_blocks_widget,)
             self._analysis_sections_by_tab[5] = (self.storm_blocks_widget,)
+        self._analysis_sections += (self.storm_runoff_widget,)
+        self._analysis_sections_by_tab[6] = (self.storm_runoff_widget,)
         layout.addWidget(self.basin_hydrology_widget)
         layout.addWidget(climate)
         if self.storm_blocks_widget is not None:
             layout.addWidget(self.storm_blocks_widget)
+        layout.addWidget(self.storm_runoff_widget)
         self.progress = QProgressBar(self)
         self.progress.setRange(0, 0)
         self.progress.setTextVisible(False)
@@ -958,6 +970,8 @@ class BasinDialog(QDialog):
         self.terrain_raster_panel.set_interpretation_active(index == 2)
         if index == 4:
             self._agroclimate_controller.enter()
+        elif index == 6:
+            self._refresh_storm_runoff()
         page_layout.activate()
         self.body_scroll.widget().layout().activate()
         self._row_timer.start(0)
@@ -990,11 +1004,60 @@ class BasinDialog(QDialog):
         controller = getattr(self, '_snczi_storm_controller', None)
         if controller is not None:
             controller.refresh()
+        self._refresh_storm_runoff()
+
+    def set_rational_runoff_threshold(self, value, message=''):
+        """Use only the corrected P0' of the linked native calculation."""
+        if self._disposed or not self._responsive_rational:
+            return
+        self._runoff_native_bound = True
+        self._runoff_native_p0 = value if not message else None
+        self._runoff_threshold_message = str(message)
+        self._refresh_storm_runoff()
+
+    def _refresh_storm_runoff(self, *_):
+        widget = getattr(self, 'storm_runoff_widget', None)
+        if self._disposed or widget is None:
+            return
+        storm = self.storm_blocks_widget.result
+        if self._responsive_rational:
+            widget.set_rational(storm, self._runoff_native_p0,
+                                self._runoff_threshold_message)
+            return
+        # SNCZI does not have a native rational P0' field. Require an explicit
+        # total correction for this basin/T instead of silently assuming beta=1.
+        analysis = self.analysis
+        period = (self._storm_inputs or {}).get('return_period')
+        if (analysis is None or self._delineation_cleared or self._task is not None
+                or not self._surface_valid or self._surface_pending or self._resolution_pending
+                or not isinstance(period, (int, float)) or isinstance(period, bool)
+                or not math.isfinite(period) or period <= 1):
+            widget.set_snczi(None, None, None, None,
+                'Esperando los datos de la cuenca SNCZI y su período de retorno.')
+            return
+        from .basin_hydrology import basin_fingerprint
+        fingerprint = basin_fingerprint(analysis)
+        basis = (fingerprint, float(period))
+        state = self.basin_hydrology_widget.snapshot() or {}
+        record = state.get('p0_result') if state.get('basin_fingerprint') == fingerprint else None
+        controller = self._basin_hydrology_controller
+        hydrology_pending = (controller is not None and controller.busy
+                             and getattr(getattr(controller, '_task', None), 'kind', None) != 'rainfall')
+        editing = any(getattr(self, name, None) is not None for name in
+                      ('_po_clip_task', '_clip_edit_task', '_clip_editor'))
+        if hydrology_pending or editing:
+            record = None
+        record = record or {}
+        message = 'Esperando el P0 medio actualizado.' if hydrology_pending or editing else ''
+        widget.set_snczi(storm, record.get('mean_mm'), record.get('valid_fraction'), basis, message)
 
     def _block_storm_inputs(self, message='Esperando a que termine la actualización de la cuenca activa.'):
         if getattr(self, 'storm_blocks_widget', None) is None:
             return
         self._storm_input_message = message
+        if getattr(self, '_runoff_native_bound', False):
+            self._runoff_native_p0 = None
+            self._runoff_threshold_message = message
         self.storm_blocks_widget.set_inputs(self._storm_inputs, message=self._storm_input_message)
 
     def _storm_controls_changed(self):
@@ -4238,6 +4301,11 @@ class BasinDialog(QDialog):
             state['storm_blocks'] = dict(version=1,
                 controls=self.storm_blocks_widget.snapshot(),
                 inputs=None if self._storm_input_message else deepcopy(self._storm_inputs))
+        runoff_correction = self.storm_runoff_widget.correction_snapshot()
+        if runoff_correction is not None:
+            from .basin_hydrology import basin_fingerprint
+            if runoff_correction['fingerprint'] == basin_fingerprint(self.analysis):
+                state['storm_runoff'] = runoff_correction
         clips = self._snapshot_hydrology_clips()
         if clips is not None:
             state['hydrology_clips'] = clips
@@ -4825,6 +4893,10 @@ class BasinDialog(QDialog):
         self._torrentiality_controller.restore(state.get('torrentiality'))
         self._erosivity_controller.restore(state.get('erosivity'))
         storm = state.get('storm_blocks')
+        if self._responsive_rational and not self._runoff_native_bound:
+            from .rational_storm_inputs import saved_native_corrected_p0
+            self._runoff_native_p0 = saved_native_corrected_p0(self.query)
+            self._runoff_threshold_message = ''
         if self.storm_blocks_widget is not None and storm is not None:
             self.storm_blocks_widget.restore(storm['controls'])
             # A cached MDT's saved inputs cannot replace fields currently
@@ -4862,6 +4934,9 @@ class BasinDialog(QDialog):
                 and float(state['degree']) != self.smoothing_degree.value()):
             self._queue_smoothing()
         self._refresh_snczi_storm_inputs()
+        if not self._responsive_rational:
+            self.storm_runoff_widget.restore_correction(state.get('storm_runoff'))
+            self._refresh_storm_runoff()
 
     def _export_consultation_layers(self):
         """Export the current closure and basin without prompting for two paths.

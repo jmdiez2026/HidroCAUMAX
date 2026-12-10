@@ -25,6 +25,20 @@ def inputs(**changes):
 
 
 class StormNativeSourceTests(unittest.TestCase):
+    def test_corrected_p0_reads_only_native_corrected_output(self):
+        from caumax_consulta.rational_storm_inputs import read_native_corrected_p0, saved_native_corrected_p0
+        from types import SimpleNamespace
+        native = SimpleNamespace(txtP0=SimpleNamespace(text=lambda: '12'),
+                                 txtCorrectedP0=SimpleNamespace(text=lambda: '18,125'))
+        self.assertEqual(read_native_corrected_p0(native), 18.125)
+        native.txtCorrectedP0.text = lambda: ''
+        self.assertIsNone(read_native_corrected_p0(native))
+        query = SimpleNamespace(period=100., rational_context={'flow_result': {
+            'period': 100., 'inputs': {'txtCorrectedP0': 18.125, 'txtP0': 12.}}})
+        self.assertEqual(saved_native_corrected_p0(query), 18.125)
+        query.period = 25.
+        self.assertIsNone(saved_native_corrected_p0(query))
+
     def test_reads_actual_precipitation_not_corrected_rain_or_original_raster_mean(self):
         def field(text):
             return SimpleNamespace(text=lambda: text)

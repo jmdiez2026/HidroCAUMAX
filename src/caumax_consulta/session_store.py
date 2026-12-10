@@ -52,7 +52,7 @@ _STATE_OPTIONAL = {'geometry_wkb', 'stats', 'map_png', 'map_caption', 'map_exten
                    'base_geometry_wkb', 'cell_grid_visible', 'base_drainage_state',
                    'chart_snapshots', 'course_flow_profile', 'contour_transparency', 'pd_clip_period',
                    'hypsometric_selected_index', 'hypsometric_opacity', 'hydrology_clips',
-                   'hydrology_clip_styles', 'torrentiality', 'erosivity', 'storm_blocks'}
+                   'hydrology_clip_styles', 'torrentiality', 'erosivity', 'storm_blocks', 'storm_runoff'}
 # Both clip kinds share these stable serialized IDs. Loading a consultation
 # does not need to import the raster renderer or construct a palette.
 _CLIP_PALETTE_KEYS = frozenset({
@@ -1757,6 +1757,9 @@ def _decode_single(document):
     if 'storm_blocks' in state:
         from .storm_blocks_state import normalise_storm_state
         state['storm_blocks'] = normalise_storm_state(state['storm_blocks'])
+    if 'storm_runoff' in state:
+        from .storm_runoff import normalise_snczi_correction
+        state['storm_runoff'] = normalise_snczi_correction(state['storm_runoff'])
     if 'hydrology_clips' in state:
         state['hydrology_clips'] = _hydrology_clips(
             state['hydrology_clips'], analysis, state.get('basin_hydrology'))

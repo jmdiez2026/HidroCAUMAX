@@ -179,12 +179,12 @@ class BasinAnalysisTabTests(unittest.TestCase):
                             dialog.course_terrain_widget, discharge, dialog.basin_hydrology_widget)
                 climate = dialog._agroclimate_controller.widget
                 sections += (climate,)
-                sections += (dialog.storm_blocks_widget,)
+                sections += (dialog.storm_blocks_widget, dialog.storm_runoff_widget)
                 sections += (dialog.progress,)
 
                 self.assertIsInstance(tabs, QTabWidget)
                 self.assertIsInstance(scroll, QScrollArea)
-                count = 6
+                count = 7
                 self.assertEqual(tabs.count(), count)
                 self.assertEqual(tabs.tabText(tabs.currentIndex()),
                                  'Caudales Máximos (Qci-n)' if snczi else 'Caudales Máximos (Qp-T)')
@@ -194,8 +194,8 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 else:
                     self.assertEqual(dialog.windowTitle(), 'HidroCAUMAX · IC-5.2-Análisis Cuenca')
                 labels = ['Caudales Máximos (Qci-n)' if snczi else 'Caudales Máximos (Qp-T)',
-                          'Lluvias Máximas (Pd-T)', 'Morfometría', 'Umbral Escorrentía (Po)', 'Agroclimático']
-                labels.append('Aguacero Bloques')
+                          'Lluvias Máximas (Pd-T)', 'Morfometría', '(Umbral Esc. Po)', 'Agroclimático']
+                labels.extend(('Aguacero Bloques', 'Aguacero Escorrentía'))
                 self.assertEqual([tabs.tabText(i) for i in range(count)], labels)
                 pages = tuple(tabs.widget(i) for i in range(count))
                 self.assertLess(dialog.layout().indexOf(dialog.analysis_header_scroll), dialog.layout().indexOf(tabs))
@@ -248,7 +248,7 @@ class BasinAnalysisTabTests(unittest.TestCase):
                         elif index == 4:
                             self.assertEqual(visible_sections, (climate,))
                             self.assertEqual(climate.table.rowCount(), 17)
-                        else:
+                        elif index == 5:
                             self.assertEqual(visible_sections, (dialog.storm_blocks_widget,))
                             if snczi:
                                 # A concurrently open rational calculation must
@@ -261,6 +261,8 @@ class BasinAnalysisTabTests(unittest.TestCase):
                                     return_period=100.))
                                 self.assertEqual(dialog.storm_blocks_widget.inputs, own_inputs)
                                 self.assertIs(dialog.storm_blocks_widget.result, own_result)
+                        else:
+                            self.assertEqual(visible_sections, (dialog.storm_runoff_widget,))
                         for other in (page for page in pages if page is not pages[index]):
                             self.assertFalse(other.isAncestorOf(scroll))
                         self.assertIs(dialog.body_scroll, scroll)

@@ -51,3 +51,21 @@ def saved_native_storm_inputs(query):
     values = {key: _number(fields.get(name)) for key, name in NATIVE_STORM_FIELDS.items()}
     values['return_period'] = _number(getattr(query, 'period', None))
     return values
+
+
+def read_native_corrected_p0(dialog):
+    """The actual corrected native threshold, not the raw spatial P0."""
+    field = getattr(dialog, 'txtCorrectedP0', None)
+    value = _number(field.text()) if field is not None else None
+    return value if value is not None and value >= 0 else None
+
+
+def saved_native_corrected_p0(query):
+    """Only restore the actual corrected field of a saved accepted result."""
+    context = getattr(query, 'rational_context', None) or {}
+    result = context.get('flow_result') or {}
+    fields = result.get('inputs') or {}
+    if result.get('period') != getattr(query, 'period', None):
+        return None
+    value = _number(fields.get('txtCorrectedP0')) if isinstance(fields, dict) else None
+    return value if value is not None and value >= 0 else None
