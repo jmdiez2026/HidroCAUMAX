@@ -386,6 +386,13 @@ class ClimateCedexTests(unittest.TestCase):
             self.assertEqual(panel.table.horizontalScrollBar().maximum(), 0)
             self.assertFalse(hasattr(panel, 'calculate'))
             self.assertFalse(hasattr(panel, 'cancel'))
+            requested_height = panel.apply.height()
+            font.setPointSizeF(8.)
+            owner.setFont(font)  # Font change when QGIS fits the rainfall tab.
+            owner.show()
+            QTest.qWait(50)
+            self.assertEqual(panel.apply.minimumHeight(), requested_height)
+            self.assertEqual(panel.apply.maximumHeight(), requested_height)
             self.assertEqual(panel.table.item(0, 0).textAlignment(), int(Qt.AlignCenter))
             self.assertEqual(panel.table.item(0, 2).textAlignment(), int(Qt.AlignCenter))
             for box in panel.scenarios.values():

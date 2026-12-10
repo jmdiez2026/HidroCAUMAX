@@ -2,7 +2,7 @@
 from pathlib import Path
 from uuid import uuid4
 
-from qgis.PyQt.QtCore import Qt, QTimer
+from qgis.PyQt.QtCore import QEvent, Qt, QTimer
 from qgis.PyQt.QtWidgets import (
     QAbstractItemView, QCheckBox, QDialog, QFileDialog, QGridLayout, QGroupBox,
     QHeaderView, QHBoxLayout, QInputDialog, QLabel, QMessageBox, QPushButton,
@@ -101,6 +101,7 @@ class ClimateCedexPanel(QGroupBox):
         self._ramp = DEFAULT_RAMP
         self._token = uuid4().hex
         self._request_key = None
+        self._button_heights = {}
         self._auto_timer = QTimer(self)
         self._auto_timer.setSingleShot(True)
         self._auto_timer.setInterval(250)
@@ -222,10 +223,32 @@ class ClimateCedexPanel(QGroupBox):
         for button in (self.apply, self.reset, self.clip, self.export, self.ramp, self.edit):
             button.ensurePolished()
             height = max(button.fontMetrics().height() + 6, round(button.sizeHint().height() * .8))
-            button.setStyleSheet('QPushButton { padding: 0px 6px; min-height: 0px; }')
+            button.setStyleSheet('QPushButton { padding: 0px 6px; '
+                                f'min-height: {height - 2}px; max-height: {height - 2}px; }}')
             button.setFixedHeight(height)
             button.setFixedWidth(button.fontMetrics().horizontalAdvance(button.text()) + 16)
+            self._button_heights[button] = height
         self._fit_table()
+
+    def _fit_compact_sizes(self):
+        if self._disposed:
+            return
+        # QGIS changes the inherited font when fitting the rainfall tab.
+        # Qt stylesheet polish can then reset a button's explicit minimum.
+        for button, height in self._button_heights.items():
+            button.setFixedHeight(max(height, button.fontMetrics().height() + 6))
+            button.setFixedWidth(button.fontMetrics().horizontalAdvance(button.text()) + 16)
+        self._fit_table()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if (event.type() in (QEvent.FontChange, QEvent.StyleChange)
+                and getattr(self, '_button_heights', None)):
+            QTimer.singleShot(0, self._fit_compact_sizes)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        QTimer.singleShot(0, self._fit_compact_sizes)
 
     def _fit_table(self):
         height = max(18, self.table.fontMetrics().height() + 4)
