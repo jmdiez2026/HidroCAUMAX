@@ -130,7 +130,7 @@ class RationalEffectiveInputsTests(unittest.TestCase):
                 widget = getattr(self.native, name)
                 widget.ensurePolished()
                 self.assertEqual(widget.font().bold(), name in bold_values, name)
-            self.assertIn('(-valor medio-)', self.native.label_20.text())
+            self.assertIn('por Región (βm)', self.native.label_20.text())
             self.assertIn('(Kt)', self.native.label_17.text())
             color = self.native.txtP0Corrector.palette().color(QPalette.Text)
             self.assertLess(color.red(), color.blue())
