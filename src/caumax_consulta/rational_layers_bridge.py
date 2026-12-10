@@ -15,7 +15,7 @@ from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QObject, QTimer, Qt
 from qgis.PyQt.QtGui import QIcon, QPixmap
 from qgis.PyQt.QtWidgets import (
-    QApplication, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QMessageBox,
+    QApplication, QBoxLayout, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QMessageBox,
     QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
 )
 from qgis.core import (QgsCoordinateReferenceSystem, QgsCoordinateTransform,
@@ -819,16 +819,16 @@ class RationalLayersBridge(QObject):
                            'border-radius: 3px; background-color: #F2F9FD; }')
         # Single compact GEA band, independent of bridge loading order.
         rows = QHBoxLayout(frame)
-        rows.setContentsMargins(5, 1, 5, 1)
-        rows.setSpacing(3)
+        rows.setContentsMargins(3, 1, 3, 1)
+        rows.setSpacing(2)
         save_row = QHBoxLayout()
         save_row.setObjectName(SAVE_ACTION_ROW_NAME)
         save_row.setContentsMargins(0, 0, 0, 0)
-        save_row.setSpacing(3)
+        save_row.setSpacing(2)
         action_row = QHBoxLayout()
         action_row.setObjectName('HidroCAUMAXPrimaryActions')
         action_row.setContentsMargins(0, 0, 0, 0)
-        action_row.setSpacing(3)
+        action_row.setSpacing(2)
         closure_button = QPushButton('Guardar Cierre', frame)
         closure_button.setObjectName(SAVE_CLOSURE_NAME)
         closure_button.setStyleSheet(ACTION_BUTTON_STYLE)
@@ -873,6 +873,14 @@ class RationalLayersBridge(QObject):
         rows.addLayout(save_row, 0)
         rows.addStretch(1)
         rows.addLayout(action_row, 0)
+        # Preparar las dos filas compactas ANTES de incorporar el marco al
+        # diálogo. De lo contrario Qt amplía la ventana para todos los botones
+        # en horizontal y anula el ancho inicial reducido.
+        required = (sum(rows.itemAt(index).sizeHint().width()
+                        for index in (0, 1, 3)) + 3 * rows.spacing() + 16)
+        if dialog.width() < required:
+            rows.setDirection(QBoxLayout.TopToBottom)
+            rows.setStretch(2, 0)
         layout.addWidget(frame)
         error = QLabel(container)
         error.setTextFormat(Qt.PlainText)
@@ -962,6 +970,17 @@ class RationalLayersBridge(QObject):
         # A foreign or historical standalone export controller stays untouched.
         if button is not None and button.property(EXPORT_OWNER_PROPERTY):
             _place_export_button(binding.dialog, button)
+        buttons = [binding.closure_button, binding.d8_button, binding.basin_button]
+        frame = binding.dialog.findChild(QFrame, ACTION_FRAME_NAME)
+        if (button is not None and frame is not None
+                and frame.isAncestorOf(button)):
+            buttons.append(button)
+        # Cada botón debe compartir la altura de referencia incrementada.
+        if all(isinstance(item, QPushButton) for item in buttons):
+            common = max(item.minimumHeight() for item in buttons)
+            for item in buttons:
+                if item.minimumHeight() != common or item.maximumHeight() != common:
+                    item.setFixedHeight(common)
 
     def _save_closure(self, binding):
         if not self._running or self._bindings.get(id(binding.dialog)) is not binding:

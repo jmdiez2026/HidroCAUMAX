@@ -1,4 +1,4 @@
-"""The rational form keeps native rows while its four corners can resize it."""
+"""The rational form keeps native values while all eight drag zones resize it."""
 import os
 from pathlib import Path
 import unittest
@@ -93,7 +93,15 @@ class RationalOriginalLayoutTests(unittest.TestCase):
         expected = dict(self.original_positions)
         grid, (row, column, rows, _columns) = expected['labelRainfall']
         expected['labelRainfall'] = (grid, (row, column, rows, 2))
-        self.assertEqual(positions(self.dialog), expected)
+        for name, old_position in expected.items():
+            if name not in ('chkOrdinaryMaxFlood', 'btnGetPoint'):
+                self.assertEqual(positions(self.dialog)[name], old_position)
+        for name in ('chkOrdinaryMaxFlood', 'btnGetPoint'):
+            actual = positions(self.dialog)[name]
+            if self.dialog.width() < 560:
+                self.assertEqual(actual[1][:2], (1, 0))
+            else:
+                self.assertEqual(actual, self.original_positions[name])
         actual_root = [self.dialog.layout().itemAt(index).widget()
                        or self.dialog.layout().itemAt(index).layout()
                        for index in range(self.dialog.layout().count())]
@@ -105,13 +113,17 @@ class RationalOriginalLayoutTests(unittest.TestCase):
         self.assertEqual(expected['btnRecommendedValues'][1][0], expected['txtP0Corrector'][1][0])
         self.assertEqual(expected['txtRainfall'][1][1], 2)
         self.assertEqual(len(self.dialog.findChildren(QScrollArea)), 1)
-        self.assertEqual(self.dialog.size(), self.original_size)
-        self.assertFalse(scroll.verticalScrollBar().isVisible())
+        self.assertLess(self.dialog.width(), self.original_size.width())
+        self.assertLessEqual(self.dialog.height(), self.original_size.height())
         self.assertIsNone(getattr(self.dialog, '_hidrocaumax_rational_layout', None))
-        self.assertEqual(set(self.controller.edges.handles),
-                         {'TopLeft', 'TopRight', 'BottomLeft', 'BottomRight'})
+        self.assertEqual(set(self.controller.edges.handles), {
+            'Left', 'Right', 'Top', 'Bottom',
+            'TopLeft', 'TopRight', 'BottomLeft', 'BottomRight',
+        })
+        self.assertEqual(self.dialog.groupBox_2.title(),
+                         'Periodo de retorno (entre 2 y 500; desplegable o manual)')
 
-    def test_four_corners_resize_without_reflow_or_later_fit_resetting_user_size(self):
+    def test_four_edges_and_corners_resize_without_losing_native_controls(self):
         self.prepare()
         dialog = self.dialog
         size = dialog.size()
@@ -120,8 +132,11 @@ class RationalOriginalLayoutTests(unittest.TestCase):
         self.assertFalse(dialog.isSizeGripEnabled())
         self.controller.edges._start_system_resize = Mock(return_value=False)
         fixed_rows = positions(dialog)
-        for name, delta in (('TopLeft', QPoint(-40, -35)), ('TopRight', QPoint(40, -35)),
-                            ('BottomLeft', QPoint(-40, 35)), ('BottomRight', QPoint(40, 35))):
+        for name, delta in (
+                ('Left', QPoint(-40, 0)), ('Right', QPoint(40, 0)),
+                ('Top', QPoint(0, -35)), ('Bottom', QPoint(0, 35)),
+                ('TopLeft', QPoint(-40, -35)), ('TopRight', QPoint(40, -35)),
+                ('BottomLeft', QPoint(-40, 35)), ('BottomRight', QPoint(40, 35))):
             dialog.resize(size)
             self.flush()
             before = dialog.geometry()
@@ -136,14 +151,19 @@ class RationalOriginalLayoutTests(unittest.TestCase):
                                     button, buttons, Qt.NoModifier)
                 self.app.sendEvent(handle, event)
                 self.flush()
-            self.assertEqual(dialog.size(), size + QSize(40, 35))
-            opposite = ('bottomRight' if name == 'TopLeft' else
-                        'bottomLeft' if name == 'TopRight' else
-                        'topRight' if name == 'BottomLeft' else 'topLeft')
-            self.assertEqual(getattr(dialog.geometry(), opposite)(), getattr(before, opposite)())
+            expected_size = size + QSize(abs(delta.x()), abs(delta.y()))
+            self.assertEqual(dialog.size(), expected_size)
+            if 'Left' in name:
+                self.assertEqual(dialog.geometry().right(), before.right())
+            if 'Right' in name:
+                self.assertEqual(dialog.geometry().left(), before.left())
+            if 'Top' in name:
+                self.assertEqual(dialog.geometry().bottom(), before.bottom())
+            if 'Bottom' in name:
+                self.assertEqual(dialog.geometry().top(), before.top())
             self.controller.fit()
             self.flush()
-            self.assertEqual(dialog.size(), size + QSize(40, 35))
+            self.assertEqual(dialog.size(), expected_size)
             self.assertEqual(positions(dialog), fixed_rows)
 
     def test_short_window_scrolls_variables_and_keeps_results_and_footer_visible(self):
@@ -194,9 +214,9 @@ class RationalOriginalLayoutTests(unittest.TestCase):
         self.assertTrue(dialog.rect().contains(QRect(frame.mapTo(dialog, QPoint()), frame.size())))
         rich = QTextDocument()
         rich.setHtml(dialog.labelRainfall.text())
-        self.assertFalse(rich.find('[rásteres CEDEX]').charFormat().fontItalic())
-        self.assertEqual(rich.find('[rásteres CEDEX]').charFormat().foreground().color().name(), '#000000')
-        self.assertFalse(rich.find('Estimación Serie Histórica').charFormat().isAnchor())
+        self.assertFalse(rich.find('[CEDEX]').charFormat().fontItalic())
+        self.assertEqual(rich.find('[CEDEX]').charFormat().foreground().color().name(), '#000000')
+        self.assertFalse(rich.find('Serie histórica').charFormat().isAnchor())
         self.assertEqual(rich.find('HidroMet ESP').charFormat().anchorHref(), HIDROMET_ESP_URL)
         block = rich.begin()
         image_heights = []
@@ -223,7 +243,7 @@ class RationalOriginalLayoutTests(unittest.TestCase):
         self.assertEqual(len(self.dialog.findChildren(QScrollArea)), 1)
         restored = positions(self.dialog)
         for name, position in self.original_positions.items():
-            if name != 'labelRainfall':
+            if name not in ('labelRainfall', 'chkOrdinaryMaxFlood', 'btnGetPoint'):
                 self.assertEqual(restored[name], position)
         self.controller.dispose()
         self.assertFalse(self.dialog.findChildren(QScrollArea))

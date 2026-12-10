@@ -67,9 +67,9 @@ class RationalPrecipitationLinkTests(unittest.TestCase):
         self.assertTrue(self.label.textInteractionFlags() & Qt.LinksAccessibleByMouse)
         self.assertTrue(self.label.textInteractionFlags() & Qt.LinksAccessibleByKeyboard)
         document, fragments = self.fragments(controller.html)
-        self.assertIn('Precipitación (mm) [rásteres CEDEX]', document.toPlainText())
-        self.assertEqual(document.toPlainText().count('Estimación Serie Histórica HidroMet ESP'), 1)
-        annotation = [fmt for text, fmt in fragments if 'rásteres CEDEX' in text]
+        self.assertIn('Precipitación Pd-T (mm) [CEDEX]', document.toPlainText())
+        self.assertEqual(document.toPlainText().count('Serie histórica HidroMet ESP'), 1)
+        annotation = [fmt for text, fmt in fragments if '[CEDEX]' in text]
         self.assertEqual(len(annotation), 1)
         self.assertFalse(annotation[0].fontItalic())
         self.assertEqual(annotation[0].fontWeight(), QFont.Normal)

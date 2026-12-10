@@ -43,7 +43,7 @@ GEA_ICON_SIZE = 15
 def compact_gea_button(button):
     """Keep the complete caption visible while reducing vertical chrome."""
     button.setIconSize(QSize(GEA_ICON_SIZE, GEA_ICON_SIZE))
-    button.setFixedHeight(max(20, button.fontMetrics().height() + 4))
+    button.setFixedHeight(math.ceil(max(20, button.fontMetrics().height() + 4) * 1.10))
     return button
 EXPORT_OWNER_PROPERTY = 'HidroCAUMAX/rational_export_owned'
 EXPORT_SIZE_SNAPSHOT_PROPERTY = 'HidroCAUMAX/rational_export_initial_size'

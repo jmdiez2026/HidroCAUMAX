@@ -50,14 +50,15 @@ class NativeDecimalTests(unittest.TestCase):
         self.assertEqual(self.dialog.txtX.text(), '346039.6')
         self.assertEqual(self.editor('txtX').text(), '346039,6')
         self.assertEqual(self.dialog.txtArea.text(), '14.750')
-        self.assertEqual(self.editor('txtArea').text(), '14,750')
+        self.assertEqual(self.editor('txtArea').text(), '14,75')
         self.assertTrue(self.editor('txtRainfall').isReadOnly())
         self.assertEqual(self.editor('txtRainfall').text(), '92,10')
         self.assertEqual(self.native_writes, [])
 
         self.dialog.txtArea.setText('16.125')
-        self.assertEqual(self.editor('txtArea').text(), '16,125')
+        self.assertEqual(self.editor('txtArea').text(), '16,12')
         self.assertEqual(self.native_writes, ['16.125'])
+        self.assertEqual(self.editor('txtArea').text(), '16,12')
 
     def test_result_flow_always_shows_two_decimals_with_comma(self):
         self.assertEqual(self.editor('txtResultFlow').text(), '10,00')
@@ -68,6 +69,16 @@ class NativeDecimalTests(unittest.TestCase):
         self.dialog.txtResultFlow.setText('')
         self.assertEqual(self.editor('txtResultFlow').text(), '')
         self.assertEqual(self.dialog.txtResultFlow.text(), '')
+
+    def test_all_intermediate_values_show_two_decimals_without_rounding_native_data(self):
+        for name, value, shown in (
+                ('txtArea', '42.500', '42,50'),
+                ('txtI1Id', '10.005', '10,01'),
+                ('txtRainfall', '71.98234', '71,98')):
+            native = getattr(self.dialog, name)
+            native.setText(value)
+            self.assertEqual(self.editor(name).text(), shown)
+            self.assertEqual(native.text(), value)
 
     def test_ca_umax_blocked_signals_do_not_leave_numeric_cells_blank(self):
         # CAUMAX updates I1/Id and I with blockSignals(True), so the

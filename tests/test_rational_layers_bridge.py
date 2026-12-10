@@ -618,7 +618,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.assertIn('background-color: #174A79', binding.basin_button.styleSheet())
         self.assertIn('color: #FFFFFF', binding.basin_button.styleSheet())
         self.assertEqual(binding.action_row.indexOf(binding.basin_button), 0)
-        self.assertEqual(binding.action_row.spacing(), 3)
+        self.assertEqual(binding.action_row.spacing(), 2)
         self.assertEqual((button.text(), button.styleSheet()), (text, style))
         button.setEnabled(True)
         button.click()
@@ -696,20 +696,25 @@ class RationalLayersBridgeTests(unittest.TestCase):
                        self.dialog.findChild(QPushButton, 'btnExportarCuencaAuxiliar'),
                        binding.d8_button, binding.basin_button)
             self.assertTrue(all(b is not None for b in buttons))
-            self.assertEqual(binding.action_row.spacing(), 3)
+            self.assertEqual(binding.action_row.spacing(), 2)
             frame = binding.container.findChild(QWidget, 'HidroCAUMAXRationalActionFrame')
             self.assertIsInstance(frame.layout(), QHBoxLayout)
             margins = frame.layout().contentsMargins()
             self.assertLessEqual(margins.top() + margins.bottom(), 2)
-            self.assertEqual(frame.layout().spacing(), 3)
+            self.assertEqual(frame.layout().spacing(), 2)
             self.assertEqual(len({b.height() for b in buttons}), 1)
             for b in buttons:
                 self.assertFalse(b.icon().isNull())
                 self.assertEqual(b.iconSize(), QSize(15, 15))
                 self.assertGreaterEqual(b.width(), b.sizeHint().width(), b.text())
                 self.assertLessEqual(b.height(), 25)
-            self.assertLessEqual(frame.height(), max(b.height() for b in buttons) + 4)
-            self.assertEqual(self.dialog.size(), QSize(608, 600))
+            # La banda se apila cuando el 70 % del ancho no permite una fila.
+            if frame.layout().direction() == QHBoxLayout.LeftToRight:
+                self.assertLessEqual(frame.height(), max(b.height() for b in buttons) + 4)
+            else:
+                self.assertLessEqual(frame.height(), 3 * max(b.height() for b in buttons) + 16)
+            self.assertLessEqual(self.dialog.width(), 608)
+            self.assertLessEqual(self.dialog.height(), 600)
         finally:
             exporter.stop()
 
@@ -732,7 +737,8 @@ class RationalLayersBridgeTests(unittest.TestCase):
             self.assertEqual(save_row.indexOf(binding.d8_button), 2)
             self.assertEqual(binding.action_row.indexOf(binding.basin_button), 0)
             self.assertEqual(binding.action_row.indexOf(button), -1)
-            self.assertEqual(self.dialog.size(), QSize(650, 600))
+            self.assertLessEqual(self.dialog.width(), 650)
+            self.assertLessEqual(self.dialog.height(), 600)
             self.assertEqual(len(self.dialog.findChildren(QPushButton, SAVE_NAME)), 1)
             exporter.stop()
             self.app.sendPostedEvents(None, QEvent.DeferredDelete)
@@ -748,9 +754,9 @@ class RationalLayersBridgeTests(unittest.TestCase):
         original_spacing = self.dialog.layout().spacing()
         binding = self.attach()
         self.app.processEvents()
-        self.assertGreaterEqual(self.dialog.width(), original.width())
+        self.assertLess(self.dialog.width(), original.width())
         self.assertLessEqual(binding.closure_button.geometry().right(), binding.closure_button.parentWidget().width())
-        self.assertEqual(self.dialog.size(), original)
+        self.assertLessEqual(self.dialog.height(), original.height())
         self.assertGreater(self.dialog.maximumWidth(), self.dialog.minimumWidth())
         self.assertGreater(self.dialog.maximumHeight(), self.dialog.minimumHeight())
         self.bridge.stop()
@@ -818,13 +824,18 @@ class RationalLayersBridgeTests(unittest.TestCase):
                             self.app.processEvents()
                         binding = self.bridge._bindings[id(self.dialog)]
                         self.assertEqual(binding.native_layout_controller.original_size, expected)
-                        self.assertEqual(self.dialog.size(), expected)
+                        if manual:
+                            self.assertEqual(self.dialog.size(), expected)
+                        else:
+                            self.assertLess(self.dialog.width(), expected.width())
+                            self.assertLessEqual(self.dialog.height(), expected.height())
+                        fitted = self.dialog.size()
                         button = self.dialog.findChild(QPushButton, SAVE_NAME)
                         self.assertIsNone(button.property(EXPORT_SIZE_SNAPSHOT_PROPERTY))
                         binding.native_layout_controller.fit()
                         self.bridge.scan()
                         self.app.processEvents()
-                        self.assertEqual(self.dialog.size(), expected)
+                        self.assertEqual(self.dialog.size(), fitted)
                     finally:
                         exporter.stop()
                         self.bridge.stop()
@@ -1031,8 +1042,8 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.app.processEvents()
         # Keep the observed native dimensions, expanding only for their own
         # intrinsic minimum; the separately resizable D8 window cannot reflow it.
-        self.assertGreaterEqual(self.dialog.width(), original_width)
-        self.assertGreaterEqual(self.dialog.height(), original_height)
+        self.assertLessEqual(self.dialog.width(), original_width)
+        self.assertLessEqual(self.dialog.height(), original_height)
         self.assertGreater(self.dialog.maximumWidth(), self.dialog.minimumWidth())
         self.assertGreater(self.dialog.maximumHeight(), self.dialog.minimumHeight())
         native_geometry = QRect(self.dialog.geometry())

@@ -78,6 +78,24 @@ class NativeLayersViewTests(unittest.TestCase):
         self.assertEqual(self.canvas.mapSettings().destinationCrs().authid(), 'EPSG:25830')
         self.assertIs(self.project.mapLayer(self.layer.id()), self.layer)
 
+    def test_caumax_group_starts_collapsed_without_hiding_layers_or_other_groups(self):
+        other = self.project.layerTreeRoot().addGroup('Otro grupo')
+        self.addCleanup(lambda: self.project.layerTreeRoot().removeChildNode(other)
+                        if not sip.isdeleted(other) else None)
+        other.setExpanded(True)
+        self.bridge.start()
+        self.action.trigger()
+        self.app.processEvents()
+        self.assertFalse(self.group.isExpanded())
+        self.assertTrue(self.group.findLayer(self.layer.id()).itemVisibilityChecked())
+        self.assertTrue(other.isExpanded())
+        # Una segunda carga debe plegar otra vez el grupo, sin desactivar capas.
+        self.group.setExpanded(True)
+        self.action.trigger()
+        self.app.processEvents()
+        self.assertFalse(self.group.isExpanded())
+        self.assertTrue(self.group.findLayer(self.layer.id()).itemVisibilityChecked())
+
     def test_existing_project_and_later_navigation_do_not_reset_zoom(self):
         self.native_load()
         self.bridge.start()
