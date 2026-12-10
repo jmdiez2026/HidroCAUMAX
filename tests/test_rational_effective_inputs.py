@@ -197,7 +197,7 @@ class RationalEffectiveInputsTests(unittest.TestCase):
                         self.native, SimpleNamespace(query=query), 'rational')
                     self.native.txtRainfall.ensurePolished()
                     self.assertEqual(self.native.txtRainfall.palette().color(QPalette.Text).name(), color)
-                    self.assertEqual(self.native.txtRainfall.palette().color(QPalette.Base).name(), '#ecf8ff')
+                    self.assertEqual(self.native.txtRainfall.palette().color(QPalette.Base).name(), '#fff2f2')
                     self.assertEqual(float(self.native.txtRainfall.text()) if self.native.txtRainfall.text()
                                      else None, rainfall)
                     self.assertEqual(query.rational_context['native'], original_reference)

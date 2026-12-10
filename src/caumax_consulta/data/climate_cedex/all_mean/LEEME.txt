@@ -1,0 +1,27 @@
+TASAS MEDIAS COMPLETAS CEDEX SQRT-R — 10/12/2026
+
+24 GeoTIFF: RCP4.5 y RCP8.5; horizontes 2011-2040, 2041-2070 y 2071-2100;
+periodos de retorno 10, 100, 500 y 1000 años. La interfaz racional admite hasta 500.
+Unidades: cambio porcentual de precipitación. Ccc = 1 + tasa / 100.
+CRS: EPSG:4326; rejilla original 0,125 grados; NoData: -9999.
+
+Origen: https://ceh.cedex.es/web/Imp_CClimatico_Pmax.htm
+Carpetas oficiales meanrelc, SQRT_R y adenda T1000. El catálogo conserva URLs,
+SHA-256 originales y del GeoTIFF, dimensiones y georreferenciación.
+Conversión GDAL Float32 sin pérdida: cada celda contrastada con el ASCII original,
+incluida la interpretación de la coma decimal. Sin reproyección ni interpolación.
+
+Las 24 capas tienen la misma máscara de 3653 celdas válidas y no tienen huecos
+interiores en esa máscara. Los valores publicados en las capas significativas
+son idénticos en las medias completas; solo se incorporan valores anteriormente
+ocultos por el filtro de significancia. Se conservan las tasas negativas.
+
+Estas medias completas incluyen cambios NO significativos para alfa=0,10.
+CEDEX recomienda las medias significativas para su aplicación práctica.
+La aplicación identifica qué superficie usa tasas no significativas; disponer
+de un valor no convierte ese cambio en estadísticamente significativo.
+El ámbito del estudio es Península y Baleares. Fuera de la cobertura oficial
+se conserva NoData (incluidas Canarias y el exterior del territorio cubierto).
+No se garantiza una cobertura universal ni se sustituye NoData por cero o Ccc=1.
+
+No se necesita conexión para usar estas capas en HidroCAUMAX.

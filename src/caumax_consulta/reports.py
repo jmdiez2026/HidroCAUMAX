@@ -743,6 +743,9 @@ def build_report_html(analysis, query, smoothing_state=None):
                              f"{climate['horizon']} · T={climate['period']:g} años · "
                              f"Área válida {100 * climate['valid_fraction']:.2f} %"
                              + (' · Ráster editado' if climate.get('edited') else '')))
+        from .climate_cedex import coverage_notice
+        if coverage_notice(climate):
+            metadata.append(('Cobertura climática CEDEX', coverage_notice(climate)))
     metadata_rows = ''.join(
         '<tr><td width="38%"><b>' + _text(label) + '</b></td><td>' + _text(value) + '</td></tr>'
         for label, value in metadata

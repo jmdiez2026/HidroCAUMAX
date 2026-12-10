@@ -52,7 +52,7 @@ class ErosivityWidgetTests(unittest.TestCase):
                 widget.set_rational_precipitation_style(rational)
                 layout = widget.rainfall_group.layout()
                 self.assertEqual(layout.indexOf(widget.r_group), layout.indexOf(widget.k_group) + 1)
-                self.assertEqual(widget.r_title_label.text(), 'Erosividad de la lluvia: Factor R - USLE (INES, 25x25m)')
+                self.assertEqual(widget.r_title_label.text(), 'Erosividad de la lluvia: Factor R - USLE (MITECO · INES, 25x25m)')
                 self.assertTrue(widget.r_title_label.font().bold())
                 self.assertEqual(widget.r_factor_label.text(), 'Factor R medio =')
                 self.assertEqual(widget.r_clip_button.text(), 'Recortar capa R')
@@ -191,8 +191,10 @@ class ErosivityWidgetTests(unittest.TestCase):
                         self.assertGreaterEqual(group.height(), group.heightForWidth(group.width()))
                         self.assertGreaterEqual(group.mapTo(widget, QPoint()).y(),
                                                 widget.k_group.mapTo(widget, QPoint()).y() + widget.k_group.height())
-                        for control in (widget.r_result_row, widget.r_stats_label, widget.r_units_label,
-                                        widget.r_source_label, widget.r_clip_button, widget.r_export_button,
+                        self.assertTrue(widget.r_result_row.isAncestorOf(widget.r_units_label))
+                        self.assertTrue(widget.r_source_label.isHidden())
+                        for control in (widget.r_result_row, widget.r_stats_label,
+                                        widget.r_clip_button, widget.r_export_button,
                                         widget.r_buffer_check, widget.r_edit_button):
                             self.assertLessEqual(control.mapTo(group, control.rect().bottomRight()).x(),
                                                  group.rect().right(), control.objectName())

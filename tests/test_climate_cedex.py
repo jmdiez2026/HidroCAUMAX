@@ -182,6 +182,72 @@ class ClimateCedexTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, '(?i)reinstala'):
                         cc.resolve_sources(None, self.folder / 'cache', 'RCP4.5', '2011-2040', 10)
 
+    def test_complete_official_catalogue_preserves_significant_values_and_covers_same_domain(self):
+        expected_mask = None
+        with patch('urllib.request.urlopen', side_effect=AssertionError('Network forbidden')):
+            for rcp in cc.SCENARIOS:
+                for horizon in cc.HORIZONS:
+                    for period in cc.PERIODS:
+                        significant = gdal.Open(cc.official_raster(None, rcp, horizon, period))
+                        complete = gdal.Open(cc.official_raster(None, rcp, horizon, period, all_mean=True))
+                        a, b = significant.ReadAsArray(), complete.ReadAsArray()
+                        valid, full = a != -9999., b != -9999.
+                        self.assertEqual(significant.GetGeoTransform(), complete.GetGeoTransform())
+                        self.assertTrue(significant.GetSpatialRef().IsSame(complete.GetSpatialRef()))
+                        np.testing.assert_array_equal(a[valid], b[valid])
+                        self.assertEqual(int(full.sum()), 3653)
+                        if expected_mask is None:
+                            expected_mask = full
+                        np.testing.assert_array_equal(full, expected_mask)
+
+    def test_complete_mean_coverage_warns_and_survives_selection_without_spatial_filling(self):
+        significant = self.raster('significant', [[10., -9999.]])
+        complete = self.raster('complete', [[10., -10.]])
+        analysis = self.basin((0, 500, 1000, 1000))
+        destination = self.folder / 'complete-factor.tif'
+        args = dict(period=100, rcp='RCP4.5', horizon='2011-2040')
+        cc.factor_raster([(str(complete), 1.)], destination, data_basis='official_mean_complete', **args)
+        result = cc.complete_factor_statistics(analysis, destination, [(str(significant), 1.)], **args)
+        self.assertAlmostEqual(result['factor'], 1.)
+        self.assertAlmostEqual(result['valid_fraction'], 1.)
+        self.assertAlmostEqual(result['significant_fraction'], .5)
+        self.assertAlmostEqual(result['non_significant_fraction'], .5)
+        self.assertIn('50,00 %', cc.coverage_notice(result))
+        result.update(args, fingerprint=basin_fingerprint(analysis), sources=[str(complete)])
+        selected = validate_climate_selection(result)
+        self.assertEqual(selected['non_significant_fraction'], .5)
+        with self.assertRaises(ValueError):
+            validate_climate_selection(dict(result, non_significant_fraction=.8))
+        clipped = self.folder / 'complete-crop.tif'
+        clip_po_to_basin(str(destination), analysis.geometry_wkb, analysis.crs_wkt, clipped, kind='ccc')
+        crop = gdal.Open(str(clipped))
+        self.assertEqual(crop.GetMetadataItem('HIDROCAUMAX_CCC_DATA_BASIS'), 'official_mean_complete')
+        crop = None
+
+    def test_missing_complete_catalogue_cannot_fall_back_to_network_or_invented_values(self):
+        root = self.folder / 'offline'
+        shutil.copytree(cc.BUNDLED_CATALOGUE.parent, root)
+        (root / 'all_mean/catalogue.json').unlink()
+        with patch.object(cc, 'BUNDLED_CATALOGUE', root / 'catalogue.json'), \
+             patch('urllib.request.urlopen', side_effect=AssertionError('Network forbidden')):
+            with self.assertRaisesRegex(ValueError, '(?i)reinstala'):
+                cc.resolve_complete_sources('RCP4.5', '2011-2040', 100)
+
+    def test_complete_means_work_without_any_significant_cell_but_not_outside_official_coverage(self):
+        analysis = self.basin()
+        significant = self.raster('empty-significant', [[-9999., -9999.]])
+        complete = self.raster('mean-only', [[20., 20.]])
+        args = dict(period=100, rcp='RCP4.5', horizon='2011-2040')
+        target = self.folder / 'mean-only-factor.tif'
+        cc.factor_raster([(str(complete), 1.)], target, **args)
+        result = cc.complete_factor_statistics(analysis, target, [(str(significant), 1.)], **args)
+        self.assertAlmostEqual(result['factor'], 1.2)
+        self.assertEqual(result['significant_fraction'], 0.)
+        self.assertEqual(result['non_significant_fraction'], 1.)
+        outside = self.basin((2000, 500, 3000, 1000))
+        with self.assertRaises(ValueError):
+            cc.complete_factor_statistics(outside, target, [(str(significant), 1.)], **args)
+
     def test_manual_official_directory_remains_available_without_the_bundle(self):
         source = self.raster('asr452020100', [[10., 20.]])
         with patch.object(cc, 'BUNDLED_CATALOGUE', self.folder / 'absent.json'), \
@@ -254,6 +320,29 @@ class ClimateCedexTests(unittest.TestCase):
             with self.subTest(factor=factor), self.assertRaises(ValueError):
                 validate_climate_selection(dict(data, factor=factor))
 
+    def test_saved_climate_is_not_presented_as_live_or_reset_without_native_calculation(self):
+        owner = QDialog()
+        owner.analysis = self.basin()
+        historical = self.selection(owner.analysis)
+        owner.query = SimpleNamespace(period=100, rational_context={'flow_result': {'climate_change': historical}})
+        owner._surface_valid = True
+        ready, current, applied = [False], [None], []
+        panel = ClimateCedexPanel(owner, owner)
+        self.addCleanup(panel.dispose)
+        panel.set_link(lambda: 100, applied.append, lambda: current[0], lambda: ready[0])
+        self.assertIn('Ccc guardado: 1,20', panel.applied.text())
+        self.assertFalse(panel.reset.isEnabled())
+        self.assertFalse(panel.apply.isEnabled())
+        self.assertIn('Calcular variables intermedias', panel.apply.toolTip())
+        ready[0] = True
+        panel.refresh_context()
+        self.assertIn('Ccc aplicado: 1,00', panel.applied.text())
+        current[0] = historical
+        panel.refresh_context()
+        self.assertIn('Ccc aplicado: 1,20', panel.applied.text())
+        self.assertTrue(panel.reset.isEnabled())
+        self.assertFalse(applied)
+
     def test_panel_comparison_never_applies_until_explicit_single_selection(self):
         analysis = self.basin()
         owner = QDialog()
@@ -269,12 +358,13 @@ class ClimateCedexTests(unittest.TestCase):
                        lambda record: (applied.append(record), selection.__setitem__(0, record)),
                        lambda: selection[0])
         self.assertEqual(len(panel._alternatives()), 6)
-        src = self.raster('percentage', [[-10, 20]])
+        source = self.raster('percentage', [[-10, 20]])
         task = ClimateAlternativesTask(analysis, 100, panel._alternatives(),
             self.folder / 'cache', self.folder / 'results', panel._calculated)
         panel._task = task
-        with patch('caumax_consulta.climate_cedex_panel.resolve_sources',
-                   return_value=[(str(src), 1.)]):
+        with patch('caumax_consulta.climate_cedex_panel.resolve_complete_sources', return_value=[(str(source), 1.)]), \
+             patch('caumax_consulta.climate_cedex_panel.resolve_sources',
+                   return_value=[(str(source), 1.)]):
             self.assertTrue(task.run(), task.error)
         panel._calculated(task, True)
         self.assertEqual(panel.table.rowCount(), 6)
@@ -369,7 +459,8 @@ class ClimateCedexTests(unittest.TestCase):
         source = self.raster('automatic_percent', [[10, 20]])
         with patch.object(QgsApplication, 'taskManager', return_value=manager), \
              patch('caumax_consulta.climate_cedex_panel.results_directory', return_value=self.folder), \
-             patch('caumax_consulta.climate_cedex_panel.resolve_sources', return_value=[(str(source), 1.)]):
+             patch('caumax_consulta.climate_cedex_panel.resolve_sources', return_value=[(str(source), 1.)]), \
+             patch('caumax_consulta.climate_cedex_panel.resolve_complete_sources', return_value=[(str(source), 1.)]):
             panel = ClimateCedexPanel(owner, owner)
             self.addCleanup(panel.dispose)
             panel.resize(470, panel.sizeHint().height())
@@ -432,7 +523,8 @@ class ClimateCedexTests(unittest.TestCase):
         task = ClimateAlternativesTask(analysis, 100, panel._alternatives(),
             self.folder / 'cache', self.folder / 'results', panel._calculated)
         panel._task = task
-        with patch('caumax_consulta.climate_cedex_panel.resolve_sources',
+        with patch('caumax_consulta.climate_cedex_panel.resolve_complete_sources', return_value=[(str(source), 1.)]), \
+             patch('caumax_consulta.climate_cedex_panel.resolve_sources',
                    return_value=[(str(source), 1.)]):
             self.assertTrue(task.run(), task.error)
         task.finished(True)

@@ -36,6 +36,8 @@ venv/
 !/src/caumax_consulta/data/HYSOGs250m_Espana.tif
 !/src/caumax_consulta/data/climate_cedex/*.tif
 !/src/caumax_consulta/data/climate_cedex/source_metadata/*.prj
+!/src/caumax_consulta/data/climate_cedex/all_mean/*.tif
+!/src/caumax_consulta/data/climate_cedex/all_mean/source_metadata/*.prj
 *.sqlite
 *.db
 

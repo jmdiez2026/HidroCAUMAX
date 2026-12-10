@@ -80,7 +80,7 @@ class RationalPrecipitationBridgeTests(unittest.TestCase):
         editor = field.findChild(QLineEdit, 'hidrocaumax_decimal_txtRainfall')
         for widget in (field, editor):
             self.assertEqual(widget.palette().color(QPalette.Text).name(), '#003366')
-            self.assertEqual(widget.palette().color(QPalette.Base).name(), '#ecf8ff')
+            self.assertEqual(widget.palette().color(QPalette.Base).name(), '#fff2f2')
             self.assertFalse(widget.font().bold())
         label = self.native.labelRainfall
         text = QTextDocument()
@@ -114,7 +114,7 @@ class RationalPrecipitationBridgeTests(unittest.TestCase):
         field = self.native.txtRainfall
         self.assertEqual(field.findChild(QLineEdit, 'hidrocaumax_decimal_txtRainfall').text(), '105,39')
         self.assertEqual(field.palette().color(QPalette.Text).name(), '#ff0000')
-        self.assertEqual(field.palette().color(QPalette.Base).name(), '#ecf8ff')
+        self.assertEqual(field.palette().color(QPalette.Base).name(), '#fff2f2')
         self.fingerprint, self.values[100] = 'basin-25', 112.4
         with redirect_stdout(StringIO()):
             self.fixture.activate(25, 15.93, 3.70)
@@ -316,7 +316,7 @@ class RationalPrecipitationBridgeTests(unittest.TestCase):
         self.update()
         self.assertFalse(self.native.txtRainfall.hasBeenEdited)
         self.assertEqual(self.native.txtRainfall.palette().color(QPalette.Text).name(), '#003366')
-        self.assertEqual(self.native.txtRainfall.palette().color(QPalette.Base).name(), '#ecf8ff')
+        self.assertEqual(self.native.txtRainfall.palette().color(QPalette.Base).name(), '#fff2f2')
 
 
 class RationalPrecipitationFrequencyTests(unittest.TestCase):

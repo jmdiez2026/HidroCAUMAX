@@ -113,7 +113,14 @@ def source_files(source: Path) -> dict[str, Path]:
 
 def validate_climate_catalogue(source: Path, files: dict[str, Path]) -> None:
     """Never distribute the offline Ccc module without all verified sources."""
+    for complete in (False, True):
+        _validate_climate_catalogue(source, files, complete)
+
+
+def _validate_climate_catalogue(source: Path, files: dict[str, Path], complete: bool) -> None:
     folder = source / 'data' / 'climate_cedex'
+    if complete:
+        folder = folder / 'all_mean'
     manifest = folder / 'catalogue.json'
     if not manifest.is_file():
         raise ValueError('The offline CEDEX climate catalogue is missing.')
@@ -137,15 +144,23 @@ def validate_climate_catalogue(source: Path, files: dict[str, Path]) -> None:
         rcp, horizon, period = key
         year = {'2011-2040': '2020', '2041-2070': '2050', '2071-2100': '2080'}[horizon]
         expected_name = 'asr' + rcp[3:].replace('.', '') + year + (
-            '1_3' if period == 1000 else str(period)) + '.tif'
+            '1_3' if period == 1000 else str(period)) + ('i' if complete else '') + '.tif'
         if relative != expected_name:
             raise ValueError('The offline CEDEX climate raster filename is invalid.')
         path = folder / relative
-        name = PLUGIN_ID + '/data/climate_cedex/' + relative
+        name = PLUGIN_ID + '/data/climate_cedex/' + ('all_mean/' if complete else '') + relative
         checksum = record.get('sha256', '')
         if (name not in files or files[name] != path or
                 not re.fullmatch(r'[0-9a-f]{64}', str(checksum)) or sha256(path) != checksum):
             raise ValueError('The offline CEDEX climate raster is missing or changed: ' + relative)
+        for kind in ('prj', 'metadata'):
+            provenance = record.get('source', {})
+            relative_source = provenance.get(kind + '_path', '')
+            source_path = folder / relative_source
+            source_name = PLUGIN_ID + '/' + source_path.relative_to(source).as_posix()
+            if (source_name not in files or files[source_name] != source_path
+                    or sha256(source_path) != provenance.get(kind + '_sha256')):
+                raise ValueError('The offline CEDEX climate provenance is missing or changed: ' + relative_source)
     if found != expected:
         raise ValueError('The offline CEDEX climate catalogue requires all 24 combinations.')
 

@@ -2080,7 +2080,9 @@ class RationalLayersBridge(QObject):
                 climate_handler(
                     lambda: self._selected_period(binding.dialog),
                     lambda record: self._apply_climate_selection(binding, dialog, record),
-                    lambda: binding.climate_adjustment.selection if binding.climate_adjustment else None)
+                    lambda: binding.climate_adjustment.selection if binding.climate_adjustment else None,
+                    lambda: binding.basin_ready and not binding.calculating
+                    and not binding.recalculate_parameters and not binding.automatic_running)
             if callable(getattr(dialog, 'rational_p0_input', None)):
                 sync_p0 = lambda: self._apply_linked_p0(binding, owner_ref)
                 dialog.basin_hydrology_widget.changed.connect(sync_p0, Qt.QueuedConnection)

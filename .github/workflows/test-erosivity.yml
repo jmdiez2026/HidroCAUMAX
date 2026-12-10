@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - fix/climate-layout-1.0.103
   workflow_dispatch:
 
 permissions:

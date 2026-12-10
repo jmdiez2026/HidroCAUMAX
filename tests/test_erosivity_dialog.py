@@ -351,6 +351,10 @@ class ErosivityDialogTests(unittest.TestCase):
         saved = load_session(session)
         before = self.controller.snapshot()
         self.dialog.dispose(preserve_generated_files=True)
+        # Windows cannot remove a TIFF while QGIS still owns its provider.
+        # Simulate the missing historical file after closing those map layers.
+        self.project.clear()
+        self.drain()
         crop.unlink()
         self.dialog = self.case.make_dialog(saved=saved, query=saved.query)
         self.dialog._auto_hydrology_timer.stop()

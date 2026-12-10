@@ -16,3 +16,7 @@ src/caumax_consulta/flow_quantiles.py whitespace=blank-at-eol,blank-at-eof,space
 src/caumax_consulta/data/climate_cedex/source_metadata/** -text whitespace=-blank-at-eol,cr-at-eol
 src/caumax_consulta/data/climate_cedex/catalogue.json whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
 src/caumax_consulta/data/climate_cedex/*.tif binary
+src/caumax_consulta/data/climate_cedex/all_mean/*.tif binary
+src/caumax_consulta/data/climate_cedex/all_mean/source_metadata/** -text whitespace=-blank-at-eol,cr-at-eol
+src/caumax_consulta/data/climate_cedex/all_mean/catalogue.json whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
+src/caumax_consulta/po_clip.py whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol

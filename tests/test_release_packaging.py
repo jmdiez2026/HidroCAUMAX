@@ -5,6 +5,7 @@ from copy import deepcopy
 import importlib.util
 import io
 import json
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -203,23 +204,13 @@ class ReleasePackagingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'CEDEX climate catalogue is missing'):
             self.build()
         folder = self.source / 'data/climate_cedex'
-        folder.mkdir(parents=True)
-        records = []
-        for rcp in ('RCP4.5', 'RCP8.5'):
-            for horizon, year in (('2011-2040', '2020'), ('2041-2070', '2050'), ('2071-2100', '2080')):
-                for period in (10, 100, 500, 1000):
-                    name = 'asr' + rcp[3:].replace('.', '') + year + (
-                        '1_3' if period == 1000 else str(period)) + '.tif'
-                    path = folder / name
-                    path.write_bytes(b'Climate packaging fixture\n')
-                    records.append(dict(rcp=rcp, horizon=horizon, period=period,
-                                        path=name, sha256=builder.sha256(path)))
-        document = dict(schema_version=1, rasters=records)
+        shutil.copytree(ROOT / 'src/caumax_consulta/data/climate_cedex', folder)
         catalogue = folder / 'catalogue.json'
-        catalogue.write_text(json.dumps(document), encoding='utf-8')
+        document = json.loads(catalogue.read_text('utf-8'))
+        records = document['rasters']
         result = self.build()
         self.assertEqual(len([name for name in result['source_files']
-                              if name.startswith('caumax_consulta/data/climate_cedex/')]), 25)
+                              if name.startswith('caumax_consulta/data/climate_cedex/') and name.endswith('.tif')]), 48)
         catalogue.write_text(json.dumps(dict(document, rasters=records[:-1])), encoding='utf-8')
         with self.assertRaisesRegex(ValueError, 'all 24 combinations'):
             self.build()

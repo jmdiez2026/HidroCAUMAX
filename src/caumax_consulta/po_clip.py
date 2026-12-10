@@ -180,7 +180,7 @@ def clip_po_to_basin(source_path, geometry_wkb, basin_crs_wkt, destination,
                 result.GetRasterBand(1).SetUnitType('1')
                 for key in ('HIDROCAUMAX_CCC_T', 'HIDROCAUMAX_CCC_RCP',
                             'HIDROCAUMAX_CCC_HORIZON', 'HIDROCAUMAX_CCC_SOURCES',
-                            'HIDROCAUMAX_CCC_WEIGHTS'):
+                            'HIDROCAUMAX_CCC_WEIGHTS', 'HIDROCAUMAX_CCC_DATA_BASIS'):
                     value = src.GetMetadataItem(key)
                     if value is not None:
                         result.SetMetadataItem(key, value)

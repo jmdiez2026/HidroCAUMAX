@@ -1,0 +1,898 @@
+{
+  "schema_version": 1,
+  "title": "CEDEX SQRT-R meanrelc",
+  "retrieved_date": "2026-12-10",
+  "catalogue_url": "https://ceh.cedex.es/web/Imp_CClimatico_Pmax.htm",
+  "legal_notice_url": "https://www.cedex.es/aviso-legal",
+  "conversion": "GDAL original data type; DEFLATE lossless; cells, mask, grid and CRS checked exactly",
+  "rasters": [
+    {
+      "rcp": "RCP4.5",
+      "horizon": "2011-2040",
+      "period": 10,
+      "path": "asr45202010i.tif",
+      "sha256": "98fb58ab3940391b5238c8deb59612c2a6c32288842aeb7c2f76d31ecf1b0c3f",
+      "bytes": 16684,
+      "source": {
+        "asc_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/asr45202010i.asc",
+        "asc_sha256": "02e1191995294bc2d42466daf89cdbd6597fd3cfa70af69bfa8d2c727ab75ebf",
+        "asc_bytes": 101518,
+        "prj_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR45202010I.prj",
+        "prj_sha256": "598758882defad5492dfaea5f69f3fcbfc1e7925a5df7c3e3a30e167f956c6fa",
+        "prj_bytes": 99,
+        "prj_path": "source_metadata/asr45202010i.prj",
+        "metadata_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR45202010I.asc.xml",
+        "metadata_sha256": "7b6c300a1dfad0d031694b19fa91035615e38f1e2a45018c2f912acfbb4d89f5",
+        "metadata_bytes": 585,
+        "metadata_path": "source_metadata/asr45202010i.asc.xml"
+      },
+      "grid": {
+        "width": 150,
+        "height": 100,
+        "geotransform": [
+          -13.75,
+          0.125,
+          0.0,
+          46.625,
+          0.0,
+          -0.125
+        ],
+        "crs": "EPSG:4326",
+        "data_type": "Float32",
+        "nodata": -9999.0,
+        "valid_cells": 3653
+      }
+    },
+    {
+      "rcp": "RCP4.5",
+      "horizon": "2011-2040",
+      "period": 100,
+      "path": "asr452020100i.tif",
+      "sha256": "e0ffb9bab0454b7a63b25f9a7bcf2b4d01f159bb75a9dd665c1d454c0d9f8386",
+      "bytes": 16574,
+      "source": {
+        "asc_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/asr452020100i.asc",
+        "asc_sha256": "f91ed9c93d6c8241b2ee477da9e83820b8a90b526671c904b24b03c7bf1ac581",
+        "asc_bytes": 101452,
+        "prj_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR452020100I.prj",
+        "prj_sha256": "598758882defad5492dfaea5f69f3fcbfc1e7925a5df7c3e3a30e167f956c6fa",
+        "prj_bytes": 99,
+        "prj_path": "source_metadata/asr452020100i.prj",
+        "metadata_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR452020100I.asc.xml",
+        "metadata_sha256": "4a7ff9d46b2ab65f0f0699130446db158fecad44aeaf97a9b74043b5be9f9660",
+        "metadata_bytes": 587,
+        "metadata_path": "source_metadata/asr452020100i.asc.xml"
+      },
+      "grid": {
+        "width": 150,
+        "height": 100,
+        "geotransform": [
+          -13.75,
+          0.125,
+          0.0,
+          46.625,
+          0.0,
+          -0.125
+        ],
+        "crs": "EPSG:4326",
+        "data_type": "Float32",
+        "nodata": -9999.0,
+        "valid_cells": 3653
+      }
+    },
+    {
+      "rcp": "RCP4.5",
+      "horizon": "2011-2040",
+      "period": 500,
+      "path": "asr452020500i.tif",
+      "sha256": "4d3e4afa161b322e82bc3d27e4dc947a841f3d77a121c5a4a556bf47fc632c5e",
+      "bytes": 16562,
+      "source": {
+        "asc_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/asr452020500i.asc",
+        "asc_sha256": "3b5c0df7e37a0f5b1c1016081353a2f0cfe61fa8e062b077a457fb07185cac69",
+        "asc_bytes": 101443,
+        "prj_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR452020500I.prj",
+        "prj_sha256": "598758882defad5492dfaea5f69f3fcbfc1e7925a5df7c3e3a30e167f956c6fa",
+        "prj_bytes": 99,
+        "prj_path": "source_metadata/asr452020500i.prj",
+        "metadata_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR452020500I.asc.xml",
+        "metadata_sha256": "4e91809e196397da24bd88eca480a677c1ddf2d655fc4c5c885a594ee92cd852",
+        "metadata_bytes": 587,
+        "metadata_path": "source_metadata/asr452020500i.asc.xml"
+      },
+      "grid": {
+        "width": 150,
+        "height": 100,
+        "geotransform": [
+          -13.75,
+          0.125,
+          0.0,
+          46.625,
+          0.0,
+          -0.125
+        ],
+        "crs": "EPSG:4326",
+        "data_type": "Float32",
+        "nodata": -9999.0,
+        "valid_cells": 3653
+      }
+    },
+    {
+      "rcp": "RCP4.5",
+      "horizon": "2011-2040",
+      "period": 1000,
+      "path": "asr4520201_3i.tif",
+      "sha256": "ed195008c0b03382d2c1da8c7210514b1b06c44cd3beba6b63af2d00ea6b5bdd",
+      "bytes": 16578,
+      "source": {
+        "asc_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/Capas_enviadas_finales_adicionales_T1000/meanrelc/asr4520201_3i.asc",
+        "asc_sha256": "2ddeec0a7220d3f021598b31499dc8cb8e9655fcdb6530b9138bade60469adc2",
+        "asc_bytes": 101399,
+        "prj_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/Capas_enviadas_finales_adicionales_T1000/meanrelc/aSR4520201_3I.prj",
+        "prj_sha256": "598758882defad5492dfaea5f69f3fcbfc1e7925a5df7c3e3a30e167f956c6fa",
+        "prj_bytes": 99,
+        "prj_path": "source_metadata/asr4520201_3i.prj",
+        "metadata_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/Capas_enviadas_finales_adicionales_T1000/meanrelc/aSR4520201_3I.asc.xml",
+        "metadata_sha256": "d72433af0928f18f6720d2babccee7214f7b21affbfec063d0fed7f1d219e36a",
+        "metadata_bytes": 615,
+        "metadata_path": "source_metadata/asr4520201_3i.asc.xml"
+      },
+      "grid": {
+        "width": 150,
+        "height": 100,
+        "geotransform": [
+          -13.75,
+          0.125,
+          0.0,
+          46.625,
+          0.0,
+          -0.125
+        ],
+        "crs": "EPSG:4326",
+        "data_type": "Float32",
+        "nodata": -9999.0,
+        "valid_cells": 3653
+      }
+    },
+    {
+      "rcp": "RCP4.5",
+      "horizon": "2041-2070",
+      "period": 10,
+      "path": "asr45205010i.tif",
+      "sha256": "29a97034561fdf867d57074fc58e2cab27058fbb9fd794c7948573f8d0cc175d",
+      "bytes": 16350,
+      "source": {
+        "asc_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/asr45205010i.asc",
+        "asc_sha256": "e7c9dc76b07090a51b4584fd3af0ebbabdd9b13205725e668c227a607ec65085",
+        "asc_bytes": 101296,
+        "prj_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR45205010I.prj",
+        "prj_sha256": "598758882defad5492dfaea5f69f3fcbfc1e7925a5df7c3e3a30e167f956c6fa",
+        "prj_bytes": 99,
+        "prj_path": "source_metadata/asr45205010i.prj",
+        "metadata_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR45205010I.asc.xml",
+        "metadata_sha256": "cd884e8fc26bc06b99071ab0cfafd9b65ab85c607fdff017348aaff086248a7d",
+        "metadata_bytes": 585,
+        "metadata_path": "source_metadata/asr45205010i.asc.xml"
+      },
+      "grid": {
+        "width": 150,
+        "height": 100,
+        "geotransform": [
+          -13.75,
+          0.125,
+          0.0,
+          46.625,
+          0.0,
+          -0.125
+        ],
+        "crs": "EPSG:4326",
+        "data_type": "Float32",
+        "nodata": -9999.0,
+        "valid_cells": 3653
+      }
+    },
+    {
+      "rcp": "RCP4.5",
+      "horizon": "2041-2070",
+      "period": 100,
+      "path": "asr452050100i.tif",
+      "sha256": "642afc518213a20ead675f680a73a758f2ac48cd1c744e13fd116a0d225462a0",
+      "bytes": 16052,
+      "source": {
+        "asc_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/asr452050100i.asc",
+        "asc_sha256": "b8b279d883efebfbdc7a7ca97fc99dbcb849a181d6a59c12889b5e6739291f9f",
+        "asc_bytes": 101098,
+        "prj_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR452050100I.prj",
+        "prj_sha256": "598758882defad5492dfaea5f69f3fcbfc1e7925a5df7c3e3a30e167f956c6fa",
+        "prj_bytes": 99,
+        "prj_path": "source_metadata/asr452050100i.prj",
+        "metadata_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR452050100I.asc.xml",
+        "metadata_sha256": "1737114815bf2758ccfad15ed47870fefc6478f25315cdc1295ea1e6e6766bfa",
+        "metadata_bytes": 587,
+        "metadata_path": "source_metadata/asr452050100i.asc.xml"
+      },
+      "grid": {
+        "width": 150,
+        "height": 100,
+        "geotransform": [
+          -13.75,
+          0.125,
+          0.0,
+          46.625,
+          0.0,
+          -0.125
+        ],
+        "crs": "EPSG:4326",
+        "data_type": "Float32",
+        "nodata": -9999.0,
+        "valid_cells": 3653
+      }
+    },
+    {
+      "rcp": "RCP4.5",
+      "horizon": "2041-2070",
+      "period": 500,
+      "path": "asr452050500i.tif",
+      "sha256": "f055c082ea217d3bdf3c4edef70511e764348faddc9fb09cb16ee8c1581d8e66",
+      "bytes": 15874,
+      "source": {
+        "asc_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/asr452050500i.asc",
+        "asc_sha256": "ba2698ca58e3ba998c58aca3066589bba9aab42f38c8b5bf4b04cdf517f8ec6c",
+        "asc_bytes": 101077,
+        "prj_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR452050500I.prj",
+        "prj_sha256": "598758882defad5492dfaea5f69f3fcbfc1e7925a5df7c3e3a30e167f956c6fa",
+        "prj_bytes": 99,
+        "prj_path": "source_metadata/asr452050500i.prj",
+        "metadata_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR452050500I.asc.xml",
+        "metadata_sha256": "364d78eab82e230bc503e188ac1f3abc93a1b45d0d7064e365f624432e38e5c6",
+        "metadata_bytes": 587,
+        "metadata_path": "source_metadata/asr452050500i.asc.xml"
+      },
+      "grid": {
+        "width": 150,
+        "height": 100,
+        "geotransform": [
+          -13.75,
+          0.125,
+          0.0,
+          46.625,
+          0.0,
+          -0.125
+        ],
+        "crs": "EPSG:4326",
+        "data_type": "Float32",
+        "nodata": -9999.0,
+        "valid_cells": 3653
+      }
+    },
+    {
+      "rcp": "RCP4.5",
+      "horizon": "2041-2070",
+      "period": 1000,
+      "path": "asr4520501_3i.tif",
+      "sha256": "068f469dd750e4f7035a0031c0f2bca27e1a39d820f39d5fdccfc5aeb73c3dc5",
+      "bytes": 15900,
+      "source": {
+        "asc_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/Capas_enviadas_finales_adicionales_T1000/meanrelc/asr4520501_3i.asc",
+        "asc_sha256": "0613254b617e290c8b3b436555864d67a9981122ac875c5845bd992ec07b0917",
+        "asc_bytes": 101065,
+        "prj_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/Capas_enviadas_finales_adicionales_T1000/meanrelc/aSR4520501_3I.prj",
+        "prj_sha256": "598758882defad5492dfaea5f69f3fcbfc1e7925a5df7c3e3a30e167f956c6fa",
+        "prj_bytes": 99,
+        "prj_path": "source_metadata/asr4520501_3i.prj",
+        "metadata_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/Capas_enviadas_finales_adicionales_T1000/meanrelc/aSR4520501_3I.asc.xml",
+        "metadata_sha256": "1c33d5d55161bff6422129125b621b25902fd0902586f81eba323b2b9e576f4c",
+        "metadata_bytes": 615,
+        "metadata_path": "source_metadata/asr4520501_3i.asc.xml"
+      },
+      "grid": {
+        "width": 150,
+        "height": 100,
+        "geotransform": [
+          -13.75,
+          0.125,
+          0.0,
+          46.625,
+          0.0,
+          -0.125
+        ],
+        "crs": "EPSG:4326",
+        "data_type": "Float32",
+        "nodata": -9999.0,
+        "valid_cells": 3653
+      }
+    },
+    {
+      "rcp": "RCP4.5",
+      "horizon": "2071-2100",
+      "period": 10,
+      "path": "asr45208010i.tif",
+      "sha256": "8ad7dfc14fd22cb8d5db803c4d42be59b7c6afd7c46f30d98371d6cd12fb9b11",
+      "bytes": 16148,
+      "source": {
+        "asc_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/asr45208010i.asc",
+        "asc_sha256": "82f28c4bf8a75e34eaeeaabd24edd5c0a5db032d3c8c83553d4fc0bed0765b6d",
+        "asc_bytes": 101044,
+        "prj_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR45208010I.prj",
+        "prj_sha256": "598758882defad5492dfaea5f69f3fcbfc1e7925a5df7c3e3a30e167f956c6fa",
+        "prj_bytes": 99,
+        "prj_path": "source_metadata/asr45208010i.prj",
+        "metadata_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR45208010I.asc.xml",
+        "metadata_sha256": "b39812394388959cab20ffef1a926f361a6c85e824e50695f95b14d4c92abd2f",
+        "metadata_bytes": 585,
+        "metadata_path": "source_metadata/asr45208010i.asc.xml"
+      },
+      "grid": {
+        "width": 150,
+        "height": 100,
+        "geotransform": [
+          -13.75,
+          0.125,
+          0.0,
+          46.625,
+          0.0,
+          -0.125
+        ],
+        "crs": "EPSG:4326",
+        "data_type": "Float32",
+        "nodata": -9999.0,
+        "valid_cells": 3653
+      }
+    },
+    {
+      "rcp": "RCP4.5",
+      "horizon": "2071-2100",
+      "period": 100,
+      "path": "asr452080100i.tif",
+      "sha256": "0878a13542f1b7219549571e8cc2c143e5510714f5cac282411629ddc51268aa",
+      "bytes": 15802,
+      "source": {
+        "asc_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/asr452080100i.asc",
+        "asc_sha256": "2574de01040b336c6312609590d68b720afac9fa913fd4df33861eafe4f2e384",
+        "asc_bytes": 100927,
+        "prj_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR452080100I.prj",
+        "prj_sha256": "598758882defad5492dfaea5f69f3fcbfc1e7925a5df7c3e3a30e167f956c6fa",
+        "prj_bytes": 99,
+        "prj_path": "source_metadata/asr452080100i.prj",
+        "metadata_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR452080100I.asc.xml",
+        "metadata_sha256": "6c2d377ad7bca3e4c1e2864adfbebcfc7a435a944e8162f10955d5e59e7ab6a6",
+        "metadata_bytes": 587,
+        "metadata_path": "source_metadata/asr452080100i.asc.xml"
+      },
+      "grid": {
+        "width": 150,
+        "height": 100,
+        "geotransform": [
+          -13.75,
+          0.125,
+          0.0,
+          46.625,
+          0.0,
+          -0.125
+        ],
+        "crs": "EPSG:4326",
+        "data_type": "Float32",
+        "nodata": -9999.0,
+        "valid_cells": 3653
+      }
+    },
+    {
+      "rcp": "RCP4.5",
+      "horizon": "2071-2100",
+      "period": 500,
+      "path": "asr452080500i.tif",
+      "sha256": "e02169a7bf3a52b730f10b8825be43fc1e4fb551a112c03214767a20edfebf68",
+      "bytes": 15738,
+      "source": {
+        "asc_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/asr452080500i.asc",
+        "asc_sha256": "3df65f6aa9b25fe7e373adfe67c8984364c4c796769dbb32fc592ff5374cdd4f",
+        "asc_bytes": 100966,
+        "prj_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR452080500I.prj",
+        "prj_sha256": "598758882defad5492dfaea5f69f3fcbfc1e7925a5df7c3e3a30e167f956c6fa",
+        "prj_bytes": 99,
+        "prj_path": "source_metadata/asr452080500i.prj",
+        "metadata_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR452080500I.asc.xml",
+        "metadata_sha256": "afcbe8bbc9df6b8751e6287d8781a9d0d91b2fa945813ff0618b2142336930d8",
+        "metadata_bytes": 587,
+        "metadata_path": "source_metadata/asr452080500i.asc.xml"
+      },
+      "grid": {
+        "width": 150,
+        "height": 100,
+        "geotransform": [
+          -13.75,
+          0.125,
+          0.0,
+          46.625,
+          0.0,
+          -0.125
+        ],
+        "crs": "EPSG:4326",
+        "data_type": "Float32",
+        "nodata": -9999.0,
+        "valid_cells": 3653
+      }
+    },
+    {
+      "rcp": "RCP4.5",
+      "horizon": "2071-2100",
+      "period": 1000,
+      "path": "asr4520801_3i.tif",
+      "sha256": "b300c27c134e6df0337a17c0d987e480331c875563e031034831a0165ba7af7d",
+      "bytes": 15742,
+      "source": {
+        "asc_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/Capas_enviadas_finales_adicionales_T1000/meanrelc/asr4520801_3i.asc",
+        "asc_sha256": "2437f13c68de8eb519318c334818b73f7d61d1c4a2c09837f38bf6d2d4a0b65f",
+        "asc_bytes": 100941,
+        "prj_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/Capas_enviadas_finales_adicionales_T1000/meanrelc/aSR4520801_3I.prj",
+        "prj_sha256": "598758882defad5492dfaea5f69f3fcbfc1e7925a5df7c3e3a30e167f956c6fa",
+        "prj_bytes": 99,
+        "prj_path": "source_metadata/asr4520801_3i.prj",
+        "metadata_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/Capas_enviadas_finales_adicionales_T1000/meanrelc/aSR4520801_3I.asc.xml",
+        "metadata_sha256": "257866e5f1eaa57495026b7cb8a9b15292b82fe1836be450fd5877e88febd4d2",
+        "metadata_bytes": 615,
+        "metadata_path": "source_metadata/asr4520801_3i.asc.xml"
+      },
+      "grid": {
+        "width": 150,
+        "height": 100,
+        "geotransform": [
+          -13.75,
+          0.125,
+          0.0,
+          46.625,
+          0.0,
+          -0.125
+        ],
+        "crs": "EPSG:4326",
+        "data_type": "Float32",
+        "nodata": -9999.0,
+        "valid_cells": 3653
+      }
+    },
+    {
+      "rcp": "RCP8.5",
+      "horizon": "2011-2040",
+      "period": 10,
+      "path": "asr85202010i.tif",
+      "sha256": "c5c33be3dc59d1fd49cb1146947fd85f26d2b77122e3f4161142785752709af4",
+      "bytes": 16482,
+      "source": {
+        "asc_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/asr85202010i.asc",
+        "asc_sha256": "48c69bd7b63db1efb67427077904e7835356d4fc84847de1f682a1aa392702bc",
+        "asc_bytes": 101349,
+        "prj_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR85202010I.prj",
+        "prj_sha256": "598758882defad5492dfaea5f69f3fcbfc1e7925a5df7c3e3a30e167f956c6fa",
+        "prj_bytes": 99,
+        "prj_path": "source_metadata/asr85202010i.prj",
+        "metadata_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR85202010I.asc.xml",
+        "metadata_sha256": "95a410b30217218e850b9501125d3c658199c7af74cc5f0bc52d68a26498f8a0",
+        "metadata_bytes": 585,
+        "metadata_path": "source_metadata/asr85202010i.asc.xml"
+      },
+      "grid": {
+        "width": 150,
+        "height": 100,
+        "geotransform": [
+          -13.75,
+          0.125,
+          0.0,
+          46.625,
+          0.0,
+          -0.125
+        ],
+        "crs": "EPSG:4326",
+        "data_type": "Float32",
+        "nodata": -9999.0,
+        "valid_cells": 3653
+      }
+    },
+    {
+      "rcp": "RCP8.5",
+      "horizon": "2011-2040",
+      "period": 100,
+      "path": "asr852020100i.tif",
+      "sha256": "0940b3d31a33350b0f3b73852b2def87f1b197a861fc2dfcfba2ee11874a18ef",
+      "bytes": 16410,
+      "source": {
+        "asc_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/asr852020100i.asc",
+        "asc_sha256": "4be5c73595892b0a362edd875b4d3512fca3e992e8f9d013796be9c6d0b76ddb",
+        "asc_bytes": 101308,
+        "prj_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR852020100I.prj",
+        "prj_sha256": "598758882defad5492dfaea5f69f3fcbfc1e7925a5df7c3e3a30e167f956c6fa",
+        "prj_bytes": 99,
+        "prj_path": "source_metadata/asr852020100i.prj",
+        "metadata_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR852020100I.asc.xml",
+        "metadata_sha256": "a99c7cc10ccdac93ae9e9f2967bc3b28ec770f6c504e8ea934c257cf7db7e39b",
+        "metadata_bytes": 587,
+        "metadata_path": "source_metadata/asr852020100i.asc.xml"
+      },
+      "grid": {
+        "width": 150,
+        "height": 100,
+        "geotransform": [
+          -13.75,
+          0.125,
+          0.0,
+          46.625,
+          0.0,
+          -0.125
+        ],
+        "crs": "EPSG:4326",
+        "data_type": "Float32",
+        "nodata": -9999.0,
+        "valid_cells": 3653
+      }
+    },
+    {
+      "rcp": "RCP8.5",
+      "horizon": "2011-2040",
+      "period": 500,
+      "path": "asr852020500i.tif",
+      "sha256": "fd6ba6083799b0e9a3d7edca51d25247b756658b8c02458f1fc640cf22ad0477",
+      "bytes": 16306,
+      "source": {
+        "asc_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/asr852020500i.asc",
+        "asc_sha256": "b4c8856bb75ac3ae7de28e419e5f75bff6fde5c292912c848e743b5401808463",
+        "asc_bytes": 101310,
+        "prj_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR852020500I.prj",
+        "prj_sha256": "598758882defad5492dfaea5f69f3fcbfc1e7925a5df7c3e3a30e167f956c6fa",
+        "prj_bytes": 99,
+        "prj_path": "source_metadata/asr852020500i.prj",
+        "metadata_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR852020500I.asc.xml",
+        "metadata_sha256": "875d268607357e48dcbe846dc4414ce99e1b81e69abaaaba27d8c3f16b6cea96",
+        "metadata_bytes": 587,
+        "metadata_path": "source_metadata/asr852020500i.asc.xml"
+      },
+      "grid": {
+        "width": 150,
+        "height": 100,
+        "geotransform": [
+          -13.75,
+          0.125,
+          0.0,
+          46.625,
+          0.0,
+          -0.125
+        ],
+        "crs": "EPSG:4326",
+        "data_type": "Float32",
+        "nodata": -9999.0,
+        "valid_cells": 3653
+      }
+    },
+    {
+      "rcp": "RCP8.5",
+      "horizon": "2011-2040",
+      "period": 1000,
+      "path": "asr8520201_3i.tif",
+      "sha256": "39f5b4914d2cb51771ce56eb4e031f7ef81bc878f59328963bdf49c4ddfa0992",
+      "bytes": 16360,
+      "source": {
+        "asc_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/Capas_enviadas_finales_adicionales_T1000/meanrelc/asr8520201_3i.asc",
+        "asc_sha256": "041791e6ebdd03f92b26d2772346edacccb15776e0f8f604d6ef9c8725ed59fd",
+        "asc_bytes": 101284,
+        "prj_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/Capas_enviadas_finales_adicionales_T1000/meanrelc/aSR8520201_3I.prj",
+        "prj_sha256": "598758882defad5492dfaea5f69f3fcbfc1e7925a5df7c3e3a30e167f956c6fa",
+        "prj_bytes": 99,
+        "prj_path": "source_metadata/asr8520201_3i.prj",
+        "metadata_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/Capas_enviadas_finales_adicionales_T1000/meanrelc/aSR8520201_3I.asc.xml",
+        "metadata_sha256": "19db8febb3da469f119b580864d20c03cf43dabd6e873adb624bdcceec3bb949",
+        "metadata_bytes": 615,
+        "metadata_path": "source_metadata/asr8520201_3i.asc.xml"
+      },
+      "grid": {
+        "width": 150,
+        "height": 100,
+        "geotransform": [
+          -13.75,
+          0.125,
+          0.0,
+          46.625,
+          0.0,
+          -0.125
+        ],
+        "crs": "EPSG:4326",
+        "data_type": "Float32",
+        "nodata": -9999.0,
+        "valid_cells": 3653
+      }
+    },
+    {
+      "rcp": "RCP8.5",
+      "horizon": "2041-2070",
+      "period": 10,
+      "path": "asr85205010i.tif",
+      "sha256": "0f1cf5944ca52427108a2b5345bac3ba9b4dbed13cb6699de19a52f4f7c4a7ab",
+      "bytes": 16390,
+      "source": {
+        "asc_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/asr85205010i.asc",
+        "asc_sha256": "897feff344452619964c0fecfb6b1ffebda031495ea5e405b03fe4f6a9cc7c90",
+        "asc_bytes": 101245,
+        "prj_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR85205010I.prj",
+        "prj_sha256": "598758882defad5492dfaea5f69f3fcbfc1e7925a5df7c3e3a30e167f956c6fa",
+        "prj_bytes": 99,
+        "prj_path": "source_metadata/asr85205010i.prj",
+        "metadata_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR85205010I.asc.xml",
+        "metadata_sha256": "b472b5ecf047ce81e127e051204486e24aeea0f9a9f6c2c0f6f0c8598fc9e863",
+        "metadata_bytes": 585,
+        "metadata_path": "source_metadata/asr85205010i.asc.xml"
+      },
+      "grid": {
+        "width": 150,
+        "height": 100,
+        "geotransform": [
+          -13.75,
+          0.125,
+          0.0,
+          46.625,
+          0.0,
+          -0.125
+        ],
+        "crs": "EPSG:4326",
+        "data_type": "Float32",
+        "nodata": -9999.0,
+        "valid_cells": 3653
+      }
+    },
+    {
+      "rcp": "RCP8.5",
+      "horizon": "2041-2070",
+      "period": 100,
+      "path": "asr852050100i.tif",
+      "sha256": "429535f2e9b91a9876996c2cd575fcf5ba6238777630414629607f39e4d6b6cd",
+      "bytes": 16038,
+      "source": {
+        "asc_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/asr852050100i.asc",
+        "asc_sha256": "38b62d14c8a67785f161078dd89ca3a690aa1176be6b21d8a171fc0c75d39514",
+        "asc_bytes": 101003,
+        "prj_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR852050100I.prj",
+        "prj_sha256": "598758882defad5492dfaea5f69f3fcbfc1e7925a5df7c3e3a30e167f956c6fa",
+        "prj_bytes": 99,
+        "prj_path": "source_metadata/asr852050100i.prj",
+        "metadata_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR852050100I.asc.xml",
+        "metadata_sha256": "2af8710859bef3af9fa3f2725629b69447654b5bf4c7a5df99ceb6b62ed2e50a",
+        "metadata_bytes": 587,
+        "metadata_path": "source_metadata/asr852050100i.asc.xml"
+      },
+      "grid": {
+        "width": 150,
+        "height": 100,
+        "geotransform": [
+          -13.75,
+          0.125,
+          0.0,
+          46.625,
+          0.0,
+          -0.125
+        ],
+        "crs": "EPSG:4326",
+        "data_type": "Float32",
+        "nodata": -9999.0,
+        "valid_cells": 3653
+      }
+    },
+    {
+      "rcp": "RCP8.5",
+      "horizon": "2041-2070",
+      "period": 500,
+      "path": "asr852050500i.tif",
+      "sha256": "6b9b8c4e98bab08cc76f8dcdaf2fd0685fae3839b199649e760808f844a2c7b3",
+      "bytes": 15924,
+      "source": {
+        "asc_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/asr852050500i.asc",
+        "asc_sha256": "6fa98eb5dc6402284ce172dff20121e3e526098373e13893e8193b40959510c3",
+        "asc_bytes": 100958,
+        "prj_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR852050500I.prj",
+        "prj_sha256": "598758882defad5492dfaea5f69f3fcbfc1e7925a5df7c3e3a30e167f956c6fa",
+        "prj_bytes": 99,
+        "prj_path": "source_metadata/asr852050500i.prj",
+        "metadata_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR852050500I.asc.xml",
+        "metadata_sha256": "d04064386ac25a6b7175528cf87c3376d0c98ba429e366ed415807074b773e03",
+        "metadata_bytes": 587,
+        "metadata_path": "source_metadata/asr852050500i.asc.xml"
+      },
+      "grid": {
+        "width": 150,
+        "height": 100,
+        "geotransform": [
+          -13.75,
+          0.125,
+          0.0,
+          46.625,
+          0.0,
+          -0.125
+        ],
+        "crs": "EPSG:4326",
+        "data_type": "Float32",
+        "nodata": -9999.0,
+        "valid_cells": 3653
+      }
+    },
+    {
+      "rcp": "RCP8.5",
+      "horizon": "2041-2070",
+      "period": 1000,
+      "path": "asr8520501_3i.tif",
+      "sha256": "0d82c7d396d0f3663debf351eb60fb59c1cb78a3728f3158f537852f12e640f4",
+      "bytes": 15948,
+      "source": {
+        "asc_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/Capas_enviadas_finales_adicionales_T1000/meanrelc/asr8520501_3i.asc",
+        "asc_sha256": "7353d521f441b08c78a31f784ac6e45efaf5553e45de9f530d78292386851f9f",
+        "asc_bytes": 100928,
+        "prj_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/Capas_enviadas_finales_adicionales_T1000/meanrelc/aSR8520501_3I.prj",
+        "prj_sha256": "598758882defad5492dfaea5f69f3fcbfc1e7925a5df7c3e3a30e167f956c6fa",
+        "prj_bytes": 99,
+        "prj_path": "source_metadata/asr8520501_3i.prj",
+        "metadata_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/Capas_enviadas_finales_adicionales_T1000/meanrelc/aSR8520501_3I.asc.xml",
+        "metadata_sha256": "40ced67676980372e3dd983a5c32deffe4967ae2b470020be02ac43b44aed123",
+        "metadata_bytes": 615,
+        "metadata_path": "source_metadata/asr8520501_3i.asc.xml"
+      },
+      "grid": {
+        "width": 150,
+        "height": 100,
+        "geotransform": [
+          -13.75,
+          0.125,
+          0.0,
+          46.625,
+          0.0,
+          -0.125
+        ],
+        "crs": "EPSG:4326",
+        "data_type": "Float32",
+        "nodata": -9999.0,
+        "valid_cells": 3653
+      }
+    },
+    {
+      "rcp": "RCP8.5",
+      "horizon": "2071-2100",
+      "period": 10,
+      "path": "asr85208010i.tif",
+      "sha256": "5897655d29134689ec3564afeeaa366d12db4d6f9a54886cbcc8545988532534",
+      "bytes": 15832,
+      "source": {
+        "asc_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/asr85208010i.asc",
+        "asc_sha256": "be576205e7620c38b76704ec0b7485736c110c70badd8b083ff43af684a31027",
+        "asc_bytes": 101054,
+        "prj_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR85208010I.prj",
+        "prj_sha256": "598758882defad5492dfaea5f69f3fcbfc1e7925a5df7c3e3a30e167f956c6fa",
+        "prj_bytes": 99,
+        "prj_path": "source_metadata/asr85208010i.prj",
+        "metadata_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR85208010I.asc.xml",
+        "metadata_sha256": "dce28849a57a689a15254d648b5a732d978ae71698e7b7df94aa8b3048a74372",
+        "metadata_bytes": 585,
+        "metadata_path": "source_metadata/asr85208010i.asc.xml"
+      },
+      "grid": {
+        "width": 150,
+        "height": 100,
+        "geotransform": [
+          -13.75,
+          0.125,
+          0.0,
+          46.625,
+          0.0,
+          -0.125
+        ],
+        "crs": "EPSG:4326",
+        "data_type": "Float32",
+        "nodata": -9999.0,
+        "valid_cells": 3653
+      }
+    },
+    {
+      "rcp": "RCP8.5",
+      "horizon": "2071-2100",
+      "period": 100,
+      "path": "asr852080100i.tif",
+      "sha256": "5f457b6b13f1f8a077ca7fa2eb575b307bc0016db1ee70656441afa6771ac2aa",
+      "bytes": 15648,
+      "source": {
+        "asc_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/asr852080100i.asc",
+        "asc_sha256": "7dbf1b81b8cc0b2c1ec2dffb10d579a86e7b89a38b0f1c74011d59a84692ca8d",
+        "asc_bytes": 100913,
+        "prj_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR852080100I.prj",
+        "prj_sha256": "598758882defad5492dfaea5f69f3fcbfc1e7925a5df7c3e3a30e167f956c6fa",
+        "prj_bytes": 99,
+        "prj_path": "source_metadata/asr852080100i.prj",
+        "metadata_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR852080100I.asc.xml",
+        "metadata_sha256": "c2971f45dbf8a5b33f3a8887f8b0d430de2e1507c34e9d8e04a8bd6c2768c837",
+        "metadata_bytes": 587,
+        "metadata_path": "source_metadata/asr852080100i.asc.xml"
+      },
+      "grid": {
+        "width": 150,
+        "height": 100,
+        "geotransform": [
+          -13.75,
+          0.125,
+          0.0,
+          46.625,
+          0.0,
+          -0.125
+        ],
+        "crs": "EPSG:4326",
+        "data_type": "Float32",
+        "nodata": -9999.0,
+        "valid_cells": 3653
+      }
+    },
+    {
+      "rcp": "RCP8.5",
+      "horizon": "2071-2100",
+      "period": 500,
+      "path": "asr852080500i.tif",
+      "sha256": "9f42895436e28b08a7e0e9a05558794e7df3ea84a554ffbf9acf78a88ea992df",
+      "bytes": 15730,
+      "source": {
+        "asc_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/asr852080500i.asc",
+        "asc_sha256": "e24f109030a773069e77c6dc45ef8c8595c927382b6c27c41c3a3283d286263a",
+        "asc_bytes": 100913,
+        "prj_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR852080500I.prj",
+        "prj_sha256": "598758882defad5492dfaea5f69f3fcbfc1e7925a5df7c3e3a30e167f956c6fa",
+        "prj_bytes": 99,
+        "prj_path": "source_metadata/asr852080500i.prj",
+        "metadata_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/SQRT_R/meanrelc/aSR852080500I.asc.xml",
+        "metadata_sha256": "23dca2f20027c07e64da5120e1dcfd59c2968292144dd3f65b027e9b89cdbeb7",
+        "metadata_bytes": 587,
+        "metadata_path": "source_metadata/asr852080500i.asc.xml"
+      },
+      "grid": {
+        "width": 150,
+        "height": 100,
+        "geotransform": [
+          -13.75,
+          0.125,
+          0.0,
+          46.625,
+          0.0,
+          -0.125
+        ],
+        "crs": "EPSG:4326",
+        "data_type": "Float32",
+        "nodata": -9999.0,
+        "valid_cells": 3653
+      }
+    },
+    {
+      "rcp": "RCP8.5",
+      "horizon": "2071-2100",
+      "period": 1000,
+      "path": "asr8520801_3i.tif",
+      "sha256": "61f9064e1e94c8f77d8614f84cfaddf2dd6da214a18af76006b8cba9af4bb62d",
+      "bytes": 15800,
+      "source": {
+        "asc_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/Capas_enviadas_finales_adicionales_T1000/meanrelc/asr8520801_3i.asc",
+        "asc_sha256": "60956c0c21370fded42765b94c8c94472d4a6b6bcfe80c92893f1f882a1113d1",
+        "asc_bytes": 100863,
+        "prj_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/Capas_enviadas_finales_adicionales_T1000/meanrelc/aSR8520801_3I.prj",
+        "prj_sha256": "598758882defad5492dfaea5f69f3fcbfc1e7925a5df7c3e3a30e167f956c6fa",
+        "prj_bytes": 99,
+        "prj_path": "source_metadata/asr8520801_3i.prj",
+        "metadata_url": "https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/Capas_enviadas_finales_adicionales_T1000/meanrelc/aSR8520801_3I.asc.xml",
+        "metadata_sha256": "4168ba68f8090c161a570c0367c787f875a9a462396a6e70e8e1bb13daf9a0dd",
+        "metadata_bytes": 615,
+        "metadata_path": "source_metadata/asr8520801_3i.asc.xml"
+      },
+      "grid": {
+        "width": 150,
+        "height": 100,
+        "geotransform": [
+          -13.75,
+          0.125,
+          0.0,
+          46.625,
+          0.0,
+          -0.125
+        ],
+        "crs": "EPSG:4326",
+        "data_type": "Float32",
+        "nodata": -9999.0,
+        "valid_cells": 3653
+      }
+    }
+  ]
+}

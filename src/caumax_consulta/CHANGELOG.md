@@ -1,3 +1,12 @@
+# HidroCAUMAX 1.0.104 (10/12/2026)
+
+- Ccc sin huecos interiores en la cobertura oficial: se añaden las 24 capas CEDEX SQRT-R de tasas medias completas (meanrelc), además de las 24 significativas. Todos los valores significativos coinciden exactamente. No se realiza kriging ni interpolación espacial ni se inventan valores fuera del ámbito CEDEX. Cálculo sin conexión, con verificación de fuentes y SHA-256.
+- Cada alternativa informa de la superficie de cuenca con tasas no significativas (α=0,10). La procedencia se conserva en la selección, proyecto guardado, informe, ráster y recorte; Ccc y la interpolación existente en ln(T) mantienen sus fórmulas.
+- Panel climático: separadores azul oscuro entre escenarios y después de Horizonte; columnas ampliadas un 10 % y un 5 % adicional; aviso azul abreviado y Aplicar/Restaurar apilados a la derecha. Se oculta la línea de contexto válida. Se reduce otro 10 % la altura de los seis botones y se usan «Recorte capa» y «Exportar capa».
+- Una consulta recuperada distingue el Ccc histórico de una corrección activa. Aplicar/Restaurar requieren el cálculo nativo preparado; las ayudas explican el orden Aplicar → Recorte → Exportar/Editar. El cálculo de alternativas sigue siendo automático.
+- Método racional: resultados numéricos más estrechos, formato coherente de Ccc, texto Pd-T centrado verticalmente y fondo rojo muy claro en su celda; precisión y valores conservados.
+- IC-5.2 y SNCZI: unidades a la derecha del Factor R medio; título «Erosividad de la lluvia: Factor R - USLE (MITECO · INES, 25x25m)»; se elimina la línea visible de fuente. «Manejo Proyecto» pasa a la izquierda del botón de guardado, con «Guardar APLICACIÓN» en el Método racional.
+
 # HidroCAUMAX 1.0.103 (10/12/2026)
 
 - Panel climático: líneas azul oscuro de 3 píxeles entre escenarios y a la derecha de Horizonte. Columnas ampliadas un 10 % y un 5 % adicional. Aviso azul y controles de aplicación en una columna a la derecha; estado de Ccc debajo. Nota inferior: «Tasas del CEDEX (SQRT-R, α=0,10)».

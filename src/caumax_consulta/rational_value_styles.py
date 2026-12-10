@@ -18,7 +18,8 @@ from .rational_precipitation_link import install_precipitation_link
 
 FINAL_FIELDS = frozenset(('txtArea', 'txtIntensity', 'txtCFactor', 'txtUniformity'))
 CORRECTOR_COLOR = '#003366'
-RAINFALL_BACKGROUND = '#ECF8FF'
+RAINFALL_BACKGROUND = '#FFF2F2'
+CLIMATE_BACKGROUND = '#ECF8FF'
 _ATTRIBUTE = '_hidrocaumax_rational_value_styles'
 _LABELS = ('label', 'label_18', 'label_4', 'label_3', 'label_14', 'labelIntensity',
            'label_10', 'label_7', 'labelCorrectedRainfall', 'label_12', 'label_11',
@@ -220,7 +221,8 @@ class RationalValueStyles(QObject):
                 if color:
                     declarations += f' color: {color};'
                 if precipitation_input:
-                    declarations += f' background-color: {RAINFALL_BACKGROUND};'
+                    background = RAINFALL_BACKGROUND if name == 'txtRainfall' else CLIMATE_BACKGROUND
+                    declarations += f' background-color: {background};'
                 rule = f'\n{_MARK_START}\n'
                 if '{' in base:
                     kind = 'QLabel' if isinstance(widget, QLabel) else 'QLineEdit'

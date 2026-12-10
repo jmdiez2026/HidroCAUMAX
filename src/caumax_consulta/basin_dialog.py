@@ -813,7 +813,7 @@ class BasinDialog(QDialog):
         drainage_group.visibility_changed.connect(self._drainage_visibility_changed)
         drainage_group.export_requested.connect(self._export_hydrology)
         self._refresh_drainage_controls()
-        reports = QGroupBox('Informe', self)
+        reports = QGroupBox('', self)
         self._analysis_report_group = reports
         reports.setSizePolicy(QSizePolicy.Preferred,QSizePolicy.Fixed)
         report_layout = QGridLayout(reports)
@@ -822,7 +822,7 @@ class BasinDialog(QDialog):
         # Save and open the current consultation first; PDF output is last.
         # Keep the existing save/open/report handlers and closing controls.
         self.save_project_button = QPushButton(
-            'Guardar Aplicación' if is_rational_query(query) else 'Guardar consulta Caudales SNZI',
+            'Guardar APLICACIÓN' if is_rational_query(query) else 'Guardar consulta Caudales SNZI',
             reports)
         self.save_project_button.setEnabled(False)
         self.save_project_button.setMinimumWidth(0)
@@ -868,7 +868,17 @@ class BasinDialog(QDialog):
             'QPushButton:pressed { background-color: #EDB0AA; } '
             'QPushButton:disabled { background-color: #F8ECEA; color: #A79390; border-color: #E3CBC7; }')
         self._report_layout = report_layout
-        self._report_contents = (*report_buttons[:3], buttons)
+        self.project_save_row = QWidget(reports)
+        save_row = QHBoxLayout(self.project_save_row)
+        save_row.setContentsMargins(0, 0, 0, 0)
+        save_row.setSpacing(6)
+        self.project_management_label = QLabel('Manejo Proyecto', self.project_save_row)
+        title_font = QFont(self.font())
+        title_font.setBold(True)
+        self.project_management_label.setFont(title_font)
+        save_row.addWidget(self.project_management_label)
+        save_row.addWidget(self.save_project_button)
+        self._report_contents = (self.project_save_row, self.open_project_button, self.report_button, buttons)
         self._report_columns = None
         self._layout_report_controls(4)
         outer.addWidget(reports)
@@ -1153,11 +1163,14 @@ class BasinDialog(QDialog):
 
     def _fit_report_controls(self):
         available = self._usable_group_width(self._analysis_report_group)
-        buttons = (*self._report_contents[:3], self.close_button)
+        buttons = (self.save_project_button, self.open_project_button, self.report_button, self.close_button)
         font = QFont(self.body_scroll.widget().font())
         for button in buttons:
             if button.font() != font:
                 button.setFont(font)
+        title_font = QFont(font)
+        title_font.setBold(True)
+        self.project_management_label.setFont(title_font)
         widths = [max(widget.minimumSizeHint().width(), widget.sizeHint().width())
                   for widget in self._report_contents]
         spacing = self._report_layout.horizontalSpacing()
@@ -1467,9 +1480,9 @@ class BasinDialog(QDialog):
         self._rational_input_handler = handler
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
 
-    def set_rational_climate_handler(self, read_period, apply_record, read_selection):
+    def set_rational_climate_handler(self, read_period, apply_record, read_selection, read_ready=None):
         if self._climate_panel is not None:
-            self._climate_panel.set_link(read_period, apply_record, read_selection)
+            self._climate_panel.set_link(read_period, apply_record, read_selection, read_ready)
 
     def rational_p0_input(self):
         """Return the committed raw P₀ and its source for the live rational dialog."""

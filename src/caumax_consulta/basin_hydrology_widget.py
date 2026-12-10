@@ -849,7 +849,7 @@ class BasinHydrologyWidget(QWidget):
         layout.setSpacing(3)
         bold = QFont(self.font())
         bold.setBold(True)
-        self.r_title_label = QLabel('Erosividad de la lluvia: Factor R - USLE (INES, 25x25m)', self.r_group)
+        self.r_title_label = QLabel('Erosividad de la lluvia: Factor R - USLE (MITECO · INES, 25x25m)', self.r_group)
         self.r_title_label.setFont(bold)
         self.r_title_label.setWordWrap(True)
         layout.addWidget(self.r_title_label)
@@ -858,13 +858,14 @@ class BasinHydrologyWidget(QWidget):
         self.r_value_label.setObjectName('HidroCAUMAXErosivityValue')
         self.r_value_label.setFont(bold)
         self.r_value_label.setStyleSheet('QLabel { color: #C00000; }')
-        self.r_result_row = _SingleLineResultRow((self.r_factor_label, self.r_value_label), self.r_group)
+        self.r_units_label = QLabel(self.r_group)
+        self.r_units_label.setTextFormat(Qt.PlainText)
+        self.r_result_row = _SingleLineResultRow((self.r_factor_label, self.r_value_label, self.r_units_label), self.r_group)
         layout.addWidget(self.r_result_row)
         self.r_stats_label = QLabel('Máximo: — · Mínimo: — · Desv. típica: —', self.r_group)
-        self.r_units_label = QLabel(self.r_group)
         self.r_source_label = QLabel(self.r_group)
         self.r_status_label = QLabel('Pendiente de cálculo.', self.r_group)
-        for label in (self.r_stats_label, self.r_units_label, self.r_source_label, self.r_status_label):
+        for label in (self.r_stats_label, self.r_status_label):
             label.setTextFormat(Qt.PlainText)
             label.setWordWrap(True)
             layout.addWidget(label)
@@ -927,7 +928,7 @@ class BasinHydrologyWidget(QWidget):
         self.r_units_label.setVisible(self._r_result is not None)
         self.r_source_label.setText('Fuente: ' + source if source else '')
         self.r_source_label.setToolTip(str(record.get('source_path') or '') if self._r_result is not None else '')
-        self.r_source_label.setVisible(bool(source))
+        self.r_source_label.hide()
         text = str(status)
         if not text:
             text = ('Cobertura parcial de la cuenca.' if self._r_result is not None

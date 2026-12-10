@@ -145,7 +145,10 @@ class DialogLayoutTests(unittest.TestCase):
                 centers = [button.mapTo(group, button.rect().center()) for button in buttons]
                 if dialog._report_columns == 4:
                     self.assertEqual(len({point.y() for point in centers}), 1)
-                    self.assertLessEqual(abs(buttons[0].x()-bounds.left()),1)
+                    title = dialog.project_management_label
+                    self.assertLessEqual(abs(title.mapTo(group, QPoint()).x()-bounds.left()),1)
+                    self.assertGreater(buttons[0].mapTo(group, QPoint()).x(),
+                                       title.mapTo(group, title.rect().topRight()).x())
                     close_right=dialog.close_button.mapTo(group,dialog.close_button.rect().topRight()).x()
                     self.assertLessEqual(abs(close_right-bounds.right()),1)
                     close_left=dialog.close_button.mapTo(group,QPoint()).x()

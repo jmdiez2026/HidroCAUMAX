@@ -7,6 +7,7 @@ The original CEDEX rasters and native CAUMAX calculator are never modified.
 import math
 import hashlib
 import json
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -100,10 +101,10 @@ CATALOGUE = 'https://ceh.cedex.es/web/Imp_CClimatico_Pmax.htm'
 BUNDLED_CATALOGUE = Path(__file__).resolve().parent / 'data' / 'climate_cedex' / 'catalogue.json'
 
 
-def _bundled_records():
+def _bundled_records(catalogue=None):
     """Require the complete installed catalogue, never a partial online cache."""
     try:
-        document = json.loads(BUNDLED_CATALOGUE.read_text(encoding='utf-8'))
+        document = json.loads((catalogue or BUNDLED_CATALOGUE).read_text(encoding='utf-8'))
         entries = document['rasters']
         expected = {(s, h, p) for s in SCENARIOS for h in HORIZONS for p in PERIODS}
         records = {(r['rcp'], r['horizon'], r['period']): r for r in entries}
@@ -115,8 +116,8 @@ def _bundled_records():
                          'Reinstala el paquete completo de HidroCAUMAX; no se descargan capas durante el cálculo.') from error
 
 
-def _verified_file(relative, digest):
-    root = BUNDLED_CATALOGUE.parent.resolve()
+def _verified_file(relative, digest, catalogue=None):
+    root = (catalogue or BUNDLED_CATALOGUE).parent.resolve()
     try:
         path = (root / relative).resolve()
         path.relative_to(root)
@@ -128,16 +129,17 @@ def _verified_file(relative, digest):
                          'Reinstala el paquete completo de HidroCAUMAX.') from error
 
 
-def official_raster(folder, rcp, horizon, period, cancelled=lambda: False):
+def official_raster(folder, rcp, horizon, period, cancelled=lambda: False, *, all_mean=False):
     """Return the verified bundled layer. ``folder`` is retained for API compatibility."""
     key = raster_key(rcp, horizon, period)
     if cancelled():
         raise InterruptedError('Cálculo CEDEX cancelado.')
-    record = _bundled_records()[key]
+    catalogue = BUNDLED_CATALOGUE.parent / 'all_mean' / 'catalogue.json' if all_mean else BUNDLED_CATALOGUE
+    record = _bundled_records(catalogue)[key]
     try:
-        path = _verified_file(record['path'], record['sha256'])
+        path = _verified_file(record['path'], record['sha256'], catalogue)
         for kind in ('prj', 'metadata'):
-            _verified_file(record['source'][kind + '_path'], record['source'][kind + '_sha256'])
+            _verified_file(record['source'][kind + '_path'], record['source'][kind + '_sha256'], catalogue)
         grid = record['grid']
     except (KeyError, TypeError) as error:
         raise ValueError('Registro CEDEX incorporado incompleto; reinstala HidroCAUMAX.') from error
@@ -169,7 +171,14 @@ def resolve_sources(folder, cache, rcp, horizon, period, cancelled=lambda: False
     return source_pair(mapping, rcp, horizon, period)
 
 
-def factor_raster(sources, destination, *, period, rcp, horizon, cancelled=lambda: False):
+def resolve_complete_sources(rcp, horizon, period, cancelled=lambda: False):
+    """Explicitly select verified official all-mean rates; never infer from a name."""
+    return [(official_raster(None, rcp, horizon, anchor, cancelled, all_mean=True), weight)
+            for anchor, weight in period_anchors(period)]
+
+
+def factor_raster(sources, destination, *, period, rcp, horizon, cancelled=lambda: False,
+                  data_basis='significant_mean'):
     """Materialize Ccc in the original CEDEX grid; NoData is never imputed."""
     anchors = period_anchors(period)
     if (len(sources) != len(anchors) or any(not math.isclose(float(weight), expected, abs_tol=1e-12, rel_tol=0)
@@ -241,6 +250,7 @@ def factor_raster(sources, destination, *, period, rcp, horizon, cancelled=lambd
             'HIDROCAUMAX_CCC_RCP': rcp, 'HIDROCAUMAX_CCC_HORIZON': horizon,
             'HIDROCAUMAX_CCC_SOURCES': ' | '.join(str(s) for s, w in sources),
             'HIDROCAUMAX_CCC_WEIGHTS': ' | '.join(str(w) for s, w in sources),
+            'HIDROCAUMAX_CCC_DATA_BASIS': data_basis,
         }.items():
             output.SetMetadataItem(key, value)
         output.FlushCache()
@@ -268,3 +278,37 @@ def factor_statistics(analysis, path, cancelled=lambda: False):
     record['factor'] = float(record['mean_mm'])
     record['delta_percent'] = 100.0 * (record['factor'] - 1.0)
     return record
+
+
+def complete_factor_statistics(analysis, path, significant_sources, *, period, rcp, horizon,
+                               cancelled=lambda: False):
+    """Report exact basin coverage of complete means and their significant subset.
+
+    A cell interpolated in ln(T) is significant here only when both official
+    anchor cells pass the published mask. No spatial interpolation is performed.
+    """
+    from .basin_hydrology import basin_raster_mean
+    record = factor_statistics(analysis, path, cancelled)
+    with tempfile.TemporaryDirectory(prefix='hidrocaumax-significance-') as temporary:
+        significant_path = Path(temporary) / 'significant.tif'
+        factor_raster(significant_sources, significant_path, period=period, rcp=rcp,
+                      horizon=horizon, cancelled=cancelled)
+        significant = basin_raster_mean(analysis, str(significant_path), physical_unit='ratio',
+                                       cancelled=cancelled)
+    fraction = min(record['valid_fraction'], max(0., float(significant['valid_fraction'])))
+    record.update(data_basis='official_mean_complete', significant_fraction=fraction,
+                  non_significant_fraction=max(0., record['valid_fraction'] - fraction),
+                  significant_sources=[source for source, _ in significant_sources])
+    return record
+
+
+def coverage_notice(record):
+    """Visible provenance for official values outside the significance mask."""
+    if not record or record.get('data_basis') != 'official_mean_complete':
+        return ''
+    fraction = float(record.get('non_significant_fraction', 0.))
+    if fraction <= 1e-8:
+        return ''
+    area = f'{100 * fraction:.2f}'.replace('.', ',')
+    return (f'{area} % de la cuenca usa tasas medias oficiales no significativas (α=0,10). '
+            'Huecos cubiertos con datos CEDEX, sin interpolación espacial.')
