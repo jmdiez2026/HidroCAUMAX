@@ -1,0 +1,44 @@
+name: Validación temporal Resultado Método racional dos filas
+on:
+  push:
+    branches:
+      - fix/rational-result-two-pairs-20261210
+permissions:
+  contents: read
+jobs:
+  layout:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar Qt y PyQGIS
+        run: |
+          sudo sed -i -E 's#https?://[^/]+\.archive\.ubuntu\.com/ubuntu/?#https://archive.ubuntu.com/ubuntu/#g' /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-qgis python3-gdal
+      - name: Obtener formulario CAUMAX original de referencia
+        run: |
+          mkdir -p "$RUNNER_TEMP/caumax-original" "$RUNNER_TEMP/xdg-runtime"
+          chmod 700 "$RUNNER_TEMP/xdg-runtime"
+          curl -fsSL --retry 2 --max-time 45 https://raw.githubusercontent.com/samuelsl27/Caumax_v30_QGIS_4/5d8e5ddd92e552d5fba627fda0836ef0255e0be7/desarrollo/caumax/rationalmethoddialog.ui -o "$RUNNER_TEMP/caumax-original/rationalmethoddialog.ui"
+          test -s "$RUNNER_TEMP/caumax-original/rationalmethoddialog.ui"
+      - name: Verificar el formulario real, disposición, señales, GEA y redimensionado
+        env:
+          HIDROCAUMAX_CAUMAX_SOURCE: ${{ runner.temp }}/caumax-original
+          XDG_RUNTIME_DIR: ${{ runner.temp }}/xdg-runtime
+        run: |
+          set -e
+          export PYTHONPATH="$GITHUB_WORKSPACE/src:$GITHUB_WORKSPACE/tests"
+          /usr/bin/python3 -m compileall -q src/caumax_consulta/rational_dialog_sections.py tests/test_rational_original_layout.py
+          for pattern in test_rational_original_layout.py test_rational_dialog_sections.py test_native_dialog_resize.py test_rational_dialog_layout.py test_rational_layers_bridge.py test_rational_export.py; do
+            /usr/bin/python3 -m unittest discover -s tests -p "$pattern" -v
+          done
+      - name: Repetir prueba con formulario portable
+        env:
+          XDG_RUNTIME_DIR: ${{ runner.temp }}/xdg-runtime
+          HIDROCAUMAX_CAUMAX_SOURCE: /nonexistent
+        run: |
+          export PYTHONPATH="$GITHUB_WORKSPACE/src:$GITHUB_WORKSPACE/tests"
+          /usr/bin/python3 -m unittest discover -s tests -p test_rational_original_layout.py -v
