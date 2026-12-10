@@ -213,7 +213,7 @@ class RationalEffectiveInputsTests(unittest.TestCase):
                 item = block.begin()
                 while not item.atEnd():
                     fragment = item.fragment()
-                    if 'rásteres CEDEX' in fragment.text():
+                    if '[CEDEX] Serie histórica' in fragment.text():
                         suffixes.append(fragment.charFormat())
                     item += 1
                 block = block.next()
