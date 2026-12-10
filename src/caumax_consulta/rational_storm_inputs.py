@@ -14,6 +14,7 @@ NATIVE_STORM_FIELDS = {
     'torrentiality': 'txtI1Id',
 }
 STORM_INPUT_KEYS = (*NATIVE_STORM_FIELDS, 'return_period')
+_UNSET = object()
 
 
 def _number(value):
@@ -51,3 +52,28 @@ def saved_native_storm_inputs(query):
     values = {key: _number(fields.get(name)) for key, name in NATIVE_STORM_FIELDS.items()}
     values['return_period'] = _number(getattr(query, 'period', None))
     return values
+
+
+def runoff_context_from_effective_inputs(inputs):
+    """Return C and corrected P0' from one accepted native input snapshot."""
+    if not isinstance(inputs, dict):
+        return None
+    coefficient = _number(inputs.get('txtCFactor'))
+    threshold = _number(inputs.get('txtCorrectedP0'))
+    if coefficient is None or coefficient < 0 or threshold is None or threshold < 0:
+        return None
+    return {'coefficient': coefficient, 'threshold_mm': threshold}
+
+
+def saved_native_runoff_context(query, *, current_inputs=_UNSET, period=None):
+    """Read C/P0' only when the saved native result matches the current form."""
+    context = getattr(query, 'rational_context', None) or {}
+    flow = context.get('flow_result') or {}
+    inputs = flow.get('inputs')
+    if current_inputs is not _UNSET:
+        if current_inputs is None or inputs != current_inputs:
+            return None
+    accepted_period = _number(flow.get('period'))
+    if period is not None and (accepted_period is None or accepted_period != period):
+        return None
+    return runoff_context_from_effective_inputs(inputs)

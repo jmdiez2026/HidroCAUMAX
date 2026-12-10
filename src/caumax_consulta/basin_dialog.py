@@ -522,7 +522,7 @@ class BasinDialog(QDialog):
         self._storm_inputs = None
         self._storm_input_message = ''
         self._storm_native_bound = False
-        from .rational_storm_inputs import saved_native_storm_inputs
+        from .rational_storm_inputs import saved_native_runoff_context, saved_native_storm_inputs
         from .storm_blocks_widget import StormBlocksWidget
         from .storm_blocks_export import StormBlocksExportController
 
@@ -531,6 +531,9 @@ class BasinDialog(QDialog):
         if self._responsive_rational:
             self._storm_inputs = saved_native_storm_inputs(query)
         self.storm_blocks_widget.set_inputs(self._storm_inputs)
+        if self._responsive_rational:
+            self.storm_blocks_widget.set_runoff_context(
+                saved_native_runoff_context(query, period=self._storm_inputs.get('return_period')))
         self.storm_blocks_widget.changed.connect(self._storm_controls_changed)
         self._storm_export_controller = StormBlocksExportController(self.storm_blocks_widget, parent=self)
         if not self._responsive_rational:
@@ -965,7 +968,7 @@ class BasinDialog(QDialog):
         self._restore_analysis_scroll()
         self._queue_analysis_scroll_restore()
 
-    def set_rational_storm_inputs(self, inputs, message=''):
+    def set_rational_storm_inputs(self, inputs, message='', runoff_context=None):
         """Publish the current native fields without reading rainfall rasters."""
         if self._disposed or self.storm_blocks_widget is None or not self._responsive_rational:
             return
@@ -973,6 +976,7 @@ class BasinDialog(QDialog):
         self._storm_inputs = deepcopy(inputs)
         self._storm_input_message = str(message)
         self.storm_blocks_widget.set_inputs(self._storm_inputs, message=message)
+        self.storm_blocks_widget.set_runoff_context(runoff_context)
 
     def _set_snczi_storm_inputs(self, inputs, message=''):
         """Publish the current SNCZI basin and Pd(T), preserving its own context."""

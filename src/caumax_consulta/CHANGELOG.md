@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.106 (10/12/2026)
+
+- Aguacero Bloques compara la escorrentía de evento estimada por el Método Racional, \(E_R=C\cdot P\), con SCS-MOPU para una precipitación idéntica \(P=I(Tc)\cdot Tc\) y el P₀′ corregido del mismo cálculo racional aceptado.
+- La comparación informa ambas láminas en mm, el coeficiente de evento SCS y la diferencia Racional−SCS. SCS-MOPU aplica \(E=0\) si \(P\le P₀′\); si \(P>P₀′\), \(E=(P-P₀′)^2/(P+4P₀′)\). No altera el Qp, el C nativo ni el cálculo de CAUMAX, y solo aparece en el contexto del Método Racional.
+- Se conserva la comparación en consultas racionales guardadas únicamente mientras coincidan las entradas efectivas del formulario con el último resultado aceptado.
+
 # HidroCAUMAX 1.0.105 (10/12/2026)
 
 - Extensión climática sin conexión para España peninsular y todas las cuencas admitidas por el terreno y drenaje nativos de CAUMAX. Las 24 combinaciones cubren las 2.043.541 celdas válidas comprobadas; se resuelven las 29.119 celdas de 500 m (1,42 %) que quedaban sin tasa oficial.

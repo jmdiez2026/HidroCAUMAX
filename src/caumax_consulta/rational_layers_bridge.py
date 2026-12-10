@@ -1670,7 +1670,11 @@ class RationalLayersBridge(QObject):
                 setter = getattr(display, 'set_rational_storm_inputs', None)
                 if not callable(setter):
                     return
-                from .rational_storm_inputs import read_native_storm_inputs
+                from .rational_basin import capture_effective_inputs
+                from .rational_storm_inputs import (
+                    read_native_storm_inputs, runoff_context_from_effective_inputs,
+                    saved_native_runoff_context,
+                )
 
                 message = ''
                 if (getattr(display, '_resolution_pending', False)
@@ -1687,7 +1691,18 @@ class RationalLayersBridge(QObject):
                     message = 'Esperando al factor de torrencialidad de la cuenca activa.'
                 elif not binding.basin_ready or not self._basin_input_matches(binding, display):
                     message = 'Completa las variables intermedias del Método Racional para esta cuenca.'
-                setter(read_native_storm_inputs(binding.dialog), message=message)
+                storm_inputs = read_native_storm_inputs(binding.dialog)
+                effective = capture_effective_inputs(binding.dialog)
+                runoff_context = None
+                flow_result = binding.flow_result
+                if flow_result is None:
+                    runoff_context = saved_native_runoff_context(
+                        binding.basin_display_query, current_inputs=effective,
+                        period=storm_inputs.get('return_period'))
+                elif binding.flow_signature == self._flow_signature(binding):
+                    if flow_result.get('inputs') == effective:
+                        runoff_context = runoff_context_from_effective_inputs(effective)
+                setter(storm_inputs, message=message, runoff_context=runoff_context)
             finally:
                 # _basin_input_matches calls _sync_basin. Keep the guard until
                 # publication finishes so it cannot enqueue itself forever.

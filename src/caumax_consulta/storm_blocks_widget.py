@@ -636,6 +636,16 @@ class StormBlocksWidget(QWidget):
         self.summary_label = QLabel(self)
         self.summary_label.setWordWrap(True)
         self.main_layout.addWidget(self.summary_label)
+        self.runoff_comparison_label = QLabel(self)
+        self.runoff_comparison_label.setObjectName('HidroCAUMAXRunoffComparison')
+        self.runoff_comparison_label.setWordWrap(True)
+        self.runoff_comparison_label.setTextFormat(Qt.PlainText)
+        self.runoff_comparison_label.setStyleSheet(
+            'QLabel { background: #eaf3fa; border: 1px solid #6f91ad; '
+            'border-radius: 2px; padding: 4px; }')
+        self.runoff_comparison_label.hide()
+        self.main_layout.addWidget(self.runoff_comparison_label)
+        self._runoff_context = None
 
         self.panels = QWidget(self)
         self.panels.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
@@ -787,6 +797,56 @@ class StormBlocksWidget(QWidget):
             self.status_label.show()
             self._timer.start()
 
+    def set_runoff_context(self, values):
+        """Set the accepted rational C/P0' snapshot for the read-only comparison."""
+        context = None
+        if self._source_context == 'rational' and isinstance(values, dict):
+            try:
+                coefficient = float(values.get('coefficient'))
+                threshold = float(values.get('threshold_mm'))
+                if (math.isfinite(coefficient) and coefficient >= 0
+                        and math.isfinite(threshold) and threshold >= 0):
+                    context = {'coefficient': coefficient, 'threshold_mm': threshold}
+            except (TypeError, ValueError, OverflowError):
+                pass
+        if context == self._runoff_context:
+            return
+        self._runoff_context = context
+        self._update_runoff_comparison()
+
+    def _update_runoff_comparison(self):
+        if (self._source_context != 'rational' or self.result is None
+                or not self._runoff_context):
+            self.runoff_comparison_label.clear()
+            self.runoff_comparison_label.hide()
+            return
+        from .runoff_comparison import compare_runoff_depths
+        try:
+            comparison = compare_runoff_depths(
+                self.result.tc_point.depth_mm,
+                self._runoff_context['coefficient'],
+                self._runoff_context['threshold_mm'])
+        except ValueError:
+            self.runoff_comparison_label.clear()
+            self.runoff_comparison_label.hide()
+            return
+        rainfall = _number(comparison.rainfall_mm)
+        threshold = _number(comparison.threshold_mm)
+        rational = _number(comparison.rational_runoff_mm)
+        scs = _number(comparison.scs_runoff_mm)
+        scs_coefficient = _number(comparison.scs_event_coefficient)
+        difference = _number(comparison.difference_mm)
+        if comparison.rainfall_mm <= comparison.threshold_mm:
+            scs_text = 'E=0 mm (P≤P₀′) · Cevento=0,00'
+        else:
+            scs_text = f'E={scs} mm · Cevento={scs_coefficient}'
+        self.runoff_comparison_label.setText(
+            f'Comparación de escorrentía Rational–SCS-MOPU · P=I(Tc)·Tc={rainfall} mm · '
+            f'P₀′={threshold} mm\n'
+            f'Racional: E=C·P={rational} mm (C={_number(comparison.rational_coefficient)}) · '
+            f'SCS-MOPU: {scs_text} · ΔE(Racional−SCS)={difference} mm')
+        self.runoff_comparison_label.show()
+
     def set_source_context(self, context):
         """Name the supplied data without implying a native dialog in SNCZI."""
         if self._disposed:
@@ -794,6 +854,8 @@ class StormBlocksWidget(QWidget):
         if context not in ('rational', 'snczi'):
             raise ValueError('Contexto de aguacero desconocido.')
         self._source_context = context
+        if context != 'rational':
+            self._runoff_context = None
         self.duration_warning.setVisible(context == 'snczi')
         self._arranged_key = None
         self._arrange(self.width())
@@ -806,6 +868,7 @@ class StormBlocksWidget(QWidget):
             plot.empty_message = empty
             plot.update()
         self._update_input_label()
+        self._update_runoff_comparison()
         if self.result is None and not self._input_message and self._missing_inputs():
             self.status_label.setText(self._missing_message(self._missing_inputs()))
             self.status_label.show()
@@ -926,6 +989,7 @@ class StormBlocksWidget(QWidget):
         self.idf_table.setRowCount(0)
         self.block_table.setRowCount(0)
         self.summary_label.clear()
+        self._update_runoff_comparison()
         self.export_button.setEnabled(False)
         self.result_changed.emit()
 
@@ -964,6 +1028,7 @@ class StormBlocksWidget(QWidget):
             f"Id-T={_number(result.daily_intensity_mm_h)} mm/h · "
             f"Duración total D = {_compact(result.duration_minutes)} min · "
             f"Precipitación total = {_number(result.total_depth_mm)} mm")
+        self._update_runoff_comparison()
         self.status_label.clear()
         self.status_label.hide()
         self.export_button.setEnabled(True)
