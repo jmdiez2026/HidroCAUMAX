@@ -1985,10 +1985,15 @@ class RationalLayersBridge(QObject):
 
     def _current_precipitation_series(self, binding):
         if (self._running and self._bindings.get(id(binding.dialog)) is binding
-                and binding.basin_ready and binding.precipitation_blocked is None
-                and binding.precipitation_series is not None and binding.precipitation_basis is not None
-                and binding.precipitation_basis[0] == self._display_basis(binding)):
-            return dict(binding.precipitation_series)
+                and binding.basin_ready and binding.precipitation_blocked is None):
+            if (binding.precipitation_series is not None and binding.precipitation_basis is not None
+                    and binding.precipitation_basis[0] == self._display_basis(binding)):
+                values = self._climate_frequency_series(binding)
+                return dict(values) if values is not None else None
+            climate = binding.climate_adjustment
+            if climate is not None and climate.selection is not None:
+                values = climate.scaled_series(getattr(getattr(binding.dialog, 'basinCalc', None), 'rain', None))
+                return dict(values) if values is not None else None
         return None
 
     def _apply_linked_p0(self, binding, owner_ref, *, refresh=False):
