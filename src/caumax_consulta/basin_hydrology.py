@@ -205,7 +205,7 @@ def basin_raster_mean(analysis, path, *, statistics=False, profile=False, cancel
     polylines, measured in the basin metre CRS. Unsupported inputs/failures
     return unavailable with no mean. Cancellation always raises InterruptedError.
     """
-    if physical_unit not in ('mm', 'ratio', 'erosivity'):
+    if physical_unit not in ('mm', 'ratio', 'erosivity', 'climate_percent'):
         raise ValueError('Unidad de media ráster no reconocida.')
     statistics = statistics or profile
     # Only the explicit crop editor supplies physical-mm overrides. The
@@ -280,13 +280,16 @@ def basin_raster_mean(analysis, path, *, statistics=False, profile=False, cancel
         if physical_unit == 'erosivity':
             from .basin_erosivity import R_BAND_UNITS
             allowed_units = R_BAND_UNITS
+        elif physical_unit == 'climate_percent':
+            allowed_units = ('%', 'percent', 'percentage', 'porcentaje', 'pct')
         else:
             allowed_units = (("mm", "millimeter", "millimeters", "millimetre", "millimetres")
                              if physical_unit == 'mm' else
                              ('1', 'ratio', 'dimensionless', 'adimensional', 'i1/id', 'i1id'))
         if unit and unit not in allowed_units:
             expected = ('milímetros' if physical_unit == 'mm' else
-                        'unidades originales INES de R' if physical_unit == 'erosivity' else 'I1/Id adimensional')
+                        'unidades originales INES de R' if physical_unit == 'erosivity' else
+                        'porcentaje CEDEX' if physical_unit == 'climate_percent' else 'I1/Id adimensional')
             raise ValueError('La banda no está declarada en ' + expected + ': ' + unit)
         scale, offset = band.GetScale(), band.GetOffset()
         scale, offset = (1.0 if scale is None else float(scale)), (0.0 if offset is None else float(offset))
@@ -329,7 +332,8 @@ def basin_raster_mean(analysis, path, *, statistics=False, profile=False, cancel
                     raw = float(values[local_row, local_col])
                     value = raw * scale + offset
                     good = (math.isfinite(raw) and math.isfinite(value)
-                            and (value > 0 if physical_unit == 'ratio' else value >= 0) and
+                            and (value > -100 if physical_unit == 'climate_percent' else
+                                 value > 0 if physical_unit == 'ratio' else value >= 0) and
                             (nodata is None or raw != nodata) and
                             (mask is None or mask[local_row, local_col] != 0))
                     if good:
@@ -337,8 +341,9 @@ def basin_raster_mean(analysis, path, *, statistics=False, profile=False, cancel
                             cell = (row, col)
                             if cell in remaining_overrides:
                                 value = float(remaining_overrides.pop(cell))
-                                if (not math.isfinite(value) or value < 0
-                                        or (physical_unit == 'ratio' and value == 0)):
+                                if (not math.isfinite(value) or
+                                        (value <= -100 if physical_unit == 'climate_percent'
+                                         else value <= 0 if physical_unit == 'ratio' else value < 0)):
                                     raise ValueError('Valor editado no válido para la unidad del ráster.')
                         valid_area.append(overlap)
                         weighted.append(value * overlap)
@@ -396,7 +401,7 @@ def basin_raster_mean(analysis, path, *, statistics=False, profile=False, cancel
         if reported_covered < area:
             output["notes"].append("Cobertura espacial parcial; la zona no cubierta no se imputa.")
         if excluded:
-            output["notes"].append(f"Se excluyen {excluded} píxeles intersectados por NoData, máscara o valores no finitos/negativos.")
+            output["notes"].append(f"Se excluyen {excluded} píxeles intersectados por NoData, máscara o valores fuera de la unidad válida.")
         if status == "partial":
             output["notes"].append("La media se calcula solo sobre el área con dato válido, sin rellenar faltantes.")
         elif status == "unavailable":
