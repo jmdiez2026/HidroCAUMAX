@@ -17,7 +17,7 @@ _CONTROL_TEXTS = {
     'chkOrdinaryMaxFlood': 'Máxima Crecida Ordinaria (MCO)',
     'label_12': 'Factor Reductor Área (FRA)',
     'label_19': 'Umbral de Escorrentía Po (mm)',
-    'label_20': 'Coeficiente corrector Po por Región (βm)',
+    'label_20': 'Coeficiente corrector Po por Región (𝛽𝑚)',
     'label_11': 'Coeficiente corrector de Po por Periodo de Retorno (FT)',
     'label_21': "Umbral de Escorrentía Corregido Po' (mm)",
 }
