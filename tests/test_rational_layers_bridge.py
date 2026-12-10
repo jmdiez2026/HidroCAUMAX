@@ -831,7 +831,12 @@ class RationalLayersBridgeTests(unittest.TestCase):
                         if manual:
                             self.assertEqual(self.dialog.size(), expected)
                         else:
-                            self.assertLess(self.dialog.width(), expected.width())
+                            # Complete one-line captions and four result actions
+                            # take precedence over the former 70% width target.
+                            # Linux fonts can make that intrinsic minimum wider
+                            # than CAUMAX's 608 px initial size.
+                            self.assertLessEqual(self.dialog.width(),
+                                                 max(expected.width(), self.dialog.minimumWidth()))
                             self.assertLessEqual(self.dialog.height(), expected.height())
                         fitted = self.dialog.size()
                         button = self.dialog.findChild(QPushButton, SAVE_NAME)
