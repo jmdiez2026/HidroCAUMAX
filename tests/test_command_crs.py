@@ -6,7 +6,8 @@ from unittest.mock import patch
 
 from qgis.PyQt.QtCore import QEvent, Qt
 from qgis.PyQt.QtTest import QSignalSpy, QTest
-from qgis.PyQt.QtWidgets import QAction, QDialog, QMainWindow, QPushButton, QVBoxLayout
+from qgis.PyQt.QtWidgets import (QAction, QDialog, QMainWindow, QMenu, QPushButton,
+                                 QToolBar, QVBoxLayout)
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform,
                        QgsFeature, QgsGeometry, QgsPointXY, QgsProject, QgsRectangle,
                        QgsVectorLayer)
@@ -26,6 +27,10 @@ class MaxFlowDialog(QDialog):
         self.btnCalculate.setObjectName('btnCalculate')
         self.btnCalculate.clicked.connect(callback)
         QVBoxLayout(self).addWidget(self.btnCalculate)
+
+
+class NativeLayersDialog(QDialog):
+    __module__ = 'caumax.layers'
 
 
 class PointMapTool(QgsMapToolEmitPoint):
@@ -174,6 +179,33 @@ class CommandCrsTests(unittest.TestCase):
             official.actionMaxFlow.trigger()
         self.assertEqual(captured, [('SNZI', ('EPSG:4326', 'EPSG:4326'))])
         self.assertEqual(observed, [False, False])
+
+    def test_native_refresh_tracks_late_toolbar_and_ignores_dialog_widgets(self):
+        self.guard.start()
+        toolbar = self.window.addToolBar('CAUMAX')
+        action = QAction('Consulta', toolbar)
+        toolbar.addAction(action)
+        official = SimpleNamespace(toolbar=toolbar)
+
+        with patch.dict(qgis.utils.plugins, {'caumax': official}):
+            toolbar.show()
+            self.app.processEvents()
+            self.assertIs(self.guard._native_signature[0], official)
+
+            dialog = NativeLayersDialog(self.window)
+            transient_toolbar = QToolBar(dialog)
+            transient_menu = QMenu(dialog)
+            unrelated_main_menu = QMenu('Otro complemento', self.window)
+            unrelated_main_menu.addAction(QAction('Acción', unrelated_main_menu))
+            with patch.object(self.guard, '_refresh_native') as refresh:
+                dialog.show()
+                transient_toolbar.show()
+                transient_menu.show()
+                unrelated_main_menu.show()
+                self.app.processEvents()
+                refresh.assert_not_called()
+            dialog.close()
+            unrelated_main_menu.close()
 
     def test_owned_bind_changes_crs_without_an_idle_or_unrelated_global_reset(self):
         self.guard.start()

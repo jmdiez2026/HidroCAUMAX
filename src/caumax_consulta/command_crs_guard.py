@@ -107,6 +107,49 @@ class CommandCrsGuard(QObject):
         self._native_buttons.clear()
         self._native_signature = None
 
+    def _is_native_refresh_widget(self, widget):
+        """Only refresh CAUMAX bindings for its own toolbar or main menus.
+
+        The application-wide event filter also sees toolbars created by
+        transient CAUMAX dialogs while the official plugin is unloading.
+        Refreshing then can try to disconnect signals from widgets already
+        being destroyed, which may crash Qt instead of raising RuntimeError.
+        """
+        if isinstance(widget, QToolBar):
+            try:
+                from qgis.utils import plugins
+
+                native = plugins.get('caumax')
+                return widget is not None and widget is getattr(native, 'toolbar', None)
+            except (AttributeError, RuntimeError):
+                return False
+        if isinstance(widget, QMenu):
+            try:
+                from qgis.utils import plugins
+
+                native = plugins.get('caumax')
+                actions = tuple(getattr(native, name, None) for name in _NATIVE_ACTIONS)
+                visibility = tuple(getattr(native, 'actionToggleLayer', {}).values())
+                native_actions = {action for action in (*actions, *visibility)
+                                  if isinstance(action, QAction)}
+                pending = [widget]
+                seen = set()
+                while pending:
+                    menu = pending.pop()
+                    if menu in seen:
+                        continue
+                    seen.add(menu)
+                    for action in menu.actions():
+                        if action in native_actions:
+                            return True
+                        child = action.menu()
+                        if isinstance(child, QMenu):
+                            pending.append(child)
+                return False
+            except (AttributeError, RuntimeError):
+                return False
+        return False
+
     def _wrap_native(self, signal, original, *, check_after=False):
         guarded = self._checked(original, check_after=check_after)
         try:
@@ -175,7 +218,8 @@ class CommandCrsGuard(QObject):
 
     def eventFilter(self, watched, event):
         kind = event.type()
-        if kind in (QEvent.Show, QEvent.ActionAdded) and isinstance(watched, (QMenu, QToolBar)):
+        if (kind in (QEvent.Show, QEvent.ActionAdded)
+                and self._is_native_refresh_widget(watched)):
             self._refresh_native()  # CAUMAX may have been enabled after HidroCAUMAX.
         if kind == QEvent.Show:
             if (isinstance(watched, QAbstractButton) and watched not in self._dialog_buttons
@@ -196,7 +240,9 @@ class CommandCrsGuard(QObject):
             return False
         if kind == QEvent.Wheel and not isinstance(watched, QComboBox):
             return False
-        if isinstance(watched, (QMenu, QToolButton, QPushButton)) and isinstance(watched.parentWidget(), QToolBar):
+        if (isinstance(watched, (QMenu, QToolButton, QPushButton))
+                and isinstance(watched.parentWidget(), QToolBar)
+                and self._is_native_refresh_widget(watched.parentWidget())):
             self._refresh_native()
         if isinstance(watched, QMenu):
             action = watched.actionAt(event.pos()) if kind in _POINTER else watched.activeAction()

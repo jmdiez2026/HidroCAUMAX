@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.107 (10/12/2026)
+
+- El filtro de eventos del CRS solo revisa la barra propia de CAUMAX y sus menús principales. Evita reconectar señales de barras transitorias mientras QGIS está descargando el complemento oficial.
+- Se conserva la adaptación tardía si CAUMAX se activa después de HidroCAUMAX; se añade una regresión para confirmar que los diálogos de CAUMAX no disparan una actualización de conexiones.
+
 # HidroCAUMAX 1.0.106 (10/12/2026)
 
 - Aguacero Bloques compara la escorrentía de evento estimada por el Método Racional, \(E_R=C\cdot P\), con SCS-MOPU para una precipitación idéntica \(P=I(Tc)\cdot Tc\) y el P₀′ corregido del mismo cálculo racional aceptado.
