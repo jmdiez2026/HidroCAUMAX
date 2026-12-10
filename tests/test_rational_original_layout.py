@@ -114,6 +114,7 @@ class RationalOriginalLayoutTests(unittest.TestCase):
             line = field.parentWidget().layout().itemAt(0).layout()
             preceding = line.itemAt(line.indexOf(field) - 1).widget()
             self.assertLessEqual(field.x() - preceding.geometry().right(), 4)
+        self.assertEqual(self.controller.sections.river_toggle.x(), self.dialog.groupBox_2.x())
         period_label = self.dialog.label_18
         self.assertLessEqual(period_label.x(),
                              self.dialog.groupBox_2.layout().contentsMargins().left() + 4)

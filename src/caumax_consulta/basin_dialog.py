@@ -764,6 +764,7 @@ class BasinDialog(QDialog):
         context_layout.addWidget(self.context_header)
         context_layout.addWidget(self.context)
         resolution_layout.addWidget(self.context_frame)
+        self.context_frame.hide()
         self.resolution_progress = QProgressBar(resolution_group)
         self.resolution_progress.setRange(0, 100)
         self.resolution_progress.hide()
@@ -3257,7 +3258,11 @@ class BasinDialog(QDialog):
 
     def _set_resolution_status_text(self, text):
         text = str(text)
-        completed = text == 'Consulta de resoluciones terminada.'
+        completed = (
+            text == 'Consulta de resoluciones terminada.'
+            or (text.startswith('MDT de ')
+                and text.endswith(' m: todos los cálculos actualizados automáticamente.'))
+        )
         self.resolution_status.setText('' if completed else text)
         self.resolution_status.setVisible(not completed)
 

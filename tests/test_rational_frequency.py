@@ -330,14 +330,17 @@ class DialogTests(unittest.TestCase):
                 for _ in range(3):
                     self.app.processEvents()
                 self.assertEqual(widget.width(), width)
-                for control in (widget.labels_check, widget.grid_check, widget.log_check,
-                                widget._forward_caption, widget.period_spin,
+                self.assertTrue(widget.grid_check.isHidden())
+                self.assertTrue(widget.log_check.isHidden())
+                self.assertEqual(widget.plot.height(), round(round(widget.PLOT_HEIGHT * .8) * .95))
+                self.assertGreater(widget.labels_check.mapTo(widget, QPoint()).y(),
+                                   widget.table.mapTo(widget, widget.table.rect().bottomLeft()).y())
+                for control in (widget.labels_check, widget._forward_caption, widget.period_spin,
                                 widget.forward_result, widget.extrapolation_check):
                     point = control.mapTo(widget, QPoint())
                     self.assertGreaterEqual(point.x(), 0)
                     self.assertLessEqual(point.x() + control.width(), width)
-                for check in (widget.labels_check, widget.grid_check, widget.log_check,
-                              widget.extrapolation_check):
+                for check in (widget.labels_check, widget.extrapolation_check):
                     self.assertGreaterEqual(check.width(), check.minimumSizeHint().width())
 
     def test_actual_mouse_clicks_link_table_and_plot_selection(self):

@@ -4,6 +4,8 @@
 - Valores recomendados reduce su anchura y altura un 5 %, redondeado al píxel más próximo, conservando el texto y su función.
 - Resultado: Gráfico ley de frecuencia, Información del ajuste, Informe (PDF) y Cerrar comparten la fila inferior. Los cinco botones de Resultado tienen la misma altura que los de GEA.
 - Búsqueda de ríos alinea su texto con el título de Periodo de retorno y conserva la flecha de despliegue, ahora a la derecha.
+- Análisis de cuenca IC-5.2 y SNCZI: se ocultan el aviso de recálculo MDT completado y el recuadro de resolución/coordenadas, conservando el contexto y los mensajes de progreso o error.
+- Caudales máximos IC-5.2: gráfico al 95 % de su altura anterior con elementos proporcionados; Etiqueta bajo la tabla, sin los controles visibles de Cuadrícula ni Escala logarítmica. Se mantiene la cuadrícula y la escala logarítmica inicial.
 - Se mantienen los cálculos, la precisión, los controles y las conexiones originales.
 
 # HidroCAUMAX 1.0.99 (10/12/2026)

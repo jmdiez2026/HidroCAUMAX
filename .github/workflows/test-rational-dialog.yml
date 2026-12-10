@@ -9,7 +9,10 @@ on:
       - 'src/caumax_consulta/rational_dialog_sections.py'
       - 'src/caumax_consulta/rational_layers_bridge.py'
       - 'src/caumax_consulta/native_dialog_resize.py'
+      - 'src/caumax_consulta/rational_frequency_dialog.py'
+      - 'src/caumax_consulta/basin_dialog.py'
       - 'tests/test_rational*.py'
+      - 'tests/test_resolution_notices.py'
       - '.github/workflows/test-rational-dialog.yml'
   workflow_dispatch:
 
@@ -41,6 +44,8 @@ jobs:
         run: |
           /usr/bin/python3 -m compileall -q src/caumax_consulta tests
           xvfb-run -a /usr/bin/python3 -m unittest -v test_rational_original_layout test_rational_dialog_sections test_native_dialog_resize test_dialog_edge_resize test_rational_layers_bridge test_rational_export test_native_decimal test_rational_value_styles test_rational_precipitation_link
+          xvfb-run -a /usr/bin/python3 -m unittest -v test_rational_frequency
+          xvfb-run -a /usr/bin/python3 -m unittest -v test_resolution_notices
       - name: Descargar formulario CAUMAX de referencia fija
         run: |
           curl -fsSL --retry 2 --max-time 45 https://raw.githubusercontent.com/samuelsl27/Caumax_v30_QGIS_4/5d8e5ddd92e552d5fba627fda0836ef0255e0be7/desarrollo/caumax/rationalmethoddialog.ui -o "$RUNNER_TEMP/caumax-original/rationalmethoddialog.ui"
@@ -94,8 +99,20 @@ jobs:
           output = Path('rational-dialog-native.png')
           assert dialog.grab().save(str(output))
           print('HIDROCAUMAX_UI_PNG=' + base64.b64encode(output.read_bytes()).decode())
+          from test_rational_frequency import model
+          from caumax_consulta.rational_frequency_dialog import RationalFrequencyWidget
+          frequency = RationalFrequencyWidget(model(custom=(25., 5.65)), embedded=True)
+          frequency.resize(550, frequency.sizeHint().height())
+          frequency.show()
+          for _ in range(10):
+              app.processEvents()
+          chart_output = Path('rational-frequency-native.png')
+          assert frequency.grab().save(str(chart_output))
+          print('HIDROCAUMAX_FREQUENCY_PNG=' + base64.b64encode(chart_output.read_bytes()).decode())
           PY
       - uses: actions/upload-artifact@v4
         with:
           name: rational-dialog-native
-          path: rational-dialog-native.png
+          path: |
+            rational-dialog-native.png
+            rational-frequency-native.png

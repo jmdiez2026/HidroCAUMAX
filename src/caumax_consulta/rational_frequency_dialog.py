@@ -41,8 +41,17 @@ class FrequencyPlot(QWidget):
     TOP_MARGIN = 22
     BOTTOM_MARGIN = 45
 
-    def __init__(self, model, parent=None):
+    def __init__(self, model, parent=None, *, visual_scale=1.0):
         super().__init__(parent)
+        self.visual_scale = visual_scale
+        self.TOP_MARGIN = round(type(self).TOP_MARGIN * visual_scale)
+        self.BOTTOM_MARGIN = round(type(self).BOTTOM_MARGIN * visual_scale)
+        font = self.font()
+        if font.pointSizeF() > 0:
+            font.setPointSizeF(font.pointSizeF() * visual_scale)
+        else:
+            font.setPixelSize(max(1, round(font.pixelSize() * visual_scale)))
+        self.setFont(font)
         self.model = model
         self.points = model.points + ((model.ordinary_flood,) if model.ordinary_flood is not None else ())
         self.selected_period = model.accepted_period
@@ -51,10 +60,10 @@ class FrequencyPlot(QWidget):
         self.grid = True
         self.logarithmic = True
         self.color = QColor('#236c9c')
-        self.line_width = 2
+        self.line_width = 2 * visual_scale
         self.line_style = Qt.SolidLine
         self._drag = None
-        self.setMinimumSize(400, 220)
+        self.setMinimumSize(round(400 * visual_scale), round(220 * visual_scale))
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.StrongFocus)
@@ -76,8 +85,8 @@ class FrequencyPlot(QWidget):
     def plot_rect(self):
         metrics = self.fontMetrics()
         ylabels = integer_ticks(self.view[2], self.view[3]) or [0]
-        left = max(metrics.horizontalAdvance(str(v)) for v in ylabels) + 33
-        return QRectF(left, self.TOP_MARGIN, max(1, self.width() - left - 24),
+        left = max(metrics.horizontalAdvance(str(v)) for v in ylabels) + 33 * self.visual_scale
+        return QRectF(left, self.TOP_MARGIN, max(1, self.width() - left - 24 * self.visual_scale),
                       max(1, self.height() - self.TOP_MARGIN - self.BOTTOM_MARGIN))
 
     def coordinate(self, period, flow):
@@ -115,6 +124,7 @@ class FrequencyPlot(QWidget):
 
     def paintEvent(self, event):
         painter = QPainter(self)
+        s = self.visual_scale
         painter.setRenderHint(QPainter.Antialiasing)
         painter.fillRect(self.rect(), QColor('white'))
         painter.setFont(self.font())
@@ -124,36 +134,36 @@ class FrequencyPlot(QWidget):
         for p in xticks:
             x = self.coordinate(p, self.view[2]).x()
             if self.grid:
-                painter.setPen(QPen(QColor('#e2e7ec'), 1))
+                painter.setPen(QPen(QColor('#e2e7ec'), s))
                 painter.drawLine(QPointF(x, rect.top()), QPointF(x, rect.bottom()))
             painter.setPen(QColor('#303d48'))
             text = str(p)
-            painter.drawLine(QPointF(x, rect.bottom()), QPointF(x, rect.bottom() + 4))
-            painter.drawText(QRectF(x - metrics.horizontalAdvance(text) / 2 - 2,
-                                   rect.bottom() + 4, metrics.horizontalAdvance(text) + 4, 18),
+            painter.drawLine(QPointF(x, rect.bottom()), QPointF(x, rect.bottom() + 4 * s))
+            painter.drawText(QRectF(x - metrics.horizontalAdvance(text) / 2 - 2 * s,
+                                   rect.bottom() + 4 * s, metrics.horizontalAdvance(text) + 4 * s, 18 * s),
                              Qt.AlignCenter, text)
         for q in yticks:
             y = self.coordinate(self.model.known[0][0], q).y()
             if self.grid:
-                painter.setPen(QPen(QColor('#e2e7ec'), 1))
+                painter.setPen(QPen(QColor('#e2e7ec'), s))
                 painter.drawLine(QPointF(rect.left(), y), QPointF(rect.right(), y))
             painter.setPen(QColor('#303d48'))
-            painter.drawText(QRectF(20, y - 10, rect.left() - 28, 20), Qt.AlignRight | Qt.AlignVCenter, str(q))
-        painter.setPen(QPen(QColor('#677581'), 1))
+            painter.drawText(QRectF(20 * s, y - 10 * s, rect.left() - 28 * s, 20 * s), Qt.AlignRight | Qt.AlignVCenter, str(q))
+        painter.setPen(QPen(QColor('#677581'), s))
         painter.drawRect(rect)
         x_title = 'Periodo de retorno (T) · años'
         if metrics.horizontalAdvance(x_title) > rect.width():
             x_title = 'T (años)'
-        painter.drawText(QRectF(rect.left(), rect.bottom() + 23, rect.width(), 20),
+        painter.drawText(QRectF(rect.left(), rect.bottom() + 23 * s, rect.width(), 20 * s),
                          Qt.AlignCenter, x_title)
         painter.save()
-        painter.translate(14, rect.center().y())
+        painter.translate(14 * s, rect.center().y())
         painter.rotate(-90)
-        painter.drawText(QRectF(-rect.height() / 2, -12, rect.height(), 24),
+        painter.drawText(QRectF(-rect.height() / 2, -12 * s, rect.height(), 24 * s),
                          Qt.AlignCenter, 'Caudal punta (m³/s)')
         painter.restore()
         painter.save()
-        painter.setClipRect(rect.adjusted(-1, -1, 1, 1))
+        painter.setClipRect(rect.adjusted(-s, -s, s, s))
         known = self.model.known
         painter.setPen(QPen(self.color, self.line_width, self.line_style))
         painter.drawPath(self._curve_path(known))
@@ -165,7 +175,7 @@ class FrequencyPlot(QWidget):
                 painter.drawPath(self._curve_path((extrapolated[0], known[0])))
             if extrapolated[-1][0] > known[-1][0]:
                 painter.drawPath(self._curve_path((known[-1], extrapolated[-1])))
-        painter.setClipRect(rect.adjusted(-7, -7, 7, 7))
+        painter.setClipRect(rect.adjusted(-7 * s, -7 * s, 7 * s, 7 * s))
         # Paint the selected point last, including when a manual T coincides
         # with the regional MCO period and both quantiles share a position.
         for point in sorted(self.points, key=self._is_selected):
@@ -173,9 +183,9 @@ class FrequencyPlot(QWidget):
                 continue
             selected = self._is_selected(point)
             pos = self.coordinate(point.period, point.flow)
-            painter.setPen(QPen(QColor('#b77900') if selected else self.color, 2))
+            painter.setPen(QPen(QColor('#b77900') if selected else self.color, 2 * s))
             painter.setBrush(QColor('#ffdb4d') if selected else QColor('white'))
-            radius = 6 if selected else 4
+            radius = (6 if selected else 4) * s
             painter.drawEllipse(pos, radius, radius)
         painter.restore()
         if self.labels:
@@ -190,10 +200,10 @@ class FrequencyPlot(QWidget):
                 text = period_flow_label(point.period, point.flow)
                 if point.origin == ORDINARY_FLOOD:
                     text = 'MCO · ' + text
-                width = metrics.horizontalAdvance(text) + 8
-                height = metrics.height() + 4
-                for dx, dy in ((8, -height - 4), (8, 5), (-width - 8, -height - 4),
-                               (-width - 8, 5), (8, -2 * height - 4)):
+                width = metrics.horizontalAdvance(text) + 8 * s
+                height = metrics.height() + 4 * s
+                for dx, dy in ((8 * s, -height - 4 * s), (8 * s, 5 * s), (-width - 8 * s, -height - 4 * s),
+                               (-width - 8 * s, 5 * s), (8 * s, -2 * height - 4 * s)):
                     label = QRectF(pos.x() + dx, pos.y() + dy, width, height)
                     if rect.contains(label) and not any(label.intersects(other) for other in occupied):
                         painter.fillRect(label, QColor(255, 255, 255, 225))
@@ -331,10 +341,10 @@ class RationalFrequencyWidget(QWidget):
         if embedded:
             self.table.verticalHeader().setDefaultSectionSize(max(20, self.table.fontMetrics().height() + 5))
             self.table.viewport().installEventFilter(self)
-        self.plot = FrequencyPlot(model, self)
-        plot_height = round(self.PLOT_HEIGHT * .8) if embedded else self.PLOT_HEIGHT
+        self.plot = FrequencyPlot(model, self, visual_scale=.95 if embedded else 1.0)
+        plot_height = round(round(self.PLOT_HEIGHT * .8) * .95) if embedded else self.PLOT_HEIGHT
         if embedded:
-            self.plot.setMinimumWidth(164)
+            self.plot.setMinimumWidth(round(164 * .95))
             self.plot.setFixedHeight(plot_height)
             splitter.setChildrenCollapsible(False)
         else:
@@ -343,7 +353,8 @@ class RationalFrequencyWidget(QWidget):
         table_host = QWidget(splitter)
         table_layout = QVBoxLayout(table_host)
         # Match the visible plot border, excluding the axes' outer margins.
-        table_layout.setContentsMargins(0, self.plot.TOP_MARGIN, 0, self.plot.BOTTOM_MARGIN)
+        table_layout.setContentsMargins(0, self.plot.TOP_MARGIN, 0,
+                                       0 if embedded else self.plot.BOTTOM_MARGIN)
         table_layout.setSpacing(0)
         table_layout.addWidget(self.table)
         splitter.addWidget(table_host)
@@ -364,10 +375,23 @@ class RationalFrequencyWidget(QWidget):
         self.grid_check.setChecked(True)
         self.log_check = QCheckBox('Escala logarítmica T', self)
         self.log_check.setChecked(True)
-        for column, check in enumerate((self.labels_check, self.grid_check, self.log_check)):
-            controls.addWidget(check, 0, column)
-        controls.setColumnStretch(3, 1)
-        layout.addWidget(controls_host)
+        if embedded:
+            # Use the space below the table, beside the horizontal plot axis.
+            labels_host = QWidget(table_host)
+            labels_host.setFixedHeight(self.plot.BOTTOM_MARGIN)
+            labels_layout = QVBoxLayout(labels_host)
+            labels_layout.setContentsMargins(0, 4, 0, 0)
+            labels_layout.addWidget(self.labels_check, 0, Qt.AlignLeft | Qt.AlignTop)
+            labels_layout.addStretch(1)
+            table_layout.addWidget(labels_host)
+            self.grid_check.hide()
+            self.log_check.hide()
+            controls_host.hide()
+        else:
+            for column, check in enumerate((self.labels_check, self.grid_check, self.log_check)):
+                controls.addWidget(check, 0, column)
+            controls.setColumnStretch(3, 1)
+            layout.addWidget(controls_host)
         queries = QVBoxLayout()
         if embedded:
             queries.setSpacing(3)
@@ -428,29 +452,7 @@ class RationalFrequencyWidget(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self._fit_plot_controls()
         self._fit_forward_query()
-
-    def _fit_plot_controls(self):
-        if not self._embedded:
-            return
-        layout = self._plot_controls_layout
-        controls = (self.labels_check, self.grid_check, self.log_check)
-        widths = [control.sizeHint().width() for control in controls]
-        spacing = layout.horizontalSpacing()
-        if sum(widths) + spacing * 2 <= self.width():
-            positions = ((0, 0, 1), (0, 1, 1), (0, 2, 1))
-        elif sum(widths[:2]) + spacing <= self.width():
-            positions = ((0, 0, 1), (0, 1, 1), (1, 0, 2))
-        else:
-            positions = ((0, 0, 1), (1, 0, 1), (2, 0, 1))
-        if positions == self._plot_control_positions:
-            return
-        self._plot_control_positions = positions
-        for control in controls:
-            layout.removeWidget(control)
-        for control, (row, column, span) in zip(controls, positions):
-            layout.addWidget(control, row, column, 1, span, Qt.AlignLeft)
 
     def _fit_forward_query(self):
         layout = self._forward_query_layout

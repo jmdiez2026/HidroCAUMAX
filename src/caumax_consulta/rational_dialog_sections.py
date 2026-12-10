@@ -386,7 +386,7 @@ class RationalCompactSections(QObject):
         button.toggled.connect(self._set_river_expanded)
         self.river_toggle = button
         group.setTitle('')
-        root.insertWidget(index, button, 0, Qt.AlignLeft)
+        root.insertWidget(index, button, 0, Qt.AlignLeft | Qt.AlignAbsolute)
         self._set_river_expanded(False)
         button.show()
 
