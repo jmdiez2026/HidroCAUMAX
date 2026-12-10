@@ -8,7 +8,7 @@
 - Cada alternativa informa de la fracción oficial significativa, oficial no significativa y estimada de la cuenca. El aviso persiste en la selección, proyecto, tooltip del Ccc, informe y metadatos de capa/recorte/exportación. Las tasas son cambios de precipitación; el caudal se recalcula con el Método Racional existente.
 - Catálogo, máscara de procedencia, incertidumbre condicional y SHA-256 incluidos. Construcción reproducible con scripts/prepare_climate_coverage.py; no se ejecuta kriging ni se descarga información durante la consulta.
 - Panel Ccc: separador horizontal azul oscuro de 3 píxeles entre RCP4.5 y RCP8.5; anchura de las columnas aumentada un 10 %. La ayuda azul explica cómo seleccionar la fila que se aplicará; «Aplicar Ccc al Método Racional» y «Restaurar Ccc = 1,00» quedan apilados a la derecha, con el estado del Ccc debajo.
-- Aguacero Bloques del Método Racional: el título pasa a «IDF genérica 5.2-IC»; la línea siguiente conserva A, Pd, Tc, I1/Id y el periodo de retorno.
+- Aguacero Bloques del Método Racional: el título pasa a «IDF genérica 5.2-IC»; la línea siguiente conserva A, Pd, Tc, I1/Id y el periodo de retorno. El selector del patrón queda más compacto, Δt muestra como máximo dos decimales y el resumen indica Id-T, duración y precipitación total sin KA.
 - Se mantienen los ajustes de interfaz de 1.0.104, la aplicación explícita de una alternativa, las fórmulas, el restablecimiento Ccc=1 y los límites existentes de T (CEDEX 10–1000; aplicación racional hasta 500 años). La cobertura climática no amplía por sí sola el terreno/drenaje de CAUMAX ni su validez hidrológica.
 
 ## HidroCAUMAX 1.0.104 (10/12/2026)

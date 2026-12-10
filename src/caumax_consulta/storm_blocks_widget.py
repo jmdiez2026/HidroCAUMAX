@@ -81,7 +81,7 @@ class _CompactDoubleSpinBox(QDoubleSpinBox):
         self.setKeyboardTracking(False)
 
     def textFromValue(self, value):
-        text = self.locale().toString(value, 'f', 6)
+        text = self.locale().toString(value, 'f', self.decimals())
         return text.rstrip('0').rstrip(self.locale().decimalPoint())
 
     def sizeHint(self):
@@ -571,6 +571,7 @@ class StormBlocksWidget(QWidget):
         duration_heading_layout.addWidget(self.duration_label, 1, Qt.AlignTop)
         duration_heading_layout.addWidget(self.duration_warning, 0, Qt.AlignTop)
         self.count_label = QLabel('N.º bloques', self.controls)
+        self.count_label.setWordWrap(False)
         self.minutes_label = QLabel('Δt (min)', self.controls)
         self.pattern_label = QLabel('Patrón de distribución temporal', self.controls)
         self.duration_controls = QWidget(self.controls)
@@ -601,8 +602,9 @@ class StormBlocksWidget(QWidget):
         self.block_count.setValue(10)
         self.block_count.setKeyboardTracking(False)
         self.block_count.setToolTip('Número de bloques. Al cambiar N, Δt = D/N conserva la duración total.')
-        self.block_minutes = _CompactDoubleSpinBox('0,000000', self.controls)
+        self.block_minutes = _CompactDoubleSpinBox('0,00', self.controls)
         self.block_minutes.setObjectName('HidroCAUMAXStormBlockMinutes')
+        self.block_minutes.setDecimals(2)
         self.block_minutes.setRange(1e-12, 6e10)
         self.block_minutes.setSpecialValueText('—')
         self.block_minutes.setSingleStep(1.)
@@ -959,7 +961,7 @@ class StormBlocksWidget(QWidget):
         self.block_plot.set_result(result)
         self._fill_tables()
         self.summary_label.setText(
-            f"KA = {_number(result.area_factor, 3)} · Id = {_number(result.daily_intensity_mm_h)} mm/h · "
+            f"Id-T={_number(result.daily_intensity_mm_h)} mm/h · "
             f"Duración total D = {_compact(result.duration_minutes)} min · "
             f"Precipitación total = {_number(result.total_depth_mm)} mm")
         self.status_label.clear()
@@ -1155,11 +1157,16 @@ class StormBlocksWidget(QWidget):
             self.duration_mode_combo.setMinimumWidth(max(
                 self.duration_label.fontMetrics().horizontalAdvance(self.duration_label.text()),
                 self.duration_mode_combo.fontMetrics().horizontalAdvance(self.duration_mode_combo.currentText()) + 30))
+            count_label_width = self.count_label.fontMetrics().horizontalAdvance(self.count_label.text()) + 2
+            self.count_label.setMinimumWidth(count_label_width)
+            self.block_count.setMinimumWidth(max(self.block_count.minimumSizeHint().width(), count_label_width))
             full_pattern_width = max(
                 self.pattern_combo.fontMetrics().horizontalAdvance(self.pattern_combo.itemText(index))
                 for index in range(self.pattern_combo.count())) + 30
             self.pattern_combo.setMinimumWidth(min(full_pattern_width, max(160,
                 self.pattern_combo.fontMetrics().horizontalAdvance('Bloques alternos') + 20)))
+            self.pattern_combo.setMaximumWidth(min(full_pattern_width, max(240,
+                self.pattern_combo.fontMetrics().horizontalAdvance('Bloques alternos · máximo central') + 30)))
             self.pattern_combo.view().setMinimumWidth(full_pattern_width)
             self.duration_controls.setFixedHeight(control_height)
             widths = (self.duration_controls.layout().minimumSize().width(),
