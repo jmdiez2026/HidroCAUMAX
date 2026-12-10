@@ -2,7 +2,7 @@
 from pathlib import Path
 from uuid import uuid4
 
-from qgis.PyQt.QtCore import QEvent, Qt, QTimer
+from qgis.PyQt.QtCore import QEvent, QRectF, Qt, QTimer
 from qgis.PyQt.QtGui import QColor, QPainter
 from qgis.PyQt.QtWidgets import (
     QAbstractItemView, QCheckBox, QDialog, QFileDialog, QGridLayout, QGroupBox,
@@ -21,13 +21,16 @@ from .storage_layout import results_directory
 
 OWNER = 'HidroCAUMAX/climate_ccc'
 TITLE = 'Efecto del Cambio Climático (CEDEX)'
+SEPARATOR_WIDTH = 3.0 * .70
+SEPARATOR_COLOR = '#17365D'
 
 
 class _ClimateTableHeader(QHeaderView):
     def paintSection(self, painter, rect, logical_index):
         super().paintSection(painter, rect, logical_index)
         if logical_index == 1:
-            painter.fillRect(rect.right() - 2, rect.top(), 3, rect.height(), QColor('#17365D'))
+            painter.fillRect(QRectF(rect.right() + 1 - SEPARATOR_WIDTH, rect.top(),
+                                    SEPARATOR_WIDTH, rect.height()), QColor(SEPARATOR_COLOR))
 
 
 class _ClimateAlternativesTable(QTableWidget):
@@ -44,10 +47,13 @@ class _ClimateAlternativesTable(QTableWidget):
         for row in self.scenario_boundaries:
             if 0 < row < self.rowCount():
                 y = self.rowViewportPosition(row)
-                painter.fillRect(0, y - 1, self.viewport().width(), 3, QColor('#17365D'))
+                painter.fillRect(QRectF(0, y - (SEPARATOR_WIDTH - 1) / 2,
+                                        self.viewport().width(), SEPARATOR_WIDTH),
+                                 QColor(SEPARATOR_COLOR))
         if self.columnCount() > 1:
-            x = self.columnViewportPosition(1) + self.columnWidth(1) - 3
-            painter.fillRect(x, 0, 3, self.viewport().height(), QColor('#17365D'))
+            x = self.columnViewportPosition(1) + self.columnWidth(1) - SEPARATOR_WIDTH
+            painter.fillRect(QRectF(x, 0, SEPARATOR_WIDTH, self.viewport().height()),
+                             QColor(SEPARATOR_COLOR))
         painter.end()
 
 

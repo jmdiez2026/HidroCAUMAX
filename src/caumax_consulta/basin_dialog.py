@@ -85,6 +85,45 @@ def _initial_basin_frame(available, *, source_frame=None, source_client_top=None
     return QRect(right - width + 1, top, width, available.bottom() - top + 1)
 
 
+def _rational_pair_frames(available, *, rational_minimum, analysis_minimum):
+    """Plan adjacent exterior frames in logical screen coordinates.
+
+    Prefer the 23% / 31% reference composition. Readable minimum widths
+    take precedence over percentages; return None if both cannot fit.
+    """
+    total = available.width()
+    rational_minimum = max(1, rational_minimum)
+    analysis_minimum = max(1, analysis_minimum)
+    if available.isEmpty() or rational_minimum + analysis_minimum > total:
+        return None
+    rational_width = min(max(rational_minimum, round(total * .23)),
+                         total - analysis_minimum)
+    analysis_width = min(max(analysis_minimum, round(total * .31)),
+                         total - rational_width)
+    rational = QRect(available.right() - rational_width + 1, available.top(),
+                     rational_width, available.height())
+    analysis = QRect(rational.left() - analysis_width, available.top(),
+                     analysis_width, available.height())
+    return rational, analysis
+
+
+def _exterior_minimum_width(window):
+    border = max(0, window.frameGeometry().width() - window.width())
+    return max(1, window.minimumWidth(), window.minimumSizeHint().width()) + border
+
+
+def _resize_exterior(window, target):
+    frame = window.frameGeometry()
+    border_width = max(0, frame.width() - window.width())
+    border_height = max(0, frame.height() - window.height())
+    window.resize(max(1, target.width() - border_width),
+                  max(1, target.height() - border_height))
+
+
+def _move_exterior(window, destination):
+    window.move(window.pos() + destination - window.frameGeometry().topLeft())
+
+
 def _rational_morphology_color(key):
     """Mix the existing selection blue with white, keeping text opaque."""
     fraction = {'area_km2': .50, 'tc_h': .50, 'tc_10_85_h': .75}.get(key)
@@ -919,7 +958,8 @@ class BasinDialog(QDialog):
         if self._qgis_window is not None:
             self._qgis_window.installEventFilter(self)
         available = _available_screen_geometry(self._placement_origin or self._qgis_window or self)
-        self.resize(round(available.width() * .36), available.height())
+        initial_fraction = .31 if self._responsive_rational and self._placement_origin is not None else .36
+        self.resize(round(available.width() * initial_fraction), available.height())
         self._row_timer.start(0)
         from .delineation_cleanup import register_dialog
         register_dialog(self)
@@ -1042,8 +1082,52 @@ class BasinDialog(QDialog):
             self._row_timer.start(0)
         return super().eventFilter(watched, event)
 
+    def _place_rational_pair(self, origin, available):
+        """Apply the reference layout once, without changing either size constraint."""
+        if origin.isMaximized():
+            origin.showNormal()
+        analysis_minimum = _exterior_minimum_width(self)
+        # The climate table and its right-hand actions must not be squeezed
+        # below their own minimum. Account for the surrounding scroll/box margins.
+        if self._climate_panel is not None:
+            panel_minimum = self._climate_panel.minimumSizeHint().width()
+            chrome = max(0, self.frameGeometry().width() - self.body_scroll.viewport().width())
+            body_margins = self.body_scroll.widget().layout().contentsMargins()
+            rain_margins = self.basin_hydrology_widget.rainfall_group.layout().contentsMargins()
+            analysis_minimum = max(analysis_minimum,
+                panel_minimum + chrome + body_margins.left() + body_margins.right()
+                + rain_margins.left() + rain_margins.right())
+        targets = _rational_pair_frames(available,
+            rational_minimum=_exterior_minimum_width(origin),
+            analysis_minimum=analysis_minimum)
+        if targets is None:
+            return False
+        rational, analysis = targets
+        old_rational, old_analysis = origin.size(), self.size()
+        _resize_exterior(origin, rational)
+        # Qt can clamp a fixed or minimum-size native form. Use its actual
+        # exterior width to keep the two frames adjacent without overlap.
+        rational_actual = origin.frameGeometry()
+        remaining = available.width() - rational_actual.width()
+        if remaining < analysis_minimum:
+            origin.resize(old_rational)
+            return False
+        analysis.setWidth(min(analysis.width(), remaining))
+        _resize_exterior(self, analysis)
+        analysis_actual = self.frameGeometry()
+        if (analysis_actual.width() > remaining
+                or rational_actual.height() > available.height()
+                or analysis_actual.height() > available.height()):
+            origin.resize(old_rational)
+            self.resize(old_analysis)
+            return False
+        rational_left = available.right() - rational_actual.width() + 1
+        _move_exterior(origin, QPoint(rational_left, available.top()))
+        _move_exterior(self, QPoint(rational_left - analysis_actual.width(), available.top()))
+        return True
+
     def _place_beside_map(self):
-        """Place once over the source CAUMAX dialog, then leave user geometry alone."""
+        """Tile IC-5.2 once; keep the existing SNCZI and standalone placement."""
         if self._disposed or self._initial_placement_done or not self.isVisible():
             return
         if self.isMaximized() or self.isMinimized():
@@ -1057,6 +1141,22 @@ class BasinDialog(QDialog):
             origin = None
         anchor = origin or self._qgis_window or self
         available = _available_screen_geometry(anchor)
+        if self._responsive_rational and origin is not None:
+            if self._place_rational_pair(origin, available):
+                self._initial_placement_done = True
+                return
+            # A narrow monitor cannot show both readable forms. Keep native
+            # CAUMAX's geometry and allow the analysis to overlay the work area
+            # rather than reducing either form's minimum width.
+            minimum = _exterior_minimum_width(self)
+            target = _initial_basin_frame(available, fallback_frame=available,
+                                          minimum_width=minimum)
+            _resize_exterior(self, target)
+            actual = self.frameGeometry()
+            _move_exterior(self, QPoint(max(available.left(), available.right() - actual.width() + 1),
+                                       available.top()))
+            self._initial_placement_done = True
+            return
         source_frame = origin.frameGeometry() if origin is not None else None
         source_top = origin.mapToGlobal(QPoint(0, 0)).y() if origin is not None else None
         fallback = self._qgis_window.frameGeometry() if self._qgis_window is not None else None

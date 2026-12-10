@@ -75,6 +75,11 @@ class ClimateCedexTests(unittest.TestCase):
                                period=100, rcp='RCP4.5', horizon='2011-2040')
         return src, path
 
+    def test_climate_separators_use_seventy_percent_of_original_width(self):
+        from caumax_consulta.climate_cedex_panel import SEPARATOR_WIDTH, SEPARATOR_COLOR
+        self.assertAlmostEqual(SEPARATOR_WIDTH, 2.1)
+        self.assertEqual(SEPARATOR_COLOR, '#17365D')
+
     def test_exact_catalogue_keys_and_log_period_interpolation(self):
         names = {cc.cedex_filename(s, h, t) for s in cc.SCENARIOS
                  for h in cc.HORIZONS for t in cc.PERIODS}

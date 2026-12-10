@@ -1,4 +1,4 @@
-"""Initial overlay geometry and subsequent user control in both basin dialogs."""
+"""Initial tiled/overlay geometry and subsequent user control in both basin dialogs."""
 from dataclasses import replace
 from types import SimpleNamespace
 import unittest
@@ -10,11 +10,33 @@ from qgis.PyQt.QtWidgets import QDialog, QMainWindow
 
 import test_rational_basin_dialog as fixtures
 from caumax_consulta.basin_dialog import (
-    BasinDialog, _available_screen_geometry, _initial_basin_frame,
+    BasinDialog, _available_screen_geometry, _initial_basin_frame, _rational_pair_frames,
 )
 
 
 class BasinPlacementGeometryTests(unittest.TestCase):
+    def test_reference_composition_uses_logical_work_area_and_adjacent_frames(self):
+        available = QRect(-1920, 40, 1920, 960)
+        rational, analysis = _rational_pair_frames(
+            available, rational_minimum=400, analysis_minimum=500)
+        self.assertEqual(rational.width(), 442)
+        self.assertEqual(analysis.width(), 595)
+        self.assertEqual(rational.right(), available.right())
+        self.assertEqual(analysis.right() + 1, rational.left())
+        for frame in (rational, analysis):
+            self.assertEqual(frame.top(), available.top())
+            self.assertEqual(frame.bottom(), available.bottom())
+            self.assertTrue(available.contains(frame))
+
+    def test_readable_minimum_widths_override_the_percentages(self):
+        available = QRect(0, 30, 1280, 900)
+        rational, analysis = _rational_pair_frames(
+            available, rational_minimum=490, analysis_minimum=610)
+        self.assertEqual(rational.width(), 490)
+        self.assertEqual(analysis.width(), 610)
+        self.assertIsNone(_rational_pair_frames(
+            available, rational_minimum=700, analysis_minimum=610))
+
     def test_source_exterior_width_and_right_match_below_title_to_work_area_bottom(self):
         available = QRect(1920, 40, 1280, 920)
         source = QRect(2390, 80, 608, 700)
@@ -86,32 +108,51 @@ class BasinDialogPlacementTests(unittest.TestCase):
         self.app.processEvents()
         self.assertTrue(dialog._initial_placement_done)
 
-    def test_both_accesses_overlay_their_own_CAUMAX_parent_without_changing_it(self):
-        for kind in ('rational', 'snczi'):
-            with self.subTest(kind=kind):
-                source = QDialog(self.host)
-                source.setObjectName('RationalMethodDialog' if kind == 'rational' else 'MaxFlowDialog')
-                source.setWindowTitle('Método racional' if kind == 'rational' else 'Mapa de caudales máximos')
-                source.setAttribute(Qt.WA_DontShowOnScreen)
-                source.setGeometry(150, 30, 600, 450)
-                if kind == 'rational':
-                    source.setFixedSize(source.size())
-                source.show()
-                self.addCleanup(source.close)
-                self.app.processEvents()
-                previous = (source.geometry(), source.minimumSize(), source.maximumSize())
-                dialog = self.make_dialog(kind, source)
-                self.show(dialog)
-                frame = dialog.frameGeometry()
-                self.assertIs(dialog._placement_origin, source)
-                self.assertEqual(frame.width(), source.frameGeometry().width())
-                self.assertEqual(frame.right(), source.frameGeometry().right())
-                self.assertEqual(frame.top(), source.mapToGlobal(QPoint()).y())
-                self.assertEqual(frame.bottom(), _available_screen_geometry(source).bottom())
-                self.assertEqual((source.geometry(), source.minimumSize(), source.maximumSize()), previous)
-                self.assertGreater(dialog.maximumWidth(), dialog.width())
-                self.assertGreater(dialog.maximumHeight(), dialog.height())
-                dialog.hide()
+    def test_rational_pair_is_adjacent_and_preserves_resize_constraints(self):
+        source = QDialog(self.host)
+        source.setObjectName('RationalMethodDialog')
+        source.setWindowTitle('Método racional')
+        source.setAttribute(Qt.WA_DontShowOnScreen)
+        source.setGeometry(150, 30, 440, 450)
+        source.show()
+        self.addCleanup(source.close)
+        self.app.processEvents()
+        limits = (source.minimumSize(), source.maximumSize())
+        available = QRect(0, 0, 1920, 1000)
+        with patch('caumax_consulta.basin_dialog._available_screen_geometry',
+                   return_value=available):
+            dialog = self.make_dialog('rational', source)
+            self.show(dialog)
+        native, analysis = source.frameGeometry(), dialog.frameGeometry()
+        self.assertIs(dialog._placement_origin, source)
+        self.assertEqual(native.right(), available.right())
+        self.assertEqual(analysis.right() + 1, native.left())
+        for frame in (native, analysis):
+            self.assertEqual(frame.top(), available.top())
+            self.assertEqual(frame.bottom(), available.bottom())
+            self.assertTrue(available.contains(frame))
+        self.assertEqual((source.minimumSize(), source.maximumSize()), limits)
+        self.assertGreater(dialog.maximumWidth(), dialog.width())
+        self.assertGreater(dialog.maximumHeight(), dialog.height())
+
+    def test_snczi_keeps_overlay_without_changing_native_geometry(self):
+        source = QDialog(self.host)
+        source.setObjectName('MaxFlowDialog')
+        source.setAttribute(Qt.WA_DontShowOnScreen)
+        source.setGeometry(150, 30, 600, 450)
+        source.show()
+        self.addCleanup(source.close)
+        self.app.processEvents()
+        previous = (source.geometry(), source.minimumSize(), source.maximumSize())
+        dialog = self.make_dialog('snczi', source)
+        self.show(dialog)
+        frame = dialog.frameGeometry()
+        self.assertIs(dialog._placement_origin, source)
+        self.assertEqual(frame.width(), source.frameGeometry().width())
+        self.assertEqual(frame.right(), source.frameGeometry().right())
+        self.assertEqual(frame.top(), source.mapToGlobal(QPoint()).y())
+        self.assertEqual(frame.bottom(), _available_screen_geometry(source).bottom())
+        self.assertEqual((source.geometry(), source.minimumSize(), source.maximumSize()), previous)
 
     def test_independent_title_bars_allow_both_dialogs_to_raise(self):
         for kind in ('rational', 'snczi'):
