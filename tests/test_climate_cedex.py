@@ -11,7 +11,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 import numpy as np
 from osgeo import gdal, ogr, osr
 from qgis.PyQt.QtWidgets import QDialog, QLineEdit
-from qgis.core import QgsProject
+from qgis.core import QgsProject, QgsApplication
 from test_rational_basin import _app
 
 from caumax_consulta import climate_cedex as cc
@@ -204,6 +204,103 @@ class ClimateCedexTests(unittest.TestCase):
         panel.refresh_context()
         self.assertEqual(panel.table.rowCount(), 0)
         self.assertFalse(panel.apply.isEnabled())
+
+
+    def test_selected_layer_crop_buffer_ramp_export_and_edit_update_only_applied_alternative(self):
+        from caumax_consulta.climate_cedex_style import RAMPS
+        from caumax_consulta.po_clip import BUFFER_BAND_PROPERTY, clip_layer_path
+        analysis = self.basin()
+        owner = QDialog()
+        owner.analysis = analysis
+        owner.query = SimpleNamespace(period=100, rational_context=None)
+        owner._surface_valid = True
+        owner._clip_buffer_metres = lambda: 100
+        owner.iface = SimpleNamespace(mapCanvas=lambda: None)
+        applied, current = [], [None]
+        panel = ClimateCedexPanel(owner, owner)
+        self.addCleanup(panel.dispose)
+        panel.set_link(lambda: owner.query.period,
+                       lambda record: (applied.append(record), current.__setitem__(0, record)),
+                       lambda: current[0])
+        source = self.raster('official_percent', [[-10, 20], [5, 15]])
+        original = source.read_bytes()
+        task = ClimateAlternativesTask(analysis, 100, panel._alternatives(),
+            self.folder / 'cache', self.folder / 'results', panel._calculated)
+        panel._task = task
+        with patch('caumax_consulta.climate_cedex_panel.resolve_sources',
+                   return_value=[(str(source), 1.)]):
+            self.assertTrue(task.run(), task.error)
+        task.finished(True)
+        panel.table.selectRow(0)
+        panel._apply()
+        self.assertEqual(len(applied), 1)
+        self.assertIsNotNone(panel._active)
+        selected_path = Path(panel._active['path'])
+        factor_original = selected_path.read_bytes()
+        selected_identity = (current[0]['rcp'], current[0]['horizon'])
+        other_values = [record['factor'] for record in panel._records[1:]]
+        tasks = []
+        manager = SimpleNamespace(addTask=lambda task: (tasks.append(task), 1)[1])
+        with patch.object(QgsApplication, 'taskManager', return_value=manager), \
+             patch('caumax_consulta.climate_cedex_panel.results_directory', return_value=self.folder), \
+             patch('caumax_consulta.boundary_layers.storage_directory', return_value=self.folder), \
+             patch('caumax_consulta.climate_cedex_panel.QMessageBox.warning') as warning:
+            panel.clip.click()
+            self.assertEqual(len(tasks), 1)
+            crop = tasks[-1]
+            self.assertTrue(crop.run(), crop.error)
+            crop.finished(True)
+            self.assertIsNotNone(panel._clip_path)
+            clipped = panel._layer(panel._clip_layer_id)
+            self.assertTrue(clipped.isValid())
+            self.assertEqual(clipped.customProperty(BUFFER_BAND_PROPERTY), 2)
+            self.assertEqual(clip_layer_path(clipped), panel._clip_path)
+            self.assertTrue(panel.buffer.isEnabled())
+            self.assertTrue(panel.edit.isEnabled())
+            self.assertTrue(panel.export.isEnabled())
+            self.assertEqual(len(applied), 1)
+            panel.buffer.setChecked(False)
+            self.assertEqual(clipped.renderer().alphaBand(), 2)
+            ramp = list(RAMPS)[1]
+            with patch('caumax_consulta.climate_cedex_panel.QInputDialog.getItem',
+                       return_value=(ramp, True)):
+                panel.ramp.click()
+            self.assertEqual(clipped.customProperty('HidroCAUMAX/ccc_ramp'), ramp)
+            self.assertEqual(clipped.renderer().alphaBand(), 2)
+            panel.buffer.setChecked(True)
+            self.assertEqual(clipped.renderer().alphaBand(), -1)
+            exported = self.folder / 'exported.tif'
+            with patch('caumax_consulta.climate_cedex_panel.QFileDialog.getSaveFileName',
+                       return_value=(str(exported), 'GeoTIFF')):
+                panel.export.click()
+            self.assertEqual(exported.read_bytes(), panel._clip_path.read_bytes())
+            original_clip = panel._clip_path
+            panel.edit.click()
+            editor = panel._editor
+            self.assertIsNotNone(editor)
+            row, col = map(int, np.argwhere(editor.model.basin_mask)[0])
+            self.assertTrue(editor.model.setData(editor.model.index(row, col), '1,30'))
+            editor.accept()
+            self.assertEqual(len(tasks), 2)
+            editing = tasks[-1]
+            self.assertTrue(editing.run(), editing.error)
+            editing.finished(True)
+            self.assertFalse(warning.called, str(warning.call_args))
+            self.assertEqual(len(applied), 2)
+            self.assertEqual((current[0]['rcp'], current[0]['horizon']), selected_identity)
+            self.assertTrue(current[0]['edited'])
+            self.assertAlmostEqual(current[0]['factor'],
+                                   (1.3 * 250000 + 1.2 * 125000) / 375000)
+            self.assertEqual([record['factor'] for record in panel._records[1:]], other_values)
+            self.assertNotEqual(panel._clip_path, original_clip)
+            self.assertEqual(panel._layer(panel._clip_layer_id).customProperty('HidroCAUMAX/ccc_ramp'), ramp)
+            self.assertEqual(source.read_bytes(), original)
+            self.assertEqual(selected_path.read_bytes(), factor_original)
+            self.assertEqual(exported.read_bytes(), original_clip.read_bytes())
+        panel._reset()
+        self.assertIsNone(current[0])
+        self.assertFalse(panel.clip.isEnabled())
+        self.assertFalse(any(layer.customProperty(OWNER, '') for layer in self.project.mapLayers().values()))
 
 
 if __name__ == '__main__':
