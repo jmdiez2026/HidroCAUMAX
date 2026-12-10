@@ -129,10 +129,18 @@ def _validate_flow_result(value):
             keys.add('input_edits')
         if 'corrected_p0_reference' in value:
             keys.add('corrected_p0_reference')
+    if isinstance(value, dict) and 'climate_change' in value:
+        keys.add('climate_change')
     _keys(value, keys, 'el resultado racional')
     flow = _finite(value['flow'], 'Caudal racional', minimum=0)
     period = _finite(value['period'], 'Período racional', minimum=2, maximum=500)
     result = {'flow': flow, 'period': period}
+    if 'climate_change' in value:
+        from .rational_climate import validate_climate_selection
+        climate = validate_climate_selection(value['climate_change'])
+        if climate['period'] != period:
+            raise ValueError('El periodo de Ccc no corresponde al caudal guardado.')
+        result['climate_change'] = climate
     if 'inputs' in value:
         result['inputs'] = _validate_effective_inputs(value['inputs'])
         if 'corrected_p0_reference' in value:
