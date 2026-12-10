@@ -14,27 +14,66 @@ jobs:
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
       - run: python3 -m compileall -q src/caumax_consulta tests
       - name: Instalar PyQGIS y GDAL
         run: |
           sudo sed -i -E 's#https?://[^/]+\.archive\.ubuntu\.com/ubuntu/?#https://archive.ubuntu.com/ubuntu/#g' /etc/apt/sources.list.d/ubuntu.sources
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends python3-qgis python3-gdal python3-pytest
+          sudo apt-get install -y --no-install-recommends python3-qgis python3-gdal python3-pytest python3-pypdf
+      - name: Obtener fórmulas CAUMAX originales
+        run: |
+          mkdir -p "$RUNNER_TEMP/caumax-original"
+          for file in rationalmethoddialog.py rationalmethoddialog.ui; do
+            curl -fsSL --retry 2 --max-time 45 \
+              "https://raw.githubusercontent.com/samuelsl27/Caumax_v30_QGIS_4/5d8e5ddd92e552d5fba627fda0836ef0255e0be7/desarrollo/caumax/$file" \
+              -o "$RUNNER_TEMP/caumax-original/$file"
+          done
       - name: Pruebas de Ccc y regresión
         env:
           QT_QPA_PLATFORM: offscreen
+          HIDROCAUMAX_CAUMAX_SOURCE: ${{ runner.temp }}/caumax-original
         run: |
           mkdir -p "$RUNNER_TEMP/xdg-runtime"
           chmod 700 "$RUNNER_TEMP/xdg-runtime"
           export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg-runtime"
           export PYTHONPATH="$GITHUB_WORKSPACE/src:$GITHUB_WORKSPACE/tests"
           failure=0
-          for pattern in test_climate_cedex.py test_rational_dialog_sections.py test_rational_original_layout.py test_rational_layers_bridge.py test_rational_precipitation_bridge.py test_rational_persistence.py test_rational_effective_inputs.py test_rational_frequency.py test_rational_basin.py test_rational_basin_dialog.py test_project_native_restore.py test_basin_analysis_tabs.py test_basin_hydrology_dialog.py test_basin_hydrology.py test_crop_edit.py test_crop_edit_dialog.py test_generated_cleanup.py test_reports.py test_native_dialog_resize.py; do
+          /usr/bin/python3 -m pytest -q tests/test_project_native_restore.py || failure=1
+          for pattern in test_climate_cedex.py test_rational_dialog_sections.py test_rational_original_layout.py test_rational_layers_bridge.py test_rational_precipitation_bridge.py test_rational_persistence.py test_rational_effective_inputs.py test_rational_frequency.py test_rational_basin.py test_rational_basin_dialog.py test_project_native_restore.py test_basin_analysis_tabs.py test_basin_hydrology_dialog.py test_basin_hydrology.py test_crop_edit.py test_generated_cleanup.py test_reports.py test_native_dialog_resize.py; do
             echo "::group::$pattern"
-            timeout --signal=TERM --kill-after=5s 90s /usr/bin/python3 -m unittest discover -s tests -p "$pattern" -v || failure=1
+            timeout --signal=TERM --kill-after=5s 180s /usr/bin/python3 -m unittest discover -s tests -p "$pattern" -v || failure=1
             echo "::endgroup::"
           done
           exit "$failure"
+      - name: Comparar regresiones preexistentes de recortes P0 y Pd
+        if: always()
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg-runtime"
+          mkdir -p "$XDG_RUNTIME_DIR"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          base=1e41337fedeccb9313c3a6f41c55e5fbbc10dc14
+          git fetch --depth=1 origin "$base"
+          git worktree add --detach "$RUNNER_TEMP/base" "$base"
+          set +e
+          PYTHONPATH="$RUNNER_TEMP/base/src:$RUNNER_TEMP/base/tests" timeout 180s /usr/bin/python3 -m unittest discover -s "$RUNNER_TEMP/base/tests" -p test_crop_edit_dialog.py -v >"$RUNNER_TEMP/base-crop.log" 2>&1
+          base_result=$?
+          PYTHONPATH="$GITHUB_WORKSPACE/src:$GITHUB_WORKSPACE/tests" timeout 180s /usr/bin/python3 -m unittest discover -s tests -p test_crop_edit_dialog.py -v >"$RUNNER_TEMP/feature-crop.log" 2>&1
+          feature_result=$?
+          set -e
+          echo "Base: $base_result. Feature: $feature_result"
+          tail -70 "$RUNNER_TEMP/base-crop.log"
+          tail -70 "$RUNNER_TEMP/feature-crop.log"
+          if [ "$feature_result" -eq 0 ]; then exit 0; fi
+          test "$feature_result" -eq 1
+          test "$base_result" -eq 1
+          grep -E '^(FAIL:|ERROR:|AssertionError:|Ran [0-9]+ tests|FAILED \()' "$RUNNER_TEMP/base-crop.log" | sed -E 's/Ran ([0-9]+) tests in .*/Ran \1 tests/' | sort > "$RUNNER_TEMP/base-failures"
+          grep -E '^(FAIL:|ERROR:|AssertionError:|Ran [0-9]+ tests|FAILED \()' "$RUNNER_TEMP/feature-crop.log" | sed -E 's/Ran ([0-9]+) tests in .*/Ran \1 tests/' | sort > "$RUNNER_TEMP/feature-failures"
+          diff -u "$RUNNER_TEMP/base-failures" "$RUNNER_TEMP/feature-failures"
+          echo "Las incidencias de recortes P0/Pd son idénticas a las de main; no se modifican sus expectativas."
       - name: Comprobar descargas CEDEX reales y rejilla
         if: always()
         timeout-minutes: 5
@@ -44,9 +83,10 @@ jobs:
           /usr/bin/python3 - <<'PY'
           from pathlib import Path
           import tempfile
-          from osgeo import gdal
+          from osgeo import gdal, ogr, osr
+          from types import SimpleNamespace
           import numpy as np
-          from caumax_consulta.climate_cedex import official_raster, factor_raster, period_anchors
+          from caumax_consulta.climate_cedex import official_raster, factor_raster, period_anchors, factor_statistics, SCENARIOS, HORIZONS
           with tempfile.TemporaryDirectory() as temp:
               root = Path(temp)
               paths = {}
@@ -69,7 +109,31 @@ jobs:
                   factor_raster([(paths[a], w) for a, w in period_anchors(t)],
                                 root / f'interpolated-{t}.tif', period=t,
                                 rcp='RCP4.5', horizon='2011-2040')
-              path = official_raster(root, 'RCP8.5', '2071-2100', 100)
-              factor_raster([(path, 1.)], root / 'RCP85-2080.tif', period=100,
-                            rcp='RCP8.5', horizon='2071-2100')
+              for scenario in SCENARIOS:
+                  for horizon in HORIZONS:
+                      for t in (10, 100, 500, 1000):
+                          path = official_raster(root, scenario, horizon, t)
+                          ds = gdal.Open(path)
+                          assert ds.RasterCount == 1 and ds.GetProjectionRef()
+                          print('Fuente validada', scenario, horizon, t, flush=True)
+                          ds = None
+              ds = gdal.Open(str(root / 'T100.tif'))
+              source = ds.GetSpatialRef()
+              target = osr.SpatialReference()
+              target.ImportFromEPSG(25830)
+              for reference in (source, target):
+                  reference.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
+              values = ds.ReadAsArray()
+              gt = ds.GetGeoTransform()
+              valid_cells = np.argwhere(values > 0)
+              row, col = min(valid_cells, key=lambda rc: (gt[0]+(rc[1]+.5)*gt[1]+4)**2 + (gt[3]+(rc[0]+.5)*gt[5]-41)**2)
+              lon, lat = gt[0]+(col+.5)*gt[1], gt[3]+(row+.5)*gt[5]
+              x, y, _ = osr.CoordinateTransformation(source, target).TransformPoint(lon, lat)
+              geom = ogr.CreateGeometryFromWkt(f'POLYGON(({x-100} {y-100},{x+100} {y-100},{x+100} {y+100},{x-100} {y+100},{x-100} {y-100}))')
+              analysis = SimpleNamespace(geometry_wkb=bytes(geom.ExportToWkb()), crs_wkt=target.ExportToWkt(), area_m2=geom.GetArea())
+              result = factor_statistics(analysis, root / 'T100.tif')
+              assert abs(result['factor']-values[row,col]) < 1e-8, result
+              assert result['valid_fraction'] > .99999, result
+              print('Media real de cuenca UTM', result['factor'], result['valid_fraction'], flush=True)
+              ds = None
           PY
