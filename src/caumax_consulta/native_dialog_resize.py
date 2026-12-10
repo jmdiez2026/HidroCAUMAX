@@ -154,10 +154,13 @@ remain authoritative, including when a user resizes or closes this form.
     def _arrange_gea(self, width):
         frame = self.dialog.findChild(QFrame, 'HidroCAUMAXRationalActionFrame')
         row = frame.layout() if frame is not None else None
-        if not isinstance(row, QBoxLayout) or row.count() < 4:
+        if (not isinstance(row, QBoxLayout) or row.count() < 4
+                or row.itemAt(2).spacerItem() is None):
             return
         if self._gea_row is None:
-            self._gea_row = (row, row.direction(), row.stretch(2))
+            # La banda puede nacer ya apilada para evitar que Qt ensanche
+            # automáticamente el diálogo; su orientación amplia es horizontal.
+            self._gea_row = (row, QBoxLayout.LeftToRight, 1)
         required = sum(row.itemAt(index).sizeHint().width()
                        for index in (0, 1, 3)) + 3 * row.spacing() + 16
         narrow = width < required
