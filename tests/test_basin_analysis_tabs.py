@@ -584,7 +584,11 @@ class BasinAnalysisTabTests(unittest.TestCase):
             self.assertLessEqual(frequency.width(), basin_frequency.width())
             self.assertEqual(' '.join(frequency.table.horizontalHeaderItem(0).text().split()),
                              'Periodo Retorno T (años)')
-            self.assertEqual(frequency.plot.height(), 214)
+            self.assertEqual(frequency.plot.height(), 203)
+            self.assertTrue(frequency.grid_check.isHidden())
+            self.assertTrue(frequency.log_check.isHidden())
+            self.assertGreater(frequency.labels_check.mapTo(frequency, QPoint()).y(),
+                               frequency.table.mapTo(frequency, frequency.table.rect().bottomLeft()).y())
             result = frequency.forward_result
             checkbox = frequency.extrapolation_check
             self.assertLess(result.mapTo(frequency, result.rect().topRight()).x(),
