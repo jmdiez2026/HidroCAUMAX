@@ -213,7 +213,7 @@ class RationalCompactSections(QObject):
             button.setIconSize(QSize(15, 15))
 
     def _arrange_results(self):
-        """Calculation first, then four actions in one compact horizontal row."""
+        """Calculation first, then two centered rows of two equal action buttons."""
         dialog = self.dialog
         group = getattr(dialog, 'groupBox_4', None)
         grid = group.layout() if isinstance(group, QGroupBox) else None
@@ -260,7 +260,7 @@ class RationalCompactSections(QObject):
             footer.removeWidget(widget)
         rows = []
         for row, widgets in enumerate(((calc, flow_label, flow, period_label, period),
-                                       (graph, info, report, close))):
+                                       (graph, info), (report, close))):
             line = QHBoxLayout()
             line.setContentsMargins(0, 0, 0, 0)
             line.setSpacing(3)

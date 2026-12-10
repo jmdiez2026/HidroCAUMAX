@@ -143,7 +143,7 @@ class RationalOriginalLayoutTests(unittest.TestCase):
                     self.assertGreaterEqual(label.height(), label.sizeHint().height(), label.objectName())
             self.assertEqual(self.controller._scroll.horizontalScrollBar().maximum(), 0)
 
-    def test_result_actions_share_one_row_and_keep_original_buttons_and_signals(self):
+    def test_result_actions_share_two_rows_and_keep_original_buttons_and_signals(self):
         dialog = self.dialog
         names = ('btnCalculate', 'btnFrequencyLaw', 'btnFitInfo', 'btnReport', 'btnClose')
         buttons = {name: getattr(dialog, name) for name in names}
@@ -151,9 +151,31 @@ class RationalOriginalLayoutTests(unittest.TestCase):
         spies = {name: QSignalSpy(button.clicked) for name, button in buttons.items()}
         self.prepare()
         self.assertEqual(len({(button.width(), button.height()) for button in buttons.values()}), 1)
-        ys = [buttons[name].mapTo(dialog, QPoint()).y() for name in names[1:]]
-        self.assertEqual(len(set(ys)), 1)
-        self.assertLess(buttons['btnCalculate'].mapTo(dialog, QPoint()).y(), ys[0])
+        points = {name: button.mapTo(dialog, QPoint()) for name, button in buttons.items()}
+        calc, graph, info, report, close = (points[name] for name in names)
+        self.assertEqual(graph.y(), info.y())
+        self.assertEqual(report.y(), close.y())
+        self.assertLess(calc.y(), graph.y())
+        self.assertGreaterEqual(report.y(), graph.y() + buttons['btnFrequencyLaw'].height())
+        self.assertLess(graph.x(), info.x())
+        self.assertLess(report.x(), close.x())
+        self.assertLessEqual(abs(graph.x() - report.x()), 1)
+        self.assertLessEqual(abs(info.x() - close.x()), 1)
+        # Calcular, both labels and both numerical boxes remain on one line.
+        result_line = (buttons['btnCalculate'], dialog.label_5, dialog.txtResultFlow,
+                       dialog.label_6, dialog.txtResultReturnPeriod)
+        for previous, following in zip(result_line, result_line[1:]):
+            self.assertLessEqual(previous.mapTo(dialog, QPoint()).x() + previous.width(),
+                                 following.mapTo(dialog, QPoint()).x())
+        centers = [widget.mapTo(dialog, widget.rect().center()).y() for widget in result_line]
+        self.assertLessEqual(max(centers) - min(centers), 2)
+        # Both pairs must also remain visible when the dialog is narrowed.
+        dialog.resize(dialog.minimumWidth(), dialog.height())
+        self.flush()
+        self.assertEqual(buttons['btnFrequencyLaw'].mapTo(dialog, QPoint()).y(),
+                         buttons['btnFitInfo'].mapTo(dialog, QPoint()).y())
+        self.assertEqual(buttons['btnReport'].mapTo(dialog, QPoint()).y(),
+                         buttons['btnClose'].mapTo(dialog, QPoint()).y())
         self.assertLessEqual(dialog.txtResultFlow.width(), (flow_width + 1) // 2)
         self.assertLessEqual(dialog.txtResultReturnPeriod.width(), (period_width + 1) // 2)
         for name, button in buttons.items():
