@@ -96,108 +96,6 @@ def source_pair(mapping, rcp, horizon, period):
     return sources
 
 
-def basin_climate_mean(analysis, source, cancelled=lambda: False):
-    from .basin_hydrology import basin_raster_mean
-    record = basin_raster_mean(analysis, source, statistics=True,
-                               physical_unit='climate_percent', cancelled=cancelled)
-    if record.get('status') not in ('ok', 'partial') or record.get('mean_mm') is None:
-        raise ValueError('; '.join(record.get('notes', ())) or 'Sin cobertura CEDEX sobre la cuenca.')
-    record = dict(record)
-    record['delta_percent'] = record.pop('mean_mm')
-    record['factor'] = percent_factor(record['delta_percent'])
-    return record
-
-
-def interpolated_raster(first, second, period, destination, cancelled=lambda: False):
-    """Cell-by-cell interpolation of percent changes on the same CEDEX grid.
-
-    NoData in either endpoint remains NoData. Both original rasters stay intact.
-    """
-    anchors = period_anchors(period)
-    if len(anchors) != 2:
-        raise ValueError('La interpolación requiere un T entre dos anclas CEDEX.')
-    destination = Path(destination)
-    if destination.exists() or destination.suffix.lower() not in ('.tif', '.tiff'):
-        raise ValueError('Se requiere un GeoTIFF nuevo para el T interpolado.')
-    a = gdal.Open(str(first), gdal.GA_ReadOnly)
-    b = gdal.Open(str(second), gdal.GA_ReadOnly)
-    if a is None or b is None or a.RasterCount != 1 or b.RasterCount != 1:
-        raise ValueError('Los dos rásteres CEDEX deben ser monobanda y legibles.')
-    gt1, gt2 = a.GetGeoTransform(), b.GetGeoTransform()
-    sa, sb = osr.SpatialReference(), osr.SpatialReference()
-    if (sa.ImportFromWkt(a.GetProjectionRef()) != 0 or
-            sb.ImportFromWkt(b.GetProjectionRef()) != 0 or not sa.IsSame(sb)
-            or a.RasterXSize != b.RasterXSize or a.RasterYSize != b.RasterYSize
-            or any(not math.isclose(x, y, rel_tol=0, abs_tol=1e-9) for x, y in zip(gt1, gt2))):
-        raise ValueError('Los rásteres de interpolación tienen rejillas o CRS incompatibles.')
-    options = ['COMPRESS=LZW', 'TILED=YES']
-    output = gdal.GetDriverByName('GTiff').Create(str(destination),
-                                                  a.RasterXSize, a.RasterYSize, 1,
-                                                  gdal.GDT_Float64, options=options)
-    if output is None:
-        raise ValueError('No se pudo construir el ráster CEDEX interpolado.')
-    try:
-        output.SetGeoTransform(gt1)
-        output.SetProjection(a.GetProjectionRef())
-        out_band = output.GetRasterBand(1)
-        out_band.SetNoDataValue(-9999.0)
-        out_band.SetUnitType('%')
-        weights = (anchors[0][1], anchors[1][1])
-        for row in range(0, a.RasterYSize, 64):
-            if cancelled():
-                raise InterruptedError('Interpolación climática cancelada.')
-            h = min(64, a.RasterYSize - row)
-            block = []
-            valid = np.ones((h, a.RasterXSize), dtype=bool)
-            for dataset in (a, b):
-                band = dataset.GetRasterBand(1)
-                raw = band.ReadAsArray(0, row, a.RasterXSize, h)
-                if raw is None:
-                    raise ValueError('Fallo al leer una celda CEDEX.')
-                raw = np.asarray(raw, dtype=np.float64)
-                physical = raw * (band.GetScale() or 1.0) + (band.GetOffset() or 0.0)
-                valid &= np.isfinite(physical) & (physical > -100)
-                nodata = band.GetNoDataValue()
-                if nodata is not None:
-                    valid &= raw != nodata
-                if not band.GetMaskFlags() & gdal.GMF_ALL_VALID:
-                    mask = band.GetMaskBand().ReadAsArray(0, row, a.RasterXSize, h)
-                    valid &= mask != 0
-                block.append(physical)
-            values = np.where(valid, block[0] * weights[0] + block[1] * weights[1], -9999.)
-            if out_band.WriteArray(values, 0, row) != 0:
-                raise ValueError('No se pudo escribir el ráster climático interpolado.')
-        output.SetMetadataItem('HIDROCAUMAX_PRODUCT', 'CCC_INTERPOLATED')
-        output.SetMetadataItem('HIDROCAUMAX_CCC_T', str(float(period)))
-        output.SetMetadataItem('HIDROCAUMAX_CCC_SOURCES', str(first) + ' | ' + str(second))
-        output.FlushCache()
-    except Exception:
-        output = None
-        destination.unlink(missing_ok=True)
-        raise
-    finally:
-        output = a = b = None
-    return destination
-
-
-def evaluate_combination(analysis, mapping, rcp, horizon, period, cancelled=lambda: False):
-    """Calculate one basin mean; interpolation precedes spatial averaging."""
-    import tempfile
-    sources = source_pair(mapping, rcp, horizon, period)
-    if len(sources) == 1:
-        result = basin_climate_mean(analysis, sources[0][0], cancelled=cancelled)
-    else:
-        with tempfile.TemporaryDirectory(prefix='hc-cedex-') as temp:
-            path = interpolated_raster(sources[0][0], sources[1][0], period,
-                                       Path(temp) / 'clima.tif', cancelled=cancelled)
-            result = basin_climate_mean(analysis, str(path), cancelled=cancelled)
-    result['sources'] = tuple(source for source, _ in sources)
-    result['return_period'] = float(period)
-    result['rcp'] = rcp
-    result['horizon'] = horizon
-    return result
-
-
 # Exact public links from CEDEX's SQRT-R significant-mean catalogues.
 CATALOGUE = 'https://ceh.cedex.es/web/Imp_CClimatico_Pmax.htm'
 _DOWNLOAD_BASE = 'https://ceh.cedex.es/web/documentos/Imp_CClimatico_Pmax/'
@@ -264,8 +162,10 @@ def resolve_sources(folder, cache, rcp, horizon, period, cancelled=lambda: False
 
 def factor_raster(sources, destination, *, period, rcp, horizon, cancelled=lambda: False):
     """Materialize Ccc in the original CEDEX grid; NoData is never imputed."""
-    if len(sources) not in (1, 2):
-        raise ValueError('Se requiere uno o dos rásteres CEDEX.')
+    anchors = period_anchors(period)
+    if (len(sources) != len(anchors) or any(not math.isclose(float(weight), expected, abs_tol=1e-12, rel_tol=0)
+            for (_, weight), (_, expected) in zip(sources, anchors))):
+        raise ValueError('Fuentes o pesos incompatibles con la interpolación CEDEX.')
     destination = Path(destination)
     if destination.exists() or destination.suffix.lower() not in ('.tif', '.tiff'):
         raise ValueError('Se requiere un GeoTIFF nuevo.')
@@ -280,8 +180,9 @@ def factor_raster(sources, destination, *, period, rcp, horizon, cancelled=lambd
                 raise ValueError('Se esperan tasas de cambio porcentuales CEDEX.')
             datasets.append((dataset, float(weight)))
         first = datasets[0][0]
-        gt, crs = first.GetGeoTransform(), first.GetSpatialRef()
-        if crs is None or gt[1] <= 0 or gt[5] >= 0 or gt[2] or gt[4]:
+        gt, crs = first.GetGeoTransform(can_return_null=True), first.GetSpatialRef()
+        if (crs is None or gt is None or not all(math.isfinite(v) for v in gt)
+                or gt[1] <= 0 or gt[5] >= 0 or gt[2] or gt[4]):
             raise ValueError('La rejilla CEDEX no tiene una georreferenciación ortogonal válida.')
         for other, _ in datasets:
             if (other.GetSpatialRef() is None or not crs.IsSame(other.GetSpatialRef())
