@@ -98,7 +98,9 @@ class RationalCompactSections(QObject):
         field = QLineEdit('1,00', reference.parentWidget())
         field.setObjectName('txtClimateChangeCcc')
         field.setReadOnly(True)
-        field.setAlignment(Qt.AlignRight)
+        field.setAlignment(reference.alignment())
+        field.setFont(reference.font())
+        field.setTextMargins(5, 0, 3, 0)
         field.setToolTip('Factor adimensional: 1 + cambio porcentual CEDEX / 100. '
                          'Se transfiere exclusivamente desde la alternativa elegida en HidroCAUMAX.')
         field.setAccessibleName('Tasa de cambio por cambio climático Ccc')
@@ -162,7 +164,8 @@ class RationalCompactSections(QObject):
                 grid.addWidget(label, row, col, rs, 2, alignment)
         fields = [getattr(self.dialog, name, None) for name in _VARIABLE_FIELDS]
         fields = [field for field in fields if isinstance(field, QLineEdit)]
-        width = max([90] + [self._line_width(field, '-99999,99') for field in fields])
+        width = max([64] + [field.fontMetrics().horizontalAdvance('-99999,99') + 12
+                           for field in fields])
         for field in fields:
             self._field_geometry.append((field, field.minimumWidth(),
                                          field.maximumWidth(), field.sizePolicy()))

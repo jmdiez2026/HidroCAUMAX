@@ -81,7 +81,7 @@ class RationalValueStyles(QObject):
 
     def _discover(self):
         widgets = []
-        for name in DECIMAL_FIELDS:
+        for name in (*DECIMAL_FIELDS, 'txtClimateChangeCcc'):
             field = getattr(self.dialog, name, None)
             if isinstance(field, QLineEdit):
                 widgets.append(field)
@@ -212,13 +212,14 @@ class RationalValueStyles(QObject):
                 if current != applied:
                     base = record[1] = rational_style_base(current)
                 name = widget.objectName().removeprefix('hidrocaumax_decimal_')
-                color = (('red' if rain_changed else CORRECTOR_COLOR) if name == 'txtRainfall' else
+                precipitation_input = name in ('txtRainfall', 'txtClimateChangeCcc')
+                color = (('red' if rain_changed else CORRECTOR_COLOR) if precipitation_input else
                          CORRECTOR_COLOR if name == 'txtP0Corrector' else
                          'red' if different and name in ('txtCorrectedP0', 'label_21') else None)
                 declarations = f'font-weight: {rational_value_weight(widget)};'
                 if color:
                     declarations += f' color: {color};'
-                if name == 'txtRainfall':
+                if precipitation_input:
                     declarations += f' background-color: {RAINFALL_BACKGROUND};'
                 rule = f'\n{_MARK_START}\n'
                 if '{' in base:

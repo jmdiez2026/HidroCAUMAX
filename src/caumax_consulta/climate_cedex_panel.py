@@ -3,10 +3,11 @@ from pathlib import Path
 from uuid import uuid4
 
 from qgis.PyQt.QtCore import QEvent, Qt, QTimer
+from qgis.PyQt.QtGui import QColor, QPainter
 from qgis.PyQt.QtWidgets import (
     QAbstractItemView, QCheckBox, QDialog, QFileDialog, QGridLayout, QGroupBox,
     QHeaderView, QHBoxLayout, QInputDialog, QLabel, QMessageBox, QPushButton,
-    QProgressBar, QSizePolicy, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QProgressBar, QSizePolicy, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 from qgis.core import QgsApplication, QgsCoordinateReferenceSystem, QgsProject, QgsRasterLayer, QgsTask
 
@@ -19,6 +20,20 @@ from .storage_layout import results_directory
 
 OWNER = 'HidroCAUMAX/climate_ccc'
 TITLE = 'Efecto del Cambio Climático (CEDEX)'
+
+
+class _ClimateAlternativesTable(QTableWidget):
+    """Keep scenario separation visible without adding selectable data rows."""
+    scenario_boundaries = ()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        painter = QPainter(self.viewport())
+        for row in self.scenario_boundaries:
+            if 0 < row < self.rowCount():
+                y = self.rowViewportPosition(row)
+                painter.fillRect(0, y - 1, self.viewport().width(), 3, QColor('#17365D'))
+        painter.end()
 
 
 def _number(value, digits=2):
@@ -146,10 +161,10 @@ class ClimateCedexPanel(QGroupBox):
         self.progress.setRange(0, 100)
         self.progress.hide()
         layout.addWidget(self.progress)
-        self.table = QTableWidget(0, 5, self)
+        self.table = _ClimateAlternativesTable(0, 5, self)
         self.table.setHorizontalHeaderLabels(['RCP', 'Horizonte', 'Ccc', 'ΔPd (%)', 'Área válida (%)'])
         self.table.verticalHeader().hide()
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Fixed)
         self.table.horizontalHeader().setMinimumSectionSize(35)
         self.table.horizontalHeader().setDefaultAlignment(Qt.AlignCenter)
         self.table.horizontalHeader().setStretchLastSection(False)
@@ -159,20 +174,38 @@ class ClimateCedexPanel(QGroupBox):
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.itemSelectionChanged.connect(self._controls)
-        layout.addWidget(self.table, 0, Qt.AlignLeft)
-
-        choices = QHBoxLayout()
-        self.apply = QPushButton('Aplicar Ccc al Método racional', self)
+        comparison = QHBoxLayout()
+        comparison.setSpacing(8)
+        table_column = QVBoxLayout()
+        table_column.setSpacing(4)
+        table_column.addWidget(self.table, 0, Qt.AlignLeft | Qt.AlignTop)
+        comparison.addLayout(table_column)
+        self.application_controls = QWidget(self)
+        choices = QVBoxLayout(self.application_controls)
+        choices.setContentsMargins(0, 0, 0, 0)
+        choices.setSpacing(4)
+        self.application_hint = QLabel(
+            'Seleccione en la tabla el escenario para aplicar al cálculo del Método Racional '
+            '(RCP y Horizonte) y pulse el botón "Aplicar Ccc al Método Racional".', self.application_controls)
+        self.application_hint.setWordWrap(True)
+        self.application_hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Minimum)
+        self.application_hint.setStyleSheet(
+            'QLabel { background-color: #1F5A85; color: white; border: 1px solid #17365D; '
+            'border-radius: 3px; padding: 6px; }')
+        choices.addWidget(self.application_hint)
+        self.apply = QPushButton('Aplicar Ccc al Método Racional', self.application_controls)
         self.apply.clicked.connect(self._apply)
-        self.reset = QPushButton('Restaurar Ccc = 1,00', self)
+        self.reset = QPushButton('Restaurar Ccc = 1,00', self.application_controls)
         self.reset.clicked.connect(self._reset)
         choices.addWidget(self.apply)
         choices.addWidget(self.reset)
-        choices.addStretch()
-        layout.addLayout(choices)
-        self.applied = QLabel('Ccc aplicado: 1,00 (sin corrección climática)', self)
+        self.applied = QLabel('Ccc aplicado: 1,00 (sin corrección climática)', self.application_controls)
         self.applied.setWordWrap(True)
-        layout.addWidget(self.applied)
+        self.applied.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Minimum)
+        choices.addWidget(self.applied)
+        choices.addStretch()
+        comparison.addWidget(self.application_controls, 1)
+        layout.addLayout(comparison)
 
         tools = QVBoxLayout()
         crop_row = QHBoxLayout()
@@ -196,18 +229,12 @@ class ClimateCedexPanel(QGroupBox):
         self.buffer.toggled.connect(self._show_buffer)
         self.ramp.clicked.connect(self._choose_ramp)
         self.edit.clicked.connect(self._edit)
-        layout.addLayout(tools)
+        table_column.addLayout(tools)
+        table_column.addStretch()
         self.status = QLabel(self)
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
-        self.note = QLabel(
-            'CEDEX: SQRT-R, tasas medias significativas (α = 0,10). '
-            'Capas oficiales incluidas en HidroCAUMAX; cálculo sin conexión a Internet. '
-            'Ccc = 1 + ΔPd/100. Interpolación en ln(T), sin extrapolación; '
-            'media ponderada por la intersección exacta de las celdas con la cuenca activa. '
-            'La capa conserva la rejilla climática original. Para periodos manuales '
-            'intermedios se conserva el ajuste nativo CAUMAX, con el único Ccc aplicado '
-            'a sus precipitaciones de apoyo.', self)
+        self.note = QLabel('Tasas del CEDEX (SQRT-R, α=0,10)', self)
         self.note.setWordWrap(True)
         layout.addWidget(self.note)
         self._timer = QTimer(self)
@@ -228,6 +255,7 @@ class ClimateCedexPanel(QGroupBox):
             button.setFixedHeight(height)
             button.setFixedWidth(button.fontMetrics().horizontalAdvance(button.text()) + 16)
             self._button_heights[button] = height
+        self.application_controls.setMinimumWidth(max(self.apply.width(), self.reset.width()))
         self._fit_table()
 
     def _fit_compact_sizes(self):
@@ -238,6 +266,7 @@ class ClimateCedexPanel(QGroupBox):
         for button, height in self._button_heights.items():
             button.setFixedHeight(max(height, button.fontMetrics().height() + 6))
             button.setFixedWidth(button.fontMetrics().horizontalAdvance(button.text()) + 16)
+        self.application_controls.setMinimumWidth(max(self.apply.width(), self.reset.width()))
         self._fit_table()
 
     def changeEvent(self, event):
@@ -255,6 +284,8 @@ class ClimateCedexPanel(QGroupBox):
         for row in range(self.table.rowCount()):
             self.table.setRowHeight(row, height)
         self.table.resizeColumnsToContents()
+        for column in range(self.table.columnCount()):
+            self.table.setColumnWidth(column, round(self.table.columnWidth(column) * 1.10))
         self.table.setFixedSize(
             self.table.horizontalHeader().length() + 2 * self.table.frameWidth(),
             self.table.horizontalHeader().sizeHint().height()
@@ -486,6 +517,9 @@ class ClimateCedexPanel(QGroupBox):
         self._controls()
 
     def _fill_table(self):
+        self.table.scenario_boundaries = tuple(
+            row for row in range(1, len(self._records))
+            if self._records[row]['rcp'] != self._records[row - 1]['rcp'])
         self.table.setRowCount(len(self._records))
         for row, record in enumerate(self._records):
             values = [record['rcp'], record['horizon'], '—', '—', '—']

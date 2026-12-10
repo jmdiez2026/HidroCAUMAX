@@ -133,7 +133,7 @@ class RationalCompactSectionsTests(unittest.TestCase):
         widths = {getattr(self.dialog, name).maximumWidth()
                   for name in values}
         self.assertEqual(len(widths), 1)
-        self.assertGreaterEqual(next(iter(widths)), 90)
+        self.assertGreaterEqual(next(iter(widths)), 64)
         for name in buttons:
             self.assertGreater(getattr(self.dialog, name).height(), heights[name])
         self.assertEqual({name: getattr(self.dialog, name).text() for name in values}, values)

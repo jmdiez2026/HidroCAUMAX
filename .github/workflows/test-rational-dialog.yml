@@ -7,8 +7,10 @@ on:
       - fix/rational-dialog-1.0.100
       - fix/offline-climate-1.0.101
       - fix/automatic-climate-1.0.102
+      - fix/climate-layout-1.0.103
     paths:
       - 'src/caumax_consulta/rational_dialog_sections.py'
+      - 'src/caumax_consulta/rational_value_styles.py'
       - 'src/caumax_consulta/rational_layers_bridge.py'
       - 'src/caumax_consulta/caumax_bridge.py'
       - 'src/caumax_consulta/climate_cedex*.py'
