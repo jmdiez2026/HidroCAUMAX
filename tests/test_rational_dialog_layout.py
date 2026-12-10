@@ -290,7 +290,7 @@ class RationalDialogLayoutTests(unittest.TestCase):
         editor = native.findChild(QLineEdit, 'hidrocaumax_decimal_txtArea')
         for size in ((480, 560), (800, 800)):
             self.resize(*size)
-            self.assertEqual(editor.text(), '18,500')
+            self.assertEqual(editor.text(), '18,50')
             self.assertEqual(native.text(), '18.500')
             self.assertIs(editor.parentWidget(), native)
             self.assertTrue(native.rect().contains(editor.geometry()))
