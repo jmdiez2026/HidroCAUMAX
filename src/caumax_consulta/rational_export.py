@@ -54,8 +54,8 @@ def _place_export_button(dialog, button, grouped=True):
     """Keep Cierre / Divisoria / D8 together without taking button ownership."""
     frame = dialog.findChild(QFrame, ACTION_FRAME_NAME) if grouped else None
     if frame is not None:
-        # The upper row belongs to the terrain bridge. Insert our separately
-        # owned export between Cierre and D8, including when we load later.
+        # The upper light row contains Cierre and Divisoria, including when
+        # our independently owned export button loads later.
         target = frame.findChild(QHBoxLayout, SAVE_ACTION_ROW_NAME)
         if target is None:
             target = frame.findChild(QHBoxLayout, 'HidroCAUMAXPrimaryActions')
@@ -78,7 +78,7 @@ def _place_export_button(dialog, button, grouped=True):
         if old_layout is not None:
             old_layout.removeWidget(button)
         dialog.horizontalLayout_2.removeWidget(button)
-        target.insertWidget(desired_index, button)
+        target.insertWidget(desired_index, button, 1)
         button.setStyleSheet(ACTION_BUTTON_STYLE)
         button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'guardar_divisoria_modelo2.svg')))
         compact_gea_button(button)
