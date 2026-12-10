@@ -1,0 +1,75 @@
+name: Validación temporal Ccc CEDEX
+on:
+  push:
+    branches:
+      - feature/climate-cedex-cc-rational-20261210
+permissions:
+  contents: read
+concurrency:
+  group: climate-cedex-validation
+  cancel-in-progress: true
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m compileall -q src/caumax_consulta tests
+      - name: Instalar PyQGIS y GDAL
+        run: |
+          sudo sed -i -E 's#https?://[^/]+\.archive\.ubuntu\.com/ubuntu/?#https://archive.ubuntu.com/ubuntu/#g' /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-qgis python3-gdal python3-pytest
+      - name: Pruebas de Ccc y regresión
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          mkdir -p "$RUNNER_TEMP/xdg-runtime"
+          chmod 700 "$RUNNER_TEMP/xdg-runtime"
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg-runtime"
+          export PYTHONPATH="$GITHUB_WORKSPACE/src:$GITHUB_WORKSPACE/tests"
+          failure=0
+          for pattern in test_climate_cedex.py test_rational_dialog_sections.py test_rational_original_layout.py test_rational_layers_bridge.py test_rational_precipitation_bridge.py test_rational_persistence.py test_rational_effective_inputs.py test_rational_frequency.py test_rational_basin.py test_rational_basin_dialog.py test_project_native_restore.py test_basin_analysis_tabs.py test_basin_hydrology_dialog.py test_basin_hydrology.py test_crop_edit.py test_crop_edit_dialog.py test_generated_cleanup.py test_reports.py test_native_dialog_resize.py; do
+            echo "::group::$pattern"
+            timeout --signal=TERM --kill-after=5s 90s /usr/bin/python3 -m unittest discover -s tests -p "$pattern" -v || failure=1
+            echo "::endgroup::"
+          done
+          exit "$failure"
+      - name: Comprobar descargas CEDEX reales y rejilla
+        if: always()
+        timeout-minutes: 5
+        env:
+          PYTHONPATH: ${{ github.workspace }}/src
+        run: |
+          /usr/bin/python3 - <<'PY'
+          from pathlib import Path
+          import tempfile
+          from osgeo import gdal
+          import numpy as np
+          from caumax_consulta.climate_cedex import official_raster, factor_raster, period_anchors
+          with tempfile.TemporaryDirectory() as temp:
+              root = Path(temp)
+              paths = {}
+              for t in (10, 100, 500, 1000):
+                  path = official_raster(root, 'RCP4.5', '2011-2040', t)
+                  paths[t] = path
+                  ds = gdal.Open(path)
+                  band = ds.GetRasterBand(1)
+                  raw = band.ReadAsArray()
+                  valid = np.isfinite(raw)
+                  if band.GetNoDataValue() is not None:
+                      valid &= raw != band.GetNoDataValue()
+                  assert valid.any(), path
+                  print('CEDEX real', t, ds.RasterXSize, ds.RasterYSize, ds.GetGeoTransform(),
+                        band.GetUnitType(), float(raw[valid].min()), float(raw[valid].max()), flush=True)
+                  band = ds = None
+                  factor_raster([(path, 1.)], root / f'T{t}.tif', period=t,
+                                rcp='RCP4.5', horizon='2011-2040')
+              for t in (25, 250, 750):
+                  factor_raster([(paths[a], w) for a, w in period_anchors(t)],
+                                root / f'interpolated-{t}.tif', period=t,
+                                rcp='RCP4.5', horizon='2011-2040')
+              path = official_raster(root, 'RCP8.5', '2071-2100', 100)
+              factor_raster([(path, 1.)], root / 'RCP85-2080.tif', period=100,
+                            rcp='RCP8.5', horizon='2071-2100')
+          PY
