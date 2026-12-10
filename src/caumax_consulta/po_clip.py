@@ -86,9 +86,9 @@ def clip_po_to_basin(source_path, geometry_wkb, basin_crs_wkt, destination,
     A source-aligned window and a vector cutline retain the native raster grid.
     A buffered crop can retain every pixel intersected by the expanded polygon.
     """
-    if kind not in ('po', 'pd', 'k', 'r'):
+    if kind not in ('po', 'pd', 'k', 'r', 'ccc'):
         raise ValueError('Tipo de capa hidrológica no reconocido.')
-    label = {'po': 'P₀', 'pd': 'Pd-T CEDEX', 'k': 'K (I1/Id)', 'r': 'R-USLE'}[kind]
+    label = {'po': 'P₀', 'pd': 'Pd-T CEDEX', 'k': 'K (I1/Id)', 'r': 'R-USLE', 'ccc': 'Ccc CEDEX'}[kind]
     if cancelled():
         raise InterruptedError(f'Recorte {label} cancelado.')
     source = str(source_path or '').split('|', 1)[0]
@@ -168,7 +168,7 @@ def clip_po_to_basin(source_path, geometry_wkb, basin_crs_wkt, destination,
                 format='GTiff', outputBounds=(xmin_out, ymin_out, xmax_out, ymax_out),
                 width=width, height=height, dstSRS=source_wkt, resampleAlg='near',
                 cutlineDSName=str(cutline), cutlineLayer='mascara',
-                warpOptions=['CUTLINE_ALL_TOUCHED=TRUE'] if buffer_metres and buffer_all_touched else None,
+                warpOptions=['CUTLINE_ALL_TOUCHED=TRUE'] if kind == 'ccc' or (buffer_metres and buffer_all_touched) else None,
                 dstNodata=-9999., outputType=gdal.GDT_Float64,
                 creationOptions=['TILED=YES', 'COMPRESS=LZW'],
                 callback=lambda *_: not cancelled())
@@ -176,7 +176,15 @@ def clip_po_to_basin(source_path, geometry_wkb, basin_crs_wkt, destination,
             if result is None:
                 raise InterruptedError('No se ha completado el recorte ' + label + '.')
             result.GetRasterBand(1).SetNoDataValue(-9999.)
-            result.SetMetadataItem('HIDROCAUMAX_PRODUCT', {'po': 'PO_BASIN_CLIP', 'pd': 'PD_BASIN_CLIP', 'k': 'K_BASIN_CLIP', 'r': 'R_BASIN_CLIP'}[kind])
+            if kind == 'ccc':
+                result.GetRasterBand(1).SetUnitType('1')
+                for key in ('HIDROCAUMAX_CCC_T', 'HIDROCAUMAX_CCC_RCP',
+                            'HIDROCAUMAX_CCC_HORIZON', 'HIDROCAUMAX_CCC_SOURCES',
+                            'HIDROCAUMAX_CCC_WEIGHTS'):
+                    value = src.GetMetadataItem(key)
+                    if value is not None:
+                        result.SetMetadataItem(key, value)
+            result.SetMetadataItem('HIDROCAUMAX_PRODUCT', {'po': 'PO_BASIN_CLIP', 'pd': 'PD_BASIN_CLIP', 'k': 'K_BASIN_CLIP', 'r': 'R_BASIN_CLIP', 'ccc': 'CCC_BASIN_CLIP'}[kind])
             result.SetMetadataItem('HIDROCAUMAX_SOURCE', source)
             result.SetMetadataItem('HIDROCAUMAX_BASIN_FINGERPRINT',
                                    basin_clip_fingerprint(geometry_wkb, basin_crs_wkt))
@@ -255,7 +263,7 @@ def inspect_clipped_raster(path, kind, source_path, *, fingerprint=None):
     A JSON path is a reference, never proof that the original file still
     exists or that it is the product produced by HidroCAUMAX.
     """
-    if kind not in ('po', 'pd', 'k', 'r'):
+    if kind not in ('po', 'pd', 'k', 'r', 'ccc'):
         raise ValueError('Tipo de recorte desconocido.')
     file = Path(path)
     if (file.suffix.lower() not in ('.tif', '.tiff')
@@ -265,7 +273,7 @@ def inspect_clipped_raster(path, kind, source_path, *, fingerprint=None):
     try:
         if dataset is None or dataset.RasterCount != 1:
             raise ValueError('El ráster recortado guardado no es válido.')
-        product = {'po': 'PO_BASIN_CLIP', 'pd': 'PD_BASIN_CLIP', 'k': 'K_BASIN_CLIP', 'r': 'R_BASIN_CLIP'}[kind]
+        product = {'po': 'PO_BASIN_CLIP', 'pd': 'PD_BASIN_CLIP', 'k': 'K_BASIN_CLIP', 'r': 'R_BASIN_CLIP', 'ccc': 'CCC_BASIN_CLIP'}[kind]
         if dataset.GetMetadataItem('HIDROCAUMAX_PRODUCT') != product:
             raise ValueError('El TIFF guardado no corresponde al recorte solicitado.')
         if dataset.GetMetadataItem('HIDROCAUMAX_SOURCE') != str(source_path):
@@ -476,11 +484,12 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
     from qgis.core import QgsProject, QgsRasterLayer
     from .generated_cleanup import register_dataset
 
-    if kind not in ('po', 'pd', 'k', 'r') or (kind == 'pd' and period is None):
+    if kind not in ('po', 'pd', 'k', 'r', 'ccc') or (kind == 'pd' and period is None):
         raise ValueError('El producto ráster no está identificado.')
     name = ('HidroCAUMAX · Umbral P₀ · Recorte cuenca' if kind == 'po' else
             'HidroCAUMAX · Torrencialidad K (I1/Id) · Recorte cuenca' if kind == 'k' else
             'HidroCAUMAX · Erosividad R-USLE · Recorte cuenca' if kind == 'r' else
+            'HidroCAUMAX · Ccc CEDEX · Recorte cuenca' if kind == 'ccc' else
             f'HidroCAUMAX · Precipitación Pd-T CEDEX T={int(period)} · Recorte cuenca')
     if not Path(path).is_file():
         raise ValueError('QGIS no puede abrir el ráster recortado.')
@@ -526,6 +535,9 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
                 elif kind == 'r':
                     from .basin_erosivity import apply_erosivity_style
                     apply_erosivity_style(existing, limits=style_limits)
+                elif kind == 'ccc':
+                    from .climate_cedex_style import apply_ccc_style
+                    apply_ccc_style(existing)
                 set_buffer_visible(existing, show_buffer)
                 existing.triggerRepaint()
                 if replace_previous:
@@ -538,7 +550,7 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
     view_files = ()
     if buffered and view_geometry is not None:
         from .crop_buffer_view import build_buffer_view
-        view_files = build_buffer_view(path, *view_geometry)
+        view_files = build_buffer_view(path, *view_geometry, all_touched=kind == 'ccc')
     layer = QgsRasterLayer(str(view_files[0] if view_files else path), name, 'gdal')
     if not layer.isValid():
         del layer
@@ -560,6 +572,9 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
     elif kind == 'r':
         from .basin_erosivity import apply_erosivity_style
         apply_erosivity_style(layer, limits=style_limits)
+    elif kind == 'ccc':
+        from .climate_cedex_style import apply_ccc_style
+        apply_ccc_style(layer)
     layer.setCustomProperty('HidroCAUMAX/hydrology_clipped', kind)
     if fingerprint:
         layer.setCustomProperty('HidroCAUMAX/hydrology_basin_fingerprint', fingerprint)
@@ -592,9 +607,9 @@ class PoClipTask(QgsTask):
 
     def __init__(self, generation, source, geometry, crs_wkt, path, callback, *, kind='po',
                  restore_official_for=None, buffer_metres=0, buffer_all_touched=False):
-        if kind not in ('po', 'pd', 'k', 'r'):
+        if kind not in ('po', 'pd', 'k', 'r', 'ccc'):
             raise ValueError('Tipo de recorte no reconocido.')
-        label = {'po': 'P₀', 'pd': 'Pd-T CEDEX', 'k': 'K (I1/Id)', 'r': 'R-USLE'}[kind]
+        label = {'po': 'P₀', 'pd': 'Pd-T CEDEX', 'k': 'K (I1/Id)', 'r': 'R-USLE', 'ccc': 'Ccc CEDEX'}[kind]
         super().__init__('HidroCAUMAX: recortar ' + label + ' por la cuenca',
                          QgsTask.CanCancel)
         self.kind = kind
@@ -620,7 +635,7 @@ class PoClipTask(QgsTask):
                 self.official_stats = basin_raster_mean(
                     self.restore_official_for, self.source, statistics=self.kind != 'k',
                     profile=self.kind == 'pd', cancelled=self.isCanceled,
-                    physical_unit=('ratio' if self.kind == 'k' else
+                    physical_unit=('ratio' if self.kind in ('k', 'ccc') else
                                    'erosivity' if self.kind == 'r' else 'mm'))
                 if self.official_stats['status'] not in ('ok', 'partial'):
                     raise ValueError('No se pudieron recuperar los estadísticos oficiales.')
@@ -632,7 +647,7 @@ class PoClipTask(QgsTask):
                 raise ValueError('La fuente original ha cambiado durante la recuperación.')
             return not self.isCanceled()
         except InterruptedError:
-            self.error = 'Recorte ' + {'po': 'P₀', 'pd': 'Pd-T CEDEX', 'k': 'K (I1/Id)', 'r': 'R-USLE'}[self.kind] + ' cancelado.'
+            self.error = 'Recorte ' + {'po': 'P₀', 'pd': 'Pd-T CEDEX', 'k': 'K (I1/Id)', 'r': 'R-USLE', 'ccc': 'Ccc CEDEX'}[self.kind] + ' cancelado.'
             return False
         except Exception as error:
             self.error = str(error)

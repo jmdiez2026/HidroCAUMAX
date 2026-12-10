@@ -92,7 +92,11 @@ class RationalOriginalLayoutTests(unittest.TestCase):
         self.prepare()
         expected = dict(self.original_positions)
         grid, (row, column, rows, _columns) = expected['labelRainfall']
+        expected = {name: (g, (r + int(g == grid and r > row), col, rs, cs))
+                    for name, (g, (r, col, rs, cs)) in expected.items()}
         expected['labelRainfall'] = (grid, (row, column, rows, 2))
+        expected['txtClimateChangeCcc'] = (grid, (row + 1, 2, 1, 1))
+        self.assertEqual(self.dialog.txtClimateChangeCcc.text(), '1,00')
         for name, old_position in expected.items():
             if name not in ('chkOrdinaryMaxFlood', 'btnGetPoint'):
                 self.assertEqual(positions(self.dialog)[name], old_position)
@@ -242,9 +246,11 @@ class RationalOriginalLayoutTests(unittest.TestCase):
         self.assertEqual(self.controller.original_size, self.original_size)
         self.assertEqual(len(self.dialog.findChildren(QScrollArea)), 1)
         restored = positions(self.dialog)
-        for name, position in self.original_positions.items():
+        rain_grid, (rain_row, _, _, _) = self.original_positions['labelRainfall']
+        for name, (g, (r, col, rs, cs)) in self.original_positions.items():
             if name not in ('labelRainfall', 'chkOrdinaryMaxFlood', 'btnGetPoint'):
-                self.assertEqual(restored[name], position)
+                self.assertEqual(restored[name], (g, (r + int(g == rain_grid and r > rain_row),
+                                                    col, rs, cs)))
         self.controller.dispose()
         self.assertFalse(self.dialog.findChildren(QScrollArea))
         self.assertIsNone(getattr(self.dialog, '_hidrocaumax_edge_resize', None))

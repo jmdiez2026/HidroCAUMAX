@@ -22,7 +22,7 @@ _CONTROL_TEXTS = {
     'label_21': "Umbral de Escorrentía Corregido Po' (mm)",
 }
 _VARIABLE_FIELDS = (
-    'txtArea', 'txtConcentrationTime', 'txtDistance', 'txtHighest',
+    'txtClimateChangeCcc', 'txtArea', 'txtConcentrationTime', 'txtDistance', 'txtHighest',
     'txtLowest', 'txtRainfall', 'txtRainfallCorrection', 'txtCorrectedRainfall',
     'txtIntensityFactor', 'txtI1Id', 'txtIntensity', 'txtCFactor',
     'txtUniformity', 'txtP0', 'txtP0Corrector',
@@ -43,10 +43,13 @@ class RationalCompactSections(QObject):
         self._recommended = None
         self._variable_spacing = None
         self._footer_heights = []
+        self._climate_grid_items = None
+        self._climate_controls = None
         self.river_toggle = None
         self._rename_controls()
         self._fold_rivers()
         self._compact_variables()
+        self._insert_climate_row()
         self._compact_variable_columns()
         self._enlarge_footer()
 
@@ -63,6 +66,53 @@ class RationalCompactSections(QObject):
                 if original != desired:
                     self._texts.append((widget, False, original, desired))
                     widget.setText(desired)
+
+    def _insert_climate_row(self):
+        """One reversible row after Pd-T; only HidroCAUMAX owns these widgets."""
+        reference = getattr(self.dialog, 'txtRainfall', None)
+        grid = reference.parentWidget().layout() if reference is not None else None
+        if not isinstance(grid, QGridLayout):
+            return
+        index = grid.indexOf(reference)
+        if index < 0:
+            return
+        after = grid.getItemPosition(index)[0] + 1
+        row_settings = [(grid.rowMinimumHeight(row), grid.rowStretch(row))
+                        for row in range(after, grid.rowCount())]
+        self._shift_rows(grid, after, 1)
+        for row, (minimum, stretch) in enumerate(row_settings, after + 1):
+            grid.setRowMinimumHeight(row, minimum)
+            grid.setRowStretch(row, stretch)
+        grid.setRowMinimumHeight(after, 0)
+        grid.setRowStretch(after, 0)
+        label = QLabel('Tasa de Cambio por Cambio Climático (Ccc)', reference.parentWidget())
+        label.setObjectName('labelClimateChangeCcc')
+        field = QLineEdit('1,00', reference.parentWidget())
+        field.setObjectName('txtClimateChangeCcc')
+        field.setReadOnly(True)
+        field.setAlignment(Qt.AlignRight)
+        field.setToolTip('Factor adimensional: 1 + cambio porcentual CEDEX / 100. '
+                         'Se transfiere exclusivamente desde la alternativa elegida en HidroCAUMAX.')
+        field.setAccessibleName('Tasa de cambio por cambio climático Ccc')
+        grid.addWidget(label, after, 0)
+        grid.addWidget(field, after, 2)
+        setattr(self.dialog, 'txtClimateChangeCcc', field)
+        self._climate_grid_items = (grid, after, row_settings)
+        self._climate_controls = (label, field)
+        grid.invalidate()
+
+    @staticmethod
+    def _shift_rows(grid, first, offset):
+        # Do not detach rainfall's own QLayoutItem; the independent native
+        # layout controller may replace it when widening its label.
+        items = []
+        for index in reversed(range(grid.count())):
+            row, column, rows, columns = grid.getItemPosition(index)
+            if row >= first:
+                item = grid.takeAt(index)
+                items.append((item, row + offset, column, rows, columns, item.alignment()))
+        for item, row, column, rows, columns, alignment in reversed(items):
+            grid.addItem(item, row, column, rows, columns, alignment)
 
     def _compact_variable_columns(self):
         """Constrain presentation columns; the native grid and values remain."""
@@ -173,6 +223,25 @@ class RationalCompactSections(QObject):
         self._disposed = True
         if sip.isdeleted(self.dialog):
             return
+        if self._climate_controls is not None:
+            label, field = self._climate_controls
+            grid, after, row_settings = self._climate_grid_items
+            if not sip.isdeleted(grid):
+                for widget in (label, field):
+                    grid.removeWidget(widget)
+                    widget.setParent(None)
+                    widget.deleteLater()
+                self._shift_rows(grid, after + 1, -1)
+                for row, (minimum, stretch) in enumerate(row_settings, after):
+                    grid.setRowMinimumHeight(row, minimum)
+                    grid.setRowStretch(row, stretch)
+                grid.setRowMinimumHeight(after + len(row_settings), 0)
+                grid.setRowStretch(after + len(row_settings), 0)
+                grid.invalidate()
+            try:
+                delattr(self.dialog, 'txtClimateChangeCcc')
+            except AttributeError:
+                pass
         for button, minimum, maximum in self._footer_heights:
             if not sip.isdeleted(button):
                 button.setMinimumHeight(minimum)

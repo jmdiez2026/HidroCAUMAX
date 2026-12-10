@@ -151,6 +151,8 @@ class _Binding:
     basin_display_query: object = None
     basin_display_basis: object = None
     applied_basin_p0: tuple | None = None
+    climate_adjustment: object = None
+    climate_report_tooltip: object = None
     morphology_basis: object = None
     morphology_signature: tuple | None = None
     morphology_inputs: dict = field(default_factory=dict)
@@ -516,7 +518,8 @@ class RationalLayersBridge(QObject):
         return (binding.generation, self._fields(dialog), self._source_signature(dialog), fields,
                 period.currentText() if period is not None else None,
                 ordinary.isChecked() if ordinary is not None else None,
-                binding.precipitation_series_signature)
+                binding.precipitation_series_signature,
+                binding.climate_adjustment.signature if binding.climate_adjustment else None)
 
     def _notify_query_changed(self, binding):
         display = self._linked_basin(binding)
@@ -548,6 +551,7 @@ class RationalLayersBridge(QObject):
         self._notify_query_changed(binding)
 
     def _invalidate_basin(self, binding, message):
+        self._reset_climate(binding)
         binding.basin_ready = binding.parameters_validated = False
         binding.basin_stamp = binding.source_signature = None
         binding.generation += 1
@@ -562,6 +566,9 @@ class RationalLayersBridge(QObject):
 
     def _hydrology_changed(self, binding, *, period=False):
         if not binding.calculating and not binding.automatic_running:
+            self._sync_climate_context(binding)
+            if not period and binding.basin_ready:
+                self._refresh_climate_rain(binding, strict=False)
             if binding.basin_ready or binding.flow_result is not None:
                 self._clear_native_flow(binding)
             self._invalidate_flow(binding)
@@ -617,6 +624,7 @@ class RationalLayersBridge(QObject):
                 if (self._source_signature(binding.dialog) != binding.source_signature
                         or self._basin_stamp(binding.dialog) != binding.basin_stamp):
                     raise ValueError('La cuenca o las capas de cálculo han cambiado. Recalcula las variables intermedias.')
+                self._sync_climate_context(binding)
                 if binding.flow_result is not None and self._flow_signature(binding) != binding.flow_signature:
                     self._invalidate_flow(binding)
             except (AttributeError, OSError, RuntimeError, TypeError, ValueError) as error:
@@ -707,9 +715,12 @@ class RationalLayersBridge(QObject):
                                 binding.flow_result['corrected_p0_reference'] = (
                                     binding.value_presentation.corrected_p0_reference)
                         binding.flow_signature = signature
+                        climate = binding.climate_adjustment
+                        if climate is not None and climate.selection is not None:
+                            binding.flow_result['climate_change'] = dict(climate.selection)
                         try:
                             frequency = capture_frequency(dialog, event, include_ordinary=True,
-                                                          rainfall=binding.precipitation_series)
+                                                          rainfall=self._climate_frequency_series(binding))
                         except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
                             frequency = None
                         if frequency is not None:
@@ -733,6 +744,7 @@ class RationalLayersBridge(QObject):
             else:
                 self._invalidate_flow(binding)
         self._sync_basin(binding)
+        self._guard_climate_report(binding)
         # CAUMAX intentionally blocks textChanged on I1/Id and intensity.
         # Their numeric values still change, so refresh the comma overlay.
         if binding.decimal_presentation is not None:
@@ -891,6 +903,8 @@ class RationalLayersBridge(QObject):
         # section belongs to its own independently resizable dialog.
         dialog.layout().addWidget(container)
         binding = _Binding(dialog, container, None, error, self._native_crs())
+        from .rational_climate import RationalClimateAdjustment
+        binding.climate_adjustment = RationalClimateAdjustment(dialog)
         from .native_decimal import RationalDecimalPresentation
         binding.decimal_presentation = RationalDecimalPresentation(dialog)
         binding.value_presentation = apply_rational_value_styles(dialog)
@@ -1821,6 +1835,125 @@ class RationalLayersBridge(QObject):
         finally:
             self._restore_precipitation_rain(binding)
 
+    def _guard_climate_report(self, binding):
+        # The unmodified CAUMAX PDF recalculates corrected rainfall internally
+        # without the CEDEX factor. Never let it publish a contradictory Q.
+        # HidroCAUMAX's basin report includes the accepted Q and Ccc provenance.
+        button = getattr(binding.dialog, 'btnReport', None)
+        if button is None:
+            return
+        climate = binding.climate_adjustment
+        if climate is not None and climate.selection is not None and climate.factor != 1.0:
+            if binding.climate_report_tooltip is None:
+                binding.climate_report_tooltip = button.toolTip()
+            button.setEnabled(False)
+            button.setToolTip('Con Ccc distinto de 1,00, exporta el informe desde HidroCAUMAX · '
+                              'Análisis Cuenca. El informe original de CAUMAX no incorpora Ccc.')
+        elif binding.climate_report_tooltip is not None:
+            button.setToolTip(binding.climate_report_tooltip)
+            binding.climate_report_tooltip = None
+
+    def _reset_climate(self, binding):
+        climate = binding.climate_adjustment
+        if climate is None:
+            return False
+        changed = climate.reset()
+        self._guard_climate_report(binding)
+        if changed and binding.decimal_presentation is not None:
+            binding.decimal_presentation.sync()
+        return changed
+
+    def _sync_climate_context(self, binding):
+        climate = binding.climate_adjustment
+        if climate is None or climate.selection is None:
+            return
+        record = climate.selection
+        invalid = (not binding.basin_ready or
+                   self._selected_period(binding.dialog) != record['period'] or
+                   climate.basis != self._display_basis(binding))
+        display = self._linked_basin(binding)
+        if not invalid and display is not None:
+            analysis = getattr(display, 'analysis', None)
+            invalid = (analysis is None or getattr(display, '_resolution_pending', False)
+                       or getattr(display, '_surface_pending', False)
+                       or getattr(display, '_delineation_cleared', False)
+                       or getattr(display, '_task', None) is not None
+                       or not getattr(display, '_surface_valid', True))
+            if not invalid and analysis is not climate.analysis:
+                from .basin_hydrology import basin_fingerprint
+                invalid = basin_fingerprint(analysis) != record['fingerprint']
+                if not invalid:
+                    climate.analysis = analysis
+        if invalid and self._reset_climate(binding):
+            self._clear_native_flow(binding)
+            self._invalidate_flow(binding)
+            self._schedule_recalculation(binding)
+
+    def _refresh_climate_rain(self, binding, *, strict=True):
+        climate = binding.climate_adjustment
+        if climate is None or climate.selection is None:
+            return
+        try:
+            climate.update_corrected(self._selected_period(binding.dialog) in PERIODS)
+            if binding.decimal_presentation is not None:
+                binding.decimal_presentation.sync()
+        except ValueError as error:
+            if strict:
+                self._clear_native_flow(binding)
+                self._invalidate_flow(binding)
+                self._automatic_error(binding, str(error))
+                raise
+
+    def _climate_frequency_series(self, binding):
+        values = binding.precipitation_series
+        climate = binding.climate_adjustment
+        if climate is not None and climate.selection is not None:
+            if values is None:
+                values = getattr(getattr(binding.dialog, 'basinCalc', None), 'rain', None)
+            return climate.scaled_series(values)
+        return values
+
+    def _apply_climate_selection(self, binding, display, record):
+        if self._linked_basin(binding) is not display:
+            raise ValueError('Esta consulta ya no pertenece al Método racional activo.')
+        if record is None:
+            if self._reset_climate(binding):
+                self._hydrology_changed(binding)
+            return
+        from .rational_climate import validate_climate_selection
+        from .basin_hydrology import basin_fingerprint
+
+        data = validate_climate_selection(record)
+        analysis = getattr(display, 'analysis', None)
+        if (analysis is None or not self._basin_input_matches(binding, display)
+                or data['period'] != self._selected_period(binding.dialog)
+                or data['fingerprint'] != basin_fingerprint(analysis)
+                or getattr(display, '_resolution_pending', False)
+                or getattr(display, '_surface_pending', False)
+                or getattr(display, '_delineation_cleared', False)
+                or getattr(display, '_task', None) is not None
+                or not getattr(display, '_surface_valid', True)
+                or binding.recalculate_parameters or binding.automatic_running):
+            raise ValueError('La cuenca, resolución o T han cambiado. Calcula otra vez las alternativas Ccc.')
+        climate = binding.climate_adjustment
+        if climate is None or getattr(binding.dialog, 'txtClimateChangeCcc', None) is None:
+            raise ValueError('El campo Ccc no está disponible en este Método racional.')
+        previous, basis, previous_analysis = climate.selection, climate.basis, climate.analysis
+        try:
+            climate.select(data, self._display_basis(binding), analysis)
+            climate.update_corrected(data['period'] in PERIODS)
+        except ValueError:
+            if previous is not None:
+                climate.select(previous, basis, previous_analysis)
+                climate.update_corrected(previous['period'] in PERIODS)
+            else:
+                climate.reset()
+            raise
+        self._guard_climate_report(binding)
+        if binding.decimal_presentation is not None:
+            binding.decimal_presentation.sync()
+        self._hydrology_changed(binding)
+
     def _prepare_precipitation_context(self, binding):
         """Prepare before the observer starts; restore before it publishes Q."""
         if not self._running or self._bindings.get(id(binding.dialog)) is not binding:
@@ -1832,21 +1965,35 @@ class RationalLayersBridge(QObject):
                 raise ValueError(binding.precipitation_blocked)
         if binding.precipitation_blocked is not None:
             raise ValueError(binding.precipitation_blocked)
-        values = binding.precipitation_series
-        if values is None or binding.precipitation_basis is None:
-            return nullcontext()
-        if not binding.basin_ready or binding.precipitation_basis[0] != self._display_basis(binding):
-            return nullcontext()
+        self._sync_climate_context(binding)
+        self._refresh_climate_rain(binding)
         if self._selected_period(binding.dialog) in PERIODS:
-            return nullcontext()  # The direct formula uses txtRainfall.
-        return self._precipitation_rain_context(binding, dict(values))
+            return nullcontext()  # Direct CAUMAX formula uses txtCorrectedRainfall.
+        values = binding.precipitation_series
+        if (values is None or binding.precipitation_basis is None or
+                not binding.basin_ready or binding.precipitation_basis[0] != self._display_basis(binding)):
+            values = None
+        climate = binding.climate_adjustment
+        if climate is not None and climate.selection is not None and climate.factor != 1.0:
+            if values is None:
+                values = getattr(getattr(binding.dialog, 'basinCalc', None), 'rain', None)
+            if not isinstance(values, dict):
+                self._automatic_error(binding, 'No hay cuantiles Pd válidos para aplicar Ccc.')
+                raise ValueError('No hay cuantiles Pd válidos para aplicar Ccc.')
+            values = climate.scaled_series(values)
+        return self._precipitation_rain_context(binding, dict(values)) if values is not None else nullcontext()
 
     def _current_precipitation_series(self, binding):
         if (self._running and self._bindings.get(id(binding.dialog)) is binding
-                and binding.basin_ready and binding.precipitation_blocked is None
-                and binding.precipitation_series is not None and binding.precipitation_basis is not None
-                and binding.precipitation_basis[0] == self._display_basis(binding)):
-            return dict(binding.precipitation_series)
+                and binding.basin_ready and binding.precipitation_blocked is None):
+            if (binding.precipitation_series is not None and binding.precipitation_basis is not None
+                    and binding.precipitation_basis[0] == self._display_basis(binding)):
+                values = self._climate_frequency_series(binding)
+                return dict(values) if values is not None else None
+            climate = binding.climate_adjustment
+            if climate is not None and climate.selection is not None:
+                values = climate.scaled_series(getattr(getattr(binding.dialog, 'basinCalc', None), 'rain', None))
+                return dict(values) if values is not None else None
         return None
 
     def _apply_linked_p0(self, binding, owner_ref, *, refresh=False):
@@ -1911,6 +2058,12 @@ class RationalLayersBridge(QObject):
             self._queue_linked_storm_inputs(binding)
             dialog.set_rational_input_handler(
                 lambda key, value: self._apply_morphology_input(binding, dialog, key, value))
+            climate_handler = getattr(dialog, 'set_rational_climate_handler', None)
+            if callable(climate_handler):
+                climate_handler(
+                    lambda: self._selected_period(binding.dialog),
+                    lambda record: self._apply_climate_selection(binding, dialog, record),
+                    lambda: binding.climate_adjustment.selection if binding.climate_adjustment else None)
             if callable(getattr(dialog, 'rational_p0_input', None)):
                 sync_p0 = lambda: self._apply_linked_p0(binding, owner_ref)
                 dialog.basin_hydrology_widget.changed.connect(sync_p0, Qt.QueuedConnection)
@@ -2099,6 +2252,9 @@ class RationalLayersBridge(QObject):
             else:
                 setattr(binding.dialog, _PRECIPITATION_SERIES, binding.previous_precipitation_series_reader)
         if not destroying:
+            if self._reset_climate(binding):
+                self._clear_native_flow(binding)
+                binding.flow_result = binding.flow_signature = None
             binding.recalculation_timer.stop()
             if binding.precipitation_blocked is not None:
                 # Leaving the integration cannot make a newer A/Tc and older

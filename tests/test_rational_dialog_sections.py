@@ -77,18 +77,32 @@ class RationalCompactSectionsTests(unittest.TestCase):
 
     def test_final_40_pixel_gap_is_removed_without_moving_grid_items(self):
         grid = self.dialog.groupBox_5.layout()
-        positions = [grid.getItemPosition(i) for i in range(grid.count())]
+        positions = {grid.itemAt(i).widget().objectName(): grid.getItemPosition(i)
+                     for i in range(grid.count()) if grid.itemAt(i).widget() is not None}
+        rain_row = positions['txtRainfall'][0]
         spacer = next(grid.itemAt(i).spacerItem() for i in range(grid.count())
                       if grid.itemAt(i).spacerItem() is not None)
         self.assertEqual(spacer.sizeHint().height(), 40)
         self.install()
         self.assertEqual(spacer.sizeHint().height(), 0)
         self.assertEqual(spacer.sizePolicy().verticalPolicy(), QSizePolicy.Fixed)
-        self.assertEqual([grid.getItemPosition(i) for i in range(grid.count())], positions)
+        for i in range(grid.count()):
+            widget = grid.itemAt(i).widget()
+            if widget is None or widget.objectName() not in positions:
+                continue
+            row, col, rs, cs = positions[widget.objectName()]
+            self.assertEqual(grid.getItemPosition(i), (row + int(row > rain_row), col, rs, cs))
+        field = self.dialog.txtClimateChangeCcc
+        self.assertEqual(field.text(), '1,00')
+        self.assertTrue(field.isReadOnly())
+        self.assertEqual(grid.getItemPosition(grid.indexOf(field)), (rain_row + 1, 2, 1, 1))
         self.assertEqual(self.dialog.txtCorrectedP0.text(), '20.98')
         self.controller.dispose()
         self.assertEqual(spacer.sizeHint().height(), 40)
         self.assertEqual(spacer.sizePolicy().verticalPolicy(), QSizePolicy.Expanding)
+        self.assertFalse(hasattr(self.dialog, 'txtClimateChangeCcc'))
+        self.assertEqual({grid.itemAt(i).widget().objectName(): grid.getItemPosition(i)
+                          for i in range(grid.count()) if grid.itemAt(i).widget() is not None}, positions)
 
     def test_labels_widths_and_footer_are_reversible_without_changing_values(self):
         names = {

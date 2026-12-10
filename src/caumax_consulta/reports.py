@@ -734,6 +734,15 @@ def build_report_html(analysis, query, smoothing_state=None):
         ('Direcciones de drenaje', Path(getattr(query, 'directions_path', '')).name or 'CAUMAX'),
         ('Modelo del terreno', Path(getattr(query, 'dem_path', '')).name or 'CAUMAX'),
     ]
+    if rational:
+        climate = (((getattr(query, 'rational_context', None) or {})
+                    .get('flow_result') or {}).get('climate_change'))
+        if climate:
+            metadata.append(('Cambio climático CEDEX (Ccc)',
+                             f"{climate['factor']:.6g} · {climate['rcp']} · "
+                             f"{climate['horizon']} · T={climate['period']:g} años · "
+                             f"Área válida {100 * climate['valid_fraction']:.2f} %"
+                             + (' · Ráster editado' if climate.get('edited') else '')))
     metadata_rows = ''.join(
         '<tr><td width="38%"><b>' + _text(label) + '</b></td><td>' + _text(value) + '</td></tr>'
         for label, value in metadata

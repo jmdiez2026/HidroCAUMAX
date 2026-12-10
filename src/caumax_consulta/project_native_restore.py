@@ -207,6 +207,12 @@ def _restore_native_snapshot(dialog, saved, kind):
             _set_text_quiet(getattr(dialog, name, None), _print_number(value),
                             clear_missing=True)
         _restore_effective_inputs(dialog, query.rational_context.get('flow_result'), numeric_fields)
+        historical = result.get('climate_change')
+        field = getattr(dialog, 'txtClimateChangeCcc', None)
+        if field is not None and historical:
+            _set_text_quiet(field, f"{historical['factor']:.2f}".replace('.', ','))
+            field.setToolTip('Ccc histórico recuperado de JSON. Recalcula y selecciona '
+                             'de nuevo la alternativa antes de un nuevo caudal.')
 
     # Keep the native SNCZI Calculate button usable: CAUMAX only disables its
     # report action when X/Y change, and does not automatically re-enable

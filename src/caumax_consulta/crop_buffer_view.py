@@ -54,7 +54,7 @@ def buffer_view_identity(path):
     return sha256(xml.encode('utf-8')).hexdigest()
 
 
-def _rasterize_basin_mask(mask, geometry_wkb, basin_crs_wkt):
+def _rasterize_basin_mask(mask, geometry_wkb, basin_crs_wkt, *, all_touched=False):
     from .po_clip import _reference
 
     basin_crs = _reference(basin_crs_wkt, 'divisoria activa')
@@ -72,11 +72,12 @@ def _rasterize_basin_mask(mask, geometry_wkb, basin_crs_wkt):
     if layer.CreateFeature(feature) != 0:
         raise ValueError('No se pudo preparar la máscara de visualización.')
     mask.GetRasterBand(1).Fill(0)
-    if gdal.RasterizeLayer(mask, [1], layer, burn_values=[255]) != 0:
+    options = ['ALL_TOUCHED=TRUE'] if all_touched else []
+    if gdal.RasterizeLayer(mask, [1], layer, burn_values=[255], options=options) != 0:
         raise ValueError('No se pudo rasterizar la divisoria del recorte.')
 
 
-def basin_cell_mask(grid, geometry_wkb, basin_crs_wkt):
+def basin_cell_mask(grid, geometry_wkb, basin_crs_wkt, *, all_touched=False):
     """Use the same cell centres for reference values and for hiding the buffer."""
     height, width = grid.valid.shape
     mask = gdal.GetDriverByName('MEM').Create('', width, height, 1, gdal.GDT_Byte)
@@ -84,14 +85,14 @@ def basin_cell_mask(grid, geometry_wkb, basin_crs_wkt):
         raise ValueError('No se pudo crear la máscara de la divisoria.')
     mask.SetGeoTransform(grid.transform)
     mask.SetProjection(grid.crs_wkt)
-    _rasterize_basin_mask(mask, geometry_wkb, basin_crs_wkt)
+    _rasterize_basin_mask(mask, geometry_wkb, basin_crs_wkt, all_touched=all_touched)
     cells = mask.ReadAsArray()
     if cells is None:
         raise ValueError('No se pudieron leer las celdas dentro de la divisoria.')
     return cells != 0
 
 
-def build_buffer_view(path, geometry_wkb, basin_crs_wkt):
+def build_buffer_view(path, geometry_wkb, basin_crs_wkt, *, all_touched=False):
     from .boundary_layers import storage_directory
 
     source = gdal.Open(str(path), gdal.GA_ReadOnly)
@@ -110,7 +111,7 @@ def build_buffer_view(path, geometry_wkb, basin_crs_wkt):
             raise ValueError('No se pudo crear la máscara de visualización del recorte.')
         mask.SetGeoTransform(source.GetGeoTransform())
         mask.SetProjection(source.GetProjectionRef())
-        _rasterize_basin_mask(mask, geometry_wkb, basin_crs_wkt)
+        _rasterize_basin_mask(mask, geometry_wkb, basin_crs_wkt, all_touched=all_touched)
         mask = None
         view = gdal.BuildVRT(str(view_path), [str(Path(path).absolute()), str(mask_path)],
                             options=gdal.BuildVRTOptions(separate=True))
