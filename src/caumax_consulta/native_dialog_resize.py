@@ -60,10 +60,12 @@ class NativeRationalLayout(QObject):
 Only presentation widths/positions change; the native fields and calculator
 remain authoritative, including when a user resizes or closes this form.
 """
-    def __init__(self, dialog, original_size, *, original_minimum=None):
+    def __init__(self, dialog, original_size, *, original_minimum=None,
+                 preserve_initial_size=False):
         super().__init__(dialog)
         self.dialog = dialog
         self.original_size = QSize(original_size)
+        self._preserve_initial_size = preserve_initial_size
         self._limits = (QSize(original_minimum) if original_minimum is not None else dialog.minimumSize(),
                         dialog.maximumSize())
         self._size_grip = dialog.isSizeGripEnabled()
@@ -178,8 +180,10 @@ remain authoritative, including when a user resizes or closes this form.
             # Preparamos primero la distribución compacta: medir la versión
             # ancha daría un mínimo que impediría alcanzar aproximadamente
             # el 70 % del ancho inicial.
-            width = (max(390, round(self.original_size.width() * .70))
-                     if not self._initial_applied else dialog.width())
+            width = (self.original_size.width() if self._preserve_initial_size
+                     else max(390, round(self.original_size.width() * .70)))
+            if self._initial_applied:
+                width = dialog.width()
             self._arrange_compact_controls(width < 560)
             self._arrange_gea(width)
             if self._variables is not None:
@@ -197,8 +201,10 @@ remain authoritative, including when a user resizes or closes this form.
                     # altura real de la tabla, sin dejar una franja vacía.
                     natural_height = (minimum.height() - self._scroll.minimumHeight()
                                       + self._variables[0].minimumSizeHint().height())
-                target = QSize(max(width, minimum.width()),
-                               max(minimum.height(), min(self.original_size.height(), natural_height)))
+                target = (self.original_size.expandedTo(minimum)
+                          if self._preserve_initial_size else
+                          QSize(max(width, minimum.width()),
+                                max(minimum.height(), min(self.original_size.height(), natural_height))))
                 available = _available_geometry(dialog)
                 if available.isValid():
                     frame = dialog.frameGeometry().size() - dialog.size()
@@ -275,11 +281,18 @@ def keep_rational_dialog_native(dialog):
     """Retire the optional responsive overlay and keep CAUMAX's original form."""
     original_size = dialog.size()
     original_minimum = None
+    preserve_initial_size = False
     from .rational_export import (BUTTON_NAME, EXPORT_OWNER_PROPERTY,
                                   EXPORT_SIZE_SNAPSHOT_PROPERTY)
     export = dialog.findChild(QPushButton, BUTTON_NAME)
     if export is not None and export.property(EXPORT_OWNER_PROPERTY):
         snapshot = export.property(EXPORT_SIZE_SNAPSHOT_PROPERTY)
+        if (isinstance(snapshot, (list, tuple)) and len(snapshot) in (4, 8)
+                and all(isinstance(value, int) and 0 < value <= _MAXIMUM_WIDGET_SIZE
+                        for value in snapshot[:4])):
+            # Si el usuario ya cambió la geometría entre los dos puentes,
+            # mantenerla: el 70 % es solo un tamaño inicial predeterminado.
+            preserve_initial_size = original_size != QSize(snapshot[2], snapshot[3])
         # Consume only our exporter's one-time geometry record. If the user
         # has resized since that temporary insertion, their size takes priority.
         export.setProperty(EXPORT_SIZE_SNAPSHOT_PROPERTY, None)
@@ -306,7 +319,9 @@ def keep_rational_dialog_native(dialog):
     edges = getattr(dialog, '_hidrocaumax_edge_resize', None)
     if edges is not None:
         edges.dispose()
-    controller = NativeRationalLayout(dialog, original_size, original_minimum=original_minimum)
+    controller = NativeRationalLayout(
+        dialog, original_size, original_minimum=original_minimum,
+        preserve_initial_size=preserve_initial_size)
     setattr(dialog, _NATIVE_RATIONAL_LAYOUT, controller)
     controller.fit()
     return controller
