@@ -121,7 +121,7 @@ def read_edit_grid(path, source, kind, fingerprint, *, expected_sha256=None):
             allowed = R_BAND_UNITS
         else:
             allowed = (('1', 'ratio', 'dimensionless', 'adimensional', 'i1/id', 'i1id')
-                       if kind == 'k' else
+                       if kind in ('k', 'ccc') else
                        ('mm', 'millimeter', 'millimeters', 'millimetre', 'millimetres'))
         if unit and unit not in allowed:
             raise ValueError('La fuente no está expresada en la unidad del recorte.')
@@ -141,7 +141,7 @@ def read_edit_grid(path, source, kind, fingerprint, *, expected_sha256=None):
         valid = (visible & _valid(source_band, original, col, row)
                  & np.isfinite(raw*scale+offset) & (raw*scale+offset >= 0)
                  & np.isfinite(original*scale+offset) & (original*scale+offset >= 0))
-        if kind == 'k':
+        if kind in ('k', 'ccc'):
             valid &= (raw*scale+offset > 0) & (original*scale+offset > 0)
         if not np.any(valid):
             raise ValueError('No hay celdas válidas para editar.')
@@ -209,7 +209,7 @@ def _prepare_edited_clip(analysis, grid, edits, destination, *, cancelled, progr
         value = float(value)
         if (not 0 <= row < values.shape[0] or not 0 <= col < values.shape[1]
                 or not grid.valid[row,col] or not math.isfinite(value) or value < 0
-                or (grid.kind == 'k' and value == 0)):
+                or (grid.kind in ('k', 'ccc') and value == 0)):
             raise ValueError('Solo se permiten valores finitos no negativos en celdas válidas.')
         raw = (value-grid.offset)/grid.scale
         if not math.isfinite(raw) or raw == grid.nodata:
@@ -223,7 +223,7 @@ def _prepare_edited_clip(analysis, grid, edits, destination, *, cancelled, progr
     stats = basin_raster_mean(analysis, grid.source_text, statistics=grid.kind != 'k',
         profile=grid.kind=='pd', value_overrides=overrides, cancelled=cancelled,
         allow_buffer_overrides=grid.buffered,
-        physical_unit=('ratio' if grid.kind == 'k' else
+        physical_unit=('ratio' if grid.kind in ('k', 'ccc') else
                        'erosivity' if grid.kind == 'r' else 'mm'),
         progress=lambda pct: progress(pct*.9))
     if stats['status'] not in ('ok','partial') or stats['mean_mm'] is None:
@@ -261,7 +261,7 @@ def _prepare_edited_clip(analysis, grid, edits, destination, *, cancelled, progr
             from .basin_erosivity import R_BAND_UNIT
             band.SetUnitType(R_BAND_UNIT)
         else:
-            band.SetUnitType('1' if grid.kind == 'k' else 'mm')
+            band.SetUnitType('1' if grid.kind in ('k', 'ccc') else 'mm')
         # CreateCopy can carry cached statistics from the unedited crop.
         # QGIS must calculate its rendering range from the new values.
         for key in list(band.GetMetadata()):
