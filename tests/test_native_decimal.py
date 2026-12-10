@@ -56,7 +56,7 @@ class NativeDecimalTests(unittest.TestCase):
         self.assertEqual(self.native_writes, [])
 
         self.dialog.txtArea.setText('16.125')
-        self.assertEqual(self.editor('txtArea').text(), '16,125')
+        self.assertEqual(self.editor('txtArea').text(), '16,12')
         self.assertEqual(self.native_writes, ['16.125'])
         self.assertEqual(self.editor('txtArea').text(), '16,12')
 
