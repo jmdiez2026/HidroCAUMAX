@@ -90,6 +90,39 @@ class RationalCompactSectionsTests(unittest.TestCase):
         self.assertEqual(spacer.sizeHint().height(), 40)
         self.assertEqual(spacer.sizePolicy().verticalPolicy(), QSizePolicy.Expanding)
 
+    def test_labels_widths_and_footer_are_reversible_without_changing_values(self):
+        names = {
+            'groupBox_2': 'Periodo de retorno (entre 2 y 500; desplegable o manual)',
+            'chkOrdinaryMaxFlood': 'Máxima Crecida Ordinaria (MCO)',
+            'label_12': 'Factor Reductor Área (FRA)',
+            'label_19': 'Umbral de Escorrentía Po (mm)',
+            'label_20': 'Coeficiente corrector Po por Región (βm)',
+            'label_11': 'Coeficiente corrector de Po por Periodo de Retorno (FT)',
+            'label_21': "Umbral de Escorrentía Corregido Po' (mm)",
+        }
+        original = {}
+        for name in names:
+            widget = getattr(self.dialog, name)
+            original[name] = widget.title() if name == 'groupBox_2' else widget.text()
+        values = {name: getattr(self.dialog, name).text()
+                  for _, _, name, _ in __import__('test_rational_dialog_layout').VARIABLES}
+        buttons = ('btnReport', 'btnCalculate', 'btnClose')
+        heights = {name: getattr(self.dialog, name).height() for name in buttons}
+        self.install()
+        for name, desired in names.items():
+            widget = getattr(self.dialog, name)
+            self.assertEqual(widget.title() if name == 'groupBox_2' else widget.text(), desired)
+        widths = {getattr(self.dialog, name).maximumWidth()
+                  for name in values}
+        self.assertEqual(widths, {90})
+        for name in buttons:
+            self.assertGreater(getattr(self.dialog, name).height(), heights[name])
+        self.assertEqual({name: getattr(self.dialog, name).text() for name in values}, values)
+        self.controller.dispose()
+        for name, text in original.items():
+            widget = getattr(self.dialog, name)
+            self.assertEqual(widget.title() if name == 'groupBox_2' else widget.text(), text)
+
     def test_dispose_restores_native_search_and_layout_then_new_attachment_starts_folded(self):
         root = self.dialog.layout()
         count, index = root.count(), root.indexOf(self.dialog.groupBox)
