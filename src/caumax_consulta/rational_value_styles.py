@@ -100,7 +100,9 @@ class RationalValueStyles(QObject):
             if isinstance(widget, QLineEdit) and not widget.objectName().startswith('hidrocaumax_decimal_'):
                 self._connect(widget.textChanged, self.sync)
             name = widget.objectName()
-            if isinstance(widget, QLabel) and name in ('label_13', 'label_17', 'label_20', 'labelRainfall'):
+            if isinstance(widget, QLabel) and name in (
+                    'label_13', 'label_17', 'label_20', 'labelRainfall',
+                    'label_12', 'label_19', 'label_11', 'label_21'):
                 text = widget.text()
                 if name == 'labelRainfall':
                     link = install_precipitation_link(widget, getattr(self.dialog, 'txtRainfall', None))
@@ -114,8 +116,14 @@ class RationalValueStyles(QObject):
                         continue
                     desired = 'Factor de Intensidad (mm/h)'
                 else:
-                    desired = ('Coeficiente de uniformidad (Kt)' if name == 'label_17'
-                               else text + ' (-valor medio-)')
+                    desired = {
+                        'label_17': 'Coeficiente de uniformidad (Kt)',
+                        'label_12': 'Factor Reductor Área (FRA)',
+                        'label_19': 'Umbral de Escorrentía Po (mm)',
+                        'label_20': 'Coeficiente corrector Po por Región (βm)',
+                        'label_11': 'Coeficiente corrector de Po por Periodo de Retorno (FT)',
+                        'label_21': "Umbral de Escorrentía Corregido Po' (mm)",
+                    }[name]
                 self._labels[name] = (widget, text, desired)
 
     def _period(self):
