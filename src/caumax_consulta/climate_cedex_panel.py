@@ -215,8 +215,9 @@ class ClimateCedexPanel(QGroupBox):
         choices.setContentsMargins(0, 0, 0, 0)
         choices.setSpacing(4)
         self.application_hint = QLabel(
-            'Seleccione la fila de escenario para aplicar al cálculo '
-            '(RCP y Horizonte) y pulse botón "Aplicar".', self.application_controls)
+            'Seleccione en la tabla el escenario para aplicar al cálculo del Método Racional '
+            '(RCP y Horizonte) y pulse el botón «Aplicar Ccc al Método Racional».',
+            self.application_controls)
         self.application_hint.setWordWrap(True)
         self.application_hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Minimum)
         self.application_hint.setStyleSheet(
@@ -321,7 +322,7 @@ class ClimateCedexPanel(QGroupBox):
             self.table.setRowHeight(row, height)
         self.table.resizeColumnsToContents()
         for column in range(self.table.columnCount()):
-            self.table.setColumnWidth(column, round(round(self.table.columnWidth(column) * 1.10) * 1.05))
+            self.table.setColumnWidth(column, round(self.table.columnWidth(column) * 1.10))
         self.table.setFixedSize(
             self.table.horizontalHeader().length() + 2 * self.table.frameWidth(),
             self.table.horizontalHeader().sizeHint().height()

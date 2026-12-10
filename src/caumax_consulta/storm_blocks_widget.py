@@ -796,7 +796,7 @@ class StormBlocksWidget(QWidget):
         self._arranged_key = None
         self._arrange(self.width())
         self.source_label.setText(
-            'IDF genérica 5.2-IC (Fa) · Pd del Método Racional de CAUMAX'
+            'IDF genérica 5.2-IC'
             if context == 'rational' else 'IDF genérica 5.2-IC (Fa) · Datos de la cuenca SNCZI')
         empty = ('Las gráficas se actualizarán con los datos del Método racional.'
                  if context == 'rational' else 'Las gráficas se actualizarán con los datos de la cuenca SNCZI.')
