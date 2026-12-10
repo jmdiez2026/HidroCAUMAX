@@ -219,7 +219,7 @@ class RationalDialogLayoutTests(unittest.TestCase):
         self.assertLess(scroll.verticalScrollBar().maximum(), compact_range)
         self.assertEqual(scroll.verticalScrollBar().maximum(), 0)
 
-    def test_native_integration_keeps_original_form_fixed_at_each_font(self):
+    def test_native_integration_can_resize_on_all_eight_zones_at_each_font(self):
         from caumax_consulta.native_dialog_resize import make_native_dialog_resizable
         for points in (9, 12, 16):
             with self.subTest(font_size=points):
@@ -231,20 +231,22 @@ class RationalDialogLayoutTests(unittest.TestCase):
                 self.flush()
                 controller = dialog._hidrocaumax_native_rational_layout
                 try:
-                    original = dialog.size()
-                    dialog.resize(1, 1)
+                    compact = dialog.size()
+                    self.assertGreater(dialog.maximumWidth(), compact.width())
+                    self.assertGreater(dialog.maximumHeight(), compact.height())
+                    self.assertEqual(len(controller.edges.handles), 8)
+                    self.assertIsNotNone(controller._scroll)
+                    self.assertIsNone(getattr(dialog, '_hidrocaumax_rational_layout', None))
+                    enlarged = compact + QSize(90, 60)
+                    dialog.resize(enlarged)
                     self.flush()
-                    # The native integration no longer activates the optional
-                    # responsive form or any internal scroll/resize handles.
                     make_native_dialog_resizable(dialog)
                     self.flush()
-                    self.assertEqual(dialog.size(), original)
-                    self.assertEqual(dialog.minimumSize(), dialog.maximumSize())
-                    self.assertFalse(dialog.findChildren(QScrollArea))
-                    self.assertIsNone(getattr(dialog, '_hidrocaumax_rational_layout', None))
+                    self.assertEqual(dialog.size(), enlarged)
                     for name in ('btnReport', 'btnCalculate', 'btnClose'):
                         button = getattr(dialog, name)
-                        self.assertTrue(dialog.rect().contains(QRect(button.mapTo(dialog, QPoint()), button.size())))
+                        self.assertTrue(dialog.rect().contains(
+                            QRect(button.mapTo(dialog, QPoint()), button.size())))
                 finally:
                     controller.dispose()
                     dialog.close()
