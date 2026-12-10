@@ -1,0 +1,153 @@
+"""A single, explicit, basin-bound climate adjustment of the native rational flow.
+
+The native Pd and FRA are authoritative and are never scaled in-place. The
+corrected direct-period field is derived once from their product. A custom
+period keeps CAUMAX's existing frequency fitting and uses the selected scalar
+in its temporary rainfall series.
+"""
+import math
+from pathlib import PureWindowsPath, Path
+
+from .climate_cedex import SCENARIOS, HORIZONS, period_anchors
+
+
+def validate_climate_selection(record):
+    """JSON-compatible provenance for the one selected CEDEX alternative."""
+    if not isinstance(record, dict):
+        raise ValueError('Selecciona una única alternativa Ccc válida.')
+    names = ('factor', 'period', 'rcp', 'horizon', 'fingerprint', 'valid_fraction', 'sources')
+    if not all(name in record for name in names):
+        raise ValueError('La alternativa Ccc no contiene sus datos de procedencia.')
+    factor, period, fraction = (float(record[name]) for name in
+                                ('factor', 'period', 'valid_fraction'))
+    if (not math.isfinite(factor) or factor <= 0 or not math.isfinite(fraction)
+            or not 0 < fraction <= 1):
+        raise ValueError('El coeficiente Ccc o su cobertura no son válidos.')
+    anchors = period_anchors(period)
+    if period > 500:
+        raise ValueError('El Método racional admite T hasta 500 años.')
+    if record['rcp'] not in SCENARIOS or record['horizon'] not in HORIZONS:
+        raise ValueError('Escenario u horizonte CEDEX no válido.')
+    fingerprint = record['fingerprint']
+    if (not isinstance(fingerprint, str) or len(fingerprint) != 64
+            or any(c not in '0123456789abcdef' for c in fingerprint)):
+        raise ValueError('La alternativa Ccc no identifica la cuenca activa.')
+    sources = record['sources']
+    if (not isinstance(sources, (list, tuple)) or len(sources) != len(anchors)
+            or any(not isinstance(s, str) or not s or len(s) > 4096 or
+                   '\x00' in s or not (Path(s).is_absolute() or PureWindowsPath(s).is_absolute())
+                   for s in sources)):
+        raise ValueError('No se han identificado las fuentes CEDEX originales.')
+    if type(record.get('edited', False)) is not bool:
+        raise ValueError('La marca de edición Ccc no es válida.')
+    return dict(factor=factor, period=period, rcp=record['rcp'],
+                horizon=record['horizon'], fingerprint=fingerprint,
+                valid_fraction=fraction, sources=list(sources),
+                edited=record.get('edited', False))
+
+
+def corrected_precipitation(pd, fra, factor):
+    values = tuple(float(v) for v in (pd, fra, factor))
+    if (not all(math.isfinite(v) for v in values) or values[0] < 0
+            or values[1] < 0 or values[2] <= 0):
+        raise ValueError('Pd, FRA y Ccc deben ser valores hidrológicos válidos.')
+    result = math.prod(values)
+    if not math.isfinite(result):
+        raise ValueError('La precipitación corregida no es finita.')
+    return result
+
+
+def _write(field, text):
+    if field is None or field.text() == text:
+        return
+    blocked = field.blockSignals(True)
+    try:
+        field.setText(text)
+    finally:
+        field.blockSignals(blocked)
+
+
+class RationalClimateAdjustment:
+    def __init__(self, dialog):
+        self.dialog = dialog
+        self.selection = None
+        self.basis = None
+        self.analysis = None
+        self._native_corrected = None
+        self._last_written = None
+
+    @property
+    def factor(self):
+        return self.selection['factor'] if self.selection else 1.0
+
+    @property
+    def signature(self):
+        if self.selection is None:
+            return None
+        data = self.selection
+        return (data['factor'], data['period'], data['rcp'], data['horizon'],
+                data['fingerprint'], data['valid_fraction'], tuple(data['sources']), data['edited'])
+
+    def select(self, record, basis, analysis):
+        self.selection = validate_climate_selection(record)
+        self.basis, self.analysis = basis, analysis
+        self._display()
+
+    def _display(self):
+        field = getattr(self.dialog, 'txtClimateChangeCcc', None)
+        if field is None:
+            return
+        _write(field, f'{self.factor:.2f}'.replace('.', ','))
+        text = ('Factor adimensional: 1 + cambio porcentual CEDEX / 100. '
+                'Se transfiere exclusivamente desde la alternativa elegida.')
+        if self.selection:
+            data = self.selection
+            text += (f"\n{data['rcp']} · {data['horizon']} · T={data['period']:g} años"
+                     f"\nCcc exacto = {data['factor']:.12g}; área válida = "
+                     f"{100 * data['valid_fraction']:.2f} %")
+        field.setToolTip(text)
+
+    def restore_corrected(self):
+        field = getattr(self.dialog, 'txtCorrectedRainfall', None)
+        if (field is not None and self._last_written is not None
+                and field.text() == self._last_written):
+            _write(field, self._native_corrected or '')
+        self._native_corrected = self._last_written = None
+
+    def reset(self):
+        changed = self.selection is not None
+        self.restore_corrected()
+        self.selection = self.basis = self.analysis = None
+        self._display()
+        return changed
+
+    def update_corrected(self, direct):
+        """Do not compound Ccc, overwrite Pd, or change the no-climate path."""
+        if self.selection is None:
+            return
+        if not direct or self.factor == 1.0:
+            self.restore_corrected()
+            return
+        dialog = self.dialog
+        field = getattr(dialog, 'txtCorrectedRainfall', None)
+        if field is None:
+            raise ValueError('CAUMAX no expone la precipitación corregida.')
+        current = field.text()
+        if current != self._last_written:
+            self._native_corrected = current
+        try:
+            pd = float(dialog.txtRainfall.text())
+            fra = float(dialog.txtRainfallCorrection.text())
+            value = corrected_precipitation(pd, fra, self.factor)
+        except (AttributeError, TypeError, ValueError, OverflowError) as error:
+            self.restore_corrected()
+            raise ValueError('Completa Pd y FRA antes de aplicar Ccc.') from error
+        text = repr(value)
+        _write(field, text)
+        self._last_written = text
+
+    def scaled_series(self, values):
+        if values is None or self.factor == 1.0:
+            return values
+        return {key: corrected_precipitation(value, 1.0, self.factor)
+                for key, value in values.items()}
