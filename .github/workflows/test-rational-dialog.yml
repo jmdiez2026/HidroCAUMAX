@@ -6,6 +6,7 @@ on:
       - main
       - fix/rational-dialog-1.0.100
       - fix/offline-climate-1.0.101
+      - fix/automatic-climate-1.0.102
     paths:
       - 'src/caumax_consulta/rational_dialog_sections.py'
       - 'src/caumax_consulta/rational_layers_bridge.py'

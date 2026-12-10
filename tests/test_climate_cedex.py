@@ -13,6 +13,8 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 import numpy as np
 from osgeo import gdal, ogr, osr
 from qgis.PyQt.QtWidgets import QDialog, QLineEdit
+from qgis.PyQt.QtCore import Qt
+from qgis.PyQt.QtTest import QTest
 from qgis.core import QgsProject, QgsApplication
 from test_rational_basin import _app
 
@@ -294,6 +296,112 @@ class ClimateCedexTests(unittest.TestCase):
         panel.refresh_context()
         self.assertEqual(panel.table.rowCount(), 0)
         self.assertFalse(panel.apply.isEnabled())
+
+    def test_automatic_changes_coalesce_cancel_obsolete_work_and_stop_on_dispose(self):
+        owner = QDialog()
+        owner.analysis = self.basin()
+        owner.query = SimpleNamespace(period=100, rational_context=None)
+        owner._surface_valid = True
+        tasks, applied = [], []
+        manager = SimpleNamespace(addTask=lambda task: (tasks.append(task), 1)[1])
+        with patch.object(QgsApplication, 'taskManager', return_value=manager), \
+             patch('caumax_consulta.climate_cedex_panel.results_directory', return_value=self.folder):
+            panel = ClimateCedexPanel(owner, owner)
+            self.addCleanup(panel.dispose)
+            panel.set_link(lambda: owner.query.period, applied.append, lambda: None)
+            QTest.qWait(350)
+            self.assertEqual(len(tasks), 1)
+            first = tasks[0]
+            self.assertEqual(len(first.alternatives), 6)
+            self.assertTrue(panel.scenarios['RCP4.5'].isEnabled())
+            panel.horizons['2011-2040'].setChecked(False)
+            panel.horizons['2041-2070'].setChecked(False)
+            panel.scenarios['RCP4.5'].setChecked(False)
+            self.assertTrue(first.isCanceled())
+            QTest.qWait(350)
+            self.assertEqual(len(tasks), 2)
+            latest = tasks[-1]
+            self.assertEqual(latest.alternatives, (('RCP8.5', '2071-2100'),))
+            with patch.object(first, 'discard') as discard:
+                panel._calculated(first, True)
+                discard.assert_called_once()
+            self.assertIs(panel._task, latest)
+            owner.query.period = 25
+            panel.refresh_context()
+            self.assertTrue(latest.isCanceled())
+            QTest.qWait(350)
+            self.assertEqual(len(tasks), 3)
+            self.assertEqual(tasks[-1].period, 25)
+            owner.analysis = self.basin((0, 500, 500, 1000))
+            panel.refresh_context()
+            QTest.qWait(350)
+            self.assertEqual(len(tasks), 4)
+            self.assertNotEqual(tasks[-1].fingerprint, first.fingerprint)
+            owner.analysis.cell_width = owner.analysis.cell_height = 5
+            panel.refresh_context()
+            QTest.qWait(350)
+            self.assertEqual(len(tasks), 5)
+            owner._resolution_pending = True
+            panel.refresh_context()
+            self.assertTrue(tasks[-1].isCanceled())
+            QTest.qWait(350)
+            self.assertEqual(len(tasks), 5)
+            owner._resolution_pending = False
+            panel.refresh_context()
+            panel.dispose()
+            QTest.qWait(350)
+            self.assertEqual(len(tasks), 5)
+            self.assertEqual(applied, [])
+
+    def test_automatic_results_stable_empty_selection_and_compact_native_layout(self):
+        from caumax_consulta.basin_dialog import BLUE_BUTTON_STYLE
+        from qgis.PyQt.QtGui import QFont
+        owner = QDialog()
+        font = QFont('Segoe UI')
+        font.setPixelSize(12)
+        owner.setFont(font)
+        owner.setStyleSheet(BLUE_BUTTON_STYLE)
+        owner.analysis = self.basin()
+        owner.query = SimpleNamespace(period=100, rational_context=None)
+        owner._surface_valid = True
+        tasks = []
+        manager = SimpleNamespace(addTask=lambda task: (tasks.append(task), 1)[1])
+        source = self.raster('automatic_percent', [[10, 20]])
+        with patch.object(QgsApplication, 'taskManager', return_value=manager), \
+             patch('caumax_consulta.climate_cedex_panel.results_directory', return_value=self.folder), \
+             patch('caumax_consulta.climate_cedex_panel.resolve_sources', return_value=[(str(source), 1.)]):
+            panel = ClimateCedexPanel(owner, owner)
+            self.addCleanup(panel.dispose)
+            panel.resize(470, panel.sizeHint().height())
+            panel.show()
+            QTest.qWait(350)
+            task = tasks[-1]
+            self.assertTrue(task.run(), task.error)
+            panel._calculated(task, True)
+            QTest.qWait(500)
+            self.assertEqual(len(tasks), 1)  # No repeated background polling calculations.
+            self.assertEqual(panel.table.rowCount(), 6)
+            self.assertEqual(panel.table.verticalScrollBar().maximum(), 0)
+            self.assertEqual(len({box.y() for box in panel.horizons.values()}), 1)
+            self.assertEqual(panel.table.horizontalScrollBar().maximum(), 0)
+            self.assertFalse(hasattr(panel, 'calculate'))
+            self.assertFalse(hasattr(panel, 'cancel'))
+            self.assertEqual(panel.table.item(0, 0).textAlignment(), int(Qt.AlignCenter))
+            self.assertEqual(panel.table.item(0, 2).textAlignment(), int(Qt.AlignCenter))
+            for box in panel.scenarios.values():
+                box.setChecked(False)
+            QTest.qWait(350)
+            self.assertEqual(len(tasks), 1)
+            self.assertEqual(panel.table.rowCount(), 0)
+            self.assertFalse(panel.apply.isEnabled())
+            panel.scenarios['RCP4.5'].setChecked(True)
+            QTest.qWait(350)
+            self.assertEqual(len(tasks), 2)
+            tasks[-1].error = 'Error de prueba'
+            panel._calculated(tasks[-1], False)
+            QTest.qWait(500)
+            self.assertEqual(len(tasks), 2)  # Failed data are not retried endlessly.
+            self.assertIn('Error de prueba', panel.status.text())
 
 
     def test_selected_layer_crop_buffer_ramp_export_and_edit_update_only_applied_alternative(self):

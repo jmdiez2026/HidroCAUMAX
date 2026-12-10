@@ -6,7 +6,7 @@ from qgis.PyQt.QtCore import Qt, QTimer
 from qgis.PyQt.QtWidgets import (
     QAbstractItemView, QCheckBox, QDialog, QFileDialog, QGridLayout, QGroupBox,
     QHeaderView, QHBoxLayout, QInputDialog, QLabel, QMessageBox, QPushButton,
-    QProgressBar, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QProgressBar, QSizePolicy, QTableWidget, QTableWidgetItem, QVBoxLayout,
 )
 from qgis.core import QgsApplication, QgsCoordinateReferenceSystem, QgsProject, QgsRasterLayer, QgsTask
 
@@ -100,6 +100,11 @@ class ClimateCedexPanel(QGroupBox):
         self._source_layer_id = self._clip_layer_id = None
         self._ramp = DEFAULT_RAMP
         self._token = uuid4().hex
+        self._request_key = None
+        self._auto_timer = QTimer(self)
+        self._auto_timer.setSingleShot(True)
+        self._auto_timer.setInterval(250)
+        self._auto_timer.timeout.connect(self._calculate)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(6, 6, 6, 6)
@@ -111,31 +116,31 @@ class ClimateCedexPanel(QGroupBox):
         options.setHorizontalSpacing(5)
         options.setVerticalSpacing(3)
         options.addWidget(QLabel('Escenarios RCP', self), 0, 0)
+        scenario_row = QHBoxLayout()
+        scenario_row.setSpacing(8)
         self.scenarios = {}
-        for i, rcp in enumerate(SCENARIOS, 1):
+        for rcp in SCENARIOS:
             box = QCheckBox(rcp, self)
             box.setChecked(True)
-            box.toggled.connect(self._controls)
-            options.addWidget(box, 0, i)
+            box.toggled.connect(self.refresh_context)
+            scenario_row.addWidget(box)
             self.scenarios[rcp] = box
+        scenario_row.addStretch()
+        options.addLayout(scenario_row, 0, 1)
         options.addWidget(QLabel('Horizontes', self), 1, 0)
+        horizon_row = QHBoxLayout()
+        horizon_row.setSpacing(8)
         self.horizons = {}
-        for i, horizon in enumerate(HORIZONS, 1):
+        for horizon in HORIZONS:
             box = QCheckBox(horizon, self)
             box.setChecked(True)
-            box.toggled.connect(self._controls)
-            options.addWidget(box, 1 + (i - 1) // 2, 1 + (i - 1) % 2)
+            box.toggled.connect(self.refresh_context)
+            horizon_row.addWidget(box)
             self.horizons[horizon] = box
+        horizon_row.addStretch()
+        options.addLayout(horizon_row, 1, 1)
+        options.setColumnStretch(1, 1)
         layout.addLayout(options)
-
-        actions = QHBoxLayout()
-        self.calculate = QPushButton('Calcular alternativas Ccc', self)
-        self.calculate.clicked.connect(self._calculate)
-        self.cancel = QPushButton('Cancelar cálculo', self)
-        self.cancel.clicked.connect(self._cancel)
-        actions.addWidget(self.calculate)
-        actions.addWidget(self.cancel)
-        layout.addLayout(actions)
         self.progress = QProgressBar(self)
         self.progress.setRange(0, 100)
         self.progress.hide()
@@ -143,14 +148,17 @@ class ClimateCedexPanel(QGroupBox):
         self.table = QTableWidget(0, 5, self)
         self.table.setHorizontalHeaderLabels(['RCP', 'Horizonte', 'Ccc', 'ΔPd (%)', 'Área válida (%)'])
         self.table.verticalHeader().hide()
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.table.horizontalHeader().setMinimumSectionSize(35)
+        self.table.horizontalHeader().setDefaultAlignment(Qt.AlignCenter)
+        self.table.horizontalHeader().setStretchLastSection(False)
+        self.table.verticalHeader().setMinimumSectionSize(18)
+        self.table.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table.setMinimumHeight(155)
-        self.table.setMaximumHeight(215)
         self.table.itemSelectionChanged.connect(self._controls)
-        layout.addWidget(self.table)
+        layout.addWidget(self.table, 0, Qt.AlignLeft)
 
         choices = QHBoxLayout()
         self.apply = QPushButton('Aplicar Ccc al Método racional', self)
@@ -159,21 +167,29 @@ class ClimateCedexPanel(QGroupBox):
         self.reset.clicked.connect(self._reset)
         choices.addWidget(self.apply)
         choices.addWidget(self.reset)
+        choices.addStretch()
         layout.addLayout(choices)
         self.applied = QLabel('Ccc aplicado: 1,00 (sin corrección climática)', self)
         self.applied.setWordWrap(True)
         layout.addWidget(self.applied)
 
-        tools = QGridLayout()
+        tools = QVBoxLayout()
+        crop_row = QHBoxLayout()
+        style_row = QHBoxLayout()
         self.clip = QPushButton('Recorte capa Ccc', self)
         self.export = QPushButton('Exportar capa Ccc', self)
         self.buffer = QCheckBox('Buffer', self)
         self.buffer.setChecked(True)
         self.ramp = QPushButton('Rampa', self)
         self.edit = QPushButton('Editar ráster', self)
-        for widget, row, col in ((self.clip, 0, 0), (self.export, 0, 1),
-                                 (self.buffer, 1, 0), (self.ramp, 1, 1), (self.edit, 2, 1)):
-            tools.addWidget(widget, row, col)
+        for widget in (self.clip, self.export):
+            crop_row.addWidget(widget)
+        for widget in (self.buffer, self.ramp, self.edit):
+            style_row.addWidget(widget)
+        for row in (crop_row, style_row):
+            row.setSpacing(4)
+            row.addStretch()
+            tools.addLayout(row)
         self.clip.clicked.connect(self._clip)
         self.export.clicked.connect(self._export)
         self.buffer.toggled.connect(self._show_buffer)
@@ -198,6 +214,28 @@ class ClimateCedexPanel(QGroupBox):
         self._timer.timeout.connect(self.refresh_context)
         self._timer.start()
         self.refresh_context()
+        QTimer.singleShot(0, self._compact_controls)
+
+    def _compact_controls(self):
+        if self._disposed:
+            return
+        for button in (self.apply, self.reset, self.clip, self.export, self.ramp, self.edit):
+            button.ensurePolished()
+            height = max(button.fontMetrics().height() + 6, round(button.sizeHint().height() * .8))
+            button.setStyleSheet('QPushButton { padding: 0px 6px; min-height: 0px; }')
+            button.setFixedHeight(height)
+            button.setFixedWidth(button.fontMetrics().horizontalAdvance(button.text()) + 16)
+        self._fit_table()
+
+    def _fit_table(self):
+        height = max(18, self.table.fontMetrics().height() + 4)
+        for row in range(self.table.rowCount()):
+            self.table.setRowHeight(row, height)
+        self.table.resizeColumnsToContents()
+        self.table.setFixedSize(
+            self.table.horizontalHeader().length() + 2 * self.table.frameWidth(),
+            self.table.horizontalHeader().sizeHint().height()
+            + max(1, self.table.rowCount()) * height + 2 * self.table.frameWidth())
 
     def set_link(self, read_period, apply_record, read_selection):
         self._period_reader = read_period
@@ -237,11 +275,12 @@ class ClimateCedexPanel(QGroupBox):
         except (AttributeError, RuntimeError, TypeError):
             return None
 
-    def refresh_context(self):
+    def refresh_context(self, *args):
         if self._disposed:
             return
         context = self._context()
-        key = (context[1], context[2]) if context else None
+        key = (context[1], context[2], context[0].cell_width,
+               context[0].cell_height) if context else None
         if key != self._identity:
             self._identity = key
             self._cancel(clear=True)
@@ -271,6 +310,29 @@ class ClimateCedexPanel(QGroupBox):
                 self._remove_active_layers()
                 self._active = self._clip_path = self._clip_digest = None
         self._controls()
+        self._schedule_calculation(context)
+
+    def _schedule_calculation(self, context):
+        alternatives = tuple(self._alternatives())
+        key = (self._identity, alternatives) if context and alternatives else None
+        if key == self._request_key:
+            return
+        self._request_key = key
+        self._auto_timer.stop()
+        if self._task is not None:
+            task, self._task = self._task, None
+            task.cancel()
+        self.progress.hide()
+        self._discard_unused()
+        self._records = []
+        self.table.setRowCount(0)
+        self._fit_table()
+        self._controls()
+        if key is not None:
+            self.status.setText('Actualizando las alternativas Ccc…')
+            self._auto_timer.start()
+        elif context:
+            self.status.setText('Selecciona al menos un escenario y un horizonte.')
 
     def _alternatives(self):
         return [(rcp, horizon) for rcp, scenario in self.scenarios.items()
@@ -293,8 +355,6 @@ class ClimateCedexPanel(QGroupBox):
         if self._disposed:
             return
         ready = self._identity is not None and not self._busy()
-        self.calculate.setEnabled(ready and bool(self._alternatives()))
-        self.cancel.setEnabled(self._task is not None)
         record = self._selected_record()
         self.apply.setEnabled(ready and self._apply_handler is not None and record is not None
                               and 'factor' in record and Path(record['path']).is_file())
@@ -308,7 +368,9 @@ class ClimateCedexPanel(QGroupBox):
         self.buffer.setEnabled(bool(clipped and layer and layer.customProperty(BUFFER_BAND_PROPERTY, 0)))
         self.ramp.setEnabled(bool(active and (layer or self._layer(self._source_layer_id))))
         for box in (*self.scenarios.values(), *self.horizons.values()):
-            box.setEnabled(not self._busy())
+            # A change can cancel an obsolete calculation while it is running.
+            box.setEnabled(not any(task is not None for task in
+                                   (self._crop_task, self._edit_task, self._editor)))
 
     def _cancel(self, *args, clear=False):
         for name in ('_task', '_crop_task', '_edit_task'):
@@ -336,8 +398,12 @@ class ClimateCedexPanel(QGroupBox):
 
     def _calculate(self, *args):
         self.refresh_context()
+        self._auto_timer.stop()
         context = self._context()
-        if self._busy() or context is None:
+        if context is None:
+            return
+        if self._busy():
+            self._auto_timer.start()
             return
         alternatives = self._alternatives()
         if not alternatives:
@@ -350,7 +416,7 @@ class ClimateCedexPanel(QGroupBox):
             self._task = task = ClimateAlternativesTask(
                 analysis, period, alternatives, results_directory('CEDEX_Ccc', 'Fuentes'),
                 results_directory('CccCapas'), self._calculated)
-            task.progressChanged.connect(self._progress)
+            task.progressChanged.connect(lambda value: self._progress(value, task))
             self.progress.setValue(0)
             self.progress.show()
             self.status.setText('Calculando las alternativas con las capas CEDEX incluidas…')
@@ -363,13 +429,14 @@ class ClimateCedexPanel(QGroupBox):
             self.status.setText(str(error))
             self._controls()
 
-    def _progress(self, value):
-        if not self._disposed and self._task is not None:
+    def _progress(self, value, task):
+        if not self._disposed and task is self._task:
             self.progress.setValue(round(value))
 
     def _calculated(self, task, success):
         context = self._context() if not self._disposed else None
         if (self._disposed or task is not self._task or context is None
+                or task.alternatives != tuple(self._alternatives())
                 or (task.period, task.fingerprint) != (context[1], context[2])):
             task.discard()
             if not self._disposed and task is self._task:
@@ -378,6 +445,7 @@ class ClimateCedexPanel(QGroupBox):
                 self.refresh_context()
             return
         self._task = None
+        self._auto_timer.stop()
         self.progress.hide()
         if not success:
             task.discard()
@@ -403,13 +471,13 @@ class ClimateCedexPanel(QGroupBox):
                               _number(100 * record['valid_fraction'])]
             for column, value in enumerate(values):
                 item = QTableWidgetItem(value)
-                if column >= 2:
-                    item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                item.setTextAlignment(Qt.AlignCenter)
                 item.setToolTip(record.get('error', '') or
                                 (f"Ccc exacto = {record['factor']:.12g}" if 'factor' in record else ''))
                 self.table.setItem(row, column, item)
         self.table.clearSelection()
         self.table.setCurrentCell(-1, -1)
+        self._fit_table()
 
     def _warn(self, error):
         QMessageBox.warning(self, TITLE, str(error))
@@ -722,6 +790,7 @@ class ClimateCedexPanel(QGroupBox):
             return
         self._disposed = True
         self._timer.stop()
+        self._auto_timer.stop()
         self._cancel(clear=True)
         self._discard_unused()
         self._period_reader = self._apply_handler = self._selection_reader = None

@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.102 (10/12/2026)
+
+- Panel climático: escenarios y tres horizontes alineados a la izquierda; horizontes en una sola fila. Tabla con columnas ajustadas al contenido, filas compactas y texto centrado. Botones inferiores con anchura ajustada y altura aproximada del 80 %.
+- Cálculo automático de las alternativas Ccc al abrir una cuenca válida y al cambiar escenario, horizonte, periodo de retorno, cuenca o resolución. Los cambios consecutivos se agrupan y los cálculos obsoletos se cancelan. Se conserva la selección explícita de Aplicar, las fórmulas y las capas locales.
+
 # HidroCAUMAX 1.0.101 (10/12/2026)
 
 - Ccc sin conexión: se incorporan las 24 capas oficiales CEDEX SQRT-R de tasas medias significativas (RCP4.5/RCP8.5; 2011-2040/2041-2070/2071-2100; T=10/100/500/1000). La lectura local sustituye la descarga que podía fallar con WinError 10054. Se conservan valores, rejilla, CRS, NoData y fórmulas; las capas y su procedencia se verifican con SHA-256.
