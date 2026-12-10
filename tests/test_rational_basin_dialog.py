@@ -925,7 +925,8 @@ class RationalBasinDialogTests(unittest.TestCase):
                 for control in footer:
                     self.assertTrue(footer_group.rect().contains(
                         control.mapTo(footer_group, control.rect().bottomRight())))
-                if width >= 650:
+                # Manejo Proyecto shares the save row; narrow layouts may wrap.
+                if width >= 900:
                     self.assertEqual({row for row, _ in footer_positions}, {0})
                     self.assertLessEqual(max(pos.y() for pos in positions)
                                          - min(pos.y() for pos in positions), 1)
