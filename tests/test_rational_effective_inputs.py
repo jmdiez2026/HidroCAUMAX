@@ -206,7 +206,7 @@ class RationalEffectiveInputsTests(unittest.TestCase):
             self.assertEqual(calculations, [])
             rich = QTextDocument()
             rich.setHtml(self.native.labelRainfall.text())
-            self.assertEqual(rich.toPlainText().count('[rásteres CEDEX]'), 1)
+            self.assertEqual(rich.toPlainText().count('[CEDEX]'), 1)
             suffixes = []
             block = rich.begin()
             while block.isValid():
