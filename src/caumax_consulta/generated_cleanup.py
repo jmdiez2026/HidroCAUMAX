@@ -103,7 +103,7 @@ def _generated_raster(path):
             return False
         tags = dataset.GetMetadata()
         if (tags.get('HIDROCAUMAX_EDITED') == '1'
-                and tags.get('HIDROCAUMAX_PRODUCT') in ('PO_BASIN_CLIP', 'PD_BASIN_CLIP')):
+                and tags.get('HIDROCAUMAX_PRODUCT') in ('PO_BASIN_CLIP', 'PD_BASIN_CLIP', 'CCC_BASIN_CLIP')):
             # A permanent export is byte-identical to the edited intermediate.
             # Only the registry and private cache scopes can make it disposable.
             return False
