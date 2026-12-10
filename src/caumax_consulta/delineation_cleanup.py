@@ -26,6 +26,7 @@ OWNER_PROPERTIES = (
     'HidroCAUMAX/soil_basin_clip',
     CLC_OWNER,
     CLIMATE_OWNER,
+    'HidroCAUMAX/climate_ccc',
     IGME_OWNER,
     TERRAIN_RASTER_OWNER,
     HYPSOMETRIC_CONTOURS_OWNER,
