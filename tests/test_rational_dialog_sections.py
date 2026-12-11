@@ -6,7 +6,7 @@ import unittest
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import QEvent, Qt
+from qgis.PyQt.QtCore import QEvent, QSignalBlocker, Qt
 from qgis.PyQt.QtTest import QSignalSpy, QTest
 from qgis.PyQt.QtWidgets import QSizePolicy, QToolButton
 from qgis.core import QgsApplication
@@ -175,6 +175,19 @@ class RationalCompactSectionsTests(unittest.TestCase):
         for name, text in original.items():
             widget = getattr(self.dialog, name)
             self.assertEqual(widget.title() if name == 'groupBox_2' else widget.text(), text)
+
+    def test_calculation_rainfall_refreshes_when_native_intensity_signals_are_blocked(self):
+        self.install()
+        dialog = self.dialog
+        dialog.txtIntensity.clear()
+        self.app.processEvents()
+        self.assertEqual(dialog.txtComputedRainfall.text(), '')
+        with QSignalBlocker(dialog.txtIntensity), QSignalBlocker(dialog.txtConcentrationTime):
+            dialog.txtIntensity.setText('8.19')
+            dialog.txtConcentrationTime.setText('6.349')
+        self.assertEqual(dialog.txtComputedRainfall.text(), '')
+        self.controller.refresh_derived_rainfall()
+        self.assertEqual(dialog.txtComputedRainfall.text(), '52,00')
 
     def test_dispose_restores_native_search_and_layout_then_new_attachment_starts_folded(self):
         root = self.dialog.layout()

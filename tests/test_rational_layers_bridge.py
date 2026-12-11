@@ -1169,7 +1169,9 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.bridge.calculation_started(self.dialog, 'flow')
         event = dict(completed=True, flow_writes=['27'], period_writes=['100'],
                      accepted_flow=27, accepted_period=100, supporting_flows=[2, 5, 9, 15, 27, 38])
-        self.bridge.calculation_finished(self.dialog, 'flow', event)
+        with patch.object(binding.native_layout_controller.sections, 'refresh_derived_rainfall') as refresh:
+            self.bridge.calculation_finished(self.dialog, 'flow', event)
+        refresh.assert_called_once_with()
         self.assertEqual(binding.flow_result['frequency'],
                          dict(flows=[2, 5, 9, 15, 27, 38], maximum_period=500,
                               accepted_ordinary=False))

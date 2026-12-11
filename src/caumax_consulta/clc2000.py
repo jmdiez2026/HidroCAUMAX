@@ -245,7 +245,8 @@ def _local_records(filename, layer_name, basin_crs, extent, cancelled):
         dataset = gdal.OpenEx(path, gdal.OF_VECTOR | gdal.OF_READONLY)
         if dataset is None:
             raise ValueError(f'No se puede abrir el archivo vectorial CLC2000: {path}.')
-        for layer in dataset:
+        for index in range(dataset.GetLayerCount()):
+            layer = dataset.GetLayer(index)
             if layer_name and layer.GetName() != layer_name:
                 continue
             reference = layer.GetSpatialRef()

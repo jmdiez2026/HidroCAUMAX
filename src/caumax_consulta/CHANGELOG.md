@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.113 (11/12/2026)
+
+- El Método racional actualiza la precipitación de cálculo P_Tc-T = I_Tc-T × Tc al terminar el cálculo nativo, incluso cuando CAUMAX escribe la intensidad con las señales de edición bloqueadas.
+- El recorte CLC2000 abre capas de GeoPackage, ZIP y Shapefile también con versiones de GDAL que no permiten iterar el dataset directamente.
+
 # HidroCAUMAX 1.0.112 (11/12/2026)
 
 - Lluvias Máximas: las consultas se llaman «Consultar T -> Pd-T» y «Consultar Pd-T -> T». En IC-5.2 se precargan con T y P_Tc-T del Método racional y admiten editar los dos valores.

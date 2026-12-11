@@ -749,10 +749,12 @@ class RationalLayersBridge(QObject):
                 self._invalidate_flow(binding)
         self._sync_basin(binding)
         self._guard_climate_report(binding)
-        # CAUMAX intentionally blocks textChanged on I1/Id and intensity.
-        # Their numeric values still change, so refresh the comma overlay.
+        # CAUMAX blocks textChanged on I1/Id and intensity during calculation.
+        # Refresh both the comma overlay and the rainfall derived from I and Tc.
         if binding.decimal_presentation is not None:
             binding.decimal_presentation.sync()
+        if binding.native_layout_controller is not None:
+            binding.native_layout_controller.sections.refresh_derived_rainfall()
         if binding.value_presentation is not None:
             binding.value_presentation.sync()
         self._publish_linked_query(binding)

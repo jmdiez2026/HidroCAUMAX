@@ -12,7 +12,7 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 from zipfile import ZipFile
 
-from osgeo import ogr, osr
+from osgeo import gdal, ogr, osr
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
@@ -133,6 +133,19 @@ class CLC2000Tests(unittest.TestCase):
             package.writestr('metadata.txt', 'CLC2000')
         crop = clip_basin(self.wkb, self.wkt, source_path=archive)
         self.assertEqual([(row.code, row.percent) for row in crop.rows], [('211', 100)])
+
+    def test_reads_layers_from_gdal_dataset_without_iteration_support(self):
+        self.create_data([(self.basin, '211', '')])
+        open_dataset = gdal.OpenEx
+
+        def non_iterable_dataset(*args, **kwargs):
+            dataset = open_dataset(*args, **kwargs)
+            return SimpleNamespace(GetLayerCount=dataset.GetLayerCount, GetLayer=dataset.GetLayer)
+
+        with patch('caumax_consulta.clc2000.gdal.OpenEx', side_effect=non_iterable_dataset):
+            crop = clip_basin(self.wkb, self.wkt, source_path=self.source)
+        self.assertEqual([(row.code, row.percent) for row in crop.rows], [('211', 100)])
+        self.assertAlmostEqual(crop.uncovered_km2, 0)
 
     def test_reads_shapefile_field_truncated_to_ten_characters(self):
         path = self.source.with_suffix('.shp')
