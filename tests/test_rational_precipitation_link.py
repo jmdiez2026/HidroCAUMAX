@@ -9,10 +9,10 @@ from unittest.mock import Mock, patch
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import QPoint, Qt, QUrl
-from qgis.PyQt.QtGui import QFont, QImage, QTextDocument
+from qgis.PyQt.QtCore import QEvent, QPoint, QPointF, Qt, QUrl
+from qgis.PyQt.QtGui import QFont, QImage, QMouseEvent, QTextDocument
 from qgis.PyQt.QtTest import QTest
-from qgis.PyQt.QtWidgets import QLabel, QLineEdit
+from qgis.PyQt.QtWidgets import QApplication, QLabel, QLineEdit
 from qgis.core import QgsApplication
 
 from caumax_consulta import rational_precipitation_link as link
@@ -79,6 +79,12 @@ class RationalPrecipitationLinkTests(unittest.TestCase):
         links = [(text, fmt) for text, fmt in fragments if fmt.isAnchor()]
         self.assertEqual([text for text, fmt in links if not fmt.isImageFormat()], ['HidroMET'])
         self.assertTrue(all(fmt.anchorHref() == 'https://hidromet-esp.streamlit.app' for _, fmt in links))
+        text_link = next(fmt for _, fmt in links if not fmt.isImageFormat())
+        self.assertTrue(text_link.fontUnderline())
+        for text, fmt in fragments:
+            if text.strip() and not fmt.isImageFormat():
+                self.assertEqual(fmt.foreground().color().name(), '#000000')
+                self.assertEqual(fmt.fontWeight(), QFont.Normal)
         images = [fmt.toImageFormat() for _, fmt in links if fmt.isImageFormat()]
         self.assertEqual(len(images), 1)
         self.assertEqual((images[0].width(), images[0].height()), (24, 24))
@@ -107,12 +113,15 @@ class RationalPrecipitationLinkTests(unittest.TestCase):
         hovered = []
         self.label.linkHovered.connect(hovered.append)
         self.label.show()
+        self.assertTrue(QTest.qWaitForWindowExposed(self.label))
         self.app.processEvents()
         target = None
-        # Locate a live text anchor through QLabel's own hover hit-testing.
+        # Exercise QLabel's hit-testing without moving the system cursor,
+        # which may remain over a different Windows desktop application.
         for y in range(4, self.label.height(), 4):
             for x in range(4, self.label.width(), 8):
-                QTest.mouseMove(self.label, QPoint(x, y), delay=0)
+                QApplication.sendEvent(self.label, QMouseEvent(
+                    QEvent.MouseMove, QPointF(x, y), Qt.NoButton, Qt.NoButton, Qt.NoModifier))
                 if hovered and hovered[-1] == link.HIDROMET_ESP_URL:
                     target = QPoint(x, y)
                     break

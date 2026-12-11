@@ -21,7 +21,7 @@ class RationalValueStylesTests(unittest.TestCase):
         self.dialog = QDialog()
         self.dialog.setAttribute(Qt.WA_DontShowOnScreen)
         layout = QVBoxLayout(self.dialog)
-        for name in DECIMAL_FIELDS:
+        for name in (*DECIMAL_FIELDS, 'txtClimateChangeCcc', 'txtComputedRainfall'):
             field = QLineEdit('1.00', self.dialog)
             field.setObjectName(name)
             field.setStyleSheet('color: black;')
@@ -33,9 +33,14 @@ class RationalValueStylesTests(unittest.TestCase):
                             ('labelCFactor', 'Coeficiente de escorrentía (C)'),
                             ('label_17', 'Coeficiente de uniformidad (K)'),
                             ('label_20', 'Coeficiente corrector de P0'),
-                            ('label_21', 'P0 corregido (mm)')):
+                            ('label_21', 'P0 corregido (mm)'),
+                            ('labelClimateChangeCcc', 'Cambio climático'),
+                            ('labelComputedRainfall', 'Precipitación de cálculo'),
+                            ('label_8', 'Distancia al punto más alejado'),
+                            ('label_3', 'X')):
             label = QLabel(title, self.dialog)
             label.setObjectName(name)
+            label.setStyleSheet('color: #173D52;')
             layout.addWidget(label)
             setattr(self.dialog, name, label)
         self.dialog.comboReturnPeriod = QComboBox(self.dialog)
@@ -73,6 +78,10 @@ class RationalValueStylesTests(unittest.TestCase):
                 self.assertFalse(field.hasBeenEdited)
         for label in self.dialog.findChildren(QLabel):
             self.assertFalse(label.font().bold())
+            self.assertEqual(label.palette().color(QPalette.WindowText).name(),
+                             '#173d52' if label.objectName() == 'label_3' else '#000000')
+        for name in ('txtClimateChangeCcc', 'txtComputedRainfall'):
+            self.assertFalse(getattr(self.dialog, name).font().bold())
         self.assertEqual(self.dialog.label_20.text(), 'Coeficiente corrector Po por Región: βm (adim.)')
         self.assertEqual(self.dialog.label_17.text(), 'Coeficiente de uniformidad: Kt (adim.)')
         self.assertEqual(self.dialog.txtP0Corrector.palette().color(QPalette.Text).name(), '#003366')
@@ -105,7 +114,7 @@ class RationalValueStylesTests(unittest.TestCase):
         for field in (self.dialog.txtCorrectedP0, self.editor('txtCorrectedP0')):
             self.assertEqual(field.palette().color(QPalette.Disabled, QPalette.Text).name(), '#ff0000')
             self.assertFalse(field.font().bold())
-        self.assertEqual(self.dialog.label_21.palette().color(QPalette.WindowText).name(), '#ff0000')
+        self.assertEqual(self.dialog.label_21.palette().color(QPalette.WindowText).name(), '#000000')
         self.assertFalse(self.dialog.label_21.font().bold())
         self.dialog.txtCorrectedP0.setText('12.10')
         self.assertNotIn('color: red;', self.dialog.txtCorrectedP0.styleSheet())
@@ -136,6 +145,8 @@ class RationalValueStylesTests(unittest.TestCase):
         self.controller.dispose()
         self.assertEqual(self.dialog.label_20.text(), 'Coeficiente corrector de P0')
         self.assertEqual(self.dialog.label_17.text(), 'Coeficiente de uniformidad (K)')
+        for label in self.dialog.findChildren(QLabel):
+            self.assertEqual(label.styleSheet(), 'color: #173D52;')
         self.assertEqual(self.dialog.txtP0Corrector.styleSheet(), 'color: red;')
         self.assertEqual(self.dialog.txtP0Corrector.text(), '0.82')
         self.assertTrue(self.dialog.txtP0Corrector.hasBeenEdited)
@@ -144,6 +155,26 @@ class RationalValueStylesTests(unittest.TestCase):
             self.assertFalse(getattr(self.dialog, name).font().bold())
         self.assertNotIn('color: red;', self.dialog.txtCorrectedP0.styleSheet())
         self.assertNotIn('color: red;', self.dialog.label_21.styleSheet())
+
+
+    def test_caption_color_and_four_bold_values_survive_native_theme_and_disabled_changes(self):
+        for name in ('label_2', 'label_8', 'label_21', 'labelClimateChangeCcc', 'labelComputedRainfall'):
+            label = getattr(self.dialog, name)
+            label.setStyleSheet(f'QLabel#{name} {{ color: red; font-weight: bold; }}')
+            for enabled in (False, True):
+                label.setEnabled(enabled)
+                self.assertEqual(label.palette().color(QPalette.WindowText).name(), '#000000')
+                self.assertFalse(label.font().bold())
+        for name in (*FINAL_FIELDS, 'txtComputedRainfall', 'txtClimateChangeCcc'):
+            field = getattr(self.dialog, name)
+            field.setStyleSheet('color: #126545; font-weight: bold;')
+            for enabled in (False, True):
+                field.setEnabled(enabled)
+                self.assertEqual(field.font().bold(), name in FINAL_FIELDS)
+                if name in DECIMAL_FIELDS:
+                    self.assertEqual(self.editor(name).font().bold(), name in FINAL_FIELDS)
+        self.assertEqual(self.dialog.txtComputedRainfall.palette().color(QPalette.Text).name(), '#126545')
+        self.assertEqual(self.dialog.label_3.palette().color(QPalette.WindowText).name(), '#173d52')
 
 
 if __name__ == '__main__':

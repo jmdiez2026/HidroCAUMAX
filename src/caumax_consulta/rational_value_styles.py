@@ -19,6 +19,7 @@ from .rational_precipitation_link import install_precipitation_link
 
 FINAL_FIELDS = frozenset(('txtArea', 'txtIntensity', 'txtCFactor', 'txtUniformity'))
 CORRECTOR_COLOR = '#003366'
+CAPTION_COLOR = '#000000'
 RAINFALL_BACKGROUND = '#EAF4FF'
 CLIMATE_BACKGROUND = '#ECF8FF'
 FLOW_BACKGROUND = '#E5F4E7'
@@ -26,7 +27,10 @@ _ATTRIBUTE = '_hidrocaumax_rational_value_styles'
 _LABELS = ('label', 'label_18', 'label_4', 'label_3', 'label_14', 'labelIntensity',
            'label_10', 'label_7', 'labelCorrectedRainfall', 'label_12', 'label_11',
            'label_19', 'labelCFactor', 'label_9', 'label_17', 'label_2', 'labelRainfall',
-           'label_20', 'label_21', 'label_8', 'label_13', 'label_5', 'label_6')
+           'label_20', 'label_21', 'label_8', 'label_13', 'label_5', 'label_6',
+           'labelClimateChangeCcc', 'labelComputedRainfall')
+_VARIABLE_LABELS = frozenset((*VARIABLE_CAPTIONS, 'label_8', 'label_9', 'label_10',
+                             'label_14', 'labelRainfall', 'labelClimateChangeCcc', 'labelComputedRainfall'))
 _MARK_START = '/* HidroCAUMAX rational values */'
 _MARK_END = '/* End HidroCAUMAX rational values */'
 _MANAGED = re.compile(re.escape(_MARK_START) + r'.*?' + re.escape(_MARK_END), re.DOTALL)
@@ -84,7 +88,7 @@ class RationalValueStyles(QObject):
 
     def _discover(self):
         widgets = []
-        for name in (*DECIMAL_FIELDS, 'txtClimateChangeCcc'):
+        for name in (*DECIMAL_FIELDS, 'txtClimateChangeCcc', 'txtComputedRainfall'):
             field = getattr(self.dialog, name, None)
             if isinstance(field, QLineEdit):
                 widgets.append(field)
@@ -199,9 +203,11 @@ class RationalValueStyles(QObject):
                     base = record[1] = rational_style_base(current)
                 name = widget.objectName().removeprefix('hidrocaumax_decimal_')
                 precipitation_input = name in ('txtRainfall', 'txtClimateChangeCcc')
-                color = (CORRECTOR_COLOR if precipitation_input else
+                variable_caption = isinstance(widget, QLabel) and name in _VARIABLE_LABELS
+                color = (CAPTION_COLOR if variable_caption else
+                         CORRECTOR_COLOR if precipitation_input else
                          CORRECTOR_COLOR if name == 'txtP0Corrector' else
-                         'red' if different and name in ('txtCorrectedP0', 'label_21') else None)
+                         'red' if different and name == 'txtCorrectedP0' else None)
                 declarations = f'font-weight: {rational_value_weight(widget)};'
                 if color:
                     declarations += f' color: {color};'
@@ -213,6 +219,8 @@ class RationalValueStyles(QObject):
                 rule = f'\n{_MARK_START}\n'
                 if '{' in base:
                     kind = 'QLabel' if isinstance(widget, QLabel) else 'QLineEdit'
+                    if variable_caption:
+                        kind += '#' + widget.objectName()
                     rule += f'{kind} {{ {declarations} }}'
                 else:
                     if base and not base.endswith(';'):

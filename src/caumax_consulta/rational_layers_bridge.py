@@ -27,7 +27,7 @@ from .rational_export import (BUTTON_NAME as SAVE_BUTTON_NAME,
 from .rational_frequency import PERIODS, capture_frequency
 from .caumax_bridge import ANALYSIS_BUTTON_COLORS, BASIN_ANALYSIS_ACCENT, LOGO_PATH
 from .rational_basin import rational_query_with_flow, same_rational_reference
-from .rational_value_styles import (apply_rational_value_styles, rational_style_base,
+from .rational_value_styles import (CAPTION_COLOR, apply_rational_value_styles, rational_style_base,
                                     rational_value_weight)
 from .resolution_action_style import (
     D8_ACTION_ICON, D8_ACTION_TEXT, D8_RATIONAL_TOOLTIP, style_resolution_action,
@@ -1313,7 +1313,7 @@ class RationalLayersBridge(QObject):
         for record in state['styles']:
             widget, original, _ = record
             if not sip.isdeleted(widget):
-                color = 'red' if changed else None
+                color = CAPTION_COLOR if isinstance(widget, QLabel) else ('red' if changed else None)
                 if widget is field_widget and not changed and not getattr(field_widget, 'hasBeenEdited', False):
                     color = 'black'
                 record[2] = self._morphology_style(widget, original, color)

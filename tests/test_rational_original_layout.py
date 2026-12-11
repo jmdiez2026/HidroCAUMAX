@@ -327,6 +327,12 @@ class RationalOriginalLayoutTests(unittest.TestCase):
         self.assertEqual(rich.find('[CEDEX]').charFormat().foreground().color().name(), '#000000')
         self.assertFalse(rich.find('Serie histórica').charFormat().isAnchor())
         self.assertEqual(rich.find('HidroMET').charFormat().anchorHref(), HIDROMET_ESP_URL)
+        self.assertTrue(rich.find('HidroMET').charFormat().fontUnderline())
+        self.assertEqual(rich.find('HidroMET').charFormat().foreground().color().name(), '#000000')
+        for label in dialog.groupBox_5.findChildren(QLabel):
+            self.assertEqual(label.palette().color(QPalette.WindowText).name(), '#000000', label.objectName())
+            self.assertFalse(label.font().bold(), label.objectName())
+        self.assertFalse(dialog.txtComputedRainfall.font().bold())
         block = rich.begin()
         image_heights = []
         while block.isValid():

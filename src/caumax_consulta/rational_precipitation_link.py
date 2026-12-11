@@ -23,10 +23,10 @@ def _label_html(icon_height=24):
     source = QUrl.fromLocalFile(str(LOGO_PATH.resolve())).toString(QUrl.FullyEncoded)
     target = escape(HIDROMET_ESP_URL, quote=True)
     return (
-        f'<span style="vertical-align: middle;">{RAINFALL_QUANTILE} '
+        f'<span style="vertical-align: middle; font-weight: normal; color: #000000;">{RAINFALL_QUANTILE} '
         '<span style="font-style: normal; font-weight: normal; color: #000000;">'
         '[CEDEX] Serie histórica</span> '
-        f'<a href="{target}" style="color: #003366;">{HIDROMET_NAME}</a></span> '
+        f'<a href="{target}" style="color: #000000; text-decoration: underline;">{HIDROMET_NAME}</a></span> '
         f'<a href="{target}"><img src="{escape(source, quote=True)}" '
         f'width="{icon_height}" height="{icon_height}" style="vertical-align: middle;" '
         f'alt="Logo de {HIDROMET_NAME}" /></a>'

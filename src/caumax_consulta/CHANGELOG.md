@@ -1,3 +1,7 @@
+# HidroCAUMAX 1.0.114 (11/12/2026)
+
+- Método racional: los rótulos de las variables intermedias se muestran en negro. Los valores de Área, Intensidad de cálculo, Coeficiente de escorrentía y Coeficiente de uniformidad quedan en negrita.
+
 # HidroCAUMAX 1.0.113 (11/12/2026)
 
 - El Método racional actualiza la precipitación de cálculo P_Tc-T = I_Tc-T × Tc al terminar el cálculo nativo, incluso cuando CAUMAX escribe la intensidad con las señales de edición bloqueadas.
