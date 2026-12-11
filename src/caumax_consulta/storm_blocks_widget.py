@@ -832,18 +832,20 @@ class StormBlocksWidget(QWidget):
         table.setStyleSheet('QHeaderView::section { background-color: #e6f2f7; }')
         return table
 
-    def set_inputs(self, values, message='', *, status=None):
+    def set_inputs(self, values, message='', *, status=None, runoff_context=None):
         """Accept the active basin's A/Pd/Tc/I1Id; missing values stay missing."""
         if self._disposed:
             return
         values = deepcopy(values) if isinstance(values, dict) else None
         message = message or status or ''
         if values == self.inputs and self.result is not None and not message:
+            self.set_runoff_context(runoff_context)
             return
         self.inputs = values
         self._input_message = str(message)
         self._timer.stop()
         self._clear_result()
+        self.set_runoff_context(runoff_context)
         self._update_input_label()
         self._resolve_duration()
         if message:

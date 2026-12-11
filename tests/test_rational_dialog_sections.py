@@ -112,6 +112,7 @@ class RationalCompactSectionsTests(unittest.TestCase):
         names = {
             'groupBox_2': 'Periodo de retorno (entre 2 y 500; desplegable o manual)',
             'chkOrdinaryMaxFlood': 'Máxima Crecida Ordinaria (MCO)',
+            'labelCorrectedRainfall': 'Precipitación corregida Pd-T · FRA · Ccc (mm)',
             'label_12': 'Factor Reductor Área (FRA)',
             'label_19': 'Umbral de Escorrentía Po (mm)',
             'label_20': 'Coeficiente corrector Po por Región (𝛽𝑚)',

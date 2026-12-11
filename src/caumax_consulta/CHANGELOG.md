@@ -1,3 +1,7 @@
+# HidroCAUMAX 1.0.109 (11/12/2026)
+
+- Método racional: el valor de precipitación corregida se identifica como «Precipitación corregida Pd-T · FRA · Ccc (mm)».
+- Aguacero Bloques: el diálogo racional entrega el contexto C/P₀′ junto con sus entradas, manteniendo el cálculo y la escorrentía SCS incremental actualizados al cambiar controles.
 # HidroCAUMAX 1.0.108 (11/12/2026)
 
 - Método racional: la fila de precipitación Pd-T queda centrada verticalmente; el valor se distingue con fondo azul claro y texto azul oscuro.

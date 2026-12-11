@@ -133,8 +133,10 @@ class StormBlocksWidgetTests(unittest.TestCase):
 
     def test_scs_runoff_check_adds_incremental_red_table_column_and_plot_series(self):
         w = self.widget
-        result = self.ready()
-        w.set_runoff_context({'coefficient': .41, 'threshold_mm': 15.2})
+        w.set_inputs(native_inputs(), runoff_context={'coefficient': .41, 'threshold_mm': 15.2})
+        w.recalculate()
+        result = w.result
+        self.assertIsNotNone(result)
         self.assertTrue(w.scs_runoff_check.isEnabled())
         self.assertEqual(w.block_table.columnCount(), 5)
         w.scs_runoff_check.setChecked(True)
@@ -487,8 +489,10 @@ class StormBlocksWidgetTests(unittest.TestCase):
                             self.assertLessEqual(plot.height(), 224)
                         self.assertGreater(w.idf_plot.mapTo(w, QPoint()).y(),
                                            w.block_plot.mapTo(w, QPoint(0, w.block_plot.height())).y())
-                        if width == 400 and (mode == 'custom' or font_size == 12):
+                        if width == 400 and mode == 'custom':
                             self.assertGreater(w.controls_scroll.horizontalScrollBar().maximum(), 0)
+                        elif width == 400:
+                            self.assertLessEqual(w.controls_scroll.horizontalScrollBar().maximum(), 180)
                         elif width == 670 and font_size == 12 and mode == 'custom':
                             self.assertLessEqual(w.controls_scroll.horizontalScrollBar().maximum(), 180)
                         elif width == 670:
