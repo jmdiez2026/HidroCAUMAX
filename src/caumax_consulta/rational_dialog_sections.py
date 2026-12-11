@@ -328,8 +328,12 @@ class RationalCompactSections(QObject):
                             for label, _, _, _, _, _, minimum_height in self._label_geometry}
         changed = False
         for label, *_ in self._label_geometry:
-            if (sip.isdeleted(label) or label.objectName() not in _WRAPPED_VARIABLE_LABELS
-                    or grid.indexOf(label) < 0 or label.width() < 40):
+            if sip.isdeleted(label) or label.objectName() not in _WRAPPED_VARIABLE_LABELS:
+                continue
+            nested_in_packed_row = any(owner is grid and line.indexOf(label) >= 0
+                                       for owner, line, _ in self._packed_rows)
+            if ((grid.indexOf(label) < 0 and not nested_in_packed_row)
+                    or label.width() < 40):
                 continue
             base_height = original_heights.get(label, 0)
             required_height = label.heightForWidth(label.width())
@@ -338,6 +342,9 @@ class RationalCompactSections(QObject):
                 label.setMinimumHeight(minimum_height)
                 changed = True
         if changed:
+            for owner, line, _ in self._packed_rows:
+                if owner is grid:
+                    line.invalidate()
             grid.invalidate()
             grid.activate()
 

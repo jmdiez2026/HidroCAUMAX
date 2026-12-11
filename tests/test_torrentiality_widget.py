@@ -53,7 +53,7 @@ class TorrentialityWidgetTests(unittest.TestCase):
         self.assertEqual(widget.k_title_label.text(), 'Torrencialidad de la lluvia (CEDEX, 500x500m)')
         self.assertTrue(widget.k_title_label.font().bold())
         self.assertEqual(widget.k_factor_label.text(), 'Factor de Torrencialidad (K) [I1/Id] =')
-        self.assertFalse(widget.k_factor_label.wordWrap())
+        self.assertTrue(widget.k_factor_label.wordWrap())
         self.assertEqual(widget.k_clip_button.text(), 'Recortar capa K')
         self.assertEqual(widget.k_export_button.text(), 'Exportar capa K')
         self.assertEqual(widget.k_edit_button.text(), 'Editar ráster')

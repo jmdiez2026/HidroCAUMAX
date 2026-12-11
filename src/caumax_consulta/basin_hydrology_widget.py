@@ -464,13 +464,12 @@ class _SingleLineResultRow(QScrollArea):
         self._labels = tuple(labels)
         for index, label in enumerate(self._labels):
             label.setWordWrap(index == 0)
-            label.setSizePolicy(QSizePolicy.Ignored if index == 0 else QSizePolicy.Maximum,
+            label.setSizePolicy(QSizePolicy.Preferred if index == 0 else QSizePolicy.Maximum,
                                 QSizePolicy.Preferred if index == 0 else QSizePolicy.Fixed)
             if index == 0:
                 label.setMinimumWidth(0)
-                self._row.addWidget(label, 1)
-            else:
-                self._row.addWidget(label)
+            self._row.addWidget(label)
+        self._row.addStretch(1)
         self.setWidget(self._content)
         self._fitting = False
         self._fit_timer = QTimer(self)
@@ -490,7 +489,9 @@ class _SingleLineResultRow(QScrollArea):
                                for label in value_labels)
             if value_labels:
                 values_width += self._row.spacing() * len(value_labels)
-            label_width = max(1, visible_width - values_width)
+            natural_label_width = max(self._labels[0].minimumSizeHint().width(),
+                                      self._labels[0].sizeHint().width())
+            label_width = max(1, min(natural_label_width, visible_width - values_width))
             wrapped_height = self._labels[0].heightForWidth(label_width)
             first_height = max(self._labels[0].sizeHint().height(), wrapped_height)
             values_height = max((label.sizeHint().height() for label in value_labels), default=0)
