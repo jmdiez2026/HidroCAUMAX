@@ -230,7 +230,14 @@ class RationalCompactSections(QObject):
 
     @staticmethod
     def _line_width(widget, sample):
-        return min(142, max(110, widget.fontMetrics().horizontalAdvance(sample) + 12))
+        return widget.fontMetrics().horizontalAdvance(sample) + 18
+
+    @staticmethod
+    def _coordinate_width(widget):
+        """Keep the paired coordinate editors compact without shrinking outputs."""
+        metrics = widget.fontMetrics()
+        return min(142, max(110, metrics.horizontalAdvance('9999999,99999999') + 12,
+                            metrics.horizontalAdvance(widget.text()) + 10))
 
     def _compact_variable_columns(self):
         """One complete caption per row; the original numeric controls stay live."""
@@ -394,7 +401,7 @@ class RationalCompactSections(QObject):
             combo.setFixedWidth(max(65, combo.fontMetrics().horizontalAdvance('500') + 38))
         coordinates = [getattr(self.dialog, name, None) for name in ('txtX', 'txtY')]
         if all(isinstance(field, QLineEdit) for field in coordinates):
-            width = max(self._line_width(field, '9999999,99999999') for field in coordinates)
+            width = max(self._coordinate_width(field) for field in coordinates)
             for field in coordinates:
                 self._remember_size(field)
                 field.setFixedWidth(width)
