@@ -66,7 +66,7 @@ jobs:
           xvfb-run -a /usr/bin/python3 -m unittest -v test_rational_frequency
           xvfb-run -a /usr/bin/python3 -m unittest -v test_resolution_notices
           xvfb-run -a /usr/bin/python3 -m unittest -v test_caumax_bridge test_climate_cedex test_climate_coverage test_runoff_comparison test_basin_analysis_tabs
-          xvfb-run -a /usr/bin/python3 -m unittest -v test_clc2000 test_clc2000_dialog test_clc2000_wms
+          xvfb-run -a /usr/bin/python3 -m unittest -v test_clc2000 test_clc2000_dialog test_clc2000_wms test_clc2000_wms_vectors
       - name: Descargar formulario CAUMAX de referencia fija
         run: |
           curl -fsSL --retry 2 --max-time 45 https://raw.githubusercontent.com/samuelsl27/Caumax_v30_QGIS_4/5d8e5ddd92e552d5fba627fda0836ef0255e0be7/desarrollo/caumax/rationalmethoddialog.ui -o "$RUNNER_TEMP/caumax-original/rationalmethoddialog.ui"

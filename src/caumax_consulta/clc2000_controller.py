@@ -4,7 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
 
-from qgis.PyQt.QtCore import QByteArray, QObject, QSignalBlocker, QTimer, QVariant
+from qgis.PyQt.QtCore import QByteArray, QObject, QSignalBlocker, QStandardPaths, QTimer, QVariant
 from qgis.PyQt.QtGui import QColor
 from qgis.PyQt.QtWidgets import QFileDialog
 from qgis.core import (
@@ -24,6 +24,19 @@ _FILTERS = 'Shapefile (*.shp);;GeoPackage (*.gpkg)'
 _TITLE = 'HidroCAUMAX · Usos del suelo CLC2000 · Recorte cuenca'
 _CODE, _USE = 'CODIGO_CLC', 'USO_SUELO'
 _LOCAL_SOURCE_SETTING = 'HidroCAUMAX/clc2000/local_source'
+_CNIG_ARCHIVE = 'CLC2000_GPKG.ZIP'
+
+
+def _find_cnig_archive():
+    folders = [results_directory('CLC2000')]
+    downloads = QStandardPaths.writableLocation(QStandardPaths.DownloadLocation)
+    if downloads:
+        folders.append(Path(downloads))
+    for folder in folders:
+        path = folder / _CNIG_ARCHIVE
+        if path.is_file():
+            return str(path)
+    return None
 
 
 def _render(layer, classes, palette, *, buffer=False):
@@ -119,7 +132,7 @@ class Clc2000Controller(QObject):
         self._layers, self._paths = {}, {}
         self._show_on_map = False
         self._map_link = dialog._vector_map_link.register(
-            self.widget.table, self._basin_layer, lambda feature: str(feature[_CODE]), self.show_clip)
+            self.widget.table, self._basin_layer, lambda feature: str(feature[_CODE]), None)
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._calculate)
@@ -151,6 +164,7 @@ class Clc2000Controller(QObject):
         self._cancel()
         self._retire_layers()
         self.analysis, self.key, self.result = analysis, key, None
+        self._show_on_map = False
         self._source_selected = False
         self.widget.set_rows(())
         self.widget.table.setToolTip('')
@@ -167,14 +181,16 @@ class Clc2000Controller(QObject):
             task.callback = None
             task.cancel()
 
-    def _calculate(self):
+    def _calculate(self, *, discover=True):
         if self.analysis is None or self._task is not None:
             return
         if self._source_path is not None and not Path(self._source_path).is_file():
             self._discard_local_source(self._source_path)
+        if self._source_path is None and discover:
+            self._source_path = _find_cnig_archive()
         task = _ClipTask(self.analysis, self._source_path, self._finished)
         self._task = task
-        self.widget.set_status('Recortando CLC2000 con la divisoria activa…')
+        self.widget.set_status('Calculando las superficies CLC2000 dentro de la divisoria activa…')
         self.widget.set_download_visible(False)
         self.widget.set_actions_enabled(clip=False)
         if QgsApplication.taskManager().addTask(task) == 0:
@@ -194,7 +210,7 @@ class Clc2000Controller(QObject):
         if not success:
             if task.source_path is not None and not task.isCanceled():
                 self._discard_local_source(task.source_path)
-                self._calculate()
+                self._calculate(discover=False)
                 return
             detail = task.error or 'No se pudo obtener el recorte CLC2000.'
             self.widget.set_status(detail + '\nPulsa «Recorte capa CLC» para elegir el archivo vectorial CLC2000.')
@@ -207,7 +223,7 @@ class Clc2000Controller(QObject):
         if task.source_path is not None and not complete:
             if not self._source_selected:
                 self._discard_local_source(task.source_path)
-                self._calculate()
+                self._calculate(discover=False)
                 return
             settings = QgsSettings()
             if settings.value(_LOCAL_SOURCE_SETTING, '', type=str) == str(task.source_path):
@@ -306,12 +322,7 @@ class Clc2000Controller(QObject):
             self._notify(str(error))
 
     def _toggle_buffer(self, checked):
-        if self.result is None:
-            return
-        if not self._show_on_map:
-            if checked:
-                self._show_on_map = True
-                self._show_layers()
+        if self.result is None or not self._show_on_map:
             return
         try:
             layer = self._layer('buffer')

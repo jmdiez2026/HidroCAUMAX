@@ -49,7 +49,7 @@ class _LinkedTable:
         self.owner.activate(self)
         layer = self.bind_layer()
         # A manual row selection can display the same strict crop as the button.
-        if layer is None or not self.selection.is_visible():
+        if self._show_clip is not None and (layer is None or not self.selection.is_visible()):
             self._show_clip()
             self.bind_layer()
         self.selection.highlight(key)

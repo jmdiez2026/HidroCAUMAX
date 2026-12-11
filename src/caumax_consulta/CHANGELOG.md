@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.118 (11/12/2026)
+
+- La tabla de CORINE 2000 se calcula automáticamente dentro de la divisoria activa. Si fallan las consultas vectoriales, se usa la salida vectorial KML del WMS histórico del IGN. También se reconoce el ZIP oficial guardado en Descargas o en la carpeta CLC2000 de resultados.
+- «Recorte capa CLC» añade el vector al mapa con la opción de búfer elegida. Cambiar de cuenca vuelve a calcular solo la tabla.
+
 # HidroCAUMAX 1.0.117 (11/12/2026)
 
 - La identificación de versión en las consultas de interpretación usa los metadatos del complemento. La preparación de la próxima publicación usa esa misma fuente.

@@ -17,7 +17,7 @@ from qgis.gui import QgsLayerTreeMapCanvasBridge, QgsMapToolPan, QgsMapToolZoom
 import test_basin_analysis_tabs as analysis_fixture
 from caumax_consulta.clc2000_controller import Clc2000Controller, _ClipTask, _CODE, _USE, _LOCAL_SOURCE_SETTING
 from caumax_consulta.clc2000_source import CLC_DATASET_URL
-from caumax_consulta.delineation_cleanup import IGME_OWNER, clear_delineation_layers
+from caumax_consulta.delineation_cleanup import CLC_OWNER, IGME_OWNER, clear_delineation_layers
 from caumax_consulta.igme_hydrogeology import HydrogeologyFeature, HydrogeologyResult, HydrogeologyRow
 
 _CALCULATE_CLC = Clc2000Controller._calculate
@@ -96,6 +96,48 @@ class CLCDialogTests(TestCase):
         for dialog in self.ui.dialogs:
             dialog._clc2000_controller.set_analysis(dialog.analysis)
             dialog._clc2000_controller._cancel()
+
+    def test_confirmed_basin_uses_official_archive_and_shows_only_the_table(self):
+        self.enable_calculation()
+        results, downloads = self.folder / 'CLC2000', self.folder / 'Descargas'
+        for folder in (results, downloads):
+            folder.mkdir()
+        with patch('caumax_consulta.clc2000_controller.results_directory', return_value=results), \
+                patch('caumax_consulta.clc2000_controller.QStandardPaths.writableLocation',
+                      return_value=str(downloads)), \
+                patch('caumax_consulta.clc2000_controller.QFileDialog.getOpenFileName') as choose, \
+                patch('caumax_consulta.clc2000_source.fetch_clc2000') as remote:
+            for existing, folder in zip(self.ui.dialogs, (results, downloads)):
+                with self.subTest(method=existing.query.source_kind, folder=folder.name):
+                    self.settings.remove(_LOCAL_SOURCE_SETTING)
+                    archive = folder / 'CLC2000_GPKG.ZIP'
+                    with ZipFile(archive, 'w') as package:
+                        package.write(self.source, 'corine2000/CLC2000.gpkg')
+                    self.ui.fixture.query = existing.query
+                    dialog = self.ui.fixture.make_dialog()
+                    controller = dialog._clc2000_controller
+                    basin = replace(dialog.analysis.basin, area_m2=20000,
+                                    geometry_wkb=self.wkb((500025, 4699800, 500125, 4700000)))
+                    dialog.basin_hydrology_widget.set_analysis(replace(dialog.analysis, basin=basin))
+                    self.ui.fixture.app.processEvents()
+                    task = controller._task
+                    self.assertIsNotNone(task)
+                    self.assertIn(task, self.ui.fixture.manager.tasks)
+                    self.assertEqual(task.source_path, str(archive))
+                    self.assertTrue(task.run(), task.error)
+                    task.finished(True)
+                    table = controller.widget.table
+                    self.assertEqual(table.rowCount(), 2)
+                    self.assertEqual([(table.item(row, 0).text(), table.item(row, 2).text(),
+                                       table.item(row, 3).text()) for row in range(2)],
+                                     [('211', '0,01', '50'), ('311', '0,01', '50')])
+                    self.assertFalse(any(layer.customProperty(CLC_OWNER)
+                                         for layer in controller.project.mapLayers().values()))
+                    self.assertEqual(self.settings.value(_LOCAL_SOURCE_SETTING), str(archive))
+                    choose.assert_not_called()
+                    remote.assert_not_called()
+                    controller.clear()
+                    archive.unlink()
 
     def test_service_failure_offers_official_download_and_remembers_a_valid_local_crop(self):
         self.enable_calculation()
@@ -297,6 +339,9 @@ class CLCDialogTests(TestCase):
                 self.assertEqual([widget.table.item(i, 3).text() for i in range(2)], ['50', '50'])
                 self.assertIsNone(controller._layer('basin'))
                 self.assertFalse(widget.buffer_check.isChecked())
+                widget.buffer_check.setChecked(True)
+                self.assertIsNone(controller._layer('basin'))
+                self.assertIsNone(controller._layer('buffer'))
                 widget.clip_button.click()
                 basin = controller._layer('basin')
                 self.assertTrue(basin.isValid())
@@ -304,7 +349,6 @@ class CLCDialogTests(TestCase):
                 if method == 'SNCZI':
                     self.assertEqual(basin.attribution(), 'EEA')
                 self.assertEqual({f[_CODE] for f in basin.getFeatures()}, {'211', '311'})
-                widget.buffer_check.setChecked(True)
                 band = controller._layer('buffer')
                 self.assertTrue(band.readOnly())
                 for feature in band.getFeatures():
@@ -343,9 +387,12 @@ class CLCDialogTests(TestCase):
                 old_layer = basin.id()
                 self.calculate(dialog, fine)
                 self.assertIsNone(controller.project.mapLayer(old_layer))
-                self.assertIsNotNone(controller._layer('basin'))
+                self.assertIsNone(controller._layer('basin'))
+                self.assertIsNone(controller._layer('buffer'))
                 self.assertEqual(widget.table.item(0, 0).text(), '311')
                 self.assertEqual(widget.table.item(0, 3).text(), '100')
+                widget.clip_button.click()
+                self.assertIsNotNone(controller._layer('basin'))
                 controller.clear()
 
     def test_both_vector_tables_link_to_the_canvas_in_each_analysis(self):
@@ -388,6 +435,12 @@ class CLCDialogTests(TestCase):
                     self.assertTrue(igme.widget.summary_label.isVisible())
                     self.assertIn('\n\n', igme.result.summary)
                     self.assertEqual(igme.widget.summary_label.text(), igme.result.summary.replace('\n\n', '\n'))
+                    clc.widget.table.selectRow(0)
+                    refresh_canvas_layers()
+                    self.assertIsNone(clc._layer('basin'))
+                    self.assertIsNone(clc._map_link.selection._highlight)
+                    clc.widget.table.clearSelection()
+                    clc.widget.clip_button.click()
                     clc.widget.table.selectRow(0)
                     refresh_canvas_layers()
                     clc_layer = clc._layer('basin')

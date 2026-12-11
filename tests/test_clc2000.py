@@ -200,6 +200,38 @@ class CLC2000Tests(unittest.TestCase):
         self.assertFalse(empty.features)
         self.assertEqual([(row.name, row.percent) for row in empty.rows], [('Sin datos', 100)])
 
+    def test_historical_wms_fallback_uses_vector_geometry_and_excludes_buffer_from_table(self):
+        to_wgs84 = osr.CoordinateTransformation(self.crs, reference(4326))
+        features = []
+        for code, bounds in (('211', (499800, 4699800, 500250, 4701200)),
+                             ('311', (500250, 4699800, 501200, 4701200))):
+            polygon = rectangle(*bounds)
+            self.assertEqual(polygon.Transform(to_wgs84), 0)
+            features.append({'type': 'Feature', 'geometry': json.loads(polygon.ExportToJson()),
+                             'properties': {'clc_code': code, 'land_use': CLC_NAMES[code]}})
+        document = {'type': 'FeatureCollection', 'features': features,
+                    'source': {'name': 'IGN · WMS histórico', 'url': 'https://servicios.idee.es/',
+                               'attribution': 'IGN / Copernicus'}}
+        with patch.object(source, 'fetch_clc2000', side_effect=RuntimeError('Servicios vectoriales caídos')), \
+                patch('caumax_consulta.clc2000_wms_vectors.fetch_historical_wms_vectors',
+                      return_value=document) as fallback:
+            crop = clip_basin(self.wkb, self.wkt, buffer_m=100)
+        fallback.assert_called_once()
+        self.assertEqual(fallback.call_args.args[0], (499900, 4699900, 501100, 4701100))
+        self.assertEqual(crop.source_name, 'IGN · WMS histórico')
+        self.assertEqual([row.code for row in crop.rows], ['211', '311'])
+        self.assertAlmostEqual(crop.rows[0].area_km2, .25, places=5)
+        self.assertAlmostEqual(crop.rows[1].percent, 75, places=3)
+        self.assertTrue(crop.buffered_features)
+        self.assertAlmostEqual(crop.uncovered_km2, 0, places=6)
+
+    def test_cancelled_vector_consultation_does_not_start_wms_fallback(self):
+        with patch.object(source, 'fetch_clc2000', side_effect=InterruptedError), \
+                patch('caumax_consulta.clc2000_wms_vectors.fetch_historical_wms_vectors') as fallback:
+            with self.assertRaises(InterruptedError):
+                clip_basin(self.wkb, self.wkt)
+        fallback.assert_not_called()
+
     def test_duplicates_are_counted_once_and_conflicting_edits_are_reported(self):
         half = rectangle(500000, 4700000, 500500, 4701000)
         feature_one = CLCFeature('211', 'Secano', bytes(half.ExportToWkb()))

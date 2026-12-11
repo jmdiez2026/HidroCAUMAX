@@ -283,8 +283,26 @@ def clip_basin(geometry_wkb, crs_wkt, *, buffer_m=0, cancelled=_not_cancelled,
     source_crs = osr.SpatialReference()
     source_crs.ImportFromEPSG(25830)
     source_crs.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
-    document = fetch_clc2000(_bounds(buffered, _transformation(basin_crs, source_crs)),
-                             cancelled=cancelled)
+    extent = _bounds(buffered, _transformation(basin_crs, source_crs))
+    try:
+        document = fetch_clc2000(extent, cancelled=cancelled)
+        return _crop_document(document, source_crs, basin_crs, basin, buffered, buffer_zone, cancelled)
+    except (RuntimeError, ValueError) as service_error:
+        from .clc2000_wms_vectors import fetch_historical_wms_vectors
+
+        # KML supplies actual polygons. Its coordinates are WGS 84, even
+        # though GetMap accepts a projected bounding box for the search.
+        wms_crs = osr.SpatialReference()
+        wms_crs.ImportFromEPSG(4326)
+        wms_crs.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
+        try:
+            document = fetch_historical_wms_vectors(extent, cancelled=cancelled)
+            return _crop_document(document, wms_crs, basin_crs, basin, buffered, buffer_zone, cancelled)
+        except (RuntimeError, ValueError) as wms_error:
+            raise RuntimeError(f'{service_error} · WMS histórico IGN ({wms_error})') from wms_error
+
+
+def _crop_document(document, source_crs, basin_crs, basin, buffered, buffer_zone, cancelled):
     _check_cancelled(cancelled)
     if not document.get('features'):
         return _crop_from_records((), basin_crs, basin, buffer_zone, cancelled)
