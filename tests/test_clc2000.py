@@ -1,5 +1,7 @@
 """Verify exact polygon areas, the display buffer and local CLC2000 input."""
 
+from http.client import RemoteDisconnected
+from io import BytesIO
 import json
 from pathlib import Path
 import sys
@@ -7,6 +9,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 from zipfile import ZipFile
 
 from osgeo import ogr, osr
@@ -14,6 +17,7 @@ from osgeo import ogr, osr
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
 from caumax_consulta.clc2000 import CLC_NAMES, CLCFeature, clip_basin, clipped_edition, summarize_clip
+from caumax_consulta import clc2000_source as source
 
 
 def rectangle(left, bottom, right, top):
@@ -27,6 +31,52 @@ def reference(epsg):
     crs.ImportFromEPSG(epsg)
     crs.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
     return crs
+
+
+class CLC2000ServiceTests(unittest.TestCase):
+    bounds = (500000, 4700000, 501000, 4701000)
+
+    def test_failed_service_and_partial_download_try_next_inventory(self):
+        requests = []
+        geometry = json.loads(rectangle(*self.bounds).ExportToJson())
+
+        def response(request, **_kwargs):
+            url = urlsplit(request.full_url)
+            parameters = parse_qs(url.query)
+            requests.append((url.netloc, parameters))
+            if url.netloc == 'serviciosgis2.ign.es':
+                raise RemoteDisconnected('connection closed')
+            if parameters.get('returnIdsOnly'):
+                data = {'objectIdFieldName': 'OBJECTID', 'objectIds': [8, 3]}
+            else:
+                ids = [int(value) for value in parameters['objectIds'][0].split(',')]
+                if url.netloc.startswith('image.') and ids == [8]:
+                    ids = []
+                data = {'type': 'FeatureCollection', 'features': [
+                    {'type': 'Feature', 'geometry': geometry,
+                     'properties': {'OBJECTID': oid, 'CODE_00': 211 if oid == 3 else '312'}}
+                    for oid in ids]}
+            return BytesIO(json.dumps(data).encode())
+
+        with patch.object(source, 'urlopen', side_effect=response), patch.object(source, '_PAGE_SIZE', 1):
+            result = source.fetch_clc2000(self.bounds)
+        self.assertEqual(result['source']['name'], 'EEA Land')
+        self.assertEqual([feature['properties']['clc_code'] for feature in result['features']], ['211', '312'])
+        self.assertEqual(result['crs']['properties']['name'], 'EPSG:25830')
+        self.assertEqual(len(requests), 7)
+        for _host, parameters in requests:
+            if not parameters.get('returnIdsOnly'):
+                self.assertEqual(parameters['outFields'], ['OBJECTID,code_00'])
+                self.assertEqual(parameters['outSR'], ['25830'])
+
+    def test_all_failures_remain_distinct_from_no_coverage_and_cancel_stops(self):
+        with patch.object(source, 'urlopen', side_effect=RemoteDisconnected('connection closed')) as access:
+            with self.assertRaisesRegex(RuntimeError, 'IGN .*EEA Corine .*EEA Land'):
+                source.fetch_clc2000(self.bounds)
+            self.assertEqual(access.call_count, 3)
+            with self.assertRaises(InterruptedError):
+                source.fetch_clc2000(self.bounds, cancelled=lambda: True)
+            self.assertEqual(access.call_count, 3)
 
 
 class CLC2000Tests(unittest.TestCase):

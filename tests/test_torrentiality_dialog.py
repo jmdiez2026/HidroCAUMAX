@@ -169,6 +169,8 @@ class TorrentialityDialogTests(unittest.TestCase):
                 record = self.complete_mean()
                 expected = torrentiality_mean(self.dialog.analysis, self.source)['mean']
                 self.assertAlmostEqual(record['mean'], expected)
+                self.assertEqual(self.widget.k_factor_label.text(), 'Factor de Torrencialidad: K (I1/Id) =')
+                self.assertFalse(self.widget.k_factor_label.wordWrap())
                 self.assertEqual(self.widget.k_value_label.text(), f'{expected:.2f}'.replace('.', ','))
                 self.assertEqual(changed.call_count, 1)
                 value = self.dialog.rational_torrentiality_input()

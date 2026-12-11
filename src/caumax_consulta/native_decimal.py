@@ -214,18 +214,52 @@ class _DailyIntensityPresentation(_FieldPresentation):
         super().dispose()
 
 
+class _RainfallPresentation(_FieldPresentation):
+    """Display mean Pd(T) while native Q still uses the six support periods."""
+    def __init__(self, native):
+        self._consulted_mean = None
+        super().__init__(native)
+
+    def _display(self, text):
+        if self._consulted_mean is not None:
+            return format_decimal(self._consulted_mean, '.2f')
+        return super()._display(text)
+
+    def _fit(self):
+        super()._fit()
+        if self._consulted_mean is not None:
+            self.editor.setReadOnly(True)
+            self.editor.setToolTip(
+                'Pd-T media interpolada para el periodo seleccionado en la cuenca activa. '
+                'El caudal para periodos intermedios conserva el ajuste de CAUMAX.')
+
+    def set_consulted_mean(self, value):
+        if value != self._consulted_mean:
+            self._consulted_mean = value
+            self._native_changed(self.native.text())
+            self._fit()
+
+
 class RationalDecimalPresentation:
     """Reversible comma-decimal front end for one live native rational dialog."""
     def __init__(self, dialog):
         self.fields = []
+        self._rainfall = None
         for name in DECIMAL_FIELDS:
             native = getattr(dialog, name, None)
             if isinstance(native, QLineEdit):
                 rainfall = getattr(dialog, 'txtCorrectedRainfall', None)
                 if name == 'txtIntensityFactor' and isinstance(rainfall, QLineEdit):
                     self.fields.append(_DailyIntensityPresentation(native, rainfall))
+                elif name == 'txtRainfall':
+                    self._rainfall = _RainfallPresentation(native)
+                    self.fields.append(self._rainfall)
                 else:
                     self.fields.append(_FieldPresentation(native))
+
+    def set_consulted_rainfall(self, value):
+        if self._rainfall is not None:
+            self._rainfall.set_consulted_mean(value)
 
     def sync(self):
         """Refresh fields written with blockSignals(True) by original CAUMAX.

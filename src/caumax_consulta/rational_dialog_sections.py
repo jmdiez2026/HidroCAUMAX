@@ -9,6 +9,7 @@ from qgis.PyQt.QtWidgets import (QBoxLayout, QCheckBox, QComboBox, QGridLayout, 
 
 from .native_point_selector import POINT_SELECTOR_STYLE, restore_point_selector, style_point_selector
 from .rational_precipitation_link import RAINFALL_LABEL
+from .rational_storm_inputs import calculation_rainfall_mm
 
 
 _ATTRIBUTE = '_hidrocaumax_rational_sections'
@@ -176,11 +177,11 @@ class RationalCompactSections(QObject):
         self._derived_controls = (label, field)
         self._derived_timer = QTimer(self)
         self._derived_timer.setSingleShot(True)
-        self._derived_timer.timeout.connect(self._update_derived_rainfall)
+        self._derived_timer.timeout.connect(self.refresh_derived_rainfall)
         for source in (intensity, concentration):
             source.textChanged.connect(self._queue_derived_rainfall)
             self._derived_connections.append((source.textChanged, self._queue_derived_rainfall))
-        self._update_derived_rainfall()
+        self.refresh_derived_rainfall()
         grid.invalidate()
 
     def _queue_derived_rainfall(self, *_unused):
@@ -188,25 +189,7 @@ class RationalCompactSections(QObject):
                 and not self._derived_timer.isActive()):
             self._derived_timer.start(0)
 
-    @staticmethod
-    def _parse_number(text):
-        text = str(text).strip().replace('\u00a0', '').replace('\u202f', '').replace(' ', '')
-        if not text:
-            return None
-        if ',' in text and '.' in text:
-            if text.rfind(',') > text.rfind('.'):
-                text = text.replace('.', '').replace(',', '.')
-            else:
-                text = text.replace(',', '')
-        elif ',' in text:
-            text = text.replace(',', '.')
-        try:
-            value = float(text)
-            return value if math.isfinite(value) else None
-        except (TypeError, ValueError, OverflowError):
-            return None
-
-    def _update_derived_rainfall(self):
+    def refresh_derived_rainfall(self):
         if self._disposed or self._derived_controls is None:
             return
         field = self._derived_controls[1]
@@ -214,9 +197,8 @@ class RationalCompactSections(QObject):
             return
         intensity = getattr(self.dialog, 'txtIntensity', None)
         concentration = getattr(self.dialog, 'txtConcentrationTime', None)
-        rate = self._parse_number(intensity.text()) if intensity is not None else None
-        duration = self._parse_number(concentration.text()) if concentration is not None else None
-        value = rate * duration if rate is not None and duration is not None else None
+        value = calculation_rainfall_mm(intensity.text() if intensity is not None else None,
+                                        concentration.text() if concentration is not None else None)
         field.setText('' if value is None else f'{value:.2f}'.replace('.', ','))
 
     @staticmethod
@@ -628,7 +610,7 @@ class RationalCompactSections(QObject):
         if self._derived_timer is not None:
             self._derived_timer.stop()
             try:
-                self._derived_timer.timeout.disconnect(self._update_derived_rainfall)
+                self._derived_timer.timeout.disconnect(self.refresh_derived_rainfall)
             except (RuntimeError, TypeError):
                 pass
         self._caption_timer.stop()

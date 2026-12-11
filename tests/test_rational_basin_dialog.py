@@ -126,6 +126,28 @@ class RationalBasinDialogTests(unittest.TestCase):
         self.assertIn('L10-85', confirm.call_args_list[1].args[2])
         self.assertEqual(handler.call_args_list, [call('tc_10_85_h', measured['tc_10_85_h'])])
 
+    def test_rainfall_queries_use_rational_defaults_and_keep_independent_user_edits(self):
+        query = replace(self.fixture.query, period=30.)
+        dialog = self.make_dialog(query=query)
+        dialog.analysis_tabs.setCurrentIndex(1)
+        widget = dialog.basin_hydrology_widget
+        self.assertEqual(widget._period_label.text(), 'Consultar T -> Pd-T')
+        self.assertEqual(widget._precipitation_label.text(), 'Consultar Pd-T -> T')
+        self.assertEqual(widget.period_spin.value(), 30.)
+        self.assertIsNone(widget.snapshot()['input_precipitation'])
+        self.assertEqual(widget.precipitation_spin.text(), 'Pendiente')
+        self.assertIn('Pendiente de P_Tc-T', widget.inverse_label.text())
+        dialog.set_rational_precipitation_defaults(30., 52.10)
+        self.assertEqual(widget.precipitation_spin.value(), 52.10)
+        widget.period_spin.setValue(70.)
+        dialog.set_rational_precipitation_defaults(32., 62.50)
+        self.assertEqual(widget.period_spin.value(), 70.)
+        self.assertEqual(widget.precipitation_spin.value(), 62.50)
+        widget.precipitation_spin.setValue(65.)
+        dialog.set_rational_precipitation_defaults(40., None)
+        self.assertEqual(widget.snapshot()['input_period'], 70.)
+        self.assertEqual(widget.snapshot()['input_precipitation'], 65.)
+
     def test_native_flow_updates_the_current_and_cached_dem_without_reopening(self):
         dialog = self.dialog
         controller = self.controller_with_fine_variant()

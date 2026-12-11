@@ -1,20 +1,26 @@
 """Exercise the shared CLC panel and vector actions through both QGIS dialogs."""
 
 from dataclasses import replace
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
+from zipfile import ZipFile
 
 from osgeo import ogr, osr
-from qgis.PyQt.QtCore import QPoint, Qt
+from qgis.PyQt.QtCore import QPoint, QSettings, Qt
 from qgis.PyQt.QtTest import QTest
 from qgis.core import QgsGeometry, QgsPointXY, QgsRectangle, QgsVectorLayer
 from qgis.gui import QgsLayerTreeMapCanvasBridge, QgsMapToolPan, QgsMapToolZoom
 
 import test_basin_analysis_tabs as analysis_fixture
-from caumax_consulta.clc2000_controller import _ClipTask, _CODE, _USE
+from caumax_consulta.clc2000_controller import Clc2000Controller, _ClipTask, _CODE, _USE, _LOCAL_SOURCE_SETTING
+from caumax_consulta.clc2000_source import CLC_DATASET_URL
 from caumax_consulta.delineation_cleanup import IGME_OWNER, clear_delineation_layers
 from caumax_consulta.igme_hydrogeology import HydrogeologyFeature, HydrogeologyResult, HydrogeologyRow
+
+_CALCULATE_CLC = Clc2000Controller._calculate
 
 
 class CLCDialogTests(TestCase):
@@ -23,6 +29,9 @@ class CLCDialogTests(TestCase):
         analysis_fixture.BasinAnalysisTabTests.setUpClass()
 
     def setUp(self):
+        settings_folder = self.enterContext(TemporaryDirectory(prefix='hidrocaumax_clc_settings_'))
+        self.settings = QSettings(str(Path(settings_folder) / 'settings.ini'), QSettings.IniFormat)
+        self.enterContext(patch('caumax_consulta.clc2000_controller.QgsSettings', return_value=self.settings))
         self.ui = analysis_fixture.BasinAnalysisTabTests()
         self.ui.setUp()
         self.addCleanup(self.ui.doCleanups)
@@ -80,6 +89,190 @@ class CLCDialogTests(TestCase):
         selected = table.selectionModel().selectedRows()
         return selected[0].data(Qt.UserRole) if selected else None
 
+    def enable_calculation(self):
+        # The shared dialog fixture suppresses automatic vector downloads.
+        # Restore this controller only; its task manager still queues without running.
+        self.enterContext(patch.object(Clc2000Controller, '_calculate', _CALCULATE_CLC))
+        for dialog in self.ui.dialogs:
+            dialog._clc2000_controller.set_analysis(dialog.analysis)
+            dialog._clc2000_controller._cancel()
+
+    def test_service_failure_offers_official_download_and_remembers_a_valid_local_crop(self):
+        self.enable_calculation()
+        archive = self.folder / 'CLC2000.zip'
+        with ZipFile(archive, 'w') as package:
+            package.write(self.source, 'CLC2000.gpkg')
+        for dialog, source in zip(self.ui.dialogs, (self.source, archive)):
+            with self.subTest(method=dialog.query.source_kind, suffix=source.suffix):
+                self.settings.remove(_LOCAL_SOURCE_SETTING)
+                controller = dialog._clc2000_controller
+                controller._cancel()
+                self.ui._show(dialog)
+                self.ui._select_tab(dialog, 3)
+                task = _ClipTask(controller.analysis, None, controller._finished)
+                task.error = 'Los servicios CLC2000 no responden.'
+                controller._task = task
+                task.finished(False)
+                widget = controller.widget
+                self.assertTrue(widget.download_label.isVisible())
+                self.assertIn(CLC_DATASET_URL, widget.download_label.text())
+                self.assertTrue(widget.download_label.openExternalLinks())
+                self.assertTrue(widget.clip_button.isEnabled())
+                with patch('caumax_consulta.clc2000_controller.QFileDialog.getOpenFileName',
+                           return_value=(str(source), '')):
+                    widget.clip_button.click()
+                local_task = controller._task
+                self.assertEqual(local_task.source_path, str(source))
+                self.assertFalse(self.settings.contains(_LOCAL_SOURCE_SETTING))
+                self.assertTrue(local_task.run(), local_task.error)
+                local_task.finished(True)
+                self.assertEqual(self.settings.value(_LOCAL_SOURCE_SETTING), str(source))
+                self.assertTrue(widget.download_label.isHidden())
+                self.assertTrue(controller.result.features)
+                self.ui.fixture.query = replace(self.ui.fixture.query, source_kind=dialog.query.source_kind)
+                reopened_dialog = self.ui.fixture.make_dialog()
+                reopened = reopened_dialog._clc2000_controller
+                reopened.set_analysis(reopened_dialog.analysis)
+                reopened._cancel()
+                reopened._calculate()
+                self.assertEqual(reopened._task.source_path, str(source))
+                reopened._cancel()
+
+    def test_missing_or_broken_remembered_sources_retry_online_in_both_dialogs(self):
+        self.enable_calculation()
+        broken = self.folder / 'broken.gpkg'
+        broken.write_text('This is not a GeoPackage.', encoding='utf-8')
+        for dialog in self.ui.dialogs:
+            for source in (self.folder / 'missing.gpkg', broken):
+                with self.subTest(method=dialog.query.source_kind, source=source.name):
+                    self.settings.setValue(_LOCAL_SOURCE_SETTING, str(source))
+                    self.ui.fixture.query = replace(self.ui.fixture.query, source_kind=dialog.query.source_kind)
+                    reopened = self.ui.fixture.make_dialog()
+                    controller = reopened._clc2000_controller
+                    controller.set_analysis(reopened.analysis)
+                    controller._cancel()
+                    controller._calculate()
+                    if source.exists():
+                        local_task = controller._task
+                        self.assertEqual(local_task.source_path, str(source))
+                        self.assertFalse(local_task.run())
+                        local_task.finished(False)
+                    self.assertIsNotNone(controller._task)
+                    self.assertIsNone(controller._task.source_path)
+                    self.assertFalse(self.settings.contains(_LOCAL_SOURCE_SETTING))
+                    online = controller._task
+                    online.error = 'El servicio sigue sin responder.'
+                    online.finished(False)
+                    self.assertIsNone(controller._task)
+                    self.assertFalse(controller.widget.download_label.isHidden())
+
+    def test_cancelled_local_crop_does_not_retry_or_forget_the_source(self):
+        self.enable_calculation()
+        for dialog in self.ui.dialogs:
+            with self.subTest(method=dialog.query.source_kind):
+                controller = dialog._clc2000_controller
+                controller._cancel()
+                controller._source_path = str(self.source)
+                self.settings.setValue(_LOCAL_SOURCE_SETTING, str(self.source))
+                controller._calculate()
+                task = controller._task
+                queued = len(self.ui.fixture.manager.tasks)
+                task.cancel()
+                task.finished(False)
+                self.assertIsNone(controller._task)
+                self.assertEqual(len(self.ui.fixture.manager.tasks), queued)
+                self.assertEqual(self.settings.value(_LOCAL_SOURCE_SETTING), str(self.source))
+                self.assertTrue(controller.widget.download_label.isHidden())
+
+    def test_valid_local_file_without_basin_coverage_is_not_remembered(self):
+        self.enable_calculation()
+        for dialog in self.ui.dialogs:
+            with self.subTest(method=dialog.query.source_kind):
+                controller = dialog._clc2000_controller
+                basin = replace(dialog.analysis.basin, area_m2=30000,
+                                geometry_wkb=self.wkb((600000, 4599800, 600150, 4600000)))
+                controller.set_analysis(replace(dialog.analysis, basin=basin))
+                controller._cancel()
+                with patch('caumax_consulta.clc2000_controller.QFileDialog.getOpenFileName',
+                           return_value=(str(self.source), '')):
+                    controller.widget.clip_button.click()
+                task = controller._task
+                self.assertTrue(task.run(), task.error)
+                task.finished(True)
+                self.assertFalse(controller.result.features)
+                self.assertFalse(self.settings.contains(_LOCAL_SOURCE_SETTING))
+                self.assertTrue(controller.widget.clip_button.isEnabled())
+                with patch('caumax_consulta.clc2000_controller.QFileDialog.getOpenFileName',
+                           return_value=('', '')) as choose:
+                    controller.widget.clip_button.click()
+                self.assertTrue(choose.called)
+
+    def test_partial_local_crop_is_kept_only_when_selected_explicitly(self):
+        self.enable_calculation()
+        for dialog in self.ui.dialogs:
+            with self.subTest(method=dialog.query.source_kind):
+                controller = dialog._clc2000_controller
+                basin = replace(dialog.analysis.basin, area_m2=40000,
+                                geometry_wkb=self.wkb((498900, 4699800, 499100, 4700000)))
+                partial = replace(dialog.analysis, basin=basin)
+                controller.set_analysis(partial)
+                controller._cancel()
+                with patch('caumax_consulta.clc2000_controller.QFileDialog.getOpenFileName',
+                           return_value=(str(self.source), '')):
+                    controller.widget.clip_button.click()
+                task = controller._task
+                self.assertTrue(task.run(), task.error)
+                task.finished(True)
+                self.assertTrue(controller.result.features)
+                self.assertAlmostEqual(controller.result.uncovered_km2, .02)
+                self.assertTrue(any(not row.code for row in controller.result.rows))
+                self.assertFalse(self.settings.contains(_LOCAL_SOURCE_SETTING))
+
+                self.settings.setValue(_LOCAL_SOURCE_SETTING, str(self.source))
+                self.ui.fixture.query = replace(self.ui.fixture.query, source_kind=dialog.query.source_kind)
+                reopened = self.ui.fixture.make_dialog()._clc2000_controller
+                reopened.set_analysis(partial)
+                reopened._cancel()
+                reopened._calculate()
+                local_task = reopened._task
+                self.assertTrue(local_task.run(), local_task.error)
+                local_task.finished(True)
+                self.assertIsNone(reopened.result)
+                self.assertIsNone(reopened._task.source_path)
+                self.assertFalse(self.settings.contains(_LOCAL_SOURCE_SETTING))
+                reopened._cancel()
+
+    def test_wms_default_and_historical_maps_remain_available_without_vector_results(self):
+        for dialog in self.ui.dialogs:
+            with self.subTest(method=dialog.query.source_kind):
+                controller = dialog._clc2000_controller
+                controller.set_analysis(None)
+                button = controller.widget.wms_button
+                self.assertTrue(button.isEnabled())
+                self.assertEqual(button.text(), 'Abrir WMS')
+                self.assertEqual([action.text() for action in button.menu().actions()],
+                                 ['Superficies de cubierta terrestre', 'CORINE 2000'])
+                with patch('caumax_consulta.clc2000_wms.add_land_cover_wms_layer') as open_map, \
+                        patch.object(controller, '_notify') as notify:
+                    button.click()
+                    open_map.assert_called_once_with(project=controller.project, historical=False)
+                    open_map.reset_mock()
+                    button.menu().actions()[1].trigger()
+                    open_map.assert_called_once_with(project=controller.project, historical=True)
+                    controller.set_analysis(dialog.analysis)
+                    controller._cancel()
+                    task = _ClipTask(controller.analysis, None, controller._finished)
+                    task.error = 'Servicio vectorial no disponible.'
+                    controller._task = task
+                    task.finished(False)
+                    self.assertTrue(button.isEnabled())
+                    open_map.side_effect = RuntimeError('El WMS tampoco responde.')
+                    button.click()
+                    notify.assert_called_once_with('El WMS tampoco responde.')
+                    self.assertIsNone(controller.result)
+                    self.assertIsNone(controller._task)
+                    self.assertEqual(controller.widget.table.rowCount(), 0)
+
     def test_summary_recalculation_and_vector_controls_in_both_dialogs(self):
         for method, dialog in zip(('SNCZI', 'IC52'), self.ui.dialogs):
             with self.subTest(method=method), patch(
@@ -95,6 +288,11 @@ class CLCDialogTests(TestCase):
                                       geometry_wkb=self.wkb((500000, 4699800, 500150, 4700000)))
                 analysis = replace(dialog.analysis, basin=basin_shape)
                 controller = self.calculate(dialog, analysis)
+                if method == 'SNCZI':
+                    controller.result = replace(controller.result, source_name='CLC2000 EEA',
+                                                source_url='https://land.copernicus.eu/', attribution='EEA')
+                    controller._show_summary(controller.result.rows)
+                    self.assertEqual(widget.table.toolTip(), 'Fuente: CLC2000 EEA')
                 self.assertEqual([widget.table.item(i, 0).text() for i in range(2)], ['211', '311'])
                 self.assertEqual([widget.table.item(i, 3).text() for i in range(2)], ['50', '50'])
                 self.assertIsNone(controller._layer('basin'))
@@ -102,6 +300,9 @@ class CLCDialogTests(TestCase):
                 widget.clip_button.click()
                 basin = controller._layer('basin')
                 self.assertTrue(basin.isValid())
+                self.assertEqual(basin.attributionUrl(), controller.result.source_url or CLC_DATASET_URL)
+                if method == 'SNCZI':
+                    self.assertEqual(basin.attribution(), 'EEA')
                 self.assertEqual({f[_CODE] for f in basin.getFeatures()}, {'211', '311'})
                 widget.buffer_check.setChecked(True)
                 band = controller._layer('buffer')
@@ -123,6 +324,9 @@ class CLCDialogTests(TestCase):
                 self.assertFalse(basin.isEditable())
                 self.assertEqual(widget.table.rowCount(), 1)
                 self.assertEqual(widget.table.item(0, 3).text(), '100')
+                if method == 'SNCZI':
+                    self.assertEqual(controller.result.source_name, 'CLC2000 EEA')
+                    self.assertEqual(controller.result.attribution, 'EEA')
 
                 target = self.folder / f'{method}_CLC2000.shp'
                 with patch('caumax_consulta.clc2000_controller.QFileDialog.getSaveFileName',

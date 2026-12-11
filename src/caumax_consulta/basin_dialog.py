@@ -476,6 +476,8 @@ class BasinDialog(QDialog):
         from .basin_vector_table_link import BasinVectorTableLink
         self.basin_hydrology_widget = BasinHydrologyWidget(body)
         self.basin_hydrology_widget.set_rational_precipitation_style(is_rational_query(query))
+        if is_rational_query(query):
+            self._seed_rational_precipitation_queries(query)
         from .climate_cedex_panel import ClimateCedexPanel
         hydrology = self.basin_hydrology_widget
         self._climate_panel = ClimateCedexPanel(
@@ -977,6 +979,17 @@ class BasinDialog(QDialog):
         self._storm_input_message = str(message)
         self.storm_blocks_widget.set_inputs(self._storm_inputs, message=message)
         self.storm_blocks_widget.set_runoff_context(runoff_context)
+
+    def _seed_rational_precipitation_queries(self, query, saved_state=None):
+        from .rational_storm_inputs import saved_calculation_rainfall_mm
+        hydrology = self.basin_hydrology_widget
+        hydrology.preserve_saved_query_inputs(saved_state)
+        hydrology.set_rational_query_defaults(
+            query.period, saved_calculation_rainfall_mm(query), refresh=False)
+
+    def set_rational_precipitation_defaults(self, period, precipitation):
+        if self._responsive_rational and not self._disposed:
+            self.basin_hydrology_widget.set_rational_query_defaults(period, precipitation)
 
     def _set_snczi_storm_inputs(self, inputs, message=''):
         """Publish the current SNCZI basin and Pd(T), preserving its own context."""
@@ -1559,8 +1572,12 @@ class BasinDialog(QDialog):
         area, time = (analysis.values.get(key) for key in ('area_km2', 'tc_h'))
         resolution = min(analysis.cell_width, analysis.cell_height)
         if not all(isinstance(value, (int, float)) and math.isfinite(value) and value > 0
-                   for value in (area, time, resolution)):
+                   for value in (area, resolution)):
             return None
+        # A committed terrain with no valid Tc differs from a pending result:
+        # the host must invalidate the preceding flow instead of keeping it.
+        if not isinstance(time, (int, float)) or not math.isfinite(time) or time <= 0.25:
+            time = None
         from .basin_hydrology import basin_fingerprint
         return basin_fingerprint(analysis), resolution, area, time
 
@@ -1706,6 +1723,7 @@ class BasinDialog(QDialog):
             self._delineation_cleared = False
             self._surface_valid = True
             self.query = self._native_query = incoming
+            self._seed_rational_precipitation_queries(incoming)
         self.analysis = task.result
         self._base_geometry_wkb = bytes(self.analysis.geometry_wkb)
         self._display_analysis()
@@ -4793,6 +4811,8 @@ class BasinDialog(QDialog):
         self.analysis, self.query = saved.analysis, saved.query
         self._delineation_cleared = False
         state = saved.smoothing_state
+        if is_rational_query(self.query):
+            self._seed_rational_precipitation_queries(self.query, state.get('basin_hydrology'))
         self._restore_clip_styles(state)
         self._drainage_state = deepcopy(state.get('drainage_state'))
         self._base_drainage_state = deepcopy(state.get('base_drainage_state') or self._drainage_state)

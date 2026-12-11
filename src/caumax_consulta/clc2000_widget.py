@@ -5,9 +5,11 @@ from qgis.PyQt.QtCore import QRect, QSignalBlocker, QSize, Qt, QTimer, pyqtSigna
 from qgis.PyQt.QtGui import QIcon
 from qgis.PyQt.QtWidgets import (
     QActionGroup, QCheckBox, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
-    QMenu, QPushButton, QSizePolicy, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QMenu, QPushButton, QSizePolicy, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget,
 )
 from qgis.core import QgsApplication
+
+from .clc2000_source import CLC_DATASET_URL
 
 
 PALETTES = (
@@ -29,6 +31,7 @@ class Clc2000Widget(QGroupBox):
     edit_requested = pyqtSignal()
     buffer_changed = pyqtSignal(bool)
     palette_changed = pyqtSignal(str)
+    wms_requested = pyqtSignal(str)
 
     def __init__(self, parent=None):
         super().__init__('Usos del suelo CLC2000', parent)
@@ -69,6 +72,24 @@ class Clc2000Widget(QGroupBox):
         assets = Path(__file__).parent / 'assets'
         self.clip_button = self._button('Recorte capa CLC', QIcon(str(assets / 'recorte_hysogs.svg')),
                                        'Mostrar el recorte CLC2000 de la divisoria activa.')
+        self.wms_button = QToolButton(self._actions)
+        self.wms_button.setObjectName('HidroCAUMAXClc2000WmsButton')
+        self.wms_button.setIcon(QgsApplication.getThemeIcon('mActionAddWmsLayer.svg'))
+        self.wms_button.setIconSize(QSize(16, 16))
+        self.wms_button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.wms_button.setPopupMode(QToolButton.MenuButtonPopup)
+        self.wms_button.setStyleSheet('QToolButton { padding: 1px 3px; min-height: 0px; }')
+        wms_menu = QMenu(self.wms_button)
+        for key, title in (('LC.LandCoverSurfaces', 'Superficies de cubierta terrestre'),
+                           ('corine2000', 'CORINE 2000')):
+            action = wms_menu.addAction(title)
+            action.triggered.connect(lambda checked=False, name=key: self.wms_requested.emit(name))
+            if key == 'LC.LandCoverSurfaces':
+                self.wms_button.setDefaultAction(action)
+        self.wms_button.setMenu(wms_menu)
+        self.wms_button.setText('Abrir WMS')
+        self.wms_button.setToolTip('Mostrar la cubierta terrestre como mapa WMS de referencia. '
+                                   'La tabla y la edición usan los polígonos CLC2000.')
         self.export_button = self._button('Exportar capa CLC',
                                          QIcon(str(assets / 'exportar_po_modelo2.svg')),
                                          'Guardar los polígonos del recorte CLC2000.')
@@ -98,7 +119,11 @@ class Clc2000Widget(QGroupBox):
         export_layout.addWidget(self.export_button)
         export_layout.addWidget(self.buffer_check)
 
-        controls.addWidget(self.clip_button)
+        map_controls = QHBoxLayout()
+        map_controls.setSpacing(3)
+        map_controls.addWidget(self.clip_button)
+        map_controls.addWidget(self.wms_button)
+        controls.addLayout(map_controls)
         controls.addWidget(self.palette_button)
         controls.addWidget(export_controls)
         controls.addWidget(self.edit_button)
@@ -109,6 +134,14 @@ class Clc2000Widget(QGroupBox):
         self.status_label.setTextFormat(Qt.PlainText)
         self.status_label.setWordWrap(True)
         self._layout.addWidget(self.status_label, 2, 0, 1, 2)
+        self.download_label = QLabel(
+            f'<a href="{CLC_DATASET_URL}">Descargar GeoPackage oficial CLC2000 del CNIG</a>. '
+            'Después, pulsa «Recorte capa CLC» y selecciona el ZIP o GeoPackage descargado.', self)
+        self.download_label.setTextFormat(Qt.RichText)
+        self.download_label.setOpenExternalLinks(True)
+        self.download_label.setWordWrap(True)
+        self.download_label.hide()
+        self._layout.addWidget(self.download_label, 3, 0, 1, 2)
 
         self.clip_button.clicked.connect(self.clip_requested.emit)
         self.export_button.clicked.connect(self.export_requested.emit)
@@ -162,6 +195,9 @@ class Clc2000Widget(QGroupBox):
     def set_status(self, text):
         self.status_label.setText(text)
         self.status_label.setVisible(bool(text))
+
+    def set_download_visible(self, visible):
+        self.download_label.setVisible(visible)
 
     def set_actions_enabled(self, *, clip=True, export=False, edit=False, buffer=False, palette=False):
         self.clip_button.setEnabled(clip)

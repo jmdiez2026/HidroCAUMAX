@@ -5,8 +5,10 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from qgis.PyQt.QtWidgets import QLineEdit
+
 from caumax_consulta.rational_storm_inputs import (
-    read_native_storm_inputs, saved_native_storm_inputs,
+    read_native_storm_inputs, saved_calculation_rainfall_mm, saved_native_storm_inputs,
 )
 from caumax_consulta.session_store import load_session, save_session
 from caumax_consulta.storm_blocks import calculate_storm
@@ -54,6 +56,9 @@ class StormNativeSourceTests(unittest.TestCase):
             txtIntensityFactor=2.67, txtI1Id=9.123456789,
             txtCorrectedRainfall=73.93, txtUniformity=1.29)
         self.assertEqual(saved_native_storm_inputs(query), inputs())
+        self.assertIsNone(saved_calculation_rainfall_mm(query))
+        context['flow_result']['inputs']['txtIntensity'] = 12.5
+        self.assertEqual(saved_calculation_rainfall_mm(query), 46.31)
         del context['flow_result']['inputs']['txtRainfall']
         self.assertIsNone(saved_native_storm_inputs(query)['precipitation_mm'])
 
@@ -117,6 +122,21 @@ class StormLiveBridgeTests(unittest.TestCase):
         self.native.txtRainfall.setText('81.23456789')
         self.fixture.flush(220)
         self.assertEqual(self.widget.result.inputs.precipitation_mm, 81.23456789)
+
+    def test_native_rainfall_defaults_use_current_manual_period_and_calculation_rainfall(self):
+        published = []
+        self.fixture.detail.set_rational_precipitation_defaults = lambda *values: published.append(values)
+        self.native.txtIntensity = QLineEdit('12.5', self.native)
+        self.native.comboReturnPeriod.setEditable(True)
+        self.native.comboReturnPeriod.setEditText('30')
+        self.fixture.flush(160)
+        self.assertEqual(published[-1], (30., 41.25))
+        self.bridge._block_precipitation(self.binding)
+        self.fixture.flush()
+        self.assertEqual(published[-1], (30., None))
+        self.native.chkOrdinaryMaxFlood.setChecked(True)
+        self.fixture.flush()
+        self.assertEqual(published[-1], (None, None))
 
     def test_missing_native_precipitation_stays_missing_after_period_change(self):
         self.native.txtRainfall.clear()

@@ -1,7 +1,7 @@
 """Intersect CLC2000 polygons with the current basin and measure the classes."""
 
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 import math
 from uuid import uuid4
@@ -12,9 +12,9 @@ from .basin_hydrology import _reference
 from .clc2000_source import CLC_LEGEND
 
 
-_CODE_FIELDS = ('clc_code', 'corine_code', 'corine_cod', 'code_00', 'code_2000', 'clc2000', 'clc00',
+_CODE_FIELDS = ('clc_code', 'codigo_clc', 'corine_code', 'corine_cod', 'code_00', 'code_2000', 'clc2000', 'clc00',
                 'clc_codi', 'cod_00', 'cod_clc', 'codigo', 'code')
-_NAME_FIELDS = ('land_use', 'nom00siu', 'label3', 'label', 'descr', 'description', 'descripcio',
+_NAME_FIELDS = ('land_use', 'uso_suelo', 'nom00siu', 'label3', 'label', 'descr', 'description', 'descripcio',
                 'name', 'uso')
 
 
@@ -48,6 +48,9 @@ class CLCCrop(CLCSummary):
     features: tuple[CLCFeature, ...]
     buffered_features: tuple[CLCFeature, ...]
     crs_wkt: str
+    source_name: str = ''
+    source_url: str = ''
+    attribution: str = ''
 
 
 def _not_cancelled():
@@ -296,7 +299,10 @@ def clip_basin(geometry_wkb, crs_wkt, *, buffer_m=0, cancelled=_not_cancelled,
         if fields[0] is None:
             raise ValueError('El servicio oficial CLC2000 no ha devuelto el código de los polígonos.')
         records = _layer_records(layer, source_crs, basin_crs, buffered, cancelled, fields)
-        return _crop_from_records(records, basin_crs, basin, buffer_zone, cancelled)
+        result = _crop_from_records(records, basin_crs, basin, buffer_zone, cancelled)
+        source = document.get('source') or {}
+        return replace(result, source_name=source.get('name', ''),
+                       source_url=source.get('url', ''), attribution=source.get('attribution', ''))
     finally:
         dataset = None
         gdal.Unlink(virtual_path)

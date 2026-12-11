@@ -155,6 +155,7 @@ class _Binding:
     climate_report_tooltip: object = None
     morphology_basis: object = None
     morphology_signature: tuple | None = None
+    morphology_refined: bool = False
     morphology_inputs: dict = field(default_factory=dict)
     morphology_sync_queued: bool = False
     morphology_blocked: object = None
@@ -551,6 +552,7 @@ class RationalLayersBridge(QObject):
         self._notify_query_changed(binding)
 
     def _invalidate_basin(self, binding, message):
+        self._set_consulted_rainfall(binding, None)
         self._reset_climate(binding)
         binding.basin_ready = binding.parameters_validated = False
         binding.basin_stamp = binding.source_signature = None
@@ -566,6 +568,8 @@ class RationalLayersBridge(QObject):
 
     def _hydrology_changed(self, binding, *, period=False):
         if not binding.calculating and not binding.automatic_running:
+            if period:
+                self._set_consulted_rainfall(binding, None)
             self._sync_climate_context(binding)
             if not period and binding.basin_ready:
                 self._refresh_climate_rain(binding, strict=False)
@@ -949,6 +953,10 @@ class RationalLayersBridge(QObject):
             signal = getattr(getattr(dialog, name, None), signal_name, None)
             if signal is not None:
                 self._connect(binding, signal, lambda *unused: self._hydrology_changed(binding, period=True))
+        intensity_changed = getattr(getattr(dialog, 'txtIntensity', None), 'textChanged', None)
+        if intensity_changed is not None:
+            self._connect(binding, intensity_changed,
+                          lambda *unused: self._queue_linked_storm_inputs(binding))
         canvas = self.iface.mapCanvas()
         canvas_signal = getattr(canvas, 'destinationCrsChanged', None)
         if canvas_signal is not None:
@@ -1366,6 +1374,7 @@ class RationalLayersBridge(QObject):
 
     def _clear_linked_morphology(self, binding, *, restore_values=False):
         binding.morphology_signature = binding.morphology_basis = None
+        binding.morphology_refined = False
         return self._clear_transferred_inputs(binding, binding.morphology_inputs,
                                               restore_values=restore_values)
 
@@ -1414,16 +1423,22 @@ class RationalLayersBridge(QObject):
 
     def _block_morphology_area(self, binding):
         """An out-of-range fine basin must not keep an older displayed Q."""
-        if binding.morphology_blocked is not None:
-            button = binding.morphology_blocked[0]
-            if button is not None:
-                button.setEnabled(False)
-            return
-        button = getattr(binding.dialog, 'btnCalculate', None)
         message = ('La cuenca del MDT mejorado supera 50 km², límite del Método Racional de CAUMAX. '
                    'No se trasladan el área ni el tiempo de concentración y se retira el caudal anterior. '
                    'Selecciona una cuenca válida o vuelve al MDT de 500 × 500 m.')
-        binding.morphology_blocked = (button, button.isEnabled() if button is not None else False,
+        self._block_morphology(binding, message)
+
+    def _block_morphology(self, binding, message):
+        """A confirmed unusable terrain cannot leave the preceding flow active."""
+        previous = binding.morphology_blocked
+        button = getattr(binding.dialog, 'btnCalculate', None)
+        if previous is not None and previous[2] == message:
+            if button is not None:
+                button.setEnabled(False)
+            return
+        enabled = (previous[1] if previous is not None else
+                   button.isEnabled() if button is not None else False)
+        binding.morphology_blocked = (button, enabled,
                                       message, self._display_basis(binding))
         binding.morphology_signature = None
         binding.recalculation_timer.stop()
@@ -1432,6 +1447,7 @@ class RationalLayersBridge(QObject):
         if button is not None:
             button.setEnabled(False)
         self._automatic_error(binding, message)
+        self._queue_linked_storm_inputs(binding)
 
     @staticmethod
     def _unblock_morphology(binding):
@@ -1463,7 +1479,7 @@ class RationalLayersBridge(QObject):
         QTimer.singleShot(0, apply)
 
     def _apply_linked_morphology(self, binding, owner_ref):
-        """Copy committed fine-terrain A and Tc(L), once per actual result.
+        """Copy committed terrain Tc(L), with fine-terrain A, once per result.
 
         Native field signals remain active so rainfall reduction, intensity
         and uniformity follow their original CAUMAX implementation. Only the
@@ -1483,36 +1499,45 @@ class RationalLayersBridge(QObject):
             return
         fingerprint, resolution, area, tc = result
         try:
-            resolution = float(resolution)
+            resolution, area = float(resolution), float(area)
         except (TypeError, ValueError, OverflowError):
+            return
+        if (not all(math.isfinite(value) for value in (resolution, area))
+                or not 0 < resolution <= 500 or area <= 0):
             return
         basis = self._display_basis(binding)
         if binding.morphology_basis is not None and binding.morphology_basis != basis:
             self._clear_linked_morphology(binding)
-        if math.isclose(resolution, 500., rel_tol=0, abs_tol=1e-9):
-            # Initial 500 m display never copies analysis values over CAUMAX.
-            # Returning from finer terrain restores only our unchanged edits.
-            blocked = self._unblock_morphology(binding)
-            changed = (self._clear_linked_morphology(binding, restore_values=True)
-                       if binding.morphology_inputs else False)
-            if blocked and not changed:
-                self._hydrology_changed(binding)
-            return
+        binding.morphology_basis = basis
+        coarse = math.isclose(resolution, 500., rel_tol=0, abs_tol=1e-9)
+        binding.morphology_refined |= not coarse
         try:
-            area, tc = float(area), float(tc)
+            tc = float(tc)
         except (TypeError, ValueError, OverflowError):
+            tc = float('nan')
+        if not math.isfinite(tc) or tc <= 0.25:
+            self._block_morphology(binding,
+                'El curso D8 del MDT activo no proporciona un Tc(L) válido: faltan cotas continuas, '
+                'la pendiente de extremos no es positiva o Tc es ≤ 0,25 h. '
+                'Se retira el caudal anterior. Selecciona una variante con Tc(L) válido para volver a calcular.')
             return
-        if (not all(math.isfinite(value) for value in (resolution, area, tc))
-                or not 0 < resolution < 500 or area <= 0 or tc <= 0):
-            return
-        if area > 50:
+        if not coarse and area > 50:
             self._block_morphology_area(binding)
             return
         blocked = self._unblock_morphology(binding)
+        if coarse and not binding.morphology_refined:
+            # Opening the initial 500 m analysis retains the native inputs.
+            if blocked:
+                self._hydrology_changed(binding)
+            return
         signature = (fingerprint, resolution, area, tc)
         if signature == binding.morphology_signature:
             return
+        tc_state = binding.morphology_inputs.get('txtConcentrationTime')
+        manual_tc = coarse and tc_state is not None and not tc_state['owned']
         values = (('txtArea', area), ('txtConcentrationTime', tc))
+        if coarse:
+            values = () if manual_tc else (('txtConcentrationTime', tc),)
         for name, _ in values:
             widget = getattr(binding.dialog, name, None)
             if widget is None or widget.isReadOnly() or not widget.isEnabled():
@@ -1523,6 +1548,14 @@ class RationalLayersBridge(QObject):
         changed = False
         binding.automatic_running = True
         try:
+            if coarse:
+                # Returning from fine terrain uses this variant's Tc(L), but
+                # restores only the area still owned by our earlier transfer.
+                area_state = binding.morphology_inputs.pop('txtArea', None)
+                if area_state is not None:
+                    area_states = {'txtArea': area_state}
+                    changed |= self._clear_transferred_inputs(binding, area_states, restore_values=True)
+                    binding.morphology_inputs.update(area_states)
             for state, value in states:
                 widget = state['field']
                 if not self._same_morphology_value(widget.text(), value):
@@ -1630,10 +1663,16 @@ class RationalLayersBridge(QObject):
             self._hydrology_changed(binding)
 
     def _clear_linked_precipitation(self, binding):
+        self._set_consulted_rainfall(binding, None)
         binding.precipitation_basis = binding.precipitation_signature = None
         binding.precipitation_series = binding.precipitation_series_signature = None
         self._unblock_precipitation(binding)
         return self._clear_transferred_inputs(binding, binding.precipitation_inputs)
+
+    @staticmethod
+    def _set_consulted_rainfall(binding, value):
+        if binding.decimal_presentation is not None:
+            binding.decimal_presentation.set_consulted_rainfall(value)
 
     def _block_precipitation(self, binding, *, period=None):
         message = ((f'La precipitación de la cuenca activa para T={period:g} años está pendiente '
@@ -1657,7 +1696,7 @@ class RationalLayersBridge(QObject):
         self._queue_linked_storm_inputs(binding)
 
     def _queue_linked_storm_inputs(self, binding):
-        """Coalesce live native fields for the read-only design-storm tab."""
+        """Publish current native inputs to the linked basin analysis together."""
         if binding.basin_display_ref is None or binding.storm_sync_queued:
             return
         binding.storm_sync_queued = True
@@ -1672,7 +1711,7 @@ class RationalLayersBridge(QObject):
                     return
                 from .rational_basin import capture_effective_inputs
                 from .rational_storm_inputs import (
-                    read_native_storm_inputs, runoff_context_from_effective_inputs,
+                    calculation_rainfall_mm, read_native_storm_inputs, runoff_context_from_effective_inputs,
                     saved_native_runoff_context,
                 )
 
@@ -1685,6 +1724,8 @@ class RationalLayersBridge(QObject):
                     message = 'Esperando a que termine la actualización de la cuenca activa.'
                 elif binding.calculating or binding.recalculate_parameters:
                     message = 'Esperando a que CAUMAX termine de actualizar las variables intermedias.'
+                elif binding.morphology_blocked is not None:
+                    message = binding.morphology_blocked[2]
                 elif binding.precipitation_blocked is not None:
                     message = binding.precipitation_blocked
                 elif getattr(getattr(display, '_torrentiality_controller', None), 'storm_pending', False):
@@ -1695,14 +1736,27 @@ class RationalLayersBridge(QObject):
                 effective = capture_effective_inputs(binding.dialog)
                 runoff_context = None
                 flow_result = binding.flow_result
+                flow_current = flow_result is not None and binding.flow_signature == self._flow_signature(binding)
                 if flow_result is None:
                     runoff_context = saved_native_runoff_context(
                         binding.basin_display_query, current_inputs=effective,
                         period=storm_inputs.get('return_period'))
-                elif binding.flow_signature == self._flow_signature(binding):
+                elif flow_current:
                     if flow_result.get('inputs') == effective:
                         runoff_context = runoff_context_from_effective_inputs(effective)
                 setter(storm_inputs, message=message, runoff_context=runoff_context)
+                rainfall_setter = getattr(display, 'set_rational_precipitation_defaults', None)
+                if callable(rainfall_setter):
+                    period = self._selected_period(binding.dialog)
+                    if period is None and flow_current and binding.dialog.chkOrdinaryMaxFlood.isChecked():
+                        period = flow_result['period']
+                    precipitation = None
+                    if not message and period is not None:
+                        intensity = getattr(binding.dialog, 'txtIntensity', None)
+                        precipitation = calculation_rainfall_mm(
+                            intensity.text() if intensity is not None else None,
+                            storm_inputs['concentration_time_h'])
+                    rainfall_setter(period, precipitation)
             finally:
                 # _basin_input_matches calls _sync_basin. Keep the guard until
                 # publication finishes so it cannot enqueue itself forever.
@@ -1766,6 +1820,7 @@ class RationalLayersBridge(QObject):
                 or getattr(getattr(display, 'query', None), 'source_kind', None) != 'rational'):
             return True
         if not self._basin_input_matches(binding, display):
+            self._set_consulted_rainfall(binding, None)
             return True  # A previous consultation cannot replace a new native basin.
         basis = self._display_basis(binding)
         if binding.precipitation_basis is not None and binding.precipitation_basis[0] != basis:
@@ -1773,17 +1828,18 @@ class RationalLayersBridge(QObject):
         period = self._selected_period(binding.dialog)
         direct = period in PERIODS
         series = self._valid_precipitation_series(series_reader()) if callable(series_reader) else None
+        result = reader(period) if period is not None else None
+        try:
+            fingerprint, source, mean = result
+            mean = float(mean)
+            valid = math.isfinite(mean) and mean >= 0
+        except (TypeError, ValueError, OverflowError):
+            valid = False
+        self._set_consulted_rainfall(binding, mean if valid and not direct else None)
         if not direct and series is None:
             self._block_precipitation(binding)
             return False
-        result = reader(period) if direct else None
         if direct:
-            try:
-                fingerprint, source, mean = result
-                mean = float(mean)
-                valid = math.isfinite(mean) and mean >= 0
-            except (TypeError, ValueError, OverflowError):
-                valid = False
             if not valid:
                 self._block_precipitation(binding, period=period)
                 return False

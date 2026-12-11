@@ -10,7 +10,7 @@ from qgis.PyQt.QtWidgets import QFileDialog
 from qgis.core import (
     Qgis, QgsApplication, QgsCategorizedSymbolRenderer, QgsCoordinateReferenceSystem,
     QgsEditorWidgetSetup, QgsFeature, QgsField, QgsFillSymbol, QgsGeometry, QgsProject, QgsRendererCategory,
-    QgsTask, QgsVectorFileWriter, QgsVectorLayer,
+    QgsSettings, QgsTask, QgsVectorFileWriter, QgsVectorLayer,
 )
 
 from .basin_hydrology import basin_fingerprint
@@ -23,6 +23,7 @@ CLC_BUFFER_METRES = 500
 _FILTERS = 'Shapefile (*.shp);;GeoPackage (*.gpkg)'
 _TITLE = 'HidroCAUMAX · Usos del suelo CLC2000 · Recorte cuenca'
 _CODE, _USE = 'CODIGO_CLC', 'USO_SUELO'
+_LOCAL_SOURCE_SETTING = 'HidroCAUMAX/clc2000/local_source'
 
 
 def _render(layer, classes, palette, *, buffer=False):
@@ -113,7 +114,8 @@ class Clc2000Controller(QObject):
         self.widget = dialog.basin_hydrology_widget.clc2000_widget
         self.project = QgsProject.instance()
         self.analysis = self.key = self.result = self._task = None
-        self._source_path = None
+        self._source_path = QgsSettings().value(_LOCAL_SOURCE_SETTING, '', type=str) or None
+        self._source_selected = False
         self._layers, self._paths = {}, {}
         self._show_on_map = False
         self._map_link = dialog._vector_map_link.register(
@@ -127,7 +129,19 @@ class Clc2000Controller(QObject):
         self.widget.edit_requested.connect(self.edit)
         self.widget.buffer_changed.connect(self._toggle_buffer)
         self.widget.palette_changed.connect(self._apply_palette)
+        self.widget.wms_requested.connect(self._open_wms)
         self.widget.set_actions_enabled(clip=False)
+
+    def _open_wms(self, key):
+        from .clc2000_wms import add_land_cover_wms_layer
+
+        try:
+            layer = add_land_cover_wms_layer(project=self.project, historical=key == 'corine2000')
+            activate = getattr(self.dialog.iface, 'setActiveLayer', None)
+            if callable(activate):
+                activate(layer)
+        except RuntimeError as error:
+            self._notify(str(error))
 
     def set_analysis(self, analysis):
         key = None if analysis is None else (
@@ -137,9 +151,12 @@ class Clc2000Controller(QObject):
         self._cancel()
         self._retire_layers()
         self.analysis, self.key, self.result = analysis, key, None
+        self._source_selected = False
         self.widget.set_rows(())
+        self.widget.table.setToolTip('')
         self.widget.set_actions_enabled(clip=analysis is not None)
         self.widget.set_status('' if analysis is None else 'Consultando el inventario CLC2000…')
+        self.widget.set_download_visible(False)
         if analysis is not None:
             self._timer.start(0)
 
@@ -153,27 +170,56 @@ class Clc2000Controller(QObject):
     def _calculate(self):
         if self.analysis is None or self._task is not None:
             return
+        if self._source_path is not None and not Path(self._source_path).is_file():
+            self._discard_local_source(self._source_path)
         task = _ClipTask(self.analysis, self._source_path, self._finished)
         self._task = task
         self.widget.set_status('Recortando CLC2000 con la divisoria activa…')
+        self.widget.set_download_visible(False)
         self.widget.set_actions_enabled(clip=False)
         if QgsApplication.taskManager().addTask(task) == 0:
             self._finished(task, False)
+
+    def _discard_local_source(self, path):
+        self._source_path = None
+        self._source_selected = False
+        settings = QgsSettings()
+        if settings.value(_LOCAL_SOURCE_SETTING, '', type=str) == str(path):
+            settings.remove(_LOCAL_SOURCE_SETTING)
 
     def _finished(self, task, success):
         if task is not self._task:
             return
         self._task = None
         if not success:
+            if task.source_path is not None and not task.isCanceled():
+                self._discard_local_source(task.source_path)
+                self._calculate()
+                return
             detail = task.error or 'No se pudo obtener el recorte CLC2000.'
             self.widget.set_status(detail + '\nPulsa «Recorte capa CLC» para elegir el archivo vectorial CLC2000.')
+            self.widget.set_download_visible(not task.isCanceled())
             self.widget.set_actions_enabled(clip=True)
             if self._show_on_map and not task.isCanceled():
                 self._notify('El recorte no está disponible. Pulsa «Recorte capa CLC» para elegir un archivo CLC2000.')
             return
+        complete = task.result.uncovered_km2 <= max(1e-6, task.result.area_km2 * 1e-6)
+        if task.source_path is not None and not complete:
+            if not self._source_selected:
+                self._discard_local_source(task.source_path)
+                self._calculate()
+                return
+            settings = QgsSettings()
+            if settings.value(_LOCAL_SOURCE_SETTING, '', type=str) == str(task.source_path):
+                settings.remove(_LOCAL_SOURCE_SETTING)
         self.result = task.result
         self._show_summary(self.result.rows)
         ready = bool(self.result.features)
+        if (ready and complete and task.source_path is not None and Path(task.source_path).is_file()
+                and any(row.code and row.area_km2 > 0 for row in self.result.rows)):
+            self._source_path = str(task.source_path)
+            QgsSettings().setValue(_LOCAL_SOURCE_SETTING, self._source_path)
+        self.widget.set_download_visible(False)
         self.widget.set_actions_enabled(clip=True, export=ready, edit=ready,
                                         buffer=bool(self.result.buffered_features), palette=ready)
         if self._show_on_map:
@@ -183,13 +229,15 @@ class Clc2000Controller(QObject):
         self._map_link.clear()
         values = [(row.code or None, row.name, row.area_km2, row.percent) for row in rows]
         self.widget.set_rows(values)
+        name = self.result.source_name
+        self.widget.table.setToolTip(f'Fuente: {name}' if name else '')
         self.widget.set_status('' if any(row.code for row in rows) else 'La divisoria queda fuera de la cobertura CLC2000.')
 
     def show_clip(self):
         if self.analysis is None:
             return
         self._show_on_map = True
-        if self.result is not None:
+        if self.result is not None and self.result.features:
             self._show_layers()
         elif self._task is None and not self._timer.isActive():
             path, _ = QFileDialog.getOpenFileName(
@@ -197,6 +245,7 @@ class Clc2000Controller(QObject):
                 'Capas vectoriales CLC2000 (*.gpkg *.shp *.zip)')
             if path:
                 self._source_path = path
+                self._source_selected = True
                 self._calculate()
 
     def _layer(self, kind):
@@ -220,8 +269,8 @@ class Clc2000Controller(QObject):
         layer = QgsVectorLayer(f'{path}|layername=CLC2000', name, 'ogr')
         if not layer.isValid():
             raise ValueError('QGIS no pudo abrir el recorte vectorial CLC2000.')
-        layer.setAttribution(CLC_ATTRIBUTION)
-        layer.setAttributionUrl(CLC_DATASET_URL)
+        layer.setAttribution(self.result.attribution or CLC_ATTRIBUTION)
+        layer.setAttributionUrl(self.result.source_url or CLC_DATASET_URL)
         layer.setCustomProperty(CLC_OWNER, kind)
         layer.setReadOnly(is_buffer)
         if not is_buffer:
@@ -361,7 +410,9 @@ class Clc2000Controller(QObject):
         self.widget.edit_button.setText('Editar capa')
         try:
             edited = self._summarize_edition(layer)
-            self.result = replace(edited, buffered_features=self.result.buffered_features)
+            self.result = replace(edited, buffered_features=self.result.buffered_features,
+                                  source_name=self.result.source_name, source_url=self.result.source_url,
+                                  attribution=self.result.attribution)
             self._show_summary(edited.rows)
             self.widget.set_actions_enabled(clip=True, export=bool(edited.features), edit=True,
                 buffer=bool(self.result.buffered_features), palette=True)

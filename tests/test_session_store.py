@@ -329,9 +329,11 @@ class SessionStoreTests(unittest.TestCase):
 
     def test_basin_hydrology_accepts_uncomputed_and_full_precision_boundary_roundoff(self):
         data = self.basin_hydrology_fixture()
-        data.update(p0_result=None, rainfall_results={}, input_precipitation=0.0)
+        data.update(p0_result=None, rainfall_results={}, input_precipitation=None)
         self.save(state={**self.state, 'basin_hydrology': data})
-        self.assertIsNone(session_store.load_session(self.path).smoothing_state['basin_hydrology']['p0_result'])
+        restored = session_store.load_session(self.path).smoothing_state['basin_hydrology']
+        self.assertIsNone(restored['p0_result'])
+        self.assertIsNone(restored['input_precipitation'])
         data = self.basin_hydrology_fixture()
         stats = data['p0_result']
         stats['covered_area_m2'] -= self.analysis.area_m2 * 1e-9

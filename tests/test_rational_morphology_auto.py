@@ -190,13 +190,13 @@ class RationalMorphologyAutoTests(unittest.TestCase):
         self.assertEqual(float(self.native.txtConcentrationTime.text()), 3.912345)
         self.assertEqual(len(self.stages), 3)
 
-    def test_return_to_native_grid_restores_the_original_pair_and_its_presentation(self):
+    def test_return_to_native_grid_uses_current_tc_and_restores_only_native_area(self):
         self.activate(25, 15.9312, 3.7045)
         self.activate(5, 16.0444, 3.8123)
-        self.activate(500, 40., 9.)  # These displayed values are not the saved inputs.
-        self.assertEqual(self.texts(), ('14.040', '3.300'))
+        self.activate(500, 40., 9.)  # Area remains native; Tc follows this terrain.
+        self.assertEqual(self.texts(), ('14.040', '9.0'))
         self.assertEqual(len(self.stages), 3)
-        for name, label in (('txtArea', 'label_2'), ('txtConcentrationTime', 'label_7')):
+        for name, label in (('txtArea', 'label_2'),):
             field = getattr(self.native, name)
             self.assertFalse(field.hasBeenEdited)
             self.assertEqual(rational_style_base(field.styleSheet()), 'color: black;')
@@ -205,6 +205,12 @@ class RationalMorphologyAutoTests(unittest.TestCase):
             self.assertEqual(rational_style_base(field.findChild(
                 QLineEdit, 'hidrocaumax_decimal_' + name).styleSheet()), '')
             self.assertEqual(field.font().bold(), name == 'txtArea')
+        self.assertTrue(self.native.txtConcentrationTime.hasBeenEdited)
+        self.assertIn('color: red;', self.native.label_7.styleSheet())
+        self.assertEqual(self.native.txtConcentrationTime.property(PROPERTY), 2)
+        self.activate(500, 40., 9.)
+        self.assertEqual(self.texts(), ('14.040', '9.0'))
+        self.assertEqual(len(self.stages), 3)
 
     def test_return_to_native_grid_does_not_undo_a_later_manual_field_choice(self):
         self.activate(25, 15.93, 3.70)
@@ -263,10 +269,102 @@ class RationalMorphologyAutoTests(unittest.TestCase):
         self.flush(70)
         self.assertEqual(len(self.stages), 1)
         self.activate(500, 14., 3.)
-        self.assertEqual(self.texts(), ('14.040', '3.300'))
+        self.assertEqual(self.texts(), ('14.040', '3.0'))
         self.assertTrue(self.native.btnCalculate.isEnabled())
         self.assertFalse(self.binding.error.isVisible())
         self.assertEqual(self.stages, [('flow', '0.70'), ('flow', '0.80')])
+
+    def test_invalid_committed_tc_blocks_previous_flow_until_valid_terrain_recovers(self):
+        self.activate(25, 15.93, 3.70)
+        previous = self.texts()
+        for resolution, tc in ((5, None), (2, .25), (25, float('nan')), (500, None)):
+            with self.subTest(resolution=resolution, tc=tc):
+                self.activate(resolution, 16., tc)
+                self.assertEqual(self.texts(), previous)
+                self.assertEqual(self.native.txtResultFlow.text(), '')
+                self.assertEqual(self.native.txtResultReturnPeriod.text(), '')
+                self.assertIsNone(self.binding.flow_result)
+                self.assertFalse(self.native.btnCalculate.isEnabled())
+                self.assertIn('Tc(L)', self.binding.error.text())
+                self.assertTrue(self.binding.error.isVisible())
+                self.native.txtP0Corrector.setText('0.80')
+                self.flush(70)
+                self.assertEqual(len(self.stages), 1)
+        # A different blocking cause must retain the original enabled state.
+        self.activate(5, 51., 4.)
+        self.assertIn('50 km²', self.binding.error.text())
+        self.activate(500, 40., 4.123456789)
+        self.assertEqual(self.texts(), ('14.040', '4.123456789'))
+        self.assertTrue(self.native.btnCalculate.isEnabled())
+        self.assertFalse(self.binding.error.isVisible())
+        self.assertEqual(len(self.stages), 2)
+
+    def test_initial_invalid_coarse_tc_blocks_without_replacing_native_inputs(self):
+        self.activate(500, 18.5, None)
+        self.assertEqual(self.texts(), ('14.040', '3.300'))
+        self.assertFalse(self.native.btnCalculate.isEnabled())
+        self.assertEqual(self.native.txtResultFlow.text(), '')
+        self.activate(500, 18.5, 4.1)
+        self.assertEqual(self.texts(), ('14.040', '3.300'))
+        self.assertTrue(self.native.btnCalculate.isEnabled())
+        self.assertEqual(len(self.stages), 1)
+
+    def test_raster_course_endpoints_drive_transfers_and_invalid_paths_block(self):
+        import numpy as np
+        from test_terrain import TerrainTests
+        terrain_case = TerrainTests()
+        terrain_case.setUp()
+        self.addCleanup(terrain_case.tearDown)
+        x, y = float(self.native.txtX.text()), float(self.native.txtY.text())
+
+        def terrain(resolution, length, drop, *, missing=False):
+            cells = round(length / resolution)
+            directions = np.zeros((3, cells + 3), dtype=np.uint8)
+            directions[1, 1:cells + 1] = 1
+            elevations = np.full((3, cells + 3), 150., dtype=np.float32)
+            elevations[1, 1:cells + 2] = np.linspace(150. + drop, 150., cells + 1)
+            # Neither global basin extremes nor unrelated high ground define J.
+            elevations[0, :] = 9999.
+            directions[0, cells] = 4  # Short high tributary, within the basin.
+            directions[2, cells + 1] = 64
+            elevations[2, cells + 1] = 100.  # Lower than the actual outlet.
+            if missing:
+                elevations[1, cells // 2 + 1] = -9999.
+            transform = (x - (cells + 1.5) * resolution, resolution, 0.,
+                         y + 1.5 * resolution, 0., -resolution)
+            return terrain_case.analyze(directions, elevations, row=1, col=cells + 1,
+                                        transform=transform)
+
+        def activate(analysis):
+            self.detail.analysis = analysis
+            self.bridge.set_active_basin_resolution(self.native, f'{analysis.cell_width:g}')
+            self.flush(70)
+
+        coarse = terrain(500, 5000, 100)
+        activate(coarse)
+        self.assertEqual(self.texts(), ('14.040', '3.300'))
+        for resolution, length, drop in ((25, 4000, 80), (5, 4500, 90)):
+            analysis = terrain(resolution, length, drop)
+            expected = .3 * (length / 1000) ** .76 * (drop / length) ** -.19
+            self.assertAlmostEqual(analysis.values['tc_path_slope'], drop / length)
+            self.assertAlmostEqual(analysis.values['tc_h'], expected)
+            self.assertEqual(analysis.values['zmax_m'], 9999.)
+            self.assertEqual(analysis.values['zmin_m'], 100.)
+            activate(analysis)
+            self.assertEqual(float(self.native.txtConcentrationTime.text()), analysis.values['tc_h'])
+        previous = self.texts()
+        for analysis in (terrain(2, 20, 10), terrain(25, 4000, 0),
+                         terrain(25, 4000, 80, missing=True), terrain(500, 5000, 0)):
+            self.assertIsNone(analysis.values['tc_h'])
+            activate(analysis)
+            self.assertEqual(self.texts(), previous)
+            self.assertEqual(self.native.txtResultFlow.text(), '')
+            self.assertFalse(self.native.btnCalculate.isEnabled())
+        activate(coarse)
+        self.assertEqual(float(self.native.txtConcentrationTime.text()), coarse.values['tc_h'])
+        self.assertEqual(self.native.txtArea.text(), '14.040')
+        self.assertTrue(self.native.btnCalculate.isEnabled())
+        self.assertEqual(len(self.stages), 3)
 
     def test_original_caumax_callbacks_update_dependent_inputs_before_one_flow_calculation(self):
         source = os.environ.get('HIDROCAUMAX_CAUMAX_SOURCE', '')

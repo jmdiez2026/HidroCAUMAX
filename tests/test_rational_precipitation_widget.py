@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 import math
+from pathlib import Path
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -189,7 +190,8 @@ class RationalPrecipitationWidgetTests(unittest.TestCase):
             elif change == 'source':
                 record['source_path'] = '/different/P100.tif'
             elif change == 'edited':
-                record.update(edited_clip_path='/edited/P100.tif', edited_clip_sha256='e' * 64)
+                record.update(edited_clip_path=str(Path('/edited/P100.tif').absolute()),
+                              edited_clip_sha256='e' * 64)
             else:
                 record['mean_mm'] += 1.
             with self.subTest(change=change):

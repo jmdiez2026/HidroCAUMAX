@@ -1,4 +1,4 @@
-"""Nationwide CLC2000 polygons and catalogue from the IGN SIOSE viewer."""
+"""Fetch vector polygons from the official CLC2000 inventory services."""
 
 import json
 import math
@@ -11,6 +11,15 @@ CLC_FEATURE_URL = (
     'https://serviciosgis2.ign.es/servicios/rest/services/SIOSE/CLC_2000/FeatureServer/0'
 )
 CLC_ATTRIBUTION = 'Obra derivada de CLC 2000 CC-BY 4.0 scne.es'
+EEA_DATASET_URL = 'https://land.copernicus.eu/en/products/corine-land-cover/clc-2000'
+EEA_ATTRIBUTION = '© Unión Europea, Copernicus Land Monitoring Service, Agencia Europea de Medio Ambiente'
+_SERVICES = (
+    ('IGN', CLC_FEATURE_URL, 'CORINE_CODE', CLC_DATASET_URL, CLC_ATTRIBUTION),
+    ('EEA Corine', 'https://image.discomap.eea.europa.eu/arcgis/rest/services/Corine/CLC2000_WM/MapServer/0',
+     'code_00', EEA_DATASET_URL, EEA_ATTRIBUTION),
+    ('EEA Land', 'https://land.discomap.eea.europa.eu/arcgis/rest/services/Land/CLC2000_Cach_WM/MapServer/0',
+     'code_00', EEA_DATASET_URL, EEA_ATTRIBUTION),
+)
 _PAGE_SIZE = 80
 _TIMEOUT = 15
 
@@ -63,58 +72,66 @@ CLC_LEGEND = {
 }
 
 
-def _query(parameters, cancelled):
+def _check_cancelled(cancelled):
     if cancelled is not None and cancelled():
         raise InterruptedError('Consulta CLC2000 cancelada.')
-    request = Request(f'{CLC_FEATURE_URL}/query?{urlencode(parameters)}', headers={
+
+
+def _query(url, parameters, cancelled):
+    _check_cancelled(cancelled)
+    request = Request(f'{url}/query?{urlencode(parameters)}', headers={
         'Accept': 'application/json, application/geo+json',
         'User-Agent': 'HidroCAUMAX QGIS',
     })
     try:
         with urlopen(request, timeout=_TIMEOUT) as response:
             document = json.load(response)
+    except InterruptedError:
+        raise
     except (OSError, ValueError) as error:
-        raise RuntimeError(f'No se pudo consultar la capa CLC2000 del IGN ({error}).') from error
+        raise RuntimeError(str(error)) from error
+    _check_cancelled(cancelled)
     if not isinstance(document, dict) or document.get('error'):
-        raise RuntimeError('El servicio del IGN devolvió un error al consultar CLC2000.')
+        raise RuntimeError('respuesta inválida del servicio CLC2000')
     return document
 
 
-def _clip_candidates(object_ids, cancelled):
-    document = _query({
+def _clip_candidates(url, id_field, code_field, object_ids, cancelled):
+    document = _query(url, {
         'objectIds': ','.join(map(str, object_ids)),
-        'outFields': 'OBJECTID,CORINE_CODE',
+        'outFields': f'{id_field},{code_field}',
         'returnGeometry': 'true',
         'outSR': 25830,
         'f': 'geojson',
     }, cancelled)
     raw_features = document.get('features')
     if document.get('type') != 'FeatureCollection' or not isinstance(raw_features, list):
-        raise RuntimeError('El IGN no devolvió los polígonos CLC2000 en el formato solicitado.')
+        raise RuntimeError('los polígonos CLC2000 no se recibieron en formato GeoJSON')
     features = {}
     for raw in raw_features:
-        attributes = raw.get('properties') or {}
-        object_id = attributes.get('OBJECTID')
-        code = str(attributes.get('CORINE_CODE'))
+        if not isinstance(raw, dict) or not isinstance(raw.get('properties'), dict):
+            raise RuntimeError('registro CLC2000 no válido')
+        attributes = {key.casefold(): value for key, value in raw['properties'].items()}
+        object_id = attributes.get(id_field.casefold(), raw.get('id'))
+        code = str(attributes.get(code_field.casefold())).strip()
         geometry = raw.get('geometry')
-        if code not in CLC_LEGEND or not geometry or geometry.get('type') not in ('Polygon', 'MultiPolygon'):
-            raise RuntimeError('El IGN devolvió un polígono CLC2000 con una clase o geometría no válida.')
+        if (type(object_id) is not int or object_id in features or code not in CLC_LEGEND
+                or not isinstance(geometry, dict) or geometry.get('type') not in ('Polygon', 'MultiPolygon')
+                or not geometry.get('coordinates')):
+            raise RuntimeError('polígono CLC2000 con identificador, clase o geometría no válidos')
         features[object_id] = {
             'type': 'Feature',
             'geometry': geometry,
             'properties': {'clc_code': code, 'land_use': CLC_LEGEND[code][0]},
         }
     if set(features) != set(object_ids):
-        raise RuntimeError('El servicio del IGN devolvió una descarga CLC2000 incompleta.')
+        raise RuntimeError('descarga CLC2000 incompleta')
     return list(features.values())
 
 
-def fetch_clc2000(bounds, *, cancelled=None):
-    """Fetch only polygons intersecting an EPSG:25830 bounding box, without simplification."""
-    left, bottom, right, top = extent = tuple(map(float, bounds))
-    if not all(map(math.isfinite, extent)) or left >= right or bottom >= top:
-        raise ValueError('La extensión de la consulta CLC2000 no es válida.')
-    document = _query({
+def _fetch_service(service, extent, cancelled):
+    name, url, code_field, data_url, attribution = service
+    document = _query(url, {
         'where': '1=1',
         'geometry': ','.join(map(str, extent)),
         'geometryType': 'esriGeometryEnvelope',
@@ -126,14 +143,35 @@ def fetch_clc2000(bounds, *, cancelled=None):
     object_ids = document.get('objectIds')
     if 'objectIds' in document and object_ids is None:
         object_ids = []
-    if not isinstance(object_ids, list) or not all(type(value) is int for value in object_ids):
-        raise RuntimeError('El servicio del IGN no devolvió los identificadores CLC2000.')
+    id_field = document.get('objectIdFieldName', 'OBJECTID')
+    if (document.get('exceededTransferLimit')
+            or not isinstance(object_ids, list) or not all(type(value) is int for value in object_ids)
+            or not isinstance(id_field, str) or not id_field.isidentifier()):
+        raise RuntimeError('faltan los identificadores CLC2000')
     object_ids = sorted(set(object_ids))
     features = []
     for start in range(0, len(object_ids), _PAGE_SIZE):
-        features.extend(_clip_candidates(object_ids[start:start + _PAGE_SIZE], cancelled))
+        features.extend(_clip_candidates(
+            url, id_field, code_field, object_ids[start:start + _PAGE_SIZE], cancelled))
     return {
         'type': 'FeatureCollection',
         'crs': {'type': 'name', 'properties': {'name': 'EPSG:25830'}},
         'features': features,
+        'source': {'name': name, 'url': data_url, 'attribution': attribution},
     }
+
+
+def fetch_clc2000(bounds, *, cancelled=None):
+    """Fetch one complete EPSG:25830 vector inventory, trying reserves on failure."""
+    left, bottom, right, top = extent = tuple(map(float, bounds))
+    if not all(map(math.isfinite, extent)) or left >= right or bottom >= top:
+        raise ValueError('La extensión de la consulta CLC2000 no es válida.')
+    failures = []
+    for service in _SERVICES:
+        _check_cancelled(cancelled)
+        try:
+            return _fetch_service(service, extent, cancelled)
+        except RuntimeError as error:
+            failures.append(f'{service[0]} ({error})')
+    _check_cancelled(cancelled)
+    raise RuntimeError('No se pudo consultar CLC2000. ' + ' · '.join(failures))

@@ -330,16 +330,15 @@ class ClimateCedexTests(unittest.TestCase):
         panel = ClimateCedexPanel(owner, owner)
         self.addCleanup(panel.dispose)
         panel.set_link(lambda: 100, applied.append, lambda: current[0], lambda: ready[0])
-        self.assertIn('Ccc guardado: 20,00 %', panel.applied.text())
+        self.assertFalse(hasattr(panel, 'applied'))
         self.assertFalse(panel.reset.isEnabled())
         self.assertFalse(panel.apply.isEnabled())
         self.assertIn('Calcular variables intermedias', panel.apply.toolTip())
         ready[0] = True
         panel.refresh_context()
-        self.assertIn('Ccc aplicado: 0,00 %', panel.applied.text())
+        self.assertFalse(panel.reset.isEnabled())
         current[0] = historical
         panel.refresh_context()
-        self.assertIn('Ccc aplicado: 20,00 %', panel.applied.text())
         self.assertTrue(panel.reset.isEnabled())
         self.assertFalse(applied)
 
@@ -401,8 +400,13 @@ class ClimateCedexTests(unittest.TestCase):
         self.assertEqual(panel.table.rowCount(), 0)
         self.assertFalse(panel.apply.isEnabled())
 
-    def test_climate_layer_tools_use_precipitation_icons_on_one_row(self):
+    def test_climate_layer_tools_share_one_row_directly_under_the_table(self):
+        from qgis.PyQt.QtGui import QFont
+        from qgis.PyQt.QtWidgets import QBoxLayout
         owner = QDialog()
+        font = QFont('Segoe UI')
+        font.setPixelSize(12)
+        owner.setFont(font)
         owner.query = SimpleNamespace(period=100, rational_context=None)
         owner.analysis = None
         owner._surface_valid = True
@@ -416,9 +420,12 @@ class ClimateCedexTests(unittest.TestCase):
         self.app.processEvents()
         panel.tool_row.activate()
         self.app.processEvents()
-        controls = (panel.clip, panel.export, panel.buffer, panel.ramp, panel.edit)
-        self.assertEqual([panel.tool_row.itemAt(index).widget() for index in range(5)],
+        controls = (panel.clip, panel.export, panel.edit)
+        self.assertEqual([panel.tool_row.itemAt(index).widget() for index in range(3)],
                          list(controls))
+        self.assertEqual([button.text() for button in controls], ['Recortar', 'Exportar', 'Editar ráster'])
+        self.assertFalse(hasattr(panel, 'buffer'))
+        self.assertFalse(hasattr(panel, 'ramp'))
         self.assertEqual(panel.catalogue_note.text(),
                          'Tasas de cambio de cuantil por Cambio Climático (Ccc) del CEDEX (SQRT, alfa=0,10)')
         self.assertLess(panel.layout().indexOf(panel.catalogue_note),
@@ -426,13 +433,32 @@ class ClimateCedexTests(unittest.TestCase):
         heights = {widget.height() for widget in controls}
         self.assertEqual(len(heights), 1)
         self.assertGreaterEqual(next(iter(heights)), 24)
-        for button in (panel.clip, panel.export, panel.ramp, panel.edit):
+        for button in controls:
             self.assertFalse(button.icon().isNull())
             self.assertEqual(button.iconSize().width(), 16)
             self.assertEqual(button.iconSize().height(), 16)
         self.assertEqual(len({widget.y() for widget in controls}), 1)
         self.assertTrue(all(left.geometry().right() < right.geometry().left()
                             for left, right in zip(controls, controls[1:])))
+        directions = set()
+        for pixels, width in ((12, 1400), (12, 470), (12, 365), (20, 365), (12, 1400)):
+            font.setPixelSize(pixels)
+            owner.setFont(font)
+            self.app.processEvents()
+            panel.resize(width, panel.sizeHint().height())
+            self.app.processEvents()
+            self.app.processEvents()
+            self.assertEqual(panel.layer_tools.x(), panel.table.x())
+            self.assertEqual(panel.layer_tools.y(), panel.table.geometry().bottom() + 5)
+            self.assertLessEqual(panel.edit.geometry().right(), panel.layer_tools.width())
+            self.assertLess(panel.layer_tools.geometry().right(), panel.width())
+            direction = panel._comparison_layout.direction()
+            directions.add(direction)
+            if direction == QBoxLayout.LeftToRight:
+                self.assertGreater(panel.application_controls.x(), panel.layer_tools.geometry().right())
+            else:
+                self.assertGreater(panel.application_controls.y(), panel.layer_tools.geometry().bottom())
+        self.assertEqual(directions, {QBoxLayout.LeftToRight, QBoxLayout.TopToBottom})
 
     def test_snczi_mode_shows_the_comparison_without_rational_or_layer_actions(self):
         owner = QDialog()
@@ -543,6 +569,8 @@ class ClimateCedexTests(unittest.TestCase):
             self.assertEqual(panel.table.horizontalScrollBar().maximum(), 0)
             self.assertFalse(hasattr(panel, 'calculate'))
             self.assertFalse(hasattr(panel, 'cancel'))
+            self.assertNotIn('(RCP y Horizonte)', panel.application_hint.text())
+            self.assertFalse(hasattr(panel, 'applied'))
             requested_height = panel.apply.height()
             font.setPointSizeF(8.)
             owner.setFont(font)  # Font change when QGIS fits the rainfall tab.
@@ -568,8 +596,8 @@ class ClimateCedexTests(unittest.TestCase):
             self.assertIn('Error de prueba', panel.status.text())
 
 
-    def test_selected_layer_crop_buffer_ramp_export_and_edit_update_only_applied_alternative(self):
-        from caumax_consulta.climate_cedex_style import RAMPS
+    def test_selected_layer_crop_export_and_edit_preserve_default_buffer_and_style(self):
+        from caumax_consulta.climate_cedex_style import DEFAULT_RAMP
         from caumax_consulta.po_clip import BUFFER_BAND_PROPERTY, clip_layer_path
         analysis = self.basin()
         owner = QDialog()
@@ -619,19 +647,10 @@ class ClimateCedexTests(unittest.TestCase):
             self.assertTrue(clipped.isValid())
             self.assertEqual(clipped.customProperty(BUFFER_BAND_PROPERTY), 2)
             self.assertEqual(clip_layer_path(clipped), panel._clip_path)
-            self.assertTrue(panel.buffer.isEnabled())
             self.assertTrue(panel.edit.isEnabled())
             self.assertTrue(panel.export.isEnabled())
             self.assertEqual(len(applied), 1)
-            panel.buffer.setChecked(False)
-            self.assertEqual(clipped.renderer().alphaBand(), 2)
-            ramp = list(RAMPS)[1]
-            with patch('caumax_consulta.climate_cedex_panel.QInputDialog.getItem',
-                       return_value=(ramp, True)):
-                panel.ramp.click()
-            self.assertEqual(clipped.customProperty('HidroCAUMAX/ccc_ramp'), ramp)
-            self.assertEqual(clipped.renderer().alphaBand(), 2)
-            panel.buffer.setChecked(True)
+            self.assertEqual(clipped.customProperty('HidroCAUMAX/ccc_ramp'), DEFAULT_RAMP)
             self.assertEqual(clipped.renderer().alphaBand(), -1)
             exported = self.folder / 'exported.tif'
             with patch('caumax_consulta.climate_cedex_panel.QFileDialog.getSaveFileName',
@@ -657,7 +676,8 @@ class ClimateCedexTests(unittest.TestCase):
                                    (1.3 * 250000 + 1.2 * 125000) / 375000)
             self.assertEqual([record['factor'] for record in panel._records[1:]], other_values)
             self.assertNotEqual(panel._clip_path, original_clip)
-            self.assertEqual(panel._layer(panel._clip_layer_id).customProperty('HidroCAUMAX/ccc_ramp'), ramp)
+            self.assertEqual(panel._layer(panel._clip_layer_id).customProperty('HidroCAUMAX/ccc_ramp'), DEFAULT_RAMP)
+            self.assertEqual(panel._layer(panel._clip_layer_id).renderer().alphaBand(), -1)
             self.assertEqual(source.read_bytes(), original)
             self.assertEqual(selected_path.read_bytes(), factor_original)
             self.assertEqual(exported.read_bytes(), original_clip.read_bytes())

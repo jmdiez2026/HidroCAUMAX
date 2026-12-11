@@ -207,6 +207,9 @@ def _restore_native_snapshot(dialog, saved, kind):
             _set_text_quiet(getattr(dialog, name, None), _print_number(value),
                             clear_missing=True)
         _restore_effective_inputs(dialog, query.rational_context.get('flow_result'), numeric_fields)
+        sections = getattr(dialog, '_hidrocaumax_rational_sections', None)
+        if sections is not None:
+            sections.refresh_derived_rainfall()
         historical = result.get('climate_change')
         field = getattr(dialog, 'txtClimateChangeCcc', None)
         if field is not None and historical:

@@ -441,12 +441,14 @@ def _basin_hydrology_report_html(analysis, state):
                  'No se han generado estimaciones ni gráficos.</p>')
     observation = ('<p class="small"><b>Observaciones de las fuentes:</b><br>'
                    + '<br>'.join(_text(note) for note in dict.fromkeys(notes)) + '</p>') if notes else ''
+    precipitation = snapshot.get('input_precipitation')
+    inverse_input = 'Pendiente.' if precipitation is None else _number(precipitation, 2).replace('.', ',') + ' mm.'
     queries = (
         '<p class="small"><b>T introducido:</b> '
         + _text(_number(snapshot.get('input_period'), 0).replace('.', ',')) + ' años. '
         + _text(estimates.get('forward_text') or 'Estimación no disponible.')
         + '<br><b>Precipitación introducida:</b> '
-        + _text(_number(snapshot.get('input_precipitation'), 2).replace('.', ',')) + ' mm. '
+        + _text(inverse_input) + ' '
         + _text(estimates.get('inverse_text') or 'Estimación no disponible.')
         + '<br><b>Extrapolación:</b> '
         + ('permitida fuera del intervalo de las medias disponibles' if snapshot.get('extrapolate', False) else 'desactivada')

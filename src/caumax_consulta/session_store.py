@@ -1797,8 +1797,9 @@ def _basin_hydrology(value, analysis):
         period: _basin_raster_stats(stats, area) for period, stats in rainfall.items()
     }
     result['input_period'] = _float(value['input_period'], 'periodo de precipitación', positive=True)
-    result['input_precipitation'] = _float(value['input_precipitation'], 'precipitación de entrada')
-    if result['input_period'] <= 1 or result['input_precipitation'] < 0:
+    precipitation = _float(value['input_precipitation'], 'precipitación de entrada', nullable=True)
+    result['input_precipitation'] = precipitation
+    if result['input_period'] <= 1 or (precipitation is not None and precipitation < 0):
         _fail('precipitación media', 'periodo ≤1 o precipitación negativa')
     result['extrapolate'] = _bool(value['extrapolate'], 'extrapolación de precipitación')
     if value['method'] != 'piecewise_linear_p_log_t':

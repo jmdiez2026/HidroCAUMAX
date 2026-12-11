@@ -111,6 +111,15 @@ class RationalMorphologyRowTests(unittest.TestCase):
         self.assertEqual(list(changes[0]), ['25'])
         self.assertEqual(self.dialog.rational_morphology_input()[3], 4.123456789)
 
+    def test_committed_missing_or_invalid_tc_remains_distinct_from_pending_analysis(self):
+        analysis = self.dialog.analysis
+        for value in (None, float('nan'), 0., .25, -1.):
+            with self.subTest(tc=value):
+                self.dialog.analysis = replace(analysis, values=dict(analysis.values, tc_h=value))
+                result = self.dialog.rational_morphology_input()
+                self.assertIsNotNone(result)
+                self.assertIsNone(result[3])
+
     def test_snczi_keeps_original_colours_and_no_rational_handoff(self):
         query = replace(self.case.fixture.query, source_kind='caumax_raster', rational_context=None)
         with patch.object(BasinDialog, '_start'), patch.object(BasinDialog, '_setup_resolutions'):

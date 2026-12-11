@@ -7,8 +7,8 @@ from osgeo import gdal
 from qgis.PyQt.QtCore import QEvent, QSize, Qt, QTimer
 from qgis.PyQt.QtGui import QColor, QIcon, QPainter
 from qgis.PyQt.QtWidgets import (
-    QAbstractItemView, QCheckBox, QDialog, QFileDialog, QGridLayout, QGroupBox,
-    QHeaderView, QHBoxLayout, QInputDialog, QLabel, QMessageBox, QPushButton,
+    QAbstractItemView, QBoxLayout, QCheckBox, QDialog, QFileDialog, QGridLayout, QGroupBox,
+    QHeaderView, QHBoxLayout, QLabel, QMessageBox, QPushButton,
     QProgressBar, QSizePolicy, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 from qgis.core import QgsApplication, QgsCoordinateReferenceSystem, QgsProject, QgsRasterLayer, QgsTask
@@ -17,9 +17,9 @@ from .basin_hydrology import basin_fingerprint
 from .climate_cedex import SCENARIOS, HORIZONS, period_anchors, resolve_sources, factor_raster, factor_statistics
 from .climate_cedex import resolve_complete_sources, complete_factor_statistics, coverage_notice
 from .climate_coverage import BASIS, resolve_operational_sources, operational_factor_statistics
-from .climate_cedex_style import DEFAULT_RAMP, RAMPS, apply_ccc_style
-from .po_clip import (PoClipTask, BUFFER_BAND_PROPERTY, discard_crop_output,
-                      export_clipped_raster, publish_clipped_raster, set_buffer_visible)
+from .climate_cedex_style import DEFAULT_RAMP, apply_ccc_style
+from .po_clip import (PoClipTask, discard_crop_output,
+                      export_clipped_raster, publish_clipped_raster)
 from .storage_layout import results_directory
 
 OWNER = 'HidroCAUMAX/climate_ccc'
@@ -144,7 +144,6 @@ class ClimateCedexPanel(QGroupBox):
         self._active = None
         self._clip_path = self._clip_digest = None
         self._source_layer_id = self._clip_layer_id = None
-        self._ramp = DEFAULT_RAMP
         self._token = uuid4().hex
         self._request_key = None
         self._button_heights = {}
@@ -212,6 +211,7 @@ class ClimateCedexPanel(QGroupBox):
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.itemSelectionChanged.connect(self._controls)
         comparison = QHBoxLayout()
+        self._comparison_layout = comparison
         comparison.setSpacing(8)
         table_column = QVBoxLayout()
         table_column.setSpacing(4)
@@ -223,7 +223,7 @@ class ClimateCedexPanel(QGroupBox):
         choices.setSpacing(4)
         self.application_hint = QLabel(
             'Seleccione en la tabla el escenario para aplicar al cálculo del Método Racional '
-            '(RCP y Horizonte) y pulse el botón «Aplicar Ccc al Método Racional».',
+            'y pulse el botón «Aplicar Ccc al Método Racional».',
             self.application_controls)
         self.application_hint.setWordWrap(True)
         self.application_hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Minimum)
@@ -237,10 +237,6 @@ class ClimateCedexPanel(QGroupBox):
         self.reset.clicked.connect(self._reset)
         choices.addWidget(self.apply)
         choices.addWidget(self.reset)
-        self.applied = QLabel('Ccc aplicado: 0,00 % (sin corrección climática)', self.application_controls)
-        self.applied.setWordWrap(True)
-        self.applied.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Minimum)
-        choices.addWidget(self.applied)
         choices.addStretch()
         comparison.addWidget(self.application_controls, 1)
         layout.addLayout(comparison)
@@ -251,20 +247,15 @@ class ClimateCedexPanel(QGroupBox):
         tools.setContentsMargins(0, 0, 0, 0)
         tools.setSpacing(4)
         assets = Path(__file__).parent / 'assets'
-        self.clip = QPushButton('Recorte capa', self.layer_tools)
-        self.export = QPushButton('Exportar capa', self.layer_tools)
-        self.buffer = QCheckBox('Buffer', self.layer_tools)
-        self.buffer.setChecked(True)
-        self.ramp = QPushButton('Rampa', self.layer_tools)
+        self.clip = QPushButton('Recortar', self.layer_tools)
+        self.export = QPushButton('Exportar', self.layer_tools)
         self.edit = QPushButton('Editar ráster', self.layer_tools)
         self.clip.setObjectName('HidroCAUMAXClimateCccClipButton')
         self.export.setObjectName('HidroCAUMAXClimateCccExportButton')
-        self.ramp.setObjectName('HidroCAUMAXClimateCccRampButton')
         self.edit.setObjectName('HidroCAUMAXClimateCccEditButton')
         for button, asset in (
                 (self.clip, 'recorte_pd_modelo2.svg'),
                 (self.export, 'exportar_pd_modelo3.svg'),
-                (self.ramp, 'rampa_pd_modelo2.svg'),
                 (self.edit, 'editar_raster.svg')):
             button.setIcon(QIcon(str(assets / asset)))
             button.setIconSize(QSize(16, 16))
@@ -273,19 +264,14 @@ class ClimateCedexPanel(QGroupBox):
             button.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
         tools.addWidget(self.clip, 0, Qt.AlignVCenter)
         tools.addWidget(self.export, 0, Qt.AlignVCenter)
-        self.buffer.setFixedHeight(24)
-        tools.addWidget(self.buffer, 0, Qt.AlignVCenter)
-        tools.addWidget(self.ramp, 0, Qt.AlignVCenter)
         tools.addWidget(self.edit, 0, Qt.AlignVCenter)
         tools.addStretch()
         self.clip.clicked.connect(self._clip)
         self.export.clicked.connect(self._export)
-        self.buffer.toggled.connect(self._show_buffer)
-        self.ramp.clicked.connect(self._choose_ramp)
         self.edit.clicked.connect(self._edit)
+        table_column.addWidget(self.layer_tools, 0, Qt.AlignLeft)
         table_column.addStretch()
         self.tool_row = tools
-        layout.addWidget(self.layer_tools)
         if not self.rational_application:
             self.application_controls.hide()
             self.layer_tools.hide()
@@ -303,7 +289,7 @@ class ClimateCedexPanel(QGroupBox):
     def _compact_controls(self):
         if self._disposed:
             return
-        for button in (self.apply, self.reset, self.clip, self.export, self.ramp, self.edit):
+        for button in (self.apply, self.reset, self.clip, self.export, self.edit):
             button.ensurePolished()
             previous = max(button.fontMetrics().height() + 6, round(button.sizeHint().height() * .8))
             height = max(button.fontMetrics().height() + 3, round(previous * .9))
@@ -329,14 +315,35 @@ class ClimateCedexPanel(QGroupBox):
         self._fit_table()
 
     def _fit_tool_row(self):
-        buttons = (self.clip, self.export, self.ramp, self.edit)
+        buttons = (self.clip, self.export, self.edit)
         height = max(24, *(button.fontMetrics().height() + 4 for button in buttons))
         for button in buttons:
             button.setFixedSize(button.fontMetrics().horizontalAdvance(button.text())
                                 + button.iconSize().width() + 24, height)
-        self.buffer.setFixedHeight(height)
+        self.layer_tools.setFixedSize(sum(button.width() for button in buttons)
+                                     + self.tool_row.spacing() * (len(buttons) - 1), height)
         self.tool_row.invalidate()
         self.tool_row.activate()
+
+    def _fit_comparison(self):
+        if not hasattr(self, 'layer_tools') or self._disposed:
+            return
+        margins, contents = self.layout().contentsMargins(), self.contentsMargins()
+        outer_width = margins.left() + margins.right() + contents.left() + contents.right()
+        left_width = max(self.table.width(), self.layer_tools.width() if self.rational_application else 0)
+        right_width = self.application_controls.minimumSizeHint().width() if self.rational_application else 0
+        self.setMinimumWidth(max(left_width, right_width) + outer_width)
+        required = left_width + right_width + (self._comparison_layout.spacing() if right_width else 0)
+        direction = (QBoxLayout.LeftToRight if self.width() - outer_width >= required
+                     else QBoxLayout.TopToBottom)
+        if self._comparison_layout.direction() != direction:
+            self._comparison_layout.setDirection(direction)
+        self.setMinimumHeight(max(self.layout().minimumSize().height(),
+                                  self.layout().totalHeightForWidth(self.width())))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit_comparison()
 
     def changeEvent(self, event):
         super().changeEvent(event)
@@ -360,6 +367,7 @@ class ClimateCedexPanel(QGroupBox):
             self.table.horizontalHeader().length() + 2 * self.table.frameWidth(),
             self.table.horizontalHeader().sizeHint().height()
             + max(1, self.table.rowCount()) * height + 2 * self.table.frameWidth())
+        self._fit_comparison()
 
     def set_link(self, read_period, apply_record, read_selection, read_ready=None):
         self._period_reader = read_period
@@ -432,23 +440,9 @@ class ClimateCedexPanel(QGroupBox):
             self.context.show()
             self.context.setText('Se necesita una cuenca activa válida y T de CAUMAX entre 10 y 500 años. '
                                  'No se extrapola para T < 10 ni se aplica Ccc en modo MCO.')
-        selected = self._read_selection()
-        if selected:
-            self.applied.setText(f"Ccc aplicado: {_number(100 * (selected['factor'] - 1))} % · {selected['rcp']} · "
-                                 f"{selected['horizon']} · T={selected['period']:g}"
-                                 + (' · Editado' if selected.get('edited') else ''))
-        else:
-            historical = ((getattr(self.owner.query, 'rational_context', None) or {})
-                          .get('flow_result') or {}).get('climate_change')
-            if historical and not self._calculation_ready():
-                self.applied.setText(f"Ccc guardado: {_number(100 * (historical['factor'] - 1))} % · "
-                                     f"{historical['rcp']} · {historical['horizon']}. "
-                                     'Recalcula las variables intermedias y aplica la alternativa para continuar.')
-            else:
-                self.applied.setText('Ccc aplicado: 0,00 % (sin corrección climática)')
-            if self._active is not None:
-                self._remove_active_layers()
-                self._active = self._clip_path = self._clip_digest = None
+        if not self._read_selection() and self._active is not None:
+            self._remove_active_layers()
+            self._active = self._clip_path = self._clip_digest = None
         self._controls()
         self._schedule_calculation(context)
 
@@ -508,13 +502,9 @@ class ClimateCedexPanel(QGroupBox):
         self.clip.setEnabled(active)
         self.export.setEnabled(bool(clipped))
         self.edit.setEnabled(bool(clipped))
-        layer = self._layer(self._clip_layer_id)
-        self.buffer.setEnabled(bool(clipped and layer and layer.customProperty(BUFFER_BAND_PROPERTY, 0)))
-        self.ramp.setEnabled(bool(active and (layer or self._layer(self._source_layer_id))))
         self.clip.setToolTip('Aplica primero una alternativa Ccc para recortar su capa con la cuenca.')
         self.export.setToolTip('Genera primero el recorte Ccc; después puedes exportarlo como GeoTIFF.')
         self.edit.setToolTip('Genera primero el recorte Ccc; después puedes editar sus celdas.')
-        self.ramp.setToolTip('Aplica una alternativa Ccc para cambiar la rampa de su capa o recorte.')
         for box in (*self.scenarios.values(), *self.horizons.values()):
             # A change can cancel an obsolete calculation while it is running.
             box.setEnabled(not any(task is not None for task in
@@ -673,7 +663,7 @@ class ClimateCedexPanel(QGroupBox):
             layer = QgsRasterLayer(record['path'], _layer_name(record), 'gdal')
             if not layer.isValid() or not layer.crs().isValid():
                 raise ValueError('No se pudo cargar el ráster Ccc seleccionado.')
-            apply_ccc_style(layer, self._ramp)
+            apply_ccc_style(layer, DEFAULT_RAMP)
             layer.setCustomProperty(OWNER, self._token)
             project = QgsProject.instance()
             project.addMapLayer(layer, False)
@@ -764,10 +754,10 @@ class ClimateCedexPanel(QGroupBox):
         layer = publish_clipped_raster(path, 'ccc', project=project, replace_previous=False,
                                       register_generated=register,
                                       view_geometry=(analysis.geometry_wkb, analysis.crs_wkt),
-                                      show_buffer=self.buffer.isChecked())
+                                      show_buffer=True)
         layer.setCustomProperty(OWNER, self._token)
         layer.setName(_layer_name(record, clipped=True))
-        apply_ccc_style(layer, self._ramp)
+        apply_ccc_style(layer, DEFAULT_RAMP)
         return layer
 
     def _publish_crop(self, path, record, analysis, *, register=True):
@@ -801,25 +791,6 @@ class ClimateCedexPanel(QGroupBox):
             discard_crop_output(task.result)
             self._warn(error)
         self._controls()
-
-    def _show_buffer(self, checked):
-        layer = self._layer(self._clip_layer_id)
-        if layer is not None:
-            set_buffer_visible(layer, checked)
-
-    def _choose_ramp(self, *args):
-        choices = list(RAMPS)
-        key, accepted = QInputDialog.getItem(self, 'Rampa Ccc CEDEX', 'Rampa de colores:',
-                                            choices, choices.index(self._ramp), False)
-        if accepted:
-            try:
-                for layer_id in (self._source_layer_id, self._clip_layer_id):
-                    layer = self._layer(layer_id)
-                    if layer is not None:
-                        apply_ccc_style(layer, key)
-                self._ramp = key
-            except Exception as error:
-                self._warn(error)
 
     def _export(self, *args):
         self.refresh_context()

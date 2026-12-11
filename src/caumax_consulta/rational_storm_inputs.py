@@ -28,6 +28,27 @@ def _number(value):
         return None
 
 
+def calculation_rainfall_mm(intensity, duration):
+    """Return I(Tc) × Tc at the precision of the native dialog's display."""
+    numbers = []
+    for raw in (intensity, duration):
+        text = str(raw).strip().replace('\u00a0', '').replace('\u202f', '').replace(' ', '')
+        if ',' in text and '.' in text:
+            text = text.replace('.', '').replace(',', '.') if text.rfind(',') > text.rfind('.') else text.replace(',', '')
+        numbers.append(_number(text))
+    rate, hours = numbers
+    if rate is None or rate < 0 or hours is None or hours <= 0:
+        return None
+    value = rate * hours
+    return float(f'{value:.2f}') if math.isfinite(value) else None
+
+
+def saved_calculation_rainfall_mm(query):
+    context = getattr(query, 'rational_context', None) or {}
+    fields = (context.get('flow_result') or {}).get('inputs') or {}
+    return calculation_rainfall_mm(fields.get('txtIntensity'), fields.get('txtConcentrationTime'))
+
+
 def read_native_storm_inputs(dialog):
     result = {}
     for key, name in NATIVE_STORM_FIELDS.items():

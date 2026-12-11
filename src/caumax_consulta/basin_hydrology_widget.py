@@ -30,6 +30,7 @@ from .flow_quantiles import estimate_period as _estimate_period
 
 METHOD = 'piecewise_linear_p_log_t'
 _NOT_GIVEN = object()
+_PENDING_PRECIPITATION = -0.01
 _REL_TOL, _ABS_TOL = 1e-7, 1e-5
 _RESULT_KEYS = {'source_path', 'mean_mm', 'basin_area_m2', 'covered_area_m2',
                 'valid_area_m2', 'coverage_fraction', 'valid_fraction',
@@ -216,11 +217,12 @@ def _normalise(state):
         raise ValueError('La precipitación debe corresponder a los seis periodos CAUMAX.')
     if type(state['extrapolate']) is not bool:
         raise ValueError('La opción de extrapolación no es válida.')
+    precipitation = state['input_precipitation']
     return dict(version=1, basin_fingerprint=fingerprint, basin_area_m2=area,
                 p0_result=None if state['p0_result'] is None else _result(state['p0_result'], area),
                 rainfall_results={key:_result(value, area) for key,value in rainfall.items()},
                 input_period=_finite(state['input_period'], 1, strict=True),
-                input_precipitation=_finite(state['input_precipitation']),
+                input_precipitation=None if precipitation is None else _finite(precipitation),
                 extrapolate=state['extrapolate'], method=METHOD)
 
 
@@ -267,12 +269,19 @@ def estimate_precipitation_input(state, period):
                 extrapolated=forward['extrapolated'])
 
 
+def _precipitation_inverse(state, means):
+    precipitation = state['input_precipitation']
+    if precipitation is None:
+        return dict(status='unavailable', solutions=[], intervals=[], extrapolated=False)
+    return _estimate_period(precipitation, means, state['extrapolate'])
+
+
 def describe_precipitation_estimates(state, rich_text=False, *, rational_style=False):
     state = _normalise(state)
     highlight = lambda text: '<b>'+text+'</b>' if rich_text else text
     means = _means(state)
     forward, statistics = _precipitation_forward(state)
-    inverse = _estimate_period(state['input_precipitation'], means, state['extrapolate'])
+    inverse = _precipitation_inverse(state, means)
 
     def rational_mean(value):
         text = f'= {value:.2f} mm'.replace('.', ',')
@@ -296,7 +305,9 @@ def describe_precipitation_estimates(state, rich_text=False, *, rational_style=F
         else:
             beginning = 'entre' if interval['min_inclusive'] else 'más de'
             parts.append(f'{beginning} {highlight(_years(low))} y {highlight(_years(high))} años (meseta)')
-    if parts:
+    if state['input_precipitation'] is None:
+        inverse_text = 'Pendiente de P_Tc-T. También puedes introducir una precipitación.'
+    elif parts:
         multiple = inverse['status'] in ('multiple', 'interval')
         inverse_text = (f"{'T posibles' if multiple else 'T'} para Pd media = "
                         f"{_number(state['input_precipitation'])} mm: " + '; '.join(parts) + '.')
@@ -342,7 +353,7 @@ def _precipitation_plot_inputs(state):
     means=_means(state)
     known=[(float(period),mean) for period,mean in zip(PERIODS,means) if mean is not None]
     forward,_statistics=_precipitation_forward(state)
-    inverse=_estimate_period(state['input_precipitation'],means,state['extrapolate'])
+    inverse=_precipitation_inverse(state, means)
     return dict(state,input_flow=state['input_precipitation']),known,forward,inverse
 
 
@@ -547,6 +558,8 @@ class BasinHydrologyWidget(QWidget):
         self._updating = False
         self._busy = False
         self._rational_precipitation_style = False
+        self._rational_query_defaults = {}
+        self._manual_query_inputs = set()
         self._po_export_ready = False
         self._po_clipping = False
         self._pd_export_ready = False
@@ -677,8 +690,8 @@ class BasinHydrologyWidget(QWidget):
         for label in (self.forward_label,self.inverse_label):
             label.setTextFormat(Qt.RichText)
             label.setFont(result_font)
-        self._period_label = QLabel('Consultar Pd(T)',self)
-        self._precipitation_label = QLabel('Consultar T(Pd)',self)
+        self._period_label = QLabel('Consultar T -> Pd-T',self)
+        self._precipitation_label = QLabel('Consultar Pd-T -> T',self)
         controls.addWidget(self._period_label,0,0)
         controls.addWidget(self.period_spin,0,1)
         controls.addWidget(self.forward_label,0,3)
@@ -692,7 +705,7 @@ class BasinHydrologyWidget(QWidget):
         rainfall_layout.addLayout(controls)
         self._query_layout = controls
         self._query_compact = False
-        # New CEDEX tools sit immediately below Consultar T(Pd), above the
+        # CEDEX tools sit immediately below the inverse query, above the
         # methodological explanation and plots. The selector chooses one of
         # the six actual source rasters; an interpolated T is never invented.
         self._pd_rows = QVBoxLayout()
@@ -774,7 +787,8 @@ class BasinHydrologyWidget(QWidget):
         layout.addWidget(self.cancel_button)
         self.cancel_button.clicked.connect(lambda checked=False:self.cancel_requested.emit())
         self.period_spin.valueChanged.connect(lambda value:self._changed('input_period',float(value)))
-        self.precipitation_spin.valueChanged.connect(lambda value:self._changed('input_precipitation',float(value)))
+        self.precipitation_spin.valueChanged.connect(
+            lambda value: self._changed('input_precipitation', None if value < 0 else float(value)))
         self.extrapolate_check.toggled.connect(lambda value:self._changed('extrapolate',bool(value)))
         self._refresh()
         QTimer.singleShot(0,self._fit_statistic_labels)
@@ -791,12 +805,13 @@ class BasinHydrologyWidget(QWidget):
         self.k_title_label.setFont(bold)
         self.k_title_label.setWordWrap(True)
         layout.addWidget(self.k_title_label)
-        self.k_factor_label = QLabel('Factor de Torrencialidad (K) [I1/Id] =', self.k_group)
+        self.k_factor_label = QLabel('Factor de Torrencialidad: K (I1/Id) =', self.k_group)
         self.k_value_label = QLabel('—', self.k_group)
         self.k_value_label.setObjectName('HidroCAUMAXTorrentialityValue')
         self.k_value_label.setFont(bold)
         self.k_value_label.setStyleSheet('QLabel { color: #C00000; }')
         self.k_result_row = _SingleLineResultRow((self.k_factor_label, self.k_value_label), self.k_group)
+        self.k_factor_label.setWordWrap(False)
         layout.addWidget(self.k_result_row)
         self.k_status_label = QLabel('Pendiente de cálculo.', self.k_group)
         self.k_status_label.setWordWrap(True)
@@ -1517,6 +1532,34 @@ class BasinHydrologyWidget(QWidget):
         if hasattr(self,'_statistics_layout_timer'):
             self._statistics_layout_timer.start(0)
 
+    def set_rational_query_defaults(self, period, precipitation, *, refresh=True):
+        """Track CAUMAX until the user edits each input independently."""
+        self._rational_query_defaults['input_precipitation'] = precipitation
+        if period is not None and 2 <= period <= 500:
+            self._rational_query_defaults['input_period'] = period
+        if refresh and self._state is not None:
+            updated = self._with_query_defaults(self._state)
+            if updated != self._state:
+                self._state = updated
+                self._updating = True
+                try:
+                    self._show_query_inputs()
+                    self._refresh()
+                finally:
+                    self._updating = False
+                self.changed.emit()
+
+    def preserve_saved_query_inputs(self, state):
+        self._rational_query_defaults.clear()
+        self._manual_query_inputs = {
+            key for key in ('input_period', 'input_precipitation')
+            if state is not None and state[key] is not None
+        }
+
+    def _with_query_defaults(self, state):
+        return dict(state, **{key: value for key, value in self._rational_query_defaults.items()
+                              if key not in self._manual_query_inputs})
+
     def set_analysis(self,analysis,state=_NOT_GIVEN):
         if analysis is None:
             self._analysis = None
@@ -1546,7 +1589,7 @@ class BasinHydrologyWidget(QWidget):
                 p0_result=None,rainfall_results={},input_period=100.,
                 input_precipitation=100.,extrapolate=True,method=METHOD))
         self._analysis = analysis
-        self._apply(restored)
+        self._apply(self._with_query_defaults(restored))
         self.soil_analysis_changed.emit(analysis)
 
     @staticmethod
@@ -1564,6 +1607,17 @@ class BasinHydrologyWidget(QWidget):
             self._analysis = analysis
         self._apply(restored)
 
+    def _show_query_inputs(self):
+        period, precipitation = self._state['input_period'], self._state['input_precipitation']
+        if self._rational_query_defaults:
+            self.period_spin.setDecimals(0 if period == int(period) else 1)
+        self.period_spin.setMaximum(max(1e9, period))
+        self.period_spin.setValue(period)
+        self.precipitation_spin.setMaximum(max(1e9, precipitation or 0))
+        self.precipitation_spin.setSpecialValueText('Pendiente' if precipitation is None else '')
+        self.precipitation_spin.setMinimum(_PENDING_PRECIPITATION if precipitation is None else 0)
+        self.precipitation_spin.setValue(_PENDING_PRECIPITATION if precipitation is None else precipitation)
+
     def _apply(self,state):
         self._updating = True
         try:
@@ -1574,10 +1628,7 @@ class BasinHydrologyWidget(QWidget):
                 self.set_soil_groups_status('Pendiente de cálculo.')
                 self.set_soil_groups_export_available(False)
             self._state = state
-            self.period_spin.setMaximum(max(1e9,state['input_period']))
-            self.precipitation_spin.setMaximum(max(1e9,state['input_precipitation']))
-            self.period_spin.setValue(state['input_period'])
-            self.precipitation_spin.setValue(state['input_precipitation'])
+            self._show_query_inputs()
             self.extrapolate_check.setChecked(state['extrapolate'])
             self._refresh()
         finally:
@@ -1679,6 +1730,11 @@ class BasinHydrologyWidget(QWidget):
     def _changed(self,key,value):
         if self._updating or self._state is None:
             return
+        if key in ('input_period', 'input_precipitation') and value is not None:
+            self._manual_query_inputs.add(key)
+            if key == 'input_precipitation' and self.precipitation_spin.minimum() < 0:
+                self.precipitation_spin.setMinimum(0)
+                self.precipitation_spin.setSpecialValueText('')
         self._state[key] = value
         self._refresh()
         self.changed.emit()

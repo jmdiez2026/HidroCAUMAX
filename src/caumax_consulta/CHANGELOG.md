@@ -1,3 +1,12 @@
+# HidroCAUMAX 1.0.112 (11/12/2026)
+
+- Lluvias Máximas: las consultas se llaman «Consultar T -> Pd-T» y «Consultar Pd-T -> T». En IC-5.2 se precargan con T y P_Tc-T del Método racional y admiten editar los dos valores.
+- Para un T intermedio, la celda Pd-T del Método racional muestra la media de la cuenca activa calculada en Lluvias Máximas. Se conserva el ajuste nativo de caudales CAUMAX con los seis periodos de apoyo.
+- Cambio climático CEDEX: se acorta la indicación para aplicar Ccc y se retira el texto del Ccc aplicado. Recortar, Exportar y Editar ráster quedan justo debajo de la tabla.
+- Torrencialidad: el factor K (I1/Id) y su valor aparecen juntos en una sola línea.
+- Usos del suelo CLC2000: consultas vectoriales de respaldo en la EEA y reutilización del archivo vectorial local. El diálogo añade el WMS del IGN «Superficies de cubierta terrestre» y el WMS histórico «CORINE 2000» para visualizar las capas en el mapa.
+- Resolución MDT: tras cambiar de terreno, el Tc(L) del curso principal mostrado en Morfometría es el que recibe el diálogo Método racional. Se deja pendiente el caudal cuando el nuevo terreno carece de un Tc válido.
+
 # HidroCAUMAX 1.0.111 (11/12/2026)
 
 - Método racional: actualiza los rótulos de las variables y muestra en una línea el coeficiente regional βm junto a «Valores recomendados».

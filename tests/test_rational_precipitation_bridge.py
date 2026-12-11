@@ -153,6 +153,29 @@ class RationalPrecipitationBridgeTests(unittest.TestCase):
                 self.assertEqual(self.native.txtRainfall.text(), '')
                 self.assertFalse(self.native.txtRainfall.isEnabled())
 
+    def test_intermediate_period_displays_consulted_rain_without_overriding_native_fit(self):
+        self.values[30.] = 58.86
+        self.detail.rational_precipitation_series = lambda: (
+            (self.fingerprint, self.source, {period: self.values[period] for period in PERIODS})
+            if self.ready else None)
+        self.change_native_period_quietly('30')
+        self.native.txtRainfall.clear()
+        self.native.txtRainfall.setEnabled(False)
+        self.query_period = 200
+        self.requested.clear()
+        self.update()
+        editor = self.native.txtRainfall.findChild(QLineEdit, 'hidrocaumax_decimal_txtRainfall')
+        self.assertEqual(set(self.requested), {30.})
+        self.assertEqual(editor.text(), '58,86')
+        self.assertTrue(editor.isReadOnly())
+        self.assertEqual(self.native.txtRainfall.text(), '')
+        with self.native._hidrocaumax_precipitation_context():
+            self.assertEqual(set(self.native.basinCalc.rain), set(PERIODS))
+        self.assertIs(self.native.basinCalc.rain, self.original)
+        self.ready = False
+        self.update()
+        self.assertEqual(editor.text(), '')
+
     def test_native_period_change_applies_its_basin_mean_before_the_single_flow(self):
         self.values[25] = 74.123456789
         self.query_period = 200
