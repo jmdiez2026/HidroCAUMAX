@@ -20,6 +20,7 @@ def legacy_controls(**changes):
 
 def inputs():
     return dict(area_km2=3., precipitation_mm=84.321987654321,
+                daily_intensity_mm_h=2.67,
                 concentration_time_h=4.111234567890123, torrentiality=9.123456789012,
                 return_period=100.)
 
@@ -87,6 +88,13 @@ class StormBlocksStateTests(unittest.TestCase):
                 self.assertEqual(normalise_storm_state(state), state)
                 state['inputs'] = {key: None for key in inputs()}
                 self.assertEqual(normalise_storm_state(state), state)
+                legacy_inputs = {key: value for key, value in inputs().items()
+                                 if key != 'daily_intensity_mm_h'}
+                migrated = normalise_storm_state(dict(version=1, controls=config,
+                                                      inputs=legacy_inputs))
+                self.assertEqual(migrated['inputs']['daily_intensity_mm_h'], None)
+                self.assertEqual({key: value for key, value in migrated['inputs'].items()
+                                  if key != 'daily_intensity_mm_h'}, legacy_inputs)
         for invalid in (dict(config, block_minutes=3.), dict(config, duration_hours=1.)):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 normalise_controls(invalid)

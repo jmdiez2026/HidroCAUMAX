@@ -115,7 +115,15 @@ def normalise_storm_state(value):
         raise ValueError('La versión del estado de Aguacero Bloques no es compatible.')
     inputs = value['inputs']
     if inputs is not None:
-        if not isinstance(inputs, Mapping) or set(inputs) != set(STORM_INPUT_KEYS):
+        legacy_keys = set(STORM_INPUT_KEYS) - {'daily_intensity_mm_h'}
+        if not isinstance(inputs, Mapping):
+            raise ValueError('Faltan entradas de la cuenca para el aguacero.')
+        if set(inputs) == legacy_keys:
+            # Id-T was added for the header text; it is not needed to rebuild
+            # the storm calculation, so retain older saved sessions as such.
+            inputs = dict(inputs)
+            inputs['daily_intensity_mm_h'] = None
+        elif set(inputs) != set(STORM_INPUT_KEYS):
             raise ValueError('Faltan entradas de la cuenca para el aguacero.')
         checked = {}
         for key in STORM_INPUT_KEYS:
