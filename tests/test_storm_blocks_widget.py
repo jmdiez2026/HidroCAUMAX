@@ -9,7 +9,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QEvent, QPoint, QPointF, QRectF, Qt
-from qgis.PyQt.QtGui import QFont, QImage, QMouseEvent, QPainter, QWheelEvent
+from qgis.PyQt.QtGui import QColor, QFont, QImage, QMouseEvent, QPainter, QWheelEvent
 from qgis.PyQt.QtTest import QSignalSpy, QTest
 from qgis.PyQt.QtWidgets import QBoxLayout, QCheckBox, QComboBox, QPushButton, QScrollArea
 from qgis.core import QgsApplication
@@ -94,6 +94,8 @@ class StormBlocksWidgetTests(unittest.TestCase):
         self.assertTrue(w.duration_warning.isHidden())
         w.set_source_context('snczi')
         self.app.processEvents()
+        self.assertFalse(w.scs_runoff_check.isEnabled())
+        self.assertFalse(w.scs_runoff_check.isChecked())
         self.assertEqual(w.duration_mode_combo.currentData(), 'tc')
         self.assertTrue(w.duration_warning.isVisible())
         self.assertIn('cuencas de tamaño &gt;50 km²', w.duration_warning.toolTip())
@@ -128,6 +130,44 @@ class StormBlocksWidgetTests(unittest.TestCase):
         self.assertTrue(w.export_button.isEnabled())
         original['precipitation_mm'] = 999
         self.assertEqual(w.inputs['precipitation_mm'], copied['precipitation_mm'])
+
+    def test_scs_runoff_check_adds_incremental_red_table_column_and_plot_series(self):
+        w = self.widget
+        result = self.ready()
+        w.set_runoff_context({'coefficient': .41, 'threshold_mm': 15.2})
+        self.assertTrue(w.scs_runoff_check.isEnabled())
+        self.assertEqual(w.block_table.columnCount(), 5)
+        w.scs_runoff_check.setChecked(True)
+        self.app.processEvents()
+        from caumax_consulta.runoff_comparison import scs_interval_runoff, scs_runoff_depth
+        increments = scs_interval_runoff(
+            (row.cumulative_mm for row in result.blocks), 15.2)
+        self.assertEqual(len(increments), len(result.blocks))
+        self.assertAlmostEqual(sum(increments), scs_runoff_depth(result.total_depth_mm, 15.2))
+        self.assertTrue(w.block_plot.show_scs_runoff)
+        self.assertEqual(w.block_plot.scs_runoff, increments)
+        image = QImage(800, 420, QImage.Format_ARGB32)
+        image.fill(Qt.white)
+        painter = QPainter(image)
+        w.block_plot.paint_to(painter, QRectF(0, 0, 800, 420))
+        painter.end()
+        self.assertTrue(any(image.pixelColor(x, y) == QColor('#c62828')
+                            for y in range(image.height())
+                            for x in range(image.width())))
+        self.assertEqual(w.block_table.columnCount(), 6)
+        self.assertEqual(w.block_table.horizontalHeaderItem(5).text(), 'Escorrentía SCS\n(mm)')
+        for index, value in enumerate(increments):
+            item = w.block_table.item(index, 5)
+            self.assertEqual(item.data(Qt.UserRole), value)
+            self.assertEqual(item.foreground().color(), QColor('#c62828'))
+        w.ordinate_combo.setCurrentIndex(w.ordinate_combo.findData('intensity'))
+        self.assertFalse(w.block_plot.show_scs_runoff)
+        self.assertEqual(w.block_table.columnCount(), 6)
+        w.set_runoff_context(None)
+        self.assertFalse(w.scs_runoff_check.isEnabled())
+        self.assertFalse(w.block_plot.show_scs_runoff)
+        self.assertEqual(w.block_table.columnCount(), 5)
+        self.assertIs(w.result, result)
 
     def test_Tc_duration_tracks_inputs_and_N_divides_the_exact_duration(self):
         w = self.widget
@@ -272,7 +312,7 @@ class StormBlocksWidgetTests(unittest.TestCase):
         self.assertIs(w.result, result)
         self.assertEqual(w.inputs, native_inputs())
 
-    def test_snapshot_restore_keeps_v2_configuration_styles_and_disclosures(self):
+    def test_snapshot_restore_keeps_v3_configuration_styles_and_disclosures(self):
         w = self.widget
         self.ready()
         config = dict(ui.DEFAULT_CONFIG, block_count=9, block_minutes=2.5,
@@ -307,7 +347,7 @@ class StormBlocksWidgetTests(unittest.TestCase):
         self.assertEqual(w.result.duration_minutes, 22.5)
         self.assertEqual(w.result.config.block_minutes, 2.5)
         self.assertEqual(w.duration_mode_combo.currentData(), 'custom')
-        self.assertEqual(w.snapshot()['version'], 2)
+        self.assertEqual(w.snapshot()['version'], 3)
         for key in ('grid', 'idf_style', 'block_style'):
             self.assertEqual(w.snapshot()[key], old[key])
         self.assertFalse(w.pluviogram_disclosure.isChecked())
@@ -433,9 +473,15 @@ class StormBlocksWidgetTests(unittest.TestCase):
                         self.assertEqual(w.pattern_combo.toolTip(), w.pattern_combo.currentText())
                         self.assertGreaterEqual(w.pattern_combo.view().minimumWidth(),
                             w.pattern_combo.fontMetrics().horizontalAdvance(w.pattern_combo.currentText()) + 20)
-                        checks = (w.ordinate_label, w.ordinate_combo, w.labels_check, w.accumulated_check)
-                        centers = [control.geometry().center().y() for control in checks]
-                        self.assertLessEqual(max(centers) - min(centers), 1)
+                        graph_row = (w.ordinate_label, w.ordinate_combo)
+                        graph_centers = [control.geometry().center().y() for control in graph_row]
+                        self.assertLessEqual(max(graph_centers) - min(graph_centers), 1)
+                        option_row = (w.labels_check, w.accumulated_check, w.scs_runoff_check)
+                        option_centers = [control.geometry().center().y() for control in option_row]
+                        self.assertLessEqual(max(option_centers) - min(option_centers), 1)
+                        self.assertGreater(option_centers[0], graph_centers[0])
+                        if width >= 670:
+                            self.assertEqual(w.block_controls_scroll.horizontalScrollBar().maximum(), 0)
                         for plot in (w.idf_plot, w.block_plot):
                             self.assertGreaterEqual(plot.height(), 200)
                             self.assertLessEqual(plot.height(), 224)
@@ -443,6 +489,8 @@ class StormBlocksWidgetTests(unittest.TestCase):
                                            w.block_plot.mapTo(w, QPoint(0, w.block_plot.height())).y())
                         if width == 400 and (mode == 'custom' or font_size == 12):
                             self.assertGreater(w.controls_scroll.horizontalScrollBar().maximum(), 0)
+                        elif width == 670 and font_size == 12 and mode == 'custom':
+                            self.assertLessEqual(w.controls_scroll.horizontalScrollBar().maximum(), 180)
                         elif width == 670:
                             self.assertEqual(w.controls_scroll.horizontalScrollBar().maximum(), 0)
                         self.assertFalse(w.block_table.isVisible())

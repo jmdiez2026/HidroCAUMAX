@@ -30,12 +30,13 @@ class StormBlocksStateTests(unittest.TestCase):
         original = deepcopy(legacy)
         migrated = normalise_controls(legacy)
         self.assertEqual(legacy, original)
-        self.assertEqual(migrated['version'], 2)
+        self.assertEqual(migrated['version'], 3)
         self.assertEqual(migrated['duration_mode'], 'custom')
         self.assertEqual(migrated['duration_hours'], 80 / 60)
         self.assertEqual(migrated['block_minutes'], 5.)
         self.assertFalse(migrated['pluviogram_table_expanded'])
         self.assertFalse(migrated['idf_table_expanded'])
+        self.assertFalse(migrated['show_scs_runoff'])
         for key in ('block_count', 'block_minutes', 'pattern', 'labels', 'grid',
                     'show_accumulated', 'ordinate', 'idf_style', 'block_style'):
             self.assertEqual(migrated[key], legacy[key])
@@ -47,24 +48,35 @@ class StormBlocksStateTests(unittest.TestCase):
             duration_hours=migrated['duration_hours'])
         self.assertEqual(old_result, new_result)
 
-    def test_v2_round_trip_keeps_unrounded_duration_interval_inputs_and_table_flags(self):
+    def test_v3_round_trip_keeps_unrounded_duration_and_scs_preference(self):
         config = normalise_controls(legacy_controls())
         tc = inputs()['concentration_time_h']
         resolved = resolve_duration_config(concentration_time_h=tc, block_count=29)
         config.update(duration_mode='tc', duration_hours=resolved.duration_hours,
                       block_count=resolved.block_count, block_minutes=resolved.block_minutes,
-                      pluviogram_table_expanded=True, idf_table_expanded=True)
+                      pluviogram_table_expanded=True, idf_table_expanded=True,
+                      show_scs_runoff=True)
         state = dict(version=1, controls=config, inputs=inputs())
         serialized = json.dumps(state, allow_nan=False)
         checked = normalise_storm_state(json.loads(serialized))
         self.assertEqual(checked, state)
         self.assertEqual(checked['controls']['duration_hours'], tc)
+        self.assertTrue(checked['controls']['show_scs_runoff'])
         self.assertNotEqual(checked['controls']['block_minutes'],
                             round(checked['controls']['block_minutes'], 2))
         checked['controls']['idf_style']['color'] = '#000000'
         checked['inputs']['precipitation_mm'] = 1.
         self.assertEqual(state['controls']['idf_style']['color'], '#173d52')
         self.assertEqual(state['inputs']['precipitation_mm'], inputs()['precipitation_mm'])
+
+    def test_v2_migrates_with_scs_runoff_display_disabled(self):
+        v3 = normalise_controls(legacy_controls())
+        v2 = dict(v3)
+        v2['version'] = 2
+        v2.pop('show_scs_runoff')
+        migrated = normalise_controls(v2)
+        self.assertEqual(migrated['version'], 3)
+        self.assertFalse(migrated['show_scs_runoff'])
 
     def test_pending_durations_and_missing_inputs_remain_pending(self):
         config = normalise_controls(legacy_controls())
@@ -104,7 +116,7 @@ class StormBlocksStateTests(unittest.TestCase):
     def test_nonfinite_corrupted_and_inconsistent_controls_are_rejected(self):
         original = normalise_controls(legacy_controls())
         bad_values = (
-            ('version', True), ('version', 3), ('duration_mode', 'legacy'),
+            ('version', True), ('version', 4), ('duration_mode', 'legacy'),
             ('duration_hours', None), ('duration_hours', 0), ('duration_hours', -1),
             ('duration_hours', True), ('duration_hours', '1'),
             ('duration_hours', math.nan), ('duration_hours', math.inf),
@@ -113,6 +125,7 @@ class StormBlocksStateTests(unittest.TestCase):
             ('block_minutes', math.inf), ('block_minutes', 10 ** 400),
             ('block_minutes', 5.01), ('block_count', 17), ('block_count', False),
             ('pluviogram_table_expanded', 1), ('idf_table_expanded', 'true'),
+            ('show_scs_runoff', 1),
         )
         for key, value in bad_values:
             with self.subTest(key=key, value=value), self.assertRaises(ValueError):

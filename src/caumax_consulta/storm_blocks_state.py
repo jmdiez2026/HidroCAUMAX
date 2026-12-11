@@ -1,8 +1,8 @@
 """Portable, finite design-storm inputs and presentation preferences.
 
-Control version 2 stores the selected Tc/custom duration without display
-rounding.  Version 1 is migrated to a custom N*dt duration, so reopening a
-legacy application never substitutes the basin's Tc for its saved design.
+Control version 3 stores the selected Tc/custom duration without display
+rounding and the optional SCS runoff display.  Earlier versions migrate with
+the new display disabled, preserving their previous appearance.
 """
 
 from collections.abc import Mapping
@@ -17,6 +17,7 @@ _CONTROL_KEYS_V1 = {'version', 'block_count', 'block_minutes', 'pattern', 'label
                     'grid', 'show_accumulated', 'ordinate', 'idf_style', 'block_style'}
 _TABLE_FLAGS = ('pluviogram_table_expanded', 'idf_table_expanded')
 _CONTROL_KEYS_V2 = _CONTROL_KEYS_V1 | {'duration_mode', 'duration_hours', *_TABLE_FLAGS}
+_CONTROL_KEYS_V3 = _CONTROL_KEYS_V2 | {'show_scs_runoff'}
 
 
 def _finite_number(value):
@@ -33,7 +34,7 @@ def _positive_number(value):
 
 
 def normalise_controls(value):
-    """Return independent v2 controls, preserving invalid-domain draft data.
+    """Return independent v3 controls, preserving invalid-domain draft data.
 
     The calculation owns the positive, <=24-hour restriction.  Persistence
     retains a missing or finite, consistent draft outside that domain so the
@@ -42,9 +43,10 @@ def normalise_controls(value):
     if not isinstance(value, Mapping):
         raise ValueError('La configuración de Aguacero Bloques no es válida.')
     version = value.get('version')
-    if type(version) is not int or version not in (1, 2):
+    if type(version) is not int or version not in (1, 2, 3):
         raise ValueError('La versión de Aguacero Bloques no es compatible.')
-    expected_keys = _CONTROL_KEYS_V1 if version == 1 else _CONTROL_KEYS_V2
+    expected_keys = {1: _CONTROL_KEYS_V1, 2: _CONTROL_KEYS_V2,
+                     3: _CONTROL_KEYS_V3}[version]
     if set(value) != expected_keys:
         raise ValueError('La configuración de Aguacero Bloques no es válida.')
     count, minutes, pattern = value['block_count'], value['block_minutes'], value['pattern']
@@ -72,13 +74,17 @@ def normalise_controls(value):
             # by one floating-point bit; display rounding is not acceptable.
             if not math.isclose(minutes, float(hours) * 60 / count, rel_tol=1e-12, abs_tol=0):
                 raise ValueError('La duración guardada no coincide con N × Δt.')
-    result = dict(version=2, block_count=count,
+    result = dict(version=3, block_count=count,
                   block_minutes=None if minutes is None else float(minutes), pattern=pattern,
                   duration_mode=mode, duration_hours=None if hours is None else float(hours))
     for key in ('labels', 'grid', 'show_accumulated'):
         if type(value[key]) is not bool:
             raise ValueError('Una casilla de Aguacero Bloques no es válida.')
         result[key] = value[key]
+    show_scs_runoff = False if version in (1, 2) else value['show_scs_runoff']
+    if type(show_scs_runoff) is not bool:
+        raise ValueError('La casilla de escorrentía SCS no es válida.')
+    result['show_scs_runoff'] = show_scs_runoff
     for key in _TABLE_FLAGS:
         flag = False if version == 1 else value[key]
         if type(flag) is not bool:

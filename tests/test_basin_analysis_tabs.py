@@ -194,7 +194,7 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 else:
                     self.assertEqual(dialog.windowTitle(), 'HidroCAUMAX · IC-5.2-Análisis Cuenca')
                 labels = ['Caudales Máximos (Qci-n)' if snczi else 'Caudales Máximos (Qp-T)',
-                          'Lluvias Máximas (Pd-T)', 'Morfometría', 'Umbral Escorrentía (Po)', 'Agroclimático']
+                          'Lluvias Máximas (Pd-T)', 'Morfometría', 'Umbral Po', 'Agroclimático']
                 labels.append('Aguacero Bloques')
                 self.assertEqual([tabs.tabText(i) for i in range(count)], labels)
                 pages = tuple(tabs.widget(i) for i in range(count))

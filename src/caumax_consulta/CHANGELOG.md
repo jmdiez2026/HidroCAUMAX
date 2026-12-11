@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.108 (11/12/2026)
+
+- Método racional: la fila de precipitación Pd-T queda centrada verticalmente; el valor se distingue con fondo azul claro y texto azul oscuro.
+- Análisis de cuenca: la pestaña «Umbral Escorrentía (Po)» pasa a llamarse «Umbral Po».
+- Aguacero Bloques: «Escorrentía SCS» muestra en rojo la escorrentía incremental de cada intervalo y añade la columna correspondiente a los valores del pluviograma. Se usa el P₀′ corregido del cálculo racional aceptado y la suma coincide con la escorrentía SCS-MOPU del aguacero completo.
+
 # HidroCAUMAX 1.0.107 (10/12/2026)
 
 - El filtro de eventos del CRS solo revisa la barra propia de CAUMAX y sus menús principales. Evita reconectar señales de barras transitorias mientras QGIS está descargando el complemento oficial.

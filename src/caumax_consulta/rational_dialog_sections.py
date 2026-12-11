@@ -149,7 +149,7 @@ class RationalCompactSections(QObject):
                 continue
             position = grid.getItemPosition(index)
             self._label_geometry.append((label, label.wordWrap(), label.minimumWidth(),
-                                         label.maximumWidth(), label.sizePolicy()))
+                                         label.maximumWidth(), label.sizePolicy(), label.alignment()))
             label.setWordWrap(False)
             label.setMinimumWidth(0)
             label.setMaximumWidth(16777215)
@@ -189,6 +189,10 @@ class RationalCompactSections(QObject):
         for label, *_ in self._label_geometry:
             if sip.isdeleted(label):
                 continue
+            if label.objectName() == 'labelRainfall':
+                alignment = Qt.AlignLeft | Qt.AlignVCenter
+                if label.alignment() != alignment:
+                    label.setAlignment(alignment)
             if label.wordWrap():
                 label.setWordWrap(False)
             width = label.sizeHint().width()
@@ -485,13 +489,14 @@ class RationalCompactSections(QObject):
                 field.setMaximumWidth(maximum)
                 field.setMinimumWidth(minimum)
                 field.setSizePolicy(policy)
-        for label, wrap, minimum, maximum, policy in self._label_geometry:
+        for label, wrap, minimum, maximum, policy, alignment in self._label_geometry:
             if not sip.isdeleted(label):
                 label.setMinimumWidth(0)
                 label.setMaximumWidth(maximum)
                 label.setMinimumWidth(minimum)
                 label.setWordWrap(wrap)
                 label.setSizePolicy(policy)
+                label.setAlignment(alignment)
         if self._recommended is not None:
             button, minimum, maximum = self._recommended
             if not sip.isdeleted(button):

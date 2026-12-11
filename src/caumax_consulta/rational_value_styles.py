@@ -18,7 +18,7 @@ from .rational_precipitation_link import install_precipitation_link
 
 FINAL_FIELDS = frozenset(('txtArea', 'txtIntensity', 'txtCFactor', 'txtUniformity'))
 CORRECTOR_COLOR = '#003366'
-RAINFALL_BACKGROUND = '#FFF2F2'
+RAINFALL_BACKGROUND = '#EAF4FF'
 CLIMATE_BACKGROUND = '#ECF8FF'
 _ATTRIBUTE = '_hidrocaumax_rational_value_styles'
 _LABELS = ('label', 'label_18', 'label_4', 'label_3', 'label_14', 'labelIntensity',
@@ -200,11 +200,6 @@ class RationalValueStyles(QObject):
             different = (actual is not None and self.corrected_p0_reference is not None
                          and not math.isclose(actual, self.corrected_p0_reference,
                                               rel_tol=0, abs_tol=1e-10))
-            rainfall = getattr(self.dialog, 'txtRainfall', None)
-            rain_value = _number(rainfall.text()) if rainfall is not None else None
-            rain_changed = (rain_value is not None and self.rainfall_reference is not None
-                            and not math.isclose(rain_value, self.rainfall_reference,
-                                                 rel_tol=0, abs_tol=1e-10))
             for record in self._records.values():
                 widget, base, applied = record
                 if sip.isdeleted(widget):
@@ -214,7 +209,7 @@ class RationalValueStyles(QObject):
                     base = record[1] = rational_style_base(current)
                 name = widget.objectName().removeprefix('hidrocaumax_decimal_')
                 precipitation_input = name in ('txtRainfall', 'txtClimateChangeCcc')
-                color = (('red' if rain_changed else CORRECTOR_COLOR) if precipitation_input else
+                color = (CORRECTOR_COLOR if precipitation_input else
                          CORRECTOR_COLOR if name == 'txtP0Corrector' else
                          'red' if different and name in ('txtCorrectedP0', 'label_21') else None)
                 declarations = f'font-weight: {rational_value_weight(widget)};'

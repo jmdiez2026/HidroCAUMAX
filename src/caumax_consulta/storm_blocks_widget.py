@@ -9,7 +9,7 @@ from html import escape
 import math
 
 from qgis.PyQt.QtCore import QEvent, QLocale, QPointF, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
-from qgis.PyQt.QtGui import QColor, QPainter, QPainterPath, QPen
+from qgis.PyQt.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen
 from qgis.PyQt.QtWidgets import (
     QAbstractItemView, QBoxLayout, QCheckBox, QComboBox,
     QDoubleSpinBox, QGridLayout, QGroupBox,
@@ -33,10 +33,10 @@ SNCZI_DURATION_WARNING = (
 )
 
 DEFAULT_CONFIG = {
-    'version': 2, 'duration_mode': 'tc', 'duration_hours': None,
+    'version': 3, 'duration_mode': 'tc', 'duration_hours': None,
     'block_count': 10, 'block_minutes': None,
     'pattern': PATTERNS[0][0], 'labels': True, 'grid': True,
-    'show_accumulated': True, 'ordinate': 'precipitation',
+    'show_accumulated': True, 'show_scs_runoff': False, 'ordinate': 'precipitation',
     'pluviogram_table_expanded': False, 'idf_table_expanded': False,
     'idf_style': {'color': '#207caa', 'width': 2., 'line_style': 'dashed'},
     'block_style': {'color': '#4b9dc1', 'width': 2., 'line_style': 'dashed'},
@@ -418,12 +418,22 @@ class StormBlocksPlot(_StormPlot):
         super().__init__(parent)
         self.ordinate = 'precipitation'
         self.show_accumulated = True
+        self.show_scs_runoff = False
+        self.scs_runoff = ()
         self.style = deepcopy(DEFAULT_CONFIG['block_style'])
         self.setAccessibleName('Pluviograma sintético por bloques y precipitación acumulada')
+        self.setAccessibleDescription(
+            'Al activar Escorrentía SCS, muestra las aportaciones incrementales por intervalo en rojo.')
 
     def set_result(self, result):
         self._full_view = (0., result.duration_minutes if result else 1.)
+        if result is None:
+            self.scs_runoff = ()
         super().set_result(result)
+
+    def set_scs_runoff(self, values):
+        self.scs_runoff = tuple(values or ())
+        self.update()
 
     def _right_margin(self):
         return max(58, self.fontMetrics().horizontalAdvance('000,00') + 24) if self.show_accumulated else 24
@@ -431,6 +441,8 @@ class StormBlocksPlot(_StormPlot):
     def _draw(self, painter):
         rows = self.result.blocks
         key = 'intensity_mm_h' if self.ordinate == 'intensity' else 'depth_mm'
+        show_runoff = (self.show_scs_runoff and self.ordinate == 'precipitation'
+                       and len(self.scs_runoff) == len(rows))
         maximum, ticks = _limits(max(getattr(row, key) for row in rows) * 1.12)
         end = self.result.duration_minutes
         step = max(1, math.ceil(len(rows) / max(3, self.width() // 55)))
@@ -444,13 +456,29 @@ class StormBlocksPlot(_StormPlot):
         rect = self.plot_rect()
         painter.save()
         painter.setClipRect(rect.adjusted(-1, -1, 1, 1))
-        for row in rows:
+        for index, row in enumerate(rows):
             x1, x2 = self._x(row.start_minutes), self._x(row.end_minutes)
+            width = max(0, x2 - x1)
+            if show_runoff:
+                gap = min(1.5, width * .04)
+                rainfall_width = max(0, (width - gap) / 2)
+                runoff_width = max(0, width - gap - rainfall_width)
+                rainfall_x = x1
+                runoff_x = x1 + rainfall_width + gap
+            else:
+                rainfall_width, rainfall_x = width, x1
             height = getattr(row, key) / maximum * rect.height()
-            bar = QRectF(x1, rect.bottom() - height, max(0, x2 - x1), height)
+            bar = QRectF(rainfall_x, rect.bottom() - height, rainfall_width, height)
             painter.setBrush(QColor(self.style['color']))
             painter.setPen(QPen(QColor(self.style['color']).darker(120), .7))
             painter.drawRect(bar)
+            if show_runoff and self.scs_runoff[index] > 0:
+                runoff_height = self.scs_runoff[index] / maximum * rect.height()
+                runoff_bar = QRectF(runoff_x, rect.bottom() - runoff_height,
+                                    runoff_width, runoff_height)
+                painter.setBrush(QColor('#c62828'))
+                painter.setPen(QPen(QColor('#8e1717'), .7))
+                painter.drawRect(runoff_bar)
             if self.labels:
                 text = _number(getattr(row, key))
                 text_width = self.fontMetrics().horizontalAdvance(text) + 5
@@ -460,6 +488,25 @@ class StormBlocksPlot(_StormPlot):
                     painter.drawText(QRectF((x1 + x2 - label_width) / 2,
                                            bar.top() - self.fontMetrics().height() - 3,
                                            label_width, self.fontMetrics().height()), Qt.AlignCenter, text)
+        if show_runoff:
+            legend_y = 5
+            rainfall_legend = 'P por bloque'
+            rainfall_label_width = self.fontMetrics().horizontalAdvance(rainfall_legend)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(self.style['color']))
+            painter.drawRect(QRectF(rect.left() + 5, legend_y + 3, 10, 10))
+            painter.setPen(QColor('#405768'))
+            painter.drawText(QRectF(rect.left() + 19, legend_y, rainfall_label_width + 2, 16),
+                             Qt.AlignVCenter, rainfall_legend)
+            offset = 19 + rainfall_label_width + 8
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor('#c62828'))
+            painter.drawRect(QRectF(rect.left() + offset, legend_y + 3, 10, 10))
+            painter.setPen(QColor('#405768'))
+            runoff_legend = 'Escorrentía SCS'
+            painter.drawText(QRectF(rect.left() + offset + 14, legend_y,
+                                    self.fontMetrics().horizontalAdvance(runoff_legend) + 2, 16),
+                             Qt.AlignVCenter, runoff_legend)
         if self.show_accumulated:
             cumulative_max, cumulative_ticks = _limits(max(row.cumulative_mm for row in rows) * 1.04)
             path = QPainterPath(QPointF(self._x(0), rect.bottom()))
@@ -492,12 +539,16 @@ class StormBlocksPlot(_StormPlot):
             return
         low, high = self.view
         minute = low + (event.pos().x() - self.plot_rect().left()) / self.plot_rect().width() * (high - low)
-        row = next((row for row in self.result.blocks if row.start_minutes <= minute <= row.end_minutes), None)
-        if row:
-            QToolTip.showText(event.globalPos(),
-                             f"Bloque {row.index}: {_compact(row.start_minutes)}–{_compact(row.end_minutes)} min\n"
-                             f"P = {_number(row.depth_mm)} mm; I = {_number(row.intensity_mm_h)} mm/h\n"
-                             f"Acumulada = {_number(row.cumulative_mm)} mm", self)
+        row_index = next((index for index, row in enumerate(self.result.blocks)
+                          if row.start_minutes <= minute <= row.end_minutes), None)
+        if row_index is not None:
+            row = self.result.blocks[row_index]
+            details = (f"Bloque {row.index}: {_compact(row.start_minutes)}–{_compact(row.end_minutes)} min\n"
+                       f"P = {_number(row.depth_mm)} mm; I = {_number(row.intensity_mm_h)} mm/h\n"
+                       f"Acumulada = {_number(row.cumulative_mm)} mm")
+            if len(self.scs_runoff) == len(self.result.blocks):
+                details += f"\nEscorrentía SCS del intervalo = {_number(self.scs_runoff[row_index])} mm"
+            QToolTip.showText(event.globalPos(), details, self)
 
 
 class StormBlocksWidget(QWidget):
@@ -659,9 +710,10 @@ class StormBlocksWidget(QWidget):
         self.idf_panel.layout().addWidget(self.idf_plot)
 
         self.block_controls = QWidget(self.block_panel)
-        self._block_controls = QHBoxLayout(self.block_controls)
+        self._block_controls = QGridLayout(self.block_controls)
         self._block_controls.setContentsMargins(0, 0, 0, 0)
-        self._block_controls.setSpacing(6)
+        self._block_controls.setHorizontalSpacing(3)
+        self._block_controls.setVerticalSpacing(2)
         self.ordinate_label = QLabel('Tipo gráfico', self.block_controls)
         self.ordinate_combo = QComboBox(self.block_controls)
         self.ordinate_combo.addItem('Pluviograma (mm)', 'precipitation')
@@ -671,9 +723,19 @@ class StormBlocksWidget(QWidget):
         self.labels_check.setChecked(True)
         self.accumulated_check = QCheckBox('Acumulada', self.block_controls)
         self.accumulated_check.setChecked(True)
-        for control in (self.ordinate_label, self.ordinate_combo, self.labels_check, self.accumulated_check):
-            self._block_controls.addWidget(control)
-        self._block_controls.addStretch(1)
+        self.scs_runoff_check = QCheckBox('Escorrentía SCS', self.block_controls)
+        self.scs_runoff_check.setObjectName('HidroCAUMAXSCSRunoff')
+        self.scs_runoff_check.setEnabled(False)
+        self.scs_runoff_check.setToolTip(
+            'Muestra la escorrentía SCS-MOPU incremental por bloque usando el umbral corregido P₀′. '
+            'Las columnas rojas se ven en modo Pluviograma (mm); la tabla también muestra los valores.')
+        self._block_controls.addWidget(self.ordinate_label, 0, 0)
+        self._block_controls.addWidget(self.ordinate_combo, 0, 1)
+        self._block_controls.addWidget(self.labels_check, 1, 0)
+        self._block_controls.addWidget(self.accumulated_check, 1, 1)
+        self._block_controls.addWidget(self.scs_runoff_check, 1, 2)
+        self._block_controls.setColumnStretch(3, 1)
+        self._apply_compact_toolbar_font()
         self.block_controls_scroll = _HorizontalControlArea(self.block_controls, self.block_panel)
         self.block_panel.layout().addWidget(self.block_controls_scroll)
         self.block_panel.layout().addWidget(self.block_plot)
@@ -705,7 +767,7 @@ class StormBlocksWidget(QWidget):
         self.block_minutes.valueChanged.connect(lambda: self._controls_changed('block_minutes'))
         self.pattern_combo.currentIndexChanged.connect(lambda: self._controls_changed('pattern'))
         self.ordinate_combo.currentIndexChanged.connect(self._presentation_changed)
-        for control in (self.labels_check, self.accumulated_check):
+        for control in (self.labels_check, self.accumulated_check, self.scs_runoff_check):
             control.toggled.connect(self._presentation_changed)
         self.set_source_context('rational')
         self._resolve_duration()
@@ -813,6 +875,55 @@ class StormBlocksWidget(QWidget):
             return
         self._runoff_context = context
         self._update_runoff_comparison()
+        self._update_scs_runoff()
+
+    def _scs_runoff_available(self):
+        return (self._source_context == 'rational' and isinstance(self._runoff_context, dict)
+                and _finite(self._runoff_context.get('threshold_mm'), zero=True))
+
+    def _scs_runoff_values(self):
+        if (self.result is None or not self.scs_runoff_check.isChecked()
+                or not self._scs_runoff_available()):
+            return None
+        from .runoff_comparison import scs_interval_runoff
+        try:
+            return scs_interval_runoff(
+                (row.cumulative_mm for row in self.result.blocks),
+                self._runoff_context['threshold_mm'])
+        except (ValueError, TypeError, ArithmeticError):
+            return None
+
+    def _sync_block_table_columns(self, has_scs_runoff):
+        table = self.block_table
+        expected = 6 if has_scs_runoff else 5
+        if table.columnCount() != expected:
+            table.setColumnCount(expected)
+        table.horizontalHeaderItem(4).setToolTip('Precipitación acumulada (mm)')
+        if has_scs_runoff:
+            header = QTableWidgetItem('Escorrentía SCS\n(mm)')
+            header.setToolTip('Escorrentía incremental SCS-MOPU del intervalo, en milímetros.')
+            header.setTextAlignment(Qt.AlignCenter)
+            table.setHorizontalHeaderItem(5, header)
+            table.horizontalHeader().setSectionResizeMode(QHeaderView.Fixed)
+
+    def _update_scs_runoff(self, refresh_table=True):
+        if not hasattr(self, 'scs_runoff_check'):
+            return
+        available = self._scs_runoff_available()
+        self.scs_runoff_check.setEnabled(available)
+        self.scs_runoff_check.setToolTip(
+            'Muestra la escorrentía SCS-MOPU incremental por bloque usando el umbral corregido P₀′. '
+            'Las columnas rojas se ven en modo Pluviograma (mm); la tabla también muestra los valores.'
+            if available else
+            'La escorrentía SCS requiere el umbral corregido P₀′ del cálculo del Método racional.')
+        values = self._scs_runoff_values()
+        self.block_plot.show_scs_runoff = bool(
+            values is not None and self.ordinate_combo.currentData() == 'precipitation')
+        self.block_plot.set_scs_runoff(values)
+        if self.result is not None and refresh_table:
+            self._fill_tables()
+        else:
+            self._sync_block_table_columns(values is not None)
 
     def _update_runoff_comparison(self):
         if (self._source_context != 'rational' or self.result is None
@@ -869,6 +980,7 @@ class StormBlocksWidget(QWidget):
             plot.update()
         self._update_input_label()
         self._update_runoff_comparison()
+        self._update_scs_runoff()
         if self.result is None and not self._input_message and self._missing_inputs():
             self.status_label.setText(self._missing_message(self._missing_inputs()))
             self.status_label.show()
@@ -990,6 +1102,7 @@ class StormBlocksWidget(QWidget):
         self.block_table.setRowCount(0)
         self.summary_label.clear()
         self._update_runoff_comparison()
+        self._update_scs_runoff(refresh_table=False)
         self.export_button.setEnabled(False)
         self.result_changed.emit()
 
@@ -1023,6 +1136,7 @@ class StormBlocksWidget(QWidget):
         self.result = result
         self.idf_plot.set_result(result)
         self.block_plot.set_result(result)
+        self._update_scs_runoff(refresh_table=False)
         self._fill_tables()
         self.summary_label.setText(
             f"Id-T={_number(result.daily_intensity_mm_h)} mm/h · "
@@ -1035,6 +1149,8 @@ class StormBlocksWidget(QWidget):
         self.result_changed.emit()
 
     def _fill_tables(self):
+        scs_runoff = self._scs_runoff_values()
+        self._sync_block_table_columns(scs_runoff is not None)
         for table, rows in ((self.idf_table, self.result.idf), (self.block_table, self.result.blocks)):
             table.setRowCount(len(rows))
             for index, row in enumerate(rows):
@@ -1047,12 +1163,18 @@ class StormBlocksWidget(QWidget):
                               row.intensity_mm_h, row.cumulative_mm)
                     texts = [str(row.index), f"{_compact(row.start_minutes)}–{_compact(row.end_minutes)}",
                              *(_number(value) for value in values[2:])]
+                    if scs_runoff is not None:
+                        values += (scs_runoff[index],)
+                        texts.append(_number(scs_runoff[index]))
                     highlight = row.index == self.result.peak_block_index
                 for column, (text, value) in enumerate(zip(texts, values)):
                     item = QTableWidgetItem(text)
                     item.setData(Qt.UserRole, value)
                     item.setTextAlignment(Qt.AlignCenter)
                     item.setToolTip(text)
+                    if table is self.block_table and column == 5:
+                        item.setForeground(QBrush(QColor('#c62828')))
+                        item.setToolTip(f'Escorrentía SCS-MOPU incremental: {text} mm')
                     if highlight:
                         item.setBackground(QColor('#fff0cc'))
                     table.setItem(index, column, item)
@@ -1079,6 +1201,7 @@ class StormBlocksWidget(QWidget):
         self.idf_plot.grid = self.block_plot.grid = self._grid
         self.block_plot.show_accumulated = self.accumulated_check.isChecked()
         self.block_plot.ordinate = self.ordinate_combo.currentData()
+        self._update_scs_runoff(refresh_table=True)
         self._fit_block_columns()
         self.idf_plot.update()
         self.block_plot.update()
@@ -1087,12 +1210,13 @@ class StormBlocksWidget(QWidget):
 
     def snapshot(self):
         return dict(
-            version=2, duration_mode=self.duration_mode_combo.currentData(),
+            version=3, duration_mode=self.duration_mode_combo.currentData(),
             duration_hours=self._duration_hours_value,
             block_count=self.block_count.value(),
             block_minutes=self._block_minutes_exact,
             pattern=self.pattern_combo.currentData(), labels=self.labels_check.isChecked(),
             grid=self._grid, show_accumulated=self.accumulated_check.isChecked(),
+            show_scs_runoff=self.scs_runoff_check.isChecked(),
             ordinate=self.ordinate_combo.currentData(), idf_style=deepcopy(self.idf_plot.style),
             block_style=deepcopy(self.block_plot.style),
             pluviogram_table_expanded=self.pluviogram_disclosure.isChecked(),
@@ -1133,6 +1257,7 @@ class StormBlocksWidget(QWidget):
                     combo.setCurrentIndex(index)
             for check, key in ((self.labels_check, 'labels'),
                                 (self.accumulated_check, 'show_accumulated'),
+                                (self.scs_runoff_check, 'show_scs_runoff'),
                                 (self.pluviogram_disclosure, 'pluviogram_table_expanded'),
                                 (self.idf_disclosure, 'idf_table_expanded')):
                 if isinstance(config.get(key), bool):
@@ -1179,6 +1304,8 @@ class StormBlocksWidget(QWidget):
         intensity = self.ordinate_combo.currentData() == 'intensity'
         self.block_table.setColumnHidden(3, narrow and not intensity)
         self.block_table.setColumnHidden(4, not self.accumulated_check.isChecked() or (narrow and intensity))
+        if self.block_table.columnCount() > 5:
+            self.block_table.setColumnHidden(5, False)
         table = self.block_table
         metrics = table.fontMetrics()
         columns = [column for column in range(table.columnCount()) if not table.isColumnHidden(column)]
@@ -1202,8 +1329,16 @@ class StormBlocksWidget(QWidget):
             QTimer.singleShot(0, self._refit_controls)
 
     def _refit_controls(self):
+        self._apply_compact_toolbar_font()
         self._arranged_key = None
         self._arrange(self.width())
+
+    def _apply_compact_toolbar_font(self):
+        """Keep the option row legible without making it wider than the chart."""
+        font = QFont(self.font())
+        if font.pointSizeF() > 9:
+            font.setPointSizeF(9)
+        self.block_controls.setFont(font)
 
     def _arrange(self, width):
         key = (width, self.font().toString(), self.pattern_combo.font().toString(),
@@ -1220,16 +1355,16 @@ class StormBlocksWidget(QWidget):
                 control.setFixedHeight(control_height)
                 control.setMinimumWidth(control.minimumSizeHint().width())
             self.duration_mode_combo.setMinimumWidth(max(
-                self.duration_label.fontMetrics().horizontalAdvance(self.duration_label.text()),
-                self.duration_mode_combo.fontMetrics().horizontalAdvance(self.duration_mode_combo.currentText()) + 30))
+                70, self.duration_mode_combo.fontMetrics().horizontalAdvance(
+                    self.duration_mode_combo.currentText()) + 30))
             count_label_width = self.count_label.fontMetrics().horizontalAdvance(self.count_label.text()) + 2
             self.count_label.setMinimumWidth(count_label_width)
             self.block_count.setMinimumWidth(max(self.block_count.minimumSizeHint().width(), count_label_width))
             full_pattern_width = max(
                 self.pattern_combo.fontMetrics().horizontalAdvance(self.pattern_combo.itemText(index))
                 for index in range(self.pattern_combo.count())) + 30
-            self.pattern_combo.setMinimumWidth(min(full_pattern_width, max(160,
-                self.pattern_combo.fontMetrics().horizontalAdvance('Bloques alternos') + 20)))
+            self.pattern_combo.setMinimumWidth(min(full_pattern_width, max(120,
+                self.pattern_combo.fontMetrics().horizontalAdvance('Bloques') + 20)))
             self.pattern_combo.setMaximumWidth(min(full_pattern_width, max(240,
                 self.pattern_combo.fontMetrics().horizontalAdvance('Bloques alternos · máximo central') + 30)))
             self.pattern_combo.view().setMinimumWidth(full_pattern_width)

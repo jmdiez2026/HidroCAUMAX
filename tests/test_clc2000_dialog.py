@@ -89,7 +89,7 @@ class CLCDialogTests(TestCase):
                 self.ui._select_tab(dialog, 1)
                 self.assertFalse(widget.isVisible())
                 self.ui._select_tab(dialog, 3)
-                self.assertEqual(dialog.analysis_tabs.tabText(3), 'Umbral Escorrentía (Po)')
+                self.assertEqual(dialog.analysis_tabs.tabText(3), 'Umbral Po')
                 self.assertTrue(widget.isVisible())
                 basin_shape = replace(dialog.analysis.basin, area_m2=30000,
                                       geometry_wkb=self.wkb((500000, 4699800, 500150, 4700000)))
