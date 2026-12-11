@@ -1,3 +1,7 @@
+# HidroCAUMAX 1.0.116 (11/12/2026)
+
+- Aguacero Bloques: el resumen muestra Id-T en mm/h a partir de la precipitación diaria corregida dividida entre 24. El mismo valor se usa al abrir un cálculo guardado.
+
 # HidroCAUMAX 1.0.115 (11/12/2026)
 
 - Caudal punta: Qp = C × I × A × Kt / 3,6 utiliza los cuatro factores visibles redondeados a dos decimales antes de la multiplicación. El mismo criterio calcula los caudales de apoyo del ajuste nativo GEV para periodos intermedios y MCO.

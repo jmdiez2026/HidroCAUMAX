@@ -1,6 +1,7 @@
 """Native CAUMAX source, live updates and portable storm configuration."""
 
 from copy import deepcopy
+from dataclasses import replace
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -20,7 +21,7 @@ import test_rational_morphology_auto as native_fixtures
 
 def inputs(**changes):
     values = dict(area_km2=15.9312345678, precipitation_mm=80.7654321987,
-                  daily_intensity_mm_h=2.67,
+                  daily_intensity_mm_h=73.93 / 24,
                   concentration_time_h=3.7045678912, torrentiality=9.123456789,
                   return_period=100.)
     values.update(changes)
@@ -62,6 +63,26 @@ class StormNativeSourceTests(unittest.TestCase):
         del context['flow_result']['inputs']['txtRainfall']
         self.assertIsNone(saved_native_storm_inputs(query)['precipitation_mm'])
 
+    def test_daily_intensity_uses_corrected_rainfall_not_native_factor(self):
+        # The corrected rainfall already includes the accepted corrections.
+        # Fa remains dimensionless; neither it nor I(Tc) is an Id substitute.
+        fields = dict(txtRainfall=80., txtCorrectedRainfall=96.123456,
+                      txtIntensityFactor=2.67, txtIntensity=18.75)
+        for corrected, expected in ((96.123456, 96.123456 / 24), (0., 0.),
+                                    (None, None), ('', None), ('nan', None), (-1., None)):
+            with self.subTest(corrected=corrected):
+                fields['txtCorrectedRainfall'] = corrected
+                before = deepcopy(fields)
+                native = SimpleNamespace(**{
+                    name: SimpleNamespace(text=lambda value=value: value)
+                    for name, value in fields.items()})
+                query = SimpleNamespace(period=100., rational_context={
+                    'flow_result': {'inputs': fields}})
+                for actual in (read_native_storm_inputs(native), saved_native_storm_inputs(query)):
+                    self.assertEqual(actual['daily_intensity_mm_h'], expected)
+                    self.assertEqual(actual['precipitation_mm'], 80.)
+                self.assertEqual(fields, before)
+
 
 class StormLiveBridgeTests(unittest.TestCase):
     @classmethod
@@ -86,6 +107,10 @@ class StormLiveBridgeTests(unittest.TestCase):
 
     def test_manual_native_edits_and_mdt_transfer_refresh_without_rewriting_inputs(self):
         self.assertEqual(self.widget.result.inputs.precipitation_mm, 88.05)
+        corrected = float(self.native.txtCorrectedRainfall.text())
+        self.assertAlmostEqual(self.widget.inputs['daily_intensity_mm_h'], corrected / 24.)
+        daily_label = f'{corrected / 24.:.2f}'.replace('.', ',')
+        self.assertIn(f'Id-T = {daily_label} mm/h', self.widget.inputs_label.text())
         self.fixture.activate(25, 15.9312345678, 3.7045678912)
         self.fixture.flush(160)
         self.assertEqual(self.widget.result.inputs.area_km2, 15.9312345678)
@@ -221,6 +246,39 @@ class StormPortableApplicationTests(unittest.TestCase):
         self.assertEqual(self.widget.result.inputs.precipitation_mm, inputs()['precipitation_mm'])
         self.assertEqual(self.widget.result.inputs.area_km2, inputs()['area_km2'])
         self.assertEqual(self.widget.result.config.pattern, 'back-loaded')
+
+    def test_old_storm_snapshot_reads_Id_from_matching_effective_native_capture(self):
+        state = self.dialog.get_smoothing_state()
+        state['storm_blocks']['inputs']['daily_intensity_mm_h'] = 2.67  # Legacy Fa.
+        context = deepcopy(self.dialog.query.rational_context)
+        fields = dict(txtArea=15.9312345678, txtRainfall=80.7654321987,
+                      txtConcentrationTime=3.7045678912, txtIntensityFactor=2.67,
+                      txtI1Id=9.123456789, txtIntensity=12.5)
+        context['flow_result'] = dict(inputs=fields, period=100.)
+        self.dialog.query = replace(self.dialog.query, period=100., rational_context=context)
+        self.dialog._storm_native_bound = False
+        for corrected, expected in ((73.93, 73.93 / 24.), (None, None)):
+            with self.subTest(corrected=corrected):
+                fields['txtCorrectedRainfall'] = corrected
+                original_fields = deepcopy(fields)
+                self.dialog._apply_smoothing_snapshot(state)
+                self.widget.recalculate()
+                self.assertEqual(self.widget.inputs['daily_intensity_mm_h'], expected)
+                self.assertEqual(self.widget.result, calculate_storm(inputs(), duration_mode='tc'))
+                self.assertEqual(fields, original_fields)
+                self.assertEqual(state['storm_blocks']['inputs']['daily_intensity_mm_h'], 2.67)
+
+    def test_old_storm_snapshot_does_not_mix_Id_from_another_native_calculation(self):
+        state = self.dialog.get_smoothing_state()
+        context = deepcopy(self.dialog.query.rational_context)
+        context['flow_result'] = dict(inputs={
+            'txtArea': 15.9312345678, 'txtRainfall': 80.7654321987,
+            'txtConcentrationTime': 8., 'txtI1Id': 9.123456789,
+            'txtCorrectedRainfall': 120.}, period=100.)
+        self.dialog.query = replace(self.dialog.query, period=100., rational_context=context)
+        self.dialog._storm_native_bound = False
+        self.dialog._apply_smoothing_snapshot(state)
+        self.assertEqual(self.widget.inputs, inputs())
 
     def test_pending_native_inputs_are_not_saved_as_a_valid_calculation(self):
         self.dialog.set_rational_storm_inputs(inputs(), message='Actualizando las variables…')

@@ -4916,6 +4916,15 @@ class BasinDialog(QDialog):
             # being displayed in the live CAUMAX calculation.
             if self._responsive_rational and not self._storm_native_bound:
                 self._storm_inputs = deepcopy(storm['inputs'])
+                # Older storm snapshots stored native Fa in the Id label.
+                # Correct that presentation only from the same accepted
+                # native inputs; an unrelated MDT draft must stay separate.
+                from .rational_storm_inputs import saved_native_storm_inputs
+                effective = saved_native_storm_inputs(self.query)
+                if isinstance(self._storm_inputs, dict) and all(
+                        self._storm_inputs.get(key) == value for key, value in effective.items()
+                        if key != 'daily_intensity_mm_h'):
+                    self._storm_inputs['daily_intensity_mm_h'] = effective['daily_intensity_mm_h']
                 self._storm_input_message = ''
                 self.storm_blocks_widget.set_inputs(self._storm_inputs)
         selected_pd = state.get('pd_clip_period', 100)

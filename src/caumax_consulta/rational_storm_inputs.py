@@ -10,7 +10,7 @@ import math
 NATIVE_STORM_FIELDS = {
     'area_km2': 'txtArea',
     'precipitation_mm': 'txtRainfall',
-    'daily_intensity_mm_h': 'txtIntensityFactor',
+    'daily_intensity_mm_h': 'txtCorrectedRainfall',
     'concentration_time_h': 'txtConcentrationTime',
     'torrentiality': 'txtI1Id',
 }
@@ -26,6 +26,12 @@ def _number(value):
         return value if math.isfinite(value) else None
     except (TypeError, ValueError, OverflowError):
         return None
+
+
+def _daily_intensity(corrected_rainfall):
+    """Use the same Id as the native presentation, leaving its Fa untouched."""
+    rainfall = _number(corrected_rainfall)
+    return rainfall / 24.0 if rainfall is not None and rainfall >= 0 else None
 
 
 def calculation_rainfall_mm(intensity, duration):
@@ -54,6 +60,7 @@ def read_native_storm_inputs(dialog):
     for key, name in NATIVE_STORM_FIELDS.items():
         field = getattr(dialog, name, None)
         result[key] = _number(field.text()) if field is not None else None
+    result['daily_intensity_mm_h'] = _daily_intensity(result['daily_intensity_mm_h'])
     ordinary = getattr(dialog, 'chkOrdinaryMaxFlood', None)
     if ordinary is not None and ordinary.isChecked():
         period = getattr(dialog, 'txtResultReturnPeriod', None)
@@ -72,6 +79,7 @@ def saved_native_storm_inputs(query):
     if not isinstance(fields, dict):
         return {key: None for key in STORM_INPUT_KEYS}
     values = {key: _number(fields.get(name)) for key, name in NATIVE_STORM_FIELDS.items()}
+    values['daily_intensity_mm_h'] = _daily_intensity(values['daily_intensity_mm_h'])
     values['return_period'] = _number(getattr(query, 'period', None))
     return values
 
