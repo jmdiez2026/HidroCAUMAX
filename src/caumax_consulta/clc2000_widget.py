@@ -1,11 +1,13 @@
 """Controls and area summary for the CLC2000 vector crop."""
+from math import ceil
 from pathlib import Path
 
 from qgis.PyQt.QtCore import QRect, QSignalBlocker, QSize, Qt, QTimer, pyqtSignal
-from qgis.PyQt.QtGui import QIcon
+from qgis.PyQt.QtGui import QColor, QIcon
 from qgis.PyQt.QtWidgets import (
-    QActionGroup, QCheckBox, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
-    QMenu, QPushButton, QSizePolicy, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget,
+    QActionGroup, QCheckBox, QGridLayout, QGroupBox, QHeaderView, QLabel,
+    QMenu, QPushButton, QSizePolicy, QStyle, QStyleOptionToolButton, QStylePainter,
+    QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget,
 )
 from qgis.core import QgsApplication
 
@@ -23,6 +25,35 @@ def _surface_text(value):
     if 0 < value < 0.005:
         return '<0,01'
     return f'{value:.2f}'.rstrip('0').rstrip('.').replace('.', ',')
+
+
+# Change only this filename to select another of the three WMS designs.
+_WMS_ICON = 'wms_globe.svg'
+
+
+class _LeftAlignedWmsButton(QToolButton):
+    """Keep the native split-menu behaviour and align its label at the left."""
+
+    def paintEvent(self, event):
+        option = QStyleOptionToolButton()
+        self.initStyleOption(option)
+        button_rect = self.style().subControlRect(
+            QStyle.CC_ToolButton, option, QStyle.SC_ToolButton, self)
+        text, icon, icon_size = option.text, option.icon, option.iconSize
+        option.text = ''
+        option.icon = QIcon()
+        painter = QStylePainter(self)
+        painter.drawComplexControl(QStyle.CC_ToolButton, option)
+        left = button_rect.left() + 5
+        if not icon.isNull():
+            pixmap = icon.pixmap(icon_size, QIcon.Normal if self.isEnabled() else QIcon.Disabled)
+            icon_rect = QRect(left, button_rect.top(), icon_size.width(), button_rect.height())
+            self.style().drawItemPixmap(painter, icon_rect, Qt.AlignCenter, pixmap)
+            left += icon_size.width() + 4
+        painter.setPen(QColor('#ffffff' if self.isEnabled() else '#d3dfd5'))
+        text_rect = QRect(left, button_rect.top(),
+                          max(0, button_rect.right() - left - 2), button_rect.height())
+        painter.drawText(text_rect, Qt.AlignLeft | Qt.AlignVCenter, text)
 
 
 class Clc2000Widget(QGroupBox):
@@ -53,6 +84,7 @@ class Clc2000Widget(QGroupBox):
         self.table.setWordWrap(True)
         self.table.setTextElideMode(Qt.ElideNone)
         self.table.verticalHeader().hide()
+        self.table.verticalHeader().setMinimumSectionSize(0)
         self.table.verticalHeader().setSectionResizeMode(QHeaderView.Fixed)
         header = self.table.horizontalHeader()
         header.setMinimumSectionSize(0)
@@ -68,13 +100,12 @@ class Clc2000Widget(QGroupBox):
         self._actions = QWidget(self)
         controls = QVBoxLayout(self._actions)
         controls.setContentsMargins(0, 0, 0, 0)
-        controls.setSpacing(3)
+        controls.setSpacing(2)
         assets = Path(__file__).parent / 'assets'
         self.clip_button = self._button('Recorte capa CLC', QIcon(str(assets / 'recorte_hysogs.svg')),
                                        'Mostrar el recorte CLC2000 de la divisoria activa.')
-        self.wms_button = QToolButton(self._actions)
+        self.wms_button = _LeftAlignedWmsButton(self._actions)
         self.wms_button.setObjectName('HidroCAUMAXClc2000WmsButton')
-        self.wms_button.setIcon(QgsApplication.getThemeIcon('mActionAddWmsLayer.svg'))
         self.wms_button.setIconSize(QSize(16, 16))
         self.wms_button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self.wms_button.setPopupMode(QToolButton.MenuButtonPopup)
@@ -88,6 +119,21 @@ class Clc2000Widget(QGroupBox):
                 self.wms_button.setDefaultAction(action)
         self.wms_button.setMenu(wms_menu)
         self.wms_button.setText('Abrir WMS')
+        self.wms_button.setIcon(QgsApplication.getThemeIcon('mActionAddWmsLayer.svg'))
+        self.wms_button.ensurePolished()
+        original_width = self.wms_button.sizeHint().width()
+        self.wms_button.setIcon(QIcon(str(assets / _WMS_ICON)))
+        arrow_path = (assets / 'wms_arrow.svg').as_posix()
+        self.wms_button.setStyleSheet(
+            'QToolButton { background-color: #16532b; color: white; '
+            'border: 1px solid #0e3c1f; border-radius: 3px; padding: 1px 3px; min-height: 0px; } '
+            'QToolButton:hover { background-color: #206b39; } '
+            'QToolButton:pressed { background-color: #0e3c1f; } '
+            'QToolButton::menu-button { border-left: 1px solid #43805a; width: 15px; } '
+            f'QToolButton::menu-arrow {{ image: url("{arrow_path}"); width: 8px; height: 6px; }}')
+        self.wms_button.setMinimumWidth(max(ceil(original_width * 1.10),
+                                            self.wms_button.sizeHint().width()))
+        self.wms_button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.wms_button.setToolTip('Mostrar la cubierta terrestre como mapa WMS de referencia. '
                                    'La tabla y la edición usan los polígonos CLC2000.')
         self.export_button = self._button('Exportar capa CLC',
@@ -112,20 +158,13 @@ class Clc2000Widget(QGroupBox):
         self.buffer_check = QCheckBox('Buffer', self._actions)
         self.buffer_check.setToolTip('Mostrar una franja de contexto fuera de la divisoria. '
                                     'La tabla usa la superficie de la cuenca.')
-        export_controls = QWidget(self._actions)
-        export_layout = QHBoxLayout(export_controls)
-        export_layout.setContentsMargins(0, 0, 0, 0)
-        export_layout.setSpacing(3)
-        export_layout.addWidget(self.export_button)
-        export_layout.addWidget(self.buffer_check)
-
-        map_controls = QHBoxLayout()
-        map_controls.setSpacing(3)
-        map_controls.addWidget(self.clip_button)
-        map_controls.addWidget(self.wms_button)
-        controls.addLayout(map_controls)
+        # A single narrow column leaves the remaining horizontal space to the
+        # land-use names. Buffer belongs to the crop, not to the export.
+        controls.addWidget(self.wms_button, 0, Qt.AlignLeft)
+        controls.addWidget(self.clip_button)
+        controls.addWidget(self.buffer_check, 0, Qt.AlignLeft)
         controls.addWidget(self.palette_button)
-        controls.addWidget(export_controls)
+        controls.addWidget(self.export_button)
         controls.addWidget(self.edit_button)
         self._layout.addWidget(self._actions, 0, 1, Qt.AlignTop | Qt.AlignRight)
         self._side_by_side = True
@@ -154,7 +193,7 @@ class Clc2000Widget(QGroupBox):
         button = QPushButton(icon, label, self._actions)
         button.setIconSize(QSize(16, 16))
         button.setToolTip(tooltip)
-        button.setStyleSheet('QPushButton { padding: 1px 3px; min-height: 0px; }')
+        button.setStyleSheet('QPushButton { text-align: left; padding: 1px 3px; min-height: 0px; }')
         return button
 
     def set_rows(self, rows):
@@ -180,12 +219,15 @@ class Clc2000Widget(QGroupBox):
 
     def _fit_rows(self):
         metrics = self.table.fontMetrics()
-        width = max(1, self.table.columnWidth(1) - 22)
+        # Account for the delegate's text margins instead of discarding a
+        # fixed 22 px from the expanding land-use column.
+        margin = self.table.style().pixelMetric(QStyle.PM_FocusFrameHMargin, None, self.table)
+        width = max(1, self.table.columnWidth(1) - 2 * (margin + 1) - 1)
         visible_height = 0
         for row in range(self.table.rowCount()):
             name = self.table.item(row, 1).text()
             text = metrics.boundingRect(QRect(0, 0, width, 2048), Qt.TextWordWrap, name)
-            height = max(metrics.height(), text.height()) + 6
+            height = max(metrics.height(), text.height()) + 3
             self.table.setRowHeight(row, height)
             if row < 7:
                 visible_height += height
@@ -217,7 +259,7 @@ class Clc2000Widget(QGroupBox):
         header = self.table.horizontalHeader()
         metrics = header.fontMetrics()
         table_width = sum(header.sectionSizeHint(i) for i in (0, 2, 3))
-        table_width += metrics.horizontalAdvance('Uso del suelo') + 34 + 2 * self.table.frameWidth()
+        table_width += metrics.horizontalAdvance('Uso del suelo') + 18 + 2 * self.table.frameWidth()
         required_width = table_width + self._actions.sizeHint().width() + self._layout.spacing()
         side_by_side = self.contentsRect().width() >= required_width + 12
         if side_by_side != self._side_by_side:

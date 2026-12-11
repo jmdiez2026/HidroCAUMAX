@@ -284,6 +284,26 @@ class CLCDialogTests(TestCase):
                 self.assertFalse(self.settings.contains(_LOCAL_SOURCE_SETTING))
                 reopened._cancel()
 
+    def test_clc_actions_form_a_compact_left_aligned_column(self):
+        for dialog in self.ui.dialogs:
+            with self.subTest(method=dialog.query.source_kind):
+                widget = dialog.basin_hydrology_widget.clc2000_widget
+                actions = widget._actions.layout()
+                self.assertEqual(
+                    [actions.itemAt(i).widget() for i in range(actions.count())],
+                    [widget.wms_button, widget.clip_button, widget.buffer_check,
+                     widget.palette_button, widget.export_button, widget.edit_button])
+                self.assertIn('#16532b', widget.wms_button.styleSheet())
+                self.assertFalse(widget.wms_button.icon().isNull())
+                for button in (widget.clip_button, widget.palette_button,
+                               widget.export_button, widget.edit_button):
+                    self.assertIn('text-align: left', button.styleSheet())
+                widget.set_rows([('211', 'Tierras de labor en secano', 16.13, 37.96)])
+                widget.table.setColumnWidth(1, 300)
+                widget._fit_rows()
+                self.assertEqual(widget.table.rowHeight(0),
+                                 widget.table.fontMetrics().height() + 3)
+
     def test_wms_default_and_historical_maps_remain_available_without_vector_results(self):
         for dialog in self.ui.dialogs:
             with self.subTest(method=dialog.query.source_kind):
