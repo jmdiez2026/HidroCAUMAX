@@ -960,6 +960,10 @@ class CaumaxBridge(QObject):
         binding = self._bindings.pop(key, None)
         if binding is None:
             return
+        restore_dialog_size = (
+            binding.original_dialog_size is not None
+            and binding.resized_dialog_size == binding.dialog.size()
+        )
         try:
             binding.dialog.btnReport.removeEventFilter(self)
             if binding.wrapper is not None:
@@ -999,8 +1003,7 @@ class CaumaxBridge(QObject):
         try:
             binding.layout.invalidate()
             binding.layout.activate()
-            if (binding.original_dialog_size is not None
-                    and binding.resized_dialog_size == binding.dialog.size()):
+            if restore_dialog_size:
                 binding.dialog.resize(binding.original_dialog_size)
         except RuntimeError:
             pass
