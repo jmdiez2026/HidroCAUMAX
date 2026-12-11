@@ -55,18 +55,18 @@ def saved_native_storm_inputs(query):
 
 
 def runoff_context_from_effective_inputs(inputs):
-    """Return C and corrected P0' from one accepted native input snapshot."""
+    """Return C and the basic, uncorrected Po from an accepted input snapshot."""
     if not isinstance(inputs, dict):
         return None
     coefficient = _number(inputs.get('txtCFactor'))
-    threshold = _number(inputs.get('txtCorrectedP0'))
+    threshold = _number(inputs.get('txtP0'))
     if coefficient is None or coefficient < 0 or threshold is None or threshold < 0:
         return None
     return {'coefficient': coefficient, 'threshold_mm': threshold}
 
 
 def saved_native_runoff_context(query, *, current_inputs=_UNSET, period=None):
-    """Read C/P0' only when the saved native result matches the current form."""
+    """Read C/basic Po only when the saved native result matches the current form."""
     context = getattr(query, 'rational_context', None) or {}
     flow = context.get('flow_result') or {}
     inputs = flow.get('inputs')

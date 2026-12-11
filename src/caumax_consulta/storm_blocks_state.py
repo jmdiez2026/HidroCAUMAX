@@ -1,8 +1,8 @@
 """Portable, finite design-storm inputs and presentation preferences.
 
-Control version 3 stores the selected Tc/custom duration without display
-rounding and the optional SCS runoff display.  Earlier versions migrate with
-the new display disabled, preserving their previous appearance.
+    Control version 3 stores the selected Tc/custom duration without display
+    rounding and the optional SCS runoff display. Earlier formats migrate with
+    runoff unchecked and the calculation details table expanded by default.
 """
 
 from collections.abc import Mapping
@@ -86,7 +86,7 @@ def normalise_controls(value):
         raise ValueError('La casilla de escorrentía SCS no es válida.')
     result['show_scs_runoff'] = show_scs_runoff
     for key in _TABLE_FLAGS:
-        flag = False if version == 1 else value[key]
+        flag = (key == 'pluviogram_table_expanded') if version == 1 else value[key]
         if type(flag) is not bool:
             raise ValueError('El despliegue de una tabla del aguacero no es válido.')
         result[key] = flag
@@ -97,34 +97,4 @@ def normalise_controls(value):
         style = value[key]
         if not isinstance(style, Mapping) or set(style) != {'color', 'width', 'line_style'}:
             raise ValueError('El formato de una gráfica del aguacero no es válido.')
-        if not isinstance(style['color'], str) or not re.fullmatch(r'#[0-9A-Fa-f]{6}', style['color']):
-            raise ValueError('El color de una gráfica del aguacero no es válido.')
-        width = style['width']
-        if not _finite_number(width) or not .5 <= width <= 6:
-            raise ValueError('El grosor de una gráfica del aguacero no es válido.')
-        if style['line_style'] not in ('solid', 'dashed', 'dotted'):
-            raise ValueError('El tipo de línea del aguacero no es válido.')
-        result[key] = dict(color=style['color'], width=float(width), line_style=style['line_style'])
-    return result
-
-
-def normalise_storm_state(value):
-    if not isinstance(value, Mapping) or set(value) != {'version', 'controls', 'inputs'}:
-        raise ValueError('El estado de Aguacero Bloques no es válido.')
-    if type(value['version']) is not int or value['version'] != 1:
-        raise ValueError('La versión del estado de Aguacero Bloques no es compatible.')
-    inputs = value['inputs']
-    if inputs is not None:
-        if not isinstance(inputs, Mapping) or set(inputs) != set(STORM_INPUT_KEYS):
-            raise ValueError('Faltan entradas de la cuenca para el aguacero.')
-        checked = {}
-        for key in STORM_INPUT_KEYS:
-            number = inputs[key]
-            if number is not None and not _finite_number(number):
-                raise ValueError('Una entrada guardada del aguacero no es finita.')
-            # Preserve a missing/out-of-domain native input as such. The
-            # calculation reports it; neither persistence nor display invents
-            # a replacement from the rainfall analysis or a climate source.
-            checked[key] = None if number is None else float(number)
-        inputs = checked
-    return dict(version=1, controls=normalise_controls(value['controls']), inputs=inputs)
+        if not isinstance(style['color'], str) or 

@@ -38,7 +38,7 @@ def scs_interval_runoff(cumulative_rainfall_mm, threshold_mm):
         cumulative = tuple(cumulative_rainfall_mm)
     except TypeError:
         raise ValueError('Se requiere una secuencia de precipitación acumulada.')
-    # Validate P0' even for an empty sequence.
+    # Validate the basic Po even for an empty sequence.
     scs_runoff_depth(0.0, threshold_mm)
     runoff = []
     previous_rainfall = 0.0
