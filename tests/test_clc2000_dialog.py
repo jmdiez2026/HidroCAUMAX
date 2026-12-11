@@ -299,10 +299,14 @@ class CLCDialogTests(TestCase):
                                widget.export_button, widget.edit_button):
                     self.assertIn('text-align: left', button.styleSheet())
                 widget.set_rows([('211', 'Tierras de labor en secano', 16.13, 37.96)])
+                header = widget.table.horizontalHeader()
+                original_mode = header.sectionResizeMode(1)
+                header.setSectionResizeMode(1, header.Fixed)
                 widget.table.setColumnWidth(1, 300)
                 widget._fit_rows()
                 self.assertEqual(widget.table.rowHeight(0),
                                  widget.table.fontMetrics().height() + 3)
+                header.setSectionResizeMode(1, original_mode)
 
     def test_wms_default_and_historical_maps_remain_available_without_vector_results(self):
         for dialog in self.ui.dialogs:

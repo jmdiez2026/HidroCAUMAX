@@ -829,7 +829,7 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
                 QTest.qWait(70)
                 panel.fit_width(width)
                 QTest.qWait(70)
-                for button in (panel.po_edit_button, panel.pd_edit_button):
+                for button in (panel.po_miteco_edit_button, panel.pd_edit_button):
                     self.assertFalse(button.icon().pixmap(button.iconSize()).isNull())
                     self.assertLessEqual(button.minimumSizeHint().width(), button.width())
                 self.assertEqual(panel.selected_pd_period(), 500)

@@ -183,7 +183,7 @@ class SNCZIStormTests(unittest.TestCase):
         self.dialog.quantiles_widget.period_spin.setValue(35.)
         self.widget.recalculate()
         expected = deepcopy(self.widget.inputs)
-        self.widget.duration_mode_combo.setCurrentIndex(2)
+        self.widget.duration_mode_combo.setCurrentIndex(1)
         self.widget.duration_hours.setValue(1.25)
         state = self.dialog.get_smoothing_state()
         state['storm_blocks']['inputs'] = dict(area_km2=900., precipitation_mm=999.,

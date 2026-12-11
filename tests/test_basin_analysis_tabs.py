@@ -442,7 +442,7 @@ class BasinAnalysisTabTests(unittest.TestCase):
                         self.assertEqual((exports / filename).read_bytes(), original)
                 self.assertEqual(chooser.call_count, 2)
 
-                panel.slope_units.setCurrentIndex(2)
+                panel.slope_units.setCurrentIndex(1)
                 self.assertFalse(panel.export_button.isEnabled())
                 self._wait_for_terrain(panel, len(expected))
                 self.assertIsNone(project.mapLayer(first_ids['slope']))

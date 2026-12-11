@@ -851,8 +851,9 @@ class RationalBasinDialogTests(unittest.TestCase):
             'rainfall': {period: basin_raster_mean(dialog.analysis, path, statistics=True, profile=True)
                          for period, path in self.sources['rainfall'].items()},
         })
-        crop_controls = (hydrology.po_clip_button, hydrology.po_ramp_button,
-                         hydrology.po_export_button, hydrology.po_edit_button,
+        prefix = 'po' if hydrology.selected_po_source() == 'adr100' else 'po_miteco'
+        crop_controls = (*(getattr(hydrology, prefix + '_' + suffix)
+                           for suffix in ('clip_button', 'ramp_button', 'export_button', 'edit_button')),
                          hydrology.pd_clip_button, hydrology.pd_period_combo,
                          hydrology.pd_ramp_button, hydrology.pd_export_button,
                          hydrology.pd_edit_button)
