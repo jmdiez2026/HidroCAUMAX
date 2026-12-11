@@ -620,13 +620,16 @@ class StormBlocksWidget(QWidget):
         self.inputs_label.setWordWrap(True)
         self.inputs_label.setTextFormat(Qt.PlainText)
         self.main_layout.addWidget(self.inputs_label)
+        self.summary_label = QLabel(self)
+        self.summary_label.setWordWrap(True)
+        self.main_layout.addWidget(self.summary_label)
 
         self.controls = QWidget(self)
         self.controls_layout = QGridLayout(self.controls)
         self.controls_layout.setContentsMargins(0, 0, 0, 0)
         self.controls_layout.setHorizontalSpacing(4)
         self.controls_layout.setVerticalSpacing(3)
-        self.duration_label = QLabel('Duración (h)', self.controls)
+        self.duration_label = QLabel('Duración: D (h)', self.controls)
         self.duration_heading = QWidget(self.controls)
         duration_heading_layout = QHBoxLayout(self.duration_heading)
         duration_heading_layout.setContentsMargins(0, 0, 0, 0)
@@ -647,7 +650,7 @@ class StormBlocksWidget(QWidget):
         self.count_label = QLabel('N.º bloques', self.controls)
         self.count_label.setWordWrap(False)
         self.minutes_label = QLabel('Δt (min)', self.controls)
-        self.pattern_label = QLabel('Patrón de distribución temporal', self.controls)
+        self.pattern_label = QLabel('Patrón temporal', self.controls)
         self.duration_controls = QWidget(self.controls)
         duration_layout = QHBoxLayout(self.duration_controls)
         duration_layout.setContentsMargins(0, 0, 0, 0)
@@ -683,6 +686,7 @@ class StormBlocksWidget(QWidget):
         self.block_minutes.setSpecialValueText('—')
         self.block_minutes.setSingleStep(1.)
         self.block_minutes.setToolTip('Duración de cada bloque en minutos. Al editar Δt, se elige el número entero de bloques más próximo y se ajusta Δt = D/N para conservar exactamente D.')
+        self._block_minutes_natural_width = self.block_minutes.sizeHint().width()
         self.pattern_combo = _SingleLinePatternCombo(self.controls)
         self.pattern_combo.setObjectName('HidroCAUMAXStormPattern')
         self.pattern_combo.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
@@ -707,9 +711,6 @@ class StormBlocksWidget(QWidget):
         self.status_label.setWordWrap(True)
         self.status_label.setTextFormat(Qt.PlainText)
         self.main_layout.addWidget(self.status_label)
-        self.summary_label = QLabel(self)
-        self.summary_label.setWordWrap(True)
-        self.main_layout.addWidget(self.summary_label)
         self.runoff_comparison_label = QLabel(self)
         self.runoff_comparison_label.setObjectName('HidroCAUMAXRunoffComparison')
         self.runoff_comparison_label.setWordWrap(True)
@@ -845,17 +846,18 @@ class StormBlocksWidget(QWidget):
         table.setMinimumWidth(0)
         table.setFixedHeight(225)
         table.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        table.setStyleSheet('QHeaderView::section { background-color: #e6f2f7; }')
         table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         table.horizontalHeader().setMinimumSectionSize(22)
         table.verticalHeader().hide()
-        table.verticalHeader().setDefaultSectionSize(18)
+        table.verticalHeader().setSectionResizeMode(QHeaderView.Fixed)
         table.verticalHeader().setMinimumSectionSize(18)
+        table.verticalHeader().setDefaultSectionSize(18)
         table.setAlternatingRowColors(True)
         table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         table.setSelectionBehavior(QAbstractItemView.SelectRows)
         table.setSelectionMode(QAbstractItemView.SingleSelection)
         table.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
-        table.setStyleSheet('QHeaderView::section { background-color: #e6f2f7; }')
         return table
 
     def set_inputs(self, values, message='', *, status=None, runoff_context=None):
@@ -1034,13 +1036,29 @@ class StormBlocksWidget(QWidget):
 
     def _update_input_label(self):
         values = self.inputs or {}
+        if self._source_context == 'rational':
+            period = (_compact(values['return_period'])
+                      if _finite(values.get('return_period')) else '—')
+            rainfall = (_number(values['precipitation_mm'])
+                        if _finite(values.get('precipitation_mm'), zero=True) else '—')
+            daily_intensity = (_number(values['daily_intensity_mm_h'])
+                               if _finite(values.get('daily_intensity_mm_h'), zero=True) else '—')
+            tc = values.get('concentration_time_h')
+            tc_text = (f'{_number(tc)} h ({_number(float(tc) * 60)} min)'
+                       if _finite(tc, zero=True) else '—')
+            self.inputs_label.setText(
+                f'Método racional: T={period} -- Pd-T= {rainfall} mm -- '
+                f'Id-T = {daily_intensity} mm/h -- Tc = {tc_text}')
+            self.inputs_label.setToolTip(
+                'Pd-T, Id-T y Tc son los valores efectivos del cálculo del Método racional.')
+            return
         parts = []
         for key, label, unit in (('area_km2', 'A', 'km²'), ('precipitation_mm', 'Pd', 'mm'),
                                  ('concentration_time_h', 'Tc', 'h'), ('torrentiality', 'I1/Id', '')):
             value = values.get(key)
             formatted = _number(value) if _finite(value, zero=True) else '—'
             if key == 'concentration_time_h' and _finite(value, zero=True):
-                formatted = f'{formatted} h ({int(round(float(value) * 60))} min)'
+                formatted = f'{formatted} h ({_number(float(value) * 60)} min)'
                 parts.append(f'{label} = {formatted}')
             else:
                 parts.append(f'{label} = {formatted}' + (f' {unit}' if unit else ''))
@@ -1173,9 +1191,10 @@ class StormBlocksWidget(QWidget):
         self._update_scs_runoff(refresh_table=False)
         self._fill_tables()
         self.summary_label.setText(
-            f"Id-T={_number(result.daily_intensity_mm_h)} mm/h · "
-            f"Duración total D = {_compact(result.duration_minutes)} min · "
-            f"Precipitación total = {_number(result.total_depth_mm)} mm")
+            f'Aguacero de cálculo: Intensidad = {_number(result.average_intensity_mm_h)} mm/h -- '
+            f'Duración = {_number(result.duration_minutes / 60)} h = '
+            f'{_number(result.duration_minutes)} min -- '
+            f'Precipitación = {_number(result.total_depth_mm)} mm.')
         self._update_runoff_comparison()
         self.status_label.clear()
         self.status_label.hide()
@@ -1188,6 +1207,8 @@ class StormBlocksWidget(QWidget):
         for table, rows in ((self.idf_table, self.result.idf), (self.block_table, self.result.blocks)):
             table.setRowCount(len(rows))
             for index, row in enumerate(rows):
+                if table is self.block_table:
+                    table.setRowHeight(index, 18)
                 if table is self.idf_table:
                     values = (row.duration_minutes, row.intensity_mm_h, row.depth_mm)
                     texts = [_number(value) for value in values]
@@ -1389,15 +1410,17 @@ class StormBlocksWidget(QWidget):
             for control in controls:
                 control.setFixedHeight(control_height)
                 control.setMinimumWidth(control.minimumSizeHint().width())
-            duration_combo_width = max(
-                68, max(self.duration_mode_combo.fontMetrics().horizontalAdvance(
-                    self.duration_mode_combo.itemText(index))
-                    for index in range(self.duration_mode_combo.count())) + 26)
+            self.duration_mode_combo.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+            duration_combo_width = self.duration_mode_combo.sizeHint().width()
             self.duration_mode_combo.setFixedWidth(duration_combo_width)
             self.duration_mode_combo.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
             count_label_width = self.count_label.fontMetrics().horizontalAdvance(self.count_label.text()) + 2
             self.count_label.setMinimumWidth(count_label_width)
             self.block_count.setMinimumWidth(max(self.block_count.minimumSizeHint().width(), count_label_width))
+            self._block_minutes_target_width = max(
+                self.block_minutes.minimumSizeHint().width(),
+                math.ceil(self._block_minutes_natural_width * 1.10))
+            self.block_minutes.setFixedWidth(self._block_minutes_target_width)
             full_pattern_width = max(
                 self.pattern_combo.fontMetrics().horizontalAdvance(self.pattern_combo.itemText(index))
                 for index in range(self.pattern_combo.count())) + 30

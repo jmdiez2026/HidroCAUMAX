@@ -679,10 +679,17 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual([(control.width(), control.height()) for control in footer],
                          [(footer[0].width(), footer[0].height())] * len(footer))
         self.assertEqual(binding.button.text(), 'SNCZI-Análisis Cuenca')
+        dialog_size_at_detach = self.dialog.size()
         self.bridge.stop()
         for _ in range(3):
             self.app.processEvents()
-        self.assertEqual((self.dialog.txtX.width(), self.dialog.txtY.width()), original_coordinate_widths)
+        self.assertEqual(
+            (self.dialog.txtX.width(), self.dialog.txtY.width()), original_coordinate_widths,
+            f'coordinate widths were not restored: initial={original_coordinate_widths}, '
+            f'dialog initial={original_dialog_size}, dialog attached={dialog_size_at_detach}, '
+            f'recorded attached={binding.resized_dialog_size}, '
+            f'dialog after detach={self.dialog.size()}, min={self.dialog.minimumSize()}, '
+            f'max={self.dialog.maximumSize()}')
         self.assertEqual(self.dialog.btnZoomToRiverName.height(), original_zoom_height)
         self.assertEqual(self.dialog.btnGetPoint.styleSheet(), original_point_style)
         self.assertIsNone(self.dialog.point_group.layout().itemAtPosition(0, 0).layout())

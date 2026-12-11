@@ -18,6 +18,7 @@ import test_rational_morphology_auto as native_fixtures
 
 def inputs(**changes):
     values = dict(area_km2=15.9312345678, precipitation_mm=80.7654321987,
+                  daily_intensity_mm_h=2.67,
                   concentration_time_h=3.7045678912, torrentiality=9.123456789,
                   return_period=100.)
     values.update(changes)
@@ -31,6 +32,7 @@ class StormNativeSourceTests(unittest.TestCase):
 
         native = SimpleNamespace(
             txtArea=field('15,9312345678'), txtRainfall=field('80,7654321987'),
+            txtIntensityFactor=field('2,67'),
             txtCorrectedRainfall=field('73,93'), txtConcentrationTime=field('3,7045678912'),
             txtI1Id=field('9,123456789'), txtUniformity=field('1,29'),
             comboReturnPeriod=SimpleNamespace(currentText=lambda: '100'),
@@ -49,7 +51,8 @@ class StormNativeSourceTests(unittest.TestCase):
         self.assertTrue(all(value is None for value in saved_native_storm_inputs(query).values()))
         context['flow_result']['inputs'] = dict(txtArea=15.9312345678,
             txtRainfall=80.7654321987, txtConcentrationTime=3.7045678912,
-            txtI1Id=9.123456789, txtCorrectedRainfall=73.93, txtUniformity=1.29)
+            txtIntensityFactor=2.67, txtI1Id=9.123456789,
+            txtCorrectedRainfall=73.93, txtUniformity=1.29)
         self.assertEqual(saved_native_storm_inputs(query), inputs())
         del context['flow_result']['inputs']['txtRainfall']
         self.assertIsNone(saved_native_storm_inputs(query)['precipitation_mm'])

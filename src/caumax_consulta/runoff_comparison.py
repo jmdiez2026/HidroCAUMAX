@@ -74,8 +74,8 @@ class RunoffComparison:
 def compare_runoff_depths(rainfall_mm, rational_coefficient, threshold_mm):
     """Return Rational C·P and SCS-MOPU depths for the same P and P0.
 
-    P is inferred from the rational IDF at Tc; P0 is the corrected threshold
-    captured from the accepted native rational calculation.
+    P is inferred from the rational IDF at Tc; P0 is the basic, uncorrected
+    threshold captured from the accepted native rational calculation.
     """
     values = (rainfall_mm, rational_coefficient, threshold_mm)
     if any(isinstance(value, bool) for value in values):

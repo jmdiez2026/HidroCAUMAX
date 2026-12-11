@@ -10,6 +10,7 @@ import math
 NATIVE_STORM_FIELDS = {
     'area_km2': 'txtArea',
     'precipitation_mm': 'txtRainfall',
+    'daily_intensity_mm_h': 'txtIntensityFactor',
     'concentration_time_h': 'txtConcentrationTime',
     'torrentiality': 'txtI1Id',
 }
