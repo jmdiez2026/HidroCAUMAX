@@ -161,6 +161,7 @@ class RationalOriginalLayoutTests(unittest.TestCase):
                         self.assertGreaterEqual(label.width(), label.sizeHint().width(), label.objectName())
                     self.assertGreaterEqual(label.height(), label.heightForWidth(label.width()), label.objectName())
             self.assertEqual(self.controller._scroll.horizontalScrollBar().maximum(), 0)
+        self.assertLess(self.dialog.label_20.width(), self.dialog.groupBox_5.width() * .8)
 
     def test_result_document_actions_follow_outputs_and_keep_original_buttons_and_signals(self):
         dialog = self.dialog

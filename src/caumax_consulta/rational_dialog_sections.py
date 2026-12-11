@@ -297,7 +297,9 @@ class RationalCompactSections(QObject):
                     label.setWordWrap(True)
                 if label.minimumWidth() != 0:
                     label.setMinimumWidth(0)
-                label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+                horizontal_policy = (QSizePolicy.Preferred if label.objectName() == 'label_20'
+                                     else QSizePolicy.Ignored)
+                label.setSizePolicy(horizontal_policy, QSizePolicy.Preferred)
                 continue
             if label.objectName() == 'labelRainfall':
                 alignment = Qt.AlignLeft | Qt.AlignVCenter
