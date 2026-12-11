@@ -230,7 +230,7 @@ class RationalCompactSections(QObject):
 
     @staticmethod
     def _line_width(widget, sample):
-        return widget.fontMetrics().horizontalAdvance(sample) + 18
+        return min(142, max(110, widget.fontMetrics().horizontalAdvance(sample) + 12))
 
     def _compact_variable_columns(self):
         """One complete caption per row; the original numeric controls stay live."""

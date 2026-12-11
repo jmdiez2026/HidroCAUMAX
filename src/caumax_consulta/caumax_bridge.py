@@ -552,13 +552,16 @@ def _compact_native_dialog_controls(dialog):
                                                                  x_field, y_field, picker)):
             for widget in (x_field, y_field, picker):
                 _remember_widget_size(widget, size_constraints)
-            width = max(
+            requested_width = max(
                 110,
-                x_field.fontMetrics().horizontalAdvance('9999999,99999999') + 18,
-                y_field.fontMetrics().horizontalAdvance('9999999,99999999') + 18,
-                x_field.fontMetrics().horizontalAdvance(x_field.text()) + 16,
-                y_field.fontMetrics().horizontalAdvance(y_field.text()) + 16,
+                x_field.fontMetrics().horizontalAdvance('9999999,99999999') + 12,
+                y_field.fontMetrics().horizontalAdvance('9999999,99999999') + 12,
+                x_field.fontMetrics().horizontalAdvance(x_field.text()) + 10,
+                y_field.fontMetrics().horizontalAdvance(y_field.text()) + 10,
             )
+            # Keep the one-line X/Y/map row inside the existing query dialog.
+            # The line edits remain editable; long coordinates can be scrolled.
+            width = min(142, requested_width)
             for field in (x_field, y_field):
                 field.setFixedWidth(width)
             picker.ensurePolished()

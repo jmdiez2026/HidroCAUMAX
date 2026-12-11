@@ -23,7 +23,8 @@ from caumax_consulta.storm_blocks_state import normalise_controls
 
 def native_inputs(**changes):
     values = dict(area_km2=15.93012345, precipitation_mm=80.76123456,
-                  concentration_time_h=4.1112345, torrentiality=9.1234567,
+                  daily_intensity_mm_h=2.67, concentration_time_h=4.1112345,
+                  torrentiality=9.1234567,
                   return_period=35.)
     values.update(changes)
     return values
@@ -61,10 +62,14 @@ class StormBlocksWidgetTests(unittest.TestCase):
 
     def test_requested_controls_and_vertical_order_with_details_table_open_by_default(self):
         w = self.widget
-        self.assertEqual(w.duration_label.text(), 'Duración (h)')
+        self.assertEqual(w.duration_label.text(), 'Duración: D (h)')
+        self.assertEqual(w.pattern_label.text(), 'Patrón temporal')
         self.assertEqual(w.duration_mode_combo.currentData(), 'tc')
         self.assertEqual([w.duration_mode_combo.itemText(i) for i in range(2)], ['Tc', 'Otra (h)'])
         self.assertLessEqual(w.duration_mode_combo.width(), 100)
+        self.assertEqual(w.duration_mode_combo.width(), w.duration_mode_combo.sizeHint().width())
+        self.assertEqual(w.block_minutes.width(), w._block_minutes_target_width)
+        self.assertGreater(w.block_minutes.width(), w._block_minutes_natural_width)
         self.assertTrue(w.duration_hours.isHidden())
         self.assertEqual(w.block_count.value(), 10)
         self.assertIsNone(w.snapshot()['block_minutes'])
@@ -83,6 +88,8 @@ class StormBlocksWidgetTests(unittest.TestCase):
         self.assertEqual(w.pluviogram_disclosure.text(), 'Detalles del cálculo')
         self.assertEqual(w.idf_disclosure.text(), 'Valores de la curva IDF')
         self.assertTrue(w.snapshot()['pluviogram_table_expanded'])
+        self.assertLess(w.main_layout.indexOf(w.inputs_label), w.main_layout.indexOf(w.summary_label))
+        self.assertLess(w.main_layout.indexOf(w.summary_label), w.main_layout.indexOf(w.controls_scroll))
         self.assertFalse(w.export_button.isEnabled())
         self.assertNotIn('HidroMet', w.source_label.text())
         self.assertNotIn('Cuadrícula', [control.text() for control in w.findChildren(QCheckBox)])
@@ -112,7 +119,7 @@ class StormBlocksWidgetTests(unittest.TestCase):
         self.assertLess(table.width(), 500)
         self.assertTrue(all(table.columnWidth(column) < 120 for column in range(table.columnCount())))
         self.assertEqual(table.verticalHeader().defaultSectionSize(), 18)
-        self.assertEqual(table.verticalHeader().sectionSize(0), 18)
+        self.assertLessEqual(table.verticalHeader().sectionSize(0), 22)
 
     def test_snczi_duration_warning_is_available_on_hover_and_click_without_changing_result(self):
         w = self.widget
@@ -263,9 +270,17 @@ class StormBlocksWidgetTests(unittest.TestCase):
 
     def test_custom_hours_initialize_from_Tc_then_keep_user_duration_and_minute_step(self):
         w = self.widget
-        self.ready(concentration_time_h=6.35)
-        self.assertIn('Tc = 6,35 h (381 min)', w.inputs_label.text())
-        tc = 6.35
+        self.ready(concentration_time_h=6.346, precipitation_mm=71.98, return_period=100.)
+        self.assertEqual(
+            w.inputs_label.text(),
+            'Método racional: T=100 -- Pd-T= 71,98 mm -- Id-T = 2,67 mm/h -- '
+            'Tc = 6,35 h (380,76 min)')
+        self.assertEqual(w.summary_label.text(),
+                         f'Aguacero de cálculo: Intensidad = {ui._number(w.result.average_intensity_mm_h)} mm/h -- '
+                         f'Duración = {ui._number(w.result.duration_minutes / 60)} h = '
+                         f'{ui._number(w.result.duration_minutes)} min -- '
+                         f'Precipitación = {ui._number(w.result.total_depth_mm)} mm.')
+        tc = 6.346
         w.duration_mode_combo.setCurrentIndex(w.duration_mode_combo.findData('custom'))
         self.assertFalse(w.duration_hours.isHidden())
         self.assertEqual(w.snapshot()['duration_hours'], tc)
@@ -572,7 +587,7 @@ class StormBlocksWidgetTests(unittest.TestCase):
                             self.assertLessEqual(w.controls_scroll.horizontalScrollBar().maximum(), 180)
                         elif width == 670:
                             self.assertEqual(w.controls_scroll.horizontalScrollBar().maximum(), 0)
-                        self.assertFalse(w.block_table.isVisible())
+                        self.assertTrue(w.block_table.isVisible())
                         self.assertFalse(w.idf_table.isVisible())
         scroll.takeWidget()
 

@@ -93,7 +93,7 @@ class RationalDailyIntensityTests(unittest.TestCase):
         native_before = {name: getattr(self.dialog, name).text() for name in DECIMAL_FIELDS}
         self.presentation.sync()
         self.styles.sync()
-        self.assertEqual(self.dialog.label_13.text(), 'Factor de Intensidad (mm/h)')
+        self.assertEqual(self.dialog.label_13.text(), 'Intensidad diaria Id-T [mm/h]')
         self.assertEqual(self.editor().text(), '2,66')
         self.assertTrue(self.editor().isReadOnly())
         self.assertTrue(self.factor.isReadOnly())
@@ -237,7 +237,7 @@ class RationalDailyIntensityTests(unittest.TestCase):
         self.styles.sync()
         self.layout_controller.fit()
         self.flush()
-        self.assertEqual(self.dialog.label_13.text(), 'Factor de Intensidad (mm/h)')
+        self.assertEqual(self.dialog.label_13.text(), 'Intensidad diaria Id-T [mm/h]')
         self.assertEqual(self.dialog.size(), size)
         self.assertLess(self.dialog.minimumHeight(), self.dialog.maximumHeight())
         self.assertEqual(positions, {name: getattr(self.dialog, name).geometry() for name in names})

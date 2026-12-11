@@ -648,6 +648,9 @@ class BridgeTests(unittest.TestCase):
 
     def test_native_search_and_point_rows_match_the_rational_layout_and_restore(self):
         self.valid_query()
+        # Capture the actual laid-out native geometry, rather than the
+        # pre-layout sizeHint used before the dialog's first event turn.
+        self.app.processEvents()
         original_dialog_size = self.dialog.size()
         original_coordinate_widths = (self.dialog.txtX.width(), self.dialog.txtY.width())
         original_zoom_height = self.dialog.btnZoomToRiverName.height()

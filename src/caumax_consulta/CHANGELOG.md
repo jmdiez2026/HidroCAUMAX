@@ -10,7 +10,8 @@
 - Torrencialidad y Erosividad ajustan la altura de sus resultados al ancho disponible y envuelven las etiquetas largas para que no queden cortadas.
 - Aguacero Bloques: «Escorrentía SCS» se superpone como barra roja sobre cada barra azul de precipitación. Etiquetas muestra todos los intervalos; las tres casillas se sitúan a la derecha del selector de gráfico.
 - «Valores del pluviograma» pasa a «Detalles del cálculo» y muestra la tabla abierta por defecto, con columnas y filas compactas.
-- Aguacero Bloques: el cálculo SCS aplica el Po básico sin corregir. La escorrentía por intervalo se dibuja en rojo claro y su acumulado como una línea roja oscura. El selector Duración (h) queda compacto y el resumen racional muestra Tc en horas y minutos.
+- Aguacero Bloques: el cálculo SCS aplica el Po básico sin corregir. La escorrentía por intervalo se dibuja en rojo claro y su acumulado como una línea roja oscura. Los controles se llaman «Duración: D (h)» y «Patrón temporal»; el selector de duración queda compacto y Δt gana un 10 % de anchura.
+- En el Método Racional, el resumen del aguacero aparece debajo de la línea racional como «Aguacero de cálculo: Intensidad = … mm/h -- Duración = … h = … min -- Precipitación = … mm.». La línea racional muestra T, Pd-T, Id-T y Tc con su equivalencia en minutos, ambos con dos decimales.
 # HidroCAUMAX 1.0.109 (11/12/2026)
 
 - Método racional: el valor de precipitación corregida se identifica como «Precipitación corregida Pd-T · FRA · Ccc (mm)».

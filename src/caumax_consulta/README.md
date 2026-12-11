@@ -11,7 +11,9 @@ La vista también informa \(C_{SCS}=E_{SCS}/P\) y la diferencia entre ambas lám
 
 El gráfico del pluviograma sintético incorpora la casilla **Escorrentía SCS**. En el Método Racional, una barra roja clara superpuesta a la azul muestra el incremento (E(P_i)-E(P_{i-1})) de cada intervalo, a partir de la precipitación acumulada y el umbral básico Po. La línea roja oscura muestra la escorrentía acumulada; su suma final coincide con la escorrentía SCS-MOPU del aguacero completo. Al activar la casilla, **Detalles del cálculo** añade la columna **Escorrentía SCS (mm)**. Las casillas Etiquetas, Acumulada y Escorrentía SCS quedan en una fila a la derecha del selector de gráfico. El valor de cada intervalo permanece visible y la tabla se abre por defecto con filas y columnas compactas.
 
-El resumen del Método Racional indica Tc en horas y minutos (por ejemplo, «Tc = 6,35 h (381 min)»). El desplegable **Duración (h)** mantiene una anchura compacta.
+El resumen del Método Racional muestra Tc en horas y minutos con dos decimales (por ejemplo, «Tc = 6,35 h (380,76 min)»). La fila superior sigue el formato «Método racional: T=… -- Pd-T= … mm -- Id-T = … mm/h -- Tc = … h (… min)». Debajo aparece «Aguacero de cálculo: Intensidad = … mm/h -- Duración = … h = … min -- Precipitación = … mm.», con valores del aguacero recalculados a partir de las entradas vigentes.
+
+La fila de controles usa **Duración: D (h)** y **Patrón temporal**; el selector de duración es compacto y Δt gana un 10 % de anchura.
 
 En el diálogo racional, **Precipitación de cálculo P_Tc-T (mm)** se actualiza como I_Tc-T × Tc y es informativa: no cambia los datos ni las operaciones nativas. Las etiquetas distinguen Pd-T, FRA, Ccc, Id-T e I_Tc-T. Ccc se muestra como incremento porcentual, con 0,00 % neutro y el multiplicador interno 1 + Ccc/100. En las 24 capas originales CEDEX revisadas, las celdas vacías son NoData (-9999), no tasas cero; ninguna contenía un cero.
 
