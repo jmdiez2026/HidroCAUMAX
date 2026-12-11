@@ -341,7 +341,7 @@ class CLCDialogTests(TestCase):
                     'caumax_consulta.clc2000_controller.results_directory', return_value=self.folder):
                 self.ui._show(dialog)
                 widget = dialog.basin_hydrology_widget.clc2000_widget
-                self.ui._select_tab(dialog, 1)
+                self.ui._select_tab(dialog, 2)
                 self.assertFalse(widget.isVisible())
                 self.ui._select_tab(dialog, 3)
                 self.assertEqual(dialog.analysis_tabs.tabText(3), 'Umbral Po')
@@ -510,7 +510,7 @@ class CLCDialogTests(TestCase):
                     canvas.setMapTool(pan)
                     canvas.setExtent(extent)
 
-                    self.ui._select_tab(dialog, 1)
+                    self.ui._select_tab(dialog, 2)
                     self.assertIsNone(igme._map_link.selection._highlight)
                     previous = self.selected_code(igme.widget.table)
                     click(lower_left)

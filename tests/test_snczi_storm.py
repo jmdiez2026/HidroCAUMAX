@@ -58,7 +58,7 @@ class SNCZIStormTests(unittest.TestCase):
         result = self.widget.result
         self.assertIsNotNone(result, self.widget.status_label.text())
         self.assertEqual(self.dialog.analysis_tabs.count(), 6)
-        self.assertEqual(self.dialog.analysis_tabs.tabText(5), 'Aguacero Bloques')
+        self.assertEqual(self.dialog.analysis_tabs.tabText(4), 'Aguacero Bloques')
         self.assertEqual(result.inputs.area_km2, self.dialog.analysis.values['area_km2'])
         self.assertEqual(result.inputs.concentration_time_h, self.dialog.analysis.values['tc_h'])
         self.assertNotEqual(result.inputs.concentration_time_h,
@@ -183,7 +183,7 @@ class SNCZIStormTests(unittest.TestCase):
         self.dialog.quantiles_widget.period_spin.setValue(35.)
         self.widget.recalculate()
         expected = deepcopy(self.widget.inputs)
-        self.widget.duration_mode_combo.setCurrentIndex(1)
+        self.widget.duration_mode_combo.setCurrentIndex(2)
         self.widget.duration_hours.setValue(1.25)
         state = self.dialog.get_smoothing_state()
         state['storm_blocks']['inputs'] = dict(area_km2=900., precipitation_mm=999.,

@@ -112,7 +112,7 @@ class DialogLayoutTests(unittest.TestCase):
             dialog = self.fixture.make_dialog()
             dialog.show()
             app.processEvents()
-        dialog.analysis_tabs.setCurrentIndex(4)
+        dialog.analysis_tabs.setCurrentIndex(5)
         buttons=(dialog.save_project_button,dialog.open_project_button,dialog.report_button,dialog.close_button)
         group=dialog.report_button.parentWidget()
         self.assertTrue(group.isAncestorOf(dialog.close_button))
@@ -277,7 +277,7 @@ class DialogLayoutTests(unittest.TestCase):
 
     def test_morphology_widths_alignments_and_complete_interpretation_are_retained(self):
         dialog = self.dialog
-        dialog.analysis_tabs.setCurrentIndex(2)
+        dialog.analysis_tabs.setCurrentIndex(0)
         for width in (520, 650, 900):
             with self.subTest(width=width):
                 dialog.resize(width, 900)

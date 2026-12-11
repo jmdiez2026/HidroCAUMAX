@@ -31,7 +31,7 @@ class AgroclimateDialogTests(TestCase):
         self.widget = self.controller.widget
         self.folder = self.ui.fixture.folder
         self.ui._show(self.dialog)
-        self.ui._select_tab(self.dialog, 4)
+        self.ui._select_tab(self.dialog, 5)
 
     def source(self, key, *_args, **_kwargs):
         classes = (AgroClass(1, 'Primera clase'), AgroClass(2, 'Segunda clase')) if key == 'papadakis' else ()

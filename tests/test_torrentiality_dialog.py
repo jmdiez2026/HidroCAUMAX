@@ -290,7 +290,7 @@ class TorrentialityDialogTests(unittest.TestCase):
             with self.subTest(kind=kind):
                 self.open_kind(kind)
                 self.complete_mean()
-                self.dialog.analysis_tabs.setCurrentIndex(1)
+                self.dialog.analysis_tabs.setCurrentIndex(2)
                 self.dialog.show()
                 self.drain()
                 # The first show applies the requested CAUMAX overlay. This

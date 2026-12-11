@@ -342,8 +342,8 @@ class BasinDialog(QDialog):
         self._analysis_scroll_restore.timeout.connect(self._restore_analysis_scroll)
         discharge_tab = ('Caudales Máximos (Qp-T)' if self._responsive_rational else
                          'Caudales Máximos (Qci-n)')
-        analysis_titles = [discharge_tab, 'Lluvias Máximas (Pd-T)', 'Morfometría',
-                           'Umbral Po', 'Agroclimático', 'Aguacero Bloques']
+        analysis_titles = ['Morfometría', discharge_tab, 'Lluvias Máximas (Pd-T)',
+                           'Umbral Po', 'Aguacero Bloques', 'Agroclimático']
         for title in analysis_titles:
             page = QWidget(self.analysis_tabs)
             page_layout = QVBoxLayout(page)
@@ -560,15 +560,15 @@ class BasinDialog(QDialog):
                             self.course_terrain_widget)
         self._analysis_sections = (*terrain_sections, discharge_widget, self.basin_hydrology_widget, climate)
         self._analysis_sections_by_tab = {
-            0: (discharge_widget,),
-            1: (self.basin_hydrology_widget,),
-            2: terrain_sections,
+            0: terrain_sections,
+            1: (discharge_widget,),
+            2: (self.basin_hydrology_widget,),
             3: (self.basin_hydrology_widget,),
-            4: (climate,),
+            5: (climate,),
         }
         if self.storm_blocks_widget is not None:
             self._analysis_sections += (self.storm_blocks_widget,)
-            self._analysis_sections_by_tab[5] = (self.storm_blocks_widget,)
+            self._analysis_sections_by_tab[4] = (self.storm_blocks_widget,)
         layout.addWidget(self.basin_hydrology_widget)
         layout.addWidget(climate)
         if self.storm_blocks_widget is not None:
@@ -902,8 +902,7 @@ class BasinDialog(QDialog):
         self._report_columns = None
         self._layout_report_controls(4)
         outer.addWidget(reports)
-        if self._responsive_rational:
-            self.analysis_tabs.setCurrentIndex(0)
+        self.analysis_tabs.setCurrentIndex(0)
         self.analysis_tabs.currentChanged.connect(self._show_analysis_tab)
         self._show_analysis_tab(self.analysis_tabs.currentIndex())
         self.finished.connect(self.dispose)
@@ -968,15 +967,15 @@ class BasinDialog(QDialog):
         tab_sections = self._analysis_sections_by_tab[index]
         hydrology = self.basin_hydrology_widget
         only_p0 = index == 3
-        hydrology.p0_group.setVisible(index != 1)
-        hydrology.clc2000_widget.setVisible(index != 1)
-        hydrology.igme_hydrogeology_widget.setVisible(index != 1)
+        hydrology.p0_group.setVisible(index != 2)
+        hydrology.clc2000_widget.setVisible(index != 2)
+        hydrology.igme_hydrogeology_widget.setVisible(index != 2)
         hydrology.rainfall_group.setVisible(not only_p0)
         hydrology.layout().setAlignment(hydrology.p0_group, Qt.AlignTop if only_p0 else Qt.Alignment())
         for section in self._analysis_sections:
             section.setVisible(section in tab_sections)
-        self.terrain_raster_panel.set_interpretation_active(index == 2)
-        if index == 4:
+        self.terrain_raster_panel.set_interpretation_active(index == 0)
+        if index == 5:
             self._agroclimate_controller.enter()
         page_layout.activate()
         self.body_scroll.widget().layout().activate()

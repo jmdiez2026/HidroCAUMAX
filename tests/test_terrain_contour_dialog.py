@@ -40,10 +40,10 @@ class TerrainContourDialogTests(unittest.TestCase):
         self.addCleanup(self.fixture.tearDown)
         self.project = self.fixture.project
         self.dialogs = {'caumax_raster': self.fixture.dialog}
-        self.fixture.dialog.analysis_tabs.setCurrentIndex(2)
+        self.fixture.dialog.analysis_tabs.setCurrentIndex(0)
         self.fixture.query = replace(self.fixture.query, source_kind='rational')
         self.dialogs['rational'] = self.fixture.make_dialog()
-        self.dialogs['rational'].analysis_tabs.setCurrentIndex(2)
+        self.dialogs['rational'].analysis_tabs.setCurrentIndex(0)
 
     def owned_layers(self):
         return [layer for layer in self.project.mapLayers().values()

@@ -109,7 +109,7 @@ class CompactLayoutTests(unittest.TestCase):
         self.assertIs(dialog.layout().itemAt(0).widget(), dialog.analysis_header_scroll)
         self.assertFalse(hasattr(dialog, 'analysis_ai_button'))
         self.assertFalse(hasattr(dialog, 'analysis_header_button'))
-        dialog.analysis_tabs.setCurrentIndex(2)
+        dialog.analysis_tabs.setCurrentIndex(0)
         for width in (520, 650, 900):
             with self.subTest(width=width):
                 self.resize(width)

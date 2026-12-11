@@ -108,7 +108,7 @@ class RationalBasinDialogTests(unittest.TestCase):
         handler = Mock()
         dialog.set_rational_input_handler(handler)
         dialog.show()
-        dialog.analysis_tabs.setCurrentIndex(2)
+        dialog.analysis_tabs.setCurrentIndex(0)
         self.fixture.app.processEvents()
         table = dialog.table
         self.assertEqual([table.item(row, 0).text() for row in range(3)], [
@@ -129,7 +129,7 @@ class RationalBasinDialogTests(unittest.TestCase):
     def test_rainfall_queries_use_rational_defaults_and_keep_independent_user_edits(self):
         query = replace(self.fixture.query, period=30.)
         dialog = self.make_dialog(query=query)
-        dialog.analysis_tabs.setCurrentIndex(1)
+        dialog.analysis_tabs.setCurrentIndex(2)
         widget = dialog.basin_hydrology_widget
         self.assertEqual(widget._period_label.text(), 'Consultar T -> Pd-T')
         self.assertEqual(widget._precipitation_label.text(), 'Consultar Pd-T -> T')
@@ -159,7 +159,7 @@ class RationalBasinDialogTests(unittest.TestCase):
         dialog._display_analysis()
         dialog._update_smoothing()
         dialog.show()
-        dialog.analysis_tabs.setCurrentIndex(2)
+        dialog.analysis_tabs.setCurrentIndex(0)
         summary_document = QTextDocument()
         summary_document.setHtml(dialog.smoothing_status.text())
         initial_summary = summary_document.toPlainText().splitlines()[0]
@@ -170,7 +170,7 @@ class RationalBasinDialogTests(unittest.TestCase):
             dialog.update_rational_query(new_query)
         closed.assert_not_called()
         self.assertTrue(dialog.isVisible())
-        self.assertEqual(dialog.analysis_tabs.currentIndex(), 2)
+        self.assertEqual(dialog.analysis_tabs.currentIndex(), 0)
         self.assertIs(dialog.analysis, fine['analysis'])
         self.assertEqual(dialog.query.dem_path, fine['query'].dem_path)
         self.assertEqual((dialog.query.flow, dialog.query.period), (103.90, 25))
@@ -182,10 +182,10 @@ class RationalBasinDialogTests(unittest.TestCase):
                          initial_summary + ' Para T=25 -> Qp=103,90 m3/s.')
         self.assertEqual(len(self.manager.tasks), number_of_tasks)
 
-    def test_ic52_opens_discharge_tab_and_highlights_only_accepted_flow_summary(self):
+    def test_ic52_opens_morphometry_tab_and_highlights_only_accepted_flow_summary(self):
         dialog = self.dialog
         self.assertEqual(dialog.analysis_tabs.currentIndex(), 0)
-        self.assertEqual(dialog.analysis_tabs.tabText(0), 'Caudales Máximos (Qp-T)')
+        self.assertEqual(dialog.analysis_tabs.tabText(0), 'Morfometría')
         query = rational_basin.rational_query_with_flow(dialog.query, {'flow': 21.23, 'period': 35})
         dialog.update_rational_query(query)
         self.assertEqual(dialog.smoothing_status.textFormat(), Qt.RichText)
@@ -345,7 +345,7 @@ class RationalBasinDialogTests(unittest.TestCase):
     def test_longitudinal_profile_links_chart_and_map_and_uses_same_slope_as_table(self):
         dialog = self.dialog
         profile = dialog.course_terrain_widget
-        dialog.analysis_tabs.setCurrentIndex(2)
+        dialog.analysis_tabs.setCurrentIndex(0)
         dialog.show()
         self.canvas.resize(400, 400)
         self.canvas.setExtent(QgsRectangle(0, 0, 225, 225))
@@ -426,7 +426,7 @@ class RationalBasinDialogTests(unittest.TestCase):
 
         for dialog in (self.dialog, snzi):
             with self.subTest(source=dialog.query.source_kind):
-                dialog.analysis_tabs.setCurrentIndex(2)
+                dialog.analysis_tabs.setCurrentIndex(0)
                 dialog.show()
                 self.canvas.resize(400, 400)
                 self.canvas.setDestinationCrs(query.crs)
@@ -590,7 +590,7 @@ class RationalBasinDialogTests(unittest.TestCase):
         from caumax_consulta.course_terrain_widget import CENTRAL_COLOR, ENDPOINT_COLOR, FULL_COLOR
 
         dialog = self.dialog
-        dialog.analysis_tabs.setCurrentIndex(2)
+        dialog.analysis_tabs.setCurrentIndex(0)
         dialog.show()
         self.fixture.app.processEvents()
         profile = dialog.course_terrain_widget
@@ -765,7 +765,7 @@ class RationalBasinDialogTests(unittest.TestCase):
                 (profile.export, 'Perfil', 1, 'Pendiente (m/m)'),
                 (hydrology.precipitation_export, 'Pd-T', 2, 'Pd media (mm)')):
             with self.subTest(name=name):
-                dialog.analysis_tabs.setCurrentIndex(1 if name == 'Pd-T' else 2)
+                dialog.analysis_tabs.setCurrentIndex(2 if name == 'Pd-T' else 0)
                 self.fixture.app.processEvents()
                 button = control.button
                 self.assertEqual(button.text(), 'Exportar XLS')
@@ -868,7 +868,7 @@ class RationalBasinDialogTests(unittest.TestCase):
         for width, height in ((650, 825), (430, 600), (380, 600), (520, 600), (900, 700)):
             with self.subTest(width=width, height=height):
                 dialog.resize(width, height)
-                dialog.analysis_tabs.setCurrentIndex(2)
+                dialog.analysis_tabs.setCurrentIndex(0)
                 QTest.qWait(110)
                 dialog._fit_rows()
                 hypsometry = dialog.hypsometry_widget
@@ -901,7 +901,7 @@ class RationalBasinDialogTests(unittest.TestCase):
                 for section in (hydrology.p0_group, hydrology.p0_label,
                                 hydrology.p0_statistics_label, *crop_controls[:4]):
                     assert_contained(section)
-                dialog.analysis_tabs.setCurrentIndex(1)
+                dialog.analysis_tabs.setCurrentIndex(2)
                 QTest.qWait(20)
                 for section in (hydrology.rainfall_group, *crop_controls[4:],
                                 hydrology.rainfall_table, hydrology.period_spin,
@@ -929,7 +929,7 @@ class RationalBasinDialogTests(unittest.TestCase):
                                                  - second.geometry().center().y()), 1)
                     else:
                         self.assertLess(first.geometry().bottom(), second.y())
-                dialog.analysis_tabs.setCurrentIndex(4)
+                dialog.analysis_tabs.setCurrentIndex(5)
                 QTest.qWait(20)
                 footer_group = dialog.report_button.parentWidget()
                 assert_contained(footer_group)

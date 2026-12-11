@@ -68,7 +68,7 @@ class HypsometryMapLinkTests(unittest.TestCase):
         dialog.analysis = self.analysis
         dialog._active_resolution_key = '25'
         dialog._display_analysis()
-        dialog.analysis_tabs.setCurrentIndex(2)
+        dialog.analysis_tabs.setCurrentIndex(0)
         dialog.show()
         self.fixture.app.processEvents()
         self.assertIn(title, dialog.windowTitle())
