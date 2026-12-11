@@ -1005,5 +1005,19 @@ class CaumaxBridge(QObject):
             binding.layout.activate()
             if restore_dialog_size:
                 binding.dialog.resize(binding.original_dialog_size)
+                # Qt may post a final layout request while the inserted footer
+                # is being removed. Reapply the saved size after that request
+                # so the native dialog settles at its original width.
+                dialog = binding.dialog
+                original_size = binding.original_dialog_size
+
+                def restore_after_layout():
+                    try:
+                        if dialog.isVisible():
+                            dialog.resize(original_size)
+                    except RuntimeError:
+                        pass
+
+                QTimer.singleShot(0, restore_after_layout)
         except RuntimeError:
             pass
