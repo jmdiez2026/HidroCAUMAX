@@ -21,6 +21,62 @@ def number(value, minimum=0):
     return result
 
 
+def interpolated_return_period_factor(dialog, period):
+    """Sample CAUMAX's own regional FT fields and interpolate in ln(T).
+
+    The 5.2-IC table 2.5 permits interpolation of intermediate values.
+    Use the same regional data and outlet as the native frequency calculation;
+    never extrapolate or substitute an absent regional value.
+    """
+    try:
+        period = number(period, 2)
+        if period > PERIODS[-1]:
+            return None
+        native = dialog.factorsFromRainfall.__func__.__globals__
+        sample, zones = native['getValueAtPoint'], native['ZONES']
+        point = dialog.outletPoint()
+        if point is None:
+            return None
+        zone = sample(zones, point, native['ZONE_NAME_FIELD'])
+        if zone is None or (zone in LIMITED_ZONES and period > 25):
+            return None
+
+        def factor(index):
+            value = number(sample(zones, point, dialog.p0CorrectorsReturnPeriod[index]))
+            if value <= 0:
+                raise ValueError('FT regional no válido.')
+            return value
+
+        for index, anchor in enumerate(PERIODS):
+            if period == anchor:
+                return factor(index)
+            if period < anchor:
+                previous = PERIODS[index - 1]
+                weight = math.log(period / previous) / math.log(anchor / previous)
+                lower, upper = factor(index - 1), factor(index)
+                return lower + (upper - lower) * weight
+    except (AttributeError, IndexError, KeyError, OSError, RuntimeError,
+            TypeError, ValueError, ArithmeticError):
+        return None
+    return None
+
+
+def estimated_runoff_coefficient(corrected_rainfall, corrected_p0):
+    """5.2-IC runoff estimate for the displayed interpolated inputs.
+
+    This is not a coefficient inferred by inverting the native fitted Q.
+    The stable algebraic form also handles zero rainfall and zero threshold.
+    """
+    try:
+        rainfall, threshold = number(corrected_rainfall), number(corrected_p0)
+    except (TypeError, ValueError, ArithmeticError):
+        return None
+    if rainfall <= threshold:
+        return 0.0
+    ratio = threshold / rainfall
+    return 1.0 - (12.0 * ratio / (1.0 + 11.0 * ratio)) ** 2
+
+
 @dataclass(frozen=True)
 class FrequencyPoint:
     period: float

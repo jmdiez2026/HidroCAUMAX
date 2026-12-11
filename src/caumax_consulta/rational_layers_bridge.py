@@ -1723,10 +1723,10 @@ class RationalLayersBridge(QObject):
         self._unblock_precipitation(binding)
         return self._clear_transferred_inputs(binding, binding.precipitation_inputs)
 
-    @staticmethod
-    def _set_consulted_rainfall(binding, value):
+    def _set_consulted_rainfall(self, binding, value):
         if binding.decimal_presentation is not None:
-            binding.decimal_presentation.set_consulted_rainfall(value)
+            binding.decimal_presentation.set_consulted_rainfall(
+                value, period=self._selected_period(binding.dialog) if value is not None else None)
 
     def _refresh_unlinked_consulted_rainfall(self, binding):
         """Display Pd(T) from this basin even if its analysis window is closed."""
@@ -1766,6 +1766,7 @@ class RationalLayersBridge(QObject):
         button = getattr(binding.dialog, 'btnCalculate', None)
         first = binding.precipitation_blocked is None
         binding.precipitation_blocked = message
+        self._set_consulted_rainfall(binding, None)
         binding.precipitation_signature = None
         binding.precipitation_series = binding.precipitation_series_signature = None
         binding.recalculation_timer.stop()

@@ -14,6 +14,8 @@ import re
 from qgis.PyQt.QtCore import QEvent, QObject
 from qgis.PyQt.QtWidgets import QLineEdit, QStyle, QStyleOptionFrame
 
+from .rational_frequency import interpolated_return_period_factor, estimated_runoff_coefficient
+
 
 # Only the rational dialog's native numeric fields. Do not attach to plugins'
 # own widgets or to arbitrary QGIS text fields.
@@ -298,6 +300,7 @@ class RationalDecimalPresentation:
         self._consulted_mean = None
         self._consulted_results = {}
         self._consulted_signals = []
+        self._consulted_ft = None
         for name in DECIMAL_FIELDS:
             native = getattr(dialog, name, None)
             if isinstance(native, QLineEdit):
@@ -306,9 +309,15 @@ class RationalDecimalPresentation:
                     field = _DailyIntensityPresentation(native, rainfall)
                     self._consulted_results[name] = field
                     self.fields.append(field)
-                elif name in ('txtCorrectedRainfall', 'txtIntensity'):
-                    formula = ('Pd-T × FRA × multiplicador Ccc' if name == 'txtCorrectedRainfall'
-                               else 'Id-T × Fa (factor de intensidad nativo)')
+                elif name in ('txtCorrectedRainfall', 'txtIntensity', 'txtP0CorrectorReturnPeriod',
+                              'txtCorrectedP0', 'txtCFactor'):
+                    formula = {
+                        'txtCorrectedRainfall': 'Pd-T × FRA × multiplicador Ccc',
+                        'txtIntensity': 'Id-T × Fa (factor de intensidad nativo)',
+                        'txtP0CorrectorReturnPeriod': 'FT: interpolación lineal en ln(T) de los valores regionales CAUMAX',
+                        'txtCorrectedP0': "Po' = Po × βm × FT",
+                        'txtCFactor': "C: fórmula 5.2-IC aplicada a la precipitación corregida y Po'",
+                    }[name]
                     field = _ConsultedRainfallResult(
                         native, formula + '. Valor informativo para el periodo interpolado; '
                         'el caudal conserva el ajuste nativo de CAUMAX.')
@@ -320,9 +329,10 @@ class RationalDecimalPresentation:
                 else:
                     self.fields.append(_FieldPresentation(native))
 
-        # Re-evaluate the presentation when FRA or the native multiplier
-        # changes, even when the consulted rainfall remains the same.
-        for name in ('txtRainfallCorrection', 'txtIntensityFactor'):
+        # Re-evaluate dependent estimates when an effective input changes.
+        # FT is sampled separately at the current outlet and return period.
+        for name in ('txtRainfallCorrection', 'txtIntensityFactor',
+                     'txtP0', 'txtP0Corrector'):
             field = getattr(dialog, name, None)
             if isinstance(field, QLineEdit):
                 field.textChanged.connect(self._update_consulted_results)
@@ -342,7 +352,8 @@ class RationalDecimalPresentation:
 
     def _update_consulted_results(self, *_):
         mean = self._consulted_mean
-        corrected = daily = intensity = None
+        corrected = daily = intensity = corrected_p0 = runoff = None
+        ft = self._consulted_ft if mean is not None else None
         if mean is not None:
             fra = self._read_number('txtRainfallCorrection')
             ccc = self._nonnegative(self._climate_factor())
@@ -353,16 +364,28 @@ class RationalDecimalPresentation:
                     daily = corrected / 24.0
                     if fa is not None:
                         intensity = self._nonnegative(daily * fa)
+            if ft is not None:
+                p0 = self._read_number('txtP0')
+                beta = self._read_number('txtP0Corrector')
+                if p0 is not None and beta is not None:
+                    corrected_p0 = self._nonnegative(p0 * beta * ft)
+                    if corrected is not None and corrected_p0 is not None:
+                        runoff = estimated_runoff_coefficient(corrected, corrected_p0)
         for name, value in (('txtCorrectedRainfall', corrected),
-                            ('txtIntensityFactor', daily), ('txtIntensity', intensity)):
+                            ('txtIntensityFactor', daily), ('txtIntensity', intensity),
+                            ('txtP0CorrectorReturnPeriod', ft),
+                            ('txtCorrectedP0', corrected_p0), ('txtCFactor', runoff)):
             field = self._consulted_results.get(name)
             if field is not None:
                 field.set_consulted_value(value, active=mean is not None)
         if self._on_consulted_intensity is not None:
             self._on_consulted_intensity(intensity, active=mean is not None)
 
-    def set_consulted_rainfall(self, value):
+    def set_consulted_rainfall(self, value, *, period=None):
         self._consulted_mean = self._nonnegative(value)
+        self._consulted_ft = (
+            interpolated_return_period_factor(self._dialog, period)
+            if self._consulted_mean is not None and period is not None else None)
         if self._rainfall is not None:
             self._rainfall.set_consulted_mean(self._consulted_mean)
         self._update_consulted_results()

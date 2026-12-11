@@ -473,6 +473,9 @@ class RationalCompactSections(QObject):
         note = QLabel(group)
         note.setObjectName('HidroCAUMAXInterpolatedFlowNote')
         note.setStyleSheet('QLabel { color: #176b32; font-weight: bold; }')
+        note.setToolTip('Q procede del ajuste nativo de frecuencia de CAUMAX. '
+                        'Las variables intermedias interpoladas son estimaciones informativas; '
+                        'no se recalcula Q a partir de ellas.')
         note.setAlignment(Qt.AlignHCenter | Qt.AlignVCenter)
         note.setWordWrap(True)
         note.hide()

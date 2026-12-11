@@ -1,8 +1,10 @@
 """Id is a read-only view; CAUMAX keeps Fa for formulas and persistence."""
 import json
+import math
 import os
 from types import MethodType, SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
@@ -142,6 +144,65 @@ class RationalDailyIntensityTests(unittest.TestCase):
         self.presentation.set_consulted_rainfall(None)
         for name in expected:
             self.assertEqual(editor(name).text(), '')
+
+    def test_interpolated_period_displays_ft_threshold_and_runoff_without_changing_q(self):
+        dialog = self.dialog
+        dialog.p0CorrectorsReturnPeriod = list(PERIODS)
+        dialog.outletPoint = lambda: (1., 2.)
+        dialog.factorsFromRainfall = MethodType(_record_native_factor, dialog)
+        regional = {25: 1.17, 100: 1.44}
+        dialog.txtRainfallCorrection.setText('0.89')
+        dialog.txtP0.setText('18.22')
+        dialog.txtP0Corrector.setText('0.70')
+        dialog.txtRainfall.clear()
+        for name in ('txtCorrectedRainfall', 'txtIntensity', 'txtCFactor',
+                     'txtP0CorrectorReturnPeriod', 'txtCorrectedP0'):
+            getattr(dialog, name).clear()
+        dialog.txtResultFlow.setText('34.83')
+        dialog.txtResultReturnPeriod.setText('30')
+        native_before = {name: getattr(dialog, name).text() for name in DECIMAL_FIELDS}
+        writes = [QSignalSpy(getattr(dialog, name).textChanged)
+                  for name in DECIMAL_FIELDS]
+
+        def editor(name):
+            return getattr(dialog, name).findChild(QLineEdit, 'hidrocaumax_decimal_' + name)
+
+        def sample(_layer, _point, field):
+            return 21 if field == ZONE_NAME_FIELD else regional.get(field)
+
+        with patch.dict(_record_native_factor.__globals__, {'getValueAtPoint': sample}):
+            self.presentation.set_consulted_rainfall(58.86, period=30)
+            ft = 1.17 + .27 * math.log(30/25) / math.log(100/25)
+            threshold = 18.22 * .70 * ft
+            ratio = 58.86 * .89 / threshold
+            runoff = (ratio - 1) * (ratio + 23) / (ratio + 11)**2
+            for name, value in (('txtP0CorrectorReturnPeriod', ft),
+                                ('txtCorrectedP0', threshold), ('txtCFactor', runoff)):
+                self.assertEqual(editor(name).text(), f'{value:.2f}'.replace('.', ','))
+                self.assertTrue(editor(name).isReadOnly())
+            self.assertEqual(native_before, {name: getattr(dialog, name).text() for name in DECIMAL_FIELDS})
+            self.assertTrue(all(len(spy) == 0 for spy in writes))
+            # Editing Po or its regional multiplier refreshes the estimates.
+            dialog.txtP0.setText('23.50')
+            dialog.txtP0Corrector.setText('0.80')
+            threshold = 23.50 * .80 * ft
+            self.assertEqual(editor('txtCorrectedP0').text(), f'{threshold:.2f}'.replace('.', ','))
+            dialog.txtP0.setText('1000')
+            self.assertEqual(editor('txtCFactor').text(), '0,00')
+            # No stale regional factor survives a missing support value.
+            regional.pop(100)
+            self.presentation.set_consulted_rainfall(58.86, period=30)
+            for name in ('txtP0CorrectorReturnPeriod', 'txtCorrectedP0', 'txtCFactor'):
+                self.assertEqual(editor(name).text(), '')
+        self.presentation.set_consulted_rainfall(None)
+        dialog.txtP0CorrectorReturnPeriod.setText('1.44')
+        dialog.txtCorrectedP0.setText('20.98')
+        dialog.txtCFactor.setText('0.32')
+        self.assertEqual(editor('txtP0CorrectorReturnPeriod').text(), '1,44')
+        self.assertEqual(editor('txtCorrectedP0').text(), '20,98')
+        self.assertEqual(editor('txtCFactor').text(), '0,32')
+        self.assertEqual(dialog.txtResultFlow.text(), '34.83')
+        self.assertEqual(dialog.txtResultReturnPeriod.text(), '30')
 
     def test_corrected_precipitation_changes_immediately_include_valid_zero(self):
         writes = QSignalSpy(self.factor.textChanged)

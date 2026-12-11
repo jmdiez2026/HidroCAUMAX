@@ -154,6 +154,14 @@ class RationalPrecipitationBridgeTests(unittest.TestCase):
                 self.assertFalse(self.native.txtRainfall.isEnabled())
 
     def test_intermediate_period_displays_consulted_rain_without_overriding_native_fit(self):
+        # The sampler is the same one CAUMAX uses for its fitted Q anchors.
+        namespace = dict(ZONES='zones', ZONE_NAME_FIELD='zone',
+                         getValueAtPoint=lambda _layer, _point, field:
+                         {'zone': 21, 25: 1.17, 100: 1.44}[field])
+        exec('def factorsFromRainfall(self, *args): pass', namespace)
+        self.native.factorsFromRainfall = MethodType(namespace['factorsFromRainfall'], self.native)
+        self.native.outletPoint = lambda: (1., 2.)
+        self.native.p0CorrectorsReturnPeriod = list(PERIODS)
         self.values[30.] = 58.86
         self.detail.rational_precipitation_series = lambda: (
             (self.fingerprint, self.source, {period: self.values[period] for period in PERIODS})
@@ -174,6 +182,10 @@ class RationalPrecipitationBridgeTests(unittest.TestCase):
             QLineEdit, 'hidrocaumax_decimal_txtIntensityFactor')
         self.assertEqual(corrected.text(), '54,15')
         self.assertEqual(daily.text(), '2,26')
+        ft = self.native.txtP0CorrectorReturnPeriod.findChild(
+            QLineEdit, 'hidrocaumax_decimal_txtP0CorrectorReturnPeriod')
+        self.assertEqual(ft.text(), '1,21')
+        self.assertEqual(self.native.txtP0CorrectorReturnPeriod.text(), '1.44')
         self.assertEqual(self.native.txtCorrectedRainfall.text(), '81.01')
         self.assertEqual(self.native.txtIntensityFactor.text(), '4.45')
         self.assertEqual(self.native.txtRainfall.text(), '')

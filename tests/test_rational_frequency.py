@@ -17,6 +17,7 @@ from qgis.core import QgsApplication
 
 from caumax_consulta.rational_frequency import (
     ORDINARY_FLOOD, PERIODS, FrequencyPoint, RationalFrequency, capture_frequency,
+    interpolated_return_period_factor, estimated_runoff_coefficient,
 )
 from caumax_consulta.rational_frequency_dialog import (
     BasinRationalFrequencyWidget, RationalFrequencyBridge, RationalFrequencyDialog, RationalFrequencyWidget,
@@ -50,6 +51,47 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(period_flow_label(2, 2.84), 'T2; 2,84')
         self.assertEqual(period_flow_label(100, 9.63), 'T100; 9,63')
         self.assertEqual(period_flow_label(12.5, 2.84), 'T12,5; 2,84')
+
+    def test_intermediate_ft_uses_the_two_native_regional_fields_only(self):
+        corrections = {2: .72, 5: .90, 10: 1., 25: 1.17, 100: 1.44, 500: 1.75}
+        zone = [21]
+        samples = []
+        def sample(layer, point, field):
+            self.assertEqual((layer, point), ('zones', (1., 2.)))
+            samples.append(field)
+            return zone[0] if field == 'zone' else corrections.get(field)
+        namespace = dict(getValueAtPoint=sample, ZONES='zones', ZONE_NAME_FIELD='zone')
+        exec('def factorsFromRainfall(self, *args): pass', namespace)
+        dialog = types.SimpleNamespace(outletPoint=lambda: (1., 2.),
+                                       p0CorrectorsReturnPeriod=list(PERIODS))
+        dialog.factorsFromRainfall = types.MethodType(namespace['factorsFromRainfall'], dialog)
+        self.assertAlmostEqual(interpolated_return_period_factor(dialog, 30),
+                               1.17 + .27 * math.log(30/25) / math.log(100/25))
+        self.assertEqual(samples, ['zone', 25, 100])
+        self.assertEqual(interpolated_return_period_factor(dialog, 100), 1.44)
+        self.assertAlmostEqual(interpolated_return_period_factor(dialog, 50), (1.17 + 1.44)/2)
+        for period in (None, 1, 501, float('nan')):
+            self.assertIsNone(interpolated_return_period_factor(dialog, period))
+        zone[0] = 72
+        self.assertIsNone(interpolated_return_period_factor(dialog, 30))
+        self.assertEqual(interpolated_return_period_factor(dialog, 25), 1.17)
+        zone[0] = 21
+        corrections[100] = None
+        self.assertIsNone(interpolated_return_period_factor(dialog, 30))
+        corrections[100] = 0
+        self.assertIsNone(interpolated_return_period_factor(dialog, 30))
+        self.assertIsNone(interpolated_return_period_factor(object(), 30))
+
+    def test_estimated_runoff_coefficient_uses_corrected_inputs_and_valid_zero(self):
+        p0, rainfall = 18.22 * .70 * 1.205, 58.86 * .89
+        ratio = rainfall/p0
+        self.assertAlmostEqual(estimated_runoff_coefficient(rainfall, p0),
+                               (ratio - 1) * (ratio + 23) / (ratio + 11)**2)
+        for rain, threshold, expected in ((10., 20., 0.), (20., 20., 0.),
+                                           (0., 0., 0.), (20., 0., 1.)):
+            self.assertEqual(estimated_runoff_coefficient(rain, threshold), expected)
+        for rain, threshold in ((None, 2), (-1, 2), (1, -2), (float('nan'), 2)):
+            self.assertIsNone(estimated_runoff_coefficient(rain, threshold))
 
     def test_exact_anchors_and_log_interpolation_round_trip(self):
         curve = model(custom=(60., 10.25))
