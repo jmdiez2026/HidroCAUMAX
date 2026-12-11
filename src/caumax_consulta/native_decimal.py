@@ -165,7 +165,41 @@ class _FieldPresentation(QObject):
             pass
 
 
-class _DailyIntensityPresentation(_FieldPresentation):
+class _ConsultedRainfallResult(_FieldPresentation):
+    """Show an informational result without writing the native field."""
+
+    def __init__(self, native, tooltip):
+        self._consulted_active = False
+        self._consulted_value = None
+        self._consulted_tooltip = tooltip
+        super().__init__(native)
+
+    def _display(self, text):
+        if self._consulted_active:
+            return (format_decimal(self._consulted_value, '.2f')
+                    if self._consulted_value is not None else '')
+        return super()._display(text)
+
+    def _fit(self):
+        super()._fit()
+        if self._consulted_active:
+            self.editor.setReadOnly(True)
+            self.editor.setToolTip(self._consulted_tooltip)
+
+    def _user_edited(self, text):
+        if self._consulted_active:
+            self._native_changed(self.native.text())
+        else:
+            super()._user_edited(text)
+
+    def set_consulted_value(self, value, *, active):
+        if (value, active) != (self._consulted_value, self._consulted_active):
+            self._consulted_value, self._consulted_active = value, active
+            self._native_changed(self.native.text())
+            self._fit()
+
+
+class _DailyIntensityPresentation(_ConsultedRainfallResult):
     """Display Id = corrected daily rainfall / 24 without overwriting Fa.
 
     CAUMAX reads txtIntensityFactor directly for flow, frequency curves,
@@ -178,10 +212,15 @@ class _DailyIntensityPresentation(_FieldPresentation):
         # A read-only child can propagate unhandled keys to its QLineEdit
         # parent. Protect that editor too; setText() by CAUMAX still works.
         native.setReadOnly(True)
-        super().__init__(native)
+        super().__init__(
+            native, 'Id-T = Pd-T × FRA × multiplicador Ccc / 24. '
+            'Valor informativo para el periodo interpolado; el caudal conserva '
+            'el ajuste nativo de CAUMAX.')
         corrected_rainfall.textChanged.connect(self._native_changed)
 
     def _display(self, _native_factor):
+        if self._consulted_active:
+            return super()._display(_native_factor)
         try:
             rainfall = float(canonical_numeric(self.corrected_rainfall.text()))
         except (TypeError, ValueError, OverflowError):
@@ -194,6 +233,8 @@ class _DailyIntensityPresentation(_FieldPresentation):
         super()._fit()
         self.editor.setReadOnly(True)
         self.editor.setAccessibleName('Intensidad diaria: Id-T (mm/h)')
+        if self._consulted_active:
+            return
         self.editor.setToolTip(
             'Intensidad media diaria corregida: Id = precipitación corregida / 24. '
             'Se actualiza automáticamente y se muestra con dos decimales. '
@@ -233,6 +274,12 @@ class _RainfallPresentation(_FieldPresentation):
                 'Pd-T media interpolada para el periodo seleccionado en la cuenca activa. '
                 'El caudal para periodos intermedios conserva el ajuste de CAUMAX.')
 
+    def _user_edited(self, text):
+        if self._consulted_mean is not None:
+            self._native_changed(self.native.text())
+        else:
+            super()._user_edited(text)
+
     def set_consulted_mean(self, value):
         if value != self._consulted_mean:
             self._consulted_mean = value
@@ -242,24 +289,83 @@ class _RainfallPresentation(_FieldPresentation):
 
 class RationalDecimalPresentation:
     """Reversible comma-decimal front end for one live native rational dialog."""
-    def __init__(self, dialog):
+    def __init__(self, dialog, *, climate_factor=None, on_consulted_intensity=None):
         self.fields = []
         self._rainfall = None
+        self._dialog = dialog
+        self._climate_factor = climate_factor or (lambda: 1.0)
+        self._on_consulted_intensity = on_consulted_intensity
+        self._consulted_mean = None
+        self._consulted_results = {}
+        self._consulted_signals = []
         for name in DECIMAL_FIELDS:
             native = getattr(dialog, name, None)
             if isinstance(native, QLineEdit):
                 rainfall = getattr(dialog, 'txtCorrectedRainfall', None)
                 if name == 'txtIntensityFactor' and isinstance(rainfall, QLineEdit):
-                    self.fields.append(_DailyIntensityPresentation(native, rainfall))
+                    field = _DailyIntensityPresentation(native, rainfall)
+                    self._consulted_results[name] = field
+                    self.fields.append(field)
+                elif name in ('txtCorrectedRainfall', 'txtIntensity'):
+                    formula = ('Pd-T × FRA × multiplicador Ccc' if name == 'txtCorrectedRainfall'
+                               else 'Id-T × Fa (factor de intensidad nativo)')
+                    field = _ConsultedRainfallResult(
+                        native, formula + '. Valor informativo para el periodo interpolado; '
+                        'el caudal conserva el ajuste nativo de CAUMAX.')
+                    self._consulted_results[name] = field
+                    self.fields.append(field)
                 elif name == 'txtRainfall':
                     self._rainfall = _RainfallPresentation(native)
                     self.fields.append(self._rainfall)
                 else:
                     self.fields.append(_FieldPresentation(native))
 
+        # Re-evaluate the presentation when FRA or the native multiplier
+        # changes, even when the consulted rainfall remains the same.
+        for name in ('txtRainfallCorrection', 'txtIntensityFactor'):
+            field = getattr(dialog, name, None)
+            if isinstance(field, QLineEdit):
+                field.textChanged.connect(self._update_consulted_results)
+                self._consulted_signals.append(field.textChanged)
+
+    @staticmethod
+    def _nonnegative(value):
+        try:
+            number = float(canonical_numeric(value))
+            return number if math.isfinite(number) and number >= 0 else None
+        except (TypeError, ValueError, OverflowError):
+            return None
+
+    def _read_number(self, name):
+        field = getattr(self._dialog, name, None)
+        return self._nonnegative(field.text()) if field is not None else None
+
+    def _update_consulted_results(self, *_):
+        mean = self._consulted_mean
+        corrected = daily = intensity = None
+        if mean is not None:
+            fra = self._read_number('txtRainfallCorrection')
+            ccc = self._nonnegative(self._climate_factor())
+            fa = self._read_number('txtIntensityFactor')
+            if fra is not None and ccc is not None and ccc > 0:
+                corrected = self._nonnegative(mean * fra * ccc)
+                if corrected is not None:
+                    daily = corrected / 24.0
+                    if fa is not None:
+                        intensity = self._nonnegative(daily * fa)
+        for name, value in (('txtCorrectedRainfall', corrected),
+                            ('txtIntensityFactor', daily), ('txtIntensity', intensity)):
+            field = self._consulted_results.get(name)
+            if field is not None:
+                field.set_consulted_value(value, active=mean is not None)
+        if self._on_consulted_intensity is not None:
+            self._on_consulted_intensity(intensity, active=mean is not None)
+
     def set_consulted_rainfall(self, value):
+        self._consulted_mean = self._nonnegative(value)
         if self._rainfall is not None:
-            self._rainfall.set_consulted_mean(value)
+            self._rainfall.set_consulted_mean(self._consulted_mean)
+        self._update_consulted_results()
 
     def sync(self):
         """Refresh fields written with blockSignals(True) by original CAUMAX.
@@ -268,6 +374,7 @@ class RationalDecimalPresentation:
         the presentation must not infer that an unchanged signal means an
         unchanged numeric value.
         """
+        self._update_consulted_results()
         for field in self.fields:
             try:
                 field._native_changed(field.native.text())
@@ -276,6 +383,15 @@ class RationalDecimalPresentation:
                 continue
 
     def dispose(self):
+        for signal in self._consulted_signals:
+            try:
+                signal.disconnect(self._update_consulted_results)
+            except (RuntimeError, TypeError):
+                pass
+        self._consulted_signals.clear()
+        if self._on_consulted_intensity is not None:
+            self._on_consulted_intensity(None, active=False)
+            self._on_consulted_intensity = None
         for field in reversed(self.fields):
             field.dispose()
         self.fields.clear()

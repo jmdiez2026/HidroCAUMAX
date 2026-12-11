@@ -63,6 +63,8 @@ class RationalCompactSections(QObject):
         self._control_sizes = []
         self._label_spans = []
         self._result = None
+        self._interpolation_label = None
+        self._consulted_intensity = (False, None)
         self._calculate_style = None
         self._packed_rows = []
         self._point_style = None
@@ -189,6 +191,12 @@ class RationalCompactSections(QObject):
                 and not self._derived_timer.isActive()):
             self._derived_timer.start(0)
 
+    def set_consulted_intensity(self, value, *, active):
+        current = (active, value)
+        if current != self._consulted_intensity:
+            self._consulted_intensity = current
+            self.refresh_derived_rainfall()
+
     def refresh_derived_rainfall(self):
         if self._disposed or self._derived_controls is None:
             return
@@ -197,7 +205,9 @@ class RationalCompactSections(QObject):
             return
         intensity = getattr(self.dialog, 'txtIntensity', None)
         concentration = getattr(self.dialog, 'txtConcentrationTime', None)
-        value = calculation_rainfall_mm(intensity.text() if intensity is not None else None,
+        active, consulted = self._consulted_intensity
+        rate = consulted if active else (intensity.text() if intensity is not None else None)
+        value = calculation_rainfall_mm(rate,
                                         concentration.text() if concentration is not None else None)
         field.setText('' if value is None else f'{value:.2f}'.replace('.', ','))
 
@@ -460,9 +470,17 @@ class RationalCompactSections(QObject):
             grid.removeWidget(widget)
         for widget in footer_widgets:
             footer.removeWidget(widget)
+        note = QLabel(group)
+        note.setObjectName('HidroCAUMAXInterpolatedFlowNote')
+        note.setStyleSheet('QLabel { color: #176b32; font-weight: bold; }')
+        note.setAlignment(Qt.AlignHCenter | Qt.AlignVCenter)
+        note.setWordWrap(True)
+        note.hide()
+        grid.addWidget(note, 0, 0, 1, 5)
+        self._interpolation_label = note
         rows = []
         for row, widgets in enumerate(((calc, flow_label, flow, period_label, period),
-                                       (graph, info, report, close))):
+                                       (graph, info, report, close)), start=1):
             line = QHBoxLayout()
             line.setContentsMargins(0, 0, 0, 0)
             line.setSpacing(3)
@@ -474,6 +492,15 @@ class RationalCompactSections(QObject):
         self._result = (grid, footer, grid_positions, footer_positions, spacers, rows)
         grid.invalidate()
         footer.invalidate()
+
+    def set_interpolated_result(self, period):
+        """Mark accepted fitted flows, and remove the note on invalidation."""
+        note = self._interpolation_label
+        if self._disposed or note is None or sip.isdeleted(note):
+            return
+        note.setText('' if period is None else
+                     f'Caudal interpolado · T = {period:g} años'.replace('.', ','))
+        note.setVisible(period is not None)
 
     def set_result_button_height(self, height):
         """Match the GEA footer after its controls have been attached."""
@@ -490,6 +517,13 @@ class RationalCompactSections(QObject):
         grid, footer, grid_positions, footer_positions, spacers, rows = self._result
         if sip.isdeleted(grid) or sip.isdeleted(footer):
             return
+        if self._interpolation_label is not None:
+            note = self._interpolation_label
+            self._interpolation_label = None
+            if not sip.isdeleted(note):
+                grid.removeWidget(note)
+                note.hide()
+                note.deleteLater()
         for line in rows:
             while line.count():
                 line.takeAt(0)

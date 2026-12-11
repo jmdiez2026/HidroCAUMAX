@@ -108,6 +108,41 @@ class RationalDailyIntensityTests(unittest.TestCase):
         self.assertFalse(self.factor.hasBeenEdited)
         self.assertEqual(len(writes), 0)
 
+    def test_interpolated_rain_displays_corrected_daily_and_storm_intensity_without_native_writes(self):
+        dialog = self.dialog
+        dialog.txtRainfall.clear()
+        self.source.clear()
+        dialog.txtIntensity.clear()
+        dialog.txtRainfallCorrection.setText('0.92')
+        self.factor.setText('4.45')
+        native_before = {name: getattr(dialog, name).text() for name in DECIMAL_FIELDS}
+        writes = [QSignalSpy(getattr(dialog, name).textChanged)
+                  for name in ('txtRainfall', 'txtCorrectedRainfall', 'txtIntensityFactor', 'txtIntensity')]
+        self.presentation.set_consulted_rainfall(58.86)
+
+        def editor(name):
+            return getattr(dialog, name).findChild(QLineEdit, 'hidrocaumax_decimal_' + name)
+
+        expected = {'txtRainfall': '58,86', 'txtCorrectedRainfall': '54,15',
+                    'txtIntensityFactor': '2,26', 'txtIntensity': '10,04'}
+        for name, value in expected.items():
+            self.assertEqual(editor(name).text(), value)
+            self.assertTrue(editor(name).isReadOnly())
+        self.assertEqual(native_before, {name: getattr(dialog, name).text() for name in DECIMAL_FIELDS})
+        self.assertTrue(all(len(spy) == 0 for spy in writes))
+        self.factor.setText('3')
+        self.assertEqual(editor('txtIntensity').text(), '6,77')
+        dialog.txtRainfallCorrection.setText('1')
+        self.assertEqual(editor('txtCorrectedRainfall').text(), '58,86')
+        self.assertEqual(editor('txtIntensity').text(), '7,36')
+        self.presentation._climate_factor = lambda: 1.2
+        self.presentation.sync()
+        self.assertEqual(editor('txtCorrectedRainfall').text(), '70,63')
+        self.assertEqual(editor('txtIntensity').text(), '8,83')
+        self.presentation.set_consulted_rainfall(None)
+        for name in expected:
+            self.assertEqual(editor(name).text(), '')
+
     def test_corrected_precipitation_changes_immediately_include_valid_zero(self):
         writes = QSignalSpy(self.factor.textChanged)
         for source, expected in (('48', '2,00'), ('71.8512345678901', '2,99'),

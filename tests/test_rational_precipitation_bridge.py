@@ -168,6 +168,14 @@ class RationalPrecipitationBridgeTests(unittest.TestCase):
         self.assertEqual(set(self.requested), {30.})
         self.assertEqual(editor.text(), '58,86')
         self.assertTrue(editor.isReadOnly())
+        corrected = self.native.txtCorrectedRainfall.findChild(
+            QLineEdit, 'hidrocaumax_decimal_txtCorrectedRainfall')
+        daily = self.native.txtIntensityFactor.findChild(
+            QLineEdit, 'hidrocaumax_decimal_txtIntensityFactor')
+        self.assertEqual(corrected.text(), '54,15')
+        self.assertEqual(daily.text(), '2,26')
+        self.assertEqual(self.native.txtCorrectedRainfall.text(), '81.01')
+        self.assertEqual(self.native.txtIntensityFactor.text(), '4.45')
         self.assertEqual(self.native.txtRainfall.text(), '')
         with self.native._hidrocaumax_precipitation_context():
             self.assertEqual(set(self.native.basinCalc.rain), set(PERIODS))

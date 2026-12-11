@@ -235,6 +235,23 @@ class RationalOriginalLayoutTests(unittest.TestCase):
             button.click()
             self.assertEqual(len(spies[name]), 1)
 
+    def test_interpolated_result_note_is_green_above_flow_and_can_be_cleared(self):
+        self.prepare()
+        dialog = self.dialog
+        sections = self.controller.sections
+        note = dialog.findChild(QLabel, 'HidroCAUMAXInterpolatedFlowNote')
+        self.assertIsNotNone(note)
+        self.assertTrue(note.isHidden())
+        sections.set_interpolated_result(30.)
+        self.flush()
+        self.assertTrue(note.isVisible())
+        self.assertEqual(note.text(), 'Caudal interpolado · T = 30 años')
+        self.assertIn('#176b32', note.styleSheet())
+        self.assertLess(note.mapTo(dialog, QPoint()).y(),
+                        dialog.txtResultFlow.mapTo(dialog, QPoint()).y())
+        sections.set_interpolated_result(None)
+        self.assertTrue(note.isHidden())
+
     def test_four_edges_and_corners_resize_without_losing_native_controls(self):
         self.prepare()
         dialog = self.dialog

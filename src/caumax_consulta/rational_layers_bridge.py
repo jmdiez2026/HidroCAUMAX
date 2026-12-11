@@ -555,6 +555,9 @@ class RationalLayersBridge(QObject):
 
     def _invalidate_flow(self, binding):
         binding.flow_result = binding.flow_signature = None
+        sections = getattr(getattr(binding, 'native_layout_controller', None), 'sections', None)
+        if sections is not None:
+            sections.set_interpolated_result(None)
         self._notify_query_changed(binding)
 
     def _invalidate_basin(self, binding, message):
@@ -764,7 +767,14 @@ class RationalLayersBridge(QObject):
         if binding.decimal_presentation is not None:
             binding.decimal_presentation.sync()
         if binding.native_layout_controller is not None:
-            binding.native_layout_controller.sections.refresh_derived_rainfall()
+            sections = binding.native_layout_controller.sections
+            sections.refresh_derived_rainfall()
+            accepted = binding.flow_result
+            if accepted is not None:
+                selected = self._selected_period(dialog)
+                sections.set_interpolated_result(accepted['period'] if selected not in PERIODS else None)
+            else:
+                sections.set_interpolated_result(None)
         if binding.value_presentation is not None:
             binding.value_presentation.sync()
         self._publish_linked_query(binding)
@@ -919,7 +929,10 @@ class RationalLayersBridge(QObject):
         from .rational_climate import RationalClimateAdjustment
         binding.climate_adjustment = RationalClimateAdjustment(dialog)
         from .native_decimal import RationalDecimalPresentation
-        binding.decimal_presentation = RationalDecimalPresentation(dialog)
+        sections = getattr(native_layout_controller, 'sections', None)
+        binding.decimal_presentation = RationalDecimalPresentation(
+            dialog, climate_factor=lambda: binding.climate_adjustment.factor,
+            on_consulted_intensity=getattr(sections, 'set_consulted_intensity', None))
         binding.value_presentation = apply_rational_value_styles(dialog)
         binding.previous_precipitation_context = vars(dialog).get(_PRECIPITATION_CONTEXT, _MISSING)
         binding.precipitation_context = lambda: self._prepare_precipitation_context(binding)
