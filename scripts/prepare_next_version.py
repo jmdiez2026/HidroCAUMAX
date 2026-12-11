@@ -90,10 +90,6 @@ def plan(root: Path, target: str) -> dict[Path, bytes]:
             path, content = source(PLUGIN / filename)
             files[path] = _many(content, current_name, next_name, filename)
 
-    path, content = source(PLUGIN / 'ai_analysis.py')
-    files[path] = _one(content, "b'HidroCAUMAX/" + old_tag[1:] + "'",
-                       "b'HidroCAUMAX/" + next_tag[1:] + "'", str(path))
-
     path, content = source('README.md')
     # Both original release notes and the current concise introductory line
     # are valid README layouts. The current repository uses the latter.

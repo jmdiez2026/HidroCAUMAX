@@ -1,3 +1,7 @@
+# HidroCAUMAX 1.0.117 (11/12/2026)
+
+- La identificación de versión en las consultas de interpretación usa los metadatos del complemento. La preparación de la próxima publicación usa esa misma fuente.
+
 # HidroCAUMAX 1.0.116 (11/12/2026)
 
 - Aguacero Bloques: el resumen muestra Id-T en mm/h a partir de la precipitación diaria corregida dividida entre 24. El mismo valor se usa al abrir un cálculo guardado.

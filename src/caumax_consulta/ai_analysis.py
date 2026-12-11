@@ -18,6 +18,7 @@ from qgis.PyQt.QtNetwork import QNetworkRequest
 from qgis.core import QgsNetworkAccessManager
 
 from .parameter_schema import METRICS, format_value
+from .update_checker import installed_version
 
 
 ENDPOINT = 'https://text.pollinations.ai/openai'
@@ -509,7 +510,7 @@ def network_request():
     request = QNetworkRequest(url)
     request.setHeader(QNetworkRequest.ContentTypeHeader, 'application/json')
     request.setRawHeader(b'Accept', b'application/json')
-    request.setRawHeader(b'User-Agent', b'HidroCAUMAX/1.0.114')
+    request.setRawHeader(b'User-Agent', f'HidroCAUMAX/{installed_version()}'.encode('ascii'))
     request.setRawHeader(b'Cache-Control', b'no-store')
     request.setAttribute(QNetworkRequest.CacheLoadControlAttribute, QNetworkRequest.AlwaysNetwork)
     request.setAttribute(QNetworkRequest.CacheSaveControlAttribute, False)
