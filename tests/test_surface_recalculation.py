@@ -68,6 +68,21 @@ class SurfaceRecalculationTests(unittest.TestCase):
         self.assertGreater(button.geometry().left(), degree.geometry().right())
         self.assertLessEqual(abs(button.geometry().center().y()-degree.geometry().center().y()), 1)
 
+    def test_both_po_maps_use_the_recalculated_surface_not_the_previous_basin(self):
+        alternate = self.fixture.raster('p0_miteco.tif',
+            100 + np.arange(25, dtype=np.float32).reshape(5, 5)**2, gdal.GDT_Float32, -9999)
+        self.sources['po_sources'] = {'adr100': self.sources['p0'], 'miteco500': str(alternate)}
+        original = self.dialog.analysis
+        task = self.start(21)
+        self.assertTrue(task.run(), task.error)
+        active = task.result['analysis']
+        self.assertLess(active.area_m2, original.area_m2)
+        for key, path in (('p0', self.sources['p0']), ('po_miteco', str(alternate))):
+            expected = basin_raster_mean(active, path, statistics=True)
+            self.assertEqual(task.result[key], expected)
+            self.assertNotAlmostEqual(task.result[key]['mean_mm'],
+                basin_raster_mean(original, path)['mean_mm'], places=4)
+
     def test_fractional_dem_area_and_weights_are_exact(self):
         f = self.fixture
         elevations = 100+np.arange(25, dtype=np.float32).reshape(5,5)**2

@@ -540,7 +540,7 @@ def _clone_calculation(original, make_factory, *, make_lookup=None, require_fact
 
 
 def _accepted_flow_with_two_decimals(dialog, event, direct, interpolated):
-    """Return CAUMAX's accepted Q with real fractional precision when observed.
+    """Return the accepted Q to two decimals when it can be observed.
 
     Never infer a fine value from the rounded screen text alone. Only use a
     sampled native result if its integer rounding agrees with the value CAUMAX
@@ -571,6 +571,23 @@ def _accepted_flow_with_two_decimals(dialog, event, direct, interpolated):
     return f'{candidate:.2f}'
 
 
+def _discharge_with_displayed_inputs(dialog, get_flow):
+    """Use the same two decimals that the four operands show on screen."""
+    @functools.wraps(get_flow)
+    def discharge(runoff, intensity):
+        area = float(dialog.txtArea.text())
+        uniformity = float(dialog.txtUniformity.text())
+        values = (runoff, intensity, area, uniformity)
+        flow = math.prod(float(f'{value:.2f}') for value in values) / 3.6
+        if flow == 0 and math.prod(values) < 0:
+            # Preserve CAUMAX's rejection of a negative discharge even if
+            # rounding makes a small negative runoff coefficient display zero.
+            return get_flow(runoff, intensity)
+        return flow
+
+    return discharge
+
+
 @dataclass
 class _CalculatorBinding:
     reference: object
@@ -587,6 +604,7 @@ class _DialogBinding:
     calculators: list = field(default_factory=list)
     flow_previous: object = _MISSING
     flow_replacement: object = None
+    discharge_replacement: object = None
     source_identity: object = None
     checked_sample: object = None
     routed_signals: list = field(default_factory=list)
@@ -650,8 +668,8 @@ class RationalInputsBridge(QObject):
         setText call distinguishes a newly accepted result from an old result
         left visible after validation or confirmation was cancelled. Every
         call still reaches the original widget method. After an accepted flow
-        calculation we display the captured unrounded Q to two decimals;
-        native CAUMAX formulas and its installed files remain untouched.
+        calculation we display the captured Q to two decimals. The instance
+        uses the displayed operands for Q and the original CAUMAX fit.
         """
         @functools.wraps(original)
         def observed(owner, *args, **kwargs):
@@ -956,6 +974,15 @@ class RationalInputsBridge(QObject):
                     else:
                         binding.flow_replacement = self._observe(binding, 'flow', adapted_flow)
                         dialog.calculate = binding.flow_replacement
+                        get_flow = getattr(dialog, 'getFlow', None)
+                        if (callable(get_flow) and 'getFlow' not in vars(dialog)
+                                and all(callable(getattr(getattr(dialog, name, None), 'text', None))
+                                        for name in ('txtArea', 'txtUniformity'))):
+                            # The frequency graph may calculate additional
+                            # support points after the observed click returns.
+                            # Keep this adapter active for the whole dialog.
+                            binding.discharge_replacement = _discharge_with_displayed_inputs(dialog, get_flow)
+                            dialog.getFlow = binding.discharge_replacement
                 # The native buttons were connected before the reversible
                 # instance methods were installed. Rewire those exact slots.
                 self._route_native_button(binding, 'calculateParameters', previous)
@@ -998,6 +1025,9 @@ class RationalInputsBridge(QObject):
                     del binding.dialog.calculate
                 else:
                     binding.dialog.calculate = binding.flow_previous
+            if (binding.discharge_replacement is not None
+                    and vars(binding.dialog).get('getFlow') is binding.discharge_replacement):
+                del binding.dialog.getFlow
         except RuntimeError:
             pass
         for owned in binding.calculators:

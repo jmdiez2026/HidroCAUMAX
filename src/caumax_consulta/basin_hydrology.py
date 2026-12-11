@@ -16,6 +16,55 @@ from osgeo import gdal, ogr, osr
 PERIODS = (2, 5, 10, 25, 100, 500)
 MAX_CANDIDATE_CELLS = 5_000_000
 _REL_TOL, _ABS_TOL = 1e-7, 1e-5
+PO_SOURCE_FILES = {
+    'adr100': 'Po_Spain_CLC2000_100x100_30N_AdrLBallesteros.tif',
+    'miteco500': 'Po_Spain_CLC2000_500x500_30N_MITECO.tif',
+}
+
+
+def po_source_id(path):
+    """Identify known original sources in saved paths without raster I/O.
+
+    Generic user paths such as /GIS/p0.tif remain unknown. A grid size alone
+    does not establish attribution, nor does the filename of an edited clip.
+    """
+    normal = str(path or '').replace('\\', '/').rstrip('/').casefold()
+    name = normal.rsplit('/', 1)[-1]
+    if name in (PO_SOURCE_FILES['adr100'].casefold(),
+                PO_SOURCE_FILES['adr100'].replace('.tif', '(1).tif').casefold()):
+        return 'adr100'
+    if (name == PO_SOURCE_FILES['miteco500'].casefold()
+            or normal.endswith('/caumax/data/p0.tif') or normal == 'caumax/data/p0.tif'):
+        return 'miteco500'
+    return None
+
+
+def po_source_paths(paths=None):
+    """The two packaged, independent Po references; never native settings.
+
+    Explicit paths support portable copies and tests. An explicitly empty
+    path stays unavailable rather than borrowing values from the other map.
+    """
+    folder = Path(__file__).resolve().parent / 'ResolucionMejorada'
+    supplied = dict(paths or {})
+    return {key: str(supplied[key] or '') if key in supplied else str(folder / name)
+            for key, name in PO_SOURCE_FILES.items()}
+
+
+def po_source_statistics(analysis, paths=None, *, cancelled=lambda: False,
+                         progress=lambda value: None):
+    """Area-weight both Po maps over the same active analytical polygon.
+
+    New dual-source results use p0 for the 100 m alternative. Neither result
+    selects a source, applies beta/FT, or imputes the other raster's NoData.
+    """
+    sources = po_source_paths(paths)
+    result = {}
+    for index, (source, key) in enumerate((('adr100', 'p0'), ('miteco500', 'po_miteco'))):
+        _check(cancelled)
+        result[key] = basin_raster_mean(analysis, sources[source], statistics=True,
+            cancelled=cancelled, progress=lambda value, i=index: progress((i + value / 100.) * 50.))
+    return result
 
 
 def basin_fingerprint(analysis):
@@ -89,6 +138,7 @@ def source_paths(query, paths=None):
         return str(folder / fallback)
 
     return {"p0": value("p0", "P0", "p0.tif"),
+            "po_sources": po_source_paths(supplied.get('po_sources')),
             "rainfall": {str(period): value(str(period), "RAIN_" + str(period),
                                              "t" + str(period) + ".tif") for period in PERIODS}}
 

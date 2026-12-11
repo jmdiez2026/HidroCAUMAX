@@ -176,6 +176,40 @@ class RationalPrecipitationBridgeTests(unittest.TestCase):
         self.update()
         self.assertEqual(editor.text(), '')
 
+    def test_intermediate_period_without_analysis_uses_current_basin_quantiles(self):
+        self.detail.close()
+        self.assertIsNone(self.binding.basin_display_ref)
+        self.bridge._clear_linked_precipitation(self.binding)
+        self.native.txtRainfall.clear()
+        self.native.txtRainfall.setEnabled(False)
+        self.native.btnCalculateParameters.clicked.connect(
+            lambda: setattr(self.native.basinCalc, 'rain', self.original))
+        combo = self.native.comboReturnPeriod
+        editor = self.native.txtRainfall.findChild(QLineEdit, 'hidrocaumax_decimal_txtRainfall')
+        for period, expected in (('30', '72,37'), ('50', '79,03')):
+            with self.subTest(period=period):
+                combo.addItem(period)
+                combo.setCurrentText(period)
+                self.fixture.flush(70)
+                self.assertEqual(editor.text(), expected)
+                self.assertEqual(self.native.txtRainfall.text(), '')
+                self.assertIs(self.native.basinCalc.rain, self.original)
+        self.native.txtX.setText('342400.1')
+        self.assertEqual(editor.text(), '')
+
+    def test_closed_analysis_keeps_its_committed_quantiles_for_another_period(self):
+        self.values = {period: mean + 10 for period, mean in self.original.items()}
+        self.update()
+        self.detail.close()
+        self.native.txtRainfall.clear()
+        self.native.txtRainfall.setEnabled(False)
+        self.native.comboReturnPeriod.addItem('30')
+        self.native.comboReturnPeriod.setCurrentText('30')
+        self.fixture.flush(70)
+        editor = self.native.txtRainfall.findChild(QLineEdit, 'hidrocaumax_decimal_txtRainfall')
+        self.assertEqual(editor.text(), '82,37')
+        self.assertEqual(self.native.txtRainfall.text(), '')
+
     def test_native_period_change_applies_its_basin_mean_before_the_single_flow(self):
         self.values[25] = 74.123456789
         self.query_period = 200

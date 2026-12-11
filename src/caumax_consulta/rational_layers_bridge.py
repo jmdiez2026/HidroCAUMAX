@@ -164,6 +164,7 @@ class _Binding:
     torrentiality_signature: tuple | None = None
     torrentiality_sync_queued: bool = False
     p0_inputs: dict = field(default_factory=dict)
+    p0_blocked: str | None = None
     precipitation_inputs: dict = field(default_factory=dict)
     precipitation_basis: object = None
     precipitation_signature: object = None
@@ -404,7 +405,8 @@ class RationalLayersBridge(QObject):
 
     def _schedule_recalculation(self, binding, *, parameters=False):
         if (binding.automatic_running or binding.calculating
-                or ((binding.morphology_blocked is not None or binding.precipitation_blocked is not None)
+                or ((binding.morphology_blocked is not None or binding.precipitation_blocked is not None
+                     or binding.p0_blocked is not None)
                     and not parameters)):
             return
         binding.recalculate_parameters |= parameters
@@ -412,7 +414,8 @@ class RationalLayersBridge(QObject):
             binding.recalculation_timer.start()
 
     def _native_inputs_ready(self, binding):
-        if binding.morphology_blocked is not None or binding.precipitation_blocked is not None:
+        if (binding.morphology_blocked is not None or binding.precipitation_blocked is not None
+                or binding.p0_blocked is not None):
             return False
         dialog = binding.dialog
         period = self._selected_period(dialog)
@@ -440,7 +443,10 @@ class RationalLayersBridge(QObject):
                 return
             owner = binding.basin_display_ref
             if owner is not None:
+                self._apply_linked_p0(binding, owner, refresh=True, schedule=False)
                 self._apply_linked_precipitation(binding, owner, automatic=True, schedule=False)
+            else:
+                self._refresh_unlinked_consulted_rainfall(binding)
             flow = getattr(dialog, 'btnCalculate', None)
             if binding.basin_ready and flow is not None and flow.isEnabled() and self._native_inputs_ready(binding):
                 flow.click()
@@ -555,6 +561,7 @@ class RationalLayersBridge(QObject):
         self._set_consulted_rainfall(binding, None)
         self._reset_climate(binding)
         binding.basin_ready = binding.parameters_validated = False
+        self._unblock_p0(binding)
         binding.basin_stamp = binding.source_signature = None
         binding.generation += 1
         binding.basin_message = message
@@ -577,6 +584,8 @@ class RationalLayersBridge(QObject):
                 self._clear_native_flow(binding)
             self._invalidate_flow(binding)
             self._sync_basin(binding)
+            if period:
+                self._refresh_unlinked_consulted_rainfall(binding)
             if binding.basin_ready or binding.recalculate_parameters:
                 self._schedule_recalculation(binding, parameters=period)
 
@@ -594,6 +603,7 @@ class RationalLayersBridge(QObject):
             self._unblock_morphology(binding)
         binding.basin_message = ('Abrir la cuenca delineada por Método racional. '
                                  'El caudal queda pendiente hasta completar su cálculo.')
+        self._refresh_unlinked_consulted_rainfall(binding)
 
     def _update_native_value_reference(self, binding, *, mean=None):
         presentation = binding.value_presentation
@@ -758,6 +768,7 @@ class RationalLayersBridge(QObject):
         if binding.value_presentation is not None:
             binding.value_presentation.sync()
         self._publish_linked_query(binding)
+        self._refresh_unlinked_consulted_rainfall(binding)
         owner = binding.basin_display_ref
         if owner is not None and binding.basin_ready:
             refresh = stage == 'parameters' and not binding.automatic_running
@@ -1413,8 +1424,35 @@ class RationalLayersBridge(QObject):
 
     def _clear_linked_p0(self, binding, *, restore_values=False):
         binding.p0_basis = None
+        self._unblock_p0(binding)
         return self._clear_transferred_inputs(binding, binding.p0_inputs,
                                               restore_values=restore_values)
+
+    def _block_p0(self, binding):
+        message = 'El Po de la capa seleccionada está pendiente o no es válido para la cuenca activa.'
+        first = binding.p0_blocked is None
+        binding.p0_blocked = message
+        binding.recalculation_timer.stop()
+        binding.dialog.btnCalculate.setEnabled(False)
+        if first:
+            self._clear_native_flow(binding)
+            self._invalidate_flow(binding)
+        self._automatic_error(binding, message)
+        self._queue_linked_storm_inputs(binding)
+
+    @staticmethod
+    def _unblock_p0(binding):
+        message = binding.p0_blocked
+        if message is None:
+            return False
+        binding.p0_blocked = None
+        button = getattr(binding.dialog, 'btnCalculate', None)
+        if button is not None and not sip.isdeleted(button):
+            button.setEnabled(bool(binding.basin_ready and binding.morphology_blocked is None
+                                   and binding.precipitation_blocked is None))
+        if binding.error is not None and binding.error.text() == message:
+            binding.error.hide()
+        return True
 
     def _torrentiality_factor_edited(self, binding):
         if binding.automatic_running or binding.calculating:
@@ -1459,7 +1497,8 @@ class RationalLayersBridge(QObject):
         binding.morphology_blocked = None
         button, enabled, message, _ = state
         if button is not None and not sip.isdeleted(button) and not button.isEnabled():
-            button.setEnabled(bool(enabled and binding.basin_ready and binding.precipitation_blocked is None))
+            button.setEnabled(bool(enabled and binding.basin_ready and binding.precipitation_blocked is None
+                                   and binding.p0_blocked is None))
         if binding.error is not None and binding.error.text() == message:
             binding.error.hide()
         return True
@@ -1676,6 +1715,34 @@ class RationalLayersBridge(QObject):
         if binding.decimal_presentation is not None:
             binding.decimal_presentation.set_consulted_rainfall(value)
 
+    def _refresh_unlinked_consulted_rainfall(self, binding):
+        """Display Pd(T) from this basin even if its analysis window is closed."""
+        if (self._linked_basin(binding) is not None or not binding.basin_ready
+                or binding.calculating or binding.precipitation_active is not None):
+            return
+        period = self._selected_period(binding.dialog)
+        if period is None or period in PERIODS or binding.precipitation_blocked is not None:
+            self._set_consulted_rainfall(binding, None)
+            return
+        if (binding.precipitation_basis is not None
+                and binding.precipitation_basis[0] == self._display_basis(binding)):
+            rain = binding.precipitation_series
+        else:
+            rain = getattr(getattr(binding.dialog, 'basinCalc', None), 'rain', None)
+        mean = self._interpolated_rainfall(period, rain)
+        self._set_consulted_rainfall(binding, mean)
+
+    @staticmethod
+    def _interpolated_rainfall(period, rain):
+        from .flow_quantiles import estimate_flow
+        if not isinstance(rain, dict):
+            return None
+        try:
+            means = [float(rain[p]) if rain.get(p) is not None else None for p in PERIODS]
+            return estimate_flow(period, means)['flow']
+        except (TypeError, ValueError, OverflowError):
+            return None
+
     def _block_precipitation(self, binding, *, period=None):
         message = ((f'La precipitación de la cuenca activa para T={period:g} años está pendiente '
                     'o no es válida. El caudal se actualizará cuando esté disponible ese dato.')
@@ -1730,6 +1797,8 @@ class RationalLayersBridge(QObject):
                     message = binding.morphology_blocked[2]
                 elif binding.precipitation_blocked is not None:
                     message = binding.precipitation_blocked
+                elif binding.p0_blocked is not None:
+                    message = binding.p0_blocked
                 elif getattr(getattr(display, '_torrentiality_controller', None), 'storm_pending', False):
                     message = 'Esperando al factor de torrencialidad de la cuenca activa.'
                 elif not binding.basin_ready or not self._basin_input_matches(binding, display):
@@ -1774,7 +1843,8 @@ class RationalLayersBridge(QObject):
         binding.precipitation_blocked = None
         button = getattr(binding.dialog, 'btnCalculate', None)
         if button is not None and not sip.isdeleted(button):
-            button.setEnabled(bool(binding.basin_ready and binding.morphology_blocked is None))
+            button.setEnabled(bool(binding.basin_ready and binding.morphology_blocked is None
+                                   and binding.p0_blocked is None))
         if binding.error is not None and binding.error.text() == message:
             binding.error.hide()
         return True
@@ -1837,6 +1907,9 @@ class RationalLayersBridge(QObject):
             valid = math.isfinite(mean) and mean >= 0
         except (TypeError, ValueError, OverflowError):
             valid = False
+        if not valid and not direct and period is not None and series is not None:
+            mean = self._interpolated_rainfall(period, series[2])
+            valid = mean is not None
         self._set_consulted_rainfall(binding, mean if valid and not direct else None)
         if not direct and series is None:
             self._block_precipitation(binding)
@@ -2050,11 +2123,14 @@ class RationalLayersBridge(QObject):
             return nullcontext()
         owner_ref = binding.basin_display_ref
         if owner_ref is not None:
+            self._apply_linked_p0(binding, owner_ref, refresh=True, schedule=False)
             accepted = self._apply_linked_precipitation(binding, owner_ref, automatic=True, schedule=False)
             if not accepted and binding.precipitation_blocked is not None:
                 raise ValueError(binding.precipitation_blocked)
         if binding.precipitation_blocked is not None:
             raise ValueError(binding.precipitation_blocked)
+        if binding.p0_blocked is not None:
+            raise ValueError(binding.p0_blocked)
         self._sync_climate_context(binding)
         self._refresh_climate_rain(binding)
         if self._selected_period(binding.dialog) in PERIODS:
@@ -2086,7 +2162,7 @@ class RationalLayersBridge(QObject):
                 return dict(values) if values is not None else None
         return None
 
-    def _apply_linked_p0(self, binding, owner_ref, *, refresh=False):
+    def _apply_linked_p0(self, binding, owner_ref, *, refresh=False, schedule=True):
         if (not self._running or self._bindings.get(id(binding.dialog)) is not binding
                 or owner_ref is not binding.basin_display_ref):
             return
@@ -2096,10 +2172,9 @@ class RationalLayersBridge(QObject):
         if result is None:
             return
         fingerprint, source, mean = result
-        text = f'{mean:.2f}' if mean is not None else None
-        previous = binding.applied_basin_p0
+        text = f'{mean:.2f}' if mean is not None and math.isfinite(mean) and mean >= 0 else None
         current = (fingerprint, source, text)
-        if (not refresh and current == previous) or not self._basin_input_matches(binding, display):
+        if not self._basin_input_matches(binding, display):
             return
         native = binding.dialog
         field = getattr(native, 'txtP0', None)
@@ -2108,10 +2183,16 @@ class RationalLayersBridge(QObject):
         basis = self._display_basis(binding)
         if binding.p0_basis is not None and binding.p0_basis != basis:
             self._clear_linked_p0(binding)
-        binding.applied_basin_p0 = current
         if text is None:
-            self._clear_linked_p0(binding, restore_values=True)
+            if source in ('adr100', 'miteco500'):
+                self._block_p0(binding)
+            else:
+                self._clear_linked_p0(binding, restore_values=True)
             return
+        recovered = self._unblock_p0(binding)
+        if not refresh and current == binding.applied_basin_p0 and not recovered:
+            return
+        binding.applied_basin_p0 = current
         state = self._remember_morphology_input(binding, 'txtP0')
         binding.p0_basis = basis
         changed = not self._same_morphology_value(field.text(), float(text))
@@ -2125,7 +2206,7 @@ class RationalLayersBridge(QObject):
             binding.automatic_running = running
         if binding.decimal_presentation is not None:
             binding.decimal_presentation.sync()
-        if changed or binding.flow_result is None:
+        if schedule and (changed or recovered or binding.flow_result is None):
             self._hydrology_changed(binding)
 
     def register_basin_display(self, native_dialog, dialog):
@@ -2187,9 +2268,12 @@ class RationalLayersBridge(QObject):
         # its analysis cannot certify the previous rainfall for that basin.
         # Keep the block until another committed analysis or native reset.
         self._unblock_morphology(binding)
+        if binding.p0_blocked is not None:
+            self._clear_linked_p0(binding, restore_values=True)
         binding.basin_display_ref = None
         binding.basin_display_query = binding.basin_display_basis = None
         binding.applied_basin_p0 = None
+        self._refresh_unlinked_consulted_rainfall(binding)
         owner = owner_ref()
         try:
             analysis = getattr(owner, 'analysis', None)

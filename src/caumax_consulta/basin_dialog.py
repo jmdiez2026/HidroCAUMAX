@@ -283,6 +283,12 @@ class BasinDialog(QDialog):
         self._po_visible_path = None
         self._po_clip_fingerprint = None
         self._po_clip_source = None
+        self._po500_clip_generation = 0
+        self._po500_clip_task = None
+        self._po500_clip_path = None
+        self._po500_visible_path = None
+        self._po500_clip_fingerprint = None
+        self._po500_clip_source = None
         self._pd_clip_generation = 0
         self._pd_clip_task = None
         self._pd_clip_path = None
@@ -501,19 +507,28 @@ class BasinDialog(QDialog):
         # background. The active basin/closure is the only calculation input.
         self.basin_hydrology_widget.changed.connect(self._basin_hydrology_changed)
         self.basin_hydrology_widget.cancel_requested.connect(self._cancel_basin_hydrology)
-        self.basin_hydrology_widget.po_clip_requested.connect(self._clip_po_to_basin)
-        self.basin_hydrology_widget.po_export_requested.connect(self._export_po_clip)
+        self.basin_hydrology_widget.po_action_requested.connect(self._po_action)
+        self.basin_hydrology_widget.po_source_ramp_requested.connect(
+            lambda source, key: self._set_po_ramp(key, self._po_kind(source)))
+        self.basin_hydrology_widget.po_source_buffer_changed.connect(
+            lambda source, visible: self._show_clip_buffer(self._po_kind(source), visible))
+        self.basin_hydrology_widget.po_source_scale_requested.connect(
+            lambda source: self._choose_clip_scale(self._po_kind(source)))
+        self.basin_hydrology_widget.po_source_auto_scale_requested.connect(
+            lambda source: self._reset_clip_scale(self._po_kind(source)))
+        self.basin_hydrology_widget.po_source_changed.connect(self._po_source_changed)
         self.basin_hydrology_widget.pd_clip_requested.connect(self._clip_pd_to_basin)
         self.basin_hydrology_widget.pd_export_requested.connect(self._export_pd_clip)
-        self.basin_hydrology_widget.po_edit_requested.connect(lambda: self._edit_clipped_raster('po'))
         self.basin_hydrology_widget.pd_edit_requested.connect(lambda: self._edit_clipped_raster('pd'))
         self.basin_hydrology_widget.pd_period_changed.connect(self._pd_period_changed)
         self._restore_clip_styles({})
-        self.basin_hydrology_widget.po_ramp_requested.connect(self._set_po_ramp)
         self.basin_hydrology_widget.pd_ramp_requested.connect(self._set_pd_ramp)
-        self.basin_hydrology_widget.clip_scale_requested.connect(self._choose_clip_scale)
-        self.basin_hydrology_widget.clip_auto_scale_requested.connect(self._reset_clip_scale)
-        self.basin_hydrology_widget.buffer_changed.connect(self._show_clip_buffer)
+        self.basin_hydrology_widget.clip_scale_requested.connect(
+            lambda kind: self._choose_clip_scale(kind) if kind not in ('po', 'po500') else None)
+        self.basin_hydrology_widget.clip_auto_scale_requested.connect(
+            lambda kind: self._reset_clip_scale(kind) if kind not in ('po', 'po500') else None)
+        self.basin_hydrology_widget.buffer_changed.connect(
+            lambda kind, visible: self._show_clip_buffer(kind, visible) if kind not in ('po', 'po500') else None)
         from .agroclimate_controller import AgroclimateController
 
         self._agroclimate_controller = AgroclimateController(self)
@@ -1502,16 +1517,20 @@ class BasinDialog(QDialog):
             self._climate_panel.set_link(read_period, apply_record, read_selection, read_ready)
 
     def rational_p0_input(self):
-        """Return the committed raw P₀ and its source for the live rational dialog."""
+        """Return the selected raw P₀, including a missing value for that source."""
         if (self._disposed or self.analysis is None or self._delineation_cleared
                 or self._task is not None or not self._surface_valid
                 or self._surface_pending or self._resolution_pending):
             return None
+        from .basin_hydrology import basin_fingerprint
         state = self.basin_hydrology_widget.snapshot() or {}
-        record = state.get('p0_result')
-        if record is None:
+        if state.get('basin_fingerprint') != basin_fingerprint(self.analysis):
             return None
-        return state['basin_fingerprint'], record['source_path'], record['mean_mm']
+        source = state.get('po_source', 'miteco500')
+        key = 'po_miteco_result' if source == 'miteco500' else 'p0_result'
+        record = state.get(key) or {}
+        mean = record.get('mean_mm') if record.get('status') in ('ok', 'partial') else None
+        return state['basin_fingerprint'], source, mean
 
     def _rational_precipitation_state(self):
         if (not is_rational_query(self.query) or self._disposed or self.analysis is None
@@ -1914,19 +1933,19 @@ class BasinDialog(QDialog):
                 or self._resolution_pending or not self._surface_valid):
             return
         state = self.basin_hydrology_widget.snapshot() or {}
-        if (state.get('p0_result') is not None
+        if (state.get('p0_result') is not None and state.get('po_miteco_result') is not None
                 and len(state.get('rainfall_results') or {}) == 6):
             return
         if self._basin_hydrology_controller and self._basin_hydrology_controller.busy:
             return
-        self._calculate_basin_hydrology('both')
+        self._calculate_basin_hydrology('po_sources' if len(state.get('rainfall_results') or {}) == 6 else 'both')
 
     def _calculate_basin_hydrology(self, kind):
         if (self._disposed or self.analysis is None or self._saving_project
                 or self._resolution_pending or self._surface_pending or not self._surface_valid
                 or self._clip_editor is not None or self._clip_edit_task is not None
                 or self._erosivity_controller._editor is not None
-                or self._po_clip_task is not None):
+                or self._po_clip_task is not None or self._po500_clip_task is not None):
             return
         if self._drainage_timer.isActive() or (self._drainage_controller and self._drainage_controller.busy):
             self.basin_hydrology_widget.set_busy(False, 'Espera a que termine la actualización de la cuenca y su red.')
@@ -2058,20 +2077,20 @@ class BasinDialog(QDialog):
         self._refresh_basin_hydrology_controls()
 
     def _invalidate_po_clip(self):
-        """A new basin invalidates the previously computed P₀ crop."""
-        self._cancel_clip_edit('po')
-        self._po_clip_generation += 1
-        task, self._po_clip_task = self._po_clip_task, None
-        if task is not None:
-            task.cancel()
-        self._po_clip_path = None
-        self._po_visible_path = None
-        self._po_clip_fingerprint = None
-        self._po_clip_source = None
-        if hasattr(self, 'basin_hydrology_widget'):
-            self.basin_hydrology_widget.set_po_clipping(False)
-            self.basin_hydrology_widget.set_clip_export_available(False)
-            self.basin_hydrology_widget.set_clip_buffer_available('po', False)
+        """A new basin invalidates both previously computed P₀ crops."""
+        for kind in ('po', 'po500'):
+            self._cancel_clip_edit(kind)
+            prefix = '_' + kind
+            generation = prefix + '_clip_generation'
+            setattr(self, generation, getattr(self, generation) + 1)
+            task = getattr(self, prefix + '_clip_task')
+            if task is not None:
+                task.cancel()
+            for suffix in ('_clip_task', '_clip_path', '_visible_path', '_clip_fingerprint', '_clip_source'):
+                setattr(self, prefix + suffix, None)
+            if hasattr(self, 'basin_hydrology_widget'):
+                self._restore_crop_actions(kind, None)
+                self.basin_hydrology_widget.set_clip_buffer_available(kind, False)
 
     def _clip_uses_improved_mdt(self):
         return max(self.analysis.cell_width, self.analysis.cell_height) < 500 - 1e-6
@@ -2086,23 +2105,41 @@ class BasinDialog(QDialog):
             return BUFFER_DISTANCE_M
         return 0
 
-    def _clip_po_to_basin(self):
-        """Choose the P₀ source before touching the current crop or statistics."""
-        from .po_crop_source import choose_po_crop_source
+    @staticmethod
+    def _po_kind(source):
+        return 'po500' if source == 'miteco500' else 'po'
 
-        if not self._can_start_official_crop('po'):
+    @staticmethod
+    def _po_result_key(kind):
+        return {'po': 'p0_result', 'po500': 'po_miteco_result'}[kind]
+
+    def _po_source_changed(self, source):
+        self._map_data = {}
+        self._restored = False
+        if not self._crop_record(self._po_kind(source)):
+            self._auto_hydrology_timer.start(0)
+
+    def _po_action(self, source, action):
+        kind = self._po_kind(source)
+        if action == 'clip':
+            self._clip_po_to_basin(kind)
+        elif action == 'export':
+            self._export_po_clip(kind)
+        elif action == 'edit':
+            self._edit_clipped_raster(kind)
+
+    def _clip_po_to_basin(self, kind='po'):
+        """Crop the raster identified by this card, independent of the selected P₀."""
+        from .basin_hydrology import source_paths
+
+        if not self._can_start_official_crop(kind):
             return
-        analysis = self.analysis
-        try:
-            source = choose_po_crop_source(self, QgsProject.instance(), self.query)
-        except (OSError, ValueError, RuntimeError) as error:
-            QMessageBox.warning(self, 'Recorte capa Po', str(error))
-            return
-        if source and self.analysis is analysis:
-            self._start_official_crop('po', source=source)
+        source_id = 'miteco500' if kind == 'po500' else 'adr100'
+        source = (source_paths(self.query).get('po_sources') or {}).get(source_id)
+        self._start_official_crop(kind, source=source)
 
     def _can_start_official_crop(self, kind):
-        prefix = '_po' if kind == 'po' else '_pd'
+        prefix = '_' + kind
         return (not self._disposed and self.analysis is not None
                 and not self._resolution_pending and not self._saving_project
                 and not self._basin_hydrology_busy() and self._surface_valid
@@ -2113,25 +2150,26 @@ class BasinDialog(QDialog):
         from .po_clip import PoClipTask, po_filename_for_grid
         from uuid import uuid4
 
-        prefix = '_po' if kind == 'po' else '_pd'
+        prefix = '_' + kind
+        is_po = kind in ('po', 'po500')
         if not self._can_start_official_crop(kind):
             return
-        title = 'Recorte capa Po' if kind == 'po' else 'Recorte capa Pd-T CEDEX'
+        title = 'Recorte capa Po' if is_po else 'Recorte capa Pd-T CEDEX'
         record = self._crop_record(kind, period)
         if kind == 'pd':
             source = str(record.get('source_path') or '').split('|', 1)[0]
         if ((kind == 'pd' and record.get('status') not in ('ok', 'partial'))
                 or not source or not Path(source).is_file()):
-            missing = ('El ráster P₀ seleccionado no está disponible en disco.' if kind == 'po'
+            missing = ('El ráster P₀ de esta alternativa no está disponible en disco.' if is_po
                        else f'No se encuentra una capa CEDEX válida para T={period} años.')
             QMessageBox.warning(self, title, missing)
             return
         try:
-            folder = results_directory('PoRecortes' if kind == 'po' else 'PdRecortes', create=True)
+            folder = results_directory('PoRecortes' if is_po else 'PdRecortes', create=True)
             folder.mkdir(parents=True, exist_ok=True)
-            name = 'Po_Cuenca_' if kind == 'po' else f'Pd_T{period}_Cuenca_'
+            name = 'Po_Cuenca_' if is_po else f'Pd_T{period}_Cuenca_'
             filename = name + uuid4().hex + '.tif'
-            destination = folder / (po_filename_for_grid(filename, source) if kind == 'po' else filename)
+            destination = folder / (po_filename_for_grid(filename, source) if is_po else filename)
             generation = getattr(self, prefix + '_clip_generation') + 1
             previous = getattr(self, prefix + '_visible_path')
             task = PoClipTask(
@@ -2139,16 +2177,14 @@ class BasinDialog(QDialog):
                 destination, self._official_crop_finished, kind=kind,
                 buffer_metres=self._clip_buffer_metres(),
                 buffer_all_touched=self._clip_uses_improved_mdt(),
-                restore_official_for=(self.analysis if kind == 'po' or previous
+                restore_official_for=(self.analysis if is_po or previous
                                       or record.get('edited_clip_path') else None))
             task.selected_period = period
             task.basin_fingerprint = basin_fingerprint(self.analysis)
             setattr(self, prefix + '_clip_generation', generation)
             setattr(self, prefix + '_clip_task', task)
-            if kind == 'po':
-                self.basin_hydrology_widget.set_po_clipping(True)
-                self.basin_hydrology_widget.po_clip_button.setToolTip(
-                    'Recortando P₀ a la divisoria activa…')
+            if is_po:
+                self.basin_hydrology_widget.set_po_clipping(True, kind=kind)
             else:
                 self.basin_hydrology_widget.set_pd_clipping(True)
             if QgsApplication.taskManager().addTask(task) == 0:
@@ -2160,11 +2196,9 @@ class BasinDialog(QDialog):
 
     def _restore_crop_actions(self, kind, period):
         widget = self.basin_hydrology_widget
-        if kind == 'po':
-            widget.set_po_clipping(False)
-            widget.po_clip_button.setToolTip(
-                'Elegir el ráster P₀ de origen y recortarlo con la divisoria activa.')
-            widget.set_clip_export_available(self._po_clip_path is not None)
+        if kind in ('po', 'po500'):
+            widget.set_po_clipping(False, kind=kind)
+            widget.set_clip_export_available(getattr(self, '_' + kind + '_clip_path') is not None, kind=kind)
         else:
             widget.set_pd_clipping(False)
             widget.set_pd_clip_export_available(
@@ -2178,7 +2212,7 @@ class BasinDialog(QDialog):
                               publish_clipped_raster, retain_latest_clip)
 
         kind, period = task.kind, task.selected_period
-        prefix = '_po' if kind == 'po' else '_pd'
+        prefix = '_' + kind
         if self._disposed or task is not getattr(self, prefix + '_clip_task'):
             if not getattr(task, 'preserve_generated_files', False):
                 discard_crop_output(task.result)
@@ -2194,7 +2228,7 @@ class BasinDialog(QDialog):
                          or period != self.basin_hydrology_widget.selected_pd_period()))):
             discard_crop_output(task.result)
             return
-        label = 'P₀' if kind == 'po' else f'Pd-T CEDEX T={period} años'
+        label = {'po': 'P₀ AdrLBallesteros', 'po500': 'P₀ MITECO'}.get(kind, f'Pd-T CEDEX T={period} años')
         if not success:
             discard_crop_output(task.result)
             QMessageBox.warning(self, f'Recorte de {label}', task.error or 'No se pudo completar el recorte.')
@@ -2207,8 +2241,8 @@ class BasinDialog(QDialog):
             stats = task.official_stats
             if stats is not None:
                 snapshot = self.basin_hydrology_widget.snapshot()
-                if kind == 'po':
-                    snapshot['p0_result'] = stats
+                if kind in ('po', 'po500'):
+                    snapshot[self._po_result_key(kind)] = stats
                 else:
                     snapshot['rainfall_results'][str(period)] = stats
                 _normalise(snapshot)
@@ -2269,7 +2303,8 @@ class BasinDialog(QDialog):
         for state in states:
             clips = (state.get('hydrology_clips') or {}).values()
             hydrology = state.get('basin_hydrology') or {}
-            records = [hydrology.get('p0_result'), *(hydrology.get('rainfall_results') or {}).values()]
+            records = [hydrology.get('p0_result'), hydrology.get('po_miteco_result'),
+                       *(hydrology.get('rainfall_results') or {}).values()]
             if any(record and record.get('path') and Path(record['path']).absolute() == key for record in clips):
                 return
             if any(record and record.get('edited_clip_path') and
@@ -2277,16 +2312,17 @@ class BasinDialog(QDialog):
                 return
         retire_crop_files(files, project)
 
-    def _export_po_clip(self):
+    def _export_po_clip(self, kind='po'):
         from .basin_hydrology import basin_fingerprint
         from .po_clip import PO_EXPORT_FILENAME, export_po_clip, po_filename_for_grid
         from .improved_storage import generated_layers_directory
-        path = self._po_clip_path
-        record = self._crop_record('po')
+        prefix = '_' + kind
+        path = getattr(self, prefix + '_clip_path')
+        record = self._crop_record(kind)
         if (self._disposed or path is None or not path.is_file()
-                or self.analysis is None or self._po_clip_task is not None
-                or self._po_clip_fingerprint != basin_fingerprint(self.analysis)
-                or self._po_clip_source != str(record.get('source_path') or '').split('|', 1)[0]):
+                or self.analysis is None or getattr(self, prefix + '_clip_task') is not None
+                or getattr(self, prefix + '_clip_fingerprint') != basin_fingerprint(self.analysis)
+                or getattr(self, prefix + '_clip_source') != str(record.get('source_path') or '').split('|', 1)[0]):
             QMessageBox.warning(
                 self, 'Exportar capa Po',
                 'Primero genera el recorte de P₀ correspondiente a la cuenca activa.')
@@ -2313,16 +2349,16 @@ class BasinDialog(QDialog):
             target = export_po_clip(path, destination, expected_sha256=digest)
             # Use the permanent TIFF in saved consultations and PDF reports,
             # but keep _po_visible_path pointing at the layer already in QGIS.
-            self._po_clip_path = Path(target)
-            self._remember_edited_export('po', target)
+            setattr(self, prefix + '_clip_path', Path(target))
+            self._remember_edited_export(kind, target)
             self.iface.messageBar().pushMessage(
                 'HidroCAUMAX', 'Umbral Po exportado: ' + str(target),
                 level=Qgis.Info, duration=8)
         except (OSError, ValueError, RuntimeError) as error:
             QMessageBox.warning(self, 'Exportar capa Po', str(error))
 
-    def _set_po_ramp(self, key):
-        self._change_clip_style('po', str(key), self._clip_styles['po']['fixed_range'])
+    def _set_po_ramp(self, key, kind='po'):
+        self._change_clip_style(kind, str(key), self._clip_styles[kind]['fixed_range'])
 
     def _set_pd_ramp(self, key):
         self._change_clip_style('pd', str(key), self._clip_styles['pd']['fixed_range'])
@@ -2331,12 +2367,13 @@ class BasinDialog(QDialog):
         from .po_style import RAMP_DEFAULTS
         self._clip_styles = deepcopy(state.get('hydrology_clip_styles') or {
             kind: {'key': key, 'fixed_range': None} for kind, key in RAMP_DEFAULTS.items()})
+        self._clip_styles.setdefault('po500', {'key': RAMP_DEFAULTS['po'], 'fixed_range': None})
         for kind, style in self._clip_styles.items():
             self.basin_hydrology_widget.set_clip_scale(kind, style['fixed_range'])
 
     def _active_clip_layer(self, kind):
         from .po_clip import clip_layer_path
-        prefix = '_po' if kind == 'po' else '_pd'
+        prefix = '_' + kind
         path = getattr(self, prefix + '_visible_path') or getattr(self, prefix + '_clip_path')
         if path is None:
             return None
@@ -2413,14 +2450,14 @@ class BasinDialog(QDialog):
 
     def _change_clip_style(self, kind, key, fixed_range):
         from .po_style import apply_raster_style
-        title = 'Rampa P₀' if kind == 'po' else 'Rampa Pd'
+        title = 'Rampa P₀' if kind in ('po', 'po500') else 'Rampa Pd'
         layer = self._active_clip_layer(kind)
         if self._disposed:
             return
         if layer is None:
-            path = self._po_clip_path if kind == 'po' else self._pd_clip_path
+            path = getattr(self, '_' + kind + '_clip_path')
             if path is not None:
-                label = 'P₀' if kind == 'po' else 'Pd-T'
+                label = 'P₀' if kind in ('po', 'po500') else 'Pd-T'
                 QMessageBox.warning(self, title, f'El recorte {label} no está visible en QGIS.')
             return
         try:
@@ -2530,8 +2567,8 @@ class BasinDialog(QDialog):
 
     def _crop_record(self, kind, period=None):
         state = self.basin_hydrology_widget.snapshot() or {}
-        if kind == 'po':
-            return state.get('p0_result') or {}
+        if kind in ('po', 'po500'):
+            return state.get(self._po_result_key(kind)) or {}
         return (state.get('rainfall_results') or {}).get(str(period)) or {}
 
     @staticmethod
@@ -2545,6 +2582,8 @@ class BasinDialog(QDialog):
         widget = self.basin_hydrology_widget
         if kind == 'po':
             widget.set_result('p0', record)
+        elif kind == 'po500':
+            widget.set_result('po500', record)
         else:
             rainfall = widget.snapshot()['rainfall_results']
             rainfall[str(period)] = record
@@ -2572,7 +2611,7 @@ class BasinDialog(QDialog):
     def _edit_clipped_raster(self, kind):
         if (self._disposed or self.analysis is None
                 or self._resolution_pending or self._saving_project
-                or self._po_clip_task is not None or self._pd_clip_task is not None
+                or any(task is not None for task in (self._po_clip_task, self._po500_clip_task, self._pd_clip_task))
                 or self._basin_hydrology_busy() or not self._surface_valid):
             return
         from .basin_hydrology import basin_fingerprint
@@ -2583,12 +2622,12 @@ class BasinDialog(QDialog):
         widget = self.basin_hydrology_widget
         period = widget.selected_pd_period() if kind == 'pd' else None
         record = self._crop_record(kind, period)
-        prefix = '_po' if kind == 'po' else '_pd'
+        prefix = '_' + kind
         path = getattr(self, prefix + '_clip_path')
         source = str(record.get('source_path') or '').split('|', 1)[0]
         fingerprint = basin_fingerprint(self.analysis)
         analysis = self.analysis
-        label = 'P₀' if kind == 'po' else f'Pd-T · T={period} años'
+        label = {'po': 'P₀ AdrLBallesteros', 'po500': 'P₀ MITECO'}.get(kind, f'Pd-T · T={period} años')
         try:
             if (path is None or not source or getattr(self,prefix+'_clip_fingerprint') != fingerprint
                     or getattr(self,prefix+'_clip_source') != source
@@ -2639,17 +2678,18 @@ class BasinDialog(QDialog):
             return
         grid = editor.model.grid
         kind = grid.kind
-        prefix = '_po' if kind == 'po' else '_pd'
+        prefix = '_' + kind
+        is_po = kind in ('po', 'po500')
         try:
             if (self.analysis is not analysis or self._resolution_pending or self._saving_project
                     or not self._surface_valid or getattr(self,prefix+'_clip_path') != grid.path
                     or (kind == 'pd' and self.basin_hydrology_widget.selected_pd_period() != period)):
                 raise ValueError('La cuenca o el recorte han cambiado. Vuelve a abrir la edición.')
-            folder = results_directory('PoRecortes' if kind == 'po' else 'PdRecortes', create=True)
+            folder = results_directory('PoRecortes' if is_po else 'PdRecortes', create=True)
             folder.mkdir(parents=True, exist_ok=True)
-            name = 'Po_Editado_' if kind == 'po' else f'Pd_T{period}_Editado_'
+            name = 'Po_Editado_' if is_po else f'Pd_T{period}_Editado_'
             filename = name + uuid4().hex + '.tif'
-            destination = folder / (po_filename_for_grid(filename, grid.path) if kind == 'po' else filename)
+            destination = folder / (po_filename_for_grid(filename, grid.path) if is_po else filename)
             task = CropEditTask(analysis, grid, editor.model.edits, destination, period,
                                 self._crop_edit_finished, keep_grid=keep_editor)
             self._clip_edit_task = task
@@ -2677,7 +2717,7 @@ class BasinDialog(QDialog):
         """Validate an edited TIFF before displaying it and enabling its controls."""
         from .basin_hydrology import basin_fingerprint
         from .crop_edit import inspect_edited_clip
-        prefix = '_po' if kind == 'po' else '_pd'
+        prefix = '_' + kind
         source = str(record.get('source_path') or '').split('|', 1)[0]
         fingerprint = basin_fingerprint(self.analysis)
         path = inspect_edited_clip(record['edited_clip_path'], kind, source, fingerprint,
@@ -2687,8 +2727,8 @@ class BasinDialog(QDialog):
         setattr(self, prefix + '_visible_path', path)
         setattr(self, prefix + '_clip_source', source)
         setattr(self, prefix + '_clip_fingerprint', fingerprint)
-        if kind == 'po':
-            self.basin_hydrology_widget.set_clip_export_available(True)
+        if kind in ('po', 'po500'):
+            self.basin_hydrology_widget.set_clip_export_available(True, kind=kind)
         else:
             self._pd_clip_period = period
             self.basin_hydrology_widget.set_pd_clip_export_available(True, period)
@@ -2698,7 +2738,7 @@ class BasinDialog(QDialog):
         from .basin_hydrology_widget import _normalise
         from .po_clip import clip_layer_path
         kind,period = task.grid.kind,task.period
-        prefix = '_po' if kind == 'po' else '_pd'
+        prefix = '_' + kind
         editor = self._clip_editor if task is self._clip_edit_task else None
         stale = (self._disposed or task is not self._clip_edit_task
             or self.analysis is not task.analysis or not self._surface_valid
@@ -2735,8 +2775,8 @@ class BasinDialog(QDialog):
         try:
             # Validate the complete new statistics before changing the map/state.
             snapshot = self.basin_hydrology_widget.snapshot()
-            if kind == 'po':
-                snapshot['p0_result'] = task.result
+            if kind in ('po', 'po500'):
+                snapshot[self._po_result_key(kind)] = task.result
             else:
                 snapshot['rainfall_results'][str(period)] = task.result
             _normalise(snapshot)
@@ -2800,9 +2840,10 @@ class BasinDialog(QDialog):
         previous,self._surface_edit_state = self._surface_edit_state,None
         if not previous or previous.get('basin_fingerprint') != state.get('basin_fingerprint'):
             return
-        p0 = previous.get('p0_result') or {}
-        if p0.get('edited_clip_path') and p0.get('source_path') == (state.get('p0_result') or {}).get('source_path'):
-            state['p0_result'] = p0
+        for key in ('p0_result', 'po_miteco_result'):
+            p0 = previous.get(key) or {}
+            if p0.get('edited_clip_path') and p0.get('source_path') == (state.get(key) or {}).get('source_path'):
+                state[key] = p0
         for period,record in (previous.get('rainfall_results') or {}).items():
             if (record.get('edited_clip_path') and record.get('source_path') ==
                     (state['rainfall_results'].get(period) or {}).get('source_path')):
@@ -2818,6 +2859,14 @@ class BasinDialog(QDialog):
         from .basin_hydrology import basin_fingerprint
         if fingerprint == basin_fingerprint(self.analysis):
             try:
+                if kind in ('both', 'po_sources') and 'po_miteco' in result:
+                    state = self.basin_hydrology_widget.snapshot() or {}
+                    result = dict(result)
+                    for state_key, result_key in (('p0_result', 'p0'), ('po_miteco_result', 'po_miteco')):
+                        previous = state.get(state_key) or {}
+                        if (previous.get('edited_clip_path') and result[result_key] is not None
+                                and previous.get('source_path') == result[result_key].get('source_path')):
+                            result[result_key] = previous
                 self.basin_hydrology_widget.set_result(kind, result)
                 self._cache_variant_state()
             except Exception as error:
@@ -3739,11 +3788,13 @@ class BasinDialog(QDialog):
         self._display_analysis()
         if state:
             self._apply_smoothing_snapshot(state)
+            if 'po_source' in previous_hydrology:
+                self.basin_hydrology_widget.set_po_source(previous_hydrology['po_source'])
         else:
             self._basin_hydrology_loading = self._quantiles_loading = True
             hydrology = self.basin_hydrology_widget.snapshot()
             hydrology.update({k:previous_hydrology[k] for k in
-                ('input_period', 'input_precipitation', 'extrapolate') if k in previous_hydrology})
+                ('input_period', 'input_precipitation', 'extrapolate', 'po_source') if k in previous_hydrology})
             self.basin_hydrology_widget.set_analysis(self.analysis, state=hydrology)
             quantiles = self.quantiles_widget.snapshot()
             if quantiles is not None:
@@ -3883,7 +3934,7 @@ class BasinDialog(QDialog):
         if snapshot:
             self._surface_edit_state = snapshot
             self._surface_preferences = {k:snapshot[k] for k in
-                ('input_period', 'input_precipitation', 'extrapolate')}
+                ('input_period', 'input_precipitation', 'extrapolate', 'po_source') if k in snapshot}
         self._surface_flow_preferences = {k:v for k,v in (self.quantiles_widget.snapshot() or {}).items()
                                          if k in ('input_period', 'input_flow', 'extrapolate')}
         self._basin_hydrology_loading = True
@@ -4022,6 +4073,7 @@ class BasinDialog(QDialog):
         state = self.basin_hydrology_widget.snapshot()
         state.update(self._surface_preferences)
         state['p0_result'], state['rainfall_results'] = task.result['p0'], task.result['rainfall']
+        state['po_miteco_result'] = task.result.get('po_miteco')
         self._preserve_surface_edits(state)
         self.basin_hydrology_widget.set_analysis(self.analysis, state=state)
         self._basin_hydrology_loading = False
@@ -4033,7 +4085,10 @@ class BasinDialog(QDialog):
         self._refresh_basin_hydrology_controls()
         self._cache_variant_state()
         issues = []
-        for label, result in [('P₀', task.result['p0'])] + [
+        thresholds = [('P₀ AdrLBallesteros', task.result['p0'])]
+        if task.result.get('po_miteco') is not None:
+            thresholds.append(('P₀ MITECO', task.result['po_miteco']))
+        for label, result in thresholds + [
                 (f'Pd T={period}', result) for period,result in task.result['rainfall'].items()]:
             if result.get('status') != 'ok':
                 issues.append(label + (' parcial' if result.get('status') == 'partial' else ' no disponible'))
@@ -4137,14 +4192,16 @@ class BasinDialog(QDialog):
         fingerprint = basin_fingerprint(self.analysis)
         hydrology = self.basin_hydrology_widget.snapshot() or {}
         saved = {'po': None, 'pd': None}
-        p0 = hydrology.get('p0_result') or {}
-        source = str(p0.get('source_path') or '').split('|', 1)[0]
-        if (self._po_clip_path is not None and self._po_clip_path.is_file()
-                and self._po_clip_fingerprint == fingerprint
-                and self._po_clip_source and source == self._po_clip_source
-                and p0.get('status') in ('ok', 'partial')):
-            saved['po'] = dict(path=str(self._po_clip_path.absolute()),
-                               source_path=source, basin_fingerprint=fingerprint)
+        for kind in ('po', 'po500'):
+            p0 = hydrology.get(self._po_result_key(kind)) or {}
+            source = str(p0.get('source_path') or '').split('|', 1)[0]
+            path = getattr(self, '_' + kind + '_clip_path')
+            if (path is not None and path.is_file() and source
+                    and getattr(self, '_' + kind + '_clip_fingerprint') == fingerprint
+                    and getattr(self, '_' + kind + '_clip_source') == source
+                    and p0.get('status') in ('ok', 'partial')):
+                saved[kind] = dict(path=str(path.absolute()), source_path=source,
+                                   basin_fingerprint=fingerprint)
         period = self._pd_clip_period
         rain = ((hydrology.get('rainfall_results') or {}).get(str(period)) or {})
         source = str(rain.get('source_path') or '').split('|', 1)[0]
@@ -4166,14 +4223,16 @@ class BasinDialog(QDialog):
         """
         if self.analysis is None or self._disposed:
             return
-        clips = state.get('hydrology_clips') or {}
-        from .basin_hydrology import basin_fingerprint
+        clips = dict(state.get('hydrology_clips') or {})
+        from .basin_hydrology import basin_fingerprint, po_source_id
         from .po_clip import inspect_clipped_raster
         from .po_style import RAMP_DEFAULTS
 
         fingerprint = basin_fingerprint(self.analysis)
         issues = []
-        for kind in ('po', 'pd'):
+        if clips.get('po') and not clips.get('po500') and po_source_id(clips['po']['source_path']) == 'miteco500':
+            clips['po500'] = clips.pop('po')
+        for kind in ('po', 'po500', 'pd'):
             selected = self.basin_hydrology_widget.selected_pd_period() if kind == 'pd' else None
             edited = self._crop_record(kind, selected)
             record = clips.get(kind)
@@ -4199,12 +4258,12 @@ class BasinDialog(QDialog):
                 if kind == 'pd' and period != selected:
                     raise ValueError('El período seleccionado no coincide con el recorte Pd-T.')
                 self._publish_restored_clip(path, kind, period, saved_range, preserve_existing)
-                if kind == 'po':
-                    self._po_clip_path = path
-                    self._po_visible_path = path
-                    self._po_clip_source = record['source_path']
-                    self._po_clip_fingerprint = fingerprint
-                    self.basin_hydrology_widget.set_clip_export_available(True)
+                if kind in ('po', 'po500'):
+                    setattr(self, '_' + kind + '_clip_path', path)
+                    setattr(self, '_' + kind + '_visible_path', path)
+                    setattr(self, '_' + kind + '_clip_source', record['source_path'])
+                    setattr(self, '_' + kind + '_clip_fingerprint', fingerprint)
+                    self.basin_hydrology_widget.set_clip_export_available(True, kind=kind)
                 else:
                     self._pd_clip_path = path
                     self._pd_visible_path = path
@@ -4213,7 +4272,7 @@ class BasinDialog(QDialog):
                     self._pd_clip_period = period
                     self.basin_hydrology_widget.set_pd_clip_export_available(True, period)
             except (ValueError, RuntimeError, OSError) as error:
-                issues.append(('P₀' if kind == 'po' else 'Pd-T CEDEX') +
+                issues.append({'po': 'P₀ AdrLBallesteros', 'po500': 'P₀ MITECO', 'pd': 'Pd-T CEDEX'}[kind] +
                               ': ' + str(error))
         if issues:
             try:
@@ -4349,7 +4408,7 @@ class BasinDialog(QDialog):
             if (not node.isVisible() or not isinstance(layer, QgsRasterLayer)
                     or not layer.isValid()):
                 continue
-            owned = (layer.customProperty('HidroCAUMAX/hydrology_clipped') in ('po', 'pd', 'k')
+            owned = (layer.customProperty('HidroCAUMAX/hydrology_clipped') in ('po', 'po500', 'pd', 'k')
                      or layer.customProperty('HidroCAUMAX/hypsometry_selection_owner') == 'true')
             if owned and layer.renderer() is not None and layer.renderer().opacity() > 0:
                 return True
@@ -4640,7 +4699,8 @@ class BasinDialog(QDialog):
             hydrology = self.basin_hydrology_widget.snapshot() or {}
             hydro_preferences = dict(input_period=hydrology.get('input_period',100.),
                 input_precipitation=hydrology.get('input_precipitation',0.),
-                extrapolate=hydrology.get('extrapolate',True))
+                extrapolate=hydrology.get('extrapolate',True),
+                po_source=hydrology.get('po_source', 'miteco500'))
             for option in controller.options:
                 if not option.get('available'):
                     continue
@@ -4705,7 +4765,8 @@ class BasinDialog(QDialog):
                 state['flow_quantiles'] = dict(result['quantiles'],**item['flow_preferences'])
             state['basin_hydrology'] = _normalise(dict(version=1,
                 basin_fingerprint=basin_fingerprint(analysis),basin_area_m2=analysis.area_m2,
-                p0_result=result['p0'],rainfall_results=result['rainfall'],method=METHOD,
+                p0_result=result['p0'],po_miteco_result=result.get('po_miteco'),
+                rainfall_results=result['rainfall'],method=METHOD,
                 **item['hydro_preferences']))
             self._save_surface_results[item['key']] = dict(analysis=analysis,
                 query=item['query'],smoothing_state=state)
@@ -5078,7 +5139,7 @@ class BasinDialog(QDialog):
             self.storm_blocks_widget.dispose()
         if preserve_generated_files:
             # A worker may already have finalized a file whose callback is queued.
-            for task in (self._po_clip_task, self._pd_clip_task, self._clip_edit_task):
+            for task in (self._po_clip_task, self._po500_clip_task, self._pd_clip_task, self._clip_edit_task):
                 if task is not None:
                     task.preserve_generated_files = True
         self._soil_basin_controller.dispose(preserve_generated_files=preserve_generated_files)

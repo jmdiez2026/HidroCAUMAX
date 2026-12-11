@@ -123,7 +123,10 @@ class RationalEffectiveInputsTests(unittest.TestCase):
             for name in highlighted:
                 widget = getattr(self.native, name)
                 widget.ensurePolished()
-                self.assertIn('color: red;', widget.styleSheet(), name)
+                if name.startswith('label_'):
+                    self.assertEqual(widget.palette().color(QPalette.WindowText).name(), '#000000', name)
+                else:
+                    self.assertIn('color: red;', widget.styleSheet(), name)
                 self.assertEqual(widget.font().bold(), name == 'txtArea', name)
             bold_values = {'txtArea', 'txtIntensity', 'txtCFactor', 'txtUniformity'}
             for name in styled:
@@ -147,11 +150,11 @@ class RationalEffectiveInputsTests(unittest.TestCase):
             with self.subTest(reference=reference):
                 result['corrected_p0_reference'] = reference
                 project_native_restore._restore_effective_inputs(self.native, result)
-                for name in ('txtCorrectedP0', 'label_21'):
-                    field = getattr(self.native, name)
-                    field.ensurePolished()
-                    red = field.palette().color(QPalette.Text if name.startswith('txt') else QPalette.WindowText)
-                    self.assertEqual(red.name() == '#ff0000', reference is not None and reference != value, name)
+                self.native.txtCorrectedP0.ensurePolished()
+                self.native.label_21.ensurePolished()
+                color = self.native.txtCorrectedP0.palette().color(QPalette.Text)
+                self.assertEqual(color.name() == '#ff0000', reference is not None and reference != value)
+                self.assertEqual(self.native.label_21.palette().color(QPalette.WindowText).name(), '#000000')
         # Older JSON has no original corrected-P0 value; do not infer one from
         # the edited P0/correctors or invent a recalculation while restoring.
         del result['corrected_p0_reference']
@@ -166,7 +169,9 @@ class RationalEffectiveInputsTests(unittest.TestCase):
         project_native_restore._restore_effective_inputs(self.native, result, reference)
         for field, label in (('txtArea', 'label_2'), ('txtConcentrationTime', 'label_7'),
                              ('txtI1Id', 'label_14'), ('txtP0', 'label_19')):
-            self.assertIn('color: red;', getattr(self.native, label).styleSheet())
+            caption = getattr(self.native, label)
+            caption.ensurePolished()
+            self.assertEqual(caption.palette().color(QPalette.WindowText).name(), '#000000')
             self.assertIn('color: red;', getattr(self.native, field).styleSheet())
             self.assertFalse(getattr(self.native, field).hasBeenEdited)
 

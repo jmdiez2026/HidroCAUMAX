@@ -37,7 +37,7 @@ class CropEditTests(unittest.TestCase):
         return analysis, read_edit_grid(path, source, kind, basin_fingerprint(analysis))
 
     def test_exact_boundary_weights_and_sequential_edits_for_both_products(self):
-        for kind in ('po', 'pd'):
+        for kind in ('po', 'po500', 'pd'):
             with self.subTest(kind=kind):
                 # The last 100 m of the second pixel has no displayed centre,
                 # but must still contribute to the basin mean.
@@ -75,6 +75,39 @@ class CropEditTests(unittest.TestCase):
         again = read_edit_grid(target, grid.source, 'po', grid.fingerprint)
         self.assertEqual(again.physical(0, 0), 20)
         np.testing.assert_array_equal(grid.valid, again.valid)
+
+    def test_two_po_layers_keep_independent_identity_style_and_original_cells(self):
+        from qgis.core import QgsProject
+        from caumax_consulta.po_clip import inspect_clipped_raster, publish_clipped_raster
+        from caumax_consulta.po_style import apply_raster_style, recolor_clipped_layer
+        from caumax_consulta.raster_report_preview import render_clip_map
+        analysis, grid100 = self.grid(((10, 30),), kind='po')
+        _, grid500 = self.grid(((20, 40),), kind='po500', analysis=analysis)
+        project = QgsProject()
+        try:
+            layer100 = publish_clipped_raster(grid100.path, 'po', project=project, register_generated=False)
+            layer500 = publish_clipped_raster(grid500.path, 'po500', project=project, register_generated=False)
+            self.assertEqual(len(project.mapLayers()), 2)
+            self.assertEqual(layer500.customProperty('HidroCAUMAX/ramp_kind'), 'po500')
+            self.assertEqual(layer100.customProperty('HidroCAUMAX/ramp_kind'), 'po')
+            bytes100, bytes500 = grid100.path.read_bytes(), grid500.path.read_bytes()
+            apply_raster_style(layer500, key='terrain_warm', kind='po500', limits=[10., 50.])
+            self.assertEqual(recolor_clipped_layer(grid500.path, 'po500', 'blue_red', project=project), 1)
+            self.assertEqual(layer100.customProperty('HidroCAUMAX/ramp_key'), 'terrain')
+            self.assertIs(publish_clipped_raster(grid500.path, 'po500', project=project,
+                                               register_generated=False), layer500)
+            self.assertEqual(len(project.mapLayers()), 2)
+            self.assertEqual(inspect_clipped_raster(grid500.path, 'po500', grid500.source,
+                                                   fingerprint=grid500.fingerprint), grid500.path)
+            with self.assertRaisesRegex(ValueError, 'ráster original'):
+                inspect_clipped_raster(grid500.path, 'po500', grid100.source,
+                                       fingerprint=grid500.fingerprint)
+            preview = render_clip_map(grid500.path, kind='po500')
+            self.assertTrue(preview['png'].startswith(b'\x89PNG'))
+            self.assertEqual(grid100.path.read_bytes(), bytes100)
+            self.assertEqual(grid500.path.read_bytes(), bytes500)
+        finally:
+            project.removeAllMapLayers()
 
     def test_invalid_values_and_nodata_never_create_a_file(self):
         analysis, grid = self.grid(((10, -9999),))

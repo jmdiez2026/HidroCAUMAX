@@ -489,6 +489,23 @@ class ReportTests(unittest.TestCase):
         self.assertTrue(any(image.get('/Subtype') == '/Image' and image.get('/Width') == 1100
                             and image.get('/Height') >= 500 for image in images))
 
+    def test_report_lists_both_po_sources_and_selected_missing_result_without_fallback(self):
+        snapshot = hydrology_snapshot(self.analysis)
+        snapshot['rainfall_results'] = {}
+        snapshot.update(po_source='miteco500',
+                        po_miteco_result=dict(snapshot['p0_result'], mean_mm=18.22,
+                                             source_path='/offline/miteco500.tif'))
+        with patch('caumax_consulta.basin_hydrology.gdal.Open', side_effect=AssertionError('Offline report')):
+            section = reports._basin_hydrology_report_html(self.analysis, {'basin_hydrology': snapshot})
+        self.assertIn('AdrLBallesteros 100 m', section)
+        self.assertIn('MITECO 500 m · seleccionado', section)
+        self.assertIn('18,22', section)
+        self.assertIn('0,00', section)
+        snapshot['po_miteco_result'] = None
+        section = reports._basin_hydrology_report_html(self.analysis, {'basin_hydrology': snapshot})
+        self.assertIn('MITECO 500 m · seleccionado</td><td>No calculado', section)
+        self.assertNotIn('18,22', section)
+
     def test_basin_hydrology_without_requests_is_a_brief_not_computed_note(self):
         snapshot = hydrology_snapshot(self.analysis)
         snapshot.update(p0_result=None, rainfall_results={})

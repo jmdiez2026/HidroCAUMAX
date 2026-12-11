@@ -22,7 +22,7 @@ from qgis.core import QgsRectangle
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_drainage_dialog as fixture
 
-from caumax_consulta.basin_hydrology import basin_fingerprint
+from caumax_consulta.basin_hydrology import basin_fingerprint, PO_SOURCE_FILES
 from caumax_consulta.basin_hydrology_controller import _MeanTask
 from caumax_consulta.consultation_paths import (
     CONSULTATION_FILTER, CONSULTATION_FOLDER, DEFAULT_CONSULTATION_FILENAME,
@@ -56,7 +56,8 @@ class BasinHydrologyDialogTests(unittest.TestCase):
         fixture.DrainageDialogTests.setUp(self)
         self.manager = SimpleNamespace(tasks=[])
         self.manager.addTask = self.manager.tasks.append
-        self.sources = {'p0': 'p0-original.tif',
+        po_paths = {key: str(self.folder / name) for key, name in PO_SOURCE_FILES.items()}
+        self.sources = {'p0': po_paths['adr100'], 'po_sources': po_paths,
                         'rainfall': {str(period): f'rain-{period}.tif' for period in PERIODS}}
         self.task_patch = patch('caumax_consulta.basin_hydrology_controller.QgsApplication.taskManager',
                                 return_value=self.manager)
@@ -88,7 +89,10 @@ class BasinHydrologyDialogTests(unittest.TestCase):
 
     def seed_results(self, dialog=None, mean=20.0):
         dialog = self.dialog if dialog is None else dialog
-        dialog.basin_hydrology_widget.set_result('p0', self.stats(mean, analysis=dialog.analysis))
+        dialog.basin_hydrology_widget.set_result('po_sources', {
+            'p0': self.stats(mean, analysis=dialog.analysis, path=self.sources['po_sources']['adr100']),
+            'po_miteco': self.stats(mean + 1, analysis=dialog.analysis,
+                                    path=self.sources['po_sources']['miteco500'])})
         dialog.basin_hydrology_widget.set_result('rainfall', {
             str(period): self.stats(mean + index, analysis=dialog.analysis)
             for index, period in enumerate(PERIODS)})
@@ -341,10 +345,12 @@ class BasinHydrologyDialogTests(unittest.TestCase):
             return self.stats(0. if path == self.sources['p0'] else 10. + len(paths),
                               path=path)
         self.publish(task, values)
-        self.assertEqual(paths, [self.sources['p0']] +
+        self.assertEqual(paths, [self.sources['p0'], self.sources['po_sources']['miteco500']] +
                          [self.sources['rainfall'][str(period)] for period in PERIODS])
         state = dialog.get_smoothing_state()['basin_hydrology']
         self.assertEqual(state['p0_result']['mean_mm'], 0)
+        self.assertEqual(state['po_miteco_result']['mean_mm'], 12)
+        self.assertEqual(state['po_source'], 'miteco500')
         self.assertEqual(list(state['rainfall_results']), [str(period) for period in PERIODS])
         self.assertTrue(dialog.report_button.isEnabled())
         self.assertTrue(dialog.save_project_button.isEnabled())
@@ -368,6 +374,57 @@ class BasinHydrologyDialogTests(unittest.TestCase):
         self.assertFalse(dialog._saving_project)
         self.assertTrue(dialog._basin_hydrology_busy())
 
+    def test_selected_po_handoff_keeps_two_statistics_and_never_borrows_a_missing_mean(self):
+        dialog = self.dialog
+        initial = self.seed_results(mean=23.495932955305246)
+        widget = dialog.basin_hydrology_widget
+        widget.set_result('po_miteco', self.stats(18.21764705882353,
+            path=self.sources['po_sources']['miteco500']))
+        fingerprint = basin_fingerprint(dialog.analysis)
+        self.assertEqual(dialog.rational_p0_input(), (fingerprint, 'miteco500', 18.21764705882353))
+        self.assertTrue(widget.po_source_checks['miteco500'].isChecked())
+        widget.po_source_checks['adr100'].click()
+        self.assertEqual(dialog.rational_p0_input(), (fingerprint, 'adr100', 23.495932955305246))
+        self.assertFalse(widget.po_source_checks['miteco500'].isChecked())
+        self.assertEqual(widget.snapshot()['rainfall_results'], initial['rainfall_results'])
+        widget.set_result('po_miteco', self.stats(None, path=self.sources['po_sources']['miteco500']))
+        widget.po_source_checks['miteco500'].click()
+        self.assertEqual(dialog.rational_p0_input(), (fingerprint, 'miteco500', None))
+        self.assertEqual(widget.snapshot()['p0_result']['mean_mm'], 23.495932955305246)
+        dialog._surface_pending = True
+        self.assertIsNone(dialog.rational_p0_input())
+
+    def test_missing_second_po_is_calculated_without_replacing_saved_rainfall(self):
+        dialog = self.dialog
+        self.seed_results()
+        state = dialog.basin_hydrology_widget.snapshot()
+        state['po_miteco_result'] = None
+        dialog.basin_hydrology_widget.restore(state)
+        dialog._calculate_auto_basin_hydrology()
+        tasks = [task for task in self.manager.tasks if isinstance(task, _MeanTask)]
+        self.assertEqual(len(tasks), 1)
+        self.assertEqual(tasks[0].kind, 'po_sources')
+        mean = self.publish(tasks[0], lambda analysis, path, **kwargs:
+            self.stats(23. if path == self.sources['po_sources']['adr100'] else 18., path=path))
+        self.assertEqual([call.args[1] for call in mean.call_args_list],
+                         list(self.sources['po_sources'].values()))
+        refreshed = dialog.basin_hydrology_widget.snapshot()
+        self.assertEqual(refreshed['rainfall_results'], state['rainfall_results'])
+        self.assertEqual(refreshed['po_miteco_result']['mean_mm'], 18.)
+
+    def test_selected_po_and_both_alternatives_round_trip_without_opening_rasters(self):
+        dialog = self.dialog
+        self.seed_results()
+        dialog.basin_hydrology_widget.po_source_checks['adr100'].click()
+        before = dialog.basin_hydrology_widget.snapshot()
+        destination = self.folder / 'two-po-sources.json'
+        save_session(destination, dialog.analysis, dialog.query, dialog.get_smoothing_state())
+        with patch('osgeo.gdal.Open', side_effect=AssertionError('Historical restore must not read rasters')):
+            saved = load_session(destination)
+        restored = self.make_dialog(saved)
+        self.assertEqual(restored.basin_hydrology_widget.snapshot(), before)
+        self.assertEqual(restored.rational_p0_input(), (basin_fingerprint(dialog.analysis), 'adr100', 20.))
+
     def test_rainfall_failure_does_not_publish_partial_series_or_erase_previous_results(self):
         dialog = self.dialog
         previous = self.seed_results()
@@ -376,11 +433,11 @@ class BasinHydrologyDialogTests(unittest.TestCase):
         calls = []
         def failing(analysis, path, **kwargs):
             calls.append(path)
-            if len(calls) == 2:
+            if len(calls) == 3:
                 raise RuntimeError('Error de lectura controlado')
             return self.stats(999.0, path=path)
         self.publish(task, failing)
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(calls), 3)
         self.assertEqual(dialog.basin_hydrology_widget.snapshot(), previous)
         self.assertIn('Error de lectura', dialog.basin_hydrology_widget.status_label.text())
         self.assertTrue(dialog.save_project_button.isEnabled())
@@ -474,9 +531,12 @@ class BasinHydrologyDialogTests(unittest.TestCase):
             task = dialog._surface_task
             self.assertIsNotNone(task, 'The resolution change did not queue its surface task')
             def result(current, path, **kwargs):
-                offset = (0 if path == self.sources['p0']
+                po_source = path in self.sources['po_sources'].values()
+                offset = (0 if path == self.sources['p0'] else 1
+                          if path == self.sources['po_sources']['miteco500']
                           else list(self.sources['rainfall'].values()).index(path))
-                return self.stats(mean+offset, analysis=current)
+                return self.stats(mean+offset, analysis=current,
+                                  path=path if po_source else 'mean-source.tif')
             with patch('caumax_consulta.basin_hydrology.basin_raster_mean', side_effect=result):
                 success = task.run()
             self.assertTrue(success, task.error+'\n'+task.trace)
@@ -513,6 +573,7 @@ class BasinHydrologyDialogTests(unittest.TestCase):
         np.testing.assert_allclose(restored.course_terrain_widget.rows, coarse_rows)
         np.testing.assert_allclose(restored.course_terrain_widget.heights, coarse_heights)
         self.assertEqual(saved.resolution_state['variants']['5']['smoothing_state']['basin_hydrology']['p0_result']['mean_mm'], 55)
+        self.assertEqual(saved.resolution_state['variants']['5']['smoothing_state']['basin_hydrology']['po_miteco_result']['mean_mm'], 56)
         self.assertEqual(len(self.manager.tasks), scheduled_tasks)
         legacy_state = {key:value for key,value in state.items() if key != 'basin_hydrology'}
         legacy = self.make_dialog(replace(saved, smoothing_state=legacy_state, resolution_state=None))

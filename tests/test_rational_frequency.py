@@ -599,6 +599,31 @@ class NativeFormulaTests(unittest.TestCase):
         self.assertEqual(d.txtResultFlow.text(), f'{curve.accepted_flow:.2f}')
         self.assertFalse(self.bar.pushWarning.called)
 
+    def test_adapted_native_curve_uses_two_decimal_operands_outside_calculation(self):
+        d = self.owner
+        d.txtArea.setText('14.75489')
+        d.txtUniformity.setText('1.37489')
+        d.calculate()
+        # Capture after the native calculation has returned: the temporary
+        # event observer is gone, but all reconstructed anchors must still use
+        # the same two-decimal operands as the accepted peak discharge.
+        curve = capture_frequency(d, self.events[-1])
+        self.assertIsNotNone(curve)
+        expected = {}
+        for period in PERIODS:
+            rainfall = 84.93 if period == 100 else d.basinCalc.rain[period] * .92
+            intensity, runoff = d.factorsFromRainfall(
+                rainfall, 42.15 * .70 * self.corrections[period], 3.28)
+            expected[period] = (round(runoff, 2) * round(intensity, 2)
+                                * 14.75 * 1.37 / 3.6)
+            self.assertAlmostEqual(curve.flow_at(period), expected[period], places=12)
+        self.assertAlmostEqual(curve.accepted_flow, expected[100], places=12)
+        self.assertAlmostEqual(curve.flow_at(math.sqrt(10 * 25)),
+                               (expected[10] + expected[25]) / 2, places=12)
+        self.assertEqual(d.txtResultFlow.text(), f'{expected[100]:.2f}')
+        self.assertEqual(d.txtArea.text(), '14.75489')
+        self.assertEqual(d.txtUniformity.text(), '1.37489')
+
     def test_restricted_region_and_missing_rain_do_not_invent_high_periods(self):
         d = self.owner
         self.zone, d.period = 72, 25

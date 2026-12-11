@@ -352,7 +352,8 @@ def _basin_hydrology_report_html(analysis, state):
     snapshot = (state or {}).get('basin_hydrology')
     if snapshot is None:
         return ''
-    if snapshot.get('p0_result') is None and not snapshot.get('rainfall_results'):
+    if (snapshot.get('p0_result') is None and snapshot.get('po_miteco_result') is None
+            and not snapshot.get('rainfall_results')):
         return ('<h2>P₀ y precipitación máxima diaria de la cuenca</h2>'
                 '<p class="small">No calculados para esta cuenca. '
                 'El informe no consulta los rásteres ni genera valores por defecto.</p>')
@@ -379,7 +380,21 @@ def _basin_hydrology_report_html(analysis, state):
     rainfall = snapshot.get('rainfall_results') or {}
     estimates = describe_precipitation_estimates(snapshot) if rainfall else {}
     notes, rows = [], []
-    entries = [('P₀ bruto', snapshot.get('p0_result'))]
+    selected_po = snapshot.get('po_source')
+    if selected_po in ('adr100', 'miteco500'):
+        po_entries = [
+            ('P₀ bruto · AdrLBallesteros 100 m' + (' · seleccionado' if selected_po == 'adr100' else ''),
+             snapshot.get('p0_result')),
+            ('P₀ bruto · MITECO 500 m' + (' · seleccionado' if selected_po == 'miteco500' else ''),
+             snapshot.get('po_miteco_result')),
+        ]
+    else:
+        # Older sessions did not identify a selectable Po source. Preserve
+        # their saved attribution rather than assuming a raster resolution.
+        po_entries = [('P₀ bruto', snapshot.get('p0_result'))]
+        if snapshot.get('po_miteco_result') is not None:
+            po_entries.append(('P₀ bruto · MITECO 500 m', snapshot['po_miteco_result']))
+    entries = list(po_entries)
     if rainfall:
         entries.extend(('Pd diaria · T = ' + str(period) + ' años', rainfall.get(str(period)))
                        for period in (2, 5, 10, 25, 100, 500))
@@ -401,17 +416,20 @@ def _basin_hydrology_report_html(analysis, state):
             ]
             notes.extend(label + ': ' + str(note) for note in stats.get('notes', ()) if str(note).strip())
         formatted = [_text(cell) for cell in cells]
-        if label == 'P₀ bruto' and stats is not None and stats.get('mean_mm') is not None:
+        if label.startswith('P₀ bruto') and stats is not None and stats.get('mean_mm') is not None:
             formatted[1] = '<b style="color:#C00000">' + formatted[1] + '</b>'
         rows.append('<tr bgcolor="#ffffff"><td>' + '</td><td>'.join(formatted) + '</td></tr>')
-    p0 = snapshot.get('p0_result') or {}
-    p0_statistics = p0.get('statistics')
     statistics_html = ''
-    if p0_statistics is not None:
-        statistics_html = '<p><b>Estadísticos de P₀ (mm):</b> ' + ' · '.join(
+    for label, p0 in po_entries:
+        p0_statistics = (p0 or {}).get('statistics')
+        if p0_statistics is None:
+            continue
+        statistics_label = 'P₀' if label == 'P₀ bruto' else label
+        statistics_html += '<p><b>Estadísticos de ' + _text(statistics_label) + ' (mm):</b> ' + ' · '.join(
             label + ': ' + _text(_number(p0_statistics[key], 2).replace('.', ','))
             for label, key in (('Mediana', 'median_mm'), ('Máximo', 'max_mm'),
                                ('Mínimo', 'min_mm'), ('Desviación típica', 'stddev_mm'))) + '</p>'
+    if statistics_html:
         statistics_html += '<p class="small">Mediana y desviación típica poblacional ponderadas por el área válida de los píxeles intersectados. No se aplica β.</p>'
     rainfall_statistics=[]
     for period in (2,5,10,25,100,500):
@@ -525,6 +543,7 @@ def _saved_hydrology_clips_report_html(state):
     from .po_style import color_scale_labels, ramp_labels, RAMP_DEFAULTS
     for kind, title in (
             ('po', 'Umbral de escorrentía P₀'),
+            ('po500', 'Umbral de escorrentía P₀ MITECO 500 m'),
             ('pd', 'Precipitación máxima Pd-T CEDEX')):
         record = clips.get(kind)
         if record is None:
@@ -552,7 +571,7 @@ def _saved_hydrology_clips_report_html(state):
             display_labels = color_scale_labels(preview['display_min'], preview['display_max'])
             if fixed_range is not None:
                 range_note = 'escala fija'
-            elif kind == 'po' and (preview['display_min'], preview['display_max']) != (
+            elif kind in ('po', 'po500') and (preview['display_min'], preview['display_max']) != (
                     preview['min'], preview['max']):
                 range_note = 'percentiles 2-98'
             else:

@@ -1,3 +1,10 @@
+# HidroCAUMAX 1.0.115 (11/12/2026)
+
+- Caudal punta: Qp = C × I × A × Kt / 3,6 utiliza los cuatro factores visibles redondeados a dos decimales antes de la multiplicación. El mismo criterio calcula los caudales de apoyo del ajuste nativo GEV para periodos intermedios y MCO.
+- Pd-T con periodo manual: la celda azul muestra la precipitación media espacial interpolada para el T solicitado. Usa los datos de Análisis de cuenca cuando está vinculado; si no está abierto, utiliza la última serie válida conservada para esa cuenca o los seis cuantiles CEDEX de la cuenca nativa. Se mantiene el ajuste nativo de caudales.
+- Umbral Po: compara las capas incluidas de AdrLBallesteros de 100 m y MITECO/CAUMAX de 500 m. Cada una tiene sus propios estadísticos, recorte, exportación, rampa y editor.
+- Selección exclusiva de la fuente de Po, con MITECO de 500 m por defecto en nuevas cuencas. La media seleccionada se aplica al Método racional y el caudal se actualiza al cambiar de fuente, de delimitación o de resolución. Los proyectos guardan la selección y sus resultados.
+
 # HidroCAUMAX 1.0.114 (11/12/2026)
 
 - Método racional: los rótulos de las variables intermedias se muestran en negro. Los valores de Área, Intensidad de cálculo, Coeficiente de escorrentía y Coeficiente de uniformidad quedan en negrita.

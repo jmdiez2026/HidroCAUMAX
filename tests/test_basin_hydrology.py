@@ -85,6 +85,57 @@ class BasinHydrologyTests(unittest.TestCase):
         self.assertEqual(failed['status'], 'unavailable')
         self.assertEqual(hydro.basin_raster_mean(analysis,path,statistics=True,profile=True),base)
 
+    def test_po_alternatives_weight_each_grid_on_the_identical_active_polygon(self):
+        analysis = self.rectangle(0, 0, 750, 500)
+        adr = self.raster([[10, 30]], transform=(0, 500, 0, 500, 0, -500))
+        miteco = self.raster([[40, -9999, 80]], transform=(0, 250, 0, 500, 0, -500))
+        progress = []
+        results = hydro.po_source_statistics(analysis,
+            {'adr100': str(adr), 'miteco500': str(miteco)}, progress=progress.append)
+        self.assertAlmostEqual(results['p0']['mean_mm'], 50 / 3)
+        self.assertEqual(results['p0']['valid_fraction'], 1.)
+        self.assertAlmostEqual(results['po_miteco']['mean_mm'], 60.)
+        self.assertAlmostEqual(results['po_miteco']['valid_fraction'], 2 / 3)
+        for result in results.values():
+            self.assertEqual(result['basin_area_m2'], analysis.area_m2)
+            self.assertIsNotNone(result['statistics'])
+        self.assertEqual(results['p0']['source_path'], str(adr))
+        self.assertEqual(results['po_miteco']['source_path'], str(miteco))
+        self.assertTrue(all(0 <= p <= 100 for p in progress))
+        self.assertEqual(progress, sorted(progress))
+
+    def test_po_alternative_missing_source_does_not_borrow_the_other_mean(self):
+        analysis = self.rectangle(0, 500, 500, 1000)
+        adr = self.raster([[18]])
+        result = hydro.po_source_statistics(analysis, {'adr100': str(adr), 'miteco500': ''})
+        self.assertEqual(result['p0']['mean_mm'], 18.)
+        self.assertIsNone(result['po_miteco']['mean_mm'])
+        self.assertEqual(result['po_miteco']['status'], 'unavailable')
+        with self.assertRaises(InterruptedError):
+            hydro.po_source_statistics(analysis, cancelled=lambda: True)
+
+    def test_po_references_are_packaged_and_independent_of_native_configuration(self):
+        native = SimpleNamespace(P0='P0', getLayerPath=lambda key: 'edited.tif',
+                                 _defaultLayerPaths={'P0': 'native.tif'})
+        with patch.dict(sys.modules, {'caumax.layers': native}):
+            paths = hydro.source_paths(SimpleNamespace(source_kind='rational', dem_path='dem.tif'))
+        self.assertEqual(paths['p0'], 'edited.tif')
+        self.assertEqual(paths['po_sources'], hydro.po_source_paths())
+        self.assertEqual(Path(paths['po_sources']['adr100']).name,
+                         'Po_Spain_CLC2000_100x100_30N_AdrLBallesteros.tif')
+        self.assertEqual(Path(paths['po_sources']['miteco500']).name,
+                         'Po_Spain_CLC2000_500x500_30N_MITECO.tif')
+        self.assertEqual(hydro.po_source_paths({'miteco500': ''})['miteco500'], '')
+
+    def test_po_legacy_attribution_uses_known_sources_without_opening_rasters(self):
+        with patch.object(gdal, 'Open', side_effect=AssertionError('Historical restore must stay offline')):
+            for key, name in hydro.PO_SOURCE_FILES.items():
+                self.assertEqual(hydro.po_source_id('C:\\HidroCAUMAX\\ResolucionMejorada\\' + name), key)
+            self.assertEqual(hydro.po_source_id('C:/QGIS/python/plugins/CAUMAX/data/P0.TIF'), 'miteco500')
+            self.assertEqual(hydro.po_source_id(hydro.PO_SOURCE_FILES['adr100'].replace('.tif', '(1).tif')), 'adr100')
+            for path in ('/GIS/p0.tif', '/custom/Po_500x500.tif', None, ''):
+                self.assertIsNone(hydro.po_source_id(path))
+
     def test_exact_partial_pixel_weights_not_centre_or_equal_pixel_average(self):
         path = self.raster([[10, 30]])
         result = hydro.basin_raster_mean(self.rectangle(0, 500, 750, 1000), path)
@@ -256,7 +307,7 @@ class BasinHydrologyTests(unittest.TestCase):
             result = hydro.source_paths(query)
             self.assertEqual(result["p0"], defaults["P0"])
             self.assertEqual(result["rainfall"]["2"], defaults["RAIN_2"])
-            self.assertEqual(result["rainfall"]["5"], "/caumax/data/t5.tif")
+            self.assertEqual(Path(result["rainfall"]["5"]), Path("/caumax/data/t5.tif"))
             native.getLayer.assert_not_called()
             # The same CAUMAX installation continues to expose customized
             # layers to Método racional without mutating either path family.
@@ -274,7 +325,7 @@ class BasinHydrologyTests(unittest.TestCase):
             dem_path="/custom-25m/mdt.tif", flow_layer_path="")
         with patch.dict(sys.modules, {"caumax.layers": native}):
             result = hydro.source_paths(query)
-        self.assertEqual(result["p0"], "/custom-25m/p0.tif")
+        self.assertEqual(Path(result["p0"]), Path("/custom-25m/p0.tif"))
         native.getLayerPath.assert_not_called()
 
     def test_unconfigured_sources_fall_back_to_original_flow_folder_before_cached_dem(self):

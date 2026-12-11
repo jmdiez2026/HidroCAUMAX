@@ -62,6 +62,8 @@ def saved_state(means=MEANS, **changes):
         "basin_fingerprint": FINGERPRINT_A,
         "basin_area_m2": 1000.0,
         "p0_result": result(12.5),
+        "po_miteco_result": None,
+        "po_source": "miteco500",
         "rainfall_results": {
             str(period): result(mean, path=f"/sources/P{period}.tif")
             for period, mean in zip(PERIODS, means)
@@ -101,6 +103,134 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         self.widget.close()
         self.widget.deleteLater()
         self.app.processEvents()
+
+    def test_two_po_choices_are_exclusive_persisted_and_keep_independent_statistics(self):
+        widget = self.widget
+        self.assertEqual(widget.po_instruction_label.text(), 'Seleccione el Po medio de la cuenca')
+        self.assertIn('background-color: #1F5A85', widget.po_instruction_label.styleSheet())
+        self.assertIn('color: white', widget.po_instruction_label.styleSheet())
+        self.assertEqual(widget.po_source_checks['adr100'].text(), 'Capa 100 × 100 m · AdrLBallesteros')
+        self.assertEqual(widget.po_source_checks['miteco500'].text(), 'Capa 500 × 500 m · MITECO')
+        self.assertEqual(widget.selected_po_source(), 'miteco500')
+        self.assertTrue(widget.po_source_checks['miteco500'].isChecked())
+        self.assertFalse(widget.po_source_checks['adr100'].isChecked())
+        changes = QSignalSpy(widget.po_source_changed)
+        adr = result(23.5)
+        adr['statistics'] = dict(median_mm=23, min_mm=5, max_mm=50, stddev_mm=4)
+        miteco = result(18.22)
+        miteco['statistics'] = dict(median_mm=18, min_mm=3, max_mm=45, stddev_mm=5)
+        widget.set_result('po_sources', {'p0': adr, 'po_miteco': miteco})
+        self.assertIn('23,50 mm', widget.p0_label.text())
+        self.assertIn('18,22 mm', widget.po_miteco_label.text())
+        self.assertIn('Mediana: 23,00 mm', widget.p0_statistics_label.text())
+        self.assertIn('Mediana: 18,00 mm', widget.po_miteco_statistics_label.text())
+        widget.po_source_checks['adr100'].click()
+        self.assertEqual(widget.selected_po_source(), 'adr100')
+        self.assertFalse(widget.po_source_checks['miteco500'].isChecked())
+        widget.po_source_checks['adr100'].click()
+        self.assertTrue(widget.po_source_checks['adr100'].isChecked())
+        self.assertEqual(list(changes), [['adr100']])
+        saved = widget.snapshot()
+        widget.set_po_source('miteco500')
+        widget.restore(saved)
+        self.assertEqual(widget.selected_po_source(), 'adr100')
+        self.assertTrue(widget.po_source_checks['adr100'].isChecked())
+        self.assertEqual(widget.snapshot()['p0_result'], adr)
+        self.assertEqual(widget.snapshot()['po_miteco_result'], miteco)
+        widget.set_result('po500', result(20))
+        self.assertEqual(widget.snapshot()['p0_result'], adr)
+        self.assertEqual(widget.snapshot()['po_miteco_result']['mean_mm'], 20)
+        before = widget.snapshot()
+        with self.assertRaises(ValueError):
+            widget.set_result('po_sources', {'p0': result(30), 'po_miteco': result(-1)})
+        self.assertEqual(widget.snapshot(), before)
+        with self.assertRaises(ValueError):
+            widget.restore(saved | {'po_source': 'unknown'})
+
+    def test_legacy_po_is_attributed_by_source_without_changing_saved_mean(self):
+        paths = (
+            ('C:/QGIS/profiles/default/python/plugins/caumax/data/p0.tif', 'miteco500'),
+            ('/data/Po_Spain_CLC2000_500x500_30N_MITECO.tif', 'miteco500'),
+            ('/data/Po_Spain_CLC2000_100x100_30N_AdrLBallesteros.tif', 'adr100'),
+            ('/unknown/p0.tif', None),
+        )
+        for path, source in paths:
+            with self.subTest(path=path):
+                old = saved_state(p0_result=result(18.22, path=path))
+                old.pop('po_source')
+                old.pop('po_miteco_result')
+                before = copy.deepcopy(old)
+                self.widget.restore(old)
+                saved = self.widget.snapshot()
+                self.assertEqual(old, before)
+                self.assertEqual(saved['po_source'], source or 'miteco500')
+                key = 'po_miteco_result' if source == 'miteco500' else 'p0_result'
+                self.assertEqual(saved[key]['mean_mm'], 18.22)
+                self.assertEqual(self.widget.po_source_checks['adr100'].isEnabled(), source is not None)
+                if source is None:
+                    self.assertIn('fuente sin identificar', self.widget.po_source_checks['adr100'].text())
+                    self.widget.set_po_source('adr100')
+                    self.assertEqual(self.widget.selected_po_source(), 'miteco500')
+                    self.widget.restore(saved)
+                    self.assertFalse(self.widget.po_source_checks['adr100'].isEnabled())
+                else:
+                    self.assertNotIn(hydrology._UNKNOWN_LEGACY_PO, saved[key]['notes'])
+
+    def test_po_actions_keep_source_and_export_buffer_scale_states_separate(self):
+        widget = self.widget
+        actions = QSignalSpy(widget.po_action_requested)
+        ramps = QSignalSpy(widget.po_source_ramp_requested)
+        buffers = QSignalSpy(widget.po_source_buffer_changed)
+        scales = QSignalSpy(widget.po_source_scale_requested)
+        for source, prefix, kind in (('adr100', 'po', 'po'), ('miteco500', 'po_miteco', 'po500')):
+            with self.subTest(source=source):
+                clip = getattr(widget, prefix + '_clip_button')
+                export = getattr(widget, prefix + '_export_button')
+                edit = getattr(widget, prefix + '_edit_button')
+                ramp = getattr(widget, prefix + '_ramp_button')
+                check = getattr(widget, prefix + '_buffer_check')
+                self.assertFalse(export.isEnabled())
+                clip.click()
+                self.assertEqual(list(actions)[-1], [source, 'clip'])
+                widget.set_clip_export_available(True, kind=kind)
+                widget.set_clip_buffer_available(kind, True, visible=False)
+                export.click()
+                edit.click()
+                self.assertEqual(list(actions)[-2:], [[source, 'export'], [source, 'edit']])
+                ramp.menu().actions()[0].trigger()
+                self.assertEqual(list(ramps)[-1][0], source)
+                next(action for action in ramp.menu().actions() if action.text() == 'Escala fija…').trigger()
+                self.assertEqual(list(scales)[-1], [source])
+                check.click()
+                self.assertEqual(list(buffers)[-1], [source, True])
+                self.assertTrue(widget.buffer_visible(kind))
+                widget.set_po_clipping(True, kind=kind)
+                self.assertFalse(clip.isEnabled())
+                self.assertFalse(export.isEnabled())
+                widget.set_po_clipping(False, kind=kind)
+                self.assertTrue(export.isEnabled())
+        widget.set_clip_export_available(False)
+        self.assertFalse(widget.po_export_button.isEnabled())
+        self.assertTrue(widget.po_miteco_export_button.isEnabled())
+
+    def test_two_po_rows_keep_identical_controls_with_narrow_native_layout(self):
+        widget = self.widget
+        for suffix in ('clip_button', 'export_button', 'edit_button', 'ramp_button'):
+            first = getattr(widget, 'po_' + suffix)
+            second = getattr(widget, 'po_miteco_' + suffix)
+            self.assertEqual(first.text(), second.text())
+            self.assertEqual(first.iconSize(), second.iconSize())
+        widget.resize(550, 1200)
+        widget.show()
+        for width in (550, 400, 800):
+            widget.fit_width(width)
+            self.app.processEvents()
+            self.assertEqual(widget._po_columns, widget._po500_columns)
+            self.assertGreater(widget.po_source_checks['miteco500'].y(), widget.po_source_checks['adr100'].y())
+            for label in (widget.p0_label, widget.po_miteco_label):
+                self.assertGreater(label.height(), 0)
+        self.assertIs(widget.p0_group.layout().itemAt(widget.p0_group.layout().count()-1).layout(),
+                      widget._soil_groups_layout)
 
     def test_hysogs_controls_stay_in_p0_and_keep_export_eligibility_separate(self):
         widget = self.widget

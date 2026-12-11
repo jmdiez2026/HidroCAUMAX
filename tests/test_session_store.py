@@ -174,6 +174,59 @@ class SessionStoreTests(unittest.TestCase):
         return {**self.state, 'basin_hydrology': hydro, 'hydrology_clip_styles': styles,
                 'hydrology_clips': clips}
 
+    def dual_po_fixture(self):
+        state = self.clip_style_fixture()
+        hydro = state['basin_hydrology']
+        hydro['po_source'] = 'miteco500'
+        hydro['po_miteco_result'] = dict(hydro['p0_result'], mean_mm=18.22,
+                                       source_path=str(self.folder / 'miteco500.tif'))
+        state['hydrology_clips']['po500'] = dict(
+            path=str(self.folder / 'po500-clip.tif'),
+            source_path=hydro['po_miteco_result']['source_path'],
+            basin_fingerprint=hydro['basin_fingerprint'], display_range=[10., 30.])
+        state['hydrology_clip_styles']['po500'] = {'key': 'terrain', 'fixed_range': [10., 30.]}
+        return state
+
+    def test_two_po_sources_and_independent_crops_roundtrip_offline(self):
+        state = self.dual_po_fixture()
+        for selected in ('adr100', 'miteco500'):
+            with self.subTest(selected=selected):
+                state['basin_hydrology']['po_source'] = selected
+                self.save(state=state)
+                with patch('caumax_consulta.basin_hydrology.gdal.Open',
+                           side_effect=AssertionError('Offline restore')):
+                    restored = session_store.load_session(self.path).smoothing_state
+                self.assertEqual(restored, state)
+
+    def test_missing_selected_po_is_preserved_without_fallback(self):
+        state = self.dual_po_fixture()
+        state['basin_hydrology']['po_miteco_result'] = None
+        state['hydrology_clips']['po500'] = None
+        self.save(state=state)
+        restored = session_store.load_session(self.path).smoothing_state
+        self.assertEqual(restored, state)
+        self.assertEqual(restored['basin_hydrology']['po_source'], 'miteco500')
+        self.assertIsNone(restored['basin_hydrology']['po_miteco_result'])
+
+    def test_second_po_source_rejects_mismatched_crops_or_invalid_statistics(self):
+        changes = (
+            lambda s: s['basin_hydrology'].update(po_source='unknown'),
+            lambda s: s['basin_hydrology']['po_miteco_result'].update(mean_mm=-1.),
+            lambda s: s['hydrology_clips']['po500'].update(
+                source_path=s['basin_hydrology']['p0_result']['source_path']),
+            lambda s: s['hydrology_clips']['po500'].update(basin_fingerprint='0' * 64),
+            lambda s: s['hydrology_clip_styles']['po500'].update(key='unknown'),
+        )
+        self.save(state=self.dual_po_fixture())
+        before = self.path.read_bytes()
+        for change in changes:
+            with self.subTest(change=change):
+                state = self.dual_po_fixture()
+                change(state)
+                with self.assertRaises(ValueError):
+                    self.save(state=state)
+                self.assertEqual(self.path.read_bytes(), before)
+
     def test_clip_styling_roundtrips_fixed_automatic_and_constant_scales_offline(self):
         state = self.clip_style_fixture()
         self.save(state=state)

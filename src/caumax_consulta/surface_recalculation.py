@@ -54,7 +54,7 @@ class SurfaceTask(QgsTask):
     def run(self):
         try:
             from .terrain import analyze_basin
-            from .basin_hydrology import basin_raster_mean
+            from .basin_hydrology import basin_raster_mean, po_source_statistics
             from .flow_quantiles import sample_quantiles
             self.publish('Recalculando morfología e hipsometría…', 0)
             analysis = analyze_basin(self.query.directions_path, self.query.dem_path,
@@ -77,8 +77,15 @@ class SurfaceTask(QgsTask):
             analysis = replace(analysis, selected_x=self.base.selected_x, selected_y=self.base.selected_y,
                                diagnostics=diagnostics, notes=notes)
             self.publish('Recalculando morfología e hipsometría…', 30)
-            p0 = basin_raster_mean(analysis, self.sources.get('p0', ''), statistics=True,
-                cancelled=self.isCanceled, progress=lambda p: self.publish('Recalculando P₀…', 30+p*.1))
+            po_results = None
+            if 'po_sources' in self.sources:
+                po_results = po_source_statistics(analysis, self.sources['po_sources'],
+                    cancelled=self.isCanceled,
+                    progress=lambda p: self.publish('Recalculando Po de 100 m y 500 m…', 30+p*.1))
+                p0 = po_results['p0']
+            else:
+                p0 = basin_raster_mean(analysis, self.sources.get('p0', ''), statistics=True,
+                    cancelled=self.isCanceled, progress=lambda p: self.publish('Recalculando P₀…', 30+p*.1))
             rainfall = {}
             periods = (2, 5, 10, 25, 100, 500)
             for index, period in enumerate(periods):
@@ -97,6 +104,8 @@ class SurfaceTask(QgsTask):
             drainage = clip_network(self.drainage_source, analysis, self.isCanceled)
             self.result = dict(analysis=analysis, p0=p0, rainfall=rainfall, quantiles=quantiles,
                                drainage=drainage)
+            if po_results is not None:
+                self.result['po_miteco'] = po_results['po_miteco']
             self.publish('Recálculo completo.', 100)
             return not self.isCanceled()
         except InterruptedError:

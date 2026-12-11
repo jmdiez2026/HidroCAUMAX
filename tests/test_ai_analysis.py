@@ -75,6 +75,25 @@ def sample_state():
 
 
 class ContextTests(unittest.TestCase):
+    def test_selected_po_and_both_source_means_remain_explicit_and_private(self):
+        analysis, query, state = sample_state()
+        hydro = state['basin_hydrology']
+        hydro.update(po_source='miteco500', po_miteco_result=dict(hydro['p0_result'], mean_mm=18.22))
+        for selected, expected in (('adr100', 12.), ('miteco500', 18.22)):
+            hydro['po_source'] = selected
+            context = ai.build_context(analysis, query, state)
+            self.assertEqual(context['p0_initial_without_beta']['mean_mm'], expected)
+            self.assertEqual(context['p0_selected_source'], selected)
+            payload = ai.build_payload(context)
+            summary = json.loads(payload['messages'][1]['content'].split('\n', 1)[1])
+            self.assertEqual(summary['p0_source_means_mm'], {'adr100': 12., 'miteco500': 18.22})
+            self.assertEqual(summary['p0_selected_source'], selected)
+            self.assertNotIn('SECRET', json.dumps(payload))
+        hydro['po_miteco_result'] = None
+        context = ai.build_context(analysis, query, state)
+        self.assertIsNone(context['p0_initial_without_beta'])
+        self.assertIsNone(ai._table_context(context)['p0_initial_mm'])
+
     def test_all_parameters_and_requested_hydrology_are_in_the_numeric_allowlist(self):
         context = ai.build_context(*sample_state())
         self.assertEqual(len(context['parameters']), 19)

@@ -180,7 +180,15 @@ def build_context(analysis, query, smoothing_state=None):
         if type(snap.get('reference_threshold_met')) is bool:
             context['outlet_adjustment']['reference_threshold_met'] = snap['reference_threshold_met']
     hydrology = state.get('basin_hydrology') or {}
-    context['p0_initial_without_beta'] = _statistics(hydrology.get('p0_result'))
+    po_source = hydrology.get('po_source')
+    selected_po_key = 'po_miteco_result' if po_source == 'miteco500' else 'p0_result'
+    context['p0_initial_without_beta'] = _statistics(hydrology.get(selected_po_key))
+    if po_source in ('adr100', 'miteco500'):
+        context['p0_selected_source'] = po_source
+        context['p0_sources_without_beta'] = {
+            'adr100': _statistics(hydrology.get('p0_result')),
+            'miteco500': _statistics(hydrology.get('po_miteco_result')),
+        }
     rain = hydrology.get('rainfall_results') or {}
     periods = (2, 5, 10, 25, 100, 500)
     context['daily_precipitation_mm'] = {str(t): _statistics(rain.get(str(t))) for t in periods}
@@ -230,6 +238,11 @@ def _table_context(context):
             if key in adjustment}
     p0 = context.get('p0_initial_without_beta')
     summary['p0_initial_mm'] = p0.get('mean_mm') if p0 else None
+    if context.get('p0_selected_source') in ('adr100', 'miteco500'):
+        summary['p0_selected_source'] = context['p0_selected_source']
+        summary['p0_source_means_mm'] = {
+            key: record.get('mean_mm') if record else None
+            for key, record in context.get('p0_sources_without_beta', {}).items()}
     summary['pd_daily_mean_mm'] = {period: (record.get('mean_mm') if record else None)
         for period, record in context.get('daily_precipitation_mm', {}).items()}
     original = context.get('rational_query') if context['source_kind'] == 'rational' else (

@@ -1259,9 +1259,11 @@ def _hydrology_clip_range(value, label, *, fixed=False):
 
 def _hydrology_clip_styles(value):
     """Keep palette and fixed-scale choices independently of layer availability."""
-    _keys(value, {'po', 'pd'}, 'estilos de recortes hidrológicos')
+    _keys(value, {'po', 'pd'}, 'estilos de recortes hidrológicos', {'po500'})
     result = {}
-    for kind, label in (('po', 'P₀'), ('pd', 'Pd-T CEDEX')):
+    for kind, label in (('po', 'P₀'), ('po500', 'P₀ MITECO 500 m'), ('pd', 'Pd-T CEDEX')):
+        if kind not in value:
+            continue
         settings = value[kind]
         _keys(settings, {'key', 'fixed_range'}, 'estilo de ' + label)
         key = _text(settings['key'], 'paleta de ' + label, 32)
@@ -1283,13 +1285,13 @@ def _hydrology_clips(value, analysis, hydro_state):
     from pathlib import Path, PureWindowsPath
     from .basin_hydrology import basin_fingerprint
 
-    _keys(value, {'po', 'pd'}, 'referencias de recortes hidrológicos')
+    _keys(value, {'po', 'pd'}, 'referencias de recortes hidrológicos', {'po500'})
     fingerprint = basin_fingerprint(analysis)
 
     def verify(record, kind):
         if record is None:
             return None
-        label = 'recorte P₀' if kind == 'po' else 'recorte Pd-T CEDEX'
+        label = 'recorte P₀' if kind in ('po', 'po500') else 'recorte Pd-T CEDEX'
         required = {'path', 'source_path', 'basin_fingerprint'}
         if kind == 'pd':
             required.add('period')
@@ -1308,8 +1310,8 @@ def _hydrology_clips(value, analysis, hydro_state):
             period = _int(record['period'], 'T de recorte Pd-T', maximum=500)
             if period not in (2, 5, 10, 25, 100, 500):
                 _fail(label, 'período de retorno no oficial')
-        expected = ((hydro_state or {}).get('p0_result')
-                    if kind == 'po' else
+        expected = ((hydro_state or {}).get('p0_result' if kind == 'po' else 'po_miteco_result')
+                    if kind in ('po', 'po500') else
                     (hydro_state or {}).get('rainfall_results', {}).get(str(period)))
         if not expected or expected.get('status') not in ('ok', 'partial'):
             _fail(label, 'no hay estadísticos compatibles de la capa original')
@@ -1325,7 +1327,7 @@ def _hydrology_clips(value, analysis, hydro_state):
                 record['display_range'], 'escala visible de ' + label)
         return result
 
-    return {'po': verify(value['po'], 'po'), 'pd': verify(value['pd'], 'pd')}
+    return {kind: verify(value[kind], kind) for kind in ('po', 'po500', 'pd') if kind in value}
 
 
 def _chart_snapshots(items, *, encode=False):
@@ -1777,7 +1779,7 @@ def _basin_hydrology(value, analysis):
     required = {'version', 'basin_fingerprint', 'basin_area_m2', 'p0_result',
                 'rainfall_results', 'input_period', 'input_precipitation',
                 'extrapolate', 'method'}
-    _keys(value, required, 'hidrología media de cuenca')
+    _keys(value, required, 'hidrología media de cuenca', {'po_source', 'po_miteco_result'})
     if type(value['version']) is not int or value['version'] != 1:
         _fail('hidrología media de cuenca', 'versión desconocida')
     fingerprint = _text(value['basin_fingerprint'], 'firma de cuenca', 64)
@@ -1790,6 +1792,14 @@ def _basin_hydrology(value, analysis):
     result['basin_area_m2'] = area
     result['p0_result'] = (None if value['p0_result'] is None else
                            _basin_raster_stats(value['p0_result'], area))
+    if 'po_source' in value:
+        source = _text(value['po_source'], 'fuente P₀ seleccionada', 32)
+        if source not in ('adr100', 'miteco500'):
+            _fail('fuente P₀ seleccionada', 'identificador desconocido')
+        result['po_source'] = source
+    if 'po_miteco_result' in value:
+        result['po_miteco_result'] = (None if value['po_miteco_result'] is None else
+                                    _basin_raster_stats(value['po_miteco_result'], area))
     rainfall = value['rainfall_results']
     if not isinstance(rainfall, dict) or set(rainfall) - {'2', '5', '10', '25', '100', '500'}:
         _fail('precipitaciones medias', 'periodos desconocidos')

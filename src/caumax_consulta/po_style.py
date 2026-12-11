@@ -53,12 +53,12 @@ PD_RAMP_OPTIONS = (
 
 # Backward-compatible public constant for callers that only knew P₀.
 RAMP_OPTIONS = PO_RAMP_OPTIONS
-RAMP_DEFAULTS = {'po': 'terrain', 'pd': 'contrast_max'}
-RAMP_OPACITY = {'po': 0.84, 'pd': 0.90}
+RAMP_DEFAULTS = {'po': 'terrain', 'po500': 'terrain', 'pd': 'contrast_max'}
+RAMP_OPACITY = {'po': 0.84, 'po500': 0.84, 'pd': 0.90}
 
 
 def _options(kind):
-    if kind == 'po':
+    if kind in ('po', 'po500'):
         return PO_RAMP_OPTIONS
     if kind == 'pd':
         return PD_RAMP_OPTIONS
@@ -126,7 +126,7 @@ def _gradient(colors):
 
 def raster_color_scale(layer, kind, limits=None):
     """Return real and displayed bounds in mm for both QGIS and the PDF."""
-    if kind not in ('po', 'pd'):
+    if kind not in ('po', 'po500', 'pd'):
         raise ValueError('Solo se admite simbología P₀ o Pd.')
     provider = layer.dataProvider()
     stats = provider.bandStatistics(
@@ -140,7 +140,7 @@ def raster_color_scale(layer, kind, limits=None):
     actual = tuple(sorted((true_low, true_high)))
     if limits is None:
         displayed = (_auto_po_bounds(provider, layer.extent(), *actual)
-                     if kind == 'po' else actual)
+                     if kind in ('po', 'po500') else actual)
     else:
         try:
             low, high = limits
@@ -227,10 +227,10 @@ def apply_raster_style(layer, *, key=None, kind='po', limits=None):
     renderer.setOpacity(opacity)
     layer.setRenderer(renderer)
     layer.setCustomProperty('HidroCAUMAX/ramp_key', key)
-    layer.setCustomProperty('HidroCAUMAX/po_style', key if kind == 'po' else '')
+    layer.setCustomProperty('HidroCAUMAX/po_style', key if kind in ('po', 'po500') else '')
     layer.setCustomProperty('HidroCAUMAX/ramp_kind', kind)
     layer.setCustomProperty('HidroCAUMAX/ramp_display_range_mm', [low, high])
-    if kind == 'po':
+    if kind in ('po', 'po500'):
         layer.setCustomProperty('HidroCAUMAX/po_display_range_mm', [low, high])
         layer.setCustomProperty('HidroCAUMAX/po_true_range_mm', [true_low, true_high])
     layer.triggerRepaint()

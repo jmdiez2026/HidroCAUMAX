@@ -318,7 +318,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.bridge.on_query_started.assert_not_called()
         detail.close()
 
-    def test_committed_basin_p0_is_applied_in_red_and_recalculates_automatically(self):
+    def test_selected_basin_p0_is_applied_and_recalculates_automatically(self):
         from caumax_consulta.basin_dialog import BasinDialog
         from caumax_consulta.basin_hydrology_widget import BasinHydrologyWidget
 
@@ -357,33 +357,55 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.bridge.register_basin_display(native, detail)
         binding.recalculation_timer.setInterval(20)
         hydrology.set_analysis(detail.analysis)
-        result = dict(mean_mm=24.194, source_path='p0.tif', basin_area_m2=5625., covered_area_m2=5625.,
+        result = dict(mean_mm=23.4959329553, source_path='Po_Spain_CLC2000_100x100_30N_AdrLBallesteros.tif',
+                      basin_area_m2=5625., covered_area_m2=5625.,
                       valid_area_m2=5625., coverage_fraction=1., valid_fraction=1., pixel_count=9,
                       status='ok', notes=[])
-        hydrology.set_result('p0', result)
+        self.assertEqual(hydrology.selected_po_source(), 'miteco500')
+        hydrology.set_result('po_sources', {
+            'p0': result,
+            'po_miteco': dict(result, mean_mm=18.2176,
+                              source_path='Po_Spain_CLC2000_500x500_30N_MITECO.tif'),
+        })
         QTest.qWait(70)
-        self.assertIn('24,19 mm', hydrology.p0_label.text())
-        self.assertEqual(native.txtP0.text(), '24.19')
-        self.assertEqual(native.findChild(QLineEdit, 'hidrocaumax_decimal_txtP0').text(), '24,19')
+        self.assertEqual(native.txtP0.text(), '18.22')
+        self.assertEqual(stages, [('flow', '1.45')])
+        hydrology.set_po_source('adr100')
+        QTest.qWait(70)
+        self.assertIn('23,50 mm', hydrology.p0_label.text())
+        self.assertEqual(native.txtP0.text(), '23.50')
+        self.assertEqual(native.findChild(QLineEdit, 'hidrocaumax_decimal_txtP0').text(), '23,50')
         self.assertTrue(native.txtP0.hasBeenEdited)
         self.assertIn('color: red;', native.txtP0.styleSheet())
         self.assertIn('font-weight: normal;', native.txtP0.styleSheet())
-        self.assertEqual(stages, [('flow', '1.45')])
+        self.assertEqual(stages, [('flow', '1.45')] * 2)
         self.assertEqual(detail.update_rational_query.call_args.args[0].flow, 27.)
 
         hydrology.precipitation_spin.setValue(110)
         QTest.qWait(70)
-        self.assertEqual(len(stages), 1)
+        self.assertEqual(len(stages), 2)
         hydrology.set_result('p0', dict(result, mean_mm=28.21))
         QTest.qWait(70)
         self.assertEqual(native.txtP0.text(), '28.21')
-        self.assertEqual(len(stages), 2)
+        self.assertEqual(len(stages), 3)
+
+        hydrology.set_result('po500', None)
+        hydrology.set_po_source('miteco500')
+        QTest.qWait(70)
+        self.assertFalse(native.btnCalculate.isEnabled())
+        self.assertIsNone(binding.flow_result)
+        self.assertEqual(len(stages), 3)
+        hydrology.set_po_source('adr100')
+        QTest.qWait(70)
+        self.assertTrue(native.btnCalculate.isEnabled())
+        self.assertEqual(native.txtP0.text(), '28.21')
+        self.assertEqual(len(stages), 4)
 
         native.txtX.setText('342400.1')
         hydrology.set_result('p0', dict(result, mean_mm=99.99))
         QTest.qWait(70)
         self.assertEqual(native.txtP0.text(), '28.21')
-        self.assertEqual(len(stages), 2)
+        self.assertEqual(len(stages), 4)
         detail.close()
 
     def test_rational_new_selection_uses_native_picker_without_resetting_current_layers(self):

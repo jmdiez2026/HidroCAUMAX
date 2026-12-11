@@ -63,6 +63,30 @@ class BasinHydrologyControllerTests(unittest.TestCase):
         self.assertEqual(list(self.results[0][2]), ['2', '5', '10', '25', '100', '500'])
         self.assertTrue(all(0 <= value <= 100 for _, value in self.statuses))
 
+    def test_two_po_sources_publish_together_without_reading_or_overwriting_rainfall(self):
+        self.sources['po_sources'] = {'adr100': 'adr.tif', 'miteco500': 'miteco.tif'}
+        self.controller.calculate('po_sources', self.analysis, self.sources)
+        task = self.manager.tasks[-1]
+        with patch('caumax_consulta.basin_hydrology.basin_raster_mean',
+                   side_effect=lambda analysis, path, **kwargs: {'source_path': path, 'mean_mm': 18.}) as mean:
+            task.finished(task.run())
+        self.assertEqual([call.args[1] for call in mean.call_args_list], ['adr.tif', 'miteco.tif'])
+        self.assertEqual(self.results[0][1], 'po_sources')
+        self.assertEqual(set(self.results[0][2]), {'p0', 'po_miteco'})
+        self.assertEqual(self.results[0][2]['p0']['source_path'], 'adr.tif')
+        self.assertEqual(self.results[0][2]['po_miteco']['source_path'], 'miteco.tif')
+
+    def test_both_includes_the_two_po_references_and_six_rainfall_periods(self):
+        self.sources['po_sources'] = {'adr100': 'adr.tif', 'miteco500': 'miteco.tif'}
+        self.controller.calculate('both', self.analysis, self.sources)
+        task = self.manager.tasks[-1]
+        with patch('caumax_consulta.basin_hydrology.basin_raster_mean',
+                   side_effect=lambda analysis, path, **kwargs: {'source_path': path, 'mean_mm': 18.}) as mean:
+            task.finished(task.run())
+        self.assertEqual([call.args[1] for call in mean.call_args_list],
+                         ['adr.tif', 'miteco.tif', 't2.tif', 't5.tif', 't10.tif', 't25.tif', 't100.tif', 't500.tif'])
+        self.assertEqual(set(self.results[0][2]), {'p0', 'po_miteco', 'rainfall'})
+
     def test_joint_background_task_computes_p0_and_rainfall_atomically(self):
         self.controller.calculate('both', self.analysis, self.sources)
         self.assertEqual(len(self.manager.tasks), 1)

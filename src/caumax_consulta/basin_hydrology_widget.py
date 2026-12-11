@@ -14,7 +14,7 @@ import re
 from qgis.PyQt.QtCore import QBuffer, QEvent, QIODevice, QPointF, QRect, QRectF, QSize, QSignalBlocker, Qt, pyqtSignal, QTimer
 from qgis.PyQt.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPen, QPolygonF, QTextDocument
 from qgis.PyQt.QtWidgets import (
-    QBoxLayout, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout,
+    QBoxLayout, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout,
     QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu,
     QPushButton, QScrollArea, QSizePolicy, QStyle, QStyleOptionComboBox, QTableWidget, QTableWidgetItem,
     QVBoxLayout, QWidget,
@@ -38,6 +38,10 @@ _RESULT_KEYS = {'source_path', 'mean_mm', 'basin_area_m2', 'covered_area_m2',
 _STATE_KEYS = {'version', 'basin_fingerprint', 'basin_area_m2', 'p0_result',
                'rainfall_results', 'input_period', 'input_precipitation',
                'extrapolate', 'method'}
+_PO_STATE_KEYS = {'po_source', 'po_miteco_result'}
+_PO_SOURCES = ('adr100', 'miteco500')
+_UNKNOWN_LEGACY_PO = ('Resultado histórico de Po con fuente sin identificar; '
+                      'no se atribuye al mapa de 100 m.')
 
 
 def _number(value):
@@ -50,7 +54,7 @@ def _scale_number(value):
 
 def choose_fixed_clip_scale(parent, kind, current_range):
     """Ask for a physical millimetre interval without rounding entered limits."""
-    label = {'po': 'P₀', 'pd': 'Pd-T'}[kind]
+    label = {'po': 'P₀', 'po500': 'P₀ (500 m)', 'pd': 'Pd-T'}[kind]
     dialog = QDialog(parent)
     dialog.setWindowTitle(f'Escala fija de {label}')
     layout = QFormLayout(dialog)
@@ -202,7 +206,8 @@ def _result(result, area):
 
 
 def _normalise(state):
-    if (not isinstance(state, dict) or set(state) != _STATE_KEYS
+    if (not isinstance(state, dict) or not _STATE_KEYS <= set(state)
+            or set(state) - _STATE_KEYS - _PO_STATE_KEYS
             or type(state['version']) is not int or state['version'] != 1
             or state['method'] != METHOD):
         raise ValueError('Estado hidrológico de cuenca no compatible.')
@@ -218,8 +223,30 @@ def _normalise(state):
     if type(state['extrapolate']) is not bool:
         raise ValueError('La opción de extrapolación no es válida.')
     precipitation = state['input_precipitation']
+    po_source = state.get('po_source', 'miteco500')
+    if po_source not in _PO_SOURCES:
+        raise ValueError('La fuente de Po seleccionada no es válida.')
+    p0_result = state['p0_result']
+    po_miteco = state.get('po_miteco_result')
+    if p0_result is not None:
+        p0_result = _result(p0_result, area)
+    if not (_PO_STATE_KEYS & set(state)) and p0_result is not None:
+        # Older CAUMAX sessions used a single Po slot. Its native p0.tif was
+        # the 500 m MITECO map, so do not relabel that mean as the 100 m map.
+        from .basin_hydrology import po_source_id
+        legacy_source = po_source_id(p0_result.get('source_path', ''))
+        if legacy_source == 'miteco500':
+            po_miteco, p0_result = p0_result, None
+        elif legacy_source == 'adr100':
+            po_source = 'adr100'
+        elif _UNKNOWN_LEGACY_PO not in p0_result['notes']:
+            p0_result['notes'].append(_UNKNOWN_LEGACY_PO)
+    if p0_result is not None and _UNKNOWN_LEGACY_PO in p0_result['notes']:
+        po_source = 'miteco500'
     return dict(version=1, basin_fingerprint=fingerprint, basin_area_m2=area,
-                p0_result=None if state['p0_result'] is None else _result(state['p0_result'], area),
+                p0_result=p0_result,
+                po_miteco_result=None if po_miteco is None else _result(po_miteco, area),
+                po_source=po_source,
                 rainfall_results={key:_result(value, area) for key,value in rainfall.items()},
                 input_period=_finite(state['input_period'], 1, strict=True),
                 input_precipitation=None if precipitation is None else _finite(precipitation),
@@ -539,6 +566,14 @@ class BasinHydrologyWidget(QWidget):
     clip_auto_scale_requested = pyqtSignal(str)
     buffer_changed = pyqtSignal(str, bool)
     po_edit_requested = pyqtSignal()
+    po_action_requested = pyqtSignal(str, str)
+    po_source_ramp_requested = pyqtSignal(str, str)
+    po_source_buffer_changed = pyqtSignal(str, bool)
+    po_source_scale_requested = pyqtSignal(str)
+    po_source_auto_scale_requested = pyqtSignal(str)
+    po_source_changed = pyqtSignal(str)
+    _po500_ramp_requested = pyqtSignal(str)
+    _po500_edit_requested = pyqtSignal()
     pd_edit_requested = pyqtSignal()
     k_clip_requested = pyqtSignal()
     k_export_requested = pyqtSignal()
@@ -562,6 +597,8 @@ class BasinHydrologyWidget(QWidget):
         self._manual_query_inputs = set()
         self._po_export_ready = False
         self._po_clipping = False
+        self._po500_export_ready = False
+        self._po500_clipping = False
         self._pd_export_ready = False
         self._pd_export_period = None
         self._pd_clipping = False
@@ -577,7 +614,7 @@ class BasinHydrologyWidget(QWidget):
         self._soil_clipping = False
         self._soil_groups_export_ready = False
         self._scale_controls = {}
-        self._buffer_available = {'po': False, 'pd': False, 'k': False, 'r': False}
+        self._buffer_available = {'po': False, 'po500': False, 'pd': False, 'k': False, 'r': False}
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0,0,0,0)
         self.p0_group = QGroupBox('Umbral de Escorrentía (Po) medio de la cuenca',self)
@@ -587,6 +624,33 @@ class BasinHydrologyWidget(QWidget):
         p0_layout = QVBoxLayout(self.p0_group)
         p0_layout.setContentsMargins(6, 4, 6, 5)
         p0_layout.setSpacing(2)
+        self.po_instruction_label = QLabel(
+            'Seleccione el Po medio de la cuenca', self.p0_group)
+        self.po_instruction_label.setWordWrap(True)
+        self.po_instruction_label.setStyleSheet(
+            'QLabel { background-color: #1F5A85; color: white; border: 1px solid #17365D; '
+            'border-radius: 3px; padding: 3px 6px; }')
+        p0_layout.addWidget(self.po_instruction_label)
+        self._po_source_group = QButtonGroup(self)
+        self._po_source_group.setExclusive(True)
+        self.po_source_checks = {}
+        for source, caption in (
+                ('adr100', 'Capa 100 × 100 m · AdrLBallesteros'),
+                ('miteco500', 'Capa 500 × 500 m · MITECO')):
+            check = QCheckBox(caption, self.p0_group)
+            check.setObjectName('HidroCAUMAXPoSource_' + source)
+            check.setStyleSheet(
+                'QCheckBox { padding: 3px 5px; border: 1px solid #b7c8d6; '
+                'border-radius: 3px; } '
+                'QCheckBox:checked { background-color: #e4f4ff; '
+                'border: 2px solid #0086c9; font-weight: bold; }')
+            self._po_source_group.addButton(check)
+            check.toggled.connect(
+                lambda checked, value=source: self.set_po_source(value) if checked else None)
+            self.po_source_checks[source] = check
+        with QSignalBlocker(self.po_source_checks['miteco500']):
+            self.po_source_checks['miteco500'].setChecked(True)
+        p0_layout.addWidget(self.po_source_checks['adr100'])
         rainfall_layout = QVBoxLayout(self.rainfall_group)
         layout.addWidget(self.p0_group)
         layout.addWidget(self.clc2000_widget)
@@ -645,6 +709,10 @@ class BasinHydrologyWidget(QWidget):
         p0_layout.addLayout(p0_row)
         self._po_layout = p0_row
         self._po_columns = 3
+        p0_layout.addSpacing(3)
+        p0_layout.addWidget(self.po_source_checks['miteco500'])
+        p0_layout.addLayout(self._build_miteco_po_controls())
+        self._connect_po_source_actions()
         p0_layout.addSpacing(3)
         p0_layout.addLayout(self._build_soil_groups())
         self.rainfall_table = QTableWidget(6,6,self)
@@ -792,6 +860,67 @@ class BasinHydrologyWidget(QWidget):
         self.extrapolate_check.toggled.connect(lambda value:self._changed('extrapolate',bool(value)))
         self._refresh()
         QTimer.singleShot(0,self._fit_statistic_labels)
+
+    def _build_miteco_po_controls(self):
+        """Use the same statistics and tools for the independent 500 m map."""
+        self.po_miteco_label = QLabel(self.p0_label.text(), self.p0_group)
+        self.po_miteco_label.setTextFormat(Qt.RichText)
+        self.po_miteco_statistics_label = QLabel(self.p0_statistics_label.text(), self.p0_group)
+        self.po_miteco_coverage_label = QLabel(self.coverage_label.text(), self.p0_group)
+        for label in (self.po_miteco_label, self.po_miteco_statistics_label,
+                      self.po_miteco_coverage_label):
+            label.setWordWrap(True)
+        self.po_miteco_coverage_label.hide()
+        for suffix, original in (('clip_button', self.po_clip_button),
+                                 ('export_button', self.po_export_button),
+                                 ('ramp_button', self.po_ramp_button)):
+            button = QPushButton(original.text(), self.p0_group)
+            button.setIcon(original.icon())
+            button.setIconSize(original.iconSize())
+            button.setToolTip(original.toolTip())
+            button.setStyleSheet(original.styleSheet())
+            button.setFixedHeight(original.height())
+            button.setEnabled(False)
+            setattr(self, 'po_miteco_' + suffix, button)
+        self.po_miteco_ramp_button.setObjectName('HidroCAUMAXPoMitecoRampButton')
+        self._attach_ramp_menu(self.po_miteco_ramp_button, self._po500_ramp_requested, kind='po500')
+        self.po_miteco_export_controls, self.po_miteco_buffer_check = self._buffer_controls(
+            self.po_miteco_export_button, 'po500')
+        self.po_miteco_edit_button = self._edit_button(self.p0_group, self._po500_edit_requested)
+        layout = QGridLayout()
+        layout.setHorizontalSpacing(4)
+        layout.setVerticalSpacing(1)
+        for row, label in enumerate((self.po_miteco_label, self.po_miteco_statistics_label,
+                                     self.po_miteco_coverage_label)):
+            layout.addWidget(label, row, 0)
+        for index, control in enumerate((self.po_miteco_clip_button, self.po_miteco_ramp_button,
+                                         self.po_miteco_export_controls, self.po_miteco_edit_button)):
+            layout.addWidget(control, index // 2, 1 + index % 2)
+        layout.setColumnStretch(0, 1)
+        self._po500_layout = layout
+        self._po500_columns = 3
+        return layout
+
+    def _connect_po_source_actions(self):
+        for signal, action in ((self.po_clip_requested, 'clip'),
+                               (self.po_export_requested, 'export'),
+                               (self.po_edit_requested, 'edit')):
+            signal.connect(lambda value=action: self.po_action_requested.emit('adr100', value))
+        for button, action in ((self.po_miteco_clip_button, 'clip'),
+                               (self.po_miteco_export_button, 'export')):
+            button.clicked.connect(
+                lambda checked=False, value=action: self.po_action_requested.emit('miteco500', value))
+        self._po500_edit_requested.connect(lambda: self.po_action_requested.emit('miteco500', 'edit'))
+        self.po_ramp_requested.connect(lambda ramp: self.po_source_ramp_requested.emit('adr100', ramp))
+        self._po500_ramp_requested.connect(lambda ramp: self.po_source_ramp_requested.emit('miteco500', ramp))
+        sources = {'po': 'adr100', 'po500': 'miteco500'}
+        self.buffer_changed.connect(
+            lambda kind, visible: self.po_source_buffer_changed.emit(sources[kind], visible)
+            if kind in sources else None)
+        self.clip_scale_requested.connect(
+            lambda kind: self.po_source_scale_requested.emit(sources[kind]) if kind in sources else None)
+        self.clip_auto_scale_requested.connect(
+            lambda kind: self.po_source_auto_scale_requested.emit(sources[kind]) if kind in sources else None)
 
     def _build_torrentiality(self):
         self.k_group = QWidget(self.rainfall_group)
@@ -1237,17 +1366,17 @@ class BasinHydrologyWidget(QWidget):
         return controls, check
 
     def buffer_visible(self, kind):
-        return {'po': self.po_buffer_check, 'pd': self.pd_buffer_check,
+        return {'po': self.po_buffer_check, 'po500': self.po_miteco_buffer_check, 'pd': self.pd_buffer_check,
                 'k': self.k_buffer_check, 'r': self.r_buffer_check}[kind].isChecked()
 
     def set_clip_buffer_available(self, kind, available, *, visible=None):
         self._buffer_available[kind] = bool(available)
         if visible is not None:
-            check = {'po': self.po_buffer_check, 'pd': self.pd_buffer_check,
+            check = {'po': self.po_buffer_check, 'po500': self.po_miteco_buffer_check, 'pd': self.pd_buffer_check,
                      'k': self.k_buffer_check, 'r': self.r_buffer_check}[kind]
             with QSignalBlocker(check):
                 check.setChecked(bool(available and visible))
-        if kind == 'po':
+        if kind in ('po', 'po500'):
             self._refresh_po_actions()
         elif kind == 'k':
             self._refresh_k_actions()
@@ -1260,7 +1389,7 @@ class BasinHydrologyWidget(QWidget):
         """List the existing palettes, then the two ways to set the limits."""
         from .po_style import ramp_labels
         menu = QMenu(button)
-        for key, label in ramp_labels(kind):
+        for key, label in ramp_labels('po' if kind == 'po500' else kind):
             action = menu.addAction(label)
             action.triggered.connect(lambda checked=False, value=key: signal.emit(value))
         menu.addSeparator()
@@ -1298,7 +1427,7 @@ class BasinHydrologyWidget(QWidget):
         """
         base=QFont(self.font())
         base.setBold(False)
-        for label in (self.p0_statistics_label,self.forward_label):
+        for label in (self.p0_statistics_label, self.po_miteco_statistics_label, self.forward_label):
             width=max(1,label.width()-2)
             font=QFont(base)
             document=QTextDocument()
@@ -1363,7 +1492,9 @@ class BasinHydrologyWidget(QWidget):
     def fit_width(self, width):
         """Reflow based on the visible dialog width, including inside a scroll area."""
         for control in (self.po_clip_button, self.po_ramp_button, self.po_export_controls,
-                        self.po_edit_button, self.pd_edit_button, *self._pd_buttons,
+                        self.po_edit_button, self.po_miteco_clip_button, self.po_miteco_ramp_button,
+                        self.po_miteco_export_controls, self.po_miteco_edit_button,
+                        self.pd_edit_button, *self._pd_buttons,
                         self.k_edit_button, *self._k_buttons,
                         self.r_edit_button, *self._r_buttons,
                         self.soil_groups_clip_button, self.soil_groups_export_button):
@@ -1435,9 +1566,16 @@ class BasinHydrologyWidget(QWidget):
         return max(widget.minimumWidth(), widget.minimumSizeHint().width())
 
     def _fit_p0_controls(self, width):
-        labels = (self.p0_label, self.p0_statistics_label, self.coverage_label)
-        layout = self._po_layout
-        buttons = (self.po_clip_button, self.po_ramp_button, self.po_export_controls, self.po_edit_button)
+        self._fit_po_source_controls(width, 'po',
+            (self.p0_label, self.p0_statistics_label, self.coverage_label),
+            (self.po_clip_button, self.po_ramp_button, self.po_export_controls, self.po_edit_button))
+        self._fit_po_source_controls(width, 'po500',
+            (self.po_miteco_label, self.po_miteco_statistics_label, self.po_miteco_coverage_label),
+            (self.po_miteco_clip_button, self.po_miteco_ramp_button,
+             self.po_miteco_export_controls, self.po_miteco_edit_button))
+
+    def _fit_po_source_controls(self, width, kind, labels, buttons):
+        layout = getattr(self, f'_{kind}_layout')
         button_widths = [self._control_width(button) for button in buttons]
         pair_width = max(button_widths[::2]) + max(button_widths[1::2]) + layout.horizontalSpacing()
         labels_width = max(map(self._control_width, labels))
@@ -1447,9 +1585,9 @@ class BasinHydrologyWidget(QWidget):
             columns = 2
         else:
             columns = 1
-        if columns == self._po_columns:
+        if columns == getattr(self, f'_{kind}_columns'):
             return
-        self._po_columns = columns
+        setattr(self, f'_{kind}_columns', columns)
         while layout.count():
             layout.takeAt(0)
         beside_labels = columns == 3
@@ -1638,6 +1776,22 @@ class BasinHydrologyWidget(QWidget):
     def selected_pd_period(self):
         return int(self.pd_period_combo.currentData())
 
+    def selected_po_source(self):
+        return (self._state or {}).get('po_source', 'miteco500')
+
+    def set_po_source(self, source):
+        if source not in _PO_SOURCES:
+            raise ValueError('La fuente de Po seleccionada no es válida.')
+        if self._updating or self._state is None:
+            return
+        record = self._state.get('p0_result') or {}
+        if source == 'adr100' and _UNKNOWN_LEGACY_PO in record.get('notes', ()):
+            return
+        if self._state['po_source'] == source:
+            return
+        self._changed('po_source', source)
+        self.po_source_changed.emit(source)
+
     def _pd_period_changed(self, _index):
         self._pd_export_ready = False
         self._pd_export_period = None
@@ -1667,22 +1821,27 @@ class BasinHydrologyWidget(QWidget):
         self.pd_ramp_button.setEnabled(enabled)
         self.pd_edit_button.setEnabled(enabled)
 
-    def set_clip_export_available(self, available):
-        self._po_export_ready = bool(available)
+    def set_clip_export_available(self, available, kind='po'):
+        if kind not in ('po', 'po500'):
+            raise ValueError('Tipo de recorte Po no reconocido.')
+        setattr(self, f'_{kind}_export_ready', bool(available))
         self._refresh_po_actions()
 
-    def set_po_clipping(self, active):
-        self._po_clipping = bool(active)
+    def set_po_clipping(self, active, kind='po'):
+        if kind not in ('po', 'po500'):
+            raise ValueError('Tipo de recorte Po no reconocido.')
+        setattr(self, f'_{kind}_clipping', bool(active))
         self._refresh_po_actions()
 
     def _refresh_po_actions(self):
-        available = not self._busy and not self._po_clipping
-        self.po_clip_button.setEnabled(self._state is not None and available)
-        export_ready = self._po_export_ready and available
-        self.po_export_button.setEnabled(export_ready)
-        self.po_buffer_check.setEnabled(export_ready and self._buffer_available['po'])
-        self.po_ramp_button.setEnabled(export_ready)
-        self.po_edit_button.setEnabled(export_ready)
+        for kind, prefix in (('po', 'po'), ('po500', 'po_miteco')):
+            available = not self._busy and not getattr(self, f'_{kind}_clipping')
+            getattr(self, prefix + '_clip_button').setEnabled(self._state is not None and available)
+            export_ready = getattr(self, f'_{kind}_export_ready') and available
+            for suffix in ('export_button', 'ramp_button', 'edit_button'):
+                getattr(self, prefix + '_' + suffix).setEnabled(export_ready)
+            getattr(self, prefix + '_buffer_check').setEnabled(
+                export_ready and self._buffer_available[kind])
 
     def snapshot(self):
         return copy.deepcopy(self._state)
@@ -1693,13 +1852,20 @@ class BasinHydrologyWidget(QWidget):
         updated = self.snapshot()
         if kind == 'p0':
             updated['p0_result'] = result
+        elif kind in ('po500', 'po_miteco'):
+            updated['po_miteco_result'] = result
         elif kind == 'rainfall':
             updated['rainfall_results'] = result
-        elif kind == 'both':
-            if not isinstance(result, dict) or set(result) != {'p0', 'rainfall'}:
+        elif kind in ('both', 'po_sources'):
+            expected = {'p0', 'po_miteco'} if kind == 'po_sources' else {'p0', 'rainfall'}
+            if (not isinstance(result, dict) or not expected <= set(result)
+                    or set(result) - expected - {'po_miteco'}):
                 raise ValueError('Faltan resultados del cálculo hidrológico conjunto.')
             updated['p0_result'] = result['p0']
-            updated['rainfall_results'] = result['rainfall']
+            if 'po_miteco' in result:
+                updated['po_miteco_result'] = result['po_miteco']
+            if 'rainfall' in result:
+                updated['rainfall_results'] = result['rainfall']
         else:
             raise ValueError('Tipo de resultado hidrológico no reconocido.')
         # Publish P₀ and rainfall atomically: a canceled or failed task must
@@ -1743,38 +1909,57 @@ class BasinHydrologyWidget(QWidget):
         if self._state is None:
             return 'Selecciona una cuenca para calcular sus datos hidrológicos.'
         count = len(self._state['rainfall_results'])
-        p0 = self._state['p0_result']
-        if p0 is None and not count:
+        po_results = [self._state[key] for key in ('p0_result', 'po_miteco_result')
+                      if self._state[key] is not None]
+        if not po_results and not count:
             return 'Calculando automáticamente P₀ y precipitación de la cuenca…'
         partial = any(result['status'] != 'ok' for result in
-                      ([p0] if p0 is not None else [])+list(self._state['rainfall_results'].values()))
+                      po_results + list(self._state['rainfall_results'].values()))
         return 'Revisa las coberturas parciales o los datos no disponibles.' if partial else ''
 
-    def _refresh(self):
-        self._sync_busy()
-        p0 = self._state['p0_result'] if self._state is not None else None
+    @staticmethod
+    def _refresh_po_statistics(p0, mean_label, statistics_label, coverage_label):
         if p0 is None:
-            self.p0_label.setText('P₀ medio en la cuenca: pendiente de cálculo. β no aplicado.')
-            self.p0_statistics_label.setText('Mediana, Máx, Mín y Desv.: no calculados.')
-            self.coverage_label.setText('Cobertura: no calculada.')
-            self.p0_label.setToolTip('')
+            mean_label.setText('P₀ medio en la cuenca: pendiente de cálculo. β no aplicado.')
+            statistics_label.setText('Mediana, Máx, Mín y Desv.: no calculados.')
+            coverage_label.setText('Cobertura: no calculada.')
+            mean_label.setToolTip('')
         else:
             mean = ('sin dato válido' if p0['mean_mm'] is None else
                     f"{p0['mean_mm']:.2f}".replace('.', ',')+' mm')
-            self.p0_label.setText(f'P₀ medio en la cuenca: <span style="color:#C00000; font-weight:700">{mean}</span>. β no aplicado.')
+            mean_label.setText(f'P₀ medio en la cuenca: <span style="color:#C00000; font-weight:700">{mean}</span>. β no aplicado.')
             statistics = p0.get('statistics')
             if statistics is None:
-                self.p0_statistics_label.setText('Estadísticos no disponibles para esta cuenca.')
+                statistics_label.setText('Estadísticos no disponibles para esta cuenca.')
             else:
                 numbers = {key:f'{value:.2f}'.replace('.', ',') for key,value in statistics.items()}
-                self.p0_statistics_label.setText(
+                statistics_label.setText(
                     f"Mediana: {numbers['median_mm']} mm · Máx: {numbers['max_mm']} mm · Mín: {numbers['min_mm']} mm · "
                     f"Desv.: {numbers['stddev_mm']} mm")
-            self.p0_statistics_label.setToolTip('Mediana y desviación típica poblacional ponderadas por el área válida de los píxeles dentro de la cuenca. No se aplica β.')
-            self.coverage_label.setText(
+            statistics_label.setToolTip('Mediana y desviación típica poblacional ponderadas por el área válida de los píxeles dentro de la cuenca. No se aplica β.')
+            coverage_label.setText(
                 f"Cobertura ráster: {_number(p0['coverage_fraction']*100)} % · "
                 f"Área válida: {_number(p0['valid_fraction']*100)} %.")
-            self.p0_label.setToolTip(p0['source_path']+'\n'+'\n'.join(p0['notes']))
+            mean_label.setToolTip(p0['source_path']+'\n'+'\n'.join(p0['notes']))
+
+    def _refresh(self):
+        self._sync_busy()
+        state = self._state or {}
+        p0 = state.get('p0_result')
+        self._refresh_po_statistics(p0, self.p0_label, self.p0_statistics_label, self.coverage_label)
+        self._refresh_po_statistics(state.get('po_miteco_result'), self.po_miteco_label,
+                                    self.po_miteco_statistics_label, self.po_miteco_coverage_label)
+        unknown = _UNKNOWN_LEGACY_PO in (p0 or {}).get('notes', ())
+        adr_check = self.po_source_checks['adr100']
+        adr_check.setText('Resultado guardado: fuente sin identificar' if unknown else
+                          'Capa 100 × 100 m · AdrLBallesteros')
+        adr_check.setEnabled(self._state is not None and not unknown)
+        self.po_source_checks['miteco500'].setEnabled(self._state is not None)
+        adr_check.setToolTip(_UNKNOWN_LEGACY_PO if unknown else '')
+        selected = self.selected_po_source()
+        for source, check in self.po_source_checks.items():
+            with QSignalBlocker(check):
+                check.setChecked(source == selected)
         rainfall = self._state['rainfall_results'] if self._state is not None else {}
         statuses = {'ok':'Completa','partial':'Parcial','unavailable':'Sin dato válido'}
         for row,period in enumerate(PERIODS):

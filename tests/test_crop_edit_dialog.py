@@ -9,11 +9,11 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 from osgeo import gdal
-from qgis.PyQt.QtCore import QPoint, Qt, QTimer
+from qgis.PyQt.QtCore import QPoint, Qt
 from qgis.PyQt.QtGui import QColor
 from qgis.PyQt.QtTest import QTest
 from qgis.PyQt.QtWidgets import (QApplication, QDialogButtonBox, QFileDialog, QLineEdit,
-                                QMessageBox, QPushButton, QRadioButton)
+                                QMessageBox, QPushButton)
 from qgis.core import Qgis, QgsPointXY, QgsRasterLayer, QgsRectangle
 
 import test_rational_basin_dialog as fixture
@@ -35,6 +35,14 @@ class CropEditDialogTests(unittest.TestCase):
         self.project = self.case.project
         self.case.iface.messageBar = lambda: self.bar
         self.bar = Mock()
+        self.po500_source = str(self.folder / 'fixture-miteco-500.tif')
+        fixture._write(Path(self.po500_source), np.full((5, 5), 17, dtype=np.float32),
+                       (self.dialog.query.x - 1250, 500, 0, self.dialog.query.y + 1250, 0, -500),
+                       self.case.fixture.reference)
+        self.source_overrides = {}
+        sources = patch('caumax_consulta.basin_hydrology.source_paths', side_effect=self.source_paths)
+        sources.start()
+        self.addCleanup(sources.stop)
         # The fixture renders a stable 25 m basin but does not request the
         # optional climate calculation. Start it explicitly, as the user does
         # through the live dialog, then complete the actual QgsTask.
@@ -50,13 +58,17 @@ class CropEditDialogTests(unittest.TestCase):
         output.start()
         self.addCleanup(output.stop)
         self.originals = {p: Path(p).read_bytes() for p in
-                          [self.case.sources['p0'], *self.case.sources['rainfall'].values()]}
+                          [self.case.sources['p0'], self.po500_source, *self.case.sources['rainfall'].values()]}
+
+    def source_paths(self, _query):
+        return dict(self.case.sources, po_sources={
+            'adr100': self.source_overrides.get('adr100', self.case.sources['p0']),
+            'miteco500': self.source_overrides.get('miteco500', self.po500_source),
+        })
 
     def crop(self, kind):
-        if kind == 'po':
-            source = self.dialog._crop_record('po')['source_path']
-            with patch('caumax_consulta.po_crop_source.choose_po_crop_source', return_value=source):
-                self.dialog._clip_po_to_basin()
+        if kind in ('po', 'po500'):
+            self.dialog._clip_po_to_basin(kind)
         else:
             self.dialog._clip_pd_to_basin(self.widget.selected_pd_period())
         task = self.case.manager.tasks[-1]
@@ -80,6 +92,7 @@ class CropEditDialogTests(unittest.TestCase):
         task = self.dialog._clip_edit_task
         self.assertIsInstance(task, CropEditTask, str(self.warnings.call_args))
         self.assertFalse(self.widget.po_edit_button.isEnabled())
+        self.assertFalse(self.widget.po_miteco_edit_button.isEnabled())
         self.assertFalse(self.widget.pd_edit_button.isEnabled())
         return task
 
@@ -97,7 +110,7 @@ class CropEditDialogTests(unittest.TestCase):
         baseline = (self.widget.snapshot(), path.read_bytes(), len(self.case.manager.tasks))
         canvas = self.case.canvas
         prior_tool = canvas.mapTool()
-        getattr(self.widget, f'{kind}_edit_button').click()
+        self.control(kind, 'edit_button').click()
         editor = self.dialog._clip_editor
         self.assertIsNotNone(editor)
         self.assertIs(canvas.mapTool(), editor._map_tool)
@@ -163,13 +176,14 @@ class CropEditDialogTests(unittest.TestCase):
         self.assertTrue(basin.contains(QgsPointXY(center_x, center_y)))
         transform = (center_x - 1750, 500, 0, center_y + 1750, 0, -500)
         sources = {}
-        for kind, offset in (('po', 10), ('pd', 40)):
+        for kind, offset in (('po', 10), ('po500', 20), ('pd', 40)):
             path = self.folder / f'{kind}-source-500-for-{resolution}.tif'
             values = np.arange(49, dtype=np.float32).reshape(7, 7) + offset
             fixture._write(path, values, transform, self.case.fixture.reference)
             sources[kind] = str(path)
             self.originals[str(path)] = path.read_bytes()
         self.case.sources['p0'] = sources['po']
+        self.po500_source = sources['po500']
         self.case.sources['rainfall'].update(dict.fromkeys(self.case.sources['rainfall'], sources['pd']))
 
         snapshot = fixture.raster_snapshot()
@@ -189,10 +203,10 @@ class CropEditDialogTests(unittest.TestCase):
         task.finished(True)
         before = self.widget.snapshot()
 
-        for kind, mean in (('po', 34), ('pd', 64)):
+        for kind, mean in (('po', 34), ('po500', 44), ('pd', 64)):
             with self.subTest(kind=kind):
                 path = self.crop(kind)
-                check = getattr(self.widget, f'{kind}_buffer_check')
+                check = self.control(kind, 'buffer_check')
                 self.assertTrue(check.isEnabled())
                 self.assertTrue(check.isChecked())
                 layer = self.dialog._active_clip_layer(kind)
@@ -226,7 +240,7 @@ class CropEditDialogTests(unittest.TestCase):
                 with patch('caumax_consulta.improved_storage.generated_layers_directory',
                            return_value=self.folder), patch.object(
                                QFileDialog, 'getSaveFileName', return_value=(str(destination), '')):
-                    getattr(self.dialog, f'_export_{kind}_clip')()
+                    self.control(kind, 'export_button').click()
                 self.assertFalse(self.warnings.called, str(self.warnings.call_args))
                 self.assertEqual(destination.read_bytes(), path.read_bytes())
                 self.assertEqual(self.widget.snapshot(), before)
@@ -264,7 +278,7 @@ class CropEditDialogTests(unittest.TestCase):
         extended = SimpleNamespace(geometry_wkb=bytes(revised.asWkb()), crs_wkt=analysis.crs_wkt,
                                    area_m2=revised.area())
         hydrology_transform = (transform[0] - 500, 500, 0, transform[3] + 500, 0, -500)
-        for kind, offset in (('po', 10), ('pd', 40)):
+        for kind, offset in (('po', 10), ('po500', 20), ('pd', 40)):
             path = self.folder / (kind + '-oficial-500.tif')
             values = np.full((11, 11), 99. + offset, dtype=np.float32)
             values[2:-2, 2:-2] = offset
@@ -272,6 +286,8 @@ class CropEditDialogTests(unittest.TestCase):
             self.originals[str(path)] = path.read_bytes()
             if kind == 'po':
                 self.case.sources['p0'] = str(path)
+            elif kind == 'po500':
+                self.po500_source = str(path)
             else:
                 self.case.sources['rainfall'].update(dict.fromkeys(self.case.sources['rainfall'], str(path)))
         snapshot = fixture.raster_snapshot()
@@ -286,12 +302,12 @@ class CropEditDialogTests(unittest.TestCase):
         self.assertTrue(task.run(), task.error)
         task.finished(True)
         before = self.widget.snapshot()
-        for kind, mean in (('po', 10), ('pd', 40)):
+        for kind, mean in (('po', 10), ('po500', 20), ('pd', 40)):
             with self.subTest(kind=kind):
                 if snczi:
-                    self.dialog.analysis_tabs.setCurrentIndex(3 if kind == 'po' else 1)
+                    self.dialog.analysis_tabs.setCurrentIndex(3 if kind in ('po', 'po500') else 1)
                     self.case.fixture.app.processEvents()
-                check = getattr(self.widget, f'{kind}_buffer_check')
+                check = self.control(kind, 'buffer_check')
                 self.assertFalse(check.isChecked())
                 if legacy:
                     with patch.object(self.dialog, '_clip_buffer_metres', return_value=500):
@@ -332,10 +348,11 @@ class CropEditDialogTests(unittest.TestCase):
                 else:
                     self.assertAlmostEqual(coverage, 1.0)
                 self.assertTrue(check.isEnabled())
-                if kind == 'po':
-                    self.assertIs(check.parentWidget(), self.widget.po_export_button.parentWidget())
+                if kind in ('po', 'po500'):
+                    export_button = self.control(kind, 'export_button')
+                    self.assertIs(check.parentWidget(), export_button.parentWidget())
                     layout = check.parentWidget().layout()
-                    self.assertLess(layout.indexOf(self.widget.po_export_button), layout.indexOf(check))
+                    self.assertLess(layout.indexOf(export_button), layout.indexOf(check))
                 else:
                     self.assertIs(check.parentWidget(), self.widget.pd_edit_button.parentWidget())
                     layout = check.parentWidget().layout()
@@ -353,6 +370,8 @@ class CropEditDialogTests(unittest.TestCase):
                 self.assertEqual(QColor.fromRgba(strict.color(row, col)).alpha(), 0)
                 if kind == 'po':
                     self.widget.po_ramp_requested.emit('terrain_warm')
+                elif kind == 'po500':
+                    self.widget.po_source_ramp_requested.emit('miteco500', 'blue_red')
                 else:
                     self.widget.pd_ramp_requested.emit('terrain')
                 self.assertEqual(layer.renderer().alphaBand(), 2)
@@ -382,7 +401,7 @@ class CropEditDialogTests(unittest.TestCase):
                 with patch('caumax_consulta.improved_storage.generated_layers_directory',
                            return_value=self.folder), patch.object(
                                QFileDialog, 'getSaveFileName', return_value=(str(output), '')):
-                    getattr(self.dialog, f'_export_{kind}_clip')()
+                    self.control(kind, 'export_button').click()
                 self.assertEqual(output.read_bytes(), task.path.read_bytes())
                 self.assertEqual(path.read_bytes(), root_bytes)
                 check.click()
@@ -401,7 +420,7 @@ class CropEditDialogTests(unittest.TestCase):
         for kind in ('po', 'pd'):
             with self.subTest(kind=kind):
                 self.crop(kind)
-                check = getattr(self.widget, f'{kind}_buffer_check')
+                check = self.control(kind, 'buffer_check')
                 self.assertTrue(check.isEnabled())
                 self.assertTrue(check.isChecked())
                 check.click()
@@ -459,13 +478,13 @@ class CropEditDialogTests(unittest.TestCase):
         saved = {}
         for kind in ('po', 'pd'):
             with self.subTest(kind=kind):
-                button = getattr(self.widget, f'{kind}_edit_button')
+                button = self.control(kind, 'edit_button')
                 self.assertFalse(button.isHidden())
                 self.assertFalse(button.isEnabled())
                 self.crop(kind)
                 self.assertTrue(button.isEnabled())
-                self.assertTrue(getattr(self.widget, f'{kind}_ramp_button').isEnabled())
-                self.assertTrue(getattr(self.widget, f'{kind}_export_button').isEnabled())
+                self.assertTrue(self.control(kind, 'ramp_button').isEnabled())
+                self.assertTrue(self.control(kind, 'export_button').isEnabled())
                 task = self.begin_edit(kind)
                 self.finish_edit(task)
                 self.assert_undo_preserves_saved_crop(kind, task.path)
@@ -473,7 +492,7 @@ class CropEditDialogTests(unittest.TestCase):
                 with patch('caumax_consulta.improved_storage.generated_layers_directory',
                            return_value=self.folder), patch.object(
                                QFileDialog, 'getSaveFileName', return_value=(str(destination), '')):
-                    getattr(self.dialog, f'_export_{kind}_clip')()
+                    self.control(kind, 'export_button').click()
                 self.assertFalse(self.warnings.called, str(self.warnings.call_args))
                 self.assertEqual(destination.read_bytes(), task.path.read_bytes())
                 saved[kind] = destination
@@ -633,7 +652,7 @@ class CropEditDialogTests(unittest.TestCase):
         with patch('caumax_consulta.improved_storage.generated_layers_directory',
                    return_value=self.folder), patch.object(
                        QFileDialog, 'getSaveFileName', return_value=(str(destination), '')):
-            getattr(self.dialog, f'_export_{kind}_clip')()
+            self.control(kind, 'export_button').click()
         self.assertEqual(destination.read_bytes(), undo_task.path.read_bytes())
         self.assertEqual(source_crop.read_bytes(), original_bytes)
         self.assert_originals()
@@ -771,7 +790,7 @@ class CropEditDialogTests(unittest.TestCase):
             with self.subTest(kind=kind, stage='recrop'):
                 key, _ = expected
                 label = dict(ramp_labels(kind))[key]
-                menu = getattr(self.widget, f'{kind}_ramp_button').menu()
+                menu = self.control(kind, 'ramp_button').menu()
                 next(action for action in menu.actions() if action.text() == label).trigger()
                 verify_style(self.dialog, kind, expected)
                 previous = getattr(self.dialog, f'_{kind}_clip_path')
@@ -781,8 +800,9 @@ class CropEditDialogTests(unittest.TestCase):
 
         state = self.dialog.get_smoothing_state()
         self.assertEqual(state['hydrology_clip_styles'], {
-            kind: {'key': key, 'fixed_range': None}
-            for kind, (key, _) in explicit_styles.items()
+            **{kind: {'key': key, 'fixed_range': None}
+               for kind, (key, _) in explicit_styles.items()},
+            'po500': {'key': 'terrain', 'fixed_range': None},
         })
         path = self.folder / 'paletas-elegidas.json'
         save_session(path, self.dialog.analysis, query, state)
@@ -931,167 +951,141 @@ class CropEditDialogTests(unittest.TestCase):
 
     def recrop(self, kind):
         count = len(self.case.manager.tasks)
-        source = self.dialog._crop_record('po').get('source_path')
-        with patch.object(QMessageBox, 'question', return_value=QMessageBox.Yes) as prompt, \
-                patch('caumax_consulta.po_crop_source.choose_po_crop_source', return_value=source):
-            getattr(self.widget, f'{kind}_clip_button').click()
+        with patch.object(QMessageBox, 'question', return_value=QMessageBox.Yes) as prompt:
+            self.control(kind, 'clip_button').click()
         prompt.assert_not_called()
         self.assertEqual(len(self.case.manager.tasks), count + 1)
         task = self.case.manager.tasks[-1]
         self.assertIsInstance(task, PoClipTask)
         return task
 
-    def test_rational_chooser_switches_po_sources_and_keeps_native_settings(self):
-        self.verify_po_source_chooser()
+    def test_rational_fixed_po_cards_keep_independent_sources_and_native_settings(self):
+        self.verify_fixed_po_cards()
 
-    def test_snczi_chooser_uses_the_same_sources_and_cancel(self):
+    def test_snczi_fixed_po_cards_keep_independent_sources_and_native_settings(self):
         self.open_snczi_clip_dialog()
-        self.verify_po_source_chooser()
+        self.verify_fixed_po_cards()
 
-    def test_missing_default_is_not_replaced_by_available_bundled_caumax(self):
-        from caumax_consulta import po_crop_source
-
-        official = self.folder / 'bundled-500.tif'
-        fixture._write(official, np.full((4, 4), 17, dtype=np.float32),
-                       (-1000, 500, 0, 1000, 0, -500), self.case.fixture.reference)
-        activated = []
-
-        def cancel():
-            chooser = QApplication.activeModalWidget()
-            try:
-                official_choice, default_choice = chooser.findChildren(QRadioButton)
-                buttons = chooser.findChild(QDialogButtonBox)
-                submit = buttons.button(QDialogButtonBox.Ok)
-                activated.append((official_choice.isEnabled(), default_choice.isEnabled(),
-                                  default_choice.isChecked(), submit.isEnabled()))
-                buttons.button(QDialogButtonBox.Cancel).click()
-            finally:
-                if chooser is not None and chooser.isVisible():
-                    chooser.reject()
-
+    def test_missing_adr_card_does_not_substitute_the_available_miteco_source(self):
+        self.source_overrides['adr100'] = str(self.folder / 'missing-100.tif')
         current = self.widget.snapshot()
-        with (patch.object(po_crop_source, 'PO_CAUMAX_SERVICE',
-                           replace(po_crop_source.PO_CAUMAX_SERVICE, path=official)),
-              patch.object(po_crop_source, 'PO_SERVICE',
-                           replace(po_crop_source.PO_SERVICE, path=self.folder / 'missing-100.tif'))):
-            QTimer.singleShot(0, cancel)
-            self.widget.po_clip_button.click()
-        self.assertEqual(activated, [(True, False, True, False)])
+        count = len(self.case.manager.tasks)
+        self.widget.po_clip_button.click()
+        self.assertEqual(len(self.case.manager.tasks), count)
+        self.assertTrue(self.warnings.called)
         self.assertIsNone(self.dialog._po_clip_path)
         self.assertEqual(self.widget.snapshot(), current)
+        self.warnings.reset_mock()
+        self.widget.po_miteco_clip_button.click()
+        task = self.case.manager.tasks[-1]
+        self.assertEqual(task.kind, 'po500')
+        self.assertEqual(task.source, self.po500_source)
+        self.assertTrue(task.run(), task.error)
+        task.finished(True)
+        self.assertIsNone(self.dialog._po_clip_path)
+        self.assertIsNotNone(self.dialog._po500_clip_path)
+        self.assertFalse(self.warnings.called, str(self.warnings.call_args))
 
-    def verify_po_source_chooser(self):
-        from caumax_consulta import po_crop_source
-        from caumax_consulta.po_clip import po_filename_for_grid
+    def control(self, kind, suffix, widget=None):
+        prefix = 'po_miteco' if kind == 'po500' else kind
+        return getattr(widget or self.widget, prefix + '_' + suffix)
+
+    def verify_fixed_po_cards(self):
+        from caumax_consulta.po_style import ramp_labels
 
         official = self.folder / 'source-500.tif'
         reference = self.folder / 'source-100.tif'
-        for path, metres, n, value in ((official, 500, 4, 17), (reference, 100, 20, 42)):
+        for path, metres, n, value in ((official, 500, 5, 17), (reference, 100, 21, 42)):
             fixture._write(path, np.full((n, n), value, dtype=np.float32),
-                           (-1000, metres, 0, 1000, 0, -metres), self.case.fixture.reference)
-        self.assertEqual(po_filename_for_grid('Recorte_100x100.tif', reference), 'Recorte_100x100.tif')
+                           (self.dialog.query.x - n * metres / 2, metres, 0,
+                            self.dialog.query.y + n * metres / 2, 0, -metres),
+                           self.case.fixture.reference)
+        self.source_overrides.update(adr100=str(reference), miteco500=str(official))
         originals = {path: path.read_bytes() for path in (official, reference)}
         group = self.project.layerTreeRoot().addGroup('CAUMAX_CAPAS')
         official_layer = QgsRasterLayer(str(official), 'P0', 'gdal')
-        self.assertTrue(official_layer.isValid())
         self.project.addMapLayer(official_layer, False)
         group.addLayer(official_layer)
         query = self.dialog.query
+        native_context = deepcopy(query.rational_context)
         state = self.widget.snapshot()
-        state['p0_result'] = None
+        state.update(p0_result=None, po_miteco_result=None)
         self.widget.set_analysis(self.dialog.analysis, state=state)
         self.dialog._auto_hydrology_timer.stop()
-        rainfall = state['rainfall_results']
-        self.assertTrue(self.widget.po_clip_button.isEnabled())
-        choices_seen = []
-
-        def click(action):
-            def choose():
-                dialog = QApplication.activeModalWidget()
-                try:
-                    choices = dialog.findChildren(QRadioButton)
-                    buttons = dialog.findChild(QDialogButtonBox)
-                    accept = buttons.button(QDialogButtonBox.Ok)
-                    choices_seen.append((dialog.objectName(),
-                        [choice.text() for choice in choices],
-                        [choice.isChecked() for choice in choices], accept.isEnabled()))
-                    if action is None:
-                        buttons.button(QDialogButtonBox.Cancel).click()
-                    else:
-                        choices[action].click()
-                        accept.click()
-                finally:
-                    if dialog is not None and dialog.isVisible():
-                        dialog.reject()
-            QTimer.singleShot(0, choose)
-            self.widget.po_clip_button.click()
-
-        def verify_export_name(dialog, suffix):
-            with patch.object(QFileDialog, 'getSaveFileName', return_value=('', '')) as chooser:
-                dialog.basin_hydrology_widget.po_export_button.click()
-            chooser.assert_called_once()
-            self.assertEqual(Path(chooser.call_args.args[2]).name,
-                             f'Umbral Escorrentia Po_{suffix}.tif')
-
-        with patch.object(po_crop_source, 'PO_SERVICE', replace(po_crop_source.PO_SERVICE, path=reference)):
-            def clips():
-                return [task for task in self.case.manager.tasks if isinstance(task, PoClipTask)]
-            first = len(clips())
-            click(1)
-            self.assertEqual(len(clips()), first + 1)
-            task = clips()[-1]
-            self.assertEqual(Path(task.source), reference)
-            self.assertTrue(task.run(), task.error)
-            task.finished(True)
-            self.assertFalse(self.warnings.called, str(self.warnings.call_args))
-            self.assertEqual(self.widget.snapshot()['p0_result']['mean_mm'], 42)
-            map_layer = self.dialog._active_clip_layer('po')
-            map_path = self.dialog._po_clip_path
-            self.assertRegex(map_path.name, r'^Po_Cuenca_[a-f0-9]{32}_100x100\.tif$')
-            previous = (self.widget.snapshot(), map_layer.id(), map_path.read_bytes())
-
-            click(None)
-            self.assertEqual(len(clips()), first + 1)
-            self.assertEqual((self.widget.snapshot(), self.dialog._active_clip_layer('po').id(),
-                              self.dialog._po_clip_path.read_bytes()), previous)
-            self.assertTrue(self.widget.po_export_button.isEnabled())
-
-            edited = self.begin_edit('po')
+        rainfall = deepcopy(state['rainfall_results'])
+        paths, layer_ids = {}, {}
+        for kind, source, suffix, value in (('po', reference, '100x100', 42),
+                                             ('po500', official, '500x500', 17)):
+            with self.subTest(kind=kind):
+                # The card chooses its own raster even when the other source
+                # is selected as the input for the rational calculation.
+                self.widget.set_po_source('miteco500' if kind == 'po' else 'adr100')
+                self.dialog._auto_hydrology_timer.stop()
+                button = self.control(kind, 'clip_button')
+                self.assertTrue(button.isEnabled())
+                count = len(self.case.manager.tasks)
+                with patch('caumax_consulta.po_crop_source.choose_po_crop_source',
+                           side_effect=AssertionError('Fixed cards must not open a chooser')):
+                    button.click()
+                self.assertEqual(len(self.case.manager.tasks), count + 1)
+                task = self.case.manager.tasks[-1]
+                self.assertEqual((task.kind, Path(task.source)), (kind, source))
+                self.assertTrue(task.run(), task.error)
+                task.finished(True)
+                self.assertFalse(self.warnings.called, str(self.warnings.call_args))
+                self.assertEqual(self.dialog._crop_record(kind)['mean_mm'], value)
+                paths[kind] = getattr(self.dialog, '_' + kind + '_clip_path')
+                self.assertTrue(paths[kind].name.endswith('_' + suffix + '.tif'))
+                layer_ids[kind] = self.dialog._active_clip_layer(kind).id()
+                for action in ('edit_button', 'export_button', 'ramp_button', 'buffer_check'):
+                    self.assertTrue(self.control(kind, action).isEnabled())
+                with patch.object(QFileDialog, 'getSaveFileName', return_value=('', '')) as chooser:
+                    self.control(kind, 'export_button').click()
+                self.assertEqual(Path(chooser.call_args.args[2]).name,
+                                 'Umbral Escorrentia Po_' + suffix + '.tif')
+        self.assertNotEqual(layer_ids['po'], layer_ids['po500'])
+        for layer_id in layer_ids.values():
+            self.assertIsNotNone(self.project.mapLayer(layer_id))
+        first_check, second_check = self.control('po', 'buffer_check'), self.control('po500', 'buffer_check')
+        previous_second = second_check.isChecked()
+        first_check.click()
+        self.assertEqual(second_check.isChecked(), previous_second)
+        for kind, key in (('po', 'terrain_warm'), ('po500', 'blue_red')):
+            label = dict(ramp_labels(kind))[key]
+            next(action for action in self.control(kind, 'ramp_button').menu().actions()
+                 if action.text() == label).trigger()
+        self.assertEqual(self.dialog._active_clip_layer('po').customProperty('HidroCAUMAX/ramp_key'), 'terrain_warm')
+        self.assertEqual(self.dialog._active_clip_layer('po500').customProperty('HidroCAUMAX/ramp_key'), 'blue_red')
+        saved = {}
+        for kind, other in (('po', 'po500'), ('po500', 'po')):
+            other_record = deepcopy(self.dialog._crop_record(other))
+            other_layer = self.dialog._active_clip_layer(other).id()
+            edited = self.begin_edit(kind)
             self.finish_edit(edited)
-            self.assertIn('edited_clip_path', self.widget.snapshot()['p0_result'])
-            self.assertRegex(edited.path.name, r'^Po_Editado_[a-f0-9]{32}_100x100\.tif$')
-            verify_export_name(self.dialog, '100x100')
-            click(0)
-            self.assertEqual(len(clips()), first + 2)
-            task = clips()[-1]
-            self.assertEqual(Path(task.source), official)
-            self.assertTrue(task.run(), task.error)
-            task.finished(True)
-            self.assertFalse(self.warnings.called, str(self.warnings.call_args))
-            self.assertRegex(task.path.name, r'^Po_Cuenca_[a-f0-9]{32}_500x500\.tif$')
-            verify_export_name(self.dialog, '500x500')
-        self.assertEqual(choices_seen, [
-            ('HidroCAUMAXPoCropSource', [po_crop_source.CAUMAX_PO_TITLE, po_crop_source.PO_TITLE],
-             [False, True], True)] * 3)
+            self.assertEqual(self.dialog._crop_record(other), other_record)
+            self.assertEqual(self.dialog._active_clip_layer(other).id(), other_layer)
+            self.assertIn('edited_clip_path', self.dialog._crop_record(kind))
+            self.assert_undo_preserves_saved_crop(kind, edited.path)
+            destination = self.folder / ('saved-' + kind + '.tif')
+            with patch('caumax_consulta.improved_storage.generated_layers_directory', return_value=self.folder), \
+                    patch.object(QFileDialog, 'getSaveFileName', return_value=(str(destination), '')):
+                self.control(kind, 'export_button').click()
+            self.assertEqual(destination.read_bytes(), edited.path.read_bytes())
+            saved[kind] = destination
         after = self.widget.snapshot()
-        self.assertEqual(after['p0_result']['mean_mm'], 17)
-        self.assertEqual(Path(after['p0_result']['source_path']), official)
-        self.assertNotIn('edited_clip_path', after['p0_result'])
         self.assertEqual(after['rainfall_results'], rainfall)
         self.assertIs(self.dialog.query, query)
+        self.assertEqual(query.rational_context, native_context)
         self.assertIs(self.project.mapLayer(official_layer.id()), official_layer)
         self.assertEqual({path: path.read_bytes() for path in originals}, originals)
-        state = self.dialog.get_smoothing_state()
-        self.assertEqual(Path(state['hydrology_clips']['po']['source_path']), official)
-        legacy = self.folder / 'Recorte anterior.tif'
-        legacy.write_bytes(self.dialog._po_clip_path.read_bytes())
-        state['hydrology_clips']['po']['path'] = str(legacy)
-        path = self.folder / 'consultation-selected-po.json'
-        save_session(path, self.dialog.analysis, query, state)
+        path = self.folder / 'consultation-two-po-cards.json'
+        save_session(path, self.dialog.analysis, query, self.dialog.get_smoothing_state())
         reopened = self.case.make_dialog(load_session(path), query=query)
-        self.assertEqual(reopened.basin_hydrology_widget.snapshot()['p0_result'], after['p0_result'])
-        self.assertEqual(reopened._po_clip_path, legacy)
-        verify_export_name(reopened, '500x500')
+        self.assertEqual(reopened.basin_hydrology_widget.snapshot(), after)
+        for kind, target in saved.items():
+            self.assertEqual(getattr(reopened, '_' + kind + '_clip_path'), target)
+            self.assertTrue(self.control(kind, 'edit_button', reopened.basin_hydrology_widget).isEnabled())
+            self.assertEqual(reopened._clip_styles[kind], self.dialog._clip_styles[kind])
 
     def test_rational_recrop_replaces_work_copies_and_preserves_exports(self):
         self.verify_recrop_replaces_work_copies()
@@ -1103,7 +1097,7 @@ class CropEditDialogTests(unittest.TestCase):
     def verify_recrop_replaces_work_copies(self):
         project = self.project
         root = project.layerTreeRoot()
-        for kind in ('po', 'pd'):
+        for kind in ('po', 'po500', 'pd'):
             with self.subTest(kind=kind):
                 period = self.widget.selected_pd_period() if kind == 'pd' else None
                 official = self.dialog._crop_record(kind, period)
@@ -1121,7 +1115,7 @@ class CropEditDialogTests(unittest.TestCase):
                 with patch('caumax_consulta.improved_storage.generated_layers_directory',
                            return_value=self.folder), patch.object(
                                QFileDialog, 'getSaveFileName', return_value=(str(exported), '')):
-                    getattr(self.dialog, f'_export_{kind}_clip')()
+                    self.control(kind, 'export_button').click()
                 self.assertEqual(exported.read_bytes(), edited_bytes)
                 before = self.widget.snapshot()
                 self.assertNotEqual(self.dialog._crop_record(kind, period)['mean_mm'], official['mean_mm'])
@@ -1321,10 +1315,8 @@ class CropEditDialogTests(unittest.TestCase):
                 self.finish_edit(edit)
                 previous = self.dialog._active_clip_layer(kind).id()
                 before = self.widget.snapshot()
-                button = getattr(self.widget, f'{kind}_clip_button')
-                po_source = (before.get('p0_result') or {}).get('source_path')
-                with patch.object(self.case.manager, 'addTask', return_value=0) as rejected, \
-                        patch('caumax_consulta.po_crop_source.choose_po_crop_source', return_value=po_source):
+                button = self.control(kind, 'clip_button')
+                with patch.object(self.case.manager, 'addTask', return_value=0) as rejected:
                     button.click()
                 rejected.assert_called_once()
                 self.assertIsNone(getattr(self.dialog, f'_{kind}_clip_task'))
@@ -1332,8 +1324,8 @@ class CropEditDialogTests(unittest.TestCase):
                 self.assertTrue(edit.path.is_file())
                 self.assertEqual(self.dialog._active_clip_layer(kind).id(), previous)
                 self.assertTrue(button.isEnabled())
-                self.assertTrue(getattr(self.widget, f'{kind}_edit_button').isEnabled())
-                self.assertTrue(getattr(self.widget, f'{kind}_export_button').isEnabled())
+                self.assertTrue(self.control(kind, 'edit_button').isEnabled())
+                self.assertTrue(self.control(kind, 'export_button').isEnabled())
                 self.warnings.reset_mock()
                 retry = self.recrop(kind)
                 self.assertTrue(retry.run(), retry.error)
