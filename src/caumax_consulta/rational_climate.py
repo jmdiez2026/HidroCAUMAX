@@ -146,13 +146,16 @@ class RationalClimateAdjustment:
         field = getattr(self.dialog, 'txtClimateChangeCcc', None)
         if field is None:
             return
-        _write(field, f'{self.factor:.2f}'.replace('.', ','))
-        text = ('Factor adimensional: 1 + cambio porcentual CEDEX / 100. '
-                'Se transfiere exclusivamente desde la alternativa elegida.')
+        # Show the relative precipitation change; the rational calculation
+        # continues using the equivalent factor 1 + Ccc / 100.
+        _write(field, f'{100 * (self.factor - 1):.2f}'.replace('.', ','))
+        text = ('Ccc muestra el incremento porcentual de precipitación. '
+                'El cálculo nativo aplica el multiplicador 1 + Ccc / 100.')
         if self.selection:
             data = self.selection
             text += (f"\n{data['rcp']} · {data['horizon']} · T={data['period']:g} años"
-                     f"\nCcc exacto = {data['factor']:.12g}; área válida = "
+                     f"\nCcc = {100 * (data['factor'] - 1):.2f} %; multiplicador interno = "
+                     f"{data['factor']:.12g}; área válida = "
                      f"{100 * data['valid_fraction']:.2f} %")
             if coverage_notice(data):
                 text += '\n' + coverage_notice(data)

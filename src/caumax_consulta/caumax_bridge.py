@@ -16,12 +16,16 @@ from typing import Optional, Union
 from osgeo import gdal, osr
 from qgis.PyQt.QtCore import QObject, QEvent, QSize, QTimer, Qt, QUrl
 from qgis.PyQt.QtGui import QDesktopServices, QFont, QFontInfo, QIcon, QImage, QPixmap
-from qgis.PyQt.QtWidgets import QApplication, QBoxLayout, QDialog, QPushButton
+from qgis.PyQt.QtWidgets import (
+    QApplication, QBoxLayout, QComboBox, QDialog, QGridLayout, QHBoxLayout,
+    QLabel, QLineEdit, QPushButton, QSizePolicy,
+)
 from qgis.core import (
     Qgis, QgsCoordinateReferenceSystem, QgsMessageLog, QgsRasterLayer,
 )
 
 from .grid import cell_at_point
+from .native_point_selector import restore_point_selector, style_point_selector
 from .native_dialog_resize import SNZI_FOOTER_HEIGHT
 
 
@@ -450,6 +454,128 @@ def report_with_auto_open(original, notify=lambda text: None,
     return wrapped
 
 
+def _pack_native_grid_row(grid, widgets, *, stretch_before=(), spacing=4):
+    """Move native controls into one reversible, compact left-to-right row."""
+    if (not isinstance(grid, QGridLayout)
+            or any(widget is None or grid.indexOf(widget) < 0 for widget in widgets)):
+        return None
+    positions = [(widget, grid.getItemPosition(grid.indexOf(widget)),
+                  grid.itemAt(grid.indexOf(widget)).alignment()) for widget in widgets]
+    first_row = min(position[0] for _, position, _ in positions)
+    first_column = min(position[1] for _, position, _ in positions)
+    last_row = max(position[0] + position[2] for _, position, _ in positions)
+    last_column = max(position[1] + position[3] for _, position, _ in positions)
+    row = QHBoxLayout()
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(spacing)
+    for widget in widgets:
+        if widget in stretch_before:
+            row.addStretch(1)
+        grid.removeWidget(widget)
+        row.addWidget(widget)
+    grid.addLayout(row, first_row, first_column,
+                   last_row - first_row, last_column - first_column)
+    grid.invalidate()
+    return grid, row, positions
+
+
+def _restore_native_grid_rows(rows):
+    for grid, row, positions in reversed(rows):
+        try:
+            if grid is None or row is None:
+                continue
+            while row.count():
+                row.takeAt(0)
+            grid.removeItem(row)
+            row.deleteLater()
+            for widget, position, alignment in positions:
+                grid.addWidget(widget, *position, alignment)
+            grid.invalidate()
+        except RuntimeError:
+            continue
+
+
+def _remember_widget_size(widget, constraints):
+    constraints.append((widget, widget.minimumSize(), widget.maximumSize(), widget.sizePolicy(),
+                        widget.property(SNZI_FOOTER_HEIGHT)))
+
+
+def _restore_widget_sizes(constraints):
+    for widget, minimum, maximum, policy, footer_property in reversed(constraints):
+        try:
+            widget.setMinimumSize(0, 0)
+            widget.setMaximumSize(maximum)
+            widget.setMinimumSize(minimum)
+            widget.setSizePolicy(policy)
+            widget.setProperty(SNZI_FOOTER_HEIGHT, footer_property)
+        except RuntimeError:
+            continue
+
+
+def _compact_native_dialog_controls(dialog):
+    """Align river search and map coordinates like the rational dialog."""
+    packed_rows, size_constraints = [], []
+    point_style = None
+
+    name = next((label for label in dialog.findChildren(QLabel)
+                 if label.text().strip().rstrip(':').casefold() == 'nombre'), None)
+    river = dialog.findChild(QComboBox, 'comboRiverName')
+    zoom = dialog.findChild(QPushButton, 'btnZoomToRiverName')
+    if name is not None and river is not None and zoom is not None:
+        grid = name.parentWidget().layout()
+        if isinstance(grid, QGridLayout) and all(grid.indexOf(widget) >= 0
+                                                  for widget in (name, river, zoom)):
+            for widget in (river, zoom):
+                _remember_widget_size(widget, size_constraints)
+            river.ensurePolished()
+            zoom.ensurePolished()
+            text_width = river.fontMetrics().horizontalAdvance(river.currentText()) + 38
+            river_width = max(145, min(220, text_width))
+            river.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+            river.setFixedWidth(river_width)
+            zoom.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+            zoom.setFixedHeight(river.sizeHint().height())
+            zoom.setProperty(SNZI_FOOTER_HEIGHT, True)
+            packed = _pack_native_grid_row(grid, (name, river, zoom), spacing=4)
+            if packed is not None:
+                packed_rows.append(packed)
+
+    x_label = dialog.findChild(QLabel, 'label_3')
+    y_label = dialog.findChild(QLabel, 'label_4')
+    x_field = dialog.findChild(QLineEdit, 'txtX')
+    y_field = dialog.findChild(QLineEdit, 'txtY')
+    picker = dialog.findChild(QPushButton, 'btnGetPoint')
+    if all(widget is not None for widget in (x_label, y_label, x_field, y_field, picker)):
+        grid = x_field.parentWidget().layout()
+        if isinstance(grid, QGridLayout) and all(grid.indexOf(widget) >= 0
+                                                  for widget in (x_label, y_label,
+                                                                 x_field, y_field, picker)):
+            for widget in (x_field, y_field, picker):
+                _remember_widget_size(widget, size_constraints)
+            width = max(
+                110,
+                x_field.fontMetrics().horizontalAdvance('9999999,99999999') + 18,
+                y_field.fontMetrics().horizontalAdvance('9999999,99999999') + 18,
+                x_field.fontMetrics().horizontalAdvance(x_field.text()) + 16,
+                y_field.fontMetrics().horizontalAdvance(y_field.text()) + 16,
+            )
+            for field in (x_field, y_field):
+                field.setFixedWidth(width)
+            picker.ensurePolished()
+            point_style = style_point_selector(picker)
+            picker.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+            picker.setFixedHeight(max(x_field.sizeHint().height(), y_field.sizeHint().height(),
+                                      round(picker.sizeHint().height() * .95)))
+            picker.setProperty(SNZI_FOOTER_HEIGHT, True)
+            packed = _pack_native_grid_row(
+                grid, (x_label, x_field, y_label, y_field, picker),
+                stretch_before=(picker,), spacing=4)
+            if packed is not None:
+                packed_rows.append(packed)
+
+    return packed_rows, size_constraints, (picker, point_style) if point_style is not None else None
+
+
 @dataclass
 class _Binding:
     dialog: object
@@ -466,6 +592,11 @@ class _Binding:
     auto_reselection: bool = False
     reselect_connections: list = None
     footer_constraints: tuple = ()
+    packed_rows: tuple = ()
+    widget_constraints: tuple = ()
+    point_picker_state: object = None
+    original_dialog_size: object = None
+    resized_dialog_size: object = None
 
 
 class CaumaxBridge(QObject):
@@ -545,7 +676,12 @@ class CaumaxBridge(QObject):
         if layout is None:
             self._notify('No se encuentra la botonera de consulta de CAUMAX; se conserva la ventana original.')
             return
-        button = _LogoBasinButton('SNZI-Análisis Cuenca', dialog)
+        original_dialog_size = dialog.size()
+        try:
+            packed_rows, widget_constraints, point_picker_state = _compact_native_dialog_controls(dialog)
+        except (AttributeError, RuntimeError, TypeError, ValueError):
+            packed_rows, widget_constraints, point_picker_state = (), (), None
+        button = _LogoBasinButton('SNCZI-Análisis Cuenca', dialog)
         button.setObjectName(BUTTON_NAME)
         button.setStyleSheet(BUTTON_STYLE)
         button.setToolTip('Delimitar la cuenca del último punto consultado correctamente en CAUMAX')
@@ -556,16 +692,18 @@ class CaumaxBridge(QObject):
         heights = tuple(control.height() if control.isVisible() else control.sizeHint().height()
                         for control in native_buttons)
         button.match_reference_button(dialog.btnReport, max(heights, default=dialog.btnReport.sizeHint().height()))
-        footer_constraints = tuple((control, control.minimumHeight(), control.maximumHeight(),
-                                    layout.itemAt(layout.indexOf(control)).alignment())
+        footer_constraints = tuple((control, control.minimumSize(), control.maximumSize(),
+                                    control.sizePolicy(), layout.itemAt(layout.indexOf(control)).alignment())
                                    for control in native_buttons)
-        for (control, _, _, alignment), height in zip(footer_constraints, heights):
+        for control, _minimum, _maximum, _policy, alignment in footer_constraints:
             control.setProperty(SNZI_FOOTER_HEIGHT, True)
-            control.setFixedHeight(max(1, round(height * _FOOTER_HEIGHT_SCALE)))
             layout.setAlignment(control, (alignment & ~Qt.AlignVertical_Mask) | Qt.AlignVCenter)
         layout.insertWidget(layout.indexOf(dialog.btnReport), button, alignment=Qt.AlignVCenter)
         key = id(dialog)
-        binding = _Binding(dialog, module, button, layout, [], footer_constraints=footer_constraints)
+        binding = _Binding(
+            dialog, module, button, layout, [], footer_constraints=footer_constraints,
+            packed_rows=tuple(packed_rows), widget_constraints=tuple(widget_constraints),
+            point_picker_state=point_picker_state, original_dialog_size=original_dialog_size)
         self._bindings[key] = binding
         dialog.btnReport.installEventFilter(self)
 
@@ -602,13 +740,47 @@ class CaumaxBridge(QObject):
         # A newly opened native query is a new point context, even if CAUMAX
         # filled its coordinates before this bridge attached to the window.
         self._begin_query(key)
-        QTimer.singleShot(0, button.install_logo)
+        QTimer.singleShot(0, lambda key=key: self._finish_attachment_layout(key))
+
+    def _finish_attachment_layout(self, key):
+        binding = self._bindings.get(key)
+        if binding is None:
+            return
+        try:
+            button = binding.button
+            button.install_logo()
+            width = max(button.minimumWidth(), button.sizeHint().width())
+            height = max(1, button.height(), button.minimumHeight())
+            for name in ('btnReport', 'btnCalculate', 'btnClose'):
+                control = getattr(binding.dialog, name, None)
+                if isinstance(control, QPushButton) and binding.layout.indexOf(control) >= 0:
+                    if control.size() != QSize(width, height):
+                        control.setFixedSize(width, height)
+            binding.layout.invalidate()
+            binding.layout.activate()
+            dialog_layout = binding.dialog.layout()
+            if dialog_layout is not None:
+                dialog_layout.invalidate()
+                dialog_layout.activate()
+                required = binding.dialog.minimumSizeHint().expandedTo(dialog_layout.sizeHint())
+                current = binding.dialog.size()
+                if required.width() > current.width() or required.height() > current.height():
+                    binding.dialog.resize(max(current.width(), required.width()),
+                                          max(current.height(), required.height()))
+            binding.resized_dialog_size = binding.dialog.size()
+        except RuntimeError:
+            return
 
     def eventFilter(self, obj, event):
         if event.type() == QEvent.EnabledChange:
             for key, binding in tuple(self._bindings.items()):
                 if obj is binding.dialog.btnReport:
                     self._sync(key)
+                    break
+        elif event.type() in (QEvent.FontChange, QEvent.StyleChange):
+            for key, binding in tuple(self._bindings.items()):
+                if obj is binding.dialog.btnReport:
+                    QTimer.singleShot(0, lambda key=key: self._finish_attachment_layout(key))
                     break
         return False
 
@@ -798,10 +970,19 @@ class CaumaxBridge(QObject):
             except (RuntimeError, TypeError):
                 pass
         binding.connections.clear()
-        for control, minimum, maximum, alignment in binding.footer_constraints:
+        _restore_native_grid_rows(binding.packed_rows)
+        _restore_widget_sizes(binding.widget_constraints)
+        if binding.point_picker_state is not None:
             try:
-                control.setMinimumHeight(minimum)
-                control.setMaximumHeight(maximum)
+                restore_point_selector(*binding.point_picker_state)
+            except RuntimeError:
+                pass
+        for control, minimum, maximum, policy, alignment in binding.footer_constraints:
+            try:
+                control.setMinimumSize(0, 0)
+                control.setMaximumSize(maximum)
+                control.setMinimumSize(minimum)
+                control.setSizePolicy(policy)
                 control.setProperty(SNZI_FOOTER_HEIGHT, None)
                 binding.layout.setAlignment(control, alignment)
             except RuntimeError:
@@ -810,5 +991,13 @@ class CaumaxBridge(QObject):
             binding.layout.removeWidget(binding.button)
             binding.button.setParent(None)
             binding.button.deleteLater()
+        except RuntimeError:
+            pass
+        try:
+            binding.layout.invalidate()
+            binding.layout.activate()
+            if (binding.original_dialog_size is not None
+                    and binding.resized_dialog_size == binding.dialog.size()):
+                binding.dialog.resize(binding.original_dialog_size)
         except RuntimeError:
             pass

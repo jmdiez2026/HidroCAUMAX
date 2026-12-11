@@ -82,6 +82,7 @@ class RationalCompactSectionsTests(unittest.TestCase):
         positions = {grid.itemAt(i).widget().objectName(): grid.getItemPosition(i)
                      for i in range(grid.count()) if grid.itemAt(i).widget() is not None}
         rain_row = positions['txtRainfall'][0]
+        intensity_row = positions['txtIntensity'][0]
         spacer = next(grid.itemAt(i).spacerItem() for i in range(grid.count())
                       if grid.itemAt(i).spacerItem() is not None)
         self.assertEqual(spacer.sizeHint().height(), 40)
@@ -95,9 +96,11 @@ class RationalCompactSectionsTests(unittest.TestCase):
             row, col, rs, cs = positions[widget.objectName()]
             if widget.objectName().startswith('label') and widget.objectName() != 'label_20' and col == 0:
                 cs = 2
-            self.assertEqual(grid.getItemPosition(i), (row + int(row > rain_row), col, rs, cs))
+            shifted = row + int(row > rain_row)
+            shifted += int(shifted > intensity_row + 1)
+            self.assertEqual(grid.getItemPosition(i), (shifted, col, rs, cs))
         field = self.dialog.txtClimateChangeCcc
-        self.assertEqual(field.text(), '1,00')
+        self.assertEqual(field.text(), '0,00')
         self.assertTrue(field.isReadOnly())
         self.assertEqual(grid.getItemPosition(grid.indexOf(field)), (rain_row + 1, 2, 1, 1))
         self.assertEqual(self.dialog.txtCorrectedP0.text(), '20.98')
@@ -113,11 +116,14 @@ class RationalCompactSectionsTests(unittest.TestCase):
             'groupBox_2': 'Periodo de retorno (entre 2 y 500; desplegable o manual)',
             'chkOrdinaryMaxFlood': 'Máxima Crecida Ordinaria (MCO)',
             'labelCorrectedRainfall': 'Precipitación corregida Pd-T · FRA · Ccc (mm)',
-            'label_12': 'Factor Reductor Área (FRA)',
+            'label_7': 'Tiempo de concentración: Tc (h)',
+            'label_12': 'Factor Reductor Área: FRA (adim.)',
             'label_19': 'Umbral de Escorrentía Po (mm)',
+            'label_13': 'Intensidad diaria Id-T [mm/h]',
             'label_20': 'Coeficiente corrector Po por Región (𝛽𝑚)',
             'label_11': 'Coeficiente corrector de Po por Periodo de Retorno (FT)',
             'label_21': "Umbral de Escorrentía Corregido Po' (mm)",
+            'labelIntensity': 'Intensidad de cálculo I_Tc-T [mm/h]',
         }
         original = {}
         for name in names:
@@ -131,6 +137,28 @@ class RationalCompactSectionsTests(unittest.TestCase):
         for name, desired in names.items():
             widget = getattr(self.dialog, name)
             self.assertEqual(widget.title() if name == 'groupBox_2' else widget.text(), desired)
+        for name in ('labelCorrectedRainfall', 'label_11', 'label_13', 'label_20', 'labelIntensity'):
+            self.assertTrue(getattr(self.dialog, name).wordWrap())
+        self.assertEqual(self.dialog.findChild(type(self.dialog.label_2), 'labelClimateChangeCcc').text(),
+                         'Tasa de Cambio por Cambio Climático: Ccc (%)')
+        self.assertEqual(self.dialog.labelClimateChangeCcc.text(),
+                         'Tasa de Cambio por Cambio Climático: Ccc (%)')
+        self.assertEqual(self.dialog.labelComputedRainfall.text(),
+                         'Precipitación de cálculo P_Tc-T (mm)')
+        self.assertEqual(self.dialog.txtComputedRainfall.text(), '49,00')
+        self.dialog.txtIntensity.setText('12,50')
+        self.app.processEvents()
+        self.assertEqual(self.dialog.txtComputedRainfall.text(), '51,39')
+        self.dialog.txtConcentrationTime.setText('5,00')
+        self.app.processEvents()
+        self.assertEqual(self.dialog.txtComputedRainfall.text(), '62,50')
+        values['txtIntensity'] = '12,50'
+        values['txtConcentrationTime'] = '5,00'
+        from caumax_consulta.rational_value_styles import apply_rational_value_styles
+        styles = apply_rational_value_styles(self.dialog)
+        self.assertEqual(self.dialog.label_13.text(), 'Intensidad diaria Id-T [mm/h]')
+        self.assertEqual(self.dialog.label_12.text(), 'Factor Reductor Área: FRA (adim.)')
+        styles.dispose()
         widths = {getattr(self.dialog, name).maximumWidth()
                   for name in values}
         self.assertEqual(len(widths), 1)
@@ -139,6 +167,7 @@ class RationalCompactSectionsTests(unittest.TestCase):
             self.assertGreater(getattr(self.dialog, name).height(), heights[name])
         self.assertEqual({name: getattr(self.dialog, name).text() for name in values}, values)
         self.controller.dispose()
+        self.assertFalse(hasattr(self.dialog, 'txtClimateChangeCcc'))
         for name, text in original.items():
             widget = getattr(self.dialog, name)
             self.assertEqual(widget.title() if name == 'groupBox_2' else widget.text(), text)

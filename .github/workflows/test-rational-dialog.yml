@@ -8,8 +8,11 @@ on:
       - fix/offline-climate-1.0.101
       - fix/automatic-climate-1.0.102
       - fix/climate-layout-1.0.103
+      - fix/rational-pdt-ui
     paths:
       - 'src/caumax_consulta/rational_dialog_sections.py'
+      - 'src/caumax_consulta/native_point_selector.py'
+      - 'src/caumax_consulta/basin_hydrology_widget.py'
       - 'src/caumax_consulta/rational_value_styles.py'
       - 'src/caumax_consulta/rational_layers_bridge.py'
       - 'src/caumax_consulta/caumax_bridge.py'
@@ -19,6 +22,10 @@ on:
       - 'src/caumax_consulta/rational_frequency_dialog.py'
       - 'src/caumax_consulta/basin_dialog.py'
       - 'tests/test_rational*.py'
+      - 'tests/test_torrentiality_widget.py'
+      - 'tests/test_erosivity_widget.py'
+      - 'tests/test_basin_analysis_tabs.py'
+      - 'tests/test_runoff_comparison.py'
       - 'tests/test_resolution_notices.py'
       - 'tests/test_caumax_bridge.py'
       - 'tests/test_climate*.py'
@@ -53,10 +60,10 @@ jobs:
       - name: Comprobar controles, señales y restauración
         run: |
           /usr/bin/python3 -m compileall -q src/caumax_consulta tests
-          xvfb-run -a /usr/bin/python3 -m unittest -v test_rational_original_layout test_rational_dialog_sections test_native_dialog_resize test_dialog_edge_resize test_rational_layers_bridge test_rational_export test_native_decimal test_rational_value_styles test_rational_precipitation_link
+          xvfb-run -a /usr/bin/python3 -m unittest -v test_rational_original_layout test_rational_dialog_sections test_native_dialog_resize test_dialog_edge_resize test_rational_layers_bridge test_rational_export test_native_decimal test_rational_value_styles test_rational_effective_inputs test_rational_precipitation_link
           xvfb-run -a /usr/bin/python3 -m unittest -v test_rational_frequency
           xvfb-run -a /usr/bin/python3 -m unittest -v test_resolution_notices
-          xvfb-run -a /usr/bin/python3 -m unittest -v test_caumax_bridge test_climate_cedex test_climate_coverage
+          xvfb-run -a /usr/bin/python3 -m unittest -v test_caumax_bridge test_climate_cedex test_climate_coverage test_runoff_comparison test_basin_analysis_tabs
       - name: Descargar formulario CAUMAX de referencia fija
         run: |
           curl -fsSL --retry 2 --max-time 45 https://raw.githubusercontent.com/samuelsl27/Caumax_v30_QGIS_4/5d8e5ddd92e552d5fba627fda0836ef0255e0be7/desarrollo/caumax/rationalmethoddialog.ui -o "$RUNNER_TEMP/caumax-original/rationalmethoddialog.ui"

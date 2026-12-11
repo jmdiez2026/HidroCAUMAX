@@ -1,3 +1,13 @@
+# HidroCAUMAX 1.0.110 (11/12/2026)
+
+- Método racional: aclara los nombres de Tc, FRA, Pd-T corregida, Id-T e I_Tc-T. Ccc muestra el incremento porcentual real; el cálculo interno conserva el multiplicador 1 + Ccc / 100.
+- Método racional: incorpora «Precipitación de cálculo P_Tc-T (mm)», actualizada automáticamente como I_Tc-T × Tc. Es informativa y no modifica las variables ni las operaciones nativas de CAUMAX.
+- Cambio climático CEDEX: la tabla muestra Ccc (%) con los valores de ΔPd (%) y elimina la columna duplicada. Sus tres primeras columnas ganan un 10 % adicional; los controles de recorte, exportación, buffer, rampa y edición usan los iconos de Pd-T en una fila. Se retiran los avisos y la nota inferiores y se sitúa la referencia CEDEX antes de los escenarios.
+- Verificación de las 24 capas oficiales originales: las celdas sin dato contienen NoData (-9999), no valores cero; no se encontró ningún cero en los rásteres revisados.
+- La celda Pd-T queda centrada verticalmente y resaltada con fondo azul claro y texto azul oscuro. «Umbral Escorrentía (Po)» se muestra como «Umbral Po».
+- Consulta SNCZI y Método racional: Punto de cálculo presenta X, Y y selección en mapa en una fila compacta; Nombre y Zoom quedan juntos y a la misma altura. Los botones Informe, Consultar y Cerrar igualan el tamaño de SNCZI-Análisis Cuenca.
+- En Lluvias Máximas (Pd-T), el diálogo SNCZI incorpora la tabla automática de escenarios CEDEX como consulta informativa, sin botones para aplicar Ccc al Método racional.
+- Torrencialidad y Erosividad ajustan la altura de sus resultados al ancho disponible y envuelven las etiquetas largas para que no queden cortadas.
 # HidroCAUMAX 1.0.109 (11/12/2026)
 
 - Método racional: el valor de precipitación corregida se identifica como «Precipitación corregida Pd-T · FRA · Ccc (mm)».

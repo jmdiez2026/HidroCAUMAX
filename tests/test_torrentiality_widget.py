@@ -226,23 +226,18 @@ class TorrentialityWidgetTests(unittest.TestCase):
                         self.app.processEvents()
                     row = widget.k_result_row
                     factor, value = widget.k_factor_label, widget.k_value_label
-                    self.assertFalse(factor.wordWrap())
+                    self.assertTrue(factor.wordWrap())
                     self.assertFalse(value.wordWrap())
                     self.assertEqual(factor.text(), 'Factor de Torrencialidad (K) [I1/Id] =')
                     self.assertEqual(value.text(), '10,00')
-                    self.assertGreaterEqual(factor.width(), factor.sizeHint().width())
                     self.assertGreaterEqual(value.width(), value.sizeHint().width())
+                    self.assertGreaterEqual(factor.height(), factor.heightForWidth(factor.width()))
                     self.assertLessEqual(abs(factor.geometry().center().y() - value.geometry().center().y()), 1)
-                    self.assertLessEqual(factor.height(), factor.sizeHint().height())
                     self.assertGreater(value.geometry().left(), factor.geometry().right())
                     self.assertLessEqual(row.width(), width)
-                    if width == 670:
-                        self.assertEqual(row.horizontalScrollBar().maximum(), 0)
-                    elif row.widget().minimumWidth() > row.viewport().width():
-                        self.assertGreater(row.horizontalScrollBar().maximum(), 0)
-                        row.horizontalScrollBar().setValue(row.horizontalScrollBar().maximum())
-                        self.assertLessEqual(value.mapTo(row.viewport(), value.rect().bottomRight()).x(),
-                                             row.viewport().rect().right())
+                    self.assertEqual(row.horizontalScrollBar().maximum(), 0)
+                    self.assertLessEqual(value.mapTo(row.viewport(), value.rect().bottomRight()).x(),
+                                         row.viewport().rect().right())
 
 
 if __name__ == '__main__':

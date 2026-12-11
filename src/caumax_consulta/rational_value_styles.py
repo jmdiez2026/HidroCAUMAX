@@ -115,11 +115,11 @@ class RationalValueStyles(QObject):
                     if not all(isinstance(getattr(self.dialog, field, None), QLineEdit)
                                for field in ('txtIntensityFactor', 'txtCorrectedRainfall')):
                         continue
-                    desired = 'Factor de Intensidad (mm/h)'
+                    desired = 'Intensidad diaria Id-T [mm/h]'
                 else:
                     desired = {
                         'label_17': 'Coeficiente de uniformidad (Kt)',
-                        'label_12': 'Factor Reductor Área (FRA)',
+                        'label_12': 'Factor Reductor Área: FRA (adim.)',
                         'label_19': 'Umbral de Escorrentía Po (mm)',
                         'label_20': 'Coeficiente corrector Po por Región (𝛽𝑚)',
                         'label_11': 'Coeficiente corrector de Po por Periodo de Retorno (FT)',

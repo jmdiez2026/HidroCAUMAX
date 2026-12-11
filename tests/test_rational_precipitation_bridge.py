@@ -80,7 +80,7 @@ class RationalPrecipitationBridgeTests(unittest.TestCase):
         editor = field.findChild(QLineEdit, 'hidrocaumax_decimal_txtRainfall')
         for widget in (field, editor):
             self.assertEqual(widget.palette().color(QPalette.Text).name(), '#003366')
-            self.assertEqual(widget.palette().color(QPalette.Base).name(), '#fff2f2')
+            self.assertEqual(widget.palette().color(QPalette.Base).name(), '#eaf4ff')
             self.assertFalse(widget.font().bold())
         label = self.native.labelRainfall
         text = QTextDocument()
@@ -113,8 +113,8 @@ class RationalPrecipitationBridgeTests(unittest.TestCase):
         self.assertEqual(self.fixture.stages, [('flow', '0.70')])
         field = self.native.txtRainfall
         self.assertEqual(field.findChild(QLineEdit, 'hidrocaumax_decimal_txtRainfall').text(), '105,39')
-        self.assertEqual(field.palette().color(QPalette.Text).name(), '#ff0000')
-        self.assertEqual(field.palette().color(QPalette.Base).name(), '#fff2f2')
+        self.assertEqual(field.palette().color(QPalette.Text).name(), '#003366')
+        self.assertEqual(field.palette().color(QPalette.Base).name(), '#eaf4ff')
         self.fingerprint, self.values[100] = 'basin-25', 112.4
         with redirect_stdout(StringIO()):
             self.fixture.activate(25, 15.93, 3.70)
@@ -285,7 +285,7 @@ class RationalPrecipitationBridgeTests(unittest.TestCase):
     def test_ccc_applies_one_factor_to_native_rainfall_and_resets_on_period_change(self):
         from caumax_consulta.basin_hydrology import basin_fingerprint
         dialog = self.native
-        dialog.txtClimateChangeCcc = QLineEdit('1,00', dialog)
+        dialog.txtClimateChangeCcc = QLineEdit('0,00', dialog)
         dialog.txtClimateChangeCcc.setReadOnly(True)
         data = dict(factor=1.2, period=100., rcp='RCP4.5', horizon='2011-2040',
                     fingerprint=basin_fingerprint(self.detail.analysis),
@@ -294,7 +294,7 @@ class RationalPrecipitationBridgeTests(unittest.TestCase):
         original = dialog.txtRainfall.text()
         self.bridge._apply_climate_selection(self.binding, self.detail, data)
         self.fixture.flush(70)
-        self.assertEqual(dialog.txtClimateChangeCcc.text(), '1,20')
+        self.assertEqual(dialog.txtClimateChangeCcc.text(), '20,00')
         self.assertEqual(dialog.txtRainfall.text(), original)
         self.assertAlmostEqual(float(dialog.txtCorrectedRainfall.text()), float(original)*.92*1.2)
         self.assertEqual(self.fixture.stages, [('flow', '0.70')])
@@ -306,17 +306,17 @@ class RationalPrecipitationBridgeTests(unittest.TestCase):
         self.change_native_period_quietly('25')
         self.bridge._sync_climate_context(self.binding)
         self.assertIsNone(self.binding.climate_adjustment.selection)
-        self.assertEqual(dialog.txtClimateChangeCcc.text(), '1,00')
+        self.assertEqual(dialog.txtClimateChangeCcc.text(), '0,00')
 
     def test_return_to_original_mean_restores_blue_and_retains_background(self):
         self.values[100], self.source = 105., 'new-source'
         self.update()
-        self.assertEqual(self.native.txtRainfall.palette().color(QPalette.Text).name(), '#ff0000')
+        self.assertEqual(self.native.txtRainfall.palette().color(QPalette.Text).name(), '#003366')
         self.values[100], self.source = 88.05, 'original-values'
         self.update()
         self.assertFalse(self.native.txtRainfall.hasBeenEdited)
         self.assertEqual(self.native.txtRainfall.palette().color(QPalette.Text).name(), '#003366')
-        self.assertEqual(self.native.txtRainfall.palette().color(QPalette.Base).name(), '#fff2f2')
+        self.assertEqual(self.native.txtRainfall.palette().color(QPalette.Base).name(), '#eaf4ff')
 
 
 class RationalPrecipitationFrequencyTests(unittest.TestCase):
@@ -335,7 +335,7 @@ class RationalPrecipitationFrequencyTests(unittest.TestCase):
         from caumax_consulta.rational_climate import RationalClimateAdjustment
         dialog = self.fixture.owner
         dialog.txtRainfall = QLineEdit('92.10', dialog)
-        dialog.txtClimateChangeCcc = QLineEdit('1,00', dialog)
+        dialog.txtClimateChangeCcc = QLineEdit('0,00', dialog)
         adjustment = RationalClimateAdjustment(dialog)
         data = dict(factor=1.2, period=100., rcp='RCP8.5', horizon='2071-2100',
                     fingerprint='a'*64, valid_fraction=1.,

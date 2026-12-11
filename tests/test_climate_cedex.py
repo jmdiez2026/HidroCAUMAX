@@ -287,7 +287,7 @@ class ClimateCedexTests(unittest.TestCase):
     def test_rational_factor_is_single_reversible_and_never_compounded(self):
         dialog = QDialog()
         for name, value in (('txtRainfall', '100'), ('txtRainfallCorrection', '0.8'),
-                            ('txtCorrectedRainfall', '80.00'), ('txtClimateChangeCcc', '1,00')):
+                            ('txtCorrectedRainfall', '80.00'), ('txtClimateChangeCcc', '0,00')):
             setattr(dialog, name, QLineEdit(value, dialog))
         adjustment = RationalClimateAdjustment(dialog)
         self.assertEqual(adjustment.factor, 1.)
@@ -298,7 +298,7 @@ class ClimateCedexTests(unittest.TestCase):
         adjustment.update_corrected(True)
         adjustment.update_corrected(True)
         self.assertAlmostEqual(float(dialog.txtCorrectedRainfall.text()), 96.)
-        self.assertEqual(dialog.txtClimateChangeCcc.text(), '1,20')
+        self.assertEqual(dialog.txtClimateChangeCcc.text(), '20,00')
         self.assertEqual(dialog.txtRainfall.text(), '100')
         self.assertEqual(dialog.txtRainfallCorrection.text(), '0.8')
         adjustment.select(self.selection(analysis, .9), 'basis', analysis)
@@ -309,7 +309,7 @@ class ClimateCedexTests(unittest.TestCase):
         self.assertEqual(original, {10: 70., 100: 100.})
         adjustment.reset()
         self.assertEqual(dialog.txtCorrectedRainfall.text(), '80.00')
-        self.assertEqual(dialog.txtClimateChangeCcc.text(), '1,00')
+        self.assertEqual(dialog.txtClimateChangeCcc.text(), '0,00')
         self.assertEqual(corrected_precipitation(100, .8, 1), 80)
         dialog.close()
 
@@ -330,16 +330,16 @@ class ClimateCedexTests(unittest.TestCase):
         panel = ClimateCedexPanel(owner, owner)
         self.addCleanup(panel.dispose)
         panel.set_link(lambda: 100, applied.append, lambda: current[0], lambda: ready[0])
-        self.assertIn('Ccc guardado: 1,20', panel.applied.text())
+        self.assertIn('Ccc guardado: 20,00 %', panel.applied.text())
         self.assertFalse(panel.reset.isEnabled())
         self.assertFalse(panel.apply.isEnabled())
         self.assertIn('Calcular variables intermedias', panel.apply.toolTip())
         ready[0] = True
         panel.refresh_context()
-        self.assertIn('Ccc aplicado: 1,00', panel.applied.text())
+        self.assertIn('Ccc aplicado: 0,00 %', panel.applied.text())
         current[0] = historical
         panel.refresh_context()
-        self.assertIn('Ccc aplicado: 1,20', panel.applied.text())
+        self.assertIn('Ccc aplicado: 20,00 %', panel.applied.text())
         self.assertTrue(panel.reset.isEnabled())
         self.assertFalse(applied)
 
@@ -369,6 +369,16 @@ class ClimateCedexTests(unittest.TestCase):
             self.assertTrue(task.run(), task.error)
         panel._calculated(task, True)
         self.assertEqual(panel.table.rowCount(), 6)
+        self.assertEqual(panel.table.columnCount(), 4)
+        self.assertEqual([panel.table.horizontalHeaderItem(i).text()
+                          for i in range(panel.table.columnCount())],
+                         ['RCP', 'Horizonte', 'Ccc (%)', 'Área válida (%)'])
+        first = panel._records[0]
+        self.assertEqual(panel.table.item(0, 2).text(),
+                         f"{first['delta_percent']:.2f}".replace('.', ','))
+        self.assertIn('multiplicador interno', panel.table.item(0, 2).toolTip())
+        self.assertTrue(panel.status.isHidden())
+        self.assertFalse(hasattr(panel, 'coverage'))
         self.assertEqual(applied, [])
         self.assertFalse(panel.apply.isEnabled())
         panel.table.selectRow(4)
@@ -387,6 +397,52 @@ class ClimateCedexTests(unittest.TestCase):
         panel.refresh_context()
         self.assertEqual(panel.table.rowCount(), 0)
         self.assertFalse(panel.apply.isEnabled())
+
+    def test_climate_layer_tools_use_precipitation_icons_on_one_row(self):
+        owner = QDialog()
+        owner.query = SimpleNamespace(period=100, rational_context=None)
+        owner.analysis = None
+        owner._surface_valid = True
+        panel = ClimateCedexPanel(owner, owner)
+        self.addCleanup(panel.dispose)
+        panel.resize(640, 300)
+        panel.show()
+        self.app.processEvents()
+        controls = (panel.clip, panel.export, panel.buffer, panel.ramp, panel.edit)
+        self.assertEqual([panel.tool_row.itemAt(index).widget() for index in range(5)],
+                         list(controls))
+        self.assertEqual(panel.catalogue_note.text(),
+                         'Tasas de cambio de cuantil por Cambio Climático (Ccc) del CEDEX (SQRT, alfa=0,10)')
+        self.assertLess(panel.layout().indexOf(panel.catalogue_note),
+                        panel.layout().indexOf(panel.progress))
+        heights = {widget.height() for widget in controls}
+        self.assertEqual(len(heights), 1)
+        self.assertGreaterEqual(next(iter(heights)), 24)
+        for button in (panel.clip, panel.export, panel.ramp, panel.edit):
+            self.assertFalse(button.icon().isNull())
+            self.assertEqual(button.iconSize().width(), 16)
+            self.assertEqual(button.iconSize().height(), 16)
+        self.assertEqual(len({widget.y() for widget in controls}), 1)
+        self.assertTrue(all(left.geometry().right() < right.geometry().left()
+                            for left, right in zip(controls, controls[1:])))
+
+    def test_snczi_mode_shows_the_comparison_without_rational_or_layer_actions(self):
+        owner = QDialog()
+        owner.query = SimpleNamespace(period=100, rational_context=None)
+        owner.analysis = None
+        owner._surface_valid = True
+        panel = ClimateCedexPanel(owner, owner, rational_application=False)
+        self.addCleanup(panel.dispose)
+        owner.show()
+        panel.show()
+        self.app.processEvents()
+
+        self.assertTrue(panel.isVisible())
+        self.assertTrue(panel.table.isVisible())
+        self.assertTrue(panel.application_controls.isHidden())
+        self.assertTrue(panel.layer_tools.isHidden())
+        self.assertTrue(panel.catalogue_note.isVisible())
+        self.assertIsNone(panel._apply_handler)
 
     def test_automatic_changes_coalesce_cancel_obsolete_work_and_stop_on_dispose(self):
         owner = QDialog()

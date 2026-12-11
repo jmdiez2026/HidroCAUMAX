@@ -447,13 +447,13 @@ class _ClipPeriodCombo(QComboBox):
 
 
 class _SingleLineResultRow(QScrollArea):
-    """Keep a label and its value together without shrinking the user's font."""
+    """Wrap long factor labels so the complete label and result stay visible."""
 
     def __init__(self, labels, parent=None):
         super().__init__(parent)
         self.setFrameShape(QScrollArea.NoFrame)
         self.setWidgetResizable(True)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.setMinimumWidth(0)
@@ -461,11 +461,16 @@ class _SingleLineResultRow(QScrollArea):
         self._row = QHBoxLayout(self._content)
         self._row.setContentsMargins(0, 0, 0, 0)
         self._row.setSpacing(6)
-        for label in labels:
-            label.setWordWrap(False)
-            label.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
-            self._row.addWidget(label)
-        self._row.addStretch(1)
+        self._labels = tuple(labels)
+        for index, label in enumerate(self._labels):
+            label.setWordWrap(index == 0)
+            label.setSizePolicy(QSizePolicy.Ignored if index == 0 else QSizePolicy.Maximum,
+                                QSizePolicy.Preferred if index == 0 else QSizePolicy.Fixed)
+            if index == 0:
+                label.setMinimumWidth(0)
+                self._row.addWidget(label, 1)
+            else:
+                self._row.addWidget(label)
         self.setWidget(self._content)
         self._fitting = False
         self._fit_timer = QTimer(self)
@@ -479,12 +484,20 @@ class _SingleLineResultRow(QScrollArea):
             return
         self._fitting = True
         try:
-            minimum = self._row.minimumSize()
-            self._content.setMinimumSize(minimum)
             visible_width = max(1, self.width() - 2 * self.frameWidth())
-            scrollbar = (self.horizontalScrollBar().sizeHint().height()
-                         if minimum.width() > visible_width else 0)
-            height = minimum.height() + scrollbar + 2 * self.frameWidth()
+            value_labels = self._labels[1:]
+            values_width = sum(max(label.minimumSizeHint().width(), label.sizeHint().width())
+                               for label in value_labels)
+            if value_labels:
+                values_width += self._row.spacing() * len(value_labels)
+            label_width = max(1, visible_width - values_width)
+            wrapped_height = self._labels[0].heightForWidth(label_width)
+            first_height = max(self._labels[0].sizeHint().height(), wrapped_height)
+            values_height = max((label.sizeHint().height() for label in value_labels), default=0)
+            height = max(first_height, values_height) + 2 * self.frameWidth()
+            self._content.setMinimumSize(visible_width, height)
+            self._content.resize(visible_width, height)
+            self._content.updateGeometry()
             if self.minimumHeight() != height:
                 self.setFixedHeight(height)
         finally:

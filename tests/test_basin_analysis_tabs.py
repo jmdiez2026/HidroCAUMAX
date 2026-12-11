@@ -74,7 +74,7 @@ class BasinAnalysisTabTests(unittest.TestCase):
         self.assertTrue(task.run(), task.error)
         task.finished(True)
 
-    def _assert_precipitation_page(self, hydrology):
+    def _assert_precipitation_page(self, dialog, hydrology):
         self.assertTrue(hydrology.rainfall_group.isVisible())
         self.assertFalse(hydrology.p0_group.isVisible())
         self.assertFalse(hydrology.soil_groups_table.isVisible())
@@ -87,6 +87,15 @@ class BasinAnalysisTabTests(unittest.TestCase):
         self.assertTrue(hydrology.pd_clip_button.isVisible())
         self.assertTrue(hydrology.pd_export_button.isVisible())
         self._assert_chart_export(hydrology.precipitation_export)
+        climate = dialog._climate_panel
+        self.assertIsNotNone(climate)
+        self.assertTrue(climate.isVisible())
+        self.assertIs(climate.parentWidget(), hydrology.rainfall_group)
+        self.assertEqual(hydrology.rainfall_group.layout().indexOf(climate),
+                         hydrology.rainfall_group.layout().indexOf(hydrology.precipitation_export) + 1)
+        self.assertEqual(climate.rational_application, dialog._responsive_rational)
+        self.assertEqual(climate.application_controls.isHidden(), not dialog._responsive_rational)
+        self.assertEqual(climate.layer_tools.isHidden(), not dialog._responsive_rational)
 
     def _seed_soil_groups(self, dialog):
         codes = np.full((5, 5), 3, np.uint8)
@@ -237,7 +246,7 @@ class BasinAnalysisTabTests(unittest.TestCase):
                                 self.assertTrue(discharge.heading.isVisible())
                         elif index == 1:
                             self.assertEqual(visible_sections, (hydrology,))
-                            self._assert_precipitation_page(hydrology)
+                            self._assert_precipitation_page(dialog, hydrology)
                         elif index == 2:
                             self.assertEqual(visible_sections, sections[:4])
                             self._assert_morphology_page(dialog)

@@ -176,7 +176,7 @@ class RationalEffectiveInputsTests(unittest.TestCase):
             writes, calculations = [], []
             self.native.txtRainfall.textChanged.connect(writes.append)
             self.native.btnCalculate.clicked.connect(lambda: calculations.append(True))
-            cases = ((100., 80., '#003366'), (100., 81.123456789, '#ff0000'),
+            cases = ((100., 80., '#003366'), (100., 81.123456789, '#003366'),
                      (25., 70., '#003366'), (12.5, None, '#003366'))
             for period, rainfall, color in cases:
                 with self.subTest(period=period, rainfall=rainfall):
@@ -197,7 +197,7 @@ class RationalEffectiveInputsTests(unittest.TestCase):
                         self.native, SimpleNamespace(query=query), 'rational')
                     self.native.txtRainfall.ensurePolished()
                     self.assertEqual(self.native.txtRainfall.palette().color(QPalette.Text).name(), color)
-                    self.assertEqual(self.native.txtRainfall.palette().color(QPalette.Base).name(), '#fff2f2')
+                    self.assertEqual(self.native.txtRainfall.palette().color(QPalette.Base).name(), '#eaf4ff')
                     self.assertEqual(float(self.native.txtRainfall.text()) if self.native.txtRainfall.text()
                                      else None, rainfall)
                     self.assertEqual(query.rational_context['native'], original_reference)

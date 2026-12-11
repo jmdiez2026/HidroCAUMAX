@@ -1,14 +1,13 @@
 """Compact the native rational form without replacing its controls or signals."""
 
 import math
-from pathlib import Path
-
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import QObject, QSize, Qt
-from qgis.PyQt.QtGui import QIcon
+from qgis.PyQt.QtCore import QObject, QSize, Qt, QTimer
 from qgis.PyQt.QtWidgets import (QBoxLayout, QCheckBox, QComboBox, QGridLayout, QGroupBox,
                                QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy,
                                QStyle, QStyleOptionGroupBox, QToolButton)
+
+from .native_point_selector import restore_point_selector, style_point_selector
 
 
 _ATTRIBUTE = '_hidrocaumax_rational_sections'
@@ -19,19 +18,26 @@ _CONTROL_TEXTS = {
     'groupBox_2': 'Periodo de retorno (entre 2 y 500; desplegable o manual)',
     'chkOrdinaryMaxFlood': 'Máxima Crecida Ordinaria (MCO)',
     'labelCorrectedRainfall': 'Precipitación corregida Pd-T · FRA · Ccc (mm)',
-    'label_12': 'Factor Reductor Área (FRA)',
+    'label_7': 'Tiempo de concentración: Tc (h)',
+    'label_12': 'Factor Reductor Área: FRA (adim.)',
     'label_19': 'Umbral de Escorrentía Po (mm)',
+    'label_13': 'Intensidad diaria Id-T [mm/h]',
     'label_20': 'Coeficiente corrector Po por Región (𝛽𝑚)',
     'label_11': 'Coeficiente corrector de Po por Periodo de Retorno (FT)',
     'label_21': "Umbral de Escorrentía Corregido Po' (mm)",
+    'labelIntensity': 'Intensidad de cálculo I_Tc-T [mm/h]',
 }
 _VARIABLE_FIELDS = (
-    'txtClimateChangeCcc', 'txtArea', 'txtConcentrationTime', 'txtDistance', 'txtHighest',
+    'txtClimateChangeCcc', 'txtComputedRainfall', 'txtArea', 'txtConcentrationTime', 'txtDistance', 'txtHighest',
     'txtLowest', 'txtRainfall', 'txtRainfallCorrection', 'txtCorrectedRainfall',
     'txtIntensityFactor', 'txtI1Id', 'txtIntensity', 'txtCFactor',
     'txtUniformity', 'txtP0', 'txtP0Corrector',
     'txtP0CorrectorReturnPeriod', 'txtCorrectedP0',
 )
+_WRAPPED_VARIABLE_LABELS = frozenset({
+    'labelCorrectedRainfall', 'labelClimateChangeCcc', 'labelComputedRainfall',
+    'label_11', 'label_13', 'label_20', 'labelIntensity',
+})
 
 
 class RationalCompactSections(QObject):
@@ -53,11 +59,19 @@ class RationalCompactSections(QObject):
         self._point_style = None
         self._climate_grid_items = None
         self._climate_controls = None
+        self._derived_grid_items = None
+        self._derived_controls = None
+        self._derived_connections = []
+        self._derived_timer = None
+        self._caption_timer = QTimer(self)
+        self._caption_timer.setSingleShot(True)
+        self._caption_timer.timeout.connect(self._fit_wrapped_label_heights)
         self.river_toggle = None
         self._rename_controls()
         self._fold_rivers()
         self._compact_variables()
         self._insert_climate_row()
+        self._insert_derived_rainfall_row()
         self._compact_variable_columns()
         self._compact_top_controls()
         self._arrange_results()
@@ -94,9 +108,9 @@ class RationalCompactSections(QObject):
             grid.setRowStretch(row, stretch)
         grid.setRowMinimumHeight(after, 0)
         grid.setRowStretch(after, 0)
-        label = QLabel('Tasa de Cambio por Cambio Climático (Ccc)', reference.parentWidget())
+        label = QLabel('Tasa de Cambio por Cambio Climático: Ccc (%)', reference.parentWidget())
         label.setObjectName('labelClimateChangeCcc')
-        field = QLineEdit('1,00', reference.parentWidget())
+        field = QLineEdit('0,00', reference.parentWidget())
         field.setObjectName('txtClimateChangeCcc')
         field.setReadOnly(True)
         field.setAlignment(reference.alignment())
@@ -107,10 +121,95 @@ class RationalCompactSections(QObject):
         field.setAccessibleName('Tasa de cambio por cambio climático Ccc')
         grid.addWidget(label, after, 0)
         grid.addWidget(field, after, 2)
+        setattr(self.dialog, 'labelClimateChangeCcc', label)
         setattr(self.dialog, 'txtClimateChangeCcc', field)
         self._climate_grid_items = (grid, after, row_settings)
         self._climate_controls = (label, field)
         grid.invalidate()
+
+    def _insert_derived_rainfall_row(self):
+        """Show P_Tc-T as a read-only product of the native I and Tc values."""
+        group = getattr(self.dialog, 'groupBox_5', None)
+        grid = group.layout() if isinstance(group, QGroupBox) else None
+        intensity = getattr(self.dialog, 'txtIntensity', None)
+        concentration = getattr(self.dialog, 'txtConcentrationTime', None)
+        if (not isinstance(grid, QGridLayout) or intensity is None or concentration is None
+                or grid.indexOf(intensity) < 0):
+            return
+        source_row = grid.getItemPosition(grid.indexOf(intensity))[0]
+        row = source_row + 1
+        row_settings = [(grid.rowMinimumHeight(index), grid.rowStretch(index))
+                        for index in range(row, grid.rowCount())]
+        self._shift_rows(grid, row, 1)
+        for index, (minimum, stretch) in enumerate(row_settings, row + 1):
+            grid.setRowMinimumHeight(index, minimum)
+            grid.setRowStretch(index, stretch)
+        grid.setRowMinimumHeight(row, 0)
+        grid.setRowStretch(row, 0)
+
+        label = QLabel('Precipitación de cálculo P_Tc-T (mm)', group)
+        label.setObjectName('labelComputedRainfall')
+        label.setWordWrap(True)
+        field = QLineEdit(group)
+        field.setObjectName('txtComputedRainfall')
+        field.setReadOnly(True)
+        field.setFocusPolicy(Qt.NoFocus)
+        field.setAlignment(intensity.alignment())
+        field.setFont(intensity.font())
+        field.setTextMargins(5, 0, 3, 0)
+        field.setToolTip('Valor informativo calculado como I_Tc-T [mm/h] × Tc [h]. '
+                         'No modifica los datos ni los cálculos nativos de CAUMAX.')
+        field.setAccessibleName('Precipitación de cálculo P_Tc-T en milímetros')
+        grid.addWidget(label, row, 0)
+        grid.addWidget(field, row, 2)
+        setattr(self.dialog, 'labelComputedRainfall', label)
+        setattr(self.dialog, 'txtComputedRainfall', field)
+        self._derived_grid_items = (grid, row, row_settings)
+        self._derived_controls = (label, field)
+        self._derived_timer = QTimer(self)
+        self._derived_timer.setSingleShot(True)
+        self._derived_timer.timeout.connect(self._update_derived_rainfall)
+        for source in (intensity, concentration):
+            source.textChanged.connect(self._queue_derived_rainfall)
+            self._derived_connections.append((source.textChanged, self._queue_derived_rainfall))
+        self._update_derived_rainfall()
+        grid.invalidate()
+
+    def _queue_derived_rainfall(self, *_unused):
+        if (not self._disposed and self._derived_timer is not None
+                and not self._derived_timer.isActive()):
+            self._derived_timer.start(0)
+
+    @staticmethod
+    def _parse_number(text):
+        text = str(text).strip().replace('\u00a0', '').replace('\u202f', '').replace(' ', '')
+        if not text:
+            return None
+        if ',' in text and '.' in text:
+            if text.rfind(',') > text.rfind('.'):
+                text = text.replace('.', '').replace(',', '.')
+            else:
+                text = text.replace(',', '')
+        elif ',' in text:
+            text = text.replace(',', '.')
+        try:
+            value = float(text)
+            return value if math.isfinite(value) else None
+        except (TypeError, ValueError, OverflowError):
+            return None
+
+    def _update_derived_rainfall(self):
+        if self._disposed or self._derived_controls is None:
+            return
+        field = self._derived_controls[1]
+        if sip.isdeleted(field):
+            return
+        intensity = getattr(self.dialog, 'txtIntensity', None)
+        concentration = getattr(self.dialog, 'txtConcentrationTime', None)
+        rate = self._parse_number(intensity.text()) if intensity is not None else None
+        duration = self._parse_number(concentration.text()) if concentration is not None else None
+        value = rate * duration if rate is not None and duration is not None else None
+        field.setText('' if value is None else f'{value:.2f}'.replace('.', ','))
 
     @staticmethod
     def _shift_rows(grid, first, offset):
@@ -150,11 +249,14 @@ class RationalCompactSections(QObject):
                 continue
             position = grid.getItemPosition(index)
             self._label_geometry.append((label, label.wordWrap(), label.minimumWidth(),
-                                         label.maximumWidth(), label.sizePolicy(), label.alignment()))
-            label.setWordWrap(False)
+                                         label.maximumWidth(), label.sizePolicy(), label.alignment(),
+                                         label.minimumHeight()))
+            wrap_caption = label.objectName() in _WRAPPED_VARIABLE_LABELS
+            label.setWordWrap(wrap_caption)
             label.setMinimumWidth(0)
             label.setMaximumWidth(16777215)
-            label.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
+            label.setSizePolicy(QSizePolicy.Ignored if wrap_caption else QSizePolicy.Minimum,
+                                QSizePolicy.Preferred if wrap_caption else QSizePolicy.Fixed)
             # Only the regional correction needs its own adjacent button.
             # Other captions use both text columns, including Pd-T and Ccc.
             row, col, rs, cs = position
@@ -190,6 +292,13 @@ class RationalCompactSections(QObject):
         for label, *_ in self._label_geometry:
             if sip.isdeleted(label):
                 continue
+            if label.objectName() in _WRAPPED_VARIABLE_LABELS:
+                if not label.wordWrap():
+                    label.setWordWrap(True)
+                if label.minimumWidth() != 0:
+                    label.setMinimumWidth(0)
+                label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+                continue
             if label.objectName() == 'labelRainfall':
                 alignment = Qt.AlignLeft | Qt.AlignVCenter
                 if label.alignment() != alignment:
@@ -204,6 +313,33 @@ class RationalCompactSections(QObject):
                     'Precipitación Pd-T (mm) [CEDEX] Serie histórica HidroMet ESP ') + icon_width + 6)
             if label.minimumWidth() != width:
                 label.setMinimumWidth(width)
+        if not self._disposed:
+            self._caption_timer.start(0)
+
+    def _fit_wrapped_label_heights(self):
+        """Reserve enough row height for wrapped captions at the live width."""
+        if self._disposed or sip.isdeleted(self.dialog):
+            return
+        group = getattr(self.dialog, 'groupBox_5', None)
+        grid = group.layout() if isinstance(group, QGroupBox) else None
+        if not isinstance(grid, QGridLayout):
+            return
+        original_heights = {label: minimum_height
+                            for label, _, _, _, _, _, minimum_height in self._label_geometry}
+        changed = False
+        for label, *_ in self._label_geometry:
+            if (sip.isdeleted(label) or label.objectName() not in _WRAPPED_VARIABLE_LABELS
+                    or grid.indexOf(label) < 0 or label.width() < 40):
+                continue
+            base_height = original_heights.get(label, 0)
+            required_height = label.heightForWidth(label.width())
+            minimum_height = max(base_height, required_height)
+            if label.minimumHeight() != minimum_height:
+                label.setMinimumHeight(minimum_height)
+                changed = True
+        if changed:
+            grid.invalidate()
+            grid.activate()
 
     def _align_river_title(self):
         reference = getattr(self.dialog, 'groupBox_2', None)
@@ -255,15 +391,7 @@ class RationalCompactSections(QObject):
                 field.setFixedWidth(width)
         button = getattr(self.dialog, 'btnGetPoint', None)
         if isinstance(button, QPushButton):
-            self._point_style = (button, button.styleSheet(), button.icon(), button.iconSize())
-            button.setStyleSheet(
-                'QPushButton { background-color: #148329; color: white; border: 1px solid #09691D;'
-                ' border-radius: 3px; padding: 2px 6px; }'
-                'QPushButton:hover { background-color: #107522; }'
-                'QPushButton:pressed { background-color: #0B611B; }'
-                'QPushButton:disabled { background-color: #DCE7DE; color: #788D7C; }')
-            button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'seleccionar_mapa_mira.svg')))
-            button.setIconSize(QSize(15, 15))
+            self._point_style = (button, style_point_selector(button))
             self._remember_size(button)
             button.setFixedHeight(round(button.sizeHint().height() * 1.05))
         period_group = getattr(self.dialog, 'groupBox_2', None)
@@ -450,11 +578,9 @@ class RationalCompactSections(QObject):
             for widget, position, alignment in positions:
                 grid.addWidget(widget, *position, alignment)
         if self._point_style is not None:
-            button, style, icon, size = self._point_style
+            button, previous = self._point_style
             if not sip.isdeleted(button):
-                button.setStyleSheet(style)
-                button.setIcon(icon)
-                button.setIconSize(size)
+                restore_point_selector(button, previous)
         for widget, minimum, maximum, policy in reversed(self._control_sizes):
             if not sip.isdeleted(widget):
                 widget.setMinimumSize(0, 0)
@@ -465,6 +591,39 @@ class RationalCompactSections(QObject):
             if not sip.isdeleted(grid) and not sip.isdeleted(label):
                 grid.removeWidget(label)
                 grid.addWidget(label, *position, alignment)
+        for signal, slot in self._derived_connections:
+            try:
+                signal.disconnect(slot)
+            except (RuntimeError, TypeError):
+                pass
+        self._derived_connections.clear()
+        if self._derived_timer is not None:
+            self._derived_timer.stop()
+            try:
+                self._derived_timer.timeout.disconnect(self._update_derived_rainfall)
+            except (RuntimeError, TypeError):
+                pass
+        self._caption_timer.stop()
+        if self._derived_controls is not None:
+            label, field = self._derived_controls
+            grid, row, row_settings = self._derived_grid_items
+            if not sip.isdeleted(grid):
+                for widget in (label, field):
+                    grid.removeWidget(widget)
+                    widget.setParent(None)
+                    widget.deleteLater()
+                self._shift_rows(grid, row + 1, -1)
+                for index, (minimum, stretch) in enumerate(row_settings, row):
+                    grid.setRowMinimumHeight(index, minimum)
+                    grid.setRowStretch(index, stretch)
+                grid.setRowMinimumHeight(row + len(row_settings), 0)
+                grid.setRowStretch(row + len(row_settings), 0)
+                grid.invalidate()
+            for name in ('labelComputedRainfall', 'txtComputedRainfall'):
+                try:
+                    delattr(self.dialog, name)
+                except AttributeError:
+                    pass
         if self._climate_controls is not None:
             label, field = self._climate_controls
             grid, after, row_settings = self._climate_grid_items
@@ -484,17 +643,22 @@ class RationalCompactSections(QObject):
                 delattr(self.dialog, 'txtClimateChangeCcc')
             except AttributeError:
                 pass
+            try:
+                delattr(self.dialog, 'labelClimateChangeCcc')
+            except AttributeError:
+                pass
         for field, minimum, maximum, policy in self._field_geometry:
             if not sip.isdeleted(field):
                 field.setMinimumWidth(0)
                 field.setMaximumWidth(maximum)
                 field.setMinimumWidth(minimum)
                 field.setSizePolicy(policy)
-        for label, wrap, minimum, maximum, policy, alignment in self._label_geometry:
+        for label, wrap, minimum, maximum, policy, alignment, minimum_height in self._label_geometry:
             if not sip.isdeleted(label):
                 label.setMinimumWidth(0)
                 label.setMaximumWidth(maximum)
                 label.setMinimumWidth(minimum)
+                label.setMinimumHeight(minimum_height)
                 label.setWordWrap(wrap)
                 label.setSizePolicy(policy)
                 label.setAlignment(alignment)

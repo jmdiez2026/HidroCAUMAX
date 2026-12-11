@@ -476,14 +476,14 @@ class BasinDialog(QDialog):
         from .basin_vector_table_link import BasinVectorTableLink
         self.basin_hydrology_widget = BasinHydrologyWidget(body)
         self.basin_hydrology_widget.set_rational_precipitation_style(is_rational_query(query))
-        self._climate_panel = None
-        if self._responsive_rational:
-            from .climate_cedex_panel import ClimateCedexPanel
-            hydrology = self.basin_hydrology_widget
-            self._climate_panel = ClimateCedexPanel(self, hydrology.rainfall_group)
-            rainfall_layout = hydrology.rainfall_group.layout()
-            rainfall_layout.insertWidget(rainfall_layout.indexOf(hydrology.precipitation_export) + 1,
-                                         self._climate_panel)
+        from .climate_cedex_panel import ClimateCedexPanel
+        hydrology = self.basin_hydrology_widget
+        self._climate_panel = ClimateCedexPanel(
+            self, hydrology.rainfall_group,
+            rational_application=self._responsive_rational)
+        rainfall_layout = hydrology.rainfall_group.layout()
+        rainfall_layout.insertWidget(rainfall_layout.indexOf(hydrology.precipitation_export) + 1,
+                                     self._climate_panel)
         from .basin_torrentiality_controller import BasinTorrentialityController
         self._torrentiality_controller = BasinTorrentialityController(self)
         from .basin_erosivity_controller import BasinErosivityController
@@ -1485,7 +1485,7 @@ class BasinDialog(QDialog):
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
 
     def set_rational_climate_handler(self, read_period, apply_record, read_selection, read_ready=None):
-        if self._climate_panel is not None:
+        if self._responsive_rational and self._climate_panel is not None:
             self._climate_panel.set_link(read_period, apply_record, read_selection, read_ready)
 
     def rational_p0_input(self):

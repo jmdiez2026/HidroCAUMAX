@@ -192,6 +192,10 @@ class ErosivityWidgetTests(unittest.TestCase):
                         self.assertGreaterEqual(group.mapTo(widget, QPoint()).y(),
                                                 widget.k_group.mapTo(widget, QPoint()).y() + widget.k_group.height())
                         self.assertTrue(widget.r_result_row.isAncestorOf(widget.r_units_label))
+                        self.assertTrue(widget.r_factor_label.wordWrap())
+                        self.assertGreaterEqual(widget.r_factor_label.height(),
+                                                widget.r_factor_label.heightForWidth(widget.r_factor_label.width()))
+                        self.assertEqual(widget.r_result_row.horizontalScrollBar().maximum(), 0)
                         self.assertTrue(widget.r_source_label.isHidden())
                         for control in (widget.r_result_row, widget.r_stats_label,
                                         widget.r_clip_button, widget.r_export_button,

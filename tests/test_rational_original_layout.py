@@ -94,14 +94,17 @@ class RationalOriginalLayoutTests(unittest.TestCase):
         self.prepare()
         expected = dict(self.original_positions)
         grid, (row, column, rows, _columns) = expected['labelRainfall']
-        expected = {name: (g, (r + int(g == grid and r > row), col, rs, cs))
+        intensity_row = expected['txtIntensity'][1][0] + int(expected['txtIntensity'][1][0] > row)
+        expected = {name: (g, (r + int(g == grid and r > row)
+                              + int(g == grid and r + int(r > row) > intensity_row), col, rs, cs))
                     for name, (g, (r, col, rs, cs)) in expected.items()}
         expected['labelRainfall'] = (grid, (row, column, rows, 2))
         for name, (g, (r, col, rs, cs)) in list(expected.items()):
             if g == grid and name.startswith('label') and col == 0 and name != 'label_20':
                 expected[name] = (g, (r, col, rs, 2))
         expected['txtClimateChangeCcc'] = (grid, (row + 1, 2, 1, 1))
-        self.assertEqual(self.dialog.txtClimateChangeCcc.text(), '1,00')
+        self.assertEqual(self.dialog.txtClimateChangeCcc.text(), '0,00')
+        self.assertEqual(positions(self.dialog)['txtComputedRainfall'][1][0], intensity_row + 1)
         packed = {widget.objectName() for _, _, items in self.controller.sections._packed_rows
                   for widget, _, _ in items}
         for name, old_position in expected.items():
@@ -148,9 +151,15 @@ class RationalOriginalLayoutTests(unittest.TestCase):
             self.flush()
             for label in self.dialog.groupBox_5.findChildren(QLabel):
                 if label.text():
-                    self.assertFalse(label.wordWrap(), label.objectName())
-                    self.assertGreaterEqual(label.width(), label.sizeHint().width(), label.objectName())
-                    self.assertGreaterEqual(label.height(), label.sizeHint().height(), label.objectName())
+                    wrapped = label.objectName() in {
+                        'labelCorrectedRainfall', 'labelClimateChangeCcc',
+                        'labelComputedRainfall', 'label_11', 'label_13', 'label_20',
+                        'labelIntensity',
+                    }
+                    self.assertEqual(label.wordWrap(), wrapped, label.objectName())
+                    if not wrapped:
+                        self.assertGreaterEqual(label.width(), label.sizeHint().width(), label.objectName())
+                    self.assertGreaterEqual(label.height(), label.heightForWidth(label.width()), label.objectName())
             self.assertEqual(self.controller._scroll.horizontalScrollBar().maximum(), 0)
 
     def test_result_document_actions_follow_outputs_and_keep_original_buttons_and_signals(self):
@@ -333,11 +342,15 @@ class RationalOriginalLayoutTests(unittest.TestCase):
         packed = {widget.objectName() for _, _, items in self.controller.sections._packed_rows
                   for widget, _, _ in items}
         rain_grid, (rain_row, _, _, _) = self.original_positions['labelRainfall']
+        intensity_row = (self.original_positions['txtIntensity'][1][0]
+                         + int(self.original_positions['txtIntensity'][1][0] > rain_row))
         for name, (g, (r, col, rs, cs)) in self.original_positions.items():
             if name not in RESULT_CONTROLS | {'labelRainfall'} | packed:
                 if g == rain_grid and name.startswith('label') and col == 0 and name != 'label_20':
                     cs = 2
-                self.assertEqual(restored[name], (g, (r + int(g == rain_grid and r > rain_row),
+                shifted = r + int(g == rain_grid and r > rain_row)
+                shifted += int(g == rain_grid and shifted > intensity_row)
+                self.assertEqual(restored[name], (g, (shifted,
                                                     col, rs, cs)))
         self.controller.dispose()
         self.assertFalse(self.dialog.findChildren(QScrollArea))

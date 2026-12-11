@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - fix/climate-layout-1.0.103
+      - fix/rational-pdt-ui
   workflow_dispatch:
 
 permissions:

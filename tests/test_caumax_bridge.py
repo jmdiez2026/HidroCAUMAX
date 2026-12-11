@@ -17,8 +17,8 @@ import numpy as np
 from osgeo import gdal, osr
 from qgis.PyQt.QtCore import QCoreApplication, QEvent, QSize
 from qgis.PyQt.QtWidgets import (
-    QDialog, QHBoxLayout, QLineEdit, QMainWindow, QPushButton,
-    QRadioButton, QVBoxLayout,
+    QComboBox, QDialog, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
+    QLineEdit, QMainWindow, QPushButton, QRadioButton, QVBoxLayout,
 )
 from qgis.core import QgsApplication, QgsPointXY, QgsRasterLayer
 from qgis.PyQt.QtCore import Qt
@@ -76,6 +76,8 @@ class MaxFlowDialog(QDialog):
         super().__init__(parent)
         self.report_calls = []
         self.txtX, self.txtY = QLineEdit(self), QLineEdit(self)
+        self.txtX.setObjectName('txtX')
+        self.txtY.setObjectName('txtY')
         self.txtResultFlow, self.txtResultReturnPeriod = QLineEdit(self), QLineEdit(self)
         self.btnCalculate, self.btnReport, self.btnClose = (
             QPushButton('Consultar', self), QPushButton('Informe PDF', self), QPushButton('Cerrar', self)
@@ -83,9 +85,35 @@ class MaxFlowDialog(QDialog):
         self.radio2, self.radio5 = QRadioButton('2', self), QRadioButton('5', self)
         self.buttonsAndLayers = {self.radio2: 'FLOW_2', self.radio5: 'FLOW_5'}
         layout = QVBoxLayout(self)
-        for widget in (self.txtX, self.txtY, self.radio2, self.radio5,
-                       self.txtResultFlow, self.txtResultReturnPeriod):
+        self.river_group = QGroupBox('Búsqueda de ríos', self)
+        river_grid = QGridLayout(self.river_group)
+        self.river_name_label = QLabel('Nombre', self.river_group)
+        self.river_name_label.setObjectName('label')
+        self.comboRiverName = QComboBox(self.river_group)
+        self.comboRiverName.setObjectName('comboRiverName')
+        self.comboRiverName.addItems(('ABANADES', 'Arroyo de prueba'))
+        self.btnZoomToRiverName = QPushButton('Zoom', self.river_group)
+        self.btnZoomToRiverName.setObjectName('btnZoomToRiverName')
+        for column, widget in enumerate((self.river_name_label, self.comboRiverName,
+                                         self.btnZoomToRiverName)):
+            river_grid.addWidget(widget, 0, column)
+        layout.addWidget(self.river_group)
+        for widget in (self.radio2, self.radio5, self.txtResultFlow, self.txtResultReturnPeriod):
             layout.addWidget(widget)
+        self.point_group = QGroupBox('Punto de cálculo', self)
+        point_grid = QGridLayout(self.point_group)
+        self.point_x_label, self.point_y_label = QLabel('X', self.point_group), QLabel('Y', self.point_group)
+        self.point_x_label.setObjectName('label_3')
+        self.point_y_label.setObjectName('label_4')
+        self.btnGetPoint = QPushButton('Seleccionar en mapa', self.point_group)
+        self.btnGetPoint.setObjectName('btnGetPoint')
+        self.btnGetPoint.setCheckable(True)
+        point_grid.addWidget(self.point_x_label, 0, 0)
+        point_grid.addWidget(self.txtX, 0, 1)
+        point_grid.addWidget(self.point_y_label, 1, 0)
+        point_grid.addWidget(self.txtY, 1, 1)
+        point_grid.addWidget(self.btnGetPoint, 0, 2, 2, 1)
+        layout.addWidget(self.point_group)
         self.buttons_layout = QHBoxLayout()
         for widget in (self.btnCalculate, self.btnReport, self.btnClose):
             self.buttons_layout.addWidget(widget)
@@ -582,7 +610,7 @@ class BridgeTests(unittest.TestCase):
         previous_height = round(round(round(reference * 1.1) * 1.1) * 1.1)
         self.assertEqual(button.height(), round(previous_height * 1.20))
         self.assertGreaterEqual(button.minimumWidth(),button.fontMetrics().horizontalAdvance(button.text())+button.iconSize().width()+4)
-        self.assertEqual(button.text(),'SNZI-Análisis Cuenca')
+        self.assertEqual(button.text(),'SNCZI-Análisis Cuenca')
         self.assertLessEqual(button.iconSize().height(),button.height()-4)
         self.assertGreater(button.iconSize().width(),0)
         self.assertAlmostEqual(button.iconSize().width()/button.iconSize().height(),344/150,delta=.25)
@@ -609,14 +637,52 @@ class BridgeTests(unittest.TestCase):
             self.app.processEvents()
         footer = (self.basin_button(), *native)
         after = [(control.text(), control.width(), control.height()) for control in footer]
-        self.assertEqual(after[1:], [(label, width, round(height * 1.1)) for label, width, height in normal[1:]])
-        previous_blue = round(round(round(27 * 1.1) * 1.1) * 1.1)
-        self.assertEqual(after[0], (normal[0][0], normal[0][1], round(previous_blue * 1.20)))
+        self.assertEqual(len({(width, height) for _, width, height in after}), 1)
+        self.assertEqual([label for label, _, _ in after],
+                         ['SNCZI-Análisis Cuenca', 'Informe PDF', 'Consultar', 'Cerrar'])
         centres = [control.geometry().center().y() for control in footer]
         self.assertLessEqual(max(centres) - min(centres), 1)
         self.bridge.stop()
         self.app.processEvents()
         self.assertEqual([control.height() for control in native], [21, 24, 27])
+
+    def test_native_search_and_point_rows_match_the_rational_layout_and_restore(self):
+        self.valid_query()
+        original_dialog_size = self.dialog.size()
+        original_coordinate_widths = (self.dialog.txtX.width(), self.dialog.txtY.width())
+        original_zoom_height = self.dialog.btnZoomToRiverName.height()
+        original_point_style = self.dialog.btnGetPoint.styleSheet()
+        self.bridge.start()
+        for _ in range(4):
+            self.app.processEvents()
+        binding = self.bridge._bindings[id(self.dialog)]
+        river_grid = self.dialog.river_group.layout()
+        point_grid = self.dialog.point_group.layout()
+        river_row = river_grid.itemAtPosition(0, 0).layout()
+        point_row = point_grid.itemAtPosition(0, 0).layout()
+        self.assertIsNotNone(river_row)
+        self.assertIsNotNone(point_row)
+        self.assertEqual([river_row.itemAt(i).widget().objectName() for i in range(3)],
+                         ['label', 'comboRiverName', 'btnZoomToRiverName'])
+        self.assertEqual([point_row.itemAt(i).widget().objectName() for i in (0, 1, 2, 3)],
+                         ['label_3', 'txtX', 'label_4', 'txtY'])
+        self.assertEqual(self.dialog.btnZoomToRiverName.height(), self.dialog.comboRiverName.height())
+        self.assertLessEqual(self.dialog.comboRiverName.x() - self.dialog.river_name_label.geometry().right(), 8)
+        self.assertLess(self.dialog.txtX.width(), 160)
+        self.assertEqual(self.dialog.txtX.width(), self.dialog.txtY.width())
+        self.assertIn('#148329', self.dialog.btnGetPoint.styleSheet())
+        self.assertFalse(self.dialog.btnGetPoint.icon().isNull())
+        footer = (binding.button, self.dialog.btnReport, self.dialog.btnCalculate, self.dialog.btnClose)
+        self.assertEqual(len({control.size() for control in footer}), 1)
+        self.assertEqual(binding.button.text(), 'SNCZI-Análisis Cuenca')
+        self.bridge.stop()
+        for _ in range(3):
+            self.app.processEvents()
+        self.assertEqual((self.dialog.txtX.width(), self.dialog.txtY.width()), original_coordinate_widths)
+        self.assertEqual(self.dialog.btnZoomToRiverName.height(), original_zoom_height)
+        self.assertEqual(self.dialog.btnGetPoint.styleSheet(), original_point_style)
+        self.assertIsNone(self.dialog.point_group.layout().itemAtPosition(0, 0).layout())
+        self.assertEqual(self.dialog.size(), original_dialog_size)
 
     def test_only_successful_pdf_with_real_header_opens_the_exact_selected_path(self):
         self.valid_query()
