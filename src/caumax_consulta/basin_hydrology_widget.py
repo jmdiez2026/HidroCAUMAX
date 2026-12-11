@@ -650,7 +650,11 @@ class BasinHydrologyWidget(QWidget):
             self.po_source_checks[source] = check
         with QSignalBlocker(self.po_source_checks['miteco500']):
             self.po_source_checks['miteco500'].setChecked(True)
-        p0_layout.addWidget(self.po_source_checks['adr100'])
+        self._po_source_layout = QGridLayout()
+        self._po_source_layout.setHorizontalSpacing(6)
+        self._po_source_layout.setVerticalSpacing(2)
+        self._po_sources_side_by_side = None
+        p0_layout.addLayout(self._po_source_layout)
         rainfall_layout = QVBoxLayout(self.rainfall_group)
         layout.addWidget(self.p0_group)
         layout.addWidget(self.clc2000_widget)
@@ -658,7 +662,7 @@ class BasinHydrologyWidget(QWidget):
         layout.addWidget(self.rainfall_group)
         # P₀ and rainfall are evaluated automatically whenever the basin
         # changes; there are no manual calculation buttons in this panel.
-        self.p0_label = QLabel('P₀ medio en la cuenca: pendiente de cálculo. β no aplicado.',self)
+        self.p0_label = QLabel('P₀ medio en la cuenca: pendiente de cálculo.',self)
         self.p0_label.setTextFormat(Qt.RichText)
         self.p0_statistics_label = QLabel('Mediana, Máx, Mín y Desv.: no calculados.',self)
         self.p0_statistics_label.setWordWrap(True)
@@ -669,11 +673,8 @@ class BasinHydrologyWidget(QWidget):
         p0_row = QGridLayout()
         p0_row.setHorizontalSpacing(4)
         p0_row.setVerticalSpacing(1)
-        p0_row.addWidget(self.p0_label,0,0)
-        p0_row.addWidget(self.p0_statistics_label,1,0)
-        p0_row.addWidget(self.coverage_label,2,0)
-        # Both selected model-2 icons belong beside the P₀ statistics,
-        # inside the same group, never under any longitudinal graph.
+        # The two results are compared above a single visible action bar.
+        # Each source retains its independent controls, signals and state.
         self.po_clip_button = QPushButton('Recorte capa Po', self.p0_group)
         self.po_export_button = QPushButton('Exportar capa Po', self.p0_group)
         for control, asset, tip in (
@@ -699,19 +700,20 @@ class BasinHydrologyWidget(QWidget):
         self._attach_ramp_menu(self.po_ramp_button, self.po_ramp_requested, kind='po')
         self.po_clip_button.clicked.connect(lambda checked=False: self.po_clip_requested.emit())
         self.po_export_button.clicked.connect(lambda checked=False: self.po_export_requested.emit())
-        p0_row.addWidget(self.po_clip_button,0,1)
-        p0_row.addWidget(self.po_ramp_button,0,2)
-        self.po_export_controls, self.po_buffer_check = self._buffer_controls(self.po_export_button, 'po')
-        p0_row.addWidget(self.po_export_controls,1,1)
+        self.po_export_controls, self.po_buffer_check = self._buffer_controls(
+            self.po_export_button, 'po', buffer_first=True)
         self.po_edit_button = self._edit_button(self.p0_group, self.po_edit_requested)
-        p0_row.addWidget(self.po_edit_button,1,2)
-        p0_row.setColumnStretch(0,1)
-        p0_layout.addLayout(p0_row)
         self._po_layout = p0_row
-        self._po_columns = 3
-        p0_layout.addSpacing(3)
-        p0_layout.addWidget(self.po_source_checks['miteco500'])
-        p0_layout.addLayout(self._build_miteco_po_controls())
+        self._po_columns = 0
+        self._po_action_bars = {}
+        for source, actions in (('adr100', p0_row),
+                                ('miteco500', self._build_miteco_po_controls())):
+            bar = QWidget(self.p0_group)
+            actions.setContentsMargins(0, 0, 0, 0)
+            bar.setLayout(actions)
+            self._po_action_bars[source] = bar
+            p0_layout.addWidget(bar)
+        self._fit_p0_controls(self._group_inner_width(self.p0_group, self.width()))
         self._connect_po_source_actions()
         p0_layout.addSpacing(3)
         p0_layout.addLayout(self._build_soil_groups())
@@ -885,20 +887,13 @@ class BasinHydrologyWidget(QWidget):
         self.po_miteco_ramp_button.setObjectName('HidroCAUMAXPoMitecoRampButton')
         self._attach_ramp_menu(self.po_miteco_ramp_button, self._po500_ramp_requested, kind='po500')
         self.po_miteco_export_controls, self.po_miteco_buffer_check = self._buffer_controls(
-            self.po_miteco_export_button, 'po500')
+            self.po_miteco_export_button, 'po500', buffer_first=True)
         self.po_miteco_edit_button = self._edit_button(self.p0_group, self._po500_edit_requested)
         layout = QGridLayout()
         layout.setHorizontalSpacing(4)
         layout.setVerticalSpacing(1)
-        for row, label in enumerate((self.po_miteco_label, self.po_miteco_statistics_label,
-                                     self.po_miteco_coverage_label)):
-            layout.addWidget(label, row, 0)
-        for index, control in enumerate((self.po_miteco_clip_button, self.po_miteco_ramp_button,
-                                         self.po_miteco_export_controls, self.po_miteco_edit_button)):
-            layout.addWidget(control, index // 2, 1 + index % 2)
-        layout.setColumnStretch(0, 1)
         self._po500_layout = layout
-        self._po500_columns = 3
+        self._po500_columns = 0
         return layout
 
     def _connect_po_source_actions(self):
@@ -1566,22 +1561,40 @@ class BasinHydrologyWidget(QWidget):
         return max(widget.minimumWidth(), widget.minimumSizeHint().width())
 
     def _fit_p0_controls(self, width):
+        # Align the mean and statistical rows for the two sources. Fall
+        # back to vertical comparison only if the source captions cannot fit.
+        layout = self._po_source_layout
+        sources = (
+            (self.po_source_checks['adr100'], self.p0_label,
+             self.p0_statistics_label, self.coverage_label),
+            (self.po_source_checks['miteco500'], self.po_miteco_label,
+             self.po_miteco_statistics_label, self.po_miteco_coverage_label),
+        )
+        required = sum(self._control_width(items[0]) for items in sources) + layout.horizontalSpacing()
+        side_by_side = width >= required
+        if side_by_side != self._po_sources_side_by_side:
+            self._po_sources_side_by_side = side_by_side
+            while layout.count():
+                layout.takeAt(0)
+            for column, items in enumerate(sources):
+                for row, widget in enumerate(items):
+                    layout.addWidget(widget, row if side_by_side else column * len(items) + row,
+                                     column if side_by_side else 0)
+            layout.setColumnStretch(0, 1)
+            layout.setColumnStretch(1, int(side_by_side))
         self._fit_po_source_controls(width, 'po',
-            (self.p0_label, self.p0_statistics_label, self.coverage_label),
-            (self.po_clip_button, self.po_ramp_button, self.po_export_controls, self.po_edit_button))
+            (self.po_clip_button, self.po_export_controls, self.po_ramp_button, self.po_edit_button))
         self._fit_po_source_controls(width, 'po500',
-            (self.po_miteco_label, self.po_miteco_statistics_label, self.po_miteco_coverage_label),
-            (self.po_miteco_clip_button, self.po_miteco_ramp_button,
-             self.po_miteco_export_controls, self.po_miteco_edit_button))
+            (self.po_miteco_clip_button, self.po_miteco_export_controls,
+             self.po_miteco_ramp_button, self.po_miteco_edit_button))
 
-    def _fit_po_source_controls(self, width, kind, labels, buttons):
+    def _fit_po_source_controls(self, width, kind, buttons):
         layout = getattr(self, f'_{kind}_layout')
-        button_widths = [self._control_width(button) for button in buttons]
-        pair_width = max(button_widths[::2]) + max(button_widths[1::2]) + layout.horizontalSpacing()
-        labels_width = max(map(self._control_width, labels))
-        if width >= labels_width + layout.horizontalSpacing() + pair_width:
-            columns = 3
-        elif width >= pair_width:
+        widths = [self._control_width(button) for button in buttons]
+        spacing = layout.horizontalSpacing()
+        if width >= sum(widths) + 3 * spacing:
+            columns = 4
+        elif width >= max(widths[::2]) + max(widths[1::2]) + spacing:
             columns = 2
         else:
             columns = 1
@@ -1590,18 +1603,10 @@ class BasinHydrologyWidget(QWidget):
         setattr(self, f'_{kind}_columns', columns)
         while layout.count():
             layout.takeAt(0)
-        beside_labels = columns == 3
-        for row, label in enumerate(labels):
-            layout.addWidget(label, row, 0, 1, 1 if beside_labels else 3)
-        if columns == 1:
-            for row, button in enumerate(buttons, start=3):
-                layout.addWidget(button, row, 0, 1, 3, Qt.AlignLeft)
-        else:
-            row, column = (0, 1) if beside_labels else (3, 0)
-            for index, button in enumerate(buttons):
-                layout.addWidget(button, row + index // 2, column + index % 2)
-        layout.setColumnStretch(0, int(beside_labels))
-        layout.setColumnStretch(2, int(not beside_labels))
+        for index, button in enumerate(buttons):
+            layout.addWidget(button, index // columns, index % columns)
+        for column in range(4):
+            layout.setColumnStretch(column, int(column < columns))
 
     def _fit_precipitation_queries(self, width):
         layout = self._query_layout
@@ -1920,14 +1925,14 @@ class BasinHydrologyWidget(QWidget):
     @staticmethod
     def _refresh_po_statistics(p0, mean_label, statistics_label, coverage_label):
         if p0 is None:
-            mean_label.setText('P₀ medio en la cuenca: pendiente de cálculo. β no aplicado.')
+            mean_label.setText('P₀ medio en la cuenca: pendiente de cálculo.')
             statistics_label.setText('Mediana, Máx, Mín y Desv.: no calculados.')
             coverage_label.setText('Cobertura: no calculada.')
             mean_label.setToolTip('')
         else:
             mean = ('sin dato válido' if p0['mean_mm'] is None else
                     f"{p0['mean_mm']:.2f}".replace('.', ',')+' mm')
-            mean_label.setText(f'P₀ medio en la cuenca: <span style="color:#C00000; font-weight:700">{mean}</span>. β no aplicado.')
+            mean_label.setText(f'P₀ medio en la cuenca: <span style="color:#C00000; font-weight:700">{mean}</span>.')
             statistics = p0.get('statistics')
             if statistics is None:
                 statistics_label.setText('Estadísticos no disponibles para esta cuenca.')
@@ -1960,6 +1965,8 @@ class BasinHydrologyWidget(QWidget):
         for source, check in self.po_source_checks.items():
             with QSignalBlocker(check):
                 check.setChecked(source == selected)
+            self._po_action_bars[source].setVisible(source == selected)
+        self._fit_p0_controls(self._group_inner_width(self.p0_group, self.width()))
         rainfall = self._state['rainfall_results'] if self._state is not None else {}
         statuses = {'ok':'Completa','partial':'Parcial','unavailable':'Sin dato válido'}
         for row,period in enumerate(PERIODS):

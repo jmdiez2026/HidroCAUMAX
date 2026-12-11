@@ -213,22 +213,37 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         self.assertFalse(widget.po_export_button.isEnabled())
         self.assertTrue(widget.po_miteco_export_button.isEnabled())
 
-    def test_two_po_rows_keep_identical_controls_with_narrow_native_layout(self):
+    def test_two_po_sources_share_a_responsive_selected_action_bar(self):
         widget = self.widget
         for suffix in ('clip_button', 'export_button', 'edit_button', 'ramp_button'):
             first = getattr(widget, 'po_' + suffix)
             second = getattr(widget, 'po_miteco_' + suffix)
             self.assertEqual(first.text(), second.text())
             self.assertEqual(first.iconSize(), second.iconSize())
-        widget.resize(550, 1200)
+        widget.resize(800, 1200)
         widget.show()
-        for width in (550, 400, 800):
+        for width in (800, 400, 800):
+            widget.resize(width, 1200)
             widget.fit_width(width)
             self.app.processEvents()
-            self.assertEqual(widget._po_columns, widget._po500_columns)
-            self.assertGreater(widget.po_source_checks['miteco500'].y(), widget.po_source_checks['adr100'].y())
+            first, second = (widget.po_source_checks[source] for source in ('adr100', 'miteco500'))
+            layout = widget._po_source_layout
+            a = layout.getItemPosition(layout.indexOf(first))
+            b = layout.getItemPosition(layout.indexOf(second))
+            if width == 800:
+                self.assertTrue(widget._po_sources_side_by_side)
+                self.assertEqual(a[:2], (0, 0))
+                self.assertEqual(b[:2], (0, 1))
+            else:
+                self.assertEqual(b[1], int(widget._po_sources_side_by_side))
             for label in (widget.p0_label, widget.po_miteco_label):
                 self.assertGreater(label.height(), 0)
+                self.assertNotIn('β no aplicado', label.text())
+            self.assertTrue(widget._po_action_bars['miteco500'].isVisible())
+            self.assertFalse(widget._po_action_bars['adr100'].isVisible())
+        widget.set_po_source('adr100')
+        self.assertTrue(widget._po_action_bars['adr100'].isVisible())
+        self.assertFalse(widget._po_action_bars['miteco500'].isVisible())
         self.assertIs(widget.p0_group.layout().itemAt(widget.p0_group.layout().count()-1).layout(),
                       widget._soil_groups_layout)
 

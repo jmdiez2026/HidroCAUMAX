@@ -121,10 +121,12 @@ class BasinAnalysisTabTests(unittest.TestCase):
         self.assertTrue(hydrology.po_clip_button.isEnabled())
         self.assertTrue(hydrology.soil_groups_clip_button.isEnabled())
         self.assertFalse(hydrology.soil_groups_export_button.isEnabled())
-        for control in (hydrology.p0_label, hydrology.p0_statistics_label, hydrology.po_clip_button,
-                        hydrology.po_ramp_button, hydrology.po_export_button, hydrology.po_buffer_check,
-                        hydrology.po_edit_button, hydrology.soil_groups_clip_button,
-                        hydrology.soil_groups_export_button):
+        prefix = 'po' if hydrology.selected_po_source() == 'adr100' else 'po_miteco'
+        for control in (hydrology.p0_label, hydrology.p0_statistics_label,
+                        hydrology.po_miteco_label, hydrology.po_miteco_statistics_label,
+                        hydrology.soil_groups_clip_button, hydrology.soil_groups_export_button,
+                        *(getattr(hydrology, prefix + '_' + suffix) for suffix in
+                          ('clip_button', 'ramp_button', 'export_button', 'buffer_check', 'edit_button'))):
             self.assertTrue(control.isVisible())
         table = hydrology.soil_groups_table
         self.assertTrue(table.isVisible())
