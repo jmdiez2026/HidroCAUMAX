@@ -18,10 +18,10 @@ from .rational_precipitation_link import install_precipitation_link
 
 
 FINAL_FIELDS = frozenset(('txtArea', 'txtIntensity', 'txtCFactor', 'txtUniformity'))
-CORRECTOR_COLOR = '#003366'
 CAPTION_COLOR = '#000000'
+CLIMATE_COLOR = '#C00000'
 RAINFALL_BACKGROUND = '#EAF4FF'
-CLIMATE_BACKGROUND = '#ECF8FF'
+CLIMATE_BACKGROUND = '#FFF1F1'
 FLOW_BACKGROUND = '#E5F4E7'
 _ATTRIBUTE = '_hidrocaumax_rational_value_styles'
 _LABELS = ('label', 'label_18', 'label_4', 'label_3', 'label_14', 'labelIntensity',
@@ -29,8 +29,11 @@ _LABELS = ('label', 'label_18', 'label_4', 'label_3', 'label_14', 'labelIntensit
            'label_19', 'labelCFactor', 'label_9', 'label_17', 'label_2', 'labelRainfall',
            'label_20', 'label_21', 'label_8', 'label_13', 'label_5', 'label_6',
            'labelClimateChangeCcc', 'labelComputedRainfall')
-_VARIABLE_LABELS = frozenset((*VARIABLE_CAPTIONS, 'label_8', 'label_9', 'label_10',
-                             'label_14', 'labelRainfall', 'labelClimateChangeCcc', 'labelComputedRainfall'))
+_VALUE_BACKGROUNDS = {
+    'txtRainfall': RAINFALL_BACKGROUND,
+    'txtClimateChangeCcc': CLIMATE_BACKGROUND,
+    'txtResultFlow': FLOW_BACKGROUND,
+}
 _MARK_START = '/* HidroCAUMAX rational values */'
 _MARK_END = '/* End HidroCAUMAX rational values */'
 _MANAGED = re.compile(re.escape(_MARK_START) + r'.*?' + re.escape(_MARK_END), re.DOTALL)
@@ -189,11 +192,6 @@ class RationalValueStyles(QObject):
             return
         self._syncing = True
         try:
-            corrected = getattr(self.dialog, 'txtCorrectedP0', None)
-            actual = _number(corrected.text()) if corrected is not None else None
-            different = (actual is not None and self.corrected_p0_reference is not None
-                         and not math.isclose(actual, self.corrected_p0_reference,
-                                              rel_tol=0, abs_tol=1e-10))
             for record in self._records.values():
                 widget, base, applied = record
                 if sip.isdeleted(widget):
@@ -202,26 +200,16 @@ class RationalValueStyles(QObject):
                 if current != applied:
                     base = record[1] = rational_style_base(current)
                 name = widget.objectName().removeprefix('hidrocaumax_decimal_')
-                precipitation_input = name in ('txtRainfall', 'txtClimateChangeCcc')
-                variable_caption = isinstance(widget, QLabel) and name in _VARIABLE_LABELS
-                color = (CAPTION_COLOR if variable_caption else
-                         CORRECTOR_COLOR if precipitation_input else
-                         CORRECTOR_COLOR if name == 'txtP0Corrector' else
-                         'red' if different and name == 'txtCorrectedP0' else None)
-                declarations = f'font-weight: {rational_value_weight(widget)};'
-                if color:
-                    declarations += f' color: {color};'
-                if precipitation_input:
-                    background = RAINFALL_BACKGROUND if name == 'txtRainfall' else CLIMATE_BACKGROUND
+                color = CLIMATE_COLOR if name in ('labelClimateChangeCcc', 'txtClimateChangeCcc') else CAPTION_COLOR
+                declarations = f'font-weight: {rational_value_weight(widget)}; color: {color};'
+                background = _VALUE_BACKGROUNDS.get(name)
+                if background:
                     declarations += f' background-color: {background};'
-                elif name == 'txtResultFlow':
-                    declarations += f' background-color: {FLOW_BACKGROUND};'
                 rule = f'\n{_MARK_START}\n'
                 if '{' in base:
                     kind = 'QLabel' if isinstance(widget, QLabel) else 'QLineEdit'
-                    if variable_caption:
-                        kind += '#' + widget.objectName()
-                    rule += f'{kind} {{ {declarations} }}'
+                    selector = f'{kind}#{widget.objectName()}'
+                    rule += f'{selector}, {selector}:disabled {{ {declarations} }}'
                 else:
                     if base and not base.endswith(';'):
                         base += ';'

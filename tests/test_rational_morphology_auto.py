@@ -163,8 +163,8 @@ class RationalMorphologyAutoTests(unittest.TestCase):
             field = getattr(self.native, name)
             editor = field.findChild(QLineEdit, 'hidrocaumax_decimal_' + name)
             self.assertEqual(editor.text(), shown)
-            self.assertIn('color: red;', editor.styleSheet())
-            self.assertIn('color: red;', field.styleSheet())
+            self.assertEqual(editor.palette().color(QPalette.Text).name(), '#000000')
+            self.assertEqual(field.palette().color(QPalette.Text).name(), '#000000')
             self.assertEqual(getattr(self.native, label).palette().color(QPalette.WindowText).name(), '#000000')
             self.assertTrue(field.hasBeenEdited)
         self.assertEqual(self.stages, [('flow', '0.70')])
@@ -221,7 +221,7 @@ class RationalMorphologyAutoTests(unittest.TestCase):
         self.activate(500, 14., 3.)
         self.assertEqual(self.texts(), ('14.040', '2.850'))
         self.assertTrue(self.native.txtConcentrationTime.hasBeenEdited)
-        self.assertIn('color: red;', self.native.txtConcentrationTime.styleSheet())
+        self.assertEqual(self.native.txtConcentrationTime.palette().color(QPalette.Text).name(), '#000000')
         self.assertEqual(self.native.label_7.palette().color(QPalette.WindowText).name(), '#000000')
         self.assertFalse(self.native.label_7.font().bold())
 
@@ -495,7 +495,7 @@ class RationalMorphologyAutoTests(unittest.TestCase):
         self.assertTrue(native.txtIntensityFactor.isEnabled())
         self.assertEqual(len(self.stages), 3)
 
-    def test_p0_caption_stays_black_while_value_marks_edits_also_at_500(self):
+    def test_p0_caption_and_edited_value_stay_black_also_at_500(self):
         font = self.native.label_19.font()
         font.setBold(True)
         self.native.label_19.setFont(font)
@@ -504,7 +504,8 @@ class RationalMorphologyAutoTests(unittest.TestCase):
         self.flush(70)
         self.assertEqual(self.native.txtP0.text(), '24.19')
         self.assertEqual(self.native.label_19.palette().color(QPalette.WindowText).name(), '#000000')
-        self.assertEqual(self.native.txtP0.palette().color(QPalette.Text).name(), '#ff0000')
+        self.assertEqual(self.native.txtP0.palette().color(QPalette.Text).name(), '#000000')
+        self.assertTrue(self.native.txtP0.hasBeenEdited)
         self.assertFalse(self.native.label_19.font().bold())
         self.assertFalse(self.native.txtP0.font().bold())
         self.assertEqual(len(self.stages), 1)
@@ -600,7 +601,7 @@ class RationalMorphologyAutoTests(unittest.TestCase):
             self.assertEqual(getattr(self.native, label).palette().color(QPalette.WindowText).name(), '#000000')
             self.assertFalse(getattr(self.native, label).font().bold())
 
-    def test_automatic_p0_result_marks_corrected_p0_on_native_result_signal(self):
+    def test_automatic_p0_result_keeps_corrected_p0_black_on_native_result_signal(self):
         field = self.native.txtCorrectedP0 = QLineEdit('12.10', self.native.body)
         field.setObjectName('txtCorrectedP0')
         self.native.body.layout().addWidget(field)
@@ -617,7 +618,8 @@ class RationalMorphologyAutoTests(unittest.TestCase):
         self.detail.basin_hydrology_widget.changed.emit()
         self.flush(70)
         self.assertEqual(self.stages, [('flow', '0.70')])
-        self.assertIn('color: red;', field.styleSheet())
+        self.assertEqual(field.text(), '24.38')
+        self.assertEqual(field.palette().color(QPalette.Text).name(), '#000000')
         self.assertEqual(label.palette().color(QPalette.WindowText).name(), '#000000')
         self.assertFalse(field.font().bold())
         self.assertFalse(label.font().bold())

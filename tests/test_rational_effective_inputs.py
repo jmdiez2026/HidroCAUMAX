@@ -123,10 +123,8 @@ class RationalEffectiveInputsTests(unittest.TestCase):
             for name in highlighted:
                 widget = getattr(self.native, name)
                 widget.ensurePolished()
-                if name.startswith('label_'):
-                    self.assertEqual(widget.palette().color(QPalette.WindowText).name(), '#000000', name)
-                else:
-                    self.assertIn('color: red;', widget.styleSheet(), name)
+                role = QPalette.WindowText if name.startswith('label_') else QPalette.Text
+                self.assertEqual(widget.palette().color(role).name(), '#000000', name)
                 self.assertEqual(widget.font().bold(), name == 'txtArea', name)
             bold_values = {'txtArea', 'txtIntensity', 'txtCFactor', 'txtUniformity'}
             for name in styled:
@@ -135,15 +133,11 @@ class RationalEffectiveInputsTests(unittest.TestCase):
                 self.assertEqual(widget.font().bold(), name in bold_values, name)
             self.assertIn('por Región: βm (adim.)', self.native.label_20.text())
             self.assertIn('Kt (adim.)', self.native.label_17.text())
-            color = self.native.txtP0Corrector.palette().color(QPalette.Text)
-            self.assertLess(color.red(), color.blue())
-            self.assertLess(color.green(), color.blue())
-            self.assertGreater(color.blue(), 0)
-            self.assertLess(color.blue(), 200)
+            self.assertEqual(self.native.txtP0Corrector.palette().color(QPalette.Text).name(), '#000000')
             self.assertEqual(self.native.txtArea.property('HidroCAUMAX/morphology_display_decimals'), 2)
             self.assertEqual(self.native.txtI1Id.property('HidroCAUMAX/torrentiality_display_decimals'), 2)
 
-    def test_corrected_p0_red_restores_only_with_a_known_different_reference(self):
+    def test_corrected_p0_restores_reference_with_black_values(self):
         result = self.snapshot()
         value = result['inputs']['txtCorrectedP0']
         for reference in (value, None, value + 1.):
@@ -153,16 +147,18 @@ class RationalEffectiveInputsTests(unittest.TestCase):
                 self.native.txtCorrectedP0.ensurePolished()
                 self.native.label_21.ensurePolished()
                 color = self.native.txtCorrectedP0.palette().color(QPalette.Text)
-                self.assertEqual(color.name() == '#ff0000', reference is not None and reference != value)
+                self.assertEqual(color.name(), '#000000')
+                presentation = self.native._hidrocaumax_rational_value_styles
+                self.assertEqual(presentation.corrected_p0_reference, reference)
                 self.assertEqual(self.native.label_21.palette().color(QPalette.WindowText).name(), '#000000')
         # Older JSON has no original corrected-P0 value; do not infer one from
         # the edited P0/correctors or invent a recalculation while restoring.
         del result['corrected_p0_reference']
         project_native_restore._restore_effective_inputs(self.native, result)
         self.native.txtCorrectedP0.ensurePolished()
-        self.assertNotEqual(self.native.txtCorrectedP0.palette().color(QPalette.Text).name(), '#ff0000')
+        self.assertIsNone(self.native._hidrocaumax_rational_value_styles.corrected_p0_reference)
 
-    def test_snapshot_without_optional_edit_flags_highlights_changed_values(self):
+    def test_snapshot_without_optional_edit_flags_keeps_changed_values_black(self):
         result = self.snapshot()
         del result['input_edits']
         reference = dict(txtArea=12.25, txtConcentrationTime=2.5, txtI1Id=9., txtP0=18.)
@@ -172,25 +168,24 @@ class RationalEffectiveInputsTests(unittest.TestCase):
             caption = getattr(self.native, label)
             caption.ensurePolished()
             self.assertEqual(caption.palette().color(QPalette.WindowText).name(), '#000000')
-            self.assertIn('color: red;', getattr(self.native, field).styleSheet())
-            self.assertFalse(getattr(self.native, field).hasBeenEdited)
+            value = getattr(self.native, field)
+            value.ensurePolished()
+            self.assertEqual(value.palette().color(QPalette.Text).name(), '#000000')
+            self.assertFalse(value.hasBeenEdited)
 
-    def test_rainfall_color_uses_only_the_official_reference_for_the_saved_period(self):
+    def test_saved_rainfall_stays_black_with_its_official_reference_and_background(self):
         with rational_fixture() as fixture:
             original_reference = deepcopy(fixture.query.rational_context['native'])
             writes, calculations = [], []
             self.native.txtRainfall.textChanged.connect(writes.append)
             self.native.btnCalculate.clicked.connect(lambda: calculations.append(True))
-            cases = ((100., 80., '#003366'), (100., 81.123456789, '#003366'),
-                     (25., 70., '#003366'), (12.5, None, '#003366'))
-            for period, rainfall, color in cases:
+            cases = ((100., 80.), (100., 81.123456789), (25., 70.), (12.5, None))
+            for period, rainfall in cases:
                 with self.subTest(period=period, rainfall=rainfall):
                     result = self.snapshot()
                     result['period'] = period
                     result['inputs']['txtRainfall'] = rainfall
-                    # Preserve native metadata independently of the color:
-                    # returning to the original value must show blue even if
-                    # the historical form still carries its native edit flag.
+                    # Preserve the edit flag while standardizing the displayed color.
                     if 'txtRainfall' not in result['input_edits']:
                         result['input_edits'].append('txtRainfall')
                     if rainfall is None:
@@ -201,7 +196,7 @@ class RationalEffectiveInputsTests(unittest.TestCase):
                     project_native_restore._restore_native_snapshot(
                         self.native, SimpleNamespace(query=query), 'rational')
                     self.native.txtRainfall.ensurePolished()
-                    self.assertEqual(self.native.txtRainfall.palette().color(QPalette.Text).name(), color)
+                    self.assertEqual(self.native.txtRainfall.palette().color(QPalette.Text).name(), '#000000')
                     self.assertEqual(self.native.txtRainfall.palette().color(QPalette.Base).name(), '#eaf4ff')
                     self.assertEqual(float(self.native.txtRainfall.text()) if self.native.txtRainfall.text()
                                      else None, rainfall)

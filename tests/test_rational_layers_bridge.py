@@ -376,7 +376,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.assertEqual(native.txtP0.text(), '23.50')
         self.assertEqual(native.findChild(QLineEdit, 'hidrocaumax_decimal_txtP0').text(), '23,50')
         self.assertTrue(native.txtP0.hasBeenEdited)
-        self.assertIn('color: red;', native.txtP0.styleSheet())
+        self.assertEqual(native.txtP0.palette().color(QPalette.Text).name(), '#000000')
         self.assertIn('font-weight: normal;', native.txtP0.styleSheet())
         self.assertEqual(stages, [('flow', '1.45')] * 2)
         self.assertEqual(detail.update_rational_query.call_args.args[0].flow, 27.)

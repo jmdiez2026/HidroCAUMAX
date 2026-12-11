@@ -453,6 +453,8 @@ class RationalCompactSections(QObject):
         for button in buttons:
             self._remember_size(button)
             compact_width = button.fontMetrics().horizontalAdvance(button.text()) + 12
+            if button is calc:
+                compact_width = round(compact_width * 1.10)
             button.setFixedSize(compact_width if button in (calc, report, close) else width, height)
         for widget in grid_widgets:
             grid.removeWidget(widget)

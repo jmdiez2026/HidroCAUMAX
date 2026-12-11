@@ -177,9 +177,13 @@ class RationalOriginalLayoutTests(unittest.TestCase):
         self.decimal = RationalDecimalPresentation(dialog)
         self.styles = apply_rational_value_styles(dialog)
         overlay = dialog.txtResultFlow.findChild(QLineEdit, 'hidrocaumax_decimal_txtResultFlow')
-        self.assertIn('background-color: #148329', buttons['btnCalculate'].styleSheet())
+        calculate = buttons['btnCalculate']
+        self.assertIn('background-color: #148329', calculate.styleSheet())
+        previous_width = calculate.fontMetrics().horizontalAdvance(calculate.text()) + 12
+        self.assertEqual(calculate.width(), round(previous_width * 1.10))
         for field in (dialog.txtResultFlow, overlay):
             self.assertEqual(field.palette().color(QPalette.Base).name(), '#e5f4e7')
+            self.assertEqual(field.palette().color(QPalette.Text).name(), '#000000')
         self.assertNotEqual(dialog.txtResultReturnPeriod.palette().color(QPalette.Base).name(), '#e5f4e7')
         from types import SimpleNamespace
         from caumax_consulta.rational_layers_bridge import RationalLayersBridge
@@ -330,8 +334,11 @@ class RationalOriginalLayoutTests(unittest.TestCase):
         self.assertTrue(rich.find('HidroMET').charFormat().fontUnderline())
         self.assertEqual(rich.find('HidroMET').charFormat().foreground().color().name(), '#000000')
         for label in dialog.groupBox_5.findChildren(QLabel):
-            self.assertEqual(label.palette().color(QPalette.WindowText).name(), '#000000', label.objectName())
+            expected = '#c00000' if label is dialog.labelClimateChangeCcc else '#000000'
+            self.assertEqual(label.palette().color(QPalette.WindowText).name(), expected, label.objectName())
             self.assertFalse(label.font().bold(), label.objectName())
+        self.assertEqual(dialog.txtClimateChangeCcc.palette().color(QPalette.Text).name(), '#c00000')
+        self.assertEqual(dialog.txtClimateChangeCcc.palette().color(QPalette.Base).name(), '#fff1f1')
         self.assertFalse(dialog.txtComputedRainfall.font().bold())
         block = rich.begin()
         image_heights = []

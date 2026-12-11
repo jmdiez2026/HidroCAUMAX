@@ -75,11 +75,11 @@ class RationalPrecipitationBridgeTests(unittest.TestCase):
         checkbox.blockSignals(old)
         self.binding.value_presentation._period_changed()
 
-    def test_equal_original_is_blue_with_pale_cell_and_plain_black_cedex_annotation(self):
+    def test_equal_original_is_black_with_pale_cell_and_plain_black_cedex_annotation(self):
         field = self.native.txtRainfall
         editor = field.findChild(QLineEdit, 'hidrocaumax_decimal_txtRainfall')
         for widget in (field, editor):
-            self.assertEqual(widget.palette().color(QPalette.Text).name(), '#003366')
+            self.assertEqual(widget.palette().color(QPalette.Text).name(), '#000000')
             self.assertEqual(widget.palette().color(QPalette.Base).name(), '#eaf4ff')
             self.assertFalse(widget.font().bold())
         label = self.native.labelRainfall
@@ -113,7 +113,7 @@ class RationalPrecipitationBridgeTests(unittest.TestCase):
         self.assertEqual(self.fixture.stages, [('flow', '0.70')])
         field = self.native.txtRainfall
         self.assertEqual(field.findChild(QLineEdit, 'hidrocaumax_decimal_txtRainfall').text(), '105,39')
-        self.assertEqual(field.palette().color(QPalette.Text).name(), '#003366')
+        self.assertEqual(field.palette().color(QPalette.Text).name(), '#000000')
         self.assertEqual(field.palette().color(QPalette.Base).name(), '#eaf4ff')
         self.fingerprint, self.values[100] = 'basin-25', 112.4
         with redirect_stdout(StringIO()):
@@ -365,14 +365,14 @@ class RationalPrecipitationBridgeTests(unittest.TestCase):
         self.assertIsNone(self.binding.climate_adjustment.selection)
         self.assertEqual(dialog.txtClimateChangeCcc.text(), '0,00')
 
-    def test_return_to_original_mean_restores_blue_and_retains_background(self):
+    def test_return_to_original_mean_keeps_black_and_retains_background(self):
         self.values[100], self.source = 105., 'new-source'
         self.update()
-        self.assertEqual(self.native.txtRainfall.palette().color(QPalette.Text).name(), '#003366')
+        self.assertEqual(self.native.txtRainfall.palette().color(QPalette.Text).name(), '#000000')
         self.values[100], self.source = 88.05, 'original-values'
         self.update()
         self.assertFalse(self.native.txtRainfall.hasBeenEdited)
-        self.assertEqual(self.native.txtRainfall.palette().color(QPalette.Text).name(), '#003366')
+        self.assertEqual(self.native.txtRainfall.palette().color(QPalette.Text).name(), '#000000')
         self.assertEqual(self.native.txtRainfall.palette().color(QPalette.Base).name(), '#eaf4ff')
 
 

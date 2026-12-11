@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.119 (11/12/2026)
+
+- El diálogo Método racional muestra las etiquetas y valores en negro. La etiqueta y el valor de Ccc van en rojo, con fondo rojo muy claro en la celda.
+- El botón verde «Calcular» tiene un 10 % más de anchura.
+
 # HidroCAUMAX 1.0.118 (11/12/2026)
 
 - La tabla de CORINE 2000 se calcula automáticamente dentro de la divisoria activa. Si fallan las consultas vectoriales, se usa la salida vectorial KML del WMS histórico del IGN. También se reconoce el ZIP oficial guardado en Descargas o en la carpeta CLC2000 de resultados.
