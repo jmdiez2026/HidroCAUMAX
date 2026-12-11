@@ -73,8 +73,8 @@ class RationalValueStylesTests(unittest.TestCase):
                 self.assertFalse(field.hasBeenEdited)
         for label in self.dialog.findChildren(QLabel):
             self.assertFalse(label.font().bold())
-        self.assertEqual(self.dialog.label_20.text(), 'Coeficiente corrector Po por Región (𝛽𝑚)')
-        self.assertEqual(self.dialog.label_17.text(), 'Coeficiente de uniformidad (Kt)')
+        self.assertEqual(self.dialog.label_20.text(), 'Coeficiente corrector Po por Región: βm (adim.)')
+        self.assertEqual(self.dialog.label_17.text(), 'Coeficiente de uniformidad: Kt (adim.)')
         self.assertEqual(self.dialog.txtP0Corrector.palette().color(QPalette.Text).name(), '#003366')
         self.assertEqual(self.editor('txtP0Corrector').palette().color(QPalette.Text).name(), '#003366')
         self.assertEqual(values, {name: getattr(self.dialog, name).text() for name in DECIMAL_FIELDS})

@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.111 (11/12/2026)
+
+- Método racional: actualiza los rótulos de las variables y muestra en una línea el coeficiente regional βm junto a «Valores recomendados».
+- Resultado: resalta «Calcular» en verde y la casilla de caudal con un fondo verde claro.
+
 # HidroCAUMAX 1.0.110 (11/12/2026)
 
 - Método racional: aclara los nombres de Tc, FRA, Pd-T corregida, Id-T e I_Tc-T. Ccc muestra el incremento porcentual real; el cálculo interno conserva el multiplicador 1 + Ccc / 100.

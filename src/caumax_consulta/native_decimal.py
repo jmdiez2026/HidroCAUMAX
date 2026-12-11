@@ -193,7 +193,7 @@ class _DailyIntensityPresentation(_FieldPresentation):
     def _fit(self):
         super()._fit()
         self.editor.setReadOnly(True)
-        self.editor.setAccessibleName('Factor de Intensidad (mm/h)')
+        self.editor.setAccessibleName('Intensidad diaria: Id-T (mm/h)')
         self.editor.setToolTip(
             'Intensidad media diaria corregida: Id = precipitación corregida / 24. '
             'Se actualiza automáticamente y se muestra con dos decimales. '

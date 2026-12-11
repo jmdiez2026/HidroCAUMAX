@@ -7,25 +7,32 @@ from qgis.PyQt.QtWidgets import (QBoxLayout, QCheckBox, QComboBox, QGridLayout, 
                                QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy,
                                QStyle, QStyleOptionGroupBox, QToolButton)
 
-from .native_point_selector import restore_point_selector, style_point_selector
+from .native_point_selector import POINT_SELECTOR_STYLE, restore_point_selector, style_point_selector
+from .rational_precipitation_link import RAINFALL_LABEL
 
 
 _ATTRIBUTE = '_hidrocaumax_rational_sections'
 RIVER_TOGGLE_NAME = 'HidroCAUMAXRiverSearchToggle'
 
-# Texto exclusivo del Método racional; los controles originales no se sustituyen.
+# Captions also used when restoring a saved result before the layout is applied.
+VARIABLE_CAPTIONS = {
+    'label_2': 'Área: A (km2)',
+    'labelCorrectedRainfall': 'Precipitación corregida: Pd-T · FRA · [1+Ccc] (mm)',
+    'label_7': 'Tiempo de concentración: Tc (h)',
+    'label_12': 'Factor Reductor Área: FRA (adim.)',
+    'label_19': 'Umbral de Escorrentía: Po (mm)',
+    'label_13': 'Intensidad diaria: Id-T (mm/h)',
+    'label_20': 'Coeficiente corrector Po por Región: βm (adim.)',
+    'label_11': 'Coeficiente corrector Po por Periodo de Retorno: FT (adim.)',
+    'label_21': "Umbral de Escorrentía Corregido: Po' (mm)",
+    'labelIntensity': 'Intensidad de cálculo: I_Tc-T (mm/h)',
+    'labelCFactor': 'Coeficiente de escorrentía: C (adim.)',
+    'label_17': 'Coeficiente de uniformidad: Kt (adim.)',
+}
 _CONTROL_TEXTS = {
     'groupBox_2': 'Periodo de retorno (entre 2 y 500; desplegable o manual)',
     'chkOrdinaryMaxFlood': 'Máxima Crecida Ordinaria (MCO)',
-    'labelCorrectedRainfall': 'Precipitación corregida Pd-T · FRA · Ccc (mm)',
-    'label_7': 'Tiempo de concentración: Tc (h)',
-    'label_12': 'Factor Reductor Área: FRA (adim.)',
-    'label_19': 'Umbral de Escorrentía Po (mm)',
-    'label_13': 'Intensidad diaria Id-T [mm/h]',
-    'label_20': 'Coeficiente corrector Po por Región (𝛽𝑚)',
-    'label_11': 'Coeficiente corrector de Po por Periodo de Retorno (FT)',
-    'label_21': "Umbral de Escorrentía Corregido Po' (mm)",
-    'labelIntensity': 'Intensidad de cálculo I_Tc-T [mm/h]',
+    **VARIABLE_CAPTIONS,
 }
 _VARIABLE_FIELDS = (
     'txtClimateChangeCcc', 'txtComputedRainfall', 'txtArea', 'txtConcentrationTime', 'txtDistance', 'txtHighest',
@@ -36,7 +43,7 @@ _VARIABLE_FIELDS = (
 )
 _WRAPPED_VARIABLE_LABELS = frozenset({
     'labelCorrectedRainfall', 'labelClimateChangeCcc', 'labelComputedRainfall',
-    'label_11', 'label_13', 'label_20', 'labelIntensity',
+    'label_11', 'label_13', 'labelIntensity',
 })
 
 
@@ -55,6 +62,7 @@ class RationalCompactSections(QObject):
         self._control_sizes = []
         self._label_spans = []
         self._result = None
+        self._calculate_style = None
         self._packed_rows = []
         self._point_style = None
         self._climate_grid_items = None
@@ -147,7 +155,7 @@ class RationalCompactSections(QObject):
         grid.setRowMinimumHeight(row, 0)
         grid.setRowStretch(row, 0)
 
-        label = QLabel('Precipitación de cálculo P_Tc-T (mm)', group)
+        label = QLabel('Precipitación de cálculo: P_Tc-T (mm)', group)
         label.setObjectName('labelComputedRainfall')
         label.setWordWrap(True)
         field = QLineEdit(group)
@@ -304,9 +312,7 @@ class RationalCompactSections(QObject):
                     label.setWordWrap(True)
                 if label.minimumWidth() != 0:
                     label.setMinimumWidth(0)
-                horizontal_policy = (QSizePolicy.Preferred if label.objectName() == 'label_20'
-                                     else QSizePolicy.Ignored)
-                label.setSizePolicy(horizontal_policy, QSizePolicy.Preferred)
+                label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
                 continue
             if label.objectName() == 'labelRainfall':
                 alignment = Qt.AlignLeft | Qt.AlignVCenter
@@ -318,8 +324,8 @@ class RationalCompactSections(QObject):
             if label.objectName() == 'labelRainfall':
                 rainfall = getattr(self.dialog, 'txtRainfall', None)
                 icon_width = max(24, rainfall.sizeHint().height()) if rainfall is not None else 24
-                width = max(width, label.fontMetrics().horizontalAdvance(
-                    'Precipitación Pd-T (mm) [CEDEX] Serie histórica HidroMet ESP ') + icon_width + 6)
+                width = max(width, label.fontMetrics().horizontalAdvance(RAINFALL_LABEL + ' ')
+                            + icon_width + 6)
             if label.minimumWidth() != width:
                 label.setMinimumWidth(width)
         if not self._disposed:
@@ -436,6 +442,8 @@ class RationalCompactSections(QObject):
                 or any(widget is None for widget in controls)):
             return
         calc, flow_label, flow, period_label, period, graph, info, report, close = controls
+        self._calculate_style = calc, calc.styleSheet()
+        calc.setStyleSheet(POINT_SELECTOR_STYLE)
         grid_widgets = (flow_label, flow, period_label, period, graph, info)
         footer_widgets = (report, calc, close)
         if (any(grid.indexOf(widget) < 0 for widget in grid_widgets)
@@ -584,6 +592,10 @@ class RationalCompactSections(QObject):
         if sip.isdeleted(self.dialog):
             return
         self._restore_results()
+        if self._calculate_style is not None:
+            button, previous = self._calculate_style
+            if not sip.isdeleted(button) and button.styleSheet() == POINT_SELECTOR_STYLE:
+                button.setStyleSheet(previous)
         for grid, line, positions in reversed(self._packed_rows):
             if sip.isdeleted(grid):
                 continue

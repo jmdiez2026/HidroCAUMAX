@@ -13,6 +13,7 @@ from qgis.PyQt.QtCore import QEvent, QObject, Qt
 from qgis.PyQt.QtWidgets import QLabel, QLineEdit
 
 from .native_decimal import DECIMAL_FIELDS
+from .rational_dialog_sections import VARIABLE_CAPTIONS
 from .rational_precipitation_link import install_precipitation_link
 
 
@@ -20,6 +21,7 @@ FINAL_FIELDS = frozenset(('txtArea', 'txtIntensity', 'txtCFactor', 'txtUniformit
 CORRECTOR_COLOR = '#003366'
 RAINFALL_BACKGROUND = '#EAF4FF'
 CLIMATE_BACKGROUND = '#ECF8FF'
+FLOW_BACKGROUND = '#E5F4E7'
 _ATTRIBUTE = '_hidrocaumax_rational_value_styles'
 _LABELS = ('label', 'label_18', 'label_4', 'label_3', 'label_14', 'labelIntensity',
            'label_10', 'label_7', 'labelCorrectedRainfall', 'label_12', 'label_11',
@@ -101,9 +103,7 @@ class RationalValueStyles(QObject):
             if isinstance(widget, QLineEdit) and not widget.objectName().startswith('hidrocaumax_decimal_'):
                 self._connect(widget.textChanged, self.sync)
             name = widget.objectName()
-            if isinstance(widget, QLabel) and name in (
-                    'label_13', 'label_17', 'label_20', 'labelRainfall',
-                    'label_12', 'label_19', 'label_11', 'label_21'):
+            if isinstance(widget, QLabel) and (name in VARIABLE_CAPTIONS or name == 'labelRainfall'):
                 text = widget.text()
                 if name == 'labelRainfall':
                     link = install_precipitation_link(widget, getattr(self.dialog, 'txtRainfall', None))
@@ -115,17 +115,7 @@ class RationalValueStyles(QObject):
                     if not all(isinstance(getattr(self.dialog, field, None), QLineEdit)
                                for field in ('txtIntensityFactor', 'txtCorrectedRainfall')):
                         continue
-                    desired = 'Intensidad diaria Id-T [mm/h]'
-                else:
-                    desired = {
-                        'label_17': 'Coeficiente de uniformidad (Kt)',
-                        'label_12': 'Factor Reductor Área: FRA (adim.)',
-                        'label_19': 'Umbral de Escorrentía Po (mm)',
-                        'label_20': 'Coeficiente corrector Po por Región (𝛽𝑚)',
-                        'label_11': 'Coeficiente corrector de Po por Periodo de Retorno (FT)',
-                        'label_21': "Umbral de Escorrentía Corregido Po' (mm)",
-                    }[name]
-                self._labels[name] = (widget, text, desired)
+                self._labels[name] = (widget, text, VARIABLE_CAPTIONS[name])
 
     def _period(self):
         ordinary = getattr(self.dialog, 'chkOrdinaryMaxFlood', None)
@@ -218,6 +208,8 @@ class RationalValueStyles(QObject):
                 if precipitation_input:
                     background = RAINFALL_BACKGROUND if name == 'txtRainfall' else CLIMATE_BACKGROUND
                     declarations += f' background-color: {background};'
+                elif name == 'txtResultFlow':
+                    declarations += f' background-color: {FLOW_BACKGROUND};'
                 rule = f'\n{_MARK_START}\n'
                 if '{' in base:
                     kind = 'QLabel' if isinstance(widget, QLabel) else 'QLineEdit'

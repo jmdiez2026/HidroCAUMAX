@@ -85,7 +85,7 @@ class RationalPrecipitationBridgeTests(unittest.TestCase):
         label = self.native.labelRainfall
         text = QTextDocument()
         text.setHtml(label.text())
-        self.assertIn('Precipitación Pd-T (mm) [CEDEX]', text.toPlainText())
+        self.assertIn('Precipitación: Pd-T (mm) [CEDEX]', text.toPlainText())
         annotation = text.find('[CEDEX]').charFormat()
         self.assertFalse(annotation.fontItalic())
         self.assertEqual(annotation.foreground().color().name(), '#000000')

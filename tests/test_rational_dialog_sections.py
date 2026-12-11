@@ -115,15 +115,18 @@ class RationalCompactSectionsTests(unittest.TestCase):
         names = {
             'groupBox_2': 'Periodo de retorno (entre 2 y 500; desplegable o manual)',
             'chkOrdinaryMaxFlood': 'Máxima Crecida Ordinaria (MCO)',
-            'labelCorrectedRainfall': 'Precipitación corregida Pd-T · FRA · Ccc (mm)',
+            'label_2': 'Área: A (km2)',
+            'labelCorrectedRainfall': 'Precipitación corregida: Pd-T · FRA · [1+Ccc] (mm)',
             'label_7': 'Tiempo de concentración: Tc (h)',
             'label_12': 'Factor Reductor Área: FRA (adim.)',
-            'label_19': 'Umbral de Escorrentía Po (mm)',
-            'label_13': 'Intensidad diaria Id-T [mm/h]',
-            'label_20': 'Coeficiente corrector Po por Región (𝛽𝑚)',
-            'label_11': 'Coeficiente corrector de Po por Periodo de Retorno (FT)',
-            'label_21': "Umbral de Escorrentía Corregido Po' (mm)",
-            'labelIntensity': 'Intensidad de cálculo I_Tc-T [mm/h]',
+            'label_19': 'Umbral de Escorrentía: Po (mm)',
+            'label_13': 'Intensidad diaria: Id-T (mm/h)',
+            'label_20': 'Coeficiente corrector Po por Región: βm (adim.)',
+            'label_11': 'Coeficiente corrector Po por Periodo de Retorno: FT (adim.)',
+            'label_21': "Umbral de Escorrentía Corregido: Po' (mm)",
+            'labelIntensity': 'Intensidad de cálculo: I_Tc-T (mm/h)',
+            'labelCFactor': 'Coeficiente de escorrentía: C (adim.)',
+            'label_17': 'Coeficiente de uniformidad: Kt (adim.)',
         }
         original = {}
         for name in names:
@@ -137,14 +140,15 @@ class RationalCompactSectionsTests(unittest.TestCase):
         for name, desired in names.items():
             widget = getattr(self.dialog, name)
             self.assertEqual(widget.title() if name == 'groupBox_2' else widget.text(), desired)
-        for name in ('labelCorrectedRainfall', 'label_11', 'label_13', 'label_20', 'labelIntensity'):
+        for name in ('labelCorrectedRainfall', 'label_11', 'label_13', 'labelIntensity'):
             self.assertTrue(getattr(self.dialog, name).wordWrap())
+        self.assertFalse(self.dialog.label_20.wordWrap())
         self.assertEqual(self.dialog.findChild(type(self.dialog.label_2), 'labelClimateChangeCcc').text(),
                          'Tasa de Cambio por Cambio Climático: Ccc (%)')
         self.assertEqual(self.dialog.labelClimateChangeCcc.text(),
                          'Tasa de Cambio por Cambio Climático: Ccc (%)')
         self.assertEqual(self.dialog.labelComputedRainfall.text(),
-                         'Precipitación de cálculo P_Tc-T (mm)')
+                         'Precipitación de cálculo: P_Tc-T (mm)')
         self.assertEqual(self.dialog.txtComputedRainfall.text(), '49,00')
         self.dialog.txtIntensity.setText('12,50')
         self.app.processEvents()
@@ -156,7 +160,7 @@ class RationalCompactSectionsTests(unittest.TestCase):
         values['txtConcentrationTime'] = '5,00'
         from caumax_consulta.rational_value_styles import apply_rational_value_styles
         styles = apply_rational_value_styles(self.dialog)
-        self.assertEqual(self.dialog.label_13.text(), 'Intensidad diaria Id-T [mm/h]')
+        self.assertEqual(self.dialog.label_13.text(), 'Intensidad diaria: Id-T (mm/h)')
         self.assertEqual(self.dialog.label_12.text(), 'Factor Reductor Área: FRA (adim.)')
         styles.dispose()
         widths = {getattr(self.dialog, name).maximumWidth()

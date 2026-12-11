@@ -8,7 +8,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from qgis.PyQt import sip, uic
 from qgis.PyQt.QtCore import QEvent, QPoint, QPointF, QRect, QSize, Qt, QUrl
-from qgis.PyQt.QtGui import QFont, QMouseEvent, QTextDocument
+from qgis.PyQt.QtGui import QFont, QMouseEvent, QPalette, QTextDocument
 from qgis.PyQt.QtTest import QSignalSpy, QTest
 from qgis.PyQt.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QWidget
 from qgis.core import QgsApplication
@@ -153,7 +153,7 @@ class RationalOriginalLayoutTests(unittest.TestCase):
                 if label.text():
                     wrapped = label.objectName() in {
                         'labelCorrectedRainfall', 'labelClimateChangeCcc',
-                        'labelComputedRainfall', 'label_11', 'label_13', 'label_20',
+                        'labelComputedRainfall', 'label_11', 'label_13',
                         'labelIntensity',
                     }
                     self.assertEqual(label.wordWrap(), wrapped, label.objectName())
@@ -161,6 +161,10 @@ class RationalOriginalLayoutTests(unittest.TestCase):
                         self.assertGreaterEqual(label.width(), label.sizeHint().width(), label.objectName())
                     self.assertGreaterEqual(label.height(), label.heightForWidth(label.width()), label.objectName())
             self.assertEqual(self.controller._scroll.horizontalScrollBar().maximum(), 0)
+            region = self.dialog.label_20.geometry()
+            recommended = self.dialog.btnRecommendedValues.geometry()
+            self.assertIn(recommended.left() - region.right(), range(1, 5))
+            self.assertLessEqual(abs(region.center().y() - recommended.center().y()), 1)
         self.assertLess(self.dialog.label_20.width(), self.dialog.groupBox_5.width() * .8)
 
     def test_result_document_actions_follow_outputs_and_keep_original_buttons_and_signals(self):
@@ -170,6 +174,13 @@ class RationalOriginalLayoutTests(unittest.TestCase):
         flow_width, period_width = dialog.txtResultFlow.width(), dialog.txtResultReturnPeriod.width()
         spies = {name: QSignalSpy(button.clicked) for name, button in buttons.items()}
         self.prepare()
+        self.decimal = RationalDecimalPresentation(dialog)
+        self.styles = apply_rational_value_styles(dialog)
+        overlay = dialog.txtResultFlow.findChild(QLineEdit, 'hidrocaumax_decimal_txtResultFlow')
+        self.assertIn('background-color: #148329', buttons['btnCalculate'].styleSheet())
+        for field in (dialog.txtResultFlow, overlay):
+            self.assertEqual(field.palette().color(QPalette.Base).name(), '#e5f4e7')
+        self.assertNotEqual(dialog.txtResultReturnPeriod.palette().color(QPalette.Base).name(), '#e5f4e7')
         from types import SimpleNamespace
         from caumax_consulta.rational_layers_bridge import RationalLayersBridge
         gea_buttons = [QPushButton(text, dialog) for text in ('Cierre', 'D8', 'Cuenca')]
@@ -315,7 +326,7 @@ class RationalOriginalLayoutTests(unittest.TestCase):
         self.assertFalse(rich.find('[CEDEX]').charFormat().fontItalic())
         self.assertEqual(rich.find('[CEDEX]').charFormat().foreground().color().name(), '#000000')
         self.assertFalse(rich.find('Serie histórica').charFormat().isAnchor())
-        self.assertEqual(rich.find('HidroMet ESP').charFormat().anchorHref(), HIDROMET_ESP_URL)
+        self.assertEqual(rich.find('HidroMET').charFormat().anchorHref(), HIDROMET_ESP_URL)
         block = rich.begin()
         image_heights = []
         while block.isValid():

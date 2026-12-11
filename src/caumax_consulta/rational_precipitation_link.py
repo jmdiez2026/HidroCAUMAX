@@ -9,24 +9,27 @@ from qgis.PyQt.QtGui import QCursor, QDesktopServices
 
 
 HIDROMET_ESP_URL = 'https://hidromet-esp.streamlit.app'
-HIDROMET_LINK_TEXT = 'Serie histórica HidroMet ESP'
+HIDROMET_NAME = 'HidroMET'
+HIDROMET_LINK_TEXT = 'Serie histórica ' + HIDROMET_NAME
+RAINFALL_QUANTILE = 'Precipitación: Pd-T (mm)'
+RAINFALL_LABEL = RAINFALL_QUANTILE + ' [CEDEX] ' + HIDROMET_LINK_TEXT
 LOGO_PATH = Path(__file__).parent / 'icons' / 'hidromet_esp.png'
 _ATTRIBUTE = '_hidrocaumax_precipitation_link'
-_TOOLTIP = ('Abrir HidroMet ESP en el navegador para estimar la serie histórica. '
-            'Activa «HidroMet ESP» o el logotipo con el ratón, o usa Tab e Intro.')
+_TOOLTIP = ('Abrir HidroMET en el navegador para estimar la serie histórica. '
+            'Activa «HidroMET» o el logotipo con el ratón, o usa Tab e Intro.')
 
 
 def _label_html(icon_height=24):
     source = QUrl.fromLocalFile(str(LOGO_PATH.resolve())).toString(QUrl.FullyEncoded)
     target = escape(HIDROMET_ESP_URL, quote=True)
     return (
-        '<span style="vertical-align: middle;">Precipitación Pd-T (mm) '
+        f'<span style="vertical-align: middle;">{RAINFALL_QUANTILE} '
         '<span style="font-style: normal; font-weight: normal; color: #000000;">'
         '[CEDEX] Serie histórica</span> '
-        f'<a href="{target}" style="color: #003366;">HidroMet ESP</a></span> '
+        f'<a href="{target}" style="color: #003366;">{HIDROMET_NAME}</a></span> '
         f'<a href="{target}"><img src="{escape(source, quote=True)}" '
         f'width="{icon_height}" height="{icon_height}" style="vertical-align: middle;" '
-        'alt="Logo de HidroMet ESP" /></a>'
+        f'alt="Logo de {HIDROMET_NAME}" /></a>'
     )
 
 
@@ -58,7 +61,7 @@ class PrecipitationLink(QObject):
         # while installing or refreshing the presentation.
         label.setOpenExternalLinks(False)
         label.setToolTip(_TOOLTIP)
-        label.setAccessibleName('Precipitación Pd-T (mm). CEDEX. ' + HIDROMET_LINK_TEXT)
+        label.setAccessibleName(RAINFALL_LABEL)
         label.setAccessibleDescription(_TOOLTIP + ' ' + HIDROMET_ESP_URL)
         label.linkActivated.connect(self._activate)
         label.linkHovered.connect(self._hover)

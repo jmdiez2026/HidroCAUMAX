@@ -68,8 +68,8 @@ class RationalPrecipitationLinkTests(unittest.TestCase):
         self.assertTrue(self.label.textInteractionFlags() & Qt.LinksAccessibleByMouse)
         self.assertTrue(self.label.textInteractionFlags() & Qt.LinksAccessibleByKeyboard)
         document, fragments = self.fragments(controller.html)
-        self.assertIn('Precipitación Pd-T (mm) [CEDEX]', document.toPlainText())
-        self.assertEqual(document.toPlainText().count('Serie histórica HidroMet ESP'), 1)
+        self.assertEqual(document.toPlainText().count(
+            'Precipitación: Pd-T (mm) [CEDEX] Serie histórica HidroMET'), 1)
         annotation = [fmt for text, fmt in fragments if '[CEDEX]' in text]
         self.assertEqual(len(annotation), 1)
         self.assertFalse(annotation[0].fontItalic())
@@ -77,7 +77,7 @@ class RationalPrecipitationLinkTests(unittest.TestCase):
         self.assertEqual(annotation[0].foreground().color().name(), '#000000')
         self.assertFalse(annotation[0].isAnchor())
         links = [(text, fmt) for text, fmt in fragments if fmt.isAnchor()]
-        self.assertEqual([text for text, fmt in links if not fmt.isImageFormat()], ['HidroMet ESP'])
+        self.assertEqual([text for text, fmt in links if not fmt.isImageFormat()], ['HidroMET'])
         self.assertTrue(all(fmt.anchorHref() == 'https://hidromet-esp.streamlit.app' for _, fmt in links))
         images = [fmt.toImageFormat() for _, fmt in links if fmt.isImageFormat()]
         self.assertEqual(len(images), 1)
