@@ -24,4 +24,679 @@
 - Catálogo, máscara de procedencia, incertidumbre condicional y SHA-256 incluidos. Construcción reproducible con scripts/prepare_climate_coverage.py; no se ejecuta kriging ni se descarga información durante la consulta.
 - Panel Ccc: separador horizontal azul oscuro de 3 píxeles entre RCP4.5 y RCP8.5; anchura de las columnas aumentada un 10 %. La ayuda azul explica cómo seleccionar la fila que se aplicará; «Aplicar Ccc al Método Racional» y «Restaurar Ccc = 1,00» quedan apilados a la derecha, con el estado del Ccc debajo.
 - Aguacero Bloques del Método Racional: el título pasa a «IDF genérica 5.2-IC»; la línea siguiente conserva A, Pd, Tc, I1/Id y el periodo de retorno. El selector del patrón queda más compacto, Δt muestra como máximo dos decimales y el resumen indica Id-T, duración y precipitación total sin KA.
-- Se mantienen los ajustes de interfaz de 1.0.104, la aplicación explícita de una alternativa, las fórmulas, el r
+- Se mantienen los ajustes de interfaz de 1.0.104, la aplicación explícita de una alternativa, las fórmulas, el restablecimiento Ccc=1 y los límites existentes de T (CEDEX 10–1000; aplicación racional hasta 500 años). La cobertura climática no amplía por sí sola el terreno/drenaje de CAUMAX ni su validez hidrológica.
+
+## HidroCAUMAX 1.0.104 (10/12/2026)
+
+- Ccc sin huecos interiores en la cobertura oficial: se añaden las 24 capas CEDEX SQRT-R de tasas medias completas (meanrelc), además de las 24 significativas. Todos los valores significativos coinciden exactamente. No se realiza kriging ni interpolación espacial ni se inventan valores fuera del ámbito CEDEX. Cálculo sin conexión, con verificación de fuentes y SHA-256.
+- Cada alternativa informa de la superficie de cuenca con tasas no significativas (α=0,10). La procedencia se conserva en la selección, proyecto guardado, informe, ráster y recorte; Ccc y la interpolación existente en ln(T) mantienen sus fórmulas.
+- Panel climático: separadores azul oscuro entre escenarios y después de Horizonte; columnas ampliadas un 10 % y un 5 % adicional; aviso azul abreviado y Aplicar/Restaurar apilados a la derecha. Se oculta la línea de contexto válida. Se reduce otro 10 % la altura de los seis botones y se usan «Recorte capa» y «Exportar capa».
+- Una consulta recuperada distingue el Ccc histórico de una corrección activa. Aplicar/Restaurar requieren el cálculo nativo preparado; las ayudas explican el orden Aplicar → Recorte → Exportar/Editar. El cálculo de alternativas sigue siendo automático.
+- Método racional: resultados numéricos más estrechos, formato coherente de Ccc, texto Pd-T centrado verticalmente y fondo rojo muy claro en su celda; precisión y valores conservados.
+- IC-5.2 y SNCZI: unidades a la derecha del Factor R medio; título «Erosividad de la lluvia: Factor R - USLE (MITECO · INES, 25x25m)»; se elimina la línea visible de fuente. «Manejo Proyecto» pasa a la izquierda del botón de guardado, con «Guardar APLICACIÓN» en el Método racional.
+
+## HidroCAUMAX 1.0.102 (10/12/2026)
+
+- Panel climático: escenarios y tres horizontes alineados a la izquierda; horizontes en una sola fila. Tabla con columnas ajustadas al contenido, filas compactas y texto centrado. Botones inferiores con anchura ajustada y altura aproximada del 80 %.
+- Cálculo automático de las alternativas Ccc al abrir una cuenca válida y al cambiar escenario, horizonte, periodo de retorno, cuenca o resolución. Los cambios consecutivos se agrupan y los cálculos obsoletos se cancelan. Se conserva la selección explícita de Aplicar, las fórmulas y las capas locales.
+
+## HidroCAUMAX 1.0.101 (10/12/2026)
+
+- Ccc funciona sin Internet: se incluyen las 24 capas oficiales CEDEX SQRT-R de tasas medias significativas para RCP4.5 y RCP8.5, tres horizontes y T=10/100/500/1000 años. La conversión a GeoTIFF conserva valores, rejilla, CRS y NoData; se verifican procedencia y SHA-256. No se descargan capas durante el cálculo ni se sustituyen errores por Ccc=1.
+- Los accesos a Análisis Cuenca del Método racional y de la consulta de capas destacan con texto y borde cian. Se mantienen los estados deshabilitados y el aspecto de Generar capas D8.
+- La tabla de periodo de retorno y caudal punta del análisis IC-5.2 muestra todas sus filas sin desplazamiento vertical, incluida MCO y periodos añadidos. Etiqueta permanece debajo y el gráfico conserva su altura de 203 píxeles.
+- Se conservan las fórmulas, los valores y las conexiones existentes. El empaquetado exige el catálogo climático completo antes de publicar ZIP, EXE e índice QGIS.
+
+## HidroCAUMAX 1.0.100 (10/12/2026)
+
+- Método racional: los elementos de Periodo de retorno y las dos líneas de Resultado quedan alineados a la izquierda de sus recuadros.
+- Valores recomendados reduce su anchura y altura un 5 %, redondeado al píxel más próximo, conservando el texto y su función.
+- Resultado: Gráfico ley de frecuencia, Información del ajuste, Informe (PDF) y Cerrar comparten la fila inferior. Los cinco botones de Resultado tienen la misma altura que los de GEA.
+- Búsqueda de ríos alinea su texto con el título de Periodo de retorno y conserva la flecha de despliegue, ahora a la derecha.
+- Análisis de cuenca IC-5.2 y SNCZI: se ocultan el aviso de recálculo MDT completado y el recuadro de resolución/coordenadas, conservando el contexto y los mensajes de progreso o error.
+- Caudales máximos IC-5.2: gráfico al 95 % de su altura anterior con elementos proporcionados; Etiqueta bajo la tabla, sin los controles visibles de Cuadrícula ni Escala logarítmica. Se mantiene la cuadrícula y la escala logarítmica inicial.
+- Se mantienen los cálculos, la precisión, los controles y las conexiones originales.
+
+## HidroCAUMAX 1.0.99 (10/12/2026)
+
+- Método racional: periodo y MCO alineados a la derecha; coordenadas X/Y junto a sus casillas; Valores recomendados junto al coeficiente regional.
+- Resultado: Calcular, Caudal, Periodo de retorno, Informe (PDF) y Cerrar en una línea compacta. Gráfico ley de frecuencia e Información del ajuste permanecen debajo. Casillas de resultados más estrechas.
+- Seleccionar en mapa y los cuatro botones GEA aumentan su altura un 5 %, redondeado al píxel más próximo. Se conservan cálculos, precisión y conexiones originales.
+
+## HidroCAUMAX 1.0.98 (10/12/2026)
+
+- **Método racional:** los cuatro botones bajo la línea de cálculo de Resultado se distribuyen en dos filas de dos: Gráfico ley de frecuencia e Información del ajuste arriba, Informe (PDF) y Cerrar abajo. Los cinco botones conservan la misma anchura y altura, los campos compactos y las señales originales. No se modifican los cálculos ni otros diálogos.
+
+## HidroCAUMAX 1.0.97 (10/12/2026)
+
+- **Publicación corregida:** el ZIP, el instalador Windows y el índice de actualización QGIS incorporan los cambios que habían quedado en `main` sin incrementar la versión 1.0.96.
+- **Método racional:** textos completos en una línea, FRA y Ccc (inicialmente 1,00), casillas uniformes y dos decimales visuales conservando la precisión interna. Anchura mínima legible, altura ajustada al contenido y redimensionamiento desde los cuatro bordes y las cuatro esquinas.
+- **Controles compactos:** periodo de retorno y MCO en la misma línea; coordenadas X/Y y selección en mapa con botón verde e icono blanco de mira. Calcular, Caudal y Periodo de retorno comparten línea; debajo, Gráfico ley de frecuencia, Información del ajuste, Informe (PDF) y Cerrar comparten una única fila.
+- **GEA:** dos filas permanentes con el logotipo lateral. Guardar Cierre y Guardar Divisoria arriba; Generar capas D8 e IC-5.2 Análisis Cuenca abajo. Se conservan botones, señales y operaciones originales.
+- **Cambio climático:** se distribuye la integración CEDEX ya incorporada en `main`, accesible desde Lluvias Máximas (Pd-T) del análisis racional; la alternativa elegida se transfiere explícitamente a Ccc. Se incluye el plegado de CAUMAX_CAPAS tras su carga. No se modifican los algoritmos hidrológicos en esta corrección.
+
+## HidroCAUMAX 1.0.96 (09/12/2026)
+
+- **IC-5.2 y SNCZI:** los diálogos «Análisis Cuenca» permanecen visibles sobre las demás ventanas de CAUMAX y QGIS, conservan la posición y el tamaño elegidos y no se cierran cuando se cierra el diálogo nativo de Método racional o de Consulta de caudales máximos. Se conserva el resto del comportamiento y de los cálculos.
+
+## HidroCAUMAX 1.0.95 (09/12/2026)
+
+- **IC-5.2 y SNCZI:** los diálogos de análisis son ventanas independientes a efectos de activación. Al pulsar su título, CAUMAX o HidroCAUMAX pasa delante sin cerrar el otro; conservan posición inicial, tamaños manuales, avisos y cierre coordinado.
+- **Método Racional:** la banda GEA pasa a una única fila: **GEA → Guardar Cierre → Guardar Divisoria → Generar capas D8 → IC-5.2 Análisis Cuenca**. El logo reduce su altura y los botones quedan alineados; el análisis ocupa el extremo derecho sin ensanchar el diálogo.
+- **Aguacero Bloques:** el **Pluviograma Sintético** se presenta antes de la función IDF. Cada desplegable de valores queda debajo de su propia gráfica. El botón **Exportar Aguacero e IDF** reduce la altura al 60 % (17 px).
+- Se sugiere **IDF-Pluviograma Sintético.xlsx** y se pregunta ruta/nombre. Un único archivo Excel contiene una sola hoja con las **dos tablas** y **dos gráficos Excel editables vinculados**; el de aguacero representa precipitación e intensidad en escalas separadas y, si está activada, la precipitación acumulada. Se mantiene la exportación a PNG, SVG y PDF.
+- Se conserva el cálculo nativo y la precisión numérica. El nombre público del instalador sigue siendo **HidroCAUMAX 1.0**.
+
+## HidroCAUMAX 1.0.94 (09/12/2026)
+
+- El asistente de instalación de Windows muestra el nombre público exacto **HidroCAUMAX 1.0**. La revisión técnica **1.0.94** se conserva para las actualizaciones y la verificación del paquete.
+- Manual de usuario de **38 páginas**, índice interactivo y vistas de ayuda actualizados a **1.0.94**, con la nueva identificación del instalador.
+
+## HidroCAUMAX 1.0.93 (09/12/2026)
+
+- En **Lluvias Máximas (Pd-T)** de los dos análisis, **IC-5.2 y SNCZI**, los títulos pasan a ser exactamente **Precipitaciones máximas anuales en la cuenca (CEDEX, 500x500m)** y **Torrencialidad de la lluvia (CEDEX, 500x500m)**.
+- La sección de Factor R utiliza el título exacto **Erosividad de la lluvia: Factor R - USLE (INES, 25x25m)**, también en **IC-5.2 y SNCZI**.
+- Manual de usuario de **38 páginas**, índice interactivo y vistas de ayuda actualizados a **1.0.93** con los tres encabezados. Se conservan las mejoras de la revisión 1.0.92.
+
+## HidroCAUMAX 1.0.92 (09/12/2026)
+
+- En **Método Racional**, la fila **Factor de Intensidad (mm/h)** muestra automáticamente la intensidad media diaria corregida: **Id = precipitación corregida / 24**, con dos decimales y coma decimal. Por ejemplo, **63,91 / 24 = 2,66 mm/h**. La celda es de solo lectura y se actualiza al cambiar la precipitación corregida.
+- CAUMAX conserva por separado el multiplicador adimensional **Fa**, necesario para obtener **I = Id × Fa** y el caudal. En el ejemplo, **Fa = 3,00** e **I = 7,99 mm/h**; los dos decimales de Id son de presentación.
+- La barra **GEA** usa siempre dos filas: arriba **Guardar Cierre → Guardar Divisoria → Generar capas D8**, con **D8 en azul oscuro**; debajo, **IC-5.2 Análisis Cuenca**. El logo queda a la izquierda de ambas filas.
+- **Búsqueda de ríos** aparece plegada y su botón de flecha despliega los controles originales **Nombre** y **Zoom**. Se elimina el espacio vacío de 40 px bajo **P0 corregido** y las cifras reciben margen interior izquierdo para que se vea el primer dígito completo.
+- **Método Racional** abre con el tamaño original, ajustado al área útil si la pantalla es más pequeña, y permite redimensionar desde sus **cuatro esquinas**. Conserva la cuadrícula original; solo **Variables intermedias** incorpora desplazamiento cuando falta espacio. **Resultado** y los botones permanecen accesibles y se respetan los ajustes manuales de tamaño.
+- **Factor R**, en **IC-5.2 y SNCZI**, acepta las descargas WCS válidas con bloques TIFF de borde completos y utiliza compresión sin pérdida **DEFLATE**. Mantiene los valores y la malla oficial de **25 m**. La referencia, los recortes y sus estilos de exportación utilizan la rampa **cpt-city `ncl/precip2_17lev`**.
+- Manual de usuario, índice interactivo y vistas de ayuda actualizados a **1.0.92**, con **38 páginas** y los cambios de variables, formulario y Factor R documentados.
+
+## HidroCAUMAX 1.0.91 (09/12/2026)
+
+- **Método Racional** añade el acceso directo **Generar capas D8**, inmediatamente a la derecha de **IC-5.2 Análisis Cuenca**, con el mismo estilo, icono y función que el botón original del análisis. El botón del análisis se conserva.
+- La zona GEA mantiene una sola fila si caben los cuatro botones, en este orden: **IC-5.2 Análisis Cuenca | Generar capas D8 | Guardar Cierre | Guardar Divisoria**. Si no caben al ancho original, la primera fila reúne **IC-5.2 Análisis Cuenca | Generar capas D8** y la segunda **Guardar Cierre | Guardar Divisoria**, con el logo a la izquierda abarcando ambas. El diálogo conserva su **ancho y alto originales**.
+- Manual de usuario, índice interactivo y vistas de ayuda actualizados a **1.0.91**, con **38 páginas** y el nuevo acceso directo documentado.
+
+## HidroCAUMAX 1.0.90 (08/12/2026)
+
+- En **Lluvias Máximas (Pd-T)** de **IC-5.2 y SNCZI**, la torrencialidad se presenta en una sola línea: **Factor de Torrencialidad (K) [I1/Id] = 10,00**, con el valor calculado de cada cuenca en rojo y negrita.
+- Debajo aparece **Erosionabilidad de la lluvia Factor R - USLE**, con la **media, el máximo, el mínimo y la desviación típica** del Factor R dentro de la divisoria activa. Los resultados se actualizan automáticamente al cambiar la cuenca o la resolución del MDT, y al aplicar una edición del recorte R.
+- Se utiliza el **ráster numérico continuo de Factor R del INES (MITECO)**, de **25 m**, mediante su servicio oficial WCS. La referencia nacional queda al final de **HidroCAUMAX · Capas de referencia**, con una rampa desde azul claro para R bajo hasta azul oscuro para R alto. La descarga de datos de cálculo se limita a la zona de la cuenca y se conserva para posteriores consultas.
+- El cálculo mantiene la malla y los valores originales de R: el MDT seleccionado determina la divisoria, sin remuestrear R a una resolución más fina. La media y la desviación típica se ponderan por la superficie real de intersección de las celdas, excluyendo NoData y la franja exterior de Buffer. Se indica cualquier cobertura parcial.
+- Las unidades originales del INES son **10²·J·cm·m⁻²·h⁻¹ (media anual)**. Este Factor R representa la **erosividad de la lluvia**; no es la erodibilidad del suelo ni una nueva entrada del cálculo de caudales del Método Racional. Véanse la [integración nacional del INES](https://www.miteco.gob.es/es/biodiversidad/temas/inventarios-nacionales/inventario-nacional-erosion-suelos/estado_actual.html) y su [memoria metodológica y unidades](https://www.miteco.gob.es/content/dam/miteco/es/biodiversidad/servicios/banco-datos-naturaleza/1-ines/1memorias/libro_ines_40_segovia_tcm30-153960.pdf).
+- **Recortar capa R**, **Exportar capa R**, **Buffer** y **Editar Raster** completan la sección. Los GeoTIFF se guardan por defecto en **Factor R_Recortes**. La edición trabaja sobre una copia y recalcula los estadísticos; los resultados, la rampa y los recortes se conservan al guardar y abrir una aplicación.
+- **Aguacero Bloques** reúne en una fila **Duración (h)**, **Número de bloques**, **Duración de cada bloque (min)** y **Patrón de distribución temporal**. **Tc** utiliza la duración del tiempo de concentración actual; **Otra (h)** comienza con Tc y permite escribir otro valor o variarlo de minuto en minuto con las flechas. Cambiar N ajusta Δt; cambiar Δt ajusta N al entero más próximo, conservando la duración seleccionada y la precisión del cálculo.
+- Las gráficas de **Función IDF** y **Pluviograma Sintético** tienen el **80 %** de la altura anterior. Se retiran los controles visibles de Cuadrícula, Formato y Restablecer vista; se conservan rueda, arrastre y doble clic. **Valores del pluviograma** y **Valores de la curva IDF** se muestran debajo de las gráficas, plegados inicialmente.
+- **Tipo gráfico** ofrece **Pluviograma (mm)** y **Hietograma (mm/h)** en la misma línea que **Etiquetas** y **Acumulada**. El botón compacto **Exportar Aguacero e IDF** conserva XLSX, PNG, SVG y PDF. Las aplicaciones antiguas recuperan su duración N×Δt en modo Otra, sin alterar sus resultados.
+- La pestaña **Aguacero Bloques** también se incorpora a **SNCZI**. Utiliza **A, Tc(L) e I1/Id de la cuenca activa** y **Pd(T) de Lluvias Máximas** para el período consultado en Caudales Máximos. Se actualiza al cambiar el período, la resolución del MDT o los resultados de los rásteres de lluvia y torrencialidad. En IC-5.2 se mantienen como origen los campos actuales del Método Racional.
+- Los diálogos **IC-5.2 y SNCZI** se abren superpuestos al diálogo de CAUMAX de origen, con la misma anchura exterior y el borde derecho alineado. El título de CAUMAX queda visible por encima y el análisis se extiende hasta el límite útil de la pantalla, por encima de la barra de tareas. Esta colocación se aplica una sola vez: después se puede mover y redimensionar libremente la ventana de análisis.
+- La etiqueta es **Duración (h)**. En **SNCZI** aparece a su derecha un icono de advertencia que, al pasar el ratón o pulsarlo, recuerda que para cuencas de más de 50 km² el escenario D=Tc no necesariamente es el más desfavorable. **Tc** sigue seleccionado inicialmente; el aviso es informativo.
+- El [manual de usuario](src/caumax_consulta/docs/manual/Manual_HidroCAUMAX_v1.0.pdf) se actualiza a la revisión **1.0.90**, con **38 páginas**, el flujo del Factor R y los nuevos controles de Aguacero Bloques. Se mantienen las mejoras anteriores de Método Racional, K, Pd y P₀.
+
+## HidroCAUMAX 1.0.89 (08/12/2026)
+
+- **Método Racional** recupera el tamaño y la distribución original de CAUMAX. Se retiran de este formulario las asas añadidas para redimensionar y la redistribución automática de filas y columnas. Los análisis **IC-5.2** y **SNCZI** mantienen sus controles de tamaño y distribución.
+- En **IC-5.2**, aplicar un MDT más fino que 500 m traslada automáticamente el área y **Tc(L)** de la cuenca activa al cálculo racional. Sus etiquetas y valores se muestran en rojo y se actualiza el caudal.
+- Las dos primeras filas de Morfometría tienen un azul aclarado un **50 %** y ya no ofrecen confirmación manual. **Tc(L10-85)** tiene un azul aclarado un **75 %** y conserva la consulta antes de aplicarlo. Estos cambios se limitan a Método Racional e IC-5.2.
+- En **Lluvias Máximas (Pd-T)** de **IC-5.2 y SNCZI**, la sección **Torrencialidad de la lluvia** muestra en rojo y negrita la media de **I1/Id** sobre la divisoria activa. Se actualiza al cambiar el MDT e incluye **Recortar capa K**, **Exportar capa K**, **Buffer** y **Editar ráster**.
+- El valor de **Factor de Torrencialidad (K) [I1/Id]** aparece inmediatamente después de su etiqueta. El recorte K hereda los colores, las clases y las transparencias del ráster original de CAUMAX; conserva la máscara de cuenca y su simbología al editar, exportar y volver a abrir la aplicación.
+- El **Método Racional** recibe automáticamente ese I1/Id y recalcula el caudal. Las etiquetas de A, Tc, I1/Id, P0 y P0 corregido se muestran rojas cuando cambia su valor, con texto de peso normal. Los valores modificados también son rojos; **A, I, C y Kt** son las cuatro celdas finales resaltadas en negrita.
+- El **Coeficiente corrector de P0 (-valor medio-)** muestra su valor en azul oscuro. La etiqueta de uniformidad pasa a **Coeficiente de uniformidad (Kt)**.
+- En **IC-5.2**, la consulta de lluvia presenta **Pd(T100) media = 80,76 mm**, con el período y el resultado efectivos y el fragmento `= 80,76 mm` en rojo y negrita. La media del período utilizado en el Método Racional se aplica automáticamente a **Precipitación (mm)** y actualiza Q al cambiar el MDT o editar el ráster.
+- La celda de precipitación tiene fondo azul muy claro: su valor aparece azul oscuro en el estado original y rojo cuando cambia. La etiqueta añade `[rásteres CEDEX]` en negro, sin cursiva ni negrita, seguido del texto «Estimación Serie Histórica [HidroMet ESP](https://hidromet-esp.streamlit.app)». El enlace se limita a «HidroMet ESP» y a su icono, cuya altura coincide con la celda de precipitación.
+- **IC-5.2** abre en **Caudales Máximos (Qp-T)**. El período calculado en CAUMAX selecciona su fila en azul oscuro y su punto con un círculo amarillo. La MCO permanece como un resultado más y se selecciona automáticamente solo al calcularla. El resumen **Para T=… → Qp=… m³/s** aparece en negrita con fondo cian claro.
+- Guardar y abrir una aplicación conserva los valores efectivos utilizados en el cálculo, su precisión y las marcas de edición, junto con el caudal guardado.
+- **Aguacero Bloques** añade una sexta pestaña exclusiva de **IC-5.2**, junto a las cinco pestañas comunes de los análisis. Utiliza los cuatro valores actuales del Método Racional: **A**, **Pd**, **Tc(L)** e **I1/Id**. Pd procede exactamente de **Precipitación (mm)** (`txtRainfall`), antes de la corrección por área; la reducción areal se aplica una sola vez.
+- Sus tres controles son **Número de bloques**, **Duración de cada bloque (min)** y **Patrón de distribución temporal**. Ofrece máximo central, al 25 %, al 75 %, al inicio, al final y uniforme. La duración es **D = N × Δt**, independiente de Tc; los valores iniciales son 10 bloques de 3 minutos. Los repartos conservan la precipitación total del aguacero.
+- La **IDF genérica 5.2-IC (Fa)** y el **pluviograma** disponen de tablas, etiquetas, cuadrícula, zoom y formato. El pluviograma puede mostrar precipitación por bloque o intensidad, con la acumulada opcional. **Exportar IDF y Pluviograma** guarda un **XLSX** con tablas y gráficos editables vinculados, o ambas figuras en **PNG, SVG o PDF**. Los valores internos conservan su precisión y la exportación no recalcula CAUMAX.
+- El [manual de usuario](src/caumax_consulta/docs/manual/Manual_HidroCAUMAX_v1.0.pdf), revisión **1.0.89**, contiene **36 páginas**. Incluye una nueva referencia de variables, colores y actualizaciones del Método Racional, además del capítulo de Aguacero Bloques y del uso de los recortes K con la simbología original. La fórmula, el dominio y la procedencia se detallan en [Aguacero Bloques: cálculo y procedencia](docs/aguacero_bloques_calculo.md).
+
+## HidroCAUMAX 1.0.78
+
+- Los comandos de **CAUMAX** e **HidroCAUMAX** ajustan el CRS del proyecto y del lienzo principal a **EPSG:25830** cuando hace falta. Se conserva la zona visible y cada capa mantiene su CRS original.
+- **Recorte capa Po** permite elegir entre **Po España (CLC2000), 100 × 100 m**, preseleccionada, y **P0 de CAUMAX_CAPAS, 500 × 500 m**, en ambos análisis de cuenca.
+- El instalador incluye el GeoTIFF original de 500 m de MITECO/CEDEX y lo ofrece en **Capas de referencia** como **Po España (CLC2000) 500mx500v MITECO**.
+- Los recortes de P₀ y sus exportaciones añaden al nombre `_100x100` o `_500x500`, según la malla del ráster de P₀.
+
+## HidroCAUMAX 1.0.77
+
+- Los botones de exportación D8 indican el formato y proponen nombres que incorporan la resolución del archivo. A 25 m se sugieren `MDT_D8_caumax_25m.tif`, `Dirección de Flujo_D8_caumax_25m.tif` y `Red de Drenaje_D8_caumax_25m.shp`.
+
+## HidroCAUMAX 1.0.76
+
+- **Limpiar capas** retira de QGIS las capas gestionadas por HidroCAUMAX y conserva todos los archivos generados.
+- **Guardar Cierre** y **Guardar Divisoria** proponen, respectivamente, `IC-5.2 Método Racional Punto de Cierre.shp` e `IC-5.2 Método Racional Divisoria.shp` en todos los diálogos. Se conserva la carpeta sugerida en cada acceso.
+- **Exportar capa Po** sugiere `Umbral Escorrentia Po.tif` en ambos diálogos.
+- **Exportar capa Pd-T** sugiere un nombre que identifica el período del recorte, como `Pd-T100.tif` para 100 años. La carpeta de exportación sigue siendo la de cada diálogo.
+- **Exportar HYSOGs** propone `Grupos Hidrológicos HYSOGs.tif` en ambos diálogos.
+
+## HidroCAUMAX 1.0.65
+
+- En IC-5.2 y SNZI, seleccionar una fila HYSOGs destaca sus zonas dentro de la cuenca. Con **Desplazar mapa** (la mano de QGIS), un clic en la cuenca selecciona el grupo en la tabla. El encabezado **(HYSOGs)** abre la ficha oficial de los datos.
+- Los recuadros de Po, CEDEX, resolución y suavizado incorporan los rótulos y ajustes de espacio de esta revisión. Los botones **Guardar Cierre** y **Guardar Divisoria** están a la derecha del resumen de suavizado.
+- [Manual de Usuario](src/caumax_consulta/docs/manual/Manual_HidroCAUMAX_v1.0.pdf), con la selección vinculada, el recorte y la exportación de HYSOGs.
+
+## HidroCAUMAX 1.0.64
+
+- El recuadro **Umbral de Escorrentía (P₀)** de IC‑5.2 y SNZI muestra los grupos HYSOGs presentes, su superficie y el porcentaje de la cuenca. **Recorte capa HYSOGs** crea el recorte y **Exportar HYSOGs** lo guarda como GeoTIFF con su paleta.
+- **Capas** carga HYSOGs250m para España. **Cargar textura LUCAS…** incorpora el GeoTIFF obtenido de ESDAC.
+- **Flujo D8** abre en el primer fotograma. Ajusta el zoom y pulsa **Reproducir** para empezar.
+- La [versión anterior 1.0.61](https://github.com/jmdiez2026/HidroCAUMAX/releases/tag/v1.0.61) sigue disponible en GitHub.
+
+## HidroCAUMAX 1.0.61
+
+- En IC-5.2 y SNZI, repetir **Recorte capa Po** o **Recorte capa Pd-T** recupera los valores del ráster de origen y actualiza sus estadísticos. La capa previa se retira cuando el nuevo recorte está listo. Los archivos de trabajo que el complemento puede retirar se eliminan y las copias guardadas o exportadas se conservan.
+
+## HidroCAUMAX 1.0.60
+
+- Al pulsar **Aplicar** al editar un recorte de P₀ o Pd-T, HidroCAUMAX guarda una copia, actualiza el mapa con la rampa activa y recalcula los estadísticos en IC-5.2 y SNZI.
+- Las rampas iniciales son **arena–olivar** para P₀ y **hielo–añil** para Pd-T. Las paletas guardadas en consultas previas siguen disponibles.
+- **Curvas de Nivel** dibuja las cotas del MDT dentro de la divisoria e incluye un intervalo ajustable. En el perfil y el mapa, el punto seleccionado marca en violeta el tramo desde el cierre. El doble clic en cualquiera de las gráficas limpia las selecciones de cota y curso.
+- **Ayuda → Manual de Usuario** abre el manual actualizado, con índice y capítulos sobre los recortes, la edición, la animación D8, el MDT de 2 m y las exportaciones. [Manual de Usuario](src/caumax_consulta/docs/manual/Manual_HidroCAUMAX_v1.0.pdf)
+
+## HidroCAUMAX 1.0.59
+
+- **Resolución MDT** incorpora **2 × 2 m** en IC-5.2 y SNZI. La opción utiliza el MDT02 nativo donde hay cobertura y admite una o varias hojas GeoTIFF del CNIG. Si faltan cotas para completar la zona de cálculo, un aviso permite revisar la cobertura y conservar la cuenca activa.
+
+## HidroCAUMAX 1.0.58
+
+- **Flujo D8** abre con el panel de ajustes visible, flechas con longitud del **130 %** y velocidad de **0,13×** en IC-5.2 y SNZI. **Pausar** se muestra en rojo y a la altura de los controles de avance y retroceso. **Restablecer**, **Descargar vídeo** y **Cerrar** son más compactos.
+
+## HidroCAUMAX 1.0.57
+
+- **Flujo D8** comienza en vista 2D con flechas, densidad del **100 %**, tamaño del **130 %**, contorno y velocidad de **0,023×**. Una flecha amarilla de tamaño doble sigue el recorrido D8 más largo hasta el cierre en IC-5.2 y SNZI.
+
+## HidroCAUMAX 1.0.56
+
+- **Ayuda** reúne **Manual de Usuario** y **Acerca de HidroCAUMAX**. La ficha muestra el nombre del complemento, la versión instalada, la versión estable publicada en GitHub y los datos de QGIS Complementos.
+- El editor de **P₀** y **Pd-T** tiene una tabla y una ventana más compactas. Abre con el cursor de selección en el mapa y permite deshacer todos los cambios de la sesión en IC-5.2 y SNZI.
+- Los botones de recorte, rampa y edición de **Pd-T** ocupan menos ancho. **Editar ráster** se sitúa junto a **Buffer**.
+
+## HidroCAUMAX 1.0.55
+
+- **Flujo D8** ofrece un deslizador de velocidad de **0,01× a 4×**, pausa, salto al inicio o al final y pasos de un fotograma. En IC-5.2 y SNZI añade zoom, encuadre y un color que se intensifica con el aporte acumulado. **Descargar vídeo** guarda la vista y los ajustes de la animación en AVI.
+
+## HidroCAUMAX 1.0.54
+
+- **Flujo D8** dedica más tiempo al comienzo y a las vertientes, con aportes simultáneos de las celdas hacia el cierre. En IC-5.2 y SNZI se puede elegir entre ajustes automáticos o manuales de densidad, longitud, grosor, opacidad, formato y ralentización inicial. La reproducción llega a **0,05×** y **Guardar vídeo** conserva el ritmo elegido.
+
+## HidroCAUMAX 1.0.53
+
+- Los formularios de CAUMAX original para consultar caudales máximos, interpolar cuantiles, calcular con el Método Racional y configurar capas se pueden ajustar arrastrando desde sus cuatro lados y sus cuatro esquinas. Los botones se ajustan a la altura de su texto e icono.
+
+## HidroCAUMAX 1.0.52
+
+- **Flujo D8** reproduce el drenaje hacia el cierre en los diálogos IC-5.2 y SNZI. Una cota seleccionada en la curva hipsométrica limita las celdas que aportan. La animación incluye flechas, rampas de color, vista en relieve, ajuste de velocidad y exportación a vídeo AVI.
+- La capa cian **Curso principal total (L)** se dibuja en QGIS con el 10 % del grosor anterior.
+
+## HidroCAUMAX 1.0.51
+
+- En IC-5.2 y SNZI, los recortes de **P₀** y **Pd-T** del MDT de **500 × 500 m** tienen una franja de **1.000 m** y la casilla **Buffer** aparece desmarcada por defecto. Con los MDT de **25 × 25 m** y **5 × 5 m**, la franja es de **500 m** y la casilla aparece marcada por defecto. La casilla solo controla la visibilidad en QGIS. El GeoTIFF exportado conserva la franja completa.
+
+## HidroCAUMAX 1.0.50
+
+- El perfil mantiene **Exportar XLS** alineado con **L10-85** y **Pendiente** también en ventanas estrechas de Linux. Esta versión reúne los cambios de edición de ráster y gráficos para distribuirlos mediante **Actualizar** en QGIS.
+- Los nuevos recortes de **P₀** y **Pd-T** del MDT de **500 × 500 m** incluyen una franja de **1.000 m** en IC-5.2 y SNZI. La casilla **Buffer** controla su visibilidad y los estadísticos se calculan dentro de la divisoria.
+
+## HidroCAUMAX 1.0.49
+
+- En **IC-5.2** y **SNZI**, **Exportar XLS** comparte fila con las casillas de la curva hipsométrica y del perfil longitudinal.
+- El editor de **P₀** y **Pd-T** aplica valores fijos, sumas, factores, porcentajes, percentiles 10, 50 y 90 y la media a una o varias celdas. Los valores de referencia proceden de las celdas válidas dentro de la divisoria y fuera de la selección.
+
+## HidroCAUMAX 1.0.48
+
+- En **IC-5.2** y **SNZI**, los recortes de **P₀** y **Pd-T** calculados con el MDT de **500 × 500 m** incluyen una franja de **500 m** alrededor de la divisoria. La casilla **Buffer**, junto a cada botón de exportación, muestra u oculta la franja en QGIS. El GeoTIFF conserva la cobertura completa. Los estadísticos se calculan sobre la superficie de la cuenca.
+
+## HidroCAUMAX 1.0.47
+
+- El perfil de IC-5.2 y SNCZI mantiene el abscisado de **L**. **L10-85** añade el tramo verde con círculos amarillos en los extremos. La cabecera muestra las longitudes o las pendientes medias activas.
+- **Exportar XLS** guarda la curva hipsométrica, el perfil o el par Pd–T / T–Pd como un libro con gráficos vinculados a sus datos. El formato predeterminado es **.xlsx**. El formato clásico **.xls** está disponible con un conversor compatible.
+
+## HidroCAUMAX 1.0.46
+
+- **Editar ráster** enlaza la selección en el mapa y la tabla para los recortes de **P₀** y **Pd-T** en IC-5.2 y SNCZI. Puedes seleccionar con un clic, añadir o quitar celdas con **Ctrl+clic** y arrastrar para seleccionar una zona rectangular.
+- Un clic derecho sobre una celda válida seleccionada permite editar la selección. El doble clic edita una sola celda. **Guardar copia y recalcular** guarda un GeoTIFF independiente. **Cancelar** conserva el último estado guardado y las celdas NoData quedan fuera de la edición.
+
+## HidroCAUMAX 1.0.45
+
+- **SNCZI - Análisis Cuenca** incorpora la misma tabla de morfología, incluidas las pendientes medias **J** y **J10-85**, y el perfil longitudinal interactivo de altitud y pendiente.
+- SNCZI incorpora recortes de **P₀** y **Pd-T** con rampas de color, exportación y edición en copia. Las copias editadas se recuperan al reabrir la consulta guardada. Se conservan los valores Qci y los rásteres oficiales.
+
+## HidroCAUMAX 1.0.44
+
+- Al estrechar la ventana de **IC-5.2 Análisis Cuenca**, los controles se redistribuyen, se reducen los espacios y la tabla y las gráficas se ajustan al ancho disponible.
+- En el perfil longitudinal, las casillas quedan en la zona blanca del gráfico, los títulos se acercan a los ejes y el abscisado y la altitud usan marcas enteras. El tramo **L10-85** conserva la escala vertical de **L**. Al activar **Pendiente** se selecciona **L**.
+- Las gráficas **Pd vs. T** y **T vs. Pd** permanecen una al lado de la otra y ajustan sus dimensiones y el tamaño del texto al ancho de la ventana.
+
+## HidroCAUMAX 1.0.43
+
+- En el Método Racional, **Mejorar resolución MDT** abre el panel para **Generar capas D8**. Configura el MDT y las direcciones Esri-D8 exportadas en **Configurar capas de cálculo**. Desde CAUMAX, ejecuta **Calcular variables intermedias** y después **Calcular**.
+- Debajo de la curva hipsométrica, el **Perfil Longitudinal Curso Principal** muestra altitud o pendiente por celda para L y L10–85, con selección enlazada entre gráfico y mapa. La tabla incluye **J** y **J10–85** en m/m.
+- **Calcular Q vs. T** tiene fondo azul oscuro y mantiene visible la cuenca de resolución mejorada. QGIS muestra el último recorte P₀ y el último Pd-T fuera de **CAUMAX_CAPAS**.
+
+## HidroCAUMAX 1.0.42
+
+- En el Método Racional de 25 m, el ajuste al cauce D8 propone un cierre compatible con la cuenca de referencia. Se puede arrastrar la cruz azul y confirmar la propuesta en **Aplicar cierre**.
+- La barra GEA coloca arriba **Guardar Cierre**, **Guardar Divisoria**, **Guardar IC-5.2** y **Limpiar capas**. Abajo quedan **Calcular Q vs. T**, **IC-5.2 Análisis Cuenca** y **Mejorar resolución MDT**.
+- La ventana de cuenca del Método Racional se redimensiona desde los bordes y las esquinas. **Ver malla** controla la trama y **Aplicar MDT y D8 a CAUMAX** configura la pareja de 25 o 5 m para el siguiente cálculo manual.
+- Los recortes de P₀ y Pd-T se editan en copias y se cargan fuera de `CAUMAX_CAPAS`. QGIS y el PDF comparten la escala en milímetros. El intervalo fijo opcional se guarda con la consulta y las celdas NoData aparecen tramadas en el PDF.
+
+
+## HidroCAUMAX 1.0.38 (29-11-2026)
+
+- Nueva carpeta definitiva `C:\HidroCAUMAX\IC-5.2 Aplicaciones`: el instalador renombra `Proyectos` si es seguro, y QGIS migra las carpetas existentes sin sobrescribir datos ni seguir enlaces.
+- En el Método Racional, **«Guardar Aplicación»** sugiere `IC-5.2 Método Racional_X347325_Y4682200.json` para ese cierre, con coordenadas X/Y dinámicas; «Abrir Consulta» busca en esa misma carpeta.
+- Los resultados SNCZI mantienen `ConsultaMapasMaximos`, sin mezcla con las aplicaciones IC-5.2.
+- Regresiones PyQGIS y prueba del instalador Windows con una aplicación antigua conservada tras la actualización y desinstalación.
+
+## HidroCAUMAX 1.0.37 (29-11-2026)
+
+- En el Método Racional, **«Guardar Aplicación»** propone el nombre `IC-5.2 Método Racional_X…_Y….json` con las coordenadas calculadas, en `C:\HidroCAUMAX\IC-5.2 Aplicaciones`.
+- El directorio anterior `C:\HidroCAUMAX\Proyectos` se renombra o migra de forma verificada, sin sobrescribir archivos existentes; si hay conflictos, se conservan ambos y se notifica.
+- «Abrir Consulta» del Método Racional utiliza el nuevo directorio; el guardado y la apertura de consultas SNZI permanecen en `ConsultaMapasMaximos`.
+
+
+
+- Los **seis botones azules GEA** del Método Racional y el botón rojo de limpieza se compactan en altura; iconos de 18 px, relleno 2 × 6 px y separación vertical de 3 px. Mantienen los textos completos y las mismas dos filas de acciones.
+- «Guardar Cierre» propone por defecto `IC-5.2 Método Racional_Cierre_CursoPrincipal_X347325_Y4682200.shp` para ese punto de cálculo, **con las coordenadas del cierre realmente seleccionado**, redondeadas al metro.
+- Las exportaciones manuales de **Guardar Cierre** y **Guardar Divisoria** se conservan únicamente en disco, sin añadir capas al proyecto QGIS. Las fuentes y capas D8 de trabajo permanecen independientes.
+- En Método Racional, **Exportar P₀** propone `C:\\HidroCAUMAX\\PoRecortes\\IC-5.2 Método Racional_Umbral Po_X347325_Y4682200.tif`; **Exportar Pd-T CEDEX** propone `C:\\HidroCAUMAX\\PdRecortes\\IC-5.2 Método Racional_Pd-T_X347325_Y4682200IC.tif`. Ambos usan el cierre real y conservan la opción de editar el nombre.
+- Las celdas resaltadas por la curva hipsométrica son marrones; la transparencia aumenta hacia la derecha hasta el 100 %. Se conserva la opacidad guardada en las consultas anteriores.
+- La selección de la rampa P₀/Pd sigue vinculada al recorte visible en QGIS incluso después de exportar una copia permanente.
+- Las pruebas PyQGIS comprueban que los botones no truncan el texto y que el nombre de archivo varía con las coordenadas.
+
+Véase [verificación v1.0.37](docs/verification-1.0.37.md).
+
+## HidroCAUMAX 1.0.36 (29-11-2026)
+
+- Los **dos archivos P₀ de referencia** (GeoTIFF y `.tif.aux.xml`) se copian directamente durante la instalación a `C:\\HidroCAUMAX\\ResolucionMejorada`, sin iniciar QGIS y sin sobrescribir archivos existentes.
+- El instalador usa automáticamente el perfil `default`, sin cuadro de selección, y prepara las cinco carpetas externas de resultados.
+- Rampa P₀ mucho más gradual: 129 tonos interpolados y contraste adaptado automáticamente a los percentiles 2–98 de los píxeles válidos; leyenda continua en mm. No se altera el ráster ni se inventan diferencias.
+- Botones del diálogo SNZI ligeramente más compactos, con iconos y textos completos.
+- **Migración previa**: antes de actualizar versiones antiguas que guardaban datos en el perfil, ejecutar el migrador verificado; nunca borrar los originales antes de comprobar vínculos.
+
+Véase [verificación v1.0.36](docs/verification-1.0.36.md).
+
+## HidroCAUMAX 1.0.35 (29-11-2026)
+
+- Acceso «Generar capas D8» en el diálogo «SNZI-Análisis Cuenca» sobre la red violeta (>50 km²), usando la resolución MDT seleccionada sin selector redundante.
+- Iconos definitivos de seis botones del Método Racional, «Abrir proyecto», selección de celdas bajo una cota hipsométrica y regulador de opacidad, perfil Qci-n frente al abscisado.
+- Los resultados se almacenan en C:\\HidroCAUMAX en Windows tras ejecutar la migración previa no destructiva; se mantienen los nombres de carpetas y el TIFF P₀ original incluido.
+- Verificación de sintaxis e integridad y pruebas de regresión automáticas. **Pendiente** la prueba real de procesamiento con CAUMAX/QGIS en Windows; no se presenta como versión estable validada.
+
+Véase [verificación v1.0.35](docs/verification-1.0.35.md).
+
+Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y análisis de cuencas, selección de MDT, morfología, curva hipsométrica, umbral de escorrentía P₀, precipitación diaria máxima Pd y consultas de cuantiles. En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.110**.
+
+**Cuenca hidrográfica** admite las capas configuradas manualmente en CAUMAX, incluidas las de 25 m. MDT y direcciones pueden tener distinta extensión si comparten origen, resolución y CRS y cubren toda la cuenca. Se conservan la máscara, divisoria, área y caudal nativos, sin remuestrear ni modificar los archivos. La divisoria de 25 m de la última consulta sustituye a la anterior en QGIS. Véase la [verificación de 1.0.16](docs/verification-1.0.16.md).
+
+## Novedades 1.0.35 (29 de noviembre de 2026)
+
+La consulta SNZI >50 km² presenta **«SNZI-Análisis Cuenca»**, generación D8 vinculada a la resolución MDT del diálogo principal, rampas de P₀ y Pd y gráficos longitudinales compactos que solo muestran caudales oficiales en celdas con datos válidos. Los iconos de recorte/exportación Pd corresponden a los modelos elegidos (2/3/2). **«Guardar consulta Caudales SNZI»** y **«Informe (PDF)»** conservan tablas, gráficos, datos P₀/Pd, mapas de recortes y productos D8; el botón Ayuda incluye un manual actualizado de 17 páginas.
+
+**Migración previa imprescindible para instalaciones antiguas que conservan resultados dentro del complemento:** antes de instalar 1.0.35, guarda una copia de seguridad y ejecuta [el migrador no destructivo](scripts/HidroCAUMAX_migracion_PREVIA_a_v1_0_34.py) desde la consola Python de QGIS. Verifica el informe generado y las referencias de los proyectos. Los resultados nuevos se guardan bajo `C:\\HidroCAUMAX`; el código sigue instalado en el perfil habitual de QGIS.
+
+La verificación estática y las pruebas automáticas de PyQGIS no sustituyen la comprobación hidrológica final en QGIS/Windows con proyectos y rásteres CAUMAX reales. Véase [verificación de v1.0.35](docs/verification-1.0.35.md).
+
+## Identificación en el administrador de complementos QGIS (1.0.30, histórico)
+
+**Ficha de QGIS (v1.0.30):** descripción «Herramienta complementaria del plugin oficial CAUMAX v3.0: Consulta de Mapas de Caudales Máximos en régimen Natural (Qci-n) del SNZI. Aplicación del Método Racional Modificado IC-5.2.»; categoría solicitada «Caudales máximos - CAUMAX» en el repositorio propio; autor «JM Diez-Hernández (jmdiez@uva.es)». QGIS solo documenta categorías predefinidas, por lo que la categoría personalizada puede no mostrarse en todas las instalaciones.
+
+
+## Icono en el administrador de complementos QGIS (1.0.30)
+
+El icono oficial de HidroCAUMAX es el mismo **PNG azul de relieve, caudal e hidrograma** utilizado por la barra de herramientas (`assets/hidrocaumax.png`). El complemento instalado lo declara en `metadata.txt` y el repositorio de QGIS utiliza la misma imagen, enlazada a la etiqueta pública de esta versión. Tras instalar el ZIP y reiniciar QGIS, aparecerá junto a HidroCAUMAX en la lista de complementos.
+
+
+## Selección interactiva y gráficos vinculados (1.0.30)
+
+- **Nueva selección**: botón azul de mapa y renovación que invoca `Seleccionar en mapa` de CAUMAX; espera a que el cálculo nativo del caudal sea válido antes de reemplazar automáticamente la cuenca anterior. Una selección no válida conserva el análisis anterior.
+- **Ajuste Punto de Cierre** (marcador con flechas) y **Borrar Delineado** (cuenca con goma) conservan sus acciones originales; los tres botones tienen dimensiones uniformes y se adaptan a la anchura del diálogo.
+- Gráficas **Qci–T / T–Qci** y **Pd–T / T–Pd** reducidas al 90 % de su altura anterior: un clic sobre la línea marca en ambos gráficos el mismo par de período y caudal/precipitación y muestra sus valores.
+- Guardar/Abrir Consulta e Informe PDF proponen las carpetas del perfil activo de QGIS con el nombre uniforme **(Qci-n)**.
+
+## Cuenca completa portable, nuevos botones y cierres con SHP (1.0.30)
+
+En el diálogo principal del Método racional, los botones **Guardar Divisoria**, **Descripción cuenca** y **Mejorar resolución** identifican sus funciones sin ambigüedad. La fila GEA incorpora **Guardar Cierre**, que exporta el punto picado en SHP con un círculo amarillo, y **Guardar CUENCA**, que prepara un archivo portable `.hidrocuenca` con capas propias cargadas en QGIS, sus estilos y visibilidad, ficheros de `ResolucionMejorada`, los puntos de consulta de capas y Método racional, parámetros racionales y documentos de descripción disponibles. **Abrir cuenca** reconoce ese formato y conserva la compatibilidad con `.caumax.json`. El archivo completo se conserva cuando se ejecuta «Limpiar capas».
+
+En **Descripción cuenca**, el antiguo botón «Exportar shape» se denomina **Exportar Cuenca** y conserva el contorno poligonal. A su izquierda aparece **Exportar Cierre**: utiliza las coordenadas exactas de la **cruz azul** (cierre calculado) y crea un SHP de punto que se incorpora a QGIS con un círculo **verde intenso de 5 mm** y contorno oscuro. Incluye un estilo `.qml` adjunto para conservar su aspecto al volver a abrirlo. Es distinto del **marcador amarillo** del punto seleccionado durante la generación D8. Al publicar la red D8 se crea automáticamente su propio SHP de cierre amarillo como primera capa del grupo y no se altera el MDT original.
+
+## Simbología oficial de «Red > 50 km²» (1.0.25)
+
+La categoría **sup=2 («Red > 50 km²»)** de la capa CAUMAX **«Red 10 km²»** utiliza violeta-rosa vivo `#E000D4` y un ancho de **0,75 mm**, el 150 % de los 0,50 mm originales en el archivo QML de CAUMAX. El estilo no altera la categoría **10–50 km²**, los atributos ni los datos fuente. Se aplica al cargar el proyecto y se restaura automáticamente cuando CAUMAX restablece el renderizador categorizado. Se conserva compatibilidad con capas independientes heredadas. La validación en PyQGIS cubre las categorías reales y la ausencia de incrementos acumulativos del grosor.
+
+## Conservación de grupos Esri-D8 y limpieza completa (1.0.24)
+
+Al generar correctamente las capas D8 de 25 o 5 m, el grupo «HidroCAUMAX · Drenaje Esri-D8» queda cargado y la red de drenaje cian puede utilizarse como referencia en una nueva ejecución del Método racional. El grupo, el MDT y el D8 permanecen en QGIS al cambiar de cierre, volver a calcular y cerrar o reabrir el panel. Las limpiezas automáticas no lo eliminan; «Limpiar capas» y el borrado manual sí pueden retirarlo. Al terminar otra generación D8 se conserva la última y se retira la anterior. Los grupos «HidroCAUMAX · Curso principal» anteriores se eliminan al publicar D8, sin borrar las fuentes ráster compartidas. Se identifican grupos D8 completos de proyectos anteriores al abrirlos. «Limpiar capas» retira resultados de QGIS y conserva todos sus archivos, incluidos los auxiliares, respaldos y cachés.
+
+## Coherencia del Método racional con MDT/ESRI-D8 (1.0.23)
+
+Se exige coherencia EPSG:25830 entre el cierre nativo, el MDT, las direcciones ESRI-D8 y las fuentes climáticas. Los clics en lienzos QGIS con otro CRS se transforman a UTM 30N antes de calcular y conservan la precisión del cierre. Se contrastan las rutas de cálculo de CAUMAX con los productos reales visibles en QGIS; cuando exista una pareja válida distinta, puede recuperarse con consentimiento, conservando el punto y las restantes capas. La verificación automatizada incluye el calculador original de referencia y las pruebas de exportación, QGIS y actualizaciones.
+
+En **Método racional → Generación de capas resolución mejorada**, el selector incluye **500 × 500 m · original CAUMAX** como referencia informativa, junto a los MDT mejorados de 25 y 5 m. Al seleccionar 500 m se muestra en QGIS la cuenca básica y al elegir una resolución fina se vuelve a delinear automáticamente con su MDT y D8. El ajuste del cierre es opcional; el suavizado original/suavizado y el grado se encuentran en la misma sección. El recuadro GEA inferior contiene Calcular, Guardar cuenca…, Cuenca hidrográfica, Generar capas resolución mejorada y Limpiar capas. La columna Interpretación se completa automáticamente con criterios documentados al terminar el cálculo, sin botón IA ni conexión a un proveedor de texto.
+
+El **Calcular original** conserva su formato y obtiene únicamente el caudal individual. El nuevo **Calcular con GEA** abre la tabla de periodos de retorno y caudales, con valores centrados, caudales con dos decimales y gráfico alineado. Las consultas T→Q y Q→T son automáticas; **Permitir extrapolación** está desmarcado por defecto y solo habilita la prolongación de T→Q, identificada en pantalla. La altura de Método racional se ajusta al contenido y su anchura mínima permite los cinco botones; las nuevas leyendas de capas de resolución mejorada aparecen plegadas. Véase la [verificación de 1.0.8](docs/verification-1.0.8.md).
+
+El diálogo integra los estadísticos de cuenca y recalcula los resultados al cambiar la resolución del MDT o el grado de suavizado. Conserva el punto original consultado y los caudales oficiales de CAUMAX: cambiar el MDT modifica la delimitación y los parámetros de la cuenca, sin inventar nuevos caudales de avenida.
+
+## Interpretación automática (1.0.11)
+
+Las 19 filas se interpretan al finalizar el cálculo o al recuperar un proyecto guardado. Tabla y PDF comparten los mismos criterios y se actualizan al cambiar cuenca, cierre, resolución o superficie suavizada. Se han retirado los dos botones Análisis IA y su consulta externa.
+
+Las clases de compacidad, elongación de cauce y distribución hipsométrica se basan en el tema docente **Cuenca Hidrográfica, revisión 21SEP**, facilitado por el usuario. La aplicación identifica los intervalos y su procedencia, conserva las fórmulas existentes y trata expresamente las diferencias Re(Lb)/Re(L), los huecos de Melton y la dependencia del TRI respecto a la resolución. Los criterios completos están en [interpretation-criteria.md](docs/interpretation-criteria.md). El documento docente no se redistribuye.
+
+## Método racional con capas MDT y ESRI-D8 propias (1.0.22)
+
+Antes de «Calcular variables intermedias», HidroCAUMAX verifica los archivos activos **MDT y D8 ESRI** cuando la resolución configurada es **25 × 25 m** o **5 × 5 m**, incluso si se encuentran en la carpeta `ResolucionMejorada`: cobertura del punto seleccionado, identidad de malla, CRS EPSG:25830, valores NoData y códigos de direcciones válidos. Si el D8 contiene códigos TauDEM sin convertir o asigna flujo donde el MDT es NoData, se muestra un error explicativo, nunca un resultado ficticio. Se aceptan dimensiones diferentes únicamente si ambas mallas tienen el mismo origen, tamaño de celda y CRS y cubren el cierre; la cuenca completa se valida posteriormente.
+
+El programa **reconstruye el calculador de CAUMAX** al cambiar el MDT, D8, P₀, I1/Id o las precipitaciones de su configuración racional, evitando reutilizar matrices antiguas. Si QGIS mantiene una capa ráster obsoleta en memoria, la lectura de la cota para el punto exacto previamente verificado puede realizarse desde GDAL, mediante una adaptación local y reversible del diálogo. No se altera CAUMAX original, ni sus rutas guardadas, ni el punto de cierre.
+
+Los rásteres exportados pertenecen a una zona concreta: si el punto está **fuera de su extensión o en una celda NoData**, no existe un cálculo hidrológicamente válido. El mensaje detalla el punto y la cobertura del TIFF; en ese caso debe elegirse un punto dentro de la malla o generar nuevas capas para esa zona. Los datos de **Mapa de caudales máximos** continúan totalmente independientes y siempre utilizan las fuentes originales de CAUMAX.
+
+## Red > 50 km² rosa y divisoria única de 500 m (1.0.21)
+
+**Red > 50 km²** se representa en **rosa-violeta `#FF1493`, con grosor de 1,30 mm** en QGIS. El estilo se aplica inmediatamente al cargar la capa y vuelve a aplicarse si QGIS o CAUMAX reemplazan su simbología sin retirar el indicador previo de estilo. No se cambia la geometría ni el nombre o la simbología de otras redes.
+
+En el proyecto se conserva únicamente la divisoria vigente de **500 × 500 m** y la última de **25 × 25 m** y **5 × 5 m**, una consulta por resolución. Al sustituir una divisoria gestionada se retira de QGIS su capa antigua y se intenta eliminar exclusivamente el GeoPackage antiguo del almacenamiento privado de HidroCAUMAX, siempre que no lo use otra capa y no esté bloqueado por Windows. Los archivos ajenos, exportaciones manuales, divisorias en edición y bases de datos originales de CAUMAX quedan protegidos.
+
+## Independencia entre consulta de caudales máximos y Método racional (1.0.20)
+
+**Mapa de caudales máximos / Consulta de capas de caudales máximos** utiliza **siempre** los rásteres originales de CAUMAX para la delimitación de «Cuenca hidrográfica» y sus fuentes oficiales de P₀ y precipitación. El cálculo obtiene esas rutas de `caumax.layers._defaultLayerPaths`, nunca de las rutas activas configuradas por el usuario en «Método Racional → Configurar capas de cálculo». Esto incluye el caso en el que las capas racionales personalizadas de **25 × 25 m o 5 × 5 m** cubran el punto de consulta: no se reutilizan en Mapa de caudales máximos. Si falta la pareja nativa o no cubre el punto, se muestra un error explícito, sin mezclar con datos racionales.
+
+**Método racional** mantiene las rutas personalizadas, con sus validaciones de malla ESRI-D8 y parámetros propios. La consulta de caudales máximos conserva X, Y, periodo T y caudal Q de CAUMAX y no sobrescribe los parámetros configurados en ningún momento. La representación rosa anterior de «Red > 50 km²» continúa sin cambios.
+
+## Recuperación de «Cuenca hidrográfica» y resolución MDT (1.0.19)
+
+La consulta de **Mapa de caudales máximos** mantiene el punto y el caudal originales de CAUMAX. Si se han configurado MDT y direcciones D8 personales de **25 × 25 m** o **5 × 5 m** para el método racional y esos recortes no cubren el punto de la consulta de caudales máximos, HidroCAUMAX recupera exclusivamente para ese cálculo las **rutas de MDT y D8 originales (500 m) expuestas por CAUMAX**, previa comprobación de extensión, malla, CRS y valores válidos. Nunca modifica la selección guardada, ni mueve el cierre, ni inventa caudales. Si los archivos nativos tampoco sirven, informa del error de forma explícita.
+
+Los controles **500, 25 y 5 m de Resolución MDT** se muestran desde que se abre «Cuenca hidrográfica», aunque estén provisionalmente deshabilitados hasta validar la cuenca de referencia. Un fallo inicial ya no deja la cabecera indefinidamente en «calculando». Tras completar el análisis, el control recupera sus opciones disponibles y permite volver a delinear con resoluciones finas. Un cambio posterior de rutas configuradas se detecta sin sondear continuamente los rásteres de caudales.
+
+Se mantienen los resultados D8 ESRI, el grosor rosa de 1,30 mm de **Red > 50 km²** y la configuración original de CAUMAX.
+
+## Correcciones de resolución mejorada (1.0.17)
+
+La exportación del ráster de direcciones ESRI D8 valida los códigos sobre la máscara nativa del MDT y comprueba que el GeoTIFF efectivamente guardado puede abrirse. La carpeta predeterminada de exportación sigue siendo `caumax_consulta/ResolucionMejorada`.
+
+En QGIS se conserva la última divisoria **25 × 25 m** y la última **5 × 5 m**, sin duplicados previos. Solo queda un grupo **Drenaje Esri-D8**, asociado al tamaño seleccionado en **Resolución MDT**. Los resultados temporales gestionados antiguos se eliminan cuando se puede demostrar que no están en uso, preservando los archivos exportados manualmente y los datos oficiales. **Cerrar** no borra divisorias; **Limpiar capas** ejecuta directamente la limpieza sin confirmación ni avisos modales posteriores por archivos bloqueados.
+
+## ResolucionMejorada y configuración nativa (1.0.15)
+
+No se crea ni se carga el grupo **HidroCAUMAX · MDT 500 × 500 m · Relieve**. Los grupos antiguos gestionados se retiran al activar el plugin o abrir un proyecto, conservando los archivos y el MDT original de CAUMAX.
+
+La instalación contiene únicamente dos archivos en `ResolucionMejorada`: `Po_Spain_CLC2000_100x100_30N_AdrLBallesteros.tif` y `Po_Spain_CLC2000_100x100_30N_AdrLBallesteros.tif.aux.xml`. El arranque no recupera resultados antiguos ni crea índices de exportación. Esta carpeta sigue siendo el destino inicial de las exportaciones de MDT, direcciones ESRI D8 y red del método racional; se puede elegir otro destino.
+
+**Configurar capas de cálculo** conserva el funcionamiento original de CAUMAX. HidroCAUMAX no sustituye el MDT, las direcciones de flujo, P0, precipitaciones, factor de torrencialidad ni cuenca mínima. Se mantienen las selecciones guardadas y la edición manual. **Valores por defecto** restaura las rutas nativas y la cuenca mínima original de **10 km²**. **Aceptar** guarda esa selección; **Cancelar** conserva la configuración anterior. Si se había aceptado una pareja mejorada anteriormente, se puede volver a la original con **Valores por defecto → Aceptar**.
+
+Abrir **Generar capas resolución mejorada** ya no carga automáticamente los archivos de `ResolucionMejorada` ni crea **HidroCAUMAX mejoradas**. Al actualizar o abrir un proyecto se retira ese antiguo grupo gestionado, conservando todos sus archivos y cualquier capa ajena añadida por el usuario. La carpeta sigue siendo el destino predeterminado de exportación; P0 continúa disponible en las referencias y para selección manual.
+
+Al terminar **Generar capas D8**, el grupo **HidroCAUMAX · Drenaje Esri-D8** queda abierto y sus cuatro leyendas plegadas: **Red de drenaje Esri-D8** y **Relieve sombreado MDT** visibles; **Dirección de flujo D8** y **MDT** desactivados. **Mostrar red** sigue controlando la red. Una nueva generación recupera esta presentación. Las divisorias del mismo punto y resolución se reutilizan aunque cambie la ruta temporal del MDT. Para **25 × 25 m** solo queda cargada la divisoria de la última consulta: al cambiar el punto o el cierre se retira la anterior de QGIS, conservando sus GeoPackages. La variante suavizada, si se solicita, pertenece a esa misma consulta. Al abrir proyectos se retiran los resultados antiguos gestionados; se conservan las capas ajenas y las que están en edición.
+
+**Limpiar capas**, con icono E3 y fondo rojo claro, está en el extremo derecho del recuadro GEA y también a la derecha de **Ajustar punto de cierre** en la ventana D8. Los accesos GEA, D8 y de la barra ejecutan la misma limpieza directamente, sin confirmación. Se retiran de QGIS los resultados y referencias de HidroCAUMAX. Se conservan todos los archivos generados, estén en la carpeta de resultados o en otra ubicación.
+
+La barra muestra icono y texto: **HidroCAUMAX · Capas · Abrir cuenca · Limpiar capas · Actualizar**. El icono C1 de capas queda inmediatamente a la derecha del logo.
+
+El **Calcular** del recuadro GEA introduce primero el **valor medio regional del coeficiente corrector de P0** obtenido de las mismas fuentes y del mismo punto que la ventana nativa de valores recomendados. Después ejecuta el cálculo nativo y abre la tabla y el gráfico. Si no se encuentra un valor válido se informa y no se calcula con un valor inventado. El Calcular original conserva su comportamiento. Los números de la ventana **Valores recomendados** se presentan con coma decimal.
+
+Las exportaciones pueden conservar una copia fuera de la instalación, en `HidroCAUMAX/ResolucionMejorada` dentro del perfil QGIS. **No se restauran automáticamente al abrir QGIS o activar el plugin.** Los resultados que ya están en la carpeta no se borran al arrancar. El botón Actualizar conserva los archivos ajenos al paquete; al sustituir la carpeta completa mediante ZIP o EXE, las copias antiguas quedan separadas y su recuperación es manual. El acceso compatible `data/Po_Spain_CLC2000_100x100_30N_AdrLBallesteros.tif` se mantiene fuera de ResolucionMejorada para proyectos existentes.
+
+## Barra de herramientas HidroCAUMAX
+
+La barra y las herramientas se activan automáticamente al cargar el complemento y al iniciar QGIS con HidroCAUMAX habilitado. De izquierda a derecha: **HidroCAUMAX v.1.0** (logo elegido), **Capas** (icono C1 de capas GIS), **Abrir cuenca**, **Limpiar capas** (icono E3 de capas y escoba) , **Actualizar** y **Ayuda**. Pulsar el logo restaura las herramientas y no las desactiva. Comparte las acciones del menú Complementos; puede moverse u ocultarse durante la sesión y se retira al deshabilitar el complemento en el gestor.
+
+**Limpiar capas** retira del proyecto los resultados y las referencias de HidroCAUMAX, incluido el grupo **HidroCAUMAX · Capas de referencia** y Google Satellite. Cancela las cargas pendientes para evitar que reaparezcan. La barra y los botones GEA/D8 conservan todos los archivos generados, exportaciones, respaldos y cachés. Los archivos de referencia, incluido P0, se conservan siempre. Las capas ajenas y los grupos que las contienen se mantienen. El inicio de otra consulta de cuenca conserva las referencias.
+
+El comando nativo **Cargar capas CAUMAX** encuadra la península ibérica y Baleares con un margen, adaptándose al tamaño del mapa y a su sistema de referencia. El encuadre no se impone al abrir un proyecto existente ni al navegar después.
+
+En **Método racional**, el recuadro inferior contiene un único logo GEA, cuatro botones azules y Limpiar capas en rojo claro al extremo derecho. El Calcular original permanece en la fila superior y sigue calculando únicamente el caudal individual. Véase la [verificación de 1.0.9](docs/verification-1.0.9.md).
+
+
+AEMET · precipitación (inventario histórico), Tramos de ríos · Pfafstetter y Corine Land Cover son capas directas del grupo general, sin un subgrupo intermedio. Los cuatro subgrupos restantes son Extensión zonas inundables, Peligrosidad de inundación · SNCZI, Caracterización agroclimática e IGME.
+
+**Factor R · Erosividad de la lluvia · INES** ocupa el último lugar del grupo de referencia, también cuando se añaden referencias locales opcionales. Se carga con **Capas** y conserva los valores numéricos del servicio oficial; su rampa es **cpt-city `ncl/precip2_17lev`**, compartida con los recortes y sus estilos exportados en IC-5.2 y SNCZI. El cálculo de R de cada cuenca utiliza una descarga local de la ventana necesaria y funciona independientemente de que la referencia esté visible.
+
+## Requisitos
+
+- **QGIS 3.34 a 3.x**, con Python, Qt 5, GDAL y NumPy de su distribución. El código incluye pruebas automatizadas para QGIS; los ensayos con QGIS 3.40.6/GDAL 3.10.3 y los ensayos históricos con Windows corresponden a entregas previas. La nueva entrega requiere comprobarse en sus propios entornos y con los MDT del proyecto.
+- **CAUMAX 3.0 instalado y activo**, con sus capas configuradas. Los datos oficiales de CAUMAX no se distribuyen en este repositorio.
+- **No se requiere instalar ni activar otro complemento de QGIS:** el delineado y el tratamiento espacial utilizan las bibliotecas incluidas con QGIS. No se usan Processing, SAGA, Whitebox ni proveedores de terceros. Si GRASS ya está incluido en la instalación de QGIS se puede utilizar directamente; en Windows de 64 bits, cuando falta, se usa automáticamente el TauDEM integrado.
+- Conexión a los servicios oficiales IGN/CNIG para descargar MDT mejorados. Las fuentes conservan sus condiciones de disponibilidad y uso.
+- La interpretación morfológica funciona localmente y sin conexión. No necesita claves, cuentas ni servicios de IA.
+- En **Windows de 64 bits**, TauDEM 5.5.0, MPI y sus bibliotecas y datos de GDAL/PROJ están incluidos en el ZIP y se preparan automáticamente. **CAUMAX es el único complemento previo**; el usuario no instala otro complemento ni un motor hidrológico adicional. Se reutilizan las bibliotecas de ejecución de C++ de QGIS/Windows. El paquete de ejecutables integrado es para Windows: en Linux/macOS se requieren los motores GRASS o TauDEM/MPI ya disponibles en esa instalación; no se presenta el ZIP de Windows como un runtime multiplataforma.
+
+La versión v1.0.110 se distribuye en el canal **estable** (`experimental=False`). El código contiene controles de cobertura, NoData y errores. Sus resultados deben revisarse con las fuentes y la resolución de cada proyecto.
+
+## Instalación
+
+**Cambio de numeración anterior:** v1.0 reinició la serie pública desde 1.2.13. Los usuarios que aún tengan 1.2.13 deben instalar manualmente el ZIP de la serie 1.0.x; quienes ya tengan 1.0.0 podrán actualizar a 1.0.5 y posteriores desde el gestor de QGIS, con este repositorio habilitado.
+
+
+Descargas de la versión **v1.0.110**:
+
+- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.110/HidroCAUMAX_v1_0_110.zip).
+- [Instalador de Windows](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.110/HidroCAUMAX_v1_0_110_Setup.exe), con icono propio de río en crecida.
+
+**En Windows**, cierra QGIS, ejecuta el instalador y selecciona tu perfil de QGIS 3. El asistente se identifica como **HidroCAUMAX 1.0** y muestra el destino dentro de `%APPDATA%\QGIS\QGIS3\profiles`, trabaja con el usuario actual y no necesita permisos de administrador. Después, abre QGIS con ese perfil y activa HidroCAUMAX. QGIS y CAUMAX original deben estar instalados previamente. Los perfiles ubicados fuera de la carpeta habitual pueden usar el ZIP desde QGIS.
+
+La instalación nueva se prepara antes de sustituir la anterior. Si ya había HidroCAUMAX, se conserva una copia fuera de la carpeta de complementos y el asistente muestra su ubicación. El instalador mantiene los demás perfiles, complementos, ajustes y datos. Su desinstalador retira únicamente los archivos propios de la entrega reconocida. El EXE no tiene firma digital de editor.
+
+**Instalación mediante ZIP**, válida también en Linux y macOS:
+
+1. Utiliza el archivo **HidroCAUMAX_v1_0_110.zip** de la publicación estable, en la sección **Assets** de GitHub Releases.
+2. En QGIS abre **Complementos → Administrar e instalar complementos → Instalar a partir de ZIP** y selecciona el instalable, sin descomprimirlo.
+3. Si ya utilizas HidroCAUMAX, acepta sustituir el complemento anterior y reinicia QGIS para cargar juntos todos los módulos de la nueva versión. La carpeta interna permanece como **caumax_consulta** para conservar la identidad de instalación.
+4. Activa CAUMAX 3.0, carga sus capas y realiza una consulta válida. Pulsa **Cuenca hidrográfica** para abrir las herramientas ampliadas.
+
+La [guía detallada del complemento](src/caumax_consulta/README.md) describe las funciones, los cálculos y las limitaciones de cada sección.
+
+## Capas de referencia
+
+El botón **Capas** de la barra y su acción en **Complementos → HidroCAUMAX** alternan entre cargar y retirar las referencias. Si no hay referencias, se añade **HidroCAUMAX · Capas de referencia** como grupo independiente **inmediatamente encima de CAUMAX_CAPAS**. El grupo principal aparece abierto; las capas y subgrupos nuevos están desactivados y plegados. Si CAUMAX_CAPAS aún no existe, se coloca en la primera posición del árbol. Se respeta esta prioridad de dibujo aunque el proyecto utilice un orden de capas personalizado.
+
+Si ya hay referencias, la siguiente pulsación las retira de QGIS, incluida la capa Google Satellite gestionada por HidroCAUMAX aunque esté fuera del grupo. Si se pulsa mientras se están cargando, cancela la carga y retira las referencias incorporadas hasta ese momento. La siguiente pulsación vuelve a cargarlas. Esta alternancia conserva los archivos del disco, las capas ajenas y los resultados D8, de resolución mejorada y de CAUMAX. El botón aparece marcado cuando hay referencias o una carga en curso; el texto de ayuda indica la acción que realizará.
+
+La carga incorpora estas referencias:
+
+| Capa o subgrupo | Contenido |
+|---|---|
+| Red estaciones AEMET | SHP de 3.249 estaciones con precipitación documentada, diferenciadas por su presencia en los catálogos OpenData consultados. |
+| Peligrosidad de inundación · SNCZI | Calados fluviales en tonos azules para T = 10, 100 y 500 años. |
+| Google Satellite | Imagen de Google mediante conexión XYZ, desactivada inicialmente. |
+| Clasificación Pfafstetter | Tramos de ríos clasificados según Pfafstetter modificado, MITECO. |
+| Caracterización AgroClimática | Las 17 variables del servicio MAPA, incluida la clasificación de Papadakis. |
+| IGME · Mapa Hidrogeológico | Mapa a escala 1:1.000.000 con hidrogeología, cuencas y unidades hidrogeológicas. |
+| Corine Land Cover · Ocupación del suelo | Servicio multiescala oficial del IGN/SCNE: CLC2018, SIOSE2014 y SIOSE AR2017, según la escala de visualización. |
+| HYSOGs250m · Grupos hidrológicos | Capa local para España con grupos A–D y clases dobles. Se sitúa por encima de la ocupación del suelo y tiene transparencia inicial para combinarlas. |
+| LUCAS · Textura USDA | GeoTIFF superficial de 500 m. El archivo obtenido de ESDAC se selecciona en **Complementos → HidroCAUMAX → Cargar textura LUCAS…**. |
+
+Las capas WMS se solicitan al servidor al visualizar el mapa y requieren conexión. El comando conserva el CRS y la extensión actual del proyecto. **Limpiar capas** también retira las referencias y sus grupos vacíos; **Capas** permite cargarlas de nuevo. Cambiar el punto de consulta conserva las referencias.
+
+**Google Satellite** se coloca fuera del grupo de referencias, inmediatamente debajo de **Google Terrain**. Comienza desactivada en cada carga de referencias y se retira con ellas al volver a pulsar **Capas**. Utiliza teselas XYZ del servidor de Google, con atribución a Google y sus proveedores.
+
+Los escenarios SNCZI, las variables agroclimáticas y las capas IGME comienzan desactivados. Al abrir Peligrosidad de inundación · SNCZI o Caracterización agroclimática aparece la lista completa con las leyendas plegadas, sin alterar sus casillas de visibilidad. Si un servicio no responde, se comunican las capas fallidas y las demás pueden seguir cargándose.
+
+El endpoint de ocupación del suelo indicado no muestra CORINE a todas las escalas: utiliza CLC2018 a escala menos detallada que 1:50.000, SIOSE2014 entre 1:50.000 y 1:10.000 y SIOSE AR2017 al acercar más. Esa procedencia se registra en la descripción de la capa.
+
+### Red estaciones AEMET
+
+La capa contiene **3.249 estaciones con precipitación diaria, horaria o mensual documentada**, deduplicadas por indicativo. Se conserva el indicativo como texto, incluidos sus ceros iniciales. Se genera un **Shapefile real de puntos**, con sus archivos auxiliares, en una carpeta persistente del perfil QGIS; puede consultarse sin conexión una vez instalado el complemento. La ruta figura en las propiedades de la capa. Para trasladar un proyecto a otro equipo, copia también todos los archivos del SHP o exporta la capa a un GeoPackage del proyecto.
+
+Los círculos distinguen **859 estaciones identificadas en OpenData** y **2.390 que no figuran en los inventarios consultados**. El cruce usa el indicativo y la unión de los selectores oficiales de climatología y observación convencional de AEMET, comprobados el **25/11/2026**. La ausencia en estos selectores no acredita que una estación carezca de cualquier dato abierto; tampoco se deduce disponibilidad a partir de su condición automática o manual. La clasificación y su alcance quedan registrados en los atributos y la descripción.
+
+La geometría procede de una **copia pública publicada por Esri España en 2017 y atribuida a AEMET**, coherente con los tipos y campos del catálogo MITECO actualizado el **16/04/2016**. No se presenta como inventario completo de estaciones activas en 2026: hay 133 indicativos de los selectores OpenData consultados que no tienen geometría en esta base histórica. Se conservan la atribución a MITECO, las fuentes y las fechas.
+
+Fuentes y procedencia verificadas:
+
+- [IDEE: servicio de Ocupación del suelo](https://www.idee.es/csw-codsi-idee/srv/api/records/spaignwms_OcupacionSuelo).
+- [MITECO: red hidrográfica y Pfafstetter](https://www.miteco.gob.es/es/cartografia-y-sig/ide/descargas/agua/red-hidrografica.html).
+- [MAPA: servicios de Agricultura](https://www.mapa.gob.es/es/cartografia-y-sig/ide/directorio_datos_servicios/agricultura/wms-inspire-agricultura).
+- [MITECO: catálogo WMS de Agua, mapas de peligrosidad](https://www.miteco.gob.es/es/cartografia-y-sig/ide/directorio_datos_servicios/agua/wms-inspire-agua.html).
+- [IGME: Mapa Hidrogeológico de España a escala 1:1.000.000](https://info.igme.es/cartografiadigital/geologica/mapa.aspx?Id=19).
+- [MITECO: estaciones climatológicas AEMET y condiciones de uso](https://www.miteco.gob.es/es/cartografia-y-sig/ide/descargas/otros.html).
+- [Esri España: copia cartográfica AEMET publicada en 2017](https://www.arcgis.com/home/item.html?id=20e0ab17fcf249d1a03a4b5c7b083cb1).
+- [AEMET OpenData: centro de descargas](https://opendata.aemet.es/centrodedescargas/inicio).
+
+## Histórico: cambios incluidos en 1.2.13
+
+- **Cierre automático en Método racional:** al seleccionar MDT de 25 × 25 m o 5 × 5 m se identifica el drenaje correspondiente a la cuenca nativa y se elige el centro de celda admisible más próximo al punto original. Se elimina el veto de orientación del cauce grueso de 500 m que podía abrir innecesariamente el selector manual. **Ajuste Punto de Cierre** sigue disponible.
+- **Comprobación del caso comunicado:** en EPSG:25830, X=346039,5 e Y=4717691,8, el ajuste automático desplaza el cierre 34,02 m con MDT25 y 12,02 m con MDT5. Las cuencas resultantes tienen 14,515625 y 14,491800 km², respectivamente, sin alcanzar el borde del MDT. Se comprobaron la mínima distancia entre todos los candidatos, los cambios de resolución en el diálogo y el guardado/reapertura.
+- **IA en Método racional:** se retira el botón de la cabecera Resolución MDT. El acceso del encabezado Interpretación permanece disponible.
+- **Instalador Windows:** asistente por usuario y perfil de QGIS, icono de crecida, copia de la instalación anterior y desinstalación limitada a sus archivos. El contenido se comprueba contra el mismo ZIP distribuido.
+- **Google Satellite:** nueva capa XYZ, inicialmente desactivada, situada después de SNCZI y antes de Pfafstetter. El catálogo reúne 27 capas en siete subgrupos.
+- **Posición de las capas de referencia:** el grupo se coloca fuera de CAUMAX_CAPAS, inmediatamente encima, para dibujar sus capas sobre las de CAUMAX. La recolocación se aplica también al repetir el comando con todas las capas ya presentes y contempla el orden de dibujo personalizado.
+
+## Histórico: cambios incluidos en 1.2.12
+
+- **Cargar capas HidroCAUMAX:** nuevo comando en **Complementos → HidroCAUMAX** para incorporar un grupo de referencia con CORINE/ocupación del suelo, clasificación Pfafstetter, las 17 variables agroclimáticas, los calados fluviales SNCZI de T10, T100 y T500 el Mapa Hidrogeológico del IGME y la red de estaciones AEMET. Son 25 WMS oficiales y un SHP local de estaciones; no se duplican al repetir el comando.
+- **Cuenca hidrográfica en Método racional:** el botón con el logotipo GEA-UVa aparece a la izquierda de **Generar capas resolución mejorada**, en la misma fila inferior del diálogo nativo.
+- **La misma cuenca nativa:** se abre el diálogo completo de morfología, hipsometría, MDT, suavizado, P₀ y precipitación a partir de la delineación válida del método racional, hasta 50 km². Se comprueban máscara, cierre, CRS y fuentes de terreno antes de aceptar el análisis.
+- **Acceso desde las variables intermedias:** no es necesario haber calculado todavía el caudal final. El resultado Q se presenta como pendiente y solo se incorpora después de un cálculo nativo aceptado y vigente. Cambiar las entradas invalida el Q anterior.
+- **Delineación racional con MDT de 25 × 25 m y 5 × 5 m:** el selector de resolución utiliza las mismas herramientas de descarga, direcciones D8, ajuste del cierre, delineación y suavizado que el diálogo de consulta de capas de caudales máximos, según la cobertura oficial disponible.
+- **Origen conservado:** los proyectos, informes, exportaciones e interpretaciones distinguen el método racional de la consulta de capas de caudales máximos. Las capas ráster Q no se utilizan como sustituto del cálculo racional. Cambiar MDT, cierre o suavizado recalcula las propiedades de la cuenca, sin modificar el Q nativo.
+
+## Histórico: cambios incluidos en 1.2.11
+
+- **Gráficos más compactos:** los dos bloques Qci/T y Pd/T reducen su altura al 90 % de la versión 1.2.10; la altura habitual pasa de 324 a 292 píxeles, con redondeo. El ajuste se aplica también a la disposición vertical de ventanas estrechas.
+- **Informe en una sola fila:** Informe (PDF), Guardar proyecto y Abrir proyecto se alinean a la izquierda. Cerrar ocupa el extremo derecho de esa misma fila, con fondo rojo claro y márgenes más compactos.
+- **Consulta de precipitación:** Consultar T(Pd) comienza en 100 mm para una cuenca nueva. Los proyectos guardados conservan el valor elegido. La casilla Permitir extrapolación se coloca entre las entradas y los resultados, centrada entre las dos filas, igual que en la consulta de caudales.
+- **Tabla morfológica:** filas más compactas con un margen cómodo para el texto; el encabezado conserva su altura y las interpretaciones pueden ocupar varias líneas.
+
+- **Acceso a la cuenca:** el botón Cuenca hidrográfica aumenta su altura un 10 % respecto a 1.2.10.
+
+## Histórico: cambios incluidos en 1.2.10
+
+- **CAUMAX como único complemento previo:** no se depende de otros plugins de QGIS. En Windows de 64 bits el TauDEM incluido permite delinear MDT finos aunque QGIS no tenga GRASS; la selección del motor, la caché y los metadatos distinguen ambos procedimientos.
+- **Limpieza completa del mapa:** Borrar Delineado retira también los contornos temporales, cursos y cruces roja y azul del lienzo, aunque sus capas ya no aparezcan en el listado. Cancela las tareas pendientes y actualiza la representación, manteniendo las capas ajenas.
+- **Verificación de las cuencas finas guardadas:** abrir un proyecto conserva su resultado. Volver a seleccionar 25 m o 5 m comprueba su correspondencia con la cuenca de referencia antes de reutilizar un resultado automático antiguo. Una elección manual explícita conserva su cierre.
+- **Cierre coherente en TauDEM:** la generación parte del cierre ya aceptado. Si sus nuevas direcciones producen otra cuenca, se comprueba su correspondencia espacial; un cambio manual de cierre invalida la caché anterior.
+- **Capas mejoradas en Método racional:** el nuevo botón inferior Generar capas resolución mejorada abre una ventana independiente no modal, sin modificar el tamaño del diálogo nativo de CAUMAX. Tiene selector de MDT propio, ocupa la anchura disponible y funciona sin abrir Cuenca hidrográfica. Los cuatro botones internos aumentan al 110 % en anchura y altura.
+- **Presentación compacta:** los gráficos Qci/T y Pd/T reducen su altura al 90 %, las filas de caudales se ajustan al texto y los resúmenes de P₀ y precipitación ocupan dos líneas. El botón de precipitación aumenta su anchura al 110 %. Se retira el recuadro de observaciones bajo la tabla morfológica.
+
+## Histórico: cambios incluidos en 1.2.9
+
+- **Análisis IA directo en la tabla:** ambos botones solicitan únicamente 19 comentarios técnicos breves, sin generar seis apartados adicionales que agotan el límite de texto del servicio. Solo se muestran respuestas completas y validadas; un indicador de límite no invalida por sí mismo un JSON terminado. No se abre otra ventana.
+- **Botón del encabezado:** icono blanco de IA y diseño azul oscuro, con la misma altura que la fila del encabezado; el título y el botón comparten la columna sin superponerse.
+- **Resolución MDT:** el botón superior se coloca a la derecha de ese título y se elimina la fila adicional que ocupaba.
+- **Estado y errores:** durante la petición se desactivan ambos botones. El estado, los errores y los segundos de espera del servicio aparecen en su texto de ayuda, sin ventanas emergentes. Cambiar los datos o cerrar la cuenca cancela la petición pendiente y descarta respuestas antiguas.
+
+## Histórico: cambios incluidos en 1.2.8
+
+- **Cierre de la malla de 500 m:** se utiliza el centro de la celda que contiene el punto original, transformado al CRS del MDT. La cuenca se delimita con las direcciones D8 desde esa celda. En los MDT mejorados el punto original sigue siendo la referencia para determinar el cierre y para cualquier ajuste manual posterior.
+- **Refinamiento de 25 m y 5 m:** se contrasta la cuenca de cada cierre candidato con la superficie de la cuenca original, mediante la acumulación D8 de la malla fina. Se conserva la celda del clic cuando corresponde a esa cuenca; de lo contrario, se busca un cierre próximo sobre una única cadena de drenaje compatible. Una pequeña escorrentía lateral no se acepta como sustituto del río original. Las situaciones sin correspondencia inequívoca requieren selección manual.
+- **Validación de las fuentes:** se comprueban cobertura, NoData y dirección D8. Una incidencia debe resolverse con los datos adecuados o mediante una elección manual expresa; las fuentes y el punto original permanecen registrados.
+- **Ajuste manual repetido:** **Ajuste Punto de Cierre** mantiene el selector abierto tras aplicar y recalcular. Permite mover el cierre Norte, Sur, Este u Oeste, con pasos en celdas, y utilizar **Elegir en el mapa**. Puede elegirse cualquier celda válida de la extensión disponible; cada aplicación recalcula divisoria, curso y parámetros.
+- **Borrar Delineado para toda la sesión:** la fila queda **Malla de celdas → Ajuste Punto de Cierre → Borrar Delineado**. El borrado retira los trazados, marcadores y capas generadas de divisoria, curso, MDT y drenaje de todas las consultas de la sesión, incluidas las ya cerradas. Conserva las capas del usuario, las fuentes y los cálculos de las ventanas abiertas. Las tareas pendientes no vuelven a dibujar lo borrado; un ajuste o cambio de resolución explícito permite representarlo de nuevo.
+- **Nuevo punto rojo, mapa limpio:** cada nuevo clic de consulta retira los delineados anteriores y cierra sus ventanas antes de calcular el nuevo punto. Así no se mezclan un curso o una divisoria de una consulta anterior con el resultado nuevo.
+- **MDT y relieve de la resolución activa:** en IC-5.2 y SNZI, seleccionar 25, 5 o 2 m muestra las capas **Relieve MDT** y **Altitud MDT** de esa resolución y oculta los demás grupos mejorados. Al volver a 500 m se ocultan los grupos de relieve mejorado.
+- **Tabla y suavizado compactos:** el tramo central se etiqueta Longitud curso principal 10%-85% (L10-85), la columna Parámetro ocupa menos ancho y los valores ausentes se muestran como n.d. Exportar shape se sitúa a la derecha de Grado; el resumen de suavizado utiliza coma decimal y altura ajustada al contenido.
+- **Cabecera compacta:** Análisis IA, con icono propio a la izquierda del texto, ocupa la esquina superior derecha fija. El MDT activo, punto original, caudal y datos del cierre se agrupan en un recuadro blanco de Resolución MDT, debajo de su mensaje de estado.
+- **Interpretaciones de IA en la tabla:** la columna Interpretación empieza vacía y su encabezado incluye el botón Análisis IA a la derecha. Al completar la consulta, aparecen las 19 interpretaciones del informe. Los cambios de los resultados vacían la columna; las respuestas de un análisis anterior no sustituyen las de la cuenca activa.
+- **Resumen de P₀:** las etiquetas se abrevian a Mín, Máx y Desv. típ, y se retira la línea de cobertura del panel. Los estadísticos y sus datos de cobertura se conservan para el cálculo, los proyectos y el informe.
+- **Panel de precipitación:** botón de cálculo en una sola línea, filas más compactas y etiquetas Mín, Máx y Desv. típ. espacial en la consulta, con los mismos valores calculados.
+- **Generación de capas:** Generar capas D8, Umbral inicio corriente, Automático y Mostrar red comparten una fila compacta. El MDT se carga en QGIS tan pronto como se dispone de él, incluso antes de terminar la red; al completarse, se añade como tercera capa al grupo de drenaje con nombre «MDT 25x25m» (o el correspondiente a la resolución seleccionada), sobre una capa auxiliar de sombreado y con rampa de elevaciones natural. Se retira el botón Cancelar cálculo y los productos se titulan Modelo Digital Terreno, Direcciones de Drenaje y Red de drenaje, centrados sobre sus botones.
+- **Proyectos anteriores:** se restauran los resultados y cierres guardados, incluidos los ajustes automáticos históricos y las elecciones manuales. Una nueva consulta aplica el procedimiento vigente; abrir un archivo anterior no recalcula ni desplaza su cierre.
+
+Se conservan la comprobación de actualizaciones desde QGIS, la tabla con un máximo de dos decimales y los controles compactos de **Generación capas resolución mejorada**, con Esri-D8 predeterminado y direcciones CAUMAX/ESRI. El punto original y su caudal CAUMAX permanecen registrados: modificar manualmente el cierre no recalcula el caudal oficial del punto consultado.
+
+La delimitación utiliza centros de celdas y conectividad D8. Su geometría y detalle dependen de la resolución y calidad del MDT. El curso principal se calcula dentro de la cuenca de la celda seleccionada.
+
+### Histórico: interfaz y funciones conservadas de 1.2.5
+
+- **Interfaz compacta:** resoluciones `500mx500m`, `25mx25m`, `5mx5m`, `2mx2m` y `0,5mx0,5m`, en una fila cuando caben; MDT activo y punto original en la misma línea. Los paneles P₀ y precipitación diaria quedan separados.
+- **Análisis IA:** botones azul oscuro con icono blanco en el título Resolución MDT y en el encabezado Interpretación. Genera las interpretaciones de los 19 parámetros usando también P₀, Pd y los cuantiles disponibles, con un enfoque aplicado a la Norma 5.2-IC. Envía únicamente los valores necesarios, sin coordenadas, archivos ni rutas. Se ejecuta sin bloquear QGIS y rellena directamente la tabla.
+- **Gráficos:** HI con título único, casilla adimensional dentro del recuadro blanco, altitudes enteras y ejes adimensionales de 0 a 1 cada 0,10. Títulos, ejes y marcas de los cuantiles aumentan un 10 %. Se retiran textos redundantes y se compacta la consulta Q(T)/T(Q).
+- **Precipitación:** media Pd(T) y periodo obtenido T(Pd) destacados en negrita; aclaración «Desviación típica espacial», sin confundirla con variación entre años o error de la media.
+- **Correcciones de cálculo y guardado:** lectura de escala y desplazamiento GDAL en caudales, aceptación del cierre sobre el borde de una divisoria suavizada y preparación completa de las resoluciones antes de guardar el proyecto.
+
+El [registro de la revisión](src/caumax_consulta/CHANGELOG.md) explica los cambios y sus límites. Se conservan las funciones de la 1.2.4 descritas a continuación.
+
+### Histórico: funciones conservadas de la 1.2.4
+
+- **Generar capas D8** utiliza el TauDEM real incluido en Windows de 64 bits. Los componentes se preparan automáticamente en una carpeta privada del usuario, sin descargas adicionales ni cambios en las bibliotecas de QGIS. La extracción y el cálculo se ejecutan en segundo plano; al cerrar la consulta se cancelan sus tareas pendientes. El motor predeterminado se utiliza directamente, sin selector de carpeta externa.
+- Curva hipsométrica: eje horizontal dimensional con marcas enteras y aproximadamente diez divisiones. Para cuencas menores de 1 km², el eje muestra m². Los valores internos mantienen su precisión.
+
+La representación del MDT conserva una paleta natural de verdes salvia luminosos, ocres suaves y tonos de roca, y un sombreado más marcado para apreciar el relieve. El cambio es visual; conserva la ventana de referencia cercana al tamaño de la cuenca.
+
+- Paleta natural de **verdes salvia luminosos, ocres suaves y tonos de roca**, combinada con **sombreado con luz del noroeste más marcado**. Los ajustes afectan a la representación, sin modificar las cotas del MDT ni los cálculos hidrológicos.
+- Las divisorias original y suavizada permanecen como capas de QGIS al cerrar el diálogo, hasta pulsar **Borrar Delineado** o señalar un nuevo punto de consulta. Sus archivos GeoPackage se conservan dentro del perfil; la limpieza del mapa no borra los datos de disco.
+- La ventana de referencia es el rectángulo que encierra la cuenca, ampliado un **10 % por cada lado**. El rango de cotas se obtiene de su intersección con el encuadre visible. Al acercar el mapa, utiliza el área visible dentro de ese entorno.
+- Si el mapa queda completamente fuera del entorno de la cuenca, utiliza una ventana centrada en el lienzo y limitada al tamaño de ese entorno: **1,2 veces la anchura y la altura del rectángulo de la cuenca**. Una vista lejana no incorpora automáticamente las cotas de todo el MDT.
+- Los proyectos antiguos sin este contexto mantienen el ajuste al área visible hasta abrir la consulta o recalcular, que incorpora el entorno de referencia.
+
+Se conservan las cotas y la malla del archivo, el suavizado, las tablas, las consultas y las exportaciones. Dentro de una consulta, la visibilidad de los grupos de curso y divisoria sigue la resolución activa. Los nuevos grupos de terreno nacen desmarcados y conservan después la elección del usuario; las capas oficiales mantienen su visibilidad. Un nuevo punto de consulta retira los resultados generados anteriormente. La interpolación cúbica spline suaviza exclusivamente la representación en pantalla antes de calcular las sombras. La luz del noroeste a 35° y el realce vertical visual ×3 destacan las laderas; no cambian las elevaciones ni las pendientes calculadas.
+
+## Estructura
+
+| Ruta | Contenido |
+|---|---|
+| `src/caumax_consulta/` | Código y recursos del complemento instalable. |
+| `tests/` | Pruebas de cálculo, interfaz, persistencia, exportación y empaquetado. |
+| `scripts/` | Preparación y publicación de versiones. |
+| `packaging/windows/` | Asistente NSIS e icono del instalador Windows. |
+| `.github/workflows/` | Automatización de distribución y del índice de complementos. |
+
+No se incluyen capas de proyectos, sesiones guardadas, cachés, credenciales ni registros locales de validación. Los ensayos generan sus datos de prueba; algunos requieren una instalación externa de CAUMAX, GRASS o TauDEM y se omiten cuando falta ese requisito.
+
+## Preparar una versión
+
+El empaquetado utiliza **Python 3.10 o posterior** y su biblioteca estándar; no necesita iniciar QGIS:
+
+```text
+python scripts/build_release.py --output dist --tag v1.0.110
+```
+
+Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. Los archivos resultantes quedan fuera del control de versiones mediante `.gitignore`.
+
+Para añadir el instalador Windows se necesitan **NSIS (`makensis`) y 7-Zip (`7z` o `7zz`)** en la máquina de compilación. No se requiere Python en el equipo donde se ejecuta el instalador:
+
+```text
+python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_110.zip --manifest dist/release_manifest.json --output-dir dist
+python scripts/build_release.py --output dist --tag v1.0.110 --reuse-zip dist/HidroCAUMAX_v1_0_110.zip --installer dist/HidroCAUMAX_v1_0_110_Setup.exe --installer-manifest dist/installer_manifest.json
+```
+
+El empaquetador verifica los archivos realmente contenidos en el EXE frente al ZIP, registra las fuentes y la versión del compilador y añade el instalador a las sumas SHA-256 y la página de descarga. El ZIP es reproducible byte a byte; no se presupone que dos versiones distintas de NSIS produzcan un EXE idéntico.
+
+## Pruebas
+
+La validación de esta revisión incluye ajustes manuales repetidos, limpieza global con callbacks tardíos, preservación de capas ajenas, visibilidad del MDT y recuperación de proyectos anteriores. El resultado consolidado se registra en el [historial de la versión](src/caumax_consulta/CHANGELOG.md).
+
+Para verificar el empaquetado, desde la raíz del repositorio:
+
+```text
+python -m unittest discover -s tests -p test_release_packaging.py -v
+```
+
+Las pruebas funcionales deben ejecutarse con **el Python de QGIS**, que proporciona `qgis`, PyQt, GDAL y NumPy. Las pruebas de informes necesitan además `pypdf`. Un ejemplo para las secciones de caudales, precipitación e informes, desde `tests/`, es:
+
+```text
+python -m unittest test_flow_quantiles test_basin_hydrology_widget test_reports test_rational_export -v
+```
+
+En Windows puede usarse el lanzador `python-qgis-ltr.bat` o el equivalente de la instalación en lugar de `python`. No se fija una ruta de instalación personal. `tests/check_qgis_env.py` permite comprobar las versiones de QGIS y GDAL del intérprete seleccionado.
+
+Se conservan las regresiones de geometría suavizada, lectura GDAL, guardado completo por resolución y distribución de controles. La interpretación automática añade pruebas de clases y límites, datos ausentes, diferencias entre definiciones y actualización de las filas sin solicitudes de red. Las pruebas del antiguo módulo IA se mantienen como cobertura histórica de código sin conexión a la interfaz actual. Las capas originales del caso de la captura no se distribuyen con el repositorio.
+
+## Publicación y actualizaciones desde QGIS
+
+La distribución se prepara para **GitHub Releases** y para un índice de complementos de QGIS publicado mediante **GitHub Pages**. El flujo de publicación es:
+
+1. Actualizar la versión en los metadatos y verificar el código.
+2. Generar y comprobar el paquete.
+3. Publicar la etiqueta y el instalable correspondientes.
+4. Actualizar `plugins.xml` para que el administrador de complementos de QGIS pueda ofrecer esa versión.
+
+**Para publicar las siguientes versiones:** guarda los cambios de código, ejecuta `python scripts/prepare_next_version.py --version 1.0.6` (o la versión superior correspondiente), añade la nota al `CHANGELOG.md` y sube los archivos conjuntamente a `main`. GitHub Actions detecta el cambio de `metadata.txt`, valida y compila el ZIP y el instalador, realiza la prueba real de Windows, crea la etiqueta y la Release y publica el índice QGIS. Si falla una fase, se detiene sin marcar el paquete como actualizado. Las publicaciones anteriores se conservan para poder recuperar una versión.
+
+El índice es `https://jmdiez2026.github.io/HidroCAUMAX/plugins.xml`. Añádelo una sola vez en **Complementos → Administrar e instalar complementos → Configuración → Repositorios de complementos**. Desde 1.0.10, el botón **Actualizar** descarga y verifica el paquete de la publicación, conserva las exportaciones y recarga el complemento sin abrir el gestor. Las comprobaciones automáticas solo avisan; instalar requiere pulsar Actualizar. Se rechaza la instalación mientras haya tareas pendientes y se intenta restaurar la versión anterior si falla. El gestor de QGIS sigue siendo una alternativa. No hace falta descargar otro ZIP ni utilizar el servidor oficial de QGIS. La publicación requiere autenticación y acceso al repositorio. La carpeta interna `caumax_consulta` se conserva en las siguientes versiones.
+
+## Licencia y recursos externos
+
+El material de partida no incluye un archivo `LICENSE` ni una declaración explícita de licencia del código de HidroCAUMAX. No se ha añadido ni supuesto una licencia. Queda pendiente que su titular la defina antes de ofrecer permisos de reutilización.
+
+CAUMAX, QGIS, GRASS GIS, TauDEM y las cartografías oficiales son proyectos o recursos externos y conservan sus propias condiciones. El logotipo incluido se mantiene como recurso de la aplicación; su presencia no atribuye una licencia de marca ni de reutilización independiente.
+
+
+## Nombre, ayuda y mapa inicial
+
+El nombre visible es **HidroCAUMAX v.1.0** y la versión técnica de esta entrega es **1.0.10**. La barra muestra texto junto a todos los iconos y termina en **Ayuda**. Este botón abre un diálogo con las diez páginas del manual incluido, generado como PDF y disponible sin conexión. **Abrir PDF** abre el mismo documento en el lector del equipo. El PDF y sus vistas se incluyen en `docs/manual/`; `scripts/build_manual.py` permite regenerarlos a partir del contenido y las capturas de `docs/manual_sources/`.
+
+Al cargar las capas originales de CAUMAX se apaga **Mapas raster del IGN** y se activa **Google Terrain**, como fondo fuera de CAUMAX_CAPAS, manteniendo el encuadre inicial. Se reutiliza si ya existe. La capa vectorial denominada **Red > 50 km²** recibe rosa intenso `#ff1493`, sin cambiar sus geometrías, grosor ni las otras redes. El cambio se aplica también a la capa ya cargada al activar el plugin.
+
+
+El P0 incluido recibe automáticamente una rampa **RdYlGn rojo → amarillo → verde**, de 0 a 152, con **16 clases por cuantiles**, interpolación lineal y etiquetas enteras. La capa sigue apagada inicialmente. Google Satellite se sitúa debajo de Google Terrain, fuera del grupo general. Al abrir los grupos **Caracterización agroclimática** y **Peligrosidad de inundación · SNCZI** se muestran todas sus capas con las leyendas plegadas; cada leyenda puede abrirse individualmente después.

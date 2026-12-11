@@ -109,4 +109,256 @@ class RationalOriginalLayoutTests(unittest.TestCase):
                   for widget, _, _ in items}
         for name, old_position in expected.items():
             if name not in RESULT_CONTROLS | packed:
-                self.assertEqual(positi
+                self.assertEqual(positions(self.dialog)[name], old_position)
+        label = self.dialog.label_20
+        recommended = self.dialog.btnRecommendedValues
+        self.assertLessEqual(recommended.x() - label.geometry().right(), 4)
+        for field in (self.dialog.txtX, self.dialog.txtY):
+            line = field.parentWidget().layout().itemAt(0).layout()
+            preceding = line.itemAt(line.indexOf(field) - 1).widget()
+            self.assertLessEqual(field.x() - preceding.geometry().right(), 4)
+        self.assertEqual(self.controller.sections.river_toggle.x(), self.dialog.groupBox_2.x())
+        period_label = self.dialog.label_18
+        self.assertLessEqual(period_label.x(),
+                             self.dialog.groupBox_2.layout().contentsMargins().left() + 4)
+        actual_root = [self.dialog.layout().itemAt(index).widget()
+                       or self.dialog.layout().itemAt(index).layout()
+                       for index in range(self.dialog.layout().count())]
+        scroll = self.dialog.findChild(QScrollArea, 'HidroCAUMAXNativeVariablesScroll')
+        self.assertIs(scroll.widget(), self.dialog.groupBox_5)
+        actual_root.remove(self.controller.sections.river_toggle)
+        actual_root[actual_root.index(scroll)] = self.dialog.groupBox_5
+        self.assertEqual(actual_root, self.original_root)
+        self.assertEqual(expected['btnRecommendedValues'][1][0], expected['txtP0Corrector'][1][0])
+        self.assertEqual(expected['txtRainfall'][1][1], 2)
+        self.assertEqual(len(self.dialog.findChildren(QScrollArea)), 1)
+        self.assertGreaterEqual(self.dialog.width(), self.dialog.minimumWidth())
+        self.assertIsNone(getattr(self.dialog, '_hidrocaumax_rational_layout', None))
+        self.assertEqual(set(self.controller.edges.handles), {
+            'Left', 'Right', 'Top', 'Bottom',
+            'TopLeft', 'TopRight', 'BottomLeft', 'BottomRight',
+        })
+        self.assertEqual(self.dialog.groupBox_2.title(),
+                         'Periodo de retorno (entre 2 y 500; desplegable o manual)')
+
+    def test_native_labels_are_complete_single_lines_at_minimum_width(self):
+        self.prepare()
+        self.styles = apply_rational_value_styles(self.dialog)
+        for width in (self.dialog.minimumWidth(), self.dialog.width() + 200):
+            self.dialog.resize(width, self.dialog.height())
+            self.flush()
+            self.controller.fit()
+            self.flush()
+            for label in self.dialog.groupBox_5.findChildren(QLabel):
+                if label.text():
+                    wrapped = label.objectName() in {
+                        'labelCorrectedRainfall', 'labelClimateChangeCcc',
+                        'labelComputedRainfall', 'label_11', 'label_13', 'label_20',
+                        'labelIntensity',
+                    }
+                    self.assertEqual(label.wordWrap(), wrapped, label.objectName())
+                    if not wrapped:
+                        self.assertGreaterEqual(label.width(), label.sizeHint().width(), label.objectName())
+                    self.assertGreaterEqual(label.height(), label.heightForWidth(label.width()), label.objectName())
+            self.assertEqual(self.controller._scroll.horizontalScrollBar().maximum(), 0)
+        self.assertLess(self.dialog.label_20.width(), self.dialog.groupBox_5.width() * .8)
+
+    def test_result_document_actions_follow_outputs_and_keep_original_buttons_and_signals(self):
+        dialog = self.dialog
+        names = ('btnCalculate', 'btnFrequencyLaw', 'btnFitInfo', 'btnReport', 'btnClose')
+        buttons = {name: getattr(dialog, name) for name in names}
+        flow_width, period_width = dialog.txtResultFlow.width(), dialog.txtResultReturnPeriod.width()
+        spies = {name: QSignalSpy(button.clicked) for name, button in buttons.items()}
+        self.prepare()
+        from types import SimpleNamespace
+        from caumax_consulta.rational_layers_bridge import RationalLayersBridge
+        gea_buttons = [QPushButton(text, dialog) for text in ('Cierre', 'D8', 'Cuenca')]
+        for button in gea_buttons:
+            button.setFixedHeight(22)
+            button.hide()
+        binding = SimpleNamespace(dialog=dialog, closure_button=gea_buttons[0],
+                                  d8_button=gea_buttons[1], basin_button=gea_buttons[2])
+        RationalLayersBridge._group_save_button(binding)
+        self.flush()
+        self.assertEqual({button.height() for button in buttons.values()}, {gea_buttons[0].height()})
+        points = {name: button.mapTo(dialog, QPoint()) for name, button in buttons.items()}
+        calc, graph, info, report, close = (points[name] for name in names)
+        self.assertEqual(graph.y(), info.y())
+        self.assertEqual(report.y(), close.y())
+        self.assertEqual(graph.y(), report.y())
+        self.assertEqual(calc.x(), graph.x())
+        self.assertLess(calc.y(), graph.y())
+        self.assertLess(graph.x(), info.x())
+        self.assertLess(info.x(), report.x())
+        self.assertLess(report.x(), close.x())
+        # Calculation and outputs form one line without overlaps.
+        result_line = (buttons['btnCalculate'], dialog.label_5, dialog.txtResultFlow,
+                       dialog.label_6, dialog.txtResultReturnPeriod)
+        for previous, following in zip(result_line, result_line[1:]):
+            self.assertLessEqual(previous.mapTo(dialog, QPoint()).x() + previous.width(),
+                                 following.mapTo(dialog, QPoint()).x())
+        centers = [widget.mapTo(dialog, widget.rect().center()).y() for widget in result_line]
+        self.assertLessEqual(max(centers) - min(centers), 2)
+        actions = tuple(buttons[name] for name in names[1:])
+        for previous, following in zip(actions, actions[1:]):
+            self.assertLessEqual(previous.mapTo(dialog, QPoint()).x() + previous.width(),
+                                 following.mapTo(dialog, QPoint()).x())
+        # Both pairs must also remain visible when the dialog is narrowed.
+        dialog.resize(dialog.minimumWidth(), dialog.height())
+        self.flush()
+        self.assertEqual(buttons['btnFrequencyLaw'].mapTo(dialog, QPoint()).y(),
+                         buttons['btnFitInfo'].mapTo(dialog, QPoint()).y())
+        self.assertEqual(buttons['btnReport'].mapTo(dialog, QPoint()).y(),
+                         buttons['btnClose'].mapTo(dialog, QPoint()).y())
+        self.assertLessEqual(dialog.txtResultFlow.width(), (flow_width + 1) // 2)
+        self.assertLessEqual(dialog.txtResultReturnPeriod.width(), (period_width + 1) // 2)
+        for name, button in buttons.items():
+            self.assertIs(getattr(dialog, name), button)
+            self.assertGreaterEqual(button.width(), button.fontMetrics().horizontalAdvance(button.text()), name)
+            self.assertTrue(dialog.rect().contains(QRect(button.mapTo(dialog, QPoint()), button.size())))
+            button.setEnabled(True)
+            button.click()
+            self.assertEqual(len(spies[name]), 1)
+
+    def test_four_edges_and_corners_resize_without_losing_native_controls(self):
+        self.prepare()
+        dialog = self.dialog
+        size = dialog.size()
+        self.assertLess(dialog.minimumHeight(), size.height())
+        self.assertGreater(dialog.maximumHeight(), size.height())
+        self.assertFalse(dialog.isSizeGripEnabled())
+        self.controller.edges._start_system_resize = Mock(return_value=False)
+        fixed_rows = positions(dialog)
+        for name, delta in (
+                ('Left', QPoint(-40, 0)), ('Right', QPoint(40, 0)),
+                ('Top', QPoint(0, -35)), ('Bottom', QPoint(0, 35)),
+                ('TopLeft', QPoint(-40, -35)), ('TopRight', QPoint(40, -35)),
+                ('BottomLeft', QPoint(-40, 35)), ('BottomRight', QPoint(40, 35))):
+            dialog.resize(size)
+            self.flush()
+            before = dialog.geometry()
+            handle = self.controller.edges.handles[name]
+            origin = handle.mapToGlobal(handle.rect().center())
+            for kind, point in ((QEvent.MouseButtonPress, origin),
+                                (QEvent.MouseMove, origin + delta),
+                                (QEvent.MouseButtonRelease, origin + delta)):
+                button = Qt.NoButton if kind == QEvent.MouseMove else Qt.LeftButton
+                buttons = Qt.NoButton if kind == QEvent.MouseButtonRelease else Qt.LeftButton
+                event = QMouseEvent(kind, QPointF(handle.mapFromGlobal(point)), QPointF(point),
+                                    button, buttons, Qt.NoModifier)
+                self.app.sendEvent(handle, event)
+                self.flush()
+            expected_size = size + QSize(abs(delta.x()), abs(delta.y()))
+            self.assertEqual(dialog.size(), expected_size)
+            if 'Left' in name:
+                self.assertEqual(dialog.geometry().right(), before.right())
+            if 'Right' in name:
+                self.assertEqual(dialog.geometry().left(), before.left())
+            if 'Top' in name:
+                self.assertEqual(dialog.geometry().bottom(), before.bottom())
+            if 'Bottom' in name:
+                self.assertEqual(dialog.geometry().top(), before.top())
+            self.controller.fit()
+            self.flush()
+            self.assertEqual(dialog.size(), expected_size)
+            self.assertEqual(positions(dialog), fixed_rows)
+
+    def test_short_window_scrolls_variables_and_keeps_results_and_footer_visible(self):
+        self.available.return_value = QRect(0, 0, 1366, 540)
+        self.prepare()
+        dialog = self.dialog
+        scroll = self.controller._scroll
+        self.assertLess(dialog.height(), self.original_size.height())
+        self.assertLessEqual(dialog.frameGeometry().height(), 540)
+        self.assertGreater(scroll.verticalScrollBar().maximum(), 0)
+        for name in ('groupBox_4', 'btnCalculate', 'btnClose'):
+            widget = getattr(dialog, name)
+            self.assertTrue(dialog.rect().contains(QRect(widget.mapTo(dialog, QPoint()), widget.size())))
+        scroll.ensureWidgetVisible(dialog.txtCorrectedP0)
+        self.flush()
+        field = QRect(dialog.txtCorrectedP0.mapTo(scroll.viewport(), QPoint()), dialog.txtCorrectedP0.size())
+        self.assertTrue(scroll.viewport().rect().contains(field))
+        requested = QSize(dialog.width() + 40, dialog.minimumHeight() + 20)
+        dialog.resize(requested)
+        self.controller.fit()
+        self.flush()
+        self.assertEqual(dialog.size(), requested)
+
+    def test_decimal_styles_dynamic_link_and_GEA_fit_without_geometry_feedback(self):
+        dialog = self.dialog
+        dialog.txtRainfall.setText('80.76123456')
+        changes = QSignalSpy(dialog.txtRainfall.textChanged)
+        self.prepare()
+        frame = QFrame(dialog)
+        frame.setObjectName('HidroCAUMAXRationalActionFrame')
+        row = QHBoxLayout(frame)
+        for text in ('GEA', 'IC-5.2 Análisis Cuenca', 'Guardar Cierre', 'Guardar Divisoria'):
+            row.addWidget(QPushButton(text, frame))
+        dialog.layout().addWidget(frame)
+        self.decimal = RationalDecimalPresentation(dialog)
+        self.styles = apply_rational_value_styles(dialog)
+        self.flush()
+        self.controller.fit(finalize_initial=True)
+        self.flush()
+        self.assertEqual(self.controller._scroll.verticalScrollBar().maximum(), 0)
+        settled = dialog.size()
+        for _ in range(12):
+            self.decimal.sync()
+            self.styles.sync()
+            self.flush()
+            self.assertEqual(dialog.size(), settled)
+        self.assertEqual(dialog.txtRainfall.text(), '80.76123456')
+        self.assertEqual(len(changes), 0)
+        self.assertTrue(dialog.rect().contains(QRect(frame.mapTo(dialog, QPoint()), frame.size())))
+        rich = QTextDocument()
+        rich.setHtml(dialog.labelRainfall.text())
+        self.assertFalse(rich.find('[CEDEX]').charFormat().fontItalic())
+        self.assertEqual(rich.find('[CEDEX]').charFormat().foreground().color().name(), '#000000')
+        self.assertFalse(rich.find('Serie histórica').charFormat().isAnchor())
+        self.assertEqual(rich.find('HidroMet ESP').charFormat().anchorHref(), HIDROMET_ESP_URL)
+        block = rich.begin()
+        image_heights = []
+        while block.isValid():
+            iterator = block.begin()
+            while not iterator.atEnd():
+                fmt = iterator.fragment().charFormat()
+                if fmt.isImageFormat():
+                    image_heights.append(fmt.toImageFormat().height())
+                    self.assertEqual(fmt.anchorHref(), HIDROMET_ESP_URL)
+                iterator += 1
+            block = block.next()
+        self.assertEqual(image_heights, [dialog.txtRainfall.height()])
+
+    def test_previously_responsive_dialog_can_restore_its_native_rows_and_size(self):
+        responsive = make_rational_dialog_responsive(self.dialog)
+        self.flush()
+        self.dialog.resize(800, 700)
+        self.flush()
+        self.controller = keep_rational_dialog_native(self.dialog)
+        self.flush()
+        self.assertTrue(responsive._disposed)
+        self.assertEqual(self.controller.original_size, self.original_size)
+        self.assertEqual(len(self.dialog.findChildren(QScrollArea)), 1)
+        restored = positions(self.dialog)
+        packed = {widget.objectName() for _, _, items in self.controller.sections._packed_rows
+                  for widget, _, _ in items}
+        rain_grid, (rain_row, _, _, _) = self.original_positions['labelRainfall']
+        intensity_row = (self.original_positions['txtIntensity'][1][0]
+                         + int(self.original_positions['txtIntensity'][1][0] > rain_row))
+        for name, (g, (r, col, rs, cs)) in self.original_positions.items():
+            if name not in RESULT_CONTROLS | {'labelRainfall'} | packed:
+                if g == rain_grid and name.startswith('label') and col == 0 and name != 'label_20':
+                    cs = 2
+                shifted = r + int(g == rain_grid and r > rain_row)
+                shifted += int(g == rain_grid and shifted > intensity_row)
+                self.assertEqual(restored[name], (g, (shifted,
+                                                    col, rs, cs)))
+        self.controller.dispose()
+        self.assertFalse(self.dialog.findChildren(QScrollArea))
+        self.assertIsNone(getattr(self.dialog, '_hidrocaumax_edge_resize', None))
+        self.assertEqual(positions(self.dialog), self.original_positions)
+        self.assertEqual(self.dialog.size(), self.original_size)
+
+
+if __name__ == '__main__':
+    unittest.main()

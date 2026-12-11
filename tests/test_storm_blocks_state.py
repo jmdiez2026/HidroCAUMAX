@@ -93,4 +93,66 @@ class StormBlocksStateTests(unittest.TestCase):
 
     def test_zero_duration_draft_survives_without_becoming_a_valid_storm(self):
         config = normalise_controls(legacy_controls())
-        config.update(duration_mode='custom', duration_hours=0., block_
+        config.update(duration_mode='custom', duration_hours=0., block_minutes=0.)
+        self.assertEqual(normalise_controls(config), config)
+        state = dict(version=1, controls=config, inputs=inputs())
+        checked = normalise_storm_state(json.loads(json.dumps(state, allow_nan=False)))
+        self.assertEqual(checked, state)
+        with self.assertRaisesRegex(ValueError, 'mayor que cero'):
+            calculate_storm(checked['inputs'], duration_mode='custom',
+                            duration_hours=checked['controls']['duration_hours'])
+
+    def test_legacy_invalid_domain_draft_is_preserved_and_calculation_still_rejects_it(self):
+        migrated = normalise_controls(legacy_controls(block_count=1000, block_minutes=3.))
+        self.assertEqual(migrated['duration_hours'], 50)
+        self.assertEqual(migrated['block_count'], 1000)
+        self.assertEqual(migrated['block_minutes'], 3.)
+        self.assertEqual(normalise_controls(migrated), migrated)
+        with self.assertRaisesRegex(ValueError, '24 horas'):
+            calculate_storm(inputs(), block_count=migrated['block_count'],
+                            duration_mode=migrated['duration_mode'],
+                            duration_hours=migrated['duration_hours'])
+
+    def test_nonfinite_corrupted_and_inconsistent_controls_are_rejected(self):
+        original = normalise_controls(legacy_controls())
+        bad_values = (
+            ('version', True), ('version', 4), ('duration_mode', 'legacy'),
+            ('duration_hours', None), ('duration_hours', 0), ('duration_hours', -1),
+            ('duration_hours', True), ('duration_hours', '1'),
+            ('duration_hours', math.nan), ('duration_hours', math.inf),
+            ('duration_hours', 10 ** 400), ('duration_hours', 1e308),
+            ('block_minutes', 0), ('block_minutes', True), ('block_minutes', math.nan),
+            ('block_minutes', math.inf), ('block_minutes', 10 ** 400),
+            ('block_minutes', 5.01), ('block_count', 17), ('block_count', False),
+            ('pluviogram_table_expanded', 1), ('idf_table_expanded', 'true'),
+            ('show_scs_runoff', 1),
+        )
+        for key, value in bad_values:
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                normalise_controls(dict(original, **{key: value}))
+        missing = dict(original)
+        missing.pop('duration_mode')
+        for config in (None, [], missing, dict(original, unexpected=True)):
+            with self.subTest(config=config), self.assertRaises(ValueError):
+                normalise_controls(config)
+        for minutes in (.001, .123, 1441., math.nan, math.inf, True):
+            with self.subTest(legacy_minutes=minutes), self.assertRaises(ValueError):
+                normalise_controls(legacy_controls(block_minutes=minutes))
+
+    def test_inputs_stay_independent_and_unavailable_values_are_not_replaced(self):
+        original = dict(version=1, controls=legacy_controls(), inputs=inputs())
+        original['inputs']['precipitation_mm'] = None
+        original['inputs']['concentration_time_h'] = 25.
+        checked = normalise_storm_state(original)
+        self.assertIsNone(checked['inputs']['precipitation_mm'])
+        self.assertEqual(checked['inputs']['concentration_time_h'], 25.)
+        self.assertEqual(checked['controls']['duration_mode'], 'custom')
+        for number in (math.nan, math.inf, True, '84.32', 10 ** 400):
+            state = deepcopy(original)
+            state['inputs']['precipitation_mm'] = number
+            with self.subTest(number=number), self.assertRaises(ValueError):
+                normalise_storm_state(state)
+
+
+if __name__ == '__main__':
+    unittest.main()

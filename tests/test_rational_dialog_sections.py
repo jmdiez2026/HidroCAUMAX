@@ -109,4 +109,83 @@ class RationalCompactSectionsTests(unittest.TestCase):
         self.assertEqual(spacer.sizePolicy().verticalPolicy(), QSizePolicy.Expanding)
         self.assertFalse(hasattr(self.dialog, 'txtClimateChangeCcc'))
         self.assertEqual({grid.itemAt(i).widget().objectName(): grid.getItemPosition(i)
-                          for i in r
+                          for i in range(grid.count()) if grid.itemAt(i).widget() is not None}, positions)
+
+    def test_labels_widths_and_footer_are_reversible_without_changing_values(self):
+        names = {
+            'groupBox_2': 'Periodo de retorno (entre 2 y 500; desplegable o manual)',
+            'chkOrdinaryMaxFlood': 'Máxima Crecida Ordinaria (MCO)',
+            'labelCorrectedRainfall': 'Precipitación corregida Pd-T · FRA · Ccc (mm)',
+            'label_7': 'Tiempo de concentración: Tc (h)',
+            'label_12': 'Factor Reductor Área: FRA (adim.)',
+            'label_19': 'Umbral de Escorrentía Po (mm)',
+            'label_13': 'Intensidad diaria Id-T [mm/h]',
+            'label_20': 'Coeficiente corrector Po por Región (𝛽𝑚)',
+            'label_11': 'Coeficiente corrector de Po por Periodo de Retorno (FT)',
+            'label_21': "Umbral de Escorrentía Corregido Po' (mm)",
+            'labelIntensity': 'Intensidad de cálculo I_Tc-T [mm/h]',
+        }
+        original = {}
+        for name in names:
+            widget = getattr(self.dialog, name)
+            original[name] = widget.title() if name == 'groupBox_2' else widget.text()
+        values = {name: getattr(self.dialog, name).text()
+                  for _, _, name, _ in __import__('test_rational_dialog_layout').VARIABLES}
+        buttons = ('btnReport', 'btnCalculate', 'btnClose')
+        heights = {name: getattr(self.dialog, name).height() for name in buttons}
+        self.install()
+        for name, desired in names.items():
+            widget = getattr(self.dialog, name)
+            self.assertEqual(widget.title() if name == 'groupBox_2' else widget.text(), desired)
+        for name in ('labelCorrectedRainfall', 'label_11', 'label_13', 'label_20', 'labelIntensity'):
+            self.assertTrue(getattr(self.dialog, name).wordWrap())
+        self.assertEqual(self.dialog.findChild(type(self.dialog.label_2), 'labelClimateChangeCcc').text(),
+                         'Tasa de Cambio por Cambio Climático: Ccc (%)')
+        self.assertEqual(self.dialog.labelClimateChangeCcc.text(),
+                         'Tasa de Cambio por Cambio Climático: Ccc (%)')
+        self.assertEqual(self.dialog.labelComputedRainfall.text(),
+                         'Precipitación de cálculo P_Tc-T (mm)')
+        self.assertEqual(self.dialog.txtComputedRainfall.text(), '49,00')
+        self.dialog.txtIntensity.setText('12,50')
+        self.app.processEvents()
+        self.assertEqual(self.dialog.txtComputedRainfall.text(), '51,39')
+        self.dialog.txtConcentrationTime.setText('5,00')
+        self.app.processEvents()
+        self.assertEqual(self.dialog.txtComputedRainfall.text(), '62,50')
+        values['txtIntensity'] = '12,50'
+        values['txtConcentrationTime'] = '5,00'
+        from caumax_consulta.rational_value_styles import apply_rational_value_styles
+        styles = apply_rational_value_styles(self.dialog)
+        self.assertEqual(self.dialog.label_13.text(), 'Intensidad diaria Id-T [mm/h]')
+        self.assertEqual(self.dialog.label_12.text(), 'Factor Reductor Área: FRA (adim.)')
+        styles.dispose()
+        widths = {getattr(self.dialog, name).maximumWidth()
+                  for name in values}
+        self.assertEqual(len(widths), 1)
+        self.assertGreaterEqual(next(iter(widths)), 64)
+        for name in buttons:
+            self.assertGreater(getattr(self.dialog, name).height(), heights[name])
+        self.assertEqual({name: getattr(self.dialog, name).text() for name in values}, values)
+        self.controller.dispose()
+        self.assertFalse(hasattr(self.dialog, 'txtClimateChangeCcc'))
+        for name, text in original.items():
+            widget = getattr(self.dialog, name)
+            self.assertEqual(widget.title() if name == 'groupBox_2' else widget.text(), text)
+
+    def test_dispose_restores_native_search_and_layout_then_new_attachment_starts_folded(self):
+        root = self.dialog.layout()
+        count, index = root.count(), root.indexOf(self.dialog.groupBox)
+        title = self.dialog.groupBox.title()
+        self.install().setChecked(True)
+        self.controller.dispose()
+        self.assertEqual(root.count(), count)
+        self.assertEqual(root.indexOf(self.dialog.groupBox), index)
+        self.assertEqual(self.dialog.groupBox.title(), title)
+        self.assertTrue(self.dialog.comboRiverName.isVisible())
+        self.assertIsNone(self.dialog.findChild(QToolButton, RIVER_TOGGLE_NAME))
+        self.install()
+        self.assertFalse(self.dialog.comboRiverName.isVisible())
+
+
+if __name__ == '__main__':
+    unittest.main()

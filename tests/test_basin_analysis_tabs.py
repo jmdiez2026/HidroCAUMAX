@@ -98,4 +98,558 @@ class BasinAnalysisTabTests(unittest.TestCase):
         self.assertEqual(climate.layer_tools.isHidden(), not dialog._responsive_rational)
 
     def _seed_soil_groups(self, dialog):
-        codes = np.f
+        codes = np.full((5, 5), 3, np.uint8)
+        codes[:, 2:] = 12
+        raster = self.fixture.raster('hysogs-course.tif', codes, gdal.GDT_Byte, 255)
+        dem = gdal.Open(dialog.query.dem_path)
+        data = gdal.Open(str(raster), gdal.GA_Update)
+        data.SetGeoTransform(dem.GetGeoTransform())
+        data = dem = None
+        controller = dialog._soil_basin_controller
+        controller._summary_timer.stop()
+        controller._cancel_summary()
+        task = SoilClipTask(dialog.analysis, raster, None)
+        self.assertTrue(task.run(), task.error)
+        controller._show_summary(task)
+
+    def _assert_runoff_page(self, hydrology, expected_soils):
+        self.assertTrue(hydrology.p0_group.isVisible())
+        self.assertFalse(hydrology.rainfall_group.isVisible())
+        self.assertFalse(hydrology.rainfall_table.isVisible())
+        self.assertFalse(hydrology.plots.isVisible())
+        self.assertIn('27,50 mm', hydrology.p0_label.text())
+        self.assertTrue(hydrology.po_clip_button.isEnabled())
+        self.assertTrue(hydrology.soil_groups_clip_button.isEnabled())
+        self.assertFalse(hydrology.soil_groups_export_button.isEnabled())
+        for control in (hydrology.p0_label, hydrology.p0_statistics_label, hydrology.po_clip_button,
+                        hydrology.po_ramp_button, hydrology.po_export_button, hydrology.po_buffer_check,
+                        hydrology.po_edit_button, hydrology.soil_groups_clip_button,
+                        hydrology.soil_groups_export_button):
+            self.assertTrue(control.isVisible())
+        table = hydrology.soil_groups_table
+        self.assertTrue(table.isVisible())
+        self.assertEqual(table.rowCount(), 2)
+        self.assertEqual({table.item(row, 0).text(): table.item(row, 2).text()
+                          for row in range(table.rowCount())}, expected_soils)
+
+    def _assert_chart_export(self, export):
+        button = export.button
+        self.assertTrue(button.isVisible())
+        self.assertTrue(button.isEnabled())
+        with patch('caumax_consulta.chart_export.QFileDialog.getSaveFileName',
+                   return_value=('', '')) as chooser:
+            button.click()
+        chooser.assert_called_once()
+
+    def _assert_morphology_page(self, dialog):
+        self.assertTrue(dialog.table.isVisible())
+        self.assertGreater(dialog.table.rowCount(), 0)
+        self.assertNotEqual(dialog.table.item(0, 1).text(), 'Calculando…')
+        curve = dialog.hypsometry_widget
+        terrain = dialog.course_terrain_widget
+        for control in (curve.contours_check, curve.contour_interval, curve.dimensionless_check,
+                        terrain.central_check, terrain.slope_check, terrain.plot):
+            self.assertTrue(control.isVisible())
+        self.assertTrue(curve.plot_data()['available'])
+        self.assertEqual(terrain.axis_title, 'Pendiente (m/m)')
+        for export in (curve.export, terrain.export):
+            _, values, charts = export.dataset()
+            self.assertGreater(len(values), 1)
+            self.assertEqual(len(charts), 1)
+            self._assert_chart_export(export)
+
+    def test_tabs_show_the_same_widget_instances_with_existing_results_in_both_modes(self):
+        for dialog in self.dialogs:
+            with self.subTest(source=dialog.query.source_kind):
+                snczi = dialog.query.source_kind != 'rational'
+                if snczi:
+                    self._seed_native_course_flows(dialog)
+                self._show(dialog)
+                state = self.fixture.seed_results(dialog, mean=27.5)
+                query, analysis = dialog.query, dialog.analysis
+                hydrology = dialog.basin_hydrology_widget
+                quantiles = dialog.quantiles_widget
+                course_flows = quantiles.course_profile
+                if snczi:
+                    quantiles.period_spin.setValue(25)
+                dialog.course_terrain_widget.slope_check.setChecked(True)
+                self._seed_soil_groups(dialog)
+                flow_state = quantiles.snapshot()
+                profile_state = course_flows.snapshot()
+                morphology_values = tuple(dialog.table.item(row, 1).text()
+                                          for row in range(dialog.table.rowCount()))
+                context = dialog.context_mdt.text()
+                tabs, scroll = dialog.analysis_tabs, dialog.body_scroll
+                header = dialog.analysis_header
+                smoothing = dialog.export_button.parentWidget()
+                footer = dialog.report_button.parentWidget()
+                discharge = quantiles if snczi else dialog.rational_frequency_widget
+                sections = (dialog.morphology_group, dialog.terrain_raster_panel, dialog.hypsometry_widget,
+                            dialog.course_terrain_widget, discharge, dialog.basin_hydrology_widget)
+                climate = dialog._agroclimate_controller.widget
+                sections += (climate,)
+                sections += (dialog.storm_blocks_widget,)
+                sections += (dialog.progress,)
+
+                self.assertIsInstance(tabs, QTabWidget)
+                self.assertIsInstance(scroll, QScrollArea)
+                count = 6
+                self.assertEqual(tabs.count(), count)
+                self.assertEqual(tabs.tabText(tabs.currentIndex()),
+                                 'Caudales Máximos (Qci-n)' if snczi else 'Caudales Máximos (Qp-T)')
+                self.assertFalse(dialog.morphology_group.isVisible())
+                if snczi:
+                    self.assertEqual(dialog.windowTitle(), 'HidroCAUMAX · SNCZI-Análisis Cuenca')
+                else:
+                    self.assertEqual(dialog.windowTitle(), 'HidroCAUMAX · IC-5.2-Análisis Cuenca')
+                labels = ['Caudales Máximos (Qci-n)' if snczi else 'Caudales Máximos (Qp-T)',
+                          'Lluvias Máximas (Pd-T)', 'Morfometría', 'Umbral Po', 'Agroclimático']
+                labels.append('Aguacero Bloques')
+                self.assertEqual([tabs.tabText(i) for i in range(count)], labels)
+                pages = tuple(tabs.widget(i) for i in range(count))
+                self.assertLess(dialog.layout().indexOf(dialog.analysis_header_scroll), dialog.layout().indexOf(tabs))
+                self.assertIs(header.layout().itemAt(0).widget(), dialog.resolution_group)
+                self.assertIs(header.layout().itemAt(1).widget(), smoothing)
+                self.assertFalse(tabs.isAncestorOf(header))
+                self.assertLess(dialog.layout().indexOf(tabs), dialog.layout().indexOf(footer))
+                self.assertFalse(tabs.isAncestorOf(footer))
+                self.assertFalse(scroll.isAncestorOf(header))
+                self.assertFalse(scroll.isAncestorOf(footer))
+                self.assertEqual([scroll.widget().layout().itemAt(i).widget()
+                                  for i in range(len(sections))], list(sections))
+
+                changes = QSignalSpy(dialog.basin_hydrology_widget.changed)
+                flow_changes = QSignalSpy(quantiles.changed)
+                layer_ids = set(self.fixture.project.mapLayers())
+                with patch.object(dialog, '_calculate_basin_hydrology') as recalculate:
+                    for index in (*range(count), *reversed(range(count))):
+                        self._select_tab(dialog, index)
+                        self.assertIs(tabs.currentWidget(), pages[index])
+                        self.assertTrue(pages[index].isAncestorOf(dialog.analysis_content))
+                        self.assertTrue(footer.isVisible())
+                        for button in (dialog.save_project_button, dialog.open_project_button,
+                                       dialog.report_button, dialog.close_button):
+                            self.assertTrue(button.isVisible())
+                        self.assertTrue(all(pages[index].isAncestorOf(section)
+                                            for section in sections))
+                        visible_sections = tuple(section for section in sections
+                                                 if not section.isHidden())
+                        if index == 0:
+                            self.assertEqual(visible_sections, (discharge,))
+                            self.assertEqual(quantiles.table.isVisible(), snczi)
+                            self.assertEqual(quantiles.plots.isVisible(), snczi)
+                            self.assertEqual(course_flows.graph.isVisible(), snczi)
+                            self.assertEqual(course_flows.specific_graph.isVisible(), snczi)
+                            if snczi:
+                                self.assertEqual(course_flows._flows, [48] * 5)
+                            else:
+                                self.assertTrue(discharge.heading.isVisible())
+                        elif index == 1:
+                            self.assertEqual(visible_sections, (hydrology,))
+                            self._assert_precipitation_page(dialog, hydrology)
+                        elif index == 2:
+                            self.assertEqual(visible_sections, sections[:4])
+                            self._assert_morphology_page(dialog)
+                        elif index == 3:
+                            self.assertEqual(visible_sections, (hydrology,))
+                            expected_soils = {'C': '40', 'B/D': '60'} if snczi else {'C': '33,33', 'B/D': '66,67'}
+                            self._assert_runoff_page(hydrology, expected_soils)
+                        elif index == 4:
+                            self.assertEqual(visible_sections, (climate,))
+                            self.assertEqual(climate.table.rowCount(), 17)
+                        else:
+                            self.assertEqual(visible_sections, (dialog.storm_blocks_widget,))
+                            if snczi:
+                                # A concurrently open rational calculation must
+                                # never supply another basin's rainfall.
+                                own_inputs = deepcopy(dialog.storm_blocks_widget.inputs)
+                                own_result = dialog.storm_blocks_widget.result
+                                dialog.set_rational_storm_inputs(dict(
+                                    area_km2=3., precipitation_mm=84.32,
+                                    concentration_time_h=.5, torrentiality=10.,
+                                    return_period=100.))
+                                self.assertEqual(dialog.storm_blocks_widget.inputs, own_inputs)
+                                self.assertIs(dialog.storm_blocks_widget.result, own_result)
+                        for other in (page for page in pages if page is not pages[index]):
+                            self.assertFalse(other.isAncestorOf(scroll))
+                        self.assertIs(dialog.body_scroll, scroll)
+                        self.assertIs(dialog.analysis, analysis)
+                        self.assertIs(dialog.query, query)
+                        self.assertEqual(dialog.context_mdt.text(), context)
+                        self.assertEqual(dialog.basin_hydrology_widget.snapshot(), state)
+                        self.assertEqual(quantiles.snapshot(), flow_state)
+                        self.assertEqual(course_flows.snapshot(), profile_state)
+                        self.assertEqual(tuple(dialog.table.item(row, 1).text()
+                                               for row in range(dialog.table.rowCount())), morphology_values)
+                    recalculate.assert_not_called()
+                self.assertEqual(len(changes), 0)
+                self.assertEqual(len(flow_changes), 0)
+                self.assertEqual(set(self.fixture.project.mapLayers()), layer_ids)
+                dialog.hide()
+
+    def _wait_for_terrain(self, panel, layer_count):
+        for _ in range(160):
+            if panel._task is None:
+                break
+            QTest.qWait(15)
+        self.assertIsNone(panel._task, 'La tarea de ráster no terminó.')
+        self.assertEqual(len(panel._layers), layer_count, panel.status.text())
+        self.assertFalse(panel.status.isVisible(), panel.status.text())
+
+    def _set_terrain_course(self, dialog, resolution):
+        pointers = np.zeros((7, 7), dtype=np.uint8)
+        pointers[5, 1:3] = 1
+        pointers[4:6, 3] = 64
+        elevations = np.full((7, 7), 100., dtype=np.float32)
+        elevations[4, 3], elevations[5, 3], elevations[5, 2], elevations[5, 1] = 102, 108, 119, 135
+        x, y = dialog.query.x, dialog.query.y
+        transform = (x - 3.5 * resolution, resolution, 0, y + 3.5 * resolution, 0, -resolution)
+        prefix = f'{dialog.query.source_kind}-{resolution}'
+        paths = []
+        for label, data, kind, nodata in (('directions', pointers, gdal.GDT_Byte, 255),
+                                          ('dem', elevations, gdal.GDT_Float32, -9999)):
+            path = str(self.fixture.folder / f'{prefix}-{label}.tif')
+            dataset = gdal.GetDriverByName('GTiff').Create(path, 7, 7, 1, kind)
+            dataset.SetProjection(dialog.query.crs.toWkt())
+            dataset.SetGeoTransform(transform)
+            dataset.GetRasterBand(1).SetNoDataValue(nodata)
+            dataset.GetRasterBand(1).WriteArray(data)
+            dataset = None
+            paths.append(path)
+        dialog.analysis = analyze_basin(*paths, x, y)
+        dialog.query = replace(dialog.query, directions_path=paths[0], dem_path=paths[1])
+        dialog._display_analysis()
+
+    def test_terrain_checkbox_row_generates_clipped_rasters_in_both_basin_modes(self):
+        expected = (
+            'Pendiente', 'TRI', 'TPI',
+            'Geomorphons', 'Dirección flujo D8', 'Acumulación Flujo', 'Sombreado multi-d',
+        )
+        active = np.array([[False, False, True], [False, False, True], [True, True, True]])
+        project = self.fixture.project
+        task_application = SimpleNamespace(taskManager=lambda: self.terrain_task_manager)
+        for dialog in self.dialogs:
+            with self.subTest(source=dialog.query.source_kind), patch.multiple(
+                    'caumax_consulta.terrain_raster_panel', QgsApplication=task_application,
+                    results_directory=lambda *args, **kwargs: self.fixture.folder):
+                self._set_terrain_course(dialog, 25)
+                self._show(dialog)
+                dialog.resize(680, 720)
+                self._select_tab(dialog, 2)
+                panel = dialog.terrain_raster_panel
+                self.assertEqual(panel.title(), 'Rásteres Morfología y Drenaje')
+                self.assertTrue(panel.isVisibleTo(dialog))
+                self.assertTrue(panel.export_button.isVisible())
+                self.assertFalse(panel.export_button.icon().isNull())
+                self.assertFalse(panel.export_button.isEnabled())
+                self.assertEqual(panel.slope_units.currentText(), '%')
+                self.assertLess(panel.checkboxes['slope'].geometry().right(), panel.slope_units.x())
+                self.assertEqual((panel.transparency_slider.minimum(), panel.transparency_slider.maximum()), (0, 100))
+                self.assertEqual(panel.transparency_slider.value(), 0)
+                self.assertLess(panel.transparency_slider.geometry().right(), panel.export_button.x())
+                self.assertEqual(tuple(check.accessibleName() for check in panel.checkboxes.values()), expected)
+                positions = [check.mapTo(panel._row, QPoint(check.width() // 2, 0))
+                             for check in panel.checkboxes.values()]
+                self.assertLessEqual(max(pos.y() for pos in positions) - min(pos.y() for pos in positions), 1)
+                self.assertEqual([pos.x() for pos in positions], sorted(pos.x() for pos in positions))
+                self.assertEqual(dialog.body_scroll.horizontalScrollBar().maximum(), 0)
+                for _ in range(160):
+                    if panel._interpretation_task is None:
+                        break
+                    QTest.qWait(15)
+                self.assertIsNone(panel._interpretation_task)
+                self.assertTrue(panel.interpretation.isVisible())
+                self.assertEqual(panel._layers, {})
+                lines = panel.interpretation.text().splitlines()
+                self.assertEqual(len(lines), 4)
+                self.assertRegex(lines[0], r'^Pendiente media de .+ % y .+ % de celdas con ≥ 20 %\. TRI medio de .+ m\.$')
+                self.assertRegex(lines[1], r'^Formas? dominantes? .+\.$')
+                self.assertEqual(lines[2], 'La dirección de flujo D8 más frecuente es este (50,0 % de celdas con salida).')
+                self.assertRegex(lines[3], r'^El .+ % de celdas tiene TPI negativo\.$')
+                for check in panel.checkboxes.values():
+                    self.assertFalse(check.isChecked())
+                    panel._scroll.ensureWidgetVisible(check, 0, 0)
+                    QTest.mouseClick(check, Qt.LeftButton, pos=QPoint(7, check.height() // 2))
+                    self.assertTrue(check.isChecked(), check.accessibleName())
+                self._wait_for_terrain(panel, len(expected))
+                self.assertTrue(panel.export_button.isEnabled())
+
+                rasters = {}
+                first_paths = []
+                first_ids = dict(panel._layers)
+                for key, layer_id in first_ids.items():
+                    layer = project.mapLayer(layer_id)
+                    node = project.layerTreeRoot().findLayer(layer_id)
+                    self.assertTrue(layer.isValid(), key)
+                    self.assertEqual(layer.crs().authid(), 'EPSG:25830')
+                    self.assertTrue(node.isVisible(), key)
+                    self.assertEqual(node.parent().name(), 'HidroCAUMAX · Rásteres Morfología y Drenaje')
+                    self.assertFalse(node.parent().isExpanded())
+                    first_paths.append(Path(layer.source()))
+                    dataset = gdal.Open(layer.source())
+                    self.assertEqual((dataset.RasterXSize, dataset.RasterYSize), (3, 3))
+                    self.assertEqual(dataset.GetGeoTransform()[1:6], (25, 0, dialog.query.y + 12.5, 0, -25))
+                    band = dataset.GetRasterBand(1)
+                    values = band.ReadAsArray()
+                    nodata = band.GetNoDataValue()
+                    self.assertTrue(np.all(values[~active] == nodata), key)
+                    if key == 'slope':
+                        self.assertEqual(band.GetUnitType(), '%')
+                        self.assertEqual(values[0, 2], nodata)
+                    else:
+                        self.assertTrue(np.all(values[active] != nodata), key)
+                    rasters[key] = values
+                    band = dataset = None
+                self.assertAlmostEqual(rasters['slope'][2, 0], 64.)
+                np.testing.assert_array_equal(rasters['accumulation'][active], [5, 4, 1, 2, 3])
+                np.testing.assert_array_equal(rasters['direction'][active], [0, 64, 1, 1, 64])
+                self.assertTrue(np.all(np.isin(rasters['geomorphons'][active], np.arange(1, 11))))
+
+                slope_check = panel.checkboxes['slope']
+                panel._scroll.ensureWidgetVisible(slope_check, 0, 0)
+                panel.transparency_slider.setValue(100)
+                self.assertTrue(all(project.mapLayer(layer_id).renderer().opacity() == 0.
+                                    for layer_id in first_ids.values()))
+                slope_check.click()
+                self.assertFalse(project.layerTreeRoot().findLayer(first_ids['slope']).isVisible())
+                panel.transparency_slider.setValue(40)
+                self.assertEqual(project.mapLayer(first_ids['slope']).renderer().opacity(), 0.)
+                self.assertEqual(project.mapLayer(first_ids['tri']).renderer().opacity(), .6)
+                slope_check.click()
+                self.assertTrue(project.layerTreeRoot().findLayer(first_ids['slope']).isVisible())
+                self.assertEqual(project.mapLayer(first_ids['slope']).renderer().opacity(), .6)
+                self.assertEqual(panel._layers, first_ids)
+                for key, check in panel.checkboxes.items():
+                    if key != 'slope':
+                        check.setChecked(False)
+
+                exports = self.fixture.folder / f'export-{dialog.query.source_kind}'
+                exports.mkdir()
+                original = Path(project.mapLayer(first_ids['slope']).source()).read_bytes()
+                with patch('caumax_consulta.terrain_raster_panel.QFileDialog.getExistingDirectory',
+                           return_value=str(exports)) as chooser:
+                    for sequence, filename in enumerate(('Pendientes_porcentaje_25x25m.tif',
+                                                         'Pendientes_porcentaje_25x25m_2.tif'), 1):
+                        panel.export_button.click()
+                        for _ in range(160):
+                            if panel._export_task is None:
+                                break
+                            QTest.qWait(15)
+                        self.assertIsNone(panel._export_task)
+                        self.assertEqual(sorted(len(path.read_bytes()) for path in exports.iterdir()),
+                                         [len(original)] * sequence, panel.status.text())
+                        self.assertEqual((exports / filename).read_bytes(), original)
+                self.assertEqual(chooser.call_count, 2)
+
+                panel.slope_units.setCurrentIndex(1)
+                self.assertFalse(panel.export_button.isEnabled())
+                self._wait_for_terrain(panel, len(expected))
+                self.assertIsNone(project.mapLayer(first_ids['slope']))
+                degrees_layer = project.mapLayer(panel._layers['slope'])
+                self.assertIn('(º)', degrees_layer.name())
+                dataset = gdal.Open(degrees_layer.source())
+                self.assertEqual(dataset.GetRasterBand(1).GetUnitType(), 'degree')
+                self.assertAlmostEqual(dataset.ReadAsArray()[2, 0], np.degrees(np.arctan(.64)), places=5)
+                dataset = None
+                with patch('caumax_consulta.terrain_raster_panel.QFileDialog.getExistingDirectory',
+                           return_value=str(exports)):
+                    panel.export_button.click()
+                    for _ in range(160):
+                        if panel._export_task is None:
+                            break
+                        QTest.qWait(15)
+                self.assertEqual((exports / 'Pendientes_grados_25x25m.tif').read_bytes(),
+                                 Path(degrees_layer.source()).read_bytes())
+
+                self._set_terrain_course(dialog, 5)
+                self._wait_for_terrain(panel, 1)
+                self.assertTrue(slope_check.isChecked())
+                self.assertFalse(set(first_ids.values()).intersection(project.mapLayers()))
+                updated_id = panel._layers['slope']
+                layer = project.mapLayer(updated_id)
+                self.assertIn('5×5 m', layer.name())
+                dataset = gdal.Open(layer.source())
+                self.assertAlmostEqual(dataset.ReadAsArray()[2, 0], np.degrees(np.arctan(3.2)), places=5)
+                first_paths.append(Path(layer.source()))
+                dataset = None
+
+                dialog._clear_local_delineation()
+                self.assertFalse(panel.isEnabled())
+                self.assertFalse(panel.export_button.isEnabled())
+                self.assertTrue(all(not check.isChecked() for check in panel.checkboxes.values()))
+                self.assertIsNone(project.mapLayer(updated_id))
+                self.assertTrue(all(path.is_file() for path in first_paths))
+                dialog.hide()
+
+    def test_latest_morphometry_replaces_the_group_from_the_other_analysis(self):
+        project = self.fixture.project
+        root = project.layerTreeRoot()
+        task_application = SimpleNamespace(taskManager=lambda: self.terrain_task_manager)
+        with patch.multiple('caumax_consulta.terrain_raster_panel', QgsApplication=task_application,
+                            results_directory=lambda *args, **kwargs: self.fixture.folder):
+            old_dialog, new_dialog = self.dialogs
+            old, new = old_dialog.terrain_raster_panel, new_dialog.terrain_raster_panel
+            self._set_terrain_course(old_dialog, 25)
+            old.checkboxes['slope'].setChecked(True)
+            self._wait_for_terrain(old, 1)
+            old_id = old._layers['slope']
+            old_file = Path(project.mapLayer(old_id).source())
+            contents = old_file.read_bytes()
+            old._group.setExpanded(True)
+
+            self._set_terrain_course(new_dialog, 5)
+            new.checkboxes['tri'].setChecked(True)
+            self._wait_for_terrain(new, 1)
+            groups = [group for group in root.findGroups()
+                      if group.name() == 'HidroCAUMAX · Rásteres Morfología y Drenaje']
+            self.assertEqual(groups, [new._group])
+            self.assertFalse(new._group.isExpanded())
+            self.assertIsNone(project.mapLayer(old_id))
+            self.assertFalse(old.checkboxes['slope'].isChecked())
+            self.assertFalse(old.export_button.isEnabled())
+            self.assertEqual(old_file.read_bytes(), contents)
+
+    def test_each_tab_retains_its_scroll_position_with_header_and_footer_pinned(self):
+        for dialog in self.dialogs:
+            with self.subTest(source=dialog.query.source_kind):
+                self._show(dialog)
+                initial_size = dialog.size()
+                count = dialog.analysis_tabs.count()
+                scroll = dialog.body_scroll
+                header = dialog.analysis_header
+                footer = dialog.report_button.parentWidget()
+                for button in (dialog.save_project_button, dialog.open_project_button,
+                               dialog.report_button, dialog.close_button):
+                    native = QPushButton(button.text(), footer)
+                    native.setFont(footer.font())
+                    native.setIcon(button.icon())
+                    native.setIconSize(button.iconSize())
+                    native.ensurePolished()
+                    previous_height = round(native.sizeHint().height() * .90)
+                    self.assertLessEqual(abs(button.height() - round(previous_height * .80)), 4, button.text())
+                    native.deleteLater()
+                footer_bottom = footer.mapTo(dialog, QPoint(0, footer.height() - 1))
+                positions = {}
+                for index in range(count):
+                    self._select_tab(dialog, index)
+                    self.assertEqual(dialog.size(), initial_size, f'Pestaña {index + 1}')
+                    bar = scroll.verticalScrollBar()
+                    self.assertTrue(header.isVisible())
+                    self.assertTrue(footer.isVisible())
+                    header_position = header.mapTo(dialog, QPoint())
+                    if bar.maximum() > 0:
+                        bar.setSliderDown(True)
+                        bar.setValue(max(1, round(bar.maximum() * (index + 1) / (count + 1))))
+                        bar.setSliderDown(False)
+                    self.fixture.app.processEvents()
+                    positions[index] = bar.value()
+                    self.assertEqual(header.mapTo(dialog, QPoint()), header_position)
+                    self.assertEqual(footer.mapTo(dialog, QPoint(0, footer.height() - 1)), footer_bottom)
+                for index in reversed(range(count)):
+                    self._select_tab(dialog, index)
+                    self.assertEqual(dialog.size(), initial_size, f'Pestaña {index + 1}')
+                    self.assertEqual(scroll.verticalScrollBar().value(), positions[index], f'Pestaña {index + 1}')
+                    self.assertTrue(header.isVisible())
+                    self.assertTrue(footer.isVisible())
+                    self.assertEqual(footer.mapTo(dialog, QPoint(0, footer.height() - 1)), footer_bottom)
+                dialog.hide()
+
+    def test_ic52_discharge_uses_native_frequency_and_preserves_a_custom_anchor(self):
+        dialog = self.dialogs[1]
+        self._show(dialog)
+        self._select_tab(dialog, 0)
+        basin_frequency = dialog.rational_frequency_widget
+        pending = replace(dialog.query, flow=None, period=10, rational_context=None)
+        basin_frequency.set_query(pending)
+        self.assertTrue(basin_frequency.pending.isVisible())
+        self.assertIsNone(basin_frequency.frequency)
+
+        flow_result = {'flow': 35.25, 'period': 12.5,
+                       'frequency': {'flows': [9, 17, 29, 42, None, None], 'maximum_period': 25}}
+        query = replace(pending, flow=35.25, period=12.5, rational_context={'flow_result': flow_result})
+        dialog.query = query
+        dialog._display_analysis()
+        frequency = basin_frequency.frequency
+        self.assertIsNotNone(frequency)
+        self.assertFalse(basin_frequency.pending.isVisible())
+        self.assertEqual(frequency.table.rowCount(), 7)
+        self.assertEqual(frequency.table.item(3, 0).text(), '12,5')
+        self.assertEqual(frequency.table.item(3, 1).text(), '35,25')
+        self.assertIn('T ≤ 25 años', frequency.table.item(6, 1).toolTip())
+        self.assertIn('12,5 años', frequency.inverse_result.text())
+        self.assertFalse(dialog.quantiles_widget.isVisible())
+        self.assertEqual([box.text() for box in (frequency.labels_check, frequency.grid_check, frequency.log_check)],
+                         ['Etiqueta', 'Cuadrícula', 'Escala logarítmica T'])
+        for width in (700, 380):
+            dialog.resize(width, 960)
+            QTest.qWait(120)
+            self.assertEqual(dialog.body_scroll.horizontalScrollBar().maximum(), 0)
+            self.assertLessEqual(basin_frequency.heading.y(), 4)
+            self.assertLessEqual(frequency.y() - basin_frequency.heading.geometry().bottom(), 5)
+            self.assertLess(frequency.table.mapTo(frequency, QPoint()).x(),
+                            frequency.plot.mapTo(frequency, QPoint()).x())
+            self.assertLessEqual(frequency.plot.mapTo(frequency, frequency.plot.rect().bottomRight()).x(),
+                                 frequency.rect().right())
+            self.assertLessEqual(frequency.width(), basin_frequency.width())
+            self.assertEqual(' '.join(frequency.table.horizontalHeaderItem(0).text().split()),
+                             'Periodo Retorno T (años)')
+            self.assertEqual(frequency.plot.height(), 203)
+            self.assertTrue(frequency.grid_check.isHidden())
+            self.assertTrue(frequency.log_check.isHidden())
+            self.assertGreater(frequency.labels_check.mapTo(frequency, QPoint()).y(),
+                               frequency.table.mapTo(frequency, frequency.table.rect().bottomLeft()).y())
+            result = frequency.forward_result
+            checkbox = frequency.extrapolation_check
+            self.assertLess(result.mapTo(frequency, result.rect().topRight()).x(),
+                            checkbox.mapTo(frequency, QPoint()).x())
+            self.assertLessEqual(abs(result.mapTo(frequency, result.rect().center()).y()
+                                     - checkbox.mapTo(frequency, checkbox.rect().center()).y()), 2)
+            self.assertLessEqual(checkbox.mapTo(frequency, checkbox.rect().topRight()).x(),
+                                 frequency.rect().right())
+        frequency.table.selectRow(2)
+        self.assertEqual(frequency.plot.selected_period, 10)
+        QTest.mouseClick(frequency.plot, Qt.LeftButton,
+                         pos=frequency.plot.coordinate(25, 42).toPoint())
+        self.assertEqual(frequency.table.currentRow(), 4)
+        frequency.period_spin.setValue(20)
+        frequency.estimate_forward()
+        self.assertIn('Caudal punta (m³/s):',
+                      frequency.forward_result.toolTip() or frequency.forward_result.text())
+        self.assertIn(20, frequency.rows)
+        self._select_tab(dialog, 2)
+        self._select_tab(dialog, 0)
+        basin_frequency.set_query(query)
+        self.assertIs(basin_frequency.frequency, frequency)
+        self.assertEqual(frequency.period_spin.value(), 20)
+        self.assertIsNone(dialog.quantiles_widget.snapshot())
+
+    def test_ic52_selects_current_calculation_and_keeps_MCO_available(self):
+        dialog = self.dialogs[1]
+        self._show(dialog)
+        self._select_tab(dialog, 0)
+        for period, active in ((3.5, False), (5, False), (3.5, True), (5, True)):
+            with self.subTest(period=period, active_MCO=active):
+                accepted_period, accepted_flow = (period, 21.07) if active else (100, 106.46)
+                result = {'flow': accepted_flow, 'period': accepted_period, 'frequency': {
+                    'flows': [13.89, 26.21, 37.83, 61.36, 106.46, 179], 'maximum_period': 500,
+                    'ordinary_flood': {'period': period, 'flow': 21.07},
+                    'accepted_ordinary': active}}
+                query = replace(dialog.query, flow=accepted_flow, period=accepted_period,
+                                rational_context={'flow_result': result})
+                dialog.rational_frequency_widget.set_query(query)
+                frequency = dialog.rational_frequency_widget.frequency
+                self.fixture.app.processEvents()
+                row = frequency.table.currentRow()
+                self.assertEqual(frequency.table.rowCount(), 7)
+                self.assertEqual('(MCO)' in frequency.table.item(row, 0).text(), active)
+                self.assertEqual(frequency.table.item(row, 1).text(), '21,07' if active else '106,46')
+                self.assertEqual(frequency.period_spin.value(), accepted_period)
+                self.assertEqual(frequency.plot.selected_period, accepted_period)
+                self.assertEqual(frequency.plot.selected_ordinary, active)
+                self.assertEqual(frequency.rows[5].flow, 26.21)
+                ordinary_row = next(index for index in range(frequency.table.rowCount())
+                                    if frequency.table.item(index, 0).data(Qt.UserRole + 1))
+                frequency.table.selectRow(0)
+                QTest.mouseClick(frequency.plot, Qt.LeftButton,
+                                 pos=frequency.plot.coordinate(period, 21.07).toPoint())
+                self.assertEqual(frequency.table.currentRow(), ordinary_row)

@@ -102,4 +102,143 @@ class TorrentialityWidgetTests(unittest.TestCase):
         self.assertEqual(widget.k_value_label.text(), '9,12')
         self.assertIn('parcial', widget.k_status_label.text())
 
-    def test_actions_and_buffer_emit_k_signals_and_
+    def test_actions_and_buffer_emit_k_signals_and_obey_busy_clipping_states(self):
+        widget = self.widget
+        clip = QSignalSpy(widget.k_clip_requested)
+        export = QSignalSpy(widget.k_export_requested)
+        edit = QSignalSpy(widget.k_edit_requested)
+        buffer = QSignalSpy(widget.buffer_changed)
+        controls = (widget.k_clip_button, widget.k_export_button,
+                    widget.k_edit_button, widget.k_buffer_check)
+        self.assertTrue(all(not control.isEnabled() for control in controls))
+        widget.set_k_clip_available(True)
+        self.assertTrue(widget.k_clip_button.isEnabled())
+        self.assertFalse(widget.k_export_button.isEnabled())
+        widget.set_k_clip_export_available(True)
+        self.assertTrue(widget.k_export_button.isEnabled())
+        self.assertTrue(widget.k_edit_button.isEnabled())
+        self.assertFalse(widget.k_buffer_check.isEnabled())
+        widget.set_clip_buffer_available('k', True, visible=True)
+        self.assertTrue(widget.buffer_visible('k'))
+        self.assertEqual(len(buffer), 0)
+        for control in controls:
+            control.click()
+        self.assertEqual(list(clip), [[]])
+        self.assertEqual(list(export), [[]])
+        self.assertEqual(list(edit), [[]])
+        self.assertEqual(list(buffer), [['k', False]])
+        self.assertFalse(widget.buffer_visible('k'))
+        for active in (True, False):
+            widget.set_k_clipping(active)
+            self.assertTrue(all(control.isEnabled() != active for control in controls))
+        for active in (True, False):
+            widget.set_busy(active)
+            self.assertTrue(all(control.isEnabled() != active for control in controls))
+        widget.set_k_clip_available(False)
+        self.assertFalse(widget.k_clip_button.isEnabled())
+        self.assertTrue(widget.k_export_button.isEnabled())
+
+    def test_new_basin_clears_value_and_crop_readiness_but_same_basin_keeps_them(self):
+        widget = self.widget
+        widget.set_torrentiality_result(result())
+        widget.set_k_clip_available(True)
+        widget.set_k_clip_export_available(True)
+        widget.set_clip_buffer_available('k', True, visible=True)
+        widget.set_analysis(self.analysis)
+        self.assertEqual(widget.k_value_label.text(), '9,12')
+        widget.set_analysis(SimpleNamespace(fingerprint='b' * 64, area_m2=1000.))
+        self.assertEqual(widget.k_value_label.text(), '—')
+        self.assertFalse(widget.k_clip_button.isEnabled())
+        self.assertFalse(widget.k_export_button.isEnabled())
+        self.assertFalse(widget.buffer_visible('k'))
+        widget.set_torrentiality_result(result())
+        widget.set_analysis(None)
+        self.assertEqual(widget.k_value_label.text(), '—')
+
+    def test_k_controls_reflow_at_narrow_width_without_truncating_labels(self):
+        widget = self.widget
+        widget.set_torrentiality_result(result())
+        # Isolate this shared section from unrelated fixed-width legacy widgets
+        # while exercising the same fit_width path used by both basin dialogs.
+        for other in (widget.p0_group, widget.clc2000_widget, widget.igme_hydrogeology_widget):
+            other.hide()
+        for other in (widget.rainfall_table, widget.precipitation_export):
+            other.hide()
+        for width in (360, 800, 360):
+            widget.fit_width(width)
+            widget.resize(width, 1200)
+            widget.show()
+            for _ in range(3):
+                self.app.processEvents()
+            widget.fit_width(width)
+            self.app.processEvents()
+            row_count = widget._k_rows.count()
+            self.assertGreater(row_count, 1) if width == 360 else self.assertEqual(row_count, 1)
+            for button in (widget.k_clip_button, widget.k_export_button, widget.k_edit_button):
+                self.assertGreaterEqual(button.width(), button.sizeHint().width())
+                point = button.mapTo(widget.k_group, QPoint())
+                self.assertGreaterEqual(point.x(), 0)
+                self.assertLessEqual(point.x() + button.width(), width)
+                self.assertTrue(button.isVisible())
+            self.assertEqual(widget.k_value_label.text(), '9,12')
+
+    def test_k_remains_visible_when_legacy_SNCZI_content_is_wider_than_the_viewport(self):
+        widget = self.widget
+        widget.setFont(QFont('DejaVu Sans', 12))
+        widget.set_torrentiality_result(result())
+        for other in (widget.p0_group, widget.clc2000_widget, widget.igme_hydrogeology_widget):
+            other.hide()
+        widget.resize(705, 1600)
+        widget.show()
+        self.app.processEvents()
+        # This is the usable visible width supplied by BasinDialog, while its
+        # existing SNCZI content may require a wider horizontal scroll area.
+        for visible_width in (330, 600, 330):
+            with self.subTest(visible_width=visible_width):
+                widget.fit_width(visible_width)
+                for _ in range(3):
+                    self.app.processEvents()
+                group = widget.k_group
+                self.assertLessEqual(group.width(), visible_width)
+                self.assertGreaterEqual(group.height(), group.heightForWidth(group.width()))
+                for control in (widget.k_result_row, widget.k_clip_button, widget.k_export_button,
+                                widget.k_buffer_check, widget.k_edit_button):
+                    self.assertLessEqual(control.mapTo(group, control.rect().bottomRight()).x(),
+                                         group.rect().right(), control.objectName())
+                for button in (widget.k_clip_button, widget.k_export_button, widget.k_edit_button):
+                    self.assertGreaterEqual(button.width(), button.sizeHint().width())
+                    self.assertGreaterEqual(button.height(), button.minimumSizeHint().height())
+
+    def test_complete_K_label_equals_and_dynamic_value_stay_on_one_line_at_670_and_400_pixels(self):
+        widget = self.widget
+        for other in (widget.p0_group, widget.clc2000_widget, widget.igme_hydrogeology_widget,
+                      widget.rainfall_table, widget.precipitation_export):
+            other.hide()
+        for point_size in (9, 12):
+            widget.setFont(QFont('DejaVu Sans', point_size))
+            for width in (670, 400, 670):
+                with self.subTest(point_size=point_size, width=width):
+                    widget.set_torrentiality_result(result(10.))
+                    widget.fit_width(width)
+                    widget.resize(width, 1200)
+                    widget.show()
+                    for _ in range(5):
+                        self.app.processEvents()
+                    row = widget.k_result_row
+                    factor, value = widget.k_factor_label, widget.k_value_label
+                    self.assertTrue(factor.wordWrap())
+                    self.assertFalse(value.wordWrap())
+                    self.assertEqual(factor.text(), 'Factor de Torrencialidad (K) [I1/Id] =')
+                    self.assertEqual(value.text(), '10,00')
+                    self.assertGreaterEqual(value.width(), value.sizeHint().width())
+                    self.assertGreaterEqual(factor.height(), factor.heightForWidth(factor.width()))
+                    self.assertLessEqual(abs(factor.geometry().center().y() - value.geometry().center().y()), 1)
+                    self.assertGreater(value.geometry().left(), factor.geometry().right())
+                    self.assertLessEqual(row.width(), width)
+                    self.assertEqual(row.horizontalScrollBar().maximum(), 0)
+                    self.assertLessEqual(value.mapTo(row.viewport(), value.rect().bottomRight()).x(),
+                                         row.viewport().rect().right())
+
+
+if __name__ == '__main__':
+    unittest.main()
