@@ -1,3 +1,7 @@
+# HidroCAUMAX 1.0.133 (12/12/2026)
+
+- En «Cálculo Manual», la celda del umbral de escorrentía básico (Po) se destaca en naranja claro y mantiene el texto negro. El umbral corregido (Po′) conserva el fondo blanco.
+
 # HidroCAUMAX 1.0.132 (12/12/2026)
 
 - En el método racional, la línea de precipitación Pd-T queda centrada verticalmente entre las filas contiguas. El logotipo de HidroMET conserva el enlace y se muestra al 90 % de su ancho y alto anteriores en ambos modos.

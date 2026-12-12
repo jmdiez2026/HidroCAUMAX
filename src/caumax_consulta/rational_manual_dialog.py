@@ -37,6 +37,7 @@ _MODE_BUTTON_STYLE = (
 )
 MANUAL_STYLE = _MODE_BUTTON_STYLE % '#39ff14'
 NORMAL_STYLE = _MODE_BUTTON_STYLE % 'white'
+_INPUT_BACKGROUNDS = {**dict.fromkeys(POINT_FIELDS, '#eaf4ff'), 'p0': '#ffe0b2'}
 POINT_LAYER_NAME = 'HidroCAUMAX · Círculo de estudio (r = 500 m)'
 POINT_OWNER = 'HidroCAUMAX/manual_point'
 
@@ -268,9 +269,8 @@ class ManualRationalPanel(QWidget):
                     edit.setText(_display(result.values[key]))
             # Editing a derived value makes it a manual override; clearing it
             # restores the calculation. Raster inputs are replaced at a new point.
-            # The fill identifies fields supplied by the point, even when
-            # empty or overridden. Only the border reflects the edit state.
-            background = '#eaf4ff' if key in POINT_FIELDS else '#ffffff'
+            # Keep the basic Po and point inputs highlighted through edits.
+            background = _INPUT_BACKGROUNDS.get(key, '#ffffff')
             border = '#b42318' if error else '#a6b0b7'
             marker = f'border: 1px solid {border}; border-radius: 2px;'
             if origin == 'manual' and not error:

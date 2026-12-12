@@ -82,6 +82,8 @@ class RationalManualDialogTests(unittest.TestCase):
     def test_manual_field_palette_is_fixed_by_field_even_when_empty_or_overridden(self):
         p = self.panel
         blue = {'pd', 'ccc', 'torrentiality', 'beta', 'ft'}
+        expected = dict.fromkeys(blue, '#eaf4ff')
+        expected['p0'] = '#ffe0b2'
 
         def verify():
             self.app.processEvents()
@@ -90,7 +92,7 @@ class RationalManualDialogTests(unittest.TestCase):
                     self.assertEqual(p.labels[key].palette().color(QPalette.WindowText).name(), '#000000')
                     self.assertEqual(field.palette().color(QPalette.Text).name(), '#000000')
                     self.assertEqual(field.palette().color(QPalette.Base).name(),
-                                     '#eaf4ff' if key in blue else '#ffffff')
+                                     expected.get(key, '#ffffff'))
 
         verify()
         with patch('caumax_consulta.rational_manual_dialog.query_zone',
@@ -102,10 +104,13 @@ class RationalManualDialogTests(unittest.TestCase):
         verify()
         p.fields['ccc'].setText('-100')
         p.fields['area'].setText('-1')
+        p.fields['p0'].setText('-1')
+        self.assertIn('p0', p.result.errors)
         self.assertIn('ccc', p.result.errors)
         verify()
         p.fields['ccc'].clear()
         p.fields['area'].clear()
+        p.fields['p0'].clear()
         verify()
 
     def test_map_click_fills_five_fields_and_updates_study_polygon(self):
