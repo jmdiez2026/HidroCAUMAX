@@ -13,7 +13,7 @@ import unittest
 from caumax_consulta.storm_blocks import (
     MAX_BLOCKS, PATTERN_IDS, STANDARD_DURATIONS_MINUTES, StormConfig, StormInputs,
     areal_factor, calculate_storm, factor_at, idf_point, intensity_at,
-    normalise_config, normalise_inputs, resolve_duration_config,
+    normalise_config, normalise_inputs, resolve_duration_config, _alternating_positions,
 )
 
 
@@ -60,9 +60,9 @@ class StormBlocksTests(unittest.TestCase):
         self.assertNear(result.peak_intensity_mm_h, 112.65825014517988, 1e-14)
         self.assertEqual(result.blocks[-1].end_minutes, 30)
 
-    def test_six_patterns_keep_original_peak_and_odd_even_order(self):
-        # Fixed permutations of the original JS engine, not another ordering
-        # implementation in the test. The uniform shape has no source rank.
+    def test_six_patterns_keep_expected_peak_and_odd_even_order(self):
+        # Fixed permutations: corrected central pattern, original displaced
+        # patterns. The uniform shape has no source rank.
         expected = {
             5: {
                 'alternating': [4, 2, 1, 3, 5],
@@ -73,7 +73,7 @@ class StormBlocksTests(unittest.TestCase):
                 'uniform': [None] * 5,
             },
             6: {
-                'alternating': [5, 3, 1, 2, 4, 6],
+                'alternating': [6, 4, 2, 1, 3, 5],
                 'early': [3, 1, 2, 4, 5, 6],
                 'late': [6, 5, 4, 2, 1, 3],
                 'front-loaded': [1, 2, 3, 4, 5, 6],
@@ -92,6 +92,43 @@ class StormBlocksTests(unittest.TestCase):
                                             for row in result.blocks))
                     else:
                         self.assertEqual(indices[result.peak_block_index - 1], 1)
+
+    def test_six_block_reference_has_larger_preceding_block_and_later_peak(self):
+        # User's six 51-minute increments (descending magnitude, in mm).
+        ranked = [28.03, 9.84, 6.70, 5.16, 4.22, 3.58]
+        center, positions = _alternating_positions(6, .5)
+        arranged = [None] * 6
+        for position, depth in zip(positions, ranked):
+            arranged[position] = depth
+        self.assertEqual(center, 3)
+        self.assertEqual(arranged, [3.58, 5.16, 9.84, 28.03, 6.70, 4.22])
+        self.assertNear(math.fsum(arranged), math.fsum(ranked))
+        result = calculate_storm(self.inputs, block_count=6, block_minutes=51)
+        self.assertEqual(result.peak_block_index, 4)
+        self.assertEqual(result.blocks[3].start_minutes, 153.)
+        self.assertEqual(result.blocks[3].end_minutes, 204.)
+        self.assertEqual([row.increment_index for row in result.blocks], [6, 4, 2, 1, 3, 5])
+        self.assertGreater(result.blocks[2].depth_mm, result.blocks[4].depth_mm)
+        self.assertNear(result.blocks[-1].cumulative_mm, result.total_depth_mm)
+
+    def test_central_alternating_order_for_even_and_odd_counts(self):
+        for count in range(1, 41):
+            with self.subTest(count=count):
+                result = calculate_storm(self.inputs, block_count=count,
+                                         block_minutes=30/count)
+                center = count // 2
+                self.assertEqual(result.peak_block_index, center + 1)
+                ranked = sorted(result.increments, key=lambda row: (-row.depth_mm, row.index))
+                self.assertEqual(result.blocks[center].increment_index, ranked[0].index)
+                if center > 0:
+                    self.assertEqual(result.blocks[center-1].increment_index, ranked[1].index)
+                if center + 1 < count:
+                    self.assertEqual(result.blocks[center+1].increment_index, ranked[2].index)
+                for offset in range(1, min(center, count-center-1)+1):
+                    self.assertGreaterEqual(result.blocks[center-offset].depth_mm,
+                                            result.blocks[center+offset].depth_mm)
+                self.assertNear(math.fsum(row.depth_mm for row in result.blocks),
+                                result.total_depth_mm)
 
     def test_volume_nonnegative_depths_and_unit_conversion_in_all_shapes(self):
         cases = ((1, 1, 60), (2, 5, 7.5), (10, 9, 3), (1440, 12, 1), (3, 10, 0.1))

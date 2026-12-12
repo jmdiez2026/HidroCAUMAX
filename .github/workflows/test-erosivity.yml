@@ -8,6 +8,7 @@ on:
       - fix/rational-pdt-ui
       - fix/aguacero-escorrentia-interactivo
       - fix/validacion-1.0.121
+      - fix/bloques-alternos-1.0.123
   workflow_dispatch:
 
 permissions:

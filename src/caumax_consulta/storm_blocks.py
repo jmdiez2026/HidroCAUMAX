@@ -1,7 +1,9 @@
 """Pure generic IDF and design-storm blocks.
 
 The IDF uses the Fa expression in Norma 5.2-IC, section 2.2.2.  Storm
-ordering follows HidroMet-ESP's design_rainfall_core.js at SOURCE_REVISION.
+ordering is based on HidroMet-ESP's design_rainfall_core.js at SOURCE_REVISION.
+The central alternating pattern gives priority to the preceding interval;
+with even N the peak occupies the later of the two central blocks.
 A, Pd, Tc and I1/Id are the supplied storm inputs; this module neither looks
 up rainfall nor modifies a native calculation.
 The selected duration is Tc or a separate duration in hours.  N and dt divide
@@ -44,7 +46,10 @@ FORMULA_DESCRIPTION = (
     'de bloques más próximo y se ajusta Δt = D/N sin alterar D. '
     'Para cada i, ΔPi = P(i × Δt) − P((i − 1) × Δt), con P(0) = 0. '
     'Los cinco patrones no uniformes reordenan estos incrementos sin cambiar '
-    'su volumen; el uniforme reparte P(D)/N. La intensidad de cada bloque '
+    'su volumen; el uniforme reparte P(D)/N. En el patrón alterno central, '
+    'el máximo ocupa el bloque central posterior si N es par; los incrementos '
+    'decrecientes se alternan primero antes y luego después del máximo. '
+    'La intensidad de cada bloque '
     'es ΔPi/(Δt/60). A, Pd, Tc e I1/Id son los datos de entrada del aguacero. '
     'No se aplica ningún multiplicador regional adicional '
     'ni de cambio climático.'
@@ -315,12 +320,18 @@ def idf_point(inputs, duration_minutes):
 
 
 def _alternating_positions(count, fraction):
-    center = max(0, min(count - 1, math.ceil(count * fraction) - 1))
+    if fraction == .5:
+        # Put the maximum in the later central interval for even N so that
+        # descending increments alternate BEFORE and AFTER the peak.
+        # N=6 gives ranks 6,4,2,1,3,5 in chronological order.
+        center = count // 2
+        direction = -1
+    else:
+        # Keep the existing HidroMet convention for the displaced peaks
+        # (25% and 75%): prioritize the longer side, with a left-first tie.
+        center = max(0, min(count - 1, math.ceil(count * fraction) - 1))
+        direction = 1 if count - 1 - center > center else -1
     positions = [center]
-    # Exact HidroMet ordering: central odd -> left then right; central even
-    # -> the left central block then right. Displaced peaks use the longer
-    # side first. Original indices break ties between equal increments.
-    direction = 1 if count - 1 - center > center else -1
     offset = 1
     while len(positions) < count:
         for sign in (direction, -direction):
