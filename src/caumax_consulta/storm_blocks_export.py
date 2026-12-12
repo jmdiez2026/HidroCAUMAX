@@ -6,6 +6,7 @@ as the two on-screen plots.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 from html import escape
 import math
 import os
@@ -21,6 +22,7 @@ from qgis.PyQt.QtSvg import QSvgGenerator
 from qgis.PyQt.QtWidgets import QFileDialog, QMessageBox
 
 from . import chart_workbook as workbook
+from .runoff_comparison import storm_runoff
 
 
 _REL = workbook._REL
@@ -34,6 +36,7 @@ _WORKSHEET_NAME = 'IDF y Pluviograma'
 _STORM_OFFSET = 11
 _FILTERS = (
     ('Libro de Excel con datos y gráficos (*.xlsx)', '.xlsx'),
+    ('Libro de Excel 97-2003 (*.xls)', '.xls'),
     ('Imagen PNG (*.png)', '.png'),
     ('Gráficos vectoriales SVG (*.svg)', '.svg'),
     ('Documento PDF (*.pdf)', '.pdf'),
@@ -92,8 +95,25 @@ def _style(config, name, default):
     return color.upper(), width, dash
 
 
+@dataclass(frozen=True)
+class _Formula:
+    expression: str
+    value: object
+
+
+def _cached(value):
+    return value.value if isinstance(value, _Formula) else value
+
+
 def _cell(column, row, value, style=0):
     address = f'{workbook._column(column)}{row}'
+    if isinstance(value, _Formula):
+        formula = _text(value.expression)
+        if value.value is None:
+            return f'<c r="{address}" s="{style}" t="e"><f>{formula}</f><v>#N/A</v></c>'
+        if isinstance(value.value, str):
+            return f'<c r="{address}" s="{style}" t="str"><f>{formula}</f><v>{_text(value.value)}</v></c>'
+        return f'<c r="{address}" s="{style}"><f>{formula}</f><v>{_number(value.value)}</v></c>'
     if isinstance(value, str):
         return f'<c r="{address}" s="{style}" t="inlineStr"><is><t>{_text(value)}</t></is></c>'
     if value is None:
@@ -128,8 +148,8 @@ def _worksheet(title, headers, rows, metadata):
 def _reference(sheet, column, values):
     column = workbook._column(column)
     formula = f"'{sheet}'!${column}${_FIRST_ROW}:${column}${_FIRST_ROW + len(values) - 1}"
-    points = ''.join(f'<c:pt idx="{index}"><c:v>{_number(value)}</c:v></c:pt>'
-                     for index, value in enumerate(values) if value is not None)
+    points = ''.join(f'<c:pt idx="{index}"><c:v>{_number(_cached(value))}</c:v></c:pt>'
+                     for index, value in enumerate(values) if _cached(value) is not None)
     return (f'<c:numRef><c:f>{_text(formula)}</c:f><c:numCache><c:formatCode>0.00</c:formatCode>'
             f'<c:ptCount val="{len(values)}"/>{points}</c:numCache></c:numRef>')
 
@@ -181,66 +201,114 @@ def _idf_chart(result, rows, config):
     return _chart('Función IDF', plot, legend=True)
 
 
-def _storm_series(index, title, rows, column, *, line=None, color=None, labels=False):
-    graphical = (_line(line) if line else
+def _storm_series(index, title, rows, column, *, color, labels=False, outline=False):
+    graphical = ('<a:noFill/><a:ln w="25400"><a:solidFill><a:srgbClr val="B78A19"/>'
+                 '</a:solidFill></a:ln>' if outline else
                  f'<a:solidFill><a:srgbClr val="{color}"/></a:solidFill><a:ln><a:noFill/></a:ln>')
-    symbols = '<c:marker><c:symbol val="none"/></c:marker>' if line else '<c:invertIfNegative val="0"/>'
-    label_xml = '<c:dLbls><c:showVal val="1"/></c:dLbls>' if labels else ''
+    label_xml = '<c:dLbls><c:dLblPos val="outEnd"/><c:showVal val="1"/></c:dLbls>' if labels else ''
     return (f'<c:ser><c:idx val="{index}"/><c:order val="{index}"/>'
-            f'<c:tx><c:v>{_text(title)}</c:v></c:tx><c:spPr>{graphical}</c:spPr>{symbols}{label_xml}'
+            f'<c:tx><c:v>{_text(title)}</c:v></c:tx><c:spPr>{graphical}</c:spPr>'
+            f'<c:invertIfNegative val="0"/>{label_xml}'
             f'<c:cat>{_reference(_WORKSHEET_NAME, _STORM_OFFSET + 2, [row[2] for row in rows])}</c:cat>'
             f'<c:val>{_reference(_WORKSHEET_NAME, _STORM_OFFSET + column, [row[column] for row in rows])}</c:val>'
-            + ('<c:smooth val="0"/>' if line else '') + '</c:ser>')
+            '</c:ser>')
 
 
-def _storm_chart(result, rows, config):
+def _storm_xy_series(index, title, rows, x_col, y_col, style, *, marker=False):
+    full = [(None,) * _STORM_OFFSET + tuple(row) for row in rows]
+    return _xy_series(index, title, _WORKSHEET_NAME, full,
+                      _STORM_OFFSET + x_col, _STORM_OFFSET + y_col, style, marker=marker)
+
+
+def _storm_chart(result, rows, cumulative, config, runoff):
     color, _, _ = _style(config, 'block_style', '4B9DC1')
-    bars = _storm_series(0, 'Pluviograma (mm)', rows, 3,
-                         color=color, labels=config.get('labels', False))
-    # Precipitation and intensity are both native, editable Excel series.
-    intensity = _storm_series(1, 'Hietograma (mm/h)', rows, 4,
-                              line=('207CAA', 2, 'solid'))
+    intensity = config.get('ordinate') == 'intensity'
+    show_p = config.get('show_precipitation', True)
+    show_e = runoff is not None and config.get('show_scs_runoff', False) and not intensity
+    show_ci = runoff is not None and config.get('show_runoff_coefficient', False)
+    accumulated = config.get('show_accumulated', True) and not show_ci
+    bars = ''
+    index = 0
+    if show_p:
+        bars += _storm_series(index, 'Intensidad (Ii)' if intensity else 'Precipitación (Pi)',
+                              rows, 4 if intensity else 3, color=color,
+                              labels=config.get('labels', False))
+        index += 1
+    if show_e:
+        bars += _storm_series(index, 'Escorrentía (Ei)', rows, 14,
+                              color='EF6B64', labels=True)
+        index += 1
+    bars += _storm_series(index, 'Intervalo seleccionado', rows, 13,
+                          color='B78A19', outline=True)
+    index += 1
     plot = ('<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>'
-            '<c:varyColors val="0"/>' + bars + '<c:gapWidth val="0"/>'
+            '<c:varyColors val="0"/>' + bars + '<c:gapWidth val="0"/><c:overlap val="100"/>'
             '<c:axId val="10"/><c:axId val="20"/></c:barChart>')
-    if config.get('show_accumulated', True):
-        accumulated = _storm_series(2, 'Precipitación acumulada (mm)', rows, 5,
-                                   line=('CF8824', 2, 'solid'))
-        plot += ('<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>'
-                 + accumulated + '<c:axId val="10"/><c:axId val="20"/></c:lineChart>')
-    plot += ('<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>'
-             + intensity + '<c:axId val="11"/><c:axId val="21"/></c:lineChart>')
-    categories = ('<c:scaling><c:orientation val="minMax"/></c:scaling>'
-                  '<c:numFmt formatCode="0.##" sourceLinked="0"/>')
+    scatter = ''
+    if accumulated and show_p:
+        scatter += _storm_xy_series(index, 'Precipitación acumulada', cumulative, 15, 16,
+                                    ('315D72', 2, 'dash'))
+        index += 1
+    if accumulated and show_e:
+        scatter += _storm_xy_series(index, 'Escorrentía acumulada', cumulative, 15, 17,
+                                    ('8B0000', 2, 'dash'))
+        index += 1
+    if runoff is not None and config.get('show_threshold', True):
+        scatter += _storm_xy_series(index, 'Umbral de escorrentía (Po)', rows, 1, 11,
+                                    ('FFEB00', 0, 'solid'), marker=True)
+        index += 1
+    if show_ci:
+        scatter += _storm_xy_series(index, 'Coeficiente de escorrentía (Ci)', rows, 1, 12,
+                                    ('000000', 0, 'solid'), marker=True)
+    if scatter:
+        plot += ('<c:scatterChart><c:scatterStyle val="lineMarker"/><c:varyColors val="0"/>'
+                 + scatter + '<c:axId val="11"/><c:axId val="21"/></c:scatterChart>')
+    categories = '<c:scaling><c:orientation val="minMax"/></c:scaling>'
     plot += ('<c:catAx><c:axId val="10"/>' + categories + '<c:axPos val="b"/>'
              + workbook._rich_title('Tiempo al final del intervalo (min)')
-             + '<c:crossAx val="20"/><c:crosses val="autoZero"/></c:catAx>')
-    plot += _axis(20, 10, 'l', 'Precipitación (mm)', False, None,
-                  grid=config.get('grid', True))
-    plot += ('<c:catAx><c:axId val="11"/>' + categories + '<c:delete val="1"/>'
-             '<c:axPos val="b"/><c:crossAx val="21"/>'
-             '<c:crosses val="autoZero"/></c:catAx>')
-    plot += _axis(21, 11, 'r', 'Intensidad (mm/h)', False, None, grid=False).replace(
-        '<c:crosses val="min"/>', '<c:crosses val="max"/>')
-    return _chart('Pluviograma sintético · precipitación e intensidad', plot, legend=True)
+             + '<c:numFmt formatCode="0.##" sourceLinked="0"/>'
+             '<c:crossAx val="20"/><c:crosses val="autoZero"/><c:auto val="1"/>'
+             '<c:lblAlgn val="ctr"/><c:lblOffset val="100"/></c:catAx>')
+    left_title = 'Intensidad (mm/h)' if intensity else 'Precipitación por bloque (mm)'
+    plot += _axis(20, 10, 'l', left_title, False, None,
+                  grid=config.get('grid', True)).replace('</c:valAx>', '<c:crossBetween val="between"/></c:valAx>')
+    if scatter:
+        secondary_title = ('Coef. Escorrentía Ci (adim.)' if show_ci else 'Acumulada (mm)' if accumulated else '')
+        bounds = (0, 1) if show_ci or not accumulated else None
+        x_axis = _axis(11, 21, 'b', '', False, (0, result.duration_minutes), grid=False)
+        x_axis = x_axis.replace('</c:scaling>', '</c:scaling><c:delete val="1"/>')
+        y_axis = _axis(21, 11, 'r', secondary_title, False, bounds, grid=False).replace(
+            '<c:crosses val="min"/>', '<c:crosses val="max"/>')
+        if not secondary_title:
+            y_axis = y_axis.replace('</c:scaling>', '</c:scaling><c:delete val="1"/>')
+        plot += x_axis + y_axis
+    return _chart('Hietograma sintético' if intensity else 'Pluviograma sintético', plot, legend=True)
 
 
 def _styles():
     return (f'<styleSheet xmlns="{_SHEET}">'
-            '<fonts count="3"><font><sz val="10"/><name val="Arial"/></font>'
+            '<fonts count="4"><font><sz val="10"/><name val="Arial"/></font>'
             '<font><b/><sz val="16"/><color rgb="FF003366"/><name val="Arial"/></font>'
-            '<font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Arial"/></font></fonts>'
+            '<font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Arial"/></font>'
+            '<font><sz val="10"/><color rgb="FFC62828"/><name val="Arial"/></font></fonts>'
             '<fills count="3"><fill><patternFill patternType="none"/></fill>'
             '<fill><patternFill patternType="gray125"/></fill>'
             '<fill><patternFill patternType="solid"><fgColor rgb="FF003366"/><bgColor indexed="64"/></patternFill></fill></fills>'
-            '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
+            '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>'
+            '<border><left style="medium"><color rgb="FF2166A5"/></left><right/><top/><bottom/><diagonal/></border></borders>'
             '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-            '<cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+            '<cellXfs count="8"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
             '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
             '<xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1">'
             '<alignment horizontal="center" vertical="center" wrapText="1"/></xf>'
-            '<xf numFmtId="2" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>'
-            '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>')
+            '<xf numFmtId="2" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
+            '<xf numFmtId="2" fontId="3" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1"/>'
+            '<xf numFmtId="2" fontId="3" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/>'
+            '<xf numFmtId="2" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/>'
+            '<xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">'
+            '<alignment horizontal="center" vertical="center" wrapText="1"/></xf></cellXfs>'
+            '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>'
+            '<dxfs count="1"><dxf><fill><patternFill patternType="solid"><fgColor rgb="FFFFE6A6"/></patternFill></fill></dxf></dxfs></styleSheet>')
 
 
 def _combined_worksheet(idf_headers, idf_rows, storm_headers, storm_rows, metadata):
