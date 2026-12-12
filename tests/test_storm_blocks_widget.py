@@ -111,6 +111,43 @@ class StormBlocksWidgetTests(unittest.TestCase):
         centers = [control.geometry().center().y() for control in controls]
         self.assertLessEqual(max(centers) - min(centers), 1)
 
+    def test_duration_groups_are_contiguous_left_aligned_in_both_basin_contexts(self):
+        w = self.widget
+        self.ready()
+        spacing = w.controls_layout.horizontalSpacing()
+        for context in ('rational', 'snczi'):
+            w.set_source_context(context)
+            for width in (670, 1120, 400):
+                w.resize(width, 900)
+                for mode in ('tc', 'custom', 'tc'):
+                    with self.subTest(context=context, width=width, mode=mode):
+                        w.duration_mode_combo.setCurrentIndex(w.duration_mode_combo.findData(mode))
+                        for _ in range(3):
+                            self.app.processEvents()
+                            w.fit_width(width)
+                        groups = (w.duration_controls, w.block_count,
+                                  w.block_minutes, w.pattern_combo)
+                        positions = [group.mapTo(w.controls, QPoint()) for group in groups]
+                        self.assertEqual(positions[0].x(), 0)
+                        self.assertEqual(len({pos.y() for pos in positions}), 1)
+                        for index in range(3):
+                            self.assertEqual(positions[index + 1].x(),
+                                positions[index].x() + groups[index].width() + spacing)
+                        self.assertEqual(w.duration_hours.isHidden(), mode == 'tc')
+                        self.assertEqual(w.duration_mode_combo.x(), 0)
+                        if mode == 'custom':
+                            self.assertEqual(w.duration_hours.x(), w.duration_mode_combo.width()
+                                             + w.duration_controls.layout().spacing())
+                        else:
+                            # No reserved space for the hidden hours editor.
+                            expected = max(w.duration_mode_combo.width(),
+                                w.duration_label.fontMetrics().horizontalAdvance(w.duration_label.text())
+                                + 2 + (w.duration_warning.width() + 2 if context == 'snczi' else 0))
+                            self.assertEqual(w.duration_controls.width(), expected)
+                        if width == 1120:
+                            self.assertGreater(w.controls.width() - positions[-1].x()
+                                               - w.pattern_combo.width(), 100)
+
     def test_calculation_details_table_has_compact_columns_and_rows(self):
         w = self.widget
         self.ready()

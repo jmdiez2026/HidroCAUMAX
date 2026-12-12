@@ -655,6 +655,7 @@ class StormBlocksWidget(QWidget):
         duration_layout = QHBoxLayout(self.duration_controls)
         duration_layout.setContentsMargins(0, 0, 0, 0)
         duration_layout.setSpacing(4)
+        duration_layout.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         self.duration_mode_combo = QComboBox(self.duration_controls)
         self.duration_mode_combo.setObjectName('HidroCAUMAXStormDurationMode')
         self.duration_mode_combo.addItem('Tc', 'tc')
@@ -700,7 +701,9 @@ class StormBlocksWidget(QWidget):
             label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
             self.controls_layout.addWidget(self.duration_heading if column == 0 else label, 0, column)
             self.controls_layout.addWidget(control, 1, column)
-        self.controls_layout.setColumnStretch(3, 1)
+        # Give all spare width to an empty trailing column, never to the
+        # gaps between the four control groups.
+        self.controls_layout.setColumnStretch(4, 1)
         self.duration_label.setBuddy(self.duration_mode_combo)
         self.count_label.setBuddy(self.block_count)
         self.minutes_label.setBuddy(self.block_minutes)
@@ -1416,7 +1419,8 @@ class StormBlocksWidget(QWidget):
             self.duration_mode_combo.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
             count_label_width = self.count_label.fontMetrics().horizontalAdvance(self.count_label.text()) + 2
             self.count_label.setMinimumWidth(count_label_width)
-            self.block_count.setMinimumWidth(max(self.block_count.minimumSizeHint().width(), count_label_width))
+            self.block_count.setFixedWidth(max(self.block_count.minimumSizeHint().width(), count_label_width))
+            self.duration_hours.setFixedWidth(self.duration_hours.minimumSizeHint().width())
             self._block_minutes_target_width = max(
                 self.block_minutes.minimumSizeHint().width(),
                 math.ceil(self._block_minutes_natural_width * 1.10))
@@ -1424,18 +1428,32 @@ class StormBlocksWidget(QWidget):
             full_pattern_width = max(
                 self.pattern_combo.fontMetrics().horizontalAdvance(self.pattern_combo.itemText(index))
                 for index in range(self.pattern_combo.count())) + 30
-            self.pattern_combo.setMinimumWidth(min(full_pattern_width, max(120,
-                self.pattern_combo.fontMetrics().horizontalAdvance('Bloques') + 20)))
-            self.pattern_combo.setMaximumWidth(min(full_pattern_width, max(240,
-                self.pattern_combo.fontMetrics().horizontalAdvance('Bloques alternos · máximo central') + 30)))
+            minimum_pattern_width = min(full_pattern_width, max(120,
+                self.pattern_combo.fontMetrics().horizontalAdvance('Bloques') + 20))
+            preferred_pattern_width = min(full_pattern_width, max(240,
+                self.pattern_combo.fontMetrics().horizontalAdvance('Bloques alternos · máximo central') + 30))
             self.pattern_combo.view().setMinimumWidth(full_pattern_width)
-            self.duration_controls.setFixedHeight(control_height)
-            self.duration_controls.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
-            widths = (self.duration_controls.layout().minimumSize().width(),
-                      self.block_count.minimumWidth(), self.block_minutes.minimumWidth(),
-                      self.pattern_combo.minimumWidth())
-            labels = (self.duration_label, self.count_label, self.minutes_label, self.pattern_label)
+
+            # The custom duration field is part of the first group only
+            # while "Otra (h)" is selected. Reclaim its width in Tc mode.
             warning_width = self.duration_warning.width() + 2 if self._source_context == 'snczi' else 0
+            duration_width = duration_combo_width
+            if self.duration_mode_combo.currentData() == 'custom':
+                duration_width += self.duration_controls.layout().spacing() + self.duration_hours.width()
+            duration_width = max(duration_width, self.duration_label.fontMetrics().horizontalAdvance(
+                self.duration_label.text()) + 2 + warning_width)
+            self.duration_controls.setFixedSize(duration_width, control_height)
+            self.duration_heading.setFixedWidth(duration_width)
+            self.duration_controls.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+
+            # Keep a compact left-aligned row at every viewport width. The
+            # pattern may elide on narrow screens, retaining its full popup.
+            remaining = (width - duration_width - self.block_count.width()
+                         - self.block_minutes.width() - 3 * self.controls_layout.horizontalSpacing())
+            pattern_width = max(minimum_pattern_width, min(preferred_pattern_width, remaining))
+            self.pattern_combo.setFixedWidth(pattern_width)
+            widths = (duration_width, self.block_count.width(), self.block_minutes.width(), pattern_width)
+            labels = (self.duration_label, self.count_label, self.minutes_label, self.pattern_label)
             label_widths = (max(1, widths[0] - warning_width), *widths[1:])
             label_height = max(label.fontMetrics().boundingRect(
                 QRect(0, 0, max(1, label_width), 1000), Qt.TextWordWrap, label.text()).height()
