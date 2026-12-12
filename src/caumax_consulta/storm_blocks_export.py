@@ -1,8 +1,8 @@
 """Export the displayed storm snapshot, with editable Excel charts and figures.
 
-No hydrological formula is evaluated here. The workbook references the exact
-numeric rows returned by ``storm_blocks``; figure export uses the same painters
-as the two on-screen plots.
+The workbook references the exact storm rows and the shared SCS runoff model.
+Editable formulas link the data, charts and interval selector. Figure export
+uses the same painters as the two on-screen plots.
 """
 from __future__ import annotations
 
@@ -311,29 +311,38 @@ def _styles():
             '<dxfs count="1"><dxf><fill><patternFill patternType="solid"><fgColor rgb="FFFFE6A6"/></patternFill></fill></dxf></dxfs></styleSheet>')
 
 
-def _combined_worksheet(idf_headers, idf_rows, storm_headers, storm_rows, metadata):
+def _combined_worksheet(idf_headers, idf_rows, storm_headers, storm_rows, cumulative, metadata, controls):
     data = []
     for row, value in enumerate(metadata[:5], 1):
         data.append(f'<row r="{row}" ht="22" customHeight="1">'
                     + _cell(0, row, value, 1 if row == 1 else 0) + '</row>')
+    data.append('<row r="6" ht="22" customHeight="1">' + ''.join(
+        _cell(_STORM_OFFSET + col, 6, value, 3 if col % 2 and col != 3 else 0)
+        for col, value in enumerate(controls)) + '</row>')
     data.append('<row r="33">' + _cell(0, 33, 'Valores de la curva IDF', 1)
                 + _cell(_STORM_OFFSET, 33, 'Valores del pluviograma sintético', 1) + '</row>')
     data.append(f'<row r="{_HEADER_ROW}" ht="34" customHeight="1">'
                 + ''.join(_cell(col, _HEADER_ROW, value, 2)
                           for col, value in enumerate(idf_headers))
-                + ''.join(_cell(_STORM_OFFSET + col, _HEADER_ROW, value, 2)
+                + ''.join(_cell(_STORM_OFFSET + col, _HEADER_ROW, value, 7 if col in (6, 8) else 2)
                           for col, value in enumerate(storm_headers)) + '</row>')
-    for index in range(max(len(idf_rows), len(storm_rows))):
+    count = max(len(idf_rows), len(storm_rows), len(cumulative))
+    for index in range(count):
         row = _FIRST_ROW + index
         cells = (''.join(_cell(col, row, value, 3)
                          for col, value in enumerate(idf_rows[index]))
                  if index < len(idf_rows) else '')
-        cells += (''.join(_cell(_STORM_OFFSET + col, row, value, 3)
+        cells += (''.join(_cell(_STORM_OFFSET + col, row, value,
+                                {6: 4, 7: 5, 8: 6}.get(col, 3))
                           for col, value in enumerate(storm_rows[index]))
                   if index < len(storm_rows) else '')
+        cells += (''.join(_cell(_STORM_OFFSET + col, row, value, 3)
+                          for col, value in enumerate(cumulative[index]) if col >= 15)
+                  if index < len(cumulative) else '')
         data.append(f'<row r="{row}">{cells}</row>')
-    for row, value in enumerate(metadata[5:], _FIRST_ROW + max(len(idf_rows), len(storm_rows)) + 2):
+    for row, value in enumerate(metadata[5:], _FIRST_ROW + count + 2):
         data.append(f'<row r="{row}">{_cell(0, row, value)}</row>')
+    last = _HEADER_ROW + len(storm_rows)
     return (f'<worksheet xmlns="{_SHEET}" xmlns:r="{_REL}">'
             '<sheetViews><sheetView workbookViewId="0" showGridLines="0">'
             f'<pane ySplit="{_HEADER_ROW}" topLeftCell="A{_FIRST_ROW}" '
@@ -341,12 +350,73 @@ def _combined_worksheet(idf_headers, idf_rows, storm_headers, storm_rows, metada
             '</sheetView></sheetViews><sheetFormatPr defaultRowHeight="17"/>'
             '<cols><col min="1" max="10" width="17" customWidth="1"/>'
             '<col min="11" max="11" width="3" customWidth="1"/>'
-            '<col min="12" max="19" width="19" customWidth="1"/></cols>'
+            '<col min="12" max="22" width="18" customWidth="1"/>'
+            '<col min="23" max="29" width="18" customWidth="1"/></cols>'
             f'<sheetData>{"".join(data)}</sheetData>'
+            f'<conditionalFormatting sqref="L{_FIRST_ROW}:V{last}"><cfRule type="expression" dxfId="0" priority="1">'
+            f'<formula>AND($O$6&gt;0,$L{_FIRST_ROW}=$O$6)</formula></cfRule></conditionalFormatting>'
+            '<dataValidations count="1"><dataValidation type="whole" operator="between" '
+            'allowBlank="1" showErrorMessage="1" sqref="O6"><formula1>0</formula1>'
+            f'<formula2>{len(storm_rows)}</formula2></dataValidation></dataValidations>'
             '<pageMargins left="0.25" right="0.25" top="0.35" bottom="0.35" '
             'header="0" footer="0"/>'
             '<pageSetup paperSize="8" orientation="landscape" fitToWidth="1" fitToHeight="0"/>'
             '<drawing r:id="rId1"/></worksheet>')
+
+
+def _storm_tables(result, config):
+    """Complete live worksheet data and sparse linked XY helpers."""
+    threshold = config.get('runoff_threshold_mm')
+    runoff = storm_runoff(result.blocks, threshold) if threshold is not None else None
+    selected = config.get('selected_interval', -1)
+    selected = selected + 1 if type(selected) is int and 0 <= selected < len(result.blocks) else 0
+    intensity = config.get('ordinate') == 'intensity'
+    last = _HEADER_ROW + len(result.blocks)
+    controls = [
+        'Po básico (mm)', runoff.threshold_mm if runoff else None, 'Bloque seleccionado', selected,
+        'Inicio t (min)', None, 'P total (mm)', _Formula(f'SUM(O{_FIRST_ROW}:O{last})', result.total_depth_mm),
+        'E total (mm)', None, 'C evento', None,
+    ]
+    if runoff:
+        onset = runoff.onset_minutes if runoff.onset_minutes is not None else 'Sin escorrentía'
+        controls[5] = _Formula(
+            f'IF(COUNTIF(S{_FIRST_ROW}:S{last},">0")=0,"Sin escorrentía",'
+            f'SUMPRODUCT(--(S{_FIRST_ROW}:S{last}>0),--(R{_FIRST_ROW}:R{last}=S{_FIRST_ROW}:S{last}),M{_FIRST_ROW}:M{last}))',
+            onset)
+        controls[9] = _Formula(f'SUM(S{_FIRST_ROW}:S{last})', runoff.total_mm)
+        controls[11] = _Formula('IF(S6>0,U6/S6,0)', runoff.event_coefficient)
+    rows = []
+    for i, block in enumerate(result.blocks):
+        r = _FIRST_ROW + i
+        p = block.depth_mm
+        current = [block.index, block.start_minutes, block.end_minutes, p,
+                   _Formula(f'IF(N{r}>M{r},O{r}*60/(N{r}-M{r}),0)', block.intensity_mm_h),
+                   _Formula(f'SUM($O${_FIRST_ROW}:O{r})', block.cumulative_mm),
+                   None, None, None, block.increment_index, block.increment_duration_minutes,
+                   None, None,
+                   _Formula(f'IF(L{r}=$O$6,{"P" if intensity else "O"}{r},NA())',
+                            (block.intensity_mm_h if intensity else p) if selected == block.index else None),
+                   None]
+        if runoff:
+            e, c = runoff.incremental_mm[i], runoff.interval_coefficients[i]
+            previous = '0' if i == 0 else f'R{r-1}'
+            current[6] = _Formula(f'IF(Q{r}<=$M$6,0,(Q{r}-$M$6)^2/(Q{r}+4*$M$6))',
+                                  runoff.cumulative_mm[i])
+            current[7] = _Formula(f'MAX(0,R{r}-{previous})', e)
+            current[8] = _Formula(f'IF(AND(S{r}>0,O{r}>0),S{r}/O{r},0)', c)
+            current[11] = _Formula(f'IF(AND(S{r}>0,{previous}=0),0,NA())',
+                                   0. if i == runoff.onset_index else None)
+            current[12] = _Formula(f'IF(S{r}>0,T{r},NA())', c if e > 0 else None)
+            current[14] = _Formula(f'IF(S{r}>0,S{r},NA())', e if e > 0 else None)
+        rows.append(tuple(current))
+    cumulative = [(None,) * 15 + (0., 0., 0. if runoff else None)]
+    for i, block in enumerate(result.blocks):
+        r = _FIRST_ROW + i
+        cumulative.append((None,) * 15 + (
+            _Formula(f'N{r}', block.end_minutes),
+            _Formula(f'Q{r}', block.cumulative_mm),
+            _Formula(f'R{r}', runoff.cumulative_mm[i]) if runoff else None))
+    return rows, cumulative, controls, runoff
 
 
 def _write_xlsx(destination, result, config):
@@ -359,14 +429,14 @@ def _write_xlsx(destination, result, config):
             result.duration_minutes if index == 0 else None,
             result.average_intensity_mm_h if index == 0 else None)
            for index, point in enumerate(result.idf)]
-    storm = [(block.index, block.start_minutes, block.end_minutes, block.depth_mm,
-              block.intensity_mm_h, block.cumulative_mm, block.increment_index,
-              block.increment_duration_minutes) for block in result.blocks]
+    storm, cumulative, controls, runoff = _storm_tables(result, config)
     idf_headers = ('Duración (min)', 'Factor Fa', 'Intensidad (mm/h)', 'Precipitación (mm)', '',
                    'Tc (min)', 'Intensidad en Tc (mm/h)', '', 'D (min)', 'Intensidad en D (mm/h)')
     storm_headers = ('Bloque', 'Inicio (min)', 'Fin (min)', 'Precipitación (mm)',
-                     'Intensidad (mm/h)', 'Acumulada (mm)', 'Incremento de origen',
-                     'Duración del incremento (min)')
+                     'Intensidad (mm/h)', '∑P (mm)', '∑Ei (mm)', 'Escorrentía Ei (mm)',
+                     'Coef. Escorrentía Ci', 'Incremento de origen', 'Duración del incremento (min)',
+                     'Marcador Po', 'Marcador Ci', 'Intervalo seleccionado', 'Ei gráfico',
+                     'Tiempo acumuladas (min)', '∑P gráfico (mm)', '∑Ei gráfico (mm)')
     parts = {'/xl/workbook.xml': 'spreadsheetml.sheet.main',
              '/xl/styles.xml': 'spreadsheetml.styles',
              '/xl/worksheets/sheet1.xml': 'spreadsheetml.worksheet',
@@ -384,12 +454,12 @@ def _write_xlsx(destination, result, config):
         book.writestr('xl/workbook.xml', f'<workbook xmlns="{_SHEET}" xmlns:r="{_REL}">'
                       '<bookViews><workbookView/></bookViews><sheets>'
                       f'<sheet name="{_WORKSHEET_NAME}" sheetId="1" r:id="rId1"/>'
-                      '</sheets></workbook>')
+                      '</sheets><calcPr calcMode="auto" fullCalcOnLoad="1"/></workbook>')
         book.writestr('xl/_rels/workbook.xml.rels', workbook._relationships(
             (('worksheet', 'worksheets/sheet1.xml'), ('styles', 'styles.xml'))))
         book.writestr('xl/styles.xml', _styles())
         book.writestr('xl/worksheets/sheet1.xml', _combined_worksheet(
-            idf_headers, idf, storm_headers, storm, metadata))
+            idf_headers, idf, storm_headers, storm, cumulative, metadata, controls))
         book.writestr('xl/worksheets/_rels/sheet1.xml.rels', workbook._relationships(
             (('drawing', '../drawings/drawing1.xml'),)))
         drawing = workbook._drawing(0, (None, None)).replace(
@@ -399,17 +469,25 @@ def _write_xlsx(destination, result, config):
         book.writestr('xl/drawings/_rels/drawing1.xml.rels', workbook._relationships((
             ('chart', '../charts/chart1.xml'), ('chart', '../charts/chart2.xml'))))
         book.writestr('xl/charts/chart1.xml', _idf_chart(result, idf, config))
-        book.writestr('xl/charts/chart2.xml', _storm_chart(result, storm, config))
+        book.writestr('xl/charts/chart2.xml', _storm_chart(result, storm, cumulative, config, runoff))
 
 
 def export_storm_workbook(destination, result, config=None):
     """Atomically export both numeric tables and their linked Excel charts."""
     destination = Path(destination).absolute()
-    if destination.suffix.lower() != '.xlsx':
-        raise ValueError('El libro del aguacero debe guardarse con extensión .xlsx.')
+    suffix = destination.suffix.lower()
+    if suffix not in ('.xlsx', '.xls'):
+        raise ValueError('El libro del aguacero debe guardarse como XLSX o XLS.')
     with TemporaryDirectory(prefix='.hidrocaumax-storm-', dir=destination.parent) as folder:
         temporary = Path(folder) / 'aguacero.xlsx'
         _write_xlsx(temporary, result, config or {})
+        if suffix == '.xls':
+            converted = temporary.with_suffix('.xls')
+            workbook._convert_xls(temporary, converted)
+            with converted.open('rb') as binary:
+                if binary.read(8) != bytes.fromhex('D0CF11E0A1B11AE1'):
+                    raise OSError('La conversión no generó un XLS 97-2003 válido.')
+            temporary = converted
         os.replace(temporary, destination)
     return destination
 
@@ -528,8 +606,9 @@ class StormBlocksExportController(QObject):
             if not Path(directory).is_dir():
                 directory = default
             path, selected = QFileDialog.getSaveFileName(
-                self.widget, 'Exportar Aguacero e IDF', str(Path(directory) / 'IDF-Pluviograma Sintético.xlsx'),
-                ';;'.join(label for label, _ in _FILTERS))
+                self.widget, 'Exportar XLS', str(Path(directory) / 'IDF-Pluviograma Sintético.xlsx'),
+                ';;'.join(label for label, extension in _FILTERS
+                          if extension != '.xls' or workbook._converter() is not None))
             if not path or self._disposed or sip.isdeleted(self.widget):
                 return
             suffix = next((extension for label, extension in _FILTERS if label == selected), '.xlsx')
@@ -539,8 +618,13 @@ class StormBlocksExportController(QObject):
             result = self.widget.result
             if result is None:
                 return
-            if destination.suffix.lower() == '.xlsx':
+            if destination.suffix.lower() in ('.xlsx', '.xls'):
                 config = dict(self.widget.snapshot())
+                runoff_reader = getattr(self.widget, 'runoff_snapshot', None)
+                runoff = runoff_reader() if callable(runoff_reader) else None
+                if runoff is not None:
+                    config['runoff_threshold_mm'] = runoff.threshold_mm
+                config['selected_interval'] = getattr(self.widget.block_plot, 'selected_interval', -1)
                 view = getattr(self.widget.idf_plot, 'view', None)
                 if isinstance(view, (tuple, list)) and len(view) == 2:
                     config['idf_range'] = tuple(10 ** value for value in view)
@@ -550,6 +634,6 @@ class StormBlocksExportController(QObject):
             settings.setValue(_DIRECTORY_KEY, str(destination.absolute().parent))
         except (OSError, ValueError, RuntimeError) as error:
             if not self._disposed and not sip.isdeleted(self.widget):
-                QMessageBox.warning(self.widget, 'Exportar Aguacero e IDF', str(error))
+                QMessageBox.warning(self.widget, 'Exportar XLS', str(error))
         finally:
             self._busy = False
