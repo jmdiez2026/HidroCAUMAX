@@ -102,6 +102,11 @@ class StormBlocksExportTests(unittest.TestCase):
             formulas2 = [node.text for node in chart2.findall('.//{*}f')]
             self.assertIn(f"'IDF y Pluviograma'!$C$36:$C${35 + len(self.result.idf)}", formulas1)
             self.assertIn("'IDF y Pluviograma'!$F$36:$F$36", formulas1)
+            self.assertIn(f"'IDF y Pluviograma'!$E$36:$E${35 + len(self.result.idf)}", formulas1)
+            self.assertEqual(self.value(sheet, 'B6'), 0)
+            self.assertIn('$B$6', sheet.find(".//{*}c[@r='E36']/{*}f").text)
+            self.assertEqual({node.get('sqref') for node in sheet.findall('.//{*}dataValidation')},
+                             {'O6', 'B6'})
             self.assertIn("'IDF y Pluviograma'!$O$36:$O$45", formulas2)
             self.assertIn("'IDF y Pluviograma'!$AB$36:$AB$46", formulas2)
             self.assertIn("'IDF y Pluviograma'!$Y$36:$Y$45", formulas2)
@@ -208,6 +213,47 @@ class StormBlocksExportTests(unittest.TestCase):
             exporter.export_storm_workbook(path, self.result)
             conversion.assert_called_once()
         self.assertEqual(path.read_bytes(), signature + b'fixture')
+
+    def test_interactive_xlsm_and_xls_use_explicit_excel_conversion_only(self):
+        for suffix, config in (('.xlsm', {}), ('.xls', {'excel_click_link': True})):
+            with self.subTest(suffix=suffix):
+                path = self.folder / ('interactivo' + suffix)
+
+                def convert(source, destination, idf_count, storm_count):
+                    self.assertEqual((idf_count, storm_count),
+                                     (len(self.result.idf), len(self.result.blocks)))
+                    with ZipFile(source) as book:
+                        self.assertIn('xl/charts/chart2.xml', book.namelist())
+                    destination.write_bytes(b'converted fixture')
+
+                with patch.object(exporter.excel_interaction, 'export_interactive_excel',
+                                  side_effect=convert) as conversion:
+                    exporter.export_storm_workbook(path, self.result, config)
+                    conversion.assert_called_once()
+                self.assertEqual(path.read_bytes(), b'converted fixture')
+                with patch.object(exporter.excel_interaction, 'export_interactive_excel',
+                                  side_effect=OSError('Excel no disponible')):
+                    with self.assertRaises(OSError):
+                        exporter.export_storm_workbook(path, self.result, config)
+                self.assertEqual(path.read_bytes(), b'converted fixture')
+
+    def test_excel_events_use_only_local_sheet_selectors_and_respect_existing_security(self):
+        module = exporter.excel_interaction
+        code = module._module_code(len(self.result.idf), len(self.result.blocks))
+        self.assertIn('Range("B6").Value2', code)
+        self.assertIn('Range("O6").Value2', code)
+        self.assertIn('Application.Goto', code)
+        self.assertIn('Watched.GetChartElement', module._CHART_CLASS)
+        self.assertIn('Workbook_SheetSelectionChange', module._WORKBOOK_EVENTS)
+        self.assertIn('AutomationSecurity = 3', module._CREATE_INTERACTIVE)
+        self.assertNotIn('AccessVBOM', module._CREATE_INTERACTIVE)
+        with patch.object(module, 'excel_powershell', return_value=None):
+            self.assertFalse(any(ext == '.xlsm' for _, ext in exporter._export_filters()))
+            with self.assertRaisesRegex(ValueError, 'Excel de escritorio'):
+                module.export_interactive_excel(self.folder / 'source.xlsx',
+                    self.folder / 'destination.xlsm', 10, 10)
+        with patch.object(module, 'excel_powershell', return_value='excel-powershell'):
+            self.assertEqual(exporter._export_filters()[0][1], '.xlsm')
 
     def test_failed_export_leaves_existing_file_and_no_partial_files(self):
         path = self.folder / 'conservar.xlsx'

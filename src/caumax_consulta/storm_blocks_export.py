@@ -23,6 +23,7 @@ from qgis.PyQt.QtWidgets import QFileDialog, QMessageBox
 
 from . import chart_workbook as workbook
 from .runoff_comparison import storm_runoff
+from . import excel_storm_interaction as excel_interaction
 
 
 _REL = workbook._REL
@@ -41,6 +42,21 @@ _FILTERS = (
     ('Gráficos vectoriales SVG (*.svg)', '.svg'),
     ('Documento PDF (*.pdf)', '.pdf'),
 )
+_INTERACTIVE_FILTERS = (
+    ('Excel interactivo por clic con macros (*.xlsm)', '.xlsm'),
+    ('Excel 97-2003 interactivo por clic con macros (*.xls)', '.xls'),
+)
+
+
+def _export_filters():
+    """Only offer the macro export when desktop Excel is installed."""
+    options = tuple(item for item in _FILTERS
+                    if item[1] != '.xls' or workbook._converter() is not None)
+    if excel_interaction.excel_powershell() is not None:
+        return _INTERACTIVE_FILTERS + options
+    return options
+
+
 _PATTERNS = {
     'alternating': 'Bloques alternos · máximo central',
     'early': 'Bloques alternos · máximo al 25 %',
@@ -73,7 +89,8 @@ def _metadata(result, *, compact=False):
         f'Pd corregida = {number(result.adjusted_daily_precipitation_mm)} mm',
         f'D = {number(result.duration_minutes)} min · Δt = {number(config.block_minutes)} min · '
         f'{config.block_count} bloques · {_PATTERNS[config.pattern]}',
-        'Datos del estado exportado; gráficos editables vinculados a las tablas.',
+        'Datos del estado exportado; gráficos editables vinculados a las tablas. '
+        'B6 selecciona el punto IDF y O6 el bloque; 0 elimina el resaltado.',
         str(FORMULA_DESCRIPTION),
         f'Norma de referencia: {SOURCE_URL}',
         f'Implementación de referencia: {REFERENCE_IMPLEMENTATION_URL}',
@@ -189,6 +206,8 @@ def _idf_chart(result, rows, config):
     series = _xy_series(0, 'Intensidad IDF', _WORKSHEET_NAME, rows, 0, 2, style)
     series += _xy_series(1, 'Intensidad en Tc', _WORKSHEET_NAME, rows[:1], 5, 6, ('6D7F44', 0, 'solid'), marker=True)
     series += _xy_series(2, 'Intensidad en D', _WORKSHEET_NAME, rows[:1], 8, 9, ('B8852E', 0, 'solid'), marker=True)
+    series += _xy_series(3, 'Punto IDF seleccionado', _WORKSHEET_NAME, rows, 0, 4,
+                         ('B78A19', 0, 'solid'), marker=True)
     limits = config.get('idf_range', (5, 1440))
     if (not isinstance(limits, (tuple, list)) or len(limits) != 2
             or not all(isinstance(value, (int, float)) and math.isfinite(value) for value in limits)
@@ -316,7 +335,9 @@ def _combined_worksheet(idf_headers, idf_rows, storm_headers, storm_rows, cumula
     for row, value in enumerate(metadata[:5], 1):
         data.append(f'<row r="{row}" ht="22" customHeight="1">'
                     + _cell(0, row, value, 1 if row == 1 else 0) + '</row>')
-    data.append('<row r="6" ht="22" customHeight="1">' + ''.join(
+    data.append('<row r="6" ht="22" customHeight="1">'
+                + _cell(0, 6, 'Punto IDF seleccionado') + _cell(1, 6, 0)
+                + ''.join(
         _cell(_STORM_OFFSET + col, 6, value, 3 if col % 2 and col != 3 else 0)
         for col, value in enumerate(controls)) + '</row>')
     data.append('<row r="33">' + _cell(0, 33, 'Valores de la curva IDF', 1)
@@ -343,6 +364,7 @@ def _combined_worksheet(idf_headers, idf_rows, storm_headers, storm_rows, cumula
     for row, value in enumerate(metadata[5:], _FIRST_ROW + count + 2):
         data.append(f'<row r="{row}">{_cell(0, row, value)}</row>')
     last = _HEADER_ROW + len(storm_rows)
+    last_idf = _HEADER_ROW + len(idf_rows)
     return (f'<worksheet xmlns="{_SHEET}" xmlns:r="{_REL}">'
             '<sheetViews><sheetView workbookViewId="0" showGridLines="0">'
             f'<pane ySplit="{_HEADER_ROW}" topLeftCell="A{_FIRST_ROW}" '
@@ -355,9 +377,15 @@ def _combined_worksheet(idf_headers, idf_rows, storm_headers, storm_rows, cumula
             f'<sheetData>{"".join(data)}</sheetData>'
             f'<conditionalFormatting sqref="L{_FIRST_ROW}:V{last}"><cfRule type="expression" dxfId="0" priority="1">'
             f'<formula>AND($O$6&gt;0,$L{_FIRST_ROW}=$O$6)</formula></cfRule></conditionalFormatting>'
-            '<dataValidations count="1"><dataValidation type="whole" operator="between" '
+            f'<conditionalFormatting sqref="A{_FIRST_ROW}:D{last_idf}">'
+            '<cfRule type="expression" dxfId="0" priority="2">'
+            f'<formula>AND($B$6&gt;0,ROW()-{_HEADER_ROW}=$B$6)</formula></cfRule></conditionalFormatting>'
+            '<dataValidations count="2"><dataValidation type="whole" operator="between" '
             'allowBlank="1" showErrorMessage="1" sqref="O6"><formula1>0</formula1>'
-            f'<formula2>{len(storm_rows)}</formula2></dataValidation></dataValidations>'
+            f'<formula2>{len(storm_rows)}</formula2></dataValidation>'
+            '<dataValidation type="whole" operator="between" allowBlank="1" '
+            'showErrorMessage="1" sqref="B6"><formula1>0</formula1>'
+            f'<formula2>{len(idf_rows)}</formula2></dataValidation></dataValidations>'
             '<pageMargins left="0.25" right="0.25" top="0.35" bottom="0.35" '
             'header="0" footer="0"/>'
             '<pageSetup paperSize="8" orientation="landscape" fitToWidth="1" fitToHeight="0"/>'
@@ -423,14 +451,15 @@ def _write_xlsx(destination, result, config):
     if not result.idf or not result.blocks or len(result.idf) > 1500 or len(result.blocks) > 1440:
         raise ValueError('No hay tablas válidas del aguacero para exportar.')
     metadata = _metadata(result)
-    idf = [(point.duration_minutes, point.factor, point.intensity_mm_h, point.depth_mm, None,
+    idf = [(point.duration_minutes, point.factor, point.intensity_mm_h, point.depth_mm,
+            _Formula(f'IF(ROW()-{_HEADER_ROW}=$B$6,C{_FIRST_ROW + index},NA())', None),
             result.tc_point.duration_minutes if index == 0 else None,
             result.tc_point.intensity_mm_h if index == 0 else None, None,
             result.duration_minutes if index == 0 else None,
             result.average_intensity_mm_h if index == 0 else None)
            for index, point in enumerate(result.idf)]
     storm, cumulative, controls, runoff = _storm_tables(result, config)
-    idf_headers = ('Duración (min)', 'Factor Fa', 'Intensidad (mm/h)', 'Precipitación (mm)', '',
+    idf_headers = ('Duración (min)', 'Factor Fa', 'Intensidad (mm/h)', 'Precipitación (mm)', 'Marcador IDF',
                    'Tc (min)', 'Intensidad en Tc (mm/h)', '', 'D (min)', 'Intensidad en D (mm/h)')
     storm_headers = ('Bloque', 'Inicio (min)', 'Fin (min)', 'Precipitación (mm)',
                      'Intensidad (mm/h)', '∑P (mm)', '∑Ei (mm)', 'Escorrentía Ei (mm)',
@@ -476,12 +505,18 @@ def export_storm_workbook(destination, result, config=None):
     """Atomically export both numeric tables and their linked Excel charts."""
     destination = Path(destination).absolute()
     suffix = destination.suffix.lower()
-    if suffix not in ('.xlsx', '.xls'):
-        raise ValueError('El libro del aguacero debe guardarse como XLSX o XLS.')
+    if suffix not in ('.xlsx', '.xls', '.xlsm'):
+        raise ValueError('El libro del aguacero debe guardarse como XLSX, XLSM o XLS.')
+    config = config or {}
+    interactive = suffix == '.xlsm' or (suffix == '.xls' and config.get('excel_click_link') is True)
     with TemporaryDirectory(prefix='.hidrocaumax-storm-', dir=destination.parent) as folder:
         temporary = Path(folder) / 'aguacero.xlsx'
-        _write_xlsx(temporary, result, config or {})
-        if suffix == '.xls':
+        _write_xlsx(temporary, result, config)
+        if interactive:
+            converted = temporary.with_suffix(suffix)
+            excel_interaction.export_interactive_excel(temporary, converted, len(result.idf), len(result.blocks))
+            temporary = converted
+        elif suffix == '.xls':
             converted = temporary.with_suffix('.xls')
             workbook._convert_xls(temporary, converted)
             with converted.open('rb') as binary:
@@ -605,21 +640,23 @@ class StormBlocksExportController(QObject):
             directory = str(settings.value(_DIRECTORY_KEY, default))
             if not Path(directory).is_dir():
                 directory = default
+            filters = _export_filters()
             path, selected = QFileDialog.getSaveFileName(
-                self.widget, 'Exportar XLS', str(Path(directory) / 'IDF-Pluviograma Sintético.xlsx'),
-                ';;'.join(label for label, extension in _FILTERS
-                          if extension != '.xls' or workbook._converter() is not None))
+                self.widget, 'Exportar XLS',
+                str(Path(directory) / ('IDF-Pluviograma Sintético' + filters[0][1])),
+                ';;'.join(label for label, _ in filters))
             if not path or self._disposed or sip.isdeleted(self.widget):
                 return
-            suffix = next((extension for label, extension in _FILTERS if label == selected), '.xlsx')
+            suffix = next((extension for label, extension in filters if label == selected), '.xlsx')
             destination = Path(path)
-            if destination.suffix.lower() not in {extension for _, extension in _FILTERS}:
+            if destination.suffix.lower() not in {extension for _, extension in (*_FILTERS, *_INTERACTIVE_FILTERS)}:
                 destination = Path(path + suffix)
             result = self.widget.result
             if result is None:
                 return
-            if destination.suffix.lower() in ('.xlsx', '.xls'):
+            if destination.suffix.lower() in ('.xlsx', '.xls', '.xlsm'):
                 config = dict(self.widget.snapshot())
+                config['excel_click_link'] = any(label == selected for label, _ in _INTERACTIVE_FILTERS)
                 runoff_reader = getattr(self.widget, 'runoff_snapshot', None)
                 runoff = runoff_reader() if callable(runoff_reader) else None
                 if runoff is not None:
