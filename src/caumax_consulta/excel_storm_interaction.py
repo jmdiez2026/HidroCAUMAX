@@ -10,7 +10,7 @@ import base64
 import os
 from pathlib import Path
 import subprocess
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 
 def excel_powershell():
@@ -176,6 +176,12 @@ _CREATE_INTERACTIVE = r"""
 $ErrorActionPreference = 'Stop'
 $excel = $null
 $book = $null
+function Set-GeneratedCode($component, $file) {
+    $code = $component.CodeModule
+    # Freshly created modules may already include Option Explicit.
+    if ($code.CountOfLines -gt 0) { $code.DeleteLines(1, $code.CountOfLines) }
+    $code.AddFromString([IO.File]::ReadAllText($file, [Text.Encoding]::UTF8))
+}
 try {
     $excel = New-Object -ComObject Excel.Application
     $excel.DisplayAlerts = $false
@@ -184,19 +190,20 @@ try {
     $book = $excel.Workbooks.Open($env:HYDRO_XLS_SOURCE, 0, $false)
     if ($book.Worksheets.Count -ne 1) { throw 'Unexpected worksheet count' }
     $sheet = $book.Worksheets.Item(1)
-    if ($sheet.ChartObjects().Count -ne 2) { throw 'Expected two charts' }
-    $sheet.ChartObjects(1).Name = 'HidroCAUMAX_IDF'
-    $sheet.ChartObjects(2).Name = 'HidroCAUMAX_Pluviograma'
+    $charts = $sheet.ChartObjects()
+    if ($charts.Count -ne 2) { throw 'Expected two charts' }
+    $charts.Item(1).Name = 'HidroCAUMAX_IDF'
+    $charts.Item(2).Name = 'HidroCAUMAX_Pluviograma'
     # Access is governed by Excel's existing Trust Center policy. Do not edit it.
     $project = $book.VBProject
     $class = $project.VBComponents.Add(2)
     $class.Name = 'CHidroChartEvents'
-    $class.CodeModule.AddFromString((Get-Content -Raw -Encoding UTF8 $env:HYDRO_VBA_CLASS))
+    Set-GeneratedCode $class $env:HYDRO_VBA_CLASS
     $module = $project.VBComponents.Add(1)
     $module.Name = 'HidroSeleccion'
-    $module.CodeModule.AddFromString((Get-Content -Raw -Encoding UTF8 $env:HYDRO_VBA_MODULE))
+    Set-GeneratedCode $module $env:HYDRO_VBA_MODULE
     $document = $project.VBComponents.Item($book.CodeName)
-    $document.CodeModule.AddFromString((Get-Content -Raw -Encoding UTF8 $env:HYDRO_VBA_WORKBOOK))
+    Set-GeneratedCode $document $env:HYDRO_VBA_WORKBOOK
     $book.SaveAs($env:HYDRO_XLS_DEST, [int]$env:HYDRO_XLS_FORMAT)
     if (-not $book.HasVBProject) { throw 'Workbook has no VBA project' }
 } finally {
@@ -242,9 +249,12 @@ def export_interactive_excel(source, destination, idf_count, storm_count):
         raise OSError('Excel no pudo incorporar los eventos VBA según su configuración de seguridad. '
                       'No se ha cambiado esa configuración. Puedes exportar XLSX con los selectores.')
     if suffix == '.xlsm':
-        with ZipFile(destination) as book:
-            if 'xl/vbaProject.bin' not in book.namelist():
-                raise OSError('Excel no ha conservado el proyecto VBA en el archivo XLSM.')
+        try:
+            with ZipFile(destination) as book:
+                if 'xl/vbaProject.bin' not in book.namelist():
+                    raise OSError('Excel no ha conservado el proyecto VBA en el archivo XLSM.')
+        except BadZipFile as error:
+            raise OSError('Excel no ha generado un XLSM válido.') from error
     else:
         with destination.open('rb') as binary:
             if binary.read(8) != bytes.fromhex('D0CF11E0A1B11AE1'):

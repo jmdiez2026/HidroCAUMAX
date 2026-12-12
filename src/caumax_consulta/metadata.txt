@@ -2,7 +2,7 @@
 name=HidroCAUMAX v.1.0
 description=Herramienta complementaria de CAUMAX v3.0 (MITECO): (1) MDT 25x25 y 5x5m; (2) Suavizado/guardado divisoria; (3) Cálculo automático cuantiles vs. T (Qmáx y Pmáx); (4) Morfología de la cuenca; (5) Umbral de escorrentía (Po), usos del suelo (CLC2000) e Hidrogeología; (6) Caracterización agroclimática.
 about=
-version=1.0.120
+version=1.0.121
 icon=assets/hidrocaumax.png
 qgisMinimumVersion=3.34
 qgisMaximumVersion=3.99
