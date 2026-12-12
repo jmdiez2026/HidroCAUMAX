@@ -29,12 +29,14 @@ from .rational_precipitation_link import install_precipitation_link
 
 MANUAL_PROPERTY = 'HidroCAUMAX/manual_mode'
 MANUAL_BUTTON_NAME = 'HidroCAUMAXModoManual'
-MANUAL_STYLE = (
-    'QPushButton { background-color: #16532b; color: white; '
+_MODE_BUTTON_STYLE = (
+    'QPushButton { background-color: #16532b; color: %s; '
     'border: 1px solid #0e3c1f; border-radius: 3px; padding: 1px 3px; } '
     'QPushButton:hover { background-color: #246d3c; } '
     'QPushButton:checked { background-color: #0e3c1f; }'
 )
+MANUAL_STYLE = _MODE_BUTTON_STYLE % '#39ff14'
+NORMAL_STYLE = _MODE_BUTTON_STYLE % 'white'
 POINT_LAYER_NAME = 'HidroCAUMAX · Círculo de estudio (r = 500 m)'
 POINT_OWNER = 'HidroCAUMAX/manual_point'
 
@@ -647,6 +649,7 @@ class RationalManualMode(QObject):
         self.panel = panel
         panel.visibility.activate()
         self.button.setText('Modo normal')
+        self.button.setStyleSheet(NORMAL_STYLE)
         self.button.setToolTip('Volver a la cuenca y al cálculo georreferenciado anteriores.')
         dialog.setWindowTitle('Método racional · Cálculo Manual')
         panel.show()
@@ -676,6 +679,7 @@ class RationalManualMode(QObject):
         self._hidden.clear()
         self._buttons.clear()
         self.button.setText('Modo Manual')
+        self.button.setStyleSheet(MANUAL_STYLE)
         self.button.setToolTip('Aplicar el Método racional sin delimitar una cuenca; punto opcional.')
         dialog.setWindowTitle(self._title)
         dialog.layout().invalidate()

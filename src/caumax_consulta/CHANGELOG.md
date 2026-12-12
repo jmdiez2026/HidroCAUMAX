@@ -1,3 +1,7 @@
+# HidroCAUMAX 1.0.131 (12/12/2026)
+
+- El botón «Modo Manual» bajo el logotipo de GEA muestra el texto en verde fluorescente sobre el fondo verde oscuro habitual. Al entrar en el modo manual, «Modo normal» conserva el texto blanco.
+
 # HidroCAUMAX 1.0.130 (12/12/2026)
 
 - En «Aguacero Bloques», el recuadro azul muestra el coeficiente de escorrentía SCS con tres decimales y su porcentaje con dos, por ejemplo C = 0,018 (1,79 %). Ambos se calculan con la precisión completa de la relación entre escorrentía y precipitación. El cambio se aplica en modo manual y automático.

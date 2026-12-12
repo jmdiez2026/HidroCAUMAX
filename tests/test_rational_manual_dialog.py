@@ -114,6 +114,7 @@ class RationalManualDialogTests(unittest.TestCase):
         self.assertTrue(self.native.isHidden())
         self.assertFalse(self.geo.isEnabled())
         self.assertEqual(self.button.text(), 'Modo normal')
+        self.assertEqual(self.button.palette().color(QPalette.ButtonText).name(), '#ffffff')
         self.assertTrue(all(not field.isReadOnly() for field in p.fields.values()))
         self.assertEqual(p.climate_combo.currentText(), 'Sin cambio climático')
         self.assertEqual({k for k, f in p.fields.items() if f.text()}, {'ccc'})
@@ -161,6 +162,7 @@ class RationalManualDialogTests(unittest.TestCase):
         self.assertTrue(self.geo.isEnabled())
         self.assertEqual(self.native_value.text(), '123.456')
         self.assertEqual(self.button.text(), 'Modo Manual')
+        self.assertEqual(self.button.palette().color(QPalette.ButtonText).name(), '#39ff14')
         self.assertIsNone(self.project.mapLayer(active_id))
 
     def test_free_click_shows_network_above_relief_and_cancel_restores_previous_layers(self):

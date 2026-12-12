@@ -721,6 +721,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
             self.assertEqual(manual_column.indexOf(binding.manual_button), 1)
             self.assertEqual(binding.manual_button.text(), 'Modo Manual')
             self.assertIn('#16532b', binding.manual_button.styleSheet())
+            self.assertEqual(binding.manual_button.palette().color(QPalette.ButtonText).name(), '#39ff14')
             column = frame.findChild(QVBoxLayout, 'HidroCAUMAXGEATwoRows')
             self.assertEqual(strip.indexOf(column), 1)
             self.assertEqual(column.indexOf(save_row), 0)
