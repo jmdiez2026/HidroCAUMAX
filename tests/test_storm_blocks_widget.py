@@ -75,7 +75,8 @@ class StormBlocksWidgetTests(unittest.TestCase):
         self.assertIsNone(w.snapshot()['block_minutes'])
         self.assertEqual([(w.pattern_combo.itemData(i), w.pattern_combo.itemText(i))
                           for i in range(w.pattern_combo.count())], list(STORM_PATTERNS))
-        self.assertEqual(w.export_button.text(), 'Exportar Aguacero e IDF')
+        self.assertEqual(w.export_button.text(), 'Exportar XLS')
+        self.assertEqual(w.block_export_button.text(), 'Exportar XLS')
         self.assertEqual(w.export_button.height(), 17)
         self.assertEqual(w.panels_layout.direction(), QBoxLayout.TopToBottom)
         self.assertLess(w.panels_layout.indexOf(w.block_panel), w.panels_layout.indexOf(w.idf_panel))
@@ -99,12 +100,12 @@ class StormBlocksWidgetTests(unittest.TestCase):
                         'idf_reset_button', 'block_reset_button'):
             self.assertFalse(hasattr(w, removed))
         controls = (w.ordinate_label, w.ordinate_combo, w.labels_check,
-                    w.accumulated_check, w.scs_runoff_check)
+                    w.accumulated_check, w.scs_runoff_check, w.coefficient_check)
         self.assertIsInstance(w._block_controls, QHBoxLayout)
         self.assertEqual([w._block_controls.itemAt(i).widget() for i in (0, 1)],
                          list(controls[:2]))
         self.assertIsNone(w._block_controls.itemAt(2).widget())
-        self.assertEqual([w._block_controls.itemAt(i).widget() for i in (3, 4, 5)],
+        self.assertEqual([w._block_controls.itemAt(i).widget() for i in (3, 4, 5, 6)],
                          list(controls[2:]))
         self.assertTrue(all(left.geometry().right() < right.geometry().left()
                             for left, right in zip(controls, controls[1:])))
@@ -208,7 +209,7 @@ class StormBlocksWidgetTests(unittest.TestCase):
         result = w.result
         self.assertIsNotNone(result)
         self.assertTrue(w.scs_runoff_check.isEnabled())
-        self.assertEqual(w.block_table.columnCount(), 5)
+        self.assertEqual(w.block_table.columnCount(), 8)
         w.scs_runoff_check.setChecked(True)
         self.app.processEvents()
         from caumax_consulta.runoff_comparison import scs_interval_runoff, scs_runoff_depth
@@ -242,20 +243,70 @@ class StormBlocksWidgetTests(unittest.TestCase):
                             min(image.height(), round(rect.bottom() * image.height() / w.block_plot.height()) + 1))
             for px in range(round(rect.left() * image.width() / w.block_plot.width()),
                             min(image.width(), round(rect.right() * image.width() / w.block_plot.width()) + 1))))
-        self.assertEqual(w.block_table.columnCount(), 6)
-        self.assertEqual(w.block_table.horizontalHeaderItem(5).text(), 'Escorrentía SCS\n(mm)')
+        self.assertEqual(w.block_table.columnCount(), 8)
+        self.assertEqual(w.block_table.horizontalHeaderItem(5).text(), '∑Ei\n(mm)')
+        self.assertEqual(w.block_table.horizontalHeaderItem(6).text(), 'Escorrentía Eᵢ\n(mm)')
         for index, value in enumerate(increments):
-            item = w.block_table.item(index, 5)
+            self.assertAlmostEqual(w.block_table.item(index, 5).data(Qt.UserRole), sum(increments[:index+1]))
+            item = w.block_table.item(index, 6)
             self.assertEqual(item.data(Qt.UserRole), value)
             self.assertEqual(item.foreground().color(), QColor('#c62828'))
+            self.assertAlmostEqual(w.block_table.item(index, 7).data(Qt.UserRole),
+                                   value / result.blocks[index].depth_mm if result.blocks[index].depth_mm else 0.)
         w.ordinate_combo.setCurrentIndex(w.ordinate_combo.findData('intensity'))
         self.assertFalse(w.block_plot.show_scs_runoff)
-        self.assertEqual(w.block_table.columnCount(), 6)
+        self.assertEqual(w.block_table.columnCount(), 8)
         w.set_runoff_context(None)
         self.assertFalse(w.scs_runoff_check.isEnabled())
         self.assertFalse(w.block_plot.show_scs_runoff)
         self.assertEqual(w.block_table.columnCount(), 5)
         self.assertIs(w.result, result)
+
+    def test_runoff_summary_legend_and_table_selection_are_linked(self):
+        w = self.widget
+        w.set_inputs(native_inputs(), runoff_context={'coefficient': .41, 'threshold_mm': 15.2})
+        w.recalculate()
+        w.scs_runoff_check.setChecked(True)
+        self.app.processEvents()
+        plot = w.block_plot
+        data = w.runoff_snapshot()
+        self.assertIsNotNone(data)
+        self.assertIn('Precipitación total: P = ' + ui._number(w.result.total_depth_mm),
+                      w.runoff_comparison_label.text())
+        self.assertIn('Inicio: t = ' + ui._number(data.onset_minutes), w.runoff_comparison_label.text())
+        layout = w.block_panel.layout()
+        self.assertLess(layout.indexOf(w.block_controls_scroll), layout.indexOf(w.runoff_comparison_label))
+        self.assertLess(layout.indexOf(w.runoff_comparison_label), layout.indexOf(plot))
+        self.assertTrue(w.block_export_button.isEnabled())
+        w.accumulated_check.setChecked(False)
+        self.assertFalse(plot.show_accumulated)
+        w.labels_check.setChecked(False)
+        self.assertTrue(plot.show_scs_runoff)
+        w.accumulated_check.setChecked(True)
+        w.coefficient_check.setChecked(True)
+        self.assertFalse(w.accumulated_check.isChecked())
+        self.assertTrue(plot.show_runoff_coefficient)
+        w.accumulated_check.setChecked(True)
+        self.assertFalse(w.coefficient_check.isChecked())
+        self.assertFalse(plot.show_runoff_coefficient)
+        self.assertEqual([item[1] for item in plot.legend_items()],
+                         ['precipitation', 'runoff', 'threshold', 'coefficient'])
+        for key in ('precipitation', 'threshold'):
+            before = getattr(plot, 'show_' + key)
+            box = next(item[0] for item in plot.legend_items() if item[1] == key)
+            QTest.mouseClick(plot, Qt.LeftButton, pos=box.center().toPoint())
+            self.assertEqual(getattr(plot, 'show_' + key), not before)
+            QTest.mouseClick(plot, Qt.LeftButton, pos=box.center().toPoint())
+        row = w.result.blocks[data.onset_index]
+        position = QPointF(plot._x((row.start_minutes + row.end_minutes)/2),
+                           plot.plot_rect().center().y()).toPoint()
+        QTest.mouseClick(plot, Qt.LeftButton, pos=position)
+        self.assertEqual(w.block_table.selectionModel().selectedRows()[0].row(), data.onset_index)
+        w.block_table.selectRow(0)
+        self.assertEqual(plot.selected_interval, 0)
+        w.scs_runoff_check.setChecked(False)
+        self.assertEqual(w.block_table.columnCount(), 8)
+        self.assertEqual(plot.selected_interval, 0)
 
     def test_labels_are_visible_for_every_precipitation_interval(self):
         w = self.widget
@@ -477,7 +528,7 @@ class StormBlocksWidgetTests(unittest.TestCase):
         self.assertEqual(w.result.duration_minutes, 22.5)
         self.assertEqual(w.result.config.block_minutes, 2.5)
         self.assertEqual(w.duration_mode_combo.currentData(), 'custom')
-        self.assertEqual(w.snapshot()['version'], 3)
+        self.assertEqual(w.snapshot()['version'], 4)
         for key in ('grid', 'idf_style', 'block_style'):
             self.assertEqual(w.snapshot()[key], old[key])
         self.assertTrue(w.pluviogram_disclosure.isChecked())
@@ -604,12 +655,12 @@ class StormBlocksWidgetTests(unittest.TestCase):
                         self.assertGreaterEqual(w.pattern_combo.view().minimumWidth(),
                             w.pattern_combo.fontMetrics().horizontalAdvance(w.pattern_combo.currentText()) + 20)
                         graph_row = (w.ordinate_label, w.ordinate_combo, w.labels_check,
-                                     w.accumulated_check, w.scs_runoff_check)
+                                     w.accumulated_check, w.scs_runoff_check, w.coefficient_check)
                         graph_centers = [control.geometry().center().y() for control in graph_row]
                         self.assertLessEqual(max(graph_centers) - min(graph_centers), 1)
                         self.assertTrue(all(left.geometry().right() < right.geometry().left()
                                             for left, right in zip(graph_row, graph_row[1:])))
-                        if width >= 670:
+                        if width >= 1120:
                             self.assertEqual(w.block_controls_scroll.horizontalScrollBar().maximum(), 0)
                         for plot in (w.idf_plot, w.block_plot):
                             self.assertGreaterEqual(plot.height(), 200)

@@ -31,7 +31,7 @@ class StormBlocksStateTests(unittest.TestCase):
         original = deepcopy(legacy)
         migrated = normalise_controls(legacy)
         self.assertEqual(legacy, original)
-        self.assertEqual(migrated['version'], 3)
+        self.assertEqual(migrated['version'], 4)
         self.assertEqual(migrated['duration_mode'], 'custom')
         self.assertEqual(migrated['duration_hours'], 80 / 60)
         self.assertEqual(migrated['block_minutes'], 5.)
@@ -74,10 +74,26 @@ class StormBlocksStateTests(unittest.TestCase):
         v3 = normalise_controls(legacy_controls())
         v2 = dict(v3)
         v2['version'] = 2
-        v2.pop('show_scs_runoff')
+        for key in ('show_scs_runoff', 'show_runoff_coefficient', 'show_precipitation', 'show_threshold'):
+            v2.pop(key)
         migrated = normalise_controls(v2)
-        self.assertEqual(migrated['version'], 3)
+        self.assertEqual(migrated['version'], 4)
         self.assertFalse(migrated['show_scs_runoff'])
+
+    def test_v4_coefficient_axis_and_legend_round_trip_and_v3_migration(self):
+        value = normalise_controls(legacy_controls())
+        v3 = dict(value, version=3)
+        for key in ('show_runoff_coefficient', 'show_precipitation', 'show_threshold'):
+            v3.pop(key)
+        self.assertEqual(normalise_controls(v3), value)
+        value.update(show_runoff_coefficient=True, show_accumulated=True,
+                     show_precipitation=False, show_threshold=False)
+        checked = normalise_controls(value)
+        self.assertTrue(checked['show_runoff_coefficient'])
+        self.assertFalse(checked['show_accumulated'])
+        self.assertFalse(checked['show_precipitation'])
+        self.assertFalse(checked['show_threshold'])
+        self.assertEqual(normalise_controls(checked), checked)
 
     def test_pending_durations_and_missing_inputs_remain_pending(self):
         config = normalise_controls(legacy_controls())
@@ -124,7 +140,7 @@ class StormBlocksStateTests(unittest.TestCase):
     def test_nonfinite_corrupted_and_inconsistent_controls_are_rejected(self):
         original = normalise_controls(legacy_controls())
         bad_values = (
-            ('version', True), ('version', 4), ('duration_mode', 'legacy'),
+            ('version', True), ('version', 5), ('duration_mode', 'legacy'),
             ('duration_hours', None), ('duration_hours', 0), ('duration_hours', -1),
             ('duration_hours', True), ('duration_hours', '1'),
             ('duration_hours', math.nan), ('duration_hours', math.inf),
@@ -133,7 +149,7 @@ class StormBlocksStateTests(unittest.TestCase):
             ('block_minutes', math.inf), ('block_minutes', 10 ** 400),
             ('block_minutes', 5.01), ('block_count', 17), ('block_count', False),
             ('pluviogram_table_expanded', 1), ('idf_table_expanded', 'true'),
-            ('show_scs_runoff', 1),
+            ('show_scs_runoff', 1), ('show_runoff_coefficient', 1), ('show_threshold', 'true'),
         )
         for key, value in bad_values:
             with self.subTest(key=key, value=value), self.assertRaises(ValueError):
