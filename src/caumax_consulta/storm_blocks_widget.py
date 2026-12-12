@@ -164,6 +164,69 @@ class _HorizontalControlArea(QScrollArea):
         self.fit_contents()
 
 
+class _PlotControls(QWidget):
+    """Wrap the chart type and pairs of checkboxes within the visible panel."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self._controls = ()
+        self._breaks = None
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(3)
+
+    def set_controls(self, *controls):
+        self._controls = controls
+        self.fit_contents()
+
+    def fit_contents(self):
+        if not self._controls:
+            return
+        spacing = 6
+        widths = [max(control.sizeHint().width(), control.minimumWidth())
+                  for control in self._controls]
+        # Prefer the two runoff options together, and keep the chart type
+        # and selector together even when the panel needs a third line.
+        breaks = [0]
+        used = 0
+        for i in range(0, len(widths), 2):
+            pair = widths[i] + widths[i + 1] + spacing
+            if used and used + spacing + pair > self.width():
+                breaks.append(i)
+                used = 0
+            if pair > self.width():
+                breaks.append(i + 1)
+                used = widths[i + 1]
+            else:
+                used += pair + (spacing if used else 0)
+        breaks.append(len(widths))
+        if breaks == self._breaks:
+            return
+        self._breaks = breaks
+        layout = self.layout()
+        while layout.count():
+            line = layout.takeAt(0).layout()
+            while line.count():
+                line.takeAt(0)
+            line.deleteLater()
+        for start, end in zip(breaks, breaks[1:]):
+            line = QHBoxLayout()
+            line.setSpacing(spacing)
+            for i in range(start, end):
+                if i == 2 and start == 0:
+                    line.addStretch(1)
+                line.addWidget(self._controls[i])
+            if not (start == 0 and end > 2):
+                line.addStretch(1)
+            layout.addLayout(line)
+        self.updateGeometry()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.fit_contents()
+
+
 class _StormPlot(QWidget):
     """Small QPainter chart with wheel zoom, drag pan and vector export."""
     view_changed = pyqtSignal()
@@ -872,10 +935,7 @@ class StormBlocksWidget(QWidget):
         self.block_plot = StormBlocksPlot(self.block_panel)
         self.idf_panel.layout().addWidget(self.idf_plot)
 
-        self.block_controls = QWidget(self.block_panel)
-        self._block_controls = QHBoxLayout(self.block_controls)
-        self._block_controls.setContentsMargins(0, 0, 0, 0)
-        self._block_controls.setSpacing(6)
+        self.block_controls = _PlotControls(self.block_panel)
         self.ordinate_label = QLabel('Tipo gráfico', self.block_controls)
         self.ordinate_combo = QComboBox(self.block_controls)
         self.ordinate_combo.addItem('Pluviograma (mm)', 'precipitation')
@@ -894,16 +954,11 @@ class StormBlocksWidget(QWidget):
         self.coefficient_check.setEnabled(False)
         self.coefficient_check.setToolTip('Ci = Ei/Pi. Puntos en el inicio de los intervalos con escorrentía; '
                                           'sustituye el eje de acumuladas.')
-        self._block_controls.addWidget(self.ordinate_label)
-        self._block_controls.addWidget(self.ordinate_combo)
-        self._block_controls.addStretch(1)
-        self._block_controls.addWidget(self.labels_check)
-        self._block_controls.addWidget(self.accumulated_check)
-        self._block_controls.addWidget(self.scs_runoff_check)
-        self._block_controls.addWidget(self.coefficient_check)
         self._apply_compact_toolbar_font()
-        self.block_controls_scroll = _HorizontalControlArea(self.block_controls, self.block_panel)
-        self.block_panel.layout().addWidget(self.block_controls_scroll)
+        self.block_controls.set_controls(self.ordinate_label, self.ordinate_combo,
+                                         self.labels_check, self.accumulated_check,
+                                         self.scs_runoff_check, self.coefficient_check)
+        self.block_panel.layout().addWidget(self.block_controls)
         self.block_panel.layout().addWidget(self.runoff_comparison_label)
         self.block_panel.layout().addWidget(self.block_plot)
         self.main_layout.addWidget(self.panels)
@@ -917,6 +972,8 @@ class StormBlocksWidget(QWidget):
         self.block_table.horizontalHeader().setMinimumSectionSize(22)
         self.block_table.horizontalHeader().setSectionResizeMode(QHeaderView.Fixed)
         self.block_table.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+        self.block_table.horizontalHeaderItem(0).setToolTip('Número de bloque')
+        self.block_table.horizontalHeaderItem(1).setToolTip('Intervalo de tiempo (min)')
         self.block_table.horizontalHeaderItem(4).setToolTip('Precipitación acumulada (mm)')
         self.pluviogram_disclosure = self._disclosure(
             self.block_table_section, 'Detalles del cálculo', self.block_table)
@@ -1352,6 +1409,7 @@ class StormBlocksWidget(QWidget):
         self.summary_label.clear()
         self._update_runoff_comparison()
         self._update_scs_runoff(refresh_table=False)
+        self._fit_block_columns()
         self.export_button.setEnabled(False)
         self.block_export_button.setEnabled(False)
         self.result_changed.emit()
@@ -1570,21 +1628,64 @@ class StormBlocksWidget(QWidget):
     def _fit_block_columns(self):
         if self._disposed:
             return
-        for column in range(self.block_table.columnCount()):
-            self.block_table.setColumnHidden(column, False)
         table = self.block_table
         metrics = table.fontMetrics()
-        columns = [column for column in range(table.columnCount()) if not table.isColumnHidden(column)]
-        widths = []
+        columns = range(table.columnCount())
+        headings = [table.horizontalHeaderItem(i).text() for i in columns]
+        cell_widths = []
         for column in columns:
-            texts = table.horizontalHeaderItem(column).text().splitlines()
-            texts.extend(table.item(row, column).text() for row in range(table.rowCount())
-                         if table.item(row, column) is not None)
-            widths.append(max(metrics.horizontalAdvance(text) for text in texts) + 8)
-        for column, width in zip(columns, widths):
+            table.setColumnHidden(column, False)
+            texts = (table.item(row, column) for row in range(table.rowCount()))
+            cell_widths.append(max((metrics.horizontalAdvance(item.text())
+                                    for item in texts if item is not None), default=0))
+
+        # Keep whole rows in view. Long storms scroll after the first ten
+        # intervals. Short ones end exactly at the last row, including SCS.
+        rows = min(10, table.rowCount())
+        frame = 2 * table.frameWidth()
+        fixed = frame
+        if rows < table.rowCount():
+            fixed += table.verticalScrollBar().sizeHint().width()
+        available = max(80, self.block_table_section.width())
+
+        def widths_for(labels, padding=8):
+            # Recompute from the text, never from a previously enlarged width.
+            widths = []
+            for label, cells in zip(labels, cell_widths):
+                header = max(metrics.horizontalAdvance(t) for t in label.splitlines())
+                previous = max(header, cells) + padding
+                widths.append(max(22, (previous * 11 + 5) // 10))
+            return widths
+
+        # On narrow screens abbreviate headings before sacrificing digit space.
+        # Full descriptions are always available as column tooltips.
+        headings[0:2] = ['Bloque', 'Intervalo\n(min)']
+        if len(headings) == 8:
+            headings[6:] = ['Escorrentía Eᵢ\n(mm)', 'Coef. Escorrentía\nCi (adim.)']
+        widths = widths_for(headings)
+        if sum(widths) + fixed > available and len(headings) == 8:
+            headings[6:] = ['Escorrentía\nEᵢ (mm)', 'Coef.\nEscorrentía\nCi (adim.)']
+            widths = widths_for(headings)
+            if sum(widths) + fixed > available:
+                headings[6:] = ['Eᵢ\n(mm)', 'Ci\n(adim.)']
+                widths = widths_for(headings)
+        if sum(widths) + fixed > available:
+            headings[0:2] = ['Nº', 't\n(min)']
+            widths = widths_for(headings, padding=6)
+            if sum(widths) + fixed > available:
+                widths = widths_for(headings, padding=5)
+        for column, width in enumerate(widths):
+            item = table.horizontalHeaderItem(column)
+            if item.text() != headings[column]:
+                item.setText(headings[column])
             table.setColumnWidth(column, width)
-        natural = sum(widths) + 2 * table.frameWidth() + table.verticalScrollBar().sizeHint().width()
-        table.setFixedWidth(min(natural, max(80, self.block_table_section.width())))
+        natural = sum(widths) + fixed
+        width = min(natural, available)
+        height = table.horizontalHeader().sizeHint().height() + frame
+        height += sum(table.rowHeight(row) for row in range(rows))
+        if width < natural:
+            height += table.horizontalScrollBar().sizeHint().height()
+        table.setFixedSize(width, height)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -1677,7 +1778,7 @@ class StormBlocksWidget(QWidget):
             self.ordinate_combo.setMinimumWidth(max(
                 self.ordinate_combo.fontMetrics().horizontalAdvance(self.ordinate_combo.itemText(index))
                 for index in range(self.ordinate_combo.count())) + 30)
-            self.block_controls_scroll.fit_contents()
+            self.block_controls.fit_contents()
             self._fit_block_columns()
             QTimer.singleShot(0, self._fit_block_columns)
             self.updateGeometry()

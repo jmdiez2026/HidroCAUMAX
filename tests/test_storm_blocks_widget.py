@@ -12,7 +12,7 @@ from qgis.PyQt.QtCore import QEvent, QPoint, QPointF, QRectF, Qt
 from qgis.PyQt.QtGui import QColor, QFont, QImage, QMouseEvent, QPainter, QWheelEvent
 from qgis.PyQt.QtTest import QSignalSpy, QTest
 from qgis.PyQt.QtWidgets import (
-    QBoxLayout, QCheckBox, QComboBox, QHBoxLayout, QPushButton, QScrollArea,
+    QBoxLayout, QCheckBox, QComboBox, QPushButton, QScrollArea,
 )
 from qgis.core import QgsApplication
 
@@ -101,12 +101,11 @@ class StormBlocksWidgetTests(unittest.TestCase):
             self.assertFalse(hasattr(w, removed))
         controls = (w.ordinate_label, w.ordinate_combo, w.labels_check,
                     w.accumulated_check, w.scs_runoff_check, w.coefficient_check)
-        self.assertIsInstance(w._block_controls, QHBoxLayout)
-        self.assertEqual([w._block_controls.itemAt(i).widget() for i in (0, 1)],
-                         list(controls[:2]))
-        self.assertIsNone(w._block_controls.itemAt(2).widget())
-        self.assertEqual([w._block_controls.itemAt(i).widget() for i in (3, 4, 5, 6)],
-                         list(controls[2:]))
+        self.assertIsNone(w.block_controls.findChild(QScrollArea))
+        self.assertTrue(all(c.parent() is w.block_controls for c in controls))
+        w.resize(1120, 960)
+        for _ in range(4):
+            self.app.processEvents()
         self.assertTrue(all(left.geometry().right() < right.geometry().left()
                             for left, right in zip(controls, controls[1:])))
         centers = [control.geometry().center().y() for control in controls]
@@ -158,6 +157,65 @@ class StormBlocksWidgetTests(unittest.TestCase):
         self.assertTrue(all(table.columnWidth(column) < 120 for column in range(table.columnCount())))
         self.assertEqual(table.verticalHeader().defaultSectionSize(), 18)
         self.assertLessEqual(table.verticalHeader().sectionSize(0), 22)
+
+    def _check_graph_rows(self, controls, *, one_line=False):
+        panel = self.widget.block_controls
+        self.assertNotIsInstance(panel, QScrollArea)
+        for i, control in enumerate(controls):
+            self.assertTrue(control.isVisible())
+            self.assertTrue(panel.rect().contains(control.geometry()),
+                            (panel.rect(), control.geometry(), control.objectName()))
+            self.assertGreaterEqual(control.width(), control.minimumSizeHint().width())
+            for other in controls[:i]:
+                self.assertFalse(control.geometry().intersects(other.geometry()))
+        if one_line:
+            centers = [control.geometry().center().y() for control in controls]
+            self.assertLessEqual(max(centers) - min(centers), 1)
+        self.assertLessEqual(len({control.y() for control in controls[2:]}), 2)
+
+    def test_chart_controls_wrap_without_horizontal_scrolling(self):
+        w = self.widget
+        self.ready()
+        controls = (w.ordinate_label, w.ordinate_combo, w.labels_check,
+                    w.accumulated_check, w.scs_runoff_check, w.coefficient_check)
+        for context in ('rational', 'snczi'):
+            w.set_source_context(context)
+            for width in (1120, 555, 380, 585, 1120):
+                with self.subTest(context=context, width=width):
+                    w.resize(width, 1200)
+                    for _ in range(5):
+                        self.app.processEvents()
+                    self._check_graph_rows(controls, one_line=width > 1000)
+                    if width == 380:
+                        self.assertGreater(w.scs_runoff_check.y(), w.labels_check.y())
+
+    def test_block_table_adds_ten_percent_once_and_fits_the_last_row(self):
+        w = self.widget
+        w.resize(1100, 1200)
+        self.ready(concentration_time_h=.5)
+        for runoff in (None, dict(threshold_mm=8.27, coefficient=.68)):
+            w.set_runoff_context(runoff)
+            for count in (6, 10, 15, 3):
+                w.block_count.setValue(count)
+                w.recalculate()
+                for _ in range(5):
+                    self.app.processEvents()
+                table = w.block_table
+                self.assertEqual(table.columnCount(), 8 if runoff else 5)
+                self.assertEqual(table.rowCount(), count)
+                before = [table.columnWidth(i) for i in range(table.columnCount())]
+                w._fit_block_columns()
+                self.assertEqual(before, [table.columnWidth(i) for i in range(table.columnCount())])
+                for i, width in enumerate(before):
+                    texts = table.horizontalHeaderItem(i).text().splitlines()
+                    texts.extend(table.item(row, i).text() for row in range(count))
+                    old = max(table.fontMetrics().horizontalAdvance(t) for t in texts) + 8
+                    self.assertAlmostEqual(width, old * 1.10, delta=.501)
+                self.assertEqual(table.viewport().height(),
+                                 sum(table.rowHeight(r) for r in range(min(count, 10))))
+                self.assertEqual(table.verticalScrollBar().isVisible(), count > 10)
+                self.assertFalse(table.horizontalScrollBar().isVisible())
+                self.assertEqual(table.viewport().width(), sum(before))
 
     def test_snczi_duration_warning_is_available_on_hover_and_click_without_changing_result(self):
         w = self.widget
@@ -282,7 +340,7 @@ class StormBlocksWidgetTests(unittest.TestCase):
                       w.runoff_comparison_label.text())
         self.assertIn('Inicio: t = ' + ui._number(data.onset_minutes), w.runoff_comparison_label.text())
         layout = w.block_panel.layout()
-        self.assertLess(layout.indexOf(w.block_controls_scroll), layout.indexOf(w.runoff_comparison_label))
+        self.assertLess(layout.indexOf(w.block_controls), layout.indexOf(w.runoff_comparison_label))
         self.assertLess(layout.indexOf(w.runoff_comparison_label), layout.indexOf(plot))
         self.assertTrue(w.block_export_button.isEnabled())
         w.accumulated_check.setChecked(False)
@@ -628,7 +686,7 @@ class StormBlocksWidgetTests(unittest.TestCase):
             QTest.mouseDClick(plot, Qt.LeftButton, pos=pos.toPoint())
             self.assertEqual(plot.view, before)
 
-    def test_single_control_rows_and_stacked_shorter_plots_at_both_widths_and_fonts(self):
+    def test_wrapped_graph_controls_and_stacked_plots_at_both_widths_and_fonts(self):
         w = self.widget
         self.ready()
         scroll = QScrollArea()
@@ -663,12 +721,7 @@ class StormBlocksWidgetTests(unittest.TestCase):
                             w.pattern_combo.fontMetrics().horizontalAdvance(w.pattern_combo.currentText()) + 20)
                         graph_row = (w.ordinate_label, w.ordinate_combo, w.labels_check,
                                      w.accumulated_check, w.scs_runoff_check, w.coefficient_check)
-                        graph_centers = [control.geometry().center().y() for control in graph_row]
-                        self.assertLessEqual(max(graph_centers) - min(graph_centers), 1)
-                        self.assertTrue(all(left.geometry().right() < right.geometry().left()
-                                            for left, right in zip(graph_row, graph_row[1:])))
-                        if width >= 1120:
-                            self.assertEqual(w.block_controls_scroll.horizontalScrollBar().maximum(), 0)
+                        self._check_graph_rows(graph_row, one_line=width >= 1120)
                         for plot in (w.idf_plot, w.block_plot):
                             self.assertGreaterEqual(plot.height(), 200)
                             self.assertLessEqual(plot.height(), 224)

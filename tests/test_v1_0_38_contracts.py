@@ -24,7 +24,7 @@ class V138ReleaseContracts(unittest.TestCase):
         package = 'HidroCAUMAX_v' + version.replace('.', '_')
         download = '/releases/download/v' + version + '/' + package
         self.assertIn(download + '.zip', readme)
-        if version in ('1.0.125', '1.0.126'):
+        if version in ('1.0.125', '1.0.126', '1.0.127'):
             self.assertNotIn(download + '_Setup.exe', readme)
             self.assertNotIn(package + '_Setup.exe', (PLUGIN/'README.md').read_text(encoding='utf-8'))
 

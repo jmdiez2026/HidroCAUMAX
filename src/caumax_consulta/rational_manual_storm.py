@@ -72,6 +72,7 @@ class ManualStormDialog(QDialog):
         body = QWidget()
         body.setMinimumWidth(1)
         layout = QVBoxLayout(body)
+        layout.setContentsMargins(0, 0, 0, 0)
         self.storm_blocks_widget = storm = StormBlocksWidget(body)
         layout.addWidget(storm)
         self.body_scroll.setWidget(body)
@@ -107,7 +108,9 @@ class ManualStormDialog(QDialog):
         # A QGIS side window is often only 550 px wide. Keep all five
         # destinations in view and retain their full names as tooltips.
         metrics = tabs.tabBar().fontMetrics()
-        available = self.layout().contentsRect().width()
+        margin = 3 if event.size().width() < 450 else 9
+        self.layout().setContentsMargins(margin, 8, margin, 8)
+        available = event.size().width() - 2 * margin - 4
         titles = self.MINI_TITLES
         for candidate in (self.TAB_TITLES, self.SHORT_TITLES):
             if sum(metrics.horizontalAdvance(t) + 20 for t in candidate) <= available:
@@ -197,7 +200,7 @@ class ManualStormDialog(QDialog):
         values = result.values if result is not None else {}
         period = result.period if result is not None else None
         flow = result.flow if result is not None else None
-        self.header.setText('     ·     '.join((
+        self.header.setText(' · '.join((
             'Modo Manual', 'T = ' + _show(period, 'años', 'g'),
             'A = ' + _show(values.get('area'), 'km²'),
             'Tc = ' + _show(values.get('tc'), 'h'),

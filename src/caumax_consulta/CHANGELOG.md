@@ -1,3 +1,10 @@
+# HidroCAUMAX 1.0.127 (12/12/2026)
+
+- En «Aguacero Bloques», las columnas de «Detalles del cálculo» ganan un 10 % de anchura respecto al contenido, con redondeo al píxel. El recuadro termina en la última fila visible. A partir de once bloques se puede recorrer la tabla verticalmente.
+- Los controles de «Pluviograma Sintético» se distribuyen en función de la anchura disponible. En ventanas estrechas, las cuatro casillas se reparten en dos filas sin barra horizontal. Si hace falta, se abrevia el encabezado de las columnas.
+- Se aplica al modo manual, al cálculo normal IC-5.2 y a SNCZI. Se mantienen los cinco apartados del análisis manual, el círculo rojo de 500 m, las cinco celdas azules y la escorrentía SCS sin la línea de comparación.
+- Se conserva el orden de los bloques alternos. En el ejemplo de seis intervalos, la lluvia en mm sigue la secuencia 3,58 · 5,16 · 9,84 · 28,03 · 6,70 · 4,22.
+
 # HidroCAUMAX 1.0.126 (12/12/2026)
 
 - En «Modo Manual», «IC-5.2 Análisis Cuenca» abre cinco pestañas. Se conservan Caudales Máximos (Qp-T), Lluvias Máximas (Pd-T), Umbral Po, Aguacero Bloques y Agroclimático. Los nombres se acortan en ventanas estrechas. Se abre primero el aguacero, con el resumen SCS y sin la línea de comparación con el cálculo racional. No hay morfometría, perfil ni curva hipsométrica porque el cálculo manual no delimita una cuenca.
