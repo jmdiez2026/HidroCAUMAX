@@ -3,7 +3,7 @@
 import math
 from pathlib import Path
 
-from qgis.core import (QgsCoordinateReferenceSystem, QgsCoordinateTransform,
+from qgis.core import (QgsCoordinateTransform, QgsCsException,
                        QgsPointXY, QgsProject, QgsRasterLayer)
 
 from .rational_manual import checked, rainfall_anchors
@@ -26,8 +26,9 @@ def sample_cell(path, point, crs, project):
     return float(value)
 
 
-def weighted_sample(sources, point, crs, project):
-    values = [sample_cell(path, point, crs, project) * weight for path, weight in sources]
+def weighted_sample(sources, point, crs, project, key):
+    values = [checked(key, sample_cell(path, point, crs, project)) * weight
+              for path, weight in sources]
     return math.fsum(values)
 
 
@@ -53,17 +54,14 @@ def query_point(point, crs, period, scenario, horizon, *, project=None, dem_path
             value, note = getter()
             values[key] = checked(key, value)
             notes[key] = note
-        except (AttributeError, OSError, RuntimeError, TypeError, ValueError, ArithmeticError) as error:
+        except (AttributeError, OSError, RuntimeError, TypeError, ValueError, ArithmeticError, QgsCsException) as error:
             errors[key] = str(error)
 
     def pd():
         paths = source_paths(query)['rainfall']
         anchors = rainfall_anchors(period)
         sources = [(paths[str(t)], weight) for t, weight in anchors]
-        value = weighted_sample(sources, point, crs, project)
-        # Negative sentinel values from any raster cannot be averaged away.
-        for path, _ in sources:
-            checked('pd', sample_cell(path, point, crs, project))
+        value = weighted_sample(sources, point, crs, project, 'pd')
         note = 'CEDEX · celda del punto · T=' + str(period)
         if len(anchors) == 2:
             note += ' · interpolación lineal en ln(T) entre ' + ' y '.join(str(t) for t, _ in anchors) + ' años'
@@ -74,13 +72,11 @@ def query_point(point, crs, period, scenario, horizon, *, project=None, dem_path
         # The verified CEDEX range begins at T=10. Never extrapolate it.
         official = resolve_complete_sources(scenario, horizon, period)
         try:
-            value = weighted_sample(official, point, crs, project)
-            for path, _ in official:
-                checked('ccc', sample_cell(path, point, crs, project))
+            value = weighted_sample(official, point, crs, project, 'ccc')
             provenance = 'CEDEX · media oficial'
         except (ValueError, RuntimeError):
             sources, record = resolve_operational_sources(scenario, horizon, period)
-            value = weighted_sample(sources, point, crs, project)
+            value = weighted_sample(sources, point, crs, project, 'ccc')
             provenance = 'CEDEX + extensión espacial estimada (' + ', '.join(record['spatial_methods']) + ')'
         return value, f'{provenance} · {scenario} · {horizon} · T={period:g} años · celda del punto'
 

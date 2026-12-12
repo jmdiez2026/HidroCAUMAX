@@ -623,6 +623,33 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.assertEqual({button.text() for button in binding.container.findChildren(QPushButton)},
                          {'Guardar Cierre', 'IC-5.2 Análisis Cuenca', 'Generar capas D8', 'Modo Manual'})
 
+    def test_manual_mode_switch_does_not_modify_native_coordinates_or_calculation(self):
+        binding = self.attach()
+        original = (self.dialog.txtX.text(), self.dialog.txtY.text(), self.dialog.txtP0.text(),
+                    self.dialog.txtResultFlow.text())
+        binding.manual_button.click()
+        self.app.processEvents()
+        panel = binding.manual_mode.panel
+        self.assertIsNotNone(panel)
+        self.assertTrue(self.dialog.body.isHidden())
+        self.assertTrue(all(not field.text() for field in panel.fields.values()))
+        self.bridge.scan()
+        self.assertFalse(binding.basin_button.isEnabled())
+        self.assertFalse(binding.d8_button.isEnabled())
+        panel.fields['area'].setText('3')
+        panel.fields['tc'].setText('1')
+        panel.fields['intensity'].setText('20')
+        panel.fields['c'].setText('0,5')
+        self.assertIsNotNone(panel.result.flow)
+        self.assertEqual(original, (self.dialog.txtX.text(), self.dialog.txtY.text(),
+                                   self.dialog.txtP0.text(), self.dialog.txtResultFlow.text()))
+        binding.manual_button.click()
+        self.app.processEvents()
+        self.assertIsNone(binding.manual_mode.panel)
+        self.assertFalse(self.dialog.body.isHidden())
+        self.assertEqual(original, (self.dialog.txtX.text(), self.dialog.txtY.text(),
+                                   self.dialog.txtP0.text(), self.dialog.txtResultFlow.text()))
+
     def test_analysis_toolbar_leaves_native_calculate_button_unchanged(self):
         button = self.dialog.btnCalculate
         original_size = QSize(19, 13)

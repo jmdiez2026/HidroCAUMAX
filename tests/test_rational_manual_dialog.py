@@ -1,0 +1,203 @@
+"""Manual UI, point raster sampling and native-state isolation in real PyQGIS."""
+import math
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+from osgeo import gdal, osr
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+from qgis.PyQt import sip
+from qgis.PyQt.QtCore import Qt
+from qgis.PyQt.QtTest import QTest
+from qgis.PyQt.QtWidgets import QComboBox, QDialog, QGroupBox, QHBoxLayout, QLineEdit, QPushButton, QVBoxLayout, QWidget
+from qgis.core import QgsApplication, QgsCoordinateReferenceSystem, QgsPointXY, QgsProject
+from qgis.gui import QgsMapCanvas
+
+from caumax_consulta.rational_manual_dialog import RationalManualMode, POINT_OWNER, MANUAL_PROPERTY
+from caumax_consulta.rational_manual_point import sample_cell, query_point
+
+
+class RationalManualDialogTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QgsApplication.instance() or QgsApplication([], False)
+        cls.app.initQgis()
+
+    def setUp(self):
+        self.project = QgsProject.instance()
+        self.owner = QDialog()
+        self.owner.setWindowTitle('Método racional')
+        root = QVBoxLayout(self.owner)
+        self.native = QGroupBox('Variables intermedias', self.owner)
+        native = QVBoxLayout(self.native)
+        self.native_value = QLineEdit('123.456', self.native)
+        native.addWidget(self.native_value)
+        self.owner.comboReturnPeriod = QComboBox(self.native)
+        self.owner.comboReturnPeriod.addItem('100')
+        native.addWidget(self.owner.comboReturnPeriod)
+        root.addWidget(self.native)
+        self.footer = QWidget(self.owner)
+        actions = QHBoxLayout(self.footer)
+        self.button = QPushButton('Modo Manual', self.footer)
+        self.geo = QPushButton('Generar capas D8', self.footer)
+        actions.addWidget(self.button)
+        actions.addWidget(self.geo)
+        root.addWidget(self.footer)
+        self.canvas = QgsMapCanvas()
+        self.crs = QgsCoordinateReferenceSystem('EPSG:25830')
+        self.canvas.setDestinationCrs(self.crs)
+        self.iface = type('Iface', (), {'mapCanvas': lambda _self: self.canvas})()
+        self.mode = RationalManualMode(self.owner, self.iface, self.footer, self.button)
+        self.owner.resize(650, 700)
+        self.owner.show()
+        self.app.processEvents()
+        self.mode.activate()
+        self.panel = self.mode.panel
+        self.app.processEvents()
+
+    def tearDown(self):
+        self.mode.deactivate()
+        self.owner.close()
+        sip.delete(self.owner)
+        self.canvas.setLayers([])
+        sip.delete(self.canvas)
+        self.app.processEvents()
+
+    @staticmethod
+    def data(keys):
+        values = {'pd': 86.81, 'ccc': 12., 'torrentiality': 10.}
+        return ({key: values[key] for key in keys},
+                {key: 'Ráster de prueba' for key in keys}, {})
+
+    def test_map_click_fills_only_three_fields_and_updates_circle(self):
+        p = self.panel
+        self.assertTrue(self.owner.property(MANUAL_PROPERTY))
+        self.assertTrue(self.native.isHidden())
+        self.assertFalse(self.geo.isEnabled())
+        self.assertEqual(self.button.text(), 'Modo automático')
+        self.assertTrue(all(not field.text() and not field.isReadOnly() for field in p.fields.values()))
+        with patch('caumax_consulta.rational_manual_dialog.query_point',
+                   side_effect=lambda *a, **k: self.data(k['keys'])) as sample:
+            p.start_pick()
+            self.assertIs(self.canvas.mapTool(), p._tool)
+            p._tool.canvasClicked.emit(QgsPointXY(350250, 4679750), Qt.LeftButton)
+            self.app.processEvents()
+            sample.assert_called_once()
+            self.assertEqual(p.fields['pd'].text(), '86,81')
+            self.assertEqual(p.fields['ccc'].text(), '12,00')
+            self.assertEqual(p.fields['torrentiality'].text(), '10,00')
+            self.assertEqual({k for k, f in p.fields.items() if f.text()}, {'pd', 'ccc', 'torrentiality'})
+            self.assertEqual(p.flow.text(), '')
+            layer = self.project.mapLayer(p.point_layer_id)
+            self.assertTrue(layer.customProperty(POINT_OWNER))
+            geometry = next(layer.getFeatures()).geometry()
+            self.assertAlmostEqual(geometry.boundingBox().width(), 1000., places=4)
+            self.assertAlmostEqual(geometry.boundingBox().height(), 1000., places=4)
+            self.assertAlmostEqual(geometry.area()/(math.pi*500**2), 1., places=3)
+            previous = p.point_layer_id
+            p.select_point(QgsPointXY(351250, 4678750), self.crs)
+            self.assertIsNone(self.project.mapLayer(previous))
+            self.assertNotEqual(p.point_layer_id, previous)
+        active_id = p.point_layer_id
+        self.mode.deactivate()
+        self.assertFalse(self.owner.property(MANUAL_PROPERTY))
+        self.assertFalse(self.native.isHidden())
+        self.assertTrue(self.geo.isEnabled())
+        self.assertEqual(self.native_value.text(), '123.456')
+        self.assertEqual(self.button.text(), 'Modo Manual')
+        self.assertIsNone(self.project.mapLayer(active_id))
+
+    def test_live_dependencies_and_manual_override_clear(self):
+        p = self.panel
+        with patch('caumax_consulta.rational_manual_dialog.query_point',
+                   side_effect=lambda *a, **k: self.data(k['keys'])) as sample:
+            p.select_point(QgsPointXY(350250, 4679750), self.crs)
+            for key, value in dict(area='3', distance='5707', highest='862',
+                                   lowest='809', p0='14', beta='0,70', ft='1,44').items():
+                p.fields[key].setText(value)
+            self.assertIsNotNone(p.result.flow)
+            self.assertTrue(p.flow.text())
+            original = p.result.flow
+            computed_tc = p.result.values['tc']
+            p.fields['tc'].setText('0,5')
+            self.assertEqual(p.result.values['tc'], .5)
+            self.assertEqual(p.result.origins['tc'], 'manual')
+            self.assertNotEqual(p.result.flow, original)
+            p.fields['tc'].clear()
+            self.assertAlmostEqual(p.result.values['tc'], computed_tc)
+            self.assertAlmostEqual(p.result.flow, original)
+            p.fields['intensity'].setText('-')
+            self.assertIsNone(p.result.flow)
+            self.assertEqual(p.flow.text(), '')
+            p.fields['intensity'].clear()
+            self.assertAlmostEqual(p.result.flow, original)
+            p.fields['pd'].setText('99')
+            p.period_combo.setCurrentText('30')
+            QTest.qWait(250)
+            self.assertEqual(set(sample.call_args.kwargs['keys']), {'pd', 'ccc'})
+            self.assertEqual(p.fields['pd'].text(), '86,81')
+            self.assertEqual(p.fields['area'].text(), '3')
+            self.assertEqual(p.result_period.text(), '30')
+            p.climate_combo.setCurrentIndex(0)
+            QTest.qWait(250)
+            self.assertEqual(set(sample.call_args.kwargs['keys']), {'ccc'})
+
+    def test_missing_raster_does_not_leave_previous_values(self):
+        p = self.panel
+        with patch('caumax_consulta.rational_manual_dialog.query_point',
+                   return_value=self.data(('pd', 'ccc', 'torrentiality'))):
+            p.select_point(QgsPointXY(350250, 4679750), self.crs)
+        with patch('caumax_consulta.rational_manual_dialog.query_point',
+                   return_value=({'pd': 75., 'torrentiality': 9.}, {}, {'ccc': 'Sin cobertura'})):
+            p.select_point(QgsPointXY(352250, 4677750), self.crs)
+        self.assertEqual(p.fields['pd'].text(), '75,00')
+        self.assertEqual(p.fields['ccc'].text(), '')
+        self.assertIn('Sin dato: Ccc', p.point_status.text())
+        p.fields['ccc'].setText('0')
+        self.assertEqual(p.result.values['ccc'], 0.)
+
+    def test_real_point_sampling_and_log_interpolation_on_two_by_two_rasters(self):
+        with tempfile.TemporaryDirectory() as folder:
+            def raster(name, values):
+                path = str(Path(folder) / (name + '.tif'))
+                ds = gdal.GetDriverByName('GTiff').Create(path, 2, 2, 1, gdal.GDT_Float32)
+                ds.SetGeoTransform((350000, 500, 0, 4680000, 0, -500))
+                srs = osr.SpatialReference()
+                srs.ImportFromEPSG(25830)
+                ds.SetProjection(srs.ExportToWkt())
+                band = ds.GetRasterBand(1)
+                band.SetNoDataValue(-9999)
+                band.WriteArray(np.array(values, dtype=np.float32))
+                band.FlushCache()
+                ds = None
+                return path
+
+            low = raster('t25', [[50, 90], [110, 150]])
+            high = raster('t100', [[90, 150], [170, 200]])
+            climate = raster('ccc', [[-5, 10], [20, 30]])
+            torrentiality = raster('i1id', [[8, 10], [12, -9999]])
+            point = QgsPointXY(350250, 4679750)
+            self.assertEqual(sample_cell(low, point, self.crs, self.project), 50)
+            with patch('caumax_consulta.basin_hydrology.source_paths',
+                       return_value={'rainfall': {'25': low, '100': high}}), \
+                 patch('caumax_consulta.basin_torrentiality.source_path', return_value=torrentiality), \
+                 patch('caumax_consulta.climate_cedex.resolve_complete_sources',
+                       return_value=[(climate, 1.)]):
+                values, notes, errors = query_point(point, self.crs, 30., 'RCP4.5', '2041-2070')
+                self.assertEqual(errors, {})
+                self.assertAlmostEqual(values['pd'], 50 + 40*math.log(30/25)/math.log(100/25))
+                self.assertEqual(values['ccc'], -5)
+                self.assertEqual(values['torrentiality'], 8)
+                self.assertIn('ln(T)', notes['pd'])
+                values, notes, errors = query_point(QgsPointXY(350750, 4679250), self.crs,
+                    30., 'RCP4.5', '2041-2070')
+                self.assertNotIn('torrentiality', values)
+                self.assertIn('torrentiality', errors)
+                self.assertEqual(values['ccc'], 30)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -10,7 +10,7 @@ from qgis.PyQt.QtWidgets import (
     QLineEdit, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
 )
 from qgis.core import (
-    QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsFeature,
+    QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsCsException, QgsFeature,
     QgsFillSymbol, QgsGeometry, QgsPointXY, QgsProject, QgsVectorLayer,
 )
 from qgis.gui import QgsMapToolEmitPoint
@@ -439,7 +439,7 @@ class ManualRationalPanel(QWidget):
             return
         try:
             self.select_point(point, crs)
-        except (RuntimeError, ValueError, TypeError) as error:
+        except (RuntimeError, ValueError, TypeError, QgsCsException) as error:
             self.point_status.setText('No se pudo consultar el punto: ' + str(error))
 
     def dispose(self):
