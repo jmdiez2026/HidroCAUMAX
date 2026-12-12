@@ -29,6 +29,7 @@ on:
       - 'tests/test_torrentiality_widget.py'
       - 'tests/test_erosivity_widget.py'
       - 'tests/test_basin_analysis_tabs.py'
+      - 'tests/test_basin_hydrology_widget.py'
       - 'tests/test_runoff_comparison.py'
       - 'tests/test_resolution_notices.py'
       - 'tests/test_caumax_bridge.py'
@@ -74,10 +75,12 @@ jobs:
         run: |
           curl -fsSL --retry 2 --max-time 45 https://raw.githubusercontent.com/samuelsl27/Caumax_v30_QGIS_4/5d8e5ddd92e552d5fba627fda0836ef0255e0be7/desarrollo/caumax/rationalmethoddialog.ui -o "$RUNNER_TEMP/caumax-original/rationalmethoddialog.ui"
           test "$(git hash-object "$RUNNER_TEMP/caumax-original/rationalmethoddialog.ui")" = f836350457c61f1dd0da27170ca422d659a5fbfc
+          curl -fsSL --retry 2 --max-time 45 https://raw.githubusercontent.com/samuelsl27/Caumax_v30_QGIS_4/5d8e5ddd92e552d5fba627fda0836ef0255e0be7/desarrollo/caumax/rationalmethoddialog.py -o "$RUNNER_TEMP/caumax-original/rationalmethoddialog.py"
+          test "$(git hash-object "$RUNNER_TEMP/caumax-original/rationalmethoddialog.py")" = db2c7ca180cdacfd155be1f63951034d19cea99c
       - name: Comprobar el formulario original sin sustituir sus controles
         env:
           HIDROCAUMAX_CAUMAX_SOURCE: ${{ runner.temp }}/caumax-original
-        run: xvfb-run -a /usr/bin/python3 -m unittest -v test_rational_original_layout
+        run: xvfb-run -a /usr/bin/python3 -m unittest -v test_rational_original_layout test_rational_frequency test_rational_precipitation_bridge
       - name: Capturar la disposición nativa Qt
         env:
           HIDROCAUMAX_CAUMAX_SOURCE: ${{ runner.temp }}/caumax-original

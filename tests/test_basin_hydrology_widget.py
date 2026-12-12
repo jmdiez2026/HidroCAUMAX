@@ -647,8 +647,11 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         self.assertIn("cuantiles", note)
         self.assertRegex(note, r"puntual|punto")
         self.assertIn("areal", note)
-        self.assertRegex(combined.lower(), r"β|beta")
-        self.assertRegex(combined.lower(), r"no (?:se )?aplic|sin aplicar")
+        # The mean P₀ is still uncorrected; its visible caption must no
+        # longer repeat the explanatory beta note. Retain the tooltip.
+        for label in (self.widget.p0_label, self.widget.po_miteco_label):
+            self.assertNotRegex(label.text().lower(), r"β|beta")
+        self.assertIn("No se aplica β", self.widget.po_miteco_statistics_label.toolTip())
         for extrapolate in (False, True):
             self.widget.extrapolate_check.setChecked(extrapolate)
             note = self.widget.method_label.text()
