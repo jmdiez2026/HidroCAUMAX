@@ -24,6 +24,8 @@ import zipfile
 
 DEFAULT_ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_ID = 'caumax_consulta'
+CAUMAX_ARCHIVE = PLUGIN_ID + '/vendor/caumax_v30.zip'
+CAUMAX_SHA256 = '1a0347da7647dbe72ae40e11e7aa6d73d36a082354f2ee3a0de957b27808b5cf'
 PROOF_NAME = 'HidroCAUMAX_payload_manifest.json'
 VERSION_RE = re.compile(r'(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)\Z')
 BUILD_SOURCES = ('scripts/build_windows_installer.py', 'packaging/windows/installer.nsi',
@@ -79,6 +81,8 @@ def validate_payload(zip_path, release_manifest):
     files = manifest.get('source_files')
     if not isinstance(files, dict) or not files:
         raise ValueError('The release manifest has no source file hashes.')
+    if CAUMAX_ARCHIVE in files and files[CAUMAX_ARCHIVE] != CAUMAX_SHA256:
+        raise ValueError('Unexpected official CAUMAX archive.')
     with zipfile.ZipFile(path) as archive:
         entries = archive.infolist()
         names = [entry.filename for entry in entries]
@@ -153,6 +157,20 @@ def _generate_payload_include(payload_root, names):
               '  IfFileExists "${TARGET}\\metadata.txt" 0 +2\n'
               '    Delete "${TARGET}\\metadata.txt"'
             + '\n!macroend\n!macro HCAU_REMOVE_EMPTY_DIRS TARGET\n' + '\n'.join(empty) + '\n!macroend\n')
+
+
+def _caumax_stage_cleanup(archive):
+    """Only allow removal of staged members from the pinned CAUMAX ZIP."""
+    lines = ['!macro HCAU_CLEAN_CAUMAX_STAGE TARGET']
+    directories = set()
+    with zipfile.ZipFile(archive) as source:
+        for entry in source.infolist():
+            path = PurePosixPath(*_safe_relative(entry.filename)).relative_to('caumax')
+            lines.append('  Delete "${TARGET}\\' + _quote(str(path).replace('/', '\\')) + '"')
+            directories.update(parent for parent in path.parents if parent != PurePosixPath('.'))
+    for folder in sorted(directories, key=lambda p: (-len(p.parts), str(p))):
+        lines.append('  RMDir "${TARGET}\\' + _quote(str(folder).replace('/', '\\')) + '"')
+    return '\n'.join(lines + ['  RMDir "${TARGET}"', '!macroend', ''])
 
 
 def _tool(name, supplied=None):
@@ -328,7 +346,11 @@ def build(zip_path, release_manifest, output_dir, *, icon=None, makensis=None, e
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(archive.read(name_in_zip))
         include = work / 'payload.nsh'
-        include.write_text(_generate_payload_include(payload, release['source_files']), encoding='utf-8')
+        include_text = _generate_payload_include(payload, release['source_files'])
+        install_caumax = not preview and CAUMAX_ARCHIVE in release['source_files']
+        if install_caumax:
+            include_text += _caumax_stage_cleanup(payload / PurePosixPath(CAUMAX_ARCHIVE).relative_to(PLUGIN_ID))
+        include.write_text(include_text, encoding='utf-8')
         proof = work / PROOF_NAME
         proof.write_text(json.dumps(_payload_proof(release),
             ensure_ascii=False, sort_keys=True, separators=(',', ':')), encoding='utf-8')
@@ -341,6 +363,8 @@ def build(zip_path, release_manifest, output_dir, *, icon=None, makensis=None, e
             'HCAU_ESTIMATED_KB': math.ceil(sum(path.stat().st_size for path in payload.rglob('*') if path.is_file()) / 1024)}
         if preview:
             defines['HCAU_PREVIEW_PROFILE'] = PREVIEW_PROFILE
+        if install_caumax:
+            defines['HCAU_CAUMAX_SHA256'] = CAUMAX_SHA256
         script = work / 'build.nsi'
         script.write_text('\n'.join('!define ' + key + ' "' + _compile_quote(value) + '"' for key, value in defines.items())
                           + '\n!include "' + _compile_quote(root / 'packaging/windows/installer.nsi') + '"\n', encoding='utf-8')

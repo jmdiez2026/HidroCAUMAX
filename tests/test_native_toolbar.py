@@ -250,6 +250,25 @@ class ToolbarTests(unittest.TestCase):
         self.assertTrue(toolbar.isVisible())
         self.assertTrue(self.plugin._enabled)
 
+    def test_official_toolbar_is_restored_after_startup_without_unloading_caumax(self):
+        self.plugin.unload()
+        with patch.object(native, 'ensure_official_caumax', return_value=True) as ensure:
+            self.plugin.initGui()
+            ensure.assert_called_once_with()
+            self.startup.initializationCompleted.emit()
+            self.assertEqual(ensure.call_count, 2)
+
+    def test_official_install_failure_warns_once_and_leaves_hidro_available(self):
+        self.plugin.unload()
+        with patch.object(native, 'ensure_official_caumax',
+                          side_effect=native.OfficialCaumaxError('ZIP incorrecto')) as ensure:
+            self.plugin.initGui()
+            self.startup.initializationCompleted.emit()
+            ensure.assert_called_once_with()
+            self.messages.pushMessage.assert_called_once_with(
+                'HidroCAUMAX', 'ZIP incorrecto', level=native.Qgis.Warning, duration=15)
+            self.assertTrue(self.plugin._toolbar.isVisible())
+
     def test_reference_action_tracks_real_project_state_and_external_removals(self):
         p = self.plugin
         button = p._toolbar.widgetForAction(p.reference_action)

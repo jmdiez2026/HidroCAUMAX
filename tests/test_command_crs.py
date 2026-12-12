@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QEvent, Qt
 from qgis.PyQt.QtTest import QSignalSpy, QTest
 from qgis.PyQt.QtWidgets import (QAction, QDialog, QMainWindow, QMenu, QPushButton,
@@ -206,6 +207,30 @@ class CommandCrsTests(unittest.TestCase):
                 refresh.assert_not_called()
             dialog.close()
             unrelated_main_menu.close()
+
+    def test_native_toolbar_can_be_destroyed_before_hidrocaumax_unload(self):
+        observed = []
+        toolbar = self.window.addToolBar('CAUMAX')
+        button = QPushButton('CAUMAX', toolbar)
+        toolbar.addWidget(button)
+        toggle = QAction('100', toolbar)
+        toolbar.addAction(toggle)
+        surviving = QAction('Método racional', self.window)
+        official = SimpleNamespace(toolbar=toolbar, actionToggleLayer={100: toggle},
+                                   mostrar_popup=lambda: None, actionRational=surviving,
+                                   rational=lambda: observed.append(self._active_crs()))
+        button.clicked.connect(official.mostrar_popup)
+        surviving.triggered.connect(official.rational)
+        with patch.dict(qgis.utils.plugins, {'caumax': official}):
+            self.guard.start()
+            self.assertIn(button, self.guard._native_buttons)
+            self.assertIn(toggle, self.guard._native_actions)
+            sip.delete(toolbar)
+            self.assertTrue(sip.isdeleted(button))
+            self.assertTrue(sip.isdeleted(toggle))
+        self.guard.stop()
+        surviving.trigger()
+        self.assertEqual(observed, [('EPSG:4326', 'EPSG:4326')])
 
     def test_owned_bind_changes_crs_without_an_idle_or_unrelated_global_reset(self):
         self.guard.start()

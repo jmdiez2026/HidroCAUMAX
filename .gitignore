@@ -17,6 +17,7 @@ venv/
 /work/
 *.zip
 !/src/caumax_consulta/vendor/taudem-5.5.0-win64.zip
+!/src/caumax_consulta/vendor/caumax_v30.zip
 *.log
 /*.pdf
 *.caumax.json

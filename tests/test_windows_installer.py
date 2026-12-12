@@ -70,6 +70,25 @@ class WindowsInstallerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'hash mismatch'):
             installer.validate_payload(self.zip, manifest)
 
+    def test_untrusted_caumax_is_rejected_even_when_outer_manifest_matches(self):
+        manifest = self.write_zip({**self.members, installer.CAUMAX_ARCHIVE: b'wrong dependency'})
+        with self.assertRaisesRegex(ValueError, 'official CAUMAX'):
+            installer.validate_payload(self.zip, manifest)
+
+    def test_caumax_cleanup_is_limited_to_staged_official_members(self):
+        dependency = self.folder / 'caumax.zip'
+        with zipfile.ZipFile(dependency, 'w') as archive:
+            archive.writestr('caumax/__init__.py', b'')
+            archive.writestr('caumax/data/Aforos en rφo.qml', b'')
+        cleanup = installer._caumax_stage_cleanup(dependency)
+        self.assertIn('Delete "${TARGET}\\data\\Aforos en rφo.qml"', cleanup)
+        self.assertNotIn('*', cleanup)
+        self.assertNotIn('$CaumaxDir', cleanup)
+        with zipfile.ZipFile(dependency, 'a') as archive:
+            archive.writestr('caumax/../other/user.py', b'')
+        with self.assertRaises(ValueError):
+            installer._caumax_stage_cleanup(dependency)
+
     def test_generated_uninstall_is_an_exact_file_allowlist_with_only_empty_directory_cleanup(self):
         code = installer._generate_payload_include(self.folder, self.members)
         self.assertNotIn('RMDir /r', code)

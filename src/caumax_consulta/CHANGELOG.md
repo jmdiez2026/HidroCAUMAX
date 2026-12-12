@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.134 (12/12/2026)
+
+- El ZIP de QGIS y el instalador de Windows incluyen el ZIP original de CAUMAX 3.0 del CEDEX. La instalación activa CAUMAX e HidroCAUMAX en el mismo perfil y muestra las dos barras de herramientas.
+- Si ya tienes CAUMAX instalado, se conserva su carpeta. Desinstalar HidroCAUMAX deja disponible el complemento oficial.
+- Se ha corregido un fallo al cerrar QGIS cuando las herramientas de CAUMAX se descargaban antes que las de HidroCAUMAX.
+
 # HidroCAUMAX 1.0.133 (12/12/2026)
 
 - En «Cálculo Manual», la celda del umbral de escorrentía básico (Po) se destaca en naranja claro y mantiene el texto negro. El umbral corregido (Po′) conserva el fondo blanco.

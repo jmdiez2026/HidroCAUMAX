@@ -21,7 +21,8 @@ class V137Contracts(unittest.TestCase):
 
     def test_button_and_choosers_use_ic52_paths_only_for_rational(self):
         contents = self.source('basin_dialog.py')
-        self.assertIn("'Guardar Aplicación' if is_rational_query(query)", contents)
+        self.assertIn("'Guardar APLICACIÓN' if is_rational_query(query)", contents)
+        self.assertIn("'Guardar Aplicación' if is_rational_query(self.query)", contents)
         self.assertIn("default_application_path(self.analysis)", contents)
         self.assertIn("if is_rational_query(self.query)", contents)
         self.assertIn("else default_consultation_path()", contents)
@@ -40,8 +41,9 @@ class V137Contracts(unittest.TestCase):
     def test_windows_installer_creates_new_root_and_renames_old_folder(self):
         installer = (ROOT / 'packaging/windows/installer.nsi').read_text(encoding='utf-8')
         backslash = chr(92)
-        origin = 'C:' + backslash + 'HidroCAUMAX' + backslash + 'Proyectos'
-        target = 'C:' + backslash + 'HidroCAUMAX' + backslash + 'IC-5.2 Aplicaciones'
+        self.assertIn(r'StrCpy $ResultsPath "C:\HidroCAUMAX"', installer)
+        origin = '$ResultsPath' + backslash + 'Proyectos'
+        target = '$ResultsPath' + backslash + 'IC-5.2 Aplicaciones'
         self.assertIn('Rename "' + origin + '" "' + target + '"', installer)
         self.assertIn('CreateDirectory "' + target + '"', installer)
         self.assertIn("IfFileExists \"" + target + backslash + '.\" applications_merge_pending', installer)

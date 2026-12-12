@@ -97,6 +97,25 @@ def attach_windows_fixture(test):
 
 
 class ReleasePackagingTests(unittest.TestCase):
+    def test_official_caumax_is_preserved_in_the_single_root_qgis_package(self):
+        source = ROOT / 'src/caumax_consulta'
+        files = builder.source_files(source)
+        self.assertIn('caumax_consulta/official_caumax.py', files)
+        self.assertEqual(builder.sha256(files[builder.CAUMAX_BUNDLE]), builder.CAUMAX_SHA256)
+        self.assertFalse(any(path.startswith('caumax/') for path in files))
+        with tempfile.TemporaryDirectory() as temp:
+            package = Path(temp) / builder.PLUGIN_ID
+            package.mkdir()
+            add_bundled_p0_fixture(package)
+            for name in ('__init__.py', 'metadata.txt', 'official_caumax.py'):
+                (package / name).touch()
+            with self.assertRaisesRegex(ValueError, 'official CAUMAX'):
+                builder.source_files(package)
+            (package / 'vendor').mkdir()
+            (package / 'vendor/caumax_v30.zip').write_bytes(b'wrong')
+            with self.assertRaisesRegex(ValueError, 'official CAUMAX'):
+                builder.source_files(package)
+
     def test_official_package_activates_from_qgis_default_profile(self):
         source = ROOT / 'src/caumax_consulta'
         if builder.read_metadata(source)['experimental'] == 'True':

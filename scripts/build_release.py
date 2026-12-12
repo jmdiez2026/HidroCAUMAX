@@ -25,6 +25,8 @@ DEFAULT_REPOSITORY = 'jmdiez2026/HidroCAUMAX'
 DEFAULT_ROOT = Path(__file__).resolve().parents[1]
 EXCLUDED_PARTS = {'__pycache__', '.git', '.pytest_cache', '.mypy_cache'}
 EXCLUDED_NAMES = {'.DS_Store', 'Thumbs.db'}
+CAUMAX_BUNDLE = PLUGIN_ID + '/vendor/caumax_v30.zip'
+CAUMAX_SHA256 = '1a0347da7647dbe72ae40e11e7aa6d73d36a082354f2ee3a0de957b27808b5cf'
 IMPROVED_FOLDER = 'ResolucionMejorada'
 PO_FILENAME = 'Po_Spain_CLC2000_100x100_30N_AdrLBallesteros.tif'
 PO_CAUMAX_FILENAME = 'Po_Spain_CLC2000_500x500_30N_MITECO.tif'
@@ -108,6 +110,9 @@ def source_files(source: Path) -> dict[str, Path]:
         raise ValueError('ResolucionMejorada requires both bundled P0 TIFFs and their companion files.')
     if PLUGIN_ID+'/climate_cedex.py' in result:
         validate_climate_catalogue(source, result)
+    if PLUGIN_ID + '/official_caumax.py' in result or CAUMAX_BUNDLE in result:
+        if CAUMAX_BUNDLE not in result or sha256(result[CAUMAX_BUNDLE]) != CAUMAX_SHA256:
+            raise ValueError('Missing or changed official CAUMAX 3.0 ZIP.')
     return result
 
 
@@ -343,8 +348,10 @@ def build(source: Path, output: Path, tag: str | None = None,
     if changes.startswith(f'# HidroCAUMAX {version} '):
         changes = changes.partition('\n# HidroCAUMAX ')[0]
     public_version = tag if tag == 'v1.0' else version
+    dependency = ('Incluye CAUMAX 3.0 y activa ambos complementos en QGIS.'
+                  if CAUMAX_BUNDLE in files else 'Requiere CAUMAX original.')
     notes = (f'HidroCAUMAX {public_version} para QGIS 3.34–3.99.\n\n'
-        f'Canal {channel}; requiere CAUMAX original.\n\n'
+        f'Canal {channel}. {dependency}\n\n'
         + (changes.strip()+'\n\n' if changes else '') +
         f'Repositorio QGIS: {index_url}\n\n'
         f'Instalación manual: {filename}, sin descomprimir.\n\n'
@@ -364,7 +371,7 @@ def build(source: Path, output: Path, tag: str | None = None,
 <title>HidroCAUMAX — repositorio QGIS</title>
 <main style="max-width:52rem;margin:3rem auto;padding:0 1rem;font:1.1rem/1.6 system-ui">
 <h1>HidroCAUMAX {html.escape(public_version)}</h1>
-<p>Canal {channel} para QGIS 3.34–3.99. Requiere CAUMAX original.</p>
+<p>Canal {channel} para QGIS 3.34–3.99. {dependency}</p>
 <p>Añade este repositorio desde Complementos → Administrar e instalar complementos → Configuración:</p>
 <p><a href="plugins.xml">{html.escape(index_url)}</a></p>
 {'<p>Activa «Mostrar también los complementos experimentales» para que aparezca.</p>' if manifest['experimental'] else '<p>Con el repositorio habilitado, QGIS puede comprobar las nuevas versiones del complemento.</p>'}

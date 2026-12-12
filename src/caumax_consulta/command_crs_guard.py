@@ -2,6 +2,7 @@
 
 from weakref import WeakSet
 
+from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QEvent, QObject, Qt
 from qgis.PyQt.QtWidgets import (QAbstractButton, QAction, QApplication, QComboBox,
                                  QMenu, QPushButton, QToolBar, QToolButton, QWidget)
@@ -95,8 +96,13 @@ class CommandCrsGuard(QObject):
         self._restore_native()
 
     def _restore_native(self):
-        for signal, guarded, original in self._native_slots:
+        for owner, guarded, original in self._native_slots:
+            # QGIS may unload CAUMAX first. A bound signal from a deleted
+            # toolbar widget can crash Qt on disconnect instead of raising.
+            if sip.isdeleted(owner):
+                continue
             try:
+                signal = owner.triggered if isinstance(owner, QAction) else owner.clicked
                 signal.disconnect(guarded)
                 if original is not None:
                     signal.connect(original)
@@ -150,9 +156,10 @@ class CommandCrsGuard(QObject):
                 return False
         return False
 
-    def _wrap_native(self, signal, original, *, check_after=False):
+    def _wrap_native(self, owner, original, *, check_after=False):
         guarded = self._checked(original, check_after=check_after)
         try:
+            signal = owner.triggered if isinstance(owner, QAction) else owner.clicked
             signal.disconnect(original)
         except (RuntimeError, TypeError):
             return  # Keep unknown or already replaced CAUMAX slots intact.
@@ -161,7 +168,7 @@ class CommandCrsGuard(QObject):
         except (RuntimeError, TypeError):
             signal.connect(original)
             return
-        self._native_slots.append((signal, guarded, original))
+        self._native_slots.append((owner, guarded, original))
 
     def _refresh_native(self):
         from qgis.utils import plugins
@@ -186,15 +193,11 @@ class CommandCrsGuard(QObject):
             callback = getattr(native, name, None)
             if isinstance(action, QAction) and callable(callback):
                 # QGIS may adopt the CRS of the first layer added to an empty project.
-                try:
-                    signal = action.triggered
-                except RuntimeError:
-                    continue
-                self._wrap_native(signal, callback, check_after=name == 'loadProject')
+                self._wrap_native(action, callback, check_after=name == 'loadProject')
         popup = getattr(native, 'mostrar_popup', None)
         if callable(popup):
             for button in buttons:
-                self._wrap_native(button.clicked, popup)
+                self._wrap_native(button, popup)
         # The six return-period actions use partials that CAUMAX does not keep.
         # Their slots only set visibility. The toolbar checks before the click;
         # this connection also covers programmatic QAction.trigger().
@@ -205,7 +208,7 @@ class CommandCrsGuard(QObject):
                     signal.connect(self._ensure)
                 except (RuntimeError, TypeError):
                     continue
-                self._native_slots.append((signal, self._ensure, None))
+                self._native_slots.append((action, self._ensure, None))
 
     def _on_canvas(self, widget):
         canvas = self.iface.mapCanvas() if hasattr(self.iface, 'mapCanvas') else None

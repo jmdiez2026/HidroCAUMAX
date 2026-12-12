@@ -56,6 +56,13 @@ Var BackupDir
 Var MovedPrevious
 Var RegistryKey
 Var Installed
+!ifdef HCAU_CAUMAX_SHA256
+Var CaumaxDir
+Var SettingsIni
+Var InstallCaumax
+Var CaumaxMessage
+Var PreviousStage
+!endif
 
 !define MUI_ICON "${HCAU_ICON}"
 !define MUI_UNICON "${HCAU_ICON}"
@@ -64,6 +71,8 @@ Var Installed
 !define MUI_WELCOMEPAGE_TITLE "${HCAU_DISPLAY_NAME}"
 !ifdef HCAU_PREVIEW_PROFILE
   !define MUI_WELCOMEPAGE_TEXT "Instala HidroCAUMAX PRUEBA en el perfil ${HCAU_PROFILE_NAME} de QGIS 3.$\r$\n$\r$\nLos resultados y los datos de referencia se guardan dentro del perfil de pruebas.$\r$\n$\r$\nCierra QGIS antes de continuar. No se necesitan permisos de administrador."
+!else ifdef HCAU_CAUMAX_SHA256
+  !define MUI_WELCOMEPAGE_TEXT "Instala y activa HidroCAUMAX y CAUMAX en el perfil habitual de QGIS 3 (default). Si ya tienes CAUMAX, se conservará tu instalación.$\r$\n$\r$\nLos resultados se guardan en C:\HidroCAUMAX.$\r$\n$\r$\nCierra QGIS antes de continuar. No se necesitan permisos de administrador."
 !else
   !define MUI_WELCOMEPAGE_TEXT "Instala HidroCAUMAX en el perfil habitual de QGIS 3 (default).$\r$\n$\r$\nLos resultados se guardan en C:\HidroCAUMAX, separados del complemento.$\r$\n$\r$\nCierra QGIS antes de continuar. No se necesitan permisos de administrador."
 !endif
@@ -73,6 +82,8 @@ Page custom ProfilePage ProfilePageLeave
 !define MUI_FINISHPAGE_TITLE "${HCAU_DISPLAY_NAME} instalado"
 !ifdef HCAU_PREVIEW_PROFILE
   !define MUI_FINISHPAGE_TEXT "Destino: $INSTDIR$\r$\n$\r$\nResultados: $ResultsPath$\r$\n$\r$\nPara usar esta versión, abre en QGIS el perfil ${HCAU_PROFILE_NAME}."
+!else ifdef HCAU_CAUMAX_SHA256
+  !define MUI_FINISHPAGE_TEXT "Abre QGIS 3 con el perfil default para utilizar los botones de HidroCAUMAX y CAUMAX.$\r$\n$\r$\nTus resultados se guardan en C:\HidroCAUMAX."
 !else
   !define MUI_FINISHPAGE_TEXT "Destino: $INSTDIR$\r$\n$\r$\nSe ha creado la carpeta C:\HidroCAUMAX para guardar las consultas, aplicaciones y capas exportadas por el usuario."
 !endif
@@ -123,6 +134,10 @@ Function ProfilePage
   Call UpdateDestination
   ${NSD_CreateLabel} 0 62u 100% 24u "Resultados: $ResultsPath"
   Pop $0
+!ifdef HCAU_CAUMAX_SHA256
+  ${NSD_CreateLabel} 0 93u 100% 38u "CAUMAX oficial se instala en la carpeta caumax del mismo perfil. Si desinstalas HidroCAUMAX, conservarás CAUMAX."
+  Pop $0
+!endif
   nsDialogs::Show
 FunctionEnd
 
@@ -140,6 +155,11 @@ FunctionEnd
 
 Function CleanupStage
   StrCmp $StageDir "" cleanup_end
+!ifdef HCAU_CAUMAX_SHA256
+  ; Never delete files from the user's live CAUMAX folder or settings.
+  Delete "$OperationDir\enabled.ini"
+  !insertmacro HCAU_CLEAN_CAUMAX_STAGE "$OperationDir\caumax"
+!endif
   !insertmacro HCAU_DELETE_PAYLOAD "$StageDir"
   !insertmacro HCAU_DELETE_METADATA "$StageDir"
   !insertmacro HCAU_REMOVE_EMPTY_DIRS "$StageDir"
@@ -171,6 +191,86 @@ Function .onInstFailed
   Call RestorePrevious
   Call CleanupStage
 FunctionEnd
+
+!ifdef HCAU_CAUMAX_SHA256
+; All work is staged on the same volume as the profile. No path supplied by
+; the user is interpolated into the command, and no policy is changed.
+Function PrepareCaumax
+  StrCpy $CaumaxDir "$ProfilePath\python\plugins\caumax"
+  StrCpy $InstallCaumax "0"
+  StrCpy $CaumaxMessage "La copia existente debe contener el complemento oficial CAUMAX 3.0 o posterior."
+  IfFileExists "$CaumaxDir\." existing_caumax
+  StrCpy $CaumaxMessage "No se encuentra el ZIP de CAUMAX en $StageDir\vendor."
+  IfFileExists "$StageDir\vendor\caumax_v30.zip" 0 caumax_error
+  DetailPrint "Comprobando y extrayendo el ZIP oficial de CAUMAX..."
+  ; nsExec and Windows PowerShell may change their working directories.
+  ; Only set a process-local variable, never a user or system setting.
+  StrCpy $CaumaxMessage "No se pudo preparar la ruta temporal de CAUMAX."
+  ReadEnvStr $PreviousStage "HIDROCAUMAX_INSTALL_STAGE"
+  System::Call 'kernel32::SetEnvironmentVariableW(w "HIDROCAUMAX_INSTALL_STAGE", w "$OperationDir") i.r0'
+  StrCmp $0 "0" caumax_error
+  ; Use .NET directly so the host need not expose the PowerShell Get-FileHash module.
+  nsExec::ExecToStack /TIMEOUT=120000 `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -Command "$$ErrorActionPreference='Stop'; try { Add-Type -AssemblyName System.IO.Compression.FileSystem; $$dir=$$env:HIDROCAUMAX_INSTALL_STAGE; $$zip=[IO.Path]::Combine($$dir,'new\vendor\caumax_v30.zip'); $$sha=[Security.Cryptography.SHA256]::Create(); $$fp=[IO.File]::OpenRead($$zip); try { if ([BitConverter]::ToString($$sha.ComputeHash($$fp)).Replace('-','') -ne '${HCAU_CAUMAX_SHA256}') { throw 'CAUMAX SHA-256' }; [IO.Compression.ZipFile]::ExtractToDirectory($$zip, $$dir) } finally { $$fp.Dispose(); $$sha.Dispose() } } catch { [Console]::WriteLine($$_.Exception.Message); exit 1 }"`
+  Pop $0
+  Pop $1
+  ${If} $PreviousStage == ""
+    System::Call 'kernel32::SetEnvironmentVariableW(w "HIDROCAUMAX_INSTALL_STAGE", p 0)'
+  ${Else}
+    System::Call 'kernel32::SetEnvironmentVariableW(w "HIDROCAUMAX_INSTALL_STAGE", w "$PreviousStage")'
+  ${EndIf}
+  StrCpy $CaumaxMessage "No se pudo extraer el ZIP oficial (código $0). $1"
+  StrCmp $0 "0" 0 caumax_error
+  StrCpy $CaumaxMessage "No se ha encontrado $OperationDir\caumax\metadata.txt tras la extracción."
+  IfFileExists "$OperationDir\caumax\metadata.txt" 0 caumax_error
+  StrCpy $InstallCaumax "1"
+  ClearErrors
+  Return
+  existing_caumax:
+    ; A partial or unrelated folder is never overwritten or enabled.
+    IfFileExists "$CaumaxDir\__init__.py" 0 caumax_error
+    IfFileExists "$CaumaxDir\layers.py" 0 caumax_error
+    IfFileExists "$CaumaxDir\rationalmethoddialog.py" 0 caumax_error
+    ReadINIStr $0 "$CaumaxDir\metadata.txt" "general" "name"
+    System::Call 'shlwapi::StrStrIW(w r0, w "caumax") p.r1'
+    StrCmp $1 "0" caumax_error
+    ReadINIStr $0 "$CaumaxDir\metadata.txt" "general" "version"
+    IntCmp $0 3 caumax_valid caumax_error caumax_valid
+  caumax_valid:
+    DetailPrint "Se conserva la instalación existente de CAUMAX."
+    ClearErrors
+    Return
+  caumax_error:
+    SetErrors
+FunctionEnd
+
+Function PrepareSettings
+  StrCpy $SettingsIni "$ProfilePath\QGIS\QGIS3.ini"
+  ClearErrors
+  CreateDirectory "$ProfilePath\QGIS"
+  IfErrors settings_error
+  IfFileExists "$SettingsIni" 0 write_flags
+  ; Edit a byte-for-byte copy, changing only the two plugin keys. Leave
+  ; an already enabled profile untouched, including its modification time.
+  ReadINIStr $0 "$SettingsIni" "PythonPlugins" "caumax"
+  ReadINIStr $1 "$SettingsIni" "PythonPlugins" "caumax_consulta"
+  StrCmp "$0,$1" "true,true" settings_ready
+  System::Call 'kernel32::CopyFileW(w "$SettingsIni", w "$OperationDir\enabled.ini", i 1) i.r0'
+  StrCmp $0 "0" settings_error
+  write_flags:
+    ClearErrors
+    WriteINIStr "$OperationDir\enabled.ini" "PythonPlugins" "caumax" "true"
+    WriteINIStr "$OperationDir\enabled.ini" "PythonPlugins" "caumax_consulta" "true"
+    IfErrors settings_error
+    ReadINIStr $0 "$OperationDir\enabled.ini" "PythonPlugins" "caumax"
+    ReadINIStr $1 "$OperationDir\enabled.ini" "PythonPlugins" "caumax_consulta"
+    StrCmp "$0,$1" "true,true" settings_ready
+  settings_error:
+    SetErrors
+    Return
+  settings_ready:
+    ClearErrors
+FunctionEnd
+!endif
 
 Section "HidroCAUMAX" Main
   SectionIn RO
@@ -248,6 +348,12 @@ Section "HidroCAUMAX" Main
   IfErrors prepare_failed
   ; All new files have been written before the current plugin is touched.
   SetOutPath "$ProfilePath\python"
+!ifdef HCAU_CAUMAX_SHA256
+  Call PrepareCaumax
+  IfErrors caumax_failed
+  Call PrepareSettings
+  IfErrors prepare_failed
+!endif
   IfFileExists "$INSTDIR\." 0 install_new
   ClearErrors
   Rename "$INSTDIR" "$BackupDir"
@@ -257,6 +363,29 @@ Section "HidroCAUMAX" Main
   ClearErrors
   Rename "$StageDir" "$INSTDIR"
   IfErrors activate_failed
+!ifdef HCAU_CAUMAX_SHA256
+  StrCmp $InstallCaumax "1" 0 enable_plugins
+    Rename "$OperationDir\caumax" "$CaumaxDir"
+    IfErrors rollback_plugin
+  enable_plugins:
+    IfFileExists "$OperationDir\enabled.ini" 0 both_ready
+    IfFileExists "$SettingsIni" replace_settings
+    Rename "$OperationDir\enabled.ini" "$SettingsIni"
+    IfErrors rollback_caumax both_ready
+  replace_settings:
+    System::Call 'kernel32::ReplaceFileW(w "$SettingsIni", w "$OperationDir\enabled.ini", w "$OperationDir\QGIS3.ini.bak", i 0, p 0, p 0) i.r0'
+    StrCmp $0 "0" 0 both_ready
+    IfFileExists "$SettingsIni" rollback_caumax
+    Rename "$OperationDir\QGIS3.ini.bak" "$SettingsIni"
+  rollback_caumax:
+    StrCmp $InstallCaumax "1" 0 rollback_plugin
+    Rename "$CaumaxDir" "$OperationDir\caumax"
+  rollback_plugin:
+    Rename "$INSTDIR" "$StageDir"
+    Goto activate_failed
+  both_ready:
+    DetailPrint "CAUMAX e HidroCAUMAX activados en el perfil $ProfileName."
+!endif
   StrCpy $Installed "1"
   StrCpy $StageDir ""
   WriteRegStr HKCU "$RegistryKey" "DisplayName" "${HCAU_DISPLAY_NAME} · QGIS 3 · $ProfileName"
@@ -276,6 +405,13 @@ Section "HidroCAUMAX" Main
   ${EndIf}
   DetailPrint "${HCAU_PRODUCT_NAME} instalado en $INSTDIR"
   Goto install_end
+!ifdef HCAU_CAUMAX_SHA256
+  caumax_failed:
+    Call CleanupStage
+    MessageBox MB_OK|MB_ICONSTOP "No se pudo preparar CAUMAX. $CaumaxMessage$\r$\nSe conserva la instalación anterior."
+    SetErrorLevel 1
+    Abort
+!endif
   results_failed:
     Call CleanupStage
     MessageBox MB_OK|MB_ICONSTOP "No se han podido preparar los resultados en $ResultsPath. Comprueba los permisos de escritura. La instalación anterior sigue intacta."
