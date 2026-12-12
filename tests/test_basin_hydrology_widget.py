@@ -106,7 +106,7 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
 
     def test_two_po_choices_are_exclusive_persisted_and_keep_independent_statistics(self):
         widget = self.widget
-        self.assertEqual(widget.po_instruction_label.text(), 'Seleccione el Po medio de la cuenca')
+        self.assertEqual(widget.po_instruction_label.text(), 'Seleccione el ráster Po a utilizar')
         self.assertIn('background-color: #1F5A85', widget.po_instruction_label.styleSheet())
         self.assertIn('color: white', widget.po_instruction_label.styleSheet())
         self.assertEqual(widget.po_source_checks['adr100'].text(), 'Capa 100 × 100 m · AdrLBallesteros')

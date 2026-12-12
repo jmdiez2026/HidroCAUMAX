@@ -625,7 +625,7 @@ class BasinHydrologyWidget(QWidget):
         p0_layout.setContentsMargins(6, 4, 6, 5)
         p0_layout.setSpacing(2)
         self.po_instruction_label = QLabel(
-            'Seleccione el Po medio de la cuenca', self.p0_group)
+            'Seleccione el ráster Po a utilizar', self.p0_group)
         self.po_instruction_label.setWordWrap(True)
         self.po_instruction_label.setStyleSheet(
             'QLabel { background-color: #1F5A85; color: white; border: 1px solid #17365D; '
