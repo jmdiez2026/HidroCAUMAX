@@ -209,7 +209,8 @@ Function PrepareCaumax
   ReadEnvStr $PreviousStage "HIDROCAUMAX_INSTALL_STAGE"
   System::Call 'kernel32::SetEnvironmentVariableW(w "HIDROCAUMAX_INSTALL_STAGE", w "$OperationDir") i.r0'
   StrCmp $0 "0" caumax_error
-  nsExec::ExecToStack /TIMEOUT=120000 `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -Command "$$ErrorActionPreference='Stop'; try { Add-Type -AssemblyName System.IO.Compression.FileSystem; $$dir=$$env:HIDROCAUMAX_INSTALL_STAGE; $$zip=Join-Path $$dir 'new\vendor\caumax_v30.zip'; if ((Get-FileHash -LiteralPath $$zip -Algorithm SHA256).Hash -ne '${HCAU_CAUMAX_SHA256}') { throw 'CAUMAX SHA-256' }; [IO.Compression.ZipFile]::ExtractToDirectory($$zip, $$dir) } catch { Write-Output $$_.Exception.Message; exit 1 }"`
+  ; Use .NET directly so the host need not expose the PowerShell Get-FileHash module.
+  nsExec::ExecToStack /TIMEOUT=120000 `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -Command "$$ErrorActionPreference='Stop'; try { Add-Type -AssemblyName System.IO.Compression.FileSystem; $$dir=$$env:HIDROCAUMAX_INSTALL_STAGE; $$zip=[IO.Path]::Combine($$dir,'new\vendor\caumax_v30.zip'); $$sha=[Security.Cryptography.SHA256]::Create(); $$fp=[IO.File]::OpenRead($$zip); try { if ([BitConverter]::ToString($$sha.ComputeHash($$fp)).Replace('-','') -ne '${HCAU_CAUMAX_SHA256}') { throw 'CAUMAX SHA-256' }; [IO.Compression.ZipFile]::ExtractToDirectory($$zip, $$dir) } finally { $$fp.Dispose(); $$sha.Dispose() } } catch { [Console]::WriteLine($$_.Exception.Message); exit 1 }"`
   Pop $0
   Pop $1
   ${If} $PreviousStage == ""
