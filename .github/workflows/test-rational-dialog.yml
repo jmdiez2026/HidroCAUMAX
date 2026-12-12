@@ -11,8 +11,10 @@ on:
       - fix/rational-pdt-ui
       - fix/cuenca-po-clc-layout
       - fix/validacion-1.0.121
+      - fix/modo-manual-racional
     paths:
       - 'src/caumax_consulta/rational_dialog_sections.py'
+      - 'src/caumax_consulta/rational_manual*.py'
       - 'src/caumax_consulta/native_point_selector.py'
       - 'src/caumax_consulta/basin_hydrology_widget.py'
       - 'src/caumax_consulta/rational_value_styles.py'
@@ -69,7 +71,7 @@ jobs:
         run: |
           /usr/bin/python3 -m compileall -q src/caumax_consulta tests
           xvfb-run -a /usr/bin/python3 -m unittest -v test_rational_original_layout test_rational_dialog_sections test_native_dialog_resize test_dialog_edge_resize test_rational_layers_bridge test_rational_export test_native_decimal test_rational_value_styles test_rational_effective_inputs test_rational_precipitation_link
-          xvfb-run -a /usr/bin/python3 -m unittest -v test_rational_frequency test_rational_daily_intensity test_rational_precipitation_bridge
+          xvfb-run -a /usr/bin/python3 -m unittest -v test_rational_frequency test_rational_daily_intensity test_rational_precipitation_bridge test_rational_manual test_rational_manual_dialog
           xvfb-run -a /usr/bin/python3 -m unittest -v test_resolution_notices
           xvfb-run -a /usr/bin/python3 -m unittest -v test_caumax_bridge test_climate_cedex test_climate_coverage test_runoff_comparison test_basin_analysis_tabs
           xvfb-run -a /usr/bin/python3 -m unittest -v test_clc2000 test_clc2000_dialog test_clc2000_wms test_clc2000_wms_vectors test_basin_hydrology_widget

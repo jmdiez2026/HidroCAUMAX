@@ -621,7 +621,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
     def test_native_footer_has_direct_d8_access_without_cleanup(self):
         binding = self.attach()
         self.assertEqual({button.text() for button in binding.container.findChildren(QPushButton)},
-                         {'Guardar Cierre', 'IC-5.2 Análisis Cuenca', 'Generar capas D8'})
+                         {'Guardar Cierre', 'IC-5.2 Análisis Cuenca', 'Generar capas D8', 'Modo Manual'})
 
     def test_analysis_toolbar_leaves_native_calculate_button_unchanged(self):
         button = self.dialog.btnCalculate
@@ -680,17 +680,23 @@ class RationalLayersBridgeTests(unittest.TestCase):
             strip = frame.layout()
             self.assertIsInstance(strip, QHBoxLayout)
             logo = frame.findChild(QLabel, 'HidroCAUMAXSharedGEALogo')
-            self.assertEqual(strip.indexOf(logo), 0)
+            manual_column = frame.findChild(QVBoxLayout, 'HidroCAUMAXGEAManualColumn')
+            self.assertEqual(strip.indexOf(manual_column), 0)
+            self.assertEqual(manual_column.indexOf(logo), 0)
+            self.assertEqual(manual_column.indexOf(binding.manual_button), 1)
+            self.assertEqual(binding.manual_button.text(), 'Modo Manual')
+            self.assertIn('#16532b', binding.manual_button.styleSheet())
             column = frame.findChild(QVBoxLayout, 'HidroCAUMAXGEATwoRows')
             self.assertEqual(strip.indexOf(column), 1)
             self.assertEqual(column.indexOf(save_row), 0)
             self.assertEqual(column.indexOf(binding.action_row), 1)
             self.assertAlmostEqual(logo.pixmap().height() / logo.pixmap().devicePixelRatioF(),
-                                   2 * binding.closure_button.minimumHeight() + 2, delta=1)
+                                   binding.closure_button.minimumHeight(), delta=1)
             buttons = (binding.closure_button, button, binding.d8_button, binding.basin_button)
             centers = [b.mapTo(frame, b.rect().center()).y() for b in buttons]
             self.assertEqual(centers[0], centers[1])
             self.assertEqual(centers[2], centers[3])
+            self.assertEqual(binding.manual_button.mapTo(frame, binding.manual_button.rect().center()).y(), centers[2])
             self.assertGreater(centers[2], centers[0])
             self.assertEqual(len({b.height() for b in buttons}), 1)
             self.assertEqual({b.iconSize().height() for b in buttons}, {15})

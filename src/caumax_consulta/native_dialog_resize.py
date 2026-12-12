@@ -123,6 +123,13 @@ remain authoritative, including when a user resizes or closes this form.
             layout = dialog.layout()
             if layout is None:
                 return
+            if dialog.property('HidroCAUMAX/manual_mode'):
+                # The manual page owns its scroll and sizing. Never fit the
+                # hidden native variables over the independent manual form.
+                layout.invalidate()
+                layout.activate()
+                self.edges.layout_updated()
+                return
             self.sections.fit_captions()
             if self._variables is not None:
                 group = self._variables[0]

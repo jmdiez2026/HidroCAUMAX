@@ -241,6 +241,8 @@ class RationalExportBridge(QObject):
 
     @staticmethod
     def _available(dialog):
+        if dialog.property('HidroCAUMAX/manual_mode'):
+            return False
         calculator = getattr(dialog, 'basinCalc', None)
         return (calculator is not None and getattr(dialog, 'rubberBand', None) is not None
                 and getattr(calculator, 'pt', None) is not None

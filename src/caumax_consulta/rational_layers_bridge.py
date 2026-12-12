@@ -25,6 +25,8 @@ from .rational_export import (BUTTON_NAME as SAVE_BUTTON_NAME,
     ACTION_FRAME_NAME, ACTION_BUTTON_STYLE, EXPORT_OWNER_PROPERTY, SAVE_CLOSURE_NAME,
     SAVE_ACTION_ROW_NAME, compact_gea_button, _place_export_button)
 from .rational_frequency import PERIODS, capture_frequency
+from .rational_manual_dialog import (MANUAL_BUTTON_NAME, MANUAL_PROPERTY, MANUAL_STYLE,
+                                      RationalManualMode)
 from .caumax_bridge import ANALYSIS_BUTTON_COLORS, BASIN_ANALYSIS_ACCENT, LOGO_PATH
 from .rational_basin import rational_query_with_flow, same_rational_reference
 from .rational_value_styles import (CAPTION_COLOR, apply_rational_value_styles, rational_style_base,
@@ -138,6 +140,8 @@ class _Binding:
     basin_button: object = None
     d8_button: object = None
     closure_button: object = None
+    manual_button: object = None
+    manual_mode: object = None
     native_height: object = None
     native_width: object = None
     native_layout_controller: object = None
@@ -298,6 +302,8 @@ class RationalLayersBridge(QObject):
             self._schedule_recalculation(binding, parameters=True)
 
     def _point_clicked(self, binding, point, button=Qt.LeftButton):
+        if binding.dialog.property(MANUAL_PROPERTY):
+            return
         try:
             x, y = float(point.x()), float(point.y())
             entered = tuple(map(_number, self._fields(binding.dialog)))
@@ -404,7 +410,7 @@ class RationalLayersBridge(QObject):
         return period if 2 <= period <= 500 else None
 
     def _schedule_recalculation(self, binding, *, parameters=False):
-        if (binding.automatic_running or binding.calculating
+        if (binding.dialog.property(MANUAL_PROPERTY) or binding.automatic_running or binding.calculating
                 or ((binding.morphology_blocked is not None or binding.precipitation_blocked is not None
                      or binding.p0_blocked is not None)
                     and not parameters)):
@@ -435,6 +441,7 @@ class RationalLayersBridge(QObject):
     def _recalculate_native(self, binding):
         dialog = binding.dialog
         if (not self._running or self._bindings.get(id(dialog)) is not binding
+                or dialog.property(MANUAL_PROPERTY)
                 or binding.calculating or binding.automatic_running or binding.picked_point_request):
             return
         binding.automatic_running = True
@@ -631,6 +638,11 @@ class RationalLayersBridge(QObject):
             period_corrector=period_corrector.text() if period_corrector is not None else None)
 
     def _sync_basin(self, binding):
+        if binding.dialog.property(MANUAL_PROPERTY):
+            for button in (binding.closure_button, binding.basin_button, binding.d8_button):
+                button.setEnabled(False)
+            binding.error.hide()
+            return
         self._queue_linked_storm_inputs(binding)
         if binding.calculating:
             binding.basin_button.setEnabled(False)
@@ -856,7 +868,7 @@ class RationalLayersBridge(QObject):
         frame.setObjectName(ACTION_FRAME_NAME)
         frame.setStyleSheet(f'QFrame#{ACTION_FRAME_NAME} {{ border: 1px solid #7EB4D0; '
                            'border-radius: 3px; background-color: #F2F9FD; }')
-        # Exactly two GEA rows, with the logo to the left of both.
+        # Two GEA rows: logo above the manual-mode toggle on the left.
         rows = QHBoxLayout(frame)
         rows.setContentsMargins(3, 1, 3, 1)
         rows.setSpacing(2)
@@ -900,15 +912,27 @@ class RationalLayersBridge(QObject):
         logo = QLabel(frame)
         logo.setObjectName('HidroCAUMAXSharedGEALogo')
         logo.setToolTip('GEA · Universidad de Valladolid')
-        logo.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        logo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        logo.setAlignment(Qt.AlignCenter)
         pixmap = QPixmap(str(LOGO_PATH))
         if not pixmap.isNull():
             pixel_ratio = frame.devicePixelRatioF()
-            height = 2 * closure_button.minimumHeight() + 2
+            height = closure_button.minimumHeight()
             logo_pixmap = pixmap.scaledToHeight(round(height * pixel_ratio), Qt.SmoothTransformation)
             logo_pixmap.setDevicePixelRatio(pixel_ratio)
             logo.setPixmap(logo_pixmap)
-        rows.addWidget(logo, 0, Qt.AlignVCenter)
+        manual_button = QPushButton('Modo Manual', frame)
+        manual_button.setObjectName(MANUAL_BUTTON_NAME)
+        manual_button.setStyleSheet(MANUAL_STYLE)
+        manual_button.setToolTip('Aplicar el Método racional sin delimitar una cuenca; punto opcional.')
+        compact_gea_button(manual_button)
+        logo_column = QVBoxLayout()
+        logo_column.setObjectName('HidroCAUMAXGEAManualColumn')
+        logo_column.setContentsMargins(0, 0, 0, 0)
+        logo_column.setSpacing(2)
+        logo_column.addWidget(logo)
+        logo_column.addWidget(manual_button)
+        rows.addLayout(logo_column)
         buttons_column = QVBoxLayout()
         buttons_column.setObjectName('HidroCAUMAXGEATwoRows')
         buttons_column.setContentsMargins(0, 0, 0, 0)
@@ -943,6 +967,8 @@ class RationalLayersBridge(QObject):
         binding.basin_button, binding.action_row = basin_button, action_row
         binding.d8_button = d8_button
         binding.closure_button = closure_button
+        binding.manual_button = manual_button
+        binding.manual_mode = RationalManualMode(dialog, self.iface, container, manual_button)
         binding.recalculation_timer = QTimer(container)
         binding.recalculation_timer.setSingleShot(True)
         binding.recalculation_timer.setInterval(350)
@@ -954,6 +980,7 @@ class RationalLayersBridge(QObject):
         binding.native_layout_controller = native_layout_controller
         key = id(dialog)
         self._bindings[key] = binding
+        self._connect(binding, manual_button.clicked, lambda *_: self._toggle_manual(binding))
         self._connect(binding, closure_button.clicked,
                       lambda checked=False: self._save_closure(binding))
         self._connect(binding, basin_button.clicked, lambda checked=False: self._request_basin(binding))
@@ -1032,6 +1059,11 @@ class RationalLayersBridge(QObject):
                     item.setFixedHeight(common)
                 if item.minimumWidth() != width:
                     item.setMinimumWidth(width)
+            manual = getattr(binding, 'manual_button', None)
+            if isinstance(manual, QPushButton):
+                manual.setFixedHeight(common)
+                manual.setMinimumWidth(max(manual.sizeHint().width(),
+                    manual.fontMetrics().horizontalAdvance('Modo automático') + 12))
             sections = getattr(binding.dialog, '_hidrocaumax_rational_sections', None)
             if sections is not None:
                 sections.set_result_button_height(common)
@@ -1039,13 +1071,36 @@ class RationalLayersBridge(QObject):
             if logo is not None:
                 pixmap = logo.pixmap()
                 ratio = logo.devicePixelRatioF()
-                height = round((2 * common + 2) * ratio)
+                height = round((common if getattr(binding, 'manual_button', None) is not None
+                                else 2 * common + 2) * ratio)
                 if pixmap is None or pixmap.height() != height:
                     original = QPixmap(str(LOGO_PATH))
                     if not original.isNull():
                         image = original.scaledToHeight(height, Qt.SmoothTransformation)
                         image.setDevicePixelRatio(ratio)
                         logo.setPixmap(image)
+
+    def _toggle_manual(self, binding):
+        mode = binding.manual_mode
+        if mode.active:
+            mode.deactivate()
+            self._sync_basin(binding)
+            QTimer.singleShot(0, lambda: self._fit_native_height(binding))
+            return
+        if binding.calculating:
+            binding.error.setText('Espera a que termine el cálculo nativo antes de cambiar de modo.')
+            binding.error.show()
+            return
+        binding.recalculation_timer.stop()
+        binding.recalculate_parameters = False
+        binding.picked_point_request = None
+        try:
+            dem_path = _layer_paths(binding.dialog)[0]
+        except (ValueError, RuntimeError, OSError):
+            dem_path = ''
+        mode.activate(dem_path=dem_path)
+        binding.error.hide()
+        self._sync_basin(binding)
 
     def _save_closure(self, binding):
         if not self._running or self._bindings.get(id(binding.dialog)) is not binding:
@@ -2430,6 +2485,11 @@ class RationalLayersBridge(QObject):
         binding = self._bindings.pop(key, None)
         if binding is None:
             return
+        if binding.manual_mode is not None:
+            try:
+                binding.manual_mode.deactivate(destroying=destroying)
+            except RuntimeError:
+                pass
         self._restore_precipitation_rain(binding)
         if getattr(binding.dialog, _PRECIPITATION_CONTEXT, None) is binding.precipitation_context:
             if binding.previous_precipitation_context is _MISSING:
