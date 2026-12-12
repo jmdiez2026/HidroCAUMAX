@@ -631,7 +631,7 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
                         or table.palette().color(QPalette.Base).name() == "#ffffff")
 
     def test_precipitation_labels_explain_spatial_quantiles_and_p0_without_beta(self):
-        state = saved_state()
+        state = saved_state(po_miteco_result=result(18.22))
         state["rainfall_results"]["5"]["statistics"] = dict(
             median_mm=10, min_mm=8, max_mm=12, stddev_mm=1)
         self.widget.restore(state)
@@ -651,7 +651,8 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         # longer repeat the explanatory beta note. Retain the tooltip.
         for label in (self.widget.p0_label, self.widget.po_miteco_label):
             self.assertNotRegex(label.text().lower(), r"β|beta")
-        self.assertIn("No se aplica β", self.widget.po_miteco_statistics_label.toolTip())
+        for label in (self.widget.p0_statistics_label, self.widget.po_miteco_statistics_label):
+            self.assertIn("No se aplica β", label.toolTip())
         for extrapolate in (False, True):
             self.widget.extrapolate_check.setChecked(extrapolate)
             note = self.widget.method_label.text()
