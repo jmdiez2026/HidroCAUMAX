@@ -242,13 +242,27 @@ def _storm_xy_series(index, title, rows, x_col, y_col, style, *, marker=False):
                       _STORM_OFFSET + x_col, _STORM_OFFSET + y_col, style, marker=marker)
 
 
-def _storm_chart(result, rows, cumulative, config, runoff):
-    color, _, _ = _style(config, 'block_style', '4B9DC1')
+def _visible_storm_bars(config, runoff):
     intensity = config.get('ordinate') == 'intensity'
     show_p = config.get('show_precipitation', True)
     show_e = runoff is not None and config.get('show_scs_runoff', False) and not intensity
+    return intensity, show_p, show_e
+
+
+def _storm_y_axis(axis_id, other_id, side, title, *, grid):
+    # Keep the threshold marker at zero and let Excel scale the maximum dynamically.
+    xml = _axis(axis_id, other_id, side, title, False, None, grid=grid)
+    xml = xml.replace('</c:scaling>', '<c:min val="0"/></c:scaling>')
+    if not title:
+        xml = xml.replace('</c:scaling>', '</c:scaling><c:delete val="1"/>')
+    return xml
+
+
+def _storm_chart(result, rows, cumulative, config, runoff):
+    color, _, _ = _style(config, 'block_style', '4B9DC1')
+    intensity, show_p, show_e = _visible_storm_bars(config, runoff)
     show_ci = runoff is not None and config.get('show_runoff_coefficient', False)
-    accumulated = config.get('show_accumulated', True) and not show_ci
+    accumulated = config.get('show_accumulated', True) and not show_ci and (show_p or show_e)
     bars = ''
     index = 0
     if show_p:
@@ -290,18 +304,18 @@ def _storm_chart(result, rows, cumulative, config, runoff):
              + '<c:numFmt formatCode="0.##" sourceLinked="0"/>'
              '<c:crossAx val="20"/><c:crosses val="autoZero"/><c:auto val="1"/>'
              '<c:lblAlgn val="ctr"/><c:lblOffset val="100"/></c:catAx>')
-    left_title = 'Intensidad (mm/h)' if intensity else 'Precipitación por bloque (mm)'
-    plot += _axis(20, 10, 'l', left_title, False, None,
-                  grid=config.get('grid', True)).replace('</c:valAx>', '<c:crossBetween val="between"/></c:valAx>')
+    if show_p:
+        left_title = 'Intensidad (mm/h)' if intensity else 'Precipitación por bloque (mm)'
+    else:
+        left_title = 'Escorrentía por bloque (mm)' if show_e else ''
+    plot += _storm_y_axis(20, 10, 'l', left_title, grid=config.get('grid', True)).replace(
+        '</c:valAx>', '<c:crossBetween val="between"/></c:valAx>')
     if scatter:
         secondary_title = ('Coef. Escorrentía Ci (adim.)' if show_ci else 'Acumulada (mm)' if accumulated else '')
-        bounds = (0, 1) if show_ci or not accumulated else None
         x_axis = _axis(11, 21, 'b', '', False, (0, result.duration_minutes), grid=False)
         x_axis = x_axis.replace('</c:scaling>', '</c:scaling><c:delete val="1"/>')
-        y_axis = _axis(21, 11, 'r', secondary_title, False, bounds, grid=False).replace(
+        y_axis = _storm_y_axis(21, 11, 'r', secondary_title, grid=False).replace(
             '<c:crosses val="min"/>', '<c:crosses val="max"/>')
-        if not secondary_title:
-            y_axis = y_axis.replace('</c:scaling>', '</c:scaling><c:delete val="1"/>')
         plot += x_axis + y_axis
     return _chart('Hietograma sintético' if intensity else 'Pluviograma sintético', plot, legend=True)
 
@@ -406,7 +420,13 @@ def _storm_tables(result, config):
     runoff = storm_runoff(result.blocks, threshold) if threshold is not None else None
     selected = config.get('selected_interval', -1)
     selected = selected + 1 if type(selected) is int and 0 <= selected < len(result.blocks) else 0
-    intensity = config.get('ordinate') == 'intensity'
+    intensity, show_p, show_e = _visible_storm_bars(config, runoff)
+    # The selection outline must never introduce values from a hidden series.
+    if show_p:
+        highlight = 4 if intensity else 3
+    else:
+        highlight = 7 if show_e else None
+    column = workbook._column(_STORM_OFFSET + highlight) if highlight is not None else None
     last = _HEADER_ROW + len(result.blocks)
     controls = [
         'Po aplicado (mm)' if runoff else None, runoff.threshold_mm if runoff else None,
@@ -430,10 +450,7 @@ def _storm_tables(result, config):
                    _Formula(f'IF(N{r}>M{r},O{r}*60/(N{r}-M{r}),0)', block.intensity_mm_h),
                    _Formula(f'SUM($O${_FIRST_ROW}:O{r})', block.cumulative_mm),
                    None, None, None, block.increment_index, block.increment_duration_minutes,
-                   None, None,
-                   _Formula(f'IF(L{r}=$O$6,{"P" if intensity else "O"}{r},NA())',
-                            (block.intensity_mm_h if intensity else p) if selected == block.index else None),
-                   None]
+                   None, None, _Formula('NA()', None), None]
         if runoff:
             e, c = runoff.incremental_mm[i], runoff.interval_coefficients[i]
             previous = '0' if i == 0 else f'R{r-1}'
@@ -445,6 +462,9 @@ def _storm_tables(result, config):
                                    0. if i == runoff.onset_index else None)
             current[12] = _Formula(f'IF(S{r}>0,T{r},NA())', c if e > 0 else None)
             current[14] = _Formula(f'IF(S{r}>0,S{r},NA())', e if e > 0 else None)
+        if highlight is not None:
+            current[13] = _Formula(f'IF(L{r}=$O$6,{column}{r},NA())',
+                                   _cached(current[highlight]) if selected == block.index else None)
         rows.append(tuple(current))
     cumulative = [(None,) * 15 + (0., 0., 0. if runoff else None)]
     for i, block in enumerate(result.blocks):

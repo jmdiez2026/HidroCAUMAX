@@ -270,7 +270,8 @@ class RationalLayersBridge(QObject):
         A completed pick triggers the native parameter and flow calculations.
         """
         binding = self._bindings.get(id(native_dialog))
-        if not self._running or binding is None or binding.calculating:
+        if (not self._running or binding is None or binding.calculating
+                or native_dialog.property(MANUAL_PROPERTY)):
             return False
         selector = getattr(native_dialog, 'btnGetPoint', None)
         tool = getattr(native_dialog, 'tool', None)

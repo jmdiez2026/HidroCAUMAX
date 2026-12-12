@@ -1,3 +1,12 @@
+# HidroCAUMAX 1.0.130 (12/12/2026)
+
+- En «Aguacero Bloques», el recuadro azul muestra el coeficiente de escorrentía SCS con tres decimales y su porcentaje con dos, por ejemplo C = 0,018 (1,79 %). Ambos se calculan con la precisión completa de la relación entre escorrentía y precipitación. El cambio se aplica en modo manual y automático.
+- El recuadro azul se sitúa a la derecha de «Tipo gráfico». «Acumulada» es la única casilla. Pulsa «Escorrentía (Ei)» o «Coeficiente de escorrentía (Ci)» en la leyenda para mostrar u ocultar cada serie.
+- Los dos ejes verticales se ajustan a las series visibles. Ci y la curva acumulada se alternan en el eje derecho. La tabla mantiene todos los valores y el gráfico de Excel respeta la selección.
+- En «Detalles del cálculo», la columna de escorrentía acumulada «∑Ei (mm)» aumenta un 20 % respecto a su anchura anterior. El encabezado y los valores quedan centrados.
+- En modo manual se muestra «Red 10 km²» de CAUMAX_CAPAS sobre Google Terrain. Durante la selección se ven los tramos de 10 a 50 km² y de más de 50 km² a cualquier escala. El clic libre sitúa el círculo de 500 m en la posición del ratón, sin ajuste a los cauces ni selección de entidades.
+- Al terminar o cancelar se recuperan la herramienta y los límites de escala previos. Al salir del modo manual se restaura la visibilidad anterior de las capas respetando los cambios del usuario.
+
 # HidroCAUMAX 1.0.129 (12/12/2026)
 
 - En «Aguacero Bloques» se ve el título «Patrón temporal» y, a su derecha, el nuevo selector «Humedad Antecedente». En ventanas estrechas los dos desplegables pasan juntos a la siguiente fila.

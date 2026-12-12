@@ -10,13 +10,14 @@ import numpy as np
 from osgeo import gdal, osr
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import Qt
+from qgis.PyQt.QtCore import QPoint, Qt
 from qgis.PyQt.QtGui import QPalette
-from qgis.PyQt.QtTest import QTest
+from qgis.PyQt.QtTest import QSignalSpy, QTest
 from qgis.PyQt.QtWidgets import QComboBox, QDialog, QGroupBox, QHBoxLayout, QLineEdit, QPushButton, QVBoxLayout, QWidget
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsPointXY,
-                       QgsProject, QgsVectorLayer, QgsWkbTypes)
-from qgis.gui import QgsMapCanvas
+                       QgsFeature, QgsGeometry, QgsMapThemeCollection, QgsProject, QgsRectangle,
+                       QgsVectorLayer, QgsWkbTypes)
+from qgis.gui import QgsMapCanvas, QgsMapToolEmitPoint
 
 from caumax_consulta.rational_manual_dialog import RationalManualMode, POINT_OWNER, MANUAL_PROPERTY
 from caumax_consulta.rational_manual_point import sample_cell, query_point
@@ -162,15 +163,95 @@ class RationalManualDialogTests(unittest.TestCase):
         self.assertEqual(self.button.text(), 'Modo Manual')
         self.assertIsNone(self.project.mapLayer(active_id))
 
-    def test_loaded_relief_is_shown_only_for_the_free_click(self):
+    def test_free_click_shows_network_above_relief_and_cancel_restores_previous_layers(self):
         relief = QgsVectorLayer('Polygon?crs=EPSG:25830', 'Google Relieve', 'memory')
         network = QgsVectorLayer('LineString?crs=EPSG:25830', 'Red 10 km²', 'memory')
-        self.canvas.setLayers([network, relief])
+        other = QgsVectorLayer('Polygon?crs=EPSG:25830', 'Otras capas', 'memory')
+        self.canvas.setLayers([other, network, relief])
         self.panel.start_pick()
-        self.assertEqual(self.canvas.layers(), [relief])
-        self.panel._tool.canvasClicked.emit(QgsPointXY(350250, 4679750), Qt.RightButton)
         self.assertEqual(self.canvas.layers(), [network, relief])
+        self.panel._tool.canvasClicked.emit(QgsPointXY(350250, 4679750), Qt.RightButton)
+        self.assertEqual(self.canvas.layers(), [other, network, relief])
         self.assertIsNone(self.panel.point)
+        self.canvas.setLayers([])
+
+    def test_relief_theme_is_restored_after_cancelling_a_pick(self):
+        tree = self.project.layerTreeRoot()
+        group = tree.addGroup('CAUMAX_CAPAS')
+        relief = QgsVectorLayer('Polygon?crs=EPSG:25830', 'Google Terrain', 'memory')
+        network = QgsVectorLayer('LineString?crs=EPSG:25830', 'Red 10 km²', 'memory')
+        self.project.addMapLayers([network, relief], False)
+        group.addLayer(network)
+        group.addLayer(relief)
+        themes = self.project.mapThemeCollection()
+        record = QgsMapThemeCollection.MapThemeRecord()
+        record.addLayerRecord(QgsMapThemeCollection.MapThemeLayerRecord(relief))
+        themes.insert('TestHidroCAUMAX', record)
+        try:
+            self.canvas.setTheme('TestHidroCAUMAX')
+            self.assertEqual(self.canvas.layers(), [relief])
+            self.panel.start_pick()
+            self.assertEqual(self.canvas.layers(), [network, relief])
+            self.panel._tool.canvasClicked.emit(QgsPointXY(350250, 4679750), Qt.RightButton)
+            self.assertEqual(self.canvas.theme(), 'TestHidroCAUMAX')
+            self.assertEqual(self.canvas.layers(), [relief])
+        finally:
+            self.canvas.setTheme('')
+            self.canvas.setLayers([])
+            themes.removeMapTheme('TestHidroCAUMAX')
+            self.project.removeMapLayers([network.id(), relief.id()])
+            tree.removeChildNode(group)
+
+    def test_manual_click_ignores_network_geometry_and_never_releases_into_previous_tool(self):
+        class PreviousTool(QgsMapToolEmitPoint):
+            releases = 0
+
+            def canvasReleaseEvent(self, event):
+                self.releases += 1
+
+        previous = PreviousTool(self.canvas)
+        self.canvas.setMapTool(previous)
+        pressed = QSignalSpy(previous.canvasClicked)
+        self.canvas.resize(640, 480)
+        self.canvas.show()
+        self.canvas.setExtent(QgsRectangle(350000, 4679500, 350500, 4680000))
+        self.app.processEvents()
+        transform = self.canvas.getCoordinateTransform()
+        center = self.canvas.viewport().rect().center()
+        on_line = transform.toMapCoordinates(center)
+        layer = QgsVectorLayer('LineString?crs=EPSG:25830', 'Red 10 km²', 'memory')
+        feature = QgsFeature()
+        feature.setGeometry(QgsGeometry.fromPolylineXY([
+            QgsPointXY(on_line.x() - 150, on_line.y()), QgsPointXY(on_line.x() + 150, on_line.y())]))
+        other = QgsFeature()
+        other.setGeometry(QgsGeometry.fromPolylineXY([
+            QgsPointXY(on_line.x() - 150, on_line.y() + 100), QgsPointXY(on_line.x() + 150, on_line.y() + 100)]))
+        ok, features = layer.dataProvider().addFeatures([feature, other])
+        self.assertTrue(ok)
+        layer.selectByIds([features[1].id()])
+        self.canvas.setLayers([layer])
+        self.canvas.setCurrentLayer(layer)
+        with patch('caumax_consulta.rational_manual_dialog.query_zone',
+                   side_effect=lambda *a, **k: self.data(k['keys'])) as sample:
+            for offset in (0, 3, 60):
+                self.panel.start_pick()
+                self.assertIn(layer, self.canvas.layers())
+                pos = center + QPoint(0, offset)
+                expected = transform.toMapCoordinates(pos)
+                QTest.mousePress(self.canvas.viewport(), Qt.LeftButton, Qt.NoModifier, pos)
+                self.assertIs(self.canvas.mapTool(), self.panel._tool)
+                QTest.mouseRelease(self.canvas.viewport(), Qt.LeftButton, Qt.NoModifier, pos)
+                self.app.processEvents()
+                self.assertIs(self.canvas.mapTool(), previous)
+                self.assertEqual(previous.releases, 0)
+                self.assertEqual(len(pressed), 0)
+                self.assertEqual(layer.selectedFeatureIds(), [features[1].id()])
+                self.assertLess(self.panel.point.distance(expected), .001)
+                self.assertLess(self.panel.geometry.centroid().asPoint().distance(expected), .001)
+                self.assertAlmostEqual(self.panel.geometry.boundingBox().width(), 1000., places=4)
+                self.assertEqual(self.panel.fields['pd'].text(), '86,81')
+            self.assertEqual(sample.call_count, 3)
+        self.canvas.unsetMapTool(previous)
         self.canvas.setLayers([])
 
     def test_live_dependencies_and_manual_override_clear(self):

@@ -230,6 +230,49 @@ class StormBlocksExportTests(unittest.TestCase):
                                           series[label].find('{*}yVal/{*}numRef/{*}f').text)
                         self.assertNotIn('Coeficiente de escorrentía (Ci)', series)
 
+    def test_excel_axes_and_selection_follow_only_the_visible_series(self):
+        path = self.folder / 'ejes.xlsx'
+        for ordinate, rain, runoff, ci, source in (
+                ('precipitation', True, False, False, 'O'),
+                ('precipitation', False, True, False, 'S'),
+                ('precipitation', False, True, True, 'S'),
+                ('precipitation', False, False, True, None),
+                ('precipitation', False, False, False, None),
+                ('intensity', True, True, False, 'P'),
+                ('intensity', False, True, True, None)):
+            with self.subTest(ordinate=ordinate, rain=rain, runoff=runoff, ci=ci):
+                exporter.export_storm_workbook(path, self.result, {
+                    'runoff_threshold_mm': 8.27, 'selected_interval': 9,
+                    'ordinate': ordinate, 'show_precipitation': rain, 'show_scs_runoff': runoff,
+                    'show_accumulated': True, 'show_runoff_coefficient': ci,
+                })
+                with ZipFile(path) as book:
+                    sheet = self.xml(book, 'xl/worksheets/sheet1.xml')
+                    chart = self.xml(book, 'xl/charts/chart2.xml')
+                axes = {a.find('{*}axPos').get('val'): a for a in chart.findall('.//{*}valAx')}
+                for side in ('l', 'r'):
+                    self.assertIsNone(axes[side].find('{*}scaling/{*}max'))
+                    self.assertEqual(axes[side].find('{*}scaling/{*}min').get('val'), '0')
+                for col in ('O', 'P', 'Q', 'R', 'S', 'T'):
+                    self.assertIsNotNone(sheet.find(f".//{{*}}c[@r='{col}45']/{{*}}v"))
+                selection = sheet.find(".//{*}c[@r='Y45']/{*}f").text
+                series = {s.find('{*}tx/{*}v').text: s for s in chart.findall('.//{*}ser')}
+                self.assertEqual('Precipitación acumulada' in series, rain and not ci)
+                self.assertEqual('Escorrentía acumulada' in series, source == 'S' and not ci)
+                self.assertEqual('Coeficiente de escorrentía (Ci)' in series, ci)
+                if source:
+                    self.assertEqual(selection, f'IF(L45=$O$6,{source}45,NA())')
+                    self.assertEqual(self.value(sheet, 'Y45'), self.value(sheet, source + '45'))
+                else:
+                    self.assertEqual(selection, 'NA()')
+                    self.assertIsNone(series['Intervalo seleccionado'].find('{*}val//{*}pt'))
+                    self.assertIsNotNone(axes['l'].find('{*}delete'))
+                    if not ci:
+                        self.assertIsNotNone(axes['r'].find('{*}delete'))
+                if source == 'S':
+                    self.assertIn('Escorrentía por bloque (mm)', ''.join(axes['l'].itertext()))
+                    self.assertNotIn('Precipitación (Pi)', series)
+
     def test_actual_xls_extension_requires_a_valid_converted_binary(self):
         path = self.folder / 'aguacero.xls'
         signature = bytes.fromhex('D0CF11E0A1B11AE1')

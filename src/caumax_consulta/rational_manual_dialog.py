@@ -43,6 +43,24 @@ def _display(value):
     return '' if value is None else f'{value:.2f}'.replace('.', ',')
 
 
+class _ManualPointTool(QgsMapToolEmitPoint):
+    """Own the whole mouse click and take its original unsnapped map coordinate."""
+
+    _button = None
+
+    def canvasPressEvent(self, event):
+        # The default tool emits on press, which can pass the release to the
+        # restored CAUMAX tool. Restore only after receiving the matching release.
+        self._button = event.button()
+        event.accept()
+
+    def canvasReleaseEvent(self, event):
+        event.accept()
+        if event.button() == self._button:
+            self._button = None
+            self.canvasClicked.emit(event.originalMapPoint(), event.button())
+
+
 class ManualRationalPanel(QWidget):
     """Manual inputs, study polygon, independent map tool and design storm."""
 
@@ -67,7 +85,6 @@ class ManualRationalPanel(QWidget):
         self.point_layer_id = None
         self._tool = None
         self._previous_tool = None
-        self._pick_layers = None
         self._picking = False
         self._disposed = False
         self._coordinate_text = None
@@ -135,7 +152,7 @@ class ManualRationalPanel(QWidget):
         self.pick_button.setAutoDefault(False)
         style_point_selector(self.pick_button)
         self.pick_button.setToolTip(
-            'Pulsa en cualquier lugar de Google Relieve o del mapa actual, sin ajuste a la red. '
+            'La Red 10 km² sirve de referencia visual. El punto se coloca donde pulses, sin ajuste a la red. '
             'Se crea un SHP temporal de 500 m de radio. Introduce el área de la cuenca por separado.')
         self.pick_button.clicked.connect(self.start_pick)
         points.addWidget(self.pick_button, 0, 4)
@@ -515,43 +532,17 @@ class ManualRationalPanel(QWidget):
             self.point_status.setToolTip(str(error))
             self.recalculate()
 
-    def _show_relief_for_pick(self, canvas):
-        """Use the loaded relief basemap without changing the project's layer tree."""
-        from .native_layers_view import TERRAIN_PROPERTY
-
-        if canvas.theme():
-            return  # A QGIS map theme owns its layer list.
-        previous = canvas.layers()
-        candidates = previous + list(self.project.mapLayers().values())
-        relief = next((layer for layer in candidates if layer.isValid() and (
-            layer.customProperty(TERRAIN_PROPERTY, False)
-            or layer.name().strip().casefold() in ('google terrain', 'google relieve'))), None)
-        if relief is not None and previous != [relief]:
-            self._pick_layers = (relief, previous)
-            canvas.setLayers([relief])
-            canvas.refresh()
-
-    def _restore_pick_layers(self, canvas):
-        if self._pick_layers is None:
-            return
-        relief, previous = self._pick_layers
-        self._pick_layers = None
-        # Do not undo a change made by the user or a different map tool.
-        if not canvas.theme() and canvas.layers() == [relief]:
-            canvas.setLayers([layer for layer in previous if not sip.isdeleted(layer)])
-            canvas.refresh()
-
     def start_pick(self, *_):
         if self._disposed or self._picking:
             return
         canvas = self.iface.mapCanvas()
         self._previous_tool = canvas.mapTool()
-        self._tool = QgsMapToolEmitPoint(canvas)
+        self._tool = _ManualPointTool(canvas)
         self._tool.canvasClicked.connect(self._clicked)
         self._tool.deactivated.connect(self._picker_deactivated)
         self._picking = True
         canvas.setMapTool(self._tool)
-        self._show_relief_for_pick(canvas)
+        self.visibility.begin_pick(canvas)
         self.owner.showMinimized()
 
     def _finish_pick(self, *, restore_dialog=True):
@@ -562,7 +553,7 @@ class ManualRationalPanel(QWidget):
         self._tool = self._previous_tool = None
         try:
             canvas = self.iface.mapCanvas()
-            self._restore_pick_layers(canvas)
+            self.visibility.end_pick(canvas)
             if tool is not None and canvas.mapTool() is tool:
                 if previous is not None and not sip.isdeleted(previous):
                     canvas.setMapTool(previous)

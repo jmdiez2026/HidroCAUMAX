@@ -73,11 +73,10 @@ class ManualStormDialog(QDialog):
         body.setMinimumWidth(1)
         layout = QVBoxLayout(body)
         layout.setContentsMargins(0, 0, 0, 0)
-        self.storm_blocks_widget = storm = StormBlocksWidget(body)
+        self.storm_blocks_widget = storm = StormBlocksWidget(body, show_scs_runoff=True)
         layout.addWidget(storm)
         self.body_scroll.setWidget(body)
         storm.source_label.setToolTip(MANUAL_FORMULA_DESCRIPTION)
-        storm.scs_runoff_check.setChecked(True)
         self._storm_export_controller = StormBlocksExportController(storm, parent=self)
 
         footer = QHBoxLayout()

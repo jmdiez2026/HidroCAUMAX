@@ -104,8 +104,8 @@ class StormBlocksWidgetTests(unittest.TestCase):
                         'idf_reset_button', 'block_reset_button'):
             self.assertFalse(hasattr(w, removed))
         controls = (w.ordinate_label, w.ordinate_combo,
-                    w.accumulated_check, w.scs_runoff_check, w.coefficient_check)
-        self.assertNotIn('Etiquetas', [c.text() for c in w.block_controls.findChildren(QCheckBox)])
+                    w.accumulated_check)
+        self.assertEqual([c.text() for c in w.block_controls.findChildren(QCheckBox)], ['Acumulada'])
         self.assertIsNone(w.block_controls.findChild(QScrollArea))
         self.assertTrue(all(c.parent() is w.block_controls for c in controls))
         w.resize(1120, 960)
@@ -195,7 +195,7 @@ class StormBlocksWidgetTests(unittest.TestCase):
         w = self.widget
         self.ready()
         controls = (w.ordinate_label, w.ordinate_combo,
-                    w.accumulated_check, w.scs_runoff_check, w.coefficient_check)
+                    w.accumulated_check)
         for context in ('rational', 'snczi'):
             w.set_source_context(context)
             for width in (1120, 555, 380, 585, 1120):
@@ -204,10 +204,8 @@ class StormBlocksWidgetTests(unittest.TestCase):
                     for _ in range(5):
                         self.app.processEvents()
                     self._check_graph_rows(controls, one_line=width > 1000)
-                    if width == 380:
-                        self.assertGreater(w.scs_runoff_check.y(), w.accumulated_check.y())
 
-    def test_block_table_adds_ten_percent_once_and_fits_the_last_row(self):
+    def test_block_table_centres_and_widens_cumulative_runoff_once_and_fits_last_row(self):
         w = self.widget
         w.resize(1100, 1200)
         self.ready(concentration_time_h=.5)
@@ -228,7 +226,14 @@ class StormBlocksWidgetTests(unittest.TestCase):
                     texts = table.horizontalHeaderItem(i).text().splitlines()
                     texts.extend(table.item(row, i).text() for row in range(count))
                     old = max(table.fontMetrics().horizontalAdvance(t) for t in texts) + 8
-                    self.assertAlmostEqual(width, old * 1.10, delta=.501)
+                    if i == 5:
+                        standard = (old * 11 + 5) // 10
+                        self.assertAlmostEqual(width, standard * 1.20, delta=.501)
+                        self.assertEqual(table.horizontalHeaderItem(i).textAlignment(), int(Qt.AlignCenter))
+                        for row in range(count):
+                            self.assertEqual(table.item(row, i).textAlignment(), int(Qt.AlignCenter))
+                    else:
+                        self.assertAlmostEqual(width, old * 1.10, delta=.501)
                 self.assertEqual(table.viewport().height(),
                                  sum(table.rowHeight(r) for r in range(min(count, 10))))
                 self.assertEqual(table.verticalScrollBar().isVisible(), count > 10)
@@ -241,8 +246,8 @@ class StormBlocksWidgetTests(unittest.TestCase):
         self.assertTrue(w.duration_warning.isHidden())
         w.set_source_context('snczi')
         self.app.processEvents()
-        self.assertFalse(w.scs_runoff_check.isEnabled())
-        self.assertFalse(w.scs_runoff_check.isChecked())
+        self.assertFalse(w._scs_runoff_available())
+        self.assertFalse(w.snapshot()['show_scs_runoff'])
         self.assertEqual(w.duration_mode_combo.currentData(), 'tc')
         self.assertTrue(w.duration_warning.isVisible())
         self.assertIn('cuencas de tamaño &gt;50 km²', w.duration_warning.toolTip())
@@ -278,15 +283,20 @@ class StormBlocksWidgetTests(unittest.TestCase):
         original['precipitation_mm'] = 999
         self.assertEqual(w.inputs['precipitation_mm'], copied['precipitation_mm'])
 
-    def test_scs_runoff_check_adds_incremental_red_table_column_and_plot_series(self):
+    def _click_legend(self, key):
+        plot = self.widget.block_plot
+        box = next(item[0] for item in plot.legend_items() if item[1] == key and item[-1])
+        QTest.mouseClick(plot, Qt.LeftButton, pos=box.center().toPoint())
+
+    def test_scs_runoff_legend_controls_incremental_red_plot_series(self):
         w = self.widget
         w.set_inputs(native_inputs(), runoff_context={'coefficient': .41, 'threshold_mm': 15.2})
         w.recalculate()
         result = w.result
         self.assertIsNotNone(result)
-        self.assertTrue(w.scs_runoff_check.isEnabled())
+        self.assertTrue(w._scs_runoff_available())
         self.assertEqual(w.block_table.columnCount(), 8)
-        w.scs_runoff_check.setChecked(True)
+        self._click_legend('runoff')
         self.app.processEvents()
         from caumax_consulta.runoff_comparison import scs_interval_runoff, scs_runoff_depth
         increments = scs_interval_runoff(
@@ -340,7 +350,7 @@ class StormBlocksWidgetTests(unittest.TestCase):
         self.assertFalse(w.block_plot.show_scs_runoff)
         self.assertEqual(w.block_table.columnCount(), 8)
         w.set_runoff_context(None)
-        self.assertFalse(w.scs_runoff_check.isEnabled())
+        self.assertFalse(w._scs_runoff_available())
         self.assertFalse(w.block_plot.show_scs_runoff)
         self.assertEqual(w.block_table.columnCount(), 5)
         self.assertIs(w.result, result)
@@ -354,7 +364,7 @@ class StormBlocksWidgetTests(unittest.TestCase):
         w.set_inputs(args, runoff_context={'coefficient': .6785, 'threshold_mm': base})
         w.block_count.setValue(5)
         w.recalculate()
-        w.scs_runoff_check.setChecked(True)
+        self._click_legend('runoff')
         w.block_table.selectRow(2)
         rain = w.result
         seen = QSignalSpy(w.changed)
@@ -395,11 +405,115 @@ class StormBlocksWidgetTests(unittest.TestCase):
         self.assertEqual(w.block_table.columnCount(), 5)
         self.assertFalse(w.runoff_comparison_label.isVisible())
 
+    def test_blue_summary_formats_event_coefficient_and_percent_independently(self):
+        w = self.widget
+        w.block_count.setValue(5)
+        w.set_inputs(native_inputs(area_km2=14.25, precipitation_mm=86.81, concentration_time_h=5.1,
+                                   torrentiality=9., return_period=100.),
+                     runoff_context=dict(coefficient=.41, threshold_mm=42.13))
+        w.recalculate()
+        summary = w.runoff_comparison_label
+        self.assertIn('P = 57,34 mm', summary.text())
+        self.assertIn('E = 1,02 mm', summary.text())
+        self.assertIn('C = 0,018 (1,79 %)', summary.text())
+        self.assertAlmostEqual(w.runoff_snapshot().event_coefficient, .017858061106049424)
+        self.assertEqual(w.block_table.item(2, 7).text(), '0,00')
+        for threshold, display in ((100., '0,000 (0,00 %)'), (0., '1,000 (100,00 %)')):
+            w.set_runoff_context(dict(coefficient=.41, threshold_mm=threshold))
+            self.assertIn('C = ' + display, summary.text())
+
+    def test_legend_rescales_each_axis_and_retains_selection_and_data(self):
+        w = self.widget
+        w.block_count.setValue(5)
+        w.set_inputs(native_inputs(area_km2=14.25, precipitation_mm=86.81, concentration_time_h=5.1,
+                                   torrentiality=9., return_period=100.),
+                     runoff_context=dict(coefficient=.41, threshold_mm=42.13))
+        w.recalculate()
+        plot = w.block_plot
+        original, runoff = w.result, w.runoff_snapshot()
+        w.block_table.selectRow(2)
+        self._click_legend('runoff')
+        self.assertEqual([axis[0] for axis in plot._axis_scales()], [40., 60.])
+        self._click_legend('precipitation')
+        left, right = plot._axis_scales()
+        self.assertAlmostEqual(left[0], .6)
+        self.assertEqual(left[2], 'Escorrentía por bloque (mm)')
+        self.assertEqual(right[0], 1.25)
+        self._click_legend('coefficient')
+        self.assertFalse(w.accumulated_check.isChecked())
+        left, right = plot._axis_scales()
+        self.assertAlmostEqual(left[0], .6)
+        self.assertAlmostEqual(right[0], .125)
+        self.assertIn('0,025', [plot._tick_text(tick) for tick in right[1]])
+        # Verify the right axis rescales the dots themselves, not just tick text.
+        rect = plot.plot_rect()
+        x = plot._x(original.blocks[-1].start_minutes)
+        y = rect.bottom() - runoff.interval_coefficients[-1] / right[0] * rect.height()
+        image = plot.grab().toImage()
+        ratio = image.devicePixelRatio()
+        self.assertLess(image.pixelColor(round(x * ratio), round(y * ratio)).lightness(), 40)
+        self._click_legend('threshold')
+        self.assertEqual(plot._axis_scales(), (left, right))
+        self._click_legend('runoff')
+        empty, ci_only = plot._axis_scales()
+        self.assertFalse(empty[1])
+        self.assertEqual(ci_only, right)
+        self._click_legend('coefficient')
+        self.assertIsNone(plot._axis_scales()[1][0])
+        w.accumulated_check.setChecked(True)
+        self.assertIsNone(plot._axis_scales()[1][0])
+        self._click_legend('precipitation')
+        self.assertEqual([axis[0] for axis in plot._axis_scales()], [40., 60.])
+        self._click_legend('runoff')
+        w.ordinate_combo.setCurrentIndex(w.ordinate_combo.findData('intensity'))
+        left, right = plot._axis_scales()
+        self.assertEqual(left[2], 'Intensidad (mm/h)')
+        self.assertEqual(right[0], 60.)
+        self.assertFalse(plot._show_runoff_bars())
+        self.assertIs(w.result, original)
+        self.assertIs(w.runoff_snapshot(), runoff)
+        self.assertEqual(plot.selected_interval, 2)
+        self.assertEqual(w.block_table.columnCount(), 8)
+
+    def test_runoff_scale_is_legible_for_zero_or_tiny_runoff(self):
+        w = self.widget
+        rain = self.ready()
+        w.set_runoff_context(dict(coefficient=.3, threshold_mm=rain.total_depth_mm + 1.))
+        plot = w.block_plot
+        self._click_legend('runoff')
+        self._click_legend('precipitation')
+        self._click_legend('coefficient')
+        self.assertEqual([axis[0] for axis in plot._axis_scales()], [1., 1.])
+        w.set_runoff_context(dict(coefficient=.3, threshold_mm=rain.total_depth_mm * .9999))
+        for high, ticks, _ in plot._axis_scales():
+            self.assertGreater(high, 0)
+            self.assertLess(high, .001)
+            self.assertEqual(len(set(map(plot._tick_text, ticks))), len(ticks))
+        w.set_runoff_context(dict(coefficient=.3, threshold_mm=0.))
+        self.assertEqual(plot._axis_scales()[1][0], 1.)
+
+    def test_blue_summary_stays_on_right_of_selector_when_resized(self):
+        w = self.widget
+        self.ready()
+        w.set_runoff_context(dict(coefficient=.3, threshold_mm=14.))
+        for width in (1120, 734, 550, 380, 1120):
+            w.resize(width, 1200)
+            for _ in range(5):
+                self.app.processEvents()
+            box = w.runoff_comparison_label
+            self.assertTrue(box.isVisible())
+            self.assertGreater(box.x(), w.ordinate_combo.geometry().right())
+            self.assertGreater(box.x(), w.accumulated_check.geometry().right())
+            self.assertTrue(w.block_controls.rect().contains(box.geometry()))
+            self.assertGreaterEqual(box.height(), box.heightForWidth(box.width()))
+            self.assertIn('C = ', box.text())
+            self.assertIn(' %)', box.text())
+
     def test_runoff_summary_legend_and_table_selection_are_linked(self):
         w = self.widget
         w.set_inputs(native_inputs(), runoff_context={'coefficient': .41, 'threshold_mm': 15.2})
         w.recalculate()
-        w.scs_runoff_check.setChecked(True)
+        self._click_legend('runoff')
         self.app.processEvents()
         plot = w.block_plot
         data = w.runoff_snapshot()
@@ -408,18 +522,19 @@ class StormBlocksWidgetTests(unittest.TestCase):
                       w.runoff_comparison_label.text())
         self.assertIn('Inicio: t = ' + ui._number(data.onset_minutes), w.runoff_comparison_label.text())
         layout = w.block_panel.layout()
-        self.assertLess(layout.indexOf(w.block_controls), layout.indexOf(w.runoff_comparison_label))
-        self.assertLess(layout.indexOf(w.runoff_comparison_label), layout.indexOf(plot))
+        self.assertLess(layout.indexOf(w.block_controls), layout.indexOf(plot))
+        self.assertIs(w.runoff_comparison_label.parent(), w.block_controls)
+        self.assertGreater(w.runoff_comparison_label.x(), w.ordinate_combo.geometry().right())
         self.assertTrue(w.block_export_button.isEnabled())
         w.accumulated_check.setChecked(False)
         self.assertFalse(plot.show_accumulated)
         self.assertTrue(plot.show_scs_runoff)
         w.accumulated_check.setChecked(True)
-        w.coefficient_check.setChecked(True)
+        self._click_legend('coefficient')
         self.assertFalse(w.accumulated_check.isChecked())
         self.assertTrue(plot.show_runoff_coefficient)
         w.accumulated_check.setChecked(True)
-        self.assertFalse(w.coefficient_check.isChecked())
+        self.assertFalse(w.snapshot()['show_runoff_coefficient'])
         self.assertFalse(plot.show_runoff_coefficient)
         self.assertEqual([item[1] for item in plot.legend_items()],
                          ['precipitation', 'runoff', 'threshold', 'coefficient'])
@@ -436,7 +551,7 @@ class StormBlocksWidgetTests(unittest.TestCase):
         self.assertEqual(w.block_table.selectionModel().selectedRows()[0].row(), data.onset_index)
         w.block_table.selectRow(0)
         self.assertEqual(plot.selected_interval, 0)
-        w.scs_runoff_check.setChecked(False)
+        self._click_legend('runoff')
         self.assertEqual(w.block_table.columnCount(), 8)
         self.assertEqual(plot.selected_interval, 0)
 
@@ -800,7 +915,7 @@ class StormBlocksWidgetTests(unittest.TestCase):
                         self.assertGreaterEqual(w.pattern_combo.view().minimumWidth(),
                             w.pattern_combo.fontMetrics().horizontalAdvance(w.pattern_combo.currentText()) + 20)
                         graph_row = (w.ordinate_label, w.ordinate_combo,
-                                     w.accumulated_check, w.scs_runoff_check, w.coefficient_check)
+                                     w.accumulated_check)
                         self._check_graph_rows(graph_row, one_line=width >= 1120)
                         for plot in (w.idf_plot, w.block_plot):
                             self.assertGreaterEqual(plot.height(), 200)
