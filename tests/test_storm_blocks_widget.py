@@ -224,19 +224,37 @@ class StormBlocksWidgetTests(unittest.TestCase):
         painter = QPainter(image)
         w.block_plot.paint_to(painter, QRectF(0, 0, 800, 420))
         painter.end()
-        index = next(i for i, (row, value) in enumerate(zip(result.blocks, increments))
-                     if 0 < value < row.depth_mm)
+        # The first nonzero Ei can occupy less than one pixel after a change
+        # of temporal pattern. Inspect a block with substantial red and blue
+        # interiors, away from borders, labels and accumulated curves.
+        candidates = [i for i, (row, value) in enumerate(zip(result.blocks, increments))
+                      if 0 < value < row.depth_mm]
+        self.assertTrue(candidates)
+        index = max(candidates, key=lambda i: min(increments[i],
+                    result.blocks[i].depth_mm - increments[i]))
         row, value = result.blocks[index], increments[index]
         rect = w.block_plot.plot_rect()
         maximum, _ = ui._limits(max(block.depth_mm for block in result.blocks) * 1.12)
-        x = w.block_plot._x((row.start_minutes + row.end_minutes) / 2)
-        red_y = rect.bottom() - (value / 2 / maximum) * rect.height()
-        blue_y = rect.bottom() - ((row.depth_mm + value) / 2 / maximum) * rect.height()
-        image_x = round(x * image.width() / w.block_plot.width())
-        red_pixel_y = round(red_y * image.height() / w.block_plot.height())
-        blue_pixel_y = round(blue_y * image.height() / w.block_plot.height())
-        self.assertEqual(image.pixelColor(image_x, red_pixel_y), QColor(ui.RUNOFF_BAR_COLOR))
-        self.assertEqual(image.pixelColor(image_x, blue_pixel_y), QColor(w.block_plot.style['color']))
+        sx, sy = image.width() / w.block_plot.width(), image.height() / w.block_plot.height()
+        x1 = w.block_plot._x(row.start_minutes)
+        x2 = w.block_plot._x(row.end_minutes)
+
+        def assert_interior_color(lower, upper, color):
+            left = max(0, math.ceil((x1 + .2 * (x2-x1)) * sx))
+            right = min(image.width(), math.floor((x2 - .2 * (x2-x1)) * sx) + 1)
+            depth = upper - lower
+            top = max(0, math.ceil((rect.bottom() - (upper - .2 * depth)
+                                    / maximum * rect.height()) * sy))
+            bottom = min(image.height(), math.floor((rect.bottom() - (lower + .2 * depth)
+                                                     / maximum * rect.height()) * sy) + 1)
+            self.assertLess(left, right)
+            self.assertLess(top, bottom)
+            self.assertTrue(any(image.pixelColor(x, y) == QColor(color)
+                                for x in range(left, right) for y in range(top, bottom)),
+                            f'Falta el relleno {color} dentro del bloque {row.index}')
+
+        assert_interior_color(0, value, ui.RUNOFF_BAR_COLOR)
+        assert_interior_color(value, row.depth_mm, w.block_plot.style['color'])
         self.assertTrue(any(
             image.pixelColor(px, py) == QColor(ui.RUNOFF_CUMULATIVE_COLOR)
             for py in range(round(rect.top() * image.height() / w.block_plot.height()),
