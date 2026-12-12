@@ -46,5 +46,5 @@ jobs:
           export PYTHONPATH="$GITHUB_WORKSPACE/src:$GITHUB_WORKSPACE/tests"
           timeout --signal=TERM --kill-after=5s 180s /usr/bin/python3 -m unittest \
             test_storm_blocks test_storm_blocks_state test_storm_blocks_widget \
-            test_storm_blocks_integration test_storm_blocks_export \
+            test_storm_blocks_integration test_storm_blocks_export test_chart_workbook \
             test_basin_analysis_tabs test_snczi_storm test_basin_dialog_placement -v

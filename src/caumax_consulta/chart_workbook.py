@@ -45,7 +45,15 @@ class Chart:
 
 
 def _column(index):
-    return chr(ord('A') + index)
+    """Return a zero-based Excel column reference, including AA and beyond."""
+    if type(index) is not int or not 0 <= index < 16384:
+        raise ValueError('Columna de Excel fuera de rango.')
+    letters = []
+    index += 1
+    while index:
+        index, remainder = divmod(index - 1, 26)
+        letters.append(chr(ord('A') + remainder))
+    return ''.join(reversed(letters))
 
 
 def _number(value):

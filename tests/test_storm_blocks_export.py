@@ -169,6 +169,9 @@ class StormBlocksExportTests(unittest.TestCase):
                         self.assertIn('$O$6', sheet.find(f".//{{*}}c[@r='Y{r}']/{{*}}f").text)
                     self.assertEqual(sheet.find('.//{*}dataValidation').get('sqref'), 'O6')
                     self.assertEqual(sheet.find('.//{*}conditionalFormatting').get('sqref'), 'L36:V45')
+                    self.assertIsNotNone(sheet.find(".//{*}c[@r='AA46']/{*}f"))
+                    self.assertIsNotNone(sheet.find(".//{*}c[@r='AB46']/{*}f"))
+                    self.assertIsNotNone(sheet.find(".//{*}c[@r='AC46']/{*}f"))
                     chart = self.xml(book, 'xl/charts/chart2.xml')
                     scatter = chart.find('.//{*}scatterChart')
                     series = {ser.find('{*}tx/{*}v').text: ser for ser in scatter.findall('{*}ser')}
@@ -185,8 +188,10 @@ class StormBlocksExportTests(unittest.TestCase):
                         self.assertNotIn('Precipitación acumulada', series)
                         self.assertNotIn('Escorrentía acumulada', series)
                     else:
-                        for label in ('Precipitación acumulada', 'Escorrentía acumulada'):
+                        for label, column in (('Precipitación acumulada', 'AB'), ('Escorrentía acumulada', 'AC')):
                             self.assertEqual(series[label].find('.//{*}prstDash').get('val'), 'dash')
+                            self.assertIn(f'${column}$36:${column}$46',
+                                          series[label].find('{*}yVal/{*}numRef/{*}f').text)
                         self.assertNotIn('Coeficiente de escorrentía (Ci)', series)
 
     def test_actual_xls_extension_requires_a_valid_converted_binary(self):

@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
-from caumax_consulta.chart_workbook import Chart, Series, export_workbook
+from caumax_consulta.chart_workbook import Chart, Series, export_workbook, _column
 
 
 class ChartWorkbookTests(unittest.TestCase):
@@ -31,6 +31,13 @@ class ChartWorkbookTests(unittest.TestCase):
                     self.assertTrue(any(f'${column}$2:${column}$4' in formula for formula in formulas),
                                     formulas)
                 self.assertEqual(len(chart.findall('.//{*}logBase')), 1)
+
+    def test_excel_column_references_beyond_z(self):
+        for index, expected in ((0, 'A'), (25, 'Z'), (26, 'AA'), (27, 'AB'),
+                                (51, 'AZ'), (52, 'BA'), (16383, 'XFD')):
+            self.assertEqual(_column(index), expected)
+        with self.assertRaises(ValueError):
+            _column(16384)
 
     def test_numeric_cells_and_both_charts_share_a_single_table(self):
         with tempfile.TemporaryDirectory() as folder:
