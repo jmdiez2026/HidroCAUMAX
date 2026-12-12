@@ -90,9 +90,11 @@ class ManualRationalPanel(QWidget):
         for scenario in SCENARIOS:
             for horizon in HORIZONS:
                 self.climate_combo.addItem(f'{scenario} · {horizon}', (scenario, horizon))
-        self.climate_combo.setCurrentIndex(self.climate_combo.findData(('RCP4.5', '2041-2070')))
-        if self.climate_combo.currentIndex() < 0:
-            self.climate_combo.setCurrentIndex(0)
+        # QVariant comparison of Python tuples in findData varies across Qt
+        # bindings. Use the actual catalogue order and verify the default.
+        default_index = next((i for i in range(self.climate_combo.count())
+                              if tuple(self.climate_combo.itemData(i)) == ('RCP4.5', '2041-2070')), 0)
+        self.climate_combo.setCurrentIndex(default_index)
         self.climate_combo.setToolTip(
             'Escenario y horizonte CEDEX de Ccc. Se consulta automáticamente al seleccionar el punto '
             'o cambiar T o esta alternativa. El valor obtenido sigue siendo editable.')

@@ -141,8 +141,11 @@ class RationalManualDialogTests(unittest.TestCase):
             self.assertEqual(p.fields['pd'].text(), '86,81')
             self.assertEqual(p.fields['area'].text(), '3')
             self.assertEqual(p.result_period.text(), '30')
-            p.climate_combo.setCurrentIndex(0)
+            self.assertEqual(tuple(p.climate_combo.currentData()), ('RCP4.5', '2041-2070'))
+            previous_calls = sample.call_count
+            p.climate_combo.setCurrentIndex((p.climate_combo.currentIndex() + 1) % p.climate_combo.count())
             QTest.qWait(250)
+            self.assertGreater(sample.call_count, previous_calls)
             self.assertEqual(set(sample.call_args.kwargs['keys']), {'ccc'})
 
     def test_missing_raster_does_not_leave_previous_values(self):
