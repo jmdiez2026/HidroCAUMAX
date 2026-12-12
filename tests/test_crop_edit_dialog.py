@@ -352,7 +352,8 @@ class CropEditDialogTests(unittest.TestCase):
                     export_button = self.control(kind, 'export_button')
                     self.assertIs(check.parentWidget(), export_button.parentWidget())
                     layout = check.parentWidget().layout()
-                    self.assertLess(layout.indexOf(export_button), layout.indexOf(check))
+                    # The selected Po action row places Buffer before Exportar.
+                    self.assertLess(layout.indexOf(check), layout.indexOf(export_button))
                 else:
                     self.assertIs(check.parentWidget(), self.widget.pd_edit_button.parentWidget())
                     layout = check.parentWidget().layout()

@@ -334,9 +334,20 @@ class TerrainRasterPanel(QGroupBox):
         if (self._disposed or self._suspended or not self._interpretation_active or context is None
                 or self._interpretation_task is not None or self._interpreted_context is context):
             return
+        analysis, dem_path, direction_path = context
+        # Morfometría is now the initial tab. A saved offline basin must
+        # keep its stored results without scheduling an impossible raster job.
+        # GDAL virtual files are still resolved by the original worker.
+        try:
+            available = bool(dem_path) and (dem_path.startswith('/vsi') or Path(dem_path).is_file())
+        except OSError:
+            available = False
+        if not available:
+            self.interpretation.setText('MDT no disponible. Se conservan los resultados guardados de la cuenca.')
+            self.interpretation.show()
+            return
         self.interpretation.setText('Calculando el resumen de la cuenca…')
         self.interpretation.show()
-        analysis, dem_path, direction_path = context
         self._interpretation_task = QgsTask.fromFunction('HidroCAUMAX · Interpretación del relieve y drenaje',
             interpret_terrain_rasters, on_finished=partial(self._interpretation_finished, context),
             analysis=analysis, dem_path=dem_path, direction_path=direction_path)

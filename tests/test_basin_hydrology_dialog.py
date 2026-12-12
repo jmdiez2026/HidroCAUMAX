@@ -574,6 +574,8 @@ class BasinHydrologyDialogTests(unittest.TestCase):
         np.testing.assert_allclose(restored.course_terrain_widget.heights, coarse_heights)
         self.assertEqual(saved.resolution_state['variants']['5']['smoothing_state']['basin_hydrology']['p0_result']['mean_mm'], 55)
         self.assertEqual(saved.resolution_state['variants']['5']['smoothing_state']['basin_hydrology']['po_miteco_result']['mean_mm'], 56)
+        self.assertIsNone(restored.terrain_raster_panel._interpretation_task)
+        self.assertIn('MDT no disponible', restored.terrain_raster_panel.interpretation.text())
         self.assertEqual(len(self.manager.tasks), scheduled_tasks)
         legacy_state = {key:value for key,value in state.items() if key != 'basin_hydrology'}
         legacy = self.make_dialog(replace(saved, smoothing_state=legacy_state, resolution_state=None))
@@ -581,6 +583,7 @@ class BasinHydrologyDialogTests(unittest.TestCase):
         self.assertIsNone(empty['p0_result'])
         self.assertEqual(empty['rainfall_results'], {})
         self.assertIn('pendiente de cálculo', legacy.basin_hydrology_widget.p0_label.text().lower())
+        self.assertIsNone(legacy.terrain_raster_panel._interpretation_task)
         self.assertEqual(len(self.manager.tasks), scheduled_tasks)
 
     def test_discovery_failure_does_not_unlock_save_or_pdf_while_mean_task_is_busy(self):
