@@ -231,14 +231,19 @@ class StormBlocksWidgetTests(unittest.TestCase):
         row, value = result.blocks[index], increments[index]
         rect = w.block_plot.plot_rect()
         maximum, _ = ui._limits(max(block.depth_mm for block in result.blocks) * 1.12)
-        x = w.block_plot._x((row.start_minutes + row.end_minutes) / 2)
         red_y = rect.bottom() - (value / 2 / maximum) * rect.height()
         blue_y = rect.bottom() - ((row.depth_mm + value) / 2 / maximum) * rect.height()
-        image_x = round(x * image.width() / w.block_plot.width())
-        red_pixel_y = round(red_y * image.height() / w.block_plot.height())
-        blue_pixel_y = round(blue_y * image.height() / w.block_plot.height())
-        self.assertEqual(image.pixelColor(image_x, red_pixel_y), QColor(ui.RUNOFF_BAR_COLOR))
-        self.assertEqual(image.pixelColor(image_x, blue_pixel_y), QColor(w.block_plot.style['color']))
+        # A dashed cumulative curve can cross the centre pixel. Require the
+        # exact fill colour across most of the interior of each band.
+        scale_x = image.width() / w.block_plot.width()
+        left = w.block_plot._x(row.start_minutes) * scale_x
+        right = w.block_plot._x(row.end_minutes) * scale_x
+        margin = (right - left) * .15
+        interior = range(math.ceil(left + margin), math.floor(right - margin))
+        for y, colour in ((red_y, ui.RUNOFF_BAR_COLOR), (blue_y, w.block_plot.style['color'])):
+            py = round(y * image.height() / w.block_plot.height())
+            matches = sum(image.pixelColor(px, py) == QColor(colour) for px in interior)
+            self.assertGreater(matches, len(interior) / 2)
         self.assertTrue(any(
             image.pixelColor(px, py) == QColor(ui.RUNOFF_CUMULATIVE_COLOR)
             for py in range(round(rect.top() * image.height() / w.block_plot.height()),

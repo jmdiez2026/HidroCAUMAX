@@ -163,10 +163,15 @@ class RationalManualDialogTests(unittest.TestCase):
         self.assertEqual(tc.text(), '2,74')
         initial_flow = p.result.flow
         self.assertIsNotNone(initial_flow)
+        # Xvfb has no window manager to activate the dialog. QTest can send
+        # keys even to an unfocused editor, unlike a user at the keyboard.
+        self.app.setActiveWindow(self.owner)
         tc.setFocus()
         self.app.processEvents()
+        self.assertTrue(tc.hasFocus())
         tc.selectAll()
         QTest.keyClick(tc, Qt.Key_Backspace)
+        self.assertEqual(tc.selectedText(), '2,74')
         QTest.keyClicks(tc, '0,5')
         self.assertEqual(p.result.values['tc'], .5)
         self.assertNotEqual(p.result.flow, initial_flow)
