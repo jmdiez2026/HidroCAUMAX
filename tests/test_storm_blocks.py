@@ -60,9 +60,21 @@ class StormBlocksTests(unittest.TestCase):
         self.assertNear(result.peak_intensity_mm_h, 112.65825014517988, 1e-14)
         self.assertEqual(result.blocks[-1].end_minutes, 30)
 
-    def test_six_patterns_keep_original_peak_and_odd_even_order(self):
-        # Fixed permutations of the original JS engine, not another ordering
-        # implementation in the test. The uniform shape has no source rank.
+    def test_central_peak_follows_the_midpoint_with_six_intervals(self):
+        inputs = StormInputs(area_km2=1, precipitation_mm=80.4,
+                             concentration_time_h=5.1, torrentiality=9)
+        result = calculate_storm(inputs, block_count=6, duration_mode='tc')
+        self.assertEqual(result.peak_block_index, 4)
+        self.assertEqual(result.blocks[3].start_minutes, 153)
+        self.assertEqual(result.blocks[3].end_minutes, 204)
+        self.assertEqual([round(row.depth_mm, 2) for row in result.blocks],
+                         [3.58, 5.16, 9.84, 28.03, 6.70, 4.22])
+        self.assertEqual([round(row.cumulative_mm, 2) for row in result.blocks],
+                         [3.58, 8.74, 18.58, 46.60, 53.31, 57.53])
+        self.assertNear(result.total_depth_mm, result.tc_point.depth_mm)
+
+    def test_six_patterns_peak_and_odd_even_order(self):
+        # Fixed permutations. The uniform shape has no source rank.
         expected = {
             5: {
                 'alternating': [4, 2, 1, 3, 5],
@@ -73,7 +85,7 @@ class StormBlocksTests(unittest.TestCase):
                 'uniform': [None] * 5,
             },
             6: {
-                'alternating': [5, 3, 1, 2, 4, 6],
+                'alternating': [6, 4, 2, 1, 3, 5],
                 'early': [3, 1, 2, 4, 5, 6],
                 'late': [6, 5, 4, 2, 1, 3],
                 'front-loaded': [1, 2, 3, 4, 5, 6],

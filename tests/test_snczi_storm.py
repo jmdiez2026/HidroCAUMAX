@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from osgeo import gdal
+from qgis.PyQt.QtGui import QColor
 
 import test_torrentiality_dialog as fixtures
 from caumax_consulta.basin_hydrology import PERIODS, basin_fingerprint
@@ -79,6 +80,14 @@ class SNCZIStormTests(unittest.TestCase):
             self.refresh()
         self.assertEqual(self.widget.result.inputs.precipitation_mm, MEANS[4])
 
+    def test_central_storm_places_larger_neighbour_before_peak(self):
+        self.widget.block_count.setValue(6)
+        self.widget.recalculate()
+        result = self.widget.result
+        self.assertEqual(result.peak_block_index, 4)
+        self.assertEqual([block.increment_index for block in result.blocks], [6, 4, 2, 1, 3, 5])
+        self.assertEqual(self.widget.block_table.item(3, 2).background().color(), QColor('#fff0cc'))
+
     def test_QT_period_drives_Pd_but_the_independent_rainfall_query_does_not_change_T(self):
         self.dialog.quantiles_widget.period_spin.setValue(35.)
         self.widget.recalculate()
@@ -103,7 +112,7 @@ class SNCZIStormTests(unittest.TestCase):
     def test_Pd_edits_source_changes_and_K_commits_recalculate_and_update_portable_state(self):
         state = self.hydrology.snapshot()
         state['rainfall_results']['100'].update(mean_mm=81.1234567890123,
-            edited_clip_path='/edited/Pd100.tif', edited_clip_sha256='e' * 64)
+            edited_clip_path=str(self.case.folder / 'Pd100.tif'), edited_clip_sha256='e' * 64)
         self.hydrology.restore(state)
         self.widget.recalculate()
         self.assertEqual(self.widget.result.inputs.precipitation_mm, 81.1234567890123)

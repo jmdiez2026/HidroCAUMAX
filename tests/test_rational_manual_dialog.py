@@ -13,7 +13,8 @@ from qgis.PyQt import sip
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtTest import QTest
 from qgis.PyQt.QtWidgets import QComboBox, QDialog, QGroupBox, QHBoxLayout, QLineEdit, QPushButton, QVBoxLayout, QWidget
-from qgis.core import QgsApplication, QgsCoordinateReferenceSystem, QgsPointXY, QgsProject
+from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsPointXY,
+                       QgsProject, QgsUnitTypes, QgsWkbTypes)
 from qgis.gui import QgsMapCanvas
 
 from caumax_consulta.rational_manual_dialog import RationalManualMode, POINT_OWNER, MANUAL_PROPERTY
@@ -94,9 +95,14 @@ class RationalManualDialogTests(unittest.TestCase):
             layer = self.project.mapLayer(p.point_layer_id)
             self.assertTrue(layer.customProperty(POINT_OWNER))
             geometry = next(layer.getFeatures()).geometry()
-            self.assertAlmostEqual(geometry.boundingBox().width(), 1000., places=4)
-            self.assertAlmostEqual(geometry.boundingBox().height(), 1000., places=4)
-            self.assertAlmostEqual(geometry.area()/(math.pi*500**2), 1., places=3)
+            self.assertEqual(geometry.type(), QgsWkbTypes.PointGeometry)
+            self.assertEqual(geometry.asPoint(), QgsPointXY(350250, 4679750))
+            marker = layer.renderer().symbol()
+            self.assertEqual(marker.sizeUnit(), QgsUnitTypes.RenderMetersInMapUnits)
+            self.assertEqual(marker.size(), 1000.)
+            self.assertEqual(marker.symbolLayer(0).properties()['name'], 'circle')
+            self.assertEqual(marker.color().alpha(), 0)
+            self.assertGreater(marker.symbolLayer(0).strokeColor().alpha(), 0)
             previous = p.point_layer_id
             p.select_point(QgsPointXY(351250, 4678750), self.crs)
             self.assertIsNone(self.project.mapLayer(previous))
@@ -147,6 +153,45 @@ class RationalManualDialogTests(unittest.TestCase):
             QTest.qWait(250)
             self.assertGreater(sample.call_count, previous_calls)
             self.assertEqual(set(sample.call_args.kwargs['keys']), {'ccc'})
+
+    def test_overwrite_automatic_tc_by_keyboard_without_a_point(self):
+        p = self.panel
+        for key, value in dict(area='3', distance='5707', highest='862',
+                               lowest='809', intensity='20', c='0,5').items():
+            p.fields[key].setText(value)
+        tc = p.fields['tc']
+        self.assertEqual(tc.text(), '2,74')
+        initial_flow = p.result.flow
+        self.assertIsNotNone(initial_flow)
+        tc.setFocus()
+        self.app.processEvents()
+        tc.selectAll()
+        QTest.keyClick(tc, Qt.Key_Backspace)
+        QTest.keyClicks(tc, '0,5')
+        self.assertEqual(p.result.values['tc'], .5)
+        self.assertNotEqual(p.result.flow, initial_flow)
+        p.fields['distance'].setText('6000')
+        self.assertEqual(p.result.values['tc'], .5)
+        tc.clear()
+        self.assertEqual(p.result.origins['tc'], 'calculated')
+        self.assertGreater(p.result.values['tc'], 2.74)
+
+    def test_edits_after_period_or_scenario_change_win_over_pending_raster_read(self):
+        p = self.panel
+        with patch('caumax_consulta.rational_manual_dialog.query_point',
+                   side_effect=lambda *a, **k: self.data(k['keys'])):
+            p.select_point(QgsPointXY(350250, 4679750), self.crs)
+            p.period_combo.setCurrentText('25')
+            p.fields['pd'].setText('115')
+            p.climate_combo.setCurrentIndex(0)
+            p.fields['ccc'].setText('7,5')
+            QTest.qWait(250)
+            self.assertEqual(p.result.values['pd'], 115.)
+            self.assertEqual(p.result.values['ccc'], 7.5)
+            p.fields['pd'].clear()
+            p.fields['ccc'].clear()
+            self.assertEqual(p.result.values['pd'], 86.81)
+            self.assertEqual(p.result.values['ccc'], 12.)
 
     def test_missing_raster_does_not_leave_previous_values(self):
         p = self.panel

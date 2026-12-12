@@ -69,7 +69,7 @@ asigna P(D)/N a cada intervalo. La intensidad de un bloque es ΔPi/(Δt/60).
 
 | Patrón | Colocación |
 | --- | --- |
-| Máximo central | Máximo en ceil(N/2); con N impar se alterna izquierda/derecha y con N par derecha/izquierda. |
+| Máximo central | Máximo en ⌊N/2⌋ + 1. Los incrementos restantes se colocan de mayor a menor, primero antes y luego después del máximo a cada distancia. |
 | Máximo al 25 % | Máximo en ceil(N/4); el segundo bloque va hacia el lado con más posiciones libres y después se alterna. |
 | Máximo al 75 % | Máximo en ceil(3N/4), con la misma regla de alternancia. |
 | Máximo al inicio | Incrementos de mayor a menor. |
@@ -88,9 +88,13 @@ Se requieren A>0, Pd>0, 0<Tc≤24 h e I1/Id≥1, todos finitos. N es entero
 entre 1 y 1440; Δt>0 y D≤24 h. Si se aporta el periodo de retorno, debe ser
 finito y mayor que un año. El motor es Python puro y no necesita QGIS ni red.
 
-La fórmula, la ordenación par/impar y los seis patrones reproducen
+La fórmula y los patrones se basan en
 [design_rainfall_core.js de HidroMet-ESP](https://github.com/jmdiez2026/Hidromet-ESP/blob/775a79e59786e5466a48d1abfe8a416549c3d8cc/streamlit_app/design_rainfall_core.js),
 revisión `775a79e59786e5466a48d1abfe8a416549c3d8cc`.
+Para un número par de bloques, HidroCAUMAX sitúa el máximo en el segundo
+de los dos intervalos centrales. Con A=1 km², Pd=80,4 mm, Tc=5,1 h,
+I1/Id=9 y seis bloques de 51 min, el orden es 6, 4, 2, 1, 3, 5.
+Las láminas son 3,58 · 5,16 · 9,84 · 28,03 · 6,70 · 4,22 mm.
 La reducción areal, opcional en aquella aplicación, se aplica aquí a partir del
 área nativa. No se incorporan sus consultas de mapas ni su ajuste climático.
 `tests/test_storm_blocks.py` contrasta referencias numéricas del motor original,

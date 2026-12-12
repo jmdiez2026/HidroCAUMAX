@@ -126,7 +126,14 @@ class StormLiveBridgeTests(unittest.TestCase):
         self.widget.block_count.setValue(12)
         self.widget.block_minutes.setValue(4.)
         self.widget.pattern_combo.setCurrentIndex(self.widget.pattern_combo.findData('late'))
-        self.fixture.flush(160)
+        # A native refresh can restart the calculation timer while these
+        # edits are pending. Wait for the requested result, up to 1 s.
+        for _ in range(50):
+            self.fixture.flush(20)
+            if self.widget.result and self.widget.result.config.pattern == 'late':
+                break
+        self.assertIsNotNone(self.widget.result, self.widget.status_label.text())
+        self.assertEqual(self.widget.result.config.pattern, 'late')
         self.assertEqual(self.widget.result.duration_minutes,
                          self.widget.result.inputs.concentration_time_h * 60.)
         self.assertAlmostEqual(self.widget.result.config.block_minutes * self.widget.result.config.block_count,
@@ -223,6 +230,16 @@ class StormPortableApplicationTests(unittest.TestCase):
         config['idf_style'] = dict(color='#173d52', width=3., line_style='solid')
         self.widget.restore(config)
         return config
+
+    def test_six_block_pluviogram_and_peak_in_rational_dialog(self):
+        self.dialog.set_rational_storm_inputs(inputs(
+            area_km2=1., precipitation_mm=80.4, daily_intensity_mm_h=3.35,
+            concentration_time_h=5.1, torrentiality=9.))
+        self.widget.block_count.setValue(6)
+        self.widget.recalculate()
+        self.assertEqual(self.widget.result.peak_block_index, 4)
+        self.assertEqual([self.widget.block_table.item(i, 2).text() for i in range(6)],
+                         ['3,58', '5,16', '9,84', '28,03', '6,70', '4,22'])
 
     def test_save_open_restores_configuration_and_exact_inputs_without_raster_reads(self):
         config = self.configure()

@@ -1,7 +1,7 @@
 """Pure generic IDF and design-storm blocks.
 
-The IDF uses the Fa expression in Norma 5.2-IC, section 2.2.2.  Storm
-ordering follows HidroMet-ESP's design_rainfall_core.js at SOURCE_REVISION.
+The IDF uses the Fa expression in Norma 5.2-IC, section 2.2.2.  The patterns
+are based on HidroMet-ESP, with a left-first central peak for both parities.
 A, Pd, Tc and I1/Id are the supplied storm inputs; this module neither looks
 up rainfall nor modifies a native calculation.
 The selected duration is Tc or a separate duration in hours.  N and dt divide
@@ -315,11 +315,11 @@ def idf_point(inputs, duration_minutes):
 
 
 def _alternating_positions(count, fraction):
-    center = max(0, min(count - 1, math.ceil(count * fraction) - 1))
+    # At mid-duration choose the interval starting there if N is even.
+    # This leaves room for the larger block of each pair before the peak.
+    center = count // 2 if fraction == 0.5 else math.ceil(count * fraction) - 1
     positions = [center]
-    # Exact HidroMet ordering: central odd -> left then right; central even
-    # -> the left central block then right. Displaced peaks use the longer
-    # side first. Original indices break ties between equal increments.
+    # Longer side first, left on ties. For a central peak this is always left.
     direction = 1 if count - 1 - center > center else -1
     offset = 1
     while len(positions) < count:

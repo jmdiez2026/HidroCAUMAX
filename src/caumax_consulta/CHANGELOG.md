@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.123 (12/12/2026)
+
+- En «Aguacero Bloques» de IC-5.2 y SNCZI, el máximo central ocupa el segundo intervalo central cuando el número de bloques es par. A igual distancia del máximo, el incremento mayor va antes. Se conservan la precipitación total y los demás patrones.
+- En «Modo Manual», un clic crea una capa temporal de punto con un círculo transparente de 500 m de radio y consulta Pd, Ccc e I1/Id en la celda seleccionada. Puedes sustituir los valores automáticos. Si escribes mientras se actualiza un ráster, se respeta tu edición. Al borrar la sustitución se recupera el valor automático.
+
 # HidroCAUMAX 1.0.119 (11/12/2026)
 
 - El diálogo Método racional muestra las etiquetas y valores en negro. La etiqueta y el valor de Ccc van en rojo, con fondo rojo muy claro en la celda.

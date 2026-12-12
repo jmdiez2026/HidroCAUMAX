@@ -224,8 +224,10 @@ class StormBlocksWidgetTests(unittest.TestCase):
         painter = QPainter(image)
         w.block_plot.paint_to(painter, QRectF(0, 0, 800, 420))
         painter.end()
-        index = next(i for i, (row, value) in enumerate(zip(result.blocks, increments))
-                     if 0 < value < row.depth_mm)
+        # The first nonzero Ei can be thinner than one screen pixel. Probe
+        # the interval with the most room inside both solid colour bands.
+        index = max(range(len(increments)), key=lambda i: min(
+            increments[i], result.blocks[i].depth_mm - increments[i]))
         row, value = result.blocks[index], increments[index]
         rect = w.block_plot.plot_rect()
         maximum, _ = ui._limits(max(block.depth_mm for block in result.blocks) * 1.12)

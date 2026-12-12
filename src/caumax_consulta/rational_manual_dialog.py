@@ -1,5 +1,4 @@
 """Manual 5.2-IC presentation, isolated from the installed CAUMAX calculator."""
-from pathlib import Path
 import math
 
 from qgis.PyQt import sip
@@ -11,7 +10,7 @@ from qgis.PyQt.QtWidgets import (
 )
 from qgis.core import (
     QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsCsException, QgsFeature,
-    QgsFillSymbol, QgsGeometry, QgsPointXY, QgsProject, QgsVectorLayer,
+    QgsGeometry, QgsMarkerSymbol, QgsPointXY, QgsProject, QgsUnitTypes, QgsVectorLayer,
 )
 from qgis.gui import QgsMapToolEmitPoint
 
@@ -214,6 +213,11 @@ class ManualRationalPanel(QWidget):
         else:
             self.overrides.pop(key, None)
         self.recalculate()
+        # A cleared field may immediately recover a computed or sampled value.
+        # Let the next keystroke replace it instead of appending to it.
+        edit = self.fields[key]
+        if not text.strip() and edit.text() and edit.hasFocus():
+            edit.selectAll()
 
     def recalculate(self):
         if self._disposed:
@@ -260,23 +264,30 @@ class ManualRationalPanel(QWidget):
             self.status.setStyleSheet('color: #176b32;')
 
     def _period_changed(self, *_):
-        self._queue_point_refresh(('pd', 'ccc'))
-        self.recalculate()
+        if self.point is None:
+            self.recalculate()
+        else:
+            self._queue_point_refresh(('pd', 'ccc'))
 
     def _climate_changed(self, *_):
         self._queue_point_refresh(('ccc',))
 
-    def _queue_point_refresh(self, keys):
-        if self.point is None or self._disposed:
-            return
+    def _invalidate_point_inputs(self, keys):
+        # Clear the previous selection immediately. An edit made after this
+        # change takes precedence over the pending raster response.
         for key in keys:
             self.overrides.pop(key, None)
             self.sampled.pop(key, None)
             self.sample_notes.pop(key, None)
             self.sample_errors.pop(key, None)
+        self.recalculate()
+
+    def _queue_point_refresh(self, keys):
+        if self.point is None or self._disposed:
+            return
+        self._invalidate_point_inputs(keys)
         self._refresh_keys.update(keys)
         self.point_status.setText('Consultando los rásteres en el punto…')
-        self.recalculate()
         self._refresh_timer.start()
 
     def _refresh_point_inputs(self):
@@ -287,12 +298,6 @@ class ManualRationalPanel(QWidget):
         self._sample_point(keys)
 
     def _sample_point(self, keys):
-        for key in keys:
-            self.overrides.pop(key, None)
-            self.sampled.pop(key, None)
-            self.sample_notes.pop(key, None)
-            self.sample_errors.pop(key, None)
-        self.recalculate()
         scenario, horizon = self.climate_combo.currentData()
         try:
             period = period_number(self.period_combo.currentText())
@@ -332,17 +337,21 @@ class ManualRationalPanel(QWidget):
 
     def _draw_marker(self):
         self._remove_marker()
-        layer = QgsVectorLayer('Polygon?crs=EPSG:25830', POINT_LAYER_NAME, 'memory')
+        layer = QgsVectorLayer('Point?crs=EPSG:25830', POINT_LAYER_NAME, 'memory')
         feature = QgsFeature(layer.fields())
-        feature.setGeometry(QgsGeometry.fromPointXY(self.point).buffer(500., 48))
+        feature.setGeometry(QgsGeometry.fromPointXY(self.point))
         ok, _ = layer.dataProvider().addFeatures([feature])
         if not ok:
             raise RuntimeError('No se pudo crear el círculo de referencia del punto.')
-        symbol = QgsFillSymbol.createSimple({
-            'style': 'no', 'color': '0,0,0,0',
+        symbol = QgsMarkerSymbol.createSimple({
+            'name': 'circle', 'color': '0,0,0,0',
             'outline_color': '23,91,46,255', 'outline_width': '0.65',
             'outline_style': 'solid', 'joinstyle': 'round',
         })
+        # The marker size is its diameter. Keep the actual sampled point
+        # available as the layer geometry at every zoom level.
+        symbol.setSizeUnit(QgsUnitTypes.RenderMetersInMapUnits)
+        symbol.setSize(1000.)
         layer.renderer().setSymbol(symbol)
         layer.setCustomProperty(POINT_OWNER, True)
         layer.updateExtents()
@@ -367,6 +376,7 @@ class ManualRationalPanel(QWidget):
             with QSignalBlocker(field):
                 field.setText(text)
         self._coordinate_text = texts
+        self._invalidate_point_inputs(POINT_FIELDS)
         try:
             self._draw_marker()
         except (RuntimeError, ValueError) as error:
