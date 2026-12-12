@@ -1,5 +1,6 @@
 """Use temporary plugin roots and simulated QGIS settings, never a user profile."""
 import hashlib
+import os
 from pathlib import Path
 import sys
 import tempfile
