@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.132 (12/12/2026)
+
+- En el método racional, la línea de precipitación Pd-T queda centrada verticalmente entre las filas contiguas. El logotipo de HidroMET conserva el enlace y se muestra al 90 % de su ancho y alto anteriores en ambos modos.
+- En «Cálculo Manual», «Modo normal», «Guardar punto de estudio» e «IC-5.2 Análisis Cuenca» comparten una fila. «Guardar Divisoria» y «Generar capas D8» permanecen ocultos y desactivados hasta volver al modo normal.
+- «Guardar punto de estudio» guarda en un SHP de puntos el centro exacto del círculo de 500 m, seleccionado en el mapa o introducido mediante X e Y, en ETRS89 / UTM 30N. El círculo de consulta sigue siendo temporal y el cierre del cálculo automático se conserva por separado.
+
 # HidroCAUMAX 1.0.131 (12/12/2026)
 
 - El botón «Modo Manual» bajo el logotipo de GEA muestra el texto en verde fluorescente sobre el fondo verde oscuro habitual. Al entrar en el modo manual, «Modo normal» conserva el texto blanco.

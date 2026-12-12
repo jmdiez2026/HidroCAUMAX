@@ -534,6 +534,16 @@ class ManualRationalPanel(QWidget):
             self.point_status.setToolTip(str(error))
             self.recalculate()
 
+    def point_for_export(self):
+        # A keyboard edit can still be pending when the save action fires.
+        if self.x.text().strip() and self.y.text().strip():
+            self._coordinates_committed()
+            if self.point is not None:
+                return self.point
+        self.point_status.setText('Selecciona el punto en el mapa o introduce X e Y antes de guardarlo.')
+        self.point_status.setToolTip('')
+        return None
+
     def start_pick(self, *_):
         if self._disposed or self._picking:
             return

@@ -53,6 +53,9 @@ class ClosureLayersTests(unittest.TestCase):
         target = self.folder / 'Cierre_353387_4725249.shp'
         written, saved = export_closure(353387.1465, 4725249.11019,
                                        self.crs, target)
+        # Release OGR's pooled DBF handle before removing this temporary SHP on Windows.
+        if os.name == 'nt':
+            self.addCleanup(lambda: saved.dataProvider().forceReload())
         self.assertEqual(written, target)
         self.assertTrue(all(target.with_suffix(s).is_file()
                             for s in ('.shp', '.shx', '.dbf', '.prj')))

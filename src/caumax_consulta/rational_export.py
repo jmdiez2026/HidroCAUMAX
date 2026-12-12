@@ -90,7 +90,8 @@ def _place_export_button(dialog, button, grouped=True):
         button.setStyleSheet(BUTTON_STYLE)
         button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'guardar_divisoria_modelo2.svg')))
         button.setIconSize(QSize(22, 22))
-    button.show()
+    # A late attachment must not bring back the boundary action in manual mode.
+    button.setVisible(not dialog.property('HidroCAUMAX/manual_mode'))
 
 
 @dataclass(frozen=True)

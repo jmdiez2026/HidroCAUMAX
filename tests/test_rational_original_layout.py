@@ -368,7 +368,8 @@ class RationalOriginalLayoutTests(unittest.TestCase):
                     self.assertEqual(fmt.anchorHref(), HIDROMET_ESP_URL)
                 iterator += 1
             block = block.next()
-        self.assertEqual(image_heights, [max(1, round(dialog.txtRainfall.height() * .90))])
+        base_height = round(dialog.txtRainfall.height() * .90)
+        self.assertEqual(image_heights, [max(1, round(base_height * .90))])
 
     def test_previously_responsive_dialog_can_restore_its_native_rows_and_size(self):
         responsive = make_rational_dialog_responsive(self.dialog)

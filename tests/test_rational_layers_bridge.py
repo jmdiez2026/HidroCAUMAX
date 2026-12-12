@@ -1174,6 +1174,110 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.assertIs(self.dialog.basinCalc,calculator)
         self.assertIsNone(binding.panel)
 
+    def test_manual_footer_is_one_row_with_early_and_late_boundary_button(self):
+        from caumax_consulta.rational_export import RationalExportBridge, BUTTON_NAME as SAVE_NAME
+        self.dialog.rubberBand = None
+        exporter = RationalExportBridge(self.iface)
+        try:
+            binding = self.attach()
+            point = binding.closure_button
+            original = (point.text(), point.toolTip(), point.styleSheet())
+            for cycle in range(2):
+                binding.manual_button.click()
+                if cycle == 0:
+                    exporter.start()
+                for _ in range(2):
+                    exporter.scan()
+                    self.bridge.scan()
+                    self.app.processEvents()
+                boundary = self.dialog.findChild(QPushButton, SAVE_NAME)
+                self.assertEqual(binding.manual_button.text(), 'Modo normal')
+                self.assertEqual(point.text(), 'Guardar punto de estudio')
+                self.assertIn('#174A79', point.styleSheet())
+                for button in (boundary, binding.d8_button):
+                    self.assertFalse(button.isEnabled())
+                    self.assertTrue(button.isHidden())
+                visible = [binding.manual_button, point, binding.basin_button]
+                self.assertTrue(all(b.isEnabled() and b.isVisible() for b in visible))
+                self.assertEqual(len({b.geometry().center().y() for b in visible}), 1)
+                for left, right in zip(visible, visible[1:]):
+                    self.assertLess(left.geometry().right(), right.geometry().left())
+                for button in visible:
+                    self.assertGreaterEqual(button.width(), button.sizeHint().width())
+                with patch.object(binding.manual_mode.panel, 'open_storm') as opened:
+                    binding.basin_button.click()
+                    opened.assert_called_once_with()
+                binding.manual_button.click()
+                self.bridge.scan()
+                exporter.scan()
+                self.app.processEvents()
+                self.assertEqual((point.text(), point.toolTip(), point.styleSheet()), original)
+                self.assertTrue(binding.d8_button.isVisible() and boundary.isVisible())
+                self.assertEqual(point.y(), boundary.y())
+                self.assertLess(point.y(), binding.d8_button.y())
+        finally:
+            exporter.stop()
+
+    def test_study_point_export_uses_only_valid_manual_coordinates(self):
+        from caumax_consulta import rational_layers_bridge as ui
+        from caumax_consulta import rational_manual_dialog as manual
+        binding = self.attach()
+        native = (self.dialog.txtX.text(), self.dialog.txtY.text())
+        binding.manual_button.click()
+        panel = binding.manual_mode.panel
+        output = Path(self.temp.name) / 'estudio.shp'
+        with patch.object(ui.QFileDialog, 'getSaveFileName') as chooser, \
+                patch.object(ui.QMessageBox, 'warning') as warning, \
+                patch('caumax_consulta.storage_layout.results_root', return_value=Path(self.temp.name)), \
+                patch.object(manual, 'query_zone', return_value=({}, {}, {})), \
+                patch.object(manual, 'query_correctors', return_value=({}, {}, {})):
+            binding.closure_button.click()
+            chooser.assert_not_called()
+            self.assertIn('X e Y', panel.point_status.text())
+            panel.select_point(QgsPointXY(353387.14651812, 4725249.11019012), panel.crs)
+            layer_id = panel.point_layer_id
+            chooser.return_value = ('', '')
+            binding.closure_button.click()
+            self.assertEqual(chooser.call_count, 1)
+            self.assertIn('Guardar punto de estudio', chooser.call_args.args[1])
+            self.assertEqual(Path(chooser.call_args.args[2]).name,
+                             'IC-5.2 Método Racional Punto de estudio.shp')
+            chooser.return_value = (str(output.with_suffix('')), 'Shapefile (*.shp)')
+            binding.closure_button.click()
+            self.bridge.scan()
+            self.assertEqual(chooser.call_count, 2)
+            self.assertIn(output.name, panel.point_status.text())
+            self.assertEqual(panel.point_layer_id, layer_id)
+            self.assertTrue(output.is_file())
+            saved = QgsVectorLayer(str(output), 'Punto', 'ogr')
+            try:
+                self.assertTrue(saved.isValid())
+                self.assertEqual(saved.featureCount(), 1)
+                self.assertEqual(saved.crs().authid(), 'EPSG:25830')
+                self.assertEqual(saved.geometryType(), QgsWkbTypes.PointGeometry)
+                self.assertLess(next(saved.getFeatures()).geometry().asPoint().distance(panel.point), 1e-7)
+            finally:
+                if saved.dataProvider() is not None:
+                    saved.dataProvider().forceReload()
+                sip.delete(saved)
+            panel.x.clear()
+            binding.closure_button.click()
+            self.assertEqual(chooser.call_count, 2)
+            panel.x.setText('350123,12345678')
+            panel.y.setText('4678000,50')
+            chooser.return_value = ('', '')
+            with patch('caumax_consulta.closure_layers.export_closure') as export:
+                binding.closure_button.click()
+                export.assert_not_called()
+                chooser.return_value = (str(output), 'Shapefile (*.shp)')
+                export.return_value = (output, None)
+                binding.closure_button.click()
+                self.assertEqual(export.call_args.args[:2], (350123.12345678, 4678000.5))
+            warning.assert_not_called()
+        binding.manual_button.click()
+        self.assertEqual((self.dialog.txtX.text(), self.dialog.txtY.text()), native)
+        self.assertIsNone(QgsProject.instance().mapLayer(layer_id))
+
     def test_gea_button_saves_rational_closure(self):
         from caumax_consulta import rational_layers_bridge as ui
         from caumax_consulta import closure_layers

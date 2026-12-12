@@ -40,6 +40,8 @@ RATIONAL_CRS = 'EPSG:25830'  # CAUMAX's native outletPoint() is UTM 30N, never c
 BUTTON_NAME = 'btnGenerarCapasResolucionMejoradaHidroCAUMAX'
 PANEL_NAME = 'HidroCAUMAXRationalLayersContainer'
 BASIN_BUTTON_NAME = 'btnCuencaHidrograficaRacionalHidroCAUMAX'
+CLOSURE_TOOLTIP = 'Guardar el punto exacto seleccionado en un SHP amarillo y cargarlo en QGIS.'
+STUDY_POINT_TEXT = 'Guardar punto de estudio'
 BASIN_BUTTON_STYLE = '''
 QPushButton { border: 1px solid #12395F; border-radius: 3px; padding: 1px 3px; }
 ''' + ANALYSIS_BUTTON_COLORS + BASIN_ANALYSIS_ACCENT
@@ -714,7 +716,7 @@ class RationalLayersBridge(QObject):
 
     def _sync_basin(self, binding):
         if binding.dialog.property(MANUAL_PROPERTY):
-            binding.closure_button.setEnabled(False)
+            binding.closure_button.setEnabled(True)
             binding.d8_button.setEnabled(False)
             binding.basin_button.setEnabled(True)
             binding.basin_button.setToolTip(
@@ -974,7 +976,7 @@ class RationalLayersBridge(QObject):
         closure_button.setIcon(QIcon(str(
             Path(__file__).parent / 'assets' / 'guardar_cierre_modelo3.svg')))
         compact_gea_button(closure_button)
-        closure_button.setToolTip('Guardar el punto exacto seleccionado en un SHP amarillo y cargarlo en QGIS.')
+        closure_button.setToolTip(CLOSURE_TOOLTIP)
         basin_button = QPushButton('IC-5.2 Análisis Cuenca', frame)
         basin_button.setObjectName(BASIN_BUTTON_NAME)
         # Model 3 chosen by the user: watershed outline with a magnifying glass,
@@ -1172,9 +1174,30 @@ class RationalLayersBridge(QObject):
                         image.setDevicePixelRatio(ratio)
                         logo.setPixmap(image)
 
+    def _set_manual_footer(self, binding, manual):
+        # Keep each button in its original layout so the independent export
+        # bridge can attach its button before or after a mode switch.
+        frame = binding.container.findChild(QFrame, ACTION_FRAME_NAME)
+        logo = frame.findChild(QVBoxLayout, 'HidroCAUMAXGEAManualColumn')
+        actions = frame.findChild(QVBoxLayout, 'HidroCAUMAXGEATwoRows')
+        direction = QBoxLayout.LeftToRight if manual else QBoxLayout.TopToBottom
+        logo.setDirection(direction)
+        actions.setDirection(direction)
+        binding.d8_button.setVisible(not manual)
+        boundary = frame.findChild(QPushButton, SAVE_BUTTON_NAME)
+        if boundary is not None and boundary.property(EXPORT_OWNER_PROPERTY):
+            boundary.setVisible(not manual)
+        button = binding.closure_button
+        button.setText(STUDY_POINT_TEXT if manual else 'Guardar Cierre')
+        button.setToolTip('Guardar el centro del círculo de estudio como punto SHP.'
+                          if manual else CLOSURE_TOOLTIP)
+        button.setStyleSheet(ACTION_BUTTON_STYLE + (ANALYSIS_BUTTON_COLORS if manual else ''))
+        self._group_save_button(binding)
+
     def _toggle_manual(self, binding):
         mode = binding.manual_mode
         if mode.active:
+            self._set_manual_footer(binding, False)
             mode.deactivate()
             self._sync_basin(binding)
             QTimer.singleShot(0, lambda: self._fit_native_height(binding))
@@ -1188,29 +1211,46 @@ class RationalLayersBridge(QObject):
         binding.picked_point_request = None
         # Manual studies are independent of the DEM and flow-direction layers.
         mode.activate()
+        self._set_manual_footer(binding, True)
         binding.error.hide()
         self._sync_basin(binding)
 
     def _save_closure(self, binding):
         if not self._running or self._bindings.get(id(binding.dialog)) is not binding:
             return
+        panel = binding.manual_mode.panel
+        title = STUDY_POINT_TEXT if panel is not None else 'Guardar Cierre'
         try:
             from .improved_storage import suggested_closure_shapefile
             from .closure_layers import export_closure
-            x, y = map(_number, self._fields(binding.dialog))
-            suggested = suggested_closure_shapefile()
-            path, selected = QFileDialog.getSaveFileName(
-                binding.dialog, 'Guardar Cierre · SHP', str(suggested),
-                'Shapefile (*.shp)')
+            if panel is not None:
+                point = panel.point_for_export()
+                if point is None:
+                    return
+                x, y, crs = point.x(), point.y(), panel.crs
+                suggested = suggested_closure_shapefile().with_name(
+                    'IC-5.2 Método Racional Punto de estudio.shp')
+            else:
+                x, y = map(_number, self._fields(binding.dialog))
+                crs = self._native_crs()
+                suggested = suggested_closure_shapefile()
+            path, _ = QFileDialog.getSaveFileName(
+                binding.dialog, title + ' · SHP', str(suggested), 'Shapefile (*.shp)')
             if not path:
                 return
             if not Path(path).suffix:
                 path += '.shp'
-            target, _ = export_closure(x, y, self._native_crs(), path)
-            binding.error.setText('Sección de cierre guardada en disco: ' + str(target))
-            binding.error.show()
+            if panel is not None:
+                target, _ = export_closure(x, y, crs, path, label='Punto de estudio',
+                                           property_key='HidroCAUMAX/study_point')
+                panel.point_status.setText('Punto de estudio guardado en ' + target.name)
+                panel.point_status.setToolTip(str(target))
+            else:
+                target, _ = export_closure(x, y, crs, path)
+                binding.error.setText('Sección de cierre guardada en disco: ' + str(target))
+                binding.error.show()
         except (ValueError, RuntimeError, OSError) as error:
-            QMessageBox.warning(binding.dialog, 'Guardar Cierre', str(error))
+            QMessageBox.warning(binding.dialog, title, str(error))
 
     def _fit_native_height(self, binding):
         if not self._running or self._bindings.get(id(binding.dialog)) is not binding:

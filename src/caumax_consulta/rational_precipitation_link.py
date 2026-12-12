@@ -19,20 +19,23 @@ _TOOLTIP = ('Abrir HidroMET en el navegador para estimar la serie histórica. '
             'Activa «HidroMET» o el logotipo con el ratón, o usa Tab e Intro.')
 
 
-def _label_html(icon_height=24):
-    # The reference artwork is 46 × 48; retain its proportions inside
-    # a box whose height is 90% of the previous cell-matched logo.
-    icon_height = max(1, round(icon_height * .90))
-    icon_width = max(1, round(icon_height * 46 / 48))
+def _label_html(cell_height=24):
+    # Scale both displayed dimensions from the cell, never from a previous resize.
+    base_height = max(1, round(cell_height * .90))
+    base_width = max(1, round(base_height * 46 / 48))
+    icon_height = max(1, round(base_height * .90))
+    icon_width = max(1, round(base_width * .90))
     source = QUrl.fromLocalFile(str(LOGO_PATH.resolve())).toString(QUrl.FullyEncoded)
     target = escape(HIDROMET_ESP_URL, quote=True)
+    # Qt's inline "middle" shifts the text baseline. Align the image to the line
+    # box and let QLabel vertically center the whole line like its neighbours.
     return (
-        f'<span style="vertical-align: middle; font-weight: normal; color: #000000;">{RAINFALL_QUANTILE} '
+        f'<span style="font-weight: normal; color: #000000;">{RAINFALL_QUANTILE} '
         '<span style="font-style: normal; font-weight: normal; color: #000000;">'
         '[CEDEX] Serie histórica</span> '
         f'<a href="{target}" style="color: #000000; text-decoration: underline;">{HIDROMET_NAME}</a></span> '
         f'<a href="{target}"><img src="{escape(source, quote=True)}" '
-        f'width="{icon_width}" height="{icon_height}" style="vertical-align: middle;" '
+        f'width="{icon_width}" height="{icon_height}" style="vertical-align: top;" '
         f'alt="Logo de {HIDROMET_NAME}" /></a>'
     )
 
@@ -52,11 +55,12 @@ class PrecipitationLink(QObject):
             flags=label.textInteractionFlags(), external=label.openExternalLinks(),
             tooltip=label.toolTip(), cursor=QCursor(label.cursor()),
             explicit_cursor=label.testAttribute(Qt.WA_SetCursor),
-            wrap=label.wordWrap(), focus=label.focusPolicy(),
+            wrap=label.wordWrap(), focus=label.focusPolicy(), alignment=label.alignment(),
             accessible_name=label.accessibleName(),
             accessible_description=label.accessibleDescription(),
         )
         label.setTextFormat(Qt.RichText)
+        label.setAlignment((label.alignment() & ~Qt.AlignVertical_Mask) | Qt.AlignVCenter)
         label.setWordWrap(True)
         label.setTextInteractionFlags(self._original['flags'] |
                                       Qt.LinksAccessibleByMouse | Qt.LinksAccessibleByKeyboard)
@@ -134,6 +138,7 @@ class PrecipitationLink(QObject):
         label.setOpenExternalLinks(original['external'])
         label.setToolTip(original['tooltip'])
         label.setWordWrap(original['wrap'])
+        label.setAlignment(original['alignment'])
         label.setFocusPolicy(original['focus'])
         label.setAccessibleName(original['accessible_name'])
         label.setAccessibleDescription(original['accessible_description'])

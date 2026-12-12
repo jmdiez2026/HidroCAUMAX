@@ -10,7 +10,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QEvent, QPoint, QPointF, Qt, QUrl
-from qgis.PyQt.QtGui import QFont, QImage, QMouseEvent, QTextDocument
+from qgis.PyQt.QtGui import QFont, QImage, QMouseEvent, QTextCharFormat, QTextDocument
 from qgis.PyQt.QtTest import QTest
 from qgis.PyQt.QtWidgets import QApplication, QLabel, QLineEdit
 from qgis.core import QgsApplication
@@ -64,6 +64,7 @@ class RationalPrecipitationLinkTests(unittest.TestCase):
             opened.assert_not_called()
         self.assertEqual(self.label.text(), controller.html)
         self.assertTrue(self.label.wordWrap())
+        self.assertEqual(self.label.alignment(), Qt.AlignLeft | Qt.AlignVCenter)
         self.assertFalse(self.label.openExternalLinks())
         self.assertTrue(self.label.textInteractionFlags() & Qt.LinksAccessibleByMouse)
         self.assertTrue(self.label.textInteractionFlags() & Qt.LinksAccessibleByKeyboard)
@@ -87,23 +88,25 @@ class RationalPrecipitationLinkTests(unittest.TestCase):
                 self.assertEqual(fmt.fontWeight(), QFont.Normal)
         images = [fmt.toImageFormat() for _, fmt in links if fmt.isImageFormat()]
         self.assertEqual(len(images), 1)
-        self.assertEqual((images[0].width(), images[0].height()), (21, 22))
+        self.assertEqual(text_link.verticalAlignment(), QTextCharFormat.AlignNormal)
+        self.assertEqual(images[0].verticalAlignment(), QTextCharFormat.AlignTop)
+        self.assertEqual((images[0].width(), images[0].height()), (19, 20))
         self.assertEqual(Path(QUrl(images[0].name()).toLocalFile()), link.LOGO_PATH.resolve())
 
-    def test_icon_tracks_ninety_percent_of_cell_height_and_detaches_on_dispose(self):
+    def test_icon_scales_both_displayed_dimensions_and_detaches_on_dispose(self):
         field = QLineEdit('80.76')
         self.addCleanup(field.close)
         field.resize(100, 21)
         field.show()
         controller = link.install_precipitation_link(self.label, field)
-        for height in (21, 28, 19):
+        # The previous 19 × 20 px logo in a 22 px cell becomes 17 × 18 px.
+        for height, size in ((21, (16, 17)), (22, (17, 18)), (27, (21, 22)),
+                             (28, (22, 22)), (19, (14, 15)), (22, (17, 18))):
             field.resize(100, height)
             self.app.processEvents()
             _, fragments = self.fragments(self.label.text())
             image = next(fmt.toImageFormat() for _, fmt in fragments if fmt.isImageFormat())
-            expected_height = max(1, round(field.height() * .90))
-            expected_width = max(1, round(expected_height * 46 / 48))
-            self.assertEqual((image.width(), image.height()), (expected_width, expected_height))
+            self.assertEqual((image.width(), image.height()), size)
             self.assertEqual(field.text(), '80.76')
         controller.dispose()
         field.resize(100, 31)
@@ -163,6 +166,7 @@ class RationalPrecipitationLinkTests(unittest.TestCase):
         outside.assert_called_once_with(link.HIDROMET_ESP_URL)
         self.assertEqual(self.label.text(), 'Precipitación (mm)')
         self.assertEqual(self.label.textFormat(), original_format)
+        self.assertEqual(self.label.alignment(), Qt.AlignLeft | Qt.AlignTop)
         self.assertEqual(self.label.textInteractionFlags(), Qt.TextSelectableByMouse)
         self.assertTrue(self.label.openExternalLinks())
         self.assertEqual(self.label.toolTip(), 'Original tooltip')
