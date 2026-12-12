@@ -44,6 +44,8 @@ DEFAULT_CONFIG = {
 
 RUNOFF_BAR_COLOR = '#ef6b64'
 RUNOFF_CUMULATIVE_COLOR = '#8b0000'
+THRESHOLD_COLOR = '#ffeb00'
+RUNOFF_SEPARATOR_COLOR = '#2166a5'
 
 
 def _number(value, decimals=2):
@@ -416,54 +418,121 @@ class StormIdfPlot(_StormPlot):
 
 
 class StormBlocksPlot(_StormPlot):
-    """Rainfall blocks, overlaid SCS runoff and cumulative depth curves."""
+    """Interactive rainfall, runoff increments, cumulative curves and Ci points."""
+    interval_selected = pyqtSignal(int)
+    legend_toggled = pyqtSignal(str)
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.ordinate = 'precipitation'
         self.show_accumulated = True
         self.show_scs_runoff = False
+        self.show_runoff_coefficient = False
+        self.show_precipitation = True
+        self.show_threshold = True
+        self.runoff = None
         self.scs_runoff = ()
+        self.selected_interval = -1
         self.style = deepcopy(DEFAULT_CONFIG['block_style'])
-        self.setAccessibleName('Pluviograma sintético por bloques y precipitación acumulada')
+        self.setAccessibleName('Pluviograma sintético por bloques')
         self.setAccessibleDescription(
-            'Al activar Escorrentía SCS, superpone las aportaciones incrementales de cada intervalo '
-            'en rojo claro sobre las barras azules, y muestra su curva acumulada en rojo oscuro.')
+            'Pulsa un intervalo para marcarlo en la tabla. Pulsa una entrada '
+            'de la leyenda para mostrar u ocultar su serie.')
 
     def set_result(self, result):
         self._full_view = (0., result.duration_minutes if result else 1.)
+        if result is not self.result:
+            self.selected_interval = -1
         if result is None:
+            self.runoff = None
             self.scs_runoff = ()
         super().set_result(result)
 
-    def set_scs_runoff(self, values):
-        self.scs_runoff = tuple(values or ())
+    def set_runoff(self, runoff):
+        self.runoff = runoff
+        self.scs_runoff = runoff.incremental_mm if runoff is not None else ()
         self.updateGeometry()
         self.update()
 
+    def select_interval(self, index):
+        index = index if self.result is not None and 0 <= index < len(self.result.blocks) else -1
+        if index != self.selected_interval:
+            self.selected_interval = index
+            self.update()
+
+    def _show_runoff_bars(self):
+        return self.runoff is not None and self.show_scs_runoff and self.ordinate == 'precipitation'
+
+    def _show_coefficients(self):
+        return self.runoff is not None and self.show_runoff_coefficient
+
     def _right_margin(self):
-        has_runoff_curve = (self.show_scs_runoff and self.ordinate == 'precipitation'
-                            and self.result is not None
-                            and len(self.scs_runoff) == len(self.result.blocks))
-        return (max(58, self.fontMetrics().horizontalAdvance('000,00') + 24)
-                if self.show_accumulated or has_runoff_curve else 24)
+        return (max(42, self.fontMetrics().horizontalAdvance('0,00') + self.fontMetrics().height() + 8)
+                if self.show_accumulated or self._show_coefficients() else 24)
+
+    def legend_items(self):
+        """Return hit rectangles, wrapping labels on narrow screens."""
+        entries = [('precipitation', self.style['color'],
+                    'Precipitación (Pi)' if self.ordinate == 'precipitation' else 'Intensidad (Ii)',
+                    'bar', self.show_precipitation, True)]
+        if self.runoff is not None:
+            entries += [('runoff', RUNOFF_BAR_COLOR, 'Escorrentía (Ei)', 'bar',
+                         self._show_runoff_bars(), self.ordinate == 'precipitation'),
+                        ('threshold', THRESHOLD_COLOR, 'Umbral de escorrentía (Po)', 'point',
+                         self.show_threshold, self.runoff.onset_index is not None),
+                        ('coefficient', '#000000', 'Coeficiente de escorrentía (Ci)', 'point',
+                         self._show_coefficients(), True)]
+        metrics = self.fontMetrics()
+        height = metrics.height() + 5
+        x, y = 6, 3
+        placed = []
+        for key, color, label, kind, visible, available in entries:
+            width = metrics.horizontalAdvance(label) + 22
+            if x > 6 and x + width > self.width() - 3:
+                x, y = 6, y + height
+            placed.append((QRectF(x, y, width, height), key, color, label, kind, visible, available))
+            x += width + 5
+        return placed
+
+    def plot_rect(self):
+        rect = super().plot_rect()
+        legends = self.legend_items()
+        if legends:
+            top = max(rect.top(), legends[-1][0].bottom() + 4)
+            rect.setTop(min(top, rect.bottom() - 1))
+        return rect
+
+    def _draw_legend(self, painter):
+        for box, key, color, label, kind, visible, available in self.legend_items():
+            painter.save()
+            painter.setOpacity(1.0 if visible and available else .4)
+            painter.setPen(QPen(QColor('#333333' if kind == 'point' else color), 1))
+            painter.setBrush(QColor(color))
+            if kind == 'bar':
+                painter.drawRect(QRectF(box.left() + 1, box.center().y() - 4, 10, 8))
+            else:
+                painter.drawEllipse(QPointF(box.left() + 6, box.center().y()), 4, 4)
+            painter.setPen(QColor('#344c5a'))
+            painter.drawText(box.adjusted(15, 0, 0, 0), Qt.AlignLeft | Qt.AlignVCenter, label)
+            painter.restore()
 
     def _draw(self, painter):
         rows = self.result.blocks
+        if not rows:
+            return
         key = 'intensity_mm_h' if self.ordinate == 'intensity' else 'depth_mm'
-        show_runoff = (self.show_scs_runoff and self.ordinate == 'precipitation'
-                       and len(self.scs_runoff) == len(rows))
-        cumulative_runoff = []
-        if show_runoff:
-            running_runoff = 0.0
-            for value in self.scs_runoff:
-                running_runoff += value
-                cumulative_runoff.append(running_runoff)
-        show_secondary_axis = self.show_accumulated or show_runoff
-        cumulative_max = cumulative_ticks = None
-        if show_secondary_axis:
-            cumulative_max, cumulative_ticks = _limits(
-                max(rows[-1].cumulative_mm,
-                    cumulative_runoff[-1] if cumulative_runoff else 0.0) * 1.04)
+        show_runoff = self._show_runoff_bars()
+        show_ci = self._show_coefficients()
+        show_accumulated = self.show_accumulated and not show_ci
+        if show_ci:
+            secondary_max, secondary_ticks = 1., (0., .2, .4, .6, .8, 1.)
+            secondary_title = 'Coef. Escorrentía Ci (adim.)'
+        elif show_accumulated:
+            secondary_max, secondary_ticks = _limits(max(
+                rows[-1].cumulative_mm, self.runoff.total_mm if show_runoff else 0.) * 1.04)
+            secondary_title = 'Acumulada (mm)'
+        else:
+            secondary_max, secondary_ticks, secondary_title = None, (), ''
         maximum, ticks = _limits(max(getattr(row, key) for row in rows) * 1.12)
         end = self.result.duration_minutes
         step = max(1, math.ceil(len(rows) / max(3, self.width() // 55)))
@@ -475,103 +544,145 @@ class StormBlocksPlot(_StormPlot):
             ytitle = 'I (mm/h)' if self.ordinate == 'intensity' else 'P por bloque (mm)'
         self._axes(painter, ticks, maximum, ytitle, xticks, 'Tiempo (min)')
         rect = self.plot_rect()
+        h = self.fontMetrics().height()
         painter.save()
-        painter.setClipRect(rect.adjusted(-1, -1, 1, 1))
+        painter.setClipRect(rect.adjusted(-5, -5, 5, 5))
+        selection = None
         for index, row in enumerate(rows):
             x1, x2 = self._x(row.start_minutes), self._x(row.end_minutes)
             width = max(0, x2 - x1)
             height = getattr(row, key) / maximum * rect.height()
             bar = QRectF(x1, rect.bottom() - height, width, height)
-            painter.setBrush(QColor(self.style['color']))
-            painter.setPen(QPen(QColor(self.style['color']).darker(120), .7))
-            painter.drawRect(bar)
-            if show_runoff and self.scs_runoff[index] > 0:
-                runoff_height = self.scs_runoff[index] / maximum * rect.height()
+            if index == self.selected_interval:
+                selection = QRectF(x1, rect.top(), width, rect.height())
+                painter.fillRect(selection, QColor(255, 214, 75, 58))
+            if self.show_precipitation:
+                painter.setBrush(QColor(self.style['color']))
+                painter.setPen(QPen(QColor(self.style['color']).darker(120), .7))
+                painter.drawRect(bar)
+            e = self.runoff.incremental_mm[index] if show_runoff else 0.
+            runoff_bar = None
+            if e > 0:
+                runoff_height = e / maximum * rect.height()
                 runoff_bar = QRectF(x1, rect.bottom() - runoff_height, width, runoff_height)
                 painter.setBrush(QColor(RUNOFF_BAR_COLOR))
                 painter.setPen(QPen(QColor(RUNOFF_BAR_COLOR).darker(120), .7))
                 painter.drawRect(runoff_bar)
-            if self.labels:
+            if self.labels and self.show_precipitation:
                 text = _number(getattr(row, key))
-                text_width = self.fontMetrics().horizontalAdvance(text) + 5
+                label_width = max(bar.width() + 4, self.fontMetrics().horizontalAdvance(text) + 5)
+                label_y = max(rect.top(), bar.top() - h - 3)
                 painter.setPen(QColor('#284c60'))
-                label_width = max(bar.width() + 4, text_width)
-                label_y = max(rect.top(), bar.top() - self.fontMetrics().height() - 3)
                 painter.drawText(QRectF((x1 + x2 - label_width) / 2, label_y,
-                                       label_width, self.fontMetrics().height()), Qt.AlignCenter, text)
-        if show_runoff:
-            legend_y = 5
-            legend_x = rect.left() + 5
-            legends = [('bar', self.style['color'], 'P bloque')]
-            legends.append(('bar', RUNOFF_BAR_COLOR, 'Esc. bloque'))
-            if self.show_accumulated:
-                legends.append(('line', QColor(self.style['color']).darker(160).name(), 'P acum.'))
-            legends.append(('line', RUNOFF_CUMULATIVE_COLOR, 'Esc. acum.'))
-            for kind, color, label in legends:
-                painter.setPen(QPen(QColor(color), 2 if kind == 'line' else .7))
-                if kind == 'bar':
-                    painter.setBrush(QColor(color))
-                    painter.drawRect(QRectF(legend_x, legend_y + 4, 10, 8))
-                else:
-                    painter.drawLine(QPointF(legend_x, legend_y + 8),
-                                     QPointF(legend_x + 12, legend_y + 8))
-                painter.setPen(QColor('#405768'))
-                text_width = self.fontMetrics().horizontalAdvance(label)
-                painter.drawText(QRectF(legend_x + 15, legend_y, text_width + 2, 16),
-                                 Qt.AlignVCenter, label)
-                legend_x += 17 + text_width + 10
-        if self.show_accumulated:
-            path = QPainterPath(QPointF(self._x(0), rect.bottom()))
-            for row in rows:
-                path.lineTo(QPointF(self._x(row.end_minutes),
-                                   rect.bottom() - row.cumulative_mm / cumulative_max * rect.height()))
-            painter.setPen(self._pen(QColor(self.style['color']).darker(160).name()))
+                                       label_width, h), Qt.AlignCenter, text)
+            # Ei labels remain available independently of the Pi label check.
+            if runoff_bar is not None:
+                text = _number(e)
+                label_width = max(width + 4, self.fontMetrics().horizontalAdvance(text) + 5)
+                label_y = max(rect.top(), runoff_bar.top() - h - 2)
+                if self.labels and self.show_precipitation and abs(label_y - (bar.top() - h - 3)) < h:
+                    label_y = min(rect.bottom() - h, runoff_bar.top() + 1)
+                painter.setPen(QColor(RUNOFF_CUMULATIVE_COLOR))
+                painter.drawText(QRectF((x1 + x2 - label_width) / 2, label_y,
+                                       label_width, h), Qt.AlignCenter, text)
+        if show_accumulated:
+            def curve(values, color):
+                path = QPainterPath(QPointF(self._x(0), rect.bottom()))
+                for row, value in zip(rows, values):
+                    path.lineTo(QPointF(self._x(row.end_minutes),
+                                       rect.bottom() - value / secondary_max * rect.height()))
+                painter.setPen(QPen(QColor(color), 2., Qt.DashLine))
+                painter.setBrush(Qt.NoBrush)
+                painter.drawPath(path)
+
+            if self.show_precipitation:
+                curve((row.cumulative_mm for row in rows), QColor(self.style['color']).darker(160))
+            if show_runoff:
+                curve(self.runoff.cumulative_mm, RUNOFF_CUMULATIVE_COLOR)
+        if self.runoff is not None and self.show_threshold and self.runoff.onset_minutes is not None:
+            painter.setPen(QPen(Qt.black, 1))
+            painter.setBrush(QColor(THRESHOLD_COLOR))
+            painter.drawEllipse(QPointF(self._x(self.runoff.onset_minutes), rect.bottom()), 4.5, 4.5)
+        if show_ci:
+            painter.setPen(QPen(Qt.black, 1))
+            painter.setBrush(Qt.black)
+            for row, e, coefficient in zip(rows, self.runoff.incremental_mm, self.runoff.interval_coefficients):
+                if e > 0:
+                    painter.drawEllipse(QPointF(self._x(row.start_minutes),
+                                       rect.bottom() - coefficient * rect.height()), 3.5, 3.5)
+        if selection is not None:
+            painter.setPen(QPen(QColor('#a27912'), 1.5))
             painter.setBrush(Qt.NoBrush)
-            painter.drawPath(path)
-        if show_runoff:
-            runoff_path = QPainterPath(QPointF(self._x(0), rect.bottom()))
-            for row, value in zip(rows, cumulative_runoff):
-                runoff_path.lineTo(QPointF(self._x(row.end_minutes),
-                                           rect.bottom() - value / cumulative_max * rect.height()))
-            painter.setPen(QPen(QColor(RUNOFF_CUMULATIVE_COLOR), 2.0))
-            painter.setBrush(Qt.NoBrush)
-            painter.drawPath(runoff_path)
+            painter.drawRect(selection)
         painter.restore()
-        if show_secondary_axis:
-            h = self.fontMetrics().height()
-            for value in cumulative_ticks:
-                y = rect.bottom() - value / cumulative_max * rect.height()
+        self._draw_legend(painter)
+        if secondary_max is not None:
+            for value in secondary_ticks:
+                y = rect.bottom() - value / secondary_max * rect.height()
                 painter.setPen(QColor('#405768'))
-                painter.drawText(QRectF(rect.right() + 5, y - h / 2, self._right_margin() - 25, h),
+                painter.drawText(QRectF(rect.right() + 3, y - h / 2, self._right_margin() - h - 5, h),
                                  Qt.AlignLeft | Qt.AlignVCenter, _compact(value))
             painter.save()
-            painter.translate(self.width() - 12, rect.center().y())
+            painter.translate(rect.right() + self._right_margin() - h / 2 - 2, rect.center().y())
             painter.rotate(-90)
-            title = ('Precipitación y escorrentía acumuladas (mm)'
-                     if self.show_accumulated and show_runoff else
-                     'Precipitación acumulada (mm)' if self.show_accumulated else
-                     'Escorrentía acumulada (mm)')
-            if self.fontMetrics().horizontalAdvance(title) > rect.height():
-                title = 'Acumulada (mm)'
-            painter.drawText(QRectF(-rect.height() / 2 - 15, -h / 2, rect.height() + 30, h),
-                             Qt.AlignCenter, title)
+            painter.drawText(QRectF(-rect.height() / 2 - 20, -h / 2, rect.height() + 40, h),
+                             Qt.AlignCenter, secondary_title)
             painter.restore()
 
-    def _hover(self, event):
-        if self.result is None or not self.plot_rect().contains(event.pos()):
-            return
+    def _index_at(self, position):
+        if self.result is None or not self.plot_rect().contains(position):
+            return None
         low, high = self.view
-        minute = low + (event.pos().x() - self.plot_rect().left()) / self.plot_rect().width() * (high - low)
-        row_index = next((index for index, row in enumerate(self.result.blocks)
-                          if row.start_minutes <= minute <= row.end_minutes), None)
-        if row_index is not None:
-            row = self.result.blocks[row_index]
-            details = (f"Bloque {row.index}: {_compact(row.start_minutes)}–{_compact(row.end_minutes)} min\n"
-                       f"P = {_number(row.depth_mm)} mm; I = {_number(row.intensity_mm_h)} mm/h\n"
-                       f"Acumulada = {_number(row.cumulative_mm)} mm")
-            if len(self.scs_runoff) == len(self.result.blocks):
-                details += f"\nEscorrentía SCS del intervalo = {_number(self.scs_runoff[row_index])} mm"
-            QToolTip.showText(event.globalPos(), details, self)
+        minute = low + (position.x() - self.plot_rect().left()) / self.plot_rect().width() * (high - low)
+        for index, row in enumerate(self.result.blocks):
+            if row.start_minutes <= minute < row.end_minutes:
+                return index
+        if math.isclose(minute, self.result.duration_minutes, rel_tol=1e-10):
+            return len(self.result.blocks) - 1
+        return None
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and self.result is not None:
+            for box, key, _color, _label, _kind, _visible, available in self.legend_items():
+                if available and box.contains(event.pos()):
+                    self.legend_toggled.emit(key)
+                    event.accept()
+                    return
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        drag = self._drag
+        if event.button() == Qt.LeftButton and drag is not None:
+            if (event.pos() - drag[0]).manhattanLength() <= 4:
+                index = self._index_at(event.pos())
+                if index is not None:
+                    self.select_interval(index)
+                    self.interval_selected.emit(index)
+        super().mouseReleaseEvent(event)
+
+    def _hover(self, event):
+        if self.result is None:
+            return
+        for box, key, _color, label, _kind, visible, available in self.legend_items():
+            if available and box.contains(event.pos()):
+                self.setCursor(Qt.PointingHandCursor)
+                QToolTip.showText(event.globalPos(), ('Ocultar ' if visible else 'Mostrar ') + label, self)
+                return
+        self.unsetCursor()
+        index = self._index_at(event.pos())
+        if index is None:
+            return
+        row = self.result.blocks[index]
+        details = (f"Bloque {row.index}: {_compact(row.start_minutes)}–{_compact(row.end_minutes)} min\n"
+                   f"P = {_number(row.depth_mm)} mm; I = {_number(row.intensity_mm_h)} mm/h\n"
+                   f"∑P = {_number(row.cumulative_mm)} mm")
+        if self.runoff is not None:
+            details += (f"\nEi = {_number(self.runoff.incremental_mm[index])} mm; "
+                        f"∑Ei = {_number(self.runoff.cumulative_mm[index])} mm; "
+                        f"Ci = {_number(self.runoff.interval_coefficients[index])}")
+            if index == self.runoff.onset_index:
+                details += f"\nPo = {_number(self.runoff.threshold_mm)} mm · Inicio de escorrentía"
+        QToolTip.showText(event.globalPos(), details, self)
 
 
 class StormBlocksWidget(QWidget):
