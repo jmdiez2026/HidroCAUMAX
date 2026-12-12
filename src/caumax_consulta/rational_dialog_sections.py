@@ -18,7 +18,7 @@ RIVER_TOGGLE_NAME = 'HidroCAUMAXRiverSearchToggle'
 # Captions also used when restoring a saved result before the layout is applied.
 VARIABLE_CAPTIONS = {
     'label_2': 'Área: A (km2)',
-    'labelCorrectedRainfall': 'Precipitación corregida: Pd-T · FRA · [1+Ccc] (mm)',
+    'labelCorrectedRainfall': 'Precipitación corregida: Pd-T · FRA · [1+(Ccc/100)] (mm)',
     'label_7': 'Tiempo de concentración: Tc (h)',
     'label_12': 'Factor Reductor Área: FRA (adim.)',
     'label_19': 'Umbral de Escorrentía: Po (mm)',

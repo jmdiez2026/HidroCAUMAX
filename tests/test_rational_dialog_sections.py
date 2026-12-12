@@ -116,7 +116,7 @@ class RationalCompactSectionsTests(unittest.TestCase):
             'groupBox_2': 'Periodo de retorno (entre 2 y 500; desplegable o manual)',
             'chkOrdinaryMaxFlood': 'Máxima Crecida Ordinaria (MCO)',
             'label_2': 'Área: A (km2)',
-            'labelCorrectedRainfall': 'Precipitación corregida: Pd-T · FRA · [1+Ccc] (mm)',
+            'labelCorrectedRainfall': 'Precipitación corregida: Pd-T · FRA · [1+(Ccc/100)] (mm)',
             'label_7': 'Tiempo de concentración: Tc (h)',
             'label_12': 'Factor Reductor Área: FRA (adim.)',
             'label_19': 'Umbral de Escorrentía: Po (mm)',
