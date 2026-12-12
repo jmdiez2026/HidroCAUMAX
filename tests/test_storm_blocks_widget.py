@@ -518,9 +518,13 @@ class StormBlocksWidgetTests(unittest.TestCase):
         plot = w.block_plot
         data = w.runoff_snapshot()
         self.assertIsNotNone(data)
-        self.assertIn('Precipitación total: P = ' + ui._number(w.result.total_depth_mm),
-                      w.runoff_comparison_label.text())
-        self.assertIn('Inicio: t = ' + ui._number(data.onset_minutes), w.runoff_comparison_label.text())
+        # Qt can select the compact captions depending on the font and available width.
+        summary = w.runoff_comparison_label.text()
+        for key, value in (('P', w.result.total_depth_mm), ('Po', data.threshold_mm), ('E', data.total_mm)):
+            self.assertIn(f'{key} = {ui._number(value)} mm', summary)
+        self.assertIn(f'Inicio: t = {ui._number(data.onset_minutes)} min', summary)
+        self.assertIn(f'C = {ui._number(data.event_coefficient, 3)} '
+                      f'({ui._number(100 * data.event_coefficient)} %)', summary)
         layout = w.block_panel.layout()
         self.assertLess(layout.indexOf(w.block_controls), layout.indexOf(plot))
         self.assertIs(w.runoff_comparison_label.parent(), w.block_controls)
