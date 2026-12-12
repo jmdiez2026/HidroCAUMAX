@@ -677,6 +677,10 @@ class RationalInputsBridge(QObject):
                 return original(*args, **kwargs)
             precipitation_context = nullcontext()
             if stage == 'flow':
+                edits = getattr(owner, '_hidrocaumax_intermediate_edits', None)
+                if edits is not None and edits.active:
+                    edits.sync(force=True)
+                    return None
                 factory = getattr(owner, '_hidrocaumax_precipitation_context', None)
                 if callable(factory):
                     try:

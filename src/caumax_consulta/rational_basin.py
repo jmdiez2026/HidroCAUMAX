@@ -98,6 +98,12 @@ def capture_effective_inputs(dialog):
     blank, represented explicitly by None. A partial or invalid native form
     has no snapshot, preserving compatibility with other CAUMAX versions.
     """
+    edits = getattr(dialog, '_hidrocaumax_intermediate_edits', None)
+    if edits is not None and edits.active:
+        try:
+            return _validate_effective_inputs(edits.effective_inputs())
+        except ValueError:
+            return None
     values = {}
     for name in EFFECTIVE_INPUT_FIELDS:
         widget = getattr(dialog, name, None)
@@ -115,8 +121,10 @@ def capture_effective_inputs(dialog):
 
 def capture_effective_input_edits(dialog):
     """Preserve native edit flags separately from numerical inputs."""
+    edits = getattr(dialog, '_hidrocaumax_intermediate_edits', None)
+    manual = edits.edited_names() if edits is not None else set()
     return [name for name in EFFECTIVE_INPUT_FIELDS
-            if bool(getattr(getattr(dialog, name, None), 'hasBeenEdited', False))]
+            if name in manual or bool(getattr(getattr(dialog, name, None), 'hasBeenEdited', False))]
 
 
 def _validate_flow_result(value):

@@ -2,7 +2,7 @@
 import math
 
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import QObject, QSignalBlocker, QTimer, Qt
+from qgis.PyQt.QtCore import QObject, QSignalBlocker, QTimer, Qt, QVariant
 from qgis.PyQt.QtGui import QFont
 from qgis.PyQt.QtWidgets import (
     QComboBox, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
@@ -10,17 +10,19 @@ from qgis.PyQt.QtWidgets import (
 )
 from qgis.core import (
     QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsCsException, QgsFeature,
-    QgsGeometry, QgsMarkerSymbol, QgsPointXY, QgsProject, QgsUnitTypes, QgsVectorLayer,
+    QgsField, QgsFields, QgsFillSymbol, QgsPointXY, QgsProcessingUtils, QgsProject,
+    QgsVectorFileWriter, QgsVectorLayer, QgsWkbTypes,
 )
 from qgis.gui import QgsMapToolEmitPoint
 
 from .climate_cedex import SCENARIOS, HORIZONS
 from .native_point_selector import style_point_selector
 from .rational_manual import (
-    FIELDS, CAPTIONS, FORMULAS, FLOW_FORMULA, POINT_FIELDS,
+    FIELDS, FORMULAS, FLOW_FORMULA, POINT_FIELDS,
     calculate_manual, number, period_number,
 )
-from .rational_manual_point import query_point
+from .rational_manual_correctors import query_correctors
+from .rational_manual_point import STUDY_RADIUS_M, query_zone, study_polygon
 from .rational_precipitation_link import install_precipitation_link
 
 
@@ -32,7 +34,7 @@ MANUAL_STYLE = (
     'QPushButton:hover { background-color: #246d3c; } '
     'QPushButton:checked { background-color: #0e3c1f; }'
 )
-POINT_LAYER_NAME = 'HidroCAUMAX · Punto de cálculo manual (r = 500 m)'
+POINT_LAYER_NAME = 'HidroCAUMAX · Círculo de estudio (r = 500 m)'
 POINT_OWNER = 'HidroCAUMAX/manual_point'
 
 
@@ -41,7 +43,7 @@ def _display(value):
 
 
 class ManualRationalPanel(QWidget):
-    """Own only manual widgets, a temporary point marker and its map tool."""
+    """Manual inputs, study polygon, independent map tool and design storm."""
 
     def __init__(self, owner, iface, *, initial_period=100, dem_path=''):
         super().__init__(owner)
@@ -51,14 +53,19 @@ class ManualRationalPanel(QWidget):
         self.crs = QgsCoordinateReferenceSystem('EPSG:25830')
         self.dem_path = dem_path
         self.overrides = {}
-        self.sampled = {}
-        self.sample_notes = {}
+        self.sampled = {'ccc': 0.}
+        self.sample_notes = {'ccc': 'Sin cambio climático'}
+        self._storm = None
+        self.geometry = None
+        self._layer_warning = ''
+        self._scenario_index = 0
         self.sample_errors = {}
         self.result = None
         self.point = None
         self.point_layer_id = None
         self._tool = None
         self._previous_tool = None
+        self._pick_layers = None
         self._picking = False
         self._disposed = False
         self._coordinate_text = None
@@ -68,13 +75,17 @@ class ManualRationalPanel(QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(3)
 
-        period_group = QGroupBox('Periodo de retorno (entre 2 y 500 años)', self)
+        period_group = QGroupBox('Periodo de retorno y cambio climático', self)
         period_grid = QGridLayout(period_group)
         period_grid.setContentsMargins(5, 6, 5, 3)
         period_grid.setSpacing(3)
         self.period_combo = QComboBox(period_group)
         self.period_combo.setObjectName('HidroCAUMAXManualReturnPeriod')
         self.period_combo.setEditable(True)
+        self.period_combo.setInsertPolicy(QComboBox.NoInsert)
+        self.period_combo.setToolTip(
+            'Selecciona un periodo o escribe un valor entre 2 y 500 años. '
+            'Se interpolan Pd, FT y las tasas climáticas disponibles.')
         self.period_combo.addItems(['2', '5', '10', '25', '100', '500'])
         try:
             t = period_number(initial_period)
@@ -82,18 +93,16 @@ class ManualRationalPanel(QWidget):
             t = 100.
         self.period_combo.setCurrentText(f'{t:g}'.replace('.', ','))
         self.period_combo.setFixedWidth(75)
-        period_grid.addWidget(QLabel('Periodo de retorno', period_group), 0, 0)
+        period_grid.addWidget(QLabel('Periodo de retorno (años)', period_group), 0, 0)
         period_grid.addWidget(self.period_combo, 0, 1, Qt.AlignLeft)
+        period_grid.addWidget(QLabel('Selecciona o escribe un valor de 2 a 500', period_group), 0, 2)
         self.climate_combo = QComboBox(period_group)
         self.climate_combo.setObjectName('HidroCAUMAXManualClimateScenario')
+        self.climate_combo.addItem('Sin cambio climático', (None, None))
         for scenario in SCENARIOS:
             for horizon in HORIZONS:
                 self.climate_combo.addItem(f'{scenario} · {horizon}', (scenario, horizon))
-        # QVariant comparison of Python tuples in findData varies across Qt
-        # bindings. Use the actual catalogue order and verify the default.
-        default_index = next((i for i in range(self.climate_combo.count())
-                              if tuple(self.climate_combo.itemData(i)) == ('RCP4.5', '2041-2070')), 0)
-        self.climate_combo.setCurrentIndex(default_index)
+        self.climate_combo.setCurrentIndex(0)
         self.climate_combo.setToolTip(
             'Escenario y horizonte CEDEX de Ccc. Se consulta automáticamente al seleccionar el punto '
             'o cambiar T o esta alternativa. El valor obtenido sigue siendo editable.')
@@ -102,7 +111,7 @@ class ManualRationalPanel(QWidget):
         period_grid.setColumnStretch(2, 1)
         root.addWidget(period_group)
 
-        self.point_group = QGroupBox('Punto de cálculo (opcional)', self)
+        self.point_group = QGroupBox('Punto de estudio · radio de 500 m', self)
         points = QGridLayout(self.point_group)
         points.setContentsMargins(5, 6, 5, 3)
         points.setSpacing(3)
@@ -121,11 +130,14 @@ class ManualRationalPanel(QWidget):
         points.addWidget(self.y, 0, 3)
         self.pick_button = QPushButton('Seleccionar en mapa', self.point_group)
         self.pick_button.setObjectName('HidroCAUMAXManualPickPoint')
+        self.pick_button.setAutoDefault(False)
         style_point_selector(self.pick_button)
-        self.pick_button.setToolTip('Pulsa una vez en el mapa: se consultan Pd, Ccc e I1/Id sin delimitar cuenca.')
+        self.pick_button.setToolTip(
+            'Pulsa en cualquier lugar de Google Relieve o del mapa actual, sin ajuste a la red. '
+            'Se crea un SHP temporal de 500 m de radio. Introduce el área de la cuenca por separado.')
         self.pick_button.clicked.connect(self.start_pick)
         points.addWidget(self.pick_button, 0, 4)
-        self.point_status = QLabel('Sin punto: puedes introducir todos los datos manualmente.', self.point_group)
+        self.point_status = QLabel('Selecciona un punto en el mapa o introduce los datos a mano.', self.point_group)
         self.point_status.setWordWrap(True)
         self.point_status.setStyleSheet('color: #506575;')
         points.addWidget(self.point_status, 1, 0, 1, 5)
@@ -146,6 +158,7 @@ class ManualRationalPanel(QWidget):
             edit.setObjectName('HidroCAUMAXManual_' + key)
             edit.setAccessibleName(caption)
             edit.setFixedWidth(max(82, edit.fontMetrics().horizontalAdvance('-99999,99') + 14))
+            edit.setFixedHeight(max(23, edit.fontMetrics().height() + 6))
             edit.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
             edit.setTextMargins(3, 0, 2, 0)
             if key in ('area', 'intensity', 'c', 'kt'):
@@ -189,6 +202,7 @@ class ManualRationalPanel(QWidget):
         line.addWidget(self.result_period)
         line.addStretch(1)
         self.close_button = QPushButton('Cerrar', result_group)
+        self.close_button.setAutoDefault(False)
         self.close_button.clicked.connect(owner.close)
         line.addWidget(self.close_button)
         result_layout.addLayout(line)
@@ -212,6 +226,8 @@ class ManualRationalPanel(QWidget):
             self.overrides[key] = text
         else:
             self.overrides.pop(key, None)
+        if key == 'ccc':
+            self._show_climate_override()
         self.recalculate()
         # A cleared field may immediately recover a computed or sampled value.
         # Let the next keystroke replace it instead of appending to it.
@@ -232,17 +248,22 @@ class ManualRationalPanel(QWidget):
                     edit.setText(_display(result.values[key]))
             # Editing a derived value makes it a manual override; clearing it
             # restores the calculation. Raster inputs are replaced at a new point.
-            background = ('#ffe5e5' if error else '#dbeaff' if origin == 'manual'
+            background = ('#ffe5e5' if error else '#fff1f1' if key == 'ccc'
                           else '#eaf4ff' if origin == 'raster' else '#ffffff')
             color = '#c00000' if key == 'ccc' else '#000000'
-            edit.setStyleSheet(f'QLineEdit {{ background-color: {background}; color: {color}; }}')
+            marker = 'border: 1px solid #a6b0b7; border-radius: 2px;'
+            if origin == 'manual':
+                marker += ' border-left: 3px solid #197047;'
+            style = f'QLineEdit {{ background-color: {background}; color: {color}; {marker} }}'
+            if edit.styleSheet() != style:
+                edit.setStyleSheet(style)
             tips = []
             if key in FORMULAS:
                 tips.append(FORMULAS[key])
             if origin == 'manual':
                 tips.append('Valor introducido por el usuario. Bórralo para recuperar el cálculo automático.')
             elif origin == 'raster':
-                tips.append(self.sample_notes.get(key, 'Valor de la celda ráster en el punto.'))
+                tips.append(self.sample_notes.get(key, 'Valor obtenido en el punto de estudio.'))
             elif origin == 'calculated':
                 tips.append('Calculado automáticamente. Puedes sustituirlo por un valor manual.')
             if key in self.sample_errors and origin != 'manual':
@@ -257,37 +278,78 @@ class ManualRationalPanel(QWidget):
             self.status.setText(' · '.join(messages))
             self.status.setStyleSheet('color: #a00000;')
         elif result.flow is None:
-            self.status.setText('Introduce los datos necesarios. Azul: dato manual o ráster; blanco: cálculo automático.')
+            self.status.setText('Introduce el área y Po. Para Tc puedes indicar su valor o la longitud y las dos cotas.')
             self.status.setStyleSheet('color: #506575;')
         else:
-            self.status.setText('Caudal calculado automáticamente. Los valores manuales prevalecen hasta borrarlos.')
+            self.status.setText('La marca verde indica un valor manual. Bórralo para recuperar el cálculo.')
             self.status.setStyleSheet('color: #176b32;')
 
-    def _period_changed(self, *_):
-        if self.point is None:
-            self.recalculate()
-        else:
-            self._queue_point_refresh(('pd', 'ccc'))
+        if self._storm is not None and not sip.isdeleted(self._storm):
+            self._storm.update_result(result)
 
-    def _climate_changed(self, *_):
+    def open_storm(self):
+        if self._disposed:
+            return
+        from .rational_manual_storm import ManualStormDialog
+        if self._storm is None or sip.isdeleted(self._storm):
+            self._storm = ManualStormDialog(self.owner)
+        self._storm.update_result(self.result)
+        self._storm.show()
+        self._storm.raise_()
+        self._storm.activateWindow()
+
+    def _period_changed(self, *_):
+        # I1/Id and βm are independent of T. Explicit edits remain authoritative.
+        self._queue_point_refresh(('pd', 'ft', 'ccc'))
+
+    def _show_climate_override(self):
+        # The combo must never say "Sin cambio climático" while a manually
+        # entered positive or negative rate is being applied.
+        combo = self.climate_combo
+        with QSignalBlocker(combo):
+            manual = combo.findText('Ccc manual')
+            if 'ccc' in self.overrides:
+                if manual < 0:
+                    combo.addItem('Ccc manual')
+                combo.setCurrentIndex(combo.count() - 1)
+            elif manual >= 0:
+                combo.setCurrentIndex(self._scenario_index)
+                combo.removeItem(manual)
+
+    def _climate_changed(self, index):
+        self._scenario_index = index
+        self.overrides.pop('ccc', None)
+        self._show_climate_override()
         self._queue_point_refresh(('ccc',))
 
-    def _invalidate_point_inputs(self, keys):
-        # Clear the previous selection immediately. An edit made after this
-        # change takes precedence over the pending raster response.
+    def _invalidate_point_inputs(self, keys, *, new_point=False):
         for key in keys:
-            self.overrides.pop(key, None)
+            if new_point:
+                self.overrides.pop(key, None)
             self.sampled.pop(key, None)
             self.sample_notes.pop(key, None)
             self.sample_errors.pop(key, None)
+        if new_point:
+            self._show_climate_override()
+        if self._scenario_index == 0:
+            self.sampled['ccc'] = 0.
+            self.sample_notes['ccc'] = 'Sin cambio climático'
         self.recalculate()
 
     def _queue_point_refresh(self, keys):
-        if self.point is None or self._disposed:
+        if self._disposed:
             return
         self._invalidate_point_inputs(keys)
+        if self.point is None:
+            return
         self._refresh_keys.update(keys)
-        self.point_status.setText('Consultando los rásteres en el punto…')
+        if self._scenario_index == 0:
+            self._refresh_keys.discard('ccc')
+        if not self._refresh_keys:
+            self._refresh_timer.stop()
+            self._point_summary()
+            return
+        self.point_status.setText('Consultando los datos del círculo de estudio…')
         self._refresh_timer.start()
 
     def _refresh_point_inputs(self):
@@ -298,32 +360,55 @@ class ManualRationalPanel(QWidget):
         self._sample_point(keys)
 
     def _sample_point(self, keys):
-        scenario, horizon = self.climate_combo.currentData()
+        scenario, horizon = self.climate_combo.itemData(self._scenario_index)
         try:
             period = period_number(self.period_combo.currentText())
         except ValueError:
-            # I1/Id is independent of T; allow it to resolve even during a
-            # temporary invalid return-period edit, never reuse the old Pd/Ccc.
             period = None
-        try:
-            values, notes, errors = query_point(
-                self.point, self.crs, period, scenario, horizon,
-                project=self.project, dem_path=self.dem_path, keys=keys)
-        except (AttributeError, OSError, RuntimeError, TypeError, ValueError) as error:
-            values, notes, errors = {}, {}, {k: str(error) for k in keys}
-        self.sampled.update(values)
-        self.sample_notes.update(notes)
-        self.sample_errors.update(errors)
-        names = {'pd': 'Pd', 'ccc': 'Ccc', 'torrentiality': 'I1/Id'}
-        messages = [names[k] for k in POINT_FIELDS if k in self.sampled]
-        text = 'Consulta puntual: ' + (', '.join(messages) if messages else 'sin datos válidos') + '.'
-        if self.sample_errors:
-            text += ' Sin dato: ' + ', '.join(names[k] for k in POINT_FIELDS if k in self.sample_errors) + '.'
+        requested = set(keys)
+        if scenario is None:
+            requested.discard('ccc')
+        zonal = requested.intersection(('pd', 'ccc', 'torrentiality'))
+        regional = requested.intersection(('beta', 'ft'))
+        for source, args, selection, kw in (
+            (query_zone, (self.geometry, self.crs, period, scenario, horizon), zonal,
+             dict(project=self.project, dem_path=self.dem_path)),
+            (query_correctors, (self.point, period), regional, {}),
+        ):
+            if not selection:
+                continue
+            try:
+                values, notes, errors = source(*args, keys=selection, **kw)
+            except (AttributeError, OSError, RuntimeError, TypeError, ValueError, QgsCsException) as error:
+                self.sample_errors.update({k: str(error) for k in selection})
+                continue
+            self.sampled.update(values)
+            self.sample_notes.update(notes)
+            self.sample_errors.update(errors)
+        self._point_summary()
+        self.recalculate()
+
+    def _point_summary(self):
+        names = {'pd': 'Pd', 'ccc': 'Ccc', 'torrentiality': 'I1/Id', 'beta': 'βm', 'ft': 'FT'}
+        labels = [names[k] for k in ('pd', 'torrentiality', 'ccc')
+                  if k in self.sampled and (k != 'ccc' or self._scenario_index)]
+        text = 'Media del círculo para ' + ', '.join(labels) if labels else 'Círculo de estudio de 500 m'
+        regional = [names[k] for k in ('beta', 'ft') if k in self.sampled]
+        if regional:
+            text += ' · ' + ' y '.join(regional) + ' de la región del punto'
+        missing = [names[k] for k in POINT_FIELDS if k in self.sample_errors]
+        if missing:
+            text += ' · Sin datos de ' + ', '.join(missing)
+        if any('Cobertura parcial' in note for note in self.sample_notes.values()):
+            text += ' · Cobertura parcial'
+        if 'extensión espacial' in self.sample_notes.get('ccc', ''):
+            text += ' · Ccc estimada'
+        if self._layer_warning:
+            text += ' · ' + self._layer_warning
         self.point_status.setText(text)
         self.point_status.setToolTip('\n'.join(
             [self.sample_notes[k] for k in POINT_FIELDS if k in self.sample_notes]
-            + [names[k] + ': ' + self.sample_errors[k] for k in POINT_FIELDS if k in self.sample_errors]))
-        self.recalculate()
+            + [names[k] + ' · ' + self.sample_errors[k] for k in POINT_FIELDS if k in self.sample_errors]))
 
     def _remove_marker(self):
         if self.point_layer_id is not None:
@@ -336,30 +421,39 @@ class ManualRationalPanel(QWidget):
             self.point_layer_id = None
 
     def _draw_marker(self):
+        """Write an actual polygon SHP in QGIS's per-session processing folder."""
         self._remove_marker()
-        layer = QgsVectorLayer('Point?crs=EPSG:25830', POINT_LAYER_NAME, 'memory')
-        feature = QgsFeature(layer.fields())
-        feature.setGeometry(QgsGeometry.fromPointXY(self.point))
-        ok, _ = layer.dataProvider().addFeatures([feature])
-        if not ok:
-            raise RuntimeError('No se pudo crear el círculo de referencia del punto.')
-        symbol = QgsMarkerSymbol.createSimple({
-            'name': 'circle', 'color': '0,0,0,0',
-            'outline_color': '23,91,46,255', 'outline_width': '0.65',
-            'outline_style': 'solid', 'joinstyle': 'round',
+        fields = QgsFields()
+        for name in ('X_UTM', 'Y_UTM', 'RADIO_M'):
+            fields.append(QgsField(name, QVariant.Double, len=20, prec=8))
+        path = QgsProcessingUtils.generateTempFilename('HidroCAUMAX_estudio_500m.shp')
+        options = QgsVectorFileWriter.SaveVectorOptions()
+        options.driverName = 'ESRI Shapefile'
+        options.fileEncoding = 'UTF-8'
+        writer = QgsVectorFileWriter.create(path, fields, QgsWkbTypes.Polygon, self.crs,
+                                            self.project.transformContext(), options)
+        if writer.hasError() != QgsVectorFileWriter.NoError:
+            raise RuntimeError(writer.errorMessage())
+        feature = QgsFeature(fields)
+        feature.setAttributes([self.point.x(), self.point.y(), STUDY_RADIUS_M])
+        feature.setGeometry(self.geometry)
+        if not writer.addFeature(feature):
+            raise RuntimeError(writer.lastError())
+        del writer  # Close the files before opening the layer through OGR.
+        layer = QgsVectorLayer(path, POINT_LAYER_NAME, 'ogr')
+        if not layer.isValid() or layer.featureCount() != 1:
+            raise RuntimeError('No se pudo cargar el polígono de estudio.')
+        symbol = QgsFillSymbol.createSimple({
+            'color': '0,0,0,0', 'style': 'no', 'outline_color': '23,91,46,255',
+            'outline_width': '0.65', 'outline_style': 'solid', 'joinstyle': 'round',
         })
-        # The marker size is its diameter. Keep the actual sampled point
-        # available as the layer geometry at every zoom level.
-        symbol.setSizeUnit(QgsUnitTypes.RenderMetersInMapUnits)
-        symbol.setSize(1000.)
         layer.renderer().setSymbol(symbol)
         layer.setCustomProperty(POINT_OWNER, True)
-        layer.updateExtents()
         self.project.addMapLayer(layer)
         self.point_layer_id = layer.id()
 
     def select_point(self, point, crs=None):
-        """One exact map click automatically replaces the three raster inputs."""
+        """Use the unsnapped click for the polygon and regional correction factors."""
         if self._disposed:
             return
         self._refresh_timer.stop()
@@ -369,6 +463,7 @@ class ManualRationalPanel(QWidget):
             transformed = QgsCoordinateTransform(crs, self.crs, self.project).transform(transformed)
         if not all(math.isfinite(value) for value in (transformed.x(), transformed.y())):
             raise ValueError('Las coordenadas no son válidas.')
+        self.geometry = study_polygon(transformed)
         self.point = transformed
         texts = tuple(f'{value:.8f}'.rstrip('0').rstrip('.').replace('.', ',')
                       for value in (transformed.x(), transformed.y()))
@@ -376,11 +471,12 @@ class ManualRationalPanel(QWidget):
             with QSignalBlocker(field):
                 field.setText(text)
         self._coordinate_text = texts
-        self._invalidate_point_inputs(POINT_FIELDS)
+        self._invalidate_point_inputs(POINT_FIELDS, new_point=True)
+        self._layer_warning = ''
         try:
             self._draw_marker()
-        except (RuntimeError, ValueError) as error:
-            self.point_status.setToolTip(str(error))
+        except (OSError, RuntimeError, TypeError, ValueError) as error:
+            self._layer_warning = 'No se pudo mostrar el polígono. ' + str(error)
         self._sample_point(POINT_FIELDS)
 
     def _coordinates_committed(self):
@@ -391,18 +487,42 @@ class ManualRationalPanel(QWidget):
             return
         try:
             self.select_point(QgsPointXY(number(texts[0]), number(texts[1])), self.crs)
-        except (ValueError, RuntimeError, TypeError) as error:
-            self.point = None
+        except (ValueError, RuntimeError, TypeError, QgsCsException) as error:
+            self.point = self.geometry = None
             self._coordinate_text = None
             self._remove_marker()
             self._refresh_timer.stop()
             self._refresh_keys.clear()
-            self.sampled.clear()
-            self.sample_notes.clear()
-            self.sample_errors.clear()
+            self._invalidate_point_inputs(POINT_FIELDS, new_point=True)
             self.point_status.setText('Coordenadas incompletas o no válidas; consulta puntual no disponible.')
             self.point_status.setToolTip(str(error))
             self.recalculate()
+
+    def _show_relief_for_pick(self, canvas):
+        """Use the loaded relief basemap without changing the project's layer tree."""
+        from .native_layers_view import TERRAIN_PROPERTY
+
+        if canvas.theme():
+            return  # A QGIS map theme owns its layer list.
+        previous = canvas.layers()
+        candidates = previous + list(self.project.mapLayers().values())
+        relief = next((layer for layer in candidates if layer.isValid() and (
+            layer.customProperty(TERRAIN_PROPERTY, False)
+            or layer.name().strip().casefold() in ('google terrain', 'google relieve'))), None)
+        if relief is not None and previous != [relief]:
+            self._pick_layers = (relief, previous)
+            canvas.setLayers([relief])
+            canvas.refresh()
+
+    def _restore_pick_layers(self, canvas):
+        if self._pick_layers is None:
+            return
+        relief, previous = self._pick_layers
+        self._pick_layers = None
+        # Do not undo a change made by the user or a different map tool.
+        if not canvas.theme() and canvas.layers() == [relief]:
+            canvas.setLayers([layer for layer in previous if not sip.isdeleted(layer)])
+            canvas.refresh()
 
     def start_pick(self, *_):
         if self._disposed or self._picking:
@@ -414,6 +534,7 @@ class ManualRationalPanel(QWidget):
         self._tool.deactivated.connect(self._picker_deactivated)
         self._picking = True
         canvas.setMapTool(self._tool)
+        self._show_relief_for_pick(canvas)
         self.owner.showMinimized()
 
     def _finish_pick(self, *, restore_dialog=True):
@@ -424,6 +545,7 @@ class ManualRationalPanel(QWidget):
         self._tool = self._previous_tool = None
         try:
             canvas = self.iface.mapCanvas()
+            self._restore_pick_layers(canvas)
             if tool is not None and canvas.mapTool() is tool:
                 if previous is not None and not sip.isdeleted(previous):
                     canvas.setMapTool(previous)
@@ -459,6 +581,10 @@ class ManualRationalPanel(QWidget):
             return
         self._disposed = True
         self._refresh_timer.stop()
+        if self._storm is not None and not sip.isdeleted(self._storm):
+            self._storm.dispose()
+            self._storm.deleteLater()
+            self._storm = None
         self._finish_pick(restore_dialog=False)
         self._remove_marker()
 
@@ -510,7 +636,7 @@ class RationalManualMode(QObject):
         index = root.indexOf(self.footer)
         root.insertWidget(index if index >= 0 else root.count(), panel, 1)
         self.panel = panel
-        self.button.setText('Modo automático')
+        self.button.setText('Modo normal')
         self.button.setToolTip('Volver a la cuenca y al cálculo georreferenciado anteriores.')
         dialog.setWindowTitle('Método racional · Cálculo Manual')
         panel.show()

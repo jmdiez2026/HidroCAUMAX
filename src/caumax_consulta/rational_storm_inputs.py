@@ -61,6 +61,12 @@ def read_native_storm_inputs(dialog):
         field = getattr(dialog, name, None)
         result[key] = _number(field.text()) if field is not None else None
     result['daily_intensity_mm_h'] = _daily_intensity(result['daily_intensity_mm_h'])
+    edits = getattr(dialog, '_hidrocaumax_intermediate_edits', None)
+    if edits is not None and edits.active:
+        values = edits.result.values
+        result.update(area_km2=values['area'], precipitation_mm=values['pd'],
+                      daily_intensity_mm_h=values['id'], concentration_time_h=values['tc'],
+                      torrentiality=values['torrentiality'])
     ordinary = getattr(dialog, 'chkOrdinaryMaxFlood', None)
     if ordinary is not None and ordinary.isChecked():
         period = getattr(dialog, 'txtResultReturnPeriod', None)

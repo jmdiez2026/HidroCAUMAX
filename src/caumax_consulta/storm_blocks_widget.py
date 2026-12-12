@@ -1058,9 +1058,13 @@ class StormBlocksWidget(QWidget):
         context = None
         if self._source_context == 'rational' and isinstance(values, dict):
             try:
-                coefficient = float(values.get('coefficient'))
+                # The manual dialog can evaluate SCS as soon as the user
+                # supplies basic Po, even if the regional factors for C are pending.
+                scs_only = (values.get('coefficient') is None
+                            and (self.inputs or {}).get('manual_daily_intensity_mm_h') is not None)
+                coefficient = None if scs_only else float(values.get('coefficient'))
                 threshold = float(values.get('threshold_mm'))
-                if (math.isfinite(coefficient) and coefficient >= 0
+                if ((scs_only or math.isfinite(coefficient) and coefficient >= 0)
                         and math.isfinite(threshold) and threshold >= 0):
                     context = {'coefficient': coefficient, 'threshold_mm': threshold}
             except (TypeError, ValueError, OverflowError):

@@ -1,4 +1,4 @@
-"""Independent 5.2-IC manual calculation; no access to the native basin calculator."""
+"""5.2-IC calculations for editable intermediate values in the rational dialog."""
 
 from dataclasses import dataclass
 import math
@@ -11,15 +11,16 @@ from .rational_frequency import estimated_runoff_coefficient, PERIODS
 FIELDS = (
     ('area', 'Área: A (km²)', 'positive'),
     ('tc', 'Tiempo de concentración: Tc (h)', 'positive'),
-    ('distance', 'Distancia al punto más alejado (m)', 'positive'),
-    ('highest', 'Cota del punto más alejado (msnm)', 'finite'),
-    ('lowest', 'Cota del punto de cálculo (msnm)', 'finite'),
+    ('distance', 'Longitud hasta el punto más alejado (m)', 'positive'),
+    ('highest', 'Cota máxima (msnm)', 'finite'),
+    ('lowest', 'Cota mínima (msnm)', 'finite'),
     ('pd', 'Precipitación: Pd-T (mm) [CEDEX]', 'nonnegative'),
     ('ccc', 'Tasa de Cambio por Cambio Climático: Ccc (%)', 'climate'),
     ('fra', 'Factor Reductor Área: FRA (adim.)', 'reduction'),
     ('corrected', 'Precipitación corregida: Pd-T · FRA · [1+(Ccc/100)] (mm)', 'nonnegative'),
     ('id', 'Intensidad diaria: Id-T (mm/h)', 'nonnegative'),
     ('torrentiality', 'Factor de torrencialidad (I1/Id)', 'ratio'),
+    ('fa', 'Factor de intensidad: Fa (adim.)', 'positive'),
     ('intensity', 'Intensidad de cálculo: I_Tc-T (mm/h)', 'nonnegative'),
     ('computed_rainfall', 'Precipitación de cálculo: P_Tc-T (mm)', 'nonnegative'),
     ('c', 'Coeficiente de escorrentía: C (adim.)', 'unit'),
@@ -31,13 +32,14 @@ FIELDS = (
 )
 RULES = {key: rule for key, _, rule in FIELDS}
 CAPTIONS = {key: caption for key, caption, _ in FIELDS}
-POINT_FIELDS = ('pd', 'ccc', 'torrentiality')
+POINT_FIELDS = ('pd', 'ccc', 'torrentiality', 'beta', 'ft')
 FORMULAS = {
-    'tc': 'Tc = 0,3 · [(L/1000)/J^0,25]^0,76; J = (Hmáx − Hcierre)/L.',
+    'tc': 'Tc = 0,3 · [(L/1000)/J^0,25]^0,76; J = (Hmáx − Hmín)/L.',
     'fra': 'FRA = 1 si A ≤ 1 km²; FRA = 1 − log10(A)/15 en otro caso.',
     'corrected': 'Pd corregida = Pd · FRA · [1 + Ccc/100].',
     'id': 'Id = Pd corregida / 24.',
-    'intensity': 'I(Tc) = Id · (I1/Id)^[(28^0,1 − Tc^0,1)/(28^0,1 − 1)].',
+    'fa': 'Fa = (I1/Id)^[(28^0,1 − Tc^0,1)/(28^0,1 − 1)].',
+    'intensity': 'I(Tc) = Id · Fa.',
     'computed_rainfall': 'P(Tc) = I(Tc) · Tc. Es informativa; Q utiliza I(Tc).',
     'c': "C = 0 para Pd corregida ≤ Po'; en otro caso C = (r−1)(r+23)/(r+11)², r = Pd corregida/Po'.",
     'kt': 'Kt = 1 + Tc^1,25/(Tc^1,25 + 14).',
@@ -109,7 +111,11 @@ class ManualResult:
     period: float | None
 
 
-def calculate_manual(overrides=None, sampled=None, period=None):
+def intensity_factor(tc, torrentiality):
+    return torrentiality ** ((28 ** .1 - tc ** .1) / (28 ** .1 - 1))
+
+
+def calculate_manual(overrides=None, sampled=None, period=None, *, native=None):
     """Calculate what is possible, respecting explicit edits and invalid drafts.
 
     An empty override is removed by the UI. Invalid nonempty overrides must not
@@ -118,6 +124,7 @@ def calculate_manual(overrides=None, sampled=None, period=None):
     """
     overrides, sampled = overrides or {}, sampled or {}
     values, origins, errors = {}, {}, {}
+    changed = set(overrides)
 
     def set_input(key, raw, origin):
         origins[key] = origin
@@ -130,6 +137,8 @@ def calculate_manual(overrides=None, sampled=None, period=None):
     for key in RULES:
         if key in overrides:
             set_input(key, overrides[key], 'manual')
+        elif native and native.get(key) not in (None, ''):
+            set_input(key, native[key], 'native')
         elif key in POINT_FIELDS and key in sampled:
             set_input(key, sampled[key], 'raster')
         else:
@@ -137,8 +146,19 @@ def calculate_manual(overrides=None, sampled=None, period=None):
             origins[key] = 'empty'
 
     def derive(key, dependencies, formula):
-        if key in overrides or any(values[name] is None for name in dependencies):
+        if key in overrides:
             return
+        # Keep the original basin results outside the edited dependency chain.
+        # An invalid edit must also invalidate the old, previously valid result.
+        if values[key] is not None and changed.isdisjoint(dependencies):
+            return
+        if not changed.isdisjoint(dependencies):
+            changed.add(key)
+            values[key] = None
+            origins[key] = 'empty'
+        if any(values[name] is None for name in dependencies):
+            return
+        errors.pop(key, None)
         try:
             result = formula(*(values[name] for name in dependencies))
             values[key] = checked(key, result)
@@ -152,9 +172,6 @@ def calculate_manual(overrides=None, sampled=None, period=None):
             raise ValueError('La cota más alejada debe superar la cota de cierre, o introduce Tc manualmente.')
         return .3 * ((distance / 1000.) / ((highest - lowest) / distance) ** .25) ** .76
 
-    def intensity(tc, daily, torrentiality):
-        return daily * torrentiality ** ((28 ** .1 - tc ** .1) / (28 ** .1 - 1))
-
     def uniformity(tc):
         power = tc ** 1.25
         return 1. + power / (power + 14.)
@@ -163,7 +180,8 @@ def calculate_manual(overrides=None, sampled=None, period=None):
     derive('fra', ('area',), areal_factor)
     derive('corrected', ('pd', 'fra', 'ccc'), lambda pd, fra, ccc: pd * fra * (1. + ccc / 100.))
     derive('id', ('corrected',), lambda pd: pd / 24.)
-    derive('intensity', ('tc', 'id', 'torrentiality'), intensity)
+    derive('fa', ('tc', 'torrentiality'), intensity_factor)
+    derive('intensity', ('id', 'fa'), lambda daily, fa: daily * fa)
     derive('computed_rainfall', ('intensity', 'tc'), lambda i, tc: i * tc)
     derive('kt', ('tc',), uniformity)
     derive('p0_corrected', ('p0', 'beta', 'ft'), lambda p0, beta, ft: p0 * beta * ft)
@@ -180,7 +198,11 @@ def calculate_manual(overrides=None, sampled=None, period=None):
         errors['area_limit'] = 'El Método racional 5.2-IC se limita a cuencas de hasta 50 km².'
     elif t is not None and all(values[k] is not None for k in ('c', 'intensity', 'area', 'kt')):
         try:
-            q = math.prod(values[k] for k in ('c', 'intensity', 'area', 'kt')) / 3.6
+            operands = [values[k] for k in ('c', 'intensity', 'area', 'kt')]
+            if native is not None:
+                # Match rational_inputs._discharge_with_displayed_inputs.
+                operands = [float(f'{value:.2f}') for value in operands]
+            q = math.prod(operands) / 3.6
             if math.isfinite(q) and q >= 0:
                 flow = q
             else:

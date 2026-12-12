@@ -78,7 +78,9 @@ def _text(value):
 
 
 def _metadata(result, *, compact=False):
-    from .storm_blocks import FORMULA_DESCRIPTION, REFERENCE_IMPLEMENTATION_URL, SOURCE_URL
+    from .storm_blocks import (
+        FORMULA_DESCRIPTION, MANUAL_FORMULA_DESCRIPTION, REFERENCE_IMPLEMENTATION_URL, SOURCE_URL,
+    )
     inputs, config = result.inputs, result.config
     number = lambda value: (f'{float(_number(value)):.2f}' if compact else _number(value)).replace('.', ',')
     period = 'sin asignar' if inputs.return_period is None else number(inputs.return_period) + ' años'
@@ -91,7 +93,8 @@ def _metadata(result, *, compact=False):
         f'{config.block_count} bloques · {_PATTERNS[config.pattern]}',
         'Datos del estado exportado; gráficos editables vinculados a las tablas. '
         'B6 selecciona el punto IDF y O6 el bloque; 0 elimina el resaltado.',
-        str(FORMULA_DESCRIPTION),
+        (MANUAL_FORMULA_DESCRIPTION if inputs.manual_daily_intensity_mm_h is not None
+         else FORMULA_DESCRIPTION),
         f'Norma de referencia: {SOURCE_URL}',
         f'Implementación de referencia: {REFERENCE_IMPLEMENTATION_URL}',
     )

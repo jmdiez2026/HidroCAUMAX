@@ -202,6 +202,10 @@ class RationalValueStyles(QObject):
                 name = widget.objectName().removeprefix('hidrocaumax_decimal_')
                 color = CLIMATE_COLOR if name in ('labelClimateChangeCcc', 'txtClimateChangeCcc') else CAPTION_COLOR
                 declarations = f'font-weight: {rational_value_weight(widget)}; color: {color};'
+                marker = widget.property('hidrocaumaxOverride')
+                if marker:
+                    accent = '#C00000' if marker == 'error' else '#197047'
+                    declarations += f' border-left: 3px solid {accent};'
                 background = _VALUE_BACKGROUNDS.get(name)
                 if background:
                     declarations += f' background-color: {background};'

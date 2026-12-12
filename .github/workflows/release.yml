@@ -73,9 +73,11 @@ jobs:
               raise RuntimeError('La etiqueta solicitada no corresponde al plugin de esta revisión.')
           with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as stream:
               stream.write('release_tag=' + expected + '\n')
+              # La publicación 1.0.125 se distribuye solo mediante el ZIP de QGIS.
+              installer = 'false' if version == '1.0.125' else os.environ['HAS_INSTALLER_BUILDER']
+              stream.write('has_installer=' + installer + '\n')
           PYVERSION
           printf 'source_commit=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          printf 'has_installer=%s\n' "$HAS_INSTALLER_BUILDER" >> "$GITHUB_OUTPUT"
       - name: Preparar compilador y extractor del instalador Windows
         if: steps.source.outputs.has_installer == 'true'
         run: |

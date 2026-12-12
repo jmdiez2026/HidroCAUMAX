@@ -1,3 +1,20 @@
+# HidroCAUMAX 1.0.125 (12/12/2026)
+
+- «Modo Manual» vuelve a estar bajo el logotipo GEA. El diálogo normal conserva sus 19 casillas editables. «Modo normal» recupera el cálculo anterior al salir del formulario manual.
+- Selecciona un punto libre sobre Google Relieve o el mapa actual. Cuando Google Relieve está cargado y el lienzo no tiene un tema fijo, se muestra temporalmente para el clic. Al terminar se recuperan las capas anteriores. No se busca la red de drenaje ni se utiliza un MDT para delimitar la cuenca.
+- Un polígono SHP temporal de 500 m de radio permite promediar Pd e I1/Id y, si se activa, Ccc. La media pondera la superficie de cada celda dentro del círculo. El círculo se retira al seleccionar otro punto o salir del modo manual. βm y FT proceden de la región de CAUMAX que contiene el centro.
+- Elige un periodo de la lista o escribe uno de 2 a 500 años. Los periodos intermedios se interpolan en ln(T) dentro de la cobertura disponible. La opción inicial «Sin cambio climático» aplica Ccc = 0 %. Para escenarios CEDEX sin cobertura se puede introducir Ccc a mano.
+- Introduce el área de la cuenca en km², Po en mm y Tc en horas. También puedes calcular Tc con la longitud y las cotas máxima y mínima. El círculo nunca aporta el área de la cuenca. El límite de 50 km² del cálculo racional se aplica al área introducida, sin condicionar el clic. Las casillas con marca verde conservan el valor manual hasta que se borra. Un cambio de punto vuelve a consultar los datos espaciales.
+- «IC-5.2 Análisis Cuenca» abre directamente «Aguacero Bloques» sin divisoria. La IDF genérica utiliza la intensidad diaria efectiva, con las correcciones aplicadas una sola vez. El cálculo SCS-MOPU utiliza el Po básico. La comparación racional utiliza C por la precipitación total del aguacero seleccionado. El análisis conserva la duración, el número de bloques y el patrón al volver a abrirlo durante el mismo cálculo.
+- En los bloques alternos, el segundo mayor se sitúa antes del máximo central y el tercero después. Para el ejemplo de seis intervalos, el orden en mm es 3,58 · 5,16 · 9,84 · 28,03 · 6,70 · 4,22.
+
+# HidroCAUMAX 1.0.124 (12/12/2026)
+
+- El Método racional vuelve a tener un solo diálogo. Conserva la búsqueda de ríos, el punto de cálculo, «Calcular variables intermedias» y el logotipo GEA en las dos filas del pie.
+- Puedes escribir en cualquiera de las 19 casillas de «Variables intermedias». Una marca verde indica que el valor se ha fijado a mano. Al borrar la casilla se recupera el cálculo automático. Al elegir otro punto se eliminan las correcciones del anterior.
+- Cada edición actualiza las variables dependientes y el caudal en cuanto se dispone de los datos necesarios. Por ejemplo, la distancia y las dos cotas determinan Tc, salvo que introduzcas Tc directamente. La precipitación de cálculo P(Tc) es informativa. Para calcular Q se usan C, I, A y Kt con dos decimales.
+- Mientras haya correcciones manuales, el informe PDF y el ajuste de frecuencia originales de CAUMAX quedan desactivados porque utilizan los datos originales de la cuenca.
+
 # HidroCAUMAX 1.0.123 (12/12/2026)
 
 - En «Aguacero Bloques» de IC-5.2 y SNCZI, el máximo central ocupa el segundo intervalo central cuando el número de bloques es par. A igual distancia del máximo, el incremento mayor va antes. Se conservan la precipitación total y los demás patrones.

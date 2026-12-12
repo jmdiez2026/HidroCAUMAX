@@ -73,6 +73,8 @@ class _FieldPresentation(QObject):
         super().__init__(native)
         self.native = native
         self._writing = False
+        self.edit_hint = None
+        self.effective_text = None
         self.editor = QLineEdit(native)
         self.editor.setObjectName('hidrocaumax_decimal_' + native.objectName())
         self.editor.setFrame(False)
@@ -83,14 +85,26 @@ class _FieldPresentation(QObject):
         self.editor.setReadOnly(native.isReadOnly())
         self.editor.setToolTip(native.toolTip())
         self.editor.setText(self._display(native.text()))
-        self.editor.textChanged.connect(self._user_edited)
+        self.editor.textChanged.connect(self._dispatch_edit)
         native.textChanged.connect(self._native_changed)
         native.installEventFilter(self)
         self._fit()
         self.editor.show()
         self.editor.raise_()
 
+    def _dispatch_edit(self, text):
+        # The editable rational rows have their own textEdited handler.
+        # In particular, Id is never written to CAUMAX's dimensionless Fa.
+        if self.edit_hint is None:
+            self._user_edited(text)
+
     def _fit(self):
+        self._fit_native()
+        if self.edit_hint is not None:
+            self.editor.setReadOnly(False)
+            self.editor.setToolTip(self.edit_hint)
+
+    def _fit_native(self):
         native = self.native
         editor = self.editor
         # Cover the complete native text area. A fixed x=3 inset left a sliver
@@ -111,7 +125,9 @@ class _FieldPresentation(QObject):
     def _native_changed(self, text):
         if self._writing:
             return
-        localized = self._display(text)
+        localized = self.effective_text
+        if localized is None:
+            localized = self._display(text)
         if self.editor.text() != localized:
             cursor = self.editor.cursorPosition()
             self.editor.blockSignals(True)
@@ -159,7 +175,7 @@ class _FieldPresentation(QObject):
         try:
             self.native.removeEventFilter(self)
             self.native.textChanged.disconnect(self._native_changed)
-            self.editor.textChanged.disconnect(self._user_edited)
+            self.editor.textChanged.disconnect(self._dispatch_edit)
             self.editor.hide()
             self.editor.setParent(None)
             self.editor.deleteLater()
@@ -182,8 +198,8 @@ class _ConsultedRainfallResult(_FieldPresentation):
                     if self._consulted_value is not None else '')
         return super()._display(text)
 
-    def _fit(self):
-        super()._fit()
+    def _fit_native(self):
+        super()._fit_native()
         if self._consulted_active:
             self.editor.setReadOnly(True)
             self.editor.setToolTip(self._consulted_tooltip)
@@ -231,8 +247,8 @@ class _DailyIntensityPresentation(_ConsultedRainfallResult):
             return ''
         return format_decimal(max(0.0, rainfall) / 24.0, '.2f')
 
-    def _fit(self):
-        super()._fit()
+    def _fit_native(self):
+        super()._fit_native()
         self.editor.setReadOnly(True)
         self.editor.setAccessibleName('Intensidad diaria: Id-T (mm/h)')
         if self._consulted_active:
@@ -268,8 +284,8 @@ class _RainfallPresentation(_FieldPresentation):
             return format_decimal(self._consulted_mean, '.2f')
         return super()._display(text)
 
-    def _fit(self):
-        super()._fit()
+    def _fit_native(self):
+        super()._fit_native()
         if self._consulted_mean is not None:
             self.editor.setReadOnly(True)
             self.editor.setToolTip(
@@ -389,6 +405,25 @@ class RationalDecimalPresentation:
         if self._rainfall is not None:
             self._rainfall.set_consulted_mean(self._consulted_mean)
         self._update_consulted_results()
+
+    def consulted_values(self):
+        """Unrounded estimates presented instead of empty native fields."""
+        if self._consulted_mean is None:
+            return {}
+        values = {'txtRainfall': self._consulted_mean}
+        for name, field in self._consulted_results.items():
+            if field._consulted_active:
+                values[name] = field._consulted_value
+        return values
+
+    def intermediate_fields(self):
+        """Use the same reversible editors for the two HidroCAUMAX rows."""
+        fields = {field.native.objectName(): field for field in self.fields}
+        for name in ('txtClimateChangeCcc', 'txtComputedRainfall'):
+            if name not in fields:
+                fields[name] = _FieldPresentation(getattr(self._dialog, name))
+                self.fields.append(fields[name])
+        return fields
 
     def sync(self):
         """Refresh fields written with blockSignals(True) by original CAUMAX.

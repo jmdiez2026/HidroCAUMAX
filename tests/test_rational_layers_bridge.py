@@ -632,10 +632,15 @@ class RationalLayersBridgeTests(unittest.TestCase):
         panel = binding.manual_mode.panel
         self.assertIsNotNone(panel)
         self.assertTrue(self.dialog.body.isHidden())
-        self.assertTrue(all(not field.text() for field in panel.fields.values()))
+        self.assertEqual(panel.climate_combo.currentText(), 'Sin cambio climático')
+        self.assertEqual(panel.fields['ccc'].text(), '0,00')
+        self.assertTrue(all(not field.text() for key, field in panel.fields.items() if key != 'ccc'))
         self.bridge.scan()
-        self.assertFalse(binding.basin_button.isEnabled())
+        self.assertTrue(binding.basin_button.isEnabled())
         self.assertFalse(binding.d8_button.isEnabled())
+        with patch.object(panel, 'open_storm') as opened:
+            binding.basin_button.click()
+            opened.assert_called_once_with()
         panel.fields['area'].setText('3')
         panel.fields['tc'].setText('1')
         panel.fields['intensity'].setText('20')

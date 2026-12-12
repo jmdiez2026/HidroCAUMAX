@@ -339,6 +339,9 @@ def build(source: Path, output: Path, tag: str | None = None,
     channel = 'experimental' if manifest['experimental'] else 'estable'
     changelog = source/'CHANGELOG.md'
     changes = changelog.read_text(encoding='utf-8') if changelog.is_file() else ''
+    # Keep the full history in the ZIP and only the current entry on GitHub.
+    if changes.startswith(f'# HidroCAUMAX {version} '):
+        changes = changes.partition('\n# HidroCAUMAX ')[0]
     public_version = tag if tag == 'v1.0' else version
     notes = (f'HidroCAUMAX {public_version} para QGIS 3.34–3.99.\n\n'
         f'Canal {channel}; requiere CAUMAX original.\n\n'

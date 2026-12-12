@@ -17,14 +17,16 @@ class V138ReleaseContracts(unittest.TestCase):
                        'IC-5.2 Método Racional_X347325_Y4682200.json'):
             self.assertIn(marker, readme)
 
-    def test_main_readme_has_new_installer_links(self):
+    def test_main_readme_has_release_downloads(self):
         readme = (ROOT/'README.md').read_text(encoding='utf-8')
         metadata = (PLUGIN/'metadata.txt').read_text(encoding='utf-8')
         version = next(line.partition('=')[2] for line in metadata.splitlines() if line.startswith('version='))
         package = 'HidroCAUMAX_v' + version.replace('.', '_')
-        self.assertIn(package + '_Setup.exe', readme)
-        self.assertIn(package + '.zip', readme)
-        self.assertIn('/releases/download/v' + version + '/', readme)
+        download = '/releases/download/v' + version + '/' + package
+        self.assertIn(download + '.zip', readme)
+        if version == '1.0.125':
+            self.assertNotIn(download + '_Setup.exe', readme)
+            self.assertNotIn(package + '_Setup.exe', (PLUGIN/'README.md').read_text(encoding='utf-8'))
 
     def test_legacy_folder_is_only_renamed_not_deleted_by_installer(self):
         installer = (ROOT/'packaging/windows/installer.nsi').read_text(encoding='utf-8')
@@ -37,7 +39,7 @@ class V138ReleaseContracts(unittest.TestCase):
     def test_documented_application_directory_and_saves(self):
         code = (PLUGIN/'basin_dialog.py').read_text(encoding='utf-8')
         self.assertIn('default_application_path(self.analysis)', code)
-        self.assertIn("'Guardar Aplicación' if is_rational_query(query)", code)
+        self.assertIn("'Guardar Aplicación' if is_rational_query(self.query) else 'Guardar Consulta'", code)
         store = (PLUGIN/'application_storage.py').read_text(encoding='utf-8')
         self.assertIn("LEGACY_FOLDER = 'Proyectos'", store)
 

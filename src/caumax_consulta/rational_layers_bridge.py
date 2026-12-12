@@ -148,6 +148,8 @@ class _Binding:
     fitted_height: object = None
     fitted_width: object = None
     decimal_presentation: object = None
+    intermediate_edits: object = None
+    previous_flow: object = None
     value_presentation: object = None
     hidden_native_outline: object = None
     native_outline_visibility: object = None
@@ -287,6 +289,8 @@ class RationalLayersBridge(QObject):
             return False
 
     def _coordinates_changed(self, binding):
+        if binding.intermediate_edits is not None:
+            binding.intermediate_edits.reset()
         binding.exact_point = binding.exact_fields = None
         binding.picked_point_request = None
         binding.input_crs = self._native_crs()
@@ -454,6 +458,9 @@ class RationalLayersBridge(QObject):
                 self._apply_linked_precipitation(binding, owner, automatic=True, schedule=False)
             else:
                 self._refresh_unlinked_consulted_rainfall(binding)
+            if binding.intermediate_edits is not None and binding.intermediate_edits.active:
+                binding.intermediate_edits.sync(force=True)
+                return
             flow = getattr(dialog, 'btnCalculate', None)
             if binding.basin_ready and flow is not None and flow.isEnabled() and self._native_inputs_ready(binding):
                 flow.click()
@@ -529,7 +536,9 @@ class RationalLayersBridge(QObject):
                        if callable(getattr(getattr(dialog, name, None), 'text', None)))
         period = getattr(dialog, 'comboReturnPeriod', None)
         ordinary = getattr(dialog, 'chkOrdinaryMaxFlood', None)
-        return (binding.generation, self._fields(dialog), self._source_signature(dialog), fields,
+        # Typing in the form before picking a point must not require terrain files.
+        source = binding.source_signature if binding.basin_ready else None
+        return (binding.generation, self._fields(dialog), source, fields,
                 period.currentText() if period is not None else None,
                 ordinary.isChecked() if ordinary is not None else None,
                 binding.precipitation_series_signature,
@@ -559,6 +568,62 @@ class RationalLayersBridge(QObject):
             control = getattr(dialog, name, None)
             if control is not None:
                 control.setEnabled(False)
+
+    def _intermediates_changed(self, binding, result):
+        """Apply an explicit edit without running CAUMAX over the edited cells."""
+        dialog = binding.dialog
+        if binding.calculating:
+            return
+        controls = [getattr(dialog, name, None) for name in
+                    ('btnReport', 'btnFrequencyLaw', 'btnFitInfo')]
+        controls = [button for button in controls if button is not None]
+        if binding.value_presentation is not None:
+            binding.value_presentation.sync()
+        if result is None:
+            previous, binding.previous_flow = binding.previous_flow, None
+            self._clear_native_flow(binding)
+            binding.flow_result = binding.flow_signature = None
+            if previous is not None and previous[0] == self._flow_signature(binding):
+                _, flow, period, accepted, enabled = previous
+                dialog.txtResultFlow.setText(flow)
+                dialog.txtResultReturnPeriod.setText(period)
+                binding.flow_result = accepted
+                binding.flow_signature = previous[0] if accepted is not None else None
+                for button, state in zip(controls, enabled):
+                    button.setEnabled(state)
+                if not flow and binding.basin_ready:
+                    self._schedule_recalculation(binding)
+            elif binding.basin_ready:
+                self._schedule_recalculation(binding)
+        else:
+            if binding.previous_flow is None:
+                binding.previous_flow = (
+                    self._flow_signature(binding), dialog.txtResultFlow.text(),
+                    dialog.txtResultReturnPeriod.text(), binding.flow_result,
+                    [button.isEnabled() for button in controls])
+            # CAUMAX's PDF and fit read the unedited native basin directly.
+            for button in controls:
+                button.setEnabled(False)
+            binding.flow_result = binding.flow_signature = None
+            valid = (result.flow is not None and not binding.recalculate_parameters
+                     and binding.morphology_blocked is None and binding.precipitation_blocked is None
+                     and binding.p0_blocked is None)
+            dialog.txtResultFlow.setText(f'{result.flow:.2f}' if valid else '')
+            if not dialog.chkOrdinaryMaxFlood.isChecked():
+                dialog.txtResultReturnPeriod.setText(f'{result.period:g}' if valid else '')
+            if valid and binding.basin_ready:
+                from .rational_basin import capture_effective_inputs, capture_effective_input_edits
+                accepted = dict(flow=float(dialog.txtResultFlow.text()), period=result.period)
+                inputs = capture_effective_inputs(dialog)
+                if inputs is not None:
+                    accepted.update(inputs=inputs, input_edits=capture_effective_input_edits(dialog))
+                climate = binding.climate_adjustment
+                if climate.selection is not None and 'ccc' not in binding.intermediate_edits.overrides:
+                    accepted['climate_change'] = dict(climate.selection)
+                binding.flow_result = accepted
+                binding.flow_signature = self._flow_signature(binding)
+        self._publish_linked_query(binding)
+        self._queue_linked_storm_inputs(binding)
 
     def _invalidate_flow(self, binding):
         binding.flow_result = binding.flow_signature = None
@@ -598,6 +663,12 @@ class RationalLayersBridge(QObject):
                 self._refresh_unlinked_consulted_rainfall(binding)
             if binding.basin_ready or binding.recalculate_parameters:
                 self._schedule_recalculation(binding, parameters=period)
+            edits = binding.intermediate_edits
+            if edits is not None and edits.active:
+                if period and binding.dialog.chkOrdinaryMaxFlood.isChecked():
+                    edits.reset()
+                else:
+                    edits.sync(force=True)
 
     def _accept_parameters(self, binding, *, observed):
         button = getattr(binding.dialog, 'btnCalculate', None)
@@ -639,8 +710,11 @@ class RationalLayersBridge(QObject):
 
     def _sync_basin(self, binding):
         if binding.dialog.property(MANUAL_PROPERTY):
-            for button in (binding.closure_button, binding.basin_button, binding.d8_button):
-                button.setEnabled(False)
+            binding.closure_button.setEnabled(False)
+            binding.d8_button.setEnabled(False)
+            binding.basin_button.setEnabled(True)
+            binding.basin_button.setToolTip(
+                'Abrir Aguacero Bloques y calcular la escorrentía con los datos del Modo Manual.')
             binding.error.hide()
             return
         self._queue_linked_storm_inputs(binding)
@@ -774,6 +848,8 @@ class RationalLayersBridge(QObject):
                 self._invalidate_flow(binding)
         self._sync_basin(binding)
         self._guard_climate_report(binding)
+        if binding.intermediate_edits is not None and binding.intermediate_edits.active:
+            binding.intermediate_edits.sync(force=True)
         # CAUMAX blocks textChanged on I1/Id and intensity during calculation.
         # Refresh both the comma overlay and the rainfall derived from I and Tc.
         if binding.decimal_presentation is not None:
@@ -791,6 +867,9 @@ class RationalLayersBridge(QObject):
             binding.value_presentation.sync()
         self._publish_linked_query(binding)
         self._refresh_unlinked_consulted_rainfall(binding)
+        if (stage == 'parameters' and binding.basin_ready and not binding.automatic_running
+                and binding.intermediate_edits is not None and not binding.intermediate_edits.active):
+            self._schedule_recalculation(binding)
         owner = binding.basin_display_ref
         if owner is not None and binding.basin_ready:
             refresh = stage == 'parameters' and not binding.automatic_running
@@ -801,6 +880,9 @@ class RationalLayersBridge(QObject):
 
     def _request_basin(self, binding):
         if not self._running or self._bindings.get(id(binding.dialog)) is not binding:
+            return
+        if binding.manual_mode is not None and binding.manual_mode.active:
+            binding.manual_mode.panel.open_storm()
             return
         self._sync_basin(binding)
         if not binding.basin_ready or binding.calculating or self.on_basin_requested is None:
@@ -837,6 +919,8 @@ class RationalLayersBridge(QObject):
                 self._sync_basin(binding)
                 if binding.decimal_presentation is not None:
                     binding.decimal_presentation.sync()
+                if binding.intermediate_edits is not None and not binding.calculating:
+                    binding.intermediate_edits.sync()
                 if binding.layers_dialog is not None and binding.layers_dialog.isVisible():
                     self._refresh(binding)
             except RuntimeError:
@@ -957,6 +1041,10 @@ class RationalLayersBridge(QObject):
         binding.decimal_presentation = RationalDecimalPresentation(
             dialog, climate_factor=lambda: binding.climate_adjustment.factor,
             on_consulted_intensity=getattr(sections, 'set_consulted_intensity', None))
+        from .rational_intermediate_edits import RationalIntermediateEdits
+        binding.intermediate_edits = RationalIntermediateEdits.attach(
+            dialog, binding.decimal_presentation,
+            lambda result: self._intermediates_changed(binding, result))
         binding.value_presentation = apply_rational_value_styles(dialog)
         binding.previous_precipitation_context = vars(dialog).get(_PRECIPITATION_CONTEXT, _MISSING)
         binding.precipitation_context = lambda: self._prepare_precipitation_context(binding)
@@ -1063,7 +1151,7 @@ class RationalLayersBridge(QObject):
             if isinstance(manual, QPushButton):
                 manual.setFixedHeight(common)
                 manual.setMinimumWidth(max(manual.sizeHint().width(),
-                    manual.fontMetrics().horizontalAdvance('Modo automático') + 12))
+                    manual.fontMetrics().horizontalAdvance('Modo normal') + 12))
             sections = getattr(binding.dialog, '_hidrocaumax_rational_sections', None)
             if sections is not None:
                 sections.set_result_button_height(common)
@@ -1094,11 +1182,8 @@ class RationalLayersBridge(QObject):
         binding.recalculation_timer.stop()
         binding.recalculate_parameters = False
         binding.picked_point_request = None
-        try:
-            dem_path = _layer_paths(binding.dialog)[0]
-        except (ValueError, RuntimeError, OSError):
-            dem_path = ''
-        mode.activate(dem_path=dem_path)
+        # Manual studies are independent of the DEM and flow-direction layers.
+        mode.activate()
         binding.error.hide()
         self._sync_basin(binding)
 
@@ -1892,10 +1977,14 @@ class RationalLayersBridge(QObject):
                         period = flow_result['period']
                     precipitation = None
                     if not message and period is not None:
-                        intensity = getattr(binding.dialog, 'txtIntensity', None)
-                        precipitation = calculation_rainfall_mm(
-                            intensity.text() if intensity is not None else None,
-                            storm_inputs['concentration_time_h'])
+                        edits = binding.intermediate_edits
+                        if edits is not None and edits.active:
+                            precipitation = edits.result.values['computed_rainfall']
+                        else:
+                            intensity = getattr(binding.dialog, 'txtIntensity', None)
+                            precipitation = calculation_rainfall_mm(
+                                intensity.text() if intensity is not None else None,
+                                storm_inputs['concentration_time_h'])
                     rainfall_setter(period, precipitation)
             finally:
                 # _basin_input_matches calls _sync_basin. Keep the guard until
@@ -2529,6 +2618,10 @@ class RationalLayersBridge(QObject):
             self._clear_linked_torrentiality(binding)
             self._clear_linked_p0(binding)
             self._clear_linked_precipitation(binding)
+            if binding.intermediate_edits is not None:
+                if binding.intermediate_edits.active:
+                    self._clear_native_flow(binding)
+                binding.intermediate_edits.dispose()
             if binding.value_presentation is not None:
                 binding.value_presentation.dispose()
             if binding.decimal_presentation is not None:

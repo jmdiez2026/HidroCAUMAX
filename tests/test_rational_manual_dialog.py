@@ -1,4 +1,4 @@
-"""Manual UI, point raster sampling and native-state isolation in real PyQGIS."""
+"""Manual UI, study polygon and zonal sampling and native-state isolation in real PyQGIS."""
 import math
 import os
 from pathlib import Path
@@ -14,7 +14,7 @@ from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtTest import QTest
 from qgis.PyQt.QtWidgets import QComboBox, QDialog, QGroupBox, QHBoxLayout, QLineEdit, QPushButton, QVBoxLayout, QWidget
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsPointXY,
-                       QgsProject, QgsUnitTypes, QgsWkbTypes)
+                       QgsProject, QgsVectorLayer, QgsWkbTypes)
 from qgis.gui import QgsMapCanvas
 
 from caumax_consulta.rational_manual_dialog import RationalManualMode, POINT_OWNER, MANUAL_PROPERTY
@@ -57,6 +57,10 @@ class RationalManualDialogTests(unittest.TestCase):
         self.app.processEvents()
         self.mode.activate()
         self.panel = self.mode.panel
+        correctors = patch('caumax_consulta.rational_manual_dialog.query_correctors',
+                           side_effect=lambda *a, **k: self.data(k['keys']))
+        self.region = correctors.start()
+        self.addCleanup(correctors.stop)
         self.app.processEvents()
 
     def tearDown(self):
@@ -69,18 +73,20 @@ class RationalManualDialogTests(unittest.TestCase):
 
     @staticmethod
     def data(keys):
-        values = {'pd': 86.81, 'ccc': 12., 'torrentiality': 10.}
+        values = {'pd': 86.81, 'ccc': 12., 'torrentiality': 10., 'beta': .7, 'ft': 1.44}
         return ({key: values[key] for key in keys},
                 {key: 'Ráster de prueba' for key in keys}, {})
 
-    def test_map_click_fills_only_three_fields_and_updates_circle(self):
+    def test_map_click_fills_five_fields_and_updates_study_polygon(self):
         p = self.panel
         self.assertTrue(self.owner.property(MANUAL_PROPERTY))
         self.assertTrue(self.native.isHidden())
         self.assertFalse(self.geo.isEnabled())
-        self.assertEqual(self.button.text(), 'Modo automático')
-        self.assertTrue(all(not field.text() and not field.isReadOnly() for field in p.fields.values()))
-        with patch('caumax_consulta.rational_manual_dialog.query_point',
+        self.assertEqual(self.button.text(), 'Modo normal')
+        self.assertTrue(all(not field.isReadOnly() for field in p.fields.values()))
+        self.assertEqual(p.climate_combo.currentText(), 'Sin cambio climático')
+        self.assertEqual({k for k, f in p.fields.items() if f.text()}, {'ccc'})
+        with patch('caumax_consulta.rational_manual_dialog.query_zone',
                    side_effect=lambda *a, **k: self.data(k['keys'])) as sample:
             p.start_pick()
             self.assertIs(self.canvas.mapTool(), p._tool)
@@ -88,19 +94,27 @@ class RationalManualDialogTests(unittest.TestCase):
             self.app.processEvents()
             sample.assert_called_once()
             self.assertEqual(p.fields['pd'].text(), '86,81')
-            self.assertEqual(p.fields['ccc'].text(), '12,00')
+            self.assertEqual(p.fields['ccc'].text(), '0,00')
+            self.assertEqual(p.fields['ft'].text(), '1,44')
+            self.assertEqual(p.fields['beta'].text(), '0,70')
+            self.assertEqual(sample.call_args.kwargs['keys'], {'pd', 'torrentiality'})
+            self.assertEqual(self.region.call_args.kwargs['keys'], {'beta', 'ft'})
             self.assertEqual(p.fields['torrentiality'].text(), '10,00')
-            self.assertEqual({k for k, f in p.fields.items() if f.text()}, {'pd', 'ccc', 'torrentiality'})
+            self.assertEqual({k for k, f in p.fields.items() if f.text()},
+                             {'pd', 'ccc', 'torrentiality', 'beta', 'ft'})
             self.assertEqual(p.flow.text(), '')
             layer = self.project.mapLayer(p.point_layer_id)
             self.assertTrue(layer.customProperty(POINT_OWNER))
             geometry = next(layer.getFeatures()).geometry()
-            self.assertEqual(geometry.type(), QgsWkbTypes.PointGeometry)
-            self.assertEqual(geometry.asPoint(), QgsPointXY(350250, 4679750))
+            self.assertEqual(geometry.type(), QgsWkbTypes.PolygonGeometry)
+            self.assertTrue(Path(layer.source().split('|')[0]).is_file())
+            self.assertEqual(layer.storageType(), 'ESRI Shapefile')
+            self.assertEqual(layer.crs(), self.crs)
+            self.assertLess(geometry.centroid().asPoint().distance(QgsPointXY(350250, 4679750)), .001)
+            self.assertAlmostEqual(geometry.boundingBox().width(), 1000., places=4)
+            self.assertAlmostEqual(geometry.area(), math.pi * 500**2, delta=12)
+            self.assertAlmostEqual(geometry.area(), sample.call_args.args[0].area(), places=3)
             marker = layer.renderer().symbol()
-            self.assertEqual(marker.sizeUnit(), QgsUnitTypes.RenderMetersInMapUnits)
-            self.assertEqual(marker.size(), 1000.)
-            self.assertEqual(marker.symbolLayer(0).properties()['name'], 'circle')
             self.assertEqual(marker.color().alpha(), 0)
             self.assertGreater(marker.symbolLayer(0).strokeColor().alpha(), 0)
             previous = p.point_layer_id
@@ -116,9 +130,20 @@ class RationalManualDialogTests(unittest.TestCase):
         self.assertEqual(self.button.text(), 'Modo Manual')
         self.assertIsNone(self.project.mapLayer(active_id))
 
+    def test_loaded_relief_is_shown_only_for_the_free_click(self):
+        relief = QgsVectorLayer('Polygon?crs=EPSG:25830', 'Google Relieve', 'memory')
+        network = QgsVectorLayer('LineString?crs=EPSG:25830', 'Red 10 km²', 'memory')
+        self.canvas.setLayers([network, relief])
+        self.panel.start_pick()
+        self.assertEqual(self.canvas.layers(), [relief])
+        self.panel._tool.canvasClicked.emit(QgsPointXY(350250, 4679750), Qt.RightButton)
+        self.assertEqual(self.canvas.layers(), [network, relief])
+        self.assertIsNone(self.panel.point)
+        self.canvas.setLayers([])
+
     def test_live_dependencies_and_manual_override_clear(self):
         p = self.panel
-        with patch('caumax_consulta.rational_manual_dialog.query_point',
+        with patch('caumax_consulta.rational_manual_dialog.query_zone',
                    side_effect=lambda *a, **k: self.data(k['keys'])) as sample:
             p.select_point(QgsPointXY(350250, 4679750), self.crs)
             for key, value in dict(area='3', distance='5707', highest='862',
@@ -143,13 +168,16 @@ class RationalManualDialogTests(unittest.TestCase):
             p.fields['pd'].setText('99')
             p.period_combo.setCurrentText('30')
             QTest.qWait(250)
-            self.assertEqual(set(sample.call_args.kwargs['keys']), {'pd', 'ccc'})
+            self.assertEqual(set(sample.call_args.kwargs['keys']), {'pd'})
+            self.assertEqual(set(self.region.call_args.kwargs['keys']), {'ft'})
+            self.assertEqual(p.fields['pd'].text(), '99')
+            p.fields['pd'].clear()
             self.assertEqual(p.fields['pd'].text(), '86,81')
             self.assertEqual(p.fields['area'].text(), '3')
             self.assertEqual(p.result_period.text(), '30')
-            self.assertEqual(tuple(p.climate_combo.currentData()), ('RCP4.5', '2041-2070'))
             previous_calls = sample.call_count
-            p.climate_combo.setCurrentIndex((p.climate_combo.currentIndex() + 1) % p.climate_combo.count())
+            p.climate_combo.setCurrentIndex(2)
+            self.assertEqual(tuple(p.climate_combo.currentData()), ('RCP4.5', '2041-2070'))
             QTest.qWait(250)
             self.assertGreater(sample.call_count, previous_calls)
             self.assertEqual(set(sample.call_args.kwargs['keys']), {'ccc'})
@@ -183,13 +211,14 @@ class RationalManualDialogTests(unittest.TestCase):
 
     def test_edits_after_period_or_scenario_change_win_over_pending_raster_read(self):
         p = self.panel
-        with patch('caumax_consulta.rational_manual_dialog.query_point',
+        with patch('caumax_consulta.rational_manual_dialog.query_zone',
                    side_effect=lambda *a, **k: self.data(k['keys'])):
             p.select_point(QgsPointXY(350250, 4679750), self.crs)
             p.period_combo.setCurrentText('25')
             p.fields['pd'].setText('115')
-            p.climate_combo.setCurrentIndex(0)
+            p.climate_combo.setCurrentIndex(2)
             p.fields['ccc'].setText('7,5')
+            self.assertEqual(p.climate_combo.currentText(), 'Ccc manual')
             QTest.qWait(250)
             self.assertEqual(p.result.values['pd'], 115.)
             self.assertEqual(p.result.values['ccc'], 7.5)
@@ -198,17 +227,51 @@ class RationalManualDialogTests(unittest.TestCase):
             self.assertEqual(p.result.values['pd'], 86.81)
             self.assertEqual(p.result.values['ccc'], 12.)
 
+    def test_manual_corrections_and_climate_reset(self):
+        p = self.panel
+        with patch('caumax_consulta.rational_manual_dialog.query_zone',
+                   side_effect=lambda *a, **k: self.data(k['keys'])) as sample:
+            p.select_point(QgsPointXY(350250, 4679750), self.crs)
+            for key, text in dict(area='3', tc='0,5', p0='14').items():
+                p.fields[key].setText(text)
+            self.assertIsNotNone(p.result.flow)
+            self.assertAlmostEqual(p.result.values['fa'], 10 ** ((28**.1 - .5**.1)/(28**.1 - 1)))
+            for key in ('beta', 'ft'):
+                p.fields[key].setText('1')
+            self.assertEqual(p.result.values['p0_corrected'], 14.)
+            p.period_combo.setCurrentText('30,5')
+            QTest.qWait(260)
+            self.assertEqual(self.region.call_args.args[1], 30.5)
+            self.assertEqual(p.result.values['ft'], 1.)
+            self.assertEqual(p.result.values['beta'], 1.)
+            for key in ('beta', 'ft'):
+                p.fields[key].clear()
+            self.assertAlmostEqual(p.result.values['p0_corrected'], 14 * .70 * 1.44)
+            initial = p.result.flow
+            p.climate_combo.setCurrentIndex(1)
+            QTest.qWait(260)
+            self.assertGreater(p.result.flow, initial)
+            p.fields['ccc'].setText('-5')
+            self.assertLess(p.result.flow, initial)
+            calls = sample.call_count
+            p.climate_combo.setCurrentIndex(0)
+            QTest.qWait(250)
+            self.assertEqual(p.result.values['ccc'], 0.)
+            self.assertEqual(p.result.flow, initial)
+            self.assertEqual(sample.call_count, calls)
+
     def test_missing_raster_does_not_leave_previous_values(self):
         p = self.panel
-        with patch('caumax_consulta.rational_manual_dialog.query_point',
+        p.climate_combo.setCurrentIndex(2)
+        with patch('caumax_consulta.rational_manual_dialog.query_zone',
                    return_value=self.data(('pd', 'ccc', 'torrentiality'))):
             p.select_point(QgsPointXY(350250, 4679750), self.crs)
-        with patch('caumax_consulta.rational_manual_dialog.query_point',
+        with patch('caumax_consulta.rational_manual_dialog.query_zone',
                    return_value=({'pd': 75., 'torrentiality': 9.}, {}, {'ccc': 'Sin cobertura'})):
             p.select_point(QgsPointXY(352250, 4677750), self.crs)
         self.assertEqual(p.fields['pd'].text(), '75,00')
         self.assertEqual(p.fields['ccc'].text(), '')
-        self.assertIn('Sin dato: Ccc', p.point_status.text())
+        self.assertIn('Sin datos de Ccc', p.point_status.text())
         p.fields['ccc'].setText('0')
         self.assertEqual(p.result.values['ccc'], 0.)
 

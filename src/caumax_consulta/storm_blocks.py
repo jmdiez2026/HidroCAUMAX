@@ -49,6 +49,15 @@ FORMULA_DESCRIPTION = (
     'No se aplica ningún multiplicador regional adicional '
     'ni de cambio climático.'
 )
+MANUAL_FORMULA_DESCRIPTION = (
+    'Modo Manual de IC-5.2. Se usa la intensidad diaria efectiva Id-T del '
+    'Método racional, incluidas las correcciones y ediciones del usuario. '
+    'Pd-T conserva el dato de entrada. La precipitación diaria corregida es 24 × Id-T. '
+    'Con t en horas y K = I1/Id, Fa(t) = K^(3.5287 − 2.5287 × t^0.1), '
+    'I(t) = Id-T × Fa(t) y P(t) = I(t) × t. La duración D se reparte en '
+    'N intervalos de Δt = D/N. Cada incremento de lluvia es la diferencia '
+    'entre las precipitaciones acumuladas al final y al inicio del intervalo.'
+)
 
 
 @dataclass(frozen=True)
@@ -58,6 +67,17 @@ class StormInputs:
     concentration_time_h: float
     torrentiality: float
     return_period: float | None = None
+    # Native dialogs also supply a display-only daily_intensity_mm_h. Only
+    # the explicit manual value replaces the generic Pd × KA / 24 baseline.
+    manual_daily_intensity_mm_h: float | None = None
+
+    def rainfall_basis(self):
+        ka = areal_factor(self.area_km2)
+        if self.manual_daily_intensity_mm_h is not None:
+            daily = self.manual_daily_intensity_mm_h
+            return ka, _positive(24 * daily, 'La precipitación diaria corregida'), daily
+        adjusted = self.precipitation_mm * ka
+        return ka, adjusted, _positive(adjusted / 24, 'La intensidad diaria calculada')
 
 
 @dataclass(frozen=True)
@@ -217,7 +237,10 @@ def normalise_inputs(values):
         period = _finite(period, 'El periodo de retorno')
         if period <= 1:
             raise ValueError('El periodo de retorno debe ser mayor que un año.')
-    return StormInputs(area, precipitation, tc, ratio, period)
+    manual_daily = raw.get('manual_daily_intensity_mm_h')
+    if manual_daily is not None:
+        manual_daily = _positive(manual_daily, 'La intensidad diaria del Modo Manual')
+    return StormInputs(area, precipitation, tc, ratio, period, manual_daily)
 
 
 def _block_count(block_count):
@@ -309,8 +332,7 @@ def idf_point(inputs, duration_minutes):
     """Sample the same IDF for plotting, without building or changing blocks."""
     values = normalise_inputs(inputs)
     minutes = _duration(duration_minutes)
-    daily_intensity = _positive(values.precipitation_mm * areal_factor(values.area_km2) / 24,
-                                'La intensidad diaria calculada')
+    _, _, daily_intensity = values.rainfall_basis()
     return _sample(minutes, daily_intensity, values.torrentiality)
 
 
@@ -356,9 +378,7 @@ def calculate_storm(inputs, *, block_count=10, block_minutes=3.0, pattern='alter
             block_count=block_count, pattern=pattern)
         config = StormConfig(resolved.block_count, resolved.block_minutes, resolved.pattern)
         duration = resolved.duration_minutes
-    ka = areal_factor(values.area_km2)
-    adjusted_precipitation = values.precipitation_mm * ka
-    daily_intensity = _positive(adjusted_precipitation / 24, 'La intensidad diaria calculada')
+    ka, adjusted_precipitation, daily_intensity = values.rainfall_basis()
     tc_minutes = values.concentration_time_h * 60
     durations = sorted(set((*STANDARD_DURATIONS_MINUTES, config.block_minutes,
                             duration, tc_minutes)))
