@@ -60,6 +60,8 @@ Var Installed
 Var CaumaxDir
 Var SettingsIni
 Var InstallCaumax
+Var CaumaxMessage
+Var PreviousStage
 !endif
 
 !define MUI_ICON "${HCAU_ICON}"
@@ -196,13 +198,28 @@ FunctionEnd
 Function PrepareCaumax
   StrCpy $CaumaxDir "$ProfilePath\python\plugins\caumax"
   StrCpy $InstallCaumax "0"
+  StrCpy $CaumaxMessage "La copia existente debe contener el complemento oficial CAUMAX 3.0 o posterior."
   IfFileExists "$CaumaxDir\." existing_caumax
-  SetOutPath "$OperationDir"
+  StrCpy $CaumaxMessage "No se encuentra el ZIP de CAUMAX en $StageDir\vendor."
+  IfFileExists "$StageDir\vendor\caumax_v30.zip" 0 caumax_error
   DetailPrint "Comprobando y extrayendo el ZIP oficial de CAUMAX..."
-  nsExec::ExecToLog /TIMEOUT=120000 `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -Command "$$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; $$zip=Join-Path $$PWD.Path 'new\vendor\caumax_v30.zip'; if ((Get-FileHash -LiteralPath $$zip -Algorithm SHA256).Hash -ne '${HCAU_CAUMAX_SHA256}') { throw 'CAUMAX SHA-256' }; [IO.Compression.ZipFile]::ExtractToDirectory($$zip, $$PWD.Path)"`
+  ; nsExec and Windows PowerShell may change their working directories.
+  ; Only set a process-local variable, never a user or system setting.
+  StrCpy $CaumaxMessage "No se pudo preparar la ruta temporal de CAUMAX."
+  ReadEnvStr $PreviousStage "HIDROCAUMAX_INSTALL_STAGE"
+  System::Call 'kernel32::SetEnvironmentVariableW(w "HIDROCAUMAX_INSTALL_STAGE", w "$OperationDir") i.r0'
+  StrCmp $0 "0" caumax_error
+  nsExec::ExecToStack /TIMEOUT=120000 `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -Command "$$ErrorActionPreference='Stop'; try { Add-Type -AssemblyName System.IO.Compression.FileSystem; $$dir=$$env:HIDROCAUMAX_INSTALL_STAGE; $$zip=Join-Path $$dir 'new\vendor\caumax_v30.zip'; if ((Get-FileHash -LiteralPath $$zip -Algorithm SHA256).Hash -ne '${HCAU_CAUMAX_SHA256}') { throw 'CAUMAX SHA-256' }; [IO.Compression.ZipFile]::ExtractToDirectory($$zip, $$dir) } catch { Write-Output $$_.Exception.Message; exit 1 }"`
   Pop $0
-  SetOutPath "$ProfilePath\python"
+  Pop $1
+  ${If} $PreviousStage == ""
+    System::Call 'kernel32::SetEnvironmentVariableW(w "HIDROCAUMAX_INSTALL_STAGE", p 0)'
+  ${Else}
+    System::Call 'kernel32::SetEnvironmentVariableW(w "HIDROCAUMAX_INSTALL_STAGE", w "$PreviousStage")'
+  ${EndIf}
+  StrCpy $CaumaxMessage "No se pudo extraer el ZIP oficial (código $0). $1"
   StrCmp $0 "0" 0 caumax_error
+  StrCpy $CaumaxMessage "No se ha encontrado $OperationDir\caumax\metadata.txt tras la extracción."
   IfFileExists "$OperationDir\caumax\metadata.txt" 0 caumax_error
   StrCpy $InstallCaumax "1"
   ClearErrors
@@ -390,7 +407,7 @@ Section "HidroCAUMAX" Main
 !ifdef HCAU_CAUMAX_SHA256
   caumax_failed:
     Call CleanupStage
-    MessageBox MB_OK|MB_ICONSTOP "No se pudo preparar CAUMAX. Comprueba el espacio disponible y, si ya existe la carpeta caumax, que contiene el complemento oficial 3.0 o posterior. Se conserva la instalación anterior."
+    MessageBox MB_OK|MB_ICONSTOP "No se pudo preparar CAUMAX. $CaumaxMessage$\r$\nSe conserva la instalación anterior."
     SetErrorLevel 1
     Abort
 !endif

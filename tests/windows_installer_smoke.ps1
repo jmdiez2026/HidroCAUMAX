@@ -178,6 +178,9 @@ public static class HcauWin32 {
     function Find-Button([string]$TextPattern) {
         foreach ($win in @(Get-OwnWindows)) {
             foreach ($control in @([HcauWin32]::Children($win.Handle))) {
+                if ($control.ClassName -eq 'Static' -and $control.Text -match '^No se pudo preparar CAUMAX\.') {
+                    throw $control.Text
+                }
                 if ($control.ClassName -eq 'Button' -and $control.Id -eq 1 -and $control.Enabled -and $control.Text -match $TextPattern) {
                     return $control
                 }

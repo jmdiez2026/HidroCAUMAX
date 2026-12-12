@@ -104,19 +104,51 @@ def _activate(plugins, utils, settings):
         _refresh_manager()
 
 
+def _profile_plugins():
+    from qgis import utils
+    from qgis.core import QgsApplication
+
+    home = getattr(utils, 'HOME_PLUGIN_PATH', None)
+    if not home:
+        return None
+    plugins = Path(home).resolve()
+    profile = Path(QgsApplication.qgisSettingsDirPath())
+    if (plugins == (profile / 'python' / 'plugins').resolve()
+            and _ROOT.resolve() == plugins / 'caumax_consulta'):
+        return plugins
+    return None
+
+
+def prepare_zip_activation():
+    """Request activation once per newly extracted copy in the desktop manager."""
+    installer = sys.modules.get('pyplugin_installer.installer')
+    if getattr(installer, 'pluginInstaller', None) is None:
+        return
+    from qgis.core import QgsSettings
+
+    if _profile_plugins() is None:
+        return
+    settings = QgsSettings()
+    key = '/PythonPlugins/caumax_consulta'
+    stamp_key = '/HidroCAUMAX/installationStamp'
+    stamp = str((_ROOT / 'metadata.txt').stat().st_mtime_ns)
+    if settings.value(stamp_key, '', type=str) == stamp:
+        return
+    settings.setValue(stamp_key, stamp)
+    # For a fresh install QGIS sets this flag itself after a successful start.
+    # Preserve subsequent user choices on the next import of the same copy.
+    if settings.contains(key) and not settings.value(key, False, type=bool):
+        settings.setValue(key, True)
+
+
 def ensure_official_caumax():
     """Enable both plugins only in the active desktop profile hosting this copy."""
     from qgis import utils
-    from qgis.core import QgsApplication, QgsSettings
+    from qgis.core import QgsSettings
 
     try:
-        home = getattr(utils, 'HOME_PLUGIN_PATH', None)
-        if not home:
-            return False
-        plugins = Path(home).resolve()
-        profile = Path(QgsApplication.qgisSettingsDirPath())
-        if (plugins != (profile / 'python' / 'plugins').resolve()
-                or _ROOT.resolve() != plugins / 'caumax_consulta'):
+        plugins = _profile_plugins()
+        if plugins is None:
             return False
         _activate(plugins, utils, QgsSettings())
         return True

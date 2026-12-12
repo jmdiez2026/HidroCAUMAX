@@ -32,6 +32,7 @@ class OfficialCaumaxTests(unittest.TestCase):
             updateAvailablePlugins=Mock(side_effect=self.refresh))
         self.values = {'/PythonPlugins/otro': False}
         self.settings = Mock()
+        self.settings.contains.side_effect = self.values.__contains__
         self.settings.value.side_effect = lambda key, default, type: self.values.get(key, default)
         self.settings.setValue.side_effect = self.values.__setitem__
         self.installer = SimpleNamespace(plugins=Mock(), pluginInstaller=Mock())
@@ -87,6 +88,21 @@ class OfficialCaumaxTests(unittest.TestCase):
         self.utils.startPlugin.assert_called_once_with('caumax')
         self.settings.sync.assert_called_once_with()
         self.assertEqual(self.toolbar.show.call_count, 2)
+
+    def test_zip_manager_enables_only_newly_extracted_copies(self):
+        key = '/PythonPlugins/caumax_consulta'
+        metadata = self.hidro / 'metadata.txt'
+        metadata.write_text('version=1.0.134')
+        official.prepare_zip_activation()
+        self.assertNotIn(key, self.values)
+        self.values[key] = False
+        official.prepare_zip_activation()
+        self.assertFalse(self.values[key])
+        timestamp = metadata.stat().st_mtime - 10
+        os.utime(metadata, (timestamp, timestamp))
+        official.prepare_zip_activation()
+        self.assertTrue(self.values[key])
+        self.assertFalse(self.values['/PythonPlugins/otro'])
 
     def test_existing_official_plugin_is_enabled_without_overwriting_or_reinstalling(self):
         self.existing()
