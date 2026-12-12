@@ -99,8 +99,9 @@ class StormBlocksWidgetTests(unittest.TestCase):
         for removed in ('grid_check', 'idf_format_button', 'block_format_button',
                         'idf_reset_button', 'block_reset_button'):
             self.assertFalse(hasattr(w, removed))
-        controls = (w.ordinate_label, w.ordinate_combo, w.labels_check,
+        controls = (w.ordinate_label, w.ordinate_combo,
                     w.accumulated_check, w.scs_runoff_check, w.coefficient_check)
+        self.assertNotIn('Etiquetas', [c.text() for c in w.block_controls.findChildren(QCheckBox)])
         self.assertIsNone(w.block_controls.findChild(QScrollArea))
         self.assertTrue(all(c.parent() is w.block_controls for c in controls))
         w.resize(1120, 960)
@@ -176,7 +177,7 @@ class StormBlocksWidgetTests(unittest.TestCase):
     def test_chart_controls_wrap_without_horizontal_scrolling(self):
         w = self.widget
         self.ready()
-        controls = (w.ordinate_label, w.ordinate_combo, w.labels_check,
+        controls = (w.ordinate_label, w.ordinate_combo,
                     w.accumulated_check, w.scs_runoff_check, w.coefficient_check)
         for context in ('rational', 'snczi'):
             w.set_source_context(context)
@@ -187,7 +188,7 @@ class StormBlocksWidgetTests(unittest.TestCase):
                         self.app.processEvents()
                     self._check_graph_rows(controls, one_line=width > 1000)
                     if width == 380:
-                        self.assertGreater(w.scs_runoff_check.y(), w.labels_check.y())
+                        self.assertGreater(w.scs_runoff_check.y(), w.accumulated_check.y())
 
     def test_block_table_adds_ten_percent_once_and_fits_the_last_row(self):
         w = self.widget
@@ -345,7 +346,6 @@ class StormBlocksWidgetTests(unittest.TestCase):
         self.assertTrue(w.block_export_button.isEnabled())
         w.accumulated_check.setChecked(False)
         self.assertFalse(plot.show_accumulated)
-        w.labels_check.setChecked(False)
         self.assertTrue(plot.show_scs_runoff)
         w.accumulated_check.setChecked(True)
         w.coefficient_check.setChecked(True)
@@ -373,10 +373,20 @@ class StormBlocksWidgetTests(unittest.TestCase):
         self.assertEqual(w.block_table.columnCount(), 8)
         self.assertEqual(plot.selected_interval, 0)
 
-    def test_labels_are_visible_for_every_precipitation_interval(self):
+    def test_labels_are_visible_for_each_block_even_in_old_sessions(self):
         w = self.widget
-        result = self.ready()
-        w.accumulated_check.setChecked(False)
+        self.ready()
+        for ordinate, key in (('precipitation', 'depth_mm'), ('intensity', 'intensity_mm_h')):
+            with self.subTest(ordinate=ordinate):
+                w.restore(dict(w.snapshot(), labels=False, ordinate=ordinate, show_accumulated=False))
+                w.recalculate()
+                self.assertTrue(w.snapshot()['labels'])
+                self.assertEqual(w.block_plot.ordinate, ordinate)
+                self._check_block_labels(key)
+
+    def _check_block_labels(self, key):
+        w = self.widget
+        result = w.result
         plot = w.block_plot
         image = QImage(1000, 600, QImage.Format_ARGB32)
         image.fill(Qt.white)
@@ -384,13 +394,13 @@ class StormBlocksWidgetTests(unittest.TestCase):
         plot.paint_to(painter, QRectF(0, 0, image.width(), image.height()))
         painter.end()
         rect = plot.plot_rect()
-        maximum, _ = ui._limits(max(row.depth_mm for row in result.blocks) * 1.12)
+        maximum, _ = ui._limits(max(getattr(row, key) for row in result.blocks) * 1.12)
         sx, sy = image.width() / plot.width(), image.height() / plot.height()
         metrics = plot.fontMetrics()
         for row in result.blocks:
             x1, x2 = plot._x(row.start_minutes), plot._x(row.end_minutes)
-            bar_top = rect.bottom() - row.depth_mm / maximum * rect.height()
-            label = ui._number(row.depth_mm)
+            bar_top = rect.bottom() - getattr(row, key) / maximum * rect.height()
+            label = ui._number(getattr(row, key))
             label_width = max(x2 - x1 + 4, metrics.horizontalAdvance(label) + 5)
             label_x = (x1 + x2 - label_width) / 2
             label_y = max(rect.top(), bar_top - metrics.height() - 3)
@@ -536,16 +546,15 @@ class StormBlocksWidgetTests(unittest.TestCase):
         changes = QSignalSpy(w.changed)
         exports = QSignalSpy(w.export_requested)
         with patch.object(ui, 'calculate_storm', wraps=calculate_storm) as calculate:
-            w.labels_check.setChecked(False)
             w.accumulated_check.setChecked(False)
             w.ordinate_combo.setCurrentIndex(w.ordinate_combo.findData('intensity'))
             w.pluviogram_disclosure.click()
             w.idf_disclosure.click()
             w.export_button.click()
             self.assertFalse(calculate.called)
-        self.assertEqual(len(changes), 5)
+        self.assertEqual(len(changes), 4)
         self.assertEqual(list(exports), [[]])
-        self.assertFalse(w.idf_plot.labels)
+        self.assertTrue(w.snapshot()['labels'])
         self.assertFalse(w.block_plot.show_accumulated)
         self.assertEqual(w.block_plot.ordinate, 'intensity')
         self.assertEqual([w.ordinate_combo.itemText(i) for i in range(2)],
@@ -570,7 +579,7 @@ class StormBlocksWidgetTests(unittest.TestCase):
         changed = QSignalSpy(w.changed)
         w.restore(config)
         w.recalculate()
-        self.assertEqual(w.snapshot(), config)
+        self.assertEqual(w.snapshot(), dict(config, labels=True))
         self.assertEqual(config, original)
         self.assertEqual(len(changed), 0)
         self.assertEqual(w.result.inputs.precipitation_mm, native_inputs()['precipitation_mm'])
@@ -594,6 +603,7 @@ class StormBlocksWidgetTests(unittest.TestCase):
         self.assertEqual(w.result.config.block_minutes, 2.5)
         self.assertEqual(w.duration_mode_combo.currentData(), 'custom')
         self.assertEqual(w.snapshot()['version'], 4)
+        self.assertTrue(w.snapshot()['labels'])
         for key in ('grid', 'idf_style', 'block_style'):
             self.assertEqual(w.snapshot()[key], old[key])
         self.assertTrue(w.pluviogram_disclosure.isChecked())
@@ -719,7 +729,7 @@ class StormBlocksWidgetTests(unittest.TestCase):
                         self.assertEqual(w.pattern_combo.toolTip(), w.pattern_combo.currentText())
                         self.assertGreaterEqual(w.pattern_combo.view().minimumWidth(),
                             w.pattern_combo.fontMetrics().horizontalAdvance(w.pattern_combo.currentText()) + 20)
-                        graph_row = (w.ordinate_label, w.ordinate_combo, w.labels_check,
+                        graph_row = (w.ordinate_label, w.ordinate_combo,
                                      w.accumulated_check, w.scs_runoff_check, w.coefficient_check)
                         self._check_graph_rows(graph_row, one_line=width >= 1120)
                         for plot in (w.idf_plot, w.block_plot):

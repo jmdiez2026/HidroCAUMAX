@@ -185,7 +185,11 @@ class StormBlocksExportTests(unittest.TestCase):
                     self.assertIn('$M$36:$M$45', po.find('{*}xVal/{*}numRef/{*}f').text)
                     self.assertEqual(len(po.findall('{*}yVal/{*}numRef/{*}numCache/{*}pt')),
                                      int(data.onset_index is not None))
-                    self.assertEqual(len(chart.findall('.//{*}barChart/{*}ser')), 3)
+                    bars = chart.findall('.//{*}barChart/{*}ser')
+                    self.assertEqual(len(bars), 3)
+                    for series_bar in bars[:2]:
+                        self.assertEqual(series_bar.find('{*}dLbls/{*}showVal').get('val'), '1')
+                    self.assertIsNone(bars[2].find('{*}dLbls'))
                     if coefficient:
                         ci = series['Coeficiente de escorrentía (Ci)']
                         self.assertIsNotNone(ci.find('{*}spPr/{*}ln/{*}noFill'))

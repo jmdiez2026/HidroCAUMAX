@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.128 (12/12/2026)
+
+- En «Aguacero Bloques» se ha eliminado la casilla «Etiquetas». El pluviograma y el hietograma muestran siempre las cifras de los bloques visibles, también al abrir consultas guardadas con la casilla desmarcada.
+- El cambio se aplica al modo manual, al cálculo normal IC-5.2, a SNCZI y a los gráficos exportados a Excel. Se mantienen los controles de acumulada y escorrentía y los cálculos de lluvia y caudal.
+
 # HidroCAUMAX 1.0.127 (12/12/2026)
 
 - En «Aguacero Bloques», las columnas de «Detalles del cálculo» ganan un 10 % de anchura respecto al contenido, con redondeo al píxel. El recuadro termina en la última fila visible. A partir de once bloques se puede recorrer la tabla verticalmente.

@@ -250,7 +250,7 @@ class StormPortableApplicationTests(unittest.TestCase):
         self.assertEqual(saved.smoothing_state['storm_blocks']['inputs'], inputs())
         restored = self.fixture.make_dialog(saved)
         restored.storm_blocks_widget.recalculate()
-        self.assertEqual(restored.storm_blocks_widget.snapshot(), config)
+        self.assertEqual(restored.storm_blocks_widget.snapshot(), dict(config, labels=True))
         self.assertEqual(restored.storm_blocks_widget.result,
                          calculate_storm(inputs(), block_count=16, block_minutes=5., pattern='early'))
 

@@ -253,8 +253,7 @@ def _storm_chart(result, rows, cumulative, config, runoff):
     index = 0
     if show_p:
         bars += _storm_series(index, 'Intensidad (Ii)' if intensity else 'Precipitación (Pi)',
-                              rows, 4 if intensity else 3, color=color,
-                              labels=config.get('labels', False))
+                              rows, 4 if intensity else 3, color=color, labels=True)
         index += 1
     if show_e:
         bars += _storm_series(index, 'Escorrentía (Ei)', rows, 14,

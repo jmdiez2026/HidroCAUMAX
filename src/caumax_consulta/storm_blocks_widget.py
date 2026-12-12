@@ -165,7 +165,7 @@ class _HorizontalControlArea(QScrollArea):
 
 
 class _PlotControls(QWidget):
-    """Wrap the chart type and pairs of checkboxes within the visible panel."""
+    """Wrap the chart type and checkboxes within the visible panel."""
 
     def __init__(self, parent):
         super().__init__(parent)
@@ -190,16 +190,17 @@ class _PlotControls(QWidget):
         # and selector together even when the panel needs a third line.
         breaks = [0]
         used = 0
-        for i in range(0, len(widths), 2):
-            pair = widths[i] + widths[i + 1] + spacing
-            if used and used + spacing + pair > self.width():
-                breaks.append(i)
+        # Chart type, accumulated rainfall, then the two runoff options.
+        for start, end in ((0, 2), (2, 3), (3, 5)):
+            group_width = sum(widths[start:end]) + spacing * (end - start - 1)
+            if used and used + spacing + group_width > self.width():
+                breaks.append(start)
                 used = 0
-            if pair > self.width():
-                breaks.append(i + 1)
-                used = widths[i + 1]
+            if end - start == 2 and group_width > self.width():
+                breaks.append(start + 1)
+                used = widths[start + 1]
             else:
-                used += pair + (spacing if used else 0)
+                used += group_width + (spacing if used else 0)
         breaks.append(len(widths))
         if breaks == self._breaks:
             return
@@ -236,7 +237,6 @@ class _StormPlot(QWidget):
         self.result = None
         self.empty_message = 'Las gráficas se actualizarán con los datos del Método racional.'
         self.grid = True
-        self.labels = True
         self.style = deepcopy(DEFAULT_CONFIG['idf_style'])
         self._view = None
         self._full_view = (0., 1.)
@@ -470,12 +470,11 @@ class StormIdfPlot(_StormPlot):
             painter.setBrush(QColor('#fff2cd'))
             painter.setPen(QPen(QColor(color), 1.5))
             painter.drawEllipse(pos, 4, 4)
-            if self.labels:
-                text = f'{name}={_compact(duration)} min'
-                width = self.fontMetrics().horizontalAdvance(text) + 6
-                x = min(max(rect.left(), pos.x() - width / 2), rect.right() - width)
-                painter.fillRect(QRectF(x, rect.top() + index * 19 + 3, width, 18), QColor(255, 255, 255, 225))
-                painter.drawText(QRectF(x, rect.top() + index * 19 + 3, width, 18), Qt.AlignCenter, text)
+            text = f'{name}={_compact(duration)} min'
+            width = self.fontMetrics().horizontalAdvance(text) + 6
+            x = min(max(rect.left(), pos.x() - width / 2), rect.right() - width)
+            painter.fillRect(QRectF(x, rect.top() + index * 19 + 3, width, 18), QColor(255, 255, 255, 225))
+            painter.drawText(QRectF(x, rect.top() + index * 19 + 3, width, 18), Qt.AlignCenter, text)
         period = self.result.inputs.return_period
         if _finite(period):
             painter.setPen(QColor('#405768'))
@@ -633,19 +632,18 @@ class StormBlocksPlot(_StormPlot):
                 painter.setBrush(QColor(RUNOFF_BAR_COLOR))
                 painter.setPen(QPen(QColor(RUNOFF_BAR_COLOR).darker(120), .7))
                 painter.drawRect(runoff_bar)
-            if self.labels and self.show_precipitation:
+            if self.show_precipitation:
                 text = _number(getattr(row, key))
                 label_width = max(bar.width() + 4, self.fontMetrics().horizontalAdvance(text) + 5)
                 label_y = max(rect.top(), bar.top() - h - 3)
                 painter.setPen(QColor('#284c60'))
                 painter.drawText(QRectF((x1 + x2 - label_width) / 2, label_y,
                                        label_width, h), Qt.AlignCenter, text)
-            # Ei labels remain available independently of the Pi label check.
             if runoff_bar is not None:
                 text = _number(e)
                 label_width = max(width + 4, self.fontMetrics().horizontalAdvance(text) + 5)
                 label_y = max(rect.top(), runoff_bar.top() - h - 2)
-                if self.labels and self.show_precipitation and abs(label_y - (bar.top() - h - 3)) < h:
+                if self.show_precipitation and abs(label_y - (bar.top() - h - 3)) < h:
                     label_y = min(rect.bottom() - h, runoff_bar.top() + 1)
                 painter.setPen(QColor(RUNOFF_CUMULATIVE_COLOR))
                 painter.drawText(QRectF((x1 + x2 - label_width) / 2, label_y,
@@ -941,8 +939,6 @@ class StormBlocksWidget(QWidget):
         self.ordinate_combo.addItem('Pluviograma (mm)', 'precipitation')
         self.ordinate_combo.addItem('Hietograma (mm/h)', 'intensity')
         self.ordinate_label.setBuddy(self.ordinate_combo)
-        self.labels_check = QCheckBox('Etiquetas', self.block_controls)
-        self.labels_check.setChecked(True)
         self.accumulated_check = QCheckBox('Acumulada', self.block_controls)
         self.accumulated_check.setChecked(True)
         self.scs_runoff_check = QCheckBox('Escorrentía SCS', self.block_controls)
@@ -956,7 +952,7 @@ class StormBlocksWidget(QWidget):
                                           'sustituye el eje de acumuladas.')
         self._apply_compact_toolbar_font()
         self.block_controls.set_controls(self.ordinate_label, self.ordinate_combo,
-                                         self.labels_check, self.accumulated_check,
+                                         self.accumulated_check,
                                          self.scs_runoff_check, self.coefficient_check)
         self.block_panel.layout().addWidget(self.block_controls)
         self.block_panel.layout().addWidget(self.runoff_comparison_label)
@@ -1010,8 +1006,7 @@ class StormBlocksWidget(QWidget):
         self.block_minutes.valueChanged.connect(lambda: self._controls_changed('block_minutes'))
         self.pattern_combo.currentIndexChanged.connect(lambda: self._controls_changed('pattern'))
         self.ordinate_combo.currentIndexChanged.connect(self._presentation_changed)
-        for control in (self.labels_check, self.scs_runoff_check):
-            control.toggled.connect(self._presentation_changed)
+        self.scs_runoff_check.toggled.connect(self._presentation_changed)
         self.accumulated_check.toggled.connect(self._accumulation_mode_changed)
         self.coefficient_check.toggled.connect(self._coefficient_mode_changed)
         self.set_source_context('rational')
@@ -1516,7 +1511,6 @@ class StormBlocksWidget(QWidget):
     def _presentation_changed(self, *args):
         if self._disposed:
             return
-        self.idf_plot.labels = self.block_plot.labels = self.labels_check.isChecked()
         self.idf_plot.grid = self.block_plot.grid = self._grid
         self.block_plot.show_accumulated = self.accumulated_check.isChecked()
         self.block_plot.ordinate = self.ordinate_combo.currentData()
@@ -1533,7 +1527,8 @@ class StormBlocksWidget(QWidget):
             duration_hours=self._duration_hours_value,
             block_count=self.block_count.value(),
             block_minutes=self._block_minutes_exact,
-            pattern=self.pattern_combo.currentData(), labels=self.labels_check.isChecked(),
+            # Keep the required session key even for files saved with labels disabled.
+            pattern=self.pattern_combo.currentData(), labels=True,
             grid=self._grid, show_accumulated=self.accumulated_check.isChecked(),
             show_scs_runoff=self.scs_runoff_check.isChecked(),
             show_runoff_coefficient=self.coefficient_check.isChecked(),
@@ -1577,8 +1572,7 @@ class StormBlocksWidget(QWidget):
                 index = combo.findData(config.get(key))
                 if index >= 0:
                     combo.setCurrentIndex(index)
-            for check, key in ((self.labels_check, 'labels'),
-                                (self.accumulated_check, 'show_accumulated'),
+            for check, key in ((self.accumulated_check, 'show_accumulated'),
                                 (self.scs_runoff_check, 'show_scs_runoff'),
                                 (self.pluviogram_disclosure, 'pluviogram_table_expanded'),
                                 (self.idf_disclosure, 'idf_table_expanded')):
@@ -1772,7 +1766,7 @@ class StormBlocksWidget(QWidget):
                 label.setFixedHeight(label_height)
             self.duration_heading.setFixedHeight(label_height)
             self.controls_scroll.fit_contents()
-            for control in (self.ordinate_combo, self.labels_check, self.accumulated_check,
+            for control in (self.ordinate_combo, self.accumulated_check,
                             self.scs_runoff_check, self.coefficient_check):
                 control.setMinimumWidth(control.minimumSizeHint().width())
             self.ordinate_combo.setMinimumWidth(max(
