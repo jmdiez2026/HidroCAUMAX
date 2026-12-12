@@ -49,14 +49,14 @@ class RationalPrecipitationLinkTests(unittest.TestCase):
             block = block.next()
         return document, fragments
 
-    def test_exact_url_original_logo_and_inline_rich_text_install_without_navigation(self):
+    def test_exact_url_replacement_logo_and_inline_rich_text_install_without_navigation(self):
         image = QImage(str(link.LOGO_PATH))
         self.assertFalse(image.isNull())
-        self.assertEqual((image.width(), image.height()), (34, 34))
+        self.assertEqual((image.width(), image.height()), (46, 48))
         rgba = image.convertToFormat(QImage.Format_RGBA8888)
         data = rgba.constBits().asstring(rgba.bytesPerLine() * rgba.height())
         self.assertEqual(sha256(data).hexdigest(),
-                         '0d3ba4645ecbcc59acc793951ae09e62c78dbb50bc443d89b0553ac0cdec6413')
+                         '9199754ecf743341ecdb99c7e683cb9527fbaf7c44c6cbac1e18e9553364ecfe')
         with patch.object(link.QDesktopServices, 'openUrl') as opened:
             controller = link.install_precipitation_link(self.label)
             self.assertIs(link.install_precipitation_link(self.label), controller)
@@ -87,10 +87,10 @@ class RationalPrecipitationLinkTests(unittest.TestCase):
                 self.assertEqual(fmt.fontWeight(), QFont.Normal)
         images = [fmt.toImageFormat() for _, fmt in links if fmt.isImageFormat()]
         self.assertEqual(len(images), 1)
-        self.assertEqual((images[0].width(), images[0].height()), (24, 24))
+        self.assertEqual((images[0].width(), images[0].height()), (21, 22))
         self.assertEqual(Path(QUrl(images[0].name()).toLocalFile()), link.LOGO_PATH.resolve())
 
-    def test_icon_tracks_full_cell_height_and_detaches_on_dispose(self):
+    def test_icon_tracks_ninety_percent_of_cell_height_and_detaches_on_dispose(self):
         field = QLineEdit('80.76')
         self.addCleanup(field.close)
         field.resize(100, 21)
@@ -101,7 +101,9 @@ class RationalPrecipitationLinkTests(unittest.TestCase):
             self.app.processEvents()
             _, fragments = self.fragments(self.label.text())
             image = next(fmt.toImageFormat() for _, fmt in fragments if fmt.isImageFormat())
-            self.assertEqual((image.width(), image.height()), (field.height(), field.height()))
+            expected_height = max(1, round(field.height() * .90))
+            expected_width = max(1, round(expected_height * 46 / 48))
+            self.assertEqual((image.width(), image.height()), (expected_width, expected_height))
             self.assertEqual(field.text(), '80.76')
         controller.dispose()
         field.resize(100, 31)

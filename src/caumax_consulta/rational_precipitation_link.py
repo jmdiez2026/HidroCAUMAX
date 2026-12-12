@@ -20,6 +20,10 @@ _TOOLTIP = ('Abrir HidroMET en el navegador para estimar la serie histórica. '
 
 
 def _label_html(icon_height=24):
+    # The reference artwork is 46 × 48; retain its proportions inside
+    # a box whose height is 90% of the previous cell-matched logo.
+    icon_height = max(1, round(icon_height * .90))
+    icon_width = max(1, round(icon_height * 46 / 48))
     source = QUrl.fromLocalFile(str(LOGO_PATH.resolve())).toString(QUrl.FullyEncoded)
     target = escape(HIDROMET_ESP_URL, quote=True)
     return (
@@ -28,7 +32,7 @@ def _label_html(icon_height=24):
         '[CEDEX] Serie histórica</span> '
         f'<a href="{target}" style="color: #000000; text-decoration: underline;">{HIDROMET_NAME}</a></span> '
         f'<a href="{target}"><img src="{escape(source, quote=True)}" '
-        f'width="{icon_height}" height="{icon_height}" style="vertical-align: middle;" '
+        f'width="{icon_width}" height="{icon_height}" style="vertical-align: middle;" '
         f'alt="Logo de {HIDROMET_NAME}" /></a>'
     )
 
