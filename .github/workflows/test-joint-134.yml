@@ -1,0 +1,192 @@
+name: Probar instalación conjunta de CAUMAX e HidroCAUMAX en Windows
+
+on:
+  push:
+    branches:
+      - packaging/caumax-134
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prueba-caumax-134
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      source_commit: ${{ steps.source.outputs.source_commit }}
+      release_tag: ${{ steps.source.outputs.release_tag }}
+      has_installer: ${{ steps.source.outputs.has_installer }}
+    steps:
+      - name: Obtener exactamente el código solicitado
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Fijar fuente y modalidad de publicación
+        id: source
+        env:
+          REQUESTED_TAG: ${{ (github.event_name == 'workflow_dispatch' && inputs.tag) || (github.ref_type == 'tag' && github.ref_name) || '' }}
+          HAS_INSTALLER_BUILDER: ${{ hashFiles('scripts/build_windows_installer.py') != '' }}
+          HAS_WINDOWS_SMOKE: ${{ hashFiles('tests/windows_installer_smoke.ps1') != '' }}
+        run: |
+          set -euo pipefail
+          if [ "$HAS_INSTALLER_BUILDER" != "$HAS_WINDOWS_SMOKE" ]; then
+            echo 'El constructor EXE y su prueba Windows deben estar versionados juntos.' >&2
+            exit 1
+          fi
+          # The version installed in QGIS, the release tag and the published
+          # plugin-index version must always come from the same metadata.txt.
+          python - <<'PYVERSION'
+          import configparser, os, re
+          from pathlib import Path
+
+          config = configparser.ConfigParser(interpolation=None)
+          config.read('src/caumax_consulta/metadata.txt', encoding='utf-8-sig')
+          version = config.get('general', 'version')
+          if not re.fullmatch(r'(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)', version):
+              raise RuntimeError('metadata.txt no contiene una versión estable válida.')
+          expected = 'v1.0' if version == '1.0.0' else 'v' + version
+          if config.get('general', 'name') != 'HidroCAUMAX v.' + '.'.join(version.split('.')[:2]):
+              raise RuntimeError('El nombre visible no coincide con la versión del plugin.')
+          requested = os.environ.get('REQUESTED_TAG', '')
+          if requested and requested != expected:
+              raise RuntimeError('La etiqueta solicitada no corresponde al plugin de esta revisión.')
+          with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as stream:
+              stream.write('release_tag=' + expected + '\n')
+              # Estas revisiones se distribuyen solo mediante el ZIP de QGIS.
+              installer = 'false' if version in ('1.0.125', '1.0.126', '1.0.127', '1.0.128', '1.0.129', '1.0.130', '1.0.131', '1.0.132') else os.environ['HAS_INSTALLER_BUILDER']
+              stream.write('has_installer=' + installer + '\n')
+          PYVERSION
+          printf 'source_commit=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Preparar compilador y extractor del instalador Windows
+        if: steps.source.outputs.has_installer == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y nsis p7zip-full
+      - name: Validar el instalador Windows
+        if: steps.source.outputs.has_installer == 'true'
+        run: python -m unittest discover -s tests -p test_windows_installer.py -v
+      - name: Verificar sintaxis del diálogo y compatibilidad antes de distribuir
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          for filename in (
+              'src/caumax_consulta/ai_analysis.py',
+              'src/caumax_consulta/basin_dialog.py',
+              'tests/test_ai_analysis.py',
+              'tests/test_ai_table_integration.py',
+          ):
+              path = Path(filename)
+              compile(path.read_bytes(), str(path), 'exec')
+              print('Sintaxis correcta:', filename)
+          PY
+      - name: Validar interpretación automática y criterios docentes
+        run: |
+          python -m unittest discover -s tests -p test_parameter_schema.py -v
+          python -m unittest discover -s tests -p test_classroom_interpretations.py -v
+      - name: Validar empaquetado, identidad y XML
+        run: python -m unittest discover -s tests -p test_release_packaging.py -v
+      - name: Validar empaquetador del runtime TauDEM
+        run: python -m unittest discover -s tests -p test_taudem_bundle.py -v
+      - name: Verificar integridad del runtime TauDEM versionado
+        run: python scripts/prepare_taudem_bundle.py --verify src/caumax_consulta/vendor/taudem-5.5.0-win64.zip
+      - name: Construir ZIP reproducible
+        env:
+          RELEASE_TAG: ${{ steps.source.outputs.release_tag }}
+          RELEASE_REPOSITORY: ${{ github.repository }}
+        run: python scripts/build_release.py --output dist --tag "$RELEASE_TAG" --repository "$RELEASE_REPOSITORY"
+      - name: Construir una vez e incorporar el instalador Windows
+        if: steps.source.outputs.has_installer == 'true'
+        env:
+          RELEASE_TAG: ${{ steps.source.outputs.release_tag }}
+          RELEASE_REPOSITORY: ${{ github.repository }}
+        run: |
+          BUNDLE_PACKAGE="$(python -c "import json; print(json.load(open('dist/release_manifest.json'))['package'])")"
+          BUNDLE_INSTALLER="${BUNDLE_PACKAGE%.zip}_Setup.exe"
+          python scripts/build_windows_installer.py --zip "dist/$BUNDLE_PACKAGE" --manifest dist/release_manifest.json --output-dir dist
+          python scripts/build_release.py --output dist --tag "$RELEASE_TAG" --repository "$RELEASE_REPOSITORY" --reuse-zip "dist/$BUNDLE_PACKAGE" --installer "dist/$BUNDLE_INSTALLER" --installer-manifest dist/installer_manifest.json
+      - name: Verificar el conjunto completo antes de conservarlo
+        env:
+          RELEASE_REPOSITORY: ${{ github.repository }}
+        run: |
+          python scripts/publish_release.py --output dist --repository "$RELEASE_REPOSITORY" --dry-run
+      - name: Conservar el mismo bundle para Windows, publicación y reintentos
+        uses: actions/upload-artifact@v4
+        with:
+          name: hidrocaumax-release-bundle-${{ github.run_id }}
+          path: dist/
+          if-no-files-found: error
+          include-hidden-files: true
+          compression-level: 0
+          retention-days: 30
+          overwrite: false
+
+  windows-smoke:
+    needs: build
+    if: needs.build.outputs.has_installer == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      installer_sha256: ${{ steps.smoke.outputs.installer_sha256 }}
+      zip_sha256: ${{ steps.smoke.outputs.zip_sha256 }}
+    steps:
+      - name: Obtener la misma revisión fuente del bundle
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.build.outputs.source_commit }}
+          persist-credentials: false
+      - name: Descargar el EXE original sin recompilar
+        uses: actions/download-artifact@v4
+        with:
+          name: hidrocaumax-release-bundle-${{ github.run_id }}
+          path: dist
+      - name: Probar instalación, actualización y desinstalación reales
+        id: smoke
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Join-Path $PWD 'tests/windows_installer_smoke.ps1'), [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count) { throw ($errors | Out-String) }
+          $manifest = Get-Content -LiteralPath 'dist/release_manifest.json' -Raw | ConvertFrom-Json
+          $installer = Join-Path $PWD (Join-Path 'dist' $manifest.windows_installer.package)
+          $zip = Join-Path $PWD (Join-Path 'dist' $manifest.package)
+          $installerHash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          $zipHash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($installerHash -ne $manifest.windows_installer.sha256 -or
+              (Get-Item -LiteralPath $installer).Length -ne $manifest.windows_installer.bytes -or
+              $zipHash -ne $manifest.sha256 -or (Get-Item -LiteralPath $zip).Length -ne $manifest.bytes) {
+            throw 'El artefacto descargado no coincide con el manifiesto verificado.'
+          }
+          $reportPath = Join-Path $env:RUNNER_TEMP 'hidrocaumax-windows-smoke/windows_installer_smoke.json'
+          & pwsh -NoProfile -File tests/windows_installer_smoke.ps1 -InstallerPath $installer -ZipPath $zip -ReportPath $reportPath -TimeoutSeconds 180
+          if ($LASTEXITCODE -ne 0) { throw 'La prueba real del instalador Windows ha fallado.' }
+          $report = Get-Content -LiteralPath $reportPath -Raw | ConvertFrom-Json
+          if (-not $report.success -or -not $report.windows_executed -or
+              $report.installer_sha256 -ne $installerHash -or $report.zip_sha256 -ne $zipHash) {
+            throw 'El informe Windows no confirma la ejecución correcta de estos archivos.'
+          }
+          "installer_sha256=$installerHash" >> $env:GITHUB_OUTPUT
+          "zip_sha256=$zipHash" >> $env:GITHUB_OUTPUT
+      - name: Conservar siempre el informe y el registro Windows
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hidrocaumax-windows-smoke-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/hidrocaumax-windows-smoke/
+          if-no-files-found: warn
+          retention-days: 30
