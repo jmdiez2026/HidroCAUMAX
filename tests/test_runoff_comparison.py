@@ -1,9 +1,10 @@
 """SCS-MOPU runoff comparison and incremental storm-block runoff."""
 
 import unittest
+from types import SimpleNamespace
 
 from caumax_consulta.runoff_comparison import (
-    compare_runoff_depths, scs_interval_runoff, scs_runoff_depth,
+    compare_runoff_depths, scs_interval_runoff, scs_runoff_depth, storm_runoff,
 )
 
 
@@ -20,6 +21,30 @@ class RunoffComparisonTests(unittest.TestCase):
         self.assertEqual(increments, expected)
         self.assertAlmostEqual(sum(increments), scs_runoff_depth(cumulative[-1], threshold))
         self.assertTrue(all(value >= 0 for value in increments))
+
+    def test_storm_runoff_summary_uses_first_positive_interval_and_full_depth(self):
+        depths = (1.81, 2.30, 3.16, 5.09, 22.22, 7.55, 3.89, 2.67, 2.03, 1.63)
+        cumulative = 0.0
+        blocks = []
+        for index, depth in enumerate(depths):
+            cumulative += depth
+            blocks.append(SimpleNamespace(depth_mm=depth, cumulative_mm=cumulative,
+                                          start_minutes=index * 39.36))
+        result = storm_runoff(blocks, 18.27)
+        self.assertAlmostEqual(result.rainfall_mm, 52.35)
+        self.assertAlmostEqual(result.total_mm, scs_runoff_depth(52.35, 18.27))
+        self.assertAlmostEqual(sum(result.incremental_mm), result.total_mm)
+        self.assertEqual(result.onset_index, 4)
+        self.assertAlmostEqual(result.onset_minutes, 157.44)
+        self.assertEqual(result.interval_coefficients[:4], (0., 0., 0., 0.))
+        for index, depth in enumerate(depths):
+            self.assertAlmostEqual(result.interval_coefficients[index],
+                                   result.incremental_mm[index] / depth)
+        dry = storm_runoff(blocks, 100.)
+        self.assertIsNone(dry.onset_minutes)
+        self.assertEqual(dry.total_mm, 0.0)
+        self.assertEqual(dry.event_coefficient, 0.0)
+        self.assertFalse(any(dry.interval_coefficients))
 
     def test_threshold_zero_makes_interval_runoff_equal_interval_rainfall(self):
         cumulative = (2.5, 8.0, 22.0, 40.0)

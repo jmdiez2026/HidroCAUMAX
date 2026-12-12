@@ -61,6 +61,43 @@ def scs_interval_runoff(cumulative_rainfall_mm, threshold_mm):
 
 
 @dataclass(frozen=True)
+class StormRunoff:
+    """One SCS-MOPU dataset shared by the graph, table, summary and Excel."""
+
+    threshold_mm: float
+    rainfall_mm: float
+    incremental_mm: tuple[float, ...]
+    cumulative_mm: tuple[float, ...]
+    interval_coefficients: tuple[float, ...]
+    total_mm: float
+    event_coefficient: float
+    onset_index: int | None
+    onset_minutes: float | None
+
+
+def storm_runoff(blocks, threshold_mm):
+    """Evaluate runoff for the actual storm duration, including custom D.
+
+    Onset is the start of the first interval with strictly positive runoff.
+    No within-interval threshold-crossing time is estimated.
+    """
+    blocks = tuple(blocks)
+    if not blocks:
+        raise ValueError('No hay intervalos de precipitación para calcular la escorrentía.')
+    increments = scs_interval_runoff((row.cumulative_mm for row in blocks), threshold_mm)
+    cumulative = tuple(scs_runoff_depth(row.cumulative_mm, threshold_mm) for row in blocks)
+    coefficients = tuple(increment / row.depth_mm
+                         if increment > 0 and row.depth_mm > 0 else 0.0
+                         for row, increment in zip(blocks, increments))
+    onset = next((index for index, value in enumerate(increments) if value > 0), None)
+    rainfall = float(blocks[-1].cumulative_mm)
+    total = cumulative[-1]
+    return StormRunoff(float(threshold_mm), rainfall, increments, cumulative,
+                       coefficients, total, total / rainfall if rainfall > 0 else 0.0,
+                       onset, blocks[onset].start_minutes if onset is not None else None)
+
+
+@dataclass(frozen=True)
 class RunoffComparison:
     rainfall_mm: float
     rational_coefficient: float
