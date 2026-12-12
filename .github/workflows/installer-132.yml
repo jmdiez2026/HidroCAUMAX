@@ -1,0 +1,135 @@
+name: Instalador Windows de HidroCAUMAX 1.0.132
+
+on:
+  push:
+    branches: [installer/v1.0.132]
+    paths: ['.github/workflows/installer-132.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installer-132
+  cancel-in-progress: false
+
+env:
+  TAG: v1.0.132
+  SOURCE: 810f21f17cf36f1efee0f49f28d83420693d156f
+  ZIP: HidroCAUMAX_v1_0_132.zip
+  EXE: HidroCAUMAX_v1_0_132_Setup.exe
+  ZIP_HASH: 443b669e37988a892d44a4af3d5a255ab02b39a3a60d6fa7bf3f7ff91cb8cb41
+  MANIFEST_HASH: aaa2a04314bdc8dd15d2d71ed74bda4f81b201151817ec189ea98627110f36db
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Comprobar la publicación original y los dos archivos de entrada
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha)" = "$SOURCE"
+          gh release download "$TAG" -p "$ZIP" -p release_manifest.json -D dist
+          echo "$ZIP_HASH  dist/$ZIP" | sha256sum -c -
+          echo "$MANIFEST_HASH  dist/release_manifest.json" | sha256sum -c -
+      - name: Compilar con NSIS y verificar todos los archivos del EXE
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends nsis p7zip-full
+          python -m unittest discover -s tests -p test_windows_installer.py -v
+          python scripts/build_windows_installer.py --zip "dist/$ZIP" --manifest dist/release_manifest.json --output-dir dist
+          cd dist
+          sha256sum "$EXE" installer_manifest.json > SHA256SUMS-Windows.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: setup-132
+          path: dist/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+  windows:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 10
+    outputs:
+      digest: ${{ steps.test.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: setup-132
+          path: dist
+      - name: Probar instalación, actualización, copia y desinstalación en Windows
+        id: test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Join-Path "$PWD/dist" $env:EXE
+          $zip = Join-Path "$PWD/dist" $env:ZIP
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          $manifest = Get-Content dist/installer_manifest.json -Raw | ConvertFrom-Json
+          if ($hash -ne $manifest.sha256 -or $manifest.payload_sha256 -ne $env:ZIP_HASH -or
+              (Get-FileHash $zip -Algorithm SHA256).Hash -ne $env:ZIP_HASH) { throw 'Archivos incorrectos' }
+          $log = Join-Path $env:RUNNER_TEMP 'smoke132/report.json'
+          & pwsh -NoProfile -File tests/windows_installer_smoke.ps1 -InstallerPath $exe -ZipPath $zip -ReportPath $log -TimeoutSeconds 240
+          if ($LASTEXITCODE -ne 0) { throw 'El asistente de Windows ha fallado' }
+          $report = Get-Content $log -Raw | ConvertFrom-Json
+          if (-not $report.success -or -not $report.windows_executed -or
+              $report.installer_sha256 -ne $hash -or $report.zip_sha256 -ne $env:ZIP_HASH) { throw 'Informe no válido' }
+          "digest=$hash" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prueba-installer-132
+          path: ${{ runner.temp }}/smoke132/
+          retention-days: 30
+
+  publish:
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: setup-132
+          path: dist
+      - name: Añadir el EXE probado sin sustituir archivos de la versión estable
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TESTED: ${{ needs.windows.outputs.digest }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha)" = "$SOURCE"
+          gh api "repos/$GH_REPO/releases/tags/$TAG" > ../release.json
+          jq -e '.id == 479536756 and (.draft or .prerelease | not)' ../release.json
+          test "$(jq -r --arg name "$ZIP" '.assets[]|select(.name==$name)|.digest' ../release.json)" = "sha256:$ZIP_HASH"
+          test "$(jq -r '.assets[]|select(.name=="release_manifest.json")|.digest' ../release.json)" = "sha256:$MANIFEST_HASH"
+          sha256sum -c SHA256SUMS-Windows.txt
+          echo "$TESTED  $EXE" | sha256sum -c -
+          for file in "$EXE" installer_manifest.json SHA256SUMS-Windows.txt; do
+            if ! jq -e --arg name "$file" '.assets | any(.name==$name)' ../release.json >/dev/null; then
+              gh release upload "$TAG" "$file"
+            fi
+            gh release download "$TAG" -p "$file" -D ../verify
+            cmp "$file" "../verify/$file"
+          done
+          echo "[Descargar el instalador Windows](https://github.com/$GH_REPO/releases/download/$TAG/$EXE)" >> "$GITHUB_STEP_SUMMARY"
+          echo "SHA-256 $TESTED" >> "$GITHUB_STEP_SUMMARY"
