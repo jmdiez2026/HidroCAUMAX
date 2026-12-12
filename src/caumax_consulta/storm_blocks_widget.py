@@ -8,17 +8,18 @@ from copy import deepcopy
 from html import escape
 import math
 
-from qgis.PyQt.QtCore import QEvent, QLocale, QPointF, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
+from qgis.PyQt.QtCore import QEvent, QLocale, QPointF, QRect, QRectF, QSize, QSignalBlocker, Qt, QTimer, pyqtSignal
 from qgis.PyQt.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen
 from qgis.PyQt.QtWidgets import (
     QAbstractItemView, QBoxLayout, QCheckBox, QComboBox,
     QDoubleSpinBox, QGridLayout, QGroupBox,
     QHBoxLayout, QHeaderView, QLabel, QPushButton, QSizePolicy, QSpinBox,
-    QScrollArea, QTableWidget, QTableWidgetItem, QToolButton,
+    QScrollArea, QStyledItemDelegate, QTableWidget, QTableWidgetItem, QToolButton,
     QStyle, QStyleOptionComboBox, QStylePainter, QToolTip, QVBoxLayout, QWhatsThis, QWidget,
 )
 
 from .native_decimal import format_decimal
+from .runoff_comparison import storm_runoff
 from .storm_blocks import (
     FORMULA_DESCRIPTION, MAX_BLOCKS, STORM_PATTERNS, calculate_storm,
     idf_point, resolve_duration_config,
@@ -33,10 +34,11 @@ SNCZI_DURATION_WARNING = (
 )
 
 DEFAULT_CONFIG = {
-    'version': 3, 'duration_mode': 'tc', 'duration_hours': None,
+    'version': 4, 'duration_mode': 'tc', 'duration_hours': None,
     'block_count': 10, 'block_minutes': None,
     'pattern': PATTERNS[0][0], 'labels': True, 'grid': True,
-    'show_accumulated': True, 'show_scs_runoff': False, 'ordinate': 'precipitation',
+    'show_accumulated': True, 'show_scs_runoff': False, 'show_runoff_coefficient': False,
+    'show_precipitation': True, 'show_threshold': True, 'ordinate': 'precipitation',
     'pluviogram_table_expanded': True, 'idf_table_expanded': False,
     'idf_style': {'color': '#207caa', 'width': 2., 'line_style': 'dashed'},
     'block_style': {'color': '#4b9dc1', 'width': 2., 'line_style': 'dashed'},
@@ -685,6 +687,29 @@ class StormBlocksPlot(_StormPlot):
         QToolTip.showText(event.globalPos(), details, self)
 
 
+class _RunoffColumnDelegate(QStyledItemDelegate):
+    def paint(self, painter, option, index):
+        super().paint(painter, option, index)
+        if index.column() in (5, 7):
+            painter.save()
+            painter.setPen(QPen(QColor(RUNOFF_SEPARATOR_COLOR), 2))
+            painter.drawLine(option.rect.left() + 1, option.rect.top(),
+                             option.rect.left() + 1, option.rect.bottom())
+            painter.restore()
+
+
+class _RunoffHeader(QHeaderView):
+    def paintSection(self, painter, rect, index):
+        painter.save()
+        super().paintSection(painter, rect, index)
+        painter.restore()
+        if index in (5, 7):
+            painter.save()
+            painter.setPen(QPen(QColor(RUNOFF_SEPARATOR_COLOR), 2))
+            painter.drawLine(rect.left() + 1, rect.top(), rect.left() + 1, rect.bottom())
+            painter.restore()
+
+
 class StormBlocksWidget(QWidget):
     """Linked design-storm controls and plots for either basin analysis."""
     changed = pyqtSignal()
@@ -833,8 +858,8 @@ class StormBlocksWidget(QWidget):
             'QLabel { background: #eaf3fa; border: 1px solid #6f91ad; '
             'border-radius: 2px; padding: 4px; }')
         self.runoff_comparison_label.hide()
-        self.main_layout.addWidget(self.runoff_comparison_label)
         self._runoff_context = None
+        self._runoff_data = None
 
         self.panels = QWidget(self)
         self.panels.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
@@ -863,18 +888,23 @@ class StormBlocksWidget(QWidget):
         self.scs_runoff_check = QCheckBox('Escorrentía SCS', self.block_controls)
         self.scs_runoff_check.setObjectName('HidroCAUMAXSCSRunoff')
         self.scs_runoff_check.setEnabled(False)
-        self.scs_runoff_check.setToolTip(
-            'Muestra la escorrentía SCS-MOPU por bloque usando el umbral básico Po. '
-            'Al activarla, la tabla añade la columna Escorrentía SCS (mm).')
+        self.scs_runoff_check.setToolTip('Muestra la escorrentía SCS-MOPU por intervalo.')
+        self.coefficient_check = QCheckBox('Coef. Escorrentía Ci', self.block_controls)
+        self.coefficient_check.setObjectName('HidroCAUMAXRunoffCoefficient')
+        self.coefficient_check.setEnabled(False)
+        self.coefficient_check.setToolTip('Ci = Ei/Pi. Puntos en el inicio de los intervalos con escorrentía; '
+                                          'sustituye el eje de acumuladas.')
         self._block_controls.addWidget(self.ordinate_label)
         self._block_controls.addWidget(self.ordinate_combo)
         self._block_controls.addStretch(1)
         self._block_controls.addWidget(self.labels_check)
         self._block_controls.addWidget(self.accumulated_check)
         self._block_controls.addWidget(self.scs_runoff_check)
+        self._block_controls.addWidget(self.coefficient_check)
         self._apply_compact_toolbar_font()
         self.block_controls_scroll = _HorizontalControlArea(self.block_controls, self.block_panel)
         self.block_panel.layout().addWidget(self.block_controls_scroll)
+        self.block_panel.layout().addWidget(self.runoff_comparison_label)
         self.block_panel.layout().addWidget(self.block_plot)
         self.main_layout.addWidget(self.panels)
 
@@ -882,6 +912,9 @@ class StormBlocksWidget(QWidget):
         self.idf_table_section = QWidget(self)
         self.idf_table = self._table(('Duración\n(min)', 'I\n(mm/h)', 'P\n(mm)'), self.idf_table_section)
         self.block_table = self._table(('Bloque', 'Intervalo\n(min)', 'P\n(mm)', 'I\n(mm/h)', 'ΣP\n(mm)'), self.block_table_section)
+        self.block_table.setHorizontalHeader(_RunoffHeader(Qt.Horizontal, self.block_table))
+        self.block_table.setItemDelegate(_RunoffColumnDelegate(self.block_table))
+        self.block_table.horizontalHeader().setMinimumSectionSize(22)
         self.block_table.horizontalHeader().setSectionResizeMode(QHeaderView.Fixed)
         self.block_table.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
         self.block_table.horizontalHeaderItem(4).setToolTip('Precipitación acumulada (mm)')
@@ -891,12 +924,27 @@ class StormBlocksWidget(QWidget):
             self.idf_table_section, 'Valores de la curva IDF', self.idf_table)
         self.block_panel.layout().addWidget(self.block_table_section)
         self.idf_panel.layout().addWidget(self.idf_table_section)
-        self.export_button = QPushButton('Exportar Aguacero e IDF', self)
+        self.export_button = QPushButton('Exportar XLS', self)
         self.export_button.setFixedHeight(17)
         self.export_button.setStyleSheet('QPushButton { padding: 0px 5px; }')
         self.export_button.setEnabled(False)
         self.export_button.clicked.connect(self.export_requested.emit)
         self.main_layout.addWidget(self.export_button, alignment=Qt.AlignRight)
+        self.block_export_button = QPushButton('Exportar XLS', self.block_table_section)
+        self.block_export_button.setFixedHeight(17)
+        self.block_export_button.setStyleSheet(self.export_button.styleSheet())
+        self.block_export_button.setEnabled(False)
+        self.block_export_button.clicked.connect(self.export_requested.emit)
+        details_layout = self.block_table_section.layout()
+        details_layout.removeWidget(self.pluviogram_disclosure)
+        details_row = QHBoxLayout()
+        details_row.setContentsMargins(0, 0, 0, 0)
+        details_row.addWidget(self.pluviogram_disclosure, 1)
+        details_row.addWidget(self.block_export_button, 0, Qt.AlignRight)
+        details_layout.insertLayout(0, details_row)
+        self.block_plot.interval_selected.connect(self._select_table_interval)
+        self.block_table.itemSelectionChanged.connect(self._select_plot_interval)
+        self.block_plot.legend_toggled.connect(self._toggle_legend)
 
         self.duration_mode_combo.currentIndexChanged.connect(self._duration_mode_changed)
         self.duration_hours.valueChanged.connect(self._duration_hours_changed)
@@ -905,8 +953,10 @@ class StormBlocksWidget(QWidget):
         self.block_minutes.valueChanged.connect(lambda: self._controls_changed('block_minutes'))
         self.pattern_combo.currentIndexChanged.connect(lambda: self._controls_changed('pattern'))
         self.ordinate_combo.currentIndexChanged.connect(self._presentation_changed)
-        for control in (self.labels_check, self.accumulated_check, self.scs_runoff_check):
+        for control in (self.labels_check, self.scs_runoff_check):
             control.toggled.connect(self._presentation_changed)
+        self.accumulated_check.toggled.connect(self._accumulation_mode_changed)
+        self.coefficient_check.toggled.connect(self._coefficient_mode_changed)
         self.set_source_context('rational')
         self._resolve_duration()
         self._arrange(670)
@@ -1018,7 +1068,6 @@ class StormBlocksWidget(QWidget):
         if context == self._runoff_context:
             return
         self._runoff_context = context
-        self._update_runoff_comparison()
         self._update_scs_runoff()
 
     def _scs_runoff_available(self):
@@ -1026,82 +1075,112 @@ class StormBlocksWidget(QWidget):
                 and _finite(self._runoff_context.get('threshold_mm'), zero=True))
 
     def _scs_runoff_values(self):
-        if (self.result is None or not self.scs_runoff_check.isChecked()
-                or not self._scs_runoff_available()):
-            return None
-        from .runoff_comparison import scs_interval_runoff
-        try:
-            return scs_interval_runoff(
-                (row.cumulative_mm for row in self.result.blocks),
-                self._runoff_context['threshold_mm'])
-        except (ValueError, TypeError, ArithmeticError):
-            return None
+        return self._runoff_data.incremental_mm if self._runoff_data is not None else None
+
+    def runoff_snapshot(self):
+        """Export the exact basic Po, not an inferred or corrected threshold."""
+        return self._runoff_data
 
     def _sync_block_table_columns(self, has_scs_runoff):
         table = self.block_table
-        expected = 6 if has_scs_runoff else 5
+        expected = 8 if has_scs_runoff else 5
         if table.columnCount() != expected:
             table.setColumnCount(expected)
         table.horizontalHeaderItem(4).setToolTip('Precipitación acumulada (mm)')
         if has_scs_runoff:
-            header = QTableWidgetItem('Escorrentía SCS\n(mm)')
-            header.setToolTip('Escorrentía incremental SCS-MOPU del intervalo, en milímetros.')
-            header.setTextAlignment(Qt.AlignCenter)
-            table.setHorizontalHeaderItem(5, header)
-            table.horizontalHeader().setSectionResizeMode(QHeaderView.Fixed)
+            for index, title, tip in (
+                    (5, '∑Ei\n(mm)', 'Escorrentía acumulada SCS-MOPU hasta el final del intervalo.'),
+                    (6, 'Escorrentía Eᵢ\n(mm)', 'Ei = ∑Ei − ∑E(i−1).'),
+                    (7, 'Coef. Escorrentía\nCi (adim.)', 'Ci = Ei/Pi; cero si no hay escorrentía.')):
+                header = QTableWidgetItem(title)
+                header.setToolTip(tip)
+                header.setTextAlignment(Qt.AlignCenter)
+                table.setHorizontalHeaderItem(index, header)
+        table.horizontalHeader().setSectionResizeMode(QHeaderView.Fixed)
 
     def _update_scs_runoff(self, refresh_table=True):
         if not hasattr(self, 'scs_runoff_check'):
             return
         available = self._scs_runoff_available()
         self.scs_runoff_check.setEnabled(available)
+        self.coefficient_check.setEnabled(available)
         self.scs_runoff_check.setToolTip(
-            'Muestra la escorrentía SCS-MOPU incremental por bloque usando el umbral básico Po. '
-            'Las barras rojas claras y la curva acumulada roja oscura se superponen a la precipitación en modo '
-            'Pluviograma (mm); la tabla también muestra los valores.'
+            'Muestra Ei y sus etiquetas; Acumulada activa o desactiva ambas curvas acumuladas.'
             if available else
             'La escorrentía SCS requiere el umbral básico Po del cálculo del Método racional.')
-        values = self._scs_runoff_values()
+        self._runoff_data = None
+        if available and self.result is not None:
+            try:
+                self._runoff_data = storm_runoff(self.result.blocks, self._runoff_context['threshold_mm'])
+            except (ValueError, TypeError, ArithmeticError):
+                pass
         self.block_plot.show_scs_runoff = bool(
-            values is not None and self.ordinate_combo.currentData() == 'precipitation')
-        self.block_plot.set_scs_runoff(values)
+            self._runoff_data is not None and self.scs_runoff_check.isChecked()
+            and self.ordinate_combo.currentData() == 'precipitation')
+        self.block_plot.show_runoff_coefficient = bool(
+            self._runoff_data is not None and self.coefficient_check.isChecked())
+        self.block_plot.set_runoff(self._runoff_data)
         if self.result is not None and refresh_table:
             self._fill_tables()
         else:
-            self._sync_block_table_columns(values is not None)
+            self._sync_block_table_columns(self._runoff_data is not None)
+        self._update_runoff_comparison()
 
     def _update_runoff_comparison(self):
-        if (self._source_context != 'rational' or self.result is None
-                or not self._runoff_context):
+        data = self._runoff_data
+        if data is None or self.result is None:
             self.runoff_comparison_label.clear()
             self.runoff_comparison_label.hide()
             return
-        from .runoff_comparison import compare_runoff_depths
-        try:
-            comparison = compare_runoff_depths(
-                self.result.tc_point.depth_mm,
-                self._runoff_context['coefficient'],
-                self._runoff_context['threshold_mm'])
-        except ValueError:
-            self.runoff_comparison_label.clear()
-            self.runoff_comparison_label.hide()
-            return
-        rainfall = _number(comparison.rainfall_mm)
-        threshold = _number(comparison.threshold_mm)
-        rational = _number(comparison.rational_runoff_mm)
-        scs = _number(comparison.scs_runoff_mm)
-        scs_coefficient = _number(comparison.scs_event_coefficient)
-        difference = _number(comparison.difference_mm)
-        if comparison.rainfall_mm <= comparison.threshold_mm:
-            scs_text = 'E=0 mm (P≤Po) · Cevento=0,00'
-        else:
-            scs_text = f'E={scs} mm · Cevento={scs_coefficient}'
+        onset = ('sin escorrentía' if data.onset_minutes is None else
+                 f't = {_number(data.onset_minutes)} min')
         self.runoff_comparison_label.setText(
-            f'Comparación de escorrentía Rational–SCS-MOPU · P=I(Tc)·Tc={rainfall} mm · '
-            f'Po básico={threshold} mm\n'
-            f'Racional: E=C·P={rational} mm (C={_number(comparison.rational_coefficient)}) · '
-            f'SCS-MOPU: {scs_text} · ΔE(Racional−SCS)={difference} mm')
+            f'Precipitación total: P = {_number(data.rainfall_mm)} mm; '
+            f'Umbral de escorrentía: Po = {_number(data.threshold_mm)} mm.\n'
+            f'Escorrentía total: E = {_number(data.total_mm)} mm; Inicio: {onset}. '
+            f'Coeficiente escorrentía: C = {_number(data.event_coefficient)}.')
+        self.runoff_comparison_label.setToolTip(
+            't es el comienzo del primer intervalo con Ei > 0. '
+            'La escorrentía SCS-MOPU corresponde al aguacero completo de duración D; C = E/P.')
         self.runoff_comparison_label.show()
+
+    def _select_table_interval(self, index):
+        if 0 <= index < self.block_table.rowCount():
+            self.block_table.selectRow(index)
+            item = self.block_table.item(index, 0)
+            if item is not None:
+                self.block_table.scrollToItem(item)
+
+    def _select_plot_interval(self):
+        selected = self.block_table.selectionModel().selectedRows()
+        self.block_plot.select_interval(selected[0].row() if selected else -1)
+
+    def _accumulation_mode_changed(self, checked):
+        if checked:
+            with QSignalBlocker(self.coefficient_check):
+                self.coefficient_check.setChecked(False)
+        self._presentation_changed()
+
+    def _coefficient_mode_changed(self, checked):
+        if checked:
+            with QSignalBlocker(self.accumulated_check):
+                self.accumulated_check.setChecked(False)
+        self._presentation_changed()
+
+    def _toggle_legend(self, key):
+        if key == 'precipitation':
+            self.block_plot.show_precipitation = not self.block_plot.show_precipitation
+        elif key == 'threshold':
+            self.block_plot.show_threshold = not self.block_plot.show_threshold
+        elif key == 'runoff':
+            self.scs_runoff_check.setChecked(not self.scs_runoff_check.isChecked())
+            return
+        elif key == 'coefficient':
+            self.coefficient_check.setChecked(not self.coefficient_check.isChecked())
+            return
+        self.block_plot.update()
+        if not self._restoring:
+            self.changed.emit()
 
     def set_source_context(self, context):
         """Name the supplied data without implying a native dialog in SNCZI."""
@@ -1270,6 +1349,7 @@ class StormBlocksWidget(QWidget):
         self._update_runoff_comparison()
         self._update_scs_runoff(refresh_table=False)
         self.export_button.setEnabled(False)
+        self.block_export_button.setEnabled(False)
         self.result_changed.emit()
 
     def recalculate(self):
@@ -1313,40 +1393,48 @@ class StormBlocksWidget(QWidget):
         self.status_label.clear()
         self.status_label.hide()
         self.export_button.setEnabled(True)
+        self.block_export_button.setEnabled(True)
         self.result_changed.emit()
 
     def _fill_tables(self):
-        scs_runoff = self._scs_runoff_values()
-        self._sync_block_table_columns(scs_runoff is not None)
-        for table, rows in ((self.idf_table, self.result.idf), (self.block_table, self.result.blocks)):
-            table.setRowCount(len(rows))
-            for index, row in enumerate(rows):
-                if table is self.block_table:
-                    table.setRowHeight(index, 18)
-                if table is self.idf_table:
-                    values = (row.duration_minutes, row.intensity_mm_h, row.depth_mm)
-                    texts = [_number(value) for value in values]
-                    highlight = math.isclose(row.duration_minutes, self.result.duration_minutes, rel_tol=1e-9)
-                else:
-                    values = (row.index, (row.start_minutes, row.end_minutes), row.depth_mm,
-                              row.intensity_mm_h, row.cumulative_mm)
-                    texts = [str(row.index), f"{_compact(row.start_minutes)}–{_compact(row.end_minutes)}",
-                             *(_number(value) for value in values[2:])]
-                    if scs_runoff is not None:
-                        values += (scs_runoff[index],)
-                        texts.append(_number(scs_runoff[index]))
-                    highlight = row.index == self.result.peak_block_index
-                for column, (text, value) in enumerate(zip(texts, values)):
-                    item = QTableWidgetItem(text)
-                    item.setData(Qt.UserRole, value)
-                    item.setTextAlignment(Qt.AlignCenter)
-                    item.setToolTip(text)
-                    if table is self.block_table and column == 5:
-                        item.setForeground(QBrush(QColor('#c62828')))
-                        item.setToolTip(f'Escorrentía SCS-MOPU incremental: {text} mm')
-                    if highlight:
-                        item.setBackground(QColor('#fff0cc'))
-                    table.setItem(index, column, item)
+        data = self._runoff_data
+        selected = self.block_plot.selected_interval
+        with QSignalBlocker(self.block_table):
+            self._sync_block_table_columns(data is not None)
+            for table, rows in ((self.idf_table, self.result.idf), (self.block_table, self.result.blocks)):
+                table.setRowCount(len(rows))
+                for index, row in enumerate(rows):
+                    if table is self.block_table:
+                        table.setRowHeight(index, 18)
+                    if table is self.idf_table:
+                        values = (row.duration_minutes, row.intensity_mm_h, row.depth_mm)
+                        texts = [_number(value) for value in values]
+                        highlight = math.isclose(row.duration_minutes, self.result.duration_minutes, rel_tol=1e-9)
+                    else:
+                        values = (row.index, (row.start_minutes, row.end_minutes), row.depth_mm,
+                                  row.intensity_mm_h, row.cumulative_mm)
+                        texts = [str(row.index), f"{_compact(row.start_minutes)}–{_compact(row.end_minutes)}",
+                                 *(_number(value) for value in values[2:])]
+                        if data is not None:
+                            runoff = (data.cumulative_mm[index], data.incremental_mm[index],
+                                      data.interval_coefficients[index])
+                            values += runoff
+                            texts.extend(_number(value) for value in runoff)
+                        highlight = row.index == self.result.peak_block_index
+                    for column, (text, value) in enumerate(zip(texts, values)):
+                        item = QTableWidgetItem(text)
+                        item.setData(Qt.UserRole, value)
+                        item.setTextAlignment(Qt.AlignCenter)
+                        item.setToolTip(text)
+                        if table is self.block_table and column in (5, 6):
+                            item.setForeground(QBrush(QColor('#c62828')))
+                        if highlight:
+                            item.setBackground(QColor('#fff0cc'))
+                        table.setItem(index, column, item)
+            if 0 <= selected < self.block_table.rowCount():
+                self.block_table.selectRow(selected)
+            else:
+                self.block_table.clearSelection()
         self._fit_block_columns()
 
     def _controls_changed(self, changed='duration'):
@@ -1379,13 +1467,16 @@ class StormBlocksWidget(QWidget):
 
     def snapshot(self):
         return dict(
-            version=3, duration_mode=self.duration_mode_combo.currentData(),
+            version=4, duration_mode=self.duration_mode_combo.currentData(),
             duration_hours=self._duration_hours_value,
             block_count=self.block_count.value(),
             block_minutes=self._block_minutes_exact,
             pattern=self.pattern_combo.currentData(), labels=self.labels_check.isChecked(),
             grid=self._grid, show_accumulated=self.accumulated_check.isChecked(),
             show_scs_runoff=self.scs_runoff_check.isChecked(),
+            show_runoff_coefficient=self.coefficient_check.isChecked(),
+            show_precipitation=self.block_plot.show_precipitation,
+            show_threshold=self.block_plot.show_threshold,
             ordinate=self.ordinate_combo.currentData(), idf_style=deepcopy(self.idf_plot.style),
             block_style=deepcopy(self.block_plot.style),
             pluviogram_table_expanded=self.pluviogram_disclosure.isChecked(),
@@ -1431,6 +1522,11 @@ class StormBlocksWidget(QWidget):
                                 (self.idf_disclosure, 'idf_table_expanded')):
                 if isinstance(config.get(key), bool):
                     check.setChecked(config[key])
+            self.coefficient_check.setChecked(config.get('show_runoff_coefficient', False) is True)
+            if self.coefficient_check.isChecked():
+                self.accumulated_check.setChecked(False)
+            self.block_plot.show_precipitation = config.get('show_precipitation', True) is True
+            self.block_plot.show_threshold = config.get('show_threshold', True) is True
             if isinstance(config.get('grid'), bool):
                 self._grid = config['grid']
             for name, plot in (('idf_style', self.idf_plot), ('block_style', self.block_plot)):
@@ -1465,16 +1561,13 @@ class StormBlocksWidget(QWidget):
         self._disposed = True
         self._timer.stop()
         self.export_button.setEnabled(False)
+        self.block_export_button.setEnabled(False)
 
     def _fit_block_columns(self):
         if self._disposed:
             return
-        narrow = self.block_table_section.width() < 450
-        intensity = self.ordinate_combo.currentData() == 'intensity'
-        self.block_table.setColumnHidden(3, narrow and not intensity)
-        self.block_table.setColumnHidden(4, not self.accumulated_check.isChecked() or (narrow and intensity))
-        if self.block_table.columnCount() > 5:
-            self.block_table.setColumnHidden(5, False)
+        for column in range(self.block_table.columnCount()):
+            self.block_table.setColumnHidden(column, False)
         table = self.block_table
         metrics = table.fontMetrics()
         columns = [column for column in range(table.columnCount()) if not table.isColumnHidden(column)]
@@ -1486,8 +1579,8 @@ class StormBlocksWidget(QWidget):
             widths.append(max(metrics.horizontalAdvance(text) for text in texts) + 8)
         for column, width in zip(columns, widths):
             table.setColumnWidth(column, width)
-        table.setFixedWidth(sum(widths) + 2 * table.frameWidth()
-                            + table.verticalScrollBar().sizeHint().width())
+        natural = sum(widths) + 2 * table.frameWidth() + table.verticalScrollBar().sizeHint().width()
+        table.setFixedWidth(min(natural, max(80, self.block_table_section.width())))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -1575,7 +1668,7 @@ class StormBlocksWidget(QWidget):
             self.duration_heading.setFixedHeight(label_height)
             self.controls_scroll.fit_contents()
             for control in (self.ordinate_combo, self.labels_check, self.accumulated_check,
-                            self.scs_runoff_check):
+                            self.scs_runoff_check, self.coefficient_check):
                 control.setMinimumWidth(control.minimumSizeHint().width())
             self.ordinate_combo.setMinimumWidth(max(
                 self.ordinate_combo.fontMetrics().horizontalAdvance(self.ordinate_combo.itemText(index))
