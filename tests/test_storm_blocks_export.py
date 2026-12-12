@@ -103,9 +103,11 @@ class StormBlocksExportTests(unittest.TestCase):
             self.assertIn(f"'IDF y Pluviograma'!$C$36:$C${35 + len(self.result.idf)}", formulas1)
             self.assertIn("'IDF y Pluviograma'!$F$36:$F$36", formulas1)
             self.assertIn("'IDF y Pluviograma'!$O$36:$O$45", formulas2)
-            self.assertIn("'IDF y Pluviograma'!$P$36:$P$45", formulas2)
+            self.assertIn("'IDF y Pluviograma'!$AB$36:$AB$46", formulas2)
+            self.assertIn("'IDF y Pluviograma'!$Y$36:$Y$45", formulas2)
             self.assertEqual(chart1.find('.//{*}logBase').get('val'), '10')
-            self.assertEqual(len(chart2.findall('.//{*}lineChart')), 2)
+            self.assertEqual(len(chart2.findall('.//{*}scatterChart')), 1)
+            self.assertEqual(len(chart2.findall('.//{*}barChart')), 1)
             drawing = self.xml(book, 'xl/drawings/drawing1.xml')
             self.assertEqual(len(drawing.findall('.//{*}graphicFrame')), 2)
             self.assertFalse(any(name.startswith('xl/media/') for name in book.namelist()))
@@ -129,13 +131,78 @@ class StormBlocksExportTests(unittest.TestCase):
                              '123456')
             self.assertEqual(chart1.find('.//{*}prstDash').get('val'), 'dot')
             chart2 = self.xml(book, 'xl/charts/chart2.xml')
-            self.assertEqual(len(chart2.findall('.//{*}lineChart')), 1)
+            self.assertEqual(len(chart2.findall('.//{*}scatterChart')), 0)
             self.assertIsNone(chart2.find('.//{*}majorGridlines'))
             self.assertEqual(chart2.find('.//{*}barChart/{*}ser/{*}val/{*}numRef/{*}f').text,
                              "'IDF y Pluviograma'!$O$36:$O$45")
             self.assertEqual(chart2.find('.//{*}barChart/{*}ser/{*}spPr/{*}solidFill/{*}srgbClr').get('val'),
                              'ABCDEF')
             self.assertEqual(chart2.find('.//{*}showVal').get('val'), '1')
+
+    def test_runoff_excel_uses_live_formulas_dashed_curves_sparse_points_and_selector(self):
+        from caumax_consulta.runoff_comparison import storm_runoff
+        data = storm_runoff(self.result.blocks, 18.27)
+        path = self.folder / 'escorrentia.xlsx'
+        for coefficient in (False, True):
+            with self.subTest(coefficient=coefficient):
+                exporter.export_storm_workbook(path, self.result, {
+                    'runoff_threshold_mm': 18.27, 'show_scs_runoff': True,
+                    'show_accumulated': True, 'show_runoff_coefficient': coefficient,
+                    'selected_interval': 2, 'labels': False,
+                })
+                with ZipFile(path) as book:
+                    for part in book.namelist():
+                        self.xml(book, part)
+                    sheet = self.xml(book, 'xl/worksheets/sheet1.xml')
+                    self.assertEqual(self.value(sheet, 'M6'), 18.27)
+                    self.assertEqual(self.value(sheet, 'O6'), 3)
+                    self.assertAlmostEqual(self.value(sheet, 'U6'), data.total_mm)
+                    self.assertAlmostEqual(self.value(sheet, 'W6'), data.event_coefficient)
+                    self.assertAlmostEqual(self.value(sheet, 'Q6'), data.onset_minutes)
+                    for i, block in enumerate(self.result.blocks):
+                        r = 36 + i
+                        for column, value in (('R', data.cumulative_mm[i]),
+                                              ('S', data.incremental_mm[i]),
+                                              ('T', data.interval_coefficients[i])):
+                            self.assertAlmostEqual(self.value(sheet, f'{column}{r}'), value)
+                            self.assertIsNotNone(sheet.find(f".//{{*}}c[@r='{column}{r}']/{{*}}f"))
+                        self.assertIn('$O$6', sheet.find(f".//{{*}}c[@r='Y{r}']/{{*}}f").text)
+                    self.assertEqual(sheet.find('.//{*}dataValidation').get('sqref'), 'O6')
+                    self.assertEqual(sheet.find('.//{*}conditionalFormatting').get('sqref'), 'L36:V45')
+                    chart = self.xml(book, 'xl/charts/chart2.xml')
+                    scatter = chart.find('.//{*}scatterChart')
+                    series = {ser.find('{*}tx/{*}v').text: ser for ser in scatter.findall('{*}ser')}
+                    po = series['Umbral de escorrentía (Po)']
+                    self.assertEqual(po.find('.//{*}symbol').get('val'), 'circle')
+                    self.assertIn('$M$36:$M$45', po.find('{*}xVal/{*}numRef/{*}f').text)
+                    self.assertEqual(len(po.findall('{*}yVal/{*}numRef/{*}numCache/{*}pt')),
+                                     int(data.onset_index is not None))
+                    self.assertEqual(len(chart.findall('.//{*}barChart/{*}ser')), 3)
+                    if coefficient:
+                        ci = series['Coeficiente de escorrentía (Ci)']
+                        self.assertIsNotNone(ci.find('{*}spPr/{*}ln/{*}noFill'))
+                        self.assertEqual(ci.find('.//{*}symbol').get('val'), 'circle')
+                        self.assertNotIn('Precipitación acumulada', series)
+                        self.assertNotIn('Escorrentía acumulada', series)
+                    else:
+                        for label in ('Precipitación acumulada', 'Escorrentía acumulada'):
+                            self.assertEqual(series[label].find('.//{*}prstDash').get('val'), 'dash')
+                        self.assertNotIn('Coeficiente de escorrentía (Ci)', series)
+
+    def test_actual_xls_extension_requires_a_valid_converted_binary(self):
+        path = self.folder / 'aguacero.xls'
+        signature = bytes.fromhex('D0CF11E0A1B11AE1')
+
+        def convert(source, destination):
+            self.assertTrue(source.is_file())
+            with ZipFile(source) as book:
+                self.assertIn('xl/charts/chart2.xml', book.namelist())
+            destination.write_bytes(signature + b'fixture')
+
+        with patch.object(exporter.workbook, '_convert_xls', side_effect=convert) as conversion:
+            exporter.export_storm_workbook(path, self.result)
+            conversion.assert_called_once()
+        self.assertEqual(path.read_bytes(), signature + b'fixture')
 
     def test_failed_export_leaves_existing_file_and_no_partial_files(self):
         path = self.folder / 'conservar.xlsx'

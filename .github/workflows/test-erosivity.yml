@@ -6,6 +6,7 @@ on:
       - main
       - fix/climate-layout-1.0.103
       - fix/rational-pdt-ui
+      - fix/aguacero-escorrentia-interactivo
   workflow_dispatch:
 
 permissions:
