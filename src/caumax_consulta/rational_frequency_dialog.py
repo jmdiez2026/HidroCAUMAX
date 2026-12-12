@@ -307,9 +307,10 @@ class RationalFrequencyWidget(QWidget):
     EXTRAPOLATION_TEXT = 'Permitir extrapolación'
     PLOT_HEIGHT = 268
 
-    def __init__(self, model, parent=None, *, embedded=False):
+    def __init__(self, model, parent=None, *, embedded=False, manual=False):
         super().__init__(parent)
         self._embedded = embedded
+        self._manual = manual
         self._table_fit_timer = QTimer(self)
         self._table_fit_timer.setSingleShot(True)
         self._table_fit_timer.timeout.connect(self._fit_embedded_table)
@@ -321,8 +322,9 @@ class RationalFrequencyWidget(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(4 if embedded else 10)
-        description = QLabel('Caudales del método racional para la cuenca calculada. '
-            'Seleccione una fila o un punto para resaltarlo en ambos.', self)
+        summary = ('La curva interpola Qp en ln(T) entre los caudales disponibles. '
+                   if manual else 'Caudales del método racional para la cuenca calculada. ')
+        description = QLabel(summary + 'Seleccione una fila o un punto para resaltarlo en ambos.', self)
         description.setWordWrap(True)
         layout.addWidget(description)
         self.splitter = splitter = QSplitter(Qt.Horizontal, self)
@@ -404,7 +406,8 @@ class RationalFrequencyWidget(QWidget):
         initial_period = model.accepted_period
         initial_flow = model.accepted_flow
         initial_ordinary = bool(model.accepted_ordinary and ordinary is not None)
-        self.period_spin = self._spin(2, 1e6, initial_period, decimals=1 if ordinary is not None else 0)
+        self.period_spin = self._spin(2, 500 if manual else 1e6, initial_period,
+                                      decimals=3 if manual else (1 if ordinary is not None else 0))
         self.flow_spin = self._spin(0, max(1e6, initial_flow * 100), initial_flow)
         self.flow_spin.setDecimals(2)
         self.forward_result, self.inverse_result = QLabel(self), QLabel(self)
@@ -416,6 +419,8 @@ class RationalFrequencyWidget(QWidget):
             'del intervalo disponible. No modifica el cálculo de CAUMAX.')
         queries.addWidget(self._query_box('Periodo → caudal', 'Periodo de retorno (T) · años',
                                          self.period_spin, self.forward_result, self.extrapolation_check))
+        if manual:
+            self.extrapolation_check.hide()
         queries.addWidget(self._query_box('Caudal → periodo', 'Caudal punta (m³/s)',
                                          self.flow_spin, self.inverse_result))
         layout.addLayout(queries)
@@ -655,6 +660,8 @@ class RationalFrequencyWidget(QWidget):
         self._forward_timer.stop()
         try:
             period = self.period_spin.value()
+            if self._manual and period == round(self.model.accepted_period, self.period_spin.decimals()):
+                period = self.model.accepted_period
             ordinary = self.model.ordinary_flood
             if (ordinary is not None and self.plot.selected_ordinary
                     and math.isclose(period, ordinary.period)):
@@ -684,6 +691,10 @@ class RationalFrequencyWidget(QWidget):
         self._inverse_timer.stop()
         try:
             flow = self.flow_spin.value()
+            # The manual form retains full precision, including a lone Qp.
+            # Its two-decimal display can otherwise fall outside the curve.
+            if self._manual and flow == round(self.model.accepted_flow, self.flow_spin.decimals()):
+                flow = self.model.accepted_flow
             ordinary = self.model.ordinary_flood
             if (ordinary is not None and self.plot.selected_ordinary
                     and flow == round(ordinary.flow, self.flow_spin.decimals())):

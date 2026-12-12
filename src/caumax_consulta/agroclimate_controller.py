@@ -46,8 +46,8 @@ def _export_directory():
     return results_directory('Agroclimatologia_Recortes')
 
 
-def _new_export_path(directory, variable, resolution):
-    stem = f'{Path(variable.filename).stem}_MDT{resolution}'
+def _new_export_path(directory, variable, suffix):
+    stem = f'{Path(variable.filename).stem}_{suffix}'
     candidate = directory / (stem + '.tif')
     sequence = 2
     while candidate.exists() or candidate.with_suffix('.qml').exists():
@@ -112,7 +112,7 @@ class _AnalysisTask(QgsTask):
     item_ready = pyqtSignal(str, object, str)
 
     def __init__(self, analysis, keys, callback):
-        super().__init__('Recortar las variables agroclimáticas de la cuenca', QgsTask.CanCancel)
+        super().__init__('Recortar las variables agroclimáticas', QgsTask.CanCancel)
         self.geometry = bytes(analysis.geometry_wkb)
         self.crs_wkt = str(analysis.crs_wkt)
         self.keys = tuple(keys)
@@ -183,9 +183,10 @@ class _EditTask(QgsTask):
 
 
 class AgroclimateController(QObject):
-    def __init__(self, dialog):
+    def __init__(self, dialog, *, study_radius_m=None):
         super().__init__(dialog)
         self.dialog = dialog
+        self._study_radius_m = study_radius_m
         parameters = [(variable.key, variable.title, variable.unit) for variable in AGROCLIMATE_VARIABLES]
         self.widget = AgroclimateWidget(parameters, dialog, descriptions=DESCRIPTIONS)
         self.project = QgsProject.instance()
@@ -202,8 +203,12 @@ class AgroclimateController(QObject):
         self.widget.ramp_requested.connect(self.ramp)
         self.widget.buffer_changed.connect(self._buffer_changed)
         self.widget.edit_requested.connect(self.edit)
-        dialog.basin_hydrology_widget.soil_analysis_changed.connect(self.set_analysis)
-        self.widget.set_status('La tabla se calcula con la divisoria activa.')
+        if study_radius_m is None:
+            dialog.basin_hydrology_widget.soil_analysis_changed.connect(self.set_analysis)
+            self._idle_status = 'La tabla se calcula con la divisoria activa.'
+        else:
+            self._idle_status = ''
+        self.widget.set_status(self._idle_status)
 
     def enter(self):
         self._active_once = True
@@ -211,8 +216,9 @@ class AgroclimateController(QObject):
             self._timer.start(0)
 
     def set_analysis(self, analysis):
-        key = None if analysis is None else (
-            basin_fingerprint(analysis), analysis.cell_width, analysis.cell_height)
+        key = None if analysis is None else basin_fingerprint(analysis)
+        if analysis is not None and self._study_radius_m is None:
+            key = (key, analysis.cell_width, analysis.cell_height)
         if key == self._key:
             return
         self._cancel()
@@ -223,7 +229,7 @@ class AgroclimateController(QObject):
         self._edited_keys.clear()
         self.widget.set_rows({})
         self.widget.set_busy(False)
-        self.widget.set_status('La tabla se calcula con la divisoria activa.')
+        self.widget.set_status(self._idle_status)
         if analysis is not None and self._active_once:
             self._timer.start(0)
 
@@ -276,7 +282,8 @@ class AgroclimateController(QObject):
             else:
                 value = stats.dominant_label
                 status = f'Clase dominante · {stats.dominant_percent:.1f} %'.replace('.', ',')
-            details = [f'Cobertura de la cuenca: {stats.coverage_percent:.1f} %'.replace('.', ',')]
+            zone = 'de la cuenca' if self._study_radius_m is None else 'del círculo'
+            details = [f'Cobertura {zone}: {stats.coverage_percent:.1f} %'.replace('.', ',')]
             details.append(crop.source_path)
             if crop.kind == 'interval' and (stats.mean_lower is not None or stats.mean_upper is not None):
                 for label, bound in (('Inferior', stats.mean_lower), ('Superior', stats.mean_upper)):
@@ -314,7 +321,9 @@ class AgroclimateController(QObject):
         for group in root.findGroups(recursive=False):
             if group.customProperty(CLIMATE_OWNER) == str(id(self)):
                 return group
-        group = root.insertGroup(0, _GROUP_TITLE)
+        title = (_GROUP_TITLE if self._study_radius_m is None else
+                 f'HidroCAUMAX · Agroclimatología · Círculo de radio {self._study_radius_m:g} m')
+        group = root.insertGroup(0, title)
         group.setCustomProperty(CLIMATE_OWNER, str(id(self)))
         group.setExpanded(False)
         return group
@@ -341,7 +350,8 @@ class AgroclimateController(QObject):
         self._layer_ids[key] = layer.id()
         if previous is not None:
             self.project.removeMapLayer(previous.id())
-        retire_other_result_groups(self.project, group, CLIMATE_OWNER)
+        if self._study_radius_m is None:
+            retire_other_result_groups(self.project, group, CLIMATE_OWNER)
 
     def _retire_layers(self):
         self.project.removeMapLayers(list(self._layer_ids.values()))
@@ -370,8 +380,11 @@ class AgroclimateController(QObject):
         if self.analysis is None:
             return
         directory = _export_directory()
-        x, y = self.analysis.cell_width, self.analysis.cell_height
-        resolution = f'{x:g}m' if x == y else f'{x:g}x{y:g}m'
+        if self._study_radius_m is None:
+            x, y = self.analysis.cell_width, self.analysis.cell_height
+            suffix = f'MDT{x:g}m' if x == y else f'MDT{x:g}x{y:g}m'
+        else:
+            suffix = f'Circulo_R{self._study_radius_m:g}m'
         errors, written = [], []
         try:
             directory.mkdir(parents=True, exist_ok=True)
@@ -380,7 +393,7 @@ class AgroclimateController(QObject):
                 if crop is None or not crop.statistics.pixel_count:
                     continue
                 item = AGROCLIMATE_BY_KEY[key]
-                target = _new_export_path(directory, item, resolution)
+                target = _new_export_path(directory, item, suffix)
                 try:
                     export_clipped_raster(crop.path, target, label=item.title)
                     layer = QgsRasterLayer(str(target), item.title, 'gdal')
@@ -413,7 +426,8 @@ class AgroclimateController(QObject):
             choices = {category.code: category.label for category in crop.categories}
             self.show_clips((key,))
             editor = CropEditorDialog(grid, AGROCLIMATE_BY_KEY[key].title, self.dialog,
-                canvas=self.dialog.iface.mapCanvas(), native_crs=crs,
+                canvas=self.dialog.iface.mapCanvas() if self.dialog.iface is not None else None,
+                native_crs=crs,
                 on_save=partial(self._save_edit, key), unit=crop.statistics.unit,
                 minimum=None if key.startswith('temperature_') else 0, categories=choices)
             self._editor = editor

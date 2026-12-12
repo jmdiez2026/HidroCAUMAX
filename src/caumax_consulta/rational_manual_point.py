@@ -44,7 +44,7 @@ def _zone_mean(zone, source, key):
     return checked(key, record['mean_mm']), _coverage(record)
 
 
-def _zone_climate(zone, period, scenario, horizon):
+def _zone_climate(zone, period, scenario, horizon, *, cancelled=lambda: False):
     from .basin_hydrology import basin_raster_mean
     from .climate_cedex import factor_raster, resolve_complete_sources
     from .climate_coverage import resolve_operational_sources
@@ -54,16 +54,16 @@ def _zone_climate(zone, period, scenario, horizon):
         # multipliers before taking their zonal mean, then return a percentage.
         with TemporaryDirectory(prefix='hidrocaumax-manual-') as folder:
             path = factor_raster(sources, Path(folder) / 'factor.tif', period=period,
-                                 rcp=scenario, horizon=horizon, data_basis=basis)
-            return basin_raster_mean(zone, path, physical_unit='ratio')
+                                 rcp=scenario, horizon=horizon, data_basis=basis, cancelled=cancelled)
+            return basin_raster_mean(zone, path, physical_unit='ratio', cancelled=cancelled)
 
-    official = resolve_complete_sources(scenario, horizon, period)
+    official = resolve_complete_sources(scenario, horizon, period, cancelled=cancelled)
     record = statistics(official, 'official_mean_complete')
     provenance = 'CEDEX · media oficial'
     if record.get('mean_mm') is None:
         # Preserve the existing, explicitly identified extension for gaps in
         # official coverage. Never extrapolate below CEDEX's first T anchor.
-        sources, metadata = resolve_operational_sources(scenario, horizon, period)
+        sources, metadata = resolve_operational_sources(scenario, horizon, period, cancelled=cancelled)
         record = statistics(sources, 'official_mean_spatial_extension')
         if record.get('mean_mm') is None:
             raise ValueError('Sin cobertura CEDEX en el círculo de estudio.')

@@ -11,6 +11,7 @@ from osgeo import gdal, osr
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import Qt
+from qgis.PyQt.QtGui import QPalette
 from qgis.PyQt.QtTest import QTest
 from qgis.PyQt.QtWidgets import QComboBox, QDialog, QGroupBox, QHBoxLayout, QLineEdit, QPushButton, QVBoxLayout, QWidget
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsPointXY,
@@ -77,6 +78,35 @@ class RationalManualDialogTests(unittest.TestCase):
         return ({key: values[key] for key in keys},
                 {key: 'Ráster de prueba' for key in keys}, {})
 
+    def test_manual_field_palette_is_fixed_by_field_even_when_empty_or_overridden(self):
+        p = self.panel
+        blue = {'pd', 'ccc', 'torrentiality', 'beta', 'ft'}
+
+        def verify():
+            self.app.processEvents()
+            for key, field in p.fields.items():
+                with self.subTest(key=key):
+                    self.assertEqual(p.labels[key].palette().color(QPalette.WindowText).name(), '#000000')
+                    self.assertEqual(field.palette().color(QPalette.Text).name(), '#000000')
+                    self.assertEqual(field.palette().color(QPalette.Base).name(),
+                                     '#eaf4ff' if key in blue else '#ffffff')
+
+        verify()
+        with patch('caumax_consulta.rational_manual_dialog.query_zone',
+                   side_effect=lambda *a, **k: self.data(k['keys'])):
+            p.select_point(QgsPointXY(350250, 4679750))
+        verify()
+        for key in blue.union({'area', 'p0', 'tc'}):
+            p.fields[key].setText('1')
+        verify()
+        p.fields['ccc'].setText('-100')
+        p.fields['area'].setText('-1')
+        self.assertIn('ccc', p.result.errors)
+        verify()
+        p.fields['ccc'].clear()
+        p.fields['area'].clear()
+        verify()
+
     def test_map_click_fills_five_fields_and_updates_study_polygon(self):
         p = self.panel
         self.assertTrue(self.owner.property(MANUAL_PROPERTY))
@@ -116,7 +146,9 @@ class RationalManualDialogTests(unittest.TestCase):
             self.assertAlmostEqual(geometry.area(), sample.call_args.args[0].area(), places=3)
             marker = layer.renderer().symbol()
             self.assertEqual(marker.color().alpha(), 0)
-            self.assertGreater(marker.symbolLayer(0).strokeColor().alpha(), 0)
+            self.assertEqual(marker.symbolLayer(0).strokeColor().getRgb(), (255, 0, 0, 255))
+            self.assertTrue(self.project.layerTreeRoot().findLayer(layer.id()).isVisible())
+            self.assertTrue(geometry.isGeosEqual(sample.call_args.args[0]))
             previous = p.point_layer_id
             p.select_point(QgsPointXY(351250, 4678750), self.crs)
             self.assertIsNone(self.project.mapLayer(previous))

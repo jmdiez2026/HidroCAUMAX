@@ -144,6 +144,9 @@ class IgmeHydrogeologyController(QObject):
         self._layers.clear()
         self._paths.clear()
         self.analysis, self._key, self.result = analysis, key, None
+        radius = getattr(analysis, 'study_radius_m', None)
+        self._title = (_TITLE.replace('Recorte cuenca', f'Círculo de {radius:g} m')
+                       if radius else _TITLE)
         self.widget.set_rows(())
         self.widget.set_summary('')
         self.widget.set_actions_enabled(clip=False)
@@ -157,7 +160,9 @@ class IgmeHydrogeologyController(QObject):
         task = _HydrogeologyTask(self.analysis, self._finished)
         self._task = task
         self.widget.set_actions_enabled(clip=False)
-        self.widget.set_status('Recortando la hidrogeología con la divisoria activa…')
+        self.widget.set_status('Recortando la hidrogeología en el círculo de estudio…'
+                               if getattr(self.analysis, 'study_radius_m', None) else
+                               'Recortando la hidrogeología con la divisoria activa…')
         if QgsApplication.taskManager().addTask(task) == 0:
             self._finished(task, False)
 
@@ -175,7 +180,10 @@ class IgmeHydrogeologyController(QObject):
                              for row in self.result.rows)
         self.widget.set_summary(self.result.summary)
         ready = bool(self.result.features)
-        self.widget.set_status('' if ready else 'La divisoria queda fuera de la cobertura hidrogeológica del IGME.')
+        outside = ('Sin cobertura hidrogeológica del IGME en el círculo de estudio.'
+                   if getattr(self.analysis, 'study_radius_m', None) else
+                   'La divisoria queda fuera de la cobertura hidrogeológica del IGME.')
+        self.widget.set_status('' if ready else outside)
         self.widget.set_actions_enabled(clip=ready, export=ready, buffer=bool(self.result.buffered_features))
         if self._show_on_map:
             self.show_clip()
@@ -202,7 +210,7 @@ class IgmeHydrogeologyController(QObject):
             root.findLayer(layer.id()).setItemVisibilityChecked(True)
             return
         is_buffer = kind == 'buffer'
-        name = f'{_TITLE} · Buffer {_BUFFER_METRES} m' if is_buffer else _TITLE
+        name = f'{self._title} · Buffer {_BUFFER_METRES} m' if is_buffer else self._title
         path = self._paths.get(kind)
         if path is None:
             work = results_directory('Hidrogeologia_Trabajo', create=True)
@@ -247,16 +255,20 @@ class IgmeHydrogeologyController(QObject):
         try:
             folder = _export_directory()
             folder.mkdir(parents=True, exist_ok=True)
-            x, y = self.analysis.cell_width, self.analysis.cell_height
-            size = f'{x:g}m' if x == y else f'{x:g}x{y:g}m'
-            stem = f'Hidrogeologia_IGME_MDT{size}'
+            radius = getattr(self.analysis, 'study_radius_m', None)
+            if radius:
+                stem = f'Hidrogeologia_IGME_Circulo{radius:g}m'
+            else:
+                x, y = self.analysis.cell_width, self.analysis.cell_height
+                size = f'{x:g}m' if x == y else f'{x:g}x{y:g}m'
+                stem = f'Hidrogeologia_IGME_MDT{size}'
             target = folder / f'{stem}.gpkg'
             index = 2
             while target.exists() or target.with_suffix('.qml').exists():
                 target = folder / f'{stem}_{index}.gpkg'
                 index += 1
-            _write(_vector(self.result.features, self.result.crs_wkt, _TITLE), target)
-            layer = QgsVectorLayer(str(target), _TITLE, 'ogr')
+            _write(_vector(self.result.features, self.result.crs_wkt, self._title), target)
+            layer = QgsVectorLayer(str(target), self._title, 'ogr')
             if layer.isValid():
                 _style(layer, self.result.features)
                 layer.saveNamedStyle(str(target.with_suffix('.qml')))

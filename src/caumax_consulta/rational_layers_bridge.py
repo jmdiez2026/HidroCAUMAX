@@ -642,8 +642,11 @@ class RationalLayersBridge(QObject):
         binding.basin_message = message
         self._invalidate_flow(binding)
         if binding.basin_button is not None:
-            binding.basin_button.setEnabled(False)
-            binding.basin_button.setToolTip(message)
+            if binding.dialog.property(MANUAL_PROPERTY):
+                self._sync_basin(binding)
+            else:
+                binding.basin_button.setEnabled(False)
+                binding.basin_button.setToolTip(message)
         if binding.d8_button is not None:
             binding.d8_button.setEnabled(False)
             binding.d8_button.setToolTip(message)
@@ -714,7 +717,7 @@ class RationalLayersBridge(QObject):
             binding.d8_button.setEnabled(False)
             binding.basin_button.setEnabled(True)
             binding.basin_button.setToolTip(
-                'Abrir Aguacero Bloques y calcular la escorrentía con los datos del Modo Manual.')
+                'Consultar caudales, lluvias, umbral Po, aguacero y datos agroclimáticos en Modo Manual.')
             binding.error.hide()
             return
         self._queue_linked_storm_inputs(binding)
@@ -765,7 +768,7 @@ class RationalLayersBridge(QObject):
         else:
             return
         binding.calculating.add(stage)
-        binding.basin_button.setEnabled(False)
+        binding.basin_button.setEnabled(bool(binding.dialog.property(MANUAL_PROPERTY)))
         binding.d8_button.setEnabled(False)
 
     def calculation_finished(self, dialog, stage, event):

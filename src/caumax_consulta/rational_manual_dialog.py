@@ -22,6 +22,7 @@ from .rational_manual import (
     calculate_manual, number, period_number,
 )
 from .rational_manual_correctors import query_correctors
+from .rational_manual_visibility import ManualVisibility
 from .rational_manual_point import STUDY_RADIUS_M, query_zone, study_polygon
 from .rational_precipitation_link import install_precipitation_link
 
@@ -56,6 +57,7 @@ class ManualRationalPanel(QWidget):
         self.sampled = {'ccc': 0.}
         self.sample_notes = {'ccc': 'Sin cambio climático'}
         self._storm = None
+        self.visibility = ManualVisibility(self.project, iface)
         self.geometry = None
         self._layer_warning = ''
         self._scenario_index = 0
@@ -144,6 +146,7 @@ class ManualRationalPanel(QWidget):
         root.addWidget(self.point_group)
 
         self.input_group = QGroupBox('Datos de entrada', self)
+        self.input_group.setStyleSheet('QGroupBox, QLabel { color: #000000; }')
         grid = QGridLayout(self.input_group)
         grid.setContentsMargins(5, 6, 5, 3)
         grid.setHorizontalSpacing(5)
@@ -165,8 +168,6 @@ class ManualRationalPanel(QWidget):
                 font = QFont(edit.font())
                 font.setBold(True)
                 edit.setFont(font)
-            if key == 'ccc':
-                label.setStyleSheet('color: #c00000;')
             label.setBuddy(edit)
             self.fields[key], self.labels[key] = edit, label
             grid.addWidget(label, row, 0)
@@ -248,13 +249,14 @@ class ManualRationalPanel(QWidget):
                     edit.setText(_display(result.values[key]))
             # Editing a derived value makes it a manual override; clearing it
             # restores the calculation. Raster inputs are replaced at a new point.
-            background = ('#ffe5e5' if error else '#fff1f1' if key == 'ccc'
-                          else '#eaf4ff' if origin == 'raster' else '#ffffff')
-            color = '#c00000' if key == 'ccc' else '#000000'
-            marker = 'border: 1px solid #a6b0b7; border-radius: 2px;'
-            if origin == 'manual':
+            # The fill identifies fields supplied by the point, even when
+            # empty or overridden. Only the border reflects the edit state.
+            background = '#eaf4ff' if key in POINT_FIELDS else '#ffffff'
+            border = '#b42318' if error else '#a6b0b7'
+            marker = f'border: 1px solid {border}; border-radius: 2px;'
+            if origin == 'manual' and not error:
                 marker += ' border-left: 3px solid #197047;'
-            style = f'QLineEdit {{ background-color: {background}; color: {color}; {marker} }}'
+            style = f'QLineEdit {{ background-color: {background}; color: #000000; {marker} }}'
             if edit.styleSheet() != style:
                 edit.setStyleSheet(style)
             tips = []
@@ -285,15 +287,23 @@ class ManualRationalPanel(QWidget):
             self.status.setStyleSheet('color: #176b32;')
 
         if self._storm is not None and not sip.isdeleted(self._storm):
-            self._storm.update_result(result)
+            self._refresh_analysis()
+
+    def _refresh_analysis(self):
+        scenario, horizon = self.climate_combo.itemData(self._scenario_index)
+        self._storm.update_result(self.result, point=self.point, scenario=scenario,
+                                  horizon=horizon, dem_path=self.dem_path)
 
     def open_storm(self):
+        """Open or raise the five-page manual analysis from the IC-5.2 button."""
         if self._disposed:
             return
         from .rational_manual_storm import ManualStormDialog
         if self._storm is None or sip.isdeleted(self._storm):
-            self._storm = ManualStormDialog(self.owner)
-        self._storm.update_result(self.result)
+            self._storm = ManualStormDialog(self.owner, iface=self.iface)
+        self._refresh_analysis()
+        if self._storm.isMinimized():
+            self._storm.showNormal()
         self._storm.show()
         self._storm.raise_()
         self._storm.activateWindow()
@@ -444,13 +454,20 @@ class ManualRationalPanel(QWidget):
         if not layer.isValid() or layer.featureCount() != 1:
             raise RuntimeError('No se pudo cargar el polígono de estudio.')
         symbol = QgsFillSymbol.createSimple({
-            'color': '0,0,0,0', 'style': 'no', 'outline_color': '23,91,46,255',
+            'color': '0,0,0,0', 'style': 'no', 'outline_color': '255,0,0,255',
             'outline_width': '0.65', 'outline_style': 'solid', 'joinstyle': 'round',
         })
         layer.renderer().setSymbol(symbol)
         layer.setCustomProperty(POINT_OWNER, True)
-        self.project.addMapLayer(layer)
+        # The active layer may belong to a hidden CAUMAX group. Always draw
+        # the study outline above the relief without moving existing layers.
+        self.project.addMapLayer(layer, False)
         self.point_layer_id = layer.id()
+        root = self.project.layerTreeRoot()
+        root.insertLayer(0, layer)
+        if root.hasCustomLayerOrder():
+            root.setCustomLayerOrder([layer] + [item for item in root.customLayerOrder()
+                                                if item.id() != layer.id()])
 
     def select_point(self, point, crs=None):
         """Use the unsnapped click for the polygon and regional correction factors."""
@@ -587,6 +604,7 @@ class ManualRationalPanel(QWidget):
             self._storm = None
         self._finish_pick(restore_dialog=False)
         self._remove_marker()
+        self.visibility.restore()
 
 
 class RationalManualMode(QObject):
@@ -636,6 +654,7 @@ class RationalManualMode(QObject):
         index = root.indexOf(self.footer)
         root.insertWidget(index if index >= 0 else root.count(), panel, 1)
         self.panel = panel
+        panel.visibility.activate()
         self.button.setText('Modo normal')
         self.button.setToolTip('Volver a la cuenca y al cálculo georreferenciado anteriores.')
         dialog.setWindowTitle('Método racional · Cálculo Manual')

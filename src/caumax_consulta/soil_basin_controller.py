@@ -406,7 +406,9 @@ class SoilBasinController(QObject):
     def _show_clip(self, task):
         from .generated_cleanup import register_dataset
 
-        title = 'HidroCAUMAX · ' + _HYSOGS_TITLE + ' · Recorte cuenca'
+        radius = getattr(task.analysis, 'study_radius_m', None)
+        suffix = f'Círculo de {radius:g} m' if radius else 'Recorte cuenca'
+        title = 'HidroCAUMAX · ' + _HYSOGS_TITLE + ' · ' + suffix
         layer = QgsRasterLayer(str(task.destination), title, 'gdal')
         if not layer.isValid():
             del layer
@@ -421,8 +423,12 @@ class SoilBasinController(QObject):
         layer.setAttribution('Ross et al. (2018), HYSOGs250m, ORNL DAAC')
         layer.setAttributionUrl(HYSOGS_ORIGINAL_URL)
         layer.setCustomProperty(SOIL_CROP_PROPERTY, 'groups')
+        manual_key = SOIL_CROP_PROPERTY + '/manual'
+        if radius:
+            layer.setCustomProperty(manual_key, True)
         previous = [item.id() for item in self.project.mapLayers().values()
-                    if item.customProperty(SOIL_CROP_PROPERTY) == 'groups']
+                    if item.customProperty(SOIL_CROP_PROPERTY) == 'groups'
+                    and bool(item.customProperty(manual_key, False)) == bool(radius)]
         self.project.addMapLayer(layer, False)
         try:
             node = self.project.layerTreeRoot().insertLayer(0, layer)
@@ -434,6 +440,7 @@ class SoilBasinController(QObject):
             self.project.removeMapLayer(layer.id())
             raise
         self._clip_id, self._clip_key = layer.id(), task.key
+        # A manual reference circle must not retire another dialog's basin crop.
         self.project.removeMapLayers(previous)
         self.widget.set_soil_groups_export_available(True)
         self._show_summary(task)

@@ -1,3 +1,14 @@
+# HidroCAUMAX 1.0.126 (12/12/2026)
+
+- En «Modo Manual», «IC-5.2 Análisis Cuenca» abre cinco pestañas. Se conservan Caudales Máximos (Qp-T), Lluvias Máximas (Pd-T), Umbral Po, Aguacero Bloques y Agroclimático. Los nombres se acortan en ventanas estrechas. Se abre primero el aguacero, con el resumen SCS y sin la línea de comparación con el cálculo racional. No hay morfometría, perfil ni curva hipsométrica porque el cálculo manual no delimita una cuenca.
+- Al entrar se oculta «Red 10 km²» en CAUMAX_CAPAS y se activa Google Terrain si está cargado. Al salir se recupera la visibilidad previa, respetando los cambios del usuario.
+- «Seleccionar en mapa» crea un polígono SHP temporal centrado en el clic, con radio de 500 m, interior transparente y contorno rojo. Otro clic sustituye el círculo anterior. Se retira al salir del modo manual.
+- Las medias de Pd, I1/Id y, si se activa, Ccc ponderan el área de cada celda dentro del círculo. Los coeficientes βm y FT proceden de la región del centro. Todos los datos del formulario se pueden corregir y el caudal se actualiza al editar. El área y el umbral básico Po siguen siendo los introducidos por el usuario.
+- En «Datos de entrada» las etiquetas y cifras se muestran en negro. Pd-T, Ccc, I1/Id, βm y FT mantienen el fondo azul claro incluso al editarlos. Las demás casillas tienen fondo blanco.
+- En Caudales y Lluvias se pueden consultar las curvas en ambos sentidos y completar Pd y Ccc por periodo, incluso sin punto. El periodo activo se edita en el formulario. Los valores manuales de βm y FT se aplican a toda la serie. Los ajustes individuales de lluvia e intensidad corresponden al periodo elegido.
+- Umbral Po muestra los correctores por periodo y, con punto de estudio, compara los dos mapas de Po y consulta suelos, usos del suelo e hidrogeología. Agroclimático consulta las variables del MAPA sobre el mismo círculo. Las herramientas de edición de rásteres que requieren una divisoria quedan fuera del modo manual.
+- Se conserva el orden de los bloques alternos. En el ejemplo de seis intervalos, la lluvia en mm sigue la secuencia 3,58 · 5,16 · 9,84 · 28,03 · 6,70 · 4,22.
+
 # HidroCAUMAX 1.0.125 (12/12/2026)
 
 - «Modo Manual» vuelve a estar bajo el logotipo GEA. El diálogo normal conserva sus 19 casillas editables. «Modo normal» recupera el cálculo anterior al salir del formulario manual.

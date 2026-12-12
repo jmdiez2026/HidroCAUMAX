@@ -1,13 +1,13 @@
-"""Live IC-5.2 storm analysis for a manual calculation without a delineated basin."""
+"""Live IC-5.2 manual analysis without terrain or a delineated basin."""
 
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtWidgets import (
-    QApplication, QDialog, QFrame, QLabel, QPushButton, QScrollArea, QTabWidget,
+    QApplication, QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QTabWidget,
     QVBoxLayout, QWidget,
 )
 
 from .native_decimal import format_decimal
-from .runoff_comparison import compare_runoff_depths
+from .rational_manual_series import ManualSeries, SeriesEditor
 from .storm_blocks import MANUAL_FORMULA_DESCRIPTION
 from .storm_blocks_export import StormBlocksExportController
 from .storm_blocks_widget import StormBlocksWidget
@@ -18,16 +18,27 @@ def _show(value, unit, precision='.2f'):
 
 
 class ManualStormDialog(QDialog):
-    """Keep the live storm controls when the user returns to the manual form."""
+    """Retain the live pages and user settings for the lifetime of the manual form."""
 
-    def __init__(self, parent=None):
+    DISCHARGE, RAIN, THRESHOLD, STORM, AGRO = range(5)
+    TAB_TITLES = ('Caudales Máximos (Qp-T)', 'Lluvias Máximas (Pd-T)', 'Umbral Po',
+                  'Aguacero Bloques', 'Agroclimático')
+    SHORT_TITLES = ('Caudales', 'Lluvias', 'Umbral Po', 'Aguacero Bloques', 'Agroclimático')
+    MINI_TITLES = ('Qp-T', 'Pd-T', 'Po', 'Bloques', 'Agroclima')
+
+    def __init__(self, parent=None, *, iface=None):
         super().__init__(parent)
         self.setObjectName('HidroCAUMAXManualStorm')
         self.setWindowTitle('HidroCAUMAX · IC-5.2 Análisis Cuenca · Modo Manual')
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         self.setWindowFlag(Qt.WindowMaximizeButtonHint, True)
         self._disposed = False
-        self._coefficient = None
+        self.iface = iface
+        self.result = None
+        self.series = ManualSeries(self)
+        self.discharge = self.hydrology = self.agro = None
+        self._pages = []
+        self._hydrology_scroll = None
         outer = QVBoxLayout(self)
         self.header = QLabel(self)
         self.header.setWordWrap(True)
@@ -42,11 +53,20 @@ class ManualStormDialog(QDialog):
         self.analysis_tabs = QTabWidget(self)
         self.analysis_tabs.setObjectName('HidroCAUMAXAnalysisTabs')
         self.analysis_tabs.tabBar().setStyleSheet('QTabBar::tab { padding: 4px 8px; }')
+        self.analysis_tabs.setUsesScrollButtons(True)
+        for title in self.TAB_TITLES:
+            page = QWidget(self.analysis_tabs)
+            page_layout = QVBoxLayout(page)
+            page_layout.setContentsMargins(2, 2, 2, 2)
+            self._pages.append(page)
+            tab = self.analysis_tabs.addTab(page, title)
+            self.analysis_tabs.setTabToolTip(tab, title)
+        self.analysis_tabs.setCurrentIndex(self.STORM)
         self.body_scroll = QScrollArea(self.analysis_tabs)
         self.body_scroll.setFrameShape(QFrame.NoFrame)
         self.body_scroll.setWidgetResizable(True)
         self.body_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.analysis_tabs.addTab(self.body_scroll, 'Aguacero Bloques')
+        self._pages[self.STORM].layout().addWidget(self.body_scroll)
         outer.addWidget(self.analysis_tabs, 1)
 
         body = QWidget()
@@ -58,30 +78,122 @@ class ManualStormDialog(QDialog):
         storm.source_label.setToolTip(MANUAL_FORMULA_DESCRIPTION)
         storm.scs_runoff_check.setChecked(True)
         self._storm_export_controller = StormBlocksExportController(storm, parent=self)
-        self.comparison = QLabel(storm.block_panel)
-        self.comparison.setWordWrap(True)
-        self.comparison.setTextFormat(Qt.PlainText)
-        self.comparison.setStyleSheet('QLabel { color: #154e70; font-weight: bold; }')
-        self.comparison.setToolTip(
-            'Ambos métodos usan la lluvia total del aguacero seleccionado. '
-            'El cálculo racional aplica C × P. SCS-MOPU usa el umbral básico Po.')
-        panel = storm.block_panel.layout()
-        panel.insertWidget(panel.indexOf(storm.block_plot), self.comparison)
-        storm.result_changed.connect(self._update_comparison)
 
+        footer = QHBoxLayout()
+        self.edit_series = QPushButton('Editar Pd y Ccc por periodo…', self)
+        self.edit_series.setAutoDefault(False)
+        self.edit_series.clicked.connect(self._edit_series)
+        footer.addWidget(self.edit_series)
+        self.series_status = QLabel(self)
+        self.series_status.setWordWrap(True)
+        footer.addWidget(self.series_status, 1)
         close = QPushButton('Cerrar', self)
         close.setAutoDefault(False)
         close.clicked.connect(self.reject)
-        outer.addWidget(close, 0, Qt.AlignRight)
+        footer.addWidget(close)
+        outer.addLayout(footer)
+        self.series.changed.connect(self._refresh_pages)
+        self.analysis_tabs.currentChanged.connect(self._enter_page)
         self.setMinimumSize(380, 280)
         screen = QApplication.desktop().availableGeometry(parent or self)
         self.resize(min(890, int(screen.width() * .94)), min(945, int(screen.height() * .88)))
         self.update_result(None)
 
-    def update_result(self, result):
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if not hasattr(self, 'analysis_tabs'):
+            return
+        tabs = self.analysis_tabs
+        # A QGIS side window is often only 550 px wide. Keep all five
+        # destinations in view and retain their full names as tooltips.
+        metrics = tabs.tabBar().fontMetrics()
+        available = self.layout().contentsRect().width()
+        titles = self.MINI_TITLES
+        for candidate in (self.TAB_TITLES, self.SHORT_TITLES):
+            if sum(metrics.horizontalAdvance(t) + 20 for t in candidate) <= available:
+                titles = candidate
+                break
+        for index, title in enumerate(titles):
+            if tabs.tabText(index) != title:
+                tabs.setTabText(index, title)
+
+    @staticmethod
+    def _scroll(widget, page):
+        scroll = QScrollArea(page)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setWidget(widget)
+        page.layout().addWidget(scroll)
+        return scroll
+
+    def _enter_page(self, index):
+        if self._disposed or index < 0:
+            return
+        page = self._pages[index]
+        if index not in (self.RAIN, self.THRESHOLD) and self.hydrology is not None:
+            self.hydrology.show_threshold(False)
+        if index == self.DISCHARGE and self.discharge is None:
+            from .rational_manual_discharge import ManualDischargeWidget
+            self.discharge = ManualDischargeWidget(page)
+            self._scroll(self.discharge, page)
+        elif index in (self.RAIN, self.THRESHOLD):
+            if self.hydrology is None:
+                from .rational_manual_hydrology import ManualHydrologyWidget
+                self.hydrology = ManualHydrologyWidget(page, iface=self.iface)
+                self._hydrology_scroll = self._scroll(self.hydrology, page)
+            else:
+                page.layout().addWidget(self._hydrology_scroll)
+                self._hydrology_scroll.show()
+            self.hydrology.show_threshold(index == self.THRESHOLD)
+            self._hydrology_scroll.verticalScrollBar().setValue(0)
+        elif index == self.AGRO and self.agro is None:
+            from .rational_manual_agro import ManualAgroWidget
+            self.agro = ManualAgroWidget(page, iface=self.iface)
+            self._scroll(self.agro, page)
+        self._refresh_pages()
+        if index == self.AGRO:
+            self.agro.enter()
+
+    def _refresh_pages(self):
+        if self._disposed:
+            return
+        index = self.analysis_tabs.currentIndex()
+        frequency = index in (self.DISCHARGE, self.RAIN)
+        if frequency or index == self.THRESHOLD:
+            self.series.ensure_series()
+        context = self.series.context(self.result)
+        self.edit_series.setVisible(frequency)
+        self.edit_series.setEnabled(not context.loading)
+        self.series_status.setToolTip('\n'.join(context.errors))
+        message = ''
+        if frequency:
+            if context.loading:
+                message = 'Consultando el círculo de estudio…'
+            elif context.x is None:
+                message = 'Sin punto de estudio. Puedes completar la serie a mano.'
+            elif context.errors:
+                message = 'Faltan datos en la serie. Consulta el detalle aquí o complétalos a mano.'
+            elif context.scenario and not all(t in context.climate for t in (2, 5)):
+                message = 'Sin extrapolar Ccc fuera de la cobertura CEDEX.'
+            else:
+                message = 'Valores de referencia del círculo de 500 m.'
+        self.series_status.setText(message)
+        for widget in (self.discharge, self.hydrology, self.agro):
+            if widget is not None:
+                widget.update_result(self.result, context)
+
+    def _edit_series(self):
+        dialog = SeriesEditor(self, self.series, self.result)
+        dialog.exec_()
+        dialog.deleteLater()
+
+    def update_result(self, result, *, point=None, scenario=None, horizon=None, dem_path=''):
         """Publish the complete current snapshot, including missing fields."""
         if self._disposed:
             return
+        self.result = result
+        self.series.set_location(point, scenario, horizon, dem_path)
+        self._refresh_pages()
         values = result.values if result is not None else {}
         period = result.period if result is not None else None
         flow = result.flow if result is not None else None
@@ -95,7 +207,6 @@ class ManualStormDialog(QDialog):
                                       for key in ('fa', 'intensity', 'computed_rainfall')):
             self.header.setText(self.header.text() + '\nLa curva IDF utiliza Id e I1/Id para cada duración. '
                                 'Los valores fijados solo para Tc se conservan en el formulario.')
-        self._coefficient = values.get('c')
         inputs = dict(area_km2=values.get('area'), return_period=period,
                       precipitation_mm=values.get('pd'), concentration_time_h=values.get('tc'),
                       torrentiality=values.get('torrentiality'),
@@ -110,37 +221,18 @@ class ManualStormDialog(QDialog):
         runoff = None
         if not message and all(values.get(key) is not None
                                for key in ('area', 'pd', 'tc', 'torrentiality', 'id', 'p0')):
-            runoff = dict(coefficient=self._coefficient, threshold_mm=values['p0'])
+            runoff = dict(coefficient=values.get('c'), threshold_mm=values['p0'])
         self.storm_blocks_widget.set_inputs(inputs, message=message, runoff_context=runoff)
-        # A change in C or Po alone updates SCS without rebuilding the IDF.
-        self._update_comparison()
-
-    def _update_comparison(self):
-        storm = self.storm_blocks_widget
-        runoff = storm.runoff_snapshot()
-        if storm.result is None:
-            self.comparison.clear()
-            self.comparison.hide()
-            return
-        if runoff is None:
-            text = 'Introduce el umbral básico Po para calcular la escorrentía SCS.'
-        elif self._coefficient is None:
-            text = 'Completa C o los correctores de Po para comparar con el Método racional.'
-        else:
-            event = compare_runoff_depths(
-                runoff.rainfall_mm, self._coefficient, runoff.threshold_mm)
-            text = ('Racional (C = ' + format_decimal(self._coefficient, '.4f') + ') = '
-                    + _show(event.rational_runoff_mm, 'mm')
-                    + '     ·     SCS-MOPU = ' + _show(event.scs_runoff_mm, 'mm')
-                    + '     ·     Diferencia = ' + _show(event.difference_mm, 'mm'))
-        self.comparison.setText(text)
-        self.comparison.show()
 
     def dispose(self):
         """Stop the shared controllers when the manual calculation is discarded."""
         if self._disposed:
             return
         self._disposed = True
+        self.series.cancel()
+        for widget in (self.discharge, self.hydrology, self.agro):
+            if widget is not None:
+                widget.dispose()
         self._storm_export_controller.dispose()
         self.storm_blocks_widget.dispose()
         self.close()

@@ -9,6 +9,7 @@ import hashlib
 import json
 import math
 from pathlib import Path, PureWindowsPath
+from typing import NamedTuple
 import re
 
 from qgis.PyQt.QtCore import QBuffer, QEvent, QIODevice, QPointF, QRect, QRectF, QSize, QSignalBlocker, Qt, pyqtSignal, QTimer
@@ -375,7 +376,17 @@ def describe_precipitation_estimates(state, rich_text=False, *, rational_style=F
     return dict(forward_text=direct_text, inverse_text=inverse_text, method_note=note)
 
 
+class PrecipitationPlotInputs(NamedTuple):
+    """In-memory manual series without a synthetic basin or raster metadata."""
+    query: dict
+    known: tuple
+    forward: dict
+    inverse: dict
+
+
 def _precipitation_plot_inputs(state):
+    if isinstance(state, PrecipitationPlotInputs):
+        return state
     state=_normalise(state)
     means=_means(state)
     known=[(float(period),mean) for period,mean in zip(PERIODS,means) if mean is not None]

@@ -164,6 +164,9 @@ class Clc2000Controller(QObject):
         self._cancel()
         self._retire_layers()
         self.analysis, self.key, self.result = analysis, key, None
+        radius = getattr(analysis, 'study_radius_m', None)
+        self._title = (_TITLE.replace('Recorte cuenca', f'Círculo de {radius:g} m')
+                       if radius else _TITLE)
         self._show_on_map = False
         self._source_selected = False
         self.widget.set_rows(())
@@ -190,7 +193,9 @@ class Clc2000Controller(QObject):
             self._source_path = _find_cnig_archive()
         task = _ClipTask(self.analysis, self._source_path, self._finished)
         self._task = task
-        self.widget.set_status('Calculando las superficies CLC2000 dentro de la divisoria activa…')
+        self.widget.set_status('Calculando las superficies CLC2000 dentro del círculo…'
+                               if getattr(self.analysis, 'study_radius_m', None) else
+                               'Calculando las superficies CLC2000 dentro de la divisoria activa…')
         self.widget.set_download_visible(False)
         self.widget.set_actions_enabled(clip=False)
         if QgsApplication.taskManager().addTask(task) == 0:
@@ -247,7 +252,10 @@ class Clc2000Controller(QObject):
         self.widget.set_rows(values)
         name = self.result.source_name
         self.widget.table.setToolTip(f'Fuente: {name}' if name else '')
-        self.widget.set_status('' if any(row.code for row in rows) else 'La divisoria queda fuera de la cobertura CLC2000.')
+        outside = ('Sin cobertura CLC2000 en el círculo de estudio.'
+                   if getattr(self.analysis, 'study_radius_m', None) else
+                   'La divisoria queda fuera de la cobertura CLC2000.')
+        self.widget.set_status('' if any(row.code for row in rows) else outside)
 
     def show_clip(self):
         if self.analysis is None:
@@ -275,7 +283,7 @@ class Clc2000Controller(QObject):
         if layer is not None:
             return layer
         is_buffer = kind == 'buffer'
-        name = f'{_TITLE} · Buffer {CLC_BUFFER_METRES} m' if is_buffer else _TITLE
+        name = f'{self._title} · Buffer {CLC_BUFFER_METRES} m' if is_buffer else self._title
         path = self._paths.get(kind)
         if path is None:
             folder = results_directory('CLC2000Recortes', create=True)
@@ -364,7 +372,7 @@ class Clc2000Controller(QObject):
                 protected.append(Path(self._source_path))
             if any(path.resolve() == source.resolve() for source in protected):
                 raise ValueError('Elige un archivo distinto de la capa de origen y del recorte de trabajo.')
-            strict = _prepare_layer(self.result.features, self.result.crs_wkt, _TITLE)
+            strict = _prepare_layer(self.result.features, self.result.crs_wkt, self._title)
             _write_layer(strict, path)
             self._notify(f'Recorte CLC2000 exportado a {path}.', Qgis.Success)
         except (OSError, RuntimeError, ValueError) as error:

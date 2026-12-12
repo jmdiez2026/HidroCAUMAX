@@ -11,6 +11,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from qgis.PyQt import sip
 from qgis.PyQt.QtTest import QTest
+from qgis.PyQt.QtWidgets import QLabel
 from qgis.core import QgsApplication
 
 from caumax_consulta.rational_manual import calculate_manual
@@ -53,7 +54,7 @@ class ManualStormTests(unittest.TestCase):
         self.app.processEvents()
         return result
 
-    def test_six_blocks_with_basic_po_and_rational_comparison(self):
+    def test_six_blocks_with_basic_po_and_no_extra_comparison(self):
         tabs = self.window.analysis_tabs
         self.assertEqual(tabs.tabText(tabs.currentIndex()), 'Aguacero Bloques')
         w = self.storm
@@ -67,8 +68,9 @@ class ManualStormTests(unittest.TestCase):
         self.assertEqual(runoff.threshold_mm, 14)
         self.assertNotEqual(runoff.threshold_mm, result.values['p0_corrected'])
         self.assertAlmostEqual(sum(runoff.incremental_mm), scs_runoff_depth(w.result.total_depth_mm, 14))
-        self.assertIn('27,82 mm', self.window.comparison.text())
-        self.assertIn('16,69 mm', self.window.comparison.text())
+        self.assertAlmostEqual(runoff.total_mm, 16.69, places=2)
+        self.assertFalse(any('Racional (C =' in label.text() or 'Diferencia =' in label.text()
+                             for label in w.block_panel.findChildren(QLabel)))
         self.assertIn('Q = 2,05 m³/s', self.window.header.text())
         self.assertIn('A = 1,00 km²', self.window.header.text())
 
@@ -127,15 +129,15 @@ class ManualStormTests(unittest.TestCase):
         self.window.update_result(manual_result(c=0, p0=0))
         self.assertIs(previous, storm.result)
         self.assertAlmostEqual(storm.runoff_snapshot().total_mm, previous.total_depth_mm)
-        self.assertIn('0,00 mm', self.window.comparison.text())
+        self.assertIn('Q = 0,00 m³/s', self.window.header.text())
         self.window.update_result(manual_result(beta=None, ft=None))
         self.assertEqual(storm.runoff_snapshot().threshold_mm, 14)
-        self.assertIn('Completa C', self.window.comparison.text())
+        self.assertTrue(storm.scs_runoff_check.isEnabled())
         self.window.update_result(manual_result(p0=None))
         self.assertIsNone(storm.runoff_snapshot())
         self.assertFalse(storm.scs_runoff_check.isEnabled())
         self.assertEqual(storm.block_table.columnCount(), 5)
-        self.assertIn('Po', self.window.comparison.text())
+        self.assertFalse(storm.block_plot.show_scs_runoff)
 
     def test_invalid_drafts_and_pending_updates_never_reuse_previous_storm(self):
         for changes in (dict(period=1), dict(tc=None), dict(id='-'), dict(ccc=None), dict(pd=None)):
@@ -146,7 +148,7 @@ class ManualStormTests(unittest.TestCase):
                 self.assertIsNone(self.storm.runoff_snapshot())
                 self.assertFalse(self.storm.export_button.isEnabled())
                 self.assertEqual(self.storm.block_table.rowCount(), 0)
-                self.assertEqual(self.window.comparison.text(), '')
+                self.assertFalse(self.storm.scs_runoff_check.isEnabled())
         self.window.update_result(manual_result())
         self.window.dispose()
         QTest.qWait(150)
