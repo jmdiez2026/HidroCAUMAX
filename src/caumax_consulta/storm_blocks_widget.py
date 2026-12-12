@@ -19,7 +19,7 @@ from qgis.PyQt.QtWidgets import (
 )
 
 from .native_decimal import format_decimal
-from .runoff_comparison import storm_runoff
+from .runoff_comparison import MOISTURE_OPTIONS, antecedent_threshold_mm, storm_runoff
 from .storm_blocks import (
     FORMULA_DESCRIPTION, MAX_BLOCKS, STORM_PATTERNS, calculate_storm,
     idf_point, resolve_duration_config,
@@ -36,7 +36,7 @@ SNCZI_DURATION_WARNING = (
 DEFAULT_CONFIG = {
     'version': 4, 'duration_mode': 'tc', 'duration_hours': None,
     'block_count': 10, 'block_minutes': None,
-    'pattern': PATTERNS[0][0], 'labels': True, 'grid': True,
+    'pattern': PATTERNS[0][0], 'antecedent_moisture': 'normal', 'labels': True, 'grid': True,
     'show_accumulated': True, 'show_scs_runoff': False, 'show_runoff_coefficient': False,
     'show_precipitation': True, 'show_threshold': True, 'ordinate': 'precipitation',
     'pluviogram_table_expanded': True, 'idf_table_expanded': False,
@@ -123,7 +123,7 @@ class _SingleLinePatternCombo(QComboBox):
 
 
 class _HorizontalControlArea(QScrollArea):
-    """One stable control row; scroll only when its readable width cannot fit."""
+    """Fit the control groups after wrapping, allowing overflow only as a last resort."""
     def __init__(self, content, parent=None):
         super().__init__(parent)
         self.setFrameShape(QScrollArea.NoFrame)
@@ -822,10 +822,18 @@ class StormBlocksWidget(QWidget):
         self.main_layout.addWidget(self.summary_label)
 
         self.controls = QWidget(self)
-        self.controls_layout = QGridLayout(self.controls)
-        self.controls_layout.setContentsMargins(0, 0, 0, 0)
-        self.controls_layout.setHorizontalSpacing(4)
-        self.controls_layout.setVerticalSpacing(3)
+        self._control_rows = QBoxLayout(QBoxLayout.LeftToRight, self.controls)
+        self._control_rows.setContentsMargins(0, 0, 0, 0)
+        self._control_rows.setSpacing(4)
+        self.controls_layout = QGridLayout()
+        choices = QGridLayout()
+        for grid in (self.controls_layout, choices):
+            grid.setContentsMargins(0, 0, 0, 0)
+            grid.setHorizontalSpacing(4)
+            grid.setVerticalSpacing(3)
+            grid.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+            self._control_rows.addLayout(grid)
+        self._control_rows.addStretch(1)
         self.duration_label = QLabel('Duración: D (h)', self.controls)
         self.duration_heading = QWidget(self.controls)
         duration_heading_layout = QHBoxLayout(self.duration_heading)
@@ -848,6 +856,7 @@ class StormBlocksWidget(QWidget):
         self.count_label.setWordWrap(False)
         self.minutes_label = QLabel('Δt (min)', self.controls)
         self.pattern_label = QLabel('Patrón temporal', self.controls)
+        self.moisture_label = QLabel('Humedad Antecedente', self.controls)
         self.duration_controls = QWidget(self.controls)
         duration_layout = QHBoxLayout(self.duration_controls)
         duration_layout.setContentsMargins(0, 0, 0, 0)
@@ -891,20 +900,28 @@ class StormBlocksWidget(QWidget):
         for key, label in PATTERNS:
             self.pattern_combo.addItem(label, key)
         self.pattern_combo.setToolTip(self.pattern_combo.currentText())
-        for column, (label, control) in enumerate((
-                (self.duration_label, self.duration_controls), (self.count_label, self.block_count),
-                (self.minutes_label, self.block_minutes), (self.pattern_label, self.pattern_combo))):
-            label.setWordWrap(True)
-            label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
-            self.controls_layout.addWidget(self.duration_heading if column == 0 else label, 0, column)
-            self.controls_layout.addWidget(control, 1, column)
-        # Give all spare width to an empty trailing column, never to the
-        # gaps between the four control groups.
-        self.controls_layout.setColumnStretch(4, 1)
+        self.moisture_combo = QComboBox(self.controls)
+        self.moisture_combo.setObjectName('HidroCAUMAXStormAntecedentMoisture')
+        for key, label, factor in MOISTURE_OPTIONS:
+            self.moisture_combo.addItem(label, key)
+            tip = ('Po-II es el umbral básico del ráster o el introducido a mano.' if key == 'normal'
+                   else f'Po de cálculo = {_number(factor, 4)} × Po-II.')
+            self.moisture_combo.setItemData(self.moisture_combo.count() - 1, tip, Qt.ToolTipRole)
+        for layout, column, label, control in (
+                (self.controls_layout, 0, self.duration_label, self.duration_controls),
+                (self.controls_layout, 1, self.count_label, self.block_count),
+                (self.controls_layout, 2, self.minutes_label, self.block_minutes),
+                (choices, 0, self.pattern_label, self.pattern_combo),
+                (choices, 1, self.moisture_label, self.moisture_combo)):
+            label.setWordWrap(False)
+            label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+            layout.addWidget(self.duration_heading if label is self.duration_label else label, 0, column)
+            layout.addWidget(control, 1, column)
         self.duration_label.setBuddy(self.duration_mode_combo)
         self.count_label.setBuddy(self.block_count)
         self.minutes_label.setBuddy(self.block_minutes)
         self.pattern_label.setBuddy(self.pattern_combo)
+        self.moisture_label.setBuddy(self.moisture_combo)
         self.controls_scroll = _HorizontalControlArea(self.controls, self)
         self.main_layout.addWidget(self.controls_scroll)
         self.status_label = QLabel(self)
@@ -1005,6 +1022,7 @@ class StormBlocksWidget(QWidget):
         self.block_count.valueChanged.connect(lambda: self._controls_changed('block_count'))
         self.block_minutes.valueChanged.connect(lambda: self._controls_changed('block_minutes'))
         self.pattern_combo.currentIndexChanged.connect(lambda: self._controls_changed('pattern'))
+        self.moisture_combo.currentIndexChanged.connect(self._moisture_changed)
         self.ordinate_combo.currentIndexChanged.connect(self._presentation_changed)
         self.scs_runoff_check.toggled.connect(self._presentation_changed)
         self.accumulated_check.toggled.connect(self._accumulation_mode_changed)
@@ -1106,12 +1124,11 @@ class StormBlocksWidget(QWidget):
             self._timer.start()
 
     def set_runoff_context(self, values):
-        """Set accepted rational C and basic P0 for the read-only comparison."""
+        """Store the basic Po-II before the rational method applies βm and FT."""
         context = None
         if self._source_context == 'rational' and isinstance(values, dict):
             try:
-                # The manual dialog can evaluate SCS as soon as the user
-                # supplies basic Po, even if the regional factors for C are pending.
+                # Manual SCS can run with basic Po while βm, FT or rational C are pending.
                 scs_only = (values.get('coefficient') is None
                             and (self.inputs or {}).get('manual_daily_intensity_mm_h') is not None)
                 coefficient = None if scs_only else float(values.get('coefficient'))
@@ -1134,7 +1151,7 @@ class StormBlocksWidget(QWidget):
         return self._runoff_data.incremental_mm if self._runoff_data is not None else None
 
     def runoff_snapshot(self):
-        """Export the exact basic Po, not an inferred or corrected threshold."""
+        """Export the effective Po and the runoff series currently displayed."""
         return self._runoff_data
 
     def _sync_block_table_columns(self, has_scs_runoff):
@@ -1154,6 +1171,14 @@ class StormBlocksWidget(QWidget):
                 table.setHorizontalHeaderItem(index, header)
         table.horizontalHeader().setSectionResizeMode(QHeaderView.Fixed)
 
+    def _moisture_changed(self):
+        if self._disposed or self._restoring:
+            return
+        # Switching the soil condition only changes runoff. Preserve the rain,
+        # time step, graph zoom and interval selected by the user.
+        self._update_scs_runoff()
+        self.changed.emit()
+
     def _update_scs_runoff(self, refresh_table=True):
         if not hasattr(self, 'scs_runoff_check'):
             return
@@ -1163,13 +1188,23 @@ class StormBlocksWidget(QWidget):
         self.scs_runoff_check.setToolTip(
             'Muestra Ei y sus etiquetas; Acumulada activa o desactiva ambas curvas acumuladas.'
             if available else
-            'La escorrentía SCS requiere el umbral básico Po del cálculo del Método racional.')
+            'La escorrentía SCS requiere el umbral básico Po del Método racional.')
+        tip = (self.moisture_combo.currentData(Qt.ToolTipRole)
+               + '\nSCS utiliza el Po básico sin aplicar βm ni FT. El caudal racional conserva sus correcciones.')
+        self.moisture_combo.setEnabled(self._source_context == 'rational')
         self._runoff_data = None
         if available and self.result is not None:
             try:
-                self._runoff_data = storm_runoff(self.result.blocks, self._runoff_context['threshold_mm'])
+                base = self._runoff_context['threshold_mm']
+                threshold = antecedent_threshold_mm(base, self.moisture_combo.currentData())
+                self._runoff_data = storm_runoff(self.result.blocks, threshold)
+                tip += f'\nPo-II = {_number(base)} mm · Po de cálculo = {_number(threshold)} mm'
             except (ValueError, TypeError, ArithmeticError):
                 pass
+        if not available:
+            tip = 'Se necesita el umbral básico Po del Método racional.'
+        self.moisture_combo.setToolTip(tip)
+        self.moisture_label.setToolTip(tip)
         self.block_plot.show_scs_runoff = bool(
             self._runoff_data is not None and self.scs_runoff_check.isChecked()
             and self.ordinate_combo.currentData() == 'precipitation')
@@ -1529,6 +1564,7 @@ class StormBlocksWidget(QWidget):
             block_minutes=self._block_minutes_exact,
             # Keep the required session key even for files saved with labels disabled.
             pattern=self.pattern_combo.currentData(), labels=True,
+            antecedent_moisture=self.moisture_combo.currentData(),
             grid=self._grid, show_accumulated=self.accumulated_check.isChecked(),
             show_scs_runoff=self.scs_runoff_check.isChecked(),
             show_runoff_coefficient=self.coefficient_check.isChecked(),
@@ -1568,6 +1604,8 @@ class StormBlocksWidget(QWidget):
             self.duration_hours.setVisible(mode == 'custom')
             if self._custom_duration_hours is not None:
                 self.duration_hours.setValue(self._custom_duration_hours)
+            moisture = self.moisture_combo.findData(config.get('antecedent_moisture', 'normal'))
+            self.moisture_combo.setCurrentIndex(max(0, moisture))
             for combo, key in ((self.pattern_combo, 'pattern'), (self.ordinate_combo, 'ordinate')):
                 index = combo.findData(config.get(key))
                 if index >= 0:
@@ -1711,7 +1749,7 @@ class StormBlocksWidget(QWidget):
         self._arranged_key = key
         try:
             controls = (self.duration_mode_combo, self.duration_hours, self.block_count,
-                        self.block_minutes, self.pattern_combo)
+                        self.block_minutes, self.pattern_combo, self.moisture_combo)
             control_height = max(control.sizeHint().height() for control in controls)
             for control in controls:
                 control.setFixedHeight(control_height)
@@ -1731,8 +1769,12 @@ class StormBlocksWidget(QWidget):
             full_pattern_width = max(
                 self.pattern_combo.fontMetrics().horizontalAdvance(self.pattern_combo.itemText(index))
                 for index in range(self.pattern_combo.count())) + 30
-            minimum_pattern_width = min(full_pattern_width, max(120,
-                self.pattern_combo.fontMetrics().horizontalAdvance('Bloques') + 20))
+            minimum_pattern_width = self.pattern_label.fontMetrics().horizontalAdvance(
+                self.pattern_label.text()) + 4
+            moisture_width = max(self.moisture_combo.sizeHint().width(),
+                                 self.moisture_label.fontMetrics().horizontalAdvance(
+                                     self.moisture_label.text()) + 4)
+            self.moisture_combo.setFixedWidth(moisture_width)
             preferred_pattern_width = min(full_pattern_width, max(240,
                 self.pattern_combo.fontMetrics().horizontalAdvance('Bloques alternos · máximo central') + 30))
             self.pattern_combo.view().setMinimumWidth(full_pattern_width)
@@ -1749,18 +1791,22 @@ class StormBlocksWidget(QWidget):
             self.duration_heading.setFixedWidth(duration_width)
             self.duration_controls.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
 
-            # Keep a compact left-aligned row at every viewport width. The
-            # pattern may elide on narrow screens, retaining its full popup.
-            remaining = (width - duration_width - self.block_count.width()
-                         - self.block_minutes.width() - 3 * self.controls_layout.horizontalSpacing())
+            # Keep pattern and moisture adjacent, moving them together to a
+            # second row when the full set would obscure a title or a value.
+            gap = self.controls_layout.horizontalSpacing()
+            duration_group = duration_width + self.block_count.width() + self.block_minutes.width() + 2 * gap
+            remaining = width - duration_group - moisture_width - 2 * gap
+            wrap = remaining < preferred_pattern_width
+            self._control_rows.setDirection(QBoxLayout.TopToBottom if wrap else QBoxLayout.LeftToRight)
+            if wrap:
+                remaining = width - moisture_width - gap
             pattern_width = max(minimum_pattern_width, min(preferred_pattern_width, remaining))
             self.pattern_combo.setFixedWidth(pattern_width)
-            widths = (duration_width, self.block_count.width(), self.block_minutes.width(), pattern_width)
-            labels = (self.duration_label, self.count_label, self.minutes_label, self.pattern_label)
-            label_widths = (max(1, widths[0] - warning_width), *widths[1:])
-            label_height = max(label.fontMetrics().boundingRect(
-                QRect(0, 0, max(1, label_width), 1000), Qt.TextWordWrap, label.text()).height()
-                for label, label_width in zip(labels, label_widths))
+            self.pattern_label.setFixedWidth(pattern_width)
+            self.moisture_label.setFixedWidth(moisture_width)
+            labels = (self.duration_label, self.count_label, self.minutes_label,
+                      self.pattern_label, self.moisture_label)
+            label_height = max(label.fontMetrics().height() + 1 for label in labels)
             label_height = max(label_height, self.duration_warning.height() if warning_width else 0)
             for label in labels:
                 label.setFixedHeight(label_height)

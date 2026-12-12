@@ -12,7 +12,9 @@ from qgis.core import QgsApplication
 from caumax_consulta.rational_basin import capture_effective_inputs, capture_effective_input_edits
 from caumax_consulta.rational_layers_bridge import RationalLayersBridge
 from caumax_consulta.rational_intermediate_edits import ROWS
-from caumax_consulta.rational_storm_inputs import read_native_storm_inputs
+from caumax_consulta.rational_storm_inputs import (
+    read_native_storm_inputs, runoff_context_from_effective_inputs,
+)
 from test_rational_dialog_layout import native_fixture
 
 
@@ -91,6 +93,21 @@ class RationalIntermediateEditsTests(unittest.TestCase):
         self.assertTrue(d.txtArea.isEnabled())
         self.assertFalse(d.txtHighest.isEnabled())
         self.assertFalse(hasattr(d, '_hidrocaumax_intermediate_edits'))
+
+    def test_storm_uses_the_basic_po_editor_independently_of_rational_corrections(self):
+        def threshold():
+            return runoff_context_from_effective_inputs(capture_effective_inputs(self.dialog))['threshold_mm']
+
+        self.assertEqual(threshold(), 14.)
+        self.enter('ft', '1,25')
+        self.enter('beta', '0,9')
+        self.assertEqual(threshold(), 14.)
+        self.enter('p0_corrected', '8,275')
+        self.assertEqual(threshold(), 14.)
+        self.enter('p0', '20,25')
+        self.assertEqual(threshold(), 20.25)
+        self.enter('p0')
+        self.assertEqual(threshold(), 14.)
 
     def test_direct_coefficient_recalculates_q_and_clear_restores_native_result(self):
         d = self.dialog

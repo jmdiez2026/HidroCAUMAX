@@ -22,7 +22,7 @@ from qgis.PyQt.QtSvg import QSvgGenerator
 from qgis.PyQt.QtWidgets import QFileDialog, QMessageBox
 
 from . import chart_workbook as workbook
-from .runoff_comparison import storm_runoff
+from .runoff_comparison import MOISTURE_OPTIONS, storm_runoff
 from . import excel_storm_interaction as excel_interaction
 
 
@@ -332,11 +332,16 @@ def _styles():
             '<dxfs count="1"><dxf><fill><patternFill patternType="solid"><fgColor rgb="FFFFE6A6"/></patternFill></fill></dxf></dxfs></styleSheet>')
 
 
-def _combined_worksheet(idf_headers, idf_rows, storm_headers, storm_rows, cumulative, metadata, controls):
+def _combined_worksheet(idf_headers, idf_rows, storm_headers, storm_rows, cumulative, metadata, controls,
+                        moisture_label):
     data = []
     for row, value in enumerate(metadata[:5], 1):
+        cells = _cell(0, row, value, 1 if row == 1 else 0)
+        if row == 5 and moisture_label:
+            cells += _cell(_STORM_OFFSET, row, 'Humedad Antecedente')
+            cells += _cell(_STORM_OFFSET + 2, row, moisture_label)
         data.append(f'<row r="{row}" ht="22" customHeight="1">'
-                    + _cell(0, row, value, 1 if row == 1 else 0) + '</row>')
+                    + cells + '</row>')
     data.append('<row r="6" ht="22" customHeight="1">'
                 + _cell(0, 6, 'Punto IDF seleccionado') + _cell(1, 6, 0)
                 + ''.join(
@@ -396,6 +401,7 @@ def _combined_worksheet(idf_headers, idf_rows, storm_headers, storm_rows, cumula
 
 def _storm_tables(result, config):
     """Complete live worksheet data and sparse linked XY helpers."""
+    # The widget has already applied the moisture factor to the basic Po.
     threshold = config.get('runoff_threshold_mm')
     runoff = storm_runoff(result.blocks, threshold) if threshold is not None else None
     selected = config.get('selected_interval', -1)
@@ -403,7 +409,8 @@ def _storm_tables(result, config):
     intensity = config.get('ordinate') == 'intensity'
     last = _HEADER_ROW + len(result.blocks)
     controls = [
-        'Po básico (mm)', runoff.threshold_mm if runoff else None, 'Bloque seleccionado', selected,
+        'Po aplicado (mm)' if runoff else None, runoff.threshold_mm if runoff else None,
+        'Bloque seleccionado', selected,
         'Inicio t (min)', None, 'P total (mm)', _Formula(f'SUM(O{_FIRST_ROW}:O{last})', result.total_depth_mm),
         'E total (mm)', None, 'C evento', None,
     ]
@@ -461,6 +468,10 @@ def _write_xlsx(destination, result, config):
             result.average_intensity_mm_h if index == 0 else None)
            for index, point in enumerate(result.idf)]
     storm, cumulative, controls, runoff = _storm_tables(result, config)
+    moisture_label = None
+    if runoff:
+        moisture = config.get('antecedent_moisture', 'normal')
+        moisture_label = next((title for key, title, _ in MOISTURE_OPTIONS if key == moisture), None)
     idf_headers = ('Duración (min)', 'Factor Fa', 'Intensidad (mm/h)', 'Precipitación (mm)', 'Marcador IDF',
                    'Tc (min)', 'Intensidad en Tc (mm/h)', '', 'D (min)', 'Intensidad en D (mm/h)')
     storm_headers = ('Bloque', 'Inicio (min)', 'Fin (min)', 'Precipitación (mm)',
@@ -490,7 +501,7 @@ def _write_xlsx(destination, result, config):
             (('worksheet', 'worksheets/sheet1.xml'), ('styles', 'styles.xml'))))
         book.writestr('xl/styles.xml', _styles())
         book.writestr('xl/worksheets/sheet1.xml', _combined_worksheet(
-            idf_headers, idf, storm_headers, storm, cumulative, metadata, controls))
+            idf_headers, idf, storm_headers, storm, cumulative, metadata, controls, moisture_label))
         book.writestr('xl/worksheets/_rels/sheet1.xml.rels', workbook._relationships(
             (('drawing', '../drawings/drawing1.xml'),)))
         drawing = workbook._drawing(0, (None, None)).replace(

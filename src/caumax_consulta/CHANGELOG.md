@@ -1,3 +1,10 @@
+# HidroCAUMAX 1.0.129 (12/12/2026)
+
+- En «Aguacero Bloques» se ve el título «Patrón temporal» y, a su derecha, el nuevo selector «Humedad Antecedente». En ventanas estrechas los dos desplegables pasan juntos a la siguiente fila.
+- En modo manual y automático, «Normal Po-II» usa por defecto el Po básico del ráster o el introducido a mano. «Suelo seco Po -I» aplica 2,4191 × Po básico y «Suelo húmedo Po-III» aplica 0,4417 × Po básico. Los cálculos conservan la precisión del valor de partida.
+- La humedad afecta únicamente a la escorrentía SCS-MOPU del aguacero. Se actualizan el inicio, los intervalos, la acumulada, los coeficientes de escorrentía, la gráfica, la tabla y la exportación a Excel. El método racional conserva sus correcciones por región y periodo de retorno (Po′ = Po × βm × FT) y su caudal.
+- Al abrir una consulta guardada se recuperan la humedad y el Po básico de ese cálculo. Las consultas antiguas usan humedad normal. Para abrir las nuevas consultas con el selector se necesita la versión 1.0.129 o posterior.
+
 # HidroCAUMAX 1.0.128 (12/12/2026)
 
 - En «Aguacero Bloques» se ha eliminado la casilla «Etiquetas». El pluviograma y el hietograma muestran siempre las cifras de los bloques visibles, también al abrir consultas guardadas con la casilla desmarcada.

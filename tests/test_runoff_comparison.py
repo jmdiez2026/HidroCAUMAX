@@ -4,11 +4,21 @@ import unittest
 from types import SimpleNamespace
 
 from caumax_consulta.runoff_comparison import (
-    compare_runoff_depths, scs_interval_runoff, scs_runoff_depth, storm_runoff,
+    antecedent_threshold_mm, compare_runoff_depths, scs_interval_runoff, scs_runoff_depth, storm_runoff,
 )
 
 
 class RunoffComparisonTests(unittest.TestCase):
+    def test_moisture_factors_use_basic_po_without_rounding(self):
+        for base in (0., 8.27, 14.112978, 250.):
+            for key, multiplier in (('normal', 1.), ('dry', 2.4191), ('wet', .4417)):
+                self.assertEqual(antecedent_threshold_mm(base, key), base * multiplier)
+        for base in (None, True, -1., float('nan'), float('inf'), 1.e308):
+            with self.assertRaises(ValueError):
+                antecedent_threshold_mm(base, 'dry')
+        with self.assertRaises(ValueError):
+            antecedent_threshold_mm(14., 'very wet')
+
     def test_scs_interval_runoff_is_the_difference_of_cumulative_depths(self):
         cumulative = (2.5, 8.0, 22.0, 40.0)
         threshold = 10.0

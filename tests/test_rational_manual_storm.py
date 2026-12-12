@@ -74,6 +74,21 @@ class ManualStormTests(unittest.TestCase):
         self.assertIn('Q = 2,05 m³/s', self.window.header.text())
         self.assertIn('A = 1,00 km²', self.window.header.text())
 
+    def test_moisture_uses_only_basic_po_across_rational_updates(self):
+        self.show_result()
+        w = self.storm
+        w.moisture_combo.setCurrentIndex(w.moisture_combo.findData('dry'))
+        first = w.runoff_snapshot()
+        self.assertAlmostEqual(first.threshold_mm, 14 * 2.4191)
+        for override in (dict(beta=.9), dict(ft=1.2), dict(p0_corrected=17.8)):
+            with self.subTest(override=override):
+                self.window.update_result(manual_result(**override))
+                self.assertEqual(w.runoff_snapshot(), first)
+        self.window.update_result(manual_result(p0=8.275, p0_corrected=17.8))
+        self.assertAlmostEqual(w.runoff_snapshot().threshold_mm, 8.275 * 2.4191)
+        w.moisture_combo.setCurrentIndex(w.moisture_combo.findData('normal'))
+        self.assertEqual(w.runoff_snapshot().threshold_mm, 8.275)
+
     def test_effective_daily_intensity_applies_once_in_manual_only(self):
         w = self.storm
         result = self.show_result(period=37, area=3, ccc=20, fra=.8)

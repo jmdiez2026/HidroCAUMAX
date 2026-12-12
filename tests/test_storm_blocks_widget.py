@@ -64,6 +64,10 @@ class StormBlocksWidgetTests(unittest.TestCase):
         w = self.widget
         self.assertEqual(w.duration_label.text(), 'Duración: D (h)')
         self.assertEqual(w.pattern_label.text(), 'Patrón temporal')
+        self.assertEqual(w.moisture_label.text(), 'Humedad Antecedente')
+        self.assertEqual(w.moisture_combo.currentData(), 'normal')
+        self.assertEqual([w.moisture_combo.itemText(i) for i in range(w.moisture_combo.count())],
+                         ['Normal Po-II', 'Suelo seco Po -I', 'Suelo húmedo Po-III'])
         self.assertEqual(w.duration_mode_combo.currentData(), 'tc')
         self.assertEqual([w.duration_mode_combo.itemText(i) for i in range(2)], ['Tc', 'Otra (h)'])
         self.assertLessEqual(w.duration_mode_combo.width(), 100)
@@ -126,14 +130,27 @@ class StormBlocksWidgetTests(unittest.TestCase):
                         for _ in range(3):
                             self.app.processEvents()
                             w.fit_width(width)
-                        groups = (w.duration_controls, w.block_count,
-                                  w.block_minutes, w.pattern_combo)
+                        groups = (w.duration_controls, w.block_count, w.block_minutes,
+                                  w.pattern_combo, w.moisture_combo)
                         positions = [group.mapTo(w.controls, QPoint()) for group in groups]
                         self.assertEqual(positions[0].x(), 0)
-                        self.assertEqual(len({pos.y() for pos in positions}), 1)
-                        for index in range(3):
+                        self.assertEqual(len({pos.y() for pos in positions[:3]}), 1)
+                        self.assertEqual(positions[3].y(), positions[4].y())
+                        self.assertEqual(w.moisture_combo.isEnabled(), context == 'rational')
+                        for index in range(4):
+                            if index == 2 and positions[3].y() > positions[2].y():
+                                self.assertLess(width, 1120)
+                                self.assertEqual(positions[3].x(), 0)
+                                continue
                             self.assertEqual(positions[index + 1].x(),
                                 positions[index].x() + groups[index].width() + spacing)
+                        for title, combo in ((w.pattern_label, w.pattern_combo),
+                                             (w.moisture_label, w.moisture_combo)):
+                            self.assertTrue(title.isVisible())
+                            self.assertEqual(title.x(), combo.x())
+                            self.assertLess(title.geometry().bottom(), combo.y())
+                            self.assertGreaterEqual(title.width(), title.fontMetrics().horizontalAdvance(title.text()))
+                            self.assertTrue(w.controls.rect().contains(combo.geometry()))
                         self.assertEqual(w.duration_hours.isHidden(), mode == 'tc')
                         self.assertEqual(w.duration_mode_combo.x(), 0)
                         if mode == 'custom':
@@ -147,7 +164,7 @@ class StormBlocksWidgetTests(unittest.TestCase):
                             self.assertEqual(w.duration_controls.width(), expected)
                         if width == 1120:
                             self.assertGreater(w.controls.width() - positions[-1].x()
-                                               - w.pattern_combo.width(), 100)
+                                               - w.moisture_combo.width(), 100)
 
     def test_calculation_details_table_has_compact_columns_and_rows(self):
         w = self.widget
@@ -327,6 +344,56 @@ class StormBlocksWidgetTests(unittest.TestCase):
         self.assertFalse(w.block_plot.show_scs_runoff)
         self.assertEqual(w.block_table.columnCount(), 5)
         self.assertIs(w.result, result)
+
+    def test_moisture_recomputes_only_runoff_from_original_po_and_restores_selection(self):
+        from caumax_consulta.runoff_comparison import storm_runoff
+        w = self.widget
+        base = 8.27321234
+        args = native_inputs(area_km2=3., precipitation_mm=86.81, daily_intensity_mm_h=3.502,
+                             concentration_time_h=.5, torrentiality=10., return_period=100.)
+        w.set_inputs(args, runoff_context={'coefficient': .6785, 'threshold_mm': base})
+        w.block_count.setValue(5)
+        w.recalculate()
+        w.scs_runoff_check.setChecked(True)
+        w.block_table.selectRow(2)
+        rain = w.result
+        seen = QSignalSpy(w.changed)
+        for moisture, factor in (('normal', 1.), ('dry', 2.4191), ('wet', .4417), ('normal', 1.)):
+            w.moisture_combo.setCurrentIndex(w.moisture_combo.findData(moisture))
+            self.assertIs(w.result, rain)
+            self.assertEqual(w.inputs, args)
+            self.assertEqual(w.block_plot.selected_interval, 2)
+            self.assertEqual(w.snapshot()['antecedent_moisture'], moisture)
+            expected = storm_runoff(rain.blocks, base * factor)
+            self.assertEqual(w.runoff_snapshot(), expected)
+            self.assertEqual(w.block_plot.runoff, expected)
+            self.assertIn('Po = ' + ui._number(expected.threshold_mm), w.runoff_comparison_label.text())
+            for i in range(5):
+                for column, series in enumerate((expected.cumulative_mm, expected.incremental_mm,
+                                                 expected.interval_coefficients), 5):
+                    self.assertEqual(w.block_table.item(i, column).data(Qt.UserRole), series[i])
+        self.assertEqual(len(seen), 3)
+        w.moisture_combo.setCurrentIndex(1)
+        w.set_runoff_context({'coefficient': .51, 'threshold_mm': 20.})
+        self.assertEqual(w.runoff_snapshot().threshold_mm, 20. * 2.4191)
+        self.assertEqual(w.runoff_snapshot().total_mm, 0.)
+        self.assertIsNone(w.runoff_snapshot().onset_index)
+        self.assertIs(w.result, rain)
+        saved = w.snapshot()
+        w.moisture_combo.setCurrentIndex(2)
+        w.restore(saved)
+        w.recalculate()
+        self.assertEqual(w.runoff_snapshot().threshold_mm, 20. * 2.4191)
+        saved.pop('antecedent_moisture')
+        w.restore(saved)
+        w.recalculate()
+        self.assertEqual(w.moisture_combo.currentData(), 'normal')
+        self.assertEqual(w.runoff_snapshot().threshold_mm, 20.)
+        w.set_runoff_context(None)
+        w.moisture_combo.setCurrentIndex(1)
+        self.assertIsNone(w.runoff_snapshot())
+        self.assertEqual(w.block_table.columnCount(), 5)
+        self.assertFalse(w.runoff_comparison_label.isVisible())
 
     def test_runoff_summary_legend_and_table_selection_are_linked(self):
         w = self.widget
@@ -718,9 +785,12 @@ class StormBlocksWidgetTests(unittest.TestCase):
                         self.assertLessEqual(w.width(), usable)
                         self.assertEqual(w.panels_layout.direction(), QBoxLayout.TopToBottom)
                         tops = [control.mapTo(w.controls, QPoint()).y() for control in
-                                (w.duration_mode_combo, w.block_count, w.block_minutes, w.pattern_combo)]
-                        self.assertEqual(len(set(tops)), 1)
-                        for combo in (w.duration_mode_combo, w.pattern_combo, w.ordinate_combo):
+                                (w.duration_mode_combo, w.block_count, w.block_minutes,
+                                 w.pattern_combo, w.moisture_combo)]
+                        self.assertEqual(len(set(tops[:3])), 1)
+                        self.assertEqual(tops[3], tops[4])
+                        self.assertGreaterEqual(tops[3], tops[0])
+                        for combo in (w.duration_mode_combo, w.pattern_combo, w.moisture_combo, w.ordinate_combo):
                             self.assertIsInstance(combo, QComboBox)
                             self.assertLessEqual(combo.height(), w.block_minutes.height() + 2)
                             if combo is not w.pattern_combo:
@@ -737,13 +807,7 @@ class StormBlocksWidgetTests(unittest.TestCase):
                             self.assertLessEqual(plot.height(), 224)
                         self.assertGreater(w.idf_plot.mapTo(w, QPoint()).y(),
                                            w.block_plot.mapTo(w, QPoint(0, w.block_plot.height())).y())
-                        if width == 400 and mode == 'custom':
-                            self.assertGreater(w.controls_scroll.horizontalScrollBar().maximum(), 0)
-                        elif width == 400:
-                            self.assertLessEqual(w.controls_scroll.horizontalScrollBar().maximum(), 180)
-                        elif width == 670 and font_size == 12 and mode == 'custom':
-                            self.assertLessEqual(w.controls_scroll.horizontalScrollBar().maximum(), 180)
-                        elif width == 670:
+                        if width >= 670 or mode == 'tc':
                             self.assertEqual(w.controls_scroll.horizontalScrollBar().maximum(), 0)
                         self.assertTrue(w.block_table.isVisible())
                         self.assertFalse(w.idf_table.isVisible())

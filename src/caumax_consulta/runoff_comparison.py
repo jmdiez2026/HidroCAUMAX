@@ -8,6 +8,32 @@ from dataclasses import dataclass
 import math
 
 
+# Condition II uses the basic Po from the raster or manual entry, before βm and FT.
+# Convert from that same base for each selection, never from a previous Po-I/III.
+MOISTURE_OPTIONS = (
+    ('normal', 'Normal Po-II', 1.0),
+    ('dry', 'Suelo seco Po -I', 2.4191),
+    ('wet', 'Suelo húmedo Po-III', 0.4417),
+)
+
+
+def antecedent_threshold_mm(basic_po_mm, moisture):
+    """Scale uncorrected Po only for SCS-MOPU, preserving full precision."""
+    try:
+        basic = float(basic_po_mm)
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError('Falta el umbral básico Po.') from None
+    if isinstance(basic_po_mm, bool) or not math.isfinite(basic) or basic < 0:
+        raise ValueError('El umbral básico Po no es válido.')
+    for key, _, factor in MOISTURE_OPTIONS:
+        if key == moisture:
+            effective = basic * factor
+            if not math.isfinite(effective):
+                raise ValueError('El umbral de escorrentía no es finito.')
+            return effective
+    raise ValueError('Condición de humedad antecedente desconocida.')
+
+
 def scs_runoff_depth(rainfall_mm, threshold_mm):
     """Return SCS-MOPU runoff depth for one cumulative rainfall depth."""
     values = (rainfall_mm, threshold_mm)
@@ -38,7 +64,7 @@ def scs_interval_runoff(cumulative_rainfall_mm, threshold_mm):
         cumulative = tuple(cumulative_rainfall_mm)
     except TypeError:
         raise ValueError('Se requiere una secuencia de precipitación acumulada.')
-    # Validate the basic Po even for an empty sequence.
+    # Validate the effective Po even for an empty sequence.
     scs_runoff_depth(0.0, threshold_mm)
     runoff = []
     previous_rainfall = 0.0

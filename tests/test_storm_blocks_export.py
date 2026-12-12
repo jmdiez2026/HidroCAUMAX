@@ -129,6 +129,8 @@ class StormBlocksExportTests(unittest.TestCase):
             sheet = self.xml(book, 'xl/worksheets/sheet1.xml')
             self.assertEqual(self.value(sheet, 'O36'), result.blocks[0].depth_mm)
             self.assertEqual(self.value(sheet, 'P36'), result.blocks[0].intensity_mm_h)
+            for address in ('L5', 'N5', 'L6', 'M6'):
+                self.assertIsNone(sheet.find(f".//{{*}}c[@r='{address}']"))
             self.assertIsNone(sheet.find(".//{*}c[@r='R36']"))
             self.assertIsNone(sheet.find(".//{*}c[@r='S36']"))
             chart1 = self.xml(book, 'xl/charts/chart1.xml')
@@ -143,6 +145,30 @@ class StormBlocksExportTests(unittest.TestCase):
             self.assertEqual(chart2.find('.//{*}barChart/{*}ser/{*}spPr/{*}solidFill/{*}srgbClr').get('val'),
                              'ABCDEF')
             self.assertEqual(chart2.find('.//{*}showVal').get('val'), '1')
+
+    def test_excel_copies_the_effective_threshold_once_for_each_moisture_condition(self):
+        path = self.folder / 'humedad.xlsx'
+        rainfall = self.result.total_depth_mm
+        for key, title, factor in (('normal', 'Normal Po-II', 1.0),
+                                   ('dry', 'Suelo seco Po -I', 2.4191),
+                                   ('wet', 'Suelo húmedo Po-III', 0.4417)):
+            with self.subTest(condition=key):
+                threshold = 8.27 * factor
+                exporter.export_storm_workbook(path, self.result, {
+                    'runoff_threshold_mm': threshold, 'antecedent_moisture': key,
+                    'show_scs_runoff': True,
+                })
+                with ZipFile(path) as book:
+                    sheet = self.xml(book, 'xl/worksheets/sheet1.xml')
+                for address, expected in (('L5', 'Humedad Antecedente'), ('N5', title),
+                                          ('L6', 'Po aplicado (mm)')):
+                    self.assertEqual(sheet.find(f".//{{*}}c[@r='{address}']//{{*}}t").text, expected)
+                self.assertEqual(self.value(sheet, 'M6'), threshold)
+                self.assertAlmostEqual(self.value(sheet, 'S6'), rainfall)
+                runoff = max(0., rainfall - threshold) ** 2 / (rainfall + 4 * threshold)
+                self.assertAlmostEqual(self.value(sheet, 'U6'), runoff)
+                self.assertAlmostEqual(self.value(sheet, 'W6'), runoff / rainfall)
+                self.assertIn('$M$6', sheet.find(".//{*}c[@r='R45']/{*}f").text)
 
     def test_runoff_excel_uses_live_formulas_dashed_curves_sparse_points_and_selector(self):
         from caumax_consulta.runoff_comparison import storm_runoff
@@ -159,6 +185,7 @@ class StormBlocksExportTests(unittest.TestCase):
                     for part in book.namelist():
                         self.xml(book, part)
                     sheet = self.xml(book, 'xl/worksheets/sheet1.xml')
+                    self.assertEqual(sheet.find(".//{*}c[@r='N5']//{*}t").text, 'Normal Po-II')
                     self.assertEqual(self.value(sheet, 'M6'), 18.27)
                     self.assertEqual(self.value(sheet, 'O6'), 3)
                     self.assertAlmostEqual(self.value(sheet, 'U6'), data.total_mm)

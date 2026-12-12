@@ -545,12 +545,11 @@ class BasinDialog(QDialog):
 
         self.storm_blocks_widget = StormBlocksWidget(body)
         self.storm_blocks_widget.set_source_context('rational' if self._responsive_rational else 'snczi')
+        runoff_context = None
         if self._responsive_rational:
             self._storm_inputs = saved_native_storm_inputs(query)
-        self.storm_blocks_widget.set_inputs(self._storm_inputs)
-        if self._responsive_rational:
-            self.storm_blocks_widget.set_runoff_context(
-                saved_native_runoff_context(query, period=self._storm_inputs.get('return_period')))
+            runoff_context = saved_native_runoff_context(query, period=self._storm_inputs.get('return_period'))
+        self.storm_blocks_widget.set_inputs(self._storm_inputs, runoff_context=runoff_context)
         self.storm_blocks_widget.changed.connect(self._storm_controls_changed)
         self._storm_export_controller = StormBlocksExportController(self.storm_blocks_widget, parent=self)
         if not self._responsive_rational:
@@ -991,8 +990,7 @@ class BasinDialog(QDialog):
         self._storm_native_bound = True
         self._storm_inputs = deepcopy(inputs)
         self._storm_input_message = str(message)
-        self.storm_blocks_widget.set_inputs(self._storm_inputs, message=message)
-        self.storm_blocks_widget.set_runoff_context(runoff_context)
+        self.storm_blocks_widget.set_inputs(self._storm_inputs, message=message, runoff_context=runoff_context)
 
     def _seed_rational_precipitation_queries(self, query, saved_state=None):
         from .rational_storm_inputs import saved_calculation_rainfall_mm
@@ -4918,14 +4916,18 @@ class BasinDialog(QDialog):
                 # Older storm snapshots stored native Fa in the Id label.
                 # Correct that presentation only from the same accepted
                 # native inputs; an unrelated MDT draft must stay separate.
-                from .rational_storm_inputs import saved_native_storm_inputs
+                from .rational_storm_inputs import saved_native_runoff_context, saved_native_storm_inputs
                 effective = saved_native_storm_inputs(self.query)
+                runoff_context = None
                 if isinstance(self._storm_inputs, dict) and all(
                         self._storm_inputs.get(key) == value for key, value in effective.items()
                         if key != 'daily_intensity_mm_h'):
                     self._storm_inputs['daily_intensity_mm_h'] = effective['daily_intensity_mm_h']
+                    # Restore Po-II from this same calculation. The widget
+                    # applies the selected antecedent moisture exactly once.
+                    runoff_context = saved_native_runoff_context(self.query, period=effective['return_period'])
                 self._storm_input_message = ''
-                self.storm_blocks_widget.set_inputs(self._storm_inputs)
+                self.storm_blocks_widget.set_inputs(self._storm_inputs, runoff_context=runoff_context)
         selected_pd = state.get('pd_clip_period', 100)
         index = self.basin_hydrology_widget.pd_period_combo.findData(selected_pd)
         if index >= 0:

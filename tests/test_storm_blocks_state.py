@@ -38,6 +38,7 @@ class StormBlocksStateTests(unittest.TestCase):
         self.assertTrue(migrated['pluviogram_table_expanded'])
         self.assertFalse(migrated['idf_table_expanded'])
         self.assertFalse(migrated['show_scs_runoff'])
+        self.assertEqual(migrated['antecedent_moisture'], 'normal')
         for key in ('block_count', 'block_minutes', 'pattern', 'labels', 'grid',
                     'show_accumulated', 'ordinate', 'idf_style', 'block_style'):
             self.assertEqual(migrated[key], legacy[key])
@@ -74,16 +75,19 @@ class StormBlocksStateTests(unittest.TestCase):
         v3 = normalise_controls(legacy_controls())
         v2 = dict(v3)
         v2['version'] = 2
-        for key in ('show_scs_runoff', 'show_runoff_coefficient', 'show_precipitation', 'show_threshold'):
+        for key in ('show_scs_runoff', 'show_runoff_coefficient', 'show_precipitation',
+                    'show_threshold', 'antecedent_moisture'):
             v2.pop(key)
         migrated = normalise_controls(v2)
         self.assertEqual(migrated['version'], 4)
         self.assertFalse(migrated['show_scs_runoff'])
+        self.assertEqual(migrated['antecedent_moisture'], 'normal')
 
     def test_v4_coefficient_axis_and_legend_round_trip_and_v3_migration(self):
         value = normalise_controls(legacy_controls())
         v3 = dict(value, version=3)
-        for key in ('show_runoff_coefficient', 'show_precipitation', 'show_threshold'):
+        for key in ('show_runoff_coefficient', 'show_precipitation',
+                    'show_threshold', 'antecedent_moisture'):
             v3.pop(key)
         self.assertEqual(normalise_controls(v3), value)
         value.update(show_runoff_coefficient=True, show_accumulated=True,
@@ -94,6 +98,22 @@ class StormBlocksStateTests(unittest.TestCase):
         self.assertFalse(checked['show_precipitation'])
         self.assertFalse(checked['show_threshold'])
         self.assertEqual(normalise_controls(checked), checked)
+
+    def test_v4_antecedent_moisture_defaults_to_normal_and_round_trips(self):
+        controls = normalise_controls(legacy_controls())
+        controls.pop('antecedent_moisture')
+        previous = dict(version=1, controls=controls, inputs=inputs())
+        migrated = normalise_storm_state(previous)
+        self.assertEqual(migrated['controls'], dict(controls, antecedent_moisture='normal'))
+        self.assertNotIn('antecedent_moisture', controls)
+        for moisture in ('normal', 'dry', 'wet'):
+            with self.subTest(moisture=moisture):
+                selected = dict(controls, antecedent_moisture=moisture, show_scs_runoff=True)
+                state = dict(previous, controls=selected)
+                self.assertEqual(normalise_storm_state(json.loads(json.dumps(state))), state)
+        for invalid in (None, True, 1, 'humid', ['dry'], {}):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, 'humedad antecedente'):
+                normalise_controls(dict(controls, antecedent_moisture=invalid))
 
     def test_pending_durations_and_missing_inputs_remain_pending(self):
         config = normalise_controls(legacy_controls())

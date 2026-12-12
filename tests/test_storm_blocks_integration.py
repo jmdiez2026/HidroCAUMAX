@@ -8,8 +8,10 @@ from unittest.mock import patch
 
 from qgis.PyQt.QtWidgets import QLineEdit
 
+from caumax_consulta.rational_basin import EFFECTIVE_INPUT_FIELDS, rational_query_with_flow
 from caumax_consulta.rational_storm_inputs import (
-    read_native_storm_inputs, saved_calculation_rainfall_mm, saved_native_storm_inputs,
+    read_native_storm_inputs, runoff_context_from_effective_inputs, saved_calculation_rainfall_mm,
+    saved_native_storm_inputs,
 )
 from caumax_consulta.session_store import load_session, save_session
 from caumax_consulta.storm_blocks import calculate_storm
@@ -253,6 +255,57 @@ class StormPortableApplicationTests(unittest.TestCase):
         self.assertEqual(restored.storm_blocks_widget.snapshot(), dict(config, labels=True))
         self.assertEqual(restored.storm_blocks_widget.result,
                          calculate_storm(inputs(), block_count=16, block_minutes=5., pattern='early'))
+
+    def test_live_moisture_uses_the_basic_po_despite_updates_to_rational_factors(self):
+        fields = dict(txtP0=14., txtP0Corrector=.7, txtP0CorrectorReturnPeriod=1.44,
+                      txtCorrectedP0=14.112, txtCFactor=.51)
+
+        def update(**edits):
+            fields.update(edits)
+            self.dialog.set_rational_storm_inputs(
+                inputs(), runoff_context=runoff_context_from_effective_inputs(fields))
+            return self.widget.runoff_snapshot()
+
+        combo = self.widget.moisture_combo
+        combo.setCurrentIndex(combo.findData('wet'))
+        first = update()
+        self.assertAlmostEqual(first.threshold_mm, 14 * .4417)
+        self.assertEqual(update(txtP0Corrector=.9, txtP0CorrectorReturnPeriod=1.25,
+                                txtCorrectedP0=15.75, txtCFactor=.41), first)
+        self.assertEqual(update(txtCorrectedP0=12.34), first)
+        self.assertAlmostEqual(update(txtP0=8.275).threshold_mm, 8.275 * .4417)
+        combo.setCurrentIndex(combo.findData('normal'))
+        self.assertEqual(self.widget.runoff_snapshot().threshold_mm, 8.275)
+
+    def test_saved_storm_restores_moisture_and_the_matching_basic_po_once(self):
+        event = inputs()
+        fields = dict.fromkeys(EFFECTIVE_INPUT_FIELDS)
+        fields.update(txtArea=event['area_km2'], txtRainfall=event['precipitation_mm'],
+                      txtConcentrationTime=event['concentration_time_h'], txtCorrectedRainfall=73.93,
+                      txtI1Id=event['torrentiality'], txtIntensityFactor=2.67, txtRainfallCorrection=.91,
+                      txtUniformity=1.03, txtP0=8.275, txtP0Corrector=.7, txtP0CorrectorReturnPeriod=1.44,
+                      txtCorrectedP0=15.1, txtCFactor=.51)
+        query = rational_query_with_flow(
+            self.dialog.query, dict(flow=15., period=100., inputs=fields, input_edits=['txtP0', 'txtCorrectedP0']))
+        self.dialog.set_rational_storm_inputs(event, runoff_context=dict(threshold_mm=8.275, coefficient=.51))
+        combo = self.widget.moisture_combo
+        combo.setCurrentIndex(combo.findData('wet'))
+        path = self.fixture.fixture.folder / 'aguacero-humedad.caumax.json'
+        save_session(path, self.dialog.analysis, query, self.dialog.get_smoothing_state())
+        saved = load_session(path)
+        restored = self.fixture.make_dialog(saved)
+        widget = restored.storm_blocks_widget
+        widget.recalculate()
+        self.assertEqual(widget.moisture_combo.currentData(), 'wet')
+        self.assertAlmostEqual(widget.runoff_snapshot().threshold_mm, 8.275 * .4417)
+        widget.moisture_combo.setCurrentIndex(widget.moisture_combo.findData('normal'))
+        self.assertEqual(widget.runoff_snapshot().threshold_mm, 8.275)
+        self.assertEqual(restored.query.rational_context['flow_result']['inputs'], fields)
+        other = deepcopy(saved.smoothing_state)
+        other['storm_blocks']['inputs']['concentration_time_h'] = 1.5
+        restored._apply_smoothing_snapshot(other)
+        widget.recalculate()
+        self.assertIsNone(widget.runoff_snapshot())
 
     def test_live_native_inputs_take_precedence_over_a_cached_mdt_copy(self):
         state = self.dialog.get_smoothing_state()

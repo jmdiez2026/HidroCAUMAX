@@ -1,7 +1,8 @@
 """Portable, finite design-storm inputs and presentation preferences.
 
-    Control version 4 stores the interactive runoff/legend preferences;
-    version 3 stores the selected Tc/custom duration without display
+    Control version 4 stores the interactive runoff/legend preferences and
+    optional antecedent moisture (normal for previously saved sessions).
+    Version 3 stores the selected Tc/custom duration without display
     rounding and the optional SCS runoff display. Earlier formats migrate with
     runoff unchecked and the calculation details table expanded by default.
 """
@@ -50,6 +51,8 @@ def normalise_controls(value):
         raise ValueError('La versión de Aguacero Bloques no es compatible.')
     expected_keys = {1: _CONTROL_KEYS_V1, 2: _CONTROL_KEYS_V2,
                      3: _CONTROL_KEYS_V3, 4: _CONTROL_KEYS_V4}[version]
+    if version == 4 and 'antecedent_moisture' in value:
+        expected_keys = expected_keys | {'antecedent_moisture'}
     if set(value) != expected_keys:
         raise ValueError('La configuración de Aguacero Bloques no es válida.')
     count, minutes, pattern = value['block_count'], value['block_minutes'], value['pattern']
@@ -57,6 +60,9 @@ def normalise_controls(value):
         raise ValueError('El número de bloques guardado no es válido.')
     if pattern not in PATTERN_IDS:
         raise ValueError('El patrón temporal guardado no es válido.')
+    moisture = value.get('antecedent_moisture', 'normal')
+    if moisture not in ('normal', 'dry', 'wet'):
+        raise ValueError('La humedad antecedente guardada no es válida.')
     if version == 1:
         if (not _positive_number(minutes) or not .01 <= minutes <= 1440
                 or abs(minutes - round(minutes, 2)) > 1e-8):
@@ -77,7 +83,7 @@ def normalise_controls(value):
             # by one floating-point bit; display rounding is not acceptable.
             if not math.isclose(minutes, float(hours) * 60 / count, rel_tol=1e-12, abs_tol=0):
                 raise ValueError('La duración guardada no coincide con N × Δt.')
-    result = dict(version=4, block_count=count,
+    result = dict(version=4, block_count=count, antecedent_moisture=moisture,
                   block_minutes=None if minutes is None else float(minutes), pattern=pattern,
                   duration_mode=mode, duration_hours=None if hours is None else float(hours))
     for key in ('labels', 'grid', 'show_accumulated'):
