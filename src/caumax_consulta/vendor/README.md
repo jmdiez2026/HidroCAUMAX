@@ -1,19 +1,3 @@
-# CAUMAX 3.0 para QGIS
-
-`caumax_v30.zip` es el [archivo distribuido por el CEDEX](https://ceh.cedex.es/caumax/caumax_v30.zip)
-sin cambios. Contiene el código Python, datos, plantillas, documentación
-y recursos del complemento oficial **Mapa de Caudales Máximos**. Sus 96
-archivos se instalan en la carpeta independiente `caumax` del perfil de QGIS.
-HidroCAUMAX reutiliza la instalación existente si ya está disponible.
-
-- SHA-256 del ZIP original `1a0347da7647dbe72ae40e11e7aa6d73d36a082354f2ee3a0de957b27808b5cf`.
-- Dirección General del Agua del MITECO y Centro de Estudios Hidrográficos del CEDEX.
-  [Mapa de caudales máximos](https://www.miteco.gob.es/es/cartografia-y-sig/ide/descargas/agua/mapa-caudales.html)
-  y [condiciones de reutilización](https://www.miteco.gob.es/es/atencion-al-ciudadano/aviso-legal.html).
-- El encabezado de `caumax/__init__.py` identifica a Víctor Olaya y servigis
-  y declara GNU GPL versión 2 o posterior. Se conserva el código original
-  y se acompaña el [texto de la licencia](CAUMAX-GPL-2.0.txt).
-
 # TauDEM integrado para Windows de 64 bits
 
 `taudem-5.5.0-win64.zip` contiene los cinco ejecutables oficiales de TauDEM

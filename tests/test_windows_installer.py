@@ -58,6 +58,21 @@ class WindowsInstallerTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     installer.validate_payload(self.zip, manifest)
 
+    def test_official_caumax_is_excluded_even_with_a_matching_manifest(self):
+        for name in ('vendor/caumax_v30.zip', 'vendor/CAUMAX.zip', 'official_caumax.py',
+                     'caumax/__init__.py'):
+            with self.subTest(name=name):
+                manifest = self.write_zip({**self.members, 'caumax_consulta/' + name: b'old bundle'})
+                with self.assertRaisesRegex(ValueError, 'CAUMAX must be installed separately'):
+                    installer.validate_payload(self.zip, manifest)
+
+    def test_wizard_describes_independent_plugins_without_editing_qgis_settings(self):
+        template = (ROOT / 'packaging/windows/installer.nsi').read_text(encoding='utf-8')
+        self.assertIn('CAUMAX se instala y se activa por separado', template)
+        self.assertIn('activa HidroCAUMAX en Complementos', template)
+        for forbidden in ('qgis3.ini', 'pythonplugins', 'caumax_v30.zip', r'\plugins\caumax"'):
+            self.assertNotIn(forbidden, template.casefold())
+
     def test_case_collisions_extra_members_and_wrong_member_hashes_cannot_build(self):
         members = dict(self.members)
         members['caumax_consulta/METADATA.TXT'] = b'collision'
@@ -69,25 +84,6 @@ class WindowsInstallerTests(unittest.TestCase):
         manifest['source_files']['caumax_consulta/__init__.py'] = 'f' * 64
         with self.assertRaisesRegex(ValueError, 'hash mismatch'):
             installer.validate_payload(self.zip, manifest)
-
-    def test_untrusted_caumax_is_rejected_even_when_outer_manifest_matches(self):
-        manifest = self.write_zip({**self.members, installer.CAUMAX_ARCHIVE: b'wrong dependency'})
-        with self.assertRaisesRegex(ValueError, 'official CAUMAX'):
-            installer.validate_payload(self.zip, manifest)
-
-    def test_caumax_cleanup_is_limited_to_staged_official_members(self):
-        dependency = self.folder / 'caumax.zip'
-        with zipfile.ZipFile(dependency, 'w') as archive:
-            archive.writestr('caumax/__init__.py', b'')
-            archive.writestr('caumax/data/Aforos en rφo.qml', b'')
-        cleanup = installer._caumax_stage_cleanup(dependency)
-        self.assertIn('Delete "${TARGET}\\data\\Aforos en rφo.qml"', cleanup)
-        self.assertNotIn('*', cleanup)
-        self.assertNotIn('$CaumaxDir', cleanup)
-        with zipfile.ZipFile(dependency, 'a') as archive:
-            archive.writestr('caumax/../other/user.py', b'')
-        with self.assertRaises(ValueError):
-            installer._caumax_stage_cleanup(dependency)
 
     def test_generated_uninstall_is_an_exact_file_allowlist_with_only_empty_directory_cleanup(self):
         code = installer._generate_payload_include(self.folder, self.members)

@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.135 (13/12/2026)
+
+- El instalador de Windows y el ZIP de QGIS instalan únicamente HidroCAUMAX. El complemento oficial CAUMAX 3.0 se instala y activa por separado en el mismo perfil de QGIS. Si ya lo tienes, se conservan sus archivos y su estado de activación.
+- El Manual de Usuario incluye la instalación independiente, el modo manual, la edición de variables, la consulta en un radio de 500 m y un ejemplo con seis bloques y tres condiciones de humedad. Abre **Ayuda → Manual de Usuario** para consultarlo sin conexión.
+- Se mantiene la corrección del cierre de QGIS de la versión 1.0.134. Los cálculos hidrológicos se conservan sin cambios.
+
 # HidroCAUMAX 1.0.134 (12/12/2026)
 
 - El ZIP de QGIS y el instalador de Windows incluyen el ZIP original de CAUMAX 3.0 del CEDEX. La instalación activa CAUMAX e HidroCAUMAX en el mismo perfil y muestra las dos barras de herramientas.

@@ -178,9 +178,6 @@ public static class HcauWin32 {
     function Find-Button([string]$TextPattern) {
         foreach ($win in @(Get-OwnWindows)) {
             foreach ($control in @([HcauWin32]::Children($win.Handle))) {
-                if ($control.ClassName -eq 'Static' -and $control.Text -match '^No se pudo preparar CAUMAX\.') {
-                    throw $control.Text
-                }
                 if ($control.ClassName -eq 'Button' -and $control.Id -eq 1 -and $control.Enabled -and $control.Text -match $TextPattern) {
                     return $control
                 }
@@ -243,6 +240,8 @@ public static class HcauWin32 {
         return [ordered]@{ files = (Hash-Tree $Directory -IncludeHidden); directories = $directories }
     }
     function Assert-Payload([string]$Directory) {
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $Directory 'vendor\caumax_v30.zip'))) 'HidroCAUMAX contains the old CAUMAX archive.'
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $Directory 'official_caumax.py'))) 'HidroCAUMAX contains the old activation helper.'
         foreach ($item in $expected.GetEnumerator()) {
             Check-Deadline
             $path = Join-Path $Directory $item.Key
@@ -250,16 +249,12 @@ public static class HcauWin32 {
             Assert-True ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() -eq $item.Value) "Payload differs from ZIP: $path"
         }
     }
-    function Assert-EnabledPlugins {
-        $contents = [IO.File]::ReadAllText($settingsIni)
-        $section = [regex]::Match($contents, '(?ms)^\[PythonPlugins\]\r?\n(.*?)(?=^\[|\z)')
-        Assert-True $section.Success 'Missing QGIS PythonPlugins section.'
-        foreach ($id in @('caumax', 'caumax_consulta')) {
-            $values = [regex]::Matches($section.Groups[1].Value, "(?m)^$id=(.*)$")
-            Assert-True ($values.Count -eq 1 -and $values[0].Groups[1].Value.Trim() -ceq 'true') "Plugin not enabled in the selected profile: $id"
-        }
-    }
     function Assert-ControlFiles {
+        if ($null -ne $priorCaumax) {
+            $actual = Get-ControlTree $officialPath
+            Assert-True (($actual | ConvertTo-Json -Compress) -ceq ($priorCaumax | ConvertTo-Json -Compress)) 'The independent CAUMAX plugin changed.'
+            Assert-True ((Get-FileHash -LiteralPath $settingsIni -Algorithm SHA256).Hash -eq $priorIniHash) 'QGIS settings or activation flags changed.'
+        }
         foreach ($item in $controlFiles.GetEnumerator()) {
             Assert-True (Test-Path -LiteralPath $item.Key -PathType Leaf) "Foreign/control file disappeared: $($item.Key)"
             Assert-True ([IO.File]::ReadAllText($item.Key) -eq $item.Value) "Foreign/control file changed: $($item.Key)"
@@ -284,6 +279,7 @@ public static class HcauWin32 {
         Assert-True ($entry.FullName.StartsWith('caumax_consulta/') -and -not $entry.FullName.EndsWith('/')) "Unexpected ZIP entry: $($entry.FullName)"
         $relative = $entry.FullName.Substring('caumax_consulta/'.Length)
         Assert-True ($relative -notmatch '(^|/)\.\.(/|$)|\\|:' -and -not $relative.StartsWith('/')) 'Unsafe ZIP entry.'
+        Assert-True ($relative -notmatch '(^|/)(caumax/|caumax[^/]*\.zip$|official_caumax\.py$)') "Bundled CAUMAX member: $relative"
         $stream = $entry.Open(); $digest = [Security.Cryptography.SHA256]::Create()
         try { $expected[$relative] = [Convert]::ToHexString($digest.ComputeHash($stream)).ToLowerInvariant() }
         finally { $digest.Dispose(); $stream.Dispose() }
@@ -311,7 +307,7 @@ public static class HcauWin32 {
     $pluginPath = Join-Path $profilePath 'python\plugins\caumax_consulta'
     $officialPath = Join-Path $profilePath 'python\plugins\caumax'
     $settingsIni = Join-Path $profilePath 'QGIS\QGIS3.ini'
-    $withCaumax = -not $Preview -and $expected.Contains('vendor/caumax_v30.zip')
+    $priorCaumax = $null
     if ($Preview) {
         $resultsRoot = Join-Path $profilePath 'HidroCAUMAX'
         [IO.Directory]::CreateDirectory($stableResultsRoot) | Out-Null
@@ -340,7 +336,7 @@ public static class HcauWin32 {
         (Join-Path $profilePath 'python\plugins\otro_complemento\datos.txt') = "other-plugin-$tag"
         (Join-Path $controlProfile 'python\plugins\caumax_consulta\datos.txt') = "other-profile-$tag"
         (Join-Path $controlProfile 'python\plugins\caumax\datos.txt') = "other-caumax-$tag"
-        (Join-Path $controlProfile 'QGIS\QGIS3.ini') = "[PythonPlugins]`ncaumax=false`ncaumax_consulta=false`n"
+        (Join-Path $controlProfile 'QGIS\QGIS3.ini') = ('[PythonPlugins]', 'caumax=true', 'caumax_consulta=false' -join [Environment]::NewLine)
     }
     if ($Preview) {
         $controlFiles[(Join-Path $controlProfile 'python\plugins\caumax_consulta\metadata.txt')] = "[general]`nname=HidroCAUMAX stable sentinel`nversion=1.0.77`n"
@@ -363,26 +359,9 @@ public static class HcauWin32 {
     Assert-True (Test-Path -LiteralPath (Join-Path $pluginPath 'uninstall-HidroCAUMAX.exe')) 'Uninstaller was not installed.'
     Assert-True (Test-Path -LiteralPath $registryPath) 'Per-profile uninstall registry key is absent.'
     Record-Check 'fresh_install_exact_zip' @{ files = $expected.Count; target = $pluginPath }
-    if ($withCaumax) {
-        Assert-EnabledPlugins
-        $nested = [IO.Compression.ZipFile]::OpenRead((Join-Path $pluginPath 'vendor\caumax_v30.zip'))
-        try {
-            $files = Hash-Tree $officialPath
-            Assert-True ($nested.Entries.Count -eq 96 -and $files.Count -eq $nested.Entries.Count) 'CAUMAX members missing or extra.'
-            foreach ($entry in $nested.Entries) {
-                Assert-True ($entry.FullName.StartsWith('caumax/')) 'Unexpected CAUMAX ZIP prefix.'
-                $relative = $entry.FullName.Substring('caumax/'.Length)
-                $stream = $entry.Open()
-                try { $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream)) }
-                finally { $stream.Dispose() }
-                Assert-True ($files[$relative] -eq $hash) "Official CAUMAX member differs: $relative"
-            }
-        } finally { $nested.Dispose() }
-        Record-Check 'fresh_install_official_caumax_and_enable_both_plugins' @{ files = $files.Count }
-    } else {
-        Assert-True (-not (Test-Path -LiteralPath $officialPath)) 'Legacy or preview installer deployed CAUMAX.'
-        Assert-True (-not (Test-Path -LiteralPath $settingsIni)) 'Legacy or preview installer activated plugins.'
-    }
+    Assert-True (-not (Test-Path -LiteralPath $officialPath)) 'Fresh install created the official CAUMAX plugin.'
+    Assert-True (-not (Test-Path -LiteralPath $settingsIni)) 'Fresh install created QGIS settings.'
+    Record-Check 'fresh_install_without_caumax_or_qgis_settings' @{ profile = $profileName }
 
     $initialImprovedFiles = @(
         'Po_Spain_CLC2000_100x100_30N_AdrLBallesteros.tif',
@@ -415,6 +394,18 @@ public static class HcauWin32 {
     Record-Check 'installer_renames_proyectos_and_preserves_old_applications' @{ old = $oldApps; new = $newApps }
 
     # Reinstall is a genuine replacement with a preserved full previous directory.
+    # Simulate both a previous bundled version and a separate, disabled CAUMAX.
+    [IO.Directory]::CreateDirectory((Join-Path $pluginPath 'vendor')) | Out-Null
+    [IO.File]::WriteAllText((Join-Path $pluginPath 'vendor\caumax_v30.zip'), "legacy-archive-$tag")
+    [IO.File]::WriteAllText((Join-Path $pluginPath 'official_caumax.py'), "# legacy-helper-$tag")
+    [IO.Directory]::CreateDirectory($officialPath) | Out-Null
+    [IO.File]::WriteAllText((Join-Path $officialPath 'metadata.txt'), ('[general]', 'name=CAUMAX', 'version=3.1' -join [Environment]::NewLine))
+    [IO.File]::WriteAllText((Join-Path $officialPath 'usuario.txt'), "preserve-$tag")
+    $priorCaumax = Get-ControlTree $officialPath
+    [IO.Directory]::CreateDirectory((Split-Path -Parent $settingsIni)) | Out-Null
+    $priorIni = '[General]', 'project=Río Carrión · α', '[PythonPlugins]', 'caumax=false', 'caumax_consulta=false', 'other_plugin=true', '[Map]', 'crs=EPSG:25830' -join [Environment]::NewLine
+    [IO.File]::WriteAllText($settingsIni, $priorIni, [Text.UTF8Encoding]::new($false))
+    $priorIniHash = (Get-FileHash -LiteralPath $settingsIni -Algorithm SHA256).Hash
     $oldExtra = Join-Path $pluginPath 'datos-del-usuario.txt'
     [IO.File]::WriteAllText($oldExtra, "preserve-old-extra-$tag")
     $userP0Name = 'Po_Spain_CLC2000_500x500_30N_MITECO.tif'
@@ -422,30 +413,14 @@ public static class HcauWin32 {
     [IO.File]::WriteAllText($userP0, "preserve-external-p0-$tag")
     $externalP0Hashes[$userP0Name] = (Get-FileHash -LiteralPath $userP0 -Algorithm SHA256).Hash.ToLowerInvariant()
     $oldTree = Hash-Tree $pluginPath
-    if ($withCaumax) {
-        # A newer CAUMAX and unrelated QGIS settings must survive an update.
-        [IO.File]::WriteAllText((Join-Path $officialPath 'metadata.txt'), "[general]`r`nname=CAUMAX`r`nversion=3.1`r`n")
-        [IO.File]::WriteAllText((Join-Path $officialPath 'usuario.txt'), "preserve-$tag")
-        $priorCaumax = Hash-Tree $officialPath
-        $priorIni = "[General]`r`nproject=Río Carrión · α`r`n[PythonPlugins]`r`ncaumax=false`r`nother_plugin=false`r`ncaumax_consulta=false`r`n[Map]`r`ncrs=EPSG:25830`r`n"
-        [IO.File]::WriteAllText($settingsIni, $priorIni, [Text.UTF8Encoding]::new($false))
-    }
     Run-Install
     Assert-Payload $pluginPath
     Assert-ControlFiles
+    Record-Check 'update_preserves_official_caumax_and_qgis_settings' @{ files = $priorCaumax.files.Count }
     $operations = Join-Path $profilePath 'python\.HidroCAUMAX-install'
     $backups = @(Get-ChildItem -LiteralPath $operations -Directory | ForEach-Object { Join-Path $_.FullName 'previous' } | Where-Object { Test-Path -LiteralPath $_ -PathType Container })
     Assert-True ($backups.Count -eq 1) 'Expected exactly one preserved previous installation.'
     $backupPath = $backups[0]
-    if ($withCaumax) {
-        Assert-EnabledPlugins
-        $backupIni = Join-Path (Split-Path -Parent $backupPath) 'QGIS3.ini.bak'
-        Assert-True ([IO.File]::ReadAllText($backupIni) -ceq $priorIni) 'Original QGIS settings backup is incomplete.'
-        $enabled = $priorIni.Replace('caumax=false','caumax=true').Replace('caumax_consulta=false','caumax_consulta=true')
-        Assert-True ([IO.File]::ReadAllText($settingsIni) -ceq $enabled) 'Activation changed unrelated settings.'
-        Assert-True (((Hash-Tree $officialPath) | ConvertTo-Json -Compress) -ceq ($priorCaumax | ConvertTo-Json -Compress)) 'Reinstall changed the existing official plugin.'
-        Record-Check 'update_keeps_existing_caumax_and_other_settings' @{ settings_backup = $backupIni }
-    }
     $backupTree = Hash-Tree $backupPath
     Assert-True (($backupTree | ConvertTo-Json -Compress) -ceq ($oldTree | ConvertTo-Json -Compress)) 'The update changed the preserved previous installation.'
     Record-Check 'update_preserves_complete_backup_and_foreign_data' @{ backup = $backupPath; files = $backupTree.Count }
@@ -512,11 +487,7 @@ public static class HcauWin32 {
     Assert-True (((Hash-Tree $backupPath) | ConvertTo-Json -Compress) -ceq ($backupTree | ConvertTo-Json -Compress)) 'Uninstall modified the earlier backup.'
     Assert-ControlFiles
     Record-Check 'uninstall_preserves_user_data_other_plugins_profiles_and_backup' @{ backup = $backupPath; preserved_user_file = $newExtra }
-    if ($withCaumax) {
-        Assert-True (((Hash-Tree $officialPath) | ConvertTo-Json -Compress) -ceq ($priorCaumax | ConvertTo-Json -Compress)) 'Uninstall changed the official plugin.'
-        Assert-True ([IO.File]::ReadAllText($settingsIni) -ceq $enabled) 'Uninstall changed QGIS settings.'
-        Record-Check 'uninstall_preserves_official_caumax_and_qgis_settings' @{ files = $priorCaumax.Count }
-    }
+    Record-Check 'uninstall_preserves_official_caumax_and_qgis_settings' @{ files = $priorCaumax.files.Count }
     foreach ($name in $initialImprovedFiles) {
         $external = Join-Path (Join-Path $resultsRoot 'ResolucionMejorada') $name
         Assert-True (Test-Path -LiteralPath $external -PathType Leaf) "Uninstall deleted external reference: $external"

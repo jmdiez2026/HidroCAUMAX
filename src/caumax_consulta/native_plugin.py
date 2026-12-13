@@ -22,7 +22,6 @@ from .map_services import HYSOGS_ORIGINAL_URL, LUCAS_TEXTURE_URL, ReferenceLayer
 from .native_application_icon import NativeApplicationIcon
 from .native_layers_view import NativeLayersView
 from .native_dialog_resize import NativeDialogResize
-from .official_caumax import OfficialCaumaxError, ensure_official_caumax
 from .plugin_manager_card import PluginManagerCard
 
 
@@ -171,16 +170,6 @@ class NativeCaumaxPlugin(QObject):
             self._legacy_project_signal.connect(self._prepare_project_layers)
         self._command_crs.start()
         self.set_enabled(True)
-        # A ZIP installation starts initGui after initializationCompleted.
-        self._official_started = self._ensure_caumax()
-
-    def _ensure_caumax(self):
-        try:
-            return ensure_official_caumax()
-        except OfficialCaumaxError as error:
-            self.iface.messageBar().pushMessage(
-                'HidroCAUMAX', str(error), level=Qgis.Warning, duration=15)
-            return False
 
     def _sync_reference_action(self):
         loading = self._map_services.busy
@@ -302,9 +291,6 @@ class NativeCaumaxPlugin(QObject):
     def _complete_startup(self):
         self._activate_tools()
         self._show_toolbar()
-        # QGIS can restore a hidden CAUMAX toolbar after both initGui calls.
-        if self._official_started:
-            self._ensure_caumax()
 
     def _show_toolbar(self):
         toolbar = getattr(self, '_toolbar', None)

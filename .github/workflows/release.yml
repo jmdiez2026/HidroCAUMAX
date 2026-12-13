@@ -106,9 +106,6 @@ jobs:
           python -m unittest discover -s tests -p test_classroom_interpretations.py -v
       - name: Validar empaquetado, identidad y XML
         run: python -m unittest discover -s tests -p test_release_packaging.py -v
-      - name: Verificar la instalación y la activación del CAUMAX integrado
-        if: hashFiles('tests/test_official_caumax.py') != ''
-        run: PYTHONPATH=src python -m unittest discover -s tests -p test_official_caumax.py -v
       - name: Validar empaquetador del runtime TauDEM
         run: python -m unittest discover -s tests -p test_taudem_bundle.py -v
       - name: Verificar integridad del runtime TauDEM versionado

@@ -25,8 +25,6 @@ DEFAULT_REPOSITORY = 'jmdiez2026/HidroCAUMAX'
 DEFAULT_ROOT = Path(__file__).resolve().parents[1]
 EXCLUDED_PARTS = {'__pycache__', '.git', '.pytest_cache', '.mypy_cache'}
 EXCLUDED_NAMES = {'.DS_Store', 'Thumbs.db'}
-CAUMAX_BUNDLE = PLUGIN_ID + '/vendor/caumax_v30.zip'
-CAUMAX_SHA256 = '1a0347da7647dbe72ae40e11e7aa6d73d36a082354f2ee3a0de957b27808b5cf'
 IMPROVED_FOLDER = 'ResolucionMejorada'
 PO_FILENAME = 'Po_Spain_CLC2000_100x100_30N_AdrLBallesteros.tif'
 PO_CAUMAX_FILENAME = 'Po_Spain_CLC2000_500x500_30N_MITECO.tif'
@@ -99,6 +97,14 @@ def source_files(source: Path) -> dict[str, Path]:
                              'sources and their companion files; unexpected file: ' + str(relative))
         if any(part.startswith('.') for part in relative.parts):
             raise ValueError('Unexpected hidden file in plugin source: '+str(relative))
+        if ('caumax' in (part.casefold() for part in relative.parts[:-1])
+                or re.fullmatch(r'caumax[^/]*\.zip|official_caumax\.py', path.name, re.IGNORECASE)):
+            raise ValueError('CAUMAX must be installed separately: ' + str(relative))
+        if path.suffix.casefold() == '.zip' and zipfile.is_zipfile(path):
+            with zipfile.ZipFile(path) as nested:
+                if any(name.casefold().endswith('/caumax/metadata.txt')
+                       for name in ('/' + entry for entry in nested.namelist())):
+                    raise ValueError('CAUMAX must be installed separately: ' + str(relative))
         name = PLUGIN_ID+'/'+relative.as_posix()
         if path.suffix == '.py':
             ast.parse(path.read_text(encoding='utf-8-sig'), filename=relative.as_posix())
@@ -110,9 +116,6 @@ def source_files(source: Path) -> dict[str, Path]:
         raise ValueError('ResolucionMejorada requires both bundled P0 TIFFs and their companion files.')
     if PLUGIN_ID+'/climate_cedex.py' in result:
         validate_climate_catalogue(source, result)
-    if PLUGIN_ID + '/official_caumax.py' in result or CAUMAX_BUNDLE in result:
-        if CAUMAX_BUNDLE not in result or sha256(result[CAUMAX_BUNDLE]) != CAUMAX_SHA256:
-            raise ValueError('Missing or changed official CAUMAX 3.0 ZIP.')
     return result
 
 
@@ -348,8 +351,7 @@ def build(source: Path, output: Path, tag: str | None = None,
     if changes.startswith(f'# HidroCAUMAX {version} '):
         changes = changes.partition('\n# HidroCAUMAX ')[0]
     public_version = tag if tag == 'v1.0' else version
-    dependency = ('Incluye CAUMAX 3.0 y activa ambos complementos en QGIS.'
-                  if CAUMAX_BUNDLE in files else 'Requiere CAUMAX original.')
+    dependency = 'Instala y activa CAUMAX 3.0 por separado en el mismo perfil de QGIS.'
     notes = (f'HidroCAUMAX {public_version} para QGIS 3.34–3.99.\n\n'
         f'Canal {channel}. {dependency}\n\n'
         + (changes.strip()+'\n\n' if changes else '') +
