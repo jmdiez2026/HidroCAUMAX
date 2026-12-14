@@ -259,8 +259,10 @@ class NativeWiringTests(unittest.TestCase):
 
     def test_opening_saved_project_checks_even_before_file_dialog_choice(self):
         self.notifier.check.reset_mock()
-        with patch.object(native.QFileDialog, 'getOpenFileName', return_value=('', '')):
+        with patch.object(self.plugin, '_clear_generated_layers') as clean, \
+                patch.object(native.QFileDialog, 'getOpenFileName', return_value=('', '')):
             self.plugin._open_saved_project()
+        clean.assert_called_once_with()
         self.notifier.check.assert_called_once_with()
 
     def test_disable_cancels_and_unload_disposes_update_checker_and_menu(self):

@@ -1,3 +1,10 @@
+# HidroCAUMAX 1.0.138 (14/12/2026)
+
+- «HidroCAUMAX v.1.0» inicia «Actualizar» en segundo plano y a continuación ejecuta la carga oficial de capas de CAUMAX.
+- «Capas» crea el grupo «HidroCAUMAX · Capas de referencia» plegado y con la casilla marcada. Si lo despliegas mientras se cargan los servicios, permanece abierto.
+- «Abrir proyecto» ejecuta «Limpiar capas» antes de mostrar el selector para un JSON o un paquete .hidrocuenca. Si cancelas la apertura, el mapa queda limpio. Se conservan los archivos en disco, las capas oficiales de CAUMAX y las capas ajenas a HidroCAUMAX.
+- El manual de usuario explica los tres cambios en las páginas 5, 7, 40 y 42.
+
 # HidroCAUMAX 1.0.137 (14/12/2026)
 
 - En el Método racional automático, la barra GEA muestra arriba «IC-5.2 Análisis Cuenca» y «Guardar APLICACIÓN». Debajo quedan «Generar capas D8» y «Guardar Divisoria». «Guardar Cierre» sigue disponible dentro del análisis.

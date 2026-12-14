@@ -12,6 +12,7 @@ import numpy as np
 from osgeo import gdal
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+from qgis.PyQt.QtCore import QEvent
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsFeature,
                        QgsGeometry, QgsPointXY, QgsProject, QgsRasterLayer,
                        QgsVectorLayer)
@@ -47,6 +48,8 @@ class BasinArchiveTests(unittest.TestCase):
         for group in list(self.project.layerTreeRoot().children()):
             if group not in self.original_groups:
                 self.project.layerTreeRoot().removeChildNode(group)
+        # Release deferred OGR handles before Windows removes the temporary GeoPackages.
+        self.app.sendPostedEvents(None, QEvent.DeferredDelete)
 
     def test_archive_can_be_saved_inside_improved_directory_without_including_itself(self):
         existing = self.improved / 'registro.json'

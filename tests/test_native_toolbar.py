@@ -1,4 +1,6 @@
 """Automatic tools and shared toolbar actions, including busy state and unload."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch, sentinel
@@ -121,6 +123,56 @@ class ToolbarTests(unittest.TestCase):
         self.assertEqual(self.messages.pushMessage.call_args.kwargs['duration'], 10)
         self.assertTrue(p.clear_layers_action.isEnabled())
 
+    def test_open_project_cleans_once_before_chooser_even_on_cancel(self):
+        plugin = self.plugin
+        project = QgsProject.instance()
+        owned = QgsVectorLayer('Point?crs=EPSG:25830', 'Resultado previo', 'memory')
+        owned.setCustomProperty('HidroCAUMAX/hydrology_clipped', 'po')
+        owned_id = owned.id()
+        other = QgsVectorLayer('Point?crs=EPSG:25830', 'Capa del usuario', 'memory')
+        project.addMapLayers([owned, other])
+        events = []
+
+        def choose(*args):
+            events.append(('selector', project.mapLayer(owned_id), project.mapLayer(other.id())))
+            return '', ''
+
+        real_cleanup = native.confirm_cleanup
+        def clean(*args, **kwargs):
+            events.append('limpieza')
+            return real_cleanup(*args, **kwargs)
+
+        with TemporaryDirectory() as folder, \
+                patch('caumax_consulta.storage_layout.results_root', return_value=Path(folder)), \
+                patch('caumax_consulta.consultation_paths.consultation_directory'), \
+                patch('caumax_consulta.consultation_paths.application_directory'), \
+                patch.object(native, 'confirm_cleanup', side_effect=clean), \
+                patch.object(plugin._updates, 'check', side_effect=lambda: events.append('actualizaciones')), \
+                patch.object(native.QFileDialog, 'getOpenFileName', side_effect=choose), \
+                patch.object(native.QMessageBox, 'critical') as error:
+            QTest.mouseClick(plugin._toolbar.widgetForAction(plugin.open_action), Qt.LeftButton)
+            error.assert_not_called()
+        self.assertEqual(events, ['limpieza', 'actualizaciones', ('selector', None, other)])
+        self.assertIsNone(project.mapLayer(owned_id))
+        self.assertIs(project.mapLayer(other.id()), other)
+        self.assertTrue(plugin.clear_layers_action.isEnabled())
+
+    def test_open_action_stops_if_cleanup_fails_or_is_unavailable(self):
+        plugin = self.plugin
+        with patch.object(native, 'confirm_cleanup', side_effect=RuntimeError('prueba')) as clean, \
+                patch.object(native.QFileDialog, 'getOpenFileName') as choose, \
+                patch.object(native.QMessageBox, 'critical') as error, \
+                patch.object(native.QMessageBox, 'information') as busy:
+            plugin.open_action.trigger()
+            error.assert_called_once()
+            self.assertTrue(plugin.clear_layers_action.isEnabled())
+            plugin.clear_layers_action.setEnabled(False)
+            plugin.open_action.trigger()
+            busy.assert_called_once()
+            self.assertFalse(plugin.clear_layers_action.isEnabled())
+            clean.assert_called_once_with(self.window, iface=self.iface)
+            choose.assert_not_called()
+
     def test_delete_action_removes_every_owned_kind_but_keeps_other_layers(self):
         from caumax_consulta.delineation_cleanup import OWNER_PROPERTIES
         project = QgsProject.instance()
@@ -182,6 +234,19 @@ class ToolbarTests(unittest.TestCase):
         self.assertTrue(p._enabled)
         restored = p.action.icon().pixmap(32, 32, QIcon.Normal).toImage()
         self.assertEqual(active, restored)
+
+    def test_logo_triggers_update_before_the_original_caumax_loader(self):
+        plugin = self.plugin
+        order = []
+        plugin._updates.check.side_effect = lambda manual=False: order.append(('actualizar', manual))
+        self.load_native_layers.side_effect = lambda *args: order.append('capas')
+        button = plugin._toolbar.widgetForAction(plugin.action)
+        QTest.mouseClick(button, Qt.LeftButton)
+        self.assertEqual(order, [('actualizar', True), 'capas'])
+        # During results migration the update action is intentionally disabled.
+        plugin.update_action.setEnabled(False)
+        QTest.mouseClick(button, Qt.LeftButton)
+        self.assertEqual(order, [('actualizar', True), 'capas', 'capas'])
 
     def test_logo_restores_tools_and_repeated_clicks_never_disable_them(self):
         p = self.plugin
@@ -308,6 +373,10 @@ class ToolbarTests(unittest.TestCase):
                 self.assertTrue(button.isChecked())
                 self.assertIn('Retirar', button.toolTip())
                 self.assertTrue(loader.has_references)
+                group = project.layerTreeRoot().findGroup(maps.ROOT_TITLE)
+                self.assertIsNotNone(group)
+                self.assertFalse(group.isExpanded())
+                self.assertTrue(group.itemVisibilityChecked())
                 QTest.mouseClick(button, Qt.LeftButton)
                 self.assertFalse(loader.has_references)
                 self.assertFalse(button.isChecked())

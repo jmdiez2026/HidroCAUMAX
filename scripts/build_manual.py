@@ -27,7 +27,7 @@ MANUAL_BARS = {
     'Las cinco pestañas de IC-5.2 Análisis Cuenca': 'analisis-manual.png',
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
-REVISION = '1.0.137'
+REVISION = '1.0.138'
 REVIEW_DATE = '14/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -75,11 +75,11 @@ CHAPTERS = [
    ('1. Prepara el perfil de QGIS', 'Utiliza QGIS 3.34 a 3.99. Los complementos <b>CAUMAX 3.0</b> e <b>HidroCAUMAX</b> se instalan y se activan por separado en el mismo perfil. Si ya tienes CAUMAX, incluso si lo instalaste con la edición 1.0.134, conserva tu copia.'),
    ('2. Instala CAUMAX si te falta', 'Descarga el <link href="https://ceh.cedex.es/caumax/caumax_v30.zip" color="#006F9B"><u>ZIP oficial del CEDEX</u></link>. En QGIS abre <b>Complementos → Administrar e instalar complementos → Instalar a partir de ZIP</b>. Elige el archivo sin descomprimir y activa CAUMAX en <b>Instalados</b>.'),
    ('3. Elige un formato de HidroCAUMAX', 'Descarga un archivo de la <link href="https://github.com/jmdiez2026/HidroCAUMAX/releases/latest" color="#006F9B"><u>publicación de HidroCAUMAX</u></link>. El <b>ZIP</b> se instala desde QGIS con el mismo procedimiento en el perfil abierto. Para el <b>EXE</b> de Windows de 64 bits, cierra QGIS y ejecuta el instalador en el perfil <b>default</b>. Ambos formatos instalan solo HidroCAUMAX.'),
-   ('4. Activa las herramientas y carga las capas', 'Reinicia QGIS tras actualizar. Comprueba en <b>Instalados</b> que ambos complementos estén activos. Pulsa <b>HidroCAUMAX v.1.0</b> o <b>CAUMAX → Cargar capas CAUMAX</b>. Si falta la barra auxiliar, usa la opción de restaurar las herramientas de HidroCAUMAX en el menú del complemento.'),
+   ('4. Activa las herramientas y carga las capas', 'Reinicia QGIS tras instalar. Comprueba en <b>Instalados</b> que ambos complementos estén activos. Al pulsar <b>HidroCAUMAX v.1.0</b> se inicia <b>Actualizar</b> en segundo plano y se ejecuta la carga oficial de CAUMAX. Para cargar directamente las capas oficiales, usa <b>CAUMAX → Cargar capas CAUMAX</b>.'),
    ('Acciones', None),
  ], [
-   ('Capas','Cargar o retirar las referencias gestionadas en el árbol de QGIS. Permite cancelar la carga.'),
-   ('Abrir proyecto','Recuperar una consulta SNCZI o aplicación IC-5.2 desde un JSON, o importar las capas de un paquete .hidrocuenca.'),
+   ('Capas', 'Carga las referencias en un grupo plegado. Vuelve a pulsar para cancelar la carga o retirar las referencias.'),
+   ('Abrir proyecto', 'Ejecuta Limpiar capas antes de elegir un JSON o un paquete .hidrocuenca. Si cancelas, el mapa queda limpio.'),
    ('Limpiar capas','Retirar de QGIS los resultados y referencias de HidroCAUMAX. Conserva los archivos generados.'),
    ('Actualizar','Consultar la publicación estable, verificarla e instalar una versión compatible.'),
    ('Ayuda','Desplegar Manual de Usuario y Acerca de HidroCAUMAX. El manual está disponible sin conexión.'),
@@ -103,7 +103,7 @@ CHAPTERS = [
    ('Capas_Generadas / Informes','Cierres, divisorias y documentos exportados.'),
  ]),
  ('Capas de referencia y cartografía', [
-   ('Activación y leyendas', 'El botón <b>Capas</b> administra el grupo de referencias HidroCAUMAX. Las capas y subgrupos pueden iniciarse apagados y plegados. Activa <b>HYSOGs250m · Grupos hidrológicos</b> en el árbol para ver su leyenda. El GeoTIFF de España se incluye en el complemento y puede consultarse sin conexión. La imagen de satélite se sitúa fuera del grupo de referencias.'),
+   ('Activación y leyendas', 'Al pulsar <b>Capas</b>, el grupo <b>HidroCAUMAX · Capas de referencia</b> aparece marcado y plegado. Pulsa la flecha para desplegarlo. El grupo permanece abierto aunque sigan llegando capas. Plegarlo conserva la visibilidad de las capas que hayas activado. Activa <b>HYSOGs250m · Grupos hidrológicos</b> en el árbol para ver su leyenda. El GeoTIFF de España se incluye en el complemento y puede consultarse sin conexión. La imagen de satélite se sitúa fuera del grupo de referencias.'),
    ('Catálogo', 'Incluye estaciones de precipitación AEMET, extensión de zonas inundables y peligrosidad SNCZI, Google Satellite y Terrain, tramos de ríos Pfafstetter, caracterización agroclimática, IGME, Corine Land Cover, HYSOGs250m y los rásteres locales P₀ España (CLC2000) de <b>100 m</b> de AdrLBallesteros y <b>500 m</b> de MITECO/CEDEX. La última referencia es <b>Factor R · Erosividad de la lluvia · INES</b>, un ráster numérico oficial con la rampa <b>cpt-city ncl/precip2_17lev</b>. Cada recurso tiene una fuente, escala, fecha y cobertura propias.'),
    ('Comportamiento WMS/XYZ', 'Las capas de servicios remotos solicitan imágenes de la zona y escala visibles cuando están activadas. Si una referencia aparece vacía, comprueba la conexión, cobertura del servicio, escala y visibilidad en el árbol de QGIS.'),
    ('Redes de referencia', 'La <b>red superior a 50 km²</b> se muestra en violeta/rosa intenso. La red de cuencas menores de 50 km² conserva su tratamiento independiente. No deben confundirse sus geometrías al establecer el cierre o al generar capas D8.'),
@@ -386,10 +386,11 @@ CHAPTERS = [
    ('Antes de guardar', 'Verifica coordenadas, resolución, caudales, geometría y estado de los recortes. Si el guardado muestra algún aviso, lee qué resultados ha podido conservar.'),
  ]),
  ('Abrir proyecto: identificación automática', [
-   ('Una sola entrada', 'El botón <b>Abrir proyecto</b> de la barra superior permite elegir un JSON de cualquiera de las dos carpetas de C:\\HidroCAUMAX o un paquete <b>.hidrocuenca</b>. El JSON recupera los formularios y los resultados históricos. El paquete carga las capas con sus estilos y recupera su encuadre en EPSG:25830.'),
+   ('Primero se limpia el mapa', 'Guarda el trabajo que quieras recuperar. En cuanto pulses <b>Abrir proyecto</b>, HidroCAUMAX ejecutará <b>Limpiar capas</b>. Retirará sus resultados y referencias de QGIS antes de mostrar el selector. Se conservan las capas oficiales de CAUMAX, las capas ajenas y los archivos en disco.'),
+   ('Elige el archivo', 'Selecciona un <b>JSON</b> de una consulta SNCZI o de una aplicación IC-5.2, automática o manual. Para recuperar las capas, sus estilos y el encuadre en EPSG:25830, elige un paquete <b>.hidrocuenca</b>.'),
    ('Cómo recuperar un cálculo manual', 'Selecciona el JSON en <b>Abrir proyecto</b> de la barra superior. HidroCAUMAX reconoce el contenido, abre el formulario manual y recalcula con los datos guardados. Si elegiste un punto, vuelve a dibujar el círculo de 500 m. Pulsa <b>IC-5.2 Análisis Cuenca</b> para retomar el aguacero. Las consultas cartográficas auxiliares se actualizan al entrar en sus pestañas.'),
    ('Consultas SNCZI y aplicaciones con cuenca', 'Se abren el formulario de CAUMAX y el análisis guardado. Los valores del formulario son una instantánea histórica. Para obtener un nuevo cálculo nativo o un informe actualizado, vuelve a ejecutar el cálculo. Puedes cambiar de carpeta o renombrar el JSON sin alterar su contenido.'),
-   ('Seguridad y trazabilidad', 'Un JSON inválido, con campos duplicados, corrupto, demasiado grande o sin integridad suficiente produce un error comprensible y no modifica la sesión vigente. El lector conserva la validación del formato y no carga ni ejecuta contenido externo.'),
+   ('Si cancelas o el archivo no es válido', 'La limpieza ya se ha realizado. Las capas retiradas no vuelven al mapa al cancelar el selector o al rechazar un archivo dañado. Puedes repetir <b>Abrir proyecto</b> y elegir otro archivo. Si la limpieza falla, el selector no se abre.'),
    ('Compatibilidad', 'Los archivos históricos <b>.caumax.json</b> siguen siendo aceptados. <b>Abrir proyecto</b> también admite paquetes <b>.hidrocuenca</b> para cargar sus capas.'),
  ]),
  ('Informes, control de calidad y reproducibilidad', [
@@ -399,8 +400,8 @@ CHAPTERS = [
    ('Reapertura de resultados', 'Al abrir un JSON, el diálogo recupera los cálculos guardados. Si faltan archivos que usó esa consulta, revisa los avisos antes de repetir los cálculos o intentar volver a cargar las capas.'),
  ]),
  ('Actualizar, limpiar y resolver incidencias', [
-   ('Actualizar', 'Pulsa <b>Actualizar</b> en la barra o en el aviso de QGIS. Si hay una actualización compatible, se descarga el paquete, se comprueba su integridad y se instala. Espera al aviso <b>Actualización de HidroCAUMAX completada</b>. Si hay un cálculo activo, termina o cancela el trabajo antes de volver a intentarlo.'),
-   ('Limpieza de mapa', 'El menú, el botón de la barra y los botones rojos del Método Racional y de la ventana D8 ejecutan la <b>misma limpieza directa</b>. Retiran de QGIS las capas de resultados y referencias gestionadas, y cancelan las tareas que podrían volver a añadirlas. Conservan todos los archivos generados, exportaciones, copias de seguridad y cachés, dentro de <b>C:\\HidroCAUMAX</b> o en cualquier otra carpeta. Las capas oficiales de CAUMAX y las capas ajenas a HidroCAUMAX siguen cargadas.'),
+   ('Actualizar', 'Pulsa <b>Actualizar</b> en la barra o en el aviso de QGIS. El botón <b>HidroCAUMAX v.1.0</b> también inicia esta acción antes de cargar las capas oficiales. Si hay una actualización compatible, se descarga el paquete, se comprueba su integridad y se instala. Espera al aviso <b>Actualización de HidroCAUMAX completada</b>. Si hay un cálculo activo, termina o cancela el trabajo antes de volver a intentarlo.'),
+   ('Limpieza de mapa', '<b>Limpiar capas</b> y <b>Abrir proyecto</b> ejecutan la <b>misma limpieza directa</b>. Al abrir un proyecto, la limpieza se realiza antes de elegir el archivo. Retiran de QGIS las capas de resultados y referencias gestionadas, y cancelan las tareas que podrían volver a añadirlas. Conservan todos los archivos generados, exportaciones, copias de seguridad y cachés, dentro de <b>C:\\HidroCAUMAX</b> o en cualquier otra carpeta. Las capas oficiales de CAUMAX y las capas ajenas a HidroCAUMAX siguen cargadas.'),
    ('Resolución de fallos', 'Si un MDT 5 m no genera productos, revisa cobertura, descargas, cierre, CRS y TauDEM. Si faltan direcciones, comprueba que la exportación ESRI D8 ha terminado. Si no aparece una capa WMS, comprueba red, zona, escala y visibilidad.'),
    ('Al comunicar un error', 'Indica la versión de QGIS y CAUMAX, las coordenadas X/Y, el CRS, la resolución, la acción ejecutada y el texto del aviso. Para un problema de D8, incluye también el umbral y si ocurrió durante la descarga, el cálculo o la exportación.'),
    ('Ayuda sin conexión', 'Abre <b>Ayuda → Manual de Usuario</b>. Pulsa <b>Abrir el índice</b> en la portada y elige un capítulo con un clic. También puedes usar el desplegable <b>Página</b>. <b>Abrir PDF</b> abre el documento con sus enlaces en el lector del equipo.'),

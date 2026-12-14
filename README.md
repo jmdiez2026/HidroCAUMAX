@@ -1,5 +1,12 @@
 # HidroCAUMAX
 
+## HidroCAUMAX 1.0.138 (14/12/2026)
+
+- «HidroCAUMAX v.1.0» inicia «Actualizar» en segundo plano y a continuación ejecuta la carga oficial de capas de CAUMAX.
+- «Capas» crea el grupo «HidroCAUMAX · Capas de referencia» plegado y con la casilla marcada. Si lo despliegas mientras se cargan los servicios, permanece abierto.
+- «Abrir proyecto» ejecuta «Limpiar capas» antes de mostrar el selector para un JSON o un paquete .hidrocuenca. Si cancelas la apertura, el mapa queda limpio. Se conservan los archivos en disco, las capas oficiales de CAUMAX y las capas ajenas a HidroCAUMAX.
+- El manual de usuario explica los tres cambios en las páginas 5, 7, 40 y 42.
+
 ## HidroCAUMAX 1.0.137 (14/12/2026)
 
 - En el Método racional automático, la barra GEA muestra arriba «IC-5.2 Análisis Cuenca» y «Guardar APLICACIÓN». Debajo quedan «Generar capas D8» y «Guardar Divisoria». «Guardar Cierre» sigue disponible dentro del análisis.
@@ -475,7 +482,7 @@ Véase [verificación v1.0.36](docs/verification-1.0.36.md).
 
 Véase [verificación v1.0.35](docs/verification-1.0.35.md).
 
-Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y análisis de cuencas, selección de MDT, morfología, curva hipsométrica, umbral de escorrentía P₀, precipitación diaria máxima Pd y consultas de cuantiles. En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.137**.
+Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y análisis de cuencas, selección de MDT, morfología, curva hipsométrica, umbral de escorrentía P₀, precipitación diaria máxima Pd y consultas de cuantiles. En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.138**.
 
 **Cuenca hidrográfica** admite las capas configuradas manualmente en CAUMAX, incluidas las de 25 m. MDT y direcciones pueden tener distinta extensión si comparten origen, resolución y CRS y cubren toda la cuenca. Se conservan la máscara, divisoria, área y caudal nativos, sin remuestrear ni modificar los archivos. La divisoria de 25 m de la última consulta sustituye a la anterior en QGIS. Véase la [verificación de 1.0.16](docs/verification-1.0.16.md).
 
@@ -612,21 +619,21 @@ AEMET · precipitación (inventario histórico), Tramos de ríos · Pfafstetter 
 - La interpretación morfológica funciona localmente y sin conexión. No necesita claves, cuentas ni servicios de IA.
 - En **Windows de 64 bits**, TauDEM 5.5.0, MPI y sus bibliotecas y datos de GDAL/PROJ están incluidos en el ZIP y se preparan automáticamente. Se reutilizan las bibliotecas de ejecución de C++ de QGIS/Windows. En Linux y macOS se utilizan los motores GRASS o TauDEM/MPI disponibles en esa instalación.
 
-La versión v1.0.137 se distribuye en el canal **estable** (`experimental=False`). El código contiene controles de cobertura, NoData y errores. Sus resultados deben revisarse con las fuentes y la resolución de cada proyecto.
+La versión v1.0.138 se distribuye en el canal **estable** (`experimental=False`). El código contiene controles de cobertura, NoData y errores. Sus resultados deben revisarse con las fuentes y la resolución de cada proyecto.
 
 ## Instalación
 
 **Cambio de numeración anterior:** v1.0 reinició la serie pública desde 1.2.13. Los usuarios que aún tengan 1.2.13 deben instalar manualmente el ZIP de la serie 1.0.x; quienes ya tengan 1.0.0 podrán actualizar a 1.0.5 y posteriores desde el gestor de QGIS, con este repositorio habilitado.
 
 
-Descargas de la versión **v1.0.137**:
+Descargas de la versión **v1.0.138**:
 
-- [Instalador para Windows](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.137/HidroCAUMAX_v1_0_137_Setup.exe). Cierra QGIS antes de instalar en el perfil `default`.
-- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.137/HidroCAUMAX_v1_0_137.zip).
+- [Instalador para Windows](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.138/HidroCAUMAX_v1_0_138_Setup.exe). Cierra QGIS antes de instalar en el perfil `default`.
+- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.138/HidroCAUMAX_v1_0_138.zip).
 
 **Instalación mediante ZIP en Windows, Linux y macOS**
 
-1. Utiliza el archivo **HidroCAUMAX_v1_0_137.zip** de la publicación estable, en la sección **Assets** de GitHub Releases.
+1. Utiliza el archivo **HidroCAUMAX_v1_0_138.zip** de la publicación estable, en la sección **Assets** de GitHub Releases.
 2. En QGIS abre **Complementos → Administrar e instalar complementos → Instalar a partir de ZIP** y selecciona el instalable, sin descomprimirlo.
 3. Si ya utilizas HidroCAUMAX, acepta sustituir el complemento anterior y reinicia QGIS para cargar juntos todos los módulos de la nueva versión. La carpeta interna permanece como **caumax_consulta** para conservar la identidad de instalación.
 4. Comprueba en **Complementos → Administrar e instalar complementos → Instalados** que **CAUMAX** e **HidroCAUMAX** están activos. Carga la cartografía con el botón **HidroCAUMAX** o desde **CAUMAX → Cargar capas CAUMAX**.
@@ -788,7 +795,7 @@ No se incluyen capas de proyectos, sesiones guardadas, cachés, credenciales ni 
 El empaquetado utiliza **Python 3.10 o posterior** y su biblioteca estándar; no necesita iniciar QGIS:
 
 ```text
-python scripts/build_release.py --output dist --tag v1.0.137
+python scripts/build_release.py --output dist --tag v1.0.138
 ```
 
 Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. Los archivos resultantes quedan fuera del control de versiones mediante `.gitignore`.
@@ -796,8 +803,8 @@ Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. L
 Para añadir el instalador Windows se necesitan **NSIS (`makensis`) y 7-Zip (`7z` o `7zz`)** en la máquina de compilación. No se requiere Python en el equipo donde se ejecuta el instalador:
 
 ```text
-python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_137.zip --manifest dist/release_manifest.json --output-dir dist
-python scripts/build_release.py --output dist --tag v1.0.137 --reuse-zip dist/HidroCAUMAX_v1_0_137.zip --installer dist/HidroCAUMAX_v1_0_137_Setup.exe --installer-manifest dist/installer_manifest.json
+python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_138.zip --manifest dist/release_manifest.json --output-dir dist
+python scripts/build_release.py --output dist --tag v1.0.138 --reuse-zip dist/HidroCAUMAX_v1_0_138.zip --installer dist/HidroCAUMAX_v1_0_138_Setup.exe --installer-manifest dist/installer_manifest.json
 ```
 
 El empaquetador verifica los archivos realmente contenidos en el EXE frente al ZIP, registra las fuentes y la versión del compilador y añade el instalador a las sumas SHA-256 y la página de descarga. El ZIP es reproducible byte a byte; no se presupone que dos versiones distintas de NSIS produzcan un EXE idéntico.

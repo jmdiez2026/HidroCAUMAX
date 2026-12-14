@@ -589,7 +589,8 @@ def _root_group(project, create=True):
     if group is None:
         group = target.insertGroup(position, ROOT_TITLE)
         group.setCustomProperty(ROOT_PROPERTY, 'v1')
-        group.setExpanded(True)
+        # Set the initial state only. Later services must respect user expansion.
+        group.setExpanded(False)
     elif not placed:
         # Keep a clone in the tree while detaching: the registry bridge must
         # never interpret this move as deletion of the registered map layers.

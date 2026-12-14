@@ -413,11 +413,22 @@ class ReferenceLayerTests(unittest.TestCase):
         references = root.children()[root.children().index(official)-1]
         self.assertEqual(references.customProperty(maps.ROOT_PROPERTY), 'v1')
         self.assertEqual(official.children()[0].name(), 'Red10km2')
-        self.assertTrue(references.isExpanded())
+        self.assertFalse(references.isExpanded())
+        self.assertTrue(references.itemVisibilityChecked())
         self.assertTrue(all(not n.isExpanded() and not n.itemVisibilityChecked() for n in references.children()))
         self.assertTrue(all(not n.isExpanded() and not n.itemVisibilityChecked() for n in references.findLayers()))
         self.assertEqual(root.customLayerOrder()[-1], native)
         self.assertEqual(len(root.customLayerOrder()), self.total + 1)
+
+    def test_later_services_respect_the_users_expansion_of_the_reference_group(self):
+        for index in range(2):
+            maps.load_reference_layers(self.project, services=(maps.WMS_SERVICES[index],),
+                                       layer_factory=self.layer_factory)
+            group, _ = self.groups()
+            if index == 0:
+                self.assertFalse(group.isExpanded())
+                group.setExpanded(True)
+        self.assertTrue(group.isExpanded())
 
     def test_google_xyz_is_outside_reference_group_hidden_and_repeat_keeps_visibility(self):
         services = (maps.WMS_SERVICES[0], maps.GOOGLE_SERVICE, maps.WMS_SERVICES[1])

@@ -119,9 +119,7 @@ class NativeCaumaxPlugin(QObject):
             self.iface.messageBar().pushMessage('HidroCAUMAX',
                 'No se ha podido migrar Proyectos a IC-5.2 Aplicaciones: ' + str(error),
                 level=Qgis.Warning, duration=12)
-        # The HidroCAUMAX logo is ONLY a shortcut to the official CAUMAX
-        # menu action. It must not restore tools, toggle the plugin, load
-        # HidroCAUMAX references or invoke any parallel raster loader.
+        # The logo starts the updater and delegates layer loading to CAUMAX.
         self.action = QAction('Cargar capas CAUMAX', self.iface.mainWindow())
         self._command_crs.bind(self.action.triggered, self._load_native_caumax_layers)
         self.iface.addPluginToMenu(self.MENU, self.action)
@@ -241,9 +239,11 @@ class NativeCaumaxPlugin(QObject):
         self.help_action.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'help_manual.svg')))
         for action, caption, tip in (
                 (self.action, 'HidroCAUMAX v.1.0',
-                 'Complementos > CAUMAX > CARGAR CAPAS CAUMAX'),
+                 'Iniciar Actualizar y ejecutar Complementos > CAUMAX > CARGAR CAPAS CAUMAX'),
                 (self.reference_action, 'Capas', 'Cargar las capas de referencia HidroCAUMAX'),
-                (self.open_action, 'Abrir proyecto', 'Abrir consultas SNCZI y aplicaciones IC-5.2 desde JSON'),
+                (self.open_action, 'Abrir proyecto',
+                 'Limpiar las capas de HidroCAUMAX y elegir un JSON o un paquete .hidrocuenca. '
+                 'Si cancelas, el mapa queda limpio y los archivos se conservan.'),
                 (self.clear_layers_action, 'Limpiar capas', CLEAR_LAYERS_TOOLTIP),
                 (self.update_action, 'Actualizar', 'Descargar, verificar e instalar una nueva versión de HidroCAUMAX'),
                 (self.help_action, 'Ayuda', 'Manual de Usuario y Acerca de HidroCAUMAX')):
@@ -259,7 +259,10 @@ class NativeCaumaxPlugin(QObject):
             self._toolbar_startup_signal.connect(self._complete_startup)
 
     def _load_native_caumax_layers(self, *args):
-        """Trigger the original CAUMAX menu action, without duplicating its loader."""
+        """Start the regular asynchronous update before the official CAUMAX loader."""
+        if self.update_action.isEnabled():
+            self.update_action.trigger()
+
         def normal(text):
             return str(text).replace('&', '').strip().rstrip('.…').strip().casefold()
 
@@ -418,7 +421,17 @@ class NativeCaumaxPlugin(QObject):
                 '\nRevisa el JSON antes de tocar los archivos originales.')
 
     def _open_saved_project(self):
-        """Abrir un JSON SNCZI/IC-5.2 en su CAUMAX nativo sin recálculo."""
+        """Run the toolbar cleanup before choosing any saved study, even on cancel."""
+        if not self.clear_layers_action.isEnabled():
+            QMessageBox.information(self.iface.mainWindow(), 'Abrir proyecto',
+                                    'Espera a que termine la limpieza o la migración en curso.')
+            return
+        try:
+            self._clear_generated_layers()
+        except Exception as error:
+            QMessageBox.critical(self.iface.mainWindow(), 'Abrir proyecto',
+                                 'No se pudieron limpiar las capas de HidroCAUMAX. ' + str(error))
+            return
         self._updates.check()
         from .storage_layout import results_root
         from .consultation_paths import consultation_directory, application_directory

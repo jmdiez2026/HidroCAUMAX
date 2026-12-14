@@ -1241,6 +1241,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
         folder = Path(self.temp.name)
         filename = str(folder / 'aplicacion.json')
         plugin = SimpleNamespace(iface=self.iface, _rational_layers=self.bridge,
+                                 clear_layers_action=Mock(), _clear_generated_layers=Mock(),
                                  _rational_inputs=Mock(), _rational=Mock(), _updates=Mock())
         action = Mock()
         action.trigger.side_effect = lambda: (self.dialog.show(), self.app.processEvents())
@@ -1257,6 +1258,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
             self.dialog.hide()
             native_plugin.NativeCaumaxPlugin._open_saved_project(plugin)
             self.app.processEvents()
+            plugin._clear_generated_layers.assert_called_once_with()
             error.assert_not_called()
             route.assert_called_once_with(self.iface, 'rational')
             basin.assert_not_called()
