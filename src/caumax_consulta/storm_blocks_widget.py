@@ -165,24 +165,31 @@ class _HorizontalControlArea(QScrollArea):
 
 
 class _PlotControls(QWidget):
-    """Keep the live event summary to the right of the chart selector."""
+    """Full-width event summary above a single, left-aligned selector row."""
 
     def __init__(self, parent):
         super().__init__(parent)
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
-        self._layout_mode = None
         self._parts = ()
         grid = QGridLayout(self)
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setHorizontalSpacing(6)
         grid.setVerticalSpacing(3)
-        grid.setColumnStretch(3, 1)
+        grid.setColumnStretch(2, 1)
 
     def set_controls(self, label, selector, accumulated, summary):
-        self.label, self.selector, self.accumulated, self.summary = label, selector, accumulated, summary
-        summary.setParent(self)
-        summary.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        self.fit_contents()
+        self.label, self.selector, self.accumulated = label, selector, accumulated
+        self._caption = label.text()
+        label.setToolTip(self._caption)
+        self.summary = summary
+        # We insert the line breaks ourselves. Qt's word-wrapped size hint
+        # otherwise reserves the height of a much narrower label on resize.
+        summary.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        summary.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        grid = self.layout()
+        grid.addWidget(summary, 0, 0, 1, 3)
+        for column, control in enumerate((label, selector, accumulated)):
+            grid.addWidget(control, 1, column, Qt.AlignLeft | Qt.AlignVCenter)
 
     def set_summary(self, *parts):
         self._parts = parts
@@ -192,54 +199,31 @@ class _PlotControls(QWidget):
     def fit_contents(self):
         if not hasattr(self, 'summary'):
             return
-        grid = self.layout()
-        gap = grid.horizontalSpacing()
-        label, combo, check = self.label, self.selector, self.accumulated
-        left = max(combo.minimumWidth(), combo.sizeHint().width())
-        pair = label.sizeHint().width() + gap + left
-        if self._parts:
-            narrow = self.width() < pair + gap + self.fontMetrics().horizontalAdvance('0' * 36)
-            mode = 'stacked' if narrow else 'summary'
-        else:
-            mode = 'row' if pair + gap + check.sizeHint().width() <= self.width() else 'wrap'
-        if mode != self._layout_mode:
-            self._layout_mode = mode
-            for control in (label, combo, check, self.summary):
-                grid.removeWidget(control)
-            grid.addWidget(label, 0, 0, Qt.AlignLeft)
-            if mode == 'stacked':
-                grid.addWidget(combo, 1, 0, Qt.AlignLeft)
-                grid.addWidget(check, 2, 0, Qt.AlignLeft)
-                grid.addWidget(self.summary, 0, 1, 3, 3)
-            else:
-                grid.addWidget(combo, 0, 1, Qt.AlignLeft)
-                if mode == 'row':
-                    grid.addWidget(check, 0, 2, Qt.AlignLeft)
-                else:
-                    grid.addWidget(check, 1, 1, Qt.AlignLeft)
-                if mode == 'summary':
-                    grid.addWidget(self.summary, 0, 2, 2, 2)
-        if self._parts:
-            p, po, e, start, c = self._parts
-            # Keep each number and unit together. Prefer two or three lines,
-            # shortening captions only if the current font needs more room.
-            width = self.width() - (left if mode == 'stacked' else pair) - gap - 14
-            fm = self.summary.fontMetrics()
-            alternatives = (
-                (f'Precipitación total: {p}; Umbral de escorrentía: {po}.',
-                 f'Escorrentía total: {e}; {start}. Coeficiente de escorrentía: {c}.'),
-                (f'Precipitación total: {p}; Umbral: {po}.',
-                 f'Escorrentía total: {e}; {start}.', f'Coeficiente de escorrentía: {c}.'),
-                (f'{p} · {po}', f'{e} · {start}', c),
-                (p, po, e, start, c),
-            )
-            for lines in alternatives:
-                if max(fm.horizontalAdvance(line) for line in lines) <= width:
-                    break
-            self.summary.setText('\n'.join(lines))
-            self.summary.setMinimumHeight(max(self.summary.heightForWidth(max(1, width + 14)),
-                                              len(lines) * fm.lineSpacing() + 10))
-        self.updateGeometry()
+        # On very narrow screens shorten the caption, keeping the combo's
+        # units and the checkbox fully readable on the same line.
+        available = (self.width() - 2 * self.layout().horizontalSpacing()
+                     - max(self.selector.minimumWidth(), self.selector.sizeHint().width())
+                     - self.accumulated.sizeHint().width())
+        self.label.setText(self._caption if self.label.fontMetrics().horizontalAdvance(
+            self._caption) + 2 <= available else 'Tipo')
+        if not self._parts:
+            return
+        p, po, e, start, c = self._parts
+        margins = self.summary.contentsMargins()
+        width = self.width() - margins.left() - margins.right()
+        fm = self.summary.fontMetrics()
+        alternatives = (
+            (f'Precipitación total: {p}; Umbral de escorrentía: {po}.',
+             f'Escorrentía total: {e}; {start}. Coeficiente de escorrentía: {c}.'),
+            (f'Precipitación total: {p}; Umbral: {po}.',
+             f'Escorrentía total: {e}; {start}.', f'Coeficiente de escorrentía: {c}.'),
+            (f'{p} · {po}', f'{e} · {start}', c),
+            (p, po, e, start, c),
+        )
+        for lines in alternatives:
+            if max(fm.horizontalAdvance(line) for line in lines) <= width:
+                break
+        self.summary.setText('\n'.join(lines))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -545,7 +529,14 @@ class StormBlocksPlot(_StormPlot):
             self.update()
 
     def _show_runoff_bars(self):
-        return self.runoff is not None and self.show_scs_runoff and self.ordinate == 'precipitation'
+        return self.runoff is not None and self.show_scs_runoff
+
+    def _runoff_bar_value(self, depth_mm):
+        # Use the same exact interval as the rain bars. The table and
+        # cumulative curves always retain the original depths in mm.
+        if self.ordinate == 'intensity':
+            return depth_mm / (self.result.config.block_minutes / 60.)
+        return depth_mm
 
     def _show_coefficients(self):
         return self.runoff is not None and self.show_runoff_coefficient
@@ -572,7 +563,7 @@ class StormBlocksPlot(_StormPlot):
                     'bar', self.show_precipitation, True)]
         if self.runoff is not None:
             entries += [('runoff', RUNOFF_BAR_COLOR, 'Escorrentía (Ei)', 'bar',
-                         self._show_runoff_bars(), self.ordinate == 'precipitation'),
+                         self._show_runoff_bars(), True),
                         ('threshold', THRESHOLD_COLOR, 'Umbral de escorrentía (Po)', 'point',
                          self.show_threshold, self.runoff.onset_index is not None),
                         ('coefficient', '#000000', 'Coeficiente de escorrentía (Ci)', 'point',
@@ -622,10 +613,14 @@ class StormBlocksPlot(_StormPlot):
             totals.append(rows[-1].cumulative_mm)
             left_title = 'Intensidad (mm/h)' if intensity else 'Precipitación por bloque (mm)'
         if self._show_runoff_bars():
-            peaks.append(max(self.runoff.incremental_mm))
+            peaks.append(self._runoff_bar_value(max(self.runoff.incremental_mm)))
             totals.append(self.runoff.total_mm)
-            left_title = ('Precipitación y escorrentía (mm)' if self.show_precipitation
-                          else 'Escorrentía por bloque (mm)')
+            if intensity:
+                left_title = ('Intensidad (mm/h)' if self.show_precipitation
+                              else 'Intensidad de escorrentía (mm/h)')
+            else:
+                left_title = ('Precipitación y escorrentía (mm)' if self.show_precipitation
+                              else 'Escorrentía por bloque (mm)')
         # A zero series needs a readable range. Without bars, leave the time
         # grid available for the independent Ci points and the onset marker.
         maximum, ticks = _limits(max(peaks) * 1.12 or 1.) if peaks else (1., ())
@@ -655,10 +650,12 @@ class StormBlocksPlot(_StormPlot):
                   for index in range(0, len(rows), step)]
         xticks.append((end, _compact(end)))
         if self.fontMetrics().horizontalAdvance(ytitle) > self.plot_rect().height():
-            if show_runoff:
+            if self.ordinate == 'intensity':
+                ytitle = 'I (mm/h)' if self.show_precipitation else 'I esc. (mm/h)'
+            elif show_runoff:
                 ytitle = 'Pi y Ei (mm)' if self.show_precipitation else 'Ei (mm)'
             else:
-                ytitle = 'I (mm/h)' if self.ordinate == 'intensity' else 'P por bloque (mm)'
+                ytitle = 'P por bloque (mm)'
         if show_ci and self.fontMetrics().horizontalAdvance(secondary_title) > self.plot_rect().height():
             secondary_title = 'Ci (adim.)'
         self._axes(painter, ticks, maximum, ytitle, xticks, 'Tiempo (min)')
@@ -679,7 +676,7 @@ class StormBlocksPlot(_StormPlot):
                 painter.setBrush(QColor(self.style['color']))
                 painter.setPen(QPen(QColor(self.style['color']).darker(120), .7))
                 painter.drawRect(bar)
-            e = self.runoff.incremental_mm[index] if show_runoff else 0.
+            e = self._runoff_bar_value(self.runoff.incremental_mm[index]) if show_runoff else 0.
             runoff_bar = None
             if e > 0:
                 runoff_height = e / maximum * rect.height()
@@ -687,21 +684,27 @@ class StormBlocksPlot(_StormPlot):
                 painter.setBrush(QColor(RUNOFF_BAR_COLOR))
                 painter.setPen(QPen(QColor(RUNOFF_BAR_COLOR).darker(120), .7))
                 painter.drawRect(runoff_bar)
+            rain_y = max(rect.top(), bar.top() - h - 3)
+            if runoff_bar is not None:
+                runoff_y = max(rect.top(), runoff_bar.top() - h - 2)
+                if self.show_precipitation and runoff_y - rain_y < h + 1:
+                    # The last blocks often have two very short bars. Stack
+                    # their labels above them instead of crossing the axis.
+                    if runoff_y >= rect.top() + h + 1:
+                        rain_y = runoff_y - h - 1
+                    else:
+                        runoff_y = max(rain_y + h + 1, runoff_bar.top() + 1)
             if self.show_precipitation:
                 text = _number(getattr(row, key))
                 label_width = max(bar.width() + 4, self.fontMetrics().horizontalAdvance(text) + 5)
-                label_y = max(rect.top(), bar.top() - h - 3)
                 painter.setPen(QColor('#284c60'))
-                painter.drawText(QRectF((x1 + x2 - label_width) / 2, label_y,
+                painter.drawText(QRectF((x1 + x2 - label_width) / 2, rain_y,
                                        label_width, h), Qt.AlignCenter, text)
             if runoff_bar is not None:
                 text = _number(e)
                 label_width = max(width + 4, self.fontMetrics().horizontalAdvance(text) + 5)
-                label_y = max(rect.top(), runoff_bar.top() - h - 2)
-                if self.show_precipitation and abs(label_y - (bar.top() - h - 3)) < h:
-                    label_y = min(rect.bottom() - h, runoff_bar.top() + 1)
                 painter.setPen(QColor(RUNOFF_CUMULATIVE_COLOR))
-                painter.drawText(QRectF((x1 + x2 - label_width) / 2, label_y,
+                painter.drawText(QRectF((x1 + x2 - label_width) / 2, runoff_y,
                                        label_width, h), Qt.AlignCenter, text)
         if show_accumulated:
             def curve(values, color):
@@ -785,6 +788,8 @@ class StormBlocksPlot(_StormPlot):
             if available and box.contains(event.pos()):
                 self.setCursor(Qt.PointingHandCursor)
                 tip = ('Ocultar ' if visible else 'Mostrar ') + label
+                if key == 'runoff' and self.ordinate == 'intensity':
+                    tip += '\nLas barras rojas muestran la intensidad de escorrentía en mm/h.'
                 if key == 'coefficient':
                     tip += '\nCi = Ei/Pi. Se representa al inicio del intervalo y comparte el eje con la acumulada.'
                 QToolTip.showText(event.globalPos(), tip, self)
@@ -801,6 +806,9 @@ class StormBlocksPlot(_StormPlot):
             details += (f"\nEi = {_number(self.runoff.incremental_mm[index])} mm; "
                         f"∑Ei = {_number(self.runoff.cumulative_mm[index])} mm; "
                         f"Ci = {_number(self.runoff.interval_coefficients[index])}")
+            if self.ordinate == 'intensity' and self._show_runoff_bars():
+                rate = self._runoff_bar_value(self.runoff.incremental_mm[index])
+                details += f"\nIntensidad de escorrentía = {_number(rate)} mm/h"
             if index == self.runoff.onset_index:
                 details += f"\nPo = {_number(self.runoff.threshold_mm)} mm · Inicio de escorrentía"
         QToolTip.showText(event.globalPos(), details, self)
@@ -990,11 +998,11 @@ class StormBlocksWidget(QWidget):
         self.main_layout.addWidget(self.status_label)
         self.runoff_comparison_label = QLabel(self)
         self.runoff_comparison_label.setObjectName('HidroCAUMAXRunoffComparison')
-        self.runoff_comparison_label.setWordWrap(True)
+        self.runoff_comparison_label.setIndent(0)
         self.runoff_comparison_label.setTextFormat(Qt.PlainText)
         self.runoff_comparison_label.setStyleSheet(
             'QLabel { background: #eaf3fa; border: 1px solid #6f91ad; '
-            'border-radius: 2px; padding: 4px; }')
+            'border-radius: 2px; padding: 1px 3px; }')
         self.runoff_comparison_label.hide()
         self._runoff_context = None
         self._runoff_data = None
@@ -1011,7 +1019,7 @@ class StormBlocksWidget(QWidget):
         self.idf_panel.layout().addWidget(self.idf_plot)
 
         self.block_controls = _PlotControls(self.block_panel)
-        self.ordinate_label = QLabel('Tipo gráfico', self.block_controls)
+        self.ordinate_label = QLabel('Tipo de gráfico', self.block_controls)
         self.ordinate_combo = QComboBox(self.block_controls)
         self.ordinate_combo.addItem('Pluviograma (mm)', 'precipitation')
         self.ordinate_combo.addItem('Hietograma (mm/h)', 'intensity')
@@ -1230,8 +1238,7 @@ class StormBlocksWidget(QWidget):
 
     def _sync_runoff_visibility(self):
         available = self._runoff_data is not None
-        self.block_plot.show_scs_runoff = (available and self._show_scs_runoff
-                                           and self.ordinate_combo.currentData() == 'precipitation')
+        self.block_plot.show_scs_runoff = available and self._show_scs_runoff
         self.block_plot.show_runoff_coefficient = available and self._show_runoff_coefficient
 
     def _update_scs_runoff(self, refresh_table=True):

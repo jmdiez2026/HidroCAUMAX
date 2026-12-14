@@ -21,8 +21,8 @@ import pypdfium2
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'src' / 'caumax_consulta' / 'docs' / 'manual'
 RAMP_SOURCE = ROOT / 'src' / 'caumax_consulta' / 'po_style.py'
-REVISION = '1.0.135'
-REVIEW_DATE = '13/12/2026'
+REVISION = '1.0.136'
+REVIEW_DATE = '14/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
     (Path('C:/Windows/Fonts/arial.ttf'), Path('C:/Windows/Fonts/arialbd.ttf')),
@@ -205,10 +205,11 @@ CHAPTERS = [
    ('4. Interpreta el inicio de la escorrentía', 'En suelo seco, la lluvia acumulada a los 20 minutos supera por muy poco el umbral. El primer incremento positivo se muestra como <b>0,00 mm</b> por redondeo. El programa conserva su valor completo y sitúa el inicio en el intervalo de 15 a 20 minutos.'),
  ]),
  ('Aguacero Bloques: gráficas y exportación', [
-   ('Pluviograma e hietograma', 'En <b>Tipo gráfico</b> puedes elegir <b>Pluviograma (mm)</b> para leer la lluvia de cada bloque o <b>Hietograma (mm/h)</b> para comparar intensidades. Las cifras de los bloques visibles aparecen siempre. Junto al selector se muestra el resumen del aguacero.'),
-   ('Mostrar y ocultar series', 'Pulsa una entrada de la leyenda para cambiar su visibilidad. El azul representa la precipitación Pi y el rojo la escorrentía Ei. El marcador amarillo señala el umbral Po y los puntos negros corresponden al coeficiente de escorrentía Ci. Los dos ejes verticales se ajustan a las series visibles.'),
+   ('Pluviograma e hietograma', 'Cuando hay datos de escorrentía, el recuadro azul aparece bajo <b>Pluviograma Sintético</b> y ocupa todo el ancho del gráfico. En la fila siguiente encontrarás <b>Tipo de gráfico</b>, el desplegable y la casilla <b>Acumulada</b>.'),
+   ('Mostrar y ocultar las columnas rojas', 'Pulsa <b>Escorrentía (Ei)</b> en la leyenda. El <b>Pluviograma</b> muestra la lluvia y la escorrentía de cada intervalo en mm. En el <b>Hietograma</b> ambas se expresan en mm/h. Para obtener la intensidad de escorrentía se multiplica Ei por 60 y se divide entre los minutos del bloque. La tabla y las curvas acumuladas conservan los valores en mm.'),
+   ('Leer escorrentías pequeñas', 'Si las columnas rojas apenas se distinguen, pulsa la serie azul en la leyenda para ocultarla. Los ejes se ajustan a las series visibles. En los intervalos con Ei = 0 no aparece columna roja. El marcador amarillo indica el inicio de la escorrentía y los puntos negros representan Ci.'),
    ('Usar el eje derecho', 'Marca <b>Acumulada</b> si quieres ver la evolución de los acumulados. Al activar <b>Coeficiente de escorrentía (Ci)</b> desde la leyenda, la escala derecha pasa a mostrar el coeficiente. Estas dos vistas se alternan porque tienen unidades diferentes.'),
-   ('Comprobar un intervalo', 'La tabla <b>Detalles del cálculo</b> aparece abierta debajo del gráfico. Selecciona una fila para localizar el intervalo. Puedes ocultar la lluvia azul desde la leyenda para observar escorrentías pequeñas. Se conservan todos los valores de la tabla.'),
+   ('Comprobar un intervalo', 'Selecciona una fila de <b>Detalles del cálculo</b> para localizar el intervalo. Al pasar el ratón por las barras del hietograma puedes consultar la escorrentía en mm y su intensidad en mm/h.'),
    ('Función IDF', 'Debajo de los bloques se representa la intensidad frente a la duración en escala logarítmica. Los marcadores indican <b>Tc</b> y <b>D</b>. Despliega <b>Valores de la curva IDF</b> para consultar las duraciones, intensidades y precipitaciones. Usa la rueda para ampliar, arrastra para desplazarte y haz doble clic para recuperar el encuadre.'),
    ('Exportar XLS', 'El libro XLSX contiene la hoja <b>IDF y Pluviograma</b> con las tablas y dos gráficos. La selección de series se conserva. En el libro interactivo, B6 selecciona el punto IDF y O6 el bloque. Usa 0 para quitar el resaltado. Los formatos adicionales dependen del conversor y de Excel. También puedes exportar las figuras en PNG, SVG o PDF.'),
  ]),

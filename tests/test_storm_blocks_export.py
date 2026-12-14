@@ -239,7 +239,10 @@ class StormBlocksExportTests(unittest.TestCase):
                 ('precipitation', False, False, True, None),
                 ('precipitation', False, False, False, None),
                 ('intensity', True, True, False, 'P'),
-                ('intensity', False, True, True, None)):
+                ('intensity', True, False, False, 'P'),
+                ('intensity', False, True, False, 'Z'),
+                ('intensity', False, True, True, 'Z'),
+                ('intensity', False, False, True, None)):
             with self.subTest(ordinate=ordinate, rain=rain, runoff=runoff, ci=ci):
                 exporter.export_storm_workbook(path, self.result, {
                     'runoff_threshold_mm': 8.27, 'selected_interval': 9,
@@ -258,7 +261,8 @@ class StormBlocksExportTests(unittest.TestCase):
                 selection = sheet.find(".//{*}c[@r='Y45']/{*}f").text
                 series = {s.find('{*}tx/{*}v').text: s for s in chart.findall('.//{*}ser')}
                 self.assertEqual('Precipitación acumulada' in series, rain and not ci)
-                self.assertEqual('Escorrentía acumulada' in series, source == 'S' and not ci)
+                self.assertEqual('Escorrentía (Ei)' in series, runoff)
+                self.assertEqual('Escorrentía acumulada' in series, runoff and not ci)
                 self.assertEqual('Coeficiente de escorrentía (Ci)' in series, ci)
                 if source:
                     self.assertEqual(selection, f'IF(L45=$O$6,{source}45,NA())')
@@ -272,6 +276,42 @@ class StormBlocksExportTests(unittest.TestCase):
                 if source == 'S':
                     self.assertIn('Escorrentía por bloque (mm)', ''.join(axes['l'].itertext()))
                     self.assertNotIn('Precipitación (Pi)', series)
+                if source == 'Z':
+                    self.assertIn('Intensidad de escorrentía (mm/h)', ''.join(axes['l'].itertext()))
+                    self.assertNotIn('Intensidad (Ii)', series)
+
+    def test_runoff_bars_use_hourly_rates_only_in_the_hyetograph(self):
+        from caumax_consulta.runoff_comparison import storm_runoff
+        path = self.folder / 'hietograma.xlsx'
+        result = calculate_storm(self.result.inputs, block_count=7, block_minutes=45.48)
+        runoff = storm_runoff(result.blocks, 42.13)
+        self.assertGreater(runoff.total_mm, 0)
+        for ordinate, factor in (('precipitation', 1.), ('intensity', 60 / 45.48)):
+            with self.subTest(ordinate=ordinate):
+                exporter.export_storm_workbook(path, result, {
+                    'runoff_threshold_mm': 42.13, 'show_scs_runoff': True,
+                    'ordinate': ordinate, 'show_accumulated': True,
+                })
+                with ZipFile(path) as book:
+                    sheet = self.xml(book, 'xl/worksheets/sheet1.xml')
+                    chart = self.xml(book, 'xl/charts/chart2.xml')
+                series = {s.find('{*}tx/{*}v').text: s for s in chart.findall('.//{*}ser')}
+                bars = series['Escorrentía (Ei)']
+                self.assertEqual(bars.find('{*}spPr/{*}solidFill/{*}srgbClr').get('val'), 'EF6B64')
+                self.assertIn('$Z$36:$Z$42', bars.find('{*}val/{*}numRef/{*}f').text)
+                cached = {int(pt.get('idx')): float(pt.find('{*}v').text)
+                          for pt in bars.findall('{*}val/{*}numRef/{*}numCache/{*}pt')}
+                for i, ei in enumerate(runoff.incremental_mm):
+                    r = 36 + i
+                    self.assertAlmostEqual(self.value(sheet, f'S{r}'), ei)
+                    self.assertAlmostEqual(self.value(sheet, f'AC{r + 1}'), runoff.cumulative_mm[i])
+                    self.assertAlmostEqual(cached.get(i, 0.), ei * factor)
+                    if ei > 0:
+                        self.assertAlmostEqual(self.value(sheet, f'Z{r}'), ei * factor)
+                        formula = sheet.find(f".//{{*}}c[@r='Z{r}']/{{*}}f").text
+                        self.assertEqual(f'S{r}*60/(N{r}-M{r})' in formula, ordinate == 'intensity')
+                self.assertIn('$AC$36:$AC$43',
+                              series['Escorrentía acumulada'].find('{*}yVal/{*}numRef/{*}f').text)
 
     def test_actual_xls_extension_requires_a_valid_converted_binary(self):
         path = self.folder / 'aguacero.xls'

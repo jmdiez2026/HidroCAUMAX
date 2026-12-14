@@ -245,7 +245,7 @@ def _storm_xy_series(index, title, rows, x_col, y_col, style, *, marker=False):
 def _visible_storm_bars(config, runoff):
     intensity = config.get('ordinate') == 'intensity'
     show_p = config.get('show_precipitation', True)
-    show_e = runoff is not None and config.get('show_scs_runoff', False) and not intensity
+    show_e = runoff is not None and config.get('show_scs_runoff', False)
     return intensity, show_p, show_e
 
 
@@ -306,8 +306,10 @@ def _storm_chart(result, rows, cumulative, config, runoff):
              '<c:lblAlgn val="ctr"/><c:lblOffset val="100"/></c:catAx>')
     if show_p:
         left_title = 'Intensidad (mm/h)' if intensity else 'Precipitación por bloque (mm)'
+    elif show_e:
+        left_title = 'Intensidad de escorrentía (mm/h)' if intensity else 'Escorrentía por bloque (mm)'
     else:
-        left_title = 'Escorrentía por bloque (mm)' if show_e else ''
+        left_title = ''
     plot += _storm_y_axis(20, 10, 'l', left_title, grid=config.get('grid', True)).replace(
         '</c:valAx>', '<c:crossBetween val="between"/></c:valAx>')
     if scatter:
@@ -424,8 +426,10 @@ def _storm_tables(result, config):
     # The selection outline must never introduce values from a hidden series.
     if show_p:
         highlight = 4 if intensity else 3
+    elif show_e:
+        highlight = 14 if intensity else 7
     else:
-        highlight = 7 if show_e else None
+        highlight = None
     column = workbook._column(_STORM_OFFSET + highlight) if highlight is not None else None
     last = _HEADER_ROW + len(result.blocks)
     controls = [
@@ -461,7 +465,13 @@ def _storm_tables(result, config):
             current[11] = _Formula(f'IF(AND(S{r}>0,{previous}=0),0,NA())',
                                    0. if i == runoff.onset_index else None)
             current[12] = _Formula(f'IF(S{r}>0,T{r},NA())', c if e > 0 else None)
-            current[14] = _Formula(f'IF(S{r}>0,S{r},NA())', e if e > 0 else None)
+            # Only the chart helper changes units. Ei and the cumulative curve stay in mm.
+            if intensity:
+                current[14] = _Formula(
+                    f'IF(AND(S{r}>0,N{r}>M{r}),S{r}*60/(N{r}-M{r}),NA())',
+                    e * 60 / (block.end_minutes - block.start_minutes) if e > 0 else None)
+            else:
+                current[14] = _Formula(f'IF(S{r}>0,S{r},NA())', e if e > 0 else None)
         if highlight is not None:
             current[13] = _Formula(f'IF(L{r}=$O$6,{column}{r},NA())',
                                    _cached(current[highlight]) if selected == block.index else None)
@@ -497,7 +507,8 @@ def _write_xlsx(destination, result, config):
     storm_headers = ('Bloque', 'Inicio (min)', 'Fin (min)', 'Precipitación (mm)',
                      'Intensidad (mm/h)', '∑P (mm)', '∑Ei (mm)', 'Escorrentía Ei (mm)',
                      'Coef. Escorrentía Ci', 'Incremento de origen', 'Duración del incremento (min)',
-                     'Marcador Po', 'Marcador Ci', 'Intervalo seleccionado', 'Ei gráfico',
+                     'Marcador Po', 'Marcador Ci', 'Intervalo seleccionado',
+                     'Ei gráfico (mm/h)' if config.get('ordinate') == 'intensity' else 'Ei gráfico (mm)',
                      'Tiempo acumuladas (min)', '∑P gráfico (mm)', '∑Ei gráfico (mm)')
     parts = {'/xl/workbook.xml': 'spreadsheetml.sheet.main',
              '/xl/styles.xml': 'spreadsheetml.styles',

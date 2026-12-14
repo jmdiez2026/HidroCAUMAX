@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.136 (14/12/2026)
+
+- En «Pluviograma Sintético», el resumen azul ocupa el ancho del gráfico y ajusta la altura al texto. «Tipo de gráfico», el desplegable y «Acumulada» quedan alineados en una fila debajo.
+- «Escorrentía (Ei)» en la leyenda permite mostrar y ocultar las columnas rojas también en el hietograma. Las barras expresan la intensidad en mm/h y la escala se adapta a las series visibles. El pluviograma, la tabla y los acumulados conservan los valores en mm.
+- La exportación a Excel respeta la selección y las unidades del gráfico. La página 18 del manual explica cómo ver las escorrentías pequeñas. Se conservan los cálculos de lluvia, escorrentía y caudal.
+
 # HidroCAUMAX 1.0.135 (13/12/2026)
 
 - El instalador de Windows y el ZIP de QGIS instalan únicamente HidroCAUMAX. El complemento oficial CAUMAX 3.0 se instala y activa por separado en el mismo perfil de QGIS. Si ya lo tienes, se conservan sus archivos y su estado de activación.
