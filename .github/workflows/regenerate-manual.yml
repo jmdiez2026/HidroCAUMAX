@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'scripts/build_manual.py'
+      - 'scripts/manual_assets/*.png'
       - 'src/caumax_consulta/po_style.py'
   workflow_dispatch:
 permissions:
@@ -40,6 +41,9 @@ jobs:
               name: hashlib.sha256(Path(name).read_bytes().replace(b'\r\n', b'\n')).hexdigest()
               for name in ('scripts/build_manual.py', 'src/caumax_consulta/po_style.py')
           }
+          # Match build_manual.py, keeping binary screenshots byte-for-byte.
+          for image in Path('scripts/manual_assets').glob('*.png'):
+              sources[image.as_posix()] = hashlib.sha256(image.read_bytes()).hexdigest()
           if os.environ['FORCE_RENDER'] == 'true' or manifest.get('sources_sha256') != sources:
               subprocess.run([sys.executable, 'scripts/build_manual.py'], check=True)
           PY

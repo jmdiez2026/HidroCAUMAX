@@ -1006,7 +1006,7 @@
       }
     ]
   ],
-  "pdf_sha256": "b306831f56c5097c87627c01aa797f269f482488cebea3756189c72858d49c9f",
+  "pdf_sha256": "01651ac08d800fd65123f794082ea7be6363e5bef57babfdbb7f0c2ea3a73fa7",
   "sources_sha256": {
     "scripts/build_manual.py": "4855ff07df50e582f0ca5cb20605bfee14b4f3f218a88b8e5d240779916a7ea4",
     "src/caumax_consulta/po_style.py": "2810a1473b13489fde414eeb05ceafa4c6ce6dc472d63ca83e63dcb8f4ec14b9",
