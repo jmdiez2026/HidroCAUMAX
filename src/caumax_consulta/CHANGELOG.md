@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.137 (14/12/2026)
+
+- En el Método racional automático, la barra GEA muestra arriba «IC-5.2 Análisis Cuenca» y «Guardar APLICACIÓN». Debajo quedan «Generar capas D8» y «Guardar Divisoria». «Guardar Cierre» sigue disponible dentro del análisis.
+- En Cálculo Manual, la fila inferior reúne «Modo automático», «IC-5.2 Análisis Cuenca» y «Guardar APLICACIÓN». También puedes guardar desde la esquina superior derecha del recuadro verde del análisis manual.
+- «Abrir proyecto» recupera las aplicaciones manuales en JSON, con o sin punto de estudio. Se conservan las entradas, los valores de referencia, el escenario climático, los ajustes del aguacero y las ediciones por periodo. El manual de usuario explica ambos recorridos.
+
 # HidroCAUMAX 1.0.136 (14/12/2026)
 
 - En «Pluviograma Sintético», el resumen azul ocupa el ancho del gráfico y ajusta la altura al texto. «Tipo de gráfico», el desplegable y «Acumulada» quedan alineados en una fila debajo.

@@ -40,6 +40,17 @@ QPushButton:disabled { background-color: #EAF3F8; color: #7A8790; }'''
 GEA_ICON_SIZE = 15
 
 
+def application_button(parent):
+    """Same application shortcut in the native footer and the manual analysis."""
+    button = QPushButton('Guardar APLICACIÓN', parent)
+    button.setObjectName('btnGuardarAplicacionRacionalHidroCAUMAX')
+    button.setAutoDefault(False)
+    button.setStyleSheet(ACTION_BUTTON_STYLE)
+    button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'guardar_consulta_modelo3.svg')))
+    button.setToolTip('Guardar la aplicación del Método racional en un archivo JSON.')
+    return compact_gea_button(button)
+
+
 def compact_gea_button(button):
     """Keep the complete caption visible while reducing vertical chrome."""
     button.setIconSize(QSize(GEA_ICON_SIZE, GEA_ICON_SIZE))
@@ -51,11 +62,10 @@ _TITLE = 'HidroCAUMAX v.1.0 · Guardar Divisoria'
 
 
 def _place_export_button(dialog, button, grouped=True):
-    """Keep Cierre / Divisoria / D8 together without taking button ownership."""
+    """Place Divisoria beside D8 without taking button ownership."""
     frame = dialog.findChild(QFrame, ACTION_FRAME_NAME) if grouped else None
     if frame is not None:
-        # The upper light row contains Cierre and Divisoria, including when
-        # our independently owned export button loads later.
+        # Also accommodate the legacy strip if it was attached independently.
         target = frame.findChild(QHBoxLayout, SAVE_ACTION_ROW_NAME)
         if target is None:
             target = frame.findChild(QHBoxLayout, 'HidroCAUMAXPrimaryActions')

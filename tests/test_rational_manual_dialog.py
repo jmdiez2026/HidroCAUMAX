@@ -118,7 +118,7 @@ class RationalManualDialogTests(unittest.TestCase):
         self.assertTrue(self.owner.property(MANUAL_PROPERTY))
         self.assertTrue(self.native.isHidden())
         self.assertFalse(self.geo.isEnabled())
-        self.assertEqual(self.button.text(), 'Modo normal')
+        self.assertEqual(self.button.text(), 'Modo automático')
         self.assertEqual(self.button.palette().color(QPalette.ButtonText).name(), '#ffffff')
         self.assertTrue(all(not field.isReadOnly() for field in p.fields.values()))
         self.assertEqual(p.climate_combo.currentText(), 'Sin cambio climático')

@@ -624,7 +624,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
     def test_native_footer_has_direct_d8_access_without_cleanup(self):
         binding = self.attach()
         self.assertEqual({button.text() for button in binding.container.findChildren(QPushButton)},
-                         {'Guardar Cierre', 'IC-5.2 Análisis Cuenca', 'Generar capas D8', 'Modo Manual'})
+                         {'Guardar APLICACIÓN', 'IC-5.2 Análisis Cuenca', 'Generar capas D8', 'Modo Manual'})
 
     def test_manual_mode_switch_does_not_modify_native_coordinates_or_calculation(self):
         binding = self.attach()
@@ -675,7 +675,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.assertIn('background-color: #174A79', binding.basin_button.styleSheet())
         self.assertIn('color: #00E5FF; border-color: #00E5FF', binding.basin_button.styleSheet())
         self.assertNotIn('#00E5FF', binding.d8_button.styleSheet())
-        self.assertEqual(binding.action_row.indexOf(binding.basin_button), 1)
+        self.assertEqual(binding.action_row.indexOf(binding.basin_button), 0)
         self.assertEqual(binding.action_row.spacing(), 2)
         self.assertEqual((button.text(), button.styleSheet()), (text, style))
         button.setEnabled(True)
@@ -706,11 +706,11 @@ class RationalLayersBridgeTests(unittest.TestCase):
             binding = self.attach()
             self.app.processEvents()
             save_row = binding.container.findChild(QHBoxLayout, 'HidroCAUMAXSecondaryActions')
-            self.assertEqual(save_row.indexOf(binding.closure_button), 0)
+            self.assertEqual(save_row.indexOf(binding.application_button), -1)
             self.assertEqual(save_row.indexOf(button), 1)
-            self.assertEqual(save_row.indexOf(binding.d8_button), -1)
-            self.assertEqual(binding.action_row.indexOf(binding.d8_button), 0)
-            self.assertEqual(binding.action_row.indexOf(binding.basin_button), 1)
+            self.assertEqual(save_row.indexOf(binding.d8_button), 0)
+            self.assertEqual(binding.action_row.indexOf(binding.application_button), 1)
+            self.assertEqual(binding.action_row.indexOf(binding.basin_button), 0)
             frame = binding.container.findChild(QWidget, 'HidroCAUMAXRationalActionFrame')
             strip = frame.layout()
             self.assertIsInstance(strip, QHBoxLayout)
@@ -724,11 +724,11 @@ class RationalLayersBridgeTests(unittest.TestCase):
             self.assertEqual(binding.manual_button.palette().color(QPalette.ButtonText).name(), '#39ff14')
             column = frame.findChild(QVBoxLayout, 'HidroCAUMAXGEATwoRows')
             self.assertEqual(strip.indexOf(column), 1)
-            self.assertEqual(column.indexOf(save_row), 0)
-            self.assertEqual(column.indexOf(binding.action_row), 1)
+            self.assertEqual(column.indexOf(save_row), 1)
+            self.assertEqual(column.indexOf(binding.action_row), 0)
             self.assertAlmostEqual(logo.pixmap().height() / logo.pixmap().devicePixelRatioF(),
-                                   binding.closure_button.minimumHeight(), delta=1)
-            buttons = (binding.closure_button, button, binding.d8_button, binding.basin_button)
+                                   binding.application_button.minimumHeight(), delta=1)
+            buttons = (binding.basin_button, binding.application_button, binding.d8_button, button)
             centers = [b.mapTo(frame, b.rect().center()).y() for b in buttons]
             self.assertEqual(centers[0], centers[1])
             self.assertEqual(centers[2], centers[3])
@@ -763,7 +763,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
             exporter.start()
             binding = self.attach()
             self.app.processEvents()
-            buttons = (binding.closure_button,
+            buttons = (binding.application_button,
                        self.dialog.findChild(QPushButton, 'btnExportarCuencaAuxiliar'),
                        binding.d8_button, binding.basin_button)
             self.assertTrue(all(b is not None for b in buttons))
@@ -800,11 +800,11 @@ class RationalLayersBridgeTests(unittest.TestCase):
             self.app.processEvents()
             save_row = binding.container.findChild(QHBoxLayout, 'HidroCAUMAXSecondaryActions')
             self.assertIsNotNone(save_row)
-            self.assertEqual(save_row.indexOf(binding.closure_button), 0)
+            self.assertEqual(save_row.indexOf(binding.application_button), -1)
             self.assertEqual(save_row.indexOf(button), 1)
-            self.assertEqual(save_row.indexOf(binding.d8_button), -1)
-            self.assertEqual(binding.action_row.indexOf(binding.d8_button), 0)
-            self.assertEqual(binding.action_row.indexOf(binding.basin_button), 1)
+            self.assertEqual(save_row.indexOf(binding.d8_button), 0)
+            self.assertEqual(binding.action_row.indexOf(binding.application_button), 1)
+            self.assertEqual(binding.action_row.indexOf(binding.basin_button), 0)
             self.assertEqual(binding.action_row.indexOf(button), -1)
             self.assertLessEqual(self.dialog.width(), 650)
             self.assertLessEqual(self.dialog.height(), 600)
@@ -824,7 +824,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
         binding = self.attach()
         self.app.processEvents()
         self.assertLess(self.dialog.width(), original.width())
-        self.assertLessEqual(binding.closure_button.geometry().right(), binding.closure_button.parentWidget().width())
+        self.assertLessEqual(binding.application_button.geometry().right(), binding.application_button.parentWidget().width())
         self.assertLessEqual(self.dialog.height(), original.height())
         self.assertGreater(self.dialog.maximumWidth(), self.dialog.minimumWidth())
         self.assertGreater(self.dialog.maximumHeight(), self.dialog.minimumHeight())
@@ -1159,12 +1159,12 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.assertTrue(binding.basin_button.isEnabled())
         self.assertEqual(binding.basin_button.text(),'IC-5.2 Análisis Cuenca')
         self.assertFalse(binding.basin_button.icon().isNull())
-        self.assertEqual(binding.action_row.indexOf(binding.basin_button), 1)
-        self.assertEqual(binding.action_row.indexOf(binding.d8_button), 0)
+        self.assertEqual(binding.action_row.indexOf(binding.basin_button), 0)
+        self.assertEqual(binding.action_row.indexOf(binding.application_button), 1)
         save_row = binding.container.findChild(QHBoxLayout, 'HidroCAUMAXSecondaryActions')
-        self.assertEqual(save_row.indexOf(binding.closure_button), 0)
-        self.assertEqual(save_row.indexOf(binding.d8_button), -1)
-        self.assertEqual(binding.closure_button.text(), 'Guardar Cierre')
+        self.assertEqual(save_row.indexOf(binding.application_button), -1)
+        self.assertEqual(save_row.indexOf(binding.d8_button), 0)
+        self.assertEqual(binding.application_button.text(), 'Guardar APLICACIÓN')
         self.assertEqual(len(self.dialog.findChildren(QPushButton,BASIN_BUTTON_NAME)),1)
         query=object();calculator=self.dialog.basinCalc
         with patch('caumax_consulta.rational_basin.capture_rational_query',return_value=query) as capture:
@@ -1180,8 +1180,8 @@ class RationalLayersBridgeTests(unittest.TestCase):
         exporter = RationalExportBridge(self.iface)
         try:
             binding = self.attach()
-            point = binding.closure_button
-            original = (point.text(), point.toolTip(), point.styleSheet())
+            save = binding.application_button
+            original = (save.text(), save.toolTip(), save.styleSheet())
             for cycle in range(2):
                 binding.manual_button.click()
                 if cycle == 0:
@@ -1191,13 +1191,13 @@ class RationalLayersBridgeTests(unittest.TestCase):
                     self.bridge.scan()
                     self.app.processEvents()
                 boundary = self.dialog.findChild(QPushButton, SAVE_NAME)
-                self.assertEqual(binding.manual_button.text(), 'Modo normal')
-                self.assertEqual(point.text(), 'Guardar punto de estudio')
-                self.assertIn('#174A79', point.styleSheet())
+                self.assertEqual(binding.manual_button.text(), 'Modo automático')
+                self.assertEqual(save.text(), 'Guardar APLICACIÓN')
+                self.assertIn('#D9F0FF', save.styleSheet())
                 for button in (boundary, binding.d8_button):
                     self.assertFalse(button.isEnabled())
                     self.assertTrue(button.isHidden())
-                visible = [binding.manual_button, point, binding.basin_button]
+                visible = [binding.manual_button, binding.basin_button, save]
                 self.assertTrue(all(b.isEnabled() and b.isVisible() for b in visible))
                 self.assertEqual(len({b.geometry().center().y() for b in visible}), 1)
                 for left, right in zip(visible, visible[1:]):
@@ -1211,123 +1211,123 @@ class RationalLayersBridgeTests(unittest.TestCase):
                 self.bridge.scan()
                 exporter.scan()
                 self.app.processEvents()
-                self.assertEqual((point.text(), point.toolTip(), point.styleSheet()), original)
+                self.assertEqual((save.text(), save.toolTip(), save.styleSheet()), original)
                 self.assertTrue(binding.d8_button.isVisible() and boundary.isVisible())
-                self.assertEqual(point.y(), boundary.y())
-                self.assertLess(point.y(), binding.d8_button.y())
+                self.assertEqual(save.y(), binding.basin_button.y())
+                self.assertLess(save.y(), binding.d8_button.y())
         finally:
             exporter.stop()
 
-    def test_study_point_export_uses_only_valid_manual_coordinates(self):
-        from caumax_consulta import rational_layers_bridge as ui
-        from caumax_consulta import rational_manual_dialog as manual
+    def test_manual_save_shortcut_uses_manual_form_without_a_point(self):
         binding = self.attach()
-        native = (self.dialog.txtX.text(), self.dialog.txtY.text())
+        binding.manual_button.click()
+        with patch.object(binding.manual_mode.panel, 'save_application') as save:
+            binding.application_button.click()
+            save.assert_called_once_with()
+        self.assertNotIn('Guardar punto de estudio',
+                         [button.text() for button in binding.container.findChildren(QPushButton)])
+
+    def test_open_project_recovers_manual_footer_and_inputs_without_creating_a_basin(self):
+        from caumax_consulta import native_plugin, project_native_restore
+        from qgis.PyQt.QtWidgets import QFileDialog, QMessageBox
+        binding = self.attach()
         binding.manual_button.click()
         panel = binding.manual_mode.panel
-        output = Path(self.temp.name) / 'estudio.shp'
-        with patch.object(ui.QFileDialog, 'getSaveFileName') as chooser, \
-                patch.object(ui.QMessageBox, 'warning') as warning, \
-                patch('caumax_consulta.storage_layout.results_root', return_value=Path(self.temp.name)), \
-                patch.object(manual, 'query_zone', return_value=({}, {}, {})), \
-                patch.object(manual, 'query_correctors', return_value=({}, {}, {})):
-            binding.closure_button.click()
-            chooser.assert_not_called()
-            self.assertIn('X e Y', panel.point_status.text())
-            panel.select_point(QgsPointXY(353387.14651812, 4725249.11019012), panel.crs)
-            layer_id = panel.point_layer_id
-            chooser.return_value = ('', '')
-            binding.closure_button.click()
-            self.assertEqual(chooser.call_count, 1)
-            self.assertIn('Guardar punto de estudio', chooser.call_args.args[1])
-            self.assertEqual(Path(chooser.call_args.args[2]).name,
-                             'IC-5.2 Método Racional Punto de estudio.shp')
-            chooser.return_value = (str(output.with_suffix('')), 'Shapefile (*.shp)')
-            binding.closure_button.click()
-            self.bridge.scan()
-            self.assertEqual(chooser.call_count, 2)
-            self.assertIn(output.name, panel.point_status.text())
-            self.assertEqual(panel.point_layer_id, layer_id)
-            self.assertTrue(output.is_file())
-            saved = QgsVectorLayer(str(output), 'Punto', 'ogr')
-            try:
-                self.assertTrue(saved.isValid())
-                self.assertEqual(saved.featureCount(), 1)
-                self.assertEqual(saved.crs().authid(), 'EPSG:25830')
-                self.assertEqual(saved.geometryType(), QgsWkbTypes.PointGeometry)
-                self.assertLess(next(saved.getFeatures()).geometry().asPoint().distance(panel.point), 1e-7)
-            finally:
-                if saved.dataProvider() is not None:
-                    saved.dataProvider().forceReload()
-                sip.delete(saved)
-            panel.x.clear()
-            binding.closure_button.click()
-            self.assertEqual(chooser.call_count, 2)
-            panel.x.setText('350123,12345678')
-            panel.y.setText('4678000,50')
-            chooser.return_value = ('', '')
-            with patch('caumax_consulta.closure_layers.export_closure') as export:
-                binding.closure_button.click()
-                export.assert_not_called()
-                chooser.return_value = (str(output), 'Shapefile (*.shp)')
-                export.return_value = (output, None)
-                binding.closure_button.click()
-                self.assertEqual(export.call_args.args[:2], (350123.12345678, 4678000.5))
-            warning.assert_not_called()
-        binding.manual_button.click()
-        self.assertEqual((self.dialog.txtX.text(), self.dialog.txtY.text()), native)
-        self.assertIsNone(QgsProject.instance().mapLayer(layer_id))
+        for key, text in dict(area='3', tc='0,5', pd='86,81', torrentiality='10',
+                              p0='8,27', beta='1', ft='1').items():
+            panel.fields[key].setText(text)
+        expected = panel.result
+        self.assertAlmostEqual(expected.flow, 30.10, places=2)
+        folder = Path(self.temp.name)
+        filename = str(folder / 'aplicacion.json')
+        plugin = SimpleNamespace(iface=self.iface, _rational_layers=self.bridge,
+                                 _rational_inputs=Mock(), _rational=Mock(), _updates=Mock())
+        action = Mock()
+        action.trigger.side_effect = lambda: (self.dialog.show(), self.app.processEvents())
+        with patch('caumax_consulta.consultation_paths.application_directory', return_value=folder), \
+                patch('caumax_consulta.consultation_paths.consultation_directory', return_value=folder), \
+                patch('caumax_consulta.storage_layout.results_root', return_value=folder), \
+                patch.object(QFileDialog, 'getSaveFileName', return_value=(filename, '')), \
+                patch.object(QFileDialog, 'getOpenFileName', return_value=(filename, '')), \
+                patch.object(project_native_restore, '_native_action', return_value=action) as route, \
+                patch.object(project_native_restore, '_show_restored_basin') as basin, \
+                patch.object(QMessageBox, 'critical') as error:
+            binding.application_button.click()
+            binding.manual_button.click()
+            self.dialog.hide()
+            native_plugin.NativeCaumaxPlugin._open_saved_project(plugin)
+            self.app.processEvents()
+            error.assert_not_called()
+            route.assert_called_once_with(self.iface, 'rational')
+            basin.assert_not_called()
+        self.assertTrue(binding.manual_mode.active)
+        self.assertEqual(binding.manual_mode.panel.result, expected)
+        self.assertEqual(binding.manual_button.text(), 'Modo automático')
+        self.assertTrue(binding.application_button.isEnabled())
 
-    def test_gea_button_saves_rational_closure(self):
-        from caumax_consulta import rational_layers_bridge as ui
-        from caumax_consulta import closure_layers
-        current = self.attach()
-        self.dialog.txtX.setText('353387,14651812')
-        self.dialog.txtY.setText('4725249,11019012')
-        self.assertEqual(current.closure_button.text(), 'Guardar Cierre')
-        # Exercise the actual SHP writer, not a mock of the imported module:
-        # saved closures must be valid on disk but absent from the QGIS tree.
-        from qgis.core import QgsProject, QgsVectorLayer
-        output = Path(self.temp.name) / 'Cierre_353387_4725249.shp'
-        with patch.object(ui.QFileDialog, 'getSaveFileName',
-                          return_value=(str(output), 'Shapefile (*.shp)')) as chooser, \
-             patch.object(ui.QMessageBox, 'warning') as warnings:
-            current.closure_button.click()
-        warnings.assert_not_called()
-        chooser.assert_called_once()
-        self.assertEqual(Path(chooser.call_args.args[2]).name,
-            'IC-5.2 Método Racional Punto de Cierre.shp')
-        self.assertTrue(output.is_file(), f'No se generó el SHP: {current.error.text()}')
-        saved = QgsVectorLayer(str(output), 'Cierre verificado', 'ogr')
-        try:
-            self.assertTrue(saved.isValid())
-            self.assertEqual(saved.featureCount(), 1)
-            point = next(saved.getFeatures()).geometry().asPoint()
-            self.assertAlmostEqual(point.x(), 353387.14651812, places=6)
-            self.assertAlmostEqual(point.y(), 4725249.11019012, places=6)
-            self.assertEqual(saved.crs().authid(), 'EPSG:25830')
-        finally:
-            if saved.dataProvider() is not None:
-                saved.dataProvider().forceReload()
-            sip.delete(saved)
-        self.assertFalse(any(
-            layer.source().split('|', 1)[0] == str(output)
-            for layer in QgsProject.instance().mapLayers().values()))
-        self.assertIn(str(output), current.error.text())
-
-    def test_default_rational_closure_filename_is_fixed_in_generated_layers_directory(self):
-        from caumax_consulta import rational_layers_bridge as ui
+    def _save_fixture(self):
+        detail = QDialog(self.dialog)
+        detail.analysis = object()
+        detail.save_project_button = QPushButton(detail)
+        saved = Mock()
+        detail.save_project_button.clicked.connect(saved)
+        detail.query = NativeQuery(None, 100, 1, 2, self.canvas.mapSettings().destinationCrs(),
+                                   self.paths['FLOWDIRS'], self.paths['MDT'], 'Cuenca',
+                                   source_kind='rational', rational_context={'fingerprint': 'test'})
+        detail.set_rational_input_handler = Mock()
+        detail.update_rational_query = Mock()
+        self.bridge.on_basin_requested = Mock(
+            side_effect=lambda native, query: self.bridge.register_basin_display(native, detail))
         binding = self.attach()
-        self.dialog.txtX.setText('338325,6')
-        self.dialog.txtY.setText('4600621,8')
-        with patch('caumax_consulta.storage_layout.results_root', return_value=Path(self.temp.name)), \
-                patch.object(ui.QFileDialog, 'getSaveFileName', return_value=('', '')) as chooser:
-            binding.closure_button.click()
-        self.assertEqual(chooser.call_count, 1)
-        suggested = Path(chooser.call_args.args[2])
-        self.assertEqual(suggested, Path(self.temp.name) / 'Capas_Generadas' /
-                         'IC-5.2 Método Racional Punto de Cierre.shp')
-        self.assertEqual(chooser.call_args.args[3], 'Shapefile (*.shp)')
+        self.assertFalse(binding.application_button.isEnabled())
+        self.complete_parameters(binding)
+        self.assertTrue(binding.application_button.isEnabled())
+        return binding, detail, saved
+
+    def test_normal_save_opens_detail_once_and_waits_for_current_analysis(self):
+        binding, detail, saved = self._save_fixture()
+        detail._task = object()
+        with patch('caumax_consulta.rational_basin.capture_rational_query', return_value=detail.query):
+            binding.application_button.click()
+            binding.application_button.click()
+        self.bridge.on_basin_requested.assert_called_once_with(self.dialog, detail.query)
+        self.assertFalse(binding.application_button.isEnabled())
+        saved.assert_not_called()
+        detail._task = None
+        detail.save_project_button.setEnabled(False)
+        self.bridge.scan()
+        saved.assert_not_called()
+        detail.save_project_button.setEnabled(True)
+        self.bridge.scan()
+        self.bridge.scan()
+        saved.assert_called_once()
+        with patch('caumax_consulta.rational_layers_bridge.rational_query_with_flow',
+                   return_value=detail.query):
+            binding.application_button.click()
+        self.assertEqual(saved.call_count, 2)
+        self.assertEqual(self.bridge.on_basin_requested.call_count, 1)
+
+    def test_pending_save_discarded_on_study_change(self):
+        binding, detail, saved = self._save_fixture()
+        detail._task = object()
+        with patch('caumax_consulta.rational_basin.capture_rational_query', return_value=detail.query):
+            binding.application_button.click()
+        self.dialog.txtX.setText('345678')
+        detail._task = None
+        self.bridge.scan()
+        self.assertIsNone(binding.pending_save)
+        saved.assert_not_called()
+
+    def test_pending_save_discarded_on_period_change(self):
+        binding, detail, saved = self._save_fixture()
+        detail._task = object()
+        with patch('caumax_consulta.rational_basin.capture_rational_query', return_value=detail.query):
+            binding.application_button.click()
+        self.dialog.comboReturnPeriod.setCurrentText('5')
+        detail._task = None
+        self.bridge.scan()
+        self.assertIsNone(binding.pending_save)
+        saved.assert_not_called()
 
     def test_frequency_anchors_are_captured_from_the_successful_native_calculation(self):
         binding = self.attach()

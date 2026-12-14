@@ -458,7 +458,7 @@ class NativeCaumaxPlugin(QObject):
                 raise ValueError('Selecciona un JSON de HidroCAUMAX o un archivo .hidrocuenca.')
             from .session_store import load_session
             from .project_native_restore import open_native_session
-            saved = load_session(source)  # Integrity, limits and schema validation.
+            saved = load_session(source, allow_manual=True)
             open_native_session(self, saved)
         except Exception as error:
             QMessageBox.critical(self.iface.mainWindow(), 'Abrir proyecto', str(error))

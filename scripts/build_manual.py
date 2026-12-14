@@ -15,13 +15,19 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak, Flowable
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak, Flowable, Image
 import pypdfium2
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'src' / 'caumax_consulta' / 'docs' / 'manual'
 RAMP_SOURCE = ROOT / 'src' / 'caumax_consulta' / 'po_style.py'
-REVISION = '1.0.136'
+MANUAL_BARS = {
+    'Botones junto al logotipo de GEA': 'barra-automatica.png',
+    '5. Guarda antes de cambiar de modo': 'barra-manual.png',
+    'Las cinco pestañas de IC-5.2 Análisis Cuenca': 'analisis-manual.png',
+}
+FIGURES = ROOT / 'scripts' / 'manual_assets'
+REVISION = '1.0.137'
 REVIEW_DATE = '14/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -118,10 +124,10 @@ CHAPTERS = [
    ('3. Revisa los datos', 'Puedes modificar cualquiera de las <b>19 variables intermedias</b>. Cada cambio válido recalcula las variables que dependen de él y el caudal. La marca verde identifica una sustitución manual. Borra el valor para recuperar el automático. Al elegir otro cierre se descartan las sustituciones del anterior.'),
    ('4. Abre IC-5.2 Análisis Cuenca', 'Con un MDT más fino que 500 m, el área y el tiempo de concentración del curso principal <b>Tc(L)</b> pasan al cálculo. Para utilizar <b>Tc(L10-85)</b> se pide confirmación. Comprueba también la media de P₀ de la fuente seleccionada y la precipitación para el T de cálculo. Los recortes y el terreno pueden cambiar estas medias.'),
    ('Botones junto al logotipo de GEA', None),
-   ('Si un botón está desactivado', 'Mientras mantengas sustituciones manuales, el informe y el ajuste de frecuencia originales de CAUMAX pueden quedar desactivados porque utilizan las entradas originales. Borra las sustituciones para recuperar esos cálculos.'),
+   ('5. Guarda el trabajo', 'Con la cuenca calculada, pulsa <b>Guardar APLICACIÓN</b>. Si aún no has abierto el análisis, se abrirá y el programa esperará a que esté listo para pedirte el nombre del archivo JSON. Para exportar el cierre a SHP, usa <b>Guardar Cierre</b> dentro del análisis.'),
  ], [
-   ('Fila superior','Logotipo de GEA, Guardar Cierre y Guardar Divisoria.'),
-   ('Fila inferior','Modo Manual, Generar capas D8 e IC-5.2 Análisis Cuenca.'),
+   ('Fila superior','Logotipo de GEA · IC-5.2 Análisis Cuenca · Guardar APLICACIÓN'),
+   ('Fila inferior','Modo Manual · Generar capas D8 · Guardar Divisoria'),
  ]),
  ('Método Racional: variables y colores', [
    ('Cómo leer las celdas en modo normal', 'El fondo azul claro señala Pd-T. La tasa Ccc se distingue en rojo. Las cifras de A, I, C y Kt están en negrita y el resultado Q tiene fondo verde claro. Puedes escribir también en los campos calculados.'),
@@ -143,13 +149,13 @@ CHAPTERS = [
    ('2. Sitúa el punto si necesitas datos del mapa', 'Pulsa <b>Seleccionar en mapa</b> y haz clic en el lugar de estudio. Puedes ver Google Terrain y el grupo <b>Red 10 km²</b> de CAUMAX_CAPAS. El clic conserva la posición del ratón aunque coincida con un cauce. También puedes escribir X e Y en ETRS89 / UTM 30N.'),
    ('3. Comprueba el círculo rojo', 'El polígono temporal tiene <b>500 m de radio</b> y fondo transparente. Las medias de Pd-T, I1/Id y, si procede, Ccc ponderan la superficie de cada celda dentro del círculo. La región hidrológica que contiene el <b>centro</b> determina βm y FT. Si eliges otro punto, el programa sustituye el círculo y vuelve a consultar esos cinco datos.'),
    ('4. Introduce los datos de la cuenca', 'Escribe el <b>área real</b> en km², el <b>P₀ básico</b> en mm y <b>Tc</b> en horas. Para estimar Tc también puedes introducir longitud, cota máxima y cota mínima. El límite de 50 km² se aplica al área introducida. El círculo solo sirve para consultar la cartografía.'),
-   ('5. Conserva la ubicación', '<b>Guardar punto de estudio</b> exporta el centro como SHP de puntos en EPSG:25830. Al pulsar <b>Modo normal</b> se retira el círculo temporal y se recupera el cálculo anterior con su cierre. Guardar Divisoria y Generar capas D8 corresponden al modo normal.'),
+   ('5. Guarda antes de cambiar de modo', 'La fila inferior contiene <b>Modo automático</b>, <b>IC-5.2 Análisis Cuenca</b> y <b>Guardar APLICACIÓN</b>. Guarda el JSON para continuar más tarde, incluso si faltan datos o trabajas sin punto. Al volver al modo automático se retira el círculo temporal y se recupera la cuenca anterior.'),
  ]),
  ('Modo Manual y análisis IC-5.2', [
    ('Datos de entrada', 'El texto y los valores son negros. La tabla resume el significado del fondo de cada celda. La marca verde indica que has fijado un valor. Al borrarlo se recupera el cálculo automático cuando hay datos suficientes.'),
    ('Colores del formulario', None),
    ('Cuándo se calcula el caudal', 'Cada cambio actualiza los resultados disponibles. Si escribes Tc, ese dato prevalece sobre la estimación por longitud y cotas. Si quieres utilizar un corrector igual a la unidad, escribe <b>1</b>. Comprueba los campos pendientes si el caudal queda vacío.'),
-   ('Las cinco pestañas de IC-5.2 Análisis Cuenca', 'El análisis se abre en <b>Aguacero Bloques</b>. Puedes elegir la duración y la distribución de la lluvia, comparar estados de humedad y examinar la escorrentía por intervalos.'),
+   ('Las cinco pestañas de IC-5.2 Análisis Cuenca', 'El análisis se abre en <b>Aguacero Bloques</b>. Puedes elegir la duración y la distribución de la lluvia, comparar estados de humedad y examinar la escorrentía por intervalos. El botón <b>Guardar APLICACIÓN</b> de la esquina superior derecha del recuadro verde guarda los mismos datos que el del formulario, desde cualquiera de las cinco pestañas.'),
    ('Caudales Máximos (Qp-T) y Lluvias Máximas (Pd-T)', 'Consulta las curvas en ambos sentidos. Usa <b>Editar Pd y Ccc por periodo…</b> para completar la serie, incluso sin punto. Modifica el periodo activo en el formulario. Los valores manuales de βm y FT se aplican a la serie y los ajustes de lluvia e intensidad corresponden al periodo elegido.'),
    ('Umbral Po y Agroclimático', 'Con un punto puedes comparar los dos mapas de P₀ y consultar suelos, usos, hidrogeología y clima del círculo. Las medias son orientativas y conservas el P₀ introducido. El modo manual carece de divisoria, por lo que se omiten Morfometría, el perfil longitudinal y la curva hipsométrica.'),
  ], [
@@ -369,19 +375,20 @@ CHAPTERS = [
    ('Nombres propuestos', 'Para P₀, ambos diálogos sugieren <b>Umbral Escorrentia Po_100x100.tif</b> o <b>Umbral Escorrentia Po_500x500.tif</b>, según la resolución de la capa base. Para Pd-T, ambos diálogos sugieren <b>Pd-T100.tif</b> para 100 años, <b>Pd-T25.tif</b> para 25 años y el nombre equivalente para los demás períodos del selector. Puedes cambiar el destino.'),
    ('Gráficos vinculados a sus tablas', 'Pulsa <b>Exportar XLS</b> en la esquina superior derecha de la <b>Curva Hipsométrica</b>, el <b>Perfil Longitudinal Curso Principal</b> o el par de gráficas <b>Pd vs. T</b> y <b>T vs. Pd</b>. El libro contiene los datos en tablas y los gráficos vinculados a las celdas del propio archivo.'),
    ('Elegir el formato Excel', 'El formato predeterminado es <b>XLSX</b>. <b>Excel 97-2003 (.xls)</b> se ofrece cuando hay un conversor compatible y el contenido cabe en los límites del formato. Conserva el libro XLSX si necesitas trabajar con una serie extensa.'),
-   ('Informe PDF y sesión de trabajo', 'Cuando hay una cuenca delimitada, el pie <b>Informe</b> permanece visible debajo de las seis pestañas. Usa <b>Informe (PDF)</b> para documentar la cuenca. Usa <b>Guardar Aplicación</b> o <b>Guardar consulta Caudales SNZI</b> para recuperar más adelante el estado del análisis y las copias editadas.'),
+   ('Informe PDF y sesión de trabajo', 'Cuando hay una cuenca delimitada, el pie <b>Informe</b> permanece visible debajo de las seis pestañas. Usa <b>Informe (PDF)</b> para documentar la cuenca. Usa <b>Guardar APLICACIÓN</b> o <b>Guardar consulta Caudales SNZI</b> para recuperar más adelante el estado del análisis y las copias editadas.'),
  ]),
  ('Guardar cierres, divisorias y aplicaciones', [
-   ('Guardar Cierre', 'En el análisis, guarda la posición de la cruz azul. Desde la barra GEA, guarda el punto del cálculo nativo de CAUMAX. En todos los diálogos propone <b>IC-5.2 Método Racional Punto de Cierre.shp</b>. Puedes cambiar el nombre o elegir otra carpeta.'),
+   ('Guardar Cierre', 'Dentro del análisis de cuenca, pulsa <b>Guardar Cierre</b> para exportar la posición de la cruz azul. El nombre propuesto es <b>IC-5.2 Método Racional Punto de Cierre.shp</b>. Puedes elegir otra carpeta o cambiar el nombre.'),
    ('Guardar Divisoria', 'Exporta la divisoria del cálculo a SHP o GeoPackage. El nombre SHP propuesto es <b>IC-5.2 Método Racional Divisoria.shp</b> en todos los diálogos. En la barra GEA, la carpeta sugerida es <b>C:\\HidroCAUMAX\\Capas_Generadas</b>. Conserva juntos los archivos auxiliares del SHP y el estilo QML cuando se genere.'),
-   ('Guardar Aplicación', 'En el análisis de cuenca IC-5.2, esta acción guarda un JSON en <b>C:\\HidroCAUMAX\\IC-5.2 Aplicaciones</b>. El nombre identifica el cierre, por ejemplo <b>IC-5.2 Método Racional_X347325_Y4682200.json</b>.'),
+   ('Guardar APLICACIÓN en modo automático', r'Pulsa el botón de la barra GEA o el del análisis IC-5.2. Ambos proponen guardar un JSON en <b>C:\HidroCAUMAX\IC-5.2 Aplicaciones</b>. El nombre identifica el cierre. Espera a que termine el cálculo antes de cambiar de punto o periodo.'),
+   ('Guardar APLICACIÓN en modo manual', 'El JSON conserva el periodo, el escenario climático, el punto opcional, los valores de referencia y los que has escrito. También guarda los ajustes del aguacero y las ediciones de Pd y Ccc por periodo. Puedes guardar un cálculo incompleto y terminarlo más tarde.'),
    ('Guardar consulta SNCZI', 'Usa <b>Guardar consulta Caudales SNZI</b> en el análisis de la consulta de caudales máximos. Se propone la carpeta <b>ConsultaMapasMaximos</b>. Los datos de ambos procesos siguen separados y no se renombran de forma indiscriminada. En la cuenca IC-5.2, <b>Abrir Aplicación</b> permite recuperar aplicaciones del mismo método.'),
    ('Antes de guardar', 'Verifica coordenadas, resolución, caudales, geometría y estado de los recortes. Si el guardado muestra algún aviso, lee qué resultados ha podido conservar.'),
  ]),
  ('Abrir proyecto: identificación automática', [
    ('Una sola entrada', 'El botón <b>Abrir proyecto</b> de la barra superior permite elegir un JSON de cualquiera de las dos carpetas de C:\\HidroCAUMAX o un paquete <b>.hidrocuenca</b>. El JSON recupera los formularios y los resultados históricos. El paquete carga las capas con sus estilos y recupera su encuadre en EPSG:25830.'),
-   ('Identificación por contenido', 'HidroCAUMAX distingue la consulta SNCZI de la aplicación IC-5.2 mediante el contenido del JSON. Puedes seleccionar el archivo desde otra carpeta aunque se haya cambiado su nombre.'),
-   ('Restauración', 'Según el tipo, se abre el diálogo oficial <b>consulta de capas de caudales máximos (SNCZI)</b> o <b>Método Racional IC-5.2</b>, junto a la ventana HidroCAUMAX que recupera el análisis completo y sus estados válidos. Los campos nativos recuperados se muestran como <b>instantánea histórica</b>: no se reconstruye el objeto original de cálculo CAUMAX ni se recalculan rásteres en silencio. Para generar un cálculo o informe nativo nuevo, hay que ejecutarlo expresamente.'),
+   ('Cómo recuperar un cálculo manual', 'Selecciona el JSON en <b>Abrir proyecto</b> de la barra superior. HidroCAUMAX reconoce el contenido, abre el formulario manual y recalcula con los datos guardados. Si elegiste un punto, vuelve a dibujar el círculo de 500 m. Pulsa <b>IC-5.2 Análisis Cuenca</b> para retomar el aguacero. Las consultas cartográficas auxiliares se actualizan al entrar en sus pestañas.'),
+   ('Consultas SNCZI y aplicaciones con cuenca', 'Se abren el formulario de CAUMAX y el análisis guardado. Los valores del formulario son una instantánea histórica. Para obtener un nuevo cálculo nativo o un informe actualizado, vuelve a ejecutar el cálculo. Puedes cambiar de carpeta o renombrar el JSON sin alterar su contenido.'),
    ('Seguridad y trazabilidad', 'Un JSON inválido, con campos duplicados, corrupto, demasiado grande o sin integridad suficiente produce un error comprensible y no modifica la sesión vigente. El lector conserva la validación del formato y no carga ni ejecuta contenido externo.'),
    ('Compatibilidad', 'Los archivos históricos <b>.caumax.json</b> siguen siendo aceptados. <b>Abrir proyecto</b> también admite paquetes <b>.hidrocuenca</b> para cargar sus capas.'),
  ]),
@@ -565,6 +572,12 @@ for num, (name, entries, *tables) in enumerate(CHAPTERS, 1):
         story.append(Spacer(1, 8))
     for key,body in entries:
         story.append(para(escape(key),'h2'))
+        if key in MANUAL_BARS:
+            bar = Image(str(FIGURES / MANUAL_BARS[key]))
+            bar.drawWidth = min(480, bar.imageWidth * .90)
+            bar.drawHeight = bar.imageHeight * bar.drawWidth / bar.imageWidth
+            bar.hAlign = 'LEFT'
+            story.extend([bar, Spacer(1, 6)])
         if body: story.append(para(body))
         if name == 'Ejemplo con seis bloques de cinco minutos' and key.startswith('2.'):
             story.append(RainfallExample())
@@ -689,6 +702,9 @@ def build_manual():
                 for path in (Path(__file__).resolve(), RAMP_SOURCE)
             },
         }
+        for name in MANUAL_BARS.values():
+            path = FIGURES / name
+            manifest['sources_sha256'][path.relative_to(ROOT).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
         index_file = staging / 'pages.json'
         index_file.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n',
                               encoding='utf-8', newline='\n')

@@ -15,14 +15,14 @@ from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QObject, QTimer, Qt
 from qgis.PyQt.QtGui import QIcon, QPixmap
 from qgis.PyQt.QtWidgets import (
-    QApplication, QBoxLayout, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QMessageBox,
+    QApplication, QBoxLayout, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
     QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
 )
 from qgis.core import (QgsCoordinateReferenceSystem, QgsCoordinateTransform,
                        QgsPointXY, QgsProject, QgsCsException)
 
 from .rational_export import (BUTTON_NAME as SAVE_BUTTON_NAME,
-    ACTION_FRAME_NAME, ACTION_BUTTON_STYLE, EXPORT_OWNER_PROPERTY, SAVE_CLOSURE_NAME,
+    ACTION_FRAME_NAME, ACTION_BUTTON_STYLE, EXPORT_OWNER_PROPERTY, application_button,
     SAVE_ACTION_ROW_NAME, compact_gea_button, _place_export_button)
 from .rational_frequency import PERIODS, capture_frequency
 from .rational_manual_dialog import (MANUAL_BUTTON_NAME, MANUAL_PROPERTY, MANUAL_STYLE,
@@ -40,8 +40,6 @@ RATIONAL_CRS = 'EPSG:25830'  # CAUMAX's native outletPoint() is UTM 30N, never c
 BUTTON_NAME = 'btnGenerarCapasResolucionMejoradaHidroCAUMAX'
 PANEL_NAME = 'HidroCAUMAXRationalLayersContainer'
 BASIN_BUTTON_NAME = 'btnCuencaHidrograficaRacionalHidroCAUMAX'
-CLOSURE_TOOLTIP = 'Guardar el punto exacto seleccionado en un SHP amarillo y cargarlo en QGIS.'
-STUDY_POINT_TEXT = 'Guardar punto de estudio'
 BASIN_BUTTON_STYLE = '''
 QPushButton { border: 1px solid #12395F; border-radius: 3px; padding: 1px 3px; }
 ''' + ANALYSIS_BUTTON_COLORS + BASIN_ANALYSIS_ACCENT
@@ -141,7 +139,8 @@ class _Binding:
     fitting: bool = False
     basin_button: object = None
     d8_button: object = None
-    closure_button: object = None
+    application_button: object = None
+    pending_save: object = None
     manual_button: object = None
     manual_mode: object = None
     native_height: object = None
@@ -641,6 +640,7 @@ class RationalLayersBridge(QObject):
         binding.basin_ready = binding.parameters_validated = False
         self._unblock_p0(binding)
         binding.basin_stamp = binding.source_signature = None
+        binding.pending_save = None
         binding.generation += 1
         binding.basin_message = message
         self._invalidate_flow(binding)
@@ -650,6 +650,7 @@ class RationalLayersBridge(QObject):
             else:
                 binding.basin_button.setEnabled(False)
                 binding.basin_button.setToolTip(message)
+                binding.application_button.setEnabled(False)
         if binding.d8_button is not None:
             binding.d8_button.setEnabled(False)
             binding.d8_button.setToolTip(message)
@@ -716,7 +717,7 @@ class RationalLayersBridge(QObject):
 
     def _sync_basin(self, binding):
         if binding.dialog.property(MANUAL_PROPERTY):
-            binding.closure_button.setEnabled(True)
+            binding.application_button.setEnabled(True)
             binding.d8_button.setEnabled(False)
             binding.basin_button.setEnabled(True)
             binding.basin_button.setToolTip(
@@ -726,6 +727,7 @@ class RationalLayersBridge(QObject):
         self._queue_linked_storm_inputs(binding)
         if binding.calculating:
             binding.basin_button.setEnabled(False)
+            binding.application_button.setEnabled(False)
             binding.d8_button.setEnabled(False)
             return
         if binding.basin_ready:
@@ -743,6 +745,8 @@ class RationalLayersBridge(QObject):
         display = self._linked_basin(binding)
         pending = display is not None and (
             getattr(display, '_resolution_pending', False) or getattr(display, '_saving_project', False))
+        binding.application_button.setEnabled(
+            binding.basin_button.isEnabled() and not pending and binding.pending_save is None)
         binding.d8_button.setEnabled(binding.basin_ready and not pending)
         binding.d8_button.setToolTip(
             'Espera a que termine la actualización de la cuenca.' if pending else
@@ -900,7 +904,7 @@ class RationalLayersBridge(QObject):
                 display.show()
                 display.raise_()
                 display.activateWindow()
-                return
+                return display
             from .rational_basin import capture_rational_query
 
             query = capture_rational_query(binding.dialog, flow_result=binding.flow_result,
@@ -912,6 +916,7 @@ class RationalLayersBridge(QObject):
             self._compact_native_layout(binding)
             binding.query_opened = True
             binding.error.hide()
+            return self._linked_basin(binding)
         except Exception as error:
             binding.error.setText('No se pudo abrir la cuenca de Método racional: ' + str(error))
             binding.error.show()
@@ -923,6 +928,8 @@ class RationalLayersBridge(QObject):
             try:
                 self._group_save_button(binding)
                 self._sync_basin(binding)
+                if binding.pending_save is not None:
+                    self._finish_application_save(binding)
                 if binding.decimal_presentation is not None:
                     binding.decimal_presentation.sync()
                 if binding.intermediate_edits is not None and not binding.calculating:
@@ -970,13 +977,8 @@ class RationalLayersBridge(QObject):
         action_row.setObjectName('HidroCAUMAXPrimaryActions')
         action_row.setContentsMargins(0, 0, 0, 0)
         action_row.setSpacing(2)
-        closure_button = QPushButton('Guardar Cierre', frame)
-        closure_button.setObjectName(SAVE_CLOSURE_NAME)
-        closure_button.setStyleSheet(ACTION_BUTTON_STYLE)
-        closure_button.setIcon(QIcon(str(
-            Path(__file__).parent / 'assets' / 'guardar_cierre_modelo3.svg')))
-        compact_gea_button(closure_button)
-        closure_button.setToolTip(CLOSURE_TOOLTIP)
+        save_application = application_button(frame)
+        save_application.setEnabled(False)
         basin_button = QPushButton('IC-5.2 Análisis Cuenca', frame)
         basin_button.setObjectName(BASIN_BUTTON_NAME)
         # Model 3 chosen by the user: watershed outline with a magnifying glass,
@@ -996,9 +998,9 @@ class RationalLayersBridge(QObject):
         compact_gea_button(d8_button)
         d8_button.setToolTip(D8_RATIONAL_TOOLTIP)
         d8_button.setEnabled(False)
-        save_row.addWidget(closure_button, 1)
-        action_row.addWidget(d8_button, 1)
         action_row.addWidget(basin_button, 1)
+        action_row.addWidget(save_application, 1)
+        save_row.addWidget(d8_button, 1)
         logo = QLabel(frame)
         logo.setObjectName('HidroCAUMAXSharedGEALogo')
         logo.setToolTip('GEA · Universidad de Valladolid')
@@ -1007,7 +1009,7 @@ class RationalLayersBridge(QObject):
         pixmap = QPixmap(str(LOGO_PATH))
         if not pixmap.isNull():
             pixel_ratio = frame.devicePixelRatioF()
-            height = closure_button.minimumHeight()
+            height = save_application.minimumHeight()
             logo_pixmap = pixmap.scaledToHeight(round(height * pixel_ratio), Qt.SmoothTransformation)
             logo_pixmap.setDevicePixelRatio(pixel_ratio)
             logo.setPixmap(logo_pixmap)
@@ -1027,8 +1029,8 @@ class RationalLayersBridge(QObject):
         buttons_column.setObjectName('HidroCAUMAXGEATwoRows')
         buttons_column.setContentsMargins(0, 0, 0, 0)
         buttons_column.setSpacing(2)
-        buttons_column.addLayout(save_row)
         buttons_column.addLayout(action_row)
+        buttons_column.addLayout(save_row)
         rows.addLayout(buttons_column, 1)
         layout.addWidget(frame)
         error = QLabel(container)
@@ -1060,7 +1062,7 @@ class RationalLayersBridge(QObject):
         setattr(dialog, _PRECIPITATION_SERIES, binding.precipitation_series_reader)
         binding.basin_button, binding.action_row = basin_button, action_row
         binding.d8_button = d8_button
-        binding.closure_button = closure_button
+        binding.application_button = save_application
         binding.manual_button = manual_button
         binding.manual_mode = RationalManualMode(dialog, self.iface, container, manual_button)
         binding.recalculation_timer = QTimer(container)
@@ -1075,8 +1077,8 @@ class RationalLayersBridge(QObject):
         key = id(dialog)
         self._bindings[key] = binding
         self._connect(binding, manual_button.clicked, lambda *_: self._toggle_manual(binding))
-        self._connect(binding, closure_button.clicked,
-                      lambda checked=False: self._save_closure(binding))
+        self._connect(binding, save_application.clicked,
+                      lambda checked=False: self._save_application(binding))
         self._connect(binding, basin_button.clicked, lambda checked=False: self._request_basin(binding))
         self._connect(binding, d8_button.clicked,
                       lambda checked=False: self.open_layers_dialog(binding.dialog))
@@ -1135,7 +1137,7 @@ class RationalLayersBridge(QObject):
         # A foreign or historical standalone export controller stays untouched.
         if button is not None and button.property(EXPORT_OWNER_PROPERTY):
             _place_export_button(binding.dialog, button)
-        buttons = [binding.closure_button, binding.d8_button, binding.basin_button]
+        buttons = [binding.application_button, binding.d8_button, binding.basin_button]
         frame = binding.dialog.findChild(QFrame, ACTION_FRAME_NAME)
         if (button is not None and frame is not None
                 and frame.isAncestorOf(button)):
@@ -1157,7 +1159,7 @@ class RationalLayersBridge(QObject):
             if isinstance(manual, QPushButton):
                 manual.setFixedHeight(common)
                 manual.setMinimumWidth(max(manual.sizeHint().width(),
-                    manual.fontMetrics().horizontalAdvance('Modo normal') + 12))
+                    manual.fontMetrics().horizontalAdvance('Modo automático') + 12))
             sections = getattr(binding.dialog, '_hidrocaumax_rational_sections', None)
             if sections is not None:
                 sections.set_result_button_height(common)
@@ -1187,11 +1189,7 @@ class RationalLayersBridge(QObject):
         boundary = frame.findChild(QPushButton, SAVE_BUTTON_NAME)
         if boundary is not None and boundary.property(EXPORT_OWNER_PROPERTY):
             boundary.setVisible(not manual)
-        button = binding.closure_button
-        button.setText(STUDY_POINT_TEXT if manual else 'Guardar Cierre')
-        button.setToolTip('Guardar el centro del círculo de estudio como punto SHP.'
-                          if manual else CLOSURE_TOOLTIP)
-        button.setStyleSheet(ACTION_BUTTON_STYLE + (ANALYSIS_BUTTON_COLORS if manual else ''))
+        binding.pending_save = None
         self._group_save_button(binding)
 
     def _toggle_manual(self, binding):
@@ -1215,42 +1213,62 @@ class RationalLayersBridge(QObject):
         binding.error.hide()
         self._sync_basin(binding)
 
-    def _save_closure(self, binding):
-        if not self._running or self._bindings.get(id(binding.dialog)) is not binding:
+    def _save_application(self, binding):
+        if (not self._running or self._bindings.get(id(binding.dialog)) is not binding
+                or binding.pending_save is not None):
             return
-        panel = binding.manual_mode.panel
-        title = STUDY_POINT_TEXT if panel is not None else 'Guardar Cierre'
-        try:
-            from .improved_storage import suggested_closure_shapefile
-            from .closure_layers import export_closure
-            if panel is not None:
-                point = panel.point_for_export()
-                if point is None:
-                    return
-                x, y, crs = point.x(), point.y(), panel.crs
-                suggested = suggested_closure_shapefile().with_name(
-                    'IC-5.2 Método Racional Punto de estudio.shp')
-            else:
-                x, y = map(_number, self._fields(binding.dialog))
-                crs = self._native_crs()
-                suggested = suggested_closure_shapefile()
-            path, _ = QFileDialog.getSaveFileName(
-                binding.dialog, title + ' · SHP', str(suggested), 'Shapefile (*.shp)')
-            if not path:
-                return
-            if not Path(path).suffix:
-                path += '.shp'
-            if panel is not None:
-                target, _ = export_closure(x, y, crs, path, label='Punto de estudio',
-                                           property_key='HidroCAUMAX/study_point')
-                panel.point_status.setText('Punto de estudio guardado en ' + target.name)
-                panel.point_status.setToolTip(str(target))
-            else:
-                target, _ = export_closure(x, y, crs, path)
-                binding.error.setText('Sección de cierre guardada en disco: ' + str(target))
-                binding.error.show()
-        except (ValueError, RuntimeError, OSError) as error:
-            QMessageBox.warning(binding.dialog, title, str(error))
+        if binding.manual_mode.active:
+            binding.manual_mode.panel.save_application()
+            return
+        # The detailed IC-5.2 window owns the current resolutions, maps and
+        # hydrology. On first use its analysis can still be running.
+        display = self._request_basin(binding)
+        if display is None:
+            return
+        binding.pending_save = (binding.basin_display_ref, binding.generation,
+                                self._selected_period(binding.dialog))
+        binding.application_button.setEnabled(False)
+        self._finish_application_save(binding)
+
+    def _finish_application_save(self, binding):
+        owner, generation, period = binding.pending_save
+        display = self._linked_basin(binding)
+        if (display is None or binding.basin_display_ref is not owner or binding.manual_mode.active
+                or generation != binding.generation or period != self._selected_period(binding.dialog)
+                or not binding.basin_ready or getattr(display, '_saving_project', False)):
+            binding.pending_save = None
+            return
+        if (binding.calculating or binding.automatic_running or binding.recalculation_timer.isActive()
+                or getattr(display, '_task', None) is not None
+                or getattr(display, '_incoming_rational_query', None) is not None
+                or getattr(display, '_resolution_pending', False)
+                or any(timer is not None and timer.isActive() for timer in
+                       (getattr(display, '_auto_hydrology_timer', None),
+                        getattr(display, '_drainage_timer', None)))):
+            return
+        if getattr(display, 'analysis', None) is None:
+            binding.pending_save = None
+            self._automatic_error(binding, 'No hay un análisis de cuenca válido para guardar.')
+            return
+        if not display.save_project_button.isEnabled():
+            return
+        # Clear the request before the modal file chooser re-enters scan().
+        binding.pending_save = None
+        if (not self._basin_input_matches(binding, display)
+                or getattr(display, '_native_query', display.query) != binding.basin_display_query):
+            self._automatic_error(binding, 'Ha cambiado la consulta. Vuelve a pulsar Guardar APLICACIÓN.')
+            return
+        display.save_project_button.click()
+
+    def restore_manual_application(self, dialog, data):
+        binding = self._bindings.get(id(dialog))
+        if binding is None:
+            raise ValueError('No se pudo activar el formulario del Método racional.')
+        if not binding.manual_mode.active:
+            self._toggle_manual(binding)
+        if not binding.manual_mode.active:
+            raise ValueError('No se pudo activar el modo manual.')
+        binding.manual_mode.panel.restore_application(data)
 
     def _fit_native_height(self, binding):
         if not self._running or self._bindings.get(id(binding.dialog)) is not binding:
@@ -2460,6 +2478,7 @@ class RationalLayersBridge(QObject):
         if (self._bindings.get(id(binding.dialog)) is not binding
                 or binding.basin_display_ref is not owner_ref):
             return
+        binding.pending_save = None
         # Closing the analysis keeps its transferred values in CAUMAX; retain
         # their red labels/precision presentation until a native reset, a new
         # terrain transition, or unloading the integration.

@@ -1,12 +1,13 @@
 """Manual 5.2-IC presentation, isolated from the installed CAUMAX calculator."""
 import math
+from pathlib import Path
 
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QObject, QSignalBlocker, QTimer, Qt, QVariant
 from qgis.PyQt.QtGui import QFont
 from qgis.PyQt.QtWidgets import (
-    QComboBox, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
-    QLineEdit, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
+    QComboBox, QFileDialog, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
+    QLineEdit, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
 )
 from qgis.core import (
     QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsCsException, QgsFeature,
@@ -313,14 +314,18 @@ class ManualRationalPanel(QWidget):
         self._storm.update_result(self.result, point=self.point, scenario=scenario,
                                   horizon=horizon, dem_path=self.dem_path)
 
+    def _ensure_analysis(self):
+        from .rational_manual_storm import ManualStormDialog
+        if self._storm is None or sip.isdeleted(self._storm):
+            self._storm = ManualStormDialog(self.owner, iface=self.iface)
+            self._storm.save_project_button.clicked.connect(self.save_application)
+        self._refresh_analysis()
+
     def open_storm(self):
         """Open or raise the five-page manual analysis from the IC-5.2 button."""
         if self._disposed:
             return
-        from .rational_manual_storm import ManualStormDialog
-        if self._storm is None or sip.isdeleted(self._storm):
-            self._storm = ManualStormDialog(self.owner, iface=self.iface)
-        self._refresh_analysis()
+        self._ensure_analysis()
         if self._storm.isMinimized():
             self._storm.showNormal()
         self._storm.show()
@@ -499,6 +504,12 @@ class ManualRationalPanel(QWidget):
             transformed = QgsCoordinateTransform(crs, self.crs, self.project).transform(transformed)
         if not all(math.isfinite(value) for value in (transformed.x(), transformed.y())):
             raise ValueError('Las coordenadas no son válidas.')
+        self._set_study_point(transformed)
+        self._invalidate_point_inputs(POINT_FIELDS, new_point=True)
+        self._sample_point(POINT_FIELDS)
+
+    def _set_study_point(self, transformed):
+        """Recreate the visible circle without necessarily sampling new values."""
         self.geometry = study_polygon(transformed)
         self.point = transformed
         texts = tuple(f'{value:.8f}'.rstrip('0').rstrip('.').replace('.', ',')
@@ -507,13 +518,11 @@ class ManualRationalPanel(QWidget):
             with QSignalBlocker(field):
                 field.setText(text)
         self._coordinate_text = texts
-        self._invalidate_point_inputs(POINT_FIELDS, new_point=True)
         self._layer_warning = ''
         try:
             self._draw_marker()
         except (OSError, RuntimeError, TypeError, ValueError) as error:
             self._layer_warning = 'No se pudo mostrar el polígono. ' + str(error)
-        self._sample_point(POINT_FIELDS)
 
     def _coordinates_committed(self):
         if self._disposed:
@@ -534,15 +543,86 @@ class ManualRationalPanel(QWidget):
             self.point_status.setToolTip(str(error))
             self.recalculate()
 
-    def point_for_export(self):
-        # A keyboard edit can still be pending when the save action fires.
-        if self.x.text().strip() and self.y.text().strip():
-            self._coordinates_committed()
+    def save_application(self, *_):
+        """Save the same editable manual application from either window."""
+        if self._disposed:
+            return
+        from .consultation_paths import application_directory, CONSULTATION_FILTER
+        from .rational_manual_session import manual_document
+        from .session_store import write_session_document
+        title = 'Guardar APLICACIÓN'
+        parent = self._storm if self._storm and self._storm.isActiveWindow() else self
+        try:
+            x, y = self.x.text().strip(), self.y.text().strip()
+            if x or y:
+                if not x or not y:
+                    raise ValueError('Completa las dos coordenadas o deja ambas en blanco.')
+                self._coordinates_committed()
+                if self.point is None:
+                    raise ValueError('Comprueba las coordenadas del punto de estudio.')
+            self._refresh_timer.stop()
+            self._refresh_point_inputs()
+            document = manual_document(self)
+            name = 'IC-5.2 Método Racional Manual'
             if self.point is not None:
-                return self.point
-        self.point_status.setText('Selecciona el punto en el mapa o introduce X e Y antes de guardarlo.')
-        self.point_status.setToolTip('')
-        return None
+                name += f'_X{round(self.point.x())}_Y{round(self.point.y())}'
+            suggested = application_directory() / (name + '.json')
+            path, _ = QFileDialog.getSaveFileName(parent, title, str(suggested), CONSULTATION_FILTER)
+            if not path:
+                return
+            if not path.lower().endswith('.json'):
+                path += '.json'
+                if Path(path).exists() and QMessageBox.question(
+                        parent, title, f'Ya existe el archivo:\n{path}\n¿Quieres sustituirlo?',
+                        QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+                    return
+            target = write_session_document(path, document)
+            self.status.setText('Aplicación manual guardada.')
+            self.status.setToolTip(str(target))
+            if parent is self._storm:
+                parent.series_status.setText(self.status.text())
+                parent.series_status.setToolTip(str(target))
+            return target
+        except (OSError, RuntimeError, TypeError, ValueError) as error:
+            QMessageBox.warning(parent, title, str(error))
+
+    def restore_application(self, data):
+        """Rebuild the form from a validated manual document without re-sampling."""
+        self._refresh_timer.stop()
+        self._refresh_keys.clear()
+        self._dispose_analysis()
+        with QSignalBlocker(self.period_combo), QSignalBlocker(self.climate_combo):
+            self.period_combo.setCurrentText(data['period'])
+            climate = (data['scenario'], data['horizon'])
+            self._scenario_index = next(i for i in range(self.climate_combo.count())
+                                        if self.climate_combo.itemData(i) == climate)
+            self.climate_combo.setCurrentIndex(self._scenario_index)
+        self.overrides = dict(data['overrides'])
+        self.sampled = dict(data['sampled'])
+        self.sample_notes = {key: 'Valor recuperado de la aplicación manual.' for key in self.sampled}
+        self.sample_errors = {}
+        self._show_climate_override()
+        for key, value in self.overrides.items():
+            with QSignalBlocker(self.fields[key]):
+                self.fields[key].setText(value)
+        self._layer_warning = ''
+        if data['point_25830'] is not None:
+            self._set_study_point(QgsPointXY(*data['point_25830']))
+            self.sample_errors = {key: 'Sin dato en la aplicación guardada.'
+                                  for key in POINT_FIELDS if key not in self.sampled}
+            self._point_summary()
+        else:
+            self._remove_marker()
+            self.point = self.geometry = self._coordinate_text = None
+            self.x.clear()
+            self.y.clear()
+            self.point_status.setText('Selecciona un punto en el mapa o introduce los datos a mano.')
+            self.point_status.setToolTip('')
+        self.recalculate()
+        if data['storm_controls'] is not None or data['series_edits']:
+            self._ensure_analysis()
+            self._storm.series.edits = {(key, t): value for key, t, value in data['series_edits']}
+            self._storm.storm_blocks_widget.restore(data['storm_controls'])
 
     def start_pick(self, *_):
         if self._disposed or self._picking:
@@ -596,15 +676,18 @@ class ManualRationalPanel(QWidget):
         except (RuntimeError, ValueError, TypeError, QgsCsException) as error:
             self.point_status.setText('No se pudo consultar el punto: ' + str(error))
 
+    def _dispose_analysis(self):
+        if self._storm is not None and not sip.isdeleted(self._storm):
+            self._storm.dispose()
+            self._storm.deleteLater()
+        self._storm = None
+
     def dispose(self):
         if self._disposed:
             return
         self._disposed = True
         self._refresh_timer.stop()
-        if self._storm is not None and not sip.isdeleted(self._storm):
-            self._storm.dispose()
-            self._storm.deleteLater()
-            self._storm = None
+        self._dispose_analysis()
         self._finish_pick(restore_dialog=False)
         self._remove_marker()
         self.visibility.restore()
@@ -658,7 +741,7 @@ class RationalManualMode(QObject):
         root.insertWidget(index if index >= 0 else root.count(), panel, 1)
         self.panel = panel
         panel.visibility.activate()
-        self.button.setText('Modo normal')
+        self.button.setText('Modo automático')
         self.button.setStyleSheet(NORMAL_STYLE)
         self.button.setToolTip('Volver a la cuenca y al cálculo georreferenciado anteriores.')
         dialog.setWindowTitle('Método racional · Cálculo Manual')

@@ -309,7 +309,13 @@ def open_native_session(plugin, saved):
     """
     from qgis.PyQt.QtCore import QTimer
     from qgis.PyQt.QtWidgets import QApplication, QMessageBox
-    kind = classify_session(saved)
+    # Only the main project opener accepts validated, basin-free applications.
+    manual = isinstance(saved, dict)
+    if manual:
+        from .rational_manual_session import FORMAT
+        if saved.get('format') != FORMAT:
+            raise ValueError('Formato de aplicación manual desconocido.')
+    kind = 'rational' if manual else classify_session(saved)
     if getattr(plugin, '_enabled', True) is False:
         raise ValueError('Las herramientas HidroCAUMAX están desactivadas. '
                          'Selecciona «Restaurar herramientas HidroCAUMAX» antes de abrir un proyecto.')
@@ -343,7 +349,10 @@ def open_native_session(plugin, saved):
                 plugin._rational_layers.scan()
                 plugin._rational_inputs.scan()
                 plugin._rational.scan()
-            _show_restored_basin(plugin, native, saved, kind)
+            if manual:
+                plugin._rational_layers.restore_manual_application(native, saved)
+            else:
+                _show_restored_basin(plugin, native, saved, kind)
         except Exception as error:
             QMessageBox.critical(plugin.iface.mainWindow(), 'Abrir proyecto', str(error))
         finally:

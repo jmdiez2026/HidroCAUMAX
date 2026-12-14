@@ -71,7 +71,7 @@ jobs:
         run: |
           /usr/bin/python3 -m compileall -q src/caumax_consulta tests
           xvfb-run -a /usr/bin/python3 -m unittest -v test_rational_original_layout test_rational_dialog_sections test_native_dialog_resize test_dialog_edge_resize test_rational_layers_bridge test_rational_export test_native_decimal test_rational_value_styles test_rational_effective_inputs test_rational_precipitation_link
-          xvfb-run -a /usr/bin/python3 -m unittest -v test_rational_frequency test_rational_daily_intensity test_rational_precipitation_bridge test_rational_manual test_rational_manual_dialog
+          xvfb-run -a /usr/bin/python3 -m unittest -v test_rational_frequency test_rational_daily_intensity test_rational_precipitation_bridge test_rational_manual test_rational_manual_dialog test_rational_manual_session
           xvfb-run -a /usr/bin/python3 -m unittest -v test_rational_manual_analysis test_rational_manual_discharge test_rational_manual_storm test_rational_manual_hydrology test_rational_manual_agro test_rational_manual_visibility test_rational_manual_zone test_rational_manual_correctors test_rational_intermediate_edits
           xvfb-run -a /usr/bin/python3 -m unittest -v test_resolution_notices
           xvfb-run -a /usr/bin/python3 -m unittest -v test_caumax_bridge test_climate_cedex test_climate_coverage test_runoff_comparison test_basin_analysis_tabs
@@ -111,16 +111,16 @@ jobs:
           frame.setObjectName('HidroCAUMAXRationalActionFrame')
           row = QGridLayout(frame)
           buttons = [QPushButton(text, frame) for text in
-                     ('Guardar Cierre', 'Guardar Divisoria', 'Generar capas D8', 'IC-5.2 Análisis Cuenca')]
+                     ('IC-5.2 Análisis Cuenca', 'Guardar APLICACIÓN', 'Generar capas D8', 'Guardar Divisoria')]
           for index, button in enumerate(buttons):
               button.setFixedHeight(22)
               row.addWidget(button, index // 2, index % 2)
-          buttons[3].setStyleSheet(BASIN_BUTTON_STYLE)
+          buttons[0].setStyleSheet(BASIN_BUTTON_STYLE)
           dialog.layout().addWidget(frame)
-          binding = SimpleNamespace(dialog=dialog, closure_button=buttons[0],
-                                    d8_button=buttons[2], basin_button=buttons[3])
+          binding = SimpleNamespace(dialog=dialog, application_button=buttons[1],
+                                    d8_button=buttons[2], basin_button=buttons[0])
           RationalLayersBridge._group_save_button(binding)
-          buttons[1].setFixedHeight(buttons[0].height())
+          buttons[3].setFixedHeight(buttons[0].height())
           for _ in range(10):
               app.processEvents()
           layout.fit(finalize_initial=True)

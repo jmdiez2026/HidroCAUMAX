@@ -2212,9 +2212,6 @@ def _no_duplicates(pairs):
 
 def save_session(destination, analysis, query, smoothing_state, resolution_state=None):
     """Validate and atomically replace one user-chosen .caumax.json document."""
-    destination = Path(destination)
-    if not destination.parent.is_dir() or destination.is_dir() or destination.is_symlink():
-        raise ValueError('El destino del proyecto de consulta no es un archivo local válido.')
     try:
         document = _document(analysis, query, smoothing_state)
         if resolution_state is not None:
@@ -2234,6 +2231,14 @@ def save_session(destination, analysis, query, smoothing_state, resolution_state
         normalized['query']['crs_wkt'] = document['query']['crs_wkt']
     except (TypeError, AttributeError, KeyError, OverflowError, RecursionError) as error:
         raise ValueError('Los datos no forman un proyecto de consulta válido.') from error
+    return write_session_document(destination, normalized)
+
+
+def write_session_document(destination, normalized):
+    """Atomically store one validated HidroCAUMAX document."""
+    destination = Path(destination)
+    if not destination.parent.is_dir() or destination.is_dir() or destination.is_symlink():
+        raise ValueError('El destino del proyecto de consulta no es un archivo local válido.')
     try:
         data = json.dumps(normalized, ensure_ascii=False, allow_nan=False,
                           separators=(',', ':')).encode('utf-8')
@@ -2257,7 +2262,7 @@ def save_session(destination, analysis, query, smoothing_state, resolution_state
     return destination
 
 
-def load_session(path):
+def load_session(path, *, allow_manual=False):
     """Recover all generated data without opening the original rasters."""
     path = Path(path)
     if path.stat().st_size > MAX_FILE_BYTES:
@@ -2269,6 +2274,10 @@ def load_session(path):
     try:
         document = json.loads(raw.decode('utf-8-sig'), object_pairs_hook=_no_duplicates,
                               parse_constant=lambda value: _fail('JSON', 'número no finito'))
+        if allow_manual and isinstance(document, dict):
+            from .rational_manual_session import FORMAT, validate_manual_session
+            if document.get('format') == FORMAT:
+                return validate_manual_session(document)
         return _decode(document)
     except (UnicodeError, json.JSONDecodeError, RecursionError, TypeError, OverflowError) as error:
         raise ValueError('El archivo no contiene un proyecto de consulta válido.') from error

@@ -187,11 +187,11 @@ class RationalOriginalLayoutTests(unittest.TestCase):
         self.assertNotEqual(dialog.txtResultReturnPeriod.palette().color(QPalette.Base).name(), '#e5f4e7')
         from types import SimpleNamespace
         from caumax_consulta.rational_layers_bridge import RationalLayersBridge
-        gea_buttons = [QPushButton(text, dialog) for text in ('Cierre', 'D8', 'Cuenca')]
+        gea_buttons = [QPushButton(text, dialog) for text in ('Guardar APLICACIÓN', 'D8', 'Cuenca')]
         for button in gea_buttons:
             button.setFixedHeight(22)
             button.hide()
-        binding = SimpleNamespace(dialog=dialog, closure_button=gea_buttons[0],
+        binding = SimpleNamespace(dialog=dialog, application_button=gea_buttons[0],
                                   d8_button=gea_buttons[1], basin_button=gea_buttons[2])
         RationalLayersBridge._group_save_button(binding)
         self.flush()

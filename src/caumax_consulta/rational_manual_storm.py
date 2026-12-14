@@ -7,6 +7,7 @@ from qgis.PyQt.QtWidgets import (
 )
 
 from .native_decimal import format_decimal
+from .rational_export import application_button
 from .rational_manual_series import ManualSeries, SeriesEditor
 from .storm_blocks import MANUAL_FORMULA_DESCRIPTION
 from .storm_blocks_export import StormBlocksExportController
@@ -40,15 +41,22 @@ class ManualStormDialog(QDialog):
         self._pages = []
         self._hydrology_scroll = None
         outer = QVBoxLayout(self)
-        self.header = QLabel(self)
+        banner = QFrame(self)
+        banner.setObjectName('HidroCAUMAXManualSummary')
+        banner.setStyleSheet('QFrame#HidroCAUMAXManualSummary { background: #e7f3ed; '
+                             'border-left: 4px solid #197047; }')
+        summary = QHBoxLayout(banner)
+        summary.setContentsMargins(7, 3, 4, 3)
+        self.header = QLabel(banner)
         self.header.setWordWrap(True)
         self.header.setTextFormat(Qt.PlainText)
-        self.header.setStyleSheet(
-            'QLabel { background: #e7f3ed; color: #15583b; border-left: 4px solid #197047; '
-            'padding: 7px; font-weight: bold; }')
+        self.header.setStyleSheet('QLabel { color: #15583b; font-weight: bold; }')
         self.header.setToolTip('El área procede del Método racional. El círculo de estudio '
                                'solo se utiliza para consultar los rásteres.')
-        outer.addWidget(self.header)
+        summary.addWidget(self.header, 1)
+        self.save_project_button = application_button(banner)
+        summary.addWidget(self.save_project_button, 0, Qt.AlignTop | Qt.AlignRight)
+        outer.addWidget(banner)
 
         self.analysis_tabs = QTabWidget(self)
         self.analysis_tabs.setObjectName('HidroCAUMAXAnalysisTabs')
