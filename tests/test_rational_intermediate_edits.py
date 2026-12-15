@@ -1,7 +1,8 @@
 """Edits on the normal Método racional panel, using real Qt input events."""
 import os
-from types import SimpleNamespace
+from types import MethodType, SimpleNamespace
 import unittest
+import weakref
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from qgis.PyQt import sip
@@ -11,6 +12,7 @@ from qgis.core import QgsApplication
 
 from caumax_consulta.rational_basin import capture_effective_inputs, capture_effective_input_edits
 from caumax_consulta.rational_layers_bridge import RationalLayersBridge
+from caumax_consulta.rational_frequency import PERIODS
 from caumax_consulta.rational_intermediate_edits import ROWS
 from caumax_consulta.rational_storm_inputs import (
     read_native_storm_inputs, runoff_context_from_effective_inputs,
@@ -161,6 +163,179 @@ class RationalIntermediateEditsTests(unittest.TestCase):
         self.assertNotEqual(self.fields['intensity'].text(), '51,82')
         self.assertEqual(float(self.fields['c'].text().replace(',', '.')), .6)
         self.assertNotEqual(self.dialog.txtResultFlow.text(), '26.69')
+
+    def _ready_basin(self):
+        binding, bridge = self.binding, self.bridge
+        binding.basin_ready = True
+        binding.basin_stamp = (1, 2, 3, 335452., 4661651., 3e6)
+        binding.source_signature = (('mdt', 500, 101),)
+        bridge._source_signature = lambda dialog: binding.source_signature
+        bridge._basin_stamp = lambda dialog: binding.basin_stamp
+
+    def test_edited_frequency_uses_each_pd_and_shared_effective_inputs(self):
+        d = self.dialog
+        # A small deterministic native calculator with a regional MCO. The
+        # secondary fit must not mutate the native dialog or borrow old rain.
+        values = {'zone': 21, 'tmco': 3.5, **dict.fromkeys(PERIODS, 1.)}
+        namespace = dict(getValueAtPoint=lambda layer, point, field: values[field],
+                         ZONES='zones', ZONE_NAME_FIELD='zone', ORDINARY_PEAK_DISCHARGE_FIELD='tmco')
+        exec('def factorsFromRainfall(self, pd, threshold, factor): return pd * factor / 24., 0.5',
+             namespace)
+        d.factorsFromRainfall = MethodType(namespace['factorsFromRainfall'], d)
+        d.outletPoint = lambda: (1., 2.)
+        d.p0CorrectorsReturnPeriod = list(PERIODS)
+        d.getSquaredDiff = MethodType(lambda self: None, d)
+        d.setFittedValues = MethodType(lambda self, ts, qs: setattr(self, 'fitted', qs), d)
+        d._getInterpolatedFlow = MethodType(lambda self, t: sum(self.fitted[:2]) / 2., d)
+        d.basinCalc = SimpleNamespace(rain=dict.fromkeys(PERIODS, 999.))
+        rain = dict(zip(PERIODS, (40., 55., 60., 70., 86.81, 102.)))
+        self._ready_basin()
+        self.binding.precipitation_basis = (self.bridge._display_basis(self.binding), 100)
+        self.binding.precipitation_reference = rain
+        self.bridge._external_series(self.binding)[2] = 45.
+        self.edits._edited('area', '4,5')
+        self.edits._edited('pd', '91,25')
+        accepted = self.binding.flow_result
+        self.assertTrue(accepted['manual_rainfall'])
+        self.assertEqual(accepted['inputs']['txtRainfall'], 91.25)
+        self.assertEqual(accepted['frequency']['flows'][4], accepted['flow'])
+
+        def q(pd):
+            intensity = pd * accepted['inputs']['txtRainfallCorrection'] * 14.77 / 24.
+            return .5 * float(f'{intensity:.2f}') * 4.5 * 1.03 / 3.6
+
+        frequency = accepted['frequency']
+        self.assertEqual(frequency['external_pd'], [45., None, None, None, 91.25, None])
+        self.assertAlmostEqual(frequency['flows'][0], q(45.))
+        self.assertAlmostEqual(frequency['flows'][1], q(rain[5]))
+        for i, t in enumerate(PERIODS):
+            self.assertAlmostEqual(frequency['cedex_flows'][i], q(rain[t]))
+        self.bridge._finish_edited_ordinary(self.binding, accepted)
+        self.assertEqual(frequency['ordinary_flood']['period'], 3.5)
+        self.assertAlmostEqual(frequency['ordinary_flood']['flow'], (q(45.) + q(55.)) / 2)
+        self.assertEqual(frequency['cedex_ordinary_flood']['period'], 3.5)
+        self.assertAlmostEqual(frequency['cedex_ordinary_flood']['flow'], (q(40.) + q(55.)) / 2)
+        self.assertFalse(hasattr(d, 'fitted'))
+        self.assertEqual(d.basinCalc.rain, dict.fromkeys(PERIODS, 999.))
+        del rain[5]
+        self.edits._edited('pd', '94')
+        partial = self.binding.flow_result
+        self.assertIsNone(partial['frequency']['flows'][1])
+        self.assertIsNone(partial['frequency']['cedex_flows'][1])
+        self.bridge._finish_edited_ordinary(self.binding, partial)
+        self.assertNotIn('ordinary_flood', partial['frequency'])
+        self.assertNotIn('cedex_ordinary_flood', partial['frequency'])
+        values['zone'] = 72
+        self.edits._edited('pd', '95')
+        self.assertIsNone(self.binding.flow_result['frequency']['flows'][-1])
+        self.assertIsNone(self.binding.flow_result['frequency']['cedex_flows'][-1])
+
+    def test_external_pd_follows_the_outlet_before_the_analysis_opens(self):
+        from caumax_consulta.basin_hydrology_widget import BasinHydrologyWidget
+        from test_basin_hydrology_widget import saved_state
+        binding, bridge, d = self.binding, self.bridge, self.dialog
+        original = dict(zip(PERIODS, [32.8, 42.8, 50.6, 61.07, 77.87, 99.67]))
+        d.basinCalc = SimpleNamespace(rain=original.copy())
+        self._ready_basin()
+        # The same sequence can be entered without ever opening the table.
+        self.enter('pd', '86,90')
+        d.comboReturnPeriod.setCurrentText('25')
+        self.assertNotIn('pd', self.edits.overrides)
+        self.enter('pd', '68,40')
+        d.comboReturnPeriod.setCurrentText('100')
+        self.assertEqual(self.edits.result.values['pd'], 86.9)
+        self.assertEqual(bridge._external_series(binding), {100: 86.9, 25: 68.4})
+        expected = dict(original)
+        expected.update({25: 68.4, 100: 86.9})
+        self.assertEqual(bridge._study_rainfall(binding), expected)
+        self.assertEqual(d.basinCalc.rain, original)
+        # Custom periods use the edited anchors too.
+        d.comboReturnPeriod.setCurrentText('50')
+        self.assertAlmostEqual(bridge._interpolated_rainfall(50, bridge._study_rainfall(binding)), 77.65)
+        panel = BasinHydrologyWidget()
+        self.addCleanup(panel.deleteLater)
+        panel.restore(saved_state(tuple(original.values())))
+        display = SimpleNamespace(basin_hydrology_widget=panel,
+                                  _rational_precipitation_state=panel.snapshot)
+        bridge._sync_external_series(binding, display)
+        self.assertEqual(bridge._study_rainfall(binding), expected)
+        self.assertEqual(panel.snapshot()['rainfall_overrides'], {'25': 68.4, '100': 86.9})
+        self.assertEqual(panel.rainfall_table.item(4, 1).text(), '77,87')
+        self.assertEqual(panel.rainfall_table.item(4, 4).text(), '86,90')
+        # A new closing point does not inherit these entries.
+        binding.basin_stamp = (1, 2, 3, 339000., 4661651., 3e6)
+        self.assertEqual(bridge._external_series(binding), {})
+        self.assertIsNone(bridge._study_rainfall(binding))
+
+    def test_clearing_form_pd_after_analysis_closes_restores_that_basins_cedex(self):
+        from qgis.PyQt.QtWidgets import QDialog
+        from caumax_consulta.basin_dialog import BasinDialog
+        from caumax_consulta.basin_hydrology_widget import BasinHydrologyWidget
+        from test_basin_hydrology_widget import saved_state
+        b, bridge, d = self.binding, self.bridge, self.dialog
+        self._ready_basin()
+        # A refined analysis has a different CEDEX mean than the original native basin.
+        d.basinCalc = SimpleNamespace(rain=dict.fromkeys(PERIODS, 86.81))
+        d.txtRainfall.textChanged.connect(
+            lambda text: d.txtCorrectedRainfall.setText(f'{float(text) * .97:.2f}' if text else ''))
+        display = QDialog(d)
+        b.basin_display_ref = owner = weakref.ref(display)
+        b.basin_display_basis = bridge._display_basis(b)
+        b.basin_display_query = display.query = SimpleNamespace(
+            x=335452., y=4661651., source_kind='rational', rational_context={'fingerprint': 'test'})
+        panel = display.basin_hydrology_widget = BasinHydrologyWidget(display)
+        panel.restore(saved_state((32.8, 42.8, 50.6, 61.07, 77.8734, 99.67)))
+        panel._edit_rainfall({25: 68.4, 100: 91.25})
+        display._rational_precipitation_state = panel.snapshot
+        display.rational_precipitation_input = MethodType(BasinDialog.rational_precipitation_input, display)
+        display.rational_precipitation_series = MethodType(BasinDialog.rational_precipitation_series, display)
+        display.update_rational_query = lambda query: None
+        self.assertTrue(bridge._apply_linked_precipitation(b, owner, schedule=False))
+        bridge._release_basin_display(b, owner)
+        self.assertEqual(self.fields['pd'].text(), '91,25')
+        b.recalculation_timer.stop()
+        self.enter('pd')
+        self.assertEqual(bridge._external_series(b), {25: 68.4})
+        self.assertEqual(float(d.txtRainfall.text()), 77.8734)
+        self.assertEqual(self.fields['pd'].text(), '77,87')
+        self.assertEqual(d.txtCorrectedRainfall.text(), '75.54')
+        self.assertEqual(b.precipitation_series, bridge._study_rainfall(b))
+        self.assertTrue(b.recalculation_timer.isActive())
+        self.assertFalse(d.txtResultFlow.text())
+        self.enter('pd', '98,95')
+        self.enter('pd')
+        self.assertEqual(float(d.txtRainfall.text()), 77.8734)
+        self.assertEqual(d.basinCalc.rain[100], 86.81)
+        d.comboReturnPeriod.setCurrentText('25')
+        self.assertEqual(self.edits.result.values['pd'], 68.4)
+        self.enter('pd')
+        self.assertEqual(float(d.txtRainfall.text()), 61.07)
+        self.assertEqual(bridge._external_series(b), {})
+
+    def test_table_edit_replaces_only_the_corresponding_pd_override(self):
+        self.edits._edited('pd', '91,25')
+        self.edits._edited('area', '4,5')
+        owner = self.binding.basin_display_ref
+        self.bridge._rainfall_edited(self.binding, owner, {2: 40})
+        self.assertIn('pd', self.edits.overrides)
+        self.bridge._rainfall_edited(self.binding, owner, {self.edits.result.period: 88.25})
+        self.assertNotIn('pd', self.edits.overrides)
+        self.assertIn('area', self.edits.overrides)
+
+    def test_automatic_rain_transfer_is_not_a_manual_override(self):
+        d = self.dialog
+        d.txtRainfall.hasBeenEdited = True
+        self.bridge._remember_morphology_input(self.binding, 'txtRainfall')
+        accepted = {}
+        self.bridge._capture_flow_inputs(self.binding, accepted)
+        self.assertIn('txtRainfall', accepted['input_edits'])
+        self.assertFalse(accepted['manual_rainfall'])
+        self.edits._edited('pd', d.txtRainfall.text())
+        self.bridge._capture_flow_inputs(self.binding, accepted)
+        self.assertTrue(accepted['manual_rainfall'])
+        self.edits._edited('pd', '')
+        self.bridge._capture_flow_inputs(self.binding, accepted)
+        self.assertFalse(accepted['manual_rainfall'])
 
     def test_partial_inputs_no_terrain_or_coordinates_required(self):
         d = self.dialog

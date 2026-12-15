@@ -353,7 +353,7 @@ def _basin_hydrology_report_html(analysis, state):
     if snapshot is None:
         return ''
     if (snapshot.get('p0_result') is None and snapshot.get('po_miteco_result') is None
-            and not snapshot.get('rainfall_results')):
+            and not snapshot.get('rainfall_results') and not snapshot.get('rainfall_overrides')):
         return ('<h2>P₀ y precipitación máxima diaria de la cuenca</h2>'
                 '<p class="small">No calculados para esta cuenca. '
                 'El informe no consulta los rásteres ni genera valores por defecto.</p>')
@@ -377,7 +377,8 @@ def _basin_hydrology_report_html(analysis, state):
 
     from .basin_hydrology_widget import describe_precipitation_estimates, render_precipitation_plots
 
-    rainfall = snapshot.get('rainfall_results') or {}
+    from .basin_hydrology import effective_rainfall
+    rainfall = effective_rainfall(snapshot)
     estimates = describe_precipitation_estimates(snapshot) if rainfall else {}
     notes, rows = [], []
     selected_po = snapshot.get('po_source')
@@ -399,7 +400,10 @@ def _basin_hydrology_report_html(analysis, state):
         entries.extend(('Pd diaria · T = ' + str(period) + ' años', rainfall.get(str(period)))
                        for period in (2, 5, 10, 25, 100, 500))
     for label, stats in entries:
-        if stats is None:
+        if stats and stats.get('status') == 'external':
+            cells = [label, _number(stats['mean_mm'], 2).replace('.', ','), '—', '—', '—',
+                     'Disponible', 'Externa']
+        elif stats is None:
             cells = [label, 'No calculado', '—', '—', '—', 'Sin calcular', '—']
         else:
             status = stats.get('status')

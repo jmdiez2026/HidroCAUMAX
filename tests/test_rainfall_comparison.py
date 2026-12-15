@@ -1,0 +1,147 @@
+"""Both Pd/T panels compare independent sources without changing the calculation."""
+from copy import deepcopy
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from zipfile import ZipFile
+
+from qgis.PyQt.QtCore import Qt
+from qgis.PyQt.QtGui import QImage
+from qgis.PyQt.QtTest import QTest
+from qgis.core import QgsApplication
+
+from caumax_consulta import basin_hydrology_widget as hydro
+from caumax_consulta.chart_workbook import write_xlsx
+from caumax_consulta.quantile_graphics import plot_curve_point
+from test_basin_hydrology_widget import saved_state
+
+
+class RainfallComparisonTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QgsApplication.instance() or QgsApplication([], False)
+        cls.app.initQgis()
+
+    def setUp(self):
+        self.plot = hydro._PrecipitationPlots(None)
+        self.plot.setAttribute(Qt.WA_DontShowOnScreen)
+        self.addCleanup(self.plot.deleteLater)
+        self.addCleanup(self.plot.close)
+        self.plot.state = saved_state((32.8, 42.8, 50.6, 61.07, 77.87, 99.67),
+                                      rainfall_overrides={'25': 64.33, '100': 180.25},
+                                      input_period=100., input_precipitation=180.25)
+        self.plot.resize(570, 230)
+        self.plot.show()
+        self.app.processEvents()
+
+    def toggle(self, key):
+        box = next(rect for rect, name in self.plot.legend_items() if name == key)
+        QTest.mouseClick(self.plot, Qt.LeftButton, pos=box.center().toPoint())
+        self.app.processEvents()
+
+    def test_both_graphs_have_both_origins_and_keep_the_same_query(self):
+        original = deepcopy(self.plot.state)
+        _, known, forward, inverse = hydro._precipitation_plot_inputs(original)
+        self.assertIn((100., 180.25), known)
+        self.assertEqual(forward['flow'], 180.25)
+        self.assertAlmostEqual(inverse['solutions'][0]['period'], 100.)
+        layout = self.plot.plot_layout()
+        image = self.plot.grab().toImage()
+        for panel in (0, 1):
+            cedex = plot_curve_point(layout, 100, 77.87, panel).toPoint()
+            external = plot_curve_point(layout, 100, 180.25, panel).toPoint()
+            self.assertEqual(image.pixelColor(cedex).name(), '#147eb5')
+            self.assertEqual(image.pixelColor(external).name(), '#b22263')
+            QTest.mouseClick(self.plot, Qt.LeftButton, pos=external)
+            self.assertEqual(self.plot.selected, (100., 180.25))
+        self.toggle('external')
+        self.assertEqual(self.plot.hidden_series, {'external'})
+        self.assertIsNone(self.plot.selected)
+        self.assertLess(self.plot.plot_layout()['qmax'], layout['qmax'])
+        self.toggle('cedex')
+        self.assertEqual(self.plot.hidden_series, {'cedex', 'external'})
+        self.assertLess(self.plot.plot_layout()['qmax'], 32.8)
+        self.toggle('external')
+        self.assertEqual(self.plot.plot_layout()['qmax'], layout['qmax'])
+        # A hidden CEDEX line cannot be picked.
+        QTest.mouseClick(self.plot, Qt.LeftButton, pos=cedex)
+        self.assertIsNone(self.plot.selected)
+        self.toggle('cedex')
+        self.assertEqual(original, self.plot.state)
+        self.assertFalse(self.plot.hidden_series)
+
+    def test_legend_fits_at_narrow_and_wide_sizes_and_restores_sources(self):
+        for width in (256, 340, 580, 950):
+            self.plot.resize(width, self.plot.heightForWidth(width))
+            self.app.processEvents()
+            items = self.plot.legend_items()
+            self.assertEqual([key for _, key in items], ['cedex', 'external'])
+            self.assertLess(items[0][0].right(), items[1][0].left())
+            for rect, key in items:
+                self.assertGreaterEqual(rect.left(), 0)
+                self.assertLessEqual(rect.right(), width)
+                self.assertLess(rect.bottom(), self.plot.plot_layout()['axes'][0].top())
+                self.toggle(key)
+                self.assertIn(key, self.plot.hidden_series)
+                self.toggle(key)
+                self.assertNotIn(key, self.plot.hidden_series)
+        self.toggle('external')
+        self.plot.state = saved_state()
+        self.assertEqual([key for _, key in self.plot.legend_items()], ['cedex'])
+        self.plot.state = saved_state(rainfall_overrides={'2': 0.})
+        self.assertFalse(self.plot.hidden_series)
+        self.assertEqual(len(self.plot.legend_items()), 2)
+
+    def test_manual_points_and_read_only_exports_keep_separate_sources(self):
+        query = dict(input_period=25., input_flow=64.33, cedex=((2., 32.8), (25., 61.07)),
+                     external=((25., 64.33), (100., 82.25)))
+        self.plot.state = hydro.PrecipitationPlotInputs(
+            query, ((2., 32.8), (25., 64.33), (100., 82.25)), dict(flow=64.33),
+            dict(solutions=[dict(period=25.)], intervals=[]))
+        headers, rows, charts = self.plot.export_dataset()
+        self.assertEqual(headers[2:], ('Pd-CEDEX (mm)', 'Pd-Externo (mm)'))
+        self.assertEqual(rows[1], (25., 64.33, 61.07, 64.33))
+        self.assertIsNone(rows[2][2])
+        self.assertIsNone(rows[0][3])
+        self.toggle('cedex')
+        self.assertEqual(self.plot.export_dataset(), (headers, rows, charts))
+        png = hydro.render_precipitation_plots(self.plot.state)
+        self.assertFalse(QImage.fromData(png).isNull())
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / 'pd.xlsx'
+            write_xlsx(path, headers, rows, charts)
+            with ZipFile(path) as book:
+                for index in (1, 2):
+                    content = book.read(f'xl/charts/chart{index}.xml')
+                    self.assertEqual(content.count(b'<c:ser>'), 2)
+                    for column in (b'C', b'D'):
+                        self.assertIn(b'Datos!$' + column + b'$2:', content)
+
+    def test_edit_hidden_series_and_reactivate_with_latest_values(self):
+        panel = hydro.BasinHydrologyWidget()
+        self.addCleanup(panel.deleteLater)
+        self.addCleanup(panel.close)
+        panel.setAttribute(Qt.WA_DontShowOnScreen)
+        panel.restore(self.plot.state)
+        panel.resize(620, 1040)
+        panel.show()
+        self.app.processEvents()
+        self.plot = panel.plots
+        self.toggle('cedex')
+        self.toggle('external')
+        panel.rainfall_table.setCurrentCell(4, 4)
+        self.app.clipboard().setText('271,52')
+        QTest.keyClick(panel.rainfall_table, Qt.Key_V, Qt.ControlModifier)
+        self.app.processEvents()
+        self.assertEqual(self.plot.hidden_series, {'cedex', 'external'})
+        self.assertEqual(len(self.plot.legend_items()), 2)
+        self.assertEqual(hydro.estimate_precipitation_input(panel.snapshot(), 100.)['mean_mm'], 271.52)
+        self.toggle('external')
+        layout = self.plot.plot_layout()
+        self.assertGreater(layout['qmax'], 271.52)
+        for index in (0, 1):
+            point = plot_curve_point(layout, 100., 271.52, index).toPoint()
+            QTest.mouseClick(self.plot, Qt.LeftButton, pos=point)
+            self.assertEqual(self.plot.selected, (100., 271.52))
+        self.toggle('cedex')
+        self.assertFalse(self.plot.hidden_series)

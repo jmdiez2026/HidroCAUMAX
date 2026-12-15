@@ -1779,7 +1779,7 @@ def _basin_hydrology(value, analysis):
     required = {'version', 'basin_fingerprint', 'basin_area_m2', 'p0_result',
                 'rainfall_results', 'input_period', 'input_precipitation',
                 'extrapolate', 'method'}
-    _keys(value, required, 'hidrología media de cuenca', {'po_source', 'po_miteco_result'})
+    _keys(value, required, 'hidrología media de cuenca', {'po_source', 'po_miteco_result', 'rainfall_overrides'})
     if type(value['version']) is not int or value['version'] != 1:
         _fail('hidrología media de cuenca', 'versión desconocida')
     fingerprint = _text(value['basin_fingerprint'], 'firma de cuenca', 64)
@@ -1806,6 +1806,14 @@ def _basin_hydrology(value, analysis):
     result['rainfall_results'] = {
         period: _basin_raster_stats(stats, area) for period, stats in rainfall.items()
     }
+    if 'rainfall_overrides' in value:
+        edits = value['rainfall_overrides']
+        if not isinstance(edits, dict) or set(edits) - {'2', '5', '10', '25', '100', '500'}:
+            _fail('precipitaciones externas', 'periodos desconocidos')
+        edits = {t: _float(pd, 'precipitación externa') for t, pd in edits.items()}
+        if any(pd < 0 for pd in edits.values()):
+            _fail('precipitaciones externas', 'precipitación negativa')
+        result['rainfall_overrides'] = edits
     result['input_period'] = _float(value['input_period'], 'periodo de precipitación', positive=True)
     precipitation = _float(value['input_precipitation'], 'precipitación de entrada', nullable=True)
     result['input_precipitation'] = precipitation

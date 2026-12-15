@@ -475,7 +475,6 @@ class BasinDialog(QDialog):
 
             self.quantiles_widget.hide()
             self.rational_frequency_widget = BasinRationalFrequencyWidget(body)
-            self.rational_frequency_widget.set_query(query)
             discharge_widget = self.rational_frequency_widget
         layout.addWidget(discharge_widget)
         from .basin_hydrology_widget import BasinHydrologyWidget
@@ -505,6 +504,11 @@ class BasinDialog(QDialog):
         self._igme_hydrogeology_controller = IgmeHydrogeologyController(self)
         # P₀ and all six precipitation means are computed automatically in
         # background. The active basin/closure is the only calculation input.
+        if self.rational_frequency_widget is not None:
+            self.rational_frequency_widget.form_rainfall_changed.connect(
+                self.basin_hydrology_widget.show_form_rainfall)
+            self.rational_frequency_widget.set_query(query)
+            self.basin_hydrology_widget.changed.connect(self._sync_frequency_rainfall)
         self.basin_hydrology_widget.changed.connect(self._basin_hydrology_changed)
         self.basin_hydrology_widget.cancel_requested.connect(self._cancel_basin_hydrology)
         self.basin_hydrology_widget.po_action_requested.connect(self._po_action)
@@ -1551,23 +1555,28 @@ class BasinDialog(QDialog):
             return None
         return state['basin_fingerprint'], estimated['source_identity'], estimated['mean_mm']
 
-    def rational_precipitation_series(self):
-        """Complete current CEDEX quantiles for native interpolation/ordinary Q."""
+    def rational_precipitation_series(self, *, partial=False):
+        """Use the same daily quantiles as the visible rainfall table."""
         from hashlib import sha256
         import json
-        from .basin_hydrology import PERIODS
+        from .basin_hydrology import PERIODS, effective_rainfall
         state = self._rational_precipitation_state()
         if state is None:
             return None
         series, sources = {}, []
+        records = effective_rainfall(state)
         for period in PERIODS:
-            record = state['rainfall_results'].get(str(period)) or {}
+            record = records.get(str(period)) or {}
             value = record.get('mean_mm')
-            if (record.get('status') not in ('ok', 'partial') or isinstance(value, bool)
+            if (record.get('status') not in ('ok', 'partial', 'external') or isinstance(value, bool)
                     or not isinstance(value, (float, int)) or not math.isfinite(value) or value < 0):
+                if partial:
+                    continue
                 return None
             series[period] = float(value)
-            sources.append((period, record['source_path'], record.get('edited_clip_sha256'), value))
+            sources.append((period, record.get('source_path'), record.get('edited_clip_sha256'), value))
+        if not series:
+            return None
         identity = sha256(json.dumps((state['basin_fingerprint'], sources),
                                      ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
         return state['basin_fingerprint'], identity, series
@@ -1896,6 +1905,10 @@ class BasinDialog(QDialog):
         self._render_interpretations()
         self._refresh_snczi_storm_inputs()
         self._cache_variant_state()
+
+    def _sync_frequency_rainfall(self):
+        # Also refresh when a saved study is restored with recalculation paused.
+        self.rational_frequency_widget.set_hydrology(self.basin_hydrology_widget.snapshot())
 
     def _basin_hydrology_changed(self, *args):
         if self._basin_hydrology_loading or self._smoothing_loading or self._disposed:

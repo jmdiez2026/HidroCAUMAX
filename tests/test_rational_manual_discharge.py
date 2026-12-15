@@ -9,7 +9,9 @@ from qgis.PyQt import sip
 from qgis.core import QgsApplication
 
 from caumax_consulta.rational_manual import calculate_manual
-from caumax_consulta.rational_manual_discharge import ManualDischargeWidget, manual_frequency
+from caumax_consulta.rational_manual_discharge import (
+    ManualDischargeWidget, manual_comparison, manual_frequency,
+)
 from caumax_consulta.rational_manual_series import ManualContext
 
 
@@ -33,6 +35,103 @@ class ManualDischargeTests(unittest.TestCase):
         self.widget.dispose()
         sip.delete(self.widget)
         self.app.processEvents()
+
+    def test_manual_table_tracks_sources_even_without_a_flow_or_a_change_in_q(self):
+        self.assertEqual(self.widget.pending_table.rowCount(), 6)
+        source = ManualContext(rainfall={2: 35.5, 5: 48.})
+        self.widget.update_result(event(tc='-'), source)
+        self.assertEqual(self.widget.pending_table.item(0, 2).text(), '35,50')
+        self.assertEqual(self.widget.pending_table.item(4, 2).text(), '86,81')
+        self.widget.update_result(event(), source)
+        view = self.widget.frequency
+        self.assertEqual(view.table.item(4, 2).background().color().name(), '#dceeff')
+        self.assertEqual(view.table.item(0, 2).background().color().name(), '#ffffff')
+        self.widget.update_result(event(), ManualContext(rainfall=source.rainfall,
+                                                        manual_periods=frozenset({2})))
+        self.assertIs(self.widget.frequency, view)
+        self.assertEqual(view.table.item(0, 2).background().color().name(), '#dceeff')
+
+    def test_comparison_keeps_both_rainfalls_and_the_accepted_external_flow(self):
+        rainfall = {2: 35., 5: 55., 10: 62., 25: 75., 100: 91., 500: 115.}
+        original = dict(rainfall)
+        original.update({5: 42., 100: 86.81})
+        context = ManualContext(rainfall=rainfall, cedex=original,
+                                manual_periods=frozenset({5, 100}),
+                                climate={5: 10., 100: 7.})
+        result = event(pd=91., ccc=7., intensity=11., c=.35)
+        model = manual_frequency(result, context)
+        cedex, external = manual_comparison(result, context, model)
+        self.assertEqual([p.period for p in cedex], [2, 5, 10, 25, 100, 500])
+        self.assertEqual([p.period for p in external], [5, 100])
+        self.assertAlmostEqual(cedex[1].flow, event(5, pd=42., ccc=10.).flow)
+        self.assertAlmostEqual(external[0].flow, event(5, pd=55., ccc=10.).flow)
+        self.assertAlmostEqual(cedex[4].flow, event(100, pd=86.81, ccc=7.).flow)
+        self.assertEqual(external[1].flow, result.flow)
+        self.assertEqual(model.accepted_flow, result.flow)
+        self.assertEqual(model.flow_at(5.), external[0].flow)
+        self.assertEqual((rainfall[5], original[5]), (55., 42.))
+
+    def test_no_flow_substitution_for_an_external_with_missing_correction(self):
+        result = calculate_manual(
+            dict(area=3, tc=.5, p0=8.27, pd=91.), dict(torrentiality=10, beta=.7, ft=1.44, ccc=0.), 100)
+        context = ManualContext(
+            rainfall={2: 35., 5: 55., 10: 62., 100: 91.},
+            cedex={2: 35., 5: 42., 10: 62., 100: 86.81},
+            manual_periods=frozenset({5, 100}),
+            correctors={2: {'beta': .7, 'ft': .8}, 10: {'beta': .7, 'ft': 1.}})
+        model = manual_frequency(result, context)
+        cedex, external = manual_comparison(result, context, model)
+        self.assertEqual([p.period for p in cedex], [2, 10, 100])
+        self.assertEqual([p.period for p in external], [100])
+        self.assertAlmostEqual(cedex[-1].flow, event(100., pd=86.81, beta=.7, ft=1.44).flow)
+        self.assertIsNone(next(p.flow for p in model.points if p.period == 5))
+
+    def test_comparison_keeps_zero_and_never_treats_an_external_as_a_raster(self):
+        original = {25: 61.07}
+        context = ManualContext(rainfall={5: 48.6, 25: 61.07, 100: 0.}, cedex=original,
+                                manual_periods=frozenset({5, 25, 100}))
+        result = event(pd=0.)
+        cedex, external = manual_comparison(result, context, manual_frequency(result, context))
+        self.assertEqual([p.period for p in cedex], [25])
+        self.assertEqual([p.period for p in external], [5, 25, 100])
+        self.assertEqual(cedex[0].flow, external[1].flow)
+        self.assertEqual(external[2].flow, 0.)
+        result = event(50., pd=53.)
+        result.origins['pd'] = 'calculated'
+        _, external = manual_comparison(result, context, manual_frequency(result, context))
+        self.assertNotIn(50., [p.period for p in external])
+
+    def test_reference_only_when_the_effective_rain_is_invalid(self):
+        context = ManualContext(cedex={100: 77.87})
+        result = event(pd='-')
+        self.assertIsNone(manual_frequency(result, context))
+        self.widget.update_result(result, context)
+        self.assertIn('referencia del CEDEX', self.widget.pending.text())
+        self.assertIsNone(self.widget.frequency)
+        self.assertEqual(self.widget.pending_table.item(4, 1).text(), f'{event(pd=77.87).flow:.2f}'.replace('.', ','))
+        self.assertIsNone(result.flow)
+        for invalid in (event(area=51.), event(area='-'), event(tc='-')):
+            self.widget.update_result(invalid, context)
+            self.assertIsNone(self.widget.frequency)
+
+    def test_live_comparison_keeps_the_same_chart_when_only_the_reference_changes(self):
+        result = event()
+        context = ManualContext(rainfall={100: 86.81}, cedex={100: 77.87},
+                                manual_periods=frozenset({100}))
+        self.widget.update_result(result, context)
+        view = self.widget.frequency
+        table = view.table
+        self.assertEqual(table.columnCount(), 4)
+        self.assertEqual(table.item(4, 1).text(), f'{event(pd=77.87).flow:.2f}'.replace('.', ','))
+        self.assertEqual(table.item(4, 2).text(), '86,81')
+        self.assertEqual(table.item(4, 3).text(), '30,10')
+        self.assertAlmostEqual(view.model.flow_at(100.), result.flow)
+        self.assertEqual(view.model.periods_at(result.flow), ((100.,), ()))
+        context.cedex[100] = 81.
+        self.widget.update_result(result, context)
+        self.assertIs(self.widget.frequency, view)
+        self.assertEqual(table.item(4, 1).text(), f'{event(pd=81.).flow:.2f}'.replace('.', ','))
+        self.assertEqual(table.item(4, 3).text(), '30,10')
 
     def test_single_manual_quantile_needs_no_spatial_source(self):
         result = event()

@@ -13,8 +13,8 @@ from qgis.core import (
 )
 
 from .basin_hydrology import basin_raster_mean, source_paths
-from .rational_frequency import PERIODS
-from .rational_manual import checked
+from .rational_frequency import FrequencyPoint, PERIODS, RationalFrequency
+from .rational_manual import checked, rainfall_anchors
 from .rational_manual_correctors import query_correctors
 from .rational_manual_point import _zone_climate, study_polygon
 
@@ -37,6 +37,29 @@ class ManualContext:
     manual_climate_periods: frozenset = frozenset()
     loading: bool = False
     errors: tuple = ()
+    # Effective values and the original CEDEX series have distinct lifetimes.
+    cedex: dict | None = None
+
+
+def manual_rainfall_curve(result, context):
+    """Include the current period exactly once, even between two CEDEX layers."""
+    rain = dict(getattr(context, 'rainfall', {}))
+    edits = set(getattr(context, 'manual_periods', ()))
+    period = result.period if result else None
+    pd = result.values.get('pd') if result else None
+    if period is not None:
+        # A custom T with no raster value still needs an editable Pd cell.
+        rain.setdefault(period, None)
+    if period is not None and (pd is not None or result.origins.get('pd') == 'manual'):
+        rain[period] = pd
+        if result.origins.get('pd') == 'manual':
+            edits.add(period)
+        else:
+            edits.discard(period)
+    periods = sorted(set(PERIODS).union(rain))
+    points = tuple(FrequencyPoint(t, rain.get(t), 'manual' if t in edits else 'raster')
+                   for t in periods)
+    return RationalFrequency(points, period, pd)
 
 
 def _sample_series(zone, paths, context, cancelled):
@@ -104,6 +127,8 @@ class ManualSeries(QObject):
         self.base = ManualContext()
         self.task = None
         self.edits = {}
+        self.sampled_pd = {}
+        self.current_pd = None
         self._requested = False
 
     def set_location(self, point, scenario, horizon, dem_path):
@@ -114,10 +139,40 @@ class ManualSeries(QObject):
         self.cancel()
         if (x, y, dem_path) != (old.x, old.y, old.dem_path):
             self.edits.clear()
+            self.sampled_pd.clear()
+            self.current_pd = None
         else:
             self.edits = {k: v for k, v in self.edits.items() if k[0] == 'pd'}
         self.base = ManualContext(x, y, scenario, horizon, dem_path)
         self._requested = False
+
+    def set_rainfall(self, period, value):
+        # The six return periods belong to the study. An extra custom T is
+        # kept in the current form, as in earlier manual applications.
+        if period in PERIODS:
+            key = ('pd', int(period))
+            if value is None:
+                self.edits.pop(key, None)
+            else:
+                self.edits[key] = value
+
+    def cedex(self):
+        return {**self.base.rainfall, **self.sampled_pd}
+
+    def interpolated_rainfall(self, period):
+        if period is None or period in PERIODS:
+            return None
+        anchors = rainfall_anchors(period)
+        if not any(('pd', t) in self.edits for t, _ in anchors):
+            return None
+        original = self.cedex()
+        terms = []
+        for t, weight in anchors:
+            value = self.edits.get(('pd', t), original.get(t))
+            if value is None:
+                return None
+            terms.append(value * weight)
+        return sum(terms)
 
     def ensure_series(self):
         if self._requested or self.base.x is None:
@@ -136,7 +191,8 @@ class ManualSeries(QObject):
 
     def context(self, result, *, include_edits=True):
         base = self.base
-        rain, climate = dict(base.rainfall), dict(base.climate)
+        cedex = self.cedex()
+        rain, climate = dict(cedex), dict(base.climate)
         if base.scenario is None:
             climate = dict.fromkeys(PERIODS, 0.)
         if result is not None and result.origins.get('ccc') == 'manual':
@@ -154,6 +210,10 @@ class ManualSeries(QObject):
         # Never backfill an invalid or pending draft in the main calculation.
         if result is not None and result.period is not None:
             t = result.period
+            if self.current_pd is not None:
+                cedex[t] = self.current_pd
+            elif result.origins.get('pd') == 'raster' and result.values.get('pd') is not None:
+                cedex[t] = result.values['pd']
             for key, series, edits in (('pd', rain, manual), ('ccc', climate, rates)):
                 series.pop(t, None)
                 edits.discard(t)
@@ -161,7 +221,7 @@ class ManualSeries(QObject):
                     series[t] = result.values[key]
                     if result.origins.get(key) == 'manual':
                         edits.add(t)
-        return replace(base, rainfall=rain, climate=climate, manual_periods=frozenset(manual),
+        return replace(base, rainfall=rain, cedex=cedex, climate=climate, manual_periods=frozenset(manual),
                        manual_climate_periods=frozenset(rates))
 
     def cancel(self):

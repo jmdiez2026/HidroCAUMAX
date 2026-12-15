@@ -5,6 +5,45 @@ from qgis.PyQt.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPen
 from qgis.PyQt.QtWidgets import QApplication
 
 
+_RAIN_LEGEND = (('cedex', 'Pd-CEDEX', '#147EB5'), ('external', 'Pd-Externo', '#B22263'))
+
+
+def _rainfall_legend(state, width, metrics, line):
+    """Share the exact measured click targets between the plot and its painter."""
+    entries = [(key, name, color, metrics.horizontalAdvance(name) + 32)
+               for key, name, color in _RAIN_LEGEND if state.get(key)]
+    if not entries:
+        return ()
+    gap = 10
+    left = (width - sum(entry[3] for entry in entries) - gap * (len(entries) - 1)) / 2
+    result = []
+    for key, name, color, length in entries:
+        result.append((QRectF(left, 1, length, line + 8), key, name, color,
+                       key not in state.get('hidden_series', ())))
+        left += length + gap
+    return tuple(result)
+
+
+def _diamond(painter, center, size):
+    painter.drawPolygon(QPolygonF([center + QPointF(dx, dy)
+                                   for dx, dy in ((0, -size), (size, 0), (0, size), (-size, 0))]))
+
+
+def _draw_rainfall_legend(painter, layout):
+    for box, key, label, color, shown in layout['legend_items']:
+        ink = QColor(color if shown else '#96A0A8')
+        origin = QPointF(box.left() + 13, box.center().y())
+        painter.setBrush(ink if shown else Qt.NoBrush)
+        painter.setPen(QPen(ink, 1.6))
+        if key == 'external':
+            _diamond(painter, origin, 5)
+        else:
+            painter.drawLine(origin - QPointF(10, 0), origin + QPointF(10, 0))
+            painter.drawEllipse(origin, 3.5, 3.5)
+        painter.setPen(QColor('#233F52') if shown else ink)
+        painter.drawText(box.adjusted(28, 0, 0, 0), Qt.AlignLeft | Qt.AlignVCenter, label)
+
+
 def integer_log_ticks(low, high, count=12):
     first, last = math.ceil(low), math.floor(high)
     if first > last:
@@ -29,6 +68,10 @@ def geometry(state, known, forward, inverse, width, height, font_family=None, *,
                       round(max(10, min(18, int(width / 65))) * 1.10))
     metrics = QFontMetricsF(font)
     line = math.ceil(metrics.height())
+    rain = state.get('rainfall_series')
+    legend_items = _rainfall_legend(rain, width, metrics, line) if rain else ()
+    if rain:
+        known = [pair for _, key, _, _, shown in legend_items if shown for pair in rain[key]]
     if period_bounds is None:
         # Keep Qci graph behavior unchanged, including user extrapolations.
         periods = [period for period, _ in known] or [2., 500.]
@@ -64,7 +107,7 @@ def geometry(state, known, forward, inverse, width, height, font_family=None, *,
     axis_height = max((len(qticks) - 1) * (line + 3), math.ceil((line + 3) / smallest))
     stacked = width < 580 and not responsive_pair
     rows = 2 if stacked else 1
-    top, bottom, legend, gap = line + 12, line * 2 + 12, 0, 14
+    top, bottom, legend, gap = line + 12, line * 2 + 12, (line + 10 if legend_items else 0), 14
     # Screen widgets can reduce their established height without rescaling
     # fonts or changing tick values; exported figures retain their minima.
     minimum_axis = line * 2 if fit_height else axis_height
@@ -75,6 +118,7 @@ def geometry(state, known, forward, inverse, width, height, font_family=None, *,
                                QRectF((width + gap) / 2, 0, (width - gap) / 2, height - legend)])
     axes, ticks = [], []
     for index, panel in enumerate(panels):
+        panel.translate(0, legend)
         ys = qticks if index == 0 else tticks
         label_width = max((metrics.horizontalAdvance(str(value)) for value in ys), default=10)
         left = line + label_width + 14
@@ -107,7 +151,8 @@ def geometry(state, known, forward, inverse, width, height, font_family=None, *,
             ys = fitted_y + ys[-1:]
         ticks.append((fitted, ys))
     return dict(width=width, height=height, font=font, line=line, panels=panels, axes=axes,
-                ticks=ticks, qmax=qmax, tmin=tmin, tmax=tmax, legend=legend, stacked=stacked)
+                ticks=ticks, qmax=qmax, tmin=tmin, tmax=tmax, legend=legend,
+                legend_items=legend_items, stacked=stacked)
 
 
 
@@ -212,6 +257,12 @@ def render(state, known, forward, inverse, width, height, font_family=None,
            responsive_pair=False):
     layout = geometry(state, known, forward, inverse, width, height, font_family,
                       fit_height=fit_height, period_bounds=period_bounds, responsive_pair=responsive_pair)
+    rain = state.get('rainfall_series')
+    hidden = rain.get('hidden_series', ()) if rain else ()
+    external = ()
+    if rain:
+        known = rain['cedex'] if 'cedex' not in hidden else ()
+        external = rain['external'] if 'external' not in hidden else ()
     if period_bounds is not None:
         known = [(period, value) for period, value in known
                  if layout['tmin'] <= period <= layout['tmax']]
@@ -222,6 +273,7 @@ def render(state, known, forward, inverse, width, height, font_family=None,
     painter.setRenderHint(QPainter.Antialiasing, True)
     painter.setFont(layout['font'])
     metrics = QFontMetricsF(layout['font'])
+    _draw_rainfall_legend(painter, layout)
 
     def point(period, flow, index):
         rect = layout['axes'][index]
@@ -258,9 +310,19 @@ def render(state, known, forward, inverse, width, height, font_family=None,
             painter.drawPolyline(QPolygonF([point(period, flow, index) for period, flow in known]))
         painter.setBrush(QColor('#147EB5'))
         for period, flow in known:
-            painter.drawEllipse(point(period, flow, index), 4, 4)
+            # Keep the CEDEX circle visible behind a coincident external diamond.
+            dot = 6 if (period, flow) in external else 4
+            painter.drawEllipse(point(period, flow, index), dot, dot)
+        if external:
+            painter.setBrush(QColor('#B22263'))
+            painter.setPen(QPen(QColor('white'), 1.2))
+            for period, flow in external:
+                _diamond(painter, point(period, flow, index), 6)
         painter.setPen(QColor('#4B5B65'))
-        if len(known) < 2:
+        if not known and not external and layout['legend_items']:
+            painter.drawText(rect.adjusted(4, 4, -4, -4), Qt.AlignCenter | Qt.TextWordWrap,
+                             'Activa una serie en la leyenda.')
+        elif len(known) < 2 and not external:
             painter.drawText(rect.adjusted(8, 8, -8, -8), Qt.AlignCenter | Qt.TextWordWrap,
                              'No disponible: se necesitan al menos dos cuantiles.' if not known else
                              'Un cuantil disponible; no hay tramo para interpolar.')
@@ -272,19 +334,30 @@ def render(state, known, forward, inverse, width, height, font_family=None,
         painter.drawText(QRectF(-rect.height() / 2, -line / 2, rect.height(), line), Qt.AlignCenter,
                          f'{quantity} [{unit}]' if index == 0 else 'T [años] · log')
         painter.restore()
+    # Keep query values independent from visibility. A hidden series must
+    # not reappear as an orange highlight for a mixed or hidden estimate.
+    def show_query(period, value):
+        if not hidden:
+            return True
+        return any(math.isclose(period, t) and math.isclose(value, pd)
+                   for series in (known, external) for t, pd in series)
+
     painter.setPen(QPen(QColor('#D46E10'), 2.4))
-    painter.setBrush(QColor('#F29B38'))
+    painter.setBrush(Qt.NoBrush if external else QColor('#F29B38'))
+    radius = 8 if external else 6
     if (forward['flow'] is not None
             and layout['tmin'] <= state['input_period'] <= layout['tmax']
-            and 0 <= forward['flow'] <= layout['qmax']):
-        painter.drawEllipse(point(state['input_period'], forward['flow'], 0), 6, 6)
+            and 0 <= forward['flow'] <= layout['qmax']
+            and show_query(state['input_period'], forward['flow'])):
+        painter.drawEllipse(point(state['input_period'], forward['flow'], 0), radius, radius)
     for solution in inverse['solutions']:
         if (layout['tmin'] <= solution['period'] <= layout['tmax']
-                and 0 <= state['input_flow'] <= layout['qmax']):
-            painter.drawEllipse(point(solution['period'], state['input_flow'], 1), 6, 6)
+                and 0 <= state['input_flow'] <= layout['qmax']
+                and show_query(solution['period'], state['input_flow'])):
+            painter.drawEllipse(point(solution['period'], state['input_flow'], 1), radius, radius)
     for interval in inverse['intervals']:
         low, high = max(layout['tmin'], interval['min_period']), min(layout['tmax'], interval['max_period'] or layout['tmax'])
-        if low <= high and 0 <= state['input_flow'] <= layout['qmax']:
+        if not hidden and low <= high and 0 <= state['input_flow'] <= layout['qmax']:
             painter.drawLine(point(low, state['input_flow'], 1), point(high, state['input_flow'], 1))
     _draw_linked_selection(painter, layout, selected, quantity, unit)
     painter.end()

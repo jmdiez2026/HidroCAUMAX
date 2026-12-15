@@ -571,15 +571,21 @@ def _accepted_flow_with_two_decimals(dialog, event, direct, interpolated):
     return f'{candidate:.2f}'
 
 
+def displayed_discharge(runoff, intensity, area, uniformity):
+    """Return Q from displayed operands, or None if rounding hides a negative Q."""
+    values = (runoff, intensity, area, uniformity)
+    flow = math.prod(float(f'{value:.2f}') for value in values) / 3.6
+    return None if flow == 0 and math.prod(values) < 0 else flow
+
+
 def _discharge_with_displayed_inputs(dialog, get_flow):
     """Use the same two decimals that the four operands show on screen."""
     @functools.wraps(get_flow)
     def discharge(runoff, intensity):
         area = float(dialog.txtArea.text())
         uniformity = float(dialog.txtUniformity.text())
-        values = (runoff, intensity, area, uniformity)
-        flow = math.prod(float(f'{value:.2f}') for value in values) / 3.6
-        if flow == 0 and math.prod(values) < 0:
+        flow = displayed_discharge(runoff, intensity, area, uniformity)
+        if flow is None:
             # Preserve CAUMAX's rejection of a negative discharge even if
             # rounding makes a small negative runoff coefficient display zero.
             return get_flow(runoff, intensity)

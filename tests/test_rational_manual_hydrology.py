@@ -6,13 +6,18 @@ from unittest.mock import patch
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from qgis.PyQt import sip
-from qgis.core import QgsApplication
+from qgis.PyQt.QtCore import Qt
+from qgis.PyQt.QtTest import QTest
+from qgis.PyQt.QtWidgets import QDialog
+from qgis.core import QgsApplication, QgsPointXY
 from qgis.gui import QgsMapCanvas
 
 from caumax_consulta.basin_hydrology import basin_fingerprint, po_source_statistics
 from caumax_consulta.rational_manual import calculate_manual
+from caumax_consulta.rational_manual_dialog import ManualRationalPanel
 from caumax_consulta.rational_manual_hydrology import ManualHydrologyWidget
 from caumax_consulta.rational_manual_series import ManualContext
+from caumax_consulta.rational_manual_session import manual_document
 
 
 class ManualHydrologyTests(unittest.TestCase):
@@ -44,7 +49,9 @@ class ManualHydrologyTests(unittest.TestCase):
         self.assertTrue(w.rainfall_group.isVisible())
         self.assertFalse(w.p0_group.isVisible())
         self.assertEqual(w.rainfall_table.rowCount(), 7)
-        self.assertEqual(w.rainfall_table.item(4, 5).text(), 'Manual')
+        self.assertEqual(w.rainfall_table.item(4, 4).text(), '75,00')
+        self.assertEqual(w.plots.state.query['cedex'], ())
+        self.assertEqual(w.plots.state.query['external'], ((25, 50), (50, 75), (100, 100)))
         self.assertEqual(w.plots.export_dataset()[1], ((25, 50), (50, 75), (100, 100)))
         self.assertFalse(w.plots.grab().isNull())
         self.assertIn('75,00', w.forward_label.text())
@@ -65,22 +72,152 @@ class ManualHydrologyTests(unittest.TestCase):
         self.panel.update_result(None, ManualContext())
         self.assertIsNone(w.plots.export_dataset())
 
-    def test_user_pd_hides_spatial_statistics_for_that_period_only(self):
+    def test_external_pd_keeps_cedex_mean_and_extremes_visible(self):
         record = dict(statistics=dict(min_mm=22, max_mm=44, stddev_mm=6), valid_fraction=.9,
                       status='partial', source_path='p.tif')
         context = ManualContext(rainfall={25: 40, 100: 41}, rainfall_records={25: record, 100: record})
         result = calculate_manual(dict(pd=77, ccc=0), period=100)
         self.panel.update_result(result, context)
         table = self.widget.rainfall_table
-        self.assertEqual(table.item(3, 5).text(), 'Parcial')
+        self.assertEqual(table.columnCount(), 5)
+        self.assertEqual(table.horizontalHeaderItem(1).text(), 'Pd-CEDEX (mm)')
+        self.assertEqual(table.horizontalHeaderItem(4).text(), 'Pd-Externo (mm)')
+        self.assertEqual(table.item(3, 4).text(), '')
+        self.assertIn('90,00 %', table.item(3, 1).toolTip())
+        self.assertEqual(table.item(3, 1).background().color().name(), '#ffffff')
         self.assertEqual(table.item(3, 2).text(), '22,00')
-        self.assertEqual(table.item(4, 1).text(), '77,00')
-        self.assertEqual(table.item(4, 2).text(), '—')
-        self.assertEqual(table.item(4, 5).text(), 'Manual')
+        self.assertEqual(table.item(4, 1).text(), '41,00')
+        self.assertEqual(table.item(4, 2).text(), '22,00')
+        self.assertEqual(table.item(4, 3).text(), '44,00')
+        self.assertEqual(table.item(4, 4).text(), '77,00')
+        self.assertEqual(table.item(4, 4).background().color().name(), '#dceeff')
+        self.assertFalse(table.item(4, 1).flags() & Qt.ItemIsEditable)
         self.assertEqual(context.rainfall[100], 41)
+        self.assertEqual(self.widget.plots.state.query['cedex'], ((25, 40), (100, 41)))
+        self.assertEqual(self.widget.plots.state.query['external'], ((100, 77),))
+        self.assertEqual(self.widget.plots.state.known, ((25, 40), (100, 77)))
         result = calculate_manual(dict(pd='?', ccc=0), period=100)
         self.panel.update_result(result, context)
-        self.assertEqual(table.item(4, 1).text(), '—')
+        self.assertEqual(table.item(4, 1).text(), '41,00')
+        self.assertEqual(table.item(4, 4).text(), '')
+
+    def test_main_form_collects_each_period_before_the_analysis_opens(self):
+        owner = QDialog()
+        self.addCleanup(sip.delete, owner)
+        panel = ManualRationalPanel(owner, None)
+        self.addCleanup(panel.dispose)
+        for t, rain in [('100', '90,125'), ('25', '60'), ('5', '0')]:
+            panel.period_combo.setCurrentText(t)
+            panel.fields['pd'].setText(rain)
+        self.assertIsNone(panel._storm)
+        data = manual_document(panel)
+        self.assertEqual(dict((t, v) for _, t, v in data['series_edits']), {100: 90.125, 25: 60, 5: 0})
+        panel.restore_application(data)
+        panel.period_combo.setCurrentText('50')
+        self.assertAlmostEqual(panel.result.values['pd'], (90.125 + 60.) / 2)
+        panel.period_combo.setCurrentText('100')
+        self.assertEqual(panel.result.values['pd'], 90.125)
+        panel.open_storm()
+        storm = panel._storm
+        storm.analysis_tabs.setCurrentIndex(storm.RAIN)
+        w = storm.hydrology.basin_hydrology_widget
+        self.assertEqual([w.rainfall_table.item(i, 4).text() for i in range(6)],
+                         ['', '0,00', '', '60,00', '90,12', ''])
+        self.assertEqual(w.plots.state.query['external'], ((5, 0), (25, 60), (100, 90.125)))
+        panel.period_combo.setCurrentText('50')
+        w.rainfall_table.edits_requested.emit({100: 80.})
+        self.assertEqual(panel.result.values['pd'], 70.)
+        panel.period_combo.setCurrentText('100')
+        self.assertEqual(panel.result.values['pd'], 80.)
+        panel.fields['pd'].clear()
+        self.assertNotIn(('pd', 100), panel.series.edits)
+
+    def test_new_study_point_clears_external_rain_only_when_the_location_changes(self):
+        owner = QDialog()
+        self.addCleanup(sip.delete, owner)
+        panel = ManualRationalPanel(owner, None)
+        self.addCleanup(panel.dispose)
+        with patch.object(panel, '_draw_marker'), patch.object(panel, '_sample_point'):
+            point = QgsPointXY(350250, 4679750)
+            panel.select_point(point)
+            panel.fields['pd'].setText('115')
+            panel.select_point(point)
+            self.assertEqual(panel.result.values['pd'], 115.)
+            panel.select_point(QgsPointXY(350251, 4679750))
+            self.assertFalse(panel.series.edits)
+            self.assertIsNone(panel.result.values['pd'])
+
+    def test_paste_including_active_period_recalculates_and_round_trips(self):
+        owner = QDialog()
+        self.addCleanup(sip.delete, owner)
+        panel = ManualRationalPanel(owner, None)
+        self.addCleanup(panel.dispose)
+        for key, text in dict(area='3', tc='0,5', pd='75', torrentiality='10',
+                              p0='8,27', beta='1', ft='1').items():
+            panel.fields[key].setText(text)
+        before = panel.result.flow
+        panel.open_storm()
+        storm = panel._storm
+        storm.analysis_tabs.setCurrentIndex(storm.DISCHARGE)
+        storm.analysis_tabs.setCurrentIndex(storm.RAIN)
+        table = storm.hydrology.basin_hydrology_widget.rainfall_table
+        table.setCurrentCell(3, 4)
+        clipboard = self.app.clipboard()
+        self.addCleanup(clipboard.setText, clipboard.text())
+        clipboard.setText('61,2\n86,81\n110.25')
+        QTest.keyClick(table, Qt.Key_V, Qt.ControlModifier)
+        self.assertEqual(panel.result.values['pd'], 86.81)
+        self.assertGreater(panel.result.flow, before)
+        self.assertEqual(storm.discharge.frequency.model.accepted_flow, panel.result.flow)
+        self.assertEqual([table.item(i, 4).text() for i in (3, 4, 5)], ['61,20', '86,81', '110,25'])
+        data = manual_document(panel)
+        panel.restore_application(data)
+        panel.open_storm()
+        panel._storm.analysis_tabs.setCurrentIndex(storm.RAIN)
+        table = panel._storm.hydrology.basin_hydrology_widget.rainfall_table
+        self.assertEqual([table.item(i, 4).text() for i in (3, 4, 5)],
+                         ['61,20', '86,81', '110,25'])
+        panel.period_combo.setCurrentText('25')
+        self.assertEqual(panel.result.values['pd'], 61.2)
+        panel.period_combo.setCurrentText('5')
+        self.assertIsNone(panel.result.values['pd'])
+        panel.period_combo.setCurrentText('100')
+        self.assertEqual(panel.result.values['pd'], 86.81)
+        table.setCurrentCell(4, 4)
+        QTest.keyClick(table, Qt.Key_Delete)
+        self.assertIsNone(panel.result.values['pd'])
+        self.assertNotIn(('pd', 100), panel._storm.series.edits)
+        self.assertEqual(table.item(4, 4).text(), '')
+        self.assertEqual(table.item(5, 4).text(), '110,25')
+        panel.fields['pd'].setText('87,4')
+        panel.period_combo.setCurrentText('25')
+        self.assertEqual(panel.result.values['pd'], 61.2)
+        panel.period_combo.setCurrentText('100')
+        self.assertEqual(panel.result.values['pd'], 87.4)
+
+    def test_intermediate_period_allows_edits_and_reverts_to_interpolation(self):
+        owner = QDialog()
+        self.addCleanup(sip.delete, owner)
+        panel = ManualRationalPanel(owner, None, initial_period=3.5)
+        self.addCleanup(panel.dispose)
+        panel.open_storm()
+        storm = panel._storm
+        storm.analysis_tabs.setCurrentIndex(storm.RAIN)
+        table = storm.hydrology.basin_hydrology_widget.rainfall_table
+        self.assertEqual(table.item(1, 0).text(), '3,5')
+        self.assertEqual(table.item(1, 4).text(), '')
+        table.edits_requested.emit({3.5: 55.125})
+        self.assertEqual(panel.result.values['pd'], 55.125)
+        self.assertEqual(table.item(1, 4).text(), '55,12')
+        self.assertEqual(manual_document(panel)['series_edits'], [])
+        panel.sampled['pd'] = 48.67
+        table.edits_requested.emit({3.5: None})
+        self.assertEqual(panel.result.values['pd'], 48.67)
+        self.assertEqual(table.item(1, 1).text(), '48,67')
+        self.assertEqual(table.item(1, 1).background().color().name(), '#ffffff')
+        table.edits_requested.emit({3.5: 55.125})
+        panel.period_combo.setCurrentText('100')
+        self.assertIsNone(panel.result.values['pd'])
 
     def test_circle_soil_panels_never_set_area_or_po_and_reject_stale_response(self):
         result = calculate_manual(dict(area=3, p0=8.27, beta=1, ft=1), period=100)

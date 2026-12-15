@@ -112,6 +112,31 @@ class ManualSessionTests(unittest.TestCase):
             zone.assert_not_called()
             region.assert_not_called()
 
+    def test_mixed_interpolation_survives_reload_without_opening_cedex(self):
+        p = self.panel
+        with patch.object(p, '_draw_marker'), patch.object(p, '_sample_point'):
+            p.select_point(QgsPointXY(335432., 4661651.))
+            p.fields['pd'].setText('108,25')
+            p.period_combo.setCurrentText('50')
+            p.series.sampled_pd.update({25: 62.75, 100: 91.25})
+            p.sampled['pd'] = 77.
+            p.recalculate()
+            self.assertEqual(p.result.values['pd'], 85.5)
+            self.assertEqual(p.save_application(), self.path)
+            doc = load_session(self.path, allow_manual=True)
+            self.assertEqual(doc['pd_cedex'], {'25': 62.75, '100': 91.25})
+            p.series.sampled_pd.clear()
+            p.restore_application(doc)
+            self.assertEqual(p.result.values['pd'], 85.5)
+            self.assertEqual(p.series.context(p.result).cedex[100], 91.25)
+            self.assertEqual(p.series.context(p.result).rainfall[100], 108.25)
+            p.period_combo.setCurrentText('100')
+            self.assertEqual(p.result.values['pd'], 108.25)
+            p.fields['pd'].clear()
+            self.assertNotIn(('pd', 100), p.series.edits)
+            self.assertEqual(p.result.values['pd'], 91.25)
+            self.assertEqual(p.result.origins['pd'], 'raster')
+
     def test_incomplete_inputs_can_be_saved_but_invalid_documents_are_rejected(self):
         self.panel.fields['area'].setText('5')
         self.panel.save_application()
@@ -119,6 +144,7 @@ class ManualSessionTests(unittest.TestCase):
         self.assertEqual(data['overrides'], {'area': '5'})
         for values in (dict(version=True), dict(overrides={'tc': '-2'}),
                        dict(sampled={'pd': 15}), dict(point_25830=[1]),
+                       dict(pd_cedex={'100': 55.}), dict(pd_cedex={'5': -1.}, point_25830=[0, 0]),
                        dict(period='501'), dict(storm_controls={}),
                        dict(series_edits=[['pd', 5, 1], ['pd', 5, 2]])):
             with self.subTest(values=values), self.assertRaises(ValueError):

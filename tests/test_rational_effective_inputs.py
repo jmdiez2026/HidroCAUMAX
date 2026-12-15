@@ -74,10 +74,34 @@ class RationalEffectiveInputsTests(unittest.TestCase):
         self.assertIsNone(rational_basin.capture_effective_inputs(self.native))
         self.assertIsNone(rational_basin.capture_effective_inputs(SimpleNamespace()))
 
+    def test_manual_rainfall_is_optional_boolean_and_requires_effective_inputs(self):
+        result = self.snapshot()
+        self.assertNotIn('manual_rainfall', rational_basin._validate_flow_result(result))
+        for flag in (True, False):
+            saved = dict(result, manual_rainfall=flag)
+            self.assertEqual(rational_basin._validate_flow_result(saved), saved)
+        for flag in (None, 0, 1, 'false'):
+            with self.assertRaises(ValueError):
+                rational_basin._validate_flow_result(dict(result, manual_rainfall=flag))
+        with self.assertRaises(ValueError):
+            rational_basin._validate_flow_result(dict(flow=1., period=100., manual_rainfall=True))
+
     def test_effective_inputs_roundtrip_without_changing_original_reference(self):
         with rational_fixture() as fixture:
             reference = deepcopy(fixture.query.rational_context)
             result = self.snapshot()
+            result['frequency'] = dict(
+                maximum_period=500, flows=[1., 3., 5., 8., 17.25, 30.],
+                cedex_flows=[1., 3., 5., 7., 15., 30.],
+                external_pd=[None, None, None, 68.4, 86.9, None],
+                ordinary_flood=dict(period=3.5, flow=2.1),
+                cedex_ordinary_flood=dict(period=3.5, flow=1.99))
+            for field, invalid in [('cedex_flows', [1., 2.]), ('external_pd', [None] * 5 + [-1.]),
+                                   ('cedex_ordinary_flood', dict(period=3.5, flow=float('inf')))]:
+                broken = deepcopy(result)
+                broken['frequency'][field] = invalid
+                with self.assertRaises(ValueError):
+                    rational_basin._validate_flow_result(broken)
             query = rational_basin.rational_query_with_flow(fixture.query, result)
             target = fixture.folder / 'effective-inputs.caumax.json'
             session_store.save_session(target, fixture.analysis, query,

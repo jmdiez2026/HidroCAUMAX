@@ -169,6 +169,13 @@ class RationalPrecipitationWidgetTests(unittest.TestCase):
         estimate = hydrology.estimate_precipitation_input(state, period)
         self.assertAlmostEqual(estimate['mean_mm'], 15.)
         self.assertNotAlmostEqual(estimate['mean_mm'], (55. + 20.) / 2.)
+        # An external mean has no grid or pixel statistics. Only its segment
+        # of the frequency curve changes to interpolation between means.
+        edited = dict(state, rainfall_overrides={'2': 40.})
+        self.assertAlmostEqual(hydrology.estimate_precipitation_input(edited, period)['mean_mm'], 30.)
+        self.assertEqual(hydrology.estimate_precipitation_input(edited, 2.)['mean_mm'], 40.)
+        other = dict(state, rainfall_overrides={'100': 90.})
+        self.assertAlmostEqual(hydrology.estimate_precipitation_input(other, period)['mean_mm'], 15.)
         description = hydrology.describe_precipitation_estimates(dict(state, input_period=period),
                                                                 rich_text=True, rational_style=True)
         self.assertIn('= 15,00 mm', description['forward_text'])

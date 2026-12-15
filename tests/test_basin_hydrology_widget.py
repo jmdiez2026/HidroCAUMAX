@@ -710,14 +710,13 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
                 self.assertFalse(hasattr(self.widget, 'p0_button'))
                 table = self.widget.rainfall_table
                 self.assertEqual(table.rowCount(), 6)
-                self.assertEqual([table.horizontalHeaderItem(i).text() for i in range(6)],
-                    ['Periodo T (años)', 'Pd (media) [mm]', 'Pd mín [mm]',
-                     'Pd máx [mm]', 'Desv. típ. [mm]', 'Estado'])
+                self.assertEqual([table.horizontalHeaderItem(i).text() for i in range(table.columnCount())],
+                    ['T (años)', 'Pd-CEDEX (mm)', 'Pd mín [mm]', 'Pd máx [mm]', 'Pd-Externo (mm)'])
                 metrics = table.fontMetrics()
                 minimum = max(metrics.height(), metrics.lineSpacing())+2
                 for row in range(6):
                     self.assertGreaterEqual(table.rowHeight(row), minimum)
-                    for column in range(6):
+                    for column in range(table.columnCount()):
                         bounds = metrics.boundingRect(0, 0, table.columnWidth(column)-6, 1000,
                             Qt.AlignCenter | Qt.TextWordWrap, table.item(row, column).text())
                         self.assertLessEqual(bounds.height()+2, table.rowHeight(row))
@@ -875,10 +874,10 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
                 self.assertLess(panel._pd_rows.geometry().bottom(), panel.method_label.geometry().top())
                 for button in panel._pd_buttons:
                     self.assertGreaterEqual(button.height(), button.minimumSizeHint().height())
-                self.assertGreaterEqual(table.columnWidth(5),
-                    table.fontMetrics().horizontalAdvance(table.item(0, 5).text()) + 6)
+                self.assertGreaterEqual(table.columnWidth(4),
+                    table.fontMetrics().horizontalAdvance('100,00') + 6)
                 self.assertGreaterEqual(table.columnWidth(0),
-                    table.horizontalHeader().fontMetrics().horizontalAdvance('Periodo') + 8)
+                    table.fontMetrics().horizontalAdvance('500') + 6)
                 self.assertEqual(sum(table.columnWidth(i) for i in range(table.columnCount())),
                                  table.viewport().width())
                 for graph_index in (0, 1):

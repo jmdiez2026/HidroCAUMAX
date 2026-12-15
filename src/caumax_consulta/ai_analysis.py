@@ -91,7 +91,7 @@ def _statistics(result):
                'coverage_fraction', 'valid_fraction', 'pixel_count')
     record = {key: _number(result.get(key)) for key in numeric}
     record['status'] = (result.get('status') if result.get('status') in
-                        ('ok', 'partial', 'unavailable') else 'unavailable')
+                        ('ok', 'partial', 'unavailable', 'external') else 'unavailable')
     statistics = result.get('statistics') or {}
     if not isinstance(statistics, dict):
         statistics = {}
@@ -190,7 +190,8 @@ def build_context(analysis, query, smoothing_state=None):
             'adr100': _statistics(hydrology.get('p0_result')),
             'miteco500': _statistics(hydrology.get('po_miteco_result')),
         }
-    rain = hydrology.get('rainfall_results') or {}
+    from .basin_hydrology import effective_rainfall
+    rain = effective_rainfall(hydrology)
     periods = (2, 5, 10, 25, 100, 500)
     context['daily_precipitation_mm'] = {str(t): _statistics(rain.get(str(t))) for t in periods}
     if hydrology:
@@ -199,7 +200,7 @@ def build_context(analysis, query, smoothing_state=None):
         # Match Pd(T) on screen: interpolate cells on their common valid area,
         # then summarise. The compressed profiles themselves never leave QGIS.
         from .raster_profiles import statistics_for_period
-        statistics = statistics_for_period(hydrology)
+        statistics = statistics_for_period(dict(hydrology, rainfall_results=rain))
         if statistics is not None:
             context['precipitation_query']['spatial_statistics_mm'] = {
                 key: _number(statistics.get(key)) for key in

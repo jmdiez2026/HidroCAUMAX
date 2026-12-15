@@ -22,6 +22,14 @@ PO_SOURCE_FILES = {
 }
 
 
+def effective_rainfall(state):
+    """Overlay external means without changing any raster or its statistics."""
+    records = dict(state.get('rainfall_results') or {})
+    for period, mean in state.get('rainfall_overrides', {}).items():
+        records[period] = dict(mean_mm=mean, status='external')
+    return records
+
+
 def po_source_id(path):
     """Identify known original sources in saved paths without raster I/O.
 

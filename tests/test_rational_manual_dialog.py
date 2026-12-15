@@ -290,9 +290,9 @@ class RationalManualDialogTests(unittest.TestCase):
             QTest.qWait(250)
             self.assertEqual(set(sample.call_args.kwargs['keys']), {'pd'})
             self.assertEqual(set(self.region.call_args.kwargs['keys']), {'ft'})
-            self.assertEqual(p.fields['pd'].text(), '99')
-            p.fields['pd'].clear()
+            # The external value belongs to the original period, not to T = 30.
             self.assertEqual(p.fields['pd'].text(), '86,81')
+            self.assertEqual(p.series.edits['pd', 100], 99.)
             self.assertEqual(p.fields['area'].text(), '3')
             self.assertEqual(p.result_period.text(), '30')
             previous_calls = sample.call_count

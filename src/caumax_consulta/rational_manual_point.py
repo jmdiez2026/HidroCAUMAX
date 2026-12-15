@@ -73,7 +73,8 @@ def _zone_climate(zone, period, scenario, horizon, *, cancelled=lambda: False):
     return rate, (f'{provenance} · {scenario} · {horizon} · T={period:g} años' + _coverage(record))
 
 
-def query_zone(geometry, crs, period, scenario, horizon, *, project=None, dem_path='', keys=None):
+def query_zone(geometry, crs, period, scenario, horizon, *, project=None, dem_path='', keys=None,
+               rainfall_means=None):
     """Sample the study polygon only. Its area must never become the catchment area."""
     from .basin_hydrology import source_paths
     from .basin_torrentiality import source_path
@@ -94,6 +95,8 @@ def query_zone(geometry, crs, period, scenario, horizon, *, project=None, dem_pa
         for t, weight in anchors:
             path = paths[str(t)]
             value, coverage = _zone_mean(zone, path, 'pd')
+            if rainfall_means is not None:
+                rainfall_means[t] = value
             terms.append(value * weight)
             details.append(f'T={t} años · {path}' + coverage)
         return math.fsum(terms), '\n'.join(details)

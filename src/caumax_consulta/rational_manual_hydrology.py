@@ -14,7 +14,8 @@ from .basin_hydrology import basin_fingerprint
 from .basin_hydrology_controller import BasinHydrologyController
 from .basin_hydrology_widget import BasinHydrologyWidget, PrecipitationPlotInputs
 from .native_decimal import format_decimal
-from .rational_frequency import FrequencyPoint, PERIODS, RationalFrequency
+from .rational_frequency import PERIODS
+from .rational_manual_series import manual_rainfall_curve
 from .rational_manual_point import STUDY_RADIUS_M, study_polygon
 
 
@@ -29,24 +30,6 @@ def _circle(x, y):
                            study_radius_m=STUDY_RADIUS_M, cell_width=None, cell_height=None)
 
 
-def _rainfall_curve(result, context):
-    """Include the current period exactly once, even between two CEDEX layers."""
-    rain = dict(getattr(context, 'rainfall', {}))
-    edits = set(getattr(context, 'manual_periods', ()))
-    period = result.period if result else None
-    pd = result.values.get('pd') if result else None
-    if period is not None and (pd is not None or result.origins.get('pd') == 'manual'):
-        rain[period] = pd
-        if result.origins.get('pd') == 'manual':
-            edits.add(period)
-        else:
-            edits.discard(period)
-    periods = sorted(set(PERIODS).union(rain))
-    points = tuple(FrequencyPoint(t, rain.get(t), 'manual' if t in edits else 'raster')
-                   for t in periods)
-    return RationalFrequency(points, period, pd)
-
-
 class ManualHydrologyWidget(QWidget):
     """Retain the native paired graphs, exports and soil tools across both tabs."""
 
@@ -56,12 +39,14 @@ class ManualHydrologyWidget(QWidget):
     def __init__(self, parent=None, iface=None):
         super().__init__(parent)
         self.iface = iface
+        self.setMinimumWidth(1)
         self._can_map = (callable(getattr(iface, 'mapCanvas', None))
                          and isinstance(iface.mapCanvas(), QgsMapCanvas))
         self.analysis = self._point = self._erosivity = None
         self._disposed = self._threshold = self._soil_started = self._r_started = False
         self._defaults = None
-        self._curve = _rainfall_curve(None, None)
+        self._curve = manual_rainfall_curve(None, None)
+        self._cedex, self._external = (), ()
         self._soil_controllers = ()
         self._vector_map_link = None
         layout = QVBoxLayout(self)
@@ -80,6 +65,7 @@ class ManualHydrologyWidget(QWidget):
         table.setToolTip('Po′ = Po × βm × FT. Se respeta el valor del formulario en el periodo elegido.')
         layout.addWidget(table)
         self.basin_hydrology_widget = w = BasinHydrologyWidget(self)
+        w.setMinimumWidth(1)
         layout.addWidget(w)
         layout.addStretch(1)
         # No basin-specific raster editing or input transfer. The spatial references
@@ -99,8 +85,6 @@ class ManualHydrologyWidget(QWidget):
                                     .replace('de la divisoria', 'del círculo')
                                     .replace('de la cuenca', 'del círculo'))
         w.rainfall_group.setTitle('Precipitaciones máximas diarias · Pd-T')
-        w.rainfall_table.setHorizontalHeaderLabels(
-            ('T (años)', 'Pd (mm)', 'Mín. (mm)', 'Máx. (mm)', 'Desv. (mm)', 'Origen',))
         for field in (w.period_spin, w.precipitation_spin):
             field.setLocale(QLocale(QLocale.Spanish, QLocale.Spain))
         w.period_spin.setDecimals(2)
@@ -154,7 +138,7 @@ class ManualHydrologyWidget(QWidget):
             self.analysis = _circle(*point) if point else None
         values = result.values if result else {}
         period = result.period if result else None
-        self._curve = _rainfall_curve(result, context)
+        self._curve = manual_rainfall_curve(result, context)
         self._pd_summary = '     ·     '.join((
             'Pd-T = ' + _text(values.get('pd'), ' mm'),
             'FRA = ' + _text(values.get('fra')),
@@ -215,18 +199,24 @@ class ManualHydrologyWidget(QWidget):
         table = w.rainfall_table
         table.setRowCount(len(self._curve.points))
         records = getattr(context, 'rainfall_records', {})
-        for column in (2, 3, 4):
+        cedex = getattr(context, 'cedex', None)
+        if cedex is None:
+            manual = getattr(context, 'manual_periods', ())
+            cedex = {t: pd for t, pd in getattr(context, 'rainfall', {}).items() if t not in manual}
+        cedex_points, external_points = [], []
+        for column in (2, 3):
             table.setColumnHidden(column, not records and self.analysis is None)
         for row, point in enumerate(self._curve.points):
             t, pd = point.period, point.flow
-            data = records.get(t, {}) if point.origin == 'raster' and pd is not None else {}
+            data = records.get(t, {})
+            original = cedex.get(t, data.get('mean_mm'))
+            external = pd if point.origin == 'manual' else None
+            if original is not None:
+                cedex_points.append((t, original))
+            if external is not None:
+                external_points.append((t, external))
             stats = data.get('statistics') or {}
-            origin = ('—' if pd is None else 'Manual' if point.origin == 'manual' else
-                      'Interpolada' if t not in PERIODS else
-                      'Parcial' if data.get('status') == 'partial' else 'CEDEX')
-            cells = [_text(t, precision='g'), _text(pd)]
-            cells += [_text(stats.get(k)) for k in ('min_mm', 'max_mm', 'stddev_mm')]
-            cells.append(origin)
+            cells = [_text(t, precision='g'), '', _text(stats.get('min_mm')), _text(stats.get('max_mm')), '']
             tip = [str(data.get('source_path') or '')]
             if data.get('valid_fraction') is not None:
                 tip.append('Superficie válida del círculo ' + _text(100 * data['valid_fraction'], ' %'))
@@ -239,15 +229,18 @@ class ManualHydrologyWidget(QWidget):
                 item = QTableWidgetItem(cell)
                 item.setTextAlignment(Qt.AlignCenter)
                 item.setToolTip('\n'.join(filter(None, tip)))
-                if t == self._curve.accepted_period:
-                    item.setBackground(QColor('#dceeff'))
-                if point.origin == 'manual' and column == 1:
-                    item.setForeground(QColor('#146542'))
+                if column == 0 and t == self._curve.accepted_period:
+                    font = table.font()
+                    font.setBold(True)
+                    item.setFont(font)
                 table.setItem(row, column, item)
+            table.set_row_source(row, t, original, external)
+        self._cedex, self._external = tuple(cedex_points), tuple(external_points)
         w.method_label.setText(
             ('Las medias CEDEX y los estadísticos corresponden al círculo de 500 m. '
-             if self.analysis else 'Puedes completar la lluvia de cada periodo en el panel de datos. ')
-            + 'Las curvas usan Pd sin correcciones e interpolan en ln(T) entre datos disponibles.')
+             if self.analysis else '')
+            + 'Escribe o pega los valores en Pd-Externo. Cada dato externo tiene prioridad para su periodo. '
+            + 'Pulsa Supr para volver a usar la Pd del CEDEX.')
         w._rainfall_rows_timer.start(0)
         w.plots.selected = None
 
@@ -271,9 +264,10 @@ class ManualHydrologyWidget(QWidget):
         w.inverse_label.setText('T = <b>' + (', '.join(years) + ' años' if years else '—') + '</b>')
         known = self._curve.known
         w.plots.state = PrecipitationPlotInputs(
-            dict(input_period=period, input_flow=pd), known, dict(flow=estimate),
+            dict(input_period=period, input_flow=pd, cedex=self._cedex, external=self._external),
+            known, dict(flow=estimate),
             dict(solutions=[dict(period=t) for t in solutions],
-                 intervals=[dict(min_period=a, max_period=b) for a, b in intervals])) if known else None
+                 intervals=[dict(min_period=a, max_period=b) for a, b in intervals])) if known or self._cedex else None
         w.precipitation_export.set_available(bool(known))
         w.plots.update()
         w._statistics_layout_timer.start(0)

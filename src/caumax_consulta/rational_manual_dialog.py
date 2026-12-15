@@ -18,11 +18,13 @@ from qgis.gui import QgsMapToolEmitPoint
 
 from .climate_cedex import SCENARIOS, HORIZONS
 from .native_point_selector import style_point_selector
+from .rational_frequency import PERIODS
 from .rational_manual import (
     FIELDS, FORMULAS, FLOW_FORMULA, POINT_FIELDS,
     calculate_manual, number, period_number,
 )
 from .rational_manual_correctors import query_correctors
+from .rational_manual_series import ManualSeries
 from .rational_manual_visibility import ManualVisibility
 from .rational_manual_point import STUDY_RADIUS_M, query_zone, study_polygon
 from .rational_precipitation_link import install_precipitation_link
@@ -76,6 +78,9 @@ class ManualRationalPanel(QWidget):
         self.crs = QgsCoordinateReferenceSystem('EPSG:25830')
         self.dem_path = dem_path
         self.overrides = {}
+        # The form owns the series even when the analysis has never been opened.
+        self.series = ManualSeries(self)
+        self.series.changed.connect(self._series_changed)
         self.sampled = {'ccc': 0.}
         self.sample_notes = {'ccc': 'Sin cambio climático'}
         self._storm = None
@@ -257,10 +262,34 @@ class ManualRationalPanel(QWidget):
         if not text.strip() and edit.text() and edit.hasFocus():
             edit.selectAll()
 
+    def _series_changed(self):
+        # A pasted series or newly available CEDEX anchor also updates an
+        # active custom period when its Pd has not been explicitly supplied.
+        if self.result is not None and self.result.period not in PERIODS and 'pd' not in self.overrides:
+            self.recalculate()
+
     def recalculate(self):
         if self._disposed:
             return
-        result = calculate_manual(self.overrides, self.sampled, self.period_combo.currentText())
+        scenario, horizon = self.climate_combo.itemData(self._scenario_index)
+        self.series.set_location(self.point, scenario, horizon, self.dem_path)
+        try:
+            period = period_number(self.period_combo.currentText())
+        except ValueError:
+            period = None
+        if period in PERIODS and 'pd' in self.sampled:
+            self.series.sampled_pd[int(period)] = self.sampled['pd']
+        # A saved original is still valid for this point and T, even when
+        # switching periods offline or waiting for the current raster read.
+        original = self.sampled.get('pd', self.series.cedex().get(period))
+        self.series.current_pd = original
+        estimate = self.series.interpolated_rainfall(period)
+        pd = original if estimate is None else estimate
+        sampled = self.sampled if pd is None else dict(self.sampled, pd=pd)
+        result = calculate_manual(self.overrides, sampled, self.period_combo.currentText())
+        if estimate is not None and 'pd' not in self.overrides:
+            result.origins['pd'] = 'calculated'
+        self.series.set_rainfall(period, result.values['pd'] if result.origins['pd'] == 'manual' else None)
         self.result = result
         for key, edit in self.fields.items():
             origin = result.origins[key]
@@ -282,6 +311,8 @@ class ManualRationalPanel(QWidget):
             tips = []
             if key in FORMULAS:
                 tips.append(FORMULAS[key])
+            if key == 'pd' and origin == 'calculated':
+                tips.append('Interpolación en ln(T) con las precipitaciones externas disponibles.')
             if origin == 'manual':
                 tips.append('Valor introducido por el usuario. Bórralo para recuperar el cálculo automático.')
             elif origin == 'raster':
@@ -317,8 +348,9 @@ class ManualRationalPanel(QWidget):
     def _ensure_analysis(self):
         from .rational_manual_storm import ManualStormDialog
         if self._storm is None or sip.isdeleted(self._storm):
-            self._storm = ManualStormDialog(self.owner, iface=self.iface)
+            self._storm = ManualStormDialog(self.owner, iface=self.iface, series=self.series)
             self._storm.save_project_button.clicked.connect(self.save_application)
+            self._storm.active_rainfall_edited.connect(self._apply_table_rainfall)
         self._refresh_analysis()
 
     def open_storm(self):
@@ -332,7 +364,25 @@ class ManualRationalPanel(QWidget):
         self._storm.raise_()
         self._storm.activateWindow()
 
+    def _set_table_rainfall(self, value):
+        if value is None:
+            self.overrides.pop('pd', None)
+        else:
+            self.overrides['pd'] = str(value).replace('.', ',')
+        with QSignalBlocker(self.fields['pd']):
+            self.fields['pd'].setText(self.overrides.get('pd', ''))
+
+    def _apply_table_rainfall(self, value):
+        self._set_table_rainfall(value)
+        self.recalculate()
+
     def _period_changed(self, *_):
+        try:
+            period = period_number(self.period_combo.currentText())
+        except ValueError:
+            period = None
+        if period != self.result.period:
+            self._set_table_rainfall(self.series.edits.get(('pd', period)))
         # I1/Id and βm are independent of T. Explicit edits remain authoritative.
         self._queue_point_refresh(('pd', 'ft', 'ccc'))
 
@@ -406,7 +456,8 @@ class ManualRationalPanel(QWidget):
         regional = requested.intersection(('beta', 'ft'))
         for source, args, selection, kw in (
             (query_zone, (self.geometry, self.crs, period, scenario, horizon), zonal,
-             dict(project=self.project, dem_path=self.dem_path)),
+             dict(project=self.project, dem_path=self.dem_path,
+                  rainfall_means=self.series.sampled_pd)),
             (query_correctors, (self.point, period), regional, {}),
         ):
             if not selection:
@@ -504,8 +555,9 @@ class ManualRationalPanel(QWidget):
             transformed = QgsCoordinateTransform(crs, self.crs, self.project).transform(transformed)
         if not all(math.isfinite(value) for value in (transformed.x(), transformed.y())):
             raise ValueError('Las coordenadas no son válidas.')
+        same_point = self.point is not None and self.point == transformed
         self._set_study_point(transformed)
-        self._invalidate_point_inputs(POINT_FIELDS, new_point=True)
+        self._invalidate_point_inputs(POINT_FIELDS, new_point=not same_point)
         self._sample_point(POINT_FIELDS)
 
     def _set_study_point(self, transformed):
@@ -618,10 +670,18 @@ class ManualRationalPanel(QWidget):
             self.y.clear()
             self.point_status.setText('Selecciona un punto en el mapa o introduce los datos a mano.')
             self.point_status.setToolTip('')
+        self.series.deleteLater()
+        self.series = ManualSeries(self)
+        self.series.changed.connect(self._series_changed)
+        self.series.set_location(self.point, *climate, self.dem_path)
+        self.series.sampled_pd.update({int(t): pd for t, pd in data.get('pd_cedex', {}).items()})
+        self.series.edits = {(key, t): value for key, t, value in data['series_edits']}
+        active = period_number(data['period'])
+        if 'pd' not in self.overrides and ('pd', active) in self.series.edits:
+            self._set_table_rainfall(self.series.edits['pd', active])
         self.recalculate()
-        if data['storm_controls'] is not None or data['series_edits']:
+        if data['storm_controls'] is not None:
             self._ensure_analysis()
-            self._storm.series.edits = {(key, t): value for key, t, value in data['series_edits']}
             self._storm.storm_blocks_widget.restore(data['storm_controls'])
 
     def start_pick(self, *_):

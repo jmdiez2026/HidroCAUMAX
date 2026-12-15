@@ -36,6 +36,8 @@ class CompactTableHeader(QHeaderView):
         metrics = self.fontMetrics()
         height = super().sizeHint().height()
         for section in range(self.count()):
+            if self.isSectionHidden(section):
+                continue
             text = str(self.model().headerData(section, Qt.Horizontal, Qt.DisplayRole) or '')
             bounds = metrics.boundingRect(0, 0, max(1, self.sectionSize(section)-8),
                                           1000, Qt.AlignCenter | Qt.TextWordWrap, text)

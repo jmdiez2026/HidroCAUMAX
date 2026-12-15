@@ -1,6 +1,6 @@
 """Live IC-5.2 manual analysis without terrain or a delineated basin."""
 
-from qgis.PyQt.QtCore import Qt
+from qgis.PyQt.QtCore import Qt, pyqtSignal
 from qgis.PyQt.QtWidgets import (
     QApplication, QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QTabWidget,
     QVBoxLayout, QWidget,
@@ -21,13 +21,14 @@ def _show(value, unit, precision='.2f'):
 class ManualStormDialog(QDialog):
     """Retain the live pages and user settings for the lifetime of the manual form."""
 
+    active_rainfall_edited = pyqtSignal(object)
     DISCHARGE, RAIN, THRESHOLD, STORM, AGRO = range(5)
     TAB_TITLES = ('Caudales Máximos (Qp-T)', 'Lluvias Máximas (Pd-T)', 'Umbral Po',
                   'Aguacero Bloques', 'Agroclimático')
     SHORT_TITLES = ('Caudales', 'Lluvias', 'Umbral Po', 'Aguacero Bloques', 'Agroclimático')
     MINI_TITLES = ('Qp-T', 'Pd-T', 'Po', 'Bloques', 'Agroclima')
 
-    def __init__(self, parent=None, *, iface=None):
+    def __init__(self, parent=None, *, iface=None, series=None):
         super().__init__(parent)
         self.setObjectName('HidroCAUMAXManualStorm')
         self.setWindowTitle('HidroCAUMAX · IC-5.2 Análisis Cuenca · Modo Manual')
@@ -36,7 +37,7 @@ class ManualStormDialog(QDialog):
         self._disposed = False
         self.iface = iface
         self.result = None
-        self.series = ManualSeries(self)
+        self.series = series if series is not None else ManualSeries(self)
         self.discharge = self.hydrology = self.agro = None
         self._pages = []
         self._hydrology_scroll = None
@@ -48,6 +49,8 @@ class ManualStormDialog(QDialog):
         summary = QHBoxLayout(banner)
         summary.setContentsMargins(7, 3, 4, 3)
         self.header = QLabel(banner)
+        self._summary = ()
+        self._summary_note = ''
         self.header.setWordWrap(True)
         self.header.setTextFormat(Qt.PlainText)
         self.header.setStyleSheet('QLabel { color: #15583b; font-weight: bold; }')
@@ -105,7 +108,8 @@ class ManualStormDialog(QDialog):
         self.setMinimumSize(380, 280)
         screen = QApplication.desktop().availableGeometry(parent or self)
         self.resize(min(890, int(screen.width() * .94)), min(945, int(screen.height() * .88)))
-        self.update_result(None)
+        if series is None:
+            self.update_result(None)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -117,6 +121,7 @@ class ManualStormDialog(QDialog):
         metrics = tabs.tabBar().fontMetrics()
         margin = 3 if event.size().width() < 450 else 9
         self.layout().setContentsMargins(margin, 8, margin, 8)
+        self._fit_summary()
         available = event.size().width() - 2 * margin - 4
         titles = self.MINI_TITLES
         for candidate in (self.TAB_TITLES, self.SHORT_TITLES):
@@ -126,6 +131,19 @@ class ManualStormDialog(QDialog):
         for index, title in enumerate(titles):
             if tabs.tabText(index) != title:
                 tabs.setTabText(index, title)
+
+    def _fit_summary(self):
+        if not self._summary:
+            return
+        # Wrap between quantities rather than inside values or unit names.
+        lines = [self._summary[0]]
+        for field in self._summary[1:]:
+            joined = lines[-1] + ' · ' + field
+            if self.header.fontMetrics().horizontalAdvance(joined) <= self.header.width():
+                lines[-1] = joined
+            else:
+                lines.append(field)
+        self.header.setText('\n'.join(lines) + self._summary_note)
 
     @staticmethod
     def _scroll(widget, page):
@@ -150,6 +168,8 @@ class ManualStormDialog(QDialog):
             if self.hydrology is None:
                 from .rational_manual_hydrology import ManualHydrologyWidget
                 self.hydrology = ManualHydrologyWidget(page, iface=self.iface)
+                table = self.hydrology.basin_hydrology_widget.rainfall_table
+                table.edits_requested.connect(self._edit_rainfall)
                 self._hydrology_scroll = self._scroll(self.hydrology, page)
             else:
                 page.layout().addWidget(self._hydrology_scroll)
@@ -192,6 +212,18 @@ class ManualStormDialog(QDialog):
             if widget is not None:
                 widget.update_result(self.result, context)
 
+    def _edit_rainfall(self, changes):
+        """Publish the complete paste once, including the main form's period."""
+        if self._disposed:
+            return
+        for period, value in changes.items():
+            self.series.set_rainfall(period, value)
+        if self.result is not None and self.result.period in changes:
+            # The panel recalculates and refreshes all the tabs synchronously.
+            self.active_rainfall_edited.emit(changes[self.result.period])
+        else:
+            self.series.changed.emit()
+
     def _edit_series(self):
         dialog = SeriesEditor(self, self.series, self.result)
         dialog.exec_()
@@ -207,16 +239,18 @@ class ManualStormDialog(QDialog):
         values = result.values if result is not None else {}
         period = result.period if result is not None else None
         flow = result.flow if result is not None else None
-        self.header.setText(' · '.join((
+        self._summary = (
             'Modo Manual', 'T = ' + _show(period, 'años', 'g'),
             'A = ' + _show(values.get('area'), 'km²'),
             'Tc = ' + _show(values.get('tc'), 'h'),
             'Q = ' + _show(flow, 'm³/s'),
-        )))
+        )
+        self._summary_note = ''
         if result is not None and any(result.origins.get(key) == 'manual'
                                       for key in ('fa', 'intensity', 'computed_rainfall')):
-            self.header.setText(self.header.text() + '\nLa curva IDF utiliza Id e I1/Id para cada duración. '
-                                'Los valores fijados solo para Tc se conservan en el formulario.')
+            self._summary_note = ('\nLa curva IDF utiliza Id e I1/Id para cada duración. '
+                                  'Los valores fijados solo para Tc se conservan en el formulario.')
+        self._fit_summary()
         inputs = dict(area_km2=values.get('area'), return_period=period,
                       precipitation_mm=values.get('pd'), concentration_time_h=values.get('tc'),
                       torrentiality=values.get('torrentiality'),

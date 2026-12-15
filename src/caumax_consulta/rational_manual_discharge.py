@@ -1,10 +1,12 @@
 """Peak-flow frequency for a manual 5.2-IC calculation without a watershed."""
 
+from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from .native_decimal import format_decimal
 from .rational_frequency import FrequencyPoint, PERIODS, RationalFrequency
-from .rational_frequency_dialog import RationalFrequencyWidget
+from .rational_frequency_dialog import PeakFlowTable, RationalFrequencyWidget
+from .rational_manual_series import manual_rainfall_curve
 from .rational_manual import calculate_manual
 
 
@@ -15,7 +17,11 @@ def _anchor(result, context, period):
                               'Periodo y caudal del formulario, con todos los valores introducidos.'
                               if result.flow is not None else 'Completa el cálculo en el formulario.')
 
-    rainfall = getattr(context, 'rainfall', {}).get(period)
+    return _rainfall_anchor(result, context, period, getattr(context, 'rainfall', {}).get(period))
+
+
+def _rainfall_anchor(result, context, period, rainfall):
+    """Recompute a supporting event from the raw Pd of one source."""
     if rainfall is None:
         return FrequencyPoint(period, None, 'Sin datos', 'Falta Pd para este periodo.')
     regional = getattr(context, 'correctors', {}).get(period, {})
@@ -31,11 +37,14 @@ def _anchor(result, context, period):
         default_rate = values['ccc']
     else:
         default_rate = None if getattr(context, 'scenario', None) else 0.
-    inputs['ccc'] = rates.get(period, default_rate)
+    active = period == result.period
+    inputs['ccc'] = values['ccc'] if active else rates.get(period, default_rate)
     if inputs['ccc'] is None:
         return FrequencyPoint(period, None, 'Sin datos', 'Falta Ccc para este periodo.')
     for key in ('beta', 'ft'):
-        inputs[key] = values[key] if result.origins[key] == 'manual' else regional.get(key)
+        inputs[key] = values[key] if active or result.origins[key] == 'manual' else regional.get(key)
+    if active and result.origins['p0_corrected'] == 'manual':
+        inputs['p0_corrected'] = values['p0_corrected']
     event = calculate_manual(inputs, period=period)
     if event.flow is None:
         message = ('Faltan correctores de Po para este periodo.'
@@ -63,6 +72,47 @@ def manual_frequency(result, context=None):
     return None
 
 
+def manual_comparison(result, context, model):
+    """Split observed Qp points without changing the editable T/Q query curve."""
+    if result is None or result.period is None or 'area_limit' in result.errors:
+        return (), ()
+    selected = {point.period: point for point in model.points} if model else {}
+    external_periods = getattr(context, 'manual_periods', ())
+    originals = getattr(context, 'cedex', None)
+    if originals is None:
+        # Legacy contexts can provide original means in the sampling records.
+        originals = {t: pd for t, pd in getattr(context, 'rainfall', {}).items()
+                     if t not in external_periods}
+        for t, record in getattr(context, 'rainfall_records', {}).items():
+            if record.get('mean_mm') is not None:
+                originals[t] = record['mean_mm']
+
+    cedex, external = [], []
+    for period in sorted({*PERIODS, result.period}):
+        active = period == result.period
+        rainfall = result.values['pd'] if active else getattr(context, 'rainfall', {}).get(period)
+        manual = result.origins['pd'] == 'manual' if active else period in external_periods
+        point = selected.get(period)
+        if manual and rainfall is not None and point and point.flow is not None:
+            external.append(FrequencyPoint(period, point.flow, 'Externo', point.note))
+        original = originals.get(period)
+        if active and result.origins['pd'] == 'raster':
+            original = rainfall
+        if original is None:
+            continue
+        # The accepted external event remains untouched. Recompute the CEDEX
+        # reference with its own Pd, including at the active return period.
+        if manual or rainfall != original or point is None:
+            # An invalid shared operand must not be bypassed to supply a
+            # reference for the same invalid event.
+            if active and set(result.errors) - {'pd'}:
+                continue
+            point = _rainfall_anchor(result, context, period, original)
+        if point.flow is not None:
+            cedex.append(FrequencyPoint(period, point.flow, 'CEDEX', point.note))
+    return tuple(cedex), tuple(external)
+
+
 class ManualDischargeWidget(QWidget):
     """Reuse the linked Qp table, plot and bidirectional frequency queries."""
 
@@ -82,6 +132,8 @@ class ManualDischargeWidget(QWidget):
         self.pending = QLabel(self)
         self.pending.setWordWrap(True)
         layout.addWidget(self.pending)
+        self.pending_table = PeakFlowTable(self)
+        layout.addWidget(self.pending_table, 0, Qt.AlignLeft)
         layout.addStretch()
         self.update_result(None)
 
@@ -89,7 +141,10 @@ class ManualDischargeWidget(QWidget):
         if self._disposed:
             return
         model = manual_frequency(result, context)
+        cedex, external = manual_comparison(result, context, model)
         notes = []
+        if model is None and cedex:
+            notes.append('Solo se muestran los caudales de referencia del CEDEX.')
         if getattr(context, 'loading', False):
             notes.append('Consultando los datos del punto de estudio…')
         elif model is None:
@@ -109,12 +164,22 @@ class ManualDischargeWidget(QWidget):
                 notes.append('Las magnitudes derivadas que has fijado solo se aplican al periodo del formulario.')
         self.pending.setText(' '.join(notes))
         self.pending.setVisible(bool(notes))
+        rainfall = manual_rainfall_curve(result, context)
+        self.pending_table.setVisible(model is None)
+        if model is None:
+            self.pending_table.set_pending(rainfall)
+            self.pending_table.set_comparison(cedex, external)
         if self.frequency is not None and self.frequency.model == model:
+            self.frequency.table.set_rainfall(rainfall)
+            self.frequency.set_comparison(cedex, external)
+            self.frequency._queue_table_fit()
             return
         previous = self.frequency
         self._clear()
         if model is not None:
             self.frequency = view = RationalFrequencyWidget(model, self, embedded=True, manual=True)
+            view.table.set_rainfall(rainfall)
+            view.set_comparison(cedex, external)
             view.labels_check.setChecked(self._labels)
             if previous is not None:
                 # Preserve a query typed by the user, recomputing its value

@@ -6,7 +6,7 @@ from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtWidgets import QLineEdit
 
 from .native_decimal import format_decimal
-from .rational_manual import calculate_manual, FORMULAS, intensity_factor, number
+from .rational_manual import calculate_manual, checked, FORMULAS, intensity_factor, number
 
 
 ROWS = {
@@ -41,6 +41,7 @@ class RationalIntermediateEdits:
         self.dialog = dialog
         self.presentation = presentation
         self.on_changed = on_changed
+        self.on_rainfall_edit = None
         self.overrides = {}
         self.result = None
         self._signature = None
@@ -80,6 +81,13 @@ class RationalIntermediateEdits:
             self.overrides[key] = text
         else:
             self.overrides.pop(key, None)
+        if key == 'pd' and self.on_rainfall_edit is not None:
+            try:
+                value = checked('pd', text) if text.strip() else None
+            except ValueError:
+                pass  # Keep the last valid quantile while editing an incomplete number.
+            else:
+                self.on_rainfall_edit(value)
         self.sync(force=True)
         if key not in self.overrides:
             # Backspace restores the formula. Subsequent typing replaces

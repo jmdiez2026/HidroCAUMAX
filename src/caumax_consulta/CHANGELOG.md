@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.139 (15/12/2026)
+
+- En «Lluvias Máximas (Pd-T)», «Pd-CEDEX (mm)» conserva la media original. Puedes escribir o pegar una columna de valores en «Pd-Externo (mm)». También se registran las lluvias que introduzcas en el Método racional para los periodos de la tabla. Pulsa Supr para volver a usar el dato del CEDEX.
+- «Caudales Máximos (Qp-T)» muestra la lluvia aplicada y los caudales de ambas procedencias. Los cálculos dan prioridad al caudal obtenido con la lluvia externa de cada periodo. Las celdas con datos externos tienen fondo azul claro.
+- En los modos automático y manual, pulsa la leyenda de las gráficas de lluvias y caudales para mostrar u ocultar cada serie. La visibilidad no cambia los resultados.
+
 # HidroCAUMAX 1.0.138 (14/12/2026)
 
 - «HidroCAUMAX v.1.0» inicia «Actualizar» en segundo plano y a continuación ejecuta la carga oficial de capas de CAUMAX.

@@ -73,7 +73,7 @@ def capture_available_charts(dialog):
     if hydrology is not None:
         state = hydrology.snapshot() or {}
         rainfall = state.get('rainfall_results') or {}
-        if any(isinstance(v, dict) and v.get('mean_mm') is not None
+        if state.get('rainfall_overrides') or any(isinstance(v, dict) and v.get('mean_mm') is not None
                and v.get('status') in ('ok', 'partial')
                for v in rainfall.values()):
             items.append(('basin_precipitation',

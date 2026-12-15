@@ -310,6 +310,26 @@ class RationalPrecipitationBridgeTests(unittest.TestCase):
         with self.native._hidrocaumax_precipitation_context():
             self.assertIs(self.native.basinCalc.rain, self.original)
 
+    def test_other_period_edit_refreshes_active_partial_series_even_when_pd_is_unchanged(self):
+        del self.values[500]
+        self.detail.rational_precipitation_series = lambda *, partial=False: (
+            (self.fingerprint, self.source, dict(self.values)) if partial else None)
+        self.update()
+        self.assertEqual(self.native._hidrocaumax_precipitation_series(), self.values)
+        self.fixture.stages.clear()
+        self.values[5] = 62.125
+        self.update()
+        self.assertEqual(float(self.native.txtRainfall.text()), self.original[100])
+        self.assertEqual(self.native._hidrocaumax_precipitation_series(), self.values)
+        self.assertEqual(self.fixture.stages, [('flow', '0.70')])
+        self.assertIs(self.native.basinCalc.rain, self.original)
+        self.detail.close()
+        self.change_native_period_quietly('30')
+        with self.assertRaises(ValueError):
+            with self.native._hidrocaumax_precipitation_context():
+                self.fail('La interpolación no debe mezclar series de cuencas distintas.')
+        self.assertIs(self.native.basinCalc.rain, self.original)
+
     def test_closing_analysis_during_pending_rain_does_not_authorize_mixed_basin_inputs(self):
         self.values[100] = 108.05
         self.update()

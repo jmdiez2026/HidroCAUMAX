@@ -266,6 +266,25 @@ class BasinHydrologyDialogTests(unittest.TestCase):
             dialog._choose_save_project()
         save.assert_called_once_with(str(folder / 'personalizada.json'))
 
+    def test_external_means_keep_cedex_on_save_reload_and_delete(self):
+        dialog = self.dialog
+        original = self.seed_results()
+        widget = dialog.basin_hydrology_widget
+        widget._edit_rainfall({2: 0., 25: 51.123456, 100: 24.})
+        destination = default_consultation_path(self.folder / 'QGIS3' / 'profiles' / 'default')
+        save_session(destination, dialog.analysis, dialog.query, dialog.get_smoothing_state())
+        restored = load_session(destination).smoothing_state['basin_hydrology']
+        self.assertEqual(restored['rainfall_overrides'], {'2': 0., '25': 51.123456, '100': 24.})
+        self.assertEqual(restored['rainfall_results'], original['rainfall_results'])
+        widget.restore(restored)
+        self.assertEqual(widget.rainfall_table.item(0, 4).text(), '0,00')
+        self.assertEqual(widget.rainfall_table.item(3, 4).text(), '51,12')
+        self.assertEqual(widget.rainfall_table.item(4, 4).text(), '24,00')
+        widget.rainfall_table.setCurrentCell(3, 4)
+        QTest.keyClick(widget.rainfall_table, Qt.Key_Delete)
+        self.assertEqual(widget.rainfall_table.item(3, 4).text(), '')
+        self.assertEqual(widget.rainfall_table.item(3, 1).text(), '23,00')
+
     def test_plain_named_json_retains_full_query_parameters_and_hydrology(self):
         dialog = self.dialog
         seeded = self.seed_results()

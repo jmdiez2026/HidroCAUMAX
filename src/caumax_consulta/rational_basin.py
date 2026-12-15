@@ -135,6 +135,8 @@ def _validate_flow_result(value):
         keys.add('inputs')
         if 'input_edits' in value:
             keys.add('input_edits')
+        if 'manual_rainfall' in value:
+            keys.add('manual_rainfall')
         if 'corrected_p0_reference' in value:
             keys.add('corrected_p0_reference')
     if isinstance(value, dict) and 'climate_change' in value:
@@ -151,6 +153,10 @@ def _validate_flow_result(value):
         result['climate_change'] = climate
     if 'inputs' in value:
         result['inputs'] = _validate_effective_inputs(value['inputs'])
+        if 'manual_rainfall' in value:
+            if type(value['manual_rainfall']) is not bool:
+                raise ValueError('El origen manual de la precipitación debe ser un booleano.')
+            result['manual_rainfall'] = value['manual_rainfall']
         if 'corrected_p0_reference' in value:
             # Presentation-only original value, captured before P0/corrector
             # edits. It must not replace the immutable native basin context.
@@ -168,30 +174,41 @@ def _validate_flow_result(value):
     if 'frequency' in value:
         frequency = value['frequency']
         frequency_keys = {'flows', 'maximum_period'}
-        if isinstance(frequency, dict) and 'ordinary_flood' in frequency:
-            frequency_keys.add('ordinary_flood')
-        if isinstance(frequency, dict) and 'accepted_ordinary' in frequency:
-            frequency_keys.add('accepted_ordinary')
+        if isinstance(frequency, dict):
+            frequency_keys.update(set(frequency) & {
+                'ordinary_flood', 'accepted_ordinary', 'cedex_flows', 'cedex_ordinary_flood', 'external_pd'})
         _keys(frequency, frequency_keys, 'la serie de caudales racionales')
         flows, maximum = frequency['flows'], frequency['maximum_period']
         if (type(maximum) is not int or maximum not in (25, 500) or period > maximum
                 or not isinstance(flows, list) or len(flows) != len(_PERIODS)):
             raise ValueError('Los períodos de la serie de caudales racionales no son válidos.')
-        if any(value is not None and p > maximum for p, value in zip(_PERIODS, flows)):
-            raise ValueError('Hay caudales fuera del intervalo aplicable al método racional.')
-        result['frequency'] = {
-            'flows': [_finite(value, 'Caudal racional de la serie', minimum=0, optional=True)
-                      for value in flows],
-            'maximum_period': maximum,
-        }
+        result['frequency'] = {'maximum_period': maximum}
+        for key in ('flows', 'cedex_flows'):
+            if key not in frequency:
+                continue
+            values = frequency[key]
+            if not isinstance(values, list) or len(values) != len(_PERIODS):
+                raise ValueError('Se requieren los seis periodos de caudal punta.')
+            if any(value is not None and p > maximum for p, value in zip(_PERIODS, values)):
+                raise ValueError('Hay caudales fuera del intervalo aplicable al método racional.')
+            result['frequency'][key] = [
+                _finite(value, 'Caudal racional de la serie', minimum=0, optional=True) for value in values]
+        if 'external_pd' in frequency:
+            pd = frequency['external_pd']
+            if not isinstance(pd, list) or len(pd) != len(_PERIODS):
+                raise ValueError('Se requieren los seis periodos de lluvia externa.')
+            result['frequency']['external_pd'] = [
+                _finite(v, 'Pd externa de la serie', minimum=0, optional=True) for v in pd]
         if 'accepted_ordinary' in frequency:
             if type(frequency['accepted_ordinary']) is not bool:
                 raise ValueError('El modo de máxima crecida ordinaria debe ser un booleano.')
             result['frequency']['accepted_ordinary'] = frequency['accepted_ordinary']
-        if 'ordinary_flood' in frequency:
-            ordinary = frequency['ordinary_flood']
+        for key in ('ordinary_flood', 'cedex_ordinary_flood'):
+            if key not in frequency:
+                continue
+            ordinary = frequency[key]
             _keys(ordinary, {'period', 'flow'}, 'la máxima crecida ordinaria')
-            result['frequency']['ordinary_flood'] = {
+            result['frequency'][key] = {
                 'period': _finite(ordinary['period'], 'Periodo de la máxima crecida ordinaria',
                                   minimum=2, maximum=maximum),
                 'flow': _finite(ordinary['flow'], 'Caudal de la máxima crecida ordinaria', minimum=0),

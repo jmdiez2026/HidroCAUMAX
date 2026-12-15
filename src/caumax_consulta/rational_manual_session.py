@@ -19,7 +19,7 @@ def _numeric(value):
 
 def validate_manual_session(document):
     """Validate before opening the dialog. Only source inputs are authoritative."""
-    if (not isinstance(document, dict) or set(document) != _KEYS
+    if (not isinstance(document, dict) or set(document) - {'pd_cedex'} != _KEYS
             or document['format'] != FORMAT or type(document['version']) is not int
             or document['version'] != 1):
         raise ValueError('Formato o versión de la aplicación manual no admitidos.')
@@ -35,6 +35,12 @@ def validate_manual_session(document):
         if (not isinstance(point, list) or len(point) != 2
                 or any(abs(_numeric(c)) > 1e8 for c in point)):
             raise ValueError('Coordenadas del punto de estudio no válidas.')
+    cedex = document.get('pd_cedex', {})
+    if (not isinstance(cedex, dict) or (cedex and point is None)
+            or set(cedex) - {str(t) for t in PERIODS}):
+        raise ValueError('Referencias de lluvia CEDEX no válidas para el punto de estudio.')
+    for value in cedex.values():
+        checked('pd', _numeric(value))
     sampled, overrides = document['sampled'], document['overrides']
     if (not isinstance(sampled, dict) or not set(sampled).issubset(POINT_FIELDS)
             or not isinstance(overrides, dict) or not set(overrides).issubset(RULES)):
@@ -72,12 +78,17 @@ def manual_document(panel):
     scenario, horizon = panel.climate_combo.itemData(panel._scenario_index)
     point = panel.point
     storm = panel._storm
-    return validate_manual_session(dict(
+    document = dict(
         format=FORMAT, version=1, period=panel.period_combo.currentText(),
         scenario=scenario, horizon=horizon,
         point_25830=[point.x(), point.y()] if point is not None else None,
         sampled=dict(panel.sampled), overrides=dict(panel.overrides),
         storm_controls=storm.storm_blocks_widget.snapshot() if storm else None,
-        series_edits=[[key, t, value] for (key, t), value in storm.series.edits.items()]
-        if storm else [],
-    ))
+        series_edits=[[key, t, value] for (key, t), value in panel.series.edits.items()],
+    )
+    # Keep the original raw anchors separately, including the CEDEX endpoint
+    # needed to restore a mixed interpolation without re-opening the rasters.
+    originals = panel.series.cedex()
+    if point is not None and originals:
+        document['pd_cedex'] = {str(int(t)): pd for t, pd in originals.items() if pd is not None}
+    return validate_manual_session(document)

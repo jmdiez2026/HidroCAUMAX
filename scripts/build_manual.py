@@ -27,8 +27,8 @@ MANUAL_BARS = {
     'Las cinco pestañas de IC-5.2 Análisis Cuenca': 'analisis-manual.png',
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
-REVISION = '1.0.138'
-REVIEW_DATE = '14/12/2026'
+REVISION = '1.0.139'
+REVIEW_DATE = '15/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
     (Path('C:/Windows/Fonts/arial.ttf'), Path('C:/Windows/Fonts/arialbd.ttf')),
@@ -156,7 +156,7 @@ CHAPTERS = [
    ('Colores del formulario', None),
    ('Cuándo se calcula el caudal', 'Cada cambio actualiza los resultados disponibles. Si escribes Tc, ese dato prevalece sobre la estimación por longitud y cotas. Si quieres utilizar un corrector igual a la unidad, escribe <b>1</b>. Comprueba los campos pendientes si el caudal queda vacío.'),
    ('Las cinco pestañas de IC-5.2 Análisis Cuenca', 'El análisis se abre en <b>Aguacero Bloques</b>. Puedes elegir la duración y la distribución de la lluvia, comparar estados de humedad y examinar la escorrentía por intervalos. El botón <b>Guardar APLICACIÓN</b> de la esquina superior derecha del recuadro verde guarda los mismos datos que el del formulario, desde cualquiera de las cinco pestañas.'),
-   ('Caudales Máximos (Qp-T) y Lluvias Máximas (Pd-T)', 'Consulta las curvas en ambos sentidos. Usa <b>Editar Pd y Ccc por periodo…</b> para completar la serie, incluso sin punto. Modifica el periodo activo en el formulario. Los valores manuales de βm y FT se aplican a la serie y los ajustes de lluvia e intensidad corresponden al periodo elegido.'),
+   ('Caudales Máximos (Qp-T) y Lluvias Máximas (Pd-T)', 'Escribe o pega la lluvia en <b>Pd-Externo (mm)</b> o usa <b>Editar Pd y Ccc por periodo…</b>, incluso sin punto. En cada periodo tiene prioridad la lluvia externa. Los valores de βm y FT que fijes se aplican a toda la serie. La intensidad que escribas solo afecta al periodo activo.'),
    ('Umbral Po y Agroclimático', 'Con un punto puedes comparar los dos mapas de P₀ y consultar suelos, usos, hidrogeología y clima del círculo. Las medias son orientativas y conservas el P₀ introducido. El modo manual carece de divisoria, por lo que se omiten Morfometría, el perfil longitudinal y la curva hipsométrica.'),
  ], [
    ('Azul claro', 'Pd-T, Ccc, I1/Id, βm y FT. Admiten valores de las capas de referencia o escritos a mano.'),
@@ -172,13 +172,12 @@ CHAPTERS = [
    ('Qué cambia con la humedad', 'Ccc modifica la lluvia de partida. En <b>Aguacero Bloques</b>, la humedad antecedente actúa únicamente sobre el umbral de la escorrentía SCS. Puedes variar la humedad manteniendo fijo el escenario climático.'),
  ]),
  ('Tabla Q-T e interpolación', [
-   ('Tabla de caudales', 'La tabla Q(T) reúne los periodos 2, 5, 10, 25, 100 y 500 años y el calculado por el usuario. IC-5.2 en modo normal abre en esta pestaña y selecciona el cálculo vigente: fila azul oscuro y punto con círculo amarillo. El resumen <b>Para T=… → Qp=… m³/s</b> usa negrita y fondo cian claro.'),
-   ('Máxima crecida ordinaria', 'La <b>MCO</b> conserva su fila y punto, con el período regional y el ajuste GEV de CAUMAX. Se selecciona automáticamente solo cuando se calcula con la casilla de MCO activada. Un T introducido manualmente selecciona su resultado normal, aunque coincida con el período de la MCO.'),
-   ('Interactividad y etiquetas', 'Seleccionar una fila resalta su punto y seleccionar un punto activa su fila. <b>Etiqueta</b> muestra T y caudal con dos decimales, como <b>T2; 2,84</b>. Hay cuadrícula y escala logarítmica; la rueda ajusta el zoom, el arrastre desplaza y el doble clic restablece la vista.'),
-   ('Consultas bidireccionales', 'En <b>Periodo → caudal</b>, puedes consultar el T regional de la MCO con un decimal cuando está disponible. Las flechas avanzan un año. <b>Caudal → periodo</b> admite caudales con dos decimales y puede devolver un periodo fraccionario. Las demás consultas interpolan en log(T) entre resultados disponibles.'),
-   ('Extrapolación', '<b>Permitir extrapolación</b> se encuentra desmarcado por defecto. Si se activa, permite prolongar Q respecto de T mediante la tendencia extrema según el algoritmo implementado; el tramo extrapolado se dibuja discontinuo. La consulta inversa Q → T se mantiene dentro del rango admisible.'),
-   ('Interpretación', 'La tabla y el gráfico tienen carácter auxiliar a la evaluación hidrológica. Compara los resultados con los datos básicos, las hipótesis del método y el periodo de retorno exigible en la aplicación.'),
-   ('Caudales en el análisis IC-5.2', 'Calcula el caudal en Método Racional y abre <b>Caudales Máximos (Qp-T)</b>. La pestaña contiene la tabla y la gráfica vinculadas para el cierre original. En <b>Periodo → caudal</b>, la casilla <b>Permitir extrapolación</b> aparece a la derecha del caudal punta.'),
+   ('Cómo leer los caudales punta', 'Abre <b>Caudales Máximos (Qp-T)</b> en el análisis IC-5.2. La tabla muestra los periodos de 2, 5, 10, 25, 100 y 500 años, además del periodo de cálculo. <b>Qp-CEDEX</b> es el caudal que calcula el Método Racional con la lluvia del CEDEX. <b>Pd-T</b> indica la lluvia utilizada y <b>Qp-Externo</b> recoge el caudal calculado con la lluvia que hayas introducido.'),
+   ('Qué caudal se utiliza', 'En cada periodo con lluvia externa, <b>Qp-Externo tiene prioridad</b>. Las celdas de la lluvia externa y de su caudal aparecen en azul claro. Los demás periodos utilizan la lluvia del CEDEX donde esté disponible. Si falta un caudal, revisa los datos del método y los correctores del periodo.'),
+   ('Ejemplo con un solo dato externo', 'En <b>Lluvias Máximas (Pd-T)</b> escribe 86,90 mm para T = 100 años. Vuelve a <b>Caudales Máximos</b> y compara los dos caudales de esa fila. Al consultar 100 años en <b>Periodo → caudal</b> obtendrás el valor de <b>Qp-Externo</b>. Para recuperar el caudal del CEDEX, selecciona el dato de <b>Pd-Externo (mm)</b> y pulsa <b>Supr</b>.'),
+   ('Comparar las dos series', 'Pulsa <b>Qp-CEDEX</b> o <b>Qp-Externo</b> en la leyenda para ocultar o mostrar la serie. La visibilidad solo afecta a la gráfica. Selecciona un punto para localizar su fila o una fila para destacar el punto. <b>Etiqueta</b> muestra los valores. Usa la rueda para ampliar, arrastra para desplazarte y haz doble clic para restablecer la vista.'),
+   ('Máxima crecida ordinaria', 'La <b>MCO</b> conserva su propia fila y el ajuste GEV de CAUMAX. Si el periodo regional es 3,5 años, la Pd-T se interpola entre las lluvias de 2 y 5 años. Escribir 3,5 en el formulario consulta el periodo ordinario. Para calcular la MCO, activa su casilla.'),
+   ('Consultas en ambos sentidos', '<b>Periodo → caudal</b> y <b>Caudal → periodo</b> utilizan los caudales prioritarios de cada fila. Las consultas intermedias interpolan en log(T). La consulta inversa puede devolver un periodo fraccionario. En modo normal, <b>Permitir extrapolación</b> prolonga la curva fuera del intervalo disponible y muestra el tramo extrapolado con línea discontinua.'),
  ]),
  ('Aguacero Bloques: entradas y duración', [
    ('Punto de partida', 'Abre <b>Aguacero Bloques</b> en IC-5.2 o SNCZI. Comprueba en la cabecera el periodo de retorno, la precipitación diaria Pd-T y el tiempo de concentración Tc. El tipo de análisis determina los datos que alimentan la IDF genérica de la <link href="https://www.boe.es/eli/es/o/2016/02/15/fom298/dof/spa/pdf" color="#006F9B"><u>Norma 5.2-IC</u></link>.'),
@@ -355,13 +354,13 @@ CHAPTERS = [
    ('Deshacer y cerrar', '<b>Deshacer edición</b> recupera los valores con los que abriste el editor y conserva la selección. Si ya guardaste cambios, recalcula la copia restaurada. <b>Cancelar</b> conserva la última copia aplicada y descarta lo que siga pendiente. El ráster oficial queda intacto.'),
  ]),
  ('Consultar los cuantiles Pd y el período T', [
-   ('Precipitaciones máximas anuales en la cuenca (CEDEX, 500x500m)', 'Este encabezado aparece en <b>Lluvias Máximas (Pd-T)</b> de IC-5.2 y SNCZI. La tabla presenta media, extremos, desviación típica y cobertura. Pd se expresa en mm y T en años. Los resultados se actualizan al cambiar el MDT o editar el ráster.'),
-   ('Consultar T -> Pd-T', 'Escribe el período para estimar Pd. Con perfiles por celda se interpola en ln(T) sobre la superficie válida común. En IC-5.2 se muestra Pd(T100) media <font color="#C00000"><b>= 80,76 mm</b></font>, con el T y la media efectivos; también se conservan mediana, extremos y desviación espacial.'),
-   ('Aplicar al Método Racional', 'En modo normal, la precipitación media de la cuenca para el T de cálculo pasa a la celda azul <b>Pd-T</b> y actualiza Q. Consultar otro T en el gráfico conserva el T de cálculo. Los periodos intermedios se estiman con los cuantiles actualizados. En el panel climático puedes aplicar o retirar la corrección Ccc.'),
-   ('Consultar Pd-T -> T y extrapolar', 'Introduce milímetros para buscar T. Lee las soluciones múltiples o intervalos que devuelva la curva. <b>Permitir extrapolación</b> habilita estimaciones fuera de los cuantiles disponibles; la consulta lo indica. Pd es la media en la cuenca de cuantiles puntuales de lluvia máxima diaria.'),
-   ('Gráficos en paralelo', '<b>Pd vs. T</b> y <b>T vs. Pd</b> se ajustan al ancho del cuadro. El selector CEDEX y el botón de recorte permiten obtener el ráster del período elegido.'),
-   ('Torrencialidad de la lluvia (CEDEX, 500x500m)', 'La fila <b>Factor de Torrencialidad (K) [I1/Id] =</b> y su valor permanecen en una sola línea bajo las gráficas de IC-5.2 y SNCZI. El valor dinámico es rojo y negrita. Si falta ancho, la fila permite desplazamiento horizontal. Es la media adimensional de <b>I1Id</b> de CAUMAX, ponderada por área válida de la divisoria; se actualiza con el MDT y excluye NoData y valores no positivos.'),
-   ('Recortar, exportar y editar K', '<b>Recortar capa K</b> conserva los colores, clases y transparencias originales al editar, exportar y reabrir. <b>Buffer</b> muestra la franja exterior, excluida de la media. <b>Editar ráster</b> modifica una copia y actualiza la media; <b>Exportar capa K</b> la guarda. En IC-5.2 se aplica a <b>I1/Id</b> del Método Racional y actualiza Q. Si un recorte antiguo sigue negro tras actualizar, pulsa otra vez <b>Recortar capa K</b> y exporta la nueva copia.'),
+   ('Lluvias Máximas (Pd-T)', 'En IC-5.2 y SNCZI, <b>Pd-CEDEX (mm)</b> conserva la media del ráster para cada periodo. Las dos columnas siguientes muestran el mínimo y el máximo cuando hay datos espaciales. La última columna recoge tus lluvias externas.'),
+   ('Ejemplo de tres periodos', None),
+   ('Cómo introducir tus datos', 'En <b>Pd-Externo (mm)</b> selecciona la fila del primer periodo que quieras editar. Escribe un valor o pega con <b>Ctrl+V</b> una columna de lluvias en el orden de los periodos. Se admite coma o punto decimal. Las celdas externas aparecen en azul claro. Las Pd-T que escribas en el Método Racional también quedan registradas por periodo para la misma cuenca.'),
+   ('Qué lluvia se utiliza', 'En el ejemplo, el cálculo de 100 años usa <b>86,90 mm</b> y conserva los 77,87 mm del CEDEX como referencia. Para 25 y 500 años se usan 61,07 y 99,67 mm. Selecciona la celda externa y pulsa <b>Supr</b> para volver a usar la lluvia del CEDEX en ese periodo.'),
+   ('Consultar la lluvia o el periodo', 'Escribe T para estimar Pd o introduce milímetros para buscar T. Los periodos intermedios se estiman en ln(T). La consulta inversa puede dar varias soluciones. Activa <b>Permitir extrapolación</b> para consultar fuera del intervalo disponible.'),
+   ('Gráficas Pd vs. T y T vs. Pd', 'Ambas muestran los datos del CEDEX y los puntos externos disponibles. Pulsa el nombre de una serie en la leyenda para ocultarla o volver a verla. El cálculo sigue dando prioridad a la lluvia externa en cada periodo.'),
+   ('Factor de torrencialidad K (I1/Id)', 'En la cuenca, K es la media del ráster ponderada por superficie válida. Se excluyen las celdas sin dato o con valores no positivos. <b>Recortar capa K</b> crea una copia. <b>Buffer</b> muestra la franja exterior, excluida de la media. <b>Editar ráster</b> actualiza la media y el caudal en IC-5.2. <b>Exportar capa K</b> guarda la copia con su simbología.'),
  ]),
  ('Erosividad de la lluvia: Factor R - USLE (INES, 25x25m)', [
    ('Acceso y significado', 'En <b>Lluvias Máximas (Pd-T)</b> de <b>IC-5.2</b> y <b>SNCZI</b>, debajo de K, aparece esta sección con media, máximo, mínimo y desviación típica de R. R representa la <b>erosividad de la lluvia</b>, distinta de la erosionabilidad del suelo K de USLE y de I1/Id. <b>R no interviene en el caudal del Método Racional.</b>'),
@@ -454,6 +453,26 @@ class RainfallExample(Flowable):
             canvas.setFont('HCM', 8)
             canvas.setFillColor(GREY)
             canvas.drawCentredString(x + 38, 10, f'{index * 5}-{index * 5 + 5} min')
+
+
+def external_rainfall_example():
+    rows = [
+        ('T (años)', 'Pd-CEDEX (mm)', 'Pd mín [mm]', 'Pd máx [mm]', 'Pd-Externo (mm)'),
+        ('25', '61,07', '60', '62', ''),
+        ('100', '77,87', '76', '79', '86,90'),
+        ('500', '99,67', '97', '101', ''),
+    ]
+    table = Table(rows, colWidths=[68, 109, 94, 94, 115], rowHeights=20, hAlign='LEFT')
+    table.setStyle(TableStyle([
+        ('FONTNAME', (0,0), (-1,-1), 'HCM'), ('FONTNAME', (0,0), (-1,0), 'HCMbold'),
+        ('FONTSIZE', (0,0), (-1,-1), 9), ('VALIGN', (0,0), (-1,-1), 'MIDDLE'),
+        ('ALIGN', (0,0), (-1,-1), 'CENTER'), ('TEXTCOLOR', (0,0), (-1,-1), NAVY),
+        ('BACKGROUND', (0,0), (-1,0), colors.HexColor('#DBEEF5')),
+        ('BACKGROUND', (4,2), (4,2), colors.HexColor('#DCEEFF')),
+        ('FONTNAME', (4,2), (4,2), 'HCMbold'),
+        ('GRID', (0,0), (-1,-1), 0.4, colors.HexColor('#C4D8E0')),
+    ]))
+    return table
 
 
 def moisture_example():
@@ -582,7 +601,9 @@ for num, (name, entries, *tables) in enumerate(CHAPTERS, 1):
         if body: story.append(para(body))
         if name == 'Ejemplo con seis bloques de cinco minutos' and key.startswith('2.'):
             story.append(RainfallExample())
-        if body is None and name == 'Ejemplo con seis bloques de cinco minutos':
+        if body is None and name == 'Consultar los cuantiles Pd y el período T':
+            story.append(external_rainfall_example())
+        elif body is None and name == 'Ejemplo con seis bloques de cinco minutos':
             story.append(moisture_example())
         elif body is None and tables:
             headers = {
