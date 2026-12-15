@@ -336,7 +336,20 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 with self.subTest(source=dialog.query.source_kind, width=width):
                     dialog.resize(width, 720)
                     QTest.qWait(120)
-                    self.assertEqual(dialog.body_scroll.horizontalScrollBar().maximum(), 0)
+                    scroll = dialog.body_scroll.horizontalScrollBar()
+                    if width == 380:
+                        # With large system fonts other SNCZI controls can impose a
+                        # wider outer dialog. Measure the panel's own contribution.
+                        panel.hide()
+                        QTest.qWait(120)
+                        baseline = scroll.maximum()
+                        panel.show()
+                        QTest.qWait(120)
+                        self.assertLessEqual(scroll.maximum(), baseline)
+                    else:
+                        self.assertEqual(scroll.maximum(), 0)
+                    if width == 1024:
+                        self.assertEqual(len({check.y() for check in panel.checkboxes.values()}), 1)
                     boxes = []
                     for control in (*panel.checkboxes.values(), panel.slope_units,
                                     panel.transparency_slider, panel.export_button):
@@ -381,8 +394,15 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 self.assertEqual(tuple(check.accessibleName() for check in panel.checkboxes.values()), expected)
                 positions = [check.mapTo(panel._row, QPoint(check.width() // 2, 0))
                              for check in panel.checkboxes.values()]
-                self.assertLessEqual(max(pos.y() for pos in positions) - min(pos.y() for pos in positions), 1)
-                self.assertEqual([pos.x() for pos in positions], sorted(pos.x() for pos in positions))
+                # Preserve reading order when longer system font metrics require
+                # a second line. One line remains mandatory whenever it fits.
+                ordering = [(pos.y(), pos.x()) for pos in positions]
+                self.assertEqual(ordering, sorted(ordering))
+                controls = [*panel.checkboxes.values(), panel.slope_units]
+                gap = panel._toolbar.spacing()
+                needed = sum(control.sizeHint().width() for control in controls) + gap * (len(controls) - 1)
+                rows = {pos.y() for pos in positions}
+                self.assertLessEqual(len(rows), 1 if needed <= panel._row.width() else 2)
                 self.assertEqual(dialog.body_scroll.horizontalScrollBar().maximum(), 0)
                 for _ in range(160):
                     if panel._interpretation_task is None:
