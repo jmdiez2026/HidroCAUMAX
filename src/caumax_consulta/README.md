@@ -1,5 +1,13 @@
 # HidroCAUMAX v.1.0
 
+## HidroCAUMAX 1.0.145 · Vista 3D de la cuenca (15/12/2026)
+
+- En **Morfometría**, pulsa **Vista 3D** a la derecha de **Morfología de la cuenca**. Está disponible en el Método Racional y en el análisis de las capas de caudales máximos. La preparación se puede cancelar. Al terminar se abre `Vista_3D.html` en el navegador predeterminado.
+- Cada vista ocupa una carpeta propia dentro de `C:\HidroCAUMAX\VISTA3D` en Windows. Incluye la divisoria activa y los puntos de cierre en GeoPackage, el MDT de 5 × 5 m en GeoTIFF, la red D8 de 5 m y, si está disponible, una copia independiente de la red original. Activa **Red original** para compararla en rosa con **Drenaje D8** en azul. La resolución y los resultados de la consulta de QGIS se conservan.
+- El HTML lleva los datos incorporados y se puede copiar y abrir sin conexión ni servicios de IA. Utiliza un navegador con WebGL 2 y descompresión de datos compatible. Permite girar e inclinar el terreno, cambiar la escala vertical, consultar cotas y pendientes, ver curvas de nivel cada 10 m, trazar perfiles, consultar el área vertiente y exportar CSV y PNG. En **Hidrología** se muestran los indicadores y la curva hipsométrica.
+- La vista usa celdas de 5 m en ETRS89 / UTM 30N cuyos centros están dentro de la divisoria. Ajusta el cierre al centro más cercano dentro de la cuenca, hasta 10 m. Calcula un drenaje D8 propio mediante Priority-Flood desde el cierre, descenso de mayor pendiente y encaminamiento de zonas llanas. El umbral de inicio es el 0,5 % de las celdas de cuenca, redondeado hacia arriba. Las cotas del perfil proceden del MDT original. La superficie rasterizada y el trazado pueden diferir de los de la consulta. La malla debe estar conectada y el recorte admite hasta 8192 píxeles por lado y 20 millones de celdas.
+- Se reutilizan los datos locales y la caché. Si falta el MDT de 5 m se necesita conexión para descargarlo del IGN/CNIG. Se intenta completar la ortofoto PNOA y hasta dos fechas de Sentinel-2 con color natural, infrarrojo, NDVI y NDMI. Las consultas a los servicios cartográficos externos utilizan la extensión de la zona. La ausencia de imágenes permite seguir usando el relieve y la hidrología.
+
 ## HidroCAUMAX 1.0.144 · Comparación de índices por zonas (15/12/2026)
 
 - En **Satélite**, al comparar dos fechas de NDVI, NDMI o NBR, elige **Cuenca**, **Solo buffer** o **Cuenca y buffer**. La opción **Resaltar zona** atenúa el resto de la imagen en el visor. Los GeoTIFF conservan el recorte completo. **Ampliar visor** oculta los controles de búsqueda.
@@ -320,7 +328,7 @@ El filtro de eventos CRS se limita a la barra y acciones del complemento CAUMAX.
 - **IC-5.2** abre en **Caudales Máximos (Qp-T)**. El período calculado en CAUMAX selecciona su fila en azul oscuro y su punto con un círculo amarillo. La MCO permanece como un resultado más y se selecciona automáticamente solo al calcularla. El resumen **Para T=… → Qp=… m³/s** aparece en negrita con fondo cian claro.
 - Guardar y abrir una aplicación conserva los valores efectivos utilizados en el cálculo, su precisión y las marcas de edición, junto con el caudal guardado.
 
-Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica del paquete es **1.0.144** y la identificación visible es **HidroCAUMAX v.1.0**. Incluye procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales, **P₀ y precipitación máxima diaria de la cuenca**, e interpretación automática local. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio.
+Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica del paquete es **1.0.145** y la identificación visible es **HidroCAUMAX v.1.0**. Incluye procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales, **P₀ y precipitación máxima diaria de la cuenca**, e interpretación automática local. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio.
 
 En IC-5.2 y SNZI, el recuadro de Po incluye las superficies y porcentajes por grupo hidrológico HYSOGs, con recorte y exportación. Seleccionar una fila resalta ese grupo en la cuenca. Con la mano de QGIS, un clic dentro de la cuenca selecciona la fila correspondiente. **Flujo D8** abre en el primer fotograma y espera a que pulses **Reproducir**.
 

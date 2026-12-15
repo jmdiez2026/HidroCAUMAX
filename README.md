@@ -1,5 +1,13 @@
 # HidroCAUMAX
 
+## HidroCAUMAX 1.0.145 · Vista 3D de la cuenca (15/12/2026)
+
+- En **Morfometría**, pulsa **Vista 3D** a la derecha de **Morfología de la cuenca**. Está disponible en el Método Racional y en el análisis de las capas de caudales máximos. La preparación se puede cancelar. Al terminar se abre `Vista_3D.html` en el navegador predeterminado.
+- Cada vista ocupa una carpeta propia dentro de `C:\HidroCAUMAX\VISTA3D` en Windows. Incluye la divisoria activa y los puntos de cierre en GeoPackage, el MDT de 5 × 5 m en GeoTIFF, la red D8 de 5 m y, si está disponible, una copia independiente de la red original. Activa **Red original** para compararla en rosa con **Drenaje D8** en azul. La resolución y los resultados de la consulta de QGIS se conservan.
+- El HTML lleva los datos incorporados y se puede copiar y abrir sin conexión ni servicios de IA. Utiliza un navegador con WebGL 2 y descompresión de datos compatible. Permite girar e inclinar el terreno, cambiar la escala vertical, consultar cotas y pendientes, ver curvas de nivel cada 10 m, trazar perfiles, consultar el área vertiente y exportar CSV y PNG. En **Hidrología** se muestran los indicadores y la curva hipsométrica.
+- La vista usa celdas de 5 m en ETRS89 / UTM 30N cuyos centros están dentro de la divisoria. Ajusta el cierre al centro más cercano dentro de la cuenca, hasta 10 m. Calcula un drenaje D8 propio mediante Priority-Flood desde el cierre, descenso de mayor pendiente y encaminamiento de zonas llanas. El umbral de inicio es el 0,5 % de las celdas de cuenca, redondeado hacia arriba. Las cotas del perfil proceden del MDT original. La superficie rasterizada y el trazado pueden diferir de los de la consulta. La malla debe estar conectada y el recorte admite hasta 8192 píxeles por lado y 20 millones de celdas.
+- Se reutilizan los datos locales y la caché. Si falta el MDT de 5 m se necesita conexión para descargarlo del IGN/CNIG. Se intenta completar la ortofoto PNOA y hasta dos fechas de Sentinel-2 con color natural, infrarrojo, NDVI y NDMI. Las consultas a los servicios cartográficos externos utilizan la extensión de la zona. La ausencia de imágenes permite seguir usando el relieve y la hidrología.
+
 ## HidroCAUMAX 1.0.144 · Comparación de índices por zonas (15/12/2026)
 
 - En **Satélite**, al comparar dos fechas de NDVI, NDMI o NBR, elige **Cuenca**, **Solo buffer** o **Cuenca y buffer**. La opción **Resaltar zona** atenúa el resto de la imagen en el visor. Los GeoTIFF conservan el recorte completo. **Ampliar visor** oculta los controles de búsqueda.
@@ -525,7 +533,7 @@ Véase [verificación v1.0.36](docs/verification-1.0.36.md).
 
 Véase [verificación v1.0.35](docs/verification-1.0.35.md).
 
-Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y análisis de cuencas, selección de MDT, morfología, curva hipsométrica, umbral de escorrentía P₀, precipitación diaria máxima Pd y consultas de cuantiles. En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.144**.
+Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y análisis de cuencas, selección de MDT, morfología, curva hipsométrica, umbral de escorrentía P₀, precipitación diaria máxima Pd y consultas de cuantiles. En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.145**.
 
 **Cuenca hidrográfica** admite las capas configuradas manualmente en CAUMAX, incluidas las de 25 m. MDT y direcciones pueden tener distinta extensión si comparten origen, resolución y CRS y cubren toda la cuenca. Se conservan la máscara, divisoria, área y caudal nativos, sin remuestrear ni modificar los archivos. La divisoria de 25 m de la última consulta sustituye a la anterior en QGIS. Véase la [verificación de 1.0.16](docs/verification-1.0.16.md).
 
@@ -840,7 +848,7 @@ No se incluyen capas de proyectos, sesiones guardadas, cachés, credenciales ni 
 El empaquetado utiliza **Python 3.10 o posterior** y su biblioteca estándar; no necesita iniciar QGIS:
 
 ```text
-python scripts/build_release.py --output dist --tag v1.0.144
+python scripts/build_release.py --output dist --tag v1.0.145
 ```
 
 Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. Los archivos resultantes quedan fuera del control de versiones mediante `.gitignore`.
@@ -848,8 +856,8 @@ Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. L
 Para añadir el instalador Windows se necesitan **NSIS (`makensis`) y 7-Zip (`7z` o `7zz`)** en la máquina de compilación. No se requiere Python en el equipo donde se ejecuta el instalador:
 
 ```text
-python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_144.zip --manifest dist/release_manifest.json --output-dir dist
-python scripts/build_release.py --output dist --tag v1.0.144 --reuse-zip dist/HidroCAUMAX_v1_0_144.zip --installer dist/HidroCAUMAX_v1_0_144_Setup.exe --installer-manifest dist/installer_manifest.json
+python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_145.zip --manifest dist/release_manifest.json --output-dir dist
+python scripts/build_release.py --output dist --tag v1.0.145 --reuse-zip dist/HidroCAUMAX_v1_0_145.zip --installer dist/HidroCAUMAX_v1_0_145_Setup.exe --installer-manifest dist/installer_manifest.json
 ```
 
 El empaquetador verifica los archivos realmente contenidos en el EXE frente al ZIP, registra las fuentes y la versión del compilador y añade el instalador a las sumas SHA-256 y la página de descarga. El ZIP es reproducible byte a byte; no se presupone que dos versiones distintas de NSIS produzcan un EXE idéntico.

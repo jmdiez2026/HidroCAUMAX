@@ -43,6 +43,13 @@ from .consultation_paths import (
 )
 
 
+TERRAIN_ACTION_STYLE = ('QPushButton { background-color: #62368F; color: white; border: 1px solid #502A77; '
+    'border-radius: 3px; padding: 2px 6px; min-height: 0px; }'
+    'QPushButton:hover { background-color: #7444A3; }'
+    'QPushButton:pressed { background-color: #502A77; }'
+    'QPushButton:disabled { background-color: #E8DEEF; color: #604B72; '
+    'border-color: #C8B2D8; }')
+
 BLUE_BUTTON_STYLE = '''
 QPushButton { background-color: #D9F0FF; color: #17374B; border: 1px solid #7EB4D0;
               border-radius: 3px; padding: 6px 14px; min-height: 20px; }
@@ -396,9 +403,29 @@ class BasinDialog(QDialog):
         self.context.setTextFormat(Qt.PlainText)
         self.context.setWordWrap(True)
         self.context.hide()
-        group = QGroupBox('Morfología de la Cuenca', self)
+        group = QGroupBox(self)
         self.morphology_group = group
         box = QVBoxLayout(group)
+        header = QHBoxLayout()
+        self.morphology_title = QLabel('Morfología de la cuenca', group)
+        self.morphology_title.setStyleSheet('font-weight: bold;')
+        group.setAccessibleName(self.morphology_title.text())
+        header.addWidget(self.morphology_title, 1)
+        self.view3d_button = QPushButton('Vista 3D', group)
+        self.view3d_button.setObjectName('HidroCAUMAXVista3D')
+        self.view3d_button.setAutoDefault(False)
+        self.view3d_button.setStyleSheet(TERRAIN_ACTION_STYLE)
+        self.view3d_button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'vista_3d.svg')))
+        self.view3d_button.setIconSize(QSize(15, 15))
+        self.view3d_button.setToolTip(
+            'Guarda la divisoria, la red y el MDT de 5 m en VISTA3D y abre el visor en el navegador. '
+            'Si faltan datos, consulta la cobertura del IGN y de Sentinel-2.')
+        self.view3d_button.setEnabled(False)
+        header.addWidget(self.view3d_button, 0, Qt.AlignRight)
+        box.addLayout(header)
+        from .view3d_controller import ViewController
+        self._view3d = ViewController(self)
+        self.view3d_button.clicked.connect(self._view3d.start)
         self.table = MorphologyTable(len(MORPHOLOGY_TABLE_METRICS), 3, group)
         self.table.setHorizontalHeaderLabels(['Parámetro', 'Valor', 'Interpretación'])
         self.table.setHorizontalHeader(InterpretationHeader(self.table))
@@ -750,13 +777,7 @@ class BasinDialog(QDialog):
             self.d8_open_button.setEnabled(False)
         self.flow_animation_button = QPushButton('Flujo D8', resolution_group)
         self.flow_animation_button.setObjectName('HidroCAUMAXFlujoD8')
-        self.flow_animation_button.setStyleSheet(
-            'QPushButton { background-color: #62368F; color: white; border: 1px solid #502A77; '
-            'border-radius: 3px; padding: 2px 6px; min-height: 0px; }'
-            'QPushButton:hover { background-color: #7444A3; }'
-            'QPushButton:pressed { background-color: #502A77; }'
-            'QPushButton:disabled { background-color: #E8DEEF; color: #604B72; '
-            'border-color: #C8B2D8; }')
+        self.flow_animation_button.setStyleSheet(TERRAIN_ACTION_STYLE)
         self.flow_animation_button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'flujo_d8.svg')))
         self.flow_animation_button.setIconSize(QSize(15, 15))
         self.flow_animation_button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
@@ -3133,6 +3154,8 @@ class BasinDialog(QDialog):
                 self.outlet_adjust_button.isEnabled()))
 
     def _refresh_drainage_controls(self):
+        if hasattr(self, '_view3d'):
+            self._view3d.refresh()
         if not hasattr(self,'drainage_prepare_button'):
             return
         self._refresh_maximum_flow_d8_context()
@@ -3185,6 +3208,7 @@ class BasinDialog(QDialog):
 
     def _prepare_drainage(self, *args):
         self._drainage_timer.stop()
+        self._view3d.refresh()
         if self._disposed or self.analysis is None or self._resolution_pending or self._saving_project or self._basin_hydrology_busy():
             return
         if (min(self.analysis.cell_width, self.analysis.cell_height) >= 500
@@ -3317,6 +3341,8 @@ class BasinDialog(QDialog):
         self._drainage_timer.start()
 
     def _mark_drainage_pending(self):
+        self._view3d.stop()
+        self.view3d_button.setEnabled(False)
         for name in ('report_button','save_project_button','export_button',
                      'export_closure_button','network_export_button'):
             button=getattr(self,name,None)
@@ -3650,6 +3676,7 @@ class BasinDialog(QDialog):
                 and bool(getattr(self.query, 'dem_path', None)))
 
     def _refresh_flow_animation_button(self):
+        self._view3d.refresh()
         preparing = self._flow_animation_task is not None
         self.flow_animation_button.setEnabled(self._flow_animation_available() and not preparing)
         self.flow_animation_button.setToolTip(
@@ -4657,6 +4684,7 @@ class BasinDialog(QDialog):
         """Keep green closure and basin polygon actions synchronized."""
         self.export_button.setEnabled(bool(enabled))
         self.export_closure_button.setEnabled(bool(enabled))
+        self._view3d.refresh()
 
     def _export_green_closure(self, *args):
         if (self.analysis is None or self._disposed or not self._smoothing_ready
@@ -5302,6 +5330,7 @@ class BasinDialog(QDialog):
         if self._disposed:
             return
         self._disposed = True
+        self._view3d.stop()
         if self._climate_panel is not None:
             self._climate_panel.dispose()
         if self._snczi_storm_controller is not None:

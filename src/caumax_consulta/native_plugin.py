@@ -112,6 +112,11 @@ class NativeCaumaxPlugin(QObject):
         except OSError as error:
             self.iface.messageBar().pushMessage('HidroCAUMAX',
                 'No se ha podido preparar la carpeta de exportación: ' + str(error), level=Qgis.Warning, duration=10)
+        try:
+            results_directory('VISTA3D', create=True)
+        except (OSError, ValueError) as error:
+            self.iface.messageBar().pushMessage('HidroCAUMAX',
+                'No se pudo preparar VISTA3D. ' + str(error), level=Qgis.Warning, duration=10)
         # Create/merge the renamed application directory at startup as well
         # as when the save/open dialogs are used. Existing JSON files remain
         # protected on conflicts, and all other QGIS profiles are untouched.

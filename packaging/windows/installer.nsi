@@ -186,7 +186,7 @@ Section "HidroCAUMAX" Main
   CreateDirectory "$StageDir"
   IfErrors prepare_failed
   !insertmacro HCAU_INSTALL_PAYLOAD "$StageDir"
-  ; Prepare the five requested external result folders before replacing code.
+  ; Prepare external result folders before replacing code.
   ; Never delete or overwrite results from any earlier QGIS installation.
   ClearErrors
   CreateDirectory "$ResultsPath"
@@ -200,6 +200,8 @@ Section "HidroCAUMAX" Main
   CreateDirectory "$ResultsPath\PoRecortes"
   IfErrors results_failed
   CreateDirectory "$ResultsPath\ResolucionMejorada"
+  IfErrors results_failed
+  CreateDirectory "$ResultsPath\VISTA3D"
   IfErrors results_failed
   ; Rename previous application projects without overwriting existing results.
   ; If both directories already exist, the Python plugin safely merges them
