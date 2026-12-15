@@ -20,6 +20,7 @@ class StudyArea:
     buffer_m: int
     basin_km2: float
     total_km2: float
+    basin_polygon: bytes
 
     def grid(self, resolution):
         """One pixel origin for both dates, aligned to multiples of the output step."""
@@ -110,4 +111,4 @@ def freeze_area(layer, buffer_m, project=None):
         raise ValueError('La divisoria queda fuera del ámbito de consulta.')
     return StudyArea(str(layer.customProperty(OWNER_PROPERTY) or layer.id()), bytes(study.asWkb()),
                      metric.toWkt(), coords(box), bounds, buffer_m,
-                     polygon.area() / 1e6, study.area() / 1e6)
+                     polygon.area() / 1e6, study.area() / 1e6, bytes(polygon.asWkb()))

@@ -1,5 +1,12 @@
 # HidroCAUMAX
 
+## HidroCAUMAX 1.0.144 · Comparación de índices por zonas (15/12/2026)
+
+- En **Satélite**, al comparar dos fechas de NDVI, NDMI o NBR, elige **Cuenca**, **Solo buffer** o **Cuenca y buffer**. La opción **Resaltar zona** atenúa el resto de la imagen en el visor. Los GeoTIFF conservan el recorte completo. **Ampliar visor** oculta los controles de búsqueda.
+- La escala de color se adapta al índice o a la diferencia B − A. La cobertura, las medias y los cambios se calculan sobre los píxeles de salida utilizables en ambas fechas. Las hectáreas se estiman con el tamaño de píxel y los centros de celda de cada zona. Si ningún centro cae dentro de la cuenca, se omite su estimación de superficie.
+- **Tolerancia ±** clasifica el cambio del índice. Por ejemplo, con el valor inicial 0,050 se cuentan como estables los cambios entre −0,050 y +0,050, incluidos los extremos. El valor se puede ajustar sin descargar de nuevo las imágenes. Es un criterio de comparación que por sí solo no identifica incendios ni pérdida de bosque. **Exportar CSV** guarda el resumen de todas las zonas con la tolerancia elegida, las fechas, la cobertura, las medias y los cambios en hectáreas y porcentaje de la superficie común válida.
+- Con **Excluir nubes y sombras**, la máscara se aplica antes de promediar las bandas de Sentinel-2. Al elegir un píxel de salida mayor, cada promedio usa las muestras despejadas disponibles. La cobertura informa de los píxeles de salida válidos, aunque solo una parte de ellos estuviera despejada a la resolución original.
+
 ## HidroCAUMAX 1.0.143 · Satélite (15/12/2026)
 
 - En la barra de HidroCAUMAX, **Satélite** permite elegir una divisoria, añadir un buffer de 1 km por defecto y consultar las imágenes disponibles. Con 0 km se recorta únicamente el interior de la cuenca. El contorno de consulta se puede previsualizar en el mapa.
@@ -518,7 +525,7 @@ Véase [verificación v1.0.36](docs/verification-1.0.36.md).
 
 Véase [verificación v1.0.35](docs/verification-1.0.35.md).
 
-Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y análisis de cuencas, selección de MDT, morfología, curva hipsométrica, umbral de escorrentía P₀, precipitación diaria máxima Pd y consultas de cuantiles. En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.143**.
+Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y análisis de cuencas, selección de MDT, morfología, curva hipsométrica, umbral de escorrentía P₀, precipitación diaria máxima Pd y consultas de cuantiles. En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.144**.
 
 **Cuenca hidrográfica** admite las capas configuradas manualmente en CAUMAX, incluidas las de 25 m. MDT y direcciones pueden tener distinta extensión si comparten origen, resolución y CRS y cubren toda la cuenca. Se conservan la máscara, divisoria, área y caudal nativos, sin remuestrear ni modificar los archivos. La divisoria de 25 m de la última consulta sustituye a la anterior en QGIS. Véase la [verificación de 1.0.16](docs/verification-1.0.16.md).
 
@@ -833,7 +840,7 @@ No se incluyen capas de proyectos, sesiones guardadas, cachés, credenciales ni 
 El empaquetado utiliza **Python 3.10 o posterior** y su biblioteca estándar; no necesita iniciar QGIS:
 
 ```text
-python scripts/build_release.py --output dist --tag v1.0.143
+python scripts/build_release.py --output dist --tag v1.0.144
 ```
 
 Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. Los archivos resultantes quedan fuera del control de versiones mediante `.gitignore`.
@@ -841,8 +848,8 @@ Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. L
 Para añadir el instalador Windows se necesitan **NSIS (`makensis`) y 7-Zip (`7z` o `7zz`)** en la máquina de compilación. No se requiere Python en el equipo donde se ejecuta el instalador:
 
 ```text
-python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_143.zip --manifest dist/release_manifest.json --output-dir dist
-python scripts/build_release.py --output dist --tag v1.0.143 --reuse-zip dist/HidroCAUMAX_v1_0_143.zip --installer dist/HidroCAUMAX_v1_0_143_Setup.exe --installer-manifest dist/installer_manifest.json
+python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_144.zip --manifest dist/release_manifest.json --output-dir dist
+python scripts/build_release.py --output dist --tag v1.0.144 --reuse-zip dist/HidroCAUMAX_v1_0_144.zip --installer dist/HidroCAUMAX_v1_0_144_Setup.exe --installer-manifest dist/installer_manifest.json
 ```
 
 El empaquetador verifica los archivos realmente contenidos en el EXE frente al ZIP, registra las fuentes y la versión del compilador y añade el instalador a las sumas SHA-256 y la página de descarga. El ZIP es reproducible byte a byte; no se presupone que dos versiones distintas de NSIS produzcan un EXE idéntico.

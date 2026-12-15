@@ -10,6 +10,7 @@ from osgeo import gdal, ogr, osr
 from qgis.PyQt.QtGui import QImage
 
 from .satellite_area import SATELLITE_OWNER
+from .satellite_stats import summarize
 
 # Use the same fixed scale on both dates, even if only one image contains a forest.
 INDEX = ((-1., '#294277'), (0., '#b17a50'), (.2, '#f2d594'), (.45, '#a9ce79'),
@@ -19,13 +20,14 @@ WATER = ((-1., '#77361b'), (-.5, '#d58a45'), (0., '#f2eed2'), (.35, '#6bb5b6'),
 DELTA = ((-2., '#882816'), (-.35, '#c34a24'), (-.1, '#f5ae73'), (0., '#faf9f2'),
          (.1, '#85cdc3'), (.35, '#007d79'), (2., '#003e48'))
 NODATA = -9999.
+DEFAULT_TOLERANCE = .05
 
 
 def palette(product, difference=False):
     return DELTA if difference else (WATER if product == 's2_ndmi' else INDEX)
 
 
-def _mask(area, grid):
+def _mask(polygon, grid):
     """Rasterize in the target projection, without querying any live QGIS layer."""
     crs = osr.SpatialReference()
     crs.ImportFromWkt(grid['wkt'])
@@ -33,7 +35,7 @@ def _mask(area, grid):
     source = mem.CreateDataSource('')
     layer = source.CreateLayer('area', crs, ogr.wkbUnknown)
     feature = ogr.Feature(layer.GetLayerDefn())
-    feature.SetGeometry(ogr.CreateGeometryFromWkb(area.polygon))
+    feature.SetGeometry(ogr.CreateGeometryFromWkb(polygon))
     if layer.CreateFeature(feature) != 0:
         raise ValueError('No se pudo leer el polígono de la divisoria.')
     raster = gdal.GetDriverByName('MEM').Create('', grid['width'], grid['height'], 1, gdal.GDT_Byte)
@@ -48,6 +50,50 @@ def _mask(area, grid):
         if mask.any():
             return mask, coarse
     raise ValueError('La malla de salida no cubre la cuenca.')
+
+
+def _zones(area, grid, mask, common, indices, delta, cancel):
+    # Keep one vector of B−A, basin first, so local threshold changes never need
+    # another download or a second full-size raster in the GUI.
+    pixel_m2 = abs(grid['gt'][1] * grid['gt'][5])
+    summaries, values, emphasis = {}, {}, {}
+
+    def add(label, region):
+        if cancel():
+            raise InterruptedError()
+        summaries[label] = summarize(*indices, region, pixel_m2, DEFAULT_TOLERANCE)
+
+    if not area.buffer_m:
+        add('Cuenca', mask)
+        values['Cuenca'] = delta[common]
+    else:
+        basin, coarse = _mask(area.basin_polygon, grid)
+        if not coarse:
+            basin &= mask
+            add('Cuenca', basin)
+            if np.any(mask & ~basin):
+                add('Solo buffer', mask & ~basin)
+                step = _preview_step(mask)
+                preview = basin[::step, ::step]
+                if preview.any() and not preview.all():
+                    h, w = preview.shape
+                    for zone, cells in (('Cuenca', preview), ('Solo buffer', ~preview)):
+                        alpha = np.where(cells, 255, 54).astype(np.uint8)
+                        emphasis[zone] = QImage(alpha.tobytes(), w, h, w, QImage.Format_Grayscale8).copy()
+        # Tiny basins without a single pixel centre cannot support area estimates.
+        add('Cuenca y buffer', mask)
+        if coarse:
+            values['Cuenca y buffer'] = delta[common]
+        else:
+            split = summaries['Cuenca']['valid_cells']
+            all_values = np.empty(int(common.sum()), dtype=delta.dtype)
+            all_values[:split] = delta[common & basin]
+            all_values[split:] = delta[common & ~basin]
+            values['Cuenca'] = all_values[:split]
+            if 'Solo buffer' in summaries:
+                values['Solo buffer'] = all_values[split:]
+            values['Cuenca y buffer'] = all_values
+    return summaries, values, emphasis
 
 
 def _clip(image, index, mask, day):
@@ -100,8 +146,12 @@ def _write(path, grid, data, metadata):
         raise OSError('No se pudo verificar el GeoTIFF guardado.')
 
 
+def _preview_step(data):
+    return max(1, (max(data.shape[-2:]) + 1199) // 1200)
+
+
 def _preview(data, ramp):
-    step = max(1, (max(data.shape[-2:]) + 1199) // 1200)
+    step = _preview_step(data)
     if data.ndim == 3:
         rgba = np.ascontiguousarray(data[:, ::step, ::step].transpose(1, 2, 0))
     else:
@@ -130,7 +180,7 @@ def download(provider, product, scenes, area, grid, folder, mask_clouds, cancel,
     variable = key.split('_', 1)[-1].upper() if index else 'RGBA'
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
-    mask, coarse = _mask(area, grid)
+    mask, coarse = _mask(area.polygon, grid)
     cells = int(mask.sum())
     rows, previews = [], []
     common = mask.copy()
@@ -169,6 +219,7 @@ def download(provider, product, scenes, area, grid, folder, mask_clouds, cancel,
         common_cells = int(common.sum())
         stats = dict(valid_pct=100 * common_cells / cells, valid_cells=common_cells,
                      coarse=coarse, cells=cells)
+        values, emphasis = {}, {}
         if index and common_cells:
             stats['mean_a'] = float(indices[0][common].mean(dtype=np.float64))
             if len(indices) == 2:
@@ -181,6 +232,9 @@ def download(provider, product, scenes, area, grid, folder, mask_clouds, cancel,
                                                        VARIABLE='B - A '+variable))
                 rows.append(dict(file=name, label='B − A', day=' / '.join(days)))
                 previews.append(_preview(delta, DELTA))
+                progress(96)
+                if not coarse:
+                    stats['zones'], values, emphasis = _zones(area, grid, mask, common, indices, delta, cancel)
         manifest = dict(product=key, source=product['label'], attribution=product['note'],
                         buffer_m=area.buffer_m, basin_km2=area.basin_km2, area_km2=area.total_km2,
                         cloud_mask=mask_clouds if key.startswith('s2_') else None,
@@ -192,7 +246,7 @@ def download(provider, product, scenes, area, grid, folder, mask_clouds, cancel,
         staging.rename(target)
     progress(100)
     return dict(folder=target, rows=rows, previews=previews, stats=stats,
-                product=product, boundary=area.boundary)
+                product=product, boundary=area.boundary, zone_values=values, emphasis=emphasis)
 
 
 def publish(result, project=None):

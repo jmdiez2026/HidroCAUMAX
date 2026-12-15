@@ -222,6 +222,37 @@ class SatelliteOutputTests(unittest.TestCase):
         self.assertEqual(info['grid']['gt'], list(self.grid['gt']))
         self.assertTrue(info['cloud_mask'])
 
+    def test_zones_include_only_centres_and_handle_no_valid_basin_pixels(self):
+        area = satellite_area.freeze_area(self.layer, 20, self.project)
+        a = np.full((14, 14), .2)
+        b = np.full((14, 14), .5)
+        b[2:12, 2:12][self.mask] = np.nan
+        result = self.run_download(a, b, area=area)
+        zones = result['stats']['zones']
+        self.assertEqual(zones['Cuenca']['cells'], 96)
+        self.assertEqual(zones['Cuenca']['valid_cells'], 0)
+        self.assertIsNone(zones['Cuenca']['gain_pct'])
+        self.assertEqual(zones['Solo buffer']['valid_cells'], zones['Cuenca y buffer']['valid_cells'])
+        self.assertEqual(result['zone_values']['Cuenca'].size, 0)
+        self.assertEqual(result['emphasis']['Cuenca'].pixelColor(6, 6).red(), 54)
+        self.assertEqual(result['emphasis']['Cuenca'].pixelColor(5, 6).red(), 255)
+        zones = self.run_download(a[2:12, 2:12], a[2:12, 2:12])['stats']['zones']
+        self.assertEqual(list(zones), ['Cuenca'])
+        self.assertEqual(zones['Cuenca']['stable_pct'], 100)
+
+    def test_no_inflated_area_for_subpixel_basin(self):
+        tiny = self.boundary(wkt='POLYGON ((350001 4661001,350003 4661001,350003 4661003,'
+                                 '350001 4661003,350001 4661001))')
+        for buffer in (0, 20):
+            area = satellite_area.freeze_area(tiny, buffer, self.project)
+            grid = area.grid(10)
+            a = np.ones((grid['height'], grid['width']))
+            result = self.run_download(a, a, area=area)
+            if not buffer:
+                self.assertNotIn('zones', result['stats'])
+            else:
+                self.assertEqual(list(result['stats']['zones']), ['Cuenca y buffer'])
+
     def test_disjoint_dates_have_no_fabricated_delta_or_means(self):
         a = np.full((10, 10), np.nan)
         b = a.copy()

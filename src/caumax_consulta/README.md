@@ -1,5 +1,12 @@
 # HidroCAUMAX v.1.0
 
+## HidroCAUMAX 1.0.144 · Comparación de índices por zonas (15/12/2026)
+
+- En **Satélite**, al comparar dos fechas de NDVI, NDMI o NBR, elige **Cuenca**, **Solo buffer** o **Cuenca y buffer**. La opción **Resaltar zona** atenúa el resto de la imagen en el visor. Los GeoTIFF conservan el recorte completo. **Ampliar visor** oculta los controles de búsqueda.
+- La escala de color se adapta al índice o a la diferencia B − A. La cobertura, las medias y los cambios se calculan sobre los píxeles de salida utilizables en ambas fechas. Las hectáreas se estiman con el tamaño de píxel y los centros de celda de cada zona. Si ningún centro cae dentro de la cuenca, se omite su estimación de superficie.
+- **Tolerancia ±** clasifica el cambio del índice. Por ejemplo, con el valor inicial 0,050 se cuentan como estables los cambios entre −0,050 y +0,050, incluidos los extremos. El valor se puede ajustar sin descargar de nuevo las imágenes. Es un criterio de comparación que por sí solo no identifica incendios ni pérdida de bosque. **Exportar CSV** guarda el resumen de todas las zonas con la tolerancia elegida, las fechas, la cobertura, las medias y los cambios en hectáreas y porcentaje de la superficie común válida.
+- Con **Excluir nubes y sombras**, la máscara se aplica antes de promediar las bandas de Sentinel-2. Al elegir un píxel de salida mayor, cada promedio usa las muestras despejadas disponibles. La cobertura informa de los píxeles de salida válidos, aunque solo una parte de ellos estuviera despejada a la resolución original.
+
 ## HidroCAUMAX 1.0.143 · Satélite (15/12/2026)
 
 - En la barra de HidroCAUMAX, **Satélite** permite elegir una divisoria, añadir un buffer de 1 km por defecto y consultar las imágenes disponibles. Con 0 km se recorta únicamente el interior de la cuenca. El contorno de consulta se puede previsualizar en el mapa.
@@ -313,7 +320,7 @@ El filtro de eventos CRS se limita a la barra y acciones del complemento CAUMAX.
 - **IC-5.2** abre en **Caudales Máximos (Qp-T)**. El período calculado en CAUMAX selecciona su fila en azul oscuro y su punto con un círculo amarillo. La MCO permanece como un resultado más y se selecciona automáticamente solo al calcularla. El resumen **Para T=… → Qp=… m³/s** aparece en negrita con fondo cian claro.
 - Guardar y abrir una aplicación conserva los valores efectivos utilizados en el cálculo, su precisión y las marcas de edición, junto con el caudal guardado.
 
-Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica del paquete es **1.0.143** y la identificación visible es **HidroCAUMAX v.1.0**. Incluye procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales, **P₀ y precipitación máxima diaria de la cuenca**, e interpretación automática local. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio.
+Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica del paquete es **1.0.144** y la identificación visible es **HidroCAUMAX v.1.0**. Incluye procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales, **P₀ y precipitación máxima diaria de la cuenca**, e interpretación automática local. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio.
 
 En IC-5.2 y SNZI, el recuadro de Po incluye las superficies y porcentajes por grupo hidrológico HYSOGs, con recorte y exportación. Seleccionar una fila resalta ese grupo en la cuenca. Con la mano de QGIS, un clic dentro de la cuenca selecciona la fila correspondiente. **Flujo D8** abre en el primer fotograma y espera a que pulses **Reproducir**.
 

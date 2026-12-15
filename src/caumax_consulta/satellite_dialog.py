@@ -12,7 +12,7 @@ from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsGeometry
                        QgsTask, QgsWkbTypes)
 from qgis.gui import QgsMapCanvas, QgsRubberBand
 
-from . import satellite_gibs, satellite_output, satellite_sentinel
+from . import satellite_gibs, satellite_output, satellite_sentinel, satellite_stats
 from .satellite_area import boundaries, freeze_area
 from .satellite_compare import SatelliteCompare
 from .storage_layout import results_directory
@@ -171,7 +171,7 @@ class SatelliteDialog(QDialog):
         self.buffer.setKeyboardTracking(False)
         self.buffer.setToolTip('Franja exterior de la divisoria. Usa 0 km para recortar solo la cuenca.')
         self.area_info = _label()
-        self.area_info.setToolTip('Las estadísticas incluyen el buffer. Indica 0 km para limitar el análisis a la cuenca.')
+        self.area_info.setToolTip('El recorte cubre la cuenca y el buffer. Con dos índices puedes consultar cada zona por separado.')
         g.addWidget(QLabel('Divisoria'), 0, 0)
         g.addWidget(self.boundary, 0, 1, 1, 4)
         g.addWidget(self.refresh, 0, 5)
@@ -264,6 +264,11 @@ class SatelliteDialog(QDialog):
         self.save = _button('Descargar y comparar', self._download, 'satSave')
         self.open_folder = _button('Abrir carpeta', self._open_output)
         self.open_folder.setEnabled(False)
+        self.expand_view = QCheckBox('Ampliar visor')
+        self.expand_view.setToolTip('Ocultar los controles de búsqueda para dar más espacio al mapa.')
+        self.expand_view.hide()
+        for card in (self.settings, self.search_box, self.pair_box):
+            self.expand_view.toggled.connect(card.setHidden)
         self.cancel = _button('Cancelar', self._cancel)
         self.progress = QProgressBar()
         self.progress.setMaximumHeight(17)
@@ -271,6 +276,7 @@ class SatelliteDialog(QDialog):
         self.cancel.hide()
         controls.addWidget(self.save)
         controls.addWidget(self.open_folder)
+        controls.addWidget(self.expand_view)
         controls.addStretch()
         controls.addWidget(self.progress)
         controls.addWidget(self.cancel)
@@ -278,14 +284,53 @@ class SatelliteDialog(QDialog):
         form.addLayout(controls)
         self.status = _label()
         self.status.setObjectName('satInfo')
+        self.status.setToolTip('Cobertura calculada sobre los píxeles de salida utilizables en la zona elegida.')
         form.addWidget(self.status)
+        self.balance, g = _box()
+        self.zone = QComboBox()
+        self.zone.setAccessibleName('Zona de cálculo de las estadísticas')
+        self.zone.setToolTip('La tabla y el visor se ajustan a la zona seleccionada. Los GeoTIFF conservan el recorte completo.')
+        self.emphasize = QCheckBox('Resaltar zona')
+        self.emphasize.setChecked(True)
+        self.emphasize.setToolTip('Atenúa el resto de la imagen solo en el visor.')
+        self.tolerance = QDoubleSpinBox()
+        self.tolerance.setLocale(QLocale(QLocale.Spanish, QLocale.Spain))
+        self.tolerance.setDecimals(3)
+        self.tolerance.setRange(0., 2.)
+        self.tolerance.setValue(satellite_output.DEFAULT_TOLERANCE)
+        self.tolerance.setSingleStep(.01)
+        self.tolerance.setKeyboardTracking(False)
+        self.tolerance.setAccessibleName('Tolerancia de cambio del índice')
+        self.tolerance.setToolTip('Se considera estable si |B − A| es menor o igual a la tolerancia. '
+                                  'Solo cambia la clasificación del resumen y del CSV.')
+        self.export = _button('Exportar CSV', self._export)
+        self.export.setToolTip('Guardar las estadísticas de todas las zonas con la tolerancia actual.')
+        fields = QHBoxLayout()
+        fields.setSpacing(7)
+        for widget in (QLabel('Zona'), self.zone, QLabel('Tolerancia ±'), self.tolerance):
+            fields.addWidget(widget)
+        fields.addWidget(self.emphasize)
+        fields.addStretch()
+        fields.addWidget(self.export)
+        g.addLayout(fields, 0, 0, 1, 3)
+        self.balance_labels = {}
+        for col, (name, color, background) in enumerate((
+                ('loss', '#873b26', '#fceee4'), ('stable', '#36546a', '#eef3f6'),
+                ('gain', '#006358', '#e3f5ef'))):
+            label = self.balance_labels[name] = _label()
+            label.setAlignment(Qt.AlignCenter)
+            label.setStyleSheet(f'color:{color}; background:{background}; padding:3px; border-radius:3px;')
+            label.setToolTip('Superficie estimada a partir de los píxeles válidos en ambas fechas.')
+            g.setColumnStretch(col, 1)
+            g.addWidget(label, 1, col)
+        self._zones, self._values, self._emphasis = {}, {}, {}
+        self.zone.currentIndexChanged.connect(self._display_zone)
+        self.emphasize.toggled.connect(self._display_zone)
+        self.tolerance.valueChanged.connect(self._classify)
+        form.addWidget(self.balance)
+        self.balance.hide()
         self.compare = SatelliteCompare()
         form.addWidget(self.compare, 1)
-        self.scale = _label()
-        self.scale.setTextFormat(Qt.RichText)
-        self.scale.setAlignment(Qt.AlignCenter)
-        self.scale.hide()
-        form.addWidget(self.scale)
         self.source.currentIndexChanged.connect(self._source_changed)
         self.product.currentIndexChanged.connect(self._product_changed)
         self.boundary.currentIndexChanged.connect(self._area_changed)
@@ -420,7 +465,11 @@ class SatelliteDialog(QDialog):
 
     def _clear_view(self):
         self.compare.clear()
-        self.scale.hide()
+        self.expand_view.setChecked(False)
+        self.expand_view.hide()
+        self.balance.hide()
+        self._zones, self._values, self._emphasis = {}, {}, {}
+        self.zone.clear()
         self._output = None
         self.open_folder.setEnabled(False)
 
@@ -611,40 +660,95 @@ class SatelliteDialog(QDialog):
         self._offer_folder(result['folder'])
         previews = result['previews']
         days = [_day(row['day']) for row in result['rows'] if row['label'] in ('A', 'B')]
+        self.expand_view.show()
+        scale = {}
+        if result['product']['kind'] == 'index':
+            key = result['product']['id']
+            scale = dict(ramp=satellite_output.palette(key), difference_ramp=satellite_output.palette(key, True),
+                         units=key.split('_')[-1].upper())
         self.compare.set_images(previews[0], previews[1] if len(days) > 1 else None,
                                 days[0], days[1] if len(days) > 1 else '',
-                                previews[2] if len(previews) > 2 else None)
+                                previews[2] if len(previews) > 2 else None, **scale)
         stats = result['stats']
         pair = len(days) == 2
-        prefix = 'Cobertura común' if pair else 'Cobertura'
-        parts = [f"{prefix} {_number(stats['valid_pct'])} %"]
-        for key, label in (('mean_a', 'Media A'), ('mean_b', 'Media B'), ('change', 'Cambio B − A')):
-            if key in stats:
-                parts.append(label + ' ' + _number(stats[key], 4))
-        if not stats['valid_cells']:
-            parts.append('Sin píxeles comunes para calcular cambios')
-        if stats['coarse']:
-            parts.append('Zona menor que la malla. Se muestran píxeles que la tocan')
-        parts.append(f"{len(result['rows'])} GeoTIFF" if pair else 'GeoTIFF guardado')
+        parts = [f"{len(result['rows'])} GeoTIFF" if pair else 'GeoTIFF guardado']
         if self.load_map.isChecked():
             try:
                 satellite_output.publish(result, self.project)
                 parts.append('En QGIS')
             except Exception as error:
                 parts.append('QGIS no pudo cargar las capas. ' + str(error))
+        self._outcome = '  ·  '.join(parts)
+        if 'zones' in stats:
+            self._zones = stats['zones']
+            self._values = result['zone_values']
+            self._emphasis = result['emphasis']
+            self.emphasize.setVisible(bool(self._emphasis))
+            self._variable = scale['units']
+            self._days = tuple(row['day'] for row in result['rows'][:2])
+            with QSignalBlocker(self.zone):
+                self.zone.clear()
+                self.zone.addItems(list(self._zones))
+            self.zone.setEnabled(self.zone.count() > 1)
+            self.balance.show()
+            self._classify()
+        else:
+            self._summary(stats, pair)
+
+    def _summary(self, stats, pair):
+        prefix = 'Cobertura común' if pair else 'Cobertura'
+        coverage = stats['valid_pct']
+        percent = ('>99,9' if 99.95 <= coverage < 100 else
+                   '<0,1' if 0 < coverage < .05 else _number(coverage))
+        parts = [f'{prefix} {percent} %']
+        for key, label in (('mean_a', 'Media A'), ('mean_b', 'Media B'), ('change', 'Cambio B − A')):
+            if stats.get(key) is not None:
+                parts.append(label + ' ' + _number(stats[key], 4))
+        if not stats['valid_cells']:
+            parts.append('Sin píxeles comunes para calcular cambios')
+        if stats.get('coarse'):
+            parts.append('Zona menor que la malla. Se muestran píxeles que la tocan')
+        if self._zones and 'Cuenca' not in self._zones:
+            parts.append('La cuenca sola no contiene centros de píxel. Reduce el tamaño del píxel.')
+        parts.append(self._outcome)
         self.status.setText('  ·  '.join(parts))
-        if self._product()['kind'] == 'index':
-            key = self._product()['id']
-            chips = []
-            for value, colour in satellite_output.palette(key):
-                caption = f'{value:g}'.replace('.', ',').replace('-', '−')
-                chips.append(f'<span style="color:{colour}">■</span>&nbsp;{caption}')
-            text = '<b>' + key.split('_')[-1].upper() + '</b> &nbsp; ' + ' &nbsp; '.join(chips)
-            if len(previews) > 2:
-                text += (' &nbsp; &nbsp; <b>B − A</b> &nbsp; <span style="color:#c34a24">■</span>&nbsp;Descenso'
-                         ' &nbsp; <span style="color:#007d79">■</span>&nbsp;Aumento')
-            self.scale.setText(text)
-            self.scale.show()
+
+    def _classify(self, *_):
+        tolerance = self.tolerance.value()
+        self._zones = {zone: satellite_stats.reclassify(stats, self._values[zone], tolerance)
+                       if tolerance != stats['threshold'] else stats for zone, stats in self._zones.items()}
+        self._display_zone()
+
+    def _display_zone(self, *_):
+        stats = self._zones.get(self.zone.currentText())
+        if stats is None:
+            return
+        alpha = self._emphasis.get(self.zone.currentText())
+        self.emphasize.setEnabled(alpha is not None)
+        self.compare.emphasize(alpha if self.emphasize.isChecked() else None)
+        self._summary(stats, True)
+        for key, label in (('loss', 'Descenso'), ('stable', 'Estable'), ('gain', 'Aumento')):
+            text = '—'
+            if stats['valid_cells']:
+                text = _number(stats[key + '_ha'], 2) + '\u00a0ha · ' + _number(stats[key + '_pct']) + '\u00a0%'
+            self.balance_labels[key].setText(label + '  ' + text)
+
+    def _export(self, *_):
+        if not self._zones or not self._output:
+            return
+        name = f'{self._variable}_{self._days[0]}_{self._days[1]}_cambios.csv'
+        path, _ = QFileDialog.getSaveFileName(self, 'Exportar todas las zonas', str(self._output / name),
+                                              'CSV para Excel (*.csv)')
+        if not path or not self._zones:
+            return
+        if not path.lower().endswith('.csv'):
+            self.status.setText('Elige un nombre de archivo terminado en .csv.')
+            return
+        try:
+            satellite_stats.write_csv(path, self._zones, self._variable, *self._days)
+            self.status.setText('Resumen guardado en ' + path)
+        except OSError as error:
+            self.status.setText('No se pudo guardar el resumen. ' + str(error))
 
     def _removed(self, ids):
         if self.boundary.currentData() in ids:

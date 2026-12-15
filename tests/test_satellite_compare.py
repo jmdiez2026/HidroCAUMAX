@@ -8,6 +8,7 @@ from qgis.PyQt.QtWidgets import QToolButton
 from qgis.core import QgsApplication
 
 from caumax_consulta.satellite_compare import SatelliteCompare
+from caumax_consulta.satellite_output import DELTA, INDEX, WATER
 
 
 def _image(color, width=600, height=300):
@@ -162,3 +163,61 @@ class SatelliteCompareTests(unittest.TestCase):
         half = before.width() // 2
         for start in (0, half):
             self.assertNotEqual(before.copy(start, 0, half, 50), after.copy(start, 0, half, 50))
+
+    def test_scale_matches_index_and_difference_when_switching_modes(self):
+        scale = self.widget.scale
+        self.assertTrue(scale.isHidden())
+        self.widget.set_images(self.first, self.second, 'A', 'B', self.diff,
+                               ramp=INDEX, difference_ramp=DELTA, units='NDVI')
+        self.app.processEvents()
+        self.assertTrue(scale.isVisible())
+        self.assertIn('0,45', scale.toolTip())
+        for mode in ('Diferencia', 'Solo A', 'Solo B', 'Lado a lado', 'Cortina'):
+            with self.subTest(mode=mode):
+                QTest.mouseClick(self.buttons[mode], Qt.LeftButton)
+                diff = mode == 'Diferencia'
+                ramp = DELTA if diff else INDEX
+                self.assertEqual(scale.accessibleName(), 'NDVI · B − A' if diff else 'NDVI')
+                self.assertEqual('descenso' in scale.accessibleDescription(), diff)
+                self.assertEqual([colour.name() for _, colour, _ in scale.stops],
+                                 [colour for _, colour in ramp])
+                self.assertEqual([pos for pos, _, _ in scale.stops],
+                                 [(value - ramp[0][0]) / (ramp[-1][0] - ramp[0][0]) for value, _ in ramp])
+                # The final pixels of the painted strip should match the high end of each ramp.
+                image = scale.grab().toImage()
+                pixel = image.pixelColor(image.width() - 1, image.height() // 8)
+                target = QColor(ramp[-1][1])
+                self.assertLessEqual(max(abs(a - b) for a, b in zip(pixel.getRgb(), target.getRgb())), 2)
+
+    def test_no_old_scale_on_reload_non_numeric_or_missing_difference_palette(self):
+        scale = self.widget.scale
+        self.widget.set_images(self.first, self.second, 'A', 'B', self.diff, ramp=INDEX, units='NBR')
+        self.buttons['Diferencia'].click()
+        self.assertTrue(scale.isHidden())
+        self.widget.set_images(self.first, None, 'A', '', ramp=WATER, units='NDMI')
+        self.assertTrue(scale.isVisible())
+        self.assertEqual(scale.accessibleName(), 'NDMI')
+        self.assertIn('−0,5', scale.accessibleDescription())
+        self.pair()
+        self.assertTrue(scale.isHidden())
+        self.assertFalse(scale.stops)
+        self.widget.set_images(self.first, None, 'A', '', ramp=INDEX, units='NDVI')
+        self.widget.clear()
+        self.assertTrue(scale.isHidden())
+        self.assertFalse(scale.toolTip())
+
+    def test_scale_is_compact_at_minimum_width(self):
+        self.pair(self.diff)
+        minimum = self.widget.minimumSizeHint().width()
+        self.widget.set_images(self.first, self.second, 'A', 'B', self.diff,
+                               ramp=WATER, difference_ramp=DELTA, units='NDMI')
+        self.buttons['Diferencia'].click()
+        self.widget.resize(minimum, 260)
+        self.app.processEvents()
+        scale = self.widget.scale
+        self.assertLessEqual(self.widget.minimumSizeHint().width(), minimum)
+        self.assertLessEqual(scale.height(), scale.fontMetrics().height() + 16)
+        self.assertLess(self.view.geometry().bottom(), scale.geometry().top())
+        self.assertIn('−0,35', scale.accessibleDescription())
+        self.assertIn('+0,35', scale.accessibleDescription())
+        self.assertFalse(scale.grab().isNull())

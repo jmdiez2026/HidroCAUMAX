@@ -1,6 +1,6 @@
 """Comparador local de dos imágenes de satélite en la misma malla."""
 from qgis.PyQt.QtCore import QPointF, QRect, QRectF, QSize, Qt
-from qgis.PyQt.QtGui import QColor, QFontMetrics, QImage, QPainter, QPainterPath, QPen, QPixmap
+from qgis.PyQt.QtGui import QColor, QFontMetrics, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from qgis.PyQt.QtWidgets import (
     QButtonGroup, QHBoxLayout, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
 )
@@ -34,13 +34,13 @@ class _Viewer(QWidget):
     def sizeHint(self):
         return QSize(600, 220)
 
-    def replace(self, images, labels, mode):
+    def replace(self, images, labels):
+        self.emphasis = None
         self.images = images
         self.labels = labels
         self._cache.clear()
         if not images:
             self.fraction = .5
-        self.select(mode)
 
     def select(self, mode):
         self.mode = mode
@@ -76,6 +76,10 @@ class _Viewer(QWidget):
             # conserva una vista por fecha, incluso al redimensionar el panel.
             # Preserve the individual colours of coarse GIBS cells when zoomed in.
             src = self.images[slot]
+            if self.emphasis is not None:
+                # The alpha channel multiplies the original transparency, including NoData.
+                src = QImage(src)
+                src.setAlphaChannel(self.emphasis)
             mode = Qt.FastTransformation if size.width() > src.width() else Qt.SmoothTransformation
             image = src.scaled(size, Qt.IgnoreAspectRatio, mode)
             pixmap = QPixmap.fromImage(image)
@@ -217,6 +221,86 @@ class _Viewer(QWidget):
             super().keyPressEvent(event)
 
 
+class _Scale(QWidget):
+    """Escala lineal con las mismas paradas de color que el GeoTIFF y el visor."""
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.stops = []
+
+    def sizeHint(self):
+        return QSize(120, self.fontMetrics().height() + 15)
+
+    def set_ramp(self, ramp, units, difference):
+        self.stops = []
+        self.difference = difference
+        self.title = ' · '.join(filter(None, (units, 'B − A' if difference else '')))
+        if ramp and ramp[0][0] < ramp[-1][0]:
+            low, high = ramp[0][0], ramp[-1][0]
+            for value, colour in ramp:
+                label = f'{value:g}'.replace('.', ',').replace('-', '−')
+                if difference and value > 0:
+                    label = '+' + label
+                self.stops.append(((value - low) / (high - low), QColor(colour), label))
+        detail = 'Escala de color en orden creciente. ' + ' · '.join(t[2] for t in self.stops)
+        if difference:
+            detail += '. Los valores negativos indican descenso del índice y los positivos, aumento.'
+        self.setAccessibleName(self.title or 'Escala del índice')
+        self.setAccessibleDescription(detail if self.stops else '')
+        self.setToolTip(self.accessibleDescription())
+        self.setVisible(bool(self.stops))
+        self.update()
+
+    def paintEvent(self, event):
+        if not self.stops:
+            return
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), QColor('#f3f6f7'))
+        painter.setPen(QColor('#193745'))
+        font = painter.font()
+        font.setBold(True)
+        left = QFontMetrics(font).horizontalAdvance(self.title) + 14 if self.title else 0
+        if left > self.width() - 115:
+            left = 0
+        elif self.title:
+            painter.save()
+            painter.setFont(font)
+            painter.drawText(self.rect().adjusted(2, 0, 0, 0), Qt.AlignLeft | Qt.AlignVCenter, self.title)
+            painter.restore()
+        width = self.width() - left
+        gradient = QLinearGradient(left, 0, self.width(), 0)
+        for position, colour, _ in self.stops:
+            gradient.setColorAt(position, colour)
+        painter.fillRect(QRect(left, 0, width, 9), gradient)
+
+        # Los puntos cercanos a cero en B − A pueden estar separados por pocos
+        # píxeles. Conservar sus marcas y dar prioridad a los extremos y al cero.
+        fm = painter.fontMetrics()
+        used = []
+        stops = sorted(self.stops, key=lambda t: t[0] not in (0, 1) and t[2] != '0')
+        gap = max(fm.horizontalAdvance(label) for _, _, label in stops) + 6
+        captions = self.difference and width > 3 * (fm.horizontalAdvance('−2  Descenso') + gap)
+        for position, _, label in stops:
+            x = left + round(position * (width - 1))
+            painter.drawLine(x, 9, x, 11)
+            # Reservar el mismo espacio a ambos lados del cero en B − A.
+            if self.difference and position not in (0, .5, 1):
+                if abs(position - .5) * width < gap:
+                    continue
+            if captions:
+                if position == 0:
+                    label += '  Descenso'
+                elif position == 1:
+                    label = 'Aumento  ' + label
+            length = fm.horizontalAdvance(label) + 2
+            start = max(left, min(x - length // 2, self.width() - length))
+            box = QRect(start, 13, length, fm.height())
+            if not any(other.intersects(box) for other in used):
+                painter.drawText(box, Qt.AlignCenter, label)
+                used.append(box.adjusted(-5, 0, 5, 0))
+        painter.end()
+
+
 class SatelliteCompare(QWidget):
     """Visor sin acceso a red. A y B deben compartir extensión y orientación."""
     def __init__(self, parent=None):
@@ -230,6 +314,8 @@ class SatelliteCompare(QWidget):
         layout.addLayout(toolbar)
         self._viewer = _Viewer(self)
         layout.addWidget(self._viewer, 1)
+        self.scale = _Scale(self)
+        layout.addWidget(self.scale)
         self._group = QButtonGroup(self)
         self._buttons = {}
         for mode, title, hint in _MODES:
@@ -250,11 +336,17 @@ class SatelliteCompare(QWidget):
             """)
             self._group.addButton(button)
             self._buttons[mode] = button
-            button.clicked.connect(lambda checked, key=mode: self._viewer.select(key))
+            button.clicked.connect(lambda checked, key=mode: self._select(key))
             toolbar.addWidget(button)
         self.clear()
 
-    def set_images(self, first, second, label_a, label_b, difference=None):
+    def _select(self, mode):
+        self._viewer.select(mode)
+        ramp = self._difference_ramp if mode == 'diff' else self._ramp
+        self.scale.set_ramp(ramp if mode else None, self._units, mode == 'diff')
+
+    def set_images(self, first, second, label_a, label_b, difference=None, *,
+                   ramp=None, difference_ramp=None, units=''):
         """Actualiza las imágenes sin cambiar de vista mientras siga disponible."""
         images, labels = {}, {}
         for key, image, label in (('a', first, label_a), ('b', second, label_b)):
@@ -277,7 +369,16 @@ class SatelliteCompare(QWidget):
             button.setEnabled(pair if key in ('swipe', 'pair') else key in images)
             button.setChecked(key == mode)
         self._group.setExclusive(True)
-        self._viewer.replace(images, labels, mode)
+        self._ramp, self._difference_ramp, self._units = ramp, difference_ramp, units
+        self._viewer.replace(images, labels)
+        self._select(mode)
+
+    def emphasize(self, alpha):
+        if self._viewer.emphasis is alpha:
+            return
+        self._viewer.emphasis = alpha
+        self._viewer._cache.clear()
+        self._viewer.update()
 
     def clear(self):
         """Libera las dos fechas, la diferencia y las vistas de pantalla."""

@@ -121,6 +121,67 @@ class DialogTests(unittest.TestCase):
         self.assertEqual(raster_lines(delta, QgsPointXY(400050,4500050)), ['B - A NDVI = 0,4'])
         self.assertTrue(d.open_folder.isEnabled())
 
+    def test_zone_summary_csv_and_tolerance_are_local(self):
+        d = self.d
+        d.product.setCurrentIndex(d.product.findData('s2_ndvi'))
+        d.buffer.setValue(.1)
+        d.load_map.setChecked(False)
+        d._show_dates([[{'date':'2023-05-02'}, {'date':'2023-05-06'}]])
+        # 200 x 200 m in a 400 x 400 m grid. Exclude one pixel inside the basin.
+        a = np.full((40, 40), .5, np.float32)
+        b = a - .3
+        b[10:30, 10:30] = .6
+        b[10, 10] = np.nan
+        with patch.object(ui.satellite_sentinel, 'fetch', side_effect=[a, b]) as fetch:
+            d.save.click()
+            task = self.complete()
+            self.assertFalse(task.error, task.error)
+            self.assertTrue(d.balance.isVisible())
+            self.assertEqual(d.zone.currentText(), 'Cuenca')
+            self.assertEqual(d._zones['Cuenca']['valid_cells'], 399)
+            self.assertAlmostEqual(d._zones['Cuenca']['gain_ha'], 3.99)
+            self.assertIn('3,99', d.balance_labels['gain'].text())
+            self.assertTrue(d.emphasize.isVisible())
+            d.compare._buttons['diff'].click()
+            self.app.processEvents()
+            viewer = d.compare._viewer
+            self.assertIsNotNone(viewer.emphasis)
+            self.assertEqual(viewer.emphasis.pixelColor(20, 20).red(), 255)
+            self.assertLess(viewer.emphasis.pixelColor(20, 2).red(), 100)
+            d.zone.setCurrentText('Solo buffer')
+            self.assertEqual(viewer.emphasis.pixelColor(20, 2).red(), 255)
+            self.assertLess(viewer.emphasis.pixelColor(20, 20).red(), 100)
+            self.assertIn('-0,3000', d.status.text())
+            self.assertEqual(d._zones['Solo buffer']['loss_pct'], 100.)
+            d.emphasize.setChecked(False)
+            self.assertIsNone(viewer.emphasis)
+            d.tolerance.setValue(.1)
+            self.assertIn('100,0', d.balance_labels['loss'].text())
+            d.zone.setCurrentText('Cuenca')
+            self.assertIn('100,0', d.balance_labels['stable'].text())
+            d.zone.setCurrentText('Cuenca y buffer')
+            self.assertFalse(d.emphasize.isEnabled())
+            self.assertEqual(d._zones['Cuenca y buffer']['valid_cells'], task.result['stats']['valid_cells'])
+            self.assertEqual(task.result['stats']['zones']['Cuenca']['threshold'], .05)
+            d.expand_view.setChecked(True)
+            self.assertTrue(d.settings.isHidden())
+            self.assertTrue(d.compare.isVisible())
+            self.assertEqual(len(self.tasks), 1)
+            self.assertEqual(fetch.call_count, 2)
+        path = Path(self.temp.name) / 'comparación.csv'
+        with patch.object(ui.QFileDialog, 'getSaveFileName', return_value=(str(path), '')):
+            d.export.click()
+        lines = path.read_text(encoding='utf-8-sig').splitlines()
+        self.assertEqual(len(lines), 4)
+        self.assertTrue(lines[1].startswith('Cuenca;NDVI;2023-05-02;2023-05-06;0,100000;'))
+        self.assertTrue(lines[2].startswith('Solo buffer;'))
+        self.assertTrue(lines[3].startswith('Cuenca y buffer;'))
+        d.source.setCurrentIndex(1)
+        self.assertTrue(d.settings.isVisible())
+        self.assertTrue(d.balance.isHidden())
+        self.assertFalse(d._values or d._zones or d._emphasis)
+        self.assertIsNone(viewer.emphasis)
+
     def test_one_date_weather_and_no_map(self):
         d = self.d
         d.source.setCurrentIndex(1)
@@ -142,6 +203,7 @@ class DialogTests(unittest.TestCase):
         self.assertEqual(len(self.project.mapLayers()), count)
         self.assertEqual(len(list(d._output.glob('*.tif'))), 1)
         self.assertFalse(d.compare._buttons['diff'].isEnabled())
+        self.assertTrue(d.balance.isHidden())
 
     def test_removal_cancels_and_cannot_repopulate_the_study(self):
         d = self.d

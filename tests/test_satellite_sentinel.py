@@ -144,10 +144,59 @@ class WindowTests(TestCase):
         np.testing.assert_array_equal(np.isfinite(index), data[3] > 0)
 
     def test_mask_retains_water_and_snow(self):
-        output = np.full((1, 12), np.nan, np.float32)
-        values = [np.full_like(output, x) for x in (.4, .2)]
-        s2._merge(output, values, np.arange(12)[None, :])
-        self.assertEqual(np.flatnonzero(np.isfinite(output)).tolist(), [2, 4, 5, 6, 7, 11])
+        self.assertEqual(np.flatnonzero(s2._clear(np.arange(12))).tolist(), [2, 4, 5, 6, 7, 11])
+
+    def test_mask_applies_before_averaging_at_coarse_resolution(self):
+        self.grid.update(width=1, height=1, gt=(440000, 40, 0, 4474000, 0, -40))
+        items = scene(feature())
+        for ix in range(4):
+            with self.subTest(clear_quadrant=ix):
+                scl = self.raw['scl'] = np.full((2, 2), 9)
+                scl.flat[ix] = 4
+                valid = np.repeat(np.repeat(scl == 4, 2, axis=0), 2, axis=1)
+                self.raw['nir'] = np.where(valid, 4000, 9000)
+                self.raw['red'] = np.where(valid, 1000, 9000)
+                self.raw['swir16'] = np.where(scl == 4, 2000, 9000)
+                self.raw['swir22'] = np.where(scl == 4, 6000, 9000)
+                np.testing.assert_allclose(self.fetch('s2_ndvi', items), .6, atol=1e-6)
+                np.testing.assert_allclose(self.fetch('s2_ndmi', items), 1/3, atol=1e-6)
+                np.testing.assert_allclose(self.fetch('s2_nbr', items), -.2, atol=1e-6)
+                np.testing.assert_allclose(self.fetch('s2_ndvi', items, mask=False), 3/59, atol=1e-6)
+                self.assertEqual(self.fetch('s2_rgb', items)[0, 0, 0], round(255 * np.sqrt(.1 / .32)))
+        self.raw['scl'][:] = 3
+        self.assertTrue(np.isnan(self.fetch('s2_ndvi', items)).all())
+        self.assertFalse(self.fetch('s2_rgb', items)[3].any())
+
+    def test_missing_scl_skipped_only_when_masking(self):
+        missing = feature()
+        del missing['assets']['scl']
+        with self.assertRaisesRegex(ValueError, 'SCL'):
+            self.fetch('s2_ndvi', scene(missing))
+        np.testing.assert_allclose(self.fetch('s2_ndvi', scene(missing), mask=False), 1/3, atol=1e-6)
+        mosaic = scene(missing, feature(tile='30TVL', cloud=9))
+        np.testing.assert_allclose(self.fetch('s2_ndvi', mosaic), 0.)
+
+    def test_mask_stays_on_native_samples_across_utm_zones_and_window_edges(self):
+        source_crs, dest_crs = osr.SpatialReference(), osr.SpatialReference()
+        source_crs.ImportFromEPSG(25830)
+        dest_crs.ImportFromEPSG(25831)
+        x, y, _ = osr.CoordinateTransformation(source_crs, dest_crs).TransformPoint(440000, 4474000)
+        self.grid.update(width=2, height=2, wkt=dest_crs.ExportToWkt(), gt=(x + 2, 20, 0, y, 0, -20))
+        original = self.source
+        def source(name, asset):
+            ds = original(name, asset)
+            ds.SetProjection(source_crs.ExportToWkt())
+            return ds
+        self.source = source
+        valid = np.repeat(np.repeat(s2._clear(self.raw['scl']), 2, axis=0), 2, axis=1)
+        self.raw['nir'] = np.where(valid, 4000, 9000)
+        self.raw['red'] = np.where(valid, 1000, 9000)
+        items = scene(feature())
+        whole = self.fetch('s2_ndvi', items)
+        self.assertTrue(np.isfinite(whole).any())
+        np.testing.assert_allclose(whole[np.isfinite(whole)], .6, atol=1e-6)
+        with patch.object(s2, '_BLOCK', 2):
+            np.testing.assert_allclose(self.fetch('s2_ndvi', items), whole, equal_nan=True)
 
     def test_partial_coverage_and_zero_denominator_are_no_data(self):
         self.grid.update(width=8, height=8)
@@ -156,7 +205,7 @@ class WindowTests(TestCase):
         self.assertTrue(np.isnan(index[4:, :]).all())
         self.assertTrue(np.isnan(index[:, 4:]).all())
         empty = np.full((2, 2), np.nan, np.float32)
-        s2._merge(empty, [np.zeros_like(empty), np.zeros_like(empty)], None)
+        s2._merge(empty, [np.zeros_like(empty), np.zeros_like(empty)])
         self.assertTrue(np.isnan(empty).all())
 
     def test_cancel_preserves_thread_settings_and_rejects_oversize(self):
