@@ -59,7 +59,7 @@ jobs:
           # The version installed in QGIS, the release tag and the published
           # plugin-index version must always come from the same metadata.txt.
           python - <<'PYVERSION'
-          import configparser, os, re
+          import configparser, os, re, subprocess
           from pathlib import Path
 
           config = configparser.ConfigParser(interpolation=None)
@@ -75,8 +75,14 @@ jobs:
               raise RuntimeError('La etiqueta solicitada no corresponde al plugin de esta revisión.')
           with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as stream:
               stream.write('release_tag=' + expected + '\n')
-              # Estas revisiones se distribuyen solo mediante el ZIP de QGIS.
-              installer = 'false' if version in ('1.0.125', '1.0.126', '1.0.127', '1.0.128', '1.0.129', '1.0.130', '1.0.131', '1.0.132', '1.0.141') else os.environ['HAS_INSTALLER_BUILDER']
+              # Usar el commit de la etiqueta también al reintentar una publicación.
+              if tuple(map(int, version.split('.'))) >= (1, 0, 147):
+                  subject = subprocess.check_output(['git', 'log', '-1', '--format=%s'], encoding='utf-8')
+                  include_exe = '[con-exe]' in subject
+              else:
+                  include_exe = version not in ('1.0.125', '1.0.126', '1.0.127', '1.0.128',
+                                                '1.0.129', '1.0.130', '1.0.131', '1.0.132', '1.0.141')
+              installer = os.environ['HAS_INSTALLER_BUILDER'] if include_exe else 'false'
               stream.write('has_installer=' + installer + '\n')
           PYVERSION
           printf 'source_commit=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"

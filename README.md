@@ -684,19 +684,18 @@ AEMET · precipitación (inventario histórico), Tramos de ríos · Pfafstetter 
 - La interpretación morfológica funciona localmente y sin conexión. No necesita claves, cuentas ni servicios de IA.
 - En **Windows de 64 bits**, TauDEM 5.5.0, MPI y sus bibliotecas y datos de GDAL/PROJ están incluidos en el ZIP y se preparan automáticamente. Se reutilizan las bibliotecas de ejecución de C++ de QGIS/Windows. En Linux y macOS se utilizan los motores GRASS o TauDEM/MPI disponibles en esa instalación.
 
-La versión v1.0.139 se distribuye en el canal **estable** (`experimental=False`). El código contiene controles de cobertura, NoData y errores. Sus resultados deben revisarse con las fuentes y la resolución de cada proyecto.
+La versión v1.0.147 se distribuye en el canal **estable** (`experimental=False`). El código contiene controles de cobertura, NoData y errores. Sus resultados deben revisarse con las fuentes y la resolución de cada proyecto.
 
 ## Instalación
 
 **Cambio de numeración anterior:** v1.0 reinició la serie pública desde 1.2.13. Los usuarios que aún tengan 1.2.13 deben instalar manualmente el ZIP de la serie 1.0.x; quienes ya tengan 1.0.0 podrán actualizar a 1.0.5 y posteriores desde el gestor de QGIS, con este repositorio habilitado.
 
 
-[ZIP instalable desde QGIS de la versión 1.0.141](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.141/HidroCAUMAX_v1_0_141.zip)
+Si ya usas HidroCAUMAX, pulsa **Actualizar** en su barra de herramientas de QGIS. El complemento oficial CAUMAX se instala y administra por separado.
 
-Descargas de la versión **v1.0.139**:
+Descargas de la versión **v1.0.147**:
 
-- [Instalador para Windows](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.139/HidroCAUMAX_v1_0_139_Setup.exe). Cierra QGIS antes de instalar en el perfil `default`.
-- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.139/HidroCAUMAX_v1_0_139.zip).
+- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.147/HidroCAUMAX_v1_0_147.zip).
 
 **Instalación mediante ZIP en Windows, Linux y macOS**
 
@@ -907,7 +906,7 @@ La distribución se prepara para **GitHub Releases** y para un índice de comple
 
 **Actualizaciones de código sin instaladores.** Usa `--source-only` con `scripts/prepare_next_version.py` y añade `[solo-codigo]` al mensaje del último commit que subas a `main`. Se conservan los enlaces de la última distribución y se ejecutan las pruebas correspondientes a los archivos modificados. Para distribuir esa misma revisión más adelante, prepara de nuevo la versión sin `--source-only` y publica la etiqueta correspondiente.
 
-**Para publicar las siguientes versiones:** guarda los cambios de código, ejecuta `python scripts/prepare_next_version.py --version 1.0.6` (o la versión superior correspondiente), añade la nota al `CHANGELOG.md` y sube los archivos conjuntamente a `main`. GitHub Actions detecta el cambio de `metadata.txt`, valida y compila el ZIP y el instalador, realiza la prueba real de Windows, crea la etiqueta y la Release y publica el índice QGIS. Si falla una fase, se detiene sin marcar el paquete como actualizado. Las publicaciones anteriores se conservan para poder recuperar una versión.
+Para publicar una versión, ejecuta `python scripts/prepare_next_version.py --version X.Y.Z` con el nuevo número, actualiza `CHANGELOG.md` y sube los cambios a `main`. GitHub Actions detecta el cambio en `metadata.txt`, comprueba el complemento y publica el paquete y el índice de QGIS. Desde la 1.0.147, el instalador de Windows y su prueba solo se incluyen si el título del commit que se publica contiene `[con-exe]`. Para publicar una revisión ya subida como código, crea la etiqueta de versión sobre el commit preparado para distribuir.
 
 El índice es `https://jmdiez2026.github.io/HidroCAUMAX/plugins.xml`. Añádelo una sola vez en **Complementos → Administrar e instalar complementos → Configuración → Repositorios de complementos**. Desde 1.0.10, el botón **Actualizar** descarga y verifica el paquete de la publicación, conserva las exportaciones y recarga el complemento sin abrir el gestor. Las comprobaciones automáticas solo avisan; instalar requiere pulsar Actualizar. Se rechaza la instalación mientras haya tareas pendientes y se intenta restaurar la versión anterior si falla. El gestor de QGIS sigue siendo una alternativa. No hace falta descargar otro ZIP ni utilizar el servidor oficial de QGIS. La publicación requiere autenticación y acceso al repositorio. La carpeta interna `caumax_consulta` se conserva en las siguientes versiones.
 
