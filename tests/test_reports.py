@@ -506,6 +506,17 @@ class ReportTests(unittest.TestCase):
         self.assertIn('MITECO 500 m · seleccionado</td><td>No calculado', section)
         self.assertNotIn('18,22', section)
 
+    def test_external_table_preserves_cedex_reference_queries_and_plots(self):
+        snapshot = hydrology_snapshot(self.analysis)
+        snapshot.update(input_period=10., input_precipitation=80.,
+                        rainfall_overrides={str(t): 25. for t in (2, 5, 10, 25, 100, 500)})
+        html = reports._basin_hydrology_report_html(self.analysis, {'basin_hydrology': snapshot})
+        self.assertIn('25,00', html)
+        self.assertIn('Externa', html)
+        self.assertIn('Pd(10 años) = 80 mm', html)
+        self.assertIn('no se aplican al Método Racional', html)
+        self.assertIn('data:image/png;base64,', html)
+
     def test_basin_hydrology_without_requests_is_a_brief_not_computed_note(self):
         snapshot = hydrology_snapshot(self.analysis)
         snapshot.update(p0_result=None, rainfall_results={})

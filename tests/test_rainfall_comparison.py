@@ -29,7 +29,7 @@ class RainfallComparisonTests(unittest.TestCase):
         self.addCleanup(self.plot.close)
         self.plot.state = saved_state((32.8, 42.8, 50.6, 61.07, 77.87, 99.67),
                                       rainfall_overrides={'25': 64.33, '100': 180.25},
-                                      input_period=100., input_precipitation=180.25)
+                                      input_period=100., input_precipitation=77.87)
         self.plot.resize(570, 230)
         self.plot.show()
         self.app.processEvents()
@@ -42,8 +42,9 @@ class RainfallComparisonTests(unittest.TestCase):
     def test_both_graphs_have_both_origins_and_keep_the_same_query(self):
         original = deepcopy(self.plot.state)
         _, known, forward, inverse = hydro._precipitation_plot_inputs(original)
-        self.assertIn((100., 180.25), known)
-        self.assertEqual(forward['flow'], 180.25)
+        self.assertIn((100., 77.87), known)
+        self.assertNotIn((100., 180.25), known)
+        self.assertEqual(forward['flow'], 77.87)
         self.assertAlmostEqual(inverse['solutions'][0]['period'], 100.)
         layout = self.plot.plot_layout()
         image = self.plot.grab().toImage()
@@ -69,6 +70,61 @@ class RainfallComparisonTests(unittest.TestCase):
         self.toggle('cedex')
         self.assertEqual(original, self.plot.state)
         self.assertFalse(self.plot.hidden_series)
+
+    def test_reference_queries_ignore_the_low_external_pd_without_altering_model_inputs(self):
+        state = saved_state((32.76, 42.76, 50.52, 61., 77.79, 99.55),
+                            input_period=20., input_precipitation=31.57, extrapolate=True)
+        panel = hydro.BasinHydrologyWidget()
+        self.addCleanup(panel.deleteLater)
+        self.addCleanup(panel.close)
+        panel.setAttribute(Qt.WA_DontShowOnScreen)
+        panel.show()
+        for rational in (True, False):
+            with self.subTest(rational=rational):
+                panel.set_rational_precipitation_style(rational)
+                panel.restore(state)
+                self.assertTrue(panel.reference_notice.isHidden())
+                before = panel.forward_label.text(), panel.inverse_label.text()
+                panel._edit_rainfall({10: 25.})
+                self.assertFalse(panel.reference_notice.isHidden())
+                self.assertIn('solo los rásteres del CEDEX', panel.reference_notice.text())
+                self.assertIn('no se aplican al Método Racional', panel.reference_notice.text())
+                self.assertEqual(before, (panel.forward_label.text(), panel.inverse_label.text()))
+                self.assertNotIn('T posibles', panel.inverse_label.text())
+                _, _, forward, inverse = hydro._precipitation_plot_inputs(panel.plots.state)
+                self.assertAlmostEqual(forward['flow'], 58.447813956396)
+                self.assertEqual(inverse['status'], 'unique')
+                self.assertAlmostEqual(inverse['solutions'][0]['period'], 1.7933916139576613)
+                self.assertTrue(inverse['extrapolated'])
+                self.assertIn('referencia', hydro.describe_precipitation_estimates(panel.snapshot())['method_note'])
+                self.assertAlmostEqual(hydro.estimate_precipitation_input(panel.snapshot(), 20.)['mean_mm'],
+                                       52.23294870517708)
+                panel.extrapolate_check.setChecked(False)
+                panel.period_spin.setValue(10)
+                panel.precipitation_spin.setValue(50.52)
+                self.assertIn('50,52', panel.forward_label.text())
+                self.assertIn('10', panel.inverse_label.text())
+                self.assertEqual(hydro.estimate_precipitation_input(panel.snapshot(), 10.)['mean_mm'], 25.)
+                panel._edit_rainfall({100: 0., 10: None})
+                self.assertFalse(panel.reference_notice.isHidden())
+                panel._edit_rainfall({100: None})
+                self.assertTrue(panel.reference_notice.isHidden())
+                self.assertEqual(hydro.estimate_precipitation_input(panel.snapshot(), 10.)['mean_mm'], 50.52)
+
+    def test_external_only_remains_visible_and_exportable_without_reference(self):
+        panel = hydro.BasinHydrologyWidget()
+        self.addCleanup(panel.deleteLater)
+        panel.restore(saved_state((None,) * 6, rainfall_overrides={'5': 22.}))
+        self.assertFalse(panel.period_spin.isEnabled())
+        self.assertFalse(panel.precipitation_spin.isEnabled())
+        self.assertIn('Sin datos del CEDEX', panel.reference_notice.text())
+        self.assertIn('no disponible', panel.forward_label.text())
+        self.assertEqual(tuple(panel.plots.export_dataset()[1]), ((5., 22.),))
+        self.assertEqual(hydro.estimate_precipitation_input(panel.snapshot(), 5.)['mean_mm'], 22.)
+        panel.restore(saved_state())
+        self.assertTrue(panel.period_spin.isEnabled())
+        self.assertTrue(panel.precipitation_spin.isEnabled())
+        self.assertTrue(panel.reference_notice.isHidden())
 
     def test_legend_fits_at_narrow_and_wide_sizes_and_restores_sources(self):
         for width in (256, 340, 580, 950):
@@ -96,7 +152,7 @@ class RainfallComparisonTests(unittest.TestCase):
         query = dict(input_period=25., input_flow=64.33, cedex=((2., 32.8), (25., 61.07)),
                      external=((25., 64.33), (100., 82.25)))
         self.plot.state = hydro.PrecipitationPlotInputs(
-            query, ((2., 32.8), (25., 64.33), (100., 82.25)), dict(flow=64.33),
+            query, query['cedex'], dict(flow=61.07),
             dict(solutions=[dict(period=25.)], intervals=[]))
         headers, rows, charts = self.plot.export_dataset()
         self.assertEqual(headers[2:], ('Pd-CEDEX (mm)', 'Pd-Externo (mm)'))

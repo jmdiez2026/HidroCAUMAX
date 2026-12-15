@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.140 (15/12/2026)
+
+- «Lluvias Máximas (Pd-T)» aparece justo a la izquierda de «Caudales Máximos» en IC-5.2, tanto en modo automático como manual, y en el análisis de cuenca de SNCZI.
+- La tabla de caudales del Método Racional muestra T, Qp-CEDEX y Qp-Externo. Solo se calcula Qp-Externo si has introducido una Pd externa para ese mismo periodo. Esta regla también se aplica a la MCO de 3,5 años. La columna queda en blanco en los demás periodos.
+- Las consultas de cuantiles y periodos de retorno usan exclusivamente la serie CEDEX. Si hay datos externos, un aviso aclara que la consulta es de referencia. El Método Racional sigue dando prioridad a la lluvia externa del periodo elegido.
+
 # HidroCAUMAX 1.0.139 (15/12/2026)
 
 - En «Lluvias Máximas (Pd-T)», «Pd-CEDEX (mm)» conserva la media original. Puedes escribir o pegar una columna de valores en «Pd-Externo (mm)». También se registran las lluvias que introduzcas en el Método racional para los periodos de la tabla. Pulsa Supr para volver a usar el dato del CEDEX.

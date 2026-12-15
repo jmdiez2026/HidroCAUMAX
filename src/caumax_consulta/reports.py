@@ -446,7 +446,7 @@ def _basin_hydrology_report_html(analysis, state):
     if rainfall_statistics:
         statistics_html += '<p><b>Estadísticos de Pd:</b><br>'+'<br>'.join(rainfall_statistics)+'</p>'
     if any(isinstance(value, dict) and value.get('mean_mm') is not None
-           and value.get('status') in ('ok', 'partial') for value in rainfall.values()):
+           and value.get('status') in ('ok', 'partial', 'external') for value in rainfall.values()):
         png = bytes(render_precipitation_plots(snapshot, width=1100, height=500,
                                                font_family=_pdf_font_family()))
         if not png.startswith(b'\x89PNG\r\n\x1a\n') or QImage.fromData(png, 'PNG').isNull():

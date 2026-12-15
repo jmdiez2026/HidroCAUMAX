@@ -105,6 +105,23 @@ class RationalPrecipitationDialogTests(unittest.TestCase):
         self.widget.period_spin.setValue(500.)
         self.assertEqual(self.dialog.rational_precipitation_input(100.)[1], identity)
 
+    def test_reference_controls_do_not_replace_external_input_or_reset_the_model(self):
+        self.seed((32.76, 42.76, 50.52, 61., 77.79, 99.55))
+        w = self.widget
+        w._edit_rainfall({10: 25.})
+        original = self.dialog.rational_precipitation_input(10.)
+        series = self.dialog.rational_precipitation_series()
+        self.assertEqual(original[2], 25.)
+        self.assertEqual(series[2][10], 25.)
+        w.period_spin.setValue(20.)
+        w.precipitation_spin.setValue(31.57)
+        for enabled in (False, True):
+            w.extrapolate_check.setChecked(enabled)
+            self.assertIn('58,45', w.forward_label.text())
+            self.assertEqual(self.dialog.rational_precipitation_input(10.), original)
+            self.assertEqual(self.dialog.rational_precipitation_series(), series)
+        self.assertTrue(w.rainfall_table.item(2, 4).text().startswith('25,00'))
+
     def test_series_contains_all_six_raw_quantiles_and_is_detached_from_widget_state(self):
         fingerprint, identity, series = self.dialog.rational_precipitation_series()
         self.assertEqual(fingerprint, basin_fingerprint(self.dialog.analysis))
@@ -151,7 +168,9 @@ class RationalPrecipitationDialogTests(unittest.TestCase):
         self.assertIsNone(basin.frequency)
         self.assertFalse(basin.pending_table.isHidden())
         self.assertEqual(basin.pending_table.rowCount(), 6)
-        self.assertEqual(basin.pending_table.item(4, 2).text(), '77,87')
+        self.assertEqual(basin.pending_table.columnCount(), 3)
+        self.assertEqual(basin.pending_table.item(4, 2).text(), '')
+        self.assertEqual(self.dialog.rational_precipitation_input(100)[2], 77.87)
         self.assertEqual(basin.pending_table.item(4, 1).text(), '—')
         flow = dict(period=100, flow=19.55, frequency=dict(
             flows=[6.04, 9.31, 11.86, 14.81, 19.55, 25.02], maximum_period=500,
@@ -160,10 +179,12 @@ class RationalPrecipitationDialogTests(unittest.TestCase):
         basin.set_query(query)
         view = basin.frequency
         table = view.table
-        self.assertEqual([table.horizontalHeaderItem(i).text() for i in range(4)],
-                         ['T (años)', 'Qp-CEDEX\n(m³/s)', 'Pd-T (mm)', 'Qp-Externo\n(m³/s)'])
+        self.assertEqual(table.columnCount(), 3)
+        self.assertEqual([table.horizontalHeaderItem(i).text() for i in range(3)],
+                         ['T\naños', 'Qp-CEDEX\n(m³/s)', 'Qp-Externo\n(m³/s)'])
         self.assertEqual([table.item(1, i).text() for i in range(3)],
-                         ['3,5 (MCO)', '8,18', '38,91'])
+                         ['3,5 (MCO)', '8,18', ''])
+        self.assertAlmostEqual(self.dialog.rational_precipitation_input(3.5)[2], 38.91, places=2)
         rain = self.widget.rainfall_table
         self.assertEqual(rain.columnCount(), 5)
         self.assertEqual(rain.horizontalHeaderItem(4).text(), 'Pd-Externo (mm)')
@@ -175,40 +196,42 @@ class RationalPrecipitationDialogTests(unittest.TestCase):
         QTest.keyClick(rain, Qt.Key_V, Qt.ControlModifier)
         self.assertEqual(len(changes), 1)
         self.assertIs(view, basin.frequency)
-        self.assertEqual(table.item(1, 2).text(), '39,58')
+        self.assertAlmostEqual(self.dialog.rational_precipitation_input(3.5)[2], 39.58, places=2)
+        self.assertEqual(table.item(1, 2).text(), '')
         self.assertEqual(table.item(1, 2).background().color().name(), '#ffffff')
         self.assertEqual(table.item(1, 1).text(), '8,18')
         self.assertEqual(table.item(0, 1).text(), '6,04')
-        self.assertEqual(table.item(0, 3).text(), '')
+        self.assertEqual(table.item(0, 2).text(), '')
         with self.assertRaisesRegex(ValueError, 'Pd-Externo'):
             view.model.flow_at(2)
         for r, q, val in ((0, 0, '35,00'), (1, 2, '42,50'), (2, 3, '50,60')):
-            self.assertEqual(table.item(q, 2).text(), val)
+            self.assertEqual(table.item(q, 2).text(), '')
+            self.assertEqual(table.needs_external_flow((2, 5, 10)[r]), r < 2)
             self.assertEqual(rain.item(r, 1).text(), ('32,80', '42,80', '50,60')[r])
             self.assertEqual(rain.item(r, 4).text(), val if r < 2 else '')
-            for item in (rain.item(r, 4), table.item(q, 2)):
-                self.assertEqual(item.background().color().name(), '#dceeff' if r < 2 else '#ffffff')
+            self.assertEqual(rain.item(r, 4).background().color().name(), '#dceeff' if r < 2 else '#ffffff')
         self.assertEqual(self.dialog.rational_precipitation_series()[2][5], 42.5)
         self.assertEqual(self.dialog.rational_precipitation_input(2)[2], 35.)
         self.assertEqual(self.widget.snapshot()['rainfall_results'], records['rainfall_results'])
         # Same number, different provenance. The plot remains linked and keeps its selection.
         self.widget._edit_rainfall({100: 77.87})
-        self.assertEqual(table.item(5, 2).background().color().name(), '#dceeff')
+        self.assertTrue(table.needs_external_flow(100))
         self.assertEqual(table.currentRow(), 5)
         self.widget._edit_rainfall({2: None, 5: None, 100: None})
-        self.assertEqual(table.item(1, 2).text(), '38,91')
+        self.assertAlmostEqual(self.dialog.rational_precipitation_input(3.5)[2], 38.91, places=2)
+        self.assertFalse(table.needs_external_flow(100))
         self.assertNotIn('rainfall_overrides', self.widget.snapshot())
         self.assertEqual(table.item(5, 2).background().color().name(), '#ffffff')
         self.assertEqual(rain.item(0, 4).text(), '')
         # A missing CEDEX layer must not be presented as an observed mean.
         self.seed((32.8, 42.8, None, 61.07, 77.87, 99.67))
-        self.assertEqual(table.item(3, 2).text(), '—')
+        self.assertEqual(rain.item(2, 1).text(), '—')
         self.assertNotIn(10, self.dialog.rational_precipitation_series(partial=True)[2])
         self.widget._edit_rainfall({10: 50.6})
-        self.assertEqual(table.item(3, 2).text(), '50,60')
+        self.assertEqual(rain.item(2, 4).text(), '50,60')
         self.assertEqual(self.dialog.rational_precipitation_series()[2][10], 50.6)
 
-    def test_external_flow_is_authoritative_even_if_hidden_and_after_reopening(self):
+    def test_external_flow_is_effective_but_both_lookups_use_only_cedex_after_reopening(self):
         self.seed((32.8, 42.8, 50.6, 61.07, 77.87, 99.67))
         basin = self.dialog.rational_frequency_widget
         self.widget._edit_rainfall({25: 68.4, 100: 86.9})
@@ -223,39 +246,111 @@ class RationalPrecipitationDialogTests(unittest.TestCase):
         view = basin.frequency
         table = view.table
         def row(index):
-            return [table.item(index, i).text() for i in range(4)]
-        self.assertEqual(row(1), ['3,5 (MCO)', '8,17', '38,91', '8,24'])
-        self.assertEqual(row(5), ['100', '19,52', '86,90', '23,45'])
-        self.assertEqual(table.item(5, 3).background().color().name(), '#dceeff')
-        self.assertEqual(table.item(6, 3).background().color().name(), '#ffffff')
+            return [table.item(index, i).text() for i in range(3)]
+        self.assertEqual(row(1), ['3,5 (MCO)', '8,17', ''])
+        self.assertEqual(row(5), ['100', '19,52', '23,45'])
+        self.assertEqual(table.item(5, 2).background().color().name(), '#dceeff')
+        self.assertEqual(table.item(6, 2).background().color().name(), '#ffffff')
         view.plot.hidden_series.add('external')
         view.estimate_forward(add=False)
-        self.assertIn('23,45', view._forward_text)
+        self.assertIn('19,52', view._forward_text)
+        self.assertEqual(view.flow_spin.value(), 19.52)
+        self.assertIn('Pd-Externa', view.reference_notice.text())
         view.estimate_inverse(add=False)
         self.assertIn('100 años', view.inverse_result.text())
         view.period_spin.setValue(50)
         view.estimate_forward()
         self.assertEqual(row(5)[0], '50')
         self.assertAlmostEqual(view.model.flow_at(50), (17.1 + 23.45) / 2)
-        self.assertAlmostEqual(float(row(5)[3].replace(',', '.')), view.model.flow_at(50), delta=.0051)
-        self.assertEqual(row(6), ['100', '19,52', '86,90', '23,45'])
+        self.assertAlmostEqual(float(row(5)[1].replace(',', '.')), (14.81 + 19.52) / 2, delta=.0051)
+        self.assertEqual(row(5)[2], '')
+        self.assertEqual(row(6), ['100', '19,52', '23,45'])
         view.period_spin.setValue(100)
         self.widget._edit_rainfall({100: None})
-        self.assertEqual(row(5), ['100', '19,52', '77,87', ''])
+        self.assertEqual(row(5), ['100', '19,52', ''])
         self.assertIn('19,52', view._forward_text)
         self.assertEqual(view.model.flow_at(25), 17.1)
         self.widget._edit_rainfall({100: 95.})
-        self.assertEqual(row(5), ['100', '19,52', '95,00', ''])
-        self.assertIn('Pd-Externo', view._forward_text)
+        self.assertEqual(row(5), ['100', '19,52', ''])
+        self.assertIn('19,52', view._forward_text)
         with self.assertRaises(ValueError):
             view.model.flow_at(100)
         self.widget._edit_rainfall({100: 86.9})
-        self.assertEqual(row(5), ['100', '19,52', '86,90', '23,45'])
+        self.assertEqual(row(5), ['100', '19,52', '23,45'])
         self.assertEqual(view.model.flow_at(100), 23.45)
         self.widget._edit_rainfall({100: None, 25: None})
         self.assertEqual(view.model.ordinary_flood.flow, 8.17)
         self.assertEqual(view.model.flow_at(100), 19.52)
         self.assertEqual(view.plot._comparison['external'], ())
+        self.assertTrue(view.reference_notice.isHidden())
+
+    def test_only_external_T10_never_supplies_a_quantile_or_a_mixed_mco(self):
+        basin = self.dialog.rational_frequency_widget
+        self.widget._edit_rainfall({10: 60.})
+        snapshot = dict(flows=[6.02, 9.29, 16.56, 14.81, 19.52, 24.99], maximum_period=500,
+                        cedex_flows=[6.02, 9.29, 11.83, 14.81, 19.52, 24.99],
+                        external_pd=[None, None, 60., None, None, None], accepted_ordinary=True,
+                        ordinary_flood=dict(period=3.5, flow=9.15),
+                        cedex_ordinary_flood=dict(period=3.5, flow=8.16738))
+        result = dict(period=3.5, flow=9.15, frequency=snapshot)
+        basin.set_query(replace(self.dialog.query, period=3.5, flow=9.15,
+                                rational_context={'flow_result': result}))
+        view = basin.frequency
+        table = view.table
+        self.assertEqual([table.item(1, i).text() for i in range(3)], ['3,5 (MCO)', '8,17', ''])
+        self.assertIn('8,17', view._forward_text)
+        self.assertEqual(view.flow_spin.value(), 8.17)
+        self.assertIn('3,5 años (MCO)', view.inverse_result.text())
+        self.assertIn('Qp-CEDEX', view.reference_notice.text())
+        self.assertFalse(view.reference_notice.isHidden())
+        for t, expected in ((4.5, 6.02 + 3.27 * math.log(4.5/2)/math.log(5/2)),
+                            (6.5, 10.25), (7.5, 10.78), (10., 11.83)):
+            view.period_spin.setValue(t)
+            view.estimate_forward()
+            row = table.currentRow()
+            self.assertEqual(table.item(row, 1).text(), f'{expected:.2f}'.replace('.', ','))
+            self.assertEqual(table.item(row, 2).text(), '16,56' if t == 10 else '')
+            self.assertEqual(view.plot.selected_source, 'cedex')
+        view.plot.hidden_series.add('cedex')
+        view.flow_spin.setValue(16.56)
+        view.estimate_inverse()
+        expected = 25 * (100 / 25) ** ((16.56 - 14.81) / (19.52 - 14.81))
+        self.assertAlmostEqual(view.plot.selected_period, expected)
+        self.assertEqual(table.item(table.currentRow(), 2).text(), '')
+        view.extrapolation_check.setChecked(True)
+        view.period_spin.setValue(550)
+        view.estimate_forward()
+        self.assertEqual(table.item(table.currentRow(), 2).text(), '')
+        self.assertEqual([(p.period, p.flow) for p in view.plot._comparison['external']], [(10, 16.56)])
+        self.assertEqual(view.model.flow_at(10), 16.56)
+
+    def test_no_external_mco_even_with_two_actual_external_endpoints_or_after_edits(self):
+        self.widget._edit_rainfall({2: 34., 5: 55., 10: 60.})
+        snapshot = dict(flows=[0., 12., 16.56, 14.81, 19.52, 24.99], maximum_period=500,
+                        cedex_flows=[6.02, 9.29, 11.83, 14.81, 19.52, 24.99],
+                        external_pd=[34., 55., 60., None, None, None],
+                        ordinary_flood=dict(period=3.5, flow=9.15),
+                        cedex_ordinary_flood=dict(period=3.5, flow=8.17))
+        result = dict(period=10, flow=16.56, frequency=snapshot)
+        basin = self.dialog.rational_frequency_widget
+        basin.set_query(replace(self.dialog.query, period=10, flow=16.56,
+                                rational_context={'flow_result': result}))
+        view = basin.frequency
+        for changes, periods in (({}, [2, 5, 10]), ({10: 62.}, [2, 5]), ({2: None}, [5]),
+                                 ({2: 34., 5: 50.}, [2]), ({5: 55.}, [2, 5])):
+            if changes:
+                self.widget._edit_rainfall(changes)
+            self.assertEqual(view.table.item(1, 1).text(), '8,17')
+            self.assertEqual(view.table.item(1, 2).text(), '')
+            series = {p.period: p.flow for p in view.plot._comparison['external']}
+            self.assertEqual(sorted(series), periods)
+            if 2 in series:
+                self.assertEqual(series[2], 0.)
+        view.select_period(3.5, True)
+        view.period_spin.setValue(3.5)
+        view.estimate_forward()
+        self.assertIn('8,17', view._forward_text)
+        self.assertEqual(view.plot.selected_source, 'cedex')
 
     def test_form_override_is_shared_with_rainfall_view_but_not_written_into_the_raster(self):
         basin = self.dialog.rational_frequency_widget
@@ -266,7 +361,7 @@ class RationalPrecipitationDialogTests(unittest.TestCase):
         table = self.widget.rainfall_table
         self.assertEqual(table.item(4, 1).text(), '80,76')
         self.assertEqual(table.item(4, 4).text(), '88,25')
-        self.assertEqual(basin.frequency.table.item(4, 2).text(), '88,25')
+        self.assertTrue(basin.frequency.table.needs_external_flow(100))
         self.assertEqual(self.widget.snapshot()['rainfall_results']['100']['mean_mm'], MEANS[4])
         basin.set_query(replace(query, rational_context={'flow_result': dict(flow, manual_rainfall=False)}))
         self.assertEqual(table.item(4, 4).text(), '88,25')
@@ -277,7 +372,7 @@ class RationalPrecipitationDialogTests(unittest.TestCase):
         self.assertEqual(table.item(4, 4).text(), '88,25')
         self.assertEqual(self.dialog.rational_precipitation_series()[2][100], 88.25)
         self.assertEqual(self.dialog.rational_precipitation_series()[2][10], 47.8)
-        self.assertEqual(basin.frequency.table.item(4, 2).text(), '88,25')
+        self.assertTrue(basin.frequency.table.needs_external_flow(100))
         self.assertEqual(self.widget.snapshot()['rainfall_overrides'], {'10': 47.8, '100': 88.25})
 
     def test_source_and_edited_hash_change_both_identities_without_rounding_the_mean(self):

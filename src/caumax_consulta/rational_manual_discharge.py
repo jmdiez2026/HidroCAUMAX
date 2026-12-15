@@ -73,7 +73,7 @@ def manual_frequency(result, context=None):
 
 
 def manual_comparison(result, context, model):
-    """Split observed Qp points without changing the editable T/Q query curve."""
+    """Separate the reference Qp from the effective manual calculation."""
     if result is None or result.period is None or 'area_limit' in result.errors:
         return (), ()
     selected = {point.period: point for point in model.points} if model else {}
@@ -151,8 +151,8 @@ class ManualDischargeWidget(QWidget):
             errors = result.errors if result is not None else {}
             notes.append(errors.get('area_limit') or errors.get('period') or
                          'Completa los datos del método racional para calcular el caudal punta.')
-        elif len(model.known) == 1:
-            notes.append('Para trazar la curva, completa los datos de otros periodos.')
+        elif len(cedex) == 1:
+            notes.append('Para trazar la curva se necesitan caudales Qp-CEDEX de al menos dos periodos.')
         if result is not None:
             common = [f'{name} = {format_decimal(result.values[key])}'
                       for key, name in (('beta', 'βm'), ('ft', 'FT'))
@@ -181,13 +181,14 @@ class ManualDischargeWidget(QWidget):
             view.table.set_rainfall(rainfall)
             view.set_comparison(cedex, external)
             view.labels_check.setChecked(self._labels)
-            if previous is not None:
+            if (previous is not None and previous.query_model.accepted_flow is not None
+                    and view.query_model.accepted_flow is not None):
                 # Preserve a query typed by the user, recomputing its value
                 # from the new curve. Default values follow the active event.
                 for old, new, default, refresh in (
-                        (previous.period_spin, view.period_spin, previous.model.accepted_period,
+                        (previous.period_spin, view.period_spin, previous.query_model.accepted_period,
                          view.estimate_forward),
-                        (previous.flow_spin, view.flow_spin, previous.model.accepted_flow,
+                        (previous.flow_spin, view.flow_spin, previous.query_model.accepted_flow,
                          view.estimate_inverse)):
                     if old.value() != round(default, old.decimals()):
                         new.setValue(old.value())

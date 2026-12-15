@@ -24,6 +24,8 @@ concurrency:
 
 jobs:
   build:
+    # A source-only revision still runs the independent QGIS validation workflows.
+    if: github.ref != 'refs/heads/main' || !contains(github.event.head_commit.message, '[solo-codigo]')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

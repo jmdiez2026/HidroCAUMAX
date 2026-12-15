@@ -1,5 +1,11 @@
 # HidroCAUMAX v.1.0
 
+## HidroCAUMAX 1.0.140 (15/12/2026)
+
+- «Lluvias Máximas (Pd-T)» aparece justo a la izquierda de «Caudales Máximos» en IC-5.2, tanto en modo automático como manual, y en el análisis de cuenca de SNCZI.
+- La tabla de caudales del Método Racional muestra T, Qp-CEDEX y Qp-Externo. Solo se calcula Qp-Externo si has introducido una Pd externa para ese mismo periodo. Esta regla también se aplica a la MCO de 3,5 años. La columna queda en blanco en los demás periodos.
+- Las consultas de cuantiles y periodos de retorno usan exclusivamente la serie CEDEX. Si hay datos externos, un aviso aclara que la consulta es de referencia. El Método Racional sigue dando prioridad a la lluvia externa del periodo elegido.
+
 ## HidroCAUMAX 1.0.139 (15/12/2026)
 
 - En «Lluvias Máximas (Pd-T)», «Pd-CEDEX (mm)» conserva la media original. Puedes escribir o pegar una columna de valores en «Pd-Externo (mm)». También se registran las lluvias que introduzcas en el Método racional para los periodos de la tabla. Pulsa Supr para volver a usar el dato del CEDEX.
@@ -283,7 +289,7 @@ El filtro de eventos CRS se limita a la barra y acciones del complemento CAUMAX.
 - **IC-5.2** abre en **Caudales Máximos (Qp-T)**. El período calculado en CAUMAX selecciona su fila en azul oscuro y su punto con un círculo amarillo. La MCO permanece como un resultado más y se selecciona automáticamente solo al calcularla. El resumen **Para T=… → Qp=… m³/s** aparece en negrita con fondo cian claro.
 - Guardar y abrir una aplicación conserva los valores efectivos utilizados en el cálculo, su precisión y las marcas de edición, junto con el caudal guardado.
 
-Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica del paquete es **1.0.139** y la identificación visible es **HidroCAUMAX v.1.0**. Incluye procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales, **P₀ y precipitación máxima diaria de la cuenca**, e interpretación automática local. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio.
+Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica del paquete es **1.0.140** y la identificación visible es **HidroCAUMAX v.1.0**. Incluye procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales, **P₀ y precipitación máxima diaria de la cuenca**, e interpretación automática local. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio.
 
 En IC-5.2 y SNZI, el recuadro de Po incluye las superficies y porcentajes por grupo hidrológico HYSOGs, con recorte y exportación. Seleccionar una fila resalta ese grupo en la cuenca. Con la mano de QGIS, un clic dentro de la cuenca selecciona la fila correspondiente. **Flujo D8** abre en el primer fotograma y espera a que pulses **Reproducir**.
 

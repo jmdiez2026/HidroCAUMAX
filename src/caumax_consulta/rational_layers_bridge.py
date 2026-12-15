@@ -24,7 +24,7 @@ from qgis.core import (QgsCoordinateReferenceSystem, QgsCoordinateTransform,
 from .rational_export import (BUTTON_NAME as SAVE_BUTTON_NAME,
     ACTION_FRAME_NAME, ACTION_BUTTON_STYLE, EXPORT_OWNER_PROPERTY, application_button,
     SAVE_ACTION_ROW_NAME, compact_gea_button, _place_export_button)
-from .rational_frequency import (PERIODS, _capture_ordinary_flood, capture_frequency,
+from .rational_frequency import (PERIODS, _capture_ordinary_flood, use_cedex_mco, capture_frequency,
                                  frequency_for_result, rational_anchors)
 from .rational_manual_dialog import (MANUAL_BUTTON_NAME, MANUAL_PROPERTY, MANUAL_STYLE,
                                       RationalManualMode)
@@ -609,19 +609,22 @@ class RationalLayersBridge(QObject):
         if ordinary is not None:
             accepted['frequency']['ordinary_flood'] = dict(period=ordinary.period, flow=ordinary.flow)
 
+    def _reference_rainfall(self, binding):
+        """Original CEDEX series of the active basin, before any Pd overrides."""
+        basis = binding.precipitation_basis or binding.rainfall_sync_key
+        if (binding.precipitation_reference is not None and binding.basin_ready
+                and basis is not None and basis[0] == self._display_basis(binding)):
+            return binding.precipitation_reference
+        if binding.precipitation_active is not None:
+            return binding.precipitation_active[1]
+        return getattr(getattr(binding.dialog, 'basinCalc', None), 'rain', None)
+
     def _reference_flows(self, binding, accepted, *, edited=None):
         """Keep the original CEDEX anchors separate from the authoritative Qp."""
         snapshot = accepted.get('frequency')
         if not snapshot or not (self._external_series(binding) or accepted.get('manual_rainfall')):
             return ()
-        if (binding.precipitation_reference is not None and binding.basin_ready
-                and binding.precipitation_basis is not None
-                and binding.precipitation_basis[0] == self._display_basis(binding)):
-            rain = binding.precipitation_reference
-        elif binding.precipitation_active is not None:
-            rain = binding.precipitation_active[1]
-        else:
-            rain = getattr(getattr(binding.dialog, 'basinCalc', None), 'rain', None)
+        rain = self._reference_rainfall(binding)
         # A saved Qp is valid only for the external Pd that produced it.
         external = self._external_series(binding)
         snapshot['external_pd'] = [external.get(p) for p in PERIODS]
@@ -643,17 +646,20 @@ class RationalLayersBridge(QObject):
                                    for p in PERIODS]
         return tuple(reference.values())
 
-    def _reference_ordinary(self, binding, accepted, anchors):
-        if not anchors:
-            return
-        # The CEDEX fit is invariant across edits of the external Pd series.
-        key = (binding.basin_stamp, binding.source_signature, anchors)
-        if binding.cedex_fit is None or binding.cedex_fit[0] != key:
-            ordinary = _capture_ordinary_flood(binding.dialog, anchors, None, None, fitted=False)
-            binding.cedex_fit = key, ordinary
-        ordinary = binding.cedex_fit[1]
-        if ordinary is not None and ordinary.period <= accepted['frequency']['maximum_period']:
-            accepted['frequency']['cedex_ordinary_flood'] = dict(period=ordinary.period, flow=ordinary.flow)
+    def _finalize_ordinary(self, binding, accepted, anchors):
+        if anchors:
+            # The CEDEX fit is invariant across edits of the external Pd series.
+            key = (binding.basin_stamp, binding.source_signature, anchors)
+            if binding.cedex_fit is None or binding.cedex_fit[0] != key:
+                ordinary = _capture_ordinary_flood(binding.dialog, anchors, None, None, fitted=False)
+                binding.cedex_fit = key, ordinary
+            ordinary = binding.cedex_fit[1]
+            if ordinary is not None and ordinary.period <= accepted['frequency']['maximum_period']:
+                accepted['frequency']['cedex_ordinary_flood'] = dict(period=ordinary.period, flow=ordinary.flow)
+        # Resolve the regional MCO before the same accepted result is published
+        # to the basin header and its saved application, even without a CEDEX fit.
+        if use_cedex_mco(accepted):
+            binding.dialog.txtResultFlow.setText(f"{accepted['flow']:.2f}")
 
     def _edited_frequency(self, binding, accepted, result):
         """Use the accepted event and the active basin's own supporting Pd values."""
@@ -676,7 +682,7 @@ class RationalLayersBridge(QObject):
         self._store_frequency(accepted, frequency)
         reference = self._reference_flows(binding, accepted, edited=result)
         if frequency.accepted_ordinary:
-            self._reference_ordinary(binding, accepted, reference)
+            self._finalize_ordinary(binding, accepted, reference)
             return
         # A native GEV fit is expensive. Keep the table live while typing and
         # fit only the last edit, or immediately when opening the analysis.
@@ -693,12 +699,13 @@ class RationalLayersBridge(QObject):
             return
         binding.pending_ordinary = None
         anchors = [point for point in pending[1].points if point.period in PERIODS]
-        ordinary = _capture_ordinary_flood(binding.dialog, anchors, accepted['period'],
-                                           accepted['flow'], fitted=False)
-        self._reference_ordinary(binding, accepted, pending[2])
-        if ordinary is not None:
-            accepted['frequency']['ordinary_flood'] = dict(period=ordinary.period, flow=ordinary.flow)
-        if ordinary is not None or 'cedex_ordinary_flood' in accepted['frequency']:
+        if not any(pd is not None for pd in accepted['frequency'].get('external_pd', ())):
+            ordinary = _capture_ordinary_flood(binding.dialog, anchors, accepted['period'],
+                                               accepted['flow'], fitted=False)
+            if ordinary is not None:
+                accepted['frequency']['ordinary_flood'] = dict(period=ordinary.period, flow=ordinary.flow)
+        self._finalize_ordinary(binding, accepted, pending[2])
+        if 'ordinary_flood' in accepted['frequency'] or 'cedex_ordinary_flood' in accepted['frequency']:
             self._publish_linked_query(binding)
 
     def _intermediates_changed(self, binding, result):
@@ -960,13 +967,19 @@ class RationalLayersBridge(QObject):
                         if climate is not None and climate.selection is not None:
                             binding.flow_result['climate_change'] = dict(climate.selection)
                         try:
-                            frequency = capture_frequency(dialog, event, include_ordinary=True,
-                                                          rainfall=self._climate_frequency_series(binding))
+                            external = self._external_series(binding)
+                            if external and dialog.chkOrdinaryMaxFlood.isChecked():
+                                # The native MCO fit used only CEDEX. Recalculate
+                                # the direct Qp from each period's own Pd.
+                                event = dict(event, supporting_flows=())
+                            frequency = capture_frequency(
+                                dialog, event, include_ordinary=not external,
+                                rainfall=self._climate_frequency_series(binding))
                         except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
                             frequency = None
                         self._store_frequency(binding.flow_result, frequency)
                         reference = self._reference_flows(binding, binding.flow_result)
-                        self._reference_ordinary(binding, binding.flow_result, reference)
+                        self._finalize_ordinary(binding, binding.flow_result, reference)
                         binding.error.hide()
                 binding.flow_start = None
         except (AttributeError, OSError, RuntimeError, TypeError, ValueError) as error:
@@ -2596,7 +2609,14 @@ class RationalLayersBridge(QObject):
         self._refresh_climate_rain(binding)
         if self._selected_period(binding.dialog) in PERIODS:
             return nullcontext()  # Direct CAUMAX formula uses txtCorrectedRainfall.
-        values = self._study_rainfall(binding)
+        if binding.dialog.chkOrdinaryMaxFlood.isChecked() and self._external_series(binding):
+            # External results are individual events, never part of a GEV fit.
+            values = self._reference_rainfall(binding)
+            if not values or any(values.get(t) is None for t in PERIODS):
+                self._block_precipitation(binding)
+                raise ValueError(binding.precipitation_blocked)
+        else:
+            values = self._study_rainfall(binding)
         if values is not None and len(values) != len(PERIODS):
             # A closed analysis can leave a valid but incomplete direct
             # series. Never fill gaps for a new fitted event from another basin.

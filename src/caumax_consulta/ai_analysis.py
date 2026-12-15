@@ -195,12 +195,13 @@ def build_context(analysis, query, smoothing_state=None):
     periods = (2, 5, 10, 25, 100, 500)
     context['daily_precipitation_mm'] = {str(t): _statistics(rain.get(str(t))) for t in periods}
     if hydrology:
-        means = [_number((rain.get(str(t)) or {}).get('mean_mm')) for t in periods]
+        cedex = hydrology.get('rainfall_results') or {}
+        means = [_number((cedex.get(str(t)) or {}).get('mean_mm')) for t in periods]
         context['precipitation_query'] = _estimates(hydrology, means, 'input_precipitation')
         # Match Pd(T) on screen: interpolate cells on their common valid area,
         # then summarise. The compressed profiles themselves never leave QGIS.
         from .raster_profiles import statistics_for_period
-        statistics = statistics_for_period(dict(hydrology, rainfall_results=rain))
+        statistics = statistics_for_period(hydrology)
         if statistics is not None:
             context['precipitation_query']['spatial_statistics_mm'] = {
                 key: _number(statistics.get(key)) for key in

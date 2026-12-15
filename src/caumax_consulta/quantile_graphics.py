@@ -334,13 +334,8 @@ def render(state, known, forward, inverse, width, height, font_family=None,
         painter.drawText(QRectF(-rect.height() / 2, -line / 2, rect.height(), line), Qt.AlignCenter,
                          f'{quantity} [{unit}]' if index == 0 else 'T [años] · log')
         painter.restore()
-    # Keep query values independent from visibility. A hidden series must
-    # not reappear as an orange highlight for a mixed or hidden estimate.
-    def show_query(period, value):
-        if not hidden:
-            return True
-        return any(math.isclose(period, t) and math.isclose(value, pd)
-                   for series in (known, external) for t, pd in series)
+    # Both rainfall queries refer exclusively to the CEDEX curve.
+    show_queries = 'cedex' not in hidden
 
     painter.setPen(QPen(QColor('#D46E10'), 2.4))
     painter.setBrush(Qt.NoBrush if external else QColor('#F29B38'))
@@ -348,16 +343,16 @@ def render(state, known, forward, inverse, width, height, font_family=None,
     if (forward['flow'] is not None
             and layout['tmin'] <= state['input_period'] <= layout['tmax']
             and 0 <= forward['flow'] <= layout['qmax']
-            and show_query(state['input_period'], forward['flow'])):
+            and show_queries):
         painter.drawEllipse(point(state['input_period'], forward['flow'], 0), radius, radius)
     for solution in inverse['solutions']:
         if (layout['tmin'] <= solution['period'] <= layout['tmax']
                 and 0 <= state['input_flow'] <= layout['qmax']
-                and show_query(solution['period'], state['input_flow'])):
+                and show_queries):
             painter.drawEllipse(point(solution['period'], state['input_flow'], 1), radius, radius)
     for interval in inverse['intervals']:
         low, high = max(layout['tmin'], interval['min_period']), min(layout['tmax'], interval['max_period'] or layout['tmax'])
-        if not hidden and low <= high and 0 <= state['input_flow'] <= layout['qmax']:
+        if show_queries and low <= high and 0 <= state['input_flow'] <= layout['qmax']:
             painter.drawLine(point(low, state['input_flow'], 1), point(high, state['input_flow'], 1))
     _draw_linked_selection(painter, layout, selected, quantity, unit)
     painter.end()

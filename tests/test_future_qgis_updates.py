@@ -36,10 +36,24 @@ class FutureQgisUpdates(unittest.TestCase):
         self.assertIn(('version='+future).encode(),
                       updates[ROOT/'src/caumax_consulta/metadata.txt'])
         self.assertIn('README.md', paths)
+
+    def test_source_only_revision_preserves_release_links(self):
+        metadata = build_release.read_metadata(ROOT / 'src/caumax_consulta')
+        major, minor, patch = map(int, metadata['version'].split('.'))
+        future = f'{major}.{minor}.{patch+1}'
+        updates = prepare_next_version.plan(ROOT, future, source_only=True)
+        for path in (ROOT / 'README.md', ROOT / 'src/caumax_consulta/README.md'):
+            previous = [line for line in path.read_bytes().splitlines() if b'/releases/' in line]
+            self.assertTrue(previous)
+            self.assertEqual(previous, [line for line in updates[path].splitlines() if b'/releases/' in line])
+            self.assertIn(future.encode(), updates[path])
+        self.assertIn(('version=' + future).encode(), updates[ROOT / 'src/caumax_consulta/metadata.txt'])
+
     def test_git_workflow_detects_metadata_change_and_verifies_tag(self):
         workflow=(ROOT/'.github/workflows/release.yml').read_text()
         self.assertIn("'src/caumax_consulta/metadata.txt'",workflow)
         self.assertIn('refs/heads/main',workflow)
+        self.assertIn("!contains(github.event.head_commit.message, '[solo-codigo]')", workflow)
         self.assertIn('Verificar o crear etiqueta',workflow)
         self.assertIn('git/ref/tags/',workflow)
         self.assertIn('compare/{sha}...{branch["sha"]}',workflow)

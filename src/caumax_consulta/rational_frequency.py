@@ -149,6 +149,51 @@ class RationalFrequency:
         return tuple(unique), tuple(intervals)
 
 
+def cedex_frequency(cedex, active):
+    """Separate the reference curve from the user's effective rational event."""
+    points = tuple(sorted((p for p in cedex if p.origin != ORDINARY_FLOOD),
+                          key=lambda p: p.period))
+    ordinary = next((p for p in cedex if p.origin == ORDINARY_FLOOD and p.flow is not None), None)
+    if active.accepted_ordinary and ordinary:
+        return RationalFrequency(points, ordinary.period, ordinary.flow, ordinary, True)
+    period = active.accepted_period
+    curve = RationalFrequency(points, period, None, ordinary)
+    try:
+        flow = curve.flow_at(period)
+    except ValueError:
+        # Without a CEDEX value at the selected period, show the first real
+        # reference in the inverse control, never the active external Qp.
+        if curve.known:
+            period, flow = curve.known[0]
+        elif ordinary:
+            return RationalFrequency(points, ordinary.period, ordinary.flow, ordinary, True)
+        else:
+            return curve
+    return RationalFrequency(points, period, flow, ordinary)
+
+
+def use_cedex_mco(result):
+    """Only CEDEX can supply a fitted MCO. Never fit the external column.
+
+    Old sessions may also hold a mixed fit in the active result. Synchronize
+    that event with its original reference without touching a user-entered T.
+    """
+    snapshot = result.get('frequency') or {}
+    if not any(pd is not None for pd in snapshot.get('external_pd', ())):
+        return False
+    reference = snapshot.get('cedex_ordinary_flood')
+    if reference is None:
+        snapshot.pop('ordinary_flood', None)
+        return False
+    snapshot['ordinary_flood'] = dict(reference)
+    if snapshot.get('accepted_ordinary') and result['period'] == reference['period']:
+        flow = round(reference['flow'], 2)
+        if result['flow'] != flow:
+            result['flow'] = flow
+            return True
+    return False
+
+
 def frequency_after_edit(model, snapshot, external):
     """Discard stale saved results until CAUMAX supplies a new calculation.
 
@@ -171,8 +216,8 @@ def frequency_after_edit(model, snapshot, external):
         else:
             updated.append(FrequencyPoint(period, None, 'Pd pendiente',
                                           'Vuelve a calcular el método racional con la nueva Pd.'))
-    ordinary = snapshot.get('cedex_ordinary_flood')
-    ordinary = _ordinary_point(ordinary['period'], ordinary['flow']) if ordinary and not external else None
+    reference = snapshot.get('cedex_ordinary_flood')
+    ordinary = _ordinary_point(reference['period'], reference['flow']) if reference else None
     active = next((p.flow for p in updated if p.period == model.accepted_period), None)
     if model.accepted_ordinary:
         active = ordinary.flow if ordinary else None

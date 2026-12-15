@@ -342,7 +342,7 @@ class BasinDialog(QDialog):
         self._analysis_scroll_restore.timeout.connect(self._restore_analysis_scroll)
         discharge_tab = ('Caudales Máximos (Qp-T)' if self._responsive_rational else
                          'Caudales Máximos (Qci-n)')
-        analysis_titles = ['Morfometría', discharge_tab, 'Lluvias Máximas (Pd-T)',
+        analysis_titles = ['Morfometría', 'Lluvias Máximas (Pd-T)', discharge_tab,
                            'Umbral Po', 'Aguacero Bloques', 'Agroclimático']
         for title in analysis_titles:
             page = QWidget(self.analysis_tabs)
@@ -564,8 +564,8 @@ class BasinDialog(QDialog):
         self._analysis_sections = (*terrain_sections, discharge_widget, self.basin_hydrology_widget, climate)
         self._analysis_sections_by_tab = {
             0: terrain_sections,
-            1: (discharge_widget,),
-            2: (self.basin_hydrology_widget,),
+            1: (self.basin_hydrology_widget,),
+            2: (discharge_widget,),
             3: (self.basin_hydrology_widget,),
             5: (climate,),
         }
@@ -970,9 +970,10 @@ class BasinDialog(QDialog):
         tab_sections = self._analysis_sections_by_tab[index]
         hydrology = self.basin_hydrology_widget
         only_p0 = index == 3
-        hydrology.p0_group.setVisible(index != 2)
-        hydrology.clc2000_widget.setVisible(index != 2)
-        hydrology.igme_hydrogeology_widget.setVisible(index != 2)
+        only_rainfall = index == 1
+        hydrology.p0_group.setVisible(not only_rainfall)
+        hydrology.clc2000_widget.setVisible(not only_rainfall)
+        hydrology.igme_hydrogeology_widget.setVisible(not only_rainfall)
         hydrology.rainfall_group.setVisible(not only_p0)
         hydrology.layout().setAlignment(hydrology.p0_group, Qt.AlignTop if only_p0 else Qt.Alignment())
         for section in self._analysis_sections:

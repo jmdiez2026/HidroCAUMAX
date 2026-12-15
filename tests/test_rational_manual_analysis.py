@@ -45,16 +45,17 @@ class ManualAnalysisTests(unittest.TestCase):
     def test_all_five_tabs_without_point_and_live_form(self):
         w = self.window
         self.assertEqual([self.tabs.tabText(i) for i in range(self.tabs.count())], [
-            'Caudales Máximos (Qp-T)', 'Lluvias Máximas (Pd-T)', 'Umbral Po',
+            'Lluvias Máximas (Pd-T)', 'Caudales Máximos (Qp-T)', 'Umbral Po',
             'Aguacero Bloques', 'Agroclimático'])
+        self.assertEqual((w.RAIN, w.DISCHARGE), (0, 1))
         self.assertEqual(self.tabs.currentIndex(), 3)
         self.assertIn('30,10', w.header.text())
-        self.show_page(0)
+        self.show_page(w.DISCHARGE)
         self.assertEqual(w.discharge.frequency.model.known, ((100, result().flow),))
         self.show_page(2)
         self.assertTrue(w.hydrology.threshold_table.isVisible())
         self.assertIn('8,27', w.hydrology.summary.text())
-        self.show_page(1)
+        self.show_page(w.RAIN)
         self.assertTrue(w.hydrology.basin_hydrology_widget.rainfall_group.isVisible())
         self.assertFalse(w.hydrology.threshold_table.isVisible())
         self.assertEqual(w.hydrology._curve.known, ((100, 86.81),))
@@ -78,6 +79,9 @@ class ManualAnalysisTests(unittest.TestCase):
             self.window.resize(width, 810)
             self.app.processEvents()
             bar = self.tabs.tabBar()
+            self.assertIn((self.tabs.tabText(0), self.tabs.tabText(1)), (
+                ('Lluvias Máximas (Pd-T)', 'Caudales Máximos (Qp-T)'),
+                ('Lluvias', 'Caudales'), ('Pd-T', 'Qp-T')))
             for i, label in enumerate(self.window.TAB_TITLES):
                 self.assertEqual(self.tabs.tabToolTip(i), label)
                 self.assertGreaterEqual(bar.tabRect(i).left(), 0)
@@ -86,7 +90,7 @@ class ManualAnalysisTests(unittest.TestCase):
 
     def test_series_editor_validates_all_edits_and_never_replaces_selected_event(self):
         w = self.window
-        self.show_page(0)
+        self.show_page(w.DISCHARGE)
         dialog = SeriesEditor(w, w.series, w.result)
         self.assertNotIn(('pd', 100), dialog.inputs)
         dialog.inputs['pd', 25].setText('64,85')
@@ -98,7 +102,7 @@ class ManualAnalysisTests(unittest.TestCase):
         self.assertEqual(len(w.discharge.frequency.model.known), 2)
         self.assertEqual(w.discharge.frequency.model.flow_at(100), result().flow)
         self.assertEqual(w.discharge.frequency.model.flow_at(25), result(25, pd=64.85, ccc=-5).flow)
-        self.show_page(1)
+        self.show_page(w.RAIN)
         self.assertEqual(w.hydrology._curve.known, ((25, 64.85), (100, 86.81)))
         w.update_result(result(25, pd=77.3))
         self.assertEqual(w.hydrology._curve.flow_at(25), 77.3)

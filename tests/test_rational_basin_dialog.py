@@ -129,7 +129,7 @@ class RationalBasinDialogTests(unittest.TestCase):
     def test_rainfall_queries_use_rational_defaults_and_keep_independent_user_edits(self):
         query = replace(self.fixture.query, period=30.)
         dialog = self.make_dialog(query=query)
-        dialog.analysis_tabs.setCurrentIndex(2)
+        dialog.analysis_tabs.setCurrentIndex(1)
         widget = dialog.basin_hydrology_widget
         self.assertEqual(widget._period_label.text(), 'Consultar T -> Pd-T')
         self.assertEqual(widget._precipitation_label.text(), 'Consultar Pd-T -> T')
@@ -765,7 +765,7 @@ class RationalBasinDialogTests(unittest.TestCase):
                 (profile.export, 'Perfil', 1, 'Pendiente (m/m)'),
                 (hydrology.precipitation_export, 'Pd-T', 2, 'Pd media (mm)')):
             with self.subTest(name=name):
-                dialog.analysis_tabs.setCurrentIndex(2 if name == 'Pd-T' else 0)
+                dialog.analysis_tabs.setCurrentIndex(1 if name == 'Pd-T' else 0)
                 self.fixture.app.processEvents()
                 button = control.button
                 self.assertEqual(button.text(), 'Exportar XLS')
@@ -902,7 +902,7 @@ class RationalBasinDialogTests(unittest.TestCase):
                 for section in (hydrology.p0_group, hydrology.p0_label,
                                 hydrology.p0_statistics_label, *crop_controls[:4]):
                     assert_contained(section)
-                dialog.analysis_tabs.setCurrentIndex(2)
+                dialog.analysis_tabs.setCurrentIndex(1)
                 QTest.qWait(20)
                 for section in (hydrology.rainfall_group, *crop_controls[4:],
                                 hydrology.rainfall_table, hydrology.period_spin,

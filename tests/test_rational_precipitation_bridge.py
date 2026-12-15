@@ -153,6 +153,18 @@ class RationalPrecipitationBridgeTests(unittest.TestCase):
                 self.assertEqual(self.native.txtRainfall.text(), '')
                 self.assertFalse(self.native.txtRainfall.isEnabled())
 
+    def test_mco_native_fit_excludes_user_pd_but_direct_events_keep_it(self):
+        self.change_native_period_quietly('100', ordinary=True)
+        self.binding.recalculation_timer.stop()
+        self.bridge._external_series(self.binding).update({2: 39., 5: 56., 10: 71.})
+        self.binding.precipitation_reference = dict(self.original)
+        self.binding.precipitation_reference[10] = 50.52
+        self.values = {**self.binding.precipitation_reference, 2: 39., 5: 56., 10: 71.}
+        with self.native._hidrocaumax_precipitation_context():
+            self.assertEqual(self.native.basinCalc.rain, self.binding.precipitation_reference)
+        self.assertIs(self.native.basinCalc.rain, self.original)
+        self.assertEqual(self.bridge._climate_frequency_series(self.binding), self.values)
+
     def test_intermediate_period_displays_consulted_rain_without_overriding_native_fit(self):
         # The sampler is the same one CAUMAX uses for its fitted Q anchors.
         namespace = dict(ZONES='zones', ZONE_NAME_FIELD='zone',

@@ -40,7 +40,7 @@ def _many(content: str, before: str, after: str, source: str) -> str:
     return content.replace(before, after)
 
 
-def plan(root: Path, target: str) -> dict[Path, bytes]:
+def plan(root: Path, target: str, *, source_only: bool = False) -> dict[Path, bytes]:
     """Validate every expected source before returning any changed bytes."""
     target_parts = version_parts(target)
     root = Path(root).resolve()
@@ -59,7 +59,8 @@ def plan(root: Path, target: str) -> dict[Path, bytes]:
     if current_name not in ('HidroCAUMAX ' + public_tag(existing), family_name(existing)):
         raise ValueError('El nombre visible y la versión instalada son incoherentes.')
     next_name = family_name(target) if family else 'HidroCAUMAX ' + public_tag(target)
-    if target_parts == current_parts:
+    if target_parts == current_parts and (source_only or experimental or
+            f'Descargas de la versión **{public_tag(existing)}**:' in (root / 'README.md').read_text(encoding='utf-8')):
         if target == '1.0.0':
             raise ValueError('v1.0 ya está publicada. La próxima versión debe ser 1.0.1 o superior.')
         return {}  # Reintento seguro: la publicación puede haberse interrumpido.
@@ -91,6 +92,12 @@ def plan(root: Path, target: str) -> dict[Path, bytes]:
             files[path] = _many(content, current_name, next_name, filename)
 
     path, content = source('README.md')
+    # A code revision can precede its installers. Preserve the last working
+    # download links until a distribution is actually requested.
+    published = re.search(r'(?m)^Descargas de la versión \*\*(v\d+\.\d+(?:\.\d+)?)\*\*:', content)
+    download_tag = published.group(1) if published else old_tag
+    download_zip = 'HidroCAUMAX_' + download_tag.replace('.', '_')
+    content = content.replace(f'dist/{old_zip}', f'dist/{next_zip}')
     # Both original release notes and the current concise introductory line
     # are valid README layouts. The current repository uses the latter.
     historic = (f'Versión pública actual: **{old_tag}** '
@@ -111,14 +118,15 @@ def plan(root: Path, target: str) -> dict[Path, bytes]:
             f'revisión técnica del paquete: **{target}**', str(path))
     if experimental:
         content = content.replace(f'Suelos {existing}', f'Suelos {target}')
-    else:
-        content = _one(content, f'Descargas de la versión **{old_tag}**:',
+    elif not source_only:
+        content = _one(content, f'Descargas de la versión **{download_tag}**:',
                        f'Descargas de la versión **{next_tag}**:', str(path))
-        content = _one(content, f'La versión {old_tag} se distribuye',
+        content = _one(content, f'La versión {download_tag} se distribuye',
                        f'La versión {next_tag} se distribuye', str(path))
-        content = _many(content, f'/releases/download/{old_tag}/',
+        content = _many(content, f'/releases/download/{download_tag}/',
                         f'/releases/download/{next_tag}/', str(path))
-    content = _many(content, old_zip, next_zip, str(path))
+    if not source_only:
+        content = _many(content, download_zip, next_zip, str(path))
     content = _many(content, f'--tag {old_tag}', f'--tag {next_tag}', str(path))
     files[path] = content
 
@@ -134,9 +142,9 @@ def plan(root: Path, target: str) -> dict[Path, bytes]:
             f'La versión técnica del paquete es **{target}** y la identificación pública y del diálogo es **{next_tag}**', str(path))
     if experimental:
         content = content.replace(f'Suelos {existing}', f'Suelos {target}')
-    else:
-        content = _many(content, old_zip, next_zip, str(path))
-        content = _many(content, f'/releases/tag/{old_tag}',
+    elif not source_only:
+        content = _many(content, download_zip, next_zip, str(path))
+        content = _many(content, f'/releases/tag/{download_tag}',
                         f'/releases/tag/{next_tag}', str(path))
     content = _many(content, f'El nombre visible es **{current_name}**',
                     f'El nombre visible es **{next_name}**', str(path))
@@ -149,10 +157,11 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--version', required=True, help='Versión técnica futura, ej. 1.0.1')
     parser.add_argument('--root', type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument('--source-only', action='store_true', help='Conservar las descargas de la última publicación')
     parser.add_argument('--check', action='store_true', help='Validar sin modificar archivos')
     args = parser.parse_args(argv)
     try:
-        changes = plan(args.root, args.version)
+        changes = plan(args.root, args.version, source_only=args.source_only)
         if not args.check:
             for path, body in changes.items():
                 path.write_bytes(body)

@@ -14,7 +14,7 @@ from .basin_hydrology import basin_fingerprint
 from .basin_hydrology_controller import BasinHydrologyController
 from .basin_hydrology_widget import BasinHydrologyWidget, PrecipitationPlotInputs
 from .native_decimal import format_decimal
-from .rational_frequency import PERIODS
+from .rational_frequency import FrequencyPoint, PERIODS, RationalFrequency
 from .rational_manual_series import manual_rainfall_curve
 from .rational_manual_point import STUDY_RADIUS_M, study_polygon
 
@@ -236,6 +236,7 @@ class ManualHydrologyWidget(QWidget):
                 table.setItem(row, column, item)
             table.set_row_source(row, t, original, external)
         self._cedex, self._external = tuple(cedex_points), tuple(external_points)
+        w.show_rainfall_reference(has_external=bool(self._external), has_cedex=bool(self._cedex))
         w.method_label.setText(
             ('Las medias CEDEX y los estadísticos corresponden al círculo de 500 m. '
              if self.analysis else '')
@@ -251,24 +252,25 @@ class ManualHydrologyWidget(QWidget):
             period = self._defaults[0]
         if self._defaults and self._defaults[1] is not None and round(self._defaults[1], 2) == pd:
             pd = self._defaults[1]
+        reference = RationalFrequency(tuple(FrequencyPoint(t, value, 'CEDEX')
+                                            for t, value in self._cedex), period, pd)
         try:
-            estimate = self._curve.flow_at(period)
+            estimate = reference.flow_at(period)
         except ValueError:
             estimate = None
         try:
-            solutions, intervals = self._curve.periods_at(pd) if pd >= 0 else ((), ())
+            solutions, intervals = reference.periods_at(pd) if pd >= 0 else ((), ())
         except ValueError:
             solutions, intervals = (), ()
         w.forward_label.setText('Pd = <b>' + _text(estimate, ' mm') + '</b>')
         years = [_text(t) for t in solutions] + [_text(a) + '–' + _text(b) for a, b in intervals]
         w.inverse_label.setText('T = <b>' + (', '.join(years) + ' años' if years else '—') + '</b>')
-        known = self._curve.known
         w.plots.state = PrecipitationPlotInputs(
             dict(input_period=period, input_flow=pd, cedex=self._cedex, external=self._external),
-            known, dict(flow=estimate),
+            self._cedex, dict(flow=estimate),
             dict(solutions=[dict(period=t) for t in solutions],
-                 intervals=[dict(min_period=a, max_period=b) for a, b in intervals])) if known or self._cedex else None
-        w.precipitation_export.set_available(bool(known))
+                 intervals=[dict(min_period=a, max_period=b) for a, b in intervals])) if self._cedex or self._external else None
+        w.precipitation_export.set_available(bool(self._cedex or self._external))
         w.plots.update()
         w._statistics_layout_timer.start(0)
 

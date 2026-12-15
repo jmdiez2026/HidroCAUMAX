@@ -174,6 +174,10 @@ class RationalPrecipitationWidgetTests(unittest.TestCase):
         edited = dict(state, rainfall_overrides={'2': 40.})
         self.assertAlmostEqual(hydrology.estimate_precipitation_input(edited, period)['mean_mm'], 30.)
         self.assertEqual(hydrology.estimate_precipitation_input(edited, 2.)['mean_mm'], 40.)
+        query = dict(edited, input_period=period)
+        self.assertIn('= 15,00 mm', hydrology.describe_precipitation_estimates(
+            query, rich_text=True, rational_style=True)['forward_text'])
+        self.assertAlmostEqual(hydrology._precipitation_plot_inputs(query)[2]['flow'], 15.)
         other = dict(state, rainfall_overrides={'100': 90.})
         self.assertAlmostEqual(hydrology.estimate_precipitation_input(other, period)['mean_mm'], 15.)
         description = hydrology.describe_precipitation_estimates(dict(state, input_period=period),

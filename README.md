@@ -1,5 +1,11 @@
 # HidroCAUMAX
 
+## HidroCAUMAX 1.0.140 (15/12/2026)
+
+- «Lluvias Máximas (Pd-T)» aparece justo a la izquierda de «Caudales Máximos» en IC-5.2, tanto en modo automático como manual, y en el análisis de cuenca de SNCZI.
+- La tabla de caudales del Método Racional muestra T, Qp-CEDEX y Qp-Externo. Solo se calcula Qp-Externo si has introducido una Pd externa para ese mismo periodo. Esta regla también se aplica a la MCO de 3,5 años. La columna queda en blanco en los demás periodos.
+- Las consultas de cuantiles y periodos de retorno usan exclusivamente la serie CEDEX. Si hay datos externos, un aviso aclara que la consulta es de referencia. El Método Racional sigue dando prioridad a la lluvia externa del periodo elegido.
+
 ## HidroCAUMAX 1.0.139 (15/12/2026)
 
 - En «Lluvias Máximas (Pd-T)», «Pd-CEDEX (mm)» conserva la media original. Puedes escribir o pegar una columna de valores en «Pd-Externo (mm)». También se registran las lluvias que introduzcas en el Método racional para los periodos de la tabla. Pulsa Supr para volver a usar el dato del CEDEX.
@@ -488,7 +494,7 @@ Véase [verificación v1.0.36](docs/verification-1.0.36.md).
 
 Véase [verificación v1.0.35](docs/verification-1.0.35.md).
 
-Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y análisis de cuencas, selección de MDT, morfología, curva hipsométrica, umbral de escorrentía P₀, precipitación diaria máxima Pd y consultas de cuantiles. En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.139**.
+Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y análisis de cuencas, selección de MDT, morfología, curva hipsométrica, umbral de escorrentía P₀, precipitación diaria máxima Pd y consultas de cuantiles. En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.140**.
 
 **Cuenca hidrográfica** admite las capas configuradas manualmente en CAUMAX, incluidas las de 25 m. MDT y direcciones pueden tener distinta extensión si comparten origen, resolución y CRS y cubren toda la cuenca. Se conservan la máscara, divisoria, área y caudal nativos, sin remuestrear ni modificar los archivos. La divisoria de 25 m de la última consulta sustituye a la anterior en QGIS. Véase la [verificación de 1.0.16](docs/verification-1.0.16.md).
 
@@ -801,7 +807,7 @@ No se incluyen capas de proyectos, sesiones guardadas, cachés, credenciales ni 
 El empaquetado utiliza **Python 3.10 o posterior** y su biblioteca estándar; no necesita iniciar QGIS:
 
 ```text
-python scripts/build_release.py --output dist --tag v1.0.139
+python scripts/build_release.py --output dist --tag v1.0.140
 ```
 
 Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. Los archivos resultantes quedan fuera del control de versiones mediante `.gitignore`.
@@ -809,8 +815,8 @@ Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. L
 Para añadir el instalador Windows se necesitan **NSIS (`makensis`) y 7-Zip (`7z` o `7zz`)** en la máquina de compilación. No se requiere Python en el equipo donde se ejecuta el instalador:
 
 ```text
-python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_139.zip --manifest dist/release_manifest.json --output-dir dist
-python scripts/build_release.py --output dist --tag v1.0.139 --reuse-zip dist/HidroCAUMAX_v1_0_139.zip --installer dist/HidroCAUMAX_v1_0_139_Setup.exe --installer-manifest dist/installer_manifest.json
+python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_140.zip --manifest dist/release_manifest.json --output-dir dist
+python scripts/build_release.py --output dist --tag v1.0.140 --reuse-zip dist/HidroCAUMAX_v1_0_140.zip --installer dist/HidroCAUMAX_v1_0_140_Setup.exe --installer-manifest dist/installer_manifest.json
 ```
 
 El empaquetador verifica los archivos realmente contenidos en el EXE frente al ZIP, registra las fuentes y la versión del compilador y añade el instalador a las sumas SHA-256 y la página de descarga. El ZIP es reproducible byte a byte; no se presupone que dos versiones distintas de NSIS produzcan un EXE idéntico.
@@ -843,6 +849,8 @@ La distribución se prepara para **GitHub Releases** y para un índice de comple
 2. Generar y comprobar el paquete.
 3. Publicar la etiqueta y el instalable correspondientes.
 4. Actualizar `plugins.xml` para que el administrador de complementos de QGIS pueda ofrecer esa versión.
+
+**Actualizaciones de código sin instaladores.** Usa `--source-only` con `scripts/prepare_next_version.py` y añade `[solo-codigo]` al mensaje del último commit que subas a `main`. Se conservan los enlaces de la última distribución y se ejecutan las pruebas correspondientes a los archivos modificados. Para distribuir esa misma revisión más adelante, prepara de nuevo la versión sin `--source-only` y publica la etiqueta correspondiente.
 
 **Para publicar las siguientes versiones:** guarda los cambios de código, ejecuta `python scripts/prepare_next_version.py --version 1.0.6` (o la versión superior correspondiente), añade la nota al `CHANGELOG.md` y sube los archivos conjuntamente a `main`. GitHub Actions detecta el cambio de `metadata.txt`, valida y compila el ZIP y el instalador, realiza la prueba real de Windows, crea la etiqueta y la Release y publica el índice QGIS. Si falla una fase, se detiene sin marcar el paquete como actualizado. Las publicaciones anteriores se conservan para poder recuperar una versión.
 

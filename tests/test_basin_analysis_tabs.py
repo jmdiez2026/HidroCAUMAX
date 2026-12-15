@@ -203,9 +203,9 @@ class BasinAnalysisTabTests(unittest.TestCase):
                     self.assertEqual(dialog.windowTitle(), 'HidroCAUMAX · SNCZI-Análisis Cuenca')
                 else:
                     self.assertEqual(dialog.windowTitle(), 'HidroCAUMAX · IC-5.2-Análisis Cuenca')
-                labels = ['Morfometría',
+                labels = ['Morfometría', 'Lluvias Máximas (Pd-T)',
                           'Caudales Máximos (Qci-n)' if snczi else 'Caudales Máximos (Qp-T)',
-                          'Lluvias Máximas (Pd-T)', 'Umbral Po', 'Aguacero Bloques', 'Agroclimático']
+                          'Umbral Po', 'Aguacero Bloques', 'Agroclimático']
                 self.assertEqual([tabs.tabText(i) for i in range(count)], labels)
                 pages = tuple(tabs.widget(i) for i in range(count))
                 self.assertLess(dialog.layout().indexOf(dialog.analysis_header_scroll), dialog.layout().indexOf(tabs))
@@ -236,6 +236,9 @@ class BasinAnalysisTabTests(unittest.TestCase):
                         visible_sections = tuple(section for section in sections
                                                  if not section.isHidden())
                         if index == 1:
+                            self.assertEqual(visible_sections, (hydrology,))
+                            self._assert_precipitation_page(dialog, hydrology)
+                        elif index == 2:
                             self.assertEqual(visible_sections, (discharge,))
                             self.assertEqual(quantiles.table.isVisible(), snczi)
                             self.assertEqual(quantiles.plots.isVisible(), snczi)
@@ -245,9 +248,6 @@ class BasinAnalysisTabTests(unittest.TestCase):
                                 self.assertEqual(course_flows._flows, [48] * 5)
                             else:
                                 self.assertTrue(discharge.heading.isVisible())
-                        elif index == 2:
-                            self.assertEqual(visible_sections, (hydrology,))
-                            self._assert_precipitation_page(dialog, hydrology)
                         elif index == 0:
                             self.assertEqual(visible_sections, sections[:4])
                             self._assert_morphology_page(dialog)
@@ -558,7 +558,7 @@ class BasinAnalysisTabTests(unittest.TestCase):
     def test_ic52_discharge_uses_native_frequency_and_preserves_a_custom_anchor(self):
         dialog = self.dialogs[1]
         self._show(dialog)
-        self._select_tab(dialog, 1)
+        self._select_tab(dialog, 2)
         basin_frequency = dialog.rational_frequency_widget
         pending = replace(dialog.query, flow=None, period=10, rational_context=None)
         basin_frequency.set_query(pending)
@@ -592,8 +592,13 @@ class BasinAnalysisTabTests(unittest.TestCase):
             self.assertLessEqual(frequency.plot.mapTo(frequency, frequency.plot.rect().bottomRight()).x(),
                                  frequency.rect().right())
             self.assertLessEqual(frequency.width(), basin_frequency.width())
-            self.assertEqual(' '.join(frequency.table.horizontalHeaderItem(0).text().split()),
-                             'T (años)')
+            self.assertEqual(frequency.table.columnCount(), 3)
+            header = frequency.table.horizontalHeader()
+            self.assertFalse(header.font().bold())
+            self.assertFalse(header.highlightSections())
+            self.assertEqual(header.defaultAlignment(), Qt.AlignCenter)
+            self.assertEqual([frequency.table.horizontalHeaderItem(i).text() for i in range(3)],
+                             ['T\naños', 'Qp-CEDEX\n(m³/s)', 'Qp-Externo\n(m³/s)'])
             self.assertEqual(frequency.plot.height(), 203)
             self.assertTrue(frequency.grid_check.isHidden())
             self.assertTrue(frequency.log_check.isHidden())
@@ -618,7 +623,7 @@ class BasinAnalysisTabTests(unittest.TestCase):
                       frequency.forward_result.toolTip() or frequency.forward_result.text())
         self.assertIn(20, frequency.rows)
         self._select_tab(dialog, 0)
-        self._select_tab(dialog, 1)
+        self._select_tab(dialog, 2)
         basin_frequency.set_query(query)
         self.assertIs(basin_frequency.frequency, frequency)
         self.assertEqual(frequency.period_spin.value(), 20)
@@ -627,7 +632,7 @@ class BasinAnalysisTabTests(unittest.TestCase):
     def test_ic52_selects_current_calculation_and_keeps_MCO_available(self):
         dialog = self.dialogs[1]
         self._show(dialog)
-        self._select_tab(dialog, 1)
+        self._select_tab(dialog, 2)
         for period, active in ((3.5, False), (5, False), (3.5, True), (5, True)):
             with self.subTest(period=period, active_MCO=active):
                 accepted_period, accepted_flow = (period, 21.07) if active else (100, 106.46)

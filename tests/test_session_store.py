@@ -33,6 +33,47 @@ class SessionStoreTests(unittest.TestCase):
             cls.app = QgsApplication([], False)
             cls.app.initQgis()
 
+    def test_rational_mco_corrects_saved_and_legacy_mixed_fits_after_validation(self):
+        from test_rational_basin import rational_fixture
+        with rational_fixture() as fixture:
+            target = fixture.folder / 'mco.caumax.json'
+            series = dict(maximum_period=500, accepted_ordinary=True,
+                          flows=[7.5, 9.29, 11.86, 14.81, 19.52, 24.99],
+                          external_pd=[39., None, None, None, None, None],
+                          cedex_flows=[6.02, 9.29, 11.86, 14.81, 19.52, 24.99],
+                          ordinary_flood=dict(period=3.5, flow=9.15),
+                          cedex_ordinary_flood=dict(period=3.5, flow=8.17))
+            result = dict(flow=9.15, period=3.5, frequency=series)
+            context = dict(fixture.query.rational_context, flow_status='calculated', flow_result=result)
+            query = replace(fixture.query, flow=9.15, period=3.5, rational_context=context)
+            state = dict(original_checked=True, smooth_checked=False, degree=3)
+            session_store.save_session(target, fixture.analysis, query, state)
+            document = json.loads(target.read_text(encoding='utf-8'))
+            saved = document['query']
+            self.assertEqual(saved['flow'], 8.17)
+            self.assertEqual(saved['rational_context']['flow_result']['flow'], 8.17)
+
+            # An old mixed fit must be replaced by the saved CEDEX MCO even
+            # when both external Qp at 2 and 5 years are available.
+            saved['flow'] = 9.15
+            saved['rational_context']['flow_result'] = result
+            for pd5 in (None, 56.):
+                with self.subTest(pd5=pd5):
+                    if pd5 is not None:
+                        series['external_pd'][1] = pd5
+                        series['flows'][1] = 11.5
+                    target.write_text(json.dumps(document), encoding='utf-8')
+                    restored = session_store.load_session(target).query
+                    accepted = restored.rational_context['flow_result']
+                    self.assertEqual(restored.flow, 8.17)
+                    self.assertEqual(accepted['flow'], restored.flow)
+                    self.assertAlmostEqual(accepted['frequency']['ordinary_flood']['flow'], 8.17)
+                    self.assertEqual(accepted['frequency']['cedex_ordinary_flood']['flow'], 8.17)
+            saved['flow'] = 9.16
+            target.write_text(json.dumps(document), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'caudal racional conservado'):
+                session_store.load_session(target)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix='caumax_session_')
         self.folder = Path(self.temp.name)

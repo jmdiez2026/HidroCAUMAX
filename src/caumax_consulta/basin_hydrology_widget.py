@@ -262,17 +262,24 @@ def _normalise(state):
     return result
 
 
+def _reference_notice(has_cedex):
+    if not has_cedex:
+        return ('Hay datos de Pd-T externos. Sin datos del CEDEX no se pueden consultar '
+                'cuantiles ni periodos de retorno. El Método Racional conserva las lluvias externas.')
+    return ('Hay datos de Pd-T externos. La consulta de cuantiles y periodos de retorno usa '
+            'solo los rásteres del CEDEX como referencia. Sus resultados no se aplican al Método Racional.')
+
+
 def _means(state):
-    records = effective_rainfall(state)
+    records = state['rainfall_results']
     return [records.get(str(period), {}).get('mean_mm') for period in PERIODS]
 
 
 def _precipitation_forward(state):
-    """Use the same spatial estimate in labels, plots and native handoff."""
+    """Interpolate the supplied records, using common cells where available."""
     forward = _estimate_precipitation(state['input_period'], _means(state), state['extrapolate'])
     from .raster_profiles import statistics_for_period
-    statistics = (statistics_for_period(dict(state, rainfall_results=effective_rainfall(state)))
-                  if forward['flow'] is not None else None)
+    statistics = statistics_for_period(state) if forward['flow'] is not None else None
     if statistics is not None:
         forward['flow'] = statistics['mean_mm']
     return forward, statistics
@@ -289,7 +296,14 @@ def estimate_precipitation_input(state, period):
         return None
     selected = _normalise(state)
     selected['input_period'] = _finite(period, 1, strict=True)
-    forward, _statistics = _precipitation_forward(selected)
+    if selected.get('rainfall_overrides'):
+        # With external data the extrapolation checkbox belongs solely to
+        # the reference queries. Do not extend a partial series for the model.
+        selected['extrapolate'] = False
+    # Only the model consumes the external overrides. The two reference
+    # queries and their chart markers use the untouched CEDEX records.
+    forward, _statistics = _precipitation_forward(
+        dict(selected, rainfall_results=effective_rainfall(selected)))
     if forward['flow'] is None:
         return None
     source_fields = ('source_path', 'edited_clip_path', 'edited_clip_sha256',
@@ -334,8 +348,6 @@ def describe_precipitation_estimates(state, rich_text=False, *, rational_style=F
     else:
         kind = {'exact':'media del cuantil de la capa', 'interpolated':'interpolación',
                 'extrapolated':'extrapolación'}[forward['status']]
-        if state['input_period'] in PERIODS and str(int(state['input_period'])) in state.get('rainfall_overrides', {}):
-            kind = 'fuente externa'
         direct_text = (rational_mean(forward['flow']) + f' ({kind}).' if rational_style else
                        f"Pd({_years(state['input_period'])} años) = "
                        f"{highlight(_number(forward['flow']))} mm ({kind}).")
@@ -362,8 +374,9 @@ def describe_precipitation_estimates(state, rich_text=False, *, rational_style=F
     note = ('Promedio espacial de los cuantiles puntuales de precipitación máxima diaria '
             'sobre la parte válida de la cuenca.')
     if state.get('rainfall_overrides'):
-        note = ('El cálculo usa Pd-Externo donde hay un valor y Pd-CEDEX en los demás periodos. '
-                'Supr borra el valor externo seleccionado.')
+        note = ('El Método Racional usa Pd-Externo donde hay un valor y Pd-CEDEX en los demás periodos. '
+                'Supr borra el valor externo seleccionado.' if rich_text else
+                _reference_notice(any(mean is not None for mean in means)))
     if not rich_text:
         note += (' Interpolación lineal de Pd media frente a ln(T), con la inversa sobre los mismos tramos. '
                  'No equivale a una frecuencia de tormenta areal. P₀ se presenta sin aplicar β '
@@ -385,7 +398,7 @@ def describe_precipitation_estimates(state, rich_text=False, *, rational_style=F
             f"{maximum}: {_number(statistics['max_mm'])} mm · {minimum}: {_number(statistics['min_mm'])} mm{deviation_separator}"
             f"{deviation}: {_number(statistics['stddev_mm'])} mm")
         note += ' Los estadísticos de Pd(T) se obtienen interpolando por celda en ln(T), sobre la superficie válida común de las capas.'
-    elif forward['flow'] is not None and not state.get('rainfall_overrides'):
+    elif forward['flow'] is not None:
         direct_text += ' Mediana, extremos y desviación: pendientes de recalcular.'
     if rich_text:
         direct_text = direct_text.replace('\n','<br/>')
@@ -489,12 +502,15 @@ class _PrecipitationPlots(QWidget):
     def export_dataset(self):
         if self.state is None:
             return None
-        prepared, known, _, _ = _precipitation_plot_inputs(self.state)
+        rain = _rainfall_series(self.state)
+        cedex, external = dict(rain['cedex']), dict(rain['external'])
+        # Export both observations even when no CEDEX query is possible.
+        known = sorted({**cedex, **external}.items())
+        if isinstance(self.state, PrecipitationPlotInputs):
+            known = tuple(known)
         if not known:
             return None
         period, precipitation = 'Período de retorno (años)', 'Pd media (mm)'
-        rain = prepared['rainfall_series']
-        cedex, external = dict(rain['cedex']), dict(rain['external'])
         headers = (period, precipitation)
         columns = [('Pd-CEDEX', 1, '147EB5', 2)]
         if external and cedex:
@@ -852,6 +868,12 @@ class BasinHydrologyWidget(QWidget):
         self.rainfall_table.resized.connect(self.rainfall_table.fit_columns)
         self.rainfall_table.resized.connect(lambda: self._rainfall_rows_timer.start(0))
         rainfall_layout.addWidget(self.rainfall_table)
+        self.reference_notice = QLabel(self.rainfall_group)
+        self.reference_notice.setWordWrap(True)
+        self.reference_notice.setStyleSheet(
+            'QLabel { background: #eaf3fb; color: #173c59; border-left: 3px solid #147eb5; padding: 4px; }')
+        self.reference_notice.hide()
+        rainfall_layout.addWidget(self.reference_notice)
         controls = QGridLayout()
         self.period_spin = QDoubleSpinBox(self)
         self.period_spin.setDecimals(0)
@@ -1560,6 +1582,12 @@ class BasinHydrologyWidget(QWidget):
             if label.font()!=font:
                 label.setFont(font)
 
+    def show_rainfall_reference(self, *, has_external, has_cedex):
+        self.reference_notice.setText(_reference_notice(has_cedex) if has_external else '')
+        self.reference_notice.setVisible(has_external)
+        for control in (self.period_spin, self.precipitation_spin, self.extrapolate_check):
+            control.setEnabled(not has_external or has_cedex)
+
     def _fit_rainfall_rows(self):
         table=self.rainfall_table
         group = self.rainfall_group
@@ -2134,8 +2162,9 @@ class BasinHydrologyWidget(QWidget):
             self.inverse_label.setText(descriptions['inverse_text'])
             self.method_label.setText(descriptions['method_note'])
             self.plots.state = copy.deepcopy(state)
-        self.precipitation_export.set_available(
-            self._state is not None and any(mean is not None for mean in _means(state)))
+        has_cedex = any(row.get('mean_mm') is not None for row in records.values())
+        self.show_rainfall_reference(has_external=bool(external), has_cedex=has_cedex)
+        self.precipitation_export.set_available(bool(external) or has_cedex)
         self.plots.updateGeometry();self.plots.update()
         self._rainfall_rows_timer.start(0)
         self._statistics_layout_timer.start(0)

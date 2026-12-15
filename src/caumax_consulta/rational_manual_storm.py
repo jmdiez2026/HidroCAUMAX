@@ -22,11 +22,11 @@ class ManualStormDialog(QDialog):
     """Retain the live pages and user settings for the lifetime of the manual form."""
 
     active_rainfall_edited = pyqtSignal(object)
-    DISCHARGE, RAIN, THRESHOLD, STORM, AGRO = range(5)
-    TAB_TITLES = ('Caudales Máximos (Qp-T)', 'Lluvias Máximas (Pd-T)', 'Umbral Po',
+    RAIN, DISCHARGE, THRESHOLD, STORM, AGRO = range(5)
+    TAB_TITLES = ('Lluvias Máximas (Pd-T)', 'Caudales Máximos (Qp-T)', 'Umbral Po',
                   'Aguacero Bloques', 'Agroclimático')
-    SHORT_TITLES = ('Caudales', 'Lluvias', 'Umbral Po', 'Aguacero Bloques', 'Agroclimático')
-    MINI_TITLES = ('Qp-T', 'Pd-T', 'Po', 'Bloques', 'Agroclima')
+    SHORT_TITLES = ('Lluvias', 'Caudales', 'Umbral Po', 'Aguacero Bloques', 'Agroclimático')
+    MINI_TITLES = ('Pd-T', 'Qp-T', 'Po', 'Bloques', 'Agroclima')
 
     def __init__(self, parent=None, *, iface=None, series=None):
         super().__init__(parent)

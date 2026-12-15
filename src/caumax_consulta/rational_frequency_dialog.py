@@ -16,7 +16,8 @@ from .native_decimal import format_decimal
 from .quantile_graphics import _diamond, integer_log_ticks
 from .rainfall_table import EXTERNAL_COLOR, RainfallColorDelegate
 from .rational_frequency import (
-    ORDINARY_FLOOD, PERIODS, FrequencyPoint, RationalFrequency, capture_frequency, frequency_after_edit, frequency_from_query,
+    ORDINARY_FLOOD, PERIODS, FrequencyPoint, RationalFrequency, capture_frequency,
+    cedex_frequency, frequency_after_edit, frequency_from_query,
 )
 
 
@@ -82,7 +83,7 @@ class FrequencyPlot(QWidget):
         return math.log10(period) if self.logarithmic else period
 
     def set_comparison(self, cedex_points, external_points):
-        """Display both sources without replacing the effective lookup curve."""
+        """Display both sources independently of the lookup controls."""
         comparison = {key: tuple(p for p in points if p.flow is not None)
                       for key, points in (('cedex', cedex_points), ('external', external_points))}
         if comparison == self._comparison:
@@ -417,21 +418,26 @@ class FrequencyPlot(QWidget):
 
 
 class PeakFlowTable(QTableWidget):
-    """The IC-5.2 table can display daily means before the first valid flow."""
+    """IC-5.2 shows the same return periods before and after computing Qp."""
 
     HEADERS = ('Periodo de\nretorno T (años)', 'Caudal punta\n(m³/s)')
-    EMBEDDED_HEADERS = ('T (años)', 'Qp-CEDEX\n(m³/s)', 'Pd-T (mm)', 'Qp-Externo\n(m³/s)')
+    EMBEDDED_HEADERS = ('T\naños', 'Qp-CEDEX\n(m³/s)', 'Qp-Externo\n(m³/s)')
+    EXTERNAL_COLUMN = 2
 
     def __init__(self, parent, *, embedded=True):
         headers = self.EMBEDDED_HEADERS if embedded else self.HEADERS
         super().__init__(0, len(headers), parent)
-        self._rainfall = None
-        self._hydrology = None
+        self._external_periods = set()
         self.setHorizontalHeaderLabels(headers)
-        self.horizontalHeader().setSectionResizeMode(QHeaderView.Fixed if embedded else QHeaderView.Stretch)
+        header = self.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.Fixed if embedded else QHeaderView.Stretch)
         if embedded:
-            self.setItemDelegateForColumn(2, RainfallColorDelegate(self))
-            self.setItemDelegateForColumn(3, RainfallColorDelegate(self))
+            header.setDefaultAlignment(Qt.AlignCenter)
+            header.setHighlightSections(False)
+            font = header.font()
+            font.setBold(False)
+            header.setFont(font)
+            self.setItemDelegateForColumn(self.EXTERNAL_COLUMN, RainfallColorDelegate(self))
         self.verticalHeader().hide()
         self.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.setSelectionMode(QAbstractItemView.SingleSelection)
@@ -446,9 +452,9 @@ class PeakFlowTable(QTableWidget):
         self.verticalHeader().setMinimumSectionSize(20)
         self.verticalHeader().setDefaultSectionSize(24)
 
-    def set_pending(self, rainfall, hydrology=None):
+    def set_pending(self, rainfall):
         periods = set(PERIODS).union(point.period for point in rainfall.points)
-        self._rainfall, self._hydrology = rainfall, hydrology
+        self.set_rainfall(rainfall)
         self.set_points([FrequencyPoint(t, None, 'Pendiente') for t in sorted(periods)])
         self.resizeRowsToContents()
         self.fit_columns()
@@ -470,8 +476,7 @@ class PeakFlowTable(QTableWidget):
                 item.setToolTip(tooltip)
                 item.setTextAlignment(Qt.AlignCenter)
                 self.setItem(row, column, item)
-        if self.columnCount() == 4:
-            self.set_rainfall(self._rainfall, self._hydrology)
+        if self.columnCount() == len(self.EMBEDDED_HEADERS):
             self.set_comparison(ordered, ())
 
     def set_comparison(self, cedex_points, external_points):
@@ -482,7 +487,7 @@ class PeakFlowTable(QTableWidget):
             label = self.item(row, 0)
             key = label.data(Qt.UserRole), label.data(Qt.UserRole + 1)
             for col, source, point in ((1, 'CEDEX', references.get(key)),
-                                        (3, 'Externo', external.get(key))):
+                                        (self.EXTERNAL_COLUMN, 'Externo', external.get(key))):
                 value = point.flow if point else None
                 text = display_flow(value) if value is not None else '—' if col == 1 else ''
                 item = QTableWidgetItem(text)
@@ -494,61 +499,31 @@ class PeakFlowTable(QTableWidget):
                                     + (f'\n{point.note}' if point.note else ''))
                 elif point and point.note:
                     item.setToolTip(point.note)
-                if col == 3:
+                if col == self.EXTERNAL_COLUMN:
                     item.setBackground(QColor(EXTERNAL_COLOR if value is not None else 'white'))
                     item.setForeground(QColor('black'))
                 self.setItem(row, col, item)
 
+    def set_rainfall(self, curve):
+        # Track the source even while its external Qp is still pending.
+        self._external_periods = {p.period for p in curve.points
+                                  if p.origin == 'manual' and p.flow is not None}
+
     def needs_external_flow(self, period):
-        return self._rainfall and any(p.period == period and p.origin == 'manual' and p.flow is not None
-                                      for p in self._rainfall.points)
-
-
-    def set_rainfall(self, curve, hydrology=None):
-        self._rainfall, self._hydrology = curve, hydrology
-        points = {p.period: p for p in curve.points} if curve else {}
-        for row in range(self.rowCount()):
-            period_item = self.item(row, 0)
-            period = period_item.data(Qt.UserRole)
-            point = points.get(period)
-            mean = point.flow if point else None
-            external = bool(point and point.origin == 'manual' and mean is not None)
-            if point is None and period not in PERIODS and 2 <= period <= 500:
-                if hydrology is not None:
-                    from .basin_hydrology_widget import estimate_precipitation_input
-                    estimate = estimate_precipitation_input(hydrology, period)
-                    mean = estimate['mean_mm'] if estimate else None
-                elif curve is not None:
-                    try:
-                        mean = curve.flow_at(period)
-                    except ValueError:
-                        pass  # No bracketing means. Never invent a missing Pd.
-            source = ('Sin precipitación disponible' if mean is None else
-                      'Externa' if external else 'CEDEX' if period in PERIODS else 'Interpolada')
-            cell = QTableWidgetItem('—' if mean is None else format_decimal(mean, '.2f'))
-            cell.setData(Qt.UserRole, period)
-            cell.setData(Qt.UserRole + 1, period_item.data(Qt.UserRole + 1))
-            cell.setTextAlignment(Qt.AlignCenter)
-            cell.setToolTip(f'Pd media · {source} · T = {display(period)} años')
-            cell.setBackground(QColor(EXTERNAL_COLOR if external else 'white'))
-            cell.setForeground(QColor('black'))
-            self.setItem(row, 2, cell)
+        return period in self._external_periods
 
     def fit_columns(self, available=None):
         header = self.horizontalHeader()
         metrics = header.fontMetrics()
-        cells = [max((self.fontMetrics().horizontalAdvance(self.item(row, col).text())
-                      for row in range(self.rowCount())), default=0) for col in range(self.columnCount())]
-        labels = self.EMBEDDED_HEADERS
-        for headings in (labels, ('T (años)', 'Qp-\nCEDEX\n(m³/s)', 'Pd-T\n(mm)', 'Qp-\nExterno\n(m³/s)')):
-            widths = [max(header.minimumSectionSize(), max(width, *(metrics.horizontalAdvance(line)
-                      for line in text.splitlines())) + 12) for width, text in zip(cells, headings)]
-            if available is None or sum(widths) <= available:
-                break
-        if self.horizontalHeaderItem(1).text() != headings[1]:
-            self.setHorizontalHeaderLabels(headings)
+        widths = []
+        for column, heading in enumerate(self.EMBEDDED_HEADERS):
+            label = max(metrics.horizontalAdvance(line) for line in heading.splitlines())
+            data = max((self.fontMetrics().horizontalAdvance(self.item(row, column).text())
+                        for row in range(self.rowCount())), default=0)
+            widths.append(max(label, data))
+        padding = 12 if available is None else min(12, max(6, (available - sum(widths)) // len(widths)))
         for column, width in enumerate(widths):
-            self.setColumnWidth(column, width)
+            self.setColumnWidth(column, width + padding)
         self.setFixedWidth(header.length() + 2 * self.frameWidth())
 
 
@@ -561,6 +536,7 @@ class RationalFrequencyWidget(QWidget):
         self._embedded = embedded
         self._manual = manual
         self._comparison_data = None
+        self.query_model = model
         self._table_fit_timer = QTimer(self)
         self._table_fit_timer.setSingleShot(True)
         self._table_fit_timer.timeout.connect(self._fit_embedded_table)
@@ -572,7 +548,7 @@ class RationalFrequencyWidget(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(4 if embedded else 10)
-        summary = ('La curva interpola Qp en ln(T) entre los caudales disponibles. '
+        summary = ('La curva interpola en ln(T) solo entre los caudales Qp-CEDEX disponibles. '
                    if manual else 'Caudales del método racional para la cuenca calculada. ')
         description = QLabel(summary + 'Seleccione una fila o un punto para resaltarlo en ambos.', self)
         description.setWordWrap(True)
@@ -638,6 +614,12 @@ class RationalFrequencyWidget(QWidget):
         queries = QVBoxLayout()
         if embedded:
             queries.setSpacing(3)
+            self.reference_notice = QLabel(self)
+            self.reference_notice.setWordWrap(True)
+            self.reference_notice.setStyleSheet(
+                'QLabel { background: #eaf3fb; color: #173c59; border-left: 3px solid #147eb5; padding: 4px; }')
+            self.reference_notice.hide()
+            queries.addWidget(self.reference_notice)
         ordinary = model.ordinary_flood
         initial_period = model.accepted_period
         initial_flow = model.accepted_flow
@@ -702,7 +684,7 @@ class RationalFrequencyWidget(QWidget):
         if not self._embedded:
             return
         table = self.table
-        table.fit_columns(self.splitter.width() - 160)
+        table.fit_columns(self.splitter.width() - self.plot.minimumWidth() - self.splitter.handleWidth() - 2 * table.frameWidth())
         host = self.splitter.widget(0)
         if host.maximumWidth() != table.width():
             host.setFixedWidth(table.width())
@@ -842,38 +824,65 @@ class RationalFrequencyWidget(QWidget):
         self.estimate_forward()
 
     def set_comparison(self, cedex_points, external_points):
-        # The effective model drives both T→Q and Q→T regardless of legend state.
-        self._comparison_data = tuple(cedex_points), tuple(external_points)
+        # Keep the effective rational calculation intact. Both interactive
+        # lookups use only the CEDEX column, even when its legend is hidden.
+        comparison = tuple(cedex_points), tuple(external_points)
+        if self._comparison_data == comparison:
+            self._refresh(self.plot.selected_period, self.plot.selected_ordinary)
+            return
+        cedex, external = comparison
+        self._comparison_data = comparison
+        self.rows = {p.period: p for p in self.model.points}
+        old = self.query_model
+        self.query_model = reference = cedex_frequency(cedex, self.model)
+        available = reference.accepted_flow is not None
+        has_external = any(p.flow is not None for p in external)
+        if has_external:
+            notice = 'Hay caudales punta calculados con Pd-Externa introducida por el usuario. '
+            if available:
+                notice += ('Las consultas de cuantiles y periodos de retorno usan solo Qp-CEDEX '
+                           'como referencia, a partir de los rásteres de Pd-CEDEX.')
+            else:
+                notice += 'Sin caudales Qp-CEDEX no se pueden consultar cuantiles ni periodos de retorno.'
+            self.reference_notice.setText(notice)
+        else:
+            self.reference_notice.clear()
+        self.reference_notice.setVisible(has_external)
+        self.extrapolation_check.setEnabled(available)
+        for spin, previous, current in ((self.flow_spin, old.accepted_flow, reference.accepted_flow),
+                                        (self.period_spin, old.accepted_period, reference.accepted_period)):
+            if not available:
+                spin.clear()
+            elif (not spin.isEnabled() or previous is None
+                  or spin.value() == round(previous, spin.decimals())):
+                blocked = spin.blockSignals(True)
+                spin.setValue(current)
+                spin.blockSignals(blocked)
+            spin.setEnabled(available)
         self._refresh(self.plot.selected_period, self.plot.selected_ordinary)
+        self.estimate_forward(add=False)
+        self.estimate_inverse(add=False)
 
     def _display_comparison(self):
         if self._comparison_data is None:
             return
         cedex, external = self._comparison_data
-        # A query adds a point, never a new anchor to the calculation model.
-        queries = [p for p in self.rows.values() if p.origin in
-                   ('Consulta T → Q', 'Extrapolación T → Q', 'Consulta Q → T')]
-        if queries:
-            reference = RationalFrequency(tuple(sorted(
-                (p for p in cedex if p.origin != ORDINARY_FLOOD), key=lambda p: p.period)),
-                self.model.accepted_period, self.model.accepted_flow)
-            for point in queries:
-                try:
-                    value = reference.flow_at(point.period, point.origin == 'Extrapolación T → Q')
-                except ValueError:
-                    value = None
-                if value is not None:
-                    cedex += (FrequencyPoint(point.period, value, point.origin, point.note),)
-                if external and (value is None or not math.isclose(value, point.flow)):
-                    external += (FrequencyPoint(point.period, point.flow, point.origin,
-                                                'Consulta sobre la serie con Pd externa.'),)
-        self.table.set_comparison(cedex, external)
-        self.plot.set_comparison(cedex, external)
+        # A query may add a CEDEX marker but can never create an external
+        # observation or an anchor for subsequent interpolation.
+        queries = tuple(p for p in self.rows.values() if p.origin in
+                        ('Consulta T → Q', 'Extrapolación T → Q', 'Consulta Q → T'))
+        self.table.set_comparison(cedex + queries, external)
+        self.plot.set_comparison(cedex + queries, external)
+
+    def _highlight_reference(self):
+        if self._comparison_data is not None:
+            self.plot.selected_source = 'cedex'
+            self.plot.update()
 
     def _select_flow_source(self, row, column):
         if self._comparison_data is None:
             return
-        default_external = self.table.item(row, 3).text() != ''
+        default_external = self.table.item(row, self.table.EXTERNAL_COLUMN).text() != ''
         source = 'external' if default_external and (column != 1 or self.table.item(row, 1).text() == '—') else 'cedex'
         if source in self.plot.hidden_series:
             source = 'cedex' if source == 'external' else 'external'
@@ -883,10 +892,8 @@ class RationalFrequencyWidget(QWidget):
     def _refresh(self, selected, ordinary=False):
         self.table.blockSignals(True)
         points = list(self.rows.values())
-        if self.model.ordinary_flood is not None:
-            points.append(self.model.ordinary_flood)
-        elif self._comparison_data:
-            points.extend(p for p in self._comparison_data[0] if p.origin == ORDINARY_FLOOD)
+        if self.query_model.ordinary_flood is not None:
+            points.append(self.query_model.ordinary_flood)
         ordered = sorted(points, key=lambda p: p.period)
         self.table.set_points(ordered)
         self.plot.points = tuple(ordered)
@@ -920,30 +927,40 @@ class RationalFrequencyWidget(QWidget):
     def _add(self, period, flow, origin, note=''):
         existing = next((p for p in self.rows if math.isclose(p, period, rel_tol=1e-10)), None)
         if existing is not None:
-            if self.rows[existing].flow is not None:
+            # A direct external result at T does not supply the CEDEX cell.
+            # Conversely, never add a second marker for a measured reference.
+            if any(t == existing for t, _ in self.query_model.known):
                 return existing
             period = existing
         self.rows[period] = FrequencyPoint(period, flow, origin, note)
         return period
 
+    def _use_ordinary_row(self, ordinary):
+        # If there is also a regular event with the same T, preserve the
+        # distinction between the two rows. Otherwise use the tabulated MCO.
+        return ordinary is not None and (self.plot.selected_ordinary or (
+            self._comparison_data is not None and ordinary.period not in self.rows))
+
     def estimate_forward(self, add=True):
         self._forward_timer.stop()
+        reference = self.query_model
+        if reference.accepted_flow is None:
+            self._forward_text = 'Sin caudales Qp-CEDEX.'
+            self._fit_forward_query()
+            return
         try:
             period = self.period_spin.value()
-            if self._manual and period == round(self.model.accepted_period, self.period_spin.decimals()):
-                period = self.model.accepted_period
-            ordinary = self.model.ordinary_flood
-            if (ordinary is not None and self.plot.selected_ordinary
+            if self._manual and period == round(reference.accepted_period, self.period_spin.decimals()):
+                period = reference.accepted_period
+            ordinary = reference.ordinary_flood
+            if (self._use_ordinary_row(ordinary)
                     and math.isclose(period, ordinary.period)):
                 self._forward_text = f'Caudal punta (m³/s): {display_flow(ordinary.flow)} (MCO)'
                 if add:
                     self.select_period(ordinary.period, True)
             else:
-                if self.table.needs_external_flow(period) and not any(
-                        p.period == period and p.flow is not None for p in self.model.points):
-                    raise ValueError('Faltan datos para calcular el caudal con Pd-Externo.')
-                flow = self.model.flow_at(period, allow_extrapolation=self.extrapolation_check.isChecked())
-                known = self.model.known
+                flow = reference.flow_at(period, allow_extrapolation=self.extrapolation_check.isChecked())
+                known = reference.known
                 extrapolated = period < known[0][0] or period > known[-1][0]
                 self._forward_text = (f'Caudal punta (m³/s): {display_flow(flow)}'
                                       + (' (extrapolado)' if extrapolated else ''))
@@ -953,6 +970,8 @@ class RationalFrequencyWidget(QWidget):
                     self._refresh(period)
                     if extrapolated:
                         self.plot.reset_view()
+            if add:
+                self._highlight_reference()
         except ValueError as error:
             self._forward_text = str(error)
         if self._embedded:
@@ -962,20 +981,25 @@ class RationalFrequencyWidget(QWidget):
 
     def estimate_inverse(self, add=True):
         self._inverse_timer.stop()
+        reference = self.query_model
+        if reference.accepted_flow is None:
+            self.inverse_result.setText('Sin caudales Qp-CEDEX.')
+            return
         try:
             flow = self.flow_spin.value()
-            # The manual form retains full precision, including a lone Qp.
-            # Its two-decimal display can otherwise fall outside the curve.
-            if self._manual and flow == round(self.model.accepted_flow, self.flow_spin.decimals()):
-                flow = self.model.accepted_flow
-            ordinary = self.model.ordinary_flood
-            if (ordinary is not None and self.plot.selected_ordinary
-                    and flow == round(ordinary.flow, self.flow_spin.decimals())):
+            # A rounded CEDEX endpoint can be just outside the original curve.
+            if (self._manual or self._comparison_data is not None) and flow == round(
+                    reference.accepted_flow, self.flow_spin.decimals()):
+                flow = reference.accepted_flow
+            ordinary = reference.ordinary_flood
+            if (self._use_ordinary_row(ordinary)
+                    and self.flow_spin.value() == round(ordinary.flow, self.flow_spin.decimals())):
                 self.inverse_result.setText(f'Periodo de retorno (T): {display(ordinary.period)} años (MCO)')
                 if add:
                     self.select_period(ordinary.period, True)
+                    self._highlight_reference()
                 return
-            periods, intervals = self.model.periods_at(flow)
+            periods, intervals = reference.periods_at(flow)
             texts = [display(period) for period in periods]
             texts += [f'{display(a)}–{display(b)}' for a, b in intervals]
             self.inverse_result.setText('Periodo de retorno (T): ' + '; '.join(texts) + ' años'
@@ -985,6 +1009,7 @@ class RationalFrequencyWidget(QWidget):
                 for period in periods + tuple(p for pair in intervals for p in pair):
                     selected = self._add(period, flow, 'Consulta Q → T')
                 self._refresh(selected)
+                self._highlight_reference()
         except ValueError as error:
             self.inverse_result.setText(str(error))
 
@@ -1055,6 +1080,11 @@ class BasinRationalFrequencyWidget(QWidget):
                   'manual' if record.get('status') == 'external' else 'raster')
                   for t, record in records.items()}
         result = context.get('flow_result') or {}
+        if self._hydrology is None:
+            # The frequency snapshot can arrive before the rainfall table.
+            for t, value in zip(PERIODS, (result.get('frequency') or {}).get('external_pd', ())):
+                if value is not None:
+                    points[t] = FrequencyPoint(t, value, 'manual')
         period = result.get('period')
         pd = result.get('inputs', {}).get('txtRainfall')
         manual = result.get('manual_rainfall')
@@ -1080,9 +1110,9 @@ class BasinRationalFrequencyWidget(QWidget):
                     points[period] = FrequencyPoint(period, stored, 'manual')
         curve = RationalFrequency(tuple(points[t] for t in sorted(points)), period, pd)
         if self.frequency is None:
-            self.pending_table.set_pending(curve, hydrology)
+            self.pending_table.set_pending(curve)
         else:
-            self.frequency.table.set_rainfall(curve, hydrology)
+            self.frequency.table.set_rainfall(curve)
             self._compare_flows(result, points)
 
     def _compare_flows(self, result, rainfall):
@@ -1103,8 +1133,7 @@ class BasinRationalFrequencyWidget(QWidget):
                                                         flow=model.ordinary_flood.flow)
         if self._hydrology is not None:
             model = frequency_after_edit(model, snapshot, external_pd)
-        changed = model != view.model
-        if changed:
+        if model != view.model:
             view.model = view.plot.model = model
             view.rows = {p.period: p for p in model.points}
         references = dict(zip(PERIODS, snapshot.get('cedex_flows', ())))
@@ -1120,22 +1149,17 @@ class BasinRationalFrequencyWidget(QWidget):
                     cedex.append(FrequencyPoint(t, references[t], 'CEDEX'))
             elif t in references:
                 cedex.append(FrequencyPoint(t, references[t], 'CEDEX', point.note if point.flow is None else ''))
-            elif t not in PERIODS and references and external_pd:
-                external.append(FrequencyPoint(t, point.flow, point.origin,
-                                               'Periodo de cálculo con la serie de Pd externa.'))
-            else:
+            elif t in PERIODS or not (references and external_pd):
+                # A nonstandard event fitted from mixed rainfall is neither
+                # a CEDEX anchor nor a direct result from a user-entered Pd.
                 cedex.append(point)
         ordinary = snapshot.get('cedex_ordinary_flood')
         if ordinary:
             cedex.append(FrequencyPoint(ordinary['period'], ordinary['flow'], ORDINARY_FLOOD))
-        elif model.ordinary_flood is not None and not references:
+        elif model.ordinary_flood is not None and not references and not external:
             cedex.append(model.ordinary_flood)
-        if model.ordinary_flood is not None and references and external_pd:
-            external.append(model.ordinary_flood)
+        # MCO is a fitted event, never an observation from a user-entered Pd.
         view.set_comparison(cedex, external)
-        if changed:
-            view.estimate_forward(add=False)
-            view.estimate_inverse(add=False)
 
     def set_query(self, query):
         self._query = query

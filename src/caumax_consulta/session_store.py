@@ -1603,6 +1603,12 @@ def _decode_single(document):
         else:
             _close(qdata['flow'], recorded['flow'], 'caudal racional conservado')
             _close(qdata['period'], recorded['period'], 'periodo racional conservado')
+            # Older projects could store the mixed fit as the regional MCO.
+            # Validate the original pair before updating the query and its snapshot.
+            from .rational_frequency import use_cedex_mco
+            if (recorded.get('frequency', {}).get('accepted_ordinary')
+                    and use_cedex_mco(recorded)):
+                qdata['flow'] = recorded['flow']
     else:
         qdata['period'] = _int(qdata['period'], 'periodo', 1)
     for key in ('x', 'y'):

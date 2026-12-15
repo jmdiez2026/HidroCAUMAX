@@ -165,7 +165,9 @@ class ContextTests(unittest.TestCase):
         rain['5']['mean_mm']=20.
         rain['5']['distribution']=encode_profile([20.],[1.],[0],'a'*64)
         state['basin_hydrology']['input_period']=math.sqrt(10)
+        state['basin_hydrology']['rainfall_overrides'] = {'2': 40.}
         context=ai.build_context(analysis,query,state)
+        self.assertEqual(context['daily_precipitation_mm']['2']['mean_mm'], 40.)
         selected=context['precipitation_query']
         self.assertAlmostEqual(selected['direct']['flow'],15.)
         self.assertAlmostEqual(selected['spatial_statistics_mm']['median_mm'],15.)

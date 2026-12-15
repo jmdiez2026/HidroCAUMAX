@@ -1348,6 +1348,46 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.dialog.txtP0.setText('13')
         self.assertIsNone(binding.flow_result)
 
+    def test_active_mco_uses_the_same_unmixed_peak_in_form_and_basin_query(self):
+        from caumax_consulta.rational_frequency import FrequencyPoint, ORDINARY_FLOOD, PERIODS
+        binding, detail, _ = self._save_fixture()
+        dialog = self.dialog
+        dialog.chkOrdinaryMaxFlood.setChecked(True)
+        self.bridge.register_basin_display(dialog, detail)
+        dialog.basinCalc.rain = dict(zip(PERIODS, (32.8, 42.8, 50.6, 61.07, 77.87, 99.67)))
+        reference = {t: FrequencyPoint(t, q, 'CEDEX') for t, q in
+                     zip(PERIODS, (6.02, 9.29, 11.86, 14.81, 19.52, 24.99))}
+        ordinary = FrequencyPoint(3.5, 8.17, ORDINARY_FLOOD)
+        edits = self.bridge._external_series(binding)
+        edits[2] = 39.
+        for pd5 in (None, 56.):
+            with self.subTest(pd5=pd5):
+                if pd5 is not None:
+                    edits[5] = pd5
+                self.bridge.calculation_started(dialog, 'flow')
+                dialog.txtResultFlow.setText('9.15')
+                dialog.txtResultReturnPeriod.setText('3.5')
+                event = dict(completed=True, flow_writes=['9.15'], period_writes=['3.5'],
+                             accepted_flow=9.15, accepted_period=3.5,
+                             supporting_flows=[p.flow for p in reference.values()])
+                direct = dict(reference)
+                direct[2] = FrequencyPoint(2., 7.5, 'Externo')
+                if pd5 is not None:
+                    direct[5] = FrequencyPoint(5., 11.5, 'Externo')
+                with patch('caumax_consulta.rational_frequency.rational_anchors', return_value=direct) as anchors, \
+                        patch('caumax_consulta.rational_layers_bridge.rational_anchors', return_value=reference), \
+                        patch('caumax_consulta.rational_layers_bridge._capture_ordinary_flood', return_value=ordinary):
+                    self.bridge.calculation_finished(dialog, 'flow', event)
+                query = detail.update_rational_query.call_args.args[0]
+                self.assertEqual(dialog.txtResultFlow.text(), '8.17')
+                self.assertEqual(query.flow, 8.17)
+                self.assertEqual(query.rational_context['flow_result'], binding.flow_result)
+                series = binding.flow_result['frequency']
+                self.assertEqual(series['cedex_ordinary_flood']['flow'], 8.17)
+                self.assertAlmostEqual(series['ordinary_flood']['flow'], 8.17)
+                self.assertEqual(anchors.call_args.kwargs['supporting'], ())
+                self.assertEqual(series['flows'], [p.flow for p in direct.values()])
+
     def test_only_new_accepted_flow_with_unchanged_inputs_is_attached_to_the_basin(self):
         self.bridge.on_basin_requested=Mock()
         binding=self.attach();self.complete_parameters(binding)

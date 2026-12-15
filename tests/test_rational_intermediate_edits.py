@@ -212,7 +212,8 @@ class RationalIntermediateEditsTests(unittest.TestCase):
             self.assertAlmostEqual(frequency['cedex_flows'][i], q(rain[t]))
         self.bridge._finish_edited_ordinary(self.binding, accepted)
         self.assertEqual(frequency['ordinary_flood']['period'], 3.5)
-        self.assertAlmostEqual(frequency['ordinary_flood']['flow'], (q(45.) + q(55.)) / 2)
+        # A T2 override alone must not supply a mixed MCO with the T5 raster.
+        self.assertEqual(frequency['ordinary_flood'], frequency['cedex_ordinary_flood'])
         self.assertEqual(frequency['cedex_ordinary_flood']['period'], 3.5)
         self.assertAlmostEqual(frequency['cedex_ordinary_flood']['flow'], (q(40.) + q(55.)) / 2)
         self.assertFalse(hasattr(d, 'fitted'))

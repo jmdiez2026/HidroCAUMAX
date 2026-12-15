@@ -172,7 +172,7 @@ class BasinHydrologyDialogTests(unittest.TestCase):
                          pos=QPoint(round(pixel.x()), round(pixel.y())))
         self.assertEqual(profile.selected, 3)
 
-        dialog.analysis_tabs.setCurrentIndex(1)
+        dialog.analysis_tabs.setCurrentIndex(2)
         self.app.processEvents()
         quantiles = dialog.quantiles_widget
         self.assertTrue(quantiles.table.isVisible())
@@ -204,7 +204,7 @@ class BasinHydrologyDialogTests(unittest.TestCase):
                 (profile.export, 'Perfil', 1),
                 (dialog.basin_hydrology_widget.precipitation_export, 'Pd-T', 2)):
             with self.subTest(export=name):
-                dialog.analysis_tabs.setCurrentIndex(2 if name == 'Pd-T' else 0)
+                dialog.analysis_tabs.setCurrentIndex(1 if name == 'Pd-T' else 0)
                 self.app.processEvents()
                 button = control.button
                 self.assertTrue(button.isVisible())

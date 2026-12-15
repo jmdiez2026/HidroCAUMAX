@@ -40,8 +40,13 @@ class ManualDischargeTests(unittest.TestCase):
         self.assertEqual(self.widget.pending_table.rowCount(), 6)
         source = ManualContext(rainfall={2: 35.5, 5: 48.})
         self.widget.update_result(event(tc='-'), source)
-        self.assertEqual(self.widget.pending_table.item(0, 2).text(), '35,50')
-        self.assertEqual(self.widget.pending_table.item(4, 2).text(), '86,81')
+        pending = self.widget.pending_table
+        self.assertEqual(pending.columnCount(), 3)
+        self.assertEqual([pending.horizontalHeaderItem(i).text() for i in range(3)],
+                         ['T\naños', 'Qp-CEDEX\n(m³/s)', 'Qp-Externo\n(m³/s)'])
+        self.assertEqual(pending.item(0, 1).text(), '—')
+        self.assertEqual(pending.item(4, 2).text(), '')
+        self.assertTrue(pending.needs_external_flow(100))
         self.widget.update_result(event(), source)
         view = self.widget.frequency
         self.assertEqual(view.table.item(4, 2).background().color().name(), '#dceeff')
@@ -121,17 +126,19 @@ class ManualDischargeTests(unittest.TestCase):
         self.widget.update_result(result, context)
         view = self.widget.frequency
         table = view.table
-        self.assertEqual(table.columnCount(), 4)
+        self.assertEqual(table.columnCount(), 3)
         self.assertEqual(table.item(4, 1).text(), f'{event(pd=77.87).flow:.2f}'.replace('.', ','))
-        self.assertEqual(table.item(4, 2).text(), '86,81')
-        self.assertEqual(table.item(4, 3).text(), '30,10')
+        self.assertEqual(table.item(4, 2).text(), '30,10')
         self.assertAlmostEqual(view.model.flow_at(100.), result.flow)
         self.assertEqual(view.model.periods_at(result.flow), ((100.,), ()))
         context.cedex[100] = 81.
         self.widget.update_result(result, context)
         self.assertIs(self.widget.frequency, view)
         self.assertEqual(table.item(4, 1).text(), f'{event(pd=81.).flow:.2f}'.replace('.', ','))
-        self.assertEqual(table.item(4, 3).text(), '30,10')
+        self.assertIn(table.item(4, 1).text(), view._forward_text)
+        self.assertEqual(view.flow_spin.value(), round(event(pd=81.).flow, 2))
+        self.assertIn('100 años', view.inverse_result.text())
+        self.assertEqual(table.item(4, 2).text(), '30,10')
 
     def test_single_manual_quantile_needs_no_spatial_source(self):
         result = event()
@@ -141,11 +148,58 @@ class ManualDischargeTests(unittest.TestCase):
         view = self.widget.frequency
         self.assertEqual(view.model.known, ((100, result.flow),))
         self.assertEqual(view.table.rowCount(), 6)
-        self.assertIn('30,10', view.forward_result.toolTip() or view.forward_result.text())
-        self.assertIn('100 años', view.inverse_result.text())
+        self.assertIn('Sin caudales Qp-CEDEX', view.reference_notice.text())
+        self.assertFalse(view.period_spin.isEnabled())
+        self.assertFalse(view.flow_spin.isEnabled())
+        self.assertEqual(view.table.item(4, 2).text(), '30,10')
+        self.assertNotIn('30,10', view._forward_text)
         self.assertTrue(view.extrapolation_check.isHidden())
         with self.assertRaises(ValueError):
             view.model.flow_at(101)
+
+    def test_manual_lookups_use_raster_anchors_even_when_hidden_or_replaced(self):
+        external = event(10., pd=60.)
+        context = ManualContext(rainfall={5: 42., 10: 60.}, cedex={5: 42., 10: 50.},
+                                manual_periods=frozenset({10}))
+        self.widget.update_result(external)
+        view = self.widget.frequency
+        self.assertFalse(view.period_spin.isEnabled())
+        self.widget.update_result(external, context)
+        view = self.widget.frequency
+        self.assertTrue(view.period_spin.isEnabled())
+        self.assertEqual(view.model.flow_at(10), external.flow)
+        self.assertAlmostEqual(view.query_model.flow_at(10), event(10, pd=50.).flow)
+        view.plot.hidden_series.add('cedex')
+        view.period_spin.setValue(7.5)
+        view.estimate_forward()
+        row = view.table.currentRow()
+        self.assertAlmostEqual(view.rows[7.5].flow, view.query_model.flow_at(7.5))
+        self.assertEqual(view.table.item(row, 2).text(), '')
+        view.flow_spin.setValue(round(external.flow, 2))
+        view.estimate_inverse()
+        self.assertIn('fuera', view.inverse_result.text())
+        self.assertEqual([p.period for p in view.plot._comparison['external']], [10.])
+
+    def test_custom_external_result_needs_an_explicit_pd_for_that_period(self):
+        context = ManualContext(rainfall={5: 55., 10: 60.}, cedex={5: 42., 10: 50.},
+                                manual_periods=frozenset({5, 10}))
+        entered = event(7.5, pd=57.)
+        self.widget.update_result(entered, context)
+        view = self.widget.frequency
+        self.assertEqual([p.period for p in view.plot._comparison['external']], [5, 7.5, 10])
+        self.assertEqual(view.table.item(2, 2).text(), f'{entered.flow:.2f}'.replace('.', ','))
+        self.assertNotEqual(view.query_model.flow_at(7.5), entered.flow)
+        view.estimate_forward()
+        self.assertEqual(view.table.item(2, 1).text(), f'{view.query_model.flow_at(7.5):.2f}'.replace('.', ','))
+        self.assertEqual(view.table.item(2, 2).text(), f'{entered.flow:.2f}'.replace('.', ','))
+        # Identical numbers with a calculated Pd are not another observation.
+        calculated = event(7.5, pd=57.)
+        calculated.origins['pd'] = 'calculated'
+        self.widget.update_result(calculated, context)
+        view = self.widget.frequency
+        self.assertEqual([p.period for p in view.plot._comparison['external']], [5, 10])
+        view.estimate_forward()
+        self.assertEqual(view.table.item(2, 2).text(), '')
 
     def test_exact_active_anchor_and_common_manual_correctors(self):
         context = ManualContext(rainfall={2: 42, 25: 79, 100: 200}, climate={2: 0, 25: 10, 100: 50},
@@ -179,7 +233,8 @@ class ManualDischargeTests(unittest.TestCase):
         view = self.widget.frequency
         self.assertEqual(view.model.known, ((37.25, 0),))
         self.assertEqual(view.period_spin.value(), 37.25)
-        self.assertIn('37,25 años', view.inverse_result.text())
+        self.assertFalse(view.flow_spin.isEnabled())
+        self.assertIn('Qp-CEDEX', view.inverse_result.text())
         for invalid in (event(area=51), event(tc='-'), event(t=501), None):
             self.widget.update_result(invalid)
             self.assertIsNone(self.widget.frequency)

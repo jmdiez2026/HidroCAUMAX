@@ -26,7 +26,7 @@ class RationalMorphologyRowTests(unittest.TestCase):
             values=dict(self.dialog.analysis.values, **self.values))
         self.dialog._display_analysis()
         self.dialog.show()
-        self.dialog.analysis_tabs.setCurrentIndex(2)
+        self.dialog.analysis_tabs.setCurrentIndex(1)
         self.case.fixture.app.processEvents()
 
     def test_three_rows_have_opaque_lightened_background_in_every_column(self):
