@@ -217,6 +217,7 @@ class RationalLayersBridge(QObject):
         self.on_basin_refined = on_basin_refined
         self._running = False
         self._bindings = {}
+        self._pinned_manual = set()
         # Separate studies by outlet and source files, including their revisions.
         self._external_pd = {}
         from .recommended_p0 import RecommendedP0Presentation
@@ -239,6 +240,10 @@ class RationalLayersBridge(QObject):
         self.timer.stop()
         for key in tuple(self._bindings):
             self._detach(key)
+        for dialog in tuple(self._pinned_manual):
+            if not sip.isdeleted(dialog):
+                dialog.reject()  # Emit finished even when temporarily hidden.
+        self._pinned_manual.clear()
 
     def _canvas_crs(self):
         return QgsCoordinateReferenceSystem(self.iface.mapCanvas().mapSettings().destinationCrs())
@@ -1254,8 +1259,9 @@ class RationalLayersBridge(QObject):
             if complete_signal is not None:
                 self._connect(binding, complete_signal, lambda *_: self._queue_picked_point(binding),
                               external_sender=tool)
-        self._connect(binding, dialog.finished, lambda *unused: self._detach(key))
-        self._connect(binding, dialog.destroyed, lambda *unused: self._detach(key, destroying=True))
+        self._connect(binding, dialog.finished, lambda *unused: self._detach(key, native_closed=True))
+        self._connect(binding, dialog.destroyed,
+                      lambda *unused: self._detach(key, destroying=True, native_closed=True))
         try:
             self._accept_parameters(binding, observed=False)
         except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
@@ -2918,13 +2924,16 @@ class RationalLayersBridge(QObject):
             except RuntimeError:
                 pass
 
-    def _detach(self, key, *, destroying=False):
+    def _detach(self, key, *, destroying=False, native_closed=False):
         binding = self._bindings.pop(key, None)
         if binding is None:
             return
         if binding.manual_mode is not None:
             try:
-                binding.manual_mode.deactivate(destroying=destroying)
+                pinned = binding.manual_mode.deactivate(destroying=destroying, keep_pinned=native_closed)
+                if pinned is not None:
+                    self._pinned_manual.add(pinned)
+                    pinned.finished.connect(lambda *args: self._pinned_manual.discard(pinned))
             except RuntimeError:
                 pass
         self._restore_precipitation_rain(binding)

@@ -379,7 +379,6 @@ def _show_restored_basin(plugin, native, saved, kind):
                                  plugin._forget(host, current))
         results.destroyed.connect(lambda *args, host=native, current=results:
                                   plugin._forget(host, current))
-        native.finished.connect(lambda _result, current=results: current.close())
         results.show()
         results.raise_()
         results.activateWindow()

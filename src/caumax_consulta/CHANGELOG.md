@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.147 · Fijar la ventana de análisis (15/12/2026)
+
+- Usa la chincheta de la esquina superior derecha del análisis de caudales máximos (SNCZI) o del Método Racional (IC-5.2). Con la chincheta verde, el análisis permanece en primer plano y sigue abierto al cerrar su ventana de CAUMAX. Con la chincheta inclinada, ambas ventanas se cierran juntas al cerrar CAUMAX. Puedes cerrar solo el análisis en cualquier momento.
+- La selección temporal de un punto en el mapa conserva el análisis. Los proyectos recuperados respetan la misma preferencia. Cambiar la chincheta conserva la pestaña, la posición y el tamaño de la ventana.
+- QGIS recuerda la elección por separado para caudales máximos, Método Racional automático y modo manual. De inicio se conserva el comportamiento anterior de cada uno. Los dos primeros aparecen fijados y el manual se cierra con su formulario. Si fijas el análisis manual, podrás seguir editando y guardar la aplicación después de cerrar CAUMAX.
+
 # HidroCAUMAX 1.0.146 · Fechas y cambios de superficie en Vista 3D (15/12/2026)
 
 - En **Vista 3D → Satélite → Fechas**, indica dos días y pulsa **Consultar Sentinel-2**. El visor lista las tomas disponibles alrededor de cada día, la separación en días y el porcentaje de nubes de las teselas. Puedes ajustar el intervalo de búsqueda y la nubosidad. Si escribes el mismo día en A y B, el visor propone una toma anterior y otra posterior al suceso cuando las hay. Revisa las fechas seleccionadas antes de pulsar **Aplicar y comparar**.

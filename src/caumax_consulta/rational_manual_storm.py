@@ -6,6 +6,7 @@ from qgis.PyQt.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+from .analysis_pin import AnalysisPinButton
 from .native_decimal import format_decimal
 from .rational_export import application_button
 from .rational_manual_series import ManualSeries, SeriesEditor
@@ -57,6 +58,9 @@ class ManualStormDialog(QDialog):
         self.header.setToolTip('El área procede del Método racional. El círculo de estudio '
                                'solo se utiliza para consultar los rásteres.')
         summary.addWidget(self.header, 1)
+        # Manual studies are owned by the form until its bridge releases them.
+        self.pin_button = AnalysisPinButton(banner, self, None, 'manual', default=False)
+        summary.addWidget(self.pin_button, 0, Qt.AlignTop)
         self.save_project_button = application_button(banner)
         summary.addWidget(self.save_project_button, 0, Qt.AlignTop | Qt.AlignRight)
         outer.addWidget(banner)
@@ -279,4 +283,5 @@ class ManualStormDialog(QDialog):
                 widget.dispose()
         self._storm_export_controller.dispose()
         self.storm_blocks_widget.dispose()
-        self.close()
+        if self.isVisible():
+            self.close()

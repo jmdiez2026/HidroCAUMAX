@@ -22,6 +22,7 @@ from qgis.core import (
 )
 from qgis.gui import QgsRubberBand, QgsVertexMarker
 
+from .analysis_pin import AnalysisPinButton
 from .parameter_schema import (
     MORPHOLOGY_TABLE_METRICS, format_value,
     interpret_value, interpretation_reference, morphology_table_label, morphology_table_value,
@@ -217,9 +218,6 @@ class BasinDialog(QDialog):
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.setModal(False)
         self.setWindowModality(Qt.NonModal)
-        # Keep the independent analysis visible when another CAUMAX dialog
-        # takes focus. Apply to both IC-5.2 and SNCZI.
-        self.setWindowFlag(Qt.WindowStaysOnTopHint, True)
         self._place_once = True
         self._initial_placement_done = False
         if is_rational_query(query):
@@ -722,6 +720,10 @@ class BasinDialog(QDialog):
         self._update_context()
         resolution_help.setWordWrap(True)
         resolution_layout.addWidget(resolution_help)
+        self.pin_button = AnalysisPinButton(
+            resolution_group, self, source_window if independent_window else None,
+            'rational' if is_rational_query(query) else 'snczi')
+        resolution_group.installEventFilter(self)
         self._resolution_checks_widget = QWidget(resolution_group)
         self._resolution_checks_layout = QGridLayout(self._resolution_checks_widget)
         self._resolution_checks_layout.setContentsMargins(0, 0, 0, 0)
@@ -953,10 +955,11 @@ class BasinDialog(QDialog):
         for signal in self._preview_signals:
             signal.connect(self._preview)
         QgsProject.instance().writeProject.connect(self._preserve_working_crops)
-        # Closing the native CAUMAX window must not close its independent
-        # analysis. Keep the existing SNCZI invalidation on a changed query.
+        # A change of point still invalidates SNCZI, even when pinned.
         if (parent is not None and not is_rational_query(query)
                 and saved_session is None):
+            if independent_window:
+                source_window.destroyed.connect(self._source_destroyed)
             for name in ('txtX', 'txtY'):
                 field = getattr(parent, name, None)
                 if field is not None:
@@ -1097,6 +1100,13 @@ class BasinDialog(QDialog):
             self._placement_timer.start(0)
 
     def eventFilter(self, watched, event):
+        if (watched is getattr(self, 'resolution_group', None)
+                and event.type() in (QEvent.Resize, QEvent.Show)):
+            # Use the free end of the group title, above the explanatory text.
+            pin = self.pin_button
+            top = watched.contentsMargins().top() + watched.layout().contentsMargins().top()
+            pin.setFixedHeight(min(25, max(1, top - 2)))
+            pin.move(max(0, watched.width() - pin.width() - 3), 0)
         if (not getattr(self, '_disposed', True)
                 and not self._initial_placement_done
                 and watched is getattr(self, '_qgis_window', None)
@@ -1530,6 +1540,11 @@ class BasinDialog(QDialog):
             self.table.item(row, 2).setText('')
             self.table.item(row, 2).setToolTip('')
         self._row_timer.start(0)
+
+    def _source_destroyed(self):
+        # The native fields are about to be deleted by Qt. Disconnecting
+        # their bound signals later can dereference freed widgets in PyQt.
+        self._parent_connections.clear()
 
     def _connect_parent(self, signal, slot):
         signal.connect(slot)

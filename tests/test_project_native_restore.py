@@ -250,6 +250,11 @@ def test_restored_project_registers_its_normal_reselection_callback(monkeypatch,
     source='rational' if kind=='rational' else 'caumax_raster'
     result=restore._show_restored_basin(plugin,native,saved(source),kind)
     assert plugin._dialogs[native] is result
+    # Only the analysis window knows whether it is pinned. Reopening a saved
+    # study must not install a second, unconditional close callback.
+    for handler in native.finished.handlers:
+        handler(0)
+    result.close.assert_not_called()
     result.set_new_selection_handler.assert_called_once()
     if kind=='rational':
         start,=result.set_new_selection_handler.call_args.args

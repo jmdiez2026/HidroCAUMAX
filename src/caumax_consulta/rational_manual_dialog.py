@@ -736,6 +736,29 @@ class ManualRationalPanel(QWidget):
         except (RuntimeError, ValueError, TypeError, QgsCsException) as error:
             self.point_status.setText('No se pudo consultar el punto: ' + str(error))
 
+    def detach_pinned_analysis(self):
+        """Transfer this live form and its series to its visible IC-5.2 window."""
+        storm = self._storm
+        if (storm is None or sip.isdeleted(storm) or not storm.isVisible()
+                or not storm.pin_button.isChecked()):
+            return None
+        self._finish_pick(restore_dialog=False)
+        self.visibility.restore()
+        # Reparent before Qt deletes the native dialog's children. Keep this
+        # form hidden for edits, recalculation and saving precisely this study.
+        state = storm.windowState()
+        bounds = storm.normalGeometry() if storm.isMaximized() or storm.isMinimized() else storm.geometry()
+        storm.setParent(self.iface.mainWindow(), storm.windowFlags())
+        self.hide()
+        self.setParent(storm)
+        self.owner = storm
+        storm.finished.connect(self.dispose)
+        if bounds.isValid():
+            storm.setGeometry(bounds)
+        storm.setWindowState(state)
+        storm.show()
+        return storm
+
     def _dispose_analysis(self):
         if self._storm is not None and not sip.isdeleted(self._storm):
             self._storm.dispose()
@@ -809,20 +832,25 @@ class RationalManualMode(QObject):
         root.invalidate()
         root.activate()
 
-    def deactivate(self, *, destroying=False):
+    def deactivate(self, *, destroying=False, keep_pinned=False):
         panel = self.panel
         if panel is None:
             return
         self.panel = None
+        pinned = None
         if not sip.isdeleted(panel):
-            panel.dispose()
+            if keep_pinned:
+                pinned = panel.detach_pinned_analysis()
+            if pinned is None:
+                panel.dispose()
         if destroying or sip.isdeleted(self.dialog):
-            return
+            return pinned
         dialog = self.dialog
         dialog.setProperty(MANUAL_PROPERTY, False)
-        dialog.layout().removeWidget(panel)
-        panel.hide()
-        panel.deleteLater()
+        if pinned is None and not sip.isdeleted(panel):
+            dialog.layout().removeWidget(panel)
+            panel.hide()
+            panel.deleteLater()
         for widget, visible in self._hidden:
             if not sip.isdeleted(widget):
                 widget.setVisible(visible)
@@ -838,3 +866,4 @@ class RationalManualMode(QObject):
         dialog.layout().invalidate()
         dialog.layout().activate()
         dialog.resize(self._size)
+        return pinned

@@ -4,9 +4,9 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from qgis.PyQt.QtCore import QCoreApplication, QEvent, QPoint, QRect, Qt
+from qgis.PyQt.QtCore import QCoreApplication, QEvent, QPoint, QRect, QSettings, Qt
 from qgis.PyQt.QtTest import QTest
-from qgis.PyQt.QtWidgets import QDialog, QMainWindow
+from qgis.PyQt.QtWidgets import QDialog, QLineEdit, QMainWindow, QRadioButton
 
 import test_rational_basin_dialog as fixtures
 from caumax_consulta.basin_dialog import (
@@ -57,6 +57,14 @@ class BasinPlacementGeometryTests(unittest.TestCase):
 
 class BasinDialogPlacementTests(unittest.TestCase):
     def setUp(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.settings = QSettings(str(Path(folder.name) / 'pins.ini'), QSettings.IniFormat)
+        settings = patch('caumax_consulta.analysis_pin.QSettings', return_value=self.settings)
+        settings.start()
+        self.addCleanup(settings.stop)
         self.case = fixtures.RationalBasinDialogTests()
         self.case.setUp()
         self.addCleanup(self.case.doCleanups)
@@ -145,6 +153,88 @@ class BasinDialogPlacementTests(unittest.TestCase):
                 self.assertFalse(sip.isdeleted(dialog))
                 self.assertTrue(dialog.isVisible())
 
+    def _open_pair(self, kind):
+        source = QDialog(self.host)
+        source.setAttribute(Qt.WA_DontShowOnScreen)
+        source.show()
+        dialog = self.make_dialog(kind, source)
+        self.show(dialog)
+        return source, dialog
+
+    def test_unpinned_analysis_closes_only_with_its_source(self):
+        for kind in ('rational', 'snczi'):
+            with self.subTest(kind=kind):
+                source, dialog = self._open_pair(kind)
+                pin = dialog.pin_button
+                self.assertTrue(pin.isVisible() and pin.isChecked())
+                self.assertFalse(pin.icon().isNull())
+                self.assertLess(pin.geometry().bottom(), dialog.resolution_help.geometry().top())
+                self.assertLessEqual(pin.geometry().right(), dialog.resolution_group.width())
+                dialog.resize(520, 425)
+                dialog.move(65, 75)
+                dialog.analysis_tabs.setCurrentIndex(1)
+                self.app.processEvents()
+                previous = dialog.geometry()
+                QTest.mouseClick(pin, Qt.LeftButton)
+                self.app.processEvents()
+                self.assertFalse(pin.isChecked())
+                self.assertFalse(dialog.windowFlags() & Qt.WindowStaysOnTopHint)
+                self.assertTrue(dialog.isVisible())
+                self.assertEqual(dialog.geometry(), previous)
+                self.assertEqual(dialog.analysis_tabs.currentIndex(), 1)
+                another = QDialog(self.host)
+                another.show()
+                another.reject()
+                source.hide()
+                self.app.processEvents()
+                self.assertTrue(dialog.isVisible())
+                source.show()
+                source.close()
+                self.assertTrue(dialog._disposed)
+                self.assertFalse(dialog.isVisible())
+
+    def test_pin_is_remembered_per_method_and_can_be_reactivated(self):
+        source, dialog = self._open_pair('snczi')
+        dialog.pin_button.click()
+        dialog.close()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        self.assertTrue(source.isVisible())
+        source.reject()  # No callback on the deleted analysis.
+        source, dialog = self._open_pair('snczi')
+        other, rational = self._open_pair('rational')
+        self.assertFalse(dialog.pin_button.isChecked())
+        self.assertFalse(dialog.windowFlags() & Qt.WindowStaysOnTopHint)
+        self.assertTrue(rational.pin_button.isChecked())
+        dialog.pin_button.click()
+        self.assertTrue(dialog.windowFlags() & Qt.WindowStaysOnTopHint)
+        source.reject()
+        self.assertTrue(dialog.isVisible())
+        self.assertTrue(rational.isVisible())
+        other.close()
+
+    def test_unpinned_hidden_analysis_is_disposed_when_source_closes(self):
+        for kind in ('rational', 'snczi'):
+            with self.subTest(kind=kind):
+                source, dialog = self._open_pair(kind)
+                dialog.pin_button.click()
+                dialog.hide()
+                source.reject()
+                self.assertTrue(dialog._disposed)
+
+    def test_unpinned_source_destroyed_without_finished_and_maximized_toggle(self):
+        from qgis.PyQt import sip
+        for kind in ('rational', 'snczi'):
+            with self.subTest(kind=kind):
+                source, dialog = self._open_pair(kind)
+                dialog.showMaximized()
+                self.app.processEvents()
+                dialog.pin_button.click()
+                self.app.processEvents()
+                self.assertTrue(dialog.isMaximized())
+                sip.delete(source)
+                self.assertFalse(dialog.isVisible())
+                self.assertTrue(dialog._disposed)
+
     def test_native_source_destroyed_keeps_analysis_and_user_position(self):
         from qgis.PyQt import sip
 
@@ -153,6 +243,10 @@ class BasinDialogPlacementTests(unittest.TestCase):
                 source = QDialog(self.host)
                 source.setAttribute(Qt.WA_DontShowOnScreen)
                 source.setAttribute(Qt.WA_DeleteOnClose)
+                # The official SNCZI dialog owns the fields connected to the
+                # basin. Their signal wrappers cannot outlive their senders.
+                source.txtX, source.txtY = QLineEdit(source), QLineEdit(source)
+                source.buttonsAndLayers = {QRadioButton(source): 'flow_5'}
                 source.show()
                 dialog = self.make_dialog(kind, source)
                 self.show(dialog)
@@ -167,6 +261,7 @@ class BasinDialogPlacementTests(unittest.TestCase):
 
                 self.assertTrue(sip.isdeleted(source))
                 self.assertFalse(sip.isdeleted(dialog))
+                self.assertFalse(dialog._parent_connections)
                 self.assertTrue(dialog.isVisible())
                 self.assertEqual(dialog.geometry(), chosen)
                 dialog.close()
