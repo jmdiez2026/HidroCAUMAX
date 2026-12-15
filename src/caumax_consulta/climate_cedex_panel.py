@@ -18,9 +18,10 @@ from .climate_cedex import SCENARIOS, HORIZONS, period_anchors, resolve_sources,
 from .climate_cedex import resolve_complete_sources, complete_factor_statistics, coverage_notice
 from .climate_coverage import BASIS, resolve_operational_sources, operational_factor_statistics
 from .climate_cedex_style import DEFAULT_RAMP, apply_ccc_style
-from .po_clip import (PoClipTask, discard_crop_output,
+from .po_clip import (CLIP_VIEW_FILES_PROPERTY, PoClipTask, discard_crop_output,
                       export_clipped_raster, publish_clipped_raster)
 from .storage_layout import results_directory
+from .working_crops import retire_working_crop, track_working_crop
 
 OWNER = 'HidroCAUMAX/climate_ccc'
 TITLE = 'Efecto del Cambio Climático (CEDEX)'
@@ -498,11 +499,14 @@ class ClimateCedexPanel(QGroupBox):
                              'Primero pulsa Calcular variables intermedias en Método racional para activar la consulta recuperada.')
         self.reset.setToolTip('Restaura Ccc = 0,00 % y recalcula sin corrección climática; requiere una alternativa aplicada.')
         active = ready and self._active is not None and Path(self._active['path']).is_file()
-        clipped = active and self._clip_path is not None and self._clip_path.is_file()
-        self.clip.setEnabled(active)
+        published = self._layer(self._clip_layer_id) is not None
+        clipped = active and published and self._clip_path is not None and self._clip_path.is_file()
+        editing = self._editor is not None or self._edit_task is not None
+        self.clip.setEnabled(active or (published and editing))
         self.export.setEnabled(bool(clipped))
         self.edit.setEnabled(bool(clipped))
-        self.clip.setToolTip('Aplica primero una alternativa Ccc para recortar su capa con la cuenca.')
+        self.clip.setToolTip('Retirar el recorte de QGIS sin cambiar la Ccc aplicada.' if published else
+                             'Recortar la alternativa Ccc aplicada con la cuenca activa.')
         self.export.setToolTip('Genera primero el recorte Ccc; después puedes exportarlo como GeoTIFF.')
         self.edit.setToolTip('Genera primero el recorte Ccc; después puedes editar sus celdas.')
         for box in (*self.scenarios.values(), *self.horizons.values()):
@@ -693,6 +697,8 @@ class ClimateCedexPanel(QGroupBox):
         self._active = dict(record)
         self._clip_path = Path(record['edited_clip_path']) if record.get('edited') else None
         self._clip_digest = record.get('edited_clip_sha256')
+        if crop_layer is not None:
+            self._track_crop(crop_layer)
         self._set_status('')
         self.refresh_context()
 
@@ -707,24 +713,49 @@ class ClimateCedexPanel(QGroupBox):
         self.refresh_context()
 
     def _clip(self, *args):
+        if self._editor is not None or self._edit_task is not None:
+            self._set_status('Finaliza la edición del ráster Ccc antes de retirar el recorte.')
+            return
         self.refresh_context()
         context = self._context()
         if not self.clip.isEnabled() or context is None:
             return
-        if self._clip_path is not None and self._clip_path.is_file():
-            # Never discard an edited crop just because Recorte is pressed again.
-            layer = self._layer(self._clip_layer_id)
-            if layer is not None:
-                node = QgsProject.instance().layerTreeRoot().findLayer(layer.id())
-                if node is not None:
-                    node.setItemVisibilityChecked(True)
-                self._set_status('')
+        layer = self._layer(self._clip_layer_id)
+        if layer is not None:
+            views = layer.customProperty(CLIP_VIEW_FILES_PROPERTY, [])
+            expected = Path(views[0]) if views else self._clip_path
+            if layer.customProperty(OWNER, '') != self._token or Path(layer.source().split('|', 1)[0]) != expected:
+                self._set_status('La capa ha cambiado de origen. Se conserva en QGIS.')
                 return
+            if layer.isEditable() or layer.dataProvider().isEditable():
+                self._set_status('Finaliza la edición del ráster Ccc antes de retirar el recorte.')
+                return
+            working_path = self._working_path(layer)
+            self._remove_layer(self._clip_layer_id)
+            self._clip_layer_id = None
+            if working_path is not None:
+                retire_working_crop(self.owner, working_path, QgsProject.instance())
+            if not self._active.get('edited'):
+                self._clip_path = self._clip_digest = None
+            self._set_status('Recorte retirado. Se mantiene la Ccc aplicada.')
+            self._controls()
+            return
+        if self._clip_path is not None and self._clip_path.is_file():
             try:
-                self._publish_crop(self._clip_path, self._active, context[0], register=False)
+                if self._active.get('edited'):
+                    from .crop_edit import read_edit_grid
+                    read_edit_grid(self._clip_path, self._active['path'], 'ccc', context[2],
+                                   expected_sha256=self._clip_digest)
+                layer = self._publish_crop(self._clip_path, self._active, context[0], register=False)
+                if self._active.get('edited'):
+                    self._track_crop(layer)
+                self._set_status('')
                 self._controls()
             except Exception as error:
                 self._warn(error)
+            return
+        if self._active.get('edited'):
+            self._warn('Falta el archivo de la edición Ccc aplicada.')
             return
         analysis, period, fingerprint = context
         try:
@@ -743,6 +774,19 @@ class ClimateCedexPanel(QGroupBox):
             self._crop_task = None
             self._warn(error)
             self._controls()
+
+    def _working_path(self, layer):
+        # The edited GeoTIFF is an input to the active calculation. Only
+        # its transient VRT and mask may be retired when hiding the layer.
+        if self._active.get('edited'):
+            views = layer.customProperty(CLIP_VIEW_FILES_PROPERTY, [])
+            return Path(views[0]) if views else None
+        return self._clip_path
+
+    def _track_crop(self, layer):
+        path = self._working_path(layer)
+        if path is not None:
+            track_working_crop(self.owner, path, layer, QgsProject.instance())
 
     def _active_context(self, identity):
         context = self._context()
@@ -783,9 +827,10 @@ class ClimateCedexPanel(QGroupBox):
         try:
             if not success or task.result is None:
                 raise ValueError(task.error or 'No se ha completado el recorte.')
-            self._publish_crop(task.result, self._active, self.owner.analysis)
+            layer = self._publish_crop(task.result, self._active, self.owner.analysis)
             self._clip_path = Path(task.result)
             self._clip_digest = None
+            self._track_crop(layer)
             self._set_status('')
         except Exception as error:
             discard_crop_output(task.result)
@@ -895,6 +940,7 @@ class ClimateCedexPanel(QGroupBox):
             self._active = record
             self._clip_path = Path(task.path)
             self._clip_digest = task.result['edited_clip_sha256']
+            self._track_crop(layer)
             for row, old in enumerate(self._records):
                 if old.get('path') == record['path']:
                     self._records[row] = record

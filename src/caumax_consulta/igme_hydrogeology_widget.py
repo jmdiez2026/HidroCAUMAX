@@ -72,7 +72,8 @@ class IgmeHydrogeologyWidget(QGroupBox):
         self._actions_columns = None
         layout.addWidget(toolbar)
         self.clip_button = self._button('Recorte capa IGME', 'recorte_hysogs.svg',
-                                       'Mostrar en QGIS el recorte hidrogeológico de la divisoria activa.')
+                                       'Mostrar el recorte hidrogeológico de la divisoria activa. Vuelve a pulsar '
+                                       'para retirarlo y borrar la copia de trabajo si no está guardada ni en uso.')
         self.export_button = self._button('Exportar capa IGME', 'exportar_po_modelo2.svg',
                                          'Guardar el recorte estricto de la divisoria como GeoPackage.')
         self.buffer_check = QCheckBox('Buffer', self)

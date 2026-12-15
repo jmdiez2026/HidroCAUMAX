@@ -39,7 +39,7 @@ jobs:
           timeout --signal=TERM --kill-after=5s 180s /usr/bin/python3 -m unittest \
             test_erosivity_source test_erosivity_reference test_basin_erosivity \
             test_erosivity_widget test_erosivity_dialog \
-            test_basin_torrentiality test_torrentiality_widget test_torrentiality_dialog \
+            test_basin_torrentiality test_torrentiality_widget test_torrentiality_dialog test_factor_clip_toggle \
             test_basin_hydrology test_crop_edit test_session_store \
             test_map_services test_reference_cleanup -v
       - name: Validar duración, gráficas, tablas y exportación del aguacero

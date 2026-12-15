@@ -15,8 +15,10 @@ from qgis.core import (
 
 from .basin_hydrology import basin_fingerprint
 from .delineation_cleanup import IGME_OWNER
+from .generated_cleanup import register_dataset
 from .igme_hydrogeology_source import IGME_ATTRIBUTION
 from .storage_layout import results_directory
+from .working_crops import remove_vector_crop, track_working_crop
 
 
 _BUFFER_METRES = 500
@@ -124,7 +126,7 @@ class IgmeHydrogeologyController(QObject):
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._calculate)
-        self.widget.clip_requested.connect(self.show_clip)
+        self.widget.clip_requested.connect(self._toggle_clip)
         self.widget.export_requested.connect(self.export)
         self.widget.buffer_changed.connect(self._toggle_buffer)
         self._map_link = dialog._vector_map_link.register(
@@ -188,6 +190,12 @@ class IgmeHydrogeologyController(QObject):
         if self._show_on_map:
             self.show_clip()
 
+    def _toggle_clip(self):
+        if self._basin_layer() is None:
+            self.show_clip()
+        else:
+            remove_vector_crop(self, IGME_OWNER)
+
     def show_clip(self):
         self._show_on_map = True
         if self.result is None:
@@ -217,6 +225,8 @@ class IgmeHydrogeologyController(QObject):
             path = work / f'IGME_{kind}_{uuid4().hex}.gpkg'
             _write(_vector(features, self.result.crs_wkt, name), path)
             self._paths[kind] = path
+            register_dataset(path, project=self.project)
+            track_working_crop(self.dialog, path, None, self.project)
         layer = QgsVectorLayer(f'{path}|layername=Hidrogeologia_IGME', name, 'ogr')
         if not layer.isValid():
             raise ValueError('QGIS no pudo abrir el recorte hidrogeológico.')

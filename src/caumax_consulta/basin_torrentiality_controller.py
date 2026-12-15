@@ -7,6 +7,7 @@ from qgis.PyQt.QtCore import QObject, QTimer, Qt
 from qgis.PyQt.QtWidgets import QDialog, QFileDialog
 from qgis.core import Qgis, QgsApplication, QgsCoordinateReferenceSystem, QgsProject, QgsTask
 
+from .basin_factor_clip import toggle_factor_preview, track_factor_preview
 from .basin_hydrology import basin_fingerprint
 from .basin_torrentiality import normalise_snapshot, ratio_result, source_path, torrentiality_mean
 from .storage_layout import results_directory
@@ -42,6 +43,8 @@ class BasinTorrentialityController(QObject):
         self._basis = self._key = self._record = None
         self._task = self._crop_task = self._edit_task = self._editor = None
         self._clip_path = self._clip_digest = self._clip_id = None
+        self._preview_paths = ()
+        self._edited_buffer = None
         self._generation = 0
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
@@ -105,7 +108,8 @@ class BasinTorrentialityController(QObject):
 
     def refresh(self):
         analysis, source, _ = self._context()
-        ready = bool(analysis is not None and source and self._record
+        ready = bool(analysis is not None and self._record
+                     and (source or self._clip_id or self._record.get('edited_clip_path'))
                      and self._record.get('status') in ('ok', 'partial'))
         self.widget.set_k_clip_available(ready and not self.dialog._saving_project)
         clipping = self._crop_task is not None or self._edit_task is not None or self._editor is not None
@@ -185,8 +189,9 @@ class BasinTorrentialityController(QObject):
         from .po_clip import PoClipTask
 
         analysis, source, key = self._context()
-        if (analysis is None or self.busy or self.dialog._saving_project
-                or not self._record or self._record['status'] not in ('ok', 'partial')):
+        if toggle_factor_preview(self, 'k', key):
+            return
+        if not source or not self._record or self._record['status'] not in ('ok', 'partial'):
             return
         try:
             destination = results_directory('KRecortes', create=True) / ('K_Cuenca_' + uuid4().hex + '.tif')
@@ -237,6 +242,7 @@ class BasinTorrentialityController(QObject):
         analysis = self.dialog.analysis
         record = ratio_result(record)
         normalise_snapshot(dict(version=1, basin_fingerprint=basin_fingerprint(analysis), result=record), analysis)
+        previous_ids = () if register_generated else set(self.project.mapLayers())
         layer = publish_clipped_raster(path, 'k', project=self.project,
             register_generated=register_generated,
             view_geometry=(analysis.geometry_wkb, analysis.crs_wkt), show_buffer=buffer_visible)
@@ -251,6 +257,7 @@ class BasinTorrentialityController(QObject):
         else:
             self._record = record
             self.widget.set_torrentiality_result(record)
+        track_factor_preview(self, layer, register_generated, previous_ids)
 
     def show_buffer(self, visible):
         from .po_clip import set_buffer_visible
@@ -457,10 +464,12 @@ class BasinTorrentialityController(QObject):
     def _drop_clip(self):
         layer_id, self._clip_id = self._clip_id, None
         self._clip_path = self._clip_digest = None
+        self._preview_paths = ()
+        self._edited_buffer = None
         if layer_id and self.project.mapLayer(layer_id) is not None:
             self.project.removeMapLayer(layer_id)
         self.widget.set_k_clip_export_available(False)
-        self.widget.set_clip_buffer_available('k', False)
+        self.widget.set_clip_buffer_available('k', False, visible=False)
 
     def clear(self):
         self.cancel()

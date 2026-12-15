@@ -7,6 +7,7 @@ from qgis.PyQt.QtCore import QObject, QTimer, Qt
 from qgis.PyQt.QtWidgets import QDialog, QFileDialog
 from qgis.core import Qgis, QgsApplication, QgsCoordinateReferenceSystem, QgsProject, QgsTask
 
+from .basin_factor_clip import toggle_factor_preview, track_factor_preview
 from .basin_hydrology import basin_fingerprint
 from .basin_erosivity import (R_UNITS, erosivity_mean, erosivity_result, normalise_snapshot,
                               source_path, unavailable_result)
@@ -54,6 +55,8 @@ class BasinErosivityController(QObject):
         self._clip_after_mean = False
         self._task = self._crop_task = self._edit_task = self._editor = None
         self._clip_path = self._clip_digest = self._clip_id = None
+        self._preview_paths = ()
+        self._edited_buffer = None
         self._generation = 0
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
@@ -185,7 +188,7 @@ class BasinErosivityController(QObject):
         from .po_clip import PoClipTask
 
         analysis, source, key = self._context()
-        if analysis is None or self.busy or self.dialog._saving_project:
+        if toggle_factor_preview(self, 'r', key):
             return
         if (key != self._key or not self._record
                 or self._record['status'] not in ('ok', 'partial')
@@ -244,6 +247,7 @@ class BasinErosivityController(QObject):
         analysis = self.dialog.analysis
         record = erosivity_result(record)
         normalise_snapshot(dict(version=1, basin_fingerprint=basin_fingerprint(analysis), result=record), analysis)
+        previous_ids = () if register_generated else set(self.project.mapLayers())
         layer = publish_clipped_raster(path, 'r', project=self.project,
             register_generated=register_generated,
             view_geometry=(analysis.geometry_wkb, analysis.crs_wkt), show_buffer=buffer_visible,
@@ -260,6 +264,7 @@ class BasinErosivityController(QObject):
         else:
             self._record = record
             self.widget.set_erosivity_result(record)
+        track_factor_preview(self, layer, register_generated, previous_ids)
 
     def show_buffer(self, visible):
         from .po_clip import set_buffer_visible
@@ -474,10 +479,12 @@ class BasinErosivityController(QObject):
     def _drop_clip(self):
         layer_id, self._clip_id = self._clip_id, None
         self._clip_path = self._clip_digest = None
+        self._preview_paths = ()
+        self._edited_buffer = None
         if layer_id and self.project.mapLayer(layer_id) is not None:
             self.project.removeMapLayer(layer_id)
         self.widget.set_r_clip_export_available(False)
-        self.widget.set_clip_buffer_available('r', False)
+        self.widget.set_clip_buffer_available('r', False, visible=False)
 
     def clear(self):
         self.cancel()

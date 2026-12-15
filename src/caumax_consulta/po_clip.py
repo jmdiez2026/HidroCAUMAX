@@ -300,13 +300,14 @@ def clip_layer_path(layer):
     return Path(layer.customProperty(CLIP_PATH_PROPERTY) or layer.source().split('|', 1)[0])
 
 
-def tracked_crop_files(path, layer, project):
+def tracked_crop_files(path, layer, project, *, views_only=False):
     """Record only the exact, registered files from a newly created crop."""
     from .crop_buffer_view import buffer_view_identity
     from .generated_cleanup import _family, _plain_file, _registry
 
     registered = _registry(project)
-    paths = (path, *layer.customProperty(CLIP_VIEW_FILES_PROPERTY, []))
+    views = layer.customProperty(CLIP_VIEW_FILES_PROPERTY, []) if layer is not None else ()
+    paths = views if views_only else (path, *views)
     result = {}
     for candidate in paths:
         for file in _family(Path(candidate)):

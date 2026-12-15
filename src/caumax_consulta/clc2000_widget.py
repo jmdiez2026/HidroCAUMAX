@@ -103,7 +103,8 @@ class Clc2000Widget(QGroupBox):
         controls.setSpacing(2)
         assets = Path(__file__).parent / 'assets'
         self.clip_button = self._button('Recorte capa CLC', QIcon(str(assets / 'recorte_hysogs.svg')),
-                                       'Mostrar el recorte CLC2000 de la divisoria activa.')
+                                       'Mostrar el recorte CLC2000 de la divisoria activa. Vuelve a pulsar '
+                                       'para retirarlo y borrar la copia de trabajo si no está guardada ni en uso.')
         self.wms_button = _LeftAlignedWmsButton(self._actions)
         self.wms_button.setObjectName('HidroCAUMAXClc2000WmsButton')
         self.wms_button.setIconSize(QSize(16, 16))

@@ -680,6 +680,10 @@ class _SingleLineResultRow(QScrollArea):
         self.fit_contents()
 
 
+_CLIP_TOGGLE_TIP = (' Vuelve a pulsar para retirar la capa de QGIS y borrar la copia de trabajo. '
+                    'Se conservan los originales, las exportaciones y los archivos en uso.')
+
+
 class BasinHydrologyWidget(QWidget):
     cancel_requested = pyqtSignal()
     changed = pyqtSignal()
@@ -809,7 +813,7 @@ class BasinHydrologyWidget(QWidget):
         self.po_export_button = QPushButton('Exportar capa Po', self.p0_group)
         for control, asset, tip in (
             (self.po_clip_button, 'recorte_po_modelo2.svg',
-             'Elegir el ráster P₀ de origen y recortarlo con la divisoria activa.'),
+             'Recortar esta capa de P₀ con la divisoria activa.' + _CLIP_TOGGLE_TIP),
             (self.po_export_button, 'exportar_po_modelo2.svg',
              'Exportar el recorte de P₀ como GeoTIFF con la resolución del ráster en el nombre.')):
             control.setIcon(QIcon(str(Path(__file__).parent / 'assets' / asset)))
@@ -927,7 +931,7 @@ class BasinHydrologyWidget(QWidget):
             'Período de retorno de la capa ráster CEDEX que se utilizará para el recorte.')
         self.pd_export_button = QPushButton('Exportar capa Pd-T', self.rainfall_group)
         self.pd_clip_button.setToolTip(
-            'Recortar la capa CEDEX del período seleccionado con la divisoria activa.')
+            'Recortar la capa CEDEX del período seleccionado con la divisoria activa.' + _CLIP_TOGGLE_TIP)
         self.pd_export_button.setToolTip(
             'Exportar el recorte Pd-T como GeoTIFF con su período de retorno en el nombre.')
         for button, asset in (
@@ -1080,7 +1084,7 @@ class BasinHydrologyWidget(QWidget):
         self.k_export_button = QPushButton('Exportar capa K', self.k_group)
         for button, asset, tip in (
                 (self.k_clip_button, 'recorte_pd_modelo2.svg',
-                 'Recortar el factor de torrencialidad con la divisoria activa.'),
+                 'Recortar el factor de torrencialidad con la divisoria activa.' + _CLIP_TOGGLE_TIP),
                 (self.k_export_button, 'exportar_pd_modelo3.svg',
                  'Exportar el recorte del factor de torrencialidad como GeoTIFF.')):
             button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / asset)))
@@ -1163,7 +1167,7 @@ class BasinHydrologyWidget(QWidget):
         self.r_export_button = QPushButton('Exportar capa R', self.r_group)
         for button, asset, tip in (
                 (self.r_clip_button, 'recorte_pd_modelo2.svg',
-                 'Recortar el factor R de erosividad con la divisoria activa.'),
+                 'Recortar el factor R de erosividad con la divisoria activa.' + _CLIP_TOGGLE_TIP),
                 (self.r_export_button, 'exportar_pd_modelo3.svg',
                  'Exportar el recorte del factor R como GeoTIFF.')):
             button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / asset)))
@@ -1381,7 +1385,7 @@ class BasinHydrologyWidget(QWidget):
         self.soil_groups_export_button = QPushButton('Exportar HYSOGs', actions)
         for button, asset, tip, signal in (
             (self.soil_groups_clip_button, 'recorte_hysogs.svg',
-             'Recortar HYSOGs250m con la divisoria activa.', self.soil_groups_clip_requested),
+             'Recortar HYSOGs250m con la divisoria activa.' + _CLIP_TOGGLE_TIP, self.soil_groups_clip_requested),
             (self.soil_groups_export_button, 'exportar_po_modelo2.svg',
              'Exportar el recorte HYSOGs como GeoTIFF.', self.soil_groups_export_requested),
         ):

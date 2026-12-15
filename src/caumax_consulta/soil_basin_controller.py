@@ -18,6 +18,7 @@ from .map_services import (HYSOGS_GROUPS, HYSOGS_ORIGINAL_URL, hysogs_style_clas
                            soil_reference_layer, soil_reference_path)
 from .soil_basin import HYSOGS_NO_DATA
 from .storage_layout import results_directory
+from .working_crops import retire_working_crop, track_working_crop
 
 
 SOIL_CROP_PROPERTY = 'HidroCAUMAX/soil_basin_clip'
@@ -61,7 +62,9 @@ class SoilClipTask(QgsTask):
             callback(self, success)
 
     def discard(self):
-        if self.destination is None:
+        # A failed task may have rejected an already existing destination.
+        # clip_soil_categories returns its summary only after writing a new file.
+        if self.destination is None or self.summary is None:
             return
         from .generated_cleanup import _family
 
@@ -104,11 +107,11 @@ class SoilBasinController(QObject):
         self.project = QgsProject.instance()
         self._fingerprint = self._summary_key = None
         self._task = self._summary_task = None
-        self._clip_id = self._clip_key = None
+        self._clip_id = self._clip_key = self._clip_path = None
         self._summary_timer = QTimer(self.widget)
         self._summary_timer.setSingleShot(True)
         self._summary_timer.timeout.connect(self._start_summary)
-        self.widget.soil_groups_clip_requested.connect(self.start)
+        self.widget.soil_groups_clip_requested.connect(self._toggle_clip)
         self.widget.soil_groups_export_requested.connect(self.export)
         self.widget.soil_analysis_changed.connect(self.set_analysis)
         self.project.layersAdded.connect(self._schedule_summary)
@@ -187,6 +190,23 @@ class SoilBasinController(QObject):
             self._show_summary(task)
         elif not task.isCanceled():
             self.widget.set_soil_groups_status(task.error or 'No se pudo consultar la cobertura HYSOGs.')
+
+    def _toggle_clip(self):
+        layer = self.project.mapLayer(self._clip_id) if self._clip_id else None
+        if layer is None:
+            self.start()
+            return
+        path = self._clip_path
+        if (layer.customProperty(SOIL_CROP_PROPERTY) != 'groups'
+                or Path(layer.source().split('|', 1)[0]) != path):
+            self._notify('La capa HYSOGs ha cambiado de origen. Se conserva en QGIS.', Qgis.Warning)
+            return
+        if layer.isValid() and layer.dataProvider().isEditable():
+            self._notify('Finaliza la edición de HYSOGs antes de retirar el recorte.', Qgis.Warning)
+            return
+        self._clear_map_selection()
+        self._remove_clip()
+        retire_working_crop(self.dialog, path, self.project)
 
     def start(self):
         analysis, source = self._active_context()
@@ -436,10 +456,11 @@ class SoilBasinController(QObject):
                 raise RuntimeError('No se pudo añadir el recorte HYSOGs al panel de capas.')
             node.setExpanded(False)
             register_dataset(task.destination, project=self.project)
+            track_working_crop(self.dialog, task.destination, layer, self.project)
         except (OSError, RuntimeError, ValueError):
             self.project.removeMapLayer(layer.id())
             raise
-        self._clip_id, self._clip_key = layer.id(), task.key
+        self._clip_id, self._clip_key, self._clip_path = layer.id(), task.key, task.destination
         # A manual reference circle must not retire another dialog's basin crop.
         self.project.removeMapLayers(previous)
         self.widget.set_soil_groups_export_available(True)
@@ -473,6 +494,7 @@ class SoilBasinController(QObject):
 
     def _remove_clip(self):
         layer_id, self._clip_id, self._clip_key = self._clip_id, None, None
+        self._clip_path = None
         if layer_id and self.project.mapLayer(layer_id) is not None:
             self.project.removeMapLayer(layer_id)
         self.widget.set_soil_groups_export_available(False)

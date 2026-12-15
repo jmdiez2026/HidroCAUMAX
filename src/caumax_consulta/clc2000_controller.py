@@ -16,7 +16,9 @@ from qgis.core import (
 from .basin_hydrology import basin_fingerprint
 from .clc2000_source import CLC_ATTRIBUTION, CLC_DATASET_URL, CLC_LEGEND
 from .delineation_cleanup import CLC_OWNER
+from .generated_cleanup import register_dataset
 from .storage_layout import results_directory
+from .working_crops import remove_vector_crop, track_working_crop
 
 
 CLC_BUFFER_METRES = 500
@@ -137,7 +139,7 @@ class Clc2000Controller(QObject):
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._calculate)
         dialog.basin_hydrology_widget.soil_analysis_changed.connect(self.set_analysis)
-        self.widget.clip_requested.connect(self.show_clip)
+        self.widget.clip_requested.connect(self._toggle_clip)
         self.widget.export_requested.connect(self.export)
         self.widget.edit_requested.connect(self.edit)
         self.widget.buffer_changed.connect(self._toggle_buffer)
@@ -257,6 +259,14 @@ class Clc2000Controller(QObject):
                    'La divisoria queda fuera de la cobertura CLC2000.')
         self.widget.set_status('' if any(row.code for row in rows) else outside)
 
+    def _toggle_clip(self):
+        if self._basin_layer() is None:
+            self.show_clip()
+            return
+        remove_vector_crop(self, CLC_OWNER)
+        if self._basin_layer() is None:
+            self.widget.edit_button.setText('Editar capa')
+
     def show_clip(self):
         if self.analysis is None:
             return
@@ -288,8 +298,12 @@ class Clc2000Controller(QObject):
         if path is None:
             folder = results_directory('CLC2000Recortes', create=True)
             path = folder / f'CLC2000_{kind}_{uuid4().hex}.gpkg'
+            if path.exists() or path.is_symlink():
+                raise ValueError('Ya existe un archivo con ese nombre.')
             _write_layer(_prepare_layer(features, self.result.crs_wkt, name), path)
             self._paths[kind] = path
+            register_dataset(path, project=self.project)
+            track_working_crop(self.dialog, path, None, self.project)
         layer = QgsVectorLayer(f'{path}|layername=CLC2000', name, 'ogr')
         if not layer.isValid():
             raise ValueError('QGIS no pudo abrir el recorte vectorial CLC2000.')

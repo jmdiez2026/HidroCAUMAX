@@ -521,7 +521,8 @@ class BasinDialog(QDialog):
         self.basin_hydrology_widget.po_source_auto_scale_requested.connect(
             lambda source: self._reset_clip_scale(self._po_kind(source)))
         self.basin_hydrology_widget.po_source_changed.connect(self._po_source_changed)
-        self.basin_hydrology_widget.pd_clip_requested.connect(self._clip_pd_to_basin)
+        self.basin_hydrology_widget.pd_clip_requested.connect(
+            lambda period: self._toggle_official_crop('pd', period))
         self.basin_hydrology_widget.pd_export_requested.connect(self._export_pd_clip)
         self.basin_hydrology_widget.pd_edit_requested.connect(lambda: self._edit_clipped_raster('pd'))
         self.basin_hydrology_widget.pd_period_changed.connect(self._pd_period_changed)
@@ -2133,11 +2134,68 @@ class BasinDialog(QDialog):
     def _po_action(self, source, action):
         kind = self._po_kind(source)
         if action == 'clip':
-            self._clip_po_to_basin(kind)
+            self._toggle_official_crop(kind)
         elif action == 'export':
             self._export_po_clip(kind)
         elif action == 'edit':
             self._edit_clipped_raster(kind)
+
+    def _toggle_official_crop(self, kind, period=None):
+        """Only a second press for this product and return period removes the preview."""
+        from .po_clip import CLIP_VIEW_FILES_PROPERTY, clip_layer_path
+
+        if not self._can_start_official_crop(kind):
+            return
+        layer = self._active_clip_layer(kind)
+        if layer is not None and (kind != 'pd' or
+                                  layer.customProperty('HidroCAUMAX/return_period') == period):
+            project = QgsProject.instance()
+            path = clip_layer_path(layer)
+            views = layer.customProperty(CLIP_VIEW_FILES_PROPERTY, [])
+            if Path(layer.source().split('|', 1)[0]) != (Path(views[0]) if views else path):
+                self.iface.messageBar().pushMessage(
+                    'HidroCAUMAX', 'La capa ha cambiado de origen. Se conserva en QGIS.',
+                    level=Qgis.Warning, duration=6)
+                return
+            if layer.isEditable() or layer.dataProvider().isEditable():
+                self.iface.messageBar().pushMessage(
+                    'HidroCAUMAX', 'Finaliza la edición del ráster antes de retirar el recorte.',
+                    level=Qgis.Warning, duration=6)
+                return
+            project.removeMapLayer(layer.id())
+            for suffix in ('_clip_path', '_visible_path', '_clip_fingerprint', '_clip_source'):
+                setattr(self, '_' + kind + suffix, None)
+            if kind == 'pd':
+                self._pd_clip_period = None
+            self.basin_hydrology_widget.set_clip_buffer_available(kind, False)
+            self._restore_crop_actions(kind, period)
+            self._map_data = {}
+            self._restored = False
+            self._cache_variant_state()
+            self._retire_working_crop(path, project)
+            message = 'Recorte retirado de QGIS.'
+            if path.exists():
+                message += ' Se ha conservado el archivo en disco.'
+            self.iface.messageBar().pushMessage('HidroCAUMAX', message, level=Qgis.Info, duration=5)
+            return
+
+        # A committed edit is part of the calculation. Validate and redisplay
+        # its own TIFF instead of silently substituting the original raster.
+        record = self._crop_record(kind, period)
+        if record.get('edited_clip_path') and Path(record['edited_clip_path']).is_file():
+            try:
+                previous = getattr(self, '_' + kind + '_clip_path')
+                self._show_edited_crop(kind, record, period)
+                self._cache_variant_state()
+                if previous != getattr(self, '_' + kind + '_visible_path'):
+                    self._retire_working_crop(previous, QgsProject.instance())
+            except (OSError, ValueError, RuntimeError) as error:
+                QMessageBox.warning(self, 'Recorte de capa', str(error))
+            return
+        if kind == 'pd':
+            self._clip_pd_to_basin(period)
+        else:
+            self._clip_po_to_basin(kind)
 
     def _clip_po_to_basin(self, kind='po'):
         """Crop the raster identified by this card, independent of the selected P₀."""
@@ -2247,6 +2305,9 @@ class BasinDialog(QDialog):
 
         project = QgsProject.instance()
         old_visible = getattr(self, prefix + '_visible_path')
+        if kind == 'pd' and self._pd_clip_period != period:
+            # Switching T is a request for another product, not a second click.
+            old_visible = None
         layer = None
         try:
             stats = task.official_stats
@@ -2304,7 +2365,7 @@ class BasinDialog(QDialog):
         if path is None:
             return
         key = Path(path).absolute()
-        files = self._retirable_crops.pop(key, None)
+        files = self._retirable_crops.get(key)
         if not files:
             return
         controller = self._resolution_controller
@@ -2312,15 +2373,23 @@ class BasinDialog(QDialog):
         if controller is not None:
             states.extend(variant.get('smoothing_state') or {} for variant in controller.variants.values())
         for state in states:
-            clips = (state.get('hydrology_clips') or {}).values()
+            factors = [state.get(name) or {} for name in ('torrentiality', 'erosivity')]
+            clips = [*(state.get('hydrology_clips') or {}).values(), *(factor.get('clip') for factor in factors)]
             hydrology = state.get('basin_hydrology') or {}
             records = [hydrology.get('p0_result'), hydrology.get('po_miteco_result'),
-                       *(hydrology.get('rainfall_results') or {}).values()]
+                       *(hydrology.get('rainfall_results') or {}).values(),
+                       *(factor.get('result') for factor in factors)]
             if any(record and record.get('path') and Path(record['path']).absolute() == key for record in clips):
                 return
             if any(record and record.get('edited_clip_path') and
                    Path(record['edited_clip_path']).absolute() == key for record in records):
+                # The saved pixels still support a result, but the generated
+                # VRT and mask are disposable as soon as the layer is gone.
+                from .generated_cleanup import _family
+                keep = {str(item.resolve()) for item in _family(key)}
+                retire_crop_files({name: info for name, info in files.items() if name not in keep}, project)
                 return
+        self._retirable_crops.pop(key, None)
         retire_crop_files(files, project)
 
     def _export_po_clip(self, kind='po'):
@@ -2431,9 +2500,17 @@ class BasinDialog(QDialog):
 
     def _publish_restored_clip(self, path, kind, period, display_range, preserve_existing):
         from .po_style import ramp_labels
-        existing_ids = set(QgsProject.instance().mapLayers()) if preserve_existing else set()
+        project = QgsProject.instance()
+        existing_ids = set(project.mapLayers())
         layer = self._publish_clip_view(path, kind, period, register_generated=False,
                                         use_buffer_default=self._active_clip_layer(kind) is None)
+        if layer.id() not in existing_ids:
+            # Newly created views are ours. A TIFF restored from a project or
+            # an exported file must never become disposable by being opened.
+            from .po_clip import tracked_crop_files
+            views = tracked_crop_files(path, layer, project, views_only=True)
+            if views:
+                self._retirable_crops.setdefault(Path(path).absolute(), {}).update(views)
         if preserve_existing and layer.id() in existing_ids:
             # Old JSON did not contain styling. Respect an existing QGIS layer
             # and reuse its HidroCAUMAX palette for the report when available.
@@ -2516,7 +2593,11 @@ class BasinDialog(QDialog):
     def _pd_period_changed(self, period):
         """Selecting another official CEDEX raster invalidates its old export."""
         was_busy = self._basin_hydrology_busy()
+        # The previous map layer stays visible until the new period is ready.
+        # Re-selecting its T before another crop still allows a second click.
+        previous = self._pd_visible_path
         self._invalidate_pd_clip()
+        self._pd_visible_path = previous
         if was_busy and not self._basin_hydrology_busy() and not self._disposed:
             self._refresh_basin_hydrology_controls()
 

@@ -123,6 +123,17 @@ class SoilBasinDialogTests(unittest.TestCase):
                     self.assertTrue(node.isExpanded())
                     self.assertAlmostEqual(task.summary.coverage_percent, 100.)
                     self.assertAlmostEqual(sum(record.percent for record in task.summary.classes), 100.)
+                    rows = table.rowCount()
+                    clip_id = layer.id()
+                    widget.soil_groups_clip_button.click()
+                    self.assertIsNone(self.project.mapLayer(clip_id))
+                    self.assertFalse(task.destination.exists())
+                    self.assertTrue(output.with_suffix('.tif').exists())
+                    self.assertEqual(table.rowCount(), rows)
+                    self.assertFalse(widget.soil_groups_export_button.isEnabled())
+                    new_task = self.complete(widget.soil_groups_clip_button)
+                    self.assertNotEqual(new_task.destination, task.destination)
+                    self.assertTrue(new_task.destination.exists())
             self.assertEqual(self.source.read_bytes(), original)
             self.assertGreaterEqual(clear_delineation_layers(self.project), 1)
             self.assertFalse(any(layer.customProperty(SOIL_CROP_PROPERTY)
@@ -204,6 +215,15 @@ class SoilBasinDialogTests(unittest.TestCase):
                     pending.finished(True)
                     self.assertIsNone(controller._highlight)
                     self.assertFalse(table.selectionModel().selectedRows())
+        self.assertEqual(self.source.read_bytes(), original)
+
+    def test_rejected_crop_destination_is_never_discarded(self):
+        from caumax_consulta.soil_basin_controller import SoilClipTask
+
+        original = self.source.read_bytes()
+        task = SoilClipTask(self.case.dialog.analysis, self.source, None, destination=self.source)
+        self.assertFalse(task.run())
+        task.discard()
         self.assertEqual(self.source.read_bytes(), original)
 
     def test_outdated_group_tasks_do_not_publish(self):

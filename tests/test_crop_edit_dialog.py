@@ -950,15 +950,113 @@ class CropEditDialogTests(unittest.TestCase):
         self.assertTrue(any('P₀' in message for message in warnings), warnings)
         self.assert_originals()
 
+    def request_fresh_crop(self, kind):
+        # Exercise the transactional source replacement separately from the
+        # on/off button, which now retires a displayed clip on a second click.
+        if kind == 'pd':
+            self.dialog._clip_pd_to_basin(self.widget.selected_pd_period())
+        else:
+            self.dialog._clip_po_to_basin(kind)
+
     def recrop(self, kind):
         count = len(self.case.manager.tasks)
         with patch.object(QMessageBox, 'question', return_value=QMessageBox.Yes) as prompt:
-            self.control(kind, 'clip_button').click()
+            self.request_fresh_crop(kind)
         prompt.assert_not_called()
         self.assertEqual(len(self.case.manager.tasks), count + 1)
         task = self.case.manager.tasks[-1]
         self.assertIsInstance(task, PoClipTask)
         return task
+
+    def click_new_crop(self, kind):
+        self.control(kind, 'clip_button').click()
+        task = getattr(self.dialog, '_' + kind + '_clip_task')
+        self.assertIsInstance(task, PoClipTask, str(self.warnings.call_args))
+        self.assertTrue(task.run(), task.error)
+        task.finished(True)
+        layer = self.dialog._active_clip_layer(kind)
+        self.assertIsNotNone(layer)
+        self.assertTrue(self.project.layerTreeRoot().findLayer(layer.id()).itemVisibilityChecked())
+        return layer
+
+    def verify_crop_toggle(self):
+        from caumax_consulta.po_clip import CLIP_VIEW_FILES_PROPERTY, clip_layer_path
+        kinds = ('po', 'po500', 'pd')
+        layers = {kind: self.click_new_crop(kind).id() for kind in kinds}
+        for kind in kinds:
+            with self.subTest(kind=kind):
+                layer = self.project.mapLayer(layers[kind])
+                path = clip_layer_path(layer)
+                views = list(map(Path, layer.customProperty(CLIP_VIEW_FILES_PROPERTY, [])))
+                self.assertTrue(path.is_file())
+                self.assertTrue(views and all(file.is_file() for file in views))
+                before = self.widget.snapshot()
+                count = len(self.case.manager.tasks)
+                self.control(kind, 'clip_button').click()
+                self.assertEqual(len(self.case.manager.tasks), count)
+                self.assertIsNone(self.project.mapLayer(layers[kind]))
+                self.assertFalse(path.exists())
+                self.assertFalse(any(file.exists() for file in views))
+                self.assertIsNone(getattr(self.dialog, '_' + kind + '_clip_path'))
+                self.assertNotIn(kind, [k for k, v in (self.dialog._snapshot_hydrology_clips() or {}).items() if v])
+                for suffix in ('edit_button', 'export_button', 'buffer_check', 'ramp_button'):
+                    self.assertFalse(self.control(kind, suffix).isEnabled(), suffix)
+                self.assertEqual(before, self.widget.snapshot())
+                for other in kinds:
+                    if kind != other:
+                        self.assertIsNotNone(self.project.mapLayer(layers[other]))
+                replacement = self.click_new_crop(kind)
+                self.assertNotEqual(path, clip_layer_path(replacement))
+                layers[kind] = replacement.id()
+        self.assertFalse(self.warnings.called, str(self.warnings.call_args))
+        self.assert_originals()
+
+    def test_rational_toggle_removes_only_selected_crop_then_recreates_it(self):
+        self.verify_crop_toggle()
+
+    def test_snczi_toggle_removes_only_selected_crop_then_recreates_it(self):
+        self.open_snczi_clip_dialog()
+        self.verify_crop_toggle()
+
+    def test_toggle_pd_changes_period_and_removes_only_the_selected_product(self):
+        from caumax_consulta.po_clip import clip_layer_path
+        old = self.click_new_crop('pd')
+        path, old_id = clip_layer_path(old), old.id()
+        self.widget.pd_period_combo.setCurrentIndex(self.widget.pd_period_combo.findData(25))
+        self.assertTrue(path.is_file())
+        new = self.click_new_crop('pd')
+        self.assertEqual(new.customProperty('HidroCAUMAX/return_period'), 25)
+        self.assertIsNone(self.project.mapLayer(old_id))
+        selected_path = clip_layer_path(new)
+        self.widget.pd_clip_button.click()
+        self.assertFalse(selected_path.exists())
+        self.assertTrue(path.is_file())
+        self.assertIsNone(self.dialog._pd_clip_path)
+        self.assert_originals()
+
+    def test_toggle_does_not_discard_applied_edits_or_exports(self):
+        from caumax_consulta.po_clip import clip_layer_path
+        self.click_new_crop('po')
+        edit = self.begin_edit('po')
+        self.finish_edit(edit)
+        previous = self.dialog._active_clip_layer('po')
+        view, layer_id = Path(previous.source()), previous.id()
+        summary = self.widget.snapshot()
+        self.widget.po_clip_button.click()
+        self.assertIsNone(self.project.mapLayer(layer_id))
+        self.assertFalse(view.exists())
+        self.assertTrue(edit.path.exists())
+        self.assertEqual(summary, self.widget.snapshot())
+        self.widget.po_clip_button.click()
+        self.assertEqual(edit.path, clip_layer_path(self.dialog._active_clip_layer('po')))
+        target = self.folder / 'conservar.tif'
+        with patch.object(QFileDialog, 'getSaveFileName', return_value=(str(target), '')):
+            self.widget.po_export_button.click()
+        saved = target.read_bytes()
+        self.widget.po_clip_button.click()
+        self.assertEqual(target.read_bytes(), saved)
+        self.assertFalse(edit.path.exists())
+        self.assert_originals()
 
     def test_rational_fixed_po_cards_keep_independent_sources_and_native_settings(self):
         self.verify_fixed_po_cards()
@@ -1318,7 +1416,7 @@ class CropEditDialogTests(unittest.TestCase):
                 before = self.widget.snapshot()
                 button = self.control(kind, 'clip_button')
                 with patch.object(self.case.manager, 'addTask', return_value=0) as rejected:
-                    button.click()
+                    self.request_fresh_crop(kind)
                 rejected.assert_called_once()
                 self.assertIsNone(getattr(self.dialog, f'_{kind}_clip_task'))
                 self.assertEqual(self.widget.snapshot(), before)

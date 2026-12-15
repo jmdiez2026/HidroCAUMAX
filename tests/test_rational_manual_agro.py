@@ -113,5 +113,21 @@ class ManualAgroTests(unittest.TestCase):
         self.table.export_button.click()
         self.assertTrue((folder / 'Temperatura_Media_Anual_Circulo_R500m.tif').exists())
         self.assertTrue((folder / 'Temperatura_Media_Anual_Circulo_R500m.qml').exists())
+        crop = self.controller._results['temperature_mean']
+        self.table.clip_button.click()
+        self.assertIsNone(self.controller.project.mapLayer(layer_id))
+        self.assertFalse(crop.path.exists())
+        self.assertFalse(crop.buffer_path.exists())
+        self.assertAlmostEqual(self.table._rows['temperature_mean'].value, 9.)
+        self.assertTrue((folder / 'Temperatura_Media_Anual_Circulo_R500m.tif').is_file())
+        self.table.clip_button.click()
+        self.assertEqual(len(self.tasks), 2)
+        task = self.tasks[-1]
+        self.assertEqual(task.keys, ('temperature_mean',))
+        with patch('caumax_consulta.agroclimate_controller.get_source', return_value=source):
+            self.assertTrue(task.run(), task.error)
+        task.finished(True)
+        layer_id = self.controller._layer_ids['temperature_mean']
+        self.assertIsNotNone(self.controller.project.mapLayer(layer_id))
         self.page.dispose()
         self.assertIsNone(self.controller.project.mapLayer(layer_id))

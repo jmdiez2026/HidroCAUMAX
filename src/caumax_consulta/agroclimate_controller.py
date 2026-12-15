@@ -21,9 +21,11 @@ from .agroclimate_source import AGROCLIMATE_BY_KEY, AGROCLIMATE_VARIABLES, get_s
 from .agroclimate_widget import AgroclimateRow, AgroclimateWidget
 from .basin_hydrology import basin_fingerprint
 from .delineation_cleanup import CLIMATE_OWNER
+from .generated_cleanup import register_dataset
 from .layer_order import retire_other_result_groups
 from .po_clip import export_clipped_raster
 from .storage_layout import results_directory
+from .working_crops import retire_working_crop, track_working_crop
 
 
 _GROUP_TITLE = 'HidroCAUMAX · Agroclimatología · Recortes de cuenca'
@@ -192,13 +194,15 @@ class AgroclimateController(QObject):
         self.project = QgsProject.instance()
         self.analysis = self._key = self._task = self._edit = self._editor = None
         self._active_once = False
+        self._editor_key = None
         self._results, self._errors, self._layer_ids, self._palettes = {}, {}, {}, {}
         self._visible_keys = set()
         self._edited_keys = set()
+        self._retired_keys = set()
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(lambda: self._start())
-        self.widget.clip_requested.connect(self.show_clips)
+        self.widget.clip_requested.connect(self._toggle_clips)
         self.widget.export_requested.connect(self.export)
         self.widget.ramp_requested.connect(self.ramp)
         self.widget.buffer_changed.connect(self._buffer_changed)
@@ -227,6 +231,7 @@ class AgroclimateController(QObject):
         self._results.clear()
         self._errors.clear()
         self._edited_keys.clear()
+        self._retired_keys.clear()
         self.widget.set_rows({})
         self.widget.set_busy(False)
         self.widget.set_status(self._idle_status)
@@ -251,7 +256,17 @@ class AgroclimateController(QObject):
             self._errors[key] = error
         else:
             self._errors.pop(key, None)
+            # Only the analysis task produces disposable working TIFFs. Never
+            # register exports, edited grids or an existing file on reopening.
+            try:
+                for path in (crop.path, crop.buffer_path):
+                    if path is not None:
+                        register_dataset(path, project=self.project)
+                        track_working_crop(self.dialog, path, None, self.project)
+            except (OSError, ValueError, RuntimeError) as failure:
+                self._notify(f'No se pudo registrar el recorte agroclimático: {failure}')
             self._results[key] = crop
+            self._retired_keys.discard(key)
             if key in self._visible_keys and crop.statistics.pixel_count:
                 self._safe_show(key)
         self._refresh()
@@ -291,22 +306,62 @@ class AgroclimateController(QObject):
                         details.append(f'Límite {label.lower()} de la media: {bound:.2f} {stats.unit}'.replace('.', ','))
             if key in self._edited_keys:
                 status += ' · editado'
+            if key in self._errors:
+                details.append(self._errors[key])
             rows[key] = AgroclimateRow(value=value, cells=stats.pixel_count, status=status,
-                ready=True, editable=True, unit=stats.unit, detail='\n'.join(details))
+                ready=key not in self._retired_keys, editable=True, unit=stats.unit, detail='\n'.join(details))
         self.widget.set_rows(rows)
         if self._task is None:
             count = len(self._results)
             self.widget.set_status(f'{count} de {len(AGROCLIMATE_VARIABLES)} variables consultadas. '
                                    'Se cuentan las celdas válidas del ráster agroclimático.')
 
+    def _toggle_clips(self, keys):
+        if self._editor_key in keys:
+            self.widget.set_status('Cierra el editor del ráster antes de retirar su recorte.')
+            return
+        show, remove = [], []
+        for key in keys:
+            layer = self.project.mapLayer(self._layer_ids.get(key, ''))
+            if layer is None:
+                show.append(key)
+                continue
+            crop = self._results[key]
+            if (layer.customProperty(CLIMATE_OWNER) != key or
+                    Path(layer.source().split('|', 1)[0]) not in (crop.path, crop.buffer_path)):
+                self.widget.set_status('La capa ha cambiado de origen. Se conserva en QGIS.')
+                return
+            if layer.isEditable() or layer.dataProvider().isEditable():
+                self.widget.set_status('Finaliza la edición del ráster antes de retirar el recorte.')
+                return
+            remove.append(key)
+        for key in remove:
+            self._visible_keys.discard(key)
+            self.project.removeMapLayer(self._layer_ids.pop(key))
+            if key not in self._edited_keys:
+                # Preserve the statistics row, but request fresh files next
+                # time even if a saved project still references the old pair.
+                self._retired_keys.add(key)
+                crop = self._results[key]
+                for path in (crop.path, crop.buffer_path):
+                    if path is not None:
+                        retire_working_crop(self.dialog, path, self.project)
+        if remove:
+            self._remove_empty_group()
+        if remove or show:
+            self._refresh()
+        if remove and not show:
+            self.widget.set_status('Recortes retirados de QGIS. Se conservan las estadísticas y las ediciones.')
+        self.show_clips(show)
+
     def show_clips(self, keys):
         self._visible_keys.update(keys)
         pending = []
         for key in keys:
-            if key in self._results and self._results[key].statistics.pixel_count:
-                self._safe_show(key)
-            elif key not in self._results:
+            if key not in self._results or key in self._retired_keys:
                 pending.append(key)
+            elif self._results[key].statistics.pixel_count:
+                self._safe_show(key)
         if pending:
             self._start(pending)
 
@@ -356,12 +411,15 @@ class AgroclimateController(QObject):
     def _retire_layers(self):
         self.project.removeMapLayers(list(self._layer_ids.values()))
         self._layer_ids.clear()
+        self._remove_empty_group()
+
+    def _remove_empty_group(self):
         for group in self.project.layerTreeRoot().findGroups(recursive=False):
             if group.customProperty(CLIMATE_OWNER) == str(id(self)) and not group.children():
                 group.parent().removeChildNode(group)
 
     def _buffer_changed(self, _checked):
-        for key in self._visible_keys & self._results.keys():
+        for key in (self._visible_keys & self._results.keys()) - self._retired_keys:
             if self._results[key].statistics.pixel_count:
                 self._safe_show(key)
 
@@ -390,7 +448,7 @@ class AgroclimateController(QObject):
             directory.mkdir(parents=True, exist_ok=True)
             for key in keys:
                 crop = self._results.get(key)
-                if crop is None or not crop.statistics.pixel_count:
+                if crop is None or key in self._retired_keys or not crop.statistics.pixel_count:
                     continue
                 item = AGROCLIMATE_BY_KEY[key]
                 target = _new_export_path(directory, item, suffix)
@@ -431,6 +489,7 @@ class AgroclimateController(QObject):
                 on_save=partial(self._save_edit, key), unit=crop.statistics.unit,
                 minimum=None if key.startswith('temperature_') else 0, categories=choices)
             self._editor = editor
+            self._editor_key = key
             editor.finished.connect(partial(self._editor_closed, editor))
             editor.show()
         except (OSError, RuntimeError, ValueError) as error:
@@ -468,6 +527,7 @@ class AgroclimateController(QObject):
     def _editor_closed(self, editor, _result):
         if self._editor is editor:
             self._editor = None
+            self._editor_key = None
             if self._edit is not None:
                 self._edit.callback = None
                 self._edit.cancel()

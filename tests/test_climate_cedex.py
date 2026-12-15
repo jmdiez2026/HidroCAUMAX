@@ -598,7 +598,7 @@ class ClimateCedexTests(unittest.TestCase):
 
     def test_selected_layer_crop_export_and_edit_preserve_default_buffer_and_style(self):
         from caumax_consulta.climate_cedex_style import DEFAULT_RAMP
-        from caumax_consulta.po_clip import BUFFER_BAND_PROPERTY, clip_layer_path
+        from caumax_consulta.po_clip import BUFFER_BAND_PROPERTY, CLIP_VIEW_FILES_PROPERTY, clip_layer_path
         analysis = self.basin()
         owner = QDialog()
         owner.analysis = analysis
@@ -657,14 +657,37 @@ class ClimateCedexTests(unittest.TestCase):
                        return_value=(str(exported), 'GeoTIFF')):
                 panel.export.click()
             self.assertEqual(exported.read_bytes(), panel._clip_path.read_bytes())
+            first = panel._clip_path
+            layer_id = clipped.id()
+            views = [Path(name) for name in clipped.customProperty(CLIP_VIEW_FILES_PROPERTY)]
+            self.assertTrue(views)
+            panel.clip.click()
+            self.assertIsNone(self.project.mapLayer(layer_id))
+            self.assertFalse(any(path.exists() for path in [first, *views]))
+            self.assertFalse(panel.export.isEnabled())
+            self.assertFalse(panel.edit.isEnabled())
+            self.assertEqual(selected_path.read_bytes(), factor_original)
+            self.assertTrue(exported.is_file())
+            self.assertEqual(len(applied), 1)
+            panel.clip.click()
+            self.assertEqual(len(tasks), 2)
+            crop = tasks[-1]
+            self.assertTrue(crop.run(), crop.error)
+            crop.finished(True)
+            self.assertNotEqual(panel._clip_path, first)
+            self.assertTrue(panel.edit.isEnabled())
             original_clip = panel._clip_path
             panel.edit.click()
             editor = panel._editor
             self.assertIsNotNone(editor)
             row, col = map(int, np.argwhere(editor.model.basin_mask)[0])
             self.assertTrue(editor.model.setData(editor.model.index(row, col), '1,30'))
+            panel.clip.click()
+            self.assertIn('edición', panel.status.text())
+            self.assertIsNotNone(panel._layer(panel._clip_layer_id))
+            self.assertTrue(original_clip.is_file())
             editor.accept()
-            self.assertEqual(len(tasks), 2)
+            self.assertEqual(len(tasks), 3)
             editing = tasks[-1]
             self.assertTrue(editing.run(), editing.error)
             editing.finished(True)
@@ -681,6 +704,17 @@ class ClimateCedexTests(unittest.TestCase):
             self.assertEqual(source.read_bytes(), original)
             self.assertEqual(selected_path.read_bytes(), factor_original)
             self.assertEqual(exported.read_bytes(), original_clip.read_bytes())
+            edited = panel._clip_path
+            altered = panel._layer(panel._clip_layer_id)
+            views = [Path(name) for name in altered.customProperty(CLIP_VIEW_FILES_PROPERTY)]
+            panel.clip.click()
+            self.assertIsNone(panel._clip_layer_id)
+            self.assertFalse(any(path.exists() for path in views))
+            self.assertTrue(edited.is_file())
+            panel.clip.click()
+            self.assertEqual(clip_layer_path(panel._layer(panel._clip_layer_id)), edited)
+            self.assertEqual(len(tasks), 3)
+            self.assertEqual(len(applied), 2)
         panel._reset()
         self.assertIsNone(current[0])
         self.assertFalse(panel.clip.isEnabled())

@@ -124,7 +124,8 @@ class AgroclimateWidget(QWidget):
         self._toolbar.setSpacing(4)
         layout.addWidget(toolbar)
         self.clip_button = self._button('Recortar capas', 'recorte_pd_modelo1.svg',
-                                       'Mostrar en QGIS los recortes de las capas marcadas.')
+                                       'Mostrar o retirar el recorte de cada variable marcada. '
+                                       'Se conservan los valores de la tabla y las ediciones.')
         self.export_button = self._button('Exportar capas', 'exportar_pd_modelo1.svg',
                                          'Guardar como GeoTIFF las capas marcadas.')
         self.ramp_button = self._button('Rampa', 'rampa_gradiente_modelo2.svg',
@@ -280,7 +281,7 @@ class AgroclimateWidget(QWidget):
         if column != _CHECK:
             return
         candidates = [self.table.item(i, _CHECK) for i, (key, _, _) in enumerate(self._parameters)
-                      if self._rows.get(key, AgroclimateRow()).ready]
+                      if self._rows.get(key, AgroclimateRow()).cells]
         state = (Qt.Checked if any(item.checkState() != Qt.Checked for item in candidates)
                  else Qt.Unchecked)
         with QSignalBlocker(self.table):

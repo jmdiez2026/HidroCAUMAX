@@ -405,6 +405,14 @@ class CLCDialogTests(TestCase):
                 self.assertEqual({f[_CODE] for f in exported.getFeatures()}, {'311'})
                 del exported
 
+                widget.clip_button.click()
+                self.assertIsNone(controller._basin_layer())
+                self.assertTrue(target.is_file())
+                widget.clip_button.click()
+                basin = controller._basin_layer()
+                self.assertEqual({f[_CODE] for f in basin.getFeatures()}, {'311'})
+                self.assertEqual(widget.table.item(0, 3).text(), '100')
+
                 fine_shape = replace(basin_shape, cell_width=5, cell_height=5, area_m2=14250,
                                      geometry_wkb=self.wkb((500075, 4699810, 500150, 4700000)))
                 fine = replace(analysis, basin=fine_shape)
@@ -536,6 +544,81 @@ class CLCDialogTests(TestCase):
                     igme.clear()
                     dialog.hide()
 
+    def test_repeat_clip_removes_only_the_selected_vector_and_reuses_summary(self):
+        self.enterContext(patch('caumax_consulta.clc2000_controller.results_directory', return_value=self.folder))
+        self.enterContext(patch('caumax_consulta.igme_hydrogeology_controller.results_directory', return_value=self.folder))
+        for dialog in self.ui.dialogs:
+            clc = self.calculate(dialog, dialog.analysis)
+            igme = self.publish_hydrogeology(dialog)
+            for controller in (clc, igme):
+                with self.subTest(method=dialog.windowTitle(), clip=controller.widget.clip_button.text()):
+                    widget = controller.widget
+                    result = controller.result
+                    rows = widget.table.rowCount()
+                    widget.clip_button.click()
+                    if widget.buffer_check.isEnabled():
+                        widget.buffer_check.setChecked(True)
+                    ids = set(controller._layers.values())
+                    paths = tuple(controller._paths.values())
+                    self.assertTrue(paths)
+                    self.assertTrue(all(path.is_file() for path in paths))
+                    layers = set(controller.project.mapLayers())
+                    widget.clip_button.click()
+                    self.assertEqual(set(controller.project.mapLayers()), layers - ids)
+                    self.assertFalse(widget.buffer_check.isChecked())
+                    self.assertIs(controller.result, result)
+                    self.assertEqual(widget.table.rowCount(), rows)
+                    for path in paths:
+                        self.assertFalse(path.exists(), path)
+                    self.assertTrue(self.source.is_file())
+                    widget.clip_button.click()
+                    self.assertTrue(controller._basin_layer().isValid())
+                    self.assertNotIn(controller._paths['basin'], paths)
+                    saved = controller._paths['basin']
+                    dialog._preserve_working_crops()
+                    widget.clip_button.click()
+                    self.assertIsNone(controller._basin_layer())
+                    self.assertTrue(saved.exists())
+
+    def test_manual_circle_discards_only_unshared_working_files_before_project_save(self):
+        from qgis.PyQt.QtXml import QDomDocument
+        from caumax_consulta.rational_manual_hydrology import ManualHydrologyWidget
+        from caumax_consulta.rational_manual_series import ManualContext
+
+        self.enterContext(patch('caumax_consulta.clc2000_controller.results_directory', return_value=self.folder))
+        manual = ManualHydrologyWidget(iface=self.ui.fixture.iface)
+        self.addCleanup(manual.deleteLater)
+        self.addCleanup(manual.close)
+        self.addCleanup(manual.dispose)
+        manual.show_threshold(True)
+        manual.show()
+        with patch.object(manual._po, 'calculate'):
+            manual.update_result(None, ManualContext(500075., 4699900.))
+        controller = manual._soil_controllers[1]
+        task = _ClipTask(manual.analysis, self.source, controller._finished)
+        controller._task = task
+        self.assertTrue(task.run(), task.error)
+        task.finished(True)
+        button = controller.widget.clip_button
+        project = controller.project
+        for scenario in ('none', 'duplicate', 'project'):
+            with self.subTest(scenario=scenario):
+                button.click()
+                path = controller._paths['basin']
+                self.assertTrue(path.exists())
+                if scenario == 'duplicate':
+                    copy = QgsVectorLayer(str(path), 'Otra capa', 'ogr')
+                    self.assertTrue(copy.isValid())
+                    project.addMapLayer(copy)
+                elif scenario == 'project':
+                    project.writeProject.emit(QDomDocument())
+                button.click()
+                self.assertIsNone(controller._basin_layer())
+                self.assertEqual(path.exists(), scenario != 'none')
+                if scenario == 'duplicate':
+                    self.assertTrue(project.mapLayer(copy.id()).isValid())
+                    project.removeMapLayer(copy.id())
+
     def test_pending_vector_edits_are_kept_when_clearing_delineation(self):
         dialog = self.ui.dialogs[0]
         with patch('caumax_consulta.clc2000_controller.results_directory', return_value=self.folder):
@@ -546,6 +629,11 @@ class CLCDialogTests(TestCase):
                 self.assertTrue(layer.changeAttributeValue(feature.id(), layer.fields().indexFromName(_CODE), '324'))
             self.assertTrue(layer.isModified())
             layer_id = layer.id()
+            with patch.object(controller, '_notify') as notify:
+                controller.widget.clip_button.click()
+            self.assertIn('edición pendiente', notify.call_args.args[0])
+            self.assertEqual(controller._basin_layer().id(), layer_id)
+            self.assertTrue(layer.isModified())
             controller.clear()
             clear_delineation_layers(controller.project)
             self.assertIsNotNone(controller.project.mapLayer(layer_id))
