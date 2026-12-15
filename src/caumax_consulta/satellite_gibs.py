@@ -28,11 +28,15 @@ _LAYERS = {
     'gibs_cloud_top': 'MODIS_Aqua_Cloud_Top_Temp_Day',
     'gibs_precipitation': 'IMERG_Precipitation_Rate',
     'gibs_snow': 'MODIS_Aqua_NDSI_Snow_Cover',
+    'gibs_smap_observed': 'SMAP_L3_Passive_Enhanced_Day_Soil_Moisture',
+    'gibs_smap_surface': 'SMAP_L4_Analyzed_Surface_Soil_Moisture',
+    'gibs_smap_root': 'SMAP_L4_Analyzed_Root_Zone_Soil_Moisture',
 }
 
 
-def _product(key, label, metres, legend, description):
-    return dict(id=key, label=label, resolution=metres, kind='rgb',
+def _product(key, label, metres, legend, description, category='weather', sampling=None):
+    return dict(id=key, label=label, resolution=metres, kind='rgb', category=category,
+                sampling=sampling or metres,
                 note=f'NASA GIBS · Imagen en color, sin valores brutos. {description}',
                 legend=f'https://gibs.earthdata.nasa.gov/legends/{legend}_H.png')
 
@@ -50,6 +54,18 @@ PRODUCTS = (
              'GPM_Precipitation_Rate', 'Tasa en mm/h sobre una malla original de 0,1°. No equivale al acumulado diario.'),
     _product('gibs_snow', 'Cubierta de nieve NDSI · Aqua MODIS', 500,
              'MODIS_NDSI_Snow_Cover', 'Índice de nieve NDSI. La leyenda usa una escala de 1 a 100.'),
+    _product('gibs_smap_observed', 'SMAP L3 · Humedad superficial observada', 9000,
+             'SMAP_Soil_Moisture', 'Estimación radiométrica de humedad superficial en m³/m³. '
+             'Producto diario en malla de 9 km: contexto regional, no detalle parcelario.',
+             category='soil', sampling=8000),
+    _product('gibs_smap_surface', 'SMAP L4 · Humedad superficial estimada', 9000,
+             'SMAP_Analyzed_Soil_Moisture', 'Análisis con modelo y datos SMAP a las 12 UTC en m³/m³. '
+             'Malla original de 9 km: contexto regional, no detalle parcelario.',
+             category='soil', sampling=8000),
+    _product('gibs_smap_root', 'SMAP L4 · Humedad zona radicular estimada', 9000,
+             'SMAP_Analyzed_Soil_Moisture', 'Análisis con modelo y datos SMAP a las 12 UTC en m³/m³. '
+             'Malla original de 9 km: contexto regional, no detalle parcelario.',
+             category='soil', sampling=8000),
 )
 _BY_ID = {item['id']: item for item in PRODUCTS}
 _CATALOGUE = None
@@ -110,7 +126,7 @@ def _catalogue(cancel):
                 layers[name] = times
     _check(cancel)
     if not layers:
-        raise ValueError('El catálogo de NASA GIBS no incluye las capas meteorológicas esperadas.')
+        raise ValueError('El catálogo de NASA GIBS no incluye las capas esperadas.')
     _CATALOGUE = monotonic() + 600, layers
     return layers
 
@@ -179,7 +195,7 @@ def _window(grid, metres):
         gt[0], gt[3] + gt[5] * height, gt[0] + gt[1] * width, gt[3], 21)
     if not (-180 <= west < east <= 180 and -90 <= south < north <= 90):
         raise ValueError('No se puede proyectar esta malla en el ámbito de NASA GIBS.')
-    step = 360. / (512 * {500: 160, 1000: 80, 2000: 40}[metres])
+    step = 360. / (512 * {500: 160, 1000: 80, 2000: 40, 8000: 10}[metres])
     x0 = max(-180., (math.floor(west / step) - 1) * step)
     y0 = max(-90., (math.floor(south / step) - 1) * step)
     x1 = min(180., (math.ceil(east / step) + 1) * step)
@@ -215,7 +231,7 @@ def fetch(product, scene, grid, mask_clouds, cancel, progress):
     if scene.get('product', product) != product or not _dates(product, day, day, cancel):
         raise ValueError('Esta fecha no figura en el catálogo del producto de NASA GIBS.')
     item = _BY_ID[product]
-    box, width, height, wkt = _window(grid, item['resolution'])
+    box, width, height, wkt = _window(grid, item['sampling'])
     progress(10.)
     data = _request(dict(REQUEST='GetMap', LAYERS=_LAYERS[product], STYLES='', TIME=day,
                          SRS='EPSG:4326', BBOX=','.join(map(str, box)), WIDTH=width, HEIGHT=height,

@@ -28,9 +28,9 @@ PRODUCTS = tuple(
          kind='rgb' if key == 's2_rgb' else 'index', note=f'{note} · {_SOURCE}')
     for key, title, metres, note in (
         ('s2_rgb', 'Color natural', 10, 'Rojo, verde y azul (B04, B03, B02)'),
-        ('s2_ndvi', 'NDVI · Vegetación', 10, 'Vegetación (B08 − B04) / (B08 + B04)'),
-        ('s2_ndmi', 'NDMI · Humedad de la vegetación', 20, 'Humedad (B08 − B11) / (B08 + B11)'),
-        ('s2_nbr', 'NBR · Áreas quemadas', 20, 'Índice de quemado (B08 − B12) / (B08 + B12)'),
+        ('s2_ndvi', 'NDVI · Vigor de la vegetación', 10, 'NDVI = (B08 − B04) / (B08 + B04). Orienta sobre verdor y vigor; no mide directamente biomasa o crecimiento. Compara épocas equivalentes.'),
+        ('s2_ndmi', 'NDMI · Humedad de la vegetación', 20, 'NDMI = (B08 − B11) / (B08 + B11). Indicador de humedad de la cubierta vegetal, no de humedad volumétrica del suelo.'),
+        ('s2_nbr', 'NBR / dNBR · Incendios', 20, 'NBR = (B08 − B12) / (B08 + B12). Elige fechas anterior y posterior al incendio: dNBR = NBR anterior − NBR posterior. Un valor positivo indica caída de NBR, no prueba de incendio activo.'),
     )
 )
 # Earth Search retains assets by default, even with an explicit field list.

@@ -12,9 +12,10 @@ _MODES = (
     ('a', 'Solo A', 'Mostrar la imagen de la fecha A.'),
     ('b', 'Solo B', 'Mostrar la imagen de la fecha B.'),
     ('diff', 'Diferencia', 'Ver el cambio del índice entre las dos fechas (B − A).'),
+    ('burn', 'dNBR', 'NBR de la fecha anterior menos NBR de la fecha posterior.'),
 )
 _EMPTY = 'Aquí se compararán las imágenes de las dos fechas.'
-_ACCENTS = {'a': '#08776d', 'b': '#295fa0', 'diff': '#65528b'}
+_ACCENTS = {'a': '#08776d', 'b': '#295fa0', 'diff': '#65528b', 'burn': '#8c3425'}
 
 
 class _Viewer(QWidget):
@@ -98,7 +99,7 @@ class _Viewer(QWidget):
         h = metrics.height() + 6
         label = self.labels[slot]
         if metrics.horizontalAdvance(label) > frame.width() - 34:
-            label = 'B − A' if slot == 'diff' else slot.upper()
+            label = {'diff': 'B − A', 'burn': 'dNBR'}.get(slot, slot.upper())
         width = metrics.horizontalAdvance(label) + 18
         x = frame.right() - width - 6 if slot == 'b' else frame.left() + 7
         box = QRect(x, frame.top() + 7, width, h)
@@ -231,10 +232,10 @@ class _Scale(QWidget):
     def sizeHint(self):
         return QSize(120, self.fontMetrics().height() + 15)
 
-    def set_ramp(self, ramp, units, difference):
+    def set_ramp(self, ramp, units, difference, burn=False):
         self.stops = []
-        self.difference = difference
-        self.title = ' · '.join(filter(None, (units, 'B − A' if difference else '')))
+        self.difference, self.burn = difference, burn
+        self.title = 'dNBR · anterior − posterior' if burn else ' · '.join(filter(None, (units, 'B − A' if difference else '')))
         if ramp and ramp[0][0] < ramp[-1][0]:
             low, high = ramp[0][0], ramp[-1][0]
             for value, colour in ramp:
@@ -243,7 +244,9 @@ class _Scale(QWidget):
                     label = '+' + label
                 self.stops.append(((value - low) / (high - low), QColor(colour), label))
         detail = 'Escala de color en orden creciente. ' + ' · '.join(t[2] for t in self.stops)
-        if difference:
+        if burn:
+            detail += '. Positivo: descenso de NBR; negativo: aumento de NBR. Requiere interpretación.'
+        elif difference:
             detail += '. Los valores negativos indican descenso del índice y los positivos, aumento.'
         self.setAccessibleName(self.title or 'Escala del índice')
         self.setAccessibleDescription(detail if self.stops else '')
@@ -279,7 +282,7 @@ class _Scale(QWidget):
         used = []
         stops = sorted(self.stops, key=lambda t: t[0] not in (0, 1) and t[2] != '0')
         gap = max(fm.horizontalAdvance(label) for _, _, label in stops) + 6
-        captions = self.difference and width > 3 * (fm.horizontalAdvance('−2  Descenso') + gap)
+        captions = self.difference and not self.burn and width > 3 * (fm.horizontalAdvance('−2  Descenso') + gap)
         for position, _, label in stops:
             x = left + round(position * (width - 1))
             painter.drawLine(x, 9, x, 11)
@@ -342,11 +345,11 @@ class SatelliteCompare(QWidget):
 
     def _select(self, mode):
         self._viewer.select(mode)
-        ramp = self._difference_ramp if mode == 'diff' else self._ramp
-        self.scale.set_ramp(ramp if mode else None, self._units, mode == 'diff')
+        ramp = self._burn_ramp if mode == 'burn' else self._difference_ramp if mode == 'diff' else self._ramp
+        self.scale.set_ramp(ramp if mode else None, self._units, mode in ('diff', 'burn'), mode == 'burn')
 
     def set_images(self, first, second, label_a, label_b, difference=None, *,
-                   ramp=None, difference_ramp=None, units=''):
+                   ramp=None, difference_ramp=None, units='', burn=None, burn_ramp=None, burn_label=''):
         """Actualiza las imágenes sin cambiar de vista mientras siga disponible."""
         images, labels = {}, {}
         for key, image, label in (('a', first, label_a), ('b', second, label_b)):
@@ -358,18 +361,22 @@ class SatelliteCompare(QWidget):
             images['diff'] = QImage(difference)
             labels['diff'] = (f'B − A · {label_b} − {label_a}' if label_b and label_a
                               else 'Diferencia · B − A')
+        if pair and isinstance(burn, QImage) and not burn.isNull():
+            images['burn'] = QImage(burn)
+            labels['burn'] = burn_label or 'dNBR · anterior − posterior'
         mode = self._viewer.mode
         if not pair:
             mode = next(iter(images), None)
-        elif len(self._viewer.images) < 2 or (mode == 'diff' and 'diff' not in images):
+        elif len(self._viewer.images) < 2 or (mode in ('diff', 'burn') and mode not in images):
             mode = 'swipe'
         self._group.setExclusive(False)
         for key, button in self._buttons.items():
-            button.setVisible(key != 'diff' or 'diff' in images)
+            button.setVisible(key not in ('diff', 'burn') or key in images)
             button.setEnabled(pair if key in ('swipe', 'pair') else key in images)
             button.setChecked(key == mode)
         self._group.setExclusive(True)
         self._ramp, self._difference_ramp, self._units = ramp, difference_ramp, units
+        self._burn_ramp = burn_ramp
         self._viewer.replace(images, labels)
         self._select(mode)
 

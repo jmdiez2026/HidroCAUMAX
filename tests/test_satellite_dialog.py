@@ -88,8 +88,12 @@ class DialogTests(unittest.TestCase):
             self.assertEqual(search.call_args_list[1].args[2:4], ('2025-04-26','2025-05-06'))
         self.assertEqual(d.date_a.currentData(), '2023-04-30')
         self.assertEqual(d.date_b.currentData(), '2025-04-30')
+        self.assertIn('−1 d', d.date_a.currentText())
+        self.assertIn('+3 d', d.date_a.itemText(1))
+        self.assertIn('01/05/2023', d.date_a.toolTip())
         d.swap.click()
         self.assertEqual(d.date_b.currentData(), '2023-04-30')
+        self.assertIn('01/05/2023', d.date_b.toolTip())
         d.buffer.setValue(.5)
         self.assertFalse(d.save.isEnabled())
         self.assertEqual(d._area.buffer_m, 500)
@@ -204,6 +208,30 @@ class DialogTests(unittest.TestCase):
         self.assertEqual(len(list(d._output.glob('*.tif'))), 1)
         self.assertFalse(d.compare._buttons['diff'].isEnabled())
         self.assertTrue(d.balance.isHidden())
+
+    def test_forest_dnbr_and_smap_use_the_same_date_picker(self):
+        d = self.d
+        self.assertEqual(d.product.findData('gibs_smap_observed'), -1)
+        d.source.setCurrentIndex(2)
+        self.assertEqual(d.product.count(), 3)
+        self.assertEqual(d.resolution.currentData(), 9000)
+        self.assertTrue(d.mask.isHidden())
+        self.assertIn('9 km', d.note.text())
+        d.source.setCurrentIndex(0)
+        d.product.setCurrentIndex(d.product.findData('s2_nbr'))
+        d.buffer.setValue(0)
+        d.load_map.setChecked(False)
+        d._show_dates([[{'date':'2023-05-02'}, {'date':'2023-05-06'}]])
+        shape = (d._grid['height'], d._grid['width'])
+        with patch.object(ui.satellite_sentinel, 'fetch',
+                          side_effect=[np.full(shape, .75), np.full(shape, .25)]):
+            d.save.click()
+            task = self.complete()
+        self.assertFalse(task.error, task.error)
+        self.assertTrue(d.compare._buttons['burn'].isVisible())
+        d.compare._buttons['burn'].click()
+        self.assertIn('02/05/2023 − 06/05/2023', d.compare._viewer.accessibleDescription())
+        self.assertIn('no confirma incendio', d.status.text())
 
     def test_removal_cancels_and_cannot_repopulate_the_study(self):
         d = self.d

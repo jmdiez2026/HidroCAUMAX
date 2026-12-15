@@ -115,6 +115,7 @@ class SatelliteDialog(QDialog):
         self.project = QgsProject.instance()
         self._task = self._area = self._rubber = self._output = self._grid = None
         self._dates = ([], [])
+        self._anchors = (None, None)
         self._disposed = False
         self.setWindowTitle('HidroCAUMAX · Satélite')
         self.setWindowFlag(Qt.WindowMaximizeButtonHint, True)
@@ -179,7 +180,7 @@ class SatelliteDialog(QDialog):
         g.addWidget(self.buffer, 0, 7)
         g.addWidget(self.area_info, 1, 0, 1, 8)
         self.source = QComboBox()
-        self.source.addItems(['Forestal', 'Meteorología'])
+        self.source.addItems(['Forestal', 'Meteorología', 'Humedad del suelo'])
         self.product = _combo()
         self.resolution = QComboBox()
         self.resolution.setToolTip('Tamaño del píxel de salida. Aumentarlo reduce el tamaño del archivo.')
@@ -356,14 +357,16 @@ class SatelliteDialog(QDialog):
         return satellite_sentinel if self.source.currentIndex() == 0 else satellite_gibs
 
     def _product(self):
-        return self._provider().PRODUCTS[self.product.currentIndex()]
+        return next(item for item in self._provider().PRODUCTS if item['id'] == self.product.currentData())
 
     def _source_changed(self, *_):
         provider = self._provider()
         with QSignalBlocker(self.product):
             self.product.clear()
+            category = 'soil' if self.source.currentIndex() == 2 else 'weather'
             for item in provider.PRODUCTS:
-                self.product.addItem(item['label'], item['id'])
+                if provider is satellite_sentinel or item['category'] == category:
+                    self.product.addItem(item['label'], item['id'])
         for widget in (self.cloud_label, self.cloud, self.mask):
             widget.setVisible(provider is satellite_sentinel)
         self._product_changed()
@@ -373,6 +376,10 @@ class SatelliteDialog(QDialog):
         self.note.setText(product['note'])
         self.product.setToolTip(product['label'])
         self.legend.setVisible(bool(product.get('legend')))
+        self.resolution.setToolTip(
+            'Malla de salida. Los datos SMAP son regionales (malla original de 9 km); '
+            'el remuestreo no aumenta su resolución.' if product.get('category') == 'soil'
+            else 'Tamaño del píxel de salida. Aumentarlo reduce el tamaño del archivo.')
         with QSignalBlocker(self.resolution):
             self.resolution.clear()
             for multiple in (1, 2, 4, 8, 16):
@@ -475,6 +482,7 @@ class SatelliteDialog(QDialog):
 
     def _reset_dates(self, *_):
         self._dates = ([], [])
+        self._anchors = (None, None)
         for combo in (self.date_a, self.date_b):
             with QSignalBlocker(combo):
                 combo.clear()
@@ -512,18 +520,24 @@ class SatelliteDialog(QDialog):
     def _swap(self, *_):
         a, b = self.date_a.currentIndex(), self.date_b.currentIndex()
         self._dates = self._dates[::-1]
+        self._anchors = self._anchors[::-1]
         self._fill_dates(b, a)
 
     def _fill_dates(self, a, b):
-        for combo, days, index in zip((self.date_a, self.date_b), self._dates, (a, b)):
+        for combo, days, index, anchor in zip((self.date_a, self.date_b), self._dates, (a, b), self._anchors):
             with QSignalBlocker(combo):
                 combo.clear()
                 for scene in days:
                     info = scene.get('detail', '') if self._provider() is satellite_sentinel else ''
                     day = _day(scene['date'])
                     short = info.split(' · ')[0] if info else ''
-                    combo.addItem(day + (' · ' + short if short else ''), scene['date'])
-                    combo.setItemData(combo.count() - 1, day + ' · ' + scene.get('detail', ''), Qt.ToolTipRole)
+                    distance = anchor.daysTo(QDate.fromString(scene['date'], Qt.ISODate)) if anchor else None
+                    offset = (' · fecha exacta' if distance == 0 else
+                              f' · {distance:+d} d'.replace('-', '−') if distance is not None else '')
+                    combo.addItem(day + offset + (' · ' + short if short else ''), scene['date'])
+                    hint = '' if distance is None else (
+                        f' · Referencia {_day(anchor.toString(Qt.ISODate))}{offset}')
+                    combo.setItemData(combo.count() - 1, day + hint + ' · ' + scene.get('detail', ''), Qt.ToolTipRole)
                 if not days:
                     combo.addItem('Sin fechas', None)
                 combo.setCurrentIndex(index if days else 0)
@@ -549,9 +563,12 @@ class SatelliteDialog(QDialog):
             self.status.setText('No se encontraron imágenes. Amplía el intervalo o revisa los filtros.')
             return
         first, second = groups[0], groups[-1]
+        anchors = (self.first.date(), self.last.date()) if len(groups) == 2 else (None, None)
         if not first:
             first, second = second, []
+            anchors = (anchors[1], None)
         self._dates = first, second
+        self._anchors = anchors
         pair = bool(second and first[0]['date'] != second[-1]['date'])
         with QSignalBlocker(self.pair):
             self.pair.setChecked(pair)
@@ -666,6 +683,10 @@ class SatelliteDialog(QDialog):
             key = result['product']['id']
             scale = dict(ramp=satellite_output.palette(key), difference_ramp=satellite_output.palette(key, True),
                          units=key.split('_')[-1].upper())
+            for i, row in enumerate(result['rows']):
+                if row['label'] == 'dNBR':
+                    scale.update(burn=previews[i], burn_ramp=satellite_output.BURN_DELTA,
+                                 burn_label=f"dNBR · {_day(row['pre_date'])} − {_day(row['post_date'])}")
         self.compare.set_images(previews[0], previews[1] if len(days) > 1 else None,
                                 days[0], days[1] if len(days) > 1 else '',
                                 previews[2] if len(previews) > 2 else None, **scale)
@@ -678,6 +699,10 @@ class SatelliteDialog(QDialog):
                 parts.append('En QGIS')
             except Exception as error:
                 parts.append('QGIS no pudo cargar las capas. ' + str(error))
+        if result['product'].get('category') == 'soil':
+            parts.append('Comparación visual SMAP; no se calculan diferencias numéricas de colores.')
+        if any(row['label'] == 'dNBR' for row in result['rows']):
+            parts.append('dNBR anterior − posterior disponible; no confirma incendio por sí solo.')
         self._outcome = '  ·  '.join(parts)
         if 'zones' in stats:
             self._zones = stats['zones']

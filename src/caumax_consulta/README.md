@@ -1,5 +1,11 @@
 # HidroCAUMAX v.1.0
 
+## Próxima versión · Satélite: incendios, humedad del suelo y vegetación
+
+- **Forestal:** NDVI (10 m) para comparar verdor y vigor; NDMI (20 m) para humedad de la cubierta vegetal, no humedad volumétrica del suelo. NBR (20 m) ayuda a identificar cambios compatibles con áreas quemadas. Conserva la diferencia B − A y añade un GeoTIFF y una vista **dNBR** (NBR anterior − NBR posterior), con fechas en orden cronológico incluso al intercambiar A y B. Los valores positivos son descensos de NBR, no un diagnóstico de incendio ni un mapa de focos activos. Las estadísticas de zonas y CSV conservan el orden B − A.
+- **Humedad del suelo:** [NASA SMAP](https://worldview.earthdata.nasa.gov/?l=SMAP_L4_Analyzed_Root_Zone_Soil_Moisture,SMAP_L4_Analyzed_Surface_Soil_Moisture,SMAP_L3_Passive_Enhanced_Day_Soil_Moisture) ofrece humedad superficial estimada por radiometría (L3), y humedad superficial y radicular con asimilación de datos en modelo (L4, 12 UTC). Malla original de 9 km, adecuada para contexto regional, no para diferencias a escala parcelaria. GIBS suministra imágenes en color con leyenda en m³/m³; no se restan sus RGB ni se inventan medias de humedad.
+- La búsqueda alrededor de cada fecha muestra cuántos días antes o después se tomó cada imagen respecto a su fecha de referencia. Conserva el selector de fechas independientes, recorte por divisoria y buffer, cortina y comparación lado a lado. Para Sentinel-2, mantén la máscara de nubes y sombras; para SMAP, la cobertura local se verifica al descargar.
+
 ## HidroCAUMAX 1.0.144 · Comparación de índices por zonas (15/12/2026)
 
 - En **Satélite**, al comparar dos fechas de NDVI, NDMI o NBR, elige **Cuenca**, **Solo buffer** o **Cuenca y buffer**. La opción **Resaltar zona** atenúa el resto de la imagen en el visor. Los GeoTIFF conservan el recorte completo. **Ampliar visor** oculta los controles de búsqueda.

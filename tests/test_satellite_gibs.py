@@ -127,6 +127,31 @@ class GibsTests(unittest.TestCase):
         self.assertEqual(self.progress, sorted(self.progress))
         self.assertEqual(self.progress[-1], 100.)
 
+    def test_smap_has_distinct_products_coarse_resolution_and_no_numeric_rgb_claim(self):
+        keys = {
+            'gibs_smap_observed': 'SMAP_L3_Passive_Enhanced_Day_Soil_Moisture',
+            'gibs_smap_surface': 'SMAP_L4_Analyzed_Surface_Soil_Moisture',
+            'gibs_smap_root': 'SMAP_L4_Analyzed_Root_Zone_Soil_Moisture',
+        }
+        grid = dict(self.grid, width=8, height=8, gt=(400000., 9000., 0., 4500000., 0., -9000.))
+        for key, layer in keys.items():
+            item = gibs._BY_ID[key]
+            self.assertEqual((item['category'], item['kind'], item['resolution']), ('soil', 'rgb', 9000))
+            # Use a fully opaque fixture and retain the resolved GetMap request.
+            with patch.object(gibs, '_decode', side_effect=lambda data, w, h: self.opaque(w, h)):
+                image = self.fetch(product=key, scene=self.search(key=key)[0], grid=grid)
+            self.assertEqual(image.shape, (4, 8, 8))
+            self.assertEqual(self.requests[-1]['LAYERS'], layer)
+            self.assertEqual(self.requests[-1]['TIME'], self.day)
+
+    def opaque(self, width, height):
+        ds = gdal.GetDriverByName('MEM').Create('', width, height, 4)
+        for i in range(1, 5):
+            band = ds.GetRasterBand(i)
+            band.SetColorInterpretation(gdal.GCI_RedBand + i - 1)
+            band.Fill(255)
+        return ds
+
     def test_empty_images_service_errors_and_incorrect_sizes_do_not_produce_results(self):
         self.empty = True
         with self.assertRaisesRegex(ValueError, '2024-02-29.*píxeles visibles'):

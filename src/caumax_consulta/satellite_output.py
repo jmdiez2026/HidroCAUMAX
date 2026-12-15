@@ -19,6 +19,7 @@ WATER = ((-1., '#77361b'), (-.5, '#d58a45'), (0., '#f2eed2'), (.35, '#6bb5b6'),
          (.7, '#226f99'), (1., '#12395e'))
 DELTA = ((-2., '#882816'), (-.35, '#c34a24'), (-.1, '#f5ae73'), (0., '#faf9f2'),
          (.1, '#85cdc3'), (.35, '#007d79'), (2., '#003e48'))
+BURN_DELTA = tuple((-value, color) for value, color in reversed(DELTA))
 NODATA = -9999.
 DEFAULT_TOLERANCE = .05
 
@@ -235,6 +236,19 @@ def download(provider, product, scenes, area, grid, folder, mask_clouds, cancel,
                 progress(96)
                 if not coarse:
                     stats['zones'], values, emphasis = _zones(area, grid, mask, common, indices, delta, cancel)
+                if key == 's2_nbr':
+                    # The normal B−A layer and its CSV stay unchanged. Standard dNBR
+                    # uses the chronologically earlier NBR minus the later one.
+                    pre, post = sorted(days)
+                    dnbr = -delta if days[0] == pre else delta
+                    name = f'{key}_dNBR_{pre}_{post}.tif'
+                    _write(staging / name, grid, dnbr, dict(base, DATE_A=days[0], DATE_B=days[1],
+                        PRE_DATE=pre, POST_DATE=post, VARIABLE='dNBR',
+                        NOTE='dNBR = NBR de la fecha anterior menos NBR de la fecha posterior. '
+                             'Indicador de cambio compatible con quemado; no confirma un incendio.'))
+                    rows.append(dict(file=name, label='dNBR', day=f'{pre} / {post}',
+                                     pre_date=pre, post_date=post))
+                    previews.append(_preview(dnbr, BURN_DELTA))
         manifest = dict(product=key, source=product['label'], attribution=product['note'],
                         buffer_m=area.buffer_m, basin_km2=area.basin_km2, area_km2=area.total_km2,
                         cloud_mask=mask_clouds if key.startswith('s2_') else None,
@@ -265,7 +279,7 @@ def publish(result, project=None):
             raise ValueError('QGIS no ha podido abrir ' + row['file'])
         layer.setCustomProperty(SATELLITE_OWNER, result['boundary'])
         if product['kind'] == 'index':
-            colors = palette(product['id'], row['label'] == 'B − A')
+            colors = BURN_DELTA if row['label'] == 'dNBR' else palette(product['id'], row['label'] == 'B − A')
             shader = QgsColorRampShader()
             shader.setColorRampType(QgsColorRampShader.Interpolated)
             shader.setColorRampItemList([QgsColorRampShader.ColorRampItem(v, QColor(hexcode), f'{v:g}')

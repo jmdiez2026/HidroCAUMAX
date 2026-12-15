@@ -8,7 +8,7 @@ from qgis.PyQt.QtWidgets import QToolButton
 from qgis.core import QgsApplication
 
 from caumax_consulta.satellite_compare import SatelliteCompare
-from caumax_consulta.satellite_output import DELTA, INDEX, WATER
+from caumax_consulta.satellite_output import BURN_DELTA, DELTA, INDEX, WATER
 
 
 def _image(color, width=600, height=300):
@@ -126,6 +126,20 @@ class SatelliteCompareTests(unittest.TestCase):
         self.assertEqual(self.color(.35), '#154b48')
         self.assertEqual(self.color(.65), '#e5b66e')
 
+    def test_burn_view_has_its_own_chronological_label_and_ramp(self):
+        self.widget.set_images(self.first, self.second, '18/06/2025', '20/06/2022',
+                               self.diff, burn=_image('#882816'), burn_ramp=BURN_DELTA,
+                               burn_label='dNBR · 20/06/2022 − 18/06/2025')
+        self.app.processEvents()
+        QTest.mouseClick(self.buttons['dNBR'], Qt.LeftButton)
+        self.assertEqual(self.color(.5), '#882816')
+        self.assertIn('anterior − posterior', self.widget.scale.accessibleName())
+        self.assertIn('Positivo: descenso de NBR', self.widget.scale.accessibleDescription())
+        self.assertEqual(self.view.accessibleDescription(), 'dNBR · 20/06/2022 − 18/06/2025')
+        self.pair(self.diff)
+        self.assertFalse(self.buttons['dNBR'].isVisible())
+        self.assertTrue(self.buttons['Cortina'].isChecked())
+
     def test_transparent_pixels_do_not_uncover_the_other_date(self):
         self.second.fill(Qt.transparent)
         self.pair()
@@ -154,7 +168,10 @@ class SatelliteCompareTests(unittest.TestCase):
         self.assertLessEqual(self.widget.width(), 600)
         self.assertLessEqual(self.widget.height(), 260)
         self.assertGreater(self.view.height(), 170)
-        for button in self.buttons.values():
+        for label, button in self.buttons.items():
+            if label == 'dNBR':
+                self.assertFalse(button.isVisible())
+                continue
             self.assertTrue(button.isVisible())
             self.assertGreaterEqual(button.width(), button.fontMetrics().horizontalAdvance(button.text()) + 8)
         before = self.view.grab().toImage()

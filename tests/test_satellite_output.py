@@ -222,6 +222,27 @@ class SatelliteOutputTests(unittest.TestCase):
         self.assertEqual(info['grid']['gt'], list(self.grid['gt']))
         self.assertTrue(info['cloud_mask'])
 
+    def test_dnbr_is_chronological_and_preserves_original_b_minus_a(self):
+        pre = np.full((10, 10), .75, dtype=np.float32)
+        post = np.full((10, 10), .25, dtype=np.float32)
+        pre[0, 0] = np.nan
+        for arrays, days, sign in (([pre, post], _DAYS, -1), ([post, pre], _DAYS[::-1], 1)):
+            with self.subTest(days=days):
+                result = self.run_download(*arrays, days=days, key='s2_nbr')
+                self.assertEqual([r['label'] for r in result['rows']], ['A', 'B', 'B − A', 'dNBR'])
+                valid = self.mask & np.isfinite(pre)
+                delta, _ = self.geotiff(result, 2)
+                dnbr, tags = self.geotiff(result, 3)
+                np.testing.assert_array_equal(delta, np.where(valid, sign * .5, -9999))
+                np.testing.assert_array_equal(dnbr, np.where(valid, .5, -9999))
+                self.assertEqual((tags['PRE_DATE'], tags['POST_DATE']), _DAYS)
+                self.assertEqual(tags['VARIABLE'], 'dNBR')
+                group = satellite_output.publish(result, self.project)
+                layer = group.findLayers()[-1].layer()
+                colors = layer.renderer().shader().rasterShaderFunction().colorRampItemList()
+                self.assertEqual(tuple((item.value, item.color.name()) for item in colors),
+                                 satellite_output.BURN_DELTA)
+
     def test_zones_include_only_centres_and_handle_no_valid_basin_pixels(self):
         area = satellite_area.freeze_area(self.layer, 20, self.project)
         a = np.full((14, 14), .2)
