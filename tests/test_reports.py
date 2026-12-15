@@ -506,6 +506,26 @@ class ReportTests(unittest.TestCase):
         self.assertIn('MITECO 500 m · seleccionado</td><td>No calculado', section)
         self.assertNotIn('18,22', section)
 
+    def test_internal_po_report_includes_classification_coverage_and_interpretation(self):
+        snapshot = hydrology_snapshot(self.analysis)
+        area = self.analysis.area_m2
+        row = dict(group='C', code='21100', description='Cereales <R>', slope='≥ 3 %',
+                   tillage='R', po=12., area_km2=area * .75 / 1e6, percent=75.)
+        snapshot.update(po_source='internal', rainfall_results={},
+                        po_internal_result=dict(snapshot['p0_result'], mean_mm=12.,
+                                                valid_fraction=.75, valid_area_m2=area * .75, status='partial',
+                                                source_path='/offline/internal.tif'),
+                        po_internal_info=dict(rows=[row], notes=['Laboreo <supuesto>']))
+        with patch('caumax_consulta.basin_hydrology.gdal.Open', side_effect=AssertionError('Offline report')):
+            section = reports._basin_hydrology_report_html(self.analysis, {'basin_hydrology': snapshot})
+        for snippet in ('interno HidroCAUMAX · seleccionado', '21100', 'Cereales &lt;R&gt;', '≥ 3 %',
+                        'Laboreo &lt;supuesto&gt;', 'La media excluye el 25,00 %', '12,00 mm'):
+            self.assertIn(snippet, section)
+        snapshot.update(po_internal_result=None, p0_result=None)
+        section = reports._basin_hydrology_report_html(self.analysis, {'basin_hydrology': snapshot})
+        self.assertIn('interno HidroCAUMAX · seleccionado</td><td>No calculado', section)
+        self.assertNotIn('Cereales', section)
+
     def test_external_table_preserves_cedex_reference_queries_and_plots(self):
         snapshot = hydrology_snapshot(self.analysis)
         snapshot.update(input_period=10., input_precipitation=80.,

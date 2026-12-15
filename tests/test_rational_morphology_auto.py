@@ -191,39 +191,30 @@ class RationalMorphologyAutoTests(unittest.TestCase):
         self.assertEqual(float(self.native.txtConcentrationTime.text()), 3.912345)
         self.assertEqual(len(self.stages), 3)
 
-    def test_return_to_native_grid_uses_current_tc_and_restores_only_native_area(self):
+    def test_every_grid_change_including_500_uses_both_current_metrics(self):
         self.activate(25, 15.9312, 3.7045)
         self.activate(5, 16.0444, 3.8123)
-        self.activate(500, 40., 9.)  # Area remains native; Tc follows this terrain.
-        self.assertEqual(self.texts(), ('14.040', '9.0'))
+        self.activate(500, 40., 9.)
+        self.assertEqual(self.texts(), ('40.0', '9.0'))
         self.assertEqual(len(self.stages), 3)
-        for name, label in (('txtArea', 'label_2'),):
-            field = getattr(self.native, name)
-            self.assertFalse(field.hasBeenEdited)
-            self.assertEqual(rational_style_base(field.styleSheet()), 'color: black;')
-            self.assertEqual(rational_style_base(getattr(self.native, label).styleSheet()), 'color: #173D52;')
-            self.assertIsNone(field.property(PROPERTY))
-            self.assertEqual(rational_style_base(field.findChild(
-                QLineEdit, 'hidrocaumax_decimal_' + name).styleSheet()), '')
-            self.assertEqual(field.font().bold(), name == 'txtArea')
+        self.assertTrue(self.native.txtArea.hasBeenEdited)
         self.assertTrue(self.native.txtConcentrationTime.hasBeenEdited)
-        self.assertEqual(self.native.label_7.palette().color(QPalette.WindowText).name(), '#000000')
+        self.assertEqual(self.native.txtArea.property(PROPERTY), 2)
         self.assertEqual(self.native.txtConcentrationTime.property(PROPERTY), 2)
         self.activate(500, 40., 9.)
-        self.assertEqual(self.texts(), ('14.040', '9.0'))
+        self.assertEqual(self.texts(), ('40.0', '9.0'))
         self.assertEqual(len(self.stages), 3)
 
-    def test_return_to_native_grid_does_not_undo_a_later_manual_field_choice(self):
+    def test_explicit_central_tc_lasts_until_next_resolution(self):
         self.activate(25, 15.93, 3.70)
         apply = self.detail.set_rational_input_handler.call_args.args[0]
         apply('tc_10_85_h', 2.85)
         self.flush(70)
+        self.assertEqual(self.native.txtConcentrationTime.text(), '2.850')
         self.activate(500, 14., 3.)
-        self.assertEqual(self.texts(), ('14.040', '2.850'))
+        self.assertEqual(self.texts(), ('14.0', '3.0'))
         self.assertTrue(self.native.txtConcentrationTime.hasBeenEdited)
         self.assertEqual(self.native.txtConcentrationTime.palette().color(QPalette.Text).name(), '#000000')
-        self.assertEqual(self.native.label_7.palette().color(QPalette.WindowText).name(), '#000000')
-        self.assertFalse(self.native.label_7.font().bold())
 
     def test_invalid_pending_stale_or_snzi_analysis_cannot_replace_the_pair(self):
         for area, tc in ((float('nan'), 3.), (15., None), (51., 3.), (0., 3.), (15., -1.)):
@@ -270,7 +261,7 @@ class RationalMorphologyAutoTests(unittest.TestCase):
         self.flush(70)
         self.assertEqual(len(self.stages), 1)
         self.activate(500, 14., 3.)
-        self.assertEqual(self.texts(), ('14.040', '3.0'))
+        self.assertEqual(self.texts(), ('14.0', '3.0'))
         self.assertTrue(self.native.btnCalculate.isEnabled())
         self.assertFalse(self.binding.error.isVisible())
         self.assertEqual(self.stages, [('flow', '0.70'), ('flow', '0.80')])
@@ -295,7 +286,7 @@ class RationalMorphologyAutoTests(unittest.TestCase):
         self.activate(5, 51., 4.)
         self.assertIn('50 km²', self.binding.error.text())
         self.activate(500, 40., 4.123456789)
-        self.assertEqual(self.texts(), ('14.040', '4.123456789'))
+        self.assertEqual(self.texts(), ('40.0', '4.123456789'))
         self.assertTrue(self.native.btnCalculate.isEnabled())
         self.assertFalse(self.binding.error.isVisible())
         self.assertEqual(len(self.stages), 2)
@@ -363,7 +354,7 @@ class RationalMorphologyAutoTests(unittest.TestCase):
             self.assertFalse(self.native.btnCalculate.isEnabled())
         activate(coarse)
         self.assertEqual(float(self.native.txtConcentrationTime.text()), coarse.values['tc_h'])
-        self.assertEqual(self.native.txtArea.text(), '14.040')
+        self.assertEqual(float(self.native.txtArea.text()), coarse.values['area_km2'])
         self.assertTrue(self.native.btnCalculate.isEnabled())
         self.assertEqual(len(self.stages), 3)
 
@@ -552,7 +543,7 @@ class RationalMorphologyAutoTests(unittest.TestCase):
             self.assertNotIn('color: red;', getattr(self.native, label).styleSheet())
             self.assertEqual(field.font().bold(), name == 'txtArea')
             self.assertFalse(getattr(self.native, label).font().bold())
-        self.activate(500, 18.5, 4.1)
+        self.activate(500, 14.04, 3.3)
         self.assertEqual(tuple(map(float, self.texts())), (14.04, 3.3))
         self.assertNotIn('color: red;', self.native.label_2.styleSheet())
         self.assertNotIn('color: red;', self.native.label_7.styleSheet())

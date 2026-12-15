@@ -47,7 +47,7 @@ def application_button(parent):
     button.setAutoDefault(False)
     button.setStyleSheet(ACTION_BUTTON_STYLE)
     button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'guardar_consulta_modelo3.svg')))
-    button.setToolTip('Guardar la aplicación del Método racional en un archivo JSON.')
+    button.setToolTip('Guardar la aplicación, resultados y capas de cálculo en un archivo .hidrocuenca.')
     return compact_gea_button(button)
 
 

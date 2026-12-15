@@ -4,7 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
 
-from qgis.PyQt.QtCore import QByteArray, QObject, QSignalBlocker, QStandardPaths, QTimer, QVariant
+from qgis.PyQt.QtCore import QByteArray, QObject, QSignalBlocker, QStandardPaths, QTimer, QVariant, pyqtSignal
 from qgis.PyQt.QtGui import QColor
 from qgis.PyQt.QtWidgets import QFileDialog
 from qgis.core import (
@@ -77,6 +77,9 @@ def _prepare_layer(features, crs_wkt, name):
     provider = layer.dataProvider()
     provider.addAttributes([QgsField(_CODE, QVariant.String, len=3),
                             QgsField(_USE, QVariant.String, len=180)])
+    national = any(item.national_code for item in features)
+    if national:
+        provider.addAttributes([QgsField('CLC_NAC', QVariant.String, len=5)])
     layer.updateFields()
     records = []
     for item in features:
@@ -86,7 +89,7 @@ def _prepare_layer(features, crs_wkt, name):
             continue
         geom.convertToMultiType()
         feature = QgsFeature(layer.fields())
-        feature.setAttributes([item.code, item.name])
+        feature.setAttributes([item.code, item.name] + ([item.national_code] if national else []))
         feature.setGeometry(geom)
         records.append(feature)
     if not provider.addFeatures(records)[0]:
@@ -123,6 +126,8 @@ class _ClipTask(QgsTask):
 
 
 class Clc2000Controller(QObject):
+    crop_changed = pyqtSignal()
+
     def __init__(self, dialog):
         super().__init__(dialog)
         self.dialog = dialog
@@ -222,6 +227,7 @@ class Clc2000Controller(QObject):
             detail = task.error or 'No se pudo obtener el recorte CLC2000.'
             self.widget.set_status(detail + '\nPulsa «Recorte capa CLC» para elegir el archivo vectorial CLC2000.')
             self.widget.set_download_visible(not task.isCanceled())
+            self.crop_changed.emit()
             self.widget.set_actions_enabled(clip=True)
             if self._show_on_map and not task.isCanceled():
                 self._notify('El recorte no está disponible. Pulsa «Recorte capa CLC» para elegir un archivo CLC2000.')
@@ -237,6 +243,7 @@ class Clc2000Controller(QObject):
                 settings.remove(_LOCAL_SOURCE_SETTING)
         self.result = task.result
         self._show_summary(self.result.rows)
+        self.crop_changed.emit()
         ready = bool(self.result.features)
         if (ready and complete and task.source_path is not None and Path(task.source_path).is_file()
                 and any(row.code and row.area_km2 > 0 for row in self.result.rows)):
@@ -312,18 +319,7 @@ class Clc2000Controller(QObject):
         layer.setCustomProperty(CLC_OWNER, kind)
         layer.setReadOnly(is_buffer)
         if not is_buffer:
-            from .clc2000 import CLC_NAMES
-
-            code_field = layer.fields().indexFromName(_CODE)
-            use_field = layer.fields().indexFromName(_USE)
-            entries = [{f'{code} · {label}': code} for code, label in CLC_NAMES.items()]
-            layer.setEditorWidgetSetup(code_field, QgsEditorWidgetSetup('ValueMap', {'map': entries}))
-            form = layer.editFormConfig()
-            form.setReadOnly(use_field, True)
-            layer.setEditFormConfig(form)
-            layer.editingStarted.connect(self._editing_started)
-            layer.editingStopped.connect(self._editing_stopped)
-            layer.attributeValueChanged.connect(self._code_changed)
+            self.bind_edition(layer)
         self.project.addMapLayer(layer, False)
         root = self.project.layerTreeRoot()
         above = root.findLayer(self._layers.get('basin', '')) if is_buffer else None
@@ -332,6 +328,25 @@ class Clc2000Controller(QObject):
         node.setExpanded(False)
         self._layers[kind] = layer.id()
         return layer
+
+    def bind_edition(self, layer):
+        """Restore the CLC editor and the dependent fields on reopened crops."""
+        from .clc2000 import CLC_NAMES
+
+        code_field = layer.fields().indexFromName(_CODE)
+        use_field = layer.fields().indexFromName(_USE)
+        if code_field < 0 or use_field < 0:
+            raise ValueError('Faltan campos en el recorte de CLC2000.')
+        entries = [{f'{code} · {label}': code} for code, label in CLC_NAMES.items()]
+        layer.setEditorWidgetSetup(code_field, QgsEditorWidgetSetup('ValueMap', {'map': entries}))
+        form = layer.editFormConfig()
+        form.setReadOnly(use_field, True)
+        if layer.fields().indexFromName('CLC_NAC') >= 0:
+            form.setReadOnly(layer.fields().indexFromName('CLC_NAC'), True)
+        layer.setEditFormConfig(form)
+        layer.editingStarted.connect(self._editing_started)
+        layer.editingStopped.connect(self._editing_stopped)
+        layer.attributeValueChanged.connect(self._code_changed)
 
     def _show_layers(self):
         try:
@@ -427,12 +442,17 @@ class Clc2000Controller(QObject):
         use_index = layer.fields().indexFromName(_USE)
         if str(value) in CLC_NAMES:
             layer.changeAttributeValue(feature_id, use_index, CLC_NAMES[str(value)])
+            national = layer.fields().indexFromName('CLC_NAC')
+            if national >= 0 and not str(layer.getFeature(feature_id)[national]).startswith(str(value)):
+                layer.changeAttributeValue(feature_id, national, '')
 
     def _summarize_edition(self, layer):
         from .clc2000 import CLCFeature, clipped_edition
 
+        index = layer.fields().indexFromName('CLC_NAC')
         features = tuple(CLCFeature(str(feature[_CODE]), str(feature[_USE]),
-                                    bytes(feature.geometry().asWkb()))
+                                    bytes(feature.geometry().asWkb()),
+                                    str(feature[index]) if index >= 0 else '')
                          for feature in layer.getFeatures() if feature.hasGeometry())
         return clipped_edition(features, bytes(self.analysis.geometry_wkb), self.result.crs_wkt)
 
@@ -447,6 +467,7 @@ class Clc2000Controller(QObject):
                                   source_name=self.result.source_name, source_url=self.result.source_url,
                                   attribution=self.result.attribution)
             self._show_summary(edited.rows)
+            self.crop_changed.emit()
             self.widget.set_actions_enabled(clip=True, export=bool(edited.features), edit=True,
                 buffer=bool(self.result.buffered_features), palette=True)
             self._apply_palette(self.widget.selected_palette())

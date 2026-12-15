@@ -1259,9 +1259,10 @@ def _hydrology_clip_range(value, label, *, fixed=False):
 
 def _hydrology_clip_styles(value):
     """Keep palette and fixed-scale choices independently of layer availability."""
-    _keys(value, {'po', 'pd'}, 'estilos de recortes hidrológicos', {'po500'})
+    _keys(value, {'po', 'pd'}, 'estilos de recortes hidrológicos', {'po500', 'po_internal'})
     result = {}
-    for kind, label in (('po', 'P₀'), ('po500', 'P₀ MITECO 500 m'), ('pd', 'Pd-T CEDEX')):
+    for kind, label in (('po', 'P₀'), ('po500', 'P₀ MITECO 500 m'),
+                        ('po_internal', 'P₀ interno HidroCAUMAX'), ('pd', 'Pd-T CEDEX')):
         if kind not in value:
             continue
         settings = value[kind]
@@ -1285,13 +1286,15 @@ def _hydrology_clips(value, analysis, hydro_state):
     from pathlib import Path, PureWindowsPath
     from .basin_hydrology import basin_fingerprint
 
-    _keys(value, {'po', 'pd'}, 'referencias de recortes hidrológicos', {'po500'})
+    _keys(value, {'po', 'pd'}, 'referencias de recortes hidrológicos', {'po500', 'po_internal'})
     fingerprint = basin_fingerprint(analysis)
+
+    po_keys = {'po': 'p0_result', 'po500': 'po_miteco_result', 'po_internal': 'po_internal_result'}
 
     def verify(record, kind):
         if record is None:
             return None
-        label = 'recorte P₀' if kind in ('po', 'po500') else 'recorte Pd-T CEDEX'
+        label = 'recorte P₀' if kind in po_keys else 'recorte Pd-T CEDEX'
         required = {'path', 'source_path', 'basin_fingerprint'}
         if kind == 'pd':
             required.add('period')
@@ -1310,8 +1313,7 @@ def _hydrology_clips(value, analysis, hydro_state):
             period = _int(record['period'], 'T de recorte Pd-T', maximum=500)
             if period not in (2, 5, 10, 25, 100, 500):
                 _fail(label, 'período de retorno no oficial')
-        expected = ((hydro_state or {}).get('p0_result' if kind == 'po' else 'po_miteco_result')
-                    if kind in ('po', 'po500') else
+        expected = ((hydro_state or {}).get(po_keys[kind]) if kind in po_keys else
                     (hydro_state or {}).get('rainfall_results', {}).get(str(period)))
         if not expected or expected.get('status') not in ('ok', 'partial'):
             _fail(label, 'no hay estadísticos compatibles de la capa original')
@@ -1327,7 +1329,7 @@ def _hydrology_clips(value, analysis, hydro_state):
                 record['display_range'], 'escala visible de ' + label)
         return result
 
-    return {kind: verify(value[kind], kind) for kind in ('po', 'po500', 'pd') if kind in value}
+    return {kind: verify(value[kind], kind) for kind in (*po_keys, 'pd') if kind in value}
 
 
 def _chart_snapshots(items, *, encode=False):
@@ -1785,7 +1787,8 @@ def _basin_hydrology(value, analysis):
     required = {'version', 'basin_fingerprint', 'basin_area_m2', 'p0_result',
                 'rainfall_results', 'input_period', 'input_precipitation',
                 'extrapolate', 'method'}
-    _keys(value, required, 'hidrología media de cuenca', {'po_source', 'po_miteco_result', 'rainfall_overrides'})
+    _keys(value, required, 'hidrología media de cuenca',
+          {'po_source', 'po_miteco_result', 'po_internal_result', 'po_internal_info', 'rainfall_overrides'})
     if type(value['version']) is not int or value['version'] != 1:
         _fail('hidrología media de cuenca', 'versión desconocida')
     fingerprint = _text(value['basin_fingerprint'], 'firma de cuenca', 64)
@@ -1800,12 +1803,15 @@ def _basin_hydrology(value, analysis):
                            _basin_raster_stats(value['p0_result'], area))
     if 'po_source' in value:
         source = _text(value['po_source'], 'fuente P₀ seleccionada', 32)
-        if source not in ('adr100', 'miteco500'):
+        if source not in ('adr100', 'miteco500', 'internal'):
             _fail('fuente P₀ seleccionada', 'identificador desconocido')
         result['po_source'] = source
-    if 'po_miteco_result' in value:
-        result['po_miteco_result'] = (None if value['po_miteco_result'] is None else
-                                    _basin_raster_stats(value['po_miteco_result'], area))
+    for key in ('po_miteco_result', 'po_internal_result'):
+        if key in value:
+            result[key] = None if value[key] is None else _basin_raster_stats(value[key], area)
+    if 'po_internal_info' in value:
+        result['po_internal_info'] = _po_internal_info(
+            value['po_internal_info'], area, result.get('po_internal_result'))
     rainfall = value['rainfall_results']
     if not isinstance(rainfall, dict) or set(rainfall) - {'2', '5', '10', '25', '100', '500'}:
         _fail('precipitaciones medias', 'periodos desconocidos')
@@ -1828,6 +1834,67 @@ def _basin_hydrology(value, analysis):
     result['extrapolate'] = _bool(value['extrapolate'], 'extrapolación de precipitación')
     if value['method'] != 'piecewise_linear_p_log_t':
         _fail('precipitación media', 'método desconocido')
+    return result
+
+
+def _po_internal_info(value, area, stats):
+    """SNCZI assumptions can be saved before the first successful calculation."""
+    from .internal_po_rules import options_for, validate_overrides
+
+    label = 'Po interno HidroCAUMAX'
+    _keys(value, set(), label, {'overrides', 'codes', 'notes', 'rows', 'basis', 'buffer_metres'})
+    result = {}
+    if 'overrides' in value:
+        if not isinstance(value['overrides'], dict):
+            _fail(label, 'selección CLC2000 incorrecta')
+        result['overrides'] = validate_overrides(value['overrides'])
+    if 'basis' in value:
+        basis = _text(value['basis'], label, 64)
+        if basis and (len(basis) != 64 or any(c not in '0123456789abcdef' for c in basis)):
+            _fail(label, 'firma incorrecta')
+        result['basis'] = basis
+    if 'buffer_metres' in value:
+        result['buffer_metres'] = _int(value['buffer_metres'], label, 1, 10_000)
+    for field in ('notes', 'codes'):
+        if field in value:
+            entries = value[field]
+            if not isinstance(entries, list) or len(entries) > 1000:
+                _fail(label, 'lista de observaciones o códigos no válida')
+            result[field] = [_text(item, label) for item in entries]
+    for code in result.get('codes', []):
+        if len(code) not in (3, 5) or any(c not in '0123456789' for c in code):
+            _fail(label, 'código CLC2000 incorrecto')
+    if 'rows' not in value:
+        return result
+    rows = value['rows']
+    if not isinstance(rows, list) or len(rows) > MAX_METADATA_ITEMS:
+        _fail(label, 'tabla de usos incorrecta o excesiva')
+    fields = {'group', 'code', 'description', 'slope', 'tillage', 'po', 'area_km2', 'percent'}
+    result['rows'] = []
+    for row in rows:
+        _keys(row, fields, label)
+        code = _text(row['code'], label, 5)
+        if row['group'] not in ('A', 'B', 'C', 'D') or not any(
+                choice.code == code and (row['slope'], row['tillage']) == (band.slope, band.tillage)
+                for choice in options_for(code) for band in (choice.flat, choice.steep)):
+            _fail(label, 'grupo, código, pendiente o laboreo incompatibles con la tabla SNCZI')
+        _text(row['description'], label, 512)
+        # Raster edits may split a class into several rows with distinct thresholds.
+        po = _float(row['po'], label)
+        km2 = _float(row['area_km2'], label, positive=True)
+        percent = _float(row['percent'], label, positive=True)
+        if po < 0 or percent > 100 + 1e-5:
+            _fail(label, 'umbral o superficie fuera de rango')
+        _close(percent, 1e8 * km2 / area, label)
+        result['rows'].append(dict(row, po=po, area_km2=km2, percent=percent))
+    if rows:
+        total = math.fsum(row['percent'] for row in result['rows'])
+        if total > 100 + 1e-5:
+            _fail(label, 'la superficie de los usos excede la cuenca')
+        if stats is not None:
+            _close(total, 100 * stats['valid_fraction'], label)
+            _close(math.fsum(row['po'] * (row['percent'] / total) for row in result['rows']),
+                   stats['mean_mm'], label)
     return result
 
 
@@ -2279,6 +2346,11 @@ def write_session_document(destination, normalized):
 def load_session(path, *, allow_manual=False):
     """Recover all generated data without opening the original rasters."""
     path = Path(path)
+    if path.suffix.lower() == '.hidrocuenca':
+        from .project_files import is_portable
+        if is_portable(path):
+            from .portable_project import unpack_project
+            return unpack_project(path, allow_manual=allow_manual).saved
     if path.stat().st_size > MAX_FILE_BYTES:
         raise ValueError('El proyecto de consulta supera el límite de 128 MiB.')
     with path.open('rb') as stream:

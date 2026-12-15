@@ -43,6 +43,7 @@ class RationalIntermediateEdits:
         self.on_changed = on_changed
         self.on_rainfall_edit = None
         self.overrides = {}
+        self._terrain_tc = False
         self.result = None
         self._signature = None
         self._original_sources = None
@@ -76,7 +77,21 @@ class RationalIntermediateEdits:
             values[KEYS[name]] = value
         return values
 
+    def owns_native(self, widget):
+        """Only our own read-only backing fields can accept automatic transfers."""
+        return any(row.native is widget for row in self.rows.values())
+
+    def accept_terrain(self, *, area=True):
+        """A new terrain supersedes the previous A/Tc pair, not other user edits."""
+        self._terrain_tc = True
+        removed = self.overrides.pop('tc', None) is not None
+        if area:
+            removed |= self.overrides.pop('area', None) is not None
+        return removed
+
     def _edited(self, key, text):
+        if key in ('distance', 'highest', 'lowest', 'tc'):
+            self._terrain_tc = False
         if text.strip():
             self.overrides[key] = text
         else:
@@ -150,7 +165,10 @@ class RationalIntermediateEdits:
                     ('c', ('corrected', 'p0', 'beta', 'ft', 'p0_corrected'))):
                 if any(base.get(k) != self._original_sources.get(k) for k in sources):
                     current.pop(target, None)
-            self.result = calculate_manual(self.overrides, period=period, native=current)
+            edits = self.overrides
+            if self._terrain_tc and {'distance', 'highest', 'lowest'} & edits.keys():
+                edits = dict(edits, tc=base['tc'])
+            self.result = calculate_manual(edits, period=period, native=current)
         else:
             self.result = self._original_sources = None
         for key in self.rows:
@@ -159,6 +177,7 @@ class RationalIntermediateEdits:
             self.on_changed(self.result)
 
     def reset(self):
+        self._terrain_tc = False
         if self.active:
             self.overrides.clear()
             self.sync(force=True)

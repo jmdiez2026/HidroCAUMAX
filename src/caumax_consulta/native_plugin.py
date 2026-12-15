@@ -77,6 +77,8 @@ class NativeCaumaxPlugin(QObject):
         self._updates = UpdateNotifier(iface, self)
         self._map_services = ReferenceLayerLoader(iface, self)
         self._native_layers_view = NativeLayersView(iface, self)
+        from .layer_hover import LayerHover
+        self._layer_hover = LayerHover(iface, self._dialogs.values, self)
         self._native_dialog_resize = NativeDialogResize(self)
         self._application_icon = NativeApplicationIcon(iface.mainWindow(), self)
         self._plugin_manager_card = PluginManagerCard(self)
@@ -453,6 +455,13 @@ class NativeCaumaxPlugin(QObject):
             return
         try:
             if source.lower().endswith('.hidrocuenca'):
+                from .project_files import is_portable
+                if is_portable(source):
+                    from .portable_project import unpack_project
+                    from .project_native_restore import open_native_session
+                    project = unpack_project(source)
+                    open_native_session(self, project.saved, project=project)
+                    return
                 from .basin_archive import open_complete_basin
                 manifest, folder = open_complete_basin(source, iface=self.iface)
                 # The archive restores its saved extent in its own historical CRS.
@@ -484,6 +493,8 @@ class NativeCaumaxPlugin(QObject):
     def set_enabled(self, enabled):
         enabled = bool(enabled)
         self._enabled = enabled
+        if not enabled:
+            self._layer_hover.stop()
         # The CAUMAX-loader shortcut is independent of HidroCAUMAX's enabled
         # state. Only the dedicated restore command changes that state.
         if enabled:
@@ -494,6 +505,7 @@ class NativeCaumaxPlugin(QObject):
             self._rational_layers.start()
             self._visible_dem.start()
             self._native_layers_view.start()
+            self._layer_hover.start()
             self._updates.check()
         else:
             self._updates.cancel()
@@ -667,6 +679,7 @@ class NativeCaumaxPlugin(QObject):
                 'No se ha podido conservar la carpeta ResolucionMejorada: ' + str(error),
                 level=Qgis.Warning, duration=10)
         self._enabled = False
+        self._layer_hover.stop()
         self._remove_toolbar()
         self._map_services.dispose()
         self._updates.dispose()

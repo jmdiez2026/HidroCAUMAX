@@ -239,6 +239,54 @@ class SessionStoreTests(unittest.TestCase):
                     restored = session_store.load_session(self.path).smoothing_state
                 self.assertEqual(restored, state)
 
+    def internal_po_fixture(self):
+        state = self.dual_po_fixture()
+        hydro = state['basin_hydrology']
+        hydro.update(po_source='internal',
+                     po_internal_result=dict(hydro['p0_result'], mean_mm=7.5,
+                                             source_path=str(self.folder / 'internal.tif')))
+        row = dict(group='C', code='21100', description='Cereales', slope='≥ 3 %', tillage='N',
+                   area_km2=hydro['basin_area_m2'] / 2e6, percent=50.)
+        hydro['po_internal_info'] = dict(
+            basis='a' * 64, codes=['211'], notes=['Parcelas editadas.'], buffer_metres=50,
+            overrides={'211': '21100-cereales-N'}, rows=[dict(row, po=0.), dict(row, po=15.)])
+        state['hydrology_clips']['po_internal'] = dict(
+            path=str(self.folder / 'internal-clip.tif'),
+            source_path=hydro['po_internal_result']['source_path'],
+            basin_fingerprint=hydro['basin_fingerprint'], display_range=[0., 15.])
+        state['hydrology_clip_styles']['po_internal'] = {'key': 'terrain', 'fixed_range': [0., 30.]}
+        return state
+
+    def test_internal_po_with_independent_clips_and_pending_assumptions_offline(self):
+        state = self.internal_po_fixture()
+        self.save(state=state)
+        with patch('caumax_consulta.basin_hydrology.gdal.Open', side_effect=AssertionError('Offline restore')):
+            self.assertEqual(session_store.load_session(self.path).smoothing_state, state)
+        state['basin_hydrology'].update(po_internal_result=None,
+                                       po_internal_info={'overrides': {'211': '21100-cereales-N'}})
+        state['hydrology_clips']['po_internal'] = None
+        self.save(state=state)
+        self.assertEqual(session_store.load_session(self.path).smoothing_state, state)
+
+    def test_internal_po_integrity(self):
+        for change in (
+                lambda info: info.update(basis='wrong'),
+                lambda info: info.update(buffer_metres=10001),
+                lambda info: info.update(overrides={'211': '11200'}),
+                lambda info: info['rows'][0].update(group='Z'),
+                lambda info: info['rows'][0].update(percent=51.),
+                lambda info: info['rows'][0].update(po=-1.),
+                lambda info: info['rows'][0].update(po=3.),
+                lambda info: info['rows'][0].update(slope='< 3 %')):
+            state = self.internal_po_fixture()
+            change(state['basin_hydrology']['po_internal_info'])
+            with self.assertRaises(ValueError):
+                self.save(state=state)
+        state = self.internal_po_fixture()
+        state['hydrology_clips']['po_internal'] = state['hydrology_clips']['po500']
+        with self.assertRaises(ValueError):
+            self.save(state=state)
+
     def test_missing_selected_po_is_preserved_without_fallback(self):
         state = self.dual_po_fixture()
         state['basin_hydrology']['po_miteco_result'] = None

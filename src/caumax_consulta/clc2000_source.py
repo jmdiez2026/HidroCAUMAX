@@ -115,14 +115,15 @@ def _clip_candidates(url, id_field, code_field, object_ids, cancelled):
         object_id = attributes.get(id_field.casefold(), raw.get('id'))
         code = str(attributes.get(code_field.casefold())).strip()
         geometry = raw.get('geometry')
-        if (type(object_id) is not int or object_id in features or code not in CLC_LEGEND
+        if (type(object_id) is not int or object_id in features or len(code) not in (3, 5) or not code.isascii()
+                or not code.isdigit() or code[:3] not in CLC_LEGEND
                 or not isinstance(geometry, dict) or geometry.get('type') not in ('Polygon', 'MultiPolygon')
                 or not geometry.get('coordinates')):
             raise RuntimeError('polígono CLC2000 con identificador, clase o geometría no válidos')
         features[object_id] = {
             'type': 'Feature',
             'geometry': geometry,
-            'properties': {'clc_code': code, 'land_use': CLC_LEGEND[code][0]},
+            'properties': {'clc_code': code, 'land_use': CLC_LEGEND[code[:3]][0]},
         }
     if set(features) != set(object_ids):
         raise RuntimeError('descarga CLC2000 incompleta')

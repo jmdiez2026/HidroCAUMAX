@@ -27,7 +27,7 @@ MANUAL_BARS = {
     'Las cinco pestañas de IC-5.2 Análisis Cuenca': 'analisis-manual.png',
 }
 FIGURES = ROOT / 'scripts' / 'manual_assets'
-REVISION = '1.0.139'
+REVISION = '1.0.142'
 REVIEW_DATE = '15/12/2026'
 OUT.mkdir(parents=True, exist_ok=True)
 FONT_OPTIONS = [
@@ -59,10 +59,10 @@ styles = {
 CHAPTERS = [
  ('Introducción y alcance', [
    ('Objetivo', 'HidroCAUMAX amplía el complemento oficial <b>CAUMAX 3.0</b> en QGIS. Permite consultar los caudales máximos de SNCZI, trabajar con el Método Racional (IC-5.2), delimitar y caracterizar cuencas, visualizar información hidrológica y producir cartografía y documentos exportables.'),
-   ('Dos procesos hidrológicos', 'La <b>consulta de capas de caudales máximos</b> utiliza la cartografía oficial de caudales y sus periodos de retorno. El <b>Método Racional</b> determina el caudal de cálculo a partir de las variables del emplazamiento. Los resultados guardados en JSON identifican su método de origen; no deben interpretarse como equivalentes.'),
-   ('Principio de integridad', 'La aplicación distingue <b>datos originales</b> (CAUMAX y servicios cartográficos), <b>productos calculados</b> (MDT, direcciones D8, drenaje y cuenca) y <b>exportaciones</b> (JSON, TIFF, SHP o PDF). Los resultados se guardan fuera de la carpeta de instalación del complemento. La sección <b>Carpetas y organización de resultados</b> indica dónde encontrarlos.'),
+   ('Dos procesos hidrológicos', 'La <b>consulta de capas de caudales máximos</b> utiliza la cartografía oficial de caudales y sus periodos de retorno. El <b>Método Racional</b> determina el caudal de cálculo a partir de las variables del emplazamiento. Cada proyecto identifica el método y conserva sus resultados.'),
+   ('Principio de integridad', 'La aplicación distingue <b>datos originales</b> (CAUMAX y servicios cartográficos), <b>productos calculados</b> (MDT, direcciones D8, drenaje y cuenca) y <b>exportaciones</b> (.hidrocuenca, TIFF, SHP o PDF). Los resultados se guardan fuera de la carpeta de instalación del complemento. La sección <b>Carpetas y organización de resultados</b> indica dónde encontrarlos.'),
    ('Escoge el modo de trabajo', 'Para una cuenca con cierre en la red, utiliza el <b>modo normal</b>. Para introducir tus propios datos, pulsa <b>Modo Manual</b> bajo el logotipo de GEA. Puedes calcular el caudal sin situar un punto o consultar los datos del entorno de un punto libre. El capítulo <b>Ejemplo con seis bloques de cinco minutos</b> permite reproducir un cálculo completo.'),
-   ('Pestañas de análisis', 'Al delimitar una cuenca dispones de Morfometría, Caudales Máximos, Lluvias Máximas, Umbral Po, Aguacero Bloques y Agroclimático. En el modo manual se conservan las cinco últimas y se abre directamente el aguacero.'),
+   ('Pestañas de análisis', 'Al delimitar una cuenca dispones de Morfometría, Lluvias Máximas, Caudales Máximos, Umbral Po, Aguacero Bloques y Agroclimático. En el modo manual se conservan las cinco últimas y se abre directamente el aguacero.'),
  ]),
  ('Primeros pasos en QGIS', [
    ('Sistema de coordenadas del trabajo', 'Al ejecutar un comando de <b>CAUMAX</b> o <b>HidroCAUMAX</b>, el proyecto y el lienzo principal se ajustan a <b>EPSG:25830 (ETRS89 / UTM zona 30N)</b> si usan otro sistema. QGIS conserva la zona visible y dibuja cada capa a partir de su CRS original.'),
@@ -79,7 +79,7 @@ CHAPTERS = [
    ('Acciones', None),
  ], [
    ('Capas', 'Carga las referencias en un grupo plegado. Vuelve a pulsar para cancelar la carga o retirar las referencias.'),
-   ('Abrir proyecto', 'Ejecuta Limpiar capas antes de elegir un JSON o un paquete .hidrocuenca. Si cancelas, el mapa queda limpio.'),
+   ('Abrir proyecto', 'Ejecuta Limpiar capas antes de elegir un paquete .hidrocuenca o un JSON antiguo. Si cancelas, el mapa queda limpio.'),
    ('Limpiar capas','Retirar de QGIS los resultados y referencias de HidroCAUMAX. Conserva los archivos generados.'),
    ('Actualizar','Consultar la publicación estable, verificarla e instalar una versión compatible.'),
    ('Ayuda','Desplegar Manual de Usuario y Acerca de HidroCAUMAX. El manual está disponible sin conexión.'),
@@ -88,10 +88,10 @@ CHAPTERS = [
    ('Raíz de resultados', 'En Windows las salidas se organizan normalmente bajo <b>C:\\HidroCAUMAX</b>. El perfil <b>HidroCAUMAX-Suelos</b> guarda sus resultados dentro de su propio perfil para separarlos de los de la instalación habitual. En otros sistemas, la carpeta de resultados es <b>HidroCAUMAX</b> dentro del perfil activo de QGIS.'),
    ('Directorios funcionales', None),
    ('Migración de aplicaciones', 'La carpeta antigua <b>Proyectos</b> pasa a llamarse <b>IC-5.2 Aplicaciones</b>. Los archivos anteriores no deben perderse ni sobrescribirse: ante nombres idénticos con contenido diferente se detiene la migración y se informa del conflicto.'),
-   ('Conservación', 'Cerrar el diálogo conserva los archivos exportados. Para recuperar los resultados y controles de una consulta de HidroCAUMAX, abre su JSON. También puedes conservar las capas de tu proyecto mediante el guardado habitual de QGIS.'),
+   ('Conservación', 'Cerrar el diálogo conserva los archivos exportados. Para recuperar los resultados y controles de una consulta de HidroCAUMAX, abre su archivo <b>.hidrocuenca</b>. También puedes conservar las capas de tu proyecto mediante el guardado habitual de QGIS.'),
  ], [
-   ('ConsultaMapasMaximos','Consultas SNCZI completas en .json.'),
-   ('IC-5.2 Aplicaciones','Aplicaciones de Método Racional completas en .json.'),
+   ('ConsultaMapasMaximos','Consultas SNCZI completas en .hidrocuenca.'),
+   ('IC-5.2 Aplicaciones','Aplicaciones de Método Racional completas en .hidrocuenca.'),
    ('PoRecortes','Ráster de umbral P₀ recortado en GeoTIFF.'),
    ('PdRecortes','Ráster Pd-T recortado en GeoTIFF.'),
    ('Factor R_Recortes','Recortes, copias editadas y destino propuesto de exportación del factor R en GeoTIFF.'),
@@ -104,6 +104,7 @@ CHAPTERS = [
  ]),
  ('Capas de referencia y cartografía', [
    ('Activación y leyendas', 'Al pulsar <b>Capas</b>, el grupo <b>HidroCAUMAX · Capas de referencia</b> aparece marcado y plegado. Pulsa la flecha para desplegarlo. El grupo permanece abierto aunque sigan llegando capas. Plegarlo conserva la visibilidad de las capas que hayas activado. Activa <b>HYSOGs250m · Grupos hidrológicos</b> en el árbol para ver su leyenda. El GeoTIFF de España se incluye en el complemento y puede consultarse sin conexión. La imagen de satélite se sitúa fuera del grupo de referencias.'),
+   ('Consultar una capa sin hacer clic', 'Deja el puntero quieto <b>un segundo</b> sobre una celda ráster o una entidad vectorial de HidroCAUMAX. El aviso muestra el nombre de la capa y el valor o los atributos del elemento. Si coinciden varias capas visibles, selecciona en el panel de QGIS la que quieras consultar. Si no hay datos en ella, se busca en las demás por orden de dibujo. Los fondos cartográficos que solo sirven imágenes quedan fuera de esta consulta.'),
    ('Catálogo', 'Incluye estaciones de precipitación AEMET, extensión de zonas inundables y peligrosidad SNCZI, Google Satellite y Terrain, tramos de ríos Pfafstetter, caracterización agroclimática, IGME, Corine Land Cover, HYSOGs250m y los rásteres locales P₀ España (CLC2000) de <b>100 m</b> de AdrLBallesteros y <b>500 m</b> de MITECO/CEDEX. La última referencia es <b>Factor R · Erosividad de la lluvia · INES</b>, un ráster numérico oficial con la rampa <b>cpt-city ncl/precip2_17lev</b>. Cada recurso tiene una fuente, escala, fecha y cobertura propias.'),
    ('Comportamiento WMS/XYZ', 'Las capas de servicios remotos solicitan imágenes de la zona y escala visibles cuando están activadas. Si una referencia aparece vacía, comprueba la conexión, cobertura del servicio, escala y visibilidad en el árbol de QGIS.'),
    ('Redes de referencia', 'La <b>red superior a 50 km²</b> se muestra en violeta/rosa intenso. La red de cuencas menores de 50 km² conserva su tratamiento independiente. No deben confundirse sus geometrías al establecer el cierre o al generar capas D8.'),
@@ -115,7 +116,7 @@ CHAPTERS = [
    ('Análisis de cuenca', 'El botón azul <b>SNZI-Análisis Cuenca</b> abre la delineación, la tabla de morfología con <b>J y J10-85</b>, la hipsometría y el perfil longitudinal interactivo. Permite recortar, aplicar rampas, editar y exportar <b>P₀</b> y <b>Pd-T</b>, así como consultar y exportar los grupos del suelo <b>HYSOGs</b>. Los resultados Qci conservan sus fuentes oficiales.'),
    ('Caudales máximos régimen natural SNCZI', 'La tabla muestra los seis cuantiles oficiales del punto. Usa <b>Consultar Q(T)</b> o <b>Consultar T(Q)</b> para estimar la relación entre caudal y período. Los dos gráficos se mantienen lado a lado al estrechar la ventana. <b>Permitir extrapolación</b> empieza marcada.'),
    ('Caudal a lo largo del curso', '<b>Caudal máximo (Qci-n) · Curso principal</b> muestra las celdas del curso con caudal de la red SNCZI &gt; 50 km². El gráfico termina en la última celda con caudal. Si está disponible el área drenante D8, aparece también <b>Aportación específica · Curso principal</b>, calculada al dividir caudal entre área. Haz clic en el gráfico para localizar la celda en el mapa.'),
-   ('Guardado', 'La consulta se guarda como documento JSON completo en <b>C:\\HidroCAUMAX\\ConsultaMapasMaximos</b>. Un nombre histórico típico es <b>Consulta_Mapas_Caudales_Máximos_naturales (Qci-n).json</b>. <b>Abrir Consulta</b>, dentro de esta ventana de cuenca, admite documentos SNCZI; para cambiar de método utiliza el botón de la barra superior.'),
+   ('Guardado', 'Pulsa <b>Guardar consulta Caudales SNZI</b> y elige una ubicación para el archivo <b>.hidrocuenca</b>. El programa propone <b>C:\\HidroCAUMAX\\ConsultaMapasMaximos</b>. <b>Abrir Consulta</b>, dentro de esta ventana de cuenca, admite documentos SNCZI. Para cambiar de método utiliza el botón de la barra superior.'),
    ('Restauración', 'El botón <b>Abrir proyecto</b> de la barra reconoce las consultas SNCZI por el tipo del documento y abre su entorno con los resultados guardados.'),
  ]),
  ('Método Racional IC-5.2 en modo normal', [
@@ -124,7 +125,7 @@ CHAPTERS = [
    ('3. Revisa los datos', 'Puedes modificar cualquiera de las <b>19 variables intermedias</b>. Cada cambio válido recalcula las variables que dependen de él y el caudal. La marca verde identifica una sustitución manual. Borra el valor para recuperar el automático. Al elegir otro cierre se descartan las sustituciones del anterior.'),
    ('4. Abre IC-5.2 Análisis Cuenca', 'Con un MDT más fino que 500 m, el área y el tiempo de concentración del curso principal <b>Tc(L)</b> pasan al cálculo. Para utilizar <b>Tc(L10-85)</b> se pide confirmación. Comprueba también la media de P₀ de la fuente seleccionada y la precipitación para el T de cálculo. Los recortes y el terreno pueden cambiar estas medias.'),
    ('Botones junto al logotipo de GEA', None),
-   ('5. Guarda el trabajo', 'Con la cuenca calculada, pulsa <b>Guardar APLICACIÓN</b>. Si aún no has abierto el análisis, se abrirá y el programa esperará a que esté listo para pedirte el nombre del archivo JSON. Para exportar el cierre a SHP, usa <b>Guardar Cierre</b> dentro del análisis.'),
+   ('5. Guarda el trabajo', 'Con la cuenca calculada, pulsa <b>Guardar APLICACIÓN</b>. Si aún no has abierto el análisis, se abrirá y el programa esperará a que esté listo para pedirte el nombre del archivo .hidrocuenca. Para exportar el cierre a SHP, usa <b>Guardar Cierre</b> dentro del análisis.'),
  ], [
    ('Fila superior','Logotipo de GEA · IC-5.2 Análisis Cuenca · Guardar APLICACIÓN'),
    ('Fila inferior','Modo Manual · Generar capas D8 · Guardar Divisoria'),
@@ -145,18 +146,18 @@ CHAPTERS = [
  ]),
  ('Modo Manual y punto de estudio', [
    ('Cuándo utilizarlo', 'Pulsa <b>Modo Manual</b> debajo del logotipo de GEA para calcular el caudal con tus propios datos. Puedes trabajar sin punto en el mapa. Si eliges uno, las capas de referencia aportan valores iniciales que puedes editar.'),
-   ('1. Selecciona el periodo', 'Escoge T en la lista o escribe un periodo entre <b>2 y 500 años</b>. Para valores intermedios se interpola en ln(T) entre los datos disponibles. La opción inicial <b>Sin cambio climático</b> aplica Ccc = 0 %.'),
+   ('1. Selecciona el periodo', 'Escoge T en la lista o escribe un periodo entre <b>2 y 500 años</b>. En periodos intermedios se interpola la lluvia CEDEX en ln(T). La opción inicial <b>Sin cambio climático</b> aplica Ccc = 0 %.'),
    ('2. Sitúa el punto si necesitas datos del mapa', 'Pulsa <b>Seleccionar en mapa</b> y haz clic en el lugar de estudio. Puedes ver Google Terrain y el grupo <b>Red 10 km²</b> de CAUMAX_CAPAS. El clic conserva la posición del ratón aunque coincida con un cauce. También puedes escribir X e Y en ETRS89 / UTM 30N.'),
    ('3. Comprueba el círculo rojo', 'El polígono temporal tiene <b>500 m de radio</b> y fondo transparente. Las medias de Pd-T, I1/Id y, si procede, Ccc ponderan la superficie de cada celda dentro del círculo. La región hidrológica que contiene el <b>centro</b> determina βm y FT. Si eliges otro punto, el programa sustituye el círculo y vuelve a consultar esos cinco datos.'),
    ('4. Introduce los datos de la cuenca', 'Escribe el <b>área real</b> en km², el <b>P₀ básico</b> en mm y <b>Tc</b> en horas. Para estimar Tc también puedes introducir longitud, cota máxima y cota mínima. El límite de 50 km² se aplica al área introducida. El círculo solo sirve para consultar la cartografía.'),
-   ('5. Guarda antes de cambiar de modo', 'La fila inferior contiene <b>Modo automático</b>, <b>IC-5.2 Análisis Cuenca</b> y <b>Guardar APLICACIÓN</b>. Guarda el JSON para continuar más tarde, incluso si faltan datos o trabajas sin punto. Al volver al modo automático se retira el círculo temporal y se recupera la cuenca anterior.'),
+   ('5. Guarda antes de cambiar de modo', 'La fila inferior contiene <b>Modo automático</b>, <b>IC-5.2 Análisis Cuenca</b> y <b>Guardar APLICACIÓN</b>. Guarda el proyecto para continuar más tarde, incluso si faltan datos o trabajas sin punto. Al volver al modo automático se retira el círculo temporal y se recupera la cuenca anterior.'),
  ]),
  ('Modo Manual y análisis IC-5.2', [
    ('Datos de entrada', 'El texto y los valores son negros. La tabla resume el significado del fondo de cada celda. La marca verde indica que has fijado un valor. Al borrarlo se recupera el cálculo automático cuando hay datos suficientes.'),
    ('Colores del formulario', None),
    ('Cuándo se calcula el caudal', 'Cada cambio actualiza los resultados disponibles. Si escribes Tc, ese dato prevalece sobre la estimación por longitud y cotas. Si quieres utilizar un corrector igual a la unidad, escribe <b>1</b>. Comprueba los campos pendientes si el caudal queda vacío.'),
    ('Las cinco pestañas de IC-5.2 Análisis Cuenca', 'El análisis se abre en <b>Aguacero Bloques</b>. Puedes elegir la duración y la distribución de la lluvia, comparar estados de humedad y examinar la escorrentía por intervalos. El botón <b>Guardar APLICACIÓN</b> de la esquina superior derecha del recuadro verde guarda los mismos datos que el del formulario, desde cualquiera de las cinco pestañas.'),
-   ('Caudales Máximos (Qp-T) y Lluvias Máximas (Pd-T)', 'Escribe o pega la lluvia en <b>Pd-Externo (mm)</b> o usa <b>Editar Pd y Ccc por periodo…</b>, incluso sin punto. En cada periodo tiene prioridad la lluvia externa. Los valores de βm y FT que fijes se aplican a toda la serie. La intensidad que escribas solo afecta al periodo activo.'),
+   ('Lluvias Máximas (Pd-T) y Caudales Máximos (Qp-T)', 'Escribe o pega la lluvia en <b>Pd-Externo (mm)</b> o usa <b>Editar Pd y Ccc por periodo…</b>, incluso sin punto. En cada periodo tiene prioridad la lluvia externa. Los valores de βm y FT que fijes se aplican a toda la serie. La intensidad que escribas solo afecta al periodo activo.'),
    ('Umbral Po y Agroclimático', 'Con un punto puedes comparar los dos mapas de P₀ y consultar suelos, usos, hidrogeología y clima del círculo. Las medias son orientativas y conservas el P₀ introducido. El modo manual carece de divisoria, por lo que se omiten Morfometría, el perfil longitudinal y la curva hipsométrica.'),
  ], [
    ('Azul claro', 'Pd-T, Ccc, I1/Id, βm y FT. Admiten valores de las capas de referencia o escritos a mano.'),
@@ -172,12 +173,12 @@ CHAPTERS = [
    ('Qué cambia con la humedad', 'Ccc modifica la lluvia de partida. En <b>Aguacero Bloques</b>, la humedad antecedente actúa únicamente sobre el umbral de la escorrentía SCS. Puedes variar la humedad manteniendo fijo el escenario climático.'),
  ]),
  ('Tabla Q-T e interpolación', [
-   ('Cómo leer los caudales punta', 'Abre <b>Caudales Máximos (Qp-T)</b> en el análisis IC-5.2. La tabla muestra los periodos de 2, 5, 10, 25, 100 y 500 años, además del periodo de cálculo. <b>Qp-CEDEX</b> es el caudal que calcula el Método Racional con la lluvia del CEDEX. <b>Pd-T</b> indica la lluvia utilizada y <b>Qp-Externo</b> recoge el caudal calculado con la lluvia que hayas introducido.'),
+   ('Cómo leer los caudales punta', 'En <b>Caudales Máximos (Qp-T)</b> verás el periodo T en años y dos columnas en m³/s. <b>Qp-CEDEX</b> muestra el resultado del Método Racional al usar la lluvia del CEDEX. <b>Qp-Externo</b> se calcula únicamente en los periodos en que hayas escrito una precipitación. Una celda vacía indica que no hay resultado externo para ese T.'),
    ('Qué caudal se utiliza', 'En cada periodo con lluvia externa, <b>Qp-Externo tiene prioridad</b>. Las celdas de la lluvia externa y de su caudal aparecen en azul claro. Los demás periodos utilizan la lluvia del CEDEX donde esté disponible. Si falta un caudal, revisa los datos del método y los correctores del periodo.'),
-   ('Ejemplo con un solo dato externo', 'En <b>Lluvias Máximas (Pd-T)</b> escribe 86,90 mm para T = 100 años. Vuelve a <b>Caudales Máximos</b> y compara los dos caudales de esa fila. Al consultar 100 años en <b>Periodo → caudal</b> obtendrás el valor de <b>Qp-Externo</b>. Para recuperar el caudal del CEDEX, selecciona el dato de <b>Pd-Externo (mm)</b> y pulsa <b>Supr</b>.'),
+   ('Ejemplo con un solo dato externo', 'Escribe 60 mm para T = 10 años en <b>Lluvias Máximas</b>. Solo aparecerá un caudal externo, en la fila de 10 años. Para calcular otro a 7,5 años, escribe T = 7,5 y su propia Pd en el Método Racional. En <b>Pd-Externo</b>, pulsa <b>Supr</b> para volver a la lluvia del CEDEX en el periodo elegido.'),
    ('Comparar las dos series', 'Pulsa <b>Qp-CEDEX</b> o <b>Qp-Externo</b> en la leyenda para ocultar o mostrar la serie. La visibilidad solo afecta a la gráfica. Selecciona un punto para localizar su fila o una fila para destacar el punto. <b>Etiqueta</b> muestra los valores. Usa la rueda para ampliar, arrastra para desplazarte y haz doble clic para restablecer la vista.'),
-   ('Máxima crecida ordinaria', 'La <b>MCO</b> conserva su propia fila y el ajuste GEV de CAUMAX. Si el periodo regional es 3,5 años, la Pd-T se interpola entre las lluvias de 2 y 5 años. Escribir 3,5 en el formulario consulta el periodo ordinario. Para calcular la MCO, activa su casilla.'),
-   ('Consultas en ambos sentidos', '<b>Periodo → caudal</b> y <b>Caudal → periodo</b> utilizan los caudales prioritarios de cada fila. Las consultas intermedias interpolan en log(T). La consulta inversa puede devolver un periodo fraccionario. En modo normal, <b>Permitir extrapolación</b> prolonga la curva fuera del intervalo disponible y muestra el tramo extrapolado con línea discontinua.'),
+   ('Máxima crecida ordinaria', 'El periodo de la <b>MCO</b> depende de la región. Si es 3,5 años, puede interpolarse la lluvia de referencia entre 2 y 5 años. La columna externa de 3,5 queda vacía si falta su Pd específica, aunque haya lluvias externas de 2 y 5 años. Para calcular la MCO, activa su casilla.'),
+   ('Consultas en ambos sentidos', '<b>Periodo → caudal</b> y <b>Caudal → periodo</b> consultan exclusivamente la curva de <b>Qp-CEDEX</b>. Cuando existen caudales externos, un aviso aclara el carácter de referencia de la consulta. La interpolación en log(T) y la extrapolación, cuando esté habilitada, solo se aplican a la curva de referencia.'),
  ]),
  ('Aguacero Bloques: entradas y duración', [
    ('Punto de partida', 'Abre <b>Aguacero Bloques</b> en IC-5.2 o SNCZI. Comprueba en la cabecera el periodo de retorno, la precipitación diaria Pd-T y el tiempo de concentración Tc. El tipo de análisis determina los datos que alimentan la IDF genérica de la <link href="https://www.boe.es/eli/es/o/2016/02/15/fom298/dof/spa/pdf" color="#006F9B"><u>Norma 5.2-IC</u></link>.'),
@@ -220,6 +221,7 @@ CHAPTERS = [
  ]),
  ('Resolución MDT y hojas nativas de 2 m', [
    ('Elegir la resolución', 'En <b>Resolución MDT</b> puedes elegir el MDT original o una resolución de <b>25mx25m</b>, <b>5mx5m</b> o <b>2mx2m</b>. El MDT original de SNCZI es de <b>500mx500m</b>. En IC-5.2 se parte del MDT configurado en CAUMAX. El cambio de malla recalcula la cuenca y sus parámetros. El P₀ medio de la malla activa se aplica en el Método Racional cuando ambas ventanas están vinculadas.'),
+   ('Qué se actualiza en modo automático', 'Al cambiar de MDT, <b>Morfometría</b> transfiere juntos el área y el tiempo de concentración del curso completo <b>Tc(L)</b> al Método Racional. La <b>cruz verde</b> se mueve al nuevo punto más alejado de la cuenca. Por ejemplo, al pasar a 25 m, un área de 14,50 km² y un Tc de 4,01 h pasan a <b>12,58 km² y 3,73 h</b>. Comprueba los dos datos antes de comparar caudales.'),
    ('Relieve y altitud en el mapa', 'QGIS muestra <b>Relieve MDT</b> y <b>Altitud MDT</b> de la resolución mejorada activa. Sustituye el grupo anterior y, al volver a 500 m, retira el grupo mejorado. Los grupos nuevos aparecen plegados. Los rásteres de origen se conservan.'),
    ('Cobertura oficial de 25 y 5 m', 'El complemento consulta la cobertura IGN/CNIG mediante la API de coberturas de IDEE. Si hay datos válidos para la zona, descarga y prepara el terreno a su resolución nativa. El estado y el texto de ayuda de cada casilla muestran la disponibilidad.'),
    ('MDT02 regional de Castilla y León', 'Al elegir <b>2mx2m</b>, HidroCAUMAX puede buscar teselas de la cobertura regional de ITACyL distribuida por SCAYLE. La búsqueda comprueba la extensión de trabajo. Si la cobertura regional no basta, el aviso ofrece seleccionar hojas locales.'),
@@ -271,12 +273,12 @@ CHAPTERS = [
    ('Lectura y Excel', 'Pasa el cursor por el perfil para consultar abscisado, altitud y pendiente. <b>Exportar XLS</b> guarda las tablas y sus gráficos vinculados. El formato predeterminado es XLSX.'),
  ]),
  ('Generar capas Esri-D8 y configurar el cálculo', [
-   ('Abrir Generación capas resolución mejorada', 'En <b>Método Racional</b>, pulsa <b>Generar capas D8</b> en la fila superior GEA, a la derecha de <b>Guardar Divisoria</b>. Este botón azul oscuro abre el mismo panel que el acceso de la cabecera del análisis. Elige la resolución en el panel que se abre. En <b>SNCZI-Análisis Cuenca</b>, selecciona el MDT y abre el panel con <b>Generar capas D8</b>. En el panel, pulsa <b>Generar capas D8</b> para obtener terreno, direcciones y red. <b>Mostrar red</b> controla la visibilidad de los cauces en QGIS.'),
+   ('Abrir Generación capas resolución mejorada', 'En <b>Método Racional</b>, pulsa <b>Generar capas D8</b> en la fila inferior GEA, a la izquierda de <b>Guardar Divisoria</b>. Este botón azul oscuro abre el mismo panel que el acceso de la cabecera del análisis. Elige la resolución en el panel que se abre. En <b>SNCZI-Análisis Cuenca</b>, selecciona el MDT y abre el panel con <b>Generar capas D8</b>. En el panel, pulsa <b>Generar capas D8</b> para obtener terreno, direcciones y red. <b>Mostrar red</b> controla la visibilidad de los cauces en QGIS.'),
    ('Umbral inicio corriente', 'El umbral se expresa en km² de superficie contribuyente. Con <b>Automático</b>, el primer ensayo se orienta al 0,5 % de la cuenca, ajustado a las celdas de la malla. Si no se genera red, se ensayan valores menores. Para ajustarlo manualmente, desmarca <b>Automático</b>. Las flechas cambian el equivalente al 0,01 % del área, con un mínimo de una celda. Un valor menor genera una red más densa.'),
    ('Motores de delineación y red', 'En el análisis de cuenca, el complemento usa GRASS r.watershed cuando está disponible y puede usar TauDEM con PitRemove y D8FlowDir en su ausencia. La herramienta de generación completa utiliza TauDEM con PitRemove, D8FlowDir, AreaD8, Threshold y StreamNet. En Windows de 64 bits, el motor TauDEM 5.5.0 y sus dependencias vienen incluidos. El terreno relleno sirve para encaminar el flujo y las estadísticas se calculan sobre las cotas originales.'),
    ('Exportar los tres productos', '<b>Exportar MDT (.tif)</b> guarda el terreno en su malla. <b>Exportar Dirección de Flujo (.tif)</b> guarda el D8 CAUMAX/Esri en esa malla. <b>Exportar Red de Drenaje (.shp)</b> guarda los cauces y sus atributos. A 25 m se proponen <b>MDT_D8_caumax_25m.tif</b>, <b>Dirección de Flujo_D8_caumax_25m.tif</b> y <b>Red de Drenaje_D8_caumax_25m.shp</b> en la carpeta <b>ResolucionMejorada</b>. Los códigos de dirección son E=1, SE=2, S=4, SO=8, O=16, NO=32, N=64 y NE=128. Conserva los archivos asociados al SHP.'),
    ('Ver las capas de salida', 'El grupo <b>HidroCAUMAX · Drenaje Esri-D8</b> muestra la red y el relieve sombreado. Los rásteres de MDT y dirección de flujo quedan disponibles en el grupo. Verifica los tres productos antes de usarlos en otro cálculo.'),
-   ('Recalcular en CAUMAX', 'En el Método Racional, abre <b>Configurar capas de cálculo</b> y selecciona el par MDT/D8 exportado de 25 o 5 m. Las capas deben compartir CRS, resolución y malla. Sus extensiones han de cubrir las celdas de la cuenca. Pulsa <b>Calcular variables intermedias</b> y después <b>Calcular</b>. Los 2 m de este manual se refieren al análisis de cuenca de HidroCAUMAX.'),
+   ('Recalcular en CAUMAX', 'En <b>Configurar capas de cálculo</b> del Método Racional selecciona el par MDT/D8 exportado. Ambos archivos deben compartir sistema de coordenadas, resolución y malla y cubrir la cuenca. Comprueba la cuenca mínima que utilizarás. Pulsa <b>Calcular variables intermedias</b> y después <b>Calcular</b>.'),
  ]),
  ('Flujo D8 en el mapa', [
    ('Iniciar la animación', 'Pulsa <b>Flujo D8</b> en <b>Resolución MDT</b>. Se abre en pausa. Ajusta el encuadre y pulsa <b>Reproducir</b> para seguir los aportes D8 hasta el cierre. La velocidad y los colores representan el avance visual y los aportes relativos.'),
@@ -295,25 +297,25 @@ CHAPTERS = [
  ]),
  ('Recortes de P₀ y Pd-T', [
    ('Dónde empezar', 'Delinea la cuenca y comprueba el cierre y el MDT activo. En ambos diálogos de análisis, los recortes aparecen en las pestañas <b>Umbral Po</b> y <b>Lluvias Máximas (Pd-T)</b>.'),
-   ('Umbral de escorrentía P₀', 'En <b>Seleccione el ráster Po a utilizar</b> compara las estadísticas de MITECO/CAUMAX a <b>500 × 500 m</b>, opción inicial, y AdrLBallesteros a <b>100 × 100 m</b>. Elige una fuente y pulsa <b>Recorte capa Po</b>. El archivo conserva la malla elegida y su nombre termina en <b>_500x500.tif</b> o <b>_100x100.tif</b>. Las medias se expresan en mm antes de aplicar βm y FT. En el modo normal se transfiere la media seleccionada al Método Racional.'),
+   ('Umbral de escorrentía P₀', 'Con una cuenca delimitada, compara <b>MITECO</b> a 500 × 500 m, <b>AdrLBallesteros</b> a 100 × 100 m e <b>interno HidroCAUMAX</b> en la malla del MDT activo. Marca una fuente y pulsa <b>Recorte capa Po</b>. En IC-5.2 automático, la media de la fuente elegida se transfiere como P₀ básico antes de aplicar βm y FT. En el formulario manual el umbral lo introduces tú.'),
    ('Precipitación Pd-T', 'Elige el período en el selector situado junto a <b>Recorte capa Pd-T</b> y pulsa el botón. El selector ofrece las capas CEDEX de 2, 5, 10, 25, 100 y 500 años. El período del recorte puede elegirse independientemente del valor usado para <b>Consultar Pd(T)</b>.'),
    ('Capas en QGIS', 'QGIS muestra el último recorte de cada tipo fuera de <b>CAUMAX_CAPAS</b>. Puedes tener a la vez un recorte P₀ y otro Pd-T. El recorte guarda una copia de trabajo y conserva intacto el ráster oficial.'),
-   ('Volver a los valores del original', 'Pulsa otra vez <b>Recorte capa Po</b> o <b>Recorte capa Pd-T</b> para crear una nueva copia y calcular sus estadísticos. Para P₀ puedes elegir la fuente en cada recorte. QGIS sustituye la capa anterior cuando el nuevo recorte está listo. El complemento conserva los archivos exportados y los que usa una consulta o un proyecto guardado.'),
-   ('Franja y estadísticos', 'Con el MDT de <b>500 × 500 m</b>, el recorte incluye 1.000 m de franja alrededor de la divisoria, con <b>Buffer</b> desmarcada al empezar. En un MDT mejorado, por ejemplo 25 × 25, 5 × 5 o 2 × 2 m, incluye 500 m y comienza marcada. Desmarca la casilla para ver las celdas del recorte estricto. La casilla controla la visualización y los estadísticos se calculan con los datos válidos dentro de la divisoria.'),
+   ('Retirar un recorte', 'El primer clic en el botón de recorte muestra la capa de trabajo. El segundo clic para esa misma capa la retira de QGIS y elimina su copia temporal. Si quieres conservar tus cambios, <b>guarda el proyecto o exporta la capa antes de retirarla</b>. Al pedir el recorte de nuevo se genera otra copia a partir del origen.'),
+   ('Franja y estadísticos', 'La franja inicial es de <b>1.000 m</b> para el MDT de 500 m y de <b>500 m</b> en las mallas de 25, 5 y 2 m. En el P₀ interno, marca <b>Buffer</b>, indica una distancia de 1 a 10.000 m y confirma con <b>Intro</b>. Desmarca la casilla para ver el recorte estricto. Las estadísticas solo incluyen celdas válidas dentro de la cuenca.'),
  ]),
  ('Grupos hidrológicos HYSOGs y textura LUCAS', [
    ('Ver el mapa de grupos', 'Pulsa <b>Capas</b> en la barra y activa <b>HYSOGs250m · Grupos hidrológicos</b> en el árbol de QGIS. La cobertura incluida comprende la Península, Illes Balears, Canarias, Ceuta y Melilla. Puedes combinar su transparencia con <b>Corine Land Cover</b> para examinar los grupos bajo distintos usos del suelo.'),
    ('Interpretar las clases', 'HYSOGs250m clasifica el potencial relativo de escorrentía a escala regional. El grupo A tiene el menor potencial y el D el mayor. Una clase doble, por ejemplo <b>B/D</b>, indica B en condiciones drenadas y D en condiciones sin drenar. Consulta la <link href="https://daac.ornl.gov/cgi-bin/dsviewer.pl?ds_id=1566HSGs" color="#006F9B"><u>ficha oficial de ORNL DAAC</u></link> en inglés.'),
-   ('Consultar una cuenca', 'Una vez calculada la divisoria, localiza <b>Grupos hidrológicos (HYSOGs)</b> en el bloque de P₀. En el análisis SNCZI, este bloque está en la pestaña <b>Umbral Po</b>. La tabla muestra el área de cada grupo dentro de la divisoria y su porcentaje de toda la cuenca, con un máximo de dos decimales. La fila <b>Sin datos</b> indica superficie sin cobertura válida.'),
-   ('Vincular la tabla y el mapa', 'En cualquiera de los dos análisis, selecciona una fila para resaltar en QGIS las zonas del grupo dentro de la cuenca. Con la herramienta <b>Desplazar mapa</b> (mano), un clic dentro de la divisoria selecciona la fila del punto. El realce temporal funciona antes de generar el recorte y desaparece al cambiar de cuenca o cerrar el análisis.'),
+   ('Consultar una cuenca', 'En <b>Umbral Po</b>, la tabla del cálculo interno combina los grupos HYSOGs, los usos de CLC2000 y la pendiente del terreno. La primera columna agrupa las filas con el mismo comportamiento hidrológico del suelo. En un grupo dual se toma la condición D, salvo que se justifique el drenaje y se adapte el dato de entrada.'),
+   ('Vincular la tabla y el mapa', 'Pulsa en la primera columna de la tabla para destacar el grupo entero en QGIS. Pulsa en el código o la descripción para restringir el realce al uso dentro del grupo. Si la pendiente o el laboreo distinguen varias filas, pulsa su casilla para ver esa clase. Repite el clic para quitar el realce temporal.'),
    ('Recortar y guardar', 'Pulsa <b>Recorte capa HYSOGs</b> para añadir al mapa el recorte de la cuenca con los colores de sus clases. El recorte conserva la malla de HYSOGs, se carga fuera de <b>CAUMAX_CAPAS</b> y aparece visible con la leyenda plegada. Pulsa <b>Exportar HYSOGs</b> para guardar un GeoTIFF que conserva sus clases y paleta. Ambos diálogos proponen <b>Grupos Hidrológicos HYSOGs.tif</b>.'),
    ('Cargar GeoTIFF de referencia', 'En <b>Complementos → HidroCAUMAX</b>, <b>Cargar HYSOGs250m original…</b> admite el ráster de ORNL DAAC y <b>Cargar textura LUCAS…</b> el de textura USDA superficial (0 a 20 cm, 500 m) del <link href="https://esdac.jrc.ec.europa.eu/content/topsoil-physical-properties-europe-based-lucas-topsoil-data" color="#006F9B"><u>Centro Europeo de Datos de Suelos</u></link>. Usa <b>Descarga oficial</b> para abrir la fuente y <b>Seleccionar GeoTIFF…</b> para incorporar el archivo que hayas obtenido.'),
  ]),
  ('Usos del suelo CLC2000', [
-   ('Localizar la tabla', 'En ambos diálogos, abre <b>Umbral Po</b>. <b>Usos del suelo CLC2000</b> aparece debajo de HYSOGs, con los botones a la derecha de la tabla cuando hay anchura suficiente. La tabla se actualiza al cambiar la resolución del MDT o la divisoria activa.'),
+   ('Localizar la tabla', 'Abre <b>Umbral Po</b> y busca la tabla del cálculo interno. Dentro de cada grupo hidrológico figuran el código SNCZI y la descripción de uso asignada a partir de CLC2000. Los controles de recorte y exportación de CLC permiten revisar la cartografía de partida.'),
    ('Fuente cartográfica', 'El análisis usa el inventario vectorial <b>CORINE Land Cover 2000</b> de polígonos, publicado a escala 1:100.000. El servicio multiescala <b>Corine Land Cover · Ocupación del suelo</b> permanece disponible como fondo de referencia. Si falla la consulta en línea, se comprueban las fuentes alternativas y los archivos locales. Pulsa <b>Recorte capa CLC</b> y selecciona un archivo CLC2000 en formato GeoPackage, Shapefile o ZIP compatible. Consulta el <link href="https://centrodedescargas.cnig.es/CentroDescargas/corine-land-cover" color="#006F9B"><u>Centro de Descargas del CNIG</u></link>.'),
-   ('Interpretar las superficies', 'La tabla muestra el <b>Código CLC</b>, el <b>Uso del suelo</b> y las superficies en <b>km²</b> y como <b>porcentaje de toda la cuenca</b>. Los valores proceden de la intersección de los polígonos con la divisoria activa. <b>Sin datos</b> identifica superficie sin una clase disponible. Un MDT más fino puede cambiar la divisoria y las superficies recortadas. El inventario CLC2000 conserva su propia escala cartográfica.'),
-   ('Vincular la tabla y el mapa', 'Selecciona una fila con código para resaltar todas las zonas de ese uso dentro de la cuenca. El recorte estricto se muestra si está oculto o aún no está cargado. Con <b>Desplazar mapa</b> (mano), pulsa un polígono visible para seleccionar su fila. Si los recortes de CLC2000 e IGME se superponen, selecciona su capa visible en el árbol de QGIS para darle prioridad.'),
+   ('Interpretar las superficies', 'Las dos columnas de la derecha expresan la superficie en <b>km²</b> y como <b>porcentaje de la cuenca</b>. Un cambio de malla puede modificar la divisoria, la pendiente y el uso que ocupa cada celda. La precisión temática del inventario original se conserva. Un píxel de 2 m no acredita un cambio de cultivo a esa escala.'),
+   ('Comprobar el uso asignado', 'Si la clase cartográfica es ambigua, pulsa <b>Ajustar uso y laboreo…</b>. Elige una correspondencia para cada código y contrástala con la realidad de la zona. La tabla distingue las filas en las que influyen la pendiente y la orientación del laboreo.'),
    ('Ver y exportar el recorte', 'Pulsa <b>Recorte capa CLC</b> para cargar los polígonos en QGIS. <b>Rampa</b> cambia los colores por categoría. <b>Buffer</b>, desmarcada al empezar, muestra una franja de contexto de 500 m fuera de la divisoria. <b>Exportar capa CLC</b> guarda en Shapefile o GeoPackage el recorte estricto de la cuenca. La franja solo afecta al mapa.'),
    ('Editar en QGIS', '<b>Editar capa</b> activa la edición vectorial de la copia de trabajo en QGIS. Puedes editar la geometría y los códigos de clase con las herramientas de QGIS. Al guardar la edición se vuelven a calcular las superficies de la tabla. El inventario oficial permanece intacto.'),
  ]),
@@ -358,7 +360,7 @@ CHAPTERS = [
    ('Ejemplo de tres periodos', None),
    ('Cómo introducir tus datos', 'En <b>Pd-Externo (mm)</b> selecciona la fila del primer periodo que quieras editar. Escribe un valor o pega con <b>Ctrl+V</b> una columna de lluvias en el orden de los periodos. Se admite coma o punto decimal. Las celdas externas aparecen en azul claro. Las Pd-T que escribas en el Método Racional también quedan registradas por periodo para la misma cuenca.'),
    ('Qué lluvia se utiliza', 'En el ejemplo, el cálculo de 100 años usa <b>86,90 mm</b> y conserva los 77,87 mm del CEDEX como referencia. Para 25 y 500 años se usan 61,07 y 99,67 mm. Selecciona la celda externa y pulsa <b>Supr</b> para volver a usar la lluvia del CEDEX en ese periodo.'),
-   ('Consultar la lluvia o el periodo', 'Escribe T para estimar Pd o introduce milímetros para buscar T. Los periodos intermedios se estiman en ln(T). La consulta inversa puede dar varias soluciones. Activa <b>Permitir extrapolación</b> para consultar fuera del intervalo disponible.'),
+   ('Consultar la lluvia o el periodo', 'Las consultas en los dos sentidos usan exclusivamente <b>Pd-CEDEX</b>. Si hay lluvias externas, el aviso indica que los cuantiles son de referencia y no sustituyen tus entradas del Método Racional. La interpolación se hace en ln(T). <b>Permitir extrapolación</b>, cuando esté disponible, extiende la consulta fuera de ese intervalo.'),
    ('Gráficas Pd vs. T y T vs. Pd', 'Ambas muestran los datos del CEDEX y los puntos externos disponibles. Pulsa el nombre de una serie en la leyenda para ocultarla o volver a verla. El cálculo sigue dando prioridad a la lluvia externa en cada periodo.'),
    ('Factor de torrencialidad K (I1/Id)', 'En la cuenca, K es la media del ráster ponderada por superficie válida. Se excluyen las celdas sin dato o con valores no positivos. <b>Recortar capa K</b> crea una copia. <b>Buffer</b> muestra la franja exterior, excluida de la media. <b>Editar ráster</b> actualiza la media y el caudal en IC-5.2. <b>Exportar capa K</b> guarda la copia con su simbología.'),
  ]),
@@ -371,7 +373,7 @@ CHAPTERS = [
  ]),
  ('Exportar GeoTIFF, Excel e informe PDF', [
    ('Guardar el recorte', 'Pulsa <b>Exportar capa Po</b> o <b>Exportar capa Pd-T</b> para guardar el GeoTIFF correspondiente en una ubicación elegida. El archivo exportado conserva la franja del recorte aunque <b>Buffer</b> esté desmarcada en QGIS. Si has guardado ediciones, la exportación toma la copia vigente.'),
-   ('Nombres propuestos', 'Para P₀, ambos diálogos sugieren <b>Umbral Escorrentia Po_100x100.tif</b> o <b>Umbral Escorrentia Po_500x500.tif</b>, según la resolución de la capa base. Para Pd-T, ambos diálogos sugieren <b>Pd-T100.tif</b> para 100 años, <b>Pd-T25.tif</b> para 25 años y el nombre equivalente para los demás períodos del selector. Puedes cambiar el destino.'),
+   ('Nombres propuestos', 'El nombre de P₀ indica la resolución de la capa base. Por ejemplo, <b>Umbral Escorrentia Po_100x100.tif</b> o <b>Umbral Escorrentia Po_interno_25x25.tif</b>. Para Pd-T, ambos diálogos sugieren <b>Pd-T100.tif</b> para 100 años, <b>Pd-T25.tif</b> para 25 años y el nombre equivalente para los demás períodos del selector. Puedes cambiar el destino.'),
    ('Gráficos vinculados a sus tablas', 'Pulsa <b>Exportar XLS</b> en la esquina superior derecha de la <b>Curva Hipsométrica</b>, el <b>Perfil Longitudinal Curso Principal</b> o el par de gráficas <b>Pd vs. T</b> y <b>T vs. Pd</b>. El libro contiene los datos en tablas y los gráficos vinculados a las celdas del propio archivo.'),
    ('Elegir el formato Excel', 'El formato predeterminado es <b>XLSX</b>. <b>Excel 97-2003 (.xls)</b> se ofrece cuando hay un conversor compatible y el contenido cabe en los límites del formato. Conserva el libro XLSX si necesitas trabajar con una serie extensa.'),
    ('Informe PDF y sesión de trabajo', 'Cuando hay una cuenca delimitada, el pie <b>Informe</b> permanece visible debajo de las seis pestañas. Usa <b>Informe (PDF)</b> para documentar la cuenca. Usa <b>Guardar APLICACIÓN</b> o <b>Guardar consulta Caudales SNZI</b> para recuperar más adelante el estado del análisis y las copias editadas.'),
@@ -379,24 +381,24 @@ CHAPTERS = [
  ('Guardar cierres, divisorias y aplicaciones', [
    ('Guardar Cierre', 'Dentro del análisis de cuenca, pulsa <b>Guardar Cierre</b> para exportar la posición de la cruz azul. El nombre propuesto es <b>IC-5.2 Método Racional Punto de Cierre.shp</b>. Puedes elegir otra carpeta o cambiar el nombre.'),
    ('Guardar Divisoria', 'Exporta la divisoria del cálculo a SHP o GeoPackage. El nombre SHP propuesto es <b>IC-5.2 Método Racional Divisoria.shp</b> en todos los diálogos. En la barra GEA, la carpeta sugerida es <b>C:\\HidroCAUMAX\\Capas_Generadas</b>. Conserva juntos los archivos auxiliares del SHP y el estilo QML cuando se genere.'),
-   ('Guardar APLICACIÓN en modo automático', r'Pulsa el botón de la barra GEA o el del análisis IC-5.2. Ambos proponen guardar un JSON en <b>C:\HidroCAUMAX\IC-5.2 Aplicaciones</b>. El nombre identifica el cierre. Espera a que termine el cálculo antes de cambiar de punto o periodo.'),
-   ('Guardar APLICACIÓN en modo manual', 'El JSON conserva el periodo, el escenario climático, el punto opcional, los valores de referencia y los que has escrito. También guarda los ajustes del aguacero y las ediciones de Pd y Ccc por periodo. Puedes guardar un cálculo incompleto y terminarlo más tarde.'),
-   ('Guardar consulta SNCZI', 'Usa <b>Guardar consulta Caudales SNZI</b> en el análisis de la consulta de caudales máximos. Se propone la carpeta <b>ConsultaMapasMaximos</b>. Los datos de ambos procesos siguen separados y no se renombran de forma indiscriminada. En la cuenca IC-5.2, <b>Abrir Aplicación</b> permite recuperar aplicaciones del mismo método.'),
+   ('Guardar APLICACIÓN en modo automático', r'Pulsa el botón de la barra GEA o el del análisis IC-5.2. Ambos proponen guardar un archivo <b>.hidrocuenca</b> en <b>C:\HidroCAUMAX\IC-5.2 Aplicaciones</b>. El nombre identifica el cierre. Espera a que termine el cálculo antes de cambiar de punto o periodo.'),
+   ('Guardar APLICACIÓN en modo manual', 'El proyecto conserva el periodo, el escenario climático, el punto opcional, los valores de referencia y los que has escrito. También guarda los ajustes del aguacero y las ediciones de Pd y Ccc por periodo. Puedes guardar un cálculo incompleto y terminarlo más tarde.'),
+   ('Guardar consulta SNCZI', 'Usa el botón de guardado de la consulta de caudales máximos. Se propone la carpeta <b>ConsultaMapasMaximos</b>. La barra principal permite abrir tanto proyectos SNCZI como aplicaciones del Método Racional.'),
    ('Antes de guardar', 'Verifica coordenadas, resolución, caudales, geometría y estado de los recortes. Si el guardado muestra algún aviso, lee qué resultados ha podido conservar.'),
  ]),
  ('Abrir proyecto: identificación automática', [
    ('Primero se limpia el mapa', 'Guarda el trabajo que quieras recuperar. En cuanto pulses <b>Abrir proyecto</b>, HidroCAUMAX ejecutará <b>Limpiar capas</b>. Retirará sus resultados y referencias de QGIS antes de mostrar el selector. Se conservan las capas oficiales de CAUMAX, las capas ajenas y los archivos en disco.'),
-   ('Elige el archivo', 'Selecciona un <b>JSON</b> de una consulta SNCZI o de una aplicación IC-5.2, automática o manual. Para recuperar las capas, sus estilos y el encuadre en EPSG:25830, elige un paquete <b>.hidrocuenca</b>.'),
-   ('Cómo recuperar un cálculo manual', 'Selecciona el JSON en <b>Abrir proyecto</b> de la barra superior. HidroCAUMAX reconoce el contenido, abre el formulario manual y recalcula con los datos guardados. Si elegiste un punto, vuelve a dibujar el círculo de 500 m. Pulsa <b>IC-5.2 Análisis Cuenca</b> para retomar el aguacero. Las consultas cartográficas auxiliares se actualizan al entrar en sus pestañas.'),
-   ('Consultas SNCZI y aplicaciones con cuenca', 'Se abren el formulario de CAUMAX y el análisis guardado. Los valores del formulario son una instantánea histórica. Para obtener un nuevo cálculo nativo o un informe actualizado, vuelve a ejecutar el cálculo. Puedes cambiar de carpeta o renombrar el JSON sin alterar su contenido.'),
+   ('Elige el archivo', 'Selecciona el archivo <b>.hidrocuenca</b> de la consulta SNCZI o de la aplicación IC-5.2, automática o manual. El programa identifica su contenido y recupera las capas, los estilos y el encuadre guardados.'),
+   ('Cómo recuperar un cálculo manual', 'Selecciona la aplicación en <b>Abrir proyecto</b> de la barra superior. HidroCAUMAX reconoce el contenido, abre el formulario manual y recalcula con los datos guardados. Si elegiste un punto, vuelve a dibujar el círculo de 500 m. Pulsa <b>IC-5.2 Análisis Cuenca</b> para retomar el aguacero. Las consultas cartográficas auxiliares se actualizan al entrar en sus pestañas.'),
+   ('Consultas SNCZI y aplicaciones con cuenca', 'Se abren el formulario y el análisis guardado. Revisa las capas de cálculo y la cuenca mínima recuperadas. Si quieres un cálculo nativo o un informe actualizado con nuevos datos, ejecuta de nuevo el cálculo.'),
    ('Si cancelas o el archivo no es válido', 'La limpieza ya se ha realizado. Las capas retiradas no vuelven al mapa al cancelar el selector o al rechazar un archivo dañado. Puedes repetir <b>Abrir proyecto</b> y elegir otro archivo. Si la limpieza falla, el selector no se abre.'),
-   ('Compatibilidad', 'Los archivos históricos <b>.caumax.json</b> siguen siendo aceptados. <b>Abrir proyecto</b> también admite paquetes <b>.hidrocuenca</b> para cargar sus capas.'),
+   ('Compatibilidad', 'Los archivos <b>.json</b> y <b>.caumax.json</b> antiguos siguen siendo legibles. Si solo contenían rutas, algunos resultados pueden requerir sus archivos originales. Para conservar una copia portable, comprueba los datos recuperados y vuelve a guardar como <b>.hidrocuenca</b>.'),
  ]),
  ('Informes, control de calidad y reproducibilidad', [
    ('Informe PDF', '<b>Informe (PDF)</b> recoge datos de la cuenca, gráficos, cartografía, indicadores e interpretaciones disponibles. Antes de compartirlo se debe comprobar el nombre del punto de cierre, periodo, unidades, resolución activa y procedencia de los datos.'),
-   ('Estadística y figuras', 'La morfología e hipsometría se calculan sobre la superficie válida. La referencia de cada indicador, su unidad y su interpretación deben ser coherentes entre tabla, exportación JSON y PDF.'),
+   ('Estadística y figuras', 'La morfología e hipsometría se calculan sobre la superficie válida. La referencia de cada indicador, su unidad y su interpretación deben ser coherentes entre tabla, proyecto guardado y PDF.'),
    ('Rasters y validación', 'No se debe afirmar que un D8 es correcto solo porque existe un TIFF. Debe validarse su resolución, extensión, georreferenciación, códigos ESRI y coherencia con el MDT y el punto de cierre.'),
-   ('Reapertura de resultados', 'Al abrir un JSON, el diálogo recupera los cálculos guardados. Si faltan archivos que usó esa consulta, revisa los avisos antes de repetir los cálculos o intentar volver a cargar las capas.'),
+   ('Reapertura de resultados', 'Abre el proyecto desde otra carpeta. Comprueba la malla de cálculo, la cuenca mínima, las fuentes de Pd y P₀ y los cambios de las celdas que editaste. Si hay avisos, revísalos antes de repetir los cálculos.'),
  ]),
  ('Actualizar, limpiar y resolver incidencias', [
    ('Actualizar', 'Pulsa <b>Actualizar</b> en la barra o en el aviso de QGIS. El botón <b>HidroCAUMAX v.1.0</b> también inicia esta acción antes de cargar las capas oficiales. Si hay una actualización compatible, se descarga el paquete, se comprueba su integridad y se instala. Espera al aviso <b>Actualización de HidroCAUMAX completada</b>. Si hay un cálculo activo, termina o cancela el trabajo antes de volver a intentarlo.'),
@@ -412,7 +414,8 @@ CHAPTERS = [
 ]
 
 def para(txt, style='body'):
-    return Paragraph(txt.replace('P₀', 'P<sub>0</sub>'), styles[style])
+    return Paragraph(txt.replace('P₀', 'P<sub>0</sub>'),
+                     styles[style] if isinstance(style, str) else style)
 
 def make_table(rows, headers=('Control', 'Función / destino')):
     body=[[para(escape(str(a)),'table'),para(escape(str(b)),'table')] for a,b in [headers, *rows]]
@@ -564,29 +567,276 @@ def anchored_title(label, title, anchor, style='h1'):
     return heading
 
 
+# El visor, las miniaturas y los destinos del PDF comparten esta secuencia.
+# Las capturas son de la interfaz de QGIS. Cada grupo forma una lámina A4.
+GUIDES = {
+    'Modo Manual y punto de estudio': [
+        ('Localizar el punto de estudio',
+         'Abre <b>Modo Manual</b> bajo el logotipo GEA. Elige 100 años y deja <b>Sin cambio climático</b>. Pulsa <b>Seleccionar en mapa</b> y marca el centro en el mapa base, incluso fuera de la red de drenaje.',
+         [('ic-01-circulo', 'El círculo de radio 500 m permite consultar la cartografía. Aquí se obtienen <b>Pd = 79 mm</b>, I1/Id = 10, βm = 1,50 y FT = 1,27. El área y Tc siguen vacíos.')],
+         'El círculo es la zona de consulta. Introduce el área aportante real en km². Si ya conoces todos los datos, puedes completar el cálculo sin marcar un punto.'),
+        ('Calcular el caudal de una cuenca de 3 km²',
+         'Para reproducir el ejemplo, escribe <b>A = 3 km²</b> y <b>Tc = 0,50 h</b>. Sustituye la lluvia por 86,81 mm, indica P₀ = 8,27 mm y fija βm = FT = 1. Mantén el factor de torrencialidad en 10.',
+         [('ic-02-racional', 'Comprueba la cadena de cálculo. La lluvia diaria corregida es <b>84,05 mm</b>. La intensidad de 51,72 mm/h mantenida media hora produce <b>25,86 mm</b>.')],
+         'El resultado es <b>Q = 30,10 m³/s</b>. Si difiere, revisa las entradas manuales. Al borrar una sustitución, el campo vuelve a su valor calculado cuando hay datos suficientes.'),
+    ],
+    'Cambio climático y precipitación diaria': [
+        ('Comparar lluvias para 10 y 100 años',
+         'En <b>Lluvias Máximas (Pd-T)</b> busca la fila de 10 años e introduce <b>60 mm</b> en Pd-Externo. La fila de 100 años ya contiene los <b>86,81 mm</b> del formulario manual. Las celdas azules identifican las dos entradas externas.',
+         [('ic-08-lluvias', 'Los rombos representan tus dos datos y la curva azul conserva la referencia CEDEX. Prueba la consulta inversa con 86,81 mm y observa dónde corta la curva.')],
+         'La consulta de referencia no modifica el periodo asignado a cada dato. El Método Racional sigue usando 86,81 mm para 100 años aunque esa lluvia corresponda a otro periodo en la curva CEDEX.'),
+    ],
+    'Tabla Q-T e interpolación': [
+        ('Distinguir el caudal de cálculo y la consulta',
+         'Abre la pestaña contigua <b>Caudales Máximos (Qp-T)</b>. Busca las dos filas con fondo azul. Todas las entradas del método son las mismas que en el ejemplo de 3 km². Solo cambia la precipitación de cada serie.',
+         [('ic-09-caudales', 'En T = 10 años, las lluvias de 51 y 60 mm producen <b>13,03</b> y <b>17,07 m³/s</b>. En T = 100 años, las lluvias de 79 y 86,81 mm producen <b>26,19</b> y <b>30,10 m³/s</b>.')],
+         'Para 100 años se adopta <b>30,10 m³/s</b>. La consulta sobre Qp-CEDEX sigue devolviendo 26,19 m³/s. Ocultar los rombos desde la leyenda solo cambia la representación.'),
+    ],
+    'Ejemplo con seis bloques de cinco minutos': [
+        ('Leer un pluviograma con humedad normal',
+         'En <b>Aguacero Bloques</b> elige duración Tc, seis bloques y máximo central. Conserva <b>Normal Po-II</b>. Comprueba que cada intervalo ocupa cinco minutos y que la lluvia total es de 25,86 mm.',
+         [('ic-03-bloques', 'Al final del segundo bloque se acumulan 4,88 mm. Al final del tercero ya son 9,54 mm y se supera P₀ = 8,27 mm. Se muestran <b>0,04 mm</b> de escorrentía en ese intervalo.')],
+         'El marcador se coloca al inicio del primer intervalo con escorrentía, en el minuto <b>10</b>. La suma de los incrementos de escorrentía alcanza <b>5,25 mm</b>.'),
+        ('Repetir el aguacero con suelo húmedo',
+         'Cambia únicamente <b>Humedad Antecedente</b> a <b>Suelo húmedo Po-III</b>. El umbral del cálculo SCS pasa a 8,27 × 0,4417 = <b>3,65 mm</b>. La intensidad de cada bloque permanece igual.',
+         [('ic-05-humedo', 'Con 4,88 mm acumulados al final del segundo bloque ya se rebasa el umbral. El inicio se sitúa en el intervalo de 5 a 10 minutos. Se generan <b>12,19 mm</b> de escorrentía.')],
+         'El volumen de escorrentía aumenta y el inicio se adelanta un bloque. El caudal del Método Racional sigue siendo <b>30,10 m³/s</b> porque esta selección afecta solo al cálculo SCS.'),
+    ],
+    'Aguacero Bloques: gráficas y exportación': [
+        ('Leer la escorrentía de cada intervalo',
+         'Vuelve a <b>Normal Po-II</b>. Pulsa en la leyenda para ocultar la precipitación y activar el coeficiente Ci. Lee las láminas Ei en el eje izquierdo y los cocientes Ei/Pi en el derecho. Las escalas se ajustan a las series visibles.',
+         [('ic-04-coeficiente', 'En el bloque de 15 a 20 minutos, el más lluvioso, caen <b>10,51 mm</b> y se generan <b>2,57 mm</b> de escorrentía. Su coeficiente es aproximadamente <b>0,24</b>. En el último bloque solo caen 2,38 mm, pero el coeficiente ya alcanza <b>0,49</b>.')],
+         'Para el aguacero completo, divide la escorrentía total entre la lluvia total. El recuadro azul muestra <b>C = 0,203 (20,30 %)</b>. Este resultado corresponde al conjunto de los seis intervalos.'),
+        ('Comparar el hietograma y la curva IDF',
+         'Vuelve a mostrar la lluvia y elige <b>Hietograma</b>. En un intervalo de cinco minutos, cada milímetro equivale a 12 mm/h. La tabla conserva las láminas en mm.',
+         [('ic-06-hietograma', 'El bloque más intenso alcanza <b>126,09 mm/h</b> durante cinco minutos.'),
+          ('ic-07-idf', 'Baja hasta <b>Función IDF</b>. Aquí D = Tc = 30 min y la intensidad media es <b>51,72 mm/h</b>.')],
+         'La lámina del aguacero completo es 51,72 × 30 / 60 = <b>25,86 mm</b>. Cambia la duración D y comprueba la nueva posición del punto sin modificar Tc.'),
+    ],
+    'Suavizado, morfología y exportación de la cuenca': [
+        ('Comprobar una divisoria a 2 m',
+         'En este segundo ejemplo se utiliza una cuenca delimitada en el mapa. Selecciona el MDT de <b>2 × 2 m</b> y abre <b>Morfometría</b>. Verifica primero el área y la resolución.',
+         [('mdt-01-morfometria', 'La tabla registra <b>4.515.538 celdas</b>. A 4 m² por celda, suman 18.062.152 m², unos <b>18,06 km²</b>. El perímetro sigue el contorno de la malla.')],
+         'El tiempo de concentración del curso completo es <b>3,84 h</b>. El de 3,29 h corresponde al tramo central. Identifica el tramo antes de comparar tiempos.'),
+    ],
+    'Rásteres Morfología y Drenaje': [
+        ('Geomorphons y las diez formas del relieve',
+         'Abre <b>Morfometría</b> y marca <b>Geomorphons</b>. En QGIS despliega la leyenda de la capa. Busca una cumbre, sigue una cresta y observa cómo se ordenan las laderas y los valles respecto a la divisoria.',
+         [('geomorphons-esquemas', 'Las flechas de los esquemas indican cómo favorece cada forma la dispersión o la concentración del agua. En el mapa, el borde rojo delimita la cuenca y el color interior identifica la forma local del relieve.')],
+         'El radio de búsqueda equivale a cinco veces el ancho de celda. Con un MDT de 25 m es de <b>125 m</b>. Con uno de 5 m es de <b>25 m</b>. El cambio de escala puede reclasificar una misma posición. Contrasta la vista con el sombreado y el mapa de pendientes.'),
+        ('Geomorphons en fotografías',
+         'Compara la forma del terreno con los esquemas de la página anterior. Los colores y el orden de las diez clases coinciden en ambas figuras.',
+         [('geomorphons-fotografias',
+           '<b>Llanura y cumbre.</b> En la llanura el gradiente es pequeño. Desde la cumbre el agua puede alejarse en varias direcciones.<br/><br/>'
+           '<b>Cresta y espolón.</b> La cresta separa dos vertientes. El espolón sobresale de la ladera y favorece la divergencia lateral del flujo.<br/><br/>'
+           '<b>Hombro y pie de ladera.</b> En el hombro comienza un tramo más inclinado. Al pie se reduce la pendiente y puede depositarse sedimento.<br/><br/>'
+           '<b>Ladera y vaguada.</b> En una ladera uniforme el agua se desplaza pendiente abajo. La concavidad de una vaguada favorece su concentración lateral.<br/><br/>'
+           '<b>Valle y depresión.</b> El valle conduce el agua a lo largo del fondo entre vertientes. En una depresión cerrada puede producirse almacenamiento local.')],
+         'Para contrastarlo en el mapa, activa <b>Acumulación de Flujo</b> y localiza los recorridos que atraviesan vaguadas y valles. La clasificación describe la forma del terreno. La acumulación permite seguir el drenaje calculado.'),
+    ],
+    'Hipsometría y curvas de nivel': [
+        ('Leer la distribución de alturas',
+         'Abre <b>Curva Hipsométrica</b> en la cuenca de 18,06 km². El eje horizontal indica cuánto terreno está por encima de cada cota. El extremo izquierdo corresponde a las cotas altas.',
+         [('mdt-02-curva-hipsometrica', 'En la curva con unidades, localiza una cota en metros. Desplázate en horizontal hasta la línea azul y baja al eje de superficie para leer los km² por encima de esa cota.'),
+          ('mdt-03-curva-adimensional', 'Marca <b>Adimensional</b>. Ahora el eje horizontal expresa la fracción del área total y el vertical, la posición dentro del desnivel de la cuenca.')],
+         'El índice hipsométrico mostrado sigue siendo <b>0,36</b>. La vista adimensional permite comparar cuencas de distinto tamaño y rango de altitudes.'),
+    ],
+    'Perfil longitudinal y selecciones en el mapa': [
+        ('Del cierre a la cabecera del cauce',
+         'La distancia se mide desde el cierre, situado a la izquierda. Mantén el mismo MDT y la misma divisoria al comparar las tres vistas del perfil longitudinal.',
+         [('mdt-04-perfil-longitudinal', 'El perfil del curso completo mide <b>9,93 km</b>. El cierre está a 856,40 m de altitud.'),
+          ('mdt-05-tramo-central', 'Marca <b>L10-85</b>. Los extremos amarillos delimitan el tramo central de <b>7,44 km</b>.'),
+          ('mdt-06-pendientes', 'Marca <b>Pendiente</b>. El eje vertical pasa de altitud en metros a pendiente en m/m.')],
+         'Distingue la pendiente media del cauce completo, <b>1,59 %</b>, de la del tramo central, <b>1,18 %</b>.'),
+    ],
+    'Generar capas Esri-D8 y configurar el cálculo': [
+        ('Preparar el drenaje sobre el MDT de 2 m',
+         'En <b>Morfometría</b> revisa la pendiente del terreno y las direcciones predominantes. Pueden diferir de las pendientes longitudinales porque se estudia el conjunto de la cuenca.',
+         [('mdt-07-relieve', 'Aquí la pendiente media del terreno es del 4,8 %. Marca las capas que quieras consultar y comprueba su posición respecto a la divisoria.'),
+          ('mdt-08-capaspord8', 'En <b>Generar capas D8</b> confirma la resolución y el punto de cierre. Mantén <b>Automático</b> para el primer ensayo. Tras generar la red, comprueba los cauces y exporta los tres productos.')],
+         'Compara el trazado con el relieve antes de adoptar la red. Una disminución del umbral de inicio de corriente incorpora cauces con menor área contribuyente.'),
+    ],
+    'Recortes de P₀ y Pd-T': [
+        ('Elegir el umbral de una cuenca de 45,5 km²',
+         'Selecciona el MDT de <b>25 m</b> y abre <b>Umbral Po</b>. Compara las tres fuentes antes de marcar <b>Capa 25 × 25 m · interno HidroCAUMAX</b>.',
+         [('po-09-fuentes', 'Las medias son 22,85 mm a 100 m, 18,27 mm a 500 m y <b>17,30 mm</b> para el P₀ interno de 25 m. La mediana es 14 mm y el rango, de 8 a 31 mm.'),
+          ('po-02-clases', 'Cada fila agrupa celdas que comparten suelo, uso y, cuando procede, pendiente y laboreo. La media pondera la superficie de cada clase.'),
+          ('po-03-interpretacion', 'Lee la interpretación para identificar el grupo dominante y el área sensible a la pendiente.')],
+         'Al cambiar la resolución del MDT, revisa la nueva divisoria y la tabla que HidroCAUMAX vuelve a calcular sobre esa malla.'),
+        ('Ajustar el cultivo y el sentido del laboreo',
+         'Pulsa <b>Ajustar uso y laboreo…</b>. CLC2000 puede reunir bajo un código varios usos de la tabla SNCZI. Contrasta los supuestos iniciales con los cultivos de la cuenca.',
+         [('po-04-selector', 'El código CLC 211 parte de cereales de secano. Para CLC 243 se supone secano con vegetación natural o seminatural. Puedes cambiar la equivalencia de cada código.'),
+          ('po-05-laboreo', 'Donde la tabla distingue laboreo, <b>R</b> sigue la máxima pendiente y <b>N</b> sigue las curvas de nivel. La opción inicial para cereal de secano en pendientes ≥ 3 % es R.')],
+         'En el grupo C del ejemplo, los cereales tienen P₀ = 14 mm por debajo del 3 % y P₀ = 10 mm con R a partir del 3 %. La indicación R/N significa que ambos sentidos tienen el mismo umbral.'),
+        ('Comparar el recorte y la franja exterior',
+         'Marca la fuente interna y pulsa <b>Recorte capa Po</b>. Compara la cuenca estricta, a la izquierda, con el resultado al activar <b>Buffer</b>, a la derecha.',
+         [(('po-06-mapa', 'po-10-franja'), 'A 25 m, los 500 m iniciales de franja equivalen a 20 anchuras de celda. La franja ayuda a inspeccionar el entorno sin aumentar el área aportante.'),
+          ('po-08-tooltip', 'Deja el puntero un segundo sobre una celda del ráster interno. Esta celda de 625 m² pertenece al grupo C, uso 21100, pendiente ≥ 3 % y laboreo R. Le corresponden <b>10 mm</b>.')],
+         'La superficie de una celda y la de su clase son distintas. Todas las celdas de esta clase dentro de la cuenca suman <b>9,86625 km²</b>, el 21,684 % del área.'),
+        ('Localizar un grupo, un uso o una pendiente',
+         'Pulsa en el grupo <b>C</b> de la tabla. QGIS destaca en magenta las celdas de ese grupo. Después pulsa en la descripción de <b>Tierras de labor en secano (cereales)</b> dentro del mismo grupo.',
+         [(('po-12-grupo-C', 'po-07-resalte'), 'A la izquierda, el grupo C ocupa el 98,6 % de la cuenca. A la derecha, el uso 21100 dentro del grupo C incluye las dos clases de pendiente.'),
+          ('po-11-resalte-pendiente', 'Pulsa en la fila de pendiente para aislar las celdas de esa clase. Repite el clic para retirar el resaltado. El valor de cada píxel permanece intacto.')],
+         'Puedes localizar una clase aunque el recorte interno no estuviera visible. Consultar el mapa no cambia por sí solo la fuente elegida para el Método Racional.'),
+    ],
+    'Editar celdas desde el mapa y la tabla': [
+        ('Asignar un umbral a una zona quemada',
+         'Con <b>Editar ráster</b> selecciona las celdas afectadas y abre <b>Asignar valor…</b>. En el selector de operaciones elige <b>Tablas CLC-SNCZI</b>. Este ejemplo afecta a una celda del grupo C.',
+         [('po-editar', 'Comprueba el número de celdas seleccionadas y el umbral anterior. Puedes buscar por código o descripción.'),
+          ('po-quemadas', 'Escribe <b>zonas quemadas</b>, localiza el código 33400 y pulsa el valor de la columna C. La casilla seleccionada muestra <b>6 mm</b>.')],
+         'Comprueba el grupo antes de pulsar <b>Aplicar</b>. Guarda la copia y revisa cómo ha cambiado el umbral medio de la cuenca.'),
+    ],
+}
+
+PORTABLE = ('Trasladar un proyecto a otro equipo', [
+    ('1. Revisa las capas de cálculo',
+     'En <b>Configurar capas de cálculo</b> de CAUMAX comprueba las seis lluvias de 2, 5, 10, 25, 100 y 500 años, el MDT, las direcciones de flujo, el umbral P₀ y el factor de torrencialidad. Anota también la <b>cuenca mínima de cálculo</b>.'),
+    ('2. Guarda desde el diálogo que tengas abierto',
+     'Los botones de guardado de la aplicación o consulta generan un proyecto <b>.hidrocuenca</b>. El archivo reúne la información consultada y generada, los resultados y los recortes y ediciones guardados. Confirma los cambios pendientes del editor antes de guardar.'),
+    ('3. Comprueba qué viaja en el archivo',
+     'El proyecto incluye los <b>archivos originales completos de las capas de cálculo personalizadas</b>. Por ejemplo, si usaste tu propio MDT y tu propio ráster de direcciones, se incluyen ambos en toda su extensión. Comprueba el espacio disponible si son grandes.'),
+    ('4. Copia el archivo y vuelve a abrirlo',
+     'En el equipo de destino, abre <b>Abrir proyecto</b> y elige el archivo copiado. HidroCAUMAX recupera la selección de capas y la cuenca mínima. Verifica los datos en el diálogo de configuración antes de iniciar otro cálculo.'),
+    ('5. Distingue los resultados guardados de una nueva consulta',
+     'Las capas predeterminadas proceden del <b>CAUMAX instalado</b>. Instala los complementos que necesites en el equipo de destino. Para pedir datos nuevos de servicios en línea hace falta conexión. Los archivos JSON antiguos solo permiten recuperar lo que se guardó en su día.'),
+])
+
+GUIDES_BY_TITLE = {}
+expanded = []
+for chapter in CHAPTERS:
+    expanded.append(chapter)
+    for title, intro, images, note in GUIDES.get(chapter[0], []):
+        GUIDES_BY_TITLE[title] = (intro, images, note)
+        expanded.append((title, []))
+    if chapter[0] == 'Guardar cierres, divisorias y aplicaciones':
+        expanded.append(PORTABLE)
+CHAPTERS = expanded
+
+
+class Contents(Flowable):
+    """Una zona de enlace por capítulo en orden de lectura, también en el visor Qt."""
+    def __init__(self, names):
+        super().__init__()
+        self.width, self.height = 482, 663
+        self.names = names
+
+    def draw(self):
+        canvas = self.canv
+        rows = (len(self.names) + 1) // 2
+        step = self.height / rows
+        style = ParagraphStyle('toc', parent=styles['index'], fontSize=8.9, leading=9.6)
+        for i, title in enumerate(self.names):
+            col, row = divmod(i, rows)
+            x, y = col * 245, self.height - (row + 1) * step
+            if row % 2 == 0:
+                canvas.setFillColor(colors.HexColor('#EDF5F8'))
+                canvas.rect(x, y, 237, step, stroke=0, fill=1)
+            canvas.setFillColor(BLUE)
+            canvas.setFont('HCMbold', 9)
+            canvas.drawString(x + 5, y + step / 2 - 3, f'{i + 3:02d}')
+            line = para(escape(title), style)
+            _, h = line.wrap(210, step)
+            if h > step:
+                raise ValueError(f'No cabe en el índice: {title}')
+            line.drawOn(canvas, x + 23, y + (step - h) / 2)
+            canvas.linkRect('', f'chapter-{i+1}', (x, y, x + 237, y + step),
+                            relative=1, thickness=0)
+
+
+class Guide(Flowable):
+    """Ajusta las capturas sin deformarlas ni cortar las ventanas de QGIS."""
+    def __init__(self, intro, images, note):
+        super().__init__()
+        self.width, self.height = 482, 665
+        self.intro = para(intro)
+        self.note = para(note)
+        caption = ParagraphStyle('caption', parent=styles['body'], fontSize=10.4,
+                                 leading=14, textColor=NAVY)
+        self.groups = []
+        # Las dos láminas de diez geoformas necesitan todo el ancho imprimible.
+        self.figure_width = 544 if images[0][0] in ('geomorphons-esquemas', 'geomorphons-fotografias') else self.width
+        for files, text in images:
+            names = (files,) if isinstance(files, str) else files
+            pictures = [Image(str(FIGURES / (name + '.png'))) for name in names]
+            self.groups.append((pictures, para(text, caption)))
+
+    def draw(self):
+        canvas, w = self.canv, self.width
+        _, head = self.intro.wrap(w, self.height)
+        _, tail = self.note.wrap(w - 26, self.height)
+        y = self.height - head
+        self.intro.drawOn(canvas, 0, y)
+        available = y - tail - 24
+        gap = 12
+        sizes = []
+        for pictures, caption in self.groups:
+            _, h = caption.wrap(w, available)
+            cell = (self.figure_width - gap * (len(pictures) - 1)) / len(pictures)
+            natural = min((cell * pic.imageHeight / pic.imageWidth for pic in pictures))
+            # Las imágenes pequeñas se mantienen cerca de su escala de lectura.
+            natural = min(natural, min(pic.imageHeight for pic in pictures) * .75)
+            sizes.append((cell, natural, h))
+        room = available - sum(h + 7 for _, _, h in sizes) - gap * (len(sizes) + 1)
+        if room < 120:
+            raise ValueError('Texto demasiado largo para la lámina')
+        # Los paneles de dos mapas deben poder leerse a una escala parecida
+        # a la de un mapa a toda página. Se limita la altura del más grande.
+        if any(len(pictures) > 1 for pictures, _ in self.groups):
+            limit = room / len(sizes)
+            sizes = [(cell, min(limit, natural), h) for cell, natural, h in sizes]
+        scale = min(1., room / sum(natural for _, natural, _ in sizes))
+        for (pictures, caption), (cell, natural, h) in zip(self.groups, sizes):
+            target = natural * scale
+            y -= target + gap
+            for i, pic in enumerate(pictures):
+                pic.drawHeight = target
+                pic.drawWidth = target * pic.imageWidth / pic.imageHeight
+                x = (w - self.figure_width) / 2 + i * (cell + gap) + (cell - pic.drawWidth) / 2
+                pic.drawOn(canvas, x, y)
+                canvas.setStrokeColor(colors.HexColor('#CBDBE0'))
+                canvas.setLineWidth(.55)
+                canvas.rect(x, y, pic.drawWidth, target, stroke=1, fill=0)
+            y -= h + 7
+            caption.drawOn(canvas, 0, y)
+        y -= tail + 24 + gap
+        canvas.setFillColor(colors.HexColor('#EAF5F0'))
+        canvas.rect(0, y, w, tail + 24, fill=1, stroke=0)
+        canvas.setFillColor(colors.HexColor('#226E57'))
+        canvas.rect(0, y, 3, tail + 24, fill=1, stroke=0)
+        self.note.drawOn(canvas, 14, y + 12)
+
+
 TITLE_NAMES = ['Portada', 'Índice'] + [name for name, _, *rest in CHAPTERS]
 story = [
-    Spacer(1, 128),
+    Spacer(1, 20),
     anchored_title('HidroCAUMAX v.1.0', 'Portada', 'cover', 'title'),
     para('Manual integral de usuario', 'h1'),
-    Spacer(1, 8),
-    para(f'Revisión {REVISION} · {REVIEW_DATE}', 'h2'),
     para('Consulta de caudales máximos SNCZI y Método Racional IC-5.2 en QGIS.'),
-    para('Instalación independiente de CAUMAX e HidroCAUMAX. Cálculo en modo normal y manual. Interpretación de la precipitación, el umbral de escorrentía y el caudal punta.'),
-    para('Ejemplo paso a paso de un aguacero de 30 minutos con seis bloques y tres condiciones de humedad antecedente.'),
-    para('Delineación de cuencas, MDT de 500 a 2 m, flujo D8, recortes de rásteres, cartografía de suelos, clima, exportaciones e informes.'),
-    Spacer(1, 26),
+    Spacer(1, 10),
+    Table([[Image(str(FIGURES / filename), width=236, height=236 * 1310 / 1328)
+            for filename in ('po-06-mapa.png', 'po-11-resalte-pendiente.png')]],
+          colWidths=[244, 244], style=[('LEFTPADDING', (0, 0), (-1, -1), 0)]),
+    Spacer(1, 4),
+    para('Umbral de escorrentía a 25 m y selección de una clase de pendiente en la misma cuenca.', 'small'),
+    Spacer(1, 12),
+    para('Ejercicios con la aplicación', 'h2'),
+    para('Calcula el caudal de una cuenca de 3 km². Distribuye una lluvia de 30 minutos en seis bloques y compara la escorrentía para tres condiciones de humedad.'),
+    para('Interpreta el relieve de una cuenca a 2 m. Construye el ráster interno de P₀ a partir del suelo, el uso y la pendiente. Guarda los resultados y las capas de cálculo en un proyecto portable.'),
+    Spacer(1, 6),
     para('JM Diez-Hernández', 'h2'),
-    Spacer(1, 22),
+    para(f'Revisión {REVISION} · {REVIEW_DATE}', 'index'),
+    Spacer(1, 15),
     para('<link href="#contents" color="#006F9B"><u>Abrir el índice</u></link>', 'index'),
     PageBreak(),
     anchored_title('Índice', 'Índice', 'contents'),
 ]
-for i, title in enumerate(TITLE_NAMES[2:], 1):
-    story.append(para(f'<link href="#chapter-{i}"><b>{i + 2:02d}</b> · {escape(title)}</link>', 'index'))
+story.append(Contents(TITLE_NAMES[2:]))
 for num, (name, entries, *tables) in enumerate(CHAPTERS, 1):
     story.append(PageBreak())
     story.append(anchored_title(name, name, f'chapter-{num}'))
+    if name in GUIDES_BY_TITLE:
+        story.append(Guide(*GUIDES_BY_TITLE[name]))
+        continue
     if name == 'Rampas de P₀ y Pd-T':
         story.append(RampCatalog())
         story.append(Spacer(1, 8))
@@ -724,8 +974,7 @@ def build_manual():
                 for path in (Path(__file__).resolve(), RAMP_SOURCE)
             },
         }
-        for name in MANUAL_BARS.values():
-            path = FIGURES / name
+        for path in sorted(FIGURES.glob('*.png')):
             manifest['sources_sha256'][path.relative_to(ROOT).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
         index_file = staging / 'pages.json'
         index_file.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n',

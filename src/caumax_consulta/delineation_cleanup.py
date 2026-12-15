@@ -93,6 +93,16 @@ def _remember_dialog_overlays(dialog):
                 pass
 
 
+def register_native_overlay(owner, canvas, name, item):
+    """Do not leave a deleted graphics item in a live CAUMAX dialog."""
+    register_overlay(canvas, item)
+    references = _native_overlays.setdefault(owner, {})
+    old = references.get(name)
+    if old is not None and old() is not item:
+        remove_overlay(old())
+    references[name] = ref(item)
+
+
 def _remember_native_query_marker(dialog):
     """The red native marker belongs to the query which opened this basin."""
     try:
@@ -103,8 +113,7 @@ def _remember_native_query_marker(dialog):
         marker = getattr(parent, 'marker', None)
         if marker is None:
             return
-        register_overlay(dialog.iface.mapCanvas(), marker)
-        _native_overlays.setdefault(parent, {})['marker'] = ref(marker)
+        register_native_overlay(parent, dialog.iface.mapCanvas(), 'marker', marker)
     except (AttributeError, RuntimeError, TypeError):
         return
 

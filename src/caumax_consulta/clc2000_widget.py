@@ -7,7 +7,7 @@ from qgis.PyQt.QtGui import QColor, QIcon
 from qgis.PyQt.QtWidgets import (
     QActionGroup, QCheckBox, QGridLayout, QGroupBox, QHeaderView, QLabel,
     QMenu, QPushButton, QSizePolicy, QStyle, QStyleOptionToolButton, QStylePainter,
-    QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget,
+    QTableWidget, QTableWidgetItem, QToolButton, QWidget,
 )
 from qgis.core import QgsApplication
 
@@ -98,7 +98,7 @@ class Clc2000Widget(QGroupBox):
         self._layout.addWidget(self.table, 0, 0, Qt.AlignTop)
 
         self._actions = QWidget(self)
-        controls = QVBoxLayout(self._actions)
+        controls = QGridLayout(self._actions)
         controls.setContentsMargins(0, 0, 0, 0)
         controls.setSpacing(2)
         assets = Path(__file__).parent / 'assets'
@@ -161,12 +161,10 @@ class Clc2000Widget(QGroupBox):
                                     'La tabla usa la superficie de la cuenca.')
         # A single narrow column leaves the remaining horizontal space to the
         # land-use names. Buffer belongs to the crop, not to the export.
-        controls.addWidget(self.wms_button, 0, Qt.AlignLeft)
-        controls.addWidget(self.clip_button)
-        controls.addWidget(self.buffer_check, 0, Qt.AlignLeft)
-        controls.addWidget(self.palette_button)
-        controls.addWidget(self.export_button)
-        controls.addWidget(self.edit_button)
+        self._buttons = (self.wms_button, self.clip_button, self.buffer_check, self.palette_button,
+                         self.export_button, self.edit_button)
+        self._action_columns = None
+        self._place_buttons(1)
         self._layout.addWidget(self._actions, 0, 1, Qt.AlignTop | Qt.AlignRight)
         self._side_by_side = True
 
@@ -214,7 +212,7 @@ class Clc2000Widget(QGroupBox):
                     if column == 1:
                         item.setToolTip(value)
                     self.table.setItem(index, column, item)
-        self.table.setVisible(bool(rows))
+        self.table.setVisible(bool(rows) and not hasattr(self.table, "linked_view"))
         self._fit_layout()
         self._fit_rows()
 
@@ -256,7 +254,37 @@ class Clc2000Widget(QGroupBox):
         super().resizeEvent(event)
         self._fit_layout()
 
+    def _place_buttons(self, columns):
+        if self._action_columns == columns:
+            return
+        self._action_columns = columns
+        grid = self._actions.layout()
+        while grid.count():
+            grid.takeAt(0)
+        for index, control in enumerate(self._buttons):
+            align = Qt.AlignLeft if control in (self.wms_button, self.buffer_check) else Qt.Alignment()
+            grid.addWidget(control, index // columns, index % columns, align)
+
+    def use_combined_table(self, table):
+        """Keep CLC keys and selection signals available behind the combined Po table."""
+        self.table.linked_view = table
+        self.table.hide()
+        self._layout.removeWidget(self._actions)
+        self._layout.addWidget(self._actions, 0, 0, 1, 2, Qt.AlignLeft)
+        self._fit_layout()
+
+    def fit_combined_controls(self, width):
+        widths = [button.sizeHint().width() for button in self._buttons]
+        for columns in (6, 3, 2, 1):
+            required = sum(max(widths[c::columns]) for c in range(columns))
+            if required + (columns - 1) * 2 + 12 <= width:
+                break
+        self._place_buttons(columns)
+
     def _fit_layout(self):
+        if hasattr(self.table, 'linked_view'):
+            self.fit_combined_controls(self.contentsRect().width())
+            return
         header = self.table.horizontalHeader()
         metrics = header.fontMetrics()
         table_width = sum(header.sectionSizeHint(i) for i in (0, 2, 3))

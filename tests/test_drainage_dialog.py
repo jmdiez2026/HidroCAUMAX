@@ -299,7 +299,7 @@ class DrainageDialogTests(unittest.TestCase):
         controller=SimpleNamespace(options=[option],variants={'25':{'analysis':self.analysis,'query':self.query,
             'smoothing_state':None}},last_errors={},ensure_all=lambda ready:callbacks.append(ready),dispose=lambda:None)
         dialog._resolution_controller=controller
-        path=self.folder/'bulk.caumax.json'
+        path=self.folder/'bulk.hidrocuenca'
         with patch('caumax_consulta.basin_dialog.QFileDialog.getSaveFileName',return_value=(str(path),'')), \
                 patch.object(dialog,'save_project') as save, \
                 patch('caumax_consulta.basin_dialog.QMessageBox.critical') as error:

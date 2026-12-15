@@ -347,12 +347,44 @@ def _flow_quantiles_report_html(state):
     )
 
 
+def _internal_po_report_html(snapshot):
+    """Report the saved classification and any edits, without reopening the DEM."""
+    stats = snapshot.get('po_internal_result')
+    if not stats:
+        return ''
+    info = snapshot.get('po_internal_info') or {}
+    parts = ['<h3>Umbral de escorrentía interno de HidroCAUMAX</h3>',
+             '<p class="small">Tabla 2 del anejo II del SNCZI. Se cruzan los grupos de HYSOGs '
+             'con los usos CLC2000 y la pendiente del MDT donde corresponde. '
+             'R indica laboreo a favor de la pendiente y N, según las curvas de nivel.</p>']
+    from .internal_po_interpretation import interpret_internal_po
+    for line in interpret_internal_po(stats, info).splitlines():
+        parts.append('<p>' + _text(line) + '</p>')
+    for note in info.get('notes', ()):
+        if note not in stats.get('notes', ()):
+            parts.append('<p class="small">' + _text(note) + '</p>')
+    if info.get('rows'):
+        parts.append('<table class="results" width="100%" border="1" bordercolor="#d6dee5" '
+                     'cellspacing="0" cellpadding="3"><thead><tr>'
+                     '<th>Grupo</th><th>SNCZI</th><th>Uso del suelo</th><th>Pendiente</th>'
+                     '<th>Laboreo</th><th>P₀<br>(mm)</th><th>Área<br>(km²)</th><th>Área<br>(%)</th>'
+                     '</tr></thead>')
+        for row in info['rows']:
+            cells = [row[key] for key in ('group', 'code', 'description', 'slope', 'tillage')]
+            cells += [_number(row[key], digits).replace('.', ',')
+                      for key, digits in (('po', 2), ('area_km2', 4), ('percent', 2))]
+            parts.append('<tr><td>' + '</td><td>'.join(map(_text, cells)) + '</td></tr>')
+        parts.append('</table>')
+    return ''.join(parts)
+
+
 def _basin_hydrology_report_html(analysis, state):
     """Present saved polygon statistics without reopening their raster sources."""
     snapshot = (state or {}).get('basin_hydrology')
     if snapshot is None:
         return ''
     if (snapshot.get('p0_result') is None and snapshot.get('po_miteco_result') is None
+            and snapshot.get('po_internal_result') is None and snapshot.get('po_source') != 'internal'
             and not snapshot.get('rainfall_results') and not snapshot.get('rainfall_overrides')):
         return ('<h2>P₀ y precipitación máxima diaria de la cuenca</h2>'
                 '<p class="small">No calculados para esta cuenca. '
@@ -382,7 +414,7 @@ def _basin_hydrology_report_html(analysis, state):
     estimates = describe_precipitation_estimates(snapshot) if rainfall else {}
     notes, rows = [], []
     selected_po = snapshot.get('po_source')
-    if selected_po in ('adr100', 'miteco500'):
+    if selected_po in ('adr100', 'miteco500', 'internal'):
         po_entries = [
             ('P₀ bruto · AdrLBallesteros 100 m' + (' · seleccionado' if selected_po == 'adr100' else ''),
              snapshot.get('p0_result')),
@@ -395,6 +427,9 @@ def _basin_hydrology_report_html(analysis, state):
         po_entries = [('P₀ bruto', snapshot.get('p0_result'))]
         if snapshot.get('po_miteco_result') is not None:
             po_entries.append(('P₀ bruto · MITECO 500 m', snapshot['po_miteco_result']))
+    if selected_po == 'internal' or snapshot.get('po_internal_result') is not None:
+        po_entries.append(('P₀ bruto · interno HidroCAUMAX' + (' · seleccionado' if selected_po == 'internal' else ''),
+                           snapshot.get('po_internal_result')))
     entries = list(po_entries)
     if rainfall:
         entries.extend(('Pd diaria · T = ' + str(period) + ' años', rainfall.get(str(period)))
@@ -497,7 +532,7 @@ def _basin_hydrology_report_html(analysis, state):
         '<p class="small"><b>P₀ bruto, sin aplicar β.</b> No se aplica reducción areal a la precipitación. '
         'Pd,T es la media espacial de los cuantiles puntuales del mapa para T; '
         'no es el cuantil de una serie observada de tormentas medias sobre toda la cuenca.</p>'
-        + observation + queries + plots
+        + observation + queries + plots + _internal_po_report_html(snapshot)
     )
 
 
@@ -548,6 +583,7 @@ def _saved_hydrology_clips_report_html(state):
     for kind, title in (
             ('po', 'Umbral de escorrentía P₀'),
             ('po500', 'Umbral de escorrentía P₀ MITECO 500 m'),
+            ('po_internal', 'Umbral de escorrentía P₀ interno HidroCAUMAX'),
             ('pd', 'Precipitación máxima Pd-T CEDEX')):
         record = clips.get(kind)
         if record is None:
@@ -575,7 +611,7 @@ def _saved_hydrology_clips_report_html(state):
             display_labels = color_scale_labels(preview['display_min'], preview['display_max'])
             if fixed_range is not None:
                 range_note = 'escala fija'
-            elif kind in ('po', 'po500') and (preview['display_min'], preview['display_max']) != (
+            elif kind in ('po', 'po500', 'po_internal') and (preview['display_min'], preview['display_max']) != (
                     preview['min'], preview['max']):
                 range_note = 'percentiles 2-98'
             else:

@@ -391,6 +391,41 @@ class RationalEffectiveInputsTests(unittest.TestCase):
                                     saved.query.rational_context['native']['area_m2'] / 1e6)
                 self.assertNotEqual(float(self.native.txtConcentrationTime.text()),
                                     saved.query.rational_context['native']['tc_h'])
+                # Switching the restored display must not call any native
+                # calculation or reuse the 5 m result. A repeated notification
+                # for the same grid must leave a later edit untouched.
+                fingerprint = display.rational_morphology_input()[0]
+                with (patch.object(display, 'rational_morphology_input',
+                                   return_value=(fingerprint, 25., 12.575625, 3.73)),
+                      patch.object(display, 'rational_precipitation_input',
+                                   return_value=(fingerprint, 'cedex', 77.89)),
+                      patch.object(display, 'rational_p0_input',
+                                   return_value=(fingerprint, 'miteco500', 20.25)),
+                      patch.object(display, 'rational_torrentiality_input',
+                                   return_value=(fingerprint, 'k', 10.))):
+                    bridge.set_active_basin_resolution(self.native, '25')
+                    QTest.qWait(120)
+                    self.assertEqual(float(self.native.txtArea.text()), 12.575625)
+                    self.assertEqual(float(self.native.txtConcentrationTime.text()), 3.73)
+                    self.assertEqual(float(self.native.txtRainfall.text()), 77.89)
+                    self.assertEqual(float(self.native.txtP0.text()), 20.25)
+                    self.assertAlmostEqual(float(self.native.txtCorrectedRainfall.text()),
+                                           77.89 * float(self.native.txtRainfallCorrection.text()))
+                    self.assertNotEqual(display.query.flow, 17.25)
+                    self.assertEqual(display.query.flow, float(self.native.txtResultFlow.text()))
+                    self.assertFalse(binding.basin_ready)
+                    self.assertFalse(self.native.btnCalculate.isEnabled())
+                    clicked.assert_not_called()
+                    self.native.txtArea.setText('13.10')
+                    bridge.set_active_basin_resolution(self.native, '25')
+                    QTest.qWait(80)
+                    self.assertEqual(float(self.native.txtArea.text()), 13.10)
+                bridge.set_active_basin_resolution(self.native, '5')
+                QTest.qWait(120)
+                self.assertEqual(float(self.native.txtResultFlow.text()), 17.25)
+                self.assertEqual(display.query.rational_context['flow_result'], result)
+                self.assertFalse(self.native.btnCalculate.isEnabled())
+                clicked.assert_not_called()
         finally:
             if bridge is not None:
                 bridge.stop()

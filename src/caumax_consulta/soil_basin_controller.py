@@ -106,6 +106,8 @@ class SoilBasinController(QObject):
         self.widget = dialog.basin_hydrology_widget
         self.project = QgsProject.instance()
         self._fingerprint = self._summary_key = None
+        self.project_source = None
+        self.summary = None
         self._task = self._summary_task = None
         self._clip_id = self._clip_key = self._clip_path = None
         self._summary_timer = QTimer(self.widget)
@@ -135,7 +137,9 @@ class SoilBasinController(QObject):
             self._clear_map_selection()
             self._map_basin = self._map_crs = None
             self._fingerprint = fingerprint
+            self.project_source = None
             self._summary_key = None
+            self.summary = None
             self._remove_clip()
             self.widget.set_soil_groups_summary(())
         self.widget.set_soil_clip_available(analysis is not None)
@@ -150,7 +154,7 @@ class SoilBasinController(QObject):
         if (dialog._disposed or dialog.analysis is None or not dialog._surface_valid
                 or dialog._surface_pending or dialog._resolution_pending):
             return None, None
-        return dialog.analysis, soil_reference_path(self.project, 'groups')
+        return dialog.analysis, self.project_source or soil_reference_path(self.project, 'groups')
 
     def _start_summary(self):
         if self._task is not None:
@@ -166,6 +170,7 @@ class SoilBasinController(QObject):
         self._cancel_summary()
         self._clear_map_selection()
         self._map_basin = self._map_crs = self._summary_key = None
+        self.summary = None
         self.widget.set_soil_groups_summary(())
         if source is None:
             self.widget.set_soil_groups_status('Cobertura HYSOGs250m no disponible.')
@@ -264,16 +269,19 @@ class SoilBasinController(QObject):
             self._schedule_summary()
 
     def _show_summary(self, task):
-        result = task.summary
+        self.show_summary(task.analysis, task.key, task.summary)
+
+    def show_summary(self, analysis, key, result):
+        self.summary = result
         rows = [(HYSOGS_GROUPS[item.code], item.area_m2 / 1e6, item.percent) for item in result.classes]
         remaining = max(0., result.basin_area_m2 - result.valid_area_m2)
         if remaining > result.basin_area_m2 * 1e-6:
             rows.append(('Sin datos', remaining / 1e6, 100. * remaining / result.basin_area_m2))
-        if task.key != self._summary_key:
+        if key != self._summary_key:
             self._map_basin = QgsGeometry()
-            self._map_basin.fromWkb(bytes(task.analysis.geometry_wkb))
-            self._map_crs = QgsCoordinateReferenceSystem.fromWkt(task.analysis.crs_wkt)
-        self._summary_key = task.key
+            self._map_basin.fromWkb(bytes(analysis.geometry_wkb))
+            self._map_crs = QgsCoordinateReferenceSystem.fromWkt(analysis.crs_wkt)
+        self._summary_key = key
         self.widget.set_soil_groups_status('')
         self.widget.set_soil_groups_summary(rows)
 

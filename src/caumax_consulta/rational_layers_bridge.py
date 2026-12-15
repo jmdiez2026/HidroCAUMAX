@@ -299,6 +299,7 @@ class RationalLayersBridge(QObject):
             return False
 
     def _coordinates_changed(self, binding):
+        binding.dialog._hidrocaumax_restored_terrain = None
         if binding.intermediate_edits is not None:
             binding.intermediate_edits.reset()
         binding.exact_point = binding.exact_fields = None
@@ -1403,6 +1404,7 @@ class RationalLayersBridge(QObject):
         if not binding.manual_mode.active:
             raise ValueError('No se pudo activar el modo manual.')
         binding.manual_mode.panel.restore_application(data)
+        return binding.manual_mode.panel
 
     def _fit_native_height(self, binding):
         if not self._running or self._bindings.get(id(binding.dialog)) is not binding:
@@ -1474,6 +1476,9 @@ class RationalLayersBridge(QObject):
     def _notify_basin_refined(self, binding, key, analysis, query):
         if self._bindings.get(id(binding.dialog)) is not binding:
             return
+        from .rational_course_marker import sync_course_marker
+        if hasattr(binding.dialog, 'maxDistanceMarker'):
+            sync_course_marker(binding.dialog, analysis, self.iface)
         self.set_active_basin_resolution(binding.dialog, key)
         if self.on_basin_refined is not None:
             self.on_basin_refined(binding.dialog, key, analysis, query)
@@ -1517,21 +1522,31 @@ class RationalLayersBridge(QObject):
                 and same_rational_reference(getattr(display, '_native_query', display.query),
                                             binding.basin_display_query))
 
+    @staticmethod
+    def _accepts_transfer(binding, widget):
+        edits = binding.intermediate_edits
+        return widget is not None and (not widget.isReadOnly()
+            or (edits is not None and edits.owns_native(widget)))
+
     def _apply_morphology_input(self, binding, display, key, value):
         if not self._basin_input_matches(binding, display):
             raise ValueError('Completa el cálculo del cierre actual en Método Racional antes de aplicar el parámetro.')
         if key == 'area_km2' and value > 50:
             raise ValueError('El Método Racional admite una superficie de hasta 50 km².')
         field = getattr(binding.dialog, _MORPHOLOGY_FIELDS[key], None)
-        if field is None or field.isReadOnly() or not field.isEnabled():
+        if not self._accepts_transfer(binding, field) or not field.isEnabled():
             raise ValueError('El campo del Método Racional no está disponible para editar.')
         # A deliberate Tc(L10-85) transfer owns the field from this point on.
         # Redrawing the same terrain must not immediately replace that choice.
         state = self._remember_morphology_input(binding, _MORPHOLOGY_FIELDS[key])
+        if binding.intermediate_edits is not None:
+            binding.intermediate_edits.accept_terrain(area=False)
         self._morphology_edited(binding, _MORPHOLOGY_FIELDS[key], explicit=True)
         field.setText(f'{value:.3f}' if value >= .001 else f'{value:g}')
         self._mark_morphology_input(binding, state)
         state['manual_field_style'] = self._manual_native_style(state)
+        if binding.intermediate_edits is not None:
+            binding.intermediate_edits.sync(force=True)
         if binding.decimal_presentation is not None:
             binding.decimal_presentation.sync()
         self._schedule_recalculation(binding)
@@ -1869,7 +1884,7 @@ class RationalLayersBridge(QObject):
         QTimer.singleShot(0, apply)
 
     def _apply_linked_morphology(self, binding, owner_ref):
-        """Copy committed terrain Tc(L), with fine-terrain A, once per result.
+        """Copy the committed terrain A and Tc(L) together on every grid change.
 
         Native field signals remain active so rainfall reduction, intensity
         and uniformity follow their original CAUMAX implementation. Only the
@@ -1885,8 +1900,16 @@ class RationalLayersBridge(QObject):
                 or getattr(getattr(display, 'query', None), 'source_kind', None) != 'rational'):
             return
         result = reader()
-        if result is None or not self._basin_input_matches(binding, display):
+        if result is None:
             return
+        if not self._basin_input_matches(binding, display):
+            if (not binding.basin_ready and not binding.dialog.property(MANUAL_PROPERTY)
+                    and getattr(binding.dialog, '_hidrocaumax_restored_terrain', None)):
+                from .project_native_restore import refresh_restored_terrain
+                refresh_restored_terrain(binding, display, result, self.iface)
+            return
+        from .rational_course_marker import sync_course_marker
+        sync_course_marker(binding.dialog, getattr(display, 'analysis', None), self.iface)
         fingerprint, resolution, area, tc = result
         try:
             resolution, area = float(resolution), float(area)
@@ -1911,7 +1934,7 @@ class RationalLayersBridge(QObject):
                 'la pendiente de extremos no es positiva o Tc es ≤ 0,25 h. '
                 'Se retira el caudal anterior. Selecciona una variante con Tc(L) válido para volver a calcular.')
             return
-        if not coarse and area > 50:
+        if area > 50:
             self._block_morphology_area(binding)
             return
         blocked = self._unblock_morphology(binding)
@@ -1923,29 +1946,20 @@ class RationalLayersBridge(QObject):
         signature = (fingerprint, resolution, area, tc)
         if signature == binding.morphology_signature:
             return
-        tc_state = binding.morphology_inputs.get('txtConcentrationTime')
-        manual_tc = coarse and tc_state is not None and not tc_state['owned']
         values = (('txtArea', area), ('txtConcentrationTime', tc))
-        if coarse:
-            values = () if manual_tc else (('txtConcentrationTime', tc),)
         for name, _ in values:
             widget = getattr(binding.dialog, name, None)
-            if widget is None or widget.isReadOnly() or not widget.isEnabled():
+            if not self._accepts_transfer(binding, widget) or not widget.isEnabled():
                 return  # Both fields belong to the same committed terrain.
         states = [(self._remember_morphology_input(binding, name), value) for name, value in values]
         binding.morphology_basis = basis
         binding.morphology_signature = signature
+        edits = binding.intermediate_edits
         changed = False
         binding.automatic_running = True
         try:
-            if coarse:
-                # Returning from fine terrain uses this variant's Tc(L), but
-                # restores only the area still owned by our earlier transfer.
-                area_state = binding.morphology_inputs.pop('txtArea', None)
-                if area_state is not None:
-                    area_states = {'txtArea': area_state}
-                    changed |= self._clear_transferred_inputs(binding, area_states, restore_values=True)
-                    binding.morphology_inputs.update(area_states)
+            if edits is not None:
+                changed = edits.accept_terrain()
             for state, value in states:
                 widget = state['field']
                 if not self._same_morphology_value(widget.text(), value):
@@ -1958,6 +1972,8 @@ class RationalLayersBridge(QObject):
             binding.automatic_running = False
         if binding.decimal_presentation is not None:
             binding.decimal_presentation.sync()
+        if edits is not None and not edits.active and edits.result is not None:
+            edits.sync(force=True)
         if changed or blocked:
             self._hydrology_changed(binding)
 
@@ -2010,7 +2026,7 @@ class RationalLayersBridge(QObject):
         if signature == binding.torrentiality_signature:
             return
         field_widget = getattr(binding.dialog, 'txtI1Id', None)
-        if field_widget is None or field_widget.isReadOnly():
+        if not self._accepts_transfer(binding, field_widget):
             return
         previous = binding.torrentiality_inputs.get('txtI1Id')
         capture_mode = (previous is None or not previous.get('factor_owned')
@@ -2661,13 +2677,13 @@ class RationalLayersBridge(QObject):
             return
         native = binding.dialog
         field = getattr(native, 'txtP0', None)
-        if field is None or field.isReadOnly() or not field.isEnabled():
+        if not self._accepts_transfer(binding, field) or not field.isEnabled():
             return
         basis = self._display_basis(binding)
         if binding.p0_basis is not None and binding.p0_basis != basis:
             self._clear_linked_p0(binding)
         if text is None:
-            if source in ('adr100', 'miteco500'):
+            if source in ('adr100', 'miteco500', 'internal'):
                 self._block_p0(binding)
             else:
                 self._clear_linked_p0(binding, restore_values=True)

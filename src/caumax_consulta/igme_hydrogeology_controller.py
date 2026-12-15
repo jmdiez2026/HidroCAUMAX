@@ -177,7 +177,10 @@ class IgmeHydrogeologyController(QObject):
             error = task.error or 'No se pudo completar el recorte hidrogeológico.'
             self.widget.set_status(error + '\nPulsa «Recorte capa IGME» para volver a consultar el servicio.')
             return
-        self.result = task.result
+        self.show_result(task.result)
+
+    def show_result(self, result):
+        self.result = result
         self.widget.set_rows((row.code, row.name, row.description, row.area_km2, row.percent)
                              for row in self.result.rows)
         self.widget.set_summary(self.result.summary)

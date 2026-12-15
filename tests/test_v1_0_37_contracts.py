@@ -17,7 +17,7 @@ class V137Contracts(unittest.TestCase):
         self.assertIn("CONSULTATION_FOLDER = 'ConsultaMapasMaximos'", contents)
         self.assertIn("def application_directory(", contents)
         self.assertIn("def default_application_path(", contents)
-        self.assertIn("IC-5.2 Método Racional_X{round(x)}_Y{round(y)}.json", contents)
+        self.assertIn("IC-5.2 Método Racional_X{round(x)}_Y{round(y)}.hidrocuenca", contents)
 
     def test_button_and_choosers_use_ic52_paths_only_for_rational(self):
         contents = self.source('basin_dialog.py')

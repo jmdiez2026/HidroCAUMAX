@@ -1,3 +1,12 @@
+# HidroCAUMAX 1.0.142 (15/12/2026)
+
+- La pestaña Umbral Po permite calcular una tercera capa en la malla del MDT activo. La tabla reúne grupo hidrológico, uso CLC2000, código SNCZI, pendiente, laboreo, Po y superficie. Permite revisar la asignación de uso y laboreo y localizar cada clase en el mapa.
+- El editor de las tres fuentes de Po incluye las tablas CLC-SNCZI con buscador. En la capa interna se puede cambiar el ancho del buffer. La interpretación resume los resultados con reglas locales.
+- Al cambiar de resolución en el análisis del Método Racional se actualizan el área, el tiempo de concentración del curso completo y la cruz verde del extremo aguas arriba. La fila del tramo L10-85 se distingue con un azul más claro.
+- Guardar APLICACIÓN reúne en un archivo `.hidrocuenca` los datos consultados y generados, las resoluciones disponibles, las capas locales configuradas y la cuenca mínima de cálculo. Se mantiene la lectura de las aplicaciones JSON anteriores.
+- Detén el ratón un segundo sobre una capa de HidroCAUMAX para consultar la celda ráster o los atributos de la entidad. La capa activa tiene prioridad entre las visibles.
+- El manual ilustrado incluye ejemplos de entrada y resultados, esquemas y fotografías de las diez formas del relieve en Geomorphons.
+
 # HidroCAUMAX 1.0.141 (15/12/2026)
 
 - Pulsa el botón de recorte una vez para mostrar la capa en QGIS. Vuelve a pulsarlo para retirarla del mapa y eliminar los archivos temporales del recorte, incluida su franja de contexto. Una tercera pulsación permite recuperarla.

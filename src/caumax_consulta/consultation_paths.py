@@ -1,4 +1,4 @@
-"""Shared QGIS-profile location for complete maximum-flow consultation JSONs.
+"""Shared QGIS-profile location for complete maximum-flow consultation projects.
 
 Use the active QGIS profile rather than hard-coding the Windows account name.
 """
@@ -9,8 +9,16 @@ from .storage_layout import results_directory
 
 
 CONSULTATION_FOLDER = 'ConsultaMapasMaximos'
-DEFAULT_CONSULTATION_FILENAME = 'Consulta_Mapas_Caudales_Máximos_naturales (Qci-n).json'
-CONSULTATION_FILTER = 'Consulta HidroCAUMAX (*.json)'
+DEFAULT_CONSULTATION_FILENAME = 'Consulta_Mapas_Caudales_Máximos_naturales (Qci-n).hidrocuenca'
+CONSULTATION_FILTER = 'Proyecto HidroCAUMAX (*.hidrocuenca)'
+OPEN_PROJECT_FILTER = 'Proyectos HidroCAUMAX (*.hidrocuenca *.json)'
+
+
+def project_filename(name):
+    path = Path(name)
+    if path.suffix.lower() == '.json':
+        path = path.with_suffix('')
+    return str(path) if path.suffix.lower() == '.hidrocuenca' else str(path) + '.hidrocuenca'
 
 
 def consultation_directory(profile_root=None):
@@ -42,7 +50,7 @@ def application_directory(profile_root=None):
 
 
 def default_application_path(analysis, profile_root=None):
-    """Suggest a portable IC-5.2 JSON named after the computed outlet in metres."""
+    """Suggest a portable IC-5.2 project named after the computed outlet in metres."""
     import math
     try:
         x, y = float(analysis.outlet_x), float(analysis.outlet_y)
@@ -51,7 +59,7 @@ def default_application_path(analysis, profile_root=None):
     if not (math.isfinite(x) and math.isfinite(y)):
         raise ValueError('Las coordenadas del cierre IC-5.2 deben ser finitas.')
     return (application_directory(profile_root)
-            / f'IC-5.2 Método Racional_X{round(x)}_Y{round(y)}.json')
+            / f'IC-5.2 Método Racional_X{round(x)}_Y{round(y)}.hidrocuenca')
 
 REPORT_FOLDER = 'Informes'
 DEFAULT_REPORT_FILENAME = 'Informe_Consulta_Máximos_Naturales (Qci-n).pdf'

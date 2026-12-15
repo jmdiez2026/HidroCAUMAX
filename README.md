@@ -1,5 +1,14 @@
 # HidroCAUMAX
 
+## HidroCAUMAX 1.0.142 (15/12/2026)
+
+- La pestaña Umbral Po permite calcular una tercera capa en la malla del MDT activo. La tabla reúne grupo hidrológico, uso CLC2000, código SNCZI, pendiente, laboreo, Po y superficie. Permite revisar la asignación de uso y laboreo y localizar cada clase en el mapa.
+- El editor de las tres fuentes de Po incluye las tablas CLC-SNCZI con buscador. En la capa interna se puede cambiar el ancho del buffer. La interpretación resume los resultados con reglas locales.
+- Al cambiar de resolución en el análisis del Método Racional se actualizan el área, el tiempo de concentración del curso completo y la cruz verde del extremo aguas arriba. La fila del tramo L10-85 se distingue con un azul más claro.
+- Guardar APLICACIÓN reúne en un archivo `.hidrocuenca` los datos consultados y generados, las resoluciones disponibles, las capas locales configuradas y la cuenca mínima de cálculo. Se mantiene la lectura de las aplicaciones JSON anteriores.
+- Detén el ratón un segundo sobre una capa de HidroCAUMAX para consultar la celda ráster o los atributos de la entidad. La capa activa tiene prioridad entre las visibles.
+- El manual ilustrado incluye ejemplos de entrada y resultados, esquemas y fotografías de las diez formas del relieve en Geomorphons.
+
 ## HidroCAUMAX 1.0.141 (15/12/2026)
 
 - Pulsa el botón de recorte una vez para mostrar la capa en QGIS. Vuelve a pulsarlo para retirarla del mapa y eliminar los archivos temporales del recorte, incluida su franja de contexto. Una tercera pulsación permite recuperarla.
@@ -500,7 +509,7 @@ Véase [verificación v1.0.36](docs/verification-1.0.36.md).
 
 Véase [verificación v1.0.35](docs/verification-1.0.35.md).
 
-Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y análisis de cuencas, selección de MDT, morfología, curva hipsométrica, umbral de escorrentía P₀, precipitación diaria máxima Pd y consultas de cuantiles. En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.141**.
+Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y análisis de cuencas, selección de MDT, morfología, curva hipsométrica, umbral de escorrentía P₀, precipitación diaria máxima Pd y consultas de cuantiles. En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.142**.
 
 **Cuenca hidrográfica** admite las capas configuradas manualmente en CAUMAX, incluidas las de 25 m. MDT y direcciones pueden tener distinta extensión si comparten origen, resolución y CRS y cubren toda la cuenca. Se conservan la máscara, divisoria, área y caudal nativos, sin remuestrear ni modificar los archivos. La divisoria de 25 m de la última consulta sustituye a la anterior en QGIS. Véase la [verificación de 1.0.16](docs/verification-1.0.16.md).
 
@@ -644,6 +653,8 @@ La versión v1.0.139 se distribuye en el canal **estable** (`experimental=False`
 **Cambio de numeración anterior:** v1.0 reinició la serie pública desde 1.2.13. Los usuarios que aún tengan 1.2.13 deben instalar manualmente el ZIP de la serie 1.0.x; quienes ya tengan 1.0.0 podrán actualizar a 1.0.5 y posteriores desde el gestor de QGIS, con este repositorio habilitado.
 
 
+[ZIP instalable desde QGIS de la versión 1.0.141](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.141/HidroCAUMAX_v1_0_141.zip)
+
 Descargas de la versión **v1.0.139**:
 
 - [Instalador para Windows](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.139/HidroCAUMAX_v1_0_139_Setup.exe). Cierra QGIS antes de instalar en el perfil `default`.
@@ -651,7 +662,7 @@ Descargas de la versión **v1.0.139**:
 
 **Instalación mediante ZIP en Windows, Linux y macOS**
 
-1. Utiliza el archivo **HidroCAUMAX_v1_0_139.zip** de la publicación estable, en la sección **Assets** de GitHub Releases.
+1. Utiliza el ZIP de HidroCAUMAX de la versión que quieras instalar, en la sección **Assets** de GitHub Releases.
 2. En QGIS abre **Complementos → Administrar e instalar complementos → Instalar a partir de ZIP** y selecciona el instalable, sin descomprimirlo.
 3. Si ya utilizas HidroCAUMAX, acepta sustituir el complemento anterior y reinicia QGIS para cargar juntos todos los módulos de la nueva versión. La carpeta interna permanece como **caumax_consulta** para conservar la identidad de instalación.
 4. Comprueba en **Complementos → Administrar e instalar complementos → Instalados** que **CAUMAX** e **HidroCAUMAX** están activos. Carga la cartografía con el botón **HidroCAUMAX** o desde **CAUMAX → Cargar capas CAUMAX**.
@@ -813,7 +824,7 @@ No se incluyen capas de proyectos, sesiones guardadas, cachés, credenciales ni 
 El empaquetado utiliza **Python 3.10 o posterior** y su biblioteca estándar; no necesita iniciar QGIS:
 
 ```text
-python scripts/build_release.py --output dist --tag v1.0.141
+python scripts/build_release.py --output dist --tag v1.0.142
 ```
 
 Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. Los archivos resultantes quedan fuera del control de versiones mediante `.gitignore`.
@@ -821,8 +832,8 @@ Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. L
 Para añadir el instalador Windows se necesitan **NSIS (`makensis`) y 7-Zip (`7z` o `7zz`)** en la máquina de compilación. No se requiere Python en el equipo donde se ejecuta el instalador:
 
 ```text
-python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_141.zip --manifest dist/release_manifest.json --output-dir dist
-python scripts/build_release.py --output dist --tag v1.0.141 --reuse-zip dist/HidroCAUMAX_v1_0_141.zip --installer dist/HidroCAUMAX_v1_0_141_Setup.exe --installer-manifest dist/installer_manifest.json
+python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_142.zip --manifest dist/release_manifest.json --output-dir dist
+python scripts/build_release.py --output dist --tag v1.0.142 --reuse-zip dist/HidroCAUMAX_v1_0_142.zip --installer dist/HidroCAUMAX_v1_0_142_Setup.exe --installer-manifest dist/installer_manifest.json
 ```
 
 El empaquetador verifica los archivos realmente contenidos en el EXE frente al ZIP, registra las fuentes y la versión del compilador y añade el instalador a las sumas SHA-256 y la página de descarga. El ZIP es reproducible byte a byte; no se presupone que dos versiones distintas de NSIS produzcan un EXE idéntico.

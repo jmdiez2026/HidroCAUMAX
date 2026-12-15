@@ -151,7 +151,7 @@ def _restore_native_snapshot(dialog, saved, kind):
     # perteneciendo a la cuenca anterior. En ese caso no se toca el diálogo.
     if kind == 'rational' and getattr(dialog, 'basinCalc', None) is not None:
         raise ValueError('El Método Racional ya contiene un cálculo activo. '
-                         'Cierra su ventana y abre el JSON desde «Abrir proyecto» '
+                         'Cierra su ventana y abre el proyecto desde «Abrir proyecto» '
                          'para recuperar los datos sin mezclar cuencas.')
     _set_text_quiet(getattr(dialog, 'txtX', None), _print_number(query.x))
     _set_text_quiet(getattr(dialog, 'txtY', None), _print_number(query.y))
@@ -214,7 +214,7 @@ def _restore_native_snapshot(dialog, saved, kind):
         field = getattr(dialog, 'txtClimateChangeCcc', None)
         if field is not None and historical:
             _set_text_quiet(field, f"{historical['factor']:.2f}".replace('.', ','))
-            field.setToolTip('Ccc histórico recuperado de JSON. Recalcula y selecciona '
+            field.setToolTip('Ccc recuperado del proyecto. Recalcula y selecciona '
                              'de nuevo la alternativa antes de un nuevo caudal.')
 
     # Keep the native SNCZI Calculate button usable: CAUMAX only disables its
@@ -224,13 +224,122 @@ def _restore_native_snapshot(dialog, saved, kind):
     report = getattr(dialog, 'btnReport', None)
     if report is not None:
         report.setEnabled(False)
-        report.setToolTip('Resultado histórico recuperado de JSON; calcula de nuevo en CAUMAX para crear un informe nativo nuevo.')
+        report.setToolTip('Resultado histórico recuperado del proyecto. Recalcula en CAUMAX para crear un nuevo informe nativo.')
     if kind == 'rational':
         native_calculate = getattr(dialog, 'btnCalculate', None)
         if native_calculate is not None:
             native_calculate.setEnabled(False)
             native_calculate.setToolTip('Vuelve a calcular las variables intermedias del Método Racional antes de calcular el caudal.')
     dialog.setProperty('HidroCAUMAX/restored_project_kind', kind)
+    analysis = getattr(saved, 'analysis', None)
+    if kind == 'rational' and getattr(analysis, 'cell_width', None):
+        dialog._hidrocaumax_restored_terrain = dict(
+            query=query, coordinates=(dialog.txtX.text(), dialog.txtY.text()),
+            resolution=min(analysis.cell_width, analysis.cell_height), original=None)
+
+
+def refresh_restored_terrain(binding, display, terrain, iface):
+    """Follow an explicit grid switch without inventing a native basinCalc.
+
+    On first display keep the accepted snapshot, including edited cells. A
+    new grid may change the analytical inputs but cannot enable native reports.
+    """
+    dialog = binding.dialog
+    saved = getattr(dialog, '_hidrocaumax_restored_terrain', None)
+    if not saved or getattr(dialog, 'basinCalc', None) is not None:
+        return
+    from .rational_basin import same_rational_reference, rational_query_with_flow
+    from .rational_course_marker import sync_course_marker
+    query, coordinates = saved['query'], saved['coordinates']
+    current = getattr(display, '_native_query', display.query)
+    if (coordinates != (dialog.txtX.text(), dialog.txtY.text())
+            or not same_rational_reference(query, current)):
+        return
+    sync_course_marker(dialog, display.analysis, iface)
+    fingerprint, resolution, area, tc = terrain
+    same_grid = math.isclose(resolution, saved['resolution'], rel_tol=0, abs_tol=1e-9)
+    if same_grid and saved['original'] is not None:
+        return
+    torrentiality = display.rational_torrentiality_input()
+    # While restoring a grid the controller can finish with an empty source
+    # instead of the initial None. Both represent an unavailable I1/Id.
+    if torrentiality is not None and not torrentiality[1] and torrentiality[2] is None:
+        torrentiality = None
+    sources = (display.rational_p0_input(), torrentiality,
+               display.rational_precipitation_input(query.period) if query.period else None)
+    if same_grid:
+        saved['original'] = terrain, sources
+        return
+    saved['resolution'] = resolution
+    from .rational_intermediate_edits import ROWS
+    from .rational_manual import calculate_manual
+    from .rational_basin import capture_effective_inputs, capture_effective_input_edits
+
+    # Reuse the same dependency rules as a live edit. Never copy Q, I, Kt or
+    # FRA from the preceding resolution, or assume a missing parameter is zero.
+    native = {key: getattr(dialog, name).text() for key, name in ROWS.items()
+              if hasattr(dialog, name) and key not in ('id', 'computed_rainfall')}
+    historical = query.rational_context.get('flow_result') or {}
+    climate = historical.get('climate_change')
+    native['ccc'] = (climate['factor'] - 1.) * 100. if climate else 0.
+    changes = {'area': area, 'tc': tc}
+    for key, source in zip(('p0', 'torrentiality', 'pd'), sources):
+        if source is not None and source[0] == fingerprint:
+            changes[key] = source[2]
+        elif key in ('p0', 'pd'):
+            changes[key] = None
+    edits = binding.intermediate_edits
+    if edits is not None:
+        edits.accept_terrain()
+    try:
+        same_period = float(dialog.comboReturnPeriod.currentText().replace(',', '.')) == query.period
+    except ValueError:
+        same_period = False
+    ordinary = dialog.chkOrdinaryMaxFlood.isChecked()
+    # The historic Q can have been accepted by an older CAUMAX build.
+    # Returning to the exact original grid and sources must also recover
+    # that Q and its frequency curve, not a reconstruction from rounded cells.
+    prior = historical.get('inputs') or {}
+    if (saved['original'] == (terrain, sources) and (not edits or not edits.active)
+            and prior.get('txtArea') == area and prior.get('txtConcentrationTime') == tc
+            and (same_period or ordinary)
+            and ordinary == bool(historical.get('frequency', {}).get('accepted_ordinary'))):
+        _restore_effective_inputs(dialog, historical)
+        _set_text_quiet(dialog.txtResultFlow, _print_number(query.flow), clear_missing=True)
+        _set_text_quiet(dialog.txtResultReturnPeriod, _print_number(query.period), clear_missing=True)
+        display.update_rational_query(rational_query_with_flow(current, historical))
+        if binding.decimal_presentation is not None:
+            binding.decimal_presentation.sync()
+        return
+    result = calculate_manual(changes, period=query.period, native=native)
+    for key in (*changes, 'fra', 'corrected', 'fa', 'intensity', 'computed_rainfall',
+                'kt', 'p0_corrected', 'c'):
+        name = 'txtIntensityFactor' if key == 'fa' else ROWS[key]
+        widget = getattr(dialog, name, None)
+        value = result.values.get(key)
+        _set_text_quiet(widget, repr(float(value)) if value is not None else None, clear_missing=True)
+        if key in changes and widget is not None:
+            widget.hasBeenEdited = False
+    if binding.decimal_presentation is not None:
+        binding.decimal_presentation.sync()
+    if edits is not None:
+        edits.sync(force=True)
+        if edits.active:
+            result = edits.result
+    # MCO needs a new frequency fit. Keep it pending until recalculation.
+    accepted = None
+    if not ordinary and same_period and result.flow is not None and result.period == query.period:
+        inputs = capture_effective_inputs(dialog)
+        if inputs is not None:
+            accepted = dict(flow=round(result.flow, 2), period=query.period, inputs=inputs,
+                            input_edits=capture_effective_input_edits(dialog))
+            if climate:
+                accepted['climate_change'] = climate
+    _set_text_quiet(dialog.txtResultFlow, None if accepted is None else f"{accepted['flow']:.2f}",
+                    clear_missing=True)
+    display.update_rational_query(rational_query_with_flow(current, accepted, query.period))
+    if binding.decimal_presentation is not None:
+        binding.decimal_presentation.sync()
 
 
 def _show_restored_basin(plugin, native, saved, kind):
@@ -278,8 +387,8 @@ def _show_restored_basin(plugin, native, saved, kind):
         try:
             from qgis.core import Qgis
             native.bar.pushMessage('HidroCAUMAX',
-                'Datos del JSON recuperados. El análisis completo está en la ventana de cuenca; '
-                'para un cálculo nativo nuevo, vuelve a calcular las variables.',
+                'Consulta recuperada. La ventana de cuenca contiene los resultados. '
+                'Puedes volver a calcular las variables para iniciar un cálculo nativo.',
                 level=Qgis.Info, duration=12)
         except (AttributeError, RuntimeError, TypeError):
             pass
@@ -300,8 +409,8 @@ def _show_restored_basin(plugin, native, saved, kind):
         raise
 
 
-def open_native_session(plugin, saved):
-    """Route a validated JSON to the official modal dialog without recomputing.
+def open_native_session(plugin, saved, *, project=None):
+    """Route a validated project to the official modal dialog without recomputing.
 
     The native CAUMAX QAction triggers QDialog.exec() synchronously. QTimer
     runs while that nested modal Qt loop is active, attaches the recovered
@@ -327,7 +436,13 @@ def open_native_session(plugin, saved):
         raise ValueError('Cierra primero el diálogo de ' +
                          ('SNCZI' if kind == 'snczi' else 'Método Racional') +
                          ' que ya está abierto; sus datos no se modificarán.')
+    previous = project.apply_settings() if project else None
     plugin._opening_saved_project = True
+
+    def rollback():
+        if previous:
+            from .project_calculation_settings import restore_settings
+            restore_settings(previous)
 
     def attached():
         # The QAction could have failed before opening a modal dialog.
@@ -350,10 +465,13 @@ def open_native_session(plugin, saved):
                 plugin._rational_inputs.scan()
                 plugin._rational.scan()
             if manual:
-                plugin._rational_layers.restore_manual_application(native, saved)
+                panel = plugin._rational_layers.restore_manual_application(native, saved)
             else:
-                _show_restored_basin(plugin, native, saved, kind)
+                panel = _show_restored_basin(plugin, native, saved, kind)
+            if project:
+                project.restore_view(panel)
         except Exception as error:
+            rollback()
             QMessageBox.critical(plugin.iface.mainWindow(), 'Abrir proyecto', str(error))
         finally:
             plugin._opening_saved_project = False
@@ -364,6 +482,7 @@ def open_native_session(plugin, saved):
         # project within that modal event loop, not after it has closed.
         action.trigger()
     except Exception:
+        rollback()
         plugin._opening_saved_project = False
         raise
     # The guard is normally released by attached(). If the native QAction

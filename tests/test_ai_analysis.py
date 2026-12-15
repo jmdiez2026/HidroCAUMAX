@@ -94,9 +94,23 @@ class ContextTests(unittest.TestCase):
         self.assertIsNone(context['p0_initial_without_beta'])
         self.assertIsNone(ai._table_context(context)['p0_initial_mm'])
 
+    def test_internal_po_is_selected_without_disclosing_the_local_report(self):
+        analysis, query, state = sample_state()
+        hydro = state['basin_hydrology']
+        hydro.update(po_source='internal', po_internal_result=dict(hydro['p0_result'], mean_mm=0.),
+                     po_internal_info={'notes': ['SECRET_NOTE'], 'basis': 'SECRET_DIGEST'})
+        context = ai.build_context(analysis, query, state)
+        summary = ai._table_context(context)
+        self.assertEqual(summary['p0_selected_source'], 'internal')
+        self.assertEqual(summary['p0_initial_mm'], 0.)
+        self.assertEqual(summary['p0_source_means_mm'], {'adr100': 12., 'miteco500': None, 'internal': 0.})
+        self.assertNotIn('SECRET', json.dumps(ai.build_payload(context)))
+        hydro.pop('po_internal_result')
+        self.assertIsNone(ai.build_context(analysis, query, state)['p0_initial_without_beta'])
+
     def test_all_parameters_and_requested_hydrology_are_in_the_numeric_allowlist(self):
         context = ai.build_context(*sample_state())
-        self.assertEqual(len(context['parameters']), 19)
+        self.assertEqual(len(context['parameters']), len(METRICS))
         self.assertEqual([p['key'] for p in context['parameters']], [p.key for p in METRICS])
         self.assertEqual(context['parameters'][3]['value'], [25.,25.])
         self.assertEqual(context['p0_initial_without_beta']['mean_mm'], 12.)
@@ -178,13 +192,16 @@ class ContextTests(unittest.TestCase):
         context = ai.build_context(*sample_state())
         payload = ai.build_payload(context)
         user = json.loads(payload['messages'][1]['content'].split('\n', 1)[1])
-        self.assertEqual(len(user['parameters']), 19)
+        self.assertEqual(len(user['parameters']), len(METRICS))
         self.assertEqual([row['key'] for row in user['parameters']],
                          [metric.key for metric in METRICS])
         self.assertTrue(all(set(row) == {'key', 'parameter', 'value', 'unit', 'limitations'}
                             for row in user['parameters']))
         self.assertNotIn('overview', payload['messages'][0]['content'])
-        self.assertIn('19', payload['messages'][0]['content'])
+        system = payload['messages'][0]['content']
+        self.assertIn(f'{len(METRICS)} magnitudes', system)
+        self.assertIn(f'{len(METRICS)} claves', system)
+        self.assertIn('{"parameter_interpretations":{"clave":"comentario", ...}}', system)
         self.assertNotIn('original_cell_center', json.dumps(user))
         self.assertNotIn('statistics', json.dumps(user))
         self.assertNotIn('rainfall_results', json.dumps(user))
@@ -215,7 +232,7 @@ class DecodeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'tamaño'):
             ai.decode_response(b'x'*(ai.MAX_RESPONSE_BYTES+1))
 
-    def test_compact_ai_json_populates_all_nineteen_rows(self):
+    def test_compact_ai_json_populates_all_metric_rows(self):
         context = ai.build_context(*sample_state())
         rendered = ai.render_structured_analysis(compact(), context)
         self.assertEqual(rendered.count('Lectura técnica concreta'), len(METRICS))
@@ -226,14 +243,14 @@ class DecodeTests(unittest.TestCase):
             self.assertIn(metric.label, rendered)
         broken = json.loads(compact())
         broken['parameter_interpretations'].pop('area_km2')
-        with self.assertRaisesRegex(ValueError, '19 interpretaciones'):
+        with self.assertRaisesRegex(ValueError, f'{len(METRICS)} interpretaciones'):
             ai.render_structured_analysis(json.dumps(broken), context)
         broken = json.loads(compact())
         broken['parameter_interpretations']['fake'] = 'Texto ajeno.'
-        with self.assertRaisesRegex(ValueError, '19 interpretaciones'):
+        with self.assertRaisesRegex(ValueError, f'{len(METRICS)} interpretaciones'):
             ai.render_structured_analysis(json.dumps(broken), context)
 
-    def test_structured_output_requires_all_nineteen_keys_and_sections(self):
+    def test_structured_output_requires_all_metric_keys_and_sections(self):
         original=json.loads(structured())
         for change in ('missing_metric','extra_metric','missing_section','empty_comment'):
             broken=json.loads(structured())
@@ -241,7 +258,7 @@ class DecodeTests(unittest.TestCase):
             elif change=='extra_metric':broken['parameter_interpretations']['invented']= 'Invented'
             elif change=='missing_section':broken.pop('caumax_flows')
             else:broken['parameter_interpretations']['tc_h']=' '
-            with self.subTest(change=change),self.assertRaisesRegex(ValueError,'19 interpretaciones'):
+            with self.subTest(change=change),self.assertRaisesRegex(ValueError,f'{len(METRICS)} interpretaciones'):
                 ai.render_structured_analysis(json.dumps(broken),ai.build_context(*sample_state()))
 
     def test_structured_render_owns_names_values_units_and_preserves_table_rows(self):
@@ -251,7 +268,7 @@ class DecodeTests(unittest.TestCase):
         self.assertIn('| T (años) | Qci (m³/s) |\n|---',text)
         self.assertIn('| 100 | 48,5 |',text)
         self.assertIn('Consulta original CAUMAX: T = 100 años; Q = 48,5 m³/s.',text)
-        self.assertEqual(text.count('Interpretación técnica de este parámetro.'),19)
+        self.assertEqual(text.count('Interpretación técnica de este parámetro.'), len(METRICS))
         for metric in METRICS:self.assertIn(metric.label,text)
 
     def test_specific_observed_contradictions_are_marked_without_silent_rewriting(self):
@@ -496,6 +513,7 @@ class RequestTests(unittest.TestCase):
     def test_truncated_response_is_marked_and_not_cached(self):
         self.request.start();self.complete(response('Respuesta parcial','length'))
         self.assertIn('incompleta',self.request.status_text)
+        self.assertIn(f'{len(METRICS)} interpretaciones', self.request.status_text)
         self.assertFalse(self.request.interpretations)
         self.assertFalse(ai._CACHE)
         self.assertFalse(self.received)

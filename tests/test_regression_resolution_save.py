@@ -46,7 +46,9 @@ class ResolutionSaveRegressionTests(unittest.TestCase):
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
-        self.path = self.fixture.folder/'complete.caumax.json'
+        self.path = self.fixture.folder/'complete.hidrocuenca'
+        self.enterContext(patch('caumax_consulta.portable_project.results_directory',
+                                return_value=self.fixture.folder))
         chooser = patch('caumax_consulta.basin_dialog.QFileDialog.getSaveFileName',return_value=(str(self.path),''))
         chooser.start()
         self.addCleanup(chooser.stop)

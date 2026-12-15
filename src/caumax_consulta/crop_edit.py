@@ -79,6 +79,19 @@ class EditGrid:
         return float(self.raw[row, col]) * self.scale + self.offset
 
 
+def _edit_limit(kind):
+    if kind != 'po_internal':
+        return MAX_CANDIDATE_CELLS
+    # Po statistics are computed in blocks, but the edit surface is resident.
+    # Leave room for the previous crop, the new one and a verification copy
+    # when an edited buffer is resized, as well as GDAL and the QGIS canvas.
+    from .dem_hydrology import MAX_RASTER_CELLS, _available_memory
+    available = _available_memory()
+    if available is None:
+        return MAX_CANDIDATE_CELLS
+    return min(MAX_RASTER_CELLS, int(available * .55 / 96))
+
+
 def read_edit_grid(path, source, kind, fingerprint, *, expected_sha256=None):
     """Validate crop provenance, native grid, masks and original physical units."""
     source_text = str(source)
@@ -110,7 +123,7 @@ def read_edit_grid(path, source, kind, fingerprint, *, expected_sha256=None):
         if (not math.isclose(colf, col, abs_tol=1e-7, rel_tol=0)
                 or not math.isclose(rowf, row, abs_tol=1e-7, rel_tol=0)
                 or col < 0 or row < 0 or col+width > src.RasterXSize
-                or row+height > src.RasterYSize or width*height > MAX_CANDIDATE_CELLS):
+                or row+height > src.RasterYSize or width*height > _edit_limit(kind)):
             raise ValueError('El recorte está desalineado o supera el límite de edición.')
         source_band, band = src.GetRasterBand(1), crop.GetRasterBand(1)
         if band.DataType != gdal.GDT_Float64:
@@ -190,8 +203,49 @@ def prepare_edited_clip(analysis, grid, edits, destination, *,
     return stats
 
 
+def transplant_internal_po_edits(analysis, previous_grid, new_grid, destination, *,
+                                 cancelled=lambda: False, progress=lambda value: None):
+    """Keep edits in the common footprint of two internal Po clips.
+
+    Both origins may move on a buffer resize. Use cell coordinates on the
+    georeferenced grid, never offsets relative to the old source file.
+    Return (stats, rows), or None without creating a file for an unchanged crop.
+    """
+    if cancelled():
+        raise InterruptedError('Edición cancelada.')
+    old, new = previous_grid, new_grid
+    a, b = old.transform, new.transform
+    if (old.kind != 'po_internal' or new.kind != old.kind
+            or old.fingerprint != new.fingerprint or new.fingerprint != basin_fingerprint(analysis)
+            or not _same_crs(old.crs_wkt, new.crs_wkt)
+            or any(not math.isclose(a[i], b[i], rel_tol=0, abs_tol=1e-8) for i in (1, 2, 4, 5))):
+        raise ValueError('Solo se pueden mantener ediciones en la misma cuenca y malla del Po interno.')
+    rowf, colf = (a[3] - b[3]) / b[5], (a[0] - b[0]) / b[1]
+    dy, dx = round(rowf), round(colf)
+    if abs(rowf - dy) > 1e-7 or abs(colf - dx) > 1e-7:
+        raise ValueError('Las celdas del nuevo recorte de Po no están alineadas.')
+    if _source_stamp(old.source) != old.source_stamp or _stamp(old.path) != old.crop_stamp:
+        raise ValueError('Los archivos de la edición anterior han cambiado.')
+    edits = {}
+    height, width = new.valid.shape
+    for i, (row, col) in enumerate(zip(*np.nonzero(old.valid & (old.raw != old.original)))):
+        if i % 1024 == 0 and cancelled():
+            raise InterruptedError('Edición cancelada.')
+        y, x = int(row) + dy, int(col) + dx
+        if 0 <= y < height and 0 <= x < width and new.valid[y, x]:
+            value = old.physical(row, col)
+            if new.physical(y, x) != value:
+                edits[y, x] = value
+    if not edits:
+        return None
+    rows = []
+    stats, _ = _prepare_edited_clip(analysis, new, edits, destination, cancelled=cancelled,
+                                    progress=progress, internal_rows=rows)
+    return stats, rows
+
+
 def _prepare_edited_clip(analysis, grid, edits, destination, *, cancelled, progress,
-                         keep_grid=False):
+                         keep_grid=False, internal_rows=None):
     target = Path(destination)
     if (target.exists() or target.is_symlink() or not target.parent.is_dir()
             or target.suffix.lower() not in ('.tif', '.tiff')
@@ -220,12 +274,18 @@ def _prepare_edited_clip(analysis, grid, edits, destination, *, cancelled, progr
     y0,x0 = grid.origin
     overrides = {(y0+int(y),x0+int(x)): float(values[y,x])*grid.scale+grid.offset
                  for y,x in zip(rows,cols)}
-    stats = basin_raster_mean(analysis, grid.source_text, statistics=grid.kind != 'k',
-        profile=grid.kind=='pd', value_overrides=overrides, cancelled=cancelled,
-        allow_buffer_overrides=grid.buffered,
-        physical_unit=('ratio' if grid.kind in ('k', 'ccc') else
-                       'erosivity' if grid.kind == 'r' else 'mm'),
-        progress=lambda pct: progress(pct*.9))
+    if grid.kind == 'po_internal':
+        from .internal_po import internal_po_statistics
+        computed = internal_po_statistics(analysis, grid.source_text, overrides=overrides,
+            cancelled=cancelled, progress=lambda pct: progress(pct*.9))
+        stats = computed['stats']
+    else:
+        stats = basin_raster_mean(analysis, grid.source_text, statistics=grid.kind != 'k',
+            profile=grid.kind=='pd', value_overrides=overrides, cancelled=cancelled,
+            allow_buffer_overrides=grid.buffered,
+            physical_unit=('ratio' if grid.kind in ('k', 'ccc') else
+                           'erosivity' if grid.kind == 'r' else 'mm'),
+            progress=lambda pct: progress(pct*.9))
     if stats['status'] not in ('ok','partial') or stats['mean_mm'] is None:
         raise ValueError('No se ha podido recalcular la edición: ' + '; '.join(stats['notes']))
     if cancelled():
@@ -280,7 +340,10 @@ def _prepare_edited_clip(analysis, grid, edits, destination, *, cancelled, progr
             raise ValueError('Los archivos han cambiado durante el cálculo.')
         if cancelled():
             raise InterruptedError('Edición cancelada.')
-        stats['notes'].append(f'Edición de {len(overrides)} celdas válidas sobre copia del recorte; ponderación por intersección exacta con la malla original. Fuente oficial intacta.')
+        if grid.kind == 'po_internal':
+            stats['notes'].append(f'Po interno editado en {len(overrides)} celdas. La tabla y los estadísticos solo incluyen la superficie dentro de la cuenca.')
+        else:
+            stats['notes'].append(f'Edición de {len(overrides)} celdas válidas sobre copia del recorte; ponderación por intersección exacta con la malla original. Fuente oficial intacta.')
         stats['edited_clip_path'] = str(target.absolute())
         stats['edited_clip_sha256'] = clipped_raster_sha256(staging)
         progress(100)
@@ -291,6 +354,8 @@ def _prepare_edited_clip(analysis, grid, edits, destination, *, cancelled, progr
             os.rename(staging, target)
         else:
             os.link(staging, target)
+        if grid.kind == 'po_internal' and internal_rows is not None:
+            internal_rows.extend(computed['rows'])
         return stats, saved_grid
     finally:
         mask = band = out = src = None
@@ -305,6 +370,7 @@ class CropEditTask(QgsTask):
         self.analysis, self.grid, self.edits = analysis, grid, dict(edits)
         self.path, self.period, self.callback = Path(destination), period, callback
         self.keep_grid = keep_grid
+        self.internal_po_rows = [] if grid.kind == 'po_internal' else None
         self.result = None
         self.saved_grid = None
         self.error = ''
@@ -313,7 +379,8 @@ class CropEditTask(QgsTask):
         try:
             self.result, self.saved_grid = _prepare_edited_clip(
                 self.analysis, self.grid, self.edits, self.path,
-                cancelled=self.isCanceled, progress=self.setProgress, keep_grid=self.keep_grid)
+                cancelled=self.isCanceled, progress=self.setProgress, keep_grid=self.keep_grid,
+                internal_rows=self.internal_po_rows)
             return not self.isCanceled()
         except InterruptedError:
             return False
@@ -327,6 +394,7 @@ class CropEditTask(QgsTask):
     def discard_result(self):
         """Remove only a file successfully created by this task."""
         self.saved_grid = None
+        self.internal_po_rows = None
         if self.result is not None:
             for file in (self.path, Path(str(self.path) + '.aux.xml'), Path(str(self.path) + '.msk')):
                 file.unlink(missing_ok=True)

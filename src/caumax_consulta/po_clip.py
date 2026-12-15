@@ -26,7 +26,7 @@ K_RENDERER_METADATA = 'HIDROCAUMAX_K_RENDERER_XML'
 
 
 def po_filename_for_grid(filename, raster_path):
-    """Include the P₀ pixel size in names for the two standard source grids."""
+    """Include the pixel size for published and computed P₀ grids."""
     try:
         dataset = gdal.Open(str(raster_path), gdal.GA_ReadOnly)
     except RuntimeError:
@@ -40,7 +40,8 @@ def po_filename_for_grid(filename, raster_path):
     units = reference.GetLinearUnits()
     width = math.hypot(transform[1], transform[4]) * units
     height = math.hypot(transform[2], transform[5]) * units
-    for metres in (100, 500):
+    internal = dataset.GetMetadataItem('HIDROCAUMAX_PRODUCT') in ('INTERNAL_PO', 'PO_INTERNAL_CLIP')
+    for metres in ((2, 5, 25, 500) if internal else (100, 500)):
         if all(math.isclose(side, metres, rel_tol=0, abs_tol=1e-6) for side in (width, height)):
             path = Path(filename)
             suffix = f'_{metres}x{metres}'
@@ -86,9 +87,9 @@ def clip_po_to_basin(source_path, geometry_wkb, basin_crs_wkt, destination,
     A source-aligned window and a vector cutline retain the native raster grid.
     A buffered crop can retain every pixel intersected by the expanded polygon.
     """
-    if kind not in ('po', 'po500', 'pd', 'k', 'r', 'ccc'):
+    if kind not in ('po', 'po500', 'po_internal', 'pd', 'k', 'r', 'ccc'):
         raise ValueError('Tipo de capa hidrológica no reconocido.')
-    label = {'po': 'P₀', 'po500': 'P₀ MITECO 500 m', 'pd': 'Pd-T CEDEX', 'k': 'K (I1/Id)', 'r': 'R-USLE', 'ccc': 'Ccc CEDEX'}[kind]
+    label = {'po': 'P₀', 'po500': 'P₀ MITECO 500 m', 'po_internal': 'P₀ interno HidroCAUMAX', 'pd': 'Pd-T CEDEX', 'k': 'K (I1/Id)', 'r': 'R-USLE', 'ccc': 'Ccc CEDEX'}[kind]
     if cancelled():
         raise InterruptedError(f'Recorte {label} cancelado.')
     source = str(source_path or '').split('|', 1)[0]
@@ -184,7 +185,7 @@ def clip_po_to_basin(source_path, geometry_wkb, basin_crs_wkt, destination,
                     value = src.GetMetadataItem(key)
                     if value is not None:
                         result.SetMetadataItem(key, value)
-            result.SetMetadataItem('HIDROCAUMAX_PRODUCT', {'po': 'PO_BASIN_CLIP', 'po500': 'PO_BASIN_CLIP', 'pd': 'PD_BASIN_CLIP', 'k': 'K_BASIN_CLIP', 'r': 'R_BASIN_CLIP', 'ccc': 'CCC_BASIN_CLIP'}[kind])
+            result.SetMetadataItem('HIDROCAUMAX_PRODUCT', {'po': 'PO_BASIN_CLIP', 'po500': 'PO_BASIN_CLIP', 'po_internal': 'PO_INTERNAL_CLIP', 'pd': 'PD_BASIN_CLIP', 'k': 'K_BASIN_CLIP', 'r': 'R_BASIN_CLIP', 'ccc': 'CCC_BASIN_CLIP'}[kind])
             result.SetMetadataItem('HIDROCAUMAX_SOURCE', source)
             result.SetMetadataItem('HIDROCAUMAX_BASIN_FINGERPRINT',
                                    basin_clip_fingerprint(geometry_wkb, basin_crs_wkt))
@@ -263,7 +264,7 @@ def inspect_clipped_raster(path, kind, source_path, *, fingerprint=None):
     A JSON path is a reference, never proof that the original file still
     exists or that it is the product produced by HidroCAUMAX.
     """
-    if kind not in ('po', 'po500', 'pd', 'k', 'r', 'ccc'):
+    if kind not in ('po', 'po500', 'po_internal', 'pd', 'k', 'r', 'ccc'):
         raise ValueError('Tipo de recorte desconocido.')
     file = Path(path)
     if (file.suffix.lower() not in ('.tif', '.tiff')
@@ -273,7 +274,7 @@ def inspect_clipped_raster(path, kind, source_path, *, fingerprint=None):
     try:
         if dataset is None or dataset.RasterCount != 1:
             raise ValueError('El ráster recortado guardado no es válido.')
-        product = {'po': 'PO_BASIN_CLIP', 'po500': 'PO_BASIN_CLIP', 'pd': 'PD_BASIN_CLIP', 'k': 'K_BASIN_CLIP', 'r': 'R_BASIN_CLIP', 'ccc': 'CCC_BASIN_CLIP'}[kind]
+        product = {'po': 'PO_BASIN_CLIP', 'po500': 'PO_BASIN_CLIP', 'po_internal': 'PO_INTERNAL_CLIP', 'pd': 'PD_BASIN_CLIP', 'k': 'K_BASIN_CLIP', 'r': 'R_BASIN_CLIP', 'ccc': 'CCC_BASIN_CLIP'}[kind]
         if dataset.GetMetadataItem('HIDROCAUMAX_PRODUCT') != product:
             raise ValueError('El TIFF guardado no corresponde al recorte solicitado.')
         if dataset.GetMetadataItem('HIDROCAUMAX_SOURCE') != str(source_path):
@@ -485,10 +486,11 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
     from qgis.core import QgsProject, QgsRasterLayer
     from .generated_cleanup import register_dataset
 
-    if kind not in ('po', 'po500', 'pd', 'k', 'r', 'ccc') or (kind == 'pd' and period is None):
+    if kind not in ('po', 'po500', 'po_internal', 'pd', 'k', 'r', 'ccc') or (kind == 'pd' and period is None):
         raise ValueError('El producto ráster no está identificado.')
     name = ('HidroCAUMAX · Umbral P₀ · Recorte cuenca' if kind == 'po' else
             'HidroCAUMAX · Umbral P₀ MITECO 500 m · Recorte cuenca' if kind == 'po500' else
+            'HidroCAUMAX · Umbral P₀ interno · Recorte cuenca' if kind == 'po_internal' else
             'HidroCAUMAX · Torrencialidad K (I1/Id) · Recorte cuenca' if kind == 'k' else
             'HidroCAUMAX · Erosividad R-USLE · Recorte cuenca' if kind == 'r' else
             'HidroCAUMAX · Ccc CEDEX · Recorte cuenca' if kind == 'ccc' else
@@ -566,7 +568,7 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
     if edited:
         layer.setName(name + ' · Editado')
         layer.setCustomProperty('HidroCAUMAX/hydrology_edited', True)
-    if kind in ('po', 'po500'):
+    if kind in ('po', 'po500', 'po_internal'):
         from .po_style import apply_raster_style
         apply_raster_style(layer, kind=kind)
     elif renderer_xml:
@@ -609,9 +611,9 @@ class PoClipTask(QgsTask):
 
     def __init__(self, generation, source, geometry, crs_wkt, path, callback, *, kind='po',
                  restore_official_for=None, buffer_metres=0, buffer_all_touched=False):
-        if kind not in ('po', 'po500', 'pd', 'k', 'r', 'ccc'):
+        if kind not in ('po', 'po500', 'po_internal', 'pd', 'k', 'r', 'ccc'):
             raise ValueError('Tipo de recorte no reconocido.')
-        label = {'po': 'P₀', 'po500': 'P₀ MITECO 500 m', 'pd': 'Pd-T CEDEX', 'k': 'K (I1/Id)', 'r': 'R-USLE', 'ccc': 'Ccc CEDEX'}[kind]
+        label = {'po': 'P₀', 'po500': 'P₀ MITECO 500 m', 'po_internal': 'P₀ interno HidroCAUMAX', 'pd': 'Pd-T CEDEX', 'k': 'K (I1/Id)', 'r': 'R-USLE', 'ccc': 'Ccc CEDEX'}[kind]
         super().__init__('HidroCAUMAX: recortar ' + label + ' por la cuenca',
                          QgsTask.CanCancel)
         self.kind = kind
@@ -649,7 +651,7 @@ class PoClipTask(QgsTask):
                 raise ValueError('La fuente original ha cambiado durante la recuperación.')
             return not self.isCanceled()
         except InterruptedError:
-            self.error = 'Recorte ' + {'po': 'P₀', 'po500': 'P₀ MITECO 500 m', 'pd': 'Pd-T CEDEX', 'k': 'K (I1/Id)', 'r': 'R-USLE', 'ccc': 'Ccc CEDEX'}[self.kind] + ' cancelado.'
+            self.error = 'Recorte ' + {'po': 'P₀', 'po500': 'P₀ MITECO 500 m', 'po_internal': 'P₀ interno HidroCAUMAX', 'pd': 'Pd-T CEDEX', 'k': 'K (I1/Id)', 'r': 'R-USLE', 'ccc': 'Ccc CEDEX'}[self.kind] + ' cancelado.'
             return False
         except Exception as error:
             self.error = str(error)

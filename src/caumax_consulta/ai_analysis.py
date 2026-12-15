@@ -49,11 +49,11 @@ PARAMETER_LIMITATIONS = {
     'tc_10_85_h': 'Comparación del tramo central; no valida homogeneidad ni sustituye o confirma el Tc global.',
 }
 
-SYSTEM_PROMPT = '''Eres especialista en hidrología e hidráulica aplicada.
-Interpreta SOLO las 19 magnitudes indicadas en parameters, en español técnico.
+SYSTEM_PROMPT = f'''Eres especialista en hidrología e hidráulica aplicada.
+Interpreta SOLO las {len(METRICS)} magnitudes indicadas en parameters, en español técnico.
 Devuelve EXCLUSIVAMENTE JSON válido sin Markdown y con UNA única clave:
-{"parameter_interpretations":{"clave":"comentario", ...}}.
-Deben aparecer EXACTAMENTE las 19 claves de parameters, sin otras claves.
+{{"parameter_interpretations":{{"clave":"comentario", ...}}}}.
+Deben aparecer EXACTAMENTE las {len(METRICS)} claves de parameters, sin otras claves.
 Cada comentario debe ser UNA frase de 8 a 14 palabras (máximo 18).
 No repitas cifras ni unidades: la aplicación ya las muestra. Sin introducción,
 conclusiones, apartados extra ni normas reproducidas en la respuesta.
@@ -182,14 +182,17 @@ def build_context(analysis, query, smoothing_state=None):
             context['outlet_adjustment']['reference_threshold_met'] = snap['reference_threshold_met']
     hydrology = state.get('basin_hydrology') or {}
     po_source = hydrology.get('po_source')
-    selected_po_key = 'po_miteco_result' if po_source == 'miteco500' else 'p0_result'
+    selected_po_key = {'miteco500': 'po_miteco_result', 'internal': 'po_internal_result'}.get(
+        po_source, 'p0_result')
     context['p0_initial_without_beta'] = _statistics(hydrology.get(selected_po_key))
-    if po_source in ('adr100', 'miteco500'):
+    if po_source in ('adr100', 'miteco500', 'internal'):
         context['p0_selected_source'] = po_source
         context['p0_sources_without_beta'] = {
             'adr100': _statistics(hydrology.get('p0_result')),
             'miteco500': _statistics(hydrology.get('po_miteco_result')),
         }
+        if po_source == 'internal' or hydrology.get('po_internal_result') is not None:
+            context['p0_sources_without_beta']['internal'] = _statistics(hydrology.get('po_internal_result'))
     from .basin_hydrology import effective_rainfall
     rain = effective_rainfall(hydrology)
     periods = (2, 5, 10, 25, 100, 500)
@@ -219,7 +222,7 @@ def build_context(analysis, query, smoothing_state=None):
 
 
 def _table_context(context):
-    """Only the data relevant to the 19 on-screen comments enters the model.
+    """Only the data relevant to the on-screen comments enters the model.
 
     Full numeric QGIS data remain in build_context for reports and validation.
     An abridged request lowers the risk of free-provider token truncation and
@@ -241,7 +244,7 @@ def _table_context(context):
             if key in adjustment}
     p0 = context.get('p0_initial_without_beta')
     summary['p0_initial_mm'] = p0.get('mean_mm') if p0 else None
-    if context.get('p0_selected_source') in ('adr100', 'miteco500'):
+    if context.get('p0_selected_source') in ('adr100', 'miteco500', 'internal'):
         summary['p0_selected_source'] = context['p0_selected_source']
         summary['p0_source_means_mm'] = {
             key: record.get('mean_mm') if record else None
@@ -327,14 +330,14 @@ def review_findings(result):
 
 
 def _compact_analysis(result, context):
-    """Validate a complete 19-row AI response; QGIS owns all numeric cells."""
+    """Validate a complete AI response against the metric schema. QGIS owns all numeric cells."""
     rows = result.get('parameter_interpretations')
     required = {metric.key for metric in METRICS}
     if (set(result) != {'parameter_interpretations'}
             or not isinstance(rows, dict) or set(rows) != required
             or any(not isinstance(text, str) or not text.strip()
                    for text in rows.values())):
-        raise ValueError('La IA no devolvió las 19 interpretaciones completas. '
+        raise ValueError(f'La IA no devolvió las {len(METRICS)} interpretaciones completas. '
                          'No se muestran comentarios parciales.')
     findings = review_findings(result)
     reviewed = {}
@@ -386,7 +389,7 @@ def _structured_analysis(content, context):
                for text in [result[key] for key in sections] + list(interpretations.values())):
             raise ValueError
     except (ValueError, TypeError, KeyError) as error:
-        raise ValueError('La IA no devolvió las 19 interpretaciones y todas las secciones requeridas. '
+        raise ValueError(f'La IA no devolvió las {len(METRICS)} interpretaciones y todas las secciones requeridas. '
                          'No se presenta un informe incompleto; puedes reintentar.') from error
     findings=review_findings(result)
 
@@ -429,6 +432,8 @@ def _structured_analysis(content, context):
             cell(parameter_texts[metric.key]))) + ' |')
 
     output += ['', '## Umbral de escorrentía inicial, sin β']
+    if context.get('p0_selected_source') == 'internal':
+        output += ['Fuente seleccionada · Po interno HidroCAUMAX (SNCZI, CLC2000 y HYSOGs).', '']
     p0 = context.get('p0_initial_without_beta')
     if p0 is None:
         output.append('P₀: no calculado.')
@@ -658,11 +663,11 @@ class InterpretationRequest(QObject):
                 except ValueError as exception:
                     if truncated:
                         raise ValueError('Respuesta incompleta: el servicio alcanzó su límite '
-                                         'de texto antes de generar las 19 interpretaciones. '
+                                         f'de texto antes de generar las {len(METRICS)} interpretaciones. '
                                          'Puedes reintentar.') from exception
                     raise
                 # A provider may flag finish_reason=length despite having sent
-                # a syntactically complete, validated 19-row JSON object.
+                # a syntactically complete, validated JSON object.
                 # Do not discard that complete table solely on the flag.
                 if REVIEW_PREFIX in rendered:
                     self._accept(rendered, interpretations,

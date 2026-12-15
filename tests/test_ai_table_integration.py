@@ -12,7 +12,12 @@ from qgis.PyQt.QtGui import QTextDocument
 from qgis.PyQt.QtWidgets import QPushButton
 
 import test_regression_resolution_save as fixture
-from caumax_consulta.parameter_schema import METRICS, interpret_value
+from caumax_consulta.parameter_schema import (
+    METRICS, MORPHOLOGY_TABLE_METRICS, interpret_value, morphology_table_label,
+)
+
+
+INTERPRETATION_COLUMN = 2
 
 
 class AutomaticTableIntegrationTests(unittest.TestCase):
@@ -26,14 +31,24 @@ class AutomaticTableIntegrationTests(unittest.TestCase):
         self.addCleanup(self.helper.doCleanups)
         self.dialog = self.helper.dialog
 
-    def texts(self):
-        return [self.dialog.table.item(row, 3).text() for row in range(len(METRICS))]
+    def texts(self, dialog=None):
+        table = (self.dialog if dialog is None else dialog).table
+        self.assertEqual(table.columnCount(), 3)
+        self.assertEqual([table.horizontalHeaderItem(i).text() for i in range(3)],
+                         ['Parámetro', 'Valor', 'Interpretación'])
+        self.assertEqual(table.rowCount(), len(METRICS))
+        return [table.item(row, INTERPRETATION_COLUMN).text() for row in range(table.rowCount())]
 
     def assert_current(self):
         values = dict(self.dialog.analysis.values)
         values['cell_resolution'] = (self.dialog.analysis.cell_width, self.dialog.analysis.cell_height)
-        self.assertEqual(self.texts(), [interpret_value(m.key, values.get(m.key), values) for m in METRICS])
-        self.assertTrue(all(self.texts()))
+        self.assertCountEqual(MORPHOLOGY_TABLE_METRICS, METRICS)
+        self.assertEqual([self.dialog.table.item(row, 0).text() for row in range(len(METRICS))],
+                         [morphology_table_label(m) for m in MORPHOLOGY_TABLE_METRICS])
+        texts = self.texts()
+        self.assertEqual(texts, [interpret_value(m.key, values.get(m.key), values)
+                                 for m in MORPHOLOGY_TABLE_METRICS])
+        self.assertTrue(all(texts))
 
     def test_initial_analysis_fills_every_row_without_button_or_network_request(self):
         with patch('caumax_consulta.ai_analysis.request_interpretations') as request:
@@ -51,7 +66,7 @@ class AutomaticTableIntegrationTests(unittest.TestCase):
         with patch.object(BasinDialog, '_start'), patch.object(BasinDialog, '_setup_resolutions'):
             initial = BasinDialog(f.query, f.iface)
         f.dialogs.append(initial)
-        self.assertTrue(all(not initial.table.item(row, 3).text() for row in range(len(METRICS))))
+        self.assertTrue(all(not text for text in self.texts(initial)))
         self.dialog._failed('No se ha podido completar la cuenca.')
         self.dialog.quantiles_widget.period_spin.setValue(200)
         self.dialog._render_interpretations()
@@ -63,13 +78,25 @@ class AutomaticTableIntegrationTests(unittest.TestCase):
         dialog = self.dialog
         values = deepcopy(dialog.analysis.values)
         cells = [[dialog.table.item(row, col).text() for col in range(3)] for row in range(len(METRICS))]
+        from caumax_consulta.report_charts import capture_available_charts
         snapshot = dialog.get_smoothing_state()
+        # The report now includes the charts and the current clip palettes.
+        # Compare these too, without discarding any of the original state.
+        snapshot['chart_snapshots'] = capture_available_charts(dialog)
+        self.assertTrue(snapshot['chart_snapshots'])
+        snapshot['clip_report_ramps'] = {kind: style['key']
+                                         for kind, style in dialog._clip_styles.items()}
         dialog._render_interpretations()
         self.assert_current()
         self.assertEqual(dialog.analysis.values, values)
         self.assertEqual(cells, [[dialog.table.item(row, col).text() for col in range(3)] for row in range(len(METRICS))])
-        with patch('caumax_consulta.reports.ask_basin_pdf') as report:
+        # Freeze the actual PNGs from this fixture. A later Qt paint can
+        # produce different bytes even for identical measurements.
+        with patch('caumax_consulta.report_charts.capture_available_charts',
+                   return_value=deepcopy(snapshot['chart_snapshots'])) as capture, \
+             patch('caumax_consulta.reports.ask_basin_pdf') as report:
             dialog._report()
+        capture.assert_called_once_with(dialog)
         report.assert_called_once_with(dialog, dialog.analysis, dialog.query, smoothing_state=snapshot)
         self.helper.errors.assert_not_called()
 
@@ -122,7 +149,7 @@ class AutomaticTableIntegrationTests(unittest.TestCase):
         with patch('caumax_consulta.basin_dialog.interpret_value', return_value=text), \
              patch('caumax_consulta.basin_dialog.interpretation_reference', return_value='Referencia de prueba'):
             self.dialog._render_interpretations()
-        tooltip = self.dialog.table.item(0, 3).toolTip()
+        tooltip = self.dialog.table.item(0, INTERPRETATION_COLUMN).toolTip()
         self.assertNotIn('<b>', tooltip)
         document = QTextDocument(); document.setHtml(tooltip)
         self.assertIn('<b>literal</b>', document.toPlainText())
@@ -134,7 +161,7 @@ class AutomaticTableIntegrationTests(unittest.TestCase):
         before = self.texts()
         path = self.helper.fixture.folder/'automatic.caumax.json'
         save_session(path, dialog.analysis, dialog.query, dialog.get_smoothing_state())
-        dialog.table.item(0, 3).setText('Comentario obsoleto')
+        dialog.table.item(0, INTERPRETATION_COLUMN).setText('Comentario obsoleto')
         with patch.object(dialog, '_setup_resolutions'):
             dialog.load_project(path)
         self.assertEqual(self.texts(), before)

@@ -599,9 +599,9 @@ class ManualRationalPanel(QWidget):
         """Save the same editable manual application from either window."""
         if self._disposed:
             return
-        from .consultation_paths import application_directory, CONSULTATION_FILTER
+        from .consultation_paths import application_directory, CONSULTATION_FILTER, project_filename
         from .rational_manual_session import manual_document
-        from .session_store import write_session_document
+        from .portable_project import save_manual
         title = 'Guardar APLICACIÓN'
         parent = self._storm if self._storm and self._storm.isActiveWindow() else self
         try:
@@ -618,17 +618,17 @@ class ManualRationalPanel(QWidget):
             name = 'IC-5.2 Método Racional Manual'
             if self.point is not None:
                 name += f'_X{round(self.point.x())}_Y{round(self.point.y())}'
-            suggested = application_directory() / (name + '.json')
+            suggested = application_directory() / (name + '.hidrocuenca')
             path, _ = QFileDialog.getSaveFileName(parent, title, str(suggested), CONSULTATION_FILTER)
             if not path:
                 return
-            if not path.lower().endswith('.json'):
-                path += '.json'
+            if project_filename(path) != path:
+                path = project_filename(path)
                 if Path(path).exists() and QMessageBox.question(
                         parent, title, f'Ya existe el archivo:\n{path}\n¿Quieres sustituirlo?',
                         QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
                     return
-            target = write_session_document(path, document)
+            target = save_manual(self, path, document)
             self.status.setText('Aplicación manual guardada.')
             self.status.setToolTip(str(target))
             if parent is self._storm:

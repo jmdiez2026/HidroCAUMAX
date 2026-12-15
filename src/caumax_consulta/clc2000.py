@@ -14,6 +14,7 @@ from .clc2000_source import CLC_LEGEND
 
 _CODE_FIELDS = ('clc_code', 'codigo_clc', 'corine_code', 'corine_cod', 'code_00', 'code_2000', 'clc2000', 'clc00',
                 'clc_codi', 'cod_00', 'cod_clc', 'codigo', 'code')
+_NATIONAL_FIELDS = ('clc_nac', 'code_5', 'clc5', 'cod_5', 'codigo_5', 'code_00_5')
 _NAME_FIELDS = ('land_use', 'uso_suelo', 'nom00siu', 'label3', 'label', 'descr', 'description', 'descripcio',
                 'name', 'uso')
 
@@ -26,6 +27,7 @@ class CLCFeature:
     code: str
     name: str
     geometry_wkb: bytes
+    national_code: str = ''
 
 
 @dataclass(frozen=True)
@@ -150,8 +152,8 @@ def _summary(features, basin_area, cancelled):
         area = geometry.GetArea()
         if not math.isfinite(area) or area < 0:
             raise ValueError('No se puede calcular la superficie de un polígono CLC2000.')
-        areas[code] += area
-        names.setdefault(code, name)
+        areas[code[:3]] += area
+        names.setdefault(code[:3], name)
         _add_polygons(covered_parts, geometry)
     gross = sum(areas.values())
     covered = gross
@@ -162,7 +164,8 @@ def _summary(features, basin_area, cancelled):
         covered = union.GetArea()
     tolerance_m2 = max(.01, basin_area * 1e-8)
     if gross - covered > tolerance_m2:
-        # A polygon file may repeat the same class. Count that area once.
+        # Merge duplicates at the most detailed available level. Distinct
+        # Spanish subtypes can have different Po even within one CLC class.
         areas.clear()
         by_class = defaultdict(lambda: ogr.Geometry(ogr.wkbMultiPolygon))
         for code, _, geometry in features:
@@ -172,7 +175,7 @@ def _summary(features, basin_area, cancelled):
             merged = members.UnionCascaded()
             if merged is None:
                 raise ValueError(f'No se ha podido calcular la superficie de la clase CLC {code}.')
-            areas[code] = merged.GetArea()
+            areas[code[:3]] += merged.GetArea()
         if sum(areas.values()) - covered > tolerance_m2:
             raise ValueError('Hay polígonos CLC2000 solapados con códigos distintos dentro de la cuenca.')
     rows = [CLCRow(code, names[code], area / 1e6, 100 * area / basin_area)
@@ -187,24 +190,27 @@ def _field_indices(layer):
     definition = layer.GetLayerDefn()
     fields = {definition.GetFieldDefn(i).GetName().casefold(): i
               for i in range(definition.GetFieldCount())}
-    code = next((fields[key] for key in _CODE_FIELDS if key in fields), None)
+    code = next((fields[key] for key in (*_CODE_FIELDS, *_NATIONAL_FIELDS) if key in fields), None)
     name = next((fields[key] for key in _NAME_FIELDS if key in fields), None)
-    return code, name
+    candidates = [fields[key] for key in (*_NATIONAL_FIELDS, *_CODE_FIELDS) if key in fields]
+    return code, name, candidates
 
 
 def _layer_records(layer, source_crs, basin_crs, extent, cancelled, fields):
     layer.SetSpatialFilterRect(*_bounds(extent, _transformation(basin_crs, source_crs)))
     operation = _transformation(source_crs, basin_crs)
-    code_field, name_field = fields
+    code_field, name_field, candidates = fields
     for feature in layer:
         _check_cancelled(cancelled)
         code = feature.GetField(code_field)
         label = feature.GetField(name_field) if name_field is not None else ''
         code, name = _record(code, label)
+        national = next((value for value in (str(feature.GetField(i)).strip() for i in candidates)
+                         if len(value) == 5 and value.startswith(code) and value.isascii() and value.isdigit()), '')
         geometry = feature.GetGeometryRef()
         if code and geometry is not None and not geometry.IsEmpty():
             yield code, name, _projected_polygon(geometry.ExportToWkb(), operation,
-                                                 source_crs.IsGeographic())
+                                                 source_crs.IsGeographic()), national
 
 
 def _crop_from_records(records, basin_crs, basin, buffer_zone, cancelled):
@@ -213,16 +219,16 @@ def _crop_from_records(records, basin_crs, basin, buffer_zone, cancelled):
     strict = []
     with_buffer = []
     strict_areas = []
-    for code, name, geometry in records:
+    for code, name, geometry, national in records:
         _check_cancelled(cancelled)
         clipped = _clean_intersection(geometry, basin, strict_prepared)
         if clipped is not None:
-            strict_areas.append((code, name, clipped))
-            strict.append(CLCFeature(code, name, bytes(clipped.ExportToWkb())))
+            strict_areas.append((national or code, name, clipped))
+            strict.append(CLCFeature(code, name, bytes(clipped.ExportToWkb()), national))
         if buffered_prepared is not None:
             clipped_buffer = _clean_intersection(geometry, buffer_zone, buffered_prepared)
             if clipped_buffer is not None:
-                with_buffer.append(CLCFeature(code, name, bytes(clipped_buffer.ExportToWkb())))
+                with_buffer.append(CLCFeature(code, name, bytes(clipped_buffer.ExportToWkb()), national))
     summary = _summary(strict_areas, basin.GetArea(), cancelled)
     return CLCCrop(summary.rows, summary.area_km2, summary.uncovered_km2, tuple(strict),
                    tuple(with_buffer), basin_crs.ExportToWkt())
@@ -332,7 +338,10 @@ def _edited_records(features, cancelled):
         _check_cancelled(cancelled)
         code, name = _record(feature.code, feature.name)
         if code:
-            yield code, name, _projected_polygon(feature.geometry_wkb, None, False)
+            national = feature.national_code or str(feature.code).strip()
+            if len(national) != 5 or not national.startswith(code) or not national.isdigit():
+                national = ''
+            yield code, name, _projected_polygon(feature.geometry_wkb, None, False), national
 
 
 def clipped_edition(features, geometry_wkb, crs_wkt, *, cancelled=_not_cancelled):

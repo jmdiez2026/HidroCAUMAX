@@ -401,11 +401,23 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.assertEqual(native.txtP0.text(), '28.21')
         self.assertEqual(len(stages), 4)
 
-        native.txtX.setText('342400.1')
-        hydrology.set_result('p0', dict(result, mean_mm=99.99))
+        # The internal mean is also basic P₀. Await it instead of using the
+        # previously selected grid, and keep the native regional correction.
+        hydrology.enable_internal_po()
+        hydrology.set_po_source('internal')
         QTest.qWait(70)
-        self.assertEqual(native.txtP0.text(), '28.21')
-        self.assertEqual(len(stages), 4)
+        self.assertFalse(native.btnCalculate.isEnabled())
+        hydrology.set_internal_po_result(dict(result, mean_mm=13.582, source_path='Po_Interno.tif'), {})
+        QTest.qWait(70)
+        self.assertTrue(native.btnCalculate.isEnabled())
+        self.assertEqual(native.txtP0.text(), '13.58')
+        self.assertEqual(stages, [('flow', '1.45')] * 5)
+
+        native.txtX.setText('342400.1')
+        hydrology.set_result('po_internal', dict(result, mean_mm=99.99))
+        QTest.qWait(70)
+        self.assertEqual(native.txtP0.text(), '13.58')
+        self.assertEqual(len(stages), 5)
         detail.close()
 
     def test_rational_new_selection_uses_native_picker_without_resetting_current_layers(self):
@@ -1239,7 +1251,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
         expected = panel.result
         self.assertAlmostEqual(expected.flow, 30.10, places=2)
         folder = Path(self.temp.name)
-        filename = str(folder / 'aplicacion.json')
+        filename = str(folder / 'aplicacion.hidrocuenca')
         plugin = SimpleNamespace(iface=self.iface, _rational_layers=self.bridge,
                                  clear_layers_action=Mock(), _clear_generated_layers=Mock(),
                                  _rational_inputs=Mock(), _rational=Mock(), _updates=Mock())

@@ -34,7 +34,7 @@ def classify_session(loaded_session: Any) -> str:
         if not isinstance(context, dict) or not context:
             raise ValueError('La aplicación IC-5.2 carece de contexto racional validado.')
         return 'rational'
-    raise ValueError('El JSON contiene un tipo de proyecto HidroCAUMAX no admitido.')
+    raise ValueError('Tipo de proyecto HidroCAUMAX no admitido.')
 
 
 def open_validated_json(source: Any, *, loader: Callable, open_snczi: Callable,

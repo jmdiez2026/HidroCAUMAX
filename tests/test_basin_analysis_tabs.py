@@ -129,7 +129,10 @@ class BasinAnalysisTabTests(unittest.TestCase):
                           ('clip_button', 'ramp_button', 'export_button', 'buffer_check', 'edit_button'))):
             self.assertTrue(control.isVisible())
         table = hydrology.soil_groups_table
-        self.assertTrue(table.isVisible())
+        self.assertFalse(table.isVisible())
+        self.assertFalse(hydrology.clc2000_widget.table.isVisible())
+        self.assertTrue(hydrology.po_internal_table.isVisible())
+        self.assertTrue(hydrology.po_source_checks['internal'].isVisible())
         self.assertEqual(table.rowCount(), 2)
         self.assertEqual({table.item(row, 0).text(): table.item(row, 2).text()
                           for row in range(table.rowCount())}, expected_soils)

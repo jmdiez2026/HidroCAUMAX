@@ -8,7 +8,7 @@ from qgis.PyQt.QtCore import (
 from qgis.PyQt.QtGui import QColor
 from qgis.PyQt.QtWidgets import (
     QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QGridLayout, QLabel, QLineEdit,
-    QPushButton, QStyledItemDelegate, QTableView, QVBoxLayout,
+    QHBoxLayout, QPushButton, QStyledItemDelegate, QTableView, QVBoxLayout,
 )
 
 
@@ -28,10 +28,13 @@ _REFERENCE_HINT = 'Usa las celdas válidas dentro de la divisoria que quedan fue
 
 
 class _CropValueDialog(QDialog):
-    def __init__(self, parent, count, initial, apply_operation, *, unit='mm', categories=None):
+    def __init__(self, parent, count, initial, apply_operation, *, unit='mm', categories=None, kind=''):
         super().__init__(parent)
         self.setWindowTitle('Editar valores del ráster')
         self.apply_operation = apply_operation
+        self.snczi = None
+        self._prior_value = initial
+        self._operation = None
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel('1 celda seleccionada' if count == 1 else f'{count} celdas seleccionadas'))
         self.operation = QComboBox(self)
@@ -45,6 +48,8 @@ class _CropValueDialog(QDialog):
             self._numeric_operations = {'value': ('Asignar una clase', 'Selecciona la nueva clase.')}
         for key, (label, _) in self._numeric_operations.items():
             self.operation.addItem(label, key)
+            if key == 'value' and not categories and kind in ('po', 'po500', 'po_internal'):
+                self.operation.addItem('Tablas CLC-SNCZI', 'snczi')
         if not categories:
             for key, percentile in _PERCENTILES.items():
                 self.operation.addItem(f'Percentil {percentile} de la cuenca', key)
@@ -52,7 +57,13 @@ class _CropValueDialog(QDialog):
         layout.addWidget(self.operation)
         self.value = QLineEdit(initial, self)
         self.value.setAccessibleName('Valor de la operación')
-        layout.addWidget(self.value)
+        self._value_row = QHBoxLayout()
+        self._table_label = QLabel(self)
+        self._table_label.setBuddy(self.value)
+        self._table_label.hide()
+        self._value_row.addWidget(self._table_label)
+        self._value_row.addWidget(self.value, 1)
+        layout.addLayout(self._value_row)
         self.category = None
         if categories:
             self.category = QComboBox(self)
@@ -73,7 +84,8 @@ class _CropValueDialog(QDialog):
         self.error.hide()
         layout.addWidget(self.error)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel, self)
-        buttons.button(QDialogButtonBox.Ok).setText('Aplicar')
+        self.apply_button = buttons.button(QDialogButtonBox.Ok)
+        self.apply_button.setText('Aplicar')
         buttons.button(QDialogButtonBox.Cancel).setText('Cancelar')
         for button in buttons.buttons():
             button.setStyleSheet(_COMPACT_BUTTON_STYLE)
@@ -91,18 +103,71 @@ class _CropValueDialog(QDialog):
             self.category.setFocus()
 
     def _update_operation(self):
-        numeric = self._numeric_operations.get(self.operation.currentData())
-        self.value.setVisible(numeric is not None and self.category is None)
-        self.value.clear()
-        self.hint.setText(numeric[1] if numeric else _REFERENCE_HINT)
+        operation = self.operation.currentData()
+        if self._operation == 'value':
+            self._prior_value = self.value.text()
+        leaving_table = self._operation == 'snczi'
+        self._operation = operation
         self.error.hide()
+        if operation == 'snczi':
+            if self.snczi is None:
+                from .snczi_selector import SncziSelector
+                self.snczi = SncziSelector(self)
+                self.layout().insertWidget(self.layout().indexOf(self._value_row), self.snczi, 1)
+                self.snczi.changed.connect(self._selection_changed)
+            self.snczi.show()
+            self._table_label.show()
+            self.value.setReadOnly(True)
+            self.value.show()
+            self._selection_changed()
+            self.hint.setText('Elige el P₀ (mm) del grupo A, B, C o D. Vuelve a pulsar la celda para deshacer. '
+                              'R indica laboreo a favor de la pendiente y N, según las curvas de nivel.')
+            self._resize_for_table(True)
+            self.snczi.search.setFocus()
+            return
+        if leaving_table:
+            self.snczi.clear_selection()
+            self.snczi.hide()
+            self._table_label.hide()
+        self.apply_button.setEnabled(True)
+        numeric = self._numeric_operations.get(operation)
+        self.value.setReadOnly(False)
+        self.value.setVisible(numeric is not None and self.category is None)
+        self.value.setText(self._prior_value if leaving_table and operation == 'value' else '')
+        self.hint.setText(numeric[1] if numeric else _REFERENCE_HINT)
+        if leaving_table:
+            self._resize_for_table(False)
+
+    def _selection_changed(self):
+        value = self.snczi.value
+        self._table_label.setText('P₀ anterior (mm)' if value is None else 'P₀ seleccionado (mm)')
+        self.value.setText(self._prior_value if value is None else str(value))
+        self.apply_button.setEnabled(value is not None)
+        self.error.hide()
+
+    def _resize_for_table(self, showing):
+        # The operation may open beside the map cursor near a screen edge.
+        centre = self.frameGeometry().center()
+        screen = self.screen().availableGeometry()
+        self.adjustSize()
+        if showing:
+            self.resize(min(810, screen.width() - 32), min(565, screen.height() - 64))
+        frame = self.frameGeometry()
+        frame.moveCenter(centre)
+        self.move(max(screen.left(), min(frame.left(), screen.right() - frame.width())),
+                  max(screen.top(), min(frame.top(), screen.bottom() - frame.height())))
 
     def accept(self):
         try:
             value = self.value.text() if self.category is None else self.category.currentData()
             if self.category is not None and not value:
                 raise ValueError('Selecciona una clase del ráster.')
-            self.apply_operation(self.operation.currentData(), value)
+            operation = self.operation.currentData()
+            if operation == 'snczi':
+                if self.snczi.value is None:
+                    raise ValueError('Selecciona una celda de P₀ en la tabla.')
+                operation, value = 'value', str(self.snczi.value)
+            self.apply_operation(operation, value)
         except ValueError as error:
             self.error.setText(str(error))
             self.error.show()
@@ -590,7 +655,8 @@ class CropEditorDialog(QDialog):
                 self.model.apply_operation(mask, operation, value)
 
         dialog = _CropValueDialog(parent, count, initial, apply,
-                                  unit=self.model.unit, categories=self.model.categories)
+                                  unit=self.model.unit, categories=self.model.categories,
+                                  kind=getattr(self.model.grid, 'kind', ''))
         result = dialog.exec()
         if not sip.isdeleted(dialog):
             dialog.deleteLater()

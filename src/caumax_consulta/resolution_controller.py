@@ -21,6 +21,62 @@ from qgis.core import QgsApplication, QgsTask
 _STANDARD_RESOLUTIONS=(25.0,5.0,2.0,.5)
 
 
+class _PortableResolutions(dict):
+    """Runtime evidence from the archive reader, never accepted from JSON."""
+
+
+def _file_stamp(path):
+    stat = path.stat()
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
+def _grid_paths(variant):
+    query = variant['query']
+    grid = (variant['analysis'].diagnostics or {}).get('dem_hydrology') or {}
+    paths = (Path(query.dem_path), Path(query.directions_path))
+    if grid.get('accumulation_path'):
+        paths += (Path(grid['accumulation_path']),)
+    return paths
+
+
+def mark_portable_resolutions(saved, folder, files):
+    """Remember only the grids whose contents read_archive has just verified.
+
+    Plain JSON and older projects without these grids retain the original
+    correspondence checks. Do not follow any path outside the extracted set.
+    """
+    if not saved.resolution_state:
+        return saved
+    state = _PortableResolutions(saved.resolution_state)
+    members = {Path(folder) / name: rec for name, rec in files.items()}
+    state.grids = {}
+    for key, variant in state['variants'].items():
+        paths = _grid_paths(variant)
+        if not all(path in members for path in paths):
+            continue
+        stamps = tuple((path, _file_stamp(path)) for path in paths)
+        if all(stamp[2] == members[path]['size'] for path, stamp in stamps):
+            state.grids[key] = stamps
+    return replace(saved, resolution_state=state)
+
+
+def _matches_saved_reference(analysis, reference, geometry):
+    """The saved fine outlet must belong to this exact coarse polygon."""
+    snap = (analysis.diagnostics or {}).get('outlet_snap') or {}
+    if snap.get('reference_mismatch_override'):
+        return False
+    if snap.get('method') == 'manual_cell_d8' and snap.get('explicit_user_choice') is True:
+        return True
+    if snap.get('method') != 'reference_basin_d8' or not geometry:
+        return False
+    try:
+        return (bytes.fromhex(snap['reference_geometry_wkb_hex']) == bytes(geometry)
+                and osr.SpatialReference(wkt=reference.crs_wkt).IsSame(
+                    osr.SpatialReference(wkt=snap['reference_crs_wkt'])))
+    except (KeyError, RuntimeError, TypeError, ValueError):
+        return False
+
+
 @dataclass(frozen=True)
 class _Mdt2Source:
     resolution_m = 2.0
@@ -303,6 +359,8 @@ class ResolutionController(QObject):
         # verifies automatic fine variants against the current coarse reference;
         # only explicit manual choices may bypass that automatic correspondence.
         self._automatic_references={}
+        self._portable_grids = {}
+        self._portable_reference = None
         # Only grids verified to exist at generation time are eligible for
         # invalidation after temporary cache cleanup. Manual and restored
         # variants are not automatically discarded because a file is missing.
@@ -656,6 +714,25 @@ class ResolutionController(QObject):
         raw=bytes(geometry or b'')+bytes(analysis.main_course_wkb or b'')+str(analysis.crs_wkt).encode('utf-8')
         return hashlib.sha256(raw).hexdigest()
 
+    def is_portable_variant(self, key):
+        """A new outlet, a replaced grid or a retired file ends reuse."""
+        key = str(key)
+        if key not in self._portable_grids or self._portable_reference != self._reference_signature():
+            return False
+        for item in {key, self._base_key}:
+            if item not in self.variants or item not in self._portable_grids:
+                return False
+            stamps = self._portable_grids[item]
+            try:
+                if (_grid_paths(self.variants[item]) != tuple(p for p, _ in stamps)
+                        or any(_file_stamp(p) != stamp for p, stamp in stamps)):
+                    self._portable_grids.pop(item, None)
+                    return False
+            except OSError:
+                self._portable_grids.pop(item, None)
+                return False
+        return True
+
     def needs_reference_check(self,key):
         """Whether selecting this resolution needs a comparison with the reference."""
         key=str(key)
@@ -683,6 +760,8 @@ class ResolutionController(QObject):
                     or (snap.get('method')=='manual_cell_d8'
                         and snap.get('explicit_user_choice') is True))
         if manual:return False
+        if self.is_portable_variant(key):
+            return False
         # An absent signature is an unverified restored/legacy result, not a
         # successful reference check. Restore itself still displays it verbatim.
         return self._automatic_references.get(key)!=self._reference_signature()
@@ -808,6 +887,7 @@ class ResolutionController(QObject):
             if mdt2_source is not None:
                 self._mdt2_source = mdt2_source
             query=replace(self.base_query,directions_path=data['directions_path'],dem_path=data['dem_path'])
+            self._portable_grids.pop(key, None)
             self.variants[key]={'analysis':data['analysis'],'query':query,
                                 'smoothing_state':None,'metadata':data['metadata']}
             if (not data['metadata'].get('manual_outlet_selected')
@@ -862,11 +942,20 @@ class ResolutionController(QObject):
         self.cancel()
         self._automatic_references.clear()
         self._verified_cache_sources.clear()
+        self._portable_grids.clear()
+        self._portable_reference = None
         self.variants={str(key):dict(value) for key,value in variants.items()}
         self.options=options
         self.active_key=active
         base=self.variants[base_variant_key(self.variants, active, self._base_key)]
         self._set_base(base['analysis'],base['query'])
+        if isinstance(resolution_state, _PortableResolutions):
+            reference, geometry = self._current_reference()
+            self._portable_reference = self._reference_signature()
+            for key, stamps in resolution_state.grids.items():
+                if key in self.variants and (key == self._base_key or
+                        _matches_saved_reference(self.variants[key]['analysis'], reference, geometry)):
+                    self._portable_grids[key] = stamps
         self._option_objects={}
         self._mdt2_source=None
         self._on_options(deepcopy(self.options))

@@ -31,7 +31,7 @@ class RationalMorphologyRowTests(unittest.TestCase):
 
     def test_three_rows_have_opaque_lightened_background_in_every_column(self):
         table = self.dialog.table
-        for row, expected in enumerate(('#ecf8ff', '#ecf8ff', '#f6fbff')):
+        for row, expected in enumerate(('#ecf8ff', '#ecf8ff', '#fafdff')):
             for column in range(3):
                 with self.subTest(row=row, column=column):
                     item = table.item(row, column)

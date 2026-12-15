@@ -48,6 +48,8 @@ class ManualHydrologyWidget(QWidget):
         self._curve = manual_rainfall_curve(None, None)
         self._cedex, self._external = (), ()
         self._soil_controllers = ()
+        self._po_records = {}
+        self._r_record = None
         self._vector_map_link = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -280,12 +282,26 @@ class ManualHydrologyWidget(QWidget):
             self._erosivity.cancel()
             self._erosivity = None
         self.analysis = None
+        self._r_record = None
         self._soil_started = self._r_started = False
         for controller in self._soil_controllers:
             controller.clear()
         w = self.basin_hydrology_widget
         w.set_erosivity_result(None, 'Pendiente de consulta.')
         self._show_po({}, 'Pendiente de consulta.')
+
+    def ensure_soil_controllers(self):
+        if self._can_map and not self._soil_controllers:
+            from .basin_vector_table_link import BasinVectorTableLink
+            from .soil_basin_controller import SoilBasinController
+            from .clc2000_controller import Clc2000Controller
+            from .igme_hydrogeology_controller import IgmeHydrogeologyController
+            self._vector_map_link = BasinVectorTableLink(self)
+            self._soil_basin_controller = SoilBasinController(self)
+            self._clc2000_controller = Clc2000Controller(self)
+            self._igme_hydrogeology_controller = IgmeHydrogeologyController(self)
+            self._soil_controllers = (self._soil_basin_controller, self._clc2000_controller,
+                                      self._igme_hydrogeology_controller)
 
     def _load_visible_sources(self):
         if self._disposed or self.analysis is None or not self.isVisible():
@@ -296,15 +312,7 @@ class ManualHydrologyWidget(QWidget):
             self._show_po({}, 'Calculando en el círculo…')
             self._po.calculate('po_sources', self.analysis, {})
             if self._can_map:
-                if not self._soil_controllers:
-                    from .basin_vector_table_link import BasinVectorTableLink
-                    from .soil_basin_controller import SoilBasinController
-                    from .clc2000_controller import Clc2000Controller
-                    from .igme_hydrogeology_controller import IgmeHydrogeologyController
-                    self._vector_map_link = BasinVectorTableLink(self)
-                    self._soil_basin_controller = SoilBasinController(self)
-                    self._soil_controllers = (self._soil_basin_controller,
-                                              Clc2000Controller(self), IgmeHydrogeologyController(self))
+                self.ensure_soil_controllers()
                 w.soil_analysis_changed.emit(self.analysis)
             else:
                 w.set_soil_groups_status('Abre el análisis en QGIS para consultar los grupos hidrológicos.')
@@ -325,7 +333,8 @@ class ManualHydrologyWidget(QWidget):
         status = '' if success else task.error or 'Factor R no disponible.'
         if success and task.result.get('status') == 'partial':
             status = 'Cobertura parcial del círculo de estudio.'
-        self.basin_hydrology_widget.set_erosivity_result(task.result if success else None, status)
+        self._r_record = task.result if success else None
+        self.basin_hydrology_widget.set_erosivity_result(self._r_record, status)
 
     def _po_ready(self, key, kind, results):
         if not self._disposed and self.analysis is not None and key == basin_fingerprint(self.analysis):
@@ -335,6 +344,7 @@ class ManualHydrologyWidget(QWidget):
         self._show_po({}, message)
 
     def _show_po(self, results, message):
+        self._po_records = results
         w = self.basin_hydrology_widget
         for record, title, label, stats, coverage in (
             (results.get('p0'), '100 m · AdrLBallesteros', w.p0_label,

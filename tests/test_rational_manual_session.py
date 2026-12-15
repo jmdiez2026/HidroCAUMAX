@@ -25,7 +25,9 @@ class ManualSessionTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.path = Path(folder.name) / 'aplicación.json'
+        self.path = Path(folder.name) / 'aplicación.hidrocuenca'
+        self.enterContext(patch('caumax_consulta.portable_project.results_directory',
+                                return_value=self.path.parent))
         self.owner = QDialog()
         self.panel = ManualRationalPanel(self.owner, None)
         self.dialog = self.mock(QFileDialog, 'getSaveFileName', return_value=(str(self.path), ''))

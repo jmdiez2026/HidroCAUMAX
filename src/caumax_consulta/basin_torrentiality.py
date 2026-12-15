@@ -7,9 +7,15 @@ from .basin_hydrology import basin_fingerprint, basin_raster_mean
 
 
 def source_path(query, project):
-    """Use I1Id from the CAUMAX group before consulting native source settings."""
+    """Respect a custom rational I1Id even if the native group still shows its default."""
     from qgis.core import QgsRasterLayer
 
+    get = query.get if isinstance(query, dict) else lambda key, default='': getattr(query, key, default)
+    if get('source_kind', 'caumax_raster') == 'rational':
+        from .project_calculation_settings import capture_settings
+        custom = capture_settings().get('layers', {}).get('I1ID')
+        if custom:
+            return custom
     root = project.layerTreeRoot()
     for group_name in ('CAPAS_CAUMAX', 'CAUMAX_CAPAS'):
         group = root.findGroup(group_name)
@@ -24,7 +30,6 @@ def source_path(query, project):
                 return str(layer.source()).split('|', 1)[0]
     modules = [module for name, module in tuple(sys.modules.items())
                if module is not None and 'caumax' in name.lower() and name.endswith('.layers')]
-    get = query.get if isinstance(query, dict) else lambda key, default='': getattr(query, key, default)
     for module in modules:
         getter, key = getattr(module, 'getLayerPath', None), getattr(module, 'I1ID', None)
         if callable(getter) and key is not None:

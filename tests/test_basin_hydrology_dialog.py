@@ -25,7 +25,7 @@ import test_drainage_dialog as fixture
 from caumax_consulta.basin_hydrology import basin_fingerprint, PO_SOURCE_FILES
 from caumax_consulta.basin_hydrology_controller import _MeanTask
 from caumax_consulta.consultation_paths import (
-    CONSULTATION_FILTER, CONSULTATION_FOLDER, DEFAULT_CONSULTATION_FILENAME,
+    CONSULTATION_FILTER, OPEN_PROJECT_FILTER, CONSULTATION_FOLDER, DEFAULT_CONSULTATION_FILENAME,
     REPORT_FOLDER, DEFAULT_REPORT_FILENAME,
     consultation_directory, default_consultation_path,
     report_directory, default_report_path,
@@ -233,10 +233,10 @@ class BasinHydrologyDialogTests(unittest.TestCase):
         self.assertEqual(expected.name, CONSULTATION_FOLDER)
         self.assertEqual(destination.parent, expected)
         self.assertEqual(destination.name,
-                         'Consulta_Mapas_Caudales_Máximos_naturales (Qci-n).json')
+                         'Consulta_Mapas_Caudales_Máximos_naturales (Qci-n).hidrocuenca')
         self.assertEqual(destination.name, DEFAULT_CONSULTATION_FILENAME)
 
-    def test_save_and_open_consultation_choosers_use_same_default_json_folder(self):
+    def test_save_and_open_consultation_choosers_use_same_default_project_folder(self):
         dialog = self.dialog
         folder = self.folder / 'HidroCAUMAX' / CONSULTATION_FOLDER
         folder.mkdir(parents=True)
@@ -256,15 +256,15 @@ class BasinHydrologyDialogTests(unittest.TestCase):
             dialog._choose_open_project()
         directory.assert_called_once_with()
         chooser.assert_called_once_with(
-            dialog, 'Abrir Consulta', str(folder), CONSULTATION_FILTER)
-        # Custom names without suffix remain plain .json, never .caumax.json.
+            dialog, 'Abrir Consulta', str(folder), OPEN_PROJECT_FILTER)
+        # A suffixless filename gets the portable extension.
         with patch('caumax_consulta.basin_dialog.default_consultation_path',
                    return_value=proposed), \
              patch('caumax_consulta.basin_dialog.QFileDialog.getSaveFileName',
                    return_value=(str(folder / 'personalizada'), CONSULTATION_FILTER)), \
              patch.object(dialog, 'save_project') as save:
             dialog._choose_save_project()
-        save.assert_called_once_with(str(folder / 'personalizada.json'))
+        save.assert_called_once_with(str(folder / 'personalizada.hidrocuenca'))
 
     def test_external_means_keep_cedex_on_save_reload_and_delete(self):
         dialog = self.dialog

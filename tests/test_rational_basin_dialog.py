@@ -1091,9 +1091,9 @@ class RationalBasinDialogTests(unittest.TestCase):
             export_pd_clip(original, exported)
         self.assertEqual(set(self.project.mapLayers()), baseline_layers)
 
-    def test_guardar_aplicacion_proposes_ic52_json_and_abrir_uses_same_directory(self):
+    def test_guardar_aplicacion_proposes_ic52_portable_project_and_abrir_uses_same_directory(self):
         from caumax_consulta.consultation_paths import (
-            CONSULTATION_FILTER, application_directory, default_application_path)
+            CONSULTATION_FILTER, OPEN_PROJECT_FILTER, application_directory, default_application_path)
         dialog = self.dialog
         profile = self.fixture.folder / 'QGIS3' / 'profiles' / 'default'
         root = profile / 'HidroCAUMAX'
@@ -1105,7 +1105,7 @@ class RationalBasinDialogTests(unittest.TestCase):
         proposed = default_application_path(computed, profile_root=profile)
         new_folder = root / 'IC-5.2 Aplicaciones'
         self.assertEqual(proposed, new_folder /
-            'IC-5.2 Método Racional_X347325_Y4682200.json')
+            'IC-5.2 Método Racional_X347325_Y4682200.hidrocuenca')
         self.assertFalse(old.exists())
         self.assertEqual((new_folder / old_file.name).read_text(encoding='utf-8'),
                          '{"schema":"legacy"}')
@@ -1125,7 +1125,7 @@ class RationalBasinDialogTests(unittest.TestCase):
             dialog._choose_open_project()
         destination.assert_called_once_with()
         chooser.assert_called_once_with(
-            dialog, 'Abrir Aplicación', str(new_folder), CONSULTATION_FILTER)
+            dialog, 'Abrir Aplicación', str(new_folder), OPEN_PROJECT_FILTER)
 
     def test_initial_task_checks_exact_native_basin_before_publishing(self):
         task = AnalysisTask(self.fixture.query, lambda *args: None)

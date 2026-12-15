@@ -172,6 +172,51 @@ class RationalIntermediateEditsTests(unittest.TestCase):
         bridge._source_signature = lambda dialog: binding.source_signature
         bridge._basin_stamp = lambda dialog: binding.basin_stamp
 
+    def test_complete_editor_accepts_terrain_area_and_full_course_tc_as_a_pair(self):
+        from qgis.PyQt.QtWidgets import QDialog
+        self._ready_basin()
+        b, bridge, d = self.binding, self.bridge, self.dialog
+        d.basinCalc = SimpleNamespace(rain=dict.fromkeys(PERIODS, 86.81))
+        d.txtArea.setText('14.5')
+        d.txtConcentrationTime.setText('4.01')
+        display = QDialog(d)
+        display.update_rational_query = lambda query: None
+        b.basin_display_ref = owner = weakref.ref(display)
+        b.basin_display_basis = bridge._display_basis(b)
+        from caumax_consulta.caumax_bridge import NativeQuery
+        from qgis.core import QgsCoordinateReferenceSystem
+        b.basin_display_query = display.query = NativeQuery(
+            None, 100, 335452., 4661651., QgsCoordinateReferenceSystem('EPSG:25830'),
+            'dir.tif', 'mdt.tif', 'cuenca', source_kind='rational', rational_context={'fingerprint': 'test'})
+        self.assertTrue(d.txtArea.isReadOnly() and d.txtConcentrationTime.isReadOnly())
+
+        def activate(grid, area, tc):
+            display.rational_morphology_input = lambda: (str(grid), grid, area, tc)
+            bridge.set_active_basin_resolution(d, str(grid))
+            self.app.processEvents()
+            b.recalculation_timer.stop()
+
+        activate(25, 12.575625, 3.729999)
+        self.assertEqual((self.fields['area'].text(), self.fields['tc'].text()), ('12,58', '3,73'))
+        self.assertEqual(float(d.txtArea.text()), 12.575625)
+        self.assertEqual(float(d.txtConcentrationTime.text()), 3.729999)
+        self.enter('c', '0,51')
+        self.enter('tc', '2,96')
+        self.enter('area', '17')
+        activate(25, 12.575625, 3.729999)
+        self.assertEqual(self.edits.result.values['tc'], 2.96)
+        self.assertEqual(self.edits.result.values['area'], 17.)
+        activate(5, 11., 3.45)
+        self.assertEqual(self.edits.result.values['area'], 11.)
+        self.assertEqual(self.edits.result.values['tc'], 3.45)
+        self.assertEqual(self.edits.result.values['c'], .51)
+        bridge._apply_morphology_input(b, display, 'tc_10_85_h', 2.5)
+        self.assertEqual(self.edits.result.values['tc'], 2.5)
+        activate(500, 14.5, 4.01)
+        self.assertEqual((self.fields['area'].text(), self.fields['tc'].text()), ('14,50', '4,01'))
+        self.assertEqual(self.edits.result.values['c'], .51)
+        bridge._release_basin_display(b, owner)
+
     def test_edited_frequency_uses_each_pd_and_shared_effective_inputs(self):
         d = self.dialog
         # A small deterministic native calculator with a regional MCO. The

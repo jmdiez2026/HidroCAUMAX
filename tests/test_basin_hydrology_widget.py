@@ -147,6 +147,149 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             widget.restore(saved | {'po_source': 'unknown'})
 
+    def _enable_internal(self):
+        widget = self.widget
+        self.analysis.cell_width = self.analysis.cell_height = 5.
+        widget.enable_internal_po()
+        stats = result(17.25)
+        stats['statistics'] = dict(median_mm=18, min_mm=8, max_mm=21, stddev_mm=4)
+        data = dict(code='21100', description='Tierras de labor en secano (cereales)',
+                    slope='≥ 3 %', tillage='R', po=12., area_km2=0.07, percent=25.)
+        rows = [dict(data, group='C'), dict(data, group='B'),
+                dict(data, group='C', slope='< 3 %', tillage='R/N', percent=50.)]
+        info = dict(rows=rows, codes=['211'], notes=['CLC2000 · secano'], overrides={}, basis='a'*64)
+        widget.set_internal_po_result(stats, info)
+        widget.po_source_checks['internal'].click()
+        return widget
+
+    def test_internal_po_selection_statistics_and_independent_actions(self):
+        self.assertTrue(self.widget.po_source_checks['internal'].isHidden())
+        self.assertNotIn('po_internal_result', self.widget.snapshot())
+        widget = self._enable_internal()
+        self.assertEqual(widget.selected_po_source(), 'internal')
+        self.assertEqual(widget.po_source_checks['internal'].text(), 'Capa 5 × 5 m · interno HidroCAUMAX')
+        self.assertIn('17,25 mm', widget.po_internal_label.text())
+        self.assertIn('Mediana: 18,00 mm', widget.po_internal_statistics_label.text())
+        self.assertIn('Desv.: 4,00 mm', widget.po_internal_statistics_label.text())
+        before = widget.snapshot()
+        widget.set_po_source('miteco500')
+        widget.set_result('po_internal', result(25))
+        self.assertIn('25,00 mm', widget.po_internal_label.text())
+        self.assertEqual(widget.snapshot()['po_internal_info'], before['po_internal_info'])
+        widget.restore(before)
+        self.assertEqual(widget.selected_po_source(), 'internal')
+        self.assertEqual(widget.snapshot(), before)
+        requests = QSignalSpy(widget.po_action_requested)
+        widget.po_internal_clip_button.click()
+        self.assertFalse(widget.po_internal_export_button.isEnabled())
+        widget.set_clip_export_available(True, 'po_internal')
+        self.assertFalse(widget.po_miteco_export_button.isEnabled())
+        widget.po_internal_export_button.click()
+        widget.po_internal_edit_button.click()
+        self.assertTrue(widget.po_internal_ramp_button.isEnabled())
+        self.assertEqual(list(requests), [['internal', op] for op in ('clip', 'export', 'edit')])
+        widget.set_po_clipping(True, kind='po_internal')
+        self.assertFalse(widget.po_internal_clip_button.isEnabled())
+        widget.set_po_clipping(False, kind='po_internal')
+        widget.set_internal_po_result(None, None)
+        widget.set_internal_po_status('Se necesita cobertura CLC2000 en la cuenca.')
+        self.assertTrue(widget.po_internal_interpretation.parentWidget().isHidden())
+        self.assertFalse(widget.po_internal_clip_button.isEnabled())
+        self.assertIn('CLC2000', widget.po_internal_status_label.text())
+
+    def test_internal_buffer_changes_only_when_user_confirms_visible_distance(self):
+        widget = self._enable_internal()
+        distance = widget.po_internal_buffer_metres
+        self.assertEqual(distance.value(), 500)
+        self.assertFalse(distance.isEnabled())
+        requests = QSignalSpy(widget.internal_po_buffer_metres_changed)
+        check_changes = QSignalSpy(widget.po_source_buffer_changed)
+        widget.set_clip_export_available(True, 'po_internal')
+        widget.set_clip_buffer_available('po_internal', True, visible=False)
+        widget.po_internal_buffer_check.click()
+        self.assertEqual(list(check_changes), [['internal', True]])
+        self.assertTrue(distance.isEnabled())
+        widget.set_internal_po_buffer_metres(700)
+        distance.editingFinished.emit()
+        self.assertEqual(list(requests), [])
+        distance.setValue(320)
+        self.assertEqual(list(requests), [])
+        distance.editingFinished.emit()
+        distance.editingFinished.emit()
+        self.assertEqual(list(requests), [[320]])
+        widget.set_clip_buffer_available('po_internal', True, visible=False)
+        self.assertFalse(distance.isEnabled())
+        self.analysis.cell_width = self.analysis.cell_height = 500.
+        widget.set_analysis(self.analysis)
+        self.assertEqual(distance.value(), 1000)
+        self.assertIn('500 × 500 m', widget.po_source_checks['internal'].text())
+        self.assertEqual(list(requests), [[320]])
+
+    def test_internal_table_grouping_selection_controls_and_layout(self):
+        widget = self._enable_internal()
+        widget.set_soil_groups_summary([('B', 0.07, 25), ('C', 0.21, 75)])
+        widget.clc2000_widget.set_rows([('211', 'Secano', 0.28, 100.)])
+        widget.rainfall_group.hide()
+        widget.igme_hydrogeology_widget.hide()
+        widget.show()
+        table = widget.po_internal_table
+        for width in (740, 610, 920, 580):
+            widget.fit_width(width)
+            widget.resize(width, 1)
+            for _ in range(6):
+                self.app.processEvents()
+            self.assertTrue(table.isVisible())
+            self.assertLessEqual(table.horizontalHeader().length(), table.viewport().width())
+            self.assertLess(table.geometry().bottom(), widget._internal_panel.notes.geometry().top())
+            self.assertLess(widget._internal_panel.geometry().bottom(), widget._soil_groups_actions.geometry().top())
+            first, second = [widget.po_source_checks[key] for key in ('adr100', 'internal')]
+            self.assertEqual(first.width(), second.width())
+            self.assertEqual(first.x(), second.x())
+            self.assertLess(first.y(), second.y())
+            self.assertTrue(widget._po_action_bars['internal'].isVisible())
+            self.assertFalse(widget._po_action_bars['adr100'].isVisible())
+            self.assertFalse(widget._po_action_bars['miteco500'].isVisible())
+        self.assertFalse(widget.soil_groups_table.isVisible())
+        self.assertFalse(widget.clc2000_widget.table.isVisible())
+        self.assertTrue(widget.clc2000_widget.clip_button.isVisible())
+        self.assertTrue(widget.soil_groups_clip_button.isVisible())
+        self.assertTrue(widget.po_internal_interpretation.isVisible())
+        self.assertTrue(widget.po_internal_rules_button.isEnabled())
+        self.assertEqual(table.columnSpan(0, 1), 2)
+        self.assertEqual(table.rowSpan(3, 0), 2)
+        self.assertEqual(table.item(2, 0).text(), 'B')
+        self.assertEqual(table.item(3, 0).text(), 'C')
+        self.assertEqual(table.item(3, 1).text(), '21100')
+        self.assertEqual(table.item(3, 3).text(), '≥ 3 %')
+        self.assertEqual(table.item(3, 4).text(), 'R')
+        self.assertEqual(table.item(3, 6).text(), '0,07')
+        requests = QSignalSpy(table.highlight_requested)
+        table.cellClicked.emit(3, 0)
+        table.cellClicked.emit(3, 2)
+        table.cellClicked.emit(3, 4)
+        self.assertEqual(requests[0][0], ('C',))
+        self.assertEqual(requests[1][0], ('C', '21100', 'Tierras de labor en secano (cereales)'))
+        self.assertEqual(requests[2][0], (*requests[1][0], '≥ 3 %', 'R'))
+
+    def test_internal_rules_dialog_changes_only_explicit_overrides(self):
+        from caumax_consulta.internal_po_rules import options_for
+
+        widget = self._enable_internal()
+        changed = QSignalSpy(widget.internal_po_overrides_changed)
+
+        def choose_second(dialog):
+            combo = dialog.findChild(hydrology.QComboBox)
+            self.assertEqual(combo.count(), len(options_for('211')))
+            combo.setCurrentIndex(1)
+            return dialog.Accepted
+
+        with patch.object(hydrology.QDialog, 'exec_', choose_second):
+            widget.po_internal_rules_button.click()
+        self.assertEqual(list(changed), [[{'211': options_for('211')[1].key}]])
+        with patch.object(hydrology.QDialog, 'exec_', return_value=hydrology.QDialog.Rejected):
+            widget.po_internal_rules_button.click()
+        self.assertEqual(len(changed), 1)
+
     def test_legacy_po_is_attributed_by_source_without_changing_saved_mean(self):
         paths = (
             ('C:/QGIS/profiles/default/python/plugins/caumax/data/p0.tif', 'miteco500'),

@@ -1,0 +1,270 @@
+"""Basin-scale breakdown and editable CLC assumptions for the internal Po grid."""
+from itertools import groupby
+
+from qgis.PyQt.QtCore import Qt, pyqtSignal
+from qgis.PyQt.QtGui import QColor
+from qgis.PyQt.QtWidgets import (
+    QComboBox, QDialog, QDialogButtonBox, QFormLayout, QGroupBox, QHBoxLayout,
+    QHeaderView, QLabel, QPushButton, QScrollArea, QSizePolicy, QTableWidget,
+    QTableWidgetItem, QVBoxLayout, QWidget,
+)
+
+from .internal_po_rules import options_for
+
+
+def _number(value):
+    if value is None:
+        return '—'
+    if 0 < value < 0.005:
+        return '<0,01'
+    return f'{value:.2f}'.rstrip('0').rstrip('.').replace('.', ',')
+
+
+def _clc(row):
+    return str(row.get('clc_code') or row['code'])[:3]
+
+
+class InternalPoTable(QTableWidget):
+    """Two-level heading and one merged cell per hydrological group."""
+
+    height_changed = pyqtSignal()
+    highlight_requested = pyqtSignal(tuple)
+    HEADINGS = ('Grupo\nhidrológico', 'Código', 'Descripción', 'Pendiente\n(%)',
+                'Laboreo\nR/N', 'Umbral\nPo (mm)', 'Superficie\n(km²)', 'Superficie\n(%)')
+    COMPACT = HEADINGS[:5] + ('Po\n(mm)', 'Sup.\n(km²)', 'Sup.\n(%)')
+    SHORT = ('Grupo\nHYSOGs', 'Código', 'Descripción', 'Pend.\n(%)',
+             'Lab.\nR/N', 'Po\n(mm)', 'Sup.\n(km²)', 'Sup.\n(%)')
+
+    def __init__(self, parent):
+        super().__init__(2, 8, parent)
+        self.setObjectName('HidroCAUMAXPoInternalTable')
+        self.setEditTriggers(self.NoEditTriggers)
+        self.setSelectionBehavior(self.SelectRows)
+        self.setSelectionMode(self.SingleSelection)
+        self.setTextElideMode(Qt.ElideNone)
+        self.setWordWrap(True)
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        for header in (self.horizontalHeader(), self.verticalHeader()):
+            header.hide()
+            header.setMinimumSectionSize(0)
+            header.setSectionResizeMode(QHeaderView.Fixed)
+        self._rows = ()
+        self.cellClicked.connect(self._clicked)
+        self.set_rows([])
+
+    def _clicked(self, index, column):
+        if index < 2:
+            return
+        row = self._rows[index - 2]
+        fields = ('group', 'code', 'description', 'slope', 'tillage')
+        count = 1 if column == 0 else 3 if column <= 2 else 5
+        self.highlight_requested.emit(tuple(row[key] for key in fields[:count]))
+
+    def select_key(self, key, *, group=False):
+        for index, row in enumerate(self._rows, 2):
+            if (str(row['group']) if group else _clc(row)) == str(key):
+                self.selectRow(index)
+                self.scrollToItem(self.item(index, 1))
+                break
+
+    def _heading(self, row, col, text):
+        item = QTableWidgetItem(text)
+        item.setFlags(Qt.ItemIsEnabled)
+        item.setBackground(QColor('#e8f2f8'))
+        item.setForeground(QColor('#103e5a'))
+        item.setTextAlignment(Qt.AlignCenter)
+        item.setToolTip(text.replace('\n', ' '))
+        self.setItem(row, col, item)
+
+    def set_rows(self, rows):
+        rows = sorted(rows, key=lambda row: (str(row['group']), str(row['code'])))
+        if self._rows == rows:
+            return
+        self._rows = rows
+        self.clearSpans()
+        self.clearContents()
+        self.setRowCount(len(rows) + 2)
+        self._heading(0, 1, 'Uso del suelo Corine Land Cover')
+        self.setSpan(0, 1, 1, 2)
+        for column, heading in enumerate(self.HEADINGS):
+            row = int(column in (1, 2))
+            self._heading(row, column, heading)
+            if not row:
+                self.setSpan(0, column, 2, 1)
+        for index, row in enumerate(rows, 2):
+            cells = (row['group'], row['code'], row['description'], row['slope'], row['tillage'],
+                     _number(row['po']), _number(row['area_km2']), _number(row['percent']))
+            for column, value in enumerate(cells):
+                item = QTableWidgetItem(str(value))
+                item.setTextAlignment(Qt.AlignVCenter | Qt.AlignLeft if column == 2 else Qt.AlignCenter)
+                area = ('todo el grupo hidrológico' if column == 0 else
+                        'este uso dentro del grupo' if column <= 2 else
+                        'este uso, pendiente y laboreo dentro del grupo')
+                item.setToolTip(f"CLC2000 {_clc(row)} · SNCZI {row['code']} · {row['description']}\\n"
+                                f'Pulsa para destacar {area} en el mapa. Vuelve a pulsar para quitarlo.')
+                self.setItem(index, column, item)
+        start = 2
+        for group, items in groupby(rows, key=lambda row: row['group']):
+            count = sum(1 for _ in items)
+            if count > 1:
+                self.setSpan(start, 0, count, 1)
+            start += count
+        self._fit()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit()
+
+    def _fit(self):
+        if not self.item(0, 0):
+            return
+        metrics = self.fontMetrics()
+        available = self.viewport().width()
+        step = metrics.height() + 5
+        for labels in (self.HEADINGS, self.COMPACT, self.SHORT):
+            widths = [max(metrics.horizontalAdvance(line) for line in text.splitlines()) + 8
+                      for text in labels]
+            for col in (0, 1, 3, 4, 5, 6, 7):
+                for i in range(2, self.rowCount()):
+                    widths[col] = max(widths[col], metrics.horizontalAdvance(self.item(i, col).text()) + 9)
+            widths[2] += available - sum(widths)
+            if widths[2] >= metrics.horizontalAdvance('Uso del suelo Corine Land Cover') + 12 - widths[1]:
+                break
+        title = 'Uso del suelo Corine Land Cover'
+        if widths[2] + widths[1] < metrics.horizontalAdvance(title) + 8:
+            title = 'Uso del suelo CLC'
+        self.item(0, 1).setText(title)
+        for col, width in enumerate(widths):
+            self.setColumnWidth(col, max(1, width))
+            self.item(int(col in (1, 2)), col).setText(labels[col])
+        self.setRowHeight(0, step)
+        self.setRowHeight(1, step)
+        for index, row in enumerate(self._rows, 2):
+            rect = metrics.boundingRect(0, 0, max(1, widths[2] - 10), 10000, Qt.TextWordWrap,
+                                        row['description'])
+            self.setRowHeight(index, max(step, rect.height() + 7))
+        height = min(self.verticalHeader().length(), 14 * step) + self.frameWidth() * 2
+        if self.minimumHeight() != height:
+            self.setFixedHeight(height)
+            self.height_changed.emit()
+
+
+class InternalPoPanel(QWidget):
+    """Show the assumptions used for each land cover and the resulting areas."""
+
+    overrides_changed = pyqtSignal(dict)
+    height_changed = pyqtSignal()
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self._choices = {}
+        self._overrides = {}
+        self._last = None
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(3)
+        heading = QHBoxLayout()
+        label = QLabel('Cálculo interno de Po · HYSOGs y CLC2000', self)
+        label.setWordWrap(True)
+        font = label.font()
+        font.setBold(True)
+        label.setFont(font)
+        heading.addWidget(label, 1)
+        self.rules_button = QPushButton('Ajustar uso y laboreo…', self)
+        self.rules_button.setToolTip('Elegir la correspondencia SNCZI para cada uso CLC2000 con varias opciones.')
+        self.rules_button.setEnabled(False)
+        self.rules_button.clicked.connect(self._adjust)
+        heading.addWidget(self.rules_button)
+        layout.addLayout(heading)
+        self.table = InternalPoTable(self)
+        self.table.height_changed.connect(self.height_changed)
+        layout.addWidget(self.table)
+        self.status = self._text(self)
+        self.set_status('Pendiente de cálculo.')
+        layout.addWidget(self.status)
+        self.notes = self._text(self)
+        layout.addWidget(self.notes)
+        self.interpretation_box = QGroupBox('Interpretación del umbral de escorrentía', self)
+        interpretation_layout = QVBoxLayout(self.interpretation_box)
+        interpretation_layout.setContentsMargins(6, 4, 6, 5)
+        self.interpretation = self._text(self.interpretation_box)
+        interpretation_layout.addWidget(self.interpretation)
+        self.interpretation_box.hide()
+        layout.addWidget(self.interpretation_box)
+
+    @staticmethod
+    def _text(parent):
+        label = QLabel(parent)
+        label.setTextFormat(Qt.PlainText)
+        label.setWordWrap(True)
+        label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        return label
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if event.size().width() != event.oldSize().width():
+            self.height_changed.emit()
+
+    def set_status(self, text):
+        self.status.setText(text or '')
+        self.status.setVisible(bool(text))
+        self.height_changed.emit()
+
+    def refresh(self, stats, info):
+        if (stats, info) == self._last:
+            return
+        self._last = stats, info
+        self.table.set_rows(info.get('rows', []))
+        self._choices = {str(code): opts for code in info.get('codes', [])
+                         if len(opts := options_for(code)) > 1}
+        self._overrides = info.get('overrides', {})
+        self.rules_button.setEnabled(bool(self._choices))
+        self.notes.setText('\n'.join(info.get('notes', [])))
+        self.notes.setVisible(bool(self.notes.text()))
+        interpretation = ''
+        if stats and info:
+            from .internal_po_interpretation import interpret_internal_po
+            interpretation = interpret_internal_po(stats, info)
+        self.interpretation.setText(interpretation or '')
+        self.interpretation_box.setVisible(bool(interpretation))
+        self.height_changed.emit()
+
+    def _adjust(self):
+        dialog = QDialog(self)
+        dialog.setWindowTitle('Correspondencia CLC2000 y SNCZI')
+        layout = QVBoxLayout(dialog)
+        instructions = self._text(dialog)
+        instructions.setText('Selecciona el uso y laboreo de cada código CLC2000. '
+                             'R indica laboreo según la máxima pendiente y N según las curvas de nivel.')
+        layout.addWidget(instructions)
+        scroll = QScrollArea(dialog)
+        scroll.setWidgetResizable(True)
+        body = QWidget(scroll)
+        form = QFormLayout(body)
+        controls = {}
+        for code, options in self._choices.items():
+            combo = QComboBox(body)
+            for option in options:
+                combo.addItem(option.label, option.key)
+            combo.setCurrentIndex(max(0, combo.findData(self._overrides.get(code, ''))))
+            combo.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+            form.addRow('CLC ' + code, combo)
+            controls[code] = combo
+        scroll.setWidget(body)
+        layout.addWidget(scroll)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel, dialog)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        dialog.resize(640, min(520, form.sizeHint().height() + 120))
+        if dialog.exec_() == QDialog.Accepted:
+            overrides = dict(self._overrides)
+            for code, combo in controls.items():
+                if combo.currentIndex() == 0:
+                    overrides.pop(code, None)
+                else:
+                    overrides[code] = combo.currentData()
+            if overrides != self._overrides:
+                self.overrides_changed.emit(overrides)
+        dialog.deleteLater()

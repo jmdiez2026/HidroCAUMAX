@@ -38,8 +38,12 @@ class _LinkedTable:
         self.selection.set_layer(layer, self._key_for_feature if layer is not None else None)
         return layer
 
+    @property
+    def display_table(self):
+        return getattr(self.table, 'linked_view', self.table)
+
     def _select_from_table(self):
-        if not self.owner.is_available() or not self.table.isVisible():
+        if not self.owner.is_available() or not self.display_table.isVisible():
             return
         rows = self.table.selectionModel().selectedRows(0)
         key = rows[0].data(Qt.UserRole) if rows else None
@@ -65,7 +69,9 @@ class _LinkedTable:
                 with QSignalBlocker(self.table):
                     self.table.selectRow(row)
                     self.table.scrollToItem(item)
-                self.owner.dialog.body_scroll.ensureWidgetVisible(self.table, 0, 0)
+                if self.display_table is not self.table:
+                    self.display_table.select_key(key)
+                self.owner.dialog.body_scroll.ensureWidgetVisible(self.display_table, 0, 0)
                 self.selection.highlight(key)
                 return True
         return False
@@ -141,7 +147,7 @@ class BasinVectorTableLink(QObject):
             return None
         visible = {}
         for link in self._links:
-            if link.table.isVisible() and link.bind_layer() is not None and link.selection.is_visible():
+            if link.display_table.isVisible() and link.bind_layer() is not None and link.selection.is_visible():
                 visible[link.selection.layer.id()] = link
         if not visible:
             return None
