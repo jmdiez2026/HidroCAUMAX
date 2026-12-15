@@ -76,7 +76,7 @@ jobs:
           with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as stream:
               stream.write('release_tag=' + expected + '\n')
               # Estas revisiones se distribuyen solo mediante el ZIP de QGIS.
-              installer = 'false' if version in ('1.0.125', '1.0.126', '1.0.127', '1.0.128', '1.0.129', '1.0.130', '1.0.131', '1.0.132') else os.environ['HAS_INSTALLER_BUILDER']
+              installer = 'false' if version in ('1.0.125', '1.0.126', '1.0.127', '1.0.128', '1.0.129', '1.0.130', '1.0.131', '1.0.132', '1.0.141') else os.environ['HAS_INSTALLER_BUILDER']
               stream.write('has_installer=' + installer + '\n')
           PYVERSION
           printf 'source_commit=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
