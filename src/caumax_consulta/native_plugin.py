@@ -59,6 +59,7 @@ class NativeCaumaxPlugin(QObject):
         super().__init__(iface.mainWindow())
         self.iface = iface
         self._dialogs = {}
+        self._satellite = None
         self._saved_dialogs = []
         self._query_history = []  # Preserve earlier maximum-flow and rational closure points.
         self._manual = None
@@ -149,6 +150,9 @@ class NativeCaumaxPlugin(QObject):
         self.hysogs_original_action = QAction('Cargar HYSOGs250m original…', self.iface.mainWindow())
         self._command_crs.bind(self.hysogs_original_action.triggered, self._load_hysogs_original)
         self.iface.addPluginToMenu(self.MENU, self.hysogs_original_action)
+        self.satellite_action = QAction('Satélite…', self.iface.mainWindow())
+        self._command_crs.bind(self.satellite_action.triggered, self._open_satellite)
+        self.iface.addPluginToMenu(self.MENU, self.satellite_action)
         self.clear_layers_action = QAction('Limpiar resultados y referencias de HidroCAUMAX', self.iface.mainWindow())
         self._command_crs.bind(self.clear_layers_action.triggered, self._clear_generated_layers)
         self.iface.addPluginToMenu(self.MENU, self.clear_layers_action)
@@ -236,6 +240,7 @@ class NativeCaumaxPlugin(QObject):
         self.action.setIcon(self._active_icon)
         self.open_action.setIcon(QgsApplication.getThemeIcon('/mActionFileOpen.svg'))
         self.reference_action.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'load_reference_layers.svg')))
+        self.satellite_action.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'satellite.svg')))
         self.clear_layers_action.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'clear_generated_layers.svg')))
         self.update_action.setIcon(QgsApplication.getThemeIcon('/mActionRefresh.svg'))
         self.help_action.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'help_manual.svg')))
@@ -243,6 +248,7 @@ class NativeCaumaxPlugin(QObject):
                 (self.action, 'HidroCAUMAX v.1.0',
                  'Iniciar Actualizar y ejecutar Complementos > CAUMAX > CARGAR CAPAS CAUMAX'),
                 (self.reference_action, 'Capas', 'Cargar las capas de referencia HidroCAUMAX'),
+                (self.satellite_action, 'Satélite', 'Descargar y comparar dos fechas sobre la divisoria y su buffer'),
                 (self.open_action, 'Abrir proyecto',
                  'Limpiar las capas de HidroCAUMAX y elegir un JSON o un paquete .hidrocuenca. '
                  'Si cancelas, el mapa queda limpio y los archivos se conservan.'),
@@ -314,6 +320,24 @@ class NativeCaumaxPlugin(QObject):
             toolbar.clear()
             toolbar.hide()
             toolbar.deleteLater()
+
+    def _open_satellite(self, *args):
+        from .satellite_dialog import SatelliteDialog
+        if self._satellite is None:
+            self._satellite = SatelliteDialog(self.iface)
+            self._satellite.setWindowIcon(self.satellite_action.icon())
+            self._satellite.finished.connect(self._release_satellite)
+        else:
+            self._satellite.refresh_boundaries()
+        self._satellite.showNormal()
+        self._satellite.raise_()
+        self._satellite.activateWindow()
+
+    def _release_satellite(self, *_):
+        dialog, self._satellite = self._satellite, None
+        if dialog is not None:
+            dialog.dispose()
+            dialog.deleteLater()
 
     def _check_updates(self, *args):
         self._updates.check(manual=True)
@@ -649,6 +673,7 @@ class NativeCaumaxPlugin(QObject):
                 pass
 
     def unload(self):
+        self._release_satellite()
         self._plugin_manager_card.stop()
         self._application_icon.stop()
         self._command_crs.stop()
@@ -697,7 +722,7 @@ class NativeCaumaxPlugin(QObject):
             except (RuntimeError, TypeError):
                 pass
         for attribute in ('action', 'restore_action', 'open_action', 'migrate_action',
-                          'update_action', 'clear_layers_action', 'reference_action',
+                          'update_action', 'clear_layers_action', 'reference_action', 'satellite_action',
                           'lucas_texture_action', 'hysogs_original_action'):
             action = getattr(self, attribute, None)
             if action is not None:

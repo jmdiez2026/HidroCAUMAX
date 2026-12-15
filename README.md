@@ -1,5 +1,14 @@
 # HidroCAUMAX
 
+## HidroCAUMAX 1.0.143 · Satélite (15/12/2026)
+
+- En la barra de HidroCAUMAX, **Satélite** permite elegir una divisoria, añadir un buffer de 1 km por defecto y consultar las imágenes disponibles. Con 0 km se recorta únicamente el interior de la cuenca. El contorno de consulta se puede previsualizar en el mapa.
+- En **Forestal**, [Sentinel-2 L2A](https://registry.opendata.aws/sentinel-2-l2a-cogs/) ofrece color natural y NDVI a 10 m, NDMI y NBR a 20 m. Puedes limitar la nubosidad de las teselas, enmascarar nubes y sombras y elegir un píxel de salida mayor.
+- En **Meteorología**, [NASA GIBS](https://nasa-gibs.github.io/gibs-api-docs/available-visualizations/) ofrece imágenes de temperatura terrestre diurna y nocturna, nubosidad, temperatura del tope de las nubes, tasa de precipitación y cubierta de nieve. Son imágenes en color con leyenda. El catálogo indica las fechas publicadas y se comprueba la cobertura de la cuenca al descargar. IMERG representa una tasa en mm/h, distinta de la precipitación diaria acumulada.
+- Elige un intervalo de hasta 366 días o activa **Buscar alrededor de cada fecha** para comparar épocas de años diferentes. Pulsa **Buscar fechas** y selecciona las observaciones A y B. Desmarca **Comparar** para obtener una sola imagen.
+- **Descargar y comparar** crea una carpeta por consulta con los GeoTIFF alineados y un registro de la consulta. Permite mostrar las capas en QGIS y comparar las fechas mediante cortina o lado a lado. Para los índices, la diferencia B − A y las medias se calculan sobre los píxeles válidos en ambas fechas, incluido el buffer. El cambio de NBR utiliza ese mismo orden.
+- Las consultas utilizan servicios públicos por Internet. La búsqueda de Sentinel-2 transmite la extensión y los filtros a Earth Search. Los recortes se procesan localmente. Las imágenes cargadas en QGIS se incorporan al archivo de la aplicación correspondiente al guardar.
+
 ## HidroCAUMAX 1.0.142 (15/12/2026)
 
 - La pestaña Umbral Po permite calcular una tercera capa en la malla del MDT activo. La tabla reúne grupo hidrológico, uso CLC2000, código SNCZI, pendiente, laboreo, Po y superficie. Permite revisar la asignación de uso y laboreo y localizar cada clase en el mapa.
@@ -509,7 +518,7 @@ Véase [verificación v1.0.36](docs/verification-1.0.36.md).
 
 Véase [verificación v1.0.35](docs/verification-1.0.35.md).
 
-Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y análisis de cuencas, selección de MDT, morfología, curva hipsométrica, umbral de escorrentía P₀, precipitación diaria máxima Pd y consultas de cuantiles. En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.142**.
+Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y análisis de cuencas, selección de MDT, morfología, curva hipsométrica, umbral de escorrentía P₀, precipitación diaria máxima Pd y consultas de cuantiles. En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.143**.
 
 **Cuenca hidrográfica** admite las capas configuradas manualmente en CAUMAX, incluidas las de 25 m. MDT y direcciones pueden tener distinta extensión si comparten origen, resolución y CRS y cubren toda la cuenca. Se conservan la máscara, divisoria, área y caudal nativos, sin remuestrear ni modificar los archivos. La divisoria de 25 m de la última consulta sustituye a la anterior en QGIS. Véase la [verificación de 1.0.16](docs/verification-1.0.16.md).
 
@@ -824,7 +833,7 @@ No se incluyen capas de proyectos, sesiones guardadas, cachés, credenciales ni 
 El empaquetado utiliza **Python 3.10 o posterior** y su biblioteca estándar; no necesita iniciar QGIS:
 
 ```text
-python scripts/build_release.py --output dist --tag v1.0.142
+python scripts/build_release.py --output dist --tag v1.0.143
 ```
 
 Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. Los archivos resultantes quedan fuera del control de versiones mediante `.gitignore`.
@@ -832,8 +841,8 @@ Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. L
 Para añadir el instalador Windows se necesitan **NSIS (`makensis`) y 7-Zip (`7z` o `7zz`)** en la máquina de compilación. No se requiere Python en el equipo donde se ejecuta el instalador:
 
 ```text
-python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_142.zip --manifest dist/release_manifest.json --output-dir dist
-python scripts/build_release.py --output dist --tag v1.0.142 --reuse-zip dist/HidroCAUMAX_v1_0_142.zip --installer dist/HidroCAUMAX_v1_0_142_Setup.exe --installer-manifest dist/installer_manifest.json
+python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_143.zip --manifest dist/release_manifest.json --output-dir dist
+python scripts/build_release.py --output dist --tag v1.0.143 --reuse-zip dist/HidroCAUMAX_v1_0_143.zip --installer dist/HidroCAUMAX_v1_0_143_Setup.exe --installer-manifest dist/installer_manifest.json
 ```
 
 El empaquetador verifica los archivos realmente contenidos en el EXE frente al ZIP, registra las fuentes y la versión del compilador y añade el instalador a las sumas SHA-256 y la página de descarga. El ZIP es reproducible byte a byte; no se presupone que dos versiones distintas de NSIS produzcan un EXE idéntico.

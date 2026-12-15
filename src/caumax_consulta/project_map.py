@@ -112,6 +112,7 @@ def _scope(dialog):
     boundary = getattr(dialog, '_boundary_layers', None)
     if getattr(boundary, '_result_keys', None):
         owners[_PREFIX + 'boundary_owner'] = boundary._result_keys
+        owners[_PREFIX + 'satellite_boundary'] = boundary._result_keys
     for attr, role, key in (
             ('_clc2000_controller', 'clc2000_basin_clip', '_layers'),
             ('_agroclimate_controller', 'agroclimate_basin_clip', '_layer_ids'),

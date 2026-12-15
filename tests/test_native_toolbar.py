@@ -63,18 +63,37 @@ class ToolbarTests(unittest.TestCase):
         self.window.deleteLater()
         self.app.sendPostedEvents(None, QEvent.DeferredDelete)
 
-    def test_six_buttons_share_menu_actions_and_help_is_last(self):
+    def test_seven_buttons_share_menu_actions_and_help_is_last(self):
         p = self.plugin
         self.assertEqual(p._toolbar.objectName(), 'HidroCAUMAXToolbar')
-        expected = [p.action, p.reference_action, p.open_action, p.clear_layers_action, p.update_action, p.help_action]
+        expected = [p.action, p.reference_action, p.satellite_action, p.open_action, p.clear_layers_action, p.update_action, p.help_action]
         self.assertEqual(p._toolbar.toolButtonStyle(), Qt.ToolButtonTextBesideIcon)
-        self.assertEqual([a.iconText() for a in expected], ['HidroCAUMAX v.1.0', 'Capas', 'Abrir proyecto', 'Limpiar capas', 'Actualizar', 'Ayuda'])
+        self.assertEqual([a.iconText() for a in expected], ['HidroCAUMAX v.1.0', 'Capas', 'Satélite', 'Abrir proyecto', 'Limpiar capas', 'Actualizar', 'Ayuda'])
         self.assertEqual(p._toolbar.actions(), expected)
         for action in expected:
             self.assertIn(unittest.mock.call('HidroCAUMAX', action), self.iface.addPluginToMenu.call_args_list)
             self.assertFalse(action.icon().isNull(), action.text())
             self.assertTrue(action.toolTip())
             self.assertIs(p._toolbar.widgetForAction(action).defaultAction(), action)
+
+    def test_satellite_toolbar_opens_one_dialog_and_cleans_up(self):
+        p = self.plugin
+        button = p._toolbar.widgetForAction(p.satellite_action)
+        QTest.mouseClick(button, Qt.LeftButton)
+        self.app.processEvents()
+        dialog = p._satellite
+        self.assertTrue(dialog.isVisible())
+        self.assertEqual(dialog.buffer.value(), 1.)
+        self.assertFalse(dialog.search.isEnabled())
+        self.assertFalse(dialog.save.isEnabled())
+        p.satellite_action.trigger()
+        self.assertIs(p._satellite, dialog)
+        dialog.close()
+        self.assertIsNone(p._satellite)
+        self.assertTrue(dialog._disposed)
+        p.satellite_action.trigger()
+        self.assertIsNotNone(p._satellite)
+        self.assertIsNot(p._satellite, dialog)
 
     def test_soil_menus_open_official_pages_and_load_selected_geotiffs(self):
         plugin = self.plugin

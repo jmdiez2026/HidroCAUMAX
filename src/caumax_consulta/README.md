@@ -1,5 +1,14 @@
 # HidroCAUMAX v.1.0
 
+## HidroCAUMAX 1.0.143 · Satélite (15/12/2026)
+
+- En la barra de HidroCAUMAX, **Satélite** permite elegir una divisoria, añadir un buffer de 1 km por defecto y consultar las imágenes disponibles. Con 0 km se recorta únicamente el interior de la cuenca. El contorno de consulta se puede previsualizar en el mapa.
+- En **Forestal**, [Sentinel-2 L2A](https://registry.opendata.aws/sentinel-2-l2a-cogs/) ofrece color natural y NDVI a 10 m, NDMI y NBR a 20 m. Puedes limitar la nubosidad de las teselas, enmascarar nubes y sombras y elegir un píxel de salida mayor.
+- En **Meteorología**, [NASA GIBS](https://nasa-gibs.github.io/gibs-api-docs/available-visualizations/) ofrece imágenes de temperatura terrestre diurna y nocturna, nubosidad, temperatura del tope de las nubes, tasa de precipitación y cubierta de nieve. Son imágenes en color con leyenda. El catálogo indica las fechas publicadas y se comprueba la cobertura de la cuenca al descargar. IMERG representa una tasa en mm/h, distinta de la precipitación diaria acumulada.
+- Elige un intervalo de hasta 366 días o activa **Buscar alrededor de cada fecha** para comparar épocas de años diferentes. Pulsa **Buscar fechas** y selecciona las observaciones A y B. Desmarca **Comparar** para obtener una sola imagen.
+- **Descargar y comparar** crea una carpeta por consulta con los GeoTIFF alineados y un registro de la consulta. Permite mostrar las capas en QGIS y comparar las fechas mediante cortina o lado a lado. Para los índices, la diferencia B − A y las medias se calculan sobre los píxeles válidos en ambas fechas, incluido el buffer. El cambio de NBR utiliza ese mismo orden.
+- Las consultas utilizan servicios públicos por Internet. La búsqueda de Sentinel-2 transmite la extensión y los filtros a Earth Search. Los recortes se procesan localmente. Las imágenes cargadas en QGIS se incorporan al archivo de la aplicación correspondiente al guardar.
+
 ## HidroCAUMAX 1.0.142 (15/12/2026)
 
 - La pestaña Umbral Po permite calcular una tercera capa en la malla del MDT activo. La tabla reúne grupo hidrológico, uso CLC2000, código SNCZI, pendiente, laboreo, Po y superficie. Permite revisar la asignación de uso y laboreo y localizar cada clase en el mapa.
@@ -304,7 +313,7 @@ El filtro de eventos CRS se limita a la barra y acciones del complemento CAUMAX.
 - **IC-5.2** abre en **Caudales Máximos (Qp-T)**. El período calculado en CAUMAX selecciona su fila en azul oscuro y su punto con un círculo amarillo. La MCO permanece como un resultado más y se selecciona automáticamente solo al calcularla. El resumen **Para T=… → Qp=… m³/s** aparece en negrita con fondo cian claro.
 - Guardar y abrir una aplicación conserva los valores efectivos utilizados en el cálculo, su precisión y las marcas de edición, junto con el caudal guardado.
 
-Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica del paquete es **1.0.142** y la identificación visible es **HidroCAUMAX v.1.0**. Incluye procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales, **P₀ y precipitación máxima diaria de la cuenca**, e interpretación automática local. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio.
+Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica del paquete es **1.0.143** y la identificación visible es **HidroCAUMAX v.1.0**. Incluye procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales, **P₀ y precipitación máxima diaria de la cuenca**, e interpretación automática local. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio.
 
 En IC-5.2 y SNZI, el recuadro de Po incluye las superficies y porcentajes por grupo hidrológico HYSOGs, con recorte y exportación. Seleccionar una fila resalta ese grupo en la cuenca. Con la mano de QGIS, un clic dentro de la cuenca selecciona la fila correspondiente. **Flujo D8** abre en el primer fotograma y espera a que pulses **Reproducir**.
 

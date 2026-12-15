@@ -208,6 +208,15 @@ def raster_lines(layer, point, state=None):
         value = _sample(layer, point)
         if value is None:
             return []
+        if layer.customProperty('HidroCAUMAX/satellite_boundary', ''):
+            if layer.bandCount() == 4:
+                provider = layer.dataProvider()
+                channels = [provider.sample(point, b) for b in (1, 2, 3)]
+                if all(ok for _, ok in channels):
+                    return ['RGB = ' + ', '.join(str(int(v)) for v, _ in channels)]
+                return []
+            metadata, _ = _metadata(layer)
+            return [f"{metadata.get('title') or 'Índice'} = {_number(value)}"]
         lines = _describe(layer, point, value, state)
         if layer.customProperty('HidroCAUMAX/hydrology_clipped', '') == 'po_internal':
             return lines

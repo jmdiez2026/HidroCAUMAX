@@ -1,0 +1,350 @@
+"""Integración local de la zonificación, GeoTIFF y el mapa de Satélite.
+
+Solo se sustituye el origen de las escenas. Se utilizan geometrías, GDAL, estilos
+y proyectos reales de QGIS, todos ellos independientes de la sesión del usuario.
+"""
+import json
+import math
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace
+import unittest
+
+import numpy as np
+from osgeo import gdal
+from qgis.core import (
+    QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsFeature,
+    QgsGeometry, QgsProject, QgsVectorLayer,
+)
+
+from caumax_consulta import satellite_area, satellite_gibs, satellite_output, satellite_sentinel
+from caumax_consulta.boundary_layers import KIND_PROPERTY, OWNER_PROPERTY, UPDATED_PROPERTY
+from caumax_consulta.project_files import read_archive, write_archive
+from caumax_consulta.project_map import capture_map, restore_map
+
+
+_PRODUCTS = {item['id']: item for item in (*satellite_sentinel.PRODUCTS, *satellite_gibs.PRODUCTS)}
+_DAYS = ('2023-06-02', '2024-06-12')
+_CRS = 'EPSG:25830'
+_OWNER = 'divisoria-ensayo'
+# Cuadrado de 100 m con un hueco de 20 m en el centro. Malla de 10 m.
+_POLYGON = (
+    'POLYGON ((350000 4661000,350100 4661000,350100 4661100,350000 4661100,350000 4661000),'
+    '(350040 4661040,350040 4661060,350060 4661060,350060 4661040,350040 4661040))'
+)
+
+
+class SatelliteOutputTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QgsApplication.instance() or QgsApplication([], False)
+        cls.app.initQgis()
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.folder = self.root / 'Satélite'
+        self.project = QgsProject()
+        self.project.setCrs(QgsCoordinateReferenceSystem(_CRS))
+        self.addCleanup(self.project.clear)
+        self.layer = self.boundary()
+        self.layer.setCustomProperty(OWNER_PROPERTY, _OWNER)
+        self.area = satellite_area.freeze_area(self.layer, 0, self.project)
+        self.grid = self.area.grid(10)
+        self.mask = np.ones((10, 10), dtype=bool)
+        self.mask[4:6, 4:6] = False
+
+    def boundary(self, crs=_CRS, wkt=_POLYGON, name='Divisoria de prueba'):
+        layer = QgsVectorLayer(f'Polygon?crs={crs}', name, 'memory')
+        geometry = QgsGeometry.fromWkt(wkt)
+        if crs != _CRS:
+            transform = QgsCoordinateTransform(QgsCoordinateReferenceSystem(_CRS),
+                                               layer.crs(), self.project)
+            self.assertEqual(geometry.transform(transform), 0)
+        feature = QgsFeature(layer.fields())
+        feature.setGeometry(geometry)
+        self.assertTrue(layer.dataProvider().addFeatures([feature])[0])
+        layer.updateExtents()
+        return layer
+
+    def run_download(self, *arrays, key='s2_ndvi', area=None, resolution=10,
+                     cancel_at=None, days=None):
+        area = area or self.area
+        grid = area.grid(resolution)
+        scenes = [dict(date=day, detail=f'Tesela {i}')
+                  for i, day in enumerate(days or _DAYS[:len(arrays)])]
+        self.progress = []
+        self.requests = []
+
+        def fetch(product, scene, requested_grid, mask_clouds, cancel, progress):
+            self.assertEqual(product, key)
+            self.assertEqual(requested_grid, grid)
+            self.assertTrue(mask_clouds)
+            self.assertFalse(cancel())
+            image = arrays[len(self.requests)]
+            self.requests.append(scene['date'])
+            progress(100)
+            if isinstance(image, Exception):
+                raise image
+            return image
+
+        return satellite_output.download(
+            SimpleNamespace(fetch=fetch), _PRODUCTS[key], scenes, area, grid, self.folder, True,
+            lambda: cancel_at is not None and (self.progress or [0])[-1] >= cancel_at,
+            self.progress.append)
+
+    def geotiff(self, result, row, grid=None):
+        grid = grid or self.grid
+        path = result['folder'] / result['rows'][row]['file']
+        ds = gdal.Open(str(path))
+        self.assertIsNotNone(ds)
+        self.assertEqual(ds.GetGeoTransform(), grid['gt'])
+        self.assertEqual((ds.RasterXSize, ds.RasterYSize), (grid['width'], grid['height']))
+        crs = QgsCoordinateReferenceSystem.fromWkt(ds.GetProjection())
+        self.assertEqual(crs, QgsCoordinateReferenceSystem.fromWkt(grid['wkt']))
+        self.assertEqual(ds.GetMetadataItem('HIDROCAUMAX_PRODUCT'), 'SATELLITE')
+        self.assertEqual(ds.GetMetadataItem('PRODUCT_ID'), result['product']['id'])
+        if ds.RasterCount == 1:
+            self.assertEqual(ds.GetRasterBand(1).DataType, gdal.GDT_Float32)
+            self.assertEqual(ds.GetRasterBand(1).GetNoDataValue(), -9999.)
+        else:
+            self.assertEqual(ds.RasterCount, 4)
+            self.assertEqual([ds.GetRasterBand(i).GetColorInterpretation() for i in range(1, 5)],
+                             [gdal.GCI_RedBand, gdal.GCI_GreenBand, gdal.GCI_BlueBand, gdal.GCI_AlphaBand])
+        return ds.ReadAsArray(), ds.GetMetadata()
+
+    def test_metric_area_hole_and_real_buffer_rasterization(self):
+        self.assertEqual(self.area.boundary, _OWNER)
+        self.assertAlmostEqual(self.area.basin_km2, .0096)
+        self.assertEqual(self.area.basin_km2, self.area.total_km2)
+        self.assertEqual(self.grid['gt'], (350000, 10, 0, 4661100, 0, -10))
+        result = self.run_download(np.full((10, 10), .5))
+        self.assertEqual(result['stats']['cells'], 96)
+        self.assertEqual(result['stats']['valid_pct'], 100)
+        self.assertFalse(result['stats']['coarse'])
+        self.assertNotIn('change', result['stats'])
+        data, tags = self.geotiff(result, 0)
+        np.testing.assert_array_equal(data, np.where(self.mask, .5, -9999))
+        self.assertEqual(tags['BUFFER_M'], '0')
+        self.assertEqual(result['previews'][0].pixelColor(4, 5).alpha(), 0)
+
+        enlarged = satellite_area.freeze_area(self.layer, 1000, self.project)
+        self.assertEqual(enlarged.basin_km2, self.area.basin_km2)
+        self.assertAlmostEqual(enlarged.total_km2, .01 + .4 + math.pi, delta=.006)
+        self.assertEqual(enlarged.extent, (349000, 4660000, 351100, 4662100))
+        result = self.run_download(np.ones((21, 21)), area=enlarged, resolution=100)
+        data, tags = self.geotiff(result, 0, enlarged.grid(100))
+        self.assertEqual(tags['BUFFER_M'], '1000')
+        # Distancia del centro de cada celda al cuadrado. El hueco desaparece
+        # al rebasar su semianchura y las cuatro esquinas quedan fuera.
+        d = np.maximum(0, np.abs(np.arange(-10, 11) * 100) - 50)
+        inside = np.hypot(d[:, None], d[None, :]) <= 1000
+        np.testing.assert_array_equal(data, np.where(inside, 1, -9999))
+        self.assertEqual(result['stats']['cells'], int(inside.sum()))
+
+    def test_metres_after_reprojecting_degree_and_web_mercator_inputs(self):
+        for crs in ('EPSG:4326', 'EPSG:3857'):
+            with self.subTest(crs=crs):
+                layer = self.boundary(crs)
+                before = bytes(next(layer.getFeatures()).geometry().asWkb())
+                area = satellite_area.freeze_area(layer, 1000, self.project)
+                self.assertEqual(QgsCoordinateReferenceSystem.fromWkt(area.wkt).authid(), 'EPSG:32630')
+                self.assertAlmostEqual(area.basin_km2, self.area.basin_km2, places=6)
+                np.testing.assert_allclose(area.bounds,
+                    satellite_area.freeze_area(self.layer, 1000, self.project).bounds, rtol=0, atol=1e-6)
+                self.assertEqual(bytes(next(layer.getFeatures()).geometry().asWkb()), before)
+                grid = area.grid(100)
+                result = self.run_download(np.ones((grid['height'], grid['width'])),
+                                           area=area, resolution=100)
+                data, _ = self.geotiff(result, 0, grid)
+                self.assertIn(1, data)
+                self.assertIn(-9999, data)
+
+    def test_boundaries_prioritize_visible_managed_and_respect_external_selection(self):
+        other = self.boundary(name='Divisoria manual')
+        ignored = self.boundary(name='Municipios')
+        hidden = self.boundary()
+        hidden.setCustomProperty(OWNER_PROPERTY, 'antigua')
+        hidden.setCustomProperty(KIND_PROPERTY, 'suavizada')
+        hidden.setCustomProperty(UPDATED_PROPERTY, 100)
+        self.project.addMapLayers([self.layer, other, ignored, hidden])
+        self.project.layerTreeRoot().findLayer(hidden.id()).setItemVisibilityChecked(False)
+        self.assertEqual(satellite_area.boundaries(self.project, active=hidden), [self.layer, hidden, other])
+        extra = next(other.getFeatures())
+        geometry = extra.geometry()
+        geometry.translate(300, 0)
+        extra.setGeometry(geometry)
+        self.assertTrue(other.dataProvider().addFeatures([extra])[0])
+        self.assertAlmostEqual(satellite_area.freeze_area(other, 0, self.project).basin_km2, .0192)
+        other.selectByIds([next(other.getFeatures()).id()])
+        self.assertAlmostEqual(satellite_area.freeze_area(other, 0, self.project).basin_km2, .0096)
+
+    def test_indices_use_only_common_finite_cells_and_b_minus_a(self):
+        a = np.full((10, 10), .25)
+        b = np.full((10, 10), .5)
+        a[0, :4] = [np.nan, 1.1, -1, 1]
+        b[0, :4] = [1, -1, -1.1, np.inf]
+        a[1, :3] = [-1, 1, 0]
+        b[1, :3] = [1, -1, 0]
+        result = self.run_download(a, b)
+        self.assertEqual(self.requests, list(_DAYS))
+        self.assertEqual(self.progress, sorted(self.progress))
+        self.assertEqual(self.progress[-1], 100)
+        self.assertEqual(len(result['rows']), 3)
+        common = self.mask.copy()
+        common[0, :4] = False
+        for i, image in enumerate((a, b)):
+            data, tags = self.geotiff(result, i)
+            valid = self.mask & (abs(image) <= 1)
+            np.testing.assert_array_equal(data, np.where(valid, image, -9999))
+            self.assertEqual(tags['DATE_UTC'], _DAYS[i])
+            self.assertEqual(tags['MASK_CLOUDS'], 'True')
+            self.assertAlmostEqual(result['rows'][i]['valid_pct'], 94 / 96 * 100)
+        stats = result['stats']
+        self.assertEqual(stats['valid_cells'], 92)
+        self.assertAlmostEqual(stats['valid_pct'], 92 / 96 * 100)
+        self.assertAlmostEqual(stats['mean_a'], a[common].mean())
+        self.assertAlmostEqual(stats['mean_b'], b[common].mean())
+        self.assertAlmostEqual(stats['change'], (b[common] - a[common]).mean())
+        delta, tags = self.geotiff(result, 2)
+        np.testing.assert_array_equal(delta, np.where(common, b - a, -9999))
+        self.assertEqual((tags['DATE_A'], tags['DATE_B']), _DAYS)
+        self.assertEqual(tags['VARIABLE'], 'B - A NDVI')
+        preview = result['previews'][2]
+        self.assertEqual([preview.pixelColor(x, 1).name() for x in range(3)],
+                         ['#003e48', '#882816', '#faf9f2'])
+        self.assertEqual(preview.pixelColor(1, 0).alpha(), 0)
+        self.assertEqual(preview.pixelColor(4, 5).alpha(), 0)
+        info = json.loads((result['folder'] / 'consulta.json').read_text(encoding='utf-8'))
+        self.assertEqual(info['statistics'], stats)
+        self.assertEqual(info['observations'], result['rows'])
+        self.assertEqual(info['grid']['gt'], list(self.grid['gt']))
+        self.assertTrue(info['cloud_mask'])
+
+    def test_disjoint_dates_have_no_fabricated_delta_or_means(self):
+        a = np.full((10, 10), np.nan)
+        b = a.copy()
+        a[:, :5], b[:, 5:] = 0., 1.
+        result = self.run_download(a, b, key='s2_ndmi')
+        self.assertEqual(result['stats']['valid_cells'], 0)
+        self.assertEqual(result['stats']['valid_pct'], 0.)
+        self.assertTrue({'change', 'mean_a', 'mean_b'}.isdisjoint(result['stats']))
+        self.assertEqual(len(result['rows']), 2)
+        self.assertEqual(len(result['previews']), 2)
+        self.assertEqual(result['previews'][0].pixelColor(1, 1).name(), '#f2eed2')
+        self.assertEqual(len(list(result['folder'].glob('*.tif'))), 2)
+
+    def test_rgba_preserves_partial_alpha_and_transparent_holes_in_qgis(self):
+        a = np.empty((4, 10, 10), dtype=np.uint8)
+        a[:] = np.array([12, 36, 78, 255])[:, None, None]
+        b = a.copy()
+        a[3, 0, 1] = 128
+        a[3, 1, 1] = b[3, 2, 1] = 0
+        result = self.run_download(a, b, key='gibs_lst_day')
+        self.assertEqual(len(result['rows']), 2)
+        self.assertEqual(result['stats']['valid_cells'], 94)
+        self.assertNotIn('change', result['stats'])
+        for i, image in enumerate((a, b)):
+            expected = image.copy()
+            expected[:, ~self.mask | (image[3] == 0)] = 0
+            data, tags = self.geotiff(result, i)
+            np.testing.assert_array_equal(data, expected)
+            self.assertEqual(tags['MASK_CLOUDS'], 'False')
+            self.assertAlmostEqual(result['rows'][i]['valid_pct'], 95 / 96 * 100)
+            preview = result['previews'][i]
+            for x, y in ((1, 0), (1, 1), (1, 2), (5, 5)):
+                self.assertEqual(preview.pixelColor(x, y).getRgb(), tuple(expected[:, y, x]))
+        info = json.loads((result['folder'] / 'consulta.json').read_text(encoding='utf-8'))
+        self.assertIsNone(info['cloud_mask'])
+        group = satellite_output.publish(result, self.project)
+        self.assertEqual([n.isVisible() for n in group.findLayers()], [True, False])
+        for node in group.findLayers():
+            self.assertEqual(node.layer().renderer().alphaBand(), 4)
+            self.assertEqual(node.layer().crs().authid(), _CRS)
+
+    def check_palette(self, group):
+        self.assertFalse(group.isExpanded())
+        self.assertEqual(group.customProperty(satellite_area.SATELLITE_OWNER), _OWNER)
+        self.assertEqual([n.isVisible() for n in group.findLayers()], [True, False, False])
+        for i, node in enumerate(group.findLayers()):
+            layer = node.layer()
+            self.assertTrue(layer.isValid())
+            self.assertEqual(layer.customProperty(satellite_area.SATELLITE_OWNER), _OWNER)
+            self.assertEqual(layer.crs().authid(), _CRS)
+            self.assertEqual((layer.width(), layer.height()), (10, 10))
+            self.assertEqual(layer.extent(), self.layer.extent())
+            ramp = satellite_output.WATER if i < 2 else satellite_output.DELTA
+            renderer = layer.renderer()
+            items = renderer.shader().rasterShaderFunction().colorRampItemList()
+            self.assertEqual(tuple((item.value, item.color.name()) for item in items), ramp)
+            self.assertEqual(renderer.classificationMin(), ramp[0][0])
+            self.assertEqual(renderer.classificationMax(), ramp[-1][0])
+
+    def test_published_palette_and_basin_survive_portable_project(self):
+        a = np.full((10, 10), .5)
+        result = self.run_download(a, a - .25, key='s2_ndmi')
+        self.check_palette(satellite_output.publish(result, self.project))
+        # Mismo nombre, otra divisoria. Solo debe guardarse la propia.
+        satellite_output.publish(dict(result, boundary='otra'), self.project)
+        self.assertEqual(len(self.project.mapLayers()), 6)
+        dialog = SimpleNamespace(_boundary_layers=SimpleNamespace(_result_keys={_OWNER}))
+        snapshot = capture_map(self.project, self.root / 'stage', dialog)
+        self.assertEqual(len(snapshot['layers']), 3)
+        self.assertEqual(len(snapshot['groups']), 1)
+        target = self.root / 'mapa.hidrocuenca'
+        write_archive(target, dict(session={}, panels={}, settings={}, tab=-1, map=snapshot))
+        self.project.clear()
+        self.folder.rename(self.root / 'desconectado')
+        folder = self.root / 'restored'
+        payload = read_archive(target, folder)
+        loaded = restore_map(self.project, payload['map'], folder=folder)
+        self.assertEqual(len(loaded), 3)
+        self.check_palette(self.project.layerTreeRoot().children()[0])
+        for layer, value in zip(loaded, (.5, .25, -.25)):
+            self.assertTrue(Path(layer.source()).is_relative_to(folder))
+            data = gdal.Open(layer.source()).ReadAsArray()
+            np.testing.assert_array_equal(data, np.where(self.mask, value, -9999))
+
+    def test_abort_or_bad_second_image_leaves_only_previous_observation(self):
+        a = np.ones((10, 10))
+        previous = self.run_download(a)
+        before = {p: p.read_bytes() for p in self.folder.rglob('*') if p.is_file()}
+        for when in (0, 45, 90, 92):
+            with self.subTest(progress=when):
+                with self.assertRaises(InterruptedError):
+                    self.run_download(a, a, cancel_at=when)
+                self.assertEqual(list(self.folder.iterdir()), [previous['folder']])
+        for image, error in ((OSError('sin red'), OSError), (np.full_like(a, np.nan), ValueError),
+                             (a[:-1], ValueError)):
+            with self.assertRaises(error):
+                self.run_download(a, image)
+            self.assertEqual(list(self.folder.iterdir()), [previous['folder']])
+        self.assertEqual(before, {p: p.read_bytes() for p in self.folder.rglob('*') if p.is_file()})
+
+    def test_bad_second_file_leaves_no_partial_group_or_layer(self):
+        a = np.ones((10, 10))
+        result = self.run_download(a, a)
+        result['rows'][1]['file'] = 'ausente.tif'
+        with self.assertRaisesRegex(ValueError, 'ausente'):
+            satellite_output.publish(result, self.project)
+        self.assertFalse(self.project.mapLayers())
+        self.assertFalse(self.project.layerTreeRoot().children())
+
+    def test_tiny_basin_marks_coarse_fallback_and_validates_inputs(self):
+        tiny = self.boundary(wkt='POLYGON ((350001 4661001,350003 4661001,350003 4661003,'
+                                 '350001 4661003,350001 4661001))')
+        area = satellite_area.freeze_area(tiny, 0, self.project)
+        result = self.run_download(np.array([[.25]]), area=area)
+        self.assertTrue(result['stats']['coarse'])
+        self.assertEqual(result['stats']['cells'], 1)
+        self.assertEqual(result['stats']['mean_a'], .25)
+        for width in (-1, 50001):
+            with self.assertRaises(ValueError):
+                satellite_area.freeze_area(tiny, width, self.project)
+        for resolution in (0, float('nan'), .001):
+            with self.assertRaises(ValueError):
+                self.area.grid(resolution)
+        with self.assertRaises(ValueError):
+            self.run_download(None, None, days=(_DAYS[0], _DAYS[0]))
+        self.assertFalse(self.requests)

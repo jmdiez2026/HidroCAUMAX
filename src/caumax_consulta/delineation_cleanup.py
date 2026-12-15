@@ -21,6 +21,7 @@ TERRAIN_RASTER_OWNER = 'HidroCAUMAX/terrain_raster_product'
 OWNER_PROPERTIES = (
     'HidroCAUMAX/course_owner',
     'HidroCAUMAX/boundary_owner',
+    'HidroCAUMAX/satellite_boundary',
     'HidroCAUMAX/terrain_owner',
     'HidroCAUMAX/drainage_owner',
     'HidroCAUMAX/soil_basin_clip',
