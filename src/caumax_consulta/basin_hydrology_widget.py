@@ -808,6 +808,7 @@ class BasinHydrologyWidget(QWidget):
         self._po_source_layout.setHorizontalSpacing(6)
         self._po_source_layout.setVerticalSpacing(2)
         self._po_sources_side_by_side = None
+        self._po_actions_on_right = False
         p0_layout.addLayout(self._po_source_layout)
         rainfall_layout = QVBoxLayout(self.rainfall_group)
         layout.addWidget(self.p0_group)
@@ -824,13 +825,10 @@ class BasinHydrologyWidget(QWidget):
         self.coverage_label.hide()
         self.p0_label.setWordWrap(True)
         self.coverage_label.setWordWrap(True)
-        p0_row = QGridLayout()
-        p0_row.setHorizontalSpacing(4)
-        p0_row.setVerticalSpacing(1)
         # All sources share one visible action bar.
         # Each source retains its independent controls, signals and state.
         self.po_clip_button = QPushButton('Recorte capa Po', self.p0_group)
-        self.po_export_button = QPushButton('Exportar capa Po', self.p0_group)
+        self.po_export_button = QPushButton('Exportar', self.p0_group)
         for control, asset, tip in (
             (self.po_clip_button, 'recorte_po_modelo2.svg',
              'Recortar esta capa de P₀ con la divisoria activa.' + _CLIP_TOGGLE_TIP),
@@ -854,20 +852,12 @@ class BasinHydrologyWidget(QWidget):
         self._attach_ramp_menu(self.po_ramp_button, self.po_ramp_requested, kind='po')
         self.po_clip_button.clicked.connect(lambda checked=False: self.po_clip_requested.emit())
         self.po_export_button.clicked.connect(lambda checked=False: self.po_export_requested.emit())
-        self.po_export_controls, self.po_buffer_check = self._buffer_controls(
-            self.po_export_button, 'po', buffer_first=True)
         self.po_edit_button = self._edit_button(self.p0_group, self.po_edit_requested)
-        self._po_layout = p0_row
-        self._po_columns = 0
-        self._po_action_bars = {}
-        for source, actions in (('adr100', p0_row),
-                                ('miteco500', self._build_extra_po_controls('po500')),
-                                ('internal', self._build_extra_po_controls('po_internal'))):
-            bar = QWidget(self.p0_group)
-            actions.setContentsMargins(0, 0, 0, 0)
-            bar.setLayout(actions)
-            self._po_action_bars[source] = bar
-            bar.hide()
+        self._build_extra_po_controls('po500')
+        self._build_extra_po_controls('po_internal')
+        self._po_buttons = []
+        self._po_action_bars = {source: self._build_po_action_bar(kind)
+                                for source, kind in _PO_SOURCES.items()}
         self._fit_p0_controls(self._group_inner_width(self.p0_group, self.width()))
         self._connect_po_source_actions()
         p0_layout.addSpacing(3)
@@ -1048,11 +1038,27 @@ class BasinHydrologyWidget(QWidget):
         ramp = getattr(self, prefix + 'ramp_button')
         ramp.setObjectName('HidroCAUMAXPo' + ('Miteco' if kind == 'po500' else 'Internal') + 'RampButton')
         self._attach_ramp_menu(ramp, getattr(self, f'_{kind}_ramp_requested'), kind=kind)
-        controls, check = self._buffer_controls(getattr(self, prefix + 'export_button'), kind, buffer_first=True)
-        setattr(self, prefix + 'export_controls', controls)
+        edit = self._edit_button(self.p0_group, getattr(self, f'_{kind}_edit_requested'))
+        setattr(self, prefix + 'edit_button', edit)
+
+    def _build_po_action_bar(self, kind):
+        prefix = _PO_PREFIXES[kind] + '_'
+        bar = QWidget(self.p0_group)
+        layout = QVBoxLayout(bar)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(2)
+        clip, edit, ramp, export = buttons = tuple(
+            getattr(self, prefix + action + '_button') for action in ('clip', 'edit', 'ramp', 'export'))
+        self._po_buttons.extend(buttons)
+        for button in buttons:
+            button.setAutoDefault(False)
+            button.setIconSize(QSize(14, 14))
+            button.setStyleSheet('QPushButton { padding: 1px 2px; min-height: 0px; }')
+            button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        check = self._buffer_check(bar, kind)
         setattr(self, prefix + 'buffer_check', check)
         if kind == 'po_internal':
-            self.po_internal_buffer_metres = distance = QSpinBox(controls)
+            distance = QSpinBox(bar)
             distance.setSuffix(' m')
             distance.setRange(1, 10000)
             distance.setKeyboardTracking(False)
@@ -1061,16 +1067,22 @@ class BasinHydrologyWidget(QWidget):
             distance.setEnabled(False)
             distance.editingFinished.connect(self._internal_buffer_edited)
             check.toggled.connect(distance.setEnabled)
-            controls.layout().insertWidget(1, distance)
-            controls.layout().setSpacing(2)
-        edit = self._edit_button(self.p0_group, getattr(self, f'_{kind}_edit_requested'))
-        setattr(self, prefix + 'edit_button', edit)
-        layout = QGridLayout()
-        layout.setHorizontalSpacing(4)
-        layout.setVerticalSpacing(1)
-        setattr(self, f'_{kind}_layout', layout)
-        setattr(self, f'_{kind}_columns', 0)
-        return layout
+        else:
+            distance = QLineEdit('—', bar)
+            distance.setReadOnly(True)
+            distance.setAlignment(Qt.AlignCenter)
+            distance.setFixedWidth(distance.fontMetrics().horizontalAdvance('10000 m') + 12)
+            distance.setToolTip('El recorte determina automáticamente el ancho del buffer en metros.')
+        setattr(self, prefix + 'buffer_metres', distance)
+        for controls in ((clip, check, distance), (edit, ramp, export)):
+            row = QHBoxLayout()
+            row.setSpacing(2)
+            for control in controls:
+                row.addWidget(control)
+            row.addStretch()
+            layout.addLayout(row)
+        bar.hide()
+        return bar
 
     def _internal_buffer_edited(self):
         value = self.po_internal_buffer_metres.value()
@@ -1540,15 +1552,19 @@ class BasinHydrologyWidget(QWidget):
         button.clicked.connect(lambda checked=False: signal.emit())
         return button
 
+    def _buffer_check(self, parent, kind):
+        check = QCheckBox('Buffer', parent)
+        check.setEnabled(False)
+        check.setToolTip('Mostrar en QGIS la franja exterior. El archivo exportado conserva toda la franja.')
+        check.toggled.connect(lambda visible: self.buffer_changed.emit(kind, visible))
+        return check
+
     def _buffer_controls(self, button, kind, *, buffer_first=False):
         controls = QWidget(button.parentWidget())
         layout = QHBoxLayout(controls)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(4)
-        check = QCheckBox('Buffer', controls)
-        check.setEnabled(False)
-        check.setToolTip('Mostrar en QGIS la franja exterior. El archivo exportado conserva toda la franja.')
-        check.toggled.connect(lambda visible: self.buffer_changed.emit(kind, visible))
+        check = self._buffer_check(controls, kind)
         for control in ((check, button) if buffer_first else (button, check)):
             layout.addWidget(control)
         return controls, check
@@ -1558,7 +1574,10 @@ class BasinHydrologyWidget(QWidget):
                 'po_internal': self.po_internal_buffer_check, 'pd': self.pd_buffer_check,
                 'k': self.k_buffer_check, 'r': self.r_buffer_check}[kind].isChecked()
 
-    def set_clip_buffer_available(self, kind, available, *, visible=None):
+    def set_clip_buffer_available(self, kind, available, *, visible=None, metres=None):
+        if kind in ('po', 'po500'):
+            field = getattr(self, _PO_PREFIXES[kind] + '_buffer_metres')
+            field.setText(f'{float(metres):g} m' if available and metres else '—')
         self._buffer_available[kind] = bool(available)
         if visible is not None:
             check = {'po': self.po_buffer_check, 'po500': self.po_miteco_buffer_check,
@@ -1685,11 +1704,7 @@ class BasinHydrologyWidget(QWidget):
 
     def fit_width(self, width):
         """Reflow based on the visible dialog width, including inside a scroll area."""
-        for control in (self.po_clip_button, self.po_ramp_button, self.po_export_controls,
-                        self.po_edit_button, self.po_miteco_clip_button, self.po_miteco_ramp_button,
-                        self.po_miteco_export_controls, self.po_miteco_edit_button,
-                        self.po_internal_clip_button, self.po_internal_export_controls,
-                        self.po_internal_export_button, self.po_internal_ramp_button, self.po_internal_edit_button,
+        for control in (*self._po_buttons,
                         self.pd_edit_button, *self._pd_buttons,
                         self.k_edit_button, *self._k_buttons,
                         self.r_edit_button, *self._r_buttons,
@@ -1776,11 +1791,15 @@ class BasinHydrologyWidget(QWidget):
         if self._internal_enabled:
             sources.append((self.po_source_checks['internal'], self.po_internal_label,
                             self.po_internal_statistics_label, self.po_internal_coverage_label))
-        required = sum(max(self._control_width(items[0]) for items in sources[i::2]) for i in range(2))
-        side_by_side = width >= required + layout.horizontalSpacing()
-        divided = self._internal_enabled and side_by_side
-        if side_by_side != self._po_sources_side_by_side:
+        left, right = (max(self._control_width(items[0]) for items in sources[i::2]) for i in range(2))
+        side_by_side = width >= left + right + layout.horizontalSpacing()
+        # Move both rows together below the cards if a half-column is too narrow.
+        tools_width = max(bar.minimumSizeHint().width() for bar in self._po_action_bars.values())
+        divided = (self._internal_enabled and side_by_side
+                   and width >= left + max(right, tools_width) + layout.horizontalSpacing())
+        if side_by_side != self._po_sources_side_by_side or divided != self._po_actions_on_right:
             self._po_sources_side_by_side = side_by_side
+            self._po_actions_on_right = divided
             while layout.count():
                 layout.takeAt(0)
             for index, items in enumerate(sources):
@@ -1792,43 +1811,10 @@ class BasinHydrologyWidget(QWidget):
                 if divided:
                     layout.addWidget(bar, 4, 1, 4, 1, Qt.AlignTop)
                 else:
-                    layout.addWidget(bar, 4 if side_by_side else 4 * len(sources), 0,
+                    layout.addWidget(bar, start + 4, 0,
                                      1, 2 if side_by_side else 1)
             layout.setColumnStretch(0, 1)
             layout.setColumnStretch(1, int(side_by_side))
-        tools_width = (width - layout.horizontalSpacing()) // 2 if divided else width
-        for kind, prefix in _PO_PREFIXES.items():
-            suffixes = ('clip_button', 'export_controls', 'ramp_button', 'edit_button')
-            buttons = [getattr(self, f'{prefix}_{name}') for name in suffixes]
-            self._fit_po_source_controls(tools_width, kind, buttons)
-
-    def _fit_po_source_controls(self, width, kind, buttons):
-        layout = getattr(self, f'_{kind}_layout')
-        widths = [self._control_width(button) for button in buttons]
-        spacing = layout.horizontalSpacing()
-        if width >= sum(widths) + 3 * spacing:
-            columns = 4
-        elif self._internal_enabled and width >= widths[2] + widths[3] + spacing:
-            columns = 2
-        elif width >= max(widths[::2]) + max(widths[1::2]) + spacing:
-            columns = 2
-        else:
-            columns = 1
-        if columns == getattr(self, f'_{kind}_columns'):
-            return
-        setattr(self, f'_{kind}_columns', columns)
-        while layout.count():
-            layout.takeAt(0)
-        if columns == 2 and self._internal_enabled:
-            layout.addWidget(buttons[0], 0, 0, 1, 2)
-            layout.addWidget(buttons[1], 1, 0, 1, 2)
-            layout.addWidget(buttons[2], 2, 0)
-            layout.addWidget(buttons[3], 2, 1)
-        else:
-            for index, button in enumerate(buttons):
-                layout.addWidget(button, index // columns, index % columns)
-        for column in range(4):
-            layout.setColumnStretch(column, int(column < columns))
 
     def _fit_precipitation_queries(self, width):
         layout = self._query_layout
@@ -2014,6 +2000,7 @@ class BasinHydrologyWidget(QWidget):
         from .internal_po_widget import InternalPoPanel
         self._internal_enabled = True
         self._po_sources_side_by_side = None
+        self._po_actions_on_right = False
         self._internal_resolution = None
         self.po_source_checks['internal'].show()
         self.po_internal_label.show()
@@ -2023,6 +2010,7 @@ class BasinHydrologyWidget(QWidget):
         self.soil_groups_table.hide()
         self._internal_panel = panel = InternalPoPanel(self.p0_group)
         self.po_internal_table = panel.table
+        self.po_reference_panels = panel.references
         self.po_internal_rules_button = panel.rules_button
         self.po_internal_interpretation = panel.interpretation
         panel.height_changed.connect(self._fit_internal_height, Qt.QueuedConnection)
@@ -2033,13 +2021,6 @@ class BasinHydrologyWidget(QWidget):
         self._soil_groups_layout.addWidget(self._soil_groups_actions, 1, 0, 1, 3, Qt.AlignLeft)
         panel.overrides_changed.connect(self.internal_po_overrides_changed)
         self.clc2000_widget.use_combined_table(panel.table)
-        for kind, prefix in _PO_PREFIXES.items():
-            getattr(self, prefix + '_export_controls').setMinimumWidth(0)
-            setattr(self, f'_{kind}_columns', 0)
-            for suffix in ('clip_button', 'export_button', 'ramp_button', 'edit_button'):
-                button = getattr(self, prefix + '_' + suffix)
-                button.setIconSize(QSize(14, 14))
-                button.setStyleSheet('QPushButton { padding: 1px 3px; min-height: 0px; }')
         self._refresh()
 
     def _fit_internal_height(self):
@@ -2290,13 +2271,17 @@ class BasinHydrologyWidget(QWidget):
         self._refresh_po_statistics(p0, self.p0_label, self.p0_statistics_label, self.coverage_label)
         self._refresh_po_statistics(state.get('po_miteco_result'), self.po_miteco_label,
                                     self.po_miteco_statistics_label, self.po_miteco_coverage_label)
+        unknown = _UNKNOWN_LEGACY_PO in (p0 or {}).get('notes', ())
         if self._internal_enabled:
             stats = state.get('po_internal_result')
             self._refresh_po_statistics(stats, self.po_internal_label,
                                         self.po_internal_statistics_label, self.po_internal_coverage_label)
             self._internal_panel.refresh(stats, state.get('po_internal_info', {}))
             self._refresh_internal_caption()
-        unknown = _UNKNOWN_LEGACY_PO in (p0 or {}).get('notes', ())
+            self.po_reference_panels['miteco500'].set_context(
+                self._analysis, state.get('po_miteco_result'), stats)
+            self.po_reference_panels['adr100'].set_context(
+                self._analysis, None if unknown else p0, stats)
         adr_check = self.po_source_checks['adr100']
         adr_check.setText('Resultado guardado: fuente sin identificar' if unknown else
                           'Capa 100 × 100 m · AdrLBallesteros')

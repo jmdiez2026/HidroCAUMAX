@@ -197,6 +197,42 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         self.assertFalse(widget.po_internal_clip_button.isEnabled())
         self.assertIn('CLC2000', widget.po_internal_status_label.text())
 
+    def test_po_actions_keep_two_compact_rows_for_all_sources(self):
+        widget = self._enable_internal()
+        widget.set_internal_po_buffer_metres(600)
+        widget.show()
+        for source, kind, prefix in (('internal', 'po_internal', 'po_internal'),
+                                     ('adr100', 'po', 'po'), ('miteco500', 'po500', 'po_miteco')):
+            widget.set_po_source(source)
+            widget.set_clip_export_available(True, kind)
+            widget.set_clip_buffer_available(kind, True, visible=True, metres=500)
+            bar = widget._po_action_bars[source]
+            top = [getattr(widget, prefix + '_' + k) for k in ('clip_button', 'buffer_check', 'buffer_metres')]
+            bottom = [getattr(widget, prefix + '_' + k + '_button') for k in ('edit', 'ramp', 'export')]
+            self.assertEqual([b.text() for b in top[:2]], ['Recorte capa Po', 'Buffer'])
+            self.assertEqual(top[2].text(), '600 m' if source == 'internal' else '500 m')
+            self.assertEqual(top[2].isReadOnly(), source != 'internal')
+            self.assertEqual([b.text() for b in bottom], ['Editar ráster', 'Rampa', 'Exportar'])
+            self.assertIsNotNone(bottom[1].menu())
+            for width in (800, 420, 800):
+                widget.resize(width, 1200)
+                widget.fit_width(width)
+                self.app.processEvents()
+                self.app.processEvents()
+                self.assertTrue(bar.isVisible())
+                for row in (top, bottom):
+                    for control in row:
+                        self.assertTrue(bar.rect().contains(control.geometry()),
+                                        (source, width, control.text(), bar.rect(), control.geometry()))
+                        self.assertLessEqual(abs(control.geometry().center().y() - row[0].geometry().center().y()), 1)
+                    self.assertTrue(all(a.geometry().right() < b.x() for a, b in zip(row, row[1:])))
+                self.assertLess(max(c.geometry().bottom() for c in top), min(c.y() for c in bottom))
+                for button in (top[0], *bottom):
+                    self.assertEqual(button.width(), button.sizeHint().width())
+            if source != 'internal':
+                widget.set_clip_buffer_available(kind, False)
+                self.assertEqual(top[2].text(), '—')
+
     def test_internal_buffer_changes_only_when_user_confirms_visible_distance(self):
         widget = self._enable_internal()
         distance = widget.po_internal_buffer_metres

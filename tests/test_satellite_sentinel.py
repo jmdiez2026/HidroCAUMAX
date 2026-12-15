@@ -109,8 +109,8 @@ class WindowTests(TestCase):
             return s2.fetch(product, items, self.grid, mask, cancel, self.ticks.append)
 
     def test_indices_resampling_and_radiometric_offset_once(self):
-        self.assertEqual([p['resolution'] for p in s2.PRODUCTS], [10, 10, 20, 20])
-        for product, expected in [('s2_ndvi', 1/3), ('s2_ndmi', .6), ('s2_nbr', -.2)]:
+        self.assertEqual([p['resolution'] for p in s2.PRODUCTS], [10, 10, 20, 20, 20])
+        for product, expected in [('s2_ndvi', 1/3), ('s2_ndmi', .6), ('s2_nbr', -.2), ('s2_bsi', -.2)]:
             with self.subTest(product=product):
                 step = 10 if product == 's2_ndvi' else 20
                 self.grid.update(width=40 // step, height=40 // step, gt=(440000, step, 0, 4474000, 0, -step))

@@ -9,12 +9,13 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 from osgeo import gdal
 from qgis.core import (
     QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsFeature,
-    QgsGeometry, QgsProject, QgsVectorLayer,
+    QgsGeometry, QgsProject, QgsRasterLayer, QgsVectorLayer,
 )
 
 from caumax_consulta import satellite_area, satellite_gibs, satellite_output, satellite_sentinel
@@ -336,6 +337,99 @@ class SatelliteOutputTests(unittest.TestCase):
             self.assertTrue(Path(layer.source()).is_relative_to(folder))
             data = gdal.Open(layer.source()).ReadAsArray()
             np.testing.assert_array_equal(data, np.where(self.mask, value, -9999))
+
+    def test_replacing_product_keeps_other_products_user_layers_and_exports(self):
+        image = np.full((10, 10), .5)
+        old = self.run_download(image, image - .2)
+        group = satellite_output.publish(old, self.project)
+        group.setName('Vegetación en primavera')
+        old_ids = {node.layerId() for node in group.findLayers()}
+        rasters = [old['folder'] / row['file'] for row in old['rows']]
+        auxiliaries = [Path(str(rasters[0]) + ext) for ext in ('.aux.xml', '.ovr', '.msk')]
+        for path in auxiliaries:
+            path.write_bytes(b'<PAMDataset/>' if path.suffix == '.xml' else b'')
+        # Los datos del usuario pueden estar tanto en la carpeta como en el grupo.
+        export = old['folder'] / 'estadisticas.csv'
+        export.write_bytes(b'zona,ha\nCuenca,0.96\n')
+        user_layer = self.boundary(name='Parcelas')
+        user_id = user_layer.id()
+        self.project.addMapLayer(user_layer, False)
+        group.addLayer(user_layer)
+        other = self.run_download(image, key='s2_ndmi')
+        other_group = satellite_output.publish(other, self.project)
+        other_ids = {node.layerId() for node in other_group.findLayers()}
+        preserved = {path: path.read_bytes() for path in [export, *other['folder'].iterdir()]
+                     if path.is_file()}
+
+        # El producto sigue siendo NDVI aunque cambien divisoria, fecha, buffer y resolución.
+        different = self.boundary()
+        different.setCustomProperty(OWNER_PROPERTY, 'otra')
+        area = satellite_area.freeze_area(different, 20, self.project)
+        new = self.run_download(np.full((7, 7), .7), area=area, resolution=20, days=['2025-08-03'])
+        latest = satellite_output.publish(new, self.project)
+        root = self.project.layerTreeRoot()
+        groups = [g for g in root.findGroups() if g.customProperty(satellite_area.SATELLITE_OWNER)]
+        self.assertCountEqual(groups, [other_group, latest])
+        self.assertEqual(latest.customProperty(satellite_area.SATELLITE_OWNER), 'otra')
+        self.assertEqual([Path(n.layer().source()) for n in latest.findLayers()],
+                         [new['folder'] / new['rows'][0]['file']])
+        self.assertTrue((new['folder'] / 'consulta.json').is_file())
+        self.assertFalse(old_ids.intersection(self.project.mapLayers()))
+        self.assertEqual(set(self.project.mapLayers()), other_ids | {user_id, latest.findLayers()[0].layerId()})
+        self.assertEqual(root.findLayer(user_id).layer(), user_layer)
+        for path in [*rasters, *auxiliaries, old['folder'] / 'consulta.json']:
+            self.assertFalse(path.exists(), path)
+        for path, content in preserved.items():
+            self.assertEqual(path.read_bytes(), content, path)
+
+    def test_replacing_legacy_owner_only_group_uses_the_geotiff_product(self):
+        image = np.full((10, 10), .5)
+        old = self.run_download(image, image - .1, key='s2_ndmi')
+        root = self.project.layerTreeRoot()
+        # Reproducir la versión antigua sin utilizar el publicador actualizado.
+        legacy = root.addGroup('HidroCAUMAX · Satélite · ' + old['product']['label'] + ' · ' + ' / '.join(_DAYS))
+        legacy.setCustomProperty(satellite_area.SATELLITE_OWNER, _OWNER)
+        for row in old['rows']:
+            layer = QgsRasterLayer(str(old['folder'] / row['file']), row['label'], 'gdal')
+            self.assertTrue(layer.isValid())
+            layer.setCustomProperty(satellite_area.SATELLITE_OWNER, _OWNER)
+            self.project.addMapLayer(layer, False)
+            legacy.addLayer(layer)
+        new = self.run_download(image, image + .1, key='s2_ndmi')
+        latest = satellite_output.publish(new, self.project)
+        self.assertEqual(root.findGroups(), [latest])
+        self.assertEqual({Path(layer.source()) for layer in self.project.mapLayers().values()},
+                         {new['folder'] / row['file'] for row in new['rows']})
+        self.assertFalse((old['folder'] / 'consulta.json').exists())
+        for row in old['rows']:
+            self.assertFalse((old['folder'] / row['file']).exists())
+        self.check_palette(latest)
+
+    def test_failed_registration_of_second_layer_keeps_the_previous_product_intact(self):
+        image = np.full((10, 10), .4)
+        old = self.run_download(image, image - .1)
+        group = satellite_output.publish(old, self.project)
+        old_ids = [node.layerId() for node in group.findLayers()]
+        before = {p: p.read_bytes() for p in old['folder'].iterdir() if p.is_file()}
+        new = self.run_download(image, image + .1)
+        register = self.project.addMapLayer
+        attempted = []
+
+        def fail_second(layer, *args, **kwargs):
+            attempted.append(layer.id())
+            if len(attempted) == 2:
+                return None
+            return register(layer, *args, **kwargs)
+
+        with patch.object(self.project, 'addMapLayer', new=fail_second):
+            with self.assertRaises(ValueError):
+                satellite_output.publish(new, self.project)
+        self.assertEqual(len(attempted), 2)
+        self.assertEqual(self.project.layerTreeRoot().findGroups(), [group])
+        self.assertEqual(set(self.project.mapLayers()), set(old_ids))
+        self.assertEqual([node.layerId() for node in group.findLayers()], old_ids)
+        self.assertTrue(all(node.layer().isValid() for node in group.findLayers()))
+        self.assertEqual(before, {p: p.read_bytes() for p in old['folder'].iterdir() if p.is_file()})
 
     def test_abort_or_bad_second_image_leaves_only_previous_observation(self):
         a = np.ones((10, 10))

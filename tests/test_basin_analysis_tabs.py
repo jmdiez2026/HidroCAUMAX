@@ -324,6 +324,33 @@ class BasinAnalysisTabTests(unittest.TestCase):
         dialog.query = replace(dialog.query, directions_path=paths[0], dem_path=paths[1])
         dialog._display_analysis()
 
+    def test_terrain_controls_fit_without_horizontal_scrolling_in_both_basin_modes(self):
+        for dialog in self.dialogs:
+            self._show(dialog)
+            self._select_tab(dialog, 0)
+            panel = dialog.terrain_raster_panel
+            self.assertFalse(panel.findChildren(QScrollArea))
+            self.assertEqual(panel.export_button.text(), 'Exportar rásteres')
+            self.assertLess(panel.transparency_slider.width(), 64)
+            for width in (550, 380, 680, 1024, 550):
+                with self.subTest(source=dialog.query.source_kind, width=width):
+                    dialog.resize(width, 720)
+                    QTest.qWait(120)
+                    self.assertEqual(dialog.body_scroll.horizontalScrollBar().maximum(), 0)
+                    boxes = []
+                    for control in (*panel.checkboxes.values(), panel.slope_units,
+                                    panel.transparency_slider, panel.export_button):
+                        self.assertTrue(control.isVisibleTo(dialog))
+                        box = control.geometry()
+                        self.assertTrue(panel._row.rect().contains(box))
+                        self.assertGreaterEqual(box.width(), control.minimumSizeHint().width())
+                        self.assertFalse(any(box.intersects(other) for other in boxes))
+                        boxes.append(box)
+                    self.assertEqual(panel.checkboxes['slope'].y(), panel.slope_units.y())
+                    self.assertLess(panel.transparency_slider.geometry().right(), panel.export_button.x())
+                    self.assertTrue(panel.export_button.geometry().top() <= panel.transparency_slider.y()
+                                    <= panel.export_button.geometry().bottom())
+
     def test_terrain_checkbox_row_generates_clipped_rasters_in_both_basin_modes(self):
         expected = (
             'Pendiente', 'TRI', 'TPI',
@@ -372,7 +399,6 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 self.assertRegex(lines[3], r'^El .+ % de celdas tiene TPI negativo\.$')
                 for check in panel.checkboxes.values():
                     self.assertFalse(check.isChecked())
-                    panel._scroll.ensureWidgetVisible(check, 0, 0)
                     QTest.mouseClick(check, Qt.LeftButton, pos=QPoint(7, check.height() // 2))
                     self.assertTrue(check.isChecked(), check.accessibleName())
                 self._wait_for_terrain(panel, len(expected))
@@ -410,7 +436,6 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 self.assertTrue(np.all(np.isin(rasters['geomorphons'][active], np.arange(1, 11))))
 
                 slope_check = panel.checkboxes['slope']
-                panel._scroll.ensureWidgetVisible(slope_check, 0, 0)
                 panel.transparency_slider.setValue(100)
                 self.assertTrue(all(project.mapLayer(layer_id).renderer().opacity() == 0.
                                     for layer_id in first_ids.values()))

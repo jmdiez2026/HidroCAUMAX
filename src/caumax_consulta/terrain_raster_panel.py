@@ -5,8 +5,8 @@ from pathlib import Path
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QEvent, QRect, QSize, Qt
 from qgis.PyQt.QtGui import QColor, QIcon, QPalette
-from qgis.PyQt.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFrame, QGroupBox, QHBoxLayout, QLabel,
-                                QPushButton, QScrollArea, QSizePolicy, QSlider,
+from qgis.PyQt.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QGroupBox, QHBoxLayout,
+                                QLabel, QPushButton, QSizePolicy, QSlider,
                                 QStyle, QStyleOptionButton, QStyleOptionFocusRect, QStylePainter,
                                 QVBoxLayout, QWidget)
 from qgis.core import (QgsApplication, QgsColorRampShader, QgsPalettedRasterRenderer,
@@ -187,17 +187,12 @@ class TerrainRasterPanel(QGroupBox):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(5, 3, 5, 4)
         layout.setSpacing(2)
-        self._scroll = QScrollArea(self)
-        self._scroll.setFrameShape(QFrame.NoFrame)
-        self._scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        self._scroll.setWidgetResizable(True)
-        self._scroll.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
-        self._scroll.viewport().installEventFilter(self)
-        self._row = QWidget()
-        controls = QHBoxLayout(self._row)
-        controls.setContentsMargins(0, 0, 0, 0)
-        controls.setSpacing(3)
+        self._row = QWidget(self)
+        self._row.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self._toolbar = QVBoxLayout(self._row)
+        self._toolbar.setContentsMargins(0, 0, 0, 0)
+        self._toolbar.setSpacing(4)
+        self._rows = []
         self.slope_units = QComboBox(self._row)
         self.slope_units.setAccessibleName('Unidad del ráster de pendientes')
         self.slope_units.setToolTip('Unidad de los valores del ráster de pendientes D8.')
@@ -210,23 +205,14 @@ class TerrainRasterPanel(QGroupBox):
             check = TerrainCheckBox(PRODUCTS[key], self._row)
             check.toggled.connect(lambda checked, item=key: self._toggle(item, checked))
             self.checkboxes[key] = check
-            controls.addWidget(check, alignment=Qt.AlignTop)
-            if key == 'slope':
-                controls.addWidget(self.slope_units, alignment=Qt.AlignTop)
-        controls.addStretch()
-        self._scroll.setWidget(self._row)
-        toolbar = QHBoxLayout()
-        toolbar.setSpacing(4)
-        toolbar.addWidget(self._scroll, 1)
-        self.transparency_slider = QSlider(Qt.Horizontal, self)
+        self.transparency_slider = QSlider(Qt.Horizontal, self._row)
         self.transparency_slider.setLayoutDirection(Qt.LeftToRight)
         self.transparency_slider.setAccessibleName('Transparencia de los rásteres marcados')
         self.transparency_slider.setRange(0, 100)
-        self.transparency_slider.setFixedWidth(64)
+        self.transparency_slider.setFixedWidth(44)
         self.transparency_slider.valueChanged.connect(self._change_transparency)
         self._change_transparency(0)
-        toolbar.addWidget(self.transparency_slider, alignment=Qt.AlignVCenter)
-        self.export_button = QPushButton('Exportar capas', self)
+        self.export_button = QPushButton('Exportar rásteres', self._row)
         self.export_button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'exportar_pd_modelo3.svg')))
         self.export_button.setIconSize(QSize(16, 16))
         self.export_button.setFixedHeight(24)
@@ -235,8 +221,9 @@ class TerrainRasterPanel(QGroupBox):
         self.export_button.setToolTip('Copiar los rásteres marcados a una carpeta como archivos GeoTIFF.')
         self.export_button.setEnabled(False)
         self.export_button.clicked.connect(self._export)
-        toolbar.addWidget(self.export_button, alignment=Qt.AlignRight | Qt.AlignVCenter)
-        layout.addLayout(toolbar)
+        self._row.installEventFilter(self)
+        self.fit_width(self._row.width())
+        layout.addWidget(self._row)
         self.status = QLabel(self)
         self.status.setTextFormat(Qt.PlainText)
         self.status.setWordWrap(True)
@@ -255,24 +242,51 @@ class TerrainRasterPanel(QGroupBox):
         self.setEnabled(False)
 
     def eventFilter(self, obj, event):
-        if obj is self._scroll.viewport() and event.type() == QEvent.Resize:
-            self.fit_width(event.size().width())
+        if obj is self._row and event.type() in (QEvent.Resize, QEvent.FontChange, QEvent.StyleChange):
+            self.fit_width(self._row.width())
         return super().eventFilter(obj, event)
 
     def fit_width(self, width):
-        controls = self._row.layout()
-        self._row.setMinimumWidth(0)
-        for check in self.checkboxes.values():
-            check.set_compact(False)
-        controls.invalidate()
-        if controls.minimumSize().width() > width:
+        # Keep the unit beside Pendiente and the slider beside Exportar.
+        groups = [(check, self.slope_units) if key == 'slope' else (check,)
+                  for key, check in self.checkboxes.items()]
+        actions = (self.transparency_slider, self.export_button)
+        groups.append(actions)
+        gap = self._toolbar.spacing()
+        for compact in (False, True):
             for check in self.checkboxes.values():
-                check.set_compact(True)
-            controls.invalidate()
-        size = controls.minimumSize()
-        self._row.setMinimumWidth(size.width())
-        bar = self._scroll.horizontalScrollBar().sizeHint().height() if size.width() > width else 0
-        self._scroll.setFixedHeight(size.height() + bar)
+                check.set_compact(compact)
+            sizes = [sum(min(w.sizeHint().width(), w.maximumWidth()) + gap for w in group)
+                     for group in groups]
+            if sum(sizes) - gap <= width:
+                break
+
+        rows = [[]]
+        used = 0
+        for index, (group, size) in enumerate(zip(groups, sizes)):
+            # Prefer keeping the three two-line captions together on the next row.
+            wrap_drainage = (group[0] is self.checkboxes['direction']
+                             and sum(sizes[:-1]) - gap > width >= sum(sizes[index:]) - gap)
+            if used and (used + size - gap > width or wrap_drainage):
+                rows.append([])
+                used = 0
+            rows[-1].extend(group)
+            used += size
+        if rows == self._rows:
+            return
+        self._rows = rows
+        while self._toolbar.count():
+            self._toolbar.takeAt(0)
+        for controls in rows:
+            line = QHBoxLayout()
+            line.setSpacing(gap)
+            for widget in controls:
+                if widget is self.transparency_slider:
+                    line.addStretch()
+                line.addWidget(widget, alignment=Qt.AlignVCenter if widget in actions else Qt.AlignTop)
+            if self.export_button not in controls:
+                line.addStretch()
+            self._toolbar.addLayout(line)
 
     def set_context(self, analysis, dem_path='', direction_path=''):
         previous = self._context
@@ -442,12 +456,12 @@ class TerrainRasterPanel(QGroupBox):
         default = results_directory('Capas_Generadas')
         if not default.is_dir():
             default = Path(sources[0][0]).parent
-        folder = QFileDialog.getExistingDirectory(self, 'Exportar capas', str(default))
+        folder = QFileDialog.getExistingDirectory(self, 'Exportar rásteres', str(default))
         if not folder or self._disposed or self._suspended or self._context is not context:
             return
         analysis = context[0]
         resolution = f'{analysis.cell_width:g}x{analysis.cell_height:g}m'
-        self._export_task = QgsTask.fromFunction('HidroCAUMAX · Exportar capas', _copy_products,
+        self._export_task = QgsTask.fromFunction('HidroCAUMAX · Exportar rásteres', _copy_products,
             on_finished=self._export_finished, sources=sources, directory=Path(folder), resolution=resolution)
         if QgsApplication.taskManager().addTask(self._export_task) == 0:
             self._export_finished(RuntimeError('No se pudo iniciar la exportación.'))
@@ -461,7 +475,7 @@ class TerrainRasterPanel(QGroupBox):
             return
         self._refresh_export_button()
         if error is not None:
-            self._show_status(f'Exportar capas. {error}')
+            self._show_status(f'Exportar rásteres. {error}')
             return
         if result is None:
             self._show_status('Exportación cancelada.')

@@ -6,7 +6,7 @@ from qgis.PyQt.QtGui import QColor
 from qgis.PyQt.QtWidgets import (
     QComboBox, QDialog, QDialogButtonBox, QFormLayout, QGroupBox, QHBoxLayout,
     QHeaderView, QLabel, QPushButton, QScrollArea, QSizePolicy, QTableWidget,
-    QTableWidgetItem, QVBoxLayout, QWidget,
+    QTableWidgetItem, QToolButton, QVBoxLayout, QWidget,
 )
 
 from .internal_po_rules import options_for
@@ -24,11 +24,24 @@ def _clc(row):
     return str(row.get('clc_code') or row['code'])[:3]
 
 
+def detail_button(parent, title, *, expanded=False):
+    button = QToolButton(parent)
+    button.setText('Ver tabla detallada')
+    button.setAccessibleName(f'Ver tabla detallada de {title}')
+    button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+    button.setCheckable(True)
+    button.setChecked(expanded)
+    button.setArrowType(Qt.DownArrow if expanded else Qt.RightArrow)
+    button.toggled.connect(lambda opened: button.setArrowType(Qt.DownArrow if opened else Qt.RightArrow))
+    return button
+
+
 class InternalPoTable(QTableWidget):
     """Two-level heading and one merged cell per hydrological group."""
 
     height_changed = pyqtSignal()
     highlight_requested = pyqtSignal(tuple)
+    LINKED = True
     HEADINGS = ('Grupo\nhidrológico', 'Código', 'Descripción', 'Pendiente\n(%)',
                 'Laboreo\nR/N', 'Umbral\nPo (mm)', 'Superficie\n(km²)', 'Superficie\n(%)')
     COMPACT = HEADINGS[:5] + ('Po\n(mm)', 'Sup.\n(km²)', 'Sup.\n(%)')
@@ -36,8 +49,8 @@ class InternalPoTable(QTableWidget):
              'Lab.\nR/N', 'Po\n(mm)', 'Sup.\n(km²)', 'Sup.\n(%)')
 
     def __init__(self, parent):
-        super().__init__(2, 8, parent)
-        self.setObjectName('HidroCAUMAXPoInternalTable')
+        super().__init__(2, len(self.HEADINGS), parent)
+        self.setObjectName('HidroCAUMAXPoInternalTable' if self.LINKED else 'HidroCAUMAXPoReferenceTable')
         self.setEditTriggers(self.NoEditTriggers)
         self.setSelectionBehavior(self.SelectRows)
         self.setSelectionMode(self.SingleSelection)
@@ -50,7 +63,8 @@ class InternalPoTable(QTableWidget):
             header.setMinimumSectionSize(0)
             header.setSectionResizeMode(QHeaderView.Fixed)
         self._rows = ()
-        self.cellClicked.connect(self._clicked)
+        if self.LINKED:
+            self.cellClicked.connect(self._clicked)
         self.set_rows([])
 
     def _clicked(self, index, column):
@@ -93,16 +107,11 @@ class InternalPoTable(QTableWidget):
             if not row:
                 self.setSpan(0, column, 2, 1)
         for index, row in enumerate(rows, 2):
-            cells = (row['group'], row['code'], row['description'], row['slope'], row['tillage'],
-                     _number(row['po']), _number(row['area_km2']), _number(row['percent']))
+            cells = self._cells(row)
             for column, value in enumerate(cells):
                 item = QTableWidgetItem(str(value))
                 item.setTextAlignment(Qt.AlignVCenter | Qt.AlignLeft if column == 2 else Qt.AlignCenter)
-                area = ('todo el grupo hidrológico' if column == 0 else
-                        'este uso dentro del grupo' if column <= 2 else
-                        'este uso, pendiente y laboreo dentro del grupo')
-                item.setToolTip(f"CLC2000 {_clc(row)} · SNCZI {row['code']} · {row['description']}\\n"
-                                f'Pulsa para destacar {area} en el mapa. Vuelve a pulsar para quitarlo.')
+                item.setToolTip(self._tooltip(row, column))
                 self.setItem(index, column, item)
         start = 2
         for group, items in groupby(rows, key=lambda row: row['group']):
@@ -111,6 +120,17 @@ class InternalPoTable(QTableWidget):
                 self.setSpan(start, 0, count, 1)
             start += count
         self._fit()
+
+    def _cells(self, row):
+        return (row['group'], row['code'], row['description'], row['slope'], row['tillage'],
+                _number(row['po']), _number(row['area_km2']), _number(row['percent']))
+
+    def _tooltip(self, row, column):
+        area = ('todo el grupo hidrológico' if column == 0 else
+                'este uso dentro del grupo' if column <= 2 else
+                'este uso, pendiente y laboreo dentro del grupo')
+        return (f"CLC2000 {_clc(row)} · SNCZI {row['code']} · {row['description']}\n"
+                f'Pulsa para destacar {area} en el mapa. Vuelve a pulsar para quitarlo.')
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -125,12 +145,18 @@ class InternalPoTable(QTableWidget):
         for labels in (self.HEADINGS, self.COMPACT, self.SHORT):
             widths = [max(metrics.horizontalAdvance(line) for line in text.splitlines()) + 8
                       for text in labels]
-            for col in (0, 1, 3, 4, 5, 6, 7):
+            for col in (0, 1, *range(3, self.columnCount())):
                 for i in range(2, self.rowCount()):
                     widths[col] = max(widths[col], metrics.horizontalAdvance(self.item(i, col).text()) + 9)
             widths[2] += available - sum(widths)
             if widths[2] >= metrics.horizontalAdvance('Uso del suelo Corine Land Cover') + 12 - widths[1]:
                 break
+        # Fold slope and tillage into the description before clipping any values.
+        fold = widths[2] < metrics.horizontalAdvance('Descripción') + 18
+        for col in (3, 4):
+            self.setColumnHidden(col, fold)
+            if fold:
+                widths[2] += widths[col]
         title = 'Uso del suelo Corine Land Cover'
         if widths[2] + widths[1] < metrics.horizontalAdvance(title) + 8:
             title = 'Uso del suelo CLC'
@@ -141,8 +167,12 @@ class InternalPoTable(QTableWidget):
         self.setRowHeight(0, step)
         self.setRowHeight(1, step)
         for index, row in enumerate(self._rows, 2):
-            rect = metrics.boundingRect(0, 0, max(1, widths[2] - 10), 10000, Qt.TextWordWrap,
-                                        row['description'])
+            text = row['description']
+            if fold and row['slope'] != '—':
+                text += f"\nPend. {row['slope']} · {row['tillage']}"
+            if self.item(index, 2).text() != text:
+                self.item(index, 2).setText(text)
+            rect = metrics.boundingRect(0, 0, max(1, widths[2] - 10), 10000, Qt.TextWordWrap, text)
             self.setRowHeight(index, max(step, rect.height() + 7))
         height = min(self.verticalHeader().length(), 14 * step) + self.frameWidth() * 2
         if self.minimumHeight() != height:
@@ -171,11 +201,13 @@ class InternalPoPanel(QWidget):
         font.setBold(True)
         label.setFont(font)
         heading.addWidget(label, 1)
+        self.details_button = detail_button(self, 'HidroCAUMAX', expanded=True)
         self.rules_button = QPushButton('Ajustar uso y laboreo…', self)
         self.rules_button.setToolTip('Elegir la correspondencia SNCZI para cada uso CLC2000 con varias opciones.')
         self.rules_button.setEnabled(False)
         self.rules_button.clicked.connect(self._adjust)
         heading.addWidget(self.rules_button)
+        heading.addWidget(self.details_button)
         layout.addLayout(heading)
         self.table = InternalPoTable(self)
         self.table.height_changed.connect(self.height_changed)
@@ -192,6 +224,21 @@ class InternalPoPanel(QWidget):
         interpretation_layout.addWidget(self.interpretation)
         self.interpretation_box.hide()
         layout.addWidget(self.interpretation_box)
+        self.details_button.toggled.connect(self._expand)
+        from .po_reference_panel import PoReferencePanel
+        self.references = {}
+        for source, title in (('miteco500', 'MITECO · 500 × 500 m'),
+                              ('adr100', 'AdrLBallesteros · 100 × 100 m')):
+            section = PoReferencePanel(self, title)
+            section.height_changed.connect(self.height_changed)
+            self.references[source] = section
+            layout.addWidget(section)
+
+    def _expand(self, expanded):
+        self.table.setVisible(expanded)
+        self.notes.setVisible(expanded and bool(self.notes.text()))
+        self.rules_button.setVisible(expanded)
+        self.height_changed.emit()
 
     @staticmethod
     def _text(parent):
@@ -221,7 +268,7 @@ class InternalPoPanel(QWidget):
         self._overrides = info.get('overrides', {})
         self.rules_button.setEnabled(bool(self._choices))
         self.notes.setText('\n'.join(info.get('notes', [])))
-        self.notes.setVisible(bool(self.notes.text()))
+        self.notes.setVisible(self.details_button.isChecked() and bool(self.notes.text()))
         interpretation = ''
         if stats and info:
             from .internal_po_interpretation import interpret_internal_po

@@ -8,7 +8,8 @@ from unittest.mock import patch
 import numpy as np
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QDate, Qt
-from qgis.PyQt.QtWidgets import QMainWindow
+from qgis.PyQt.QtTest import QTest
+from qgis.PyQt.QtWidgets import QMainWindow, QPushButton
 from qgis.core import QgsApplication, QgsFeature, QgsGeometry, QgsPointXY, QgsProject, QgsVectorLayer
 from qgis.gui import QgsMapCanvas
 
@@ -63,25 +64,70 @@ class DialogTests(unittest.TestCase):
         self.window.close()
         sip.delete(self.window)
 
+    def wait_search(self):
+        self.assertTrue(self.d._search_timer.isActive())
+        QTest.qWait(self.d._search_timer.interval() + 70)
+        self.assertFalse(self.d._search_timer.isActive())
+
     def complete(self):
         task = self.tasks[-1]
         task.finished(task.run())
         self.app.processEvents()
         return task
 
+    def test_search_is_automatic_and_stale_catalogue_cannot_replace_the_latest(self):
+        d = self.d
+        self.assertNotIn('Buscar fechas', [b.text() for b in d.findChildren(QPushButton)])
+        self.wait_search()
+        self.assertEqual(len(self.tasks), 1)
+        old = self.tasks[-1]
+        self.assertTrue(d.search_box.isEnabled())
+        self.assertTrue(d.settings.isEnabled())
+        self.assertFalse(d.save.isEnabled())
+        d.cloud.setValue(20)
+        d.cloud.setValue(16)
+        d.cloud.setValue(13)
+        d.near.setChecked(True)
+        d.radius.setValue(20)
+        d.product.setCurrentIndex(d.product.findData('s2_nbr'))
+        d.buffer.setValue(2.)
+        d.resolution.setCurrentIndex(1)
+        d.mask.setChecked(False)
+        self.assertTrue(old.isCanceled())
+        self.assertIsNone(old.callback)
+        self.wait_search()
+        self.assertEqual(len(self.tasks), 2)
+        task = self.tasks[-1]
+        self.assertEqual(task.mode, 'search')
+        self.assertEqual(task.params, ('s2_nbr', d._area.bounds, [('2023-04-11', '2023-05-21'),
+                                                                  ('2023-04-20', '2023-05-30')], 13))
+        task.result = [[dict(date='2023-05-01')], [dict(date='2023-05-10')]]
+        task.finished(True)
+        old.result = [[dict(date='2023-04-30')]]
+        old.finished(True)
+        self.assertEqual(d.date_a.currentData(), '2023-05-01')
+        self.assertEqual(d.date_b.currentData(), '2023-05-10')
+        self.assertTrue(d.save.isEnabled())
+        d.swap.click()
+        self.assertFalse(d._search_timer.isActive())
+        d.source.setCurrentIndex(1)
+        self.assertTrue(d._search_timer.isActive())
+        d.dispose()
+        self.assertFalse(d._search_timer.isActive())
+
     def test_calendar_independent_windows_and_centred_dates(self):
         d = self.d
         self.assertEqual(d.buffer.value(), 1)
         self.assertEqual(d._area.buffer_m, 1000)
-        self.assertTrue(d.search.isEnabled())
+        self.assertTrue(d._search_timer.isActive())
         d.last.setDate(QDate(2025, 5, 1))
-        d.search.click()
+        self.wait_search()
         self.assertFalse(self.tasks)
         d.near.setChecked(True)
         d.radius.setValue(5)
         dates = [[{'date': f'{year}-05-04'}, {'date': f'{year}-04-30'}] for year in (2023, 2025)]
         with patch.object(ui.satellite_sentinel, 'search', side_effect=dates) as search:
-            d.search.click()
+            self.wait_search()
             self.assertFalse(d.save.isEnabled())
             self.complete()
             self.assertEqual(search.call_args_list[0].args[2:5], ('2023-04-26','2023-05-06',40))
@@ -101,7 +147,7 @@ class DialogTests(unittest.TestCase):
         d.buffer.setValue(0)
         days = [{'date':'2023-05-02'}, {'date':'2023-05-06'}]
         with patch.object(ui.satellite_sentinel, 'search', return_value=days):
-            d.search.click()
+            self.wait_search()
             self.complete()
         d.date_b.setCurrentIndex(0)
         self.assertFalse(d.save.isEnabled())
@@ -137,6 +183,7 @@ class DialogTests(unittest.TestCase):
             task = self.complete()
             self.assertFalse(task.error, task.error)
             self.assertTrue(d.balance.isVisible())
+            pending = len(self.tasks)
             self.assertEqual(d.zone.currentText(), 'Cuenca')
             self.assertEqual(d._zones['Cuenca']['valid_cells'], 399)
             self.assertAlmostEqual(d._zones['Cuenca']['gain_ha'], 3.99)
@@ -166,7 +213,7 @@ class DialogTests(unittest.TestCase):
             d.expand_view.setChecked(True)
             self.assertTrue(d.settings.isHidden())
             self.assertTrue(d.compare.isVisible())
-            self.assertEqual(len(self.tasks), 1)
+            self.assertEqual(len(self.tasks), pending)
             self.assertEqual(fetch.call_count, 2)
         path = Path(self.temp.name) / 'comparación.csv'
         with patch.object(ui.QFileDialog, 'getSaveFileName', return_value=(str(path), '')):
@@ -182,6 +229,52 @@ class DialogTests(unittest.TestCase):
         self.assertFalse(d._values or d._zones or d._emphasis)
         self.assertIsNone(viewer.emphasis)
 
+    def test_reading_follows_the_zone_tolerance_and_weather_without_reloading_images(self):
+        d = self.d
+        d.resize(825, 900)
+        d.buffer.setValue(.1)
+        d.product.setCurrentIndex(d.product.findData('s2_ndmi'))
+        d.load_map.setChecked(False)
+        d._show_dates([[dict(date='2023-05-02', items=[dict(cloud=9.1)]),
+                        dict(date='2023-05-06', items=[dict(cloud=15.5)])]])
+        a = np.full((20, 20), .1, np.float32)
+        b = a - .3
+        b[5:15, 5:15] = .2
+        with patch.object(ui.satellite_sentinel, 'fetch', side_effect=[a, b]) as fetch:
+            d.save.click()
+            self.complete()
+            self.app.processEvents()
+            panel = d.interpretation
+            content = panel.text.toPlainText
+            self.assertIn('9,1 %', content())
+            self.assertIn('15,5 %', content())
+            self.assertIn('+0,1000', content())
+            self.assertLessEqual(abs(panel.width() * 2 - d.compare._viewer.width()), 2)
+            self.assertEqual(d.compare.scale.width(), d.compare._viewer.width())
+            self.assertEqual(panel.text.horizontalScrollBar().maximum(), 0)
+            land, rain = self.tasks[-2:]
+            with patch('caumax_consulta.satellite_land.land_context', return_value=dict(soil='C', soil_pct=79.)):
+                land.finished(land.run())
+            with patch('caumax_consulta.satellite_rain.rain_context',
+                       return_value={'2023-05-02':dict(mm7=5., mm30=11.)}):
+                rain.finished(rain.run())
+            self.assertIn('HYSOGs C', content())
+            self.assertIn('5,0 mm', content())
+            d.zone.setCurrentText('Solo buffer')
+            self.assertIn('-0,3000', content())
+            d.tolerance.setValue(.4)
+            self.assertIn('dentro de la tolerancia', content())
+            d.compare.zoom_in.click()
+            d.interpretation.weather.setChecked(False)
+            self.assertNotIn('NASA POWER', content())
+            d.interpretation.weather.setChecked(True)
+            pending = self.tasks[-1]
+            d.swap.click()
+            self.assertTrue(pending.isCanceled())
+            self.assertNotIn('HYSOGs C', content())
+            self.assertEqual(d.compare._viewer.zoom, 1.)
+            self.assertEqual(fetch.call_count, 2)
+
     def test_one_date_weather_and_no_map(self):
         d = self.d
         d.source.setCurrentIndex(1)
@@ -189,7 +282,7 @@ class DialogTests(unittest.TestCase):
         self.assertFalse(d.legend.isHidden())
         d.load_map.setChecked(False)
         with patch.object(ui.satellite_gibs, 'search', return_value=[{'date':'2023-05-02'}]):
-            d.search.click()
+            self.wait_search()
             self.complete()
         self.assertFalse(d.pair.isChecked())
         self.assertFalse(d.swap.isEnabled())
@@ -205,33 +298,98 @@ class DialogTests(unittest.TestCase):
         self.assertFalse(d.compare._buttons['diff'].isEnabled())
         self.assertTrue(d.balance.isHidden())
 
+    def test_current_intensities_utc_numeric_and_local_explanation(self):
+        from caumax_consulta import satellite_interpretation as panel
+        d = self.d
+        self.assertEqual(len(ui._PRODUCTS), 16)
+        d.source.setCurrentIndex(1)
+        for key in ('aemet_ppi', 'aemet_rn1', 'aemet_rnn'):
+            d.product.setCurrentIndex(d.product.findData(key))
+            self.assertIs(d._provider(), ui.satellite_radar)
+            self.assertEqual(d.resolution.currentData(), 400)
+        d.product.setCurrentIndex(d.product.findData('h40b'))
+        self.assertEqual(d.resolution.currentData(), 1000)
+        self.assertTrue(d.cloud.isHidden())
+        d.interpretation.weather.setChecked(False)
+        times = ['2023-05-04T' + hh + 'Z' for hh in ('08:40', '09:00', '09:10')]
+        with patch.object(ui.satellite_rainfall, 'search', return_value=[dict(date=t) for t in times]):
+            self.wait_search()
+            self.complete()
+        self.assertIn('09:00 UTC', d.date_a.currentText())
+        self.assertIn('09:10 UTC', d.date_b.currentText())
+        shape = (d._grid['height'], d._grid['width'])
+        with patch.object(ui.satellite_rainfall, 'fetch',
+                          side_effect=[np.full(shape, n) for n in (3., 25.)]):
+            d.save.click()
+            task = self.complete()
+        self.assertFalse(task.error, task.error)
+        self.assertAlmostEqual(task.result['stats']['change'], 22.)
+        self.assertEqual(len(list(d._output.glob('*.tif'))), 3)
+        self.assertIn('Copyright EUMETSAT', d.credit.text())
+        self.assertIn('22,00 mm/h', d.interpretation.text.toPlainText())
+        self.assertTrue(d.compare._buttons['diff'].isEnabled())
+        with patch.object(panel.QStandardPaths, 'writableLocation', return_value=self.temp.name), \
+                patch.object(panel.QDesktopServices, 'openUrl', return_value=True) as opened:
+            d.interpretation.details.click()
+            doc = Path(opened.call_args.args[0].toLocalFile()).read_text(encoding='utf-8')
+            self.assertIn('Copyright EUMETSAT', doc)
+            self.assertIn('09:10', doc)
+            self.assertIn('22,00', doc)
+            d.product.setCurrentIndex(d.product.findData('aemet_ppi'))
+            d.interpretation.details.click()
+            doc = Path(opened.call_args.args[0].toLocalFile()).read_text(encoding='utf-8')
+            self.assertIn('dBZ', doc)
+            self.assertNotIn('09:10 UTC', doc)
+
+    def test_daily_soil_saturation_keeps_percent_values_and_private_token_out_of_files(self):
+        d = self.d
+        d.product.setCurrentIndex(d.product.findData('s1_ssm'))
+        self.assertIs(d._provider(), ui.satellite_ssm)
+        self.assertEqual(d.resolution.currentData(), 1000)
+        d.interpretation.weather.setChecked(False)
+        d._show_dates([[dict(date='2023-05-02'), dict(date='2023-05-03')]])
+        shape = d._grid['height'], d._grid['width']
+        with patch.object(ui.satellite_ssm, 'available_credentials', return_value=False), \
+                patch.object(d, '_choose_ssm_access', return_value=dict(token='test-temporal')), \
+                patch.object(ui.satellite_ssm, 'fetch', side_effect=[np.full(shape, n) for n in (54., 48.)]) as fetch:
+            d.save.click()
+            task = self.complete()
+        self.assertFalse(task.error, task.error)
+        self.assertEqual(task.access, {})
+        self.assertEqual(fetch.call_args.kwargs['token'], 'test-temporal')
+        self.assertEqual(task.result['stats']['change'], -6.)
+        self.assertIn('puntos porcentuales', d.interpretation.text.toPlainText())
+        self.assertNotIn('test-temporal', (d._output / 'consulta.json').read_text(encoding='utf-8'))
+
     def test_removal_cancels_and_cannot_repopulate_the_study(self):
         d = self.d
         d.show_area.setChecked(True)
         self.assertIsNotNone(d._rubber)
-        d.search.click()
+        self.wait_search()
         task = self.tasks[-1]
         self.project.removeMapLayer(self.layer.id())
         self.assertTrue(task.isCanceled())
         self.assertIsNone(d._rubber)
         self.assertIsNone(task.callback)
-        self.assertFalse(d.search.isEnabled())
+        self.assertFalse(d._search_timer.isActive())
         task.finished(False)
         self.assertIsNone(d._area)
 
     def test_error_cancel_and_disposal(self):
         d = self.d
         with patch.object(ui.satellite_sentinel, 'search', side_effect=ValueError('Sin servicio')):
-            d.search.click()
+            self.wait_search()
             self.complete()
         self.assertIn('Sin servicio',d.status.text())
-        self.assertTrue(d.search.isEnabled())
-        d.search.click()
+        self.assertTrue(d.search_box.isEnabled())
+        d.refresh.click()
+        self.wait_search()
         d.cancel.click()
         task = self.complete()
         self.assertTrue(task.isCanceled())
         self.assertFalse(d.save.isEnabled())
-        d.search.click()
+        d.cloud.setValue(19)
+        self.wait_search()
         d.dispose()
         self.assertTrue(self.tasks[-1].isCanceled())
         self.assertFalse(list(Path(self.temp.name).iterdir()))

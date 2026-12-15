@@ -21,6 +21,7 @@ IMPROVED_BUFFER_DISTANCE_M = 500
 BUFFER_METADATA = 'HIDROCAUMAX_BUFFER_M'
 CLIP_PATH_PROPERTY = 'HidroCAUMAX/hydrology_clip_path'
 BUFFER_BAND_PROPERTY = 'HidroCAUMAX/hydrology_buffer_band'
+BUFFER_METRES_PROPERTY = 'HidroCAUMAX/hydrology_buffer_metres'
 CLIP_VIEW_FILES_PROPERTY = 'HidroCAUMAX/hydrology_clip_view_files'
 K_RENDERER_METADATA = 'HIDROCAUMAX_K_RENDERER_XML'
 
@@ -502,7 +503,8 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
         raise ValueError('QGIS no puede abrir el ráster recortado.')
     edited = dataset.GetMetadataItem('HIDROCAUMAX_EDITED') == '1'
     fingerprint = dataset.GetMetadataItem('HIDROCAUMAX_BASIN_FINGERPRINT')
-    buffered = crop_buffer_metres(dataset) > 0
+    buffer_metres = crop_buffer_metres(dataset)
+    buffered = buffer_metres > 0
     source = dataset.GetMetadataItem('HIDROCAUMAX_SOURCE')
     saved_renderer = dataset.GetMetadataItem(K_RENDERER_METADATA) if kind == 'k' else None
     dataset = None
@@ -522,6 +524,8 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
                      existing.customProperty('HidroCAUMAX/return_period') == int(period))):
             existing_node = project.layerTreeRoot().findLayer(existing.id())
             if existing_node is not None:
+                if kind in ('po', 'po500'):
+                    existing.setCustomProperty(BUFFER_METRES_PROPERTY, buffer_metres)
                 if edited:
                     existing.setCustomProperty('HidroCAUMAX/hydrology_edited', True)
                 if fingerprint:
@@ -561,6 +565,8 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
         for file in view_files:
             file.unlink(missing_ok=True)
         raise ValueError('QGIS no puede abrir el ráster recortado.')
+    if kind in ('po', 'po500'):
+        layer.setCustomProperty(BUFFER_METRES_PROPERTY, buffer_metres)
     if view_files:
         layer.setCustomProperty(CLIP_PATH_PROPERTY, str(Path(path).absolute()))
         layer.setCustomProperty(BUFFER_BAND_PROPERTY, 2)

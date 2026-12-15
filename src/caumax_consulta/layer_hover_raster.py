@@ -213,6 +213,11 @@ def raster_lines(layer, point, state=None):
                 provider = layer.dataProvider()
                 channels = [provider.sample(point, b) for b in (1, 2, 3)]
                 if all(ok for _, ok in channels):
+                    key = layer.customProperty('HidroCAUMAX/satellite_product_id', '')
+                    if key.startswith('aemet_'):
+                        from .satellite_radar import category
+                        alpha, ok = provider.sample(point, 4)
+                        return [category(key, [int(v) for v, _ in channels])] if ok and alpha else []
                     return ['RGB = ' + ', '.join(str(int(v)) for v, _ in channels)]
                 return []
             metadata, _ = _metadata(layer)

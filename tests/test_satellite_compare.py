@@ -1,8 +1,8 @@
 """Pruebas de pintura e interacción Qt con imágenes de colores conocidos."""
 import unittest
 
-from qgis.PyQt.QtCore import QEvent, QPoint, Qt
-from qgis.PyQt.QtGui import QColor, QImage, QMouseEvent
+from qgis.PyQt.QtCore import QEvent, QPoint, QPointF, Qt
+from qgis.PyQt.QtGui import QColor, QImage, QMouseEvent, QWheelEvent
 from qgis.PyQt.QtTest import QTest
 from qgis.PyQt.QtWidgets import QToolButton
 from qgis.core import QgsApplication
@@ -63,6 +63,88 @@ class SatelliteCompareTests(unittest.TestCase):
         self.assertEqual(self.view.grab().toImage(), empty)
         self.assertFalse(self.view._cache)
         self.assertFalse(self.view.images)
+
+    def test_wheel_keeps_pointer_fixed_and_zoom_is_shared_until_reset(self):
+        self.pair(self.diff)
+        self.buttons['Solo A'].click()
+        view = self.view
+        frame = view._frame()
+        point = QPoint(int(frame.width() * .68), frame.center().y())
+
+        def position():
+            target = view._target('a', frame)
+            return (point.x() - target.x()) / target.width()
+
+        before = position()
+        event = QWheelEvent(QPointF(point), QPointF(view.mapToGlobal(point)), QPoint(), QPoint(0, 120),
+                            Qt.NoButton, Qt.NoModifier, Qt.NoScrollPhase, False)
+        self.app.sendEvent(view, event)
+        self.assertTrue(event.isAccepted())
+        self.assertGreater(view.zoom, 1)
+        self.assertAlmostEqual(position(), before, delta=.002)
+        center, zoom = view._center, view.zoom
+        for mode in ('Cortina', 'Lado a lado', 'Solo B', 'Diferencia', 'Solo A'):
+            self.buttons[mode].click()
+            self.assertEqual((view._center, view.zoom), (center, zoom))
+        self.buttons['Ajustar'].click()
+        self.assertEqual(view.zoom, 1.)
+        self.assertEqual(view._center, QPointF(.5, .5))
+        self.assertFalse(self.buttons['−'].isEnabled())
+        self.buttons['+'].click()
+        self.buttons['−'].click()
+        self.assertEqual(view.zoom, 1.)
+        QTest.keyClick(view, Qt.Key_Plus)
+        self.assertGreater(view.zoom, 1.)
+        QTest.keyClick(view, Qt.Key_0)
+        self.assertEqual(view.zoom, 1.)
+
+    def test_pan_both_panes_clips_each_to_its_own_frame_and_bounds_cache(self):
+        self.pair(self.diff)
+        self.buttons['Lado a lado'].click()
+        view = self.view
+        for _ in range(15):
+            self.buttons['+'].click()
+        self.assertEqual(view.zoom, view.MAX_ZOOM)
+        self.assertFalse(self.buttons['+'].isEnabled())
+        left, right = view._panes()
+        start = right.center()
+        QTest.mousePress(view, Qt.LeftButton, pos=start)
+        QTest.mouseRelease(view, Qt.LeftButton, pos=start + QPoint(40, 25))
+        self.assertLess(view._center.x(), .5)
+        self.assertLess(view._center.y(), .5)
+        for pos, color in ((.1, '#154b48'), (.49, '#154b48'), (.51, '#e5b66e'), (.9, '#e5b66e')):
+            self.assertEqual(self.color(pos), color)
+        for key in ('a', 'b'):
+            pixmap = view._cache[key][1]
+            self.assertLessEqual(pixmap.width(), left.width() * view.devicePixelRatioF() + 1)
+            self.assertLessEqual(pixmap.height(), left.height() * view.devicePixelRatioF() + 1)
+        self.buttons['Cortina'].click()
+        p = view._frame().center()
+        center = view._center
+        QTest.mousePress(view, Qt.LeftButton, pos=p)
+        QTest.mouseRelease(view, Qt.LeftButton, pos=p + QPoint(100, 0))
+        self.assertEqual(view._center, center)
+        self.assertGreater(view.fraction, .6)
+        self.assertEqual(self.color(.6, .7), '#154b48')
+        self.pair()
+        self.assertEqual(view.zoom, 1.)
+
+    def test_native_pixel_detail_survives_zoom_and_zone_mask(self):
+        src = _image('#ffffff', 3000, 1500)
+        for x in range(1493, 1507):
+            for y in range(740, 760):
+                src.setPixelColor(x, y, QColor('#112233'))
+        self.widget.set_images(src, None, '13/08/2026', '')
+        self.app.processEvents()
+        self.view.magnify(20)
+        self.assertEqual(self.color(.5), '#112233')
+        self.assertEqual(self.color(.7), '#ffffff')
+        alpha = QImage(src.size(), QImage.Format_Grayscale8)
+        alpha.fill(0)
+        self.widget.emphasize(alpha)
+        self.assertEqual(self.color(.5), '#eef3f6')
+        self.widget.emphasize(None)
+        self.assertEqual(self.color(.5), '#112233')
 
     def test_drag_swipe_over_same_registered_grid_and_recenter(self):
         self.pair()

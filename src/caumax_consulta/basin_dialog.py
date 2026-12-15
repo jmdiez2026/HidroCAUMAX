@@ -723,7 +723,8 @@ class BasinDialog(QDialog):
         self.pin_button = AnalysisPinButton(
             resolution_group, self, source_window if independent_window else None,
             'rational' if is_rational_query(query) else 'snczi')
-        resolution_group.installEventFilter(self)
+        if not self.pin_button.isWindow():
+            resolution_group.installEventFilter(self)
         self._resolution_checks_widget = QWidget(resolution_group)
         self._resolution_checks_layout = QGridLayout(self._resolution_checks_widget)
         self._resolution_checks_layout.setContentsMargins(0, 0, 0, 0)
@@ -2334,7 +2335,7 @@ class BasinDialog(QDialog):
         """Prepare new raster and statistics before retiring the previous layer."""
         from .basin_hydrology import basin_fingerprint
         from .basin_hydrology_widget import _normalise
-        from .po_clip import (BUFFER_BAND_PROPERTY, discard_crop_output,
+        from .po_clip import (BUFFER_BAND_PROPERTY, BUFFER_METRES_PROPERTY, discard_crop_output,
                               publish_clipped_raster, retain_latest_clip)
 
         kind, period = task.kind, task.selected_period
@@ -2395,7 +2396,8 @@ class BasinDialog(QDialog):
         if stats is not None:
             self._apply_official_crop_stats(kind, stats, period)
         self.basin_hydrology_widget.set_clip_buffer_available(
-            kind, layer.customProperty(BUFFER_BAND_PROPERTY, 0), visible=visible)
+            kind, layer.customProperty(BUFFER_BAND_PROPERTY, 0), visible=visible,
+            metres=layer.customProperty(BUFFER_METRES_PROPERTY, 0))
         self._restore_crop_actions(kind, period)
         self._cache_variant_state()
         self._track_working_crop(task.path, layer, project)
@@ -2524,7 +2526,7 @@ class BasinDialog(QDialog):
                      and clip_layer_path(layer).resolve() == source), None)
 
     def _publish_clip_view(self, path, kind, period=None, *, use_buffer_default=False, **options):
-        from .po_clip import BUFFER_BAND_PROPERTY, publish_clipped_raster
+        from .po_clip import BUFFER_BAND_PROPERTY, BUFFER_METRES_PROPERTY, publish_clipped_raster
 
         widget = self.basin_hydrology_widget
         geometry = (self.analysis.geometry_wkb, self.analysis.crs_wkt)
@@ -2532,7 +2534,7 @@ class BasinDialog(QDialog):
         layer = publish_clipped_raster(path, kind, period, view_geometry=geometry,
                                        show_buffer=visible, **options)
         widget.set_clip_buffer_available(kind, layer.customProperty(BUFFER_BAND_PROPERTY, 0),
-                                         visible=visible)
+                                         visible=visible, metres=layer.customProperty(BUFFER_METRES_PROPERTY, 0))
         return layer
 
     def _show_clip_buffer(self, kind, visible):
@@ -5365,6 +5367,8 @@ class BasinDialog(QDialog):
         self.terrain_raster_panel.dispose()
         self._internal_po_highlight.dispose()
         self._internal_po_controller.dispose()
+        for section in self.basin_hydrology_widget.po_reference_panels.values():
+            section.cancel()
         self._clc2000_controller.dispose()
         self._igme_hydrogeology_controller.dispose()
         self._vector_map_link.dispose()

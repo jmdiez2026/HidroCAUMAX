@@ -60,6 +60,7 @@ class NativeCaumaxPlugin(QObject):
         self.iface = iface
         self._dialogs = {}
         self._satellite = None
+        self._satellite_boundary = None
         self._saved_dialogs = []
         self._query_history = []  # Preserve earlier maximum-flow and rational closure points.
         self._manual = None
@@ -253,7 +254,7 @@ class NativeCaumaxPlugin(QObject):
                 (self.action, 'HidroCAUMAX v.1.0',
                  'Iniciar Actualizar y ejecutar Complementos > CAUMAX > CARGAR CAPAS CAUMAX'),
                 (self.reference_action, 'Capas', 'Cargar las capas de referencia HidroCAUMAX'),
-                (self.satellite_action, 'Satélite', 'Descargar y comparar dos fechas sobre la divisoria y su buffer'),
+                (self.satellite_action, 'Satélite', 'Usar la divisoria actual o delimitarla a 500 × 500 m para comparar dos fechas'),
                 (self.open_action, 'Abrir proyecto',
                  'Limpiar las capas de HidroCAUMAX y elegir un JSON o un paquete .hidrocuenca. '
                  'Si cancelas, el mapa queda limpio y los archivos se conservan.'),
@@ -327,13 +328,35 @@ class NativeCaumaxPlugin(QObject):
             toolbar.deleteLater()
 
     def _open_satellite(self, *args):
+        from .satellite_boundary import SatelliteBoundary
+        if (self._satellite is not None and self._satellite._task is not None
+                and self._satellite._task.mode == 'download'):
+            self._show_satellite()
+            return
+        if self._satellite_boundary is None:
+            self._satellite_boundary = SatelliteBoundary(self)
+        self._satellite_boundary.start()
+
+    def _cancel_satellite_boundary(self):
+        launcher = getattr(self, '_satellite_boundary', None)
+        if launcher is not None:
+            launcher.cancel()
+
+    def _satellite_cover(self, boundary_key):
+        for dialog in [*self._dialogs.values(), *self._saved_dialogs]:
+            boundaries = getattr(dialog, '_boundary_layers', None)
+            if boundaries and boundaries.key == boundary_key:
+                return getattr(getattr(dialog, '_clc2000_controller', None), 'result', None)
+
+    def _show_satellite(self, preferred_id=None):
         from .satellite_dialog import SatelliteDialog
         if self._satellite is None:
-            self._satellite = SatelliteDialog(self.iface)
+            self._satellite = SatelliteDialog(self.iface, preferred_id=preferred_id,
+                                              cover_source=self._satellite_cover)
             self._satellite.setWindowIcon(self.satellite_action.icon())
             self._satellite.finished.connect(self._release_satellite)
         else:
-            self._satellite.refresh_boundaries()
+            self._satellite.refresh_boundaries(preferred_id=preferred_id)
         self._satellite.showNormal()
         self._satellite.raise_()
         self._satellite.activateWindow()
@@ -364,6 +387,7 @@ class NativeCaumaxPlugin(QObject):
         self._about.activateWindow()
 
     def _clear_generated_layers(self, *args):
+        self._cancel_satellite_boundary()
         self.clear_layers_action.setEnabled(False)
         try:
             message = confirm_cleanup(self.iface.mainWindow(), iface=self.iface)
@@ -566,6 +590,7 @@ class NativeCaumaxPlugin(QObject):
                 and bridge.auto_reselection_pending(native_dialog)):
             return
         if self._enabled:
+            self._cancel_satellite_boundary()
             clear_delineations(close_dialogs=True,
                                preserve_published_drainage=True)
 
@@ -678,6 +703,10 @@ class NativeCaumaxPlugin(QObject):
                 pass
 
     def unload(self):
+        self._cancel_satellite_boundary()
+        if self._satellite_boundary is not None:
+            self._satellite_boundary.deleteLater()
+            self._satellite_boundary = None
         self._release_satellite()
         self._plugin_manager_card.stop()
         self._application_icon.stop()

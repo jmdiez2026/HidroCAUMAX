@@ -21,7 +21,8 @@ _COLLECTION = 'sentinel-2-l2a'
 _BANDS = {'red': 'B04', 'green': 'B03', 'blue': 'B02', 'nir': 'B08',
           'swir16': 'B11', 'swir22': 'B12', 'scl': 'SCL'}
 _CHANNELS = {'s2_rgb': ('red', 'green', 'blue'), 's2_ndvi': ('nir', 'red'),
-             's2_ndmi': ('nir', 'swir16'), 's2_nbr': ('nir', 'swir22')}
+             's2_ndmi': ('nir', 'swir16'), 's2_nbr': ('nir', 'swir22'),
+             's2_bsi': ('swir16', 'red', 'nir', 'blue')}
 _SOURCE = 'Copernicus Sentinel-2 L2A · Earth Search / AWS'
 PRODUCTS = tuple(
     dict(id=key, label='Sentinel-2 · ' + title, resolution=metres,
@@ -31,6 +32,7 @@ PRODUCTS = tuple(
         ('s2_ndvi', 'NDVI · Vegetación', 10, 'Vegetación (B08 − B04) / (B08 + B04)'),
         ('s2_ndmi', 'NDMI · Humedad de la vegetación', 20, 'Humedad (B08 − B11) / (B08 + B11)'),
         ('s2_nbr', 'NBR · Áreas quemadas', 20, 'Índice de quemado (B08 − B12) / (B08 + B12)'),
+        ('s2_bsi', 'BSI · Suelo desnudo y erosión', 20, 'Suelo expuesto · Contrasta con el NDVI, la pendiente y la lluvia'),
     )
 )
 # Earth Search retains assets by default, even with an explicit field list.
@@ -310,7 +312,13 @@ def _merge(output, values):
             output[channel][valid] = np.rint(255 * np.sqrt(np.clip(band[valid] / .32, 0, 1)))
         output[3][valid] = 255
     else:
-        near, other = values
+        if len(values) == 4:
+            # BSI combines four reflectances from one and the same scene.
+            swir, red, nir, blue = values
+            valid &= (swir >= 0) & (red >= 0) & (nir >= 0) & (blue >= 0)
+            near, other = swir + red, nir + blue
+        else:
+            near, other = values
         total = near + other
         valid &= np.isnan(output) & (total > 0) & (near >= 0) & (other >= 0)
         np.divide(near - other, total, out=output, where=valid)

@@ -1,8 +1,8 @@
 """Comparador local de dos imágenes de satélite en la misma malla."""
-from qgis.PyQt.QtCore import QPointF, QRect, QRectF, QSize, Qt
+from qgis.PyQt.QtCore import QPointF, QRect, QRectF, QSize, Qt, pyqtSignal
 from qgis.PyQt.QtGui import QColor, QFontMetrics, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from qgis.PyQt.QtWidgets import (
-    QButtonGroup, QHBoxLayout, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
+    QButtonGroup, QHBoxLayout, QLabel, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
 )
 
 
@@ -18,7 +18,10 @@ _ACCENTS = {'a': '#08776d', 'b': '#295fa0', 'diff': '#65528b'}
 
 
 class _Viewer(QWidget):
-    """Solo las imágenes ajustadas al visor se almacenan para arrastrar sin reescalar."""
+    """One shared centre in image coordinates and one zoom relative to fit."""
+    zoom_changed = pyqtSignal(float)
+    MAX_ZOOM = 64.
+
     def __init__(self, parent):
         super().__init__(parent)
         self.images = {}
@@ -26,7 +29,13 @@ class _Viewer(QWidget):
         self.mode = None
         self.fraction = .5
         self._pressed = False
+        self._pan = None
+        self.zoom = 1.
+        self._center = QPointF(.5, .5)
         self._cache = {}
+        self.setMouseTracking(True)
+        self.setToolTip('Rueda para acercar o alejar. Arrastra la imagen ampliada para moverla. '
+                        'En Cortina, arrastra la línea para comparar. Teclas +, − y 0 para ajustar.')
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setMinimumSize(120, 115)
         self.setAccessibleName('Comparación de imágenes de satélite')
@@ -36,6 +45,8 @@ class _Viewer(QWidget):
 
     def replace(self, images, labels):
         self.emphasis = None
+        self.zoom = 1.
+        self._center = QPointF(.5, .5)
         self.images = images
         self.labels = labels
         self._cache.clear()
@@ -46,8 +57,10 @@ class _Viewer(QWidget):
         self.mode = mode
         self._pressed = False
         swipe = mode == 'swipe'
-        self.setCursor(Qt.SplitHCursor if swipe else Qt.ArrowCursor)
-        self.setFocusPolicy(Qt.StrongFocus if swipe else Qt.NoFocus)
+        self._pan = None
+        self._cursor()
+        self.setFocusPolicy(Qt.StrongFocus if mode else Qt.NoFocus)
+        self.zoom_changed.emit(self.zoom)
         if mode in ('swipe', 'pair'):
             detail = self.labels['a'] + '. ' + self.labels['b']
         else:
@@ -60,31 +73,93 @@ class _Viewer(QWidget):
     def _frame(self):
         return self.rect().adjusted(1, 1, -1, -1)
 
+    def _panes(self):
+        frame = self._frame()
+        if self.mode != 'pair':
+            return (frame,)
+        width = (frame.width() - 3) // 2
+        return (QRect(frame.left(), frame.y(), width, frame.height()),
+                QRect(frame.right() - width + 1, frame.y(), width, frame.height()))
+
+    def _size(self, slot, frame):
+        image = self.images[slot]
+        scale = min(frame.width() / image.width(), frame.height() / image.height()) * self.zoom
+        return QSize(max(1, round(image.width() * scale)), max(1, round(image.height() * scale)))
+
+    def _limit(self, center):
+        # Constrain the centre in image coordinates, preserving the original
+        # margins of a portrait or landscape image when zooming at its edges.
+        margin = .5 / self.zoom
+        return QPointF(min(1 - margin, max(margin, center.x())),
+                       min(1 - margin, max(margin, center.y())))
+
     def _target(self, slot, frame):
-        size = self.images[slot].size().scaled(frame.size(), Qt.KeepAspectRatio)
-        size = size.expandedTo(QSize(1, 1))
-        return QRect(frame.x() + (frame.width() - size.width()) // 2,
-                     frame.y() + (frame.height() - size.height()) // 2,
+        size = self._size(slot, frame)
+        center = self._limit(self._center)
+        return QRect(frame.x() + round(frame.width() / 2 - center.x() * size.width()),
+                     frame.y() + round(frame.height() / 2 - center.y() * size.height()),
                      size.width(), size.height())
 
-    def _picture(self, painter, slot, target):
+    def _under(self, pos):
+        panes = self._panes()
+        if len(panes) == 2:
+            return ('b', panes[1]) if pos.x() >= panes[1].left() else ('a', panes[0])
+        return ('a' if self.mode == 'swipe' else self.mode), panes[0]
+
+    def magnify(self, factor, pos=None):
+        if not self.mode:
+            return
+        zoom = min(self.MAX_ZOOM, max(1., self.zoom * factor))
+        if abs(zoom - 1.) < 1e-8:
+            zoom = 1.
+        if self.zoom == zoom:
+            return
+        slot, frame = self._under(pos or QPointF())
+        previous = self._target(slot, frame)
+        anchor = QPointF(pos) if pos is not None and previous.contains(pos) else QRectF(frame).center()
+        self.zoom = zoom
+        size = self._size(slot, frame)
+        # Keep the location under the wheel fixed in either half of the pair.
+        offset = QRectF(frame).center() - anchor
+        center = QPointF((anchor.x() - previous.x()) / previous.width() + offset.x() / size.width(),
+                         (anchor.y() - previous.y()) / previous.height() + offset.y() / size.height())
+        self._center = self._limit(center)
+        self._cursor(pos)
+        self.zoom_changed.emit(zoom)
+        self.update()
+
+    def _picture(self, painter, slot, target, pane):
+        # Never allocate a whole magnified raster. Cache only the visible pane
+        # and clip the swipe at paint time so the divider stays inexpensive.
+        visible = target.intersected(pane)
+        if visible.isEmpty():
+            return
         dpr = self.devicePixelRatioF()
-        size = QSize(round(target.width() * dpr), round(target.height() * dpr))
-        pixmap = self._cache.get(slot)
-        if pixmap is None or pixmap.size() != size:
-            # La escala común ya se ha calculado en _target. La caché solo
-            # conserva una vista por fecha, incluso al redimensionar el panel.
-            # Preserve the individual colours of coarse GIBS cells when zoomed in.
+        key = (target, visible, dpr)
+        cached = self._cache.get(slot)
+        if cached is None or cached[0] != key:
             src = self.images[slot]
+            sx, sy = src.width() / target.width(), src.height() / target.height()
+            source = QRectF((visible.left() - target.left()) * sx, (visible.top() - target.top()) * sy,
+                            visible.width() * sx, visible.height() * sy)
+            size = QSize(round(visible.width() * dpr), round(visible.height() * dpr))
+            dest = QRectF(0, 0, size.width(), size.height())
+            image = QImage(size, QImage.Format_ARGB32_Premultiplied)
+            image.fill(Qt.transparent)
+            renderer = QPainter(image)
+            renderer.setRenderHint(QPainter.SmoothPixmapTransform, source.width() > size.width())
+            renderer.drawImage(dest, src, source)
             if self.emphasis is not None:
-                # The alpha channel multiplies the original transparency, including NoData.
-                src = QImage(src)
-                src.setAlphaChannel(self.emphasis)
-            mode = Qt.FastTransformation if size.width() > src.width() else Qt.SmoothTransformation
-            image = src.scaled(size, Qt.IgnoreAspectRatio, mode)
-            pixmap = QPixmap.fromImage(image)
-            self._cache[slot] = pixmap
-        painter.drawPixmap(target, pixmap)
+                # The single-band mask attenuates only the pixels that already
+                # have colour. NoData stays transparent on both sides.
+                mask = self.emphasis
+                alpha = QImage(mask.constBits(), mask.width(), mask.height(), mask.bytesPerLine(),
+                               QImage.Format_Alpha8)
+                renderer.setCompositionMode(QPainter.CompositionMode_DestinationIn)
+                renderer.drawImage(dest, alpha, source)
+            renderer.end()
+            self._cache[slot] = (key, QPixmap.fromImage(image))
+        painter.drawPixmap(visible, self._cache[slot][1])
 
     def _badge(self, painter, slot, frame):
         # Mantener las fechas en los extremos deja el centro de la cuenca libre.
@@ -111,14 +186,14 @@ class _Viewer(QWidget):
 
     def _curtain(self, painter, frame):
         target = self._target('a', frame)
-        x = target.x() + round(target.width() * self.fraction)
+        x = self._divider()
         # Dos recortes disjuntos, para que el NoData de B no descubra A.
         for slot, pane in (('a', QRect(frame.x(), frame.y(), x - frame.x(), frame.height())),
                            ('b', QRect(x, frame.y(), frame.right() + 1 - x, frame.height()))):
             if pane.intersects(target):
                 painter.save()
                 painter.setClipRect(pane, Qt.IntersectClip)
-                self._picture(painter, slot, target)
+                self._picture(painter, slot, target, frame)
                 painter.restore()
                 self._badge(painter, slot, pane)
         for color, width in ((QColor(13, 36, 55, 160), 4), (Qt.white, 2)):
@@ -165,40 +240,85 @@ class _Viewer(QWidget):
         elif self.mode == 'swipe':
             self._curtain(painter, frame)
         elif self.mode == 'pair':
-            width = (frame.width() - 3) // 2
-            for slot, left in (('a', frame.left()), ('b', frame.right() - width + 1)):
-                pane = QRect(left, frame.y(), width, frame.height())
-                self._picture(painter, slot, self._target(slot, pane))
+            for slot, pane in zip(('a', 'b'), self._panes()):
+                self._picture(painter, slot, self._target(slot, pane), pane)
                 self._badge(painter, slot, pane)
             painter.setPen(QColor('#b2c4cd'))
             painter.drawLine(frame.center().x(), frame.top(), frame.center().x(), frame.bottom())
         else:
-            self._picture(painter, self.mode, self._target(self.mode, frame))
+            self._picture(painter, self.mode, self._target(self.mode, frame), frame)
             self._badge(painter, self.mode, frame)
         painter.end()
 
+    def _swipe_rect(self):
+        frame = self._frame()
+        return self._target('a', frame).intersected(frame)
+
+    def _divider(self):
+        target = self._swipe_rect()
+        return target.left() + round(target.width() * self.fraction)
+
     def _move(self, x):
-        target = self._target('a', self._frame())
+        target = self._swipe_rect()
         self.fraction = min(1., max(0., (x - target.x()) / target.width()))
         self.update()
 
+    def _on_divider(self, pos):
+        return self.mode == 'swipe' and (self.zoom == 1 or
+               (pos is not None and abs(pos.x() - self._divider()) <= 14))
+
+    def _cursor(self, pos=None):
+        if self._pan is not None:
+            self.setCursor(Qt.ClosedHandCursor)
+        elif self._pressed or self._on_divider(pos):
+            self.setCursor(Qt.SplitHCursor)
+        else:
+            self.setCursor(Qt.OpenHandCursor if self.zoom > 1 else Qt.ArrowCursor)
+
+    def wheelEvent(self, event):
+        delta = event.angleDelta().y() or event.pixelDelta().y()
+        if self.mode and delta:
+            self.magnify(1.5 ** min(4., max(-4., delta / 120.)), event.pos())
+            event.accept()
+        else:
+            super().wheelEvent(event)
+
     def mousePressEvent(self, event):
-        if self.mode == 'swipe' and event.button() == Qt.LeftButton:
+        if self._on_divider(event.pos()) and event.button() == Qt.LeftButton:
             self._pressed = True
             self._move(event.x())
+        elif self.zoom > 1 and event.button() in (Qt.LeftButton, Qt.MiddleButton):
+            slot, frame = self._under(event.pos())
+            size = self._size(slot, frame)
+            self._pan = (event.pos(), self._center, size)
+            self._cursor()
         else:
             super().mousePressEvent(event)
+
+    def _drag(self, pos):
+        start, center, size = self._pan
+        delta = pos - start
+        proposed = center - QPointF(delta.x() / size.width(), delta.y() / size.height())
+        self._center = self._limit(proposed)
+        self.update()
 
     def mouseMoveEvent(self, event):
         if self._pressed and event.buttons() & Qt.LeftButton:
             self._move(event.x())
+        elif self._pan is not None:
+            self._drag(event.pos())
         else:
+            self._cursor(event.pos())
             super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event):
         if self._pressed and event.button() == Qt.LeftButton:
             self._move(event.x())
             self._pressed = False
+        elif self._pan is not None:
+            self._drag(event.pos())
+            self._pan = None
+            self._cursor(event.pos())
         else:
             super().mouseReleaseEvent(event)
 
@@ -211,6 +331,10 @@ class _Viewer(QWidget):
             super().mouseDoubleClickEvent(event)
 
     def keyPressEvent(self, event):
+        factors = {Qt.Key_Plus: 1.5, Qt.Key_Equal: 1.5, Qt.Key_Minus: 1 / 1.5, Qt.Key_0: 0.}
+        if self.mode and event.key() in factors:
+            self.magnify(factors[event.key()])
+            return
         step = .1 if event.modifiers() & Qt.ShiftModifier else .01
         positions = {Qt.Key_Left: self.fraction - step, Qt.Key_Right: self.fraction + step,
                      Qt.Key_Home: 0., Qt.Key_End: 1., Qt.Key_Space: .5}
@@ -303,7 +427,7 @@ class _Scale(QWidget):
 
 class SatelliteCompare(QWidget):
     """Visor sin acceso a red. A y B deben compartir extensión y orientación."""
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, *, sidebar=None):
         super().__init__(parent)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         layout = QVBoxLayout(self)
@@ -312,10 +436,18 @@ class SatelliteCompare(QWidget):
         toolbar = QHBoxLayout()
         toolbar.setSpacing(3)
         layout.addLayout(toolbar)
+        content = QHBoxLayout()
+        content.setSpacing(7)
+        layout.addLayout(content, 1)
+        map_column = QVBoxLayout()
+        map_column.setSpacing(5)
+        content.addLayout(map_column, 2)
         self._viewer = _Viewer(self)
-        layout.addWidget(self._viewer, 1)
+        map_column.addWidget(self._viewer, 1)
         self.scale = _Scale(self)
-        layout.addWidget(self.scale)
+        map_column.addWidget(self.scale)
+        if sidebar is not None:
+            content.addWidget(sidebar, 1)
         self._group = QButtonGroup(self)
         self._buttons = {}
         for mode, title, hint in _MODES:
@@ -328,7 +460,7 @@ class SatelliteCompare(QWidget):
             button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             button.setStyleSheet("""
                 QToolButton { color: #1b4760; background: #f5fafc; border: 1px solid #bbcfd9;
-                              border-radius: 4px; padding: 4px 6px; }
+                              border-radius: 4px; padding: 4px 4px; }
                 QToolButton:hover { background: #dcedf7; border-color: #6ea3bc; }
                 QToolButton:checked { color: white; background: #125976; border-color: #125976; }
                 QToolButton:disabled { color: #78868d; background: #f4f6f7; border-color: #d9e2e6; }
@@ -338,12 +470,44 @@ class SatelliteCompare(QWidget):
             self._buttons[mode] = button
             button.clicked.connect(lambda checked, key=mode: self._select(key))
             toolbar.addWidget(button)
+        toolbar.addSpacing(4)
+        self.zoom_out = self._zoom_action(toolbar, '−', 'Alejar', 1 / 1.5)
+        self.zoom_label = QLabel('1×')
+        self.zoom_label.setAlignment(Qt.AlignCenter)
+        self.zoom_label.setFixedWidth(self.zoom_label.fontMetrics().horizontalAdvance('64,0×') + 4)
+        self.zoom_label.setToolTip('Ampliación respecto a la imagen ajustada al visor')
+        toolbar.addWidget(self.zoom_label)
+        self.zoom_in = self._zoom_action(toolbar, '+', 'Acercar', 1.5)
+        self.zoom_fit = self._zoom_action(toolbar, 'Ajustar', 'Volver a la extensión completa', 0.)
+        self._viewer.zoom_changed.connect(self._sync_zoom)
         self.clear()
+
+    def _zoom_action(self, toolbar, text, tip, factor):
+        button = QToolButton(self)
+        button.setText(text)
+        button.setAccessibleName(tip)
+        button.setToolTip(tip)
+        button.setCursor(Qt.PointingHandCursor)
+        button.setStyleSheet('QToolButton {background:#f5fafc; border:1px solid #bbcfd9;'
+                             'border-radius:4px; padding:4px 4px; color:#1b4760;}'
+                             'QToolButton:hover {background:#dcedf7;}'
+                             'QToolButton:disabled {color:#88949b;}')
+        button.clicked.connect(lambda: self._viewer.magnify(factor))
+        toolbar.addWidget(button)
+        return button
+
+    def _sync_zoom(self, zoom):
+        self.zoom_label.setText((f'{zoom:.1f}'.removesuffix('.0').replace('.', ',') + '×')
+                                if self._viewer.mode else '—')
+        self.zoom_in.setEnabled(bool(self._viewer.mode) and zoom < self._viewer.MAX_ZOOM)
+        self.zoom_out.setEnabled(zoom > 1)
+        self.zoom_fit.setEnabled(zoom > 1)
 
     def _select(self, mode):
         self._viewer.select(mode)
         ramp = self._difference_ramp if mode == 'diff' else self._ramp
-        self.scale.set_ramp(ramp if mode else None, self._units, mode == 'diff')
+        units = 'p. p.' if mode == 'diff' and self._units == 'SSM (%)' else self._units
+        self.scale.set_ramp(ramp if mode else None, units, mode == 'diff')
 
     def set_images(self, first, second, label_a, label_b, difference=None, *,
                    ramp=None, difference_ramp=None, units=''):

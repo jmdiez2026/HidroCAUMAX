@@ -1,5 +1,25 @@
 # HidroCAUMAX
 
+## HidroCAUMAX 1.0.148 · Umbral de escorrentía y comparación de imágenes de satélite (15/12/2026)
+
+- En **Umbral Po**, abre o pliega **Ver tabla detallada** de HidroCAUMAX, MITECO (500 m) y AdrLBallesteros (100 m) de forma independiente. Las dos referencias se calculan al desplegarlas. Puedes comparar las tres tablas sin cambiar la capa elegida para el Método Racional.
+- Cada referencia conserva el Po de su propia malla, incluidas las ediciones. El desglose pondera la superficie de cada intersección dentro de la cuenca. El aporte en milímetros de cada fila es su Po multiplicado por esa superficie y dividido por la superficie válida. La suma de los aportes antes de redondear reproduce el Po medio.
+- El grupo hidrológico, el uso CLC2000, el código SNCZI, la pendiente y el laboreo proceden de la clasificación interna. Si falta esa información, la tabla agrupa las superficies por valor de Po e indica «Sin clasificación interna».
+- En Windows, la chincheta verde sobre fondo blanco queda a la izquierda de Minimizar. La chincheta vertical fija el análisis y la inclinada permite cerrarlo junto con CAUMAX.
+- La primera fila de **Umbral Po** reúne **Recorte capa Po**, **Buffer** y su ancho en metros. La segunda incluye **Editar ráster**, **Rampa** y **Exportar**. El ancho se puede editar en la capa interna. En las otras dos fuentes se muestra la distancia guardada en el recorte.
+- **Satélite** reutiliza la divisoria disponible a su resolución original. Si falta, la delimita con el MDT y las direcciones de CAUMAX de 500 × 500 m y la selecciona al abrir el diálogo. Si falta el punto de cierre o hay varios, márcalo en el mapa o pulsa Esc para cancelar.
+- **Satélite** consulta automáticamente las fechas al abrir el diálogo y al cambiar la divisoria, el buffer, el producto, el tamaño del píxel o los filtros de fechas y nubes. Si modificas varios ajustes seguidos, se aplica la última combinación. Elige las fechas A y B y pulsa **Descargar y comparar** cuando quieras obtener las imágenes.
+- En **Meteorología**, **Meteosat H40B** ofrece tasas instantáneas de lluvia en mm/h y calcula el cambio B − A. La malla de salida de 1 km conserva el detalle del servicio. El sensor tiene 2 km en el nadir y una resolución más gruesa sobre España. Las fechas incluyen la hora UTC. Se ofrecen los instantes publicados, habitualmente cada 10 minutos. Copyright EUMETSAT.
+- **Radar AEMET** permite consultar reflectividad regional en dBZ y lluvia acumulada en 1 o 6 horas. Se utiliza el mapa regional a tamaño completo, con píxel de salida de 400 m. La medición original y el píxel de salida pueden tener resoluciones distintas. Elige dos horas para comparar los colores. La consulta del mapa indica intervalos de la leyenda. El gris claro indica ausencia de señal representada. Fuente © AEMET.
+- En **Forestal**, el índice **BSI** de Sentinel-2 a 20 m ayuda a identificar suelo expuesto. Para valorar el riesgo de erosión hídrica, contrástalo con NDVI, la pendiente, el tipo de suelo y la lluvia.
+- **Sentinel-1 SSM** estima la saturación de los primeros centímetros del suelo en porcentaje a 1 km. La diferencia se indica en puntos porcentuales. La cobertura depende de las pasadas del satélite. El catálogo es público. Para descargar se admite un token temporal de Copernicus Data Space o las variables de entorno HIDROCAUMAX_CDSE_TOKEN o HIDROCAUMAX_CDSE_ACCESS_KEY y HIDROCAUMAX_CDSE_SECRET_KEY. También se puede elegir el GeoTIFF original de cada fecha.
+- **Explicación detallada** abre en el navegador una página local con el significado del producto, las escalas de color, el cálculo e interpretación del cambio y las fuentes. Incluye la comparación activa cuando hay imágenes cargadas.
+- Con **Cargar en QGIS** marcado se conserva la última descarga de cada producto del proyecto activo. Después de cargar correctamente todas las imágenes nuevas se retiran los grupos anteriores de ese producto y se eliminan sus GeoTIFF, auxiliares y registros de consulta verificados. Se respetan las exportaciones, los datos de proyectos portables y los archivos en uso. Cambiar los filtros o cancelar la descarga conserva las capas anteriores.
+- El mapa y la escala ocupan dos tercios del visor. Usa la rueda o **+** y **−** para ampliar o reducir la imagen, arrastra para desplazarte y pulsa **Ajustar** para volver a la extensión completa. A, B y la diferencia comparten el encuadre. En **Cortina**, arrastra la línea para moverla.
+- **Interpretación** explica las fechas, la nubosidad de las teselas, la cobertura válida y el cambio en la zona elegida. CLC2000 y HYSOGs describen la cuenca cuando hay información local suficiente. El zoom conserva las estadísticas de la zona completa.
+- **Lluvia previa · NASA POWER** está activada al inicio. Al descargar las imágenes, se envían a NASA POWER las coordenadas redondeadas de un punto de la cuenca y el intervalo de consulta. Desmarca la opción antes de descargar si prefieres omitir esta consulta. Se presentan las estimaciones regionales de los 7 y 30 días UTC completos anteriores a cada imagen y, si la serie está completa, la referencia de 1991 a 2020 para los 30 días.
+- En **Rásteres Morfología y Drenaje**, los controles se reparten en filas según el ancho disponible. El deslizador de transparencia es más corto y conserva su intervalo del 0 al 100 %. El botón se llama **Exportar rásteres**.
+
 ## HidroCAUMAX 1.0.147 · Fijar la ventana de análisis (15/12/2026)
 
 - Usa la chincheta de la esquina superior derecha del análisis de caudales máximos (SNCZI) o del Método Racional (IC-5.2). Con la chincheta verde, el análisis permanece en primer plano y sigue abierto al cerrar su ventana de CAUMAX. Con la chincheta inclinada, ambas ventanas se cierran juntas al cerrar CAUMAX. Puedes cerrar solo el análisis en cualquier momento.
@@ -34,7 +54,7 @@
 - En la barra de HidroCAUMAX, **Satélite** permite elegir una divisoria, añadir un buffer de 1 km por defecto y consultar las imágenes disponibles. Con 0 km se recorta únicamente el interior de la cuenca. El contorno de consulta se puede previsualizar en el mapa.
 - En **Forestal**, [Sentinel-2 L2A](https://registry.opendata.aws/sentinel-2-l2a-cogs/) ofrece color natural y NDVI a 10 m, NDMI y NBR a 20 m. Puedes limitar la nubosidad de las teselas, enmascarar nubes y sombras y elegir un píxel de salida mayor.
 - En **Meteorología**, [NASA GIBS](https://nasa-gibs.github.io/gibs-api-docs/available-visualizations/) ofrece imágenes de temperatura terrestre diurna y nocturna, nubosidad, temperatura del tope de las nubes, tasa de precipitación y cubierta de nieve. Son imágenes en color con leyenda. El catálogo indica las fechas publicadas y se comprueba la cobertura de la cuenca al descargar. IMERG representa una tasa en mm/h, distinta de la precipitación diaria acumulada.
-- Elige un intervalo de hasta 366 días o activa **Buscar alrededor de cada fecha** para comparar épocas de años diferentes. Pulsa **Buscar fechas** y selecciona las observaciones A y B. Desmarca **Comparar** para obtener una sola imagen.
+- Elige un intervalo de hasta 366 días o activa **Buscar alrededor de cada fecha** para comparar épocas de años diferentes. Espera a que se actualice la lista y selecciona las observaciones A y B. Desmarca **Comparar** para obtener una sola imagen.
 - **Descargar y comparar** crea una carpeta por consulta con los GeoTIFF alineados y un registro de la consulta. Permite mostrar las capas en QGIS y comparar las fechas mediante cortina o lado a lado. Para los índices, la diferencia B − A y las medias se calculan sobre los píxeles válidos en ambas fechas, incluido el buffer. El cambio de NBR utiliza ese mismo orden.
 - Las consultas utilizan servicios públicos por Internet. La búsqueda de Sentinel-2 transmite la extensión y los filtros a Earth Search. Los recortes se procesan localmente. Las imágenes cargadas en QGIS se incorporan al archivo de la aplicación correspondiente al guardar.
 
@@ -547,7 +567,7 @@ Véase [verificación v1.0.36](docs/verification-1.0.36.md).
 
 Véase [verificación v1.0.35](docs/verification-1.0.35.md).
 
-Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y análisis de cuencas, selección de MDT, morfología, curva hipsométrica, umbral de escorrentía P₀, precipitación diaria máxima Pd y consultas de cuantiles. En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.147**.
+Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y análisis de cuencas, selección de MDT, morfología, curva hipsométrica, umbral de escorrentía P₀, precipitación diaria máxima Pd y consultas de cuantiles. En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.148**.
 
 **Cuenca hidrográfica** admite las capas configuradas manualmente en CAUMAX, incluidas las de 25 m. MDT y direcciones pueden tener distinta extensión si comparten origen, resolución y CRS y cubren toda la cuenca. Se conservan la máscara, divisoria, área y caudal nativos, sin remuestrear ni modificar los archivos. La divisoria de 25 m de la última consulta sustituye a la anterior en QGIS. Véase la [verificación de 1.0.16](docs/verification-1.0.16.md).
 
@@ -684,7 +704,7 @@ AEMET · precipitación (inventario histórico), Tramos de ríos · Pfafstetter 
 - La interpretación morfológica funciona localmente y sin conexión. No necesita claves, cuentas ni servicios de IA.
 - En **Windows de 64 bits**, TauDEM 5.5.0, MPI y sus bibliotecas y datos de GDAL/PROJ están incluidos en el ZIP y se preparan automáticamente. Se reutilizan las bibliotecas de ejecución de C++ de QGIS/Windows. En Linux y macOS se utilizan los motores GRASS o TauDEM/MPI disponibles en esa instalación.
 
-La versión v1.0.147 se distribuye en el canal **estable** (`experimental=False`). El código contiene controles de cobertura, NoData y errores. Sus resultados deben revisarse con las fuentes y la resolución de cada proyecto.
+La versión v1.0.148 se distribuye en el canal **estable** (`experimental=False`). El código contiene controles de cobertura, NoData y errores. Sus resultados deben revisarse con las fuentes y la resolución de cada proyecto.
 
 ## Instalación
 
@@ -693,9 +713,9 @@ La versión v1.0.147 se distribuye en el canal **estable** (`experimental=False`
 
 Si ya usas HidroCAUMAX, pulsa **Actualizar** en su barra de herramientas de QGIS. El complemento oficial CAUMAX se instala y administra por separado.
 
-Descargas de la versión **v1.0.147**:
+Descargas de la versión **v1.0.148**:
 
-- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.147/HidroCAUMAX_v1_0_147.zip).
+- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.148/HidroCAUMAX_v1_0_148.zip).
 
 **Instalación mediante ZIP en Windows, Linux y macOS**
 
@@ -861,7 +881,7 @@ No se incluyen capas de proyectos, sesiones guardadas, cachés, credenciales ni 
 El empaquetado utiliza **Python 3.10 o posterior** y su biblioteca estándar; no necesita iniciar QGIS:
 
 ```text
-python scripts/build_release.py --output dist --tag v1.0.147
+python scripts/build_release.py --output dist --tag v1.0.148
 ```
 
 Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. Los archivos resultantes quedan fuera del control de versiones mediante `.gitignore`.
@@ -869,8 +889,8 @@ Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. L
 Para añadir el instalador Windows se necesitan **NSIS (`makensis`) y 7-Zip (`7z` o `7zz`)** en la máquina de compilación. No se requiere Python en el equipo donde se ejecuta el instalador:
 
 ```text
-python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_147.zip --manifest dist/release_manifest.json --output-dir dist
-python scripts/build_release.py --output dist --tag v1.0.147 --reuse-zip dist/HidroCAUMAX_v1_0_147.zip --installer dist/HidroCAUMAX_v1_0_147_Setup.exe --installer-manifest dist/installer_manifest.json
+python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_148.zip --manifest dist/release_manifest.json --output-dir dist
+python scripts/build_release.py --output dist --tag v1.0.148 --reuse-zip dist/HidroCAUMAX_v1_0_148.zip --installer dist/HidroCAUMAX_v1_0_148_Setup.exe --installer-manifest dist/installer_manifest.json
 ```
 
 El empaquetador verifica los archivos realmente contenidos en el EXE frente al ZIP, registra las fuentes y la versión del compilador y añade el instalador a las sumas SHA-256 y la página de descarga. El ZIP es reproducible byte a byte; no se presupone que dos versiones distintas de NSIS produzcan un EXE idéntico.

@@ -3,23 +3,31 @@ from datetime import date
 from pathlib import Path
 
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import QDate, QLocale, QSignalBlocker, Qt, QUrl
+from qgis.PyQt.QtCore import QDate, QLocale, QSignalBlocker, Qt, QTimer, QUrl
 from qgis.PyQt.QtGui import QColor, QDesktopServices
 from qgis.PyQt.QtWidgets import (QCheckBox, QComboBox, QDateEdit, QDialog, QDoubleSpinBox,
-    QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QProgressBar,
+    QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QMessageBox, QLabel, QLineEdit, QProgressBar,
     QPushButton, QScrollArea, QSizePolicy, QSpinBox, QVBoxLayout, QWidget)
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsGeometry, QgsProject,
                        QgsTask, QgsWkbTypes)
 from qgis.gui import QgsMapCanvas, QgsRubberBand
 
-from . import satellite_gibs, satellite_output, satellite_sentinel, satellite_stats
+from . import (satellite_gibs, satellite_output, satellite_radar, satellite_rainfall,
+               satellite_sentinel, satellite_ssm, satellite_stats)
 from .satellite_area import boundaries, freeze_area
 from .satellite_compare import SatelliteCompare
+from .satellite_interpretation import SatelliteInterpretation
 from .storage_layout import results_directory
 
 
+_SOURCES = ((satellite_sentinel, satellite_ssm), (satellite_gibs, satellite_rainfall, satellite_radar))
+_PRODUCTS = {item['id']: (provider, item) for modules in _SOURCES
+             for provider in modules for item in provider.PRODUCTS}
+
+
 def _day(iso):
-    return date.fromisoformat(iso).strftime('%d/%m/%Y')
+    text = date.fromisoformat(iso[:10]).strftime('%d/%m/%Y')
+    return text if len(iso) == 10 else text + ' ' + iso[11:16] + ' UTC'
 
 
 def _number(value, digits=1):
@@ -39,11 +47,12 @@ def _windows(first, last, radius, today):
 
 
 class SatelliteTask(QgsTask):
-    def __init__(self, mode, provider, params, callback):
-        title = 'Buscar fechas' if mode == 'search' else 'Descargar imágenes'
+    def __init__(self, mode, provider, params, callback, access=None):
+        title = 'Fechas disponibles' if mode == 'search' else 'Descargar imágenes'
         super().__init__('HidroCAUMAX · Satélite · ' + title, QgsTask.CanCancel)
         self.mode, self.provider, self.params, self.callback = mode, provider, params, callback
         self.error, self.result = '', None
+        self.access = access or {}
 
     def run(self):
         try:
@@ -59,12 +68,14 @@ class SatelliteTask(QgsTask):
                 self.result = groups
             else:
                 self.result = satellite_output.download(self.provider, *self.params,
-                                                        self.isCanceled, self.setProgress)
+                                                        self.isCanceled, self.setProgress, **self.access)
             return True
         except InterruptedError:
             self.error = 'Consulta cancelada.'
         except Exception as error:
             self.error = str(error) or 'No se pudo completar la consulta.'
+        finally:
+            self.access.clear()
         return False
 
     def finished(self, ok):
@@ -109,12 +120,17 @@ def _box():
 
 
 class SatelliteDialog(QDialog):
-    def __init__(self, iface):
+    def __init__(self, iface, *, preferred_id=None, cover_source=None):
         super().__init__(iface.mainWindow())
         self.iface = iface
+        self._cover_source = cover_source
         self.project = QgsProject.instance()
         self._task = self._area = self._rubber = self._output = self._grid = None
         self._dates = ([], [])
+        self._search_timer = QTimer(self)
+        self._search_timer.setSingleShot(True)
+        self._search_timer.setInterval(300)
+        self._search_timer.timeout.connect(self._search)
         self._disposed = False
         self.setWindowTitle('HidroCAUMAX · Satélite')
         self.setWindowFlag(Qt.WindowMaximizeButtonHint, True)
@@ -128,10 +144,9 @@ class SatelliteDialog(QDialog):
             QPushButton {padding: 4px 8px; border: 1px solid #a9c2ce; border-radius: 4px;
                          background: #f3f9fc; color: #154e69;}
             QPushButton:hover {background: #e0f0f8;}
-            QPushButton#satFind {background: #155878; color: white; border-color: #155878;}
             QPushButton#satSave {background: #106d51; color: white; font-weight: bold; border-color: #106d51;}
-            QPushButton#satSave:hover, QPushButton#satFind:hover {background: #22816f;}
-            QPushButton:disabled, QPushButton#satSave:disabled, QPushButton#satFind:disabled
+            QPushButton#satSave:hover {background: #22816f;}
+            QPushButton:disabled, QPushButton#satSave:disabled
                 {color: #77868d; background: #eaf0f3; border-color: #d3dee3;}
             QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit, QLineEdit {min-height: 23px;}
         """)
@@ -159,7 +174,7 @@ class SatelliteDialog(QDialog):
         form.addWidget(self.settings)
         self.boundary = _combo()
         self.refresh = _button('↻', self.refresh_boundaries)
-        self.refresh.setToolTip('Actualizar las divisorias disponibles en QGIS')
+        self.refresh.setToolTip('Actualizar las divisorias de QGIS y las fechas disponibles')
         self.refresh.setAccessibleName(self.refresh.toolTip())
         self.buffer = QDoubleSpinBox()
         self.buffer.setLocale(QLocale(QLocale.Spanish, QLocale.Spain))
@@ -168,7 +183,6 @@ class SatelliteDialog(QDialog):
         self.buffer.setSingleStep(.25)
         self.buffer.setSuffix(' km')
         self.buffer.setValue(1.)
-        self.buffer.setKeyboardTracking(False)
         self.buffer.setToolTip('Franja exterior de la divisoria. Usa 0 km para recortar solo la cuenca.')
         self.area_info = _label()
         self.area_info.setToolTip('El recorte cubre la cuenca y el buffer. Con dos índices puedes consultar cada zona por separado.')
@@ -182,7 +196,8 @@ class SatelliteDialog(QDialog):
         self.source.addItems(['Forestal', 'Meteorología'])
         self.product = _combo()
         self.resolution = QComboBox()
-        self.resolution.setToolTip('Tamaño del píxel de salida. Aumentarlo reduce el tamaño del archivo.')
+        self.resolution.setToolTip('El primer valor conserva el máximo detalle disponible. La malla de salida '
+                                   'no aumenta la resolución real del sensor.')
         g.addWidget(QLabel('Ámbito'), 2, 0)
         g.addWidget(self.source, 2, 1)
         g.addWidget(self.product, 2, 2, 1, 4)
@@ -209,10 +224,8 @@ class SatelliteDialog(QDialog):
         self.cloud.setSuffix(' %')
         self.cloud.setToolTip('Nubosidad máxima de toda la tesela Sentinel-2.')
         self.cloud_label = QLabel('Nubes máx.')
-        self.search = _button('Buscar fechas', self._search, 'satFind')
-        self.search.setToolTip('Consulta el catálogo público con las fechas y la extensión de la zona.')
         for col, widget in enumerate((QLabel('Desde'), self.first, QLabel('Hasta'), self.last,
-                                      self.cloud_label, self.cloud, self.search)):
+                                      self.cloud_label, self.cloud)):
             g.addWidget(widget, 0, col)
         self.near = QCheckBox('Buscar alrededor de cada fecha')
         self.near.setToolTip('Para comparar estaciones o años diferentes, busca dos ventanas independientes.')
@@ -231,7 +244,7 @@ class SatelliteDialog(QDialog):
         options.addWidget(self.radius)
         options.addStretch()
         options.addWidget(self.mask)
-        g.addLayout(options, 1, 0, 1, 7)
+        g.addLayout(options, 1, 0, 1, 6)
         g.setColumnStretch(1, 1)
         g.setColumnStretch(3, 1)
 
@@ -252,6 +265,9 @@ class SatelliteDialog(QDialog):
         self.browse = _button('Elegir…', self._browse)
         self.load_map = QCheckBox('Cargar en QGIS')
         self.load_map.setChecked(True)
+        self.load_map.setToolTip(
+            'Al cargar las nuevas fechas se retiran de QGIS los grupos anteriores del mismo producto '
+            'y se borran sus archivos de descarga. Se conservan las exportaciones y los archivos en uso.')
         path_layout = QHBoxLayout()
         path_layout.setSpacing(7)
         path_layout.addWidget(QLabel('Carpeta'))
@@ -329,8 +345,14 @@ class SatelliteDialog(QDialog):
         self.tolerance.valueChanged.connect(self._classify)
         form.addWidget(self.balance)
         self.balance.hide()
-        self.compare = SatelliteCompare()
+        self.interpretation = SatelliteInterpretation()
+        self.compare = SatelliteCompare(sidebar=self.interpretation)
         form.addWidget(self.compare, 1)
+        self.credit = _label()
+        self.credit.setAlignment(Qt.AlignLeft)
+        self.credit.setTextFormat(Qt.RichText)
+        self.credit.hide()
+        form.addWidget(self.credit)
         self.source.currentIndexChanged.connect(self._source_changed)
         self.product.currentIndexChanged.connect(self._product_changed)
         self.boundary.currentIndexChanged.connect(self._area_changed)
@@ -339,13 +361,12 @@ class SatelliteDialog(QDialog):
         self.show_area.toggled.connect(self._draw_area)
         self.near.toggled.connect(self.radius.setEnabled)
         for signal in (self.first.dateChanged, self.last.dateChanged, self.cloud.valueChanged,
-                       self.radius.valueChanged, self.near.toggled):
+                       self.radius.valueChanged, self.near.toggled, self.mask.toggled):
             signal.connect(self._reset_dates)
-        for signal in (self.pair.toggled, self.date_a.currentIndexChanged, self.date_b.currentIndexChanged,
-                       self.mask.toggled):
+        for signal in (self.pair.toggled, self.date_a.currentIndexChanged, self.date_b.currentIndexChanged):
             signal.connect(self._selection)
         self._source_changed()
-        self.refresh_boundaries()
+        self.refresh_boundaries(preferred_id=preferred_id)
         self.project.layersWillBeRemoved.connect(self._removed)
         self.project.cleared.connect(self._cleared)
         screen = self.screen() if hasattr(self, 'screen') else QgsApplication.primaryScreen()
@@ -353,43 +374,57 @@ class SatelliteDialog(QDialog):
         self.resize(min(825, rect.width() - 24), min(805, rect.height() - 60))
 
     def _provider(self):
-        return satellite_sentinel if self.source.currentIndex() == 0 else satellite_gibs
+        return _PRODUCTS[self.product.currentData()][0]
 
     def _product(self):
-        return self._provider().PRODUCTS[self.product.currentIndex()]
+        return _PRODUCTS[self.product.currentData()][1]
 
     def _source_changed(self, *_):
-        provider = self._provider()
         with QSignalBlocker(self.product):
             self.product.clear()
-            for item in provider.PRODUCTS:
-                self.product.addItem(item['label'], item['id'])
-        for widget in (self.cloud_label, self.cloud, self.mask):
-            widget.setVisible(provider is satellite_sentinel)
+            for provider in _SOURCES[self.source.currentIndex()]:
+                for item in provider.PRODUCTS:
+                    self.product.addItem(item['label'], item['id'])
         self._product_changed()
 
     def _product_changed(self, *_):
         product = self._product()
         self.note.setText(product['note'])
+        # Use the last two days for frequent acquisitions on an untouched default range.
+        today = QDate.currentDate()
+        recent = product['id'] == 'h40b' or product['id'].startswith('aemet_')
+        if self.last.date() == today and not self.near.isChecked():
+            with QSignalBlocker(self.first):
+                if recent and self.first.date() == today.addMonths(-2):
+                    self.first.setDate(today.addDays(-1))
+                    self._recent_default = True
+                elif not recent and getattr(self, '_recent_default', False):
+                    if self.first.date() == today.addDays(-1):
+                        self.first.setDate(today.addMonths(-2))
+                    self._recent_default = False
         self.product.setToolTip(product['label'])
-        self.legend.setVisible(bool(product.get('legend')))
+        provider = self._provider()
+        for widget in (self.cloud_label, self.cloud, self.mask):
+            widget.setVisible(provider is satellite_sentinel)
+        self.legend.setText({satellite_rainfall: 'H40B ↗', satellite_radar: 'AEMET ↗',
+                             satellite_ssm: 'Acceso ↗'}.get(provider, 'Leyenda NASA ↗'))
+        self.legend.setVisible(bool(product.get('legend')) or provider is satellite_ssm)
         with QSignalBlocker(self.resolution):
             self.resolution.clear()
             for multiple in (1, 2, 4, 8, 16):
                 size = product['resolution'] * multiple
                 self.resolution.addItem(f'{size} m', size)
-        self._reset_dates()
         self._update_grid()
 
     def _legend(self, *_):
-        link = self._product().get('legend')
+        link = satellite_ssm.TOKEN_URL if self._provider() is satellite_ssm else self._product().get('legend')
         if link:
             QDesktopServices.openUrl(QUrl(link))
 
-    def refresh_boundaries(self, *_):
-        if self._task is not None or self._disposed:
+    def refresh_boundaries(self, *clicked, preferred_id=None):
+        if self._disposed or (self._task is not None and self._task.mode == 'download'):
             return
-        old_id = self.boundary.currentData()
+        selected_id = preferred_id or self.boundary.currentData()
         getter = getattr(self.iface, 'activeLayer', None)
         layers = boundaries(self.project, getter() if callable(getter) else None)
         with QSignalBlocker(self.boundary):
@@ -398,9 +433,12 @@ class SatelliteDialog(QDialog):
                 self.boundary.addItem(layer.name(), layer.id())
             if not layers:
                 self.boundary.addItem('No hay divisorias cargadas', None)
-            elif old_id and self.boundary.findData(old_id) >= 0:
-                self.boundary.setCurrentIndex(self.boundary.findData(old_id))
+            elif selected_id and self.boundary.findData(selected_id) >= 0:
+                self.boundary.setCurrentIndex(self.boundary.findData(selected_id))
+        previous = self._area
         self._area_changed()
+        if self._area is not None and previous == self._area and (not self._dates[0] or clicked):
+            self._reset_dates()
 
     def _area_changed(self, *_):
         area, message = None, ''
@@ -411,7 +449,6 @@ class SatelliteDialog(QDialog):
                 message = str(error)
         if self._area != area or area is None:
             self._area = area
-            self._reset_dates()
             self._update_grid()
             self._draw_area()
         if message:
@@ -424,7 +461,7 @@ class SatelliteDialog(QDialog):
     def _update_grid(self, *_):
         self._grid = None
         if self._area is None:
-            self.area_info.setText('Delimita la cuenca en IC-5.2 o SNCZI y pulsa ↻ para actualizar.')
+            self.area_info.setText('Pulsa Satélite para delimitar la cuenca o ↻ para actualizar las divisorias.')
         else:
             area = self._area
             try:
@@ -434,9 +471,8 @@ class SatelliteDialog(QDialog):
                     f"   ·   Malla {self._grid['width']} × {self._grid['height']} píxeles")
             except ValueError as error:
                 self.area_info.setText(str(error))
-        self.search.setEnabled(self._grid is not None)
         self.show_area.setEnabled(self._area is not None)
-        self._selection()
+        self._reset_dates()
 
     def _clear_rubber(self):
         rubber, self._rubber = self._rubber, None
@@ -465,6 +501,8 @@ class SatelliteDialog(QDialog):
 
     def _clear_view(self):
         self.compare.clear()
+        self.credit.hide()
+        self.interpretation.clear(self.product.currentData())
         self.expand_view.setChecked(False)
         self.expand_view.hide()
         self.balance.hide()
@@ -474,14 +512,25 @@ class SatelliteDialog(QDialog):
         self.open_folder.setEnabled(False)
 
     def _reset_dates(self, *_):
+        # Drop the old callback immediately, including when a network request
+        # is still finishing. Only the last settled combination can fill A/B.
+        self._search_timer.stop()
+        if self._disposed:
+            return
+        if self._task is not None and self._task.mode == 'search':
+            self._detach_task()
         self._dates = ([], [])
         for combo in (self.date_a, self.date_b):
             with QSignalBlocker(combo):
                 combo.clear()
                 combo.addItem('Sin fechas', None)
         self._selection()
-        self.status.setText('Pulsa «Buscar fechas» para consultar el catálogo sobre la zona seleccionada.'
-                            if self._area else 'Selecciona la divisoria de una cuenca para comenzar.')
+        if not self._grid:
+            self.status.setText(self.area_info.text() if self._area else
+                                'Selecciona la divisoria de una cuenca para comenzar.')
+            return
+        self.status.setText('Actualizando las fechas disponibles…')
+        self._search_timer.start()
 
     def _selection(self, *_):
         self._clear_view()
@@ -503,7 +552,12 @@ class SatelliteDialog(QDialog):
                 counts = (str(len(self._dates[0])) if self._dates[0] is self._dates[1] else
                           f'{len(self._dates[0])} para A y {len(self._dates[1])} para B')
                 text = 'Fechas disponibles en el catálogo · ' + counts + '. '
-                if self._provider() is satellite_gibs:
+                if self._provider() in (satellite_radar, satellite_rainfall):
+                    latest = max(days[-1]['date'] for days in self._dates if days)
+                    text += 'Última disponible en la consulta · ' + _day(latest)
+                    if self._provider() is satellite_radar:
+                        text += ' · ' + self._dates[0][0]['detail']
+                elif self._provider() in (satellite_gibs, satellite_ssm):
                     text += 'La cobertura local de cada día se comprueba al descargar.'
                 else:
                     text += 'La nubosidad indicada corresponde a la tesela completa.'
@@ -529,13 +583,13 @@ class SatelliteDialog(QDialog):
                 combo.setCurrentIndex(index if days else 0)
         self._selection()
 
-    def _search(self, *_):
-        if self._task is not None:
+    def _search(self):
+        if self._disposed or self._task is not None:
             return
         self._area_changed()
+        self._search_timer.stop()
         if not self._grid:
             return
-        self._reset_dates()
         try:
             windows = _windows(self.first.date(), self.last.date(),
                                self.radius.value() if self.near.isChecked() else None, QDate.currentDate())
@@ -545,6 +599,7 @@ class SatelliteDialog(QDialog):
         self._start('search', (self._product()['id'], self._area.bounds, windows, self.cloud.value()))
 
     def _show_dates(self, groups):
+        self._search_timer.stop()
         if not groups[0] and not groups[-1]:
             self.status.setText('No se encontraron imágenes. Amplía el intervalo o revisa los filtros.')
             return
@@ -556,12 +611,14 @@ class SatelliteDialog(QDialog):
         with QSignalBlocker(self.pair):
             self.pair.setChecked(pair)
         a, b = 0, len(second) - 1
+        if len(groups) == 1 and self._provider() in (satellite_radar, satellite_rainfall):
+            a = max(0, b - 1)
         if len(groups) == 2 and pair:
             # Choose the closest actual acquisition in each independent window.
             def closest(days, target, exclude=''):
                 candidates = [i for i, d in enumerate(days) if d['date'] != exclude]
                 return min(candidates, key=lambda i: abs(target.daysTo(
-                    QDate.fromString(days[i]['date'], Qt.ISODate)))) if candidates else None
+                    QDate.fromString(days[i]['date'][:10], Qt.ISODate)))) if candidates else None
             a = closest(first, self.first.date())
             b = closest(second, self.last.date(), first[a]['date'])
             if b is None:
@@ -585,7 +642,7 @@ class SatelliteDialog(QDialog):
         old = self._area
         self._area_changed()
         if old != self._area or not self._grid:
-            self.status.setText('La divisoria ha cambiado. Vuelve a buscar las fechas.')
+            self.status.setText('La divisoria ha cambiado. Actualizando las fechas disponibles…')
             return
         folder = Path(self.folder.text().strip()).expanduser()
         if not folder.is_absolute() or (folder.exists() and not folder.is_dir()):
@@ -594,25 +651,59 @@ class SatelliteDialog(QDialog):
         scenes = [self._dates[0][self.date_a.currentIndex()]]
         if self.pair.isChecked():
             scenes.append(self._dates[1][self.date_b.currentIndex()])
+        access = {}
+        if self._provider() is satellite_ssm and not satellite_ssm.available_credentials():
+            access = self._choose_ssm_access(scenes)
+            if not access or self._disposed or self._task is not None or self._area != old:
+                return
         self._start('download', (self._product(), scenes, self._area, self._grid, folder,
-                                 self.mask.isChecked() and self._provider() is satellite_sentinel))
+                                 self.mask.isChecked() and self._provider() is satellite_sentinel), access)
 
-    def _busy(self, busy):
-        for card in (self.settings, self.search_box, self.pair_box):
-            card.setEnabled(not busy)
+    def _choose_ssm_access(self, scenes):
+        box = QMessageBox(self)
+        box.setWindowTitle('Humedad superficial del suelo · Copernicus')
+        box.setText('Usa un token temporal de Copernicus Data Space o selecciona los GeoTIFF originales.')
+        box.setInformativeText('La cuenta es gratuita. El token solo se usa para esta descarga.\n\n' +
+                               '\n'.join(scene['filename'] for scene in scenes))
+        token = box.addButton('Token temporal', QMessageBox.AcceptRole)
+        files = box.addButton('GeoTIFF locales', QMessageBox.ActionRole)
+        portal = box.addButton('Portal Copernicus', QMessageBox.HelpRole)
+        box.addButton(QMessageBox.Cancel)
+        box.exec_()
+        if box.clickedButton() is token:
+            value, ok = QInputDialog.getText(self, 'Copernicus Data Space', 'Token de acceso temporal',
+                                              QLineEdit.Password)
+            if ok and value.strip():
+                return dict(token=value.strip())
+        elif box.clickedButton() is files:
+            paths = []
+            for scene in scenes:
+                path, _ = QFileDialog.getOpenFileName(self, 'Selecciona ' + scene['filename'],
+                                                      '', 'SSM (*.tif *.tiff)')
+                if not path:
+                    return
+                paths.append(path)
+            return dict(local_files=paths)
+        elif box.clickedButton() is portal:
+            QDesktopServices.openUrl(QUrl(satellite_ssm.BROWSER_URL))
+
+    def _busy(self, busy, *, searching=False):
+        for card in (self.settings, self.search_box):
+            card.setEnabled(not busy or searching)
+        self.pair_box.setEnabled(not busy)
         self.save.setEnabled(not busy and bool(self._dates[0]) and self._grid is not None)
         self.cancel.setVisible(busy)
         self.cancel.setEnabled(busy)
         self.progress.setVisible(busy)
 
-    def _start(self, mode, params):
+    def _start(self, mode, params, access=None):
         self._clear_view()
-        self._busy(True)
+        self._busy(True, searching=mode == 'search')
         self.progress.setRange(0, 0 if mode == 'search' else 100)
         self.progress.setValue(0)
         self.status.setText('Buscando fechas disponibles…' if mode == 'search' else
                             'Descargando y recortando las imágenes en la misma malla…')
-        task = self._task = SatelliteTask(mode, self._provider(), params, self._finished)
+        task = self._task = SatelliteTask(mode, self._provider(), params, self._finished, access)
         task.progressChanged.connect(self._progress)
         if not QgsApplication.taskManager().addTask(task):
             self._task = None
@@ -635,12 +726,15 @@ class SatelliteDialog(QDialog):
         self._task = None
         self._busy(False)
         if not ok or task.isCanceled():
-            self.status.setText('Consulta cancelada.' if task.isCanceled() else task.error[:450])
+            message = 'Consulta cancelada.' if task.isCanceled() else task.error[:450]
+            if task.mode == 'search':
+                message += ' Pulsa ↻ para reintentar.'
+            self.status.setText(message)
             return
         try:
             if self._area != self._read_area():
                 self._area_changed()
-                self.status.setText('La divisoria cambió durante la consulta. Vuelve a buscar las fechas.')
+                self.status.setText('La divisoria cambió durante la consulta. Actualizando las fechas…')
                 if task.mode == 'download':
                     self._offer_folder(task.result['folder'])
                 return
@@ -662,10 +756,23 @@ class SatelliteDialog(QDialog):
         days = [_day(row['day']) for row in result['rows'] if row['label'] in ('A', 'B')]
         self.expand_view.show()
         scale = {}
-        if result['product']['kind'] == 'index':
-            key = result['product']['id']
+        product = result['product']
+        key = product['id']
+        from html import escape
+        credit = escape(product.get('credit', ''))
+        if key.startswith('aemet_'):
+            from .satellite_palettes import RADAR_PPI, RADAR_RAIN
+            classes = RADAR_PPI if key == 'aemet_ppi' else RADAR_RAIN
+            unit = 'dBZ' if key == 'aemet_ppi' else 'mm'
+            credit += ' · ' + escape(result['rows'][0].get('scene', '').split(' · ')[0])
+            credit += f' · Umbrales en {unit} · Gris claro sin señal representada<br>'
+            credit += ' &nbsp; '.join(f'<span style="color:#{color}">■</span>&nbsp;' +
+                                     str(limit).replace('.', ',') for limit, color in classes)
+        self.credit.setText(credit)
+        self.credit.setVisible(bool(credit))
+        if product['kind'] in ('index', 'rate', 'soil'):
             scale = dict(ramp=satellite_output.palette(key), difference_ramp=satellite_output.palette(key, True),
-                         units=key.split('_')[-1].upper())
+                         units={'s1_ssm': 'SSM (%)', 'h40b': 'mm/h'}.get(key, key.split('_')[-1].upper()))
         self.compare.set_images(previews[0], previews[1] if len(days) > 1 else None,
                                 days[0], days[1] if len(days) > 1 else '',
                                 previews[2] if len(previews) > 2 else None, **scale)
@@ -676,9 +783,15 @@ class SatelliteDialog(QDialog):
             try:
                 satellite_output.publish(result, self.project)
                 parts.append('En QGIS')
+                if result.get('replaced'):
+                    parts.append('Fechas anteriores sustituidas')
+                if result.get('cleanup_warning'):
+                    parts.append('Limpieza incompleta. ' + result['cleanup_warning'])
             except Exception as error:
                 parts.append('QGIS no pudo cargar las capas. ' + str(error))
         self._outcome = '  ·  '.join(parts)
+        cover = self._cover_source(self._area.boundary) if self._cover_source else None
+        self.interpretation.load(result, self._area, self.mask.isChecked(), cover)
         if 'zones' in stats:
             self._zones = stats['zones']
             self._values = result['zone_values']
@@ -694,6 +807,8 @@ class SatelliteDialog(QDialog):
             self._classify()
         else:
             self._summary(stats, pair)
+            zone = 'Cuenca y buffer' if self._area.buffer_m else 'Cuenca'
+            self.interpretation.set_zone(stats, zone)
 
     def _summary(self, stats, pair):
         prefix = 'Cobertura común' if pair else 'Cobertura'
@@ -703,7 +818,10 @@ class SatelliteDialog(QDialog):
         parts = [f'{prefix} {percent} %']
         for key, label in (('mean_a', 'Media A'), ('mean_b', 'Media B'), ('change', 'Cambio B − A')):
             if stats.get(key) is not None:
-                parts.append(label + ' ' + _number(stats[key], 4))
+                units = {'s1_ssm': ' p. p.' if key == 'change' else ' %', 'h40b': ' mm/h'}
+                unit = units.get(self.product.currentData(), '')
+                tiny = self.product.currentData() == 'h40b' and 0 < abs(stats[key]) < .1
+                parts.append(label + ' ' + _number(stats[key], 2 if unit and not tiny else 4) + unit)
         if not stats['valid_cells']:
             parts.append('Sin píxeles comunes para calcular cambios')
         if stats.get('coarse'):
@@ -727,6 +845,7 @@ class SatelliteDialog(QDialog):
         self.emphasize.setEnabled(alpha is not None)
         self.compare.emphasize(alpha if self.emphasize.isChecked() else None)
         self._summary(stats, True)
+        self.interpretation.set_zone(stats, self.zone.currentText())
         for key, label in (('loss', 'Descenso'), ('stable', 'Estable'), ('gain', 'Aumento')):
             text = '—'
             if stats['valid_cells']:
@@ -761,7 +880,6 @@ class SatelliteDialog(QDialog):
         with QSignalBlocker(self.boundary):
             self.boundary.clear()
             self.boundary.addItem('Actualiza las divisorias con ↻', None)
-        self._reset_dates()
         self._update_grid()
 
     def _detach_task(self):
@@ -776,6 +894,9 @@ class SatelliteDialog(QDialog):
         if self._disposed:
             return
         self._disposed = True
+        self._search_timer.stop()
+        self._cover_source = None
+        self.interpretation.clear()
         self._detach_task()
         self._clear_rubber()
         for signal, slot in ((self.project.layersWillBeRemoved, self._removed),

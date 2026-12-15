@@ -352,8 +352,12 @@ class CropEditDialogTests(unittest.TestCase):
                     export_button = self.control(kind, 'export_button')
                     self.assertIs(check.parentWidget(), export_button.parentWidget())
                     layout = check.parentWidget().layout()
-                    # The selected Po action row places Buffer before Exportar.
-                    self.assertLess(layout.indexOf(check), layout.indexOf(export_button))
+                    distance = self.control(kind, 'buffer_metres')
+                    self.assertEqual(distance.text(), '500 m' if legacy else '1000 m')
+                    self.assertTrue(distance.isReadOnly())
+                    self.assertEqual(layout.itemAt(0).layout().indexOf(check), 1)
+                    self.assertEqual(layout.itemAt(0).layout().indexOf(distance), 2)
+                    self.assertEqual(layout.itemAt(1).layout().indexOf(export_button), 2)
                 else:
                     self.assertIs(check.parentWidget(), self.widget.pd_edit_button.parentWidget())
                     layout = check.parentWidget().layout()

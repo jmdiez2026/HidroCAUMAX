@@ -60,7 +60,8 @@ class ManualStormDialog(QDialog):
         summary.addWidget(self.header, 1)
         # Manual studies are owned by the form until its bridge releases them.
         self.pin_button = AnalysisPinButton(banner, self, None, 'manual', default=False)
-        summary.addWidget(self.pin_button, 0, Qt.AlignTop)
+        if not self.pin_button.isWindow():
+            summary.addWidget(self.pin_button, 0, Qt.AlignTop)
         self.save_project_button = application_button(banner)
         summary.addWidget(self.save_project_button, 0, Qt.AlignTop | Qt.AlignRight)
         outer.addWidget(banner)

@@ -62,6 +62,85 @@ class InternalPoDialogTests(unittest.TestCase):
         self.assertTrue(w.po_internal_buffer_metres.isEnabled())
         self.assertEqual(crop_buffer_metres(gdal.Open(str(d._po_internal_clip_path))), 500)
 
+    def test_three_independent_detail_buttons_keep_the_selected_source_in_both_dialogs(self):
+        for kind in ('rational', 'snczi'):
+            with self.subTest(kind=kind):
+                if kind == 'snczi':
+                    self.fx.open_snczi_clip_dialog()
+                code = '312' if kind == 'rational' else '112'
+                self.complete(self.supply(code))
+                d, w = self.fx.dialog, self.fx.widget
+                w.set_po_source('internal')
+                before = w.snapshot()
+                active = d.rational_p0_input()
+                panel = w._internal_panel
+                self.assertEqual(panel.details_button.text(), 'Ver tabla detallada')
+                self.assertTrue(panel.details_button.isChecked())
+                panel.details_button.click()
+                self.assertTrue(panel.table.isHidden())
+                for key, record in (('miteco500', 'po_miteco_result'), ('adr100', 'p0_result')):
+                    section = w.po_reference_panels[key]
+                    self.assertEqual(section.details_button.text(), 'Ver tabla detallada')
+                    self.assertFalse(section.details_button.isChecked())
+                    self.assertTrue(section.table.isHidden())
+                    section.details_button.click()
+                    self.complete(section._task)
+                    self.assertFalse(section.table.isHidden())
+                    rows = section.table._rows
+                    self.assertEqual({r['group'] for r in rows}, {'C'})
+                    self.assertEqual({r['code'] for r in rows}, {code + '00'})
+                    self.assertEqual(section.table.columnCount(), 9)
+                    self.assertAlmostEqual(sum(r['contribution_mm'] for r in rows), before[record]['mean_mm'])
+                    self.assertIn('Superficie válida', section.status.text())
+                panel.details_button.click()
+                self.assertFalse(panel.table.isHidden())
+                first, second = w.po_reference_panels.values()
+                first.details_button.click()
+                self.assertTrue(first.table.isHidden())
+                self.assertFalse(second.table.isHidden())
+                first.details_button.click()
+                self.assertFalse(first.table.isHidden())
+                self.assertIsNone(first._task)
+                self.assertEqual(w.snapshot(), before)
+                self.assertEqual(d.rational_p0_input(), active)
+
+    def test_open_reference_rebuilds_after_arrival_of_classes_and_edited_values(self):
+        w = self.fx.widget
+        section = w.po_reference_panels['miteco500']
+        section.details_button.click()
+        self.complete(section._task)
+        self.assertEqual(section.table._rows[0]['group'], '—')
+        self.complete(self.supply('312'))
+        self.complete(section._task)
+        self.assertEqual(section.table._rows[0]['group'], 'C')
+        self.fx.crop('po500')
+        self.fx.finish_edit(self.fx.begin_edit('po500', 40))
+        self.assertTrue(section.table.isHidden())
+        self.complete(section._task)
+        self.assertIn('editada', section.title.text())
+        self.assertIn(40., {r['po'] for r in section.table._rows})
+        self.assertAlmostEqual(sum(r['contribution_mm'] for r in section.table._rows),
+                               w.snapshot()['po_miteco_result']['mean_mm'])
+        self.fx.assert_originals()
+
+    def test_collapse_or_clear_drops_late_reference_results(self):
+        w = self.fx.widget
+        section = w.po_reference_panels['adr100']
+        for clear in (False, True):
+            section.details_button.click()
+            task = section._task
+            self.assertTrue(task.run(), task.error)
+            if clear:
+                w.set_analysis(None)
+            else:
+                section.details_button.click()
+            self.assertTrue(task.isCanceled())
+            task.finished(True)
+            self.assertIsNone(section._task)
+            self.assertTrue(section.table.isHidden())
+            self.assertEqual(section.table.rowCount(), 2)
+        self.assertFalse(section.details_button.isEnabled())
+
     def test_change_buffer_and_reopen_edited_project(self):
         self.select_and_crop()
         d, w = self.fx.dialog, self.fx.widget

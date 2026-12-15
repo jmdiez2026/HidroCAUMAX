@@ -1,4 +1,5 @@
 """Initial overlay geometry and subsequent user control in both basin dialogs."""
+import ctypes
 from dataclasses import replace
 from types import SimpleNamespace
 import unittest
@@ -9,12 +10,36 @@ from qgis.PyQt.QtTest import QTest
 from qgis.PyQt.QtWidgets import QDialog, QLineEdit, QMainWindow, QRadioButton
 
 import test_rational_basin_dialog as fixtures
+from caumax_consulta import analysis_pin
 from caumax_consulta.basin_dialog import (
     BasinDialog, _available_screen_geometry, _initial_basin_frame,
 )
 
 
 class BasinPlacementGeometryTests(unittest.TestCase):
+    def test_pin_matches_native_minimize_rectangle_on_a_left_hand_monitor(self):
+        def read_caption(hwnd, message, unused, pointer):
+            self.assertEqual((hwnd.value, message), (101, 0x033F))
+            info = ctypes.cast(pointer, ctypes.POINTER(analysis_pin._TitleBarInfoEx)).contents
+            self.assertEqual(info.size, ctypes.sizeof(info))
+            info.state[2] = state
+            info.rect[2] = analysis_pin.wintypes.RECT(-820, 22, -751, 67)
+
+        dialog = SimpleNamespace(winId=lambda: 101)
+        pin = SimpleNamespace(winId=lambda: 102)
+        with patch.object(ctypes, 'windll', create=True) as dll:
+            user = dll.user32
+            user.SendMessageW.side_effect = read_caption
+            user.SetWindowPos.return_value = True
+            for state in (0x8000, 0x10000):  # missing or off screen
+                self.assertFalse(analysis_pin._place_on_caption(dialog, pin))
+            user.SetWindowPos.assert_not_called()
+            state = 0
+            self.assertTrue(analysis_pin._place_on_caption(dialog, pin))
+            hwnd, _, x, y, width, height, flags = user.SetWindowPos.call_args.args
+            self.assertEqual((hwnd.value, x, y, width, height), (102, -889, 22, 69, 45))
+            self.assertTrue(flags & 0x10)  # SWP_NOACTIVATE
+
     def test_source_exterior_width_and_right_match_below_title_to_work_area_bottom(self):
         available = QRect(1920, 40, 1280, 920)
         source = QRect(2390, 80, 608, 700)
@@ -161,21 +186,55 @@ class BasinDialogPlacementTests(unittest.TestCase):
         self.show(dialog)
         return source, dialog
 
+    def test_pin_renders_both_green_icons_on_white_with_and_without_windows_caption(self):
+        for kind, platform in (('rational', 'windows'), ('snczi', 'offscreen')):
+            with self.subTest(platform=platform), patch.object(analysis_pin, 'QApplication') as qt:
+                qt.platformName.return_value = platform
+                source, dialog = self._open_pair(kind)
+                pin = dialog.pin_button
+                self.assertEqual(pin.isWindow(), platform == 'windows')
+                if pin.isWindow():
+                    self.assertIs(pin.parentWidget(), dialog)
+                    self.assertTrue(dialog.windowFlags() & Qt.WindowMinimizeButtonHint)
+                    self.assertFalse(pin.isVisible())  # The fixture has no physical caption.
+                    pin.resize(46, 30)
+                else:
+                    self.assertIs(pin.parentWidget(), dialog.resolution_group)
+                    self.assertTrue(pin.isVisible())
+                images = []
+                for pinned in (True, False):
+                    pin.setChecked(pinned)
+                    image = pin.grab().toImage()
+                    pixels = [image.pixelColor(x, y).getRgb() for x in range(image.width())
+                              for y in range(image.height())]
+                    self.assertGreater(pixels.count((255, 255, 255, 255)), len(pixels) // 2)
+                    self.assertGreater(pixels.count((8, 117, 62, 255)), 3)  # #08753e
+                    images.append(image)
+                self.assertNotEqual(*images)
+                source.close()
+
     def test_unpinned_analysis_closes_only_with_its_source(self):
         for kind in ('rational', 'snczi'):
             with self.subTest(kind=kind):
                 source, dialog = self._open_pair(kind)
                 pin = dialog.pin_button
-                self.assertTrue(pin.isVisible() and pin.isChecked())
+                self.assertTrue(pin.isChecked())
                 self.assertFalse(pin.icon().isNull())
-                self.assertLess(pin.geometry().bottom(), dialog.resolution_help.geometry().top())
-                self.assertLessEqual(pin.geometry().right(), dialog.resolution_group.width())
+                if pin.isWindow():
+                    self.assertFalse(pin.isVisible())  # WA_DontShowOnScreen suppresses the title bar.
+                else:
+                    self.assertTrue(pin.isVisible())
+                    self.assertLess(pin.geometry().bottom(), dialog.resolution_help.geometry().top())
+                    self.assertLessEqual(pin.geometry().right(), dialog.resolution_group.width())
                 dialog.resize(520, 425)
                 dialog.move(65, 75)
                 dialog.analysis_tabs.setCurrentIndex(1)
                 self.app.processEvents()
                 previous = dialog.geometry()
-                QTest.mouseClick(pin, Qt.LeftButton)
+                if pin.isWindow():
+                    pin.click()
+                else:
+                    QTest.mouseClick(pin, Qt.LeftButton)
                 self.app.processEvents()
                 self.assertFalse(pin.isChecked())
                 self.assertFalse(dialog.windowFlags() & Qt.WindowStaysOnTopHint)
@@ -183,6 +242,7 @@ class BasinDialogPlacementTests(unittest.TestCase):
                 self.assertEqual(dialog.geometry(), previous)
                 self.assertEqual(dialog.analysis_tabs.currentIndex(), 1)
                 another = QDialog(self.host)
+                another.setAttribute(Qt.WA_DontShowOnScreen)
                 another.show()
                 another.reject()
                 source.hide()

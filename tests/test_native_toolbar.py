@@ -84,7 +84,7 @@ class ToolbarTests(unittest.TestCase):
         dialog = p._satellite
         self.assertTrue(dialog.isVisible())
         self.assertEqual(dialog.buffer.value(), 1.)
-        self.assertFalse(dialog.search.isEnabled())
+        self.assertFalse(dialog._search_timer.isActive())
         self.assertFalse(dialog.save.isEnabled())
         p.satellite_action.trigger()
         self.assertIs(p._satellite, dialog)
@@ -94,6 +94,129 @@ class ToolbarTests(unittest.TestCase):
         p.satellite_action.trigger()
         self.assertIsNotNone(p._satellite)
         self.assertIsNot(p._satellite, dialog)
+
+    def _satellite_canvas(self):
+        from qgis.core import QgsCoordinateReferenceSystem
+        from qgis.gui import QgsMessageBar
+        canvas = QgsMapCanvas(self.window)
+        canvas.freeze(True)
+        canvas.setDestinationCrs(QgsCoordinateReferenceSystem('EPSG:25830'))
+        bar = QgsMessageBar(self.window)
+        self.iface.mapCanvas = lambda: canvas
+        self.iface.messageBar = lambda: bar
+        self.plugin._rational_layers._bindings = {}
+        self.plugin._bridge._bindings = {}
+        return canvas
+
+    def _satellite_boundary(self, name, stamp, *, empty=False):
+        from qgis.core import QgsFeature, QgsGeometry
+        from caumax_consulta.boundary_layers import OWNER_PROPERTY, UPDATED_PROPERTY
+        layer = QgsVectorLayer('Polygon?crs=EPSG:25830', name, 'memory')
+        layer.setCustomProperty(OWNER_PROPERTY, name)
+        layer.setCustomProperty(UPDATED_PROPERTY, stamp)
+        if not empty:
+            feature = QgsFeature()
+            feature.setGeometry(QgsGeometry.fromWkt(
+                'POLYGON((400000 4500000,400200 4500000,400200 4500200,400000 4500200,400000 4500000))'))
+            layer.dataProvider().addFeature(feature)
+            layer.updateExtents()
+        QgsProject.instance().addMapLayer(layer)
+        return layer
+
+    def test_satellite_reuses_valid_outlines_and_follows_new_resolution_on_reopen(self):
+        self._satellite_canvas()
+        p = self.plugin
+        with patch('caumax_consulta.satellite_boundary.BasinTask') as task:
+            first = self._satellite_boundary('Divisoria 500x500 m', 10)
+            p.satellite_action.trigger()
+            d = p._satellite
+            self.assertEqual(d.boundary.currentData(), first.id())
+            d.buffer.setValue(0.6)
+            second = self._satellite_boundary('Divisoria 5x5 m', 20)
+            self._satellite_boundary('Divisoria vacía', 30, empty=True)
+            p.satellite_action.trigger()
+            self.assertIs(p._satellite, d)
+            self.assertEqual(d.boundary.currentData(), second.id())
+            self.assertEqual(d._area.buffer_m, 600)
+            self.assertTrue(d._search_timer.isActive())
+            task.assert_not_called()
+
+    def test_satellite_pick_without_previous_outlet_restores_map_tool_on_escape_or_click(self):
+        from qgis.core import QgsPointXY
+        from qgis.gui import QgsMapToolPan
+        from caumax_consulta.satellite_boundary import SatelliteBoundary, Outlet
+        canvas = self._satellite_canvas()
+        bar = self.iface.messageBar()
+        original = QgsMapToolPan(canvas)
+        canvas.setMapTool(original)
+        p = self.plugin
+        p._query_history.append(SimpleNamespace(x=1., y=2.))  # Not an active point.
+        with patch.object(SatelliteBoundary, '_calculate') as calculate:
+            p.satellite_action.trigger()
+            self.assertIsNone(p._satellite)
+            self.assertIsNot(canvas.mapTool(), original)
+            self.assertIsNotNone(bar.currentItem())
+            QTest.keyClick(canvas, Qt.Key_Escape)
+            self.assertIs(canvas.mapTool(), original)
+            self.assertIsNone(bar.currentItem())
+            calculate.assert_not_called()
+            p.satellite_action.trigger()
+            canvas.mapTool().canvasClicked.emit(QgsPointXY(400010., 4500003.), Qt.LeftButton)
+            calculate.assert_called_once_with(Outlet(400010., 4500003., canvas.mapSettings().destinationCrs()))
+            self.assertIs(canvas.mapTool(), original)
+            self.assertIsNone(bar.currentItem())
+
+    def test_satellite_active_ic52_manual_and_snczi_use_exact_study_point(self):
+        from qgis.core import QgsPointXY
+        from caumax_consulta.satellite_boundary import SatelliteBoundary, Outlet
+        crs = self._satellite_canvas().mapSettings().destinationCrs()
+        p = self.plugin
+        dialog = QDialog(self.window)
+        dialog.setAttribute(Qt.WA_DontShowOnScreen)
+        dialog.show()
+        binding = SimpleNamespace(dialog=dialog, manual_mode=None)
+        with patch.object(SatelliteBoundary, '_calculate') as calculate:
+            p._rational_layers._bindings[id(dialog)] = binding
+            p._rational_layers._context.return_value = SimpleNamespace(x=400012., y=4500005., crs=crs)
+            p.satellite_action.trigger()
+            calculate.assert_called_once_with(Outlet(400012., 4500005., crs))
+            binding.manual_mode = SimpleNamespace(active=True, panel=SimpleNamespace(
+                point=QgsPointXY(400011., 4500004.), crs=crs))
+            p.satellite_action.trigger()
+            calculate.assert_called_with(Outlet(400011., 4500004., crs))
+            p._rational_layers._bindings.clear()
+            p._bridge._bindings[id(dialog)] = SimpleNamespace(
+                dialog=dialog, query=SimpleNamespace(x=400013., y=4500006., crs=crs))
+            p.satellite_action.trigger()
+            calculate.assert_called_with(Outlet(400013., 4500006., crs))
+            self.assertEqual(calculate.call_count, 3)
+
+    def test_satellite_uses_original_500m_pair_once_and_ignores_late_completion(self):
+        from qgis.core import QgsPointXY
+        from caumax_consulta.satellite_area import boundaries
+        from caumax_consulta import satellite_boundary as launcher
+        canvas = self._satellite_canvas()
+        p = self.plugin
+        tasks = []
+        manager = SimpleNamespace(addTask=lambda task: tasks.append(task) or len(tasks))
+        native_layers = SimpleNamespace()
+        with patch('caumax_consulta.project_calculation_settings._native', return_value=native_layers), \
+                patch.object(launcher, '_effective_raster_paths', return_value=('mdt.tif', 'dir.tif')) as paths, \
+                patch('caumax_consulta.resolution_controller._dem_point', return_value=(400010., 4500003.)), \
+                patch.object(QgsApplication, 'taskManager', return_value=manager):
+            p.satellite_action.trigger()
+            canvas.mapTool().canvasClicked.emit(QgsPointXY(400010., 4500003.), Qt.LeftButton)
+            p.satellite_action.trigger()
+            self.assertEqual(len(tasks), 1)
+            task = tasks[0]
+            paths.assert_called_once_with(native_layers, 400010., 4500003., canvas.mapSettings().destinationCrs())
+            self.assertEqual(task.paths, ('dir.tif', 'mdt.tif'))
+            self.assertIsNone(p._satellite)
+            p._cancel_satellite_boundary()
+            self.assertTrue(task.isCanceled())
+            task.finished(True)
+            self.assertFalse(boundaries(QgsProject.instance()))
+            self.assertIsNone(p._satellite)
 
     def test_soil_menus_open_official_pages_and_load_selected_geotiffs(self):
         plugin = self.plugin

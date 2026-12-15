@@ -1,5 +1,5 @@
 """Aligned, masked satellite products for one or two observations of a basin."""
-from datetime import date
+from datetime import date, datetime
 import json
 from pathlib import Path
 import tempfile
@@ -12,19 +12,10 @@ from qgis.PyQt.QtGui import QImage
 from .satellite_area import SATELLITE_OWNER
 from .satellite_stats import summarize
 
-# Use the same fixed scale on both dates, even if only one image contains a forest.
-INDEX = ((-1., '#294277'), (0., '#b17a50'), (.2, '#f2d594'), (.45, '#a9ce79'),
-         (.7, '#30965b'), (1., '#06472e'))
-WATER = ((-1., '#77361b'), (-.5, '#d58a45'), (0., '#f2eed2'), (.35, '#6bb5b6'),
-         (.7, '#226f99'), (1., '#12395e'))
-DELTA = ((-2., '#882816'), (-.35, '#c34a24'), (-.1, '#f5ae73'), (0., '#faf9f2'),
-         (.1, '#85cdc3'), (.35, '#007d79'), (2., '#003e48'))
+from .satellite_palettes import DELTA, INDEX, WATER, palette
+
 NODATA = -9999.
 DEFAULT_TOLERANCE = .05
-
-
-def palette(product, difference=False):
-    return DELTA if difference else (WATER if product == 's2_ndmi' else INDEX)
 
 
 def _mask(polygon, grid):
@@ -73,13 +64,13 @@ def _zones(area, grid, mask, common, indices, delta, cancel):
             add('Cuenca', basin)
             if np.any(mask & ~basin):
                 add('Solo buffer', mask & ~basin)
-                step = _preview_step(mask)
-                preview = basin[::step, ::step]
-                if preview.any() and not preview.all():
-                    h, w = preview.shape
-                    for zone, cells in (('Cuenca', preview), ('Solo buffer', ~preview)):
-                        alpha = np.where(cells, 255, 54).astype(np.uint8)
-                        emphasis[zone] = QImage(alpha.tobytes(), w, h, w, QImage.Format_Grayscale8).copy()
+                if basin.any():
+                    h, w = basin.shape
+                    for zone, inside, outside in (('Cuenca', 255, 54), ('Solo buffer', 54, 255)):
+                        image, alpha = _image_buffer(w, h, QImage.Format_Grayscale8)
+                        alpha.fill(outside)
+                        alpha[:, :w][basin] = inside
+                        emphasis[zone] = image
         # Tiny basins without a single pixel centre cannot support area estimates.
         add('Cuenca y buffer', mask)
         if coarse:
@@ -96,12 +87,12 @@ def _zones(area, grid, mask, common, indices, delta, cancel):
     return summaries, values, emphasis
 
 
-def _clip(image, index, mask, day):
+def _clip(image, index, mask, day, limits=(-1, 1)):
     if index:
         if image.shape != mask.shape:
             raise ValueError('La malla del índice no coincide con la de la cuenca.')
         data = np.array(image, dtype=np.float32, copy=True)
-        valid = mask & np.isfinite(data) & (data >= -1) & (data <= 1)
+        valid = mask & np.isfinite(data) & (data >= limits[0]) & (data <= limits[1])
         data[~valid] = np.nan
     else:
         if image.shape != (4, *mask.shape) or image.dtype != np.uint8:
@@ -110,7 +101,7 @@ def _clip(image, index, mask, day):
         valid = mask & (data[3] > 0)
         data[:, ~valid] = 0
     if not valid.any():
-        raise ValueError(f'No hay píxeles válidos el {day} en la zona. Prueba otra fecha o revisa la máscara de nubes.')
+        raise ValueError(f'No hay píxeles válidos el {day} en la zona. Prueba otra fecha.')
     return data, valid
 
 
@@ -146,38 +137,63 @@ def _write(path, grid, data, metadata):
         raise OSError('No se pudo verificar el GeoTIFF guardado.')
 
 
-def _preview_step(data):
-    return max(1, (max(data.shape[-2:]) + 1199) // 1200)
+def _image_buffer(width, height, image_format):
+    """Write directly into a Qt-owned image, including any grayscale row padding."""
+    image = QImage(width, height, image_format)
+    if image.isNull():
+        raise MemoryError('No hay memoria suficiente para mostrar la imagen de satélite.')
+    stride = image.bytesPerLine()
+    bits = image.bits()
+    bits.setsize(height * stride)
+    return image, np.frombuffer(bits, dtype=np.uint8).reshape(height, stride)
 
 
 def _preview(data, ramp):
-    step = _preview_step(data)
+    """Keep every output pixel for zoom and bound temporary interpolation arrays."""
+    h, w = data.shape[-2:]
+    image, pixels = _image_buffer(w, h, QImage.Format_RGBA8888)
+    rgba = pixels.reshape(h, w, 4)
     if data.ndim == 3:
-        rgba = np.ascontiguousarray(data[:, ::step, ::step].transpose(1, 2, 0))
-    else:
-        values = data[::step, ::step]
-        rgba = np.zeros((*values.shape, 4), dtype=np.uint8)
-        valid = np.isfinite(values)
-        x = [v for v, _ in ramp]
-        for c in range(3):
-            y = [int(h[1 + 2*c:3 + 2*c], 16) for _, h in ramp]
-            rgba[..., c][valid] = np.interp(values[valid], x, y)
-        rgba[..., 3][valid] = 255
-    h, w = rgba.shape[:2]
-    return QImage(rgba.tobytes(), w, h, 4 * w, QImage.Format_RGBA8888).copy()
+        rgba[:] = data.transpose(1, 2, 0)
+        return image
+
+    rgba.fill(0)
+    stops = [v for v, _ in ramp]
+    channels = [[int(colour[i:i+2], 16) for _, colour in ramp] for i in (1, 3, 5)]
+    for start in range(0, h, 64):
+        block = data[start:start+64]
+        target = rgba[start:start+64]
+        valid = np.isfinite(block)
+        values = block[valid].astype(np.float64, copy=False)
+        for channel, colours in enumerate(channels):
+            target[..., channel][valid] = np.interp(values, stops, colours)
+        target[..., 3][valid] = 255
+    return image
 
 
-def download(provider, product, scenes, area, grid, folder, mask_clouds, cancel, progress):
+def _stamp(value):
+    if 'T' in value:
+        return datetime.strptime(value, '%Y-%m-%dT%H:%MZ').strftime('%Y-%m-%dT%H:%MZ')
+    return date.fromisoformat(value).isoformat()
+
+
+def download(provider, product, scenes, area, grid, folder, mask_clouds, cancel, progress,
+             *, token=None, local_files=None):
     """Write all products in staging. Never overwrite an earlier observation."""
-    from . import satellite_sentinel, satellite_gibs
+    from . import satellite_sentinel, satellite_gibs, satellite_ssm, satellite_rainfall, satellite_radar
     key = product['id']
-    if key not in {p['id'] for p in (*satellite_sentinel.PRODUCTS, *satellite_gibs.PRODUCTS)}:
+    providers = (satellite_sentinel, satellite_gibs, satellite_ssm, satellite_rainfall, satellite_radar)
+    if key not in {p['id'] for module in providers for p in module.PRODUCTS}:
         raise ValueError('Producto de satélite desconocido.')
-    days = [date.fromisoformat(scene['date']).isoformat() for scene in scenes]
+    days = [_stamp(scene['date']) for scene in scenes]
+    names = [day.replace(':', '') for day in days]
     if len(days) not in (1, 2) or len(set(days)) != len(days):
         raise ValueError('Selecciona una fecha o dos fechas diferentes.')
     index = product['kind'] == 'index'
-    variable = key.split('_', 1)[-1].upper() if index else 'RGBA'
+    numeric = index or product['kind'] in ('soil', 'rate')
+    limits = {'soil': (0, 100), 'rate': (0, 200)}.get(product['kind'], (-1, 1))
+    variable = {'soil': 'SSM (%)', 'rate': 'H40B (mm/h)'}.get(
+        product['kind'], key.split('_', 1)[-1].upper() if index else 'RGBA')
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     mask, coarse = _mask(area.polygon, grid)
@@ -185,28 +201,43 @@ def download(provider, product, scenes, area, grid, folder, mask_clouds, cancel,
     rows, previews = [], []
     common = mask.copy()
     indices = []
-    stamp = '_'.join([key, *days, uuid4().hex[:8]])
+    stamp = '_'.join([key, *names, uuid4().hex[:8]])
     target = folder / stamp
     base = dict(HIDROCAUMAX_PRODUCT='SATELLITE', PRODUCT_ID=key, BUFFER_M=area.buffer_m,
                 SOURCE=product['label'], NOTE=product['note'], VARIABLE=variable,
                 MASK_CLOUDS=str(bool(mask_clouds and key.startswith('s2_'))))
+    if product.get('credit'):
+        base['CREDIT'] = product['credit']
     with tempfile.TemporaryDirectory(dir=folder, prefix='.hc-') as tmp:
         staging = Path(tmp) / 'imagenes'
         staging.mkdir()
         for i, (scene, day) in enumerate(zip(scenes, days)):
             if cancel():
                 raise InterruptedError()
-            image = provider.fetch(key, scene, grid, mask_clouds, cancel,
-                                   lambda p: progress((i * 100 + p) * .9 / len(scenes)))
+            def report(p):
+                progress((i * 100 + p) * .9 / len(scenes))
+
+            if key == 's1_ssm' and local_files:
+                image = provider.fetch_local(key, scene, grid, local_files[i], cancel, report)
+            elif key == 's1_ssm' and token:
+                image = provider.fetch(key, scene, grid, mask_clouds, cancel, report, token=token)
+            else:
+                image = provider.fetch(key, scene, grid, mask_clouds, cancel, report)
             if cancel():
                 raise InterruptedError()
-            data, valid = _clip(image, index, mask, day)
+            data, valid = _clip(image, numeric, mask, day, limits)
             del image
             common &= valid
-            if index:
+            if numeric:
                 indices.append(data)
-            row = dict(day=day, label='AB'[i], file=f'{key}_{day}.tif',
+            row = dict(day=day, label='AB'[i], file=f'{key}_{names[i]}.tif',
                        valid_pct=100 * int(valid.sum()) / cells, scene=scene.get('detail', ''))
+            if key == 's2_rgb':
+                from .satellite_reading import colour_observation
+                row.update(colour_observation(data, valid))
+            if key.startswith('aemet_'):
+                row['station'] = scene['station']
+                row['signal_pct'] = 100 * int(np.count_nonzero(data[3] == 255)) / int(valid.sum())
             if scene.get('items'):
                 row['acquisitions'] = [
                     {k: item[k] for k in ('id', 'time', 'tile', 'cloud') if k in item}
@@ -220,20 +251,23 @@ def download(provider, product, scenes, area, grid, folder, mask_clouds, cancel,
         stats = dict(valid_pct=100 * common_cells / cells, valid_cells=common_cells,
                      coarse=coarse, cells=cells)
         values, emphasis = {}, {}
-        if index and common_cells:
+        if numeric and common_cells:
             stats['mean_a'] = float(indices[0][common].mean(dtype=np.float64))
+            if product['kind'] == 'rate':
+                for label, values_at_time in zip('ab', indices):
+                    stats['peak_' + label] = float(values_at_time[common].max())
             if len(indices) == 2:
                 stats['mean_b'] = float(indices[1][common].mean(dtype=np.float64))
                 delta = indices[1] - indices[0]
                 delta[~common] = np.nan
                 stats['change'] = float(delta[common].mean(dtype=np.float64))
-                name = f'{key}_B-A_{days[0]}_{days[1]}.tif'
+                name = f'{key}_B-A_{names[0]}_{names[1]}.tif'
                 _write(staging / name, grid, delta, dict(base, DATE_A=days[0], DATE_B=days[1],
-                                                       VARIABLE='B - A '+variable))
+                                                       VARIABLE=('B - A SSM (puntos porcentuales)' if key == 's1_ssm' else 'B - A '+variable)))
                 rows.append(dict(file=name, label='B − A', day=' / '.join(days)))
-                previews.append(_preview(delta, DELTA))
+                previews.append(_preview(delta, palette(key, True)))
                 progress(96)
-                if not coarse:
+                if index and not coarse:
                     stats['zones'], values, emphasis = _zones(area, grid, mask, common, indices, delta, cancel)
         manifest = dict(product=key, source=product['label'], attribution=product['note'],
                         buffer_m=area.buffer_m, basin_km2=area.basin_km2, area_km2=area.total_km2,
@@ -255,6 +289,7 @@ def publish(result, project=None):
                            QgsSingleBandPseudoColorRenderer)
     from qgis.PyQt.QtGui import QColor
     from .layer_order import create_result_group
+    from .satellite_retention import PRODUCT, retire_previous
     project = project or QgsProject.instance()
     product = result['product']
     layers = []
@@ -264,7 +299,8 @@ def publish(result, project=None):
         if not layer.isValid():
             raise ValueError('QGIS no ha podido abrir ' + row['file'])
         layer.setCustomProperty(SATELLITE_OWNER, result['boundary'])
-        if product['kind'] == 'index':
+        layer.setCustomProperty(PRODUCT, product['id'])
+        if product['kind'] in ('index', 'soil', 'rate'):
             colors = palette(product['id'], row['label'] == 'B − A')
             shader = QgsColorRampShader()
             shader.setColorRampType(QgsColorRampShader.Interpolated)
@@ -284,6 +320,7 @@ def publish(result, project=None):
         title += ' / ' + result['rows'][1]['day']
     group = create_result_group(project, title, 65)
     group.setCustomProperty(SATELLITE_OWNER, result['boundary'])
+    group.setCustomProperty(PRODUCT, product['id'])
     try:
         for i, layer in enumerate(layers):
             if not project.addMapLayer(layer, False):
@@ -296,4 +333,9 @@ def publish(result, project=None):
         if group.parent():
             group.parent().removeChildNode(group)
         raise
+    try:
+        result['replaced'] = retire_previous(project, group, result)
+    except (OSError, RuntimeError, TypeError, ValueError) as error:
+        # The current download is complete even if an old group cannot be removed.
+        result['cleanup_warning'] = str(error)
     return group
