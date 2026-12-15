@@ -1,0 +1,45 @@
+<dialog class="satDialog" id="guidePanel" aria-labelledby="guideTitle">
+ <div class="row"><div><div class="eyebrow">Sentinel-2 · Guía de usos</div><h2 id="guideTitle">¿Qué quieres observar?</h2></div>
+ <button data-close data-i="close" title="Cerrar guía"></button></div>
+ <div id="guideItems"></div>
+ <h3>Sequía y humedad del suelo</h3>
+ <p>Un descenso persistente del NDMI puede indicar que la vegetación pierde agua. Contrasta el NDVI y la lluvia de la zona en la misma época de otros años. Para conocer la humedad del suelo necesitas mediciones del suelo o un producto específico.</p>
+ <h3>Antes y después de un incendio</h3>
+ <p>En <b>Fechas</b>, elige A antes del incendio y B después. Busca pérdida de rojo en infrarrojo y descenso del NDVI en <b>Áreas</b>. Una cosecha puede producir un cambio parecido. Para estudiar la zona quemada usa <b>Satélite → Forestal → NBR · Áreas quemadas</b> en la barra de HidroCAUMAX en QGIS.</p>
+ <p class="source">Elige una imagen disponible para verla en el relieve. El puntero muestra NDVI sobre las composiciones de color cuando hay datos.</p>
+</dialog>
+<dialog class="satDialog" id="datesPanel" aria-labelledby="datesTitle">
+ <div class="row"><div><div class="eyebrow">Sentinel-2 · Imágenes de la cuenca</div><h2 id="datesTitle">Elegir dos fechas</h2></div>
+ <button data-close data-i="close" title="Cerrar fechas"></button></div>
+ <p>Indica los días de interés. Para estudiar un suceso puedes escribir el mismo día en A y B y elegir una toma anterior y otra posterior.</p>
+ <fieldset id="dateFields">
+  <div class="datePair">
+   <section><label for="targetA"><b>A</b> Fecha de interés</label><input id="targetA" type="date" required></section>
+   <section><label for="targetB"><b>B</b> Fecha de interés</label><input id="targetB" type="date" required></section>
+  </div>
+  <div class="filters">
+   <label>Buscar ± <select id="searchRadius"><option>7</option><option>15</option><option selected>30</option><option>60</option><option>90</option><option>183</option></select> días</label>
+   <label>Nubes ≤ <select id="cloudLimit"><option>10</option><option>20</option><option>35</option><option>50</option><option>80</option><option selected>100</option></select> %</label>
+   <button id="findDates" data-i="calendar">Consultar Sentinel-2</button>
+  </div>
+  <div class="datePair" id="resultsPair">
+   <section><label for="pickA"><b>A</b> Imagen anterior</label><select id="pickA"></select><p class="dayStatus" id="statusA"></p><div id="nearA" class="near"></div></section>
+   <section><label for="pickB"><b>B</b> Imagen posterior</label><select id="pickB"></select><p class="dayStatus" id="statusB"></p><div id="nearB" class="near"></div></section>
+  </div>
+ </fieldset>
+ <p id="dateFeedback" role="status" aria-live="polite"></p>
+ <progress id="sceneProgress" hidden max="100"></progress>
+ <p class="source">Las tomas guardadas se pueden usar sin conexión. La consulta en línea envía la extensión de la zona y los filtros a Earth Search. La nubosidad corresponde a la tesela completa. La cobertura válida de la cuenca se comprueba al cargar la imagen.</p>
+ <div class="footer"><button id="saveScene" data-i="download" title="Guardar el visor con las imágenes que se muestran en el relieve">Guardar HTML actual</button>
+ <button id="stopSearch" hidden>Cancelar</button><button id="applyDates" class="primary">Aplicar y comparar</button></div>
+</dialog>
+<dialog class="satDialog" id="areaPanel" aria-labelledby="areaTitle">
+ <div class="row"><div><div class="eyebrow">Sentinel-2 · Cuenca</div><h2 id="areaTitle">Cambio de los índices</h2></div><button data-close data-i="close" title="Cerrar comparación"></button></div>
+ <div class="filters"><span id="pairLabel"></span>
+ <label>Tolerancia ± <input id="limitChange" type="text" inputmode="decimal" value="0,050" size="6" aria-describedby="rangeInfo"></label></div>
+ <p id="rangeInfo" role="status"></p>
+ <div id="areaCards"></div>
+ <p class="source">B − A en los píxeles de la cuenca con datos válidos en ambas fechas. Los porcentajes de cambio se refieren a esa superficie común. Las áreas se estiman con el tamaño de píxel de cada malla y su centro. Los índices se guardan con tres decimales. El cambio medio se calcula antes de redondear las medias.</p>
+ <p class="source">La pérdida de verdor o de humedad también puede deberse al ciclo estacional, al riego o a la cosecha. Revisa las nubes y sombras antes de atribuir un cambio a sequía o incendio.</p>
+ <div class="footer"><button id="areasCsv" data-i="download">Exportar CSV</button><button id="backSwipe" class="primary">Comparar con cortina</button></div>
+</dialog>

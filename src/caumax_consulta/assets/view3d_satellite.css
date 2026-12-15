@@ -1,0 +1,99 @@
+/* Sentinel-2 · shared display for desktop, phone and saved offline scenes. */
+#satTools button{color:var(--mint);gap:5px}
+#satTools svg{width:16px}
+#satTools button[aria-pressed=true]{color:#102b32}
+#satTools button:disabled{opacity:.52}
+#satTip{display:none}
+body.sat #satTip{display:block;color:#dbefe6;font-size:12px;line-height:1.35;margin-top:5px}
+body.sat #legend{width:239px;bottom:calc(var(--deckHeight,150px) + 10px)}
+#changeKey{display:grid;grid-template-columns:12px auto auto;gap:4px 7px;align-items:center;font-size:12px;margin:6px 0}
+#changeKey b{text-align:right;font-variant-numeric:tabular-nums}
+.dot{display:inline-block;width:10px;height:10px;border-radius:3px;flex-shrink:0}
+dialog.satDialog{width:min(690px,95vw);padding:22px 26px;overflow:auto;overscroll-behavior:contain;
+ touch-action:pan-y;scrollbar-color:#46666b transparent;max-height:min(93vh,93dvh);font-variant-numeric:tabular-nums}
+.satDialog .eyebrow{font-size:10px;letter-spacing:1.6px;margin-bottom:5px}
+.satDialog h2{font-size:27px}
+.satDialog h3{margin:13px 0 2px}
+.satDialog p{font-size:13px;line-height:1.4;margin:6px 0}
+.satDialog .source{font-size:12px;color:#b1ccce}
+.satDialog [data-close]{padding:0 8px;align-self:start}
+.satDialog .footer,.filters{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:14px}
+.satDialog :is(button,input,select){font:inherit;font-size:13px}
+.satDialog input,.satDialog select{background:#091e27;border:1px solid #547178;border-radius:6px;padding:7px;color:var(--ink);min-height:33px;min-width:0;max-width:100%}
+.satDialog :is(input,select):focus{outline:2px solid #bce6cf;outline-offset:1px}
+.satDialog option{color:var(--ink);background:#10262f}
+.satDialog .primary{background:var(--mint);color:#102b32;font-weight:600}
+.satDialog .primary:hover{background:#e2f6e8}
+.satDialog .footer button,#findDates,.changeBtn{border:1px solid #a6d9cd6b;color:var(--mint)}
+.satDialog .footer button.primary{color:#102b32}
+#guideItems{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:15px 0}
+#guideItems button{display:block;white-space:normal;text-align:left;border:1px solid var(--line);line-height:1.38;
+ padding:11px 13px;color:#dcebed;background:#142f38}
+#guideItems button:enabled:hover,#guideItems button[aria-current=true]{border-color:#a8d7c6;background:#22454c}
+#guideItems button:disabled{opacity:1;color:#a6bcc2}
+#guideItems strong{display:flex;align-items:center;gap:7px;font-size:14px;color:#e4faea;margin-bottom:5px}
+#guideItems small{display:block;margin-top:5px;font-size:11.5px;color:#aac6cb}
+#dateFields{margin:0;padding:0;border:none;min-width:0}
+.datePair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin-top:14px}
+.datePair section>label{display:flex;align-items:center;gap:7px;font-weight:600;color:var(--mint);margin-bottom:6px;font-size:13px}
+.datePair b{display:inline-block;background:var(--mint);color:#0d232b;border-radius:4px;text-align:center;width:20px;line-height:20px}
+.datePair section+section b{background:#b2e3fa}
+.datePair input,.datePair select{width:100%;text-overflow:ellipsis}
+.datePair select{padding:7px 4px}
+.filters{background:#1b3741;border-radius:9px;padding:9px 10px;font-size:13px}
+#resultsPair{margin:17px 0 8px}
+.near{display:flex;flex-wrap:wrap;gap:4px}
+.near button{border:1px solid var(--line);min-height:27px;padding:4px 6px;font-size:11.5px;line-height:1.2}
+.near button[aria-pressed=true]{background:#356467;color:#edfffb}
+#dateFeedback,#rangeInfo{color:#bfebd6;padding:4px 0}
+.satDialog [role=status][data-error=true]{color:#ffcb90!important}
+#sceneProgress{width:100%;height:8px;accent-color:#bce6cf}
+#areaCards{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:10px 0 13px}
+#areaCards section{border:1px solid var(--line);border-radius:11px;padding:11px 13px;background:#0e222c}
+#areaCards h3{margin:0;color:#d5f3e1;font-size:15px}
+.means{display:flex;justify-content:space-between;text-align:left;gap:6px;margin-top:10px;font-size:11px;color:#b2cace}
+.means b{color:var(--ink);display:block;font-size:18px}
+.stack{display:flex;height:9px;border-radius:3px;background:#2c4348;overflow:hidden;margin:12px 0}
+#areaCards table{border-collapse:collapse;font-size:13px;width:100%;text-align:right}
+#areaCards td{padding:4px 0}
+#areaCards td:first-child{text-align:left}
+#areaCards td .dot{margin-right:6px}
+#areaCards small{color:#b4d2d3;font-size:12px;display:block;margin-top:7px}
+.changeBtn{width:100%;margin-top:12px;min-height:30px}
+#limitChange[aria-invalid=true]{border-color:#ffa561}
+@media(max-width:1060px){#satBar{gap:4px}#satBar button{padding:0 6px}.satLabel{display:none}}
+@media(max-width:910px){
+ #satBar{flex-wrap:wrap;justify-content:center;max-width:min(96vw,624px);gap:2px 6px}
+ #satBar #satTools{padding:0;border:0}
+}
+@media(max-width:720px){
+ #satBar{flex-direction:row;max-width:min(96vw,395px)}
+ #satBar .group{width:100%;justify-content:center;gap:4px}
+ #satBar .group+.group{padding-left:0;border:none}
+ #satBar button{padding:0 6px}
+ body.sat #legend{width:184px;padding:7px 9px}
+ body.sat #satTip,#changeKey{font-size:11px}
+ dialog.satDialog{padding:16px}
+ .satDialog h2{font-size:23px}
+ .satDialog .eyebrow{font-size:9px}
+}
+@media(max-width:560px){
+ #guideItems,#areaCards,.datePair#resultsPair{grid-template-columns:1fr}
+ .datePair{gap:10px}.datePair section>label{font-size:12px}
+ .datePair input{padding:3px;min-height:32px}
+ #findDates{width:100%;min-height:30px}
+ .satDialog .footer button{flex-grow:1}
+ #resultsPair{margin-top:12px}
+ .filters{font-size:12px;padding:8px}
+ .satDialog .footer{position:sticky;bottom:-16px;background:#10262f;padding:8px 0;box-shadow:0 -5px 10px #10262f}
+ .satDialog .footer button{padding:0 6px;font-size:12px}
+ #datesPanel .footer{margin-top:5px}
+ #datesPanel p{font-size:12px}
+ #datesPanel .source{font-size:11px}
+}
+@media(max-width:380px){#satBar .group{gap:1px}#satBar button{padding:0 4px}}
+@media(max-height:570px) and (min-width:560px){
+ #satBar{max-width:98vw;flex-direction:row}
+ #satBar .group{width:auto}#satBar button{min-height:24px;padding:0 4px}
+ #satBar button svg{display:none}
+}

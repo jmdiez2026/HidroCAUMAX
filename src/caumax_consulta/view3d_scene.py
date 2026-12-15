@@ -16,6 +16,8 @@ from osgeo import gdal
 from qgis.PyQt.QtCore import QBuffer, QIODevice
 from qgis.PyQt.QtGui import QImage
 
+from . import view3d_imagery
+
 TEMPLATE = Path(__file__).with_name('assets') / 'view3d.html'
 RAMP = ('13465c', '206e70', '398b68', '7ba85f', 'b7c66e', 'e8d486',
         'e2a35f', 'be6c40', 'ae6447', 'deb389', 'fcf1d8')
@@ -110,6 +112,24 @@ def _surface(z, mask, low, high, cancel):
     return rgb, light, float(slope_sum * 100 / mask.sum())
 
 
+def _index_mask(mask, rows, cols):
+    """Sample the DEM mask at index pixel centres over exactly the same footprint."""
+    r = ((np.arange(rows) + .5) * mask.shape[0] / rows).astype(int)
+    c = ((np.arange(cols) + .5) * mask.shape[1] / cols).astype(int)
+    return mask[np.ix_(r, c)].astype(bool, copy=False)
+
+
+def _zones(grid, mask):
+    # Keep these independent of scene coverage, dates, clouds and missing imagery.
+    zones = {}
+    for key, step in (('ndvi', 10), ('ndmi', 20)):
+        target = view3d_imagery._grid(grid, step)
+        rows, cols = target['height'], target['width']
+        inside = _index_mask(mask, rows, cols)
+        zones[key] = dict(width=cols, height=rows, src=_pack(inside.astype(np.uint8)))
+    return zones
+
+
 def _imagery(layers, mask, cancel):
     dates, scenes = [], []
     for row in layers.get('scenes', [])[:2]:
@@ -125,10 +145,7 @@ def _imagery(layers, mask, cancel):
             if key in ('infra', 'natural'):
                 items.append(dict(src=_picture(a), width=cols, height=rows))
                 continue
-            # Pixel centres of the index grid, in the same footprint as the MDT.
-            r = ((np.arange(rows)+.5)*mask.shape[0]/rows).astype(int)
-            c = ((np.arange(cols)+.5)*mask.shape[1]/cols).astype(int)
-            inside = mask[np.ix_(r, c)]
+            inside = _index_mask(mask, rows, cols)
             valid = np.isfinite(a) & (np.abs(a) <= 1.)
             inside &= valid
             if not valid.any():
@@ -184,9 +201,21 @@ def _tables(folder, data):
             writer.writerow([label, data[key], unit])
 
 
+def viewer_template():
+    """Inline the viewer assets so exported files can be moved and opened offline."""
+    text = TEMPLATE.read_text(encoding='utf-8')
+    for key, name in (('STYLES', 'satellite.css'), ('PANELS', 'panels.html'),
+                      ('CATALOG', 'catalog.js'), ('FETCH', 'fetch.js'),
+                      ('STATS', 'stats.js'), ('SATELLITE', 'satellite.js')):
+        contents = TEMPLATE.with_name('view3d_' + name).read_text(encoding='utf-8')
+        text = text.replace('@@VIEW_' + key + '@@', contents)
+    return text
+
+
 def write_scene(path, dem, hydro, layers, title, outline, vector_area, cancel, progress):
     ds = gdal.Open(str(dem))
     gt = ds.GetGeoTransform()
+    grid = dict(width=ds.RasterXSize, height=ds.RasterYSize, gt=gt, wkt=ds.GetProjection())
     original = _original_network(path.parent, ds)
     z = ds.ReadAsArray().astype(np.float32, copy=False)
     source = ds.GetMetadataItem('MDT_PROVIDER') or 'MDT de la consulta'
@@ -245,9 +274,12 @@ def write_scene(path, dem, hydro, layers, title, outline, vector_area, cancel, p
     data['flat'] = _picture(relief)
     del hydro_rgb, relief
     progress(70)
+    data['gridInfo'] = dict(width=w, height=h, gt=gt)
+    data['bbox'] = list(view3d_imagery._lonlat(grid))
+    data['zones'] = _zones(grid, mask)
     data.update(_imagery(layers, mask, cancel))
     metrics.update(dates=data['dates'], orthophoto=bool(data['ortho']), warnings=data['warnings'])
-    before, after = TEMPLATE.read_text(encoding='utf-8').split('@@VIEW_DATA@@')
+    before, after = viewer_template().split('@@VIEW_DATA@@')
     if cancel():
         raise InterruptedError()
     with Path(path).open('x', encoding='utf-8', newline='\n') as f:

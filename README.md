@@ -1,5 +1,13 @@
 # HidroCAUMAX
 
+## HidroCAUMAX 1.0.146 · Fechas y cambios de superficie en Vista 3D (15/12/2026)
+
+- En **Vista 3D → Satélite → Fechas**, indica dos días y pulsa **Consultar Sentinel-2**. El visor lista las tomas disponibles alrededor de cada día, la separación en días y el porcentaje de nubes de las teselas. Puedes ajustar el intervalo de búsqueda y la nubosidad. Si escribes el mismo día en A y B, el visor propone una toma anterior y otra posterior al suceso cuando las hay. Revisa las fechas seleccionadas antes de pulsar **Aplicar y comparar**.
+- **Guía** explica cómo interpretar el color natural, el infrarrojo, el NDVI y el NDMI. El NDMI está relacionado con el agua en la vegetación. La medición de humedad del suelo requiere datos específicos. Para investigar un incendio, contrasta el antes y el después con **NBR · Áreas quemadas** desde **Satélite → Forestal** en QGIS.
+- **Áreas** compara NDVI y NDMI en la parte de la cuenca válida en ambas fechas. Muestra medias, cambio B − A, hectáreas y porcentajes de descenso, estabilidad y aumento, cobertura común y superficie excluida. La tolerancia inicial ±0,050 incluye ambos extremos y es ajustable. **Ver cambio en 3D** pinta el descenso en naranja, la estabilidad en gris claro y el aumento en verde. Puedes descargar el resumen en CSV.
+- La superficie se estima por centros de píxel en la malla de cada índice. Se utilizan los valores guardados en el HTML con tres decimales. Puede haber diferencias de redondeo respecto al cálculo con los GeoTIFF originales. La cobertura de la cuenca puede diferir de la nubosidad de la tesela. Dos imágenes por sí solas no bastan para atribuir un cambio a sequía o incendio.
+- Las imágenes incluidas en el HTML funcionan sin conexión. La consulta opcional transmite a Earth Search la extensión del terreno, las fechas y los filtros. La descarga lee únicamente bloques de los GeoTIFF públicos de Sentinel-2 necesarios para el recorte. **Guardar HTML actual** descarga una copia autónoma con las dos imágenes aplicadas y la tolerancia de comparación. Las fechas del proyecto de QGIS se conservan.
+
 ## HidroCAUMAX 1.0.145 · Vista 3D de la cuenca (15/12/2026)
 
 - En **Morfometría**, pulsa **Vista 3D** a la derecha de **Morfología de la cuenca**. Está disponible en el Método Racional y en el análisis de las capas de caudales máximos. La preparación se puede cancelar. Al terminar se abre `Vista_3D.html` en el navegador predeterminado.
@@ -533,7 +541,7 @@ Véase [verificación v1.0.36](docs/verification-1.0.36.md).
 
 Véase [verificación v1.0.35](docs/verification-1.0.35.md).
 
-Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y análisis de cuencas, selección de MDT, morfología, curva hipsométrica, umbral de escorrentía P₀, precipitación diaria máxima Pd y consultas de cuantiles. En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.145**.
+Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y análisis de cuencas, selección de MDT, morfología, curva hipsométrica, umbral de escorrentía P₀, precipitación diaria máxima Pd y consultas de cuantiles. En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.146**.
 
 **Cuenca hidrográfica** admite las capas configuradas manualmente en CAUMAX, incluidas las de 25 m. MDT y direcciones pueden tener distinta extensión si comparten origen, resolución y CRS y cubren toda la cuenca. Se conservan la máscara, divisoria, área y caudal nativos, sin remuestrear ni modificar los archivos. La divisoria de 25 m de la última consulta sustituye a la anterior en QGIS. Véase la [verificación de 1.0.16](docs/verification-1.0.16.md).
 
@@ -848,7 +856,7 @@ No se incluyen capas de proyectos, sesiones guardadas, cachés, credenciales ni 
 El empaquetado utiliza **Python 3.10 o posterior** y su biblioteca estándar; no necesita iniciar QGIS:
 
 ```text
-python scripts/build_release.py --output dist --tag v1.0.145
+python scripts/build_release.py --output dist --tag v1.0.146
 ```
 
 Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. Los archivos resultantes quedan fuera del control de versiones mediante `.gitignore`.
@@ -856,8 +864,8 @@ Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. L
 Para añadir el instalador Windows se necesitan **NSIS (`makensis`) y 7-Zip (`7z` o `7zz`)** en la máquina de compilación. No se requiere Python en el equipo donde se ejecuta el instalador:
 
 ```text
-python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_145.zip --manifest dist/release_manifest.json --output-dir dist
-python scripts/build_release.py --output dist --tag v1.0.145 --reuse-zip dist/HidroCAUMAX_v1_0_145.zip --installer dist/HidroCAUMAX_v1_0_145_Setup.exe --installer-manifest dist/installer_manifest.json
+python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_146.zip --manifest dist/release_manifest.json --output-dir dist
+python scripts/build_release.py --output dist --tag v1.0.146 --reuse-zip dist/HidroCAUMAX_v1_0_146.zip --installer dist/HidroCAUMAX_v1_0_146_Setup.exe --installer-manifest dist/installer_manifest.json
 ```
 
 El empaquetador verifica los archivos realmente contenidos en el EXE frente al ZIP, registra las fuentes y la versión del compilador y añade el instalador a las sumas SHA-256 y la página de descarga. El ZIP es reproducible byte a byte; no se presupone que dos versiones distintas de NSIS produzcan un EXE idéntico.

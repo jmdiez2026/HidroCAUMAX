@@ -1,5 +1,13 @@
 # HidroCAUMAX v.1.0
 
+## HidroCAUMAX 1.0.146 · Fechas y cambios de superficie en Vista 3D (15/12/2026)
+
+- En **Vista 3D → Satélite → Fechas**, indica dos días y pulsa **Consultar Sentinel-2**. El visor lista las tomas disponibles alrededor de cada día, la separación en días y el porcentaje de nubes de las teselas. Puedes ajustar el intervalo de búsqueda y la nubosidad. Si escribes el mismo día en A y B, el visor propone una toma anterior y otra posterior al suceso cuando las hay. Revisa las fechas seleccionadas antes de pulsar **Aplicar y comparar**.
+- **Guía** explica cómo interpretar el color natural, el infrarrojo, el NDVI y el NDMI. El NDMI está relacionado con el agua en la vegetación. La medición de humedad del suelo requiere datos específicos. Para investigar un incendio, contrasta el antes y el después con **NBR · Áreas quemadas** desde **Satélite → Forestal** en QGIS.
+- **Áreas** compara NDVI y NDMI en la parte de la cuenca válida en ambas fechas. Muestra medias, cambio B − A, hectáreas y porcentajes de descenso, estabilidad y aumento, cobertura común y superficie excluida. La tolerancia inicial ±0,050 incluye ambos extremos y es ajustable. **Ver cambio en 3D** pinta el descenso en naranja, la estabilidad en gris claro y el aumento en verde. Puedes descargar el resumen en CSV.
+- La superficie se estima por centros de píxel en la malla de cada índice. Se utilizan los valores guardados en el HTML con tres decimales. Puede haber diferencias de redondeo respecto al cálculo con los GeoTIFF originales. La cobertura de la cuenca puede diferir de la nubosidad de la tesela. Dos imágenes por sí solas no bastan para atribuir un cambio a sequía o incendio.
+- Las imágenes incluidas en el HTML funcionan sin conexión. La consulta opcional transmite a Earth Search la extensión del terreno, las fechas y los filtros. La descarga lee únicamente bloques de los GeoTIFF públicos de Sentinel-2 necesarios para el recorte. **Guardar HTML actual** descarga una copia autónoma con las dos imágenes aplicadas y la tolerancia de comparación. Las fechas del proyecto de QGIS se conservan.
+
 ## HidroCAUMAX 1.0.145 · Vista 3D de la cuenca (15/12/2026)
 
 - En **Morfometría**, pulsa **Vista 3D** a la derecha de **Morfología de la cuenca**. Está disponible en el Método Racional y en el análisis de las capas de caudales máximos. La preparación se puede cancelar. Al terminar se abre `Vista_3D.html` en el navegador predeterminado.
@@ -328,7 +336,7 @@ El filtro de eventos CRS se limita a la barra y acciones del complemento CAUMAX.
 - **IC-5.2** abre en **Caudales Máximos (Qp-T)**. El período calculado en CAUMAX selecciona su fila en azul oscuro y su punto con un círculo amarillo. La MCO permanece como un resultado más y se selecciona automáticamente solo al calcularla. El resumen **Para T=… → Qp=… m³/s** aparece en negrita con fondo cian claro.
 - Guardar y abrir una aplicación conserva los valores efectivos utilizados en el cálculo, su precisión y las marcas de edición, junto con el caudal guardado.
 
-Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica del paquete es **1.0.145** y la identificación visible es **HidroCAUMAX v.1.0**. Incluye procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales, **P₀ y precipitación máxima diaria de la cuenca**, e interpretación automática local. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio.
+Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica del paquete es **1.0.146** y la identificación visible es **HidroCAUMAX v.1.0**. Incluye procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales, **P₀ y precipitación máxima diaria de la cuenca**, e interpretación automática local. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio.
 
 En IC-5.2 y SNZI, el recuadro de Po incluye las superficies y porcentajes por grupo hidrológico HYSOGs, con recorte y exportación. Seleccionar una fila resalta ese grupo en la cuenca. Con la mano de QGIS, un clic dentro de la cuenca selecciona la fila correspondiente. **Flujo D8** abre en el primer fotograma y espera a que pulses **Reproducir**.
 
