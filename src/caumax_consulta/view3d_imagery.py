@@ -3,7 +3,7 @@
 Inputs are existing georeferenced layers or public imagery for the DEM footprint.
 Only RGB textures are stretched. Index values retain their own grids and NoData.
 """
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from hashlib import sha256
 from http.client import HTTPException
 import json
@@ -18,13 +18,14 @@ import numpy as np
 from osgeo import gdal, osr
 
 from . import satellite_sentinel as s2
+from . import view3d_products as products
 
 
 _PNOA = 'https://www.ign.es/wms-inspire/pnoa-ma'
 _EARTH = 'https://earth-search.aws.element84.com/v1'
-_KEYS = ('natural', 'infra', 'ndvi', 'ndmi')
-_INDEX = ('ndvi', 'ndmi')
-_FILES = {'natural': 'Natural', 'infra': 'Infrarrojo', 'ndvi': 'NDVI', 'ndmi': 'NDMI'}
+_KEYS = ('natural', 'infra', 'ndvi', 'ndmi', 'nbr')
+_NUMERIC = ('ndvi', 'ndmi', 'nbr', 'h40b', 'ssm')
+_FILES = {'natural': 'Natural', 'infra': 'Infrarrojo', 'ndvi': 'NDVI', 'ndmi': 'NDMI', 'nbr': 'NBR'}
 _ERRORS = (ValueError, RuntimeError, OSError, HTTPException, IndexError, KeyError, TypeError)
 
 
@@ -116,24 +117,29 @@ def _identify(ds, path):
     # Treat differences as derived products, never as individual observations.
     product = ds.GetMetadataItem('PRODUCT_ID') or ''
     when = ds.GetMetadataItem('DATE_UTC')
-    if ds.GetMetadataItem('DATE_A') or '_b-a_' in path.stem.lower():
+    if ds.GetMetadataItem('DATE_A') or ds.GetMetadataItem('DATE_B') or '_b-a_' in path.stem.lower():
         return None
     if product == 'pnoa' or (not product and 'pnoa' in path.stem.lower()):
         return '', 'ortho'
     if product:
         key = {'s2_rgb': 'natural', 's2_infra': 'infra', 's2_ndvi': 'ndvi',
-               's2_ndmi': 'ndmi'}.get(product)
+               's2_ndmi': 'ndmi', 's2_nbr': 'nbr', 'h40b': 'h40b', 's1_ssm': 'ssm'}.get(product)
     else:
-        match = re.fullmatch(r'(\d{8})_(Natural|Infrarrojo|NDVI|NDMI)(?:_\d+m)?', path.stem, re.I)
+        match = re.fullmatch(r'(\d{8})_(Natural|Infrarrojo|NDVI|NDMI|NBR)(?:_\d+m)?', path.stem, re.I)
         if not match:
             return None
         when = match[1][:4] + '-' + match[1][4:6] + '-' + match[1][6:]
         key = match[2].lower().replace('infrarrojo', 'infra')
     if key and when:
+        if key == 'h40b':
+            stamp = datetime.fromisoformat(when[:-1] + '+00:00' if when.endswith('Z') else when)
+            if stamp.utcoffset() != timedelta() or stamp.second or stamp.microsecond:
+                return None
+            return stamp.strftime('%Y-%m-%dT%H:%MZ'), key
         return date.fromisoformat(when).isoformat(), key
 
 
-def _read_local(path, grids, known, dates, cancel):
+def _read_local(path, grids, known, dates, cancel, observations, preferred):
     if path.suffix.lower() not in ('.tif', '.tiff') or not path.is_file():
         return
     ds = gdal.OpenEx(str(path), gdal.OF_RASTER, allowed_drivers=['GTiff'])
@@ -143,9 +149,12 @@ def _read_local(path, grids, known, dates, cancel):
     if not asset or asset in known:
         return
     day, key = asset
-    if day and dates and day not in dates:
+    if key in observations:
+        if key in preferred or day in observations[key]:
+            return
+    elif day and dates and day not in dates:
         return
-    grid, index = grids[key], key in _INDEX
+    grid, index = grids[key], key in _NUMERIC
     if ds.RasterCount not in ((1,) if index else (3, 4)):
         return
     dst = gdal.Warp('', ds, format='MEM', dstSRS=grid['wkt'], outputBounds=_bounds(grid),
@@ -156,8 +165,15 @@ def _read_local(path, grids, known, dates, cancel):
     if dst:
         data = dst.ReadAsArray()
         if index:
-            data[~(np.abs(data) <= 1)] = np.nan
+            low, high = {'h40b': (0, 200), 'ssm': (0, 100)}.get(key, (-1, 1))
+            data[~((data >= low) & (data <= high))] = np.nan
             if not np.isfinite(data).any():
+                return
+            if key in observations:
+                rows = observations[key]
+                rows[day] = data
+                if len(rows) > 2:
+                    del rows[min(rows)]
                 return
         else:
             if len(data) == 4:
@@ -170,7 +186,7 @@ def _read_local(path, grids, known, dates, cancel):
 
 def _save(path, grid, key, day, image, source):
     path.parent.mkdir(parents=True, exist_ok=True)
-    index = key in _INDEX
+    index = key in _NUMERIC
     tmp = path.with_name('.' + uuid4().hex + '.tif')
     ds = None
     try:
@@ -182,7 +198,12 @@ def _save(path, grid, key, day, image, source):
         ds.SetProjection(grid['wkt'])
         ds.SetGeoTransform(grid['gt'])
         product = 'pnoa' if not day else 's2_' + ('rgb' if key == 'natural' else key)
-        ds.SetMetadata(dict(PRODUCT_ID=product, DATE_UTC=day, ORIGIN=source))
+        ds.SetMetadata(dict(PRODUCT_ID=products.IDS.get(key, product), DATE_UTC=day, ORIGIN=source))
+        if key in products.UNITS:
+            # Keep copies usable in the portable viewer's GeoTIFF picker.
+            ds.SetMetadataItem('HIDROCAUMAX_PRODUCT', 'SATELLITE')
+            ds.SetMetadataItem('VARIABLE', 'H40B (mm/h)' if key == 'h40b' else 'SSM (%)')
+            ds.GetRasterBand(1).SetUnitType(products.UNITS[key])
         if index:
             ds.GetRasterBand(1).SetNoDataValue(-9999)
             pixels = np.where(np.isfinite(image), image, np.float32(-9999))
@@ -305,11 +326,24 @@ def _satellite(grid, grids, known, selected, cancel, progress, explicit):
                 known.setdefault((day, key), (image, credit))
         if day not in selected and any((day, k) in known for k in _KEYS):
             selected.append(day)
-        if (day, 'ndmi') not in known and any((day, k) in known for k in _KEYS):
-            ndmi = s2.fetch('s2_ndmi', scene, grids['ndmi'], True, cancel,
-                           lambda percent: progress(start + span * (.7 + .003 * percent)))
-            if np.isfinite(ndmi).any():
-                known[day, 'ndmi'] = ndmi, credit
+        if day in selected:
+            for key, band, offset in (('ndmi', 'swir16', .7), ('nbr', 'swir22', .85)):
+                if (day, key) in known:
+                    continue
+                items = [item for item in scene['items']
+                         if all(k in item['assets'] for k in ('nir', 'scl', band))]
+                if not items:
+                    continue
+                try:
+                    index = s2.fetch('s2_' + key, dict(scene, items=items), grids[key], True, cancel,
+                                     lambda pct: progress(start + span * (offset + .0015 * pct)))
+                    if np.isfinite(index).any():
+                        known[day, key] = index, credit
+                except InterruptedError:
+                    raise
+                except _ERRORS:
+                    # Preserve the remaining bands and dates when B11 or B12 is missing.
+                    _check(cancel)
         progress(end)
         start = end
         if len(selected) == 2 and all(_complete(known, d) for d in selected):
@@ -328,17 +362,21 @@ def prepare(grid, folder, cancel, progress, *, files=(), online=True, cache=None
     folder = Path(folder)
     selected = list(dict.fromkeys(date.fromisoformat(day).isoformat() for day in dates))[:2]
     known, warnings = {}, []
-    grids = {key: _grid(grid, 20 if key == 'ndmi' else 10) for key in _KEYS}
+    observations = {key: {} for key in products.IDS}
+    grids = {key: _grid(grid, 20 if key == 'ndmi' else 10) for key in _KEYS if key != 'nbr'}
     grids['ortho'] = _grid(grid, 5, 3072)
+    # Keep the existing PNOA / Sentinel-2 cache identity across the upgrade.
     if cache is not None:
         digest = sha256(json.dumps(grids, sort_keys=True).encode()).hexdigest()[:20]
         cache = Path(cache) / digest
+    grids['nbr'] = grids['ndmi']
+    grids['h40b'] = grids['ssm'] = _grid(grid, 1000)
 
-    def load(paths, preferred=()):
+    def load(paths, preferred=(), preferred_products=()):
         for item in paths:
             _check(cancel)
             try:
-                _read_local(Path(item), grids, known, selected, cancel)
+                _read_local(Path(item), grids, known, selected, cancel, observations, preferred_products)
                 # Retain two dates at most, always giving project files priority over cache.
                 other_days = sorted({d for d, _ in known if d and d not in preferred}, reverse=True)
                 for old in other_days[2-len(preferred):]:
@@ -351,8 +389,9 @@ def prepare(grid, folder, cancel, progress, *, files=(), online=True, cache=None
 
     load(files)
     project_days = sorted({day for day, _ in known if day}, reverse=True)
+    project_products = {key for key, rows in observations.items() if rows}
     if cache is not None and cache.is_dir():
-        load(cache.glob('*.tif'), project_days)
+        load(cache.glob('*.tif'), project_days, project_products)
     if not selected:
         cached_days = sorted({d for d, _ in known if d and d not in project_days}, reverse=True)
         selected = (project_days + cached_days)[:2]
@@ -378,6 +417,13 @@ def prepare(grid, folder, cancel, progress, *, files=(), online=True, cache=None
             warnings.append('Sentinel-2 · ' + str(exc)[:155])
     _check(cancel)
     progress(80)
+    updates = {}
+    if online:
+        updates = products.supplement(grids['h40b'], _lonlat(grid), observations, project_products,
+                                      cancel, _reachable, warnings)
+        observations.update(updates)
+    _check(cancel)
+    progress(90)
     selected = sorted(d for d in selected if any((d, k) in known for k in _KEYS))
     sources = {}
     for (day, key), (data, origin) in known.items():
@@ -394,6 +440,21 @@ def prepare(grid, folder, cancel, progress, *, files=(), online=True, cache=None
                 _save(cache / Path(relative).name, grids[key], key, day, data, origin)
             except _ERRORS:
                 pass  # The GeoTIFF in the view is already complete.
+    series = {key: [] for key in products.IDS}
+    for key, rows in observations.items():
+        for slot, (stamp, values) in enumerate(sorted(rows.items())):
+            _check(cancel)
+            series[key].append(dict(date=stamp, values=values))
+            relative = f"{products.FOLDERS[key]}/{products.IDS[key]}_{stamp.replace(':', '')}.tif"
+            source = products.SOURCE[key]
+            _save(folder / relative, grids[key], key, stamp, values, source)
+            sources[relative] = dict(source=source, date=stamp, units=products.UNITS[key],
+                                     service=products.SERVICE[key])
+            if cache is not None and key in updates:
+                try:
+                    _save(cache / f'{key}_{slot}.tif', grids[key], key, stamp, values, source)
+                except _ERRORS:
+                    pass
     ortho = known.get(('', 'ortho'), (None,))[0]
     scenes = [dict(date=day, **{k: known.get((day, k), (None,))[0] for k in _KEYS}) for day in selected]
     if ortho is None:
@@ -407,4 +468,4 @@ def prepare(grid, folder, cancel, progress, *, files=(), online=True, cache=None
                                                        encoding='utf-8')
     _check(cancel)
     progress(100)
-    return dict(ortho=ortho, scenes=scenes, warnings=warnings, sources=sources)
+    return dict(ortho=ortho, scenes=scenes, products=series, warnings=warnings, sources=sources)

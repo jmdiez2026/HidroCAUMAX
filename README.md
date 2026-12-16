@@ -1,5 +1,12 @@
 # HidroCAUMAX
 
+## HidroCAUMAX 1.0.152 · Vista 3D a escala real y cinco productos de satélite (16/12/2026)
+
+- **Vista 3D** abre el terreno a **1× real**. **Inicio** restablece esa escala. Se conservan las opciones 3×, 5×, 7× y 10×. Para ver estos cambios en una cuenca anterior, genera de nuevo la vista.
+- **Satélite** muestra, en este orden, **Meteosat H40B**, **Sentinel 1-SSM**, **Sentinel 2-NBR**, **NDVI** y **NDMI**. Cada sensor conserva sus fechas. Las imágenes en infrarrojo y color natural siguen disponibles en **Guía**.
+- La comparación de lluvia y humedad pondera la superficie de cuenca dentro de cada píxel. **Fechas** admite uno o dos GeoTIFF de H40B o SSM de HidroCAUMAX. La descarga de SSM desde Copernicus requiere acceso a la cuenta. Las imágenes guardadas en el HTML se consultan sin conexión.
+- En **Umbral Po**, **Ajustar uso** queda a la derecha de **Ver tabla detallada**. Se mantiene la selección de los tres rásteres y se muestra solo la tabla del cálculo interno. Los botones de HYSOGs pasan a **Grupos hidrológicos HYSOGs**, debajo de **Usos del suelo CLC2000**.
+
 ## HidroCAUMAX 1.0.151 · Procedencia de los códigos en las tablas de Po (16/12/2026)
 
 - En **Umbral Po**, sitúa el ratón sobre el código de cualquiera de las tres tablas. La ayuda muestra el código CLC de entrada y el código SNCZI aplicado. Distingue las asignaciones supuestas de las elegidas en **Ajustar uso y laboreo**.
@@ -592,7 +599,7 @@ Véase [verificación v1.0.36](docs/verification-1.0.36.md).
 
 Véase [verificación v1.0.35](docs/verification-1.0.35.md).
 
-Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y análisis de cuencas, selección de MDT, morfología, curva hipsométrica, umbral de escorrentía P₀, precipitación diaria máxima Pd y consultas de cuantiles. En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.151**.
+Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y análisis de cuencas, selección de MDT, morfología, curva hipsométrica, umbral de escorrentía P₀, precipitación diaria máxima Pd y consultas de cuantiles. En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.152**.
 
 **Cuenca hidrográfica** admite las capas configuradas manualmente en CAUMAX, incluidas las de 25 m. MDT y direcciones pueden tener distinta extensión si comparten origen, resolución y CRS y cubren toda la cuenca. Se conservan la máscara, divisoria, área y caudal nativos, sin remuestrear ni modificar los archivos. La divisoria de 25 m de la última consulta sustituye a la anterior en QGIS. Véase la [verificación de 1.0.16](docs/verification-1.0.16.md).
 
@@ -729,7 +736,7 @@ AEMET · precipitación (inventario histórico), Tramos de ríos · Pfafstetter 
 - La interpretación morfológica funciona localmente y sin conexión. No necesita claves, cuentas ni servicios de IA.
 - En **Windows de 64 bits**, TauDEM 5.5.0, MPI y sus bibliotecas y datos de GDAL/PROJ están incluidos en el ZIP y se preparan automáticamente. Se reutilizan las bibliotecas de ejecución de C++ de QGIS/Windows. En Linux y macOS se utilizan los motores GRASS o TauDEM/MPI disponibles en esa instalación.
 
-La versión v1.0.151 se distribuye en el canal **estable** (`experimental=False`). El código contiene controles de cobertura, NoData y errores. Sus resultados deben revisarse con las fuentes y la resolución de cada proyecto.
+La versión v1.0.152 se distribuye en el canal **estable** (`experimental=False`). El código contiene controles de cobertura, NoData y errores. Sus resultados deben revisarse con las fuentes y la resolución de cada proyecto.
 
 ## Instalación
 
@@ -738,9 +745,9 @@ La versión v1.0.151 se distribuye en el canal **estable** (`experimental=False`
 
 Si ya usas HidroCAUMAX, pulsa **Actualizar** en su barra de herramientas de QGIS. El complemento oficial CAUMAX se instala y administra por separado.
 
-Descargas de la versión **v1.0.151**:
+Descargas de la versión **v1.0.152**:
 
-- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.151/HidroCAUMAX_v1_0_151.zip).
+- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.152/HidroCAUMAX_v1_0_152.zip).
 
 **Instalación mediante ZIP en Windows, Linux y macOS**
 
@@ -906,7 +913,7 @@ No se incluyen capas de proyectos, sesiones guardadas, cachés, credenciales ni 
 El empaquetado utiliza **Python 3.10 o posterior** y su biblioteca estándar; no necesita iniciar QGIS:
 
 ```text
-python scripts/build_release.py --output dist --tag v1.0.151
+python scripts/build_release.py --output dist --tag v1.0.152
 ```
 
 Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. Los archivos resultantes quedan fuera del control de versiones mediante `.gitignore`.
@@ -914,8 +921,8 @@ Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. L
 Para añadir el instalador Windows se necesitan **NSIS (`makensis`) y 7-Zip (`7z` o `7zz`)** en la máquina de compilación. No se requiere Python en el equipo donde se ejecuta el instalador:
 
 ```text
-python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_151.zip --manifest dist/release_manifest.json --output-dir dist
-python scripts/build_release.py --output dist --tag v1.0.151 --reuse-zip dist/HidroCAUMAX_v1_0_151.zip --installer dist/HidroCAUMAX_v1_0_151_Setup.exe --installer-manifest dist/installer_manifest.json
+python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_152.zip --manifest dist/release_manifest.json --output-dir dist
+python scripts/build_release.py --output dist --tag v1.0.152 --reuse-zip dist/HidroCAUMAX_v1_0_152.zip --installer dist/HidroCAUMAX_v1_0_152_Setup.exe --installer-manifest dist/installer_manifest.json
 ```
 
 El empaquetador verifica los archivos realmente contenidos en el EXE frente al ZIP, registra las fuentes y la versión del compilador y añade el instalador a las sumas SHA-256 y la página de descarga. El ZIP es reproducible byte a byte; no se presupone que dos versiones distintas de NSIS produzcan un EXE idéntico.

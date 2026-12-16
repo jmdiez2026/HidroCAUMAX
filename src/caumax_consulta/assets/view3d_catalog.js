@@ -40,7 +40,7 @@ async function search3dDates(bbox, day, radius, cloud, signal) {
     const first = dateAt(-radius), last = dateAt(radius);
     const endpoint = 'https://earth-search.aws.element84.com/v1/search';
     const bucket = 'https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/';
-    const bands = {red: 'B04', green: 'B03', blue: 'B02', nir: 'B08', swir16: 'B11', scl: 'SCL'};
+    const bands = {red: 'B04', green: 'B03', blue: 'B02', nir: 'B08', swir16: 'B11', swir22: 'B12', scl: 'SCL'};
     const limit = 200, maxItems = 4000, maxBytes = 8 * 1024 * 1024;
     const params = new URLSearchParams({
         collections: 'sentinel-2-l2a', bbox: bbox.join(','), limit,
@@ -107,6 +107,8 @@ async function search3dDates(bbox, day, radius, cloud, signal) {
         // Exclude JPEG2000-only records and mismatched or non-public assets.
         for (const [name, code] of Object.entries(bands)) {
             const asset = item.assets?.[name], band = asset?.['raster:bands']?.[0];
+            // Older acquisitions without B12 are still valid for the other products.
+            if (name === 'swir22' && !asset) continue;
             const url = asset?.href;
             if (typeof url !== 'string' || !url.startsWith(bucket) ||
                 !/^\d{1,2}\/[A-Z]\/[A-Z]{2}\/\d{4}\/\d{1,2}\/S2[A-Z]_[A-Z0-9_]+_L2A\/\w+\.tif$/.test(url.slice(bucket.length)) ||

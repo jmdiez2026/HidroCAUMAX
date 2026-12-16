@@ -77,6 +77,7 @@ class BasinAnalysisTabTests(unittest.TestCase):
     def _assert_precipitation_page(self, dialog, hydrology):
         self.assertTrue(hydrology.rainfall_group.isVisible())
         self.assertFalse(hydrology.p0_group.isVisible())
+        self.assertFalse(hydrology.soil_groups_box.isVisible())
         self.assertFalse(hydrology.soil_groups_table.isVisible())
         self.assertTrue(hydrology.rainfall_table.isVisible())
         self.assertEqual(float(hydrology.rainfall_table.item(4, 1).text().replace(',', '.')), 31.5)
@@ -114,6 +115,20 @@ class BasinAnalysisTabTests(unittest.TestCase):
 
     def _assert_runoff_page(self, hydrology, expected_soils):
         self.assertTrue(hydrology.p0_group.isVisible())
+        self.assertTrue(hydrology.soil_groups_box.isVisible())
+        self.assertEqual(hydrology.soil_groups_box.title(), 'Grupos hidrológicos HYSOGs')
+        self.assertEqual(hydrology.layout().indexOf(hydrology.soil_groups_box),
+                         hydrology.layout().indexOf(hydrology.clc2000_widget) + 1)
+        for control in (hydrology.soil_groups_clip_button, hydrology.soil_groups_export_button):
+            self.assertTrue(hydrology.soil_groups_box.isAncestorOf(control))
+        panel = hydrology._internal_panel
+        self.assertTrue(panel.details_button.isVisible())
+        self.assertTrue(panel.rules_button.isVisible())
+        self.assertEqual(panel.rules_button.height(), panel.details_button.height())
+        self.assertLess(panel.details_button.geometry().right(), panel.rules_button.x())
+        for section in hydrology.po_reference_panels.values():
+            self.assertFalse(section.isVisible())
+            self.assertEqual(panel.layout().indexOf(section), -1)
         self.assertFalse(hydrology.rainfall_group.isVisible())
         self.assertFalse(hydrology.rainfall_table.isVisible())
         self.assertFalse(hydrology.plots.isVisible())

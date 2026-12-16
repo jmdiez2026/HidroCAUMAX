@@ -1,4 +1,12 @@
-/* Sentinel-2 · shared display for desktop, phone and saved offline scenes. */
+/* Imágenes de satélite · shared display for desktop, phone and saved offline scenes. */
+#satBar,#satProducts{flex-wrap:wrap;justify-content:center}
+#satBar .group{max-width:100%}
+#satBar :is(#june,#sept){white-space:normal;line-height:1.2;font-variant-numeric:tabular-nums}
+#productSlots{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+#productSlots button,#productFiles::file-selector-button{border:1px solid var(--line);border-radius:7px;color:var(--mint);background:#193840;padding:8px;cursor:pointer}
+#productSlots button:hover,#productFiles::file-selector-button:hover{background:#315961}
+#productFiles{width:100%;margin-top:5px}
+#productFiles::file-selector-button{margin-right:9px}
 #satTools button{color:var(--mint);gap:5px}
 #satTools svg{width:16px}
 #satTools button[aria-pressed=true]{color:#102b32}
@@ -48,7 +56,7 @@ dialog.satDialog{width:min(690px,95vw);padding:22px 26px;overflow:auto;overscrol
 #dateFeedback,#rangeInfo{color:#bfebd6;padding:4px 0}
 .satDialog [role=status][data-error=true]{color:#ffcb90!important}
 #sceneProgress{width:100%;height:8px;accent-color:#bce6cf}
-#areaCards{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:10px 0 13px}
+#areaCards{display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:12px;margin:10px 0 13px}
 #areaCards section{border:1px solid var(--line);border-radius:11px;padding:11px 13px;background:#0e222c}
 #areaCards h3{margin:0;color:#d5f3e1;font-size:15px}
 .means{display:flex;justify-content:space-between;text-align:left;gap:6px;margin-top:10px;font-size:11px;color:#b2cace}
@@ -61,7 +69,12 @@ dialog.satDialog{width:min(690px,95vw);padding:22px 26px;overflow:auto;overscrol
 #areaCards small{color:#b4d2d3;font-size:12px;display:block;margin-top:7px}
 .changeBtn{width:100%;margin-top:12px;min-height:30px}
 #limitChange[aria-invalid=true]{border-color:#ffa561}
-@media(max-width:1060px){#satBar{gap:4px}#satBar button{padding:0 6px}.satLabel{display:none}}
+@media(max-width:1220px){#satBar{gap:4px}#satBar button{padding:0 6px}.satLabel{display:none}}
+@media(max-width:1090px){
+ #satBar #satProducts{width:100%}
+ #satBar #satProducts+.group{padding-left:0;border-left:0}
+ #satBar{max-width:min(96vw,710px)}
+}
 @media(max-width:910px){
  #satBar{flex-wrap:wrap;justify-content:center;max-width:min(96vw,624px);gap:2px 6px}
  #satBar #satTools{padding:0;border:0}
@@ -69,6 +82,9 @@ dialog.satDialog{width:min(690px,95vw);padding:22px 26px;overflow:auto;overscrol
 @media(max-width:720px){
  #satBar{flex-direction:row;max-width:min(96vw,395px)}
  #satBar .group{width:100%;justify-content:center;gap:4px}
+ #satBar #satProducts button{padding:0 4px}
+ #satBar #satProducts+.group button{min-width:0}
+ #satBar #compare{flex-shrink:0}
  #satBar .group+.group{padding-left:0;border:none}
  #satBar button{padding:0 6px}
  body.sat #legend{width:184px;padding:7px 9px}

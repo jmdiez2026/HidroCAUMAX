@@ -1,3 +1,10 @@
+# HidroCAUMAX 1.0.152 · Vista 3D a escala real y cinco productos de satélite (16/12/2026)
+
+- **Vista 3D** abre el terreno a **1× real**. **Inicio** restablece esa escala. Se conservan las opciones 3×, 5×, 7× y 10×. Para ver estos cambios en una cuenca anterior, genera de nuevo la vista.
+- **Satélite** muestra, en este orden, **Meteosat H40B**, **Sentinel 1-SSM**, **Sentinel 2-NBR**, **NDVI** y **NDMI**. Cada sensor conserva sus fechas. Las imágenes en infrarrojo y color natural siguen disponibles en **Guía**.
+- La comparación de lluvia y humedad pondera la superficie de cuenca dentro de cada píxel. **Fechas** admite uno o dos GeoTIFF de H40B o SSM de HidroCAUMAX. La descarga de SSM desde Copernicus requiere acceso a la cuenta. Las imágenes guardadas en el HTML se consultan sin conexión.
+- En **Umbral Po**, **Ajustar uso** queda a la derecha de **Ver tabla detallada**. Se mantiene la selección de los tres rásteres y se muestra solo la tabla del cálculo interno. Los botones de HYSOGs pasan a **Grupos hidrológicos HYSOGs**, debajo de **Usos del suelo CLC2000**.
+
 # HidroCAUMAX 1.0.151 · Procedencia de los códigos en las tablas de Po (16/12/2026)
 
 - En **Umbral Po**, sitúa el ratón sobre el código de cualquiera de las tres tablas. La ayuda muestra el código CLC de entrada y el código SNCZI aplicado. Distingue las asignaciones supuestas de las elegidas en **Ajustar uso y laboreo**.

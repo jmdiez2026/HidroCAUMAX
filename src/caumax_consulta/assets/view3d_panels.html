@@ -1,12 +1,23 @@
 <dialog class="satDialog" id="guidePanel" aria-labelledby="guideTitle">
- <div class="row"><div><div class="eyebrow">Sentinel-2 · Guía de usos</div><h2 id="guideTitle">¿Qué quieres observar?</h2></div>
+ <div class="row"><div><div class="eyebrow">Satélite · Guía de usos</div><h2 id="guideTitle">¿Qué quieres observar?</h2></div>
  <button data-close data-i="close" title="Cerrar guía"></button></div>
  <div id="guideItems"></div>
  <h3>Sequía y humedad del suelo</h3>
- <p>Un descenso persistente del NDMI puede indicar que la vegetación pierde agua. Contrasta el NDVI y la lluvia de la zona en la misma época de otros años. Para conocer la humedad del suelo necesitas mediciones del suelo o un producto específico.</p>
+ <p>Un descenso persistente del NDMI puede indicar que la vegetación pierde agua. Contrasta el NDVI y la lluvia de la zona en la misma época de otros años. Para el suelo, consulta la saturación superficial con Sentinel 1-SSM.</p>
  <h3>Antes y después de un incendio</h3>
- <p>En <b>Fechas</b>, elige A antes del incendio y B después. Busca pérdida de rojo en infrarrojo y descenso del NDVI en <b>Áreas</b>. Una cosecha puede producir un cambio parecido. Para estudiar la zona quemada usa <b>Satélite → Forestal → NBR · Áreas quemadas</b> en la barra de HidroCAUMAX en QGIS.</p>
+ <p>En <b>Fechas</b>, elige A antes del incendio y B después. En <b>Sentinel 2-NBR</b>, un descenso del índice puede señalar una zona quemada. En <b>Áreas</b> se muestra B − A. El dNBR convencional usa A − B y tiene signo opuesto. Comprueba también el NDVI y el infrarrojo. Una cosecha puede producir un cambio parecido.</p>
  <p class="source">Elige una imagen disponible para verla en el relieve. El puntero muestra NDVI sobre las composiciones de color cuando hay datos.</p>
+</dialog>
+<dialog class="satDialog" id="productPanel" aria-labelledby="productTitle">
+ <div class="row"><div><div class="eyebrow">Satélite · Fechas disponibles</div><h2 id="productTitle"></h2></div><button data-close data-i="close" title="Cerrar"></button></div>
+ <p id="productHelp"></p>
+ <div id="productSlots"></div>
+ <h3>Cargar otras fechas</h3>
+ <p id="productSource"></p>
+ <p class="source">Elige uno o dos GeoTIFF originales de HidroCAUMAX · Satélite en ETRS89 / UTM 30N. El visor los lee en tu equipo y ordena las tomas por fecha. Si eliges dos, se abre la cortina de comparación.</p>
+ <input id="productFiles" type="file" accept=".tif,.tiff" multiple aria-label="Seleccionar uno o dos GeoTIFF">
+ <p id="productStatus" role="status" aria-live="polite"></p>
+ <div class="footer"><button id="saveProducts" data-i="download">Guardar HTML actual</button><button id="loadProducts" class="primary" disabled>Cargar imágenes</button></div>
 </dialog>
 <dialog class="satDialog" id="datesPanel" aria-labelledby="datesTitle">
  <div class="row"><div><div class="eyebrow">Sentinel-2 · Imágenes de la cuenca</div><h2 id="datesTitle">Elegir dos fechas</h2></div>
@@ -34,12 +45,12 @@
  <button id="stopSearch" hidden>Cancelar</button><button id="applyDates" class="primary">Aplicar y comparar</button></div>
 </dialog>
 <dialog class="satDialog" id="areaPanel" aria-labelledby="areaTitle">
- <div class="row"><div><div class="eyebrow">Sentinel-2 · Cuenca</div><h2 id="areaTitle">Cambio de los índices</h2></div><button data-close data-i="close" title="Cerrar comparación"></button></div>
+ <div class="row"><div><div class="eyebrow" id="areaSource">Satélite · Cuenca</div><h2 id="areaTitle">Cambio de los índices</h2></div><button data-close data-i="close" title="Cerrar comparación"></button></div>
  <div class="filters"><span id="pairLabel"></span>
  <label>Tolerancia ± <input id="limitChange" type="text" inputmode="decimal" value="0,050" size="6" aria-describedby="rangeInfo"></label></div>
  <p id="rangeInfo" role="status"></p>
  <div id="areaCards"></div>
- <p class="source">B − A en los píxeles de la cuenca con datos válidos en ambas fechas. Los porcentajes de cambio se refieren a esa superficie común. Las áreas se estiman con el tamaño de píxel de cada malla y su centro. Los índices se guardan con tres decimales. El cambio medio se calcula antes de redondear las medias.</p>
- <p class="source">La pérdida de verdor o de humedad también puede deberse al ciclo estacional, al riego o a la cosecha. Revisa las nubes y sombras antes de atribuir un cambio a sequía o incendio.</p>
+ <p id="areaMethod" class="source">B − A en los píxeles de la cuenca con datos válidos en ambas fechas. Los porcentajes de cambio se refieren a esa superficie común. Las áreas se estiman con el tamaño de píxel de cada malla y su centro. Los índices se guardan con tres decimales. El cambio medio se calcula antes de redondear las medias.</p>
+ <p id="areaCaution" class="source">La pérdida de verdor o de humedad también puede deberse al ciclo estacional, al riego o a la cosecha. Revisa las nubes y sombras antes de atribuir un cambio a sequía o incendio.</p>
  <div class="footer"><button id="areasCsv" data-i="download">Exportar CSV</button><button id="backSwipe" class="primary">Comparar con cortina</button></div>
 </dialog>

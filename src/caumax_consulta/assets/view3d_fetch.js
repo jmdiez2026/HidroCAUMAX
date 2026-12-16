@@ -12,7 +12,7 @@ async function fetch3dScene(items, data3D, signal, progress = () => {}) {
   if (typeof CompressionStream === 'undefined' || typeof DecompressionStream === 'undefined')
     throw Error('Este navegador no permite descomprimir Sentinel-2. Actualiza Chrome o Edge.');
   const bucket = 'https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/';
-  const names = {scl:'SCL', nir:'B08', red:'B04', green:'B03', blue:'B02', swir16:'B11'};
+  const names = {scl:'SCL', nir:'B08', red:'B04', green:'B03', blue:'B02', swir16:'B11', swir22:'B12'};
   const controller = new AbortController();
   const cancel = () => controller.abort();
   function check() {
@@ -104,7 +104,7 @@ async function fetch3dScene(items, data3D, signal, progress = () => {}) {
     }
     const step = tag(33550), tw = tag(322), th = tag(323), bits = tag(258);
     const width = tag(256), height = tag(257), compression = tag(259), predictor = tag(317,0,1);
-    ensure(step === (a.key === 'swir16' || a.key === 'scl' ? 20 : 10) && tag(33550,1) === step &&
+    ensure(step === (['swir16','swir22','scl'].includes(a.key) ? 20 : 10) && tag(33550,1) === step &&
            width*step === 109800 && height === width && tag(277,0,1) === 1 && tag(339,0,1) === 1 &&
            tw >= 128 && tw <= 1024 && th === tw && [8,16].includes(bits) &&
            [8,32946,1].includes(compression) && [1,2].includes(predictor));
@@ -233,7 +233,8 @@ async function fetch3dScene(items, data3D, signal, progress = () => {}) {
   const natural=new ImageData(fine.width,fine.height), infra=new ImageData(fine.width,fine.height);
   const ndvi=new Int16Array(size).fill(nodata);
   const ndmi=new Int16Array(coarse.width*coarse.height).fill(nodata);
-  const filled = [0,0,0,0];
+  const nbr=new Int16Array(ndmi.length).fill(nodata);
+  const filled = [0,0,0,0,0];
   const stretch = value => Math.round(255*Math.sqrt(Math.max(0,Math.min(1,value/.32))));
   function color(rgb,k,r,g,b,id) {
     if (rgb[k+3] || !Number.isFinite(r+g+b)) return;
@@ -248,7 +249,7 @@ async function fetch3dScene(items, data3D, signal, progress = () => {}) {
     out[k]=value-lo===.5 ? lo+(lo&1) : Math.round(value);
     filled[id]++;
   }
-  async function render(bands, grid, moisture) {
+  async function render(bands, grid, swir) {
     const dx=spanX/grid.width, dy=spanY/grid.height;
     const zone=bands.scl.zone;
     let lastYield=performance.now();
@@ -273,8 +274,9 @@ async function fetch3dScene(items, data3D, signal, progress = () => {}) {
           const k=j*grid.width+i+n, p=4*k;
           const x=u+(u1-u)*n/16, y=v+(v1-v)*n/16;
           const nir=sample(bands.nir,x,y,sx,sy,dx);
-          if (moisture) {
+          if (swir) {
             index(ndmi,k,nir,sample(bands.swir16,x,y,sx,sy,dx),3);
+            index(nbr,k,nir,sample(bands.swir22,x,y,sx,sy,dx),4);
           } else {
             const red=sample(bands.red,x,y,sx,sy,dx), green=sample(bands.green,x,y,sx,sy,dx);
             color(infra.data,p,nir,red,green,0);
@@ -309,6 +311,7 @@ async function fetch3dScene(items, data3D, signal, progress = () => {}) {
       return Object.fromEntries(entries);
     }).filter(bands=>bands.scl && (bands.nir || (bands.red && bands.green && bands.blue)));
     ensure(groups.length,'Faltan bandas de Sentinel-2 o la máscara de nubes (SCL).');
+    const hasNBR=groups.some(bands=>bands.nir && bands.swir22);
     for (let i=0; i<groups.length; i++) {
       const bands=groups[i], headers=Object.values(bands);
       const message='Sentinel-2 · Tesela '+(i+1)+' de '+groups.length;
@@ -334,15 +337,17 @@ async function fetch3dScene(items, data3D, signal, progress = () => {}) {
       }
       report(.87,'Calculando color e índices…');
       await render(bands,fine,false);
-      if (bands.swir16 && bands.nir) await render(bands,coarse,true);
+      if ((bands.swir16 || bands.swir22) && bands.nir) await render(bands,coarse,true);
       for (const a of headers) a.pixels=null;
-      if (filled[0]===size && filled[1]===size && filled[2]===size && filled[3]===ndmi.length) break;
+      if (filled[0]===size && filled[1]===size && filled[2]===size && filled[3]===ndmi.length &&
+          (!hasNBR || filled[4]===nbr.length)) break;
     }
     check();
     ensure(filled.some(Boolean), 'No hay píxeles válidos en esta zona y fecha tras excluir las nubes.');
     progress(95,'Preparando las imágenes de Sentinel-2…');
     const result = [filled[0] ? jpeg(infra) : null, filled[1] ? jpeg(natural) : null,
-      filled[2] ? await pack(ndvi,fine) : null, filled[3] ? await pack(ndmi,coarse) : null];
+      filled[2] ? await pack(ndvi,fine) : null, filled[3] ? await pack(ndmi,coarse) : null,
+      filled[4] ? await pack(nbr,coarse) : null];
     check();
     progress(100,'Imágenes de Sentinel-2 preparadas.');
     return result;

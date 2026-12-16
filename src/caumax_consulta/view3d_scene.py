@@ -16,7 +16,7 @@ from osgeo import gdal
 from qgis.PyQt.QtCore import QBuffer, QIODevice
 from qgis.PyQt.QtGui import QImage
 
-from . import view3d_imagery
+from . import satellite_palettes, view3d_imagery
 
 TEMPLATE = Path(__file__).with_name('assets') / 'view3d.html'
 RAMP = ('13465c', '206e70', '398b68', '7ba85f', 'b7c66e', 'e8d486',
@@ -130,13 +130,46 @@ def _zones(grid, mask):
     return zones
 
 
+def _weather_zone(grid, mask):
+    """Weight each coarse pixel by its number of contributing 5 m DEM cells."""
+    target = view3d_imagery._grid(grid, 1000)
+    rows, cols = target['height'], target['width']
+    h, w = mask.shape
+    c = ((np.arange(w) + .5) * cols / w).astype(int)
+    r = ((np.arange(h) + .5) * rows / h).astype(int)
+    weights = np.zeros(rows * cols, dtype='<u4')
+    for y in range(0, h, 128):
+        indexes = r[y:y+128, None] * cols + c
+        weights += np.bincount(indexes[mask[y:y+128]], minlength=weights.size).astype('<u4')
+    return dict(width=cols, height=rows, src=_pack(weights))
+
+
+def _products(layers, zone):
+    """Keep H40B instants and daily SSM independent of optical dates."""
+    products = {}
+    for key, maximum in (('h40b', 200), ('ssm', 100)):
+        items = []
+        for obs in layers.get('products', {}).get(key, ())[:2]:
+            a = obs['values']
+            if a.shape != (zone['height'], zone['width']):
+                continue
+            valid = np.isfinite(a) & (a >= 0) & (a <= maximum)
+            if valid.any():
+                values = np.full(a.shape, -32768, dtype='<i4')
+                values[valid] = np.rint(a[valid] * 1000)
+                items.append(dict(date=obs['date'], width=zone['width'], height=zone['height'],
+                                  src=_pack(values)))
+        products[key] = items
+    return products
+
+
 def _imagery(layers, mask, cancel):
     dates, scenes = [], []
     for row in layers.get('scenes', [])[:2]:
         if cancel():
             raise InterruptedError()
         items = []
-        for key in ('infra', 'natural', 'ndvi', 'ndmi'):
+        for key in ('infra', 'natural', 'ndvi', 'ndmi', 'nbr'):
             a = row.get(key)
             if a is None:
                 items.append(None)
@@ -206,7 +239,8 @@ def viewer_template():
     text = TEMPLATE.read_text(encoding='utf-8')
     for key, name in (('STYLES', 'satellite.css'), ('PANELS', 'panels.html'),
                       ('CATALOG', 'catalog.js'), ('FETCH', 'fetch.js'),
-                      ('STATS', 'stats.js'), ('SATELLITE', 'satellite.js')):
+                      ('IMPORT', 'import.js'), ('STATS', 'stats.js'), ('SATELLITE', 'satellite.js'),
+                      ('LAYERS', 'layers.js')):
         contents = TEMPLATE.with_name('view3d_' + name).read_text(encoding='utf-8')
         text = text.replace('@@VIEW_' + key + '@@', contents)
     return text
@@ -277,6 +311,11 @@ def write_scene(path, dem, hydro, layers, title, outline, vector_area, cancel, p
     data['gridInfo'] = dict(width=w, height=h, gt=gt)
     data['bbox'] = list(view3d_imagery._lonlat(grid))
     data['zones'] = _zones(grid, mask)
+    data['weatherZone'] = _weather_zone(grid, mask)
+    data['products'] = _products(layers, data['weatherZone'])
+    data['palettes'] = dict(h40b=satellite_palettes.RATE, ssm=satellite_palettes.SOIL,
+                            nbr=satellite_palettes.INDEX)
+    metrics['productDates'] = {k: [item['date'] for item in v] for k, v in data['products'].items()}
     data.update(_imagery(layers, mask, cancel))
     metrics.update(dates=data['dates'], orthophoto=bool(data['ortho']), warnings=data['warnings'])
     before, after = viewer_template().split('@@VIEW_DATA@@')

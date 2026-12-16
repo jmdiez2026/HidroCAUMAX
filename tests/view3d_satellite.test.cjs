@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {compileFunction} = require('node:vm');
+const {inflateSync} = require('node:zlib');
 
 // Evaluate the actual browser scripts. A lexical fetch stub prevents network I/O.
 const assets = path.join(__dirname, '..', 'src', 'caumax_consulta', 'assets');
@@ -16,12 +17,36 @@ const {nearest3dDates, mean3dIndex, compare3dIndex} = viewer();
 const close = (value, expected) => assert.ok(Math.abs(value - expected) < 1e-10,
     String(value) + ' differs from ' + expected);
 
+test('The portable viewer compiles as one script with all satellite tools inlined', () => {
+    const body = script('view3d.html').split('<script>')[1].split('</script>')[0];
+    const code = body.replace(/@@VIEW_([A-Z]+)@@/g, (_, key) => script('view3d_'+key.toLowerCase()+'.js'));
+    assert.ok(!code.includes('@@VIEW_'));
+    assert.doesNotThrow(() => compileFunction(code));
+});
+
 test('Mean uses masked signed thousandths, including zero and both physical endpoints', () => {
     const values = Int16Array.of(-1000, 1000, 0, 500, -32768, 1001, -1001, 900);
     const mask = Uint8Array.of(1, 1, 1, 1, 1, 1, 1, 0);
     assert.equal(mean3dIndex(values, mask), 0.125);
     assert.equal(mean3dIndex(values, mask.fill(0)), null);
     assert.equal(mean3dIndex([-32768, -1001, 1001], [1, 1, 1]), null);
+});
+
+test('H40B and SSM weight only valid overlapping parts of the watershed, including dry zero', () => {
+    const weights = Uint32Array.of(300, 100, 50, 0);
+    const a = Int32Array.of(0, 100000, -32768, 0);
+    const b = Int32Array.of(200000, 50000, 40000, 0);
+    close(mean3dIndex(a, weights, 100000), 25);
+    const rain = compare3dIndex(a, b, weights, 25, 1000, 200000);
+    close(rain.ha, 1);
+    close(rain.missing, .125);
+    close(rain.a, 25);
+    close(rain.b, 162.5);
+    close(rain.delta, 137.5);
+    assert.deepEqual(rain.groups.map(g => g.pct), [25, 0, 75]);
+    const ssm = compare3dIndex(a, b, weights, 25, 5000, 100000);
+    close(ssm.ha, .25);
+    close(ssm.delta, -50);
 });
 
 test('Change classes include ±tolerance in stable and ±2 in extremes, with areas in hectares', () => {
@@ -93,7 +118,7 @@ function scene(date, cloud, tile = 'UM') {
     const id = 'S2B_30T' + tile + '_' + date.replaceAll('-', '') + '_0_L2A';
     const folder = 'https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/30/T/' +
         tile + '/2024/' + Number(date.slice(5, 7)) + '/' + id + '/';
-    const codes = {nir: 'B08', red: 'B04', green: 'B03', blue: 'B02', swir16: 'B11', scl: 'SCL'};
+    const codes = {nir: 'B08', red: 'B04', green: 'B03', blue: 'B02', swir16: 'B11', swir22: 'B12', scl: 'SCL'};
     const assets = {};
     for (const [key, code] of Object.entries(codes)) {
         assets[key] = {href: folder + code + '.tif', 'raster:bands': [{scale: 0.0001, offset: -0.1, nodata: 0}]};
@@ -139,6 +164,80 @@ test('Cloud-free searches exclude missing bands, unrelated URLs and invalid cali
     bad.assets.nir['raster:bands'][0].scale = 0;
     const {search3dDates} = viewer(async () => page([missing, foreign, bad, scene(day, 0.01), clear]));
     assert.deepEqual(await search3dDates(bbox, day, 1, 0), [{date: day, cloud: 0, items: [clear]}]);
+});
+
+test('Catalogue validates the B12 asset when present and retains other products without B12', async () => {
+    const missing = scene(day, 0), wrong = scene(day, 0, 'UL'), invalid = scene(day, 0, 'UN');
+    delete missing.assets.swir22;
+    wrong.assets.swir22.href = wrong.assets.swir16.href;
+    invalid.assets.swir22['raster:bands'][0].scale = 0;
+    const {search3dDates} = viewer(async () => page([missing, wrong, invalid]));
+    assert.deepEqual(await search3dDates(bbox, day, 1, 0), [{date: day, cloud: 0, items: [missing]}]);
+});
+
+// A 4 × 1 footprint in the first block of a synthetic Sentinel-2 tile.
+// Exercise the real header, resampling, mask and packing code in the browser script.
+const terrain = {gridInfo: {width: 16, height: 4, gt: [500200, 5, 0, 4599800, 0, -5]},
+    zones: {ndvi: {width: 8, height: 2}, ndmi: {width: 4, height: 1}}};
+function tile(name) {
+    const step = ['B11', 'B12', 'SCL'].includes(name) ? 20 : 10;
+    const bits = name === 'SCL' ? 8 : 16, size = 128 * 128 * bits / 8;
+    const bytes = Buffer.alloc(16384 + size);
+    bytes.writeUInt16LE(0x4949);
+    bytes.writeUInt16LE(42, 2);
+    bytes.writeUInt32LE(8, 4);
+    const fields = [[256, 109800 / step], [257, 109800 / step], [258, bits], [259, 1],
+        [322, 128], [323, 128], [324, 16384], [325, size], [33550, [step, step, 0]],
+        [33922, [0, 0, 0, 500000, 4600000, 0]], [34735, [1, 1, 0, 1, 3072, 0, 1, 32630]]];
+    bytes.writeUInt16LE(fields.length, 8);
+    fields.forEach(([tag, value], i) => {
+        const p = 10 + 12 * i, list = Array.isArray(value);
+        bytes.writeUInt16LE(tag, p);
+        bytes.writeUInt16LE(list ? 12 : 4, p + 2);
+        bytes.writeUInt32LE(list ? value.length : 1, p + 4);
+        bytes.writeUInt32LE(list ? 1024 + i * 128 : value, p + 8);
+        if (list) value.forEach((v, j) => bytes.writeDoubleLE(v, 1024 + i * 128 + j * 8));
+    });
+    const pixels = bits === 8 ? bytes.subarray(16384) : new Uint16Array(bytes.buffer, bytes.byteOffset + 16384);
+    pixels.fill({SCL: 4, B08: 5000, B11: 3000, B12: 7000}[name] ?? 2500);
+    if (name === 'SCL') pixels[10 * 128 + 11] = 9; // Cloud
+    if (name === 'B12') {
+        pixels[10 * 128 + 12] = 0; // NoData in B12 only
+        pixels[10 * 128 + 13] = 2000;
+    }
+    return bytes;
+}
+
+test('NBR uses calibrated B08 and B12, excludes cloud and NoData, and keeps NDMI independent', async () => {
+    const calls = new Set();
+    const fetchScene = compileFunction(script('view3d_fetch.js') + '\nreturn fetch3dScene;',
+        ['fetch', 'ImageData', 'document'])(
+        async (url, opts) => {
+            const name = path.basename(url, '.tif');
+            calls.add(name);
+            const [begin, end] = opts.headers.Range.match(/\d+/g).map(Number);
+            return new Response(tile(name).subarray(begin, end + 1), {status: 206});
+        },
+        class {constructor(w, h) {this.data = new Uint8ClampedArray(w * h * 4);}},
+        {createElement: () => ({getContext: () => ({putImageData() {}}), toDataURL: () => 'image,RGB'})}
+    );
+    const decode = img => {
+        const data = inflateSync(Buffer.from(img.src, 'base64'));
+        return Array.from({length: img.width * img.height}, (_, i) => data.readInt16LE(2 * i));
+    };
+    const data = scene(day, 0);
+    data.properties['earthsearch:boa_offset_applied'] = false;
+    const products = await fetchScene([data], terrain);
+    assert.ok(calls.has('B12'));
+    assert.equal(products.length, 5);
+    assert.deepEqual([products[4].width, products[4].height], [4, 1]);
+    assert.deepEqual(decode(products[4]), [-200, -32768, -32768, 600]);
+    assert.deepEqual(decode(products[3]), [333, -32768, 333, 333]);
+    calls.clear();
+    delete data.assets.swir22;
+    const legacy = await fetchScene([data], terrain);
+    assert.ok(!calls.has('B12'));
+    assert.deepEqual(legacy, [...products.slice(0, 4), null]);
 });
 
 test('Catalogue rejects external pagination, repeated cursors, excessive matches and oversized bodies', async () => {

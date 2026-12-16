@@ -8,13 +8,22 @@ const guideTips=[
  ['El verde intenso indica mayor verdor. Sirve para seguir la cubierta vegetal y su recuperación.',
   'Un descenso indica pérdida de verdor. Contrasta la época del año, las cosechas y los incendios.'],
  ['El azul suele indicar más agua en la vegetación. Este índice no mide la humedad del suelo.',
-  'Un descenso puede indicar desecación de la cubierta. Contrasta la lluvia y el NDVI antes de atribuirlo a sequía.']
+  'Un descenso puede indicar desecación de la cubierta. Contrasta la lluvia y el NDVI antes de atribuirlo a sequía.'],
+ ['El NBR puede bajar tras un incendio. Compara con una toma anterior y revisa también el color natural.',
+  'En B − A, los descensos pueden indicar áreas quemadas. El dNBR habitual usa el signo opuesto.'],
+ ['Intensidad instantánea. Para obtener la lluvia acumulada se necesita una serie de observaciones.',
+  'Compara la intensidad en cada instante UTC. Una diferencia de tasas no equivale a lluvia acumulada.'],
+ ['Saturación de los primeros centímetros de suelo. Los tonos azules indican mayor humedad.',
+  'Un aumento indica suelo superficial más húmedo. Contrasta con las lluvias previas y la cobertura.']
 ];
 const guideData=[
  ['Infrarrojo','#ff8394','Localiza vegetación activa en rojo y agua en tonos oscuros. Útil para distinguir claros y cambios tras un incendio.','B08 · B04 · B03'],
  ['Color natural','#cba87c','Reconoce cultivos, cauces, suelo expuesto y núcleos urbanos. Comprueba si una mancha coincide con nubes o sombras.','B04 · B03 · B02'],
  ['NDVI','#96ce61','Sigue el verdor y la recuperación de la cubierta vegetal. Los verdes más intensos indican valores altos. El índice no equivale a un porcentaje de cobertura.','Infrarrojo cercano y rojo'],
- ['NDMI','#5abcf3','Compara el contenido de agua de la vegetación. En cubiertas similares, los tonos ocres suelen indicar menos humedad que los azules.','Infrarrojo cercano y de onda corta']
+ ['NDMI','#5abcf3','Compara el contenido de agua de la vegetación. En cubiertas similares, los tonos ocres suelen indicar menos humedad que los azules.','Infrarrojo cercano y de onda corta'],
+ ['Sentinel 2-NBR','#efaa65','Detecta cambios compatibles con áreas quemadas. Compara imágenes antes y después del incendio y revisa las nubes y sombras.','(B08 − B12) / (B08 + B12) · 20 m'],
+ ['Meteosat H40B','#72c7f5','Localiza núcleos de precipitación. Cada hora UTC corresponde a una estimación instantánea de la intensidad de lluvia.','H SAF H40B · mm/h · EUMETSAT'],
+ ['Sentinel 1-SSM','#65d5bf','Observa la saturación superficial del suelo en porcentaje, de seco a saturado. Los días con datos dependen de la pasada del radar.','Sentinel-1 · Copernicus Land · 1 km']
 ];
 function el3d(tag,text,cls){
  const node=document.createElement(tag);
@@ -28,17 +37,19 @@ function dot3d(color){
 for(const button of document.querySelectorAll('.satDialog [data-close]')){
  button.onclick=()=>button.closest('dialog').close()
 }
-for(const [i,[name,color,description,bands]] of guideData.entries()){
+for(const i of displayOrder){
+ const [name,color,description,bands]=guideData[i];
  const item=el3d('button'),title=el3d('strong',name);title.prepend(dot3d(color));
  item.append(title,el3d('span',description),el3d('small',bands));
- item.onclick=()=>{$('guidePanel').close();$(satIds[i]).click()};
+ item.onclick=()=>{$('guidePanel').close();chooseLayer(i)};
  $('guideItems').append(item);
- $(satIds[i]).title=name+' · '+guideTips[i][0]+' '+bands
+ if($(satIds[i]))$(satIds[i]).title=satLabels[i]+' · '+guideTips[i][0]+' '+bands
 }
 $('guideBtn').onclick=()=>{
- [...$('guideItems').children].forEach((item,i)=>{
-  item.setAttribute('aria-current',String(i===choice));item.disabled=$(satIds[i]).disabled;
-  item.lastChild.textContent=item.disabled?'Sin imagen para estas fechas':guideData[i][3]
+ [...$('guideItems').children].forEach((item,index)=>{
+  const i=displayOrder[index];
+  item.setAttribute('aria-current',String(i===choice));
+  item.lastChild.textContent=guideData[i][3]+(recordsFor(i).some(Boolean)?'':i>=5?' · Cargar GeoTIFF':' · Buscar fechas')
  });
  $('guidePanel').showModal()
 };
@@ -58,9 +69,16 @@ async function readZones(){
   if(mask.length!==zone.width*zone.height)throw Error('Máscara de la cuenca no válida.');
   zoneMasks[i]=mask
  }
+ zoneMasks[4]=zoneMasks[3];
+ if(!zoneMasks[5]){
+  const zone=zoneFor(5),weights=new Uint32Array((await unzip(zone.src)).buffer);
+  if(weights.length!==zone.width*zone.height)throw Error('Malla de superficie no válida.');
+  zoneMasks[5]=zoneMasks[6]=weights
+ }
 }
+function areaIndices(){return choice>=5?[choice]:[4,2,3]}
 function hasPair(){
- return [2,3].some(i=>indexValues[0][i]&&indexValues[1][i])
+ return choice>=0&&areaIndices().some(i=>indexValues[0][i]&&indexValues[1][i])
 }
 function clearChanges(){
  for(const texture of changeTextures)if(texture)gl.deleteTexture(texture);
@@ -70,27 +88,27 @@ function comparison(i){
  const a=indexValues[0][i],b=indexValues[1][i];
  if(!a||!b||!zoneMasks[i])return null;
  if(!changeCache[i]){
-  const gt=data3D.gridInfo.gt,cellArea=Math.abs(gt[1]*gt[5])*w*h/a.length;
-  changeCache[i]=compare3dIndex(a,b,zoneMasks[i],cellArea,limit)
+  const gt=data3D.gridInfo.gt,cellArea=Math.abs(gt[1]*gt[5])*(i>=5?1:w*h/a.length);
+  changeCache[i]=compare3dIndex(a,b,zoneMasks[i],cellArea,limitFor(i),maxCode(i))
  }
  return changeCache[i]
 }
 function changeAt(u,t,i){
- const zone=data3D.zones[satIds[i]];
+ const zone=zoneFor(i);
  const col=Math.floor((u-x0+2.5)*zone.width/(5*w)),row=Math.floor((y0+2.5-t)*zone.height/(5*h));
  const k=row*zone.width+col,a=indexValues[0][i][k],b=indexValues[1][i][k];
- return zoneMasks[i][k]&&Math.abs(a)<=1000&&Math.abs(b)<=1000?num((b-a)/1000,3):'s/d'
+ return zoneMasks[i][k]&&valid3d(a,maxCode(i))&&valid3d(b,maxCode(i))?num((b-a)/1000,3):'s/d'
 }
 function changeMap(i){
  if(changeTextures[i])return changeTextures[i];
- const a=indexValues[0][i],b=indexValues[1][i],mask=zoneMasks[i],zone=data3D.zones[satIds[i]];
+ const a=indexValues[0][i],b=indexValues[1][i],mask=zoneMasks[i],zone=zoneFor(i),cut=limitFor(i);
  const pixels=new Uint8Array(mask.length*4);
  const outside=[44,62,70],missing=[101,101,121];
  const colors=classColors.map(hex=>[1,3,5].map(k=>parseInt(hex.slice(k,k+2),16)));
  for(let j=0;j<mask.length;j++){
   const d=b[j]-a[j],k=4*j;
-  const rgb=!mask[j]?outside:(Math.abs(a[j])>1000||Math.abs(b[j])>1000)?missing:
-    colors[d < -limit?0:d>limit?2:1];
+  const rgb=!mask[j]?outside:(!valid3d(a[j],maxCode(i))||!valid3d(b[j],maxCode(i)))?missing:
+    colors[d < -cut?0:d>cut?2:1];
   pixels[k]=rgb[0];pixels[k+1]=rgb[1];pixels[k+2]=rgb[2];pixels[k+3]=255
  }
  const tex=gl.createTexture();gl.activeTexture(gl.TEXTURE6);gl.bindTexture(T,tex);
@@ -101,12 +119,12 @@ function changeMap(i){
 }
 function showChangeKey(){
  const c=comparison(choice);
- $('legtitle').textContent=satIds[choice].toUpperCase()+' · B − A · ±'+num(limit/1000,3);
+ $('legtitle').textContent=satIds[choice].toUpperCase()+' · B − A · ±'+num(limitFor(choice)/1000,3)+changeUnit(choice);
  for(const key of ['ramp','ticks','photoKey'])$(key).hidden=true;
  const box=$('changeKey');box.replaceChildren();
  c.groups.forEach((g,i)=>box.append(dot3d(classColors[i]),el3d('span',classNames[i]),el3d('b',num(g.ha)+' ha')));
  if(c.missing>0)box.append(dot3d('#777891'),el3d('span','Sin datos'),el3d('b',num(c.missing)+' ha'));
- $('satTip').textContent=dates.map(shortDate).join(' → ')
+ $('satTip').textContent=daysFor(choice).map(stamp).join(' → ')
 }
 function drawChangeLegend(b,ww,hh){
  b.font='13px Segoe UI';b.textAlign='left';
@@ -115,17 +133,18 @@ function drawChangeLegend(b,ww,hh){
   b.fillStyle=classColors[i]||'#777891';b.fillRect(left+i*95,hh-75,10,10);
   b.fillStyle='#f0f3f4';b.fillText(name,left+i*95+15,hh-66)
  });
- b.fillText('Tolerancia ±'+num(limit/1000,3),left,hh-43)
+ b.fillText('Tolerancia ±'+num(limitFor(choice)/1000,3)+changeUnit(choice),left,hh-43)
 }
 function mapChoice(i){
  $('areaPanel').close();choice=i;period=3;refreshSat();hint()
 }
 function areaCards(){
- $('pairLabel').textContent='A · '+shortDate(dates[0])+'   →   B · '+shortDate(dates[1]);
+ const pair=daysFor(choice);
+ $('pairLabel').textContent='A · '+stamp(pair[0])+'   →   B · '+stamp(pair[1]);
  $('areaCards').replaceChildren();
- for(const i of [2,3]){
+ for(const i of areaIndices()){
   const c=comparison(i),block=el3d('section');
-  block.append(el3d('h3',i===2?'NDVI · Verdor':'NDMI · Agua en la vegetación'));
+  block.append(el3d('h3',satLabels[i]));
   $('areaCards').append(block);
   if(!c||!c.count){
    block.append(el3d('p',!c?'Este índice no está disponible en ambas fechas.':
@@ -135,7 +154,7 @@ function areaCards(){
   const metrics=el3d('div',null,'means');
   for(const [label,val] of [['Media A',c.a],['Media B',c.b],['B − A',c.delta]]){
    const item=el3d('span',label);
-   item.append(el3d('b',(label==='B − A'&&val>0?'+':'')+num(val,3)));metrics.append(item)
+   item.append(el3d('b',(label==='B − A'&&val>0?'+':'')+num(val,i>=5?2:3)+(label==='B − A'?changeUnit(i):unitFor(i))));metrics.append(item)
   }
   const bar=el3d('div',null,'stack'),table=el3d('table');
   c.groups.forEach((g,n)=>{
@@ -150,43 +169,56 @@ function areaCards(){
    el3d('small','Sin datos comunes · '+num(c.missing)+' ha'),button)
  }
 }
+const productLimits={5:1000,6:5000,...data3D.productLimits};
+function limitFor(i){return i>=5?productLimits[i]:limit}
+function changeUnit(i){return i===6?' p. p.':unitFor(i)}
+const opticalMethod=$('areaMethod').textContent,opticalCaution=$('areaCaution').textContent;
 function updateLimit(){
  const value=$('limitChange').value.trim().replace(',','.'),t=Number(value);
- const ok=/^(?:\d+(?:\.\d{0,3})?|\.\d{1,3})$/.test(value)&&t<=2;
+ const maximum=choice>=5?maxCode(choice)/1000:2;
+ const ok=/^(?:\d+(?:\.\d{0,3})?|\.\d{1,3})$/.test(value)&&t<=maximum;
  $('rangeInfo').dataset.error=String(!ok);
  $('limitChange').setAttribute('aria-invalid',String(!ok));
  $('areasCsv').disabled=!ok;
  $('areaCards').hidden=!ok;
- if(!ok){$('rangeInfo').textContent='Admite valores entre 0 y 2 con hasta tres decimales.';return}
+ if(!ok){$('rangeInfo').textContent='Admite valores entre 0 y '+maximum+changeUnit(choice)+' con hasta tres decimales.';return}
  const next=Math.round(1000*t);
- if(limit!==next){limit=next;clearChanges();if(period===3){showChangeKey();render()}}
- $('rangeInfo').textContent='Estable si el cambio absoluto es menor o igual que '+num(limit/1000,3)+'.';
+ if(limitFor(choice)!==next){
+  if(choice>=5)productLimits[choice]=next;else limit=next;
+  clearChanges();if(period===3){showChangeKey();render()}}
+ $('rangeInfo').textContent='Estable si el cambio absoluto es menor o igual que '+num(limitFor(choice)/1000,3)+changeUnit(choice)+'.';
  areaCards()
 }
 $('areaBtn').onclick=()=>{
  if(!hasPair())return;
- $('limitChange').value=num(limit/1000,3);
+ $('areaSource').textContent=(choice>=5?satLabels[choice]:'Sentinel-2')+' · Cuenca';
+ $('areaTitle').textContent=choice===5?'Cambio de la intensidad de lluvia':choice===6?'Cambio de humedad superficial':'Cambio de los índices';
+ $('areaMethod').textContent=choice<5?opticalMethod:'B − A sobre la superficie válida común de la cuenca. Cada píxel se pondera por la superficie que ocupa en la malla del MDT de 5 m. El detalle del producto sigue siendo el de la imagen original.';
+ $('areaCaution').textContent=choice<5?opticalCaution:choice===5?'Las diferencias están en mm/h. Para obtener milímetros acumulados hay que integrar la intensidad en el tiempo.':'Las diferencias entre porcentajes de saturación se expresan en puntos porcentuales (p. p.).';
+ $('limitChange').value=num(limitFor(choice)/1000,3);
  updateLimit();$('areaPanel').showModal()
 };
 $('limitChange').oninput=updateLimit;
 $('backSwipe').onclick=()=>{
  $('areaPanel').close();
- if(!scenes[0][choice]||!scenes[1][choice])choice=[2,3].find(i=>comparison(i));
+ if(!recordsFor(choice).every(Boolean))choice=areaIndices().find(i=>comparison(i));
  period=2;refreshSat();hint()
 };
 $('areasCsv').onclick=()=>{
  const rows=['Índice;Fecha A;Fecha B;Tolerancia;Media A;Media B;Cambio B-A;Superficie común (ha);Cobertura común (%);Sin datos comunes (ha);Descenso (ha);Descenso (%);Estable (ha);Estable (%);Aumento (ha);Aumento (%);Píxeles válidos;Píxeles de cuenca'];
- for(const i of [2,3]){
+ const days=daysFor(choice);
+ if(choice>=5)rows[0]=rows[0].replace('Índice','Producto').replaceAll('Píxeles','Celdas MDT');
+ for(const i of areaIndices()){
   const c=comparison(i);if(!c)continue;
-  const values=[limit/1000,c.a,c.b,c.delta,c.ha,c.coverage,c.missing,...c.groups.flatMap(g=>[g.ha,g.pct])];
-  rows.push([satIds[i].toUpperCase(),...dates,...values.map(v=>v==null?'':v.toFixed(6).replace('.',',')),c.count,c.total].join(';'))
+  const values=[limitFor(i)/1000,c.a,c.b,c.delta,c.ha,c.coverage,c.missing,...c.groups.flatMap(g=>[g.ha,g.pct])];
+  rows.push([satIds[i].toUpperCase()+unitFor(i),...days,...values.map(v=>v==null?'':v.toFixed(6).replace('.',',')),c.count,c.total].join(';'))
  }
- save(new Blob(['\ufeff'+rows.join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'}),filePrefix+'areas_'+dates.join('_')+'.csv')
+ save(new Blob(['\ufeff'+rows.join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'}),filePrefix+'areas_'+days.join('_').replaceAll(':','')+'.csv')
 };
 
 // A and B have independent search windows. Never silently substitute dates
 // after the user has selected an acquisition or after a failed download.
-function shortDate(day){return day.split('-').reverse().join('/')}
+function shortDate(day){return day.slice(0,10).split('-').reverse().join('/')}
 const localScenes=new Map(dates.map((day,i)=>[day,scenes[i]]));
 const embeddedDates=new Set(dates);
 const dateSlots=['A','B'];
@@ -269,8 +301,12 @@ function localOptions(){
  for(const k of dateSlots){windows[k]=[];dateChoices(k,$('pick'+k).value)}
  updateDateButtons()
 }
-function openDates(){
+let requestedOptical;
+function openDates(i=choice){
  if(dateJob)return;
+ if(i>=5){openProduct(i);return}
+ requestedOptical=i;
+ $('datesTitle').textContent=i>=0?'Fechas · '+guideData[i][0]:'Elegir dos fechas';
  const now=Date.now();
  for(const [i,k] of dateSlots.entries()){
   const input=$('target'+k);
@@ -280,7 +316,7 @@ function openDates(){
  if(updateDateButtons())describeChoice();
  $('datesPanel').showModal();$('datesPanel').scrollTop=0
 }
-$('datesBtn').onclick=openDates;
+$('datesBtn').onclick=()=>openDates();
 for(const k of dateSlots)$('target'+k).onchange=()=>{
  windows[k]=[];dateChoices(k);
  if(updateDateButtons())showDateMessage('Pulsa Consultar Sentinel-2 para ver todas las tomas cercanas a las fechas indicadas.')
@@ -333,17 +369,9 @@ $('findDates').onclick=()=>job3d(async signal=>{
  }else if(selectedDates()[0]<selectedDates()[1])describeChoice()
 });
 function updateDateLabels(){
- for(let j=0;j<2;j++){
-  dateNames[j]=new Date(dates[j]+'T12:00:00').toLocaleDateString('es-ES',{day:'numeric',month:'short',year:'numeric'});
-  const btn=$(j?'sept':'june');
-  btn.textContent=dateNames[j];btn.hidden=false;
-  document.querySelector('.date'+j).textContent=dateNames[j];
- }
- dateNames[2]=dateNames.slice(0,2).join(' / ');
  data3D.years=[...new Set(dates.map(d=>d.slice(0,4)))].join(', ');
  sentinelCredit='Contains modified Copernicus Sentinel data ('+data3D.years+')';
- $('satDesc').textContent=dateNames[2]+' · '+sentinelCredit;
- $('satellite').title='Imágenes Sentinel-2 e índices forestales'
+
 }
 $('applyDates').onclick=()=>job3d(async signal=>{
  const selection=selectedDates();
@@ -367,7 +395,8 @@ $('applyDates').onclick=()=>job3d(async signal=>{
   pair.push(data)
  }
  signal.throwIfAborted();
- const usable=[choice,2,3,0,1].find(i=>pair[0][i]&&pair[1][i]);
+ const usable=(requestedOptical>=0?[requestedOptical]:[4,2,3,0,1]).find(i=>pair[0][i]&&pair[1][i]);
+ if(usable===undefined&&requestedOptical>=0)throw Error('Falta '+guideData[requestedOptical][0]+' en una de las fechas seleccionadas. Prueba otra toma.');
  if(usable===undefined)throw Error('Las fechas no tienen un producto en común. Elige otra toma.');
  showDateMessage('Preparando la comparación…');
  await prepareSat(pair,signal);
@@ -384,9 +413,74 @@ $('applyDates').onclick=()=>job3d(async signal=>{
  setMode(3);hint();
  $('datesPanel').close()
 });
-$('saveScene').onclick=()=>{
+function saveCurrent(){
  const marker='id="sceneData">',cut=documentShell.indexOf(marker)+marker.length;
- const json=JSON.stringify({...data3D,changeLimit:limit}).replaceAll('<','\\u003c').replaceAll('>','\\u003e').replaceAll('&','\\u0026');
+ const json=JSON.stringify({...data3D,changeLimit:limit,productLimits,activeProduct:satIds[choice]}).replaceAll('<','\\u003c').replaceAll('>','\\u003e').replaceAll('&','\\u0026');
  save(new Blob([documentShell.slice(0,cut),json,documentShell.slice(cut)],{type:'text/html;charset=utf-8'}),
-      filePrefix+dates.join('_')+'.html')
-};
+      filePrefix+(satIds[choice]||'vista')+'_'+daysFor(choice).join('_').replaceAll(':','')+'.html')
+}
+$('saveScene').onclick=$('saveProducts').onclick=saveCurrent;
+
+function openProduct(i){
+ const files=$('productFiles'),load=$('loadProducts'),status=$('productStatus'),panel=$('productPanel');
+ $('productTitle').textContent=satLabels[i];
+ $('productHelp').textContent=guideTips[i][0];
+ $('productSource').textContent=i===5?
+  'En QGIS, descarga Meteosat H40B desde Satélite → Meteorología. Conserva la hora UTC de cada observación.':
+  'En QGIS, descarga Humedad superficial del suelo (SSM) desde Satélite → Forestal con tu cuenta de Copernicus, o procesa allí el GeoTIFF original. El HTML no necesita credenciales.';
+ const slots=$('productSlots'),rows=recordsFor(i);
+ slots.replaceChildren();
+ if(!rows.length)slots.append(el3d('p','Sin tomas de este producto guardadas en la vista.'));
+ rows.forEach((row,j)=>{
+  const button=el3d('button',(j?'B · ':'A · ')+stamp(row.date));
+  button.onclick=()=>{panel.close();period=j;chooseLayer(i)};
+  slots.append(button)
+ });
+ if(rows.length===2){
+  const button=el3d('button','Comparar');
+  button.onclick=()=>{panel.close();period=2;chooseLayer(i)};
+  slots.append(button)
+ }
+ $('saveProducts').disabled=!rows.length;
+ files.value='';files.disabled=false;load.disabled=true;status.textContent='';
+ files.onchange=()=>{
+  const n=files.files.length;
+  load.disabled=!n||n>2;status.dataset.error=String(n>2);
+  status.textContent=n>2?'Selecciona como máximo dos tomas.':''
+ };
+ load.onclick=async()=>{
+  if(working||load.disabled)return;
+  working=true;files.disabled=load.disabled=true;
+  $('saveProducts').disabled=true;slots.inert=true;
+  const controller=new AbortController();
+  panel.onclose=()=>controller.abort();
+  status.dataset.error='false';status.textContent='Comprobando los GeoTIFF…';
+  try{
+   const key=satIds[i],zone=zoneFor(i),observations=[];
+   for(const file of files.files){
+    const {date,values}=await import3dProduct(file,key,data3D.gridInfo,zone);
+    controller.signal.throwIfAborted();
+    if(observations.some(o=>o.date===date))throw Error('Elige dos instantes distintos.');
+    const numbers=Int32Array.from(values,v=>Number.isFinite(v)?Math.round(v*1000):-32768);
+    if(!numbers.some((v,k)=>zoneMasks[i][k]&&valid3d(v,maxCode(i))))throw Error('Sin datos válidos dentro de la cuenca para '+stamp(date)+'.');
+    const stream=new Blob([numbers]).stream().pipeThrough(new CompressionStream('deflate'));
+    const bytes=new Uint8Array(await new Response(stream).arrayBuffer());
+    let src='';
+    for(let k=0;k<bytes.length;k+=24576)src+=btoa(String.fromCharCode(...bytes.subarray(k,k+24576)));
+    observations.push({date,width:zone.width,height:zone.height,src})
+   }
+   observations.sort((a,b)=>a.date.localeCompare(b.date));
+   controller.signal.throwIfAborted();
+   await prepareSat(scenes,controller.signal,{...products,[key]:observations});
+   products[key]=observations;
+   choice=firstChoice=i;period=observations.length===2?2:0;threshold=.5;
+   panel.close();setMode(3);hint()
+  }catch(error){
+   status.dataset.error='true';status.textContent=error.message||'No se pudieron leer las imágenes.'
+  }finally{
+   working=false;files.disabled=load.disabled=false;slots.inert=false;
+   $('saveProducts').disabled=!recordsFor(i).length
+  }
+ };
+ slots.inert=false;panel.showModal()
+}

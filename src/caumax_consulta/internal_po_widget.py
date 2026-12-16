@@ -5,7 +5,7 @@ from qgis.PyQt.QtCore import Qt, pyqtSignal
 from qgis.PyQt.QtGui import QColor
 from qgis.PyQt.QtWidgets import (
     QComboBox, QDialog, QDialogButtonBox, QFormLayout, QGroupBox, QHBoxLayout,
-    QHeaderView, QLabel, QPushButton, QScrollArea, QSizePolicy, QTableWidget,
+    QHeaderView, QLabel, QScrollArea, QSizePolicy, QTableWidget,
     QTableWidgetItem, QToolButton, QVBoxLayout, QWidget,
 )
 
@@ -283,12 +283,15 @@ class InternalPoPanel(QWidget):
         label.setFont(font)
         heading.addWidget(label, 1)
         self.details_button = detail_button(self, 'HidroCAUMAX', expanded=True)
-        self.rules_button = QPushButton('Ajustar uso y laboreo…', self)
-        self.rules_button.setToolTip('Elegir la correspondencia SNCZI para cada uso CLC2000 con varias opciones.')
+        heading.addWidget(self.details_button)
+        self.rules_button = QToolButton(self)
+        self.rules_button.setToolButtonStyle(Qt.ToolButtonTextOnly)
+        self.rules_button.setText('Ajustar uso')
+        self.rules_button.setFixedHeight(self.details_button.sizeHint().height())
+        self.rules_button.setToolTip('Elegir el uso y laboreo de la tabla SNCZI para cada código CLC2000 con varias opciones.')
         self.rules_button.setEnabled(False)
         self.rules_button.clicked.connect(self._adjust)
         heading.addWidget(self.rules_button)
-        heading.addWidget(self.details_button)
         layout.addLayout(heading)
         self.summary = self._text(self)
         self.summary.hide()
@@ -309,20 +312,20 @@ class InternalPoPanel(QWidget):
         self.interpretation_box.hide()
         layout.addWidget(self.interpretation_box)
         self.details_button.toggled.connect(self._expand)
+        # Keep the optional breakdowns available to the map-link API, outside
+        # the visible layout. Only the internal classification has a dropdown.
         from .po_reference_panel import PoReferencePanel
         self.references = {}
         for source, title in (('miteco500', 'MITECO · 500 × 500 m'),
                               ('adr100', 'AdrLBallesteros · 100 × 100 m')):
             section = PoReferencePanel(self, title, source=source)
-            section.height_changed.connect(self.height_changed)
+            section.hide()
             self.references[source] = section
-            layout.addWidget(section)
 
     def _expand(self, expanded):
         self.summary.setVisible(expanded and bool(self.summary.text()))
         self.table.setVisible(expanded)
         self.notes.setVisible(expanded and bool(self.notes.text()))
-        self.rules_button.setVisible(expanded)
         self.height_changed.emit()
 
     @staticmethod

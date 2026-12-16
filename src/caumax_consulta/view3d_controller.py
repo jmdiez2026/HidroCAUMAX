@@ -40,8 +40,13 @@ def snapshot(dialog):
         path = Path(layer.source().split('|', 1)[0])
         if path.suffix.lower() not in ('.tif', '.tiff'):
             continue
-        if ((owner and layer.customProperty(SATELLITE_OWNER) == owner)
-                or 'pnoa' in path.stem.lower() or 'sentinel2' in path.parent.name.lower()):
+        satellite_owner = layer.customProperty(SATELLITE_OWNER)
+        if owner and satellite_owner and satellite_owner != owner:
+            continue
+        if ((owner and satellite_owner == owner) or 'pnoa' in path.stem.lower()
+                or path.stem.lower().startswith(('h40b_', 's1_ssm_', 's2_nbr_', 's2_ndvi_', 's2_ndmi_'))
+                or path.parent.name.lower() in ('sentinel1', 'meteosat')
+                or 'sentinel2' in path.parent.name.lower()):
             images.append(str(path))
     name = getattr(dialog.query, 'river_name', None) or 'Cuenca de estudio'
     return Request(str(name), bytes(shape.asWkb()), (point.x(), point.y()), float(a.cell_width),

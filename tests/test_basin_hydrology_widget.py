@@ -277,7 +277,14 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
             self.assertTrue(table.isVisible())
             self.assertLessEqual(table.horizontalHeader().length(), table.viewport().width())
             self.assertLess(table.geometry().bottom(), widget._internal_panel.notes.geometry().top())
-            self.assertLess(widget._internal_panel.geometry().bottom(), widget._soil_groups_actions.geometry().top())
+            self.assertLess(widget.p0_group.geometry().bottom(), widget.clc2000_widget.y())
+            self.assertLess(widget.clc2000_widget.geometry().bottom(), widget.soil_groups_box.y())
+            details = widget._internal_panel.details_button
+            rules = widget.po_internal_rules_button
+            self.assertEqual(rules.text(), 'Ajustar uso')
+            self.assertLess(details.geometry().right(), rules.x())
+            self.assertEqual((details.y(), details.height()), (rules.y(), rules.height()))
+            self.assertLess(rules.geometry().right(), widget._internal_panel.width())
             first, second = [widget.po_source_checks[key] for key in ('adr100', 'internal')]
             self.assertEqual(first.width(), second.width())
             self.assertEqual(first.x(), second.x())

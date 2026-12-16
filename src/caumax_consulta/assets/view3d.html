@@ -218,18 +218,19 @@ button:disabled{opacity:.42;cursor:not-allowed}
 <button id="closeProfile" data-i="close" title="Cerrar perfil"></button></div></div>
 <div id="metrics"></div><canvas id="graph" aria-label="Perfil de cotas en metros frente a distancia horizontal"></canvas></section>
 <aside class="pane" id="satBar" hidden>
-<span class="satLabel">Sentinel-2</span>
-<div class="group"><button id="infra" title="Falso color infrarrojo · B08, B04, B03">Infrarrojo</button><button id="natural">Color natural</button><button id="ndvi" title="Índice de vegetación de diferencia normalizada">NDVI</button><button id="ndmi" title="Índice de humedad de diferencia normalizada">NDMI</button></div>
+<div class="group" id="satProducts" role="group" aria-label="Producto de satélite">
+<button id="h40b">Meteosat H40B</button><button id="ssm">Sentinel 1-SSM</button><button id="nbr">Sentinel 2-NBR</button><button id="ndvi">NDVI</button><button id="ndmi">NDMI</button>
+</div>
 <div class="group"><button id="june">Fecha A</button><button id="sept">Fecha B</button><button id="compare" data-i="compare" title="Comparar las dos fechas con una cortina móvil">Comparar</button></div>
 <div class="group" id="satTools">
-<button id="datesBtn" data-i="calendar" title="Buscar y elegir dos fechas de Sentinel-2">Fechas</button>
-<button id="areaBtn" data-i="bars" title="Comparar las superficies de la cuenca para NDVI y NDMI">Áreas</button>
+<button id="datesBtn" data-i="calendar" title="Elegir tomas para el producto seleccionado">Fechas</button>
+<button id="areaBtn" data-i="bars" title="Comparar las superficies de la cuenca en dos fechas">Áreas</button>
 <button id="guideBtn" data-i="help" title="Cómo interpretar las imágenes y los índices">Guía</button>
 </div></aside>
 <nav class="pane" aria-label="Herramientas del terreno">
-<div id="surface" class="group"><button id="relief" data-i="relief" aria-pressed="true">Relieve</button><button id="aerial" data-i="aerial" aria-pressed="false">Ortofoto</button><button id="slope" data-i="slope" aria-pressed="false">Pendiente</button><button id="satellite" data-i="leaf" aria-pressed="false" title="Imágenes Sentinel-2 e índices forestales">Satélite</button></div>
+<div id="surface" class="group"><button id="relief" data-i="relief" aria-pressed="true">Relieve</button><button id="aerial" data-i="aerial" aria-pressed="false">Ortofoto</button><button id="slope" data-i="slope" aria-pressed="false">Pendiente</button><button id="satellite" data-i="leaf" aria-pressed="false" title="Lluvia, humedad del suelo y vegetación">Satélite</button></div>
 <div id="layers" class="group"><button id="divide" data-i="divide" aria-pressed="true" title="Divisoria y punto de cierre">Divisoria</button><button id="drain" data-i="drain" aria-pressed="true" title="Red de drenaje modelizada sobre el MDT de 5 m">Drenaje D8</button><button id="original" data-i="drain" aria-pressed="false" title="Red original en rosa. Los perfiles y el flujo D8 siguen el MDT de 5 m" hidden>Red original</button><button id="contours" data-i="contours" aria-pressed="false" title="Curvas de nivel cada 10 m">Curvas</button></div>
-<div id="measure" class="group"><label id="height" title="Exageración vertical"><span>Escala vertical</span><select id="exag" aria-label="Escala vertical"><option value="1">1× real</option><option value="3">3×</option><option value="5" selected>5×</option><option value="7">7×</option><option value="10">10×</option></select></label></div>
+<div id="measure" class="group"><label id="height" title="Exageración vertical"><span>Escala vertical</span><select id="exag" aria-label="Escala vertical"><option value="1" selected>1× real</option><option value="3">3×</option><option value="5">5×</option><option value="7">7×</option><option value="10">10×</option></select></label></div>
 <div class="group"><button id="openProfile" data-i="profile" aria-pressed="false" title="Perfil longitudinal y mediciones (M)">Perfil</button></div>
 </nav>
 <div id="status"><p id="readout"></p></div></div>
@@ -245,7 +246,7 @@ button:disabled{opacity:.42;cursor:not-allowed}
 <p>En <b>Flujo D8</b>, elige un punto de la cuenca. El sombreado violeta marca su área vertiente y la línea blanca, su recorrido hasta el cierre. El primer punto es un ejemplo sobre el cauce. Con <b>Ajustar</b> activo y el drenaje visible, se elige la celda de cauce más cercana a un máximo de 24 m. Desactívalo para seleccionar la celda exacta.</p>
 <h3>Vegetación, humedad e incendios</h3>
 <p>Abre <b>Satélite → Guía</b> para elegir la imagen según el uso. En <b>Fechas</b> puedes consultar días cercanos a un suceso y guardar una copia del visor con las imágenes elegidas. <b>Áreas</b> calcula el cambio B − A solo en la parte de la cuenca con datos válidos en las dos fechas.</p>
-<p>En <b>Satélite</b>, elige color natural, infrarrojo, NDVI o NDMI y una fecha. <b>Comparar</b> coloca la primera fecha a la izquierda y la segunda a la derecha. Arrastra la línea para cambiar el reparto. La lectura del puntero muestra los dos valores en ese orden.</p>
+<p>En <b>Satélite</b>, elige un producto y una fecha. Desde <b>Guía</b> también puedes ver infrarrojo y color natural. <b>Comparar</b> coloca la primera fecha a la izquierda y la segunda a la derecha. Arrastra la línea para cambiar el reparto. La lectura del puntero muestra los dos valores en ese orden.</p>
 <p>El NDVI indica el verdor de la cubierta. El NDMI está relacionado con el agua en la vegetación. Los cambios también pueden deberse a cosechas, riego o suelo expuesto. Por sí solos, estos índices no diagnostican estrés forestal ni miden humedad del suelo.</p>
 <p class="source" id="satDesc"></p>
 <h3>Cuenca y punto de cierre</h3>
@@ -393,6 +394,7 @@ void main(){
 @@VIEW_CATALOG@@
 @@VIEW_FETCH@@
 @@VIEW_STATS@@
+@@VIEW_IMPORT@@
 const $=id=>document.getElementById(id),canvas=$('view'),marks=$('marks'),ctx=marks.getContext('2d');
 const data3D=JSON.parse($('sceneData').textContent);
 $('sceneData').textContent='';
@@ -401,8 +403,7 @@ const documentShell='<!doctype html>\n'+document.documentElement.outerHTML;
 const {title,w,h,x0,y0,loZ,hiZ,area,minZ,maxZ,meanZ,meanSlope,integral,thresholdM2,
        lengthKm,maxOrder,streams,method,closingZ,dates,scenes,ortho,years,source}=data3D;
 const fmt=(x,d=2)=>Number(x).toLocaleString('es-ES',{minimumFractionDigits:d,maximumFractionDigits:d});
-const dateNames=dates.map(s=>new Date(s+'T12:00:00').toLocaleDateString('es-ES',{day:'numeric',month:'short',year:'numeric'}));
-dateNames[2]=dateNames.slice(0,2).join(' / ');
+const dateNames=[];
 document.title=title+' · Vista 3D · HidroCAUMAX';
 $('title').textContent=title;
 $('area').textContent='Cuenca de '+fmt(area,3)+' km²';
@@ -412,21 +413,16 @@ $('waterDesc').textContent='Integral hipsométrica '+(integral===null?'sin defin
 let sentinelCredit='Contains modified Copernicus Sentinel data ('+years+')';
 const pnoaCredit='Obra derivada de PNOA-MA · CC BY 4.0 scne.es';
 $('sources').textContent=source+(ortho?' · '+pnoaCredit:'');
-$('satDesc').textContent=scenes.length?dateNames[2]+' · '+sentinelCredit:'Sin imágenes de satélite para esta vista.';
+
 $('warnings').textContent=data3D.warnings.join(' ');
 for(const [metric,value] of [['Superficie',fmt(area,3)+' km²'],['Altitud media',fmt(meanZ)+' m'],['Pendiente media',fmt(meanSlope)+' %'],
  ['Red D8',fmt(lengthKm,3)+' km'],['Densidad de drenaje',fmt(lengthKm/area,3)+' km/km²'],['Orden de Strahler',maxOrder]]){
  const el=document.createElement('div'),strong=document.createElement('strong');
  el.textContent=metric; strong.textContent=value; el.append(strong);document.querySelector('.metricsGrid').append(el);
 }
-for(let j=0;j<2;j++){
- const button=$(j?'sept':'june');
- button.textContent=dateNames[j]||'—';button.hidden=!scenes[j];
- document.querySelector('.date'+j).textContent=dateNames[j]||'';
-}
 $('aerial').disabled=!ortho;
 if(!ortho)$('aerial').title='No se dispone de ortofoto para esta vista.';
-if(!scenes.length)$('satellite').title='Buscar imágenes Sentinel-2 para esta cuenca';
+
 const ticks=Array.from({length:4},(_,i)=>'<span>'+fmt(loZ+i*(hiZ-loZ)/3,0)+'</span>').join('');
 const base=(hiZ+loZ)/2, halfZ=(hiZ-loZ)/2000, midX=(w-1)/2, midY=(h-1)/2;
 const side=Math.max(.006,Math.hypot(w,h)*.00001);
@@ -640,7 +636,8 @@ $('snap').onclick=()=>{snap=!snap;pressed('snap',snap);hint()};
 const num=(v,d=2)=>v.toLocaleString('es-ES',{minimumFractionDigits:d,maximumFractionDigits:d});
 const pressed=(id,b)=>$(id).setAttribute('aria-pressed',String(b));
 const state={divide:true,drain:true,contours:false,original:false};
-let yaw,pitch,v=5,z=1,dx=0,dy=0,mode=0,frame,timer,quick=false,camera,automatic=true,framing=false;
+const initialVerticalScale=1;
+let yaw,pitch,v=initialVerticalScale,z=1,dx=0,dy=0,mode=0,frame,timer,quick=false,camera,automatic=true,framing=false;
 let profiling=false,custom=false,vertices=[],samples=[],cursor=-1,pinned=null;
 const planar=(x,y)=>[(x-midX)*.005,(midY-y)*.005];
 const alt=i=>(elev(i)-base)*v*.001;
@@ -749,10 +746,11 @@ function readout(at){
  if(!at)return hint();
  const [x,y]=at,i=y*w+x;
  $('readout').classList.add('live');
- if(mode===3){
-  const u=x0+5*x,t=y0-5*y,idx=choice===3?3:2,values=getIndex(u,t,idx);
-  const a=period>=2?'A '+values[0]+' / B '+values[1]+(period===3?' / Δ '+changeAt(u,t,idx):''):values[period];
-  $('readout').textContent=(idx===2?'NDVI ':'NDMI ')+a+'  ·  Cota '+num(elev(i))+' m  ·  X '+u+'   Y '+t;
+ if(mode===3&&choice>=0){
+  const u=x0+5*x,t=y0-5*y,idx=choice<2?2:choice,values=getIndex(u,t,idx);
+  const value=j=>values[j]==='s/d'?'s/d':values[j]+unitFor(idx);
+  const a=period>=2?'A '+value(0)+' / B '+value(1)+(period===3?' / Δ '+changeAt(u,t,idx)+changeUnit(idx):''):value(period);
+  $('readout').textContent=satIds[idx].toUpperCase()+' '+a+'  ·  Cota '+num(elev(i))+' m  ·  X '+u+'   Y '+t;
   return
  }
  $('readout').textContent='Cota '+num(elev(i))+' m   ·   '+(innerWidth>550?'Pendiente ':'')+num(gradient(i),1)+' %   ·   X '+(x0+x*5)+'   Y '+(y0-y*5)
@@ -770,7 +768,7 @@ function homeAngles(){
  yaw=tall?77:25;pitch=tall?38:33;
 }
 function reset(){
- automatic=true;homeAngles();z=1;dx=0;dy=0;framing=false;pressed('focus',false);period=0;choice=firstChoice;threshold=.5;v=5;$('exag').value='5';pinned=null;
+ automatic=true;homeAngles();z=1;dx=0;dy=0;framing=false;pressed('focus',false);period=0;choice=firstChoice;threshold=.5;v=initialVerticalScale;$('exag').value=String(v);pinned=null;
  Object.assign(state,{drain:true,divide:true,contours:false,original:false});
  for(const a in state)pressed(a,state[a]);
  if(flowPoint)flowPoint=null;setMode(0);if(profiling)panel(false);hint();render()
@@ -957,8 +955,9 @@ $('capture').onclick=()=>{
  b.drawImage(canvas,start,96,W,H);b.drawImage(marks,start,96,W,H);
  if(mode===3&&period===2){
   const x=start+threshold*W;b.fillStyle='#fffc';b.fillRect(x-1,96,2,H);
-  b.fillStyle='#0a1e28dd';b.fillRect(x-109,104,101,28);b.fillRect(x+8,104,101,28);
-  b.font='14px Segoe UI';b.textAlign='center';b.fillStyle='#f9ffff';b.fillText(dateNames[0],x-59,123);b.fillText(dateNames[1],x+59,123);b.textAlign='left'
+  b.fillStyle='#0a1e28dd';const badge=choice===5?204:111;
+  b.fillRect(x-8-badge,104,badge,28);b.fillRect(x+8,104,badge,28);
+  b.font='14px Segoe UI';b.textAlign='center';b.fillStyle='#f9ffff';b.fillText(dateNames[0],x-8-badge/2,123);b.fillText(dateNames[1],x+8+badge/2,123);b.textAlign='left'
  }
  if(profiling&&!graph.hidden){
   const r=graph.getBoundingClientRect();
@@ -969,15 +968,15 @@ $('capture').onclick=()=>{
  }
  b.fillStyle='#fff9ed';b.font='34px Georgia';b.fillText(title,30,44,ww-160);
  b.font='15px Segoe UI';b.fillText('HidroCAUMAX   ·   MDT 5 × 5 m   ·   ETRS89 / UTM 30N   ·   Escala vertical '+v+'×',31,72);
- b.font='14px Segoe UI';b.fillText(['Relieve','Ortofoto PNOA','Pendiente (%)','Sentinel-2 · '+(period===3?satIds[choice].toUpperCase()+' · B − A · '+dateNames[2]:satLabels[choice]+' · '+dateNames[period])][mode]+(state.divide?'    /    Divisoria de '+num(area,3)+' km²':'')+(state.drain?'    /    Drenaje D8':'')+(state.original?'    /    Red original':'')+(state.contours?'    /    Curvas cada 10 m':''),31,hh-58);
-  b.font='12px Segoe UI';b.fillStyle='#b2cacf';b.fillText(source+(mode===1?' · '+pnoaCredit:mode===3?' · '+sentinelCredit:''),31,hh-24,ww-300);
+ b.font='14px Segoe UI';b.fillText(['Relieve','Ortofoto PNOA','Pendiente (%)',(choice<0?'Relieve':period===3?satIds[choice].toUpperCase()+' · B − A · '+dateNames[2]:satLabels[choice]+' · '+dateNames[period])][mode]+(state.divide?'    /    Divisoria de '+num(area,3)+' km²':'')+(state.drain?'    /    Drenaje D8':'')+(state.original?'    /    Red original':'')+(state.contours?'    /    Curvas cada 10 m':''),31,hh-58,ww-(period===3&&mode===3?470:305));
+  b.font='12px Segoe UI';b.fillStyle='#b2cacf';b.fillText(source+(mode===1?' · '+pnoaCredit:mode===3&&choice>=0?' · '+activeCredit():''),31,hh-24,ww-300);
  if(mode===3&&period===3){
   drawChangeLegend(b,ww,hh)
  }else if(mode===0||mode===2||(mode===3&&choice>1)){
   const edge=ww-255,y=hh-70,ramp=b.createLinearGradient(edge,0,edge+220,0);
-  const a=mode===3?(choice===2?indexPal.NDVI:indexPal.NDMI):mode===0?data3D.reliefRamp:[[0,'#18595e'],[5,'#80bf7d'],[10,'#fce084'],[20,'#f58a4f'],[40,'#a33047']];
+  const a=mode===3?paletteFor(choice):mode===0?data3D.reliefRamp:[[0,'#18595e'],[5,'#80bf7d'],[10,'#fce084'],[20,'#f58a4f'],[40,'#a33047']];
   for(const [x,c] of a)ramp.addColorStop((x-a[0][0])/(a.at(-1)[0]-a[0][0]),c);
-  b.fillStyle=ramp;b.fillRect(edge,y,220,9);b.fillStyle='#e3eeec';b.fillText(mode===0?loZ+' m':mode===3?'−1':'0 %',edge,y+27);b.textAlign='right';b.fillText(mode===0?hiZ+' m':mode===3?'1':'≥40 %',edge+220,y+27)
+  b.fillStyle=ramp;b.fillRect(edge,y,220,9);b.fillStyle='#e3eeec';b.fillText(mode===0?loZ+' m':mode===3?String(a[0][0]):'0 %',edge,y+27);b.textAlign='right';b.fillText(mode===0?hiZ+' m':mode===3?a.at(-1)[0]+unitFor(choice):'≥40 %',edge+220,y+27)
  }
  b.save();b.translate(ww-63,49);b.rotate(yaw*rad);b.font='600 14px Segoe UI';b.textAlign='center';b.fillStyle='#ffcb79';b.fillText('N',0,-27);
  b.beginPath();b.moveTo(0,-23);b.lineTo(7,7);b.lineTo(0,0);b.lineTo(-7,7);b.closePath();b.fill();b.restore();
@@ -985,135 +984,23 @@ $('capture').onclick=()=>{
 };
 
 const indexPal={"NDVI": [[-1, "#384560"], [-0.15, "#7392a1"], [0, "#b09371"], [0.15, "#dbc38e"], [0.3, "#ebdf98"], [0.45, "#b4ce6d"], [0.6, "#63aa51"], [0.75, "#24805c"], [0.9, "#094934"], [1, "#043628"]], "NDMI": [[-1, "#5d301e"], [-0.5, "#ad542f"], [-0.25, "#e39650"], [0, "#f6e5ad"], [0.15, "#a8d7c6"], [0.3, "#4ab3bb"], [0.5, "#207099"], [0.75, "#203d7b"], [1, "#172754"]]};
-const satLabels=['Falso color infrarrojo','Color natural','NDVI · Vegetación','NDMI · Agua en la vegetación'],satIds=['infra','natural','ndvi','ndmi'];
-let firstChoice=scenes.length?scenes[0].findIndex(x=>x!==null):0;
+const satLabels=['Falso color infrarrojo','Color natural','NDVI · Vegetación','NDMI · Agua en la vegetación','NBR · Áreas quemadas','H SAF H40B · Lluvia (mm/h)','SSM · Humedad del suelo (%)'];
+const satIds=['infra','natural','ndvi','ndmi','nbr','h40b','ssm'];
+const displayOrder=[5,6,4,2,3,0,1];
+const products=data3D.products;
+function recordsFor(i){return i>=5?products[satIds[i]]:scenes.map(scene=>scene[i])}
+function daysFor(i){return i>=5?recordsFor(i).map(row=>row.date):dates}
+function unitFor(i){return i===5?' mm/h':i===6?' %':''}
+function paletteFor(i){return data3D.palettes[satIds[i]]||indexPal[satIds[i].toUpperCase()]}
+function zoneFor(i){return i>=5?data3D.weatherZone:data3D.zones[i===4?'ndmi':satIds[i]]}
+function activeCredit(){return choice===5?'H SAF H40B · Copyright EUMETSAT':choice===6?'Copernicus Land Monitoring Service · Sentinel-1 SSM':sentinelCredit}
+let firstChoice=[satIds.indexOf(data3D.activeProduct),...displayOrder].find(i=>i>=0&&recordsFor(i).some(Boolean))??-1;
 let choice=firstChoice,period=0,threshold=.5,satReady=false,working=false;
 let satTextures=[[],[]],indexValues=[[],[]];
 @@VIEW_SATELLITE@@
 const uniformDate=loc('dateSplit'),otherLayer=loc('otherLayer');
-function colorRamp(pal){
- const result=new Uint8Array(4*2001);
- for(let i=0;i<2001;i++){
-  const val=i/1000-1;let j=1;while(j<pal.length-1&&val>pal[j][0])j++;
-  const [a,c]=pal[j-1],[b,d]=pal[j],t=(val-a)/(b-a);
-  for(let k=0;k<3;k++){
-   let x=parseInt(c.substr(1+k*2,2),16),y=parseInt(d.substr(1+k*2,2),16);
-   result[i*4+k]=Math.round(x+(y-x)*t)
-  }
-  result[i*4+3]=255
- }
- return result;
-}
-async function prepareSat(pair=scenes,signal){
- const nextTextures=[[],[]],nextValues=[[],[]];
- try{
- await readZones();
- for(let j=0;j<pair.length;j++){
-  const d=pair[j];
-  for(let i=0;i<2;i++)if(d[i])nextTextures[j][i]=await picture(d[i].src,6,'otherLayer');
-  for(let i=2;i<4;i++){if(!d[i])continue;
-   const palette=i===2?indexPal.NDVI:indexPal.NDMI;
-   const look=new Uint32Array(colorRamp(palette).buffer);
-   const v=nextValues[j][i]=new Int16Array((await unzip(d[i].src)).buffer);
-   const {width,height}=d[i];
-   const zone=data3D.zones[satIds[i]];
-   if(v.length!==width*height||width!==zone.width||height!==zone.height)throw Error('Malla de índice incorrecta');
-   d[i].mean=mean3dIndex(v,zoneMasks[i]);
-   const data=new Uint32Array(v.length);
-   for(let p=0;p<data.length;p++)data[p]=v[p]===-32768?0xff766d6a:look[1000+v[p]];
-   const tex=gl.createTexture();gl.activeTexture(gl.TEXTURE6);gl.bindTexture(T,tex);
-   gl.texImage2D(T,0,gl.RGBA,width,height,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(data.buffer));
-   filt();gl.texParameteri(T,gl.TEXTURE_MAG_FILTER,gl.NEAREST);nextTextures[j][i]=tex
-  }
- }
- signal?.throwIfAborted();
- if(gl.getError()!==gl.NO_ERROR)throw Error('Memoria gráfica insuficiente para las nuevas fechas.');
- }catch(error){
-  nextTextures.flat().forEach(tex=>gl.deleteTexture(tex));
-  render();
-  throw error
- }
- satTextures.flat().forEach(tex=>gl.deleteTexture(tex));
- satTextures=nextTextures;indexValues=nextValues;
- clearChanges();
- satReady=true
-}
-function getIndex(x,y,k){
- return [0,1].map(j=>{
-  const grid=scenes[j]?.[k];if(!grid)return 's/d';
-  const col=Math.floor((x-x0+2.5)*grid.width/(5*w)),row=Math.floor((y0+2.5-y)*grid.height/(5*h));
-  const code=indexValues[j][k][row*grid.width+col];
-  return code===-32768?'s/d':num(code*.001,3)
- })
-
-}
-function satLegend(){
- $('legend').hidden=false;
- const isIdx=choice>=2;
- $('satTip').textContent=guideTips[choice][period>=2?1:0];
- $('changeKey').hidden=period!==3;
- if(period===3){showChangeKey();return}
- $('ramp').hidden=!isIdx;$('ticks').hidden=!isIdx;
- $('photoKey').hidden=false;
- $('legtitle').textContent=satLabels[choice];
- $('photoKey').hidden=!isIdx;
- if(isIdx){
-  const means=scenes.map(s=>s[choice]?.mean==null?'s/d':num(s[choice].mean,3));
-  const common=period===2?comparison(choice):null;
-  $('photoKey').textContent=period===2?(common?.count?'Media común · '+num(common.a,3)+' → '+num(common.b,3):'Sin cobertura común'):'Media de la cuenca · '+means[period];
-  const pal=choice===2?indexPal.NDVI:indexPal.NDMI;
-  $('ramp').style.background='linear-gradient(to right,'+pal.map(([x,c])=>c+' '+((x+1)*50)+'%').join(',')+')';
-  $('ticks').innerHTML='<span>−1</span><span>−0,5</span><span>0</span><span>0,5</span><span>1</span>';
- }
-}
-function refreshSat(){
- document.body.classList.toggle('sat',mode===3);
- $('satBar').hidden=mode!==3;
- $('swipe').hidden=mode!==3||period!==2;
- $('credit').hidden=mode!==1&&mode!==3;
- $('credit').textContent=mode===3?sentinelCredit:pnoaCredit;
- pressed('satellite',mode===3);
- $('ramp').hidden=false;$('ticks').hidden=false;$('photoKey').hidden=true;$('changeKey').hidden=true;
- if(mode!==3)return;
- satIds.forEach((id,i)=>{$(id).disabled=!scenes.some(s=>s[i]);pressed(id,choice===i)});
- if(!scenes[0][choice])period=1;
- else if(!scenes[1]?.[choice])period=0;
- ['june','sept','compare'].forEach((id,i)=>{
-  $(id).disabled=i===2?!(scenes[0][choice]&&scenes[1]?.[choice]):!scenes[i]?.[choice];pressed(id,period===i)
- });
- if(period===3&&(choice<2||!comparison(choice)?.count))period=2;
- $('swipe').hidden=period!==2;
- $('areaBtn').disabled=!hasPair();
- pressed('areaBtn',period===3);
- $('areaBtn').title=hasPair()?'Comparar las áreas de la cuenca en ambas fechas':'Elige dos fechas con un índice en común';
- satLegend();render()
-}
-function placeSwipe(W,top,bottom){
- $('swipe').style.top=top+'px';$('swipe').style.height=Math.max(30,bottom-top)+'px';
- $('swipe').style.left=threshold*100+'%';
- document.querySelector('.date0').hidden=threshold*W<94;document.querySelector('.date1').hidden=(1-threshold)*W<94;
-}
-function bindSat(W,H,px){
- if(mode!==3)return;
- gl.activeTexture(gl.TEXTURE6);gl.bindTexture(T,period===3?changeMap(choice):satTextures[period===1?1:0][choice]);
- gl.activeTexture(gl.TEXTURE7);gl.bindTexture(T,satTextures[1][choice]||satTextures[0][choice]);
- gl.uniform1i(layer,6);gl.uniform1i(otherLayer,7);
- gl.uniform1f(uniformDate,(period===2?threshold:1.1)*W*px);
- if(period===2)placeSwipe(W,Math.min($('deck').offsetTop*.35,$('actions').getBoundingClientRect().bottom+18),$('deck').getBoundingClientRect().top-10);
-}
-$('satellite').onclick=async()=>{
- if(working)return;
- if(mode===3){setMode(0);return}
- if(!scenes.length){openDates();return}
- if(!satReady){
-  working=true;$('loading').hidden=false;$('loading').textContent='Preparando las imágenes de Sentinel-2…';
-  try{await prepareSat()}catch(e){console.error(e);$('readout').textContent='No se ha podido cargar Sentinel-2.';return}
-  finally{working=false;$('loading').hidden=true}
- }
- setMode(3)
-};
-satIds.forEach((id,i)=>$(id).onclick=()=>{choice=i;refreshSat()});
-['june','sept','compare'].forEach((id,i)=>$(id).onclick=()=>{period=i;refreshSat()});
+@@VIEW_LAYERS@@
+productDates();
 const knob=$('handle');
 function moveSplit(v){threshold=clamp(v,.045,.955);$('swipe').style.left=threshold*100+'%';render(true)}
 knob.onpointerdown=e=>knob.setPointerCapture(e.pointerId);

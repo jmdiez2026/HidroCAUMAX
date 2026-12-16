@@ -142,7 +142,7 @@ def generate(request, root, cancel=lambda: False, progress=lambda value, text: N
         _boundary(folder / 'Divisoria.gpkg', polygon, request, hydro['outlet'])
         copied = _copy_network(folder / 'Drenaje_original.gpkg', request.drainage, cancel)
         imagery = view3d_imagery.prepare(
-            grid, folder, cancel, stage(46, 34, 'Preparando la ortofoto y las imágenes Sentinel-2…'),
+            grid, folder, cancel, stage(46, 34, 'Preparando la ortofoto y las imágenes de satélite…'),
             files=request.images, online=request.online, cache=root / 'Cache' / 'Imagenes')
         outline = list(_vertices(polygon.SimplifyPreserveTopology(2.5)))
         if not outline:
