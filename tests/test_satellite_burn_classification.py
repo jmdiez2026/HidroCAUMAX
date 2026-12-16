@@ -25,9 +25,10 @@ class BurnClassificationTests(unittest.TestCase):
     def test_thermal_support_only_adjusts_existing_spectral_evidence(self):
         before = np.full((1, 2), .7)
         after = np.array([[.69, .2]])
+        baseline = classify_burn_probability(before, after)
         result = classify_burn_probability(before, after, thermal_support=[[True, True]])
-        self.assertGreater(result["score"][0, 0], 0)
-        self.assertAlmostEqual(result["score"][0, 1], min(1., result["score"][0, 0] + .10))
+        self.assertAlmostEqual(result["score"][0, 0], min(1., baseline["score"][0, 0] + .10))
+        self.assertAlmostEqual(result["score"][0, 1], min(1., baseline["score"][0, 1] + .10))
 
     def test_optional_indices_need_both_dates_and_same_shape(self):
         values = np.full((2, 2), .5)
