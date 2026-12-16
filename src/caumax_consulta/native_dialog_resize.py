@@ -337,6 +337,8 @@ def make_native_dialog_resizable(dialog):
         if visible:
             dialog.show()
     dialog.resize(previous_size)
+    from .dialog_edge_resize import install_dialog_edge_resize
+    install_dialog_edge_resize(dialog, margin=6, corners_only=False)
 
 
 class NativeDialogResize(QObject):
