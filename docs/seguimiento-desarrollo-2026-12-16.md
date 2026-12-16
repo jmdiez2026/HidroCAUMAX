@@ -116,3 +116,14 @@ Este inventario reúne los acuerdos recuperables en el chat actual y los anteced
 - Esta integración reutiliza una implementación existente; no equivale a desarrollar el clasificador probabilístico solicitado.
 - No se han ejecutado las pruebas en un entorno QGIS/Python de este chat. Deben ejecutarse en CI o localmente antes de integrar.
 - Pendiente inmediato: módulo independiente de detección de probabilidad/evidencia de zona quemada, incorporación de MIRBI y demás variables, conectores/consulta de fuentes, entrenamiento/calibración con incendios independientes y herramienta de supervisión de JM.
+
+
+## Primer incremento de clasificación automática — 16/12/2026
+
+- Añadido `src/caumax_consulta/satellite_burn_classification.py`.
+- El motor combina dNBR (NBR antes − NBR después) con cambios pre/post de NDVI, NDMI y MIRBI cuando se proporcionan. Admite una máscara de validez y apoyo térmico auxiliar de baja influencia.
+- Devuelve cinco clases ordinales, una puntuación heurística y código -1 para ausencia de datos. No convierte ausencia de observación en «probabilidad muy baja».
+- La puntuación se etiqueta expresamente como evidencia heurística no calibrada. Los cortes actuales son provisionales y no deben publicarse como probabilidades estadísticas ni utilizarse para inferencia automática de P0.
+- Añadidas pruebas en `tests/test_satellite_burn_classification.py` para orden relativo de evidencia, NoData, apoyo térmico y validación de dimensiones/fechas.
+- No se ha conectado todavía al diálogo Satélite, ni se consultan automáticamente los servicios externos. Tampoco existe aún el editor supervisado de JM ni almacenamiento separado de ediciones.
+- No se han ejecutado estas pruebas en QGIS en este entorno. Deben ejecutarse en el entorno de pruebas del proyecto y revisarse con incendios históricos independientes antes de usar las clases como probabilidad.
