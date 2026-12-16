@@ -9,7 +9,7 @@ from qgis.PyQt.QtWidgets import (
     QTableWidgetItem, QToolButton, QVBoxLayout, QWidget,
 )
 
-from .internal_po_rules import options_for
+from .internal_po_rules import options_for, resolve_rule
 
 
 def _number(value):
@@ -26,6 +26,33 @@ def _clc(row):
 
 _ORIGINS = (('clc5', 'CLC original de 5 cifras'), ('siose', 'Estimación con SIOSE 2005'),
             ('clc3', 'CLC general de 3 cifras'))
+
+
+def _source_tips(info):
+    """Keep the original inputs distinct from the SNCZI rows they resolve to."""
+    sources = (info.get('land_cover') or {}).get('codes', {})
+    overrides = info.get('overrides') or {}
+    lines = {}
+    # Saved evidence is grouped by output code. Several input classes may
+    # contribute to that code, so report sources at basin level only.
+    for key, label in _ORIGINS:
+        for code in sources.get(key, ()):
+            lines.setdefault(code, []).append(label)
+    tips = {code: ['Fuentes en la cuenca · ' + ' · '.join(labels)]
+            for code, labels in lines.items()}
+    for code in sorted(set(info.get('codes', ()))):
+        rule = resolve_rule(code, overrides)
+        if rule is None:
+            continue
+        detail = f'CLC {code} → SNCZI {rule.code}'
+        if code in overrides:
+            detail += ' · elección del usuario'
+        elif rule.note:
+            detail += ' · asignación supuesta'
+        if rule.note or code in overrides:
+            detail += f' ({rule.description})'
+        tips.setdefault(rule.code, []).append(detail)
+    return {code: '\n'.join(parts) for code, parts in tips.items()}
 
 
 def _clc_origin(codes, assumptions, evidence=None):
@@ -120,10 +147,8 @@ class InternalPoTable(QTableWidget):
         item.setToolTip(text.replace('\n', ' '))
         self.setItem(row, col, item)
 
-    def set_evidence(self, evidence):
-        sources = (evidence or {}).get('codes', {})
-        self._sources = {code: ' · '.join(label for key, label in _ORIGINS if code in sources.get(key, ()))
-                         for codes in sources.values() for code in codes}
+    def set_source_tips(self, tips):
+        self._sources = tips
         for index, row in enumerate(self._rows, 2):
             self._source_tip(index, row)
 
@@ -132,7 +157,7 @@ class InternalPoTable(QTableWidget):
         if item is not None:
             origin = getattr(self, '_sources', {}).get(str(row['code']))
             text = self._tooltip(row, 1)
-            item.setToolTip(f'Origen del código en la cuenca · {origin}\n{text}' if origin else text)
+            item.setToolTip(f'{origin}\n{text}' if origin else text)
 
     def set_rows(self, rows):
         rows = sorted(rows, key=lambda row: (str(row['group']), str(row['code'])))
@@ -328,11 +353,12 @@ class InternalPoPanel(QWidget):
         self._overrides = info.get('overrides', {})
         evidence = info.get('land_cover')
         origin = _clc_origin(info.get('codes', []), len(self._choices.keys() - self._overrides.keys()), evidence)
-        self.table.set_evidence(evidence)
+        tips = _source_tips(info)
+        self.table.set_source_tips(tips)
         self.summary.setText(self.table.summary_text(origin))
         self.summary.setVisible(self.details_button.isChecked() and bool(self.summary.text()))
         for section in self.references.values():
-            section.table.set_evidence(evidence)
+            section.table.set_source_tips(tips)
             section.set_origin(origin)
         self.rules_button.setEnabled(bool(self._choices))
         self.notes.setText('\n'.join(info.get('notes', [])))

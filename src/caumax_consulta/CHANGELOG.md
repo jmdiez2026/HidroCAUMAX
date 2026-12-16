@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.151 · Procedencia de los códigos en las tablas de Po (16/12/2026)
+
+- En **Umbral Po**, sitúa el ratón sobre el código de cualquiera de las tres tablas. La ayuda muestra el código CLC de entrada y el código SNCZI aplicado. Distingue las asignaciones supuestas de las elegidas en **Ajustar uso y laboreo**.
+- Por ejemplo, si el inventario indica 32120 y se asume 32122, se ven los dos códigos. Si eliges 32121, se identifica tu elección. Se conservan las fórmulas, los valores de los rásteres de referencia y el formato de los proyectos.
+
 # HidroCAUMAX 1.0.150 · CLC2000 de cinco cifras y desglose del umbral de escorrentía (16/12/2026)
 
 - **Umbral Po** muestra en las tres tablas el origen de los usos del suelo. Sitúa el ratón sobre el código para consultar su procedencia. Un mismo código SNCZI puede proceder de varias fuentes dentro de la cuenca.

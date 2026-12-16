@@ -83,6 +83,32 @@ class InternalPoDialogTests(unittest.TestCase):
                 for key in ('po_miteco_result', 'p0_result'):
                     self.assertEqual(w.snapshot()[key], before[key])
 
+    def test_rational_distinguishes_assumed_and_selected_snczi_codes(self):
+        self.check_code_tips()
+
+    def test_snczi_distinguishes_assumed_and_selected_snczi_codes(self):
+        self.fx.open_snczi_clip_dialog()
+        self.check_code_tips()
+
+    def check_code_tips(self):
+        self.complete(self.supply('321', national_code='32120'))
+        w = self.fx.widget
+        before = w.snapshot()
+        for code, choice in (('32122', 'asignación supuesta'), ('32121', 'elección del usuario')):
+            if code == '32121':
+                w.internal_po_overrides_changed.emit({'32120': code})
+                self.complete(self.pending())
+            for panel in [w._internal_panel, *w.po_reference_panels.values()]:
+                if not panel.details_button.isChecked():
+                    panel.details_button.click()
+                if getattr(panel, '_task', None):
+                    self.complete(panel._task)
+                item = panel.table.item(2, 1)
+                self.assertEqual(item.text(), code)
+                self.assertIn(f'CLC 32120 → SNCZI {code} · {choice}', item.toolTip())
+            for key in ('po_miteco_result', 'p0_result'):
+                self.assertEqual(w.snapshot()[key], before[key])
+
     def test_three_independent_detail_buttons_keep_the_selected_source_in_both_dialogs(self):
         for kind in ('rational', 'snczi'):
             with self.subTest(kind=kind):
@@ -310,12 +336,15 @@ class InternalPoDialogTests(unittest.TestCase):
         info = w.snapshot()['po_internal_info']
         self.assertIn('211', info['codes'])
         self.assertIn('1 asignación supuesta', w._internal_panel.summary.text())
+        self.assertIn('CLC 211 → SNCZI 21100 · asignación supuesta', w.po_internal_table.item(2, 1).toolTip())
         self.assertTrue(any('supone' in note for note in info['notes']))
         option = next(opt for opt in options_for('211') if 'viveros' in opt.description)
         w.internal_po_overrides_changed.emit({'211': option.key})
         self.complete(self.pending())
         state = w.snapshot()
         self.assertIn('0 asignaciones supuestas', w._internal_panel.summary.text())
+        self.assertIn('elección del usuario', w.po_internal_table.item(2, 1).toolTip())
+        self.assertNotIn('asignación supuesta', w.po_internal_table.item(2, 1).toolTip())
         self.assertEqual({row['code'] for row in state['po_internal_info']['rows']}, {option.code})
         self.assertEqual(d.rational_p0_input()[2], 0.)
         self.assertEqual(d.rational_p0_input()[2], state['po_internal_result']['mean_mm'])
