@@ -106,3 +106,13 @@ Este inventario reúne los acuerdos recuperables en el chat actual y los anteced
 - Adaptación funcional de Vista 3D y pruebas del redimensionamiento: pendientes.
 - Cambio de buffers: parcialmente especificado; implementación pendiente.
 - No fusionar a `main` ni afirmar pruebas no ejecutadas en este entorno.
+
+
+## Actualización de código — integración base dNBR
+
+- Rama nueva: `feature/incendios-integracion-base`, creada desde el seguimiento consolidado.
+- Integrado `src/caumax_consulta/satellite_fire_severity.py` desde la rama previa `feature/dnbr-severidad-incendios`. Implementa el cálculo convencional dNBR = NBR antes − NBR después y siete clases orientativas de regeneración/severidad.
+- Integrado `tests/test_satellite_fire_severity.py`, con pruebas del signo cronológico, límites de clase, valores sin datos y separación respecto de P0.
+- Esta integración reutiliza una implementación existente; no equivale a desarrollar el clasificador probabilístico solicitado.
+- No se han ejecutado las pruebas en un entorno QGIS/Python de este chat. Deben ejecutarse en CI o localmente antes de integrar.
+- Pendiente inmediato: módulo independiente de detección de probabilidad/evidencia de zona quemada, incorporación de MIRBI y demás variables, conectores/consulta de fuentes, entrenamiento/calibración con incendios independientes y herramienta de supervisión de JM.
