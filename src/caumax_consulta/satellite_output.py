@@ -207,6 +207,10 @@ def download(provider, product, scenes, area, grid, folder, mask_clouds, cancel,
             mask |= basin
     cells = int(mask.sum())
     rows, previews = [], []
+    fire_pair = key == "s2_nbr" and len(days) == 2
+    fire_observations = []
+    fire_errors = []
+    fire_classification = None
     common = mask.copy()
     indices = []
     stamp = '_'.join([key, *names, uuid4().hex[:8]])
@@ -223,7 +227,7 @@ def download(provider, product, scenes, area, grid, folder, mask_clouds, cancel,
             if cancel():
                 raise InterruptedError()
             def report(p):
-                progress((i * 100 + p) * .9 / len(scenes))
+                progress((i * 100 + p * (.4 if fire_pair else 1.)) * .9 / len(scenes))
 
             if key == 's1_ssm' and local_files:
                 image = provider.fetch_local(key, scene, grid, local_files[i], cancel, report)
@@ -254,17 +258,34 @@ def download(provider, product, scenes, area, grid, folder, mask_clouds, cancel,
                     for item in scene['items'] if isinstance(item, dict)]
             rows.append(row)
             _write(staging / row['file'], grid, data, dict(base, DATE_UTC=day))
-            if key == 's2_nbr':
-                # Store co-registered auxiliary indices for the optional burn-review workflow.
-                for feature_key in ('s2_ndvi', 's2_ndmi', 's2_mirbi'):
+            if fire_pair:
+                # The standard NBR remains unchanged. The separate strict stack
+                # is used only for the fire classification, and clipped to the AOI.
+                try:
+                    features = satellite_sentinel.fetch_fire(
+                        scene, grid, cancel,
+                        lambda p: progress((i * 100 + 40 + p * .6) * .9 / len(scenes)))
+                    paths = {}
+                    for feature_key, feature in features.items():
+                        if cancel():
+                            raise InterruptedError()
+                        feature[~mask] = np.nan
+                        feature_name = f'fire_{feature_key}_{names[i]}.tif'
+                        _write(staging / feature_name, grid, feature,
+                               dict(base, DATE_UTC=day, VARIABLE=feature_key.upper(),
+                                    MASK_CLOUDS='True', FIRE_AUXILIARY='True',
+                                    FIRE_MASK='SCL_4_5_NATIVE'))
+                        paths[feature_key] = feature_name
+                    fire_observations.append(dict(day=day, files=paths,
+                                                  valid_cells=int(np.isfinite(features['s2_nbr']).sum())))
+                    del features
+                except (ValueError, RuntimeError, OSError) as error:
                     if cancel():
-                        raise InterruptedError()
-                    feature = satellite_sentinel.fetch(feature_key, scene, grid, mask_clouds, cancel,
-                                                        lambda p: progress(90. + (i * 3 + ('s2_ndvi', 's2_ndmi', 's2_mirbi').index(feature_key) + p / 100) * 0.9 / (len(scenes) * 3)))
-                    feature_name = f'fire_{feature_key}_{names[i]}.tif'
-                    _write(staging / feature_name, grid, feature,
-                           dict(base, DATE_UTC=day, VARIABLE=feature_key.upper(), FIRE_AUXILIARY='True'))
-                    del feature
+                        raise InterruptedError() from error
+                    fire_errors.append(dict(day=day, reason=str(error)))
+                    for feature_key in satellite_sentinel.FIRE_KEYS:
+                        (staging / f'fire_{feature_key}_{names[i]}.tif').unlink(missing_ok=True)
+                progress((i + 1) * 90. / len(scenes))
             previews.append(_preview(data, palette(key)))
             del data
         progress(92)
@@ -308,6 +329,21 @@ def download(provider, product, scenes, area, grid, folder, mask_clouds, cancel,
                         buffer_m=area.buffer_m, basin_km2=area.basin_km2, area_km2=area.total_km2,
                         cloud_mask=mask_clouds if key.startswith('s2_') else None,
                         grid=grid, observations=rows, statistics=stats)
+        if fire_pair and len(fire_observations) == 2:
+            from .satellite_burn_io import classify_observations, export_automatic
+            try:
+                fire_classification = classify_observations(staging, fire_observations, grid, cancel)
+                export_automatic(staging, fire_classification, grid, dict(
+                    observations=fire_observations, mask='SCL_4_5_NATIVE', bounds=list(area.bounds)))
+            except (ValueError, RuntimeError, OSError) as error:
+                if cancel():
+                    raise InterruptedError() from error
+                fire_classification = None
+                fire_errors.append(dict(reason=str(error)))
+        if fire_pair:
+            manifest['fire'] = dict(observations=fire_observations, errors=fire_errors,
+                                    mask='SCL_4_5_NATIVE', bounds=list(area.bounds),
+                                    ready=fire_classification is not None)
         (staging / 'consulta.json').write_text(json.dumps(manifest, indent=2, ensure_ascii=False,
                                                            allow_nan=False), encoding='utf-8')
         if cancel():
@@ -315,7 +351,8 @@ def download(provider, product, scenes, area, grid, folder, mask_clouds, cancel,
         staging.rename(target)
     progress(100)
     return dict(folder=target, rows=rows, previews=previews, stats=stats, grid=grid,
-                product=product, boundary=area.boundary, zone_values=values, emphasis=emphasis)
+                product=product, boundary=area.boundary, zone_values=values, emphasis=emphasis,
+                fire=manifest.get('fire'), fire_classification=fire_classification)
 
 
 def publish(result, project=None):

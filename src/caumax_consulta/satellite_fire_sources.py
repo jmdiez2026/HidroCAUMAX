@@ -6,9 +6,9 @@ evidencia contextual y nunca etiquetas directas de celdas de 20 m.
 import csv
 from datetime import date
 from io import StringIO
-import json
+import math
 from urllib.parse import quote
-from urllib.request import Request, urlopen
+from urllib.request import Request, HTTPRedirectHandler, build_opener
 
 SOURCES = (
     dict(id="sentinel2", name="Copernicus Sentinel-2 L2A", role="spectral",
@@ -46,6 +46,20 @@ def _check_date(value):
         raise ValueError("Fecha FIRMS no válida.")
     return value
 
+FIRMS_SENSORS = tuple(f"{name}_{kind}" for name in
+                     ("VIIRS_SNPP", "VIIRS_NOAA20", "VIIRS_NOAA21", "MODIS")
+                     for kind in ("SP", "NRT"))
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def urlopen(request, timeout):
+    return build_opener(_NoRedirect()).open(request, timeout=timeout)
+
+
 def fetch_firms_day(bbox, day, api_key, *, source="VIIRS_NOAA20_NRT", timeout=20):
     """Fetch one FIRMS CSV day. Returns point records; never rasterizes coarse points.
 
@@ -60,8 +74,7 @@ def fetch_firms_day(bbox, day, api_key, *, source="VIIRS_NOAA20_NRT", timeout=20
     west, south, east, north = map(float, bbox)
     if not (-180 <= west < east <= 180 and -90 <= south < north <= 90):
         raise ValueError("La caja WGS84 FIRMS no es válida.")
-    allowed = {"VIIRS_SNPP_NRT", "VIIRS_NOAA20_NRT", "VIIRS_NOAA21_NRT", "MODIS_NRT"}
-    if source not in allowed:
+    if source not in FIRMS_SENSORS:
         raise ValueError("Sensor FIRMS no permitido.")
     url = ("https://firms.modaps.eosdis.nasa.gov/api/area/csv/" + quote(api_key.strip(), safe="") +
            "/" + source + "/" + ",".join(map(str, (west, south, east, north))) + "/1/" + day)
@@ -69,20 +82,28 @@ def fetch_firms_day(bbox, day, api_key, *, source="VIIRS_NOAA20_NRT", timeout=20
     try:
         with urlopen(request, timeout=timeout) as response:
             payload = response.read(4 * 1024 * 1024 + 1)
-    except OSError as error:
-        raise ValueError("No se pudo consultar NASA FIRMS: " + str(error)) from error
+    except OSError:
+        raise ValueError("No se pudo consultar NASA FIRMS (red, clave o servicio).") from None
     if len(payload) > 4 * 1024 * 1024:
         raise ValueError("La respuesta FIRMS supera el límite de seguridad.")
-    text = payload.decode("utf-8-sig")
-    if text.lstrip().startswith("{") or "Invalid MAP_KEY" in text:
-        raise ValueError("NASA FIRMS rechazó la clave o los parámetros de consulta.")
+    try:
+        text = payload.decode("utf-8-sig")
+    except UnicodeError:
+        raise ValueError("NASA FIRMS no devolvió un CSV UTF-8.") from None
+    reader = csv.DictReader(StringIO(text))
+    if not {"latitude", "longitude", "acq_date"}.issubset(reader.fieldnames or []):
+        raise ValueError("NASA FIRMS no devolvió los campos CSV esperados (comprueba la clave y la fecha).")
     rows = []
-    for row in csv.DictReader(StringIO(text)):
+    for row in reader:
         try:
             lat, lon = float(row["latitude"]), float(row["longitude"])
-            confidence = row.get("confidence", "")
-            rows.append(dict(latitude=lat, longitude=lon, confidence=confidence,
-                             frp=float(row.get("frp") or 0), acq_date=row.get("acq_date"),
+            frp = float(row.get("frp") or 0)
+            if (not all(map(math.isfinite, (lat, lon, frp))) or frp < 0
+                    or not (south <= lat <= north and west <= lon <= east)
+                    or row["acq_date"] != day):
+                continue
+            rows.append(dict(latitude=lat, longitude=lon, confidence=row.get("confidence", ""),
+                             frp=frp, acq_date=row.get("acq_date"),
                              acq_time=row.get("acq_time"), satellite=row.get("satellite"),
                              instrument=row.get("instrument"), source=source))
         except (KeyError, TypeError, ValueError):

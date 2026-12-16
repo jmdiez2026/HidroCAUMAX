@@ -2,8 +2,6 @@
 from datetime import date
 from pathlib import Path
 
-import numpy as np
-
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QDate, QLocale, QSignalBlocker, Qt, QTimer, QUrl
 from qgis.PyQt.QtGui import QColor, QDesktopServices
@@ -13,14 +11,12 @@ from qgis.PyQt.QtWidgets import (QCheckBox, QComboBox, QDateEdit, QDialog, QDoub
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsGeometry, QgsProject,
                        QgsTask, QgsWkbTypes)
 from qgis.gui import QgsMapCanvas, QgsRubberBand
-from osgeo import gdal
 
 from . import (satellite_gibs, satellite_output, satellite_radar, satellite_rainfall,
                satellite_sentinel, satellite_ssm, satellite_stats)
 from .satellite_area import boundaries, freeze_area
 from .satellite_compare import SatelliteCompare
 from .satellite_interpretation import SatelliteInterpretation
-from .satellite_burn_classification import classify_burn_probability
 from .satellite_burn_dialog import BurnReviewDialog
 from .storage_layout import results_directory
 
@@ -302,6 +298,7 @@ class SatelliteDialog(QDialog):
         controls.addWidget(self.save)
         controls.addWidget(self.open_folder)
         controls.addWidget(self.burn_review)
+        controls.addWidget(_button('Abrir revisión de incendio', self._open_burn_review))
         controls.addWidget(self.expand_view)
         controls.addStretch()
         controls.addWidget(self.progress)
@@ -528,6 +525,7 @@ class SatelliteDialog(QDialog):
         self._output = None
         self.open_folder.setEnabled(False)
         self.burn_review.hide()
+        self._burn_result = None
 
     def _reset_dates(self, *_):
         # Drop the old callback immediately, including when a network request
@@ -770,11 +768,13 @@ class SatelliteDialog(QDialog):
 
     def _show_images(self, result):
         self._offer_folder(result['folder'])
-        fire_ready = (result['product']['id'] == 's2_nbr' and
-                      len([row for row in result['rows'] if row['label'] in ('A', 'B')]) == 2)
-        self.burn_review.setVisible(fire_ready)
+        fire_ready = result.get('fire_classification') is not None
+        fire_info = result.get('fire')
+        self.burn_review.setVisible(fire_info is not None)
         self.burn_review.setEnabled(fire_ready)
         self._burn_result = result if fire_ready else None
+        self.burn_review.setToolTip("Propuesta automática lista para revisar" if fire_ready else
+                                    "; ".join(e["reason"] for e in (fire_info or {}).get("errors", [])))
         previews = result['previews']
         days = [_day(row['day']) for row in result['rows'] if row['label'] in ('A', 'B')]
         self.expand_view.show()
@@ -803,6 +803,9 @@ class SatelliteDialog(QDialog):
         stats = result['stats']
         pair = len(days) == 2
         parts = [f"{len(result['rows'])} GeoTIFF" if pair else 'GeoTIFF guardado']
+        if result.get('fire') is not None:
+            parts.append('Clasificación de incendio disponible' if fire_ready else
+                         'Clasificación de incendio no disponible (consulta el motivo en el botón)')
         if self.load_map.isChecked():
             try:
                 satellite_output.publish(result, self.project)
@@ -838,47 +841,27 @@ class SatelliteDialog(QDialog):
             self.interpretation.set_zone(stats, zone)
 
 
+    def _open_burn_review(self, *_):
+        path = QFileDialog.getExistingDirectory(self, 'Abrir carpeta de revisión de incendio',
+                                               self.folder.text())
+        if path:
+            try:
+                BurnReviewDialog.from_saved(path, self).exec_()
+            except (OSError, RuntimeError, ValueError, TypeError) as error:
+                QMessageBox.warning(self, 'No se pudo abrir la revisión de incendio', str(error))
+
     def _review_burn(self, *_):
         result = getattr(self, "_burn_result", None)
         if not result or self._disposed:
             return
-        rows = [row for row in result["rows"] if row["label"] in ("A", "B")]
-        if len(rows) != 2:
-            self.status.setText("Se necesitan dos escenas Sentinel-2 NBR para clasificar el incendio.")
-            return
         try:
-            datasets = [gdal.Open(str(result["folder"] / row["file"]), gdal.GA_ReadOnly) for row in rows]
-            if any(ds is None for ds in datasets):
-                raise ValueError("No se pudieron abrir los GeoTIFF NBR descargados.")
-            # The classifier always receives chronological pre-fire then post-fire arrays.
-            ordered = sorted(zip(rows, datasets), key=lambda item: item[0]["day"])
-            first, second = ordered[0][1], ordered[1][1]
-            before, after = first.ReadAsArray(), second.ReadAsArray()
-            if before.shape != after.shape:
-                raise ValueError("Las escenas NBR no comparten la misma malla.")
-            valid = np.isfinite(before) & np.isfinite(after) & (before >= -1) & (before <= 1) & (after >= -1) & (after <= 1)
-            feature_arrays = {}
-            feature_datasets = []
-            for feature_key in ("s2_ndvi", "s2_ndmi", "s2_mirbi"):
-                arrays = []
-                for item, _ in ordered:
-                    stamp = item["day"].replace(":", "")
-                    feature_path = result["folder"] / f"fire_{feature_key}_{stamp}.tif"
-                    feature_ds = gdal.Open(str(feature_path), gdal.GA_ReadOnly)
-                    if feature_ds is None:
-                        raise ValueError(f"Falta el índice auxiliar {feature_key} de {item['day']}. Descarga de nuevo las dos fechas NBR.")
-                    feature_datasets.append(feature_ds)
-                    arrays.append(feature_ds.ReadAsArray())
-                feature_arrays[feature_key] = arrays
-            classification = classify_burn_probability(
-                before, after, valid_mask=valid,
-                ndvi_before=feature_arrays["s2_ndvi"][0], ndvi_after=feature_arrays["s2_ndvi"][1],
-                ndmi_before=feature_arrays["s2_ndmi"][0], ndmi_after=feature_arrays["s2_ndmi"][1],
-                mirbi_before=feature_arrays["s2_mirbi"][0], mirbi_after=feature_arrays["s2_mirbi"][1])
-            transform, projection = first.GetGeoTransform(), first.GetProjection()
-            for ds in datasets + feature_datasets: ds = None
-            dialog = BurnReviewDialog(classification["classes"], transform, projection,
-                                      result["folder"], [item[0]["day"] for item in ordered], self, score=classification["score"])
+            classification = result.get("fire_classification")
+            if classification is None:
+                raise ValueError("No hay clasificación automática válida para estas fechas.")
+            grid = result["grid"]
+            dialog = BurnReviewDialog(classification["classes"], grid["gt"], grid["wkt"],
+                                      result["folder"], classification["days"], self,
+                                      score=classification["score"], provenance=result.get("fire"))
             dialog.exec_()
         except (OSError, RuntimeError, ValueError, TypeError) as error:
             QMessageBox.warning(self, "Clasificación de zonas quemadas", str(error))

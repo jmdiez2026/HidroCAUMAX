@@ -118,6 +118,28 @@ class SatelliteOutputTests(unittest.TestCase):
                              [gdal.GCI_RedBand, gdal.GCI_GreenBand, gdal.GCI_BlueBand, gdal.GCI_AlphaBand])
         return ds.ReadAsArray(), ds.GetMetadata()
 
+    def test_fire_download_saves_automatic_and_clips_all_auxiliaries(self):
+        def features(scene, grid, cancel, progress):
+            post = scene['date'] == _DAYS[1]
+            progress(0); progress(100)
+            return {key: np.full((grid['height'], grid['width']), value, np.float32)
+                    for key, value in [('s2_nbr', .2 if post else .8),
+                                       ('s2_ndvi', .2 if post else .8),
+                                       ('s2_ndmi', .2 if post else .6),
+                                       ('s2_mirbi', 4 if post else 2)]}
+        with patch.object(satellite_sentinel, 'fetch_fire', side_effect=features):
+            result = self.run_download(np.full((10,10), .8), np.full((10,10), .2), key='s2_nbr')
+        self.assertEqual(self.progress, sorted(self.progress))
+        self.assertTrue(result['fire']['ready'])
+        auto = result['folder'] / 'revision_incendios' / 'propuesta_automatica' / 'clasificacion_automatica.tif'
+        ds = gdal.Open(str(auto))
+        self.assertIsNotNone(ds)
+        data = ds.ReadAsArray()
+        self.assertTrue((data[self.mask] == 4).all())
+        self.assertTrue((data[~self.mask] == 255).all())
+        aux = gdal.Open(str(result['folder'] / f'fire_s2_mirbi_{_DAYS[1]}.tif'))
+        self.assertTrue((aux.ReadAsArray()[~self.mask] == -9999).all())
+
     def test_metric_area_hole_and_real_buffer_rasterization(self):
         self.assertEqual(self.area.boundary, _OWNER)
         self.assertAlmostEqual(self.area.basin_km2, .0096)

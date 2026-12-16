@@ -92,7 +92,6 @@ _GUIDE = {
     's2_ndvi': 'El NDVI indica el verdor de la cubierta vegetal. Compáralo en la misma fase del ciclo anual.',
     's2_ndmi': 'El NDMI responde al agua de la vegetación. La humedad del suelo requiere otra medición.',
     's2_nbr': 'El NBR ayuda a localizar cambios de vegetación tras un incendio. Usa A antes del fuego y B después.',
-    's2_mirbi': 'MIRBI combina las bandas SWIR de Sentinel-2. Contrástalo con dNBR, NDVI, NDMI y observaciones independientes; no identifica por sí solo un incendio.',
     's2_rgb': 'En color natural, observa la continuidad de las manchas y los límites de las parcelas.',
     'gibs_lst_day': 'Compara la temperatura de la superficie de día con cielo despejado. El aire puede tener otra temperatura.',
     'gibs_lst_night': 'Compara el enfriamiento nocturno de la superficie en zonas despejadas.',

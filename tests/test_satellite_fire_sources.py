@@ -11,7 +11,7 @@ class FireSourcesTests(unittest.TestCase):
             fetch_firms_day((200, 35, 201, 36), "2025-08-01", "test")
 
     def test_sensor_allowlist_and_date(self):
-        with self.assertRaisesRegex(ValueError, "sensor"):
+        with self.assertRaisesRegex(ValueError, "Sensor"):
             fetch_firms_day((-5, 35, -4, 36), "2025-08-01", "test", source="other")
         with self.assertRaises(ValueError):
             fetch_firms_day((-5, 35, -4, 36), "01/08/2025", "test")
@@ -30,3 +30,14 @@ class FireSourcesTests(unittest.TestCase):
         manifest = source_manifest(date_before="2025-07-30", date_after="2025-08-01", queried=["firms_viirs"])
         self.assertEqual(manifest["queried"], ["firms_viirs"])
         self.assertGreaterEqual(len(SOURCES), 8)
+
+
+    def test_errors_are_sanitized_and_non_csv_rejected(self):
+        with patch("caumax_consulta.satellite_fire_sources.urlopen", side_effect=OSError("secret")):
+            with self.assertRaises(ValueError) as err:
+                fetch_firms_day((-5, 35, -4, 36), "2025-08-01", "secret", source="VIIRS_NOAA20_SP")
+            self.assertNotIn("secret", str(err.exception))
+        from io import BytesIO
+        with patch("caumax_consulta.satellite_fire_sources.urlopen", return_value=BytesIO(b"Invalid MAP_KEY")):
+            with self.assertRaises(ValueError):
+                fetch_firms_day((-5, 35, -4, 36), "2025-08-01", "secret")

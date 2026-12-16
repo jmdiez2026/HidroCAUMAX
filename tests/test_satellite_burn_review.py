@@ -42,3 +42,9 @@ class BurnReviewTests(unittest.TestCase):
         snapshot["reviewed"][0, 0] = 4
         self.assertEqual(self.review.reviewed[0, 0], 0)
         with self.assertRaises(ValueError): self.review.automatic[0, 0] = 4
+
+
+    def test_cannot_reclassify_missing_observations(self):
+        self.review.assign(np.ones(self.initial.shape, bool), 4)
+        self.assertEqual(self.review.reviewed[1, 2], NO_DATA)
+        self.assertEqual(self.review.status[1, 2], UNTOUCHED)

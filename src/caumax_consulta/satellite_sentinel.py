@@ -33,7 +33,6 @@ PRODUCTS = tuple(
         ('s2_ndmi', 'NDMI · Humedad de la vegetación', 20, 'Humedad (B08 − B11) / (B08 + B11)'),
         ('s2_nbr', 'NBR · Áreas quemadas', 20, 'Índice de quemado (B08 − B12) / (B08 + B12)'),
         ('s2_bsi', 'BSI · Suelo desnudo y erosión', 20, 'Suelo expuesto · Contrasta con el NDVI, la pendiente y la lluvia'),
-        ('s2_mirbi', 'MIRBI · Indicador de área quemada', 20, 'Índice MIRBI = 10·B12 − 9,8·B11 + 2'),
     )
 )
 # Earth Search retains assets by default, even with an explicit field list.
@@ -215,7 +214,7 @@ def _clear(scl):
     return np.isin(scl, [2, 4, 5, 6, 7, 11])
 
 
-def _masked_source(source, asset, dst, scl, cache, cancel):
+def _masked_source(source, asset, dst, scl, cache, cancel, fire=False):
     """Mask native reflectances *before* any averaging or interpolation.
 
     The SCL grid is 20 m. A nearest-neighbour label sampled at the centre of
@@ -254,7 +253,8 @@ def _masked_source(source, asset, dst, scl, cache, cancel):
         _check(cancel)
         if not ok:
             raise ValueError('No se pudo proyectar la máscara de nubes de Sentinel-2.')
-        cache[key] = _clear(labels.ReadAsArray())
+        cache[key] = (np.isin(labels.ReadAsArray(), [4, 5]) if fire
+                      else _clear(labels.ReadAsArray()))
     valid = cache[key]
     if not valid.any():
         return None
@@ -272,7 +272,7 @@ def _masked_source(source, asset, dst, scl, cache, cancel):
     return native
 
 
-def _window(source, name, asset, grid, window, cancel, scl, cache):
+def _window(source, name, asset, grid, window, cancel, scl, cache, fire=False):
     """Warp a bounded source region into one target window."""
     x, y, width, height = window
     left, dx, rx, top, ry, dy = grid['gt']
@@ -282,7 +282,7 @@ def _window(source, name, asset, grid, window, cancel, scl, cache):
     alg = 'average' if dx > 1.5 * abs(source.GetGeoTransform()[1]) else 'bilinear'
     try:
         if scl is not None:
-            source = _masked_source(source, asset, dst, scl, cache, cancel)
+            source = _masked_source(source, asset, dst, scl, cache, cancel, fire)
             if source is None:
                 return np.full((height, width), np.nan, np.float32)
         ok = gdal.Warp(dst, source, srcNodata=asset['nodata'], dstNodata=0, resampleAlg=alg,
@@ -389,3 +389,63 @@ def fetch(product, scene, grid, mask_clouds, cancel, progress):
     _check(cancel)
     progress(100.)
     return output
+
+
+# Internal fire product: all indices are derived from the same observation
+# for each pixel, independently of the ordinary NBR viewer.
+FIRE_KEYS = ('s2_nbr', 's2_ndvi', 's2_ndmi', 's2_mirbi')
+
+
+def fetch_fire(scene, grid, cancel, progress):
+    """Spectral stack using only SCL vegetation/non-vegetated native samples.
+
+    A second acquisition can fill gaps, but can never mix individual bands or
+    indices with the first. SCL is mandatory even when the viewer mask is off.
+    """
+    _check(cancel)
+    width, height = grid['width'], grid['height']
+    if min(width, height) <= 0 or max(width, height) > 8192 or width * height > _MAX_PIXELS:
+        raise ValueError('Malla de incendios demasiado grande.')
+    bands = ('nir', 'red', 'swir16', 'swir22')
+    items = sorted(scene.get('items', []), key=lambda i: (i['cloud'], i['id']))
+    if len(items) > 60:
+        raise ValueError('Reduce la extensión de Sentinel-2.')
+    items = [i for i in items if all(k in i['assets'] for k in (*bands, 'scl'))]
+    if not items:
+        raise ValueError('Faltan las bandas espectrales completas o SCL para incendios.')
+    outputs = {key: np.full((height, width), np.nan, np.float32) for key in FIRE_KEYS}
+    block = min(_BLOCK, max(1, int(_BLOCK * 10 / grid['gt'][1])))
+    windows = [(x, y, min(block, width-x), min(block, height-y))
+               for y in range(0, height, block) for x in range(0, width, block)]
+    total = len(items) * len(windows)
+    done = 0
+    progress(0.)
+    with _http_settings():
+        for item in items:
+            assets = item['assets']
+            sources = {}
+            try:
+                for window in windows:
+                    _check(cancel)
+                    x, y, w, h = window
+                    views = {k: a[y:y+h, x:x+w] for k, a in outputs.items()}
+                    if not np.isfinite(views['s2_nbr']).all():
+                        cache = {}
+                        if not sources:
+                            sources.update({k: _open(k, assets[k]) for k in (*bands, 'scl')})
+                        nir, red, swir16, swir22 = [
+                            _window(sources[k], k, assets[k], grid, window, cancel,
+                                    sources['scl'], cache, fire=True) for k in bands]
+                        valid = np.isnan(views['s2_nbr'])
+                        for a in (nir, red, swir16, swir22):
+                            valid &= np.isfinite(a) & (a >= 0)
+                        valid &= (nir + red > 0) & (nir + swir16 > 0) & (nir + swir22 > 0)
+                        for key, other in (('s2_nbr', swir22), ('s2_ndvi', red), ('s2_ndmi', swir16)):
+                            np.divide(nir-other, nir+other, out=views[key], where=valid)
+                        views['s2_mirbi'][valid] = 10*swir22[valid] - 9.8*swir16[valid] + 2
+                    done += 1
+                    progress(100. * done / total)
+            finally:
+                sources.clear()
+    _check(cancel)
+    return outputs

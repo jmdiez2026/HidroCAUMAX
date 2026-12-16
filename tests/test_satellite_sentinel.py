@@ -109,7 +109,7 @@ class WindowTests(TestCase):
             return s2.fetch(product, items, self.grid, mask, cancel, self.ticks.append)
 
     def test_indices_resampling_and_radiometric_offset_once(self):
-        self.assertEqual([p['resolution'] for p in s2.PRODUCTS], [10, 10, 20, 20, 20, 20])
+        self.assertEqual([p['resolution'] for p in s2.PRODUCTS], [10, 10, 20, 20, 20])
         for product, expected in [('s2_ndvi', 1/3), ('s2_ndmi', .6), ('s2_nbr', -.2), ('s2_bsi', -.2)]:
             with self.subTest(product=product):
                 step = 10 if product == 's2_ndvi' else 20
@@ -120,7 +120,22 @@ class WindowTests(TestCase):
         other = self.fetch('s2_ndvi', scene(feature(offset_applied=False)), mask=False)
         np.testing.assert_allclose(other, .5, atol=1e-6)
         mirbi = self.fetch('s2_mirbi', scene(feature()), mask=False)
-        np.testing.assert_allclose(mirbi, 10 * .5 - 9.8 * .0 + 2., atol=1e-6)
+        np.testing.assert_allclose(mirbi, 10 * .6 - 9.8 * .1 + 2., atol=1e-6)
+
+    def test_fire_stack_strict_mask_and_consistent_mosaic(self):
+        with patch.object(s2, '_open', side_effect=self.source):
+            stack = s2.fetch_fire(scene(feature()), self.grid, running, self.ticks.append)
+            # Class 4 is valid. Cloud, shadow and water are excluded.
+            for array in stack.values():
+                self.assertTrue(np.isfinite(array[:2, :2]).all())
+                self.assertFalse(np.isfinite(array[2:, :]).any())
+                self.assertFalse(np.isfinite(array[:, 2:]).any())
+            stack = s2.fetch_fire(scene(feature(), feature(tile='30TVL', cloud=9)),
+                                  self.grid, running, lambda p: None)
+        np.testing.assert_allclose(stack['s2_ndvi'][:2, :2], 1/3, atol=1e-6)
+        np.testing.assert_allclose(stack['s2_ndvi'][2:, :], 0, atol=1e-6)
+        self.assertTrue(all(np.isfinite(a).all() for a in stack.values()))
+        self.assertEqual(self.ticks, sorted(self.ticks))
 
     def test_mosaic_fills_masked_pixels_without_mixing_bands(self):
         items = scene(feature(tile='30TVL', cloud=9), feature())

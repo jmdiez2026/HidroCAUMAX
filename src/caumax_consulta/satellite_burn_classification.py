@@ -59,7 +59,11 @@ def classify_burn_probability(nbr_before, nbr_after, *, ndvi_before=None, ndvi_a
         if first is None:
             continue
         a, b = _array(name + " antes", first, shape), _array(name + " después", second, shape)
-        change = (a - b) if direction == "decrease" else (b - a)
+        # Defensive checks also protect direct callers of the classifier.
+        good = np.isfinite(a) & np.isfinite(b) & (a != -9999) & (b != -9999)
+        if name != "MIRBI":
+            good &= (np.abs(a) <= 1) & (np.abs(b) <= 1)
+        change = np.where(good, (a - b) if direction == "decrease" else (b - a), np.nan)
         components.append((weight, _ramp(change, low, high)))
     numerator = np.zeros(shape, dtype=np.float32)
     denominator = np.zeros(shape, dtype=np.float32)

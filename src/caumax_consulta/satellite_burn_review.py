@@ -4,6 +4,8 @@ La propuesta automática permanece inmutable. Las correcciones del usuario se
 guardan en una segunda matriz y en un registro de operaciones reproducible.
 """
 from dataclasses import dataclass, field
+import base64
+import zlib
 from datetime import datetime, timezone
 import numpy as np
 
@@ -32,9 +34,10 @@ class BurnReview:
         self.status = np.zeros(original.shape, dtype=np.uint8)
 
     def _mask(self, mask):
-        result = np.asarray(mask, dtype=bool)
+        result = np.asarray(mask, dtype=bool).copy()
         if result.shape != self.automatic.shape:
             raise ValueError("La máscara de edición debe coincidir con la malla automática.")
+        result &= self.automatic != NO_DATA
         if not result.any():
             raise ValueError("La selección no contiene píxeles.")
         return result
@@ -45,6 +48,10 @@ class BurnReview:
             "timestamp_utc": datetime.now(timezone.utc).isoformat(),
             "action": action,
             "pixels": int(mask.sum()),
+            "mask_shape": list(mask.shape),
+            "mask_encoding": "numpy_packbits_big_zlib_base64",
+            "mask": base64.b64encode(zlib.compress(np.packbits(mask.ravel()).tobytes())).decode("ascii"),
+            "assigned_code": int(after[0]) if action == "assign" else None,
             "from_classes": {str(int(k)): int(v) for k, v in zip(*np.unique(before, return_counts=True))},
             "to_classes": {str(int(k)): int(v) for k, v in zip(*np.unique(after, return_counts=True))},
         })
@@ -52,7 +59,7 @@ class BurnReview:
     def confirm(self, mask):
         mask = self._mask(mask)
         before = self.reviewed[mask].copy()
-        self.status[mask] = CONFIRMED
+        self.status[mask] = np.where(self.reviewed[mask] == self.automatic[mask], CONFIRMED, CORRECTED)
         self._record("confirm", mask, before, self.reviewed[mask])
 
     def assign(self, mask, class_code):
@@ -61,7 +68,7 @@ class BurnReview:
             raise ValueError("La clase debe ser 0–4 o -2 (excluir/no concluyente).")
         before = self.reviewed[mask].copy()
         self.reviewed[mask] = class_code
-        self.status[mask] = CORRECTED
+        self.status[mask] = np.where(self.reviewed[mask] == self.automatic[mask], CONFIRMED, CORRECTED)
         self._record("assign", mask, before, self.reviewed[mask])
 
     def revert(self, mask):

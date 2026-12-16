@@ -19,7 +19,7 @@ class BurnClassificationTests(unittest.TestCase):
         before = np.array([[.8, np.nan], [1.2, .7]], np.float32)
         after = np.array([[.2, .3], [.1, .7]], np.float32)
         result = classify_burn_probability(before, after, valid_mask=[[True, True], [True, False]])
-        self.assertEqual(result["classes"].tolist(), [[2, NO_DATA], [NO_DATA, NO_DATA]])
+        self.assertEqual(result["classes"].tolist(), [[4, NO_DATA], [NO_DATA, NO_DATA]])
         self.assertTrue(np.isnan(result["score"][0, 1]))
 
     def test_thermal_support_only_adjusts_existing_spectral_evidence(self):
@@ -51,3 +51,12 @@ class BurnClassificationTests(unittest.TestCase):
         result = classify_burn_probability(values, np.array([[.2, .2]]), ndvi_before=first, ndvi_after=second)
         self.assertTrue(np.isfinite(result["score"]).all())
         self.assertLess(result["score"][0, 1], result["score"][0, 0])
+
+
+    def test_nodata_in_optional_indices_does_not_add_false_evidence(self):
+        a, b = np.array([[.8, .8]]), np.array([[.4, .4]])
+        baseline = classify_burn_probability(a, b)
+        actual = classify_burn_probability(a, b, ndvi_before=[[.8, .8]],
+                                             ndvi_after=[[-9999, -9999]],
+                                             mirbi_before=[[-9999, 2]], mirbi_after=[[2, -9999]])
+        np.testing.assert_allclose(actual["score"], baseline["score"])
