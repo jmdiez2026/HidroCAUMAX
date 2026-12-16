@@ -6,7 +6,7 @@ async function fetch3dScene(items, data3D, signal, progress = () => {}) {
   const fine = zones.ndvi, coarse = zones.ndmi;
   if (!Array.isArray(items) || !items.length || items.length > 60 ||
       ![W,H].every(n => Number.isInteger(n) && n > 0 && n <= 8192) || W*H > 20000000 ||
-      gt.length !== 6 || !gt.every(Number.isFinite) || gt[1] !== 5 || gt[5] !== -5 || gt[2] || gt[4] ||
+      gt.length !== 6 || !gt.every(Number.isFinite) || ![.5, 2, 5, 25].includes(gt[1]) || gt[5] !== -gt[1] || gt[2] || gt[4] ||
       ![fine.width,fine.height,coarse.width,coarse.height].every(n => Number.isInteger(n) && n > 0 && n <= 2048))
     throw Error('La malla de Vista 3D o las teselas de Sentinel-2 no son válidas.');
   if (typeof CompressionStream === 'undefined' || typeof DecompressionStream === 'undefined')

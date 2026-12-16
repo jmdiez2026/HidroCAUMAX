@@ -18,6 +18,23 @@ from qgis.core import QgsTask
 PO_EXPORT_FILENAME = 'Umbral Escorrentia Po.tif'
 BUFFER_DISTANCE_M = 1000
 IMPROVED_BUFFER_DISTANCE_M = 500
+
+
+def reference_crop_buffer(cell_width, cell_height, *, fine=False):
+    """Metres for reference-layer crops; fine rule uses the coarser cell axis."""
+    from math import isfinite
+    size = max(float(cell_width), float(cell_height))
+    if not all(isfinite(float(v)) and float(v) > 0 for v in (cell_width, cell_height)):
+        raise ValueError("Resolucion de MDT no valida.")
+    if fine and size < 2 - 1e-6:
+        return 10
+    if fine and abs(size - 2) <= 1e-6:
+        return 20
+    if size < 500 - 1e-6:
+        return IMPROVED_BUFFER_DISTANCE_M
+    if all(abs(float(v) - 500) < 1e-6 for v in (cell_width, cell_height)):
+        return BUFFER_DISTANCE_M
+    return 0
 BUFFER_METADATA = 'HIDROCAUMAX_BUFFER_M'
 CLIP_PATH_PROPERTY = 'HidroCAUMAX/hydrology_clip_path'
 BUFFER_BAND_PROPERTY = 'HidroCAUMAX/hydrology_buffer_band'

@@ -68,6 +68,14 @@ class LocalMdt2Tests(unittest.TestCase):
         self.assertEqual(dataset.GetMetadataItem('MDT_PROVIDER'), 'GeoTIFF local')
         np.testing.assert_array_equal(dataset.ReadAsArray(), np.tile([110.25, 110.25, 110.25, 180.5, 180.5], (3, 1)))
 
+    def test_native_half_metre_not_resampled(self):
+        values = np.arange(240).reshape(12, 20)
+        source = self.sheet('half.tif', values, step=.5)
+        ds = gdal.Open(str(self.prepare([source], step=.5)))
+        self.assertEqual(ds.GetGeoTransform()[1::4], (.5, -.5))
+        self.assertEqual(ds.GetMetadataItem('MDT_NATIVE_RESOLUTION_M'), '0.5')
+        np.testing.assert_array_equal(ds.ReadAsArray(), values)
+
     def test_persists_provider_attribution_from_the_caller(self):
         source = self.sheet('original.tif', np.full((3, 5), 110))
         dataset = gdal.Open(str(self.prepare([source], provider='IGN/CNIG',

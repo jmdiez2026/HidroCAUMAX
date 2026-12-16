@@ -22,6 +22,7 @@ class Request:
     drainage: object = None
     images: tuple = ()
     online: bool = True
+    view_resolution: float = 5.
 
 
 def _feature(layer, shape, values):
@@ -47,7 +48,7 @@ def _boundary(path, polygon, request, outlet):
     _feature(layer, polygon, attributes)
     layer = dst.CreateLayer('cierre', crs, ogr.wkbPoint)
     layer.CreateField(ogr.FieldDefn('origen', ogr.OFTString))
-    for label, point in (('Análisis', request.outlet), ('MDT 5 m', outlet)):
+    for label, point in (('Análisis', request.outlet), (f'MDT {request.view_resolution:g} m', outlet)):
         geom = ogr.Geometry(ogr.wkbPoint)
         geom.AddPoint_2D(*point)
         _feature(layer, geom, {'origen': label})
@@ -129,29 +130,29 @@ def generate(request, root, cancel=lambda: False, progress=lambda value, text: N
         folder = Path(tmp) / 'vista'
         folder.mkdir()
         dem = view3d_dem.prepare_dem(
-            folder / 'MDT_5m.tif', None, request.dem_path, (minx, miny, maxx, maxy),
-            cancelled=cancel, progress=stage(0, 22, 'Preparando el MDT de 5 × 5 m…'),
-            candidates=request.candidates, cache_dir=root / 'Cache' / 'MDT', online=request.online)
+            folder / f'MDT_{request.view_resolution:g}m.tif', None, request.dem_path, (minx, miny, maxx, maxy),
+            cancelled=cancel, progress=stage(0, 22, f'Preparando el MDT de {request.view_resolution:g} × {request.view_resolution:g} m…'),
+            candidates=request.candidates, cache_dir=root / 'Cache' / 'MDT', online=request.online, step=request.view_resolution)
         ds = gdal.Open(str(dem))
         grid = dict(width=ds.RasterXSize, height=ds.RasterYSize, gt=ds.GetGeoTransform(),
                     wkt=ds.GetProjection())
         ds = None
         hydro = view3d_hydro.build_hydrology(
             dem, request.polygon, request.outlet, folder, cancel,
-            stage(22, 24, 'Calculando la red D8 y el perfil longitudinal a 5 m…'))
+            stage(22, 24, f'Calculando la red D8 y el perfil longitudinal a {request.view_resolution:g} m…'), step=request.view_resolution)
         _boundary(folder / 'Divisoria.gpkg', polygon, request, hydro['outlet'])
         copied = _copy_network(folder / 'Drenaje_original.gpkg', request.drainage, cancel)
         imagery = view3d_imagery.prepare(
             grid, folder, cancel, stage(46, 34, 'Preparando la ortofoto y las imágenes de satélite…'),
             files=request.images, online=request.online, cache=root / 'Cache' / 'Imagenes')
-        outline = list(_vertices(polygon.SimplifyPreserveTopology(2.5)))
+        outline = list(_vertices(polygon.SimplifyPreserveTopology(request.view_resolution/2)))
         if not outline:
             raise ValueError('La divisoria no tiene vértices para encuadrar la cuenca.')
         metrics = view3d_scene.write_scene(
             folder / 'Vista_3D.html', dem, hydro, imagery, request.title, outline, polygon.GetArea(),
             cancel, stage(80, 19, 'Generando el visor 3D sin conexión…'))
         metrics.update(originalResolution=request.resolution, originalNetwork=copied,
-                       originalOutlet=request.outlet, crs='EPSG:25830', pixelSizeMetres=5)
+                       originalOutlet=request.outlet, crs='EPSG:25830', pixelSizeMetres=request.view_resolution)
         (folder / 'Vista_3D.json').write_text(
             json.dumps(metrics, ensure_ascii=False, indent=2, allow_nan=False, default=lambda n: n.item()),
             encoding='utf-8')

@@ -2170,15 +2170,11 @@ class BasinDialog(QDialog):
     def _clip_uses_improved_mdt(self):
         return max(self.analysis.cell_width, self.analysis.cell_height) < 500 - 1e-6
 
-    def _clip_buffer_metres(self):
-        from .po_clip import BUFFER_DISTANCE_M, IMPROVED_BUFFER_DISTANCE_M
+    def _clip_buffer_metres(self, kind=None):
+        from .po_clip import reference_crop_buffer
 
-        if self._clip_uses_improved_mdt():
-            return IMPROVED_BUFFER_DISTANCE_M
-        if all(abs(cell_size - 500) < 1e-6 for cell_size in
-               (self.analysis.cell_width, self.analysis.cell_height)):
-            return BUFFER_DISTANCE_M
-        return 0
+        return reference_crop_buffer(self.analysis.cell_width, self.analysis.cell_height,
+                                     fine=kind in ('po', 'po500'))
 
     @staticmethod
     def _po_kind(source):
@@ -2313,7 +2309,7 @@ class BasinDialog(QDialog):
                 generation, source, self.analysis.geometry_wkb, self.analysis.crs_wkt,
                 destination, self._official_crop_finished, kind=kind,
                 buffer_metres=(self._internal_po_controller.metres if kind == 'po_internal'
-                               else self._clip_buffer_metres()),
+                               else self._clip_buffer_metres(kind)),
                 buffer_all_touched=kind == 'po_internal' or self._clip_uses_improved_mdt(),
                 restore_official_for=(self.analysis if not preview_only and kind != 'po_internal' and
                                       (is_po or previous or record.get('edited_clip_path')) else None))
@@ -3470,8 +3466,6 @@ class BasinDialog(QDialog):
             displayed.insert(displayed.index(mdt5) + 1, mdt2)
         for option in displayed:
             key = option['key']
-            if key == '0.5':
-                continue
             text = _compact_resolution(option['resolution'])
             box = QCheckBox(text, self._resolution_checks_widget)
             box.setMinimumWidth(box.sizeHint().width())
@@ -3487,17 +3481,18 @@ class BasinDialog(QDialog):
         self._sync_d8_resolution_options()
 
     def _refresh_mdt2_choice(self):
-        box = self.resolution_checkboxes.get('2')
-        if box is not None:
-            box.setEnabled(self.analysis is not None and self._resolution_controller is not None
-                           and not self._resolution_discovering and not self._saving_project)
+        for key in ('2', '0.5'):
+            box = self.resolution_checkboxes.get(key)
+            if box is not None:
+                box.setEnabled(self.analysis is not None and self._resolution_controller is not None
+                               and not self._resolution_discovering and not self._saving_project)
 
-    def _choose_local_mdt2(self, status):
-        notice = QMessageBox(QMessageBox.Information, 'MDT de 2 m', str(status), parent=self)
+    def _choose_local_mdt2(self, status, key='2'):
+        notice = QMessageBox(QMessageBox.Information, f'MDT de {key} m', str(status), parent=self)
         notice.setTextFormat(Qt.PlainText)
-        notice.setInformativeText('Puedes seleccionar uno o varios GeoTIFF o COG nativos del MDT02 '
+        notice.setInformativeText(f'Puedes seleccionar uno o varios GeoTIFF o COG nativos del MDT de {key} m '
                                   'que cubran la cuenca. Se conserva la cuenca activa mientras tanto.')
-        choose = notice.addButton('Elegir archivos MDT02…', QMessageBox.AcceptRole)
+        choose = notice.addButton(f'Elegir archivos de {key} m…', QMessageBox.AcceptRole)
         cancel = notice.addButton(QMessageBox.Cancel)
         for button in (choose, cancel):
             button.setStyleSheet('QPushButton { padding: 1px 5px; min-height: 0px; }')
@@ -3507,7 +3502,7 @@ class BasinDialog(QDialog):
         notice.exec_()
         if notice.clickedButton() is not choose or self._disposed:
             return ()
-        paths, _ = QFileDialog.getOpenFileNames(self, 'Elegir archivos MDT02', '',
+        paths, _ = QFileDialog.getOpenFileNames(self, f'Elegir archivos de {key} m', '',
                                                'GeoTIFF o COG (*.tif *.tiff *.TIF *.TIFF)')
         return tuple(paths)
 
@@ -3582,7 +3577,13 @@ class BasinDialog(QDialog):
                 if paths and controller is self._resolution_controller:
                     self._select_resolution('2', local_mdt2=paths)
                 return
-            QMessageBox.warning(self, 'MDT de 2 m', reason)
+            if (request == 'fine_automatic' and controller is not None
+                    and not getattr(controller, 'outlet_selection_context', None)):
+                paths = self._choose_local_mdt2(reason, '0.5')
+                if paths and controller is self._resolution_controller:
+                    self._select_resolution('0.5', local_mdt2=paths)
+                return
+            QMessageBox.warning(self, 'MDT de 0,5 m' if request.startswith('fine_') else 'MDT de 2 m', reason)
             if self._disposed or controller is not self._resolution_controller:
                 return
         if self._outlet_apply_pending:
@@ -3895,31 +3896,32 @@ class BasinDialog(QDialog):
         controller = self._resolution_controller
         if self._disposed or self._saving_project or controller is None:
             return
-        if key == '2':
+        if key in ('2', '0.5'):
             if self.analysis is None or self._resolution_discovering:
                 return
             if self._resolution_pending and controller.requested_key == key:
                 return
-            option = next((item for item in controller.options if item['key'] == '2'), {})
+            option = next((item for item in controller.options if item['key'] == key), {})
             regional = getattr(controller, 'can_try_regional_mdt2', None)
             if (not local_mdt2 and not option.get('available')
-                    and not (callable(regional) and regional() is True)):
+                    and not (key == '2' and callable(regional) and regional() is True)):
                 checked_key = (controller.requested_key if self._resolution_pending else None)
                 checked = self.resolution_checkboxes.get(checked_key or self._active_resolution_key)
                 if checked is not None:
                     checked.setChecked(True)
-                local_mdt2 = self._choose_local_mdt2(
-                    option.get('status') or 'No hay cobertura automática comprobada de MDT de 2 m.')
+                reason = option.get('status') or f'No hay cobertura automática comprobada de MDT de {key} m.'
+                local_mdt2 = (self._choose_local_mdt2(reason) if key == '2'
+                              else self._choose_local_mdt2(reason, key))
                 if (not local_mdt2 or self._disposed or self._saving_project
                         or self._resolution_discovering or controller is not self._resolution_controller):
                     return
-            choice = self.resolution_checkboxes.get('2')
+            choice = self.resolution_checkboxes.get(key)
             if local_mdt2 and choice is not None:
                 choice.setChecked(True)
         self._close_outlet_selection()
         # A new MDT02 can still fail while its coverage is being checked. Keep
         # current workers and layers until the replacement has been validated.
-        if key != '2' or key == self._active_resolution_key:
+        if key not in ('2', '0.5') or key == self._active_resolution_key:
             self._leave_resolution(key)
         self._cache_variant_state()
         if (key == self._active_resolution_key
@@ -3941,7 +3943,7 @@ class BasinDialog(QDialog):
             return
         if self._resolution_pending and controller.requested_key == key:
             return
-        if key != '2':
+        if key not in ('2', '0.5'):
             self._clear_interpretations()
         self._resolution_pending = True
         self._block_storm_inputs()
@@ -3954,7 +3956,7 @@ class BasinDialog(QDialog):
         self._set_export_enabled(False)
         self.resolution_progress.show()
         self.resolution_refresh_button.setEnabled(False)
-        self._mdt2_request = ('local' if local_mdt2 else 'automatic') if key == '2' else None
+        self._mdt2_request = ('local' if local_mdt2 else 'automatic') if key == '2' else ('fine_local' if local_mdt2 else 'fine_automatic') if key == '0.5' else None
         if local_mdt2:
             try:
                 controller.select(key, local_mdt2=local_mdt2)
@@ -3973,7 +3975,7 @@ class BasinDialog(QDialog):
             self._close_outlet_selection()
         previous_hydrology = self.basin_hydrology_widget.snapshot() or {}
         previous_quantiles = self.quantiles_widget.snapshot() or {}
-        if key == '2' and request is not None:
+        if key in ('2', '0.5') and request is not None:
             self._leave_resolution(key)
         # A manual outlet can replace the current resolution in the controller.
         # Do not write the previous basin/smoothing back over that new result.

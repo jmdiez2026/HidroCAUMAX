@@ -87,7 +87,7 @@ def _lines(mask, order):
     return result
 
 
-def _surface(z, mask, low, high, cancel):
+def _surface(z, mask, low, high, cancel, step=5.):
     """Gradient in metres/metre, illumination from NW and hypsometric palette."""
     height, width = z.shape
     colors = np.array([tuple(bytes.fromhex(c)) for c in RAMP])
@@ -100,7 +100,7 @@ def _surface(z, mask, low, high, cancel):
         end = min(start + 192, height)
         prev = max(0, start-1)
         core = slice(start-prev, end-prev)
-        dy, dx = np.gradient(z[prev:end+1], 5.)
+        dy, dx = np.gradient(z[prev:end+1], step)
         dx, dy = dx[core], dy[core]
         grad2 = dx*dx + dy*dy
         slope_sum += np.sqrt(grad2)[mask[start:end]].sum(dtype=np.float64)
@@ -225,7 +225,7 @@ def _tables(folder, data):
         writer = csv.writer(f, delimiter=';')
         writer.writerow(['Indicador', 'Valor', 'Unidad'])
         for label, key, unit in (
-                ('Área de la divisoria', 'vectorArea', 'km²'), ('Área en malla de 5 m', 'area', 'km²'),
+                ('Área de la divisoria', 'vectorArea', 'km²'), (f"Área en malla de {data['pixelSizeMetres']:g} m", 'area', 'km²'),
                 ('Cota mínima', 'minZ', 'm'), ('Cota máxima', 'maxZ', 'm'), ('Cota media', 'meanZ', 'm'),
                 ('Cota de cierre', 'closingZ', 'm'), ('Integral hipsométrica', 'integral', ''),
                 ('Pendiente media', 'meanSlope', '%'), ('Longitud de la red D8', 'lengthKm', 'km'),
@@ -255,24 +255,25 @@ def write_scene(path, dem, hydro, layers, title, outline, vector_area, cancel, p
     source = ds.GetMetadataItem('MDT_PROVIDER') or 'MDT de la consulta'
     ds = None
     h, w = z.shape
+    step = gt[1]
     mask = hydro['mask']
     if (min(w, h) < 2 or mask.shape != z.shape or not mask.any()
-            or gt[1:] != (5., 0., gt[3], 0., -5.) or not np.isfinite(z).all()):
-        raise ValueError('El terreno y la divisoria deben coincidir en la malla de 5 m.')
-    x0, y0 = gt[0]+2.5, gt[3]-2.5
+            or step not in (0.5, 2., 5., 25.) or gt[1:] != (step, 0., gt[3], 0., -step) or not np.isfinite(z).all()):
+        raise ValueError('El terreno y la divisoria deben coincidir en la malla nativa.')
+    x0, y0 = gt[0]+step/2, gt[3]-step/2
     low, high = 5*math.floor(float(z.min())/5), 5*math.ceil(float(z.max())/5)
     high = max(low+5, high)
     cm = np.rint(z*100).astype('<i4')
     samples = cm[mask]
     mean = float(samples.mean())/100
     zmin, zmax = int(samples.min())/100, int(samples.max())/100
-    data = dict(title=title, w=w, h=h, x0=x0, y0=y0, loZ=low, hiZ=high,
-                vectorArea=vector_area / 1e6, area=samples.size * 25/1e6,
+    data = dict(title=title, w=w, h=h, x0=x0, y0=y0, loZ=low, hiZ=high, pixelSizeMetres=step,
+                vectorArea=vector_area / 1e6, area=samples.size * step**2/1e6,
                 minZ=zmin, maxZ=zmax, meanZ=mean, closingZ=int(cm[hydro['outlet_rc']])/100,
                 integral=(mean-zmin)/(zmax-zmin) if zmax > zmin else None,
                 lengthKm=float(hydro['stream_length_m'])/1000, streams=int(hydro['stream_count']),
-                maxOrder=int(hydro['order'].max()), thresholdM2=int(hydro['threshold'])*25,
-                method=hydro['method'], source='HidroCAUMAX · MDT 5 m · '+source,
+                maxOrder=int(hydro['order'].max()), thresholdM2=int(hydro['threshold'])*step**2,
+                method=hydro['method'], source=f'HidroCAUMAX · MDT {step:g} m · '+source,
                 outline=outline, path=hydro['path'], outlet=hydro['outlet'])
     metrics = dict(data)
     for k in ('outline', 'path'):
@@ -286,7 +287,7 @@ def write_scene(path, dem, hydro, layers, title, outline, vector_area, cancel, p
     del cm
     progress(15)
     data['directions'] = _pack(_codes(hydro['directions'], mask, hydro['order']))
-    relief, light, slope = _surface(z, mask, low, high, cancel)
+    relief, light, slope = _surface(z, mask, low, high, cancel, step)
     del z
     metrics['meanSlope'] = data['meanSlope'] = slope
     _tables(path.parent / 'Hidrologia', data)

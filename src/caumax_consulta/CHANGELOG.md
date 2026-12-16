@@ -1,3 +1,12 @@
+# HidroCAUMAX 1.0.154 · MDT fino, Vista 3D y referencias independientes de incendios (16/12/2026)
+
+- Se habilita la selección de MDT nativo de 0,5 m cuando hay una fuente compatible, también mediante GeoTIFF local; se conserva el análisis anterior si la cobertura es insuficiente. No se fabrica detalle por interpolación de un MDT más grueso.
+- En la Vista 3D, si el MDT de 5 × 5 m supera los límites, se informa de que se requiere un tamaño de celda superior y se ofrece 25 × 25 m nativo si cabe, previa confirmación. No se altera la consulta hidrológica original. Se adaptan dimensiones, áreas, pendientes, perfiles y salidas a la malla usada.
+- Para recortes de los mapas externos de P0, margen de 20 m en malla de 2 m y 10 m en malla inferior a 2 m; los demás recortes conservan su lógica anterior.
+- En la supervisión de incendios, se pueden importar perímetro y cobertura evaluada como polígonos independientes (GPKG de capa única, SHP o GeoJSON); fuera de cobertura el dato es desconocido, no negativo. Se evalúan los cuatro umbrales de forma independiente.
+- Consulta opcional de productos finales de Copernicus EMS por código EMSR, con coincidencia de fechas y extensión; puede abrirse su descarga oficial. El producto requiere interpretación e importación explícita. Los datos externos no alteran automáticamente la clasificación.
+- Continúan pendientes la calibración estadística con incendios históricos independientes, las conexiones automáticas adicionales y la evaluación sobre imágenes reales. Los cinco niveles son evidencia heurística, no porcentajes calibrados.
+
 # HidroCAUMAX 1.0.153 · Clasificación y supervisión de incendios forestales (16/12/2026)
 
 - En **Satélite**, elige Sentinel-2 NBR y dos fechas, anterior y posterior al incendio. Se genera una propuesta automática de cinco niveles de evidencia con dNBR, NDVI, NDMI y MIRBI. Se guarda la propuesta automática sin esperar a la revisión humana.

@@ -185,7 +185,7 @@ button:disabled{opacity:.42;cursor:not-allowed}
 <canvas id="marks" aria-hidden="true"></canvas>
 <img id="flat" hidden alt="HidroCAUMAX. Vista en planta con la divisoria, la red de drenaje y el cierre.">
 <header><div class="eyebrow">HidroCAUMAX · Vista 3D</div><h1 id="title"></h1>
-<p><span>MDT 5 × 5 m</span><span id="area"></span><span id="crs">ETRS89 / UTM 30N</span></p></header>
+<p><span id="demResolution">MDT</span><span id="area"></span><span id="crs">ETRS89 / UTM 30N</span></p></header>
 <button id="compass" title="Orientar al norte" aria-label="Orientar al norte"><svg viewBox="-50 -50 100 100" fill="none" stroke="#d7eced"><circle r="33" fill="#10263066" stroke-opacity=".48"/><g id="north"><path d="M-33 0h6M33 0h-6M0 33v-6 M0 -33v6" stroke-width="1.6"/><path d="M-23 -23l3 3 M23 -23l-3 3 M-23 23l3 -3 M23 23l-3 -3" opacity=".55"/><text y="-37" text-anchor="middle" fill="#f3f5ef" stroke="none" font-size="12" font-weight="600">N</text><path d="M0 -25 7 3 0 0 -7 3Z" fill="#ffca78" stroke="none"/><path d="M0 25 7 3 0 0 -7 3Z" fill="#d2e0e4" stroke="none"/></g></svg><span id="degrees"></span></button>
 <div id="actions"><button id="waterBtn" data-i="water" title="Hidrología y curva hipsométrica" aria-label="Hidrología y curva hipsométrica"><span>Hidrología</span></button><button id="capture" data-i="camera" title="Guardar imagen PNG"></button><button id="full" data-i="expand" title="Pantalla completa"></button><button id="help" data-i="help" title="Ayuda y datos de la cuenca"></button></div>
 <div id="rail" class="pane">
@@ -229,13 +229,13 @@ button:disabled{opacity:.42;cursor:not-allowed}
 </div></aside>
 <nav class="pane" aria-label="Herramientas del terreno">
 <div id="surface" class="group"><button id="relief" data-i="relief" aria-pressed="true">Relieve</button><button id="aerial" data-i="aerial" aria-pressed="false">Ortofoto</button><button id="slope" data-i="slope" aria-pressed="false">Pendiente</button><button id="satellite" data-i="leaf" aria-pressed="false" title="Lluvia, humedad del suelo y vegetación">Satélite</button></div>
-<div id="layers" class="group"><button id="divide" data-i="divide" aria-pressed="true" title="Divisoria y punto de cierre">Divisoria</button><button id="drain" data-i="drain" aria-pressed="true" title="Red de drenaje modelizada sobre el MDT de 5 m">Drenaje D8</button><button id="original" data-i="drain" aria-pressed="false" title="Red original en rosa. Los perfiles y el flujo D8 siguen el MDT de 5 m" hidden>Red original</button><button id="contours" data-i="contours" aria-pressed="false" title="Curvas de nivel cada 10 m">Curvas</button></div>
+<div id="layers" class="group"><button id="divide" data-i="divide" aria-pressed="true" title="Divisoria y punto de cierre">Divisoria</button><button id="drain" data-i="drain" aria-pressed="true" title="Red de drenaje modelizada sobre el MDT nativo">Drenaje D8</button><button id="original" data-i="drain" aria-pressed="false" title="Red original en rosa. Los perfiles y el flujo D8 siguen el MDT de la vista" hidden>Red original</button><button id="contours" data-i="contours" aria-pressed="false" title="Curvas de nivel cada 10 m">Curvas</button></div>
 <div id="measure" class="group"><label id="height" title="Exageración vertical"><span>Escala vertical</span><select id="exag" aria-label="Escala vertical"><option value="1" selected>1× real</option><option value="3">3×</option><option value="5">5×</option><option value="7">7×</option><option value="10">10×</option></select></label></div>
 <div class="group"><button id="openProfile" data-i="profile" aria-pressed="false" title="Perfil longitudinal y mediciones (M)">Perfil</button></div>
 </nav>
 <div id="status"><p id="readout"></p></div></div>
 <p id="credit" hidden></p>
-<div id="loading" class="pane" role="status">Cargando el terreno de 5 m…</div>
+<div id="loading" class="pane" role="status">Cargando el terreno…</div>
 <p id="fallback" hidden>Vista en planta. Para explorar el terreno en 3D se necesita un navegador actualizado con WebGL 2 y aceleración gráfica.</p>
 <dialog id="info"><div class="row"><h2>HidroCAUMAX · Vista 3D</h2><button id="dismiss" data-i="close" title="Cerrar ayuda"></button></div>
 <h3>Explorar el terreno</h3>
@@ -263,7 +263,7 @@ uniform highp isampler2D terrain;
 uniform vec4 scene; // centre altitude in metres, base drop, side depth and perspective distance in km
 uniform int grid,face;
 uniform vec4 cam, box;
-uniform float exag;
+uniform float exag,cellKm;
 out vec2 uv;
 out vec3 detail;
 void main(){
@@ -278,7 +278,7 @@ void main(){
  float h=float(texelFetch(terrain,ij,0).r)*.01;
  bool base=face>0&&gl_VertexID%2==1;
  uv=(vec2(ij)+0.5)/vec2(dim);
- vec2 ground=(uv-0.5)*vec2(dim)*vec2(.005,-.005);
+ vec2 ground=(uv-0.5)*vec2(dim)*vec2(cellKm,-cellKm);
 
 
 
@@ -402,14 +402,16 @@ $('sceneData').textContent='';
 const documentShell='<!doctype html>\n'+document.documentElement.outerHTML;
 const {title,w,h,x0,y0,loZ,hiZ,area,minZ,maxZ,meanZ,meanSlope,integral,thresholdM2,
        lengthKm,maxOrder,streams,method,closingZ,dates,scenes,ortho,years,source}=data3D;
+const cell=Number(data3D.pixelSizeMetres||5),cellKm=cell/1000;
+$('demResolution').textContent='MDT '+cell+' × '+cell+' m';
 const fmt=(x,d=2)=>Number(x).toLocaleString('es-ES',{minimumFractionDigits:d,maximumFractionDigits:d});
 const dateNames=[];
 document.title=title+' · Vista 3D · HidroCAUMAX';
 $('title').textContent=title;
 $('area').textContent='Cuenca de '+fmt(area,3)+' km²';
-$('basinDesc').textContent='Cotas de '+fmt(minZ)+' a '+fmt(maxZ)+' m. Cierre en la malla de 5 m, X '+fmt(data3D.outlet[0],1)+' m, Y '+fmt(data3D.outlet[1],1)+' m, ETRS89 / UTM 30N (EPSG:25830).';
+$('basinDesc').textContent='Cotas de '+fmt(minZ)+' a '+fmt(maxZ)+' m. Cierre en la malla de '+cell+' m, X '+fmt(data3D.outlet[0],1)+' m, Y '+fmt(data3D.outlet[1],1)+' m, ETRS89 / UTM 30N (EPSG:25830).';
 $('drainDesc').textContent=method+' La red de '+streams+' tramos se calcula para esta vista. Puede diferir de los cauces observados y de la red original. Curvas de nivel cada 10 m. Pendiente en porcentaje.';
-$('waterDesc').textContent='Integral hipsométrica '+(integral===null?'sin definir':fmt(integral,3))+'. Umbral de inicio de cauce de '+fmt(thresholdM2,0)+' m². Superficie sobre la malla de 5 m. Divisoria vectorial de '+fmt(data3D.vectorArea,4)+' km².';
+$('waterDesc').textContent='Integral hipsométrica '+(integral===null?'sin definir':fmt(integral,3))+'. Umbral de inicio de cauce de '+fmt(thresholdM2,0)+' m². Superficie sobre la malla de '+cell+' m. Divisoria vectorial de '+fmt(data3D.vectorArea,4)+' km².';
 let sentinelCredit='Contains modified Copernicus Sentinel data ('+years+')';
 const pnoaCredit='Obra derivada de PNOA-MA · CC BY 4.0 scne.es';
 $('sources').textContent=source+(ortho?' · '+pnoaCredit:'');
@@ -425,9 +427,9 @@ if(!ortho)$('aerial').title='No se dispone de ortofoto para esta vista.';
 
 const ticks=Array.from({length:4},(_,i)=>'<span>'+fmt(loZ+i*(hiZ-loZ)/3,0)+'</span>').join('');
 const base=(hiZ+loZ)/2, halfZ=(hiZ-loZ)/2000, midX=(w-1)/2, midY=(h-1)/2;
-const side=Math.max(.006,Math.hypot(w,h)*.00001);
-const far=3*Math.hypot(w*.005,h*.005,halfZ*20+side);
-const filePrefix='HidroCAUMAX_5m_';
+const side=Math.max(.006,Math.hypot(w,h)*cellKm*.002);
+const far=3*Math.hypot(w*cellKm,h*cellKm,halfZ*20+side);
+const filePrefix='HidroCAUMAX_'+cell+'m_';
 const icons={
  calendar:'M3 5h18v16H3z M7 3v4 M17 3v4 M3 10h18 M8 14h1 M14 14h1 M8 17h1 M14 17h1',
  bars:'M3 20h18 M6 16v-6 M12 16V4 M18 16v-3',
@@ -475,7 +477,7 @@ gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error
 gl.useProgram(prog);gl.enable(gl.DEPTH_TEST);
 const loc=name=>gl.getUniformLocation(prog,name),cam=loc('cam'),box=loc('box'),exag=loc('exag'),layer=loc('layer'),modeLoc=loc('mode'),grid=loc('grid'),face=loc('face'),network=loc('network'),divide=loc('divide'),curves=loc('curves'),dpi=loc('dpi');
 const n=w*h,rad=Math.PI/180,clamp=(v,l,u)=>Math.max(l,Math.min(v,u));
-gl.uniform4f(loc('scene'),base,halfZ,side,far);
+gl.uniform4f(loc('scene'),base,halfZ,side,far);gl.uniform1f(loc('cellKm'),cellKm);
 async function unzip(src){
  const str=atob(src),compressed=new Uint8Array(str.length);
  for(let i=0;i<str.length;i++)compressed[i]=str.charCodeAt(i);
@@ -488,7 +490,7 @@ async function unpack(){
  return d;
 }
 const heights=await unpack(),elev=i=>heights[i]*.01;
-const coords=(x,y)=>[(x-x0)/5,(y0-y)/5];
+const coords=(x,y)=>[(x-x0)/cell,(y0-y)/cell];
 
 
 
@@ -497,7 +499,7 @@ const coords=(x,y)=>[(x-x0)/5,(y0-y)/5];
 
 function gradient(i){
  const a=i%w>0?1:0,b=i%w<w-1?1:0,c=i>=w?1:0,d=i<n-w?1:0;
- const gx=(heights[i+b]-heights[i-a])/(5*(a+b)),gy=(heights[i+w*d]-heights[i-w*c])/(5*(c+d));
+ const gx=(heights[i+b]-heights[i-a])/(cell*(a+b)),gy=(heights[i+w*d]-heights[i-w*c])/(cell*(c+d));
  return Math.sqrt(gx*gx+gy*gy);
 }
 const T=gl.TEXTURE_2D;
@@ -558,7 +560,7 @@ if(data3D.original){
  if(old.length!==w*h)throw Error('Malla de la red original incorrecta');
  gl.texImage2D(T,0,gl.R8,w,h,0,gl.RED,gl.UNSIGNED_BYTE,old);
  $('original').hidden=false;
- $('drainDesc').textContent+=' Activa Red original para superponer en rosa la red guardada. Los cálculos de este visor siempre usan el D8 de 5 m.';
+ $('drainDesc').textContent+=' Activa Red original para superponer en rosa la red guardada. Los cálculos de este visor siempre usan el D8 de '+cell+' m.';
 }else gl.texImage2D(T,0,gl.R8,1,1,0,gl.RED,gl.UNSIGNED_BYTE,new Uint8Array([255]));
 filt(false);gl.uniform1i(loc('originalMap'),9);
 await picture(data3D.light,1,'lightMap');
@@ -587,8 +589,9 @@ function setPoint(point){
  let pos=(x<0||x>=w||y<0||y>=h)?-1:pixelIndex(point);
  const initial=pos;
  if(snap&&state.drain){
-  let best=(24/5)**2;
-  for(let dy=-4;dy<=4;dy++)for(let dx=-4;dx<=4;dx++){
+  let best=(24/cell)**2;
+  const radius=Math.ceil(24/cell);
+  for(let dy=-radius;dy<=radius;dy++)for(let dx=-radius;dx<=radius;dx++){
    const j=y+dy,i=x+dx;
    if(i<0||i>=fw||j<0||j>=fh||dx*dx+dy*dy>=best)continue;
    if(directions[j*fw+i]>=16){pos=j*fw+i;best=dx*dx+dy*dy}
@@ -617,12 +620,12 @@ function setPoint(point){
  gl.activeTexture(gl.TEXTURE8);gl.bindTexture(T,contribTex);
  gl.texImage2D(T,0,gl.R8,fw,fh,0,gl.RED,gl.UNSIGNED_BYTE,contributing);filt();
  $('profile').dataset.cells=String(count);
- $('profile').dataset.station=[x0+5*flowPoint[0],y0-5*flowPoint[1]].join(',');
+ $('profile').dataset.station=[x0+cell*flowPoint[0],y0-cell*flowPoint[1]].join(',');
  return true;
 }
 function flowNotice(t){$('readout').textContent=t;$('readout').classList.add('live')}
 function areaText(){
- const area=upstream*25;
+ const area=upstream*cell*cell;
  return area>=1e6?num(area/1e6,4)+' km²':num(area,0)+' m²'
 }
 function defaultFlow(){
@@ -639,7 +642,7 @@ const state={divide:true,drain:true,contours:false,original:false};
 const initialVerticalScale=1;
 let yaw,pitch,v=initialVerticalScale,z=1,dx=0,dy=0,mode=0,frame,timer,quick=false,camera,automatic=true,framing=false;
 let profiling=false,custom=false,vertices=[],samples=[],cursor=-1,pinned=null;
-const planar=(x,y)=>[(x-midX)*.005,(midY-y)*.005];
+const planar=(x,y)=>[(x-midX)*cellKm,(midY-y)*cellKm];
 const alt=i=>(elev(i)-base)*v*.001;
 function sampleAt(x,y){
  x=clamp(x,0,w-1);y=clamp(y,0,h-1);
@@ -648,7 +651,7 @@ function sampleAt(x,y){
 }
 function project(x,y,el){
  const {s,c,p,q,scale,ox,oy}=camera;
- const e=(x-midX)*.005,n=(midY-y)*.005,along=-e*s+n*c,b=(el-base)*v*.001;
+ const e=(x-midX)*cellKm,n=(midY-y)*cellKm,along=-e*s+n*c,b=(el-base)*v*.001;
  const f=scale/(1+(along*q-b*p)*q/far);
  return [ox+(e*c+n*s)*f,oy-(along*p+b*q)*f]
 }
@@ -660,7 +663,7 @@ function fit(W,H,s,c,p,q){
  if(bottom-top<95)top=Math.max(26,bottom-95);
  let l=Infinity,r=-Infinity,t=-Infinity,b=Infinity;
  function measure(i,j,el){
-  const e=(i-midX)*.005,n=(midY-j)*.005,across=e*c+n*s,along=-e*s+n*c,d=1+(along*q-el*p)*q/far;
+  const e=(i-midX)*cellKm,n=(midY-j)*cellKm,across=e*c+n*s,along=-e*s+n*c,d=1+(along*q-el*p)*q/far;
   const a=across/d,f=(p*along+q*el)/d;
   l=Math.min(l,a);r=Math.max(r,a);t=Math.max(t,f);b=Math.min(b,f);
  }
@@ -723,23 +726,23 @@ function hit(X,Y){
  const e0=rx*c-ry*p*s,n0=rx*s+ry*p*c,z0=ry*q;
  const de=e0*q/far-s*q,dn=n0*q/far+c*q,dz=z0*q/far-p;
  let lo=-far,hi=far;
- for(const [a,d,r] of [[e0,de,midX*.005],[n0,dn,midY*.005],[z0,dz,v*halfZ+.00001]]){
+ for(const [a,d,r] of [[e0,de,midX*cellKm],[n0,dn,midY*cellKm],[z0,dz,v*halfZ+.00001]]){
   if(Math.abs(d)<1e-10){if(Math.abs(a)>r)return;continue}
   const u=(-r-a)/d,m=(r-a)/d;lo=Math.max(lo,Math.min(u,m));hi=Math.min(hi,Math.max(u,m));
  }
  if(hi<=lo||dz>=0)return;
- const px=d=>(e0+de*d)*200+midX,py=d=>midY-(n0+dn*d)*200;
+ const px=d=>(e0+de*d)/cellKm+midX,py=d=>midY-(n0+dn*d)/cellKm;
  function gap(d){return z0+dz*d-(sampleAt(px(d),py(d))-base)*v*.001}
  if(gap(lo)<-1e-9)return;
- for(let d=lo;d<hi;d+=.0025){
-  let end=Math.min(d+.0025,hi);
+ for(let d=lo;d<hi;d+=cellKm/2){
+  let end=Math.min(d+cellKm/2,hi);
   if(gap(end)>1e-9)continue;
   for(let i=0;i<11;i++){let t=(d+end)/2;if(gap(t)>0)d=t;else end=t}
   return [clamp(Math.round(px(end)),0,w-1),clamp(Math.round(py(end)),0,h-1)]
  }
 }
 function hint(){
- const text=profiling&&isFlow?'Pulsa en la cuenca · '+(wasSnapped?'Ajuste al cauce · ':'')+'X '+(x0+flowPoint[0]*5)+'   Y '+(y0-flowPoint[1]*5):profiling&&custom?'Marca dos o más puntos en el terreno. Arrastra para girar.':innerWidth<=720?'Arrastra para girar · Usa dos dedos para ampliar y desplazar':'Arrastra para girar e inclinar   ·   Rueda para acercar   ·   Mayús y arrastre para desplazar';
+ const text=profiling&&isFlow?'Pulsa en la cuenca · '+(wasSnapped?'Ajuste al cauce · ':'')+'X '+(x0+flowPoint[0]*cell)+'   Y '+(y0-flowPoint[1]*cell):profiling&&custom?'Marca dos o más puntos en el terreno. Arrastra para girar.':innerWidth<=720?'Arrastra para girar · Usa dos dedos para ampliar y desplazar':'Arrastra para girar e inclinar   ·   Rueda para acercar   ·   Mayús y arrastre para desplazar';
  $('readout').textContent=text;$('readout').classList.remove('live');
 }
 function readout(at){
@@ -747,13 +750,13 @@ function readout(at){
  const [x,y]=at,i=y*w+x;
  $('readout').classList.add('live');
  if(mode===3&&choice>=0){
-  const u=x0+5*x,t=y0-5*y,idx=choice<2?2:choice,values=getIndex(u,t,idx);
+  const u=x0+cell*x,t=y0-cell*y,idx=choice<2?2:choice,values=getIndex(u,t,idx);
   const value=j=>values[j]==='s/d'?'s/d':values[j]+unitFor(idx);
   const a=period>=2?'A '+value(0)+' / B '+value(1)+(period===3?' / Δ '+changeAt(u,t,idx)+changeUnit(idx):''):value(period);
   $('readout').textContent=satIds[idx].toUpperCase()+' '+a+'  ·  Cota '+num(elev(i))+' m  ·  X '+u+'   Y '+t;
   return
  }
- $('readout').textContent='Cota '+num(elev(i))+' m   ·   '+(innerWidth>550?'Pendiente ':'')+num(gradient(i),1)+' %   ·   X '+(x0+x*5)+'   Y '+(y0-y*5)
+ $('readout').textContent='Cota '+num(elev(i))+' m   ·   '+(innerWidth>550?'Pendiente ':'')+num(gradient(i),1)+' %   ·   X '+(x0+x*cell)+'   Y '+(y0-y*cell)
 }
 function setMode(m){
  mode=m;['relief','aerial','slope'].forEach((a,i)=>pressed(a,i===m));
@@ -847,8 +850,8 @@ function getSeries(){
  function add(x,y,d){samples.push({x,y,h:sampleAt(x,y),d})}
  if(a.length)add(a[0][0],a[0][1],0);
  for(let i=1;i<a.length;i++){
-  const [x,y]=a[i-1],[u,v]=a[i],s=Math.hypot(u-x,v-y)*5;
-  const n=custom?Math.max(1,Math.ceil(s/5)):1;
+  const [x,y]=a[i-1],[u,v]=a[i],s=Math.hypot(u-x,v-y)*cell;
+  const n=custom?Math.max(1,Math.ceil(s/cell)):1;
   for(let j=1;j<=n;j++)add(x+(u-x)*j/n,y+(v-y)*j/n,dist+s*j/n);
   dist+=s
  }
@@ -865,7 +868,7 @@ function getSeries(){
  }
  if(isFlow){
   if(!has)$('metrics').innerHTML='<span>Punto de cierre · '+num(closingZ)+' m</span>';
-  $('metrics').insertAdjacentHTML('afterbegin','<span title="'+upstream+' celdas de 25 m²">Área vertiente <b>'+areaText()+'</b></span>');
+  $('metrics').insertAdjacentHTML('afterbegin','<span title="'+upstream+' celdas de '+cell*cell+' m²">Área vertiente <b>'+areaText()+'</b></span>');
  }
  chart();hint();render()
 }
@@ -934,7 +937,7 @@ graph.onpointerdown=graph.onpointermove=e=>{
  cursor=lo>0&&d-samples[lo-1].d<samples[lo].d-d?lo-1:lo;
  const a=samples[cursor];
  chart();drawMarks();
- $('readout').textContent='X '+num(x0+a.x*5,custom?2:1)+' m   ·   Y '+num(y0-a.y*5,custom?2:1)+' m   ·   Cota '+num(a.h)+' m';
+ $('readout').textContent='X '+num(x0+a.x*cell,custom?2:1)+' m   ·   Y '+num(y0-a.y*cell,custom?2:1)+' m   ·   Cota '+num(a.h)+' m';
 };
 graph.onpointerleave=e=>{if(e.pointerType==='mouse'){cursor=-1;chart();drawMarks();hint()}};
 function save(blob,filename){
@@ -943,8 +946,8 @@ function save(blob,filename){
 $('csv').onclick=()=>{
  const fmt=(x,n=3)=>x.toFixed(n).replace('.',',');
  const rows=['Distancia_horizontal_m;X_ETRS89_UTM30N_m;Y_ETRS89_UTM30N_m;Cota_m;Desnivel_desde_inicio_m'];
- for(const a of samples)rows.push([fmt(a.d),fmt(x0+a.x*5),fmt(y0-a.y*5),fmt(a.h,2),fmt(a.h-samples[0].h,2)].join(';'));
- save(new Blob(['\ufeff'+rows.join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'}),filePrefix+'perfil_'+(custom?'libre':isFlow?'flujo_'+(x0+5*flowPoint[0])+'_'+(y0-5*flowPoint[1]):'D8')+'.csv');
+ for(const a of samples)rows.push([fmt(a.d),fmt(x0+a.x*cell),fmt(y0-a.y*cell),fmt(a.h,2),fmt(a.h-samples[0].h,2)].join(';'));
+ save(new Blob(['\ufeff'+rows.join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'}),filePrefix+'perfil_'+(custom?'libre':isFlow?'flujo_'+(x0+cell*flowPoint[0])+'_'+(y0-cell*flowPoint[1]):'D8')+'.csv');
 };
 $('capture').onclick=()=>{
  draw();const img=document.createElement('canvas'),b=img.getContext('2d'),{W,H,px}=camera;
@@ -967,7 +970,7 @@ $('capture').onclick=()=>{
   b.drawImage(graph,start+r.x,96+r.top,r.width,r.height)
  }
  b.fillStyle='#fff9ed';b.font='34px Georgia';b.fillText(title,30,44,ww-160);
- b.font='15px Segoe UI';b.fillText('HidroCAUMAX   ·   MDT 5 × 5 m   ·   ETRS89 / UTM 30N   ·   Escala vertical '+v+'×',31,72);
+ b.font='15px Segoe UI';b.fillText('HidroCAUMAX   ·   MDT '+cell+' × '+cell+' m   ·   ETRS89 / UTM 30N   ·   Escala vertical '+v+'×',31,72);
  b.font='14px Segoe UI';b.fillText(['Relieve','Ortofoto PNOA','Pendiente (%)',(choice<0?'Relieve':period===3?satIds[choice].toUpperCase()+' · B − A · '+dateNames[2]:satLabels[choice]+' · '+dateNames[period])][mode]+(state.divide?'    /    Divisoria de '+num(area,3)+' km²':'')+(state.drain?'    /    Drenaje D8':'')+(state.original?'    /    Red original':'')+(state.contours?'    /    Curvas cada 10 m':''),31,hh-58,ww-(period===3&&mode===3?470:305));
   b.font='12px Segoe UI';b.fillStyle='#b2cacf';b.fillText(source+(mode===1?' · '+pnoaCredit:mode===3&&choice>=0?' · '+activeCredit():''),31,hh-24,ww-300);
  if(mode===3&&period===3){

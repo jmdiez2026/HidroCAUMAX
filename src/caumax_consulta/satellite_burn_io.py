@@ -195,16 +195,27 @@ def load_review(folder, automatic, grid, dates, source_folder):
     return review
 
 
-def validate_reference(path, review, grid):
-    """Evaluate an independently prepared aligned binary reference GeoTIFF."""
+def _validation_report(review, reference, description):
     from .satellite_burn_validation import threshold_metrics
-    path = Path(path)
-    reference = _read(path, grid)
-    return dict(reference_file=path.name, reference_definition='0=no quemado; 1=quemado; NoData=sin evaluar',
+    return dict(reference_file=description, reference_definition='0=no quemado; 1=quemado; NoData=sin evaluar',
                 automatic=threshold_metrics(review.automatic, reference),
                 supervised=threshold_metrics(review.reviewed, reference),
                 warning='La evaluación supervisada no es independiente si la referencia guio la corrección. '
                         'No usar estos resultados para calibrar y validar sobre el mismo incendio.')
+
+
+def validate_reference(path, review, grid):
+    """Evaluate an independently prepared aligned binary reference GeoTIFF."""
+    path = Path(path)
+    return _validation_report(review, _read(path, grid), path.name)
+
+
+def validate_vector_reference(burned, surveyed, review, grid, source):
+    from .satellite_fire_reference import vector_reference
+    reference = vector_reference(burned, surveyed, grid)
+    result = _validation_report(review, reference, Path(burned).name)
+    result.update(source=source, surveyed_file=Path(surveyed).name)
+    return result
 
 
 def reopen_saved(folder):

@@ -31,14 +31,14 @@ def _check(cancel):
         raise InterruptedError('Preparación del drenaje 3D cancelada.')
 
 
-def _inputs(dem_path, polygon_wkb, outlet_xy, cancel):
+def _inputs(dem_path, polygon_wkb, outlet_xy, cancel, step=_STEP):
     dataset = basin._open_raster(dem_path, 'MDT de Vista 3D')
     gt, crs = basin._aligned(dataset, dataset)
     target = osr.SpatialReference()
     target.ImportFromEPSG(25830)
     target.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
-    if not crs.IsSame(target) or (gt[1], gt[5]) != (_STEP, -_STEP):
-        raise ValueError('Vista 3D necesita un MDT de 5 × 5 m en EPSG:25830.')
+    if not crs.IsSame(target) or (gt[1], gt[5]) != (step, -step):
+        raise ValueError(f'Vista 3D necesita un MDT de {step:g} × {step:g} m en EPSG:25830.')
     w, h = dataset.RasterXSize, dataset.RasterYSize
     if w * h > 20_000_000:
         raise ValueError('El MDT supera el máximo de 20 millones de píxeles de Vista 3D.')
@@ -47,9 +47,9 @@ def _inputs(dem_path, polygon_wkb, outlet_xy, cancel):
             ogr.GT_Flatten(polygon.GetGeometryType()) not in (ogr.wkbPolygon, ogr.wkbMultiPolygon)):
         raise ValueError('Se necesita una divisoria poligonal para modelizar el drenaje.')
     xmin, xmax, ymin, ymax = polygon.GetEnvelope()
-    if (xmin < gt[0] - 1e-5 or xmax > gt[0] + w * _STEP + 1e-5 or
-            ymin < gt[3] - h * _STEP - 1e-5 or ymax > gt[3] + 1e-5):
-        raise ValueError('El MDT de 5 m no cubre toda la divisoria activa.')
+    if (xmin < gt[0] - 1e-5 or xmax > gt[0] + w * step + 1e-5 or
+            ymin < gt[3] - h * step - 1e-5 or ymax > gt[3] + 1e-5):
+        raise ValueError(f'El MDT de {step:g} m no cubre toda la divisoria activa.')
 
     source = (ogr.GetDriverByName('MEM') or ogr.GetDriverByName('Memory')).CreateDataSource('')
     layer = source.CreateLayer('divisoria', crs, ogr.wkbUnknown)
@@ -63,7 +63,7 @@ def _inputs(dem_path, polygon_wkb, outlet_xy, cancel):
         raise ValueError('No se pudo rasterizar la divisoria de Vista 3D.')
     mask = raster.ReadAsArray().astype(bool)
     if np.count_nonzero(mask) < 2:
-        raise ValueError('La divisoria debe incluir al menos dos centros de celda de 5 m.')
+        raise ValueError(f'La divisoria debe incluir al menos dos centros de celda de {step:g} m.')
     _check(cancel)
     band = dataset.GetRasterBand(1)
     heights = basin._read(band)
@@ -73,19 +73,19 @@ def _inputs(dem_path, polygon_wkb, outlet_xy, cancel):
     if not band.GetMaskFlags() & gdal.GMF_ALL_VALID:
         invalid |= basin._read(band.GetMaskBand()) == 0
     if np.any(mask & invalid):
-        raise ValueError('Faltan cotas de 5 m dentro de la divisoria. Revisa la cobertura del MDT.')
+        raise ValueError(f'Faltan cotas de {step:g} m dentro de la divisoria. Revisa la cobertura del MDT.')
 
     # A boundary vertex on another grid can be just outside a centre-based mask.
     x, y = map(float, outlet_xy)
     if not math.isfinite(x) or not math.isfinite(y):
         raise ValueError('Las coordenadas de cierre de Vista 3D no son válidas.')
-    col, row = (x - gt[0]) / _STEP - .5, (gt[3] - y) / _STEP - .5
+    col, row = (x - gt[0]) / step - .5, (gt[3] - y) / step - .5
     candidates = ((math.hypot(i - row, j - col), (i, j))
                   for i in range(max(0, round(row)-2), min(h, round(row)+3))
                   for j in range(max(0, round(col)-2), min(w, round(col)+3)) if mask[i, j])
     distance, outlet = min(candidates, default=(math.inf, None))
     if distance > 2:
-        raise ValueError('El cierre no está en la divisoria de Vista 3D ni a menos de 10 m de ella.')
+        raise ValueError(f'El cierre no está en la divisoria de Vista 3D ni a menos de {2*step:g} m de ella.')
     return heights, gt, crs, mask, outlet
 
 
@@ -142,7 +142,7 @@ def _directions(heights, mask, outlet, cancel, progress):
     return directions
 
 
-def _streams(flow, counts, threshold, cancel):
+def _streams(flow, counts, threshold, cancel, step=_STEP):
     """Compact tree of channel cells. Every downstream cell has a higher count."""
     cols = flow.shape[1]
     offsets = np.zeros(256, dtype=np.int32)
@@ -169,7 +169,7 @@ def _streams(flow, counts, threshold, cancel):
             elif highest[j] < order[i]:
                 highest[j], repeated[j] = order[i], False
     diagonal = np.isin(flow.ravel()[cells], (2, 8, 32, 128))
-    steps = np.where(diagonal, math.sqrt(2) * _STEP, float(_STEP))
+    steps = np.where(diagonal, math.sqrt(2) * step, float(step))
     steps[end] = 0.
     for i in ordered[-2::-1]:
         distances[i] = distances[target[i]] + steps[i]
@@ -207,7 +207,7 @@ def _write_raster(path, data, gt, crs, mask):
         raise OSError('No se pudo crear ' + path.name)
     raster.SetGeoTransform(gt)
     raster.SetProjection(crs.ExportToWkt())
-    raster.SetMetadataItem('METHOD', _METHOD)
+    raster.SetMetadataItem('METHOD', _METHOD.replace('5 m', f'{gt[1]:g} m'))
     band = raster.GetRasterBand(1)
     band.SetDescription('Dirección D8 Esri (0 = cierre)' if byte else 'Celdas aportantes, incluida la propia')
     band.SetNoDataValue(255 if byte else 0)
@@ -267,55 +267,57 @@ def _write_profile(folder, xyz, crs, minimum, cancel):
 
 
 def build_hydrology(dem_path, polygon_wkb, outlet_xy, folder, cancel=lambda: False,
-                    progress=lambda pct: None):
+                    progress=lambda pct: None, *, step=_STEP):
     """Build the isolated drainage outputs inside the caller's fresh staging folder.
 
     All returned grids match the full original GeoTIFF. Directions use standard
     Esri codes, zero at the terminal and outside the supplied boolean mask.
     """
     _check(cancel)
-    heights, gt, crs, mask, outlet = _inputs(dem_path, polygon_wkb, outlet_xy, cancel)
+    heights, gt, crs, mask, outlet = _inputs(dem_path, polygon_wkb, outlet_xy, cancel, step)
     progress(5)
     flow = _directions(heights, mask, outlet, cancel, lambda p: progress(5 + .55 * p))
     counts = _flow_accumulation_data(flow, mask, cancel, lambda p: progress(60 + 25 * p))
     count = int(mask.sum())
+    cell_area = step * step
+    suffix = f'{step:g}m'
     if counts[outlet] != count:
         raise ValueError('El área aportante al cierre no coincide con la divisoria rasterizada.')
     threshold = math.ceil(count * INITIAL_BASIN_FRACTION)
-    orders, indices, segments = _streams(flow, counts, threshold, cancel)
+    orders, indices, segments = _streams(flow, counts, threshold, cancel, step)
     progress(90)
     _check(cancel)
     root = Path(folder)
-    network = root / 'Drenaje_D8_5m.gpkg'
+    network = root / f'Drenaje_D8_{suffix}.gpkg'
     water = root / 'Hidrologia'
     if network.exists() or water.exists():
         raise FileExistsError('Ya existe una exportación de drenaje en esta carpeta.')
     water.mkdir(parents=True)
-    _write_raster(water / 'Direccion_D8_5m.tif', flow, gt, crs, mask)
+    _write_raster(water / f'Direccion_D8_{suffix}.tif', flow, gt, crs, mask)
     _check(cancel)
-    _write_raster(water / 'Acumulacion_D8_5m.tif', counts, gt, crs, mask)
+    _write_raster(water / f'Acumulacion_D8_{suffix}.tif', counts, gt, crs, mask)
     progress(94)
     width = mask.shape[1]
 
     def xy(i):
         row, col = divmod(i, width)
-        return gt[0] + _STEP * (col + .5), gt[3] - _STEP * (row + .5)
+        return gt[0] + step * (col + .5), gt[3] - step * (row + .5)
 
     def lines():
         # As in the supplied reference package links are stored from bottom to top.
         for link, downstream, order, length, cells in segments:
             _check(cancel)
-            yield (map(xy, reversed(cells)), (link, downstream, order, length, threshold * _CELL))
+            yield (map(xy, reversed(cells)), (link, downstream, order, length, threshold * cell_area))
 
     fields = [('LINKNO', ogr.OFTInteger), ('DSLINKNO', ogr.OFTInteger),
               ('strmOrder', ogr.OFTInteger), ('long_m', ogr.OFTReal), ('umbral_m2', ogr.OFTReal)]
     _lines(network, 'drenaje', crs, fields, lines())
     path = [xy(i) for i in indices]
     xyz = [(*point, float(heights.flat[i])) for point, i in zip(path, indices)]
-    _write_profile(water, xyz, crs, threshold * _CELL, cancel)
+    _write_profile(water, xyz, crs, threshold * cell_area, cancel)
     _check(cancel)
     progress(100)
     return dict(mask=mask, directions=flow, accumulation=counts, order=orders,
                 outlet=path[-1], outlet_rc=outlet, path=path, threshold=threshold,
                 stream_length_m=sum(row[3] for row in segments), stream_count=len(segments),
-                network=network, method=_METHOD)
+                network=network, method=_METHOD.replace("5 m", f"{step:g} m"))

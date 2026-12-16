@@ -210,3 +210,14 @@ class View3DDrainageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Faltan cotas'):
             hydro.build_hydrology(self.source, polygon, point, self.folder)
         self.assertFalse(self.folder.exists())
+
+    def test_native_25_m_drains_same_grid_with_metric_lengths(self):
+        heights = np.arange(100, dtype=float).reshape(10,10) + 600
+        self.make_dem(heights, step=25.)
+        # Polygon helper coordinates are specified on a 5 m reference grid.
+        poly = _polygon((0,0,50,50))
+        result = hydro.build_hydrology(self.source, poly, (_WEST+12.5,_NORTH-12.5), self.folder, step=25.)
+        self.assertEqual(int(result['mask'].sum()), 100)
+        self.assertEqual(int(result['accumulation'][result['outlet_rc']]), 100)
+        self.assertTrue((self.folder / 'Drenaje_D8_25m.gpkg').is_file())
+        self.assertIn('25 m', result['method'])

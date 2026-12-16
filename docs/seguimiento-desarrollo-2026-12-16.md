@@ -186,6 +186,9 @@ No se considera terminado el conjunto de cinco puntos. Mantener la versión esta
 - Pendiente: descarga y validación histórica con datos independientes, calibración por incendio y estación; conectores automáticos EFFIS, EMS, CLMS, HLS, Sentinel-1, EGIF y fuentes autonómicas; consulta FIRMS real con credencial; revisión visual sobre imagen real y publicación posterior de una beta instalable. La clasificación semántica y la severidad dNBR siguen independientes; no se deriva P0 automáticamente.
 
 
-## Integración en main · 1.0.153
+## Versión 1.0.154 — continuación en main
 
-A petición de JM, se integra el trabajo de la rama de incendios en main y se incrementa la versión a 1.0.153 para activar el procedimiento normal de publicación. La función de incendios se mantiene identificada como experimental. Se verificaron también 4 pruebas de redimensionamiento nativo, 11 de bordes y 8 de MDT Vista 3D: 103 pruebas locales satisfactorias en total, con las limitaciones señaladas anteriormente. El cambio de buffers de MDT fino y la selección de tamaños de celda de Vista 3D quedan pendientes; no se modifican por inferencia. La publicación y el índice QGIS dependen de la finalización satisfactoria de GitHub Actions.
+- Habilitación de MDT local nativo de 0,5 m, con validación de cobertura y georreferenciación. Se mantienen los proveedores nativos de 2, 5 y 25 m. La Vista 3D conserva 5 m de inicio y permite 25 m previa confirmación cuando la extensión impide 5 m.
+- Recortes externos de P0: margen 20 m a 2 m y 10 m por debajo de 2 m; no modifica el recorte de P0 interno, Pd ni Satélite.
+- Se añade importación de referencia vectorial: perímetro quemado y superficie realmente inspeccionada, ambos en capas de polígonos, que se reproyectan a la cuadrícula de clasificación mediante centros de píxel. Las zonas fuera de cobertura quedan sin evaluar. Se registra procedencia. Consulta de metadatos de Copernicus EMS por activación pública conocida con enlace oficial al producto final.
+- No se ha ejecutado una evaluación histórica real ni calibrado el clasificador; sigue pendiente incorporar automáticamente EFFIS, EGIF, HLS, CLMS, Sentinel-1 y fuentes regionales, además de contrastar FIRMS real con credencial. No se deriva P0 de la clasificación. La nueva versión se publica por main, no por una rama beta.

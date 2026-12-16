@@ -3,15 +3,15 @@ from pathlib import Path
 from copy import deepcopy
 from osgeo import osr, gdal
 import numpy as np
-from qgis.PyQt.QtCore import Qt, QPointF
-from qgis.PyQt.QtGui import QColor, QImage, QPixmap, QPen, QPolygonF
+from qgis.PyQt.QtCore import Qt, QPointF, QUrl
+from qgis.PyQt.QtGui import QColor, QImage, QPixmap, QPen, QPolygonF, QDesktopServices
 from qgis.PyQt.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QComboBox, QSpinBox, QMessageBox, QFileDialog, QGraphicsView, QGraphicsScene, QGraphicsItem)
+    QComboBox, QSpinBox, QMessageBox, QFileDialog, QGraphicsView, QGraphicsScene, QGraphicsItem, QInputDialog)
 from qgis.core import QgsApplication
-from .satellite_firms_dialog import FirmsOptions, FirmsTask
+from .satellite_firms_dialog import FirmsOptions, FirmsTask, EmsTask
 from .satellite_burn_classification import CLASSES
 from .satellite_burn_review import BurnReview, EXCLUDED, NO_DATA
-from .satellite_burn_io import COLORS, EXCLUDED_COLOR, export_review, load_review, validate_reference, reopen_saved
+from .satellite_burn_io import COLORS, EXCLUDED_COLOR, export_review, load_review, validate_reference, reopen_saved, validate_vector_reference
 
 
 def polygon_mask(shape, points):
@@ -183,6 +183,7 @@ class BurnReviewDialog(QDialog):
         self.output_folder, self.dates = Path(output_folder), list(dates)
         self.provenance = deepcopy(provenance or {})
         self._firms_task = None
+        self._ems_task = None
         self._context_dirty = False
         self._markers = []
         self._saved_history = 0
@@ -242,7 +243,14 @@ class BurnReviewDialog(QDialog):
         self.firms_status.setWordWrap(True)
         reference = QPushButton('Evaluar referencia GeoTIFF')
         reference.clicked.connect(self._reference)
-        sources.addWidget(self.firms); sources.addWidget(reference); sources.addWidget(self.firms_status, 1)
+        vector = QPushButton('Referencia vectorial')
+        vector.clicked.connect(self._vector_reference)
+        self.ems = QPushButton('Consultar Copernicus EMS')
+        self.ems.setEnabled(bool(self.provenance.get('bounds')))
+        self.ems.clicked.connect(self._query_ems)
+        sources.addWidget(self.firms); sources.addWidget(reference); sources.addWidget(vector)
+        sources.addWidget(self.ems)
+        root.addWidget(self.firms_status)
         root.addLayout(sources)
 
     @classmethod
@@ -280,6 +288,57 @@ class BurnReviewDialog(QDialog):
             QMessageBox.information(self, 'Evaluación', message + '\nSe guardarán las métricas de todos los umbrales con la revisión.')
         except (ValueError, RuntimeError, OSError) as error:
             QMessageBox.warning(self, 'No se pudo evaluar la referencia', str(error))
+
+    def _vector_reference(self):
+        source, ok = QInputDialog.getItem(self, 'Fuente de referencia', 'Organismo / inventario independiente',
+            ['Copernicus EMS', 'EFFIS', 'MITECO / EGIF', 'Inventario autonómico', 'Otra referencia independiente'], 0, False)
+        if not ok:
+            return
+        QMessageBox.information(self, 'Referencia vectorial', 'Selecciona primero los polígonos quemados y después '
+            'la superficie realmente evaluada (no toda la cuenca por defecto). Se admiten GPKG de una capa, SHP y GeoJSON.')
+        filters = 'Polígonos (*.gpkg *.shp *.geojson *.json)'
+        burned, _ = QFileDialog.getOpenFileName(self, 'Perímetro quemado', '', filters)
+        if not burned:
+            return
+        surveyed, _ = QFileDialog.getOpenFileName(self, 'Cobertura efectivamente evaluada', '', filters)
+        if not surveyed:
+            return
+        try:
+            report = validate_vector_reference(burned, surveyed, self.review, self.grid, source)
+            self.provenance.setdefault('validation', []).append(report)
+            self._context_dirty = True
+            QMessageBox.information(self, 'Referencia evaluada', f"{report['automatic']['evaluated_cells']} píxeles evaluados. "
+                'Se conservan métricas de los cuatro umbrales con la revisión.')
+        except (ValueError, OSError, RuntimeError) as error:
+            QMessageBox.warning(self, 'Referencia no válida', str(error))
+
+    def _query_ems(self):
+        if self._ems_task is not None:
+            return
+        code, ok = QInputDialog.getText(self, 'Copernicus EMS', 'Código de activación (ej. EMSR580)')
+        if not ok or not code.strip():
+            return
+        task = self._ems_task = EmsTask(code, self.dates, self.provenance['bounds'], self._ems_finished)
+        self.ems.setEnabled(False)
+        if not QgsApplication.taskManager().addTask(task):
+            self._ems_task = None; self.ems.setEnabled(True)
+
+    def _ems_finished(self, task, ok):
+        if task is not self._ems_task:
+            return
+        self._ems_task = None; self.ems.setEnabled(True)
+        if not ok:
+            QMessageBox.warning(self, 'Copernicus EMS', task.error or 'Consulta cancelada.'); return
+        self.provenance.setdefault('ems_queries', []).append(dict(code=task.code, products=task.rows))
+        self._context_dirty = True
+        if not task.rows:
+            QMessageBox.information(self, 'Copernicus EMS', 'No se encontró un producto final compatible con la zona y fechas.')
+            return
+        choices = [f"{i+1}. {row['aoi']} · {row['product']} · {row['delivery']}" for i, row in enumerate(task.rows)]
+        selection, accepted = QInputDialog.getItem(self, 'Copernicus EMS', 'Producto oficial para descargar y contrastar', choices, 0, False)
+        if accepted:
+            row = task.rows[choices.index(selection)]
+            QDesktopServices.openUrl(QUrl(row['download_url']))
 
     def _query_firms(self):
         if self._firms_task is not None:
@@ -404,4 +463,8 @@ class BurnReviewDialog(QDialog):
             self._firms_task.callback = None
             self._firms_task.cancel()
             self._firms_task = None
+        if self._ems_task is not None:
+            self._ems_task.callback = None
+            self._ems_task.cancel()
+            self._ems_task = None
         super().reject()

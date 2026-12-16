@@ -161,3 +161,14 @@ class Terrain3DTests(unittest.TestCase):
         self.assertEqual(viewer._window((0, 0, 40960, 10)), ((0, -2, 8192, 2), 0))
         self.discover.assert_not_called()
         self.assertFalse(self.target.exists())
+
+    def test_native_25_m_selected_without_upsampling(self):
+        self.query.dem_path = self.make_dem('mdt25.tif', step=25, origin=(349500, 4617600), size=44, declared=25)
+        path = self.prepare(step=25, online=False)
+        ds = gdal.Open(str(path))
+        self.assertEqual(ds.GetGeoTransform()[1::4], (25., -25.))
+        self.assertEqual(ds.GetMetadataItem('MDT_NATIVE_RESOLUTION_M'), '25')
+        self.download.assert_not_called()
+        self.assertIsNotNone(viewer._window((0, 0, 100000, 100000), step=25))
+        with self.assertRaises(ValueError):
+            viewer._window((0, 0, 100000, 100000), step=5)

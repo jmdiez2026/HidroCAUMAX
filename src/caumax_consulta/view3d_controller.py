@@ -1,5 +1,6 @@
 """UI-thread snapshot and cancellable worker for Vista 3D."""
 from copy import deepcopy
+from dataclasses import replace
 from pathlib import Path
 
 from qgis.PyQt import sip
@@ -28,9 +29,8 @@ def snapshot(dialog):
         raise ValueError('No se pudo proyectar la divisoria a ETRS89 / UTM 30N.')
     point = projection.transform(QgsPointXY(a.outlet_x, a.outlet_y))
     variants = getattr(dialog._resolution_controller, 'variants', {})
-    variant = variants.get('5', {}).get('query')
-    candidate = getattr(variant, 'dem_path', None)
-    candidates = (str(candidate),) if candidate else ()
+    candidates = tuple(str(v['query'].dem_path) for v in variants.values()
+                       if getattr(v.get('query'), 'dem_path', None))
     images = []
     owner = getattr(dialog._boundary_layers, 'key', None)
     for node in project.layerTreeRoot().findLayers():
@@ -114,6 +114,19 @@ class ViewController(QObject):
             return
         try:
             request = snapshot(d)
+            from .view3d_dem import _window
+            from osgeo import ogr
+            minx, maxx, miny, maxy = ogr.CreateGeometryFromWkb(request.polygon).GetEnvelope()
+            bounds = (minx, miny, maxx, maxy)
+            try:
+                _window(bounds, step=5.)
+            except ValueError:
+                _window(bounds, step=25.)
+                if QMessageBox.question(d, 'Resolución de Vista 3D',
+                        'La cuenca supera el límite a 5 × 5 m. Hay que fijar una resolución mayor de 5 × 5 m. '
+                        '¿Generar la vista con un MDT nativo de 25 × 25 m, sin cambiar el análisis hidrológico?') != QMessageBox.Yes:
+                    return
+                request = replace(request, view_resolution=25.)
             root = results_directory('VISTA3D', create=True)
         except Exception as error:
             QMessageBox.warning(d, 'Vista 3D', str(error))

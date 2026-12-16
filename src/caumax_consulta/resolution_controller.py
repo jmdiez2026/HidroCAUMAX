@@ -79,13 +79,13 @@ def _matches_saved_reference(analysis, reference, geometry):
 
 @dataclass(frozen=True)
 class _Mdt2Source:
-    resolution_m = 2.0
     local_paths: tuple = ()
     cache_tag: str = 'regional'
+    resolution_m: float = 2.0
 
     @property
     def provider(self):
-        return 'GeoTIFF MDT02 local' if self.local_paths else 'ITACyL · MDT02 PNOA-LiDAR'
+        return ('GeoTIFF MDT02 local' if self.resolution_m == 2 else f'GeoTIFF MDT {self.resolution_m:g} m local') if self.local_paths else 'ITACyL · MDT02 PNOA-LiDAR'
 
 
 def _key(resolution):
@@ -146,7 +146,7 @@ def _download_dem(option,bounds,crs_wkt,destination,cancelled,progress):
         if option.local_paths:
             from .local_mdt2 import prepare_local_mdt2
             return prepare_local_mdt2(option.local_paths, bounds, crs_wkt, destination,
-                                      cancelled=cancelled, progress=progress)
+                                      cancelled=cancelled, progress=progress, step=option.resolution_m)
         from .regional_mdt2 import prepare_regional_mdt2
         return prepare_regional_mdt2(bounds, crs_wkt, destination,
                                      cancelled=cancelled, progress=progress)
@@ -502,8 +502,9 @@ class ResolutionController(QObject):
             self._on_error('MDT 2 m: motor hidrológico no disponible. ' + self.engine.get('reason', ''))
             return False
         self.cancel()
-        self.requested_key = '2'
-        self._start_build('2', 'select', source=source)
+        key = _key(source.resolution_m)
+        self.requested_key = key
+        self._start_build(key, 'select', source=source)
         return True
 
     def select(self,key,*,local_mdt2=None):
@@ -511,12 +512,12 @@ class ResolutionController(QObject):
         key=str(key)
         option=next((item for item in self.options if item['key']==key),None)
         if local_mdt2 is not None:
-            if key != '2' or isinstance(local_mdt2, (str, Path)):
-                raise ValueError('Selecciona uno o varios GeoTIFF para la resolución de 2 m.')
+            if key not in ('2', '0.5') or isinstance(local_mdt2, (str, Path)):
+                raise ValueError('Selecciona uno o varios GeoTIFF para la resolución fina solicitada.')
             paths = tuple(dict.fromkeys(Path(path).absolute() for path in local_mdt2))
             if not paths:
-                raise ValueError('Selecciona uno o varios GeoTIFF para la resolución de 2 m.')
-            return self._select_mdt2_source(_Mdt2Source(paths, 'local_'+uuid4().hex))
+                raise ValueError('Selecciona uno o varios GeoTIFF para la resolución fina solicitada.')
+            return self._select_mdt2_source(_Mdt2Source(paths, 'local_'+uuid4().hex, float(key)))
         # A retired resolution's temporary MDT/D8 may no longer exist. Rebuild
         # it from the verified provider rather than reusing broken file paths.
         if (key != self._base_key and key in self._verified_cache_sources
@@ -885,7 +886,10 @@ class ResolutionController(QObject):
                     return
             self.outlet_selection_context=None
             if mdt2_source is not None:
-                self._mdt2_source = mdt2_source
+                if key == "2":
+                    self._mdt2_source = mdt2_source
+                else:
+                    self._option_objects[key] = mdt2_source
             query=replace(self.base_query,directions_path=data['directions_path'],dem_path=data['dem_path'])
             self._portable_grids.pop(key, None)
             self.variants[key]={'analysis':data['analysis'],'query':query,
@@ -918,7 +922,10 @@ class ResolutionController(QObject):
             self.outlet_selection_context=(dict(deepcopy(context),resolution_key=key,
                                                 reason=task.error) if context else None)
             if context and mdt2_source is not None:
-                self._mdt2_source = mdt2_source
+                if key == "2":
+                    self._mdt2_source = mdt2_source
+                else:
+                    self._option_objects[key] = mdt2_source
             self._failed_key(key,task.error)
         if task.kind=='ensure':self._next_bulk()
 

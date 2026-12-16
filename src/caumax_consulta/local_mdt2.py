@@ -29,16 +29,16 @@ def _blocks(width, height):
             yield col, row, min(_BLOCK, width-col), min(_BLOCK, height-row)
 
 
-def _source_info(source, target, aligned):
+def _source_info(source, target, aligned, step=_STEP):
     dataset = _open_raster(source)
     try:
         reference = _reference(dataset.GetProjection(), metric=True)
         transform = dataset.GetGeoTransform(can_return_null=True)
         if (not transform or not all(math.isfinite(value) for value in transform)
                 or transform[2] != 0 or transform[4] != 0
-                or not math.isclose(transform[1], _STEP, abs_tol=1e-6, rel_tol=0)
-                or not math.isclose(transform[5], -_STEP, abs_tol=1e-6, rel_tol=0)):
-            raise ValueError('Se necesita una malla nativa de 2 × 2 m orientada al norte.')
+                or not math.isclose(transform[1], step, abs_tol=1e-6, rel_tol=0)
+                or not math.isclose(transform[5], -step, abs_tol=1e-6, rel_tol=0)):
+            raise ValueError(f'Se necesita una malla nativa de {step:g} × {step:g} m orientada al norte.')
         band = dataset.GetRasterBand(1)
         if band.DataType == gdal.GDT_Unknown or gdal.DataTypeIsComplex(band.DataType):
             raise ValueError('El MDT debe tener una única banda de elevación numérica real.')
@@ -120,13 +120,15 @@ def _check_destination(destination, sources):
 
 def prepare_local_mdt2(paths, bounds, crs_wkt, destination,
                        cancelled=lambda: False, progress=lambda n: None, *,
-                       provider='GeoTIFF local', attribution=None):
+                       provider='GeoTIFF local', attribution=None, step=_STEP):
     """Install a complete, aligned 2 m terrain mosaic from local GeoTIFF sheets.
 
     With overlapping sheets the last valid source in input order takes
     precedence. A missing or masked input never erases a valid elevation.
     """
     _check(cancelled)
+    if step not in (2., .5):
+        raise ValueError("Resolución nativa fina no admitida.")
     if isinstance(paths, (str, os.PathLike)):
         paths = (paths,)
     sources = tuple(dict.fromkeys(Path(path).expanduser().absolute() for path in paths))
@@ -137,15 +139,15 @@ def prepare_local_mdt2(paths, bounds, crs_wkt, destination,
         raise ValueError('El destino del MDT02 debe ser un GeoTIFF en una carpeta existente.')
     _check_destination(destination, sources)
     target = _reference(crs_wkt, metric=True)
-    aligned, width, height = _aligned_grid(_bounds(bounds), _STEP)
+    aligned, width, height = _aligned_grid(_bounds(bounds), step)
     progress(0)
     selected = []
     for source in sources:
         _check(cancelled)
         try:
-            info = _source_info(source, target, aligned)
+            info = _source_info(source, target, aligned, step)
         except (OSError, RuntimeError, ValueError) as error:
-            raise ValueError(f'Hoja MDT02 {source.name}: {error}') from error
+            raise ValueError(f'Hoja MDT de {step:g} m {source.name}: {error}') from error
         if info is not None:
             selected.append((source, info))
     if not selected:
@@ -154,7 +156,7 @@ def prepare_local_mdt2(paths, bounds, crs_wkt, destination,
     with tempfile.TemporaryDirectory(prefix='.caumax_mdt02_', dir=destination.parent) as folder:
         temporary = Path(folder)/'result.tif'
         staged = Path(folder)/'source.tif'
-        output = _new_raster(temporary, width, height, target, (aligned[0], _STEP, 0, aligned[3], 0, -_STEP))
+        output = _new_raster(temporary, width, height, target, (aligned[0], step, 0, aligned[3], 0, -step))
         try:
             if output.GetRasterBand(1).Fill(_NODATA) != gdal.CE_None:
                 raise ValueError('No se puede inicializar el mosaico MDT02.')
@@ -203,7 +205,7 @@ def prepare_local_mdt2(paths, bounds, crs_wkt, destination,
             output.SetMetadataItem('MDT_PROVIDER', str(provider))
             if attribution:
                 output.SetMetadataItem('MDT_ATTRIBUTION', str(attribution))
-            output.SetMetadataItem('MDT_NATIVE_RESOLUTION_M', str(_STEP))
+            output.SetMetadataItem('MDT_NATIVE_RESOLUTION_M', str(step))
             output.SetMetadataItem('MDT_VALID_PIXEL_FRACTION', '1')
             output.SetMetadataItem('MDT_SOURCE_COUNT', str(len(selected)))
             if output.FlushCache() not in (None, gdal.CE_None):

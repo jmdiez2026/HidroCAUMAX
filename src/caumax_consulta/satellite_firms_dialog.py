@@ -52,3 +52,25 @@ class FirmsTask(QgsTask):
         callback, self.callback = self.callback, None
         if callback is not None:
             callback(self, ok)
+
+
+class EmsTask(QgsTask):
+    def __init__(self, code, dates, bbox, callback):
+        super().__init__('HidroCAUMAX · Copernicus EMS', QgsTask.CanCancel)
+        self.code, self.dates, self.bbox, self.callback = code, dates, bbox, callback
+        self.rows, self.error = [], ''
+
+    def run(self):
+        from .satellite_fire_reference import ems_products
+        try:
+            self.rows = ems_products(self.code, self.dates, self.bbox, self.isCanceled)
+            return not self.isCanceled()
+        except (ValueError, RuntimeError) as error:
+            self.error = str(error); return False
+        except InterruptedError:
+            return False
+
+    def finished(self, ok):
+        callback, self.callback = self.callback, None
+        if callback is not None:
+            callback(self, ok)
