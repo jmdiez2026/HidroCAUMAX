@@ -11,12 +11,15 @@ from qgis.PyQt.QtWidgets import (QCheckBox, QComboBox, QDateEdit, QDialog, QDoub
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsGeometry, QgsProject,
                        QgsTask, QgsWkbTypes)
 from qgis.gui import QgsMapCanvas, QgsRubberBand
+from osgeo import gdal
 
 from . import (satellite_gibs, satellite_output, satellite_radar, satellite_rainfall,
                satellite_sentinel, satellite_ssm, satellite_stats)
 from .satellite_area import boundaries, freeze_area
 from .satellite_compare import SatelliteCompare
 from .satellite_interpretation import SatelliteInterpretation
+from .satellite_burn_classification import classify_burn_probability
+from .satellite_burn_dialog import BurnReviewDialog
 from .storage_layout import results_directory
 
 
@@ -282,6 +285,8 @@ class SatelliteDialog(QDialog):
         self.save = _button('Descargar y comparar', self._download, 'satSave')
         self.open_folder = _button('Abrir carpeta', self._open_output)
         self.open_folder.setEnabled(False)
+        self.burn_review = _button('Clasificar / supervisar incendio', self._review_burn)
+        self.burn_review.hide()
         self.expand_view = QCheckBox('Ampliar visor')
         self.expand_view.setToolTip('Ocultar los controles de búsqueda para dar más espacio al mapa.')
         self.expand_view.hide()
@@ -294,6 +299,7 @@ class SatelliteDialog(QDialog):
         self.cancel.hide()
         controls.addWidget(self.save)
         controls.addWidget(self.open_folder)
+        controls.addWidget(self.burn_review)
         controls.addWidget(self.expand_view)
         controls.addStretch()
         controls.addWidget(self.progress)
@@ -519,6 +525,7 @@ class SatelliteDialog(QDialog):
         self.zone.clear()
         self._output = None
         self.open_folder.setEnabled(False)
+        self.burn_review.hide()
 
     def _reset_dates(self, *_):
         # Drop the old callback immediately, including when a network request
@@ -761,6 +768,11 @@ class SatelliteDialog(QDialog):
 
     def _show_images(self, result):
         self._offer_folder(result['folder'])
+        fire_ready = (result['product']['id'] == 's2_nbr' and
+                      len([row for row in result['rows'] if row['label'] in ('A', 'B')]) == 2)
+        self.burn_review.setVisible(fire_ready)
+        self.burn_review.setEnabled(fire_ready)
+        self._burn_result = result if fire_ready else None
         previews = result['previews']
         days = [_day(row['day']) for row in result['rows'] if row['label'] in ('A', 'B')]
         self.expand_view.show()
@@ -822,6 +834,35 @@ class SatelliteDialog(QDialog):
             self._summary(stats, pair)
             zone = 'Cuenca y buffer' if self._area.buffer_m and 'basin' not in result['rows'][0] else 'Cuenca'
             self.interpretation.set_zone(stats, zone)
+
+
+    def _review_burn(self, *_):
+        result = getattr(self, "_burn_result", None)
+        if not result or self._disposed:
+            return
+        rows = [row for row in result["rows"] if row["label"] in ("A", "B")]
+        if len(rows) != 2:
+            self.status.setText("Se necesitan dos escenas Sentinel-2 NBR para clasificar el incendio.")
+            return
+        try:
+            datasets = [gdal.Open(str(result["folder"] / row["file"]), gdal.GA_ReadOnly) for row in rows]
+            if any(ds is None for ds in datasets):
+                raise ValueError("No se pudieron abrir los GeoTIFF NBR descargados.")
+            # The classifier always receives chronological pre-fire then post-fire arrays.
+            ordered = sorted(zip(rows, datasets), key=lambda item: item[0]["day"])
+            first, second = ordered[0][1], ordered[1][1]
+            before, after = first.ReadAsArray(), second.ReadAsArray()
+            if before.shape != after.shape:
+                raise ValueError("Las escenas NBR no comparten la misma malla.")
+            valid = np.isfinite(before) & np.isfinite(after) & (before >= -1) & (before <= 1) & (after >= -1) & (after <= 1)
+            classification = classify_burn_probability(before, after, valid_mask=valid)
+            transform, projection = first.GetGeoTransform(), first.GetProjection()
+            for ds in datasets: ds = None
+            dialog = BurnReviewDialog(classification["classes"], transform, projection,
+                                      result["folder"], [item[0]["day"] for item in ordered], self)
+            dialog.exec_()
+        except (OSError, RuntimeError, ValueError, TypeError) as error:
+            QMessageBox.warning(self, "Clasificación de zonas quemadas", str(error))
 
     def _summary(self, stats, pair):
         prefix = 'Cobertura común' if pair else 'Cobertura'
