@@ -74,3 +74,26 @@ class EmsTask(QgsTask):
         callback, self.callback = self.callback, None
         if callback is not None:
             callback(self, ok)
+
+
+class FireCataloguesTask(QgsTask):
+    """Run bounded public catalogue lookups outside the Qt GUI thread."""
+    def __init__(self, dates, bbox, callback):
+        super().__init__('HidroCAUMAX · Catálogos de incendios', QgsTask.CanCancel)
+        self.dates, self.bbox, self.callback = dates, bbox, callback
+        self.rows, self.error = [], ''
+
+    def run(self):
+        from .satellite_fire_catalogues import query_catalogues
+        try:
+            self.rows = query_catalogues(self.dates,self.bbox,cancel=self.isCanceled,progress=self.setProgress)
+            return not self.isCanceled()
+        except (ValueError,TypeError,RuntimeError) as error:
+            self.error = str(error); return False
+        except InterruptedError:
+            return False
+
+    def finished(self, ok):
+        callback, self.callback = self.callback, None
+        if callback is not None:
+            callback(self, ok)

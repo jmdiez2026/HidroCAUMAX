@@ -152,6 +152,9 @@ def export_review(base, review, score, grid, dates, *, provenance=None):
                                                 queried=['sentinel2'] + sorted({
                                                     'firms_modis' if item.get('sensor', '').startswith('MODIS') else 'firms_viirs'
                                                     for item in (provenance or {}).get('firms', [])})),
+                        catalogue_access=[dict(source=row.get("source"), status=row.get("status"), scope=row.get("scope"))
+                                          for query in (provenance or {}).get("catalogue_queries", [])
+                                          for row in query.get("sources", [])],
                         provenance=provenance or {}, class_codes=CLASS_ENCODING,
                         status_codes={str(i): label for i, label in enumerate(STATUS_NAMES)},
                         valid_pixels=int(valid.sum()),

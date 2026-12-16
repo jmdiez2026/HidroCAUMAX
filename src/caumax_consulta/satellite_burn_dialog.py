@@ -1,14 +1,15 @@
 """Automatic burn proposal and independent human raster review in QGIS."""
 from pathlib import Path
+from urllib.parse import urlsplit
 from copy import deepcopy
 from osgeo import osr, gdal
 import numpy as np
 from qgis.PyQt.QtCore import Qt, QPointF, QUrl
 from qgis.PyQt.QtGui import QColor, QImage, QPixmap, QPen, QPolygonF, QDesktopServices
 from qgis.PyQt.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QComboBox, QSpinBox, QMessageBox, QFileDialog, QGraphicsView, QGraphicsScene, QGraphicsItem, QInputDialog)
+    QComboBox, QSpinBox, QMessageBox, QFileDialog, QGraphicsView, QGraphicsScene, QGraphicsItem, QInputDialog, QPlainTextEdit)
 from qgis.core import QgsApplication
-from .satellite_firms_dialog import FirmsOptions, FirmsTask, EmsTask
+from .satellite_firms_dialog import FirmsOptions, FirmsTask, EmsTask, FireCataloguesTask
 from .satellite_burn_classification import CLASSES
 from .satellite_burn_review import BurnReview, EXCLUDED, NO_DATA
 from .satellite_burn_io import COLORS, EXCLUDED_COLOR, export_review, load_review, validate_reference, reopen_saved, validate_vector_reference
@@ -184,14 +185,19 @@ class BurnReviewDialog(QDialog):
         self.provenance = deepcopy(provenance or {})
         self._firms_task = None
         self._ems_task = None
+        self._catalogue_task = None
+        self._catalogue_started = False
         self._context_dirty = False
         self._markers = []
         self._saved_history = 0
         root = QVBoxLayout(self)
         root.addWidget(QLabel('Antes / después: ' + ' / '.join(dates)))
-        info = QLabel('Propuesta automática Sentinel-2: NBR, NDVI, NDMI y MIRBI. '
-                      'SWIR nativo: 20 m. Los cinco niveles expresan evidencia heurística, no probabilidades calibradas. '
-                      'La severidad dNBR es un resultado distinto.')
+        info = QLabel('1. Automática: compara Sentinel-2 antes/después (NBR, NDVI, NDMI, MIRBI; excluye nubes, agua y sombras). '
+                      'Los cinco niveles son evidencia inicial, no porcentajes calibrados. SWIR nativo: 20 m.\n'
+                      '2. Contraste: al abrir la revisión se buscan catálogos externos; FIRMS y EMS son opcionales. Los focos y mapas gruesos son contexto, no etiquetas de píxel.\n'
+                      '3. Supervisión: confirma, corrige o excluye con pincel/polígono; se conserva intacta la propuesta. '
+                      'Calibración histórica: ajusta con ≥3 incendios y verifica con ≥2 distintos; solo exporta probabilidades si supera la prueba. '
+                      'La severidad dNBR se calcula aparte.')
         info.setWordWrap(True)
         root.addWidget(info)
         legend = QHBoxLayout()
@@ -239,7 +245,7 @@ class BurnReviewDialog(QDialog):
         self.firms = QPushButton('Consultar NASA FIRMS')
         self.firms.setEnabled(bool(self.provenance.get('bounds')))
         self.firms.clicked.connect(self._query_firms)
-        self.firms_status = QLabel('FIRMS: sin consultar · demás fuentes externas: pendientes de conexión')
+        self.firms_status = QLabel('FIRMS: sin consultar')
         self.firms_status.setWordWrap(True)
         reference = QPushButton('Evaluar referencia GeoTIFF')
         reference.clicked.connect(self._reference)
@@ -252,6 +258,97 @@ class BurnReviewDialog(QDialog):
         sources.addWidget(self.ems)
         root.addWidget(self.firms_status)
         root.addLayout(sources)
+        extra = QHBoxLayout()
+        self.catalogues = QPushButton('Actualizar fuentes externas')
+        self.catalogues.setEnabled(bool(self.provenance.get('bounds')))
+        self.catalogues.clicked.connect(self._query_catalogues)
+        self.catalogue_results = QPushButton('Ver resultados de fuentes')
+        self.catalogue_results.clicked.connect(self._show_catalogues)
+        self.catalogue_status = QLabel('Catálogos externos: sin consultar')
+        self.catalogue_status.setWordWrap(True)
+        calibration = QPushButton('Calibración histórica')
+        calibration.clicked.connect(self._calibration)
+        extra.addWidget(self.catalogues); extra.addWidget(self.catalogue_results); extra.addWidget(calibration)
+        root.addWidget(self.catalogue_status); root.addLayout(extra)
+        self._render_catalogue_status()
+
+    def _calibration(self):
+        from .satellite_burn_calibration_dialog import calibration_menu
+        calibration_menu(self)
+
+    def _render_catalogue_status(self):
+        queries = self.provenance.get('catalogue_queries', [])
+        self.catalogue_results.setEnabled(bool(queries))
+        if queries:
+            rows = queries[-1].get('sources', [])
+            ok = sum(r.get('status') == 'queried' for r in rows)
+            partial = sum(r.get('status') == 'partial' for r in rows)
+            self.catalogue_status.setText(f'Catálogos externos: {ok}/{len(rows)} consultados, {partial} parciales. Solo metadatos/contexto.')
+        else:
+            self.catalogue_status.setText('Catálogos externos: sin consultar')
+
+    def _query_catalogues(self):
+        if self._catalogue_task is not None:
+            return
+        task = self._catalogue_task = FireCataloguesTask(self.dates, self.provenance['bounds'], self._catalogues_finished)
+        self.catalogues.setEnabled(False)
+        self.catalogue_status.setText('Consultando catálogos externos…')
+        if not QgsApplication.taskManager().addTask(task):
+            self._catalogue_task = None
+            self.catalogues.setEnabled(True); self._render_catalogue_status()
+
+    def _catalogues_finished(self, task, ok):
+        if task is not self._catalogue_task:
+            return
+        self._catalogue_task = None; self.catalogues.setEnabled(True)
+        if not ok:
+            self._render_catalogue_status()
+            self.catalogue_status.setText('Fuentes externas: '+(task.error or 'Consulta cancelada.')); return
+        self.provenance.setdefault('catalogue_queries', []).append(dict(dates=list(self.dates), bounds=list(task.bbox), sources=task.rows))
+        self._context_dirty = True
+        self._render_catalogue_status()
+
+    @staticmethod
+    def _official_link(value):
+        try:
+            u=urlsplit(value)
+            return u.scheme=='https' and u.netloc in (
+                'datos.gob.es','browser.dataspace.copernicus.eu','search.earthdata.nasa.gov',
+                'land.copernicus.eu','forest-fire.emergency.copernicus.eu','servicio.mapa.gob.es',
+                'www.miteco.gob.es','www.juntadeandalucia.es')
+        except (TypeError,ValueError):
+            return False
+
+    def _show_catalogues(self):
+        queries=self.provenance.get('catalogue_queries',[])
+        if not queries:
+            return
+        report = QDialog(self); report.setWindowTitle('Fuentes externas · Resultados de catálogos'); report.resize(900, 600)
+        layout = QVBoxLayout(report)
+        note = QLabel('Productos y escenas candidatos. Comprueba cobertura, fechas, licencia y resolución antes de importarlos. No se modifican las clasificaciones.')
+        note.setWordWrap(True); layout.addWidget(note)
+        details = QPlainTextEdit(); details.setReadOnly(True)
+        lines = []
+        links = QComboBox()
+        for row in queries[-1]['sources']:
+            lines.append(row['name'] + ' — ' + ({'queried':'consulta realizada','partial':'consulta parcial','unavailable':'no disponible'}.get(row['status'],'desconocido')))
+            lines.append(row['note'])
+            if row['limited']:
+                lines.append('Resultados limitados; no es una búsqueda exhaustiva.')
+            for item in row['rows']:
+                lines.append('  ' + ' · '.join(str(v) for k,v in item.items() if k != 'catalogue_url'))
+                if self._official_link(item.get('catalogue_url','')):
+                    links.addItem(row['name']+' · '+str(item.get('title') or item.get('id')), item['catalogue_url'])
+            for link in row['links']:
+                if self._official_link(link):
+                    links.addItem(row['name']+' · '+link, link)
+            lines.append('')
+        details.setPlainText('\n'.join(lines)); layout.addWidget(details)
+        layout.addWidget(links)
+        button=QPushButton('Abrir recurso oficial'); button.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(links.currentData())) if links.currentData() else None)
+        layout.addWidget(button)
+        close=QPushButton('Cerrar'); close.clicked.connect(report.accept); layout.addWidget(close)
+        report.exec_()
 
     @classmethod
     def from_saved(cls, folder, parent=None):
@@ -264,6 +361,7 @@ class BurnReviewDialog(QDialog):
         dialog.editor.refresh()
         dialog._saved_history = len(review.history)
         dialog._render_firms()
+        dialog._render_catalogue_status()
         return dialog
 
     def _reference(self):
@@ -380,7 +478,7 @@ class BurnReviewDialog(QDialog):
         inverse = gdal.InvGeoTransform(self.grid['gt'])
         queries = self.provenance.get('firms', [])
         if not queries:
-            self.firms_status.setText('FIRMS: sin consultar · otras fuentes externas pendientes')
+            self.firms_status.setText('FIRMS: sin consultar')
             return
         count = sum(len(q['points']) for q in queries)
         for query in queries:
@@ -399,6 +497,9 @@ class BurnReviewDialog(QDialog):
     def showEvent(self, event):
         super().showEvent(event)
         self.editor.fit()
+        if not self._catalogue_started and self.provenance.get('ready') and self.provenance.get('bounds') and not self.provenance.get('catalogue_queries'):
+            self._catalogue_started = True
+            self._query_catalogues()
 
     def _update_status(self):
         valid = self.review.automatic != NO_DATA
@@ -440,6 +541,7 @@ class BurnReviewDialog(QDialog):
             self.editor.clear_polygon()
             self.editor.refresh()
             self._render_firms()
+            self._render_catalogue_status()
             self._saved_history = len(self.review.history)
             self._context_dirty = False
         except (ValueError, OSError, RuntimeError) as error:
@@ -467,4 +569,8 @@ class BurnReviewDialog(QDialog):
             self._ems_task.callback = None
             self._ems_task.cancel()
             self._ems_task = None
+        if self._catalogue_task is not None:
+            self._catalogue_task.callback = None
+            self._catalogue_task.cancel()
+            self._catalogue_task = None
         super().reject()

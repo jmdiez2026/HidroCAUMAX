@@ -53,6 +53,30 @@ class ReviewDialogTests(unittest.TestCase):
             dialog._saved_history = len(dialog.review.history)
             dialog.close()
 
+    def test_catalogue_result_is_context_and_keeps_classes(self):
+        from caumax_consulta.satellite_firms_dialog import FireCataloguesTask
+        crs=osr.SpatialReference(); crs.ImportFromEPSG(25830)
+        original=np.array([[0,4],[2,1]],np.int8)
+        with tempfile.TemporaryDirectory() as temp:
+            bounds=[-5,36.8,-4.8,37]
+            dialog=BurnReviewDialog(original,(400000,20,0,4500000,0,-20),crs.ExportToWkt(),
+                       temp,['2025-07-01','2025-08-01'],provenance={'bounds':bounds,'ready':True})
+            with patch.object(dialog,'_query_catalogues') as query:
+                dialog.show(); self.app.processEvents()
+                query.assert_called_once()
+            task=FireCataloguesTask(dialog.dates,bounds,dialog._catalogues_finished)
+            dialog._catalogue_task=task
+            task.rows=[dict(source='effis',name='EFFIS',status='queried',rows=[],scope='catalogue',limited=False,note='context',links=[])]
+            task.finished(True)
+            self.assertTrue(dialog.catalogue_results.isEnabled())
+            self.assertEqual(dialog.provenance['catalogue_queries'][0]['sources'][0]['source'],'effis')
+            np.testing.assert_array_equal(original,dialog.review.automatic)
+            np.testing.assert_array_equal(original,dialog.review.reviewed)
+            self.assertFalse(dialog._official_link('file:///etc/passwd'))
+            self.assertFalse(dialog._official_link('https://datos.gob.es.evil.example/'))
+            self.assertTrue(dialog._official_link('https://datos.gob.es/es/catalogo'))
+            dialog._context_dirty=False; dialog.close()
+
     def test_firms_context_does_not_change_automatic_or_reviewed(self):
         from caumax_consulta.satellite_firms_dialog import FirmsTask
         crs = osr.SpatialReference(); crs.ImportFromEPSG(4326)
