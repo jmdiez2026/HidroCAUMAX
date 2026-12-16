@@ -1,3 +1,11 @@
+# Beta en desarrollo · Clasificación y supervisión de áreas quemadas (16/12/2026)
+
+- En el diálogo Satélite, tras descargar dos fechas Sentinel-2 NBR, se habilita «Clasificar / supervisar incendio».
+- La clasificación automática preliminar combina el cambio NBR cronológico. La salida contiene cinco niveles ordinales de evidencia y una clase sin datos; no es una probabilidad calibrada.
+- La revisión permite confirmar, pintar/corregir píxeles y revertir la revisión. Se exportan por separado los GeoTIFF automático y supervisado y el historial JSON.
+- Esta funcionalidad es beta, no se ha validado todavía en QGIS ni con incendios independientes. Las fuentes auxiliares (NDVI, NDMI, MIRBI, focos térmicos, EFFIS/FIRMS y cartografía oficial) no están aún conectadas automáticamente.
+- La versión estable sigue siendo 1.0.152. No se modifica la versión oficial.
+
 # HidroCAUMAX 1.0.152 · Vista 3D a escala real y cinco productos de satélite (16/12/2026)
 
 - **Vista 3D** abre el terreno a **1× real**. **Inicio** restablece esa escala. Se conservan las opciones 3×, 5×, 7× y 10×. Para ver estos cambios en una cuenca anterior, genera de nuevo la vista.
