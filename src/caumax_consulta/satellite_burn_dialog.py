@@ -79,11 +79,14 @@ class _RasterEditor(QLabel):
         self._dragging = False
 
 class BurnReviewDialog(QDialog):
-    def __init__(self, automatic, geotransform, projection, output_folder, dates, parent=None):
+    def __init__(self, automatic, geotransform, projection, output_folder, dates, parent=None, score=None):
         super().__init__(parent)
         self.setWindowTitle("HidroCAUMAX · Zonas quemadas · Clasificación y supervisión")
         self.resize(1050, 760)
         self.review = BurnReview(automatic)
+        self.score = None if score is None else np.asarray(score, dtype=np.float32).copy()
+        if self.score is not None and self.score.shape != self.review.automatic.shape:
+            raise ValueError('La puntuación debe compartir la malla de clasificación.')
         self.geotransform, self.projection = geotransform, projection
         self.output_folder = Path(output_folder)
         root = QVBoxLayout(self)
@@ -135,17 +138,28 @@ class BurnReviewDialog(QDialog):
                            options=["TILED=YES", "COMPRESS=DEFLATE"] )
         if ds is None: raise OSError("No se pudo crear " + str(path))
         ds.SetGeoTransform(self.geotransform); ds.SetProjection(self.projection)
-        ds.SetMetadata({"HIDROCAUMAX_PRODUCT":"BURNT_AREA_CLASSIFICATION", "CLASSIFICATION":description})
+        ds.SetMetadata({"HIDROCAUMAX_PRODUCT":"BURNT_AREA_CLASSIFICATION", "CLASSIFICATION":description, "CODE_NO_DATA":"255", "CODE_EXCLUDED":"254", "CODE_VERY_LOW":"0", "CODE_LOW":"1", "CODE_MEDIUM":"2", "CODE_HIGH":"3", "CODE_VERY_HIGH":"4"})
         ds.GetRasterBand(1).SetNoDataValue(255)
         ds.GetRasterBand(1).WriteArray(np.where(array == NO_DATA, 255, array).astype(np.uint8))
         ds.FlushCache(); ds = None
         if not path.is_file() or path.stat().st_size == 0: raise OSError("No se verificó el archivo " + str(path))
+    def _write_score(self, path):
+        if self.score is None:
+            return
+        ds = gdal.GetDriverByName("GTiff").Create(str(path), self.score.shape[1], self.score.shape[0], 1, gdal.GDT_Float32, options=["TILED=YES", "COMPRESS=DEFLATE", "PREDICTOR=3"])
+        if ds is None: raise OSError("No se pudo crear la puntuación de evidencia.")
+        ds.SetGeoTransform(self.geotransform); ds.SetProjection(self.projection)
+        ds.SetMetadata({"HIDROCAUMAX_PRODUCT":"BURNT_AREA_EVIDENCE", "SCORE_KIND":"HEURISTIC_NOT_CALIBRATED_PROBABILITY"})
+        band = ds.GetRasterBand(1); band.SetNoDataValue(-9999.)
+        band.WriteArray(np.where(np.isfinite(self.score), self.score, -9999.).astype(np.float32))
+        ds.FlushCache(); ds = None
     def _save(self):
         folder = self.output_folder / "revision_incendios"
         folder.mkdir(parents=True, exist_ok=True)
         try:
             self._write(folder / "clasificacion_automatica.tif", self.review.automatic, "AUTOMATIC_HEURISTIC")
             self._write(folder / "clasificacion_supervisada.tif", self.review.reviewed, "USER_REVIEWED")
+            self._write_score(folder / "puntuacion_evidencia_heuristica.tif")
             import json
             (folder / "historial_revision.json").write_text(json.dumps(self.review.snapshot()["history"], ensure_ascii=False, indent=2), encoding="utf-8")
         except Exception as error:
