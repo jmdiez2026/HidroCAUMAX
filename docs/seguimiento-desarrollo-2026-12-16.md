@@ -162,3 +162,14 @@ Este inventario reúne los acuerdos recuperables en el chat actual y los anteced
 - La interfaz de supervisión muestra el catálogo de fuentes y guarda también `puntuacion_evidencia_heuristica.tif`, además de las dos clasificaciones y el historial.
 - Añadidas/actualizadas pruebas para MIRBI, fuentes FIRMS, validación, catálogo de productos y clasificación.
 - Limitaciones: el catálogo no implica que EFFIS, CLMS, HLS, Sentinel-1, EGIF o EMS ya se consulten automáticamente; FIRMS dispone de cliente API pero aún no está cableado a la consulta por cuenca/fecha en la interfaz. No se ha descargado ni validado un conjunto histórico español. Las métricas están implementadas, pero no se han calculado sobre incendios reales. No se han ejecutado pruebas en QGIS en este entorno.
+
+
+### Revisión final de alcance de los cinco puntos solicitados
+
+1. **Índices:** conectado dNBR + NDVI + NDMI + MIRBI al flujo NBR; MIRBI tiene rampa propia. Implementado en código, pendiente de ejecutar pruebas.
+2. **Fuentes externas:** catálogo documentado y cliente NASA FIRMS implementado con API key. La consulta FIRMS todavía no se dispara automáticamente desde la interfaz ni se integra espacialmente como evidencia contextual. EFFIS, CLMS, HLS, Sentinel-1, EGIF y EMS aún no tienen conectores de descarga en el flujo.
+3. **Edición cartográfica:** disponible una herramienta raster básica con pincel, confirmación, reclasificación, exclusión y reversión. No es todavía un editor vectorial de polígonos ni tiene zoom/pan avanzado.
+4. **Pruebas QGIS:** se han añadido pruebas unitarias de MIRBI, fuentes, validación y clasificación. No hay ejecución de CI para estos commits ni ejecución local QGIS desde este entorno; la interfaz debe probarse antes de entregar una beta instalable.
+5. **Validación histórica:** implementadas métricas de evaluación, pero no se ha descargado ni procesado todavía un conjunto de incendios históricos independientes. No hay resultados de precisión ni calibración. La puntuación sigue siendo heurística y no probabilidad estadística.
+
+No se considera terminado el conjunto de cinco puntos. Mantener la versión estable intacta y no publicar una versión beta como validada hasta ejecutar las pruebas y contrastar incendios reales.
