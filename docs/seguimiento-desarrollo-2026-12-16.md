@@ -58,3 +58,51 @@ El [sistema europeo EFFIS](https://forest-fire.emergency.copernicus.eu/about-eff
 ### Supervisión por JM
 
 Conservar la clasificación automática con fechas, escenas, fuentes, máscara de calidad, versión del modelo y criterios aplicados. Permitir a JM comparar antes y después, comprobar por qué se asignó cada nivel, confirmar, corregir o dejar pendiente una zona. Guardar la revisión como capa independiente con historial. Calcular las hectáreas de ambas versiones dentro de la cuenca y detallar la superficie sin datos. Verificar el mismo flujo en IC-5.2 y SNCZI antes de publicar.
+
+
+## Inventario consolidado de los trabajos mencionados en los chats disponibles
+
+Este inventario reúne los acuerdos recuperables en el chat actual y los antecedentes técnicos visibles en ramas y commits de GitHub. No representa una recuperación del historial privado de otros chats ni del chat de voz.
+
+### Vista 3D y ventanas
+
+- Aviso de resolución: commit `5478e3e06b2f8d6c981083fdf91a83722536c6ea`, rama `fix/aviso-resolucion-vista3d`. Mensaje para indicar una resolución superior a 5 × 5 m cuando se excedan 8192 píxeles por lado o 20 millones de celdas. La adaptación del visor para elegir automáticamente o permitir 25 m está pendiente; no cambiar el MDT hidrológico.
+- Redimensionamiento desde los cuatro lados y las cuatro esquinas: commit `4a331d660aea8512535712b3e5bbdee044df5a23`. Se conectó el helper `dialog_edge_resize` desde `native_dialog_resize.py`. Falta comprobar en QGIS los ocho puntos y verificar que los controles interiores se adaptan.
+- No dar por terminada ninguna de estas dos tareas solo por existir un commit; falta prueba funcional en QGIS.
+
+### Satélite e incendios: antecedentes encontrados en GitHub
+
+- La rama `satelite-incendios-humedad-vegetacion` contiene el commit `a64738a9c42620e60f1cc5e585cd1ecb15903cd9` (15-12-2026): dNBR cronológico, humedad SMAP y fechas relativas. Su mensaje registra 57 pruebas del módulo Satélite y 17 de barra de herramientas superadas localmente en QGIS, con consultas de red simuladas. Verificar su relación con la rama de trabajo antes de integrar.
+- La rama `feature/dnbr-severidad-incendios` contiene `satellite_fire_severity.py` y `tests/test_satellite_fire_severity.py` (commits `559ff09b1510416650fa32957c552f231500657b` y `6c1fc2e64104bf1cd7fa1aab2a7271427f057f12`). Implementa dNBR = NBR antes − NBR después y siete clases orientativas de regeneración/severidad. Incluye pruebas de signo, umbrales y no inferencia automática de P0. Es severidad espectral, NO probabilidad de zona quemada ni clasificación supervisada. No asumir que está integrado en `fix/aviso-resolucion-vista3d` o en `main`.
+- El módulo Sentinel-2 actual descarga B04, B03, B02, B08, B11, B12 y SCL; calcula RGB, NDVI, NDMI, NBR y BSI. La SCL se usa para excluir clases de nubes/sombras según la máscara existente. La máscara general no es aún una máscara específica de incendios (por ejemplo, agua/nieve requieren tratamiento explícito).
+- El comparador actual permite A/B, cortina, lado a lado y diferencia. El dNBR cronológico se describe en la interpretación, pero no existe en el diálogo actual una herramienta de clasificación probabilística automática ni un editor supervisado de polígonos/píxeles.
+- El resumen de fuentes y metodología de la sección anterior es documentación de diseño, no conectores ya programados. No afirmar que HidroCAUMAX consulta automáticamente FIRMS, EFFIS, EGIF, REDIAM, CLMS, FireCCIS311, HLS, Sentinel-1, PNOA o inventarios autonómicos.
+
+### Buffers y cálculos hidrológicos
+
+- Confirmado: MDT 2 × 2 m → buffer 20 m (se descarta 25 m); resolución inferior a 2 m → buffer 10 m.
+- Pendiente: recuperar reglas para resoluciones superiores a 2 m y definir si el cambio afecta al buffer de recorte, a otros buffers o a ambos. La función localizada `_clip_buffer_metres()` no debe alterarse sin revisar todos sus consumidores.
+- El buffer configurable del panel Satélite y el buffer independiente de P0 interno no deben modificarse por inferencia.
+- Los componentes comunes deben comprobarse en IC-5.2 y SNZI según `AGENTS.md`; conservar los cálculos específicos de cada método.
+
+### Clasificación de zonas quemadas: especificación pendiente de implementar
+
+1. Buscar y evaluar los recursos pertinentes para cada zona y fechas disponibles; registrar fuente, fecha, resolución, cobertura, licencia, dependencia entre fuentes y limitaciones.
+2. Generar primero una clasificación automática de probabilidad de zona quemada en cinco niveles: muy baja, baja, media, alta y muy alta. Mantener una clase separada «sin datos/no concluyente».
+3. No confundir la probabilidad de que haya ardido con la severidad dNBR, el riesgo futuro de incendio ni los efectos hidrológicos.
+4. Mostrar después una fase de supervisión de JM que permita confirmar, reclasificar o marcar como inciertas las zonas; conservar sin sobrescribir el resultado automático y el historial de ediciones.
+5. Solo llamar «probabilidad» a los niveles si el modelo está calibrado y validado en incendios independientes. Hasta entonces, denominarlos niveles de evidencia/confianza, sin porcentajes ficticios.
+6. Evaluar por incendios completos separados entre entrenamiento, calibración y prueba; medir precisión, exhaustividad, falsas alarmas, omisiones, IoU/Dice, error de superficie y calibración (Brier/curvas de fiabilidad).
+7. Probar cambios espectrales NBR/dNBR, MIRBI, NDVI, NDMI y, tras evaluar su utilidad y escala, radar Sentinel-1, focos térmicos y productos de área quemada. Evitar fuga de información y doble contabilización de fuentes derivadas de la misma escena.
+8. Exportar capas automáticas y supervisadas, superficies por clase en ha y %, fuentes/fechas/calidad y metadatos del modelo. Mantener resolución nativa; no fingir precisión de 20 m al incorporar referencias de 300 m o 30 m.
+
+### Estado real a la fecha de este registro
+
+- Documentación de requisitos y fuentes: registrada en esta rama.
+- Código de clasificación dNBR/severidad: existe en otra rama; integración y pruebas en la rama de trabajo pendientes.
+- Clasificación probabilística automática: no implementada.
+- Herramienta de supervisión y corrección manual: no implementada.
+- Integración de los recursos externos enumerados: no implementada.
+- Adaptación funcional de Vista 3D y pruebas del redimensionamiento: pendientes.
+- Cambio de buffers: parcialmente especificado; implementación pendiente.
+- No fusionar a `main` ni afirmar pruebas no ejecutadas en este entorno.
