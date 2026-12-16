@@ -3,7 +3,7 @@ import unittest
 
 import numpy as np
 
-from caumax_consulta.satellite_reading import colour_observation, reading
+from caumax_consulta.satellite_reading import basin_values, colour_observation, reading
 
 
 class InterpretationTests(unittest.TestCase):
@@ -79,3 +79,20 @@ class InterpretationTests(unittest.TestCase):
         self.assertIn('tasa', text)
         self.assertIn('menor que la malla', text)
         self.assertNotIn('mm en', text)
+
+    def test_class_bounds_are_rounded_outwards_and_never_averaged_to_a_point(self):
+        sample = dict(unit='mm/h', intervals={'mean': [.413914, .438442],
+                                              'max': [53.0884, None], 'min': [.1, .1059]})
+        self.assertEqual(basin_values(sample), ('0,4139–0,4385', '≥ 53,0884', '0,1–0,1059'))
+
+    def test_basin_only_with_partial_radar_coverage_and_no_signal(self):
+        sample = dict(covered_cells=10, cells=12, valid_cells=3, valid_pct=25., unit='mm',
+                      intervals=dict(mean=[1, 2], min=[.5, 1], max=[2, 4]))
+        self.rows[0]['basin'] = sample
+        self.rows[1]['basin'] = dict(sample, valid_cells=0, intervals={})
+        self.stats = dict(valid_cells=10, valid_pct=100 * 10 / 12)
+        text = self.report('aemet_rn1')
+        self.assertIn('Media 1–2 mm · Máximo 2–4 mm · Mínimo 0,5–1 mm', text)
+        self.assertIn('25,0 % de la cuenca', text)
+        self.assertIn('Sin ecos cuantificables', text)
+        self.assertNotIn('Media 0,00 mm', text)

@@ -130,3 +130,27 @@ class InternalPoHighlightTests(unittest.TestCase):
         self.project.removeMapLayer(self.layer_id)
         self.assertIsNone(self.highlight._item)
         self.assertIsNone(self.highlight._mask)
+
+    def test_internal_selection_keeps_the_small_polygon_inside_a_mixed_cell(self):
+        case = self.case
+        case.configure(500, boundary=(1, 1, 2, 2))
+        case.uses = case.clc(('32311', (1, 1, 1.18, 2)), ('32312', (1.18, 1, 2, 2)))
+        result = case.compute(case.folder / 'mixed.tif')
+        self.state.update(basin_fingerprint=basin_fingerprint(case.analysis),
+                          po_internal_result=result['stats'])
+        self.dialog.analysis = case.analysis
+        self.table.set_rows(result['rows'])
+        layer = QgsRasterLayer(result['stats']['source_path'], 'Po de celda mixta', 'gdal')
+        self.project.addMapLayer(layer)
+        self.addCleanup(self.project.removeMapLayer, layer.id())
+        self.dialog._active_clip_layer.return_value = layer
+        self.canvas.setExtent(self.to_map.transformBoundingBox(layer.extent()))
+        self.table.cellClicked.emit(2, 2)
+        image = self.image()
+        # marked() uses 5 m units, hence x=100..200 spans the new 500 m cell.
+        self.assertTrue(self.marked(image, 105, 150))
+        self.assertFalse(self.marked(image, 155, 150))
+        self.table.cellClicked.emit(3, 2)
+        image = self.image()
+        self.assertFalse(self.marked(image, 105, 150))
+        self.assertTrue(self.marked(image, 155, 150))

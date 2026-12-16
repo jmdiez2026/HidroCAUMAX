@@ -9,14 +9,14 @@ from uuid import uuid4
 from osgeo import gdal, ogr, osr
 
 from .basin_hydrology import _reference
-from .clc2000_source import CLC_LEGEND
+from .clc2000_source import CLC_LEGEND, fetch_detailed_clc
 
 
 _CODE_FIELDS = ('clc_code', 'codigo_clc', 'corine_code', 'corine_cod', 'code_00', 'code_2000', 'clc2000', 'clc00',
-                'clc_codi', 'cod_00', 'cod_clc', 'codigo', 'code')
-_NATIONAL_FIELDS = ('clc_nac', 'code_5', 'clc5', 'cod_5', 'codigo_5', 'code_00_5')
+                'clc_codi', 'cod_00', 'cod_clc', 'code00_3', 'codigo', 'code')
+_NATIONAL_FIELDS = ('clc_nac', 'code_5', 'clc5', 'cod_5', 'codigo_5', 'code_00_5', 'code00_5')
 _NAME_FIELDS = ('land_use', 'uso_suelo', 'nom00siu', 'label3', 'label', 'descr', 'description', 'descripcio',
-                'name', 'uso')
+                'desc00_3', 'name', 'uso')
 
 
 CLC_NAMES = {code: name for code, (name, _) in CLC_LEGEND.items()}
@@ -291,6 +291,15 @@ def clip_basin(geometry_wkb, crs_wkt, *, buffer_m=0, cancelled=_not_cancelled,
     source_crs.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
     extent = _bounds(buffered, _transformation(basin_crs, source_crs))
     try:
+        detail = fetch_detailed_clc(extent, cancelled)
+        if detail is not None:
+            crop = _crop_document(detail, source_crs, basin_crs, basin, buffered, buffer_zone, cancelled)
+            if _complete_detail(crop, buffer_zone, cancelled):
+                return crop
+    except (RuntimeError, ValueError):
+        # A partial regional inventory must never replace full basin coverage.
+        _check_cancelled(cancelled)
+    try:
         document = fetch_clc2000(extent, cancelled=cancelled)
         return _crop_document(document, source_crs, basin_crs, basin, buffered, buffer_zone, cancelled)
     except (RuntimeError, ValueError) as service_error:
@@ -306,6 +315,18 @@ def clip_basin(geometry_wkb, crs_wkt, *, buffer_m=0, cancelled=_not_cancelled,
             return _crop_document(document, wms_crs, basin_crs, basin, buffered, buffer_zone, cancelled)
         except (RuntimeError, ValueError) as wms_error:
             raise RuntimeError(f'{service_error} · WMS histórico IGN ({wms_error})') from wms_error
+
+
+def _complete_detail(crop, buffer_zone, cancelled):
+    if not crop.features or crop.uncovered_km2 > max(1e-8, crop.area_km2 * 1e-8):
+        return False
+    if buffer_zone is not None:
+        areas = [(item.national_code, item.name, ogr.CreateGeometryFromWkb(item.geometry_wkb))
+                 for item in crop.buffered_features]
+        band = _summary(areas, buffer_zone.GetArea(), cancelled)
+        if band.uncovered_km2 > max(1e-8, band.area_km2 * 1e-8):
+            return False
+    return all(item.national_code for item in (*crop.features, *crop.buffered_features))
 
 
 def _crop_document(document, source_crs, basin_crs, basin, buffered, buffer_zone, cancelled):

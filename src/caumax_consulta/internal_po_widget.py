@@ -24,6 +24,16 @@ def _clc(row):
     return str(row.get('clc_code') or row['code'])[:3]
 
 
+def _clc_origin(codes, assumptions):
+    codes = {str(code) for code in codes}
+    if not codes:
+        return ''
+    national = sum(len(code) == 5 for code in codes)
+    general = sum(len(code) == 3 for code in codes)
+    assumed = '1 asignación supuesta' if assumptions == 1 else f'{assumptions} asignaciones supuestas'
+    return f'Origen CLC2000 · {national} de 5 cifras · {general} de 3 cifras (generales) · {assumed}.'
+
+
 def detail_button(parent, title, *, expanded=False):
     button = QToolButton(parent)
     button.setText('Ver tabla detallada')
@@ -41,7 +51,7 @@ class InternalPoTable(QTableWidget):
 
     height_changed = pyqtSignal()
     highlight_requested = pyqtSignal(tuple)
-    LINKED = True
+    REFERENCE = False
     HEADINGS = ('Grupo\nhidrológico', 'Código', 'Descripción', 'Pendiente\n(%)',
                 'Laboreo\nR/N', 'Umbral\nPo (mm)', 'Superficie\n(km²)', 'Superficie\n(%)')
     COMPACT = HEADINGS[:5] + ('Po\n(mm)', 'Sup.\n(km²)', 'Sup.\n(%)')
@@ -50,7 +60,7 @@ class InternalPoTable(QTableWidget):
 
     def __init__(self, parent):
         super().__init__(2, len(self.HEADINGS), parent)
-        self.setObjectName('HidroCAUMAXPoInternalTable' if self.LINKED else 'HidroCAUMAXPoReferenceTable')
+        self.setObjectName('HidroCAUMAXPoReferenceTable' if self.REFERENCE else 'HidroCAUMAXPoInternalTable')
         self.setEditTriggers(self.NoEditTriggers)
         self.setSelectionBehavior(self.SelectRows)
         self.setSelectionMode(self.SingleSelection)
@@ -63,16 +73,17 @@ class InternalPoTable(QTableWidget):
             header.setMinimumSectionSize(0)
             header.setSectionResizeMode(QHeaderView.Fixed)
         self._rows = ()
-        if self.LINKED:
-            self.cellClicked.connect(self._clicked)
+        self.cellClicked.connect(self._clicked)
         self.set_rows([])
 
     def _clicked(self, index, column):
-        if index < 2:
+        if not 2 <= index < len(self._rows) + 2:
             return
         row = self._rows[index - 2]
         fields = ('group', 'code', 'description', 'slope', 'tillage')
-        count = 1 if column == 0 else 3 if column <= 2 else 5
+        if self.REFERENCE:
+            fields += ('po', 'internal_po')
+        count = 1 if column == 0 else 3 if column <= 2 and not self.REFERENCE else len(fields)
         self.highlight_requested.emit(tuple(row[key] for key in fields[:count]))
 
     def select_key(self, key, *, group=False):
@@ -124,6 +135,18 @@ class InternalPoTable(QTableWidget):
     def _cells(self, row):
         return (row['group'], row['code'], row['description'], row['slope'], row['tillage'],
                 _number(row['po']), _number(row['area_km2']), _number(row['percent']))
+
+    def summary_text(self, origin):
+        # A polygon can miss all cell centres. Count the codes that actually
+        # appear in this table, independently of the source inventory.
+        count = len({str(row['code']) for row in self._rows if str(row['code']).isdigit()})
+        if not count:
+            return ''
+        codes = '1 código SNCZI' if count == 1 else f'{count} códigos SNCZI distintos'
+        text = f'{codes} en {len(self._rows)} {"fila" if len(self._rows) == 1 else "filas"}'
+        if self.REFERENCE:
+            text += ' al cruzar las clases internas con el Po del ráster'
+        return text + '.' + ('\n' + origin if origin else '')
 
     def _tooltip(self, row, column):
         area = ('todo el grupo hidrológico' if column == 0 else
@@ -209,6 +232,9 @@ class InternalPoPanel(QWidget):
         heading.addWidget(self.rules_button)
         heading.addWidget(self.details_button)
         layout.addLayout(heading)
+        self.summary = self._text(self)
+        self.summary.hide()
+        layout.addWidget(self.summary)
         self.table = InternalPoTable(self)
         self.table.height_changed.connect(self.height_changed)
         layout.addWidget(self.table)
@@ -235,6 +261,7 @@ class InternalPoPanel(QWidget):
             layout.addWidget(section)
 
     def _expand(self, expanded):
+        self.summary.setVisible(expanded and bool(self.summary.text()))
         self.table.setVisible(expanded)
         self.notes.setVisible(expanded and bool(self.notes.text()))
         self.rules_button.setVisible(expanded)
@@ -266,6 +293,11 @@ class InternalPoPanel(QWidget):
         self._choices = {str(code): opts for code in info.get('codes', [])
                          if len(opts := options_for(code)) > 1}
         self._overrides = info.get('overrides', {})
+        origin = _clc_origin(info.get('codes', []), len(self._choices.keys() - self._overrides.keys()))
+        self.summary.setText(self.table.summary_text(origin))
+        self.summary.setVisible(self.details_button.isChecked() and bool(self.summary.text()))
+        for section in self.references.values():
+            section.set_origin(origin)
         self.rules_button.setEnabled(bool(self._choices))
         self.notes.setText('\n'.join(info.get('notes', [])))
         self.notes.setVisible(self.details_button.isChecked() and bool(self.notes.text()))

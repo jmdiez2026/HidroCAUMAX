@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 import math
 
+from qgis.PyQt.QtGui import QTransform
 from qgis.core import (QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsCsException,
                        QgsGeometry, QgsProject, QgsUnitTypes, QgsVectorLayer, QgsWkbTypes)
 
@@ -34,6 +35,15 @@ class StudyArea:
             raise ValueError('La malla es demasiado grande. Aumenta el tamaño de píxel o reduce el buffer.')
         return dict(width=width, height=height, wkt=self.wkt,
                     gt=(x0 * resolution, resolution, 0., y0 * resolution, 0., -resolution))
+
+    def outline(self, grid):
+        """Map every ring to the unit image, including the grid's alignment margins."""
+        geometry = QgsGeometry()
+        geometry.fromWkb(self.basin_polygon)
+        x0, dx, _, y0, _, dy = grid['gt']
+        sx, sy = 1 / (dx * grid['width']), 1 / (dy * grid['height'])
+        transform = QTransform(sx, 0., 0., sy, -x0 * sx, -y0 * sy)
+        return transform.map(geometry.constGet().asQPainterPath())
 
 
 def boundaries(project, active=None):

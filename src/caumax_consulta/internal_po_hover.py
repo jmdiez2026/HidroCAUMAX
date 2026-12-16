@@ -127,6 +127,21 @@ def cell_lines(layer, point, state):
         return []
     label = labels[int(cell[0, 0])]
     rows = ((state or {}).get('po_internal_info') or {}).get('rows', ())
+    if label.get('parts'):
+        # A coarse cell can contain several SNCZI thresholds. Identify the
+        # polygon under the pointer independently of the displayed cell mean.
+        from osgeo import ogr
+        position = ogr.Geometry(ogr.wkbPoint)
+        position.AddPoint_2D(point.x(), point.y())
+        for component, fraction, wkb in label['parts']:
+            if ogr.CreateGeometryFromWkb(bytes.fromhex(wkb)).Intersects(position):
+                part = labels[component]
+                lines = _lines(part, part['po'], abs(gt[1] * gt[5]), rows, outside)
+                lines[0] = f"Grupo hidrológico {part['group']} · Po de la celda = {_number(value, 3)} mm"
+                lines.insert(2, f"Po SNCZI del uso · {_number(part['po'], 3)} mm "
+                             f"({_number(fraction * 100, 2)} % de la parte de cuenca en la celda)")
+                return lines
+        return []
     return _lines(label, value, abs(gt[1] * gt[5]), rows, outside)
 
 

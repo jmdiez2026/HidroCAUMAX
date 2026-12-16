@@ -402,9 +402,9 @@ class CropEditorDialog(QDialog):
             self._map_tool.cellsPicked.connect(self._pick_cells)
             self._map_tool.contextRequested.connect(self._request_map_value)
             self._map_tool.editRequested.connect(self._request_map_value)
-        help_text = ('En el mapa, haz clic en una celda, usa Ctrl+clic para añadir o quitar celdas '
-                     'o arrastra para seleccionar una zona. Haz clic derecho en una celda '
-                     'seleccionada para editar sus valores. ' if self._map_tool else '')
+        help_text = ('Haz clic o arrastra para seleccionar. Ctrl+arrastrar añade zonas y conserva los '
+                     'solapes. Ctrl+clic añade o quita una celda. Haz clic derecho en la selección '
+                     'para editar sus valores. ' if self._map_tool else '')
         if self._on_save is None:
             help_text += 'También puedes editar en la tabla. Guardar crea una copia y recalcula los estadísticos. '
         else:

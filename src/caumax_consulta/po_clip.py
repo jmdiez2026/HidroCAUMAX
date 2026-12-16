@@ -24,6 +24,7 @@ BUFFER_BAND_PROPERTY = 'HidroCAUMAX/hydrology_buffer_band'
 BUFFER_METRES_PROPERTY = 'HidroCAUMAX/hydrology_buffer_metres'
 CLIP_VIEW_FILES_PROPERTY = 'HidroCAUMAX/hydrology_clip_view_files'
 K_RENDERER_METADATA = 'HIDROCAUMAX_K_RENDERER_XML'
+PO_KINDS = ('po', 'po500', 'po_internal')
 
 
 def po_filename_for_grid(filename, raster_path):
@@ -300,6 +301,46 @@ def retain_latest_clip(project, kind, layer_id):
 
 def clip_layer_path(layer):
     return Path(layer.customProperty(CLIP_PATH_PROPERTY) or layer.source().split('|', 1)[0])
+
+
+def removable_clip(layer):
+    """Only detach the same provider we published, never a reassigned or open editor."""
+    views = layer.customProperty(CLIP_VIEW_FILES_PROPERTY, [])
+    expected = Path(views[0]) if views else clip_layer_path(layer)
+    if Path(layer.source().split('|', 1)[0]) != expected:
+        return 'La capa ha cambiado de origen. Se conserva en QGIS.'
+    provider = layer.dataProvider()
+    if layer.isEditable() or (provider is not None and provider.isEditable()):
+        return 'Finaliza la edición del ráster antes de retirar el recorte.'
+    return ''
+
+
+def track_portable_po_crops(dialog, bundle, layers, project):
+    """Only claim disposable copies extracted into this portable project's own folder.
+
+    The saved map may provide a materialised two-band TIFF instead of the
+    on-the-fly VRT, or the latter may have been reconstructed before the map.
+    In both cases the calculation, the original archive and exports stay intact.
+    """
+    from .generated_cleanup import _plain_file, register_dataset
+
+    root = bundle.folder.resolve() / 'datos'
+    for path, file in bundle.po_previews:
+        if (not _plain_file(file) or file.resolve().parent.parent != root
+                or file.suffix.lower() not in ('.tif', '.tiff')):
+            continue
+        register_dataset(file, project)
+        dialog._retirable_crops.setdefault(path, {}).update(tracked_crop_files(file, None, project))
+    for info, layer in zip(bundle.map_data['layers'], layers):
+        kind = info['properties'].get('HidroCAUMAX/hydrology_clipped')
+        if kind not in PO_KINDS or not info.get('clip_path'):
+            continue
+        path, view = Path(info['clip_path']), Path(info['path'])
+        if (path == view or (path, view) not in bundle.po_previews
+                or clip_layer_path(layer) != path):
+            continue
+        if Path(layer.source().split('|', 1)[0]) == view:
+            layer.setCustomProperty(CLIP_VIEW_FILES_PROPERTY, [str(view)])
 
 
 def tracked_crop_files(path, layer, project, *, views_only=False):

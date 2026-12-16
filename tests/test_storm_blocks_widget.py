@@ -719,6 +719,48 @@ class StormBlocksWidgetTests(unittest.TestCase):
         self.assertIn('horas', w.duration_hours.toolTip())
         self.assertIn('minutos', w.block_minutes.toolTip())
 
+    def test_duration_and_minutes_accept_both_decimal_marks_across_input_refreshes(self):
+        w = self.widget
+        self.ready()
+        w.duration_mode_combo.setCurrentIndex(1)
+        w.duration_hours.setValue(318 + 25 / 60)
+        w.recalculate()
+        self.assertIn('24 horas', w.status_label.text())
+        self.assertEqual(w.block_minutes.text(), '—')
+        for control, text, expected in ((w.duration_hours, '1.5', 1.5),
+                                        (w.block_minutes, '7,5', 7.5),
+                                        (w.duration_hours, '2,5', 2.5),
+                                        (w.block_minutes, '2.5', 2.5)):
+            control.setFocus()
+            QTest.keyClick(control, Qt.Key_A, Qt.ControlModifier)
+            QTest.keyClick(control, Qt.Key_Backspace)
+            updates = QSignalSpy(w.result_changed)
+            w.set_inputs(native_inputs())
+            self.assertFalse(w._timer.isActive())
+            self.assertEqual(control.cleanText(), '')
+            for char in text:
+                QTest.keyClicks(control, char)
+                w.set_inputs(native_inputs())
+            self.assertEqual(len(updates), 0)
+            QTest.keyClick(control, Qt.Key_Return)
+            QTest.qWait(120)
+            self.assertEqual(control.value(), expected)
+            self.assertIsNotNone(w.result, w.status_label.text())
+        self.assertEqual(w.result.duration_minutes, 150.)
+        self.assertEqual(w.result.config.block_count, 60)
+
+    def test_pending_interval_survives_new_tc_and_blank_reverts_to_latest_interval(self):
+        w = self.widget
+        self.ready(concentration_time_h=1.)
+        m = w.block_minutes
+        m.setFocus()
+        m.selectAll()
+        QTest.keyClick(m, Qt.Key_Backspace)
+        w.set_inputs(native_inputs(concentration_time_h=2.))
+        self.assertEqual(m.cleanText(), '')
+        QTest.keyClick(m, Qt.Key_Return)
+        self.assertEqual(m.value(), 12.)
+
     def test_manual_delta_t_chooses_nearest_N_then_reconciles_exact_duration(self):
         w = self.widget
         self.ready(concentration_time_h=1.0000123456789)

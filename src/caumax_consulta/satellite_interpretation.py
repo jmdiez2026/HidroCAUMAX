@@ -118,6 +118,7 @@ class SatelliteInterpretation(QFrame):
         self._key = result['product']['id']
         self._masked = masked
         self._rows = tuple(row for row in result['rows'] if row['label'] in ('A', 'B'))
+        self.title.setText('Interpretación · Cuenca' if 'basin' in self._rows[0] else 'Interpretación')
         self._latitude, self._longitude = _location(area)
         self._launch('land', (area, clc))
         self._toggle_weather(self.weather.isChecked())
@@ -198,7 +199,9 @@ class SatelliteInterpretation(QFrame):
             if title == self._zone and self._stats['valid_pct'] < 50:
                 color = '#99470f'
             body = escape(text).replace('\n', '<br>')
-            body = re.sub(r'(?<=\d) (?=%|mm\b|ha\b|días\b)', '&nbsp;', body)
+            body = re.sub(r'(?<=\d) (?=%|mm\b|ha\b|días\b|K\b|dBZ\b|NDSI\b)', '&nbsp;', body)
+            if 'basin' in self._rows[0]:
+                body = re.sub(r'\b(Media|Máximo|Mínimo) (?=[0-9+≥≤-])', r'\1&nbsp;', body)
             html.append(f'<p style="margin:0 2px 6px 0"><b style="color:{color}">'
                         f'{escape(title)}</b><br>{body}</p>')
         scroll = self.text.verticalScrollBar()

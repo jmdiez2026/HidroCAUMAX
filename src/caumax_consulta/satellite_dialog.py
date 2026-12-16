@@ -126,6 +126,7 @@ class SatelliteDialog(QDialog):
         self._cover_source = cover_source
         self.project = QgsProject.instance()
         self._task = self._area = self._rubber = self._output = self._grid = None
+        self._map_outline = None
         self._dates = ([], [])
         self._search_timer = QTimer(self)
         self._search_timer.setSingleShot(True)
@@ -185,7 +186,8 @@ class SatelliteDialog(QDialog):
         self.buffer.setValue(1.)
         self.buffer.setToolTip('Franja exterior de la divisoria. Usa 0 km para recortar solo la cuenca.')
         self.area_info = _label()
-        self.area_info.setToolTip('El recorte cubre la cuenca y el buffer. Con dos índices puedes consultar cada zona por separado.')
+        self.area_info.setToolTip('La línea roja delimita la cuenca en el visor. El recorte incluye el buffer. '
+                                  'Las estadísticas meteorológicas se calculan dentro de la divisoria.')
         g.addWidget(QLabel('Divisoria'), 0, 0)
         g.addWidget(self.boundary, 0, 1, 1, 4)
         g.addWidget(self.refresh, 0, 5)
@@ -474,32 +476,39 @@ class SatelliteDialog(QDialog):
         self.show_area.setEnabled(self._area is not None)
         self._reset_dates()
 
-    def _clear_rubber(self):
-        rubber, self._rubber = self._rubber, None
+    @staticmethod
+    def _remove_band(rubber):
         if rubber is not None and not sip.isdeleted(rubber):
             rubber.hide()
             if rubber.scene():
                 rubber.scene().removeItem(rubber)
             sip.delete(rubber)
 
-    def _draw_area(self, *_):
-        self._clear_rubber()
-        if not self.show_area.isChecked() or self._area is None:
-            return
+    def _map_band(self, polygon, *, buffer=False):
         canvas = self.iface.mapCanvas()
         if not isinstance(canvas, QgsMapCanvas):
             return
         geom = QgsGeometry()
-        geom.fromWkb(self._area.polygon)
-        rubber = self._rubber = QgsRubberBand(canvas, QgsWkbTypes.PolygonGeometry)
-        rubber.setStrokeColor(QColor('#067c70'))
-        rubber.setFillColor(QColor(0, 139, 119, 20))
+        geom.fromWkb(polygon)
+        rubber = QgsRubberBand(canvas, QgsWkbTypes.PolygonGeometry)
+        rubber.setStrokeColor(QColor('#067c70' if buffer else '#bd1535'))
+        rubber.setFillColor(QColor(0, 139, 119, 20) if buffer else QColor(Qt.transparent))
         rubber.setWidth(2)
-        rubber.setLineStyle(Qt.DashLine)
+        if buffer:
+            rubber.setLineStyle(Qt.DashLine)
         rubber.setToGeometry(geom, QgsCoordinateReferenceSystem.fromWkt(self._area.wkt))
         rubber.show()
+        return rubber
+
+    def _draw_area(self, *_):
+        self._remove_band(self._rubber)
+        self._rubber = None
+        if self.show_area.isChecked() and self._area is not None:
+            self._rubber = self._map_band(self._area.polygon, buffer=True)
 
     def _clear_view(self):
+        self._remove_band(self._map_outline)
+        self._map_outline = None
         self.compare.clear()
         self.credit.hide()
         self.interpretation.clear(self.product.currentData())
@@ -775,7 +784,8 @@ class SatelliteDialog(QDialog):
                          units={'s1_ssm': 'SSM (%)', 'h40b': 'mm/h'}.get(key, key.split('_')[-1].upper()))
         self.compare.set_images(previews[0], previews[1] if len(days) > 1 else None,
                                 days[0], days[1] if len(days) > 1 else '',
-                                previews[2] if len(previews) > 2 else None, **scale)
+                                previews[2] if len(previews) > 2 else None,
+                                outline=self._area.outline(result['grid']), **scale)
         stats = result['stats']
         pair = len(days) == 2
         parts = [f"{len(result['rows'])} GeoTIFF" if pair else 'GeoTIFF guardado']
@@ -783,6 +793,9 @@ class SatelliteDialog(QDialog):
             try:
                 satellite_output.publish(result, self.project)
                 parts.append('En QGIS')
+                # Imported or hidden outlines may lie below the raster group.
+                # Keep the project layers and their visibility untouched.
+                self._map_outline = self._map_band(self._area.basin_polygon)
                 if result.get('replaced'):
                     parts.append('Fechas anteriores sustituidas')
                 if result.get('cleanup_warning'):
@@ -807,7 +820,7 @@ class SatelliteDialog(QDialog):
             self._classify()
         else:
             self._summary(stats, pair)
-            zone = 'Cuenca y buffer' if self._area.buffer_m else 'Cuenca'
+            zone = 'Cuenca y buffer' if self._area.buffer_m and 'basin' not in result['rows'][0] else 'Cuenca'
             self.interpretation.set_zone(stats, zone)
 
     def _summary(self, stats, pair):
@@ -815,6 +828,8 @@ class SatelliteDialog(QDialog):
         coverage = stats['valid_pct']
         percent = ('>99,9' if 99.95 <= coverage < 100 else
                    '<0,1' if 0 < coverage < .05 else _number(coverage))
+        if self._provider() in _SOURCES[1]:
+            prefix += ' en la cuenca'
         parts = [f'{prefix} {percent} %']
         for key, label in (('mean_a', 'Media A'), ('mean_b', 'Media B'), ('change', 'Cambio B − A')):
             if stats.get(key) is not None:
@@ -823,7 +838,7 @@ class SatelliteDialog(QDialog):
                 tiny = self.product.currentData() == 'h40b' and 0 < abs(stats[key]) < .1
                 parts.append(label + ' ' + _number(stats[key], 2 if unit and not tiny else 4) + unit)
         if not stats['valid_cells']:
-            parts.append('Sin píxeles comunes para calcular cambios')
+            parts.append('Sin píxeles comunes para calcular cambios' if pair else 'Sin datos en la zona')
         if stats.get('coarse'):
             parts.append('Zona menor que la malla. Se muestran píxeles que la tocan')
         if self._zones and 'Cuenca' not in self._zones:
@@ -875,7 +890,8 @@ class SatelliteDialog(QDialog):
 
     def _cleared(self, *_):
         self._detach_task()
-        self._clear_rubber()
+        self._remove_band(self._rubber)
+        self._rubber = None
         self._area = None
         with QSignalBlocker(self.boundary):
             self.boundary.clear()
@@ -898,7 +914,9 @@ class SatelliteDialog(QDialog):
         self._cover_source = None
         self.interpretation.clear()
         self._detach_task()
-        self._clear_rubber()
+        self._remove_band(self._rubber)
+        self._remove_band(self._map_outline)
+        self._rubber = self._map_outline = None
         for signal, slot in ((self.project.layersWillBeRemoved, self._removed),
                              (self.project.cleared, self._cleared)):
             try:

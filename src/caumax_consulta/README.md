@@ -1,5 +1,13 @@
 # HidroCAUMAX v.1.0
 
+## HidroCAUMAX 1.0.149 · Edición de aguaceros, umbral de escorrentía y satélite (16/12/2026)
+
+- En **Aguacero Bloques**, la duración «Otra (h)» y el intervalo Δt admiten coma y punto decimal. Las actualizaciones periódicas de CAUMAX respetan las ediciones en curso. Intro confirma el valor.
+- En **Editar ráster**, Ctrl + arrastrar añade rectángulos y conserva las intersecciones. Ctrl + clic alterna una celda.
+- Las tres tablas de **Umbral Po** permiten destacar cada fila en el mapa. Un segundo clic en **Recorte capa Po** retira de QGIS y del disco las copias temporales sin uso. Se conservan las fuentes, las exportaciones y las ediciones necesarias para el cálculo.
+- El Po interno pondera las superficies de cada uso en celdas de 100 m o más. Se consulta el inventario CLC2000 del Institut Cartogràfic Valencià cuando cubre la zona completa. Las tablas distinguen códigos de origen, asignaciones supuestas y número de filas.
+- En **Satélite** se muestra la divisoria sobre las imágenes. Los productos meteorológicos incluyen media, mínimo y máximo en la cuenca para los datos cuantificables de cada fecha, excluyendo el buffer.
+
 ## HidroCAUMAX 1.0.148 · Umbral de escorrentía y comparación de imágenes de satélite (15/12/2026)
 
 - En **Umbral Po**, abre o pliega **Ver tabla detallada** de HidroCAUMAX, MITECO (500 m) y AdrLBallesteros (100 m) de forma independiente. Las dos referencias se calculan al desplegarlas. Puedes comparar las tres tablas sin cambiar la capa elegida para el Método Racional.
@@ -362,7 +370,7 @@ El filtro de eventos CRS se limita a la barra y acciones del complemento CAUMAX.
 - **IC-5.2** abre en **Caudales Máximos (Qp-T)**. El período calculado en CAUMAX selecciona su fila en azul oscuro y su punto con un círculo amarillo. La MCO permanece como un resultado más y se selecciona automáticamente solo al calcularla. El resumen **Para T=… → Qp=… m³/s** aparece en negrita con fondo cian claro.
 - Guardar y abrir una aplicación conserva los valores efectivos utilizados en el cálculo, su precisión y las marcas de edición, junto con el caudal guardado.
 
-Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica del paquete es **1.0.148** y la identificación visible es **HidroCAUMAX v.1.0**. Incluye procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales, **P₀ y precipitación máxima diaria de la cuenca**, e interpretación automática local. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio.
+Complemento auxiliar para **CAUMAX 3.0 y QGIS 3 con Qt 5**. La versión técnica del paquete es **1.0.149** y la identificación visible es **HidroCAUMAX v.1.0**. Incluye procesamiento con TauDEM, exportación de MDT, direcciones y red, curva hipsométrica, los seis cuantiles originales, **P₀ y precipitación máxima diaria de la cuenca**, e interpretación automática local. Las pruebas reproducibles se encuentran en la carpeta `tests` del repositorio.
 
 En IC-5.2 y SNZI, el recuadro de Po incluye las superficies y porcentajes por grupo hidrológico HYSOGs, con recorte y exportación. Seleccionar una fila resalta ese grupo en la cuenca. Con la mano de QGIS, un clic dentro de la cuenca selecciona la fila correspondiente. **Flujo D8** abre en el primer fotograma y espera a que pulses **Reproducir**.
 

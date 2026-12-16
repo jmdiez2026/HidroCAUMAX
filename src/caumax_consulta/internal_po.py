@@ -28,6 +28,8 @@ _SLOPE_NOTE = ('Pendiente local del MDT en % con un entorno de 3 × 3 celdas. '
                'El 3 % se incluye en el tramo superior.')
 _GRID_NOTE = ('CLC2000 por centro de celda y HYSOGs por vecino más próximo. '
               'La malla del MDT no aumenta la resolución de los datos de suelo.')
+_MIX_NOTE = ('En las celdas mixtas el Po se pondera por la superficie de cada uso CLC2000. '
+             'La pendiente y el grupo HYSOGs corresponden a la celda del MDT.')
 
 
 def _windows(width, height):
@@ -171,7 +173,7 @@ class _Weights:
 
 class _Classes:
     """Map CLC polygon indices × land slope × effective soil group to rows."""
-    def __init__(self, clc, ref, include_buffer, overrides, cancelled):
+    def __init__(self, clc, ref, include_buffer, overrides, cancelled, *, coarse=False):
         source = _reference(clc.crs_wkt, 'CLC2000', metric=True)
         if not ref.IsSame(source):
             raise ValueError('El recorte CLC2000 y la cuenca deben compartir el CRS.')
@@ -197,6 +199,10 @@ class _Classes:
                 yield identifiers[code], shape
 
         self.strict = _vector(ref, features(clc.features))
+        self.edges = None
+        self.cancelled = cancelled
+        if coarse and identifiers:
+            self.edges = _vector(ref, ((1, f.GetGeometryRef().Boundary()) for f in self.strict.GetLayer(0)))
         self.buffer = (_vector(ref, features(clc.buffered_features))
                        if include_buffer and clc.buffered_features else None)
         self.observed = set()
@@ -223,7 +229,7 @@ class _Classes:
                 self.lookup[i, 2] = self.lookup[i, 0]
         self.values = np.array([_NODATA] + [r['po'] for r in self.labels[1:]], np.float32)
 
-    def classify(self, gt, width, height, weights, soil, slope):
+    def classify(self, gt, width, height, weights, soil, slope, basin):
         inside = weights > 0
         clc = _burn(self.strict, gt, width, height)
         # When a manually drawn limit cuts a pixel whose centre is outside,
@@ -243,12 +249,23 @@ class _Classes:
         group[dual] = 4
         self.dual |= bool(np.any(inside & dual))
         self.missing_soil |= bool(np.any(inside & (group == 0)))
-        self.missing_clc |= bool(np.any(inside & (clc == 0)))
         # Float32 DEMs cannot represent some decimal heights exactly.
         steep = (slope >= 3.) | np.isclose(slope, 3., atol=1e-7, rtol=0.)
         tier = np.where(np.isfinite(slope), steep.astype(np.uint8), 2)
         self.missing_slope |= bool(np.any(inside & self.needs_slope[clc] & (tier == 2)))
-        return self.lookup[clc, tier, group]
+        result = self.lookup[clc, tier, group]
+        if self.edges is not None:
+            from .internal_po_mixed import mix_cells
+            edges = _burn(self.edges, gt, width, height, touched=True) != 0
+            result = result.astype(np.uint32)
+            initial = len(self.labels)
+            mix_cells(self, gt, weights, edges, tier, group, result, basin, self.cancelled)
+            if len(self.labels) > initial:
+                self.values = np.append(self.values, np.array(
+                    [r['po'] for r in self.labels[initial:]], np.float32))
+            inside = inside & ~edges
+        self.missing_clc |= bool(np.any(inside & (clc == 0)))
+        return result
 
     def warnings(self):
         notes = [self.notes[i] for i in sorted(self.observed) if i in self.notes]
@@ -272,6 +289,8 @@ class _Totals:
         self.pixels = 0
 
     def add(self, classes, weights, edits=()):
+        if len(self.labels) > len(self.area):
+            self.area = np.pad(self.area, (0, len(self.labels) - len(self.area)))
         self.pixels += int(np.count_nonzero(weights))
         self.covered += float(weights.sum())
         for row, col, value in edits:
@@ -284,14 +303,27 @@ class _Totals:
         self.area += np.bincount(classes.ravel(), weights=weights.ravel(), minlength=len(self.area))
 
     def result(self, path, area, notes):
-        amounts = self.edited.copy()
+        pixels = self.edited.copy()
         for i in np.flatnonzero(self.area[1:]) + 1:
-            amounts[i, self.labels[i]['po']] += self.area[i]
+            pixels[i, self.labels[i]['po']] += self.area[i]
+        amounts = defaultdict(float)
+        mixed = False
+        for (i, po), m2 in pixels.items():
+            label = self.labels[i]
+            if 'parts' in label:
+                mixed = True
+                for component, fraction, _ in label['parts']:
+                    value = self.labels[component]['po'] if po == label['po'] else po
+                    amounts[component, value] += m2 * fraction
+            else:
+                amounts[i, po] += m2
         rows = [dict(self.labels[i], po=po, area_km2=float(m2 / 1e6), percent=float(100 * m2 / area))
                 for (i, po), m2 in amounts.items()]
         rows.sort(key=lambda r: (r['group'], r['code'], r['description'], r['slope'], r['tillage'], r['po']))
         stats = _result(path, area)
-        stats['notes'] = [_GRID_NOTE, _SLOPE_NOTE, *notes]
+        if mixed:
+            notes = list(dict.fromkeys([_MIX_NOTE, *notes]))
+        stats['notes'] = [_SLOPE_NOTE, *notes] if mixed else [_GRID_NOTE, _SLOPE_NOTE, *notes]
         valid = math.fsum(amounts.values())
         covered = self.covered
         if math.isclose(covered, area, rel_tol=1e-7, abs_tol=1e-5):
@@ -303,7 +335,7 @@ class _Totals:
         stats.update(covered_area_m2=covered, coverage_fraction=covered/area, pixel_count=self.pixels,
                      valid_area_m2=valid, valid_fraction=valid/area)
         if valid > 0:
-            summary = weighted_summary([po for _, po in amounts], list(amounts.values()))
+            summary = weighted_summary([po for _, po in pixels], list(pixels.values()))
             stats.update(mean_mm=summary.pop('mean_mm'), statistics=summary,
                          status='ok' if valid == area else 'partial')
         if valid < area:
@@ -335,19 +367,22 @@ def _write(directory, analysis, dem_path, soil_path, clc, target, buffer_metres,
     gt, x0, y0, width, height = _grid(dem, analysis, ref, outline)
     soil_source = _open_raster(soil_path, 'HYSOGs')
     soil = _soil_grid(soil_source, gt, width, height, analysis.crs_wkt)
-    classes = _Classes(clc, ref, bool(buffer_metres), overrides, cancelled)
+    # At 100 m and above even whole parcels can miss every pixel centre.
+    # Retain the fast path for the fine DEMs and the original grid for edits.
+    coarse = min(gt[1], -gt[5]) >= 100
+    classes = _Classes(clc, ref, bool(buffer_metres), overrides, cancelled, coarse=coarse)
     weights = _Weights(basin, ref, gt)
     totals = _Totals(classes.labels)
     token = uuid4().hex
     source = index = None
     try:
         source = _output(directory / target.name, gt, width, height, analysis, gdal.GDT_Float32, _NODATA, token)
+        large = classes.edges is not None and width * height + len(classes.labels) > 65535
         index = _output(directory / target.with_suffix('.classes.tif').name, gt, width, height,
-                        analysis, gdal.GDT_UInt16, 0, token)
+                        analysis, gdal.GDT_UInt32 if large else gdal.GDT_UInt16, 0, token)
         source.GetRasterBand(1).SetUnitType('mm')
         source.SetMetadataItem('HIDROCAUMAX_PRODUCT', 'INTERNAL_PO')
         index.SetMetadataItem('HIDROCAUMAX_PRODUCT', 'INTERNAL_PO_CLASSES')
-        index.SetMetadataItem('HIDROCAUMAX_PO_CLASSES', json.dumps(classes.labels, ensure_ascii=False))
         blocks = math.ceil(width / _BLOCK) * math.ceil(height / _BLOCK)
         for i, (x, y, w, h) in enumerate(_windows(width, height)):
             _check(cancelled)
@@ -355,13 +390,14 @@ def _write(directory, analysis, dem_path, soil_path, clc, target, buffer_metres,
             overlap = weights.block(transform, w, h, cancelled)
             slope = _slope(dem, x0+x, y0+y, w, h, gt)
             groups = _read(soil.GetRasterBand(1), x, y, w, h)
-            codes = classes.classify(transform, w, h, overlap, groups, slope)
+            codes = classes.classify(transform, w, h, overlap, groups, slope, basin)
             if (source.GetRasterBand(1).WriteArray(classes.values[codes], x, y) not in (0, None)
                     or index.GetRasterBand(1).WriteArray(codes, x, y) not in (0, None)):
                 raise OSError('Error al escribir un bloque del Po interno.')
             totals.add(codes, overlap)
             progress(99 * (i+1) / blocks)
         notes = classes.warnings()
+        index.SetMetadataItem('HIDROCAUMAX_PO_CLASSES', json.dumps(classes.labels, ensure_ascii=False))
         index.SetMetadataItem('HIDROCAUMAX_PO_NOTES', json.dumps(notes, ensure_ascii=False))
         if source.FlushCache() not in (0, None) or index.FlushCache() not in (0, None):
             raise OSError('No se pudieron guardar los rásteres del Po interno.')

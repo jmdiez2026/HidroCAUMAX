@@ -116,6 +116,45 @@ def _relocate_crops(data, folder):
                 if record[key] != paths[clip]['sha256']:
                     raise ValueError('El recorte guardado no coincide con su edición.')
                 record[key] = rebased[clip][1]
+    return paths, rebased
+
+
+def _portable_po_previews(data, paths, rebased):
+    """Distinguish disposable Po previews from calculation files in this private extraction."""
+    from .po_clip import PO_KINDS
+    protected = set(data['settings'].get('layers', {}).values())
+    for part in ('session', 'panels'):
+        for record in _records(data[part]):
+            for key, value in record.items():
+                if key.endswith('_path') and isinstance(value, str):
+                    protected.add(value.split('|', 1)[0])
+    session = data['session']
+    variants = (session.get('resolution_state') or {}).get('variants', {})
+    previews = set()
+    for study in (session, *variants.values()):
+        state = study.get('smoothing_state') or {}
+        clips = state.get('hydrology_clips') or {}
+        for kind, record in clips.items():
+            if kind not in PO_KINDS or not record or record['path'] not in rebased:
+                continue
+            path = record['path']
+            previews.add((path, path))
+            if study is not session:
+                continue
+            for info in data['map']['layers']:
+                if info['properties'].get('HidroCAUMAX/hydrology_clipped') != kind:
+                    continue
+                field = 'clip_path' if info.get('clip_path') else 'path'
+                mapped = info[field]
+                # Exporting changes the saved TIFF, while the map still uses
+                # a working copy. Join them only by their verified archive hashes.
+                if mapped not in paths or paths[mapped]['sha256'] != paths[path]['sha256']:
+                    continue
+                info[field] = path
+                previews.add((path, mapped))
+                if field == 'clip_path' and Path(info['path']).name.startswith('raster_'):
+                    previews.add((path, info['path']))
+    return tuple((Path(path), Path(file)) for path, file in previews if file in paths and file not in protected)
 
 
 @dataclass
@@ -126,6 +165,7 @@ class PortableProject:
     map_data: dict
     panels: dict
     tab: int
+    po_previews: tuple = ()
 
     def apply_settings(self):
         if not self.settings:
@@ -136,7 +176,11 @@ class PortableProject:
         return previous
 
     def restore_view(self, dialog):
-        restore_map(QgsProject.instance(), self.map_data, getattr(dialog, 'iface', None), folder=self.folder)
+        project = QgsProject.instance()
+        layers = restore_map(project, self.map_data, getattr(dialog, 'iface', None), folder=self.folder)
+        if self.po_previews and hasattr(dialog, '_retirable_crops'):
+            from .po_clip import track_portable_po_crops
+            track_portable_po_crops(dialog, self, layers, project)
         restore_panels(dialog, self.panels)
         tabs = getattr(dialog, 'analysis_tabs', None)
         if tabs is not None and 0 <= self.tab < tabs.count():
@@ -153,7 +197,8 @@ def unpack_project(path, *, allow_manual=True):
         settings = settings_api.validate_settings(data['settings'])
         validate_map(data['map'], folder=folder)
         validate_panels(data['panels'])
-        _relocate_crops(data, folder)
+        paths, rebased = _relocate_crops(data, folder)
+        po_previews = ()
         doc = data['session']
         if doc.get('format') == FORMAT:
             if not allow_manual:
@@ -161,10 +206,11 @@ def unpack_project(path, *, allow_manual=True):
             saved = validate_manual_session(doc)
         else:
             saved = _decode(doc)
+            po_previews = _portable_po_previews(data, paths, rebased)
             if saved.resolution_state:
                 from .resolution_controller import mark_portable_resolutions
                 saved = mark_portable_resolutions(saved, folder, data['files'])
-        return PortableProject(saved, folder, settings, data['map'], data['panels'], data['tab'])
+        return PortableProject(saved, folder, settings, data['map'], data['panels'], data['tab'], po_previews)
     except Exception:
         if folder.resolve().parent == parent and folder.name.startswith('hc-'):
             shutil.rmtree(folder, ignore_errors=True)

@@ -10,7 +10,7 @@ from osgeo import gdal, ogr, osr
 from qgis.PyQt.QtGui import QImage
 
 from .satellite_area import SATELLITE_OWNER
-from .satellite_stats import summarize
+from .satellite_stats import summarize, weather_observation
 
 from .satellite_palettes import DELTA, INDEX, WATER, palette
 
@@ -197,6 +197,14 @@ def download(provider, product, scenes, area, grid, folder, mask_clouds, cancel,
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     mask, coarse = _mask(area.polygon, grid)
+    weather = key == 'h40b' or key.startswith(('gibs_', 'aemet_'))
+    basin = mask
+    if weather and area.buffer_m:
+        basin, coarse = _mask(area.basin_polygon, grid)
+        if coarse:
+            # A very small basin may only touch pixels whose centres fall
+            # outside a narrow buffer. Keep its samples in the clipped image.
+            mask |= basin
     cells = int(mask.sum())
     rows, previews = [], []
     common = mask.copy()
@@ -232,6 +240,8 @@ def download(provider, product, scenes, area, grid, folder, mask_clouds, cancel,
                 indices.append(data)
             row = dict(day=day, label='AB'[i], file=f'{key}_{names[i]}.tif',
                        valid_pct=100 * int(valid.sum()) / cells, scene=scene.get('detail', ''))
+            if weather:
+                row['basin'] = weather_observation(key, data, valid, basin, coarse)
             if key == 's2_rgb':
                 from .satellite_reading import colour_observation
                 row.update(colour_observation(data, valid))
@@ -247,28 +257,42 @@ def download(provider, product, scenes, area, grid, folder, mask_clouds, cancel,
             previews.append(_preview(data, palette(key)))
             del data
         progress(92)
-        common_cells = int(common.sum())
-        stats = dict(valid_pct=100 * common_cells / cells, valid_cells=common_cells,
-                     coarse=coarse, cells=cells)
+        # The map (including B − A) covers the buffer, but meteorological
+        # statistics refer exclusively to the watershed on the same grid.
+        paired = common & basin if weather else common
+        common_cells = int(paired.sum())
+        zone_cells = int(basin.sum()) if weather else cells
+        stats = dict(valid_pct=100 * common_cells / zone_cells, valid_cells=common_cells,
+                     coarse=coarse, cells=zone_cells)
         values, emphasis = {}, {}
-        if numeric and common_cells:
+        if key == 'h40b':
+            for row in rows:
+                label = row['label'].lower()
+                if row['basin']['valid_cells']:
+                    stats['mean_' + label] = row['basin']['mean']
+                    stats['peak_' + label] = row['basin']['max']
+                    stats['min_' + label] = row['basin']['min']
+        elif numeric and common_cells:
             stats['mean_a'] = float(indices[0][common].mean(dtype=np.float64))
-            if product['kind'] == 'rate':
-                for label, values_at_time in zip('ab', indices):
-                    stats['peak_' + label] = float(values_at_time[common].max())
             if len(indices) == 2:
                 stats['mean_b'] = float(indices[1][common].mean(dtype=np.float64))
-                delta = indices[1] - indices[0]
-                delta[~common] = np.nan
-                stats['change'] = float(delta[common].mean(dtype=np.float64))
-                name = f'{key}_B-A_{names[0]}_{names[1]}.tif'
-                _write(staging / name, grid, delta, dict(base, DATE_A=days[0], DATE_B=days[1],
-                                                       VARIABLE=('B - A SSM (puntos porcentuales)' if key == 's1_ssm' else 'B - A '+variable)))
-                rows.append(dict(file=name, label='B − A', day=' / '.join(days)))
-                previews.append(_preview(delta, palette(key, True)))
-                progress(96)
-                if index and not coarse:
-                    stats['zones'], values, emphasis = _zones(area, grid, mask, common, indices, delta, cancel)
+        if len(indices) == 2 and common.any():
+            delta = indices[1] - indices[0]
+            delta[~common] = np.nan
+            if common_cells:
+                differences = delta[paired]
+                stats['change'] = float(differences.mean(dtype=np.float64))
+                if key == 'h40b':
+                    stats.update(min_change=float(differences.min()), max_change=float(differences.max()))
+                del differences
+            name = f'{key}_B-A_{names[0]}_{names[1]}.tif'
+            _write(staging / name, grid, delta, dict(base, DATE_A=days[0], DATE_B=days[1],
+                                                   VARIABLE=('B - A SSM (puntos porcentuales)' if key == 's1_ssm' else 'B - A '+variable)))
+            rows.append(dict(file=name, label='B − A', day=' / '.join(days)))
+            previews.append(_preview(delta, palette(key, True)))
+            progress(96)
+            if index and not coarse:
+                stats['zones'], values, emphasis = _zones(area, grid, mask, common, indices, delta, cancel)
         manifest = dict(product=key, source=product['label'], attribution=product['note'],
                         buffer_m=area.buffer_m, basin_km2=area.basin_km2, area_km2=area.total_km2,
                         cloud_mask=mask_clouds if key.startswith('s2_') else None,
@@ -279,7 +303,7 @@ def download(provider, product, scenes, area, grid, folder, mask_clouds, cancel,
             raise InterruptedError()
         staging.rename(target)
     progress(100)
-    return dict(folder=target, rows=rows, previews=previews, stats=stats,
+    return dict(folder=target, rows=rows, previews=previews, stats=stats, grid=grid,
                 product=product, boundary=area.boundary, zone_values=values, emphasis=emphasis)
 
 

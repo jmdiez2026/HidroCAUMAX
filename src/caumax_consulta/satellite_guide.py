@@ -221,6 +221,22 @@ escorrentía Po.</p>
 
 
 _GIBS_SITE = 'https://gibs.earthdata.nasa.gov'
+_BASIN_CLASSES = """
+<h3>Media, máximo y mínimo de la cuenca</h3>
+<p>El contorno rojo sigue la divisoria. Para cada fecha se cuentan los píxeles
+con centro dentro de ella y con un color reconocido en la leyenda. Si la cuenca
+no contiene ningún centro, se usan los píxeles que la tocan y el resultado es
+orientativo. El buffer solo aporta contexto visual.</p>
+<p>Cuando un color representa un intervalo, HidroCAUMAX calcula la media de
+los límites inferiores y la de los superiores. Ambos valores acotan la media
+de los píxeles con datos. Se aplica el mismo criterio al máximo y al mínimo.
+Una clase abierta conserva su límite conocido. Si cada color representa un
+único valor, se muestra una sola cifra para cada estadístico.</p>
+<p>Los píxeles transparentes, sin señal o sin un valor asignado quedan fuera
+del cálculo. Comprueba cuántos píxeles aportan datos antes de extrapolar los
+resultados al conjunto de la cuenca.</p>
+"""
+
 _GIBS_HELP = """
 <h3>Cómo comparar imágenes de NASA GIBS</h3>
 <ul>
@@ -418,6 +434,13 @@ _H40B = """
 Combina observaciones infrarrojas del instrumento FCI de Meteosat de tercera
 generación con estimaciones de microondas de satélites de órbita baja.
 HidroCAUMAX consulta los valores numéricos mediante el servicio WCS de EUMETView.</p>
+<h3>Estadísticas dentro de la divisoria</h3>
+<p>La media, el máximo y el mínimo de cada instante incluyen las tasas de 0 mm/h.
+Se excluyen los datos ausentes y el buffer. Se usan los centros de píxel dentro de
+la divisoria roja. Si ninguno cae dentro, los píxeles que la tocan dan una
+estimación orientativa.</p>
+<p>El cambio medio B − A se calcula solo con los píxeles válidos en ambas fechas.
+Si la cobertura varía, puede diferir de la resta de las dos medias.</p>
 <p>El sensor adquiere imágenes cada 10 minutos en una malla de unos 2 km en el
 punto situado bajo el satélite. La huella puede ser mayor en la cuenca. Comprueba
 las horas UTC disponibles y el intervalo real entre ellas.</p>
@@ -593,7 +616,7 @@ def _product_guide(key):
         return _H40B + _sources(_H40B_SOURCE, ('H SAF · Catálogo de precipitación',
                                                 'https://hsaf.meteoam.it/service/product_map.php?data_group=precipitation'))
     if key in _RADAR:
-        return _RADAR[key] + _RADAR_HELP + _sources(
+        return _RADAR[key] + _BASIN_CLASSES + _RADAR_HELP + _sources(
             _AEMET_SOURCE, ('AEMET · Imágenes de radar', 'https://www.aemet.es/es/eltiempo/observacion/radar'))
     if key in _SENTINEL:
         body, *references = _SENTINEL[key]
@@ -601,7 +624,7 @@ def _product_guide(key):
         return body + comparison + _S2_QUALITY + _sources(_S2_DOC, *references)
     if key in _GIBS:
         body, layer, legend, *references = _GIBS[key]
-        return body + _GIBS_HELP + _sources(
+        return body + _BASIN_CLASSES + _GIBS_HELP + _sources(
             ('NASA GIBS · Leyenda oficial en color', f'{_GIBS_SITE}/legends/{legend}_H.png'),
             ('NASA GIBS · Valores e intervalos de la paleta', f'{_GIBS_SITE}/colormaps/v1.3/{legend}.xml'),
             ('NASA GIBS · Metadatos de la capa', f'{_GIBS_SITE}/layer-metadata/v1.0/{layer}.json'),

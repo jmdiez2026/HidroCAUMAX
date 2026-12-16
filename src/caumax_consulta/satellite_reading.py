@@ -1,5 +1,6 @@
 """Interpret the measured zone, keeping land, weather and scene metadata separate."""
 from datetime import date
+from math import ceil, floor
 
 import numpy as np
 
@@ -15,6 +16,63 @@ def _pct(value):
     if 99.95 <= value < 100:
         return '>99,9 %'
     return _num(value) + ' %'
+
+
+def basin_change(stats):
+    """Only numeric weather data support a per-pixel difference."""
+    if 'min_change' in stats and 'max_change' in stats:
+        return dict(mean=stats['change'], max=stats['max_change'], min=stats['min_change'],
+                    unit='mm/h', valid_cells=stats['valid_cells'], cells=stats['cells'])
+
+
+def basin_values(basin, *, change=False):
+    """Display the same figures in the viewer and the printable report."""
+    digits = 4 if basin['unit'] == 'mm/h' else 2
+
+    def endpoint(number, rounding):
+        factor = 10 ** digits
+        rounded = rounding(round(number * factor, 9)) / factor
+        return _num(rounded, digits).rstrip('0').rstrip(',')
+
+    def value(key):
+        bounds = basin.get('intervals', {}).get(key)
+        if not bounds:
+            number = basin[key]
+            if number is None:
+                return '—'
+            return _num(number, 4 if 0 < abs(number) < .1 else 2, sign=change)
+        low, high = bounds
+        if low == high:
+            return _num(low, 2) if low is not None else '—'
+        # Round outwards so the displayed interval still contains the possible
+        # values. A class with no upper bound must stay open in the summary.
+        if low is None:
+            return '≤ ' + endpoint(high, ceil)
+        if high is None:
+            return '≥ ' + endpoint(low, floor)
+        return endpoint(low, floor) + '–' + endpoint(high, ceil)
+
+    return tuple(value(key) for key in ('mean', 'max', 'min'))
+
+
+def _weather_summary(basin, *, change=False):
+    values = basin_values(basin, change=change)
+    return ' · '.join(label + ' ' + value + ' ' + basin['unit']
+                      for label, value in zip(('Media', 'Máximo', 'Mínimo'), values))
+
+
+def _weather_observation(row, key):
+    basin = row['basin']
+    if not basin['covered_cells']:
+        return 'Sin datos dentro de la divisoria.'
+    if not basin['valid_cells']:
+        if key.startswith('aemet_'):
+            return 'Sin ecos cuantificables en la cuenca. La falta de señal no equivale a cero.'
+        return 'Sin valores de la leyenda que se puedan cuantificar en la cuenca.'
+    text = _weather_summary(basin)
+    if basin['valid_cells'] < basin['cells']:
+        text += '\nDatos cuantificables en el ' + _pct(basin['valid_pct']) + ' de la cuenca.'
+    return text
 
 
 def colour_observation(data, mask):
@@ -61,6 +119,8 @@ def _observation(row, key, stats, latitude):
     title = row['label'] + ' · ' + day.strftime('%d/%m/%Y') + (' · ' + season if season else '')
     if 'T' in row['day']:
         title += ' · ' + row['day'][11:16] + ' UTC'
+    if 'basin' in row:
+        return title, _weather_observation(row, key)
     parts = []
     mean = stats.get('mean_' + row['label'].lower())
     if mean is not None:
@@ -99,8 +159,10 @@ def _change(key, stats, days):
     if key == 's1_ssm':
         return 'Cambio medio de saturación de ' + _num(diff, 2, sign=True) + ' puntos porcentuales en el suelo superficial.'
     if key == 'h40b':
-        change = 'menos de 0,01' if 0 < abs(diff) < .01 else _num(diff, 2, sign=True)
-        return 'La tasa media cambia ' + change + ' mm/h. Para obtener milímetros acumulados hay que integrar la serie temporal.'
+        change = basin_change(stats)
+        if change:
+            return _weather_summary(change, change=True) + '\nSolo se comparan los píxeles comunes.'
+        return 'Cambio medio de ' + _num(diff, 4 if 0 < abs(diff) < .1 else 2, sign=True) + ' mm/h.'
     text = _num(diff, 4, sign=True) + ' de media. '
     if 'threshold' in stats:
         top = max(('stable', 'gain', 'loss'), key=lambda k: stats[k + '_pct'])
@@ -189,7 +251,7 @@ def _precipitation(rows, rain, key, stats):
 
 
 def reading(key, rows, stats, zone, latitude, longitude, land, rain, masked):
-    """Plain-text sections. All quantitative comparisons use the selected common mask."""
+    """Use individual dates for weather summaries and common pixels for changes."""
     pair = len(rows) == 2
     days = [date.fromisoformat(row['day'][:10]) for row in rows]
     valid = stats['valid_cells']
@@ -199,6 +261,10 @@ def reading(key, rows, stats, zone, latitude, longitude, land, rain, masked):
         sections.append(('Cambio B − A', _change(key, stats, days) if valid else
                          'Sin píxeles válidos comunes. No se puede comparar la zona seleccionada.'))
     quality = ('Cobertura común del ' if pair else 'Cobertura del ') + _pct(coverage) + '.'
+    if rows and 'basin' in rows[0]:
+        quality += ' El cálculo excluye el buffer.'
+        if 'intervals' in rows[0]['basin']:
+            quality += ' Las cifras proceden de las clases de la leyenda. Se excluyen los píxeles sin valor.'
     if valid and coverage < 50:
         quality += ' Se observa menos de la mitad. Evita extrapolar al conjunto de la zona.'
     elif pair and valid and coverage < 100:

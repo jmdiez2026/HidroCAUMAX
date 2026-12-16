@@ -251,7 +251,7 @@ class InternalPoController(QObject):
             if self._cached_clc is not clc:
                 self._digest = _clc_digest(clc)
                 self._cached_clc = clc
-            basis = (1, state['basin_fingerprint'], self._grid, _file_id(dem), _file_id(Path(soil)),
+            basis = (2, state['basin_fingerprint'], self._grid, _file_id(dem), _file_id(Path(soil)),
                      self._digest, sorted(overrides.items()))
             key = sha256(repr(basis).encode()).hexdigest()
             request = key, metres

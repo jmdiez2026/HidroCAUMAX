@@ -15,7 +15,7 @@ def _decimal(value, places=2):
 
 class ReferencePoTable(InternalPoTable):
     # A reference row can cover only part of an internal class.
-    LINKED = False
+    REFERENCE = True
     HEADINGS = InternalPoTable.HEADINGS + ('Aporte\n(mm)',)
     COMPACT = InternalPoTable.COMPACT + ('Aporte\n(mm)',)
     SHORT = InternalPoTable.SHORT + ('Aporte\n(mm)',)
@@ -30,7 +30,8 @@ class ReferencePoTable(InternalPoTable):
         if row.get('internal_po') is not None:
             text += (f"\nClase interna: {row['group']} · {row['code']} · {row['description']}"
                      f"\nPo interno de HidroCAUMAX: {_decimal(row['internal_po'])} mm")
-        return text
+        area = 'todo el grupo hidrológico' if column == 0 else 'la superficie de esta fila'
+        return text + f'\nPulsa para destacar {area} en el mapa. Vuelve a pulsar para quitarlo.'
 
 
 class _BreakdownTask(QgsTask):
@@ -75,6 +76,13 @@ class PoReferencePanel(QWidget):
         self.details_button.setEnabled(False)
         heading.addWidget(self.details_button)
         layout.addLayout(heading)
+        self._origin = ''
+        self.summary = QLabel(self)
+        self.summary.setTextFormat(Qt.PlainText)
+        self.summary.setWordWrap(True)
+        self.summary.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.summary.hide()
+        layout.addWidget(self.summary)
         self.table = ReferencePoTable(self)
         self.table.setAccessibleName('Desglose de Po · ' + title)
         self.table.height_changed.connect(self.height_changed)
@@ -93,12 +101,22 @@ class PoReferencePanel(QWidget):
             self._task.cancel()
             self._task = None
 
+    def set_origin(self, origin):
+        self._origin = origin
+        self._refresh_summary()
+
+    def _refresh_summary(self):
+        self.summary.setText(self.table.summary_text(self._origin))
+        self.summary.setVisible(self.details_button.isChecked() and bool(self.summary.text()))
+
     def set_context(self, analysis, result, internal):
         if self._context and self._context[0] is analysis and self._context[1:] == (result, internal):
             return
         self.cancel()
         self._context = (analysis, result, internal)
         self.table.set_rows([])
+        self.summary.clear()
+        self.summary.hide()
         self.table.hide()
         available = analysis is not None and (result or {}).get('mean_mm') is not None
         edited = ' · editada' if result and result.get('edited_clip_path') else ''
@@ -113,9 +131,11 @@ class PoReferencePanel(QWidget):
     def _expand(self, opened):
         if not opened:
             self.cancel()
+            self.summary.hide()
             self.status.hide()
             self.table.hide()
         elif self.table.rowCount() > 2:
+            self.summary.setVisible(bool(self.summary.text()))
             self.table.show()
             self.status.show()
         elif self._task is None:
@@ -136,13 +156,13 @@ class PoReferencePanel(QWidget):
         else:
             result = self._context[1]
             self.table.set_rows(task.rows)
+            self._refresh_summary()
             self.table.show()
-            detail = ('El grupo, uso, pendiente y laboreo proceden del cruce con HidroCAUMAX. '
-                      'El Po se lee en esta capa.' if any(r['group'] != '—' for r in task.rows)
-                      else 'Desglose por valor de Po. Falta la clasificación interna para identificar los usos.')
+            detail = ('' if self.summary.text() else
+                      ' Falta la clasificación interna para identificar los usos.')
             self.status.setText(
                 f"Po medio: {_decimal(result['mean_mm'])} mm · "
                 f"Superficie válida: {_decimal(result['valid_area_m2'] / 1e6)} km² "
                 f"({_decimal(result['valid_fraction'] * 100)} %).\n"
-                f"Aporte = Po × superficie de la fila / superficie válida. {detail}")
+                f"Aporte = Po × superficie de la fila / superficie válida.{detail}")
         self.height_changed.emit()

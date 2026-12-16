@@ -1,3 +1,11 @@
+# HidroCAUMAX 1.0.149 · Edición de aguaceros, umbral de escorrentía y satélite (16/12/2026)
+
+- En **Aguacero Bloques**, la duración «Otra (h)» y el intervalo Δt admiten coma y punto decimal. Las actualizaciones periódicas de CAUMAX respetan las ediciones en curso. Intro confirma el valor.
+- En **Editar ráster**, Ctrl + arrastrar añade rectángulos y conserva las intersecciones. Ctrl + clic alterna una celda.
+- Las tres tablas de **Umbral Po** permiten destacar cada fila en el mapa. Un segundo clic en **Recorte capa Po** retira de QGIS y del disco las copias temporales sin uso. Se conservan las fuentes, las exportaciones y las ediciones necesarias para el cálculo.
+- El Po interno pondera las superficies de cada uso en celdas de 100 m o más. Se consulta el inventario CLC2000 del Institut Cartogràfic Valencià cuando cubre la zona completa. Las tablas distinguen códigos de origen, asignaciones supuestas y número de filas.
+- En **Satélite** se muestra la divisoria sobre las imágenes. Los productos meteorológicos incluyen media, mínimo y máximo en la cuenca para los datos cuantificables de cada fecha, excluyendo el buffer.
+
 # HidroCAUMAX 1.0.148 · Umbral de escorrentía y comparación de imágenes de satélite (15/12/2026)
 
 - En **Umbral Po**, abre o pliega **Ver tabla detallada** de HidroCAUMAX, MITECO (500 m) y AdrLBallesteros (100 m) de forma independiente. Las dos referencias se calculan al desplegarlas. Puedes comparar las tres tablas sin cambiar la capa elegida para el Método Racional.

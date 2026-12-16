@@ -87,6 +87,25 @@ class InternalPoHoverTests(unittest.TestCase):
         event = QMouseEvent(QEvent.MouseMove, QPointF(pixel), Qt.NoButton, buttons, Qt.NoModifier)
         QCoreApplication.sendEvent(self.viewport, event)
 
+    def test_mixed_cell_identifies_actual_use_under_cursor_and_weighted_cell_value(self):
+        case = self.case
+        case.configure(500, boundary=(1, 1, 2, 2))
+        case.uses = case.clc(('32311', (1, 1, 1.25, 2)), ('32312', (1.25, 1, 2, 2)))
+        path = case.folder / 'mixed.tif'
+        result = case.compute(path)
+        grid = case.edit_grid(path, 0)
+        layer = publish_clipped_raster(path.with_suffix('.clip.tif'), 'po_internal',
+            project=QgsProject.instance(), register_generated=False, replace_previous=False,
+            show_buffer=False, view_geometry=(case.analysis.geometry_wkb, case.wkt))
+        self.addCleanup(QgsProject.instance().removeMapLayer, layer.id())
+        state = dict(basin_fingerprint=grid.fingerprint, po_internal_result=result['stats'],
+                     po_internal_info=dict(rows=result['rows']))
+        for x, code, threshold in ((105, '32311', 22), (155, '32312', 14)):
+            tip = _cell_tip(layer, self.point(x, 150), state)
+            self.assertIn('Po de la celda = 16 mm', tip)
+            self.assertIn(code, tip)
+            self.assertIn(f'Po SNCZI del uso · {threshold} mm', tip)
+
     def test_map_tip_after_resting_not_dragging_and_no_tool_interference(self):
         with patch('caumax_consulta.layer_hover.QToolTip.showText') as show:
             self.move(1,1,Qt.LeftButton)

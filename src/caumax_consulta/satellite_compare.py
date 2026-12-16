@@ -1,6 +1,7 @@
 """Comparador local de dos imágenes de satélite en la misma malla."""
 from qgis.PyQt.QtCore import QPointF, QRect, QRectF, QSize, Qt, pyqtSignal
-from qgis.PyQt.QtGui import QColor, QFontMetrics, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
+from qgis.PyQt.QtGui import (QColor, QFontMetrics, QImage, QLinearGradient, QPainter,
+                            QPainterPath, QPen, QPixmap, QTransform)
 from qgis.PyQt.QtWidgets import (
     QButtonGroup, QHBoxLayout, QLabel, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
 )
@@ -26,6 +27,7 @@ class _Viewer(QWidget):
         super().__init__(parent)
         self.images = {}
         self.labels = {}
+        self.outline = None
         self.mode = None
         self.fraction = .5
         self._pressed = False
@@ -43,8 +45,9 @@ class _Viewer(QWidget):
     def sizeHint(self):
         return QSize(600, 220)
 
-    def replace(self, images, labels):
+    def replace(self, images, labels, outline):
         self.emphasis = None
+        self.outline = outline
         self.zoom = 1.
         self._center = QPointF(.5, .5)
         self.images = images
@@ -160,6 +163,18 @@ class _Viewer(QWidget):
             renderer.end()
             self._cache[slot] = (key, QPixmap.fromImage(image))
         painter.drawPixmap(visible, self._cache[slot][1])
+        if self.outline is not None:
+            # Use the exact same target as the raster. Keep the two strokes in
+            # screen units, independent of resolution, zoom and zone opacity.
+            painter.save()
+            painter.setClipRect(pane, Qt.IntersectClip)
+            path = QTransform(target.width(), 0., 0., target.height(),
+                              target.x(), target.y()).map(self.outline)
+            painter.setBrush(Qt.NoBrush)
+            for color, width in (('#ffffff', 3.6), ('#bd1535', 1.7)):
+                painter.setPen(QPen(QColor(color), width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                painter.drawPath(path)
+            painter.restore()
 
     def _badge(self, painter, slot, frame):
         # Mantener las fechas en los extremos deja el centro de la cuenca libre.
@@ -233,7 +248,9 @@ class _Viewer(QWidget):
         painter = QPainter(self)
         frame = self._frame()
         painter.fillRect(self.rect(), QColor('#c3d2db'))
-        painter.fillRect(frame, QColor('#eef3f6'))
+        # Keep the transparent margins distinguishable from the near-white
+        # zero-rain class, even when both observations are dry.
+        painter.fillRect(frame, QColor('#dce5eb' if self.outline is not None else '#eef3f6'))
         painter.setRenderHint(QPainter.Antialiasing)
         if not self.mode:
             self._empty(painter, frame)
@@ -510,7 +527,7 @@ class SatelliteCompare(QWidget):
         self.scale.set_ramp(ramp if mode else None, units, mode == 'diff')
 
     def set_images(self, first, second, label_a, label_b, difference=None, *,
-                   ramp=None, difference_ramp=None, units=''):
+                   ramp=None, difference_ramp=None, units='', outline=None):
         """Actualiza las imágenes sin cambiar de vista mientras siga disponible."""
         images, labels = {}, {}
         for key, image, label in (('a', first, label_a), ('b', second, label_b)):
@@ -534,7 +551,7 @@ class SatelliteCompare(QWidget):
             button.setChecked(key == mode)
         self._group.setExclusive(True)
         self._ramp, self._difference_ramp, self._units = ramp, difference_ramp, units
-        self._viewer.replace(images, labels)
+        self._viewer.replace(images, labels, outline)
         self._select(mode)
 
     def emphasize(self, alpha):

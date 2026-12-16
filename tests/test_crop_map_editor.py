@@ -128,15 +128,16 @@ class CropMapEditorTests(unittest.TestCase):
     def click_cell(self, row, column, modifiers=Qt.NoModifier):
         QTest.mouseClick(self.viewport, Qt.LeftButton, modifiers, pos=self.pixel(row, column))
 
-    def drag(self, start, end):
+    def drag(self, start, end, modifiers=Qt.NoModifier, *, release_modifiers=None):
         # Extend beyond the centres to include edges of the rotated projected grid.
         padding = QPoint(10, 10)
         first, last = self.pixel(*start) - padding, self.pixel(*end) + padding
-        QTest.mousePress(self.viewport, Qt.LeftButton, pos=first)
+        QTest.mousePress(self.viewport, Qt.LeftButton, modifiers, pos=first)
         # Send the real move event with the left button held even on offscreen Qt.
         QCoreApplication.sendEvent(self.viewport, QMouseEvent(
-            QEvent.MouseMove, QPointF(last), Qt.NoButton, Qt.LeftButton, Qt.NoModifier))
-        QTest.mouseRelease(self.viewport, Qt.LeftButton, pos=last)
+            QEvent.MouseMove, QPointF(last), Qt.NoButton, Qt.LeftButton, modifiers))
+        QTest.mouseRelease(self.viewport, Qt.LeftButton,
+                           modifiers if release_modifiers is None else release_modifiers, pos=last)
 
     def assert_selection(self, expected):
         mask = np.zeros_like(self.grid.valid)
@@ -179,6 +180,26 @@ class CropMapEditorTests(unittest.TestCase):
         dialog.map_pick.click()
         self.assertIsNot(self.canvas.mapTool(), self.pan)
         self.assert_selection({(0, 3)})
+
+    def test_ctrl_rectangles_keep_overlaps_and_edit_each_valid_cell_once(self):
+        dialog = self.open_editor()
+        self.drag((0, 0), (1, 2), Qt.ControlModifier)
+        first = {(0, 0), (0, 1), (0, 2), (1, 0), (1, 2)}
+        self.assert_selection(first)
+        self.drag((1, 1), (2, 3), Qt.ControlModifier)
+        union = first | {(1, 2), (1, 3), (2, 1), (2, 2), (2, 3)}
+        self.assert_selection(union)
+        self.drag((1, 1), (2, 3), Qt.ControlModifier, release_modifiers=Qt.NoModifier)
+        self.assert_selection(union)
+        band = self.canvas.mapTool()._selection_band.asGeometry()
+        for cell in ((0, 0), (1, 2), (2, 3)):
+            self.assertTrue(band.contains(QgsGeometry.fromPointXY(self.canvas_cell(*cell))))
+        self.assertFalse(band.contains(QgsGeometry.fromPointXY(self.canvas_cell(1, 1))))
+        with submit_value('add', '2'):
+            QTest.mouseClick(self.viewport, Qt.RightButton, pos=self.pixel(1, 2))
+        self.assertEqual(dialog.model.edits, {cell: self.grid.original[cell] + 2 for cell in union})
+        self.drag((0, 2), (0, 3))
+        self.assert_selection({(0, 2), (0, 3)})
 
     def test_bulk_values_update_selected_table_cells_without_writing_the_raster(self):
         dialog = self.open_editor()

@@ -21,7 +21,7 @@ from qgis.PyQt.QtWidgets import (
 from .native_decimal import format_decimal
 from .runoff_comparison import MOISTURE_OPTIONS, antecedent_threshold_mm, storm_runoff
 from .storm_blocks import (
-    FORMULA_DESCRIPTION, MAX_BLOCKS, STORM_PATTERNS, calculate_storm,
+    FORMULA_DESCRIPTION, MAX_BLOCKS, MAX_DURATION_MINUTES, STORM_PATTERNS, calculate_storm,
     idf_point, resolve_duration_config,
 )
 
@@ -84,8 +84,24 @@ class _CompactDoubleSpinBox(QDoubleSpinBox):
         super().__init__(parent)
         self._width_sample = sample
         self.setDecimals(12)
-        self.setLocale(QLocale(QLocale.Spanish, QLocale.Spain))
+        locale = QLocale(QLocale.Spanish, QLocale.Spain)
+        locale.setNumberOptions(QLocale.OmitGroupSeparator | QLocale.RejectGroupSeparator)
+        self.setLocale(locale)
         self.setKeyboardTracking(False)
+
+    def validate(self, text, position):
+        # A decimal point from the keypad or clipboard must not be read as
+        # the Spanish thousands separator (e.g. 3.5 becoming 35 hours).
+        return super().validate(text.replace('.', ','), position)
+
+    def valueFromText(self, text):
+        return super().valueFromText(text.replace('.', ','))
+
+    def keyPressEvent(self, event):
+        super().keyPressEvent(event)
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            # Confirm the number without activating the dialog's default button.
+            event.accept()
 
     def textFromValue(self, value):
         text = self.locale().toString(value, 'f', self.decimals())
@@ -944,7 +960,8 @@ class StormBlocksWidget(QWidget):
         self.duration_hours.setSpecialValueText('—')
         self.duration_hours.setSuffix(' h')
         self.duration_hours.setSingleStep(1 / 60)
-        self.duration_hours.setToolTip('Duración total en horas. Cada paso añade o resta un minuto (1/60 h).')
+        self.duration_hours.setToolTip('Duración total en horas, hasta 24 h. Admite coma o punto decimal. '
+                                       'Cada paso añade o resta un minuto (1/60 h).')
         duration_layout.addWidget(self.duration_mode_combo)
         duration_layout.addWidget(self.duration_hours)
         self.duration_hours.hide()
@@ -1080,6 +1097,8 @@ class StormBlocksWidget(QWidget):
         self.duration_hours.steps_requested.connect(self._step_duration_hours)
         self.block_count.valueChanged.connect(lambda: self._controls_changed('block_count'))
         self.block_minutes.valueChanged.connect(lambda: self._controls_changed('block_minutes'))
+        self.duration_hours.editingFinished.connect(self._sync_duration_editors)
+        self.block_minutes.editingFinished.connect(self._sync_duration_editors)
         self.pattern_combo.currentIndexChanged.connect(lambda: self._controls_changed('pattern'))
         self.moisture_combo.currentIndexChanged.connect(self._moisture_changed)
         self.ordinate_combo.currentIndexChanged.connect(self._presentation_changed)
@@ -1156,17 +1175,22 @@ class StormBlocksWidget(QWidget):
         if self._disposed:
             return
         values = deepcopy(values) if isinstance(values, dict) else None
-        message = message or status or ''
-        if values == self.inputs and self.result is not None and not message:
+        message = str(message or status or '')
+        # The CAUMAX bridge republishes its inputs periodically, even while
+        # the user is correcting an invalid D or the calculation is pending.
+        if values == self.inputs and message == self._input_message:
             self.set_runoff_context(runoff_context)
             return
+        previous_tc = (self.inputs or {}).get('concentration_time_h')
         self.inputs = values
-        self._input_message = str(message)
+        self._input_message = message
         self._timer.stop()
         self._clear_result()
         self.set_runoff_context(runoff_context)
         self._update_input_label()
-        self._resolve_duration()
+        if (previous_tc != (values or {}).get('concentration_time_h')
+                and (self.duration_mode_combo.currentData() == 'tc' or self._custom_duration_hours is None)):
+            self._resolve_duration('inputs')
         if message:
             self.status_label.setText(str(message))
             self.status_label.show()
@@ -1438,9 +1462,6 @@ class StormBlocksWidget(QWidget):
                 tc = (self.inputs or {}).get('concentration_time_h')
                 if _finite(tc):
                     self._custom_duration_hours = float(tc)
-            self.duration_hours.setSpecialValueText('—' if self._custom_duration_hours is None else '')
-            if mode == 'custom' and self._custom_duration_hours is not None:
-                self.duration_hours.setValue(self._custom_duration_hours)
             hours = ((self.inputs or {}).get('concentration_time_h')
                      if mode == 'tc' else self._custom_duration_hours)
             self._duration_hours_value = float(hours) if _finite(hours, zero=True) else None
@@ -1456,19 +1477,34 @@ class StormBlocksWidget(QWidget):
             resolved = self._duration_config
             self._duration_hours_value = resolved.duration_hours
             self._block_minutes_exact = resolved.block_minutes
-            self.block_count.setValue(resolved.block_count)
-            self.block_minutes.setValue(resolved.block_minutes or 0.)
-            self.duration_hours.setValue(self._custom_duration_hours or resolved.duration_hours or 0.)
+            if self.block_count.value() != resolved.block_count:
+                self.block_count.setValue(resolved.block_count)
         except (ValueError, TypeError, ArithmeticError) as error:
             self._duration_config = None
             self._duration_error = str(error)
-            # Keep even an out-of-domain draft internally consistent and
-            # visibly editable; the motor remains responsible for rejecting D.
-            self.block_minutes.setValue(self._block_minutes_exact or 0.)
         finally:
             self._syncing_duration = False
+        self._sync_duration_editors(preserve_edit=changed == 'inputs')
         self._arranged_key = None
         self._arrange(self.width())
+
+    def _sync_duration_editors(self, *, preserve_edit=False):
+        if self._disposed:
+            return
+        # A new Tc may arrive while typing. Finish editing before applying
+        # the derived value, including when an empty edit was cancelled.
+        hours = self.duration_hours
+        if not (preserve_edit and hours.lineEdit().isModified()):
+            with QSignalBlocker(hours):
+                hours.setSpecialValueText('—' if self._custom_duration_hours is None else '')
+                hours.setValue(self._custom_duration_hours or 0.)
+                hours.lineEdit().setModified(False)
+        minutes = self.block_minutes
+        if not (preserve_edit and minutes.lineEdit().isModified()):
+            with QSignalBlocker(minutes):
+                interval = self._block_minutes_exact or 0.
+                minutes.setValue(interval if interval <= MAX_DURATION_MINUTES else 0.)
+                minutes.lineEdit().setModified(False)
 
     def _clear_result(self):
         self.result = None

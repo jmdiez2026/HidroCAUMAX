@@ -260,11 +260,12 @@ class Clc2000Controller(QObject):
         values = [(row.code or None, row.name, row.area_km2, row.percent) for row in rows]
         self.widget.set_rows(values)
         name = self.result.source_name
-        self.widget.table.setToolTip(f'Fuente: {name}' if name else '')
+        source = f'Fuente: {name}' if name else ''
+        self.widget.table.setToolTip(source)
         outside = ('Sin cobertura CLC2000 en el círculo de estudio.'
                    if getattr(self.analysis, 'study_radius_m', None) else
                    'La divisoria queda fuera de la cobertura CLC2000.')
-        self.widget.set_status('' if any(row.code for row in rows) else outside)
+        self.widget.set_status(source if any(row.code for row in rows) else outside)
 
     def _toggle_clip(self):
         if self._basin_layer() is None:

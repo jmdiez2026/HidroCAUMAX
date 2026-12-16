@@ -1,13 +1,13 @@
-"""Transient, map-resolution selection of the actual internal Po raster classes."""
+"""One transient selection across the internal, MITECO and AdrL Po tables."""
 from pathlib import Path
 
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QObject, Qt, QTimer
 from qgis.PyQt.QtGui import QColor, QPixmap
 from qgis.core import (
-    Qgis, QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsCsException,
-    QgsGeometry, QgsMapClippingRegion, QgsMapRendererParallelJob, QgsMapSettings,
-    QgsPalettedRasterRenderer, QgsProject, QgsRasterLayer,
+    Qgis, QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsCsException,
+    QgsFeature, QgsFillSymbol, QgsGeometry, QgsMapClippingRegion, QgsMapRendererParallelJob,
+    QgsMapSettings, QgsPalettedRasterRenderer, QgsProject, QgsRasterLayer, QgsTask, QgsVectorLayer,
 )
 from qgis.gui import QgsMapCanvas
 
@@ -16,6 +16,51 @@ from .delineation_cleanup import register_overlay, remove_overlay
 
 _KIND = 'po_internal'
 _FIELDS = ('group', 'code', 'description', 'slope', 'tillage')
+_RESULTS = {_KIND: 'po_internal_result', 'po': 'p0_result', 'po500': 'po_miteco_result'}
+
+
+class _SelectionTask(QgsTask):
+    """Reconstruct intersections in a worker. QGIS layers stay on the GUI thread."""
+    def __init__(self, analysis, result, internal, selection, callback):
+        super().__init__('HidroCAUMAX · Selección en la tabla de Po', QgsTask.CanCancel)
+        self.args = analysis, result, internal, selection
+        self.callback = callback
+        self.error = ''
+        self.shapes = ()
+
+    def run(self):
+        from .po_reference_selection import selection_wkb
+        try:
+            self.shapes = tuple(selection_wkb(*self.args, cancelled=self.isCanceled))
+            return bool(self.shapes) and not self.isCanceled()
+        except Exception as error:
+            self.error = str(error)
+            return False
+
+    def finished(self, success):
+        if self.callback:
+            self.callback(self, success)
+
+
+def _vector_mask(shapes, crs):
+    layer = QgsVectorLayer('MultiPolygon', 'Selección de Po', 'memory')
+    layer.setCrs(crs)
+    features = []
+    for wkb in shapes:
+        geometry = QgsGeometry()
+        geometry.fromWkb(wkb)
+        if geometry.isEmpty():
+            raise ValueError('Falta la geometría de la selección de Po.')
+        geometry.convertToMultiType()
+        feature = QgsFeature()
+        feature.setGeometry(geometry)
+        features.append(feature)
+    if not layer.dataProvider().addFeatures(features)[0]:
+        raise ValueError('No se puede dibujar la selección de Po.')
+    layer.updateExtents()
+    symbol = QgsFillSymbol.createSimple({'color': '255,0,155,190', 'outline_style': 'no'})
+    layer.renderer().setSymbol(symbol)
+    return layer
 
 
 def _mask_layer(path, fingerprint, selection):
@@ -23,8 +68,8 @@ def _mask_layer(path, fingerprint, selection):
     from .internal_po_hover import open_classes
     dataset, labels = open_classes(path, fingerprint)
     dataset = None
-    ids = [index for index, label in enumerate(labels) if isinstance(label, dict) and
-           tuple(label.get(key) for key in _FIELDS[:len(selection)]) == selection]
+    ids = {index for index, label in enumerate(labels) if isinstance(label, dict) and
+           not label.get('parts') and tuple(label.get(key) for key in _FIELDS[:len(selection)]) == selection}
     if not ids:
         raise ValueError('No se encuentra esta clase en el ráster de Po actual.')
     layer = QgsRasterLayer(str(Path(path).with_suffix('.classes.tif')), 'Selección de Po', 'gdal')
@@ -33,14 +78,15 @@ def _mask_layer(path, fingerprint, selection):
     colour = QColor(255, 0, 155, 190)
     classes = [QgsPalettedRasterRenderer.Class(key, colour, str(key)) for key in ids]
     layer.setRenderer(QgsPalettedRasterRenderer(layer.dataProvider(), 1, classes))
-    return layer
+    shapes = [bytes.fromhex(wkb) for row in labels[1:] for i, _, wkb in row.get('parts', ()) if i in ids]
+    return [layer, _vector_mask(shapes, layer.crs())] if shapes else [layer]
 
 
 def _settings(canvas, mask, analysis):
     """Let QGIS sample just the current view, reproject, and exclude the buffer."""
     settings = QgsMapSettings(canvas.mapSettings())
     settings.setBackgroundColor(QColor(Qt.transparent))
-    settings.setLayers([mask])
+    settings.setLayers(mask)
     basin = QgsGeometry()
     basin.fromWkb(analysis.geometry_wkb)
     crs = QgsCoordinateReferenceSystem()
@@ -62,6 +108,9 @@ class InternalPoHighlight(QObject):
         self.dialog = dialog
         self.widget = dialog.basin_hydrology_widget
         self.table = self.widget.po_internal_table
+        self._tables = {_KIND: self.table}
+        self._kind = _KIND
+        self._task = None
         canvas = getattr(dialog.iface, 'mapCanvas', lambda: None)()
         self.canvas = canvas if isinstance(canvas, QgsMapCanvas) else None
         self.project = QgsProject.instance()
@@ -81,30 +130,90 @@ class InternalPoHighlight(QObject):
             (self.canvas.destinationCrsChanged, self._refresh),
             (self.canvas.rotationChanged, self._refresh),
         ]
+        for source, panel in getattr(self.widget, 'po_reference_panels', {}).items():
+            kind = 'po' if source == 'adr100' else 'po500'
+            self._tables[kind] = panel.table
+            self._connections.extend([
+                (panel.table.highlight_requested, lambda row, key=kind: self.toggle(row, key)),
+                (panel.details_button.toggled, lambda opened, key=kind: self._collapsed(opened, key)),
+            ])
+        if hasattr(self.widget, '_internal_panel'):
+            self._connections.append((self.widget._internal_panel.details_button.toggled,
+                                      lambda opened: self._collapsed(opened, _KIND)))
         for signal, callback in self._connections:
             signal.connect(callback)
 
-    def toggle(self, selection):
-        previous = self._selection
-        self.clear(deselect=selection == previous)
-        if self.canvas is None or selection == previous or self.dialog._disposed:
+    def _collapsed(self, opened, kind):
+        if not opened and kind == self._kind:
+            self.clear()
+
+    def _identity(self, state):
+        def key(kind):
+            entry = state.get(_RESULTS[kind]) or {}
+            return entry.get('source_path'), entry.get('edited_clip_path'), entry.get('edited_clip_sha256')
+        return state.get('basin_fingerprint'), key(self._kind), key(_KIND)
+
+    def toggle(self, selection, kind=_KIND):
+        repeated = (self._kind, self._selection) == (kind, selection)
+        self.clear(deselect=repeated or kind != self._kind)
+        if self.canvas is None or repeated or self.dialog._disposed:
             return
         state = self.widget.snapshot() or {}
-        path = (state.get('po_internal_result') or {}).get('source_path')
-        if not path:
+        result = state.get(_RESULTS[kind]) or {}
+        if not result.get('source_path'):
             return
+        self._kind = kind
         self._selection = selection
-        self._source = path, state['basin_fingerprint']
-        layer = self.dialog._active_clip_layer(_KIND)
-        if layer is None and self.dialog._po_internal_clip_task is None:
-            self.dialog._clip_po_to_basin(_KIND)
-        self._render()
+        self._source = self._identity(state)
+        try:
+            if self.dialog._active_clip_layer(kind) is None and not self._clipping():
+                if result.get('edited_clip_path'):
+                    self.dialog._show_edited_crop(kind, result)
+                elif kind == _KIND:
+                    self.dialog._clip_po_to_basin(kind)
+                else:
+                    self.dialog._start_official_crop(kind, source=result['source_path'], preview_only=True)
+            if kind != _KIND:
+                internal = state.get('po_internal_result')
+                if not any(row.get('internal_po') is not None for row in self._tables[kind]._rows):
+                    internal = None
+                self._task = _SelectionTask(self.dialog.analysis, result, internal, selection, self._ready)
+                if QgsApplication.taskManager().addTask(self._task) == 0:
+                    self._task = None
+                    raise RuntimeError('No se pudo iniciar la selección de Po.')
+            self._render()
+        except (ValueError, OSError, RuntimeError) as error:
+            self._error(error)
+
+    def _clipping(self):
+        return getattr(self.dialog, '_' + self._kind + '_clip_task', None) is not None
+
+    def _error(self, error):
+        self.clear()
+        self.dialog.iface.messageBar().pushMessage(
+            'Selección de Po', str(error), level=Qgis.Warning, duration=6)
+
+    def _ready(self, task, success):
+        if self._task is not task or self.dialog._disposed:
+            return
+        self._task = None
+        if not success:
+            self._error(task.error or 'No se encontró la superficie de la fila en esta capa.')
+            return
+        try:
+            crs = QgsCoordinateReferenceSystem()
+            if not crs.createFromWkt(self.dialog.analysis.crs_wkt):
+                raise ValueError('No se puede identificar el sistema de coordenadas de la cuenca.')
+            self._mask = [_vector_mask(task.shapes, crs)]
+            self._timer.stop()
+            self._render()
+        except (ValueError, RuntimeError) as error:
+            self._error(error)
 
     def _state_changed(self):
         if self._source is not None:
             state = self.widget.snapshot() or {}
-            path = (state.get('po_internal_result') or {}).get('source_path')
-            if self._source != (path, state.get('basin_fingerprint')):
+            if self._source != self._identity(state):
                 self.clear()
 
     def _removed(self, ids):
@@ -125,28 +234,29 @@ class InternalPoHighlight(QObject):
     def _render(self):
         if self._selection is None or self.dialog._disposed or sip.isdeleted(self.canvas):
             return
-        layer = self.dialog._active_clip_layer(_KIND)
+        layer = self.dialog._active_clip_layer(self._kind)
         if layer is None:
-            if self.dialog._po_internal_clip_task is not None:
+            if self._clipping():
                 self._timer.start(80)
             else:
                 self.clear()
             return
         try:
-            if self._mask is None:
+            if self._layer_id is None:
                 node = self.project.layerTreeRoot().findLayer(layer.id())
                 if node is not None and not node.isVisible():
                     node.setItemVisibilityCheckedParentRecursive(True)
                 self._layer_id = layer.id()
-                self._mask = _mask_layer(*self._source, self._selection)
+            if self._task is not None:
+                return
+            if self._mask is None:
+                self._mask = _mask_layer(self._source[1][0], self._source[0], self._selection)
             settings = _settings(self.canvas, self._mask, self.dialog.analysis)
             self._job = QgsMapRendererParallelJob(settings)
             self._job.finished.connect(self._finished)
             self._job.start()
         except (ValueError, OSError, RuntimeError, QgsCsException) as error:
-            self.clear()
-            self.dialog.iface.messageBar().pushMessage(
-                'Selección de Po', str(error), level=Qgis.Warning, duration=6)
+            self._error(error)
 
     def _finished(self):
         job = self._job
@@ -175,8 +285,13 @@ class InternalPoHighlight(QObject):
 
     def clear(self, *, deselect=True):
         self._stop_render()
-        if deselect and self._selection is not None and not sip.isdeleted(self.table):
-            self.table.clearSelection()
+        if self._task is not None:
+            self._task.callback = None
+            self._task.cancel()
+            self._task = None
+        active = self._tables[self._kind]
+        if deselect and self._selection is not None and not sip.isdeleted(active):
+            active.clearSelection()
         self._mask = self._selection = self._source = self._layer_id = None
 
     def dispose(self):

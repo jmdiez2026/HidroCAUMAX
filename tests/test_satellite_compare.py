@@ -2,7 +2,7 @@
 import unittest
 
 from qgis.PyQt.QtCore import QEvent, QPoint, QPointF, Qt
-from qgis.PyQt.QtGui import QColor, QImage, QMouseEvent, QWheelEvent
+from qgis.PyQt.QtGui import QColor, QImage, QMouseEvent, QPainterPath, QWheelEvent
 from qgis.PyQt.QtTest import QTest
 from qgis.PyQt.QtWidgets import QToolButton
 from qgis.core import QgsApplication
@@ -189,6 +189,30 @@ class SatelliteCompareTests(unittest.TestCase):
         self.assertEqual(self.color(.75), '#e5b66e')
         self.assertEqual(self.color(.25, .92), '#eef3f6')
         self.assertEqual(self.color(.75, .92), '#eef3f6')
+
+    def test_basin_outline_tracks_every_panel_including_zero_rain_and_zoom(self):
+        blank = _image('#eff4f7', 14, 10)
+        path = QPainterPath()
+        path.addRect(.3, .2, .4, .6)
+        self.widget.set_images(blank, blank, 'A', 'B', blank, outline=path)
+        self.app.processEvents()
+        view = self.view
+        for zoom in (1., 1.5):
+            view.magnify(zoom)
+            for name in ('Cortina', 'Lado a lado', 'Solo A', 'Solo B', 'Diferencia'):
+                with self.subTest(mode=name, zoom=zoom):
+                    self.buttons[name].click()
+                    snapshot = view.grab().toImage()
+                    ratio = snapshot.devicePixelRatioF()
+                    for pane in view._panes():
+                        target = view._target('a', pane)
+                        y = round(ratio * pane.center().y())
+                        for frac in (.3, .7):
+                            x = round(ratio * (target.x() + frac * target.width()))
+                            colors = [snapshot.pixelColor(x + off, y) for off in (-1, 0, 1)]
+                            self.assertTrue(any(c.red() - c.green() > 100 for c in colors))
+        self.widget.clear()
+        self.assertIsNone(view.outline)
 
     def test_single_modes_and_difference_never_show_a_previous_image(self):
         self.pair(self.diff)

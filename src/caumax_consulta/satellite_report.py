@@ -5,6 +5,7 @@ from math import isfinite
 
 from .satellite_guide import guide_html
 from .satellite_palettes import RADAR_PPI, RADAR_RAIN, palette
+from .satellite_reading import basin_change, basin_values
 
 
 _NUMERIC = ('s2_ndvi', 's2_ndmi', 's2_nbr', 's2_bsi', 's1_ssm', 'h40b')
@@ -64,7 +65,7 @@ footer { border-top:1px solid #c8d8dc; padding-block:1.1rem }
 """
 
 # Sample published colours at specific values from the NASA GIBS v1.3 XML
-# colormaps linked in the guide. Never infer observations from image colours.
+# colormaps linked in the guide. These samples are for the scale only.
 _LST = ('Temperatura de la superficie (K)', (220, 250, 275, 300, 330),
         ('#4100ff', '#00b3ff', '#66ff12', '#ffff00', '#ff6700'))
 _RATES = (.1, 1, 5, 10, 30, 60)
@@ -212,7 +213,35 @@ def _classes(stats):
             '<th scope="col">Proporción</th></tr></thead><tbody>' + ''.join(rows) + '</tbody></table>')
 
 
+def _basin_table(rows, stats):
+    basin = rows[0]['basin']
+    unit = escape(basin['unit'])
+    body = []
+    samples = [(row['label'], row['basin']) for row in rows]
+    change = basin_change(stats)
+    if change:
+        samples.append(('B − A', change))
+    for label, sample in samples:
+        values = basin_values(sample, change=label == 'B − A')
+        cells = ''.join(f'<td>{escape(v)}</td>' for v in values)
+        body.append(f'<tr><th scope="row">{escape(label)}</th>{cells}'
+                    f'<td>{sample["valid_cells"]} de {sample["cells"]}</td></tr>')
+    html = (f'<h3>Estadísticas de la cuenca ({unit})</h3>'
+            '<table><thead><tr><th>Imagen</th><th>Media</th><th>Máximo</th><th>Mínimo</th>'
+            '<th>Píxeles con valor</th></tr></thead><tbody>' + ''.join(body) + '</tbody></table>'
+            '<p class="hint">Cada fecha utiliza sus propios píxeles válidos dentro de la divisoria. '
+            'El buffer queda fuera de las estadísticas.</p>')
+    if 'intervals' in basin:
+        html += ('<p class="hint">Los intervalos indican los límites que permite la leyenda. '
+                 'El cálculo abarca únicamente los colores con valor asignado.</p>')
+    if change:
+        html += '<p class="hint">B − A utiliza únicamente píxeles válidos en ambas fechas.</p>'
+    return html
+
+
 def _values(key, stats, rows):
+    if 'basin' in rows[0]:
+        return _basin_table(rows, stats)
     if stats.get('valid_cells') == 0:
         return ''
     if key not in _NUMERIC:

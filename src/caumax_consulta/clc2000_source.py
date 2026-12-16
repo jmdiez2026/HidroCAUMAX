@@ -2,6 +2,7 @@
 
 import json
 import math
+from http.client import HTTPException
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -11,6 +12,11 @@ CLC_FEATURE_URL = (
     'https://serviciosgis2.ign.es/servicios/rest/services/SIOSE/CLC_2000/FeatureServer/0'
 )
 CLC_ATTRIBUTION = 'Obra derivada de CLC 2000 CC-BY 4.0 scne.es'
+ICV_DATASET_URL = 'https://datos.gob.es/es/catalogo/a10002983-corine-land-cover-clc-2000-en-la-comunitat-valenciana'
+ICV_ATTRIBUTION = 'CLC2000 · Institut Cartogràfic Valencià, Generalitat Valenciana · CC BY'
+ICV_NAME = 'ICV · CLC2000 CV'
+_ICV_WFS = 'https://terramapas.icv.gva.es/04_CLC'
+_ICV_LIMIT = 48 * 1024 * 1024
 EEA_DATASET_URL = 'https://land.copernicus.eu/en/products/corine-land-cover/clc-2000'
 EEA_ATTRIBUTION = '© Unión Europea, Copernicus Land Monitoring Service, Agencia Europea de Medio Ambiente'
 _SERVICES = (
@@ -75,6 +81,54 @@ CLC_LEGEND = {
 def _check_cancelled(cancelled):
     if cancelled is not None and cancelled():
         raise InterruptedError('Consulta CLC2000 cancelada.')
+
+
+def fetch_detailed_clc(extent, cancelled):
+    """Request the national subtypes retained by the ICV in EPSG:25830.
+
+    The envelope only avoids irrelevant calls. Actual coverage must be
+    checked on the cropped polygons before accepting a regional source.
+    """
+    left, bottom, right, top = extent
+    if not (626000 <= left < right <= 817000 and 4190000 <= bottom < top <= 4520000):
+        return None
+    _check_cancelled(cancelled)
+    bounds = (math.floor(left / 1000) * 1000, math.floor(bottom / 1000) * 1000,
+              math.ceil(right / 1000) * 1000, math.ceil(top / 1000) * 1000)
+    params = dict(request='GetFeature', service='WFS', version='2.0.0', typename='clc2000',
+                  outputformat='application/json; subtype=geojson', srsName='EPSG:25830',
+                  bbox=','.join(map(str, bounds)) + ',EPSG:25830')
+    request = Request(_ICV_WFS + '?' + urlencode(params), headers={'User-Agent': 'HidroCAUMAX QGIS'})
+    try:
+        with urlopen(request, timeout=_TIMEOUT) as response:
+            data = bytearray()
+            while chunk := response.read(256 * 1024):
+                _check_cancelled(cancelled)
+                data.extend(chunk)
+                if len(data) > _ICV_LIMIT:
+                    return None
+        document = json.loads(data)
+    except InterruptedError:
+        raise
+    except (OSError, HTTPException, ValueError):
+        return None
+    _check_cancelled(cancelled)
+    if not isinstance(document, dict) or document.get('type') != 'FeatureCollection':
+        return None
+    features = document.get('features')
+    if (not isinstance(features, list) or not features or document.get('numberMatched') != len(features)
+            or document.get('crs') != {'type': 'name', 'properties': {'name': 'urn:ogc:def:crs:EPSG::25830'}}):
+        return None
+    for feature in features:
+        if not isinstance(feature, dict) or not isinstance(feature.get('properties'), dict):
+            return None
+        props = feature['properties']
+        code = str(props.get('code00_5', '')).strip()
+        if (len(code) != 5 or not code.isascii() or not code.isdigit()
+                or code[:3] != str(props.get('code00_3')) or code[:3] not in CLC_LEGEND):
+            return None
+    document['source'] = dict(name=ICV_NAME, url=ICV_DATASET_URL, attribution=ICV_ATTRIBUTION)
+    return document
 
 
 def _query(url, parameters, cancelled):

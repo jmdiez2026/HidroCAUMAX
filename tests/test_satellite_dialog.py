@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import numpy as np
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import QDate, Qt
+from qgis.PyQt.QtCore import QDate, QPointF, Qt
 from qgis.PyQt.QtTest import QTest
 from qgis.PyQt.QtWidgets import QMainWindow, QPushButton
 from qgis.core import QgsApplication, QgsFeature, QgsGeometry, QgsPointXY, QgsProject, QgsVectorLayer
@@ -192,6 +192,9 @@ class DialogTests(unittest.TestCase):
             d.compare._buttons['diff'].click()
             self.app.processEvents()
             viewer = d.compare._viewer
+            self.assertTrue(viewer.outline.contains(QPointF(.5, .5)))
+            self.assertFalse(viewer.outline.contains(QPointF(.1, .1)))
+            self.assertIsNone(d._map_outline)
             self.assertIsNotNone(viewer.emphasis)
             self.assertEqual(viewer.emphasis.pixelColor(20, 20).red(), 255)
             self.assertLess(viewer.emphasis.pixelColor(20, 2).red(), 100)
@@ -298,6 +301,22 @@ class DialogTests(unittest.TestCase):
         self.assertFalse(d.compare._buttons['diff'].isEnabled())
         self.assertTrue(d.balance.isHidden())
 
+    def test_multipart_outline_preserves_holes_and_uses_north_up_aligned_grid(self):
+        geometry = QgsGeometry.fromWkt(
+            'MULTIPOLYGON (((100 205,144 205,144 280,100 280,100 205),'
+            '(120 212,136 212,136 230,120 230,120 212)),'
+            '((165 260,190 260,190 280,165 280,165 260)))')
+        from dataclasses import replace
+        area = replace(self.d._area, basin_polygon=bytes(geometry.asWkb()),
+                       extent=(94., 199., 196., 286.))
+        grid = area.grid(100)
+        self.assertEqual((grid['width'], grid['height']), (2, 2))
+        path = area.outline(grid)
+        self.assertTrue(path.contains(QPointF(.55, .4)))
+        self.assertFalse(path.contains(QPointF(.65, .4)))  # interior hole
+        self.assertTrue(path.contains(QPointF(.9, .15)))   # separate catchment
+        self.assertFalse(path.contains(QPointF(.9, .85)))  # south of the basin
+
     def test_current_intensities_utc_numeric_and_local_explanation(self):
         from caumax_consulta import satellite_interpretation as panel
         d = self.d
@@ -327,6 +346,17 @@ class DialogTests(unittest.TestCase):
         self.assertEqual(len(list(d._output.glob('*.tif'))), 3)
         self.assertIn('Copyright EUMETSAT', d.credit.text())
         self.assertIn('22,00 mm/h', d.interpretation.text.toPlainText())
+        text = d.interpretation.text.toPlainText()
+        self.assertIn('Media 3,00 mm/h · Máximo 3,00 mm/h · Mínimo 3,00 mm/h', text)
+        self.assertIn('Máximo 25,00 mm/h', text)
+        self.assertNotIn('Cuenca y buffer', text)
+        self.assertIn('en la cuenca', d.status.text())
+        self.assertTrue(d._map_outline.isVisible())
+        self.assertIsNone(d._rubber)
+        d.show_area.setChecked(True)
+        self.assertGreater(d._rubber.asGeometry().area(), d._map_outline.asGeometry().area())
+        d.show_area.setChecked(False)
+        self.assertTrue(d._map_outline.isVisible())
         self.assertTrue(d.compare._buttons['diff'].isEnabled())
         with patch.object(panel.QStandardPaths, 'writableLocation', return_value=self.temp.name), \
                 patch.object(panel.QDesktopServices, 'openUrl', return_value=True) as opened:
@@ -335,7 +365,10 @@ class DialogTests(unittest.TestCase):
             self.assertIn('Copyright EUMETSAT', doc)
             self.assertIn('09:10', doc)
             self.assertIn('22,00', doc)
+            self.assertIn('Estadísticas de la cuenca (mm/h)', doc)
             d.product.setCurrentIndex(d.product.findData('aemet_ppi'))
+            self.assertIsNone(d._map_outline)
+            self.assertIsNone(d.compare._viewer.outline)
             d.interpretation.details.click()
             doc = Path(opened.call_args.args[0].toLocalFile()).read_text(encoding='utf-8')
             self.assertIn('dBZ', doc)

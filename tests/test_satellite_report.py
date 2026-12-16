@@ -90,3 +90,28 @@ class SatelliteReportTests(unittest.TestCase):
                       [dict(ROWS[0], scene=payload, day=payload)], STATS, payload, [(payload, payload)])
         self.assertNotIn('<script>', html)
         self.assertIn('&lt;script&gt;', html)
+
+    def test_independent_basin_values_survive_absence_of_common_pixels(self):
+        stats = dict(valid_cells=0, cells=12, valid_pct=0.)
+        a = dict(unit='mm/h', mean=0., max=0., min=0., cells=12, valid_cells=6)
+        b = dict(a, mean=3.49, max=8.6)
+        rows = [dict(ROWS[0], basin=a), dict(ROWS[1], basin=b)]
+        html = render(product('h40b'), rows, stats, 'Cuenca')
+        self.assertIn('<td>0,00</td><td>0,00</td><td>0,00</td>', html)
+        self.assertIn('<td>3,49</td><td>8,60</td><td>0,00</td>', html)
+        self.assertIn('6 de 12', html)
+        self.assertNotIn('Cambio medio B − A', html)
+        self.assertNotIn('<th scope="row">B − A</th>', html)
+        stats.update(valid_cells=4, valid_pct=100/3, change=3., max_change=7., min_change=0.)
+        html = render(product('h40b'), rows, stats, 'Cuenca')
+        self.assertIn('<th scope="row">B − A</th><td>+3,00</td><td>+7,00</td><td>0,00</td><td>4 de 12</td>', html)
+        self.assertNotIn('Las medias se calculan sobre los mismos píxeles', html)
+
+    def test_radar_report_bounds_only_the_classified_part_of_the_basin(self):
+        basin = dict(unit='dBZ', intervals=dict(mean=[42., None], max=[72, None], min=[12, 18]),
+                     cells=10, valid_cells=2)
+        rows = [dict(ROWS[0], basin=basin)]
+        html = render(product('aemet_ppi'), rows, dict(cells=10, valid_cells=10, valid_pct=100.), 'Cuenca')
+        self.assertIn('Estadísticas de la cuenca (dBZ)', html)
+        self.assertIn('<td>≥ 42</td><td>≥ 72</td><td>12–18</td><td>2 de 10</td>', html)
+        self.assertIn('límites que permite la leyenda', html)

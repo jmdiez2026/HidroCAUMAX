@@ -233,6 +233,9 @@ def _build_options():
         # Some inventories pad three digits even without a generic SNCZI
         # row. 24300, for instance, must resolve to a real subtype.
         choices.setdefault(code + '00', choices[code])
+    # ICV retains the intermediate class "Otros pastizales" where the
+    # inventory does not distinguish the two climate-specific SNCZI rows.
+    choices['32120'] = choices['32122'] + choices['32121']
     return choices
 
 

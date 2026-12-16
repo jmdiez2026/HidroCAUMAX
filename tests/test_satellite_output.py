@@ -18,13 +18,16 @@ from qgis.core import (
     QgsGeometry, QgsProject, QgsRasterLayer, QgsVectorLayer,
 )
 
-from caumax_consulta import satellite_area, satellite_gibs, satellite_output, satellite_sentinel
+from caumax_consulta import (satellite_area, satellite_gibs, satellite_output, satellite_radar,
+                             satellite_rainfall, satellite_sentinel)
 from caumax_consulta.boundary_layers import KIND_PROPERTY, OWNER_PROPERTY, UPDATED_PROPERTY
 from caumax_consulta.project_files import read_archive, write_archive
 from caumax_consulta.project_map import capture_map, restore_map
 
 
-_PRODUCTS = {item['id']: item for item in (*satellite_sentinel.PRODUCTS, *satellite_gibs.PRODUCTS)}
+_PRODUCTS = {item['id']: item for source in (satellite_sentinel, satellite_gibs,
+                                             satellite_radar, satellite_rainfall)
+             for item in source.PRODUCTS}
 _DAYS = ('2023-06-02', '2024-06-12')
 _CRS = 'EPSG:25830'
 _OWNER = 'divisoria-ensayo'
@@ -73,7 +76,7 @@ class SatelliteOutputTests(unittest.TestCase):
                      cancel_at=None, days=None):
         area = area or self.area
         grid = area.grid(resolution)
-        scenes = [dict(date=day, detail=f'Tesela {i}')
+        scenes = [dict(date=day, detail=f'Tesela {i}', station='ATP')
                   for i, day in enumerate(days or _DAYS[:len(arrays)])]
         self.progress = []
         self.requests = []
@@ -266,6 +269,75 @@ class SatelliteOutputTests(unittest.TestCase):
         self.assertEqual(len(result['previews']), 2)
         self.assertEqual(result['previews'][0].pixelColor(1, 1).name(), '#f2eed2')
         self.assertEqual(len(list(result['folder'].glob('*.tif'))), 2)
+
+    def test_h40b_per_date_excludes_buffer_and_hole_even_if_coverage_differs(self):
+        area = satellite_area.freeze_area(self.layer, 20, self.project)
+        a = np.full((14, 14), 200.)
+        a[2:12, 2:12][self.mask] = np.nan
+        b = a / 2  # A large negative change outside the watershed must be ignored.
+        a[2, 2:7] = [0, 2, 4, 12, 201]
+        b[2, 2:7] = [6, 0, np.nan, -1, 9]
+        result = self.run_download(a, b, key='h40b', area=area)
+        self.assertEqual(result['grid'], area.grid(10))
+        first, second = [r['basin'] for r in result['rows'][:2]]
+        self.assertEqual((first['cells'], first['valid_cells'], second['valid_cells']), (96, 4, 3))
+        self.assertEqual((first['min'], first['mean'], first['max']), (0., 4.5, 12.))
+        self.assertEqual((second['min'], second['mean'], second['max']), (0., 5., 9.))
+        self.assertEqual(first['unit'], 'mm/h')
+        stats = result['stats']
+        self.assertEqual((stats['mean_a'], stats['min_b'], stats['peak_b']), (4.5, 0., 9.))
+        self.assertEqual((stats['cells'], stats['valid_cells'], stats['change']), (96, 2, 2.))
+        self.assertEqual((stats['min_change'], stats['max_change']), (-2., 6.))
+        report = json.loads((result['folder'] / 'consulta.json').read_text(encoding='utf-8'))
+        self.assertEqual(report['observations'], result['rows'])
+        self.assertEqual(report['statistics'], stats)
+
+    def test_h40b_disjoint_basin_coverage_keeps_buffer_difference_map(self):
+        area = satellite_area.freeze_area(self.layer, 20, self.project)
+        a = np.full((14, 14), 10.)
+        a[2:12, 2:12] = np.nan
+        b = a * 2
+        a[2, 2], b[2, 3] = 0., 3.
+        result = self.run_download(a, b, key='h40b', area=area)
+        stats = result['stats']
+        self.assertEqual((stats['valid_cells'], stats['mean_a'], stats['mean_b']), (0, 0., 3.))
+        self.assertTrue({'change', 'min_change', 'max_change'}.isdisjoint(stats))
+        delta, _ = self.geotiff(result, 2, result['grid'])
+        self.assertEqual((delta[2, 1], delta[2, 2], delta[2, 3]), (10., -9999., -9999.))
+        pair = self.run_download(a[2:12, 2:12], b[2:12, 2:12], key='h40b')
+        self.assertEqual(pair['stats'], stats)
+        self.assertEqual(len(pair['rows']), 2)
+        a[2, 2] = np.nan
+        result = self.run_download(a, key='h40b', area=area)
+        self.assertNotIn('mean_a', result['stats'])
+        self.assertIsNone(result['rows'][0]['basin']['mean'])
+        self.assertEqual(result['rows'][0]['basin']['valid_pct'], 0.)
+
+    def test_coarse_weather_sampling_only_uses_pixels_touching_the_basin(self):
+        tiny = self.boundary(wkt='POLYGON ((350001 4661001,350003 4661001,350003 4661003,'
+                                 '350001 4661003,350001 4661001))')
+        area = satellite_area.freeze_area(tiny, 20, self.project)
+        data = np.full((5, 5), 99.)
+        data[2, 2] = 1.
+        result = self.run_download(data, key='h40b', area=area)
+        self.assertTrue(result['stats']['coarse'])
+        basin = result['rows'][0]['basin']
+        self.assertEqual((basin['cells'], basin['mean'], basin['min'], basin['max']), (1, 1., 1., 1.))
+
+    def test_radar_basin_statistics_use_published_classes_only(self):
+        area = satellite_area.freeze_area(self.layer, 20, self.project)
+        rgba = np.empty((4, 14, 14), dtype=np.uint8)
+        rgba[:] = np.array([255, 0, 255, 255])[:, None, None]  # buffer and hole, ≥ 256 mm
+        rgba[:, 2:12, 2:12][:, self.mask] = np.array([*satellite_radar.QUIET, 100])[:, None]
+        rgba[:, 2, 2:4] = np.array([0, 30, 255, 255])[:, None]  # 0.5–1 mm
+        rgba[:, 2, 4] = [0, 135, 255, 255]  # 2–4 mm
+        result = self.run_download(rgba, key='aemet_rn1', area=area)
+        basin = result['rows'][0]['basin']
+        self.assertEqual((basin['cells'], basin['covered_cells'], basin['valid_cells']), (96, 96, 3))
+        self.assertEqual(basin['unit'], 'mm')
+        self.assertEqual(basin['intervals'], {'min': [.5, 1], 'mean': [1, 2], 'max': [2, 4]})
+        self.assertIsNone(basin['mean'])
+        self.assertNotIn('mean_a', result['stats'])
 
     def test_rgba_preserves_partial_alpha_and_transparent_holes_in_qgis(self):
         a = np.empty((4, 10, 10), dtype=np.uint8)

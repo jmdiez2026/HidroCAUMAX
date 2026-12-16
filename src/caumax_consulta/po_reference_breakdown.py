@@ -62,27 +62,36 @@ class _Classes:
         self.gt = _geotransform(self.index, 'clases del Po interno')
         self.ref = ref
         if (not ref.IsSame(_reference(self.index.GetProjectionRef(), 'clases del Po interno'))
-                or self.index.GetRasterBand(1).DataType != gdal.GDT_UInt16
+                or self.index.GetRasterBand(1).DataType not in (gdal.GDT_UInt16, gdal.GDT_UInt32)
                 or not math.isclose(self.gt[1], analysis.cell_width)
                 or not math.isclose(-self.gt[5], analysis.cell_height)):
             raise ValueError('La malla de clases no corresponde al MDT activo.')
         self.labels = [(_UNKNOWN, None)]
+        self.mixes = {}
         for row in rows[1:]:
             key = tuple(row[field] for field in _FIELDS)
             po = float(row['po'])
             if not all(isinstance(item, str) for item in key) or not math.isfinite(po) or po < 0:
                 raise ValueError('Clase del Po interno incorrecta.')
+            if row.get('parts'):
+                self.mixes[len(self.labels)] = row['parts']
             self.labels.append((key, po))
         self.edit = _edit(analysis, result, 'po_internal')
 
-    def split(self, shape, area, cancelled):
+    def window(self, shape):
         gt = self.gt
         xmin, xmax, ymin, ymax = shape.GetEnvelope()
         left = max(0, math.floor((xmin - gt[0]) / gt[1]))
         top = max(0, math.floor((ymax - gt[3]) / gt[5]))
         end = min(self.index.RasterXSize, math.ceil((xmax - gt[0]) / gt[1]))
         bottom = min(self.index.RasterYSize, math.ceil((ymin - gt[3]) / gt[5]))
-        width, height = end - left, bottom - top
+        return left, top, end - left, bottom - top
+
+    def split(self, shape, area, cancelled):
+        gt = self.gt
+        xmin, xmax, ymin, ymax = shape.GetEnvelope()
+        left, top, width, height = self.window(shape)
+        end, bottom = left + width, top + height
         if width <= 0 or height <= 0:
             yield _UNKNOWN, None, area
             return
@@ -90,7 +99,7 @@ class _Classes:
         if ids.max() >= len(self.labels):
             raise ValueError('Hay códigos sin identificar en la malla de clases de Po.')
         # A finer reference grid often falls entirely inside one class.
-        if (self.edit is None and np.all(ids == ids[0, 0])
+        if (self.edit is None and ids[0, 0] not in self.mixes and np.all(ids == ids[0, 0])
                 and gt[0] <= xmin and gt[0] + end * gt[1] >= xmax
                 and gt[3] >= ymax and gt[3] + bottom * gt[5] <= ymin):
             key, value = self.labels[ids[0, 0]]
@@ -110,7 +119,17 @@ class _Classes:
         missing = area - float(weights.sum())
         if missing > max(1e-7, area * 1e-10):
             yield _UNKNOWN, None, missing
-        for row, col, value in _changes(self.edit, left, top, width, height):
+        edits = {(r, c): value for r, c, value in _changes(self.edit, left, top, width, height)}
+        if self.mixes:
+            from .internal_po_mixed import intersect_parts
+            for row, col in zip(*np.nonzero(weights)):
+                parts = self.mixes.get(ids[row, col])
+                if parts:
+                    for label, share in intersect_parts(parts, shape, weights[row, col]):
+                        key, po = self.labels[label]
+                        yield key, edits.get((row, col), po), share
+                    weights[row, col] = 0.
+        for (row, col), value in edits.items():
             if weights[row, col] > 0 and ids[row, col]:
                 yield self.labels[ids[row, col]][0], value, float(weights[row, col])
                 weights[row, col] = 0.

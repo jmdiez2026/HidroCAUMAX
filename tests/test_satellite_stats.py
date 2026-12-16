@@ -9,7 +9,46 @@ import unittest
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
-from caumax_consulta.satellite_stats import reclassify, summarize, write_csv
+from caumax_consulta.satellite_stats import reclassify, summarize, weather_observation, write_csv
+
+
+class WeatherStatsTests(unittest.TestCase):
+    def observe(self, key, *colors):
+        image = np.array([list(bytes.fromhex(c)) for c in colors], dtype=np.uint8).T[:, None, :]
+        valid = image[3] > 0
+        result = weather_observation(key, image, valid, np.ones_like(valid), False)
+        json.dumps(result, allow_nan=False)
+        return result
+
+    def test_discrete_classes_preserve_zero_and_reject_transparent_or_unknown_values(self):
+        stats = self.observe('gibs_cloud_fraction', '660077ff', '00dc00ff', '00dc0000', 'abcdefff')
+        self.assertEqual((stats['cells'], stats['covered_cells'], stats['valid_cells']), (4, 3, 2))
+        self.assertEqual(stats['intervals'], {'min': [0, 0], 'max': [50, 50], 'mean': [25., 25.]})
+        self.assertEqual((stats['mean'], stats['min'], stats['max']), (25., 0, 50))
+        self.assertEqual(stats['unit'], '%')
+        no_echo = self.observe('aemet_ppi', 'dce8f164', 'feedbcff')
+        self.assertEqual(no_echo['valid_pct'], 0.)
+        self.assertEqual(no_echo['intervals'], {})
+        self.assertIsNone(no_echo['mean'])
+
+    def test_top_class_preserves_open_maximum_and_mean(self):
+        stats = self.observe('aemet_ppi', '0000fcff', 'c8005aff')
+        self.assertEqual(stats['intervals'], {'min': [12, 18], 'max': [72, None], 'mean': [42, None]})
+        self.assertEqual(stats['unit'], 'dBZ')
+        for key in ('aemet_rn1', 'aemet_rnn'):
+            stats = self.observe(key, 'ff00ffff')
+            self.assertEqual(stats['intervals']['min'], [256, None])
+        stats = self.observe('gibs_precipitation', '330000ff', '3a0330ff')
+        self.assertEqual(stats['intervals']['mean'], [53.0884, None])
+
+    def test_temperature_and_snow_use_their_own_classes(self):
+        for product, color, expected in (('gibs_lst_day', '66ff12ff', [275., 275.6]),
+                                         ('gibs_lst_night', '66ff12ff', [275., 275.6]),
+                                         ('gibs_cloud_top', '00dc00ff', [255., 255.5]),
+                                         ('gibs_snow', 'ff0000ff', [100, 100])):
+            with self.subTest(product=product):
+                stats = self.observe(product, color)
+                self.assertEqual(stats['intervals']['mean'], expected)
 
 
 class SatelliteStatsTests(unittest.TestCase):

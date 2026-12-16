@@ -1,9 +1,75 @@
-"""Paired index statistics for the basin and the requested satellite footprint."""
+"""Per-date basin weather observations and paired index statistics."""
 import csv
 import math
 from pathlib import Path
 
 import numpy as np
+
+
+def _weather_classes(product):
+    if product.startswith('gibs_'):
+        from .satellite_gibs_classes import GIBS_CLASSES
+        return GIBS_CLASSES[product]
+
+    from .satellite_palettes import RADAR_PPI, RADAR_RAIN
+    unit, scale = ('dBZ', RADAR_PPI) if product == 'aemet_ppi' else ('mm', RADAR_RAIN)
+    return unit, [(low, scale[i+1][0] if i+1 < len(scale) else None, color)
+                  for i, (low, color) in enumerate(scale)]
+
+
+def _intervals(image, covered, classes):
+    """Bound each statistic using the published colours, never class midpoints."""
+    # Only opaque, exact matches. Quiet radar pixels and unrecognised colours
+    # are not measurements of zero, even when they are inside the radar footprint.
+    select = covered & (image[3] == 255)
+    rgb = image[0, select].astype(np.uint32)
+    for channel in image[1:3]:
+        rgb <<= 8
+        rgb |= channel[select]
+    colors, counts = np.unique(rgb, return_counts=True)
+    pixels = dict(zip(colors.tolist(), counts.tolist()))
+    groups = [(low if low is not None else -math.inf, high if high is not None else math.inf, n)
+              for low, high, color in classes if (n := pixels.get(int(color, 16)))]
+    if not groups:
+        return 0, {}
+
+    # The upper endpoint of the highest class may be unbounded. Preserve it
+    # in the reported mean and maximum without losing a bounded minimum.
+    lows, highs, weights = zip(*groups)
+    total = sum(weights)
+
+    def mean(bounds):
+        return math.fsum(x * n for x, n in zip(bounds, weights)) / total
+
+    limits = {}
+    for key, aggregate in (('min', min), ('max', max), ('mean', mean)):
+        ends = aggregate(lows), aggregate(highs)
+        limits[key] = [v if math.isfinite(v) else None for v in ends]
+    return total, limits
+
+
+def weather_observation(product, image, valid, basin, coarse):
+    """Use one date's valid basin pixels, independently of any paired coverage."""
+    cells = int(np.count_nonzero(basin))
+    covered = basin & valid
+    count = int(np.count_nonzero(covered))
+    result = dict(cells=cells, covered_cells=count, coarse=coarse,
+                  mean=None, min=None, max=None)
+    if product == 'h40b':
+        result['unit'] = 'mm/h'
+        if count:
+            data = image[covered]
+            result.update(mean=float(data.mean(dtype=np.float64)),
+                          min=float(data.min()), max=float(data.max()))
+    else:
+        result['unit'], classes = _weather_classes(product)
+        count, result['intervals'] = _intervals(image, covered, classes)
+        # E.g. MODIS cloud fraction is encoded as discrete percentages.
+        for key, (low, high) in result['intervals'].items():
+            if low == high:
+                result[key] = low
+    result.update(valid_cells=count, valid_pct=100 * count / cells if cells else 0.)
+    return result
 
 
 def _threshold(value):

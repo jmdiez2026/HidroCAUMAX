@@ -1823,10 +1823,10 @@ class BasinDialog(QDialog):
         # compute these statistics as part of their complete SurfaceTask.
         self._auto_hydrology_timer.start(0)
 
-    def _display_analysis(self, quantile_snapshot=None):
+    def _display_analysis(self, quantile_snapshot=None, *, surface_po=None):
         self._stop_flow_animation()
         self._cancel_legacy_area_recovery()
-        self._invalidate_po_clip()
+        self._invalidate_po_clip(surface_po)
         self._invalidate_pd_clip()
         self._interpretations_valid = True
         key = f'{min(self.analysis.cell_width, self.analysis.cell_height):g}'
@@ -2138,8 +2138,10 @@ class BasinDialog(QDialog):
         self._cache_variant_state()
         self._refresh_basin_hydrology_controls()
 
-    def _invalidate_po_clip(self):
-        """A new basin invalidates all previously computed P₀ crops."""
+    def _invalidate_po_clip(self, surface_po=None):
+        """Keep a restored preview bound to its button after an unchanged surface refresh."""
+        from .basin_hydrology import basin_fingerprint
+        fingerprint = basin_fingerprint(self.analysis) if surface_po is not None else None
         self._internal_po_highlight.clear()
         for kind in ('po', 'po500', 'po_internal'):
             self._cancel_clip_edit(kind)
@@ -2149,6 +2151,15 @@ class BasinDialog(QDialog):
             task = getattr(self, prefix + '_clip_task')
             if task is not None:
                 task.cancel()
+                setattr(self, prefix + '_clip_task', None)
+            if surface_po is not None and self._active_clip_layer(kind) is not None:
+                record = surface_po.get(kind) or {}
+                source = str(record.get('source_path') or '').split('|', 1)[0]
+                if (source and source == getattr(self, prefix + '_clip_source')
+                        and fingerprint == getattr(self, prefix + '_clip_fingerprint')):
+                    self._restore_crop_actions(kind, None)
+                    continue
+                self._detach_po_views((kind,))
             for suffix in ('_clip_task', '_clip_path', '_visible_path', '_clip_fingerprint', '_clip_source'):
                 setattr(self, prefix + suffix, None)
             if hasattr(self, 'basin_hydrology_widget'):
@@ -2195,7 +2206,7 @@ class BasinDialog(QDialog):
 
     def _toggle_official_crop(self, kind, period=None):
         """Only a second press for this product and return period removes the preview."""
-        from .po_clip import CLIP_VIEW_FILES_PROPERTY, clip_layer_path
+        from .po_clip import PO_KINDS, clip_layer_path, removable_clip
 
         if not self._can_start_official_crop(kind):
             return
@@ -2204,17 +2215,12 @@ class BasinDialog(QDialog):
                                   layer.customProperty('HidroCAUMAX/return_period') == period):
             project = QgsProject.instance()
             path = clip_layer_path(layer)
-            views = layer.customProperty(CLIP_VIEW_FILES_PROPERTY, [])
-            if Path(layer.source().split('|', 1)[0]) != (Path(views[0]) if views else path):
-                self.iface.messageBar().pushMessage(
-                    'HidroCAUMAX', 'La capa ha cambiado de origen. Se conserva en QGIS.',
-                    level=Qgis.Warning, duration=6)
+            warning = removable_clip(layer)
+            if warning:
+                self.iface.messageBar().pushMessage('HidroCAUMAX', warning, level=Qgis.Warning, duration=6)
                 return
-            if layer.isEditable() or layer.dataProvider().isEditable():
-                self.iface.messageBar().pushMessage(
-                    'HidroCAUMAX', 'Finaliza la edición del ráster antes de retirar el recorte.',
-                    level=Qgis.Warning, duration=6)
-                return
+            if kind in PO_KINDS and self._internal_po_highlight._kind == kind:
+                self._internal_po_highlight.clear()
             project.removeMapLayer(layer.id())
             for suffix in ('_clip_path', '_visible_path', '_clip_fingerprint', '_clip_source'):
                 setattr(self, '_' + kind + suffix, None)
@@ -2227,8 +2233,12 @@ class BasinDialog(QDialog):
             self._cache_variant_state()
             self._retire_working_crop(path, project)
             message = 'Recorte retirado de QGIS.'
-            if path.exists():
-                message += ' Se ha conservado el archivo en disco.'
+            if not path.exists():
+                message = 'Recorte eliminado de QGIS y del disco.'
+            elif self._crop_record(kind, period).get('edited_clip_path'):
+                message += ' Se conserva la edición utilizada en el cálculo.'
+            else:
+                message += ' Se conserva el archivo protegido o en uso.'
             self.iface.messageBar().pushMessage('HidroCAUMAX', message, level=Qgis.Info, duration=5)
             return
 
@@ -2271,7 +2281,7 @@ class BasinDialog(QDialog):
                 and (kind != 'po_internal' or not self._internal_po_controller.busy)
                 and getattr(self, prefix + '_clip_task') is None)
 
-    def _start_official_crop(self, kind, period=None, *, source=None):
+    def _start_official_crop(self, kind, period=None, *, source=None, preview_only=False):
         from .basin_hydrology import basin_fingerprint
         from .po_clip import PoClipTask, po_filename_for_grid
         from uuid import uuid4
@@ -2304,7 +2314,7 @@ class BasinDialog(QDialog):
                 buffer_metres=(self._internal_po_controller.metres if kind == 'po_internal'
                                else self._clip_buffer_metres()),
                 buffer_all_touched=kind == 'po_internal' or self._clip_uses_improved_mdt(),
-                restore_official_for=(self.analysis if kind != 'po_internal' and
+                restore_official_for=(self.analysis if not preview_only and kind != 'po_internal' and
                                       (is_po or previous or record.get('edited_clip_path')) else None))
             task.selected_period = period
             task.basin_fingerprint = basin_fingerprint(self.analysis)
@@ -2412,7 +2422,7 @@ class BasinDialog(QDialog):
         key = Path(path).absolute()
         files = tracked_crop_files(key, layer, project)
         if files:
-            self._retirable_crops[key] = files
+            self._retirable_crops.setdefault(key, {}).update(files)
 
     def _preserve_working_crops(self, *args):
         self._internal_po_highlight.clear()
@@ -2420,13 +2430,18 @@ class BasinDialog(QDialog):
         # The current dialog will no longer retire its earlier crops on repeat.
         self._retirable_crops.clear()
 
-    def _retire_working_crop(self, path, project):
+    def _retire_working_crop(self, path, project, *, views_only=False):
         from .po_clip import retire_crop_files
         if path is None:
             return
         key = Path(path).absolute()
         files = self._retirable_crops.get(key)
         if not files:
+            return
+        if views_only:
+            from .generated_cleanup import _family
+            keep = {str(item.resolve()) for item in _family(key)}
+            retire_crop_files({name: info for name, info in files.items() if name not in keep}, project)
             return
         controller = self._resolution_controller
         states = [self.get_smoothing_state()]
@@ -2445,12 +2460,22 @@ class BasinDialog(QDialog):
                    Path(record['edited_clip_path']).absolute() == key for record in records):
                 # The saved pixels still support a result, but the generated
                 # VRT and mask are disposable as soon as the layer is gone.
-                from .generated_cleanup import _family
-                keep = {str(item.resolve()) for item in _family(key)}
-                retire_crop_files({name: info for name, info in files.items() if name not in keep}, project)
+                self._retire_working_crop(path, project, views_only=True)
                 return
         self._retirable_crops.pop(key, None)
         retire_crop_files(files, project)
+
+    def _detach_po_views(self, kinds=('po', 'po500', 'po_internal')):
+        """A different MDT changes the basin. Keep cached TIFFs for a return to this grid."""
+        from .po_clip import clip_layer_path, removable_clip
+        project = QgsProject.instance()
+        self._internal_po_highlight.clear()
+        for kind in kinds:
+            layer = self._active_clip_layer(kind)
+            if layer is not None and not removable_clip(layer):
+                path = clip_layer_path(layer)
+                project.removeMapLayer(layer.id())
+                self._retire_working_crop(path, project, views_only=True)
 
     def _export_po_clip(self, kind='po'):
         from .basin_hydrology import basin_fingerprint
@@ -3953,6 +3978,8 @@ class BasinDialog(QDialog):
         # Do not write the previous basin/smoothing back over that new result.
         if key != self._active_resolution_key or analysis is self.analysis:
             self._cache_variant_state()
+        if key != self._active_resolution_key:
+            self._detach_po_views()
         controller = self._resolution_controller
         state = controller.variants[key].get('smoothing_state')
         self._drainage_state = deepcopy(state.get('drainage_state')) if state else None
@@ -4250,7 +4277,9 @@ class BasinDialog(QDialog):
         self._surface_valid = True
         quantiles = (dict(task.result['quantiles'], **self._surface_flow_preferences)
                      if task.result.get('quantiles') is not None else None)
-        self._display_analysis(quantile_snapshot=quantiles)
+        self._display_analysis(quantile_snapshot=quantiles, surface_po={
+            'po': task.result['p0'], 'po500': task.result.get('po_miteco'),
+            'po_internal': (self._surface_edit_state or {}).get('po_internal_result')})
         self._basin_hydrology_loading = True
         state = self.basin_hydrology_widget.snapshot()
         state.update(self._surface_preferences)
@@ -4815,7 +4844,8 @@ class BasinDialog(QDialog):
         controller = self._resolution_controller
         if controller is None:
             saved = save_basin(self, destination, self.analysis, self.query, state)
-            self._preserve_working_crops()
+            if Path(destination).suffix.lower() == '.json':
+                self._preserve_working_crops()
             return saved
         missing = [o['key'] for o in controller.options if o.get('available') and o['key'] not in controller.variants]
         if missing:
@@ -4830,7 +4860,9 @@ class BasinDialog(QDialog):
             else:
                 active_state.pop(name, None)
         saved = save_basin(self, destination, self.analysis, self.query, state, resolution_state=resolution_state)
-        self._preserve_working_crops()
+        # Portable projects embed copies. Only a legacy JSON points at live crops.
+        if Path(destination).suffix.lower() == '.json':
+            self._preserve_working_crops()
         return saved
 
     def _new_resolution_state(self, key, analysis):

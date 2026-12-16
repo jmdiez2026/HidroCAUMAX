@@ -23,12 +23,12 @@ class InternalPoDialogTests(unittest.TestCase):
         self.enterContext(patch('caumax_consulta.internal_po_controller.soil_reference_path', return_value=soil))
         self.enterContext(patch('caumax_consulta.internal_po_controller.results_directory', return_value=fx.folder))
 
-    def supply(self, code='112'):
+    def supply(self, code='112', *, national_code=''):
         dialog = self.fx.dialog
         a = dialog.analysis
         c = dialog._clc2000_controller
         c._timer.stop()
-        feature = CLCFeature(code, 'Uso simulado', bytes(a.geometry_wkb))
+        feature = CLCFeature(code, 'Uso simulado', bytes(a.geometry_wkb), national_code=national_code)
         c.result = clipped_edition((feature,), a.geometry_wkb, a.crs_wkt)
         c.crop_changed.emit()
         return self.pending()
@@ -76,8 +76,11 @@ class InternalPoDialogTests(unittest.TestCase):
                 panel = w._internal_panel
                 self.assertEqual(panel.details_button.text(), 'Ver tabla detallada')
                 self.assertTrue(panel.details_button.isChecked())
+                self.assertIn('1 código SNCZI en 1 fila.', panel.summary.text())
+                self.assertIn('0 de 5 cifras · 1 de 3 cifras', panel.summary.text())
                 panel.details_button.click()
                 self.assertTrue(panel.table.isHidden())
+                self.assertTrue(panel.summary.isHidden())
                 for key, record in (('miteco500', 'po_miteco_result'), ('adr100', 'p0_result')):
                     section = w.po_reference_panels[key]
                     self.assertEqual(section.details_button.text(), 'Ver tabla detallada')
@@ -89,6 +92,10 @@ class InternalPoDialogTests(unittest.TestCase):
                     rows = section.table._rows
                     self.assertEqual({r['group'] for r in rows}, {'C'})
                     self.assertEqual({r['code'] for r in rows}, {code + '00'})
+                    self.assertIn(f'1 código SNCZI en {len(rows)} fila', section.summary.text())
+                    self.assertIn('cruzar las clases internas con el Po del ráster', section.summary.text())
+                    self.assertIn('0 de 5 cifras · 1 de 3 cifras', section.summary.text())
+                    self.assertFalse(section.summary.isHidden())
                     self.assertEqual(section.table.columnCount(), 9)
                     self.assertAlmostEqual(sum(r['contribution_mm'] for r in rows), before[record]['mean_mm'])
                     self.assertIn('Superficie válida', section.status.text())
@@ -97,12 +104,66 @@ class InternalPoDialogTests(unittest.TestCase):
                 first, second = w.po_reference_panels.values()
                 first.details_button.click()
                 self.assertTrue(first.table.isHidden())
+                self.assertTrue(first.summary.isHidden())
                 self.assertFalse(second.table.isHidden())
                 first.details_button.click()
                 self.assertFalse(first.table.isHidden())
+                self.assertFalse(first.summary.isHidden())
                 self.assertIsNone(first._task)
                 self.assertEqual(w.snapshot(), before)
                 self.assertEqual(d.rational_p0_input(), active)
+
+    def test_reference_rows_use_their_own_crop_and_do_not_change_the_rational_po(self):
+        from qgis.PyQt.QtTest import QTest
+        from qgis.core import QgsRectangle
+        for mode in ('rational', 'snczi'):
+            with self.subTest(mode=mode):
+                if mode == 'snczi':
+                    self.fx.open_snczi_clip_dialog()
+                self.complete(self.supply('312' if mode == 'rational' else '112'))
+                d, w = self.fx.dialog, self.fx.widget
+                canvas = self.fx.case.canvas
+                canvas.resize(500, 400)
+                canvas.setExtent(QgsRectangle(0, 0, 225, 225))
+                canvas.show()
+                w.set_po_source('internal')
+                before = w.snapshot()
+                active = d.rational_p0_input()
+                highlight = d._internal_po_highlight
+                for key, kind in (('miteco500', 'po500'), ('adr100', 'po')):
+                    panel = w.po_reference_panels[key]
+                    panel.details_button.click()
+                    self.complete(panel._task)
+                    table = panel.table
+                    table.cellClicked.emit(2, 1)
+                    task = highlight._task
+                    self.assertIsNotNone(task)
+                    self.complete(getattr(d, '_' + kind + '_clip_task'))
+                    layer = d._active_clip_layer(kind)
+                    self.assertIsNotNone(layer)
+                    self.complete(task)
+                    for _ in range(100):
+                        if highlight._item is not None:
+                            break
+                        QTest.qWait(20)
+                    self.assertIsNotNone(highlight._item, self.fx.bar.mock_calls)
+                    self.assertEqual(highlight._layer_id, layer.id())
+                    area = sum(f.geometry().area() for f in highlight._mask[0].getFeatures())
+                    self.assertAlmostEqual(area, table._rows[0]['area_km2'] * 1e6)
+                    table.cellClicked.emit(2, 5)
+                    self.assertIsNone(highlight._item)
+                    table.cellClicked.emit(2, 0)
+                    first_task = highlight._task
+                    table.cellClicked.emit(2, 5)
+                    self.assertTrue(first_task.isCanceled())
+                    first_task.finished(True)
+                    self.assertIsNot(highlight._task, first_task)
+                    panel.details_button.click()
+                    self.assertIsNone(highlight._task)
+                    self.assertIsNone(highlight._mask)
+                self.assertEqual(active, d.rational_p0_input())
+                self.assertEqual(before, w.snapshot())
+                self.fx.assert_originals()
 
     def test_open_reference_rebuilds_after_arrival_of_classes_and_edited_values(self):
         w = self.fx.widget
@@ -110,9 +171,12 @@ class InternalPoDialogTests(unittest.TestCase):
         section.details_button.click()
         self.complete(section._task)
         self.assertEqual(section.table._rows[0]['group'], '—')
-        self.complete(self.supply('312'))
+        self.assertTrue(section.summary.isHidden())
+        self.assertIn('Falta la clasificación interna', section.status.text())
+        self.complete(self.supply('312', national_code='31200'))
         self.complete(section._task)
         self.assertEqual(section.table._rows[0]['group'], 'C')
+        self.assertIn('1 de 5 cifras · 0 de 3 cifras', section.summary.text())
         self.fx.crop('po500')
         self.fx.finish_edit(self.fx.begin_edit('po500', 40))
         self.assertTrue(section.table.isHidden())
@@ -122,6 +186,19 @@ class InternalPoDialogTests(unittest.TestCase):
         self.assertAlmostEqual(sum(r['contribution_mm'] for r in section.table._rows),
                                w.snapshot()['po_miteco_result']['mean_mm'])
         self.fx.assert_originals()
+
+    def test_reference_counts_distinct_uses_across_groups_and_po_values(self):
+        self.complete(self.supply('312'))
+        section = self.fx.widget.po_reference_panels['miteco500']
+        section.details_button.click()
+        self.complete(section._task)
+        row = section.table._rows[0]
+        section.table.set_rows([
+            row, dict(row, po=29), dict(row, group='B'),
+            dict(row, code='31300', description='Bosque mixto'),
+            dict(row, code='—', group='—', description='Sin clasificación interna'),
+        ])
+        self.assertIn('2 códigos SNCZI distintos en 5 filas', section.table.summary_text(''))
 
     def test_collapse_or_clear_drops_late_reference_results(self):
         w = self.fx.widget
@@ -211,11 +288,13 @@ class InternalPoDialogTests(unittest.TestCase):
         w.po_source_checks['internal'].click()
         info = w.snapshot()['po_internal_info']
         self.assertIn('211', info['codes'])
+        self.assertIn('1 asignación supuesta', w._internal_panel.summary.text())
         self.assertTrue(any('supone' in note for note in info['notes']))
         option = next(opt for opt in options_for('211') if 'viveros' in opt.description)
         w.internal_po_overrides_changed.emit({'211': option.key})
         self.complete(self.pending())
         state = w.snapshot()
+        self.assertIn('0 asignaciones supuestas', w._internal_panel.summary.text())
         self.assertEqual({row['code'] for row in state['po_internal_info']['rows']}, {option.code})
         self.assertEqual(d.rational_p0_input()[2], 0.)
         self.assertEqual(d.rational_p0_input()[2], state['po_internal_result']['mean_mm'])

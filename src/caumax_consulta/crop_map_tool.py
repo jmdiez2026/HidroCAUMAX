@@ -57,6 +57,7 @@ class CropMapTool(QgsMapTool):
         self._selection_band = None
         self._drag_band = None
         self._press = None
+        self._add_rectangle = False
         self._disposed = False
         self.previous_tool = None
         self.setCursor(Qt.CrossCursor)
@@ -97,10 +98,13 @@ class CropMapTool(QgsMapTool):
     def canvasPressEvent(self, event):
         if not self._disposed and event.button() == Qt.LeftButton:
             self._press = QPoint(event.pos())
+            self._add_rectangle = bool(event.modifiers() & Qt.ControlModifier)
 
     def canvasMoveEvent(self, event):
         if self._press is None or self._disposed:
             return
+        if event.modifiers() & Qt.ControlModifier:
+            self._add_rectangle = True
         position = event.pos()
         if not self._is_drag(position) and self._drag_band is None:
             return
@@ -119,16 +123,19 @@ class CropMapTool(QgsMapTool):
             self._request_cell_action(position, self.contextRequested)
         elif event.button() == Qt.LeftButton and self._press is not None:
             rectangle = QRect(self._press, position).normalized() if self._is_drag(position) else None
+            ctrl = bool(event.modifiers() & Qt.ControlModifier)
+            add = self._add_rectangle or ctrl
             self._clear_drag()
-            toggle = bool(event.modifiers() & Qt.ControlModifier)
             if rectangle is None:
                 cell = self._cell(position)
                 if cell is not None:
-                    self._emit_cell(cell, toggle)
+                    self._emit_cell(cell, toggle=ctrl)
             else:
                 mask = self._rectangle_mask(rectangle)
                 if mask is not None:
-                    self.cellsPicked.emit(mask, toggle)
+                    if add:
+                        mask |= self._selection
+                    self.cellsPicked.emit(mask, False)
 
     def canvasDoubleClickEvent(self, event):
         if not self._disposed and event.button() == Qt.LeftButton:
@@ -220,6 +227,7 @@ class CropMapTool(QgsMapTool):
 
     def _clear_drag(self):
         self._press = None
+        self._add_rectangle = False
         band, self._drag_band = self._drag_band, None
         if band is not None and not sip.isdeleted(band):
             band.hide()
