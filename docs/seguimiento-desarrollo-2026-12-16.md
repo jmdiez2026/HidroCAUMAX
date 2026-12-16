@@ -137,3 +137,16 @@ Este inventario reúne los acuerdos recuperables en el chat actual y los anteced
 - Cada operación añade un registro con secuencia, fecha UTC, acción, número de píxeles y distribución de clases anterior/posterior.
 - Añadido `tests/test_satellite_burn_review.py`.
 - Este incremento es el modelo de datos y auditoría; todavía no es una herramienta gráfica QGIS. No guarda aún el historial en GeoPackage ni GeoTIFF y no está conectado al diálogo Satélite.
+
+
+## Integración funcional inicial en el diálogo Satélite — beta
+
+- Añadido `satellite_burn_dialog.py`: interfaz QGIS/Qt para visualizar las cinco clases, seleccionar clase y radio de pincel, pintar/corregir píxeles, confirmar la clasificación automática y revertir toda la supervisión.
+- La interfaz conserva la matriz automática y la matriz revisada por separado mediante `BurnReview`. Las correcciones se registran en el historial.
+- Añadido el botón «Clasificar / supervisar incendio» al diálogo Satélite. Solo se muestra tras descargar dos fechas del producto Sentinel-2 NBR.
+- Al abrir la revisión, el programa ordena cronológicamente las dos observaciones aunque el usuario haya invertido A/B en el comparador, y calcula dNBR como NBR anterior menos NBR posterior.
+- La ventana guarda en una subcarpeta `revision_incendios` dos GeoTIFF georreferenciados (`clasificacion_automatica.tif` y `clasificacion_supervisada.tif`) y `historial_revision.json`.
+- El motor conectado usa NBR/dNBR como variable base. NDVI, NDMI, MIRBI y focos térmicos están admitidos por la función clasificadora, pero aún no se descargan ni combinan desde el diálogo. No se conectan todavía automáticamente FIRMS, EFFIS, Landsat/HLS ni inventarios nacionales.
+- La clasificación sigue siendo evidencia heurística no calibrada; no presentar los nombres de clase como probabilidades estadísticas hasta validación.
+- Pendiente: ejecutar pruebas en entorno QGIS real; probar pintado, guardado y reapertura de GeoTIFF; añadir carga de capas de resultado en el proyecto QGIS; ampliar a polígonos/edición vectorial si se requiere; incorporar fuentes auxiliares; validar con incendios independientes; verificar ambos accesos de análisis IC-5.2 y SNZI donde corresponda.
+- Esta es una integración beta y no modifica `main` ni el número de versión oficial 1.0.152.
