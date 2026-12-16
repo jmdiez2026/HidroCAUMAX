@@ -191,10 +191,15 @@ class CropMapEditorTests(unittest.TestCase):
         self.assert_selection(union)
         self.drag((1, 1), (2, 3), Qt.ControlModifier, release_modifiers=Qt.NoModifier)
         self.assert_selection(union)
+        # QgsRubberBand.asGeometry() can group adjacent painted rectangles
+        # into rings of one polygon on older QGIS. Test each drawn rectangle
+        # at every cell centre, including the shared cell and the NoData hole.
         band = self.canvas.mapTool()._selection_band.asGeometry()
-        for cell in ((0, 0), (1, 2), (2, 3)):
-            self.assertTrue(band.contains(QgsGeometry.fromPointXY(self.canvas_cell(*cell))))
-        self.assertFalse(band.contains(QgsGeometry.fromPointXY(self.canvas_cell(1, 1))))
+        parts = band.asMultiPolygon() if band.isMultipart() else [band.asPolygon()]
+        rectangles = [QgsGeometry.fromPolygonXY([ring]) for part in parts for ring in part]
+        for cell in np.ndindex(self.grid.valid.shape):
+            point = QgsGeometry.fromPointXY(self.canvas_cell(*cell))
+            self.assertEqual(sum(r.contains(point) for r in rectangles), int(cell in union), cell)
         with submit_value('add', '2'):
             QTest.mouseClick(self.viewport, Qt.RightButton, pos=self.pixel(1, 2))
         self.assertEqual(dialog.model.edits, {cell: self.grid.original[cell] + 2 for cell in union})
