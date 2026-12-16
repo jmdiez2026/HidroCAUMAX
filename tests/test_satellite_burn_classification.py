@@ -37,6 +37,13 @@ class BurnClassificationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "misma malla"):
             classify_burn_probability(values, values, ndmi_before=np.ones((3, 3)), ndmi_after=np.ones((3, 3)))
 
+    def test_mirbi_increase_contributes_to_burn_evidence(self):
+        nbr = np.full((1, 2), .6)
+        baseline = classify_burn_probability(nbr, nbr)
+        result = classify_burn_probability(nbr, nbr,
+            mirbi_before=np.array([[1., 1.]]), mirbi_after=np.array([[1., 2.]]))
+        self.assertGreater(result["score"][0, 1], baseline["score"][0, 1])
+
     def test_optional_indices_missing_pixels_are_not_fabricated(self):
         values = np.full((1, 2), .7)
         first = np.array([[.8, np.nan]])
