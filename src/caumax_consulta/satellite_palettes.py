@@ -7,6 +7,7 @@ WATER = ((-1., '#77361b'), (-.5, '#d58a45'), (0., '#f2eed2'), (.35, '#6bb5b6'),
 DELTA = ((-2., '#882816'), (-.35, '#c34a24'), (-.1, '#f5ae73'), (0., '#faf9f2'),
          (.1, '#85cdc3'), (.35, '#007d79'), (2., '#003e48'))
 BARE = ((-1., '#16472b'), (-.3, '#4e9a5c'), (0., '#f1efcf'), (.3, '#c48445'), (1., '#74360c'))
+FIRE = ((2., '#1f4e79'), (4., '#70a5d0'), (6., '#f4e6a2'), (8., '#e58a42'), (10., '#a52a2a'), (12., '#541b24'))
 SOIL = ((0., '#87431a'), (25., '#d5a862'), (50., '#eff3d8'), (75., '#4bafd3'), (100., '#11458c'))
 RATE = ((0., '#eff4f7'), (.1, '#7bcbfa'), (1., '#4279cd'), (5., '#00a666'), (10., '#abdb34'),
         (20., '#ffde29'), (40., '#fb871a'), (60., '#d82426'), (100., '#9c2995'), (200., '#430942'))
@@ -25,4 +26,4 @@ def palette(product, difference=False):
         if limit:
             return tuple((limit * value / 2., color) for value, color in DELTA)
         return DELTA
-    return {'s2_ndmi': WATER, 's2_bsi': BARE, 's1_ssm': SOIL, 'h40b': RATE}.get(product, INDEX)
+    return {'s2_ndmi': WATER, 's2_bsi': BARE, 's2_mirbi': FIRE, 's1_ssm': SOIL, 'h40b': RATE}.get(product, INDEX)
