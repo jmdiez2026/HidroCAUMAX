@@ -1,3 +1,12 @@
+# Beta en desarrollo · Índices auxiliares y validación de incendios (16/12/2026)
+
+- La descarga Sentinel-2 NBR genera NDVI, NDMI y MIRBI co-registrados para alimentar la clasificación automática.
+- Se añade MIRBI con B11/B12 y prueba de cálculo.
+- Se añade catálogo de fuentes de incendios y cliente NASA FIRMS CSV con API key de sesión.
+- Se añaden métricas de validación independiente y guardado de la puntuación heurística.
+- La consulta FIRMS no está aún integrada en el flujo gráfico por cuenca. EFFIS/CLMS/HLS/Sentinel-1/EGIF/EMS figuran en el catálogo, pero no se consultan automáticamente.
+- No se ha validado con incendios históricos ni ejecutado el conjunto de pruebas en QGIS. Las clases siguen siendo evidencia heurística, no probabilidad calibrada.
+
 # Beta en desarrollo · Clasificación y supervisión de áreas quemadas (16/12/2026)
 
 - En el diálogo Satélite, tras descargar dos fechas Sentinel-2 NBR, se habilita «Clasificar / supervisar incendio».
