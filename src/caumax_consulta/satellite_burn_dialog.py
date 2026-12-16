@@ -27,25 +27,13 @@ class _RasterEditor(QLabel):
     def refresh(self):
         classes = self.review.reviewed
         h, w = classes.shape
-        image = QImage(w, h, QImage.Format_RGB32)
-        for code in range(5):
-            image.fill(QColor("#263746")) if code == 0 else None
-            mask = classes == code
-            if mask.any():
-                pixels = np.frombuffer(image.bits().asstring(image.byteCount()), dtype=np.uint8).reshape(h, image.bytesPerLine())
-                rgb = np.array(QColor(_COLORS[code]).getRgb()[:3], dtype=np.uint8)
-                pixels_view = pixels[:, :w * 4].reshape(h, w, 4)
-                pixels_view[mask, :3] = rgb
-                pixels_view[mask, 3] = 255
-        missing = (classes == NO_DATA) | (classes == EXCLUDED)
-        if missing.any():
-            pixels = np.frombuffer(image.bits().asstring(image.byteCount()), dtype=np.uint8).reshape(h, image.bytesPerLine())
-            view = pixels[:, :w * 4].reshape(h, w, 4)
-            view[missing, :3] = (65, 72, 78)
-            view[missing, 3] = 255
+        rgb = np.zeros((h, w, 3), dtype=np.uint8)
+        rgb[:] = (65, 72, 78)
+        for code, colour in enumerate(_COLORS):
+            rgb[classes == code] = tuple(QColor(colour).getRgb()[:3])
+        image = QImage(rgb.data, w, h, 3 * w, QImage.Format_RGB888).copy()
         self._source = image
         self._display()
-
     def _display(self):
         self.setPixmap(self._source.scaled(self.size(), Qt.KeepAspectRatio, Qt.FastTransformation))
 
