@@ -857,9 +857,26 @@ class SatelliteDialog(QDialog):
             if before.shape != after.shape:
                 raise ValueError("Las escenas NBR no comparten la misma malla.")
             valid = np.isfinite(before) & np.isfinite(after) & (before >= -1) & (before <= 1) & (after >= -1) & (after <= 1)
-            classification = classify_burn_probability(before, after, valid_mask=valid)
+            feature_arrays = {}
+            feature_datasets = []
+            for feature_key in ("s2_ndvi", "s2_ndmi", "s2_mirbi"):
+                arrays = []
+                for item, _ in ordered:
+                    stamp = item["day"].replace(":", "")
+                    feature_path = result["folder"] / f"fire_{feature_key}_{stamp}.tif"
+                    feature_ds = gdal.Open(str(feature_path), gdal.GA_ReadOnly)
+                    if feature_ds is None:
+                        raise ValueError(f"Falta el índice auxiliar {feature_key} de {item['day']}. Descarga de nuevo las dos fechas NBR.")
+                    feature_datasets.append(feature_ds)
+                    arrays.append(feature_ds.ReadAsArray())
+                feature_arrays[feature_key] = arrays
+            classification = classify_burn_probability(
+                before, after, valid_mask=valid,
+                ndvi_before=feature_arrays["s2_ndvi"][0], ndvi_after=feature_arrays["s2_ndvi"][1],
+                ndmi_before=feature_arrays["s2_ndmi"][0], ndmi_after=feature_arrays["s2_ndmi"][1],
+                mirbi_before=feature_arrays["s2_mirbi"][0], mirbi_after=feature_arrays["s2_mirbi"][1])
             transform, projection = first.GetGeoTransform(), first.GetProjection()
-            for ds in datasets: ds = None
+            for ds in datasets + feature_datasets: ds = None
             dialog = BurnReviewDialog(classification["classes"], transform, projection,
                                       result["folder"], [item[0]["day"] for item in ordered], self)
             dialog.exec_()
