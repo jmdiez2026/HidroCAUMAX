@@ -1,0 +1,45 @@
+"""Pruebas del clasificador preliminar de evidencia de área quemada."""
+import unittest
+import numpy as np
+from caumax_consulta.satellite_burn_classification import CLASSES, NO_DATA, classify_burn_probability
+
+class BurnClassificationTests(unittest.TestCase):
+    def test_strong_consistent_spectral_change_ranks_above_weak_change(self):
+        before = np.full((2, 3), .75, np.float32)
+        after = np.array([[.72, .60, .40], [.20, .10, .70]], np.float32)
+        result = classify_burn_probability(before, after,
+            ndvi_before=np.full((2, 3), .75),
+            ndvi_after=np.array([[.73, .65, .35], [.2, .1, .74]]),
+            ndmi_before=np.full((2, 3), .5),
+            ndmi_after=np.array([[.49, .4, .2], [.1, .1, .49]]))
+        self.assertGreater(result["score"][0, 2], result["score"][0, 0])
+        self.assertEqual(len(CLASSES), 5)
+
+    def test_no_data_mask_and_invalid_nbr_are_not_low_probability(self):
+        before = np.array([[.8, np.nan], [1.2, .7]], np.float32)
+        after = np.array([[.2, .3], [.1, .7]], np.float32)
+        result = classify_burn_probability(before, after, valid_mask=[[True, True], [True, False]])
+        self.assertEqual(result["classes"].tolist(), [[4, NO_DATA], [NO_DATA, NO_DATA]])
+        self.assertTrue(np.isnan(result["score"][0, 1]))
+
+    def test_thermal_support_only_adjusts_existing_spectral_evidence(self):
+        before = np.full((1, 2), .7)
+        after = np.array([[.69, .2]])
+        result = classify_burn_probability(before, after, thermal_support=[[True, True]])
+        self.assertGreater(result["score"][0, 0], 0)
+        self.assertEqual(result["score"][0, 1], 1)
+
+    def test_optional_indices_need_both_dates_and_same_shape(self):
+        values = np.full((2, 2), .5)
+        with self.assertRaisesRegex(ValueError, "dos fechas"):
+            classify_burn_probability(values, values, ndvi_before=values)
+        with self.assertRaisesRegex(ValueError, "misma malla"):
+            classify_burn_probability(values, values, ndmi_before=np.ones((3, 3)), ndmi_after=np.ones((3, 3)))
+
+    def test_optional_indices_missing_pixels_are_not_fabricated(self):
+        values = np.full((1, 2), .7)
+        first = np.array([[.8, np.nan]])
+        second = np.array([[.2, .1]])
+        result = classify_burn_probability(values, np.array([[.2, .2]]), ndvi_before=first, ndvi_after=second)
+        self.assertTrue(np.isfinite(result["score"]).all())
+        self.assertLess(result["score"][0, 1], result["score"][0, 0])
