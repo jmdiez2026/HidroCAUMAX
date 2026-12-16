@@ -67,6 +67,8 @@ def _summary(layer, feature):
         add('CLC ' + clc if clc else '', get('USO_SUELO', 'USO') or name or description)
         if get('CLC_NAC') and get('CLC_NAC') != clc:
             add('Código nacional ' + get('CLC_NAC'))
+        elif get('SNCZI_EST'):
+            add('SNCZI estimado con SIOSE 2005 · ' + get('SNCZI_EST'))
     elif get('INDICATIVO'):
         add(get('INDICATIVO'), name)
         add(get('PROVINCIA'), metric('Altitud', 'm', 'ALTITUD_M'))

@@ -80,6 +80,9 @@ def _prepare_layer(features, crs_wkt, name):
     national = any(item.national_code for item in features)
     if national:
         provider.addAttributes([QgsField('CLC_NAC', QVariant.String, len=5)])
+    inferred = any(item.inferred_code for item in features)
+    if inferred:
+        provider.addAttributes([QgsField('SNCZI_EST', QVariant.String, len=5)])
     layer.updateFields()
     records = []
     for item in features:
@@ -89,7 +92,8 @@ def _prepare_layer(features, crs_wkt, name):
             continue
         geom.convertToMultiType()
         feature = QgsFeature(layer.fields())
-        feature.setAttributes([item.code, item.name] + ([item.national_code] if national else []))
+        feature.setAttributes([item.code, item.name] + ([item.national_code] if national else [])
+                              + ([item.inferred_code] if inferred else []))
         feature.setGeometry(geom)
         records.append(feature)
     if not provider.addFeatures(records)[0]:
@@ -104,6 +108,7 @@ class _ClipTask(QgsTask):
         self.geometry = bytes(analysis.geometry_wkb)
         self.crs_wkt = str(analysis.crs_wkt)
         self.source_path = source_path
+        self.cnig_archive = False
         self.callback = callback
         self.result = None
         self.error = ''
@@ -113,7 +118,8 @@ class _ClipTask(QgsTask):
 
         try:
             self.result = clip_basin(self.geometry, self.crs_wkt, buffer_m=CLC_BUFFER_METRES,
-                                    source_path=self.source_path, cancelled=self.isCanceled)
+                                    source_path=self.source_path, cancelled=self.isCanceled,
+                                    refine=True, cnig_archive=self.cnig_archive)
             return not self.isCanceled()
         except Exception as error:
             self.error = str(error)
@@ -191,6 +197,11 @@ class Clc2000Controller(QObject):
             task.callback = None
             task.cancel()
 
+    @property
+    def uses_cnig_archive(self):
+        return (not self._source_selected and self._source_path is not None
+                and Path(self._source_path).name.upper() == _CNIG_ARCHIVE)
+
     def _calculate(self, *, discover=True):
         if self.analysis is None or self._task is not None:
             return
@@ -199,10 +210,15 @@ class Clc2000Controller(QObject):
         if self._source_path is None and discover:
             self._source_path = _find_cnig_archive()
         task = _ClipTask(self.analysis, self._source_path, self._finished)
+        task.cnig_archive = self.uses_cnig_archive
         self._task = task
-        self.widget.set_status('Calculando las superficies CLC2000 dentro del círculo…'
-                               if getattr(self.analysis, 'study_radius_m', None) else
-                               'Calculando las superficies CLC2000 dentro de la divisoria activa…')
+        if task.cnig_archive or task.source_path is None:
+            self.widget.set_status('Buscando CLC2000 de 5 cifras… La primera consulta nacional '
+                                   'puede descargar unos 250 MB. Se reutilizan en las siguientes consultas.')
+        else:
+            self.widget.set_status('Calculando las superficies CLC2000 dentro del círculo…'
+                                   if getattr(self.analysis, 'study_radius_m', None) else
+                                   'Calculando las superficies CLC2000 dentro de la divisoria activa…')
         self.widget.set_download_visible(False)
         self.widget.set_actions_enabled(clip=False)
         if QgsApplication.taskManager().addTask(task) == 0:
@@ -342,8 +358,9 @@ class Clc2000Controller(QObject):
         layer.setEditorWidgetSetup(code_field, QgsEditorWidgetSetup('ValueMap', {'map': entries}))
         form = layer.editFormConfig()
         form.setReadOnly(use_field, True)
-        if layer.fields().indexFromName('CLC_NAC') >= 0:
-            form.setReadOnly(layer.fields().indexFromName('CLC_NAC'), True)
+        for field in ('CLC_NAC', 'SNCZI_EST'):
+            if layer.fields().indexFromName(field) >= 0:
+                form.setReadOnly(layer.fields().indexFromName(field), True)
         layer.setEditFormConfig(form)
         layer.editingStarted.connect(self._editing_started)
         layer.editingStopped.connect(self._editing_stopped)
@@ -443,17 +460,20 @@ class Clc2000Controller(QObject):
         use_index = layer.fields().indexFromName(_USE)
         if str(value) in CLC_NAMES:
             layer.changeAttributeValue(feature_id, use_index, CLC_NAMES[str(value)])
-            national = layer.fields().indexFromName('CLC_NAC')
-            if national >= 0 and not str(layer.getFeature(feature_id)[national]).startswith(str(value)):
-                layer.changeAttributeValue(feature_id, national, '')
+            for field in ('CLC_NAC', 'SNCZI_EST'):
+                index = layer.fields().indexFromName(field)
+                if index >= 0 and not str(layer.getFeature(feature_id)[index]).startswith(str(value)):
+                    layer.changeAttributeValue(feature_id, index, '')
 
     def _summarize_edition(self, layer):
         from .clc2000 import CLCFeature, clipped_edition
 
         index = layer.fields().indexFromName('CLC_NAC')
+        estimate = layer.fields().indexFromName('SNCZI_EST')
         features = tuple(CLCFeature(str(feature[_CODE]), str(feature[_USE]),
                                     bytes(feature.geometry().asWkb()),
-                                    str(feature[index]) if index >= 0 else '')
+                                    str(feature[index]) if index >= 0 else '',
+                                    str(feature[estimate]) if estimate >= 0 else '')
                          for feature in layer.getFeatures() if feature.hasGeometry())
         return clipped_edition(features, bytes(self.analysis.geometry_wkb), self.result.crs_wkt)
 

@@ -1,5 +1,6 @@
 {
-  "title": "Umbral de escorrentía P₀ de CAUMAX para España peninsular (CLC2000)",
+  "title": "Umbral de escorrentía P₀ de CAUMAX para España peninsular (CLC2000 con cambios de 2006, 2012 y 2018)",
+  "documentation": "https://www.miteco.gob.es/content/dam/miteco/es/agua/temas/gestion-de-los-riesgos-de-inundacion/snczi/Mapa-de-caudales-maximos/Acerca_de.pdf#page=3",
   "source": "Ministerio para la Transición Ecológica y el Reto Demográfico, Dirección General del Agua, y Centro de Estudios Hidrográficos del CEDEX",
   "source_version": "CAUMAX 3.0 para QGIS",
   "source_member": "caumax/data/p0.tif",

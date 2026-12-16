@@ -23,12 +23,12 @@ class InternalPoDialogTests(unittest.TestCase):
         self.enterContext(patch('caumax_consulta.internal_po_controller.soil_reference_path', return_value=soil))
         self.enterContext(patch('caumax_consulta.internal_po_controller.results_directory', return_value=fx.folder))
 
-    def supply(self, code='112', *, national_code=''):
+    def supply(self, code='112', *, national_code='', inferred_code=''):
         dialog = self.fx.dialog
         a = dialog.analysis
         c = dialog._clc2000_controller
         c._timer.stop()
-        feature = CLCFeature(code, 'Uso simulado', bytes(a.geometry_wkb), national_code=national_code)
+        feature = CLCFeature(code, 'Uso simulado', bytes(a.geometry_wkb), national_code, inferred_code)
         c.result = clipped_edition((feature,), a.geometry_wkb, a.crs_wkt)
         c.crop_changed.emit()
         return self.pending()
@@ -61,6 +61,27 @@ class InternalPoDialogTests(unittest.TestCase):
         self.assertTrue(w.po_internal_buffer_check.isChecked())
         self.assertTrue(w.po_internal_buffer_metres.isEnabled())
         self.assertEqual(crop_buffer_metres(gdal.Open(str(d._po_internal_clip_path))), 500)
+
+    def test_estimate_is_visible_in_all_three_tables_in_both_dialogs(self):
+        for kind in ('rational', 'snczi'):
+            with self.subTest(kind=kind):
+                if kind == 'snczi':
+                    self.fx.open_snczi_clip_dialog()
+                code, po = ('31150', 22.) if kind == 'rational' else ('14220', 14.)
+                self.complete(self.supply(code[:3], inferred_code=code))
+                w = self.fx.widget
+                before = w.snapshot()
+                self.assertEqual(before['po_internal_result']['mean_mm'], po)
+                for panel in [w._internal_panel, *w.po_reference_panels.values()]:
+                    if not panel.details_button.isChecked():
+                        panel.details_button.click()
+                        self.complete(panel._task)
+                    self.assertIn('Estimación con SIOSE 2005 100 %', panel.summary.text())
+                    self.assertNotIn('1 de 5 cifras', panel.summary.text())
+                    self.assertEqual(panel.table.item(2, 1).text(), code)
+                    self.assertIn('Estimación con SIOSE 2005', panel.table.item(2, 1).toolTip())
+                for key in ('po_miteco_result', 'p0_result'):
+                    self.assertEqual(w.snapshot()[key], before[key])
 
     def test_three_independent_detail_buttons_keep_the_selected_source_in_both_dialogs(self):
         for kind in ('rational', 'snczi'):

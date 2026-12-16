@@ -60,9 +60,10 @@ class PoReferencePanel(QWidget):
     """Opening a table must never select a raster for the rational method."""
     height_changed = pyqtSignal()
 
-    def __init__(self, parent, title):
+    def __init__(self, parent, title, *, source=None):
         super().__init__(parent)
         self._title = title
+        self._source = source
         self._context = self._task = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -160,6 +161,9 @@ class PoReferencePanel(QWidget):
             self.table.show()
             detail = ('' if self.summary.text() else
                       ' Falta la clasificación interna para identificar los usos.')
+            if self._source == 'miteco500':
+                detail += ('\nEl ráster de CAUMAX 3.0 aporta Po en mm. Incluye cambios de usos de '
+                           '2006, 2012 y 2018. Los códigos de la tabla proceden del cruce interno.')
             self.status.setText(
                 f"Po medio: {_decimal(result['mean_mm'])} mm · "
                 f"Superficie válida: {_decimal(result['valid_area_m2'] / 1e6)} km² "

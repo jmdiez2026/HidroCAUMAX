@@ -184,7 +184,7 @@ class _Classes:
         def features(items):
             for item in items:
                 _check(cancelled)
-                code = str(getattr(item, 'national_code', None) or item.code)
+                code = str(item.po_code)
                 if code not in identifiers:
                     option = resolve_rule(code, overrides)
                     identifiers[code] = len(self.options)

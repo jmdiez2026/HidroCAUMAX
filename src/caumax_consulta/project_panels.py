@@ -173,6 +173,27 @@ def _restore_agro(controller, data):
         widget.table.item(row, _CHECK).setCheckState(Qt.Checked if key in data['checked'] else Qt.Unchecked)
 
 
+def _pending_clc_po(dialog):
+    """Keep live QGIS edits open until the Po derived from them is available."""
+    internal = getattr(dialog, '_internal_po_controller', None)
+    state = (dialog.basin_hydrology_widget.snapshot() or {}) if internal else {}
+    if not state.get('po_internal_result'):
+        return ''
+    clc = internal.clc
+    layer = clc._basin_layer()
+    if layer is not None and layer.isEditable() and layer.isModified():
+        return ('La edición de CLC2000 sigue abierta. Pulsa «Guardar edición» y espera a que se '
+                'actualice el Po interno antes de guardar el proyecto.')
+    # A committed edit schedules the task on the next Qt turn. A relocated
+    # project can legitimately have no cached inputs until the first edit.
+    # A failed request for a wider buffer alone leaves a valid basin result.
+    failed = internal._failed and internal._failed[0] != (state.get('po_internal_info') or {}).get('basis')
+    if internal.busy or (clc.result is not None and internal._restored_grid is None and
+                         (clc.result is not internal._cached_clc or failed)):
+        return 'El Po interno de CLC2000 está pendiente de actualización. Revisa el cálculo antes de guardar.'
+    return ''
+
+
 def _capture(dialog):
     panels = {}
     for key, attr in (('clc', '_clc2000_controller'), ('igme', '_igme_hydrogeology_controller')):
@@ -209,7 +230,10 @@ def _restore(dialog, panels):
         internal.expanded_clc = ((extra['metres'], _decode_features(extra['features'], CLCFeature))
                                  if extra else None)
     if internal and (dialog.basin_hydrology_widget.snapshot() or {}).get('po_internal_result'):
-        internal.use_project_result()
+        if panels.get('_pending_clc_po'):
+            internal._inputs_changed()
+        else:
+            internal.use_project_result()
     soil = getattr(dialog, '_soil_basin_controller', None)
     if 'soil' in panels and soil:
         from .soil_basin_controller import SOIL_CROP_PROPERTY
@@ -300,6 +324,9 @@ def remember_panels(dialog):
     if analysis is not None:
         data = _capture(dialog)
         if data:
+            if _pending_clc_po(dialog):
+                # This transient flag never goes into a portable project.
+                data['_pending_clc_po'] = True
             cache = dialog.__dict__.setdefault('_project_panel_cache', {})
             cache[_identity(analysis)] = data
 
@@ -323,9 +350,17 @@ def capture_panels(dialog):
     """Return a JSON-ready copy, including invisible tables and manual series."""
     if hasattr(dialog, '_ensure_analysis') and hasattr(dialog, 'series'):
         return {'manual': _manual(dialog)}
+    pending = _pending_clc_po(dialog)
+    if pending:
+        raise ValueError(pending)
     variants = deepcopy(getattr(dialog, '_project_panel_cache', {}))
     if getattr(dialog, 'analysis', None) is not None:
         variants[_identity(dialog.analysis)] = _capture(dialog)
+    for key, tables in variants.items():
+        if tables.get('_pending_clc_po'):
+            grid = key.rsplit('@', 1)[-1]
+            raise ValueError(f'Vuelve a la resolución {grid} m y espera a que se actualice el Po interno '
+                             'de CLC2000 antes de guardar el proyecto.')
     return {'variants': variants}
 
 

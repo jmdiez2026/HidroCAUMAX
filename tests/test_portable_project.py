@@ -185,3 +185,63 @@ class PortableProjects(unittest.TestCase):
 
     def test_snczi_edited_internal_po(self):
         self._basin(True)
+
+    def test_clc_edit_preserves_live_changes_and_previous_project_until_po_is_updated(self):
+        from caumax_consulta.project_panels import capture_panels, remember_panels, restore_cached_panels
+
+        case = internal.InternalPoDialogTests()
+        case.setUp()
+        self.addCleanup(case.doCleanups)
+        fx = case.fx
+        self.enterContext(patch('caumax_consulta.clc2000_controller.results_directory', return_value=fx.folder))
+        self.enterContext(patch.object(settings, 'capture_settings', return_value={}))
+        for mode in ('rational', 'snczi'):
+            with self.subTest(mode=mode):
+                if mode == 'snczi':
+                    fx.open_snczi_clip_dialog()
+                case.complete(case.supply('311', inferred_code='31150'))
+                dialog = fx.dialog
+                clc = dialog._clc2000_controller
+
+                def save():
+                    save_basin(dialog, self.output, dialog.analysis, dialog.query, dialog.get_smoothing_state())
+
+                save()
+                previous = self.output.read_bytes()
+                clc.show_clip()
+                layer = clc._basin_layer()
+                self.assertTrue(layer.startEditing())
+                parcel = next(layer.getFeatures())
+                column = layer.fields().indexFromName('CODIGO_CLC')
+                self.assertTrue(layer.changeAttributeValue(parcel.id(), column, '112'))
+                with self.assertRaisesRegex(ValueError, 'Guardar edición'):
+                    save()
+                self.assertTrue(layer.isEditable() and layer.isModified())
+                self.assertEqual(layer.getFeature(parcel.id())[column], '112')
+                self.assertEqual(self.output.read_bytes(), previous)
+                self.assertTrue(layer.commitChanges())
+                with self.assertRaisesRegex(ValueError, 'Po interno'):
+                    save()
+                if mode == 'snczi':
+                    # Leaving a resolution before the queued recalculation must
+                    # not freeze its old Po when that resolution is restored.
+                    remember_panels(dialog)
+                    with patch.object(dialog, 'analysis', None), patch.object(dialog, '_internal_po_controller', None):
+                        with self.assertRaisesRegex(ValueError, 'resolución'):
+                            capture_panels(dialog)
+                    dialog._internal_po_controller.timer.stop()
+                    self.assertTrue(restore_cached_panels(dialog))
+                task = case.pending()
+                with self.assertRaisesRegex(ValueError, 'Po interno'):
+                    save()
+                self.assertEqual(self.output.read_bytes(), previous)
+                case.complete(task)
+                save()
+                bundle = unpack_project(self.output)
+                hydro = bundle.saved.smoothing_state['basin_hydrology']
+                self.assertEqual(hydro['po_internal_result']['mean_mm'], 8.)
+                self.assertEqual(hydro['po_internal_info']['codes'], ['112'])
+                self.assertEqual(hydro['po_internal_info']['land_cover']['codes'], {'clc3': ['11200']})
+                record = next(iter(bundle.panels['variants'].values()))['clc']['result']
+                self.assertEqual(record['features'][0]['code'], '112')
+                self.assertFalse(record['features'][0]['inferred_code'])

@@ -24,14 +24,32 @@ def _clc(row):
     return str(row.get('clc_code') or row['code'])[:3]
 
 
-def _clc_origin(codes, assumptions):
+_ORIGINS = (('clc5', 'CLC original de 5 cifras'), ('siose', 'Estimación con SIOSE 2005'),
+            ('clc3', 'CLC general de 3 cifras'))
+
+
+def _clc_origin(codes, assumptions, evidence=None):
     codes = {str(code) for code in codes}
     if not codes:
         return ''
     national = sum(len(code) == 5 for code in codes)
     general = sum(len(code) == 3 for code in codes)
     assumed = '1 asignación supuesta' if assumptions == 1 else f'{assumptions} asignaciones supuestas'
-    return f'Origen CLC2000 · {national} de 5 cifras · {general} de 3 cifras (generales) · {assumed}.'
+    source = ''
+    if evidence:
+        source = evidence.get('source') or ''
+        percent = evidence['percent']
+        if percent.get('siose', 0) > 0:
+            parts = [f'{label} {_number(percent[key])} %' for key, label in _ORIGINS if percent.get(key)]
+            if sum(percent.values()) < 99.995:
+                parts.append(f'Sin cobertura {_number(100 - sum(percent.values()))} %')
+            return ((source + '\n' if source else '') + 'Superficie de la cuenca · ' + ' · '.join(parts) +
+                    f'. {assumed}.\nSIOSE 2005 es posterior a CLC2000. '
+                    'Consulta el origen al situar el ratón sobre el código.')
+        if percent.get('clc5'):
+            source += (' · ' if source else '') + f"Con código original de 5 cifras en el {_number(percent['clc5'])} % de la cuenca"
+    text = f'Origen CLC2000 · {national} de 5 cifras · {general} de 3 cifras (generales) · {assumed}.'
+    return text + ('\n' + source if source else '')
 
 
 def detail_button(parent, title, *, expanded=False):
@@ -102,6 +120,20 @@ class InternalPoTable(QTableWidget):
         item.setToolTip(text.replace('\n', ' '))
         self.setItem(row, col, item)
 
+    def set_evidence(self, evidence):
+        sources = (evidence or {}).get('codes', {})
+        self._sources = {code: ' · '.join(label for key, label in _ORIGINS if code in sources.get(key, ()))
+                         for codes in sources.values() for code in codes}
+        for index, row in enumerate(self._rows, 2):
+            self._source_tip(index, row)
+
+    def _source_tip(self, index, row):
+        item = self.item(index, 1)
+        if item is not None:
+            origin = getattr(self, '_sources', {}).get(str(row['code']))
+            text = self._tooltip(row, 1)
+            item.setToolTip(f'Origen del código en la cuenca · {origin}\n{text}' if origin else text)
+
     def set_rows(self, rows):
         rows = sorted(rows, key=lambda row: (str(row['group']), str(row['code'])))
         if self._rows == rows:
@@ -124,6 +156,7 @@ class InternalPoTable(QTableWidget):
                 item.setTextAlignment(Qt.AlignVCenter | Qt.AlignLeft if column == 2 else Qt.AlignCenter)
                 item.setToolTip(self._tooltip(row, column))
                 self.setItem(index, column, item)
+            self._source_tip(index, row)
         start = 2
         for group, items in groupby(rows, key=lambda row: row['group']):
             count = sum(1 for _ in items)
@@ -255,7 +288,7 @@ class InternalPoPanel(QWidget):
         self.references = {}
         for source, title in (('miteco500', 'MITECO · 500 × 500 m'),
                               ('adr100', 'AdrLBallesteros · 100 × 100 m')):
-            section = PoReferencePanel(self, title)
+            section = PoReferencePanel(self, title, source=source)
             section.height_changed.connect(self.height_changed)
             self.references[source] = section
             layout.addWidget(section)
@@ -293,10 +326,13 @@ class InternalPoPanel(QWidget):
         self._choices = {str(code): opts for code in info.get('codes', [])
                          if len(opts := options_for(code)) > 1}
         self._overrides = info.get('overrides', {})
-        origin = _clc_origin(info.get('codes', []), len(self._choices.keys() - self._overrides.keys()))
+        evidence = info.get('land_cover')
+        origin = _clc_origin(info.get('codes', []), len(self._choices.keys() - self._overrides.keys()), evidence)
+        self.table.set_evidence(evidence)
         self.summary.setText(self.table.summary_text(origin))
         self.summary.setVisible(self.details_button.isChecked() and bool(self.summary.text()))
         for section in self.references.values():
+            section.table.set_evidence(evidence)
             section.set_origin(origin)
         self.rules_button.setEnabled(bool(self._choices))
         self.notes.setText('\n'.join(info.get('notes', [])))

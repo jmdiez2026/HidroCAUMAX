@@ -24,7 +24,7 @@ def _clc_digest(clc):
     for features in (clc.features, clc.buffered_features):
         digest.update(str(len(features)).encode())
         for feature in features:
-            digest.update((feature.national_code or feature.code).encode())
+            digest.update((feature.po_code + ('S' if feature.inferred_code else '')).encode())
             digest.update(feature.geometry_wkb)
     return digest.hexdigest()
 
@@ -36,13 +36,14 @@ def _file_id(path):
 
 class _InternalPoTask(QgsTask):
     def __init__(self, callback, analysis, dem, soil, clc, local_source, info, folder,
-                 *, replace_view, previous, context=None):
+                 *, replace_view, previous, context=None, cnig_archive=False):
         super().__init__('HidroCAUMAX · Umbral de escorrentía interno', QgsTask.CanCancel)
         self.callback = callback
         self.analysis, self.dem, self.soil = analysis, dem, soil
         self.clc, self.local_source, self.info = clc, local_source, info
         self.previous, self.replace_view = previous, replace_view
         self.context = context
+        self.cnig_archive = cnig_archive
         self.fingerprint = basin_fingerprint(analysis)
         self.path = folder / f'Po_Interno_{uuid4().hex}.tif'
         self.clip = self.stats = None
@@ -58,7 +59,8 @@ class _InternalPoTask(QgsTask):
         if self.context and metres <= self.context[0]:
             return replace(self.clc, buffered_features=self.context[1])
         extra = clip_basin(self.analysis.geometry_wkb, self.analysis.crs_wkt,
-                           source_path=self.local_source, buffer_m=metres, cancelled=self.isCanceled)
+                           source_path=self.local_source, buffer_m=metres, cancelled=self.isCanceled, refine=True,
+                           cnig_archive=self.cnig_archive)
         self.context = metres, extra.buffered_features
         return replace(self.clc, buffered_features=extra.buffered_features)
 
@@ -79,6 +81,8 @@ class _InternalPoTask(QgsTask):
                 buffer_metres=self.info['buffer_metres'], overrides=self.info['overrides'],
                 cancelled=self.isCanceled, progress=lambda value: self.setProgress(value * .9))
             self.stats = result['stats']
+            from .clc2000_refinement import provenance
+            self.info['land_cover'] = provenance(clc, self.info['overrides'])
             self.info['rows'] = result['rows']
             self.info['notes'].extend(result['notes'])
             if self.replace_view or self.previous:
@@ -251,7 +255,7 @@ class InternalPoController(QObject):
             if self._cached_clc is not clc:
                 self._digest = _clc_digest(clc)
                 self._cached_clc = clc
-            basis = (2, state['basin_fingerprint'], self._grid, _file_id(dem), _file_id(Path(soil)),
+            basis = (3, state['basin_fingerprint'], self._grid, _file_id(dem), _file_id(Path(soil)),
                      self._digest, sorted(overrides.items()))
             key = sha256(repr(basis).encode()).hexdigest()
             request = key, metres
@@ -268,14 +272,15 @@ class InternalPoController(QObject):
                 self.widget.set_internal_po_status('')
                 return
             folder = results_directory('PoRecortes', create=True)
-            codes = sorted({f.national_code or f.code for f in clc.features})
+            codes = sorted({f.po_code for f in clc.features})
             updated = dict(basis=key, overrides=overrides, buffer_metres=metres, codes=codes,
                            rows=[], notes=[])
             visible = dialog._active_clip_layer(_KIND) is not None
             previous = stats if stats and stats.get('edited_clip_path') else None
             task = _InternalPoTask(self._finished, analysis, dem, soil, clc,
                                    self.clc._source_path, updated, folder,
-                                   replace_view=visible, previous=previous, context=self.expanded_clc)
+                                   replace_view=visible, previous=previous, context=self.expanded_clc,
+                                   cnig_archive=self.clc.uses_cnig_archive)
             self._task = task
             self.widget.set_po_clipping(True, kind=_KIND)
             self.widget.set_internal_po_status('Calculando Po por celdas del MDT…')

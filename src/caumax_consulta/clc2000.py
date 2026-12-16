@@ -14,7 +14,7 @@ from .clc2000_source import CLC_LEGEND, fetch_detailed_clc
 
 _CODE_FIELDS = ('clc_code', 'codigo_clc', 'corine_code', 'corine_cod', 'code_00', 'code_2000', 'clc2000', 'clc00',
                 'clc_codi', 'cod_00', 'cod_clc', 'code00_3', 'codigo', 'code')
-_NATIONAL_FIELDS = ('clc_nac', 'code_5', 'clc5', 'cod_5', 'codigo_5', 'code_00_5', 'code00_5')
+_NATIONAL_FIELDS = ('clc_nac', 'code_5', 'clc5', 'cod_5', 'codigo_5', 'code_00_5', 'code00_5', 'clc00_5')
 _NAME_FIELDS = ('land_use', 'uso_suelo', 'nom00siu', 'label3', 'label', 'descr', 'description', 'descripcio',
                 'desc00_3', 'name', 'uso')
 
@@ -28,6 +28,11 @@ class CLCFeature:
     name: str
     geometry_wkb: bytes
     national_code: str = ''
+    inferred_code: str = ''
+
+    @property
+    def po_code(self):
+        return self.national_code or self.inferred_code or self.code
 
 
 @dataclass(frozen=True)
@@ -193,13 +198,13 @@ def _field_indices(layer):
     code = next((fields[key] for key in (*_CODE_FIELDS, *_NATIONAL_FIELDS) if key in fields), None)
     name = next((fields[key] for key in _NAME_FIELDS if key in fields), None)
     candidates = [fields[key] for key in (*_NATIONAL_FIELDS, *_CODE_FIELDS) if key in fields]
-    return code, name, candidates
+    return code, name, candidates, fields.get('snczi_est')
 
 
 def _layer_records(layer, source_crs, basin_crs, extent, cancelled, fields):
     layer.SetSpatialFilterRect(*_bounds(extent, _transformation(basin_crs, source_crs)))
     operation = _transformation(source_crs, basin_crs)
-    code_field, name_field, candidates = fields
+    code_field, name_field, candidates, estimate = fields
     for feature in layer:
         _check_cancelled(cancelled)
         code = feature.GetField(code_field)
@@ -207,10 +212,13 @@ def _layer_records(layer, source_crs, basin_crs, extent, cancelled, fields):
         code, name = _record(code, label)
         national = next((value for value in (str(feature.GetField(i)).strip() for i in candidates)
                          if len(value) == 5 and value.startswith(code) and value.isascii() and value.isdigit()), '')
+        inferred = str(feature.GetField(estimate)).strip() if estimate is not None else ''
+        if national or len(inferred) != 5 or not inferred.startswith(code) or not inferred.isdigit():
+            inferred = ''
         geometry = feature.GetGeometryRef()
         if code and geometry is not None and not geometry.IsEmpty():
             yield code, name, _projected_polygon(geometry.ExportToWkb(), operation,
-                                                 source_crs.IsGeographic()), national
+                                                 source_crs.IsGeographic()), national, inferred
 
 
 def _crop_from_records(records, basin_crs, basin, buffer_zone, cancelled):
@@ -219,16 +227,16 @@ def _crop_from_records(records, basin_crs, basin, buffer_zone, cancelled):
     strict = []
     with_buffer = []
     strict_areas = []
-    for code, name, geometry, national in records:
+    for code, name, geometry, national, inferred in records:
         _check_cancelled(cancelled)
         clipped = _clean_intersection(geometry, basin, strict_prepared)
         if clipped is not None:
-            strict_areas.append((national or code, name, clipped))
-            strict.append(CLCFeature(code, name, bytes(clipped.ExportToWkb()), national))
+            strict_areas.append((national or inferred or code, name, clipped))
+            strict.append(CLCFeature(code, name, bytes(clipped.ExportToWkb()), national, inferred))
         if buffered_prepared is not None:
             clipped_buffer = _clean_intersection(geometry, buffer_zone, buffered_prepared)
             if clipped_buffer is not None:
-                with_buffer.append(CLCFeature(code, name, bytes(clipped_buffer.ExportToWkb()), national))
+                with_buffer.append(CLCFeature(code, name, bytes(clipped_buffer.ExportToWkb()), national, inferred))
     summary = _summary(strict_areas, basin.GetArea(), cancelled)
     return CLCCrop(summary.rows, summary.area_km2, summary.uncovered_km2, tuple(strict),
                    tuple(with_buffer), basin_crs.ExportToWkt())
@@ -268,7 +276,7 @@ def _local_records(filename, layer_name, basin_crs, extent, cancelled):
 
 
 def clip_basin(geometry_wkb, crs_wkt, *, buffer_m=0, cancelled=_not_cancelled,
-              source_path=None, source_layer=None):
+              source_path=None, source_layer=None, refine=False, cnig_archive=False):
     """Return the basin clip and an optional separate exterior band in its CRS."""
     _check_cancelled(cancelled)
     basin = _basin_polygon(geometry_wkb)
@@ -280,28 +288,71 @@ def clip_basin(geometry_wkb, crs_wkt, *, buffer_m=0, cancelled=_not_cancelled,
         raise ValueError('No se ha podido crear el buffer de la divisoria activa.')
     buffer_zone = _polygons(buffered.Difference(basin)) if buffer_m else None
 
+    base = None
     if source_path is not None:
         records = _local_records(str(source_path), source_layer, basin_crs, buffered, cancelled)
-        return _crop_from_records(records, basin_crs, basin, buffer_zone, cancelled)
-
-    from .clc2000_source import fetch_clc2000
+        base = _crop_from_records(records, basin_crs, basin, buffer_zone, cancelled)
+        # A file explicitly supplied by the user, including a previous edit,
+        # is authoritative. Only augment the auto-detected European archive.
+        if not (cnig_archive and refine) or any(
+                f.national_code or f.inferred_code for f in (*base.features, *base.buffered_features)):
+            return base
+        base = replace(base, source_name='CLC2000 · CNIG local')
 
     source_crs = osr.SpatialReference()
     source_crs.ImportFromEPSG(25830)
     source_crs.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
     extent = _bounds(buffered, _transformation(basin_crs, source_crs))
-    try:
-        detail = fetch_detailed_clc(extent, cancelled)
-        if detail is not None:
-            crop = _crop_document(detail, source_crs, basin_crs, basin, buffered, buffer_zone, cancelled)
+    providers = [fetch_detailed_clc]
+    if refine:
+        from .clc2000_andalucia import fetch_andalucia_clc
+        from .clc2000_euskadi import fetch_euskadi_clc
+        from .clc2000_national import national_crop
+        # Keep the ICV service for Valencia. Elsewhere prefer the single
+        # Spanish inventory, including basins crossing regional borders.
+        providers.extend((national_crop, fetch_euskadi_clc, fetch_andalucia_clc))
+    partial = []
+    for provider in providers:
+        try:
+            if refine and provider is national_crop:
+                crop = national_crop(basin_crs, basin, buffered, buffer_zone, cancelled)
+                if crop is None:
+                    continue
+            else:
+                detail = provider(extent, cancelled)
+                if detail is None:
+                    continue
+                crop = _crop_document(detail, source_crs, basin_crs, basin, buffered, buffer_zone, cancelled)
             if _complete_detail(crop, buffer_zone, cancelled):
                 return crop
-    except (RuntimeError, ValueError):
-        # A partial regional inventory must never replace full basin coverage.
-        _check_cancelled(cancelled)
+            if crop.features or crop.buffered_features:
+                partial.append(crop)
+        except (RuntimeError, ValueError):
+            _check_cancelled(cancelled)
+    if base is None:
+        try:
+            base = _general_crop(extent, source_crs, basin_crs, basin, buffered, buffer_zone, cancelled)
+        except (RuntimeError, ValueError):
+            if not refine or not any(c.features for c in partial):
+                raise
+            base = max(partial, key=lambda c: c.area_km2 - c.uncovered_km2)
+            partial.remove(base)
+    if not refine:
+        return base
+    from .clc2000_refinement import mosaic, refine_siose
+    for detail in reversed(partial):
+        try:
+            base = mosaic(base, detail, cancelled)
+        except (RuntimeError, ValueError):
+            _check_cancelled(cancelled)
+    return refine_siose(base, extent, source_crs, basin_crs, cancelled)
+
+
+def _general_crop(extent, source_crs, basin_crs, basin, buffered, buffer_zone, cancelled):
+    from .clc2000_source import fetch_clc2000
     try:
         document = fetch_clc2000(extent, cancelled=cancelled)
-        return _crop_document(document, source_crs, basin_crs, basin, buffered, buffer_zone, cancelled)
+        base = _crop_document(document, source_crs, basin_crs, basin, buffered, buffer_zone, cancelled)
     except (RuntimeError, ValueError) as service_error:
         from .clc2000_wms_vectors import fetch_historical_wms_vectors
 
@@ -312,9 +363,10 @@ def clip_basin(geometry_wkb, crs_wkt, *, buffer_m=0, cancelled=_not_cancelled,
         wms_crs.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
         try:
             document = fetch_historical_wms_vectors(extent, cancelled=cancelled)
-            return _crop_document(document, wms_crs, basin_crs, basin, buffered, buffer_zone, cancelled)
+            base = _crop_document(document, wms_crs, basin_crs, basin, buffered, buffer_zone, cancelled)
         except (RuntimeError, ValueError) as wms_error:
             raise RuntimeError(f'{service_error} · WMS histórico IGN ({wms_error})') from wms_error
+    return base
 
 
 def _complete_detail(crop, buffer_zone, cancelled):
@@ -362,7 +414,10 @@ def _edited_records(features, cancelled):
             national = feature.national_code or str(feature.code).strip()
             if len(national) != 5 or not national.startswith(code) or not national.isdigit():
                 national = ''
-            yield code, name, _projected_polygon(feature.geometry_wkb, None, False), national
+            inferred = feature.inferred_code
+            if national or len(inferred) != 5 or not inferred.startswith(code) or not inferred.isdigit():
+                inferred = ''
+            yield code, name, _projected_polygon(feature.geometry_wkb, None, False), national, inferred
 
 
 def clipped_edition(features, geometry_wkb, crs_wkt, *, cancelled=_not_cancelled):

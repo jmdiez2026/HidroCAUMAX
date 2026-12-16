@@ -1837,13 +1837,42 @@ def _basin_hydrology(value, analysis):
     return result
 
 
+def _po_land_cover(value):
+    """Check the CLC evidence independently of the MDT grid and valid Po pixels."""
+    label = 'procedencia de usos del suelo del Po interno'
+    _keys(value, {'source', 'attribution', 'codes', 'percent'}, label)
+    codes, percent = value['codes'], value['percent']
+    _keys(codes, set(), label, {'clc3', 'clc5', 'siose'})
+    _keys(percent, set(codes), label)
+    result = dict(source=_text(value['source'], label), attribution=_text(value['attribution'], label),
+                  codes={}, percent={})
+    for origin, entries in codes.items():
+        if not isinstance(entries, list) or not 1 <= len(entries) <= 1000:
+            _fail(label, 'lista de códigos incorrecta')
+        for code in entries:
+            if len(_text(code, label, 5)) not in (3, 5) or not code.isascii() or not code.isdigit():
+                _fail(label, 'código de uso incorrecto')
+        if len(set(entries)) != len(entries):
+            _fail(label, 'código de uso repetido')
+        result['codes'][origin] = list(entries)
+        result['percent'][origin] = _float(percent[origin], label)
+        if not 0 <= result['percent'][origin] <= 100 + 1e-5:
+            _fail(label, 'porcentaje de cobertura incorrecto')
+    # Unclassified areas need not have an origin. Only the upper bound applies.
+    if math.fsum(result['percent'].values()) > 100 + 1e-5:
+        _fail(label, 'la superficie de los usos excede la cuenca')
+    return result
+
+
 def _po_internal_info(value, area, stats):
     """SNCZI assumptions can be saved before the first successful calculation."""
     from .internal_po_rules import options_for, validate_overrides
 
     label = 'Po interno HidroCAUMAX'
-    _keys(value, set(), label, {'overrides', 'codes', 'notes', 'rows', 'basis', 'buffer_metres'})
+    _keys(value, set(), label, {'overrides', 'codes', 'notes', 'rows', 'basis', 'buffer_metres', 'land_cover'})
     result = {}
+    if 'land_cover' in value:
+        result['land_cover'] = _po_land_cover(value['land_cover'])
     if 'overrides' in value:
         if not isinstance(value['overrides'], dict):
             _fail(label, 'selección CLC2000 incorrecta')

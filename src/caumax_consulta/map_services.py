@@ -270,7 +270,8 @@ PO_CAUMAX_SERVICE = LocalRasterServiceSpec(
     'po_caumax_500', PO_CAUMAX_TITLE, caumax_po_500_path(),
     (StationLayerSpec('runoff_threshold', PO_CAUMAX_TITLE, visible=False),),
     description='Umbral de escorrentía P₀ del CAUMAX 3.0 para España peninsular. '
-                'GeoTIFF original del MITECO y el CEDEX basado en CLC2000. '
+                'GeoTIFF original del MITECO y el CEDEX basado en CLC2000, '
+                'actualizado con los cambios de CLC2006, 2012 y 2018. '
                 'Celda de 500 × 500 m en ETRS89 / UTM 30N (EPSG:25830).',
     attribution='MITECO · Dirección General del Agua y Centro de Estudios Hidrográficos del CEDEX',
     attribution_url=PO_CAUMAX_SOURCE_URL)

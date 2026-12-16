@@ -99,6 +99,8 @@ class CLCDialogTests(TestCase):
 
     def test_confirmed_basin_uses_official_archive_and_shows_only_the_table(self):
         self.enable_calculation()
+        self.enterContext(patch('caumax_consulta.clc2000_national.national_crop', return_value=None))
+        self.enterContext(patch('caumax_consulta.clc2000_refinement._siose_records', return_value=[]))
         results, downloads = self.folder / 'CLC2000', self.folder / 'Descargas'
         for folder in (results, downloads):
             folder.mkdir()
@@ -124,6 +126,7 @@ class CLCDialogTests(TestCase):
                     self.assertIsNotNone(task)
                     self.assertIn(task, self.ui.fixture.manager.tasks)
                     self.assertEqual(task.source_path, str(archive))
+                    self.assertTrue(task.cnig_archive)
                     self.assertTrue(task.run(), task.error)
                     task.finished(True)
                     table = controller.widget.table

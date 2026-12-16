@@ -10,6 +10,7 @@ import test_internal_po as raster_fixtures
 from caumax_consulta import clc2000_source
 from caumax_consulta.clc2000 import CLCFeature, clip_basin, clipped_edition
 from caumax_consulta.clc2000_controller import _prepare_layer, _write_layer
+from caumax_consulta.clc2000_refinement import provenance
 from caumax_consulta.internal_po_controller import _InternalPoTask, _clc_digest
 
 
@@ -57,6 +58,7 @@ class InternalPoCLCTests(unittest.TestCase):
         right = CLCFeature('142', '', case.box(3,0,6,6), '14220')
         valid = clipped_edition([left, left, right], case.analysis.geometry_wkb, case.wkt)
         self.assertEqual([(r.code, r.percent) for r in valid.rows], [('142',100.)])
+        self.assertEqual(provenance(valid)['percent'], {'clc5': 100.})
         conflict = replace(right, geometry_wkb=case.box(2,0,6,6))
         with self.assertRaisesRegex(ValueError, 'solapados'):
             clipped_edition([left, conflict], case.analysis.geometry_wkb, case.wkt)
@@ -77,6 +79,28 @@ class InternalPoCLCTests(unittest.TestCase):
                 self.assertEqual([(r['code'], r['po'], r['percent']) for r in computed['rows']],
                                  [('14210',18,50.), ('14220',14,50.)])
                 self.assertEqual(computed['stats']['mean_mm'], 16.)
+
+    def test_estimates_and_inventory_remain_distinct_in_export_and_edits(self):
+        case = self.case
+        left = CLCFeature('311', '', case.box(0,0,3,6), national_code='31110')
+        right = CLCFeature('311', '', case.box(3,0,6,6), inferred_code='31150')
+        crop = clipped_edition([left, right], case.analysis.geometry_wkb, case.wkt)
+        layer = _prepare_layer(crop.features, crop.crs_wkt, 'CLC2000')
+        for extension in ('.gpkg', '.shp'):
+            with self.subTest(extension=extension):
+                path = case.folder / ('mixed' + extension)
+                _write_layer(layer, path)
+                case.uses = self.crop(path)
+                info = provenance(case.uses)
+                self.assertEqual(info['percent'], {'clc5': 50., 'siose': 50.})
+                self.assertEqual(info['codes'], {'clc5': ['31110'], 'siose': ['31150']})
+                computed = case.compute(case.folder / (extension[1:] + '.tif'))
+                self.assertEqual(computed['stats']['mean_mm'], (31. + 22.) / 2)
+        original = replace(crop, features=(left, replace(right, national_code='31150', inferred_code='')))
+        self.assertNotEqual(_clc_digest(original), _clc_digest(crop))
+        modified = clipped_edition([left, replace(right, code='211')], case.analysis.geometry_wkb, case.wkt)
+        self.assertEqual(modified.features[1].inferred_code, '')
+        self.assertEqual(provenance(modified)['percent'], {'clc5': 50., 'clc3': 50.})
 
     def test_edited_european_code_invalidates_previous_national_subtype(self):
         case = self.case

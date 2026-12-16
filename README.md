@@ -1,5 +1,17 @@
 # HidroCAUMAX
 
+## HidroCAUMAX 1.0.150 · CLC2000 de cinco cifras y desglose del umbral de escorrentía (16/12/2026)
+
+- **Umbral Po** muestra en las tres tablas el origen de los usos del suelo. Sitúa el ratón sobre el código para consultar su procedencia. Un mismo código SNCZI puede proceder de varias fuentes dentro de la cuenca.
+- Se conserva el inventario del [Institut Cartogràfic Valencià](https://datos.gob.es/es/catalogo/a10002983-corine-land-cover-clc-2000-en-la-comunitat-valenciana) donde aporta cobertura completa. La [colección MiraMon de la UAB y el CREAF](https://www.miramon.cat/SPA/ColleccionsPreferides.htm) permite leer el campo `CODE_00_5` de I&CLC2000 España del IGN, versión 2, a escala 1:100.000. Se comprueba cada componente antes de utilizarlo. La primera consulta nacional descarga unos 250 MB y conserva unos 345 MB en caché. Requiere el [controlador MiraMonVector de GDAL](https://gdal.org/en/stable/drivers/vector/miramon.html).
+- Si falta cobertura se consultan también los inventarios de [geoEuskadi](https://www.euskadi.eus/corine-land-cover-pais-vasco/web01-a3ogaoce/es/) y [REDIAM](https://portalrediam.cica.es/descargas?path=%2F01_CARACTERIZACION_TERRITORIO%2F06_USOS_COBERTURAS%2F01_CORINE_LAND_COVER%2FCLC_1990_2000_Andalucia) en sus ámbitos. Para las clases generales de tres cifras se contrastan coberturas compatibles de [SIOSE 2005](https://serviciosgis2.ign.es/servicios/rest/services/SIOSE/SIOSE_2005/FeatureServer/0). Las estimaciones se guardan en `SNCZI_EST` y los códigos originales en `CLC_NAC`. Si persiste la ambigüedad se mantiene la clase general y se indican los supuestos de cálculo.
+- El MDT activo define la malla de cálculo de áreas y pendientes. El grupo hidrológico se obtiene de HYSOGs y conserva el detalle de su fuente. Las tablas de referencia cruzan estas zonas con los Po de cada ráster. [MITECO documenta](https://www.miteco.gob.es/content/dam/miteco/es/agua/temas/gestion-de-los-riesgos-de-inundacion/snczi/Mapa-de-caudales-maximos/Acerca_de.pdf#page=3) que CAUMAX 3.0 incorpora cambios de usos de 2006, 2012 y 2018. El Po en milímetros por sí solo no identifica un uso del suelo.
+- Al guardar una aplicación se conserva la procedencia de los códigos. Si una edición de CLC queda pendiente, se avisa para que el proyecto guarde los polígonos y el Po que les corresponde.
+
+### Comprobación del inventario nacional
+
+El [ensayo geográfico](scripts/validate_clc2000_spain.py) comprueba la lectura del código original, la validez de los polígonos y el balance de superficie dentro de 52 cuadrados de 3 × 3 km centrados en las capitales de provincia, Ceuta y Melilla. Los [resultados con QGIS 3.44.15 y GDAL 3.13.3](tests/fixtures/clc2000_spain.csv) muestran un código terrestre en los 52 centros. En 41 cuadrados la cobertura fue completa. En los 11 restantes, junto a la costa o la frontera, se registra por separado la superficie sin datos. El ensayo cubre una muestra de ubicaciones y no mide la exactitud temática de toda España.
+
 ## HidroCAUMAX 1.0.149 · Edición de aguaceros, umbral de escorrentía y satélite (16/12/2026)
 
 - En **Aguacero Bloques**, la duración «Otra (h)» y el intervalo Δt admiten coma y punto decimal. Las actualizaciones periódicas de CAUMAX respetan las ediciones en curso. Intro confirma el valor.
@@ -575,7 +587,7 @@ Véase [verificación v1.0.36](docs/verification-1.0.36.md).
 
 Véase [verificación v1.0.35](docs/verification-1.0.35.md).
 
-Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y análisis de cuencas, selección de MDT, morfología, curva hipsométrica, umbral de escorrentía P₀, precipitación diaria máxima Pd y consultas de cuantiles. En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.149**.
+Complemento para **QGIS 3** que amplía **CAUMAX 3.0** con delimitación y análisis de cuencas, selección de MDT, morfología, curva hipsométrica, umbral de escorrentía P₀, precipitación diaria máxima Pd y consultas de cuantiles. En QGIS aparece como **HidroCAUMAX v.1.0** y la revisión técnica del paquete es **1.0.150**.
 
 **Cuenca hidrográfica** admite las capas configuradas manualmente en CAUMAX, incluidas las de 25 m. MDT y direcciones pueden tener distinta extensión si comparten origen, resolución y CRS y cubren toda la cuenca. Se conservan la máscara, divisoria, área y caudal nativos, sin remuestrear ni modificar los archivos. La divisoria de 25 m de la última consulta sustituye a la anterior en QGIS. Véase la [verificación de 1.0.16](docs/verification-1.0.16.md).
 
@@ -712,7 +724,7 @@ AEMET · precipitación (inventario histórico), Tramos de ríos · Pfafstetter 
 - La interpretación morfológica funciona localmente y sin conexión. No necesita claves, cuentas ni servicios de IA.
 - En **Windows de 64 bits**, TauDEM 5.5.0, MPI y sus bibliotecas y datos de GDAL/PROJ están incluidos en el ZIP y se preparan automáticamente. Se reutilizan las bibliotecas de ejecución de C++ de QGIS/Windows. En Linux y macOS se utilizan los motores GRASS o TauDEM/MPI disponibles en esa instalación.
 
-La versión v1.0.149 se distribuye en el canal **estable** (`experimental=False`). El código contiene controles de cobertura, NoData y errores. Sus resultados deben revisarse con las fuentes y la resolución de cada proyecto.
+La versión v1.0.150 se distribuye en el canal **estable** (`experimental=False`). El código contiene controles de cobertura, NoData y errores. Sus resultados deben revisarse con las fuentes y la resolución de cada proyecto.
 
 ## Instalación
 
@@ -721,9 +733,9 @@ La versión v1.0.149 se distribuye en el canal **estable** (`experimental=False`
 
 Si ya usas HidroCAUMAX, pulsa **Actualizar** en su barra de herramientas de QGIS. El complemento oficial CAUMAX se instala y administra por separado.
 
-Descargas de la versión **v1.0.149**:
+Descargas de la versión **v1.0.150**:
 
-- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.149/HidroCAUMAX_v1_0_149.zip).
+- [ZIP instalable desde QGIS](https://github.com/jmdiez2026/HidroCAUMAX/releases/download/v1.0.150/HidroCAUMAX_v1_0_150.zip).
 
 **Instalación mediante ZIP en Windows, Linux y macOS**
 
@@ -889,7 +901,7 @@ No se incluyen capas de proyectos, sesiones guardadas, cachés, credenciales ni 
 El empaquetado utiliza **Python 3.10 o posterior** y su biblioteca estándar; no necesita iniciar QGIS:
 
 ```text
-python scripts/build_release.py --output dist --tag v1.0.149
+python scripts/build_release.py --output dist --tag v1.0.150
 ```
 
 Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. Los archivos resultantes quedan fuera del control de versiones mediante `.gitignore`.
@@ -897,8 +909,8 @@ Genera el ZIP instalable, sus sumas SHA-256 y el índice XML de distribución. L
 Para añadir el instalador Windows se necesitan **NSIS (`makensis`) y 7-Zip (`7z` o `7zz`)** en la máquina de compilación. No se requiere Python en el equipo donde se ejecuta el instalador:
 
 ```text
-python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_149.zip --manifest dist/release_manifest.json --output-dir dist
-python scripts/build_release.py --output dist --tag v1.0.149 --reuse-zip dist/HidroCAUMAX_v1_0_149.zip --installer dist/HidroCAUMAX_v1_0_149_Setup.exe --installer-manifest dist/installer_manifest.json
+python scripts/build_windows_installer.py --zip dist/HidroCAUMAX_v1_0_150.zip --manifest dist/release_manifest.json --output-dir dist
+python scripts/build_release.py --output dist --tag v1.0.150 --reuse-zip dist/HidroCAUMAX_v1_0_150.zip --installer dist/HidroCAUMAX_v1_0_150_Setup.exe --installer-manifest dist/installer_manifest.json
 ```
 
 El empaquetador verifica los archivos realmente contenidos en el EXE frente al ZIP, registra las fuentes y la versión del compilador y añade el instalador a las sumas SHA-256 y la página de descarga. El ZIP es reproducible byte a byte; no se presupone que dos versiones distintas de NSIS produzcan un EXE idéntico.

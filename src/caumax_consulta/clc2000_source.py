@@ -90,7 +90,7 @@ def fetch_detailed_clc(extent, cancelled):
     checked on the cropped polygons before accepting a regional source.
     """
     left, bottom, right, top = extent
-    if not (626000 <= left < right <= 817000 and 4190000 <= bottom < top <= 4520000):
+    if left >= 817000 or right <= 626000 or bottom >= 4520000 or top <= 4190000:
         return None
     _check_cancelled(cancelled)
     bounds = (math.floor(left / 1000) * 1000, math.floor(bottom / 1000) * 1000,

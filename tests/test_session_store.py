@@ -268,6 +268,50 @@ class SessionStoreTests(unittest.TestCase):
         self.save(state=state)
         self.assertEqual(session_store.load_session(self.path).smoothing_state, state)
 
+    def test_internal_po_land_cover_roundtrips_with_partial_coverage_offline(self):
+        from caumax_consulta.clc2000 import CLCFeature, clipped_edition
+        from caumax_consulta.clc2000_refinement import provenance
+
+        def polygon(left, right):
+            return bytes(ogr.CreateGeometryFromWkt(
+                f'POLYGON (({left} 0,{right} 0,{right} 1000,{left} 1000,{left} 0))').ExportToWkb())
+
+        crop = clipped_edition((
+            CLCFeature('222', 'Frutales', polygon(0, 250), national_code='22210'),
+            CLCFeature('222', 'Frutales', polygon(250, 500), inferred_code='22221'),
+            CLCFeature('211', 'Secano', polygon(500, 750)),
+        ), polygon(0, 1000), self.crs.toWkt())
+        crop = replace(crop, source_name='CLC2000 + SIOSE 2005', attribution='IGN · CC BY 4.0')
+        cover = provenance(crop)
+        self.assertEqual(cover['percent'], dict(clc5=25., siose=25., clc3=25.))
+        self.assertEqual(cover['codes'], dict(clc5=['22210'], siose=['22221'], clc3=['21100']))
+        state = self.internal_po_fixture()
+        state['basin_hydrology']['po_internal_info']['land_cover'] = cover
+        self.save(state=state)
+        with patch('caumax_consulta.basin_hydrology.gdal.Open', side_effect=AssertionError('Offline restore')):
+            self.assertEqual(session_store.load_session(self.path).smoothing_state, state)
+
+    def test_internal_po_land_cover_integrity(self):
+        valid = dict(source='', attribution='', codes={'siose': ['22221'], 'clc3': ['21100']},
+                     percent={'siose': 30., 'clc3': 70.00000001})
+        state = self.internal_po_fixture()
+        info = state['basin_hydrology']['po_internal_info']
+        info['land_cover'] = valid
+        self.save(state=state)
+        self.assertEqual(session_store.load_session(self.path).smoothing_state, state)
+        for invalid in (
+                None, {}, dict(valid, unknown=True), dict(valid, source=5), dict(valid, attribution=None),
+                dict(valid, percent={'siose': 40.}), dict(valid, percent={'siose': 31., 'clc3': 70.}),
+                dict(valid, percent={'siose': -1., 'clc3': 70.}),
+                dict(valid, percent={'siose': True, 'clc3': 70.}),
+                dict(valid, percent={'siose': float('nan'), 'clc3': 70.}),
+                dict(valid, codes={'unknown': ['21100']}, percent={'unknown': 1.}),
+                *(dict(valid, codes={'siose': entries}, percent={'siose': 1.})
+                  for entries in ([], '21100', ['22221', '22221'], ['22D21'], [22221], ['2222']))):
+            info['land_cover'] = invalid
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                self.save(state=state)
+
     def test_internal_po_integrity(self):
         for change in (
                 lambda info: info.update(basis='wrong'),
