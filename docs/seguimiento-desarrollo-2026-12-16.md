@@ -150,3 +150,15 @@ Este inventario reúne los acuerdos recuperables en el chat actual y los anteced
 - La clasificación sigue siendo evidencia heurística no calibrada; no presentar los nombres de clase como probabilidades estadísticas hasta validación.
 - Pendiente: ejecutar pruebas en entorno QGIS real; probar pintado, guardado y reapertura de GeoTIFF; añadir carga de capas de resultado en el proyecto QGIS; ampliar a polígonos/edición vectorial si se requiere; incorporar fuentes auxiliares; validar con incendios independientes; verificar ambos accesos de análisis IC-5.2 y SNZI donde corresponda.
 - Esta es una integración beta y no modifica `main` ni el número de versión oficial 1.0.152.
+
+
+## Incremento adicional: índices auxiliares, fuentes y métricas de validación
+
+- Sentinel-2 incorpora el producto MIRBI calculado como `10·B12 − 9,8·B11 + 2` a partir de reflectancia corregida; se añade prueba del cálculo.
+- Al descargar dos fechas del producto NBR, el flujo guarda también NDVI, NDMI y MIRBI co-registrados como GeoTIFF auxiliares. La clasificación automática consume ahora los cuatro índices (dNBR, cambios NDVI, NDMI y MIRBI), no solo NBR.
+- Se ha actualizado la limpieza segura de descargas para reconocer y retirar los GeoTIFF auxiliares de incendio cuando se sustituye una descarga NBR, sin confundirlos con las filas del manifiesto.
+- Añadido `satellite_fire_sources.py`: catálogo de Sentinel-2, FIRMS VIIRS/MODIS, EFFIS, CLMS, HLS, Sentinel-1, EGIF y Copernicus EMS. Incluye consulta CSV diaria a NASA FIRMS mediante clave API aportada en tiempo de ejecución; la clave no se guarda en resultados.
+- Añadido `satellite_burn_validation.py`: métricas de precisión, exhaustividad, F1, IoU, especificidad y Brier para referencias independientes.
+- La interfaz de supervisión muestra el catálogo de fuentes y guarda también `puntuacion_evidencia_heuristica.tif`, además de las dos clasificaciones y el historial.
+- Añadidas/actualizadas pruebas para MIRBI, fuentes FIRMS, validación, catálogo de productos y clasificación.
+- Limitaciones: el catálogo no implica que EFFIS, CLMS, HLS, Sentinel-1, EGIF o EMS ya se consulten automáticamente; FIRMS dispone de cliente API pero aún no está cableado a la consulta por cuenca/fecha en la interfaz. No se ha descargado ni validado un conjunto histórico español. Las métricas están implementadas, pero no se han calculado sobre incendios reales. No se han ejecutado pruebas en QGIS en este entorno.
