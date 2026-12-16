@@ -45,10 +45,11 @@ def _files(folder, product, sources):
         return {}
     if second and len(rows) == 3:
         names.append(f'{product}_B-A_{first}_{second}.tif')
+    manifest_names = list(names)
     if product == 's2_nbr':
         for day in (first, second) if second else (first,):
             names.extend(f'fire_{feature}_{day}.tif' for feature in ('s2_ndvi', 's2_ndmi', 's2_mirbi'))
-    if [row.get('file') for row in rows] != names or not sources.issubset(set(names)):
+    if [row.get('file') for row in rows] != manifest_names or not sources.issubset(set(names)):
         return {}
     checked = {}
     for name in names:
