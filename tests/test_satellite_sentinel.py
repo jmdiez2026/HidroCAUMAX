@@ -109,7 +109,7 @@ class WindowTests(TestCase):
             return s2.fetch(product, items, self.grid, mask, cancel, self.ticks.append)
 
     def test_indices_resampling_and_radiometric_offset_once(self):
-        self.assertEqual([p['resolution'] for p in s2.PRODUCTS], [10, 10, 20, 20, 20])
+        self.assertEqual([p['resolution'] for p in s2.PRODUCTS], [10, 10, 20, 20, 20, 20])
         for product, expected in [('s2_ndvi', 1/3), ('s2_ndmi', .6), ('s2_nbr', -.2), ('s2_bsi', -.2)]:
             with self.subTest(product=product):
                 step = 10 if product == 's2_ndvi' else 20
@@ -119,6 +119,8 @@ class WindowTests(TestCase):
                 np.testing.assert_allclose(data, expected, atol=1e-6)
         other = self.fetch('s2_ndvi', scene(feature(offset_applied=False)), mask=False)
         np.testing.assert_allclose(other, .5, atol=1e-6)
+        mirbi = self.fetch('s2_mirbi', scene(feature()), mask=False)
+        np.testing.assert_allclose(mirbi, 10 * .5 - 9.8 * .0 + 2., atol=1e-6)
 
     def test_mosaic_fills_masked_pixels_without_mixing_bands(self):
         items = scene(feature(tile='30TVL', cloud=9), feature())
