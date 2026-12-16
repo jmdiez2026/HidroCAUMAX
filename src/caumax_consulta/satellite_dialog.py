@@ -878,7 +878,7 @@ class SatelliteDialog(QDialog):
             transform, projection = first.GetGeoTransform(), first.GetProjection()
             for ds in datasets + feature_datasets: ds = None
             dialog = BurnReviewDialog(classification["classes"], transform, projection,
-                                      result["folder"], [item[0]["day"] for item in ordered], self)
+                                      result["folder"], [item[0]["day"] for item in ordered], self, score=classification["score"])
             dialog.exec_()
         except (OSError, RuntimeError, ValueError, TypeError) as error:
             QMessageBox.warning(self, "Clasificación de zonas quemadas", str(error))
