@@ -127,3 +127,13 @@ Este inventario reúne los acuerdos recuperables en el chat actual y los anteced
 - Añadidas pruebas en `tests/test_satellite_burn_classification.py` para orden relativo de evidencia, NoData, apoyo térmico y validación de dimensiones/fechas.
 - No se ha conectado todavía al diálogo Satélite, ni se consultan automáticamente los servicios externos. Tampoco existe aún el editor supervisado de JM ni almacenamiento separado de ediciones.
 - No se han ejecutado estas pruebas en QGIS en este entorno. Deben ejecutarse en el entorno de pruebas del proyecto y revisarse con incendios históricos independientes antes de usar las clases como probabilidad.
+
+
+## Segundo incremento: modelo de supervisión no destructiva
+
+- Añadido `src/caumax_consulta/satellite_burn_review.py`.
+- `BurnReview` mantiene una matriz automática inmutable, una matriz revisada independiente y una matriz de estado (sin tocar, confirmada, corregida).
+- Permite confirmar una selección, asignar una de las cinco clases, marcar píxeles como excluidos/no concluyentes y revertir una selección a la clasificación automática.
+- Cada operación añade un registro con secuencia, fecha UTC, acción, número de píxeles y distribución de clases anterior/posterior.
+- Añadido `tests/test_satellite_burn_review.py`.
+- Este incremento es el modelo de datos y auditoría; todavía no es una herramienta gráfica QGIS. No guarda aún el historial en GeoPackage ni GeoTIFF y no está conectado al diálogo Satélite.
