@@ -22,7 +22,7 @@ _BANDS = {'red': 'B04', 'green': 'B03', 'blue': 'B02', 'nir': 'B08',
           'swir16': 'B11', 'swir22': 'B12', 'scl': 'SCL'}
 _CHANNELS = {'s2_rgb': ('red', 'green', 'blue'), 's2_ndvi': ('nir', 'red'),
              's2_ndmi': ('nir', 'swir16'), 's2_nbr': ('nir', 'swir22'),
-             's2_bsi': ('swir16', 'red', 'nir', 'blue')}
+             's2_bsi': ('swir16', 'red', 'nir', 'blue'), 's2_mirbi': ('swir16', 'swir22')}
 _SOURCE = 'Copernicus Sentinel-2 L2A · Earth Search / AWS'
 PRODUCTS = tuple(
     dict(id=key, label='Sentinel-2 · ' + title, resolution=metres,
@@ -33,6 +33,7 @@ PRODUCTS = tuple(
         ('s2_ndmi', 'NDMI · Humedad de la vegetación', 20, 'Humedad (B08 − B11) / (B08 + B11)'),
         ('s2_nbr', 'NBR · Áreas quemadas', 20, 'Índice de quemado (B08 − B12) / (B08 + B12)'),
         ('s2_bsi', 'BSI · Suelo desnudo y erosión', 20, 'Suelo expuesto · Contrasta con el NDVI, la pendiente y la lluvia'),
+        ('s2_mirbi', 'MIRBI · Indicador de área quemada', 20, 'Índice MIRBI = 10·B12 − 9,8·B11 + 2'),
     )
 )
 # Earth Search retains assets by default, even with an explicit field list.
@@ -300,7 +301,7 @@ def _window(source, name, asset, grid, window, cancel, scl, cache):
     return values
 
 
-def _merge(output, values):
+def _merge(output, values, product=None):
     """Fill transparent gaps with a second tile, never mixing spectral bands."""
     valid = np.ones(values[0].shape, dtype=bool)
     for band in values:
@@ -317,6 +318,12 @@ def _merge(output, values):
             swir, red, nir, blue = values
             valid &= (swir >= 0) & (red >= 0) & (nir >= 0) & (blue >= 0)
             near, other = swir + red, nir + blue
+        elif len(values) == 2 and product == 's2_mirbi':
+            swir16, swir22 = values
+            valid &= (swir16 >= 0) & (swir22 >= 0)
+            valid &= np.isnan(output)
+            output[valid] = 10. * swir22[valid] - 9.8 * swir16[valid] + 2.
+            return
         else:
             near, other = values
         total = near + other
@@ -376,7 +383,7 @@ def fetch(product, scene, grid, mask_clouds, cancel, progress):
                         done += 1
                         if done < total:
                             progress(100. * done / total)
-                    _merge(view, values)
+                    _merge(view, values, product)
             finally:
                 sources.clear()
     _check(cancel)
