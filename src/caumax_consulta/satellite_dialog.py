@@ -2,6 +2,8 @@
 from datetime import date
 from pathlib import Path
 
+import numpy as np
+
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QDate, QLocale, QSignalBlocker, Qt, QTimer, QUrl
 from qgis.PyQt.QtGui import QColor, QDesktopServices
