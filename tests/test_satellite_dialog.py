@@ -320,7 +320,7 @@ class DialogTests(unittest.TestCase):
     def test_current_intensities_utc_numeric_and_local_explanation(self):
         from caumax_consulta import satellite_interpretation as panel
         d = self.d
-        self.assertEqual(len(ui._PRODUCTS), 16)
+        self.assertEqual(len(ui._PRODUCTS), 17)
         d.source.setCurrentIndex(1)
         for key in ('aemet_ppi', 'aemet_rn1', 'aemet_rnn'):
             d.product.setCurrentIndex(d.product.findData(key))
