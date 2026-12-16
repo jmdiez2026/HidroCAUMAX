@@ -17,7 +17,7 @@ class FireSourcesTests(unittest.TestCase):
             fetch_firms_day((-5, 35, -4, 36), "01/08/2025", "test")
 
     def test_parses_firms_csv_and_records_provenance(self):
-        payload = b"latitude,longitude,confidence,frp,acq_date,acq_time,satellite,instrument\\n37.1,-5.2,high,12.4,2025-08-01,1230,N20,VIIRS\\n"
+        payload = b"latitude,longitude,confidence,frp,acq_date,acq_time,satellite,instrument\n37.1,-5.2,high,12.4,2025-08-01,1230,N20,VIIRS\n"
         class Response:
             def __enter__(self): return self
             def __exit__(self, *args): return False
