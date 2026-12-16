@@ -8,6 +8,7 @@ from qgis.PyQt.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPus
     QComboBox, QSpinBox, QMessageBox, QFileDialog, QSizePolicy, QWidget)
 from .satellite_burn_classification import CLASSES, classify_burn_probability
 from .satellite_burn_review import BurnReview, EXCLUDED, NO_DATA
+from .satellite_fire_sources import SOURCES
 
 _COLORS = ("#d9e8f5", "#83b8df", "#f2d66d", "#ed984c", "#c94c43")
 
@@ -90,6 +91,10 @@ class BurnReviewDialog(QDialog):
         self.info = QLabel("Puntuación heurística de evidencia, no probabilidad calibrada. dNBR y severidad se consultan por separado.")
         self.info.setWordWrap(True)
         root.addWidget(self.info)
+        source_text = "Fuentes consideradas: " + "; ".join(item["name"] for item in SOURCES)
+        self.sources = QLabel(source_text + ". Las fuentes térmicas y los productos regionales son contraste contextual, no etiquetas de píxel.")
+        self.sources.setWordWrap(True)
+        root.addWidget(self.sources)
         row = QHBoxLayout()
         self.class_choice = QComboBox()
         for i, name in enumerate(CLASSES): self.class_choice.addItem(name, i)
@@ -102,6 +107,7 @@ class BurnReviewDialog(QDialog):
         self.editor = _RasterEditor(self.review)
         root.addWidget(self.editor, 1)
         self.class_choice.currentIndexChanged.connect(self._class_changed)
+        self.editor.review = self.review
         self.brush.valueChanged.connect(self._brush_changed)
         buttons = QHBoxLayout()
         self.confirm = QPushButton("Confirmar clasificación original")
