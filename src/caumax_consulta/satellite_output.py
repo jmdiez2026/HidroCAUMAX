@@ -254,6 +254,17 @@ def download(provider, product, scenes, area, grid, folder, mask_clouds, cancel,
                     for item in scene['items'] if isinstance(item, dict)]
             rows.append(row)
             _write(staging / row['file'], grid, data, dict(base, DATE_UTC=day))
+            if key == 's2_nbr':
+                # Store co-registered auxiliary indices for the optional burn-review workflow.
+                for feature_key in ('s2_ndvi', 's2_ndmi', 's2_mirbi'):
+                    if cancel():
+                        raise InterruptedError()
+                    feature = satellite_sentinel.fetch(feature_key, scene, grid, mask_clouds, cancel,
+                                                        lambda p: progress(90. + (i * 3 + ('s2_ndvi', 's2_ndmi', 's2_mirbi').index(feature_key) + p / 100) * 0.9 / (len(scenes) * 3)))
+                    feature_name = f'fire_{feature_key}_{names[i]}.tif'
+                    _write(staging / feature_name, grid, feature,
+                           dict(base, DATE_UTC=day, VARIABLE=feature_key.upper(), FIRE_AUXILIARY='True'))
+                    del feature
             previews.append(_preview(data, palette(key)))
             del data
         progress(92)
