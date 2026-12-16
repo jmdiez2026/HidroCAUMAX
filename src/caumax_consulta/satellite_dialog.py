@@ -17,6 +17,7 @@ from . import (satellite_gibs, satellite_output, satellite_radar, satellite_rain
 from .satellite_area import boundaries, freeze_area
 from .satellite_compare import SatelliteCompare
 from .satellite_interpretation import SatelliteInterpretation
+from .satellite_burn_dialog import BurnReviewDialog
 from .storage_layout import results_directory
 
 
@@ -282,6 +283,8 @@ class SatelliteDialog(QDialog):
         self.save = _button('Descargar y comparar', self._download, 'satSave')
         self.open_folder = _button('Abrir carpeta', self._open_output)
         self.open_folder.setEnabled(False)
+        self.burn_review = _button('Clasificar / supervisar incendio', self._review_burn)
+        self.burn_review.hide()
         self.expand_view = QCheckBox('Ampliar visor')
         self.expand_view.setToolTip('Ocultar los controles de búsqueda para dar más espacio al mapa.')
         self.expand_view.hide()
@@ -294,6 +297,8 @@ class SatelliteDialog(QDialog):
         self.cancel.hide()
         controls.addWidget(self.save)
         controls.addWidget(self.open_folder)
+        controls.addWidget(self.burn_review)
+        controls.addWidget(_button('Abrir revisión de incendio', self._open_burn_review))
         controls.addWidget(self.expand_view)
         controls.addStretch()
         controls.addWidget(self.progress)
@@ -519,6 +524,8 @@ class SatelliteDialog(QDialog):
         self.zone.clear()
         self._output = None
         self.open_folder.setEnabled(False)
+        self.burn_review.hide()
+        self._burn_result = None
 
     def _reset_dates(self, *_):
         # Drop the old callback immediately, including when a network request
@@ -761,6 +768,13 @@ class SatelliteDialog(QDialog):
 
     def _show_images(self, result):
         self._offer_folder(result['folder'])
+        fire_ready = result.get('fire_classification') is not None
+        fire_info = result.get('fire')
+        self.burn_review.setVisible(fire_info is not None)
+        self.burn_review.setEnabled(fire_ready)
+        self._burn_result = result if fire_ready else None
+        self.burn_review.setToolTip("Propuesta automática lista para revisar" if fire_ready else
+                                    "; ".join(e["reason"] for e in (fire_info or {}).get("errors", [])))
         previews = result['previews']
         days = [_day(row['day']) for row in result['rows'] if row['label'] in ('A', 'B')]
         self.expand_view.show()
@@ -789,6 +803,9 @@ class SatelliteDialog(QDialog):
         stats = result['stats']
         pair = len(days) == 2
         parts = [f"{len(result['rows'])} GeoTIFF" if pair else 'GeoTIFF guardado']
+        if result.get('fire') is not None:
+            parts.append('Clasificación de incendio disponible' if fire_ready else
+                         'Clasificación de incendio no disponible (consulta el motivo en el botón)')
         if self.load_map.isChecked():
             try:
                 satellite_output.publish(result, self.project)
@@ -822,6 +839,32 @@ class SatelliteDialog(QDialog):
             self._summary(stats, pair)
             zone = 'Cuenca y buffer' if self._area.buffer_m and 'basin' not in result['rows'][0] else 'Cuenca'
             self.interpretation.set_zone(stats, zone)
+
+
+    def _open_burn_review(self, *_):
+        path = QFileDialog.getExistingDirectory(self, 'Abrir carpeta de revisión de incendio',
+                                               self.folder.text())
+        if path:
+            try:
+                BurnReviewDialog.from_saved(path, self).exec_()
+            except (OSError, RuntimeError, ValueError, TypeError) as error:
+                QMessageBox.warning(self, 'No se pudo abrir la revisión de incendio', str(error))
+
+    def _review_burn(self, *_):
+        result = getattr(self, "_burn_result", None)
+        if not result or self._disposed:
+            return
+        try:
+            classification = result.get("fire_classification")
+            if classification is None:
+                raise ValueError("No hay clasificación automática válida para estas fechas.")
+            grid = result["grid"]
+            dialog = BurnReviewDialog(classification["classes"], grid["gt"], grid["wkt"],
+                                      result["folder"], classification["days"], self,
+                                      score=classification["score"], provenance=result.get("fire"))
+            dialog.exec_()
+        except (OSError, RuntimeError, ValueError, TypeError) as error:
+            QMessageBox.warning(self, "Clasificación de zonas quemadas", str(error))
 
     def _summary(self, stats, pair):
         prefix = 'Cobertura común' if pair else 'Cobertura'

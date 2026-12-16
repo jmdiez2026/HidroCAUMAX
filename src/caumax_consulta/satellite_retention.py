@@ -28,6 +28,9 @@ def _product(path):
 
 def _files(folder, product, sources):
     """Use known output names, never a path supplied by a project or JSON file."""
+    # A saved human review must retain its source observations and provenance.
+    if (folder / 'revision_incendios').exists():
+        return {}
     manifest = folder / 'consulta.json'
     match = re.fullmatch(re.escape(product) + r'_(\d{4}-\d\d-\d\d(?:T\d{4}Z)?)(?:_(\d{4}-\d\d-\d\d(?:T\d{4}Z)?))?_[a-f0-9]{8}',
                          folder.name)
@@ -45,7 +48,11 @@ def _files(folder, product, sources):
         return {}
     if second and len(rows) == 3:
         names.append(f'{product}_B-A_{first}_{second}.tif')
-    if [row.get('file') for row in rows] != names or not sources.issubset(set(names)):
+    manifest_names = list(names)
+    if product == 's2_nbr':
+        for day in (first, second) if second else (first,):
+            names.extend(f'fire_{feature}_{day}.tif' for feature in ('s2_nbr', 's2_ndvi', 's2_ndmi', 's2_mirbi'))
+    if [row.get('file') for row in rows] != manifest_names or not sources.issubset(set(names)):
         return {}
     checked = {}
     for name in names:
@@ -82,7 +89,7 @@ def _discard(project, folder, files, attempt=0):
     if sip.isdeleted(project):
         return
     try:
-        if _in_use(project, files):
+        if (folder / 'revision_incendios').exists() or _in_use(project, files):
             return
         for path, stamp in files.items():
             if path.exists() and not _matches_reviewed_file(path, stamp):

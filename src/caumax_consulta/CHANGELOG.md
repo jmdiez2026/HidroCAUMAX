@@ -1,3 +1,11 @@
+# HidroCAUMAX 1.0.153 · Clasificación y supervisión de incendios forestales (16/12/2026)
+
+- En **Satélite**, elige Sentinel-2 NBR y dos fechas, anterior y posterior al incendio. Se genera una propuesta automática de cinco niveles de evidencia con dNBR, NDVI, NDMI y MIRBI. Se guarda la propuesta automática sin esperar a la revisión humana.
+- **Clasificar / supervisar incendio** permite confirmar o corregir con pincel y polígonos, excluir áreas, revertir, ampliar y desplazar la imagen. Se guardan de forma independiente los GeoTIFF automático y supervisado, el estado de revisión, la puntuación y el historial. Se puede reabrir una revisión guardada.
+- **NASA FIRMS** permite consultar focos térmicos con MAP_KEY de sesión; el resultado contextual no altera la puntuación automática. Se puede evaluar frente a un GeoTIFF binario independiente alineado.
+- Función de incendios experimental: los niveles son evidencia heurística, no probabilidades estadísticas calibradas; quedan pendientes la validación con incendios históricos reales, la consulta FIRMS con credencial y los restantes conectores externos.
+- El diálogo nativo de caudales máximos admite redimensionamiento por lados y vértices. Cuando la Vista 3D excede el límite a 5 × 5 m, se indica aumentar el tamaño de celda o reducir la cuenca. El MDT hidrológico y los criterios de buffer fino permanecen sin cambios.
+
 # HidroCAUMAX 1.0.152 · Vista 3D a escala real y cinco productos de satélite (16/12/2026)
 
 - **Vista 3D** abre el terreno a **1× real**. **Inicio** restablece esa escala. Se conservan las opciones 3×, 5×, 7× y 10×. Para ver estos cambios en una cuenca anterior, genera de nuevo la vista.

@@ -32,7 +32,7 @@ def _window(bounds, west=0., north=0., size=None):
             return (x - pad, y - pad, cols, rows), pad
         pad -= 1
     raise ValueError('La cuenca a 5 × 5 m supera el límite de la Vista 3D '
-                     '(8192 píxeles por lado o 20 millones de celdas). Selecciona una cuenca menor.')
+                     '(8192 píxeles por lado o 20 millones de celdas). Selecciona un tamaño de celda superior a 5 × 5 m o una cuenca menor.')
 
 
 def _paths(analysis, query, candidates, cache_dir):
