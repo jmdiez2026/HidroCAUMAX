@@ -45,9 +45,9 @@ class V136Contracts(unittest.TestCase):
         source = (PLUGIN/'improved_storage.py').read_text(encoding='utf-8')
         self.assertNotIn('_copy_missing(source, export_directory() / PO_USER_FILENAME', source)
 
-    def test_compact_four_actions_keep_texts_and_accessibility(self):
+    def test_compact_actions_keep_texts_and_accessibility(self):
         code = (PLUGIN/'basin_dialog.py').read_text(encoding='utf-8')
-        for text in ('Nueva selección', 'Ajuste Punto de Cierre', 'Borrar Delineado',
+        for text in ('Vista 3D', 'Nuevo punto', 'Ajuste de punto', 'Borrar',
                      'Generar capas D8', 'resolution_actions.setColumnStretch(self._resolution_action_columns, 1)',
                      'padding: 2px 3px'):
             self.assertIn(text, code)

@@ -839,11 +839,19 @@ class RationalBasinDialogTests(unittest.TestCase):
         resolution_controls = (dialog.cell_grid_check, *dialog.resolution_checkboxes.values())
         buttons = dialog._resolution_action_buttons
         self.assertEqual(tuple(button.text() for button in buttons),
-                         ('Nuevo punto', 'Ajuste de punto', 'Borrar Delineado'))
+                         ('Vista 3D', 'Nuevo punto', 'Ajuste de punto', 'Borrar'))
+        self.assertIs(buttons[0], dialog.view3d_button)
+        self.assertIs(dialog.view3d_button.parentWidget(), dialog.resolution_group)
+        self.assertIsNone(dialog.morphology_group.findChild(QPushButton, 'HidroCAUMAXVista3D'))
         controls = buttons
         footer = (dialog.save_project_button, dialog.open_project_button,
                   dialog.report_button, dialog.close_button)
         body = dialog.body_scroll.widget()
+        self.assertIs(dialog.morphology_group, dialog.table)
+        self.assertIs(dialog.table.parentWidget(), body)
+        self.assertEqual(body.layout().indexOf(dialog.table), 0)
+        self.assertLessEqual(body.layout().contentsMargins().top(), 2)
+        self.assertLessEqual(body.layout().spacing(), 4)
         viewport = dialog.body_scroll.viewport()
         hydrology = dialog.basin_hydrology_widget
         hydrology.set_result('both', {
@@ -915,13 +923,14 @@ class RationalBasinDialogTests(unittest.TestCase):
                 option_positions = [option_layout.getItemPosition(option_layout.indexOf(control))[:2]
                                     for control in resolution_controls]
                 self.assertEqual(option_positions, sorted(set(option_positions)))
+                self.assertEqual(len({control.height() for control in (*controls, dialog.flow_animation_button)}), 1)
                 action_layout = dialog._resolution_actions_layout
                 positions = [action_layout.getItemPosition(action_layout.indexOf(control))[:2]
                              for control in controls]
                 self.assertEqual(positions, sorted(set(positions)))
                 if width >= 650:
                     self.assertEqual(option_positions, [(0, column) for column in range(5)])
-                    self.assertEqual(positions, [(0, column) for column in range(3)])
+                    self.assertEqual(positions, [(0, column) for column in range(len(buttons))])
                 for first, second, first_pos, second_pos in zip(
                         controls, controls[1:], positions, positions[1:]):
                     if first_pos[0] == second_pos[0]:

@@ -28,9 +28,9 @@ class ConsolidatedReleaseTests(unittest.TestCase):
     def test_maximum_flow_title(self):
         self.assertIn("else 'HidroCAUMAX · SNCZI-Análisis Cuenca'", contents('basin_dialog.py'))
 
-    def test_four_buttons_in_single_row(self):
+    def test_five_primary_buttons_in_single_row(self):
         source = contents('basin_dialog.py')
-        for name in ('Nueva selección', 'Ajuste Punto de Cierre', 'Borrar Delineado', 'Generar capas D8'):
+        for name in ('Vista 3D', 'Nuevo punto', 'Ajuste de punto', 'Borrar', 'Generar capas D8'):
             self.assertIn(name, source)
         self.assertIn("resolution_actions.addWidget(button, 0, index,", source)
         self.assertIn('setColumnStretch(index, 0)', source)

@@ -374,6 +374,8 @@ class BasinDialog(QDialog):
             bar.sliderPressed.connect(self._stop_analysis_scroll_restore)
         body = QWidget(self.body_scroll)
         layout = QVBoxLayout(body)
+        layout.setContentsMargins(4, 2, 4, 3)
+        layout.setSpacing(4)
         if self._responsive_rational:
             # Use the visible scroll width even while controls are switching rows.
             body.setMinimumWidth(1)
@@ -401,30 +403,11 @@ class BasinDialog(QDialog):
         self.context.setTextFormat(Qt.PlainText)
         self.context.setWordWrap(True)
         self.context.hide()
-        group = QGroupBox(self)
-        self.morphology_group = group
-        box = QVBoxLayout(group)
-        header = QHBoxLayout()
-        self.morphology_title = QLabel('Morfología de la cuenca', group)
-        self.morphology_title.setStyleSheet('font-weight: bold;')
-        group.setAccessibleName(self.morphology_title.text())
-        header.addWidget(self.morphology_title, 1)
-        self.view3d_button = QPushButton('Vista 3D', group)
-        self.view3d_button.setObjectName('HidroCAUMAXVista3D')
-        self.view3d_button.setAutoDefault(False)
-        self.view3d_button.setStyleSheet(TERRAIN_ACTION_STYLE)
-        self.view3d_button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'vista_3d.svg')))
-        self.view3d_button.setIconSize(QSize(15, 15))
-        self.view3d_button.setToolTip(
-            'Guarda la divisoria, la red y el MDT de 5 m en VISTA3D y abre el visor en el navegador. '
-            'Si faltan datos, consulta la cobertura del IGN y de Sentinel-2.')
-        self.view3d_button.setEnabled(False)
-        header.addWidget(self.view3d_button, 0, Qt.AlignRight)
-        box.addLayout(header)
-        from .view3d_controller import ViewController
-        self._view3d = ViewController(self)
-        self.view3d_button.clicked.connect(self._view3d.start)
-        self.table = MorphologyTable(len(MORPHOLOGY_TABLE_METRICS), 3, group)
+        # The Morfometría tab already names the section: present the live
+        # table directly, without a redundant group frame or title row.
+        self.table = MorphologyTable(len(MORPHOLOGY_TABLE_METRICS), 3, body)
+        self.table.setAccessibleName('Morfología de la cuenca')
+        self.morphology_group = self.table  # Preserve section visibility and existing callers.
         self.table.setHorizontalHeaderLabels(['Parámetro', 'Valor', 'Interpretación'])
         self.table.setHorizontalHeader(InterpretationHeader(self.table))
         self.table.verticalHeader().setVisible(False)
@@ -436,14 +419,14 @@ class BasinDialog(QDialog):
             QTableWidget { background-color: white; color: #17202A; }
             QTableWidget::item { background-color: white; }
             QTableWidget::item:selected { background-color: #D9F0FF; color: #17202A; }
-            QHeaderView::section { background-color: white; color: #17202A; padding: 4px; }
+            QHeaderView::section { background-color: white; color: #17202A; padding: 2px 4px; }
         ''')
         if is_rational_query(query):
             # Item roles provide the three row colours; a global white item
             # stylesheet would otherwise hide those backgrounds.
             self.table.setStyleSheet('''
                 QTableWidget { background-color: white; color: #17202A; }
-                QHeaderView::section { background-color: white; color: #17202A; padding: 4px; }
+                QHeaderView::section { background-color: white; color: #17202A; padding: 2px 4px; }
             ''')
             palette = self.table.palette()
             palette.setColor(QPalette.Highlight, QColor('#D9F0FF'))
@@ -481,8 +464,7 @@ class BasinDialog(QDialog):
         self._row_timer.timeout.connect(self._fit_rows)
         self.table.horizontalHeader().sectionResized.connect(lambda *args: self._row_timer.start(80))
         self.table.viewport().installEventFilter(self)
-        box.addWidget(self.table)
-        layout.addWidget(group)
+        layout.addWidget(self.table)
         from .terrain_raster_panel import TerrainRasterPanel
         self.terrain_raster_panel = TerrainRasterPanel(self)
         layout.addWidget(self.terrain_raster_panel)
@@ -739,6 +721,19 @@ class BasinDialog(QDialog):
         resolution_actions.setContentsMargins(0, 0, 0, 0)
         resolution_actions.setHorizontalSpacing(3)
         resolution_actions.setVerticalSpacing(3)
+        self.view3d_button = QPushButton('Vista 3D', resolution_group)
+        self.view3d_button.setObjectName('HidroCAUMAXVista3D')
+        self.view3d_button.setAutoDefault(False)
+        self.view3d_button.setStyleSheet(TERRAIN_ACTION_STYLE)
+        self.view3d_button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'vista_3d.svg')))
+        self.view3d_button.setIconSize(QSize(15, 15))
+        self.view3d_button.setToolTip(
+            'Guarda la divisoria, la red y el MDT de 5 m en VISTA3D y abre el visor en el navegador. '
+            'Si faltan datos, consulta la cobertura del IGN y de Sentinel-2.')
+        self.view3d_button.setEnabled(False)
+        from .view3d_controller import ViewController
+        self._view3d = ViewController(self)
+        self.view3d_button.clicked.connect(self._view3d.start)
         self.new_selection_button = QPushButton('Nuevo punto', resolution_group)
         self.new_selection_button.setObjectName('HidroCAUMAXNuevaSeleccion')
         self.new_selection_button.setToolTip(
@@ -756,7 +751,7 @@ class BasinDialog(QDialog):
             'el mapa; recalcula toda la cuenca al aplicar.')
         self.outlet_adjust_button.setEnabled(False)
         self.outlet_adjust_button.clicked.connect(self._open_outlet_selection)
-        self.clear_delineation_button = QPushButton('Borrar Delineado', resolution_group)
+        self.clear_delineation_button = QPushButton('Borrar', resolution_group)
         self.clear_delineation_button.setToolTip(
             'Retirar todas las capas de divisoria, MDT y curso principal generadas '
             'en esta sesión; conserva los cálculos y las capas del usuario.')
@@ -793,9 +788,11 @@ class BasinDialog(QDialog):
         ]
         if self.d8_open_button is not None:
             styles.append((self.d8_open_button, D8_ACTION_ICON))
-        self._resolution_action_buttons = tuple(button for button, _ in styles)
+        self._resolution_action_buttons = (self.view3d_button, *(button for button, _ in styles))
         for button, icon_name in styles:
             style_resolution_action(button, icon_name)
+        self.view3d_button.setFont(self.new_selection_button.font())
+        self.view3d_button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
         self._resolution_actions_layout = resolution_actions
         self._resolution_action_columns = len(self._resolution_action_buttons)
         self._resolution_animation_column = self._resolution_action_columns + 1
@@ -1285,38 +1282,34 @@ class BasinDialog(QDialog):
         layout = self._resolution_actions_layout
         available = self._usable_group_width(self.resolution_group, layout)
         spacing = layout.horizontalSpacing()
-        action_row = 0
-        if self._responsive_rational:
-            # Keep the trailing stretch and animation columns out of the
-            # space available to the action buttons, even while reflowing.
-            available = max(1, available - 2 * max(0, spacing))
-            font = QFont(self.font())
-            points = font.pointSizeF() if font.pointSizeF() > 0 else 10.
-            minimum = min(points, 8.)
-            while True:
-                font.setPointSizeF(points)
-                for button in (*buttons, animation):
-                    button.setFont(font)
-                widths = [max(button.sizeHint().width(), button.minimumSizeHint().width())
-                          for button in buttons]
-                required = sum(widths) + spacing * (len(buttons) - 1)
-                if required + animation.sizeHint().width() + 2 * spacing <= available or points <= minimum:
-                    break
-                points = max(minimum, points - .25)
-            if required <= available:
-                columns = len(buttons)
-            elif max(widths[::2]) + max(widths[1::2]) + spacing <= available:
-                columns = 2
-            else:
-                columns = 1
-            self._layout_resolution_actions(columns)
-            action_row = (len(buttons) - 1) // columns
-            required = sum(max(widths[column::columns]) for column in range(columns))
-            required += spacing * (columns - 1)
+        # Both analyses must tolerate a narrow window. Use the existing
+        # minimum readable font, then wrap the actions in their original order.
+        available = max(1, available - 2 * max(0, spacing))
+        font = QFont(self.font())
+        points = font.pointSizeF() if font.pointSizeF() > 0 else 10.
+        if not self._responsive_rational:
+            points = min(points, 8.5)
+        minimum = min(points, 8.)
+        while True:
+            font.setPointSizeF(points)
+            for button in (*buttons, animation):
+                button.setFont(font)
+            widths = [max(button.sizeHint().width(), button.minimumSizeHint().width())
+                      for button in buttons]
+            required = sum(widths) + spacing * (len(buttons) - 1)
+            if required + animation.sizeHint().width() + 2 * spacing <= available or points <= minimum:
+                break
+            points = max(minimum, points - .25)
+        if required <= available:
+            columns = len(buttons)
+        elif max(widths[::2]) + max(widths[1::2]) + spacing <= available:
+            columns = 2
         else:
-            animation.setFont(buttons[-1].font())
-            required = sum(max(button.sizeHint().width(), button.minimumSizeHint().width())
-                           for button in buttons) + spacing * (len(buttons) - 1)
+            columns = 1
+        self._layout_resolution_actions(columns)
+        action_row = (len(buttons) - 1) // columns
+        required = sum(max(widths[column::columns]) for column in range(columns))
+        required += spacing * (columns - 1)
         same_row = required + animation.sizeHint().width() + 2 * spacing <= available
         slot = (action_row if same_row else action_row + 1, same_row)
         if slot != self._resolution_animation_slot:
@@ -1328,11 +1321,12 @@ class BasinDialog(QDialog):
             else:
                 layout.addWidget(animation, slot[0], 0, 1, self._resolution_animation_column + 1,
                                  Qt.AlignRight | Qt.AlignVCenter)
+        height = max(25, max(button.fontMetrics().height() for button in (*buttons, animation)) + 7)
         for button in (*buttons, animation):
             button.setMinimumWidth(0)
             button.setMaximumWidth(16777215)
             button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
-            button.setFixedHeight(max(25, button.fontMetrics().height() + 7))
+            button.setFixedHeight(height)
 
     def _layout_resolution_actions(self, columns):
         if columns == self._resolution_action_columns:

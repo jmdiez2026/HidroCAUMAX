@@ -1,3 +1,10 @@
+# HidroCAUMAX 1.0.159 · Cabecera MDT y morfología compactas (17/12/2026)
+
+- En ambos diálogos (IC-5.2 y SNCZI), **Vista 3D** se sitúa delante de **Nuevo punto** en Resolución MDT y conserva su icono, color y función original. Todos los botones de esta fila tienen la misma altura; cuando el ancho de ventana no permite una sola fila, se redistribuyen sin alterar su orden.
+- **Borrar Delineado** pasa a mostrar **Borrar** y mantiene la misma acción y explicación.
+- La tabla de Morfología se muestra directamente en Morfometría, sin marco exterior ni título redundante, con márgenes y separación vertical reducidos y cabecera más compacta. Se conservan todos los valores, interpretaciones y enlaces al Método Racional.
+- Actualizadas las pruebas de diseño y los contratos históricos para los nuevos textos y orden de las acciones.
+
 # HidroCAUMAX 1.0.158 · Rótulos de las herramientas de cierre (17/12/2026)
 
 - En Resolución MDT de los diálogos IC-5.2 y SNCZI, los botones **Nueva selección** y **Ajuste Punto de Cierre** pasan a llamarse **Nuevo punto** y **Ajuste de punto**. Se actualizan las referencias en mensajes y pruebas; no cambian los iconos, las acciones ni los cálculos.

@@ -40,7 +40,13 @@ class DialogLayoutTests(unittest.TestCase):
         self.assertEqual(body.indexOf(dialog.status), -1)
         self.assertTrue(dialog.status.isHidden())
         self.assertTrue(dialog.status.text())
-        self.assertLess(body.indexOf(dialog.morphology_group), body.indexOf(dialog.hypsometry_widget))
+        self.assertIs(dialog.morphology_group, dialog.table)
+        self.assertIs(dialog.table.parentWidget(), dialog.body_scroll.widget())
+        self.assertEqual(body.indexOf(dialog.table), 0)
+        self.assertLess(body.indexOf(dialog.table), body.indexOf(dialog.hypsometry_widget))
+        self.assertLessEqual(body.contentsMargins().top(), 2)
+        self.assertLessEqual(body.spacing(), 4)
+        self.assertEqual(dialog.table.accessibleName(), 'Morfología de la cuenca')
         self.assertTrue(dialog.status.isReadOnly())
         self.fixture.query = replace(self.fixture.query, source_kind='rational')
         rational = self.fixture.make_dialog()
@@ -213,18 +219,21 @@ class DialogLayoutTests(unittest.TestCase):
         # equality is valid as long as heightForWidth is respected above.
         self.assertGreaterEqual(heights[True,650],heights[True,900])
 
-    def test_selected_resolution_action_icons_match_blue_buttons_and_wrap_without_truncation(self):
+    def test_resolution_actions_include_vista_3d_first_and_share_height_without_truncation(self):
         dialog = self.dialog
-        # The approved maximum-flow interface uses four compact actions:
-        # new selection, outlet adjustment, clear delineation and D8.
+        # The terrain view precedes the four original maximum-flow actions.
         buttons = dialog._resolution_action_buttons
         self.assertEqual(tuple(button.text() for button in buttons),
-                         ('Nuevo punto', 'Ajuste de punto',
-                          'Borrar Delineado', 'Generar capas D8'))
+                         ('Vista 3D', 'Nuevo punto', 'Ajuste de punto',
+                          'Borrar', 'Generar capas D8'))
+        self.assertIs(buttons[0], dialog.view3d_button)
+        self.assertIs(dialog.view3d_button.parentWidget(), dialog.resolution_group)
+        self.assertIsNone(dialog.morphology_group.findChild(QPushButton, "HidroCAUMAXVista3D"))
         self.assertIs(buttons[-1], dialog.d8_open_button)
         self.assertTrue(all(not button.icon().isNull() for button in buttons))
         self.assertTrue(all(15 <= button.iconSize().width() <= 24 for button in buttons))
-        self.assertTrue(all('#D9F0FF' in button.styleSheet() for button in buttons))
+        self.assertTrue(all('#D9F0FF' in button.styleSheet() for button in buttons[1:]))
+        self.assertIn('#62368F', buttons[0].styleSheet())
         for width in (520, 650, 900):
             with self.subTest(width=width):
                 dialog.resize(width, 900)
@@ -234,9 +243,13 @@ class DialogLayoutTests(unittest.TestCase):
                 positions = [dialog._resolution_actions_layout.getItemPosition(
                     dialog._resolution_actions_layout.indexOf(button))[:2]
                     for button in buttons]
-                # All four buttons are on the same row, never wrapped.
-                self.assertEqual(positions, [(0, 0), (0, 1), (0, 2), (0, 3)])
-                self.assertEqual(len({button.height() for button in buttons}), 1)
+                # Wide windows keep the five actions on one row; narrow
+                # ones may wrap without reordering or truncating them.
+                self.assertEqual(positions, sorted(set(positions)))
+                self.assertEqual(positions[0], (0, 0))
+                if width >= 650:
+                    self.assertEqual(positions, [(0, i) for i in range(len(buttons))])
+                self.assertEqual(len({button.height() for button in (*buttons, dialog.flow_animation_button)}), 1)
                 self.assertTrue(all(button.height() ==
                                     max(25, button.fontMetrics().height() + 7)
                                     for button in buttons))
@@ -247,10 +260,14 @@ class DialogLayoutTests(unittest.TestCase):
                 self.assertLessEqual(max(
                     button.mapTo(dialog.resolution_group, button.rect().bottomRight()).x()
                     for button in buttons), dialog.resolution_group.width())
-                for previous, current in zip(buttons, buttons[1:]):
-                    self.assertLess(previous.geometry().right(), current.x())
-                    self.assertEqual(previous.geometry().center().y(),
-                                     current.geometry().center().y())
+                for previous, current, previous_pos, current_pos in zip(
+                        buttons, buttons[1:], positions, positions[1:]):
+                    if previous_pos[0] == current_pos[0]:
+                        self.assertLess(previous.geometry().right(), current.x())
+                        self.assertEqual(previous.geometry().center().y(),
+                                         current.geometry().center().y())
+                    else:
+                        self.assertLess(previous.geometry().bottom(), current.y())
 
     def test_new_selection_button_delegates_to_connected_native_caumax_action(self):
         dialog = self.dialog
