@@ -1,3 +1,7 @@
+# HidroCAUMAX 1.0.160 · Consultas de precipitación compactas (17/12/2026)
+
+- Se retira la casilla de extrapolación en IC-5.2 y SNCZI. Las consultas T y Pd comparten tres columnas con sus resultados y se adaptan al ancho disponible. Se conserva el valor predeterminado de extrapolación y el de cada proyecto guardado.
+
 # HidroCAUMAX 1.0.159 · Cabecera MDT y morfología compactas (17/12/2026)
 
 - En ambos diálogos (IC-5.2 y SNCZI), **Vista 3D** se sitúa delante de **Nuevo punto** en Resolución MDT y conserva su icono, color y función original. Todos los botones de esta fila tienen la misma altura; cuando el ancho de ventana no permite una sola fila, se redistribuyen sin alterar su orden.

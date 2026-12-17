@@ -307,7 +307,7 @@ def estimate_precipitation_input(state, period):
     selected = _normalise(state)
     selected['input_period'] = _finite(period, 1, strict=True)
     if selected.get('rainfall_overrides'):
-        # With external data the extrapolation checkbox belongs solely to
+        # With external data the extrapolation setting belongs solely to
         # the reference queries. Do not extend a partial series for the model.
         selected['extrapolate'] = False
     # Only the model consumes the external overrides. The two reference
@@ -890,6 +890,9 @@ class BasinHydrologyWidget(QWidget):
         self.reference_notice.hide()
         rainfall_layout.addWidget(self.reference_notice)
         controls = QGridLayout()
+        controls.setContentsMargins(0, 0, 0, 0)
+        controls.setHorizontalSpacing(4)
+        controls.setVerticalSpacing(2)
         self.period_spin = QDoubleSpinBox(self)
         self.period_spin.setDecimals(0)
         self.period_spin.setRange(2,1e9)
@@ -914,14 +917,11 @@ class BasinHydrologyWidget(QWidget):
         self._precipitation_label = QLabel('Consultar Pd-T -> T',self)
         controls.addWidget(self._period_label,0,0)
         controls.addWidget(self.period_spin,0,1)
-        controls.addWidget(self.forward_label,0,3)
+        controls.addWidget(self.forward_label,0,2)
         controls.addWidget(self._precipitation_label,1,0)
         controls.addWidget(self.precipitation_spin,1,1)
-        controls.addWidget(self.inverse_label,1,3)
-        controls.setColumnStretch(3,1)
-        self.extrapolate_check = QCheckBox('Permitir\nextrapolación',self)
-        self.extrapolate_check.setChecked(True)
-        controls.addWidget(self.extrapolate_check,0,2,2,1,Qt.AlignVCenter)
+        controls.addWidget(self.inverse_label,1,2)
+        controls.setColumnStretch(2,1)
         rainfall_layout.addLayout(controls)
         self._query_layout = controls
         self._query_compact = False
@@ -1009,7 +1009,6 @@ class BasinHydrologyWidget(QWidget):
         self.period_spin.valueChanged.connect(lambda value:self._changed('input_period',float(value)))
         self.precipitation_spin.valueChanged.connect(
             lambda value: self._changed('input_precipitation', None if value < 0 else float(value)))
-        self.extrapolate_check.toggled.connect(lambda value:self._changed('extrapolate',bool(value)))
         self._refresh()
         QTimer.singleShot(0,self._fit_statistic_labels)
 
@@ -1667,7 +1666,7 @@ class BasinHydrologyWidget(QWidget):
     def show_rainfall_reference(self, *, has_external, has_cedex):
         self.reference_notice.setText(_reference_notice(has_cedex) if has_external else '')
         self.reference_notice.setVisible(has_external)
-        for control in (self.period_spin, self.precipitation_spin, self.extrapolate_check):
+        for control in (self.period_spin, self.precipitation_spin):
             control.setEnabled(not has_external or has_cedex)
 
     def _fit_rainfall_rows(self):
@@ -1822,7 +1821,7 @@ class BasinHydrologyWidget(QWidget):
                 (self._precipitation_label, self.precipitation_spin, self.inverse_label))
         needed = (sum(max(self._control_width(first), self._control_width(second))
                       for first, second in zip(*rows))
-                  + self._control_width(self.extrapolate_check) + 3 * layout.horizontalSpacing())
+                  + 2 * layout.horizontalSpacing())
         compact = width < needed
         if compact == self._query_compact:
             return
@@ -1835,15 +1834,13 @@ class BasinHydrologyWidget(QWidget):
                 layout.addWidget(label, row, 0)
                 layout.addWidget(spin, row, 1, Qt.AlignLeft)
                 layout.addWidget(result, row + 1, 0, 1, 2)
-            layout.addWidget(self.extrapolate_check, 4, 0, 1, 2)
         else:
             for row, (label, spin, result) in enumerate(rows):
                 layout.addWidget(label, row, 0)
                 layout.addWidget(spin, row, 1)
-                layout.addWidget(result, row, 3)
-            layout.addWidget(self.extrapolate_check, 0, 2, 2, 1, Qt.AlignVCenter)
+                layout.addWidget(result, row, 2)
         layout.setColumnStretch(1, int(compact))
-        layout.setColumnStretch(3, int(not compact))
+        layout.setColumnStretch(2, int(not compact))
 
     def _fit_pd_buttons(self, width):
         bands, band, used = [], [], 0
@@ -1984,7 +1981,6 @@ class BasinHydrologyWidget(QWidget):
                 self.set_soil_groups_export_available(False)
             self._state = state
             self._show_query_inputs()
-            self.extrapolate_check.setChecked(state['extrapolate'])
             self._refresh()
         finally:
             self._updating = False

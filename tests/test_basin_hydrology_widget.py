@@ -541,7 +541,8 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
             self.assertEqual(state["rainfall_results"], {})
             self.assertEqual(state["method"], METHOD)
             self.assertTrue(state["extrapolate"])
-            self.assertTrue(widget.extrapolate_check.isChecked())
+            self.assertFalse(hasattr(widget, 'extrapolate_check'))
+            self.assertEqual(widget._query_layout.count(), 6)
             self.assertNotIn("= 0 mm", widget.p0_label.text())
         finally:
             widget.close()
@@ -708,7 +709,7 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         state = saved_state(input_period=12.123456789, input_precipitation=123.123456789)
         self.widget.restore(state)
         spy = QSignalSpy(self.widget.changed)
-        self.widget.extrapolate_check.setChecked(True)
+        self.widget._changed('extrapolate', True)
         self.assertEqual(self.widget.snapshot()["input_period"], state["input_period"])
         self.assertEqual(self.widget.snapshot()["input_precipitation"], state["input_precipitation"])
         self.widget.period_spin.setValue(20)
@@ -840,7 +841,7 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         for label in (self.widget.p0_statistics_label, self.widget.po_miteco_statistics_label):
             self.assertIn("No se aplica β", label.toolTip())
         for extrapolate in (False, True):
-            self.widget.extrapolate_check.setChecked(extrapolate)
+            self.widget._changed('extrapolate', extrapolate)
             note = self.widget.method_label.text()
             self.assertIn("Promedio espacial de los cuantiles puntuales", note)
             self.assertIn("Los estadísticos de Pd(T)", note)

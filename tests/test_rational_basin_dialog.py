@@ -914,7 +914,7 @@ class RationalBasinDialogTests(unittest.TestCase):
                 QTest.qWait(20)
                 for section in (hydrology.rainfall_group, *crop_controls[4:],
                                 hydrology.rainfall_table, hydrology.period_spin,
-                                hydrology.precipitation_spin, hydrology.extrapolate_check,
+                                hydrology.precipitation_spin,
                                 hydrology.forward_label, hydrology.inverse_label,
                                 hydrology.plots):
                     assert_contained(section)
