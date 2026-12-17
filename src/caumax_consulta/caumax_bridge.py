@@ -579,6 +579,60 @@ def _compact_native_dialog_controls(dialog):
     return packed_rows, size_constraints, (picker, point_style) if point_style is not None else None
 
 
+def _compact_flow_window(binding):
+    """Reflow the native four-group form without replacing its controls."""
+    d = binding.dialog
+    result = d.txtResultFlow.parentWidget().layout()
+    footer = binding.layout
+    picker = d.findChild(QPushButton, 'btnGetPoint')
+    point = next(((grid, row) for grid, row, _ in binding.packed_rows
+                  if picker is not None and row.indexOf(picker) >= 0), None)
+    if (not point or not isinstance(result, QHBoxLayout) or result.count() != 4
+            or result.indexOf(d.txtResultReturnPeriod) < 0
+            or any(result.itemAt(i).widget() is None for i in range(4))
+            or len(binding.footer_constraints) != 3):
+        return False
+    grid, row = point
+    saved = []
+    margins = []
+    for layout in (d.layout(), grid, result, footer, getattr(d, 'gridLayout', None),
+                   getattr(d, 'gridLayout_2', None)):
+        if layout is not None:
+            margins.append((layout, layout.contentsMargins(), layout.spacing()))
+            layout.setContentsMargins(*( (6, 5, 6, 5) if layout is d.layout() else (3, 2, 3, 2) ))
+            layout.setSpacing(3)
+    row.removeWidget(picker)
+    grid.addWidget(picker, 2, 0, 1, -1, Qt.AlignRight)
+    for box in (result, footer):
+        items = [box.takeAt(0) for _ in range(box.count())]
+        compact = QGridLayout()
+        compact.setContentsMargins(0, 0, 0, 0)
+        compact.setSpacing(3)
+        widgets = [item.widget() for item in items if item.widget() is not None]
+        for i, widget in enumerate(widgets):
+            compact.addWidget(widget, i // 2, i % 2)
+        compact.setColumnStretch(1, 1)
+        box.addLayout(compact)
+        saved.append((box, compact, items))
+    binding.compact_state = (saved, margins, grid, picker)
+    return True
+
+
+def _restore_flow_window(binding):
+    saved, margins, grid, picker = binding.compact_state
+    grid.removeWidget(picker)
+    for box, compact, items in saved:
+        while compact.count():
+            compact.takeAt(0)
+        box.removeItem(compact)
+        compact.deleteLater()
+        for item in items:
+            box.addItem(item)
+    for layout, old, spacing in margins:
+        layout.setContentsMargins(old)
+        layout.setSpacing(spacing)
+
+
 @dataclass
 class _Binding:
     dialog: object
@@ -600,6 +654,7 @@ class _Binding:
     point_picker_state: object = None
     original_dialog_size: object = None
     resized_dialog_size: object = None
+    compact_state: object = None
 
 
 class CaumaxBridge(QObject):
@@ -752,6 +807,29 @@ class CaumaxBridge(QObject):
         try:
             button = binding.button
             button.install_logo()
+            if binding.compact_state is not None:
+                return
+            if _compact_flow_window(binding):
+                dialog = binding.dialog
+                button.SCALE = 1.0
+                button._update_relative_size()
+                height = max(25, button.fontMetrics().height() + 10)
+                button.setFixedHeight(height)
+                for control, *_ in binding.footer_constraints:
+                    control.setFixedHeight(height)
+                dialog.layout().invalidate()
+                dialog.layout().activate()
+                def settle():
+                    if self._bindings.get(key) is not binding:
+                        return
+                    try:
+                        dialog.layout().activate()
+                        dialog.resize(max(360, dialog.minimumSizeHint().width()), dialog.sizeHint().height())
+                        binding.resized_dialog_size = dialog.size()
+                    except RuntimeError:
+                        pass
+                QTimer.singleShot(0, settle)
+                return
             width = max(button.minimumWidth(), button.sizeHint().width())
             height = max(1, button.height(), button.minimumHeight())
             for name in ('btnReport', 'btnCalculate', 'btnClose'):
@@ -977,6 +1055,11 @@ class CaumaxBridge(QObject):
             except (RuntimeError, TypeError):
                 pass
         binding.connections.clear()
+        if binding.compact_state is not None:
+            try:
+                _restore_flow_window(binding)
+            except RuntimeError:
+                pass
         _restore_native_grid_rows(binding.packed_rows)
         _restore_widget_sizes(binding.widget_constraints)
         if binding.point_picker_state is not None:

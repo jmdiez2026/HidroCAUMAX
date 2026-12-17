@@ -1,3 +1,7 @@
+# HidroCAUMAX 1.0.167 · Consulta de caudales compacta (17/12/2026)
+
+- La consulta de caudales máximos se abre a 360 px cuando lo permite la fuente. Resultados y botones se distribuyen en dos filas.
+
 # HidroCAUMAX 1.0.166 · Barra de herramientas (17/12/2026)
 
 - Se acortan los rótulos a «Consulta Máximos» y «Limpiar» sin modificar sus acciones.
