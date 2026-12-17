@@ -63,13 +63,16 @@ class ToolbarTests(unittest.TestCase):
         self.window.deleteLater()
         self.app.sendPostedEvents(None, QEvent.DeferredDelete)
 
-    def test_seven_buttons_share_menu_actions_and_help_is_last(self):
+    def test_seven_buttons_share_menu_actions_with_locality_field_and_help_is_last(self):
         p = self.plugin
         self.assertEqual(p._toolbar.objectName(), 'HidroCAUMAXToolbar')
         expected = [p.action, p.reference_action, p.satellite_action, p.open_action, p.clear_layers_action, p.update_action, p.help_action]
         self.assertEqual(p._toolbar.toolButtonStyle(), Qt.ToolButtonTextBesideIcon)
         self.assertEqual([a.iconText() for a in expected], ['HidroCAUMAX v.1.0', 'Capas', 'Satélite', 'Abrir proyecto', 'Limpiar capas', 'Actualizar', 'Ayuda'])
-        self.assertEqual(p._toolbar.actions(), expected)
+        self.assertEqual(p._toolbar.actions(), expected[:2] + [p._locality_action] + expected[2:])
+        self.assertIs(p._toolbar.widgetForAction(p._locality_action), p._locality_search)
+        self.assertEqual(p._locality_search.field.placeholderText(), 'Buscar localidad…')
+        self.assertTrue(p._locality_search.field.isEnabled())
         for action in expected:
             self.assertIn(unittest.mock.call('HidroCAUMAX', action), self.iface.addPluginToMenu.call_args_list)
             self.assertFalse(action.icon().isNull(), action.text())

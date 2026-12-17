@@ -23,6 +23,7 @@ from .native_application_icon import NativeApplicationIcon
 from .native_layers_view import NativeLayersView
 from .native_dialog_resize import NativeDialogResize
 from .plugin_manager_card import PluginManagerCard
+from .locality_search import LocalitySearch
 
 
 def _hidrocaumax_icons(path):
@@ -265,6 +266,11 @@ class NativeCaumaxPlugin(QObject):
             action.setToolTip(tip)
             action.setStatusTip(tip)
             self._toolbar.addAction(action)
+        # Global map navigation, independent of both analysis modes.
+        self._locality_search = LocalitySearch(self.iface, self._toolbar)
+        self._locality_action = self._toolbar.insertWidget(self.satellite_action, self._locality_search)
+        self._locality_action.setObjectName('HidroCAUMAXLocalitySearchAction')
+        self._locality_action.setText('Buscar localidad…')
         self._toolbar.widgetForAction(self.help_action).setPopupMode(QToolButton.InstantPopup)
         self._show_toolbar()
         # QGIS can restore a previously hidden toolbar after loading plugins.
@@ -321,6 +327,11 @@ class NativeCaumaxPlugin(QObject):
             self._toolbar_startup_signal = None
         toolbar = getattr(self, '_toolbar', None)
         if toolbar is not None:
+            search = getattr(self, '_locality_search', None)
+            if search is not None:
+                search.dispose()
+                self._locality_search = None
+                self._locality_action = None
             self._toolbar = None
             self.iface.mainWindow().removeToolBar(toolbar)
             toolbar.clear()

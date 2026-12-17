@@ -1,3 +1,10 @@
+# HidroCAUMAX 1.0.156 · Buscador de localidades (17/12/2026)
+
+- Nuevo recuadro **Buscar localidad…** en la barra HidroCAUMAX, entre Capas y Satélite. Escribe una población o un municipio de España y pulsa Intro o el botón de búsqueda.
+- Consulta asíncrona del geocodificador oficial CartoCiudad (IGN/CNIG), sin credenciales. Si hay homónimos, muestra municipio, provincia y comunidad autónoma para elegir. La consulta específica se realiza con el identificador de la coincidencia.
+- Centra y amplía el mapa sobre la extensión de la localidad con un margen útil, transformándola al CRS actual de QGIS. No añade capas ni modifica cierres, resultados, proyección ni herramienta de mapa. Informa si no hay resultados o falla la conexión.
+- Pruebas locales de búsqueda, desambiguación, zoom en EPSG:25830 y EPSG:4326, cancelación y consultas reales de Valladolid y San Pedro.
+
 # HidroCAUMAX 1.0.155 · Fuentes externas y calibración histórica de incendios (16/12/2026)
 
 - En **Clasificar / supervisar incendio** se explica sintéticamente la secuencia de clasificación, contraste externo, revisión humana y calibración histórica.
