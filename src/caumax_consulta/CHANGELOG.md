@@ -1,3 +1,7 @@
+# HidroCAUMAX 1.0.164 · Controles de CLC2000 y HYSOGs (17/12/2026)
+
+- Ambos paneles muestran «Recortar» y «Exportar». Se retira el botón «Rampa» de CLC2000 y se redistribuyen sus controles.
+
 # HidroCAUMAX 1.0.163 · Visibilidad del relieve (17/12/2026)
 
 - Al cambiar la resolución del MDT, el grupo Relieve queda desmarcado en QGIS. Se conserva la visibilidad elegida al recalcular con la misma resolución.

@@ -102,7 +102,7 @@ class Clc2000Widget(QGroupBox):
         controls.setContentsMargins(0, 0, 0, 0)
         controls.setSpacing(2)
         assets = Path(__file__).parent / 'assets'
-        self.clip_button = self._button('Recorte capa CLC', QIcon(str(assets / 'recorte_hysogs.svg')),
+        self.clip_button = self._button('Recortar', QIcon(str(assets / 'recorte_hysogs.svg')),
                                        'Mostrar el recorte CLC2000 de la divisoria activa. Vuelve a pulsar '
                                        'para retirarlo y borrar la copia de trabajo si no está guardada ni en uso.')
         self.wms_button = _LeftAlignedWmsButton(self._actions)
@@ -137,15 +137,12 @@ class Clc2000Widget(QGroupBox):
         self.wms_button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.wms_button.setToolTip('Mostrar la cubierta terrestre como mapa WMS de referencia. '
                                    'La tabla y la edición usan los polígonos CLC2000.')
-        self.export_button = self._button('Exportar capa CLC',
+        self.export_button = self._button('Exportar',
                                          QIcon(str(assets / 'exportar_po_modelo2.svg')),
                                          'Guardar los polígonos del recorte CLC2000.')
         self.edit_button = self._button('Editar capa', QgsApplication.getThemeIcon('mActionToggleEditing.svg'),
                                        'Editar los polígonos y sus usos en una copia de trabajo del recorte.')
-        self.palette_button = self._button('Rampa', QIcon(str(assets / 'rampa_gradiente_modelo2.svg')),
-                                          'Cambiar los colores de las categorías de uso del suelo.')
-        self.palette_button.setObjectName('HidroCAUMAXClc2000RampButton')
-        self._palette_menu = QMenu(self.palette_button)
+        self._palette_menu = QMenu(self)
         self._palette_actions = QActionGroup(self._palette_menu)
         for key, label in PALETTES:
             action = self._palette_menu.addAction(label)
@@ -154,14 +151,13 @@ class Clc2000Widget(QGroupBox):
             action.setChecked(key == 'original')
             self._palette_actions.addAction(action)
         self._palette_actions.triggered.connect(lambda action: self.palette_changed.emit(action.data()))
-        self.palette_button.setMenu(self._palette_menu)
 
         self.buffer_check = QCheckBox('Buffer', self._actions)
         self.buffer_check.setToolTip('Mostrar una franja de contexto fuera de la divisoria. '
                                     'La tabla usa la superficie de la cuenca.')
         # A single narrow column leaves the remaining horizontal space to the
         # land-use names. Buffer belongs to the crop, not to the export.
-        self._buttons = (self.wms_button, self.clip_button, self.buffer_check, self.palette_button,
+        self._buttons = (self.wms_button, self.clip_button, self.buffer_check,
                          self.export_button, self.edit_button)
         self._action_columns = None
         self._place_buttons(1)
@@ -174,7 +170,7 @@ class Clc2000Widget(QGroupBox):
         self._layout.addWidget(self.status_label, 2, 0, 1, 2)
         self.download_label = QLabel(
             f'<a href="{CLC_DATASET_URL}">Descargar GeoPackage oficial CLC2000 del CNIG</a>. '
-            'Después, pulsa «Recorte capa CLC» y selecciona el ZIP o GeoPackage descargado.', self)
+            'Después, pulsa «Recortar» y selecciona el ZIP o GeoPackage descargado.', self)
         self.download_label.setTextFormat(Qt.RichText)
         self.download_label.setOpenExternalLinks(True)
         self.download_label.setWordWrap(True)
@@ -245,7 +241,7 @@ class Clc2000Widget(QGroupBox):
         self.export_button.setEnabled(export)
         self.edit_button.setEnabled(edit)
         self.buffer_check.setEnabled(buffer)
-        self.palette_button.setEnabled(palette)
+        self._palette_menu.setEnabled(palette)
 
     def selected_palette(self):
         return self._palette_actions.checkedAction().data()
@@ -275,7 +271,7 @@ class Clc2000Widget(QGroupBox):
 
     def fit_combined_controls(self, width):
         widths = [button.sizeHint().width() for button in self._buttons]
-        for columns in (6, 3, 2, 1):
+        for columns in (len(widths), 3, 2, 1):
             required = sum(max(widths[c::columns]) for c in range(columns))
             if required + (columns - 1) * 2 + 12 <= width:
                 break

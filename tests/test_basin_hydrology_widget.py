@@ -440,8 +440,8 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         self.assertTrue(widget.p0_group.isAncestorOf(widget.soil_groups_table))
         self.assertTrue(widget.p0_group.isAncestorOf(widget.soil_groups_clip_button))
         self.assertTrue(widget.p0_group.isAncestorOf(widget.soil_groups_export_button))
-        self.assertEqual(widget.soil_groups_clip_button.text(), 'Recorte capa HYSOGs')
-        self.assertEqual(widget.soil_groups_export_button.text(), 'Exportar HYSOGs')
+        self.assertEqual(widget.soil_groups_clip_button.text(), 'Recortar')
+        self.assertEqual(widget.soil_groups_export_button.text(), 'Exportar')
         heading, = [label for label in widget.p0_group.findChildren(QLabel)
                     if label.text().startswith('Grupos hidrológicos')]
         self.assertFalse(heading.openExternalLinks())

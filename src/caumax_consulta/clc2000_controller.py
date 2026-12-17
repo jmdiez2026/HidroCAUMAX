@@ -241,12 +241,12 @@ class Clc2000Controller(QObject):
                 self._calculate(discover=False)
                 return
             detail = task.error or 'No se pudo obtener el recorte CLC2000.'
-            self.widget.set_status(detail + '\nPulsa «Recorte capa CLC» para elegir el archivo vectorial CLC2000.')
+            self.widget.set_status(detail + '\nPulsa «Recortar» para elegir el archivo vectorial CLC2000.')
             self.widget.set_download_visible(not task.isCanceled())
             self.crop_changed.emit()
             self.widget.set_actions_enabled(clip=True)
             if self._show_on_map and not task.isCanceled():
-                self._notify('El recorte no está disponible. Pulsa «Recorte capa CLC» para elegir un archivo CLC2000.')
+                self._notify('El recorte no está disponible. Pulsa «Recortar» para elegir un archivo CLC2000.')
             return
         complete = task.result.uncovered_km2 <= max(1e-6, task.result.area_km2 * 1e-6)
         if task.source_path is not None and not complete:

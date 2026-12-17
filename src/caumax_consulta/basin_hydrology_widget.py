@@ -1444,8 +1444,8 @@ class BasinHydrologyWidget(QWidget):
         self._soil_groups_action_layout = controls = QVBoxLayout(actions)
         controls.setContentsMargins(0, 0, 0, 0)
         controls.setSpacing(2)
-        self.soil_groups_clip_button = QPushButton('Recorte capa HYSOGs', actions)
-        self.soil_groups_export_button = QPushButton('Exportar HYSOGs', actions)
+        self.soil_groups_clip_button = QPushButton('Recortar', actions)
+        self.soil_groups_export_button = QPushButton('Exportar', actions)
         for button, asset, tip, signal in (
             (self.soil_groups_clip_button, 'recorte_hysogs.svg',
              'Recortar HYSOGs250m con la divisoria activa.' + _CLIP_TOGGLE_TIP, self.soil_groups_clip_requested),
