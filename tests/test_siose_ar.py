@@ -61,3 +61,31 @@ class SioseTests(unittest.TestCase):
             result = compute_internal_po(analysis,folder/'dem.tif',folder/'soil.tif',cover,target)
             self.assertAlmostEqual(result['stats']['mean_mm'],16.)
             self.assertTrue((gdal.Open(str(target)).ReadAsArray()==16).all())
+
+    def test_fire_priority_and_explicit_review(self):
+        for code in NAMES:
+            self.assertEqual(propose((int(code),(31,47),(1600,))), (['33400'],None))
+        self.assertNotIn('33400',propose((330,()))[0])
+        self.assertNotIn('33400',propose((316,(45,)))[0])
+        for band in (RULES['33400'].flat,RULES['33400'].steep):
+            self.assertEqual(band.values,(15,8,6,4))
+        self.assertEqual(propose((101,(),(4130,)))[0][0],'12400')
+        self.assertEqual(propose((300,(),(1600,)))[0][0],'24410')
+        for code in NAMES:
+            choices, default = propose((int(code),()))
+            self.assertTrue(choices)
+            self.assertTrue(set(choices) <= {r.code for r in RULES.values()})
+
+    def test_parcel_context_and_partial_burn(self):
+        import sqlite3
+        from caumax_consulta.siose_ar import _parcel_uses
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        db.execute('CREATE TABLE T_USOS_MULTIPLES_AGRUPADOS(ID_PARCELA TEXT,USO INT)')
+        db.executemany('INSERT INTO T_USOS_MULTIPLES_AGRUPADOS VALUES (?,?)',
+                       [('p',1600),('p',1110),('other',3431)])
+        self.assertEqual(dict(_parcel_uses(db,{'id':'p'})),{'p':{1600,1110}})
+        burned, intact = (316,(47,)),(316,())
+        inv = ({'x':(b'',100)},{'x':[(burned,.25),(intact,.75)]},{burned:25,intact:75},100)
+        cover = make_cover(inv,{burned:'33400',intact:'31200'},'')
+        self.assertEqual(cover.features[0].siose_rule.flat.values[2],24.75)

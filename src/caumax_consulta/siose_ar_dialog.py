@@ -13,25 +13,33 @@ def review(parent, inventory):
     _, _, areas, total = inventory
     dlg = QDialog(parent)
     dlg.setWindowTitle('P₀ · Revisar SIOSE AR y equivalencias SNCZI')
-    dlg.resize(890, 500)
+    dlg.resize(1090, 530)
     layout = QVBoxLayout(dlg)
     help_text = QLabel(f'Cobertura de la cuenca: {100*sum(areas.values())/total:.2f} %. '
         'Revise las propuestas antes de calcular. Cada elección se aplica a todas las superficies '
-        'con la misma cobertura y atributos. Las mezclas se ponderan por porcentaje. '
+        'con la misma cobertura, atributos y usos de parcela. Las mezclas se ponderan por porcentaje. '
         'Las zonas sin datos se excluyen. Equivalencias de trabajo, sin homologación oficial.')
     help_text.setWordWrap(True)
     layout.addWidget(help_text)
-    table = QTableWidget(len(areas), 4, dlg)
-    table.setHorizontalHeaderLabels(['Cobertura SIOSE AR', 'Atributos', '% cuenca', 'Uso y laboreo SNCZI'])
+    burned = sum(area for k,area in areas.items() if 47 in k[1])
+    if burned:
+        fire = QLabel(f'Zonas quemadas · 47 (zq) · {burned/10000:.2f} ha. Confirme CLC 334 / 33400 '
+                      'solo si la fecha y el estado de la cubierta lo justifican. A/B/C/D: 15/8/6/4 mm.')
+        fire.setStyleSheet('color: #8c320b; background: #fff0dc; padding: 5px')
+        fire.setWordWrap(True)
+        layout.addWidget(fire)
+    table = QTableWidget(len(areas), 5, dlg)
+    table.setHorizontalHeaderLabels(['Cobertura SIOSE AR', 'Atributos', '% cuenca', 'Uso y laboreo SNCZI', 'P₀ (mm) · A / B / C / D'])
     table.setEditTriggers(QTableWidget.NoEditTriggers)
     layout.addWidget(table)
     boxes = {}
     attrs = {31:'secano',32:'regadío',37:'barbecho',38:'abandono',40:'plantación',
              41:'ribera',42:'dehesa',47:'quemado'}
     for i, key in enumerate(sorted(areas, key=areas.get, reverse=True)):
-        cov, flags = key
+        cov, flags = key[:2]
         for j, text in enumerate((f'{cov} · '+NAMES.get(str(cov),'Sin identificar'),
-                ', '.join(f'{a} '+attrs.get(a,'') for a in flags) or '—', f'{100*areas[key]/total:.3f}')):
+                (', '.join(f'{a} '+attrs.get(a,'') for a in flags) or '—') +
+                (' · Uso '+','.join(map(str,key[2])) if len(key)>2 else ''), f'{100*areas[key]/total:.3f}')):
             table.setItem(i,j,QTableWidgetItem(text))
         codes, default = propose(key)
         box = boxes[key] = QComboBox()
@@ -39,10 +47,25 @@ def review(parent, inventory):
         box.addItem('Seleccionar uso…', None)
         for k,r in sorted(RULES.items(),key=lambda item:(item[1].code not in codes,item[0])):
             box.addItem(('Propuesta · ' if r.code in codes else '')+r.label,k)
+        preview = QLabel()
+        def refresh(_index, combo=box, label=preview):
+            rule = RULES.get(combo.currentData())
+            if not rule:
+                label.setText('Pendiente')
+                return
+            values = lambda band: ' / '.join(map(str,band.values))
+            label.setText(('<3 %   '+values(rule.flat)+'\n≥3 %   '+values(rule.steep))
+                          if rule.needs_slope else values(rule.flat))
+        box.currentIndexChanged.connect(refresh)
+        refresh(0)
+        table.setCellWidget(i,4,preview)
         if default:
             box.setCurrentIndex(box.findData(default))
         table.setCellWidget(i,3,box)
     table.resizeColumnsToContents()
+    table.setColumnWidth(3, 380)
+    table.setColumnWidth(4, 195)
+    table.verticalHeader().setDefaultSectionSize(max(46, table.fontMetrics().height()*2+12))
     table.horizontalHeader().setStretchLastSection(True)
     buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
     buttons.button(QDialogButtonBox.Ok).setText('Calcular P₀')
@@ -118,7 +141,9 @@ def calculate(controller):
             result['stats']['notes'] = [note.replace('CLC2000','SIOSE AR') for note in result['stats']['notes']]
             record = dict(source=path, dem=str(dem), soil=str(soil), result=result,
                 method='SIOSE AR · ponderación de P₀ por fracción de cobertura · SNCZI Anejo II Tabla 2',
-                rules=[dict(coverage=k[0], attributes=k[1], rule=v, area_m2=inventory[2][k])
+                rules=[dict(coverage=k[0], attributes=k[1], uses=k[2] if len(k)>2 else (),
+                           candidates=propose(k)[0], rule=v, clc=RULES[v].code,
+                           flat_abcd=RULES[v].flat.values, steep_abcd=RULES[v].steep.values, area_m2=inventory[2][k])
                        for k,v in selected.items()])
             with log.open('x',encoding='utf-8') as stream:
                 json.dump(record,stream,ensure_ascii=False,indent=2)

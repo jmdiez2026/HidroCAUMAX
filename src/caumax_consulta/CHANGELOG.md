@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.171 · Correspondencias SIOSE AR y zonas quemadas (17/12/2026)
+
+- Se revisan las propuestas para 60 coberturas y se incorpora el uso de parcela cuando está disponible. Las superficies se ponderan por cobertura.
+- El atributo 47 propone 33400 con confirmación. El diálogo muestra P₀ en mm para A, B, C y D según la pendiente.
+- La guía de equivalencias y las 178 filas del SNCZI están en docs/HidroCAUMAX_Equivalencias_SIOSE_AR_CLC2000_SNCZI_P0.pdf.
+
 # HidroCAUMAX 1.0.170 · P₀ con SIOSE AR (17/12/2026)
 
 - En Umbral Po de IC-5.2 y SNCZI se mantiene el cálculo CLC2000 y se incorpora un cálculo alternativo supervisado con un GeoPackage provincial SIOSE AR. Requiere T_POLIGONOS y T_VALORES relacionados por ID_POLYGON. Se revisan las equivalencias de trabajo por cobertura y atributos, con selección de la fila y laboreo del SNCZI. Las mezclas se ponderan por porcentaje de ocupación.
