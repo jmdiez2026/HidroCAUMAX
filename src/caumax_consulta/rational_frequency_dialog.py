@@ -549,7 +549,7 @@ class RationalFrequencyWidget(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(4 if embedded else 10)
         summary = ('La curva interpola en ln(T) solo entre los caudales Qp-CEDEX disponibles. '
-                   if manual else 'Caudales del método racional para la cuenca calculada. ')
+                   if manual else '')
         description = QLabel(summary + 'Seleccione una fila o un punto para resaltarlo en ambos.', self)
         description.setWordWrap(True)
         layout.addWidget(description)
@@ -1045,7 +1045,7 @@ class BasinRationalFrequencyWidget(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(4)
-        self.heading = heading = QLabel('Caudales máximos del Método Racional IC-5.2', self)
+        self.heading = heading = QLabel('Caudales punta - Método Racional IC-5.2', self)
         font = heading.font()
         font.setBold(True)
         heading.setFont(font)

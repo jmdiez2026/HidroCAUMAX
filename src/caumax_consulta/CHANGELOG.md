@@ -1,3 +1,7 @@
+# HidroCAUMAX 1.0.162 · Caudales punta (17/12/2026)
+
+- Nuevo título «Caudales punta - Método Racional IC-5.2» y ayuda de selección abreviada en la tabla y gráfica.
+
 # HidroCAUMAX 1.0.161 · Título de precipitación (17/12/2026)
 
 - El panel de lluvias de IC-5.2 y SNCZI se titula «Precipitación diaria máxima anual en la cuenca».
