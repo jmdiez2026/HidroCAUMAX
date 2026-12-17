@@ -771,7 +771,7 @@ class BasinHydrologyWidget(QWidget):
         self.p0_group = QGroupBox('Umbral de Escorrentía (Po) medio de la cuenca',self)
         self.clc2000_widget = Clc2000Widget(self)
         self.igme_hydrogeology_widget = IgmeHydrogeologyWidget(self)
-        self._rainfall_title = 'Precipitaciones máximas anuales en la cuenca (CEDEX, 500x500m)'
+        self._rainfall_title = 'Precipitación diaria máxima anual en la cuenca'
         self.rainfall_group = QGroupBox(self._rainfall_title, self)
         p0_layout = QVBoxLayout(self.p0_group)
         p0_layout.setContentsMargins(6, 4, 6, 5)

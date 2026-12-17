@@ -1,3 +1,7 @@
+# HidroCAUMAX 1.0.161 · Título de precipitación (17/12/2026)
+
+- El panel de lluvias de IC-5.2 y SNCZI se titula «Precipitación diaria máxima anual en la cuenca».
+
 # HidroCAUMAX 1.0.160 · Consultas de precipitación compactas (17/12/2026)
 
 - Se retira la casilla de extrapolación en IC-5.2 y SNCZI. Las consultas T y Pd comparten tres columnas con sus resultados y se adaptan al ancho disponible. Se conserva el valor predeterminado de extrapolación y el de cada proyecto guardado.
