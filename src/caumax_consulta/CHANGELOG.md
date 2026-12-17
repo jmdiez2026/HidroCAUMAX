@@ -1,3 +1,7 @@
+# HidroCAUMAX 1.0.169 · Panel de cálculo interno de Po (17/12/2026)
+
+- Se simplifica el resumen de procedencia CLC2000 y se oculta la nota de grupos duales HYSOGs en el panel. Se conservan las hipótesis y los cálculos.
+
 # HidroCAUMAX 1.0.168 · Cierre de consulta hipsométrica (17/12/2026)
 
 - El doble clic se acepta en toda la gráfica. Se actualiza el mapa y se descarta el ráster si la selección se cancela durante su incorporación a QGIS.

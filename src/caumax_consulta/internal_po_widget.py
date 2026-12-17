@@ -74,7 +74,7 @@ def _clc_origin(codes, assumptions, evidence=None):
                     f'. {assumed}.\nSIOSE 2005 es posterior a CLC2000. '
                     'Consulta el origen al situar el ratón sobre el código.')
         if percent.get('clc5'):
-            source += (' · ' if source else '') + f"Con código original de 5 cifras en el {_number(percent['clc5'])} % de la cuenca"
+            source = ''
     text = f'Origen CLC2000 · {national} de 5 cifras · {general} de 3 cifras (generales) · {assumed}.'
     return text + ('\n' + source if source else '')
 
@@ -364,7 +364,8 @@ class InternalPoPanel(QWidget):
             section.table.set_source_tips(tips)
             section.set_origin(origin)
         self.rules_button.setEnabled(bool(self._choices))
-        self.notes.setText('\n'.join(info.get('notes', [])))
+        hidden_note = 'Los grupos duales de HYSOGs se tratan como D al no constar drenaje artificial.'
+        self.notes.setText('\n'.join(note for note in info.get('notes', []) if note != hidden_note))
         self.notes.setVisible(self.details_button.isChecked() and bool(self.notes.text()))
         interpretation = ''
         if stats and info:
