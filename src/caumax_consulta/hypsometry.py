@@ -427,9 +427,9 @@ class _CurveCanvas(QWidget):
             super().mousePressEvent(event)
 
     def mouseDoubleClickEvent(self, event):
-        chart = curve_chart_rect(self.plot_bounds(), compact=self.compact, data=self.owner.plot_data(),
-                                 font_family=self.font().family())
-        if event.button() == Qt.LeftButton and chart.contains(event.pos()):
+        # The first click can resize the plot when the status label appears.
+        # Accept the whole canvas, including both endpoints and the hit margin.
+        if event.button() == Qt.LeftButton and self.rect().contains(event.pos()):
             self.owner.clear_selection()
             self.owner.selection_reset_requested.emit()
             event.accept()
@@ -841,6 +841,9 @@ class HypsometricWidget(QWidget):
 
     def clear_selection(self):
         self._cancel_selection()
+        canvas = self._map_selection.canvas
+        if canvas is not None and not sip.isdeleted(canvas):
+            canvas.refresh()
         self._set_elevation_selection(None)
         self.selection_label.clear()
         self.selection_label.hide()
@@ -970,6 +973,12 @@ class HypsometricWidget(QWidget):
             qlayer.setCustomProperty(HYPSOMETRIC_SELECTION_OWNER, 'true')
             if not self._add_map_overlay(qlayer, below_layer_id=self._contour_layer_id):
                 raise ValueError('QGIS no ha podido mostrar las celdas resaltadas en el mapa.')
+            # Project insertion emits synchronous signals. A reset or a new
+            # selection during those signals must win over the old callback.
+            if task.generation != self._selection_generation:
+                from qgis.core import QgsProject
+                _remove_map_overlay(QgsProject.instance(), qlayer.id())
+                return
             self._selection_layer = qlayer
             self._selection_path = path
             self.selection_label.setText(
@@ -1015,7 +1024,10 @@ class HypsometricWidget(QWidget):
         if task is not None:
             if preserve_generated_files:
                 task.preserve_generated_files = True
-            task.cancel()
+            try:
+                task.cancel()
+            except RuntimeError:
+                pass  # QGIS may already have released the underlying task.
         self._remove_layer(preserve_generated_files=preserve_generated_files)
         self._map_selection.clear()
 

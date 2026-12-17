@@ -1,3 +1,7 @@
+# HidroCAUMAX 1.0.168 · Cierre de consulta hipsométrica (17/12/2026)
+
+- El doble clic se acepta en toda la gráfica. Se actualiza el mapa y se descarta el ráster si la selección se cancela durante su incorporación a QGIS.
+
 # HidroCAUMAX 1.0.167 · Consulta de caudales compacta (17/12/2026)
 
 - La consulta de caudales máximos se abre a 360 px cuando lo permite la fuente. Resultados y botones se distribuyen en dos filas.

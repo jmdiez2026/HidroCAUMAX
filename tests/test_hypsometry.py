@@ -28,6 +28,69 @@ class HypsometryTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QgsApplication.instance() or QgsApplication([], False)
 
+    def test_double_click_margin_cancels_pending_and_removes_only_selected_layer(self):
+        from unittest.mock import Mock
+        from qgis.PyQt.QtCore import QPoint, Qt
+        from qgis.PyQt.QtTest import QTest
+        from qgis.core import QgsProject, QgsVectorLayer
+        widget = HypsometricWidget()
+        self.addCleanup(widget.close)
+        widget.set_analysis(analysis())
+        widget.resize(600, 320)
+        widget.show()
+        self.app.processEvents()
+        widget.select_quantile(1)
+        project = QgsProject.instance()
+        other = QgsVectorLayer('Point', 'unrelated', 'memory')
+        project.addMapLayer(other)
+        self.addCleanup(project.removeMapLayer, other.id())
+        layer = QgsVectorLayer('Polygon', 'selection', 'memory')
+        project.addMapLayer(layer)
+        layer_id = layer.id()
+        widget._selection_layer = layer
+        pending = Mock(generation=widget._selection_generation, result={})
+        widget._selection_task = pending
+        QTest.mouseDClick(widget.canvas, Qt.LeftButton, pos=QPoint(2, 2))
+        pending.cancel.assert_called_once()
+        widget._selection_finished(pending, True)
+        self.assertIsNone(widget.selection_state()['selected_index'])
+        self.assertIsNone(project.mapLayer(layer_id))
+        self.assertIsNotNone(project.mapLayer(other.id()))
+        self.assertTrue(widget.selection_label.isHidden())
+
+    def test_reset_during_raster_insertion_cannot_leave_yellow_overlay(self):
+        import tempfile
+        from osgeo import gdal
+        from qgis.core import QgsProject
+        widget = HypsometricWidget()
+        self.addCleanup(widget.close)
+        widget.set_analysis(analysis())
+        widget.select_quantile(1)
+        project = QgsProject.instance()
+        original = widget._add_map_overlay
+        added = []
+        def insert(layer, **kwargs):
+            result = original(layer, **kwargs)
+            added.append(layer.id())
+            widget.clear_selection()
+            return result
+        widget._add_map_overlay = insert
+        with tempfile.TemporaryDirectory() as folder:
+            path = str(Path(folder) / 'selection.tif')
+            ds = gdal.GetDriverByName('GTiff').Create(path, 3, 3, 1, gdal.GDT_Byte)
+            ds.SetGeoTransform((0, 1, 0, 3, 0, -1))
+            ds.SetProjection('EPSG:4326')
+            ds.GetRasterBand(1).Fill(1)
+            ds = None
+            task = SimpleNamespace(generation=widget._selection_generation,
+                                   result=dict(path=path, count=9))
+            widget._selection_task = task
+            widget._selection_finished(task, True)
+            self.assertEqual(len(added), 1)
+            self.assertIsNone(project.mapLayer(added[0]))
+            self.assertIsNone(widget._selection_layer)
+            self.assertIsNone(widget.selection_state()['selected_index'])
+
     def test_dimensional_axes_run_from_highest_cota_to_full_basin_area(self):
         data = curve_plot_data(analysis())
         self.assertTrue(data['available'])
