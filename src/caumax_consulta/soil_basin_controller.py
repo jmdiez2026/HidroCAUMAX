@@ -471,6 +471,7 @@ class SoilBasinController(QObject):
         self._clip_id, self._clip_key, self._clip_path = layer.id(), task.key, task.destination
         # A manual reference circle must not retire another dialog's basin crop.
         self.project.removeMapLayers(previous)
+        self.widget.soil_transparency.bind("crop", self.project, layer)
         self.widget.set_soil_groups_export_available(True)
         self._show_summary(task)
         self._notify('Recorte HYSOGs visible en QGIS.', Qgis.Success)

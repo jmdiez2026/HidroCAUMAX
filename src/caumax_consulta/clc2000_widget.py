@@ -167,7 +167,10 @@ class Clc2000Widget(QGroupBox):
         self.status_label = QLabel('Pendiente de cálculo.', self)
         self.status_label.setTextFormat(Qt.PlainText)
         self.status_label.setWordWrap(True)
-        self._layout.addWidget(self.status_label, 2, 0, 1, 2)
+        from .layer_transparency import LayerTransparency
+        self.transparency = LayerTransparency(self, "CLC2000", 37)
+        self._layout.addWidget(self.transparency, 2, 0, 1, 2)
+        self._layout.addWidget(self.status_label, 3, 0, 1, 2)
         self.download_label = QLabel(
             f'<a href="{CLC_DATASET_URL}">Descargar GeoPackage oficial CLC2000 del CNIG</a>. '
             'Después, pulsa «Recortar» y selecciona el ZIP o GeoPackage descargado.', self)
@@ -175,7 +178,7 @@ class Clc2000Widget(QGroupBox):
         self.download_label.setOpenExternalLinks(True)
         self.download_label.setWordWrap(True)
         self.download_label.hide()
-        self._layout.addWidget(self.download_label, 3, 0, 1, 2)
+        self._layout.addWidget(self.download_label, 4, 0, 1, 2)
 
         self.clip_button.clicked.connect(self.clip_requested.emit)
         self.export_button.clicked.connect(self.export_requested.emit)

@@ -163,6 +163,7 @@ class Clc2000Controller(QObject):
 
         try:
             layer = add_land_cover_wms_layer(project=self.project, historical=key == 'corine2000')
+            self.widget.transparency.bind(key, self.project, layer)
             activate = getattr(self.dialog.iface, 'setActiveLayer', None)
             if callable(activate):
                 activate(layer)
@@ -362,6 +363,7 @@ class Clc2000Controller(QObject):
             if layer.fields().indexFromName(field) >= 0:
                 form.setReadOnly(layer.fields().indexFromName(field), True)
         layer.setEditFormConfig(form)
+        self.widget.transparency.bind("basin", self.project, layer)
         layer.editingStarted.connect(self._editing_started)
         layer.editingStopped.connect(self._editing_stopped)
         layer.attributeValueChanged.connect(self._code_changed)
@@ -397,6 +399,7 @@ class Clc2000Controller(QObject):
             if layer is not None:
                 classes = {str(f[_CODE]): str(f[_USE]) for f in layer.getFeatures()}
                 _render(layer, classes, palette, buffer=kind == 'buffer')
+                self.widget.transparency.bind(kind, self.project, layer)
 
     def export(self):
         if self.result is None or not self.result.features:

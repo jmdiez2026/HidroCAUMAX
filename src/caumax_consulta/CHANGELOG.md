@@ -1,3 +1,7 @@
+# HidroCAUMAX 1.0.165 · Transparencia de CLC2000 y HYSOGs (17/12/2026)
+
+- Cada sección incorpora un deslizador horizontal independiente de 0 % (opaco) a 100 % (transparente), con lectura del porcentaje. El control de CLC2000 incluye los WMS abiertos desde su panel y la franja de contexto.
+
 # HidroCAUMAX 1.0.164 · Controles de CLC2000 y HYSOGs (17/12/2026)
 
 - Ambos paneles muestran «Recortar» y «Exportar». Se retira el botón «Rampa» de CLC2000 y se redistribuyen sus controles.
