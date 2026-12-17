@@ -57,6 +57,14 @@ class SioseTests(unittest.TestCase):
                 ds.SetProjection(ref.ExportToWkt())
                 ds.GetRasterBand(1).Fill(value)
                 ds = None
+            import sqlite3
+            with sqlite3.connect(path) as db:
+                db.execute('ALTER TABLE SAR_20_01_T_VALORES ADD COLUMN DA_CPROD_GRUPO INTEGER')
+                db.execute('ALTER TABLE SAR_20_01_T_VALORES ADD COLUMN SUPERF_POR_SINREDONDEO REAL')
+                db.execute('UPDATE SAR_20_01_T_VALORES SET DA_CPROD_GRUPO=1 WHERE ID_COBERTURA=210')
+            db.close()
+            revised = read_inventory(path,analysis)
+            self.assertAlmostEqual(revised[2][210,(31,),(),1],240.)
             target = folder/'po.tif'
             result = compute_internal_po(analysis,folder/'dem.tif',folder/'soil.tif',cover,target)
             self.assertAlmostEqual(result['stats']['mean_mm'],16.)
@@ -73,7 +81,7 @@ class SioseTests(unittest.TestCase):
         self.assertEqual(propose((300,(),(1600,)))[0][0],'24410')
         for code in NAMES:
             choices, default = propose((int(code),()))
-            self.assertTrue(choices)
+            self.assertEqual(bool(choices),code != '999')
             self.assertTrue(set(choices) <= {r.code for r in RULES.values()})
 
     def test_parcel_context_and_partial_burn(self):
@@ -89,3 +97,85 @@ class SioseTests(unittest.TestCase):
         inv = ({'x':(b'',100)},{'x':[(burned,.25),(intact,.75)]},{burned:25,intact:75},100)
         cover = make_cover(inv,{burned:'33400',intact:'31200'},'')
         self.assertEqual(cover.features[0].siose_rule.flat.values[2],24.75)
+
+    def test_catalogue_and_all_attributes(self):
+        from caumax_consulta.siose_ar import ATTRS, CROPS, USES, candidate_keys
+        self.assertEqual((len(NAMES),len(ATTRS),len(USES),len(CROPS)), (62,19,86,26))
+        for code in NAMES:
+            for a in [()] + [(i,) for i in ATTRS]:
+                k = (int(code),a)
+                keys = candidate_keys(k)
+                self.assertTrue(set(keys) <= RULES.keys(),k)
+                auto = propose(k)[1]
+                if auto:
+                    self.assertIn(auto,keys)
+                self.assertEqual('33400' in keys,47 in a)
+        for u in USES:
+            self.assertTrue(set(candidate_keys((101,(),(u,)))) <= RULES.keys())
+        self.assertEqual(candidate_keys((999,())),[])
+        self.assertEqual(candidate_keys((302,()))[0],'23100-arbolados')
+        self.assertEqual(candidate_keys((302,(),(1600,)))[0],'24410')
+        self.assertEqual(candidate_keys((210,(),(1600,)))[0],'24420')
+
+    def test_specific_snczi_rows(self):
+        from caumax_consulta.siose_ar import candidate_keys as keys
+        self.assertEqual(keys((210,(31,),(),1)),['21100-cereales-R','21100-cereales-N'])
+        self.assertEqual(keys((210,(31,),(),4)),['21100-hortalizas-R','21100-hortalizas-N'])
+        self.assertEqual(keys((210,(32,),(),1)),['21210-R','21210-N'])
+        self.assertEqual(keys((210,(32,),(),2)),['21300'])
+        self.assertNotIn('21300',keys((210,(32,))))
+        self.assertEqual(keys((200,(32,),(),15)),['22320'])
+        self.assertEqual(keys((210,(38,)))[0],'21100-abandonadas')
+        self.assertEqual(keys((300,(38,)))[0],'23100-abandonados')
+        self.assertEqual(keys((101,(),(1120,)))[0],'12100-granjas')
+        self.assertNotIn('22222',keys((224,(32,))))
+        self.assertEqual(keys((316,(45,)))[0],'32400-claras')
+
+    def test_conflicts_and_fire(self):
+        from caumax_consulta.siose_ar import candidate_keys, conflicts
+        for key in [(232,(31,32)),(511,(51,52)),(231,(31,),(),15),
+                    (210,(31,),(),2),(232,(32,),(),9999),(141,(90,))]:
+            self.assertTrue(conflicts(key))
+            self.assertEqual(propose(key),([],None))
+        for flag in [43,44,45]:
+            self.assertNotIn('33400',candidate_keys((316,(flag,))))
+            self.assertEqual(candidate_keys((316,(flag,47))),['33400'])
+
+    def test_fire_spatial_fraction_fine_grid(self):
+        ref = osr.SpatialReference()
+        ref.ImportFromEPSG(25830)
+        def rect(x0,x1):
+            return bytes(ogr.CreateGeometryFromWkt(
+                f'POLYGON (({x0} 10,{x1} 10,{x1} 30,{x0} 30,{x0} 10))').ExportToWkb())
+        analysis = SimpleNamespace(geometry_wkb=rect(10,30), crs_wkt=ref.ExportToWkt(),
+                                   area_m2=400,cell_width=5,cell_height=5)
+        a,b = (316,(47,)),(316,())
+        inv = ({'a':(rect(10,11),20),'b':(rect(11,30),380)},
+               {'a':[(a,1.)],'b':[(b,1.)]},{a:20,b:380},400)
+        cover = make_cover(inv,{a:'33400',b:'31200'},analysis.crs_wkt)
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for name,value in [('dem',100),('soil',3)]:
+                ds = gdal.GetDriverByName('GTiff').Create(str(folder/(name+'.tif')),8,8,1,gdal.GDT_Float32)
+                ds.SetGeoTransform((0,5,0,40,0,-5))
+                ds.SetProjection(ref.ExportToWkt())
+                ds.GetRasterBand(1).Fill(value)
+                ds = None
+            target = folder/'po.tif'
+            result = compute_internal_po(analysis,folder/'dem.tif',folder/'soil.tif',cover,target)
+            self.assertAlmostEqual(result['stats']['mean_mm'],29.75)
+            self.assertTrue((gdal.Open(str(target)).ReadAsArray()[:,0]==26).all())
+
+    def test_candidate_consistency_across_crop_groups(self):
+        from caumax_consulta.siose_ar import ATTRS, CROPS, candidate_keys, conflicts
+        for c in NAMES:
+            for group in [None,*CROPS]:
+                for attrs in [(),(31,32),(47,42),*((i,) for i in ATTRS)]:
+                    k = (int(c),attrs,(),group)
+                    proposed, default = propose(k)
+                    keys = candidate_keys(k)
+                    self.assertEqual(set(proposed),{RULES[v].code for v in keys},k)
+                    if default:
+                        self.assertIn(default,keys)
+                        self.assertFalse(conflicts(k))
+                    self.assertEqual('33400' in keys,47 in attrs,k)

@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.172 · Reclasificación SIOSE AR y ponderación espacial de P₀ (17/12/2026)
+
+- Se distinguen 62 coberturas, 86 usos y 26 grupos de cultivo. Se registran conflictos y justificaciones de incendios y excepciones.
+- Las celdas que cruzan polígonos se ponderan por área incluso en MDT finos. Guía actualizada en docs.
+
 # HidroCAUMAX 1.0.171 · Correspondencias SIOSE AR y zonas quemadas (17/12/2026)
 
 - Se revisan las propuestas para 60 coberturas y se incorpora el uso de parcela cuando está disponible. Las superficies se ponderan por cobertura.

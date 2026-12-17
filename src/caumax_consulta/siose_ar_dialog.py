@@ -3,21 +3,21 @@ from pathlib import Path
 import json
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFileDialog,
-    QLabel, QMessageBox, QProgressDialog, QTableWidget, QTableWidgetItem, QVBoxLayout)
+    QLabel, QLineEdit, QMessageBox, QProgressDialog, QTableWidget, QTableWidgetItem, QVBoxLayout)
 from qgis.core import QgsApplication, QgsProject, QgsRasterLayer, QgsTask
-from .siose_ar import read_inventory, make_cover, propose, RULES, NAMES
+from .siose_ar import read_inventory, make_cover, propose, RULES, NAMES, ATTRS, CROPS, candidate_keys, conflicts, crop_group
 from .internal_po import compute_internal_po
 
 
-def review(parent, inventory):
+def review(parent, inventory, reasons=None):
     _, _, areas, total = inventory
     dlg = QDialog(parent)
     dlg.setWindowTitle('P₀ · Revisar SIOSE AR y equivalencias SNCZI')
-    dlg.resize(1090, 530)
+    dlg.resize(1250, 570)
     layout = QVBoxLayout(dlg)
     help_text = QLabel(f'Cobertura de la cuenca: {100*sum(areas.values())/total:.2f} %. '
         'Revise las propuestas antes de calcular. Cada elección se aplica a todas las superficies '
-        'con la misma cobertura, atributos y usos de parcela. Las mezclas se ponderan por porcentaje. '
+        'con la misma cobertura, atributos, usos y grupo de cultivo. Justifique los cambios fuera de propuesta y las zonas quemadas. Las mezclas se ponderan por porcentaje. '
         'Las zonas sin datos se excluyen. Equivalencias de trabajo, sin homologación oficial.')
     help_text.setWordWrap(True)
     layout.addWidget(help_text)
@@ -28,27 +28,48 @@ def review(parent, inventory):
         fire.setStyleSheet('color: #8c320b; background: #fff0dc; padding: 5px')
         fire.setWordWrap(True)
         layout.addWidget(fire)
-    table = QTableWidget(len(areas), 5, dlg)
-    table.setHorizontalHeaderLabels(['Cobertura SIOSE AR', 'Atributos', '% cuenca', 'Uso y laboreo SNCZI', 'P₀ (mm) · A / B / C / D'])
+    table = QTableWidget(len(areas), 6, dlg)
+    table.setHorizontalHeaderLabels(['Cobertura SIOSE AR', 'Atributos', '% cuenca', 'Uso y laboreo SNCZI', 'P₀ (mm) · A / B / C / D', 'Fuente o justificación'])
     table.setEditTriggers(QTableWidget.NoEditTriggers)
     layout.addWidget(table)
     boxes = {}
-    attrs = {31:'secano',32:'regadío',37:'barbecho',38:'abandono',40:'plantación',
-             41:'ribera',42:'dehesa',47:'quemado'}
+    notes = {}
     for i, key in enumerate(sorted(areas, key=areas.get, reverse=True)):
         cov, flags = key[:2]
+        crop = crop_group(key)
+        info = [f'{a} {ATTRS.get(a,"¿?")}' for a in flags]
+        if len(key)>2 and key[2]:
+            info.append('Uso '+','.join(map(str,key[2])))
+        if crop is not None:
+            info.append(f'DA {crop} · '+CROPS.get(crop,'sin identificar'))
+        warnings = conflicts(key)
+        info.extend('⚠ '+msg for msg in warnings)
         for j, text in enumerate((f'{cov} · '+NAMES.get(str(cov),'Sin identificar'),
-                (', '.join(f'{a} '+attrs.get(a,'') for a in flags) or '—') +
-                (' · Uso '+','.join(map(str,key[2])) if len(key)>2 else ''), f'{100*areas[key]/total:.3f}')):
-            table.setItem(i,j,QTableWidgetItem(text))
-        codes, default = propose(key)
+                ' · '.join(info) or '—', f'{100*areas[key]/total:.3f}')):
+            item = QTableWidgetItem(text)
+            item.setToolTip(text)
+            table.setItem(i,j,item)
+        keys = candidate_keys(key)
+        default = propose(key)[1]
+        note = notes[key] = QLineEdit()
+        note.setPlaceholderText('Fuente y fecha' if 47 in flags else 'Observaciones')
+        table.setCellWidget(i,5,note)
         box = boxes[key] = QComboBox()
         box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        box.addItem('Seleccionar uso…', None)
-        for k,r in sorted(RULES.items(),key=lambda item:(item[1].code not in codes,item[0])):
-            box.addItem(('Propuesta · ' if r.code in codes else '')+r.label,k)
+        box.setMaxVisibleItems(16)
+        box.addItem('⚠ Revisar datos' if warnings else 'Seleccionar uso…', None)
+        rank = {v:i for i,v in enumerate(keys)}
+        for k,r in sorted(RULES.items(),key=lambda item: (rank.get(item[0],len(keys)),item[0])):
+            box.addItem(('Propuesta · ' if k in rank else '')+r.label,k)
         preview = QLabel()
-        def refresh(_index, combo=box, label=preview):
+        def refresh(_index, combo=box, label=preview, field=note, proposed=keys, source=key):
+            value = combo.currentData()
+            required = bool(value and (value not in proposed or value == '33400' or 47 in source[1]))
+            field.setProperty('required', required)
+            field.setPlaceholderText(('Fuente y fecha del incendio' if value == '33400' else 'Justificar elección')
+                                     if required else 'Observaciones')
+            field.setStyleSheet('background:#ffecd5;color:#452100' if required else '')
+            combo.setToolTip(combo.currentText())
             rule = RULES.get(combo.currentData())
             if not rule:
                 label.setText('Pendiente')
@@ -63,10 +84,16 @@ def review(parent, inventory):
             box.setCurrentIndex(box.findData(default))
         table.setCellWidget(i,3,box)
     table.resizeColumnsToContents()
-    table.setColumnWidth(3, 380)
+    table.setColumnWidth(0, 175)
+    table.setColumnWidth(1, 225)
+    table.setColumnWidth(3, 340)
+    table.setColumnWidth(5, 200)
     table.setColumnWidth(4, 195)
     table.verticalHeader().setDefaultSectionSize(max(46, table.fontMetrics().height()*2+12))
     table.horizontalHeader().setStretchLastSection(True)
+    table.resizeRowsToContents()
+    for i in range(len(areas)):
+        table.setRowHeight(i,max(48,table.rowHeight(i)))
     buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
     buttons.button(QDialogButtonBox.Ok).setText('Calcular P₀')
     buttons.rejected.connect(dlg.reject)
@@ -74,10 +101,19 @@ def review(parent, inventory):
         if any(not b.currentData() for b in boxes.values()):
             QMessageBox.warning(dlg,'P₀','Faltan correspondencias. Revise las filas pendientes.')
         else:
+            for i,(key,field) in enumerate(notes.items()):
+                if field.property('required') and not field.text().strip():
+                    table.scrollToItem(table.item(i,0))
+                    field.setFocus()
+                    QMessageBox.warning(dlg,'P₀',f'Fila {i+1}. Indique la fuente o el motivo de la elección. '
+                                        'Para incendios indique la fecha y la fuente del perímetro.')
+                    return
             dlg.accept()
     buttons.accepted.connect(accept)
     layout.addWidget(buttons)
     if dlg.exec_() == QDialog.Accepted:
+        if reasons is not None:
+            reasons.update({k:f.text().strip() for k,f in notes.items()})
         return {k:b.currentData() for k,b in boxes.items()}
 
 
@@ -123,7 +159,8 @@ def calculate(controller):
                          lambda task:read_inventory(path,analysis,task.isCanceled))
         if not inventory or parent.analysis is not analysis:
             return
-        selected = review(parent,inventory)
+        reasons = {}
+        selected = review(parent,inventory,reasons)
         if not selected:
             return
         name, _ = QFileDialog.getSaveFileName(parent,'Guardar P₀ SIOSE AR','Po_SIOSE_AR.tif','GeoTIFF (*.tif)')
@@ -138,11 +175,16 @@ def calculate(controller):
         def work(task):
             cover = make_cover(inventory, selected, analysis.crs_wkt)
             result = compute_internal_po(analysis,dem,soil,cover,target,cancelled=task.isCanceled)
-            result['stats']['notes'] = [note.replace('CLC2000','SIOSE AR') for note in result['stats']['notes']]
+            for section in (result, result['stats']):
+                section['notes'] = [note.replace('CLC2000 por centro de celda','SIOSE AR por superficie')
+                                    .replace('CLC2000','SIOSE AR') for note in section['notes']]
             record = dict(source=path, dem=str(dem), soil=str(soil), result=result,
                 method='SIOSE AR · ponderación de P₀ por fracción de cobertura · SNCZI Anejo II Tabla 2',
                 rules=[dict(coverage=k[0], attributes=k[1], uses=k[2] if len(k)>2 else (),
-                           candidates=propose(k)[0], rule=v, clc=RULES[v].code,
+                           crop_group=crop_group(k), conflicts=conflicts(k), candidates=propose(k)[0],
+                           proposed_rules=candidate_keys(k), justification=reasons[k],
+                           outside_proposal=v not in candidate_keys(k), rule=v, clc=RULES[v].code,
+                           description=RULES[v].label,
                            flat_abcd=RULES[v].flat.values, steep_abcd=RULES[v].steep.values, area_m2=inventory[2][k])
                        for k,v in selected.items()])
             with log.open('x',encoding='utf-8') as stream:

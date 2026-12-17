@@ -370,7 +370,7 @@ def _write(directory, analysis, dem_path, soil_path, clc, target, buffer_metres,
     soil = _soil_grid(soil_source, gt, width, height, analysis.crs_wkt)
     # At 100 m and above even whole parcels can miss every pixel centre.
     # Retain the fast path for the fine DEMs and the original grid for edits.
-    coarse = min(gt[1], -gt[5]) >= 100
+    coarse = min(gt[1], -gt[5]) >= 100 or getattr(clc, 'fractional_edges', False)
     classes = _Classes(clc, ref, bool(buffer_metres), overrides, cancelled, coarse=coarse)
     weights = _Weights(basin, ref, gt)
     totals = _Totals(classes.labels)

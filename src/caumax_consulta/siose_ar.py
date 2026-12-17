@@ -12,37 +12,54 @@ from osgeo import ogr, osr
 from .basin_hydrology import _basin, _check
 from .internal_po_rules import PoBand, PoRule, options_for, snczi_rows
 
-NAMES = {"101":"Edificación","102":"Zona verde artificial y arbolado urbano","104":"Zonas pavimentadas o selladas","105":"Piscina","106":"Balsas y estanques","111":"Otras construcciones","112":"Construcción deportiva","121":"Suelo no edificado","122":"Zona abierta","132":"Zonas de extracción","133":"Zonas de vertido","140":"Red de transporte terrestre sin catalogar","141":"Autopistas y autovías","142":"Carreteras","143":"Vías urbanas","144":"Caminos y sendas","145":"Vías de ferrocarril","200":"Cultivos","210":"Cultivos herbáceos","222":"Frutales cítricos","223":"Frutales no cítricos","224":"Frutos secos","231":"Viñedo","232":"Olivar","241":"Otros cultivos permanentes","251":"Viñedo-olivar","252":"Viñedo-frutal","253":"Frutos secos y viñedo","254":"Asociación cítricos-viñedo","255":"Frutos secos y olivar","256":"Olivar-frutal","257":"Asociación olivar-cítricos","258":"Asociación cítricos-frutales","259":"Asociación cítricos-frutales de cáscara","260":"Asociación frutales-frutales de cáscara","280":"Huerta","290":"Prados","300":"Pastizal","301":"Pastizal-matorral","310":"Arbolado","312":"Frondosas caducifolias","313":"Frondosas perennifolias","316":"Coníferas","320":"Matorral","330":"Terrenos con escasa o nula vegetación","331":"Playas, dunas y arenales","335":"Glaciares y nieves permanentes","351":"Acantilados marinos","354":"Coladas lávicas","400":"Coberturas húmedas","412":"Turberas","421":"Marismas","423":"Salinas","500":"Coberturas de agua","511":"Cursos de agua","513":"Lagos y lagunas","514":"Embalses","515":"Canales","522":"Estuarios","523":"Mares y océanos"}
+NAMES = {"101":"Edificación","102":"Zona verde artificial y arbolado urbano","104":"Zonas pavimentadas o selladas","105":"Piscina","106":"Balsas y estanques","111":"Otras construcciones","112":"Construcción deportiva","121":"Suelo no edificado","122":"Zona abierta","132":"Zonas de extracción","133":"Zonas de vertido","140":"Red de transporte terrestre sin catalogar","141":"Autopistas y autovías","142":"Carreteras","143":"Vías urbanas","144":"Caminos y sendas","145":"Vías de ferrocarril","200":"Cultivos","210":"Cultivos herbáceos","222":"Frutales cítricos","223":"Frutales no cítricos","224":"Frutos secos","231":"Viñedo","232":"Olivar","241":"Otros cultivos permanentes","251":"Viñedo-olivar","252":"Viñedo-frutal","253":"Frutos secos y viñedo","254":"Asociación cítricos-viñedo","255":"Frutos secos y olivar","256":"Olivar-frutal","257":"Asociación olivar-cítricos","258":"Asociación cítricos-frutales","259":"Asociación cítricos-frutales de cáscara","260":"Asociación frutales-frutales de cáscara","280":"Huerta","290":"Prados","300":"Pastizal","301":"Pastizal-matorral","302":"Pasto arbolado","310":"Arbolado","312":"Frondosas caducifolias","313":"Frondosas perennifolias","316":"Coníferas","320":"Matorral","330":"Terrenos con escasa o nula vegetación","331":"Playas, dunas y arenales","335":"Glaciares y nieves permanentes","351":"Acantilados marinos","354":"Coladas lávicas","400":"Coberturas húmedas","412":"Turberas","421":"Marismas","423":"Salinas","500":"Coberturas de agua","511":"Cursos de agua","513":"Lagos y lagunas","514":"Embalses","515":"Canales","522":"Estuarios","523":"Mares y océanos","999":"Desconocido"}
 DIRECT = {132:'13100', 133:'13200', 141:'12210', 145:'12220',
           335:'33500', 412:'41200', 421:'42100', 423:'42200',
           515:'51120', 522:'52200', 523:'52300'}
-SUGGEST = {101:'11200 11100 12110',102:'14100',104:'12200 12100',106:'51220',
-           112:'14220',121:'13300',140:'12200',142:'12200',143:'12200',
-           144:'12200',200:'21100 21200',210:'21100 21210 21300',
-           222:'22221',223:'22210 22222 22223',224:'22210 22223',
-           231:'22100',232:'22300',280:'21100 21210',290:'23100',
-           300:'32100 32121 32122',301:'32100 32311 32312',310:'31100 31200 31300',
-           312:'31120',313:'31110',316:'31200',320:'32311 32312 32210 32400',
-           330:'33300 33200',331:'33110',351:'33200',354:'33230',400:'41100',
-           511:'51110',513:'51210 52100',514:'51220'}
-RULES = {rule.key:rule for code, _, _ in snczi_rows() for rule in options_for(code)}
-
-
 # Candidate families only. Parcel use is context, never a replacement for cover.
-SUGGEST.update({
-    101:'11100 11210 11220 12110 12120', 104:'12200 12100 11200',
-    105:'14220 11220', 106:'51220 51210',111:'12100 12120',
-    112:'14220 14200',121:'13300 11200',122:'14100 33300',
-    140:'12200',143:'12200 11100 11200',144:'12200 33300',
-    200:'21100 21200 24100',210:'21100 21210 21300',222:'22221 22210',
-    241:'22200 24100',280:'21100 21210 21220',
-    300:'32100 32110 32111 32112 32121 32122 23100',
-    301:'32100 32311 32312 32400',310:'31100 31200 31300 32400',
-    312:'31120 31140 31150',313:'31110 31140 31160',316:'31200 31210 31220',
-    320:'32210 32220 32311 32312 32320 32400',
-    330:'33120 33200 33220 33300 33310 33320 33330',
-    351:'33200 33210',400:'41100 41200 42100 42300',
-    500:'51100 51210 51220 52100 52200 52300'})
+SUGGEST = {
+    101: '11100 11210 11220 12110 12120',
+    102: '14100',
+    104: '12200 12100 11200',
+    105: '14220 11220',
+    106: '51220 51210',
+    111: '12100 12120',
+    112: '14220 14200',
+    121: '13300 11200',
+    122: '14100 33300',
+    140: '12200',
+    142: '12200',
+    143: '12200 11100 11200',
+    144: '12200 33300',
+    200: '21100 21200 24100',
+    210: '21100 21210',
+    222: '22221 22210',
+    223: '22210 22222 22223',
+    224: '22210 22223',
+    231: '22100',
+    232: '22300',
+    241: '22200 24100',
+    280: '21100 21210',
+    290: '23100 24330',
+    300: '32100 32110 32111 32112 32121 32122 23100',
+    301: '32100 32311 32312 32400',
+    302: '23100 24410',
+    310: '31100 31200 31300 32400',
+    312: '31120 31140 31150',
+    313: '31110 31140 31160',
+    316: '31200 31210 31220',
+    320: '32200 32210 32220 32300 32311 32312 32320 32400',
+    330: '33120 33200 33220 33300 33310 33320 33330',
+    331: '33110',
+    351: '33200 33210',
+    354: '33230',
+    400: '41100 41200 42100 42200 42300',
+    500: '51100 51210 51220 52100 52200 52300',
+    511: '51110',
+    513: '51210 52100',
+    514: '51220',
+}
+RULES = {rule.key:rule for code, _, _ in snczi_rows() for rule in options_for(code)}
 for _id in range(251,261):
     SUGGEST[_id] = '24212 24222 24230'
 
@@ -62,6 +79,62 @@ for _id in (3110,3120,3131,3132,3140,3210,3220,3230,3240,3250,3310,3311,
     USES[_id] = '12120'
 
 
+# Estructura de la base de datos SIOSE AR v3.3, anexos I y IV.
+# https://www.siose.es/documents/d/guest/estructura_base_datos_siose_ar
+USES.update(dict.fromkeys((2441,2442,2443,2444), ''))
+ATTRS = {27:'nave',28:'en construcción',29:'ruinas',31:'secano',32:'regadío',
+         36:'forzado',37:'barbecho',38:'abandono',40:'plantación',41:'ribera',
+         42:'dehesa',43:'desarbolado natural',44:'cortafuegos',45:'corta',
+         46:'sobre agua',47:'zona quemada',51:'permanente',52:'estacional',53:'esporádico'}
+CROPS = {1:'cereales sin arroz',2:'arroz',3:'leguminosas',4:'hortalizas, raíces y tubérculos',
+         5:'tubérculos',6:'oleaginosas',7:'algodón',9:'forraje',10:'viñedo',11:'cítricos',
+         12:'frutales no cítricos',13:'frutos secos',14:'pratenses y cespitosas',
+         15:'olivar',16:'viña y olivar',17:'barbecho',19:'rotación forestal corta',
+         20:'forestal maderable',21:'otras superficies forestales',22:'abandono',
+         24:'multifunción',25:'no agrícola o forestal',31:'industrial herbáceo',
+         32:'industrial permanente',33:'aromáticas herbáceas',34:'aromáticas leñosas'}
+PERMANENT = {10:231,11:222,12:223,13:224,15:232,16:251}
+HERBACEOUS = {1,2,3,4,5,6,7,9,31,33}
+
+
+def crop_group(key):
+    return key[3] if len(key)>3 else None
+
+
+def conflicts(key):
+    cov, attrs = key[:2]
+    flags = set(attrs)
+    crop = crop_group(key)
+    problems = []
+    if cov == 999 or str(cov) not in NAMES:
+        problems.append('Cobertura desconocida')
+    if flags - ATTRS.keys():
+        problems.append('Atributo sin catalogar')
+    if {31,32} <= flags:
+        problems.append('Secano y regadío simultáneos')
+    if len(flags & {51,52,53}) > 1:
+        problems.append('Permanencias incompatibles')
+    if ((flags & {27,28,29} and cov >= 200)
+            or (flags & {31,32,36,37,38} and not 200 <= cov <= 302)
+            or (flags & {40,41,42,43,44,45} and not 200 <= cov <= 354)
+            or (flags & {51,52,53} and cov < 400 and cov not in (105,106))):
+        problems.append('Atributo atípico para esta cobertura')
+    if crop == 17 and cov not in (200,210,280):
+        problems.append('Barbecho incompatible con la cobertura')
+    if 47 in flags and (cov < 200 or cov >= 400 or cov == 335):
+        problems.append('Incendio sobre cobertura atípica')
+    if crop is not None and crop not in CROPS:
+        problems.append('Grupo de cultivo sin catalogar')
+    if ((crop in PERMANENT and cov not in (200,PERMANENT[crop]))
+            or (crop in HERBACEOUS and cov not in (200,210,280))
+            or (crop == 2 and 31 in flags)
+            or (crop == 14 and cov not in (200,290,300,301,302))):
+        problems.append('Cultivo y cobertura o régimen incompatibles')
+    if flags & {43,44,45} and flags & {40,41,42}:
+        problems.append('Revisar el estado actual del arbolado')
+    return problems
+
+
 def propose(key):
     """Cover, attributes and optional parcel uses. Never infer a fire from bare soil."""
     cov, attrs = key[:2]
@@ -69,39 +142,92 @@ def propose(key):
     flags = set(attrs)
     if 47 in flags:
         return ['33400'], None
+    if conflicts(key):
+        return [], None
+    crop = crop_group(key)
+    if 43 in flags or 45 in flags:
+        return ['32400','32410','32420','32430','33300'], None
+    if 44 in flags:
+        return ['33300','32100','32400'], None
+    if 38 in flags or crop == 22:
+        return (['23100','21100'] if cov in (290,300,301,302) else
+                ['21100','23100'] if 200 <= cov <= 302 else []), None
     if 42 in flags or (1600 in uses and 200 <= cov <= 320):
-        return ['24410','24420','24400'], None
+        if 200 <= cov < 290:
+            return ['24420','24400'], None
+        if cov in (290,300,301,302):
+            return ['24410','24400'], None
+        return ['24400','24410','24420'], None
     if 41 in flags and cov in (310,312,313):
-        return ['31150'], None
+        return (['31150','31130'] if 40 in flags else ['31150']), None
     if 40 in flags and cov in (312,313):
         return ['31130'], None
-    if 38 in flags and 200 <= cov <= 301:
-        return ['21100','23100'], None
-    if 45 in flags and cov in (310,312,313,316,320,330):
-        return ['32400','32410','32420','32430'], None
     if 28 in flags and cov < 200:
         return ['13300'], None
-    if 37 in flags and cov in (200,210,280):
-        return ['21100','21210'], None
-    if flags == {31} or flags == {32}:
+    if 37 in flags or crop == 17:
+        return (['21100'] if 31 in flags else ['21210'] if 32 in flags else ['21100','21210']), None
+    if crop == 2:
+        return ['21300'], None
+    if cov == 200 and crop in PERMANENT:
+        cov = PERMANENT[crop]
+    if crop == 14 and cov == 200:
+        return ['23100'], None
+    if cov in (200,210,280) and (crop in HERBACEOUS or cov != 200):
+        return (['21100'] if 31 in flags else ['21210'] if 32 in flags else ['21100','21210']), None
+    if flags & {31,32}:
         dry = 31 in flags
         if cov in (231,232):
             code = ('221' if cov == 231 else '223') + ('10' if dry else '20')
-            return [code], options_for(code)[0].key
+            auto = (flags <= {31,32} and key[0] == cov and crop in (None,10,15)
+                    and not set(uses) - {1110,1500})
+            return [code], code if auto else None
         if cov in (222,223,224):
-            return (['22210'] if dry else ['22221'] if cov == 222 else ['22223','22222']), None
-        if cov in (210,280):
-            return (['21100'] if dry else ['21210','21300']), None
+            return (['22210'] if dry else ['22221'] if cov == 222 else
+                    ['22223'] if cov == 224 else ['22223','22222']), None
         if 251 <= cov <= 260:
             return ['24212' if dry else '24222'], None
     if cov in DIRECT:
         code = DIRECT[cov]
-        return [code], code if not flags and len(options_for(code)) == 1 else None
+        return [code], code if not flags and not uses and crop is None and len(options_for(code)) == 1 else None
     codes = SUGGEST.get(cov,'').split()
-    if cov in (101,102,104,105,106,111,112,121,122,140,142,143,144):
+    if cov in (101,102,104,105,111,112,121,122,140,142,143,144):
         context = [code for use in uses for code in USES.get(use,'').split()]
+        # A parcel's principal activity does not erase its green cover or transport network.
+        if cov in (102,105,112):
+            context = [c for c in context if c.startswith('14')]
+        if cov in (140,142,143,144):
+            context = [c for c in context if c.startswith('122')]
         codes = list(dict.fromkeys(context + codes))
     return codes, None
+
+
+def candidate_keys(key):
+    """Distinguish different SNCZI rows sharing a CLC code. Never infer tillage."""
+    codes, _ = propose(key)
+    cov, attrs = key[:2]
+    crop = crop_group(key)
+    if not codes or '33400' in codes:
+        return codes
+    if (38 in attrs or crop == 22) and set(codes) == {'21100','23100'}:
+        return [c + ('-abandonadas' if c == '21100' else '-abandonados') for c in codes]
+    if (43 in attrs or 45 in attrs) and '32400' in codes:
+        return ['32400-claras'] + codes
+    result = []
+    for code in codes:
+        keys = [r.key for r in options_for(code)]
+        if code == '21100':
+            keys = [k for k in keys if k != '21100-abandonadas']
+            if 37 not in attrs and crop in (1,4,5):
+                family = 'cereales' if crop == 1 else 'hortalizas'
+                keys = [k for k in keys if family in k]
+        elif code == '23100':
+            keys = ['23100-arbolados'] if cov == 302 else ['23100']
+        elif code == '12100':
+            keys = (['12100-granjas','12100'] if len(key)>2 and 1120 in key[2] else ['12100'])
+        elif code == '32400':
+            keys = ['32400']
+        result.extend(keys)
+    return result
 
 
 def _parcel_uses(db, parcels):
@@ -123,8 +249,7 @@ def _parcel_uses(db, parcels):
                                       ' JOIN parcels ON parcel=ID_PARCELA'):
             if str(use).isdigit():
                 result[str(parcel)].add(int(use))
-        if result:
-            break
+
     return result
 
 
@@ -174,21 +299,30 @@ def read_inventory(path, analysis, cancel=lambda:False):
         table = '"' + tables[0].replace('"','""') + '"'
         fields = {r[1].upper() for r in db.execute('PRAGMA table_info('+table+')')}
         pct = 'SUPERF_POR_SINREDONDEO' if 'SUPERF_POR_SINREDONDEO' in fields else 'SUPERF_POR'
+        if not {'ID_POLYGON','ID_COBERTURA','ID_ATRIBUTOS',pct} <= fields:
+            raise ValueError('Faltan campos de identificación o porcentaje en T_VALORES.')
+        if pct != 'SUPERF_POR' and 'SUPERF_POR' in fields:
+            pct = 'COALESCE(SUPERF_POR_SINREDONDEO, SUPERF_POR)'
+        crop_col = 'DA_CPROD_GRUPO' if 'DA_CPROD_GRUPO' in fields else 'NULL'
         db.execute('CREATE TEMP TABLE ids (id TEXT PRIMARY KEY)')
         db.executemany('INSERT INTO ids VALUES (?)', ((k,) for k in shapes))
         db.set_progress_handler(lambda: int(cancel()), 10000)
         uses = _parcel_uses(db, parcels)
-        sql = ('SELECT ID_POLYGON, ID_COBERTURA, ID_ATRIBUTOS, '+pct+' FROM '+table+
+        sql = ('SELECT ID_POLYGON, ID_COBERTURA, ID_ATRIBUTOS, '+pct+', '+crop_col+' FROM '+table+
                ' JOIN ids ON ids.id=ID_POLYGON')
-        for pid, cov, raw, percent in db.execute(sql):
+        for pid, cov, raw, percent, crop in db.execute(sql):
             _check(cancel)
             attrs = tuple(sorted({int(v) for v in str(raw or '').split(',') if v.strip()}))
+            if percent is None:
+                raise ValueError(f'Falta el porcentaje del polígono {pid}.')
             fraction = float(percent)/100
             if not 0 <= fraction <= 1:
                 raise ValueError('Porcentaje de cobertura no válido.')
             if fraction:
                 context = tuple(sorted(uses.get(parcels.get(str(pid)), ())))
                 key = (int(cov), attrs, context) if context else (int(cov), attrs)
+                if crop not in (None, ''):
+                    key = (int(cov), attrs, context, int(crop))
                 values[str(pid)].append((key, fraction))
     areas = defaultdict(float)
     for pid, (_, size) in shapes.items():
@@ -210,7 +344,10 @@ def make_cover(inventory, selected, wkt):
     features = []
     rules = {}
     for pid, (geometry, _) in shapes.items():
-        mix = tuple(sorted((selected[k], f) for k,f in values[pid]))
+        combined = defaultdict(float)
+        for k,f in values[pid]:
+            combined[selected[k]] += f
+        mix = tuple(sorted(combined.items()))
         if mix not in rules:
             if len(mix) == 1:
                 rule = RULES[mix[0][0]]
@@ -218,9 +355,13 @@ def make_cover(inventory, selected, wkt):
                 def band(name, label):
                     return PoBand(label, '—', tuple(sum(getattr(RULES[k], name).values[i]*f
                                   for k,f in mix) for i in range(4)))
+                flat = band('flat','< 3 %')
+                steep = band('steep','≥ 3 %')
+                if not any(RULES[k].needs_slope for k,_ in mix):
+                    flat = steep = PoBand('—','—',flat.values)
                 rule = PoRule(str(len(rules)), 'MIX', ' + '.join(f'{k} {f:.4%}' for k,f in mix),
-                              band('flat','< 3 %'), band('steep','≥ 3 %'))
+                              flat, steep)
             rules[mix] = (str(len(rules)), rule)
         code, rule = rules[mix]
         features.append(SimpleNamespace(geometry_wkb=geometry, po_code=code, siose_rule=rule))
-    return SimpleNamespace(features=features, buffered_features=(), crs_wkt=wkt)
+    return SimpleNamespace(features=features, fractional_edges=True, buffered_features=(), crs_wkt=wkt)
