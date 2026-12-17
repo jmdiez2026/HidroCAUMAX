@@ -74,7 +74,7 @@ def _clc_origin(codes, assumptions, evidence=None):
                     f'. {assumed}.\nSIOSE 2005 es posterior a CLC2000. '
                     'Consulta el origen al situar el ratón sobre el código.')
         if percent.get('clc5'):
-            source = ''
+            source += (' · ' if source else '') + f"Con código original de 5 cifras en el {_number(percent['clc5'])} % de la cuenca"
     text = f'Origen CLC2000 · {national} de 5 cifras · {general} de 3 cifras (generales) · {assumed}.'
     return text + ('\n' + source if source else '')
 
@@ -293,6 +293,10 @@ class InternalPoPanel(QWidget):
         self.rules_button.clicked.connect(self._adjust)
         heading.addWidget(self.rules_button)
         layout.addLayout(heading)
+        self.siose_button = QToolButton(self)
+        self.siose_button.setText('Calcular P₀ con HYSOGs y SIOSE AR…')
+        self.siose_button.setToolTip('Seleccionar GeoPackage, revisar equivalencias y generar otro ráster sin cambiar el caudal activo.')
+        layout.addWidget(self.siose_button, 0, Qt.AlignLeft)
         self.summary = self._text(self)
         self.summary.hide()
         layout.addWidget(self.summary)
@@ -364,8 +368,7 @@ class InternalPoPanel(QWidget):
             section.table.set_source_tips(tips)
             section.set_origin(origin)
         self.rules_button.setEnabled(bool(self._choices))
-        hidden_note = 'Los grupos duales de HYSOGs se tratan como D al no constar drenaje artificial.'
-        self.notes.setText('\n'.join(note for note in info.get('notes', []) if note != hidden_note))
+        self.notes.setText('\n'.join(info.get('notes', [])))
         self.notes.setVisible(self.details_button.isChecked() and bool(self.notes.text()))
         interpretation = ''
         if stats and info:

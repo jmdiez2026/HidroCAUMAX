@@ -124,7 +124,7 @@ def _vector(ref, polygons):
 
 
 def _burn(vector, gt, width, height, *, touched=False):
-    target = gdal.GetDriverByName('MEM').Create('', width, height, 1, gdal.GDT_UInt16)
+    target = gdal.GetDriverByName('MEM').Create('', width, height, 1, gdal.GDT_UInt32)
     layer = vector.GetLayer(0)
     target.SetGeoTransform(gt)
     target.SetProjection(layer.GetSpatialRef().ExportToWkt())
@@ -186,7 +186,8 @@ class _Classes:
                 _check(cancelled)
                 code = str(item.po_code)
                 if code not in identifiers:
-                    option = resolve_rule(code, overrides)
+                    option = (item.siose_rule if hasattr(item, 'siose_rule')
+                              else resolve_rule(code, overrides))
                     identifiers[code] = len(self.options)
                     self.options.append(option)
                     if option is None:
@@ -208,7 +209,7 @@ class _Classes:
         self.observed = set()
         self.dual = self.missing_slope = self.missing_soil = self.missing_clc = False
         # 0 is reserved for unclassified pixels in all lookup arrays.
-        self.lookup = np.zeros((len(self.options), 3, 5), np.uint16)
+        self.lookup = np.zeros((len(self.options), 3, 5), np.uint32)
         self.labels = [None]
         self.needs_slope = np.zeros(len(self.options), bool)
         known = {}
@@ -377,7 +378,7 @@ def _write(directory, analysis, dem_path, soil_path, clc, target, buffer_metres,
     source = index = None
     try:
         source = _output(directory / target.name, gt, width, height, analysis, gdal.GDT_Float32, _NODATA, token)
-        large = classes.edges is not None and width * height + len(classes.labels) > 65535
+        large = len(classes.labels) > 65535 or (classes.edges is not None and width * height + len(classes.labels) > 65535)
         index = _output(directory / target.with_suffix('.classes.tif').name, gt, width, height,
                         analysis, gdal.GDT_UInt32 if large else gdal.GDT_UInt16, 0, token)
         source.GetRasterBand(1).SetUnitType('mm')

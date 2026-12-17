@@ -1,6 +1,7 @@
-# HidroCAUMAX 1.0.169 · Panel de cálculo interno de Po (17/12/2026)
+# HidroCAUMAX 1.0.170 · P₀ con SIOSE AR (17/12/2026)
 
-- Se simplifica el resumen de procedencia CLC2000 y se oculta la nota de grupos duales HYSOGs en el panel. Se conservan las hipótesis y los cálculos.
+- En Umbral Po de IC-5.2 y SNCZI se mantiene el cálculo CLC2000 y se incorpora un cálculo alternativo supervisado con un GeoPackage provincial SIOSE AR. Requiere T_POLIGONOS y T_VALORES relacionados por ID_POLYGON. Se revisan las equivalencias de trabajo por cobertura y atributos, con selección de la fila y laboreo del SNCZI. Las mezclas se ponderan por porcentaje de ocupación.
+- El resultado independiente incluye GeoTIFF, índice de clases y registro JSON. Se informa del porcentaje válido. No sustituye el P₀ aplicado al caudal. La correspondencia no es una conversión oficial. Prueba local con datos sintéticos, pendiente de validación provincial.
 
 # HidroCAUMAX 1.0.168 · Cierre de consulta hipsométrica (17/12/2026)
 

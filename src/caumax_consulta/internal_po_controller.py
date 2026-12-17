@@ -135,6 +135,8 @@ class InternalPoController(QObject):
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self._calculate)
+        from .siose_ar_dialog import calculate
+        self.widget._internal_panel.siose_button.clicked.connect(lambda: calculate(self))
         self.clc.crop_changed.connect(self._inputs_changed)
         self.widget.soil_analysis_changed.connect(self.set_analysis)
         self.widget.internal_po_overrides_changed.connect(self._change_rules)

@@ -1,0 +1,139 @@
+"""Supervised alternative P0 computation in both basin dialogs."""
+from pathlib import Path
+import json
+from qgis.PyQt.QtCore import Qt
+from qgis.PyQt.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFileDialog,
+    QLabel, QMessageBox, QProgressDialog, QTableWidget, QTableWidgetItem, QVBoxLayout)
+from qgis.core import QgsApplication, QgsProject, QgsRasterLayer, QgsTask
+from .siose_ar import read_inventory, make_cover, propose, RULES, NAMES
+from .internal_po import compute_internal_po
+
+
+def review(parent, inventory):
+    _, _, areas, total = inventory
+    dlg = QDialog(parent)
+    dlg.setWindowTitle('P₀ · Revisar SIOSE AR y equivalencias SNCZI')
+    dlg.resize(890, 500)
+    layout = QVBoxLayout(dlg)
+    help_text = QLabel(f'Cobertura de la cuenca: {100*sum(areas.values())/total:.2f} %. '
+        'Revise las propuestas antes de calcular. Cada elección se aplica a todas las superficies '
+        'con la misma cobertura y atributos. Las mezclas se ponderan por porcentaje. '
+        'Las zonas sin datos se excluyen. Equivalencias de trabajo, sin homologación oficial.')
+    help_text.setWordWrap(True)
+    layout.addWidget(help_text)
+    table = QTableWidget(len(areas), 4, dlg)
+    table.setHorizontalHeaderLabels(['Cobertura SIOSE AR', 'Atributos', '% cuenca', 'Uso y laboreo SNCZI'])
+    table.setEditTriggers(QTableWidget.NoEditTriggers)
+    layout.addWidget(table)
+    boxes = {}
+    attrs = {31:'secano',32:'regadío',37:'barbecho',38:'abandono',40:'plantación',
+             41:'ribera',42:'dehesa',47:'quemado'}
+    for i, key in enumerate(sorted(areas, key=areas.get, reverse=True)):
+        cov, flags = key
+        for j, text in enumerate((f'{cov} · '+NAMES.get(str(cov),'Sin identificar'),
+                ', '.join(f'{a} '+attrs.get(a,'') for a in flags) or '—', f'{100*areas[key]/total:.3f}')):
+            table.setItem(i,j,QTableWidgetItem(text))
+        codes, default = propose(key)
+        box = boxes[key] = QComboBox()
+        box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        box.addItem('Seleccionar uso…', None)
+        for k,r in sorted(RULES.items(),key=lambda item:(item[1].code not in codes,item[0])):
+            box.addItem(('Propuesta · ' if r.code in codes else '')+r.label,k)
+        if default:
+            box.setCurrentIndex(box.findData(default))
+        table.setCellWidget(i,3,box)
+    table.resizeColumnsToContents()
+    table.horizontalHeader().setStretchLastSection(True)
+    buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+    buttons.button(QDialogButtonBox.Ok).setText('Calcular P₀')
+    buttons.rejected.connect(dlg.reject)
+    def accept():
+        if any(not b.currentData() for b in boxes.values()):
+            QMessageBox.warning(dlg,'P₀','Faltan correspondencias. Revise las filas pendientes.')
+        else:
+            dlg.accept()
+    buttons.accepted.connect(accept)
+    layout.addWidget(buttons)
+    if dlg.exec_() == QDialog.Accepted:
+        return {k:b.currentData() for k,b in boxes.items()}
+
+
+def _run(parent, title, function):
+    progress = QProgressDialog(title, 'Cancelar', 0, 0, parent)
+    progress.setWindowTitle('SIOSE AR')
+    progress.setWindowModality(Qt.WindowModal)
+    progress.setAutoClose(False)
+    progress.setAutoReset(False)
+    outcome = []
+    def finished(error, result=None):
+        outcome.append((error,result))
+        progress.accept()
+    task = QgsTask.fromFunction(title, function, on_finished=finished)
+    if not QgsApplication.taskManager().addTask(task):
+        raise RuntimeError('No se pudo iniciar el cálculo.')
+    progress.exec_()
+    if not outcome:
+        task.cancel()
+        return None
+    error, result = outcome[0]
+    if error:
+        raise error
+    return result
+
+
+def calculate(controller):
+    from .map_services import soil_reference_path
+    parent = controller.dialog
+    analysis = parent.analysis
+    try:
+        if analysis is None or parent._resolution_pending or not parent._surface_valid:
+            raise ValueError('Espere a que finalice el cálculo de la cuenca.')
+        dem = Path(str(parent.query.dem_path).split('|',1)[0])
+        soil = (getattr(parent._soil_basin_controller,'project_source',None)
+                or soil_reference_path(controller.project,'groups'))
+        if not soil or not Path(soil).is_file() or not dem.is_file():
+            raise ValueError('Se necesitan el MDT activo y HYSOGs.')
+        path, _ = QFileDialog.getOpenFileName(parent,'SIOSE AR · GeoPackage provincial', '', 'GeoPackage (*.gpkg)')
+        if not path:
+            return
+        inventory = _run(parent,'Leyendo coberturas de la cuenca…',
+                         lambda task:read_inventory(path,analysis,task.isCanceled))
+        if not inventory or parent.analysis is not analysis:
+            return
+        selected = review(parent,inventory)
+        if not selected:
+            return
+        name, _ = QFileDialog.getSaveFileName(parent,'Guardar P₀ SIOSE AR','Po_SIOSE_AR.tif','GeoTIFF (*.tif)')
+        if not name:
+            return
+        target = Path(name)
+        if not target.suffix:
+            target = target.with_suffix('.tif')
+        log = target.with_suffix('.siose.json')
+        if log.exists():
+            raise ValueError('Elija otro nombre para conservar las equivalencias existentes.')
+        def work(task):
+            cover = make_cover(inventory, selected, analysis.crs_wkt)
+            result = compute_internal_po(analysis,dem,soil,cover,target,cancelled=task.isCanceled)
+            result['stats']['notes'] = [note.replace('CLC2000','SIOSE AR') for note in result['stats']['notes']]
+            record = dict(source=path, dem=str(dem), soil=str(soil), result=result,
+                method='SIOSE AR · ponderación de P₀ por fracción de cobertura · SNCZI Anejo II Tabla 2',
+                rules=[dict(coverage=k[0], attributes=k[1], rule=v, area_m2=inventory[2][k])
+                       for k,v in selected.items()])
+            with log.open('x',encoding='utf-8') as stream:
+                json.dump(record,stream,ensure_ascii=False,indent=2)
+            return result['stats']
+        stats = _run(parent,'Calculando el ráster P₀ SIOSE AR…',work)
+        if stats is None:
+            return
+        if stats['mean_mm'] is None:
+            raise ValueError('No hay celdas válidas. Revise el MDT y HYSOGs.')
+        layer = QgsRasterLayer(str(target),'P₀ · SIOSE AR (mm)','gdal')
+        if not layer.isValid():
+            raise ValueError('No se pudo cargar el GeoTIFF generado.')
+        QgsProject.instance().addMapLayer(layer)
+        QMessageBox.information(parent,'P₀ · SIOSE AR',
+            f"Media del área válida: {stats['mean_mm']:.2f} mm · {stats['valid_fraction']:.2%} de la cuenca.\n"
+            f"Equivalencias: {log}\nEl cálculo CLC2000 y el caudal activo se conservan.")
+    except Exception as error:
+        QMessageBox.warning(parent,'P₀ · SIOSE AR',str(error))
