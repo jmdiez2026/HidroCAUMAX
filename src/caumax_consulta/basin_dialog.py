@@ -739,7 +739,7 @@ class BasinDialog(QDialog):
         resolution_actions.setContentsMargins(0, 0, 0, 0)
         resolution_actions.setHorizontalSpacing(3)
         resolution_actions.setVerticalSpacing(3)
-        self.new_selection_button = QPushButton('Nueva selección', resolution_group)
+        self.new_selection_button = QPushButton('Nuevo punto', resolution_group)
         self.new_selection_button.setObjectName('HidroCAUMAXNuevaSeleccion')
         self.new_selection_button.setToolTip(
             'Activa Seleccionar en mapa del Método Racional. Al elegir un cierre, '
@@ -750,7 +750,7 @@ class BasinDialog(QDialog):
             'punto válido, vuelve a calcular automáticamente la cuenca.')
         self.new_selection_button.clicked.connect(self._new_selection)
         self.new_selection_button.setEnabled(False)
-        self.outlet_adjust_button = QPushButton('Ajuste Punto de Cierre', resolution_group)
+        self.outlet_adjust_button = QPushButton('Ajuste de punto', resolution_group)
         self.outlet_adjust_button.setToolTip(
             'Ajustar manualmente el punto de cierre con las direcciones o un clic en '
             'el mapa; recalcula toda la cuenca al aplicar.')
@@ -1357,7 +1357,7 @@ class BasinDialog(QDialog):
             return
         if self._saving_project:
             self._set_resolution_status_text(
-                'Espera a que termine el guardado antes de iniciar una nueva selección.')
+                'Espera a que termine el guardado antes de seleccionar un nuevo punto.')
             return
         try:
             started = bool(self._new_selection_handler())
@@ -1368,7 +1368,7 @@ class BasinDialog(QDialog):
                     'Método Racional: selecciona el nuevo cierre en el mapa. '
                     'Cuando termine el cálculo, abre IC-5.2 Análisis Cuenca.'
                     if is_rational_query(self.query) else
-                    'Nueva selección activa: haz clic en el mapa de QGIS. '
+                    'Nuevo punto activo: haz clic en el mapa de QGIS. '
                     'CAUMAX consultará el caudal y HidroCAUMAX recalculará '
                     'automáticamente la nueva cuenca.')
             else:
@@ -1554,7 +1554,7 @@ class BasinDialog(QDialog):
 
     def _parent_query_changed(self, *args):
         # The native point picker changes X, Y and the selected flow in several
-        # Qt signals. While our Nueva selección owns the picker, preserve this
+        # Qt signals. While our Nuevo punto owns the picker, preserve this
         # window and its previous results until CAUMAX confirms a *valid*
         # complete query. The host then replaces it atomically.
         if callable(self._new_selection_pending) and self._new_selection_pending():
@@ -3649,7 +3649,7 @@ class BasinDialog(QDialog):
             dialog.finished.connect(finished)
             dialog.show()
         except Exception as error:
-            QMessageBox.warning(self, 'Ajuste Punto de Cierre', str(error))
+            QMessageBox.warning(self, 'Ajuste de punto', str(error))
 
     def _apply_outlet_selection(self, dialog, controller, context):
         if (self._disposed or controller is not self._resolution_controller
@@ -3861,7 +3861,7 @@ class BasinDialog(QDialog):
                 layers.remove()
         self._map_data = {}
         self._restored = False
-        self._set_resolution_status_text('Delineados de la sesión retirados. Los cálculos se conservan. Puedes usar «Ajuste Punto de Cierre» o elegir otra resolución para dibujar de nuevo esta cuenca.')
+        self._set_resolution_status_text('Delineados de la sesión retirados. Los cálculos se conservan. Puedes usar «Ajuste de punto» o elegir otra resolución para dibujar de nuevo esta cuenca.')
         self._refresh_basin_hydrology_controls()
         self._refresh_outlet_button()
 

@@ -1,3 +1,7 @@
+# HidroCAUMAX 1.0.158 · Rótulos de las herramientas de cierre (17/12/2026)
+
+- En Resolución MDT de los diálogos IC-5.2 y SNCZI, los botones **Nueva selección** y **Ajuste Punto de Cierre** pasan a llamarse **Nuevo punto** y **Ajuste de punto**. Se actualizan las referencias en mensajes y pruebas; no cambian los iconos, las acciones ni los cálculos.
+
 # HidroCAUMAX 1.0.157 · Accesos CAUMAX y buscador compacto (17/12/2026)
 
 - Dos desplegables inmediatamente a la derecha del botón principal: **Consulta Máximos (naturales)** (icono de río en crecida, M1) y **Método Racional** (icono de cuenca y cierre, R3), con los iconos elegidos por el usuario. Reutilizan las acciones originales de los menús CAUMAX, sin duplicar ni modificar los cálculos nativos. Se actualizan al abrirse y avisan si CAUMAX no está activo.

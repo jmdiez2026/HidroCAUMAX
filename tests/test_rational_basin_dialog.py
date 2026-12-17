@@ -839,7 +839,7 @@ class RationalBasinDialogTests(unittest.TestCase):
         resolution_controls = (dialog.cell_grid_check, *dialog.resolution_checkboxes.values())
         buttons = dialog._resolution_action_buttons
         self.assertEqual(tuple(button.text() for button in buttons),
-                         ('Nueva selección', 'Ajuste Punto de Cierre', 'Borrar Delineado'))
+                         ('Nuevo punto', 'Ajuste de punto', 'Borrar Delineado'))
         controls = buttons
         footer = (dialog.save_project_button, dialog.open_project_button,
                   dialog.report_button, dialog.close_button)

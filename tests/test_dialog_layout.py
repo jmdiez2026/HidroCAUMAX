@@ -219,7 +219,7 @@ class DialogLayoutTests(unittest.TestCase):
         # new selection, outlet adjustment, clear delineation and D8.
         buttons = dialog._resolution_action_buttons
         self.assertEqual(tuple(button.text() for button in buttons),
-                         ('Nueva selección', 'Ajuste Punto de Cierre',
+                         ('Nuevo punto', 'Ajuste de punto',
                           'Borrar Delineado', 'Generar capas D8'))
         self.assertIs(buttons[-1], dialog.d8_open_button)
         self.assertTrue(all(not button.icon().isNull() for button in buttons))
@@ -259,7 +259,7 @@ class DialogLayoutTests(unittest.TestCase):
         self.assertTrue(dialog.new_selection_button.isEnabled())
         dialog.new_selection_button.click()
         self.assertEqual(calls, ['native'])
-        self.assertIn('Nueva selección activa', dialog.resolution_status.text())
+        self.assertIn('Nuevo punto activo', dialog.resolution_status.text())
 
     def test_new_selection_keeps_current_analysis_until_caumax_returns_valid_result(self):
         dialog = self.dialog

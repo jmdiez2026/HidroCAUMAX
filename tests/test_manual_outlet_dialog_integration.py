@@ -287,7 +287,7 @@ class ManualOutletDialogIntegrationTests(unittest.TestCase):
         self.assertNotIn('outlet_review_pending',saved.analysis.diagnostics)
         self.dialog._restore_session(saved)
         self.assertNotIn('pendiente de revisión',self.dialog.status.text())
-        self.assertEqual(self.dialog.outlet_adjust_button.text(),'Ajuste Punto de Cierre')
+        self.assertEqual(self.dialog.outlet_adjust_button.text(),'Ajuste de punto')
         selector=self.open_selector()
         self.assertEqual(selector.context['manual_selection_scope'],'raster_extent')
         self.assertEqual((selector.context['original_x'],selector.context['original_y']),(query.x,query.y))
