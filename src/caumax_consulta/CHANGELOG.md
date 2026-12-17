@@ -1,3 +1,10 @@
+# HidroCAUMAX 1.0.157 · Accesos CAUMAX y buscador compacto (17/12/2026)
+
+- Dos desplegables inmediatamente a la derecha del botón principal: **Consulta Máximos (naturales)** (icono de río en crecida, M1) y **Método Racional** (icono de cuenca y cierre, R3), con los iconos elegidos por el usuario. Reutilizan las acciones originales de los menús CAUMAX, sin duplicar ni modificar los cálculos nativos. Se actualizan al abrirse y avisan si CAUMAX no está activo.
+- **Buscar localidad…** ocupa ahora el último lugar de la barra, con 128 px de ancho y sin botón de búsqueda. Las sugerencias de CartoCiudad aparecen automáticamente tras una pausa de 350 ms de escritura. Seleccionar una sugerencia o pulsar Intro ejecuta la búsqueda y el zoom; no se mueve el mapa mientras solo se muestran candidatos. Los homónimos se distinguen con su municipio y provincia.
+- El botón **Abrir proyecto** pasa a mostrar **Abrir**, sin modificar su función.
+- Pruebas locales de PyQGIS/Qt: apertura de ambos desplegables, identidad y estados de las acciones oficiales, recarga de CAUMAX, iconos, sugerencias automáticas, selección, Intro y navegación sin alterar el CRS ni las capas.
+
 # HidroCAUMAX 1.0.156 · Buscador de localidades (17/12/2026)
 
 - Nuevo recuadro **Buscar localidad…** en la barra HidroCAUMAX, entre Capas y Satélite. Escribe una población o un municipio de España y pulsa Intro o el botón de búsqueda.

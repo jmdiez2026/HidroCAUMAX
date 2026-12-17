@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch, sentinel
 
 from qgis.PyQt.QtCore import QEvent, QObject, Qt, pyqtSignal
 from qgis.PyQt.QtTest import QTest
-from qgis.PyQt.QtWidgets import QDialog, QDialogButtonBox, QLineEdit, QMainWindow, QPushButton, QToolBar
+from qgis.PyQt.QtWidgets import QDialog, QDialogButtonBox, QLineEdit, QMainWindow, QPushButton, QToolBar, QToolButton
 from qgis.core import QgsApplication, QgsProject, QgsVectorLayer, QgsWkbTypes
 from qgis.gui import QgsMapCanvas, QgsRubberBand
 
@@ -63,13 +63,22 @@ class ToolbarTests(unittest.TestCase):
         self.window.deleteLater()
         self.app.sendPostedEvents(None, QEvent.DeferredDelete)
 
-    def test_seven_buttons_share_menu_actions_with_locality_field_and_help_is_last(self):
+    def test_toolbar_includes_native_shortcuts_and_locality_is_last(self):
         p = self.plugin
         self.assertEqual(p._toolbar.objectName(), 'HidroCAUMAXToolbar')
         expected = [p.action, p.reference_action, p.satellite_action, p.open_action, p.clear_layers_action, p.update_action, p.help_action]
         self.assertEqual(p._toolbar.toolButtonStyle(), Qt.ToolButtonTextBesideIcon)
-        self.assertEqual([a.iconText() for a in expected], ['HidroCAUMAX v.1.0', 'Capas', 'Satélite', 'Abrir proyecto', 'Limpiar capas', 'Actualizar', 'Ayuda'])
-        self.assertEqual(p._toolbar.actions(), expected[:2] + [p._locality_action] + expected[2:])
+        self.assertEqual([a.iconText() for a in expected], ['HidroCAUMAX v.1.0', 'Capas', 'Satélite', 'Abrir', 'Limpiar capas', 'Actualizar', 'Ayuda'])
+        self.assertEqual(p._toolbar.actions(), expected[:1] + [p.max_flow_action, p.rational_menu_action] + expected[1:] + [p._locality_action])
+        for action, caption in (
+                (p.max_flow_action, 'Consulta Máximos (naturales)'),
+                (p.rational_menu_action, 'Método Racional')):
+            self.assertEqual(action.text(), caption)
+            self.assertFalse(action.icon().isNull())
+            self.assertTrue(action.toolTip())
+            button = p._toolbar.widgetForAction(action)
+            self.assertEqual(button.popupMode(), QToolButton.InstantPopup)
+            self.assertEqual(button.toolButtonStyle(), Qt.ToolButtonTextBesideIcon)
         self.assertIs(p._toolbar.widgetForAction(p._locality_action), p._locality_search)
         self.assertEqual(p._locality_search.field.placeholderText(), 'Buscar localidad…')
         self.assertTrue(p._locality_search.field.isEnabled())

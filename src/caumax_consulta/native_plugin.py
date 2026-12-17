@@ -24,6 +24,7 @@ from .native_layers_view import NativeLayersView
 from .native_dialog_resize import NativeDialogResize
 from .plugin_manager_card import PluginManagerCard
 from .locality_search import LocalitySearch
+from .caumax_menu_shortcuts import CaumaxMenuShortcut, install_toolbar_shortcut
 
 
 def _hidrocaumax_icons(path):
@@ -256,7 +257,7 @@ class NativeCaumaxPlugin(QObject):
                  'Iniciar Actualizar y ejecutar Complementos > CAUMAX > CARGAR CAPAS CAUMAX'),
                 (self.reference_action, 'Capas', 'Cargar las capas de referencia HidroCAUMAX'),
                 (self.satellite_action, 'Satélite', 'Usar la divisoria actual o delimitarla a 500 × 500 m para comparar dos fechas'),
-                (self.open_action, 'Abrir proyecto',
+                (self.open_action, 'Abrir',
                  'Limpiar las capas de HidroCAUMAX y elegir un JSON o un paquete .hidrocuenca. '
                  'Si cancelas, el mapa queda limpio y los archivos se conservan.'),
                 (self.clear_layers_action, 'Limpiar capas', CLEAR_LAYERS_TOOLTIP),
@@ -266,9 +267,25 @@ class NativeCaumaxPlugin(QObject):
             action.setToolTip(tip)
             action.setStatusTip(tip)
             self._toolbar.addAction(action)
+        # Reuse the official actions, including their enabled state and slots.
+        assets = Path(__file__).parent / 'assets'
+        self._max_flow_menu = CaumaxMenuShortcut(
+            self.iface, 'Consulta Máximos (naturales)', 'Mapa de caudales máximos',
+            QIcon(str(assets / 'max_shortcut.svg')), self._toolbar)
+        self._rational_menu = CaumaxMenuShortcut(
+            self.iface, 'Método Racional', 'Método racional',
+            QIcon(str(assets / 'rational_shortcut.svg')), self._toolbar)
+        self.max_flow_action = install_toolbar_shortcut(
+            self._toolbar, self.reference_action, self._max_flow_menu,
+            'HidroCAUMAXMaxFlowMenu',
+            'Consultar caudales máximos naturales e interpolar cuantiles con CAUMAX')
+        self.rational_menu_action = install_toolbar_shortcut(
+            self._toolbar, self.reference_action, self._rational_menu,
+            'HidroCAUMAXRationalMenu',
+            'Aplicar el Método Racional y configurar sus capas de cálculo en CAUMAX')
         # Global map navigation, independent of both analysis modes.
         self._locality_search = LocalitySearch(self.iface, self._toolbar)
-        self._locality_action = self._toolbar.insertWidget(self.satellite_action, self._locality_search)
+        self._locality_action = self._toolbar.addWidget(self._locality_search)
         self._locality_action.setObjectName('HidroCAUMAXLocalitySearchAction')
         self._locality_action.setText('Buscar localidad…')
         self._toolbar.widgetForAction(self.help_action).setPopupMode(QToolButton.InstantPopup)
@@ -327,6 +344,13 @@ class NativeCaumaxPlugin(QObject):
             self._toolbar_startup_signal = None
         toolbar = getattr(self, '_toolbar', None)
         if toolbar is not None:
+            for name in ('_max_flow_menu', '_rational_menu'):
+                menu = getattr(self, name, None)
+                if menu is not None:
+                    menu.dispose()
+                    setattr(self, name, None)
+            self.max_flow_action = None
+            self.rational_menu_action = None
             search = getattr(self, '_locality_search', None)
             if search is not None:
                 search.dispose()

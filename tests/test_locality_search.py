@@ -23,7 +23,6 @@ class LocalityTests(unittest.TestCase):
 
     def setUp(self):
         self.window=QMainWindow()
-        self.window.setAttribute(Qt.WA_DontShowOnScreen)
         self.canvas=QgsMapCanvas(self.window)
         self.window.setCentralWidget(self.canvas)
         self.canvas.freeze(True)
@@ -95,14 +94,14 @@ class LocalityTests(unittest.TestCase):
         self.widget.field.setText('Valladolid')
         QTest.keyClick(self.widget.field,Qt.Key_Return)
         self.assertEqual(len(self.tasks),1)
-        self.assertFalse(self.widget.button.isEnabled())
+        self.assertTrue(self.widget.field.isEnabled())
         with patch.object(ls,'_request',side_effect=[rows,location]):
             self.assertTrue(self.tasks[0].run())
             self.tasks[0].finished(True)
             self.assertEqual(len(self.tasks),2)
             self.assertTrue(self.tasks[1].run())
             self.tasks[1].finished(True)
-        self.assertTrue(self.widget.button.isEnabled())
+        self.assertTrue(self.widget.field.isEnabled())
         center=QgsCoordinateTransform(QgsCoordinateReferenceSystem('EPSG:4326'),
                                       self.canvas.mapSettings().destinationCrs(),
                                       QgsProject.instance().transformContext()).transform(QgsPointXY(-4.72,41.65))
@@ -120,6 +119,57 @@ class LocalityTests(unittest.TestCase):
             choose.assert_called_once()
         self.assertEqual(self.tasks[1].value.identifier,'2')
         self.assertTrue(self.tasks[1].resolve)
+
+    def test_compact_field_and_automatic_suggestions_no_zoom_until_choice(self):
+        self.assertEqual(self.widget.field.width(),128)
+        self.assertFalse(hasattr(self.widget,'button'))
+        self.widget.field.setFocus()
+        original=self.canvas.extent()
+        QTest.keyClicks(self.widget.field,'San Pedro')
+        self.assertEqual(len(self.tasks),0)
+        QTest.qWait(420)
+        self.assertEqual(len(self.tasks),1)
+        self.assertFalse(self.tasks[0].submit)
+        rows=[candidate('1','poblacion','San Pedro','San Pedro','Albacete','Castilla-La Mancha'),
+              candidate('2','poblacion','San Pedro','Lugo','Lugo','Galicia')]
+        with patch.object(ls,'_request',return_value=rows):
+            self.assertTrue(self.tasks[0].run())
+            self.tasks[0].finished(True)
+        self.assertEqual(self.canvas.extent(),original)
+        self.assertEqual(len(self.widget._model.stringList()),2)
+        self.widget._completer.activated[str].emit(self.widget._model.stringList()[1])
+        self.assertEqual(len(self.tasks),2)
+        self.assertEqual(self.tasks[-1].value.identifier,'2')
+        self.assertTrue(self.tasks[-1].resolve)
+        self.widget.search()
+        self.assertEqual(len(self.tasks),2)
+
+    def test_popup_keyboard_enter_resolves_highlighted_locality(self):
+        self.window.show()
+        self.window.activateWindow()
+        self.widget.field.setFocus()
+        self.app.processEvents()
+        self.widget.field.setText('San Pedro')
+        rows=[candidate('1','poblacion','San Pedro','San Pedro','Albacete','Castilla-La Mancha'),
+              candidate('2','poblacion','San Pedro','Lugo','Lugo','Galicia')]
+        with patch.object(ls,'_request',return_value=rows):
+            matches=ls.search_localities('San Pedro')
+        self.widget._display_suggestions('San Pedro',matches)
+        popup=self.widget._completer.popup()
+        self.assertTrue(popup.isVisible())
+        popup.setCurrentIndex(popup.model().index(1,0))
+        QTest.keyClick(self.widget.field,Qt.Key_Return)
+        self.assertEqual(len(self.tasks),1)
+        self.assertEqual(self.tasks[0].value.identifier,'2')
+        self.assertTrue(self.tasks[0].resolve)
+
+    def test_enter_submits_running_suggestion_without_duplicate_query(self):
+        self.widget.field.setText('Madrid')
+        self.widget._suggest()
+        self.assertFalse(self.tasks[0].submit)
+        self.widget.search()
+        self.assertTrue(self.tasks[0].submit)
+        self.assertEqual(len(self.tasks),1)
 
     def test_stale_response_and_no_result_do_not_move_map(self):
         self.widget.field.setText('Valladolid'); self.widget.search()
