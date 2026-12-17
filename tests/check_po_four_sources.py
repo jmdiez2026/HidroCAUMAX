@@ -170,6 +170,68 @@ with TemporaryDirectory() as tmp:
 
     assert picks==([2,3] if src=='siose' else [2]),(src,picks)
  hi.dispose()
+ from caumax_consulta.po_comparison import PoComparison
+ project=QgsProject.instance()
+ root=project.layerTreeRoot()
+ compare=PoComparison(f)
+ compare.sync()
+ assert w.po_comparison_row.isEnabled()
+ original=list(root.layerOrder())
+ for custom in (False,True):
+    root.setHasCustomLayerOrder(custom)
+    if custom:
+        root.setCustomLayerOrder(original[::-1])
+    order=list(root.layerOrder())
+    w.po_satellite_check.click()
+    assert compare.saved and compare.saved[1]
+    satellite=project.mapLayer(compare.saved[0])
+    assert satellite.isValid() and satellite.name()=='Google Satellite'
+    for i,src in enumerate(('siose','internal','miteco500','adr100')):
+        w.po_source_checks[src].click()
+        wait()
+        crop=compare.crop()
+        layers=list(root.layerOrder())
+        assert layers[layers.index(crop)+1]==satellite
+        assert all(root.findLayer(l.id()).isVisible()==(l==crop) for l in original)
+        assert root.findLayer(satellite.id()).isVisible()
+        values={l.id():l.renderer().opacity() for l in original if l!=crop}
+        for v in (0,100,23+i):
+            w.po_transparency.setValue(v)
+            assert abs(crop.renderer().opacity()-(1-v/100))<1e-6
+            assert w.po_transparency_percent.text()==f'{v} %'
+        assert all(abs(l.renderer().opacity()-values[l.id()])<1e-6 for l in original if l!=crop)
+    w.po_satellite_check.click()
+    wait()
+    assert list(root.layerOrder())==order
+    assert not compare.saved
+    assert all(root.findLayer(l.id()).isVisible() for l in original)
+ root.setHasCustomLayerOrder(False)
+ group=root.addGroup('Fondo de prueba')
+ bg=QgsRasterLayer(str(d/'b.tif'),'Satélite existente','gdal')
+ bg.setCustomProperty('HidroCAUMAX/service_id','google_satellite')
+ project.addMapLayer(bg,False)
+ group.addLayer(bg).setItemVisibilityChecked(False)
+ w.po_satellite_check.click()
+ wait()
+ assert compare.saved[0]==bg.id() and not compare.saved[1]
+ assert root.findLayer(bg.id()).isVisible()
+ w.po_satellite_check.click()
+ wait()
+ assert root.findLayer(bg.id()).parent()==group and not root.findLayer(bg.id()).isVisible()
+ project.removeMapLayer(bg.id())
+ root.removeChildNode(group)
+ w.po_source_checks['siose'].click()
+ wait()
+ assert w.po_transparency.value()==23
+ w.po_satellite_check.click()
+ wait()
+ hidden=f.layers.pop('po')
+ w.po_source_checks['adr100'].click()
+ wait()
+ assert not w.po_comparison_row.isEnabled() and not compare.saved
+ f.layers['po']=hidden
+ compare.dispose()
+ print('Controles de transparencia y orden de Google Satellite correctos.')
  canvas.close()
  for lyr in list(f.layers.values())+[ui.layer('po')]:
     QgsProject.instance().removeMapLayer(lyr.id())

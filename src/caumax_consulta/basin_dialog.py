@@ -519,6 +519,8 @@ class BasinDialog(QDialog):
         self._internal_po_controller = InternalPoController(self)
         from .internal_po_highlight import InternalPoHighlight
         self._internal_po_highlight = InternalPoHighlight(self)
+        from .po_comparison import PoComparison
+        self._po_comparison = PoComparison(self)
         from .igme_hydrogeology_controller import IgmeHydrogeologyController
         self._igme_hydrogeology_controller = IgmeHydrogeologyController(self)
         # P₀ and all six precipitation means are computed automatically in
@@ -5397,6 +5399,7 @@ class BasinDialog(QDialog):
         self._torrentiality_controller.dispose(preserve_generated_files=preserve_generated_files)
         self._erosivity_controller.dispose(preserve_generated_files=preserve_generated_files)
         self.terrain_raster_panel.dispose()
+        self._po_comparison.dispose()
         self._internal_po_highlight.dispose()
         self._internal_po_controller.dispose()
         for section in self.basin_hydrology_widget.po_reference_panels.values():

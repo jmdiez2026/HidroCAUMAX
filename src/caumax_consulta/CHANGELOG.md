@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.174 · Transparencia de P₀ y comparación con Google Satellite (17/12/2026)
+
+- En IC-5.2 y SNCZI el deslizador controla el recorte de P₀ activo de 0 a 100 % de transparencia, sin cambiar celdas ni estadísticas.
+- Google Satellite se sitúa justo debajo del recorte seleccionado. Durante la comparación se ocultan los otros recortes de P₀ del diálogo. Al terminar se restituye su visibilidad y el fondo anterior.
+- Se comprueban las cuatro fuentes, el orden personalizado y la recuperación de una capa de satélite existente.
+
 # HidroCAUMAX 1.0.173 · Cuatro fuentes de P₀, tabla y selección en QGIS (17/12/2026)
 
 - MITECO y AdrLBallesteros en la fila superior. CLC y SIOSE-AR en la inferior con resolución del MDT, título idéntico al check y una barra de acciones.

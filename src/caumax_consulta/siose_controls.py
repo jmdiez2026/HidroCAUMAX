@@ -25,6 +25,8 @@ def explanation(parent):
 
 def install(w):
     panel=w._internal_panel
+    from .po_comparison import install_row
+    install_row(w)
     group=w.p0_group
     check=QCheckBox('HidroCAUMAX SIOSE-AR · Capa MDT',group)
     check.setStyleSheet(w.po_source_checks['internal'].styleSheet())
