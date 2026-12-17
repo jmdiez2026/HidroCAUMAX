@@ -2,7 +2,7 @@
 from pathlib import Path
 
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import QObject, Qt, QTimer
+from qgis.PyQt.QtCore import QObject, Qt, QTimer, QEvent, QItemSelectionModel
 from qgis.PyQt.QtGui import QColor, QPixmap
 from qgis.core import (
     Qgis, QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsCsException,
@@ -16,7 +16,7 @@ from .delineation_cleanup import register_overlay, remove_overlay
 
 _KIND = 'po_internal'
 _FIELDS = ('group', 'code', 'description', 'slope', 'tillage')
-_RESULTS = {_KIND: 'po_internal_result', 'po': 'p0_result', 'po500': 'po_miteco_result'}
+_RESULTS = {'po_siose':'po_siose_result', _KIND: 'po_internal_result', 'po': 'p0_result', 'po500': 'po_miteco_result'}
 
 
 class _SelectionTask(QgsTask):
@@ -69,7 +69,9 @@ def _mask_layer(path, fingerprint, selection):
     dataset, labels = open_classes(path, fingerprint)
     dataset = None
     ids = {index for index, label in enumerate(labels) if isinstance(label, dict) and
-           not label.get('parts') and tuple(label.get(key) for key in _FIELDS[:len(selection)]) == selection}
+           not label.get('parts') and any(
+               tuple(part.get(key) for key in _FIELDS[:len(selection)]) == selection
+               for part in label.get('fractions') or [label])}
     if not ids:
         raise ValueError('No se encuentra esta clase en el ráster de Po actual.')
     layer = QgsRasterLayer(str(Path(path).with_suffix('.classes.tif')), 'Selección de Po', 'gdal')
@@ -140,8 +142,77 @@ class InternalPoHighlight(QObject):
         if hasattr(self.widget, '_internal_panel'):
             self._connections.append((self.widget._internal_panel.details_button.toggled,
                                       lambda opened: self._collapsed(opened, _KIND)))
+        if hasattr(self.widget,'siose_controls'):
+            ui=self.widget.siose_controls
+            self._tables['po_siose']=ui.table
+            self._connections.extend([
+                (ui.table.highlight_requested,lambda row:self.toggle(row,'po_siose')),
+                (ui.details.toggled,lambda opened:self._collapsed(opened,'po_siose'))])
         for signal, callback in self._connections:
             signal.connect(callback)
+        self._pressed=None
+        self.canvas.viewport().installEventFilter(self)
+
+    def layer(self,kind):
+        if kind=='po_siose':
+            return self.widget.siose_controls.layer('po')
+        return self.dialog._active_clip_layer(kind)
+
+    def eventFilter(self,watched,event):
+        if event.type() not in (QEvent.MouseButtonPress,QEvent.MouseButtonRelease):
+            return False
+        from qgis.gui import QgsMapToolPan
+        tool=self.canvas.mapTool()
+        if event.modifiers()!=Qt.NoModifier or (tool is not None and not isinstance(tool,QgsMapToolPan)):
+            self._pressed=None
+            return False
+        if event.button()!=Qt.LeftButton or self.dialog._disposed or not self.widget.p0_group.isVisible():
+            return False
+        if event.type()==QEvent.MouseButtonPress:
+            self._pressed=event.pos()
+            return False
+        start,self._pressed=self._pressed,None
+        if start is None or (event.pos()-start).manhattanLength()>3:
+            return False
+        try:
+            self.pick(event.pos())
+        except (ValueError,RuntimeError,OSError,QgsCsException,TypeError,IndexError,KeyError) as error:
+            self._error(error)
+        return False
+
+    def pick(self,pos):
+        from .po_pick import matching_rows
+        source=self.widget.selected_po_source()
+        kind=self.dialog._po_kind(source)
+        layer=self.layer(kind)
+        current=self.dialog.iface.activeLayer()
+        if current is None or current.isEditable():
+            return
+        if current!=layer and not (kind=='po_siose' and current==self.widget.siose_controls.layer('vector')):
+            return
+        node=self.project.layerTreeRoot().findLayer(current.id())
+        if node is None or not node.isVisible():
+            return
+        table=self._tables[kind]
+        point=self.canvas.getCoordinateTransform().toMapCoordinates(pos.x(),pos.y())
+        matches=matching_rows(self.dialog.analysis,self.widget._state,kind,table._rows,point,
+                              self.canvas.mapSettings().destinationCrs(),self.project)
+        self.clear()
+        table.clearSelection()
+        if not matches:
+            return
+        if kind=='po_siose':
+            button=self.widget.siose_controls.details
+        elif kind==_KIND:
+            button=self.widget._internal_panel.details_button
+        else:
+            button=self.widget.po_reference_panels[source].details_button
+        button.setChecked(True)
+        model=table.selectionModel()
+        for row in matches:
+            model.select(table.model().index(row,2),QItemSelectionModel.Select|QItemSelectionModel.Rows)
+        table.scrollToItem(table.item(matches[0],2),table.PositionAtCenter)
+
 
     def _collapsed(self, opened, kind):
         if not opened and kind == self._kind:
@@ -166,14 +237,18 @@ class InternalPoHighlight(QObject):
         self._selection = selection
         self._source = self._identity(state)
         try:
-            if self.dialog._active_clip_layer(kind) is None and not self._clipping():
+            if kind=='po_siose':
+                if self.layer(kind) is None:
+                    info=state['po_siose_info']
+                    self.widget.siose_controls.display(info['clip'],info['buffer_metres'])
+            elif self.layer(kind) is None and not self._clipping():
                 if result.get('edited_clip_path'):
                     self.dialog._show_edited_crop(kind, result)
                 elif kind == _KIND:
                     self.dialog._clip_po_to_basin(kind)
                 else:
                     self.dialog._start_official_crop(kind, source=result['source_path'], preview_only=True)
-            if kind != _KIND:
+            if kind in ('po','po500'):
                 internal = state.get('po_internal_result')
                 if not any(row.get('internal_po') is not None for row in self._tables[kind]._rows):
                     internal = None
@@ -234,7 +309,7 @@ class InternalPoHighlight(QObject):
     def _render(self):
         if self._selection is None or self.dialog._disposed or sip.isdeleted(self.canvas):
             return
-        layer = self.dialog._active_clip_layer(self._kind)
+        layer = self.layer(self._kind)
         if layer is None:
             if self._clipping():
                 self._timer.start(80)
@@ -247,6 +322,7 @@ class InternalPoHighlight(QObject):
                 if node is not None and not node.isVisible():
                     node.setItemVisibilityCheckedParentRecursive(True)
                 self._layer_id = layer.id()
+                self.dialog.iface.setActiveLayer(layer)
             if self._task is not None:
                 return
             if self._mask is None:
@@ -295,6 +371,8 @@ class InternalPoHighlight(QObject):
         self._mask = self._selection = self._source = self._layer_id = None
 
     def dispose(self):
+        if self.canvas is not None and not sip.isdeleted(self.canvas):
+            self.canvas.viewport().removeEventFilter(self)
         self.clear()
         for signal, callback in self._connections:
             try:

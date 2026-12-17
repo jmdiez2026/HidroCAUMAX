@@ -267,6 +267,13 @@ class Clc2000Widget(QGroupBox):
     def use_combined_table(self, table):
         """Keep CLC keys and selection signals available behind the combined Po table."""
         self.table.linked_view = table
+        self._layout.setSpacing(2)
+        self.transparency.layout().setSpacing(2)
+        self.transparency.slider.setMinimumWidth(38)
+        self.wms_button.setMinimumWidth(self.wms_button.sizeHint().width())
+        for button in (self.clip_button, self.edit_button, self.export_button):
+            button.setStyleSheet('QPushButton {padding: 1px 2px; min-height: 0px;}')
+            button.setIconSize(QSize(14,14))
         self.table.hide()
         self._layout.removeWidget(self._actions)
         self._layout.addWidget(self._actions, 0, 0, 1, 2, Qt.AlignLeft)
@@ -274,7 +281,7 @@ class Clc2000Widget(QGroupBox):
 
     def fit_combined_controls(self, width):
         widths = [button.sizeHint().width() for button in self._buttons]
-        for columns in (len(widths), 3, 2, 1):
+        for columns in (3, 2, 1):
             required = sum(max(widths[c::columns]) for c in range(columns))
             if required + (columns - 1) * 2 + 12 <= width:
                 break

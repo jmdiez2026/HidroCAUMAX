@@ -1,0 +1,510 @@
+"""One active P0 source, four independent results and two land-cover panels."""
+from pathlib import Path
+from uuid import uuid4
+from qgis.PyQt.QtCore import Qt
+from qgis.PyQt.QtWidgets import (QCheckBox,QFileDialog,QGroupBox,QHBoxLayout,QLabel,
+    QMenu,QMessageBox,QPushButton,QSpinBox,QToolButton,QVBoxLayout,QWidget)
+from qgis.core import QgsProject,QgsRasterLayer
+from .clc2000_widget import Clc2000Widget
+from .internal_po_widget import InternalPoTable,detail_button
+from .internal_po_interpretation import interpret_internal_po
+
+
+def explanation(parent):
+    box=QGroupBox('Interpretación del umbral de escorrentía',parent)
+    row=QVBoxLayout(box)
+    row.setContentsMargins(6,4,6,5)
+    label=QLabel(box)
+    label.setTextFormat(Qt.PlainText)
+    label.setWordWrap(True)
+    row.addWidget(label)
+    parent.layout().addWidget(box)
+    box.hide()
+    return box,label
+
+
+def install(w):
+    panel=w._internal_panel
+    group=w.p0_group
+    check=QCheckBox('HidroCAUMAX SIOSE-AR · Capa MDT',group)
+    check.setStyleSheet(w.po_source_checks['internal'].styleSheet())
+    check.setObjectName('HidroCAUMAXPoSource_siose')
+    w._po_source_group.addButton(check)
+    w.po_source_checks['siose']=check
+    check.toggled.connect(lambda yes:w.set_po_source('siose') if yes else None)
+    for name in ('label','statistics_label','coverage_label'):
+        item=QLabel(group)
+        item.setWordWrap(True)
+        setattr(w,'po_siose_'+name,item)
+    w.po_siose_coverage_label.hide()
+    w.siose_widget=box=Clc2000Widget(w)
+    box.setObjectName('HidroCAUMAXSioseAR')
+    box.setTitle('Usos del suelo SIOSE AR')
+    box.transparency.slider.setObjectName('HidroCAUMAXTransparencySioseAR')
+    box.transparency.slider.setAccessibleName('Transparencia de SIOSE AR')
+    box.clip_button.setToolTip('Recortar un GeoPackage provincial SIOSE AR a la cuenca.')
+    box.export_button.setToolTip('Exportar la copia vectorial de trabajo a GeoPackage.')
+    box.wms_button.setDefaultAction(None)
+    box.wms_button.setMenu(None)
+    box.wms_button.setText('Abrir WMS')
+    box.wms_button.setIcon(w.clc2000_widget.wms_button.icon())
+    box.wms_button.setToolTip('WMS IGN multiescala. SIOSE AR se visualiza a escalas de detalle.')
+    box.wms_button.setObjectName('HidroCAUMAXSioseWms')
+    box.set_status('Fuente: SIOSE AR · IGN')
+    layout=w.layout()
+    i=layout.indexOf(w.clc2000_widget)
+    layout.removeWidget(w.clc2000_widget)
+    pair=QHBoxLayout()
+    pair.setSpacing(6)
+    pair.addWidget(box,1)
+    pair.addWidget(w.clc2000_widget,1)
+    layout.insertLayout(i,pair)
+    w.siose_controls=SioseControls(w)
+    box.use_combined_table(w.siose_controls.table)
+    for ref in panel.references.values():
+        w._soil_groups_layout.addWidget(ref,0,0,1,3)
+        ref.interpretation_box,ref.interpretation=explanation(ref)
+        ref.height_changed.connect(lambda r=ref:refresh_reference(r))
+        ref.height_changed.connect(w._fit_internal_height,Qt.QueuedConnection)
+
+
+def refresh_reference(ref):
+    stats=ref._context[1] if ref._context else None
+    rows=ref.table._rows
+    message=''
+    if stats and rows:
+        low=min(r['po'] for r in rows)
+        high=max(r['po'] for r in rows)
+        first=sum(r['percent'] for r in rows if r['po']==low)
+        def fmt(v):
+            return f'{v:.2f}'.replace('.',',')
+        message=(f"{ref._title} · P₀ medio {fmt(stats['mean_mm'])} mm sobre el "
+                 f"{fmt(100*stats['valid_fraction'])} % de la cuenca. "
+                 f"El umbral mínimo de {fmt(low)} mm ocupa el {fmt(first)} % de la cuenca. "
+                 f"El máximo es {fmt(high)} mm.")
+        if any(r.get('internal_po') is not None for r in rows):
+            message+=' Los usos y grupos corresponden al cruce auxiliar con CLC2000 y HYSOGs.'
+        else:
+            message+=' El ráster por sí solo no identifica los usos ni los grupos hidrológicos.'
+    ref.interpretation.setText(message)
+    ref.interpretation_box.setVisible(bool(message))
+
+
+class SioseTable(InternalPoTable):
+    def _fit(self):
+        super()._fit()
+        if self.item(0,1):
+            self.item(0,1).setText('SIOSE AR · SNCZI')
+
+    def _tooltip(self,row,column):
+        return f"Pulse para destacar en QGIS · {row['description']} · SNCZI {row['code']} · {row['po']:.3f} mm"
+
+
+class SioseControls:
+    def __init__(self,w):
+        self.w=w
+        self.box=w.siose_widget
+        self.controller=None
+        self.key=self.path=self.inventory=self.ring=None
+        self.ids={}
+        self.project=QgsProject.instance()
+        self.recheck=None
+        self.style=None
+        bar=QWidget(w.p0_group)
+        row=QHBoxLayout(bar)
+        row.setContentsMargins(0,0,0,0)
+        row.setSpacing(2)
+        w._po_action_bars['siose']=bar
+        self.buffer=QCheckBox('Buffer',bar)
+        self.distance=QSpinBox(bar)
+        self.distance.setRange(1,10000)
+        self.distance.setValue(500)
+        self.distance.setSuffix(' m')
+        self.distance.setEnabled(False)
+        self.buffer.toggled.connect(self.distance.setEnabled)
+        for key in ('clip','edit','ramp','export'):
+            other=getattr(w,'po_internal_'+key+'_button')
+            button=QPushButton(other.icon(),other.text(),bar)
+            button.setAutoDefault(False)
+            button.setIconSize(other.iconSize())
+            button.setStyleSheet(other.styleSheet())
+            row.addWidget(button)
+            w._po_buttons.append(button)
+            setattr(self,key,button)
+            if key=='clip':
+                row.addWidget(self.buffer)
+                row.addWidget(self.distance)
+        row.addStretch()
+        self.clip.setToolTip('Calcular y recortar P₀ con el inventario SIOSE AR revisado.')
+        from .po_style import ramp_labels
+        menu=QMenu(self.ramp)
+        for k,title in ramp_labels('po_internal'):
+            menu.addAction(title).triggered.connect(lambda _,key=k:self.call(self.recolor,key))
+        self.ramp.setMenu(menu)
+        self.panel=QWidget(w.p0_group)
+        layout=QVBoxLayout(self.panel)
+        layout.setContentsMargins(0,0,0,0)
+        heading=QHBoxLayout()
+        self.title=label=QLabel('HidroCAUMAX SIOSE-AR · Capa MDT',self.panel)
+        label.setWordWrap(True)
+        label.setStyleSheet('font-weight:bold')
+        heading.addWidget(label,1)
+        self.details=detail_button(self.panel,'SIOSE AR',expanded=True)
+        heading.addWidget(self.details)
+        self.calculate=w._internal_panel.siose_button
+        self.calculate.setText('Calcular / ajustar uso')
+        heading.addWidget(self.calculate)
+        layout.addLayout(heading)
+        self.table=SioseTable(self.panel)
+        self.table.setObjectName('HidroCAUMAXSioseTable')
+        self.details.toggled.connect(self.table.setVisible)
+        self.table.height_changed.connect(w._fit_internal_height,Qt.QueuedConnection)
+        layout.addWidget(self.table)
+        self.status=QLabel(self.panel)
+        self.status.setWordWrap(True)
+        layout.addWidget(self.status)
+        self.explain,self.text=explanation(self.panel)
+        w._soil_groups_layout.addWidget(self.panel,0,0,1,3)
+        self.panel.hide()
+        bar.hide()
+
+    def connect_controller(self,c):
+        self.controller=c
+        self.parent=c.dialog
+        for button,method in ((self.box.wms_button,self.wms),(self.box.clip_button,self.load),
+                              (self.box.edit_button,self.vector_edit),(self.box.export_button,self.vector_export),
+                              (self.clip,self.run),(self.calculate,self.run),
+                              (self.edit,self.raster_edit),(self.export,self.raster_export)):
+            button.clicked.connect(lambda _,fn=method:self.call(fn))
+        self.box.buffer_changed.connect(self.show_ring)
+        self.buffer.toggled.connect(self.show_buffer)
+        self.distance.editingFinished.connect(self.show_buffer)
+        self.w.po_source_changed.connect(self.selected)
+
+    def call(self,fn,*args):
+        try:
+            return fn(*args)
+        except Exception as exc:
+            QMessageBox.warning(self.parent,'SIOSE AR',str(exc))
+
+    def selected(self,source):
+        highlight=getattr(self.parent,'_internal_po_highlight',None)
+        if highlight:
+            highlight.clear()
+        if source not in ('internal','siose') or self.w._busy:
+            return
+        prefix='po_'+source
+        record=self.w._state.get(prefix+'_result')
+        if not record:
+            if source=='siose':
+                self.call(self.run)
+            return
+        path=Path(record['source_path'])
+        if not path.is_file() or not path.with_suffix('.classes.tif').is_file():
+            return  # Keep the saved, offline breakdown.
+        from qgis.core import QgsApplication,QgsTask
+        from qgis.PyQt import sip
+        from .internal_po import internal_po_statistics
+        from .po_reference_breakdown import _edit,_changes
+        analysis=self.parent.analysis
+        def recalculate(task):
+            grid=_edit(analysis,record,'po_internal')
+            changes={}
+            if grid is not None:
+                h,w=grid.valid.shape
+                y,x=grid.origin
+                changes={(r+y,c+x):v for r,c,v in _changes(grid,x,y,w,h)}
+            return internal_po_statistics(analysis,path,overrides=changes,cancelled=task.isCanceled)
+        def finished(error,result=None):
+            if (sip.isdeleted(self.w) or self.controller._disposed or not self.recheck
+                    or self.recheck[1] is not job):
+                return
+            self.recheck=None
+            state=self.w.snapshot()
+            if (not state or self.parent.analysis is not analysis or state['po_source']!=source
+                    or state.get(prefix+'_result')!=record):
+                return
+            if error or not result:
+                message='No se pudo actualizar la tabla. Se conserva el último resultado. '+str(error or '')
+                if source=='siose':
+                    self.status.setText(message)
+                else:
+                    self.w.set_internal_po_status(message)
+                return
+            stats=dict(record)
+            for key,value in result['stats'].items():
+                if key!='notes':
+                    stats[key]=value
+            state[prefix+'_result']=stats
+            state.setdefault(prefix+'_info',{})['rows']=result['rows']
+            from .basin_hydrology_widget import _normalise
+            self.w._apply(_normalise(state))
+        job=QgsTask.fromFunction('HidroCAUMAX · Recalcular P₀',recalculate,on_finished=finished)
+        self.recheck=source,job
+        if not QgsApplication.taskManager().addTask(job):
+            self.recheck=None
+
+    def refresh(self,state):
+        w=self.w
+        a=w._analysis
+        key=(state.get('basin_fingerprint'),getattr(a,'cell_width',None),getattr(a,'cell_height',None))
+        if self.key!=key:
+            self.inventory=self.ring=self.path=None
+            self.key=key
+            for name in ('po','vector','ring'):
+                old=self.layer(name)
+                if old and not old.isEditable():
+                    node=self.project.layerTreeRoot().findLayer(old.id())
+                    if node:
+                        node.setItemVisibilityChecked(False)
+                self.ids.pop(name,None)
+            self.box.buffer_check.setChecked(False)
+            self.box.edit_button.setText('Editar capa')
+            self.box.set_status('Fuente: SIOSE AR · IGN')
+        info=state.get('po_siose_info',{})
+        if info and tuple(info.get('resolution',()))!=key[1:]:
+            state.pop('po_siose_result',None)
+            state.pop('po_siose_info',None)
+            info={}
+        stats=state.get('po_siose_result')
+        w._refresh_po_statistics(stats,w.po_siose_label,w.po_siose_statistics_label,w.po_siose_coverage_label)
+        active=w.selected_po_source()
+        w._internal_panel.setVisible(active=='internal')
+        self.panel.setVisible(active=='siose')
+        for name,ref in w.po_reference_panels.items():
+            ref.setVisible(name==active)
+        rows=info.get('rows',[])
+        self.table.set_rows(rows)
+        self.table.item(0,1).setText('SIOSE AR · SNCZI')
+        self.table.setVisible(bool(rows) and self.details.isChecked())
+        self.text.setText(interpret_internal_po(stats,info))
+        self.explain.setVisible(bool(self.text.text()))
+        self.status.setText('Las mezclas se desglosan por superficie. El mapa señala el polígono compartido.' if rows else
+                            'Calcule P₀ con un GeoPackage SIOSE AR y confirme las equivalencias.')
+        self.actions(state)
+        if self.recheck and self.recheck[0]!=active:
+            self.recheck[1].cancel()
+            self.recheck=None
+
+    def actions(self,state):
+        w=self.w
+        stats=state.get('po_siose_result')
+        info=state.get('po_siose_info',{})
+        ready=bool(state and w._analysis and not w._busy)
+        self.clip.setEnabled(ready)
+        self.calculate.setEnabled(ready)
+        self.box.set_actions_enabled(clip=ready,edit=ready and bool(self.inventory),
+            export=ready and bool(self.inventory),buffer=bool(self.ring and self.ring[0]))
+        for btn in (self.edit,self.export,self.ramp):
+            btn.setEnabled(bool(ready and stats and info.get('clip')))
+
+    def layer(self,kind):
+        return self.project.mapLayer(self.ids.get(kind,''))
+
+    def publish(self,kind,layer):
+        previous=self.layer(kind)
+        if not layer.isValid():
+            raise ValueError('QGIS no pudo abrir '+layer.name())
+        if previous and previous.isEditable():
+            raise ValueError('Guarde antes los cambios de la capa anterior.')
+        self.project.addMapLayer(layer)
+        self.ids[kind]=layer.id()
+        if previous:
+            self.project.removeMapLayer(previous.id())
+        if kind!='po':
+            self.box.transparency.bind(kind,self.project,layer)
+        if kind!='ring':
+            self.parent.iface.setActiveLayer(layer)
+
+    def wms(self):
+        from .clc2000_wms import _uri
+        # Separate layer so that transparency never propagates to the CLC card.
+        layer=QgsRasterLayer(_uri(False),'SIOSE AR · IGN · Coberturas multiescala','wms')
+        layer.setCustomProperty('HidroCAUMAX/siose_wms',True)
+        self.publish('wms',layer)
+
+    def load(self):
+        from .siose_ar_dialog import _run
+        from .siose_layers import load_pair,layer_for
+        analysis=self.parent.analysis
+        if not analysis or self.parent._resolution_pending:
+            raise ValueError('Seleccione una cuenca con MDT.')
+        if self.layer('vector') and self.layer('vector').isEditable():
+            raise ValueError('Guarde la edición antes de cambiar de recorte.')
+        path,_=QFileDialog.getOpenFileName(self.parent,'SIOSE AR · GeoPackage provincial','','GeoPackage (*.gpkg)')
+        if not path:
+            return False
+        metres=self.distance.value()
+        pair=_run(self.parent,'Recortando SIOSE AR…',
+                  lambda task:load_pair(path,analysis,metres,task.isCanceled))
+        if not pair or self.parent.analysis is not analysis:
+            return False
+        layer=layer_for(pair[0],analysis,'HidroCAUMAX · SIOSE AR · Cuenca')
+        self.publish('vector',layer)
+        if self.layer('ring'):
+            self.project.removeMapLayer(self.ids.pop('ring'))
+        self.path,self.metres=path,metres
+        self.inventory,self.ring=pair
+        self.box.buffer_check.setChecked(False)
+        self.box.buffer_check.setToolTip(f'Franja exterior de {metres} m. Se excluye de la media.')
+        self.box.set_status(f'SIOSE AR · {len(self.inventory[0])} polígonos · {metres} m de contexto')
+        self.invalidate()
+        return True
+
+    def invalidate(self):
+        if self.layer('po'):
+            self.project.removeMapLayer(self.ids.pop('po'))
+        state=self.w.snapshot()
+        for key in ('po_siose_result','po_siose_info'):
+            state.pop(key,None)
+        self.w._apply(state)
+
+    def show_ring(self,checked):
+        if checked and not self.layer('ring') and self.ring and self.ring[0]:
+            from .siose_layers import layer_for
+            layer=layer_for(self.ring,self.parent.analysis,f'SIOSE AR · Buffer {self.metres} m')
+            layer.setReadOnly(True)
+            self.publish('ring',layer)
+        layer=self.layer('ring')
+        if layer:
+            node=self.project.layerTreeRoot().findLayer(layer.id())
+            if node:
+                node.setItemVisibilityChecked(checked)
+
+    def vector_edit(self):
+        from .siose_layers import from_layer
+        layer=self.layer('vector')
+        if not layer:
+            raise ValueError('Vuelva a recortar la capa SIOSE AR.')
+        if not layer.isEditable():
+            self.parent.iface.setActiveLayer(layer)
+            if not layer.startEditing():
+                raise ValueError('No se pudo iniciar la edición.')
+            self.box.edit_button.setText('Guardar edición')
+            self.parent.iface.showAttributeTable(layer)
+            return
+        inventory=from_layer(layer,self.parent.analysis)
+        if not layer.commitChanges():
+            raise ValueError(' '.join(layer.commitErrors()))
+        self.inventory=inventory
+        self.box.edit_button.setText('Editar capa')
+        self.invalidate()
+        if self.w.selected_po_source()=='siose':
+            self.run()
+
+    def vector_export(self):
+        from .siose_layers import export_layer
+        layer=self.layer('vector')
+        if not layer or layer.isEditable():
+            raise ValueError('Recorte la capa y guarde primero las ediciones.')
+        target,_=QFileDialog.getSaveFileName(self.parent,'Exportar recorte SIOSE AR','SIOSE_AR.gpkg','GeoPackage (*.gpkg)')
+        if target:
+            path=Path(target).with_suffix('.gpkg')
+            if path.exists() or path.is_symlink():
+                raise ValueError('Elija un GeoPackage nuevo.')
+            export_layer(layer,path,self.project)
+
+    def run(self):
+        from .siose_ar_dialog import calculate
+        from .siose_layers import from_layer,load_pair
+        if not self.inventory and not self.load():
+            return
+        layer=self.layer('vector')
+        if layer:
+            if layer.isEditable():
+                raise ValueError('Guarde la edición antes de calcular.')
+            self.inventory=from_layer(layer,self.parent.analysis)
+        metres=self.distance.value() if self.buffer.isChecked() else 0
+        if metres and metres!=self.metres:
+            from .siose_ar_dialog import _run
+            a=self.parent.analysis
+            pair=_run(self.parent,'Recalculando la franja…',lambda t:load_pair(self.path,a,metres,t.isCanceled))
+            if not pair or self.parent.analysis is not a:
+                return
+            self.ring=pair[1]
+            self.metres=metres
+            self.box.buffer_check.setChecked(False)
+            if self.layer('ring'):
+                self.project.removeMapLayer(self.ids.pop('ring'))
+            self.box.set_status(f'SIOSE AR · {len(self.inventory[0])} polígonos · {metres} m de contexto')
+        calculate(self.controller)
+
+    def accept_result(self,result,metres,clip,log):
+        from .basin_hydrology_widget import _normalise
+        a=self.parent.analysis
+        state=self.w.snapshot()
+        state['po_siose_result']=result['stats']
+        state['po_siose_info']=dict(rows=result['rows'],clip=str(clip),log=str(log),
+            buffer_metres=metres,resolution=[a.cell_width,a.cell_height])
+        state=_normalise(state)
+        self.display(clip,metres)
+        self.w._apply(state)
+
+    def display(self,clip,metres):
+        from .po_style import apply_raster_style
+        path=clip
+        if metres:
+            from .crop_buffer_view import build_buffer_view
+            a=self.parent.analysis
+            path,_=build_buffer_view(clip,a.geometry_wkb,a.crs_wkt,all_touched=True)
+        layer=QgsRasterLayer(str(path),'HidroCAUMAX · P₀ SIOSE AR (mm)','gdal')
+        if not layer.isValid():
+            raise ValueError('No se pudo abrir el recorte P₀.')
+        apply_raster_style(layer,key=self.style,kind='po_internal')
+        if metres:
+            layer.renderer().setAlphaBand(-1 if self.buffer.isChecked() else 2)
+        self.publish('po',layer)
+
+    def recolor(self,key):
+        from .po_style import apply_raster_style
+        info=self.w._state['po_siose_info']
+        self.style=key
+        layer=self.layer('po')
+        if not layer:
+            self.display(info['clip'],info['buffer_metres'])
+        else:
+            apply_raster_style(layer,key=key,kind='po_internal')
+            self.show_buffer()
+
+    def show_buffer(self,*args):
+        info=(self.w._state or {}).get('po_siose_info',{})
+        metres=info.get('buffer_metres')
+        if self.buffer.isChecked() and info and metres!=self.distance.value():
+            self.status.setText('Pulse Recorte capa Po para calcular la nueva franja.')
+        if self.layer('po') and metres:
+            layer=self.layer('po')
+            layer.renderer().setAlphaBand(-1 if self.buffer.isChecked() else 2)
+            layer.triggerRepaint()
+
+    def raster_export(self):
+        from .po_clip import export_po_clip
+        state=self.w._state
+        name,_=QFileDialog.getSaveFileName(self.parent,'Exportar P₀ SIOSE AR','Po_SIOSE_AR.tif','GeoTIFF (*.tif)')
+        if name:
+            export_po_clip(state['po_siose_info']['clip'],Path(name).with_suffix('.tif'),
+                           expected_sha256=state['po_siose_result'].get('edited_clip_sha256'))
+
+    def raster_edit(self):
+        from .crop_edit import read_edit_grid,_prepare_edited_clip
+        from .crop_editor_dialog import CropEditorDialog
+        from .siose_ar_dialog import _run
+        from .crop_buffer_view import basin_cell_mask
+        from qgis.core import QgsCoordinateReferenceSystem
+        a=self.parent.analysis
+        state=self.w._state
+        info=state['po_siose_info']
+        stats=state['po_siose_result']
+        grid=read_edit_grid(info['clip'],stats['source_path'],'po_internal',state['basin_fingerprint'],
+                            expected_sha256=stats.get('edited_clip_sha256'))
+        mask=basin_cell_mask(grid,a.geometry_wkb,a.crs_wkt,all_touched=True) if grid.buffered else None
+        dlg=CropEditorDialog(grid,'P₀ SIOSE AR',self.parent,canvas=self.parent.iface.mapCanvas(),
+            native_crs=QgsCoordinateReferenceSystem.fromWkt(grid.crs_wkt),basin_mask=mask)
+        if not dlg.exec_() or not dlg.model.edits or a is not self.parent.analysis:
+            return
+        target=Path(info['clip']).with_name('P0_SIOSE_edit_'+uuid4().hex[:12]+'.tif')
+        edits=dict(dlg.model.edits)
+        rows=[]
+        data=_run(self.parent,'Recalculando P₀ SIOSE AR…',lambda task:_prepare_edited_clip(
+            a,grid,edits,target,cancelled=task.isCanceled,progress=task.setProgress,internal_rows=rows))
+        if data and a is self.parent.analysis:
+            self.accept_result(dict(stats=data[0],rows=rows),info['buffer_metres'],target,info['log'])

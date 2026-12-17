@@ -180,6 +180,7 @@ class _Classes:
         self.options = [None]
         self.notes = {}
         identifiers = {}
+        fractions = {}
 
         def features(items):
             for item in items:
@@ -190,6 +191,8 @@ class _Classes:
                               else resolve_rule(code, overrides))
                     identifiers[code] = len(self.options)
                     self.options.append(option)
+                    if getattr(item,'fractions',()):
+                        fractions[identifiers[code]]=item.fractions
                     if option is None:
                         self.notes[identifiers[code]] = f'CLC {code} sin correspondencia en la tabla SNCZI.'
                     elif option.note:
@@ -222,6 +225,16 @@ class _Classes:
                     row = dict(group='ABCD'[group-1], code=option.code, description=option.description,
                                slope=variant.slope, tillage=variant.tillage, po=float(value))
                     key = tuple(row.values())
+                    if i in fractions:
+                        # SIOSE components share the polygon. These are area shares,
+                        # distinct from the spatial fragments in a boundary cell.
+                        key += (i,index)
+                        row['fractions'] = []
+                        for use, share in fractions[i]:
+                            band = use.steep if index else use.flat
+                            row['fractions'].append(dict(group=row['group'], code=use.code,
+                                description=use.description, slope=band.slope, tillage=band.tillage,
+                                po=band.values[group-1], share=share))
                     if key not in known:
                         known[key] = len(self.labels)
                         self.labels.append(row)
@@ -318,8 +331,15 @@ class _Totals:
                     amounts[component, value] += m2 * fraction
             else:
                 amounts[i, po] += m2
-        rows = [dict(self.labels[i], po=po, area_km2=float(m2 / 1e6), percent=float(100 * m2 / area))
-                for (i, po), m2 in amounts.items()]
+        details = defaultdict(float)
+        fields = ('group','code','description','slope','tillage','po')
+        for (i,po),m2 in amounts.items():
+            label=self.labels[i]
+            for part in label.get('fractions') or [label]:
+                value=part['po'] if po==label['po'] else po
+                details[tuple(part[k] for k in fields[:-1])+(value,)] += m2 * part.get('share',1.)
+        rows = [dict(zip(fields,key),area_km2=float(m2/1e6),percent=float(100*m2/area))
+                for key,m2 in details.items()]
         rows.sort(key=lambda r: (r['group'], r['code'], r['description'], r['slope'], r['tillage'], r['po']))
         stats = _result(path, area)
         if mixed:

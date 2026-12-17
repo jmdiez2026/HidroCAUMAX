@@ -20,6 +20,12 @@ class ReferencePoTable(InternalPoTable):
     COMPACT = InternalPoTable.COMPACT + ('Aporte\n(mm)',)
     SHORT = InternalPoTable.SHORT + ('Aporte\n(mm)',)
 
+    def _fit(self):
+        super()._fit()
+        if self.item(0,1):
+            self.item(0,1).setText('Cruce auxiliar CLC' if any(r.get('internal_po') is not None
+                                                             for r in self._rows) else 'Ráster de P₀')
+
     def _cells(self, row):
         return super()._cells(row) + (_decimal(row['contribution_mm'], 3),)
 
@@ -107,7 +113,7 @@ class PoReferencePanel(QWidget):
         self._refresh_summary()
 
     def _refresh_summary(self):
-        self.summary.setText(self.table.summary_text(self._origin))
+        self.summary.setText(self.table.summary_text('Códigos del cruce auxiliar CLC2000 · HYSOGs.'))
         self.summary.setVisible(self.details_button.isChecked() and bool(self.summary.text()))
 
     def set_context(self, analysis, result, internal):
@@ -120,9 +126,7 @@ class PoReferencePanel(QWidget):
         self.summary.hide()
         self.table.hide()
         available = analysis is not None and (result or {}).get('mean_mm') is not None
-        edited = ' · editada' if result and result.get('edited_clip_path') else ''
-        mean = f" · Po = {_decimal(result['mean_mm'])} mm" if available else ''
-        self.title.setText(self._title + edited + mean)
+        self.title.setText(self._title)
         self.details_button.setEnabled(available)
         if not available:
             self.details_button.setChecked(False)
@@ -159,11 +163,11 @@ class PoReferencePanel(QWidget):
             self.table.set_rows(task.rows)
             self._refresh_summary()
             self.table.show()
-            detail = ('' if self.summary.text() else
+            detail = ('' if any(r.get('internal_po') is not None for r in task.rows) else
                       ' Falta la clasificación interna para identificar los usos.')
             if self._source == 'miteco500':
                 detail += ('\nEl ráster de CAUMAX 3.0 aporta Po en mm. Incluye cambios de usos de '
-                           '2006, 2012 y 2018. Los códigos de la tabla proceden del cruce interno.')
+                           '2006, 2012 y 2018.')
             self.status.setText(
                 f"Po medio: {_decimal(result['mean_mm'])} mm · "
                 f"Superficie válida: {_decimal(result['valid_area_m2'] / 1e6)} km² "

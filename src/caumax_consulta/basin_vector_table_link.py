@@ -153,6 +153,8 @@ class BasinVectorTableLink(QObject):
             return None
         current = self.canvas.currentLayer()
         if current is not None and current in self.canvas.layers():
+            if current.customProperty('HidroCAUMAX/hydrology_clipped') in ('po','po500','po_internal'):
+                return None
             if current.id() in visible:
                 return visible[current.id()]
             if (current.customProperty(SOIL_CROP_PROPERTY) == 'groups'

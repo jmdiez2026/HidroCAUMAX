@@ -993,6 +993,8 @@ class BasinDialog(QDialog):
         previous = self._active_analysis_tab
         if previous == 3 and index != 3:
             self._vector_map_link.clear()
+            if hasattr(self, "_internal_po_highlight"):
+                self._internal_po_highlight.clear()
         if previous >= 0 and not self._analysis_scroll_restore.isActive():
             self._tab_scroll_positions[previous] = (horizontal.value(), vertical.value())
         self._active_analysis_tab = index
@@ -1008,6 +1010,7 @@ class BasinDialog(QDialog):
         only_rainfall = index == 1
         hydrology.p0_group.setVisible(not only_rainfall)
         hydrology.clc2000_widget.setVisible(not only_rainfall)
+        hydrology.siose_widget.setVisible(not only_rainfall)
         hydrology.soil_groups_box.setVisible(not only_rainfall)
         hydrology.igme_hydrogeology_widget.setVisible(not only_rainfall)
         hydrology.rainfall_group.setVisible(not only_p0)
@@ -2172,18 +2175,18 @@ class BasinDialog(QDialog):
 
     @staticmethod
     def _po_kind(source):
-        return {'miteco500': 'po500', 'internal': 'po_internal', 'adr100': 'po'}[source]
+        return {'miteco500': 'po500', 'internal': 'po_internal', 'siose': 'po_siose', 'adr100': 'po'}[source]
 
     @staticmethod
     def _po_result_key(kind):
-        return {'po': 'p0_result', 'po500': 'po_miteco_result', 'po_internal': 'po_internal_result'}[kind]
+        return {'po': 'p0_result', 'po500': 'po_miteco_result', 'po_internal': 'po_internal_result', 'po_siose': 'po_siose_result'}[kind]
 
     def _po_source_changed(self, source):
         self._map_data = {}
         self._restored = False
         if source == 'internal':
             self._internal_po_controller.schedule()
-        elif not self._crop_record(self._po_kind(source)):
+        elif source != 'siose' and not self._crop_record(self._po_kind(source)):
             self._auto_hydrology_timer.start(0)
 
     def _po_action(self, source, action):

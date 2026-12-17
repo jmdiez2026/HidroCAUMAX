@@ -41,7 +41,7 @@ _RESULT_KEYS = {'source_path', 'mean_mm', 'basin_area_m2', 'covered_area_m2',
 _STATE_KEYS = {'version', 'basin_fingerprint', 'basin_area_m2', 'p0_result',
                'rainfall_results', 'input_period', 'input_precipitation',
                'extrapolate', 'method'}
-_PO_STATE_KEYS = {'po_source', 'po_miteco_result', 'po_internal_result', 'po_internal_info'}
+_PO_STATE_KEYS = {'po_source', 'po_miteco_result', 'po_internal_result', 'po_internal_info', 'po_siose_result', 'po_siose_info'}
 _PO_SOURCES = {'adr100': 'po', 'miteco500': 'po500', 'internal': 'po_internal'}
 _PO_PREFIXES = {'po': 'po', 'po500': 'po_miteco', 'po_internal': 'po_internal'}
 _UNKNOWN_LEGACY_PO = ('Resultado histórico de Po con fuente sin identificar; '
@@ -231,7 +231,7 @@ def _normalise(state):
         raise ValueError('La opción de extrapolación no es válida.')
     precipitation = state['input_precipitation']
     po_source = state.get('po_source', 'miteco500')
-    if po_source not in _PO_SOURCES:
+    if po_source not in _PO_SOURCES and po_source != 'siose':
         raise ValueError('La fuente de Po seleccionada no es válida.')
     p0_result = state['p0_result']
     po_miteco = state.get('po_miteco_result')
@@ -258,6 +258,12 @@ def _normalise(state):
                 input_period=_finite(state['input_period'], 1, strict=True),
                 input_precipitation=None if precipitation is None else _finite(precipitation),
                 extrapolate=state['extrapolate'], method=METHOD)
+    if state.get('po_siose_result') is not None:
+        result['po_siose_result'] = _result(state['po_siose_result'], area)
+        info = state.get('po_siose_info', {})
+        if not isinstance(info,dict) or not isinstance(info.get('rows',[]),list):
+            raise ValueError('Tabla de SIOSE AR inválida.')
+        result['po_siose_info'] = copy.deepcopy(info)
     if state.get('po_internal_result') is not None:
         result['po_internal_result'] = _result(state['po_internal_result'], area)
     if state.get('po_internal_info') is not None:
@@ -787,9 +793,9 @@ class BasinHydrologyWidget(QWidget):
         self._po_source_group.setExclusive(True)
         self.po_source_checks = {}
         for source, caption in (
-                ('adr100', 'Capa 100 × 100 m · AdrLBallesteros'),
-                ('miteco500', 'Capa 500 × 500 m · MITECO'),
-                ('internal', 'Capa MDT · interno HidroCAUMAX')):
+                ('adr100', 'AdrLBallesteros Capa 100 x 100'),
+                ('miteco500', 'MITECO · Capa 500 x 500'),
+                ('internal', 'HidroCAUMAX CLC · Capa MDT')):
             check = QCheckBox(caption, self.p0_group)
             check.setObjectName('HidroCAUMAXPoSource_' + source)
             check.setStyleSheet(
@@ -1073,7 +1079,7 @@ class BasinHydrologyWidget(QWidget):
             distance.setFixedWidth(distance.fontMetrics().horizontalAdvance('10000 m') + 12)
             distance.setToolTip('El recorte determina automáticamente el ancho del buffer en metros.')
         setattr(self, prefix + 'buffer_metres', distance)
-        for controls in ((clip, check, distance), (edit, ramp, export)):
+        for controls in ((clip, check, distance, edit, ramp, export),):
             row = QHBoxLayout()
             row.setSpacing(2)
             for control in controls:
@@ -1636,7 +1642,8 @@ class BasinHydrologyWidget(QWidget):
         base=QFont(self.font())
         base.setBold(False)
         for label in (self.p0_statistics_label, self.po_miteco_statistics_label,
-                      self.po_internal_statistics_label, self.forward_label):
+                      self.po_internal_statistics_label, self.forward_label,
+                      *([self.po_siose_statistics_label] if self._internal_enabled else [])):
             width=max(1,label.width()-2)
             font=QFont(base)
             document=QTextDocument()
@@ -1721,7 +1728,8 @@ class BasinHydrologyWidget(QWidget):
         self._fit_p0_controls(p0_width)
         self._fit_soil_groups_controls(p0_width)
         if self._internal_enabled:
-            self.clc2000_widget.fit_combined_controls(width)
+            for box in (self.clc2000_widget, self.siose_widget):
+                box.fit_combined_controls((width - 6) // 2)
         rainfall_width = self._group_inner_width(self.rainfall_group, width)
         self._fit_precipitation_queries(rainfall_width)
         self._fit_pd_buttons(rainfall_width)
@@ -1782,20 +1790,35 @@ class BasinHydrologyWidget(QWidget):
     def _fit_p0_controls(self, width):
         layout = self._po_source_layout
         sources = [
-            (self.po_source_checks['adr100'], self.p0_label,
-             self.p0_statistics_label, self.coverage_label),
             (self.po_source_checks['miteco500'], self.po_miteco_label,
              self.po_miteco_statistics_label, self.po_miteco_coverage_label),
+            (self.po_source_checks['adr100'], self.p0_label,
+             self.p0_statistics_label, self.coverage_label),
         ]
         if self._internal_enabled:
             sources.append((self.po_source_checks['internal'], self.po_internal_label,
                             self.po_internal_statistics_label, self.po_internal_coverage_label))
+            sources.append((self.po_source_checks['siose'], self.po_siose_label,
+                            self.po_siose_statistics_label, self.po_siose_coverage_label))
+        # Reserve the same width for either checked (bold) title.
+        for check,*_ in sources:
+            font=QFont(self.font())
+            font.setBold(True)
+            limit=max(245,(width-layout.horizontalSpacing())//2-36)
+            from qgis.PyQt.QtGui import QFontMetrics
+            while QFontMetrics(font).horizontalAdvance(check.text())>limit:
+                if font.pointSizeF()>8.5:
+                    font.setPointSizeF(max(8.5,font.pointSizeF()-.25))
+                elif font.pixelSize()>11:
+                    font.setPixelSize(font.pixelSize()-1)
+                else:
+                    break
+            font.setBold(False)
+            if check.font()!=font:
+                check.setFont(font)
         left, right = (max(self._control_width(items[0]) for items in sources[i::2]) for i in range(2))
         side_by_side = width >= left + right + layout.horizontalSpacing()
-        # Move both rows together below the cards if a half-column is too narrow.
-        tools_width = max(bar.minimumSizeHint().width() for bar in self._po_action_bars.values())
-        divided = (self._internal_enabled and side_by_side
-                   and width >= left + max(right, tools_width) + layout.horizontalSpacing())
+        divided = False
         if side_by_side != self._po_sources_side_by_side or divided != self._po_actions_on_right:
             self._po_sources_side_by_side = side_by_side
             self._po_actions_on_right = divided
@@ -1807,11 +1830,7 @@ class BasinHydrologyWidget(QWidget):
                 for row, widget in enumerate(items, start):
                     layout.addWidget(widget, row, column)
             for bar in self._po_action_bars.values():
-                if divided:
-                    layout.addWidget(bar, 4, 1, 4, 1, Qt.AlignTop)
-                else:
-                    layout.addWidget(bar, start + 4, 0,
-                                     1, 2 if side_by_side else 1)
+                layout.addWidget(bar, start + 4, 0, 1, 2 if side_by_side else 1)
             layout.setColumnStretch(0, 1)
             layout.setColumnStretch(1, int(side_by_side))
 
@@ -1926,6 +1945,8 @@ class BasinHydrologyWidget(QWidget):
               and self._state['basin_fingerprint'] == fingerprint):
             self._check_identity(self._state,fingerprint,area)
             self._analysis = analysis
+            if self._internal_enabled:
+                self.siose_controls.refresh(self._state)
             self._refresh_internal_caption()
             self._sync_busy()
             self.soil_analysis_changed.emit(analysis)
@@ -2025,6 +2046,8 @@ class BasinHydrologyWidget(QWidget):
         self.layout().insertWidget(self.layout().indexOf(self.clc2000_widget) + 1, self.soil_groups_box)
         panel.overrides_changed.connect(self.internal_po_overrides_changed)
         self.clc2000_widget.use_combined_table(panel.table)
+        from .siose_controls import install
+        install(self)
         self._refresh()
 
     def _fit_internal_height(self):
@@ -2043,10 +2066,14 @@ class BasinHydrologyWidget(QWidget):
         h = getattr(self._analysis, 'cell_height', None) or w
         check = self.po_source_checks['internal']
         check.setEnabled(self._state is not None and bool(w))
+        self.po_source_checks['siose'].setEnabled(check.isEnabled())
         if (w, h) != self._internal_resolution:
             self._internal_resolution = w, h
-            resolution = f'{_number(abs(w))} × {_number(abs(h))} m' if w else 'MDT'
-            check.setText(f'Capa {resolution} · interno HidroCAUMAX')
+            resolution = f'{_number(abs(w))} x {_number(abs(h))}' if w else 'MDT'
+            check.setText(f'HidroCAUMAX CLC · Capa {resolution}')
+            self.po_source_checks['siose'].setText(f'HidroCAUMAX SIOSE-AR · Capa {resolution}')
+            self._internal_panel.title.setText(check.text())
+            self.siose_controls.title.setText(self.po_source_checks['siose'].text())
             info = (self._state or {}).get('po_internal_info', {})
             default = 1000 if not w or abs(w) >= 500 else 500
             self.set_internal_po_buffer_metres(info.get('buffer_metres', default))
@@ -2067,14 +2094,14 @@ class BasinHydrologyWidget(QWidget):
         return (self._state or {}).get('po_source', 'miteco500')
 
     def set_po_source(self, source):
-        if source not in _PO_SOURCES:
+        if source not in _PO_SOURCES and source != 'siose':
             raise ValueError('La fuente de Po seleccionada no es válida.')
         if self._updating or self._state is None:
             return
         record = self._state.get('p0_result') or {}
         if source == 'adr100' and _UNKNOWN_LEGACY_PO in record.get('notes', ()):
             return
-        if source == 'internal' and not self._internal_enabled:
+        if source in ('internal','siose') and not self._internal_enabled:
             return
         if self._state['po_source'] == source:
             return
@@ -2188,6 +2215,8 @@ class BasinHydrologyWidget(QWidget):
         self._refresh_pd_actions()
         self._refresh_k_actions()
         self._refresh_r_actions()
+        if hasattr(self, 'siose_controls'):
+            self.siose_controls.actions(self._state or {})
 
     def show_form_rainfall(self, form):
         """An explicit daily Pd belongs to its T, even after the active T changes."""
@@ -2280,18 +2309,35 @@ class BasinHydrologyWidget(QWidget):
             stats = state.get('po_internal_result')
             self._refresh_po_statistics(stats, self.po_internal_label,
                                         self.po_internal_statistics_label, self.po_internal_coverage_label)
+            self.siose_controls.refresh(state)
             self._internal_panel.refresh(stats, state.get('po_internal_info', {}))
             self._refresh_internal_caption()
-            self.po_reference_panels['miteco500'].set_context(
-                self._analysis, state.get('po_miteco_result'), stats)
-            self.po_reference_panels['adr100'].set_context(
-                self._analysis, None if unknown else p0, stats)
+            for source,ref in self.po_reference_panels.items():
+                selected=source==self.selected_po_source()
+                record=state.get('po_miteco_result') if source=='miteco500' else (None if unknown else p0)
+                if not selected:
+                    ref.details_button.setChecked(False)
+                    ref.set_context(None,None,None)
+                else:
+                    changed=not ref._context or ref._context[0] is not self._analysis or ref._context[1:]!=(record,stats)
+                    ref.set_context(self._analysis,record,stats)
+                    if changed and ref.details_button.isEnabled():
+                        ref.details_button.setChecked(True)
+                if not ref.table._rows:
+                    ref.interpretation_box.hide()
+                    ref.interpretation.clear()
+                    if selected and not ref.details_button.isEnabled():
+                        ref.status.setText('Pendiente de cálculo de la capa seleccionada.')
+                        ref.status.show()
         adr_check = self.po_source_checks['adr100']
         adr_check.setText('Resultado guardado: fuente sin identificar' if unknown else
-                          'Capa 100 × 100 m · AdrLBallesteros')
+                          'AdrLBallesteros Capa 100 x 100')
         adr_check.setEnabled(self._state is not None and not unknown)
         self.po_source_checks['miteco500'].setEnabled(self._state is not None)
         adr_check.setToolTip(_UNKNOWN_LEGACY_PO if unknown else '')
+        if self._internal_enabled:
+            for source,ref in self.po_reference_panels.items():
+                ref.title.setText(self.po_source_checks[source].text())
         selected = self.selected_po_source()
         for source, check in self.po_source_checks.items():
             with QSignalBlocker(check):

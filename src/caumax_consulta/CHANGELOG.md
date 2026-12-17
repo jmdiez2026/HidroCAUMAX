@@ -1,3 +1,10 @@
+# HidroCAUMAX 1.0.173 · Cuatro fuentes de P₀, tabla y selección en QGIS (17/12/2026)
+
+- MITECO y AdrLBallesteros en la fila superior. CLC y SIOSE-AR en la inferior con resolución del MDT, título idéntico al check y una barra de acciones.
+- Tabla e interpretación de la fuente activa, selección en ambos sentidos en QGIS y desglose de polígonos mixtos por porcentaje.
+- Usos del suelo SIOSE AR y CLC2000 en dos columnas, transparencia independiente, edición, recorte, contexto y exportación. El WMS es de referencia multiescala.
+- Prueba en proceso QGIS independiente en tests/check_po_four_sources.py.
+
 # HidroCAUMAX 1.0.172 · Reclasificación SIOSE AR y ponderación espacial de P₀ (17/12/2026)
 
 - Se distinguen 62 coberturas, 86 usos y 26 grupos de cultivo. Se registran conflictos y justificaciones de incendios y excepciones.

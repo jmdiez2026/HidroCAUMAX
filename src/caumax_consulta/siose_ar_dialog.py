@@ -4,8 +4,8 @@ import json
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFileDialog,
     QLabel, QLineEdit, QMessageBox, QProgressDialog, QTableWidget, QTableWidgetItem, QVBoxLayout)
-from qgis.core import QgsApplication, QgsProject, QgsRasterLayer, QgsTask
-from .siose_ar import read_inventory, make_cover, propose, RULES, NAMES, ATTRS, CROPS, candidate_keys, conflicts, crop_group
+from qgis.core import QgsApplication, QgsTask
+from .siose_ar import make_cover, propose, RULES, NAMES, ATTRS, CROPS, candidate_keys, conflicts, crop_group
 from .internal_po import compute_internal_po
 
 
@@ -18,7 +18,7 @@ def review(parent, inventory, reasons=None):
     help_text = QLabel(f'Cobertura de la cuenca: {100*sum(areas.values())/total:.2f} %. '
         'Revise las propuestas antes de calcular. Cada elección se aplica a todas las superficies '
         'con la misma cobertura, atributos, usos y grupo de cultivo. Justifique los cambios fuera de propuesta y las zonas quemadas. Las mezclas se ponderan por porcentaje. '
-        'Las zonas sin datos se excluyen. Equivalencias de trabajo, sin homologación oficial.')
+        'El 0 % puede corresponder solo al buffer. Las zonas sin datos se excluyen. Equivalencias de trabajo, sin homologación oficial.')
     help_text.setWordWrap(True)
     layout.addWidget(help_text)
     burned = sum(area for k,area in areas.items() if 47 in k[1])
@@ -152,13 +152,15 @@ def calculate(controller):
                 or soil_reference_path(controller.project,'groups'))
         if not soil or not Path(soil).is_file() or not dem.is_file():
             raise ValueError('Se necesitan el MDT activo y HYSOGs.')
-        path, _ = QFileDialog.getOpenFileName(parent,'SIOSE AR · GeoPackage provincial', '', 'GeoPackage (*.gpkg)')
-        if not path:
-            return
-        inventory = _run(parent,'Leyendo coberturas de la cuenca…',
-                         lambda task:read_inventory(path,analysis,task.isCanceled))
-        if not inventory or parent.analysis is not analysis:
-            return
+        ui=controller.widget.siose_controls
+        path,inside=ui.path,ui.inventory
+        metres=ui.distance.value() if ui.buffer.isChecked() and ui.ring[0] else 0
+        ring=ui.ring if metres else None
+        areas=dict(inside[2])
+        if ring:
+            for k in ring[2]:
+                areas.setdefault(k,0.)
+        inventory=(inside[0],inside[1],areas,inside[3])
         reasons = {}
         selected = review(parent,inventory,reasons)
         if not selected:
@@ -170,11 +172,20 @@ def calculate(controller):
         if not target.suffix:
             target = target.with_suffix('.tif')
         log = target.with_suffix('.siose.json')
-        if log.exists():
+        clip=target.with_suffix('.recorte.tif')
+        if log.exists() or clip.exists():
             raise ValueError('Elija otro nombre para conservar las equivalencias existentes.')
         def work(task):
-            cover = make_cover(inventory, selected, analysis.crs_wkt)
-            result = compute_internal_po(analysis,dem,soil,cover,target,cancelled=task.isCanceled)
+            from .po_clip import clip_po_to_basin
+            cover=make_cover(inside,{k:selected[k] for k in inside[2]},analysis.crs_wkt)
+            if ring:
+                extra=make_cover(ring,{k:selected[k] for k in ring[2]},analysis.crs_wkt)
+                for feature in extra.features:
+                    feature.po_code='buffer_'+feature.po_code
+                cover.buffered_features=extra.features
+            result = compute_internal_po(analysis,dem,soil,cover,target,buffer_metres=metres,cancelled=task.isCanceled)
+            clip_po_to_basin(str(target),analysis.geometry_wkb,analysis.crs_wkt,clip,
+                             kind='po_internal',buffer_metres=metres,buffer_all_touched=True,cancelled=task.isCanceled)
             for section in (result, result['stats']):
                 section['notes'] = [note.replace('CLC2000 por centro de celda','SIOSE AR por superficie')
                                     .replace('CLC2000','SIOSE AR') for note in section['notes']]
@@ -189,18 +200,16 @@ def calculate(controller):
                        for k,v in selected.items()])
             with log.open('x',encoding='utf-8') as stream:
                 json.dump(record,stream,ensure_ascii=False,indent=2)
-            return result['stats']
-        stats = _run(parent,'Calculando el ráster P₀ SIOSE AR…',work)
-        if stats is None:
+            return result
+        result = _run(parent,'Calculando el ráster P₀ SIOSE AR…',work)
+        if result is None or parent.analysis is not analysis:
             return
+        stats=result['stats']
         if stats['mean_mm'] is None:
             raise ValueError('No hay celdas válidas. Revise el MDT y HYSOGs.')
-        layer = QgsRasterLayer(str(target),'P₀ · SIOSE AR (mm)','gdal')
-        if not layer.isValid():
-            raise ValueError('No se pudo cargar el GeoTIFF generado.')
-        QgsProject.instance().addMapLayer(layer)
+        ui.accept_result(result,metres,clip,log)
         QMessageBox.information(parent,'P₀ · SIOSE AR',
             f"Media del área válida: {stats['mean_mm']:.2f} mm · {stats['valid_fraction']:.2%} de la cuenca.\n"
-            f"Equivalencias: {log}\nEl cálculo CLC2000 y el caudal activo se conservan.")
+            f"Equivalencias: {log}\nSe actualizan la tabla y la interpretación de la capa seleccionada.")
     except Exception as error:
         QMessageBox.warning(parent,'P₀ · SIOSE AR',str(error))

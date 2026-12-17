@@ -135,8 +135,7 @@ class InternalPoController(QObject):
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self._calculate)
-        from .siose_ar_dialog import calculate
-        self.widget._internal_panel.siose_button.clicked.connect(lambda: calculate(self))
+        self.widget.siose_controls.connect_controller(self)
         self.clc.crop_changed.connect(self._inputs_changed)
         self.widget.soil_analysis_changed.connect(self.set_analysis)
         self.widget.internal_po_overrides_changed.connect(self._change_rules)
@@ -361,6 +360,9 @@ class InternalPoController(QObject):
 
     def dispose(self):
         self._disposed = True
+        if self.widget.siose_controls.recheck:
+            self.widget.siose_controls.recheck[1].cancel()
+            self.widget.siose_controls.recheck=None
         self.timer.stop()
         self._cancel()
         self._cached_clc = self._analysis = None

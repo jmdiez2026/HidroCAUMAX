@@ -276,7 +276,7 @@ class InternalPoPanel(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(3)
         heading = QHBoxLayout()
-        label = QLabel('Cálculo interno de Po · HYSOGs y CLC2000', self)
+        self.title = label = QLabel('HidroCAUMAX CLC · Capa MDT', self)
         label.setWordWrap(True)
         font = label.font()
         font.setBold(True)

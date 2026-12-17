@@ -65,7 +65,7 @@ def _uri(historical):
 
 
 def _matches(layer, historical):
-    if layer.providerType() != 'wms' or not layer.isValid():
+    if layer.providerType() != 'wms' or not layer.isValid() or layer.customProperty('HidroCAUMAX/siose_wms',False):
         return False
     url, name, style, _, _, _ = _spec(historical)
     uri = QgsDataSourceUri()
