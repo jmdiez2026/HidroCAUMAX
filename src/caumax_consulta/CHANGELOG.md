@@ -1,3 +1,7 @@
+# HidroCAUMAX 1.0.166 · Barra de herramientas (17/12/2026)
+
+- Se acortan los rótulos a «Consulta Máximos» y «Limpiar» sin modificar sus acciones.
+
 # HidroCAUMAX 1.0.165 · Transparencia de CLC2000 y HYSOGs (17/12/2026)
 
 - Cada sección incorpora un deslizador horizontal independiente de 0 % (opaco) a 100 % (transparente), con lectura del porcentaje. El control de CLC2000 incluye los WMS abiertos desde su panel y la franja de contexto.

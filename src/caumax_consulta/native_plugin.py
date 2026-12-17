@@ -260,7 +260,7 @@ class NativeCaumaxPlugin(QObject):
                 (self.open_action, 'Abrir',
                  'Limpiar las capas de HidroCAUMAX y elegir un JSON o un paquete .hidrocuenca. '
                  'Si cancelas, el mapa queda limpio y los archivos se conservan.'),
-                (self.clear_layers_action, 'Limpiar capas', CLEAR_LAYERS_TOOLTIP),
+                (self.clear_layers_action, 'Limpiar', CLEAR_LAYERS_TOOLTIP),
                 (self.update_action, 'Actualizar', 'Descargar, verificar e instalar una nueva versión de HidroCAUMAX'),
                 (self.help_action, 'Ayuda', 'Manual de Usuario y Acerca de HidroCAUMAX')):
             action.setIconText(caption)
@@ -270,7 +270,7 @@ class NativeCaumaxPlugin(QObject):
         # Reuse the official actions, including their enabled state and slots.
         assets = Path(__file__).parent / 'assets'
         self._max_flow_menu = CaumaxMenuShortcut(
-            self.iface, 'Consulta Máximos (naturales)', 'Mapa de caudales máximos',
+            self.iface, 'Consulta Máximos', 'Mapa de caudales máximos',
             QIcon(str(assets / 'max_shortcut.svg')), self._toolbar)
         self._rational_menu = CaumaxMenuShortcut(
             self.iface, 'Método Racional', 'Método racional',

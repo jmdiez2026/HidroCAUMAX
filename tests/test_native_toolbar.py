@@ -68,10 +68,10 @@ class ToolbarTests(unittest.TestCase):
         self.assertEqual(p._toolbar.objectName(), 'HidroCAUMAXToolbar')
         expected = [p.action, p.reference_action, p.satellite_action, p.open_action, p.clear_layers_action, p.update_action, p.help_action]
         self.assertEqual(p._toolbar.toolButtonStyle(), Qt.ToolButtonTextBesideIcon)
-        self.assertEqual([a.iconText() for a in expected], ['HidroCAUMAX v.1.0', 'Capas', 'Satélite', 'Abrir', 'Limpiar capas', 'Actualizar', 'Ayuda'])
+        self.assertEqual([a.iconText() for a in expected], ['HidroCAUMAX v.1.0', 'Capas', 'Satélite', 'Abrir', 'Limpiar', 'Actualizar', 'Ayuda'])
         self.assertEqual(p._toolbar.actions(), expected[:1] + [p.max_flow_action, p.rational_menu_action] + expected[1:] + [p._locality_action])
         for action, caption in (
-                (p.max_flow_action, 'Consulta Máximos (naturales)'),
+                (p.max_flow_action, 'Consulta Máximos'),
                 (p.rational_menu_action, 'Método Racional')):
             self.assertEqual(action.text(), caption)
             self.assertFalse(action.icon().isNull())
