@@ -196,7 +196,7 @@ class TerrainLayersTests(unittest.TestCase):
         for events in changes.values():
             self.assertEqual(events, ['hidrocaumax/dem_basin_bounds'])
 
-    def test_retained_terrain_shows_only_the_current_improved_resolution(self):
+    def test_retained_terrain_starts_hidden_after_each_resolution_change(self):
         obj = self.controller()
         obj.retain_variants = True
         root = self.project.layerTreeRoot()
@@ -216,6 +216,9 @@ class TerrainLayersTests(unittest.TestCase):
             active = obj.update(analysis, query)
             self.assertEqual(len(active), 2)
             nodes = [root.findLayer(layer.id()) for layer in active]
+            self.assertFalse(obj._group.itemVisibilityChecked())
+            self.assertTrue(all(not node.isVisible() for node in nodes))
+            obj._group.setItemVisibilityChecked(True)
             self.assertTrue(all(node.isVisible() for node in nodes))
             self.assertEqual([group for group in root.findGroups() if group.customProperty('HidroCAUMAX/terrain_owner')],
                              [obj._group])
@@ -227,6 +230,8 @@ class TerrainLayersTests(unittest.TestCase):
         analysis = self.basin_analysis(bounds)
         reloaded = obj.update(analysis, self.query)
         cached_nodes = [root.findLayer(layer.id()) for layer in reloaded]
+        self.assertFalse(obj._group.itemVisibilityChecked())
+        obj._group.setItemVisibilityChecked(True)
         self.assertTrue(all(node.isVisible() for node in cached_nodes))
         self.assertFalse(obsolete_ids.intersection(self.project.mapLayers()))
         obsolete_ids.update(layer.id() for layer in reloaded)
@@ -266,7 +271,7 @@ class TerrainLayersTests(unittest.TestCase):
         layers = active.update(self.basin_analysis(bounds, 5), SimpleNamespace(dem_path=str(path5)))
         self.assertTrue(sip.isdeleted(earlier._group))
         self.assertFalse(earlier_ids.intersection(self.project.mapLayers()))
-        self.assertTrue(all(root.findLayer(layer.id()).isVisible() for layer in layers))
+        self.assertTrue(all(not root.findLayer(layer.id()).isVisible() for layer in layers))
 
     def test_replacement_dem_at_same_resolution_inherits_manual_visibility(self):
         earlier = self.controller()
@@ -279,6 +284,7 @@ class TerrainLayersTests(unittest.TestCase):
         current.retain_variants = True
         old_layers = current.update(self.analysis, self.query)
         old_group = current._group
+        old_group.setItemVisibilityChecked(True)
         old_ids = {layer.id() for layer in old_layers}
         old_group.findLayer(old_layers[0].id()).setItemVisibilityChecked(False)
 

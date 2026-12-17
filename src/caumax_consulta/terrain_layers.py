@@ -114,7 +114,8 @@ class TerrainLayers:
         if self._resolution != resolution or self._group is None or sip.isdeleted(self._group):
             for node in group.findLayers():
                 node.setItemVisibilityChecked(True)
-            group.setItemVisibilityChecked(True)
+            # Keep the child layers ready for a single manual group toggle.
+            group.setItemVisibilityChecked(False)
         elif self._group is not group:
             # A new source at the same resolution (e.g. after generating D8)
             # inherits the display choices without reactivating a hidden group.
@@ -193,6 +194,9 @@ class TerrainLayers:
                 node.setExpanded(False)
             ensure_results_above_official(project)
             return self._select_retained_variant(project, group, layers, signature, resolution)
+        if self._resolution != resolution and self._group is not None and not sip.isdeleted(self._group):
+            self._group.setItemVisibilityChecked(False)
+        self._resolution = resolution
         if (signature == self._signature and len(self.layers) == 2
                 and all(not sip.isdeleted(layer) and project.mapLayer(layer.id()) is layer
                         for layer in self.layers)):

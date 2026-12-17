@@ -1,3 +1,7 @@
+# HidroCAUMAX 1.0.163 · Visibilidad del relieve (17/12/2026)
+
+- Al cambiar la resolución del MDT, el grupo Relieve queda desmarcado en QGIS. Se conserva la visibilidad elegida al recalcular con la misma resolución.
+
 # HidroCAUMAX 1.0.162 · Caudales punta (17/12/2026)
 
 - Nuevo título «Caudales punta - Método Racional IC-5.2» y ayuda de selección abreviada en la tabla y gráfica.
