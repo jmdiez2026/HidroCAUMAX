@@ -12,6 +12,7 @@ from qgis.gui import QgsMapTool, QgsRubberBand
 
 from .delineation_cleanup import register_overlay, remove_overlay
 from .grid import cell_at_point
+from .crop_sketch import SketchLayers, polygon_cell_mask
 
 
 def _selection_rectangles(mask):
@@ -43,6 +44,8 @@ class CropMapTool(QgsMapTool):
     cellsPicked = pyqtSignal(object, bool)
     contextRequested = pyqtSignal(QPoint)
     editRequested = pyqtSignal(QPoint)
+    sketchChanged = pyqtSignal(int)
+    message = pyqtSignal(str)
 
     def __init__(self, canvas, grid, native_crs):
         super().__init__(canvas)
@@ -59,6 +62,11 @@ class CropMapTool(QgsMapTool):
         self._press = None
         self._add_rectangle = False
         self._disposed = False
+        self.mode = "rectangle"
+        self.suspended = False
+        self.sketch = SketchLayers(canvas)
+        self._stroke = []
+        self._stroke_band = None
         self.previous_tool = None
         self.setCursor(Qt.CrossCursor)
         self.setToolName('HidroCAUMAX · Seleccionar celdas del recorte')
@@ -95,12 +103,107 @@ class CropMapTool(QgsMapTool):
             if not self._disposed:
                 signal.emit(QPoint(position))
 
+    def set_mode(self, mode):
+        if mode not in ('rectangle','freehand','line','polygon','erase'):
+            raise ValueError('Modo de mapa desconocido.')
+        self._clear_drag()
+        self.mode = mode
+        if mode in ('line','polygon'):
+            self.sketch.ensure(mode)
+            self.sketchChanged.emit(self.sketch.count())
+
+    def clear_drawings(self):
+        self.sketch.clear()
+        self.sketchChanged.emit(self.sketch.count())
+
+    def _stroke_point(self, position):
+        position = QPoint(position)
+        if not self._stroke or self._stroke[-1] != position:
+            self._stroke.append(position)
+
+    def _stroke_geometry(self, closed):
+        # Densify long screen segments before reprojecting to the native grid.
+        points = []
+        stroke = self._stroke + ([self._stroke[0]] if closed and self._stroke else [])
+        for i, pos in enumerate(stroke):
+            if i:
+                prev = stroke[i-1]
+                steps = max(1, math.ceil((pos-prev).manhattanLength()/8))
+                for j in range(1,steps):
+                    x = prev.x()+(pos.x()-prev.x())*j/steps
+                    y = prev.y()+(pos.y()-prev.y())*j/steps
+                    points.append(self._canvas.getCoordinateTransform().toMapCoordinates(round(x),round(y)))
+            points.append(self.toMapCoordinates(pos))
+        if closed:
+            if len(set((p.x(),p.y()) for p in points)) < 3:
+                return None
+            geom = QgsGeometry.fromPolygonXY([points])
+            if not geom.isGeosValid():
+                geom = geom.makeValid()
+            if geom.type() != QgsWkbTypes.PolygonGeometry or geom.isEmpty() or geom.area() <= 0:
+                return None
+            return geom
+        return QgsGeometry.fromPolylineXY(points) if len(points)>1 else None
+
+    def _render_stroke(self):
+        if not self._stroke:
+            return
+        if self._stroke_band is None:
+            self._stroke_band = register_overlay(self._canvas,
+                QgsRubberBand(self._canvas,QgsWkbTypes.LineGeometry))
+            self._stroke_band.setColor(QColor('#ffe145' if self.mode != 'freehand' else '#00648d'))
+            self._stroke_band.setWidth(2)
+        points = [self.toMapCoordinates(p) for p in self._stroke]
+        if len(points)>1:
+            if self.mode in ('freehand','polygon'):
+                points.append(points[0])
+            self._stroke_band.setToGeometry(QgsGeometry.fromPolylineXY(points), None)
+
+    def _finish_stroke(self, position, ctrl=False):
+        self._stroke_point(position)
+        try:
+            geom = self._stroke_geometry(self.mode != 'line')
+            if geom is None:
+                self.message.emit('Traza una zona cerrada no degenerada o una línea de varios puntos.')
+                return
+            if self.mode == 'freehand':
+                geom.transform(self._coordinate_transform(), Qgis.TransformDirection.Reverse)
+                mask = polygon_cell_mask(geom,
+                    (self._west,self._dx,0,self._north,0,self._dy),self._valid)
+                if self._add_rectangle or ctrl:
+                    mask |= self._selection
+                self.cellsPicked.emit(mask,False)
+            else:
+                self.sketch.add(self.mode,geom)
+                self.sketchChanged.emit(self.sketch.count())
+        except (ValueError,RuntimeError,OverflowError,QgsCsException) as error:
+            self.message.emit(str(error))
+        finally:
+            self._clear_drag()
+
     def canvasPressEvent(self, event):
+        if self.suspended:
+            return
+        if self.mode != 'rectangle':
+            if not self._disposed and event.button() == Qt.LeftButton and self.mode != 'erase':
+                self._clear_drag()
+                self._press = QPoint(event.pos())
+                self._add_rectangle = bool(event.modifiers() & Qt.ControlModifier)
+                self._stroke_point(event.pos())
+            return
         if not self._disposed and event.button() == Qt.LeftButton:
             self._press = QPoint(event.pos())
             self._add_rectangle = bool(event.modifiers() & Qt.ControlModifier)
 
     def canvasMoveEvent(self, event):
+        if self.suspended:
+            return
+        if self.mode != 'rectangle':
+            if self._press is not None and not self._disposed:
+                self._add_rectangle |= bool(event.modifiers() & Qt.ControlModifier)
+                self._stroke_point(event.pos())
+                self._render_stroke()
+            return
         if self._press is None or self._disposed:
             return
         if event.modifiers() & Qt.ControlModifier:
@@ -115,9 +218,27 @@ class CropMapTool(QgsMapTool):
         self._drag_band.show()
 
     def canvasReleaseEvent(self, event):
+        if self.suspended:
+            return
         if self._disposed:
             return
         position = event.pos()
+        if self.mode != 'rectangle':
+            if event.button() == Qt.RightButton:
+                self._clear_drag()
+                if self.mode == 'freehand':
+                    self._request_cell_action(position,self.contextRequested)
+            elif event.button() == Qt.LeftButton:
+                if self.mode == 'erase':
+                    try:
+                        if not self.sketch.erase_nearest(self.toMapCoordinates(position)):
+                            self.message.emit('No hay ningún dibujo visible cerca del punto.')
+                        self.sketchChanged.emit(self.sketch.count())
+                    except (ValueError,RuntimeError,QgsCsException) as error:
+                        self.message.emit(str(error))
+                elif self._press is not None:
+                    self._finish_stroke(position, bool(event.modifiers() & Qt.ControlModifier))
+            return
         if event.button() == Qt.RightButton:
             self._clear_drag()
             self._request_cell_action(position, self.contextRequested)
@@ -138,7 +259,9 @@ class CropMapTool(QgsMapTool):
                     self.cellsPicked.emit(mask, False)
 
     def canvasDoubleClickEvent(self, event):
-        if not self._disposed and event.button() == Qt.LeftButton:
+        if self.suspended:
+            return
+        if self.mode == "rectangle" and not self._disposed and event.button() == Qt.LeftButton:
             self._clear_drag()
             self._request_cell_action(event.pos(), self.editRequested)
 
@@ -228,6 +351,9 @@ class CropMapTool(QgsMapTool):
     def _clear_drag(self):
         self._press = None
         self._add_rectangle = False
+        self._stroke = []
+        stroke, self._stroke_band = self._stroke_band, None
+        remove_overlay(stroke)
         band, self._drag_band = self._drag_band, None
         if band is not None and not sip.isdeleted(band):
             band.hide()

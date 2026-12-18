@@ -1,3 +1,10 @@
+# HidroCAUMAX 1.0.177 · Editor de ráster y Mapa de Máximos (18/12/2026)
+
+- En el editor común de los rásteres de P₀ y Pd-T, **Selección libre** incluye todas las celdas válidas dentro del contorno trazado o intersectadas por él; Ctrl permite añadir zonas. La tabla y el mapa comparten la selección.
+- **Dibujo** activa o desactiva el trazado a mano alzada de líneas o polígonos, en un grupo de capas vectoriales temporales de orientación de QGIS. Borrar uno o todos no modifica el ráster ni sus estadísticos. Los dibujos permanecen en el proyecto durante la sesión, independientemente de que se cierre el editor.
+- El desplegable de la barra principal se denomina **Mapa de Máximos**; no cambia ninguna función de CAUMAX.
+- Pruebas QGIS de selección y edición, incluidas las celdas de borde, NoData, cambio de CRS, borrado de dibujos y conservación de los valores del ráster.
+
 # HidroCAUMAX 1.0.176 · Recortar capa Po y tabla de la fuente activa (18/12/2026)
 
 - En Umbral Po el botón **Recortar capa Po** actúa exclusivamente sobre la fuente seleccionada y la divisoria activa. Tras Exportar, en la misma línea, se sitúan **Transparencia**, su control horizontal (izquierda opaca, derecha transparente) y **Google Satellite**, sin indicador porcentual visible.

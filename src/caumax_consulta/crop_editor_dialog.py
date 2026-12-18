@@ -404,7 +404,7 @@ class CropEditorDialog(QDialog):
             self._map_tool.editRequested.connect(self._request_map_value)
         help_text = ('Haz clic o arrastra para seleccionar. Ctrl+arrastrar añade zonas y conserva los '
                      'solapes. Ctrl+clic añade o quita una celda. Haz clic derecho en la selección '
-                     'para editar sus valores. ' if self._map_tool else '')
+                     'para editar sus valores. Selección libre: mantén pulsado el ratón y traza el contorno. ' if self._map_tool else '')
         if self._on_save is None:
             help_text += 'También puedes editar en la tabla. Guardar crea una copia y recalcula los estadísticos. '
         else:
@@ -436,9 +436,15 @@ class CropEditorDialog(QDialog):
             self.map_pick = QPushButton('Seleccionar en mapa', self)
             self.map_pick.setStyleSheet(_COMPACT_BUTTON_STYLE)
             self.map_pick.setCheckable(True)
-            self.map_pick.toggled.connect(self._toggle_map_tool)
+            self.map_pick.toggled.connect(lambda active:self._choose_map_mode("rectangle",active))
             self._canvas.mapToolSet.connect(self._map_tool_changed)
             selection_buttons.append(self.map_pick)
+            self.freehand_pick = QPushButton('Selección libre', self)
+            self.freehand_pick.setStyleSheet(_COMPACT_BUTTON_STYLE)
+            self.freehand_pick.setCheckable(True)
+            self.freehand_pick.setToolTip('Dibuja el contorno de una zona; selecciona todas las celdas que toca, incluido el interior. Ctrl añade a la selección.')
+            self.freehand_pick.toggled.connect(lambda active:self._choose_map_mode("freehand",active))
+            selection_buttons.append(self.freehand_pick)
         self.assign_value = QPushButton('Asignar valor…', self)
         self.assign_value.setStyleSheet(_COMPACT_BUTTON_STYLE)
         self.assign_value.setEnabled(False)
@@ -453,6 +459,36 @@ class CropEditorDialog(QDialog):
         toolbar.addWidget(self.selection_status, 0, self._selection_columns)
         self._selection_status_on_row = True
         layout.addLayout(toolbar)
+        if self._map_tool is not None:
+            drawings = QHBoxLayout()
+            drawings.setSpacing(4)
+            self.drawing = QPushButton('Dibujo', self)
+            self.drawing.setCheckable(True)
+            self.drawing.setToolTip('Activa/desactiva el dibujo a mano alzada. Los dibujos no modifican el ráster.')
+            self.drawing_shape = QComboBox(self)
+            self.drawing_shape.addItem('Línea', 'line')
+            self.drawing_shape.addItem('Polígono', 'polygon')
+            self.drawing_shape.setToolTip('Mantén pulsado el botón izquierdo y dibuja; al soltar se finaliza.')
+            self.erase_drawing = QPushButton('Borrar uno',self)
+            self.erase_drawing.setCheckable(True)
+            self.erase_drawing.setToolTip('Pulsa sobre una línea o dentro de un polígono para borrarlo.')
+            self.clear_drawings = QPushButton('Borrar todos',self)
+            self.clear_drawings.setToolTip('Borra exclusivamente los dibujos de orientación de HidroCAUMAX.')
+            self.drawing_count = QLabel(self)
+            for button in (self.drawing,self.erase_drawing,self.clear_drawings):
+                button.setStyleSheet(_COMPACT_BUTTON_STYLE)
+                button.setAutoDefault(False)
+            for widget in (self.drawing,self.drawing_shape,self.erase_drawing,self.clear_drawings,self.drawing_count):
+                drawings.addWidget(widget)
+            drawings.addStretch()
+            layout.addLayout(drawings)
+            self.drawing.toggled.connect(lambda active:self._choose_map_mode(self.drawing_shape.currentData(),active))
+            self.drawing_shape.currentIndexChanged.connect(lambda _:self._choose_map_mode(self.drawing_shape.currentData(),True) if self.drawing.isChecked() else None)
+            self.erase_drawing.toggled.connect(lambda active:self._choose_map_mode("erase",active))
+            self.clear_drawings.clicked.connect(self._map_tool.clear_drawings)
+            self._map_tool.sketchChanged.connect(self._update_drawings)
+            self._map_tool.message.connect(lambda message:self.status.setText(message))
+            self._update_drawings(self._map_tool.sketch.count())
         layout.addWidget(self.view)
         self.view.selectionModel().selectionChanged.connect(self._selection_from_table)
         self.status = QLabel('Celdas modificadas en esta edición: 0',self)
@@ -552,7 +588,13 @@ class CropEditorDialog(QDialog):
         self.undo_edits.setEnabled(not saving)
         self._save_button.setEnabled(not saving)
         if self._map_tool is not None:
-            self.map_pick.setEnabled(not saving)
+            for control in (self.map_pick,self.freehand_pick,self.drawing,
+                            self.drawing_shape,self.erase_drawing,self.clear_drawings):
+                control.setEnabled(not saving)
+            self._map_tool.suspended = saving
+            if saving:
+                self._map_tool._clear_drag()
+            self._update_drawings(self._map_tool.sketch.count())
         if saving:
             self.status.setText('Guardando copia y recalculando los estadísticos…')
         else:
@@ -583,6 +625,24 @@ class CropEditorDialog(QDialog):
             self._first_show = False
             self.map_pick.setChecked(True)
 
+    def _update_drawings(self, count):
+        self.drawing_count.setText(f'Dibujos: {count}')
+        self.erase_drawing.setEnabled(not self._saving and bool(count))
+        self.clear_drawings.setEnabled(not self._saving and bool(count))
+        if not count and self.erase_drawing.isChecked():
+            self._choose_map_mode('erase',False)
+
+    def _choose_map_mode(self, mode, active):
+        tool = self._map_tool
+        if tool is None:
+            return
+        if active:
+            tool.set_mode(mode)
+            self._toggle_map_tool(True)
+        elif tool.mode == mode:
+            self._toggle_map_tool(False)
+        self._map_tool_changed(self._canvas.mapTool(), None)
+
     def _toggle_map_tool(self, active):
         canvas, tool = self._canvas, self._map_tool
         if canvas is None or sip.isdeleted(canvas) or tool is None:
@@ -601,10 +661,14 @@ class CropEditorDialog(QDialog):
                 canvas.unsetMapTool(tool)
 
     def _map_tool_changed(self, current, _previous):
-        active = current is self._map_tool
-        blocked = self.map_pick.blockSignals(True)
-        self.map_pick.setChecked(active)
-        self.map_pick.blockSignals(blocked)
+        active = current is self._map_tool and self._map_tool is not None
+        mode = self._map_tool.mode if active else None
+        for button,checked in ((self.map_pick,mode=="rectangle"),
+                (self.freehand_pick,mode=="freehand"),(self.drawing,mode in ("line","polygon")),
+                (self.erase_drawing,mode=="erase")):
+            blocked = button.blockSignals(True)
+            button.setChecked(checked)
+            button.blockSignals(blocked)
 
     def _selection_from_table(self, *args):
         mask = np.zeros_like(self.selection_mask)

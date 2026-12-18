@@ -147,6 +147,72 @@ class CropMapEditorTests(unittest.TestCase):
         selected = self.dialog.view.selectionModel().selectedIndexes()
         self.assertEqual({(index.row(), index.column()) for index in selected}, set(expected))
 
+    def stroke(self, coords, modifiers=Qt.NoModifier):
+        points = []
+        for x,y in coords:
+            map_point = self.native_to_canvas.transform(QgsPointXY(x,y))
+            screen = self.canvas.mapSettings().mapToPixel().transform(map_point)
+            points.append(QPoint(round(screen.x()),round(screen.y())))
+        QTest.mousePress(self.viewport,Qt.LeftButton,modifiers,pos=points[0])
+        for pos in points[1:]:
+            QCoreApplication.sendEvent(self.viewport,QMouseEvent(QEvent.MouseMove,
+                QPointF(pos),Qt.NoButton,Qt.LeftButton,modifiers))
+        QTest.mouseRelease(self.viewport,Qt.LeftButton,modifiers,pos=points[-1])
+
+    def test_freehand_includes_intersected_edge_cells_excludes_nodata_and_can_add(self):
+        dialog = self.open_editor()
+        dialog.freehand_pick.click()
+        self.assertTrue(dialog.freehand_pick.isChecked())
+        self.assertFalse(dialog.map_pick.isChecked())
+        self.stroke([(420024,4649997),(420027,4649997),(420027,4649948),(420024,4649948)])
+        self.assert_selection({(0,0),(0,1),(1,0),(2,0),(2,1)})
+        self.stroke([(420078,4649948),(420089,4649948),(420089,4649930),(420078,4649930)],
+                    Qt.ControlModifier)
+        self.assert_selection({(0,0),(0,1),(1,0),(2,0),(2,1),(2,3)})
+        self.assertEqual(self.grid.path.read_bytes(), self.crop_bytes)
+
+    def test_drawing_line_polygon_erase_and_clear_are_separate_from_raster(self):
+        dialog = self.open_editor()
+        self.click_cell(0,0)
+        sketch = dialog._map_tool.sketch
+        project = QgsProject.instance()
+        try:
+            dialog.drawing.click()
+            self.assertTrue(dialog.drawing.isChecked())
+            self.stroke([(420005,4649995),(420045,4649992),(420070,4649985)])
+            dialog.drawing_shape.setCurrentIndex(1)
+            self.stroke([(420050,4649960),(420090,4649960),(420090,4649930),(420050,4649930)])
+            self.assertEqual(sketch.count(),2)
+            self.assertEqual(sorted(l.geometryType() for l in sketch.layers()),[1,2])
+            self.assert_selection({(0,0)})
+            dialog.drawing.click()
+            self.assertFalse(dialog.drawing.isChecked())
+            self.assertEqual(sketch.count(),2)
+            dialog.erase_drawing.click()
+            self.click_cell(2,2)
+            self.assertEqual(sketch.count(),1)
+            dialog.clear_drawings.click()
+            self.assertEqual(sketch.count(),0)
+            self.assert_selection({(0,0)})
+            self.assertEqual(dialog.model.edits,{})
+            self.assertEqual(self.grid.path.read_bytes(),self.crop_bytes)
+        finally:
+            ids = [layer.id() for layer in sketch.layers()]
+            group = sketch._group()
+            project.removeMapLayers(ids)
+            if group:
+                project.layerTreeRoot().removeChildNode(group)
+
+    def test_exact_grid_aligned_polygon_selects_cells_on_both_sides(self):
+        from caumax_consulta.crop_sketch import polygon_cell_mask
+        from qgis.core import QgsGeometry, QgsRectangle
+        geom = QgsGeometry.fromRect(QgsRectangle(420025,4649950,420050,4649975))
+        mask = polygon_cell_mask(geom,self.grid.transform,self.grid.valid)
+        expected = np.zeros_like(self.grid.valid)
+        expected[:3,:3] = True
+        expected &= self.grid.valid
+        np.testing.assert_array_equal(mask,expected)
+
     def test_map_click_ctrl_drag_and_table_share_the_selection_in_another_crs(self):
         previous_cursor = self.canvas.cursor().shape()
         dialog = self.open_editor()
