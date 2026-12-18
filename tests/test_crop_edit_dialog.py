@@ -121,7 +121,7 @@ class CropEditDialogTests(unittest.TestCase):
         self.assertTrue(editor.model.setData(index, '2468,5'))
         self.assertEqual(index.data(), '2468,5')
         undo = next(button for button in editor.findChildren(QPushButton)
-                    if button.text() == 'Deshacer edición')
+                    if button.text() == 'Deshacer')
         undo.click()
         self.assertEqual(index.data(), original_value)
         self.assertFalse(editor.model.edits)

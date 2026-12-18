@@ -1,3 +1,10 @@
+# HidroCAUMAX 1.0.182 · Editor común de rásteres (18/12/2026)
+
+- Al abrir la edición, se activa directamente la herramienta de selección de celdas con cursor en cruz; QGIS desactiva su herramienta de desplazamiento y la restaura al terminar si era la anterior.
+- Botones Selección por celdas, Selección por polígono, Asignar valor… y Deshacer en la misma fila. Se conservan Ctrl+clic, Ctrl+arrastrar con unión de recuadros y la selección poligonal de celdas interiores e intersectadas. Deshacer restaura los valores iniciales de la sesión, como antes.
+- Nueve propuestas de iconos en docs/raster_editor_icon_options.png; A1/B2/C1 provisionales pendientes de elección.
+- P₀ SIOSE AR utiliza ahora un editor no modal, que permite interactuar con el mapa; se comprueba la identidad de la cuenca y del recorte antes de guardar sus modificaciones.
+
 # HidroCAUMAX 1.0.179 · Delineado Cuenca y nuevas referencias (18/12/2026)
 
 - Nuevo diálogo **Delineado Cuenca** desde la barra y el menú: fondos Google Relieve, Road, Hybrid y Satellite, búsqueda de Localidad CartoCiudad, localización de coordenadas EPSG:25830 y apertura de cartografía SHP/ráster. Solo el clic izquierdo en modo Seleccionar cierre inicia el delineado; no hace ajuste automático a la red CAUMAX. El icono 1 es provisional y los cuatro diseños se incluyen en docs/free_basin_icon_options.png.

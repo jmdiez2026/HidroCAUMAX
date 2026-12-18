@@ -363,6 +363,9 @@ class InternalPoController(QObject):
 
     def dispose(self):
         self._disposed = True
+        editor=self.widget.siose_controls.raster_editor
+        if editor is not None:
+            editor.reject()
         self.widget.siose_controls.cancel_auto()
         task=self.widget.siose_controls.preview_task
         if task:

@@ -1,11 +1,12 @@
 """Virtualized Qt grid for a copy of a clipped hydrological raster."""
 import math
+from pathlib import Path
 import numpy as np
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import (
-    QAbstractTableModel, QEvent, QItemSelection, QItemSelectionModel, QTimer, Qt, pyqtSignal,
+    QAbstractTableModel, QEvent, QItemSelection, QItemSelectionModel, QSize, QTimer, Qt, pyqtSignal,
 )
-from qgis.PyQt.QtGui import QColor
+from qgis.PyQt.QtGui import QColor, QIcon
 from qgis.PyQt.QtWidgets import (
     QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QGridLayout, QLabel, QLineEdit,
     QHBoxLayout, QPushButton, QStyledItemDelegate, QTableView, QVBoxLayout,
@@ -16,6 +17,12 @@ INVALID_VALUE_MESSAGE = 'Introduce un valor finito, no negativo y representable 
 _COMPACT_BUTTON_STYLE = 'QPushButton { padding: 1px 6px; min-height: 0px; }'
 _SAVE_LABEL = 'Guardar copia y recalcular'
 _SAVE_LABEL_WRAPPED = 'Guardar copia\ny recalcular'
+# Provisional variants, pending the user's choice from the nine icon designs.
+_EDITOR_ICONS = {'cells': 1, 'polygon': 2, 'undo': 1}
+
+def _editor_icon(kind):
+    return QIcon(str(Path(__file__).with_name('assets') /
+                     f'raster_{kind}_{_EDITOR_ICONS[kind]}.svg'))
 _NUMERIC_OPERATIONS = {
     'value': ('Asignar un valor (mm)', 'Introduce el nuevo valor en mm.'),
     'add': ('Sumar una cantidad (mm)', 'Introduce una cantidad negativa para restar.'),
@@ -402,9 +409,10 @@ class CropEditorDialog(QDialog):
             self._map_tool.cellsPicked.connect(self._pick_cells)
             self._map_tool.contextRequested.connect(self._request_map_value)
             self._map_tool.editRequested.connect(self._request_map_value)
-        help_text = ('Haz clic o arrastra para seleccionar. Ctrl+arrastrar añade zonas y conserva los '
-                     'solapes. Ctrl+clic añade o quita una celda. Haz clic derecho en la selección '
-                     'para editar sus valores. Selección libre: mantén pulsado el ratón y traza el contorno. ' if self._map_tool else '')
+        help_text = ('Celdas: clic o arrastre rectangular. Ctrl+clic añade o quita una celda; '
+                     'Ctrl+arrastrar añade recuadros conservando los solapes. '
+                     'Polígono: mantén pulsado el ratón y traza el contorno; selecciona el interior y '
+                     'las celdas que corta. Ctrl añade zonas. Clic derecho para editar la selección. ' if self._map_tool else '')
         if self._on_save is None:
             help_text += 'También puedes editar en la tabla. Guardar crea una copia y recalcula los estadísticos. '
         else:
@@ -433,13 +441,18 @@ class CropEditorDialog(QDialog):
         self._selection_toolbar = toolbar = QGridLayout()
         selection_buttons = []
         if self._map_tool is not None:
-            self.map_pick = QPushButton('Seleccionar en mapa', self)
+            self.map_pick = QPushButton(_editor_icon('cells'), 'Selección por celdas', self)
+            self.map_pick.setIconSize(QSize(16, 16))
+            self.map_pick.setAutoDefault(False)
+            self.map_pick.setToolTip('Clic: seleccionar una celda. Arrastrar: recuadro. Ctrl+clic añade o quita; Ctrl+arrastrar suma recuadros sin duplicar celdas.')
             self.map_pick.setStyleSheet(_COMPACT_BUTTON_STYLE)
             self.map_pick.setCheckable(True)
             self.map_pick.toggled.connect(lambda active:self._choose_map_mode("rectangle",active))
             self._canvas.mapToolSet.connect(self._map_tool_changed)
             selection_buttons.append(self.map_pick)
-            self.freehand_pick = QPushButton('Selección libre', self)
+            self.freehand_pick = QPushButton(_editor_icon('polygon'), 'Selección por polígono', self)
+            self.freehand_pick.setIconSize(QSize(16, 16))
+            self.freehand_pick.setAutoDefault(False)
             self.freehand_pick.setStyleSheet(_COMPACT_BUTTON_STYLE)
             self.freehand_pick.setCheckable(True)
             self.freehand_pick.setToolTip('Dibuja el contorno de una zona; selecciona todas las celdas que toca, incluido el interior. Ctrl añade a la selección.')
@@ -449,7 +462,15 @@ class CropEditorDialog(QDialog):
         self.assign_value.setStyleSheet(_COMPACT_BUTTON_STYLE)
         self.assign_value.setEnabled(False)
         self.assign_value.clicked.connect(lambda: self._request_value(self))
+        self.assign_value.setAutoDefault(False)
         selection_buttons.append(self.assign_value)
+        self.undo_edits = QPushButton(_editor_icon('undo'), 'Deshacer', self)
+        self.undo_edits.setIconSize(QSize(16, 16))
+        self.undo_edits.setToolTip('Restaura los valores que tenía el ráster al abrir esta ventana.')
+        self.undo_edits.setStyleSheet(_COMPACT_BUTTON_STYLE)
+        self.undo_edits.setAutoDefault(False)
+        self.undo_edits.clicked.connect(self._undo_edits)
+        selection_buttons.append(self.undo_edits)
         self._selection_columns = len(selection_buttons)
         for column, button in enumerate(selection_buttons):
             toolbar.addWidget(button, 0, column, Qt.AlignLeft)
@@ -497,28 +518,22 @@ class CropEditorDialog(QDialog):
         layout.addWidget(self.status)
         self._footer = footer = QGridLayout()
         footer.setColumnStretch(0, 1)
-        self.undo_edits = QPushButton('Deshacer edición', self)
-        self.undo_edits.setToolTip('Restaura los valores que tenía el ráster al abrir esta ventana.')
-        self.undo_edits.setAutoDefault(False)
-        self.undo_edits.clicked.connect(self._undo_edits)
-        footer.addWidget(self.undo_edits, 0, 1)
         buttons = QDialogButtonBox(QDialogButtonBox.Save, self)
         self._save_button = save = buttons.button(QDialogButtonBox.Save)
         save.setAccessibleName(_SAVE_LABEL)
         buttons.accepted.connect(self._save_and_close)
-        footer.addWidget(buttons, 0, 2, Qt.AlignRight)
+        footer.addWidget(buttons, 0, 1, Qt.AlignRight)
         self._cancel_button = cancel = QPushButton('Cancelar', self)
         cancel.setAutoDefault(False)
         cancel.clicked.connect(self.reject)
-        footer.addWidget(cancel, 0, 3)
-        for button in (self.undo_edits, save, cancel):
+        footer.addWidget(cancel, 0, 2)
+        for button in (save, cancel):
             button.setStyleSheet(_COMPACT_BUTTON_STYLE)
         layout.addLayout(footer)
-        undo_width = self.undo_edits.sizeHint().width() + footer.horizontalSpacing()
         save.setText(_SAVE_LABEL_WRAPPED)
-        wrapped_footer_width = undo_width + save.sizeHint().width()
+        wrapped_footer_width = save.sizeHint().width()
         save.setText(_SAVE_LABEL)
-        self._unwrapped_footer_width = undo_width + save.sizeHint().width()
+        self._unwrapped_footer_width = save.sizeHint().width()
         self._cancel_on_row = True
         self._selection_buttons_width = sum(button.sizeHint().width() for button in selection_buttons)
         self._selection_buttons_width += toolbar.horizontalSpacing() * (self._selection_columns - 1)
@@ -552,9 +567,9 @@ class CropEditorDialog(QDialog):
             self._cancel_on_row = cancel_on_row
             footer.removeWidget(self._cancel_button)
             if cancel_on_row:
-                footer.addWidget(self._cancel_button, 0, 3)
+                footer.addWidget(self._cancel_button, 0, 2)
             else:
-                footer.addWidget(self._cancel_button, 1, 1, 1, 3, Qt.AlignRight)
+                footer.addWidget(self._cancel_button, 1, 1, 1, 2, Qt.AlignRight)
 
     def _undo_edits(self):
         # A cell editor commits on losing focus. Include that value in the reset.
@@ -623,7 +638,8 @@ class CropEditorDialog(QDialog):
         super().showEvent(event)
         if self._first_show and self._map_tool is not None:
             self._first_show = False
-            self.map_pick.setChecked(True)
+            # Do not rely on a button signal: activate the map tool directly.
+            self._choose_map_mode('rectangle', True)
 
     def _update_drawings(self, count):
         self.drawing_count.setText(f'Dibujos: {count}')

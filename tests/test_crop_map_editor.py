@@ -1,6 +1,8 @@
 """Exercise clipped raster editing through a real QGIS map canvas and Qt table."""
 
 from contextlib import contextmanager
+from dataclasses import replace
+from types import SimpleNamespace
 import os
 from pathlib import Path
 import sys
@@ -16,7 +18,7 @@ from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
 from qgis.PyQt.QtGui import QMouseEvent
 from qgis.PyQt.QtTest import QTest
-from qgis.PyQt.QtWidgets import QDialog, QDialogButtonBox, QLineEdit
+from qgis.PyQt.QtWidgets import QAction, QDialog, QDialogButtonBox, QLineEdit
 from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform,
                        QgsGeometry, QgsPointXY, QgsProject, QgsRasterLayer, QgsRectangle)
 from qgis.gui import QgsMapCanvas, QgsMapToolPan
@@ -91,6 +93,9 @@ class CropMapEditorTests(unittest.TestCase):
         self.canvas.setExtent(self.native_to_canvas.transformBoundingBox(extent))
         self.canvas.show()
         self.pan = QgsMapToolPan(self.canvas)
+        self.pan_action = QAction("Desplazar mapa", self.canvas)
+        self.pan_action.setCheckable(True)
+        self.pan.setAction(self.pan_action)
         self.canvas.setMapTool(self.pan)
         self.app.processEvents()
         self.viewport = self.canvas.viewport()
@@ -203,6 +208,40 @@ class CropMapEditorTests(unittest.TestCase):
             if group:
                 project.layerTreeRoot().removeChildNode(group)
 
+    def test_siose_modeless_editor_selects_cells_on_canvas_and_restores_pan(self):
+        from caumax_consulta.siose_controls import SioseControls
+        owner = QDialog(self.canvas)
+        owner.analysis = object()
+        owner.iface = SimpleNamespace(mapCanvas=lambda: self.canvas)
+        owner._disposed = False
+        controller = SioseControls.__new__(SioseControls)
+        controller.raster_editor = None
+        controller.controller = SimpleNamespace(_disposed=False)
+        controller.parent = owner
+        controller.actions = Mock()
+        controller.w = SimpleNamespace(
+            _state={'basin_fingerprint': 'fixture',
+                    'po_siose_info': {'clip': str(self.grid.path), 'buffer_metres': 0, 'log': ''},
+                    'po_siose_result': {'source_path': str(self.grid.source)}},
+            selected_po_source=lambda: 'siose')
+        with patch('caumax_consulta.crop_edit.read_edit_grid',
+                   return_value=replace(self.grid, crs_wkt=self.native_crs.toWkt())):
+            controller.raster_edit()
+        editor = controller.raster_editor
+        self.assertIsNotNone(editor)
+        self.dialog = editor
+        self.assertFalse(editor.isModal())
+        self.assertTrue(editor.map_pick.isChecked())
+        self.assertFalse(self.pan_action.isChecked())
+        self.click_cell(0, 0)
+        self.assert_selection({(0, 0)})
+        self.dialog = None
+        editor.reject()
+        self.assertIsNone(controller.raster_editor)
+        self.assertIs(self.canvas.mapTool(), self.pan)
+        self.assertTrue(self.pan_action.isChecked())
+        owner.deleteLater()
+
     def test_exact_grid_aligned_polygon_selects_cells_on_both_sides(self):
         from caumax_consulta.crop_sketch import polygon_cell_mask
         from qgis.core import QgsGeometry, QgsRectangle
@@ -221,6 +260,11 @@ class CropMapEditorTests(unittest.TestCase):
         self.assertIsNot(tool, self.pan)
         self.assertTrue(dialog.map_pick.isChecked())
         self.assertEqual(self.canvas.cursor().shape(), Qt.CrossCursor)
+        self.assertFalse(self.pan_action.isChecked())
+        self.assertEqual(dialog.map_pick.text(), "Selección por celdas")
+        self.assertEqual(dialog.freehand_pick.text(), "Selección por polígono")
+        self.assertFalse(dialog.map_pick.icon().isNull())
+        self.assertFalse(dialog.freehand_pick.icon().isNull())
         self.click_cell(0, 0)
         self.assert_selection({(0, 0)})
         self.click_cell(2, 3, Qt.ControlModifier)
@@ -296,6 +340,7 @@ class CropMapEditorTests(unittest.TestCase):
         self.assertEqual(self.grid.path.read_bytes(), self.crop_bytes)
         dialog.reject()
         self.assertIs(self.canvas.mapTool(), self.pan)
+        self.assertTrue(self.pan_action.isChecked())
         self.assertEqual(self.grid.path.read_bytes(), self.crop_bytes)
 
     def test_undo_restores_every_pending_value_from_map_and_table(self):
@@ -303,8 +348,12 @@ class CropMapEditorTests(unittest.TestCase):
         model = dialog.model
         tool = self.canvas.mapTool()
         save = dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.Save)
-        self.assertEqual(dialog.undo_edits.text(), 'Deshacer edición')
-        self.assertLess(dialog.undo_edits.mapToGlobal(QPoint()).x(), save.mapToGlobal(QPoint()).x())
+        self.assertEqual(dialog.undo_edits.text(), 'Deshacer')
+        self.assertFalse(dialog.undo_edits.icon().isNull())
+        toolbar = dialog._selection_toolbar
+        row, col, _, _ = toolbar.getItemPosition(toolbar.indexOf(dialog.assign_value))
+        self.assertIs(toolbar.itemAtPosition(row, col + 1).widget(), dialog.undo_edits)
+        self.assertEqual(dialog.assign_value.y(), dialog.undo_edits.y())
 
         selected = {(0, 0), (2, 3)}
         self.click_cell(0, 0)

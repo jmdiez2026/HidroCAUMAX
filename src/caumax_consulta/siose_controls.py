@@ -2,7 +2,7 @@
 from pathlib import Path
 from uuid import uuid4
 from qgis.PyQt.QtCore import Qt, QTimer, QSignalBlocker
-from qgis.PyQt.QtWidgets import (QCheckBox,QFileDialog,QGroupBox,QHBoxLayout,QLabel,
+from qgis.PyQt.QtWidgets import (QCheckBox,QDialog,QFileDialog,QGroupBox,QHBoxLayout,QLabel,
     QMenu,QMessageBox,QPushButton,QSpinBox,QToolButton,QVBoxLayout,QWidget)
 from qgis.core import QgsProject,QgsRasterLayer
 from .clc2000_widget import Clc2000Widget
@@ -111,6 +111,7 @@ class SioseControls:
         self.ids={}
         self.project=QgsProject.instance()
         self.recheck=None
+        self.raster_editor=None
         self.auto_task=None
         self.preview_task=None
         self.auto_key=None
@@ -264,6 +265,8 @@ class SioseControls:
         a=w._analysis
         key=(state.get('basin_fingerprint'),getattr(a,'cell_width',None),getattr(a,'cell_height',None))
         if self.key!=key:
+            if self.raster_editor is not None:
+                self.raster_editor.reject()
             self.cancel_auto()
             self.detach_preview()
             with QSignalBlocker(self.buffer):
@@ -311,6 +314,8 @@ class SioseControls:
             self.recheck[1].cancel()
             self.recheck=None
         if active!='siose':
+            if self.raster_editor is not None:
+                self.raster_editor.reject()
             self.cancel_auto()
             self.auto_key=None
         elif not stats:
@@ -438,7 +443,7 @@ class SioseControls:
         w=self.w
         stats=state.get('po_siose_result')
         info=state.get('po_siose_info',{})
-        ready=bool(state and w._analysis and not w._busy and self.auto_task is None)
+        ready=bool(state and w._analysis and not w._busy and self.auto_task is None and self.raster_editor is None)
         self.clip.setEnabled(ready)
         self.calculate.setEnabled(ready)
         self.download.setEnabled(ready)
@@ -751,26 +756,52 @@ class SioseControls:
                            expected_sha256=state['po_siose_result'].get('edited_clip_sha256'))
 
     def raster_edit(self):
-        from .crop_edit import read_edit_grid,_prepare_edited_clip
+        from .crop_edit import read_edit_grid
         from .crop_editor_dialog import CropEditorDialog
-        from .siose_ar_dialog import _run
         from .crop_buffer_view import basin_cell_mask
         from qgis.core import QgsCoordinateReferenceSystem
+        if self.raster_editor is not None:
+            self.raster_editor.raise_()
+            return
         a=self.parent.analysis
         state=self.w._state
-        info=state['po_siose_info']
+        info=dict(state['po_siose_info'])
         stats=state['po_siose_result']
         grid=read_edit_grid(info['clip'],stats['source_path'],'po_internal',state['basin_fingerprint'],
                             expected_sha256=stats.get('edited_clip_sha256'))
         mask=basin_cell_mask(grid,a.geometry_wkb,a.crs_wkt,all_touched=True) if grid.buffered else None
         dlg=CropEditorDialog(grid,'P₀ SIOSE AR',self.parent,canvas=self.parent.iface.mapCanvas(),
             native_crs=QgsCoordinateReferenceSystem.fromWkt(grid.crs_wkt),basin_mask=mask)
-        if not dlg.exec_() or not dlg.model.edits or a is not self.parent.analysis:
+        # A modal exec blocks clicks in the QGIS canvas, even when its map
+        # tool has been activated. Run this editor like the CLC/Pd editors.
+        dlg.setAttribute(Qt.WA_DeleteOnClose)
+        self.raster_editor=dlg
+        dlg.finished.connect(lambda result:self.call(self._raster_editor_finished,dlg,result,a,info))
+        self.actions(state)
+        dlg.show()
+
+    def _raster_editor_finished(self,dlg,result,a,info):
+        if self.raster_editor is not dlg:
             return
+        self.raster_editor=None
+        if self.controller._disposed or getattr(self.parent,'_disposed',False):
+            return
+        state=self.w._state or {}
+        self.actions(state)
+        def same_context():
+            current=(self.w._state or {}).get('po_siose_info',{})
+            return (not getattr(self.parent,'_disposed',False)
+                    and self.parent.analysis is a and self.w.selected_po_source()=='siose'
+                    and current.get('clip')==info['clip'])
+        if result!=QDialog.Accepted or not dlg.model.edits or not same_context():
+            return
+        from .crop_edit import _prepare_edited_clip
+        from .siose_ar_dialog import _run
         target=Path(info['clip']).with_name('P0_SIOSE_edit_'+uuid4().hex[:12]+'.tif')
+        grid=dlg.model.grid
         edits=dict(dlg.model.edits)
         rows=[]
         data=_run(self.parent,'Recalculando P₀ SIOSE AR…',lambda task:_prepare_edited_clip(
             a,grid,edits,target,cancelled=task.isCanceled,progress=task.setProgress,internal_rows=rows))
-        if data and a is self.parent.analysis:
+        if data and same_context():
             self.accept_result(dict(stats=data[0],rows=rows),info['buffer_metres'],target,info['log'])
