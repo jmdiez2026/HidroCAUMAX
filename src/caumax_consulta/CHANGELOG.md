@@ -1,3 +1,10 @@
+# HidroCAUMAX 1.0.199 · Cuatro grupos hidrológicos IGME (18/12/2026)
+
+- La capa derivada de permeabilidad muestra exclusivamente A, B, C y D en la leyenda y la tabla. El atributo GRUPO solo admite esas cuatro asignaciones en el recorte generado.
+- La permeabilidad muy alta y alta se agrupa en A, la media en B, la baja en C y la muy baja en D. Se mantiene la aproximación litológica de SIOSE2CN.
+- Agua y superficies sin asignación se contabilizan aparte. Los porcentajes corresponden a la cuenca completa. La capa de permeabilidad original se conserva.
+- Incluye los valores predeterminados del MDT por fuente de P₀ de la revisión 1.0.198.
+
 # HidroCAUMAX 1.0.198 · MDT predeterminado por capa de P₀ (18/12/2026)
 
 - En Umbral Po, al seleccionar MITECO se activa el MDT de 500 × 500 m. AdrLBallesteros, HidroCAUMAX CLC y SIOSE AR activan el de 25 × 25 m.

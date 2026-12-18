@@ -18,8 +18,7 @@ DESCRIPTIONS = {
     'Agua': ('Masa de agua superficial', 'Sin grupo hidrológico de suelo'),
     'Sin datos': ('Superficie sin asignación', 'No clasificada'),
 }
-COLORS = {'A': '#358b62', 'B': '#9aba55', 'C': '#e4a241', 'D': '#ba534e',
-          'Agua': '#80b9df', 'Sin datos': '#b3b3b3'}
+COLORS = {'A': '#358b62', 'B': '#9aba55', 'C': '#e4a241', 'D': '#ba534e'}
 
 
 def igme_group(code, family=''):
@@ -40,9 +39,14 @@ def _aggregate(entries):
                  if group in ('A', 'B', 'C', 'D') or group in totals)
 
 
-def summarize_igme(result):
+def igme_balance(result):
     return _aggregate((igme_group(row.code, row.family), row.area_km2, row.percent)
                       for row in result.rows)
+
+
+def summarize_igme(result):
+    """Four soil groups only, percentages relative to the whole basin."""
+    return tuple(row for row in igme_balance(result) if row[0] in COLORS)
 
 
 def summarize_hysogs(rows):

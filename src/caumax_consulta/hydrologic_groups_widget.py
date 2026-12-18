@@ -8,7 +8,7 @@ from qgis.PyQt.QtWidgets import (QButtonGroup, QCheckBox, QGroupBox, QHBoxLayout
     QVBoxLayout, QWidget)
 
 from .hydrologic_groups import (DESCRIPTIONS, HYSOGS_SOURCE, IGME_SOURCE,
-    interpretation, summarize_hysogs, summarize_igme)
+    interpretation, summarize_hysogs, igme_balance, COLORS)
 from .layer_transparency import LayerTransparency
 
 
@@ -27,6 +27,7 @@ class HydrologicGroupsWidget(QWidget):
         super().__init__(owner)
         self.models = {'hysogs': (), 'igme': ()}
         self.status = {'hysogs': 'Pendiente de cálculo.', 'igme': 'Pendiente de cálculo.'}
+        self.igme_exclusions = ''
         self.dual = ()
         self.checks = {}
         self.buttons = QButtonGroup(self)
@@ -119,7 +120,12 @@ class HydrologicGroupsWidget(QWidget):
         self.refresh()
 
     def set_igme_result(self, result):
-        self.models['igme'] = summarize_igme(result) if result is not None else ()
+        balance = igme_balance(result) if result is not None else ()
+        self.models['igme'] = tuple(row for row in balance if row[0] in COLORS)
+        excluded = [f'{group} {area:.4f} km² ({pct:.2f} %)'.replace('.', ',')
+                    for group, area, pct in balance if group not in COLORS and area > 0]
+        self.igme_exclusions = ('Fuera de A–D · ' + ' · '.join(excluded)
+                                + '. Porcentajes sobre la cuenca completa.') if excluded else ''
         self.refresh()
 
     def set_status(self, key, text):
@@ -131,8 +137,11 @@ class HydrologicGroupsWidget(QWidget):
         self.result.setTitle('Grupos hidrológicos del suelo · ' +
                              ('IGME-Permeabilidad' if method == 'igme' else 'HYSOGs'))
         rows = self.models[method]
-        self.message.setText(self.status[method])
-        self.message.setVisible(bool(self.status[method]))
+        message = self.status[method]
+        if method == 'igme' and self.igme_exclusions:
+            message = '\n'.join(filter(None, (message, self.igme_exclusions)))
+        self.message.setText(message)
+        self.message.setVisible(bool(message))
         self.table.setRowCount(len(rows))
         for i, (group, area, percent) in enumerate(rows):
             description = DESCRIPTIONS[group][0]

@@ -233,7 +233,13 @@ class IgmeHydrogeologyController(QObject):
         if self.group_panel is None or self.result is None or not self.result.features:
             return
         self._remove_group_clip()
-        layer = _vector(self.result.features, self.result.crs_wkt,
+        # Keep the original permeability layer intact. The derived layer
+        # contains only polygons that the Po engine can classify as A–D.
+        features = [f for f in self.result.features if igme_group(f.code, f.family) in COLORS]
+        if not features:
+            self.group_panel.set_status('igme', 'No hay suelo clasificable en A–D en esta cuenca.')
+            return
+        layer = _vector(features, self.result.crs_wkt,
                         'HidroCAUMAX · Grupos hidrológicos IGME-Permeabilidad · Recorte cuenca')
         provider = layer.dataProvider()
         provider.addAttributes([QgsField('GRUPO', QVariant.String)])
