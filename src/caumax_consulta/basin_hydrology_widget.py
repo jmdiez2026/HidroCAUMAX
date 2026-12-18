@@ -786,9 +786,11 @@ class BasinHydrologyWidget(QWidget):
         self.po_instruction_label = QLabel(
             'Seleccione el ráster Po a utilizar', self.p0_group)
         self.po_instruction_label.setWordWrap(True)
+        self.po_instruction_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
+        self.po_instruction_label.setMinimumHeight(0)
         self.po_instruction_label.setStyleSheet(
             'QLabel { background-color: #1F5A85; color: white; border: 1px solid #17365D; '
-            'border-radius: 3px; padding: 3px 6px; }')
+            'border-radius: 3px; padding: 2px 6px; }')
         p0_layout.addWidget(self.po_instruction_label)
         self._po_source_group = QButtonGroup(self)
         self._po_source_group.setExclusive(True)
@@ -826,7 +828,7 @@ class BasinHydrologyWidget(QWidget):
         # changes; there are no manual calculation buttons in this panel.
         self.p0_label = QLabel('P₀ medio en la cuenca: pendiente de cálculo.',self)
         self.p0_label.setTextFormat(Qt.RichText)
-        self.p0_statistics_label = QLabel('Mediana, Máx, Mín y Desv.: no calculados.',self)
+        self.p0_statistics_label = QLabel('Máx, Mín y Desv.: no calculados.',self)
         self.p0_statistics_label.setWordWrap(True)
         self.coverage_label = QLabel('Cobertura: no calculada.',self)
         self.coverage_label.hide()
@@ -854,7 +856,7 @@ class BasinHydrologyWidget(QWidget):
         self.po_ramp_button.setIconSize(QSize(16, 16))
         self.po_ramp_button.setStyleSheet('QPushButton { padding: 1px 5px; min-height: 0px; }')
         self.po_ramp_button.setFixedHeight(24)
-        self.po_ramp_button.setToolTip('P₀ (mm): siete paletas de suelo y vegetación. Contraste P₂–P₉₈, sin modificar las celdas originales.')
+        self.po_ramp_button.setToolTip('P₀ (mm): paletas multicolor de alto contraste y paletas naturales. Contraste P₂–P₉₈, sin modificar las celdas originales.')
         self.po_ramp_button.setEnabled(False)
         self._attach_ramp_menu(self.po_ramp_button, self.po_ramp_requested, kind='po')
         self.po_clip_button.clicked.connect(lambda checked=False: self.po_clip_requested.emit())
@@ -1058,7 +1060,7 @@ class BasinHydrologyWidget(QWidget):
         layout.setSpacing(2)
         clip, edit, ramp, export = buttons = tuple(
             getattr(self, prefix + action + '_button') for action in ('clip', 'edit', 'ramp', 'export'))
-        self._po_buttons.extend(buttons)
+        self._po_buttons.extend(buttons[1:])
         for button in buttons:
             button.setAutoDefault(False)
             button.setIconSize(QSize(14, 14))
@@ -1083,7 +1085,8 @@ class BasinHydrologyWidget(QWidget):
             distance.setFixedWidth(distance.fontMetrics().horizontalAdvance('10000 m') + 12)
             distance.setToolTip('El recorte determina automáticamente el ancho del buffer en metros.')
         setattr(self, prefix + 'buffer_metres', distance)
-        for controls in ((clip, check, distance, edit, ramp, export),):
+        clip.hide()
+        for controls in ((check, distance, edit, ramp, export),):
             row = QHBoxLayout()
             row.setSpacing(2)
             for control in controls:
@@ -1565,7 +1568,8 @@ class BasinHydrologyWidget(QWidget):
     def _buffer_check(self, parent, kind):
         check = QCheckBox('Buffer', parent)
         check.setEnabled(False)
-        check.setToolTip('Mostrar en QGIS la franja exterior. El archivo exportado conserva toda la franja.')
+        check.setToolTip('Añadir o retirar la franja exterior del recorte de P₀.' if kind in _PO_PREFIXES
+                         else 'Mostrar en QGIS la franja exterior. El archivo exportado conserva toda la franja.')
         check.toggled.connect(lambda visible: self.buffer_changed.emit(kind, visible))
         return check
 
@@ -1587,7 +1591,7 @@ class BasinHydrologyWidget(QWidget):
     def set_clip_buffer_available(self, kind, available, *, visible=None, metres=None):
         if kind in ('po', 'po500'):
             field = getattr(self, _PO_PREFIXES[kind] + '_buffer_metres')
-            field.setText(f'{float(metres):g} m' if available and metres else '—')
+            field.setText(f'{float(metres):g} m' if metres else '—')
         self._buffer_available[kind] = bool(available)
         if visible is not None:
             check = {'po': self.po_buffer_check, 'po500': self.po_miteco_buffer_check,
@@ -2216,8 +2220,7 @@ class BasinHydrologyWidget(QWidget):
             export_ready = getattr(self, f'_{kind}_export_ready') and available
             for suffix in ('export_button', 'ramp_button', 'edit_button'):
                 getattr(self, prefix + '_' + suffix).setEnabled(export_ready)
-            getattr(self, prefix + '_buffer_check').setEnabled(
-                export_ready and self._buffer_available[kind])
+            getattr(self, prefix + '_buffer_check').setEnabled(export_ready)
         self.po_internal_buffer_metres.setEnabled(
             self.po_internal_buffer_check.isEnabled() and self.po_internal_buffer_check.isChecked())
 
@@ -2333,7 +2336,7 @@ class BasinHydrologyWidget(QWidget):
     def _refresh_po_statistics(p0, mean_label, statistics_label, coverage_label):
         if p0 is None:
             mean_label.setText('P₀ medio en la cuenca: pendiente de cálculo.')
-            statistics_label.setText('Mediana, Máx, Mín y Desv.: no calculados.')
+            statistics_label.setText('Máx, Mín y Desv.: no calculados.')
             coverage_label.setText('Cobertura: no calculada.')
             mean_label.setToolTip('')
         else:
@@ -2346,9 +2349,9 @@ class BasinHydrologyWidget(QWidget):
             else:
                 numbers = {key:f'{value:.2f}'.replace('.', ',') for key,value in statistics.items()}
                 statistics_label.setText(
-                    f"Mediana: {numbers['median_mm']} mm · Máx: {numbers['max_mm']} mm · Mín: {numbers['min_mm']} mm · "
+                    f"Máx: {numbers['max_mm']} mm · Mín: {numbers['min_mm']} mm · "
                     f"Desv.: {numbers['stddev_mm']} mm")
-            statistics_label.setToolTip('Mediana y desviación típica poblacional ponderadas por el área válida de los píxeles dentro de la cuenca. No se aplica β.')
+            statistics_label.setToolTip('Desviación típica poblacional ponderada por el área válida de los píxeles dentro de la cuenca. No se aplica β.')
             coverage_label.setText(
                 f"Cobertura ráster: {_number(p0['coverage_fraction']*100)} % · "
                 f"Área válida: {_number(p0['valid_fraction']*100)} %.")

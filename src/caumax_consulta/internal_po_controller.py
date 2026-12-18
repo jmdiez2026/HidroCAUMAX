@@ -276,7 +276,8 @@ class InternalPoController(QObject):
             codes = sorted({f.po_code for f in clc.features})
             updated = dict(basis=key, overrides=overrides, buffer_metres=metres, codes=codes,
                            rows=[], notes=[])
-            visible = dialog._active_clip_layer(_KIND) is not None
+            visible = (dialog._active_clip_layer(_KIND) is not None and
+                       not (getattr(dialog,'_po_auto_preview',None) and dialog._po_auto_preview.started))
             previous = stats if stats and stats.get('edited_clip_path') else None
             task = _InternalPoTask(self._finished, analysis, dem, soil, clc,
                                    self.clc._source_path, updated, folder,
@@ -342,6 +343,8 @@ class InternalPoController(QObject):
             dialog._po_internal_clip_source = str(task.path)
             dialog._po_internal_clip_fingerprint = task.fingerprint
         else:
+            if previous is not None and getattr(dialog,'_po_auto_preview',None) and dialog._po_auto_preview.started:
+                dialog._detach_po_views((_KIND,))
             dialog._po_internal_clip_path = dialog._po_internal_visible_path = None
             dialog._po_internal_clip_source = dialog._po_internal_clip_fingerprint = None
             self.widget.set_clip_buffer_available(_KIND, False)
@@ -361,6 +364,10 @@ class InternalPoController(QObject):
     def dispose(self):
         self._disposed = True
         self.widget.siose_controls.cancel_auto()
+        task=self.widget.siose_controls.preview_task
+        if task:
+            task.cancel()
+            self.widget.siose_controls.preview_task=None
         if self.widget.siose_controls.recheck:
             self.widget.siose_controls.recheck[1].cancel()
             self.widget.siose_controls.recheck=None

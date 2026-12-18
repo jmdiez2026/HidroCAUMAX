@@ -188,7 +188,7 @@ def clip_po_to_basin(source_path, geometry_wkb, basin_crs_wkt, destination,
                 format='GTiff', outputBounds=(xmin_out, ymin_out, xmax_out, ymax_out),
                 width=width, height=height, dstSRS=source_wkt, resampleAlg='near',
                 cutlineDSName=str(cutline), cutlineLayer='mascara',
-                warpOptions=['CUTLINE_ALL_TOUCHED=TRUE'] if kind == 'ccc' or (buffer_metres and buffer_all_touched) else None,
+                warpOptions=['CUTLINE_ALL_TOUCHED=TRUE'] if kind == 'ccc' or (buffer_all_touched and (buffer_metres or kind in PO_KINDS)) else None,
                 dstNodata=-9999., outputType=gdal.GDT_Float64,
                 creationOptions=['TILED=YES', 'COMPRESS=LZW'],
                 callback=lambda *_: not cancelled())
@@ -461,7 +461,10 @@ def set_buffer_visible(layer, visible):
     band = layer.customProperty(BUFFER_BAND_PROPERTY, 0)
     renderer = layer.renderer()
     if band and renderer is not None:
-        renderer.setAlphaBand(-1 if visible else int(band))
+        # A mask-only Po view has no buffered pixels to reveal.
+        has_fringe = (layer.customProperty('HidroCAUMAX/hydrology_clipped') not in PO_KINDS
+                      or bool(layer.customProperty(BUFFER_METRES_PROPERTY, 0)))
+        renderer.setAlphaBand(-1 if visible and has_fringe else int(band))
         layer.triggerRepaint()
 
 
@@ -564,6 +567,7 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
     fingerprint = dataset.GetMetadataItem('HIDROCAUMAX_BASIN_FINGERPRINT')
     buffer_metres = crop_buffer_metres(dataset)
     buffered = buffer_metres > 0
+    mask_needed = bool(view_geometry is not None and (buffered or kind in PO_KINDS))
     source = dataset.GetMetadataItem('HIDROCAUMAX_SOURCE')
     saved_renderer = dataset.GetMetadataItem(K_RENDERER_METADATA) if kind == 'k' else None
     dataset = None
@@ -577,7 +581,7 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
     for existing in project.mapLayers().values():
         if (isinstance(existing, QgsRasterLayer) and existing.isValid()
                 and clip_layer_path(existing).resolve() == Path(path).resolve()
-                and (not (buffered and view_geometry) or existing.customProperty(BUFFER_BAND_PROPERTY, 0))
+                and (not mask_needed or existing.customProperty(BUFFER_BAND_PROPERTY, 0))
                 and (view_mdt_metres is None or
                      existing.customProperty('HidroCAUMAX/po_view_mdt_metres') == float(view_mdt_metres))
                 and existing.customProperty('HidroCAUMAX/hydrology_clipped') == kind
@@ -585,7 +589,7 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
                      existing.customProperty('HidroCAUMAX/return_period') == int(period))):
             existing_node = project.layerTreeRoot().findLayer(existing.id())
             if existing_node is not None:
-                if kind in ('po', 'po500'):
+                if kind in PO_KINDS:
                     existing.setCustomProperty(BUFFER_METRES_PROPERTY, buffer_metres)
                 if edited:
                     existing.setCustomProperty('HidroCAUMAX/hydrology_edited', True)
@@ -617,7 +621,7 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
         # remain usable by every older saved consultation referring to it.
         _store_k_renderer(path, renderer_xml)
     view_files = ()
-    if buffered and view_geometry is not None:
+    if mask_needed:
         from .crop_buffer_view import build_buffer_view
         view_files = build_buffer_view(
             path, *view_geometry, all_touched=kind == 'ccc',
@@ -628,7 +632,7 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
         for file in view_files:
             file.unlink(missing_ok=True)
         raise ValueError('QGIS no puede abrir el ráster recortado.')
-    if kind in ('po', 'po500'):
+    if kind in PO_KINDS:
         layer.setCustomProperty(BUFFER_METRES_PROPERTY, buffer_metres)
     if view_files:
         layer.setCustomProperty(CLIP_PATH_PROPERTY, str(Path(path).absolute()))
@@ -692,7 +696,8 @@ class PoClipTask(QgsTask):
     """Background GDAL clipping; QGIS layer publication stays on GUI thread."""
 
     def __init__(self, generation, source, geometry, crs_wkt, path, callback, *, kind='po',
-                 restore_official_for=None, buffer_metres=0, buffer_all_touched=False):
+                 restore_official_for=None, buffer_metres=0, buffer_all_touched=False,
+                 verify_po_clip_for=None):
         if kind not in ('po', 'po500', 'po_internal', 'pd', 'k', 'r', 'ccc'):
             raise ValueError('Tipo de recorte no reconocido.')
         label = {'po': 'P₀', 'po500': 'P₀ MITECO 500 m', 'po_internal': 'P₀ interno HidroCAUMAX', 'pd': 'Pd-T CEDEX', 'k': 'K (I1/Id)', 'r': 'R-USLE', 'ccc': 'Ccc CEDEX'}[kind]
@@ -711,6 +716,7 @@ class PoClipTask(QgsTask):
         self.buffer_metres = buffer_metres
         self.buffer_all_touched = buffer_all_touched
         self.official_stats = None
+        self.verify_po_clip_for = verify_po_clip_for
 
     def run(self):
         try:
@@ -731,6 +737,23 @@ class PoClipTask(QgsTask):
                                            buffer_all_touched=self.buffer_all_touched)
             if self.restore_official_for is not None and _source_stamp(self.source) != stamp:
                 raise ValueError('La fuente original ha cambiado durante la recuperación.')
+            if self.verify_po_clip_for is not None:
+                from .basin_hydrology import basin_raster_mean
+                actual = basin_raster_mean(self.verify_po_clip_for, self.result,
+                                           statistics=True, cancelled=self.isCanceled)
+                expected = self.official_stats
+                if expected is not None:
+                    # All native border cells with a positive intersection
+                    # must survive the cutline, even without any buffer.
+                    for key in ('mean_mm', 'covered_area_m2', 'valid_area_m2'):
+                        if actual.get(key) is None or not math.isclose(actual[key], expected[key], rel_tol=1e-7, abs_tol=1e-5):
+                            raise ValueError('El recorte P₀ no reproduce el cálculo sobre las celdas originales.')
+                    actual['source_path'] = self.source
+                    actual['notes'] = expected['notes'] + ['Media verificada en el GeoTIFF recortado sin cambiar la malla nativa.']
+                    self.official_stats = actual
+                elif actual.get('mean_mm') is None:
+                    raise ValueError('El recorte P₀ no contiene área válida.')
+                self.clip_stats = actual
             return not self.isCanceled()
         except InterruptedError:
             self.error = 'Recorte ' + {'po': 'P₀', 'po500': 'P₀ MITECO 500 m', 'po_internal': 'P₀ interno HidroCAUMAX', 'pd': 'Pd-T CEDEX', 'k': 'K (I1/Id)', 'r': 'R-USLE', 'ccc': 'Ccc CEDEX'}[self.kind] + ' cancelado.'

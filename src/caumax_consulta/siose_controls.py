@@ -1,7 +1,7 @@
 """One active P0 source, four independent results and two land-cover panels."""
 from pathlib import Path
 from uuid import uuid4
-from qgis.PyQt.QtCore import Qt, QTimer
+from qgis.PyQt.QtCore import Qt, QTimer, QSignalBlocker
 from qgis.PyQt.QtWidgets import (QCheckBox,QFileDialog,QGroupBox,QHBoxLayout,QLabel,
     QMenu,QMessageBox,QPushButton,QSpinBox,QToolButton,QVBoxLayout,QWidget)
 from qgis.core import QgsProject,QgsRasterLayer
@@ -112,6 +112,7 @@ class SioseControls:
         self.project=QgsProject.instance()
         self.recheck=None
         self.auto_task=None
+        self.preview_task=None
         self.auto_key=None
         self.auto_status=''
         self.approved_log=None
@@ -264,6 +265,9 @@ class SioseControls:
         key=(state.get('basin_fingerprint'),getattr(a,'cell_width',None),getattr(a,'cell_height',None))
         if self.key!=key:
             self.cancel_auto()
+            self.detach_preview()
+            with QSignalBlocker(self.buffer):
+                self.buffer.setChecked(False)
             self.auto_key=None
             self.auto_status=''
             self.inventory=self.ring=self.path=None
@@ -504,8 +508,7 @@ class SioseControls:
         return True
 
     def invalidate(self):
-        if self.layer('po'):
-            self.project.removeMapLayer(self.ids.pop('po'))
+        self.detach_preview()
         state=self.w.snapshot()
         for key in ('po_siose_result','po_siose_info'):
             state.pop(key,None)
@@ -557,19 +560,90 @@ class SioseControls:
                 raise ValueError('Elija un GeoPackage nuevo.')
             export_layer(layer,path,self.project)
 
+    def detach_preview(self):
+        from .po_clip import clip_layer_path, removable_clip
+        if self.preview_task:
+            self.preview_task.cancel()
+            self.preview_task=None
+        layer=self.layer('po')
+        if not layer or removable_clip(layer):
+            return
+        path=clip_layer_path(layer)
+        self.project.removeMapLayer(self.ids.pop('po'))
+        if hasattr(getattr(self,'parent',None),'_retire_working_crop'):
+            self.parent._retire_working_crop(path,self.project)
+
+    def ensure_preview(self):
+        if not self.controller or self.w.selected_po_source()!='siose':
+            return
+        state=self.w.snapshot() or {}
+        info=state.get('po_siose_info',{})
+        stats=state.get('po_siose_result') or {}
+        if not stats or not info:
+            self.schedule_auto()
+            return
+        wanted=self.distance.value() if self.buffer.isChecked() else 0
+        current=Path(info.get('clip',''))
+        layer=self.layer('po')
+        if current.is_file() and (wanted==info.get('buffer_metres') or stats.get('edited_clip_path')):
+            if not layer:
+                self.display(current,info.get('buffer_metres',0))
+            else:
+                node=self.project.layerTreeRoot().findLayer(layer.id())
+                if node:
+                    node.setItemVisibilityChecked(True)
+            self.show_buffer()
+            return
+        if wanted and wanted!=info.get('buffer_metres'):
+            self.status.setText('Pulse Calcular / ajustar uso para preparar la franja solicitada.')
+            return
+        if self.preview_task:
+            return
+        from qgis.core import QgsTask,QgsApplication
+        from qgis.PyQt import sip
+        from .po_clip import clip_po_to_basin,discard_crop_output
+        from .storage_layout import results_directory
+        a=self.parent.analysis
+        source=stats.get('source_path')
+        if not source or not Path(source).is_file() or stats.get('edited_clip_path'):
+            self.status.setText('No se encuentra el recorte SIOSE AR guardado.')
+            return
+        target=results_directory('PoRecortes',create=True)/('Po_SIOSE_vista_'+uuid4().hex+'.tif')
+        def work(task):
+            return clip_po_to_basin(str(source),a.geometry_wkb,a.crs_wkt,target,
+                kind='po_internal',buffer_metres=wanted,buffer_all_touched=True,cancelled=task.isCanceled)
+        def done(error,result=None):
+            if (sip.isdeleted(self.w) or self.controller._disposed or self.preview_task is not job
+                or self.parent.analysis is not a or self.w.selected_po_source()!='siose'):
+                discard_crop_output(target)
+                return
+            self.preview_task=None
+            if error or not result:
+                discard_crop_output(target)
+                self.status.setText('No se pudo recortar SIOSE AR: '+str(error or 'cancelado'))
+                return
+            updated=self.w.snapshot()
+            updated['po_siose_info'].update(clip=str(target),buffer_metres=wanted)
+            try:
+                self.display(target,wanted,generated=True)
+                self.w._apply(updated)
+            except (OSError,ValueError,RuntimeError) as exc:
+                discard_crop_output(target)
+                self.status.setText(str(exc))
+        job=QgsTask.fromFunction('HidroCAUMAX · Recortar P₀ SIOSE AR',work,on_finished=done)
+        self.preview_task=job
+        if not QgsApplication.taskManager().addTask(job):
+            self.preview_task=None
+
     def recortar(self):
         if self.w.selected_po_source()!='siose':
             return
         info=(self.w._state or {}).get('po_siose_info',{})
         wanted=self.distance.value() if self.buffer.isChecked() else 0
-        if info and Path(info.get('clip','')).is_file() and wanted==info.get('buffer_metres'):
-            layer=self.layer('po')
-            if layer:
-                self.project.removeMapLayer(self.ids.pop('po'))
-            else:
-                self.display(info['clip'],wanted)
-            return
-        self.run()
+        if info and (not wanted or wanted==info.get('buffer_metres')):
+            self.ensure_preview()
+        else:
+            self.run()
 
     def download_and_calculate(self):
         if self.load(automatic=True) and self.w.selected_po_source()=='siose':
@@ -611,11 +685,15 @@ class SioseControls:
         state['po_siose_info']=dict(rows=result['rows'],clip=str(clip),log=str(log),
             buffer_metres=metres,resolution=[a.cell_width,a.cell_height])
         state=_normalise(state)
-        self.display(clip,metres)
+        self.display(clip,metres,generated=not result['stats'].get('edited_clip_path'))
         self.w._apply(state)
 
-    def display(self,clip,metres):
+    def display(self,clip,metres,*,generated=False):
         from .po_style import apply_raster_style
+        from .po_clip import CLIP_PATH_PROPERTY, CLIP_VIEW_FILES_PROPERTY, BUFFER_METRES_PROPERTY
+        from .po_clip import clip_layer_path
+        previous=self.layer('po')
+        previous_path=clip_layer_path(previous) if previous else None
         path=clip
         if metres:
             from .crop_buffer_view import build_buffer_view
@@ -627,7 +705,21 @@ class SioseControls:
         apply_raster_style(layer,key=self.style,kind='po_internal')
         if metres:
             layer.renderer().setAlphaBand(-1 if self.buffer.isChecked() else 2)
+        layer.setCustomProperty('HidroCAUMAX/hydrology_clipped','po_siose')
+        layer.setCustomProperty(CLIP_PATH_PROPERTY,str(clip))
+        layer.setCustomProperty(BUFFER_METRES_PROPERTY,metres)
+        if str(path)!=str(clip):
+            layer.setCustomProperty(CLIP_VIEW_FILES_PROPERTY,[str(path)])
         self.publish('po',layer)
+        if generated and hasattr(self.parent,'_track_working_crop'):
+            from .generated_cleanup import register_dataset
+            register_dataset(clip,project=self.project)
+            self.parent._track_working_crop(clip,layer,self.project)
+        if previous_path and previous_path!=Path(clip) and hasattr(self.parent,'_retire_working_crop'):
+            self.parent._retire_working_crop(previous_path,self.project)
+        node=self.project.layerTreeRoot().findLayer(layer.id())
+        if node:
+            node.setItemVisibilityChecked(True)
 
     def recolor(self,key):
         from .po_style import apply_raster_style

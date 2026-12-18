@@ -18,6 +18,14 @@ from qgis.core import (QgsGradientColorRamp, QgsGradientStop, QgsColorRampShader
 # Low P₀ is a SMALLER threshold for runoff, not a smaller precipitation event.
 # The colors communicate measured millimetres, not hazard categories.
 PO_RAMP_OPTIONS = (
+    ('multicolor', 'Multicolor intenso · azul → cian → amarillo → naranja → rojo',
+     ('#2637A6', '#00A8E8', '#03B875', '#F6E547', '#F28C28', '#BC204B')),
+    ('contrast_satellite', 'Fondo satélite · violeta → celeste → lima → fucsia',
+     ('#54278F', '#00BFFE', '#E8F23B', '#FF8C00', '#D90087')),
+    ('contrast_coolwarm', 'Frío–cálido intenso · marino → turquesa → blanco → rojo',
+     ('#162E77', '#09B2BD', '#FFFFCE', '#F58F3A', '#A51436')),
+    ('contrast_spectral', 'Espectral · granate → naranja → amarillo → verde → azul',
+     ('#9E0142', '#F46D43', '#FEE08B', '#66C2A5', '#3288BD', '#542788')),
     ('original', 'Hidrológica sobria · arena → salvia → turquesa',
      ('#F4EDDD', '#DDD2B7', '#B4C0AC', '#83A69E', '#457683')),
     ('contrast', 'Umbral claro · marfil → azul petróleo',
@@ -53,7 +61,7 @@ PD_RAMP_OPTIONS = (
 
 # Backward-compatible public constant for callers that only knew P₀.
 RAMP_OPTIONS = PO_RAMP_OPTIONS
-RAMP_DEFAULTS = {'po': 'terrain', 'po500': 'terrain', 'po_internal': 'terrain', 'pd': 'contrast_max'}
+RAMP_DEFAULTS = {'po': 'multicolor', 'po500': 'multicolor', 'po_internal': 'multicolor', 'pd': 'contrast_max'}
 RAMP_OPACITY = {'po': 0.84, 'po500': 0.84, 'po_internal': 0.84, 'pd': 0.90}
 
 
@@ -66,7 +74,7 @@ def _options(kind):
 
 
 def ramp_labels(kind='po'):
-    """Independent menu labels while preserving the original seven stable IDs."""
+    """Independent menu labels while preserving existing stable IDs."""
     return tuple((key, caption) for key, caption, _ in _options(kind))
 
 
