@@ -443,7 +443,9 @@ class SioseControls:
             pair=load_pair(str(path),analysis,context_metres,task.isCanceled)
             ring=pair[1] if metres else None
             keys=set(pair[0][2]) | (set(ring[2]) if ring else set())
+            from .siose_wfs import has_user_evidence
             missing=keys-approved.keys()
+            missing.update(k for k in keys if k[0]==105 and not has_user_evidence(reasons.get(k,'')))
             if missing:
                 return pair,None,len(missing)
             result=write_approved_po(analysis,dem,soil,str(path),pair[0],ring,
@@ -987,13 +989,17 @@ class SioseControls:
                 source=Path(record['source'])
                 if source.is_file() and source.name.lower().startswith('siose_ar_wfs_') and source.suffix.lower()=='.json':
                     wfs_cache=str(source)
-                from .siose_wfs import decision_status
-                pending=[]; supported=[]
+                from .siose_wfs import decision_status, WATER_GUIDANCE
+                pending=[]; supported=[]; water=set()
                 for rule in record.get('rules',()):
                     status=decision_status(int(rule['coverage']),rule['rule'],rule.get('justification',''))
                     if status=='provisional': pending.append(rule)
                     elif status=='auxiliar': supported.append(rule)
+                    elif status=='stable' and rule['area_m2']>0 and rule['coverage'] in WATER_GUIDANCE:
+                        water.add(rule['coverage'])
                 notice='SIOSE AR 2017 · CODIIGE · mosaicos ponderados por superficie.'
+                for code in sorted(water):
+                    notice+=' '+WATER_GUIDANCE[code]
                 if supported:
                     proportion=100*sum(r['area_m2'] for r in supported)/a.area_m2
                     notice+=f' {len(supported)} equivalencias asistidas por fuentes auxiliares ({proportion:.1f} % de la cuenca).'

@@ -215,3 +215,46 @@ El diálogo y la escritura de resultados exigen justificación para aplicar 2110
 - Cuatro ejecuciones PyQGIS superadas. [Control WFS](../tests/check_siose_wfs_auto.py) normal, con --conflict y con --forestry, además de [cambio automático de MDT](../tests/check_siose_automatic_mdt.py). En --forestry, 122 con CLC 211 y grupo C da 3 mm provisionales a 25 m y al reabrir sin red a 5 m. No hubo validación empírica.
 - [Excel v3](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.xlsx) actualizado en Validación WFS, O11:P12. Se cotejaron las 46 clases, 178 candidaturas, 62 coberturas nativas y 46 fichas de validación con los módulos. [PDF v3](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.pdf) corregido en p. 2 y comprobado en sus 31 páginas. No cambian el catálogo ni los valores.
 - Próxima revisión propuesta para 514, 512 y 513 WFS. Separar estanques de acuicultura, balsas artificiales, canales, lagos y embalses. Revisar en particular si la etiqueta de acuicultura se ha confundido con la geometría de agua.
+
+## 18/12/2026 · CODIIGE 512, 513 y 514 · Agua, vasos y recintos
+
+Base [6d0ceda](https://github.com/jmdiez2026/HidroCAUMAX/commit/6d0ceda5d6f06c6fdb566a61a9a7dcc7ccae693f). Se completa la revisión documental propuesta tras 121 y 122. La clasificación web es la del WFS SIOSE AR 2017, sin extraer atributos del color del WMS. Las flechas implícitas en cada fila son posibilidades de interpretación, sin reconstrucción de atributos nativos ausentes.
+
+| CODIIGE web | Cobertura nativa compatible | Perfil de cinco cifras | Alcance de la decisión |
+|---|---|---|---|
+| 512 Lago o laguna | 513 | 51210 continental o 52100 costera | Condicionada. Comprobar influencia mareal y comunicación marina, que puede ser intermitente. La proximidad al litoral no basta. |
+| 513 Embalse | 514 | 51220 | Correspondencia funcional exacta para la lámina represada en un cauce. Excluir el hormigón de la presa y otras obras diferenciadas. |
+| 514 Lámina artificial | 515 Canal | 51120 | Condicionada a identificar la conducción. El 511 web también admite canales. |
+| 514 Lámina artificial | 106 Balsa o estanque, 105 Piscina | 51220 o 51210 | Analogías del perfil de agua libre. El tipo de vaso y su estado durante el episodio requieren supervisión. |
+
+### Criterio y límites de la evidencia
+
+- [IDEE, CODIIGE-CT v2.4, anexo B, p. 48 del PDF](https://www.idee.es/resources/documentos/Guia_transformacion_CODIIGE-CT.pdf#page=48) separa las depresiones naturales, el represamiento y las láminas sobre depósitos construidos. El 514 web incluye el agua de las piscifactorías y pequeñas canalizaciones. El **514 nativo** designa embalses. Véanse [IGN, Manual de fotointerpretación SIOSE AR v3.9, pp. 3–4](https://www.siose.es/documents/d/guest/manual_fotointerpretacion_siose_ar_v3-9#page=10) y [p. 32](https://www.siose.es/documents/d/guest/manual_fotointerpretacion_siose_ar_v3-9#page=39).
+- [IGN, estructura de la base, tablas de coberturas, atributos y usos](https://www.siose.es/documents/d/guest/estructura_base_datos_siose_ar#page=20). El uso acuícola 1410 no cuantifica la superficie inundada. Los atributos 51, 52 y 53 describen permanencia, sin certificar llenado en una fecha. No se asigna agua a edificios, caminos, taludes o al conjunto de la explotación por su actividad.
+- Las guías europeas de Copernicus ayudan a interpretar la generalización. [CLC 142](https://land.copernicus.eu/content/corine-land-cover-nomenclature-guidelines/html/index-clc-142.html) incluye piscinas con su infraestructura deportiva. [CLC 512](https://land.copernicus.eu/content/corine-land-cover-nomenclature-guidelines/html/index-clc-512.html) admite estanques temporalmente secos si están cubiertos de agua la mayor parte del año y puede agrupar diques. [CLC 511](https://land.copernicus.eu/content/corine-land-cover-nomenclature-guidelines/html/index-clc-511.html) aplica un ancho cartográfico que no debe trasladarse a una celda del MDT. [CLC 521](https://land.copernicus.eu/content/corine-land-cover-nomenclature-guidelines/html/index-clc-521.html) admite comunicación solo con marea alta. Estas familias europeas no acreditan por sí solas la subclase española.
+- [Martínez Álvarez et al. (2008), Agricultural Water Management](https://www.sciencedirect.com/science/article/pii/S0378377408000917) estudian la evaporación regional de balsas de riego del sureste español. Sus balances no calibran P₀ de evento. [USACE, HEC-HMS, Reservoir Modeling Concepts and Equations](https://www.hec.usace.army.mil/confluence/hmsdocs/hmstrm/reservoir-modeling/reservoir-modeling-concepts-and-equations) distingue entrada, almacenamiento y salida. Un umbral cero sobre agua no implica vertido inmediato a la red.
+
+La documentación más reciente aclara las categorías. Para transferir evidencia a 2017 se exige comprobar fecha de observación, correspondencia geométrica, fracción cubierta y atributo decisivo. No se incorporó cartografía auxiliar en esta revisión. Si falta evidencia del estado del vaso, queda pendiente su supervisión. Una fracción declarada en una unidad mixta se pondera una sola vez, sin localizarla artificialmente dentro del polígono.
+
+### P₀ histórico y normalización de códigos
+
+[Guía SNCZI, anejo II, tabla 2, p. 290](https://www.miteco.gob.es/content/dam/miteco/es/agua/publicaciones/guia_snczi_baja_optimizada_tcm30-422920.pdf#page=274) y [p. 294](https://www.miteco.gob.es/content/dam/miteco/es/agua/publicaciones/guia_snczi_baja_optimizada_tcm30-422920.pdf#page=278). Vectores en mm por orden A/B/C/D. El laboreo no interviene.
+
+| Perfil | Pendiente < 3 % | Pendiente ≥ 3 % |
+|---|---|---|
+| 51120 canal, 51210 lago, 51220 embalse, 52100 laguna costera | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
+| 14220 resto de instalaciones deportivas y recreativas | 53 / 23 / 14 / 10 | 53 / 23 / 14 / 10 |
+| 11220 urbanizaciones exentas o ajardinadas | 24 / 14 / 8 / 6 | 24 / 14 / 8 / 6 |
+
+La guía imprime 51120 para canales y también para embalses. Repite filas de lagos y embalses con mención al almacenamiento. La [resolución de 26 de marzo de 2018 sobre la 5.2-IC](https://www.boe.es/buscar/doc.php?id=BOE-A-2018-7489) corrige en esa norma el embalse a 51220 y agrupa las duplicidades sin cambiar los valores. Se conserva la normalización ya existente en el motor y la parametrización histórica del SNCZI.
+
+**Consecuencia cuantitativa.** Las seis combinaciones web tienen equivalencia numérica exacta para las dos bandas. El 51220 inicial de 514 solo representa ese perfil común. Para 105 nativo se retiran las propuestas de recinto 14220 y 11220. Si antes se aplicó una de ellas sobre una lámina libre ahora comprobada, la reducción local en mm es el vector de su fila. En una superficie mixta, la reducción media se pondera por la fracción afectada. Es una sensibilidad teórica, sin estimar errores observados.
+
+### Cambios, pruebas y continuación
+
+- En 105 se ofrecen 51220 y 51210 como analogías sin selección automática. Se pide justificación al aceptar y al escribir, también al recalcular decisiones antiguas sin respaldo. El programa comprueba que exista una nota específica distinta de los mensajes automáticos. Corresponde al revisor verificar su contenido. Se conserva la lectura de propuestas históricas.
+- Al recalcular el mismo inventario, una elección manual alternativa de agua sin fuente se conserva como hipótesis. Antes se confundía con una recomendación automática y podía volver al subtipo predeterminado. El aviso distingue la estabilidad del valor de la certeza del uso.
+- Superadas 44 pruebas SIOSE, 19 de reglas internas y CLC y 4 del [diálogo común](../tests/test_basin_analysis_tabs.py) en IC-5.2 y SNCZI. El [ensayo de ráster](../tests/test_siose_wfs_auxiliary.py) cubre las seis posibilidades al 2 % y al 3 %. Con 75 % de 12100-granjas y 25 % de 514 se obtienen 18 / 10,5 / 6 / 4,5 mm, con media de 9,75 mm para áreas iguales de los cuatro grupos. El cero es dato válido.
+- Cinco ejecuciones PyQGIS satisfactorias. [WFS](../tests/check_siose_wfs_auto.py) normal, `--conflict`, `--forestry`, `--water` y [cambio de MDT](../tests/check_siose_automatic_mdt.py). En el caso 514, el canal elegido y sus 0 mm se mantienen al reabrir sin red y pasar de 25 a 5 m. Datos sintéticos, sin contraste con cuencas ni ráster oficial.
+- [Excel v3](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.xlsx) con 29 celdas actualizadas. Cotejadas 46 clases web, 178 candidaturas web, 46 fichas, 62 coberturas nativas y 178 alternativas nativas. [PDF v3](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.pdf) actualizado en pp. 7, 21 y 24. Las otras 28 páginas se compararon mediante renderizado. La versión de portada identifica la base de la matriz.
+- Próxima revisión propuesta para CODIIGE 411, 413 y 414. Diferenciar humedad estacional, vegetación de marisma, influencia mareal y salinas en explotación o abandonadas.

@@ -357,14 +357,14 @@ Orden de P₀ en los rangos: A / B / C / D, mm. «Inicial» indica una hipótesi
 - Alternativas SNCZI: 51210, 52100.
 - P₀ <3 %: 0 / 0 / 0 / 0; ≥3 %: 0 / 0 / 0 / 0.
 - Decisión: 51210 lago/laguna continental y 52100 laguna costera comparten P₀ cero.
-- Evidencia: Origen y conexión costera; el almacenamiento requiere modelo independiente.
+- Evidencia: Verificar origen, mareas y conexión con el mar, aunque sea intermitente.
 
 ### 513 · Embalse
 
 - Familias CLC: 512. Inicial: 51220. Estado: Perfil coincidente.
 - Alternativas SNCZI: 51220.
 - P₀ <3 %: 0 / 0 / 0 / 0; ≥3 %: 0 / 0 / 0 / 0.
-- Decisión: 51220 embalse, P₀ cero; no describe laminación, volumen disponible ni desagüe.
+- Decisión: 51220 para embalse. El 51120 de la errata histórica se reserva para canales. P₀ cero no implica salida.
 - Evidencia: Identificar vaso y gestión de almacenamiento.
 
 ### 514 · Lámina de agua artificial
@@ -372,8 +372,8 @@ Orden de P₀ en los rangos: A / B / C / D, mm. «Inicial» indica una hipótesi
 - Familias CLC: 511,512. Inicial: 51220. Estado: Perfil coincidente.
 - Alternativas SNCZI: 51220, 51210, 51120.
 - P₀ <3 %: 0 / 0 / 0 / 0; ≥3 %: 0 / 0 / 0 / 0.
-- Decisión: 51220/51210/51120 son equivalentes hidrológicos tabulados para superficie libre de agua artificial. No transformar balsas completas en un único coeficiente de salida.
-- Evidencia: Diferenciar agua de taludes, cubiertas o edificios anexos.
+- Decisión: 51220 y 51210 como analogías para agua libre. 51120 para un canal identificado. No inferir un embalse. En piscinas, verificar agua y fecha sin extender el perfil a todo el recinto.
+- Evidencia: El uso acuícola no mide la superficie de agua. Separar obras y taludes.
 
 ### 515 · Mar
 

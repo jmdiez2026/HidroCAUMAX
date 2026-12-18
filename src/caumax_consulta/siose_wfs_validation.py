@@ -50,9 +50,9 @@ AUDIT = {
 413: ('421', '42100 marisma costera o bajo influencia mareal/fluvial. Humedal continental no mareal corresponde a 411.', 'Localización e influencia mareal.'),
 414: ('422', '42200 salinas; no confundir con estepa salina natural ni lámina de agua.', 'Actividad y salinidad/evaporación, distinguir terreno de depósito.'),
 511: ('511', '51110 cauce natural y 51120 canal tienen P₀ cero. El código es de cubierta de agua, no una relación lluvia-caudal directa en todo el cauce.', 'Comprobar cauce seco con sedimentos si se estudia otro momento.'),
-512: ('512,521', '51210 lago/laguna continental y 52100 laguna costera comparten P₀ cero.', 'Origen y conexión costera; el almacenamiento requiere modelo independiente.'),
-513: ('512', '51220 embalse, P₀ cero; no describe laminación, volumen disponible ni desagüe.', 'Identificar vaso y gestión de almacenamiento.'),
-514: ('511,512', '51220/51210/51120 son equivalentes hidrológicos tabulados para superficie libre de agua artificial. No transformar balsas completas en un único coeficiente de salida.', 'Diferenciar agua de taludes, cubiertas o edificios anexos.'),
+512: ('512,521', '51210 lago/laguna continental y 52100 laguna costera comparten P₀ cero.', 'Verificar origen, mareas y conexión con el mar, aunque sea intermitente.'),
+513: ('512', '51220 para embalse. El 51120 de la errata histórica se reserva para canales. P₀ cero no implica salida.', 'Identificar vaso y gestión de almacenamiento.'),
+514: ('511,512', '51220 y 51210 como analogías para agua libre. 51120 para un canal identificado. No inferir un embalse. En piscinas, verificar agua y fecha sin extender el perfil a todo el recinto.', 'El uso acuícola no mide la superficie de agua. Separar obras y taludes.'),
 515: ('523', '52300 mar, cero tabulado. No es una superficie terrestre generadora de escorrentía del proyecto.', 'Revisar máscara de divisoria litoral.'),
 516: ('335', '33500 glaciar/nieve permanente, cero tabulado. Fusión y almacenamiento nival precisan un modelo distinto.', 'Distinguir nieve temporal; el P₀ no es un modelo de deshielo.'),
 }

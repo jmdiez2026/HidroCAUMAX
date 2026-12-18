@@ -28,8 +28,9 @@ def wait(ui):
 with TemporaryDirectory() as tmp:
     folder=Path(tmp);storage_layout.results_directory=lambda *a,**k:folder
     forestry='--forestry' in sys.argv
-    expected=3.0 if forestry else 24.2
-    data,_=siose_wfs.parse_page(sample([(122,100)] if forestry else [(312,60),(210,40)]),lambda:False)
+    water='--water' in sys.argv
+    expected=0. if water else 3.0 if forestry else 24.2
+    data,_=siose_wfs.parse_page(sample([(514,100)] if water else [(122,100)] if forestry else [(312,60),(210,40)]),lambda:False)
     data['duplicate']=dict(data['one'])
     partial='--conflict' in sys.argv
     if partial:
@@ -89,7 +90,22 @@ with TemporaryDirectory() as tmp:
     assert not soil_widget.apply.isHidden() and soil_widget.apply.currentData()=='igme'
     assert soil_widget.note.isHidden() and not soil_widget.note.text()
     soil_widget.sync(w.po_soil_choice(),state['po_siose_info'],state['po_siose_result'])
-    assert ui.layer('po') and ui.info_button.isEnabled() and 'provisionales' in ui.status.text(),ui.status.text()
+    assert ui.layer('po') and ui.info_button.isEnabled()
+    if water:
+        assert 'Agua artificial' in state['po_siose_info']['equivalence_notice']
+        assert state['po_siose_result']['valid_fraction']==1.
+        # Emulate an explicit, undocumented small-channel choice saved
+        # on the very same WFS snapshot. The value alone cannot detect
+        # a regression to the default reservoir label (both are zero).
+        logpath=Path(state['po_siose_info']['log'])
+        record=json.loads(logpath.read_text(encoding='utf-8'))
+        item,=record['rules']
+        assert item['rule']=='51220' and item['status']=='stable'
+        item.update(rule='51120',clc='51120',description='Canales artificiales',
+                    justification=siose_wfs.decision_note(siose_wfs.tagged(514),'51120',manual=True))
+        logpath.write_text(json.dumps(record),encoding='utf-8')
+    else:
+        assert 'provisionales' in ui.status.text(),ui.status.text()
     assert ui.table.item(0,1).text()=='Uso del suelo CLC equivalente'
     assert ui.title.text()==w.po_source_checks['siose'].text()
     assert ui.layer('vector').fields().indexFromName('CODIIGE')>=0
@@ -112,5 +128,10 @@ with TemporaryDirectory() as tmp:
     dem2=folder/'dem5.tif';raster(dem2,5,100);parent.query.dem_path=dem2;parent.analysis=analysis(5);parent._igme_hydrogeology_controller.analysis=parent.analysis;w.set_analysis(parent.analysis);wait(ui)
     state=w.snapshot();assert state['po_siose_info']['resolution']==[5,5],ui.status.text()
     assert abs(state['po_siose_result']['mean_mm']-expected)<1e-5
+    if water:
+        record=json.loads(Path(state['po_siose_info']['log']).read_text(encoding='utf-8'))
+        rule,=record['rules']
+        assert rule['rule']=='51120' and rule['status']=='stable',rule
+        print('WFS 514: canal conservado, 0 mm válidos sin certificar el subtipo.')
     print('WFS: cambio de MDT a 5 m, recorte recalculado sin red usando la copia incrustada.')
     controller._disposed=True;ui.cancel_auto();QgsProject.instance().clear()

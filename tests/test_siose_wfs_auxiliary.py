@@ -141,6 +141,55 @@ class AuxiliaryTests(unittest.TestCase):
             self.assertEqual((len(vectors),len(set(vectors))),counts)
             self.assertEqual(tuple(max(col)-min(col) for col in zip(*vectors)),spread)
 
+    def test_water_use_does_not_replace_native_cover(self):
+        from caumax_consulta.siose_ar import candidate_keys, propose
+        from caumax_consulta.siose_wfs_crosswalk import NATIVE
+        self.assertEqual([NATIVE[c] for c in (512,513,514)],['513','514','105 106 515'])
+        for uses in ((),(1410,),(3421,),(3441,),(5000,)):
+            for code in (105,106):
+                self.assertEqual(propose((code,(),uses)),(['51220','51210'],None))
+        self.assertNotIn('51220',candidate_keys((101,(),(1410,))))
+        self.assertEqual(candidate_keys((513,())),['51210','52100'])
+        self.assertEqual(candidate_keys((514,())),['51220'])
+        self.assertEqual(candidate_keys((515,())),['51120'])
+        self.assertEqual(candidate_keys((105,(51,52))),[])
+
+    def test_lakes_canals_and_reservoirs_same_threshold_not_same_use(self):
+        from caumax_consulta.siose_wfs import candidate_rules, AUTO_PREFIXES
+        for code,options in [(512,['51210','52100']),(513,['51220']),(514,['51220','51210','51120'])]:
+            cov=tagged(code)
+            self.assertEqual(candidate_rules(cov),options)
+            rule,note=recommend(cov,None)
+            self.assertEqual(rule,options[0])
+            self.assertTrue(note.startswith(AUTO_PREFIXES))
+            self.assertEqual(decision_status(cov,rule,note),'stable')
+            for option in options:
+                with self.subTest(code=code,option=option):
+                    chosen=decision_note(cov,option,manual=True)
+                    self.assertFalse(has_user_evidence(chosen))
+                    self.assertEqual(decision_status(cov,option,chosen),'stable')
+                    if option!=rule:
+                        self.assertFalse(chosen.startswith(AUTO_PREFIXES))
+                    original=inv([('x',self.one,[(code,1.)])])
+                    self._check_four_groups(original,{(cov,()):option},((.5,[0]*4),(.75,[0]*4)))
+        mixed=inv([('x',self.one,[(121,.75),(514,.25)])])
+        selected={(tagged(121),()):'12100-granjas',(tagged(514),()):'51220'}
+        self._check_four_groups(mixed,selected,((.75,[18,10.5,6,4.5]),),fractional=True)
+
+    def test_legacy_pool_requires_review_without_losing_other_rows(self):
+        from caumax_consulta.siose_ar_dialog import write_approved_po
+        with TemporaryDirectory() as tmp:
+            log=Path(tmp)/'old.json'
+            log.write_text(json.dumps({'rules':[
+                dict(coverage=105,attributes=[],rule='14220',proposed_rules=['14220','11220']),
+                dict(coverage=515,attributes=[],rule='51120')]}))
+            self.assertEqual(read_approved_rules(log)[1],{(105,()):'14220',(515,()):'51120'})
+            key=(105,())
+            for rule in ('14220','51220','51210'):
+                with self.assertRaisesRegex(ValueError,'piscina'):
+                    write_approved_po(None,None,None,None,({},{},{key:1.},1.),None,
+                                      {key:rule},{key:''},Path(tmp)/'test.tif',0,lambda:False)
+
     def test_facilities_never_infer_nursery_or_grant_auxiliary_status(self):
         for code,family,expected in [(121,'121','12100-granjas'),(121,'512','12100-granjas'),
                                      (122,'121','12100'),(122,'211','12100'),(122,'324','12100')]:

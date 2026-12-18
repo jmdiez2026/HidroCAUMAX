@@ -99,11 +99,20 @@ def profile_status(code):
     return 'stable' if len(profiles) == 1 else 'provisional'
 
 
+WATER_GUIDANCE = {
+    tagged(512): 'Distinguir lago o laguna continental de laguna costera. Verificar conexión marina.',
+    tagged(513): 'Embalse por represamiento. El P₀ no determina la laminación ni el desagüe.',
+    tagged(514): 'Agua artificial. El perfil de 0 mm no identifica el tipo de vaso ni su desagüe.',
+}
+
+
 def choice_reason(code, rule):
     status = profile_status(code)
     if not rule or rule != default_rule(code):
         raise ValueError(f'La cubierta {name(code)} requiere una elección explícita.')
     if status == 'stable':
+        if code in WATER_GUIDANCE:
+            return 'Perfil P₀ coincidente · ' + WATER_GUIDANCE[code]
         return 'Perfil P₀ coincidente entre las alternativas CODIIGE catalogadas.'
     if status == 'provisional':
         return 'Provisional WFS · CODIIGE generalizado; revisar uso y laboreo.'
@@ -140,6 +149,12 @@ def decision_note(code, rule, note='', *, manual=False):
     if not rule or rule not in candidate_rules(code) or needs_justification(code) or rule=='33400':
         raise ValueError('La equivalencia requiere fuente o motivo explícito.')
     if profile_status(code)=='stable':
+        if code in WATER_GUIDANCE:
+            if manual and rule != default_rule(code):
+                # Same P₀, different meaning: retain the user's choice on
+                # this snapshot without upgrading its evidence status.
+                return HYPOTHESIS_PREFIX + ' · ' + WATER_GUIDANCE[code]
+            return 'Perfil P₀ coincidente · ' + WATER_GUIDANCE[code]
         return 'Perfil P₀ coincidente · variante catalogada; uso exacto no verificado.'
     return ((HYPOTHESIS_PREFIX+' · alternativa escogida por el usuario sin evidencia externa.')
             if manual else 'Provisional WFS · CODIIGE generalizado; revisar uso y laboreo.')

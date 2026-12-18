@@ -6,14 +6,14 @@ from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFileDialog,
     QLabel, QLineEdit, QMessageBox, QProgressDialog, QTableWidget, QTableWidgetItem, QVBoxLayout)
 from qgis.core import QgsApplication, QgsTask
-from .siose_ar import make_cover, propose, RULES, NAMES, ATTRS, CROPS, candidate_keys, conflicts, crop_group
+from .siose_ar import make_cover, propose, RULES, NAMES, ATTRS, CROPS, POOL_GUIDANCE, candidate_keys, conflicts, crop_group
 from .po_soil import calculate as calculate_soil, inputs as soil_inputs, normalise_choice
 from .siose_wfs import (is_wfs_code, name as wfs_name, default_rule, needs_justification,
-    profile_status, OFFSET, UNCONFIRMED_PREFIXES, AUTO_PREFIXES, CONTEXT_ONLY,
+    profile_status, OFFSET, UNCONFIRMED_PREFIXES, AUTO_PREFIXES, CONTEXT_ONLY, WATER_GUIDANCE,
     has_user_evidence, decision_status, decision_note)
 
 
-def _isolate_nursery_note(box, field):
+def _isolate_rule_note(box, field, coverage):
     """Do not carry evidence for another use into the historical zero or back."""
     previous = box.currentData()
     drafts = {}
@@ -22,7 +22,7 @@ def _isolate_nursery_note(box, field):
         nonlocal previous
         current = box.currentData()
         drafts[previous] = field.text()
-        if '21100-viveros' in (previous, current):
+        if coverage == 105 or '21100-viveros' in (previous, current):
             field.setText(drafts.get(current, ''))
         previous = current
 
@@ -69,6 +69,10 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
             info.append(context['detail'])
         if cov in CONTEXT_ONLY:
             info.append(CONTEXT_ONLY[cov])
+        if cov in WATER_GUIDANCE:
+            info.append(WATER_GUIDANCE[cov])
+        if cov == 105:
+            info.append(POOL_GUIDANCE)
         warnings = conflicts(key)
         info.extend('⚠ '+msg for msg in warnings)
         for j, text in enumerate((wfs_name(cov) if is_wfs_code(cov) else f'{cov} · '+NAMES.get(str(cov),'Sin identificar'),
@@ -108,10 +112,13 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
         preview = QLabel()
         def refresh(_index, combo=box, label=preview, field=note, proposed=keys, source=key, guidance=audit_tip):
             value = combo.currentData()
-            required = bool(value and (value not in proposed or value == '33400' or 47 in source[1] or needs_justification(source[0],value)))
+            required = bool(value and (source[0] == 105 or value not in proposed or value == '33400' or 47 in source[1] or needs_justification(source[0],value)))
             field.setProperty('required', required)
             field.setPlaceholderText(('Fuente y fecha del incendio' if value == '33400' or source[0]==OFFSET+353 or 47 in source[1] else 'Justificar elección')
                                      if required else ('Fuente de la decisión (opcional)' if is_wfs_code(source[0]) else 'Observaciones'))
+            if source[0] == 105:
+                field.setPlaceholderText('Fuente, fecha y estado del vaso')
+                guidance = POOL_GUIDANCE
             if value == '21100-viveros':
                 field.setPlaceholderText('Fuente y fecha del vivero de secano')
                 guidance = ('SNCZI histórico · 0 mm en A–D. La 5.2-IC de 2018 usa otro perfil. '
@@ -130,7 +137,7 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
         table.setCellWidget(i,4,preview)
         if default:
             box.setCurrentIndex(box.findData(default))
-        _isolate_nursery_note(box, note)
+        _isolate_rule_note(box, note, cov)
         table.setCellWidget(i,3,box)
     table.resizeColumnsToContents()
     table.setColumnWidth(0, 175)
@@ -154,6 +161,9 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
                 if field.property('required') and not has_user_evidence(field.text()):
                     table.scrollToItem(table.item(i,0))
                     field.setFocus()
+                    if key[0] == 105:
+                        QMessageBox.warning(dlg,'P₀',f'Fila {i+1}. Justifique el estado de la piscina y la fecha.')
+                        return
                     if boxes[key].currentData() == '21100-viveros':
                         QMessageBox.warning(dlg,'P₀',f'Fila {i+1}. Justifique el vivero de secano. '
                                             'El SNCZI histórico asigna 0 mm en los cuatro grupos.')
@@ -246,6 +256,8 @@ def write_approved_po(analysis, dem, soil, path, inside, ring, selected, reasons
     reasons=dict(reasons)
     for key,value in selected.items():
         note=reasons.get(key,'')
+        if key[0] == 105 and not has_user_evidence(note):
+            raise ValueError('Justifique el estado de la piscina en Ajustar uso.')
         if value == '21100-viveros' and not has_user_evidence(note):
             raise ValueError('Justifique el vivero de secano en Ajustar uso antes de aplicar 0 mm.')
         if (value not in candidate_keys(key) or value=='33400' or 47 in key[1] or needs_justification(key[0],value)) and not has_user_evidence(note):
@@ -313,6 +325,10 @@ def read_approved_rules(log):
             raise ValueError('Equivalencia SIOSE AR guardada no válida o contradictoria.')
         historical = (is_wfs_code(key[0]) and value in item.get('proposed_rules', ())
                       and not needs_justification(key[0]) and value != '33400')
+        # Keep old pool decisions readable, but require evidence before
+        # recalculation, including for previously proposed parcel profiles.
+        if key[0] == 105 and value in ('14220','11220','14210','14200','14100'):
+            historical = value in item.get('proposed_rules', ())
         if (value not in candidate_keys(key) or value == '33400' or 47 in key[1] or needs_justification(key[0])) and (
                 not has_user_evidence(reason)) and not historical:
             raise ValueError('Falta la justificación de una equivalencia SIOSE AR guardada.')

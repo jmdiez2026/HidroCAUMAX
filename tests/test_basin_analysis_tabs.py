@@ -191,6 +191,42 @@ class BasinAnalysisTabTests(unittest.TestCase):
             self.assertEqual(len(charts), 1)
             self._assert_chart_export(export)
 
+    def test_pool_and_channel_review_in_both_modes(self):
+        from caumax_consulta.siose_ar_dialog import review
+        from caumax_consulta.siose_wfs import tagged, AUTO_PREFIXES, decision_status
+        from qgis.PyQt.QtWidgets import QDialog, QTableWidget, QDialogButtonBox, QMessageBox
+        pool, channel = (105, ()), (tagged(514), ())
+        inventory = ({}, {}, {pool: 6000., channel: 4000.}, 10000.)
+        why = 'Vaso con agua, observación sintética 2016'
+
+        def inspect(dlg):
+            table = dlg.findChild(QTableWidget)
+            button = dlg.findChild(QDialogButtonBox).button(QDialogButtonBox.Ok)
+            box, field = table.cellWidget(0, 3), table.cellWidget(0, 5)
+            self.assertEqual(box.currentData(), '14220')
+            box.setCurrentIndex(box.findData('51210'))
+            self.assertEqual(field.text(), '')
+            self.assertTrue(field.property('required'))
+            other = table.cellWidget(1, 3)
+            other.setCurrentIndex(other.findData('51120'))
+            with patch.object(QMessageBox, 'warning') as warning:
+                button.click()
+                warning.assert_called_once()
+                self.assertNotEqual(dlg.result(), QDialog.Accepted)
+                field.setText(why)
+                button.click()
+            return dlg.result()
+
+        for dialog in self.dialogs:
+            with self.subTest(source=dialog.query.source_kind), patch.object(QDialog, 'exec_', inspect):
+                notes = {}
+                chosen = review(dialog, inventory, notes, approved={pool: '14220'},
+                                prior_reasons={pool: 'Antigua ficha del recinto'})
+                self.assertEqual(chosen, {pool: '51210', channel: '51120'})
+                self.assertEqual(notes[pool], why)
+                self.assertFalse(notes[channel].startswith(AUTO_PREFIXES))
+                self.assertEqual(decision_status(channel[0], '51120', notes[channel]), 'stable')
+
     def test_nursery_review_in_both_modes(self):
         from caumax_consulta.siose_ar_dialog import review
         from caumax_consulta.siose_wfs import tagged

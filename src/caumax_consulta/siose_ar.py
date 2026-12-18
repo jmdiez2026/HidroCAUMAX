@@ -21,7 +21,9 @@ SUGGEST = {
     101: '11100 11210 11220 12110 12120',
     102: '14100',
     104: '12200 12100 11200',
-    105: '14220 11220',
+    # 105 is the pool itself. Only analogues for verified open water,
+    # never an automatic assignment to the surrounding sports/urban site.
+    105: '51220 51210',
     106: '51220 51210',
     111: '12100 12120',
     112: '14220 14200',
@@ -95,6 +97,10 @@ CROPS = {1:'cereales sin arroz',2:'arroz',3:'leguminosas',4:'hortalizas, raíces
          32:'industrial permanente',33:'aromáticas herbáceas',34:'aromáticas leñosas'}
 PERMANENT = {10:231,11:222,12:223,13:224,15:232,16:251}
 HERBACEOUS = {1,2,3,4,5,6,7,9,31,33}
+
+
+POOL_GUIDANCE = ('Piscina · verificar lámina libre y fecha. 51220 y 51210 son analogías de P₀, '
+                 'no identifican el vaso como embalse o lago.')
 
 
 def crop_group(key):
@@ -196,10 +202,10 @@ def propose(key):
         code = DIRECT[cov]
         return [code], code if not flags and not uses and crop is None and len(options_for(code)) == 1 else None
     codes = SUGGEST.get(cov,'').split()
-    if cov in (101,102,104,105,111,112,121,122,140,142,143,144):
+    if cov in (101,102,104,111,112,121,122,140,142,143,144):
         context = [code for use in uses for code in USES.get(use,'').split()]
         # A parcel's principal activity does not erase its green cover or transport network.
-        if cov in (102,105,112):
+        if cov in (102,112):
             context = [c for c in context if c.startswith('14')]
         if cov in (140,142,143,144):
             context = [c for c in context if c.startswith('122')]
