@@ -445,7 +445,7 @@ class SioseControls:
             keys=set(pair[0][2]) | (set(ring[2]) if ring else set())
             from .siose_wfs import has_user_evidence
             missing=keys-approved.keys()
-            missing.update(k for k in keys if k[0]==105 and not has_user_evidence(reasons.get(k,'')))
+            missing.update(k for k in keys if k[0] in (105,423) and not has_user_evidence(reasons.get(k,'')))
             if missing:
                 return pair,None,len(missing)
             result=write_approved_po(analysis,dem,soil,str(path),pair[0],ring,
@@ -573,7 +573,7 @@ class SioseControls:
                 elif saved and saved not in candidate_rules(k[0]) and not has_user_evidence(prior):
                     missing.append(k);continue
                 if saved and needs_justification(k[0],saved) and not has_user_evidence(prior):
-                    # An explicit but undocumented legacy nursery choice must
+                    # An explicit but undocumented choice of a specific subtype must
                     # be reviewed, not replaced by a different default.
                     missing.append(k);continue
                 if saved:

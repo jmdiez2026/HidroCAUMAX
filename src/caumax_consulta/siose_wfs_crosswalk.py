@@ -6,7 +6,7 @@ CODIIGE classes are activity complexes, not native cover codes at all.
 The native catalogue and WFS descriptions are documented by IGN.
 """
 from .siose_wfs import CATALOG, candidate_rules, default_rule, tagged, profile_status
-from .siose_ar import NAMES, RULES, candidate_keys, POOL_GUIDANCE
+from .siose_ar import NAMES, RULES, candidate_keys, POOL_GUIDANCE, SALT_GUIDANCE
 
 # Candidate native covers; attributes/uses are needed for refinement.
 # CODIIGE-CT Annex B includes nut crops (native 224) in 232, not residual 235.
@@ -38,5 +38,5 @@ def rows():
     for c,label in sorted(NAMES.items(),key=lambda x:int(x[0])):
         codes=[str(code) for code,values in NATIVE.items() if c in values.split()]
         keys=candidate_keys((int(c),()))
-        native.append([c,label,'; '.join(codes) or 'Sin enlace directo', '; '.join(dict.fromkeys(RULES[k].code for k in keys)) or 'Supervisión obligatoria', '; '.join(keys), POOL_GUIDANCE if c=='105' else 'Los atributos, usos y cultivo pueden modificar la correspondencia; consultar el motor nativo.'])
+        native.append([c,label,'; '.join(codes) or 'Sin enlace directo', '; '.join(dict.fromkeys(RULES[k].code for k in keys)) or 'Supervisión obligatoria', '; '.join(keys), POOL_GUIDANCE if c=='105' else SALT_GUIDANCE if c=='423' else 'Los atributos, usos y cultivo pueden modificar la correspondencia; consultar el motor nativo.'])
     return summary,detail,native

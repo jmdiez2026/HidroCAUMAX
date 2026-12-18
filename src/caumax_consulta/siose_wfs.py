@@ -55,6 +55,7 @@ CONTEXT_ONLY = {
     tagged(250): 'Verificar composición, riego y laboreo en la fecha de observación. Mezclar cultivos no implica mezclar secano y regadío.',
     tagged(260): 'Comprobar cultivo o pasto, riego, laboreo y uso adehesado en la fecha de observación.',
     tagged(340): 'Comprobar vegetación, suelo desnudo y estado de regeneración en la fecha de observación.',
+    tagged(411): 'CLC 324 no acredita la fila empantanada. Verificar vegetación leñosa y régimen de inundación.',
 }
 
 def name(code):
@@ -100,6 +101,8 @@ def profile_status(code):
 
 
 WATER_GUIDANCE = {
+    tagged(413): 'Verificar influencia marina. El humedal interior comparte los 2 mm de la marisma.',
+    tagged(414): 'Salina de evaporación. Revisar abandono y recolonización. No inferir extracción minera.',
     tagged(512): 'Distinguir lago o laguna continental de laguna costera. Verificar conexión marina.',
     tagged(513): 'Embalse por represamiento. El P₀ no determina la laminación ni el desagüe.',
     tagged(514): 'Agua artificial. El perfil de 0 mm no identifica el tipo de vaso ni su desagüe.',
@@ -142,6 +145,8 @@ def decision_status(code, rule, note):
 
 
 def decision_note(code, rule, note='', *, manual=False):
+    if rule == '32400-empantanadas' and not has_user_evidence(note):
+        raise ValueError('Justifique la vegetación y el régimen hídrico de la zona empantanada.')
     if rule == '21100-viveros' and not has_user_evidence(note):
         raise ValueError('Justifique el vivero de secano antes de aplicar el P₀ histórico de 0 mm.')
     if note and note.strip():
@@ -161,9 +166,8 @@ def decision_note(code, rule, note='', *, manual=False):
 
 
 def needs_justification(code, rule=None):
-    # A specific historical zero requires evidence even for a catalogued
-    # candidate. Other rows of WFS 122 remain available for automatic P₀.
-    return rule == '21100-viveros' or (is_wfs_code(code) and profile_status(code) == 'required')
+    # A family-level overlay cannot prove these specific historical rows.
+    return rule in ('21100-viveros', '32400-empantanadas') or (is_wfs_code(code) and profile_status(code) == 'required')
 
 
 def _reference():

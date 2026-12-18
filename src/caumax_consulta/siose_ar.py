@@ -14,7 +14,7 @@ from .internal_po_rules import PoBand, PoRule, options_for, snczi_rows
 
 NAMES = {"101":"Edificación","102":"Zona verde artificial y arbolado urbano","104":"Zonas pavimentadas o selladas","105":"Piscina","106":"Balsas y estanques","111":"Otras construcciones","112":"Construcción deportiva","121":"Suelo no edificado","122":"Zona abierta","132":"Zonas de extracción","133":"Zonas de vertido","140":"Red de transporte terrestre sin catalogar","141":"Autopistas y autovías","142":"Carreteras","143":"Vías urbanas","144":"Caminos y sendas","145":"Vías de ferrocarril","200":"Cultivos","210":"Cultivos herbáceos","222":"Frutales cítricos","223":"Frutales no cítricos","224":"Frutos secos","231":"Viñedo","232":"Olivar","241":"Otros cultivos permanentes","251":"Viñedo-olivar","252":"Viñedo-frutal","253":"Frutos secos y viñedo","254":"Asociación cítricos-viñedo","255":"Frutos secos y olivar","256":"Olivar-frutal","257":"Asociación olivar-cítricos","258":"Asociación cítricos-frutales","259":"Asociación cítricos-frutales de cáscara","260":"Asociación frutales-frutales de cáscara","280":"Huerta","290":"Prados","300":"Pastizal","301":"Pastizal-matorral","302":"Pasto arbolado","310":"Arbolado","312":"Frondosas caducifolias","313":"Frondosas perennifolias","316":"Coníferas","320":"Matorral","330":"Terrenos con escasa o nula vegetación","331":"Playas, dunas y arenales","335":"Glaciares y nieves permanentes","351":"Acantilados marinos","354":"Coladas lávicas","400":"Coberturas húmedas","412":"Turberas","421":"Marismas","423":"Salinas","500":"Coberturas de agua","511":"Cursos de agua","513":"Lagos y lagunas","514":"Embalses","515":"Canales","522":"Estuarios","523":"Mares y océanos","999":"Desconocido"}
 DIRECT = {132:'13100', 133:'13200', 141:'12210', 145:'12220',
-          335:'33500', 412:'41200', 421:'42100', 423:'42200',
+          335:'33500', 412:'41200', 421:'42100',
           515:'51120', 522:'52200', 523:'52300'}
 # Candidate families only. Parcel use is context, never a replacement for cover.
 SUGGEST = {
@@ -55,6 +55,7 @@ SUGGEST = {
     331: '33110',
     351: '33200 33210',
     354: '33230',
+    423: '42200 13100',  # IGN includes both salt pans and salt mines.
     400: '41100 41200 42100 42200 42300',
     500: '51100 51210 51220 52100 52200 52300',
     511: '51110',
@@ -97,6 +98,10 @@ CROPS = {1:'cereales sin arroz',2:'arroz',3:'leguminosas',4:'hortalizas, raíces
          32:'industrial permanente',33:'aromáticas herbáceas',34:'aromáticas leñosas'}
 PERMANENT = {10:231,11:222,12:223,13:224,15:232,16:251}
 HERBACEOUS = {1,2,3,4,5,6,7,9,31,33}
+
+
+SALT_GUIDANCE = ('423 nativo · justificar salina de evaporación 42200 o extracción de sal a cielo abierto '
+                 '13100. Revisar abandono y cubierta actual. No extrapolar al subsuelo.')
 
 
 POOL_GUIDANCE = ('Piscina · verificar lámina libre y fecha. 51220 y 51210 son analogías de P₀, '

@@ -141,6 +141,45 @@ class AuxiliaryTests(unittest.TestCase):
             self.assertEqual((len(vectors),len(set(vectors))),counts)
             self.assertEqual(tuple(max(col)-min(col) for col in zip(*vectors)),spread)
 
+    def test_wetland_overlap_cannot_establish_wooded_swamp(self):
+        original=inv([('x',self.one,[(411,1.)])])
+        for family in ('324','411'):
+            doc={'auxiliary_clc2018':data([(family,self.one)])}
+            key=refine_inventory(original,doc,self.analysis)[1]['x'][0][0]
+            info=context_info(key)
+            if family=='324':
+                self.assertEqual(info['candidate_rules'],['32400-empantanadas'])
+            rule,note=recommend(key[0],info)
+            self.assertEqual(rule,'41100')
+            self.assertIn('CLC2018 '+family,note)
+            self.assertEqual(decision_status(key[0],rule,note),'provisional')
+        for note in ('','Auxiliar WFS · CLC2018 324','Hipótesis WFS'):
+            with self.assertRaisesRegex(ValueError,'empantanada'):
+                decision_note(tagged(411),'32400-empantanadas',note,manual=True)
+
+    def test_native_salt_extraction_is_not_web_evaporation(self):
+        from caumax_consulta.siose_ar import propose, candidate_keys
+        from caumax_consulta.siose_ar_dialog import write_approved_po
+        self.assertEqual(propose((423,())),(['42200','13100'],None))
+        self.assertEqual(candidate_keys((tagged(414),())),['42200'])
+        self.assertEqual(candidate_keys((tagged(413),())),['42100'])
+        for key,rule in [((423,()),'42200'),((423,()),'13100'),((tagged(411),()),'32400-empantanadas')]:
+            with TemporaryDirectory() as tmp, self.assertRaisesRegex(ValueError,'salinera|justificación'):
+                write_approved_po(None,None,None,None,({},{},{key:1.},1.),None,
+                                  {key:rule},{key:''},Path(tmp)/'test.tif',0,lambda:False)
+
+    def test_wetland_salt_raster_both_slope_bands(self):
+        for code,rule,vector in [(tagged(411),'41100',[2]*4),
+                                 (tagged(411),'32400-empantanadas',[60,24,14,10]),
+                                 (tagged(413),'42100',[2]*4),(tagged(414),'42200',[5]*4),
+                                 (423,'13100',[16,9,6,5]),(423,'42200',[5]*4)]:
+            key=(code,())
+            original=({'x':(bytes(self.one.ExportToWkb()),10000.)},{'x':[(key,1.)]},{key:10000.},10000.)
+            self._check_four_groups(original,{key:rule},((.5,vector),(.75,vector)))
+        mixed=inv([('x',self.one,[(413,.6),(414,.4)])])
+        self._check_four_groups(mixed,{(tagged(413),()):'42100',(tagged(414),()):'42200'},
+                                ((.5,[3.2]*4),(.75,[3.2]*4)),fractional=True)
+
     def test_water_use_does_not_replace_native_cover(self):
         from caumax_consulta.siose_ar import candidate_keys, propose
         from caumax_consulta.siose_wfs_crosswalk import NATIVE

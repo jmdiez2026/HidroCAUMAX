@@ -191,6 +191,42 @@ class BasinAnalysisTabTests(unittest.TestCase):
             self.assertEqual(len(charts), 1)
             self._assert_chart_export(export)
 
+    def test_wetland_review_in_both_modes(self):
+        from caumax_consulta.siose_ar_dialog import review
+        from caumax_consulta.siose_wfs import tagged
+        from qgis.PyQt.QtWidgets import QDialog, QTableWidget, QDialogButtonBox, QMessageBox
+        salt, wet = (423, ()), (tagged(411), ())
+        inventory = ({}, {}, {salt: 6000., wet: 4000.}, 10000.)
+
+        def inspect(dlg):
+            table = dlg.findChild(QTableWidget)
+            button = dlg.findChild(QDialogButtonBox).button(QDialogButtonBox.Ok)
+            mine, marsh = [table.cellWidget(i, 3) for i in range(2)]
+            first, second = [table.cellWidget(i, 5) for i in range(2)]
+            self.assertIsNone(mine.currentData())
+            self.assertEqual(marsh.currentData(), '41100')
+            mine.setCurrentIndex(mine.findData('42200'))
+            first.setText('Balsas de evaporación')
+            mine.setCurrentIndex(mine.findData('13100'))
+            self.assertFalse(first.text())
+            second.setText('Humedal sin desglose')
+            marsh.setCurrentIndex(marsh.findData('32400-empantanadas'))
+            self.assertFalse(second.text())
+            with patch.object(QMessageBox, 'warning') as warning:
+                button.click()
+                first.setText('Mina a cielo abierto, ejemplo 2017')
+                button.click()
+                self.assertEqual(warning.call_count, 2)
+                self.assertNotEqual(dlg.result(), QDialog.Accepted)
+                second.setText('Vegetación leñosa e inundación, ejemplo 2017')
+                button.click()
+            return dlg.result()
+
+        for dialog in self.dialogs:
+            with self.subTest(source=dialog.query.source_kind), patch.object(QDialog, 'exec_', inspect):
+                chosen = review(dialog, inventory, {})
+                self.assertEqual(chosen, {salt: '13100', wet: '32400-empantanadas'})
+
     def test_pool_and_channel_review_in_both_modes(self):
         from caumax_consulta.siose_ar_dialog import review
         from caumax_consulta.siose_wfs import tagged, AUTO_PREFIXES, decision_status

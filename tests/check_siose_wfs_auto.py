@@ -29,8 +29,9 @@ with TemporaryDirectory() as tmp:
     folder=Path(tmp);storage_layout.results_directory=lambda *a,**k:folder
     forestry='--forestry' in sys.argv
     water='--water' in sys.argv
-    expected=0. if water else 3.0 if forestry else 24.2
-    data,_=siose_wfs.parse_page(sample([(514,100)] if water else [(122,100)] if forestry else [(312,60),(210,40)]),lambda:False)
+    wetland='--wetland' in sys.argv
+    expected=2. if wetland else 0. if water else 3.0 if forestry else 24.2
+    data,_=siose_wfs.parse_page(sample([(411,100)] if wetland else [(514,100)] if water else [(122,100)] if forestry else [(312,60),(210,40)]),lambda:False)
     data['duplicate']=dict(data['one'])
     partial='--conflict' in sys.argv
     if partial:
@@ -40,11 +41,11 @@ with TemporaryDirectory() as tmp:
     def fetch(analysis,folder,cancelled):
         target=folder/'SIOSE_AR_WFS_test.json'
         record={'format':siose_wfs.FORMAT,'bounds':siose_wfs.bounds_for(analysis),'features':data}
-        if forestry:
+        if forestry or wetland:
             from caumax_consulta.siose_wfs_auxiliary import VERSION
             record['auxiliary_revision']=1
             record['auxiliary_clc2018']=dict(status='ok',version=VERSION,epsg=25830,
-                features=[dict(code='211',wkb=bytes(g.Buffer(10).ExportToWkb()).hex())])
+                features=[dict(code='324' if wetland else '211',wkb=bytes(g.Buffer(10).ExportToWkb()).hex())])
         target.write_text(json.dumps(record))
         return target
     siose_wfs.fetch=fetch
@@ -67,6 +68,11 @@ with TemporaryDirectory() as tmp:
     wait(ui)
     state=w.snapshot();assert state.get('po_siose_result'),ui.status.text()
     assert abs(state['po_siose_result']['mean_mm']-expected)<1e-5,state['po_siose_result']
+    if wetland:
+        record=json.loads(Path(state['po_siose_info']['log']).read_text(encoding='utf-8'))
+        item,=record['rules']
+        assert item['rule']=='41100' and item['status']=='provisional',item
+        assert 'CLC2018 324' in item['justification'],item
     if forestry:
         log=json.loads(Path(state['po_siose_info']['log']).read_text(encoding='utf-8'))
         rule,=log['rules']
@@ -121,6 +127,14 @@ with TemporaryDirectory() as tmp:
     assert Path(restored['po_siose_info']['wfs_cache_path']).is_file()
     assert Path(restored['po_siose_info']['clip']).is_file()
     assert Path(restored['po_siose_result']['source_path']).with_suffix('.classes.tif').is_file()
+    if wetland:
+        # Simulate the old family-only automatic recommendation in a portable log.
+        logpath=Path(restored['po_siose_info']['log'])
+        record=json.loads(logpath.read_text(encoding='utf-8'))
+        item,=record['rules']
+        item.update(rule='32400-empantanadas',clc='32400',status='auxiliar',
+                    justification='Auxiliar WFS · CLC2018 324')
+        logpath.write_text(json.dumps(record),encoding='utf-8')
     w._apply(restored)
     def offline(*args):
         raise AssertionError('No debe acceder al WFS al recuperar la cobertura incrustada.')
@@ -128,6 +142,11 @@ with TemporaryDirectory() as tmp:
     dem2=folder/'dem5.tif';raster(dem2,5,100);parent.query.dem_path=dem2;parent.analysis=analysis(5);parent._igme_hydrogeology_controller.analysis=parent.analysis;w.set_analysis(parent.analysis);wait(ui)
     state=w.snapshot();assert state['po_siose_info']['resolution']==[5,5],ui.status.text()
     assert abs(state['po_siose_result']['mean_mm']-expected)<1e-5
+    if wetland:
+        record=json.loads(Path(state['po_siose_info']['log']).read_text(encoding='utf-8'))
+        item,=record['rules']
+        assert item['rule']=='41100' and item['status']=='provisional',item
+        print('WFS 411: 2 mm provisionales con CLC 324, también al reabrir sin red.')
     if water:
         record=json.loads(Path(state['po_siose_info']['log']).read_text(encoding='utf-8'))
         rule,=record['rules']

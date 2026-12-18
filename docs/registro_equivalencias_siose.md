@@ -258,3 +258,52 @@ La guía imprime 51120 para canales y también para embalses. Repite filas de la
 - Cinco ejecuciones PyQGIS satisfactorias. [WFS](../tests/check_siose_wfs_auto.py) normal, `--conflict`, `--forestry`, `--water` y [cambio de MDT](../tests/check_siose_automatic_mdt.py). En el caso 514, el canal elegido y sus 0 mm se mantienen al reabrir sin red y pasar de 25 a 5 m. Datos sintéticos, sin contraste con cuencas ni ráster oficial.
 - [Excel v3](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.xlsx) con 29 celdas actualizadas. Cotejadas 46 clases web, 178 candidaturas web, 46 fichas, 62 coberturas nativas y 178 alternativas nativas. [PDF v3](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.pdf) actualizado en pp. 7, 21 y 24. Las otras 28 páginas se compararon mediante renderizado. La versión de portada identifica la base de la matriz.
 - Próxima revisión propuesta para CODIIGE 411, 413 y 414. Diferenciar humedad estacional, vegetación de marisma, influencia mareal y salinas en explotación o abandonadas.
+
+## 18/12/2026 · CODIIGE 411, 413 y 414 · Humedales, marismas y salinas
+
+Base [657beec](https://github.com/jmdiez2026/HidroCAUMAX/commit/657beec3eeef3d8047f713b8abaf0643a7c807e5). Continuación de la revisión del agua libre. Se han contrastado los catálogos y perfiles y ensayado el motor con geometrías sintéticas. Queda aplazado el contraste empírico.
+
+### Qué determina la clase y qué falta comprobar
+
+| WFS 2017 | SIOSE AR nativo compatible | Fila o perfil | Decisión |
+|---|---|---|---|
+| 411 zona húmeda y pantanosa | 400, categoría más amplia | 41000 impreso, 41100 en el motor | Condicionada. Mantener 2 mm provisionales. La inundación estacional por sí sola tampoco prueba turba. |
+| 411 con indicio CLC 324 | Verificar cobertura real y vegetación del polígono | 32400-empantanadas | Supervisión obligatoria para cambiar a esta fila. Justificar simultáneamente régimen de inundación y estructura leñosa compatibles con la particularidad pantanosa. |
+| 413 marisma | 421 si se confirma el carácter mareal | 42100 | Exacta para marisma litoral compatible. Si solo hay inundación fluvial interior, revisar 41100. Coincidencia numérica exacta entre ambas filas. |
+| 414 salina | 423 en su acepción de evaporación | 42200 | Correspondencia directa para salina de evaporación activa o en abandono reciente con estructura reconocible. Verificar cambios de estado. |
+| Sin inferencia desde 414 | 423 también admite mina de sal | 13100 | Solo con extracción de sal a cielo abierto comprobada en superficie. No aplicar a galerías subterráneas por su proyección ni a todas las instalaciones de una parcela. |
+
+**Definiciones nacionales.** [IDEE, CODIIGE-CT v2.4, anexo B, pp. 49 y 51 del PDF](https://www.idee.es/resources/documentos/Guia_transformacion_CODIIGE-CT.pdf#page=49) admite influencia fluvial o mareal en 413 y recoge salinas interiores y marítimas en 414. El [IGN, Manual de fotointerpretación SIOSE AR v3.9, pp. 28–29](https://www.siose.es/documents/d/guest/manual_fotointerpretacion_siose_ar_v3-9#page=35) restringe la marisma nativa 421 a un contexto mareal y excluye cultivos. Su 423 abarca también minas de sal. Estos manuales ayudan a interpretar las etiquetas, sin acreditar el estado local en 2017.
+
+**Criterios europeos.** [CLC 411](https://land.copernicus.eu/content/corine-land-cover-nomenclature-guidelines/html/index-clc-411.html) comprende también humedales salinos interiores. [CLC 324](https://land.copernicus.eu/content/corine-land-cover-nomenclature-guidelines/html/index-clc-324.html) reúne sucesión forestal, degradación, regeneración y otras situaciones. El criterio de cobertura leñosa superior al 50 % aparece en la particularidad de márgenes de turberas arbolados. No constituye un umbral general del SNCZI ni habilita un cambio automático por densidad. [CLC 421](https://land.copernicus.eu/content/corine-land-cover-nomenclature-guidelines/html/index-clc-421.html) identifica marismas costeras. [CLC 423](https://land.copernicus.eu/content/corine-land-cover-nomenclature-guidelines/html/index-clc-423.html) corresponde a llanuras intermareales, distintas del **423 nativo**.
+
+[CLC 422](https://land.copernicus.eu/content/corine-land-cover-nomenclature-guidelines/html/index-clc-422.html) contempla los diques y depósitos del complejo salinero y admite el abandono reciente. Tras abandono prolongado y recolonización, revisar la vegetación y la conexión mareal antes de proponer marisma. No aplicar una antigüedad fija ni atribuir 42100 a toda salina interior abandonada. [CLC 131](https://land.copernicus.eu/content/corine-land-cover-nomenclature-guidelines/html/index-clc-131.html) incluye expresamente explotaciones a cielo abierto de sal gema. La correspondencia con 13100 es una propuesta condicionada de HidroCAUMAX. El WFS 414 no recibe esta alternativa.
+
+**Literatura y alcance.** El [estudio de Agua Amarga, España, Catena, 2022](https://www.sciencedirect.com/science/article/pii/S0341816222004155) documenta la colonización por vegetación de marisma después del abandono y los cambios de alimentación hídrica. [Almeida et al., Ocean & Coastal Management 92, 2014, pp. 40–49](https://doi.org/10.1016/j.ocecoaman.2014.02.008) combinan vegetación, fotografías y cartografía histórica en el Algarve. Ambos respaldan revisar la trayectoria y el estado actual. No proporcionan una calibración de P₀. Para resolver un recinto se pide fuente, fecha de observación compatible, geometría, superficie efectiva y atributo discriminante. Los colores WMS, la salinidad por sí sola y la antigüedad nominal del producto no lo resuelven.
+
+### Sensibilidad de P₀ y control normativo
+
+Valores históricos en mm por orden A/B/C/D según la Guía SNCZI, anejo II, tabla 2, [p. 290](https://www.miteco.gob.es/content/dam/miteco/es/agua/publicaciones/guia_snczi_baja_optimizada_tcm30-422920.pdf#page=274) y [p. 294](https://www.miteco.gob.es/content/dam/miteco/es/agua/publicaciones/guia_snczi_baja_optimizada_tcm30-422920.pdf#page=278). El laboreo no interviene.
+
+| Fila | < 3 % | ≥ 3 % |
+|---|---|---|
+| 41000 histórico / 41100 interno, humedal | 2 / 2 / 2 / 2 | 2 / 2 / 2 / 2 |
+| 32400 zonas empantanadas | 60 / 24 / 14 / 10 | 60 / 24 / 14 / 10 |
+| 32400 matorral boscoso de transición | 75 / 34 / 22 / 16 | 75 / 34 / 22 / 16 |
+| 32400 claras de bosques | 40 / 17 / 8 / 5 | 40 / 17 / 8 / 5 |
+| 42100 marisma | 2 / 2 / 2 / 2 | 2 / 2 / 2 / 2 |
+| 42200 salina | 5 / 5 / 5 / 5 | 5 / 5 / 5 / 5 |
+| 13100 extracción minera | 16 / 9 / 6 / 5 | 16 / 9 / 6 / 5 |
+| 42300 llanura intermareal | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
+
+La [tabla de la 5.2-IC publicada por Transportes](https://publicaciones.transportes.gob.es/downloadcustom/sample/1384#page=35) emplea 41100 para humedales y conserva los 2 mm. La [resolución de 26 de marzo de 2018](https://www.boe.es/buscar/doc.php?id=BOE-A-2018-7489) enumera cambios para viveros, irrigación, lagos y embalses. No atribuirle la diferencia 41000/41100. Se mantiene la identificación interna previa y no se modifica ningún umbral ni grupo hidrológico.
+
+### Fallos reproducidos, controles y pruebas
+
+- En la base anterior, un polígono sintético puro 411 con coincidencia espacial completa con CLC2018 324 seleccionaba automáticamente 32400-empantanadas. El filtrado dejaba una única opción de esa familia dentro de las candidaturas. No acreditaba cuál de las tres filas 32400 describía el terreno. Ahora la geometría y el indicio se conservan para revisión y la hipótesis sigue en 41100. Cambiar a la variante empantanada supone **+58/+22/+12/+8 mm** en la superficie afectada.
+- El 423 nativo sin atributos seleccionaba automáticamente 42200. Ahora requiere documentar la decisión. Si se demuestra minería a cielo abierto, 13100 supone **+11/+4/+1/0 mm** respecto a la evaporación. La opción de mina no se propaga al WFS 414. Pasar de salina a marisma documentada resta 3 mm en cada grupo.
+- La interfaz y la escritura de resultados controlan que exista justificación específica. El software separa notas al cambiar de opción y descarta como respaldo las etiquetas automáticas. La veracidad y representatividad espacial y temporal del texto requieren revisión humana. Se mantienen legibles los registros anteriores. Al recalcular se reevalúan recomendaciones automáticas y se pide revisar la salina nativa sin respaldo.
+- Superadas 47 pruebas SIOSE, 19 de reglas internas y CLC y 5 de [interfaz compartida](../tests/test_basin_analysis_tabs.py) en IC-5.2 y SNCZI. El [ensayo de ráster](../tests/test_siose_wfs_auxiliary.py) cubre los cuatro grupos a 2 % y 3 %. Con 60 % de 413 y 40 % de 414 la media es 3,2 mm y la cobertura válida es del 100 %.
+- Seis comprobaciones PyQGIS satisfactorias. [Flujo WFS](../tests/check_siose_wfs_auto.py) normal, `--wetland`, `--water`, `--forestry`, `--conflict` y [cambio de MDT](../tests/check_siose_automatic_mdt.py). En `--wetland` se simula una recomendación auxiliar antigua en el registro portable. Al reabrir sin red y recalcular a 5 m se mantienen los 2 mm provisionales comprobados a 25 m.
+- [Excel v3](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.xlsx) cotejado con el motor en las 46 clases web, 178 alternativas web, 46 fichas, 62 coberturas nativas y 179 alternativas nativas. [PDF v3](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.pdf) revisado en pp. 6, 7, 23 y 31, con las otras 27 páginas idénticas al renderizar. La portada conserva la versión base.
+- Siguiente conjunto propuesto para CODIIGE 351, 352 y 354. Investigar ramblas frente a arenales, roca desnuda, espacios con vegetación escasa y cambios de perfil con la pendiente.

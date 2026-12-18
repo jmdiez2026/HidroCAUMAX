@@ -316,8 +316,8 @@ Orden de P₀ en los rangos: A / B / C / D, mm. «Inicial» indica una hipótesi
 - Familias CLC: 411,324. Inicial: 41100. Estado: Condicionada.
 - Alternativas SNCZI: 41100, 32400-empantanadas.
 - P₀ <3 %: 2–60 / 2–24 / 2–14 / 2–10; ≥3 %: 2–60 / 2–24 / 2–14 / 2–10.
-- Decisión: 41100 para humedal herbáceo/inundado; 32400-empantanadas solo cuando se demuestra vegetación leñosa de transición.
-- Evidencia: Estado de saturación, permanencia y composición de vegetación; código SNCZI impreso 41000 para la familia de humedales.
+- Decisión: 41100 provisional. CLC 324 no demuestra el subtipo pantanoso. Justificar 32400-empantanadas con datos de vegetación leñosa e inundación.
+- Evidencia: Fecha, cobertura leñosa, régimen de inundación y geometría. SNCZI imprime 41000. El motor identifica esta fila como 41100.
 
 ### 412 · Turbera
 
@@ -332,16 +332,16 @@ Orden de P₀ en los rangos: A / B / C / D, mm. «Inicial» indica una hipótesi
 - Familias CLC: 421. Inicial: 42100. Estado: Perfil coincidente.
 - Alternativas SNCZI: 42100.
 - P₀ <3 %: 2 / 2 / 2 / 2; ≥3 %: 2 / 2 / 2 / 2.
-- Decisión: 42100 marisma costera o bajo influencia mareal/fluvial. Humedal continental no mareal corresponde a 411.
-- Evidencia: Localización e influencia mareal.
+- Decisión: 42100 para marisma litoral. Si solo hay inundación fluvial, revisar humedal interior 41100. Ambos dan 2 mm.
+- Evidencia: Conexión marina, mareas y vegetación.
 
 ### 414 · Salina
 
 - Familias CLC: 422. Inicial: 42200. Estado: Perfil coincidente.
 - Alternativas SNCZI: 42200.
 - P₀ <3 %: 5 / 5 / 5 / 5; ≥3 %: 5 / 5 / 5 / 5.
-- Decisión: 42200 salinas; no confundir con estepa salina natural ni lámina de agua.
-- Evidencia: Actividad y salinidad/evaporación, distinguir terreno de depósito.
+- Decisión: 42200 para salina de evaporación activa o en abandono reciente. El 423 nativo incluye minas.
+- Evidencia: Fecha, diques, balsas y recolonización. Verificar el uso actual tras un abandono prolongado.
 
 ### 511 · Curso de agua
 
