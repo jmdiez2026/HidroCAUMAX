@@ -7,6 +7,7 @@ from qgis.PyQt.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFileDial
 from qgis.core import QgsApplication, QgsTask
 from .siose_ar import make_cover, propose, RULES, NAMES, ATTRS, CROPS, candidate_keys, conflicts, crop_group
 from .internal_po import compute_internal_po
+from .siose_wfs import is_wfs_code, name as wfs_name
 
 
 def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None):
@@ -44,7 +45,7 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
             info.append(f'DA {crop} · '+CROPS.get(crop,'sin identificar'))
         warnings = conflicts(key)
         info.extend('⚠ '+msg for msg in warnings)
-        for j, text in enumerate((f'{cov} · '+NAMES.get(str(cov),'Sin identificar'),
+        for j, text in enumerate((wfs_name(cov) if is_wfs_code(cov) else f'{cov} · '+NAMES.get(str(cov),'Sin identificar'),
                 ' · '.join(info) or '—', f'{100*areas[key]/total:.3f}')):
             item = QTableWidgetItem(text)
             item.setToolTip(text)
@@ -53,7 +54,8 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
         default = (approved or {}).get(key) or propose(key)[1]
         note = notes[key] = QLineEdit()
         note.setPlaceholderText('Fuente y fecha' if 47 in flags else 'Observaciones')
-        note.setText((prior_reasons or {}).get(key, ''))
+        prior=(prior_reasons or {}).get(key,'')
+        note.setText('' if prior.startswith('Provisional WFS') else prior)
         table.setCellWidget(i,5,note)
         box = boxes[key] = QComboBox()
         box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
@@ -171,9 +173,10 @@ def write_approved_po(analysis, dem, soil, path, inside, ring, selected, reasons
     source_stat=Path(path).stat()
     record = dict(source=str(path), source_identity=[source_stat.st_size,source_stat.st_mtime_ns],
         dem=str(dem), soil=str(soil), result=result,
+        nomenclature='CODIIGE · WFS SIOSE AR 2017' if any(is_wfs_code(k[0]) for k in selected) else 'SIOSE AR nativo',
         vector_edited=bool(vector_edited),
         method='SIOSE AR · ponderación de P₀ por fracción de cobertura · SNCZI Anejo II Tabla 2',
-        rules=[dict(coverage=k[0], attributes=k[1], uses=k[2] if len(k)>2 else (),
+        rules=[dict(coverage=k[0], cod_iige=k[0]-10000 if is_wfs_code(k[0]) else None, attributes=k[1], uses=k[2] if len(k)>2 else (),
                    crop_group=crop_group(k), conflicts=conflicts(k), candidates=propose(k)[0],
                    proposed_rules=candidate_keys(k), justification=reasons[k],
                    outside_proposal=v not in candidate_keys(k), rule=v, clc=RULES[v].code,
@@ -232,17 +235,16 @@ def calculate(controller):
         if ui.approved_log:
             try:
                 previous, choices, justifications = read_approved_rules(ui.approved_log)
-                if Path(previous['source']).resolve() == Path(path).resolve():
+                if Path(previous['source']).resolve() == Path(path).resolve() or (previous.get('nomenclature','').startswith('CODIIGE') and any(is_wfs_code(k[0]) for k in areas)):
                     approved, prior_reasons = choices, justifications
             except (ValueError, KeyError, OSError, TypeError):
                 pass
         selected = review(parent,inventory,reasons,approved=approved,prior_reasons=prior_reasons)
         if not selected:
             return
-        name, _ = QFileDialog.getSaveFileName(parent,'Guardar P₀ SIOSE AR','Po_SIOSE_AR.tif','GeoTIFF (*.tif)')
-        if not name:
-            return
-        target = Path(name)
+        from .storage_layout import results_directory
+        from uuid import uuid4
+        target = results_directory('PoRecortes',create=True)/f'Po_SIOSE_AR_{uuid4().hex}.tif'
         if not target.suffix:
             target = target.with_suffix('.tif')
         log = target.with_suffix('.siose.json')
@@ -259,8 +261,6 @@ def calculate(controller):
         if stats['mean_mm'] is None:
             raise ValueError('No hay celdas válidas. Revise el MDT y HYSOGs.')
         ui.accept_result(result,metres,clip,log)
-        QMessageBox.information(parent,'P₀ · SIOSE AR',
-            f"Media del área válida: {stats['mean_mm']:.2f} mm · {stats['valid_fraction']:.2%} de la cuenca.\n"
-            f"Equivalencias: {log}\nSe actualizan la tabla y la interpretación de la capa seleccionada.")
+        ui.status.setText(f"P₀ calculado · cobertura válida {stats['valid_fraction']:.2%} de la cuenca.")
     except Exception as error:
         QMessageBox.warning(parent,'P₀ · SIOSE AR',str(error))

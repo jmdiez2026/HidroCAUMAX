@@ -1,0 +1,199 @@
+"""IGN INSPIRE WFS: SIOSE AR 2017, CODIIGE nomenclature, NOT native SAR codes.
+
+The WFS GML mosaic exposes component percentages, unlike rendered WMS images
+and the flattened OGC API Features representation. Local JSON is only a
+bounded, reproducible cache of those observations, not a provincial GPKG.
+https://www.siose.es/SIOSEtheme-theme/documentos/pdf/Estruc_Cons_Bas_dat_SIOSE_v3.pdf
+https://servicios.idee.es/wfs-inspire/ocupacion-suelo
+"""
+from collections import defaultdict
+from pathlib import Path
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+import hashlib
+import json
+import math
+import time
+import xml.etree.ElementTree as ET
+from uuid import uuid4
+from osgeo import ogr, osr
+from .basin_hydrology import _basin, _check
+from .clc2000 import _polygons
+from .internal_po_rules import options_for
+
+URL = 'https://servicios.idee.es/wfs-inspire/ocupacion-suelo'
+FORMAT = 'HidroCAUMAX-SIOSE-WFS-1'
+OFFSET = 10000  # Internal tagged namespace; public code is always CODIIGE.
+GML = '{http://www.opengis.net/gml/3.2}'
+LCV = '{http://inspire.ec.europa.eu/schemas/lcv/4.0}'
+WFS = '{http://www.opengis.net/wfs/2.0}'
+XLINK = '{http://www.w3.org/1999/xlink}href'
+# Ordered candidates; first is an explicit provisional choice, never an
+# observed SNCZI subtype. 353 (burnt) deliberately needs human confirmation.
+CATALOG = {
+111:('Casco','11100 11200'),112:('Ensanche','11200 11100'),113:('Discontinuo','11200 11210 11220'),114:('Zona verde urbana','14100'),
+121:('Instalación agrícola o ganadera','12100-granjas 12100'),122:('Instalación forestal','12100 12120'),123:('Extracción minera','13100'),130:('Industrial','12110 12100'),140:('Servicio dotacional','12120 14200 14100'),150:('Asentamiento agrícola y huerta','24211 21100 21210 11200'),161:('Red viaria o ferroviaria','12200 12220'),162:('Puerto','12300'),163:('Aeropuerto','12400'),171:('Infraestructura de suministro','12120 12100'),172:('Infraestructura de residuos','13200 12120'),
+210:('Cultivo herbáceo','21100 21210 21300'),220:('Invernadero','21210 21220'),231:('Frutal cítrico','22221 22210'),232:('Frutal no cítrico','22210 22223 22222'),233:('Viñedo','22100 22110 22120'),234:('Olivar','22300 22310 22320'),235:('Otros cultivos leñosos','22200 22210 22223'),236:('Combinación de cultivos leñosos','24212 24222 24230'),240:('Prado','23100 24330'),250:('Combinación de cultivos','24230 24211 24213 24221 24223'),260:('Combinación de cultivos con vegetación','24310 24320 24330 24400'),
+311:('Bosque de frondosas','31100 31110 31120 31130 31140 31150 31160'),312:('Bosque de coníferas','31200 31210 31220'),313:('Bosque mixto','31300'),320:('Pastizal o herbazal','32100 32110 32121 32122 23100'),330:('Matorral','32300 32311 32312 32200 32320'),340:('Combinación de vegetación','32400 32410 32420 32430 32100 32300 24400'),351:('Playa, duna o arenal','33110'),352:('Roquedo','33200 33210 33220 33230'),353:('Temporalmente desarbolado por incendios','33400 32400 33300'),354:('Suelo desnudo','33300 33200 33320 33120'),
+411:('Zona húmeda y pantanosa','41100 32400'),412:('Turbera','41200'),413:('Marisma','42100'),414:('Salina','42200'),511:('Curso de agua','51110 51120'),512:('Lago o laguna','51210'),513:('Embalse','51220'),514:('Lámina de agua artificial','51220 51210'),515:('Mar','52300'),516:('Glaciar o nieve perpetua','33500'),
+}
+
+def tagged(code): return OFFSET + int(code)
+def is_wfs_code(code): return int(code) >= OFFSET
+
+def name(code):
+    n=int(code)-OFFSET
+    return f'CODIIGE {n} · '+CATALOG.get(n,('Sin identificar',''))[0]
+
+def candidate_rules(code):
+    from .siose_ar import RULES
+    result=[]
+    for value in CATALOG.get(int(code)-OFFSET,('', ''))[1].split():
+        if value in RULES:
+            # Include all tillage variants of a numeric code; explicit variant first.
+            result.append(value)
+        result.extend(r.key for r in options_for(value))
+    return list(dict.fromkeys(result))
+
+def default_rule(code):
+    keys=candidate_rules(code)
+    return keys[0] if keys and int(code)-OFFSET!=353 else None
+
+def _reference():
+    ref=osr.SpatialReference(); ref.ImportFromEPSG(4258)
+    # WFS GML default EPSG:4258 is latitude, longitude.
+    ref.SetAxisMappingStrategy(osr.OAMS_AUTHORITY_COMPLIANT)
+    return ref
+
+def bounds_for(analysis):
+    basin,ref,_=_basin(analysis)
+    basin.Segmentize(max(1,math.sqrt(basin.GetArea())/100))
+    basin.Transform(osr.CoordinateTransformation(ref,_reference()))
+    xmin,xmax,ymin,ymax=basin.GetEnvelope()
+    return (xmin-1e-7,ymin-1e-7,xmax+1e-7,ymax+1e-7)
+
+def _class(element):
+    href=element.get(XLINK,'') if element is not None else ''
+    if not href.startswith(('https://registro.idee.es/codelist/CODIIGEValue/','http://registro.idee.es/codelist/CODIIGEValue/')) or not href.rsplit('/',1)[-1].isdigit():
+        raise ValueError('Clase no identificada como CODIIGE en WFS SIOSE AR.')
+    return int(href.rsplit('/',1)[-1])
+
+def parse_page(payload,cancelled):
+    if b'<!DOCTYPE' in payload.upper() or b'<!ENTITY' in payload.upper():
+        raise ValueError('Respuesta XML no válida.')
+    root=ET.fromstring(payload)
+    if root.tag != WFS+'FeatureCollection':
+        raise ValueError('El WFS no devolvió una colección de polígonos SIOSE AR.')
+    records={}
+    for member in root.findall(WFS+'member'):
+        _check(cancelled)
+        unit=member.find(LCV+'LandCoverUnit')
+        if unit is None: raise ValueError('Unidad WFS no reconocida.')
+        pid=unit.get(GML+'id')
+        geom_container=unit.find(LCV+'geometry')
+        if not pid or geom_container is None or len(geom_container)!=1:
+            raise ValueError('Falta geometría o identificador WFS SIOSE AR.')
+        xml=geom_container[0]
+        if xml.get('srsName','').split('/')[-1] != '4258':
+            raise ValueError('Sistema de coordenadas WFS inesperado.')
+        geom=ogr.CreateGeometryFromGML(ET.tostring(xml,encoding='unicode'))
+        if geom is None or geom.IsEmpty() or geom.GetDimension()!=2:
+            raise ValueError('Geometría WFS no válida.')
+        geom=_polygons(geom if geom.IsValid() else geom.MakeValid()); geom.FlattenTo2D()
+        if geom.IsEmpty(): raise ValueError('Geometría WFS sin superficie.')
+        obs=unit.findall('.//'+LCV+'LandCoverObservation')
+        if len(obs)!=1: raise ValueError('Observación de cubierta WFS ausente o múltiple.')
+        components=defaultdict(float)
+        for component in obs[0].findall('.//'+LCV+'LandCoverValue'):
+            code=_class(component.find(LCV+'class'))
+            percent=component.findtext(LCV+'coveredPercentage')
+            if percent is None: raise ValueError('Falta el porcentaje de una cubierta WFS.')
+            p=float(percent)
+            if not math.isfinite(p) or not 0<=p<=100: raise ValueError('Porcentaje WFS inválido.')
+            if p: components[code]+=p
+        total=math.fsum(components.values())
+        # Whole-number service percentages can have limited rounding error.
+        if not components or abs(total-100)>max(1,0.5*len(components)):
+            raise ValueError(f'El mosaico WFS {pid} suma {total:.2f} %, no 100 %.')
+        data={'wkb':bytes(geom.ExportToWkb()).hex(),'parts':[[c,v/total] for c,v in sorted(components.items())],
+              'observation_date':obs[0].findtext(LCV+'observationDate')}
+        if pid in records: raise ValueError('Identificador repetido en una página WFS.')
+        records[pid]=data
+    count=int(root.get('numberReturned','-1'))
+    if count!=len(records): raise ValueError('Respuesta WFS incompleta.')
+    matched=root.get('numberMatched','unknown')
+    return records, None if matched=='unknown' else int(matched)
+
+def fetch(analysis,folder,cancelled=lambda:False):
+    bounds=bounds_for(analysis)
+    # Tile bounding boxes (about 4–5 km) to bound the number of polygons per call.
+    key=hashlib.sha256(repr(bounds).encode()).hexdigest()[:24]
+    folder=Path(folder); folder.mkdir(parents=True,exist_ok=True)
+    target=folder/f'SIOSE_AR_WFS_{key}.json'
+    if target.is_file():
+        try:
+            data=json.loads(target.read_text(encoding='utf-8'))
+            if data.get('format')==FORMAT and tuple(data.get('bounds',()))==bounds and data.get('features'):
+                return target
+        except (ValueError,OSError): pass
+    lat0,lon0,lat1,lon1=bounds
+    rows=max(1,math.ceil((lat1-lat0)/.045)); cols=max(1,math.ceil((lon1-lon0)/.055))
+    if rows*cols>256: raise ValueError('Cuenca demasiado extensa para consulta SIOSE AR WFS; utilice GeoPackage.')
+    deadline=time.monotonic()+240; features={}; requests=0; total_bytes=0
+    for y in range(rows):
+        for x in range(cols):
+            tile=(lat0+(lat1-lat0)*y/rows,lon0+(lon1-lon0)*x/cols,lat0+(lat1-lat0)*(y+1)/rows,lon0+(lon1-lon0)*(x+1)/cols)
+            start=0; tile_ids=set()
+            while True:
+                _check(cancelled); requests+=1
+                remaining=deadline-time.monotonic()
+                if remaining<=0 or requests>512: raise RuntimeError('Tiempo o número de consultas WFS agotado.')
+                query={'SERVICE':'WFS','VERSION':'2.0.0','REQUEST':'GetFeature','TYPENAMES':'lcv:LandCoverUnit','BBOX':','.join(map(str,tile))+',urn:ogc:def:crs:EPSG::4258','COUNT':500,'STARTINDEX':start}
+                with urlopen(Request(URL+'?'+urlencode(query),headers={'User-Agent':'HidroCAUMAX QGIS','Accept':'application/gml+xml'}),timeout=min(35,remaining)) as response:
+                    body=bytearray()
+                    while True:
+                        _check(cancelled)
+                        chunk=response.read(128*1024)
+                        if not chunk: break
+                        body.extend(chunk); total_bytes+=len(chunk)
+                        if len(body)>64*1024**2 or total_bytes>384*1024**2 or time.monotonic()>deadline:
+                            raise RuntimeError('Descarga WFS SIOSE AR demasiado grande o lenta.')
+                data,matched=parse_page(bytes(body),cancelled)
+                if tile_ids.intersection(data): raise RuntimeError('Paginación WFS repetida; se rechaza la descarga parcial.')
+                tile_ids.update(data)
+                for pid,entry in data.items():
+                    if features.setdefault(pid,entry)!=entry: raise RuntimeError('Polígonos WFS contradictorios entre teselas.')
+                start+=len(data)
+                if matched is not None:
+                    if start==matched: break
+                    if start>matched or not data: raise RuntimeError('Paginación WFS incompleta.')
+                elif not data or len(data)<500: break
+    if not features: raise ValueError('El WFS no contiene cubiertas en la cuenca.')
+    temp=target.with_name(target.name+'.'+uuid4().hex+'.tmp')
+    try:
+        temp.write_text(json.dumps({'format':FORMAT,'source':URL,'year':2017,'bounds':bounds,'features':features},ensure_ascii=False),encoding='utf-8')
+        _check(cancelled);temp.replace(target)
+    finally: temp.unlink(missing_ok=True)
+    return target
+
+def inventory(record,analysis,cancelled):
+    basin,ref,area=_basin(analysis)
+    actual=bounds_for(analysis); saved=record['bounds']
+    if actual[0]<saved[0]-1e-7 or actual[1]<saved[1]-1e-7 or actual[2]>saved[2]+1e-7 or actual[3]>saved[3]+1e-7:
+        raise ValueError('El recorte WFS guardado no cubre esta extensión.')
+    transform=osr.CoordinateTransformation(_reference(),ref)
+    shapes={};values={};areas=defaultdict(float)
+    for pid,item in record['features'].items():
+        _check(cancelled)
+        geom=ogr.CreateGeometryFromWkb(bytes.fromhex(item['wkb']));geom.Transform(transform)
+        part=geom.Intersection(basin)
+        if part is None: raise ValueError('Intersección WFS no válida.')
+        if part.IsEmpty() or part.GetDimension()!=2 or part.GetArea()<=0: continue
+        size=part.GetArea();parts=[((tagged(code),()),float(f)) for code,f in item['parts']]
+        if any(not 0<f<=1 for _,f in parts) or not math.isclose(sum(f for _,f in parts),1,abs_tol=1e-6):
+            raise ValueError('Fracciones WFS no válidas.')
+        shapes[pid]=(bytes(_polygons(part).ExportToWkb()),size);values[pid]=parts
+        for k,f in parts: areas[k]+=size*f
+    if not shapes: raise ValueError('El WFS no cubre la cuenca.')
+    if sum(areas.values())>area*1.001: raise ValueError('Los polígonos WFS se solapan; no se calcula P₀.')
+    return shapes,values,areas,area

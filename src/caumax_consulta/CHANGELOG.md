@@ -1,3 +1,11 @@
+# HidroCAUMAX 1.0.187 · P₀ SIOSE AR vía WFS (18/12/2026)
+
+- La cuarta fuente de P₀ consulta el WFS oficial IGN SIOSE AR 2017, sin descargar el GeoPackage provincial. Se utilizan polígonos y porcentajes del mosaico, no colores WMS. Se conserva la opción provincial como respaldo.
+- Motor CODIIGE separado del catálogo SIOSE AR nativo: 46 clases, 153 reglas candidatas SNCZI, selección provisional explícita y supervisión obligatoria para incendios y códigos sin reconocer. La tabla de equivalencias muestra códigos nativos posibles, no reconstrucciones inequívocas de datos perdidos. P₀ se calcula con el MDT activo y HYSOGs, con recorte automático sin buffer; se actualiza al cambiar el MDT.
+- Encabezado de la tabla SIOSE «Uso del suelo CLC equivalente», icono informativo de equivalencias y botón «Ajustar uso». Se ocultan las dos líneas de origen del CLC, que permanecen accesibles como ayuda contextual.
+- Los botones inferiores de proyecto pasan a «Guardar» y «Abrir». El título de interpretación pasa a «Interpretación Umbral de Escorrentía Po».
+- Pruebas de integración con cobertura WFS real y mosaicos de prueba; queda pendiente la validación hidrológica en cuencas reales respecto a MITECO.
+
 # HidroCAUMAX 1.0.186 · Permeabilidad IGME y encabezado de edición (18/12/2026)
 
 - Sustituye el análisis de hidrogeología 1:1.000.000 por el análisis vectorial del mapa oficial de permeabilidad IGME 1:200.000 (mismo servicio de referencia que SIOSE2CN). Conserva tabla, selección, recorte, exportación GeoPackage, simbología oficial por código combinado y buffer de 500 m independiente de las superficies de cuenca. Las cinco clases cualitativas de permeabilidad no se convierten aún en grupos hidrológicos A–D.

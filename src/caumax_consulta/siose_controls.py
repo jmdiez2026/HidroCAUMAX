@@ -11,7 +11,7 @@ from .internal_po_interpretation import interpret_internal_po
 
 
 def explanation(parent):
-    box=QGroupBox('Interpretación del umbral de escorrentía',parent)
+    box=QGroupBox('Interpretación Umbral de Escorrentía Po',parent)
     row=QVBoxLayout(box)
     row.setContentsMargins(6,4,6,5)
     label=QLabel(box)
@@ -44,7 +44,7 @@ def install(w):
     box.setTitle('Usos del suelo SIOSE AR')
     box.transparency.slider.setObjectName('HidroCAUMAXTransparencySioseAR')
     box.transparency.slider.setAccessibleName('Transparencia de SIOSE AR')
-    box.clip_button.setToolTip('Recortar un GeoPackage provincial SIOSE AR a la cuenca.')
+    box.clip_button.setToolTip('Consultar polígonos y porcentajes del WFS oficial SIOSE AR 2017 y recortar a la cuenca.')
     box.export_button.setToolTip('Exportar la copia vectorial de trabajo a GeoPackage.')
     box.wms_button.setDefaultAction(None)
     box.wms_button.setMenu(None)
@@ -96,7 +96,7 @@ class SioseTable(InternalPoTable):
     def _fit(self):
         super()._fit()
         if self.item(0,1):
-            self.item(0,1).setText('SIOSE AR · SNCZI')
+            self.item(0,1).setText('Uso del suelo CLC equivalente')
 
     def _tooltip(self,row,column):
         return f"Pulse para destacar en QGIS · {row['description']} · SNCZI {row['code']} · {row['po']:.3f} mm"
@@ -165,10 +165,19 @@ class SioseControls:
         self.details=detail_button(self.panel,'SIOSE AR',expanded=True)
         heading.addWidget(self.details)
         self.calculate=w._internal_panel.siose_button
-        self.calculate.setText('Calcular / ajustar uso')
-        self.download=QPushButton('Descargar SIOSE AR',self.panel)
+        self.calculate.setText('Ajustar uso')
+        self.calculate.setToolTip('Revisar las equivalencias de las cubiertas SIOSE AR con SNCZI.')
+        self.info_button=QToolButton(self.panel)
+        from qgis.PyQt.QtWidgets import QStyle
+        self.info_button.setIcon(self.panel.style().standardIcon(QStyle.SP_MessageBoxInformation))
+        self.info_button.setFixedSize(self.details.sizeHint().height(),self.details.sizeHint().height())
+        self.info_button.setToolTip('Consultar tabla de equivalencias CODIIGE / SIOSE AR / CLC–SNCZI')
+        self.info_button.clicked.connect(lambda _:self.call(self.show_equivalences))
+        heading.addWidget(self.info_button)
+        self.download=QPushButton('GeoPackage provincial (alternativa)',self.panel)
         self.download.setToolTip('Identifica las provincias, descarga y guarda los GeoPackage originales del CNIG.')
         layout.addWidget(self.download)
+        self.download.hide()
         heading.addWidget(self.calculate)
         layout.addLayout(heading)
         self.table=SioseTable(self.panel)
@@ -187,7 +196,7 @@ class SioseControls:
     def connect_controller(self,c):
         self.controller=c
         self.parent=c.dialog
-        for button,method in ((self.box.wms_button,self.wms),(self.box.clip_button,self.load),
+        for button,method in ((self.box.wms_button,self.wms),(self.box.clip_button,lambda:self.load(automatic=True)),
                               (self.box.edit_button,self.vector_edit),(self.box.export_button,self.vector_export),
                               (self.clip,self.recortar),(self.calculate,self.run),(self.download,self.download_and_calculate),
                               (self.edit,self.raster_edit),(self.export,self.raster_export)):
@@ -213,7 +222,7 @@ class SioseControls:
         record=self.w._state.get(prefix+'_result')
         if not record:
             if source=='siose' and not self.schedule_auto():
-                self.status.setText('Pulse Descargar SIOSE AR: se localizarán y guardarán los GeoPackage oficiales.')
+                self.status.setText('Esperando MDT y HYSOGs para consultar SIOSE AR 2017.')
             return
         path=Path(record['source_path'])
         if not path.is_file() or not path.with_suffix('.classes.tif').is_file():
@@ -303,12 +312,12 @@ class SioseControls:
             ref.setVisible(name==active)
         rows=info.get('rows',[])
         self.table.set_rows(rows)
-        self.table.item(0,1).setText('SIOSE AR · SNCZI')
+        self.table.item(0,1).setText('Uso del suelo CLC equivalente')
         self.table.setVisible(bool(rows) and self.details.isChecked())
         self.text.setText(interpret_internal_po(stats,info))
         self.explain.setVisible(bool(self.text.text()))
-        self.status.setText('Las mezclas se desglosan por superficie. El mapa señala el polígono compartido.' if rows else
-                            self.auto_status or 'Pulse Descargar SIOSE AR para obtener los GeoPackage provinciales y calcular P₀.')
+        self.status.setText((info.get('equivalence_notice') or 'Las mezclas se desglosan por superficie. El mapa señala el polígono compartido.') if rows else
+                            self.auto_status or 'Consultando el WFS oficial SIOSE AR 2017…')
         self.actions(state)
         if self.recheck and self.recheck[0]!=active:
             self.recheck[1].cancel()
@@ -328,7 +337,7 @@ class SioseControls:
             self.auto_task=None
 
     def schedule_auto(self):
-        if not self.controller or not self.approved_log or not self.w._analysis:
+        if not self.controller or not self.w._analysis:
             return False
         if self.auto_task is None and self.auto_key!=self.key:
             self.auto_timer.start(0)
@@ -348,6 +357,18 @@ class SioseControls:
             return
         analysis=parent.analysis
         if analysis is None or not getattr(parent,'_surface_valid',False):
+            return
+        if not self.approved_log:
+            self.auto_wfs()
+            return
+        try:
+            from .siose_ar_dialog import read_approved_rules
+            record,_,_=read_approved_rules(self.approved_log)
+            if record.get('nomenclature','').startswith('CODIIGE'):
+                self.auto_wfs()
+                return
+        except (OSError,ValueError,TypeError,KeyError):
+            self.auto_wfs()
             return
         from qgis.PyQt import sip
         from qgis.core import QgsApplication,QgsTask
@@ -439,6 +460,128 @@ class SioseControls:
             self.status.setText(self.auto_status)
             self.actions(self.w._state or {})
 
+    def auto_wfs(self):
+        """Fetch local WFS mosaics and run the same MDT-native P₀ engine as CLC."""
+        from qgis.core import QgsApplication,QgsTask
+        from qgis.PyQt import sip
+        from .siose_wfs import fetch,default_rule,candidate_rules
+        from .siose_layers import expanded,load_pair,layer_for
+        from .siose_ar_dialog import read_approved_rules,write_approved_po
+        from .map_services import soil_reference_path
+        from .storage_layout import results_directory
+        parent=self.parent
+        analysis=parent.analysis
+        if self.vector_edited:
+            self.auto_status='Revise la cobertura editada antes de recalcular.'
+            self.status.setText(self.auto_status)
+            self.auto_key=self.key
+            return
+        self.auto_key=self.key
+        key=self.key
+        dem=Path(str(parent.query.dem_path).split('|',1)[0])
+        soil=getattr(getattr(parent,'_soil_basin_controller',None),'project_source',None) or soil_reference_path(self.project,'groups')
+        if not dem.is_file() or not soil or not Path(soil).is_file():
+            self.auto_status='Se necesita el MDT activo y HYSOGs para calcular P₀ SIOSE AR.'
+            self.status.setText(self.auto_status)
+            return
+        previous,choices,reasons={}, {}, {}
+        if self.approved_log:
+            try:
+                previous,choices,reasons=read_approved_rules(self.approved_log)
+            except (OSError,ValueError,KeyError,TypeError): pass
+        if not previous.get('nomenclature','').startswith('CODIIGE'):
+            choices,reasons={},{}
+        context=max(self.distance.value(),1)
+        metres=self.distance.value() if self.buffer.isChecked() else 0
+        folder=results_directory('PoRecortes',create=True)
+        cache=results_directory('SioseWFS',create=True)
+        target=folder/f'Po_SIOSE_AR_{uuid4().hex}.tif'
+        clip=target.with_suffix('.recorte.tif')
+        log=target.with_suffix('.siose.json')
+        def discard():
+            from .po_clip import discard_crop_output
+            for file in (target,target.with_suffix('.classes.tif'),clip): discard_crop_output(file)
+            log.unlink(missing_ok=True)
+        def work(task):
+            path=fetch(expanded(analysis,context),cache,task.isCanceled)
+            pair=load_pair(path,analysis,context,task.isCanceled)
+            ring=pair[1] if metres else None
+            keys=set(pair[0][2]) | (set(ring[2]) if ring else set())
+            selected={}; why={}; missing=[]
+            for k in keys:
+                value=choices.get(k) or default_rule(k[0])
+                if not value:
+                    missing.append(k);continue
+                selected[k]=value
+                why[k]=reasons.get(k,'Provisional WFS · CODIIGE generalizado; revisar uso y laboreo.' if len(candidate_rules(k[0]))>1 else '')
+            if missing: return path,pair,None,len(missing)
+            result=write_approved_po(analysis,dem,soil,path,pair[0],ring,selected,why,target,metres,task.isCanceled)
+            return path,pair,result,0
+        def finished(error,result=None):
+            if (sip.isdeleted(self.w) or self.controller._disposed or self.auto_task is not job or
+                    self.key!=key or self.parent.analysis is not analysis or self.w.selected_po_source()!='siose'):
+                discard();return
+            self.auto_task=None
+            if error or not result:
+                discard()
+                self.auto_status='No se pudo calcular P₀ vía WFS SIOSE AR: '+str(error or 'cancelado')
+            else:
+                path,pair,stats,missing=result
+                try:
+                    self.path,self.metres=str(path),context
+                    self.inventory,self.ring=pair
+                    self.publish('vector',layer_for(pair[0],analysis,'HidroCAUMAX · SIOSE AR 2017 · WFS'))
+                    self.box.set_status(f'SIOSE AR 2017 WFS · {len(pair[0][0])} polígonos')
+                    self.box.buffer_check.setToolTip(f'Franja exterior de {context} m. Se excluye de la media.')
+                    if missing:
+                        self.auto_status=f'{missing} coberturas CODIIGE requieren supervisión. Pulse Ajustar uso.'
+                    elif stats['stats']['mean_mm'] is None:
+                        discard();self.auto_status='No hay celdas válidas para P₀ SIOSE AR.'
+                    else:
+                        self.auto_status='';self.accept_result(stats,metres,clip,log);return
+                except (ValueError,RuntimeError,OSError) as exc:
+                    discard();self.auto_status=str(exc)
+            self.status.setText(self.auto_status)
+            self.actions(self.w._state or {})
+        job=QgsTask.fromFunction('HidroCAUMAX · SIOSE AR WFS y P₀',work,on_finished=finished)
+        self.auto_task=job
+        self.auto_status='Descargando cubiertas SIOSE AR 2017 (WFS) y calculando P₀…'
+        self.status.setText(self.auto_status)
+        self.actions(self.w._state or {})
+        if not QgsApplication.taskManager().addTask(job):
+            self.auto_task=None
+            self.status.setText('No se pudo iniciar el cálculo WFS.')
+            self.actions(self.w._state or {})
+
+    def show_equivalences(self):
+        from .siose_ar_dialog import read_approved_rules
+        from .siose_ar import RULES,NAMES,candidate_keys
+        from .siose_wfs import is_wfs_code,name,OFFSET
+        from .siose_wfs_crosswalk import NATIVE,CONTEXT
+        from qgis.PyQt.QtWidgets import QTableWidget,QTableWidgetItem,QDialogButtonBox
+        info=(self.w._state or {}).get('po_siose_info',{})
+        record,choices,reasons=read_approved_rules(info['log'])
+        dlg=QDialog(self.parent)
+        dlg.setWindowTitle('Equivalencias SIOSE AR · CLC–SNCZI')
+        layout=QVBoxLayout(dlg)
+        label=QLabel(record.get('nomenclature','SIOSE AR nativo')+' · P₀ básico en mm. Las propuestas no son una homologación oficial.',dlg)
+        label.setWordWrap(True);layout.addWidget(label)
+        table=QTableWidget(len(choices),7,dlg)
+        table.setHorizontalHeaderLabels(['Cobertura de origen','SIOSE AR nativo posible','CLC SNCZI','Denominación / laboreo','P₀ <3 % · A/B/C/D','P₀ ≥3 % · A/B/C/D','Alternativas / justificación'])
+        table.setEditTriggers(table.NoEditTriggers)
+        for i,(k,value) in enumerate(choices.items()):
+            r=RULES[value]
+            source=name(k[0]) if is_wfs_code(k[0]) else f'{k[0]} · '+NAMES.get(str(k[0]),'Sin identificar')+f' · {k[1]}'
+            native=NATIVE.get(k[0]-OFFSET,'—') if is_wfs_code(k[0]) else str(k[0])
+            cols=(source,native,r.code,r.label,' / '.join(map(str,r.flat.values)),' / '.join(map(str,r.steep.values)),
+                  ', '.join(candidate_keys(k))+' · '+reasons.get(k,''))
+            for j,text in enumerate(cols):
+                item=QTableWidgetItem(text);item.setToolTip(text);table.setItem(i,j,item)
+        table.resizeColumnsToContents();table.setColumnWidth(6,400)
+        layout.addWidget(table);button=QDialogButtonBox(QDialogButtonBox.Close,dlg)
+        button.rejected.connect(dlg.reject);layout.addWidget(button)
+        dlg.resize(1100,500);dlg.exec_();dlg.deleteLater()
+
     def actions(self,state):
         w=self.w
         stats=state.get('po_siose_result')
@@ -447,6 +590,8 @@ class SioseControls:
         self.clip.setEnabled(ready)
         self.calculate.setEnabled(ready)
         self.download.setEnabled(ready)
+        self.download.setVisible(bool(ready and not stats and self.auto_status.startswith('No se pudo calcular P₀ vía WFS')))
+        self.info_button.setEnabled(bool(info.get('log')))
         self.box.set_actions_enabled(clip=ready,edit=ready and bool(self.inventory),
             export=ready and bool(self.inventory),buffer=bool(self.ring and self.ring[0]))
         for btn in (self.edit,self.export,self.ramp):
@@ -477,7 +622,7 @@ class SioseControls:
         layer.setCustomProperty('HidroCAUMAX/siose_wms',True)
         self.publish('wms',layer)
 
-    def load(self, automatic=False):
+    def load(self, automatic=False, provincial=False):
         from .siose_ar_dialog import _run
         from .siose_layers import load_pair,layer_for
         analysis=self.parent.analysis
@@ -486,9 +631,14 @@ class SioseControls:
         if self.layer('vector') and self.layer('vector').isEditable():
             raise ValueError('Guarde la edición antes de cambiar de recorte.')
         metres=self.distance.value()
-        if automatic:
+        if provincial:
             from .siose_download_dialog import acquire
             path=acquire(self.parent,analysis,metres)
+        elif automatic:
+            from .siose_wfs import fetch
+            from .storage_layout import results_directory
+            from .siose_layers import expanded
+            path=_run(self.parent,'Consultando SIOSE AR 2017 · WFS…',lambda task:fetch(expanded(analysis,metres),results_directory('SioseWFS',create=True),task.isCanceled))
         else:
             path,_=QFileDialog.getOpenFileName(self.parent,'SIOSE AR · GeoPackage provincial','','GeoPackage (*.gpkg)')
         if not path:
@@ -651,7 +801,7 @@ class SioseControls:
             self.run()
 
     def download_and_calculate(self):
-        if self.load(automatic=True) and self.w.selected_po_source()=='siose':
+        if self.load(provincial=True) and self.w.selected_po_source()=='siose':
             self.run()
 
     def run(self):
@@ -671,7 +821,17 @@ class SioseControls:
         if metres and metres!=self.metres:
             from .siose_ar_dialog import _run
             a=self.parent.analysis
-            pair=_run(self.parent,'Recalculando la franja…',lambda t:load_pair(self.path,a,metres,t.isCanceled))
+            def load_context(t):
+                from .siose_wfs import fetch
+                from .siose_layers import expanded
+                from .storage_layout import results_directory
+                path=self.path
+                if 'SIOSE_AR_WFS_' in Path(path).name:
+                    path=str(fetch(expanded(a,metres),results_directory('SioseWFS',create=True),t.isCanceled))
+                return path,load_pair(path,a,metres,t.isCanceled)
+            response=_run(self.parent,'Recalculando la franja…',load_context)
+            if not response: return
+            self.path,pair=response
             if not pair or self.parent.analysis is not a:
                 return
             self.ring=pair[1]
@@ -687,8 +847,17 @@ class SioseControls:
         a=self.parent.analysis
         state=self.w.snapshot()
         state['po_siose_result']=result['stats']
+        notice=''
+        try:
+            from .siose_ar_dialog import read_approved_rules
+            record,choices,reasons=read_approved_rules(log)
+            if record.get('nomenclature','').startswith('CODIIGE'):
+                assumed=sum('Provisional WFS' in reason for reason in reasons.values())
+                notice='SIOSE AR 2017 · CODIIGE · mosaicos ponderados por superficie.'
+                if assumed: notice+=f' {assumed} equivalencias provisionales: revise Ajustar uso.'
+        except (OSError,ValueError,KeyError,TypeError): pass
         state['po_siose_info']=dict(rows=result['rows'],clip=str(clip),log=str(log),
-            buffer_metres=metres,resolution=[a.cell_width,a.cell_height])
+            buffer_metres=metres,resolution=[a.cell_width,a.cell_height],equivalence_notice=notice)
         state=_normalise(state)
         self.display(clip,metres,generated=not result['stats'].get('edited_clip_path'))
         self.w._apply(state)

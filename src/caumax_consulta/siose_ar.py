@@ -103,6 +103,9 @@ def crop_group(key):
 
 def conflicts(key):
     cov, attrs = key[:2]
+    from .siose_wfs import is_wfs_code, candidate_rules
+    if is_wfs_code(cov):
+        return [] if candidate_rules(cov) and not attrs else ['Código o atributo CODIIGE sin catalogar']
     flags = set(attrs)
     crop = crop_group(key)
     problems = []
@@ -138,6 +141,9 @@ def conflicts(key):
 def propose(key):
     """Cover, attributes and optional parcel uses. Never infer a fire from bare soil."""
     cov, attrs = key[:2]
+    from .siose_wfs import is_wfs_code, candidate_rules
+    if is_wfs_code(cov):
+        return list(dict.fromkeys(RULES[k].code for k in candidate_rules(cov))), None
     uses = key[2] if len(key) > 2 else ()
     flags = set(attrs)
     if 47 in flags:
@@ -203,8 +209,11 @@ def propose(key):
 
 def candidate_keys(key):
     """Distinguish different SNCZI rows sharing a CLC code. Never infer tillage."""
-    codes, _ = propose(key)
     cov, attrs = key[:2]
+    from .siose_wfs import is_wfs_code, candidate_rules
+    if is_wfs_code(cov):
+        return candidate_rules(cov)
+    codes, _ = propose(key)
     crop = crop_group(key)
     if not codes or '33400' in codes:
         return codes
@@ -257,6 +266,9 @@ def read_inventory(path, analysis, cancel=lambda:False):
     if Path(path).suffix.lower() == '.json':
         import json
         record = json.loads(Path(path).read_text(encoding='utf-8'))
+        from .siose_wfs import FORMAT, inventory
+        if record.get('format') == FORMAT:
+            return inventory(record,analysis,cancel)
         if record.get('format') != 'HidroCAUMAX-SIOSE-AR-1' or not record.get('packages'):
             raise ValueError('Inventario provincial SIOSE AR no válido.')
         shapes, values, areas = {}, {}, defaultdict(float)

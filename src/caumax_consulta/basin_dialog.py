@@ -889,7 +889,7 @@ class BasinDialog(QDialog):
         # Save and open the current consultation first; PDF output is last.
         # Keep the existing save/open/report handlers and closing controls.
         self.save_project_button = QPushButton(
-            'Guardar APLICACIÓN' if self._responsive_rational else 'Guardar consulta Caudales SNZI',
+            'Guardar' if self._responsive_rational else 'Guardar consulta Caudales SNZI',
             reports)
         self.save_project_button.setEnabled(False)
         self.save_project_button.setMinimumWidth(0)
@@ -897,7 +897,7 @@ class BasinDialog(QDialog):
         self.save_project_button.setToolTip('Calcula y guarda todas las resoluciones disponibles de la consulta; la primera preparación puede tardar.')
         self.save_project_button.clicked.connect(self._choose_save_project)
         self.open_project_button = QPushButton(
-            'Abrir Aplicación' if self._responsive_rational else 'Abrir Consulta', reports)
+            'Abrir' if self._responsive_rational else 'Abrir Consulta', reports)
         self.open_project_button.clicked.connect(self._choose_open_project)
         self.report_button = QPushButton('Informe (PDF)', reports)
         self.report_button.setEnabled(False)

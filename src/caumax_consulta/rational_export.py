@@ -42,7 +42,7 @@ GEA_ICON_SIZE = 15
 
 def application_button(parent):
     """Same application shortcut in the native footer and the manual analysis."""
-    button = QPushButton('Guardar APLICACIÓN', parent)
+    button = QPushButton('Guardar', parent)
     button.setObjectName('btnGuardarAplicacionRacionalHidroCAUMAX')
     button.setAutoDefault(False)
     button.setStyleSheet(ACTION_BUTTON_STYLE)

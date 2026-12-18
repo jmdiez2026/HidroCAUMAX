@@ -308,7 +308,7 @@ class InternalPoPanel(QWidget):
         layout.addWidget(self.status)
         self.notes = self._text(self)
         layout.addWidget(self.notes)
-        self.interpretation_box = QGroupBox('Interpretación del umbral de escorrentía', self)
+        self.interpretation_box = QGroupBox('Interpretación Umbral de Escorrentía Po', self)
         interpretation_layout = QVBoxLayout(self.interpretation_box)
         interpretation_layout.setContentsMargins(6, 4, 6, 5)
         self.interpretation = self._text(self.interpretation_box)
@@ -362,7 +362,8 @@ class InternalPoPanel(QWidget):
         origin = _clc_origin(info.get('codes', []), len(self._choices.keys() - self._overrides.keys()), evidence)
         tips = _source_tips(info)
         self.table.set_source_tips(tips)
-        self.summary.setText(self.table.summary_text(origin))
+        self.summary.setText(self.table.summary_text(''))
+        self.summary.setToolTip(origin)
         self.summary.setVisible(self.details_button.isChecked() and bool(self.summary.text()))
         for section in self.references.values():
             section.table.set_source_tips(tips)

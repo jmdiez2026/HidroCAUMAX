@@ -1,0 +1,54 @@
+"""Exercise the fourth P0 source from a WFS cache, with QGIS real tasks."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import json
+from osgeo import gdal,ogr,osr
+from qgis.core import QgsApplication,QgsProject
+from qgis.PyQt.QtCore import QEventLoop,QTimer
+from caumax_consulta import storage_layout,siose_wfs
+from caumax_consulta.basin_hydrology_widget import BasinHydrologyWidget
+from test_siose_wfs import sample
+
+app=QgsApplication([],False);app.initQgis()
+ref=osr.SpatialReference();ref.ImportFromEPSG(25830);wkt=ref.ExportToWkt()
+g=ogr.CreateGeometryFromWkt('POLYGON ((345820 4718150,345920 4718150,345920 4718250,345820 4718250,345820 4718150))')
+def analysis(step): return SimpleNamespace(geometry_wkb=bytes(g.ExportToWkb()),crs_wkt=wkt,area_m2=10000,cell_width=step,cell_height=step)
+def raster(path,step,value):
+    n=int(300/step);ds=gdal.GetDriverByName('GTiff').Create(str(path),n,n,1,gdal.GDT_Float32)
+    ds.SetGeoTransform((345725,step,0,4718375,0,-step));ds.SetProjection(wkt);ds.GetRasterBand(1).Fill(value);ds=None
+
+def wait(ui):
+    for _ in range(160):
+        loop=QEventLoop();QTimer.singleShot(50,loop.quit);loop.exec_()
+        if ui.auto_task is None and not ui.auto_timer.isActive(): return
+    raise AssertionError('No terminó el cálculo automático.')
+
+with TemporaryDirectory() as tmp:
+    folder=Path(tmp);storage_layout.results_directory=lambda *a,**k:folder
+    data,_=siose_wfs.parse_page(sample([(312,60),(210,40)]),lambda:False)
+    def fetch(analysis,folder,cancelled):
+        target=folder/'SIOSE_AR_WFS_test.json'
+        target.write_text(json.dumps({'format':siose_wfs.FORMAT,'bounds':siose_wfs.bounds_for(analysis),'features':data}))
+        return target
+    siose_wfs.fetch=fetch
+    a=analysis(25);soil=folder/'soil.tif';dem=folder/'dem.tif';raster(soil,25,3);raster(dem,25,100)
+    w=BasinHydrologyWidget();w.enable_internal_po();w.set_analysis(a)
+    ui=w.siose_controls
+    ui.distance.setValue(1)
+    parent=SimpleNamespace(analysis=a,query=SimpleNamespace(dem_path=dem),_surface_valid=True,_resolution_pending=False,_surface_pending=False,_saving_project=False,_soil_basin_controller=SimpleNamespace(project_source=soil),iface=SimpleNamespace(setActiveLayer=lambda layer:None))
+    controller=SimpleNamespace(dialog=parent,widget=w,project=QgsProject.instance(),_disposed=False)
+    ui.connect_controller(controller);w.set_po_source('siose');wait(ui)
+    state=w.snapshot();assert state.get('po_siose_result'),ui.status.text()
+    assert abs(state['po_siose_result']['mean_mm']-24.2)<1e-5,state['po_siose_result']
+    assert ui.layer('po') and ui.info_button.isEnabled() and 'provisionales' in ui.status.text(),ui.status.text()
+    assert ui.table.item(0,1).text()=='Uso del suelo CLC equivalente'
+    assert ui.title.text()==w.po_source_checks['siose'].text()
+    assert ui.layer('vector').fields().indexFromName('CODIIGE')>=0
+    assert not ui.buffer.isChecked()
+    print('WFS: cuarta capa, tabla equivalente, icono, P₀ = 24,2 mm y sin buffer.')
+    dem2=folder/'dem5.tif';raster(dem2,5,100);parent.query.dem_path=dem2;parent.analysis=analysis(5);w.set_analysis(parent.analysis);wait(ui)
+    state=w.snapshot();assert state['po_siose_info']['resolution']==[5,5],ui.status.text()
+    assert abs(state['po_siose_result']['mean_mm']-24.2)<1e-5
+    print('WFS: cambio de MDT a 5 m, recorte recalculado.')
+    controller._disposed=True;ui.cancel_auto();QgsProject.instance().clear()

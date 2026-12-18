@@ -50,7 +50,10 @@ def layer_for(inv, analysis, title):
     layer = QgsVectorLayer('MultiPolygon',title,'memory')
     layer.setCrs(QgsCoordinateReferenceSystem.fromWkt(analysis.crs_wkt))
     provider = layer.dataProvider()
-    fields = [QgsField('id_polygon',QVariant.String),QgsField('cobertura',QVariant.Int),
+    from .siose_wfs import is_wfs_code,OFFSET
+    harmonised=all(is_wfs_code(k[0]) for k in inv[2])
+    layer.setCustomProperty('HidroCAUMAX/siose_codiige',harmonised)
+    fields = [QgsField('id_polygon',QVariant.String),QgsField('CODIIGE' if harmonised else 'cobertura',QVariant.Int),
               QgsField('atributos',QVariant.String),QgsField('porcentaje',QVariant.Double),
               QgsField('usos',QVariant.String),QgsField('grupo_da',QVariant.Int),
               QgsField('resto_json',QVariant.String)]
@@ -59,7 +62,7 @@ def layer_for(inv, analysis, title):
     layer.updateFields()
     def component(item):
         key,f = item
-        return [key[0],','.join(map(str,key[1])),f*100,
+        return [key[0]-OFFSET if harmonised else key[0],','.join(map(str,key[1])),f*100,
                 ','.join(map(str,key[2])) if len(key)>2 else '',crop_group(key)]
     batch=[]
     for pid,(wkb,_) in inv[0].items():
@@ -85,6 +88,8 @@ def from_layer(layer, analysis):
     shapes,values,areas={},{},defaultdict(float)
     index=QgsSpatialIndex()
     previous={}
+    from .siose_wfs import tagged
+    harmonised=layer.fields().indexFromName('CODIIGE')>=0
     def codes(value):
         return tuple(sorted({int(v) for v in str(value or '').split(',') if v.strip()}))
     for feat in layer.getFeatures():
@@ -107,7 +112,7 @@ def from_layer(layer, analysis):
         previous[feat.id()]=geom
         parts=[]
         for c,a,p,u,g in [[cov,attrs,pct,uses,da],*json.loads(str(rest or '[]'))]:
-            key=(int(c),codes(a))
+            key=(tagged(c) if harmonised else int(c),codes(a))
             if u or g:
                 key+=(codes(u),)
             if g:
