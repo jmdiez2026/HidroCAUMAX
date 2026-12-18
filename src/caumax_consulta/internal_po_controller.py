@@ -12,7 +12,7 @@ from .basin_hydrology import basin_fingerprint
 from .clc2000_controller import CLC_BUFFER_METRES
 from .generated_cleanup import register_dataset
 from .internal_po_rules import validate_overrides
-from .map_services import soil_reference_path
+from .po_soil import calculate, inputs, choice_key, summary
 from .po_clip import clip_po_to_basin, discard_crop_output, retain_latest_clip
 from .storage_layout import results_directory
 
@@ -36,12 +36,13 @@ def _file_id(path):
 
 class _InternalPoTask(QgsTask):
     def __init__(self, callback, analysis, dem, soil, clc, local_source, info, folder,
-                 *, replace_view, previous, context=None, cnig_archive=False):
+                 *, replace_view, previous, context=None, cnig_archive=False, soil_choice=None):
         super().__init__('HidroCAUMAX · Umbral de escorrentía interno', QgsTask.CanCancel)
         self.callback = callback
         self.analysis, self.dem, self.soil = analysis, dem, soil
         self.clc, self.local_source, self.info = clc, local_source, info
         self.previous, self.replace_view = previous, replace_view
+        self.soil_choice = soil_choice
         self.context = context
         self.cnig_archive = cnig_archive
         self.fingerprint = basin_fingerprint(analysis)
@@ -65,7 +66,6 @@ class _InternalPoTask(QgsTask):
         return replace(self.clc, buffered_features=extra.buffered_features)
 
     def run(self):
-        from .internal_po import compute_internal_po
         try:
             try:
                 clc = self._context()
@@ -76,11 +76,12 @@ class _InternalPoTask(QgsTask):
                 self.info['buffer_metres'] = CLC_BUFFER_METRES
                 self.info['notes'].append('CLC2000 solo está disponible hasta 500 m de la divisoria.')
                 clc = self.clc
-            result = compute_internal_po(
-                self.analysis, self.dem, self.soil, clc, self.path,
+            result = calculate(
+                self.analysis, self.dem, self.soil, clc, self.path, self.soil_choice,
                 buffer_metres=self.info['buffer_metres'], overrides=self.info['overrides'],
                 cancelled=self.isCanceled, progress=lambda value: self.setProgress(value * .9))
             self.stats = result['stats']
+            self.info.update(soil_method=result['soil_method'], soil_comparison=result['soil_comparison'])
             from .clc2000_refinement import provenance
             self.info['land_cover'] = provenance(clc, self.info['overrides'])
             self.info['rows'] = result['rows']
@@ -108,6 +109,7 @@ class _InternalPoTask(QgsTask):
         result = transplant_internal_po_edits(self.analysis, old, new, edited, cancelled=self.isCanceled)
         if result is not None:
             self.stats, self.info['rows'] = result
+            self.info['soil_comparison'][self.info['soil_method']] = summary(self.stats)
             discard_crop_output(self.clip)
             self.clip = edited
 
@@ -138,6 +140,7 @@ class InternalPoController(QObject):
         self.widget.siose_controls.connect_controller(self)
         self.clc.crop_changed.connect(self._inputs_changed)
         self.widget.soil_analysis_changed.connect(self.set_analysis)
+        self.widget.po_soil_changed.connect(self._soil_changed)
         self.widget.internal_po_overrides_changed.connect(self._change_rules)
         self.widget.internal_po_buffer_metres_changed.connect(self._change_distance)
         self.project.layersAdded.connect(self.schedule)
@@ -173,6 +176,14 @@ class InternalPoController(QObject):
         self._cancel()
         self._failed = None
         self.schedule()
+
+    def _soil_changed(self, choice):
+        self._inputs_changed()
+        dialog = self.dialog
+        if hasattr(dialog,'_cancel_po_preview_task'):
+            dialog._cancel_po_preview_task(_KIND)
+        if hasattr(dialog,'_detach_po_views'):
+            dialog._detach_po_views((_KIND,))
 
     def use_project_result(self):
         """Relocating files in an offline project must not request CLC again."""
@@ -246,17 +257,19 @@ class InternalPoController(QObject):
                 if not stats:
                     self.widget.set_internal_po_status('Se necesita cobertura CLC2000 en la cuenca.')
                 return
-            soil = (getattr(getattr(dialog, '_soil_basin_controller', None), 'project_source', None)
-                    or soil_reference_path(self.project, 'groups'))
+            choice = self.widget.po_soil_choice()
+            soil = inputs(dialog, self.project, choice)
             dem = Path(str(dialog.query.dem_path).split('|', 1)[0])
-            if not soil or not Path(soil).is_file() or not dem.is_file():
+            hysogs = soil.get('hysogs')
+            if not dem.is_file() or (choice['active']=='hysogs' and (not hysogs or not Path(hysogs).is_file())):
                 if not stats:
-                    self.widget.set_internal_po_status('Se necesitan el MDT y los grupos hidrológicos HYSOGs.')
+                    self.widget.set_internal_po_status('Se necesita el MDT y la fuente de grupos hidrológicos seleccionada.')
                 return
             if self._cached_clc is not clc:
                 self._digest = _clc_digest(clc)
                 self._cached_clc = clc
-            basis = (3, state['basin_fingerprint'], self._grid, _file_id(dem), _file_id(Path(soil)),
+            basis = (4, state['basin_fingerprint'], self._grid, _file_id(dem),
+                     _file_id(Path(hysogs)) if hysogs and Path(hysogs).is_file() else None, choice_key(choice),
                      self._digest, sorted(overrides.items()))
             key = sha256(repr(basis).encode()).hexdigest()
             request = key, metres
@@ -282,7 +295,7 @@ class InternalPoController(QObject):
             task = _InternalPoTask(self._finished, analysis, dem, soil, clc,
                                    self.clc._source_path, updated, folder,
                                    replace_view=visible, previous=previous, context=self.expanded_clc,
-                                   cnig_archive=self.clc.uses_cnig_archive)
+                                   cnig_archive=self.clc.uses_cnig_archive, soil_choice=choice)
             self._task = task
             self.widget.set_po_clipping(True, kind=_KIND)
             self.widget.set_internal_po_status('Calculando Po por celdas del MDT…')

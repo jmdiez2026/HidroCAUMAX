@@ -113,7 +113,7 @@ class PoReferencePanel(QWidget):
         self._refresh_summary()
 
     def _refresh_summary(self):
-        self.summary.setText(self.table.summary_text('Códigos del cruce auxiliar CLC2000 · HYSOGs.'))
+        self.summary.setText(self.table.summary_text('Códigos del cruce auxiliar CLC2000 · grupos hidrológicos.'))
         self.summary.setVisible(self.details_button.isChecked() and bool(self.summary.text()))
 
     def set_context(self, analysis, result, internal):

@@ -108,7 +108,7 @@ class InternalPoTable(QTableWidget):
     HEADINGS = ('Grupo\nhidrológico', 'Código', 'Descripción', 'Pendiente\n(%)',
                 'Laboreo\nR/N', 'Umbral\nPo (mm)', 'Superficie\n(km²)', 'Superficie\n(%)')
     COMPACT = HEADINGS[:5] + ('Po\n(mm)', 'Sup.\n(km²)', 'Sup.\n(%)')
-    SHORT = ('Grupo\nHYSOGs', 'Código', 'Descripción', 'Pend.\n(%)',
+    SHORT = ('Grupo\nhidrol.', 'Código', 'Descripción', 'Pend.\n(%)',
              'Lab.\nR/N', 'Po\n(mm)', 'Sup.\n(km²)', 'Sup.\n(%)')
 
     def __init__(self, parent):
@@ -302,7 +302,7 @@ class InternalPoPanel(QWidget):
         self.rules_button.hide()
         layout.addLayout(heading)
         self.siose_button = QToolButton(self)
-        self.siose_button.setText('Calcular P₀ con HYSOGs y SIOSE AR…')
+        self.siose_button.setText('Calcular P₀ con SIOSE AR…')
         self.siose_button.setToolTip('Seleccionar GeoPackage, revisar equivalencias y generar otro ráster sin cambiar el caudal activo.')
         layout.addWidget(self.siose_button, 0, Qt.AlignLeft)
         self.summary = self._text(self)

@@ -6,7 +6,7 @@ from qgis.PyQt.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFileDial
     QLabel, QLineEdit, QMessageBox, QProgressDialog, QTableWidget, QTableWidgetItem, QVBoxLayout)
 from qgis.core import QgsApplication, QgsTask
 from .siose_ar import make_cover, propose, RULES, NAMES, ATTRS, CROPS, candidate_keys, conflicts, crop_group
-from .internal_po import compute_internal_po
+from .po_soil import calculate as calculate_soil, inputs as soil_inputs, normalise_choice
 from .siose_wfs import is_wfs_code, name as wfs_name
 
 
@@ -144,7 +144,7 @@ def _run(parent, title, function):
 
 
 def write_approved_po(analysis, dem, soil, path, inside, ring, selected, reasons,
-                      target, metres, cancelled, *, vector_edited=False):
+                      target, metres, cancelled, *, vector_edited=False, soil_choice=None):
     """Generate a fresh native-MDT P₀ and preserve the approved SNCZI decisions."""
     log = target.with_suffix('.siose.json')
     clip = target.with_suffix('.recorte.tif')
@@ -164,7 +164,10 @@ def write_approved_po(analysis, dem, soil, path, inside, ring, selected, reasons
         for feature in extra.features:
             feature.po_code='buffer_'+feature.po_code
         cover.buffered_features=extra.features
-    result = compute_internal_po(analysis,dem,soil,cover,target,buffer_metres=metres,cancelled=cancelled)
+    soil_choice = normalise_choice(soil_choice)
+    sources = soil if isinstance(soil,dict) else {'hysogs':soil,'igme':None}
+    result = calculate_soil(analysis,dem,sources,cover,target,soil_choice,
+                            buffer_metres=metres,cancelled=cancelled)
     clip_po_to_basin(str(target),analysis.geometry_wkb,analysis.crs_wkt,clip,
                      kind='po_internal',buffer_metres=metres,buffer_all_touched=True,cancelled=cancelled)
     for section in (result, result['stats']):
@@ -172,7 +175,8 @@ def write_approved_po(analysis, dem, soil, path, inside, ring, selected, reasons
                             .replace('CLC2000','SIOSE AR') for note in section['notes']]
     source_stat=Path(path).stat()
     record = dict(source=str(path), source_identity=[source_stat.st_size,source_stat.st_mtime_ns],
-        dem=str(dem), soil=str(soil), result=result,
+        dem=str(dem), soil=str(sources.get('hysogs') or ''), result=result,
+        soil_method=result['soil_method'], soil_comparison=result['soil_comparison'],
         nomenclature='CODIIGE · WFS SIOSE AR 2017' if any(is_wfs_code(k[0]) for k in selected) else 'SIOSE AR nativo',
         vector_edited=bool(vector_edited),
         method='SIOSE AR · ponderación de P₀ por fracción de cobertura · SNCZI Anejo II Tabla 2',
@@ -210,17 +214,17 @@ def read_approved_rules(log):
 
 
 def calculate(controller):
-    from .map_services import soil_reference_path
     parent = controller.dialog
     analysis = parent.analysis
     try:
         if analysis is None or parent._resolution_pending or not parent._surface_valid:
             raise ValueError('Espere a que finalice el cálculo de la cuenca.')
         dem = Path(str(parent.query.dem_path).split('|',1)[0])
-        soil = (getattr(parent._soil_basin_controller,'project_source',None)
-                or soil_reference_path(controller.project,'groups'))
-        if not soil or not Path(soil).is_file() or not dem.is_file():
-            raise ValueError('Se necesitan el MDT activo y HYSOGs.')
+        choice=controller.widget.po_soil_choice()
+        soil=soil_inputs(parent,controller.project,choice)
+        if not dem.is_file() or (choice['active']=='hysogs' and
+                (not soil.get('hysogs') or not Path(soil['hysogs']).is_file())):
+            raise ValueError('Se necesitan el MDT activo y los grupos hidrológicos seleccionados.')
         ui=controller.widget.siose_controls
         path,inside=ui.path,ui.inventory
         metres=ui.distance.value() if ui.buffer.isChecked() and ui.ring[0] else 0
@@ -253,13 +257,13 @@ def calculate(controller):
             raise ValueError('Elija otro nombre para conservar las equivalencias existentes.')
         def work(task):
             return write_approved_po(analysis, dem, soil, path, inside, ring, selected, reasons,
-                                     target, metres, task.isCanceled, vector_edited=ui.vector_edited)
+                                     target, metres, task.isCanceled, vector_edited=ui.vector_edited, soil_choice=choice)
         result = _run(parent,'Calculando el ráster P₀ SIOSE AR…',work)
-        if result is None or parent.analysis is not analysis:
+        if result is None or parent.analysis is not analysis or controller.widget.po_soil_choice()!=choice:
             return
         stats=result['stats']
         if stats['mean_mm'] is None:
-            raise ValueError('No hay celdas válidas. Revise el MDT y HYSOGs.')
+            raise ValueError('No hay celdas válidas. Revise el MDT y el criterio de grupos hidrológicos.')
         ui.accept_result(result,metres,clip,log)
         ui.status.setText(f"P₀ calculado · cobertura válida {stats['valid_fraction']:.2%} de la cuenca.")
     except Exception as error:

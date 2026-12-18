@@ -1,0 +1,121 @@
+"""Compact preference controls and source documentation for internal P0."""
+from qgis.PyQt.QtCore import Qt, QSignalBlocker, pyqtSignal
+from qgis.PyQt.QtWidgets import (QCheckBox, QComboBox, QGroupBox, QHBoxLayout,
+    QLabel, QMessageBox, QStyle, QToolButton, QVBoxLayout)
+from .po_soil import METHODS, NAMES, normalise_choice, summary
+from .hydrologic_groups import HYSOGS_SOURCE, IGME_SOURCE, METHOD_SOURCE
+
+INFO = {
+    'hysogs': ('HYSOGs250m clasifica el potencial de infiltración del suelo (A–D) a partir de sus propiedades. '
+               'Los grupos duales se asignan a D si no consta drenaje artificial.',
+               HYSOGS_SOURCE,'Ficha técnica HYSOGs250m · ORNL DAAC'),
+    'igme': ('El mapa de permeabilidades IGME 1:200.000 se reclasifica según SIOSE2CN: muy alta/alta → A; '
+             'media → B; baja → C; muy baja → D. Es una aproximación del sustrato y no una medición directa del suelo.',
+             IGME_SOURCE,'Ficha técnica del mapa de permeabilidades · IGME')
+}
+
+
+def info_button(parent, method):
+    button = QToolButton(parent)
+    button.setIcon(parent.style().standardIcon(QStyle.SP_MessageBoxInformation))
+    button.setAutoRaise(True)
+    size=parent.fontMetrics().height()+4
+    button.setFixedSize(size,size)
+    button.setToolTip('Información sobre '+NAMES[method])
+    def show():
+        description,url,label=INFO[method]
+        box=QMessageBox(parent)
+        box.setWindowTitle(NAMES[method])
+        box.setTextFormat(Qt.RichText)
+        text=description+f'<p><a href="{url}">{label}</a></p>'
+        if method=='igme':
+            text+=f'<p><a href="{METHOD_SOURCE}">Criterio de clasificación SIOSE2CN</a></p>'
+        box.setText(text)
+        box.setTextInteractionFlags(Qt.TextBrowserInteraction)
+        box.setStandardButtons(QMessageBox.Close)
+        for label_widget in box.findChildren(QLabel):
+            label_widget.setOpenExternalLinks(True)
+        box.exec_()
+    button.clicked.connect(show)
+    return button
+
+
+class PoSoilWidget(QGroupBox):
+    changed=pyqtSignal(dict)
+
+    def __init__(self,parent):
+        super().__init__('Grupos hidrológicos para calcular P₀',parent)
+        self.choice=normalise_choice()
+        layout=QVBoxLayout(self)
+        layout.setContentsMargins(6,4,6,5);layout.setSpacing(2)
+        self.checks={};self.values={};self.info={}
+        for method in METHODS:
+            row=QHBoxLayout();row.setSpacing(3)
+            check=QCheckBox(NAMES[method],self)
+            check.setObjectName('HidroCAUMAXPoSoil_'+method)
+            self.checks[method]=check
+            row.addWidget(check)
+            self.info[method]=info_button(self,method)
+            row.addWidget(self.info[method])
+            label=QLabel(self);label.setTextFormat(Qt.RichText);label.setWordWrap(True)
+            self.values[method]=label;row.addWidget(label,1)
+            layout.addLayout(row)
+            check.toggled.connect(lambda yes,m=method:self._toggle(m,yes))
+        self.apply_row=QHBoxLayout();self.apply_row.setSpacing(4)
+        self.apply_label=QLabel('Aplicar al cálculo:',self)
+        self.apply=QComboBox(self)
+        self.apply.setObjectName('HidroCAUMAXPoSoilActive')
+        self.apply_row.addWidget(self.apply_label)
+        self.apply_row.addWidget(self.apply)
+        self.apply_row.addStretch(1)
+        layout.addLayout(self.apply_row)
+        self.apply.currentIndexChanged.connect(self._apply)
+        self.note=QLabel(self);self.note.setWordWrap(True);layout.addWidget(self.note)
+        self.sync(self.choice,{},None)
+
+    def _toggle(self,method,yes):
+        checked=set(self.choice['checked'])
+        if yes: checked.add(method)
+        else: checked.discard(method)
+        if not checked:
+            with QSignalBlocker(self.checks[method]): self.checks[method].setChecked(True)
+            return
+        active=self.choice['active'] if self.choice['active'] in checked else next(iter(checked))
+        choice=normalise_choice(dict(checked=list(checked),active=active))
+        self.changed.emit(choice)
+
+    def _apply(self,_):
+        active=self.apply.currentData()
+        if active and active!=self.choice['active']:
+            self.changed.emit(dict(checked=self.choice['checked'],active=active))
+
+    def sync(self,choice,info,stats):
+        self.choice=normalise_choice(choice)
+        active=self.choice['active']
+        checked=self.choice['checked']
+        with QSignalBlocker(self.apply):
+            self.apply.clear()
+            for method in checked:self.apply.addItem(NAMES[method],method)
+            self.apply.setCurrentIndex(self.apply.findData(active))
+        self.apply.setEnabled(len(checked)>1)
+        self.note.setText('Solo se aplica '+NAMES[active]+' al ráster, a la tabla y al método racional. '
+                          'El otro resultado es únicamente comparativo.' if len(checked)>1 else
+                          'Se aplica '+NAMES[active]+' al ráster, a la tabla y al método racional.')
+        data=dict(info.get('soil_comparison',{}))
+        if stats and info.get('soil_method','hysogs')==active:
+            data[active]=summary(stats)
+        for method in METHODS:
+            with QSignalBlocker(self.checks[method]): self.checks[method].setChecked(method in checked)
+            row=data.get(method,{})
+            mean=row.get('mean_mm')
+            if method not in checked:
+                value=''
+            elif mean is None:
+                value=('Sin datos' if row else 'Pendiente de cálculo')
+            else:
+                value=f'{mean:.2f}'.replace('.',',')+' mm'
+                coverage=row.get('valid_fraction')
+                if coverage is not None and coverage<.99999:
+                    value+=f' · cobertura {100*coverage:.1f} %'.replace('.',',')
+            self.values[method].setText(f'<b style="color:#C00000">P₀ medio: {value}</b>' if value else '')
+            self.values[method].setToolTip(row.get('error',''))

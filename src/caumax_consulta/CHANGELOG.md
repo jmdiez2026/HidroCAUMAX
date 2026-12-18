@@ -1,3 +1,12 @@
+# HidroCAUMAX 1.0.190 · Comparación de criterios de grupos hidrológicos (18/12/2026)
+
+- En P₀ HidroCAUMAX CLC y SIOSE AR se pueden seleccionar HYSOGs, IGME-Permeabilidad o ambos para comparar las medias en rojo. Solo uno se aplica al cálculo, al ráster, a la tabla detallada y al método racional; el criterio por defecto sigue siendo HYSOGs.
+- El recálculo automático conserva la malla del MDT activo y las equivalencias de uso supervisadas; no se presenta la media del criterio alternativo como resultado aplicado. Se añaden botones informativos con enlaces a las fuentes y se conserva la elección en los proyectos.
+- IGME se utiliza como aproximación **experimental y no calibrada** al grupo hidrológico del suelo, según SIOSE2CN. No equivale a medir conductividad de la capa superficial; las masas de agua, solapes contradictorios y zonas sin asignación no se convierten artificialmente en D. Véase [fundamentos y limitaciones](../../docs/fundamentos_grupos_hidrologicos.md).
+- Se conserva el acceso WFS oficial a SIOSE AR 2017, sin requerir el GeoPackage provincial, y la supervisión de equivalencias CLC/SNCZI.
+- Verificación local: 52 pruebas unitarias superadas, una omitida (reproducción con datos reales), y ocho ensayos sintéticos de integración en QGIS, incluidas las cuatro fuentes P₀, cambios de MDT y recorte automático. No constituye validación hidrológica con cuencas reales.
+- Pendiente: contraste con cuencas reales/MITECO, revisión científica cuantitativa del criterio IGME, validación de equivalencias SIOSE AR–CLC y de proyectos portables con ambas fuentes. Las ediciones manuales del ráster no se transfieren al recalcular por cambio de criterio; exportar la copia editada antes de cambiar.
+
 # HidroCAUMAX 1.0.189 · Etiqueta de torrencialidad (18/12/2026)
 
 - Se conserva el texto original completo del factor de torrencialidad K en una sola línea, dimensionando su tipografía únicamente cuando el espacio disponible es reducido. Las ocho pruebas de torrencialidad, incluida la comprobación de geometría SNCZI, se superaron localmente. Sin cambios en los cálculos.

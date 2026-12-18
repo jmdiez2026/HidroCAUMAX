@@ -36,8 +36,12 @@ class AutoPoPreview(QObject):
         if d.analysis is None or not self.widget.snapshot():
             return None
         a = d.analysis
-        return (self.widget.selected_po_source(), basin_fingerprint(a),
-                float(a.cell_width), float(a.cell_height), str(d.query.dem_path))
+        source=self.widget.selected_po_source()
+        key=(source, basin_fingerprint(a),float(a.cell_width),float(a.cell_height),str(d.query.dem_path))
+        if source in ('internal','siose'):
+            from .po_soil import choice_key
+            key+=(choice_key(self.widget.po_soil_choice()),)
+        return key
 
     def reset_buffer(self, kind):
         w = self.widget

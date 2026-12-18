@@ -211,6 +211,20 @@ class SioseControls:
         self.buffer.toggled.connect(self.show_buffer)
         self.distance.editingFinished.connect(self.show_buffer)
         self.w.po_source_changed.connect(self.selected)
+        self.w.po_soil_changed.connect(self.soil_changed)
+
+    def soil_changed(self, choice):
+        self.cancel_auto()
+        if self.recheck:
+            self.recheck[1].cancel()
+            self.recheck=None
+        self.detach_preview()
+        self.auto_key=None
+        self.auto_status=''
+        with QSignalBlocker(self.buffer):
+            self.buffer.setChecked(False)
+        if self.w.selected_po_source()=='siose':
+            self.schedule_auto()
 
     def call(self,fn,*args):
         try:
@@ -228,7 +242,7 @@ class SioseControls:
         record=self.w._state.get(prefix+'_result')
         if not record:
             if source=='siose' and not self.schedule_auto():
-                self.status.setText('Esperando MDT y HYSOGs para consultar SIOSE AR 2017.')
+                self.status.setText('Esperando MDT y grupos hidrológicos para consultar SIOSE AR 2017.')
             return
         path=Path(record['source_path'])
         if not path.is_file() or not path.with_suffix('.classes.tif').is_file():
@@ -380,7 +394,7 @@ class SioseControls:
         from qgis.core import QgsApplication,QgsTask
         from .siose_ar_dialog import read_approved_rules,write_approved_po
         from .siose_layers import load_pair,layer_for
-        from .map_services import soil_reference_path
+        from .po_soil import inputs as soil_inputs
         from .storage_layout import results_directory
         self.auto_key=self.key
         key=self.key
@@ -392,9 +406,11 @@ class SioseControls:
                 raise ValueError('Revise una vez el recorte SIOSE AR anterior antes de recalcular automáticamente.')
             path=Path(record['source'])
             dem=Path(str(parent.query.dem_path).split('|',1)[0])
-            soil=getattr(getattr(parent,'_soil_basin_controller',None),'project_source',None) or soil_reference_path(self.project,'groups')
-            if not path.is_file() or not dem.is_file() or not soil or not Path(soil).is_file():
-                raise ValueError('Se necesita el GeoPackage previamente revisado, el MDT activo y HYSOGs.')
+            choice=self.w.po_soil_choice()
+            soil=soil_inputs(parent,self.project,choice)
+            if not path.is_file() or not dem.is_file() or (choice['active']=='hysogs' and
+                    (not soil.get('hysogs') or not Path(soil['hysogs']).is_file())):
+                raise ValueError('Se necesita el GeoPackage previamente revisado, el MDT y el criterio seleccionado.')
             source_stat=path.stat()
             if record.get('source_identity') != [source_stat.st_size,source_stat.st_mtime_ns]:
                 raise ValueError('El GeoPackage ha cambiado o carece de identificación previa. Revise las equivalencias.')
@@ -422,7 +438,7 @@ class SioseControls:
             if missing:
                 return pair,None,len(missing)
             result=write_approved_po(analysis,dem,soil,str(path),pair[0],ring,
-                {k:approved[k] for k in keys},{k:reasons[k] for k in keys},target,metres,task.isCanceled)
+                {k:approved[k] for k in keys},{k:reasons[k] for k in keys},target,metres,task.isCanceled,soil_choice=choice)
             return pair,result,0
         def finished(error,result=None):
             if (sip.isdeleted(self.w) or self.controller._disposed or self.auto_task is not job or
@@ -473,7 +489,7 @@ class SioseControls:
         from .siose_wfs import fetch,default_rule,candidate_rules
         from .siose_layers import expanded,load_pair,layer_for
         from .siose_ar_dialog import read_approved_rules,write_approved_po
-        from .map_services import soil_reference_path
+        from .po_soil import inputs as soil_inputs
         from .storage_layout import results_directory
         parent=self.parent
         analysis=parent.analysis
@@ -485,9 +501,11 @@ class SioseControls:
         self.auto_key=self.key
         key=self.key
         dem=Path(str(parent.query.dem_path).split('|',1)[0])
-        soil=getattr(getattr(parent,'_soil_basin_controller',None),'project_source',None) or soil_reference_path(self.project,'groups')
-        if not dem.is_file() or not soil or not Path(soil).is_file():
-            self.auto_status='Se necesita el MDT activo y HYSOGs para calcular P₀ SIOSE AR.'
+        choice=self.w.po_soil_choice()
+        soil=soil_inputs(parent,self.project,choice)
+        if not dem.is_file() or (choice['active']=='hysogs' and
+                (not soil.get('hysogs') or not Path(soil['hysogs']).is_file())):
+            self.auto_status='Se necesita el MDT activo y los grupos hidrológicos seleccionados para calcular P₀ SIOSE AR.'
             self.status.setText(self.auto_status)
             return
         previous,choices,reasons={}, {}, {}
@@ -521,7 +539,7 @@ class SioseControls:
                 selected[k]=value
                 why[k]=reasons.get(k,'Provisional WFS · CODIIGE generalizado; revisar uso y laboreo.' if len(candidate_rules(k[0]))>1 else '')
             if missing: return path,pair,None,len(missing)
-            result=write_approved_po(analysis,dem,soil,path,pair[0],ring,selected,why,target,metres,task.isCanceled)
+            result=write_approved_po(analysis,dem,soil,path,pair[0],ring,selected,why,target,metres,task.isCanceled,soil_choice=choice)
             return path,pair,result,0
         def finished(error,result=None):
             if (sip.isdeleted(self.w) or self.controller._disposed or self.auto_task is not job or
@@ -885,8 +903,14 @@ class SioseControls:
                 notice='SIOSE AR 2017 · CODIIGE · mosaicos ponderados por superficie.'
                 if assumed: notice+=f' {assumed} equivalencias provisionales: revise Ajustar uso.'
         except (OSError,ValueError,KeyError,TypeError): pass
+        previous=state.get('po_siose_info',{})
+        method=result.get('soil_method',previous.get('soil_method','hysogs'))
+        comparison=dict(result.get('soil_comparison',previous.get('soil_comparison',{})))
+        from .po_soil import summary
+        comparison[method]=summary(result['stats'])
         state['po_siose_info']=dict(rows=result['rows'],clip=str(clip),log=str(log),
-            buffer_metres=metres,resolution=[a.cell_width,a.cell_height],equivalence_notice=notice)
+            buffer_metres=metres,resolution=[a.cell_width,a.cell_height],equivalence_notice=notice,
+            soil_method=method,soil_comparison=comparison)
         state=_normalise(state)
         self.display(clip,metres,generated=not result['stats'].get('edited_clip_path'))
         self.w._apply(state)
@@ -902,7 +926,10 @@ class SioseControls:
             from .crop_buffer_view import build_buffer_view
             a=self.parent.analysis
             path,_=build_buffer_view(clip,a.geometry_wkb,a.crs_wkt,all_touched=True)
-        layer=QgsRasterLayer(str(path),'HidroCAUMAX · P₀ SIOSE AR (mm)','gdal')
+        from .po_soil import NAMES
+        method=self.w.po_soil_choice()['active']
+        layer=QgsRasterLayer(str(path),'HidroCAUMAX · P₀ SIOSE AR · '+NAMES[method]+' (mm)','gdal')
+        layer.setCustomProperty('HidroCAUMAX/soil_method',method)
         if not layer.isValid():
             raise ValueError('No se pudo abrir el recorte P₀.')
         apply_raster_style(layer,key=self.style,kind='po_internal')

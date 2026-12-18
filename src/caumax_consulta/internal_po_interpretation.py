@@ -27,6 +27,9 @@ def interpret_internal_po(stats, info):
     use, cover = uses.most_common(1)[0]
     lines = [f'El grupo hidrológico {group} ocupa el {_n(share)} % de la cuenca. '
              f'El uso más extenso es «{use}» ({_n(cover)} %).']
+    if info.get('soil_method'):
+        from .po_soil import NAMES
+        lines.insert(0,'Criterio aplicado: '+NAMES[info['soil_method']]+'.')
     if classified:
         lines.append(f'La pendiente interviene en la asignación del Po en el {_n(classified)} % '
                      f'de la cuenca. De la superficie sujeta a ese criterio, el '

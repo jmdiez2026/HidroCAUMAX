@@ -1788,7 +1788,7 @@ def _basin_hydrology(value, analysis):
                 'rainfall_results', 'input_period', 'input_precipitation',
                 'extrapolate', 'method'}
     _keys(value, required, 'hidrología media de cuenca',
-          {'po_source', 'po_miteco_result', 'po_internal_result', 'po_internal_info', 'rainfall_overrides'})
+          {'po_source', 'po_miteco_result', 'po_internal_result', 'po_internal_info', 'rainfall_overrides', 'po_soil', 'po_siose_result', 'po_siose_info'})
     if type(value['version']) is not int or value['version'] != 1:
         _fail('hidrología media de cuenca', 'versión desconocida')
     fingerprint = _text(value['basin_fingerprint'], 'firma de cuenca', 64)
@@ -1803,15 +1803,33 @@ def _basin_hydrology(value, analysis):
                            _basin_raster_stats(value['p0_result'], area))
     if 'po_source' in value:
         source = _text(value['po_source'], 'fuente P₀ seleccionada', 32)
-        if source not in ('adr100', 'miteco500', 'internal'):
+        if source not in ('adr100', 'miteco500', 'internal', 'siose'):
             _fail('fuente P₀ seleccionada', 'identificador desconocido')
         result['po_source'] = source
-    for key in ('po_miteco_result', 'po_internal_result'):
+    for key in ('po_miteco_result', 'po_internal_result', 'po_siose_result'):
         if key in value:
             result[key] = None if value[key] is None else _basin_raster_stats(value[key], area)
     if 'po_internal_info' in value:
         result['po_internal_info'] = _po_internal_info(
             value['po_internal_info'], area, result.get('po_internal_result'))
+    if 'po_soil' in value:
+        from .po_soil import normalise_choice
+        result['po_soil'] = normalise_choice(value['po_soil'])
+    if 'po_siose_info' in value:
+        info=value['po_siose_info']
+        required={'rows','clip','log','buffer_metres','resolution'}
+        _keys(info,required,'P₀ SIOSE AR',{'equivalence_notice','soil_method','soil_comparison'})
+        siose=_po_internal_info({k:info[k] for k in ('rows','soil_method','soil_comparison') if k in info},
+                               area,result.get('po_siose_result'))
+        siose['clip']=_text(info['clip'],'recorte SIOSE AR')
+        siose['log']=_text(info['log'],'equivalencias SIOSE AR')
+        siose['buffer_metres']=_int(info['buffer_metres'],'buffer SIOSE AR',0,10000)
+        if not isinstance(info['resolution'],list) or len(info['resolution'])!=2:
+            _fail('P₀ SIOSE AR','malla incorrecta')
+        siose['resolution']=[_float(n,'resolución P₀ SIOSE AR',positive=True) for n in info['resolution']]
+        if 'equivalence_notice' in info:
+            siose['equivalence_notice']=_text(info['equivalence_notice'],'equivalencias SIOSE AR',4096)
+        result['po_siose_info']=siose
     rainfall = value['rainfall_results']
     if not isinstance(rainfall, dict) or set(rainfall) - {'2', '5', '10', '25', '100', '500'}:
         _fail('precipitaciones medias', 'periodos desconocidos')
@@ -1869,8 +1887,16 @@ def _po_internal_info(value, area, stats):
     from .internal_po_rules import options_for, validate_overrides
 
     label = 'Po interno HidroCAUMAX'
-    _keys(value, set(), label, {'overrides', 'codes', 'notes', 'rows', 'basis', 'buffer_metres', 'land_cover'})
+    _keys(value, set(), label, {'overrides', 'codes', 'notes', 'rows', 'basis', 'buffer_metres', 'land_cover', 'soil_method', 'soil_comparison'})
     result = {}
+    if 'soil_method' in value:
+        from .po_soil import METHODS
+        if value['soil_method'] not in METHODS:
+            _fail(label,'criterio hidrológico incorrecto')
+        result['soil_method']=value['soil_method']
+    if 'soil_comparison' in value:
+        from .po_soil import normalize_comparison
+        result['soil_comparison']=normalize_comparison(value['soil_comparison'])
     if 'land_cover' in value:
         result['land_cover'] = _po_land_cover(value['land_cover'])
     if 'overrides' in value:

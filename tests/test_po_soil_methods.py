@@ -1,0 +1,61 @@
+"""Numerical comparison and provenance of CLC/SIOSE P0 hydrologic groups."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from osgeo import gdal, ogr, osr
+from caumax_consulta.po_soil import calculate, normalise_choice
+from caumax_consulta.internal_po import internal_po_statistics
+from caumax_consulta.igme_hydrogeology import HydrogeologyFeature, HydrogeologyResult
+from caumax_consulta.igme_hydrogeology_source import IGME_SOURCE_ID
+
+def rectangle(x0,y0,x1,y1):
+    return bytes(ogr.CreateGeometryFromWkt(f'POLYGON (({x0} {y0},{x1} {y0},{x1} {y1},{x0} {y1},{x0} {y0}))').ExportToWkb())
+
+class TestPoSoil(unittest.TestCase):
+    def setUp(self):
+        self.temp=TemporaryDirectory();self.addCleanup(self.temp.cleanup);self.folder=Path(self.temp.name)
+        srs=osr.SpatialReference();srs.ImportFromEPSG(25830);self.wkt=srs.ExportToWkt()
+        geom=rectangle(400050,4600050,400150,4600150)
+        self.analysis=SimpleNamespace(geometry_wkb=geom,crs_wkt=self.wkt,area_m2=10000.,cell_width=25.,cell_height=25.)
+        self.clc=SimpleNamespace(crs_wkt=self.wkt,buffered_features=(),features=[
+            SimpleNamespace(geometry_wkb=geom,po_code='31200')])
+        self.dem=self.raster('dem.tif',100.);self.soil=self.raster('soil.tif',3)
+        f=HydrogeologyFeature('C-MA','Permeabilidad muy alta','',geom,'MUY ALTA')
+        self.igme=HydrogeologyResult((),'',(f,),(),self.wkt,.01,0,0,IGME_SOURCE_ID)
+    def raster(self,name,value):
+        path=self.folder/name
+        ds=gdal.GetDriverByName('GTiff').Create(str(path),8,8,1,gdal.GDT_Float32)
+        ds.SetGeoTransform((400000,25,0,4600200,0,-25));ds.SetProjection(self.wkt);ds.GetRasterBand(1).Fill(value)
+        ds=None
+        return path
+    def test_both_criteria_apply_exactly_one(self):
+        sources=dict(hysogs=self.soil,igme=self.igme)
+        checked=['hysogs','igme']
+        records={}
+        for active,group in [('hysogs','C'),('igme','A')]:
+            path=self.folder/(active+'.tif')
+            out=calculate(self.analysis,self.dem,sources,self.clc,path,dict(checked=checked,active=active))
+            self.assertEqual(out['soil_method'],active)
+            self.assertEqual({row['group'] for row in out['rows']},{group})
+            self.assertEqual(set(out['soil_comparison']),set(checked))
+            self.assertAlmostEqual(out['stats']['mean_mm'],out['soil_comparison'][active]['mean_mm'])
+            ds=gdal.Open(str(path));self.assertEqual(ds.GetMetadataItem('HIDROCAUMAX_SOIL_METHOD'),active)
+            ds=None
+            stats=internal_po_statistics(self.analysis,path)
+            self.assertEqual(stats['rows'],out['rows'])
+            records[active]=out
+        self.assertNotEqual(records['igme']['stats']['mean_mm'],records['hysogs']['stats']['mean_mm'])
+        self.assertEqual(records['igme']['soil_comparison'],records['hysogs']['soil_comparison'])
+        self.assertEqual(len(list(self.folder.glob('*.classes.tif'))),2)
+    def test_igme_without_hysogs(self):
+        out=calculate(self.analysis,self.dem,dict(hysogs=None,igme=self.igme),self.clc,
+            self.folder/'only.tif',dict(checked=['igme','hysogs'],active='igme'))
+        self.assertIsNotNone(out['stats']['mean_mm'])
+        self.assertIsNone(out['soil_comparison']['hysogs']['mean_mm'])
+        self.assertTrue(out['soil_comparison']['hysogs']['error'])
+    def test_choice_validated(self):
+        for bad in (dict(checked=[],active='igme'), dict(checked=['hysogs'],active='igme')):
+            with self.assertRaises(ValueError):normalise_choice(bad)
+
+if __name__=='__main__':unittest.main()

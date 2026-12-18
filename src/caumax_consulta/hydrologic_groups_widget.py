@@ -59,6 +59,8 @@ class HydrologicGroupsWidget(QWidget):
             label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
             heading.addWidget(check, 0, Qt.AlignVCenter)
             heading.addWidget(label, 1)
+            from .po_soil_widget import info_button
+            heading.addWidget(info_button(card,key), 0, Qt.AlignVCenter)
             col.addLayout(heading)
             box = QGroupBox(card)
             controls = QVBoxLayout(box)

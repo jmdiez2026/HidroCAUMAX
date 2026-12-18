@@ -4181,7 +4181,7 @@ class BasinDialog(QDialog):
             self._basin_hydrology_loading = self._quantiles_loading = True
             hydrology = self.basin_hydrology_widget.snapshot()
             hydrology.update({k:previous_hydrology[k] for k in
-                ('input_period', 'input_precipitation', 'extrapolate', 'po_source') if k in previous_hydrology})
+                ('input_period', 'input_precipitation', 'extrapolate', 'po_source', 'po_soil') if k in previous_hydrology})
             self.basin_hydrology_widget.set_analysis(self.analysis, state=hydrology)
             quantiles = self.quantiles_widget.snapshot()
             if quantiles is not None:
@@ -4326,7 +4326,7 @@ class BasinDialog(QDialog):
         if snapshot:
             self._surface_edit_state = snapshot
             self._surface_preferences = {k:snapshot[k] for k in
-                ('input_period', 'input_precipitation', 'extrapolate', 'po_source') if k in snapshot}
+                ('input_period', 'input_precipitation', 'extrapolate', 'po_source', 'po_soil') if k in snapshot}
         self._surface_flow_preferences = {k:v for k,v in (self.quantiles_widget.snapshot() or {}).items()
                                          if k in ('input_period', 'input_flow', 'extrapolate')}
         self._basin_hydrology_loading = True

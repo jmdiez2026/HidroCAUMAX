@@ -281,14 +281,14 @@ class _Classes:
         self.missing_clc |= bool(np.any(inside & (clc == 0)))
         return result
 
-    def warnings(self):
+    def warnings(self, soil_method='hysogs'):
         notes = [self.notes[i] for i in sorted(self.observed) if i in self.notes]
         if self.dual:
             notes.append('Los grupos duales de HYSOGs se tratan como D al no constar drenaje artificial.')
         if self.missing_slope:
             notes.append('Hay celdas que necesitan pendiente y carecen de cotas suficientes.')
         if self.missing_soil:
-            notes.append('Hay celdas sin un grupo hidrológico válido de HYSOGs.')
+            notes.append('Hay celdas sin un grupo hidrológico válido de ' + ('HYSOGs.' if soil_method=='hysogs' else 'IGME-Permeabilidad.'))
         if self.missing_clc:
             notes.append('Hay celdas sin cobertura de CLC2000.')
         return list(dict.fromkeys(notes))
@@ -316,7 +316,7 @@ class _Totals:
                 weights[row, col] = 0.
         self.area += np.bincount(classes.ravel(), weights=weights.ravel(), minlength=len(self.area))
 
-    def result(self, path, area, notes):
+    def result(self, path, area, notes, soil_method='hysogs'):
         pixels = self.edited.copy()
         for i in np.flatnonzero(self.area[1:]) + 1:
             pixels[i, self.labels[i]['po']] += self.area[i]
@@ -342,9 +342,15 @@ class _Totals:
                 for key,m2 in details.items()]
         rows.sort(key=lambda r: (r['group'], r['code'], r['description'], r['slope'], r['tillage'], r['po']))
         stats = _result(path, area)
+        grid_note, mix_note = _GRID_NOTE, _MIX_NOTE
+        if soil_method == 'igme':
+            grid_note = ('CLC2000 por centro de celda y grupos IGME-Permeabilidad por centro de celda. '
+                         'Mapa litológico 1:200.000: equivalencia A–D de SIOSE2CN; no aumenta la resolución de origen.')
+            mix_note = _MIX_NOTE.replace('HYSOGs', 'IGME-Permeabilidad')
+            notes = ['IGME: alta/muy alta → A; media → B; baja → C; muy baja → D. Agua y solapes no clasificados.', *notes]
         if mixed:
-            notes = list(dict.fromkeys([_MIX_NOTE, *notes]))
-        stats['notes'] = [_SLOPE_NOTE, *notes] if mixed else [_GRID_NOTE, _SLOPE_NOTE, *notes]
+            notes = list(dict.fromkeys([mix_note, *notes]))
+        stats['notes'] = [_SLOPE_NOTE, *notes] if mixed else [grid_note, _SLOPE_NOTE, *notes]
         valid = math.fsum(amounts.values())
         covered = self.covered
         if math.isclose(covered, area, rel_tol=1e-7, abs_tol=1e-5):
@@ -381,13 +387,35 @@ def _output(path, gt, width, height, analysis, data_type, nodata, token):
 
 
 def _write(directory, analysis, dem_path, soil_path, clc, target, buffer_metres, overrides,
-           cancelled, progress):
+           cancelled, progress, soil_method='hysogs'):
     basin, ref, area = _basin(analysis)
     outline = basin.Buffer(buffer_metres, 16) if buffer_metres else basin
     dem = _open_raster(dem_path, 'MDT')
     gt, x0, y0, width, height = _grid(dem, analysis, ref, outline)
-    soil_source = _open_raster(soil_path, 'HYSOGs')
-    soil = _soil_grid(soil_source, gt, width, height, analysis.crs_wkt)
+    soil_source = soil = igme_inside = igme_buffer = None
+    if soil_method == 'igme':
+        from .hydrologic_groups import igme_group
+        from .igme_hydrogeology_source import IGME_SOURCE_ID
+        if soil_path.source_id != IGME_SOURCE_ID:
+            raise ValueError('Se requiere el mapa oficial IGME 1:200.000.')
+        if not ref.IsSame(_reference(soil_path.crs_wkt, 'Permeabilidad IGME',metric=True)):
+            raise ValueError('El recorte de permeabilidad y el MDT deben compartir CRS.')
+        def polygons(features):
+            for feature in features:
+                _check(cancelled)
+                group = igme_group(feature.code,feature.family)
+                if group in ('A','B','C','D'):
+                    shape = ogr.CreateGeometryFromWkb(bytes(feature.geometry_wkb))
+                    if shape is not None and not shape.IsEmpty():
+                        yield ord(group)-64, shape
+        igme_inside = _vector(ref, polygons(soil_path.features))
+        if buffer_metres:
+            igme_buffer = _vector(ref, polygons(soil_path.buffered_features))
+    elif soil_method == 'hysogs':
+        soil_source = _open_raster(soil_path, 'HYSOGs')
+        soil = _soil_grid(soil_source, gt, width, height, analysis.crs_wkt)
+    else:
+        raise ValueError('Criterio de grupos hidrológicos desconocido.')
     # At 100 m and above even whole parcels can miss every pixel centre.
     # Retain the fast path for the fine DEMs and the original grid for edits.
     coarse = min(gt[1], -gt[5]) >= 100 or getattr(clc, 'fractional_edges', False)
@@ -403,6 +431,8 @@ def _write(directory, analysis, dem_path, soil_path, clc, target, buffer_metres,
                         analysis, gdal.GDT_UInt32 if large else gdal.GDT_UInt16, 0, token)
         source.GetRasterBand(1).SetUnitType('mm')
         source.SetMetadataItem('HIDROCAUMAX_PRODUCT', 'INTERNAL_PO')
+        source.SetMetadataItem('HIDROCAUMAX_SOIL_METHOD',soil_method)
+        index.SetMetadataItem('HIDROCAUMAX_SOIL_METHOD',soil_method)
         index.SetMetadataItem('HIDROCAUMAX_PRODUCT', 'INTERNAL_PO_CLASSES')
         blocks = math.ceil(width / _BLOCK) * math.ceil(height / _BLOCK)
         for i, (x, y, w, h) in enumerate(_windows(width, height)):
@@ -410,25 +440,31 @@ def _write(directory, analysis, dem_path, soil_path, clc, target, buffer_metres,
             transform = _origin(gt, x, y)
             overlap = weights.block(transform, w, h, cancelled)
             slope = _slope(dem, x0+x, y0+y, w, h, gt)
-            groups = _read(soil.GetRasterBand(1), x, y, w, h)
+            if soil_method == 'igme':
+                groups = _burn(igme_inside, transform,w,h)
+                if igme_buffer is not None:
+                    outside = overlap == 0
+                    groups[outside] = _burn(igme_buffer,transform,w,h)[outside]
+            else:
+                groups = _read(soil.GetRasterBand(1), x, y, w, h)
             codes = classes.classify(transform, w, h, overlap, groups, slope, basin)
             if (source.GetRasterBand(1).WriteArray(classes.values[codes], x, y) not in (0, None)
                     or index.GetRasterBand(1).WriteArray(codes, x, y) not in (0, None)):
                 raise OSError('Error al escribir un bloque del Po interno.')
             totals.add(codes, overlap)
             progress(99 * (i+1) / blocks)
-        notes = classes.warnings()
+        notes = classes.warnings(soil_method)
         index.SetMetadataItem('HIDROCAUMAX_PO_CLASSES', json.dumps(classes.labels, ensure_ascii=False))
         index.SetMetadataItem('HIDROCAUMAX_PO_NOTES', json.dumps(notes, ensure_ascii=False))
         if source.FlushCache() not in (0, None) or index.FlushCache() not in (0, None):
             raise OSError('No se pudieron guardar los rásteres del Po interno.')
-        return totals.result(target, area, notes)
+        return totals.result(target, area, notes, soil_method)
     finally:
         source = index = soil = soil_source = dem = None
 
 
 def compute_internal_po(analysis, dem_path, soil_path, clc, destination, *, buffer_metres=0,
-                        overrides=None, cancelled=lambda: False, progress=lambda value: None):
+                        overrides=None, cancelled=lambda: False, progress=lambda value: None, soil_method='hysogs'):
     """Write a Po raster and its class index, both on the original DEM grid.
 
     The output includes the requested context. Only the original analytical
@@ -447,7 +483,7 @@ def compute_internal_po(analysis, dem_path, soil_path, clc, destination, *, buff
     with TemporaryDirectory(dir=target.parent, prefix='.hc-po-') as tmp:
         folder = Path(tmp)
         result = _write(folder, analysis, dem_path, soil_path, clc, target, buffer_metres,
-                        overrides, cancelled, progress)
+                        overrides, cancelled, progress, soil_method)
         progress(100)
         _check(cancelled)
         # Publish only complete data, never overwrite a file created concurrently.
@@ -503,4 +539,4 @@ def internal_po_statistics(analysis, source_path, *, overrides=None, cancelled=l
         totals.add(codes, overlap, grouped.get((y // _BLOCK, x // _BLOCK), ()))
         progress(100 * (i+1) / blocks)
     _check(cancelled)
-    return totals.result(source_path, area, notes)
+    return totals.result(source_path, area, notes, source.GetMetadataItem('HIDROCAUMAX_SOIL_METHOD') or 'hysogs')

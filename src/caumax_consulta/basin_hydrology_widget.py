@@ -41,7 +41,7 @@ _RESULT_KEYS = {'source_path', 'mean_mm', 'basin_area_m2', 'covered_area_m2',
 _STATE_KEYS = {'version', 'basin_fingerprint', 'basin_area_m2', 'p0_result',
                'rainfall_results', 'input_period', 'input_precipitation',
                'extrapolate', 'method'}
-_PO_STATE_KEYS = {'po_source', 'po_miteco_result', 'po_internal_result', 'po_internal_info', 'po_siose_result', 'po_siose_info'}
+_PO_STATE_KEYS = {'po_source', 'po_miteco_result', 'po_internal_result', 'po_internal_info', 'po_siose_result', 'po_siose_info', 'po_soil'}
 _PO_SOURCES = {'adr100': 'po', 'miteco500': 'po500', 'internal': 'po_internal'}
 _PO_PREFIXES = {'po': 'po', 'po500': 'po_miteco', 'po_internal': 'po_internal'}
 _UNKNOWN_LEGACY_PO = ('Resultado histórico de Po con fuente sin identificar; '
@@ -273,6 +273,16 @@ def _normalise(state):
                 or any(not isinstance(info.get(key, []), list) for key in ('codes', 'rows', 'notes'))):
             raise ValueError('Los datos del cálculo interno de Po no son válidos.')
         result['po_internal_info'] = copy.deepcopy(info)
+    if 'po_soil' in state:
+        from .po_soil import normalise_choice, normalize_comparison, METHODS
+        result['po_soil'] = normalise_choice(state['po_soil'])
+        for key in ('po_internal_info', 'po_siose_info'):
+            info = result.get(key)
+            if info is not None:
+                if info.get('soil_method', 'hysogs') not in METHODS:
+                    raise ValueError('Método de grupos hidrológicos incorrecto.')
+                if 'soil_comparison' in info:
+                    info['soil_comparison'] = normalize_comparison(info['soil_comparison'])
     if overrides:
         result['rainfall_overrides'] = {key: _finite(value) for key, value in overrides.items()}
     return result
@@ -737,6 +747,7 @@ class BasinHydrologyWidget(QWidget):
     po_source_scale_requested = pyqtSignal(str)
     po_source_auto_scale_requested = pyqtSignal(str)
     po_source_changed = pyqtSignal(str)
+    po_soil_changed = pyqtSignal(dict)
     _po500_ramp_requested = pyqtSignal(str)
     _po500_edit_requested = pyqtSignal()
     _po_internal_ramp_requested = pyqtSignal(str)
@@ -1867,6 +1878,9 @@ class BasinHydrologyWidget(QWidget):
                 start = (index // 2 if side_by_side else index) * 4
                 for row, widget in enumerate(items, start):
                     layout.addWidget(widget, row, column)
+            if self._internal_enabled:
+                layout.addWidget(self.po_soil_widget, start + 4, 0, 1, 2 if side_by_side else 1)
+                start += 1
             layout.addWidget(self.po_edit_header, start + 4, 0, 1, 2 if side_by_side else 1)
             for bar in self._po_action_bars.values():
                 layout.addWidget(bar, start + 5, 0, 1, 2 if side_by_side else 1)
@@ -2008,6 +2022,8 @@ class BasinHydrologyWidget(QWidget):
         # source selection. A genuinely cleared basin still defaults to MITECO.
         self._pending_po_source = pending_po_source if analysis is None else None
         if analysis is None:
+            if pending_po_source is None:
+                self._po_soil_preference = None
             self._analysis = None
             self._po_analysis_grid = None
             self._state = None
@@ -2047,7 +2063,8 @@ class BasinHydrologyWidget(QWidget):
         else:
             restored = _normalise(dict(version=1,basin_fingerprint=fingerprint,basin_area_m2=area,
                 p0_result=None,rainfall_results={},input_period=100.,
-                input_precipitation=100.,extrapolate=True,method=METHOD))
+                input_precipitation=100.,extrapolate=True,method=METHOD,
+                po_soil=self.po_soil_choice()))
         self._analysis = analysis
         self._apply(self._with_query_defaults(restored))
         self.soil_analysis_changed.emit(analysis)
@@ -2094,6 +2111,7 @@ class BasinHydrologyWidget(QWidget):
                 self.set_soil_groups_status('Pendiente de cálculo.')
                 self.set_soil_groups_export_available(False)
             self._state = state
+            self._po_soil_preference = state.get('po_soil')
             self._show_query_inputs()
             self._refresh()
         finally:
@@ -2134,6 +2152,10 @@ class BasinHydrologyWidget(QWidget):
         self.igme_hydrogeology_widget.hide()
         panel.overrides_changed.connect(self.internal_po_overrides_changed)
         self.clc2000_widget.use_combined_table(panel.table)
+        from .po_soil_widget import PoSoilWidget
+        self.po_soil_widget = PoSoilWidget(self.p0_group)
+        self.po_soil_widget.changed.connect(self.set_po_soil_choice)
+        self.po_soil_widget.hide()
         from .siose_controls import install
         install(self)
         self._refresh()
@@ -2177,6 +2199,41 @@ class BasinHydrologyWidget(QWidget):
         updated.update(po_internal_result=stats, po_internal_info=info)
         self.set_internal_po_status('')
         self._apply(_normalise(updated))
+
+    def po_soil_choice(self):
+        from .po_soil import normalise_choice
+        return normalise_choice((self._state or {}).get('po_soil', getattr(self,'_po_soil_preference',None)))
+
+    def set_po_soil_choice(self, choice):
+        from .po_soil import normalise_choice
+        if self._updating or self._state is None:
+            return
+        choice = normalise_choice(choice)
+        previous = self.po_soil_choice()
+        if previous == choice:
+            return
+        controls = self.siose_controls
+        parent = getattr(controls,'parent',None)
+        if controls.raster_editor is not None or any(getattr(parent, attr, None) is not None for attr in ('_clip_editor','_clip_edit_task')):
+            selected = self.selected_po_source()
+            self.po_soil_widget.sync(previous, self._state.get('po_'+selected+'_info',{}),
+                                    self._state.get('po_'+selected+'_result'))
+            self.po_soil_widget.note.setText('Termina la edición del ráster antes de cambiar de criterio.')
+            return
+        updated = self.snapshot()
+        updated['po_soil'] = choice
+        # A previous raster belongs to its original criterion. Never relabel it.
+        old = updated.get('po_internal_info',{})
+        siose = updated.get('po_siose_info',{})
+        if siose.get('log'):
+            controls.approved_log = siose['log']
+        updated.pop('po_internal_result',None)
+        updated.pop('po_siose_result',None)
+        updated.pop('po_siose_info',None)
+        updated['po_internal_info'] = {k:old[k] for k in ('overrides','buffer_metres') if k in old}
+        self.set_internal_po_status('Recalculando P₀ con los grupos hidrológicos seleccionados…')
+        self._apply(_normalise(updated))
+        self.po_soil_changed.emit(choice)
 
     def selected_po_source(self):
         return (self._state or {}).get('po_source', self._pending_po_source or 'miteco500')
@@ -2400,6 +2457,10 @@ class BasinHydrologyWidget(QWidget):
             self.siose_controls.refresh(state)
             self._internal_panel.refresh(stats, state.get('po_internal_info', {}))
             self._refresh_internal_caption()
+            selected = self.selected_po_source()
+            self.po_soil_widget.setVisible(selected in ('internal','siose') and self._state is not None)
+            self.po_soil_widget.sync(self.po_soil_choice(),state.get('po_'+selected+'_info',{}),
+                                    state.get('po_'+selected+'_result'))
             for source,ref in self.po_reference_panels.items():
                 selected=source==self.selected_po_source()
                 record=state.get('po_miteco_result') if source=='miteco500' else (None if unknown else p0)
