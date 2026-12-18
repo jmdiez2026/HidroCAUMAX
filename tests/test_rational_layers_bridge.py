@@ -636,7 +636,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
     def test_native_footer_has_direct_d8_access_without_cleanup(self):
         binding = self.attach()
         self.assertEqual({button.text() for button in binding.container.findChildren(QPushButton)},
-                         {'Guardar APLICACIÓN', 'IC-5.2 Análisis Cuenca', 'Generar capas D8', 'Modo Manual'})
+                         {'Guardar', 'IC-5.2 Análisis Cuenca', 'Generar capas D8', 'Modo Manual'})
 
     def test_manual_mode_switch_does_not_modify_native_coordinates_or_calculation(self):
         binding = self.attach()
@@ -1176,7 +1176,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
         save_row = binding.container.findChild(QHBoxLayout, 'HidroCAUMAXSecondaryActions')
         self.assertEqual(save_row.indexOf(binding.application_button), -1)
         self.assertEqual(save_row.indexOf(binding.d8_button), 0)
-        self.assertEqual(binding.application_button.text(), 'Guardar APLICACIÓN')
+        self.assertEqual(binding.application_button.text(), 'Guardar')
         self.assertEqual(len(self.dialog.findChildren(QPushButton,BASIN_BUTTON_NAME)),1)
         query=object();calculator=self.dialog.basinCalc
         with patch('caumax_consulta.rational_basin.capture_rational_query',return_value=query) as capture:
@@ -1204,7 +1204,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
                     self.app.processEvents()
                 boundary = self.dialog.findChild(QPushButton, SAVE_NAME)
                 self.assertEqual(binding.manual_button.text(), 'Modo automático')
-                self.assertEqual(save.text(), 'Guardar APLICACIÓN')
+                self.assertEqual(save.text(), 'Guardar')
                 self.assertIn('#D9F0FF', save.styleSheet())
                 for button in (boundary, binding.d8_button):
                     self.assertFalse(button.isEnabled())
