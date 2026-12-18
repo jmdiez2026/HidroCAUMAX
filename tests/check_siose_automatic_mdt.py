@@ -79,6 +79,7 @@ with TemporaryDirectory() as tmp:
     w=BasinHydrologyWidget()
     w.enable_internal_po()
     w.set_analysis(a)
+    w.set_po_soil_choice(dict(checked=['hysogs'],active='hysogs'))
     w.set_po_source('siose')
     ui=w.siose_controls
     parent=SimpleNamespace(analysis=a,query=SimpleNamespace(dem_path=dem),

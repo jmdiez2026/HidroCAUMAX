@@ -41,11 +41,21 @@ with TemporaryDirectory() as tmp:
     siose_wfs.fetch=fetch
     a=analysis(25);soil=folder/'soil.tif';dem=folder/'dem.tif';raster(soil,25,3);raster(dem,25,100)
     w=BasinHydrologyWidget();w.enable_internal_po();w.set_analysis(a)
+    assert w.po_soil_choice()==dict(checked=['igme'],active='igme')
+    assert w.po_soil_widget.checks['igme'].isChecked()
+    assert not w.po_soil_widget.checks['hysogs'].isChecked()
+    from caumax_consulta.igme_hydrogeology import HydrogeologyFeature,HydrogeologyResult
+    from caumax_consulta.igme_hydrogeology_source import IGME_SOURCE_ID
+    f=HydrogeologyFeature('C-B','Permeabilidad baja','',a.geometry_wkb,'BAJA')
+    igme=HydrogeologyResult((),'',(f,),(),wkt,.01,0,0,IGME_SOURCE_ID)
     ui=w.siose_controls
     ui.distance.setValue(1)
     parent=SimpleNamespace(analysis=a,query=SimpleNamespace(dem_path=dem),_surface_valid=True,_resolution_pending=False,_surface_pending=False,_saving_project=False,_soil_basin_controller=SimpleNamespace(project_source=soil),iface=SimpleNamespace(setActiveLayer=lambda layer:None))
+    parent._igme_hydrogeology_controller=SimpleNamespace(analysis=a,result=igme)
     controller=SimpleNamespace(dialog=parent,widget=w,project=QgsProject.instance(),_disposed=False)
-    ui.connect_controller(controller);w.set_po_source('siose');wait(ui)
+    ui.connect_controller(controller);w.set_po_source('siose')
+    assert '>Calculando<' in w.po_soil_widget.values['igme'].text(),w.po_soil_widget.values['igme'].text()
+    wait(ui)
     state=w.snapshot();assert state.get('po_siose_result'),ui.status.text()
     assert abs(state['po_siose_result']['mean_mm']-24.2)<1e-5,state['po_siose_result']
     stats=state['po_siose_result']['statistics']
@@ -79,7 +89,7 @@ with TemporaryDirectory() as tmp:
     def offline(*args):
         raise AssertionError('No debe acceder al WFS al recuperar la cobertura incrustada.')
     siose_wfs.fetch=offline
-    dem2=folder/'dem5.tif';raster(dem2,5,100);parent.query.dem_path=dem2;parent.analysis=analysis(5);w.set_analysis(parent.analysis);wait(ui)
+    dem2=folder/'dem5.tif';raster(dem2,5,100);parent.query.dem_path=dem2;parent.analysis=analysis(5);parent._igme_hydrogeology_controller.analysis=parent.analysis;w.set_analysis(parent.analysis);wait(ui)
     state=w.snapshot();assert state['po_siose_info']['resolution']==[5,5],ui.status.text()
     assert abs(state['po_siose_result']['mean_mm']-24.2)<1e-5
     print('WFS: cambio de MDT a 5 m, recorte recalculado sin red usando la copia incrustada.')

@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.201 · IGME por defecto en Umbral Po (18/12/2026)
+
+- Los análisis nuevos de P₀ CLC y SIOSE AR arrancan con IGME-Permeabilidad como único criterio seleccionado. Se conserva la selección del proyecto al restaurarlo.
+- El indicador rojo de los criterios en proceso muestra únicamente «Calculando». Al terminar vuelve a mostrar la media en mm.
+- Comprobación PyQGIS con IGME sintético y restauración independiente con HYSOGs.
+
 # HidroCAUMAX 1.0.200 · P₀ SIOSE AR y solapes WFS (18/12/2026)
 
 - Los duplicados de igual composición y fecha cuentan una vez. Los solapes incompatibles quedan sin asignar. Se informa de la cobertura válida si la media es parcial.

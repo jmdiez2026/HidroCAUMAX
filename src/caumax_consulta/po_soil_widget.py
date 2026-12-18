@@ -5,6 +5,9 @@ from qgis.PyQt.QtWidgets import (QGridLayout, QCheckBox, QComboBox, QGroupBox, Q
 from .po_soil import METHODS, NAMES, normalise_choice, summary
 from .hydrologic_groups import HYSOGS_SOURCE, IGME_SOURCE, METHOD_SOURCE
 
+# Only new interactive analyses. Legacy sessions without provenance used HYSOGs.
+NEW_SOIL_CHOICE = dict(checked=['igme'],active='igme')
+
 INFO = {
     'hysogs': ('HYSOGs250m clasifica el potencial de infiltración del suelo (A–D) a partir de sus propiedades. '
                'Los grupos duales se asignan a D si no consta drenaje artificial.',
@@ -47,7 +50,7 @@ class PoSoilWidget(QGroupBox):
 
     def __init__(self,parent):
         super().__init__('Grupos hidrológicos para calcular P₀',parent)
-        self.choice=normalise_choice()
+        self.choice=normalise_choice(NEW_SOIL_CHOICE)
         layout=QVBoxLayout(self)
         layout.setContentsMargins(6,4,6,5);layout.setSpacing(2)
         self.checks={};self.values={};self.info={}
@@ -122,5 +125,6 @@ class PoSoilWidget(QGroupBox):
                 coverage=row.get('valid_fraction')
                 if coverage is not None and coverage<.99999:
                     value+=f' · cobertura {100*coverage:.1f} %'.replace('.',',')
-            self.values[method].setText(f'<b style="color:#C00000">P₀ medio: {value}</b>' if value else '')
+            caption='Calculando' if value=='En cálculo' else f'P₀ medio: {value}'
+            self.values[method].setText(f'<b style="color:#C00000">{caption}</b>' if value else '')
             self.values[method].setToolTip(row.get('error',''))

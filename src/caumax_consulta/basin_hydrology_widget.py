@@ -2202,7 +2202,10 @@ class BasinHydrologyWidget(QWidget):
 
     def po_soil_choice(self):
         from .po_soil import normalise_choice
-        return normalise_choice((self._state or {}).get('po_soil', getattr(self,'_po_soil_preference',None)))
+        from .po_soil_widget import NEW_SOIL_CHOICE
+        if self._state is not None:
+            return normalise_choice(self._state.get('po_soil'))
+        return normalise_choice(getattr(self,'_po_soil_preference',None) or NEW_SOIL_CHOICE)
 
     def set_po_soil_choice(self, choice):
         from .po_soil import normalise_choice
