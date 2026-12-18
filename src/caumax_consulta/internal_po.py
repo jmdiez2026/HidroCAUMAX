@@ -26,9 +26,9 @@ _BLOCK = 512
 _NODATA = -9999
 _SLOPE_NOTE = ('Pendiente local del MDT en % con un entorno de 3 × 3 celdas. '
                'El 3 % se incluye en el tramo superior.')
-_GRID_NOTE = ('CLC2000 por centro de celda y HYSOGs por vecino más próximo. '
+_GRID_NOTE = ('Uso del suelo ponderado por superficie en la malla MDT; HYSOGs por vecino más próximo. '
               'La malla del MDT no aumenta la resolución de los datos de suelo.')
-_MIX_NOTE = ('En las celdas mixtas el Po se pondera por la superficie de cada uso CLC2000. '
+_MIX_NOTE = ('En las celdas mixtas el Po se pondera por la superficie de cada uso del suelo (CLC o CLC equivalente de SIOSE). '
              'La pendiente y el grupo HYSOGs corresponden a la celda del MDT.')
 
 
@@ -123,6 +123,40 @@ def _vector(ref, polygons):
     return ds
 
 
+def _verify_partition(vector, cancelled):
+    """Reject positive-area conflicts even when a whole cell is inside an overlap.
+
+    Identical class duplicates are harmless: the edge overlay unions them.
+    Envelope sweep avoids testing pairs whose bounding boxes cannot intersect.
+    """
+    layer = vector.GetLayer(0)
+    shapes = []
+    for feature in layer:
+        _check(cancelled)
+        shape = feature.GetGeometryRef().Clone()
+        if not shape.IsValid():
+            raise ValueError('El uso del suelo contiene una geometría inválida.')
+        if not shape.GetArea() > 0:
+            raise ValueError('El uso del suelo contiene una geometría sin superficie.')
+        shapes.append((shape.GetEnvelope(), feature.GetField(0), shape))
+    shapes.sort(key=lambda item: item[0][0])
+    active = []
+    for rect, label, shape in shapes:
+        _check(cancelled)
+        xmin, xmax, ymin, ymax = rect
+        active = [item for item in active if item[0][1] > xmin]
+        for (bxmin, bxmax, bymin, bymax), other_label, other in active:
+            if other_label == label or bymax <= ymin or bymin >= ymax:
+                continue
+            _check(cancelled)
+            intersection = shape.Intersection(other)
+            if intersection is None:
+                raise ValueError('No se pudo verificar el solape de usos del suelo.')
+            if _surface_area(intersection) > 1e-5:
+                raise ValueError('Hay polígonos de usos del suelo solapados con clases distintas.')
+        active.append((rect, label, shape))
+
+
 def _burn(vector, gt, width, height, *, touched=False):
     target = gdal.GetDriverByName('MEM').Create('', width, height, 1, gdal.GDT_UInt32)
     layer = vector.GetLayer(0)
@@ -134,6 +168,44 @@ def _burn(vector, gt, width, height, *, touched=False):
     if gdal.RasterizeLayer(target, [1], layer, options=options) != 0:
         raise ValueError('No se pudo rasterizar una capa de entrada de Po.')
     return _read(target.GetRasterBand(1))
+
+
+def _igme_fringe(vector, groups, weights, gt, mask, cancelled):
+    """Recover a cut cell whose centre is outside the clipped IGME layer.
+
+    Keep the centre assignment wherever it exists. In the fringe require
+    complete valid coverage and a unique largest group by intersected area.
+    Unknown units, gaps, ambiguous ties and overlaps remain NoData.
+    """
+    from .internal_po_mixed import _intersections
+    layer = vector.GetLayer(0)
+    cell_area = -gt[1] * gt[5]
+    try:
+        for i, (row, col) in enumerate(zip(*np.nonzero(
+                (groups == 0) & (weights > 0) & (weights < cell_area)))):
+            if i % 32 == 0:
+                _check(cancelled)
+            pixel = _pixel(gt, int(col), int(row))
+            # Do not fill a genuinely unclassified in-mask centre.
+            if mask.Contains(pixel.Centroid()):
+                continue
+            piece = pixel.Intersection(mask)
+            parts = list(_intersections(layer, piece, np.arange(5), set()))
+            if not parts:
+                continue
+            total = math.fsum(area for _, area, _ in parts)
+            if not math.isclose(total, weights[row, col], rel_tol=1e-8, abs_tol=1e-5):
+                continue
+            union = parts[0][2]
+            for _, _, geometry in parts[1:]:
+                union = union.Union(geometry)
+            if not math.isclose(union.GetArea(), total, rel_tol=1e-8, abs_tol=1e-5):
+                continue
+            order = sorted(parts, key=lambda part: part[1], reverse=True)
+            if len(order) == 1 or not math.isclose(order[0][1], order[1][1], rel_tol=1e-8, abs_tol=1e-5):
+                groups[row, col] = order[0][0]
+    finally:
+        layer.SetSpatialFilter(None)
 
 
 def _aligned(geom, gt):
@@ -173,7 +245,7 @@ class _Weights:
 
 class _Classes:
     """Map CLC polygon indices × land slope × effective soil group to rows."""
-    def __init__(self, clc, ref, include_buffer, overrides, cancelled, *, coarse=False):
+    def __init__(self, clc, ref, include_buffer, overrides, cancelled):
         source = _reference(clc.crs_wkt, 'CLC2000', metric=True)
         if not ref.IsSame(source):
             raise ValueError('El recorte CLC2000 y la cuenca deben compartir el CRS.')
@@ -195,22 +267,34 @@ class _Classes:
                         fractions[identifiers[code]]=item.fractions
                     if option is None:
                         self.notes[identifiers[code]] = f'CLC {code} sin correspondencia en la tabla SNCZI.'
-                    elif option.note:
-                        self.notes[identifiers[code]] = option.note
+                    else:
+                        notes = [option.note] if option.note else []
+                        component_rules = [use for use, _ in getattr(item, 'fractions', ())] or [option]
+                        disputed = {use.key.split('-R')[0].split('-N')[0] for use in component_rules}
+                        if disputed & {'21100-viveros', '21220'}:
+                            notes.append('Atención: SNCZI histórico asigna 0 mm a viveros y otras zonas de irrigación; '
+                                         'la 5.2-IC actualizada en 2018 modifica esos valores '
+                                         '(BOE-A-2018-7489). Se conserva la tabla SNCZI seleccionada.')
+                        if notes:
+                            self.notes[identifiers[code]] = ' '.join(notes)
                 shape = ogr.CreateGeometryFromWkb(bytes(item.geometry_wkb))
                 if shape is None or shape.IsEmpty():
                     raise ValueError('El recorte CLC2000 contiene una geometría vacía.')
                 yield identifiers[code], shape
 
         self.strict = _vector(ref, features(clc.features))
-        self.edges = None
         self.cancelled = cancelled
-        if coarse and identifiers:
-            self.edges = _vector(ref, ((1, f.GetGeometryRef().Boundary()) for f in self.strict.GetLayer(0)))
+        _verify_partition(self.strict, cancelled)
+        self.edges = _vector(ref, ((1, f.GetGeometryRef().Boundary()) for f in self.strict.GetLayer(0)))
         self.buffer = (_vector(ref, features(clc.buffered_features))
                        if include_buffer and clc.buffered_features else None)
+        self.buffer_edges = None
+        if self.buffer is not None:
+            _verify_partition(self.buffer, cancelled)
+            self.buffer_edges = _vector(ref, ((1, f.GetGeometryRef().Boundary())
+                                              for f in self.buffer.GetLayer(0)))
         self.observed = set()
-        self.dual = self.missing_slope = self.missing_soil = self.missing_clc = False
+        self.dual = self.missing_slope = self.missing_soil = self.missing_clc = self.conflicting_clc = False
         # 0 is reserved for unclassified pixels in all lookup arrays.
         self.lookup = np.zeros((len(self.options), 3, 5), np.uint32)
         self.labels = [None]
@@ -243,18 +327,16 @@ class _Classes:
                 self.lookup[i, 2] = self.lookup[i, 0]
         self.values = np.array([_NODATA] + [r['po'] for r in self.labels[1:]], np.float32)
 
-    def classify(self, gt, width, height, weights, soil, slope, basin):
+    def classify(self, gt, width, height, weights, soil, slope, basin,
+                 *, outline=None, outline_weights=None):
+        from .internal_po_mixed import mix_cells
         inside = weights > 0
         clc = _burn(self.strict, gt, width, height)
-        # When a manually drawn limit cuts a pixel whose centre is outside,
-        # prefer a touching in-basin class over any class from the buffer.
-        fringe = inside & (weights < -gt[1] * gt[5]) & (clc == 0)
-        if np.any(fringe):
-            clc[fringe] = _burn(self.strict, gt, width, height, touched=True)[fringe]
-        if self.buffer is not None:
-            clc[~inside] = _burn(self.buffer, gt, width, height)[~inside]
-        else:
-            clc[~inside] = 0
+        clc[~inside] = 0
+        context = np.zeros_like(inside)
+        if self.buffer is not None and outline_weights is not None:
+            context = ~inside & (outline_weights > 0)
+            clc[context] = _burn(self.buffer, gt, width, height)[context]
         self.observed.update(np.unique(clc[inside]))
         group = np.zeros(clc.shape, np.uint8)
         valid = np.isin(soil, (1, 2, 3, 4))
@@ -268,17 +350,20 @@ class _Classes:
         tier = np.where(np.isfinite(slope), steep.astype(np.uint8), 2)
         self.missing_slope |= bool(np.any(inside & self.needs_slope[clc] & (tier == 2)))
         result = self.lookup[clc, tier, group]
-        if self.edges is not None:
-            from .internal_po_mixed import mix_cells
-            edges = _burn(self.edges, gt, width, height, touched=True) != 0
-            result = result.astype(np.uint32)
-            initial = len(self.labels)
-            mix_cells(self, gt, weights, edges, tier, group, result, basin, self.cancelled)
-            if len(self.labels) > initial:
-                self.values = np.append(self.values, np.array(
-                    [r['po'] for r in self.labels[initial:]], np.float32))
-            inside = inside & ~edges
-        self.missing_clc |= bool(np.any(inside & (clc == 0)))
+        cell_area = -gt[1] * gt[5]
+        edges = (_burn(self.edges, gt, width, height, touched=True) != 0) | (inside & (weights < cell_area))
+        initial = len(self.labels)
+        mix_cells(self, gt, weights, edges, tier, group, result, basin, self.cancelled)
+        if np.any(context):
+            exterior = np.where(context, outline_weights, 0.)
+            exterior_edges = ((_burn(self.buffer_edges, gt, width, height, touched=True) != 0)
+                              | (context & (exterior < cell_area)))
+            mix_cells(self, gt, exterior, exterior_edges, tier, group, result,
+                      outline, self.cancelled, vector=self.buffer, analytical=False)
+        if len(self.labels) > initial:
+            self.values = np.append(self.values, np.array(
+                [r['po'] for r in self.labels[initial:]], np.float32))
+        self.missing_clc |= bool(np.any(inside & ~edges & (clc == 0)))
         return result
 
     def warnings(self, soil_method='hysogs'):
@@ -290,7 +375,9 @@ class _Classes:
         if self.missing_soil:
             notes.append('Hay celdas sin un grupo hidrológico válido de ' + ('HYSOGs.' if soil_method=='hysogs' else 'IGME-Permeabilidad.'))
         if self.missing_clc:
-            notes.append('Hay celdas sin cobertura de CLC2000.')
+            notes.append('Hay celdas sin cobertura completa de usos del suelo.')
+        if self.conflicting_clc:
+            notes.append('Se excluyen celdas con usos del suelo solapados incompatibles.')
         return list(dict.fromkeys(notes))
 
 
@@ -344,8 +431,8 @@ class _Totals:
         stats = _result(path, area)
         grid_note, mix_note = _GRID_NOTE, _MIX_NOTE
         if soil_method == 'igme':
-            grid_note = ('CLC2000 por centro de celda y grupos IGME-Permeabilidad por centro de celda. '
-                         'Mapa litológico 1:200.000: equivalencia A–D de SIOSE2CN; no aumenta la resolución de origen.')
+            grid_note = ('Uso del suelo ponderado por superficie; grupos IGME-Permeabilidad por centro de celda (en bordes sin centro interior, grupo dominante con cobertura completa). '
+                         'Mapa de permeabilidad 1:200.000: equivalencia A–D de SIOSE2CN; no aumenta la resolución de origen.')
             mix_note = _MIX_NOTE.replace('HYSOGs', 'IGME-Permeabilidad')
             notes = ['IGME: alta/muy alta → A; media → B; baja → C; muy baja → D. Agua y solapes no clasificados.', *notes]
         if mixed:
@@ -362,6 +449,14 @@ class _Totals:
         stats.update(covered_area_m2=covered, coverage_fraction=covered/area, pixel_count=self.pixels,
                      valid_area_m2=valid, valid_fraction=valid/area)
         if valid > 0:
+            # The detailed table decomposes mixed cells and SIOSE mosaics.
+            # Reject any mismatch between table, valid footprint and raster.
+            table_area = math.fsum(details.values())
+            table_sum = math.fsum(key[-1] * m2 for key, m2 in details.items())
+            raster_sum = math.fsum(po * m2 for (_, po), m2 in pixels.items())
+            if (not math.isclose(table_area, valid, rel_tol=1e-7, abs_tol=1e-5)
+                    or not math.isclose(table_sum, raster_sum, rel_tol=1e-7, abs_tol=1e-5)):
+                raise ValueError('La tabla de usos no reproduce la superficie o el Po del ráster.')
             summary = weighted_summary([po for _, po in pixels], list(pixels.values()))
             stats.update(mean_mm=summary.pop('mean_mm'), statistics=summary,
                          status='ok' if valid == area else 'partial')
@@ -416,11 +511,11 @@ def _write(directory, analysis, dem_path, soil_path, clc, target, buffer_metres,
         soil = _soil_grid(soil_source, gt, width, height, analysis.crs_wkt)
     else:
         raise ValueError('Criterio de grupos hidrológicos desconocido.')
-    # At 100 m and above even whole parcels can miss every pixel centre.
-    # Retain the fast path for the fine DEMs and the original grid for edits.
-    coarse = min(gt[1], -gt[5]) >= 100 or getattr(clc, 'fractional_edges', False)
-    classes = _Classes(clc, ref, bool(buffer_metres), overrides, cancelled, coarse=coarse)
+    # Resolve boundary cells at every grid resolution for CLC and SIOSE.
+    # A thin parcel must not disappear merely because it misses pixel centres.
+    classes = _Classes(clc, ref, bool(buffer_metres), overrides, cancelled)
     weights = _Weights(basin, ref, gt)
+    display_weights = _Weights(outline, ref, gt) if buffer_metres and classes.buffer is not None else None
     totals = _Totals(classes.labels)
     token = uuid4().hex
     source = index = None
@@ -440,14 +535,20 @@ def _write(directory, analysis, dem_path, soil_path, clc, target, buffer_metres,
             transform = _origin(gt, x, y)
             overlap = weights.block(transform, w, h, cancelled)
             slope = _slope(dem, x0+x, y0+y, w, h, gt)
+            context = display_weights.block(transform, w, h, cancelled) if display_weights else None
             if soil_method == 'igme':
                 groups = _burn(igme_inside, transform,w,h)
-                if igme_buffer is not None:
+                _igme_fringe(igme_inside, groups, overlap, transform, basin, cancelled)
+                if igme_buffer is not None and context is not None:
                     outside = overlap == 0
-                    groups[outside] = _burn(igme_buffer,transform,w,h)[outside]
+                    exterior = np.where(outside, context, 0.)
+                    external_groups = _burn(igme_buffer,transform,w,h)
+                    _igme_fringe(igme_buffer, external_groups, exterior, transform, outline, cancelled)
+                    groups[outside] = external_groups[outside]
             else:
                 groups = _read(soil.GetRasterBand(1), x, y, w, h)
-            codes = classes.classify(transform, w, h, overlap, groups, slope, basin)
+            codes = classes.classify(transform, w, h, overlap, groups, slope, basin,
+                                     outline=outline, outline_weights=context)
             if (source.GetRasterBand(1).WriteArray(classes.values[codes], x, y) not in (0, None)
                     or index.GetRasterBand(1).WriteArray(codes, x, y) not in (0, None)):
                 raise OSError('Error al escribir un bloque del Po interno.')

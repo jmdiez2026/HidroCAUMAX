@@ -1,4 +1,4 @@
-"""Area-weighted CLC polygons inside coarse DEM cells.
+"""Area-weighted land-use polygons inside DEM cells at every resolution.
 
 The group and slope are still those measured on the DEM grid. The fractional
 areas describe actual land-cover boundaries, not artificial subdivisions of
@@ -33,9 +33,11 @@ def _intersections(layer, pixel, lookup, observed):
         yield label, shape.GetArea(), shape
 
 
-def mix_cells(classes, gt, weights, edges, tier, group, codes, basin, cancelled):
-    """Split only cell boundaries crossed by a CLC polygon inside the basin."""
-    layer = classes.strict.GetLayer(0)
+def mix_cells(classes, gt, weights, edges, tier, group, codes, basin, cancelled,
+              *, vector=None, analytical=True):
+    """Split cells crossed by a land-use or mask boundary; avoid inventing data."""
+    layer = (classes.strict if vector is None else vector).GetLayer(0)
+    observed = classes.observed if analytical else set()
     try:
         for n, (r, c) in enumerate(zip(*np.nonzero((weights > 0) & edges & (group > 0)))):
             if n % 32 == 0:
@@ -44,15 +46,29 @@ def mix_cells(classes, gt, weights, edges, tier, group, codes, basin, cancelled)
             if weights[r, c] < -gt[1] * gt[5]:
                 pixel = pixel.Intersection(basin)
             lookup = classes.lookup[:, tier[r, c], group[r, c]]
-            pieces = list(_intersections(layer, pixel, lookup, classes.observed))
+            pieces = list(_intersections(layer, pixel, lookup, observed))
             total = math.fsum(area for _, area, _ in pieces)
+            # A gap can numerically cancel an overlap. Test the actual union,
+            # not only the sum of the areas of classes.
+            union = None
+            if len(pieces) > 1:
+                union = pieces[0][2]
+                for _, _, shape in pieces[1:]:
+                    union = union.Union(shape)
+                if not math.isclose(total, union.GetArea(), abs_tol=1e-5, rel_tol=1e-8):
+                    if analytical:
+                        classes.conflicting_clc = True
+                    codes[r, c] = 0
+                    continue
             if not pieces or not math.isclose(total, weights[r, c], abs_tol=1e-5, rel_tol=1e-8):
                 # Never spread a known value over an unsurveyed part of a cell.
-                classes.missing_clc = True
+                if analytical:
+                    classes.missing_clc = True
                 codes[r, c] = 0
                 continue
             if any(not label for label, _, _ in pieces):
-                classes.missing_slope |= bool(tier[r, c] == 2)
+                if analytical:
+                    classes.missing_slope |= bool(tier[r, c] == 2)
                 codes[r, c] = 0
                 continue
             if len(pieces) == 1:

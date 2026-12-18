@@ -34,3 +34,5 @@ La fuente CLC2018 se utiliza como indicio de familia, no como una validación in
 ## Estado de validación
 
 Se han comprobado las definiciones y campos de los servicios públicos. Las pruebas programáticas reproducen polígonos, declaraciones y coberturas auxiliares sintéticas; la consulta HTTP end-to-end y su cobertura efectiva en todas las regiones requieren comprobarse en una instalación QGIS con acceso a estos servidores. No es una homologación oficial ni una calibración mediante cuencas reales. Donde no exista información compatible o sea insuficiente, se conserva una hipótesis explícita o se requiere ajuste. El contraste hidrológico real se reserva para la fase autorizada por el usuario.
+
+- [Precisión y controles de generación de P₀ CLC/SIOSE (1.0.194)](precision_generacion_po.md).
