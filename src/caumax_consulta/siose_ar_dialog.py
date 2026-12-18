@@ -22,7 +22,7 @@ def _isolate_rule_note(box, field, coverage):
         nonlocal previous
         current = box.currentData()
         drafts[previous] = field.text()
-        if coverage == 105 or '21100-viveros' in (previous, current):
+        if coverage == 105 or coverage in WATER_GUIDANCE or '21100-viveros' in (previous, current):
             field.setText(drafts.get(current, ''))
         previous = current
 

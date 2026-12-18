@@ -208,6 +208,12 @@ class BasinAnalysisTabTests(unittest.TestCase):
             self.assertEqual(field.text(), '')
             self.assertTrue(field.property('required'))
             other = table.cellWidget(1, 3)
+            other_note = table.cellWidget(1, 5)
+            self.assertEqual(other_note.text(), 'Ficha del embalse')
+            other.setCurrentIndex(other.findData('51120'))
+            self.assertEqual(other_note.text(), '')
+            other.setCurrentIndex(other.findData('51220'))
+            self.assertEqual(other_note.text(), 'Ficha del embalse')
             other.setCurrentIndex(other.findData('51120'))
             with patch.object(QMessageBox, 'warning') as warning:
                 button.click()
@@ -220,8 +226,8 @@ class BasinAnalysisTabTests(unittest.TestCase):
         for dialog in self.dialogs:
             with self.subTest(source=dialog.query.source_kind), patch.object(QDialog, 'exec_', inspect):
                 notes = {}
-                chosen = review(dialog, inventory, notes, approved={pool: '14220'},
-                                prior_reasons={pool: 'Antigua ficha del recinto'})
+                chosen = review(dialog, inventory, notes, approved={pool: '14220', channel: '51220'},
+                                prior_reasons={pool: 'Antigua ficha del recinto', channel: 'Ficha del embalse'})
                 self.assertEqual(chosen, {pool: '51210', channel: '51120'})
                 self.assertEqual(notes[pool], why)
                 self.assertFalse(notes[channel].startswith(AUTO_PREFIXES))
