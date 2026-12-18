@@ -80,7 +80,7 @@ class SoilBasinDialogTests(unittest.TestCase):
                     self.assertTrue(summary.run(), summary.error)
                     summary.finished(True)
                     table = widget.soil_groups_table
-                    self.assertEqual({table.item(row, 0).text() for row in range(table.rowCount())}, {'C', 'B/D'})
+                    self.assertEqual([table.item(row, 0).text() for row in range(table.rowCount())], list('ABCD'))
                     for row in range(table.rowCount()):
                         for column in (1, 2):
                             self.assertEqual(table.item(row, column).textAlignment(), Qt.AlignCenter)
@@ -99,8 +99,12 @@ class SoilBasinDialogTests(unittest.TestCase):
                     self.assertEqual(layer.renderer().type(), 'paletted')
                     self.assertLess(layer.renderer().opacity(), 1.)
                     classes = {int(item.value): item.color.getRgb() for item in layer.renderer().classes()}
-                    self.assertEqual(classes[3], (49, 74, 160, 255))
-                    self.assertEqual(classes[12], (118, 212, 81, 255))
+                    self.assertEqual(set(classes), {1, 2, 3, 4})
+                    self.assertEqual([item.label for item in layer.renderer().classes()], list('ABCD'))
+                    self.assertEqual(len(set(classes.values())), 4)
+                    clip = gdal.Open(str(task.destination))
+                    self.assertEqual(set(np.unique(clip.ReadAsArray())) - {0}, {3, 4})
+                    clip = None
                     self.assertTrue(widget.soil_groups_export_button.isEnabled())
                     node.setExpanded(True)
                     layers_after_clip = set(self.project.mapLayers())
@@ -202,7 +206,7 @@ class SoilBasinDialogTests(unittest.TestCase):
                     QTest.mouseClick(canvas.viewport(), Qt.LeftButton, Qt.NoModifier,
                                      QPoint(round(pixel.x()), round(pixel.y())))
                     run(controller._selection_task)
-                    self.assertEqual(table.item(table.selectionModel().selectedRows()[0].row(), 0).text(), 'B/D')
+                    self.assertEqual(table.item(table.selectionModel().selectedRows()[0].row(), 0).text(), 'D')
                     self.assertTrue(controller._highlight.asGeometry().contains(QgsGeometry.fromPointXY(point)))
                     self.assertAlmostEqual(controller._highlight.asGeometry().area() + c_area,
                                            dialog.analysis.area_m2)

@@ -486,8 +486,10 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         self.assertTrue(self.widget.soil_groups_status_label.isHidden())
         self.assertEqual([table.horizontalHeaderItem(i).text() for i in range(3)],
                          ['Grupo', 'Superficie (km²)', 'Superficie (%)'])
-        self.assertEqual([table.item(0, column).text() for column in range(3)], ['B/D', '2,12', '14,85'])
-        self.assertEqual([table.item(1, column).text() for column in range(3)], ['Sin datos', '12,13', '85,15'])
+        # Undrained B/D belongs to D. Missing area remains in the denominator.
+        self.assertEqual([[table.item(row, column).text() for column in range(3)]
+                          for row in range(table.rowCount())],
+                         [['A', '0', '0'], ['B', '0', '0'], ['C', '0', '0'], ['D', '2,12', '14,85']])
         button_width = self.widget._control_width(self.widget.soil_groups_clip_button)
         margins = -self.widget._group_inner_width(self.widget.p0_group, 0)
         width = max(700, table.width() + button_width + margins + 80)
@@ -513,17 +515,18 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         QTest.mouseClick(table.viewport(), Qt.LeftButton,
                          pos=table.visualItemRect(table.item(0, 1)).center())
         self.assertEqual([index.row() for index in table.selectionModel().selectedRows()], [0])
-        self.widget.select_soil_group('Sin datos')
-        self.assertEqual([index.row() for index in table.selectionModel().selectedRows()], [1])
-        self.assertEqual(list(selections), [['B/D'], ['Sin datos']])
+        self.assertFalse(self.widget.select_soil_group('Sin datos'))
+        self.assertTrue(self.widget.select_soil_group('D'))
+        self.assertEqual([index.row() for index in table.selectionModel().selectedRows()], [3])
+        self.assertEqual(list(selections), [['A'], ['D']])
         analyses = QSignalSpy(self.widget.soil_analysis_changed)
         self.widget.set_analysis(self.analysis)
-        self.assertEqual(table.rowCount(), 2)
+        self.assertEqual(table.rowCount(), 4)
         other = SimpleNamespace(fingerprint=FINGERPRINT_B, basin=SimpleNamespace(area_m2=2_500.0))
         self.widget.set_analysis(other)
         self.assertTrue(table.isHidden())
         self.assertEqual(table.rowCount(), 0)
-        self.assertEqual(list(selections), [['B/D'], ['Sin datos'], [None]])
+        self.assertEqual(list(selections), [['A'], ['D'], [None]])
         self.assertEqual(self.widget.soil_groups_status_label.text(), 'Pendiente de cálculo.')
         self.widget.set_analysis(None)
         self.assertEqual(list(analyses), [[self.analysis], [other], [None]])

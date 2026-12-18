@@ -121,8 +121,14 @@ class BasinAnalysisTabTests(unittest.TestCase):
         self.assertEqual(groups.checks['hysogs'].accessibleName(), 'Grupos hidrológicos HYSOGs')
         self.assertEqual(groups.checks['igme'].accessibleName(), 'Grupos hidrológicos IGME-Permeabilidad')
         self.assertTrue(groups.buttons.exclusive())
-        self.assertTrue(groups.checks['hysogs'].isChecked())
+        self.assertTrue(groups.checks['igme'].isChecked())
+        self.assertFalse(groups.checks['hysogs'].isChecked())
+        # The fixture supplies HYSOGs, so select that comparison explicitly.
+        groups.checks['hysogs'].click()
         self.assertTrue(groups.table.isVisible())
+        self.assertEqual([groups.table.item(i, 0).text() for i in range(groups.table.rowCount())],
+                         list('ABCD'))
+        groups.checks['igme'].click()
         pair = hydrology.layout().itemAt(hydrology.layout().indexOf(groups) - 1).layout()
         self.assertIs(pair.itemAt(0).widget(), hydrology.siose_widget)
         self.assertIs(pair.itemAt(1).widget(), hydrology.clc2000_widget)
@@ -155,9 +161,9 @@ class BasinAnalysisTabTests(unittest.TestCase):
         self.assertFalse(hydrology.clc2000_widget.table.isVisible())
         self.assertFalse(hydrology.po_internal_table.isVisible())
         self.assertTrue(hydrology.po_source_checks['internal'].isVisible())
-        self.assertEqual(table.rowCount(), 2)
+        self.assertEqual(table.rowCount(), 4)
         self.assertEqual({table.item(row, 0).text(): table.item(row, 2).text()
-                          for row in range(table.rowCount())}, expected_soils)
+                          for row in range(table.rowCount())}, {'A': '0', 'B': '0', **expected_soils})
 
     def _assert_chart_export(self, export):
         button = export.button
@@ -278,7 +284,7 @@ class BasinAnalysisTabTests(unittest.TestCase):
                             self._assert_morphology_page(dialog)
                         elif index == 3:
                             self.assertEqual(visible_sections, (hydrology,))
-                            expected_soils = {'C': '40', 'B/D': '60'} if snczi else {'C': '33,33', 'B/D': '66,67'}
+                            expected_soils = {'C': '40', 'D': '60'} if snczi else {'C': '33,33', 'D': '66,67'}
                             self._assert_runoff_page(hydrology, expected_soils)
                         elif index == 5:
                             self.assertEqual(visible_sections, (climate,))
