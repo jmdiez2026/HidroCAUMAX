@@ -113,6 +113,30 @@ with TemporaryDirectory() as tmp:
         print(n,ui.text.text() if n=='siose' else w._internal_panel.interpretation.text())
     assert sum(not v.isHidden() for v in [ui.panel,w._internal_panel,*w.po_reference_panels.values()])==1
     assert sum(not v.isHidden() for v in w._po_action_bars.values())==1
+    row = w._po_action_rows[n]
+    export = {'siose': ui.export, 'internal': w.po_internal_export_button,
+              'adr100': w.po_export_button, 'miteco500': w.po_miteco_export_button}[n]
+    clip_button = {'siose': ui.clip, 'internal': w.po_internal_clip_button,
+            'adr100': w.po_clip_button, 'miteco500': w.po_miteco_clip_button}[n]
+    assert clip_button.text() == 'Recortar capa Po'
+    assert row.indexOf(w.po_comparison_row) == row.indexOf(export)+1
+    assert w.po_comparison_row.parent() is w._po_action_bars[n]
+    assert w.po_satellite_check.parent() is w.po_comparison_row
+ # Keep the outline and source result fixed but change the MDT metadata:
+ # the active detail task must be replaced, not reuse the previous breakdown.
+ ref=w.po_reference_panels['miteco500']
+ old_key=ref._context_grid
+ analysis.cell_width=analysis.cell_height=2
+ w.set_analysis(analysis)
+ wait()
+ assert ref._context_grid!=old_key and ref._context_grid[1:]==(2,2)
+ assert ref.table._rows and all(row['po']==18 for row in ref.table._rows)
+ assert not w._state.get('po_internal_result') and not w._state.get('po_siose_result')
+ # Restore the original grid's results before testing map selection.
+ analysis.cell_width=analysis.cell_height=5
+ w.set_analysis(analysis)
+ ui.accept_result(result,0,clip,'')
+ w.set_internal_po_result(clc_result['stats'],dict(rows=clc_result['rows']))
  w.po_source_checks['siose'].click()
  from caumax_consulta.po_pick import matching_rows
  from qgis.core import QgsPointXY,QgsCoordinateReferenceSystem
@@ -177,6 +201,7 @@ with TemporaryDirectory() as tmp:
  compare.sync()
  assert w.po_comparison_row.isEnabled()
  original=list(root.layerOrder())
+ initial_visibility={l.id():root.findLayer(l.id()).isVisible() for l in original}
  for custom in (False,True):
     root.setHasCustomLayerOrder(custom)
     if custom:
@@ -198,13 +223,13 @@ with TemporaryDirectory() as tmp:
         for v in (0,100,23+i):
             w.po_transparency.setValue(v)
             assert abs(crop.renderer().opacity()-(1-v/100))<1e-6
-            assert w.po_transparency_percent.text()==f'{v} %'
+            assert not hasattr(w, 'po_transparency_percent')
         assert all(abs(l.renderer().opacity()-values[l.id()])<1e-6 for l in original if l!=crop)
     w.po_satellite_check.click()
     wait()
     assert list(root.layerOrder())==order
     assert not compare.saved
-    assert all(root.findLayer(l.id()).isVisible() for l in original)
+    assert {l.id():root.findLayer(l.id()).isVisible() for l in original}==initial_visibility
  root.setHasCustomLayerOrder(False)
  group=root.addGroup('Fondo de prueba')
  bg=QgsRasterLayer(str(d/'b.tif'),'Satélite existente','gdal')

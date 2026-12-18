@@ -70,7 +70,7 @@ class PoReferencePanel(QWidget):
         super().__init__(parent)
         self._title = title
         self._source = source
-        self._context = self._task = None
+        self._context = self._context_grid = self._task = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(3)
@@ -117,10 +117,15 @@ class PoReferencePanel(QWidget):
         self.summary.setVisible(self.details_button.isChecked() and bool(self.summary.text()))
 
     def set_context(self, analysis, result, internal):
-        if self._context and self._context[0] is analysis and self._context[1:] == (result, internal):
-            return
+        from .basin_hydrology import basin_fingerprint
+        grid = ((basin_fingerprint(analysis), getattr(analysis, 'cell_width', None),
+                 getattr(analysis, 'cell_height', None)) if analysis is not None else None)
+        if (self._context and self._context[0] is analysis and self._context[1:] == (result, internal)
+                and self._context_grid == grid):
+            return False
         self.cancel()
         self._context = (analysis, result, internal)
+        self._context_grid = grid
         self.table.set_rows([])
         self.summary.clear()
         self.summary.hide()
@@ -132,6 +137,7 @@ class PoReferencePanel(QWidget):
             self.details_button.setChecked(False)
         elif self.details_button.isChecked():
             self._expand(True)
+        return True
 
     def _expand(self, opened):
         if not opened:

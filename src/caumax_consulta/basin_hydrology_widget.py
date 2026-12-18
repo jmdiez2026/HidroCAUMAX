@@ -741,6 +741,7 @@ class BasinHydrologyWidget(QWidget):
     def __init__(self,parent=None):
         super().__init__(parent)
         self._analysis = None
+        self._po_analysis_grid = None
         self._state = None
         self._updating = False
         self._busy = False
@@ -833,11 +834,11 @@ class BasinHydrologyWidget(QWidget):
         self.coverage_label.setWordWrap(True)
         # All sources share one visible action bar.
         # Each source retains its independent controls, signals and state.
-        self.po_clip_button = QPushButton('Recorte capa Po', self.p0_group)
+        self.po_clip_button = QPushButton('Recortar capa Po', self.p0_group)
         self.po_export_button = QPushButton('Exportar', self.p0_group)
         for control, asset, tip in (
             (self.po_clip_button, 'recorte_po_modelo2.svg',
-             'Recortar esta capa de P₀ con la divisoria activa.' + _CLIP_TOGGLE_TIP),
+             'Recortar el ráster P₀ seleccionado con la divisoria del MDT activo.' + _CLIP_TOGGLE_TIP),
             (self.po_export_button, 'exportar_po_modelo2.svg',
              'Exportar el recorte de P₀ como GeoTIFF con la resolución del ráster en el nombre.')):
             control.setIcon(QIcon(str(Path(__file__).parent / 'assets' / asset)))
@@ -862,6 +863,9 @@ class BasinHydrologyWidget(QWidget):
         self._build_extra_po_controls('po500')
         self._build_extra_po_controls('po_internal')
         self._po_buttons = []
+        self._po_action_rows = {}
+        self._po_toolbar_width = None
+        self._po_toolbar_fit_key = None
         self._po_action_bars = {source: self._build_po_action_bar(kind)
                                 for source, kind in _PO_SOURCES.items()}
         self._fit_p0_controls(self._group_inner_width(self.p0_group, self.width()))
@@ -1086,6 +1090,7 @@ class BasinHydrologyWidget(QWidget):
                 row.addWidget(control)
             row.addStretch()
             layout.addLayout(row)
+            self._po_action_rows[next(source for source, value in _PO_SOURCES.items() if value == kind)] = row
         bar.hide()
         return bar
 
@@ -1725,6 +1730,7 @@ class BasinHydrologyWidget(QWidget):
             if control.minimumWidth() != control_width:
                 control.setMinimumWidth(control_width)
         p0_width = self._group_inner_width(self.p0_group, width)
+        self._po_toolbar_width = p0_width
         self._fit_p0_controls(p0_width)
         self._fit_soil_groups_controls(p0_width)
         if self._internal_enabled:
@@ -1833,6 +1839,47 @@ class BasinHydrologyWidget(QWidget):
                 layout.addWidget(bar, start + 4, 0, 1, 2 if side_by_side else 1)
             layout.setColumnStretch(0, 1)
             layout.setColumnStretch(1, int(side_by_side))
+        if self._internal_enabled and hasattr(self, 'po_comparison_row'):
+            self._fit_po_toolbar(min(width, self._po_toolbar_width or width))
+
+    def _fit_po_toolbar(self, width):
+        # Keep all requested controls on one line at ordinary dialogue widths.
+        # Compact only this action row, not the table or the source titles.
+        active = self.selected_po_source()
+        key = (width, active, self.font().toString())
+        if self._po_toolbar_fit_key == key:
+            return
+        self._po_toolbar_fit_key = key
+        # Size hidden bars before they become visible; Qt otherwise expands
+        # the parent briefly on a source switch with a wider old font.
+        for source in (*[s for s in self._po_action_rows if s != active], active):
+            row = self._po_action_rows[source]
+            controls = [row.itemAt(i).widget() for i in range(row.count())]
+            controls = [v for v in controls if v is not None and v is not self.po_comparison_row]
+            font = QFont(self.font())
+            size = font.pointSizeF()
+            if size <= 0:
+                size = max(8.5, font.pixelSize() * .75)
+            size = min(size, 10.0)
+            while True:
+                font.setPointSizeF(size)
+                for control in (*controls, self.po_transparency_label, self.po_satellite_check):
+                    if control.font() != font:
+                        control.setFont(font)
+                    if isinstance(control, QPushButton):
+                        control.setMinimumWidth(max(control.minimumSizeHint().width(), control.sizeHint().width()))
+                        control.setFixedHeight(max(24, control.minimumSizeHint().height()))
+                    elif isinstance(control, QLineEdit):
+                        control.setFixedWidth(control.fontMetrics().horizontalAdvance('10000 m') + 10)
+                needed = (sum(self._control_width(control) for control in controls)
+                          + self._control_width(self.po_transparency_label)
+                          + self._control_width(self.po_satellite_check)
+                          + self.po_transparency.minimumWidth() + 2*self.po_comparison_row.layout().spacing()
+                          + row.spacing() * (len(controls)+1))
+                if needed <= width or size <= 8.5:
+                    break
+                size = max(8.5, size - .25)
+            row.invalidate()
 
     def _fit_precipitation_queries(self, width):
         layout = self._query_layout
@@ -1926,6 +1973,7 @@ class BasinHydrologyWidget(QWidget):
     def set_analysis(self,analysis,state=_NOT_GIVEN):
         if analysis is None:
             self._analysis = None
+            self._po_analysis_grid = None
             self._state = None
             self.set_internal_po_status('Selecciona una cuenca para calcular Po.')
             self._reset_torrentiality()
@@ -1938,6 +1986,9 @@ class BasinHydrologyWidget(QWidget):
             self.changed.emit()
             return
         fingerprint,area = _fingerprint(analysis),_area(analysis)
+        grid = (getattr(analysis, 'cell_width', None), getattr(analysis, 'cell_height', None))
+        grid_changed = self._po_analysis_grid != grid
+        self._po_analysis_grid = grid
         if state is not _NOT_GIVEN and state is not None:
             restored = _normalise(state)
             self._check_identity(restored,fingerprint,area)
@@ -1945,10 +1996,16 @@ class BasinHydrologyWidget(QWidget):
               and self._state['basin_fingerprint'] == fingerprint):
             self._check_identity(self._state,fingerprint,area)
             self._analysis = analysis
-            if self._internal_enabled:
-                self.siose_controls.refresh(self._state)
-            self._refresh_internal_caption()
-            self._sync_busy()
+            if self._internal_enabled and grid_changed:
+                # The fixed reference rasters can reuse the same polygon's
+                # means, but the variable-grid products cannot.
+                info = self._state.get('po_internal_info') or {}
+                self._state.pop('po_internal_result', None)
+                self._state['po_internal_info'] = {'overrides': info.get('overrides', {})}
+                if info.get('buffer_metres'):
+                    self._state['po_internal_info']['buffer_metres'] = info['buffer_metres']
+                self.set_internal_po_status('Pendiente de cálculo en la resolución del MDT activo.')
+            self._refresh()
             self.soil_analysis_changed.emit(analysis)
             return
         else:
@@ -2319,8 +2376,7 @@ class BasinHydrologyWidget(QWidget):
                     ref.details_button.setChecked(False)
                     ref.set_context(None,None,None)
                 else:
-                    changed=not ref._context or ref._context[0] is not self._analysis or ref._context[1:]!=(record,stats)
-                    ref.set_context(self._analysis,record,stats)
+                    changed = ref.set_context(self._analysis, record, stats)
                     if changed and ref.details_button.isEnabled():
                         ref.details_button.setChecked(True)
                 if not ref.table._rows:
@@ -2343,6 +2399,9 @@ class BasinHydrologyWidget(QWidget):
             with QSignalBlocker(check):
                 check.setChecked(source == selected)
             self._po_action_bars[source].setVisible(source == selected)
+        if self._internal_enabled:
+            from .po_comparison import attach_row
+            attach_row(self, selected)
         self._fit_p0_controls(self._group_inner_width(self.p0_group, self.width()))
         records = state.get('rainfall_results', {})
         external = state.get('rainfall_overrides', {})

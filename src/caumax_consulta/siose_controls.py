@@ -1,7 +1,7 @@
 """One active P0 source, four independent results and two land-cover panels."""
 from pathlib import Path
 from uuid import uuid4
-from qgis.PyQt.QtCore import Qt
+from qgis.PyQt.QtCore import Qt, QTimer
 from qgis.PyQt.QtWidgets import (QCheckBox,QFileDialog,QGroupBox,QHBoxLayout,QLabel,
     QMenu,QMessageBox,QPushButton,QSpinBox,QToolButton,QVBoxLayout,QWidget)
 from qgis.core import QgsProject,QgsRasterLayer
@@ -111,12 +111,21 @@ class SioseControls:
         self.ids={}
         self.project=QgsProject.instance()
         self.recheck=None
+        self.auto_task=None
+        self.auto_key=None
+        self.auto_status=''
+        self.approved_log=None
+        self.vector_edited=False
+        self.auto_timer=QTimer(w)
+        self.auto_timer.setSingleShot(True)
+        self.auto_timer.timeout.connect(self.auto_recalculate)
         self.style=None
         bar=QWidget(w.p0_group)
         row=QHBoxLayout(bar)
         row.setContentsMargins(0,0,0,0)
         row.setSpacing(2)
         w._po_action_bars['siose']=bar
+        w._po_action_rows['siose']=row
         self.buffer=QCheckBox('Buffer',bar)
         self.distance=QSpinBox(bar)
         self.distance.setRange(1,10000)
@@ -175,7 +184,7 @@ class SioseControls:
         self.parent=c.dialog
         for button,method in ((self.box.wms_button,self.wms),(self.box.clip_button,self.load),
                               (self.box.edit_button,self.vector_edit),(self.box.export_button,self.vector_export),
-                              (self.clip,self.run),(self.calculate,self.run),
+                              (self.clip,self.recortar),(self.calculate,self.run),
                               (self.edit,self.raster_edit),(self.export,self.raster_export)):
             button.clicked.connect(lambda _,fn=method:self.call(fn))
         self.box.buffer_changed.connect(self.show_ring)
@@ -198,7 +207,7 @@ class SioseControls:
         prefix='po_'+source
         record=self.w._state.get(prefix+'_result')
         if not record:
-            if source=='siose':
+            if source=='siose' and not self.schedule_auto():
                 self.call(self.run)
             return
         path=Path(record['source_path'])
@@ -251,6 +260,9 @@ class SioseControls:
         a=w._analysis
         key=(state.get('basin_fingerprint'),getattr(a,'cell_width',None),getattr(a,'cell_height',None))
         if self.key!=key:
+            self.cancel_auto()
+            self.auto_key=None
+            self.auto_status=''
             self.inventory=self.ring=self.path=None
             self.key=key
             for name in ('po','vector','ring'):
@@ -264,6 +276,10 @@ class SioseControls:
             self.box.edit_button.setText('Editar capa')
             self.box.set_status('Fuente: SIOSE AR · IGN')
         info=state.get('po_siose_info',{})
+        if info.get('log'):
+            self.approved_log=info['log']
+            if (state.get('po_siose_result') or {}).get('edited_clip_path'):
+                self.vector_edited=True
         if info and tuple(info.get('resolution',()))!=key[1:]:
             state.pop('po_siose_result',None)
             state.pop('po_siose_info',None)
@@ -282,17 +298,140 @@ class SioseControls:
         self.text.setText(interpret_internal_po(stats,info))
         self.explain.setVisible(bool(self.text.text()))
         self.status.setText('Las mezclas se desglosan por superficie. El mapa señala el polígono compartido.' if rows else
-                            'Calcule P₀ con un GeoPackage SIOSE AR y confirme las equivalencias.')
+                            self.auto_status or 'Calcule P₀ con un GeoPackage SIOSE AR y confirme las equivalencias.')
         self.actions(state)
         if self.recheck and self.recheck[0]!=active:
             self.recheck[1].cancel()
             self.recheck=None
+        if active!='siose':
+            self.cancel_auto()
+            self.auto_key=None
+        elif not stats:
+            self.schedule_auto()
+
+    def cancel_auto(self):
+        self.auto_timer.stop()
+        if self.auto_task is not None:
+            self.auto_task.cancel()
+            self.auto_task=None
+
+    def schedule_auto(self):
+        if not self.controller or not self.approved_log or not self.w._analysis:
+            return False
+        if self.auto_task is None and self.auto_key!=self.key:
+            self.auto_timer.start(0)
+        return True
+
+    def auto_recalculate(self):
+        # A previous supervised calculation supplies the provenance. Never
+        # silently choose a new SNCZI class or discard a modified cover.
+        if (not self.controller or self.controller._disposed or
+                self.w.selected_po_source()!='siose' or
+                (self.w._state or {}).get('po_siose_result') or self.auto_key==self.key):
+            return
+        parent=self.parent
+        if (self.w._busy or getattr(parent,'_resolution_pending',False) or
+                getattr(parent,'_surface_pending',False) or getattr(parent,'_saving_project',False)):
+            self.auto_timer.start(250)
+            return
+        analysis=parent.analysis
+        if analysis is None or not getattr(parent,'_surface_valid',False):
+            return
+        from qgis.PyQt import sip
+        from qgis.core import QgsApplication,QgsTask
+        from .siose_ar_dialog import read_approved_rules,write_approved_po
+        from .siose_layers import load_pair,layer_for
+        from .map_services import soil_reference_path
+        from .storage_layout import results_directory
+        self.auto_key=self.key
+        key=self.key
+        target=None
+        try:
+            record,approved,reasons=read_approved_rules(self.approved_log)
+            # Old logs cannot attest that a vector working copy was unedited.
+            if record.get('vector_edited') is not False or self.vector_edited:
+                raise ValueError('Revise una vez el recorte SIOSE AR anterior antes de recalcular automáticamente.')
+            path=Path(record['source'])
+            dem=Path(str(parent.query.dem_path).split('|',1)[0])
+            soil=getattr(getattr(parent,'_soil_basin_controller',None),'project_source',None) or soil_reference_path(self.project,'groups')
+            if not path.is_file() or not dem.is_file() or not soil or not Path(soil).is_file():
+                raise ValueError('Se necesita el GeoPackage previamente revisado, el MDT activo y HYSOGs.')
+            source_stat=path.stat()
+            if record.get('source_identity') != [source_stat.st_size,source_stat.st_mtime_ns]:
+                raise ValueError('El GeoPackage ha cambiado o carece de identificación previa. Revise las equivalencias.')
+            metres=self.distance.value() if self.buffer.isChecked() else 0
+            context_metres=max(self.distance.value(),1)
+            folder=results_directory('PoRecortes',create=True)
+            folder.mkdir(parents=True,exist_ok=True)
+            target=folder / f'Po_SIOSE_AR_{uuid4().hex}.tif'
+            clip=target.with_suffix('.recorte.tif')
+            log=target.with_suffix('.siose.json')
+        except (OSError,ValueError,TypeError,KeyError) as error:
+            self.auto_status=str(error)
+            self.status.setText(self.auto_status)
+            return
+        def discard():
+            from .po_clip import discard_crop_output
+            for file in (target,target.with_suffix('.classes.tif'),clip):
+                discard_crop_output(file)
+            log.unlink(missing_ok=True)
+        def work(task):
+            pair=load_pair(str(path),analysis,context_metres,task.isCanceled)
+            ring=pair[1] if metres else None
+            keys=set(pair[0][2]) | (set(ring[2]) if ring else set())
+            missing=keys-approved.keys()
+            if missing:
+                return pair,None,len(missing)
+            result=write_approved_po(analysis,dem,soil,str(path),pair[0],ring,
+                {k:approved[k] for k in keys},{k:reasons[k] for k in keys},target,metres,task.isCanceled)
+            return pair,result,0
+        def finished(error,result=None):
+            if (sip.isdeleted(self.w) or self.controller._disposed or self.auto_task is not job or
+                    self.key!=key or self.parent.analysis is not analysis or self.w.selected_po_source()!='siose'):
+                discard()
+                return
+            self.auto_task=None
+            if error or not result:
+                discard()
+                self.auto_status='No se pudo recalcular el P₀ SIOSE AR: '+str(error or 'cancelado')
+            else:
+                pair,stats,missing=result
+                try:
+                    self.path,self.metres=str(path),context_metres
+                    self.inventory,self.ring=pair
+                    self.publish('vector',layer_for(pair[0],analysis,'HidroCAUMAX · SIOSE AR · Cuenca'))
+                    self.box.set_status(f'SIOSE AR · {len(pair[0][0])} polígonos · {context_metres} m de contexto')
+                    self.box.buffer_check.setToolTip(f'Franja exterior de {context_metres} m. Se excluye de la media.')
+                    if missing:
+                        self.auto_status=f'{missing} combinaciones SIOSE AR requieren supervisión. Pulse Calcular / ajustar uso.'
+                    elif stats['stats']['mean_mm'] is None:
+                        discard()
+                        self.auto_status='No se encuentran celdas válidas para el P₀ SIOSE AR.'
+                    else:
+                        self.auto_status=''
+                        self.accept_result(stats,metres,clip,log)
+                        return
+                except (ValueError,RuntimeError,OSError) as exc:
+                    discard()
+                    self.auto_status=str(exc)
+            self.status.setText(self.auto_status)
+            self.actions(self.w._state or {})
+        job=QgsTask.fromFunction('HidroCAUMAX · Recalcular P₀ SIOSE AR',work,on_finished=finished)
+        self.auto_task=job
+        self.auto_status='Recalculando P₀ SIOSE AR con las equivalencias supervisadas…'
+        self.status.setText(self.auto_status)
+        self.actions(self.w._state or {})
+        if not QgsApplication.taskManager().addTask(job):
+            self.auto_task=None
+            self.auto_status='No se pudo iniciar el recálculo de P₀ SIOSE AR.'
+            self.status.setText(self.auto_status)
+            self.actions(self.w._state or {})
 
     def actions(self,state):
         w=self.w
         stats=state.get('po_siose_result')
         info=state.get('po_siose_info',{})
-        ready=bool(state and w._analysis and not w._busy)
+        ready=bool(state and w._analysis and not w._busy and self.auto_task is None)
         self.clip.setEnabled(ready)
         self.calculate.setEnabled(ready)
         self.box.set_actions_enabled(clip=ready,edit=ready and bool(self.inventory),
@@ -346,6 +485,8 @@ class SioseControls:
         if self.layer('ring'):
             self.project.removeMapLayer(self.ids.pop('ring'))
         self.path,self.metres=path,metres
+        self.approved_log=None
+        self.vector_edited=False
         self.inventory,self.ring=pair
         self.box.buffer_check.setChecked(False)
         self.box.buffer_check.setToolTip(f'Franja exterior de {metres} m. Se excluye de la media.')
@@ -389,6 +530,7 @@ class SioseControls:
         if not layer.commitChanges():
             raise ValueError(' '.join(layer.commitErrors()))
         self.inventory=inventory
+        self.vector_edited=True
         self.box.edit_button.setText('Editar capa')
         self.invalidate()
         if self.w.selected_po_source()=='siose':
@@ -406,7 +548,24 @@ class SioseControls:
                 raise ValueError('Elija un GeoPackage nuevo.')
             export_layer(layer,path,self.project)
 
+    def recortar(self):
+        if self.w.selected_po_source()!='siose':
+            return
+        info=(self.w._state or {}).get('po_siose_info',{})
+        wanted=self.distance.value() if self.buffer.isChecked() else 0
+        if info and Path(info.get('clip','')).is_file() and wanted==info.get('buffer_metres'):
+            layer=self.layer('po')
+            if layer:
+                self.project.removeMapLayer(self.ids.pop('po'))
+            else:
+                self.display(info['clip'],wanted)
+            return
+        self.run()
+
     def run(self):
+        self.cancel_auto()
+        self.auto_key=self.key
+        self.auto_status=''
         from .siose_ar_dialog import calculate
         from .siose_layers import from_layer,load_pair
         if not self.inventory and not self.load():
@@ -472,7 +631,7 @@ class SioseControls:
         info=(self.w._state or {}).get('po_siose_info',{})
         metres=info.get('buffer_metres')
         if self.buffer.isChecked() and info and metres!=self.distance.value():
-            self.status.setText('Pulse Recorte capa Po para calcular la nueva franja.')
+            self.status.setText('Pulse Recortar capa Po para calcular la nueva franja.')
         if self.layer('po') and metres:
             layer=self.layer('po')
             layer.renderer().setAlphaBand(-1 if self.buffer.isChecked() else 2)

@@ -360,6 +360,7 @@ class InternalPoController(QObject):
 
     def dispose(self):
         self._disposed = True
+        self.widget.siose_controls.cancel_auto()
         if self.widget.siose_controls.recheck:
             self.widget.siose_controls.recheck[1].cancel()
             self.widget.siose_controls.recheck=None

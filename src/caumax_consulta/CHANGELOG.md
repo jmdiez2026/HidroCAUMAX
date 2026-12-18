@@ -1,3 +1,10 @@
+# HidroCAUMAX 1.0.176 · Recortar capa Po y tabla de la fuente activa (18/12/2026)
+
+- En Umbral Po el botón **Recortar capa Po** actúa exclusivamente sobre la fuente seleccionada y la divisoria activa. Tras Exportar, en la misma línea, se sitúan **Transparencia**, su control horizontal (izquierda opaca, derecha transparente) y **Google Satellite**, sin indicador porcentual visible.
+- El desglose de las referencias se actualiza al seleccionar otra fuente, cambiar el MDT o modificar la divisoria, aun si el contorno coincide. Las tablas de CLC y SIOSE AR no reutilizan resultados de otra malla.
+- SIOSE AR reutiliza el GeoPackage y las equivalencias supervisadas del registro de cálculo cuando se elige otro MDT. Si faltan firmas de cobertura, el fichero ha cambiado o no se puede certificar que el recorte anterior no fue editado, solicita revisión antes de generar otro P₀. Las decisiones previas se ofrecen en esa revisión.
+- Pruebas QGIS: `tests/check_po_four_sources.py`, `tests/check_siose_automatic_mdt.py`, `tests/check_reference_po_basin_mask.py` y `tests/check_internal_po_mdt_grid.py`.
+
 # HidroCAUMAX 1.0.175 · Recorte de las referencias de P₀ según la divisoria (18/12/2026)
 
 - MITECO conserva la malla original de 500 × 500 m y AdrLBallesteros la de 100 × 100 m. Las medias y demás estadísticos ponderan la superficie de cada celda nativa intersectada por la divisoria sin suavizar del MDT activo; cambiar únicamente la resolución de visualización no altera P₀.

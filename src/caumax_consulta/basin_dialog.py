@@ -2196,6 +2196,9 @@ class BasinDialog(QDialog):
             self._auto_hydrology_timer.start(0)
 
     def _po_action(self, source, action):
+        # Ignore a queued button signal from a source which is no longer active.
+        if source != self.basin_hydrology_widget.selected_po_source():
+            return
         kind = self._po_kind(source)
         if action == 'clip':
             self._toggle_official_crop(kind)
@@ -2290,7 +2293,7 @@ class BasinDialog(QDialog):
         is_po = kind in ('po', 'po500', 'po_internal')
         if not self._can_start_official_crop(kind):
             return
-        title = 'Recorte capa Po' if is_po else 'Recorte capa Pd-T CEDEX'
+        title = 'Recortar capa Po' if is_po else 'Recorte capa Pd-T CEDEX'
         record = self._crop_record(kind, period)
         if kind == 'pd':
             source = str(record.get('source_path') or '').split('|', 1)[0]

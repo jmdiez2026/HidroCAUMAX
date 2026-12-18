@@ -3,7 +3,7 @@ from weakref import ref
 
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QObject, QSignalBlocker, QTimer, Qt
-from qgis.PyQt.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QSlider, QWidget
+from qgis.PyQt.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QSizePolicy, QSlider, QWidget
 from qgis.core import Qgis, QgsDataSourceUri, QgsProject, QgsRasterLayer
 
 from .layer_transparency import LayerTransparency
@@ -13,30 +13,44 @@ def install_row(widget):
     row = QWidget(widget.p0_group)
     layout = QHBoxLayout(row)
     layout.setContentsMargins(0, 0, 0, 0)
-    layout.setSpacing(6)
-    layout.addWidget(QLabel('Transparencia P₀', row))
+    layout.setSpacing(3)
+    label = QLabel('Transparencia', row)
+    layout.addWidget(label)
+    widget.po_transparency_label = label
     slider = QSlider(Qt.Horizontal, row)
     slider.setObjectName('HidroCAUMAXPoTransparency')
     slider.setAccessibleName('Transparencia del recorte de P₀')
     slider.setLayoutDirection(Qt.LeftToRight)
     slider.setRange(0, 100)
     slider.setToolTip('0 % opaco · 100 % transparente. Solo afecta al recorte seleccionado.')
+    slider.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+    slider.setMinimumWidth(52)
     layout.addWidget(slider, 1)
-    value = QLabel('—', row)
-    value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-    value.setMinimumWidth(value.fontMetrics().horizontalAdvance('100 %') + 4)
-    layout.addWidget(value)
     satellite = QCheckBox('Google Satellite', row)
     satellite.setObjectName('HidroCAUMAXPoSatellite')
     satellite.setToolTip('Mostrar Google Satellite justo debajo de P₀. Requiere conexión a Internet.')
     layout.addWidget(satellite)
     widget.po_transparency = slider
-    widget.po_transparency_percent = value
     widget.po_satellite_check = satellite
     widget.po_comparison_row = row
     row.setEnabled(False)
-    group = widget.p0_group.layout()
-    group.insertWidget(group.indexOf(widget._po_source_layout) + 1, row)
+    row.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+    row.hide()
+
+
+def attach_row(widget, source):
+    # Place the single comparison control after Export on the active bar.
+    row = widget.po_comparison_row
+    target = widget._po_action_rows[source]
+    if target.indexOf(row) < 0:
+        current = getattr(widget, '_po_comparison_layout', None)
+        if current is not None:
+            current.removeWidget(row)
+            current.setStretch(current.count() - 1, 1)
+        target.insertWidget(target.count() - 1, row, 1)
+        target.setStretch(target.count() - 1, 0)
+        widget._po_comparison_layout = target
+    row.show()
 
 
 def _place(node, parent, index):
@@ -120,7 +134,6 @@ class PoComparison(QObject):
         if not layer or not layer.isValid() or not layer.renderer() or not self.root.findLayer(layer.id()):
             self.active_id = None
             w.po_comparison_row.setEnabled(False)
-            w.po_transparency_percent.setText('—')
             w.po_satellite_check.setChecked(False)
             return
         w.po_comparison_row.setEnabled(True)
@@ -132,7 +145,6 @@ class PoComparison(QObject):
         self.active_id = layer.id()
         with QSignalBlocker(w.po_transparency):
             w.po_transparency.setValue(opacity)
-        w.po_transparency_percent.setText(f'{opacity} %')
         if self.saved:
             if self.project.mapLayer(self.saved[0]) is None:
                 w.po_satellite_check.setChecked(False)
@@ -143,7 +155,6 @@ class PoComparison(QObject):
         layer = self.crop()
         if layer and layer.id() == self.active_id:
             self.values[self.widget.selected_po_source()] = value
-            self.widget.po_transparency_percent.setText(f'{value} %')
             LayerTransparency._apply(layer, value)
 
     def toggle(self, checked):

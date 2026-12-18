@@ -9,7 +9,7 @@ from .siose_ar import make_cover, propose, RULES, NAMES, ATTRS, CROPS, candidate
 from .internal_po import compute_internal_po
 
 
-def review(parent, inventory, reasons=None):
+def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None):
     _, _, areas, total = inventory
     dlg = QDialog(parent)
     dlg.setWindowTitle('P₀ · Revisar SIOSE AR y equivalencias SNCZI')
@@ -50,9 +50,10 @@ def review(parent, inventory, reasons=None):
             item.setToolTip(text)
             table.setItem(i,j,item)
         keys = candidate_keys(key)
-        default = propose(key)[1]
+        default = (approved or {}).get(key) or propose(key)[1]
         note = notes[key] = QLineEdit()
         note.setPlaceholderText('Fuente y fecha' if 47 in flags else 'Observaciones')
+        note.setText((prior_reasons or {}).get(key, ''))
         table.setCellWidget(i,5,note)
         box = boxes[key] = QComboBox()
         box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
@@ -140,6 +141,71 @@ def _run(parent, title, function):
     return result
 
 
+def write_approved_po(analysis, dem, soil, path, inside, ring, selected, reasons,
+                      target, metres, cancelled, *, vector_edited=False):
+    """Generate a fresh native-MDT P₀ and preserve the approved SNCZI decisions."""
+    log = target.with_suffix('.siose.json')
+    clip = target.with_suffix('.recorte.tif')
+    if log.exists() or clip.exists():
+        raise ValueError('Elija otro nombre para conservar las equivalencias existentes.')
+    areas = dict(inside[2])
+    if ring:
+        for key in ring[2]:
+            areas.setdefault(key, 0.)
+    inventory = (inside[0], inside[1], areas, inside[3])
+    if set(selected) != set(areas) or any(v not in RULES for v in selected.values()):
+        raise ValueError('Hay coberturas SIOSE AR sin una equivalencia supervisada.')
+    from .po_clip import clip_po_to_basin
+    cover=make_cover(inside,{k:selected[k] for k in inside[2]},analysis.crs_wkt)
+    if ring:
+        extra=make_cover(ring,{k:selected[k] for k in ring[2]},analysis.crs_wkt)
+        for feature in extra.features:
+            feature.po_code='buffer_'+feature.po_code
+        cover.buffered_features=extra.features
+    result = compute_internal_po(analysis,dem,soil,cover,target,buffer_metres=metres,cancelled=cancelled)
+    clip_po_to_basin(str(target),analysis.geometry_wkb,analysis.crs_wkt,clip,
+                     kind='po_internal',buffer_metres=metres,buffer_all_touched=True,cancelled=cancelled)
+    for section in (result, result['stats']):
+        section['notes'] = [note.replace('CLC2000 por centro de celda','SIOSE AR por superficie')
+                            .replace('CLC2000','SIOSE AR') for note in section['notes']]
+    source_stat=Path(path).stat()
+    record = dict(source=str(path), source_identity=[source_stat.st_size,source_stat.st_mtime_ns],
+        dem=str(dem), soil=str(soil), result=result,
+        vector_edited=bool(vector_edited),
+        method='SIOSE AR · ponderación de P₀ por fracción de cobertura · SNCZI Anejo II Tabla 2',
+        rules=[dict(coverage=k[0], attributes=k[1], uses=k[2] if len(k)>2 else (),
+                   crop_group=crop_group(k), conflicts=conflicts(k), candidates=propose(k)[0],
+                   proposed_rules=candidate_keys(k), justification=reasons[k],
+                   outside_proposal=v not in candidate_keys(k), rule=v, clc=RULES[v].code,
+                   description=RULES[v].label,
+                   flat_abcd=RULES[v].flat.values, steep_abcd=RULES[v].steep.values, area_m2=inventory[2][k])
+               for k,v in selected.items()])
+    with log.open('x',encoding='utf-8') as stream:
+        json.dump(record,stream,ensure_ascii=False,indent=2)
+    return result
+
+
+def read_approved_rules(log):
+    """Reuse only explicitly approved signatures from the existing log."""
+    with Path(log).open(encoding='utf-8') as stream:
+        record = json.load(stream)
+    selected, reasons = {}, {}
+    for item in record['rules']:
+        key = (int(item['coverage']), tuple(item['attributes']))
+        if item.get('uses') or item.get('crop_group') is not None:
+            key += (tuple(item.get('uses', ())),)
+        if item.get('crop_group') is not None:
+            key += (int(item['crop_group']),)
+        value = item['rule']
+        reason = item.get('justification', '')
+        if value not in RULES or key in selected and selected[key] != value:
+            raise ValueError('Equivalencia SIOSE AR guardada no válida o contradictoria.')
+        if (value not in candidate_keys(key) or value == '33400' or 47 in key[1]) and not reason.strip():
+            raise ValueError('Falta la justificación de una equivalencia SIOSE AR guardada.')
+        selected[key], reasons[key] = value, reason
+    return record, selected, reasons
+
+
 def calculate(controller):
     from .map_services import soil_reference_path
     parent = controller.dialog
@@ -162,7 +228,15 @@ def calculate(controller):
                 areas.setdefault(k,0.)
         inventory=(inside[0],inside[1],areas,inside[3])
         reasons = {}
-        selected = review(parent,inventory,reasons)
+        approved, prior_reasons = {}, {}
+        if ui.approved_log:
+            try:
+                previous, choices, justifications = read_approved_rules(ui.approved_log)
+                if Path(previous['source']).resolve() == Path(path).resolve():
+                    approved, prior_reasons = choices, justifications
+            except (ValueError, KeyError, OSError, TypeError):
+                pass
+        selected = review(parent,inventory,reasons,approved=approved,prior_reasons=prior_reasons)
         if not selected:
             return
         name, _ = QFileDialog.getSaveFileName(parent,'Guardar P₀ SIOSE AR','Po_SIOSE_AR.tif','GeoTIFF (*.tif)')
@@ -176,31 +250,8 @@ def calculate(controller):
         if log.exists() or clip.exists():
             raise ValueError('Elija otro nombre para conservar las equivalencias existentes.')
         def work(task):
-            from .po_clip import clip_po_to_basin
-            cover=make_cover(inside,{k:selected[k] for k in inside[2]},analysis.crs_wkt)
-            if ring:
-                extra=make_cover(ring,{k:selected[k] for k in ring[2]},analysis.crs_wkt)
-                for feature in extra.features:
-                    feature.po_code='buffer_'+feature.po_code
-                cover.buffered_features=extra.features
-            result = compute_internal_po(analysis,dem,soil,cover,target,buffer_metres=metres,cancelled=task.isCanceled)
-            clip_po_to_basin(str(target),analysis.geometry_wkb,analysis.crs_wkt,clip,
-                             kind='po_internal',buffer_metres=metres,buffer_all_touched=True,cancelled=task.isCanceled)
-            for section in (result, result['stats']):
-                section['notes'] = [note.replace('CLC2000 por centro de celda','SIOSE AR por superficie')
-                                    .replace('CLC2000','SIOSE AR') for note in section['notes']]
-            record = dict(source=path, dem=str(dem), soil=str(soil), result=result,
-                method='SIOSE AR · ponderación de P₀ por fracción de cobertura · SNCZI Anejo II Tabla 2',
-                rules=[dict(coverage=k[0], attributes=k[1], uses=k[2] if len(k)>2 else (),
-                           crop_group=crop_group(k), conflicts=conflicts(k), candidates=propose(k)[0],
-                           proposed_rules=candidate_keys(k), justification=reasons[k],
-                           outside_proposal=v not in candidate_keys(k), rule=v, clc=RULES[v].code,
-                           description=RULES[v].label,
-                           flat_abcd=RULES[v].flat.values, steep_abcd=RULES[v].steep.values, area_m2=inventory[2][k])
-                       for k,v in selected.items()])
-            with log.open('x',encoding='utf-8') as stream:
-                json.dump(record,stream,ensure_ascii=False,indent=2)
-            return result
+            return write_approved_po(analysis, dem, soil, path, inside, ring, selected, reasons,
+                                     target, metres, task.isCanceled, vector_edited=ui.vector_edited)
         result = _run(parent,'Calculando el ráster P₀ SIOSE AR…',work)
         if result is None or parent.analysis is not analysis:
             return
