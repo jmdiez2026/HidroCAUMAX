@@ -66,9 +66,10 @@ class ToolbarTests(unittest.TestCase):
     def test_toolbar_includes_native_shortcuts_and_locality_is_last(self):
         p = self.plugin
         self.assertEqual(p._toolbar.objectName(), 'HidroCAUMAXToolbar')
-        expected = [p.action, p.free_basin_action, p.reference_action, p.satellite_action, p.open_action, p.clear_layers_action, p.update_action, p.help_action]
+        expected = [p.action, p.free_basin_action, p.satellite_action, p.open_action, p.clear_layers_action, p.update_action, p.help_action]
         self.assertEqual(p._toolbar.toolButtonStyle(), Qt.ToolButtonTextBesideIcon)
-        self.assertEqual([a.iconText() for a in expected], ['HidroCAUMAX v.1.0', 'Delineado Cuenca', 'Capas', 'Satélite', 'Abrir', 'Limpiar', 'Actualizar', 'Ayuda'])
+        self.assertEqual([a.iconText() for a in expected], ['HidroCAUMAX v.1.0', 'Delineado Cuenca', 'Satélite', 'Abrir', 'Limpiar', 'Actualizar', 'Ayuda'])
+        self.assertNotIn(p.reference_action, p._toolbar.actions())
         self.assertEqual(p._toolbar.actions(), expected[:1] + [p.max_flow_action, p.rational_menu_action] + expected[1:] + [p._locality_action])
         for action, caption in (
                 (p.max_flow_action, 'Mapa de Máximos'),
@@ -380,7 +381,9 @@ class ToolbarTests(unittest.TestCase):
             active.pixelColor(x, y).rgba() != muted.pixelColor(x, y).rgba()
             for y in range(min(active.height(), muted.height()))
             for x in range(min(active.width(), muted.width()))))
-        QTest.mouseClick(button, Qt.LeftButton)
+        with patch.object(p._map_services, 'load') as load:
+            QTest.mouseClick(button, Qt.LeftButton)
+        load.assert_called_once()
         self.load_native_layers.assert_called_once()
         self.assertFalse(p._enabled)
         self.assertEqual(p.action.icon().pixmap(32, 32, QIcon.Normal).toImage(), muted)
@@ -395,12 +398,13 @@ class ToolbarTests(unittest.TestCase):
         plugin._updates.check.side_effect = lambda manual=False: order.append(('actualizar', manual))
         self.load_native_layers.side_effect = lambda *args: order.append('capas')
         button = plugin._toolbar.widgetForAction(plugin.action)
-        QTest.mouseClick(button, Qt.LeftButton)
-        self.assertEqual(order, [('actualizar', True), 'capas'])
-        # During results migration the update action is intentionally disabled.
-        plugin.update_action.setEnabled(False)
-        QTest.mouseClick(button, Qt.LeftButton)
-        self.assertEqual(order, [('actualizar', True), 'capas', 'capas'])
+        with patch.object(plugin._map_services, 'load', side_effect=lambda: order.append('referencias')):
+            QTest.mouseClick(button, Qt.LeftButton)
+            self.assertEqual(order, [('actualizar', True), 'capas', 'referencias'])
+            # During results migration the update action is intentionally disabled.
+            plugin.update_action.setEnabled(False)
+            QTest.mouseClick(button, Qt.LeftButton)
+        self.assertEqual(order, [('actualizar', True), 'capas', 'referencias', 'capas', 'referencias'])
 
     def test_logo_restores_tools_and_repeated_clicks_never_disable_them(self):
         p = self.plugin
@@ -471,7 +475,7 @@ class ToolbarTests(unittest.TestCase):
 
     def test_reference_action_tracks_real_project_state_and_external_removals(self):
         p = self.plugin
-        button = p._toolbar.widgetForAction(p.reference_action)
+        button = p.reference_action
         project = QgsProject.instance()
         self.assertTrue(p.reference_action.isCheckable())
         self.assertFalse(p.reference_action.isChecked())
@@ -493,34 +497,34 @@ class ToolbarTests(unittest.TestCase):
         self.assertTrue(button.isEnabled())
         self.assertFalse(button.isChecked())
 
-    def test_reference_button_can_cancel_then_reload_and_remove_from_toolbar(self):
+    def test_reference_menu_can_cancel_then_reload_and_remove(self):
         p = self.plugin
         loader = p._map_services
-        button = p._toolbar.widgetForAction(p.reference_action)
+        button = p.reference_action
         project = QgsProject.instance()
         loader.services = (next(s for s in maps.WMS_SERVICES if s.service_id == 'corine'),)
         loader.layer_factory = Mock(side_effect=lambda uri, title, provider:
             QgsVectorLayer('Point?crs=EPSG:25830', title, 'memory'))
         manager = SimpleNamespace(addTask=Mock())
         with patch.object(maps.QgsApplication, 'taskManager', return_value=manager), patch.object(loader, '_bar', return_value=None):
-            QTest.mouseClick(button, Qt.LeftButton)
+            button.trigger()
             self.assertTrue(loader.busy)
             self.assertTrue(button.isEnabled())
             self.assertTrue(button.isChecked())
             self.assertIn('Cancelar', button.toolTip())
             canceled = next(iter(loader._tasks))
-            QTest.mouseClick(button, Qt.LeftButton)
+            button.trigger()
             self.assertTrue(canceled.isCanceled())
             self.assertFalse(loader.busy)
             self.assertFalse(button.isChecked())
             # A retry while the provider is retiring resets the optimistic QAction check.
-            QTest.mouseClick(button, Qt.LeftButton)
+            button.trigger()
             self.assertEqual(manager.addTask.call_count, 1)
             self.assertFalse(button.isChecked())
             self.assertFalse(canceled.run())
             canceled.finished(False)
             for _ in range(2):
-                QTest.mouseClick(button, Qt.LeftButton)
+                button.trigger()
                 task = next(iter(loader._tasks))
                 self.assertTrue(task.run())
                 task.finished(True)
@@ -531,11 +535,11 @@ class ToolbarTests(unittest.TestCase):
                 self.assertIsNotNone(group)
                 self.assertFalse(group.isExpanded())
                 self.assertTrue(group.itemVisibilityChecked())
-                QTest.mouseClick(button, Qt.LeftButton)
+                button.trigger()
                 self.assertFalse(loader.has_references)
                 self.assertFalse(button.isChecked())
                 self.assertFalse(project.mapLayers())
-        self.assertEqual(loader.layer_factory.call_count, 2)
+        self.assertEqual(loader.layer_factory.call_count, 4)
 
     def test_unload_removes_toolbar_and_reload_does_not_duplicate_it(self):
         p = self.plugin

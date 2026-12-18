@@ -201,7 +201,7 @@ class ReferenceLayerTests(unittest.TestCase):
         self.assertIsNone(root.findGroup('SoilGrids · Textura superficial (0–5 cm)'))
         self.assertIs(self.project.mapLayer(manual.id()), manual)
         self.assertEqual([layer.customProperty(maps.SERVICE_PROPERTY)
-                          for layer in maps.reference_layers(self.project)], ['corine'])
+                          for layer in maps.reference_layers(self.project)], ['corine', 'corine'])
 
     def test_hysogs_keeps_an_original_geotiff_palette(self):
         dataset = gdal.Open(self.path, gdal.GA_Update)
@@ -348,9 +348,43 @@ class ReferenceLayerTests(unittest.TestCase):
         self.assertIs(self.project.mapLayer(foreign.id()), foreign)
         self.assertEqual(clear_delineation_layers(self.project), 0)
         self.assertEqual(len(self.project.mapLayers()), self.total + 1)
-        land = groups['corine'].layer()
-        self.assertIn('SIOSE de Alta Resolución 2017', land.metadata().abstract())
-        self.assertIn('no descarga un ráster local', land.metadata().abstract())
+        land = groups['corine']
+        self.assertEqual(land.name(), 'Uso del Suelo')
+        self.assertEqual([node.name() for node in land.children()],
+                         ['Corine Land Cover · 1:100.000', 'SIOSE AR · 1:1.000-5.000'])
+        self.assertIn('CORINE Land Cover 2018', land.children()[0].layer().metadata().abstract())
+        self.assertIn('SIOSE de Alta Resolución 2017', land.children()[1].layer().metadata().abstract())
+        for node in land.children():
+            self.assertIn('no descarga un ráster local', node.layer().metadata().abstract())
+
+    def test_existing_flat_corine_is_regrouped_and_siose_added_once(self):
+        service = maps.WMS_SERVICES[-1]
+        root = self.project.layerTreeRoot().addGroup(maps.ROOT_TITLE)
+        root.setCustomProperty(maps.ROOT_PROPERTY, 'v1')
+        old = QgsRasterLayer(self.path, 'Corine Land Cover · Ocupación del suelo', 'gdal')
+        old.setCustomProperty(maps.SERVICE_PROPERTY, 'corine')
+        old.setCustomProperty(maps.LAYER_PROPERTY, 'land_cover')
+        self.project.addMapLayer(old, False)
+        node = root.addLayer(old)
+        node.setItemVisibilityChecked(True)
+        report = maps.load_reference_layers(self.project, services=(service,), layer_factory=self.layer_factory)
+        self.assertEqual((report.added, report.existing, report.failed), (1, 1, 0))
+        group = root.findGroup('Uso del Suelo')
+        self.assertEqual([node.name() for node in group.children()],
+                         ['Corine Land Cover · 1:100.000', 'SIOSE AR · 1:1.000-5.000'])
+        self.assertIs(group.children()[0].layer(), old)
+        self.assertTrue(group.children()[0].isVisible())
+        self.assertFalse(group.children()[1].isVisible())
+        self.assertEqual(len(root.children()), 1)
+        uri = QgsDataSourceUri()
+        uri.setEncodedUri(maps.build_wms_uri(service, service.layers[0]))
+        self.assertEqual(uri.param('layers'), 'corine2018')
+        uri.setEncodedUri(maps.build_wms_uri(service, service.layers[1]))
+        self.assertEqual(uri.param('layers'), maps.CURRENT_LAYER_NAME)
+        self.assertEqual(uri.param('url'), maps.CURRENT_WMS_URL)
+        self.assertEqual(maps.load_reference_layers(self.project, services=(service,),
+            layer_factory=self.layer_factory).added, 0)
+
 
     def test_repeat_moves_existing_block_above_caumax_without_recreating_layers(self):
         self.load()
@@ -456,17 +490,20 @@ class ReferenceLayerTests(unittest.TestCase):
     def test_requested_single_layers_are_direct_and_legacy_wrappers_migrate_without_duplicates(self):
         services=(maps.AEMET_SERVICE,maps.GOOGLE_SERVICE,maps.WMS_SERVICES[1],maps.WMS_SERVICES[-1])
         with patch.object(maps, 'FLAT_SERVICE_IDS', frozenset()):
-            maps.load_reference_layers(self.project,services=services,layer_factory=self.layer_factory)
+            maps.load_reference_layers(self.project,services=services,layer_factory=self.layer_factory,
+                station_factory=lambda title, cancelled: QgsVectorLayer('Point?crs=EPSG:4326', title, 'memory'))
         root, wrappers=self.groups()
         self.assertTrue(all(isinstance(n,QgsLayerTreeGroup) for n in root.children()))
         old_ids=set(self.project.mapLayers())
         wrappers['pfafstetter'].children()[0].setItemVisibilityChecked(True)
         self.assertFalse(wrappers['pfafstetter'].itemVisibilityChecked())
-        report=maps.load_reference_layers(self.project,services=services,layer_factory=self.layer_factory)
+        report=maps.load_reference_layers(self.project,services=services,layer_factory=self.layer_factory,
+                station_factory=lambda title, cancelled: QgsVectorLayer('Point?crs=EPSG:4326', title, 'memory'))
         self.assertEqual(report.added,0)
         self.assertEqual(set(self.project.mapLayers()),old_ids)
-        self.assertFalse(root.findGroups())
-        self.assertEqual([n.layer().name() for n in root.children()], [s.layers[0].title for s in services if s.service_id!='google_satellite'])
+        self.assertEqual([g.name() for g in root.findGroups()], ['Uso del Suelo'])
+        self.assertEqual([n.layer().name() for n in root.children() if hasattr(n,'layer')],
+                         [s.layers[0].title for s in services if s.service_id not in ('google_satellite','corine')])
         self.assertTrue(all(not n.itemVisibilityChecked() and not n.isExpanded() for n in root.children()))
 
     def test_opening_requested_groups_collapses_children_without_changing_checks(self):
@@ -545,14 +582,14 @@ class ReferenceLayerTests(unittest.TestCase):
         self.assertFalse(loader.load())
         loop.exec_(); timer.stop()
         self.assertFalse(loader.busy, 'Background task did not finish')
-        self.assertEqual(len(self.project.mapLayers()), 1)
+        self.assertEqual(len(self.project.mapLayers()), 2)
         self.assertIsNot(self.requests[0][3], self.app.thread())
         self.assertIs(next(iter(self.project.mapLayers().values())).thread(), self.app.thread())
         self.assertEqual(self.canvas.extent(), extent)
         self.assertEqual(self.canvas.mapSettings().destinationCrs(), canvas_crs)
         self.assertEqual(self.project.crs(), project_crs)
         self.assertTrue(self.canvas_bridge.autoSetupOnFirstLayer())
-        self.assertIn('añadidas: 1', self.bar.currentItem().text())
+        self.assertIn('añadidas: 2', self.bar.currentItem().text())
         self.assertNotIn(progress_item, self.bar.items())
         self.assertEqual(len(self.bar.items()), 1)
 
@@ -613,7 +650,7 @@ class ReferenceLayerTests(unittest.TestCase):
                 task.finished(True)
             self.assertTrue(loader.has_references)
             first_ids = set(self.project.mapLayers())
-            self.assertEqual(len(first_ids), 1)
+            self.assertEqual(len(first_ids), 2)
             self.assertTrue(loader.toggle())
             self.assertFalse(loader.busy)
             self.assertFalse(loader.has_references)
@@ -626,7 +663,7 @@ class ReferenceLayerTests(unittest.TestCase):
                 self.assertTrue(task.run())
                 task.finished(True)
         self.assertTrue(loader.has_references)
-        self.assertEqual(len(self.project.mapLayers()), 1)
+        self.assertEqual(len(self.project.mapLayers()), 2)
         self.assertFalse(first_ids.intersection(self.project.mapLayers()))
         self.assertFalse(next(iter(self.project.layerTreeRoot().findLayers())).isVisible())
 

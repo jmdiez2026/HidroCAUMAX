@@ -133,7 +133,7 @@ class NativeCaumaxPlugin(QObject):
                 'No se ha podido migrar Proyectos a IC-5.2 Aplicaciones: ' + str(error),
                 level=Qgis.Warning, duration=12)
         # The logo starts the updater and delegates layer loading to CAUMAX.
-        self.action = QAction('Cargar capas CAUMAX', self.iface.mainWindow())
+        self.action = QAction('Cargar capas CAUMAX e HidroCAUMAX', self.iface.mainWindow())
         self._command_crs.bind(self.action.triggered, self._load_native_caumax_layers)
         self.iface.addPluginToMenu(self.MENU, self.action)
         self.restore_action = QAction('Restaurar herramientas HidroCAUMAX',
@@ -264,9 +264,8 @@ class NativeCaumaxPlugin(QObject):
         self.help_action.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'help_manual.svg')))
         for action, caption, tip in (
                 (self.action, 'HidroCAUMAX v.1.0',
-                 'Iniciar Actualizar y ejecutar Complementos > CAUMAX > CARGAR CAPAS CAUMAX'),
+                 'Actualizar y cargar las capas CAUMAX y las referencias HidroCAUMAX'),
                 (self.free_basin_action, 'Delineado Cuenca', 'Delimitar una cuenca desde cualquier punto del mapa con el MDT oficial'),
-                (self.reference_action, 'Capas', 'Cargar las capas de referencia HidroCAUMAX'),
                 (self.satellite_action, 'Satélite', 'Usar la divisoria actual o delimitarla a 500 × 500 m para comparar dos fechas'),
                 (self.open_action, 'Abrir',
                  'Limpiar las capas de HidroCAUMAX y elegir un JSON o un paquete .hidrocuenca. '
@@ -307,7 +306,7 @@ class NativeCaumaxPlugin(QObject):
             self._toolbar_startup_signal.connect(self._complete_startup)
 
     def _load_native_caumax_layers(self, *args):
-        """Start the regular asynchronous update before the official CAUMAX loader."""
+        """Start the updater, official CAUMAX loader and HidroCAUMAX references."""
         if self.update_action.isEnabled():
             self.update_action.trigger()
 
@@ -328,7 +327,9 @@ class NativeCaumaxPlugin(QObject):
                         QMessageBox.warning(
                             self.iface.mainWindow(), 'Cargar capas de CAUMAX',
                             'La acción CARGAR CAPAS CAUMAX está deshabilitada.')
+                    self._map_services.load()
                     return
+        self._map_services.load()
         QMessageBox.warning(
             self.iface.mainWindow(), 'Cargar capas de CAUMAX',
             'No se encuentra Complementos > CAUMAX > CARGAR CAPAS CAUMAX. '

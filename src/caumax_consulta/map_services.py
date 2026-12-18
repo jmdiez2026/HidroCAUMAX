@@ -15,6 +15,7 @@ from qgis.core import (Qgis, QgsApplication, QgsCoordinateReferenceSystem,
                        QgsDataSourceUri, QgsLayerTreeGroup, QgsPalettedRasterRenderer, QgsProject,
                        QgsRasterLayer, QgsRectangle, QgsSettings, QgsTask)
 from .improved_storage import caumax_po_500_path
+from .clc2000_wms import CURRENT_WMS_URL, CURRENT_LAYER_NAME, HISTORICAL_WMS_URL
 from .erosivity_source import (SOURCE_METADATA_URL as R_METADATA_URL,
                                SOURCE_UNITS as R_SOURCE_UNITS, WCS_URL as R_WCS_URL)
 
@@ -23,7 +24,7 @@ ROOT_TITLE = 'HidroCAUMAX · Capas de referencia'
 ROOT_PROPERTY = 'HidroCAUMAX/reference_group'
 SERVICE_PROPERTY = 'HidroCAUMAX/service_id'
 LAYER_PROPERTY = 'HidroCAUMAX/layer_id'
-FLAT_SERVICE_IDS = frozenset(('aemet', 'google_satellite', 'pfafstetter', 'corine', 'erosivity_r'))
+FLAT_SERVICE_IDS = frozenset(('aemet', 'google_satellite', 'pfafstetter', 'erosivity_r'))
 _reference_loaders = WeakSet()
 
 
@@ -250,13 +251,18 @@ WMS_SERVICES = (
                     'hidrogeología, cuencas hidrográficas y unidades hidrogeológicas. '
                     'El relleno hidrogeológico se muestra al acercarse más allá de '
                     'aproximadamente 1:1.890.000, según los límites de escala del servicio.'),
-    WmsServiceSpec('corine', 'Corine Land Cover · Ocupación del suelo',
-        'https://servicios.idee.es/wms-inspire/ocupacion-suelo',
-        (WmsLayerSpec('land_cover', 'Corine Land Cover · Ocupación del suelo',
-                     'LC.LandCoverSurfaces', 'LC.LandCoverSurfaces.Default'),),
-        description='Fuente: IGN / Sistema Cartográfico Nacional de España (SCNE), CC BY 4.0. '
-                    'Servicio multiescala: CORINE Land Cover 2018, SIOSE 2014 y '
-                    'SIOSE de Alta Resolución 2017; la información cambia con la escala.'),
+    WmsServiceSpec('corine', 'Uso del Suelo', HISTORICAL_WMS_URL,
+        (WmsLayerSpec('land_cover', 'Corine Land Cover · 1:100.000',
+                     'corine2018', 'corine', visible=False,
+                     description='CORINE Land Cover 2018 (1:100.000), capa histórica específica; '
+                                 'no cambia de inventario al ampliar el mapa.'),
+         WmsLayerSpec('siose_ar', 'SIOSE AR · 1:1.000-5.000',
+                     CURRENT_LAYER_NAME, 'LC.LandCoverSurfaces.Default',
+                     crs='EPSG:3857', visible=False, url=CURRENT_WMS_URL,
+                     description='WMS multiescala: CORINE Land Cover 2018, SIOSE 2014 y '
+                                 'SIOSE de Alta Resolución 2017 al acercarse a escalas de detalle.')),
+        visible=False,
+        description='Fuente: IGN / Sistema Cartográfico Nacional de España (SCNE), CC BY 4.0.'),
 )
 
 
@@ -481,6 +487,53 @@ def soil_reference_path(project, selection):
     return bundled if bundled is not None and bundled.is_file() else None
 
 
+def _legacy_corine_source(layer, service, spec):
+    # Old releases used the same multiscale service for the CORINE reference.
+    if service.service_id != 'corine' or spec.layer_id != 'land_cover' or layer.providerType() != 'wms':
+        return False
+    uri = QgsDataSourceUri()
+    uri.setEncodedUri(layer.source())
+    return uri.param('layers') == CURRENT_LAYER_NAME
+
+
+def _group_land_use_references(root):
+    # Move the old flat entry in-place, preserving its layer and visibility.
+    service = WMS_SERVICES[-1]
+    group = next((node for node in root.children()
+                  if isinstance(node, QgsLayerTreeGroup)
+                  and node.customProperty(SERVICE_PROPERTY, '') == service.service_id), None)
+    if group is not None:
+        group.setName(service.title)
+    for node in list(root.children()):
+        layer = node.layer() if hasattr(node, 'layer') else None
+        if layer is None or layer.customProperty(SERVICE_PROPERTY, '') != service.service_id:
+            continue
+        if group is None:
+            group = root.insertGroup(root.children().index(node), service.title)
+            group.setCustomProperty(SERVICE_PROPERTY, service.service_id)
+            group.setExpanded(False)
+            group.setItemVisibilityChecked(node.itemVisibilityChecked())
+        visible = node.itemVisibilityChecked()
+        placeholder = node.clone()
+        group.addChildNode(placeholder)
+        root.takeChild(node)
+        group.insertChildNode(group.children().index(placeholder), node)
+        group.removeChildNode(placeholder)
+        if visible:
+            group.setItemVisibilityChecked(True)
+        node.setItemVisibilityChecked(visible)
+    if group is not None:
+        titles = {spec.layer_id: spec.title for spec in service.layers}
+        for node in group.findLayers():
+            layer = node.layer()
+            if layer and layer.customProperty(SERVICE_PROPERTY, '') == service.service_id:
+                title = titles.get(layer.customProperty(LAYER_PROPERTY, ''))
+                if (title and layer.name() == 'Corine Land Cover · Ocupación del suelo'
+                        and not _legacy_corine_source(layer, service, service.layers[0])):
+                    layer.setName(title)
+    return group
+
+
 def _pending_layers(project, services):
     existing = _owned_layers(project)
     pending, failures, present = [], [], 0
@@ -488,7 +541,7 @@ def _pending_layers(project, services):
         missing = []
         for spec in service.layers:
             layer = existing.get((service.service_id, spec.layer_id))
-            if layer is None:
+            if layer is None or _legacy_corine_source(layer, service, spec):
                 missing.append(spec)
             elif layer.isValid():
                 if service.service_id == R_SERVICE.service_id:
@@ -593,6 +646,8 @@ def _prepare_layers(pending, layer_factory, cancelled=lambda: False, progress=la
                         metadata.setTitle(layer.name())
                         metadata.setAbstract(description)
                         layer.setMetadata(metadata)
+                        if service.service_id == 'corine' and spec.layer_id == 'siose_ar':
+                            layer.setCustomProperty('HidroCAUMAX/siose_wms', True)
                         if isinstance(service, (XyzServiceSpec, LocalRasterServiceSpec, WcsServiceSpec, GroupedRasterServiceSpec)) and service.attribution:
                             layer.setAttribution(service.attribution)
                             layer.setAttributionUrl(service.attribution_url)
@@ -689,6 +744,7 @@ def _root_group(project, create=True):
             parent.setIsMutuallyExclusive(True, selected)
             parent.setItemVisibilityChecked(checked)
         target.removeChildNode(placeholder)
+    _group_land_use_references(group)
     # Upgrade existing projects as well as new loads, retaining layer IDs,
     # styles and effective visibility when removing a disabled wrapper.
     for wrapper in list(group.children()):
@@ -750,7 +806,7 @@ def _publish_layers(project, prepared, services, failures=(), *, replace_local=F
         for service, spec, layer in prepared:
             key = service.service_id, spec.layer_id
             previous = existing.get(key)
-            if previous is not None and not (replace_local and isinstance(service, LocalRasterServiceSpec) or service.service_id == 'meteorology'):
+            if previous is not None and not (replace_local and isinstance(service, LocalRasterServiceSpec) or service.service_id == 'meteorology' or _legacy_corine_source(previous, service, spec)):
                 layer.deleteLater()
                 continue
             if root is None:
@@ -797,7 +853,7 @@ def _publish_layers(project, prepared, services, failures=(), *, replace_local=F
                     created.add(service.service_id)
                 groups[service.service_id] = group
             project.addMapLayer(layer, False)
-            if service.service_id == 'meteorology':
+            if service.service_id in ('meteorology', 'corine'):
                 ranks = {item.layer_id:i for i,item in enumerate(service.layers)}
                 position = next((i for i,n in enumerate(group.children())
                     if hasattr(n,'layer') and n.layer() is not None and
@@ -810,7 +866,7 @@ def _publish_layers(project, prepared, services, failures=(), *, replace_local=F
             old_node = group.findLayer(previous.id()) if previous is not None else None
             node.setItemVisibilityChecked(old_node.itemVisibilityChecked() if old_node is not None else False)
             node.setExpanded(False)
-            if previous is not None and service.service_id == 'meteorology':
+            if previous is not None and (service.service_id == 'meteorology' or _legacy_corine_source(previous, service, spec)):
                 project.removeMapLayer(previous.id())
             existing[key] = layer
             added += 1
@@ -978,8 +1034,10 @@ class ReferenceLayerLoader(QObject):
                    for group in root.findGroups(recursive=True)):
             return False
         keys = _owned_layers(self.project)
-        new_services = {CLIMATE_SERVICE.service_id, WEATHER_SERVICE.service_id}
+        new_services = {CLIMATE_SERVICE.service_id, WEATHER_SERVICE.service_id, 'corine'}
+        _root_group(self.project, create=False)
         if not any((service.service_id,spec.layer_id) not in keys
+                   or _legacy_corine_source(keys[(service.service_id,spec.layer_id)], service, spec)
                    for service in self.services for spec in service.layers
                    if service.service_id in new_services or spec.layer_id == 'permeability_200'):
             return False

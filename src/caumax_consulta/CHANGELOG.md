@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.185 · Referencias de uso del suelo (18/12/2026)
+
+- Nuevo grupo «Uso del Suelo» con «Corine Land Cover · 1:100.000» (WMS específico CORINE 2018) y «SIOSE AR · 1:1.000-5.000» (servicio multiescala IGN que visualiza SIOSE AR 2017 a escalas de detalle). No son fuentes numéricas para P₀.
+- El botón general HidroCAUMAX inicia la carga de referencias junto con CAUMAX; conserva las referencias existentes sin duplicarlas. Se retira el botón «Capas» de la barra y permanece la acción equivalente en el menú.
+- Los proyectos antiguos con CORINE independiente se reorganizan al cargar el catálogo. La capa multiescala antigua se sustituye por CORINE 2018 cuando la nueva fuente está disponible.
+
 # HidroCAUMAX 1.0.184 · CLC y MDT25 (18/12/2026)
 
 - Al seleccionar explícitamente la fuente de P₀ HidroCAUMAX CLC, se activa el MDT25 con el mismo procedimiento de descarga y delineación que el selector de resolución. Si se está consultando cobertura, espera a las opciones; si no está disponible, conserva el MDT activo e informa. Los cambios manuales posteriores de MDT y las sesiones restauradas no fuerzan volver a 25 m.
