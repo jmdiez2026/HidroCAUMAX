@@ -113,7 +113,7 @@ class HydrologicGroupsWidget(QWidget):
         outer.addWidget(self.result)
         for check in self.checks.values():
             check.toggled.connect(lambda checked: self.refresh() if checked else None)
-        self.checks['hysogs'].setChecked(True)
+        self.checks['igme'].setChecked(True)
 
     def set_hysogs_rows(self, rows):
         self.models['hysogs'], self.dual = summarize_hysogs(rows) if rows else ((), ())
@@ -136,7 +136,8 @@ class HydrologicGroupsWidget(QWidget):
         method = 'igme' if self.checks['igme'].isChecked() else 'hysogs'
         self.result.setTitle('Grupos hidrológicos del suelo · ' +
                              ('IGME-Permeabilidad' if method == 'igme' else 'HYSOGs'))
-        rows = self.models[method]
+        balance = self.models[method]
+        rows = tuple(row for row in balance if row[0] in COLORS)
         message = self.status[method]
         if method == 'igme' and self.igme_exclusions:
             message = '\n'.join(filter(None, (message, self.igme_exclusions)))
@@ -156,5 +157,5 @@ class HydrologicGroupsWidget(QWidget):
         self.table.setFixedHeight(self.table.horizontalHeader().sizeHint().height() +
             sum(self.table.rowHeight(i) for i in range(len(rows))) + 2*self.table.frameWidth())
         self.table.setVisible(bool(rows))
-        self.text.setText(interpretation(method, rows, self.dual if method == 'hysogs' else ()))
+        self.text.setText(interpretation(method, balance, self.dual if method == 'hysogs' else ()))
         self.updateGeometry()

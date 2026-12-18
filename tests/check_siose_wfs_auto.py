@@ -68,7 +68,14 @@ with TemporaryDirectory() as tmp:
     soil_widget=w.po_soil_widget
     soil_widget.layout().activate()
     for widgets in (soil_widget.checks,soil_widget.values,soil_widget.info):
-        assert widgets['hysogs'].x()==widgets['igme'].x()
+        assert widgets['hysogs'].y()==widgets['igme'].y()
+        assert widgets['hysogs'].geometry().right()<widgets['igme'].x()
+    assert soil_widget.note.isHidden() and not soil_widget.note.text()
+    assert soil_widget.apply.isHidden()
+    soil_widget.sync(dict(checked=['hysogs','igme'],active='igme'),{},None)
+    assert not soil_widget.apply.isHidden() and soil_widget.apply.currentData()=='igme'
+    assert soil_widget.note.isHidden() and not soil_widget.note.text()
+    soil_widget.sync(w.po_soil_choice(),state['po_siose_info'],state['po_siose_result'])
     assert ui.layer('po') and ui.info_button.isEnabled() and 'provisionales' in ui.status.text(),ui.status.text()
     assert ui.table.item(0,1).text()=='Uso del suelo CLC equivalente'
     assert ui.title.text()==w.po_source_checks['siose'].text()

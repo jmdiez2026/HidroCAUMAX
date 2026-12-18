@@ -54,6 +54,24 @@ class TestPoSoil(unittest.TestCase):
         self.assertIsNotNone(out['stats']['mean_mm'])
         self.assertIsNone(out['soil_comparison']['hysogs']['mean_mm'])
         self.assertTrue(out['soil_comparison']['hysogs']['error'])
+    def test_hysogs_four_groups_clip_and_selection(self):
+        from caumax_consulta.soil_basin import clip_soil_categories,hysogs_map_selection
+        import numpy as np
+        src=gdal.Open(str(self.soil),gdal.GA_Update)
+        raw=np.array([[1,2,3,4],[11,12,13,14]]*2,dtype=np.float32)
+        src.GetRasterBand(1).WriteArray(raw,2,2)
+        src=None
+        target=self.folder/'ad.tif'
+        clip_soil_categories(self.analysis,self.soil,target,summarize=True,four_groups=True)
+        raster=gdal.Open(str(target))
+        self.assertEqual(set(raster.ReadAsArray().flatten()),{1,2,3,4})
+        self.assertEqual(raster.GetRasterBand(1).GetNoDataValue(),0)
+        self.assertEqual((raster.ReadAsArray()==4).sum(),10)
+        raster=None
+        selected=hysogs_map_selection(self.analysis,self.soil,code=4,four_groups=True)
+        self.assertAlmostEqual(ogr.CreateGeometryFromWkb(selected.geometry_wkb).GetArea(),6250)
+        self.assertTrue(np.array_equal(gdal.Open(str(self.soil)).ReadAsArray()[2:6,2:6],raw))
+
     def test_choice_validated(self):
         for bad in (dict(checked=[],active='igme'), dict(checked=['hysogs'],active='igme')):
             with self.assertRaises(ValueError):normalise_choice(bad)

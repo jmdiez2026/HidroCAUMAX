@@ -12,7 +12,12 @@ assert w._internal_panel.details_button.isHidden()
 assert w.siose_controls.details.isHidden()
 assert all(p.details_button.isHidden() for p in w.po_reference_panels.values())
 panel=w.group_comparison
-assert panel.checks['hysogs'].isChecked()
+assert panel.checks['igme'].isChecked()
+panel.checks['hysogs'].click()
+w.set_soil_groups_summary([('B/D',.3,30),('A',.6,60),('Sin datos',.1,10)])
+assert [panel.table.item(i,0).text() for i in range(panel.table.rowCount())]==list('ABCD')
+assert 'Sin datos' in panel.text.text()
+assert w.soil_groups_table.rowCount()==4
 w.set_soil_groups_summary([('B/D',.3,30),('A',.7,70)])
 assert 'B/D' in panel.text.text()
 panel.set_igme_result(SimpleNamespace(rows=[SimpleNamespace(code='I-MB',family='MUY BAJA',area_km2=1.,percent=100.)]))

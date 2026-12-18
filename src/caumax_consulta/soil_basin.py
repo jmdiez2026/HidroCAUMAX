@@ -130,7 +130,7 @@ def _select_cells(band, window, transform, basin, to_basin, tolerance, summarize
     return values, selected, nodata, areas
 
 
-def _write_clip(staging, dataset, window, values, selected, nodata, palette):
+def _write_clip(staging, dataset, window, values, selected, nodata, palette, four_groups=False):
     previous_mask = gdal.GetThreadLocalConfigOption('GDAL_TIFF_INTERNAL_MASK')
     output = band = mask = None
     try:
@@ -148,7 +148,9 @@ def _write_clip(staging, dataset, window, values, selected, nodata, palette):
             if (band.SetRasterColorTable(colors) != gdal.CE_None
                     or band.SetRasterColorInterpretation(gdal.GCI_PaletteIndex) != gdal.CE_None):
                 raise ValueError('No se ha podido guardar la paleta del recorte de suelo.')
-        if not selected.all():
+        if four_groups:
+            output.SetMetadataItem('HIDROCAUMAX_DUAL_GROUPS', '11,12,13,14 -> D')
+        if four_groups or not selected.all():
             if nodata is None:
                 if values.dtype.kind == 'f':
                     nodata = float('nan')
@@ -271,7 +273,7 @@ def _vectorize_mask(mask, transform, to_basin, cancelled):
     return polygons
 
 
-def hysogs_map_selection(analysis, source_path, *, code=None, point=None, cancelled=lambda: False):
+def hysogs_map_selection(analysis, source_path, *, code=None, point=None, four_groups=False, cancelled=lambda: False):
     """Resolve a class or basin CRS click and polygonize only its area in the basin."""
     if (code is None) == (point is None):
         raise ValueError('Se requiere un grupo HYSOGs o un punto de la cuenca.')
@@ -296,6 +298,10 @@ def hysogs_map_selection(analysis, source_path, *, code=None, point=None, cancel
         to_source = osr.CoordinateTransformation(basin_crs, source_crs) if to_basin is not None else None
         code = _hysogs_at_point(band, transform, _transformed(point, to_source))
     values, valid, _ = _read_soil_values(band, window)
+    if four_groups:
+        values[np.isin(values, (11,12,13,14))] = 4
+        if code in (11,12,13,14):
+            code = 4
     if code == HYSOGS_NO_DATA:
         mask = valid & np.isin(values, _HYSOGS_CODES)
     else:
@@ -315,7 +321,7 @@ def hysogs_map_selection(analysis, source_path, *, code=None, point=None, cancel
 
 
 def clip_soil_categories(analysis, source_path, destination, *, summarize=False,
-                        palette=None, cancelled=lambda: False):
+                        palette=None, four_groups=False, cancelled=lambda: False):
     """Keep the original grid and palette, weight class areas inside the basin."""
     _check_cancelled(cancelled)
     target = Path(destination)
@@ -337,7 +343,14 @@ def clip_soil_categories(analysis, source_path, destination, *, summarize=False,
     staging = Path(staging_name)
     checked = None
     try:
-        _write_clip(staging, dataset, window, values, selected, nodata, palette)
+        if four_groups:
+            selected &= np.isin(values, _HYSOGS_CODES)
+            if not selected.any():
+                raise ValueError('Sin grupos A–D válidos.')
+            values[selected & np.isin(values, (11,12,13,14))] = 4
+            nodata = 0
+            values[~selected] = nodata
+        _write_clip(staging, dataset, window, values, selected, nodata, palette, four_groups)
         checked = gdal.Open(str(staging), gdal.GA_ReadOnly)
         start_x, start_y = gdal.ApplyGeoTransform(transform, *window[:2])
         expected = (start_x, transform[1], transform[2], start_y, transform[4], transform[5])

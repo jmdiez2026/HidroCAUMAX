@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.202 · Criterios de suelo en una fila (18/12/2026)
+
+- La tabla inferior también se inicia en IGME. Ambas fuentes muestran solo A, B, C y D. En el recorte derivado HYSOGs los duales pasan a D sin alterar la fuente.
+- HYSOGs e IGME-Permeabilidad comparten fila en CLC y SIOSE AR. Cada media aparece debajo de su casilla.
+- Se elimina la explicación fija y se muestra el selector de aplicación solo al comparar ambos criterios. Se mantiene IGME por defecto en los análisis nuevos.
+
 # HidroCAUMAX 1.0.201 · IGME por defecto en Umbral Po (18/12/2026)
 
 - Los análisis nuevos de P₀ CLC y SIOSE AR arrancan con IGME-Permeabilidad como único criterio seleccionado. Se conserva la selección del proyecto al restaurarlo.

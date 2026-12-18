@@ -1557,6 +1557,9 @@ class BasinHydrologyWidget(QWidget):
     def set_soil_groups_summary(self, rows):
         if hasattr(self, 'group_comparison'):
             self.group_comparison.set_hysogs_rows(rows)
+        if rows:
+            from .hydrologic_groups import summarize_hysogs, COLORS
+            rows = [r for r in summarize_hysogs(rows)[0] if r[0] in COLORS]
         table = self.soil_groups_table
         group_selected = self._selected_soil_group()
         with QSignalBlocker(table):
@@ -2221,6 +2224,7 @@ class BasinHydrologyWidget(QWidget):
             selected = self.selected_po_source()
             self.po_soil_widget.sync(previous, self._state.get('po_'+selected+'_info',{}),
                                     self._state.get('po_'+selected+'_result'))
+            self.po_soil_widget.note.show()
             self.po_soil_widget.note.setText('Termina la edición del ráster antes de cambiar de criterio.')
             return
         updated = self.snapshot()

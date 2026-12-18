@@ -14,7 +14,7 @@ from qgis.gui import QgsMapCanvas, QgsMapToolPan, QgsRubberBand
 
 from .basin_hydrology import basin_fingerprint
 from .delineation_cleanup import register_overlay, remove_overlay
-from .map_services import (HYSOGS_GROUPS, HYSOGS_ORIGINAL_URL, hysogs_style_classes,
+from .map_services import (HYSOGS_GROUPS, HYSOGS_ORIGINAL_URL,
                            soil_reference_layer, soil_reference_path)
 from .soil_basin import HYSOGS_NO_DATA
 from .storage_layout import results_directory
@@ -49,7 +49,7 @@ class SoilClipTask(QgsTask):
                 self.summary = summarize_hysogs(self.analysis, self.source, cancelled=self.isCanceled)
             else:
                 self.summary = clip_soil_categories(
-                    self.analysis, self.source, self.destination, summarize=True,
+                    self.analysis, self.source, self.destination, summarize=True, four_groups=True,
                     palette={code: rgba for code, rgba, _ in self.palette}, cancelled=self.isCanceled)
             return not self.isCanceled()
         except Exception as error:
@@ -87,7 +87,7 @@ class SoilMapTask(QgsTask):
 
         try:
             self.selection = hysogs_map_selection(
-                self.analysis, self.key[1], code=self.code, point=self.point, cancelled=self.isCanceled)
+                self.analysis, self.key[1], code=self.code, point=self.point, four_groups=True, cancelled=self.isCanceled)
             return not self.isCanceled()
         except Exception as error:
             self.error = str(error)
@@ -225,8 +225,9 @@ class SoilBasinController(QObject):
         try:
             folder = results_directory('SuelosRecortes', create=True)
             reference = soil_reference_layer(self.project, 'groups')
-            palette = tuple((int(item.value), item.color.getRgb(), item.label)
-                            for item in hysogs_style_classes(reference) if item.value in HYSOGS_GROUPS)
+            from .hydrologic_groups import COLORS
+            palette = tuple((code, QColor(COLORS[group]).getRgb(), group)
+                            for code, group in enumerate('ABCD', 1))
             opacity = reference.renderer().opacity() if reference is not None else 0.62
             task = SoilClipTask(analysis, source, self.finish, destination=folder / f'HYSOGs_{uuid4().hex}.tif',
                                 palette=palette, opacity=opacity)
@@ -441,10 +442,8 @@ class SoilBasinController(QObject):
         if not layer.isValid():
             del layer
             raise ValueError('QGIS no puede abrir el recorte HYSOGs.')
-        labels = {code: label for code, _, label in task.palette}
-        colors = [QgsPalettedRasterRenderer.Class(item.value, item.color,
-                    labels.get(item.value, HYSOGS_GROUPS[item.value]))
-                  for item in hysogs_style_classes(layer) if item.value in HYSOGS_GROUPS]
+        colors = [QgsPalettedRasterRenderer.Class(code, QColor(*rgba), label)
+                  for code, rgba, label in task.palette]
         renderer = QgsPalettedRasterRenderer(layer.dataProvider(), 1, colors)
         renderer.setOpacity(task.opacity)
         layer.setRenderer(renderer)
