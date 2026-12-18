@@ -60,16 +60,16 @@ Orden de P₀ en los rangos: A / B / C / D, mm. «Inicial» indica una hipótesi
 - Familias CLC: 121,512. Inicial: 12100-granjas. Estado: Condicionada.
 - Alternativas SNCZI: 12100-granjas, 12100.
 - P₀ <3 %: 6–24 / 4–14 / 3–8 / 3–6; ≥3 %: 6–24 / 4–14 / 3–8 / 3–6.
-- Decisión: Granjas con patios y corrales: fila 12100-granjas. Instalación cubierta o industrial: 12100; agua de piscifactoría separada si se identifica.
-- Evidencia: Tipo de explotación y proporción real de agua/sellado.
+- Decisión: 12100-granjas para granjas con patios. 12100 si procede el perfil industrial o comercial. Separar agua de piscifactoría solo si se identifica.
+- Evidencia: Comprobar uso, sellado y agua. CLC 121 por sí solo no decide la fila.
 
 ### 122 · Instalación forestal
 
 - Familias CLC: 121,211,324. Inicial: 12100. Estado: Condicionada.
 - Alternativas SNCZI: 12100, 12120, 21100-viveros.
 - P₀ <3 %: 0–6 / 0–4 / 0–3 / 0–3; ≥3 %: 0–6 / 0–4 / 0–3 / 0–3.
-- Decisión: 12100/12120 para instalaciones forestales artificiales, no para el bosque contiguo. Fila 21100-viveros solo si esta actividad se identifica.
-- Evidencia: Distinguir vivero, almacén y cubierta forestal; el cero de la fila viveros no se generaliza.
+- Decisión: 12100/12120 para instalaciones forestales, sin el bosque anexo. 21100-viveros exige justificar un vivero de secano.
+- Evidencia: CLC 211 no basta. Comprobar uso, fecha y riego. El cero es del SNCZI histórico.
 
 ### 123 · Extracción minera
 

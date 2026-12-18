@@ -42,10 +42,12 @@ CATALOG = {
 def tagged(code): return OFFSET + int(code)
 def is_wfs_code(code): return int(code) >= OFFSET
 
-# CODIIGE-CT v2.4, Annex B, pp. 44–46. Neither a broad CLC family
+# CODIIGE-CT v2.4, Annex B, pp. 44–48. Neither a broad CLC family
 # nor a SIGPAC declaration proves irrigation at observation, species
 # or the internal makeup of a mosaic. Keep context for human review.
 CONTEXT_ONLY = {
+    tagged(121): 'Verificar patios, naves y sellado. Las dos filas 12100 tienen distinto P₀. Separar el agua solo si está identificada.',
+    tagged(122): 'CLC 211 no acredita un vivero de secano. Justificar su elección. Excluir el bosque anexo.',
     tagged(231): 'Comprobar el riego efectivo del cítrico en la fecha de observación. Ser regable no acredita riego.',
     tagged(232): 'Verificar especie y riego efectivo. Los frutos secos se incluyen aquí. El secano inicial es una hipótesis.',
     tagged(235): 'Identificar el leñoso y su régimen hídrico. El perfil genérico no demuestra que sea frutal.',
@@ -131,6 +133,8 @@ def decision_status(code, rule, note):
 
 
 def decision_note(code, rule, note='', *, manual=False):
+    if rule == '21100-viveros' and not has_user_evidence(note):
+        raise ValueError('Justifique el vivero de secano antes de aplicar el P₀ histórico de 0 mm.')
     if note and note.strip():
         return note.strip()
     if not rule or rule not in candidate_rules(code) or needs_justification(code) or rule=='33400':
@@ -141,8 +145,10 @@ def decision_note(code, rule, note='', *, manual=False):
             if manual else 'Provisional WFS · CODIIGE generalizado; revisar uso y laboreo.')
 
 
-def needs_justification(code):
-    return is_wfs_code(code) and profile_status(code) == 'required'
+def needs_justification(code, rule=None):
+    # A specific historical zero requires evidence even for a catalogued
+    # candidate. Other rows of WFS 122 remain available for automatic P₀.
+    return rule == '21100-viveros' or (is_wfs_code(code) and profile_status(code) == 'required')
 
 
 def _reference():

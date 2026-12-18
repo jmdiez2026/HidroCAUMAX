@@ -27,7 +27,9 @@ def wait(ui):
 
 with TemporaryDirectory() as tmp:
     folder=Path(tmp);storage_layout.results_directory=lambda *a,**k:folder
-    data,_=siose_wfs.parse_page(sample([(312,60),(210,40)]),lambda:False)
+    forestry='--forestry' in sys.argv
+    expected=3.0 if forestry else 24.2
+    data,_=siose_wfs.parse_page(sample([(122,100)] if forestry else [(312,60),(210,40)]),lambda:False)
     data['duplicate']=dict(data['one'])
     partial='--conflict' in sys.argv
     if partial:
@@ -36,7 +38,13 @@ with TemporaryDirectory() as tmp:
         data['conflict']=dict(data['one'],parts=[[210,1.]],wkb=bytes(hole.ExportToWkb()).hex())
     def fetch(analysis,folder,cancelled):
         target=folder/'SIOSE_AR_WFS_test.json'
-        target.write_text(json.dumps({'format':siose_wfs.FORMAT,'bounds':siose_wfs.bounds_for(analysis),'features':data}))
+        record={'format':siose_wfs.FORMAT,'bounds':siose_wfs.bounds_for(analysis),'features':data}
+        if forestry:
+            from caumax_consulta.siose_wfs_auxiliary import VERSION
+            record['auxiliary_revision']=1
+            record['auxiliary_clc2018']=dict(status='ok',version=VERSION,epsg=25830,
+                features=[dict(code='211',wkb=bytes(g.Buffer(10).ExportToWkb()).hex())])
+        target.write_text(json.dumps(record))
         return target
     siose_wfs.fetch=fetch
     a=analysis(25);soil=folder/'soil.tif';dem=folder/'dem.tif';raster(soil,25,3);raster(dem,25,100)
@@ -57,9 +65,14 @@ with TemporaryDirectory() as tmp:
     assert '>Calculando<' in w.po_soil_widget.values['igme'].text(),w.po_soil_widget.values['igme'].text()
     wait(ui)
     state=w.snapshot();assert state.get('po_siose_result'),ui.status.text()
-    assert abs(state['po_siose_result']['mean_mm']-24.2)<1e-5,state['po_siose_result']
+    assert abs(state['po_siose_result']['mean_mm']-expected)<1e-5,state['po_siose_result']
+    if forestry:
+        log=json.loads(Path(state['po_siose_info']['log']).read_text(encoding='utf-8'))
+        rule,=log['rules']
+        assert rule['rule']=='12100' and rule['status']=='provisional',rule
+        assert 'CLC2018 211' in rule['justification'],rule
     stats=state['po_siose_result']['statistics']
-    assert all(abs(stats[k]-24.2)<1e-5 for k in ('min_mm','max_mm'))
+    assert all(abs(stats[k]-expected)<1e-5 for k in ('min_mm','max_mm'))
     assert stats['stddev_mm']<1e-5
     if partial:
         assert state['po_siose_result']['valid_fraction']==15/16,state['po_siose_result']
@@ -81,7 +94,7 @@ with TemporaryDirectory() as tmp:
     assert ui.title.text()==w.po_source_checks['siose'].text()
     assert ui.layer('vector').fields().indexFromName('CODIIGE')>=0
     assert not ui.buffer.isChecked()
-    print('WFS: cuarta capa, tabla equivalente, icono, P₀ = 24,2 mm y sin buffer.')
+    print(f'WFS: cuarta capa, tabla equivalente, icono, P₀ = {expected} mm y sin buffer.')
     # Round-trip the real calculation files, including its WFS mosaic, and
     # then recalculate on the portable cache with network deliberately disabled.
     from caumax_consulta.project_files import read_archive,write_archive
@@ -98,6 +111,6 @@ with TemporaryDirectory() as tmp:
     siose_wfs.fetch=offline
     dem2=folder/'dem5.tif';raster(dem2,5,100);parent.query.dem_path=dem2;parent.analysis=analysis(5);parent._igme_hydrogeology_controller.analysis=parent.analysis;w.set_analysis(parent.analysis);wait(ui)
     state=w.snapshot();assert state['po_siose_info']['resolution']==[5,5],ui.status.text()
-    assert abs(state['po_siose_result']['mean_mm']-24.2)<1e-5
+    assert abs(state['po_siose_result']['mean_mm']-expected)<1e-5
     print('WFS: cambio de MDT a 5 m, recorte recalculado sin red usando la copia incrustada.')
     controller._disposed=True;ui.cancel_auto();QgsProject.instance().clear()

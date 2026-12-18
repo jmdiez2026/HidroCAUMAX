@@ -141,6 +141,58 @@ class AuxiliaryTests(unittest.TestCase):
             self.assertEqual((len(vectors),len(set(vectors))),counts)
             self.assertEqual(tuple(max(col)-min(col) for col in zip(*vectors)),spread)
 
+    def test_facilities_never_infer_nursery_or_grant_auxiliary_status(self):
+        for code,family,expected in [(121,'121','12100-granjas'),(121,'512','12100-granjas'),
+                                     (122,'121','12100'),(122,'211','12100'),(122,'324','12100')]:
+            with self.subTest(code=code,family=family):
+                original=inv([('x',self.one,[(code,1.)])])
+                doc={'auxiliary_clc2018':data([(family,self.one)])}
+                key=refine_inventory(original,doc,self.analysis)[1]['x'][0][0]
+                info=context_info(key)
+                if family=='211':
+                    self.assertEqual(info['candidate_rules'],['21100-viveros'])
+                if family in ('324','512'):
+                    self.assertIn('sin fila directa',info['detail'])
+                    self.assertIn('incompatible',key[4])  # portable signature unchanged
+                rule,note=recommend(key[0],info)
+                self.assertEqual(rule,expected)
+                self.assertIn('CLC2018 '+family,note)
+                self.assertEqual(decision_status(key[0],rule,note),'provisional')
+                self.assertEqual(decision_status(key[0],rule,'Auxiliar WFS · CLC2018'),'provisional')
+
+    def test_nursery_zero_requires_evidence_in_both_sources(self):
+        from caumax_consulta.siose_wfs import needs_justification
+        from caumax_consulta.siose_ar_dialog import write_approved_po
+        rule='21100-viveros'
+        self.assertFalse(needs_justification(tagged(122)))
+        self.assertTrue(needs_justification(tagged(122),rule))
+        for note in ('','   ','Auxiliar WFS · CLC2018 211','Hipótesis WFS · anterior'):
+            with self.assertRaises(ValueError):
+                decision_note(tagged(122),rule,note,manual=True)
+            with TemporaryDirectory() as tmp:
+                target=Path(tmp)/'po.tif'
+                for key in [(tagged(122),()),(210,(31,))]:
+                    with self.assertRaisesRegex(ValueError,'vivero de secano'):
+                        write_approved_po(None,None,None,None,({},{},{key:1.},1.),None,
+                                          {key:rule},{key:note},target,0,lambda:False)
+                    self.assertFalse(target.exists())
+        why='Ficha de prueba de vivero en secano de 2016'
+        self.assertEqual(decision_note(tagged(122),rule,why,manual=True),why)
+
+    def test_facility_profiles_across_three_percent_and_valid_zero(self):
+        from caumax_consulta.siose_ar import candidate_keys
+        self.assertEqual(candidate_keys((tagged(121),())),['12100-granjas','12100'])
+        self.assertEqual(candidate_keys((tagged(122),())),['12100','12120','21100-viveros'])
+        for code,rule,expected in [(121,'12100-granjas',[24,14,8,6]),(121,'12100',[6,4,3,3]),
+                                   (122,'12100',[6,4,3,3]),(122,'12120',[6,4,3,3]),
+                                   (122,'21100-viveros',[0,0,0,0])]:
+            with self.subTest(rule=rule):
+                original=inv([('x',self.one,[(code,1.)])])
+                self._check_four_groups(original,{(tagged(code),()):rule},((.5,expected),(.75,expected)))
+        original=inv([('x',self.one,[(121,.6),(122,.4)])])
+        selected={(tagged(121),()):'12100-granjas',(tagged(122),()):'21100-viveros'}
+        self._check_four_groups(original,selected,((.75,[14.4,8.4,4.8,3.6]),),fractional=True)
+
     def test_nuts_and_citrus_native_crosswalk(self):
         from caumax_consulta.siose_wfs_crosswalk import rows
         from caumax_consulta.siose_ar import propose
@@ -264,6 +316,7 @@ class AuxiliaryTests(unittest.TestCase):
                 else:
                     np.testing.assert_array_equal(actual,np.tile(expected,(4,1)))
                 self.assertAlmostEqual(result['stats']['mean_mm'],sum(expected)/4,places=5)
+                self.assertAlmostEqual(result['stats']['valid_fraction'],1.)
                 self.assertAlmostEqual(sum(r['percent'] for r in result['rows']),100.)
 
     def test_mosaic_review_retains_manual_rule_and_raster(self):

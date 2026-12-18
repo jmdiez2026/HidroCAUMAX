@@ -570,8 +570,10 @@ class SioseControls:
                     saved=None
                 elif saved and saved not in candidate_rules(k[0]) and not has_user_evidence(prior):
                     missing.append(k);continue
-                if saved and needs_justification(k[0]) and not has_user_evidence(prior):
-                    saved=None
+                if saved and needs_justification(k[0],saved) and not has_user_evidence(prior):
+                    # An explicit but undocumented legacy nursery choice must
+                    # be reviewed, not replaced by a different default.
+                    missing.append(k);continue
                 if saved:
                     value,note=saved,prior
                 else:

@@ -228,7 +228,9 @@ def recommend(code, info):
         # Keep the original context signature for portable, supervised choices.
         detail=(info or {}).get('detail')
         context=f' Indicio para revisión: {detail}.' if detail else ''
-        if code in (tagged(231),tagged(232),tagged(235)):
+        if code in (tagged(121),tagged(122)):
+            issue='Tipo de instalación sin verificar'
+        elif code in (tagged(231),tagged(232),tagged(235)):
             issue='Régimen hídrico sin verificar'
         elif code in (tagged(236),tagged(250)):
             issue='Combinación de cultivos sin desglose interno'
@@ -258,7 +260,17 @@ def context_info(key):
     if len(key)<5 or not key[4]:return None
     try:
         info=json.loads(key[4])
-        return info if isinstance(info,dict) and ('candidate_rules' in info or info.get('conflict')) else None
+        if not isinstance(info,dict) or not ('candidate_rules' in info or info.get('conflict')):
+            return None
+        # These overlaps can be meaningful, but have no direct row among
+        # the candidates. Retain the stored signature for saved decisions.
+        if info.get('conflict'):
+            from .siose_wfs import tagged
+            if key[0]==tagged(121) and info.get('detail')=='CLC2018 512 incompatible con CODIIGE 121':
+                info['detail']='CLC2018 512 sin fila directa. Verificar el agua de la piscifactoría por separado.'
+            if key[0]==tagged(122) and info.get('detail')=='CLC2018 324 incompatible con CODIIGE 122':
+                info['detail']='CLC2018 324 sin fila directa. Comprobar vivero forestal o vegetación anexa.'
+        return info
     except (ValueError,TypeError):
         return None
 

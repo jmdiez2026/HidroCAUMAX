@@ -191,6 +191,44 @@ class BasinAnalysisTabTests(unittest.TestCase):
             self.assertEqual(len(charts), 1)
             self._assert_chart_export(export)
 
+    def test_nursery_review_in_both_modes(self):
+        from caumax_consulta.siose_ar_dialog import review
+        from caumax_consulta.siose_wfs import tagged
+        from qgis.PyQt.QtWidgets import QDialog, QTableWidget, QDialogButtonBox, QMessageBox
+        key = (tagged(122), ())
+        inventory = ({}, {}, {key: 10000.}, 10000.)
+        why = 'Ficha de prueba 2016, vivero en secano'
+
+        def inspect(dlg):
+            table = dlg.findChild(QTableWidget)
+            button = dlg.findChild(QDialogButtonBox).button(QDialogButtonBox.Ok)
+            box, field = table.cellWidget(0, 3), table.cellWidget(0, 5)
+            self.assertEqual(box.currentData(), '12100')
+            field.setText('Almacén de prueba')
+            box.setCurrentIndex(box.findData('21100-viveros'))
+            self.assertTrue(field.property('required'))
+            self.assertEqual(field.text(), '')
+            self.assertIn('0 mm', box.toolTip())
+            with patch.object(QMessageBox, 'warning') as warning:
+                button.click()
+                warning.assert_called_once()
+                self.assertNotEqual(dlg.result(), QDialog.Accepted)
+                field.setText(why)
+                box.setCurrentIndex(box.findData('12100'))
+                self.assertEqual(field.text(), 'Almacén de prueba')
+                box.setCurrentIndex(box.findData('21100-viveros'))
+                self.assertEqual(field.text(), why)
+                button.click()
+            return dlg.result()
+
+        for dialog in self.dialogs:
+            with self.subTest(source=dialog.query.source_kind), patch.object(QDialog, 'exec_', inspect):
+                notes = {}
+                chosen = review(dialog, inventory, notes, approved={key: '21100-viveros'},
+                                prior_reasons={key: 'Auxiliar WFS · CLC2018 211'})
+                self.assertEqual(chosen, {key: '21100-viveros'})
+                self.assertEqual(notes, {key: why})
+
     def test_siose_composite_review_in_both_modes(self):
         from caumax_consulta.siose_ar_dialog import review
         from caumax_consulta.siose_wfs import tagged, decision_status

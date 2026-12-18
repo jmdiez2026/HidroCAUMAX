@@ -13,6 +13,22 @@ from .siose_wfs import (is_wfs_code, name as wfs_name, default_rule, needs_justi
     has_user_evidence, decision_status, decision_note)
 
 
+def _isolate_nursery_note(box, field):
+    """Do not carry evidence for another use into the historical zero or back."""
+    previous = box.currentData()
+    drafts = {}
+
+    def switch_note(_index):
+        nonlocal previous
+        current = box.currentData()
+        drafts[previous] = field.text()
+        if '21100-viveros' in (previous, current):
+            field.setText(drafts.get(current, ''))
+        previous = current
+
+    box.currentIndexChanged.connect(switch_note)
+
+
 def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None):
     _, _, areas, total = inventory
     dlg = QDialog(parent)
@@ -21,7 +37,7 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
     layout = QVBoxLayout(dlg)
     help_text = QLabel(f'Cobertura de la cuenca: {100*sum(areas.values())/total:.2f} %. '
         'Revise las propuestas antes de calcular. Cada elección se aplica a todas las superficies '
-        'con la misma cobertura, atributos, usos y grupo de cultivo. Justifique los cambios fuera de propuesta y las zonas quemadas. Las mezclas se ponderan por porcentaje. '
+        'con la misma cobertura, atributos, usos y grupo de cultivo. Justifique los cambios fuera de propuesta, las zonas quemadas y los viveros de secano. Las mezclas se ponderan por porcentaje. '
         'Una hipótesis sin fuente permanece provisional. CLC2018 es solo una evidencia auxiliar, no una confirmación. '
         'El 0 % puede corresponder solo al buffer. Las zonas sin datos se excluyen. Equivalencias de trabajo, sin homologación oficial.')
     help_text.setWordWrap(True)
@@ -92,10 +108,14 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
         preview = QLabel()
         def refresh(_index, combo=box, label=preview, field=note, proposed=keys, source=key, guidance=audit_tip):
             value = combo.currentData()
-            required = bool(value and (value not in proposed or value == '33400' or 47 in source[1] or needs_justification(source[0])))
+            required = bool(value and (value not in proposed or value == '33400' or 47 in source[1] or needs_justification(source[0],value)))
             field.setProperty('required', required)
             field.setPlaceholderText(('Fuente y fecha del incendio' if value == '33400' or source[0]==OFFSET+353 or 47 in source[1] else 'Justificar elección')
                                      if required else ('Fuente de la decisión (opcional)' if is_wfs_code(source[0]) else 'Observaciones'))
+            if value == '21100-viveros':
+                field.setPlaceholderText('Fuente y fecha del vivero de secano')
+                guidance = ('SNCZI histórico · 0 mm en A–D. La 5.2-IC de 2018 usa otro perfil. '
+                            'Verifique uso, secano, fecha y superficie antes de aplicar esta fila.')
             field.setStyleSheet('background:#ffecd5;color:#452100' if required else '')
             combo.setToolTip(combo.currentText()+('\n\n'+guidance if guidance else ''))
             rule = RULES.get(combo.currentData())
@@ -110,6 +130,7 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
         table.setCellWidget(i,4,preview)
         if default:
             box.setCurrentIndex(box.findData(default))
+        _isolate_nursery_note(box, note)
         table.setCellWidget(i,3,box)
     table.resizeColumnsToContents()
     table.setColumnWidth(0, 175)
@@ -133,6 +154,10 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
                 if field.property('required') and not has_user_evidence(field.text()):
                     table.scrollToItem(table.item(i,0))
                     field.setFocus()
+                    if boxes[key].currentData() == '21100-viveros':
+                        QMessageBox.warning(dlg,'P₀',f'Fila {i+1}. Justifique el vivero de secano. '
+                                            'El SNCZI histórico asigna 0 mm en los cuatro grupos.')
+                        return
                     QMessageBox.warning(dlg,'P₀',f'Fila {i+1}. Indique la fuente o el motivo de la elección. '
                                         'Para incendios indique la fecha y la fuente del perímetro.')
                     return
@@ -221,7 +246,9 @@ def write_approved_po(analysis, dem, soil, path, inside, ring, selected, reasons
     reasons=dict(reasons)
     for key,value in selected.items():
         note=reasons.get(key,'')
-        if (value not in candidate_keys(key) or value=='33400' or 47 in key[1] or needs_justification(key[0])) and not has_user_evidence(note):
+        if value == '21100-viveros' and not has_user_evidence(note):
+            raise ValueError('Justifique el vivero de secano en Ajustar uso antes de aplicar 0 mm.')
+        if (value not in candidate_keys(key) or value=='33400' or 47 in key[1] or needs_justification(key[0],value)) and not has_user_evidence(note):
             raise ValueError('Falta la justificación de una equivalencia SIOSE AR.')
         if is_wfs_code(key[0]):
             reasons[key]=decision_note(key[0],value,note,manual=False)

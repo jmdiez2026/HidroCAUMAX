@@ -175,3 +175,43 @@ En almendros de Lanjarón, [Durán Zuazo y colaboradores, 2012](https://doi.org/
 - Pasaron 38 pruebas SIOSE, 19 de reglas internas y CLC, 2 de diálogos y los controles PyQGIS check_siose_wfs_auto.py y check_siose_automatic_mdt.py. Sin ensayo en cuencas reales.
 - [Excel v3](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.xlsx) corregido en D28 de WFS CODIIGE y D28 de SIOSE nativo. Comprobadas 46 clases, 178 candidaturas y 62 coberturas nativas contra el módulo. [PDF v3](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.pdf) corregido en páginas 9 y 22. Se preserva la versión base impresa de la matriz y se registra aquí la enmienda.
 - Siguiente revisión propuesta para 121 y 122. Distinguir actividad agraria, vivero, edificación y sellado antes de asignar el perfil a instalaciones mixtas. Queda abierta la recuperación de especie y riego para los casos sin documentación contemporánea.
+
+## 18/12/2026 · CODIIGE 121 y 122 · Granjas, instalaciones forestales y viveros
+
+Base [76152e4](https://github.com/jmdiez2026/HidroCAUMAX/commit/76152e4ac0b4e6ea18e9d3fc24751c8daa7a3fd7). Cinco candidaturas WFS, cuatro filas históricas y tres vectores distintos de P₀. Se corrige una inferencia automática de cero y se precisa el alcance de ambas clases. La evidencia disponible no identifica la actividad de cada recinto.
+
+### Distinguir cobertura, uso y actividad
+
+- **121 WFS, condicionada.** La [guía CODIIGE-CT v2.4, anexo B, pp. 47–48](https://www.idee.es/resources/documentos/Guia_transformacion_CODIIGE-CT.pdf#page=47) abarca instalaciones agrícolas, ganaderas y piscifactorías. Excluye los campos de cultivo. La lámina de agua artificial de una piscifactoría puede figurar separadamente como 514. Solo se pondera si se identifica por geometría o fracción declarada, sin contarla dos veces. [CLC 121](https://land.copernicus.eu/content/corine-land-cover-nomenclature-guidelines/html/index-clc-121.html) también admite explotaciones ganaderas intensivas. Ni esa familia ni una nave aislada justifican clasificar toda la unidad como industrial. Revisar patios, corrales, naves, función y drenaje efectivo.
+- **122 WFS, condicionada.** Incluye viveros y excluye el bosque anexo. [CLC 211](https://land.copernicus.eu/content/corine-land-cover-nomenclature-guidelines/html/index-clc-211.html) incluye viveros de frutales, entre otras tierras arables, y excluye los vitícolas. [CLC 324](https://land.copernicus.eu/content/corine-land-cover-nomenclature-guidelines/html/index-clc-324.html) admite viveros forestales situados dentro del bosque. No existe una correspondencia única de la palabra vivero con 21100. Identificar producción en suelo o contenedor, secano, captación de lluvia y superficies afectadas antes de elegir una analogía.
+- **SIOSE AR nativo.** El [IGN, estructura v3.3, anexos de coberturas y usos](https://www.siose.es/documents/d/guest/estructura_base_datos_siose_ar#page=20) distingue 101 edificación, 104 pavimento o sellado, 106 balsas y estanques, 111 otras construcciones, 121 suelo no edificado y 122 zona abierta. Los dos últimos números no equivalen a los homónimos WFS. Los usos 1120 infraestructuras agrícolas, 1200 silvicultura y 1410 acuicultura aportan contexto. El motor propone la variante granjas cuando corresponde por 1120. Estos usos no miden el área impermeable. No se asigna agua por toda la extensión de una explotación ni se deducen atributos de una imagen WMS.
+
+El [MAPA, códigos de buenas prácticas, anexo 7](https://www.mapa.gob.es/dam/mapa/contenido/desarrollo-rural/temas/gestion-sostenible-de-regadios/2.-actuaciones_2022/2.1.1.1.plan-nacional-de-regadios/programa-de-vigilancia-ambiental-del-pnr/anejo_7_codigos_bpa.pdf#page=66) diferencia lluvia limpia de aguas de corrales y ordeño. El [estudio de patios ganaderos en Gales, 2021](https://doi.org/10.1111/wej.12700) documenta la conducción a humedales de tratamiento. Un [estudio de vivero en contenedor en EE. UU., 2019](https://doi.org/10.1016/j.scitotenv.2019.02.326) separó siete episodios de riego y cinco de precipitación. Estas diferencias de drenaje justifican examinar el recinto. Ninguno de estos trabajos proporciona una conversión directa a P₀ español.
+
+### Perfiles, pendiente y cambio normativo
+
+Se cotejaron 16 valores de la transcripción de la [Guía SNCZI, anejo II, tabla 2, p. 290](https://www.miteco.gob.es/content/dam/miteco/es/agua/publicaciones/guia_snczi_baja_optimizada_tcm30-422920.pdf#page=274) con las dos bandas del motor. Valores en mm, A/B/C/D. El sufijo de la clave interna distingue filas que comparten cinco cifras.
+
+| Fila | <3 % | ≥3 % |
+|---|---|---|
+| 12100-granjas | 24 / 14 / 8 / 6 | 24 / 14 / 8 / 6 |
+| 12100 industrial y comercial | 6 / 4 / 3 / 3 | 6 / 4 / 3 / 3 |
+| 12120 equipamiento y servicios | 6 / 4 / 3 / 3 | 6 / 4 / 3 / 3 |
+| 21100-viveros en secano, SNCZI histórico | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
+| 21100-viveros, 5.2-IC actualizada en 2018, solo comparación | 75 / 34 / 19 / 14 | 62 / 28 / 15 / 10 |
+
+**Equivalencia numérica exacta** entre el 12100 industrial y 12120. En cambio, confundir los dos 12100 modifica el umbral en 18/10/5/3 mm en valor absoluto para ambas pendientes. Pasar de instalación a vivero histórico resta 6/4/3/3 mm. La [resolución de 26 de marzo de 2018](https://www.boe.es/buscar/doc.php?id=BOE-A-2018-7489) cambia la fila de viveros de la 5.2-IC, además de 21220 y el tratamiento de cubiertas de invernadero. El motor conserva el cero histórico. No se interpreta ese valor como medición de impermeabilidad total ni se aplica como valor de la normativa de carreteras actualizada.
+
+### Cambio reproducido y límites
+
+Con geometrías sintéticas de observación de 2016 y un solape del 100 % con CLC2018 211, la versión anterior seleccionaba 21100-viveros para 122 porque solo quedaba una candidatura de esa familia. El filtro espacial no demuestra que exista un vivero de secano en la fecha del polígono. Se conserva el indicio, pero la propuesta sigue siendo **12100 provisional**. En 121 se mantiene **12100-granjas provisional**. Los cruces 121 con 512 y 122 con 324 requieren inspección. No se consideran prueba de incompatibilidad por carecer de fila directa en las candidaturas.
+
+El diálogo y la escritura de resultados exigen justificación para aplicar 21100-viveros tanto en WFS como en nativo. Una nota automática o la de otro uso no basta. Se solicita fuente y fecha. El programa comprueba que exista una justificación distinta de los mensajes automáticos y de las hipótesis sin fuente. El revisor debe comprobar la veracidad, la fecha y el alcance espacial. Las decisiones justificadas se conservan sobre el mismo inventario. No se reescriben proyectos guardados. Al recalcular, una elección manual anterior de vivero sin respaldo requiere revisión y una propuesta automática se evalúa de nuevo.
+
+### Verificaciones y continuación
+
+- 41 pruebas SIOSE, 19 de reglas internas y CLC y 3 de [diálogos comunes](../tests/test_basin_analysis_tabs.py) superadas. Se ejercitó el botón de aceptación en IC-5.2 y SNCZI con y sin justificación.
+- En el [ensayo sintético de ráster](../tests/test_siose_wfs_auxiliary.py) las cinco variantes se probaron al 2 % y al 3 %. Una mezcla de 60 % granjas y 40 % viveros históricos da 14,4/8,4/4,8/3,6 mm. El cero conserva su área y la fracción válida es 100 %. Media de 7,8 mm con igual área por grupo.
+- Cuatro ejecuciones PyQGIS superadas. [Control WFS](../tests/check_siose_wfs_auto.py) normal, con --conflict y con --forestry, además de [cambio automático de MDT](../tests/check_siose_automatic_mdt.py). En --forestry, 122 con CLC 211 y grupo C da 3 mm provisionales a 25 m y al reabrir sin red a 5 m. No hubo validación empírica.
+- [Excel v3](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.xlsx) actualizado en Validación WFS, O11:P12. Se cotejaron las 46 clases, 178 candidaturas, 62 coberturas nativas y 46 fichas de validación con los módulos. [PDF v3](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.pdf) corregido en p. 2 y comprobado en sus 31 páginas. No cambian el catálogo ni los valores.
+- Próxima revisión propuesta para 514, 512 y 513 WFS. Separar estanques de acuicultura, balsas artificiales, canales, lagos y embalses. Revisar en particular si la etiqueta de acuicultura se ha confundido con la geometría de agua.
