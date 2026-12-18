@@ -1,3 +1,7 @@
+# HidroCAUMAX 1.0.197 · Accesos por superficie de cuenca (18/12/2026)
+
+- En la barra principal, «Cuenca > 50 km²» abre el mapa de máximos y «Cuenca ≤ 50 km²» abre el método racional. Se conservan los iconos, las acciones originales de CAUMAX y los cálculos.
+
 # HidroCAUMAX 1.0.196 · Método racional manual (18/12/2026)
 
 - Se recupera la apertura de la página de hidrología manual tras la retirada del control de extrapolación. Se mantiene la consulta de periodos entre 2 y 500 años.

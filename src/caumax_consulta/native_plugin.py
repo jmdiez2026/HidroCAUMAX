@@ -280,10 +280,10 @@ class NativeCaumaxPlugin(QObject):
         # Reuse the official actions, including their enabled state and slots.
         assets = Path(__file__).parent / 'assets'
         self._max_flow_menu = CaumaxMenuShortcut(
-            self.iface, 'Mapa de Máximos', 'Mapa de caudales máximos',
+            self.iface, 'Cuenca > 50 km²', 'Mapa de caudales máximos',
             QIcon(str(assets / 'max_shortcut.svg')), self._toolbar)
         self._rational_menu = CaumaxMenuShortcut(
-            self.iface, 'Método Racional', 'Método racional',
+            self.iface, 'Cuenca ≤ 50 km²', 'Método racional',
             QIcon(str(assets / 'rational_shortcut.svg')), self._toolbar)
         self.max_flow_action = install_toolbar_shortcut(
             self._toolbar, self.free_basin_action, self._max_flow_menu,

@@ -72,9 +72,10 @@ class ToolbarTests(unittest.TestCase):
         self.assertNotIn(p.reference_action, p._toolbar.actions())
         self.assertEqual(p._toolbar.actions(), expected[:1] + [p.max_flow_action, p.rational_menu_action] + expected[1:] + [p._locality_action])
         for action, caption in (
-                (p.max_flow_action, 'Mapa de Máximos'),
-                (p.rational_menu_action, 'Método Racional')):
+                (p.max_flow_action, 'Cuenca > 50 km²'),
+                (p.rational_menu_action, 'Cuenca ≤ 50 km²')):
             self.assertEqual(action.text(), caption)
+            self.assertEqual(p._toolbar.widgetForAction(action).text(), caption)
             self.assertFalse(action.icon().isNull())
             self.assertTrue(action.toolTip())
             button = p._toolbar.widgetForAction(action)

@@ -30,8 +30,8 @@ class ShortcutTests(unittest.TestCase):
             self.maximum.addAction('Interpolación de cuantiles'),
             self.rational.addAction('Método racional'),
             self.rational.addAction('Configurar capas de cálculo')]
-        self.max_shortcut = self.make('Mapa de Máximos', 'Mapa de caudales máximos')
-        self.rational_shortcut = self.make('Método Racional', 'Método racional')
+        self.max_shortcut = self.make('Cuenca > 50 km²', 'Mapa de caudales máximos')
+        self.rational_shortcut = self.make('Cuenca ≤ 50 km²', 'Método racional')
 
     def make(self, title, source_title):
         return CaumaxMenuShortcut(self.iface, title, source_title, QIcon(), self.window)
