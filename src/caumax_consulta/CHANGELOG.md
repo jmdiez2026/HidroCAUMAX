@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.200 · P₀ SIOSE AR y solapes WFS (18/12/2026)
+
+- Los duplicados de igual composición y fecha cuentan una vez. Los solapes incompatibles quedan sin asignar. Se informa de la cobertura válida si la media es parcial.
+- Se retira el botón GeoPackage provincial de Umbral Po. Se alinean las dos fuentes de suelo, se compactan los iconos y se distingue el cálculo activo de una revisión o fallo.
+- Pruebas sintéticas con duplicados, conflictos y cambios de MDT. Se conserva la tabla histórica SNCZI.
+
 # HidroCAUMAX 1.0.199 · Cuatro grupos hidrológicos IGME (18/12/2026)
 
 - La capa derivada de permeabilidad muestra exclusivamente A, B, C y D en la leyenda y la tabla. El atributo GRUPO solo admite esas cuatro asignaciones en el recorte generado.

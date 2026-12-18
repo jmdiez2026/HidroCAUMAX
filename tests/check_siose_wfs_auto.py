@@ -3,6 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import json
+import sys
 from osgeo import gdal,ogr,osr
 from qgis.core import QgsApplication,QgsProject
 from qgis.PyQt.QtCore import QEventLoop,QTimer
@@ -27,6 +28,12 @@ def wait(ui):
 with TemporaryDirectory() as tmp:
     folder=Path(tmp);storage_layout.results_directory=lambda *a,**k:folder
     data,_=siose_wfs.parse_page(sample([(312,60),(210,40)]),lambda:False)
+    data['duplicate']=dict(data['one'])
+    partial='--conflict' in sys.argv
+    if partial:
+        hole=ogr.CreateGeometryFromWkt('POLYGON ((345831 4718161,345839 4718161,345839 4718169,345831 4718169,345831 4718161))')
+        hole.Transform(osr.CoordinateTransformation(ref,siose_wfs._reference()))
+        data['conflict']=dict(data['one'],parts=[[210,1.]],wkb=bytes(hole.ExportToWkb()).hex())
     def fetch(analysis,folder,cancelled):
         target=folder/'SIOSE_AR_WFS_test.json'
         target.write_text(json.dumps({'format':siose_wfs.FORMAT,'bounds':siose_wfs.bounds_for(analysis),'features':data}))
@@ -41,6 +48,17 @@ with TemporaryDirectory() as tmp:
     ui.connect_controller(controller);w.set_po_source('siose');wait(ui)
     state=w.snapshot();assert state.get('po_siose_result'),ui.status.text()
     assert abs(state['po_siose_result']['mean_mm']-24.2)<1e-5,state['po_siose_result']
+    stats=state['po_siose_result']['statistics']
+    assert all(abs(stats[k]-24.2)<1e-5 for k in ('min_mm','max_mm'))
+    assert stats['stddev_mm']<1e-5
+    if partial:
+        assert state['po_siose_result']['valid_fraction']==15/16,state['po_siose_result']
+        assert 'Media parcial' in ui.status.text()
+    assert not hasattr(ui,'download')
+    soil_widget=w.po_soil_widget
+    soil_widget.layout().activate()
+    for widgets in (soil_widget.checks,soil_widget.values,soil_widget.info):
+        assert widgets['hysogs'].x()==widgets['igme'].x()
     assert ui.layer('po') and ui.info_button.isEnabled() and 'provisionales' in ui.status.text(),ui.status.text()
     assert ui.table.item(0,1).text()=='Uso del suelo CLC equivalente'
     assert ui.title.text()==w.po_source_checks['siose'].text()

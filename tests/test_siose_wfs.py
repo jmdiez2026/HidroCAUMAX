@@ -81,7 +81,7 @@ class WfsTests(unittest.TestCase):
         self.assertEqual(profile_ranges(320)[5],(14,33))
         self.assertEqual(profile_ranges(150)[2],(8,22))
 
-    def test_overlap_hidden_by_gap_rejected(self):
+    def test_overlap_duplicate_gap_and_conflicts(self):
         data,_=parse_page(sample([(312,100)]),lambda:False)
         data['duplicate']=dict(data['one'])
         ref=osr.SpatialReference();ref.ImportFromEPSG(25830)
@@ -89,8 +89,29 @@ class WfsTests(unittest.TestCase):
         a=SimpleNamespace(geometry_wkb=bytes(geom.ExportToWkb()),crs_wkt=ref.ExportToWkt(),area_m2=4000000,
                           cell_width=25,cell_height=25)
         record={'format':FORMAT,'bounds':bounds_for(a),'features':data}
+        def read():
+            return inventory(record,a,lambda:False)
+        shapes,values,areas,area=read()
+        self.assertEqual(len(shapes),1)
+        self.assertEqual(set(shapes),set(values))
+        self.assertEqual(area,4000000)
+        original=sum(areas.values())
+        self.assertTrue(0<original<area/2)
+        data['duplicate']['observation_date']='2015-01-01'
         with self.assertRaisesRegex(ValueError,'Solape WFS'):
-            inventory(record,a,lambda:False)
+            read()
+        data['duplicate']=dict(data['one'],parts=[[210,1.]])
+        with self.assertRaisesRegex(ValueError,'Solape WFS'):
+            read()
+        inner=ogr.CreateGeometryFromWkt('POLYGON ((42.6005 -4.8795,42.6005 -4.8785,42.6015 -4.8785,42.6015 -4.8795,42.6005 -4.8795))')
+        data['duplicate']['wkb']=bytes(inner.ExportToWkb()).hex()
+        data['third']=dict(data['one'])
+        shapes,values,areas,total=read()
+        self.assertEqual(set(shapes),{'one'})
+        self.assertAlmostEqual(sum(areas.values())/original,.75,places=5)
+        self.assertEqual(total,area)
+        record['features']=dict(reversed(list(data.items())))
+        self.assertEqual(read()[2],areas)
 
     def test_wfs_required_approval_provenance(self):
         from caumax_consulta.siose_ar_dialog import read_approved_rules

@@ -322,14 +322,15 @@ def inventory(record,analysis,cancelled):
             raise ValueError('Fracciones WFS no válidas.')
         part=_polygons(part)
         geometries.append((part.GetEnvelope(),pid,part,size))
-        shapes[pid]=(bytes(part.ExportToWkb()),size);values[pid]=parts
-        for k,f in parts: areas[k]+=size*f
-    if not shapes: raise ValueError('El WFS no cubre la cuenca.')
-    if sum(areas.values())>area*1.001: raise ValueError('Los polígonos WFS se solapan; no se calcula P₀.')
-    # An uncovered zone may compensate for an overlap in the total area.
-    # Check geometries rather than only testing the sum of clipped areas.
+        values[pid]=parts
+    if not geometries: raise ValueError('El WFS no cubre la cuenca.')
+    # Compare original footprints even after a cut, including triple overlaps.
+    # No priority by page order, area, class or assumed land use.
+    remaining={pid:g for _,pid,g,_ in geometries}
+    def signature(pid):
+        return sorted(values[pid]),record['features'][pid].get('observation_date')
     active=[]
-    for bounds,pid,part,size in sorted(geometries,key=lambda x:x[0][0]):
+    for bounds,pid,part,size in sorted(geometries,key=lambda x:(x[0][0],x[1])):
         _check(cancelled)
         xmin,xmax,ymin,ymax=bounds
         active=[item for item in active if item[0][1]>xmin]
@@ -339,7 +340,22 @@ def inventory(record,analysis,cancelled):
             overlap=other.Intersection(part)
             if overlap is None:
                 raise ValueError('Error al comprobar solapes WFS SIOSE AR.')
-            if overlap.GetDimension()==2 and overlap.GetArea()>max(1e-5,min(size,other_size)*1e-8):
-                raise ValueError(f'Solape WFS SIOSE AR entre {other_id} y {pid}; no se calcula P₀.')
+            if overlap.GetDimension()!=2 or overlap.GetArea()<=0:
+                continue
+            remaining[pid]=_polygons(remaining[pid].Difference(other))
+            if signature(pid)!=signature(other_id):
+                remaining[other_id]=_polygons(remaining[other_id].Difference(part))
         active.append((bounds,pid,part,size))
+    for pid in sorted(remaining):
+        part=remaining[pid]
+        size=part.GetArea()
+        if size<=0:
+            del values[pid]
+            continue
+        shapes[pid]=(bytes(part.ExportToWkb()),size)
+        for k,f in values[pid]: areas[k]+=size*f
+    if not shapes:
+        raise ValueError('Solape WFS con observaciones incompatibles en toda la superficie disponible.')
+    if sum(areas.values())>area*1.001:
+        raise ValueError('Superficie WFS incoherente tras resolver solapes.')
     return shapes,values,areas,area

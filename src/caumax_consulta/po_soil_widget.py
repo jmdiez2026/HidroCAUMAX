@@ -1,6 +1,6 @@
 """Compact preference controls and source documentation for internal P0."""
-from qgis.PyQt.QtCore import Qt, QSignalBlocker, pyqtSignal
-from qgis.PyQt.QtWidgets import (QCheckBox, QComboBox, QGroupBox, QHBoxLayout,
+from qgis.PyQt.QtCore import Qt, QSize, QSignalBlocker, pyqtSignal
+from qgis.PyQt.QtWidgets import (QGridLayout, QCheckBox, QComboBox, QGroupBox, QHBoxLayout,
     QLabel, QMessageBox, QStyle, QToolButton, QVBoxLayout)
 from .po_soil import METHODS, NAMES, normalise_choice, summary
 from .hydrologic_groups import HYSOGS_SOURCE, IGME_SOURCE, METHOD_SOURCE
@@ -19,7 +19,9 @@ def info_button(parent, method):
     button = QToolButton(parent)
     button.setIcon(parent.style().standardIcon(QStyle.SP_MessageBoxInformation))
     button.setAutoRaise(True)
-    size=parent.fontMetrics().height()+4
+    size=round(.9*(parent.fontMetrics().height()+4))
+    icon=round(.9*button.iconSize().height())
+    button.setIconSize(QSize(icon,icon))
     button.setFixedSize(size,size)
     button.setToolTip('Información sobre '+NAMES[method])
     def show():
@@ -49,17 +51,20 @@ class PoSoilWidget(QGroupBox):
         layout=QVBoxLayout(self)
         layout.setContentsMargins(6,4,6,5);layout.setSpacing(2)
         self.checks={};self.values={};self.info={}
-        for method in METHODS:
-            row=QHBoxLayout();row.setSpacing(3)
+        grid=QGridLayout()
+        grid.setHorizontalSpacing(3)
+        grid.setVerticalSpacing(2)
+        grid.setColumnStretch(2,1)
+        layout.addLayout(grid)
+        for i,method in enumerate(METHODS):
             check=QCheckBox(NAMES[method],self)
             check.setObjectName('HidroCAUMAXPoSoil_'+method)
             self.checks[method]=check
-            row.addWidget(check)
+            grid.addWidget(check,i,0,Qt.AlignLeft | Qt.AlignVCenter)
             self.info[method]=info_button(self,method)
-            row.addWidget(self.info[method])
+            grid.addWidget(self.info[method],i,1)
             label=QLabel(self);label.setTextFormat(Qt.RichText);label.setWordWrap(True)
-            self.values[method]=label;row.addWidget(label,1)
-            layout.addLayout(row)
+            self.values[method]=label;grid.addWidget(label,i,2)
             check.toggled.connect(lambda yes,m=method:self._toggle(m,yes))
         self.apply_row=QHBoxLayout();self.apply_row.setSpacing(4)
         self.apply_label=QLabel('Aplicar al cálculo:',self)
@@ -89,7 +94,7 @@ class PoSoilWidget(QGroupBox):
         if active and active!=self.choice['active']:
             self.changed.emit(dict(checked=self.choice['checked'],active=active))
 
-    def sync(self,choice,info,stats):
+    def sync(self,choice,info,stats,pending="En cálculo"):
         self.choice=normalise_choice(choice)
         active=self.choice['active']
         checked=self.choice['checked']
@@ -111,7 +116,7 @@ class PoSoilWidget(QGroupBox):
             if method not in checked:
                 value=''
             elif mean is None:
-                value=('Sin datos' if row else 'Pendiente de cálculo')
+                value=('Sin datos' if row else pending)
             else:
                 value=f'{mean:.2f}'.replace('.',',')+' mm'
                 coverage=row.get('valid_fraction')

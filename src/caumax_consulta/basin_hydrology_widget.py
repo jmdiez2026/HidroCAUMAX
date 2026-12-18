@@ -2470,7 +2470,8 @@ class BasinHydrologyWidget(QWidget):
             selected = self.selected_po_source()
             self.po_soil_widget.setVisible(selected in ('internal','siose') and self._state is not None)
             self.po_soil_widget.sync(self.po_soil_choice(),state.get('po_'+selected+'_info',{}),
-                                    state.get('po_'+selected+'_result'))
+                                    state.get('po_'+selected+'_result'),
+                                    self.siose_controls.calculation_state() if selected=='siose' else 'En cálculo')
             for source,ref in self.po_reference_panels.items():
                 selected=source==self.selected_po_source()
                 record=state.get('po_miteco_result') if source=='miteco500' else (None if unknown else p0)

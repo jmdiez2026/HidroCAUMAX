@@ -1,7 +1,7 @@
 """One active P0 source, four independent results and two land-cover panels."""
 from pathlib import Path
 from uuid import uuid4
-from qgis.PyQt.QtCore import Qt, QTimer, QSignalBlocker
+from qgis.PyQt.QtCore import Qt, QSize, QTimer, QSignalBlocker
 from qgis.PyQt.QtWidgets import (QCheckBox,QDialog,QFileDialog,QGroupBox,QHBoxLayout,QLabel,
     QMenu,QMessageBox,QPushButton,QSpinBox,QToolButton,QVBoxLayout,QWidget)
 from qgis.core import QgsProject,QgsRasterLayer
@@ -174,14 +174,13 @@ class SioseControls:
         self.info_button=QToolButton(self.panel)
         from qgis.PyQt.QtWidgets import QStyle
         self.info_button.setIcon(self.panel.style().standardIcon(QStyle.SP_MessageBoxInformation))
-        self.info_button.setFixedSize(self.info_button.fontMetrics().height()+4,self.info_button.fontMetrics().height()+4)
+        size=round(.9*(self.info_button.fontMetrics().height()+4))
+        icon=round(.9*self.info_button.iconSize().height())
+        self.info_button.setFixedSize(size,size)
+        self.info_button.setIconSize(QSize(icon,icon))
         self.info_button.setToolTip('Consultar tabla de equivalencias CODIIGE / SIOSE AR / CLC–SNCZI')
         self.info_button.clicked.connect(lambda _:self.call(self.show_equivalences))
         heading.addWidget(self.info_button)
-        self.download=QPushButton('GeoPackage provincial (alternativa)',self.panel)
-        self.download.setToolTip('Identifica las provincias, descarga y guarda los GeoPackage originales del CNIG.')
-        layout.addWidget(self.download)
-        self.download.hide()
         layout.addLayout(heading)
         self.table=SioseTable(self.panel)
         self.table.setObjectName('HidroCAUMAXSioseTable')
@@ -205,7 +204,7 @@ class SioseControls:
         self.parent=c.dialog
         for button,method in ((self.box.wms_button,self.wms),(self.box.clip_button,lambda:self.load(automatic=True)),
                               (self.box.edit_button,self.vector_edit),(self.box.export_button,self.vector_export),
-                              (self.clip,self.recortar),(self.calculate,self.run),(self.download,self.download_and_calculate),
+                              (self.clip,self.recortar),(self.calculate,self.run),
                               (self.edit,self.raster_edit),(self.export,self.raster_export)):
             button.clicked.connect(lambda _,fn=method:self.call(fn))
         self.box.buffer_changed.connect(self.show_ring)
@@ -357,6 +356,7 @@ class SioseControls:
             self.auto_key=None
         elif not stats:
             self.schedule_auto()
+            self.actions(state)
 
     def cancel_auto(self):
         self.auto_timer.stop()
@@ -432,6 +432,7 @@ class SioseControls:
         except (OSError,ValueError,TypeError,KeyError) as error:
             self.auto_status=str(error)
             self.status.setText(self.auto_status)
+            self.actions(self.w._state or {})
             return
         def discard():
             from .po_clip import discard_crop_output
@@ -506,6 +507,7 @@ class SioseControls:
             self.auto_status='Revise la cobertura editada antes de recalcular.'
             self.status.setText(self.auto_status)
             self.auto_key=self.key
+            self.actions(self.w._state or {})
             return
         self.auto_key=self.key
         key=self.key
@@ -516,6 +518,7 @@ class SioseControls:
                 (not soil.get('hysogs') or not Path(soil['hysogs']).is_file())):
             self.auto_status='Se necesita el MDT activo y los grupos hidrológicos seleccionados para calcular P₀ SIOSE AR.'
             self.status.setText(self.auto_status)
+            self.actions(self.w._state or {})
             return
         previous,choices,reasons={}, {}, {}
         if self.approved_log:
@@ -613,7 +616,8 @@ class SioseControls:
         self.actions(self.w._state or {})
         if not QgsApplication.taskManager().addTask(job):
             self.auto_task=None
-            self.status.setText('No se pudo iniciar el cálculo WFS.')
+            self.auto_status='No se pudo iniciar el cálculo WFS.'
+            self.status.setText(self.auto_status)
             self.actions(self.w._state or {})
 
     def show_equivalences(self):
@@ -672,6 +676,13 @@ class SioseControls:
         button.rejected.connect(dlg.reject);layout.addWidget(button)
         dlg.resize(1100,500);dlg.exec_();dlg.deleteLater()
 
+    def calculation_state(self):
+        if self.auto_task is not None or self.auto_timer.isActive():
+            return 'En cálculo'
+        if 'requieren supervisión' in self.auto_status:
+            return 'Revisar uso'
+        return 'Sin resultado' if self.auto_status else 'En espera'
+
     def actions(self,state):
         w=self.w
         stats=state.get('po_siose_result')
@@ -682,8 +693,11 @@ class SioseControls:
         pending = ('requieren supervisión' in self.auto_status or
                    'provisionales' in (info.get('equivalence_notice') or ''))
         self.calculate.setVisible(bool(ready and pending))
-        self.download.setEnabled(ready)
-        self.download.setVisible(bool(ready and not stats and self.auto_status.startswith('No se pudo calcular P₀ vía WFS')))
+        if not stats and w.selected_po_source()=='siose':
+            text=self.calculation_state()
+            w.po_siose_label.setText('P₀ medio en la cuenca: '+text)
+            w.po_siose_statistics_label.setText('Máx., mín. y desv.: '+text)
+            w.po_soil_widget.sync(w.po_soil_choice(),{},None,text)
         self.info_button.setEnabled(True)
         self.box.set_actions_enabled(clip=ready,edit=ready and bool(self.inventory),
             export=ready and bool(self.inventory),buffer=bool(self.ring and self.ring[0]))
@@ -919,10 +933,6 @@ class SioseControls:
         else:
             self.run()
 
-    def download_and_calculate(self):
-        if self.load(provincial=True) and self.w.selected_po_source()=='siose':
-            self.run()
-
     def run(self):
         self.cancel_auto()
         self.auto_key=self.key
@@ -991,6 +1001,9 @@ class SioseControls:
                 else:
                     notice+=' Sin alternativas P₀ pendientes en el catálogo aplicado; no certifica el uso exacto.'
         except (OSError,ValueError,KeyError,TypeError): pass
+        if result['stats'].get('status')=='partial':
+            valid=result['stats']['valid_fraction']
+            notice+=f' Media parcial sobre el {100*valid:.2f} % válido. Se excluyen celdas incompletas, incluidos solapes incompatibles.'
         previous=state.get('po_siose_info',{})
         method=result.get('soil_method',previous.get('soil_method','hysogs'))
         comparison=dict(result.get('soil_comparison',previous.get('soil_comparison',{})))
