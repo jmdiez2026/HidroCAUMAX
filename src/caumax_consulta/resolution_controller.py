@@ -85,7 +85,12 @@ class _Mdt2Source:
 
     @property
     def provider(self):
-        return ('GeoTIFF MDT02 local' if self.resolution_m == 2 else f'GeoTIFF MDT {self.resolution_m:g} m local') if self.local_paths else 'ITACyL · MDT02 PNOA-LiDAR'
+        if self.local_paths:
+            return 'GeoTIFF MDT02 local' if self.resolution_m == 2 else f'GeoTIFF MDT {self.resolution_m:g} m local'
+        if self.cache_tag == 'navarra2024':
+            from .navarra_mdt2 import PROVIDER
+            return PROVIDER
+        return 'ITACyL · MDT02 PNOA-LiDAR'
 
 
 def _key(resolution):
@@ -147,12 +152,37 @@ def _download_dem(option,bounds,crs_wkt,destination,cancelled,progress):
             from .local_mdt2 import prepare_local_mdt2
             return prepare_local_mdt2(option.local_paths, bounds, crs_wkt, destination,
                                       cancelled=cancelled, progress=progress, step=option.resolution_m)
-        from .regional_mdt2 import prepare_regional_mdt2
-        return prepare_regional_mdt2(bounds, crs_wkt, destination,
-                                     cancelled=cancelled, progress=progress)
+        if option.cache_tag == 'navarra2024':
+            from .navarra_mdt2 import prepare_navarra_mdt2, NavarraMdt2Unavailable
+            from .local_mdt2 import LocalMdt2CoverageError
+            try:
+                return prepare_navarra_mdt2(bounds,crs_wkt,destination,
+                                           cancelled=cancelled,progress=progress)
+            except (NavarraMdt2Unavailable,LocalMdt2CoverageError):
+                _check(cancelled)
+                from .regional_mdt2 import can_try_regional_mdt2
+                if not can_try_regional_mdt2(bounds,crs_wkt):
+                    raise
+        from .regional_mdt2 import prepare_extended_regional_mdt2
+        return prepare_extended_regional_mdt2(bounds, crs_wkt, destination,
+                                              cancelled=cancelled, progress=progress)
     from .dem_provider import download_dem
-    return download_dem(option,bounds,crs_wkt,destination,
-                        cancelled=cancelled,progress=progress)
+    try:
+        return download_dem(option,bounds,crs_wkt,destination,
+                            cancelled=cancelled,progress=progress)
+    except (ValueError,ConnectionError) as error:
+        _check(cancelled)
+        if float(getattr(option,'resolution_m',0)) != 2:
+            raise
+        from .navarra_mdt2 import can_try_navarra_mdt2
+        from .regional_mdt2 import can_try_regional_mdt2
+        if can_try_navarra_mdt2(bounds,crs_wkt):
+            fallback = _Mdt2Source(cache_tag='navarra2024')
+        elif can_try_regional_mdt2(bounds,crs_wkt):
+            fallback = _Mdt2Source()
+        else:
+            raise
+        return _download_dem(fallback,bounds,crs_wkt,destination,cancelled,progress)
 
 
 def _analyze_dem(path,x,y,cache_dir,cancelled,progress,**snap_options):
@@ -273,8 +303,13 @@ def _build(option,bounds,basin_crs,source_crs,x,y,cache_root,snap_options,cancel
     metadata=dict(getattr(result,'metadata',{}) or {})
     metadata.update(download_bounds=current,coverage_attempts=attempt+1,
                     native_resolution=float(getattr(option,'resolution_m',getattr(option,'resolution',None))))
-    if isinstance(option, _Mdt2Source):
-        metadata['mdt_source'] = option.provider
+    if isinstance(option, _Mdt2Source) or metadata['native_resolution'] == 2:
+        # Keep the actual provider when the first automatic source failed.
+        raster = gdal.Open(str(path),gdal.GA_ReadOnly)
+        provider = raster.GetMetadataItem('MDT_PROVIDER') if raster is not None else None
+        raster = None
+        metadata['mdt_source'] = (option.provider if isinstance(option,_Mdt2Source) and option.local_paths
+                                  else provider or option.provider)
     snap=(getattr(analysis,'diagnostics',{}) or {}).get('outlet_snap')
     if snap:
         metadata['outlet_snap']=deepcopy(snap)
@@ -492,6 +527,14 @@ class ResolutionController(QObject):
         reference, geometry = self._current_reference()
         return can_try_regional_mdt2(_buffered_bounds(reference, geometry), reference.crs_wkt)
 
+    def can_try_navarra_mdt2(self):
+        from .navarra_mdt2 import can_try_navarra_mdt2
+        reference, geometry = self._current_reference()
+        return can_try_navarra_mdt2(_buffered_bounds(reference, geometry), reference.crs_wkt)
+
+    def can_try_automatic_mdt2(self):
+        return self.can_try_navarra_mdt2() or self.can_try_regional_mdt2()
+
     def _source_option(self, key):
         if key == '2' and self._mdt2_source is not None:
             return self._mdt2_source
@@ -544,8 +587,11 @@ class ResolutionController(QObject):
             self._start_cached_refinement(key,'select')
             return True
         if option is None or not option['available'] or self._source_option(key) is None:
-            if key == '2' and option is not None and self.can_try_regional_mdt2():
-                return self._select_mdt2_source(_Mdt2Source())
+            if key == '2' and option is not None:
+                if self.can_try_navarra_mdt2():
+                    return self._select_mdt2_source(_Mdt2Source(cache_tag='navarra2024'))
+                if self.can_try_regional_mdt2():
+                    return self._select_mdt2_source(_Mdt2Source())
             if variant is not None and recheck:
                 message=('Los resultados guardados necesitan comprobarse con la cuenca de referencia. '
                          'Sus rásteres no están disponibles; consulta las resoluciones para recalcularlos. '
@@ -907,8 +953,8 @@ class ResolutionController(QObject):
                 if item['key']==key:
                     item['status']='Análisis disponible en caché'
                     item['available']=True
-                    if mdt2_source is not None:
-                        item['provider'] = mdt2_source.provider
+                    if mdt2_source is not None or (key == '2' and data['metadata'].get('mdt_source')):
+                        item['provider'] = data['metadata'].get('mdt_source') or mdt2_source.provider
             self._on_options(deepcopy(self.options))
             if task.kind=='select':
                 self.active_key=key

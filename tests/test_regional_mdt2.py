@@ -95,6 +95,39 @@ class RegionalMdt2Tests(unittest.TestCase):
         raster = None
         self.assertEqual((self.folder / 'source_338000_4602000.tif').read_bytes(), west)
 
+    def test_ascii_fallback_combines_partial_quadrants_when_tiff_missing(self):
+        # The west tile is absent from the integrated index. Two published
+        # flight sheets jointly cover it, with NoData in the opposite halves.
+        self.bounds=(338000,4601992,338008,4602000)
+        west_a='https://ss3.scayle.es/lidaroutput/mdt02/ce/338_4602.asc'
+        west_b='https://ss3.scayle.es/lidaroutput/mdt02/ne/338_4602.asc'
+        def ascii_tile(value,left_half,name):
+            raster=self.folder/(name+'.tif')
+            ds=gdal.GetDriverByName('GTiff').Create(str(raster),1000,1000,1,gdal.GDT_Float32)
+            ds.SetGeoTransform((338000,2,0,4602000,0,-2))
+            band=ds.GetRasterBand(1)
+            band.SetNoDataValue(-9999)
+            values=np.full((1000,1000),-9999,dtype=np.float32)
+            if left_half:
+                values[:,:2]=value
+            else:
+                values[:,2:]=value
+            band.WriteArray(values)
+            band=ds=None
+            file=self.folder/(name+'.asc')
+            out=gdal.Translate(str(file),str(raster),format='AAIGrid')
+            out=None
+            return file.read_bytes()
+        files={west_a:ascii_tile(705,True,'a'),west_b:ascii_tile(710,False,'b')}
+        files.update({u:(west_a if i==0 else west_b if i==1 else '# empty').encode() for i,u in enumerate(regional._ASC_INDEXES)})
+        with self.network([AWAY],tiles=files):
+            regional.prepare_extended_regional_mdt2(self.bounds,self.wkt,self.destination)
+        raster=gdal.Open(str(self.destination))
+        np.testing.assert_array_equal(raster.ReadAsArray(),np.tile([705,705,710,710],(4,1)))
+        self.assertIn('ASC',raster.GetMetadataItem('MDT_PROVIDER'))
+        self.assertIn(west_a,self.urls); self.assertIn(west_b,self.urls)
+        raster=None
+
     def test_grid_naming_assigns_the_documented_western_utm_zone(self):
         self.bounds = (698002, 4660000, 698008, 4660004)
         self.wkt = _epsg(25829).ExportToWkt()

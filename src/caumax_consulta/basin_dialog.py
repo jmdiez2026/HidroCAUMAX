@@ -3161,6 +3161,8 @@ class BasinDialog(QDialog):
             combo.clear()
             for option in options:
                 key = str(option['key'])
+                if key == '0.5':
+                    continue
                 combo.addItem(_compact_resolution(option['resolution']), key)
                 idx = combo.count() - 1
                 combo.setItemData(idx, option.get('status', ''), Qt.ToolTipRole)
@@ -3170,8 +3172,9 @@ class BasinDialog(QDialog):
                 and controller is not None and controller.requested_key is not None
                 else self._active_resolution_key)
             index = combo.findData(current_key)
-            if index >= 0:
-                combo.setCurrentIndex(index)
+            # A legacy project may still contain an active 0.5 m grid. Do
+            # not show a different resolution as checked for that project.
+            combo.setCurrentIndex(index)
         finally:
             combo.blockSignals(False)
         combo.setEnabled(bool(controller and not controller.busy
@@ -3477,7 +3480,7 @@ class BasinDialog(QDialog):
                 box.deleteLater()
         self.resolution_checkboxes = {}
         self._resolution_layout_columns = None
-        displayed = list(options)
+        displayed = [option for option in options if str(option['key']) != '0.5']
         mdt2 = next((option for option in displayed if option['key'] == '2'), None)
         mdt5 = next((option for option in displayed if option['key'] == '5'), None)
         if mdt2 is not None and mdt5 is not None:
@@ -3500,7 +3503,7 @@ class BasinDialog(QDialog):
         self._sync_d8_resolution_options()
 
     def _refresh_mdt2_choice(self):
-        for key in ('2', '0.5'):
+        for key in ('2',):
             box = self.resolution_checkboxes.get(key)
             if box is not None:
                 box.setEnabled(self.analysis is not None and self._resolution_controller is not None
@@ -3921,7 +3924,8 @@ class BasinDialog(QDialog):
             if self._resolution_pending and controller.requested_key == key:
                 return
             option = next((item for item in controller.options if item['key'] == key), {})
-            regional = getattr(controller, 'can_try_regional_mdt2', None)
+            regional = getattr(controller, 'can_try_automatic_mdt2',
+                               getattr(controller, 'can_try_regional_mdt2', None))
             if (not local_mdt2 and not option.get('available')
                     and not (key == '2' and callable(regional) and regional() is True)):
                 checked_key = (controller.requested_key if self._resolution_pending else None)

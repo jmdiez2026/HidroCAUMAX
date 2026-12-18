@@ -225,6 +225,21 @@ class ResolutionControllerTests(unittest.TestCase):
         self.assertEqual(self.results, [])
         self.assertIn('Sin cobertura regional', self.errors[-1])
 
+    def test_navarra_mdt2_automatic_selection_uses_official_provider(self):
+        controller=self.controller()
+        self.discover(controller)
+        with patch.object(controller,'can_try_navarra_mdt2',return_value=True), \
+                patch('caumax_consulta.navarra_mdt2.prepare_navarra_mdt2',
+                      side_effect=ValueError('Sin cobertura Navarra de 2 m.')) as remote, \
+                patch.object(rc,'_download_dem',wraps=self.production_download):
+            self.assertTrue(controller.can_try_automatic_mdt2())
+            self.assertTrue(controller.select('2'))
+            self.wait(lambda:not controller.busy)
+            remote.assert_called_once()
+        self.assertEqual(controller.active_key,'500')
+        self.assertEqual(self.results,[])
+        self.assertIn('Sin cobertura Navarra',self.errors[-1])
+
     def test_ambiguous_snap_keeps_active_basin_and_offers_reviewable_native_context(self):
         c=self.controller()
         self.discover(c)

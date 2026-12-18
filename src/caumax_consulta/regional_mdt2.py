@@ -20,6 +20,10 @@ REGIONAL_MDT2_CATALOGUE = 'https://open.scayle.es/dataset/modelo-digital-del-ter
 _PROVIDER = 'IGN / Junta de Castilla y León / ITACyL · SCAYLE'
 _ATTRIBUTION = 'Obra derivada de MDT02LidarPNOA2 de IGN, Junta de Castilla y León e ITACyL, CC BY.'
 _TILE_URL = re.compile(r'https://ss3\.scayle\.es/lidaroutput/mdt02/integrado/mdt02_([0-9]{3})_([0-9]{4})\.tiff')
+_ASC_INDEXES = tuple('https://ss3.scayle.es/lidaroutput/LidarPNOA2_CyL_'+q+'_MDT02.txt'
+                     for q in ('CE','NE','NW','SE'))
+_ASC_URL = re.compile(r'https://ss3\.scayle\.es/lidaroutput/mdt02/(ce|ne|nw|se)/([0-9]{3})_([0-9]{4})\.asc')
+
 # The EPSG:25830 and EPSG:25829 layer extents in the publisher's mallasLidarPNOA2_CyL.gpkg.
 # Their easting ranges are disjoint, so the documented tile naming determines its UTM zone.
 _SOURCE_EXTENTS = (
@@ -79,7 +83,8 @@ def _remaining(deadline, cancelled):
 
 
 def _download(url, path, max_bytes, deadline, cancelled):
-    if url != REGIONAL_MDT2_INDEX and _TILE_URL.fullmatch(url) is None:
+    if (url != REGIONAL_MDT2_INDEX and url not in _ASC_INDEXES
+            and _TILE_URL.fullmatch(url) is None and _ASC_URL.fullmatch(url) is None):
         raise RegionalMdt2ServiceError('El enlace no pertenece al catálogo oficial de MDT02 regional.')
     timeout = min(_HTTP_TIMEOUT, _remaining(deadline, cancelled))
     request = Request(url, headers={'User-Agent': 'HidroCAUMAX-MDT02'})
@@ -202,3 +207,110 @@ def prepare_regional_mdt2(bounds, crs_wkt, destination, cancelled=lambda: False,
                                       provider=_PROVIDER, attribution=_ATTRIBUTION)
         except LocalMdt2CoverageError as error:
             raise RegionalMdt2Unavailable(str(error)) from error
+
+def _listed_ascii_tiles(manifests, windows, preferred_epsg):
+    """The same tile may be partial in several flights: keep every component."""
+    entries = {}
+    for manifest in manifests:
+        for line in manifest.read_text(encoding='ascii',errors='replace').splitlines():
+            match = _ASC_URL.fullmatch(line.strip())
+            if match:
+                x,y = int(match[2])*1000,int(match[3])*1000
+                entries.setdefault((x,y),set()).add(match[0])
+    if not entries:
+        raise RegionalMdt2ServiceError('No se han obtenido listados válidos de los cuadrantes MDT02 en ASC.')
+    tiles = []
+    for epsg,(west,south,east,north) in sorted(windows,key=lambda w:w[0]==preferred_epsg):
+        for col in range(math.floor(west/_TILE_SIZE),math.ceil(east/_TILE_SIZE)):
+            for row in range(math.floor(south/_TILE_SIZE)+1,math.ceil(north/_TILE_SIZE)+1):
+                x,y = col*_TILE_SIZE,row*_TILE_SIZE
+                tiles.extend((epsg,x,y,url) for url in sorted(entries.get((x,y),())))
+    return tiles
+
+
+def _convert_ascii(source, destination, epsg, x, y):
+    """The public ASC names encode the grid; do not guess the CRS from data."""
+    raster = output = None
+    try:
+        raster = gdal.OpenEx(str(source),gdal.OF_RASTER,allowed_drivers=['AAIGrid'])
+        if (raster is None or raster.RasterCount != 1
+                or (raster.RasterXSize,raster.RasterYSize)!=(_TILE_PIXELS,_TILE_PIXELS)
+                or raster.GetGeoTransform()!=(x,_STEP,0,y,0,-_STEP)
+                or raster.GetRasterBand(1).GetNoDataValue() is None):
+            raise RegionalMdt2ServiceError('Una hoja ASC oficial no coincide con la cuadrícula MDT02.')
+        reference = raster.GetSpatialRef()
+        expected = _epsg(epsg)
+        if reference and not reference.IsLocal() and not reference.IsSame(expected):
+            raise RegionalMdt2ServiceError('El CRS de la hoja ASC no coincide con el huso publicado.')
+        output = gdal.Translate(str(destination),raster,format='GTiff',outputSRS=expected.ExportToWkt(),
+                               creationOptions=['TILED=YES','COMPRESS=DEFLATE'])
+        if output is None:
+            raise RegionalMdt2ServiceError('No se ha podido convertir la hoja ASC del MDT02.')
+    except RuntimeError as error:
+        raise RegionalMdt2ServiceError('No se ha podido leer la hoja ASC de MDT02: '+str(error)) from error
+    finally:
+        output = raster = None
+
+
+def prepare_ascii_mdt2(bounds, crs_wkt, destination, cancelled=lambda:False, progress=lambda n:None):
+    """Fallback to the published CE, NE, NW and SE flight inventories."""
+    bounds = _bounds(bounds)
+    reference = _reference(crs_wkt,metric=True)
+    windows = list(_windows(bounds,reference))
+    if not windows:
+        raise RegionalMdt2Unavailable('La extensión está fuera de los cuadrantes MDT02 publicados.')
+    cols = math.ceil(bounds[2]/_STEP)-math.floor(bounds[0]/_STEP)
+    rows = math.ceil(bounds[3]/_STEP)-math.floor(bounds[1]/_STEP)
+    if cols*rows > MAX_CELLS:
+        raise ValueError(f'La ventana MDT02 supera el límite de {MAX_CELLS:,} celdas.')
+    _remaining(monotonic()+_DOWNLOAD_DEADLINE,cancelled)
+    deadline = monotonic()+_DOWNLOAD_DEADLINE
+    preferred = 25829 if reference.IsSame(_epsg(25829)) else 25830
+    progress(0)
+    with TemporaryDirectory(prefix='hidrocaumax_mdt02_asc_') as folder:
+        folder = Path(folder)
+        manifests = []
+        errors = []
+        for i,url in enumerate(_ASC_INDEXES):
+            path = folder/f'index_{i}.txt'
+            try:
+                _download(url,path,_MAX_INDEX_BYTES,deadline,cancelled)
+                manifests.append(path)
+            except RegionalMdt2ServiceError as error:
+                errors.append(str(error))
+        if not manifests:
+            raise RegionalMdt2ServiceError('No se pudo consultar ningún cuadrante MDT02: '+'; '.join(errors))
+        tiles = _listed_ascii_tiles(manifests,windows,preferred)
+        if not tiles:
+            raise RegionalMdt2Unavailable('Los cuadrantes MDT02 publicados no ofrecen hojas para la extensión solicitada.')
+        if len(tiles)>_MAX_TILE_COUNT:
+            raise ValueError(f'La ventana MDT02 supera el límite de {_MAX_TILE_COUNT} hojas ASC.')
+        progress(5)
+        downloaded = 0
+        paths = []
+        for i,(epsg,x,y,url) in enumerate(tiles):
+            source = folder/f'part_{i}.asc'
+            target = source.with_suffix('.tif')
+            downloaded += _download(url,source,min(32*1024**2,_MAX_DOWNLOAD_BYTES-downloaded),deadline,cancelled)
+            _remaining(deadline,cancelled)
+            _convert_ascii(source,target,epsg,x,y)
+            source.unlink()
+            paths.append(target)
+            progress(5+75*(i+1)/len(tiles))
+        try:
+            return prepare_local_mdt2(paths,bounds,crs_wkt,destination,cancelled,
+                lambda n:progress(80+n/5),provider=_PROVIDER+' · cuadrantes ASC',attribution=_ATTRIBUTION)
+        except LocalMdt2CoverageError as error:
+            raise RegionalMdt2Unavailable(str(error)) from error
+
+
+def prepare_extended_regional_mdt2(bounds,crs_wkt,destination,cancelled=lambda:False,progress=lambda n:None):
+    """Prefer integrated TIFF; use the other official sheets if coverage is incomplete."""
+    try:
+        return prepare_regional_mdt2(bounds,crs_wkt,destination,cancelled,progress)
+    except (RegionalMdt2Unavailable,RegionalMdt2ServiceError) as incomplete:
+        _remaining(monotonic()+_DOWNLOAD_DEADLINE,cancelled)
+        try:
+            return prepare_ascii_mdt2(bounds,crs_wkt,destination,cancelled,progress)
+        except (RegionalMdt2Unavailable,RegionalMdt2ServiceError) as error:
+            raise RegionalMdt2Unavailable(f'MDT02 TIFF: {incomplete} · Cuadrantes ASC: {error}') from error

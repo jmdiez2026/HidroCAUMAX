@@ -1,3 +1,10 @@
+# HidroCAUMAX 1.0.178 · MDT02 automático y selector de resoluciones (18/12/2026)
+
+- Se retira la opción de 0,5 × 0,5 m de los selectores de Resolución MDT y Flujo D8. Los proyectos guardados con un MDT de 0,5 m conservan sus datos y cálculos; no se presenta otra resolución como activa por error.
+- Para 2 × 2 m se consulta primero API-Coverages IDEE, cuando anuncia disponibilidad nativa. Se añade el WCS oficial IDENA del MDT LiDAR 2024 de Navarra; en Castilla y León se prefieren los TIFF integrados de SCAYLE y, si no cubren la extensión, se descargan y componen las hojas ASC de los cuadrantes CE, NE, NW y SE publicados por la Junta. Ambos proveedores verifican la cuadrícula, CRS, resolución, NoData y cobertura completa antes de activar la nueva divisoria. Se conserva la alternativa de importar uno o varios GeoTIFF/COG nativos cuando no se puede certificar cobertura automática.
+- La referencia de origen y la licencia se incluyen en el MDT preparado. Se conservan las comprobaciones del punto de cierre, límites de memoria y ampliación de la extensión. No se convierte un MDT grueso en un supuesto MDT02.
+- Ensayos locales reproducibles: test_navarra_mdt2.py, test_regional_mdt2.py y test_resolution_controller.py. Se ha comprobado el servicio IDENA y la lectura de un ASC oficial de SCAYLE.
+
 # HidroCAUMAX 1.0.177 · Editor de ráster y Mapa de Máximos (18/12/2026)
 
 - En el editor común de los rásteres de P₀ y Pd-T, **Selección libre** incluye todas las celdas válidas dentro del contorno trazado o intersectadas por él; Ctrl permite añadir zonas. La tabla y el mapa comparten la selección.
