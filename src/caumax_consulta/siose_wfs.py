@@ -95,6 +95,38 @@ def choice_reason(code, rule):
     raise ValueError(f'La cubierta {name(code)} requiere supervisión.')
 
 
+AUTO_PREFIXES = ('Provisional WFS','Perfil P₀ coincidente','Auxiliar WFS')
+HYPOTHESIS_PREFIX = 'Hipótesis WFS'
+UNCONFIRMED_PREFIXES = AUTO_PREFIXES + (HYPOTHESIS_PREFIX,)
+
+
+def has_user_evidence(note):
+    return bool(note and note.strip() and not note.strip().startswith(UNCONFIRMED_PREFIXES))
+
+
+def decision_status(code, rule, note):
+    # A click without an external reason never converts an automatic
+    # hypothesis into a documented correspondence.
+    if has_user_evidence(note):
+        return 'supervisada'
+    if note.startswith('Auxiliar WFS'):
+        return 'auxiliar'
+    if rule in candidate_rules(code) and profile_status(code)=='stable':
+        return 'stable'
+    return 'provisional'
+
+
+def decision_note(code, rule, note='', *, manual=False):
+    if note and note.strip():
+        return note.strip()
+    if not rule or rule not in candidate_rules(code) or needs_justification(code) or rule=='33400':
+        raise ValueError('La equivalencia requiere fuente o motivo explícito.')
+    if profile_status(code)=='stable':
+        return 'Perfil P₀ coincidente · variante catalogada; uso exacto no verificado.'
+    return ((HYPOTHESIS_PREFIX+' · alternativa escogida por el usuario sin evidencia externa.')
+            if manual else 'Provisional WFS · CODIIGE generalizado; revisar uso y laboreo.')
+
+
 def needs_justification(code):
     return is_wfs_code(code) and profile_status(code) == 'required'
 
@@ -174,7 +206,7 @@ def fetch(analysis,folder,cancelled=lambda:False):
         try:
             data=json.loads(target.read_text(encoding='utf-8'))
             if data.get('format')==FORMAT and tuple(data.get('bounds',()))==bounds and data.get('features'):
-                return target
+                return upgrade_cached(target,analysis,cancelled)
         except (ValueError,OSError): pass
     lat0,lon0,lat1,lon1=bounds
     rows=max(1,math.ceil((lat1-lat0)/.045)); cols=max(1,math.ceil((lon1-lon0)/.055))
@@ -209,12 +241,67 @@ def fetch(analysis,folder,cancelled=lambda:False):
                     if start>matched or not data: raise RuntimeError('Paginación WFS incompleta.')
                 elif not data or len(data)<500: break
     if not features: raise ValueError('El WFS no contiene cubiertas en la cuenca.')
+    record={'format':FORMAT,'source':URL,'year':2017,'bounds':bounds,'features':features}
+    record=_enrich(analysis,record,cancelled,deadline)
+    return _save_cache(target,record,cancelled)
+
+
+def _enrich(analysis,record,cancelled,deadline):
+    features=record['features']
+    from . import siose_wfs_auxiliary as ancillary
+    try:
+        # Only seek an ancillary map when the downloaded inventory has
+        # hydrologically different possible profiles. Fresh downloads carry
+        # the evidence in the portable cache; opening an old cache is offline.
+        ambiguous=any(profile_status(tagged(c))=='provisional'
+                      for entry in features.values() for c,_ in entry['parts'])
+        remaining=deadline-time.monotonic()
+        auxiliary=(ancillary.fetch(analysis,cancelled,timeout=min(25,remaining))
+                   if ambiguous and remaining>3 else {'status':'not_requested'})
+    except InterruptedError:
+        raise
+    except (OSError,ValueError,RuntimeError,KeyError,TypeError):
+        _check(cancelled)
+        auxiliary={'status':'unavailable','source':ancillary.SOURCE,'url':ancillary.URL}
+    from . import siose_wfs_attributes as attributes
+    codes={c for entry in features.values() for c,_ in entry['parts']}
+    observations={}
+    for key,eligible,fn in [('auxiliary_sigpac',attributes.AGRICULTURAL,attributes.fetch_sigpac),
+                             ('auxiliary_mfe',attributes.FOREST,attributes.fetch_mfe)]:
+        remaining=deadline-time.monotonic()
+        if not codes.intersection(eligible) or remaining<=3:
+            observations[key]={'status':'not_requested'};continue
+        try:
+            observations[key]=fn(analysis,cancelled,timeout=min(22,remaining))
+        except InterruptedError:raise
+        except (OSError,ValueError,TypeError,KeyError,RuntimeError):
+            _check(cancelled);observations[key]={'status':'unavailable'}
+    return dict(record,auxiliary_revision=1,auxiliary_timestamp=time.time(),auxiliary_clc2018=auxiliary,**observations)
+
+def _save_cache(target,record,cancelled):
     temp=target.with_name(target.name+'.'+uuid4().hex+'.tmp')
     try:
-        temp.write_text(json.dumps({'format':FORMAT,'source':URL,'year':2017,'bounds':bounds,'features':features},ensure_ascii=False),encoding='utf-8')
+        temp.write_text(json.dumps(record,ensure_ascii=False),encoding='utf-8')
         _check(cancelled);temp.replace(target)
-    finally: temp.unlink(missing_ok=True)
+    finally:temp.unlink(missing_ok=True)
     return target
+
+
+def upgrade_cached(path,analysis,cancelled=lambda:False):
+    # Used only on live cache paths, never on a portable archive's copy.
+    target=Path(path);record=json.loads(target.read_text(encoding='utf-8'))
+    if record.get('format')!=FORMAT or not record.get('features'):
+        raise ValueError('Inventario WFS no válido.')
+    if record.get('auxiliary_revision')==1:
+        # Keep a consistent snapshot during changes of MDT, but allow a
+        # failed source to be retried on a later live-cache session.
+        failed=any((record.get(k) or {}).get('status')=='unavailable'
+                   for k in ('auxiliary_clc2018','auxiliary_sigpac','auxiliary_mfe'))
+        if not failed or time.time()-float(record.get('auxiliary_timestamp',0))<3600:return target
+    record=_enrich(analysis,record,cancelled,time.monotonic()+70)
+    return _save_cache(target,record,cancelled)
+
+
 
 def inventory(record,analysis,cancelled):
     basin,ref,area=_basin(analysis)

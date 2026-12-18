@@ -1,6 +1,8 @@
 # Cálculo de P₀ con SIOSE AR: método y equivalencias
 
-**Versión 1.0.192 · 18/12/2026.**
+**Versión 1.0.193 · 18/12/2026.**
+
+La etapa [refinamiento automático por evidencias web](refinamiento_siose_web.md) utiliza CLC2018, SIGPAC Cultivo Declarado y FCCARB del MFE25 para acotar alternativas compatibles por polígono homogéneo; no reemplaza la geometría SIOSE ni traslada automáticamente atributos de fecha distinta como datos observados de 2017.
 
 El WMS de ocupación del suelo se emplea para visualización. Para calcular P₀ se consulta el WFS INSPIRE oficial del IGN, que entrega geometrías y porcentajes del mosaico de SIOSE AR 2017 con nomenclatura CODIIGE. No es necesario descargar el GeoPackage provincial. La nomenclatura nativa de SIOSE contiene atributos que no se recuperan necesariamente de CODIIGE: las correspondencias nativas de la matriz son alternativas compatibles, no códigos observados.
 

@@ -494,9 +494,10 @@ class SioseControls:
         """Fetch local WFS mosaics and run the same MDT-native P₀ engine as CLC."""
         from qgis.core import QgsApplication,QgsTask
         from qgis.PyQt import sip
-        from .siose_wfs import fetch,default_rule,candidate_rules,choice_reason
+        from .siose_wfs import fetch,upgrade_cached,candidate_rules,AUTO_PREFIXES,has_user_evidence
+        from .siose_wfs_auxiliary import context_info,recommend
         from .siose_layers import expanded,load_pair,layer_for
-        from .siose_ar_dialog import read_approved_rules,write_approved_po
+        from .siose_ar_dialog import read_approved_rules,write_approved_po,same_source
         from .po_soil import inputs as soil_inputs
         from .storage_layout import results_directory
         parent=self.parent
@@ -539,6 +540,10 @@ class SioseControls:
             path=None
             if previous_cache and Path(previous_cache).is_file():
                 try:
+                    # Upgrade only legacy files in this application's live WFS
+                    # cache; portable projects are deliberately kept offline.
+                    if Path(previous_cache).parent.resolve()==Path(cache).resolve():
+                        upgrade_cached(previous_cache,expanded(analysis,context),task.isCanceled)
                     pair=load_pair(previous_cache,analysis,context,task.isCanceled)
                     path=Path(previous_cache)
                 except (OSError,ValueError,TypeError,KeyError):
@@ -550,24 +555,28 @@ class SioseControls:
                 pair=load_pair(path,analysis,context,task.isCanceled)
             ring=pair[1] if metres else None
             keys=set(pair[0][2]) | (set(ring[2]) if ring else set())
+            from .siose_wfs import needs_justification
+            compatible=same_source(previous,path,task.isCanceled)
             selected={}; why={}; missing=[]
             for k in keys:
-                # An automatically generated proposal is not an approval.
-                # If the catalogue has changed, derive it again rather than
-                # carrying the old assumption over to the active raster.
-                prior=reasons.get(k,'')
-                saved=choices.get(k)
-                if prior.startswith(('Provisional WFS','Perfil P₀ coincidente')):
+                # Recompute automatic evidence for the current mask. Reuse an
+                # explicit choice only on the exact same portable WFS snapshot.
+                prior=reasons.get(k,'') if compatible else ''
+                saved=choices.get(k) if compatible else None
+                if prior.startswith(AUTO_PREFIXES) or not prior.strip():
                     saved=None
-                elif saved and saved not in candidate_rules(k[0]) and not prior.strip():
-                    # Historical manual confirmation is not enough for a
-                    # rule whose thematic relation was revised subsequently.
+                elif saved and saved not in candidate_rules(k[0]) and not has_user_evidence(prior):
                     missing.append(k);continue
-                value=saved or default_rule(k[0])
+                if saved and needs_justification(k[0]) and not has_user_evidence(prior):
+                    saved=None
+                if saved:
+                    value,note=saved,prior
+                else:
+                    value,note=recommend(k[0],context_info(k))
                 if not value:
                     missing.append(k);continue
                 selected[k]=value
-                why[k]=prior if saved else choice_reason(k[0],value)
+                why[k]=note
             if missing: return path,pair,None,len(missing)
             result=write_approved_po(analysis,dem,soil,path,pair[0],ring,selected,why,target,metres,task.isCanceled,soil_choice=choice)
             return path,pair,result,0
@@ -639,6 +648,10 @@ class SioseControls:
             for k,value in choices.items():
                 r=RULES[value]
                 source=name(k[0]) if is_wfs_code(k[0]) else f'{k[0]} · '+NAMES.get(str(k[0]),'Sin identificar')+f' · {k[1]}'
+                if is_wfs_code(k[0]):
+                    from .siose_wfs_auxiliary import context_info
+                    ctx=context_info(k)
+                    if ctx:source+=' · '+ctx['detail']
                 native=NATIVE.get(k[0]-OFFSET,'—') if is_wfs_code(k[0]) else str(k[0])
                 applied.append((source,native,r.code,r.label,' / '.join(map(str,r.flat.values)),
                                 ' / '.join(map(str,r.steep.values)),', '.join(candidate_keys(k))+' · '+reasons.get(k,'')))
@@ -962,16 +975,21 @@ class SioseControls:
                 source=Path(record['source'])
                 if source.is_file() and source.name.lower().startswith('siose_ar_wfs_') and source.suffix.lower()=='.json':
                     wfs_cache=str(source)
-                pending=[rule for rule in record.get('rules',()) if
-                         rule.get('justification','').startswith('Provisional WFS')]
-                assumed=len(pending)
+                from .siose_wfs import decision_status
+                pending=[]; supported=[]
+                for rule in record.get('rules',()):
+                    status=decision_status(int(rule['coverage']),rule['rule'],rule.get('justification',''))
+                    if status=='provisional': pending.append(rule)
+                    elif status=='auxiliar': supported.append(rule)
                 notice='SIOSE AR 2017 · CODIIGE · mosaicos ponderados por superficie.'
-                if assumed:
-                    uncertain=sum(rule['area_m2'] for rule in pending)
-                    proportion=100*uncertain/a.area_m2
-                    notice+=f' {assumed} equivalencias provisionales ({proportion:.1f} % de la cuenca): revise Ajustar uso.'
+                if supported:
+                    proportion=100*sum(r['area_m2'] for r in supported)/a.area_m2
+                    notice+=f' {len(supported)} equivalencias asistidas por fuentes auxiliares ({proportion:.1f} % de la cuenca).'
+                if pending:
+                    proportion=100*sum(r['area_m2'] for r in pending)/a.area_m2
+                    notice+=f' {len(pending)} equivalencias provisionales ({proportion:.1f} % de la cuenca): revise Ajustar uso.'
                 else:
-                    notice+=' Sin equivalencias con P₀ alternativo pendientes; los perfiles coincidentes no certifican el uso exacto.'
+                    notice+=' Sin alternativas P₀ pendientes en el catálogo aplicado; no certifica el uso exacto.'
         except (OSError,ValueError,KeyError,TypeError): pass
         previous=state.get('po_siose_info',{})
         method=result.get('soil_method',previous.get('soil_method','hysogs'))

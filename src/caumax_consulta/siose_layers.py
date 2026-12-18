@@ -1,4 +1,5 @@
 """Vector working copy. A mixed polygon retains one geometry and all its components."""
+from pathlib import Path
 import json
 import math
 from collections import defaultdict
@@ -39,7 +40,18 @@ def split_inventory(analysis, inventory, *, ring=False):
 
 
 def load_pair(path, analysis, metres, cancel):
-    full = read_inventory(path,expanded(analysis,metres),cancel)
+    extent=expanded(analysis,metres)
+    full=read_inventory(path,extent,cancel)
+    if str(path).lower().endswith('.json'):
+        from .siose_wfs_auxiliary import refine_inventory
+        try:
+            document=json.loads(Path(path).read_text(encoding='utf-8'))
+            full=refine_inventory(full,document,extent,cancel)
+        except InterruptedError:
+            raise
+        except (OSError,ValueError,TypeError,KeyError,RuntimeError):
+            # Missing/old evidence must not prevent use of the original WFS.
+            pass
     inside = split_inventory(analysis,full)
     if not inside[0]:
         raise ValueError('El GeoPackage no cubre la cuenca.')
@@ -57,6 +69,7 @@ def layer_for(inv, analysis, title):
               QgsField('atributos',QVariant.String),QgsField('porcentaje',QVariant.Double),
               QgsField('usos',QVariant.String),QgsField('grupo_da',QVariant.Int),
               QgsField('resto_json',QVariant.String)]
+    if harmonised: fields.append(QgsField('evidencia_auxiliar',QVariant.String))
     if not provider.addAttributes(fields):
         raise ValueError('No se pudieron crear los campos SIOSE AR.')
     layer.updateFields()
@@ -72,7 +85,11 @@ def layer_for(inv, analysis, title):
         geom.convertToMultiType()
         feature.setGeometry(geom)
         parts=sorted(inv[1][pid],key=lambda item:-item[1])
-        feature.setAttributes([pid,*component(parts[0]),json.dumps([component(x) for x in parts[1:]])])
+        attributes=[pid,*component(parts[0]),json.dumps([component(x) for x in parts[1:]])]
+        if harmonised:
+            from .siose_wfs_auxiliary import context_info
+            info=context_info(parts[0][0]);attributes.append(info['detail'] if info else '')
+        feature.setAttributes(attributes)
         batch.append(feature)
     if not provider.addFeatures(batch)[0]:
         raise ValueError('No se pudo construir la capa SIOSE AR.')
@@ -93,7 +110,7 @@ def from_layer(layer, analysis):
     def codes(value):
         return tuple(sorted({int(v) for v in str(value or '').split(',') if v.strip()}))
     for feat in layer.getFeatures():
-        pid,cov,attrs,pct,uses,da,rest=feat.attributes()
+        pid,cov,attrs,pct,uses,da,rest=feat.attributes()[:7]
         if not pid or str(pid) in shapes:
             raise ValueError('Cada polígono necesita un id_polygon distinto.')
         pid=str(pid)

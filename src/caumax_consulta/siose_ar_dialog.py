@@ -1,6 +1,7 @@
 """Supervised alternative P0 computation in both basin dialogs."""
 from pathlib import Path
 import json
+import hashlib
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFileDialog,
     QLabel, QLineEdit, QMessageBox, QProgressDialog, QTableWidget, QTableWidgetItem, QVBoxLayout)
@@ -8,7 +9,8 @@ from qgis.core import QgsApplication, QgsTask
 from .siose_ar import make_cover, propose, RULES, NAMES, ATTRS, CROPS, candidate_keys, conflicts, crop_group
 from .po_soil import calculate as calculate_soil, inputs as soil_inputs, normalise_choice
 from .siose_wfs import (is_wfs_code, name as wfs_name, default_rule, needs_justification,
-    profile_status, OFFSET)
+    profile_status, OFFSET, UNCONFIRMED_PREFIXES,
+    has_user_evidence, decision_status, decision_note)
 
 
 def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None):
@@ -20,6 +22,7 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
     help_text = QLabel(f'Cobertura de la cuenca: {100*sum(areas.values())/total:.2f} %. '
         'Revise las propuestas antes de calcular. Cada elección se aplica a todas las superficies '
         'con la misma cobertura, atributos, usos y grupo de cultivo. Justifique los cambios fuera de propuesta y las zonas quemadas. Las mezclas se ponderan por porcentaje. '
+        'Una hipótesis sin fuente permanece provisional. CLC2018 es solo una evidencia auxiliar, no una confirmación. '
         'El 0 % puede corresponder solo al buffer. Las zonas sin datos se excluyen. Equivalencias de trabajo, sin homologación oficial.')
     help_text.setWordWrap(True)
     layout.addWidget(help_text)
@@ -44,6 +47,10 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
             info.append('Uso '+','.join(map(str,key[2])))
         if crop is not None:
             info.append(f'DA {crop} · '+CROPS.get(crop,'sin identificar'))
+        from .siose_wfs_auxiliary import context_info,recommend
+        context=context_info(key) if is_wfs_code(cov) else None
+        if context:
+            info.append(context['detail'])
         warnings = conflicts(key)
         info.extend('⚠ '+msg for msg in warnings)
         for j, text in enumerate((wfs_name(cov) if is_wfs_code(cov) else f'{cov} · '+NAMES.get(str(cov),'Sin identificar'),
@@ -53,13 +60,13 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
             table.setItem(i,j,item)
         keys = candidate_keys(key)
         wfs = is_wfs_code(cov)
-        default = (approved or {}).get(key) or (default_rule(cov) if wfs else propose(key)[1])
-        if wfs and needs_justification(cov) and (prior_reasons or {}).get(key,'').startswith('Provisional WFS'):
+        default = (approved or {}).get(key) or (recommend(cov,context)[0] if wfs else propose(key)[1])
+        if wfs and needs_justification(cov) and not has_user_evidence((prior_reasons or {}).get(key,'')):
             default = None
         note = notes[key] = QLineEdit()
         note.setPlaceholderText('Fuente y fecha' if 47 in flags or cov==OFFSET+353 else 'Observaciones')
         prior=(prior_reasons or {}).get(key,'')
-        note.setText('' if prior.startswith(('Provisional WFS','Perfil P₀ coincidente')) else prior)
+        note.setText('' if prior.startswith(UNCONFIRMED_PREFIXES) else prior)
         table.setCellWidget(i,5,note)
         box = boxes[key] = QComboBox()
         from .siose_wfs_validation import AUDIT, tooltip
@@ -81,7 +88,7 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
             required = bool(value and (value not in proposed or value == '33400' or 47 in source[1] or needs_justification(source[0])))
             field.setProperty('required', required)
             field.setPlaceholderText(('Fuente y fecha del incendio' if value == '33400' or source[0]==OFFSET+353 or 47 in source[1] else 'Justificar elección')
-                                     if required else 'Observaciones')
+                                     if required else ('Fuente de la decisión (opcional)' if is_wfs_code(source[0]) else 'Observaciones'))
             field.setStyleSheet('background:#ffecd5;color:#452100' if required else '')
             combo.setToolTip(combo.currentText()+('\n\n'+guidance if guidance else ''))
             rule = RULES.get(combo.currentData())
@@ -116,7 +123,7 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
             QMessageBox.warning(dlg,'P₀','Faltan correspondencias. Revise las filas pendientes.')
         else:
             for i,(key,field) in enumerate(notes.items()):
-                if field.property('required') and not field.text().strip():
+                if field.property('required') and not has_user_evidence(field.text()):
                     table.scrollToItem(table.item(i,0))
                     field.setFocus()
                     QMessageBox.warning(dlg,'P₀',f'Fila {i+1}. Indique la fuente o el motivo de la elección. '
@@ -127,7 +134,20 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
     layout.addWidget(buttons)
     if dlg.exec_() == QDialog.Accepted:
         if reasons is not None:
-            reasons.update({k:f.text().strip() for k,f in notes.items()})
+            for k,field in notes.items():
+                note=field.text().strip()
+                if is_wfs_code(k[0]):
+                    value=boxes[k].currentData()
+                    previous=(prior_reasons or {}).get(k,'')
+                    old=(approved or {}).get(k)
+                    suggested,suggestion_note=recommend(k[0],context_info(k))
+                    if not note and old==value and previous.startswith('Auxiliar WFS'):
+                        note=previous
+                    elif not note and context_info(k) and value==suggested:
+                        note=suggestion_note
+                    else:
+                        note=decision_note(k[0],value,note,manual=True)
+                reasons[k]=note
         return {k:b.currentData() for k,b in boxes.items()}
 
 
@@ -154,6 +174,29 @@ def _run(parent, title, function):
     return result
 
 
+def source_digest(path, cancelled=lambda:False):
+    h=hashlib.sha256()
+    with Path(path).open('rb') as stream:
+        while True:
+            if cancelled(): raise InterruptedError('Lectura SIOSE cancelada.')
+            block=stream.read(1024*1024)
+            if not block: break
+            h.update(block)
+    return h.hexdigest()
+
+
+def same_source(record,path,cancelled=lambda:False):
+    if not record: return False
+    if record.get('source_sha256'):
+        return source_digest(path,cancelled)==record['source_sha256']
+    # Previous releases had no digest; accept only the unmodified same file.
+    try:
+        p=Path(path);stat=p.stat()
+        return Path(record['source']).resolve()==p.resolve() and record.get('source_identity')==[stat.st_size,stat.st_mtime_ns]
+    except (OSError,ValueError,TypeError,KeyError):
+        return False
+
+
 def write_approved_po(analysis, dem, soil, path, inside, ring, selected, reasons,
                       target, metres, cancelled, *, vector_edited=False, soil_choice=None):
     """Generate a fresh native-MDT P₀ and preserve the approved SNCZI decisions."""
@@ -168,11 +211,15 @@ def write_approved_po(analysis, dem, soil, path, inside, ring, selected, reasons
     inventory = (inside[0], inside[1], areas, inside[3])
     if set(selected) != set(areas) or any(v not in RULES for v in selected.values()):
         raise ValueError('Hay coberturas SIOSE AR sin una equivalencia supervisada.')
+    reasons=dict(reasons)
     for key,value in selected.items():
         note=reasons.get(key,'')
-        if (value not in candidate_keys(key) or value=='33400' or 47 in key[1] or needs_justification(key[0])) and (
-                not note.strip() or note.startswith(('Provisional WFS','Perfil P₀ coincidente'))):
+        if (value not in candidate_keys(key) or value=='33400' or 47 in key[1] or needs_justification(key[0])) and not has_user_evidence(note):
             raise ValueError('Falta la justificación de una equivalencia SIOSE AR.')
+        if is_wfs_code(key[0]):
+            reasons[key]=decision_note(key[0],value,note,manual=False)
+        else:
+            reasons[key]=note
     from .po_clip import clip_po_to_basin
     cover=make_cover(inside,{k:selected[k] for k in inside[2]},analysis.crs_wkt)
     if ring:
@@ -191,16 +238,16 @@ def write_approved_po(analysis, dem, soil, path, inside, ring, selected, reasons
                             .replace('CLC2000','SIOSE AR') for note in section['notes']]
     source_stat=Path(path).stat()
     record = dict(source=str(path), source_identity=[source_stat.st_size,source_stat.st_mtime_ns],
+        source_sha256=source_digest(path,cancelled) if any(is_wfs_code(k[0]) for k in selected) else None,
         dem=str(dem), soil=str(sources.get('hysogs') or ''), result=result,
         soil_method=result['soil_method'], soil_comparison=result['soil_comparison'],
         nomenclature='CODIIGE · WFS SIOSE AR 2017' if any(is_wfs_code(k[0]) for k in selected) else 'SIOSE AR nativo',
         vector_edited=bool(vector_edited),
         method='SIOSE AR · ponderación de P₀ por fracción de cobertura · SNCZI Anejo II Tabla 2',
         rules=[dict(coverage=k[0], cod_iige=k[0]-10000 if is_wfs_code(k[0]) else None, attributes=k[1], uses=k[2] if len(k)>2 else (),
-                   crop_group=crop_group(k), conflicts=conflicts(k), candidates=propose(k)[0],
+                   crop_group=crop_group(k), wfs_context=k[4] if len(k)>4 else None, conflicts=conflicts(k), candidates=propose(k)[0],
                    proposed_rules=candidate_keys(k), justification=reasons[k],
-                   status=('supervisada' if not reasons[k].startswith(('Provisional WFS','Perfil P₀ coincidente'))
-                           else profile_status(k[0])) if is_wfs_code(k[0]) else 'supervisada',
+                   status=decision_status(k[0],v,reasons[k]) if is_wfs_code(k[0]) else 'supervisada',
                    outside_proposal=v not in candidate_keys(k), rule=v, clc=RULES[v].code,
                    description=RULES[v].label,
                    flat_abcd=RULES[v].flat.values, steep_abcd=RULES[v].steep.values, area_m2=inventory[2][k])
@@ -217,10 +264,15 @@ def read_approved_rules(log):
     selected, reasons = {}, {}
     for item in record['rules']:
         key = (int(item['coverage']), tuple(item['attributes']))
-        if item.get('uses') or item.get('crop_group') is not None:
-            key += (tuple(item.get('uses', ())),)
-        if item.get('crop_group') is not None:
-            key += (int(item['crop_group']),)
+        if item.get('wfs_context') is not None:
+            if not is_wfs_code(key[0]) or not isinstance(item['wfs_context'],str):
+                raise ValueError('Contexto auxiliar WFS no válido.')
+            key+=(tuple(item.get('uses', ())),None,item['wfs_context'])
+        else:
+            if item.get('uses') or item.get('crop_group') is not None:
+                key += (tuple(item.get('uses', ())),)
+            if item.get('crop_group') is not None:
+                key += (int(item['crop_group']),)
         value = item['rule']
         reason = item.get('justification', '')
         if value not in RULES or key in selected and selected[key] != value:
@@ -228,7 +280,7 @@ def read_approved_rules(log):
         historical = (is_wfs_code(key[0]) and value in item.get('proposed_rules', ())
                       and not needs_justification(key[0]) and value != '33400')
         if (value not in candidate_keys(key) or value == '33400' or 47 in key[1] or needs_justification(key[0])) and (
-                not reason.strip() or reason.startswith(('Provisional WFS','Perfil P₀ coincidente'))) and not historical:
+                not has_user_evidence(reason)) and not historical:
             raise ValueError('Falta la justificación de una equivalencia SIOSE AR guardada.')
         selected[key], reasons[key] = value, reason
     return record, selected, reasons
@@ -260,7 +312,7 @@ def calculate(controller):
         if ui.approved_log:
             try:
                 previous, choices, justifications = read_approved_rules(ui.approved_log)
-                if Path(previous['source']).resolve() == Path(path).resolve() or (previous.get('nomenclature','').startswith('CODIIGE') and any(is_wfs_code(k[0]) for k in areas)):
+                if same_source(previous,path):
                     approved, prior_reasons = choices, justifications
             except (ValueError, KeyError, OSError, TypeError):
                 pass
