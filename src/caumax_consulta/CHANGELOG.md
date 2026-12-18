@@ -1,3 +1,7 @@
+# HidroCAUMAX 1.0.183 · Iconos del editor (18/12/2026)
+
+- Selección definitiva de JM: A2 (recuadro sobre malla), B2 (polígono sobre malla) y C2 (restauración de celdas).
+
 # HidroCAUMAX 1.0.182 · Editor común de rásteres (18/12/2026)
 
 - Al abrir la edición, se activa directamente la herramienta de selección de celdas con cursor en cruz; QGIS desactiva su herramienta de desplazamiento y la restaura al terminar si era la anterior.

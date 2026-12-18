@@ -17,8 +17,8 @@ INVALID_VALUE_MESSAGE = 'Introduce un valor finito, no negativo y representable 
 _COMPACT_BUTTON_STYLE = 'QPushButton { padding: 1px 6px; min-height: 0px; }'
 _SAVE_LABEL = 'Guardar copia y recalcular'
 _SAVE_LABEL_WRAPPED = 'Guardar copia\ny recalcular'
-# Provisional variants, pending the user's choice from the nine icon designs.
-_EDITOR_ICONS = {'cells': 1, 'polygon': 2, 'undo': 1}
+# Variantes seleccionadas por el usuario: A2, B2 y C2.
+_EDITOR_ICONS = {'cells': 2, 'polygon': 2, 'undo': 2}
 
 def _editor_icon(kind):
     return QIcon(str(Path(__file__).with_name('assets') /
