@@ -43,6 +43,8 @@ def boundary_key(analysis, query):
     identity = [crs.authid() or crs.toWkt(), query_crs.authid() or query_crs.toWkt(),
                 float(query.x), float(query.y), float(analysis.outlet_x), float(analysis.outlet_y),
                 float(analysis.cell_width), float(analysis.cell_height)]
+    if getattr(query, 'source_kind', '') == 'free_basin':
+        identity.append('free_basin')
     return hashlib.sha256(json.dumps(identity, ensure_ascii=True).encode('utf-8')).hexdigest()[:32]
 
 
@@ -276,9 +278,9 @@ class BoundaryLayers:
                 degree = feature['GRADO']
         return dict(visibility=flags, degree=degree)
 
-    def _open_or_create(self, key, kind, crs, geometry, attributes):
+    def _open_or_create(self, key, kind, crs, geometry, attributes, *, shapefile=False):
         self.directory.mkdir(parents=True, exist_ok=True)
-        path = self.directory / (key + '_' + kind + '.gpkg')
+        path = self.directory / (key + '_' + kind + ('.shp' if shapefile else '.gpkg'))
         if not path.exists():
             memory = QgsVectorLayer('MultiPolygon', _NAMES[kind], 'memory')
             memory.setCrs(crs)
@@ -294,15 +296,16 @@ class BoundaryLayers:
             if not ok:
                 raise ValueError('No se puede preparar la divisoria persistente.')
             options = QgsVectorFileWriter.SaveVectorOptions()
-            options.driverName = 'GPKG'
-            options.layerName = 'divisoria'
+            options.driverName = 'ESRI Shapefile' if shapefile else 'GPKG'
+            if not shapefile:
+                options.layerName = 'divisoria'
             options.fileEncoding = 'UTF-8'
             options.forceMulti = True
             result = QgsVectorFileWriter.writeAsVectorFormatV3(
                 memory, str(path), QgsProject.instance().transformContext(), options)
             if result[0] != QgsVectorFileWriter.NoError:
                 raise ValueError('No se puede guardar la divisoria persistente: ' + str(result[1]))
-        layer = QgsVectorLayer(str(path) + '|layername=divisoria', _NAMES[kind], 'ogr')
+        layer = QgsVectorLayer(str(path) + ('' if shapefile else '|layername=divisoria'), _NAMES[kind], 'ogr')
         if not layer.isValid() or layer.crs() != crs:
             raise ValueError('No se puede abrir la divisoria persistente con su CRS.')
         layer.setCustomProperty(OWNER_PROPERTY, key)
@@ -315,7 +318,7 @@ class BoundaryLayers:
     def _populate(layer, geometry, attributes):
         previous = list(layer.getFeatures())
         if (len(previous) == 1 and bytes(previous[0].geometry().asWkb()) == bytes(geometry.asWkb())
-                and previous[0].attributes()[1:] == attributes):
+                and [previous[0][name] for name in ('TIPO','GRADO','RES_X_M','RES_Y_M','X_CIERRE','Y_CIERRE')] == attributes):
             return
         if layer.isEditable():
             raise ValueError('Finaliza la edición de la divisoria antes de actualizarla.')
@@ -373,7 +376,8 @@ class BoundaryLayers:
                           analysis.cell_width, analysis.cell_height, analysis.outlet_x, analysis.outlet_y]
             layer = layers.get(kind)
             if layer is None:
-                layer = self._open_or_create(key, kind, crs, geometry, attributes)
+                layer = self._open_or_create(key, kind, crs, geometry, attributes,
+                    shapefile=getattr(query, 'source_kind', '') == 'free_basin')
             self._populate(layer, geometry, attributes)
             layer.setCustomProperty(QUERY_PROPERTY, key)
             layer.setCustomProperty(UPDATED_PROPERTY, updated)

@@ -235,6 +235,10 @@ def is_rational_query(query):
     return getattr(query, 'source_kind', 'caumax_raster') == 'rational'
 
 
+def is_free_basin_query(query):
+    return getattr(query, 'source_kind', '') == 'free_basin'
+
+
 def rational_flow_text(query):
     """Describe only the frozen native calculation; a missing Q stays pending."""
     flow, period = getattr(query, 'flow', None), getattr(query, 'period', None)
@@ -251,7 +255,7 @@ def rational_flow_text(query):
 
 
 def _source_paths(query, paths=None):
-    if is_rational_query(query):
+    if is_rational_query(query) or is_free_basin_query(query):
         return [''] * len(PERIODS)
     if paths is not None:
         if isinstance(paths, dict):
@@ -318,7 +322,7 @@ def _sample(path,x,y,crs_wkt):
 
 
 def sample_quantiles(query, paths=None):
-    if is_rational_query(query):
+    if is_rational_query(query) or is_free_basin_query(query):
         return None
     x,y = _finite(query.x),_finite(query.y)
     wkt = _query_wkt(query)
@@ -479,7 +483,7 @@ class FlowQuantileWidget(QWidget):
 
     def set_query(self,query,paths=None,snapshot=None):
         self._query=query
-        if is_rational_query(query):
+        if is_rational_query(query) or is_free_basin_query(query):
             self._set_rational_mode(True)
             self.changed.emit()
             return
@@ -488,7 +492,7 @@ class FlowQuantileWidget(QWidget):
 
     def bind_basin(self,analysis,iface):
         """Use the active course and original SNCZI rasters, never terrain-derived Q."""
-        if is_rational_query(getattr(self,'_query',None)):
+        if is_rational_query(getattr(self,'_query',None)) or is_free_basin_query(getattr(self,'_query',None)):
             self.course_profile.clear()
         else:
             self.course_profile.configure(analysis,self.snapshot(),iface)
@@ -546,7 +550,7 @@ class FlowQuantileWidget(QWidget):
         self.table.horizontalHeader()._fit_height()
 
     def restore(self,snapshot):
-        if is_rational_query(getattr(self,'_query',None)):
+        if is_rational_query(getattr(self,'_query',None)) or is_free_basin_query(getattr(self,'_query',None)):
             self._set_rational_mode(True)
             self.changed.emit()
             return

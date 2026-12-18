@@ -301,7 +301,7 @@ def _probe(option, bounds, target_reference, cancelled):
     return available
 
 
-def discover_resolutions(bounds, crs_wkt, cancelled=lambda:False, progress=lambda n:None):
+def discover_resolutions(bounds, crs_wkt, cancelled=lambda:False, progress=lambda n:None, *, resolutions=TARGET_RESOLUTIONS):
     """List native options, verifying a small real terrain crop at the centre.
 
     Coverage of every requested output cell is checked during download. A
@@ -313,7 +313,7 @@ def discover_resolutions(bounds, crs_wkt, cancelled=lambda:False, progress=lambd
     progress(0)
     collections = _catalogue(cancelled)
     options = []
-    for index, resolution in enumerate(TARGET_RESOLUTIONS):
+    for index, resolution in enumerate(resolutions):
         _check(cancelled)
         candidates = []
         for collection in collections:
@@ -331,7 +331,7 @@ def discover_resolutions(bounds, crs_wkt, cancelled=lambda:False, progress=lambd
                       if resolution in (2.0, .5) else 'La extensión solicitada no está cubierta por una colección métrica anunciada.')
             options.append(ResolutionOption(resolution, f'MDT {resolution:g} m', PROVIDER, '', '', '', False,
                                             status, CNIG_CATALOGUE_URL))
-            progress(100*(index+1)/len(TARGET_RESOLUTIONS))
+            progress(100*(index+1)/len(resolutions))
             continue
         collection, match = candidates[0]
         coverage = next((link.get('href') for link in collection.get('links', [])
@@ -349,7 +349,7 @@ def discover_resolutions(bounds, crs_wkt, cancelled=lambda:False, progress=lambd
             present = False
             status = 'No se ha podido comprobar esta resolución: ' + str(error)
         options.append(ResolutionOption(**{**vars(option), 'available':present, 'status':status}))
-        progress(100*(index+1)/len(TARGET_RESOLUTIONS))
+        progress(100*(index+1)/len(resolutions))
     return options
 
 

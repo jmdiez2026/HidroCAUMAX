@@ -155,6 +155,29 @@ class LocalRasterServiceSpec:
 
 
 @dataclass(frozen=True)
+class ClimateRasterSpec:
+    layer_id: str
+    title: str
+    rcp: str
+    horizon: str
+    period: int
+    visible: bool = False
+    description: str = 'Tasa de cambio de Pd (%) respecto al clima de referencia.'
+
+
+@dataclass(frozen=True)
+class GroupedRasterServiceSpec:
+    service_id: str
+    title: str
+    layers: tuple
+    visible: bool = False
+    exclusive: bool = False
+    description: str = ''
+    attribution: str = ''
+    attribution_url: str = ''
+
+
+@dataclass(frozen=True)
 class WcsServiceSpec:
     service_id: str
     title: str
@@ -217,7 +240,10 @@ WMS_SERVICES = (
         'https://mapas.igme.es/gis/services/Cartografia_Tematica/IGME_Hidrogeologico_1M/MapServer/WMSServer',
         (WmsLayerSpec('hydrogeological_units', 'Unidades hidrogeológicas', '2', 'default'),
          WmsLayerSpec('river_basins', 'Cuencas hidrográficas', '1', 'default'),
-         WmsLayerSpec('hydrogeology', 'Hidrogeología 1:1.000.000', '0', 'default')),
+         WmsLayerSpec('hydrogeology', 'Hidrogeología 1:1.000.000', '0', 'default'),
+         WmsLayerSpec('permeability_200', 'Permeabilidad IGME 1:200.000 (SIOSE2CN)', '0', 'default',
+             visible=False, url='https://mapas.igme.es/gis/services/Cartografia_Tematica/IGME_Permeabilidad_200/MapServer/WMSServer',
+             description='Cinco clases cualitativas de permeabilidad; no es una capa de conductividad hidráulica numérica. Fuente utilizada por SIOSE2CN.')),
         visible=False,
         description='Fuente: Instituto Geológico y Minero de España (IGME-CSIC). '
                     'Mapa Hidrogeológico de España a escala 1:1.000.000. Incluye '
@@ -323,9 +349,27 @@ R_SERVICE = WcsServiceSpec(
     attribution_url=R_METADATA_URL)
 
 
+from .climate_cedex import SCENARIOS, HORIZONS, PERIODS as CLIMATE_PERIODS
+# Keep the exact 24 combinations used in the operational climate calculation.
+CLIMATE_SERVICE = GroupedRasterServiceSpec('climate_change','Cambio climático',
+    tuple(ClimateRasterSpec(f'{rcp}_{horizon}_T{period}',
+        f'{rcp} · {horizon} · T={period} años · ΔPd (%)', rcp, horizon, period)
+        for rcp in SCENARIOS for horizon in HORIZONS for period in CLIMATE_PERIODS),
+    description='CEDEX: tasa porcentual media; extensión espacial operativa de HidroCAUMAX, '
+                'conserva los valores oficiales y estima únicamente las celdas sin dato. No equivale a ΔQ.',
+    attribution='CEDEX / HidroCAUMAX', attribution_url='https://ceh.cedex.es/web/Imp_CClimatico_Pmax.htm')
+
+# Exact catalogue of products listed in the Meteorología tab of Satélite.
+from . import satellite_gibs, satellite_rainfall, satellite_radar
+WEATHER_SERVICE = GroupedRasterServiceSpec('meteorology','Meteorología',
+    tuple(StationLayerSpec(p['id'],p['label'], False, p.get('note',''))
+          for module in (satellite_gibs, satellite_rainfall, satellite_radar) for p in module.PRODUCTS),
+    description='Últimas observaciones disponibles en la zona del mapa; fecha/hora UTC incluida. '
+                'Actualizar Meteorología para obtener una nueva observación y zona.')
+
 REFERENCE_SERVICES = ((AEMET_SERVICE, FLOOD_EXTENT_SERVICE, WMS_SERVICES[0], GOOGLE_SERVICE)
                       + WMS_SERVICES[1:-1] + (HYSOGS_SERVICE, WMS_SERVICES[-1],
-                                              PO_CAUMAX_SERVICE, PO_SERVICE, R_SERVICE))
+                                              PO_CAUMAX_SERVICE, PO_SERVICE, CLIMATE_SERVICE, WEATHER_SERVICE, R_SERVICE))
 
 
 HYSOGS_GROUPS = {1: 'A', 2: 'B', 3: 'C', 4: 'D', 11: 'A/D', 12: 'B/D', 13: 'C/D', 14: 'D/D'}
@@ -460,7 +504,7 @@ def _pending_layers(project, services):
 
 
 def _prepare_layers(pending, layer_factory, cancelled=lambda: False, progress=lambda *args: None,
-                    station_factory=None):
+                    station_factory=None, weather_bounds=None):
     """Create unregistered layers. No project or canvas is accessed here."""
     prepared, failures = [], []
     total = sum(len(layers) for _, layers in pending)
@@ -471,14 +515,29 @@ def _prepare_layers(pending, layer_factory, cancelled=lambda: False, progress=la
             if cancelled():
                 break
             progress(spec.title, completed, total)
-            endpoint = getattr(spec, 'url', '') or getattr(service, 'url', '')
+            endpoint = (spec.layer_id if isinstance(service, GroupedRasterServiceSpec) else
+                        getattr(spec, 'url', '') or getattr(service, 'url', ''))
             if endpoint != previous_endpoint:
                 unavailable, previous_endpoint = '', endpoint
             layer = None
             error = unavailable
             if not unavailable:
                 try:
-                    if isinstance(service, LocalRasterServiceSpec):
+                    if service.service_id == 'climate_change':
+                        from .climate_coverage import resolve_operational_sources
+                        sources, provenance = resolve_operational_sources(spec.rcp, spec.horizon, spec.period, cancelled)
+                        if len(sources) != 1 or sources[0][1] != 1:
+                            raise ValueError('Se requiere una capa original del periodo de referencia.')
+                        layer = layer_factory(sources[0][0], spec.title, 'gdal')
+                    elif service.service_id == 'meteorology':
+                        from .reference_weather import latest_weather_image, default_context
+                        from .storage_layout import results_directory
+                        path, stamp, detail = latest_weather_image(spec.layer_id, weather_bounds or default_context(),
+                            results_directory('Meteorologia', create=True), cancelled)
+                        layer = layer_factory(path, spec.title + ' · ' + stamp.replace('T',' ') + ' UTC', 'gdal')
+                        layer.setCustomProperty('HidroCAUMAX/weather_utc', stamp)
+                        layer.setCustomProperty('HidroCAUMAX/weather_detail', detail)
+                    elif isinstance(service, LocalRasterServiceSpec):
                         layer = layer_factory(str(service.path), spec.title, 'gdal')
                     elif isinstance(service, WcsServiceSpec):
                         from .erosivity_source import reference_descriptor
@@ -499,6 +558,15 @@ def _prepare_layers(pending, layer_factory, cancelled=lambda: False, progress=la
                     elif service.service_id == 'hysogs250m' and (not layer.crs().isValid() or layer.bandCount() != 1):
                         error = 'El GeoTIFF HYSOGs250m debe tener una banda y un sistema de coordenadas definido.'
                     else:
+                        if isinstance(service, GroupedRasterServiceSpec):
+                            if not layer.crs().isValid():
+                                raise ValueError('La capa de referencia carece de CRS válido.')
+                            if service.service_id == 'climate_change':
+                                from .reference_layer_styles import style_climate_rate
+                                style_climate_rate(layer)
+                            elif spec.layer_id == 'h40b':
+                                from .reference_layer_styles import style_rain_rate
+                                style_rain_rate(layer)
                         if service.service_id in (PO_SERVICE.service_id, PO_CAUMAX_SERVICE.service_id):
                             from .po_style import apply_po_style
                             apply_po_style(layer)
@@ -511,7 +579,7 @@ def _prepare_layers(pending, layer_factory, cancelled=lambda: False, progress=la
                         layer.setCustomProperty(LAYER_PROPERTY, spec.layer_id)
                         metadata = layer.metadata()
                         content = ('Lectura local de la zona visible a la escala del mapa.'
-                            if isinstance(service, LocalRasterServiceSpec) else
+                            if isinstance(service, (LocalRasterServiceSpec, GroupedRasterServiceSpec)) else
                             'Cobertura numérica WCS en línea; descarga únicamente la vista solicitada. '
                             'Las medias de cuenca se calculan a partir de un GeoTIFF local independiente.'
                             if isinstance(service, WcsServiceSpec) else
@@ -519,11 +587,13 @@ def _prepare_layers(pending, layer_factory, cancelled=lambda: False, progress=la
                             ('Visualización mediante teselas XYZ en línea; ' if isinstance(service, XyzServiceSpec)
                              else 'Visualización mediante WMS en línea; ') +
                             'requiere conexión y no descarga un ráster local ni aporta datos al cálculo hidrológico.'))
-                        description = ' '.join(filter(None, (service.description, spec.description, content)))
-                        metadata.setTitle(spec.title)
+                        description = ' '.join(filter(None, (service.description, spec.description, content,
+                            layer.customProperty('HidroCAUMAX/weather_utc',''),
+                            layer.customProperty('HidroCAUMAX/weather_detail',''))))
+                        metadata.setTitle(layer.name())
                         metadata.setAbstract(description)
                         layer.setMetadata(metadata)
-                        if isinstance(service, (XyzServiceSpec, LocalRasterServiceSpec, WcsServiceSpec)) and service.attribution:
+                        if isinstance(service, (XyzServiceSpec, LocalRasterServiceSpec, WcsServiceSpec, GroupedRasterServiceSpec)) and service.attribution:
                             layer.setAttribution(service.attribution)
                             layer.setAttributionUrl(service.attribution_url)
                         prepared.append((service, spec, layer))
@@ -680,7 +750,7 @@ def _publish_layers(project, prepared, services, failures=(), *, replace_local=F
         for service, spec, layer in prepared:
             key = service.service_id, spec.layer_id
             previous = existing.get(key)
-            if previous is not None and not (replace_local and isinstance(service, LocalRasterServiceSpec)):
+            if previous is not None and not (replace_local and isinstance(service, LocalRasterServiceSpec) or service.service_id == 'meteorology'):
                 layer.deleteLater()
                 continue
             if root is None:
@@ -727,10 +797,21 @@ def _publish_layers(project, prepared, services, failures=(), *, replace_local=F
                     created.add(service.service_id)
                 groups[service.service_id] = group
             project.addMapLayer(layer, False)
-            node = group.addLayer(layer)
+            if service.service_id == 'meteorology':
+                ranks = {item.layer_id:i for i,item in enumerate(service.layers)}
+                position = next((i for i,n in enumerate(group.children())
+                    if hasattr(n,'layer') and n.layer() is not None and
+                    ranks.get(str(n.layer().customProperty(LAYER_PROPERTY,'')),len(ranks)) >= ranks[spec.layer_id]),
+                    len(group.children()))
+                node = group.insertLayer(position,layer)
+            else:
+                node = group.addLayer(layer)
             # Repeating the command does not change the user's selected scene.
-            node.setItemVisibilityChecked(False)
+            old_node = group.findLayer(previous.id()) if previous is not None else None
+            node.setItemVisibilityChecked(old_node.itemVisibilityChecked() if old_node is not None else False)
             node.setExpanded(False)
+            if previous is not None and service.service_id == 'meteorology':
+                project.removeMapLayer(previous.id())
             existing[key] = layer
             added += 1
         for service in services:
@@ -762,10 +843,11 @@ def load_reference_layers(project, services=REFERENCE_SERVICES, layer_factory=Qg
 class _ReferenceTask(QgsTask):
     layer_progress = pyqtSignal(str, int, int)
 
-    def __init__(self, pending, layer_factory, callback, station_factory=None):
+    def __init__(self, pending, layer_factory, callback, station_factory=None, weather_bounds=None):
         super().__init__('Cargar capas de referencia HidroCAUMAX', QgsTask.CanCancel)
         self.pending, self.layer_factory, self.callback = pending, layer_factory, callback
         self.station_factory = station_factory
+        self.weather_bounds = weather_bounds
         self.prepared, self.failures = [], []
         self.target_thread = QgsApplication.instance().thread()
 
@@ -775,7 +857,7 @@ class _ReferenceTask(QgsTask):
 
     def run(self):
         self.prepared, self.failures = _prepare_layers(
-            self.pending, self.layer_factory, self.isCanceled, self._progress, self.station_factory)
+            self.pending, self.layer_factory, self.isCanceled, self._progress, self.station_factory, self.weather_bounds)
         # A provider is created and used only in its worker thread until this
         # transfer. Publication and later map rendering belong to the GUI.
         for _, _, layer in self.prepared:
@@ -803,6 +885,11 @@ class ReferenceLayerLoader(QObject):
         self._timeout.setSingleShot(True)
         self._timeout.setInterval(45000)
         self._timeout.timeout.connect(self._timed_out)
+        self._weather_timer = QTimer(self)
+        self._weather_timer.setInterval(600000)
+        self._weather_timer.timeout.connect(self._refresh_visible_weather)
+        if WEATHER_SERVICE in self.services:
+            self._weather_timer.start()
         self._added = self._present = 0
         self._failures = []
         self._disposed = False
@@ -864,6 +951,59 @@ class ReferenceLayerLoader(QObject):
             bar.popWidget(self._message)
         self._message = None
 
+    def _weather_extent(self):
+        try:
+            from qgis.core import QgsCoordinateTransform
+            canvas = self.iface.mapCanvas()
+            extent = QgsCoordinateTransform(canvas.mapSettings().destinationCrs(),
+                QgsCoordinateReferenceSystem('EPSG:25830'), self.project).transformBoundingBox(canvas.extent())
+            return (extent.xMinimum(), extent.yMinimum(), extent.xMaximum(), extent.yMaximum())
+        except Exception:
+            from .reference_weather import default_context
+            return default_context()
+
+    def _refresh_visible_weather(self):
+        if self._disposed or self.busy or WEATHER_SERVICE not in self.services:
+            return
+        group = next((g for g in self.project.layerTreeRoot().findGroups(recursive=True)
+                      if g.customProperty(SERVICE_PROPERTY, '') == WEATHER_SERVICE.service_id), None)
+        if group is not None and any(node.isVisible() for node in group.findLayers()):
+            self.refresh_weather()
+
+    def upgrade_reference_catalogue(self):
+        if self._disposed or self.busy:
+            return False
+        root = self.project.layerTreeRoot()
+        if not any(group.customProperty(ROOT_PROPERTY, '') == 'v1'
+                   for group in root.findGroups(recursive=True)):
+            return False
+        keys = _owned_layers(self.project)
+        new_services = {CLIMATE_SERVICE.service_id, WEATHER_SERVICE.service_id}
+        if not any((service.service_id,spec.layer_id) not in keys
+                   for service in self.services for spec in service.layers
+                   if service.service_id in new_services or spec.layer_id == 'permeability_200'):
+            return False
+        return self.load()
+
+    def refresh_weather(self, *unused):
+        if self._disposed or self.busy or WEATHER_SERVICE not in self.services:
+            return False
+        if any(service.service_id == 'meteorology' for task in self._retiring for service, _ in task.pending):
+            return False
+        self._added = self._present = 0
+        self._failures = []
+        bounds = self._weather_extent()
+        for spec in WEATHER_SERVICE.layers:
+            task = _ReferenceTask([(WEATHER_SERVICE,(spec,))], self.layer_factory, self._finished,
+                                  self.station_factory, bounds)
+            task.layer_progress.connect(self._progress)
+            self._tasks.add(task)
+        self.busy_changed.emit(True)
+        self._timeout.start(240000)
+        for task in tuple(self._tasks):
+            QgsApplication.taskManager().addTask(task)
+        return True
+
     def load(self, *unused):
         if self._disposed or self.busy:
             return False
@@ -894,10 +1034,13 @@ class ReferenceLayerLoader(QObject):
         # Independent services publish as soon as ready. No national image is
         # downloaded here: native WMS/XYZ providers render the current canvas
         # BBOX, image size and scale when the user enables a layer.
-        for service in pending:
-            task = _ReferenceTask([service], self.layer_factory, self._finished, self.station_factory)
-            task.layer_progress.connect(self._progress)
-            self._tasks.add(task)
+        for service, specs in pending:
+            batches = [(service, (spec,)) for spec in specs] if service.service_id == 'meteorology' else [(service, specs)]
+            for batch in batches:
+                task = _ReferenceTask([batch], self.layer_factory, self._finished, self.station_factory,
+                    self._weather_extent() if service.service_id == 'meteorology' else None)
+                task.layer_progress.connect(self._progress)
+                self._tasks.add(task)
         self.busy_changed.emit(True)
         bar = self._bar()
         if bar is not None:
@@ -905,7 +1048,7 @@ class ReferenceLayerLoader(QObject):
             # be updated and removed, including when another message covers it.
             item = bar.createMessage('HidroCAUMAX', 'Preparando referencias; las capas se activan en el panel de QGIS…')
             self._message = bar.pushWidget(item, Qgis.Info, 0)
-        self._timeout.start()
+        self._timeout.start(240000 if any(service.service_id == 'meteorology' for service, _ in pending) else 45000)
         for task in tuple(self._tasks):
             QgsApplication.taskManager().addTask(task)
         return True
@@ -1045,6 +1188,7 @@ class ReferenceLayerLoader(QObject):
         if self._disposed:
             return
         self.cancel()
+        self._weather_timer.stop()
         for node in self.project.layerTreeRoot().findGroups():
             callback = getattr(node, '_hidrocaumax_collapse_slot', None)
             if callback is not None:

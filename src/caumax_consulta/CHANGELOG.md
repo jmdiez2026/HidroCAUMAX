@@ -1,3 +1,13 @@
+# HidroCAUMAX 1.0.179 · Delineado Cuenca y nuevas referencias (18/12/2026)
+
+- Nuevo diálogo **Delineado Cuenca** desde la barra y el menú: fondos Google Relieve, Road, Hybrid y Satellite, búsqueda de Localidad CartoCiudad, localización de coordenadas EPSG:25830 y apertura de cartografía SHP/ráster. Solo el clic izquierdo en modo Seleccionar cierre inicia el delineado; no hace ajuste automático a la red CAUMAX. El icono 1 es provisional y los cuatro diseños se incluyen en docs/free_basin_icon_options.png.
+- Descarga oficial MDT25, ampliación de extensión hasta cinco intentos, delineado D8 y control de cuencas truncadas. Se abre automáticamente el mismo análisis morfométrico/hidrológico con la divisoria original en ESRI Shapefile visible; se distinguen el clic original y el centro de celda. La consulta de caudales CAUMAX, el cálculo racional de cierre libre y la serialización/informe específico quedan pendientes; no se atribuyen caudales a puntos no validados.
+- **Cambio climático**: 24 capas de tasas porcentuales de cambio de cuantiles de precipitación (RCP4.5 y RCP8.5, 3 horizontes, T10/100/500/1000). Reutilizan las fuentes operativas verificadas: CEDEX y extensión espacial HidroCAUMAX. No son capas de cambio de caudal ni conductividad.
+- Se agrega a IGME la capa oficial Permeabilidad 1:200.000 (cinco clases), fuente utilizada por SIOSE2CN; no se presenta como conductividad hidráulica numérica.
+- **Meteorología**: los diez productos del diálogo Satélite, con observaciones disponibles ordenadas por fecha UTC, recorte en el entorno de la vista hasta 400 km y actualización manual en el menú, además de actualización cada diez minutos mientras se visualiza el grupo. El radar conserva el alcance de su estación; no se promete cobertura nacional simultánea ni descarga en tiempo real garantizada.
+- Nuevo mensaje de Satélite: «Indicar con el ratón el punto de estudio de la cuenca».
+- Pruebas sintéticas de nuevo motor y navegación, Shapefile en QGIS, referencia climática, catálogo exacto de productos y selección temporal meteorológica. No se realizó una prueba integral de red de todos los proveedores.
+
 # HidroCAUMAX 1.0.178 · MDT02 automático y selector de resoluciones (18/12/2026)
 
 - Se retira la opción de 0,5 × 0,5 m de los selectores de Resolución MDT y Flujo D8. Los proyectos guardados con un MDT de 0,5 m conservan sus datos y cálculos; no se presenta otra resolución como activa por error.

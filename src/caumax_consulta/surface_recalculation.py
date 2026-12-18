@@ -94,7 +94,7 @@ class SurfaceTask(QgsTask):
                     cancelled=self.isCanceled,
                     progress=lambda p, i=index, t=period: self.publish(
                         f'Recalculando Pd · T = {t} años…', 40+(i+p/100)*9.5))
-            if getattr(self.query, 'source_kind', 'caumax_raster') == 'rational':
+            if getattr(self.query, 'source_kind', 'caumax_raster') in ('rational', 'free_basin'):
                 self.publish('Conservando el contexto del método racional…', 98)
                 quantiles = None
             else:

@@ -145,7 +145,7 @@ class SatelliteBoundary(QObject):
         bar = self.iface.messageBar()
         self._notice = bar.createMessage(
             'HidroCAUMAX · Satélite',
-            'Marca el punto de cierre para delimitar la cuenca a 500 × 500 m. Esc para cancelar.')
+            'Indicar con el ratón el punto de estudio de la cuenca')
         bar.pushWidget(self._notice, Qgis.Info, 0)
 
     def _deactivated(self):

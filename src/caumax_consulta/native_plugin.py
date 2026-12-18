@@ -62,6 +62,7 @@ class NativeCaumaxPlugin(QObject):
         self.iface = iface
         self._dialogs = {}
         self._satellite = None
+        self._free_basin_picker = None
         self._satellite_boundary = None
         self._saved_dialogs = []
         self._query_history = []  # Preserve earlier maximum-flow and rational closure points.
@@ -105,6 +106,7 @@ class NativeCaumaxPlugin(QObject):
     def _prepare_project_layers(self):
         self._tidy_legacy_layers()
         self._map_services.add_bundled_po500_to_existing_group()
+        self._map_services.upgrade_reference_catalogue()
 
     def initGui(self):
         self._application_icon.start()
@@ -158,6 +160,13 @@ class NativeCaumaxPlugin(QObject):
         self.hysogs_original_action = QAction('Cargar HYSOGs250m original…', self.iface.mainWindow())
         self._command_crs.bind(self.hysogs_original_action.triggered, self._load_hysogs_original)
         self.iface.addPluginToMenu(self.MENU, self.hysogs_original_action)
+        self.free_basin_action = QAction('Delineado Cuenca', self.iface.mainWindow())
+        self.free_basin_action.setObjectName('HidroCAUMAXDelineadoCuencaAction')
+        self._command_crs.bind(self.free_basin_action.triggered, self._open_free_basin)
+        self.iface.addPluginToMenu(self.MENU, self.free_basin_action)
+        self.weather_refresh_action = QAction('Actualizar Meteorología', self.iface.mainWindow())
+        self._command_crs.bind(self.weather_refresh_action.triggered, self._map_services.refresh_weather)
+        self.iface.addPluginToMenu(self.MENU, self.weather_refresh_action)
         self.satellite_action = QAction('Satélite…', self.iface.mainWindow())
         self._command_crs.bind(self.satellite_action.triggered, self._open_satellite)
         self.iface.addPluginToMenu(self.MENU, self.satellite_action)
@@ -248,6 +257,7 @@ class NativeCaumaxPlugin(QObject):
         self.action.setIcon(self._active_icon)
         self.open_action.setIcon(QgsApplication.getThemeIcon('/mActionFileOpen.svg'))
         self.reference_action.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'load_reference_layers.svg')))
+        self.free_basin_action.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'free_basin_1.svg')))
         self.satellite_action.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'satellite.svg')))
         self.clear_layers_action.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'clear_generated_layers.svg')))
         self.update_action.setIcon(QgsApplication.getThemeIcon('/mActionRefresh.svg'))
@@ -255,6 +265,7 @@ class NativeCaumaxPlugin(QObject):
         for action, caption, tip in (
                 (self.action, 'HidroCAUMAX v.1.0',
                  'Iniciar Actualizar y ejecutar Complementos > CAUMAX > CARGAR CAPAS CAUMAX'),
+                (self.free_basin_action, 'Delineado Cuenca', 'Delimitar una cuenca desde cualquier punto del mapa con el MDT oficial'),
                 (self.reference_action, 'Capas', 'Cargar las capas de referencia HidroCAUMAX'),
                 (self.satellite_action, 'Satélite', 'Usar la divisoria actual o delimitarla a 500 × 500 m para comparar dos fechas'),
                 (self.open_action, 'Abrir',
@@ -276,11 +287,11 @@ class NativeCaumaxPlugin(QObject):
             self.iface, 'Método Racional', 'Método racional',
             QIcon(str(assets / 'rational_shortcut.svg')), self._toolbar)
         self.max_flow_action = install_toolbar_shortcut(
-            self._toolbar, self.reference_action, self._max_flow_menu,
+            self._toolbar, self.free_basin_action, self._max_flow_menu,
             'HidroCAUMAXMaxFlowMenu',
             'Consultar caudales máximos naturales e interpolar cuantiles con CAUMAX')
         self.rational_menu_action = install_toolbar_shortcut(
-            self._toolbar, self.reference_action, self._rational_menu,
+            self._toolbar, self.free_basin_action, self._rational_menu,
             'HidroCAUMAXRationalMenu',
             'Aplicar el Método Racional y configurar sus capas de cálculo en CAUMAX')
         # Global map navigation, independent of both analysis modes.
@@ -361,6 +372,57 @@ class NativeCaumaxPlugin(QObject):
             toolbar.clear()
             toolbar.hide()
             toolbar.deleteLater()
+
+
+    def _open_free_basin(self, *_):
+        if not self._enabled:
+            return False
+        if self._free_basin_picker is None:
+            from .free_basin_dialog import FreeBasinDialog
+            picker = FreeBasinDialog(self.iface, self._free_basin_ready)
+            self._free_basin_picker = picker
+            picker.finished.connect(lambda *_: self._forget_free_picker(picker))
+        self._free_basin_picker.show()
+        self._free_basin_picker.raise_()
+        self._free_basin_picker.activateWindow()
+        return True
+
+    def _forget_free_picker(self, picker):
+        if self._free_basin_picker is picker:
+            self._free_basin_picker = None
+
+    def _free_basin_ready(self, result, point, extent):
+        from .caumax_bridge import NativeQuery
+        from qgis.core import (QgsCoordinateReferenceSystem, QgsCoordinateTransform,
+                               QgsProject, QgsGeometry, QgsRectangle)
+        crs = QgsCoordinateReferenceSystem('EPSG:25830')
+        if result.analysis.touches_boundary:
+            raise ValueError('No se puede publicar una divisoria truncada.')
+        query = NativeQuery(None, None, point[0], point[1], crs,
+            result.directions_path, result.dem_path, 'MDT25 oficial · punto libre',
+            source_kind='free_basin')
+        # A failed or cancelled new delineation must not clear existing results.
+        # Only a successfully validated complete watershed reaches this callback.
+        clear_delineations(close_dialogs=True, preserve_published_drainage=True)
+        dialog = BasinDialog(query, self.iface, self.iface.mainWindow(), initial_analysis=result.analysis)
+        dialog.set_new_selection_handler(self._open_free_basin)
+        key = 'free_basin'
+        self._dialogs[key] = dialog
+        dialog.finished.connect(lambda *_: self._forget(key, dialog))
+        dialog.destroyed.connect(lambda *_: self._forget(key, dialog))
+        canvas = self.iface.mapCanvas()
+        geometry = QgsGeometry()
+        geometry.fromWkb(bytes(result.analysis.geometry_wkb))
+        native_crs = QgsCoordinateReferenceSystem.fromWkt(result.analysis.crs_wkt)
+        geometry.transform(QgsCoordinateTransform(native_crs,
+            canvas.mapSettings().destinationCrs(), QgsProject.instance()))
+        bounds = QgsRectangle(geometry.boundingBox())
+        bounds.scale(1.14)
+        canvas.setExtent(bounds)
+        canvas.refresh()
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
 
     def _open_satellite(self, *args):
         from .satellite_boundary import SatelliteBoundary
@@ -727,6 +789,9 @@ class NativeCaumaxPlugin(QObject):
             self._dialogs.pop(parent, None)
 
     def _close_dialogs(self):
+        if self._free_basin_picker is not None:
+            self._free_basin_picker.close()
+            self._free_basin_picker = None
         dialogs = list(self._dialogs.values()) + list(self._saved_dialogs)
         self._dialogs.clear()
         self._saved_dialogs.clear()
@@ -791,7 +856,7 @@ class NativeCaumaxPlugin(QObject):
             except (RuntimeError, TypeError):
                 pass
         for attribute in ('action', 'restore_action', 'open_action', 'migrate_action',
-                          'update_action', 'clear_layers_action', 'reference_action', 'satellite_action',
+                          'update_action', 'clear_layers_action', 'reference_action', 'satellite_action', 'free_basin_action', 'weather_refresh_action',
                           'lucas_texture_action', 'hysogs_original_action'):
             action = getattr(self, attribute, None)
             if action is not None:

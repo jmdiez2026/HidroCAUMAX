@@ -32,7 +32,7 @@ from .metrics import shape_metrics
 from .morphology_table import (InterpretationDelegate, InterpretationHeader, MorphologyTable,
                                compact_parameter_width, fit_morphology_rows)
 from .drainage_panel import DrainageControls, DrainageStatusLabel, suggested_drainage_export_filename
-from .flow_quantiles import is_rational_query
+from .flow_quantiles import is_rational_query, is_free_basin_query
 from .native_decimal import format_decimal
 from .resolution_action_style import (
     D8_ACTION_ICON, D8_ACTION_TEXT, D8_RATIONAL_TOOLTIP, style_resolution_action,
@@ -203,7 +203,7 @@ class BasinDialog(QDialog):
     active_resolution_changed = pyqtSignal(str)
     torrentiality_changed = pyqtSignal()
 
-    def __init__(self, query, iface, parent=None, saved_session=None, *, rational_d8_handler=None):
+    def __init__(self, query, iface, parent=None, saved_session=None, *, rational_d8_handler=None, initial_analysis=None):
         # Independent title bars, but keep IC-5.2 in QGIS's window group so
         # focusing the native calculator cannot put its analysis behind QGIS.
         source_window = parent.window() if parent is not None else None
@@ -212,7 +212,8 @@ class BasinDialog(QDialog):
                       else None)
         super().__init__(qgis_owner if independent_window else parent)
         self.setObjectName('CaumaxCuencaHidrograficaDialog')
-        self.setWindowTitle('HidroCAUMAX · IC-5.2-Análisis Cuenca' if is_rational_query(query)
+        self.setWindowTitle('HidroCAUMAX · Delineado Cuenca · Análisis' if is_free_basin_query(query) else
+                            'HidroCAUMAX · IC-5.2-Análisis Cuenca' if is_rational_query(query)
                             else 'HidroCAUMAX · SNCZI-Análisis Cuenca')
         self.setStyleSheet(BLUE_BUTTON_STYLE)
         self.setAttribute(Qt.WA_DeleteOnClose)
@@ -220,7 +221,7 @@ class BasinDialog(QDialog):
         self.setWindowModality(Qt.NonModal)
         self._place_once = True
         self._initial_placement_done = False
-        if is_rational_query(query):
+        if is_rational_query(query) or is_free_basin_query(query):
             self.setWindowFlag(Qt.WindowMaximizeButtonHint, True)
         self.query, self.iface = query, iface
         self.analysis = None
@@ -330,7 +331,7 @@ class BasinDialog(QDialog):
         # Showing a different page must not replace the user's window size.
         outer.setSizeConstraint(QLayout.SetNoConstraint)
         self.setMinimumSize(380, 280)
-        self._responsive_rational = is_rational_query(query)
+        self._responsive_rational = is_rational_query(query) or is_free_basin_query(query)
         self.analysis_header_scroll = QScrollArea(self)
         self.analysis_header_scroll.setFrameShape(QFrame.NoFrame)
         self.analysis_header_scroll.setWidgetResizable(True)
@@ -494,7 +495,7 @@ class BasinDialog(QDialog):
         from .basin_hydrology_widget import BasinHydrologyWidget
         from .basin_vector_table_link import BasinVectorTableLink
         self.basin_hydrology_widget = BasinHydrologyWidget(body)
-        self.basin_hydrology_widget.set_rational_precipitation_style(is_rational_query(query))
+        self.basin_hydrology_widget.set_rational_precipitation_style(self._responsive_rational)
         if is_rational_query(query):
             self._seed_rational_precipitation_queries(query)
         from .climate_cedex_panel import ClimateCedexPanel
@@ -761,7 +762,7 @@ class BasinDialog(QDialog):
         self.clear_delineation_button.clicked.connect(self._clear_delineation)
         # Both basin analyses use the header action while retaining their own
         # D8 query context and auxiliary window.
-        maximum_flow_query = not is_rational_query(query)
+        maximum_flow_query = not self._responsive_rational
         self.d8_open_button = None
         if maximum_flow_query or rational_d8_handler is not None:
             self.d8_open_button = QPushButton(D8_ACTION_TEXT, resolution_group)
@@ -881,7 +882,7 @@ class BasinDialog(QDialog):
         # Save and open the current consultation first; PDF output is last.
         # Keep the existing save/open/report handlers and closing controls.
         self.save_project_button = QPushButton(
-            'Guardar APLICACIÓN' if is_rational_query(query) else 'Guardar consulta Caudales SNZI',
+            'Guardar APLICACIÓN' if self._responsive_rational else 'Guardar consulta Caudales SNZI',
             reports)
         self.save_project_button.setEnabled(False)
         self.save_project_button.setMinimumWidth(0)
@@ -889,7 +890,7 @@ class BasinDialog(QDialog):
         self.save_project_button.setToolTip('Calcula y guarda todas las resoluciones disponibles de la consulta; la primera preparación puede tardar.')
         self.save_project_button.clicked.connect(self._choose_save_project)
         self.open_project_button = QPushButton(
-            'Abrir Aplicación' if is_rational_query(query) else 'Abrir Consulta', reports)
+            'Abrir Aplicación' if self._responsive_rational else 'Abrir Consulta', reports)
         self.open_project_button.clicked.connect(self._choose_open_project)
         self.report_button = QPushButton('Informe (PDF)', reports)
         self.report_button.setEnabled(False)
@@ -944,6 +945,11 @@ class BasinDialog(QDialog):
         self.analysis_tabs.setCurrentIndex(0)
         self.analysis_tabs.currentChanged.connect(self._show_analysis_tab)
         self._show_analysis_tab(self.analysis_tabs.currentIndex())
+        if is_free_basin_query(query):
+            for button in (self.save_project_button, self.open_project_button, self.report_button):
+                button.hide()
+            self.new_selection_button.setToolTip('Elegir un nuevo cierre libre en el mapa.')
+            self._boundary_adopt_existing = False
         self.finished.connect(self.dispose)
         tree = QgsProject.instance().layerTreeRoot()
         self._preview_signals = (
@@ -982,7 +988,12 @@ class BasinDialog(QDialog):
         self._row_timer.start(0)
         from .delineation_cleanup import register_dialog
         register_dialog(self)
-        if saved_session is None:
+        if initial_analysis is not None:
+            if not is_free_basin_query(query) or saved_session is not None:
+                raise ValueError('El análisis precalculado solo se admite para el cierre libre nuevo.')
+            self._task = SimpleNamespace(result=initial_analysis)
+            self._completed(self._task, True)
+        elif saved_session is None:
             self._start()
         else:
             self._restore_session(saved_session)
@@ -1367,6 +1378,8 @@ class BasinDialog(QDialog):
                     'Método Racional: selecciona el nuevo cierre en el mapa. '
                     'Cuando termine el cálculo, abre IC-5.2 Análisis Cuenca.'
                     if is_rational_query(self.query) else
+                    'Selecciona el nuevo cierre en el visor Delineado Cuenca.'
+                    if is_free_basin_query(self.query) else
                     'Nuevo punto activo: haz clic en el mapa de QGIS. '
                     'CAUMAX consultará el caudal y HidroCAUMAX recalculará '
                     'automáticamente la nueva cuenca.')
@@ -1464,7 +1477,11 @@ class BasinDialog(QDialog):
             f'{query.crs.authid() or query.crs.description()}')
         if analysis is not None:
             self.context_mdt.setText('MDT activo: '+_compact_resolution(analysis.cell_width,analysis.cell_height))
-        if rational:
+        if is_free_basin_query(query):
+            self.resolution_help.setText('Delineado desde el punto elegido libremente con un MDT oficial de 25 m. '
+                'Se conservan las coordenadas del clic y la celda D8 de cierre. Puedes refinar la cuenca '
+                'con MDT oficiales sin consultar caudales CAUMAX.')
+        elif rational:
             native = getattr(query, 'rational_context', None) or {}
             transform = native.get('geotransform')
             resolution = (_compact_resolution(abs(float(transform[1])), abs(float(transform[5])))
@@ -4709,6 +4726,15 @@ class BasinDialog(QDialog):
             self._marker.setIconSize(12)
             self._marker.setPenWidth(3)
             snap = self.analysis.diagnostics.get('outlet_snap')
+            if is_free_basin_query(self.query) and not snap:
+                click_transform = QgsCoordinateTransform(self.query.crs,
+                    canvas.mapSettings().destinationCrs(), QgsProject.instance())
+                self._original_marker = register_overlay(canvas, QgsVertexMarker(canvas))
+                self._original_marker.setCenter(click_transform.transform(QgsPointXY(self.query.x, self.query.y)))
+                self._original_marker.setIconType(QgsVertexMarker.ICON_CIRCLE)
+                self._original_marker.setColor(QColor('#fa341c'))
+                self._original_marker.setIconSize(16)
+                self._original_marker.setPenWidth(3)
             if snap:
                 original_point = transform.transform(QgsPointXY(snap['original_x'], snap['original_y']))
                 snapped_point = transform.transform(QgsPointXY(self.analysis.outlet_x, self.analysis.outlet_y))
@@ -4740,6 +4766,8 @@ class BasinDialog(QDialog):
             remove_overlay(item)
 
     def _report(self):
+        if is_free_basin_query(self.query):
+            return
         if self.analysis is not None and not self._disposed:
             from .reports import ask_basin_pdf
             try:
@@ -5291,6 +5319,8 @@ class BasinDialog(QDialog):
         return saved_path
 
     def _choose_save_project(self):
+        if is_free_basin_query(self.query):
+            return
         self._close_outlet_selection()
         if self._internal_po_controller.busy:
             self.basin_hydrology_widget.set_internal_po_status(
@@ -5382,6 +5412,8 @@ class BasinDialog(QDialog):
                     QMessageBox.critical(self, 'Guardar proyecto', str(error))
 
     def _choose_open_project(self):
+        if is_free_basin_query(self.query):
+            return
         title = 'Abrir Aplicación' if is_rational_query(self.query) else 'Abrir Consulta'
         try:
             folder = (application_directory() if is_rational_query(self.query)

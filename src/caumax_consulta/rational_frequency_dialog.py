@@ -1163,6 +1163,13 @@ class BasinRationalFrequencyWidget(QWidget):
 
     def set_query(self, query):
         self._query = query
+        if getattr(query, 'source_kind', '') == 'free_basin':
+            self.heading.setText('Caudales punta · Delineado Cuenca')
+            self.pending.setText('Caudales pendientes de conexión con el cálculo racional de punto libre. '
+                                 'No se atribuyen cuantiles CAUMAX a esta sección.')
+        else:
+            self.heading.setText('Caudales punta - Método Racional IC-5.2')
+            self.pending.setText('Calcula el caudal en Método Racional para completar la tabla y ver la gráfica.')
         model = frequency_from_query(query)
         context = query.rational_context or {}
         identity = deepcopy((context.get('fingerprint'), context.get('flow_result')))
