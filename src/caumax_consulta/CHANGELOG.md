@@ -1,3 +1,7 @@
+# HidroCAUMAX 1.0.189 · Etiqueta de torrencialidad (18/12/2026)
+
+- Se conserva el texto original completo del factor de torrencialidad K en una sola línea, dimensionando su tipografía únicamente cuando el espacio disponible es reducido. Las ocho pruebas de torrencialidad, incluida la comprobación de geometría SNCZI, se superaron localmente. Sin cambios en los cálculos.
+
 # HidroCAUMAX 1.0.188 · SIOSE AR y grupos hidrológicos (18/12/2026)
 
 - En las cuatro fuentes de P₀ se elimina el desplegable de tabla detallada; la fuente activa muestra siempre su desglose. «Ajustar uso» se desplaza a la derecha del aviso bajo la tabla, con fondo verde claro y visible cuando hay correspondencias por supervisar.

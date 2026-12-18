@@ -13,7 +13,7 @@ from typing import NamedTuple
 import re
 
 from qgis.PyQt.QtCore import QBuffer, QEvent, QIODevice, QPointF, QRect, QRectF, QSize, QSignalBlocker, Qt, pyqtSignal, QTimer
-from qgis.PyQt.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPen, QPolygonF, QTextDocument
+from qgis.PyQt.QtGui import QColor, QFont, QFontMetrics, QIcon, QImage, QPainter, QPen, QPolygonF, QTextDocument
 from qgis.PyQt.QtWidgets import (
     QBoxLayout, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout,
     QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu,
@@ -631,8 +631,9 @@ class _ClipPeriodCombo(QComboBox):
 class _SingleLineResultRow(QScrollArea):
     """Wrap long factor labels so the complete label and result stay visible."""
 
-    def __init__(self, labels, parent=None):
+    def __init__(self, labels, parent=None, *, compact_first=False):
         super().__init__(parent)
+        self._compact_first = compact_first
         self.setFrameShape(QScrollArea.NoFrame)
         self.setWidgetResizable(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -644,8 +645,9 @@ class _SingleLineResultRow(QScrollArea):
         self._row.setContentsMargins(0, 0, 0, 0)
         self._row.setSpacing(6)
         self._labels = tuple(labels)
+        self._base_first_font = QFont(self._labels[0].font())
         for index, label in enumerate(self._labels):
-            label.setWordWrap(index == 0)
+            label.setWordWrap(index == 0 and not compact_first)
             label.setSizePolicy(QSizePolicy.Preferred if index == 0 else QSizePolicy.Maximum,
                                 QSizePolicy.Preferred if index == 0 else QSizePolicy.Fixed)
             if index == 0:
@@ -671,9 +673,24 @@ class _SingleLineResultRow(QScrollArea):
                                for label in value_labels)
             if value_labels:
                 values_width += self._row.spacing() * len(value_labels)
+            limit = visible_width - values_width
+            if self._compact_first:
+                # A slightly smaller font only when the original label would
+                # crowd the value; preserve its text on a single line.
+                label = self._labels[0]
+                font = QFont(self._base_first_font)
+                width = QFontMetrics(font).horizontalAdvance(label.text()) + 4
+                target = max(1, min(limit, int(visible_width * .76)))
+                ratio = max(.80, min(1., target / max(1, width)))
+                if font.pointSizeF() > 0:
+                    font.setPointSizeF(font.pointSizeF() * ratio)
+                elif font.pixelSize() > 0:
+                    font.setPixelSize(max(1, int(font.pixelSize() * ratio)))
+                if label.font() != font:
+                    label.setFont(font)
             natural_label_width = max(self._labels[0].minimumSizeHint().width(),
                                       self._labels[0].sizeHint().width())
-            label_width = max(1, min(natural_label_width, visible_width - values_width))
+            label_width = max(1, min(natural_label_width, limit))
             wrapped_height = self._labels[0].heightForWidth(label_width)
             first_height = max(self._labels[0].sizeHint().height(), wrapped_height)
             values_height = max((label.sizeHint().height() for label in value_labels), default=0)
@@ -1152,12 +1169,12 @@ class BasinHydrologyWidget(QWidget):
         self.k_title_label.setFont(bold)
         self.k_title_label.setWordWrap(True)
         layout.addWidget(self.k_title_label)
-        self.k_factor_label = QLabel('Torrencialidad: K (I1/Id) =', self.k_group)
+        self.k_factor_label = QLabel('Factor de Torrencialidad: K (I1/Id) =', self.k_group)
         self.k_value_label = QLabel('—', self.k_group)
         self.k_value_label.setObjectName('HidroCAUMAXTorrentialityValue')
         self.k_value_label.setFont(bold)
         self.k_value_label.setStyleSheet('QLabel { color: #C00000; }')
-        self.k_result_row = _SingleLineResultRow((self.k_factor_label, self.k_value_label), self.k_group)
+        self.k_result_row = _SingleLineResultRow((self.k_factor_label, self.k_value_label), self.k_group, compact_first=True)
         self.k_factor_label.setWordWrap(False)
         layout.addWidget(self.k_result_row)
         self.k_status_label = QLabel('Pendiente de cálculo.', self.k_group)
