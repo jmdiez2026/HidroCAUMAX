@@ -42,6 +42,14 @@ CATALOG = {
 def tagged(code): return OFFSET + int(code)
 def is_wfs_code(code): return int(code) >= OFFSET
 
+# CODIIGE-CT v2.4, Annex B, pp. 45–46. One WFS component may itself
+# describe a mosaic. CLC2018 and later crop declarations cannot resolve
+# its internal composition or its management at the observation date.
+MOSAIC_REVIEW = {
+    tagged(260): 'Comprobar cultivo o pasto, riego, laboreo y uso adehesado en la fecha de observación.',
+    tagged(340): 'Comprobar vegetación, suelo desnudo y estado de regeneración en la fecha de observación.',
+}
+
 def name(code):
     n=int(code)-OFFSET
     return f'CODIIGE {n} · '+CATALOG.get(n,('Sin identificar',''))[0]
@@ -109,7 +117,8 @@ def decision_status(code, rule, note):
     # hypothesis into a documented correspondence.
     if has_user_evidence(note):
         return 'supervisada'
-    if note.startswith('Auxiliar WFS'):
+    # Older logs may have treated a single overlapping CLC family as proof.
+    if note.startswith('Auxiliar WFS') and code not in MOSAIC_REVIEW:
         return 'auxiliar'
     if rule in candidate_rules(code) and profile_status(code)=='stable':
         return 'stable'

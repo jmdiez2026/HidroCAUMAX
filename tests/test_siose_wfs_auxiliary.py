@@ -92,6 +92,110 @@ class AuxiliaryTests(unittest.TestCase):
             self.assertAlmostEqual(result['stats']['mean_mm'],15.0,places=5)
             self.assertAlmostEqual(sum(r['percent'] for r in result['rows']),100,places=5)
 
+    def test_composite_codes_are_not_homogeneous_even_with_full_overlap(self):
+        for code,family,regime,initial in (
+                (260,'244',None,'24310-R'), (260,'243','R:2026','24310-R'),
+                (340,'333',None,'32400'), (340,'321',None,'32400'),
+                (340,'324',None,'32400'), (340,'244',None,'32400')):
+            with self.subTest(code=code, family=family, regime=regime):
+                original=inv([('x',self.one,[(code,1.)])])
+                doc={'auxiliary_clc2018':data([(family,self.one)])}
+                if regime:
+                    doc['auxiliary_sigpac']=data([(regime,self.one)])
+                result=refine_inventory(original,doc,self.analysis)
+                self.assertEqual(result[0],original[0])
+                self.assertEqual(sum(result[2].values()),10000)
+                key=result[1]['x'][0][0]
+                rule,note=recommend(key[0],context_info(key))
+                self.assertEqual(rule,initial)
+                self.assertIn('CLC2018 '+family,note)
+                if regime:
+                    self.assertIn('SIGPAC 2026',note)
+                self.assertEqual(decision_status(key[0],rule,note),'provisional')
+                self.assertFalse(has_user_evidence(note))
+
+    def test_mosaic_provenance_and_native_namespace(self):
+        from caumax_consulta.siose_ar import candidate_keys, propose
+        self.assertIn('24212',propose((260,(31,)))[0])
+        self.assertNotIn('24212',candidate_keys((tagged(260),())))
+        self.assertEqual(propose((302,(),(1600,)))[0][0],'24410')
+        for code,alternative in ((260,'24410'),(340,'33300')):
+            cov=tagged(code)
+            self.assertEqual(decision_status(cov,alternative,'Auxiliar WFS · CLC2018'),'provisional')
+            self.assertEqual(decision_status(cov,alternative,'Revisión documentada de prueba'),'supervisada')
+            self.assertIn('Mosaico',recommend(cov,None)[1])
+        self.assertEqual(decision_status(tagged(312),'31200','Auxiliar WFS · CLC2018'),'auxiliar')
+
+    def test_mosaic_profile_sensitivity(self):
+        from caumax_consulta.siose_ar import RULES
+        from caumax_consulta.siose_wfs import candidate_rules
+        for code,counts,spread in (
+                (260,(8,6),(90,36,9,4,44,18,9,7)),
+                (340,(21,9),(80,38,14,11,52,20,14,11))):
+            vectors=[RULES[k].flat.values+RULES[k].steep.values for k in candidate_rules(tagged(code))]
+            self.assertEqual((len(vectors),len(set(vectors))),counts)
+            self.assertEqual(tuple(max(col)-min(col) for col in zip(*vectors)),spread)
+
+    def test_agroforestry_at_three_percent_in_all_four_groups(self):
+        # Record the engine convention for the 24420 boundary, not a new table.
+        import numpy as np
+        from osgeo import gdal
+        from caumax_consulta.siose_ar import make_cover
+        from caumax_consulta.internal_po import compute_internal_po
+        a=SimpleNamespace(geometry_wkb=bytes(self.one.ExportToWkb()),crs_wkt=self.analysis.crs_wkt,
+                          area_m2=10000,cell_width=25,cell_height=25)
+        original=inv([('x',self.one,[(260,1.)])])
+        cover=make_cover(original,{(tagged(260),()):'24420'},a.crs_wkt)
+        with TemporaryDirectory() as tmp:
+            tmp=Path(tmp)
+            for i,(rise,expected) in enumerate(((.5,[80,35,17,10]),(.75,[53,23,14,9]),(1.,[53,23,14,9]))):
+                # 25 m spacing, exact slopes 2%, 3%, 4%. One column for each group.
+                for name,row in [('dem',100+rise*np.arange(6)),('soil',[1,1,2,3,4,4])]:
+                    ds=gdal.GetDriverByName('GTiff').Create(str(tmp/(name+'.tif')),6,6,1,gdal.GDT_Float32)
+                    ds.SetGeoTransform((self.x-25,25,0,self.y+125,0,-25))
+                    ds.SetProjection(a.crs_wkt)
+                    ds.GetRasterBand(1).WriteArray(np.tile(row,(6,1)))
+                    ds=None
+                target=tmp/f'po{i}.tif'
+                compute_internal_po(a,tmp/'dem.tif',tmp/'soil.tif',cover,target)
+                np.testing.assert_array_equal(gdal.Open(str(target)).ReadAsArray(),np.tile(expected,(4,1)))
+
+    def test_mosaic_review_retains_manual_rule_and_raster(self):
+        from osgeo import gdal
+        from caumax_consulta.siose_ar_dialog import write_approved_po
+        combined=rectangle(self.x,self.y,self.x+200,self.y+100)
+        a=SimpleNamespace(geometry_wkb=bytes(combined.ExportToWkb()),crs_wkt=self.analysis.crs_wkt,
+                          area_m2=20000,cell_width=25,cell_height=25)
+        original=inv([('farm',self.one,[(260,1.)]),('scrub',self.two,[(340,1.)])])
+        doc={'auxiliary_clc2018':data([('244',self.one),('333',self.two)])}
+        refined=refine_inventory(original,doc,a)
+        key=refined[1]['farm'][0][0]
+        with TemporaryDirectory() as tmp:
+            tmp=Path(tmp)
+            src=tmp/'wfs.json'
+            src.write_text(json.dumps(doc))
+            for name,value in [('dem',100),('soil',3)]:
+                ds=gdal.GetDriverByName('GTiff').Create(str(tmp/(name+'.tif')),12,8,1,gdal.GDT_Float32)
+                ds.SetGeoTransform((self.x-50,25,0,self.y+150,0,-25))
+                ds.SetProjection(a.crs_wkt)
+                ds.GetRasterBand(1).Fill(value)
+                ds=None
+            for manual,expected in ((False,17.5),(True,19.5)):
+                choices={k:recommend(k[0],context_info(k)) for k in refined[2]}
+                if manual:
+                    choices[key]=('24410','Supuesto supervisado de prueba, pasto adehesado')
+                selected={k:v[0] for k,v in choices.items()}
+                target=tmp/f'po_{manual}.tif'
+                result=write_approved_po(a,tmp/'dem.tif',tmp/'soil.tif',src,refined,None,
+                    selected,{k:v[1] for k,v in choices.items()},target,0,lambda:False)
+                self.assertAlmostEqual(result['stats']['mean_mm'],expected)
+                self.assertAlmostEqual(result['stats']['valid_fraction'],1.)
+                self.assertAlmostEqual(gdal.Open(str(target)).ReadAsArray().mean(),expected)
+                log,saved,_=read_approved_rules(target.with_suffix('.siose.json'))
+                self.assertEqual(saved,selected)
+                statuses={r['cod_iige']:r['status'] for r in log['rules']}
+                self.assertEqual(statuses,{260:'supervisada' if manual else 'provisional',340:'provisional'})
+
     def test_scope_and_log_context(self):
         with TemporaryDirectory() as tmp:
             src=Path(tmp)/'source.json';src.write_text('a')
