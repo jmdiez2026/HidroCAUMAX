@@ -1152,7 +1152,7 @@ class BasinHydrologyWidget(QWidget):
         self.k_title_label.setFont(bold)
         self.k_title_label.setWordWrap(True)
         layout.addWidget(self.k_title_label)
-        self.k_factor_label = QLabel('Factor de Torrencialidad: K (I1/Id) =', self.k_group)
+        self.k_factor_label = QLabel('Torrencialidad: K (I1/Id) =', self.k_group)
         self.k_value_label = QLabel('—', self.k_group)
         self.k_value_label.setObjectName('HidroCAUMAXTorrentialityValue')
         self.k_value_label.setFont(bold)
@@ -1501,6 +1501,8 @@ class BasinHydrologyWidget(QWidget):
         self.soil_groups_export_button.setEnabled(self._soil_clip_available and self._soil_groups_export_ready)
 
     def set_soil_groups_status(self, text):
+        if hasattr(self, 'group_comparison'):
+            self.group_comparison.set_status('hysogs', text)
         self.soil_groups_status_label.setText(text)
         self.soil_groups_status_label.setVisible(bool(text) and self.soil_groups_table.isHidden())
 
@@ -1525,6 +1527,8 @@ class BasinHydrologyWidget(QWidget):
         return False
 
     def set_soil_groups_summary(self, rows):
+        if hasattr(self, 'group_comparison'):
+            self.group_comparison.set_hysogs_rows(rows)
         table = self.soil_groups_table
         group_selected = self._selected_soil_group()
         with QSignalBlocker(table):
@@ -2107,15 +2111,10 @@ class BasinHydrologyWidget(QWidget):
         self._soil_groups_layout.addWidget(panel, 0, 0, 1, 3)
         self._soil_groups_action_layout.setDirection(QBoxLayout.LeftToRight)
         self._soil_groups_layout.removeWidget(self._soil_groups_actions)
-        self.soil_groups_box = QGroupBox('Grupos hidrológicos HYSOGs', self)
-        soil_layout = QVBoxLayout(self.soil_groups_box)
-        soil_layout.setSpacing(3)
-        soil_layout.setContentsMargins(6, 4, 6, 5)
-        soil_layout.addWidget(self._soil_groups_actions, 0, Qt.AlignLeft)
-        from .layer_transparency import LayerTransparency
-        self.soil_transparency = LayerTransparency(self.soil_groups_box, "HYSOGs", 38)
-        soil_layout.addWidget(self.soil_transparency)
+        from .hydrologic_groups_widget import HydrologicGroupsWidget
+        self.soil_groups_box = self.group_comparison = HydrologicGroupsWidget(self)
         self.layout().insertWidget(self.layout().indexOf(self.clc2000_widget) + 1, self.soil_groups_box)
+        self.igme_hydrogeology_widget.hide()
         panel.overrides_changed.connect(self.internal_po_overrides_changed)
         self.clc2000_widget.use_combined_table(panel.table)
         from .siose_controls import install

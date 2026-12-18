@@ -6,7 +6,7 @@ from qgis.PyQt.QtWidgets import (QCheckBox,QDialog,QFileDialog,QGroupBox,QHBoxLa
     QMenu,QMessageBox,QPushButton,QSpinBox,QToolButton,QVBoxLayout,QWidget)
 from qgis.core import QgsProject,QgsRasterLayer
 from .clc2000_widget import Clc2000Widget
-from .internal_po_widget import InternalPoTable,detail_button
+from .internal_po_widget import InternalPoTable,detail_button,style_adjust_button
 from .internal_po_interpretation import interpret_internal_po
 
 
@@ -52,6 +52,7 @@ def install(w):
     box.wms_button.setIcon(w.clc2000_widget.wms_button.icon())
     box.wms_button.setToolTip('WMS IGN multiescala. SIOSE AR se visualiza a escalas de detalle.')
     box.wms_button.setObjectName('HidroCAUMAXSioseWms')
+    box.set_source_link('SIOSE AR · IGN', 'https://www.siose.es/')
     box.set_status('Fuente: SIOSE AR · IGN')
     layout=w.layout()
     i=layout.indexOf(w.clc2000_widget)
@@ -163,14 +164,16 @@ class SioseControls:
         label.setStyleSheet('font-weight:bold')
         heading.addWidget(label,1)
         self.details=detail_button(self.panel,'SIOSE AR',expanded=True)
-        heading.addWidget(self.details)
+        self.details.hide()
         self.calculate=w._internal_panel.siose_button
         self.calculate.setText('Ajustar uso')
         self.calculate.setToolTip('Revisar las equivalencias de las cubiertas SIOSE AR con SNCZI.')
+        style_adjust_button(self.calculate)
+        self.calculate.hide()
         self.info_button=QToolButton(self.panel)
         from qgis.PyQt.QtWidgets import QStyle
         self.info_button.setIcon(self.panel.style().standardIcon(QStyle.SP_MessageBoxInformation))
-        self.info_button.setFixedSize(self.details.sizeHint().height(),self.details.sizeHint().height())
+        self.info_button.setFixedSize(self.info_button.fontMetrics().height()+4,self.info_button.fontMetrics().height()+4)
         self.info_button.setToolTip('Consultar tabla de equivalencias CODIIGE / SIOSE AR / CLC–SNCZI')
         self.info_button.clicked.connect(lambda _:self.call(self.show_equivalences))
         heading.addWidget(self.info_button)
@@ -178,7 +181,6 @@ class SioseControls:
         self.download.setToolTip('Identifica las provincias, descarga y guarda los GeoPackage originales del CNIG.')
         layout.addWidget(self.download)
         self.download.hide()
-        heading.addWidget(self.calculate)
         layout.addLayout(heading)
         self.table=SioseTable(self.panel)
         self.table.setObjectName('HidroCAUMAXSioseTable')
@@ -187,7 +189,11 @@ class SioseControls:
         layout.addWidget(self.table)
         self.status=QLabel(self.panel)
         self.status.setWordWrap(True)
-        layout.addWidget(self.status)
+        note_row=QHBoxLayout()
+        note_row.setContentsMargins(0,0,0,0)
+        note_row.addWidget(self.status,1)
+        note_row.addWidget(self.calculate,0,Qt.AlignRight|Qt.AlignTop)
+        layout.addLayout(note_row)
         self.explain,self.text=explanation(self.panel)
         w._soil_groups_layout.addWidget(self.panel,0,0,1,3)
         self.panel.hide()
@@ -557,28 +563,48 @@ class SioseControls:
         from .siose_ar_dialog import read_approved_rules
         from .siose_ar import RULES,NAMES,candidate_keys
         from .siose_wfs import is_wfs_code,name,OFFSET
-        from .siose_wfs_crosswalk import NATIVE,CONTEXT
-        from qgis.PyQt.QtWidgets import QTableWidget,QTableWidgetItem,QDialogButtonBox
+        from .siose_wfs_crosswalk import NATIVE, rows as crosswalk_rows
+        from qgis.PyQt.QtWidgets import QTableWidget,QTableWidgetItem,QDialogButtonBox,QTabWidget
         info=(self.w._state or {}).get('po_siose_info',{})
-        record,choices,reasons=read_approved_rules(info['log'])
         dlg=QDialog(self.parent)
         dlg.setWindowTitle('Equivalencias SIOSE AR · CLC–SNCZI')
         layout=QVBoxLayout(dlg)
-        label=QLabel(record.get('nomenclature','SIOSE AR nativo')+' · P₀ básico en mm. Las propuestas no son una homologación oficial.',dlg)
+        label=QLabel('P₀ básico en mm. Las propuestas son correspondencias técnicas, no una homologación oficial. '
+                     'Los códigos nativos posibles no reconstruyen los atributos omitidos por CODIIGE.',dlg)
         label.setWordWrap(True);layout.addWidget(label)
-        table=QTableWidget(len(choices),7,dlg)
-        table.setHorizontalHeaderLabels(['Cobertura de origen','SIOSE AR nativo posible','CLC SNCZI','Denominación / laboreo','P₀ <3 % · A/B/C/D','P₀ ≥3 % · A/B/C/D','Alternativas / justificación'])
-        table.setEditTriggers(table.NoEditTriggers)
-        for i,(k,value) in enumerate(choices.items()):
-            r=RULES[value]
-            source=name(k[0]) if is_wfs_code(k[0]) else f'{k[0]} · '+NAMES.get(str(k[0]),'Sin identificar')+f' · {k[1]}'
-            native=NATIVE.get(k[0]-OFFSET,'—') if is_wfs_code(k[0]) else str(k[0])
-            cols=(source,native,r.code,r.label,' / '.join(map(str,r.flat.values)),' / '.join(map(str,r.steep.values)),
-                  ', '.join(candidate_keys(k))+' · '+reasons.get(k,''))
-            for j,text in enumerate(cols):
-                item=QTableWidgetItem(text);item.setToolTip(text);table.setItem(i,j,item)
-        table.resizeColumnsToContents();table.setColumnWidth(6,400)
-        layout.addWidget(table);button=QDialogButtonBox(QDialogButtonBox.Close,dlg)
+        tabs=QTabWidget(dlg);layout.addWidget(tabs)
+        def add_tab(title, headers, rows):
+            table=QTableWidget(len(rows),len(headers),tabs)
+            table.setHorizontalHeaderLabels(headers)
+            table.setEditTriggers(table.NoEditTriggers)
+            for i,record in enumerate(rows):
+                for j,value in enumerate(record):
+                    text='—' if value is None else str(value)
+                    item=QTableWidgetItem(text);item.setToolTip(text);table.setItem(i,j,item)
+            table.resizeColumnsToContents()
+            for column in range(table.columnCount()):
+                if table.columnWidth(column)>360: table.setColumnWidth(column,360)
+            tabs.addTab(table,title)
+        if info.get('log') and Path(info['log']).is_file():
+            record,choices,reasons=read_approved_rules(info['log'])
+            applied=[]
+            for k,value in choices.items():
+                r=RULES[value]
+                source=name(k[0]) if is_wfs_code(k[0]) else f'{k[0]} · '+NAMES.get(str(k[0]),'Sin identificar')+f' · {k[1]}'
+                native=NATIVE.get(k[0]-OFFSET,'—') if is_wfs_code(k[0]) else str(k[0])
+                applied.append((source,native,r.code,r.label,' / '.join(map(str,r.flat.values)),
+                                ' / '.join(map(str,r.steep.values)),', '.join(candidate_keys(k))+' · '+reasons.get(k,'')))
+            add_tab('Equivalencias de la cuenca',('Cobertura de origen','SIOSE AR nativo posible','CLC SNCZI',
+                'Denominación / laboreo','P₀ <3 % · A/B/C/D','P₀ ≥3 % · A/B/C/D','Alternativas / justificación'),applied)
+        summary,detail,native=crosswalk_rows()
+        abcd=tuple(f'{s} {g}' for s in ('<3%','≥3%') for g in 'ABCD')
+        add_tab('Catálogo WFS CODIIGE',('Código','Cubierta WFS','SIOSE nativo posible','CLC SNCZI',
+            'Denominación','Estado',*abcd,'Alternativas SNCZI','Contexto necesario'),summary)
+        add_tab('Variantes SNCZI',('Código','Cubierta WFS','Regla','CLC SNCZI','Denominación','Estado',
+            *abcd,'Laboreo'),detail)
+        add_tab('Catálogo SIOSE nativo',('Código','Cubierta','CODIIGE posibles','CLC SNCZI posibles',
+            'Reglas','Contexto necesario'),native)
+        button=QDialogButtonBox(QDialogButtonBox.Close,dlg)
         button.rejected.connect(dlg.reject);layout.addWidget(button)
         dlg.resize(1100,500);dlg.exec_();dlg.deleteLater()
 
@@ -589,9 +615,12 @@ class SioseControls:
         ready=bool(state and w._analysis and not w._busy and self.auto_task is None and self.raster_editor is None)
         self.clip.setEnabled(ready)
         self.calculate.setEnabled(ready)
+        pending = ('requieren supervisión' in self.auto_status or
+                   'provisionales' in (info.get('equivalence_notice') or ''))
+        self.calculate.setVisible(bool(ready and pending))
         self.download.setEnabled(ready)
         self.download.setVisible(bool(ready and not stats and self.auto_status.startswith('No se pudo calcular P₀ vía WFS')))
-        self.info_button.setEnabled(bool(info.get('log')))
+        self.info_button.setEnabled(True)
         self.box.set_actions_enabled(clip=ready,edit=ready and bool(self.inventory),
             export=ready and bool(self.inventory),buffer=bool(self.ring and self.ring[0]))
         for btn in (self.edit,self.export,self.ramp):

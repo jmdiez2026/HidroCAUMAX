@@ -171,6 +171,13 @@ class Clc2000Widget(QGroupBox):
         self.transparency = LayerTransparency(self, "CLC2000", 37)
         self._layout.addWidget(self.transparency, 2, 0, 1, 2)
         self._layout.addWidget(self.status_label, 3, 0, 1, 2)
+        self.source_label = QLabel(self)
+        self.source_label.setTextFormat(Qt.RichText)
+        self.source_label.setOpenExternalLinks(True)
+        self.source_label.setWordWrap(True)
+        self.source_label.hide()
+        self._layout.addWidget(self.source_label, 5, 0, 1, 2)
+        self.set_source_link('CLC2000 España · IGN v2 · MiraMon', CLC_DATASET_URL)
         self.download_label = QLabel(
             f'<a href="{CLC_DATASET_URL}">Descargar GeoPackage oficial CLC2000 del CNIG</a>. '
             'Después, pulsa «Recortar» y selecciona el ZIP o GeoPackage descargado.', self)
@@ -232,9 +239,17 @@ class Clc2000Widget(QGroupBox):
         header_height = self.table.horizontalHeader().sizeHint().height()
         self.table.setFixedHeight(header_height + visible_height + 2 * self.table.frameWidth())
 
+    def set_source_link(self, label, url):
+        from html import escape
+        self._source_url = url
+        self.source_label.setText(f'Fuente: <a href="{escape(url, quote=True)}">{escape(label)}</a>')
+
     def set_status(self, text):
         self.status_label.setText(text)
-        self.status_label.setVisible(bool(text))
+        if text.startswith('Fuente:') and hasattr(self, '_source_url'):
+            self.set_source_link(text.partition(':')[2].strip(), self._source_url)
+        self.status_label.setVisible(bool(text) and not (
+            hasattr(self.table, 'linked_view') and text.startswith('Fuente:')))
 
     def set_download_visible(self, visible):
         self.download_label.setVisible(visible)
@@ -270,10 +285,21 @@ class Clc2000Widget(QGroupBox):
         self._layout.setSpacing(2)
         self.transparency.layout().setSpacing(2)
         self.transparency.slider.setMinimumWidth(38)
+        self.wms_button.setIconSize(QSize(14, 14))
         self.wms_button.setMinimumWidth(self.wms_button.sizeHint().width())
         for button in (self.clip_button, self.edit_button, self.export_button):
             button.setStyleSheet('QPushButton {padding: 1px 2px; min-height: 0px;}')
             button.setIconSize(QSize(14,14))
+        self.clip_button.ensurePolished()
+        self.wms_button.setFixedHeight(self.clip_button.sizeHint().height())
+        # The compact land-cover cards are reference/clip controls only.
+        # Keep the existing export/edit signals available to legacy views.
+        self._buttons = (self.wms_button, self.clip_button, self.buffer_check)
+        self._action_columns = None
+        self.export_button.hide()
+        self.edit_button.hide()
+        self.source_label.show()
+        self.set_status(self.status_label.text())
         self.table.hide()
         self._layout.removeWidget(self._actions)
         self._layout.addWidget(self._actions, 0, 0, 1, 2, Qt.AlignLeft)

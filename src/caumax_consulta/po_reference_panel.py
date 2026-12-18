@@ -81,7 +81,7 @@ class PoReferencePanel(QWidget):
         heading.addWidget(self.title, 1)
         self.details_button = detail_button(self, title)
         self.details_button.setEnabled(False)
-        heading.addWidget(self.details_button)
+        self.details_button.hide()
         layout.addLayout(heading)
         self._origin = ''
         self.summary = QLabel(self)
@@ -163,7 +163,7 @@ class PoReferencePanel(QWidget):
             return
         self._task = None
         if not success or not task.rows:
-            self.status.setText(task.error or 'Desglose cancelado. Vuelve a abrir la tabla para calcularlo.')
+            self.status.setText(task.error or 'No se pudo completar el desglose. Cambia de fuente o de MDT para recalcularlo.')
         else:
             result = self._context[1]
             self.table.set_rows(task.rows)

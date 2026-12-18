@@ -123,6 +123,11 @@ class IgmeHydrogeologyController(QObject):
         self.analysis = self._key = self.result = self._task = None
         self._layers, self._paths = {}, {}
         self._show_on_map = False
+        self.group_panel = getattr(dialog.basin_hydrology_widget, 'group_comparison', None)
+        self._group_layer_id = None
+        self._show_group_on_map = False
+        if self.group_panel is not None:
+            self.group_panel.igme_clip_requested.connect(self._toggle_group_clip)
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._calculate)
@@ -142,6 +147,11 @@ class IgmeHydrogeologyController(QObject):
             return
         self._cancel()
         self._map_link.clear()
+        self._remove_group_clip()
+        if self.group_panel is not None:
+            self.group_panel.set_igme_result(None)
+            self.group_panel.set_status('igme', 'Consultando el mapa de permeabilidad del IGME…' if analysis is not None else 'Pendiente de cálculo.')
+            self.group_panel.igme_clip.setEnabled(False)
         self.project.removeMapLayers(list(self._layers.values()))
         self._layers.clear()
         self._paths.clear()
@@ -176,11 +186,20 @@ class IgmeHydrogeologyController(QObject):
             self.widget.set_actions_enabled(clip=True)
             error = task.error or 'No se pudo completar el recorte de permeabilidad.'
             self.widget.set_status(error + '\nPulsa «Recorte capa IGME» para volver a consultar el servicio.')
+            if self.group_panel is not None:
+                self.group_panel.set_status('igme', error + ' · Pulsa «Recortar» para reintentar.')
+                self.group_panel.igme_clip.setEnabled(True)
             return
         self.show_result(task.result)
 
     def show_result(self, result):
         self.result = result
+        if self.group_panel is not None:
+            self.group_panel.set_igme_result(result)
+            self.group_panel.set_status('igme', '' if result.features else 'Sin cobertura de permeabilidad del IGME.')
+            self.group_panel.igme_clip.setEnabled(bool(result.features))
+            if self._show_group_on_map:
+                self._show_group_clip()
         self.widget.set_rows((row.code, row.name, row.description, row.area_km2, row.percent)
                              for row in self.result.rows)
         self.widget.set_summary(self.result.summary)
@@ -192,6 +211,52 @@ class IgmeHydrogeologyController(QObject):
         self.widget.set_actions_enabled(clip=ready, export=ready, buffer=bool(self.result.buffered_features))
         if self._show_on_map:
             self.show_clip()
+
+    def _remove_group_clip(self):
+        if self._group_layer_id:
+            self.project.removeMapLayer(self._group_layer_id)
+            self._group_layer_id = None
+
+    def _toggle_group_clip(self):
+        if self._group_layer_id and self.project.mapLayer(self._group_layer_id):
+            self._show_group_on_map = False
+            self._remove_group_clip()
+            return
+        self._show_group_on_map = True
+        if self.result is None:
+            self._calculate()
+        else:
+            self._show_group_clip()
+
+    def _show_group_clip(self):
+        from .hydrologic_groups import COLORS, igme_group
+        if self.group_panel is None or self.result is None or not self.result.features:
+            return
+        self._remove_group_clip()
+        layer = _vector(self.result.features, self.result.crs_wkt,
+                        'HidroCAUMAX · Grupos hidrológicos IGME-Permeabilidad · Recorte cuenca')
+        provider = layer.dataProvider()
+        provider.addAttributes([QgsField('GRUPO', QVariant.String)])
+        layer.updateFields()
+        field = layer.fields().indexFromName('GRUPO')
+        changes = {f.id(): {field: igme_group(str(f['CODIGO']), str(f['PERME']))}
+                   for f in layer.getFeatures()}
+        if not provider.changeAttributeValues(changes):
+            self.group_panel.set_status('igme', 'No se pudo asignar el grupo a los polígonos IGME.')
+            return
+        categories = []
+        for group, color in COLORS.items():
+            symbol = QgsFillSymbol.createSimple({'color': color, 'outline_color': color,
+                                                 'outline_width': '0.1'})
+            categories.append(QgsRendererCategory(group, symbol, group))
+        layer.setRenderer(QgsCategorizedSymbolRenderer('GRUPO', categories))
+        layer.setAttribution(IGME_ATTRIBUTION + ' · Clasificación SIOSE2CN')
+        layer.setAttributionUrl(_CATALOG)
+        layer.setReadOnly(True)
+        layer.setCustomProperty('HidroCAUMAX/igmeGroups', True)
+        self.project.addMapLayer(layer)
+        self._group_layer_id = layer.id()
+        self.group_panel.igme_transparency.bind('igme_groups', self.project, layer)
 
     def _toggle_clip(self):
         if self._basin_layer() is None:
@@ -298,9 +363,11 @@ class IgmeHydrogeologyController(QObject):
 
     def clear(self):
         self._show_on_map = False
+        self._show_group_on_map = False
         self.set_analysis(None)
 
     def dispose(self):
+        self._remove_group_clip()
         self._cancel()
         self._map_link.clear()
 

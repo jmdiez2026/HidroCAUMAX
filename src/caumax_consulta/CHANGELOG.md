@@ -1,3 +1,12 @@
+# HidroCAUMAX 1.0.188 · SIOSE AR y grupos hidrológicos (18/12/2026)
+
+- En las cuatro fuentes de P₀ se elimina el desplegable de tabla detallada; la fuente activa muestra siempre su desglose. «Ajustar uso» se desplaza a la derecha del aviso bajo la tabla, con fondo verde claro y visible cuando hay correspondencias por supervisar.
+- El icono SIOSE AR permite consultar también el catálogo completo CODIIGE, las alternativas SNCZI y las coberturas nativas, aunque todavía no exista un resultado de cuenca.
+- Tarjetas SIOSE AR y CLC2000: botones WMS compactos, fuentes enlazadas, sin controles de exportación/edición vectorial en esta vista. La edición y exportación del ráster P₀ siguen disponibles.
+- Dos tarjetas HYSOGs / IGME-Permeabilidad con selector excluyente, recorte independiente y transparencia; tabla A–D e interpretación automática de la fuente elegida. La reclasificación IGME reproduce la regla publicada por SIOSE2CN: muy alta o alta → A, media → B, baja → C, muy baja → D. Agua y superficies sin asignación no se contabilizan como D. Los grupos duales de HYSOGs se muestran como D bajo el supuesto sin drenaje, detallando su área original.
+- La interpretación IGME es una aproximación litológica a escala 1:200.000; no sustituye HYSOGs en el motor de P₀. Falta el contraste hidrológico con cuencas reales, aplazado por indicación del usuario.
+- Se acorta la etiqueta del factor de torrencialidad K para corregir su fallo de maquetación en el diálogo SNCZI. Sin cambios en la fórmula.
+
 # HidroCAUMAX 1.0.187 · P₀ SIOSE AR vía WFS (18/12/2026)
 
 - La cuarta fuente de P₀ consulta el WFS oficial IGN SIOSE AR 2017, sin descargar el GeoPackage provincial. Se utilizan polígonos y porcentajes del mosaico, no colores WMS. Se conserva la opción provincial como respaldo.

@@ -1034,7 +1034,7 @@ class BasinDialog(QDialog):
         hydrology.clc2000_widget.setVisible(not only_rainfall)
         hydrology.siose_widget.setVisible(not only_rainfall)
         hydrology.soil_groups_box.setVisible(not only_rainfall)
-        hydrology.igme_hydrogeology_widget.setVisible(not only_rainfall)
+        hydrology.igme_hydrogeology_widget.setVisible(not only_rainfall and not hydrology._internal_enabled)
         hydrology.rainfall_group.setVisible(not only_p0)
         hydrology.layout().setAlignment(hydrology.p0_group, Qt.AlignTop if only_p0 else Qt.Alignment())
         for section in self._analysis_sections:

@@ -88,7 +88,15 @@ def detail_button(parent, title, *, expanded=False):
     button.setChecked(expanded)
     button.setArrowType(Qt.DownArrow if expanded else Qt.RightArrow)
     button.toggled.connect(lambda opened: button.setArrowType(Qt.DownArrow if opened else Qt.RightArrow))
+    button.hide()
     return button
+
+
+def style_adjust_button(button):
+    button.setStyleSheet('QToolButton {background: #d7edcf; color: #174b28; '
+                         'border: 1px solid #8cb381; border-radius: 2px; padding: 0px 4px;} '
+                         'QToolButton:hover {background: #bde0b0;}')
+    button.setFixedHeight(button.fontMetrics().height() + 2)
 
 
 class InternalPoTable(QTableWidget):
@@ -283,15 +291,15 @@ class InternalPoPanel(QWidget):
         label.setFont(font)
         heading.addWidget(label, 1)
         self.details_button = detail_button(self, 'HidroCAUMAX', expanded=True)
-        heading.addWidget(self.details_button)
+        self.details_button.hide()
         self.rules_button = QToolButton(self)
         self.rules_button.setToolButtonStyle(Qt.ToolButtonTextOnly)
         self.rules_button.setText('Ajustar uso')
-        self.rules_button.setFixedHeight(self.details_button.sizeHint().height())
+        style_adjust_button(self.rules_button)
         self.rules_button.setToolTip('Elegir el uso y laboreo de la tabla SNCZI para cada código CLC2000 con varias opciones.')
         self.rules_button.setEnabled(False)
         self.rules_button.clicked.connect(self._adjust)
-        heading.addWidget(self.rules_button)
+        self.rules_button.hide()
         layout.addLayout(heading)
         self.siose_button = QToolButton(self)
         self.siose_button.setText('Calcular P₀ con HYSOGs y SIOSE AR…')
@@ -307,7 +315,11 @@ class InternalPoPanel(QWidget):
         self.set_status('Pendiente de cálculo.')
         layout.addWidget(self.status)
         self.notes = self._text(self)
-        layout.addWidget(self.notes)
+        notes_row = QHBoxLayout()
+        notes_row.setContentsMargins(0, 0, 0, 0)
+        notes_row.addWidget(self.notes, 1)
+        notes_row.addWidget(self.rules_button, 0, Qt.AlignRight | Qt.AlignTop)
+        layout.addLayout(notes_row)
         self.interpretation_box = QGroupBox('Interpretación Umbral de Escorrentía Po', self)
         interpretation_layout = QVBoxLayout(self.interpretation_box)
         interpretation_layout.setContentsMargins(6, 4, 6, 5)
@@ -369,7 +381,11 @@ class InternalPoPanel(QWidget):
             section.table.set_source_tips(tips)
             section.set_origin(origin)
         self.rules_button.setEnabled(bool(self._choices))
-        self.notes.setText('\n'.join(info.get('notes', [])))
+        self.rules_button.setVisible(bool(self._choices.keys() - self._overrides.keys()))
+        notes = '\n'.join(info.get('notes', []))
+        if self._choices.keys() - self._overrides.keys() and not notes:
+            notes = 'Hay equivalencias CLC–SNCZI supuestas pendientes de revisión.'
+        self.notes.setText(notes)
         self.notes.setVisible(self.details_button.isChecked() and bool(self.notes.text()))
         interpretation = ''
         if stats and info:
