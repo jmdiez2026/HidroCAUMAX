@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.196 · Método racional manual (18/12/2026)
+
+- Se recupera la apertura de la página de hidrología manual tras la retirada del control de extrapolación. Se mantiene la consulta de periodos entre 2 y 500 años.
+- Se incluyen los cambios de generación de P₀ para CLC y SIOSE AR distribuidos en 1.0.195. Las estadísticas visibles del círculo de referencia muestran máximo, mínimo y desviación.
+
 # HidroCAUMAX 1.0.195 · Publicación de las mejoras de P₀ (18/12/2026)
 
 - Se distribuyen las mejoras de CLC y SIOSE AR de las revisiones 1.0.192 a 1.0.194. Se ponderan los usos por superficie en celdas mixtas y se comprueba la concordancia entre el ráster, la tabla y la superficie válida.

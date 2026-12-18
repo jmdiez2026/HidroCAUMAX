@@ -247,7 +247,9 @@ class ManualHydrologyTests(unittest.TestCase):
             self.panel._po_ready(key, 'po_sources', stats)
             self.assertIn('100 m', w.p0_label.text())
             self.assertIn('500 m', w.po_miteco_label.text())
-            self.assertIn('Mediana', w.p0_statistics_label.text())
+            self.assertNotIn('Mediana', w.p0_statistics_label.text())
+            for field in ('Máx.', 'Mín.', 'Desv.'):
+                self.assertIn(field, w.p0_statistics_label.text())
             self.assertNotIn('cuenca', w.p0_label.text())
             self.assertEqual(result.values['area'], 3)
             self.assertEqual(result.values['p0'], 8.27)
@@ -262,3 +264,4 @@ class ManualHydrologyTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+

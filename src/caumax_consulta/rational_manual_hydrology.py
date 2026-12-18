@@ -74,7 +74,7 @@ class ManualHydrologyWidget(QWidget):
         # can never set a manual value or change the catchment area.
         for control in (*w._po_action_bars.values(), *w.po_source_checks.values(),
                         *w._pd_buttons, *w._k_buttons, *w._r_buttons,
-                        w.extrapolate_check, w.status_label, w.k_status_label):
+                        w.status_label, w.k_status_label):
             control.hide()
         w.p0_group.setTitle('Umbrales de referencia en el círculo de 500 m')
         w.po_instruction_label.setText(
@@ -91,7 +91,6 @@ class ManualHydrologyWidget(QWidget):
             field.setLocale(QLocale(QLocale.Spanish, QLocale.Spain))
         w.period_spin.setDecimals(2)
         w.period_spin.setRange(2, 500)
-        w.extrapolate_check.setChecked(False)
         w.period_spin.valueChanged.connect(self._query)
         w.precipitation_spin.valueChanged.connect(self._query)
         w.k_title_label.setText('Torrencialidad del Método racional')
