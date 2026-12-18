@@ -24,7 +24,7 @@ La fuente CLC2018 se utiliza como indicio de familia, no como una validación in
 5. Conservar evidencia, decisión y procedencia en el JSON de equivalencias y en el archivo WFS portable. Las decisiones manuales se reutilizan únicamente sobre el mismo inventario (huella SHA-256). La revisión de una hipótesis sin aportar evidencia no equivale a certificar el uso. Los proyectos portables conservan la capacidad de cálculo sin red. En archivos antiguos de la caché activa se intenta actualizar la evidencia automática; se reintentan fallos en sesiones posteriores, no en cada cambio de MDT.
 6. Invernadero (220), incendio (353) y clase desconocida exigen supervisión. **No se cambian los grupos hidrológicos A–D.**
 
-**Excepción para 260 y 340.** Un solo componente WFS puede describir una combinación. En estas clases CLC2018 y las declaraciones agrícolas recientes se conservan como contexto de revisión. No cambian automáticamente el perfil provisional aunque cubran toda la geometría. Véanse [decisiones, pruebas y sensibilidad por pendiente](registro_equivalencias_siose.md).
+**Excepción para 236, 250, 260 y 340.** Un solo componente WFS puede describir una combinación. En estas clases CLC2018 y las declaraciones agrícolas recientes se conservan como contexto de revisión. No cambian automáticamente el perfil provisional aunque cubran toda la geometría. En 236 se debe documentar el régimen de los leñosos. En 250 hay que distinguir la composición, el riego y, donde proceda, el laboreo. La coincidencia de año con SIGPAC no acredita por sí sola estos atributos. Véanse [decisiones, pruebas y sensibilidad por pendiente](registro_equivalencias_siose.md).
 
 ### Ejemplos
 

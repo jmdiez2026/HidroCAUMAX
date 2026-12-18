@@ -220,7 +220,7 @@ def evidence(auxiliary, inventories, analysis, cancelled=lambda:False, *, sigpac
 
 def recommend(code, info):
     """Choose amongst compatible candidates and explicitly label residual ambiguity."""
-    from .siose_wfs import candidate_rules, default_rule, profile_status, choice_reason, MOSAIC_REVIEW
+    from .siose_wfs import candidate_rules, default_rule, profile_status, choice_reason, MOSAIC_REVIEW, tagged
     from .siose_ar import RULES
     default=default_rule(code)
     if not default: return None,''
@@ -229,7 +229,8 @@ def recommend(code, info):
         # Even 100% spatial overlap does not resolve a composite land cover.
         detail=(info or {}).get('detail')
         context=f' Indicio para revisión: {detail}.' if detail else ''
-        return default, (f'Provisional WFS · Mosaico sin desglose interno. Hipótesis {default}. '
+        kind='Combinación de cultivos' if code in (tagged(236),tagged(250)) else 'Mosaico'
+        return default, (f'Provisional WFS · {kind} sin desglose interno. Hipótesis {default}. '
                          f'{MOSAIC_REVIEW[code]}{context}')
     if not info or profile_status(code)!='provisional':
         return default,choice_reason(code,default)

@@ -46,6 +46,8 @@ def is_wfs_code(code): return int(code) >= OFFSET
 # describe a mosaic. CLC2018 and later crop declarations cannot resolve
 # its internal composition or its management at the observation date.
 MOSAIC_REVIEW = {
+    tagged(236): 'Comprobar el riego de los leñosos en la fecha de observación. El secano inicial es una hipótesis.',
+    tagged(250): 'Verificar composición, riego y laboreo en la fecha de observación. Mezclar cultivos no implica mezclar secano y regadío.',
     tagged(260): 'Comprobar cultivo o pasto, riego, laboreo y uso adehesado en la fecha de observación.',
     tagged(340): 'Comprobar vegetación, suelo desnudo y estado de regeneración en la fecha de observación.',
 }

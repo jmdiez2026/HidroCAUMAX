@@ -94,6 +94,9 @@ class AuxiliaryTests(unittest.TestCase):
 
     def test_composite_codes_are_not_homogeneous_even_with_full_overlap(self):
         for code,family,regime,initial in (
+                (236,'242','R:2026','24212'), (236,'223',None,'24212'),
+                (250,'241',None,'24230-R'), (250,'242','S:2026','24230-R'),
+                (250,'242','R:2026','24230-R'),
                 (260,'244',None,'24310-R'), (260,'243','R:2026','24310-R'),
                 (340,'333',None,'32400'), (340,'321',None,'32400'),
                 (340,'324',None,'32400'), (340,'244',None,'32400')):
@@ -130,25 +133,77 @@ class AuxiliaryTests(unittest.TestCase):
         from caumax_consulta.siose_ar import RULES
         from caumax_consulta.siose_wfs import candidate_rules
         for code,counts,spread in (
+                (236,(8,4),(58,20,8,4,49,17,9,6)),
+                (250,(10,8),(76,29,9,5,49,18,9,8)),
                 (260,(8,6),(90,36,9,4,44,18,9,7)),
                 (340,(21,9),(80,38,14,11,52,20,14,11))):
             vectors=[RULES[k].flat.values+RULES[k].steep.values for k in candidate_rules(tagged(code))]
             self.assertEqual((len(vectors),len(set(vectors))),counts)
             self.assertEqual(tuple(max(col)-min(col) for col in zip(*vectors)),spread)
 
+    def test_crop_associations_native_codes_and_exact_profile_pairs(self):
+        from caumax_consulta.siose_ar import RULES, candidate_keys, propose
+        for native in range(251,261):
+            self.assertEqual(propose((native,(31,))),(['24212'],None))
+            self.assertEqual(propose((native,(32,))),(['24222'],None))
+            self.assertEqual(candidate_keys((native,(31,32))),[])
+        for left,right in [('24110','24213'),('24120','24223'),
+                           ('24212','22100'),('24212','22210'),('24212','22300'),
+                           ('24222','22223')]:
+            for tier in ('flat','steep'):
+                self.assertEqual(getattr(RULES[left],tier).values,getattr(RULES[right],tier).values)
+        self.assertNotEqual(RULES['24230-R'].steep.values,RULES['24230-N'].steep.values)
+
+    def test_crop_composites_do_not_inherit_the_campaign_or_the_first_candidate(self):
+        # Even a declaration in the observation year does not identify
+        # component layout, crop dominance, irrigation fractions or tillage.
+        for code,initial in [(236,'24212'),(250,'24230-R')]:
+            orig=inv([('x',self.one,[(code,1.)])])
+            for observed in (None,'2016-01-01T00:00:00','2026-03-01'):
+                doc={'features':{'x':{'observation_date':observed}},
+                     'auxiliary_clc2018':data([('242',self.one)]),
+                     'auxiliary_sigpac':data([('R:2026',self.one)])}
+                key=refine_inventory(orig,doc,self.analysis)[1]['x'][0][0]
+                info=context_info(key)
+                self.assertNotIn(initial,info['candidate_rules'])
+                self.assertIn('SIGPAC 2026',info['detail'])
+                for choices in (info['candidate_rules'],list(reversed(info['candidate_rules']))):
+                    rule,note=recommend(key[0],dict(info,candidate_rules=choices))
+                    self.assertEqual(rule,initial)
+                    self.assertEqual(decision_status(key[0],rule,note),'provisional')
+                self.assertEqual(decision_status(key[0],initial,'Auxiliar WFS · CLC2018'),'provisional')
+
+    def test_crop_partial_overlapping_and_mixed_evidence(self):
+        crop=inv([('x',self.one,[(236,1.)]),('y',self.two,[(250,1.)]),
+                  ('z',self.three,[(236,.55),(250,.45)])])
+        partial=rectangle(self.x,self.y,self.x+97,self.y+100)
+        doc={'auxiliary_sigpac':data([('R:2017',partial),('S:2017',self.two),
+                                       ('R:2017',self.two),('R:2017',self.three)])}
+        self.assertEqual(refine_inventory(crop,doc,self.analysis),crop)
+
+    def test_composite_crop_raster_respects_fractions_and_three_percent(self):
+        original=inv([('x',self.one,[(236,.6),(250,.4)])])
+        selected={k:recommend(k[0],None)[0] for k in original[2]}
+        cases=((.5,[59.8,29.2,17,12.8]),(.75,[49.6,23.6,13,9.2]))
+        self._check_four_groups(original,selected,cases,fractional=True)
+
     def test_agroforestry_at_three_percent_in_all_four_groups(self):
         # Record the engine convention for the 24420 boundary, not a new table.
+        original=inv([('x',self.one,[(260,1.)])])
+        cases=((.5,[80,35,17,10]),(.75,[53,23,14,9]),(1.,[53,23,14,9]))
+        self._check_four_groups(original,{(tagged(260),()):'24420'},cases)
+
+    def _check_four_groups(self,original,selected,cases,*,fractional=False):
         import numpy as np
         from osgeo import gdal
         from caumax_consulta.siose_ar import make_cover
         from caumax_consulta.internal_po import compute_internal_po
         a=SimpleNamespace(geometry_wkb=bytes(self.one.ExportToWkb()),crs_wkt=self.analysis.crs_wkt,
                           area_m2=10000,cell_width=25,cell_height=25)
-        original=inv([('x',self.one,[(260,1.)])])
-        cover=make_cover(original,{(tagged(260),()):'24420'},a.crs_wkt)
+        cover=make_cover(original,selected,a.crs_wkt)
         with TemporaryDirectory() as tmp:
             tmp=Path(tmp)
-            for i,(rise,expected) in enumerate(((.5,[80,35,17,10]),(.75,[53,23,14,9]),(1.,[53,23,14,9]))):
+            for i,(rise,expected) in enumerate(cases):
                 # 25 m spacing, exact slopes 2%, 3%, 4%. One column for each group.
                 for name,row in [('dem',100+rise*np.arange(6)),('soil',[1,1,2,3,4,4])]:
                     ds=gdal.GetDriverByName('GTiff').Create(str(tmp/(name+'.tif')),6,6,1,gdal.GDT_Float32)
@@ -157,8 +212,14 @@ class AuxiliaryTests(unittest.TestCase):
                     ds.GetRasterBand(1).WriteArray(np.tile(row,(6,1)))
                     ds=None
                 target=tmp/f'po{i}.tif'
-                compute_internal_po(a,tmp/'dem.tif',tmp/'soil.tif',cover,target)
-                np.testing.assert_array_equal(gdal.Open(str(target)).ReadAsArray(),np.tile(expected,(4,1)))
+                result=compute_internal_po(a,tmp/'dem.tif',tmp/'soil.tif',cover,target)
+                actual=gdal.Open(str(target)).ReadAsArray()
+                if fractional:
+                    np.testing.assert_allclose(actual,np.tile(expected,(4,1)),atol=1e-5)
+                else:
+                    np.testing.assert_array_equal(actual,np.tile(expected,(4,1)))
+                self.assertAlmostEqual(result['stats']['mean_mm'],sum(expected)/4,places=5)
+                self.assertAlmostEqual(sum(r['percent'] for r in result['rows']),100.)
 
     def test_mosaic_review_retains_manual_rule_and_raster(self):
         from osgeo import gdal

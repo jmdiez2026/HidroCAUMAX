@@ -9,7 +9,7 @@ from qgis.core import QgsApplication, QgsTask
 from .siose_ar import make_cover, propose, RULES, NAMES, ATTRS, CROPS, candidate_keys, conflicts, crop_group
 from .po_soil import calculate as calculate_soil, inputs as soil_inputs, normalise_choice
 from .siose_wfs import (is_wfs_code, name as wfs_name, default_rule, needs_justification,
-    profile_status, OFFSET, UNCONFIRMED_PREFIXES,
+    profile_status, OFFSET, UNCONFIRMED_PREFIXES, AUTO_PREFIXES, MOSAIC_REVIEW,
     has_user_evidence, decision_status, decision_note)
 
 
@@ -51,6 +51,8 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
         context=context_info(key) if is_wfs_code(cov) else None
         if context:
             info.append(context['detail'])
+        if cov in MOSAIC_REVIEW:
+            info.append(MOSAIC_REVIEW[cov])
         warnings = conflicts(key)
         info.extend('⚠ '+msg for msg in warnings)
         for j, text in enumerate((wfs_name(cov) if is_wfs_code(cov) else f'{cov} · '+NAMES.get(str(cov),'Sin identificar'),
@@ -60,12 +62,17 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
             table.setItem(i,j,item)
         keys = candidate_keys(key)
         wfs = is_wfs_code(cov)
-        default = (approved or {}).get(key) or (recommend(cov,context)[0] if wfs else propose(key)[1])
+        prior=(prior_reasons or {}).get(key,'')
+        saved=(approved or {}).get(key)
+        # Match automatic recalculation: an old auxiliary proposal is not
+        # a user's choice. Preserve explicit hypotheses and documented edits.
+        if cov in MOSAIC_REVIEW and (not prior.strip() or prior.startswith(AUTO_PREFIXES)):
+            saved=None
+        default = saved or (recommend(cov,context)[0] if wfs else propose(key)[1])
         if wfs and needs_justification(cov) and not has_user_evidence((prior_reasons or {}).get(key,'')):
             default = None
         note = notes[key] = QLineEdit()
         note.setPlaceholderText('Fuente y fecha' if 47 in flags or cov==OFFSET+353 else 'Observaciones')
-        prior=(prior_reasons or {}).get(key,'')
         note.setText('' if prior.startswith(UNCONFIRMED_PREFIXES) else prior)
         table.setCellWidget(i,5,note)
         box = boxes[key] = QComboBox()
@@ -141,7 +148,7 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
                     previous=(prior_reasons or {}).get(k,'')
                     old=(approved or {}).get(k)
                     suggested,suggestion_note=recommend(k[0],context_info(k))
-                    if not note and old==value and previous.startswith('Auxiliar WFS'):
+                    if not note and old==value and previous.startswith('Auxiliar WFS') and k[0] not in MOSAIC_REVIEW:
                         note=previous
                     elif not note and context_info(k) and value==suggested:
                         note=suggestion_note
