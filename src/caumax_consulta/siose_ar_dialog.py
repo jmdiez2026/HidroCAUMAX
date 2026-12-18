@@ -7,7 +7,8 @@ from qgis.PyQt.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFileDial
 from qgis.core import QgsApplication, QgsTask
 from .siose_ar import make_cover, propose, RULES, NAMES, ATTRS, CROPS, candidate_keys, conflicts, crop_group
 from .po_soil import calculate as calculate_soil, inputs as soil_inputs, normalise_choice
-from .siose_wfs import is_wfs_code, name as wfs_name
+from .siose_wfs import (is_wfs_code, name as wfs_name, default_rule, needs_justification,
+    profile_status, OFFSET)
 
 
 def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None):
@@ -22,7 +23,7 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
         'El 0 % puede corresponder solo al buffer. Las zonas sin datos se excluyen. Equivalencias de trabajo, sin homologación oficial.')
     help_text.setWordWrap(True)
     layout.addWidget(help_text)
-    burned = sum(area for k,area in areas.items() if 47 in k[1])
+    burned = sum(area for k,area in areas.items() if 47 in k[1] or k[0] == OFFSET+353)
     if burned:
         fire = QLabel(f'Zonas quemadas · 47 (zq) · {burned/10000:.2f} ha. Confirme CLC 334 / 33400 '
                       'solo si la fecha y el estado de la cubierta lo justifican. A/B/C/D: 15/8/6/4 mm.')
@@ -51,25 +52,28 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
             item.setToolTip(text)
             table.setItem(i,j,item)
         keys = candidate_keys(key)
-        default = (approved or {}).get(key) or propose(key)[1]
+        wfs = is_wfs_code(cov)
+        default = (approved or {}).get(key) or (default_rule(cov) if wfs else propose(key)[1])
+        if wfs and needs_justification(cov) and (prior_reasons or {}).get(key,'').startswith('Provisional WFS'):
+            default = None
         note = notes[key] = QLineEdit()
-        note.setPlaceholderText('Fuente y fecha' if 47 in flags else 'Observaciones')
+        note.setPlaceholderText('Fuente y fecha' if 47 in flags or cov==OFFSET+353 else 'Observaciones')
         prior=(prior_reasons or {}).get(key,'')
-        note.setText('' if prior.startswith('Provisional WFS') else prior)
+        note.setText('' if prior.startswith(('Provisional WFS','Perfil P₀ coincidente')) else prior)
         table.setCellWidget(i,5,note)
         box = boxes[key] = QComboBox()
         box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         box.setMaxVisibleItems(16)
-        box.addItem('⚠ Revisar datos' if warnings else 'Seleccionar uso…', None)
+        box.addItem('⚠ Revisar datos' if warnings or needs_justification(cov) else 'Seleccionar uso…', None)
         rank = {v:i for i,v in enumerate(keys)}
         for k,r in sorted(RULES.items(),key=lambda item: (rank.get(item[0],len(keys)),item[0])):
             box.addItem(('Propuesta · ' if k in rank else '')+r.label,k)
         preview = QLabel()
         def refresh(_index, combo=box, label=preview, field=note, proposed=keys, source=key):
             value = combo.currentData()
-            required = bool(value and (value not in proposed or value == '33400' or 47 in source[1]))
+            required = bool(value and (value not in proposed or value == '33400' or 47 in source[1] or needs_justification(source[0])))
             field.setProperty('required', required)
-            field.setPlaceholderText(('Fuente y fecha del incendio' if value == '33400' else 'Justificar elección')
+            field.setPlaceholderText(('Fuente y fecha del incendio' if value == '33400' or source[0]==OFFSET+353 or 47 in source[1] else 'Justificar elección')
                                      if required else 'Observaciones')
             field.setStyleSheet('background:#ffecd5;color:#452100' if required else '')
             combo.setToolTip(combo.currentText())
@@ -157,6 +161,11 @@ def write_approved_po(analysis, dem, soil, path, inside, ring, selected, reasons
     inventory = (inside[0], inside[1], areas, inside[3])
     if set(selected) != set(areas) or any(v not in RULES for v in selected.values()):
         raise ValueError('Hay coberturas SIOSE AR sin una equivalencia supervisada.')
+    for key,value in selected.items():
+        note=reasons.get(key,'')
+        if (value not in candidate_keys(key) or value=='33400' or 47 in key[1] or needs_justification(key[0])) and (
+                not note.strip() or note.startswith(('Provisional WFS','Perfil P₀ coincidente'))):
+            raise ValueError('Falta la justificación de una equivalencia SIOSE AR.')
     from .po_clip import clip_po_to_basin
     cover=make_cover(inside,{k:selected[k] for k in inside[2]},analysis.crs_wkt)
     if ring:
@@ -183,6 +192,8 @@ def write_approved_po(analysis, dem, soil, path, inside, ring, selected, reasons
         rules=[dict(coverage=k[0], cod_iige=k[0]-10000 if is_wfs_code(k[0]) else None, attributes=k[1], uses=k[2] if len(k)>2 else (),
                    crop_group=crop_group(k), conflicts=conflicts(k), candidates=propose(k)[0],
                    proposed_rules=candidate_keys(k), justification=reasons[k],
+                   status=('supervisada' if not reasons[k].startswith(('Provisional WFS','Perfil P₀ coincidente'))
+                           else profile_status(k[0])) if is_wfs_code(k[0]) else 'supervisada',
                    outside_proposal=v not in candidate_keys(k), rule=v, clc=RULES[v].code,
                    description=RULES[v].label,
                    flat_abcd=RULES[v].flat.values, steep_abcd=RULES[v].steep.values, area_m2=inventory[2][k])
@@ -207,7 +218,8 @@ def read_approved_rules(log):
         reason = item.get('justification', '')
         if value not in RULES or key in selected and selected[key] != value:
             raise ValueError('Equivalencia SIOSE AR guardada no válida o contradictoria.')
-        if (value not in candidate_keys(key) or value == '33400' or 47 in key[1]) and not reason.strip():
+        if (value not in candidate_keys(key) or value == '33400' or 47 in key[1] or needs_justification(key[0])) and (
+                not reason.strip() or reason.startswith(('Provisional WFS','Perfil P₀ coincidente'))):
             raise ValueError('Falta la justificación de una equivalencia SIOSE AR guardada.')
         selected[key], reasons[key] = value, reason
     return record, selected, reasons

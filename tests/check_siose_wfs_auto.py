@@ -47,8 +47,22 @@ with TemporaryDirectory() as tmp:
     assert ui.layer('vector').fields().indexFromName('CODIIGE')>=0
     assert not ui.buffer.isChecked()
     print('WFS: cuarta capa, tabla equivalente, icono, P₀ = 24,2 mm y sin buffer.')
+    # Round-trip the real calculation files, including its WFS mosaic, and
+    # then recalculate on the portable cache with network deliberately disabled.
+    from caumax_consulta.project_files import read_archive,write_archive
+    archive=folder/'po.hcproj'
+    write_archive(archive,dict(settings={},session=state,panels={},map={},tab=0))
+    restored=read_archive(archive,folder/'restored')['session']
+    assert Path(restored['po_siose_info']['log']).is_file()
+    assert Path(restored['po_siose_info']['wfs_cache_path']).is_file()
+    assert Path(restored['po_siose_info']['clip']).is_file()
+    assert Path(restored['po_siose_result']['source_path']).with_suffix('.classes.tif').is_file()
+    w._apply(restored)
+    def offline(*args):
+        raise AssertionError('No debe acceder al WFS al recuperar la cobertura incrustada.')
+    siose_wfs.fetch=offline
     dem2=folder/'dem5.tif';raster(dem2,5,100);parent.query.dem_path=dem2;parent.analysis=analysis(5);w.set_analysis(parent.analysis);wait(ui)
     state=w.snapshot();assert state['po_siose_info']['resolution']==[5,5],ui.status.text()
     assert abs(state['po_siose_result']['mean_mm']-24.2)<1e-5
-    print('WFS: cambio de MDT a 5 m, recorte recalculado.')
+    print('WFS: cambio de MDT a 5 m, recorte recalculado sin red usando la copia incrustada.')
     controller._disposed=True;ui.cancel_auto();QgsProject.instance().clear()

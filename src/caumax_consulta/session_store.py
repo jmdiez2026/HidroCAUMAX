@@ -1818,11 +1818,13 @@ def _basin_hydrology(value, analysis):
     if 'po_siose_info' in value:
         info=value['po_siose_info']
         required={'rows','clip','log','buffer_metres','resolution'}
-        _keys(info,required,'P₀ SIOSE AR',{'equivalence_notice','soil_method','soil_comparison'})
+        _keys(info,required,'P₀ SIOSE AR',{'equivalence_notice','soil_method','soil_comparison','wfs_cache_path'})
         siose=_po_internal_info({k:info[k] for k in ('rows','soil_method','soil_comparison') if k in info},
                                area,result.get('po_siose_result'))
         siose['clip']=_text(info['clip'],'recorte SIOSE AR')
         siose['log']=_text(info['log'],'equivalencias SIOSE AR')
+        if 'wfs_cache_path' in info:
+            siose['wfs_cache_path']=_text(info['wfs_cache_path'],'inventario WFS SIOSE AR')
         siose['buffer_metres']=_int(info['buffer_metres'],'buffer SIOSE AR',0,10000)
         if not isinstance(info['resolution'],list) or len(info['resolution'])!=2:
             _fail('P₀ SIOSE AR','malla incorrecta')

@@ -34,12 +34,17 @@ def is_portable(path):
         return False
 
 
+def _siose_json(path):
+    name=Path(path).name.lower()
+    return name.endswith('.siose.json') or (name.startswith('siose_ar_wfs_') and name.endswith('.json'))
+
+
 def _check_name(name):
     if not isinstance(name, str) or not re.fullmatch(r'datos/[0-9]{4}/[^/\\:*?"<>|\x00-\x1f]+', name):
         raise ValueError('Ruta de archivo no permitida en el proyecto.')
     leaf = name.rsplit('/', 1)[-1]
     if (len(leaf) > 255 or leaf.endswith((' ', '.')) or PureWindowsPath(leaf).is_reserved()
-            or not leaf.lower().endswith(tuple(_DATA) + _SHAPE + _AUX)):
+            or not (leaf.lower().endswith(tuple(_DATA) + _SHAPE + _AUX) or _siose_json(leaf))):
         raise ValueError('Nombre o formato de archivo no permitido en el proyecto.')
 
 
@@ -103,13 +108,13 @@ class _Collector:
         self.members[path] = name
         return name
 
-    def reference(self, raw, *, required=False, raster=False):
+    def reference(self, raw, *, required=False, raster=False, siose_json=False):
         if not isinstance(raw, str) or len(raw) > 32767 or '\0' in raw or raw.startswith(_PREFIX):
             raise ValueError('Referencia de archivo no válida en el proyecto.')
         filename, sep, options = raw.partition('|')
         path = Path(filename)
         if (not path.is_absolute() or filename.replace('\\', '/').startswith(('//', '/vsi'))
-                or path.suffix.lower() not in (_RASTERS if raster else _DATA)
+                or not (path.suffix.lower() in (_RASTERS if raster else _DATA) or (siose_json and _siose_json(path)))
                 or not path.is_file()):
             if required:
                 raise ValueError('No se puede incluir el archivo original. Comprueba su ruta y formato.\n' + raw)
@@ -125,6 +130,19 @@ class _Collector:
 def _walk(value, convert, key=''):
     """Only GIS file fields are inputs. Do not copy arbitrary text entered by users."""
     if isinstance(value, dict):
+        if key=='po_siose_info':
+            # SIOSE has historically called its paths 'log' and 'clip'.
+            # Keep them out of the generic text walker, but embed these
+            # specific calculation dependencies. A retired preview is optional.
+            mapped={}
+            for k,v in value.items():
+                if k in ('log','wfs_cache_path') and isinstance(v,str) and v:
+                    mapped[k]=convert(v,siose_json=True)
+                elif k=='clip' and isinstance(v,str) and v:
+                    mapped[k]=convert(v,raster=True)
+                else:
+                    mapped[k]=_walk(v,convert,k)
+            return mapped
         return {k: _walk(v, convert, k) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
         return [_walk(v, convert, key) for v in value]
@@ -210,13 +228,13 @@ def read_archive(path, folder):
     try:
         with ZipFile(path) as archive:
             data = _manifest(archive)
-            def relocate(raw, *, required=False, raster=False):
+            def relocate(raw, *, required=False, raster=False, siose_json=False):
                 if not raw.startswith(_PREFIX):
                     if required:
                         raise ValueError('El proyecto contiene una referencia externa sin incrustar.')
                     return raw
                 name, sep, options = raw[len(_PREFIX):].partition('|')
-                if (name not in data['files'] or Path(name).suffix.lower() not in (_RASTERS if raster else _DATA)
+                if (name not in data['files'] or not (Path(name).suffix.lower() in (_RASTERS if raster else _DATA) or (siose_json and _siose_json(name)))
                         or (raster and sep)):
                     raise ValueError('Falta el archivo de una de las capas guardadas.')
                 return str(folder / name) + sep + options

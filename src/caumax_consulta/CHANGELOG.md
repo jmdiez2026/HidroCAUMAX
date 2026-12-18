@@ -1,3 +1,11 @@
+# HidroCAUMAX 1.0.191 · P₀ SIOSE AR y equivalencias supervisadas (18/12/2026)
+
+- Revisión del catálogo WFS CODIIGE con la guía IDEE: 46 clases, 160 reglas alternativas SNCZI, 21 clases con perfil P₀ estable entre las alternativas catalogadas, 23 con propuesta provisional y 2 con supervisión obligatoria (invernaderos e incendios). Las clases desconocidas también requieren supervisión.
+- Se evita convertir automáticamente propuestas en equivalencias aprobadas. Se conserva la decisión explícita, se informa sobre la superficie de clases provisionales, y se comprueba la cobertura y el solape de los polígonos.
+- El proyecto portable conserva el mosaico WFS, las decisiones y el ráster de clases; permite recalcular con otro MDT sin volver a descargar si la extensión está cubierta. Se advierte antes de sustituir modificaciones manuales al cambiar el criterio de grupos hidrológicos.
+- Matrices de correspondencia [XLSX](../../docs/HidroCAUMAX_Equivalencias_SIOSE_WFS_v2.xlsx) y [PDF](../../docs/HidroCAUMAX_Equivalencias_SIOSE_WFS_v2.pdf). Véanse [metodología y alcance](../../docs/fundamentos_siose_po.md).
+- Verificación específica: 56 pruebas unitarias superadas, una omitida y ocho ensayos sintéticos de integración QGIS. Pendiente el contraste hidrológico con cuencas reales/MITECO, por indicación del usuario, y la validación temática de las equivalencias provisionales.
+
 # HidroCAUMAX 1.0.190 · Comparación de criterios de grupos hidrológicos (18/12/2026)
 
 - En P₀ HidroCAUMAX CLC y SIOSE AR se pueden seleccionar HYSOGs, IGME-Permeabilidad o ambos para comparar las medias en rojo. Solo uno se aplica al cálculo, al ráster, a la tabla detallada y al método racional; el criterio por defecto sigue siendo HYSOGs.

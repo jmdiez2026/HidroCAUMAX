@@ -5,27 +5,27 @@ components. CODIIGE collapses land use, cover and attributes. Several
 CODIIGE classes are activity complexes, not native cover codes at all.
 The native catalogue and WFS descriptions are documented by IGN.
 """
-from .siose_wfs import CATALOG, candidate_rules, default_rule, tagged
+from .siose_wfs import CATALOG, candidate_rules, default_rule, tagged, profile_status
 from .siose_ar import NAMES, RULES, candidate_keys
 
 # Candidate native covers; attributes/uses are needed for refinement.
 NATIVE = {
 111:'101 104 111',112:'101 102 104 111',113:'101 102 104 121 122',114:'102',
-121:'101 104 111 121',122:'101 104 111 310',123:'132',130:'101 104 111',140:'101 102 104 112',150:'101 210 280',161:'140 141 142 143 144 145',162:'104 111 511 523',163:'104 111 300',171:'101 104 111',172:'133 101 104',
+121:'101 104 111 121',122:'101 104 111 200 210',123:'132',130:'101 104 111',140:'101 102 104 112',150:'101 104 210 222 223 280',161:'140 141 142 143 144 145',162:'104 111 511 523',163:'104 111 300',171:'101 104 111',172:'133 101 104',
 210:'200 210 280',220:'210 280',231:'222',232:'223 224',233:'231',234:'232',235:'241 224',236:'251 252 253 254 255 256 257 258 259 260',240:'290',250:'200 210 222 223 224 231 232 241 251 252 253 254 255 256 257 258 259 260 280 290',260:'200 210 290 300 301 302 310 320',
-311:'310 312 313',312:'316 310',313:'310 312 313 316',320:'300 290',330:'320 301',340:'301 302 310 312 313 316 320 300',351:'331',352:'330 351 354',353:'300 310 312 313 316 320 330',354:'330 121 122',411:'400',412:'412',413:'421',414:'423',511:'511 515',512:'513',513:'514',514:'105 106 514 515',515:'523',516:'335',}
+311:'310 312 313',312:'316 310',313:'310 312 313 316',320:'300 290',330:'320 301',340:'301 302 310 312 313 316 320 300',351:'331',352:'330 351 354',353:'300 310 312 313 316 320 330',354:'330 121 122',411:'400',412:'412',413:'421',414:'423',511:'511 515',512:'513',513:'514',514:'105 106 515',515:'523',516:'335',}
 CONTEXT={
-111:'Densidad urbana y grado de sellado',112:'Densidad y proporción de zonas permeables',113:'Densidad, jardines y espacios abiertos',114:'Zona verde artificial',121:'Uso de parcela ganadera o agrícola',122:'Uso forestal de la instalación, no bosque en sí',123:'Extracción minera',130:'Actividad industrial y grado de sellado',140:'Dotaciones, deporte y zonas verdes',150:'Proporciones y régimen hídrico de huerta',161:'Tipo de vía y superficie asociada',162:'Uso portuario',163:'Uso aeroportuario',171:'Tipo de instalación y sellado',172:'Residuo o instalación edificada',
-210:'Secano/regadío, cultivo, barbecho/abandono y laboreo R/N',220:'Cultivo forzado 36, sellado y régimen de riego',231:'Régimen hídrico 31/32',232:'Especie y régimen hídrico',233:'Régimen 31/32',234:'Régimen 31/32',235:'Especie y régimen hídrico',236:'Composición y régimen hídrico',240:'Prados arbolados o abandonados',250:'Mezcla de cultivos, riego, laboreo',260:'Mezcla agrícola/natural, dehesa 42, laboreo',
-311:'Caducifolias, perennifolias, plantación 40, ribera 41',312:'Coníferas; 310 solo si se verifica especie',313:'Mezcla real de frondosas y coníferas',320:'Bioclima, pastizal/prado y abandono',330:'Densidad y bioclima del matorral',340:'Fracciones vegetales, densidad y estructura',351:'Arenales, playas o dunas',352:'Litología, afloramiento y pendiente',353:'Incendio 47; fecha y estado de recuperación obligatorios',354:'Sustrato, erosión, vegetación escasa',411:'Tipo y permanencia del humedal',412:'Turbera',413:'Marisma',414:'Salina',511:'Curso natural o canal',512:'Lago o laguna; naturaleza y permanencia',513:'Embalse',514:'Balsa, estanque, lámina artificial; verificar tipo',515:'Mar',516:'Glaciar o nieve perpetua',}
+111:'Densidad urbana y grado de sellado',112:'Densidad y proporción de zonas permeables',113:'Densidad, jardines y espacios abiertos',114:'Zona verde artificial',121:'Uso de parcela ganadera o agrícola',122:'Instalación artificial de actividad forestal, incluido vivero; no bosque anexo',123:'Extracción minera',130:'Actividad industrial y grado de sellado',140:'Dotaciones, deporte y zonas verdes',150:'Huerta de regadío con asentamientos dispersos; verificar fracciones y sellado',161:'Tipo de vía y superficie asociada',162:'Uso portuario',163:'Uso aeroportuario',171:'Tipo de instalación y sellado',172:'Residuo o instalación edificada',
+210:'Secano/regadío, cultivo, barbecho/abandono y laboreo R/N',220:'Cultivo forzado 36: comprobar impermeabilización real; la clase no define el P₀ de la cubierta',231:'Régimen hídrico 31/32',232:'Especie y régimen hídrico',233:'Régimen 31/32',234:'Régimen 31/32',235:'Especie y régimen hídrico',236:'Composición y régimen hídrico',240:'Prados permanentes de siega o pastoreo, incluidos lindes arbolados',250:'Mezcla de cultivos, riego, laboreo',260:'Mezcla agrícola/natural, dehesa 42, laboreo',
+311:'Caducifolias, perennifolias, plantación 40, ribera 41',312:'Coníferas; 310 solo si se verifica especie',313:'Mezcla real de frondosas y coníferas',320:'Bioclima, pastizal natural y abandono; no es prado de siega 240',330:'Densidad y bioclima del matorral',340:'Fracciones de arbolado, matorral, herbazal y suelo desnudo; no incluye mosaicos agrícolas',351:'Arenales, playas o dunas',352:'Litología, afloramiento y pendiente',353:'Incendio 47; fecha, fuente y estado de recuperación obligatorios',354:'Sustrato, erosión, vegetación escasa',411:'Tipo y permanencia del humedal',412:'Turbera',413:'Marisma',414:'Salina',511:'Curso natural o canal',512:'Lago o laguna; naturaleza y permanencia',513:'Embalse',514:'Balsa, piscina, estanque o pequeña canalización; verificar tipo',515:'Mar',516:'Glaciar o nieve perpetua',}
 
 def rows():
     """One row per WFS class and every candidate SNCZI variant in detail."""
     summary=[];detail=[]
     for code,(label,_) in sorted(CATALOG.items()):
         keys=candidate_rules(tagged(code));active=default_rule(tagged(code))
-        profiles={(RULES[k].flat.values,RULES[k].steep.values) for k in keys}
-        status='Supervisión obligatoria' if not active else 'P₀ idéntico entre propuestas' if len(profiles)==1 else 'Provisional; revisar'
+        status={'required':'Supervisión obligatoria','stable':'P₀ idéntico entre propuestas',
+                'provisional':'Provisional; revisar'}[profile_status(tagged(code))]
         r=RULES.get(active)
         candidates='; '.join(dict.fromkeys(RULES[k].code for k in keys))
         summary.append([str(code),label,NATIVE[code],r.code if r else None,r.label if r else None,status,

@@ -5,6 +5,7 @@ and the flattened OGC API Features representation. Local JSON is only a
 bounded, reproducible cache of those observations, not a provincial GPKG.
 https://www.siose.es/SIOSEtheme-theme/documentos/pdf/Estruc_Cons_Bas_dat_SIOSE_v3.pdf
 https://servicios.idee.es/wfs-inspire/ocupacion-suelo
+Catalog semantic definitions: IDEE, Guía transformación CODIIGE-CT v2.4, Anexo B (2018).
 """
 from collections import defaultdict
 from pathlib import Path
@@ -32,10 +33,10 @@ XLINK = '{http://www.w3.org/1999/xlink}href'
 # observed SNCZI subtype. 353 (burnt) deliberately needs human confirmation.
 CATALOG = {
 111:('Casco','11100 11200'),112:('Ensanche','11200 11100'),113:('Discontinuo','11200 11210 11220'),114:('Zona verde urbana','14100'),
-121:('Instalación agrícola o ganadera','12100-granjas 12100'),122:('Instalación forestal','12100 12120'),123:('Extracción minera','13100'),130:('Industrial','12110 12100'),140:('Servicio dotacional','12120 14200 14100'),150:('Asentamiento agrícola y huerta','24211 21100 21210 11200'),161:('Red viaria o ferroviaria','12200 12220'),162:('Puerto','12300'),163:('Aeropuerto','12400'),171:('Infraestructura de suministro','12120 12100'),172:('Infraestructura de residuos','13200 12120'),
-210:('Cultivo herbáceo','21100 21210 21300'),220:('Invernadero','21210 21220'),231:('Frutal cítrico','22221 22210'),232:('Frutal no cítrico','22210 22223 22222'),233:('Viñedo','22100 22110 22120'),234:('Olivar','22300 22310 22320'),235:('Otros cultivos leñosos','22200 22210 22223'),236:('Combinación de cultivos leñosos','24212 24222 24230'),240:('Prado','23100 24330'),250:('Combinación de cultivos','24230 24211 24213 24221 24223'),260:('Combinación de cultivos con vegetación','24310 24320 24330 24400'),
-311:('Bosque de frondosas','31100 31110 31120 31130 31140 31150 31160'),312:('Bosque de coníferas','31200 31210 31220'),313:('Bosque mixto','31300'),320:('Pastizal o herbazal','32100 32110 32121 32122 23100'),330:('Matorral','32300 32311 32312 32200 32320'),340:('Combinación de vegetación','32400 32410 32420 32430 32100 32300 24400'),351:('Playa, duna o arenal','33110'),352:('Roquedo','33200 33210 33220 33230'),353:('Temporalmente desarbolado por incendios','33400 32400 33300'),354:('Suelo desnudo','33300 33200 33320 33120'),
-411:('Zona húmeda y pantanosa','41100 32400'),412:('Turbera','41200'),413:('Marisma','42100'),414:('Salina','42200'),511:('Curso de agua','51110 51120'),512:('Lago o laguna','51210'),513:('Embalse','51220'),514:('Lámina de agua artificial','51220 51210'),515:('Mar','52300'),516:('Glaciar o nieve perpetua','33500'),
+121:('Instalación agrícola o ganadera','12100-granjas 12100'),122:('Instalación forestal','12100 12120 21100-viveros'),123:('Extracción minera','13100'),130:('Industrial','12110 12100'),140:('Servicio dotacional','12120 14200 14100'),150:('Asentamiento agrícola y huerta','24223 24221 21210 11200'),161:('Red viaria o ferroviaria','12200 12220'),162:('Puerto','12300'),163:('Aeropuerto','12400'),171:('Infraestructura de suministro','12120 12100'),172:('Infraestructura de residuos','13200 12120'),
+210:('Cultivo herbáceo','21100 21210 21300'),220:('Invernadero','21210 21220'),231:('Frutal cítrico','22221 22210'),232:('Frutal no cítrico','22210 22223 22222'),233:('Viñedo','22100 22110 22120'),234:('Olivar','22300 22310 22320'),235:('Otros cultivos leñosos','22200 22210 22223'),236:('Combinación de cultivos leñosos','24212 24222 24230'),240:('Prado','23100 24330'),250:('Combinación de cultivos','24230 24211 24213 24221 24223'),260:('Combinación de cultivos con vegetación','24310 24320 24330 24400 24410 24420'),
+311:('Bosque de frondosas','31100 31110 31120 31130 31140 31150 31160'),312:('Bosque de coníferas','31200 31210 31220'),313:('Bosque mixto','31300'),320:('Pastizal o herbazal','32100 32110 32111 32112 32121 32122'),330:('Matorral','32300 32311 32312 32200 32210 32220 32320'),340:('Combinación de vegetación','32400 32410 32420 32430 32100 32110 32111 32112 32121 32122 32300 32311 32312 32200 32210 32220 32320 33300'),351:('Playa, duna o arenal','33110'),352:('Roquedo','33200 33210 33220 33230 33120'),353:('Temporalmente desarbolado por incendios','33400 32400 33300'),354:('Suelo desnudo','33300 33310 33320 33330 33200 33120'),
+411:('Zona húmeda y pantanosa','41100 32400-empantanadas'),412:('Turbera','41200'),413:('Marisma','42100'),414:('Salina','42200'),511:('Curso de agua','51110 51120'),512:('Lago o laguna','51210 52100'),513:('Embalse','51220'),514:('Lámina de agua artificial','51220 51210 51120'),515:('Mar','52300'),516:('Glaciar o nieve perpetua','33500'),
 }
 
 def tagged(code): return OFFSET + int(code)
@@ -53,11 +54,46 @@ def candidate_rules(code):
             # Include all tillage variants of a numeric code; explicit variant first.
             result.append(value)
         result.extend(r.key for r in options_for(value))
+    # Exact SNCZI subtypes must remain consistent with the CODIIGE
+    # description: a reused numeric code is not itself proof of a subtype.
+    n=int(code)-OFFSET
+    if n != 121:
+        result=[k for k in result if k!='12100-granjas']
+    if n == 240:
+        result=[k for k in result if k!='23100-abandonados']
+    if n != 411:
+        result=[k for k in result if k!='32400-empantanadas']
     return list(dict.fromkeys(result))
 
 def default_rule(code):
     keys=candidate_rules(code)
-    return keys[0] if keys and int(code)-OFFSET!=353 else None
+    return keys[0] if keys and int(code)-OFFSET not in (220,353) else None
+
+
+def profile_status(code):
+    """Hydrological identifiability among catalogued candidates, not a validation rating."""
+    from .siose_ar import RULES
+    keys = candidate_rules(code)
+    if not default_rule(code):
+        return 'required'
+    profiles = {(RULES[k].flat.values, RULES[k].steep.values) for k in keys}
+    return 'stable' if len(profiles) == 1 else 'provisional'
+
+
+def choice_reason(code, rule):
+    status = profile_status(code)
+    if not rule or rule != default_rule(code):
+        raise ValueError(f'La cubierta {name(code)} requiere una elección explícita.')
+    if status == 'stable':
+        return 'Perfil P₀ coincidente entre las alternativas CODIIGE catalogadas.'
+    if status == 'provisional':
+        return 'Provisional WFS · CODIIGE generalizado; revisar uso y laboreo.'
+    raise ValueError(f'La cubierta {name(code)} requiere supervisión.')
+
+
+def needs_justification(code):
+    return is_wfs_code(code) and profile_status(code) == 'required'
+
 
 def _reference():
     ref=osr.SpatialReference(); ref.ImportFromEPSG(4258)
@@ -183,6 +219,7 @@ def inventory(record,analysis,cancelled):
         raise ValueError('El recorte WFS guardado no cubre esta extensión.')
     transform=osr.CoordinateTransformation(_reference(),ref)
     shapes={};values={};areas=defaultdict(float)
+    geometries=[]
     for pid,item in record['features'].items():
         _check(cancelled)
         geom=ogr.CreateGeometryFromWkb(bytes.fromhex(item['wkb']));geom.Transform(transform)
@@ -192,8 +229,26 @@ def inventory(record,analysis,cancelled):
         size=part.GetArea();parts=[((tagged(code),()),float(f)) for code,f in item['parts']]
         if any(not 0<f<=1 for _,f in parts) or not math.isclose(sum(f for _,f in parts),1,abs_tol=1e-6):
             raise ValueError('Fracciones WFS no válidas.')
-        shapes[pid]=(bytes(_polygons(part).ExportToWkb()),size);values[pid]=parts
+        part=_polygons(part)
+        geometries.append((part.GetEnvelope(),pid,part,size))
+        shapes[pid]=(bytes(part.ExportToWkb()),size);values[pid]=parts
         for k,f in parts: areas[k]+=size*f
     if not shapes: raise ValueError('El WFS no cubre la cuenca.')
     if sum(areas.values())>area*1.001: raise ValueError('Los polígonos WFS se solapan; no se calcula P₀.')
+    # An uncovered zone may compensate for an overlap in the total area.
+    # Check geometries rather than only testing the sum of clipped areas.
+    active=[]
+    for bounds,pid,part,size in sorted(geometries,key=lambda x:x[0][0]):
+        _check(cancelled)
+        xmin,xmax,ymin,ymax=bounds
+        active=[item for item in active if item[0][1]>xmin]
+        for other_bounds,other_id,other,other_size in active:
+            if other_bounds[2]>=ymax or other_bounds[3]<=ymin:
+                continue
+            overlap=other.Intersection(part)
+            if overlap is None:
+                raise ValueError('Error al comprobar solapes WFS SIOSE AR.')
+            if overlap.GetDimension()==2 and overlap.GetArea()>max(1e-5,min(size,other_size)*1e-8):
+                raise ValueError(f'Solape WFS SIOSE AR entre {other_id} y {pid}; no se calcula P₀.')
+        active.append((bounds,pid,part,size))
     return shapes,values,areas,area

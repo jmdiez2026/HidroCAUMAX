@@ -118,6 +118,7 @@ class SioseControls:
         self.auto_key=None
         self.auto_status=''
         self.approved_log=None
+        self.wfs_cache_path=None
         self.vector_edited=False
         self.auto_timer=QTimer(w)
         self.auto_timer.setSingleShot(True)
@@ -315,10 +316,17 @@ class SioseControls:
             self.box.edit_button.setText('Editar capa')
             self.box.set_status('Fuente: SIOSE AR · IGN')
         info=state.get('po_siose_info',{})
+        if info.get('wfs_cache_path'):
+            self.wfs_cache_path=info['wfs_cache_path']
         if info.get('log'):
+            if self.approved_log != info['log']:
+                try:
+                    from .siose_ar_dialog import read_approved_rules
+                    record,_,_=read_approved_rules(info['log'])
+                    self.vector_edited=record.get('vector_edited',False) is True
+                except (OSError,ValueError,TypeError,KeyError):
+                    pass
             self.approved_log=info['log']
-            if (state.get('po_siose_result') or {}).get('edited_clip_path'):
-                self.vector_edited=True
         if info and tuple(info.get('resolution',()))!=key[1:]:
             state.pop('po_siose_result',None)
             state.pop('po_siose_info',None)
@@ -486,7 +494,7 @@ class SioseControls:
         """Fetch local WFS mosaics and run the same MDT-native P₀ engine as CLC."""
         from qgis.core import QgsApplication,QgsTask
         from qgis.PyQt import sip
-        from .siose_wfs import fetch,default_rule,candidate_rules
+        from .siose_wfs import fetch,default_rule,candidate_rules,choice_reason
         from .siose_layers import expanded,load_pair,layer_for
         from .siose_ar_dialog import read_approved_rules,write_approved_po
         from .po_soil import inputs as soil_inputs
@@ -519,6 +527,7 @@ class SioseControls:
         metres=self.distance.value() if self.buffer.isChecked() else 0
         folder=results_directory('PoRecortes',create=True)
         cache=results_directory('SioseWFS',create=True)
+        previous_cache=self.wfs_cache_path
         target=folder/f'Po_SIOSE_AR_{uuid4().hex}.tif'
         clip=target.with_suffix('.recorte.tif')
         log=target.with_suffix('.siose.json')
@@ -527,17 +536,34 @@ class SioseControls:
             for file in (target,target.with_suffix('.classes.tif'),clip): discard_crop_output(file)
             log.unlink(missing_ok=True)
         def work(task):
-            path=fetch(expanded(analysis,context),cache,task.isCanceled)
-            pair=load_pair(path,analysis,context,task.isCanceled)
+            path=None
+            if previous_cache and Path(previous_cache).is_file():
+                try:
+                    pair=load_pair(previous_cache,analysis,context,task.isCanceled)
+                    path=Path(previous_cache)
+                except (OSError,ValueError,TypeError,KeyError):
+                    # Cache must cover the entire requested extent. It can be
+                    # the embedded, offline cache from a portable project.
+                    pass
+            if path is None:
+                path=fetch(expanded(analysis,context),cache,task.isCanceled)
+                pair=load_pair(path,analysis,context,task.isCanceled)
             ring=pair[1] if metres else None
             keys=set(pair[0][2]) | (set(ring[2]) if ring else set())
             selected={}; why={}; missing=[]
             for k in keys:
-                value=choices.get(k) or default_rule(k[0])
+                # An automatically generated proposal is not an approval.
+                # If the catalogue has changed, derive it again rather than
+                # carrying the old assumption over to the active raster.
+                prior=reasons.get(k,'')
+                saved=choices.get(k)
+                if prior.startswith(('Provisional WFS','Perfil P₀ coincidente')):
+                    saved=None
+                value=saved or default_rule(k[0])
                 if not value:
                     missing.append(k);continue
                 selected[k]=value
-                why[k]=reasons.get(k,'Provisional WFS · CODIIGE generalizado; revisar uso y laboreo.' if len(candidate_rules(k[0]))>1 else '')
+                why[k]=prior if saved else choice_reason(k[0],value)
             if missing: return path,pair,None,len(missing)
             result=write_approved_po(analysis,dem,soil,path,pair[0],ring,selected,why,target,metres,task.isCanceled,soil_choice=choice)
             return path,pair,result,0
@@ -669,7 +695,7 @@ class SioseControls:
         layer.setCustomProperty('HidroCAUMAX/siose_wms',True)
         self.publish('wms',layer)
 
-    def load(self, automatic=False, provincial=False):
+    def load(self, automatic=False, provincial=False, preserve_result=False):
         from .siose_ar_dialog import _run
         from .siose_layers import load_pair,layer_for
         analysis=self.parent.analysis
@@ -678,6 +704,8 @@ class SioseControls:
         if self.layer('vector') and self.layer('vector').isEditable():
             raise ValueError('Guarde la edición antes de cambiar de recorte.')
         metres=self.distance.value()
+        pair=None
+        retained_log=None
         if provincial:
             from .siose_download_dialog import acquire
             path=acquire(self.parent,analysis,metres)
@@ -685,14 +713,36 @@ class SioseControls:
             from .siose_wfs import fetch
             from .storage_layout import results_directory
             from .siose_layers import expanded
-            path=_run(self.parent,'Consultando SIOSE AR 2017 · WFS…',lambda task:fetch(expanded(analysis,metres),results_directory('SioseWFS',create=True),task.isCanceled))
+            from .siose_ar_dialog import read_approved_rules
+            cache=self.wfs_cache_path
+            def prepare(task):
+                if cache and Path(cache).is_file():
+                    try:
+                        return cache,load_pair(cache,analysis,metres,task.isCanceled)
+                    except (OSError,ValueError,TypeError,KeyError):
+                        pass
+                path=fetch(expanded(analysis,metres),results_directory('SioseWFS',create=True),task.isCanceled)
+                return path,load_pair(path,analysis,metres,task.isCanceled)
+            outcome=_run(self.parent,'Consultando SIOSE AR 2017 · WFS…',prepare)
+            if not outcome:
+                return False
+            path,pair=outcome
+            self.wfs_cache_path=str(path)
+            if self.approved_log:
+                try:
+                    record,_,_=read_approved_rules(self.approved_log)
+                    if record.get('nomenclature','').startswith('CODIIGE'):
+                        retained_log=self.approved_log
+                except (OSError,ValueError,TypeError,KeyError):
+                    pass
         else:
             path,_=QFileDialog.getOpenFileName(self.parent,'SIOSE AR · GeoPackage provincial','','GeoPackage (*.gpkg)')
         if not path:
             return False
         path=str(path)
-        pair=_run(self.parent,'Recortando SIOSE AR…',
-                  lambda task:load_pair(path,analysis,metres,task.isCanceled))
+        if pair is None:
+            pair=_run(self.parent,'Recortando SIOSE AR…',
+                      lambda task:load_pair(path,analysis,metres,task.isCanceled))
         if not pair or self.parent.analysis is not analysis:
             return False
         layer=layer_for(pair[0],analysis,'HidroCAUMAX · SIOSE AR · Cuenca')
@@ -700,13 +750,15 @@ class SioseControls:
         if self.layer('ring'):
             self.project.removeMapLayer(self.ids.pop('ring'))
         self.path,self.metres=path,metres
-        self.approved_log=None
+        self.approved_log=retained_log
         self.vector_edited=False
         self.inventory,self.ring=pair
         self.box.buffer_check.setChecked(False)
         self.box.buffer_check.setToolTip(f'Franja exterior de {metres} m. Se excluye de la media.')
         self.box.set_status(f'SIOSE AR · {len(self.inventory[0])} polígonos · {metres} m de contexto')
-        self.invalidate()
+        if not preserve_result and not (automatic and retained_log and
+                (self.w._state or {}).get('po_siose_result')):
+            self.invalidate()
         return True
 
     def invalidate(self):
@@ -857,7 +909,7 @@ class SioseControls:
         self.auto_status=''
         from .siose_ar_dialog import calculate
         from .siose_layers import from_layer,load_pair
-        if not self.inventory and not self.load(automatic=True):
+        if not self.inventory and not self.load(automatic=True,preserve_result=True):
             return
         layer=self.layer('vector')
         if layer:
@@ -895,13 +947,24 @@ class SioseControls:
         state=self.w.snapshot()
         state['po_siose_result']=result['stats']
         notice=''
+        wfs_cache=None
         try:
             from .siose_ar_dialog import read_approved_rules
             record,choices,reasons=read_approved_rules(log)
             if record.get('nomenclature','').startswith('CODIIGE'):
-                assumed=sum('Provisional WFS' in reason for reason in reasons.values())
+                source=Path(record['source'])
+                if source.is_file() and source.name.lower().startswith('siose_ar_wfs_') and source.suffix.lower()=='.json':
+                    wfs_cache=str(source)
+                pending=[rule for rule in record.get('rules',()) if
+                         rule.get('justification','').startswith('Provisional WFS')]
+                assumed=len(pending)
                 notice='SIOSE AR 2017 · CODIIGE · mosaicos ponderados por superficie.'
-                if assumed: notice+=f' {assumed} equivalencias provisionales: revise Ajustar uso.'
+                if assumed:
+                    uncertain=sum(rule['area_m2'] for rule in pending)
+                    proportion=100*uncertain/a.area_m2
+                    notice+=f' {assumed} equivalencias provisionales ({proportion:.1f} % de la cuenca): revise Ajustar uso.'
+                else:
+                    notice+=' Sin equivalencias con P₀ alternativo pendientes; los perfiles coincidentes no certifican el uso exacto.'
         except (OSError,ValueError,KeyError,TypeError): pass
         previous=state.get('po_siose_info',{})
         method=result.get('soil_method',previous.get('soil_method','hysogs'))
@@ -911,6 +974,8 @@ class SioseControls:
         state['po_siose_info']=dict(rows=result['rows'],clip=str(clip),log=str(log),
             buffer_metres=metres,resolution=[a.cell_width,a.cell_height],equivalence_notice=notice,
             soil_method=method,soil_comparison=comparison)
+        if wfs_cache:
+            state['po_siose_info']['wfs_cache_path']=wfs_cache
         state=_normalise(state)
         self.display(clip,metres,generated=not result['stats'].get('edited_clip_path'))
         self.w._apply(state)

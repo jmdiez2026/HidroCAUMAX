@@ -16,7 +16,7 @@ from qgis.PyQt.QtCore import QBuffer, QEvent, QIODevice, QPointF, QRect, QRectF,
 from qgis.PyQt.QtGui import QColor, QFont, QFontMetrics, QIcon, QImage, QPainter, QPen, QPolygonF, QTextDocument
 from qgis.PyQt.QtWidgets import (
     QBoxLayout, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout,
-    QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu,
+    QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox,
     QPushButton, QScrollArea, QSizePolicy, QSpinBox, QStyle, QStyleOptionComboBox, QTableWidget, QTableWidgetItem,
     QVBoxLayout, QWidget,
 )
@@ -2221,6 +2221,16 @@ class BasinHydrologyWidget(QWidget):
             self.po_soil_widget.note.setText('Termina la edición del ráster antes de cambiar de criterio.')
             return
         updated = self.snapshot()
+        if any((updated.get('po_'+source+'_result') or {}).get('edited_clip_path') for source in ('internal','siose')):
+            answer=QMessageBox.question(self,'Cambiar grupos hidrológicos',
+                'Se generará un nuevo ráster y no se trasladarán las ediciones manuales del anterior. '
+                'Si desea conservarlas, pulse No y exporte primero la copia editada. ¿Recalcular?',
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+            if answer!=QMessageBox.Yes:
+                selected=self.selected_po_source()
+                self.po_soil_widget.sync(previous,updated.get('po_'+selected+'_info',{}),
+                                         updated.get('po_'+selected+'_result'))
+                return
         updated['po_soil'] = choice
         # A previous raster belongs to its original criterion. Never relabel it.
         old = updated.get('po_internal_info',{})
