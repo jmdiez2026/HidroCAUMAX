@@ -2152,11 +2152,15 @@ class BasinDialog(QDialog):
             if task is not None:
                 task.cancel()
                 setattr(self, prefix + '_clip_task', None)
-            if surface_po is not None and self._active_clip_layer(kind) is not None:
+            layer = self._active_clip_layer(kind) if surface_po is not None else None
+            if layer is not None:
                 record = surface_po.get(kind) or {}
                 source = str(record.get('source_path') or '').split('|', 1)[0]
+                view_mdt = self._po_reference_view_mdt(kind)
                 if (source and source == getattr(self, prefix + '_clip_source')
-                        and fingerprint == getattr(self, prefix + '_clip_fingerprint')):
+                        and fingerprint == getattr(self, prefix + '_clip_fingerprint')
+                        and (view_mdt is None or
+                             layer.customProperty('HidroCAUMAX/po_view_mdt_metres') == view_mdt)):
                     self._restore_crop_actions(kind, None)
                     continue
                 self._detach_po_views((kind,))
@@ -2309,7 +2313,7 @@ class BasinDialog(QDialog):
                 destination, self._official_crop_finished, kind=kind,
                 buffer_metres=(self._internal_po_controller.metres if kind == 'po_internal'
                                else self._clip_buffer_metres(kind)),
-                buffer_all_touched=kind == 'po_internal' or self._clip_uses_improved_mdt(),
+                buffer_all_touched=kind in ('po', 'po500', 'po_internal') or self._clip_uses_improved_mdt(),
                 restore_official_for=(self.analysis if not preview_only and kind != 'po_internal' and
                                       (is_po or previous or record.get('edited_clip_path')) else None))
             task.selected_period = period
@@ -2382,11 +2386,13 @@ class BasinDialog(QDialog):
                 else:
                     snapshot['rainfall_results'][str(period)] = stats
                 _normalise(snapshot)
-            visible = self._clip_uses_improved_mdt()
+            # References initially show the actual basin footprint, not its fringe.
+            visible = kind not in ('po', 'po500') and self._clip_uses_improved_mdt()
             layer = publish_clipped_raster(
                 task.result, kind, period, project=project, replace_previous=False,
                 view_geometry=(self.analysis.geometry_wkb, self.analysis.crs_wkt),
-                show_buffer=visible)
+                show_buffer=visible,
+                view_mdt_metres=self._po_reference_view_mdt(kind))
             self._apply_clip_style(layer, kind)
         except (OSError, ValueError, RuntimeError) as error:
             discard_crop_output(task.result, layer, project)
@@ -2409,8 +2415,13 @@ class BasinDialog(QDialog):
         self._track_working_crop(task.path, layer, project)
         retain_latest_clip(project, kind, layer.id())
         self._retire_working_crop(old_visible, project)
+        description = f'Recorte de {label} desde el ráster original visible en QGIS.'
+        if kind in ('po', 'po500'):
+            effective = layer.customProperty('HidroCAUMAX/po_mask_cell_metres')
+            if effective is not None:
+                description += f' Máscara visual: {float(effective):g} m; P₀ en malla nativa.'
         self.iface.messageBar().pushMessage(
-            'HidroCAUMAX', f'Recorte de {label} desde el ráster original visible en QGIS.',
+            'HidroCAUMAX', description,
             level=Qgis.Info, duration=8)
 
     def _track_working_crop(self, path, layer, project):
@@ -2546,14 +2557,20 @@ class BasinDialog(QDialog):
                      and layer.customProperty('HidroCAUMAX/hydrology_clipped') == kind
                      and clip_layer_path(layer).resolve() == source), None)
 
+    def _po_reference_view_mdt(self, kind):
+        if kind in ('po', 'po500'):
+            return max(float(self.analysis.cell_width), float(self.analysis.cell_height))
+        return None
+
     def _publish_clip_view(self, path, kind, period=None, *, use_buffer_default=False, **options):
         from .po_clip import BUFFER_BAND_PROPERTY, BUFFER_METRES_PROPERTY, publish_clipped_raster
 
         widget = self.basin_hydrology_widget
         geometry = (self.analysis.geometry_wkb, self.analysis.crs_wkt)
-        visible = self._clip_uses_improved_mdt() if use_buffer_default else widget.buffer_visible(kind)
+        visible = (kind not in ('po', 'po500') and self._clip_uses_improved_mdt()
+                   if use_buffer_default else widget.buffer_visible(kind))
         layer = publish_clipped_raster(path, kind, period, view_geometry=geometry,
-                                       show_buffer=visible, **options)
+                                       show_buffer=visible, view_mdt_metres=self._po_reference_view_mdt(kind), **options)
         widget.set_clip_buffer_available(kind, layer.customProperty(BUFFER_BAND_PROPERTY, 0),
                                          visible=visible, metres=layer.customProperty(BUFFER_METRES_PROPERTY, 0))
         return layer

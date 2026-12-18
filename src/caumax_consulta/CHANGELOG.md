@@ -1,3 +1,11 @@
+# HidroCAUMAX 1.0.175 · Recorte de las referencias de P₀ según la divisoria (18/12/2026)
+
+- MITECO conserva la malla original de 500 × 500 m y AdrLBallesteros la de 100 × 100 m. Las medias y demás estadísticos ponderan la superficie de cada celda nativa intersectada por la divisoria sin suavizar del MDT activo; cambiar únicamente la resolución de visualización no altera P₀.
+- **Recorte capa Po** muestra por defecto la cuenca sin buffer. La vista usa una máscara de la divisoria con subdivisión entera de la malla original según el MDT, mediante vecino más próximo. No interpola P₀; el GeoTIFF de edición y exportación mantiene la malla nativa. Activar **Buffer** muestra la franja nativa adicional.
+- Para evitar vistas excesivas a 0,5–2 m, se limita la máscara a 64 millones de celdas (salvo mallas nativas mayores); si se reduce su detalle, la resolución efectiva se informa al publicar el recorte y en los metadatos de la capa.
+- Ensayo reproducible con QGIS/GDAL y geometrías sintéticas en `tests/check_reference_po_basin_mask.py`: ambas fuentes, cinco MDT, medias por intersección, NoData, visualización, buffer y edición nativa.
+- CLC genera un GeoTIFF P₀ y un índice de clases nuevos a la resolución del MDT, incluida 0,5 m en el nombre de exportación. `tests/check_internal_po_mdt_grid.py` comprueba las cinco mallas y contrasta directamente la media del GeoTIFF generado con el resultado del motor.
+
 # HidroCAUMAX 1.0.174 · Transparencia de P₀ y comparación con Google Satellite (17/12/2026)
 
 - En IC-5.2 y SNCZI el deslizador controla el recorte de P₀ activo de 0 a 100 % de transparencia, sin cambiar celdas ni estadísticas.

@@ -60,7 +60,7 @@ def po_filename_for_grid(filename, raster_path):
     width = math.hypot(transform[1], transform[4]) * units
     height = math.hypot(transform[2], transform[5]) * units
     internal = dataset.GetMetadataItem('HIDROCAUMAX_PRODUCT') in ('INTERNAL_PO', 'PO_INTERNAL_CLIP')
-    for metres in ((2, 5, 25, 500) if internal else (100, 500)):
+    for metres in ((0.5, 2, 5, 25, 500) if internal else (100, 500)):
         if all(math.isclose(side, metres, rel_tol=0, abs_tol=1e-6) for side in (width, height)):
             path = Path(filename)
             suffix = f'_{metres}x{metres}'
@@ -536,7 +536,8 @@ def _store_k_renderer(path, xml):
 
 def publish_clipped_raster(path, kind='po', period=None, project=None, *,
                            register_generated=True, replace_previous=True,
-                           view_geometry=None, show_buffer=True, style_limits=None):
+                           view_geometry=None, show_buffer=True, style_limits=None,
+                           view_mdt_metres=None):
     """Show a generated or restored TIFF; register only newly generated files.
 
     A user-chosen exported GeoTIFF reopened from saved JSON must never be
@@ -577,6 +578,8 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
         if (isinstance(existing, QgsRasterLayer) and existing.isValid()
                 and clip_layer_path(existing).resolve() == Path(path).resolve()
                 and (not (buffered and view_geometry) or existing.customProperty(BUFFER_BAND_PROPERTY, 0))
+                and (view_mdt_metres is None or
+                     existing.customProperty('HidroCAUMAX/po_view_mdt_metres') == float(view_mdt_metres))
                 and existing.customProperty('HidroCAUMAX/hydrology_clipped') == kind
                 and (kind != 'pd' or
                      existing.customProperty('HidroCAUMAX/return_period') == int(period))):
@@ -616,7 +619,9 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
     view_files = ()
     if buffered and view_geometry is not None:
         from .crop_buffer_view import build_buffer_view
-        view_files = build_buffer_view(path, *view_geometry, all_touched=kind == 'ccc')
+        view_files = build_buffer_view(
+            path, *view_geometry, all_touched=kind == 'ccc',
+            mdt_cell_metres=view_mdt_metres if kind in ('po', 'po500') else None)
     layer = QgsRasterLayer(str(view_files[0] if view_files else path), name, 'gdal')
     if not layer.isValid():
         del layer
@@ -629,6 +634,19 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
         layer.setCustomProperty(CLIP_PATH_PROPERTY, str(Path(path).absolute()))
         layer.setCustomProperty(BUFFER_BAND_PROPERTY, 2)
         layer.setCustomProperty(CLIP_VIEW_FILES_PROPERTY, [str(file.absolute()) for file in view_files])
+    if view_files and kind in ('po', 'po500') and view_mdt_metres is not None:
+        layer.setCustomProperty('HidroCAUMAX/po_view_mdt_metres', float(view_mdt_metres))
+        crs = layer.crs()
+        from qgis.core import QgsUnitTypes
+        units = QgsUnitTypes.fromUnitToUnitFactor(crs.mapUnits(), QgsUnitTypes.DistanceMeters)
+        effective = max(layer.rasterUnitsPerPixelX(), layer.rasterUnitsPerPixelY()) * units
+        layer.setCustomProperty('HidroCAUMAX/po_mask_cell_metres', effective)
+        metadata = layer.metadata()
+        metadata.setAbstract(
+            f'P₀ de la malla original: {500 if kind == "po500" else 100} m. '
+            f'Máscara cartográfica: {effective:g} m (MDT: {view_mdt_metres:g} m). '
+            'Vecino más próximo; la vista no interviene en la media ni en la exportación.')
+        layer.setMetadata(metadata)
     if edited:
         layer.setName(name + ' · Editado')
         layer.setCustomProperty('HidroCAUMAX/hydrology_edited', True)
