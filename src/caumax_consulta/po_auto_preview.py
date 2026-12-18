@@ -88,7 +88,8 @@ class AutoPoPreview(QObject):
         d, w = self.dialog, self.widget
         if not self.started or d._disposed:
             return
-        if d._saving_project or d._resolution_pending or d._surface_pending or not d._surface_valid:
+        if (d._saving_project or d._resolution_pending or d._surface_pending or not d._surface_valid
+                or getattr(d, '_clc_mdt25_pending', False)):
             if d.analysis is not None:
                 self.timer.start(250)
             return

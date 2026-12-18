@@ -26,4 +26,9 @@ for prefix in ('p0','po_miteco','po_internal','po_siose'):
     w._refresh_po_statistics(record,mean,stats,coverage)
     assert stats.text()=='Máx: 22,00 mm · Mín: 8,00 mm · Desv.: 6,11 mm',stats.text()
     assert record['statistics']['median_mm']==14
+    # Presentation does not read or format the median.
+    record['statistics']['median_mm']=None
+    w._refresh_po_statistics(record,mean,stats,coverage)
+    assert 'mediana' not in stats.text().lower()
+    assert stats.text()=='Máx: 22,00 mm · Mín: 8,00 mm · Desv.: 6,11 mm'
 print('Cuatro tarjetas sin mediana, encabezado compacto y estadística interna conservada.')

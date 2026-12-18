@@ -61,7 +61,7 @@ PD_RAMP_OPTIONS = (
 
 # Backward-compatible public constant for callers that only knew P₀.
 RAMP_OPTIONS = PO_RAMP_OPTIONS
-RAMP_DEFAULTS = {'po': 'multicolor', 'po500': 'multicolor', 'po_internal': 'multicolor', 'pd': 'contrast_max'}
+RAMP_DEFAULTS = {'po': 'terrain', 'po500': 'terrain', 'po_internal': 'terrain', 'pd': 'contrast_max'}
 RAMP_OPACITY = {'po': 0.84, 'po500': 0.84, 'po_internal': 0.84, 'pd': 0.90}
 
 

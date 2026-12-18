@@ -743,6 +743,7 @@ class BasinHydrologyWidget(QWidget):
         self._analysis = None
         self._po_analysis_grid = None
         self._state = None
+        self._pending_po_source = None
         self._updating = False
         self._busy = False
         self._rational_precipitation_style = False
@@ -1974,7 +1975,10 @@ class BasinHydrologyWidget(QWidget):
         return dict(state, **{key: value for key, value in self._rational_query_defaults.items()
                               if key not in self._manual_query_inputs})
 
-    def set_analysis(self,analysis,state=_NOT_GIVEN):
+    def set_analysis(self,analysis,state=_NOT_GIVEN, *, pending_po_source=None):
+        # A recalculation clears obsolete results without changing the visible
+        # source selection. A genuinely cleared basin still defaults to MITECO.
+        self._pending_po_source = pending_po_source if analysis is None else None
         if analysis is None:
             self._analysis = None
             self._po_analysis_grid = None
@@ -2152,7 +2156,7 @@ class BasinHydrologyWidget(QWidget):
         self._apply(_normalise(updated))
 
     def selected_po_source(self):
-        return (self._state or {}).get('po_source', 'miteco500')
+        return (self._state or {}).get('po_source', self._pending_po_source or 'miteco500')
 
     def set_po_source(self, source):
         if source not in _PO_SOURCES and source != 'siose':
@@ -2347,7 +2351,8 @@ class BasinHydrologyWidget(QWidget):
             if statistics is None:
                 statistics_label.setText('Estadísticos no disponibles para esta cuenca.')
             else:
-                numbers = {key:f'{value:.2f}'.replace('.', ',') for key,value in statistics.items()}
+                numbers = {key: f'{statistics[key]:.2f}'.replace('.', ',')
+                           for key in ('max_mm', 'min_mm', 'stddev_mm')}
                 statistics_label.setText(
                     f"Máx: {numbers['max_mm']} mm · Mín: {numbers['min_mm']} mm · "
                     f"Desv.: {numbers['stddev_mm']} mm")

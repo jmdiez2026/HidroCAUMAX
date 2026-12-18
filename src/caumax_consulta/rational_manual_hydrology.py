@@ -358,7 +358,7 @@ class ManualHydrologyWidget(QWidget):
             metrics = (record or {}).get('statistics')
             stats.setText(message or (' · '.join(
                 key + ' ' + _text(metrics[field], ' mm') for key, field in (
-                    ('Mediana', 'median_mm'), ('Máx.', 'max_mm'), ('Mín.', 'min_mm'),
+                    ('Máx.', 'max_mm'), ('Mín.', 'min_mm'),
                     ('Desv.', 'stddev_mm'))) if metrics else 'Sin datos en el círculo.'))
             coverage.setVisible(bool(record))
             coverage.setText('Superficie válida ' + _text(100 * record['valid_fraction'], ' %')

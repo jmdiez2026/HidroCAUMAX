@@ -466,10 +466,10 @@ def _basin_hydrology_report_html(analysis, state):
         statistics_label = 'P₀' if label == 'P₀ bruto' else label
         statistics_html += '<p><b>Estadísticos de ' + _text(statistics_label) + ' (mm):</b> ' + ' · '.join(
             label + ': ' + _text(_number(p0_statistics[key], 2).replace('.', ','))
-            for label, key in (('Mediana', 'median_mm'), ('Máximo', 'max_mm'),
+            for label, key in (('Máximo', 'max_mm'),
                                ('Mínimo', 'min_mm'), ('Desviación típica', 'stddev_mm'))) + '</p>'
     if statistics_html:
-        statistics_html += '<p class="small">Mediana y desviación típica poblacional ponderadas por el área válida de los píxeles intersectados. No se aplica β.</p>'
+        statistics_html += '<p class="small">Desviación típica poblacional ponderada por el área válida de los píxeles intersectados. No se aplica β.</p>'
     rainfall_statistics=[]
     for period in (2,5,10,25,100,500):
         result=rainfall.get(str(period)) or {}

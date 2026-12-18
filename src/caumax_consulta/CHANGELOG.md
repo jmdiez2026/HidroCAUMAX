@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.184 · CLC y MDT25 (18/12/2026)
+
+- Al seleccionar explícitamente la fuente de P₀ HidroCAUMAX CLC, se activa el MDT25 con el mismo procedimiento de descarga y delineación que el selector de resolución. Si se está consultando cobertura, espera a las opciones; si no está disponible, conserva el MDT activo e informa. Los cambios manuales posteriores de MDT y las sesiones restauradas no fuerzan volver a 25 m.
+- Rampa por defecto de P₀: Terreno natural · arena → olivar (ID terrain) en MITECO, AdrLBallesteros, CLC y SIOSE AR. Las demás opciones permanecen disponibles y se respetan los estilos guardados.
+- Las cuatro tarjetas de P₀ muestran solo media, máximo, mínimo y desviación. Se elimina también la mediana de la presentación de P₀ del método racional manual y del informe; se conserva en las estadísticas internas y los proyectos guardados.
+
 # HidroCAUMAX 1.0.183 · Iconos del editor (18/12/2026)
 
 - Selección definitiva de JM: A2 (recuadro sobre malla), B2 (polígono sobre malla) y C2 (restauración de celdas).
