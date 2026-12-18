@@ -75,6 +75,19 @@ def _restore_vector(controller, analysis, data, clc):
     from .delineation_cleanup import CLC_OWNER, IGME_OWNER
     result = _vector_result(data['result'], clc)
     controller.set_analysis(analysis)
+    if not clc:
+        from .igme_hydrogeology_source import IGME_SOURCE_ID
+        if result.source_id != IGME_SOURCE_ID:
+            # Never present a saved 1:1M hydrogeology result as 1:200k permeability.
+            # Detach only the old saved analysis layers; keep the source files.
+            stale = [_layer(controller.project, layer_id, IGME_OWNER, role)
+                     for role, layer_id in data['layers'].items() if role in ('basin', 'buffer')]
+            controller.project.removeMapLayers([layer.id() for layer in stale if layer is not None])
+            controller._show_on_map = bool(data['layers'].get('basin'))
+            controller.widget.set_buffer(bool(data['buffer']))
+            if controller.result is None and controller._task is None:
+                controller._timer.start(0)
+            return
     controller._cancel()
     controller._show_on_map = False
     widget = controller.widget

@@ -22,15 +22,15 @@ from .working_crops import remove_vector_crop, track_working_crop
 
 
 _BUFFER_METRES = 500
-_TITLE = 'HidroCAUMAX · Hidrogeología IGME 1:1.000.000 · Recorte cuenca'
-_CATALOG = 'https://datos.gob.es/es/catalogo/ea0010987-mapa-hidrogeologico-de-espana-a-escala-1-1-000-0002'
-_FIELDS = ('CODIGO', 'DENOMINACION', 'DESCRIPCION')
+_TITLE = 'HidroCAUMAX · Permeabilidad IGME 1:200.000 · Recorte cuenca'
+_CATALOG = 'https://mapas.igme.es/servicios/es/servicio/IGME_Permeabilidad_200/'
+_FIELDS = ('CODIGO', 'DENOMINACION', 'DESCRIPCION', 'PERME')
 
 
 def _export_directory():
     if os.name == 'nt':
-        return Path('C:/HidroCAUMAX/Hidrogeologia_Recortes')
-    return results_directory('Hidrogeologia_Recortes')
+        return Path('C:/HidroCAUMAX/Permeabilidad_Recortes')
+    return results_directory('Permeabilidad_Recortes')
 
 
 def _vector(features, crs_wkt, name):
@@ -47,11 +47,11 @@ def _vector(features, crs_wkt, name):
             continue
         polygon.convertToMultiType()
         feature = QgsFeature(layer.fields())
-        feature.setAttributes([item.code, item.name, item.description])
+        feature.setAttributes([item.code, item.name, item.description, item.family if item.family != 'AGUA' else None])
         feature.setGeometry(polygon)
         records.append(feature)
     if not provider.addFeatures(records)[0]:
-        raise ValueError('QGIS no pudo preparar los polígonos hidrogeológicos.')
+        raise ValueError('QGIS no pudo preparar los polígonos de permeabilidad.')
     layer.updateExtents()
     return layer
 
@@ -61,12 +61,12 @@ def _write(layer, path):
         raise ValueError('Ya existe un archivo con ese nombre.')
     options = QgsVectorFileWriter.SaveVectorOptions()
     options.driverName = 'GPKG'
-    options.layerName = 'Hidrogeologia_IGME'
+    options.layerName = 'Permeabilidad_IGME'
     options.fileEncoding = 'UTF-8'
     result = QgsVectorFileWriter.writeAsVectorFormatV3(
         layer, str(path), QgsProject.instance().transformContext(), options)
     if result[0] != QgsVectorFileWriter.NoError:
-        raise ValueError(f'No se pudo guardar la capa hidrogeológica. {result[1]}')
+        raise ValueError(f'No se pudo guardar la capa de permeabilidad. {result[1]}')
 
 
 def _style(layer, features, *, buffer=False):
@@ -90,7 +90,7 @@ def _style(layer, features, *, buffer=False):
 
 class _HydrogeologyTask(QgsTask):
     def __init__(self, analysis, callback):
-        super().__init__('Recortar la hidrogeología del IGME', QgsTask.CanCancel)
+        super().__init__('Recortar la permeabilidad del IGME', QgsTask.CanCancel)
         self.geometry = bytes(analysis.geometry_wkb)
         self.crs_wkt = str(analysis.crs_wkt)
         self.callback = callback
@@ -152,7 +152,7 @@ class IgmeHydrogeologyController(QObject):
         self.widget.set_rows(())
         self.widget.set_summary('')
         self.widget.set_actions_enabled(clip=False)
-        self.widget.set_status('' if analysis is None else 'Consultando el mapa hidrogeológico del IGME…')
+        self.widget.set_status('' if analysis is None else 'Consultando el mapa de permeabilidad del IGME…')
         if analysis is not None:
             self._timer.start(0)
 
@@ -162,9 +162,9 @@ class IgmeHydrogeologyController(QObject):
         task = _HydrogeologyTask(self.analysis, self._finished)
         self._task = task
         self.widget.set_actions_enabled(clip=False)
-        self.widget.set_status('Recortando la hidrogeología en el círculo de estudio…'
+        self.widget.set_status('Recortando la permeabilidad en el círculo de estudio…'
                                if getattr(self.analysis, 'study_radius_m', None) else
-                               'Recortando la hidrogeología con la divisoria activa…')
+                               'Recortando la permeabilidad con la divisoria activa…')
         if QgsApplication.taskManager().addTask(task) == 0:
             self._finished(task, False)
 
@@ -174,7 +174,7 @@ class IgmeHydrogeologyController(QObject):
         self._task = None
         if not success:
             self.widget.set_actions_enabled(clip=True)
-            error = task.error or 'No se pudo completar el recorte hidrogeológico.'
+            error = task.error or 'No se pudo completar el recorte de permeabilidad.'
             self.widget.set_status(error + '\nPulsa «Recorte capa IGME» para volver a consultar el servicio.')
             return
         self.show_result(task.result)
@@ -185,9 +185,9 @@ class IgmeHydrogeologyController(QObject):
                              for row in self.result.rows)
         self.widget.set_summary(self.result.summary)
         ready = bool(self.result.features)
-        outside = ('Sin cobertura hidrogeológica del IGME en el círculo de estudio.'
+        outside = ('Sin cobertura de permeabilidad del IGME en el círculo de estudio.'
                    if getattr(self.analysis, 'study_radius_m', None) else
-                   'La divisoria queda fuera de la cobertura hidrogeológica del IGME.')
+                   'La divisoria queda fuera de la cobertura de permeabilidad del IGME.')
         self.widget.set_status('' if ready else outside)
         self.widget.set_actions_enabled(clip=ready, export=ready, buffer=bool(self.result.buffered_features))
         if self._show_on_map:
@@ -224,15 +224,15 @@ class IgmeHydrogeologyController(QObject):
         name = f'{self._title} · Buffer {_BUFFER_METRES} m' if is_buffer else self._title
         path = self._paths.get(kind)
         if path is None:
-            work = results_directory('Hidrogeologia_Trabajo', create=True)
+            work = results_directory('Permeabilidad_Trabajo', create=True)
             path = work / f'IGME_{kind}_{uuid4().hex}.gpkg'
             _write(_vector(features, self.result.crs_wkt, name), path)
             self._paths[kind] = path
             register_dataset(path, project=self.project)
             track_working_crop(self.dialog, path, None, self.project)
-        layer = QgsVectorLayer(f'{path}|layername=Hidrogeologia_IGME', name, 'ogr')
+        layer = QgsVectorLayer(f'{path}|layername=Permeabilidad_IGME', name, 'ogr')
         if not layer.isValid():
-            raise ValueError('QGIS no pudo abrir el recorte hidrogeológico.')
+            raise ValueError('QGIS no pudo abrir el recorte de permeabilidad.')
         layer.setReadOnly(True)
         layer.setAttribution(IGME_ATTRIBUTION)
         layer.setAttributionUrl(_CATALOG)
@@ -270,11 +270,11 @@ class IgmeHydrogeologyController(QObject):
             folder.mkdir(parents=True, exist_ok=True)
             radius = getattr(self.analysis, 'study_radius_m', None)
             if radius:
-                stem = f'Hidrogeologia_IGME_Circulo{radius:g}m'
+                stem = f'Permeabilidad_IGME_Circulo{radius:g}m'
             else:
                 x, y = self.analysis.cell_width, self.analysis.cell_height
                 size = f'{x:g}m' if x == y else f'{x:g}x{y:g}m'
-                stem = f'Hidrogeologia_IGME_MDT{size}'
+                stem = f'Permeabilidad_IGME_MDT{size}'
             target = folder / f'{stem}.gpkg'
             index = 2
             while target.exists() or target.with_suffix('.qml').exists():
@@ -285,7 +285,7 @@ class IgmeHydrogeologyController(QObject):
             if layer.isValid():
                 _style(layer, self.result.features)
                 layer.saveNamedStyle(str(target.with_suffix('.qml')))
-            self._notify(f'Recorte hidrogeológico guardado en {target}.', Qgis.Success)
+            self._notify(f'Recorte de permeabilidad guardado en {target}.', Qgis.Success)
         except (OSError, RuntimeError, ValueError) as error:
             self._notify(str(error))
 

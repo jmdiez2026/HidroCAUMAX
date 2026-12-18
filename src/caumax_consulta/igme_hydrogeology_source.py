@@ -1,4 +1,4 @@
-"""Read the vector polygons of the IGME Hydrogeological Map of Spain 1:1,000,000."""
+"""Read the original vector polygons of the IGME permeability map 1:200,000."""
 
 import json
 import math
@@ -8,21 +8,38 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 
-# The numeric indices in the REST and WMS interfaces differ. REST layer 2
-# is the geology layer displayed by WMS layer 0 in the reference layer tree.
+# REST feature layer 0 is the same official source as the permeability WMS.
 IGME_LAYER_URL = ('https://mapas.igme.es/gis/rest/services/Cartografia_Tematica/'
-                  'IGME_Hidrogeologico_1M/MapServer/2')
-IGME_ATTRIBUTION = 'IGME-CSIC · Mapa Hidrogeológico de España 1:1.000.000'
+                  'IGME_Permeabilidad_200/MapServer/0')
+IGME_ATTRIBUTION = 'IGME-CSIC · Mapa de Permeabilidad de España 1:200.000'
+IGME_SOURCE_ID = 'igme_permeabilidad_200'
 _PAGE_SIZE = 50
 _TIMEOUT = 15
 _MAX_RESPONSE_BYTES = 64 * 1024 ** 2
-_FIELDS = 'OBJECTID,LITO_PERME,LITOL,DES_LITOL,DES_PERME,PERME,EDAD,DES_EDAD'
+_FIELDS = 'OBJECTID,PERME,CODIGO,DCO,CLPERM'
+# Official unique-value renderer of CLPERM (REST layer metadata, 18/12/2026).
+_COLORS = {49: '#d9ffcc', 57: '#abffa8', 75: '#73ffa3', 93: '#45e08a',
+           111: '#38d17a', 229: '#d1f7ff', 239: '#d4f2ff', 258: '#bde0fa',
+           282: '#5280d9', 284: '#789ce3', 287: '#b3c7f0', 354: '#db6bff',
+           356: '#e696ff', 358: '#f0bfff', 444: '#d663ad', 452: '#c733a3',
+           456: '#e08fcc', 468: '#edbae6', 479: '#f7d1e8', 557: '#ff9999',
+           559: '#ffcccc', 616: '#ffc980', 627: '#ffde99', 773: '#9c6947',
+           854: '#d19c57', 990: '#f0f0f0', 995: '#7a7a7a', 996: '#999999',
+           997: '#b8b8b8', 998: '#d6d6d6'}
+PERMEABILITY_DESCRIPTIONS = {
+    'MUY ALTA': 'Permeabilidad muy alta del sustrato; puede favorecer la infiltración y la recarga.',
+    'ALTA': 'Permeabilidad alta del sustrato; puede favorecer la infiltración.',
+    'MEDIA': 'Permeabilidad media; la infiltración y la respuesta superficial dependen de las condiciones locales.',
+    'BAJA': 'Permeabilidad baja del sustrato; potencial de infiltración reducido.',
+    'MUY BAJA': 'Permeabilidad muy baja del sustrato; puede favorecer la escorrentía superficial.',
+}
+WATER_CODE = 'AGUA*'  # The source CODIGO and PERME are blank for mapped surface water.
 _CRS = {'type': 'name', 'properties': {'name': 'EPSG:25830'}}
 
 
 def _check_cancelled(cancelled):
     if cancelled is not None and cancelled():
-        raise InterruptedError('Consulta hidrogeológica cancelada.')
+        raise InterruptedError('Consulta de permeabilidad cancelada.')
 
 
 def _query(parameters, cancelled):
@@ -38,7 +55,7 @@ def _query(parameters, cancelled):
         except OSError as error:
             transient = not isinstance(error, HTTPError) or error.code in (429, 502, 503, 504)
             if attempt or not transient:
-                raise RuntimeError(f'No se pudo consultar la capa hidrogeológica del IGME ({error}).') from error
+                raise RuntimeError(f'No se pudo consultar la capa de permeabilidad del IGME ({error}).') from error
             sleep(.4)
     _check_cancelled(cancelled)
     if len(payload) > _MAX_RESPONSE_BYTES:
@@ -46,9 +63,9 @@ def _query(parameters, cancelled):
     try:
         result = json.loads(payload)
     except ValueError as error:
-        raise RuntimeError('El IGME no devolvió datos hidrogeológicos interpretables.') from error
+        raise RuntimeError('El IGME no devolvió datos de permeabilidad interpretables.') from error
     if not isinstance(result, dict) or result.get('error'):
-        raise RuntimeError('El servicio del IGME devolvió un error al consultar las formaciones.')
+        raise RuntimeError('El servicio del IGME devolvió un error al consultar las unidades de permeabilidad.')
     return result
 
 
@@ -65,7 +82,7 @@ def _read_features(ids, cancelled):
     features = result.get('features')
     if (result.get('type') != 'FeatureCollection' or result.get('exceededTransferLimit')
             or not isinstance(features, list)):
-        raise RuntimeError('El IGME no devolvió todos los polígonos hidrogeológicos en GeoJSON.')
+        raise RuntimeError('El IGME no devolvió todos los polígonos de permeabilidad en GeoJSON.')
     published_crs = (result.get('crs') or {}).get('properties', {}).get('name')
     if published_crs not in (
             'EPSG:25830', 'urn:ogc:def:crs:EPSG::25830', 'urn:ogc:def:crs:EPSG:6.9:25830'):
@@ -79,16 +96,26 @@ def _read_features(ids, cancelled):
         if (type(identifier) is not int or identifier in polygons
                 or geometry.get('type') not in ('Polygon', 'MultiPolygon') or not geometry.get('coordinates')):
             raise RuntimeError('La respuesta del IGME contiene un polígono o identificador no válido.')
-        family = _text(properties, 'LITO_PERME')
-        lithology = _text(properties, 'LITOL')
-        code = ','.join(filter(None, (family, lithology)))
+        code = _text(properties, 'CODIGO')
+        permeability = _text(properties, 'PERME').upper()
+        name = _text(properties, 'DCO')
+        color = _COLORS.get(properties.get('CLPERM'), '')
+        if not code and name.casefold() == 'masa de agua superficial':
+            code = WATER_CODE
+            permeability = 'AGUA'
+            description = 'Masa de agua superficial; sin clase de permeabilidad del sustrato. *Código auxiliar, no oficial.'
+        elif code and permeability in PERMEABILITY_DESCRIPTIONS:
+            description = PERMEABILITY_DESCRIPTIONS[permeability]
+        else:
+            # Unknown or unclassified polygons leave a gap in classified area.
+            # Do not silently interpret them as very low permeability.
+            code = ''
+            description = ''
         polygons[identifier] = {
             'type': 'Feature', 'id': identifier, 'geometry': geometry,
             'properties': {
-                'code': code, 'family': family, 'lithology_code': lithology,
-                'name': _text(properties, 'DES_LITOL'), 'description': _text(properties, 'DES_PERME'),
-                'age': _text(properties, 'DES_EDAD'), 'age_code': _text(properties, 'EDAD'),
-                'permeability_code': _text(properties, 'PERME'),
+                'code': code, 'family': permeability, 'name': name.capitalize(),
+                'description': description, 'color': color,
             },
         }
     if set(polygons) != set(ids):
@@ -101,7 +128,7 @@ def fetch_hydrogeology(bounds, *, cancelled=None):
     _check_cancelled(cancelled)
     left, bottom, right, top = extent = tuple(map(float, bounds))
     if not all(map(math.isfinite, extent)) or right <= left or top <= bottom:
-        raise ValueError('La extensión de la consulta hidrogeológica no es válida.')
+        raise ValueError('La extensión de la consulta de permeabilidad no es válida.')
     result = _query({
         'where': '1=1', 'geometry': ','.join(map(str, extent)),
         'geometryType': 'esriGeometryEnvelope', 'inSR': 25830,
@@ -110,7 +137,7 @@ def fetch_hydrogeology(bounds, *, cancelled=None):
     ids = result.get('objectIds')
     if (result.get('exceededTransferLimit') or not isinstance(ids, list)
             or any(type(identifier) is not int for identifier in ids)):
-        raise RuntimeError('El IGME no devolvió todos los identificadores hidrogeológicos.')
+        raise RuntimeError('El IGME no devolvió todos los identificadores de permeabilidad.')
     ids = sorted(set(ids))
     features = []
     for start in range(0, len(ids), _PAGE_SIZE):

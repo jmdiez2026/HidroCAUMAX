@@ -1,4 +1,4 @@
-"""Basin hydrogeology table and qualitative interpretation."""
+"""Basin permeability table and qualitative interpretation."""
 
 from html import escape
 from math import isfinite
@@ -27,7 +27,7 @@ class IgmeHydrogeologyWidget(QGroupBox):
     buffer_changed = pyqtSignal(bool)
 
     def __init__(self, parent=None):
-        super().__init__('Hidrogeología de la cuenca', parent)
+        super().__init__('Permeabilidad de la cuenca · IGME 1:200.000', parent)
         self.setObjectName('HidroCAUMAXHidrogeologiaIGME')
         layout = QVBoxLayout(self)
         layout.setContentsMargins(6, 4, 6, 5)
@@ -72,7 +72,7 @@ class IgmeHydrogeologyWidget(QGroupBox):
         self._actions_columns = None
         layout.addWidget(toolbar)
         self.clip_button = self._button('Recorte capa IGME', 'recorte_hysogs.svg',
-                                       'Mostrar el recorte hidrogeológico de la divisoria activa. Vuelve a pulsar '
+                                       'Mostrar el recorte de permeabilidad de la divisoria activa. Vuelve a pulsar '
                                        'para retirarlo y borrar la copia de trabajo si no está guardada ni en uso.')
         self.export_button = self._button('Exportar capa IGME', 'exportar_po_modelo2.svg',
                                          'Guardar el recorte estricto de la divisoria como GeoPackage.')
@@ -83,7 +83,7 @@ class IgmeHydrogeologyWidget(QGroupBox):
         self.export_button.clicked.connect(lambda: self.export_requested.emit())
         self.buffer_check.toggled.connect(self.buffer_changed.emit)
 
-        self._summary_box = QGroupBox('Interpretación hidrogeológica', self)
+        self._summary_box = QGroupBox('Interpretación hidrogeológica de la permeabilidad', self)
         summary_layout = QVBoxLayout(self._summary_box)
         summary_layout.setContentsMargins(6, 4, 6, 5)
         self.summary_label = QLabel(self._summary_box)

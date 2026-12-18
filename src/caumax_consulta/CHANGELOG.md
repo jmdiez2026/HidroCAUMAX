@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.186 · Permeabilidad IGME y encabezado de edición (18/12/2026)
+
+- Sustituye el análisis de hidrogeología 1:1.000.000 por el análisis vectorial del mapa oficial de permeabilidad IGME 1:200.000 (mismo servicio de referencia que SIOSE2CN). Conserva tabla, selección, recorte, exportación GeoPackage, simbología oficial por código combinado y buffer de 500 m independiente de las superficies de cuenca. Las cinco clases cualitativas de permeabilidad no se convierten aún en grupos hidrológicos A–D.
+- La interpretación incluye balance hídrico, sequía y lluvia torrencial, con limitaciones explícitas. Se distinguen las masas de agua sin clase de permeabilidad, la cobertura no asignada y los solapes. Al restaurar un proyecto antiguo se vuelve a consultar el mapa de permeabilidad, sin presentar el resultado 1:1.000.000 como si fuera el nuevo.
+- Se añade un encabezado azul compacto «Edición ráster recortado» entre las cuatro tarjetas de P₀ y los controles del ráster activo.
+
 # HidroCAUMAX 1.0.185 · Referencias de uso del suelo (18/12/2026)
 
 - Nuevo grupo «Uso del Suelo» con «Corine Land Cover · 1:100.000» (WMS específico CORINE 2018) y «SIOSE AR · 1:1.000-5.000» (servicio multiescala IGN que visualiza SIOSE AR 2017 a escalas de detalle). No son fuentes numéricas para P₀.

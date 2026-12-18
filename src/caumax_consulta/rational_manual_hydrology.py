@@ -79,7 +79,7 @@ class ManualHydrologyWidget(QWidget):
         w.p0_group.setTitle('Umbrales de referencia en el círculo de 500 m')
         w.po_instruction_label.setText(
             'El cálculo usa el Po del formulario. Las dos medias del círculo sirven para comparar.')
-        w.igme_hydrogeology_widget.setTitle('Hidrogeología del círculo de estudio')
+        w.igme_hydrogeology_widget.setTitle('Permeabilidad del círculo de estudio · IGME 1:200.000')
         for widget in (w.clc2000_widget, w.igme_hydrogeology_widget, w.p0_group):
             for item in widget.findChildren(QWidget):
                 if item.toolTip():

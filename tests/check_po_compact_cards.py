@@ -15,6 +15,14 @@ for height in (1000,1600,2000):
     app.processEvents()
     label=w.po_instruction_label
     assert label.height() <= label.fontMetrics().height()+12, label.height()
+    header=w.po_edit_header
+    assert header.text()=='Edición ráster recortado'
+    assert header.styleSheet()==label.styleSheet()
+    assert header.height() <= header.fontMetrics().height()+12
+    bar=w._po_action_bars[w.selected_po_source()]
+    assert header.y()+header.height() <= bar.y(), (header.geometry(),bar.geometry())
+    assert header.y() >= w.po_source_checks['siose'].geometry().bottom()
+
 for prefix in ('p0','po_miteco','po_internal','po_siose'):
     mean=getattr(w,prefix+'_label')
     stats=getattr(w,prefix+'_statistics_label')

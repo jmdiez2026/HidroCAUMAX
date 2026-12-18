@@ -1,4 +1,4 @@
-"""Intersect the IGME 1:1,000,000 formations with the active basin polygon."""
+"""Intersect the IGME 1:200,000 permeability units with the active basin polygon."""
 
 from __future__ import annotations
 
@@ -6,18 +6,17 @@ from collections import defaultdict
 from dataclasses import dataclass
 import json
 import math
-import re
 
 from osgeo import ogr, osr
 
 from .basin_hydrology import _reference
 from .clc2000 import _bounds, _clean_intersection, _polygons, _transformation
-from .igme_hydrogeology_source import fetch_hydrogeology
+from .igme_hydrogeology_source import (fetch_hydrogeology, IGME_SOURCE_ID,
+    PERMEABILITY_DESCRIPTIONS)
 
 
 BUFFER_METRES = 500
-_FAMILIES = frozenset(('A-1', 'A-2', 'B-1', 'B-2', 'C-1', 'C-2', 'C-3', 'D-1', 'D-2'))
-_CARBONATE = re.compile(r'caliza|margocaliza|dolom[ií]|[ck][aá]rst|yeso', re.IGNORECASE)
+_FAMILIES = frozenset(PERMEABILITY_DESCRIPTIONS) | {'AGUA'}
 
 
 @dataclass(frozen=True)
@@ -50,6 +49,7 @@ class HydrogeologyResult:
     area_km2: float
     uncovered_km2: float
     overlapping_km2: float
+    source_id: str = 'igme_hidrogeologico_1m'  # Old serialized results lack this field.
 
 
 @dataclass(frozen=True)
@@ -67,7 +67,7 @@ def _not_cancelled():
 
 def _check(cancelled):
     if cancelled():
-        raise InterruptedError('Consulta hidrogeológica cancelada.')
+        raise InterruptedError('Consulta de permeabilidad cancelada.')
 
 
 def _boundary(geometry_wkb):
@@ -90,7 +90,7 @@ def _unit(properties):
     code = _property(properties, 'code').replace(', ', ',')
     if not code:
         return None
-    family = _property(properties, 'family') or code.partition(',')[0]
+    family = _property(properties, 'family')
     color = _property(properties, 'color')
     return _Unit(code, _property(properties, 'name') or code, _property(properties, 'description'),
                  family if family in _FAMILIES else '', color)
@@ -99,7 +99,7 @@ def _unit(properties):
 def _records(document, source_crs, basin_crs, cancelled):
     if (not isinstance(document, dict) or document.get('type') != 'FeatureCollection'
             or not isinstance(document.get('features'), list)):
-        raise ValueError('El IGME no devolvió una capa vectorial hidrogeológica válida.')
+        raise ValueError('El IGME no devolvió una capa vectorial de permeabilidad válida.')
     operation = _transformation(source_crs, basin_crs)
     for feature in document['features']:
         _check(cancelled)
@@ -117,7 +117,7 @@ def _records(document, source_crs, basin_crs, cancelled):
         if operation is not None:
             geometry.Segmentize(1000)
             if geometry.Transform(operation) != ogr.OGRERR_NONE:
-                raise ValueError('No se puede reproyectar la cartografía hidrogeológica.')
+                raise ValueError('No se puede reproyectar la cartografía de permeabilidad.')
         if not geometry.IsValid():
             repaired = geometry.MakeValid()
             if repaired is None:
@@ -136,7 +136,7 @@ def _union(parts):
         return collection
     merged = collection.UnionCascaded()
     if merged is None:
-        raise ValueError('No se pudieron agrupar los polígonos hidrogeológicos.')
+        raise ValueError('No se pudieron agrupar los polígonos de permeabilidad.')
     return _polygons(merged)
 
 
@@ -186,61 +186,47 @@ def _decimal(value):
 
 
 def _summary(rows, uncovered_km2, overlapping_km2):
-    formations = [row for row in rows if row.code]
-    if not formations:
-        return 'Faltan formaciones cartografiadas para interpretar la respuesta de esta cuenca.'
+    units = sorted((row for row in rows if row.code), key=lambda row: (-row.percent, row.code))
+    scope = ('Alcance. Mapa regional IGME 1:200.000; clases cualitativas del sustrato, '
+             'no conductividad hidráulica ni grupos hidrológicos del suelo. La respuesta '
+             'depende también del suelo, cubierta, pendiente, humedad y conectividad.')
+    if not units:
+        return 'Sin unidades de permeabilidad cartografiadas para interpretar esta cuenca.\n' + scope
 
-    formations.sort(key=lambda row: (-row.percent, row.code))
-    head = [f'{row.name} ({row.code}, {_decimal(row.percent)} %)' for row in formations[:2]]
+    head = [f'{row.name} ({row.code}, {_decimal(row.percent)} %)' for row in units[:2]]
     opening = ('Predominan ' if len(head) > 1 else 'Predomina ') + ' y '.join(head) + '.'
-    known = math.fsum(row.percent for row in formations)
+    known = math.fsum(row.percent for row in units)
     if uncovered_km2 or overlapping_km2:
         opening += f' El {_decimal(known)} % tiene asignación cartográfica inequívoca.'
 
     shares = defaultdict(float)
-    for row in formations:
+    for row in units:
         shares[row.family] += row.percent
-    porous = shares['A-1'] + shares['A-2']
-    fissured = shares['B-1'] + shares['B-2']
-    volcanics = shares['C-1'] + shares['C-2'] + shares['C-3']
-    low = shares['D-1'] + shares['D-2']
-    permeable = porous + fissured + volcanics
-    karst = any(row.family in ('B-1', 'B-2') and _CARBONATE.search(row.name) for row in formations)
+    high = shares['ALTA'] + shares['MUY ALTA']
+    medium = shares['MEDIA']
+    low = shares['BAJA'] + shares['MUY BAJA']
+    water = shares['AGUA']
 
     balance = ['Balance hídrico.']
+    if high:
+        balance.append(f'La permeabilidad alta y muy alta ({_decimal(high)} %) puede favorecer '
+                       'la infiltración y recarga, si el suelo y el estado de saturación lo permiten.')
+    if medium:
+        balance.append(f'La permeabilidad media ({_decimal(medium)} %) indica un comportamiento intermedio, variable localmente.')
     if low:
-        balance.append(f'Las unidades poco permeables ({_decimal(low)} %) favorecen la escorrentía.')
-    if porous:
-        balance.append(f'Los acuíferos porosos ({_decimal(porous)} %) pueden favorecer la recarga difusa '
-                       'y el almacenamiento.')
-    if fissured:
-        balance.append(f'La recarga puede concentrarse en las formaciones fisuradas ({_decimal(fissured)} %).')
-    if volcanics:
-        balance.append(f'Los materiales volcánicos ({_decimal(volcanics)} %) pueden conducir agua por fracturas.')
-    if len(balance) == 1:
-        balance.append('La infiltración y la conexión con el cauce dependen de las condiciones locales.')
-
-    if permeable > low:
-        drought = ('Durante una sequía. Los acuíferos conectados pueden sostener el caudal de base '
-                   'mientras tengan reservas.')
-    else:
-        drought = 'Durante una sequía. La menor recarga puede reducir el caudal de base.'
-    if karst:
-        drought += ' Los manantiales kársticos pueden perder caudal pronto.'
-    if shares['C-3']:
-        drought += ' Los acuíferos colgados pueden agotarse en estiaje.'
-
-    storm = ('Con lluvia torrencial. Aumenta la escorrentía si el suelo se satura o la lluvia '
-             'supera su capacidad de infiltración.')
+        balance.append(f'La permeabilidad baja y muy baja ({_decimal(low)} %) puede favorecer la escorrentía.')
+    if water:
+        balance.append(f'Las masas de agua ({_decimal(water)} %) no tienen clase de permeabilidad del sustrato.')
+    drought = ('Durante una sequía. La recarga disminuye; formaciones con reservas y conexión al cauce '
+               'pueden sostener el caudal de base. La permeabilidad no determina por sí sola el almacenamiento.')
+    storm = ('Con lluvia torrencial. La escorrentía puede aumentar si la lluvia supera la capacidad '
+             'de infiltración o el terreno se satura.')
     if low:
-        storm += ' Los sectores poco permeables pueden responder rápido.'
-    if karst:
-        storm += ' El caudal de las surgencias kársticas puede aumentar bruscamente.'
-    elif permeable:
-        storm += ' Los afloramientos permeables pueden absorber parte del agua.'
-
-    scope = ('Alcance. Mapa regional del IGME a escala 1:1.000.000. '
-             'La divisoria subterránea puede diferir de la superficial.')
+        storm += ' Los sectores de baja permeabilidad pueden responder con rapidez.'
+    if high:
+        storm += ' Las zonas de alta permeabilidad pueden infiltrar parte del agua, sin excluir crecidas.'
+    if any(row.code.startswith(('C-', 'E-')) and row.family in ('ALTA', 'MUY ALTA') for row in units):
+        storm += ' En materiales solubles, la respuesta puede depender de fracturas o karst local.'
     return '\n\n'.join((opening, ' '.join(balance), drought, storm, scope))
 
 
@@ -253,10 +239,10 @@ def _features(geometries, representatives):
 
 def analyze_hydrogeology(geometry_wkb, basin_crs_wkt, *, buffer_m=BUFFER_METRES,
                          cancelled=_not_cancelled):
-    """Measure official formation surfaces against the active basin and retain both map geometries."""
+    """Measure official permeability unit surfaces against the active basin and retain both map geometries."""
     _check(cancelled)
     if not math.isfinite(buffer_m) or buffer_m < 0:
-        raise ValueError('La anchura del buffer hidrogeológico debe ser no negativa.')
+        raise ValueError('La anchura del buffer de permeabilidad debe ser no negativa.')
     basin, area = _boundary(geometry_wkb)
     basin_crs = _reference(basin_crs_wkt, 'La cuenca', metric=True)
     source_crs = osr.SpatialReference()
@@ -284,17 +270,17 @@ def analyze_hydrogeology(geometry_wkb, basin_crs_wkt, *, buffer_m=BUFFER_METRES,
     uncovered = max(0., area - covered)
     if overlapping > tolerance:
         rows.append(HydrogeologyRow('', 'Solape cartográfico',
-            'Superficie con más de una formación cartografiada. El área se contabiliza una sola vez.',
+            'Superficie con más de una unidad de permeabilidad cartografiada. El área se contabiliza una sola vez.',
             overlapping / 1e6, overlapping / area * 100))
     else:
         overlapping = 0.
     if uncovered > tolerance:
         rows.append(HydrogeologyRow('', 'Sin cobertura IGME',
-            'Área de la divisoria sin una formación publicada en esta capa.', uncovered / 1e6,
+            'Área de la divisoria sin una unidad de permeabilidad publicada en esta capa.', uncovered / 1e6,
             uncovered / area * 100))
     else:
         uncovered = 0.
     result = tuple(rows)
     return HydrogeologyResult(result, _summary(result, uncovered / 1e6, overlapping / 1e6),
         _features(geometries, representatives), _features(buffered, representatives),
-        basin_crs.ExportToWkt(), area / 1e6, uncovered / 1e6, overlapping / 1e6)
+        basin_crs.ExportToWkt(), area / 1e6, uncovered / 1e6, overlapping / 1e6, IGME_SOURCE_ID)

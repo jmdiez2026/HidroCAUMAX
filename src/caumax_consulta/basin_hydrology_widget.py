@@ -793,6 +793,12 @@ class BasinHydrologyWidget(QWidget):
             'QLabel { background-color: #1F5A85; color: white; border: 1px solid #17365D; '
             'border-radius: 3px; padding: 2px 6px; }')
         p0_layout.addWidget(self.po_instruction_label)
+        self.po_edit_header = QLabel('Edición ráster recortado', self.p0_group)
+        self.po_edit_header.setObjectName('HidroCAUMAXPoEditHeader')
+        self.po_edit_header.setWordWrap(True)
+        self.po_edit_header.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
+        self.po_edit_header.setMinimumHeight(0)
+        self.po_edit_header.setStyleSheet(self.po_instruction_label.styleSheet())
         self._po_source_group = QButtonGroup(self)
         self._po_source_group.setExclusive(True)
         self.po_source_checks = {}
@@ -1840,8 +1846,9 @@ class BasinHydrologyWidget(QWidget):
                 start = (index // 2 if side_by_side else index) * 4
                 for row, widget in enumerate(items, start):
                     layout.addWidget(widget, row, column)
+            layout.addWidget(self.po_edit_header, start + 4, 0, 1, 2 if side_by_side else 1)
             for bar in self._po_action_bars.values():
-                layout.addWidget(bar, start + 4, 0, 1, 2 if side_by_side else 1)
+                layout.addWidget(bar, start + 5, 0, 1, 2 if side_by_side else 1)
             layout.setColumnStretch(0, 1)
             layout.setColumnStretch(1, int(side_by_side))
         if self._internal_enabled and hasattr(self, 'po_comparison_row'):
