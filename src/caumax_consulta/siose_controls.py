@@ -164,6 +164,9 @@ class SioseControls:
         heading.addWidget(self.details)
         self.calculate=w._internal_panel.siose_button
         self.calculate.setText('Calcular / ajustar uso')
+        self.download=QPushButton('Descargar SIOSE AR',self.panel)
+        self.download.setToolTip('Identifica las provincias, descarga y guarda los GeoPackage originales del CNIG.')
+        layout.addWidget(self.download)
         heading.addWidget(self.calculate)
         layout.addLayout(heading)
         self.table=SioseTable(self.panel)
@@ -184,7 +187,7 @@ class SioseControls:
         self.parent=c.dialog
         for button,method in ((self.box.wms_button,self.wms),(self.box.clip_button,self.load),
                               (self.box.edit_button,self.vector_edit),(self.box.export_button,self.vector_export),
-                              (self.clip,self.recortar),(self.calculate,self.run),
+                              (self.clip,self.recortar),(self.calculate,self.run),(self.download,self.download_and_calculate),
                               (self.edit,self.raster_edit),(self.export,self.raster_export)):
             button.clicked.connect(lambda _,fn=method:self.call(fn))
         self.box.buffer_changed.connect(self.show_ring)
@@ -208,7 +211,7 @@ class SioseControls:
         record=self.w._state.get(prefix+'_result')
         if not record:
             if source=='siose' and not self.schedule_auto():
-                self.call(self.run)
+                self.status.setText('Pulse Descargar SIOSE AR: se localizarán y guardarán los GeoPackage oficiales.')
             return
         path=Path(record['source_path'])
         if not path.is_file() or not path.with_suffix('.classes.tif').is_file():
@@ -298,7 +301,7 @@ class SioseControls:
         self.text.setText(interpret_internal_po(stats,info))
         self.explain.setVisible(bool(self.text.text()))
         self.status.setText('Las mezclas se desglosan por superficie. El mapa señala el polígono compartido.' if rows else
-                            self.auto_status or 'Calcule P₀ con un GeoPackage SIOSE AR y confirme las equivalencias.')
+                            self.auto_status or 'Pulse Descargar SIOSE AR para obtener los GeoPackage provinciales y calcular P₀.')
         self.actions(state)
         if self.recheck and self.recheck[0]!=active:
             self.recheck[1].cancel()
@@ -434,6 +437,7 @@ class SioseControls:
         ready=bool(state and w._analysis and not w._busy and self.auto_task is None)
         self.clip.setEnabled(ready)
         self.calculate.setEnabled(ready)
+        self.download.setEnabled(ready)
         self.box.set_actions_enabled(clip=ready,edit=ready and bool(self.inventory),
             export=ready and bool(self.inventory),buffer=bool(self.ring and self.ring[0]))
         for btn in (self.edit,self.export,self.ramp):
@@ -464,7 +468,7 @@ class SioseControls:
         layer.setCustomProperty('HidroCAUMAX/siose_wms',True)
         self.publish('wms',layer)
 
-    def load(self):
+    def load(self, automatic=False):
         from .siose_ar_dialog import _run
         from .siose_layers import load_pair,layer_for
         analysis=self.parent.analysis
@@ -472,10 +476,15 @@ class SioseControls:
             raise ValueError('Seleccione una cuenca con MDT.')
         if self.layer('vector') and self.layer('vector').isEditable():
             raise ValueError('Guarde la edición antes de cambiar de recorte.')
-        path,_=QFileDialog.getOpenFileName(self.parent,'SIOSE AR · GeoPackage provincial','','GeoPackage (*.gpkg)')
+        metres=self.distance.value()
+        if automatic:
+            from .siose_download_dialog import acquire
+            path=acquire(self.parent,analysis,metres)
+        else:
+            path,_=QFileDialog.getOpenFileName(self.parent,'SIOSE AR · GeoPackage provincial','','GeoPackage (*.gpkg)')
         if not path:
             return False
-        metres=self.distance.value()
+        path=str(path)
         pair=_run(self.parent,'Recortando SIOSE AR…',
                   lambda task:load_pair(path,analysis,metres,task.isCanceled))
         if not pair or self.parent.analysis is not analysis:
@@ -562,13 +571,17 @@ class SioseControls:
             return
         self.run()
 
+    def download_and_calculate(self):
+        if self.load(automatic=True) and self.w.selected_po_source()=='siose':
+            self.run()
+
     def run(self):
         self.cancel_auto()
         self.auto_key=self.key
         self.auto_status=''
         from .siose_ar_dialog import calculate
         from .siose_layers import from_layer,load_pair
-        if not self.inventory and not self.load():
+        if not self.inventory and not self.load(automatic=True):
             return
         layer=self.layer('vector')
         if layer:

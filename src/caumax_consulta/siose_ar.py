@@ -254,6 +254,37 @@ def _parcel_uses(db, parcels):
 
 
 def read_inventory(path, analysis, cancel=lambda:False):
+    if Path(path).suffix.lower() == '.json':
+        import json
+        record = json.loads(Path(path).read_text(encoding='utf-8'))
+        if record.get('format') != 'HidroCAUMAX-SIOSE-AR-1' or not record.get('packages'):
+            raise ValueError('Inventario provincial SIOSE AR no válido.')
+        shapes, values, areas = {}, {}, defaultdict(float)
+        _, _, area = _basin(analysis)
+        for package in record['packages']:
+            _check(cancel)
+            file = Path(package['path'])
+            stat = file.stat()
+            if stat.st_size != package['size'] or stat.st_mtime_ns != package['mtime_ns']:
+                raise ValueError('Un GeoPackage provincial ha cambiado; reconstruya la selección oficial.')
+            try:
+                part = read_inventory(file, analysis, cancel)
+            except ValueError as exc:
+                if str(exc) == 'La provincia seleccionada no cubre esta cuenca.':
+                    continue
+                raise
+            for pid, geom in part[0].items():
+                key = str(package['province']) + ':' + pid
+                if key in shapes:
+                    raise ValueError('Identificador SIOSE AR repetido en el inventario provincial.')
+                shapes[key], values[key] = geom, part[1][pid]
+            for key, size in part[2].items():
+                areas[key] += size
+        if not shapes:
+            raise ValueError('Los GeoPackage no intersectan la divisoria.')
+        if sum(areas.values()) > area*1.001:
+            raise ValueError('La superficie excede la cuenca. Revise posibles solapes entre provincias.')
+        return shapes, values, areas, area
     basin, ref, area = _basin(analysis)
     ds = ogr.Open(str(path), 0)
     if ds is None:
