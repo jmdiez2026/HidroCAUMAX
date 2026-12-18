@@ -62,6 +62,13 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
         note.setText('' if prior.startswith(('Provisional WFS','Perfil P₀ coincidente')) else prior)
         table.setCellWidget(i,5,note)
         box = boxes[key] = QComboBox()
+        from .siose_wfs_validation import AUDIT, tooltip
+        if wfs and cov-OFFSET in AUDIT:
+            audit_tip=tooltip(cov-OFFSET)
+            table.item(i,0).setToolTip(audit_tip)
+            note.setToolTip(audit_tip)
+        else:
+            audit_tip=''
         box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         box.setMaxVisibleItems(16)
         box.addItem('⚠ Revisar datos' if warnings or needs_justification(cov) else 'Seleccionar uso…', None)
@@ -69,14 +76,14 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
         for k,r in sorted(RULES.items(),key=lambda item: (rank.get(item[0],len(keys)),item[0])):
             box.addItem(('Propuesta · ' if k in rank else '')+r.label,k)
         preview = QLabel()
-        def refresh(_index, combo=box, label=preview, field=note, proposed=keys, source=key):
+        def refresh(_index, combo=box, label=preview, field=note, proposed=keys, source=key, guidance=audit_tip):
             value = combo.currentData()
             required = bool(value and (value not in proposed or value == '33400' or 47 in source[1] or needs_justification(source[0])))
             field.setProperty('required', required)
             field.setPlaceholderText(('Fuente y fecha del incendio' if value == '33400' or source[0]==OFFSET+353 or 47 in source[1] else 'Justificar elección')
                                      if required else 'Observaciones')
             field.setStyleSheet('background:#ffecd5;color:#452100' if required else '')
-            combo.setToolTip(combo.currentText())
+            combo.setToolTip(combo.currentText()+('\n\n'+guidance if guidance else ''))
             rule = RULES.get(combo.currentData())
             if not rule:
                 label.setText('Pendiente')
@@ -218,8 +225,10 @@ def read_approved_rules(log):
         reason = item.get('justification', '')
         if value not in RULES or key in selected and selected[key] != value:
             raise ValueError('Equivalencia SIOSE AR guardada no válida o contradictoria.')
+        historical = (is_wfs_code(key[0]) and value in item.get('proposed_rules', ())
+                      and not needs_justification(key[0]) and value != '33400')
         if (value not in candidate_keys(key) or value == '33400' or 47 in key[1] or needs_justification(key[0])) and (
-                not reason.strip() or reason.startswith(('Provisional WFS','Perfil P₀ coincidente'))):
+                not reason.strip() or reason.startswith(('Provisional WFS','Perfil P₀ coincidente'))) and not historical:
             raise ValueError('Falta la justificación de una equivalencia SIOSE AR guardada.')
         selected[key], reasons[key] = value, reason
     return record, selected, reasons

@@ -1,0 +1,90 @@
+"""Documentary hydrological review of every WFS CODIIGE land-cover class.
+
+Rules use SNCZI Appendix II, table 2 (not a new calibrated P0 model). Ranges
+are enumerations of catalogued possibilities, not confidence intervals.
+IDEE Guide v2.4 (2018), Annex B; Copernicus CLC nomenclature guidelines.
+"""
+from .siose_wfs import CATALOG, tagged, candidate_rules, default_rule, profile_status
+
+# Original synthesis for each class: applicability, distinguishing evidence.
+# CLC references are family identifiers in the Copernicus nomenclature.
+AUDIT = {
+111: ('111,112', 'Casco compacto: 11100 si predomina el sellado; 11200 si hay espacios permeables importantes.', 'Densidad de sellado, ortofoto; CLC 111 >80 %, 112 30–80 %.'),
+112: ('111,112', 'Ensanche con edificación abierta: 11200; una trama regular también puede estar intensamente sellada y corresponder a 11100.', 'Sellado observado; la geometría regular de las calles no basta.'),
+113: ('111,112', 'Urbanizaciones abiertas: 11200/11210/11220. CODIIGE distingue la conexión con el núcleo, no impone un porcentaje de sellado; 11100 si se demuestra alta densidad.', 'Sellado y función residencial; ortofoto/HRL.'),
+114: ('141', 'Jardinería y vegetación urbana: 14100; no extender a un recinto deportivo ni a viales sellados.', 'Separar pavimento y pistas si constituyen componentes distintos.'),
+121: ('121,512', 'Granjas con patios y corrales: fila 12100-granjas. Instalación cubierta o industrial: 12100; agua de piscifactoría separada si se identifica.', 'Tipo de explotación y proporción real de agua/sellado.'),
+122: ('121,211,324', '12100/12120 para instalaciones forestales artificiales, no para el bosque contiguo. Fila 21100-viveros solo si esta actividad se identifica.', 'Distinguir vivero, almacén y cubierta forestal; el cero de la fila viveros no se generaliza.'),
+123: ('131,332', 'Explotación minera activa y terrenos asociados: 13100; no aplicar a canchal natural ni explotación restaurada.', 'Actividad y restauración en la fecha del dato.'),
+130: ('121', '12110 es la fila específica de uso industrial. 12100 es su categoría general: no una alternativa temática cuando el uso industrial está identificado.', 'La fracción sellada real puede diferir; P₀ de la clase SNCZI no es una medición de impermeabilización.'),
+140: ('121,141,142', '12120 para equipamientos edificados; 14100 para jardines; 14210 campos de golf; 14220 otros recintos deportivos/recreativos. La fila 14200 es general.', 'Uso concreto (edificio, parque, deporte); ortofoto y cartografía municipal.'),
+150: ('112,212,242', 'Huerta de regadío con asentamientos: 21210 representa la parte hortícola predominante; 24223 solo si existen cultivos anuales y permanentes. 11200 si domina la función residencial con 30–80 % de sellado.', 'Proporciones de huerta, frutales y edificación; CLC 242 admite casas dispersas <30 %. El valor de 21210 aproxima la clase mixta, no el P₀ del edificio.'),
+161: ('122', '12200/12210 para red viaria; 12220 para complejos ferroviarios, no para cualquier vía de tren.', 'Distinguir infraestructura lineal y recinto ferroviario; caminos no pavimentados merecen revisión.'),
+162: ('123', '12300 si se trata de la superficie terrestre portuaria; el agua del puerto se asigna a su clase acuática si es separable.', 'Separación entre muelles y superficie de agua.'),
+163: ('124', '12400 para el conjunto aeroportuario con pistas, edificios y zonas no selladas. No representa una pista exclusivamente pavimentada.', 'Fracción de pista y césped si se dispone de más detalle.'),
+171: ('121', '12120/12100 para servicios técnicos y redes; 12110 si es un complejo productor industrial. No asimilar a impermeabilización total.', 'Localizar tipo de instalación y terrenos asociados.'),
+172: ('121,132,512', '13200 para residuos sólidos y vertederos; 12120 para planta construida; las balsas líquidas requieren identificación separada.', 'Naturaleza sólida o líquida y sellado/impermeabilización.'),
+210: ('211,212,213,242', '21100 cereales R/N, hortalizas o abandonadas según cultivo y estado; 21210 si regadío; 21300 si arroz; 24230 únicamente para mosaico de regímenes demostrados. El vivero CODIIGE es 122, no una alternativa automática 210.', 'SIGPAC/cultivo, riego, estado y dirección de laboreo; R es hipótesis cuando falta este último.'),
+220: ('211,212,222', 'Supervisión obligatoria. CLC puede mantener el uso agrícola bajo plástico; la respuesta de la cubierta depende de captación, drenaje y proporción sellada. 21220 es solo una fila de SNCZI, no un valor universal para invernadero. 22210/22223 únicamente si hay frutales permanentes verificables.', 'Tipo de plástico/estructura, recogida de agua, conexión y superficie descubierta.'),
+231: ('222', '22221 identifica cítricos; contrastar 22210 si el cultivo es realmente secano. Los perfiles SNCZI de cítricos y secano no coinciden.', 'Régimen hídrico real, no inferir por especie.'),
+232: ('222', '22210 si secano, 22223 otros frutales regados, 22222 tropicales. La especie y el riego son condiciones, no se deducen del código.', 'Especie, régimen hídrico y ocupación de suelo entre filas.'),
+233: ('221', '22100/22110/22120 comparten el P₀ tabulado para viñedos; no inventar un ajuste por riego.', 'El manejo de calles y cubierta vegetal puede modificar la escorrentía real fuera de la tabla.'),
+234: ('223', '22300/22310/22320 comparten el P₀ tabulado para olivos; no inventar ajuste por riego.', 'La cubierta de calles y manejo afectan al comportamiento real, no al perfil SNCZI.'),
+235: ('222', '22200 es una aproximación genérica a cultivos permanentes distintos de olivar/viña/frutal; 22210 o 22223 si el régimen está confirmado.', 'Especie y régimen. Plantación forestal para madera no es cultivo leñoso agrícola.'),
+236: ('221,222,223,242', '24212 para mosaico leñoso de secano, 24222 si regadío, 24230 si coexisten ambos. Si una especie domina claramente, revisar su código 22x.', 'Composición, régimen hídrico y dominio de cada cultivo.'),
+240: ('231,243', '23100 prados y praderas permanentes, incluidos arbolados de lindes; 24330 si forman mosaico con vegetación natural. Mismo perfil tabulado.', 'Confirmar prado mantenido, no pastizal espontáneo ni tierra abandonada.'),
+250: ('241,242', '24211/24221 anual con pradera; 24213/24223 anual con permanente en mosaico; 24110/24120 asociación en una misma parcela. 24230 solo aproxima si falta composición o se mezclan regímenes.', 'Régimen, cultivo anual/prados/permanentes y asociación frente a mosaico.'),
+260: ('243,244', '24310 secano natural, 24320 regadío natural, 24330 prados con vegetación natural, 24400/24410/24420 si sistema agroforestal o dehesa. No asumir que toda mezcla es dehesa.', 'Fracción natural, cultivo y estructura agro-silvo-pastoral.'),
+311: ('311,324', '31100/31110/31120/31140/31160 para frondosa forestal consolidada; 31130 plantación especial, 31150 galería; 32410/claras cuando la estructura es abierta/transicional.', 'MFE: densidad de copas, especie, ribera y plantación. CODIIGE admite bosque desde 10 %; CLC exige habitualmente >30 % de copas o 500 pies/ha; distingue frondosas y coníferas a partir de >75 % de dominancia.'),
+312: ('312,324', '31200/31210/31220 tienen mismo P₀ en coníferas consolidadas; la clase admite poco arbolado. 32420 o claras si es transición, corta o regeneración.', 'Fracción de cabida cubierta y estrato inferior; la dominancia de coníferas no acredita bosque cerrado.'),
+313: ('313,324', '31300 bosque mixto sin predominio suficiente de una sola clase de hoja; 32430 o claras si es vegetación de transición o bosque abierto.', 'Densidad de copas y estado de regeneración; no asumir bosque cerrado por mezcla de especies.'),
+320: ('321', '32100 es perfil genérico de pastizal natural; 32111/32121 templado-oceánicos, 32112/32122 mediterráneos; alpino o aluvial si procede.', 'Bioclima, piso supraforestal y condición aluvial; no confundir con prado segado.'),
+330: ('322,323', '32300/32312 para matorral esclerófilo general o abierto; 32311 denso; 32210 mesófilo húmedo; 32220/32320 macaronésico según formación.', 'Densidad, bioclima, estructura y cobertura; MFE y ortofoto.'),
+340: ('321,322,323,324,333', '32400 es solo una aproximación cuando predomina arbolado/matorral en transición. Si predomina herbazal, matorral sin arbolado o suelo desnudo, elegir su familia o ponderar fracciones observadas.', 'Fracciones y estructura de la vegetación; no inventar porcentajes internos de un mosaico agregado.'),
+351: ('331', '33110 arenal/playa/duna; P₀=152 mm tabulado. No confundir con rambla pedregosa ni playa rocosa.', 'Verificar sustrato arenoso y continuidad, especialmente playas fluviales.'),
+352: ('331,332', '33200/33210 roca desnuda, 33220 canchal/afloramiento, 33230 lava, 33120 cauce torrencial pedregoso.', 'Litología aflorante y geomorfología; roca fracturada no equivale automáticamente a suelo profundo.'),
+353: ('334,324,333', '33400 si incendio reciente y quemado identificable; otras familias solo tras recuperación observada. La fecha 2017 no demuestra el estado actual.', 'Incendio fechado, severidad, regeneración y cubierta actual; supervisión obligatoria.'),
+354: ('331,333', '33300 general, 33310 xeroestepa, 33320 cárcava, 33330 alta montaña; 33120 rambla desnuda. si se verifica roquedo, revisar antes la clase CODIIGE 352.', 'Distinguir erosión activa, suelo mineral, altitud y cauce.'),
+411: ('411,324', '41100 para humedal herbáceo/inundado; 32400-empantanadas solo cuando se demuestra vegetación leñosa de transición.', 'Estado de saturación, permanencia y composición de vegetación; código SNCZI impreso 41000 para la familia de humedales.'),
+412: ('412', '41200 turbera y prado turboso. Los valores elevados oficiales no deben reinterpretarse como capacidad de almacenamiento universal de turba saturada.', 'Confirmar turba y no simple humedal; almacenamiento y nivel freático fuera de la equivalencia tabular.'),
+413: ('421', '42100 marisma costera o bajo influencia mareal/fluvial. Humedal continental no mareal corresponde a 411.', 'Localización e influencia mareal.'),
+414: ('422', '42200 salinas; no confundir con estepa salina natural ni lámina de agua.', 'Actividad y salinidad/evaporación, distinguir terreno de depósito.'),
+511: ('511', '51110 cauce natural y 51120 canal tienen P₀ cero. El código es de cubierta de agua, no una relación lluvia-caudal directa en todo el cauce.', 'Comprobar cauce seco con sedimentos si se estudia otro momento.'),
+512: ('512,521', '51210 lago/laguna continental y 52100 laguna costera comparten P₀ cero.', 'Origen y conexión costera; el almacenamiento requiere modelo independiente.'),
+513: ('512', '51220 embalse, P₀ cero; no describe laminación, volumen disponible ni desagüe.', 'Identificar vaso y gestión de almacenamiento.'),
+514: ('511,512', '51220/51210/51120 son equivalentes hidrológicos tabulados para superficie libre de agua artificial. No transformar balsas completas en un único coeficiente de salida.', 'Diferenciar agua de taludes, cubiertas o edificios anexos.'),
+515: ('523', '52300 mar, cero tabulado. No es una superficie terrestre generadora de escorrentía del proyecto.', 'Revisar máscara de divisoria litoral.'),
+516: ('335', '33500 glaciar/nieve permanente, cero tabulado. Fusión y almacenamiento nival precisan un modelo distinto.', 'Distinguir nieve temporal; el P₀ no es un modelo de deshielo.'),
+}
+
+
+def profile_ranges(code):
+    """Eight pairs (A..D for <3 %, then A..D for ≥3 %)."""
+    from .siose_ar import RULES
+    profiles = [RULES[k].flat.values + RULES[k].steep.values
+                for k in candidate_rules(tagged(code))]
+    if not profiles:
+        return ()
+    return tuple((min(v[i] for v in profiles), max(v[i] for v in profiles)) for i in range(8))
+
+
+def tooltip(code):
+    categories, explanation, evidence = AUDIT[code]
+    ranges = profile_ranges(code)
+    fmt = lambda pairs: ' / '.join(str(lo) if lo == hi else f'{lo}–{hi}' for lo,hi in pairs)
+    return (f'Familia CLC: {categories}\n{explanation}\nComprobar: {evidence}\n'
+            f'P₀ entre candidatos (mm; A/B/C/D):\n<3 %: {fmt(ranges[:4])}\n≥3 %: {fmt(ranges[4:])}')
+
+
+def rows():
+    """Audit records for the UI, manuals and regression tests."""
+    result = []
+    for c, (label, _) in sorted(CATALOG.items()):
+        categories, guidance, evidence = AUDIT[c]
+        ranges = profile_ranges(c)
+        result.append([str(c), label, categories, default_rule(tagged(c)),
+                       {'stable':'Perfil coincidente', 'provisional':'Condicionada',
+                        'required':'Supervisión obligatoria'}[profile_status(tagged(c))],
+                       *[str(lo) if lo == hi else f'{lo}–{hi}' for lo,hi in ranges],
+                       guidance, evidence])
+    return result

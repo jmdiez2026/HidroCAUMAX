@@ -1,0 +1,392 @@
+# Validación documental de la equivalencia SIOSE AR — CLC — SNCZI
+
+**HidroCAUMAX 1.0.192 · 18/12/2026.**
+
+La fuente WFS INSPIRE proporciona el código CODIIGE de cada componente y su porcentaje en el mosaico. Se comprueba cada clase de cubierta frente a las definiciones IDEE y CLC internacionales; se conservan las filas y valores de P₀ básico de la tabla 2 del anejo II de la Guía SNCZI. La equivalencia de un código es distinta de la determinación de un grupo hidrológico del suelo. No se modifica la clasificación A–D en esta revisión.
+
+## Evidencia y jerarquía
+
+1. **[IDEE, Guía CODIIGE-CT v2.4 (2018), anexo B](https://www.idee.es/resources/documentos/Guia_transformacion_CODIIGE-CT.pdf).** Define los 46 códigos de entrada. No deben confundirse con los códigos de cobertura nativos SIOSE AR.
+2. **[Copernicus, nomenclatura CLC y criterios de interpretación](https://land.copernicus.eu/content/corine-land-cover-nomenclature-guidelines/html/).** Contempla 44 clases de nivel 3; la clasificación española CLC2000 contiene detalle adicional. Una coincidencia de familia no identifica automáticamente el subtipo SNCZI a cinco cifras.
+3. **[MITECO, Guía SNCZI, anejo II, tabla 2, pp. 290–294](https://www.miteco.gob.es/content/dam/miteco/es/agua/publicaciones/guia_snczi_baja_optimizada_tcm30-422920.pdf)** y **[Norma 5.2-IC](https://www.boe.es/eli/es/o/2016/02/15/fom298/dof/spa/pdf)**: fuente de los perfiles P₀ por pendiente y grupo. No se promedian tablas normativas diferentes.
+4. **[IGME, Estudio de la peligrosidad por inundaciones en el Pla de Sant Jordi (Mallorca), tabla 8 y tabla 9](https://info.igme.es/SidPDF/166000/799/166799_0000002.pdf#page=105).** Contraste independiente y local SIOSE–CLC2000. Corrobora familias como infraestructura, industria, cultivos y humedales. No valida universalmente las equivalencias de SIOSE AR WFS ni es la fuente de valores digitales P₀ del motor. Por ejemplo, la playa del estudio local recibe 15 mm, mientras que la fila 33110 de la tabla SNCZI objetivo contiene 152 mm. No se sustituye el valor SNCZI. Se evita generalizar asociaciones locales de ensanches, matorrales y frutales.
+5. **[IGN, tablas de coberturas, usos y atributos SIOSE](https://www.siose.es/documents/d/guest/tablas_coberturas_usos_atributos).** La relación con códigos nativos es de posibilidades semánticas, no una inversión única de CODIIGE. **[SIOSE2CN](https://github.com/pedroiba94/SIOSE2CN/blob/main/data/master_lookup.csv)** proporciona otro método de contraste; sus hipótesis de regadío y valores de CN/P₀ no se importan automáticamente.
+6. Fuentes complementarias para una decisión verificable: [SIGPAC](https://sigpac.mapa.gob.es/fega/visor/), [Mapa Forestal de España](https://www.miteco.gob.es/es/biodiversidad/servicios/banco-datos-naturaleza/informacion-disponible/mfe.html), [Copernicus HRL imperviousness](https://land.copernicus.eu/en/products/high-resolution-layer-imperviousness) y ortofoto PNOA. Se proponen como evidencias, no como cruces automáticos ya implementados. Compatibilizar fechas del dato; la muestra WFS archivada tiene fecha de observación de 2016, aunque la serie se denomine 2017.
+
+## Principios de decisión
+
+- **18 clases con perfil P₀ coincidente** entre candidatos enumerados; **26 condicionadas** y **2 de supervisión obligatoria** (invernadero e incendio). Se enumeran 178 reglas. La coincidencia del vector de ocho valores no implica coincidencia cartográfica exacta.
+- El WFS no revela necesariamente riego, laboreo, densidad de copa ni sellado. No se deduce uno de estos atributos de un código general. Se muestran condiciones y amplitud de P₀ de las alternativas para que el usuario decida explícitamente. Códigos desconocidos exigen decisión justificada o no se calcula.
+- No se confunde una huerta con asentamientos dispersos con una urbanización ni todo bosque CODIIGE con bosque denso CLC. El catálogo distingue superficies agrícolas, estructuras mixtas, usos artificiales y recuperación de incendios. Las diferencias de sellado, regadío, cubierta vegetal o laboreo pueden ser decisivas.
+- Los perfiles y rangos son de la tabla elegida; no son intervalos estadísticos ni mediciones de infiltración, y no reemplazan el contraste hidrológico. No se modifica el modelo de grupos. La validación empírica con cuencas reales y el ráster MITECO se aplaza por petición del usuario.
+
+## Matriz de revisión de 46 clases
+Orden de P₀ en los rangos: A / B / C / D, mm. «Inicial» indica una hipótesis; no una homologación automática.
+
+### 111 · Casco
+
+- Familias CLC: 111,112. Inicial: 11100. Estado: Condicionada.
+- Alternativas SNCZI: 11100, 11200.
+- P₀ <3 %: 1–24 / 1–14 / 1–8 / 1–6; ≥3 %: 1–24 / 1–14 / 1–8 / 1–6.
+- Decisión: Casco compacto: 11100 si predomina el sellado; 11200 si hay espacios permeables importantes.
+- Evidencia: Densidad de sellado, ortofoto; CLC 111 >80 %, 112 30–80 %.
+
+### 112 · Ensanche
+
+- Familias CLC: 111,112. Inicial: 11200. Estado: Condicionada.
+- Alternativas SNCZI: 11200, 11100.
+- P₀ <3 %: 1–24 / 1–14 / 1–8 / 1–6; ≥3 %: 1–24 / 1–14 / 1–8 / 1–6.
+- Decisión: Ensanche con edificación abierta: 11200; una trama regular también puede estar intensamente sellada y corresponder a 11100.
+- Evidencia: Sellado observado; la geometría regular de las calles no basta.
+
+### 113 · Discontinuo
+
+- Familias CLC: 111,112. Inicial: 11200. Estado: Condicionada.
+- Alternativas SNCZI: 11200, 11210, 11220, 11100.
+- P₀ <3 %: 1–24 / 1–14 / 1–8 / 1–6; ≥3 %: 1–24 / 1–14 / 1–8 / 1–6.
+- Decisión: Urbanizaciones abiertas: 11200/11210/11220. CODIIGE distingue la conexión con el núcleo, no impone un porcentaje de sellado; 11100 si se demuestra alta densidad.
+- Evidencia: Sellado y función residencial; ortofoto/HRL.
+
+### 114 · Zona verde urbana
+
+- Familias CLC: 141. Inicial: 14100. Estado: Perfil coincidente.
+- Alternativas SNCZI: 14100.
+- P₀ <3 %: 53 / 23 / 14 / 10; ≥3 %: 53 / 23 / 14 / 10.
+- Decisión: Jardinería y vegetación urbana: 14100; no extender a un recinto deportivo ni a viales sellados.
+- Evidencia: Separar pavimento y pistas si constituyen componentes distintos.
+
+### 121 · Instalación agrícola o ganadera
+
+- Familias CLC: 121,512. Inicial: 12100-granjas. Estado: Condicionada.
+- Alternativas SNCZI: 12100-granjas, 12100.
+- P₀ <3 %: 6–24 / 4–14 / 3–8 / 3–6; ≥3 %: 6–24 / 4–14 / 3–8 / 3–6.
+- Decisión: Granjas con patios y corrales: fila 12100-granjas. Instalación cubierta o industrial: 12100; agua de piscifactoría separada si se identifica.
+- Evidencia: Tipo de explotación y proporción real de agua/sellado.
+
+### 122 · Instalación forestal
+
+- Familias CLC: 121,211,324. Inicial: 12100. Estado: Condicionada.
+- Alternativas SNCZI: 12100, 12120, 21100-viveros.
+- P₀ <3 %: 0–6 / 0–4 / 0–3 / 0–3; ≥3 %: 0–6 / 0–4 / 0–3 / 0–3.
+- Decisión: 12100/12120 para instalaciones forestales artificiales, no para el bosque contiguo. Fila 21100-viveros solo si esta actividad se identifica.
+- Evidencia: Distinguir vivero, almacén y cubierta forestal; el cero de la fila viveros no se generaliza.
+
+### 123 · Extracción minera
+
+- Familias CLC: 131,332. Inicial: 13100. Estado: Perfil coincidente.
+- Alternativas SNCZI: 13100.
+- P₀ <3 %: 16 / 9 / 6 / 5; ≥3 %: 16 / 9 / 6 / 5.
+- Decisión: Explotación minera activa y terrenos asociados: 13100; no aplicar a canchal natural ni explotación restaurada.
+- Evidencia: Actividad y restauración en la fecha del dato.
+
+### 130 · Industrial
+
+- Familias CLC: 121. Inicial: 12110. Estado: Perfil coincidente.
+- Alternativas SNCZI: 12110.
+- P₀ <3 %: 12 / 7 / 5 / 4; ≥3 %: 12 / 7 / 5 / 4.
+- Decisión: 12110 es la fila específica de uso industrial. 12100 es su categoría general: no una alternativa temática cuando el uso industrial está identificado.
+- Evidencia: La fracción sellada real puede diferir; P₀ de la clase SNCZI no es una medición de impermeabilización.
+
+### 140 · Servicio dotacional
+
+- Familias CLC: 121,141,142. Inicial: 12120. Estado: Condicionada.
+- Alternativas SNCZI: 12120, 14200, 14210, 14220, 14100.
+- P₀ <3 %: 6–79 / 4–32 / 3–18 / 3–13; ≥3 %: 6–79 / 4–32 / 3–18 / 3–13.
+- Decisión: 12120 para equipamientos edificados; 14100 para jardines; 14210 campos de golf; 14220 otros recintos deportivos/recreativos. La fila 14200 es general.
+- Evidencia: Uso concreto (edificio, parque, deporte); ortofoto y cartografía municipal.
+
+### 150 · Asentamiento agrícola y huerta
+
+- Familias CLC: 112,212,242. Inicial: 21210-R. Estado: Condicionada.
+- Alternativas SNCZI: 21210-R, 21210-N, 24223, 11200.
+- P₀ <3 %: 24–106 / 14–48 / 8–22 / 6–15; ≥3 %: 24–75 / 14–33 / 8–18 / 6–14.
+- Decisión: Huerta de regadío con asentamientos: 21210 representa la parte hortícola predominante; 24223 solo si existen cultivos anuales y permanentes. 11200 si domina la función residencial con 30–80 % de sellado.
+- Evidencia: Proporciones de huerta, frutales y edificación; CLC 242 admite casas dispersas <30 %. El valor de 21210 aproxima la clase mixta, no el P₀ del edificio.
+
+### 161 · Red viaria o ferroviaria
+
+- Familias CLC: 122. Inicial: 12200. Estado: Condicionada.
+- Alternativas SNCZI: 12200, 12210, 12220.
+- P₀ <3 %: 1–12 / 1–7 / 1–5 / 1–4; ≥3 %: 1–12 / 1–7 / 1–5 / 1–4.
+- Decisión: 12200/12210 para red viaria; 12220 para complejos ferroviarios, no para cualquier vía de tren.
+- Evidencia: Distinguir infraestructura lineal y recinto ferroviario; caminos no pavimentados merecen revisión.
+
+### 162 · Puerto
+
+- Familias CLC: 123. Inicial: 12300. Estado: Perfil coincidente.
+- Alternativas SNCZI: 12300.
+- P₀ <3 %: 1 / 1 / 1 / 1; ≥3 %: 1 / 1 / 1 / 1.
+- Decisión: 12300 si se trata de la superficie terrestre portuaria; el agua del puerto se asigna a su clase acuática si es separable.
+- Evidencia: Separación entre muelles y superficie de agua.
+
+### 163 · Aeropuerto
+
+- Familias CLC: 124. Inicial: 12400. Estado: Perfil coincidente.
+- Alternativas SNCZI: 12400.
+- P₀ <3 %: 24 / 14 / 8 / 6; ≥3 %: 24 / 14 / 8 / 6.
+- Decisión: 12400 para el conjunto aeroportuario con pistas, edificios y zonas no selladas. No representa una pista exclusivamente pavimentada.
+- Evidencia: Fracción de pista y césped si se dispone de más detalle.
+
+### 171 · Infraestructura de suministro
+
+- Familias CLC: 121. Inicial: 12120. Estado: Condicionada.
+- Alternativas SNCZI: 12120, 12100, 12110.
+- P₀ <3 %: 6–12 / 4–7 / 3–5 / 3–4; ≥3 %: 6–12 / 4–7 / 3–5 / 3–4.
+- Decisión: 12120/12100 para servicios técnicos y redes; 12110 si es un complejo productor industrial. No asimilar a impermeabilización total.
+- Evidencia: Localizar tipo de instalación y terrenos asociados.
+
+### 172 · Infraestructura de residuos
+
+- Familias CLC: 121,132,512. Inicial: 13200. Estado: Condicionada.
+- Alternativas SNCZI: 13200, 12120.
+- P₀ <3 %: 6–20 / 4–11 / 3–8 / 3–6; ≥3 %: 6–20 / 4–11 / 3–8 / 3–6.
+- Decisión: 13200 para residuos sólidos y vertederos; 12120 para planta construida; las balsas líquidas requieren identificación separada.
+- Evidencia: Naturaleza sólida o líquida y sellado/impermeabilización.
+
+### 210 · Cultivo herbáceo
+
+- Familias CLC: 211,212,213,242. Inicial: 21100-cereales-R. Estado: Condicionada.
+- Alternativas SNCZI: 21100-cereales-R, 21100-cereales-N, 21100-hortalizas-R, 21100-hortalizas-N, 21100-abandonadas, 21210-R, 21210-N, 21300, 24230-R, 24230-N.
+- P₀ <3 %: 20–47 / 14–25 / 11–16 / 8–13; ≥3 %: 16–47 / 10–25 / 7–16 / 5–13.
+- Decisión: 21100 cereales R/N, hortalizas o abandonadas según cultivo y estado; 21210 si regadío; 21300 si arroz; 24230 únicamente para mosaico de regímenes demostrados. El vivero CODIIGE es 122, no una alternativa automática 210.
+- Evidencia: SIGPAC/cultivo, riego, estado y dirección de laboreo; R es hipótesis cuando falta este último.
+
+### 220 · Invernadero
+
+- Familias CLC: 211,212,222. Inicial: ninguna. Estado: Supervisión obligatoria.
+- Alternativas SNCZI: 21210-R, 21210-N, 21220, 21100-hortalizas-R, 21100-hortalizas-N, 22210, 22223.
+- P₀ <3 %: 0–95 / 0–42 / 0–22 / 0–15; ≥3 %: 0–80 / 0–34 / 0–19 / 0–14.
+- Decisión: Supervisión obligatoria. CLC puede mantener el uso agrícola bajo plástico; la respuesta de la cubierta depende de captación, drenaje y proporción sellada. 21220 es solo una fila de SNCZI, no un valor universal para invernadero. 22210/22223 únicamente si hay frutales permanentes verificables.
+- Evidencia: Tipo de plástico/estructura, recogida de agua, conexión y superficie descubierta.
+
+### 231 · Frutal cítrico
+
+- Familias CLC: 222. Inicial: 22221. Estado: Condicionada.
+- Alternativas SNCZI: 22221, 22210.
+- P₀ <3 %: 75–95 / 34–42 / 19–22 / 14–15; ≥3 %: 62–80 / 28–34 / 15–19 / 10–14.
+- Decisión: 22221 identifica cítricos; contrastar 22210 si el cultivo es realmente secano. Los perfiles SNCZI de cítricos y secano no coinciden.
+- Evidencia: Régimen hídrico real, no inferir por especie.
+
+### 232 · Frutal no cítrico
+
+- Familias CLC: 222. Inicial: 22210. Estado: Condicionada.
+- Alternativas SNCZI: 22210, 22223, 22222.
+- P₀ <3 %: 75–95 / 34–42 / 19–22 / 14–15; ≥3 %: 62–80 / 28–34 / 15–19 / 10–14.
+- Decisión: 22210 si secano, 22223 otros frutales regados, 22222 tropicales. La especie y el riego son condiciones, no se deducen del código.
+- Evidencia: Especie, régimen hídrico y ocupación de suelo entre filas.
+
+### 233 · Viñedo
+
+- Familias CLC: 221. Inicial: 22100. Estado: Perfil coincidente.
+- Alternativas SNCZI: 22100, 22110, 22120.
+- P₀ <3 %: 75 / 34 / 19 / 14; ≥3 %: 62 / 28 / 15 / 10.
+- Decisión: 22100/22110/22120 comparten el P₀ tabulado para viñedos; no inventar un ajuste por riego.
+- Evidencia: El manejo de calles y cubierta vegetal puede modificar la escorrentía real fuera de la tabla.
+
+### 234 · Olivar
+
+- Familias CLC: 223. Inicial: 22300. Estado: Perfil coincidente.
+- Alternativas SNCZI: 22300, 22310, 22320.
+- P₀ <3 %: 75 / 34 / 19 / 14; ≥3 %: 62 / 28 / 15 / 10.
+- Decisión: 22300/22310/22320 comparten el P₀ tabulado para olivos; no inventar ajuste por riego.
+- Evidencia: La cubierta de calles y manejo afectan al comportamiento real, no al perfil SNCZI.
+
+### 235 · Otros cultivos leñosos
+
+- Familias CLC: 222. Inicial: 22200. Estado: Condicionada.
+- Alternativas SNCZI: 22200, 22210, 22223.
+- P₀ <3 %: 75–95 / 34–42 / 19–22 / 14–15; ≥3 %: 62–80 / 28–34 / 15–19 / 10–14.
+- Decisión: 22200 es una aproximación genérica a cultivos permanentes distintos de olivar/viña/frutal; 22210 o 22223 si el régimen está confirmado.
+- Evidencia: Especie y régimen. Plantación forestal para madera no es cultivo leñoso agrícola.
+
+### 236 · Combinación de cultivos leñosos
+
+- Familias CLC: 221,222,223,242. Inicial: 24212. Estado: Condicionada.
+- Alternativas SNCZI: 24212, 24222, 24230-R, 24230-N, 22100, 22210, 22223, 22300.
+- P₀ <3 %: 37–95 / 22–42 / 14–22 / 11–15; ≥3 %: 31–80 / 17–34 / 10–19 / 8–14.
+- Decisión: 24212 para mosaico leñoso de secano, 24222 si regadío, 24230 si coexisten ambos. Si una especie domina claramente, revisar su código 22x.
+- Evidencia: Composición, régimen hídrico y dominio de cada cultivo.
+
+### 240 · Prado
+
+- Familias CLC: 231,243. Inicial: 23100. Estado: Perfil coincidente.
+- Alternativas SNCZI: 23100, 23100-arbolados, 24330.
+- P₀ <3 %: 120 / 55 / 22 / 14; ≥3 %: 70 / 33 / 18 / 13.
+- Decisión: 23100 prados y praderas permanentes, incluidos arbolados de lindes; 24330 si forman mosaico con vegetación natural. Mismo perfil tabulado.
+- Evidencia: Confirmar prado mantenido, no pastizal espontáneo ni tierra abandonada.
+
+### 250 · Combinación de cultivos
+
+- Familias CLC: 241,242. Inicial: 24230-R. Estado: Condicionada.
+- Alternativas SNCZI: 24230-R, 24230-N, 24211-R, 24211-N, 24213, 24221-R, 24221-N, 24223, 24110, 24120.
+- P₀ <3 %: 30–106 / 19–48 / 13–22 / 10–15; ≥3 %: 26–75 / 15–33 / 9–18 / 6–14.
+- Decisión: 24211/24221 anual con pradera; 24213/24223 anual con permanente en mosaico; 24110/24120 asociación en una misma parcela. 24230 solo aproxima si falta composición o se mezclan regímenes.
+- Evidencia: Régimen, cultivo anual/prados/permanentes y asociación frente a mosaico.
+
+### 260 · Combinación de cultivos con vegetación
+
+- Familias CLC: 243,244. Inicial: 24310-R. Estado: Condicionada.
+- Alternativas SNCZI: 24310-R, 24310-N, 24320-R, 24320-N, 24330, 24400, 24410, 24420.
+- P₀ <3 %: 30–120 / 19–55 / 13–22 / 10–14; ≥3 %: 26–70 / 15–33 / 9–18 / 6–13.
+- Decisión: 24310 secano natural, 24320 regadío natural, 24330 prados con vegetación natural, 24400/24410/24420 si sistema agroforestal o dehesa. No asumir que toda mezcla es dehesa.
+- Evidencia: Fracción natural, cultivo y estructura agro-silvo-pastoral.
+
+### 311 · Bosque de frondosas
+
+- Familias CLC: 311,324. Inicial: 31100. Estado: Condicionada.
+- Alternativas SNCZI: 31100, 31110, 31120, 31130, 31140, 31150, 31160, 32410, 32400-claras.
+- P₀ <3 %: 40–94 / 17–47 / 8–31 / 5–23; ≥3 %: 40–90 / 17–47 / 8–31 / 5–23.
+- Decisión: 31100/31110/31120/31140/31160 para frondosa forestal consolidada; 31130 plantación especial, 31150 galería; 32410/claras cuando la estructura es abierta/transicional.
+- Evidencia: MFE: densidad de copas, especie, ribera y plantación. CODIIGE admite bosque desde 10 %; CLC exige habitualmente >30 % de copas o 500 pies/ha; distingue frondosas y coníferas a partir de >75 % de dominancia.
+
+### 312 · Bosque de coníferas
+
+- Familias CLC: 312,324. Inicial: 31200. Estado: Condicionada.
+- Alternativas SNCZI: 31200, 31210, 31220, 32420, 32400-claras.
+- P₀ <3 %: 40–90 / 17–47 / 8–31 / 5–23; ≥3 %: 40–90 / 17–47 / 8–31 / 5–23.
+- Decisión: 31200/31210/31220 tienen mismo P₀ en coníferas consolidadas; la clase admite poco arbolado. 32420 o claras si es transición, corta o regeneración.
+- Evidencia: Fracción de cabida cubierta y estrato inferior; la dominancia de coníferas no acredita bosque cerrado.
+
+### 313 · Bosque mixto
+
+- Familias CLC: 313,324. Inicial: 31300. Estado: Condicionada.
+- Alternativas SNCZI: 31300, 32430, 32400-claras.
+- P₀ <3 %: 40–90 / 17–47 / 8–31 / 5–23; ≥3 %: 40–90 / 17–47 / 8–31 / 5–23.
+- Decisión: 31300 bosque mixto sin predominio suficiente de una sola clase de hoja; 32430 o claras si es vegetación de transición o bosque abierto.
+- Evidencia: Densidad de copas y estado de regeneración; no asumir bosque cerrado por mezcla de especies.
+
+### 320 · Pastizal o herbazal
+
+- Familias CLC: 321. Inicial: 32100. Estado: Condicionada.
+- Alternativas SNCZI: 32100, 32100-alpinos, 32100-llanuras, 32110, 32111, 32112, 32121, 32122.
+- P₀ <3 %: 57–120 / 25–55 / 12–22 / 7–14; ≥3 %: 24–70 / 14–33 / 8–18 / 6–13.
+- Decisión: 32100 es perfil genérico de pastizal natural; 32111/32121 templado-oceánicos, 32112/32122 mediterráneos; alpino o aluvial si procede.
+- Evidencia: Bioclima, piso supraforestal y condición aluvial; no confundir con prado segado.
+
+### 330 · Matorral
+
+- Familias CLC: 322,323. Inicial: 32300. Estado: Condicionada.
+- Alternativas SNCZI: 32300, 32311, 32312, 32200, 32210, 32220, 32320.
+- P₀ <3 %: 40–76 / 17–34 / 8–22 / 5–16; ≥3 %: 40–76 / 17–34 / 8–22 / 5–16.
+- Decisión: 32300/32312 para matorral esclerófilo general o abierto; 32311 denso; 32210 mesófilo húmedo; 32220/32320 macaronésico según formación.
+- Evidencia: Densidad, bioclima, estructura y cobertura; MFE y ortofoto.
+
+### 340 · Combinación de vegetación
+
+- Familias CLC: 321,322,323,324,333. Inicial: 32400. Estado: Condicionada.
+- Alternativas SNCZI: 32400, 32400-claras, 32410, 32420, 32430, 32100, 32100-alpinos, 32100-llanuras, 32110, 32111, 32112, 32121, 32122, 32300, 32311, 32312, 32200, 32210, 32220, 32320, 33300.
+- P₀ <3 %: 40–120 / 17–55 / 8–22 / 5–16; ≥3 %: 24–76 / 14–34 / 8–22 / 5–16.
+- Decisión: 32400 es solo una aproximación cuando predomina arbolado/matorral en transición. Si predomina herbazal, matorral sin arbolado o suelo desnudo, elegir su familia o ponderar fracciones observadas.
+- Evidencia: Fracciones y estructura de la vegetación; no inventar porcentajes internos de un mosaico agregado.
+
+### 351 · Playa, duna o arenal
+
+- Familias CLC: 331. Inicial: 33110. Estado: Perfil coincidente.
+- Alternativas SNCZI: 33110.
+- P₀ <3 %: 152 / 152 / 152 / 152; ≥3 %: 152 / 152 / 152 / 152.
+- Decisión: 33110 arenal/playa/duna; P₀=152 mm tabulado. No confundir con rambla pedregosa ni playa rocosa.
+- Evidencia: Verificar sustrato arenoso y continuidad, especialmente playas fluviales.
+
+### 352 · Roquedo
+
+- Familias CLC: 331,332. Inicial: 33200. Estado: Condicionada.
+- Alternativas SNCZI: 33200, 33210, 33220, 33230, 33120.
+- P₀ <3 %: 2–15 / 2–8 / 2–6 / 2–5; ≥3 %: 2–15 / 2–8 / 2–6 / 2–4.
+- Decisión: 33200/33210 roca desnuda, 33220 canchal/afloramiento, 33230 lava, 33120 cauce torrencial pedregoso.
+- Evidencia: Litología aflorante y geomorfología; roca fracturada no equivale automáticamente a suelo profundo.
+
+### 353 · Temporalmente desarbolado por incendios
+
+- Familias CLC: 334,324,333. Inicial: ninguna. Estado: Supervisión obligatoria.
+- Alternativas SNCZI: 33400, 32400, 32400-claras, 33300.
+- P₀ <3 %: 15–75 / 8–34 / 6–22 / 4–16; ≥3 %: 15–75 / 8–34 / 6–22 / 4–16.
+- Decisión: 33400 si incendio reciente y quemado identificable; otras familias solo tras recuperación observada. La fecha 2017 no demuestra el estado actual.
+- Evidencia: Incendio fechado, severidad, regeneración y cubierta actual; supervisión obligatoria.
+
+### 354 · Suelo desnudo
+
+- Familias CLC: 331,333. Inicial: 33300. Estado: Condicionada.
+- Alternativas SNCZI: 33300, 33310, 33320, 33330, 33120.
+- P₀ <3 %: 15–58 / 8–25 / 6–12 / 4–7; ≥3 %: 15–24 / 8–14 / 6–8 / 4–6.
+- Decisión: 33300 general, 33310 xeroestepa, 33320 cárcava, 33330 alta montaña; 33120 rambla desnuda. si se verifica roquedo, revisar antes la clase CODIIGE 352.
+- Evidencia: Distinguir erosión activa, suelo mineral, altitud y cauce.
+
+### 411 · Zona húmeda y pantanosa
+
+- Familias CLC: 411,324. Inicial: 41100. Estado: Condicionada.
+- Alternativas SNCZI: 41100, 32400-empantanadas.
+- P₀ <3 %: 2–60 / 2–24 / 2–14 / 2–10; ≥3 %: 2–60 / 2–24 / 2–14 / 2–10.
+- Decisión: 41100 para humedal herbáceo/inundado; 32400-empantanadas solo cuando se demuestra vegetación leñosa de transición.
+- Evidencia: Estado de saturación, permanencia y composición de vegetación; código SNCZI impreso 41000 para la familia de humedales.
+
+### 412 · Turbera
+
+- Familias CLC: 412. Inicial: 41200. Estado: Perfil coincidente.
+- Alternativas SNCZI: 41200.
+- P₀ <3 %: 248 / 99 / 25 / 16; ≥3 %: 248 / 99 / 25 / 16.
+- Decisión: 41200 turbera y prado turboso. Los valores elevados oficiales no deben reinterpretarse como capacidad de almacenamiento universal de turba saturada.
+- Evidencia: Confirmar turba y no simple humedal; almacenamiento y nivel freático fuera de la equivalencia tabular.
+
+### 413 · Marisma
+
+- Familias CLC: 421. Inicial: 42100. Estado: Perfil coincidente.
+- Alternativas SNCZI: 42100.
+- P₀ <3 %: 2 / 2 / 2 / 2; ≥3 %: 2 / 2 / 2 / 2.
+- Decisión: 42100 marisma costera o bajo influencia mareal/fluvial. Humedal continental no mareal corresponde a 411.
+- Evidencia: Localización e influencia mareal.
+
+### 414 · Salina
+
+- Familias CLC: 422. Inicial: 42200. Estado: Perfil coincidente.
+- Alternativas SNCZI: 42200.
+- P₀ <3 %: 5 / 5 / 5 / 5; ≥3 %: 5 / 5 / 5 / 5.
+- Decisión: 42200 salinas; no confundir con estepa salina natural ni lámina de agua.
+- Evidencia: Actividad y salinidad/evaporación, distinguir terreno de depósito.
+
+### 511 · Curso de agua
+
+- Familias CLC: 511. Inicial: 51110. Estado: Perfil coincidente.
+- Alternativas SNCZI: 51110, 51120.
+- P₀ <3 %: 0 / 0 / 0 / 0; ≥3 %: 0 / 0 / 0 / 0.
+- Decisión: 51110 cauce natural y 51120 canal tienen P₀ cero. El código es de cubierta de agua, no una relación lluvia-caudal directa en todo el cauce.
+- Evidencia: Comprobar cauce seco con sedimentos si se estudia otro momento.
+
+### 512 · Lago o laguna
+
+- Familias CLC: 512,521. Inicial: 51210. Estado: Perfil coincidente.
+- Alternativas SNCZI: 51210, 52100.
+- P₀ <3 %: 0 / 0 / 0 / 0; ≥3 %: 0 / 0 / 0 / 0.
+- Decisión: 51210 lago/laguna continental y 52100 laguna costera comparten P₀ cero.
+- Evidencia: Origen y conexión costera; el almacenamiento requiere modelo independiente.
+
+### 513 · Embalse
+
+- Familias CLC: 512. Inicial: 51220. Estado: Perfil coincidente.
+- Alternativas SNCZI: 51220.
+- P₀ <3 %: 0 / 0 / 0 / 0; ≥3 %: 0 / 0 / 0 / 0.
+- Decisión: 51220 embalse, P₀ cero; no describe laminación, volumen disponible ni desagüe.
+- Evidencia: Identificar vaso y gestión de almacenamiento.
+
+### 514 · Lámina de agua artificial
+
+- Familias CLC: 511,512. Inicial: 51220. Estado: Perfil coincidente.
+- Alternativas SNCZI: 51220, 51210, 51120.
+- P₀ <3 %: 0 / 0 / 0 / 0; ≥3 %: 0 / 0 / 0 / 0.
+- Decisión: 51220/51210/51120 son equivalentes hidrológicos tabulados para superficie libre de agua artificial. No transformar balsas completas en un único coeficiente de salida.
+- Evidencia: Diferenciar agua de taludes, cubiertas o edificios anexos.
+
+### 515 · Mar
+
+- Familias CLC: 523. Inicial: 52300. Estado: Perfil coincidente.
+- Alternativas SNCZI: 52300.
+- P₀ <3 %: 0 / 0 / 0 / 0; ≥3 %: 0 / 0 / 0 / 0.
+- Decisión: 52300 mar, cero tabulado. No es una superficie terrestre generadora de escorrentía del proyecto.
+- Evidencia: Revisar máscara de divisoria litoral.
+
+### 516 · Glaciar o nieve perpetua
+
+- Familias CLC: 335. Inicial: 33500. Estado: Perfil coincidente.
+- Alternativas SNCZI: 33500.
+- P₀ <3 %: 0 / 0 / 0 / 0; ≥3 %: 0 / 0 / 0 / 0.
+- Decisión: 33500 glaciar/nieve permanente, cero tabulado. Fusión y almacenamiento nival precisan un modelo distinto.
+- Evidencia: Distinguir nieve temporal; el P₀ no es un modelo de deshielo.

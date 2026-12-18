@@ -39,11 +39,47 @@ class WfsTests(unittest.TestCase):
         for code in (220,353,999):
             self.assertIsNone(default_rule(tagged(code)))
             self.assertTrue(needs_justification(tagged(code)))
-        self.assertEqual(profile_status(tagged(312)),'stable')
+        self.assertEqual(profile_status(tagged(312)),'provisional')
         self.assertEqual(profile_status(tagged(210)),'provisional')
-        self.assertEqual(default_rule(tagged(150)),'24223')
+        self.assertEqual(default_rule(tagged(150)),'21210-R')
         self.assertNotIn('12100-granjas',candidate_rules(tagged(130)))
         self.assertNotIn('23100',candidate_rules(tagged(320)))
+
+    def test_documentary_hydrological_review(self):
+        from caumax_consulta.siose_wfs_validation import AUDIT, profile_ranges, rows
+        self.assertEqual(set(AUDIT),set(CATALOG))
+        self.assertEqual(len(rows()),46)
+        for c in CATALOG:
+            keys=candidate_rules(tagged(c))
+            # Every table range is exactly the enumerated range for that slope and soil.
+            for j,(lo,hi) in enumerate(profile_ranges(c)):
+                values=[(RULES[k].flat.values+RULES[k].steep.values)[j] for k in keys]
+                self.assertEqual((lo,hi),(min(values),max(values)),c)
+            self.assertTrue(AUDIT[c][1] and AUDIT[c][2])
+        self.assertEqual(profile_status(tagged(130)),'stable')
+        self.assertIn('11100',candidate_rules(tagged(113)))
+        self.assertIn('12110',candidate_rules(tagged(171)))
+        self.assertNotIn('21100-viveros',candidate_rules(tagged(210)))
+        self.assertIn('21100-viveros',candidate_rules(tagged(122)))
+        self.assertIn('24110',candidate_rules(tagged(250)))
+        self.assertIn('24120',candidate_rules(tagged(250)))
+        self.assertIn('24230-R',candidate_rules(tagged(210)))
+        self.assertIn('22223',candidate_rules(tagged(220)))
+        self.assertIn('22100',candidate_rules(tagged(236)))
+        self.assertIn('22300',candidate_rules(tagged(236)))
+        # Retain the target SNCZI values, even where an external local
+        # SIOSE–CLC methodology supplies a different P0 table.
+        self.assertEqual(RULES['33110'].flat.values,(152,152,152,152))
+        self.assertEqual(RULES['12400'].flat.values,(24,14,8,6))
+        self.assertEqual(RULES['21100-cereales-R'].flat.values,(34,21,14,12))
+
+        for c in (311,312,313):
+            self.assertIn('32400-claras',candidate_rules(tagged(c)))
+            self.assertEqual(profile_ranges(c)[2],(8,31))
+        self.assertEqual(profile_ranges(233)[2],(19,19))
+        self.assertEqual(profile_ranges(234)[6],(15,15))
+        self.assertEqual(profile_ranges(320)[5],(14,33))
+        self.assertEqual(profile_ranges(150)[2],(8,22))
 
     def test_overlap_hidden_by_gap_rejected(self):
         data,_=parse_page(sample([(312,100)]),lambda:False)

@@ -32,10 +32,10 @@ XLINK = '{http://www.w3.org/1999/xlink}href'
 # Ordered candidates; first is an explicit provisional choice, never an
 # observed SNCZI subtype. 353 (burnt) deliberately needs human confirmation.
 CATALOG = {
-111:('Casco','11100 11200'),112:('Ensanche','11200 11100'),113:('Discontinuo','11200 11210 11220'),114:('Zona verde urbana','14100'),
-121:('Instalación agrícola o ganadera','12100-granjas 12100'),122:('Instalación forestal','12100 12120 21100-viveros'),123:('Extracción minera','13100'),130:('Industrial','12110 12100'),140:('Servicio dotacional','12120 14200 14100'),150:('Asentamiento agrícola y huerta','24223 24221 21210 11200'),161:('Red viaria o ferroviaria','12200 12220'),162:('Puerto','12300'),163:('Aeropuerto','12400'),171:('Infraestructura de suministro','12120 12100'),172:('Infraestructura de residuos','13200 12120'),
-210:('Cultivo herbáceo','21100 21210 21300'),220:('Invernadero','21210 21220'),231:('Frutal cítrico','22221 22210'),232:('Frutal no cítrico','22210 22223 22222'),233:('Viñedo','22100 22110 22120'),234:('Olivar','22300 22310 22320'),235:('Otros cultivos leñosos','22200 22210 22223'),236:('Combinación de cultivos leñosos','24212 24222 24230'),240:('Prado','23100 24330'),250:('Combinación de cultivos','24230 24211 24213 24221 24223'),260:('Combinación de cultivos con vegetación','24310 24320 24330 24400 24410 24420'),
-311:('Bosque de frondosas','31100 31110 31120 31130 31140 31150 31160'),312:('Bosque de coníferas','31200 31210 31220'),313:('Bosque mixto','31300'),320:('Pastizal o herbazal','32100 32110 32111 32112 32121 32122'),330:('Matorral','32300 32311 32312 32200 32210 32220 32320'),340:('Combinación de vegetación','32400 32410 32420 32430 32100 32110 32111 32112 32121 32122 32300 32311 32312 32200 32210 32220 32320 33300'),351:('Playa, duna o arenal','33110'),352:('Roquedo','33200 33210 33220 33230 33120'),353:('Temporalmente desarbolado por incendios','33400 32400 33300'),354:('Suelo desnudo','33300 33310 33320 33330 33200 33120'),
+111:('Casco','11100 11200'),112:('Ensanche','11200 11100'),113:('Discontinuo','11200 11210 11220 11100'),114:('Zona verde urbana','14100'),
+121:('Instalación agrícola o ganadera','12100-granjas 12100'),122:('Instalación forestal','12100 12120 21100-viveros'),123:('Extracción minera','13100'),130:('Industrial','12110'),140:('Servicio dotacional','12120 14200 14210 14220 14100'),150:('Asentamiento agrícola y huerta','21210 24223 11200'),161:('Red viaria o ferroviaria','12200 12210 12220'),162:('Puerto','12300'),163:('Aeropuerto','12400'),171:('Infraestructura de suministro','12120 12100 12110'),172:('Infraestructura de residuos','13200 12120'),
+210:('Cultivo herbáceo','21100 21210 21300 24230'),220:('Invernadero','21210 21220 21100-hortalizas-R 21100-hortalizas-N 22210 22223'),231:('Frutal cítrico','22221 22210'),232:('Frutal no cítrico','22210 22223 22222'),233:('Viñedo','22100 22110 22120'),234:('Olivar','22300 22310 22320'),235:('Otros cultivos leñosos','22200 22210 22223'),236:('Combinación de cultivos leñosos','24212 24222 24230 22100 22210 22223 22300'),240:('Prado','23100 24330'),250:('Combinación de cultivos','24230 24211 24213 24221 24223 24110 24120'),260:('Combinación de cultivos con vegetación','24310 24320 24330 24400 24410 24420'),
+311:('Bosque de frondosas','31100 31110 31120 31130 31140 31150 31160 32410 32400-claras'),312:('Bosque de coníferas','31200 31210 31220 32420 32400-claras'),313:('Bosque mixto','31300 32430 32400-claras'),320:('Pastizal o herbazal','32100 32110 32111 32112 32121 32122'),330:('Matorral','32300 32311 32312 32200 32210 32220 32320'),340:('Combinación de vegetación','32400 32410 32420 32430 32100 32110 32111 32112 32121 32122 32300 32311 32312 32200 32210 32220 32320 33300'),351:('Playa, duna o arenal','33110'),352:('Roquedo','33200 33210 33220 33230 33120'),353:('Temporalmente desarbolado por incendios','33400 32400 33300'),354:('Suelo desnudo','33300 33310 33320 33330 33120'),
 411:('Zona húmeda y pantanosa','41100 32400-empantanadas'),412:('Turbera','41200'),413:('Marisma','42100'),414:('Salina','42200'),511:('Curso de agua','51110 51120'),512:('Lago o laguna','51210 52100'),513:('Embalse','51220'),514:('Lámina de agua artificial','51220 51210 51120'),515:('Mar','52300'),516:('Glaciar o nieve perpetua','33500'),
 }
 
@@ -57,6 +57,10 @@ def candidate_rules(code):
     # Exact SNCZI subtypes must remain consistent with the CODIIGE
     # description: a reused numeric code is not itself proof of a subtype.
     n=int(code)-OFFSET
+    if n in (210, 220):
+        # CODIIGE defines nurseries as installations 122; no automatic zero
+        # from the reused 21100 code in the herbaceous/greenhouse families.
+        result=[k for k in result if k!='21100-viveros']
     if n != 121:
         result=[k for k in result if k!='12100-granjas']
     if n == 240:

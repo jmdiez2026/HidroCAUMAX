@@ -559,6 +559,10 @@ class SioseControls:
                 saved=choices.get(k)
                 if prior.startswith(('Provisional WFS','Perfil P₀ coincidente')):
                     saved=None
+                elif saved and saved not in candidate_rules(k[0]) and not prior.strip():
+                    # Historical manual confirmation is not enough for a
+                    # rule whose thematic relation was revised subsequently.
+                    missing.append(k);continue
                 value=saved or default_rule(k[0])
                 if not value:
                     missing.append(k);continue
@@ -646,6 +650,9 @@ class SioseControls:
             'Denominación','Estado',*abcd,'Alternativas SNCZI','Contexto necesario'),summary)
         add_tab('Variantes SNCZI',('Código','Cubierta WFS','Regla','CLC SNCZI','Denominación','Estado',
             *abcd,'Laboreo'),detail)
+        from .siose_wfs_validation import rows as audit_rows
+        add_tab('Validación hidrológica',('Código','Cubierta WFS','Familias CLC','Regla propuesta','Estado',
+            *abcd,'Justificación','Información para confirmar'),audit_rows())
         add_tab('Catálogo SIOSE nativo',('Código','Cubierta','CODIIGE posibles','CLC SNCZI posibles',
             'Reglas','Contexto necesario'),native)
         button=QDialogButtonBox(QDialogButtonBox.Close,dlg)

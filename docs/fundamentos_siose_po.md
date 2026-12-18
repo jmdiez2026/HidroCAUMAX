@@ -1,6 +1,6 @@
 # Cálculo de P₀ con SIOSE AR: método y equivalencias
 
-**Versión 1.0.191 · 18/12/2026.**
+**Versión 1.0.192 · 18/12/2026.**
 
 El WMS de ocupación del suelo se emplea para visualización. Para calcular P₀ se consulta el WFS INSPIRE oficial del IGN, que entrega geometrías y porcentajes del mosaico de SIOSE AR 2017 con nomenclatura CODIIGE. No es necesario descargar el GeoPackage provincial. La nomenclatura nativa de SIOSE contiene atributos que no se recuperan necesariamente de CODIIGE: las correspondencias nativas de la matriz son alternativas compatibles, no códigos observados.
 
@@ -8,12 +8,12 @@ El WMS de ocupación del suelo se emplea para visualización. Para calcular P₀
 
 | Estado de las clases WFS | Número |
 |---|---:|
-| Perfil P₀ idéntico entre las alternativas catalogadas | 21 |
-| Propuesta provisional: alternativas con distinto P₀ | 23 |
+| Perfil P₀ idéntico entre las alternativas catalogadas | 18 |
+| Propuesta provisional: alternativas con distinto P₀ | 26 |
 | Supervisión obligatoria | 2 |
 | Total | 46 |
 
-Se documentan 160 reglas alternativas SNCZI y 62 clases SIOSE nativas. Las clases 220 (invernaderos), 353 (incendios) y cualquier código desconocido requieren una decisión del usuario. Las demás propuestas no se consideran aprobadas hasta que haya una decisión expresa. «Estable» significa que las alternativas catalogadas comparten el perfil P₀; no es una equivalencia oficial ni una garantía de exactitud temática. La tabla permite examinar los criterios de pendiente, laboreo y grupo hidrológico aplicables.
+Se documentan 178 reglas alternativas SNCZI y 62 clases SIOSE nativas. Las clases 220 (invernaderos), 353 (incendios) y cualquier código desconocido requieren una decisión del usuario. Las demás propuestas no se consideran aprobadas hasta que haya una decisión expresa. «Estable» significa que las alternativas catalogadas comparten el perfil P₀; no es una equivalencia oficial ni una garantía de exactitud temática. La tabla permite examinar los criterios de pendiente, laboreo y grupo hidrológico aplicables.
 
 El motor combina polígonos, porcentajes de cobertura, MDT y grupos hidrológicos seleccionados (HYSOGs o IGME experimental). En los mosaicos se asume que las fracciones declaradas son representativas del reparto del polígono, sin deducir la localización exacta de cada componente. Recortar y rasterizar a una malla más fina no aumenta por sí solo el detalle temático de SIOSE ni de las fuentes de grupos hidrológicos. Se calcula el P₀ medio sobre la superficie válida dentro de la divisoria; las decisiones, la cobertura y los avisos deben acompañar el resultado. La alternativa [IGME](fundamentos_grupos_hidrologicos.md) no está calibrada para infiltración superficial.
 
@@ -26,8 +26,10 @@ El motor combina polígonos, porcentajes de cobertura, MDT y grupos hidrológico
 
 ## Matrices y referencias
 
-- [HidroCAUMAX_Equivalencias_SIOSE_WFS_v2.xlsx](HidroCAUMAX_Equivalencias_SIOSE_WFS_v2.xlsx)
-- [HidroCAUMAX_Equivalencias_SIOSE_WFS_v2.pdf](HidroCAUMAX_Equivalencias_SIOSE_WFS_v2.pdf)
+- [Revisión por clase, criterios de elección y rangos de P₀](validacion_equivalencias_siose_wfs.md)
+
+- [HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.xlsx](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.xlsx)
+- [HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.pdf](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.pdf)
 - [IGN · WFS INSPIRE Ocupación del suelo](https://servicios.idee.es/wfs-inspire/ocupacion-suelo)
 - [IDEE · Guía de transformación CODIIGE-CT v2.4 (2018), anexo B](https://www.idee.es/resources/documentos/Guia_transformacion_CODIIGE-CT.pdf)
 - [IGN · SIOSE AR: tablas de coberturas, usos y atributos](https://www.siose.es/documents/d/guest/tablas_coberturas_usos_atributos)
