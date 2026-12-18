@@ -348,8 +348,11 @@ def build(source: Path, output: Path, tag: str | None = None,
     changelog = source/'CHANGELOG.md'
     changes = changelog.read_text(encoding='utf-8') if changelog.is_file() else ''
     # Keep the full history in the ZIP and only the current entry on GitHub.
-    if changes.startswith(f'# HidroCAUMAX {version} '):
-        changes = changes.partition('\n# HidroCAUMAX ')[0]
+    header = re.search(r'(?m)^# HidroCAUMAX ' + re.escape(version) + r'(?=[ \t]|$)', changes)
+    changes = changes[header.start():].partition('\n# HidroCAUMAX ')[0] if header else ''
+    # Keep room for installation and integrity information in the release body.
+    if len(changes.encode('utf-8')) > 100000:
+        changes = f'Historial completo en [CHANGELOG.md](https://github.com/{repository}/blob/{tag}/src/{PLUGIN_ID}/CHANGELOG.md).'
     public_version = tag if tag == 'v1.0' else version
     dependency = 'Instala y activa CAUMAX 3.0 por separado en el mismo perfil de QGIS.'
     notes = (f'HidroCAUMAX {public_version} para QGIS 3.34–3.99.\n\n'
@@ -411,3 +414,4 @@ def main() -> None:
 
 if __name__ == '__main__':
     main()
+

@@ -116,19 +116,26 @@ class BasinAnalysisTabTests(unittest.TestCase):
     def _assert_runoff_page(self, hydrology, expected_soils):
         self.assertTrue(hydrology.p0_group.isVisible())
         self.assertTrue(hydrology.soil_groups_box.isVisible())
-        self.assertEqual(hydrology.soil_groups_box.title(), 'Grupos hidrológicos HYSOGs')
-        self.assertEqual(hydrology.layout().indexOf(hydrology.soil_groups_box),
-                         hydrology.layout().indexOf(hydrology.clc2000_widget) + 1)
-        for control in (hydrology.soil_groups_clip_button, hydrology.soil_groups_export_button):
-            self.assertTrue(hydrology.soil_groups_box.isAncestorOf(control))
+        groups = hydrology.group_comparison
+        self.assertIs(groups, hydrology.soil_groups_box)
+        self.assertEqual(groups.checks['hysogs'].accessibleName(), 'Grupos hidrológicos HYSOGs')
+        self.assertEqual(groups.checks['igme'].accessibleName(), 'Grupos hidrológicos IGME-Permeabilidad')
+        self.assertTrue(groups.buttons.exclusive())
+        self.assertTrue(groups.checks['hysogs'].isChecked())
+        self.assertTrue(groups.table.isVisible())
+        pair = hydrology.layout().itemAt(hydrology.layout().indexOf(groups) - 1).layout()
+        self.assertIs(pair.itemAt(0).widget(), hydrology.siose_widget)
+        self.assertIs(pair.itemAt(1).widget(), hydrology.clc2000_widget)
+        self.assertTrue(groups.isAncestorOf(hydrology.soil_groups_clip_button))
+        self.assertTrue(hydrology.soil_groups_export_button.isHidden())
         panel = hydrology._internal_panel
-        self.assertTrue(panel.details_button.isVisible())
-        self.assertTrue(panel.rules_button.isVisible())
-        self.assertEqual(panel.rules_button.height(), panel.details_button.height())
-        self.assertLess(panel.details_button.geometry().right(), panel.rules_button.x())
-        for section in hydrology.po_reference_panels.values():
-            self.assertFalse(section.isVisible())
-            self.assertEqual(panel.layout().indexOf(section), -1)
+        self.assertTrue(panel.details_button.isHidden())
+        self.assertFalse(panel.rules_button.isVisible())
+        active = hydrology.selected_po_source()
+        self.assertIn(active, ('miteco500', 'adr100'))
+        for source,section in hydrology.po_reference_panels.items():
+            self.assertEqual(section.isVisible(), source == active)
+            self.assertTrue(section.details_button.isHidden())
         self.assertFalse(hydrology.rainfall_group.isVisible())
         self.assertFalse(hydrology.rainfall_table.isVisible())
         self.assertFalse(hydrology.plots.isVisible())
@@ -139,14 +146,14 @@ class BasinAnalysisTabTests(unittest.TestCase):
         prefix = 'po' if hydrology.selected_po_source() == 'adr100' else 'po_miteco'
         for control in (hydrology.p0_label, hydrology.p0_statistics_label,
                         hydrology.po_miteco_label, hydrology.po_miteco_statistics_label,
-                        hydrology.soil_groups_clip_button, hydrology.soil_groups_export_button,
+                        hydrology.soil_groups_clip_button,
                         *(getattr(hydrology, prefix + '_' + suffix) for suffix in
-                          ('clip_button', 'ramp_button', 'export_button', 'buffer_check', 'edit_button'))):
+                          ('ramp_button', 'export_button', 'buffer_check', 'edit_button'))):
             self.assertTrue(control.isVisible())
         table = hydrology.soil_groups_table
         self.assertFalse(table.isVisible())
         self.assertFalse(hydrology.clc2000_widget.table.isVisible())
-        self.assertTrue(hydrology.po_internal_table.isVisible())
+        self.assertFalse(hydrology.po_internal_table.isVisible())
         self.assertTrue(hydrology.po_source_checks['internal'].isVisible())
         self.assertEqual(table.rowCount(), 2)
         self.assertEqual({table.item(row, 0).text(): table.item(row, 2).text()
@@ -722,3 +729,4 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 QTest.mouseClick(frequency.plot, Qt.LeftButton,
                                  pos=frequency.plot.coordinate(period, 21.07).toPoint())
                 self.assertEqual(frequency.table.currentRow(), ordinary_row)
+

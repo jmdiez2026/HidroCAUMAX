@@ -1,3 +1,21 @@
+# HidroCAUMAX 1.0.195 · Publicación de las mejoras de P₀ (18/12/2026)
+
+- Se distribuyen las mejoras de CLC y SIOSE AR de las revisiones 1.0.192 a 1.0.194. Se ponderan los usos por superficie en celdas mixtas y se comprueba la concordancia entre el ráster, la tabla y la superficie válida.
+- Se limita la descripción de la publicación al apartado correspondiente a cada versión. El ZIP conserva el historial íntegro.
+- Se sincronizan los enlaces de instalación y las comprobaciones de las tarjetas de grupos hidrológicos y tablas de P₀. Sigue pendiente el contraste con cuencas reales.
+
+# HidroCAUMAX 1.0.194 · Precisión geométrica
+
+- Cálculo de fracciones de uso en todas las mallas, detección de solapes y tratamiento independiente del buffer. Aviso sobre viveros e irrigación en la tabla SNCZI histórica.
+
+# HidroCAUMAX 1.0.193 · Evidencias auxiliares
+
+- Se admite evidencia cartográfica auxiliar para revisar equivalencias SIOSE sin alterar la geometría ni los porcentajes de composición.
+
+# HidroCAUMAX 1.0.192 · Equivalencias de usos
+
+- Matrices de correspondencia SIOSE AR–CLC–SNCZI v3 con perfiles alternativos para supervisión.
+
 # HidroCAUMAX 1.0.191 · P₀ SIOSE AR y equivalencias supervisadas (18/12/2026)
 
 - Revisión del catálogo WFS CODIIGE con la guía IDEE: 46 clases, 160 reglas alternativas SNCZI, 21 clases con perfil P₀ estable entre las alternativas catalogadas, 23 con propuesta provisional y 2 con supervisión obligatoria (invernaderos e incendios). Las clases desconocidas también requieren supervisión.

@@ -440,6 +440,24 @@ class ReleasePackagingTests(unittest.TestCase):
         with self.assertRaises(SyntaxError):
             self.build()
 
+    def test_release_notes_never_include_all_legacy_history(self):
+        old = '# HidroCAUMAX 1.2.1 · anterior\n' + 'x'*130000
+        for current in ('', '# HidroCAUMAX 1.2.2 · nueva\n', '# HidroCAUMAX 1.2.2 · nueva\n' + 'ñ'*130000):
+            with self.subTest(length=len(current)):
+                (self.source/'CHANGELOG.md').write_text(current+'\n'+old, encoding='utf-8')
+                with tempfile.TemporaryDirectory() as temp:
+                    output = Path(temp)
+                    manifest = builder.build(self.source,output)
+                    notes = (output/'release_notes.md').read_text(encoding='utf-8')
+                    self.assertLess(len(notes.encode('utf-8')),125000)
+                    self.assertNotIn('anterior',notes)
+                    self.assertIn(manifest['sha256'],notes)
+                    self.assertIn(manifest['index_url'],notes)
+                    if len(current)>100000:
+                        self.assertIn('CHANGELOG.md',notes)
+                    elif current:
+                        self.assertIn('nueva',notes)
+
     def test_new_publisher_accepts_a_pinned_zip_only_legacy_builder_signature(self):
         self.build()
         calls=[]
@@ -865,3 +883,4 @@ class WindowsReleasePublishingTests(ReleasePublishingTests):
 
 if __name__=='__main__':
     unittest.main()
+
