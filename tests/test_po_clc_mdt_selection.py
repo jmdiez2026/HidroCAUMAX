@@ -1,4 +1,4 @@
-"""CLC selects MDT25 on a user's click, not during session/MDT restoration."""
+"""Each Po source selects its default MDT on a user's click, not during session/MDT restoration."""
 import unittest
 from unittest.mock import Mock, patch
 
@@ -36,7 +36,7 @@ class ClcMdtSelectionTests(unittest.TestCase):
             select.assert_called_once_with('25')
             self.assertTrue(d.resolution_checkboxes['25'].isChecked())
             self.assertFalse(d.resolution_checkboxes['500'].isChecked())
-            self.assertFalse(d._clc_mdt25_pending)
+            self.assertFalse(d._po_mdt_pending)
             self.assertFalse(d._po_auto_preview.initial_pending)
 
     def test_cached_mdt25_is_actually_applied_and_user_can_then_choose_5(self):
@@ -102,22 +102,55 @@ class ClcMdtSelectionTests(unittest.TestCase):
         d._resolution_discovering = True
         with patch.object(d, '_select_resolution') as select:
             self.click_clc()
-            self.assertTrue(d._clc_mdt25_pending)
+            self.assertTrue(d._po_mdt_pending)
             select.assert_not_called()
             d._resolution_options(self.controller.options)
             QCoreApplication.processEvents()
             select.assert_called_once_with('25')
-            self.assertFalse(d._clc_mdt25_pending)
+            self.assertFalse(d._po_mdt_pending)
 
-    def test_switching_source_cancels_deferred_default(self):
+    def test_latest_click_wins_during_discovery(self):
         d = self.dialog
+        d._active_resolution_key = '5'
+        d._resolution_options(self.controller.options)
         d._resolution_discovering = True
         with patch.object(d, '_select_resolution') as select:
             self.click_clc()
             self.w.po_source_checks['adr100'].click()
-            self.assertFalse(d._clc_mdt25_pending)
+            self.assertEqual(d._po_mdt_pending, ('adr100', '25'))
+            self.w.po_source_checks['miteco500'].click()
+            self.assertEqual(d._po_mdt_pending, ('miteco500', '500'))
             d._resolution_options(self.controller.options)
             QCoreApplication.processEvents()
+            select.assert_called_once_with('500')
+            self.assertFalse(d._po_mdt_pending)
+
+    def test_four_defaults_and_manual_restore(self):
+        d = self.dialog
+        for source, target in [('adr100','25'),('miteco500','500'),('siose','25'),('internal','25')]:
+            with self.subTest(source=source), patch.object(d, '_select_resolution') as select:
+                d._active_resolution_key = '5'
+                d._resolution_options(self.controller.options)
+                self.w.po_source_checks[source].click()
+                select.assert_called_once_with(target)
+                self.assertEqual(self.w.selected_po_source(), source)
+                self.assertEqual([k for k,c in d.resolution_checkboxes.items() if c.isChecked()], [target])
+                self.assertFalse(d._po_auto_preview.initial_pending)
+                select.reset_mock()
+                d._resolution_options(self.controller.options)
+                self.w.set_po_source(source)
+                self.assertTrue(d.resolution_checkboxes['5'].isChecked())
+                select.assert_not_called()
+
+    def test_switching_between_25m_sources_preserves_current_basin(self):
+        d = self.dialog
+        d._active_resolution_key = '25'
+        d._resolution_options(self.controller.options)
+        with patch.object(d, '_select_resolution') as select:
+            for source in ('adr100','siose','internal'):
+                self.w.po_source_checks[source].click()
+                self.assertEqual(self.w.selected_po_source(), source)
+                self.assertTrue(d.resolution_checkboxes['25'].isChecked())
             select.assert_not_called()
 
     def test_unavailable_25_keeps_current_mdt_with_warning(self):
@@ -126,7 +159,7 @@ class ClcMdtSelectionTests(unittest.TestCase):
         d._resolution_options(self.controller.options)
         with patch.object(d, '_select_resolution') as select:
             self.click_clc()
-            self.assertFalse(d._clc_mdt25_pending)
+            self.assertFalse(d._po_mdt_pending)
             self.assertTrue(d.resolution_checkboxes['500'].isChecked())
             self.bar.pushMessage.assert_called_once()
             select.assert_not_called()

@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.198 · MDT predeterminado por capa de P₀ (18/12/2026)
+
+- En Umbral Po, al seleccionar MITECO se activa el MDT de 500 × 500 m. AdrLBallesteros, HidroCAUMAX CLC y SIOSE AR activan el de 25 × 25 m.
+- Se puede elegir otra resolución después. La restauración del proyecto conserva la elección guardada. Si falta el MDT solicitado, se avisa y se mantiene el activo.
+- Los rásteres de referencia MITECO y AdrLBallesteros mantienen sus resoluciones originales de 500 y 100 m.
+
 # HidroCAUMAX 1.0.197 · Accesos por superficie de cuenca (18/12/2026)
 
 - En la barra principal, «Cuenca > 50 km²» abre el mapa de máximos y «Cuenca ≤ 50 km²» abre el método racional. Se conservan los iconos, las acciones originales de CAUMAX y los cálculos.

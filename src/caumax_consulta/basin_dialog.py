@@ -318,7 +318,7 @@ class BasinDialog(QDialog):
         self._drainage_timer.timeout.connect(self._prepare_drainage)
         self._resolution_controller = None
         self._active_resolution_key = None
-        self._clc_mdt25_pending = False
+        self._po_mdt_pending = None
         self._resolution_pending = False
         self._mdt2_request = None
         self._saving_project = False
@@ -546,10 +546,12 @@ class BasinDialog(QDialog):
         self.basin_hydrology_widget.po_source_auto_scale_requested.connect(
             lambda source: self._reset_clip_scale(self._po_kind(source)))
         self.basin_hydrology_widget.po_source_changed.connect(self._po_source_changed)
-        # Only a click by the user defaults CLC to MDT25. Restoring a saved
-        # source after a manual MDT change must not force a return to 25 m.
-        self.basin_hydrology_widget.po_source_checks['internal'].clicked.connect(
-            self._clc_po_clicked)
+        # Apply defaults only on user clicks. Restoring a project or changing
+        # the MDT manually must preserve the user's chosen resolution.
+        for source, target in (('miteco500', '500'), ('adr100', '25'),
+                               ('internal', '25'), ('siose', '25')):
+            self.basin_hydrology_widget.po_source_checks[source].clicked.connect(
+                lambda checked, src=source, key=target: self._po_mdt_clicked(src, key, checked))
         self.basin_hydrology_widget.pd_clip_requested.connect(
             lambda period: self._toggle_official_crop('pd', period))
         self.basin_hydrology_widget.pd_export_requested.connect(self._export_pd_clip)
@@ -1933,7 +1935,7 @@ class BasinDialog(QDialog):
         self._refresh_basin_hydrology_controls()
 
     def _setup_resolutions(self, resolution_state=None):
-        self._clc_mdt25_pending = False
+        self._po_mdt_pending = None
         self._close_outlet_selection()
         self._mdt2_request = None
         from .resolution_controller import ResolutionController, base_variant_key
@@ -2216,8 +2218,8 @@ class BasinDialog(QDialog):
         return {'po': 'p0_result', 'po500': 'po_miteco_result', 'po_internal': 'po_internal_result', 'po_siose': 'po_siose_result'}[kind]
 
     def _po_source_changed(self, source):
-        if source != 'internal':
-            self._clc_mdt25_pending = False
+        if self._po_mdt_pending and source != self._po_mdt_pending[0]:
+            self._po_mdt_pending = None
         self._map_data = {}
         self._restored = False
         if source == 'internal':
@@ -2225,42 +2227,37 @@ class BasinDialog(QDialog):
         elif source != 'siose' and not self._crop_record(self._po_kind(source)):
             self._auto_hydrology_timer.start(0)
 
-    def _clc_po_clicked(self, checked):
+    def _po_mdt_clicked(self, source, target, checked):
         if (not checked or self._disposed or self._saving_project
-                or self.basin_hydrology_widget.selected_po_source() != 'internal'):
+                or self.basin_hydrology_widget.selected_po_source() != source):
             return
-        # The user's explicit selection supersedes the first-entry MITECO
-        # preset, even if its automatic preview timer has not run yet.
         self._po_auto_preview.initial_pending = False
-        self._clc_mdt25_pending = True
-        self._try_clc_mdt25()
+        self._po_mdt_pending = (source, target)
+        self._try_po_mdt_default()
 
-    def _try_clc_mdt25(self):
-        if not self._clc_mdt25_pending:
+    def _try_po_mdt_default(self):
+        if not self._po_mdt_pending:
             return
+        source, target = self._po_mdt_pending
         if (self._disposed or self._saving_project or self.analysis is None
-                or self.basin_hydrology_widget.selected_po_source() != 'internal'):
-            self._clc_mdt25_pending = False
+                or self.basin_hydrology_widget.selected_po_source() != source):
+            self._po_mdt_pending = None
             return
         if self._resolution_controller is None or self._resolution_discovering:
-            # The coverage catalogue is still loading. Resolve the request
-            # when the actual checkboxes become available.
             return
-        self._clc_mdt25_pending = False
-        if self._active_resolution_key == '25' and not self._resolution_pending:
+        self._po_mdt_pending = None
+        if self._active_resolution_key == target and not self._resolution_pending:
             self._po_auto_preview.schedule()
             return
-        choice = self.resolution_checkboxes.get('25')
+        choice = self.resolution_checkboxes.get(target)
         if choice is None or not choice.isEnabled():
             self.iface.messageBar().pushMessage(
-                'HidroCAUMAX', 'No se dispone de MDT25 para esta cuenca. Se conserva el MDT activo.',
+                'HidroCAUMAX', f'No se dispone de MDT{target} para esta cuenca. Se conserva el MDT activo.',
                 level=Qgis.Warning, duration=7)
             self._po_auto_preview.schedule()
             return
-        # Use the same pipeline as manual MDT selection; marking the check
-        # alone would neither delineate the basin nor regenerate the P₀ grid.
         choice.setChecked(True)
-        self._select_resolution('25')
+        self._select_resolution(target)
 
     def _po_action(self, source, action):
         # Ignore a queued button signal from a source which is no longer active.
@@ -3653,8 +3650,8 @@ class BasinDialog(QDialog):
         self._layout_resolution_options()
         self._refresh_outlet_button()
         self._sync_d8_resolution_options()
-        if self._clc_mdt25_pending and not self._resolution_discovering:
-            QTimer.singleShot(0, self._try_clc_mdt25)
+        if self._po_mdt_pending and not self._resolution_discovering:
+            QTimer.singleShot(0, self._try_po_mdt_default)
 
     def _refresh_mdt2_choice(self):
         for key in ('2',):
@@ -4069,8 +4066,8 @@ class BasinDialog(QDialog):
         self._cancel_surface()
 
     def _select_resolution(self, key, *, local_mdt2=None):
-        # A later explicit resolution choice supersedes any deferred CLC default.
-        self._clc_mdt25_pending = False
+        # A later explicit resolution choice supersedes any deferred P₀ default.
+        self._po_mdt_pending = None
         controller = self._resolution_controller
         if self._disposed or self._saving_project or controller is None:
             return

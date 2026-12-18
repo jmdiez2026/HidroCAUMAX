@@ -90,6 +90,10 @@ with TemporaryDirectory() as td:
         assert crops()[0].customProperty(BUFFER_METRES_PROPERTY,0)==0
         assert not w.po_miteco_buffer_check.isChecked()
         print('Entrada pestaña: MITECO 500, sin buffer, visible.')
+        # Discovery is mocked above. Deliver a 500-only catalogue to exercise
+        # the fallback preview until the synthetic fine MDT arrives below.
+        dlg._resolution_options([dict(key='500', resolution=500., available=True),
+                                 dict(key='25', resolution=25., available=False)])
         w.po_source_checks['adr100'].click()
         wait(lambda: only('po'))
         new=clip_layer_path(crops()[0])
