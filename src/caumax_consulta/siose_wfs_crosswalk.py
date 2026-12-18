@@ -9,10 +9,11 @@ from .siose_wfs import CATALOG, candidate_rules, default_rule, tagged, profile_s
 from .siose_ar import NAMES, RULES, candidate_keys
 
 # Candidate native covers; attributes/uses are needed for refinement.
+# CODIIGE-CT Annex B includes nut crops (native 224) in 232, not residual 235.
 NATIVE = {
 111:'101 104 111',112:'101 102 104 111',113:'101 102 104 121 122',114:'102',
 121:'101 104 111 121',122:'101 104 111 200 210',123:'132',130:'101 104 111',140:'101 102 104 112',150:'101 104 210 222 223 280',161:'140 141 142 143 144 145',162:'104 111 511 523',163:'104 111 300',171:'101 104 111',172:'133 101 104',
-210:'200 210 280',220:'210 280',231:'222',232:'223 224',233:'231',234:'232',235:'241 224',236:'251 252 253 254 255 256 257 258 259 260',240:'290',250:'200 210 222 223 224 231 232 241 251 252 253 254 255 256 257 258 259 260 280 290',260:'200 210 290 300 301 302 310 320',
+210:'200 210 280',220:'210 280',231:'222',232:'223 224',233:'231',234:'232',235:'241',236:'251 252 253 254 255 256 257 258 259 260',240:'290',250:'200 210 222 223 224 231 232 241 251 252 253 254 255 256 257 258 259 260 280 290',260:'200 210 290 300 301 302 310 320',
 311:'310 312 313',312:'316 310',313:'310 312 313 316',320:'300 290',330:'320 301',340:'301 302 310 312 313 316 320 300',351:'331',352:'330 351 354',353:'300 310 312 313 316 320 330',354:'330 121 122',411:'400',412:'412',413:'421',414:'423',511:'511 515',512:'513',513:'514',514:'105 106 515',515:'523',516:'335',}
 CONTEXT={
 111:'Densidad urbana y grado de sellado',112:'Densidad y proporción de zonas permeables',113:'Densidad, jardines y espacios abiertos',114:'Zona verde artificial',121:'Uso de parcela ganadera o agrícola',122:'Instalación artificial de actividad forestal, incluido vivero; no bosque anexo',123:'Extracción minera',130:'Actividad industrial y grado de sellado',140:'Dotaciones, deporte y zonas verdes',150:'Huerta de regadío con asentamientos dispersos; verificar fracciones y sellado',161:'Tipo de vía y superficie asociada',162:'Uso portuario',163:'Uso aeroportuario',171:'Tipo de instalación y sellado',172:'Residuo o instalación edificada',

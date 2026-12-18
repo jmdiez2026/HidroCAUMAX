@@ -141,6 +141,51 @@ class AuxiliaryTests(unittest.TestCase):
             self.assertEqual((len(vectors),len(set(vectors))),counts)
             self.assertEqual(tuple(max(col)-min(col) for col in zip(*vectors)),spread)
 
+    def test_nuts_and_citrus_native_crosswalk(self):
+        from caumax_consulta.siose_wfs_crosswalk import rows
+        from caumax_consulta.siose_ar import propose
+        summary,_,native=rows()
+        forward={r[0]:r[2] for r in summary}
+        reverse={r[0]:r[2] for r in native}
+        self.assertEqual([forward[c] for c in ('231','232','235')],['222','223 224','241'])
+        self.assertEqual(reverse['224'],'232; 250')
+        for cov,wet in [(222,['22221']),(223,['22223','22222']),(224,['22223'])]:
+            self.assertEqual(propose((cov,(31,))),(['22210'],None))
+            self.assertEqual(propose((cov,(32,))),(wet,None))
+            self.assertEqual(propose((cov,(31,32)))[0],[])
+        self.assertEqual(propose((231,(31,)))[1],'22110')
+        self.assertEqual(propose((232,(32,)))[1],'22320')
+
+    def test_fruit_declaration_is_not_observed_irrigation(self):
+        for code,regime,initial in [(231,'S','22221'),(232,'R','22210'),(235,'S','22200')]:
+            original=inv([('x',self.one,[(code,1.)])])
+            for observed in (None,'2016-01-01','2026-03-01'):
+                doc={'features':{'x':{'observation_date':observed}},
+                     'auxiliary_clc2018':data([('222',self.one)]),
+                     'auxiliary_sigpac':data([(regime+':2026',self.one)])}
+                key=refine_inventory(original,doc,self.analysis)[1]['x'][0][0]
+                info=context_info(key)
+                self.assertNotIn(initial,info['candidate_rules'])
+                rule,note=recommend(key[0],info)
+                self.assertEqual(rule,initial)
+                self.assertIn('SIGPAC 2026',note)
+                self.assertIn('sin verificar',note)
+                self.assertEqual(decision_status(key[0],rule,note),'provisional')
+                self.assertEqual(decision_status(key[0],rule,'Auxiliar WFS · CLC2018'),'provisional')
+                self.assertEqual(decision_status(key[0],rule,'Ficha agronómica de prueba'),'supervisada')
+
+    def test_fruit_threshold_by_regime_and_slope(self):
+        from caumax_consulta.siose_ar import RULES
+        for rule in ('22200','22210','22221','22222','22223'):
+            with self.subTest(rule=rule):
+                cases=(((.5,[75,34,19,14]),(.75,[62,28,15,10])) if rule=='22210'
+                       else ((.5,[95,42,22,15]),(.75,[80,34,19,14])))
+                self.assertEqual(RULES[rule].flat.values,tuple(cases[0][1]))
+                self.assertEqual(RULES[rule].steep.values,tuple(cases[1][1]))
+                code={'22200':235,'22221':231}.get(rule,232)
+                original=inv([('x',self.one,[(code,1.)])])
+                self._check_four_groups(original,{(tagged(code),()):rule},cases)
+
     def test_crop_associations_native_codes_and_exact_profile_pairs(self):
         from caumax_consulta.siose_ar import RULES, candidate_keys, propose
         for native in range(251,261):

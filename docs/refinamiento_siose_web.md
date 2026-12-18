@@ -2,7 +2,7 @@
 
 HidroCAUMAX **1.0.193** · 18/12/2026
 
-La matriz de 46 clases CODIIGE / 178 candidaturas de la versión 1.0.192 continúa vigente. Esta revisión añade una etapa automática de evidencias auxiliares para evitar asignar la misma equivalencia a todos los polígonos de un código general cuando sus características son diferentes. El ráster P₀ utiliza siempre los polígonos y porcentajes originales SIOSE AR WFS, las filas SNCZI y el grupo hidrológico seleccionado. No se alteran las tablas de P₀ ni se usa CLC como raster principal de SIOSE.
+La matriz v3 conserva las 46 clases CODIIGE y 178 candidaturas de la versión 1.0.192. Se ha corregido el enlace de los frutos secos nativos en ambos sentidos. Esta revisión añade una etapa automática de evidencias auxiliares para evitar asignar la misma equivalencia a todos los polígonos de un código general cuando sus características son diferentes. El ráster P₀ utiliza siempre los polígonos y porcentajes originales SIOSE AR WFS, las filas SNCZI y el grupo hidrológico seleccionado. No se alteran las tablas de P₀ ni se usa CLC como raster principal de SIOSE.
 
 ## Orden de trabajo y fuentes
 
@@ -24,12 +24,14 @@ La fuente CLC2018 se utiliza como indicio de familia, no como una validación in
 5. Conservar evidencia, decisión y procedencia en el JSON de equivalencias y en el archivo WFS portable. Las decisiones manuales se reutilizan únicamente sobre el mismo inventario (huella SHA-256). La revisión de una hipótesis sin aportar evidencia no equivale a certificar el uso. Los proyectos portables conservan la capacidad de cálculo sin red. En archivos antiguos de la caché activa se intenta actualizar la evidencia automática; se reintentan fallos en sesiones posteriores, no en cada cambio de MDT.
 6. Invernadero (220), incendio (353) y clase desconocida exigen supervisión. **No se cambian los grupos hidrológicos A–D.**
 
+**Frutales y otros leñosos 231, 232 y 235.** CLC 222 y la declaración SIGPAC se muestran para revisión. El régimen declarado no sustituye al riego efectivo en la fecha de observación. Incluso una campaña coincidente puede carecer de información de especie o manejo. Sin decisión manual se mantienen las hipótesis provisionales 22221, 22210 y 22200, respectivamente. El 224 nativo de frutos secos pertenece a 232 cuando se describe el cultivo individual. En combinaciones puede ser un componente de 250. Se elimina el antiguo enlace con 235.
+
 **Excepción para 236, 250, 260 y 340.** Un solo componente WFS puede describir una combinación. En estas clases CLC2018 y las declaraciones agrícolas recientes se conservan como contexto de revisión. No cambian automáticamente el perfil provisional aunque cubran toda la geometría. En 236 se debe documentar el régimen de los leñosos. En 250 hay que distinguir la composición, el riego y, donde proceda, el laboreo. La coincidencia de año con SIGPAC no acredita por sí sola estos atributos. Véanse [decisiones, pruebas y sensibilidad por pendiente](registro_equivalencias_siose.md).
 
 ### Ejemplos
 
 - **210 cultivo herbáceo:** CLC2018 211 y declaración SIGPAC S → alternativas 21100 de secano; CLC2018 212 y declaración R → 21210 de regadío. El cultivo específico y laboreo R/N requieren dato adicional; la letra R de regadío en SIGPAC no significa laboreo R en SNCZI. CLC2018 213 con SIGPAC regadío puede apoyar arrozal, sin prometer estabilidad histórica.
-- **231 frutal cítrico:** secano declarado apoya 22210; regadío declarado apoya 22221. Si falta información, sigue la hipótesis documentada.
+- **231 frutal cítrico.** Contrastar 22221 con 22210 si se acredita secano. Una declaración posterior no cambia la propuesta de la fecha de referencia.
 - **312 bosque de coníferas:** con FCC ≥35 % y categoría MFE arbolado se restringen candidatos a 312xx; con FCC 10–25 % y MFE ralo o disperso, a las variantes 324xx/claras compatibles. Los márgenes 25–35 % son deliberadamente prudentes frente al criterio general CLC de cabida de copa (no umbrales de calibración hidrológica); la densidad sola no separa claras de matorral boscoso. Si CLC2018 contradice la categoría de copa, se conserva la incertidumbre.
 - **Control de cálculo:** dos polígonos de igual superficie, herbáceo secano y regadío, grupo C, pendiente <3 %: P₀ = (14 + 16)/2 = 15 mm. Pruebas sintéticas verifican el cálculo raster, el mosaico original, la protección contra evidencias incompatibles y el recálculo offline.
 

@@ -202,23 +202,27 @@ class BasinAnalysisTabTests(unittest.TestCase):
             return (tagged(code), (), (), None, dumps(info))
         woody = key(236, ['24222'])
         mixed = key(250, ['24120'])
-        inventory = ({}, {}, {woody: 5000., mixed: 5000.}, 10000.)
-        old = {woody: '24222', mixed: '24120'}
+        fruit = key(232, ['22223', '22222'])
+        inventory = ({}, {}, {woody: 4000., mixed: 4000., fruit: 2000.}, 10000.)
+        old = {woody: '24222', mixed: '24120', fruit: '22222'}
         for dialog in self.dialogs:
             with self.subTest(source=dialog.query.source_kind), patch.object(
                     QDialog, 'exec_', return_value=QDialog.Accepted):
-                prior = {woody: 'Auxiliar WFS · CLC2018', mixed: 'Provisional WFS · SIGPAC 2026'}
+                prior = {woody: 'Auxiliar WFS · CLC2018', mixed: 'Provisional WFS · SIGPAC 2026',
+                         fruit: 'Auxiliar WFS · SIGPAC 2026'}
                 notes = {}
                 automatic = review(dialog, inventory, notes, approved=old, prior_reasons=prior)
-                self.assertEqual(automatic, {woody: '24212', mixed: '24230-R'})
+                self.assertEqual(automatic, {woody: '24212', mixed: '24230-R', fruit: '22210'})
                 for k, rule in automatic.items():
                     self.assertEqual(decision_status(k[0], rule, notes[k]), 'provisional')
                     self.assertIn('SIGPAC 2026', notes[k])
                 prior = {woody: 'Justificación de prueba, ficha 2016',
+                         fruit: 'Ficha de prueba de tropicales en regadío, 2016',
                          mixed: 'Hipótesis WFS · alternativa escogida por el usuario sin evidencia externa.'}
                 manual = review(dialog, inventory, notes, approved=old, prior_reasons=prior)
                 self.assertEqual(manual, old)
                 self.assertEqual(notes[woody], prior[woody])
+                self.assertEqual(notes[fruit], prior[fruit])
                 self.assertEqual(decision_status(mixed[0], manual[mixed], notes[mixed]), 'provisional')
 
     def test_tabs_show_the_same_widget_instances_with_existing_results_in_both_modes(self):

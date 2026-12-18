@@ -126,3 +126,52 @@ En el ensayo de solape íntegro con CLC 242, observación sintética de 2016 y S
 - Pasaron 35 pruebas SIOSE, 19 de reglas internas y CLC y 2 de [diálogos compartidos](../tests/test_basin_analysis_tabs.py) en IC-5.2 y SNCZI. También pasaron los controles PyQGIS `check_siose_wfs_auto.py` y `check_siose_automatic_mdt.py`. No se hizo validación empírica.
 - [XLSX v3](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.xlsx) cotejado con 46 clases, 178 alternativas y 62 códigos nativos posibles. Se comprobaron en el [PDF v3](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.pdf) los vectores de las 18 alternativas. El cambio afecta al uso de indicios durante el cálculo. Se conservan matriz y exportaciones al no variar filas, valores ni estados.
 - Próxima revisión propuesta para 231, 232 y 235 CODIIGE. Distinguir especie, riego efectivo frente a superficie regable y desfase de campaña antes de revisar los perfiles de frutales.
+
+## 18/12/2026 · CODIIGE 231, 232 y 235 · Especie, frutos secos y riego
+
+Continuación de [5b0adec](https://github.com/jmdiez2026/HidroCAUMAX/commit/5b0adec79db2a9d38dfd05ae6fcec0f39a1f05cd). Se revisaron las ocho candidaturas WFS de estas tres clases y se corrigió una asociación nativa. Se mantiene la tabla histórica.
+
+### Alcance de las equivalencias
+
+La [guía CODIIGE-CT v2.4, anexo B, pp. 44–45](https://www.idee.es/resources/documentos/Guia_transformacion_CODIIGE-CT.pdf#page=44), el [catálogo nativo IGN, coberturas y atributos](https://www.siose.es/documents/d/guest/estructura_base_datos_siose_ar#page=20) y el [manual SIOSE AR v3.4, apartados 224 y 241](https://www.siose.es/SIOSEtheme-theme/documentos/pdf/Manual_Fotointerpretacion_SIOSE_AR_v3.4.pdf) permiten separar las clases siguientes.
+
+| WFS | Relación nativa | Decisión sobre el uso español |
+|---|---|---|
+| 231 cítrico | 222, coincidencia de categoría | 22221 identifica el cítrico. Contrastar con 22210 si se acredita secano. La categoría por sí sola no prueba el riego. |
+| 232 no cítrico | 223 o 224. No se recupera cuál de los dos desde 232 | 22210 en secano. Distinguir 22222 tropical de 22223 otros frutales en regadío por especie acreditada. El motor nativo propone para 224 con atributo 32 únicamente 22223. |
+| 235 otros leñosos | 241 como posibilidad condicionada al tipo de cultivo permanente | Supervisar especie, aprovechamiento y régimen. 22200 es una aproximación. Revisar 22210 o 22223 solo si procede la analogía con frutales. Se excluye la producción maderera. |
+
+**Corrección bidireccional de la matriz.** CODIIGE asigna expresamente los frutos secos a frutal no cítrico. El código nativo 224 comprende, entre otros, almendro y pistacho. Por ello se retira 224 de 235, categoría residual que incluye chumbera y morera. Se conserva 224 en 232 y como posible componente de una combinación 250. La [familia europea CLC 222](https://land.copernicus.eu/content/corine-land-cover-nomenclature-guidelines/html/index-clc-222.html) admite frutos secos, cítricos, tropicales e incluso morera industrial. No discrimina su subtipo español. Los códigos 231 y 232 **nativos** siguen designando viñedo y olivar.
+
+### Evidencia y cambio de cálculo
+
+El [INE, EEEA 2023, p. 2](https://www.ine.es/dyngs/Prensa/mEEEA2023.pdf#page=2) diferencia la capacidad de regar de la aplicación efectiva de agua durante una campaña. Es una distinción estadística que no determina por sí sola el subtipo CLC. El lector de [FEGA](https://sigpac-hubcloud.es/html/mvt/descServicio.html) usa el sistema de explotación declarado y año de expediente. No utiliza el producto ni mide el aporte de agua. Los atributos nativos 31 y 32 identifican secano y regadío regado. Su ausencia en la observación WFS no justifica imputar ninguno de ellos. El color WMS no interviene.
+
+Ensayo sintético con recubrimiento íntegro por CLC2018 222, observación de 2016 y SIGPAC de 2026. La propuesta anterior era provisional, pero ya cambiaba el perfil calculado. El cambio actual deja la declaración en el contexto de revisión y evita esa sustitución. Ni la coincidencia del año ni el filtro geométrico del 98 % bastan como prueba. Para cambiar el perfil se debe revisar la geometría, cobertura efectiva, campaña y atributo decisivo. Se preservan las decisiones del usuario para el mismo inventario. Una hipótesis sin fuente sigue siendo provisional.
+
+| Clase y declaración posterior | Propuesta anterior | Hipótesis inicial conservada | Pendiente de comprobación |
+|---|---|---|---|
+| 231 S | 22210 | 22221 | Secano efectivo en la fecha del polígono |
+| 232 R | 22223 | 22210 | Especie y régimen histórico |
+| 235 S | 22210 | 22200 | Tipo de leñoso y pertinencia del perfil frutal |
+
+### Sensibilidad local de P₀ en mm
+
+Se cotejaron 48 valores del motor con la transcripción de la [Guía SNCZI, anejo II, tabla 2, p. 291](https://www.miteco.gob.es/content/dam/miteco/es/agua/publicaciones/guia_snczi_baja_optimizada_tcm30-422920.pdf#page=275), incluyendo 22220 como control externo a las ocho candidaturas. No se añade esa fila a la selección WFS. La [tabla 2.3 de la 5.2-IC consolidada](https://cdn.transportes.gob.es/portal-web-transportes/carreteras/normativa_tecnica/07_drenaje/52ic_fom2982016_err_fom1852017_res180326_consolidado.pdf#page=31) coincide aquí. La [resolución de 26 de marzo de 2018](https://www.boe.es/buscar/doc.php?id=BOE-A-2018-7489) cambia viveros 21100 y otras zonas de irrigación 21220 e incorpora la ponderación de invernaderos. No se extrapola a esta familia.
+
+| Perfil | <3 % A/B/C/D | ≥3 % A/B/C/D |
+|---|---|---|
+| 22210 | 75 / 34 / 19 / 14 | 62 / 28 / 15 / 10 |
+| 22200, 22220, 22221, 22222 y 22223 | 95 / 42 / 22 / 15 | 80 / 34 / 19 / 14 |
+| Segunda fila menos primera | +20 / +8 / +3 / +1 | +18 / +6 / +4 / +4 |
+
+La igualdad numérica entre 22222 y 22223 permite acotar el P₀ si solo falta decidir entre esos dos usos. No permite identificar la especie. La diferencia respecto a 22210 mide sensibilidad tabular. No expresa un efecto causal del riego ni una corrección observada de la media de cuenca.
+
+En almendros de Lanjarón, [Durán Zuazo y colaboradores, 2012](https://doi.org/10.14295/cs.v3i2.110) observaron diferencias de escorrentía entre tipos de cubierta en parcelas con pendiente del 35 %. En clementinos del este español, [Keesstra y colaboradores, 2019](https://doi.org/10.1016/j.catena.2018.11.007) estudiaron la respuesta al acolchado con lluvia simulada. El [metaanálisis internacional de Liu y colaboradores, 2021](https://doi.org/10.1016/j.catena.2020.105085), basado en 85 publicaciones, identifica dependencia del tipo de cubierta, pendiente y clima. Estas medidas no se trasladan como factores de ajuste al umbral de evento.
+
+### Reproducción y continuidad
+
+- [Pruebas WFS](../tests/test_siose_wfs_auxiliary.py) con campaña distinta, coincidente y fecha ausente. Control de 31/32 contradictorios y de los cinco perfiles en ráster sintético de 25 m con cuatro grupos y pendientes del 2 % y 3 %. [Revisión compartida](../tests/test_basin_analysis_tabs.py) en IC-5.2 y SNCZI con propuesta automática anterior y elección humana documentada.
+- Pasaron 38 pruebas SIOSE, 19 de reglas internas y CLC, 2 de diálogos y los controles PyQGIS check_siose_wfs_auto.py y check_siose_automatic_mdt.py. Sin ensayo en cuencas reales.
+- [Excel v3](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.xlsx) corregido en D28 de WFS CODIIGE y D28 de SIOSE nativo. Comprobadas 46 clases, 178 candidaturas y 62 coberturas nativas contra el módulo. [PDF v3](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.pdf) corregido en páginas 9 y 22. Se preserva la versión base impresa de la matriz y se registra aquí la enmienda.
+- Siguiente revisión propuesta para 121 y 122. Distinguir actividad agraria, vivero, edificación y sellado antes de asignar el perfil a instalaciones mixtas. Queda abierta la recuperación de especie y riego para los casos sin documentación contemporánea.

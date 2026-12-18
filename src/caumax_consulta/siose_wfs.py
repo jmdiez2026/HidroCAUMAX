@@ -42,10 +42,13 @@ CATALOG = {
 def tagged(code): return OFFSET + int(code)
 def is_wfs_code(code): return int(code) >= OFFSET
 
-# CODIIGE-CT v2.4, Annex B, pp. 45–46. One WFS component may itself
-# describe a mosaic. CLC2018 and later crop declarations cannot resolve
-# its internal composition or its management at the observation date.
-MOSAIC_REVIEW = {
+# CODIIGE-CT v2.4, Annex B, pp. 44–46. Neither a broad CLC family
+# nor a SIGPAC declaration proves irrigation at observation, species
+# or the internal makeup of a mosaic. Keep context for human review.
+CONTEXT_ONLY = {
+    tagged(231): 'Comprobar el riego efectivo del cítrico en la fecha de observación. Ser regable no acredita riego.',
+    tagged(232): 'Verificar especie y riego efectivo. Los frutos secos se incluyen aquí. El secano inicial es una hipótesis.',
+    tagged(235): 'Identificar el leñoso y su régimen hídrico. El perfil genérico no demuestra que sea frutal.',
     tagged(236): 'Comprobar el riego de los leñosos en la fecha de observación. El secano inicial es una hipótesis.',
     tagged(250): 'Verificar composición, riego y laboreo en la fecha de observación. Mezclar cultivos no implica mezclar secano y regadío.',
     tagged(260): 'Comprobar cultivo o pasto, riego, laboreo y uso adehesado en la fecha de observación.',
@@ -120,7 +123,7 @@ def decision_status(code, rule, note):
     if has_user_evidence(note):
         return 'supervisada'
     # Older logs may have treated a single overlapping CLC family as proof.
-    if note.startswith('Auxiliar WFS') and code not in MOSAIC_REVIEW:
+    if note.startswith('Auxiliar WFS') and code not in CONTEXT_ONLY:
         return 'auxiliar'
     if rule in candidate_rules(code) and profile_status(code)=='stable':
         return 'stable'
