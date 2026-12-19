@@ -8,13 +8,13 @@ from qgis.PyQt import sip
 from qgis.PyQt.QtCore import Qt,QDateTime,QDate,QTime,QAbstractTableModel,QModelIndex,QLocale
 from qgis.PyQt.QtGui import QColor,QIcon
 from qgis.PyQt.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QGridLayout,QGroupBox,
-    QLabel,QComboBox,QCheckBox,QPushButton,QDoubleSpinBox,QSpinBox,QDateTimeEdit,
+    QLabel,QComboBox,QCheckBox,QPushButton,QDoubleSpinBox,QSpinBox,QDateTimeEdit,QDateEdit,
     QTabWidget,QTableView,QHeaderView,QProgressBar,QFileDialog,QMessageBox,QAbstractSpinBox,
     QWidget,QSplitter,QScrollArea)
 from qgis.core import QgsApplication,QgsTask,QgsProject,QgsVectorLayer,QgsRasterLayer
 from .clark_context import capture,capture_saved
 from .session_store import load_session
-from .clark_engine import Event,parse_paste,solve,equivalent_cn
+from .clark_engine import Event,MAX_STEPS,solve,equivalent_cn
 from .clark_output import NAMES,export_run
 from .clark_plot import HydrographPlot,TimeAreaPlot
 from .clark_rain_table import RainTable,RainPreview
@@ -35,6 +35,11 @@ def _qt_datetime(value):
 def _fmt(value,dec=2):
     if value is None:return '—'
     return f'{value:,.{dec}f}'.replace(',',' ').replace('.',',')
+
+
+class MinuteStep(QDoubleSpinBox):
+    def textFromValue(self,value):
+        return super().textFromValue(value).rstrip('0').rstrip(',.')
 
 
 class ResultModel(QAbstractTableModel):
@@ -139,24 +144,55 @@ class ClarkDialog(QDialog):
         self.r=QDoubleSpinBox();self.r.setDecimals(3);self.r.setRange(0.,1000000.);self.r.setSuffix(' h')
         for spin in (self.tc,self.c,self.r):spin.setLocale(QLocale(QLocale.Spanish,QLocale.Spain))
         self.r.setReadOnly(True);self.r.setButtonSymbols(QAbstractSpinBox.NoButtons)
-        self.r.setToolTip('R = C · Tc. Se recalcula automáticamente al cambiar Tc o C.')
-        self.start=QDateTimeEdit();self.end=QDateTimeEdit()
-        for control in (self.start,self.end):
-            control.setDisplayFormat('dd/MM/yyyy HH:mm:ss');control.setCalendarPopup(True)
-        now=datetime.combine(datetime.now().date(),datetime.min.time())
-        self.start.setDateTime(_qt_datetime(now));self.end.setDateTime(_qt_datetime(now+timedelta(days=1)))
-        self.dt=QSpinBox();self.dt.setRange(1,86400);self.dt.setValue(300);self.dt.setSuffix(' s')
-        self.iso=QSpinBox();self.iso.setRange(2,50);self.iso.setValue(10)
-        values=(('Tc (Análisis Cuenca, editable)',self.tc),('Coeficiente C',self.c),('R = C · Tc',self.r),
-                ('Inicio',self.start),('Final',self.end),('Intervalo de cómputo',self.dt),('Clases de isocronas',self.iso))
-        for i,(name,control) in enumerate(values,3):
-            form.addWidget(QLabel(name),i,0);form.addWidget(control,i,1)
-        self.suggest=QPushButton('Ajustar final a tormenta + recesión');self.suggest.clicked.connect(self.suggest_end)
-        form.addWidget(self.suggest,3+len(values),0,1,2)
+        self.r.setToolTip('R es el coeficiente de almacenamiento de Clark (h). A mayor R, más lenta es la recesión. R = C · Tc.')
+        self._sync=False
+        self._manual_period=None
+        self._imported=None
+        self._rain_step=None
+        self._error=''
+        self.start=QDateEdit();self.end=QDateEdit()
+        self.start_time=QComboBox();self.end_time=QComboBox()
+        self.dt=MinuteStep();self.dt.setDecimals(6);self.dt.setRange(.016666,60000000)
+        self.dt.setLocale(self.tc.locale());self.dt.setSuffix(' min');self.dt.setValue(5)
+        self.dt.setKeyboardTracking(False)
+        self.iso=QSpinBox();self.iso.setRange(1,MAX_STEPS);self.iso.setValue(10)
+        self.iso.setToolTip('Tc dividido entre el intervalo de lluvia, redondeado al entero más próximo.')
+        for i,(name,control) in enumerate((('Tc (Análisis Cuenca, editable)',self.tc),('Coeficiente C',self.c),('R = C · Tc',self.r),
+                ('Intervalo de cómputo',self.dt),('Clases de isocronas',self.iso)),3):
+            row=i if i<6 else i+3
+            form.addWidget(QLabel(name),row,0);form.addWidget(control,row,1)
+        period=QGroupBox('Periodo de lluvia');grid=QGridLayout(period)
+        for col,(label,date,hour) in enumerate((('Inicio',self.start,self.start_time),('Final',self.end,self.end_time))):
+            date.setDisplayFormat('dd/MM/yyyy');date.setCalendarPopup(True);date.setDate(QDate.currentDate())
+            date.setKeyboardTracking(False)
+            hour.addItems([f'{i//60:02d}:{i%60:02d}' for i in range(1440)])
+            hour.setMaxVisibleItems(12)
+            hour.setStyleSheet('QComboBox {combobox-popup: 0;}')
+            for row,(title,field) in enumerate((('Fecha ',date),('Hora ',hour))):
+                grid.addWidget(QLabel(title+label),row,2*col);grid.addWidget(field,row,2*col+1)
+        form.addWidget(period,6,0,1,2)
+        self.manual_box=QWidget();m=QGridLayout(self.manual_box);m.setContentsMargins(0,0,0,0)
+        self.count=QComboBox();self.minutes=QComboBox()
+        for col,(label,field,items) in enumerate((('N.º de intervalos',self.count,[1,2,3,4,5,6,8,10,12,15,20,24,30,48,60,96,120,144,288]),
+                ('Duración (min)',self.minutes,[1,2,5,10,15,20,30,45,60,90,120,180,360,720,1440]))):
+            field.setEditable(True);field.setInsertPolicy(QComboBox.NoInsert)
+            field.addItems(list(map(str,items)))
+            m.addWidget(QLabel(label),0,col);m.addWidget(field,1,col)
+            field.activated.connect(lambda _,f=field:self._choose_interval(f,True))
+            field.lineEdit().editingFinished.connect(lambda f=field:self._choose_interval(f))
+        self.count.setEditText('12');self.minutes.setEditText('5');self._by_count=False
+        form.addWidget(self.manual_box,7,0,1,2)
+        self.period_note=QLabel();self.period_note.setWordWrap(True);form.addWidget(self.period_note,8,0,1,2)
+        self.auto_end=QCheckBox('Incluir recesión automática (Tc + 10R)');self.auto_end.setChecked(True)
+        form.addWidget(self.auto_end,11,0,1,2)
+        self.sim_end=QDateTimeEdit();self.sim_end.setCalendarPopup(True);self.sim_end.setDisplayFormat('dd/MM/yyyy HH:mm:ss')
+        self.sim_end.setEnabled(False)
+        self.sim_end.setToolTip('El fin manual se ajusta hacia arriba a un paso de cómputo completo.')
+        form.addWidget(QLabel('Fin de simulación'),12,0);form.addWidget(self.sim_end,12,1)
         self.fill_missing=QCheckBox('Completar huecos con el P₀ medio (opcional)')
         self.fill_missing.setToolTip('Sólo para ModClark, y sólo si hay P₀ espacial válido. Se informa el porcentaje rellenado; no se modifica la capa de origen.')
-        form.addWidget(self.fill_missing,4+len(values),0,1,2)
-        form.setRowStretch(5+len(values),1)
+        form.addWidget(self.fill_missing,13,0,1,2)
+        form.setRowStretch(14,1)
         inputs.addWidget(box,1)
         storm=QGroupBox('Pluviograma de entrada');s=QVBoxLayout(storm)
         self.storm_mode=QComboBox();self.storm_mode.addItem('Sintético · Pluviograma Bloques','synthetic')
@@ -174,12 +210,11 @@ class ClarkDialog(QDialog):
         self.rain_preview.rowHovered.connect(self._link_rain_plot_row)
         self.rain_table.currentCellChanged.connect(self._link_rain_table_row)
         rain_actions=QHBoxLayout()
-        self.rain_add=QPushButton('Añadir filas');self.rain_add.clicked.connect(self.rain_table.add_rows)
-        self.rain_clear=QPushButton('Vaciar');self.rain_clear.clicked.connect(self.rain_table.clear_rain)
-        rain_actions.addWidget(self.rain_add);rain_actions.addWidget(self.rain_clear);rain_actions.addStretch()
+        self.rain_clear=QPushButton('Vaciar precipitación');self.rain_clear.clicked.connect(self.rain_table.clear_rain)
+        self.instructions=QLabel('Ctrl+V para pegar los mm. Indique 0 en intervalos secos.')
+        self.instructions.setWordWrap(True)
+        rain_actions.addWidget(self.instructions,1);rain_actions.addWidget(self.rain_clear)
         s.addLayout(rain_actions)
-        instructions=QLabel('Pegue desde Excel (Ctrl+V): fecha/hora final y mm, o sólo mm por intervalo de cómputo. Indique los intervalos secos con 0.')
-        instructions.setWordWrap(True);s.addWidget(instructions)
         inputs.addWidget(storm,1)
         scroll=QScrollArea();scroll.setWidgetResizable(True);scroll.setWidget(self.inputs)
         scroll.setMinimumHeight(220);scroll.setMaximumHeight(580)
@@ -254,12 +289,19 @@ class ClarkDialog(QDialog):
             control.valueChanged.connect(self._update_storage)
         for control in (self.dt,self.iso):
             control.valueChanged.connect(self.invalidate)
-        for control in (self.start,self.end):control.dateTimeChanged.connect(self.invalidate)
+        for control in (self.start,self.end):control.dateChanged.connect(self._period_changed)
+        for control in (self.start_time,self.end_time):control.currentIndexChanged.connect(self._period_changed)
         for control in (self.clark,self.clark_d8,self.modclark,self.fill_missing):control.toggled.connect(self.invalidate)
         self.rain_table.changed.connect(self.invalidate)
         self.rain_table.changed.connect(self._refresh_rain_preview)
-        self.dt.valueChanged.connect(self._refresh_rain_preview)
-        self.start.dateTimeChanged.connect(self._refresh_rain_dates)
+        self.rain_clear.clicked.connect(lambda:self._schedule())
+        self.rain_table.datedPasted.connect(self._dated)
+        self.dt.valueChanged.connect(self.suggest_end)
+        self.tc.valueChanged.connect(self._default_iso)
+        self.sim_end.dateTimeChanged.connect(self.invalidate)
+        self.auto_end.toggled.connect(self.sim_end.setDisabled)
+        self.auto_end.toggled.connect(self.suggest_end)
+        self._storm_mode_changed()
         self.refresh_context()
 
     def open_saved_project(self,*_):
@@ -332,36 +374,120 @@ class ClarkDialog(QDialog):
         self.modclark.setEnabled(bool(c.po_path and c.directions))
         self.clark_d8.setEnabled(bool(c.directions))
         if not c.directions:self.clark_d8.setChecked(False)
-        if c.storm_ends:
-            self.storm_mode.setCurrentIndex(0)
-            default=round(min(300,c.storm_ends[0],max(1,(c.tc or 1)*360)),0)
-            self.dt.setValue(max(1,int(default)))
-        else:self.storm_mode.setCurrentIndex(1)
+        self.storm_mode.setCurrentIndex(0 if c.storm_ends else 1)
         self._updating=False
         self._storm_mode_changed()
-        self.suggest_end()
         if c.po_mean is None:self.status.setText('P₀ pendiente o no calculable. Calcule y guarde el P₀ en Análisis Cuenca, o actualice los datos.')
         elif not c.tc:self.status.setText('Tc no disponible: introduzca un Tc justificado antes de calcular.')
         else:self.status.setText('Revise C, fechas y paso de cómputo. R=C·Tc; C=0,50 por defecto es una hipótesis inicial.')
 
+    def _instant(self,final=False):
+        date,hour=(self.end,self.end_time) if final else (self.start,self.start_time)
+        return datetime.combine(date.date().toPyDate(),datetime.min.time())+timedelta(minutes=hour.currentIndex())
+
+    def _set_final(self,instant):
+        self.end.setDate(QDate(instant.year,instant.month,instant.day))
+        self.end_time.setCurrentIndex(instant.hour*60+instant.minute)
+
     def _storm_mode_changed(self,*_):
+        if self._updating:return
         manual=self.storm_mode.currentData()=='manual'
-        self.rain_add.setEnabled(manual);self.rain_clear.setEnabled(manual)
-        context=self._context
-        self.rain_table.set_manual(manual,context.storm_ends if context else (),
-                                  context.storm_depths if context else (),_datetime(self.start))
-        self.storm_summary.setText('Lluvia incremental del usuario.' if manual else
-                                   self._context.storm_label if self._context else 'Sin aguacero sintético disponible.')
+        for field in (self.manual_box,self.instructions,self.rain_clear):field.setVisible(manual)
+        for field in (self.end,self.end_time):
+            field.setEnabled(manual)
+            field.setToolTip('' if manual else 'Fin determinado por los bloques importados. La tabla conserva los segundos.')
+        self._sync=True
+        if manual:
+            if self._manual_period:
+                start,end=self._manual_period
+                self.start.setDate(start.date());self.start_time.setCurrentIndex(start.hour*60+start.minute)
+                self._set_final(end)
+            else:self._set_final(self._instant()+timedelta(hours=1))
+        self._sync=False
+        self._schedule(force=True)
+
+    def _period_changed(self,*_):
+        if self._sync:return
+        if self.storm_mode.currentData()=='manual':self._imported=None
+        self._schedule()
+
+    def _choose_interval(self,field,activated=False):
+        if self._sync or (not activated and not self._error and field.currentText()==field.property('shown')):return
+        self._by_count=field is self.count
+        self._imported=None
+        self._schedule()
+
+    def _dated(self,ends,values):
+        self._imported=ends
+        self._sync=True
+        self._set_final(self._instant()+timedelta(seconds=ends[-1]))
+        self._sync=False
+        self._schedule(values=values,force=True)
+
+    def _schedule(self,values=None,force=False):
+        manual=self.storm_mode.currentData()=='manual'
+        start=self._instant()
+        self._sync=True
+        self._error=''
+        try:
+            if not manual:
+                c=self._context
+                ends=c.storm_ends if c else ()
+                values=[str(v).replace('.',',') for v in c.storm_depths] if c else []
+                self._set_final(start+timedelta(seconds=ends[-1]) if ends else start)
+                if not ends:raise ValueError('Calcule el aguacero de bloques o seleccione el modo manual.')
+                step=ends[0]
+            else:
+                final=self._instant(True)
+                duration=(final-start).total_seconds()
+                if self._imported:
+                    ends=self._imported
+                    step=ends[0]
+                else:
+                    if duration<=0:raise ValueError('El final de la lluvia debe ser posterior al inicio.')
+                    if self._by_count:
+                        count=int(self.count.currentText())
+                        if not 1<=count<=MAX_STEPS:raise ValueError('Indique entre 1 y 30 000 intervalos.')
+                        step=duration/count
+                    else:
+                        step=float(self.minutes.currentText().replace(',','.'))*60
+                        if not math.isfinite(step) or step<1:raise ValueError('Duración mínima de lluvia de un segundo.')
+                        count=math.ceil(duration/step-1e-10)
+                    if step<1 or not 1<=count<=MAX_STEPS:raise ValueError('Revise la duración y el número de intervalos (máximo 30 000).')
+                    ends=tuple(i*step for i in range(1,count))+(duration,)
+                self._manual_period=(start,final)
+                self.count.setEditText(str(len(ends)))
+                self.minutes.setEditText(f'{step/60:.8f}'.rstrip('0').rstrip('.').replace('.',','))
+                for field in (self.count,self.minutes):field.setProperty('shown',field.currentText())
+            self.rain_table.set_schedule(manual,ends,start,values)
+            if force or step!=self._rain_step:
+                self._rain_step=step
+                self.dt.setValue(step/60)
+                self._default_iso()
+            note=f'{len(ends)} intervalos · {_fmt(ends[-1]/60,3)} min de lluvia'
+            if manual and self._imported:note+=' · Fechas importadas'
+            elif len(ends)>1 and abs(ends[-1]-ends[-2]-step)>.001:note+=f' · Último intervalo de {_fmt((ends[-1]-ends[-2])/60,3)} min'
+            if manual and self.rain_table.hidden_rain():note+=' · Hay valores fuera del periodo. Amplíe los intervalos para recuperarlos.'
+            self.period_note.setText(note)
+        except (ValueError,OverflowError) as error:
+            self._error=str(error) if not isinstance(error,OverflowError) else 'Periodo demasiado largo.'
+            self.period_note.setText('Revise el periodo y los intervalos.')
+            self.rain_table.setEnabled(False)
+        finally:self._sync=False
+        self.rain_table.setEnabled(not self._error)
         self._refresh_rain_preview()
+        self.suggest_end()
         self.invalidate()
 
-    def _refresh_rain_dates(self,*_):
-        if self.storm_mode.currentData()=='synthetic':
-            self._storm_mode_changed()
-        else:self._refresh_rain_preview()
+    def _default_iso(self,*_):
+        if self._rain_step:self.iso.setValue(max(1,int(self.tc.value()*3600/self._rain_step+.5)))
+
+    def _step_seconds(self):
+        if self._rain_step and abs(self.dt.value()-self._rain_step/60)<.00000051:return self._rain_step
+        return self.dt.value()*60
 
     def _refresh_rain_preview(self,*_):
-        self.rain_table.set_start(_datetime(self.start))
+
         self._rain_plot_rows=();self._rain_row_index={}
         try:
             ends,depths,label=self.storm_data()
@@ -394,6 +520,7 @@ class ClarkDialog(QDialog):
 
     def _update_storage(self,*_):
         self.r.setValue(self._storage_hours())
+        self.suggest_end()
         self.invalidate()
 
     def invalidate(self,*_):
@@ -405,20 +532,27 @@ class ClarkDialog(QDialog):
         for m in (self.model,self.balance_model,self.area_model):m.fill([],0,lambda *_:None)
 
     def storm_data(self):
+        if self._error:raise ValueError(self._error)
         if self.storm_mode.currentData()=='synthetic':
             if not self._context or not self._context.storm_ends:
                 raise ValueError('Calcule primero el aguacero de bloques y pulse Actualizar datos.')
             return self._context.storm_ends,self._context.storm_depths,self._context.storm_label
-        ends,depths=parse_paste(self.rain_table.text_for_parse(),_datetime(self.start),self.dt.value())
-        return ends,depths,'Pluviograma real/manual · '+str(len(depths))+' intervalos'
+        ends,depths=self.rain_table.rain_data()
+        return ends,depths,'Pluviograma real/manual'
+
+    def _simulation_end(self):
+        start=self._instant()
+        target=(self.rain_table._ends[-1]+3600*(self.tc.value()+10*self._storage_hours())
+                if self.auto_end.isChecked() else (_datetime(self.sim_end)-start).total_seconds())
+        dt=self._step_seconds()
+        return start+timedelta(seconds=math.ceil(target/dt-1e-10)*dt)
 
     def suggest_end(self,*_):
-        try:
-            ends,_,_=self.storm_data()
-            duration=ends[-1]+3600*(self.tc.value()+10*self._storage_hours())
-            dt=self.dt.value()
-            self.end.setDateTime(_qt_datetime(_datetime(self.start)+timedelta(seconds=math.ceil(duration/dt)*dt)))
-        except (ValueError,OverflowError):pass
+        if self._sync or self._error or not self.rain_table._ends:return
+        if self.auto_end.isChecked():
+            try:self.sim_end.setDateTime(_qt_datetime(self._simulation_end()))
+            except OverflowError:self.status.setText('Periodo de simulación demasiado largo.')
+        self.invalidate()
 
     def _busy(self,task,label):
         self._task=task
@@ -457,8 +591,9 @@ class ClarkDialog(QDialog):
             tc,r=self.tc.value(),self._storage_hours()
             if tc<=0 or r<=0:raise ValueError('Indique Tc y R positivos.')
             ends,depths,label=self.storm_data()
-            event=Event(_datetime(self.start),_datetime(self.end),self.dt.value(),ends,depths)
+            event=Event(self._instant(),self._simulation_end(),self._step_seconds(),ends,depths)
             event.compute_rain()
+            if not self.auto_end.isChecked():self.sim_end.setDateTime(_qt_datetime(event.end))
             if event.step_seconds>7200*r:
                 raise ValueError('Δt debe ser ≤ 2R. Reduzca el intervalo de cómputo.')
             self.invalidate()

@@ -1,3 +1,10 @@
+# HidroCAUMAX 1.0.234 · Periodo de lluvia e intervalos de Clark y ModClark (19/12/2026)
+
+- Dos calendarios y dos selectores HH:mm. En modo manual se propone una hora del mismo día. Las fechas finales de los bloques sintéticos proceden del aguacero original.
+- En modo manual se puede fijar el número de intervalos o su duración en minutos. La tabla genera las fechas y admite pegar únicamente los mm. Si sobra tiempo se crea un último intervalo más corto. Los intervalos secos se indican con 0. Al reducir filas se conservan temporalmente las precipitaciones ocultas hasta vaciar o importar otra serie.
+- El paso de cálculo se propone en minutos a partir del intervalo de lluvia y se puede editar. El número inicial de clases de isocronas es Tc dividido entre dicho intervalo, redondeado al entero más próximo (mínimo 1). Para series irregulares se toma el primer intervalo.
+- La simulación puede incluir automáticamente Tc + 10R de recesión o terminar en la fecha elegida, ajustada al siguiente paso completo. El periodo de lluvia permanece independiente.
+
 # HidroCAUMAX 1.0.233 · Inicio del pluviograma de Clark/ModClark (19/12/2026)
 
 - La tabla de precipitación incorpora la fila gris 0 con la fecha/hora de inicio y precipitación vacía. Es informativa y no editable; no cuenta como intervalo ni se incluye en el copiado, pegado o cálculo de lluvia. Se actualiza al cambiar el inicio en ambos modos.

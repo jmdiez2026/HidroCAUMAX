@@ -4,7 +4,7 @@ import re
 from qgis.PyQt.QtCore import Qt,pyqtSignal
 from qgis.PyQt.QtGui import QKeySequence,QColor
 from qgis.PyQt.QtWidgets import QApplication,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView,QStyledItemDelegate
-from .clark_engine import MAX_STEPS,_number
+from .clark_engine import MAX_STEPS,_number,parse_paste
 
 
 def decimal(value, digits=3):
@@ -20,6 +20,7 @@ class RainDepthDelegate(QStyledItemDelegate):
 
 class RainTable(QTableWidget):
     changed=pyqtSignal()
+    datedPasted=pyqtSignal(object,object)
     def __init__(self,parent=None):
         super().__init__(0,2,parent)
         self.setHorizontalHeaderLabels(['Fecha/hora final','Precipitación (mm)'])
@@ -31,28 +32,21 @@ class RainTable(QTableWidget):
         self.setAlternatingRowColors(True)
         self.setMinimumHeight(155)
         self._manual=True
-        self._manual_rows=[]
+        self._manual_values=[]
         self._start=None
-        self._fill([],20)
+        self._ends=()
+        self._fill(())
         self.itemChanged.connect(lambda *_:self.changed.emit())
 
     def _value(self,r,c):
         item=self.item(r,c)
         return item.text().strip() if item is not None else ''
 
-    def _rows(self):
-        # Row zero is only the time origin, never an interval or a pasted value.
-        return [(self._value(r,0),self._value(r,1)) for r in range(1,self.rowCount())]
+    def manual_values(self):
+        return [self._value(r,1) for r in range(1,self.rowCount())] if self._manual else list(self._manual_values)
 
     def interval_rows(self):
-        """Map compact parsed intervals back to their physical table rows."""
-        return tuple(r for r in range(1,self.rowCount()) if self._value(r,0) or self._value(r,1))
-
-    def _set_input_count(self,count):
-        self.setRowCount(count+1)
-        for row in range(self.rowCount()):
-            if self.verticalHeaderItem(row) is None:
-                self.setVerticalHeaderItem(row,QTableWidgetItem(str(row)))
+        return tuple(range(1,len(self._ends)+1))
 
     def _write_start(self):
         stamp=self._start.strftime('%d/%m/%Y %H:%M:%S') if self._start else ''
@@ -66,76 +60,87 @@ class RainTable(QTableWidget):
 
     def set_start(self,start):
         if start==self._start:return
-        self._start=start
-        blocked=self.blockSignals(True)
-        try:self._write_start()
-        finally:self.blockSignals(blocked)
+        self.set_schedule(self._manual,self._ends,start,
+                          values=self.manual_values() if self._manual else
+                          [self._value(r,1) for r in range(1,self.rowCount())])
 
-    def _fill(self,rows,count):
+    def _fill(self,values):
         blocked=self.blockSignals(True)
         try:
-            self.clearContents();self._set_input_count(count);self._write_start()
-            for i,row in enumerate(rows,1):
-                for j,value in enumerate(row):
-                    if value:
-                        item=QTableWidgetItem(value)
-                        if j==1:item.setTextAlignment(Qt.AlignRight|Qt.AlignVCenter)
-                        self.setItem(i,j,item)
+            self.clearContents();self.setRowCount(len(self._ends)+1);self._write_start()
+            for row in range(self.rowCount()):
+                if self.verticalHeaderItem(row) is None:
+                    self.setVerticalHeaderItem(row,QTableWidgetItem(str(row)))
+            for row,end in enumerate(self._ends,1):
+                date=QTableWidgetItem((self._start+timedelta(seconds=end)).strftime('%d/%m/%Y %H:%M:%S'))
+                date.setFlags(Qt.ItemIsEnabled|Qt.ItemIsSelectable)
+                date.setToolTip('Fecha/hora final calculada del intervalo; no editable.')
+                self.setItem(row,0,date)
+                amount=QTableWidgetItem(str(values[row-1]) if row<=len(values) else '')
+                amount.setTextAlignment(Qt.AlignRight|Qt.AlignVCenter)
+                if not self._manual:amount.setFlags(Qt.ItemIsEnabled|Qt.ItemIsSelectable)
+                self.setItem(row,1,amount)
         finally:self.blockSignals(blocked)
 
-    def set_manual(self,manual,ends=(),depths=(),start=None):
-        was_manual=self._manual
-        if was_manual:self._manual_rows=self._rows()
-        self._manual=manual;self._start=start
+    def set_schedule(self,manual,ends,start,values=None):
+        """Set the schedule independently of computation step, keeping exact rainfall values."""
+        if self._manual:self._manual_values[:len(self._ends)]=self.manual_values()
+        self._manual=manual;self._start=start;self._ends=tuple(ends)
+        if values is None:values=self._manual_values if manual else ()
         if manual:
-            self._fill(self._manual_rows,max(20,len(self._manual_rows)))
-        else:
-            rows=[((start+timedelta(seconds=t)).strftime('%d/%m/%Y %H:%M:%S'),
-                   decimal(v,6).rstrip('0').rstrip(',')) for t,v in zip(ends,depths)]
-            self._fill(rows,len(rows))
-        self.setEditTriggers(QAbstractItemView.AllEditTriggers if manual else QAbstractItemView.NoEditTriggers)
-        if manual and (not was_manual or self.currentRow()<1):self.setCurrentCell(1,0)
+            # Retain entered amounts by row when resizing; no interpolation or silent redistribution.
+            self._manual_values=list(values)
+        self._fill(values)
+        self.setEditTriggers((QAbstractItemView.DoubleClicked|QAbstractItemView.EditKeyPressed|QAbstractItemView.AnyKeyPressed) if manual else QAbstractItemView.NoEditTriggers)
+        if manual and self.rowCount()>1:self.setCurrentCell(1,1)
 
-    def add_rows(self):
-        if self._manual:self._set_input_count(min(MAX_STEPS,self.rowCount()-1+20))
+    def hidden_rain(self):
+        return any(self._manual_values[len(self._ends):])
 
     def clear_rain(self):
         if self._manual:
-            self._fill([],20);self._manual_rows=[];self.setCurrentCell(1,0);self.changed.emit()
+            self._manual_values=[];self._fill(())
+            if self.rowCount()>1:self.setCurrentCell(1,1)
+            self.changed.emit()
 
-    def text_for_parse(self):
-        rows=[(d,r) for d,r in self._rows() if d or r]
-        if not rows:return ''
-        # A blank date means an interval of the chosen computation step.
-        # Mixed dated/undated rows are rejected by the parser, not guessed.
-        if any(d for d,_ in rows):
-            if any(not d or not r for d,r in rows):
-                raise ValueError('Complete la fecha y la lluvia de cada fila o deje todas las fechas vacías.')
-            return '\n'.join(d+'\t'+r for d,r in rows)
-        return '\n'.join(r for _,r in rows)
+    def rain_data(self):
+        if not self._ends:raise ValueError('Fije un periodo de lluvia con duración positiva.')
+        depths=[]
+        for row in range(1,self.rowCount()):
+            value=self._value(row,1)
+            if not value:raise ValueError(f'Complete la precipitación del intervalo {row} (0 si no llueve).')
+            try:depths.append(_number(value))
+            except ValueError as error:raise ValueError(f'Precipitación no válida en intervalo {row}: {error}') from error
+        return self._ends,tuple(depths)
 
     def paste_text(self,text):
         if not self._manual:return
         rows=[]
         for line in text.splitlines():
-            if not line.strip():continue
+            if not line.strip():raise ValueError('Hay una fila vacía. Indique 0 si el intervalo es seco.')
             parts=[p.strip() for p in re.split(r'\t|;',line)]
             if not rows and parts[-1].casefold() in ('mm','lluvia','precipitación','precipitacion','lluvia (mm)','lluvia del intervalo (mm)','precipitación (mm)'):continue
             if len(parts)==3:parts=[' '.join(parts[:2]),parts[2]]
-            if len(parts)==1:parts=['',parts[0]]
-            if len(parts)!=2:raise ValueError('Pegue una columna de lluvia o dos: fecha/hora y lluvia.')
+            if len(parts) not in (1,2):raise ValueError('Pegue una columna de precipitación o dos: fecha/hora y precipitación.')
+            if rows and len(parts)!=len(rows[0]):raise ValueError('Pegue el mismo número de columnas en todas las filas.')
+            _number(parts[-1]) # Validate atomically before changing the table.
             rows.append(parts)
+        if not rows:return
         start=max(1,self.currentRow())
-        if start-1+len(rows)>MAX_STEPS:raise ValueError('Demasiadas filas de lluvia.')
-        self.blockSignals(True)
+        if len(rows[0])==2:
+            ends,depths=parse_paste('\n'.join('\t'.join(row) for row in rows),self._start,60.)
+            expected=self._ends[start-1:start-1+len(rows)]
+            if len(expected)!=len(ends) or any(abs(a-b)>1. for a,b in zip(expected,ends)):
+                if start!=1:raise ValueError('Seleccione la primera fila para importar un pluviograma con fechas distintas.')
+                self.datedPasted.emit(ends,tuple(row[-1] for row in rows))
+                return
+        if start-1+len(rows)>len(self._ends):
+            raise ValueError('Hay más valores que intervalos disponibles. Ajuste el periodo o el número de intervalos.')
+        blocked=self.blockSignals(True)
         try:
-            self._set_input_count(max(self.rowCount()-1,start-1+len(rows)))
             for i,row in enumerate(rows,start):
-                for j,value in enumerate(row):
-                    item=QTableWidgetItem(value)
-                    if j==1:item.setTextAlignment(Qt.AlignRight|Qt.AlignVCenter)
-                    self.setItem(i,j,item)
-        finally:self.blockSignals(False)
+                self.item(i,1).setText(row[-1])
+        finally:self.blockSignals(blocked)
         self.changed.emit()
 
     def keyPressEvent(self,event):
@@ -155,8 +160,12 @@ class RainTable(QTableWidget):
                 QMessageBox.warning(self,'Pluviograma',str(error))
             return
         if self._manual and event.key() in (Qt.Key_Delete,Qt.Key_Backspace):
-            for i in self.selectedIndexes():
-                if i.row()>0:self.setItem(i.row(),i.column(),QTableWidgetItem(''))
+            blocked=self.blockSignals(True)
+            try:
+                for i in self.selectedIndexes():
+                    if i.row()>0 and i.column()==1:self.item(i.row(),1).setText('')
+            finally:self.blockSignals(blocked)
+            self.changed.emit()
             return
         super().keyPressEvent(event)
 
