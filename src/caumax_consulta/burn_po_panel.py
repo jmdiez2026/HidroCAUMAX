@@ -8,6 +8,7 @@ from qgis.PyQt.QtWidgets import (QGroupBox, QHBoxLayout, QLabel, QMessageBox,
 from qgis.core import QgsApplication, QgsTask
 
 from . import burn_po
+from .satellite_burn_icons import set_review_icon
 from .po_soil import NAMES, applied_basin_mean, inputs
 
 
@@ -35,7 +36,9 @@ class BurnPoPanel(QGroupBox):
         self.show_button.clicked.connect(self.show_perimeter)
         self.apply_button = QPushButton('Aplicar P₀ supervisado')
         self.apply_button.clicked.connect(self.apply)
-        for button in (self.refresh_button, self.show_button, self.apply_button):
+        for button, icon in ((self.refresh_button, 'calc'), (self.show_button, 'boundary'),
+                             (self.apply_button, 'applypo')):
+            set_review_icon(button, icon)
             button.setAutoDefault(False)
             row.addWidget(button)
         row.addStretch()

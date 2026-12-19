@@ -178,7 +178,7 @@ class InternalPoController(QObject):
         self._clc_band = self.clc.result.buffered_features if context and self.clc.result else None
 
     def schedule(self, *args):
-        if not self._disposed and self._analysis is not None:
+        if not self._disposed and self._analysis is not None and self.widget.selected_po_source()=='internal':
             self.timer.start(0)
 
     @property
@@ -324,7 +324,7 @@ class InternalPoController(QObject):
         dialog = self.dialog
         analysis = dialog.analysis
         if (self._disposed or dialog._disposed or analysis is None or dialog._resolution_pending
-                or dialog._surface_pending or not dialog._surface_valid or dialog._delineation_cleared):
+                or self.widget.selected_po_source()!='internal' or dialog._surface_pending or not dialog._surface_valid or dialog._delineation_cleared):
             return
         if (dialog._saving_project or dialog._clip_editor is not None
                 or dialog._clip_edit_task is not None or dialog._po_internal_clip_task is not None):
@@ -414,7 +414,7 @@ class InternalPoController(QObject):
         self._task = None
         self.widget.set_po_clipping(False, kind=_KIND)
         if (dialog.analysis is not task.analysis or dialog._resolution_pending or dialog._saving_project
-                or dialog._surface_pending or not dialog._surface_valid or dialog._delineation_cleared
+                or self.widget.selected_po_source()!='internal' or dialog._surface_pending or not dialog._surface_valid or dialog._delineation_cleared
                 or task.clc is not self.clc.result):
             task.discard()
             self.schedule()
@@ -466,6 +466,7 @@ class InternalPoController(QObject):
         for path in (task.path, task.path.with_suffix('.classes.tif'), task.clip):
             if path:
                 register_dataset(path, project=self.project)
+                dialog._track_working_crop(path,None,self.project)
         if layer:
             dialog._track_working_crop(task.clip, layer, self.project)
             retain_latest_clip(self.project, _KIND, layer.id())

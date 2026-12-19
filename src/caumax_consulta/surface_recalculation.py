@@ -78,7 +78,20 @@ class SurfaceTask(QgsTask):
                                diagnostics=diagnostics, notes=notes)
             self.publish('Recalculando morfología e hipsometría…', 30)
             po_results = None
-            if 'po_sources' in self.sources:
+            p0 = None
+            # Dialogs explicitly select exactly one reference (or no
+            # reference for internal/SIOSE). Legacy standalone callers retain
+            # their original joint-calculation API.
+            if 'po_selection' in self.sources:
+                selected=self.sources['po_selection']
+                if selected in ('adr100','miteco500'):
+                    result=basin_raster_mean(analysis,self.sources.get('po_sources',{}).get(selected,''),
+                        statistics=True,cancelled=self.isCanceled,
+                        progress=lambda p:self.publish('Recalculando P₀ seleccionado…',30+p*.1))
+                    po_results={'p0':result if selected=='adr100' else None,
+                                'po_miteco':result if selected=='miteco500' else None}
+                    p0=po_results['p0']
+            elif 'po_sources' in self.sources:
                 po_results = po_source_statistics(analysis, self.sources['po_sources'],
                     cancelled=self.isCanceled,
                     progress=lambda p: self.publish('Recalculando Po de 100 m y 500 m…', 30+p*.1))

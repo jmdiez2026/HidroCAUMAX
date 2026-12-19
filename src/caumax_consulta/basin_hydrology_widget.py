@@ -747,6 +747,7 @@ class BasinHydrologyWidget(QWidget):
     po_source_scale_requested = pyqtSignal(str)
     po_source_auto_scale_requested = pyqtSignal(str)
     po_source_changed = pyqtSignal(str)
+    po_source_retired = pyqtSignal(str, object)
     po_soil_changed = pyqtSignal(dict)
     _po500_ramp_requested = pyqtSignal(str)
     _po500_edit_requested = pyqtSignal()
@@ -830,7 +831,7 @@ class BasinHydrologyWidget(QWidget):
             "QLabel { background-color: #397DA9; color: white; border: 1px solid #28658E; "
             "border-radius: 3px; padding: 2px 6px; }")
         self._po_source_group = QButtonGroup(self)
-        self._po_source_group.setExclusive(True)
+        self._po_source_group.setExclusive(False)
         self.po_source_checks = {}
         for source, caption in (
                 ('adr100', 'AdrlBallesteros 100x100m · MDT ?x?m'),
@@ -845,7 +846,7 @@ class BasinHydrologyWidget(QWidget):
                 'border: 2px solid #0086c9; font-weight: bold; }')
             self._po_source_group.addButton(check)
             check.toggled.connect(
-                lambda checked, value=source: self.set_po_source(value) if checked else None)
+                lambda checked, value=source: self._po_source_toggled(value, checked))
             self.po_source_checks[source] = check
         self.po_source_checks['internal'].hide()
         self._po_source_layout = QGridLayout()
@@ -2079,7 +2080,8 @@ class BasinHydrologyWidget(QWidget):
             restored = _normalise(dict(version=1,basin_fingerprint=fingerprint,basin_area_m2=area,
                 p0_result=None,rainfall_results={},input_period=100.,
                 input_precipitation=100.,extrapolate=True,method=METHOD,
-                po_source='none', po_soil=self.po_soil_choice()))
+                po_source=('miteco500' if all(v is not None and math.isclose(abs(v),500.) for v in grid)
+                           else 'none'), po_soil=self.po_soil_choice()))
         self._analysis = analysis
         self._apply(self._with_query_defaults(restored))
         self.soil_analysis_changed.emit(analysis)
@@ -2283,7 +2285,15 @@ class BasinHydrologyWidget(QWidget):
     def selected_po_source(self):
         return (self._state or {}).get('po_source', self._pending_po_source or 'none')
 
-    def set_po_source(self, source):
+    def _po_source_toggled(self, source, checked):
+        if self._updating or self._state is None:
+            return
+        if checked:
+            self.set_po_source(source, user=True)
+        elif self.selected_po_source()==source:
+            self.set_po_source('none', user=True)
+
+    def set_po_source(self, source, *, user=False):
         if source not in _PO_SOURCES and source not in ('siose', 'none'):
             raise ValueError('La fuente de Po seleccionada no es válida.')
         if self._updating or self._state is None:
@@ -2297,7 +2307,32 @@ class BasinHydrologyWidget(QWidget):
             return
         if source in ('internal','siose') and self._internal_enabled:
             self.group_comparison.set_method(self.po_soil_choice()['active'])
-        self._changed('po_source', source)
+        if user:
+            previous=self._state['po_source']
+            updated=self.snapshot()
+            retired=[]
+            slots={'adr100':('p0_result',None),'miteco500':('po_miteco_result',None),
+                   'internal':('po_internal_result','po_internal_info'),'siose':('po_siose_result','po_siose_info')}
+            # Explicitly deselecting or switching sources abandons the current
+            # working raster. Retain the previous rules/burn scenario only.
+            # Restoring a saved consultation uses the non-destructive path.
+            for old in dict.fromkeys((previous,source)):
+                if old not in slots: continue
+                record_key,info_key=slots[old]
+                record=updated.pop(record_key,None)
+                if old in ('adr100','miteco500'):
+                    updated[record_key]=None
+                info=updated.pop(info_key,{}) if info_key else {}
+                if old=='internal' and info:
+                    updated[info_key]={k:info[k] for k in ('overrides','buffer_metres','burn_scenario') if k in info}
+                if old==previous or record:
+                    retired.append((old,dict(record=record or {},info=info or {})))
+            updated['po_source']=source
+            self._apply(_normalise(updated))
+            for old,payload in retired:
+                self.po_source_retired.emit(old,payload)
+        else:
+            self._changed('po_source', source)
         self.po_source_changed.emit(source)
 
     def _pd_period_changed(self, _index):
@@ -2458,7 +2493,8 @@ class BasinHydrologyWidget(QWidget):
         po_results = [self._state[key] for key in ('p0_result', 'po_miteco_result', 'po_internal_result')
                       if self._state.get(key) is not None]
         if not po_results and not count:
-            return 'Calculando automáticamente P₀ y precipitación de la cuenca…'
+            return ('Calculando automáticamente P₀ y precipitación de la cuenca…' if self.selected_po_source()!='none'
+                    else 'Calculando precipitación de la cuenca. Selecciona una fuente P₀ para calcularla.')
         partial = any(result['status'] != 'ok' for result in
                       po_results + list(self._state['rainfall_results'].values()))
         return 'Revisa las coberturas parciales o los datos no disponibles.' if partial else ''
@@ -2473,7 +2509,7 @@ class BasinHydrologyWidget(QWidget):
         else:
             mean = ('sin dato válido' if p0['mean_mm'] is None else
                     f"{p0['mean_mm']:.2f}".replace('.', ',')+' mm')
-            mean_label.setText(f'P₀ medio en la cuenca: <span style="color:#C00000; font-weight:700">{mean}</span>.')
+            mean_label.setText(f'P₀ medio en la cuenca: {mean}.')
             statistics = p0.get('statistics')
             if statistics is None:
                 statistics_label.setText('Estadísticos no disponibles para esta cuenca.')
@@ -2493,13 +2529,14 @@ class BasinHydrologyWidget(QWidget):
         self._sync_busy()
         state = self._state or {}
         p0 = state.get('p0_result')
-        self._refresh_po_statistics(p0, self.p0_label, self.p0_statistics_label, self.coverage_label)
-        self._refresh_po_statistics(state.get('po_miteco_result'), self.po_miteco_label,
+        selected_source = self.selected_po_source()
+        self._refresh_po_statistics(p0 if selected_source=='adr100' else None, self.p0_label, self.p0_statistics_label, self.coverage_label)
+        self._refresh_po_statistics(state.get('po_miteco_result') if selected_source=='miteco500' else None, self.po_miteco_label,
                                     self.po_miteco_statistics_label, self.po_miteco_coverage_label)
         unknown = _UNKNOWN_LEGACY_PO in (p0 or {}).get('notes', ())
         if self._internal_enabled:
             stats = state.get('po_internal_result')
-            self._refresh_po_statistics(stats, self.po_internal_label,
+            self._refresh_po_statistics(stats if selected_source=='internal' else None, self.po_internal_label,
                                         self.po_internal_statistics_label, self.po_internal_coverage_label)
             self.siose_controls.refresh(state)
             self._internal_panel.refresh(stats, state.get('po_internal_info', {}))
@@ -2517,7 +2554,10 @@ class BasinHydrologyWidget(QWidget):
                     ref.set_context(None,None,None)
                 else:
                     changed = ref.set_context(self._analysis, record, stats)
-                    if changed and ref.details_button.isEnabled():
+                    # Portable consultations keep the last numerical result.
+                    # Do not start a breakdown against a missing native source.
+                    source_path=str((record or {}).get('source_path') or '').split('|',1)[0]
+                    if changed and ref.details_button.isEnabled() and source_path and Path(source_path).is_file():
                         ref.details_button.setChecked(True)
                 if not ref.table._rows:
                     ref.interpretation_box.hide()
@@ -2537,8 +2577,8 @@ class BasinHydrologyWidget(QWidget):
             for source,ref in self.po_reference_panels.items():
                 ref.title.setText(self.po_source_checks[source].text())
         selected = self.selected_po_source()
-        # A QButtonGroup cannot uncheck its last checked button while exclusive.
-        # Allow the explicit unselected state, then restore exclusivity.
+        # Keep the group non-exclusive at Qt level so the active check can
+        # be unchecked. set_po_source enforces at most one active source.
         self._po_source_group.setExclusive(False)
         try:
             for source, check in self.po_source_checks.items():
@@ -2546,7 +2586,7 @@ class BasinHydrologyWidget(QWidget):
                     check.setChecked(source == selected)
                 self._po_action_bars[source].setVisible(source == selected)
         finally:
-            self._po_source_group.setExclusive(True)
+            self._po_source_group.setExclusive(False)
         self.po_edit_header.setVisible(selected in self.po_source_checks)
         if self._internal_enabled:
             from .po_comparison import attach_row

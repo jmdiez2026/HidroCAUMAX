@@ -1,4 +1,4 @@
-"""Optional visual context from the exact Sentinel-2 B acquisition date."""
+"""Visual context from the exact Sentinel-2 A or B acquisition date."""
 from datetime import date
 from pathlib import Path
 import math,json,hashlib,os
@@ -13,20 +13,21 @@ MARGIN=.20
 MAX_PIXELS=11_500_000
 
 
-def background_selection(folder,dates):
-    """Use real B even if the fire classification sorted the dates chronologically."""
+def background_selection(folder,dates,slot='B'):
+    """Use the original scenario even if classification sorted dates chronologically."""
+    if slot not in ('A','B'): raise ValueError('Escenario Sentinel-2 no válido.')
     p=Path(folder)/'consulta.json'
     if p.is_file():
         try:
             manifest=json.loads(p.read_text(encoding='utf-8'))
-            b=next(row for row in manifest['observations'] if row.get('label')=='B')
+            b=next(row for row in manifest['observations'] if row.get('label')==slot)
             day=date.fromisoformat(b['day']).isoformat()
-            if day not in dates:raise ValueError('La fecha B no pertenece a la revisión.')
+            if day not in dates:raise ValueError(f'La fecha {slot} no pertenece a la revisión.')
             ids=tuple(sorted({str(item['id']) for item in b.get('acquisitions',[]) if item.get('id')}))
             return day,ids,True
         except (OSError,ValueError,TypeError,KeyError,StopIteration):
             pass
-    return date.fromisoformat(dates[-1]).isoformat(),(),False
+    return date.fromisoformat(dates[0 if slot=='A' else -1]).isoformat(),(),False
 
 
 def expanded_grid(grid):
@@ -80,14 +81,14 @@ def load_background(folder,grid,day,ids,cancel,progress):
     if ids:
         items=[item for item in scene['items'] if item['id'] in ids]
         if {item['id'] for item in items}!=set(ids):
-            raise ValueError(f'No están disponibles todas las escenas B originales ({day}). No se sustituye la imagen por otra fecha.')
+            raise ValueError(f'No están disponibles todas las escenas originales ({day}). No se sustituye la imagen por otra fecha.')
         scene={**scene,'items':items}
     # Clouds remain visible in a visual background. This NEVER changes masks,
     # classification, scores, supervised pixels or computed runoff threshold.
     rgba=satellite_sentinel.fetch('s2_rgb',scene,output,False,cancel,progress)
     if cancel():raise InterruptedError()
     if rgba.shape!=(4,output['height'],output['width']) or rgba.dtype!=np.uint8 or not rgba[3].any():
-        raise ValueError('La imagen B no contiene píxeles de color natural válidos.')
+        raise ValueError('La imagen no contiene píxeles de color natural válidos.')
     tmp=cache/f'.{uuid4().hex}.tif'
     try:
         _write(tmp,output,rgba,dict(HIDROCAUMAX_PRODUCT='SATELLITE',PRODUCT_ID='s2_rgb',
@@ -101,7 +102,7 @@ def load_background(folder,grid,day,ids,cancel,progress):
 
 class BackgroundTask(QgsTask):
     def __init__(self,folder,grid,day,ids,callback):
-        super().__init__('HidroCAUMAX · Sentinel-2 color natural B',QgsTask.CanCancel)
+        super().__init__('HidroCAUMAX · Sentinel-2 color natural',QgsTask.CanCancel)
         self.folder=folder;self.grid=dict(grid);self.day=day;self.ids=ids;self.callback=callback
         self.result=None;self.error=''
 

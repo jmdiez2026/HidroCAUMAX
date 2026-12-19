@@ -1,7 +1,8 @@
 """Comparador local de dos imágenes de satélite en la misma malla."""
+from pathlib import Path
 from qgis.PyQt.QtCore import QPointF, QRect, QRectF, QSize, Qt, pyqtSignal
 from qgis.PyQt.QtGui import (QColor, QFontMetrics, QImage, QLinearGradient, QPainter,
-                            QPainterPath, QPen, QPixmap, QTransform)
+                            QPainterPath, QPen, QPixmap, QTransform, QIcon)
 from qgis.PyQt.QtWidgets import (
     QButtonGroup, QHBoxLayout, QLabel, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
 )
@@ -488,8 +489,14 @@ class SatelliteCompare(QWidget):
             """)
             button.ensurePolished()
             button.setFixedHeight(round(button.sizeHint().height() * .95))
+            # Keep the existing compact height. Only the two requested modes
+            # gain a pictogram, without altering their selection behavior.
+            if mode in ('swipe', 'diff'):
+                button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'satellite_actions' / (mode + '.png'))))
+                button.setIconSize(QSize(14, 14))
+                button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
             # The compact controls still reserve sufficient width for their full label.
-            button.setMinimumWidth(button.fontMetrics().horizontalAdvance(title) + 10)
+            button.setMinimumWidth(button.fontMetrics().horizontalAdvance(title) + (28 if mode in ('swipe', 'diff') else 10))
             self._group.addButton(button)
             self._buttons[mode] = button
             button.clicked.connect(lambda checked, key=mode: self._select(key))

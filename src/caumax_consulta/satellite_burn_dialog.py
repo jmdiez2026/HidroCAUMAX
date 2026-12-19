@@ -6,9 +6,10 @@ import numpy as np
 from qgis.PyQt.QtCore import Qt, QPointF, QRectF, QUrl
 from qgis.PyQt.QtGui import QColor, QImage, QPixmap, QPen, QBrush, QPolygonF, QDesktopServices
 from qgis.PyQt.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QComboBox, QCheckBox, QMessageBox, QFileDialog, QGraphicsView, QGraphicsScene, QGraphicsItem, QInputDialog)
+    QComboBox, QCheckBox, QMessageBox, QFileDialog, QGraphicsView, QGraphicsScene, QGraphicsItem, QInputDialog, QButtonGroup, QSlider)
 from qgis.core import QgsApplication
 from .satellite_firms_dialog import FirmsOptions, FirmsTask, EmsTask
+from .satellite_burn_icons import review_item, set_review_icon
 from .satellite_burn_classification import BASIC_CLASSES
 from .satellite_burn_background import BackgroundTask,background_selection
 from .satellite_burn_review import BurnReview, EXCLUDED, NO_DATA
@@ -54,6 +55,7 @@ class _RasterEditor(QGraphicsView):
         self._background_item.setTransformationMode(Qt.SmoothTransformation)
         self._background_item.hide()
         self._background_visible=False
+        self.class_transparency=29
         self._image_item = self.scene().addPixmap(QPixmap())
         self._polygon = self.scene().addPolygon(QPolygonF(), QPen(QColor('#ffffff'), 0))
         self._polygon.setZValue(1)
@@ -72,13 +74,15 @@ class _RasterEditor(QGraphicsView):
         if self.view_kind == 'status':
             for code, colour in enumerate(((180,180,180), (56,150,81), (58,92,181))):
                 rgb[(self.review.status == code) & (classes != NO_DATA)] = colour
-        if self._background_visible:
-            rgba=np.empty((h,w,4),dtype=np.uint8)
-            rgba[:,:,:3]=rgb
-            rgba[:,:,3]=np.where(classes==NO_DATA,0,180)
-            image=QImage(rgba.data,w,h,4*w,QImage.Format_RGBA8888).copy()
-        else:
-            image = QImage(rgb.data, w, h, 3*w, QImage.Format_RGB888).copy()
+        # Class opacity only; excluded pixels and review-status colours remain
+        # legible. NoData is always transparent to the actual visual context.
+        alpha=np.where(classes==NO_DATA,0,180 if self._background_visible else 255).astype(np.uint8)
+        if self.view_kind!='status':
+            alpha[(classes>=0)&(classes<len(COLORS))]=round(255*(100-self.class_transparency)/100)
+        rgba=np.empty((h,w,4),dtype=np.uint8)
+        rgba[:,:,:3]=rgb
+        rgba[:,:,3]=alpha
+        image=QImage(rgba.data,w,h,4*w,QImage.Format_RGBA8888).copy()
         self._image_item.setPixmap(QPixmap.fromImage(image))
         # Extend only the drawing canvas; never move, resize or pad the data grid.
         # Both dimensions have 20% space on either side, with a small minimum
@@ -89,6 +93,10 @@ class _RasterEditor(QGraphicsView):
         self._margin_item.setRect(canvas)
         self.setSceneRect(canvas)
         if notify:self.changed()
+
+    def set_class_transparency(self,value):
+        self.class_transparency=int(value)
+        self.refresh(notify=False)
 
     def set_background(self,data,offset,factor):
         rgba=np.ascontiguousarray(data.transpose(1,2,0))
@@ -201,7 +209,10 @@ class BurnReviewDialog(QDialog):
         self._firms_task = None
         self._ems_task = None
         self._background_task=None
-        self._background_day,self._background_ids,self._background_is_b=background_selection(self.output_folder,self.dates)
+        self._background_slot=None
+        self._background_options={slot:background_selection(self.output_folder,self.dates,slot)
+                                  for slot in ('A','B')}
+        self._background_loaded=None
         self._context_dirty = False
         self._markers = []
         self._saved_history = 0
@@ -209,8 +220,7 @@ class BurnReviewDialog(QDialog):
         root.addWidget(QLabel('Antes / después: ' + ' / '.join(dates)))
         info = QLabel('1. Automática: compara Sentinel-2 antes/después (NBR, NDVI, NDMI, MIRBI; excluye nubes, agua y sombras). '
                       'Los cuatro niveles básicos son evidencia inicial, no porcentajes calibrados. SWIR (infrarrojo de onda corta): resolución nativa 20 m.\n'
-                      '2. Contraste: FIRMS y Copernicus EMS son opcionales; los focos y mapas gruesos son contexto, no etiquetas de píxel.\n'
-                      '3. Supervisión: confirma, corrige o excluye por clase completa o por polígono. Se conserva intacta la propuesta automática. '
+                      '2. Supervisión: confirma, corrige o excluye por clase completa o por polígono. Se conserva intacta la propuesta automática. '
                       'La severidad dNBR se calcula aparte.')
         info.setWordWrap(True)
         root.addWidget(info)
@@ -223,19 +233,24 @@ class BurnReviewDialog(QDialog):
         root.addLayout(legend)
         row = QHBoxLayout()
         self.view = QComboBox()
-        for label, key in [('Supervisada', 'reviewed'), ('Automática (solo lectura)', 'automatic'), ('Estado de revisión', 'status')]:
-            self.view.addItem(label, key)
-        self.tool = QComboBox(); self.tool.addItem('Por Clase', 'class'); self.tool.addItem('Por Polígono', 'polygon')
+        for label, key, icon in [('Supervisada', 'reviewed', 'review'),
+                                 ('Automática (solo lectura)', 'automatic', 'automatic'),
+                                 ('Estado de revisión', 'status', 'status')]:
+            review_item(self.view, label, key, icon)
+        self.tool = QComboBox()
+        review_item(self.tool, 'Por Clase', 'class', 'classes')
+        review_item(self.tool, 'Por Polígono', 'polygon', 'polygon')
         self.action = QComboBox()
-        self.action.addItem('Asignar clase', 'assign'); self.action.addItem('Confirmar', 'confirm'); self.action.addItem('Revertir', 'revert')
+        for label, key in [('Asignar clase', 'assign'), ('Confirmar', 'confirm'), ('Revertir', 'revert')]:
+            review_item(self.action, label, key, key)
         self.source_label = QLabel('Clase actual:')
         self.source_class = QComboBox()
         self.target_label = QLabel('Nueva clase:')
         self.class_choice = QComboBox()
-        for combo in (self.source_class, self.class_choice):
+        for combo, role in ((self.source_class, 'old'), (self.class_choice, 'new')):
             for i, name in BASIC_CLASSES:
-                combo.addItem(name, i)
-            combo.addItem('Excluir / no concluyente', EXCLUDED)
+                review_item(combo, name, i, f'{role}_{i}')
+            review_item(combo, 'Excluir / no concluyente', EXCLUDED, role + '_excluded')
         self.source_class.setCurrentIndex(1)
         self.class_choice.setCurrentIndex(2)
         for widget in (self.view, self.tool, self.action, self.source_label, self.source_class,
@@ -246,22 +261,51 @@ class BurnReviewDialog(QDialog):
         self.status = QLabel()
         self.editor = _RasterEditor(self.review, self._update_status)
         fit = QPushButton('Ajustar imagen')
+        set_review_icon(fit, 'fit')
         fit.setAutoDefault(False); fit.clicked.connect(self.editor.fit); row.addWidget(fit)
         self.apply_selection = QPushButton('Aplicar a clase')
         self.apply_selection.setAutoDefault(False)
         self.apply_selection.clicked.connect(self._apply_selection)
         row.addWidget(self.apply_selection)
         self.clear_selection = QPushButton('Borrar selección')
+        set_review_icon(self.clear_selection, 'clear')
         self.clear_selection.setAutoDefault(False)
         self.clear_selection.clicked.connect(self.editor.clear_polygon); row.addWidget(self.clear_selection)
         self.mode_hint = QLabel()
         row.addWidget(self.mode_hint)
         row.addStretch()
-        self.background_check=QCheckBox('Sentinel-2 · Color natural '+('B' if self._background_is_b else self._background_day))
-        self.background_check.setToolTip('Imagen de '+self._background_day+' bajo la clasificación. No modifica la revisión ni el P₀.')
-        self.background_check.toggled.connect(self._toggle_background)
-        row.addWidget(self.background_check)
         root.addLayout(row)
+        background_row=QHBoxLayout()
+        background_row.addWidget(QLabel('Sentinel-2 · Color natural'))
+        self.background_group=QButtonGroup(self)
+        self.background_group.setExclusive(True)
+        self.background_checks={}
+        for slot in ('A','B'):
+            day,_,manifest=self._background_options[slot]
+            check=QCheckBox('Escenario '+slot)
+            check.setToolTip(day + ('' if manifest else ' · fecha cronológica de la revisión (sin manifiesto A/B)'))
+            self.background_group.addButton(check)
+            self.background_checks[slot]=check
+            background_row.addWidget(check)
+            check.clicked.connect(lambda checked,key=slot:self._select_background(key) if checked else None)
+        self.background_checks['B'].setChecked(True)
+        self.background_status=QLabel('')
+        self.background_status.setMinimumWidth(80)
+        background_row.addWidget(self.background_status,1)
+        background_row.addWidget(QLabel('Transparencia de clases'))
+        self.class_transparency_slider=QSlider(Qt.Horizontal)
+        self.class_transparency_slider.setRange(0,100)
+        self.class_transparency_slider.setValue(self.editor.class_transparency)
+        self.class_transparency_slider.setMinimumWidth(100)
+        self.class_transparency_slider.setMaximumWidth(185)
+        self.class_transparency_slider.setToolTip('0 %: colores opacos · 100 %: solo fondo. No cambia la clasificación ni el P₀.')
+        self.class_transparency_slider.setAccessibleName('Transparencia de las clases de probabilidad')
+        self.class_transparency_label=QLabel(f'{self.editor.class_transparency} %')
+        self.class_transparency_label.setMinimumWidth(38)
+        self.class_transparency_slider.valueChanged.connect(self._class_transparency_changed)
+        background_row.addWidget(self.class_transparency_slider)
+        background_row.addWidget(self.class_transparency_label)
+        root.addLayout(background_row)
         root.addWidget(self.editor, 1); root.addWidget(self.status)
         self.view.currentIndexChanged.connect(self._view_changed)
         self.tool.currentIndexChanged.connect(self._tool_changed)
@@ -274,57 +318,54 @@ class BurnReviewDialog(QDialog):
                             ('Abrir revisión guardada', self._open), ('Guardar nueva revisión', self._save)]:
             button = QPushButton(label); button.setAutoDefault(False); button.clicked.connect(slot); buttons.addWidget(button)
         root.addLayout(buttons)
-        sources = QHBoxLayout()
-        self.firms = QPushButton('Consultar NASA FIRMS')
-        self.firms.setEnabled(bool(self.provenance.get('bounds')))
-        self.firms.clicked.connect(self._query_firms)
-        self.firms_status = QLabel('FIRMS: sin consultar')
-        self.firms_status.setWordWrap(True)
-        reference = QPushButton('Evaluar referencia GeoTIFF')
-        reference.clicked.connect(self._reference)
-        vector = QPushButton('Referencia vectorial')
-        vector.clicked.connect(self._vector_reference)
-        self.ems = QPushButton('Consultar Copernicus EMS')
-        self.ems.setEnabled(bool(self.provenance.get('bounds')))
-        self.ems.clicked.connect(self._query_ems)
-        sources.addWidget(self.firms); sources.addWidget(reference); sources.addWidget(vector)
-        sources.addWidget(self.ems)
-        root.addWidget(self.firms_status)
-        root.addLayout(sources)
+        # The external reference and FIRMS/EMS controls have been removed
+        # from this dialog. Keep legacy provenance readable on saved reviews.
         if basin_source is not None:
             from .burn_po_panel import BurnPoPanel
             self.po_panel = BurnPoPanel(self, basin_source)
             root.insertWidget(3, self.po_panel)
             self.finished.connect(self.po_panel.dispose)
 
-    def _toggle_background(self,checked):
-        if not checked:
-            if self._background_task is not None:
-                self._background_task.callback=None;self._background_task.cancel();self._background_task=None
-            self.background_check.setText('Sentinel-2 · Color natural '+('B' if self._background_is_b else self._background_day))
-            self.editor.show_background(False)
-            return
-        if not self.editor._background_item.pixmap().isNull():
-            self.editor.show_background(True);return
-        task=self._background_task=BackgroundTask(self.output_folder,self.grid,self._background_day,
-                                                  self._background_ids,self._background_finished)
-        self.background_check.setText('Descargando color natural B…')
-        task.progressChanged.connect(lambda value:self.background_check.setText(f'Color natural · {int(value)} %')
-            if self._background_task is task else None)
-        if not QgsApplication.taskManager().addTask(task):
+    def _class_transparency_changed(self,value):
+        self.class_transparency_label.setText(f'{value} %')
+        self.editor.set_class_transparency(value)
+
+    def _select_background(self,slot):
+        if self._background_slot==slot:
+            if self._background_task is not None or self._background_loaded==slot:
+                return
+        if self._background_task is not None:
+            self._background_task.callback=None
+            self._background_task.cancel()
             self._background_task=None
-            self.background_check.setChecked(False)
-            QMessageBox.warning(self,'Fondo Sentinel-2','No se pudo iniciar la descarga.')
+        self._background_slot=slot
+        self._background_loaded=None
+        # Do not show the other acquisition while the selected one downloads.
+        self.editor.show_background(False)
+        day,ids,_=self._background_options[slot]
+        task=self._background_task=BackgroundTask(self.output_folder,self.grid,day,ids,self._background_finished)
+        self.background_status.setText(f'{slot} · {day} · descargando…')
+        self.background_status.setToolTip('')
+        task.progressChanged.connect(lambda value:self.background_status.setText(
+            f'{slot} · {day} · {int(value)} %') if self._background_task is task else None)
+        if QgsApplication.taskManager().addTask(task)==0:
+            self._background_task=None
+            self.background_status.setText(f'{slot} · no disponible · pulse para reintentar')
+            self.background_status.setToolTip('No se pudo iniciar la descarga.')
 
     def _background_finished(self,task,ok):
         if task is not self._background_task:return
         self._background_task=None
-        self.background_check.setText('Sentinel-2 · Color natural '+('B' if self._background_is_b else self._background_day))
-        if ok and self.background_check.isChecked():
+        slot=self._background_slot
+        if ok and task.result:
             self.editor.set_background(*task.result)
-        elif self.background_check.isChecked():
-            self.background_check.setChecked(False)
-            if task.error:QMessageBox.warning(self,'Fondo Sentinel-2',task.error)
+            self._background_loaded=slot
+            self.background_status.setText(f'{slot} · {task.day}')
+            self.background_status.setToolTip('Color natural de la fecha exacta seleccionada.')
+        else:
+            self.background_status.setText(f'{slot} · no disponible · pulse para reintentar')
+            self.background_status.setToolTip(task.error or 'Descarga cancelada.')
+            # The editor remains usable, with no silent substitution of a date.
 
     @classmethod
     def from_saved(cls, folder, parent=None, *, basin_source=None):
@@ -392,14 +433,13 @@ class BurnReviewDialog(QDialog):
         if not ok or not code.strip():
             return
         task = self._ems_task = EmsTask(code, self.dates, self.provenance['bounds'], self._ems_finished)
-        self.ems.setEnabled(False)
         if not QgsApplication.taskManager().addTask(task):
-            self._ems_task = None; self.ems.setEnabled(True)
+            self._ems_task = None
 
     def _ems_finished(self, task, ok):
         if task is not self._ems_task:
             return
-        self._ems_task = None; self.ems.setEnabled(True)
+        self._ems_task = None
         if not ok:
             QMessageBox.warning(self, 'Copernicus EMS', task.error or 'Consulta cancelada.'); return
         self.provenance.setdefault('ems_queries', []).append(dict(code=task.code, products=task.rows))
@@ -422,17 +462,16 @@ class BurnReviewDialog(QDialog):
         day, sensor, key = options.day.date().toString('yyyy-MM-dd'), options.sensor.currentText(), options.key.text()
         options.key.clear()
         task = self._firms_task = FirmsTask(self.provenance['bounds'], day, sensor, key, self._firms_finished)
-        self.firms.setEnabled(False); self.firms_status.setText('Consultando NASA FIRMS…')
         if not QgsApplication.taskManager().addTask(task):
             self._firms_task = None
-            self.firms.setEnabled(True); self.firms_status.setText('QGIS no pudo iniciar la consulta.')
+            QMessageBox.warning(self, 'NASA FIRMS', 'QGIS no pudo iniciar la consulta.')
 
     def _firms_finished(self, task, ok):
         if task is not self._firms_task:
             return
-        self._firms_task = None; self.firms.setEnabled(True)
+        self._firms_task = None
         if not ok:
-            self.firms_status.setText(task.error or 'Consulta cancelada.')
+            QMessageBox.warning(self, 'NASA FIRMS', task.error or 'Consulta cancelada.')
             return
         record = dict(day=task.day, sensor=task.sensor, points=task.rows)
         queries = self.provenance.setdefault('firms', [])
@@ -453,9 +492,7 @@ class BurnReviewDialog(QDialog):
         inverse = gdal.InvGeoTransform(self.grid['gt'])
         queries = self.provenance.get('firms', [])
         if not queries:
-            self.firms_status.setText('FIRMS: sin consultar')
             return
-        count = sum(len(q['points']) for q in queries)
         for query in queries:
             for point in query['points']:
                 x, y, _ = transform.TransformPoint(point['longitude'], point['latitude'])
@@ -467,13 +504,13 @@ class BurnReviewDialog(QDialog):
                 marker.setFlag(QGraphicsItem.ItemIgnoresTransformations)
                 marker.setToolTip(f"{query['sensor']} · {query['day']} · foco contextual")
                 self._markers.append(marker)
-        self.firms_status.setText(f'FIRMS: {count} focos en {len(queries)} consultas; círculos magenta = detecciones aproximadas. No modifican la puntuación.')
 
     def showEvent(self, event):
         super().showEvent(event)
         if not self._initial_fit:
             self._initial_fit = True
             self.editor.fit()
+            self._select_background('B')
 
     def _update_status(self):
         valid = self.review.automatic != NO_DATA
@@ -485,6 +522,7 @@ class BurnReviewDialog(QDialog):
 
     def _view_changed(self):
         self.editor.set_view(self.view.currentData())
+        self.class_transparency_slider.setEnabled(self.view.currentData()!='status')
         self._update_edit_controls()
 
     def _tool_changed(self):
@@ -510,6 +548,7 @@ class BurnReviewDialog(QDialog):
         self.clear_selection.setVisible(not by_class)
         self.clear_selection.setEnabled(editable)
         self.apply_selection.setText('Aplicar a clase' if by_class else 'Aplicar polígono')
+        set_review_icon(self.apply_selection, 'apply' if by_class else 'applypolygon')
         self.apply_selection.setEnabled(editable and (not by_class or not assign or
                                         self.source_class.currentData() != self.class_choice.currentData()))
         self.mode_hint.setText(('Clase supervisada completa (incluye buffer)' if by_class else

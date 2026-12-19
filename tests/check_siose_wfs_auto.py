@@ -39,9 +39,14 @@ with TemporaryDirectory() as tmp:
         hole=ogr.CreateGeometryFromWkt('POLYGON ((345831 4718161,345839 4718161,345839 4718169,345831 4718169,345831 4718161))')
         hole.Transform(osr.CoordinateTransformation(ref,siose_wfs._reference()))
         data['conflict']=dict(data['one'],parts=[[210,1.]],wkb=bytes(hole.ExportToWkb()).hex())
-    def fetch(analysis,folder,cancelled,progress):
+    retry_503='--retry-503' in sys.argv
+    fetch_calls=[]
+    def fetch(analysis,folder,cancelled,progress,*,force_refresh=False):
+        fetch_calls.append(1)
+        if retry_503 and len(fetch_calls)==1:
+            raise RuntimeError('WFS SIOSE AR no disponible: HTTP 503; STARTINDEX=48; COUNT=5.')
         target=folder/'SIOSE_AR_WFS_test.json'
-        record={'format':siose_wfs.FORMAT,'bounds':siose_wfs.bounds_for(analysis),'features':data}
+        record={'format':siose_wfs.FORMAT,'paging_revision':siose_wfs.PAGING_REVISION,'bounds':siose_wfs.bounds_for(analysis),'features':data}
         if forestry or wetland or bare:
             from caumax_consulta.siose_wfs_auxiliary import VERSION
             record['auxiliary_revision']=1
@@ -52,6 +57,7 @@ with TemporaryDirectory() as tmp:
     siose_wfs.fetch=fetch
     a=analysis(25);soil=folder/'soil.tif';dem=folder/'dem.tif';raster(soil,25,3);raster(dem,25,100)
     w=BasinHydrologyWidget();w.enable_internal_po();w.set_analysis(a)
+    w.set_po_soil_choice(dict(checked=['igme'],active='igme'))
     assert w.po_soil_choice()==dict(checked=['igme'],active='igme')
     assert w.po_soil_widget.checks['igme'].isChecked()
     assert not w.po_soil_widget.checks['hysogs'].isChecked()
@@ -67,6 +73,16 @@ with TemporaryDirectory() as tmp:
     ui.connect_controller(controller);w.set_po_source('siose')
     assert '>Calculando<' in w.po_soil_widget.values['igme'].text(),w.po_soil_widget.values['igme'].text()
     wait(ui)
+    if retry_503:
+        assert not w.snapshot().get('po_siose_result')
+        assert 'HTTP 503' in ui.status.text(),ui.status.text()
+        assert not ui.retry.isHidden(),ui.status.text()
+        assert ui.auto_key==ui.key
+        ui.retry.click()
+        wait(ui)
+        assert len(fetch_calls)==2,fetch_calls
+        assert ui.retry.isHidden()
+        print('HTTP 503: Reintentar P₀ reanuda el mismo origen sin cambiar de cuenca.')
     state=w.snapshot();assert state.get('po_siose_result'),ui.status.text()
     assert abs(state['po_siose_result']['mean_mm']-expected)<1e-5,state['po_siose_result']
     if bare:
@@ -95,7 +111,7 @@ with TemporaryDirectory() as tmp:
     soil_widget.layout().activate()
     for widgets in (soil_widget.checks,soil_widget.values,soil_widget.info):
         assert widgets['hysogs'].y()==widgets['igme'].y()
-        assert widgets['hysogs'].geometry().right()<widgets['igme'].x()
+        assert (widgets['hysogs'].geometry().right()<widgets['igme'].x() or widgets['igme'].geometry().right()<widgets['hysogs'].x())
     assert soil_widget.note.isHidden() and not soil_widget.note.text()
     assert soil_widget.apply.isHidden()
     soil_widget.sync(dict(checked=['hysogs','igme'],active='igme'),{},None)

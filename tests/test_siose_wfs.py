@@ -115,6 +115,104 @@ class WfsTests(unittest.TestCase):
             self.assertTrue(siose_wfs.fetch(None,tmp).is_file())
             self.assertEqual(counts,[50,25])
 
+    @staticmethod
+    def _page_at(start, size, total):
+        from caumax_consulta import siose_wfs
+        from copy import deepcopy
+        root=ET.fromstring(sample([(312,100)]))
+        prototype=root[0]
+        root.remove(prototype)
+        for i in range(start,start+size):
+            member=deepcopy(prototype)
+            member[0].set(siose_wfs.GML+'id',f'polygon-{i}')
+            root.append(member)
+        root.set('numberReturned',str(size))
+        root.set('numberMatched',str(total))
+        if start+size<total:
+            root.set('next',siose_wfs.URL+'?STARTINDEX='+str(start+size))
+        return BytesIO(ET.tostring(root))
+
+    def test_backend_503_at_offset_48_recovers_at_count_one(self):
+        # Exact failure signature supplied by the user: 503 at STARTINDEX=48
+        # even with COUNT=5. The successful page must not be skipped.
+        from caumax_consulta import siose_wfs
+        seen=[]
+        def response(request,**kwargs):
+            query=parse_qs(urlsplit(request.full_url).query)
+            start=int(query['STARTINDEX'][0]); count=int(query['COUNT'][0])
+            seen.append((start,count))
+            if start==0:
+                return self._page_at(0,48,49)
+            self.assertEqual(start,48)
+            if count>1:
+                raise HTTPError(request.full_url,503,'Backend fetch failed',{},BytesIO())
+            return self._page_at(48,1,49)
+        with TemporaryDirectory() as tmp, patch.object(siose_wfs,'bounds_for',
+                return_value=(39.859085269899395,-0.36797836478505846,39.867931554202386,-0.35628303868415917)), patch.object(
+                siose_wfs,'_enrich',side_effect=lambda a,record,c,d:record), patch.object(
+                siose_wfs,'urlopen',side_effect=response), patch.object(
+                siose_wfs.time,'monotonic',side_effect=iter(i*.25 for i in range(10000))), patch.object(
+                siose_wfs.time,'sleep'):
+            target=siose_wfs.fetch(None,tmp)
+            self.assertEqual(len(json.loads(target.read_text())['features']),49)
+        self.assertEqual(seen,[(0,50),(48,50),(48,25),(48,12),(48,6),(48,3),(48,1)])
+
+    def test_resume_from_last_confirmed_page_after_persistent_503(self):
+        from caumax_consulta import siose_wfs
+        seen=[]; failed=True
+        def response(request,**kwargs):
+            query=parse_qs(urlsplit(request.full_url).query)
+            start=int(query['STARTINDEX'][0]);count=int(query['COUNT'][0])
+            seen.append((start,count))
+            if start==0: return self._page_at(0,2,3)
+            if failed: raise HTTPError(request.full_url,503,'Backend fetch failed',{},BytesIO())
+            return self._page_at(2,1,3)
+        with TemporaryDirectory() as tmp, patch.object(siose_wfs,'bounds_for',
+                return_value=(42.600,-4.880,42.602,-4.878)), patch.object(
+                siose_wfs,'_enrich',side_effect=lambda a,record,c,d:record), patch.object(
+                siose_wfs,'MAX_TILE_DEPTH',0), patch.object(siose_wfs,'urlopen',side_effect=response), patch.object(
+                siose_wfs.time,'monotonic',side_effect=iter(i*.25 for i in range(10000))), patch.object(
+                siose_wfs.time,'sleep'):
+            with self.assertRaisesRegex(RuntimeError,'Reintentar P₀'):
+                siose_wfs.fetch(None,tmp)
+            self.assertFalse(list(Path(tmp).glob('SIOSE_AR_WFS_*.json')))
+            self.assertTrue(list(Path(tmp).glob('.*_tiles/*_pages/0.json')))
+            failed=False
+            seen.clear()
+            result=siose_wfs.fetch(None,tmp)
+            self.assertEqual(seen,[(2,50)])
+            self.assertEqual(len(json.loads(result.read_text())['features']),3)
+
+    def test_subdivision_resumes_completed_children_without_failed_parent(self):
+        from caumax_consulta import siose_wfs
+        bounds=(42.600,-4.880,42.602,-4.878)
+        seen=[]; failed=True
+        def response(request,**kwargs):
+            query=parse_qs(urlsplit(request.full_url).query)
+            tile=tuple(map(float,query['BBOX'][0].split(',')[:4]))
+            seen.append(tile)
+            # Parent fails even at COUNT=1; first child succeeds, second
+            # remains unavailable on the initial attempt.
+            if tile==bounds or failed and tile[1]>bounds[1]:
+                raise HTTPError(request.full_url,503,'Backend fetch failed',{},BytesIO())
+            return BytesIO(sample([(312,100)]))
+        with TemporaryDirectory() as tmp, patch.object(siose_wfs,'bounds_for',return_value=bounds), patch.object(
+                siose_wfs,'_enrich',side_effect=lambda a,record,c,d:record), patch.object(
+                siose_wfs,'MAX_TILE_DEPTH',1), patch.object(siose_wfs,'urlopen',side_effect=response), patch.object(
+                siose_wfs.time,'monotonic',side_effect=iter(i*.25 for i in range(10000))), patch.object(
+                siose_wfs.time,'sleep'):
+            with self.assertRaisesRegex(RuntimeError,'Reintentar P₀'):
+                siose_wfs.fetch(None,tmp)
+            first_child=(bounds[0],bounds[1],(bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2)
+            self.assertIn(first_child,seen)
+            failed=False
+            seen.clear()
+            result=siose_wfs.fetch(None,tmp)
+            self.assertNotIn(bounds,seen)
+            self.assertNotIn(first_child,seen)
+            self.assertEqual(len(seen),3)
+            self.assertEqual(len(json.loads(result.read_text())['features']),1)
+
     def test_reject_skipped_repeated_and_inconsistent_pages(self):
         from caumax_consulta.siose_wfs import _collect_pages,PaginationError
         def read(pages):

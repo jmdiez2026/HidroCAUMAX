@@ -145,7 +145,12 @@ class BasinAnalysisTabTests(unittest.TestCase):
         self.assertFalse(hydrology.rainfall_group.isVisible())
         self.assertFalse(hydrology.rainfall_table.isVisible())
         self.assertFalse(hydrology.plots.isVisible())
-        self.assertIn('27,50 mm', hydrology.p0_label.text())
+        if active=='adr100':
+            self.assertIn('27,50 mm', hydrology.p0_label.text())
+            self.assertNotIn('28,50 mm', hydrology.po_miteco_label.text())
+        else:
+            self.assertIn('28,50 mm', hydrology.po_miteco_label.text())
+            self.assertNotIn('27,50 mm', hydrology.p0_label.text())
         self.assertTrue(hydrology.po_clip_button.isEnabled())
         self.assertTrue(hydrology.soil_groups_clip_button.isEnabled())
         self.assertFalse(hydrology.soil_groups_export_button.isEnabled())

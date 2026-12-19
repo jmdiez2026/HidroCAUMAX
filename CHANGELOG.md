@@ -1,3 +1,10 @@
+# HidroCAUMAX 1.0.226 · Supervisión de incendios y P₀ por selección (19/12/2026)
+
+- Satélite: iconos multicolor modelo A en las acciones solicitadas y en la revisión de incendios. Fondo Sentinel-2 color natural de la fecha exacta de A o B; B por defecto, selección exclusiva y transparencia visual de las clases (0–100 %).
+- El diálogo de revisión elimina la fila de consultas FIRMS, referencias GeoTIFF/vectoriales y Copernicus EMS. Conserva la lectura de la procedencia histórica de revisiones guardadas; no modifica las clases ni la evaluación hidrológica.
+- Umbral P₀: selección única desactivable; MITECO es la opción inicial únicamente en una nueva consulta de MDT de 500 m. Se calcula la fuente elegida, no las cuatro a la vez. Resultados sin resaltado rojo en negrita. Al desmarcar, se retiran los recortes de trabajo y sus archivos registrados si no están protegidos o referenciados. No se eliminan fuentes oficiales, exportaciones ni proyectos guardados.
+- SIOSE-AR: los errores temporales del WFS reintentan la misma página hasta COUNT=1, conservan páginas y teselas comprobadas y subdividen de forma acotada. Botón de reintento sin cambiar la cuenca. Integración de las equivalencias de pastizal/matorral de la rama principal; el servicio externo y la cobertura completa de una cuenca real siguen condicionando la obtención de P₀.
+
 # HidroCAUMAX 1.0.225 · Iconos de Meteorología y refinamiento SIOSE (19/12/2026)
 
 - Satélite: modelo C confirmado para los diez productos de Meteorología. Se mantienen los modelos A de Forestal y B de actualizar divisoria.

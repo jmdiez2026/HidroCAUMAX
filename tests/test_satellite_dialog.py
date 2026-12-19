@@ -67,6 +67,17 @@ class DialogTests(unittest.TestCase):
         self.window.close()
         sip.delete(self.window)
 
+    def test_requested_action_icons(self):
+        d=self.d
+        visible_actions=[d.save,d.open_folder,d.burn_review]
+        visible_actions += [b for b in d.findChildren(QPushButton) if b.text()=='Abrir revisión de incendio']
+        self.assertEqual(len(visible_actions),4)
+        self.assertTrue(all(not b.icon().isNull() for b in visible_actions))
+        compare=next(w for w in d.findChildren(ui.SatelliteCompare))
+        for mode in ('swipe','diff'):
+            self.assertFalse(compare._buttons[mode].icon().isNull())
+            self.assertEqual(compare._buttons[mode].toolButtonStyle(),Qt.ToolButtonTextBesideIcon)
+
     def test_product_icons_use_selected_models(self):
         d = self.d
         from qgis.PyQt.QtGui import QIcon

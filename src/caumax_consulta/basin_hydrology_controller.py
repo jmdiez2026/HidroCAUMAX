@@ -38,8 +38,10 @@ class _MeanTask(QgsTask):
                         'Calculando Po de 100 m y 500 m en la cuenca…',
                         percent * .25 if self.kind == 'both' else percent))
                 p0 = po_results['p0']
-            elif self.kind in ('p0', 'both'):
-                p0 = basin_raster_mean(self.analysis, self.sources.get('p0', ''),
+            elif self.kind in ('p0', 'po500', 'both'):
+                source=(self.sources.get('po_sources',{}).get('miteco500','') if self.kind=='po500'
+                        else self.sources.get('p0',''))
+                p0 = basin_raster_mean(self.analysis, source,
                     statistics=True,
                     cancelled=self.isCanceled,
                     progress=lambda percent: self.publish(
@@ -63,7 +65,7 @@ class _MeanTask(QgsTask):
                             self.publish(text, offset + (i + percent / 100.) * scale / len(periods)))
             self.result = ({'p0': p0, 'rainfall': rainfall} if self.kind == 'both'
                            else po_results if self.kind == 'po_sources'
-                           else p0 if self.kind == 'p0' else rainfall)
+                           else p0 if self.kind in ('p0','po500') else rainfall)
             if self.kind == 'both' and po_results is not None:
                 self.result['po_miteco'] = po_results['po_miteco']
             return not self.isCanceled()
@@ -89,7 +91,7 @@ class BasinHydrologyController(QObject):
     def calculate(self, kind, analysis, sources):
         if self._disposed:
             return
-        if kind not in ('p0', 'po_sources', 'rainfall', 'both'):
+        if kind not in ('p0', 'po500', 'po_sources', 'rainfall', 'both'):
             raise ValueError('Tipo de media no reconocido.')
         from .basin_hydrology import basin_fingerprint
         self.cancel()

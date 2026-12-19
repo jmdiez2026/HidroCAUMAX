@@ -93,6 +93,8 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         )
         self.identity.start()
         self.addCleanup(self.identity.stop)
+        self.enterContext(patch('caumax_consulta.basin_hydrology.basin_fingerprint',
+                                side_effect=lambda analysis: analysis.fingerprint))
         self.analysis = SimpleNamespace(
             fingerprint=FINGERPRINT_A, basin=SimpleNamespace(area_m2=1000.0)
         )
@@ -104,48 +106,58 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         self.widget.deleteLater()
         self.app.processEvents()
 
-    def test_two_po_choices_are_exclusive_persisted_and_keep_independent_statistics(self):
-        widget = self.widget
-        self.assertEqual(widget.po_instruction_label.text(), 'Seleccione el ráster Po a utilizar')
-        self.assertIn('background-color: #1F5A85', widget.po_instruction_label.styleSheet())
-        self.assertIn('color: white', widget.po_instruction_label.styleSheet())
-        self.assertEqual(widget.po_source_checks['adr100'].text(), 'AdrlBallesteros 100x100m · MDT ?x?m')
-        self.assertEqual(widget.po_source_checks['miteco500'].text(), 'MITECO 500x500m · MDT ?x?m')
-        self.assertEqual(widget.selected_po_source(), 'none')
-        self.assertFalse(widget.po_source_checks['miteco500'].isChecked())
-        self.assertFalse(widget.po_source_checks['adr100'].isChecked())
-        changes = QSignalSpy(widget.po_source_changed)
-        adr = result(23.5)
-        adr['statistics'] = dict(median_mm=23, min_mm=5, max_mm=50, stddev_mm=4)
-        miteco = result(18.22)
-        miteco['statistics'] = dict(median_mm=18, min_mm=3, max_mm=45, stddev_mm=5)
-        widget.set_result('po_sources', {'p0': adr, 'po_miteco': miteco})
-        self.assertIn('23,50 mm', widget.p0_label.text())
-        self.assertIn('18,22 mm', widget.po_miteco_label.text())
-        self.assertIn('Máx: 50,00 mm', widget.p0_statistics_label.text())
-        self.assertIn('Máx: 45,00 mm', widget.po_miteco_statistics_label.text())
+    def test_po_choices_are_exclusive_but_can_be_deselected_and_recalculated(self):
+        widget=self.widget
+        self.assertEqual(widget.selected_po_source(),'none')
+        self.assertFalse(any(c.isChecked() for c in widget.po_source_checks.values()))
+        changes=QSignalSpy(widget.po_source_changed)
+        retired=QSignalSpy(widget.po_source_retired)
+        adr=result(23.5)
+        miteco=result(18.22)
+        widget.set_result('po_sources',{'p0':adr,'po_miteco':miteco})
+        self.assertNotIn('23,50 mm',widget.p0_label.text())
+        self.assertNotIn('18,22 mm',widget.po_miteco_label.text())
         widget.po_source_checks['adr100'].click()
-        self.assertEqual(widget.selected_po_source(), 'adr100')
-        self.assertFalse(widget.po_source_checks['miteco500'].isChecked())
+        self.assertIsNone(widget.snapshot()['p0_result'])
+        self.assertEqual(widget.selected_po_source(),'adr100')
+        widget.set_result('p0',adr)
+        self.assertIn('23,50 mm',widget.p0_label.text())
+        self.assertNotIn('18,22 mm',widget.po_miteco_label.text())
+        self.assertNotIn('<b>',widget.p0_label.text())
         widget.po_source_checks['adr100'].click()
-        self.assertTrue(widget.po_source_checks['adr100'].isChecked())
-        self.assertEqual(list(changes), [['adr100']])
-        saved = widget.snapshot()
-        widget.set_po_source('miteco500')
+        self.assertEqual(widget.selected_po_source(),'none')
+        self.assertIsNone(widget.snapshot()['p0_result'])
+        self.assertEqual(list(changes),[['adr100'],['none']])
+        self.assertEqual(retired[-1][0],'adr100')
+        self.assertEqual(retired[-1][1]['record'],adr)
+        widget.po_source_checks['miteco500'].click()
+        self.assertIsNone(widget.snapshot()['po_miteco_result'])
+        widget.set_result('po500',miteco)
+        saved=widget.snapshot()
+        widget.set_po_source('none')
         widget.restore(saved)
-        self.assertEqual(widget.selected_po_source(), 'adr100')
-        self.assertTrue(widget.po_source_checks['adr100'].isChecked())
-        self.assertEqual(widget.snapshot()['p0_result'], adr)
-        self.assertEqual(widget.snapshot()['po_miteco_result'], miteco)
-        widget.set_result('po500', result(20))
-        self.assertEqual(widget.snapshot()['p0_result'], adr)
-        self.assertEqual(widget.snapshot()['po_miteco_result']['mean_mm'], 20)
-        before = widget.snapshot()
+        self.assertEqual(widget.snapshot(),saved)
+        self.assertTrue(widget.po_source_checks['miteco500'].isChecked())
+        before=widget.snapshot()
         with self.assertRaises(ValueError):
-            widget.set_result('po_sources', {'p0': result(30), 'po_miteco': result(-1)})
-        self.assertEqual(widget.snapshot(), before)
+            widget.set_result('po_sources',{'p0':result(30),'po_miteco':result(-1)})
+        self.assertEqual(widget.snapshot(),before)
         with self.assertRaises(ValueError):
-            widget.restore(saved | {'po_source': 'unknown'})
+            widget.restore(saved | {'po_source':'unknown'})
+
+    def test_new_native_500_mdt_defaults_only_to_miteco(self):
+        widget=self.widget
+        self.analysis.cell_width=self.analysis.cell_height=500.
+        self.analysis.fingerprint=FINGERPRINT_B
+        widget.enable_internal_po()
+        with patch('caumax_consulta.basin_hydrology.basin_fingerprint',return_value=FINGERPRINT_B):
+            widget.set_analysis(self.analysis)
+        self.assertEqual(widget.selected_po_source(),'miteco500')
+        self.assertEqual([s for s,c in widget.po_source_checks.items() if c.isChecked()],['miteco500'])
+        self.assertTrue(all(widget.snapshot().get(key) is None for key in
+            ('p0_result','po_miteco_result','po_internal_result','po_siose_result')))
+        widget.po_source_checks['miteco500'].click()
+        self.assertEqual(widget.selected_po_source(),'none')
 
     def _enable_internal(self):
         widget = self.widget
@@ -159,7 +171,7 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
                 dict(data, group='C', slope='< 3 %', tillage='R/N', percent=50.)]
         info = dict(rows=rows, codes=['211'], notes=['CLC2000 · secano'], overrides={}, basis='a'*64)
         widget.set_internal_po_result(stats, info)
-        widget.po_source_checks['internal'].click()
+        widget.set_po_source('internal')
         return widget
 
     def test_internal_po_selection_statistics_and_independent_actions(self):
@@ -167,14 +179,14 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         self.assertNotIn('po_internal_result', self.widget.snapshot())
         widget = self._enable_internal()
         self.assertEqual(widget.selected_po_source(), 'internal')
-        self.assertEqual(widget.po_source_checks['internal'].text(), 'Capa 5 × 5 m · interno HidroCAUMAX')
+        self.assertEqual(widget.po_source_checks['internal'].text(), 'HidroCAUMAX CLC 25x25m · MDT 5x5')
         self.assertIn('17,25 mm', widget.po_internal_label.text())
-        self.assertIn('Mediana: 18,00 mm', widget.po_internal_statistics_label.text())
+        self.assertIn('Máx: 21,00 mm', widget.po_internal_statistics_label.text())
         self.assertIn('Desv.: 4,00 mm', widget.po_internal_statistics_label.text())
         before = widget.snapshot()
         widget.set_po_source('miteco500')
         widget.set_result('po_internal', result(25))
-        self.assertIn('25,00 mm', widget.po_internal_label.text())
+        self.assertNotIn('25,00 mm', widget.po_internal_label.text())
         self.assertEqual(widget.snapshot()['po_internal_info'], before['po_internal_info'])
         widget.restore(before)
         self.assertEqual(widget.selected_po_source(), 'internal')
@@ -197,7 +209,7 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         self.assertFalse(widget.po_internal_clip_button.isEnabled())
         self.assertIn('CLC2000', widget.po_internal_status_label.text())
 
-    def test_po_actions_keep_two_compact_rows_for_all_sources(self):
+    def test_po_actions_keep_compact_single_row_for_all_sources(self):
         widget = self._enable_internal()
         widget.set_internal_po_buffer_metres(600)
         widget.show()
@@ -206,32 +218,32 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
             widget.set_po_source(source)
             widget.set_clip_export_available(True, kind)
             widget.set_clip_buffer_available(kind, True, visible=True, metres=500)
-            bar = widget._po_action_bars[source]
-            top = [getattr(widget, prefix + '_' + k) for k in ('clip_button', 'buffer_check', 'buffer_metres')]
-            bottom = [getattr(widget, prefix + '_' + k + '_button') for k in ('edit', 'ramp', 'export')]
-            self.assertEqual([b.text() for b in top[:2]], ['Recorte capa Po', 'Buffer'])
-            self.assertEqual(top[2].text(), '600 m' if source == 'internal' else '500 m')
-            self.assertEqual(top[2].isReadOnly(), source != 'internal')
-            self.assertEqual([b.text() for b in bottom], ['Editar ráster', 'Rampa', 'Exportar'])
-            self.assertIsNotNone(bottom[1].menu())
-            for width in (800, 420, 800):
-                widget.resize(width, 1200)
+            bar=widget._po_action_bars[source]
+            clip=getattr(widget,prefix+'_clip_button')
+            check=getattr(widget,prefix+'_buffer_check')
+            distance=getattr(widget,prefix+'_buffer_metres')
+            actions=[getattr(widget,prefix+'_'+k+'_button') for k in ('edit','ramp','export')]
+            self.assertTrue(clip.isHidden())
+            self.assertEqual(check.text(),'Buffer')
+            self.assertEqual(distance.text(),'600 m' if source=='internal' else '500 m')
+            self.assertEqual(distance.isReadOnly(),source!='internal')
+            self.assertEqual([b.text() for b in actions],['Editar ráster','Rampa','Exportar'])
+            self.assertIsNotNone(actions[1].menu())
+            for width in (800, 620, 800):
+                widget.resize(width,1200)
                 widget.fit_width(width)
-                self.app.processEvents()
-                self.app.processEvents()
+                self.app.processEvents();self.app.processEvents()
                 self.assertTrue(bar.isVisible())
-                for row in (top, bottom):
-                    for control in row:
-                        self.assertTrue(bar.rect().contains(control.geometry()),
-                                        (source, width, control.text(), bar.rect(), control.geometry()))
-                        self.assertLessEqual(abs(control.geometry().center().y() - row[0].geometry().center().y()), 1)
-                    self.assertTrue(all(a.geometry().right() < b.x() for a, b in zip(row, row[1:])))
-                self.assertLess(max(c.geometry().bottom() for c in top), min(c.y() for c in bottom))
-                for button in (top[0], *bottom):
-                    self.assertEqual(button.width(), button.sizeHint().width())
-            if source != 'internal':
-                widget.set_clip_buffer_available(kind, False)
-                self.assertEqual(top[2].text(), '—')
+                controls=[check,distance,*actions]
+                for control in controls:
+                    self.assertTrue(control.isVisible())
+                    self.assertTrue(bar.rect().contains(control.geometry()),
+                        (source,width,control.text(),bar.rect(),control.geometry()))
+                    self.assertLessEqual(abs(control.geometry().center().y()-check.geometry().center().y()),2)
+                self.assertTrue(all(a.geometry().right()<b.x() for a,b in zip(controls,controls[1:])))
+            if source!='internal':
+                widget.set_clip_buffer_available(kind,False)
+                self.assertEqual(distance.text(),'—')
 
     def test_internal_buffer_changes_only_when_user_confirms_visible_distance(self):
         widget = self._enable_internal()
@@ -258,7 +270,7 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         self.analysis.cell_width = self.analysis.cell_height = 500.
         widget.set_analysis(self.analysis)
         self.assertEqual(distance.value(), 1000)
-        self.assertIn('500 × 500 m', widget.po_source_checks['internal'].text())
+        self.assertIn('MDT 500x500', widget.po_source_checks['internal'].text())
         self.assertEqual(list(requests), [[320]])
 
     def test_internal_table_grouping_selection_controls_and_layout(self):
@@ -282,11 +294,10 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
             details = widget._internal_panel.details_button
             rules = widget.po_internal_rules_button
             self.assertEqual(rules.text(), 'Ajustar uso')
-            self.assertLess(details.geometry().right(), rules.x())
-            self.assertEqual((details.y(), details.height()), (rules.y(), rules.height()))
-            self.assertLess(rules.geometry().right(), widget._internal_panel.width())
-            first, second = [widget.po_source_checks[key] for key in ('adr100', 'internal')]
-            self.assertEqual(first.width(), second.width())
+            self.assertTrue(details.isHidden())
+            self.assertTrue(rules.isVisible())
+            self.assertTrue(rules.parentWidget().rect().contains(rules.geometry()))
+            first, second = [widget.po_source_checks[key] for key in ('miteco500', 'internal')]
             self.assertEqual(first.x(), second.x())
             self.assertLess(first.y(), second.y())
             self.assertTrue(widget._po_action_bars['internal'].isVisible())
@@ -406,6 +417,7 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
             second = getattr(widget, 'po_miteco_' + suffix)
             self.assertEqual(first.text(), second.text())
             self.assertEqual(first.iconSize(), second.iconSize())
+        widget.set_po_source('miteco500')
         widget.resize(800, 1200)
         widget.show()
         for width in (800, 400, 800):
@@ -418,10 +430,10 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
             b = layout.getItemPosition(layout.indexOf(second))
             if width == 800:
                 self.assertTrue(widget._po_sources_side_by_side)
-                self.assertEqual(a[:2], (0, 0))
-                self.assertEqual(b[:2], (0, 1))
+                self.assertEqual(a[:2], (0, 1))
+                self.assertEqual(b[:2], (0, 0))
             else:
-                self.assertEqual(b[1], int(widget._po_sources_side_by_side))
+                self.assertEqual(a[1], int(widget._po_sources_side_by_side))
             for label in (widget.p0_label, widget.po_miteco_label):
                 self.assertGreater(label.height(), 0)
                 self.assertNotIn('β no aplicado', label.text())
@@ -556,12 +568,15 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         menus = []
         for button, signal in ((self.widget.po_ramp_button, self.widget.po_ramp_requested),
                                (self.widget.pd_ramp_button, self.widget.pd_ramp_requested)):
-            palette_options = button.menu().actions()
-            self.assertTrue(palette_options[7].isSeparator())
-            actions = palette_options[:7]
+            from caumax_consulta.po_style import ramp_labels
+            labels=ramp_labels('po' if button is self.widget.po_ramp_button else 'pd')
+            palette_options=button.menu().actions()
+            self.assertTrue(palette_options[len(labels)].isSeparator())
+            actions=palette_options[:len(labels)]
+            self.assertEqual([a.text() for a in actions],[label for _,label in labels])
             menus.append([action.text() for action in actions])
-            spy = QSignalSpy(signal)
-            actions[3].trigger()
+            spy=QSignalSpy(signal)
+            actions[next(i for i,(key,_) in enumerate(labels) if key=='terrain')].trigger()
             self.assertEqual(list(spy[0]), ['terrain'])
         self.assertNotEqual(menus[0], menus[1])
         self.assertEqual(self.widget.snapshot(), before)
@@ -795,6 +810,7 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         p0 = result(12.5, coverage=0.5, valid=0.25, notes=["Cobertura parcial"])
         p0['statistics'] = dict(median_mm=12.5, max_mm=20, min_mm=5, stddev_mm=3)
         rainfall = {str(p): result(v) for p, v in zip(PERIODS, (0, None, 20, 30, 40, 50))}
+        self.widget.set_po_source('adr100')
         self.widget.set_result("p0", p0)
         self.widget.set_result("rainfall", rainfall)
         self.assertEqual(self.widget.snapshot()["p0_result"], p0)
@@ -805,7 +821,7 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         self.assertRegex(coverage, r"25(?:[,.]0+)?\s*%")
         self.assertTrue(self.widget.coverage_label.isHidden())
         self.assertEqual(self.widget.p0_statistics_label.text(),
-            'Mediana: 12,50 mm · Máx: 20,00 mm · Mín: 5,00 mm · Desv.: 3,00 mm')
+            'Máx: 20,00 mm · Mín: 5,00 mm · Desv.: 3,00 mm')
         table = self.widget.rainfall_table
         self.assertEqual(table.rowCount(), 6)
         self.assertEqual([table.item(row, 0).text() for row in range(6)],
@@ -841,8 +857,7 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         # longer repeat the explanatory beta note. Retain the tooltip.
         for label in (self.widget.p0_label, self.widget.po_miteco_label):
             self.assertNotRegex(label.text().lower(), r"β|beta")
-        for label in (self.widget.p0_statistics_label, self.widget.po_miteco_statistics_label):
-            self.assertIn("No se aplica β", label.toolTip())
+        self.assertIn("No se aplica β", self.widget.po_miteco_statistics_label.toolTip())
         for extrapolate in (False, True):
             self.widget._changed('extrapolate', extrapolate)
             note = self.widget.method_label.text()

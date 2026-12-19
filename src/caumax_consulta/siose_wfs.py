@@ -28,6 +28,12 @@ URL = 'https://servicios.idee.es/wfs-inspire/ocupacion-suelo'
 FORMAT = 'HidroCAUMAX-SIOSE-WFS-1'
 PAGING_REVISION = 2  # 2026-12-19: IGN reports the page length as numberMatched
 PAGE_SIZE = 50
+# The IGN WFS can fail even at COUNT=5 for one complex/dense page.
+# Adapt only the failed tile, keep confirmed pages and cap all network work.
+MAX_TILE_DEPTH = 4
+MAX_WFS_REQUESTS = 1024
+WFS_TIMEOUT_SECONDS = 480
+MAX_PAGE_ATTEMPTS = 7
 OFFSET = 10000  # Internal tagged namespace; public code is always CODIIGE.
 GML = '{http://www.opengis.net/gml/3.2}'
 LCV = '{http://inspire.ec.europa.eu/schemas/lcv/4.0}'
@@ -380,7 +386,7 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
     lat0,lon0,lat1,lon1=bounds
     rows=max(1,math.ceil((lat1-lat0)/.045)); cols=max(1,math.ceil((lon1-lon0)/.055))
     if rows*cols>256: raise ValueError('Cuenca demasiado extensa para consulta SIOSE AR WFS; utilice GeoPackage.')
-    deadline=time.monotonic()+360; features={}; requests=0; total_bytes=0
+    deadline=time.monotonic()+WFS_TIMEOUT_SECONDS; features={}; requests=0; total_bytes=0
     partial=folder/f'.SIOSE_AR_WFS_{key}_tiles'
     partial.mkdir(exist_ok=True)
     class TemporaryFailure(RuntimeError): pass
@@ -388,11 +394,15 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
         nonlocal requests,total_bytes
         query={'SERVICE':'WFS','VERSION':'2.0.0','REQUEST':'GetFeature','TYPENAMES':'lcv:LandCoverUnit','BBOX':','.join(map(str,tile))+',urn:ogc:def:crs:EPSG::4258','COUNT':count,'STARTINDEX':start}
         retry_after=0
-        for attempt in range(4):
+        single_attempts=0
+        for attempt in range(MAX_PAGE_ATTEMPTS):
             _check(cancelled); requests+=1
             query['COUNT']=count
             remaining=deadline-time.monotonic()
-            if remaining<=0 or requests>512: raise RuntimeError('Límite WFS agotado; las teselas completas se conservan para reanudar.')
+            if remaining<=0 or requests>MAX_WFS_REQUESTS:
+                raise RuntimeError('Límite WFS agotado; las páginas y teselas completas se conservan para reanudar.')
+            if count == 1:
+                single_attempts += 1
             try:
                 with urlopen(Request(URL+'?'+urlencode(query),headers={'User-Agent':'HidroCAUMAX QGIS','Accept':'application/gml+xml'}),timeout=min(35,remaining)) as response:
                     body=bytearray()
@@ -415,13 +425,15 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
                 exc.close()
             except (URLError,TimeoutError,IncompleteRead,RemoteDisconnected,TemporaryFailure) as exc:
                 failure=str(exc)
-            if attempt<3:
-                # Small pages succeeded in the live test when COUNT=500 returned 503.
-                count=max(5,count//2)
-                until=min(deadline,time.monotonic()+max(2**attempt,retry_after))
-                while time.monotonic()<until:
-                    _check(cancelled); time.sleep(.2)
-        raise TemporaryFailure(f'{failure}; tesela {tile}, STARTINDEX={start}, 4 intentos; COUNT={count}')
+            if attempt + 1 >= MAX_PAGE_ATTEMPTS or single_attempts >= 2:
+                break
+            # COUNT=5 itself can exceed the backend's limit. Try down to a
+            # single complete feature at the exact same offset, not a skip.
+            count=max(1,count//2)
+            until=min(deadline,time.monotonic()+max(min(4,2**attempt),retry_after))
+            while time.monotonic()<until:
+                _check(cancelled); time.sleep(.2)
+        raise TemporaryFailure(f'{failure}; tesela {tile}, STARTINDEX={start}, {attempt+1} intentos; COUNT={count}')
     completed=0.0
     def merge(data):
         for pid,entry in data.items():
@@ -431,30 +443,73 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
         _check(cancelled)
         token=hashlib.sha256(repr(tile).encode()).hexdigest()[:24]
         checkpoint=partial/(token+'.json')
+        pages=partial/(token+'_pages')
         data=None
+        subdivided=False
         if checkpoint.is_file():
             try:
                 saved=json.loads(checkpoint.read_text(encoding='utf-8'))
                 if (saved.get('format')==FORMAT and saved.get('paging_revision')==PAGING_REVISION
-                        and tuple(saved.get('bounds',()))==tile and isinstance(saved.get('features'),dict)):
-                    data=saved['features']
+                        and tuple(saved.get('bounds',()))==tile):
+                    if isinstance(saved.get('features'),dict):
+                        data=saved['features']
+                    elif saved.get('subdivided') is True:
+                        subdivided=True
             except (ValueError,OSError,TypeError): pass
+        def split():
+            a,b,c,d=tile; m=(a+c)/2; n=(b+d)/2
+            for child in ((a,b,m,n),(a,n,m,d),(m,b,c,n),(m,n,c,d)):
+                tile_fetch(child,depth+1,weight/4)
+        if subdivided and depth<MAX_TILE_DEPTH:
+            # Resume the same child partition instead of repeating a known
+            # failed parent and losing time before reaching finished children.
+            split()
+            return
         if data is None:
             preferred_count=PAGE_SIZE
+            pages.mkdir(exist_ok=True)
             def read(start):
                 nonlocal preferred_count
+                _check(cancelled)
+                page_file=pages/(str(start)+'.json')
+                if page_file.is_file():
+                    try:
+                        saved=json.loads(page_file.read_text(encoding='utf-8'))
+                        batch=saved.get('features')
+                        matched=saved.get('matched')
+                        next_start=saved.get('next')
+                        count=saved.get('count')
+                        if (saved.get('format')==FORMAT and saved.get('paging_revision')==PAGING_REVISION
+                                and tuple(saved.get('bounds',()))==tile and saved.get('start')==start
+                                and isinstance(batch,dict) and type(count) is int and 1<=count<=PAGE_SIZE
+                                and (matched is None or type(matched) is int and matched>=0)
+                                and (next_start is None or type(next_start) is int and next_start==start+len(batch))):
+                            preferred_count=count
+                            return batch,matched,next_start
+                    except (ValueError,OSError,TypeError,AttributeError): pass
                 batch,matched,next_start,preferred_count=page(tile,start,preferred_count)
+                # Atomic checkpoints contain only fully parsed pages.
+                # _collect_pages still verifies continuity and duplicate IDs.
+                _save_cache(page_file,{'format':FORMAT,'paging_revision':PAGING_REVISION,
+                    'bounds':tile,'start':start,'features':batch,'matched':matched,
+                    'next':next_start,'count':preferred_count},cancelled)
                 return batch,matched,next_start
             try:
                 data=_collect_pages(read,cancelled)
             except (TemporaryFailure,PaginationError) as exc:
-                if depth>=2 or time.monotonic()>=deadline:
-                    raise RuntimeError(f'WFS SIOSE AR no disponible: {exc}. Se conservan las teselas completas; vuelva a intentar el cálculo.') from exc
-                a,b,c,d=tile; m=(a+c)/2; n=(b+d)/2
-                for child in ((a,b,m,n),(a,n,m,d),(m,b,c,n),(m,n,c,d)):
-                    tile_fetch(child,depth+1,weight/4)
+                if depth>=MAX_TILE_DEPTH or time.monotonic()>=deadline:
+                    raise RuntimeError(f'WFS SIOSE AR no disponible: {exc}. Se conservan las páginas y teselas completas; pulse Reintentar P₀.') from exc
+                _save_cache(checkpoint,{'format':FORMAT,'paging_revision':PAGING_REVISION,
+                    'bounds':tile,'subdivided':True},cancelled)
+                split()
                 return
             _save_cache(checkpoint,{'format':FORMAT,'paging_revision':PAGING_REVISION,'bounds':tile,'features':data},cancelled)
+            # Once the complete leaf is committed, remove only its redundant
+            # per-page checkpoints. Never remove other tiles or final snapshots.
+            for saved_page in pages.glob('*.json'):
+                saved_page.unlink(missing_ok=True)
+            try: pages.rmdir()
+            except OSError: pass
         merge(data); completed+=weight; progress(min(90,90*completed/(rows*cols)))
     progress(0)
     for y in range(rows):

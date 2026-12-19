@@ -20,7 +20,47 @@ class ReviewDialogTests(unittest.TestCase):
         cls.app = QgsApplication.instance() or QgsApplication([], False)
         cls.app.initQgis()
 
-    def test_sentinel_b_background_uses_exact_date_and_preserves_review(self):
+    def setUp(self):
+        if self._testMethodName != 'test_sentinel_background_scenarios_and_transparency':
+            self.enterContext(patch.object(BurnReviewDialog, '_select_background'))
+
+    def test_model_a_icons_and_removed_external_controls(self):
+        from qgis.PyQt.QtWidgets import QLabel
+        from caumax_consulta.satellite_burn_icons import review_icon
+        crs=osr.SpatialReference();crs.ImportFromEPSG(25830)
+        original=np.array([[0,2,3,4]],np.int8)
+        with tempfile.TemporaryDirectory() as temp:
+            dialog=BurnReviewDialog(original,(400000,20,0,4500000,0,-20),crs.ExportToWkt(),
+                       temp,['2025-07-01','2025-08-01'],basin_source=lambda:None)
+            dialog.show();self.app.processEvents()
+            def check(icon,name):
+                self.assertFalse(icon.isNull(),name)
+                self.assertEqual(icon.pixmap(32,32).toImage(),review_icon(name).pixmap(32,32).toImage())
+            for combo,names in ((dialog.view,['review','automatic','status']),
+                                (dialog.tool,['classes','polygon']),
+                                (dialog.action,['assign','confirm','revert']),
+                                (dialog.source_class,['old_0','old_2','old_3','old_4','old_excluded']),
+                                (dialog.class_choice,['new_0','new_2','new_3','new_4','new_excluded'])):
+                self.assertEqual(combo.count(),len(names))
+                for i,name in enumerate(names):check(combo.itemIcon(i),name)
+            for button,name in ((dialog.po_panel.refresh_button,'calc'),
+                                (dialog.po_panel.show_button,'boundary'),
+                                (dialog.po_panel.apply_button,'applypo'),
+                                (dialog.apply_selection,'apply')):
+                check(button.icon(),name)
+            fit=next(b for b in dialog.findChildren(QPushButton) if b.text()=='Ajustar imagen')
+            check(fit.icon(),'fit')
+            dialog.tool.setCurrentIndex(dialog.tool.findData('polygon'))
+            check(dialog.apply_selection.icon(),'applypolygon')
+            check(dialog.clear_selection.icon(),'clear')
+            self.assertTrue(dialog.clear_selection.isVisible())
+            buttons=[b.text() for b in dialog.findChildren(QPushButton)]
+            for label in ('Consultar NASA FIRMS','Evaluar referencia GeoTIFF','Referencia vectorial','Consultar Copernicus EMS'):
+                self.assertNotIn(label,buttons)
+            self.assertFalse(any('FIRMS:' in l.text() for l in dialog.findChildren(QLabel)))
+            dialog.close()
+
+    def test_sentinel_background_scenarios_and_transparency(self):
         import json,time
         from caumax_consulta.satellite_burn_background import expanded_grid,load_background,background_selection
         crs=osr.SpatialReference();crs.ImportFromEPSG(25830)
@@ -30,38 +70,54 @@ class ReviewDialogTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             folder=Path(temp)
             (folder/'consulta.json').write_text(json.dumps({'observations':[
-                {'label':'A','day':dates[1]},
+                {'label':'A','day':dates[1],'acquisitions':[{'id':'a-scene'}]},
                 {'label':'B','day':dates[0],'acquisitions':[{'id':'exact-scene'}]}]}))
             self.assertEqual(background_selection(folder,dates),(dates[0],('exact-scene',),True))
+            self.assertEqual(background_selection(folder,dates,'A'),(dates[1],('a-scene',),True))
             expanded,offset,factor=expanded_grid(grid)
-            scene={'date':dates[0],'items':[{'id':'exact-scene'},{'id':'another'}]}
+            def scenes(key,bounds,start,end,*args):
+                self.assertEqual(start,end)
+                return [{'date':start,'items':[{'id':'exact-scene' if start==dates[0] else 'a-scene'},{'id':'another'}]}]
             rgba=np.full((4,expanded['height'],expanded['width']),150,np.uint8);rgba[3]=255
-            with patch('caumax_consulta.satellite_sentinel.search',return_value=[scene]) as search, \
-                    patch('caumax_consulta.satellite_sentinel.fetch',return_value=rgba) as fetch:
+            rgba_a=rgba.copy();rgba_a[0]=80
+            with patch('caumax_consulta.satellite_sentinel.search',side_effect=scenes) as search, \
+                    patch('caumax_consulta.satellite_sentinel.fetch',side_effect=lambda key,scene,*args: rgba if scene['date']==dates[0] else rgba_a) as fetch:
                 restored,off,scale=load_background(folder,grid,dates[0],('exact-scene',),lambda:False,lambda _:None)
                 np.testing.assert_array_equal(restored,rgba);self.assertEqual(off,offset);self.assertEqual(scale,factor)
                 args=search.call_args.args;self.assertEqual(args[2:4],(dates[0],dates[0]))
                 self.assertEqual(fetch.call_args.args[1]['items'],[{'id':'exact-scene'}])
                 self.assertFalse(fetch.call_args.args[3])
                 dialog=BurnReviewDialog(original,grid['gt'],grid['wkt'],folder,dates)
-                self.assertIn('Color natural B',dialog.background_check.text())
+                def wait_background():
+                    deadline=time.monotonic()+5
+                    while dialog._background_task is not None and time.monotonic()<deadline:QTest.qWait(20)
+                    self.assertIsNone(dialog._background_task)
+                    self.assertTrue(dialog.editor._background_item.isVisible())
+                self.assertTrue(dialog.background_checks['B'].isChecked())
+                self.assertFalse(dialog.background_checks['A'].isChecked())
                 dialog.show();self.app.processEvents()
-                dialog.background_check.setChecked(True)
-                deadline=time.monotonic()+5
-                while dialog._background_task is not None and time.monotonic()<deadline:QTest.qWait(20)
-                self.assertIsNone(dialog._background_task)
-                self.assertTrue(dialog.editor._background_item.isVisible())
-                self.assertEqual(dialog.editor._image_item.pixmap().toImage().pixelColor(0,0).alpha(),0)
-                self.assertEqual(dialog.editor._image_item.pixmap().toImage().pixelColor(1,1).alpha(),180)
+                wait_background()
+                img=lambda:dialog.editor._image_item.pixmap().toImage()
+                self.assertEqual(img().pixelColor(0,0).alpha(),0)
+                self.assertEqual(img().pixelColor(1,1).alpha(),181)
+                dialog.class_transparency_slider.setValue(100)
+                self.assertEqual(img().pixelColor(1,1).alpha(),0)
+                dialog.class_transparency_slider.setValue(0)
+                self.assertEqual(img().pixelColor(1,1).alpha(),255)
+                dialog.background_checks['A'].click();wait_background()
+                self.assertTrue(dialog.background_checks['A'].isChecked())
+                self.assertFalse(dialog.background_checks['B'].isChecked())
+                self.assertEqual(fetch.call_args.args[1]['items'],[{'id':'a-scene'}])
+                self.assertEqual(dialog.editor._background_item.pixmap().toImage().pixelColor(0,0).red(),80)
+                dialog.background_checks['A'].click()
+                self.assertTrue(dialog.background_checks['A'].isChecked())
+                dialog.background_checks['B'].click();wait_background()
+                self.assertEqual(dialog.editor._background_item.pixmap().toImage().pixelColor(0,0).red(),150)
                 np.testing.assert_array_equal(dialog.review.automatic,original)
                 np.testing.assert_array_equal(dialog.review.reviewed,original)
-                dialog.background_check.setChecked(False)
-                self.assertFalse(dialog.editor._background_item.isVisible())
-                self.assertEqual(dialog.editor._image_item.pixmap().toImage().pixelColor(0,0).getRgb()[:3],EDITOR_GREY)
                 self.assertFalse(dialog.has_unsaved_changes())
                 dialog.close()
-                # The second request used the georeferenced cache.
-                self.assertEqual(fetch.call_count,1)
+                self.assertEqual(fetch.call_count,2)
 
     def test_polygon_export_reopen_and_automatic_immutable(self):
         crs = osr.SpatialReference(); crs.ImportFromEPSG(25830)
@@ -117,7 +173,7 @@ class ReviewDialogTests(unittest.TestCase):
             self.assertAlmostEqual(canvas.top(),-16)
             self.assertAlmostEqual(canvas.bottom(),96)
             self.assertEqual(editor._margin_item.brush().color().getRgb()[:3],EDITOR_GREY)
-            self.assertEqual(editor._image_item.pixmap().toImage().pixelColor(0,0).getRgb()[:3],EDITOR_GREY)
+            self.assertEqual(editor._image_item.pixmap().toImage().pixelColor(0,0).alpha(),0)
             self.assertEqual(editor._image_item.pixmap().width(),100)
             self.assertEqual(editor._image_item.pixmap().height(),80)
             dialog.tool.setCurrentIndex(dialog.tool.findData('polygon'))

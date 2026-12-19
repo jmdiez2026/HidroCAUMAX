@@ -101,12 +101,15 @@ def _label(text=''):
     return label
 
 
-def _button(text, slot, kind=''):
+def _button(text, slot, kind='', icon=None):
     button = QPushButton(text)
     button.setAutoDefault(False)
     button.clicked.connect(slot)
     if kind:
         button.setObjectName(kind)
+    if icon:
+        button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'satellite_actions' / (icon + '.png'))))
+        button.setIconSize(QSize(14, 14))
     return button
 
 
@@ -291,10 +294,10 @@ class SatelliteDialog(QDialog):
         g.addLayout(path_layout, 1, 0, 1, 6)
 
         controls = QHBoxLayout()
-        self.save = _button('Descargar y comparar', self._download, 'satSave')
-        self.open_folder = _button('Abrir carpeta', self._open_output)
+        self.save = _button('Descargar y comparar', self._download, 'satSave', 'download')
+        self.open_folder = _button('Abrir carpeta', self._open_output, icon='folder')
         self.open_folder.setEnabled(False)
-        self.burn_review = _button('Clasificar / supervisar incendio', self._review_burn)
+        self.burn_review = _button('Clasificar / supervisar incendio', self._review_burn, icon='fire')
         self.burn_review.hide()
         self.expand_view = QCheckBox('Ampliar visor')
         self.expand_view.setToolTip('Ocultar los controles de búsqueda para dar más espacio al mapa.')
@@ -309,7 +312,7 @@ class SatelliteDialog(QDialog):
         controls.addWidget(self.save)
         controls.addWidget(self.open_folder)
         controls.addWidget(self.burn_review)
-        controls.addWidget(_button('Abrir revisión de incendio', self._open_burn_review))
+        controls.addWidget(_button('Abrir revisión de incendio', self._open_burn_review, icon='openreview'))
         controls.addWidget(self.expand_view)
         controls.addStretch()
         controls.addWidget(self.progress)

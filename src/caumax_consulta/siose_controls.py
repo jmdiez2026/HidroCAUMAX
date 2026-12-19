@@ -45,7 +45,7 @@ def install(w):
     check.setObjectName('HidroCAUMAXPoSource_siose')
     w._po_source_group.addButton(check)
     w.po_source_checks['siose']=check
-    check.toggled.connect(lambda yes:w.set_po_source('siose') if yes else None)
+    check.toggled.connect(lambda yes:w._po_source_toggled('siose',yes))
     for name in ('label','statistics_label','coverage_label'):
         item=QLabel(group)
         item.setWordWrap(True)
@@ -204,6 +204,12 @@ class SioseControls:
         note_row=QHBoxLayout()
         note_row.setContentsMargins(0,0,0,0)
         note_row.addWidget(self.status,1)
+        self.retry=QPushButton('Reintentar P₀',self.panel)
+        self.retry.setAutoDefault(False)
+        self.retry.setToolTip('Reanudar la descarga WFS desde las páginas y teselas completas y volver a calcular P₀.')
+        self.retry.clicked.connect(lambda _:self.call(self.retry_auto))
+        self.retry.hide()
+        note_row.addWidget(self.retry,0,Qt.AlignRight|Qt.AlignTop)
         note_row.addWidget(self.calculate,0,Qt.AlignRight|Qt.AlignTop)
         layout.addLayout(note_row)
         self.explain,self.text=explanation(self.panel)
@@ -214,14 +220,14 @@ class SioseControls:
     def connect_controller(self,c):
         self.controller=c
         self.parent=c.dialog
-        for button,method in ((self.box.wms_button,self.wms),(self.box.clip_button,lambda:self.load(automatic=True)),
+        for button,method in ((self.box.wms_button,self.wms),(self.box.clip_button,lambda:self.load(automatic=True,recalculate=True)),
                               (self.box.edit_button,self.vector_edit),(self.box.export_button,self.vector_export),
                               (self.clip,self.recortar),(self.calculate,self.run),
                               (self.edit,self.raster_edit),(self.export,self.raster_export)):
             button.clicked.connect(lambda _,fn=method:self.call(fn))
         menu=QMenu(self.box.wms_button)
         refresh=menu.addAction('Reconsultar WFS sin caché')
-        refresh.triggered.connect(lambda _:self.call(lambda:self.load(automatic=True, refresh_wfs=True)))
+        refresh.triggered.connect(lambda _:self.call(lambda:self.load(automatic=True, refresh_wfs=True, recalculate=True)))
         self.box.wms_button.setMenu(menu)
         self.wfs_refresh_action=refresh
         self.box.buffer_changed.connect(self.show_ring)
@@ -348,8 +354,8 @@ class SioseControls:
             state.pop('po_siose_info',None)
             info={}
         stats=state.get('po_siose_result')
-        w._refresh_po_statistics(stats,w.po_siose_label,w.po_siose_statistics_label,w.po_siose_coverage_label)
         active=w.selected_po_source()
+        w._refresh_po_statistics(stats if active=='siose' else None,w.po_siose_label,w.po_siose_statistics_label,w.po_siose_coverage_label)
         w._internal_panel.setVisible(active=='internal')
         self.panel.setVisible(active=='siose')
         for name,ref in w.po_reference_panels.items():
@@ -380,6 +386,16 @@ class SioseControls:
         if self.auto_task is not None:
             self.auto_task.cancel()
             self.auto_task=None
+
+    def retry_auto(self):
+        if (self.auto_task is not None or not self.controller or self.controller._disposed
+                or self.w.selected_po_source()!='siose' or (self.w._state or {}).get('po_siose_result')):
+            return
+        self.auto_key=None
+        self.auto_status='Reanudando consulta SIOSE AR y cálculo P₀…'
+        self.status.setText(self.auto_status)
+        self.schedule_auto()
+        self.actions(self.w._state or {})
 
     def schedule_auto(self):
         if not self.controller or not self.w._analysis:
@@ -560,8 +576,9 @@ class SioseControls:
             for file in (target,target.with_suffix('.classes.tif'),clip): discard_crop_output(file)
             log.unlink(missing_ok=True)
         def work(task):
-            path,pair=wfs_pair(analysis,context,cache,task.isCanceled,task.setProgress,
-                               previous_cache,upgrade=True)
+            path,pair=wfs_pair(analysis,context,cache,task.isCanceled,
+                               lambda value:task.setProgress(.85*value),previous_cache,upgrade=True)
+            task.setProgress(90)
             pct=coverage_percent(pair[0])
             if pct is None or pct<WFS_MIN_COVERAGE:
                 return path,pair,None,0
@@ -592,6 +609,7 @@ class SioseControls:
                 selected[k]=value
                 why[k]=note
             if missing: return path,pair,None,len(missing)
+            task.setProgress(95)
             result=write_approved_po(analysis,dem,soil,path,pair[0],ring,selected,why,target,metres,task.isCanceled,soil_choice=choice)
             return path,pair,result,0
         def finished(error,result=None):
@@ -628,6 +646,17 @@ class SioseControls:
         self.auto_task=job
         self.auto_status='Descargando cubiertas SIOSE AR 2017 (WFS) y calculando P₀…'
         self.status.setText(self.auto_status)
+        def progress_changed(value):
+            if (sip.isdeleted(self.w) or self.controller._disposed or self.auto_task is not job):
+                return
+            if value < 90:
+                self.auto_status=f'Descargando SIOSE AR (WFS) · {min(100,round(value/.85))} % de las teselas…'
+            elif value < 95:
+                self.auto_status='Cubiertas descargadas · comprobando cobertura y equivalencias…'
+            else:
+                self.auto_status='Cubiertas descargadas · calculando el ráster P₀…'
+            self.status.setText(self.auto_status)
+        job.progressChanged.connect(progress_changed)
         self.actions(self.w._state or {})
         if not QgsApplication.taskManager().addTask(job):
             self.auto_task=None
@@ -707,7 +736,10 @@ class SioseControls:
         self.calculate.setEnabled(ready)
         pending = ('requieren supervisión' in self.auto_status or
                    'provisionales' in (info.get('equivalence_notice') or ''))
-        self.calculate.setVisible(bool(ready and pending))
+        self.calculate.setText('Ajustar uso' if pending else 'Calcular P₀')
+        self.calculate.setVisible(bool(ready and (pending or not stats and self.inventory)))
+        self.retry.setVisible(bool(ready and w.selected_po_source()=='siose' and not stats
+                                   and self.auto_status and not pending and not self.auto_timer.isActive()))
         if not stats and w.selected_po_source()=='siose':
             text=self.calculation_state()
             w.po_siose_label.setText('P₀ medio en la cuenca: '+text)
@@ -750,7 +782,7 @@ class SioseControls:
         layer.setCustomProperty('HidroCAUMAX/siose_wms',True)
         self.publish('wms',layer)
 
-    def load(self, automatic=False, provincial=False, preserve_result=False, refresh_wfs=False):
+    def load(self, automatic=False, provincial=False, preserve_result=False, refresh_wfs=False, recalculate=False):
         from .siose_ar_dialog import _run
         from .siose_layers import load_pair,layer_for
         analysis=self.parent.analysis
@@ -807,6 +839,12 @@ class SioseControls:
         self.box.set_status(_coverage_status(self.inventory))
         if (refresh_wfs or (automatic and retained_log is None) or not preserve_result) and not (automatic and retained_log and
                 (self.w._state or {}).get('po_siose_result')):
+            if recalculate and self.w.selected_po_source()=='siose':
+                # A previous failed attempt must not suppress a fresh
+                # explicitly requested vector recut of the same basin.
+                self.cancel_auto()
+                self.auto_key=None
+                self.auto_status=''
             self.invalidate()
         return True
 
@@ -1046,7 +1084,14 @@ class SioseControls:
         if wfs_cache:
             state['po_siose_info']['wfs_cache_path']=wfs_cache
         state=_normalise(state)
-        self.display(clip,metres,generated=not result['stats'].get('edited_clip_path'))
+        generated=not result['stats'].get('edited_clip_path')
+        self.display(clip,metres,generated=generated)
+        if generated and hasattr(self.parent,'_track_working_crop'):
+            from .generated_cleanup import register_dataset
+            source=Path(result['stats']['source_path'])
+            for path in (source,source.with_suffix('.classes.tif'),Path(clip)):
+                register_dataset(path,project=self.project)
+                self.parent._track_working_crop(path,None,self.project)
         self.w._apply(state)
 
     def display(self,clip,metres,*,generated=False):
