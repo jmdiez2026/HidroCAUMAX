@@ -55,7 +55,11 @@ def load_pair(path, analysis, metres, cancel):
     inside = split_inventory(analysis,full)
     if not inside[0]:
         raise ValueError('El GeoPackage no cubre la cuenca.')
-    return inside,split_inventory(analysis,full,ring=True)
+    ring=split_inventory(analysis,full,ring=True)
+    # The denominator of the exterior inventory is the requested fringe,
+    # not the basin. This prevents a basin-only WFS cache from satisfying a
+    # later explicit buffer request.
+    return inside,(*ring[:3],max(0.,extent.area_m2-inside[3]))
 
 
 def coverage_percent(inventory):
@@ -80,6 +84,16 @@ def coverage_percent(inventory):
 
 
 WFS_MIN_COVERAGE = 99.
+
+
+def covers_request(pair,metres):
+    pct=coverage_percent(pair[0])
+    if pct is None or pct<WFS_MIN_COVERAGE:
+        return False
+    if metres:
+        ring=coverage_percent(pair[1]) if pair[1] is not None else None
+        return ring is not None and ring>=WFS_MIN_COVERAGE
+    return True
 
 
 def wfs_pair(analysis, metres, folder, cancel, progress, previous=None, *,
@@ -112,22 +126,24 @@ def wfs_pair(analysis, metres, folder, cancel, progress, previous=None, *,
                 raise
             force_refresh = True
         else:
-            pct = coverage_percent(pair[0])
-            if not live or (pct is not None and pct >= WFS_MIN_COVERAGE):
+            if not live or covers_request(pair,metres):
                 return previous, pair
-            force_refresh = True
+            # A complete basin-only snapshot is valid for its original
+            # request. Obtain the expanded extent normally (reuse checkpoints)
+            # instead of forcing an entirely new refresh.
+            force_refresh = not metres or not covers_request(pair,0)
     path = fetch(extent, folder, cancel, progress, force_refresh=force_refresh)
     try:
         pair = load_pair(path, analysis, metres, cancel)
-        pct = coverage_percent(pair[0])
+        complete = covers_request(pair,metres)
     except InterruptedError:
         raise
     except (OSError, ValueError, TypeError, KeyError):
         if force_refresh:
             raise
         # The canonical cache may contain no usable intersection at all.
-        pct = None
-    if not force_refresh and (pct is None or pct < WFS_MIN_COVERAGE):
+        complete = False
+    if not force_refresh and not complete:
         path = fetch(extent, folder, cancel, progress, force_refresh=True)
         pair = load_pair(path, analysis, metres, cancel)
     return path, pair

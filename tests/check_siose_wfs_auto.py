@@ -39,10 +39,12 @@ with TemporaryDirectory() as tmp:
         hole=ogr.CreateGeometryFromWkt('POLYGON ((345831 4718161,345839 4718161,345839 4718169,345831 4718169,345831 4718161))')
         hole.Transform(osr.CoordinateTransformation(ref,siose_wfs._reference()))
         data['conflict']=dict(data['one'],parts=[[210,1.]],wkb=bytes(hole.ExportToWkb()).hex())
-    retry_503='--retry-503' in sys.argv
+    native_fallback='--native-fallback' in sys.argv
+    retry_503='--retry-503' in sys.argv or native_fallback
     fetch_calls=[]
     def fetch(analysis,folder,cancelled,progress,*,force_refresh=False):
-        fetch_calls.append(1)
+        fetch_calls.append(analysis.area_m2)
+        assert abs(analysis.area_m2-10000)<1e-4,analysis.area_m2
         if retry_503 and len(fetch_calls)==1:
             raise RuntimeError('WFS SIOSE AR no disponible: HTTP 503; STARTINDEX=48; COUNT=5.')
         target=folder/'SIOSE_AR_WFS_test.json'
@@ -78,6 +80,46 @@ with TemporaryDirectory() as tmp:
         assert 'HTTP 503' in ui.status.text(),ui.status.text()
         assert not ui.retry.isHidden(),ui.status.text()
         assert ui.auto_key==ui.key
+        assert ui.calculation_state()=='WFS no disponible'
+        assert ui.native_open_action.isEnabled() and ui.native_download_action.isEnabled()
+        if native_fallback:
+            from unittest.mock import patch
+            from qgis.PyQt.QtWidgets import QFileDialog,QMessageBox
+            from caumax_consulta import siose_ar_dialog
+            package=folder/'native.gpkg'
+            ds=ogr.GetDriverByName('GPKG').CreateDataSource(str(package))
+            layer=ds.CreateLayer('SAR_T_POLIGONOS',ref,ogr.wkbPolygon)
+            layer.CreateField(ogr.FieldDefn('ID_POLYGON',ogr.OFTString))
+            f=ogr.Feature(layer.GetLayerDefn());f.SetField(0,'p');f.SetGeometry(g)
+            assert layer.CreateFeature(f)==0
+            f=layer=None
+            layer=ds.CreateLayer('SAR_T_VALORES',None,ogr.wkbNone)
+            for name,kind in [('ID_POLYGON',ogr.OFTString),('ID_COBERTURA',ogr.OFTInteger),('ID_ATRIBUTOS',ogr.OFTString),('SUPERF_POR',ogr.OFTReal)]:
+                layer.CreateField(ogr.FieldDefn(name,kind))
+            f=ogr.Feature(layer.GetLayerDefn())
+            for i,v in enumerate(('p',231,'31',100.)):f.SetField(i,v)
+            assert layer.CreateFeature(f)==0
+            f=layer=ds=None
+            def review(parent,inv,reasons,**kwargs):
+                assert set(inv[2])=={(231,(31,))}
+                reasons[(231,(31,))]='Viñedo de secano, comprobación sintética.'
+                return {(231,(31,)):'22110'}
+            task=SimpleNamespace(isCanceled=lambda:False,setProgress=lambda v:None)
+            def sync_run(parent,title,fn):return fn(task)
+            with patch.object(QFileDialog,'getOpenFileName',return_value=(str(package),'')),patch.object(
+                    siose_ar_dialog,'_run',side_effect=sync_run),patch.object(siose_ar_dialog,'review',side_effect=review),patch.object(
+                    QMessageBox,'warning',side_effect=lambda *a:(_ for _ in ()).throw(AssertionError(a[-1]))):
+                ui.native_open_action.trigger()
+            wait(ui)
+            state=w.snapshot()
+            assert state['po_siose_result']['valid_fraction']==1.
+            assert abs(state['po_siose_result']['mean_mm']-19.)<1e-5,state['po_siose_result']
+            assert ui.layer('vector').fields().indexFromName('cobertura')>=0
+            assert not state['po_siose_info'].get('wfs_cache_path')
+            assert len(fetch_calls)==1,fetch_calls
+            print('HTTP 503: GeoPackage nativo seleccionado explícitamente, revisión y P₀=19 mm, sin otra petición WFS.')
+            controller._disposed=True;ui.cancel_auto();QgsProject.instance().clear()
+            sys.exit(0)
         ui.retry.click()
         wait(ui)
         assert len(fetch_calls)==2,fetch_calls

@@ -39,6 +39,75 @@ class WfsTests(unittest.TestCase):
             self.assertEqual(original.read_bytes(), saved)
             self.assertEqual(refreshed.read_bytes(), saved)
 
+    def test_divisoria_excludes_unneeded_tiles_and_separates_cache_masks(self):
+        from caumax_consulta import siose_wfs
+        bounds=(0.,0.,.09,.11)
+        # Diagonal pairs share the exact same bounding rectangle. The other
+        # two tiles are unnecessary for each geometry.
+        a=ogr.CreateGeometryFromWkt('MULTIPOLYGON (((0 0,.02 0,.02 .02,0 .02,0 0)),((.07 .09,.09 .09,.09 .11,.07 .11,.07 .09)))')
+        b=ogr.CreateGeometryFromWkt('MULTIPOLYGON (((0 .09,.02 .09,.02 .11,0 .11,0 .09)),((.07 0,.09 0,.09 .02,.07 .02,.07 0)))')
+        requested=[]
+        def response(request,**kw):
+            tile=tuple(map(float,parse_qs(urlsplit(request.full_url).query)['BBOX'][0].split(',')[:4]))
+            requested.append(tile)
+            return BytesIO(sample([(312,100)]))
+        with TemporaryDirectory() as tmp, patch.object(siose_wfs,'bounds_for',return_value=bounds), patch.object(
+                siose_wfs,'_request_geometry',return_value=a) as geom, patch.object(
+                siose_wfs,'_enrich',side_effect=lambda a,record,c,d:record),patch.object(
+                siose_wfs,'upgrade_cached',side_effect=lambda p,a,c:p),patch.object(siose_wfs,'urlopen',side_effect=response):
+            first=siose_wfs.fetch(object(),tmp)
+            self.assertEqual(len(requested),2)
+            self.assertTrue(all(siose_wfs._tile_intersects(a,t) for t in requested))
+            self.assertIn('query_mask',json.loads(first.read_text()))
+            prior=requested[:];requested.clear()
+            geom.return_value=b
+            second=siose_wfs.fetch(object(),tmp)
+            self.assertNotEqual(first,second)
+            self.assertEqual(len(requested),2)
+            self.assertFalse(set(prior)&set(requested))
+            self.assertTrue(all(siose_wfs._tile_intersects(b,t) for t in requested))
+            geom.return_value=a;requested.clear()
+            self.assertEqual(siose_wfs.fetch(object(),tmp),first)
+            self.assertFalse(requested)
+
+    def test_ows_exception_and_truncated_xml_are_retried_not_cached(self):
+        from caumax_consulta import siose_wfs
+        bodies=[b'<html>Backend fetch failed</html>',b'<ows:ExceptionReport xmlns:ows="http://www.opengis.net/ows/1.1"/>',b'<wfs:FeatureCollection',sample([(312,100)])]
+        requested=[]
+        def response(request,**kw):
+            query=parse_qs(urlsplit(request.full_url).query)
+            requested.append((int(query['STARTINDEX'][0]),int(query['COUNT'][0])))
+            return BytesIO(bodies.pop(0))
+        with TemporaryDirectory() as tmp,patch.object(siose_wfs,'bounds_for',return_value=(42.6,-4.88,42.602,-4.878)),patch.object(
+                siose_wfs,'_enrich',side_effect=lambda a,record,c,d:record),patch.object(siose_wfs,'urlopen',side_effect=response),patch.object(
+                siose_wfs.time,'monotonic',side_effect=iter(i*.25 for i in range(10000))),patch.object(siose_wfs.time,'sleep'):
+            result=siose_wfs.fetch(None,tmp)
+            self.assertEqual(list(json.loads(result.read_text())['features']),['one'])
+            self.assertEqual(requested,[(0,50),(0,25),(0,12),(0,6)])
+
+    def test_explicit_buffer_does_not_reuse_basin_only_cache(self):
+        from caumax_consulta import siose_layers,siose_wfs
+        from types import SimpleNamespace
+        geom=ogr.CreateGeometryFromWkt('POLYGON ((0 0,10 0,10 10,0 10,0 0))')
+        shape={'p':(bytes(geom.ExportToWkb()),100.)}
+        inside=(shape,{}, {},100.)
+        ring=(shape,{}, {},100.)
+        incomplete=(inside,({}, {}, {},100.))
+        complete=(inside,ring)
+        self.assertTrue(siose_layers.covers_request(incomplete,0))
+        self.assertFalse(siose_layers.covers_request(incomplete,500))
+        self.assertTrue(siose_layers.covers_request(complete,500))
+        with TemporaryDirectory() as tmp:
+            root=Path(tmp);old=root/'old.json';old.write_text(json.dumps({'format':FORMAT,'paging_revision':siose_wfs.PAGING_REVISION}))
+            fresh=root/'new.json';fresh.touch()
+            with patch.object(siose_layers,'expanded',return_value=None),patch.object(
+                    siose_layers,'load_pair',side_effect=lambda p,*a:complete if p==fresh else incomplete),patch.object(
+                    siose_wfs,'fetch',return_value=fresh) as fetch:
+                path,pair=siose_layers.wfs_pair(None,500,root,lambda:False,lambda x:None,old)
+                self.assertEqual(path,fresh)
+                self.assertTrue(siose_layers.covers_request(pair,500))
+                self.assertFalse(fetch.call_args.kwargs['force_refresh'])
+
     def test_coverage_union_and_retry_incomplete_live_cache(self):
         from caumax_consulta import siose_layers, siose_wfs
         def inv(polygons):

@@ -221,10 +221,17 @@ def _reference():
     ref.SetAxisMappingStrategy(osr.OAMS_AUTHORITY_COMPLIANT)
     return ref
 
-def bounds_for(analysis):
+def _request_geometry(analysis):
     basin,ref,_=_basin(analysis)
     basin.Segmentize(max(1,math.sqrt(basin.GetArea())/100))
-    basin.Transform(osr.CoordinateTransformation(ref,_reference()))
+    if basin.Transform(osr.CoordinateTransformation(ref,_reference()))!=0:
+        raise ValueError('No se pudo transformar la divisoria para consultar SIOSE AR.')
+    if basin.IsEmpty() or not basin.IsValid():
+        raise ValueError('Divisoria no válida tras transformar a EPSG:4258.')
+    return basin
+
+def bounds_for(analysis):
+    basin=_request_geometry(analysis)
     xmin,xmax,ymin,ymax=basin.GetEnvelope()
     return (xmin-1e-7,ymin-1e-7,xmax+1e-7,ymax+1e-7)
 
@@ -234,8 +241,24 @@ def _class(element):
         raise ValueError('Clase no identificada como CODIIGE en WFS SIOSE AR.')
     return int(href.rsplit('/',1)[-1])
 
+def _tile_intersects(shape,tile):
+    if shape is None:
+        return True
+    a,b,c,d=tile
+    ring=ogr.Geometry(ogr.wkbLinearRing)
+    for x,y in ((a,b),(c,b),(c,d),(a,d),(a,b)):
+        ring.AddPoint_2D(x,y)
+    polygon=ogr.Geometry(ogr.wkbPolygon)
+    polygon.AddGeometry(ring)
+    return bool(shape.Intersects(polygon))
+
+
 class PaginationError(ValueError):
     """The service did not demonstrate a continuous, complete partition."""
+
+
+class TemporaryWfsResponse(ValueError):
+    """Incomplete XML or an exception document instead of a feature page."""
 
 
 def _next_offset(root):
@@ -266,8 +289,13 @@ def _epsg4258(value):
 def parse_page(payload,cancelled,*,include_next=False):
     if b'<!DOCTYPE' in payload.upper() or b'<!ENTITY' in payload.upper():
         raise ValueError('Respuesta XML no válida.')
-    root=ET.fromstring(payload)
+    try:
+        root=ET.fromstring(payload)
+    except ET.ParseError as exc:
+        raise TemporaryWfsResponse('Respuesta WFS XML incompleta o no válida.') from exc
     if root.tag != WFS+'FeatureCollection':
+        if root.tag.rsplit('}',1)[-1] in ('ExceptionReport','ServiceExceptionReport','html','HTML'):
+            raise TemporaryWfsResponse('El servidor devolvió una excepción en lugar de polígonos WFS.')
         raise ValueError('El WFS no devolvió una colección de polígonos SIOSE AR.')
     records={}
     for member in root.findall(WFS+'member'):
@@ -370,6 +398,19 @@ def current_paging_cache(path):
 
 def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,force_refresh=False):
     bounds=bounds_for(analysis)
+    # A rectangle may include many irrelevant polygons (or a failing WFS
+    # page). Use the actual requested geometry with a conservative ~0.1 m
+    # margin. Keep the rectangular page cache so interrupted older downloads
+    # remain resumable, but distinguish final shape-limited snapshots.
+    shape=_request_geometry(analysis) if analysis is not None else None
+    mask_id=hashlib.sha256(bytes(shape.ExportToWkb())).hexdigest()[:24] if shape is not None else None
+    if shape is not None:
+        margin=shape.Buffer(1e-6,8)
+        if margin is not None and not margin.IsEmpty() and margin.IsValid():
+            shape=margin
+        else:
+            shape=None
+            mask_id=None
     # Tile bounding boxes (about 4–5 km) to bound the number of polygons per call.
     key=hashlib.sha256(repr(bounds).encode()).hexdigest()[:24]+f'_p{PAGING_REVISION}'
     folder=Path(folder); folder.mkdir(parents=True,exist_ok=True)
@@ -377,14 +418,18 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
     # Keep prior snapshots intact for saved projects and approved equivalences.
     if force_refresh:
         key += '_refresh_' + uuid4().hex[:12]
-    target=folder/f'SIOSE_AR_WFS_{key}.json'
-    if target.is_file():
-        try:
-            data=json.loads(target.read_text(encoding='utf-8'))
-            if (data.get('format')==FORMAT and data.get('paging_revision')==PAGING_REVISION
-                    and tuple(data.get('bounds',()))==bounds and data.get('features')):
-                return upgrade_cached(target,analysis,cancelled)
-        except (ValueError,OSError): pass
+    rectangular=folder/f'SIOSE_AR_WFS_{key}.json'
+    target=folder/f'SIOSE_AR_WFS_{key}_mask_{mask_id}.json' if mask_id else rectangular
+    for candidate in dict.fromkeys((rectangular,target)):
+        if candidate.is_file():
+            try:
+                data=json.loads(candidate.read_text(encoding='utf-8'))
+                expected_mask=mask_id if candidate!=rectangular else None
+                if (data.get('format')==FORMAT and data.get('paging_revision')==PAGING_REVISION
+                        and tuple(data.get('bounds',()))==bounds and data.get('features')
+                        and data.get('query_mask')==expected_mask):
+                    return upgrade_cached(candidate,analysis,cancelled)
+            except (ValueError,OSError,TypeError,AttributeError): pass
     lat0,lon0,lat1,lon1=bounds
     rows=max(1,math.ceil((lat1-lat0)/.045)); cols=max(1,math.ceil((lon1-lon0)/.055))
     if rows*cols>256: raise ValueError('Cuenca demasiado extensa para consulta SIOSE AR WFS; utilice GeoPackage.')
@@ -416,6 +461,8 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
                         if total_bytes>384*1024**2 or time.monotonic()>deadline:
                             raise RuntimeError('Límite de descarga WFS agotado; puede reanudar.')
                         if len(body)>64*1024**2: raise TemporaryFailure('Página WFS demasiado grande.')
+                # Proxies can return truncated XML or OWS exceptions even
+                # with HTTP 200: parse_page rejects these before checkpointing.
                 return (*parse_page(bytes(body),cancelled,include_next=True),count)
             except HTTPError as exc:
                 if exc.code not in (408,429,500,502,503,504): raise
@@ -425,7 +472,7 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
                 except (ValueError,TypeError,AttributeError):
                     retry_after=0
                 exc.close()
-            except (URLError,TimeoutError,IncompleteRead,RemoteDisconnected,TemporaryFailure) as exc:
+            except (URLError,TimeoutError,IncompleteRead,RemoteDisconnected,TemporaryFailure,TemporaryWfsResponse) as exc:
                 failure=str(exc)
             if attempt + 1 >= MAX_PAGE_ATTEMPTS or single_attempts >= 2:
                 break
@@ -443,6 +490,10 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
     def tile_fetch(tile,depth,weight):
         nonlocal completed
         _check(cancelled)
+        if not _tile_intersects(shape,tile):
+            completed+=weight
+            progress(min(90,90*completed/(rows*cols)))
+            return
         token=hashlib.sha256(repr(tile).encode()).hexdigest()[:24]
         checkpoint=partial/(token+'.json')
         pages=partial/(token+'_pages')
@@ -520,6 +571,7 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
             tile_fetch(tile,0,1)
     if not features: raise ValueError('El WFS no contiene cubiertas en la cuenca.')
     record={'format':FORMAT,'paging_revision':PAGING_REVISION,'source':URL,'year':2017,'bounds':bounds,'features':features}
+    if mask_id is not None:record['query_mask']=mask_id
     record=_enrich(analysis,record,cancelled,deadline)
     result=_save_cache(target,record,cancelled)
     progress(100)

@@ -1,3 +1,11 @@
+# HidroCAUMAX 1.0.228 · SIOSE AR: recuperación WFS y alternativa nativa (19/12/2026)
+
+- SIOSE AR: la consulta automática sin buffer descarga solo las teselas que intersectan la divisoria, con margen geométrico conservador. Mantiene los checkpoints rectangulares ya descargados; los inventarios finales recortados por máscara se identifican con su geometría para no confundir cuencas de igual envolvente.
+- Las excepciones OWS/HTML y el XML incompleto con HTTP 200 ahora reintentan la misma página, sin registrar respuestas defectuosas. El estado distingue «WFS no disponible», «Cobertura insuficiente» y «Revisar uso».
+- El menú de SIOSE AR permite abrir un GeoPackage original o descargar las provincias oficiales; la selección nativa es explícita, conserva sus códigos y exige revisar las equivalencias antes de calcular. No depende del WFS de cubiertas. Si se solicita buffer, se verifica su cobertura por separado y no se reutiliza como completa una caché que solo cubra la cuenca. El recálculo automático exige cobertura vectorial ≥99 %; los cálculos parciales manuales requieren confirmación.
+- Incluye la revisión de viñedos y olivares abandonados ya integrada en main: perfiles tabulados coincidentes, condiciones de abandono explícito, conservación de grupos A–D y de la tabla SNCZI. No se modifican las ecuaciones hidrológicas.
+- Ensayos reproducibles con fallo 503, respuestas incompletas, teselas fuera de divisoria, buffer, cambio de MDT sin red y GeoPackage sintético. Sigue pendiente el ensayo con datos oficiales completos de una cuenca real y el servicio IGN operativo.
+
 # HidroCAUMAX 1.0.227 · Animación ModClark espacialmente distribuida (19/12/2026)
 
 - Animación QGIS de ModClark: P₀ distribuido, retardos fraccionarios de la malla D8 de la simulación y almacenamiento lineal R aplicado a la aportación original de cada celda. Caudal aportado al cierre (m³/s por celda) por defecto.
