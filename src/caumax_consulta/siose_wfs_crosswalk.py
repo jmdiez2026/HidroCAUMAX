@@ -6,18 +6,18 @@ CODIIGE classes are activity complexes, not native cover codes at all.
 The native catalogue and WFS descriptions are documented by IGN.
 """
 from .siose_wfs import CATALOG, candidate_rules, default_rule, tagged, profile_status
-from .siose_ar import NAMES, RULES, candidate_keys, POOL_GUIDANCE, SALT_GUIDANCE, GREEN_GUIDANCE, RAIL_GUIDANCE, VEGETATION_GUIDANCE, WOODY_GUIDANCE, ASSOCIATED_CROPS, HORTICULTURE_GUIDANCE, PROTECTED_GUIDANCE
+from .siose_ar import NAMES, RULES, candidate_keys, POOL_GUIDANCE, SALT_GUIDANCE, GREEN_GUIDANCE, RAIL_GUIDANCE, VEGETATION_GUIDANCE, WOODY_GUIDANCE, ASSOCIATED_CROPS, HORTICULTURE_GUIDANCE, PROTECTED_GUIDANCE, SPECIAL_CROP_GUIDANCE, CROPS
 
 # Candidate native covers; attributes/uses are needed for refinement.
 # CODIIGE-CT Annex B includes nut crops (native 224) in 232, not residual 235.
 NATIVE = {
 111:'101 104 111',112:'101 102 104 111',113:'101 102 104 121 122',114:'102',
 121:'101 104 111 121',122:'101 104 111 200 210',123:'132 133 101 104 111',130:'101 104 111',140:'101 102 104 112',150:'101 102 104 111 144 200 210 222 223 224 280',161:'140 141 142 143 144 145',162:'101 104 111 511 513 523',163:'101 104 111 300',171:'101 104 111',172:'133 101 104',
-210:'200 210 280',220:'200 210 222 223 224 231 232 241 251 252 253 254 255 256 257 258 259 260 280',231:'222',232:'223 224',233:'231',234:'232',235:'241',236:'251 252 253 254 255 256 257 258 259 260',240:'290',250:'200 210 222 223 224 231 232 241 251 252 253 254 255 256 257 258 259 260 280 290',260:'200 210 290 300 301 302 310 320',
+210:'200 210 280',220:'200 210 222 223 224 231 232 241 251 252 253 254 255 256 257 258 259 260 280',231:'222',232:'223 224',233:'231',234:'232',235:'200 241',236:'251 252 253 254 255 256 257 258 259 260',240:'290',250:'200 210 222 223 224 231 232 241 251 252 253 254 255 256 257 258 259 260 280 290',260:'200 210 290 300 301 302 310 320',
 311:'310 312 313',312:'316 310',313:'310 312 313 316',320:'300',330:'320 301',340:'301 302 310 312 313 316 320 300',351:'331',352:'330 351 354',353:'300 310 312 313 316 320 330',354:'330 121 122',411:'400',412:'412',413:'421',414:'423',511:'511 515',512:'513',513:'514',514:'105 106 515',515:'523',516:'335',}
 CONTEXT={
 111:'Sellado real del recinto: >80 % para 11100; CLC2018 no basta',112:'Sellado real del recinto: 30–80 % para 11200; CLC2018 no basta',113:'Sellado real y espacios abiertos; CLC2018 no distingue 11200/11210/11220',114:'Zona verde artificial',121:'Uso de parcela ganadera o agrícola',122:'Instalación artificial de actividad forestal, incluido vivero; no bosque anexo',123:'Extracción minera',130:'Actividad industrial y grado de sellado',140:'Dotaciones, deporte y zonas verdes',150:'Huerta de regadío con asentamientos dispersos; verificar fracciones y sellado',161:'Tipo de vía y superficie asociada',162:'Uso portuario',163:'Uso aeroportuario',171:'Tipo de instalación y sellado',172:'Residuo o instalación edificada',
-210:'Secano/regadío, cultivo, barbecho/abandono y laboreo R/N',220:'Cultivo forzado 36: material, fracción cubierta y drenaje; no extender P₀ cero a suelo descubierto',231:'Régimen hídrico 31/32',232:'Especie y régimen hídrico',233:'Régimen 31/32',234:'Régimen 31/32',235:'Especie y régimen hídrico',236:'Composición y régimen hídrico',240:'Prados permanentes de siega o pastoreo, incluidos lindes arbolados',250:'Mezcla de cultivos, riego, laboreo',260:'Mezcla agrícola/natural, dehesa 42, laboreo',
+210:'Secano/regadío, cultivo, barbecho/abandono y laboreo R/N',220:'Cultivo forzado 36: material, fracción cubierta y drenaje; no extender P₀ cero a suelo descubierto',231:'Régimen hídrico 31/32',232:'Especie y régimen hídrico',233:'Régimen 31/32',234:'Régimen 31/32',235:'200 solo con producto y estructura leñosa acreditados; 241 otros permanentes. 211/212/222 condicionadas.',236:'Composición y régimen hídrico',240:'Prados permanentes de siega o pastoreo, incluidos lindes arbolados',250:'Mezcla de cultivos, riego, laboreo',260:'Mezcla agrícola/natural, dehesa 42, laboreo',
 311:'Caducifolias, perennifolias, plantación 40, ribera 41',312:'Coníferas; 310 solo si se verifica especie',313:'Mezcla real de frondosas y coníferas',320:'Bioclima, pastizal natural y abandono; no es prado de siega 240',330:'Densidad y bioclima del matorral',340:'Fracciones de arbolado, matorral, herbazal y suelo desnudo; no incluye mosaicos agrícolas',351:'Arenales, playas o dunas',352:'Litología, afloramiento y pendiente',353:'Incendio 47; fecha, fuente y estado de recuperación obligatorios',354:'Sustrato, erosión, vegetación escasa',411:'Tipo y permanencia del humedal',412:'Turbera',413:'Marisma',414:'Salina',511:'Curso natural o canal',512:'Lago o laguna; naturaleza y permanencia',513:'Embalse',514:'Balsa, piscina, estanque o pequeña canalización; verificar tipo',515:'Mar',516:'Glaciar o nieve perpetua',}
 
 CONTEXT.update({
@@ -33,7 +33,7 @@ CONTEXT.update({
     172: 'Vertido sólido/líquido o tratamiento; CLC 512 no acredita agua libre',
     231: 'Riego efectivo y estructura conservada; abandono no declarado.',
     232: 'Especie, riego efectivo y estructura actual; caso algarrobo 31100 exige justificación específica.',
-    235: 'Identificar cultivo y régimen; no equivale a asociación anual/permanente; comprobar cubierta actual.',
+    235: '200 solo con identidad y estructura leñosa acreditadas; 241 otros permanentes. Industriales/aromáticas: especie, cubierta, régimen, laboreo. No inferir madera.',
     236: 'Asociación o mosaico; comprobar disposición, dominancia y riego. 24230 solo con dos regímenes y laboreo; 22x condicionado. No inferir proporciones.',
     233: 'Régimen 31/32 y manejo no declarados; mismo P₀. Abandono reciente: 221 si conserva alineación; revisar cubierta actual.',
     234: 'Régimen 31/32 y manejo no declarados; mismo P₀. Abandono acreditado: 323 o 322 norte ibérico, con supervisión.',
@@ -62,6 +62,8 @@ def rows():
         keys=candidate_keys((int(c),()))
         native.append([c,label,'; '.join(codes) or 'Sin enlace directo', '; '.join(dict.fromkeys(RULES[k].code for k in keys)) or 'Supervisión obligatoria', '; '.join(keys), HORTICULTURE_GUIDANCE if c=='280' else PROTECTED_GUIDANCE if c=='210' else WOODY_GUIDANCE[int(c)] if int(c) in WOODY_GUIDANCE else '200 + DA10/11/12/13/15/16 y 38: consultar alternativas de abandono. Si solo 38 o DA22 sin tipo anterior, no proponer labor ni pasto; identificar cubierta actual. Con 36 verificar fracción cubierta y drenaje.' if c=='200' else VEGETATION_GUIDANCE[int(c)] if int(c) in VEGETATION_GUIDANCE else GREEN_GUIDANCE if c=='102' else POOL_GUIDANCE if c=='105' else SALT_GUIDANCE if c=='423' else RAIL_GUIDANCE if c=='145' else 'Terreno de extracción; no extender 13100 a depósitos de estériles, agua o terreno restaurado sin identificar la cubierta.' if c=='132' else 'Depósito de residuos o estériles, no terreno de extracción; comprobar extensión y cubierta actual.' if c=='133' else 'Los atributos, usos y cultivo pueden modificar la correspondencia; consultar el motor nativo.'])
     for row in native:
+        if row[0] in ('200','210','241'):
+            row[5] += ' ' + SPECIAL_CROP_GUIDANCE
         # A reverse link to a complex is conditional, not standalone cover.
         if '150' in row[2].split('; '):
             row[5] += ' CODIIGE 150 solo con contexto de huerta/asentamiento.'
@@ -87,4 +89,18 @@ def native_protected_rows():
         for key in candidate_keys((cov,(36,))):
             r=RULES[key]
             rows.append([str(cov),label,key,r.code,r.label,*r.flat.values,*r.steep.values,r.steep.tillage])
+    return rows
+
+def native_special_crop_rows():
+    """Active, unprotected DA31–34 signatures, without declared regime.
+    The runtime restricts these by coverage, regime and contradictory attributes.
+    All rows are conditional analogies; no exact SNCZI subtype follows from DA.
+    """
+    rows = []
+    for group, covers in ((31,(200,210)),(32,(200,210,241)),(33,(200,210)),(34,(200,241))):
+        for cov in covers:
+            label = f'{NAMES[str(cov)]}, DA{group}: {CROPS[group]}; supervisar'
+            for key in candidate_keys((cov,(),(),group)):
+                r=RULES[key]
+                rows.append([str(cov),label,key,r.code,r.label,*r.flat.values,*r.steep.values,r.steep.tillage])
     return rows

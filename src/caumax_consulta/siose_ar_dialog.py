@@ -11,7 +11,7 @@ from .po_soil import calculate as calculate_soil, inputs as soil_inputs, normali
 from .siose_ar import (VEGETATION_GUIDANCE, WOODY_GUIDANCE, abandoned_woody_crop,
     ASSOCIATED_CROPS, ASSOCIATION_GUIDANCE, UNKNOWN_ABANDONMENT_GUIDANCE,
     woody_association, unidentified_abandoned_crop, native_review_required, protected_crop,
-    HORTICULTURE_GUIDANCE, PROTECTED_GUIDANCE)
+    HORTICULTURE_GUIDANCE, PROTECTED_GUIDANCE, SPECIAL_CROP_GUIDANCE, special_crop)
 from .siose_wfs import (is_wfs_code, name as wfs_name, default_rule, needs_justification,
     profile_status, OFFSET, UNCONFIRMED_PREFIXES, AUTO_PREFIXES, CONTEXT_ONLY, WATER_GUIDANCE,
     has_user_evidence, decision_status, decision_note)
@@ -26,7 +26,7 @@ def _isolate_rule_note(box, field, coverage):
         nonlocal previous
         current = box.currentData()
         drafts[previous] = field.text()
-        if (coverage in (102, 105, 145, 200, 210, 222, 223, 224, 231, 232, 241, 280, 300, 301, 320, 423, OFFSET+123, OFFSET+150, OFFSET+163, OFFSET+220, OFFSET+232, OFFSET+236, OFFSET+320, OFFSET+330) or coverage in WATER_GUIDANCE or coverage in ASSOCIATED_CROPS
+        if (coverage in (102, 105, 145, 200, 210, 222, 223, 224, 231, 232, 241, 280, 300, 301, 320, 423, OFFSET+123, OFFSET+150, OFFSET+163, OFFSET+220, OFFSET+232, OFFSET+235, OFFSET+236, OFFSET+320, OFFSET+330) or coverage in WATER_GUIDANCE or coverage in ASSOCIATED_CROPS
                 or any(k in ('21100-viveros', '21220', '32400-empantanadas') for k in (previous, current))):
             field.setText(drafts.get(current, ''))
         previous = current
@@ -161,8 +161,10 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
                 guidance = UNKNOWN_ABANDONMENT_GUIDANCE
             if source[0] in (OFFSET+232,224,200) and value == '31100':
                 field.setPlaceholderText('Especie, estructura forestal, geometría, fecha y fuente')
-            if source[0] == 241 and not woody:
-                field.setPlaceholderText('Cultivo, régimen, geometría, fecha y fuente')
+            if (source[0] == 241 and not woody or special_crop(source)
+                    or source[0] == OFFSET+235) and 47 not in source[1]:
+                field.setPlaceholderText('Especie, estructura, suelo entre filas, riego, laboreo, fecha y fuente' if required else 'Fuente de la decisión (opcional)')
+                guidance = SPECIAL_CROP_GUIDANCE
             if source[0] == 102:
                 guidance = GREEN_GUIDANCE
                 if value == '14210':
@@ -419,7 +421,7 @@ def read_approved_rules(log):
             historical = value in item.get('proposed_rules', ())
         if key[0] == 241 and RULES[value].code in ('22200','24100'):
             historical = value in item.get('proposed_rules', ())
-        if (protected_crop(key) or key[0] == 280) and value in item.get('proposed_rules', ()):
+        if (protected_crop(key) or special_crop(key) or key[0] == 280) and value in item.get('proposed_rules', ()):
             # An old approved profile can be viewed but does not bypass the
             # new evidence gate before any recalculation.
             historical = True

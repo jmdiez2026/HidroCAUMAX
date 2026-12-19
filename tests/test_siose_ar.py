@@ -150,6 +150,15 @@ class SioseTests(unittest.TestCase):
             db.close()
             revised = read_inventory(path,analysis)
             self.assertAlmostEqual(revised[2][210,(31,),(),1],240.)
+            with sqlite3.connect(path) as db:
+                db.execute('UPDATE SAR_20_01_T_VALORES SET DA_CPROD_GRUPO=33 WHERE ID_COBERTURA=210')
+            db.close()
+            specialized = read_inventory(path,analysis)
+            self.assertAlmostEqual(specialized[2][210,(31,),(),33],240.)
+            from caumax_consulta.siose_ar import candidate_keys,native_review_required
+            self.assertTrue(native_review_required((210,(31,),(),33)))
+            self.assertNotIn('21100-viveros',candidate_keys((210,(31,),(),33)))
+
             target = folder/'po.tif'
             result = compute_internal_po(analysis,folder/'dem.tif',folder/'soil.tif',cover,target)
             self.assertAlmostEqual(result['stats']['mean_mm'],16.)

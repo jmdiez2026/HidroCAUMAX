@@ -15,7 +15,7 @@ La fuente WFS INSPIRE proporciona el código CODIIGE de cada componente y su por
 
 ## Principios de decisión
 
-- **16 clases con perfil P₀ coincidente** entre candidatos enumerados; **28 condicionadas** y **2 de supervisión obligatoria** (invernadero e incendio). Se enumeran 196 reglas tras las revisiones de transporte, minería, vegetación, frutales, asociaciones leñosas, huertas e invernaderos de 19/12/2026. La coincidencia del vector de ocho valores no implica coincidencia cartográfica exacta.
+- **16 clases con perfil P₀ coincidente** entre candidatos enumerados; **28 condicionadas** y **2 de supervisión obligatoria** (invernadero e incendio). Se enumeran 202 reglas tras las revisiones de transporte, minería, vegetación, frutales, asociaciones leñosas, huertas, invernaderos y cultivos industriales/aromáticos de 19/12/2026. La coincidencia del vector de ocho valores no implica coincidencia cartográfica exacta.
 - El WFS no revela necesariamente riego, laboreo, densidad de copa ni sellado. No se deduce uno de estos atributos de un código general. Se muestran condiciones y amplitud de P₀ de las alternativas para que el usuario decida explícitamente. Códigos desconocidos exigen decisión justificada o no se calcula.
 - No se confunde una huerta con asentamientos dispersos con una urbanización ni todo bosque CODIIGE con bosque denso CLC. El catálogo distingue superficies agrícolas, estructuras mixtas, usos artificiales y recuperación de incendios. Las diferencias de sellado, regadío, cubierta vegetal o laboreo pueden ser decisivas.
 - Los perfiles y rangos son de la tabla elegida; no son intervalos estadísticos ni mediciones de infiltración, y no reemplazan el contraste hidrológico. No se modifica el modelo de grupos. La validación empírica con cuencas reales y el ráster MITECO se aplaza por petición del usuario.
@@ -149,7 +149,7 @@ Orden de P₀ en los rangos: A / B / C / D, mm. «Inicial» indica una hipótesi
 - Alternativas SNCZI: 21100-cereales-R, 21100-cereales-N, 21100-hortalizas-R, 21100-hortalizas-N, 21100-abandonadas, 21210-R, 21210-N, 21300, 24230-R, 24230-N.
 - P₀ <3 %: 20–47 / 14–25 / 11–16 / 8–13; ≥3 %: 16–47 / 10–25 / 7–16 / 5–13.
 - Decisión: 21100 cereales R/N, hortalizas o abandonadas según cultivo y estado; 21210 si regadío; 21300 si arroz; 24230 únicamente para mosaico de regímenes demostrados. El vivero CODIIGE es 122, no una alternativa automática 210.
-- Evidencia: SIGPAC/cultivo, riego, estado y dirección de laboreo; R es hipótesis cuando falta este último.
+- Evidencia: SIGPAC/cultivo, riego, estado y laboreo; DA31/33 nativos no identifican una fila cereal/hortaliza, solo una analogía. R es hipótesis si falta dirección.
 
 ### 220 · Invernadero
 
@@ -193,11 +193,11 @@ Orden de P₀ en los rangos: A / B / C / D, mm. «Inicial» indica una hipótesi
 
 ### 235 · Otros cultivos leñosos
 
-- Familias CLC: 222. Inicial: 22200. Estado: Condicionada.
-- Alternativas SNCZI: 22200, 22210, 22223.
-- P₀ <3 %: 75–95 / 34–42 / 19–22 / 14–15; ≥3 %: 62–80 / 28–34 / 15–19 / 10–14.
-- Decisión: 22200 es una hipótesis genérica para otros leñosos; 22210/22223 si se identifica el cultivo y régimen. 241 nativo no identifica la asociación CLC 24100; revisar abandono.
-- Evidencia: Especie y régimen. Plantación forestal para madera no es cultivo leñoso agrícola.
+- Familias CLC: 211,212,222. Inicial: 22200. Estado: Condicionada.
+- Alternativas SNCZI: 22200, 22210, 22223, 21100-cereales-R, 21100-cereales-N, 21100-hortalizas-R, 21100-hortalizas-N, 21210-R, 21210-N.
+- P₀ <3 %: 29–95 / 19–42 / 14–22 / 11–15; ≥3 %: 23–80 / 13–34 / 8–19 / 6–14.
+- Decisión: 22200 hipótesis genérica; CLC 222 incluye industriales permanentes. CLC 211 admite lavanda/aromáticas y arbustos bajos cultivados; 21100/21210 son analogías condicionadas, no frutal por defecto. No confundir 241 nativo con CLC 24100.
+- Evidencia: Todas las alternativas requieren especie, estructura, suelo entre filas, régimen, laboreo, geometría, fecha y fuente. No inferir madera ni matorral natural.
 
 ### 236 · Combinación de cultivos leñosos
 
@@ -397,3 +397,8 @@ Orden de P₀ en los rangos: A / B / C / D, mm. «Inicial» indica una hipótesi
 ### Huerta y cultivo protegido nativos: 280 y atributo 36
 
 El [manual IGN v3.9](https://www.siose.es/documents/d/guest/manual_fotointerpretacion_siose_ar_v3-9) distingue la cubierta de huerta regada 280 de la actividad de la parcela y define el atributo 36 para cultivo protegido. Sin conocer estructura anual/permanente, cubierta efectiva, material, drenaje y fecha, no se puede atribuir a un recinto completo el perfil histórico 21220 (cero en A–D). Véase sección 4.2 del PDF v3 y el [registro acumulativo](registro_equivalencias_siose.md). En particular, el 220 web no es sinónimo de herbáceo protegido. Se conservan las fracciones declaradas y no se reconstruye la geometría de cubierta mediante imágenes WMS.
+
+
+### DA31–34: plantas industriales, aromáticas y medicinales
+
+Véase la matriz 4.3 del PDF v3 y el [registro](registro_equivalencias_siose.md). Producto declarado no equivale a cubierta observada. La familia europea 211 admite lavanda/aromáticas, la 222 industriales permanentes, pero las filas españolas 21100-cereales/hortalizas y 22200/frutales son perfiles tabulados que no nombran toda esa diversidad. Son **analogías condicionadas**, no homologación exacta. La evidencia de CLC2018/SIGPAC se conserva como contexto sin comprobar automáticamente el cultivo, estructura, suelo entre filas, régimen de riego ni laboreo. No se transforma una cubierta agrícola en bosque o matorral por la mera presencia de tallos leñosos, ni en instalación industrial por el destino de su cosecha.

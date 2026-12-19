@@ -505,7 +505,9 @@ class BasinAnalysisTabTests(unittest.TestCase):
         for key,first,last in (((251,()),'24212','24222'),((251,(38,)),'22100','32400'),
                                ((tagged(236),()),'24212','22221'),((200,(),(),22),'32100','32300'),
                                ((280,()),'21210-R','24120'),((210,(36,)),'21220','21210-R'),
-                               ((tagged(150),()),'21210-R','24120'),((tagged(220),()),'21220','22221')):
+                               ((tagged(150),()),'21210-R','24120'),((tagged(220),()),'21220','22221'),
+                               ((200,(31,),(),31),'21100-cereales-R','21100-hortalizas-N'),
+                               ((241,(32,),(),34),'22223','21210-N'),((tagged(235),()),'22200','21100-hortalizas-R')):
             inventory=({}, {}, {key:10000.},10000.)
             reason='Ejemplo sintético: composición y cubierta, fuente y fecha 2017'
             def inspect(dlg):

@@ -41,7 +41,7 @@ SUGGEST = {
     224: '22210 22223 31100',
     231: '22100',
     232: '22300',
-    241: '22200 22210 22223',
+    241: '22200 22210 22223 21100 21210',
     280: '21210 24120 24223',
     290: '23100 24330',
     300: '32100 32110 32111 32112 32121 32122 23100 33300',
@@ -104,6 +104,12 @@ CROPS = {1:'cereales sin arroz',2:'arroz',3:'leguminosas',4:'hortalizas, raíces
          32:'industrial permanente',33:'aromáticas herbáceas',34:'aromáticas leñosas'}
 PERMANENT = {10:231,11:222,12:223,13:224,15:232,16:251}
 HERBACEOUS = {1,2,3,4,5,6,7,9,31,33}
+SPECIAL_CROPS = frozenset((31,32,33,34))
+SPECIAL_CROP_GUIDANCE = ('CPROD_GRUPO 31/32/33/34 identifica una familia de productos, no la especie ni el laboreo. '
+    'Industrial/aromática herbácea: 21100 (analogía cereal/hortaliza) o 21210 según régimen. '
+    'Permanentes y aromáticas leñosas: CLC 211 incluye lavanda y arbustos bajos cultivados; 222 incluye '
+    'industriales permanentes como lúpulo o mimbre. Justificar especie, estructura, suelo entre filas, riego, '
+    'laboreo, geometría, fecha y fuente. No inferir vivero, bosque, matorral natural, ni instalación industrial.')
 
 
 VEGETATION_GUIDANCE = {
@@ -190,11 +196,38 @@ def protected_crop(key):
     return 200 <= key[0] <= 280 and 36 in key[1]
 
 
+def special_crop(key):
+    return key[0] < 10000 and crop_group(key) in SPECIAL_CROPS
+
+
+def _special_crop_codes(key):
+    cov, attrs = key[:2]
+    crop = crop_group(key)
+    flags = set(attrs)
+    # Product group is an annual declaration, not observation of current
+    # cover. Never infer the successor cover from a former industrial crop.
+    if flags & {37,38}:
+        return []
+    # The source coverage 210 identifies arable herbaceous land; 32 alone
+    # does not prove a woody plantation. Generic 200 and 241 can be either
+    # low-growing arable crops or verified permanent agricultural planting.
+    permanent = crop in (32,34) and cov in (200,241)
+    dry = (['22210'] if permanent else []) + ['21100']
+    wet = (['22223'] if permanent else []) + ['21210']
+    if 36 in flags:
+        return ['21220'] + wet
+    if 31 in flags:
+        return dry
+    if 32 in flags:
+        return wet
+    return (['22200'] if permanent else []) + dry + wet
+
+
 def native_review_required(key):
     # All choices for indivisible associations and unknown abandoned
     # crops need evidence, including on an automatic resolution change.
     return bool(abandoned_woody_crop(key) or woody_association(key)
-                or unidentified_abandoned_crop(key) or protected_crop(key) or key[0] == 280)
+                or unidentified_abandoned_crop(key) or protected_crop(key) or special_crop(key) or key[0] == 280)
 
 
 def _association_candidates(cov, regime=None, *, abandoned=False):
@@ -254,6 +287,8 @@ def conflicts(key):
         problems.append('Secano incompatible con la definición nativa de huerta o cultivo forzado')
     if 36 in flags and (not 200 <= cov <= 280 or crop == 2):
         problems.append('Revisar compatibilidad de cubierta o arroz con cultivo forzado')
+    if crop in (32,34) and (cov not in (200,210,241) or (crop == 34 and cov == 210)):
+        problems.append('Grupo industrial permanente/aromática leñosa y cobertura discordantes')
     if cov == 280 and crop in (1,2,6,7,9,31,33):
         problems.append('Grupo de cultivo no compatible con la definición habitual de huerta')
     if len(flags & {51,52,53}) > 1:
@@ -292,6 +327,8 @@ def propose(key):
     if conflicts(key):
         return [], None
     crop = crop_group(key)
+    if special_crop(key):
+        return _special_crop_codes(key), None
     if protected_crop(key):
         # The IGN attribute describes protected irrigated cultivation, not
         # its sealed fraction or outlet. Abandonment / fallow / associations
@@ -380,8 +417,8 @@ def propose(key):
                     and not set(uses) - {1110,1500})
             return [code], code if auto else None
         if cov in (222,223,224,241):
-            codes = (['22210'] if dry else ['22221'] if cov == 222 else
-                     ['22223'] if cov in (224,241) else ['22223','22222'])
+            codes = (['22210','21100'] if dry and cov == 241 else ['22210'] if dry else ['22221'] if cov == 222 else
+                     ['22223','21210'] if cov == 241 else ['22223'] if cov == 224 else ['22223','22222'])
             # Carob is a semantic exception in European CLC, not an
             # inference of a dense historical broadleaf forest profile.
             if cov == 224:
@@ -423,6 +460,8 @@ def candidate_keys(key):
         keys = [r.key for r in options_for(code)]
         if code == '21100':
             keys = [k for k in keys if k != '21100-abandonadas']
+            if special_crop(key) or cov == 241:
+                keys = [k for k in keys if k != '21100-viveros']
             if 37 not in attrs and crop in (1,4,5):
                 family = 'cereales' if crop == 1 else 'hortalizas'
                 keys = [k for k in keys if family in k]

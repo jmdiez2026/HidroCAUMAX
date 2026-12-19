@@ -638,7 +638,7 @@ class AuxiliaryTests(unittest.TestCase):
         summary,_,native=rows()
         forward={r[0]:r[2] for r in summary}
         reverse={r[0]:r[2] for r in native}
-        self.assertEqual([forward[c] for c in ('231','232','235')],['222','223 224','241'])
+        self.assertEqual([forward[c] for c in ('231','232','235')],['222','223 224','200 241'])
         self.assertEqual(reverse['224'],'150; 220; 232; 250')
         self.assertIn('220 solo si cultivo protegido',next(r[5] for r in native if r[0]=='224'))
         for cov,wet in [(222,['22221']),(223,['22223','22222']),(224,['22223'])]:
@@ -871,6 +871,89 @@ class AuxiliaryTests(unittest.TestCase):
         original=inv([('x',self.one,[(220,.6),(210,.4)])])
         self._check_four_groups(original,{(tagged(220),()):'21220',(tagged(210),()):'21210-R'},
             ((.5,[18.8,10,6.4,5.2]),(.75,[14.8,8,4.8,3.6])),fractional=True)
+
+    def test_special_crop_signatures_and_legacy_evidence(self):
+        from caumax_consulta.siose_ar import candidate_keys, native_review_required, propose
+        from caumax_consulta.siose_ar_dialog import write_approved_po
+        dry=['21100-cereales-R','21100-cereales-N','21100-hortalizas-R','21100-hortalizas-N']
+        wet=['21210-R','21210-N']
+        for c,g in ((200,31),(210,31),(200,33),(210,33),(210,32)):
+            for attrs,expected in [((),dry+wet),((31,),dry),((32,),wet),((36,),['21220']+wet)]:
+                key=(c,attrs,(),g)
+                self.assertEqual(candidate_keys(key),expected)
+                self.assertIsNone(propose(key)[1])
+                self.assertTrue(native_review_required(key))
+        for c,g in ((200,32),(241,32),(200,34),(241,34)):
+            self.assertEqual(candidate_keys((c,(31,),(),g)),['22210']+dry)
+            self.assertEqual(candidate_keys((c,(32,),(),g)),['22223']+wet)
+            self.assertEqual(candidate_keys((c,(36,),(),g)),['21220','22223']+wet)
+            self.assertNotIn('24100',candidate_keys((c,(),(),g)))
+            self.assertNotIn('31100',candidate_keys((c,(),(),g)))
+        for key in [(210,(38,),(),31),(241,(38,),(),34),(200,(37,),(),32),(200,(31,32),(),33),
+                    (210,(),(),34),(222,(),(),32),(280,(),(),33),(241,(),(),31)]:
+            self.assertEqual(candidate_keys(key),[],key)
+            self.assertTrue(native_review_required(key))
+        self.assertEqual(candidate_keys((200,(47,38),(),34)),['33400'])
+        self.assertEqual(candidate_keys((241,(31,))),['22210']+dry)
+        for key,rule in [((200,(31,),(),31),'21100-cereales-R'),((241,(32,),(),34),'22223'),
+                         ((200,(31,),(),33),'21100-viveros'),((210,(38,),(),31),'21100-abandonadas')]:
+            with TemporaryDirectory() as folder:
+                path=Path(folder)/'legacy.json'
+                path.write_text(json.dumps({'rules':[dict(coverage=key[0],attributes=key[1],crop_group=key[3],
+                    rule=rule,proposed_rules=[rule],justification='')]}))
+                _,saved,notes=read_approved_rules(path)
+                self.assertEqual(saved,{key:rule})
+                with self.assertRaisesRegex(ValueError,'justificación'):
+                    write_approved_po(None,None,None,None,({},{},{key:1.},1.),None,
+                        saved,notes,Path(folder)/'po.tif',0,lambda:False)
+
+    def test_special_crop_wfs_context_and_profiles(self):
+        from caumax_consulta.siose_ar import RULES
+        from caumax_consulta.siose_wfs import candidate_rules
+        code=tagged(235)
+        pairs={
+            '21100-cereales-R':([34,21,14,12],[29,17,10,8]),
+            '21100-cereales-N':([34,21,14,12],[32,19,12,10]),
+            '21100-hortalizas-R':([29,19,14,11],[23,13,8,6]),
+            '21100-hortalizas-N':([29,19,14,11],[25,16,11,8]),
+            '21210-R':([47,25,16,13],[37,20,12,9]),
+            '21210-N':([47,25,16,13],[42,23,14,11]),
+            '22200':([95,42,22,15],[80,34,19,14]),
+            '22210':([75,34,19,14],[62,28,15,10]),
+            '22223':([95,42,22,15],[80,34,19,14]),
+        }
+        original=inv([('x',self.one,[(235,1.)])])
+        self.assertEqual(set(candidate_rules(code)),set(pairs))
+        for rule,(flat,steep) in pairs.items():
+            self.assertEqual(list(RULES[rule].flat.values),flat)
+            self.assertEqual(list(RULES[rule].steep.values),steep)
+            if rule!='22200':
+                for note in ('','Auxiliar WFS · anterior','Hipótesis WFS · anterior'):
+                    with self.assertRaisesRegex(ValueError,'Justifique'):
+                        decision_note(code,rule,note)
+                self.assertEqual(decision_status(code,rule,decision_note(code,rule,
+                    'Caso sintético: especie, cubierta, geometría, riego, laboreo, fecha y fuente')),'supervisada')
+            self._check_four_groups(original,{(code,()):rule},((.5,flat),(.75,steep)))
+        for family,regime in [('211','S'),('212','R'),('222','S')]:
+            refined=refine_inventory(original,{'features':{'x':{'observation_date':'2017-01-01'}},
+                     'auxiliary_clc2018':data([(family,self.one)]),
+                     'auxiliary_sigpac':data([(regime+':2017',self.one)])},self.analysis)
+            key=refined[1]['x'][0][0]
+            info=context_info(key)
+            self.assertIn('CLC2018 '+family,info['detail'])
+            rule,note=recommend(key[0],info)
+            self.assertEqual(rule,'22200')
+            self.assertEqual(decision_status(key[0],rule,note),'provisional')
+            self.assertEqual(refined[0],original[0])
+        self.assertIn('21100-hortalizas-R',compatible_rules(235,regime='S'))
+        self.assertIn('21210-N',compatible_rules(235,regime='R'))
+        self.assertNotIn('21100-hortalizas-R',compatible_rules(235,regime='R'))
+        # Synthetic declared component fractions, not inferred species or area.
+        key1=(200,(31,),(),33);key2=(241,(32,),(),32)
+        mixed=({'x':(bytes(self.one.ExportToWkb()),10000.)},
+               {'x':[(key1,.6),(key2,.4)]},{key1:6000.,key2:4000.},10000.)
+        self._check_four_groups(mixed,{key1:'21100-hortalizas-R',key2:'22223'},
+            ((.5,[55.4,28.2,17.2,12.6]),(.75,[45.8,21.4,12.4,9.2])),fractional=True)
 
     def test_association_legacy_decisions_not_automatic(self):
         from caumax_consulta.siose_ar_dialog import write_approved_po, read_approved_rules
