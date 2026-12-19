@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.220 · Apertura de proyectos desde Clark y Método Racional (19/12/2026)
+
+- Clark/ModClark: «Abrir proyecto» recupera una consulta JSON o .hidrocuenca sin tener abierto Análisis Cuenca. Usa la resolución activa, P₀ seleccionado y sus datos espaciales, Tc y el aguacero de bloques guardado; si falta el ráster, no ofrece ModClark, y si falta lluvia sintética permite pegar la lluvia manual.
+- Método Racional: «Abrir» con icono de carpeta en la primera fila inferior junto al logotipo GEA. Se compactan los botones en las dos filas. El selector valida el proyecto antes de cerrar la consulta actual, y cancelar no modifica la consulta.
+
 # HidroCAUMAX 1.0.219 · Etiqueta de grupos hidrológicos (19/12/2026)
 
 - En Umbral Po, la etiqueta «Aplicar al cálculo» pasa a «Aplicar». No se modifica la selección ni el criterio de cálculo.

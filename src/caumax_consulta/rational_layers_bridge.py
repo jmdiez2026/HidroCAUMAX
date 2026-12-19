@@ -143,6 +143,7 @@ class _Binding:
     application_button: object = None
     pending_save: object = None
     manual_button: object = None
+    open_button: object = None
     manual_mode: object = None
     native_height: object = None
     native_width: object = None
@@ -209,12 +210,13 @@ class _Binding:
 class RationalLayersBridge(QObject):
     """Own the native buttons and an independent, modeless D8-generation window."""
     def __init__(self, iface, on_basin_requested=None, on_query_started=None,
-                 on_basin_refined=None):
+                 on_basin_refined=None, on_open_project=None):
         super().__init__(iface.mainWindow())
         self.iface = iface
         self.on_basin_requested = on_basin_requested
         self.on_query_started = on_query_started
         self.on_basin_refined = on_basin_refined
+        self.on_open_project = on_open_project
         self._running = False
         self._bindings = {}
         self._pinned_manual = set()
@@ -1103,7 +1105,7 @@ class RationalLayersBridge(QObject):
         frame.setObjectName(ACTION_FRAME_NAME)
         frame.setStyleSheet(f'QFrame#{ACTION_FRAME_NAME} {{ border: 1px solid #7EB4D0; '
                            'border-radius: 3px; background-color: #F2F9FD; }')
-        # Two GEA rows: logo above the manual-mode toggle on the left.
+        # Two GEA rows: Abrir and the logo above the manual-mode toggle.
         rows = QHBoxLayout(frame)
         rows.setContentsMargins(3, 1, 3, 1)
         rows.setSpacing(2)
@@ -1142,7 +1144,7 @@ class RationalLayersBridge(QObject):
         logo = QLabel(frame)
         logo.setObjectName('HidroCAUMAXSharedGEALogo')
         logo.setToolTip('GEA · Universidad de Valladolid')
-        logo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        logo.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         logo.setAlignment(Qt.AlignCenter)
         pixmap = QPixmap(str(LOGO_PATH))
         if not pixmap.isNull():
@@ -1160,7 +1162,20 @@ class RationalLayersBridge(QObject):
         logo_column.setObjectName('HidroCAUMAXGEAManualColumn')
         logo_column.setContentsMargins(0, 0, 0, 0)
         logo_column.setSpacing(2)
-        logo_column.addWidget(logo)
+        open_button = QPushButton('Abrir', frame)
+        open_button.setObjectName('btnAbrirAplicacionRacionalHidroCAUMAX')
+        open_button.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'abrir_consulta_modelo2.svg')))
+        open_button.setStyleSheet(ACTION_BUTTON_STYLE)
+        open_button.setAutoDefault(False)
+        open_button.setToolTip('Abrir un proyecto de HidroCAUMAX guardado previamente.')
+        compact_gea_button(open_button)
+        open_button.setEnabled(self.on_open_project is not None)
+        left_top = QHBoxLayout()
+        left_top.setContentsMargins(0, 0, 0, 0)
+        left_top.setSpacing(2)
+        left_top.addWidget(open_button, 1)
+        left_top.addWidget(logo)
+        logo_column.addLayout(left_top)
         logo_column.addWidget(manual_button)
         rows.addLayout(logo_column)
         buttons_column = QVBoxLayout()
@@ -1204,6 +1219,7 @@ class RationalLayersBridge(QObject):
         binding.d8_button = d8_button
         binding.application_button = save_application
         binding.manual_button = manual_button
+        binding.open_button = open_button
         binding.manual_mode = RationalManualMode(dialog, self.iface, container, manual_button)
         binding.recalculation_timer = QTimer(container)
         binding.recalculation_timer.setSingleShot(True)
@@ -1217,6 +1233,8 @@ class RationalLayersBridge(QObject):
         key = id(dialog)
         self._bindings[key] = binding
         self._connect(binding, manual_button.clicked, lambda *_: self._toggle_manual(binding))
+        if self.on_open_project is not None:
+            self._connect(binding, open_button.clicked, lambda *_: self.on_open_project(dialog))
         self._connect(binding, save_application.clicked,
                       lambda checked=False: self._save_application(binding))
         self._connect(binding, basin_button.clicked, lambda checked=False: self._request_basin(binding))
@@ -1290,12 +1308,22 @@ class RationalLayersBridge(QObject):
                 if item.property('hidrocaumax_base_gea_height') is None:
                     item.setProperty('hidrocaumax_base_gea_height', item.minimumHeight())
             common = round(max(item.property('hidrocaumax_base_gea_height') for item in buttons) * 1.05)
-            width = max(item.sizeHint().width() for item in buttons)
-            for item in buttons:
-                if item.minimumHeight() != common or item.maximumHeight() != common:
-                    item.setFixedHeight(common)
-                if item.minimumWidth() != width:
-                    item.setMinimumWidth(width)
+            # Equal widths within each column, rather than stretching both
+            # columns to the longest caption. Preserve complete captions.
+            analysis_pair = (binding.basin_button, binding.d8_button)
+            save_pair = [binding.application_button]
+            if button in buttons:
+                save_pair.append(button)
+            for pair in (analysis_pair, save_pair):
+                width = max(item.sizeHint().width() for item in pair)
+                for item in pair:
+                    if item.minimumHeight() != common or item.maximumHeight() != common:
+                        item.setFixedHeight(common)
+                    if item.minimumWidth() != width:
+                        item.setMinimumWidth(width)
+            open_button = getattr(binding, 'open_button', None)
+            if isinstance(open_button, QPushButton):
+                open_button.setFixedHeight(common)
             manual = getattr(binding, 'manual_button', None)
             if isinstance(manual, QPushButton):
                 manual.setFixedHeight(common)

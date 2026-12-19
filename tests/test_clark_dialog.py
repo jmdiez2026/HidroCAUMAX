@@ -77,6 +77,60 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertIsNone(dialog._result)
         self.assertEqual(dialog.storm_data()[1],(2.5,10.,30.))
 
+    def test_saved_project_without_live_analysis(self):
+        from unittest.mock import patch
+        from qgis.PyQt.QtWidgets import QFileDialog
+        from caumax_consulta.clark_context import capture_saved
+        fixture=spatial.SpatialTests();fixture.setUp();self.addCleanup(fixture.doCleanups)
+        a=fixture.a;a.values={'tc_h':1.}
+        direction=fixture.raster('d8.tif',[[2,4],[1,0]])
+        p=fixture.raster('po.tif',[[10,20],[30,40]])
+        state={'basin_fingerprint':basin_fingerprint(a),'po_source':'internal',
+               'po_internal_result':{'status':'ok','mean_mm':25.,'source_path':str(p),'valid_fraction':1.},
+               'po_internal_info':{'soil_method':'igme'}}
+        storm={'inputs':dict(area_km2=.0016,precipitation_mm=180.,concentration_time_h=1.,
+                            torrentiality=10.,return_period=25.),
+               'controls':dict(block_count=10,block_minutes=6.,pattern='alternating',
+                               duration_mode='tc',duration_hours=1.)}
+        saved=SimpleNamespace(analysis=a,query=SimpleNamespace(directions_path=str(direction)),
+                        smoothing_state={'basin_hydrology':state,'storm_blocks':storm})
+        main=QMainWindow()
+        dialog=ClarkDialog(SimpleNamespace(mainWindow=lambda:main),lambda:[])
+        self.addCleanup(dialog.dispose);self.addCleanup(dialog.close)
+        dialog.show();self.app.processEvents()
+        self.assertTrue(dialog.open_project_button.isVisible())
+        self.assertFalse(dialog.run.isEnabled())
+        with patch.object(QFileDialog,'getOpenFileName',return_value=('proyecto.json','')), \
+                patch('caumax_consulta.clark_dialog.load_session',return_value=saved) as loader:
+            dialog.open_project_button.click()
+            loader.assert_called_once_with('proyecto.json',allow_manual=False)
+        self.assertIn('Proyecto · proyecto',dialog.basin.currentText())
+        self.assertEqual(dialog._context.po_mean,25.)
+        self.assertEqual(dialog.tc.value(),1.)
+        self.assertTrue(dialog.modclark.isChecked())
+        self.assertEqual(dialog.storm_mode.currentData(),'synthetic')
+        self.assertEqual(len(dialog.storm_data()[1]),10)
+        dialog.refresh_context()
+        self.assertEqual(dialog.basin.count(),1)
+        dialog.clark_d8.setChecked(True);dialog.suggest_end();dialog.calculate()
+        deadline=time.monotonic()+10
+        while dialog._task is not None and time.monotonic()<deadline:QTest.qWait(20)
+        self.assertIsNotNone(dialog._result,dialog.status.text())
+        self.assertEqual(set(dialog._result['methods']),{'clark','clark_d8','modclark'})
+        result=dialog._result
+        with patch.object(QFileDialog,'getOpenFileName',return_value=('','')):
+            dialog.open_project_button.click()
+        self.assertIs(dialog._result,result)
+        p.unlink()
+        self.assertEqual(capture_saved(saved).po_path,'')
+        dialog.refresh_context()
+        self.assertFalse(dialog.modclark.isEnabled())
+        self.assertTrue(dialog.run.isEnabled())
+        state['po_source']='none'
+        dialog.refresh_context()
+        self.assertIsNone(dialog._context.po_mean)
+        self.assertFalse(dialog.run.isEnabled())
+
     def test_post_update_actions_only_after_success_and_correct_order(self):
         for message,expected in [('Actualización de HidroCAUMAX completada.',['limpiar','cargar']),
                                  ('No se ha completado la actualización: error',[])]:

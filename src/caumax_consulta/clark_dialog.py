@@ -1,17 +1,19 @@
 """Nonmodal event-hydrology dialogue integrated with current basin analyses."""
 from datetime import datetime,timedelta
 from pathlib import Path
+from dataclasses import dataclass
 import math
 import numpy as np
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import Qt,QDateTime,QDate,QTime,QAbstractTableModel,QModelIndex
-from qgis.PyQt.QtGui import QColor
+from qgis.PyQt.QtGui import QColor,QIcon
 from qgis.PyQt.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QGridLayout,QGroupBox,
     QLabel,QComboBox,QCheckBox,QPushButton,QDoubleSpinBox,QSpinBox,QDateTimeEdit,
     QPlainTextEdit,QTabWidget,QTableView,QHeaderView,QProgressBar,QFileDialog,QMessageBox,QAbstractSpinBox,
     QWidget,QSplitter,QScrollArea)
 from qgis.core import QgsApplication,QgsTask,QgsProject,QgsVectorLayer,QgsRasterLayer
-from .clark_context import capture
+from .clark_context import capture,capture_saved
+from .session_store import load_session
 from .clark_engine import Event,parse_paste,solve,equivalent_cn
 from .clark_output import NAMES,export_run
 from .clark_plot import HydrographPlot,TimeAreaPlot
@@ -81,6 +83,20 @@ class _Job(QgsTask):
         self.callback(self.error,self.result if success else None)
 
 
+@dataclass(eq=False)
+class _SavedSource:
+    path: str
+    saved: object
+
+    @property
+    def analysis(self):
+        return self.saved.analysis
+
+
+def _capture_source(source):
+    return capture_saved(source.saved) if isinstance(source,_SavedSource) else capture(source)
+
+
 class ClarkDialog(QDialog):
     def __init__(self,iface,basin_provider,parent=None):
         super().__init__(parent or iface.mainWindow())
@@ -89,7 +105,7 @@ class ClarkDialog(QDialog):
         self.setObjectName('HidroCAUMAXClarkModClark')
         self.setWindowFlags(self.windowFlags()|Qt.WindowMinimizeButtonHint|Qt.WindowMaximizeButtonHint)
         self.setModal(False);self.resize(1020,760)
-        self._disposed=False;self._task=None;self._dialogs=[];self._context=None
+        self._disposed=False;self._task=None;self._dialogs=[];self._context=None;self._saved_source=None
         self._result=None;self._grid=None;self._folder=None;self._updating=False
         self._storm_label=''
         layout=QVBoxLayout(self);layout.setContentsMargins(8,7,8,7)
@@ -97,7 +113,11 @@ class ClarkDialog(QDialog):
         label=QLabel('Cuenca de Análisis Cuenca');label.setStyleSheet('font-weight:bold;')
         self.basin=QComboBox();self.basin.setMinimumWidth(280)
         refresh=QPushButton('Actualizar datos');refresh.clicked.connect(self.refresh_context)
-        header.addWidget(label);header.addWidget(self.basin,1);header.addWidget(refresh)
+        self.open_project_button=QPushButton('Abrir proyecto')
+        self.open_project_button.setIcon(QIcon(str(Path(__file__).parent/'assets'/'abrir_consulta_modelo2.svg')))
+        self.open_project_button.setToolTip('Recuperar una consulta guardada sin abrir Análisis Cuenca.')
+        self.open_project_button.clicked.connect(self.open_saved_project)
+        header.addWidget(label);header.addWidget(self.basin,1);header.addWidget(self.open_project_button);header.addWidget(refresh)
         layout.addLayout(header)
         self.source_summary=QLabel();self.source_summary.setWordWrap(True)
         self.source_summary.setStyleSheet('QLabel {background:#e8f4fa;color:#183d53;padding:5px;border:1px solid #c5dbe5;}')
@@ -187,7 +207,30 @@ class ClarkDialog(QDialog):
         self.paste.textChanged.connect(self.invalidate)
         self.refresh_context()
 
-    def refresh_context(self,*_):
+    def open_saved_project(self,*_):
+        if self._task is not None or self._disposed:return
+        from .storage_layout import results_root
+        path,_=QFileDialog.getOpenFileName(self,'Abrir proyecto HidroCAUMAX',str(results_root()),
+            'Proyectos HidroCAUMAX (*.json *.hidrocuenca);;Consultas (*.json);;Cuenca completa (*.hidrocuenca)')
+        if not path:return
+        try:self.load_saved_project(path)
+        except Exception as error:
+            QMessageBox.warning(self,'Abrir proyecto',str(error))
+
+    def load_saved_project(self,path):
+        if self._task is not None or self._disposed:
+            raise ValueError('Espere a que finalice el cálculo.')
+        if Path(path).suffix.lower()=='.hidrocuenca':
+            from .project_files import is_portable
+            if not is_portable(path):
+                raise ValueError('Este archivo contiene capas de mapa, no un proyecto de cálculo con cuenca.')
+        saved=load_session(path,allow_manual=False)
+        capture_saved(saved)  # Validate the new source before discarding a result.
+        source=_SavedSource(str(path),saved)
+        self._saved_source=source
+        self.refresh_context(preferred=source)
+
+    def refresh_context(self,*_,preferred=None):
         if self._task is not None:return
         old=self._dialogs[self.basin.currentIndex()] if 0<=self.basin.currentIndex()<len(self._dialogs) else None
         candidates=[]
@@ -196,12 +239,16 @@ class ClarkDialog(QDialog):
                 if d is not None and not sip.isdeleted(d) and not d._disposed and d.analysis is not None and d not in candidates:
                     candidates.append(d)
             except RuntimeError:continue
+        self.open_project_button.setVisible(not candidates or self._saved_source is not None)
+        if self._saved_source is not None:candidates.append(self._saved_source)
         self._dialogs=candidates
         self.basin.blockSignals(True);self.basin.clear()
         for d in candidates:
             a=d.analysis
-            self.basin.addItem(f'{a.area_m2/1e6:.3f} km² · MDT {a.cell_width:g} m · X {a.outlet_x:.1f}, Y {a.outlet_y:.1f}')
-        if old in candidates:self.basin.setCurrentIndex(candidates.index(old))
+            prefix=f'Proyecto · {Path(d.path).stem} · ' if isinstance(d,_SavedSource) else ''
+            self.basin.addItem(prefix+f'{a.area_m2/1e6:.3f} km² · MDT {a.cell_width:g} m · X {a.outlet_x:.1f}, Y {a.outlet_y:.1f}')
+        selected=preferred if preferred is not None else old
+        if selected in candidates:self.basin.setCurrentIndex(candidates.index(selected))
         self.basin.blockSignals(False)
         self._select_basin()
 
@@ -210,9 +257,9 @@ class ClarkDialog(QDialog):
         self._context=None;self.invalidate()
         i=self.basin.currentIndex()
         if not 0<=i<len(self._dialogs):
-            self.source_summary.setText('Abra una cuenca con Consulta de máximos o Método racional, entre en Análisis Cuenca y pulse Actualizar datos.')
+            self.source_summary.setText('Abra un proyecto guardado o una consulta de cuenca en Análisis Cuenca y pulse Actualizar datos.')
             self.run.setEnabled(False);return
-        try:c=capture(self._dialogs[i])
+        try:c=_capture_source(self._dialogs[i])
         except (ValueError,RuntimeError,KeyError,AttributeError) as error:
             self.source_summary.setText(str(error));self.run.setEnabled(False);return
         self._updating=True;self._context=c
@@ -221,13 +268,15 @@ class ClarkDialog(QDialog):
         raster='Ráster disponible para ModClark' if c.po_path else 'Ráster P₀ no disponible'
         coverage='—' if c.po_coverage is None else _fmt(100*c.po_coverage,2)+' %'
         cn='—' if c.po_mean is None else _fmt(float(equivalent_cn(c.po_mean)),2)
-        self.source_summary.setText(f'A = {_fmt(c.area/1e6,3)} km² · P₀ inicial = {_fmt(c.po_mean)} mm · NC equivalente = {cn} · {c.po_label} · cobertura {coverage}.\n{raster}. {c.raster_note}')
+        direction_note='' if c.directions else ' · D8 no disponible'
+        self.source_summary.setText(f'A = {_fmt(c.area/1e6,3)} km² · P₀ inicial = {_fmt(c.po_mean)} mm · NC equivalente = {cn} · {c.po_label} · cobertura {coverage}.\n{raster}{direction_note}. {c.raster_note}')
         self.storm_summary.setText(c.storm_label)
         self.run.setEnabled(c.po_mean is not None)
         self.fill_missing.setChecked(False)
         self.modclark.setChecked(bool(c.po_path and c.directions))
         self.modclark.setEnabled(bool(c.po_path and c.directions))
         self.clark_d8.setEnabled(bool(c.directions))
+        if not c.directions:self.clark_d8.setChecked(False)
         if c.storm_ends:
             self.storm_mode.setCurrentIndex(0)
             default=round(min(300,c.storm_ends[0],max(1,(c.tc or 1)*360)),0)
@@ -236,7 +285,7 @@ class ClarkDialog(QDialog):
         self._updating=False
         self._storm_mode_changed()
         self.suggest_end()
-        if c.po_mean is None:self.status.setText('P₀ pendiente o no calculable. Complete el análisis y actualice los datos.')
+        if c.po_mean is None:self.status.setText('P₀ pendiente o no calculable. Calcule y guarde el P₀ en Análisis Cuenca, o actualice los datos.')
         elif not c.tc:self.status.setText('Tc no disponible: introduzca un Tc justificado antes de calcular.')
         else:self.status.setText('Revise C, fechas y paso de cómputo. R=C·Tc; C=0,50 por defecto es una hipótesis inicial.')
 
@@ -279,7 +328,7 @@ class ClarkDialog(QDialog):
 
     def _busy(self,task,label):
         self._task=task
-        self.inputs.setEnabled(False);self.basin.setEnabled(False);self.run.setEnabled(False)
+        self.inputs.setEnabled(False);self.basin.setEnabled(False);self.run.setEnabled(False);self.open_project_button.setEnabled(False)
         self.export.setEnabled(False);self.map_button.setEnabled(False)
         self.cancel.setEnabled(True);self.progress.setValue(0);self.progress.show()
         self.status.setText(label)
@@ -288,7 +337,7 @@ class ClarkDialog(QDialog):
             self._task=None;self._ready();self.status.setText('No se pudo iniciar la tarea.')
 
     def _ready(self):
-        self.inputs.setEnabled(True);self.basin.setEnabled(True)
+        self.inputs.setEnabled(True);self.basin.setEnabled(True);self.open_project_button.setEnabled(True)
         self.run.setEnabled(self._context is not None and self._context.po_mean is not None)
         self.cancel.setEnabled(False);self.progress.hide()
         self.export.setEnabled(self._result is not None)
@@ -301,7 +350,7 @@ class ClarkDialog(QDialog):
         if self._task is not None:return
         try:
             if not self._context:raise ValueError('Seleccione una consulta de cuenca.')
-            c=capture(self._dialogs[self.basin.currentIndex()])
+            c=_capture_source(self._dialogs[self.basin.currentIndex()])
             if (c.fingerprint!=self._context.fingerprint or c.po_mean!=self._context.po_mean
                     or c.po_path!=self._context.po_path or c.directions!=self._context.directions
                     or (self.storm_mode.currentData()=='synthetic' and
@@ -443,7 +492,7 @@ class ClarkDialog(QDialog):
         if self._task is not None:
             self._task.cancel();self._task=None
         self.provider=lambda:()
-        self._dialogs.clear()
+        self._dialogs.clear();self._saved_source=None
 
     def closeEvent(self,event):
         self.dispose();super().closeEvent(event)

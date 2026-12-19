@@ -707,6 +707,35 @@ class RationalLayersBridgeTests(unittest.TestCase):
         self.assertEqual(button.icon().cacheKey(), original_icon.cacheKey())
         self.assertEqual(button.iconSize(), original_size)
 
+    def test_open_button_invokes_project_opener(self):
+        callback = Mock()
+        self.bridge.on_open_project = callback
+        binding = self.attach()
+        self.assertTrue(binding.open_button.isEnabled())
+        binding.open_button.click()
+        callback.assert_called_once_with(self.dialog)
+
+    def test_open_from_rational_validates_before_replacing(self):
+        from caumax_consulta import native_plugin, project_native_restore
+        from qgis.PyQt.QtWidgets import QFileDialog, QMessageBox
+        native = Mock()
+        native.basinCalc = None
+        owner = SimpleNamespace(_enabled=True, _rational_layers=SimpleNamespace(_bindings={}),
+                                _dialogs={}, iface=self.iface)
+        saved = SimpleNamespace(query=SimpleNamespace(source_kind='rational',rational_context={'valid':True}))
+        with patch.object(QFileDialog,'getOpenFileName',return_value=('','')), \
+                patch('caumax_consulta.session_store.load_session') as loader:
+            native_plugin.NativeCaumaxPlugin._open_from_rational(owner,native)
+            loader.assert_not_called();native.reject.assert_not_called()
+        with patch.object(QFileDialog,'getOpenFileName',return_value=('rational.json','')), \
+                patch('caumax_consulta.session_store.load_session',return_value=saved) as loader, \
+                patch.object(project_native_restore,'open_native_session') as restore:
+            native_plugin.NativeCaumaxPlugin._open_from_rational(owner,native)
+            native.reject.assert_called_once()
+            self.app.processEvents()
+            restore.assert_called_once_with(owner,saved,project=None)
+            loader.assert_called_once_with('rational.json',allow_manual=True)
+
     def test_gea_two_rows_order_and_restore_on_detach(self):
         from caumax_consulta.rational_export import RationalExportBridge, BUTTON_NAME as SAVE_NAME
         self.dialog.resize(900, self.dialog.height())
@@ -729,7 +758,11 @@ class RationalLayersBridgeTests(unittest.TestCase):
             logo = frame.findChild(QLabel, 'HidroCAUMAXSharedGEALogo')
             manual_column = frame.findChild(QVBoxLayout, 'HidroCAUMAXGEAManualColumn')
             self.assertEqual(strip.indexOf(manual_column), 0)
-            self.assertEqual(manual_column.indexOf(logo), 0)
+            left_top = manual_column.itemAt(0).layout()
+            self.assertEqual(left_top.indexOf(binding.open_button), 0)
+            self.assertEqual(left_top.indexOf(logo), 1)
+            self.assertEqual(binding.open_button.text(), 'Abrir')
+            self.assertFalse(binding.open_button.icon().isNull())
             self.assertEqual(manual_column.indexOf(binding.manual_button), 1)
             self.assertEqual(binding.manual_button.text(), 'Modo Manual')
             self.assertIn('#16532b', binding.manual_button.styleSheet())
@@ -742,6 +775,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
                                    binding.application_button.minimumHeight(), delta=1)
             buttons = (binding.basin_button, binding.application_button, binding.d8_button, button)
             centers = [b.mapTo(frame, b.rect().center()).y() for b in buttons]
+            self.assertEqual(binding.open_button.mapTo(frame, binding.open_button.rect().center()).y(), centers[0])
             self.assertEqual(centers[0], centers[1])
             self.assertEqual(centers[2], centers[3])
             self.assertEqual(binding.manual_button.mapTo(frame, binding.manual_button.rect().center()).y(), centers[2])

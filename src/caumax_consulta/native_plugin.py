@@ -78,7 +78,8 @@ class NativeCaumaxPlugin(QObject):
         self._rational = RationalExportBridge(iface)
         self._rational_inputs = RationalInputsBridge(iface)
         self._rational_layers = RationalLayersBridge(iface, self._open_basin,
-            self._new_query_started, self._rational_basin_refined)
+            self._new_query_started, self._rational_basin_refined,
+            on_open_project=self._open_from_rational)
         self._rational_inputs.calculation_started.connect(self._rational_layers.calculation_started)
         self._rational_inputs.calculation_finished.connect(self._rational_layers.calculation_finished)
         self._visible_dem = VisibleDemController(iface, self)
@@ -633,6 +634,61 @@ class NativeCaumaxPlugin(QObject):
             QMessageBox.warning(self.iface.mainWindow(),
                 'Migración incompleta o con conflictos', message +
                 '\nRevisa el JSON antes de tocar los archivos originales.')
+
+    def _open_from_rational(self, native):
+        """Select and validate first; never mix a restored study with basinCalc."""
+        if not self._enabled or getattr(self, '_opening_saved_project', False):
+            return
+        from .storage_layout import results_root
+        from .session_store import load_session
+        from .project_files import is_portable
+        from .project_native_restore import open_native_session
+        from .project_session_routing import classify_session
+        binding = self._rational_layers._bindings.get(id(native))
+        if binding is not None and (binding.calculating or binding.pending_save is not None):
+            QMessageBox.information(native, 'Abrir proyecto', 'Espera a que termine el cálculo o el guardado.')
+            return
+        source, _ = QFileDialog.getOpenFileName(native, 'Abrir proyecto HidroCAUMAX', str(results_root()),
+            'Proyectos HidroCAUMAX (*.json *.hidrocuenca);;Consultas (*.json);;Cuenca completa (*.hidrocuenca)')
+        if not source:
+            return
+        project = None
+        try:
+            if source.lower().endswith('.hidrocuenca'):
+                if not is_portable(source):
+                    raise ValueError('Este archivo contiene capas de mapa, no un proyecto de cálculo.')
+                from .portable_project import unpack_project
+                project = unpack_project(source, allow_manual=True)
+                saved = project.saved
+            else:
+                saved = load_session(source, allow_manual=True)
+            if not isinstance(saved, dict):
+                classify_session(saved)
+        except Exception as error:
+            QMessageBox.warning(native, 'Abrir proyecto', str(error))
+            return
+        previous = self._dialogs.get(native)
+        if (previous is not None or getattr(native, 'basinCalc', None) is not None
+                or (binding is not None and binding.manual_mode.active)):
+            answer = QMessageBox.question(native, 'Abrir proyecto',
+                'Se cerrará la consulta actual para recuperar el proyecto guardado. '
+                'Guarde antes los cambios que quiera conservar. ¿Continuar?',
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+            if answer != QMessageBox.Yes:
+                return
+        # CAUMAX owns the modal calculator and all of its native result objects.
+        # Let that event loop finish before opening a fresh native calculator.
+        if previous is not None:
+            previous.dispose()
+            previous.close()
+            self._forget(native, previous)
+        native.reject()
+        def restore():
+            try:
+                open_native_session(self, saved, project=project)
+            except Exception as error:
+                QMessageBox.critical(self.iface.mainWindow(), 'Abrir proyecto', str(error))
+        QTimer.singleShot(0, restore)
 
     def _open_saved_project(self):
         """Run the toolbar cleanup before choosing any saved study, even on cancel."""
