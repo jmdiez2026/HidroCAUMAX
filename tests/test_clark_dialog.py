@@ -34,6 +34,10 @@ class ClarkDialogTests(unittest.TestCase):
         self.addCleanup(dialog.dispose);self.addCleanup(dialog.close)
         dialog.show();self.app.processEvents()
         self.assertFalse(hasattr(dialog,'source_summary'));self.assertTrue(dialog.modclark.isChecked())
+        self.assertFalse(hasattr(dialog,'clark_d8'))
+        self.assertEqual([dialog.model_box.layout().itemAtPosition(0,col).widget().text() for col in (0,1)],['Clark estándar HEC','ModClark distribuido'])
+        self.assertTrue(dialog.po_threshold.isVisible())
+        self.assertGreaterEqual(dialog.po_threshold.minimumWidth(),100)
         self.assertEqual(dialog.model_box.title(),'Configuración del modelo')
         self.assertEqual(dialog.storm_box.title(),'Pluviograma de cálculo')
         self.assertEqual(dialog.inputs.layout().count(),2)
@@ -103,16 +107,15 @@ class ClarkDialogTests(unittest.TestCase):
         dialog.tc.setValue(1.);dialog.c.setValue(.5)
         self.assertTrue(dialog.modclark.isChecked())
         self.assertFalse(hasattr(dialog,'modclark_ki'))
-        dialog.clark_d8.setChecked(True);dialog.po_threshold.setValue(32.5);dialog.suggest_end();dialog.calculate()
+        dialog.po_threshold.setValue(32.5);dialog.suggest_end();dialog.calculate()
         deadline=time.monotonic()+10
         while dialog._task is not None and time.monotonic()<deadline:
             QTest.qWait(20)
         self.assertIsNone(dialog._task)
         self.assertIsNotNone(dialog._result,dialog.status.text())
-        self.assertEqual(set(dialog._result['methods']),{'clark','clark_d8','modclark_ki'})
+        self.assertEqual(set(dialog._result['methods']),{'clark','modclark_ki'})
         self.assertAlmostEqual(dialog._result['po_mean_mm'],32.5)
         self.assertAlmostEqual(dialog._result['methods']['clark']['po_mean_mm'],32.5)
-        self.assertAlmostEqual(dialog._result['methods']['clark_d8']['po_mean_mm'],32.5)
         self.assertAlmostEqual(dialog._result['methods']['modclark_ki']['po_mean_mm'],25.)
         self.assertTrue(dialog.export.isEnabled())
         self.assertEqual(dialog.run.text(),'Calcular')
@@ -363,7 +366,7 @@ class ClarkDialogTests(unittest.TestCase):
         dialog=ClarkDialog(SimpleNamespace(mainWindow=lambda:main),lambda:[source])
         self.addCleanup(dialog.dispose);self.addCleanup(dialog.close)
         dialog.show();self.app.processEvents()
-        dialog.clark_d8.setChecked(True);dialog.calculate()
+        dialog.calculate()
         deadline=time.monotonic()+10
         while dialog._task is not None and time.monotonic()<deadline:QTest.qWait(20)
         self.assertIsNotNone(dialog._result,dialog.status.text())
@@ -450,11 +453,11 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertEqual(len(dialog.storm_data()[1]),10)
         dialog.refresh_context()
         self.assertEqual(dialog.basin.count(),1)
-        dialog.clark_d8.setChecked(True);dialog.suggest_end();dialog.calculate()
+        dialog.suggest_end();dialog.calculate()
         deadline=time.monotonic()+10
         while dialog._task is not None and time.monotonic()<deadline:QTest.qWait(20)
         self.assertIsNotNone(dialog._result,dialog.status.text())
-        self.assertEqual(set(dialog._result['methods']),{'clark','clark_d8','modclark_ki'})
+        self.assertEqual(set(dialog._result['methods']),{'clark','modclark_ki'})
         result=dialog._result
         with patch.object(QFileDialog,'getOpenFileName',return_value=('','')):
             dialog.open_project_button.click()

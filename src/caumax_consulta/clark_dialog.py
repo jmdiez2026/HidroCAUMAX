@@ -215,10 +215,9 @@ class ClarkDialog(QDialog):
         self.model_box=QGroupBox('Configuración del modelo');self.model_box.setObjectName('HidroCAUMAXClarkModelConfiguration')
         form=QGridLayout(self.model_box);form.setContentsMargins(7,5,7,5);form.setHorizontalSpacing(8);form.setVerticalSpacing(3)
         self.clark=QCheckBox('Clark estándar HEC');self.clark.setChecked(True)
-        self.clark_d8=QCheckBox('Clark · isocronas D8');self.clark_d8.setChecked(False)
         self.modclark=QCheckBox('ModClark distribuido');self.modclark.setChecked(True)
         self.modclark.setToolTip('P₀ distribuido por celda, traslado D8 y almacenamiento espacial Kᵢ = C · tᵢ, con tᵢ = Tc · Dᵢ/Dmáx.')
-        form.addWidget(self.clark,0,0);form.addWidget(self.clark_d8,0,1);form.addWidget(self.modclark,0,2)
+        form.addWidget(self.clark,0,0);form.addWidget(self.modclark,0,1)
         self.tc=QDoubleSpinBox();self.tc.setDecimals(3);self.tc.setRange(0,10000);self.tc.setSuffix(' h')
         self.c=QDoubleSpinBox();self.c.setObjectName('HidroCAUMAXClarkStorageCoefficient')
         self.c.setDecimals(3);self.c.setRange(.01,100.);self.c.setSingleStep(.05);self.c.setValue(.213)
@@ -227,7 +226,7 @@ class ClarkDialog(QDialog):
         self.po_threshold=QDoubleSpinBox();self.po_threshold.setObjectName('HidroCAUMAXClarkRunoffThreshold')
         self.po_threshold.setDecimals(2);self.po_threshold.setRange(0.,10000.);self.po_threshold.setSingleStep(.5)
         self.po_threshold.setSuffix(' mm');self.po_threshold.setKeyboardTracking(False)
-        self.po_threshold.setToolTip('P₀ medio de la fuente seleccionada, editable. Clark y Clark-D8 aplican este umbral uniforme. ModClark distribuido conserva el P₀ propio de cada celda; este valor representa su media de cuenca y no sustituye el ráster.')
+        self.po_threshold.setToolTip('P₀ medio de la fuente seleccionada, editable. Clark estándar HEC aplica este umbral uniforme. ModClark distribuido conserva el P₀ propio de cada celda; este valor representa su media de cuenca y no sustituye el ráster.')
         for spin in (self.tc,self.c,self.r,self.po_threshold):spin.setLocale(QLocale(QLocale.Spanish,QLocale.Spain))
         self.r.setReadOnly(True);self.r.setButtonSymbols(QAbstractSpinBox.NoButtons)
         self.r.setToolTip('K es el coeficiente de almacenamiento de Clark (h). A mayor K, más lenta es la recesión. K = C · Tc.')
@@ -243,10 +242,15 @@ class ClarkDialog(QDialog):
         self.dt.setKeyboardTracking(False)
         self.iso=QSpinBox();self.iso.setRange(1,MAX_STEPS);self.iso.setValue(10)
         self.iso.setToolTip('Tc dividido entre el intervalo de lluvia, redondeado al entero más próximo.')
-        parameters=QGridLayout();parameters.setVerticalSpacing(1)
+        parameters=QGridLayout();parameters.setVerticalSpacing(1);parameters.setHorizontalSpacing(8)
         self.tc.setToolTip('Tiempo de concentración de Análisis Cuenca, editable en horas.')
-        for col,(name,control) in enumerate((('Tc (h)',self.tc),('Coeficiente C',self.c),('K = C · Tc',self.r),('Umbral P₀',self.po_threshold))):
-            parameters.addWidget(QLabel(name),0,col);parameters.addWidget(control,1,col);parameters.setColumnStretch(col,1)
+        for control in (self.tc,self.c,self.r,self.po_threshold):control.setMinimumWidth(100)
+        self.po_threshold.setStyleSheet('QDoubleSpinBox {background:#fff8df;}')
+        parameter_fields=(('Tc (h)',self.tc),('Coeficiente C',self.c),('K = C · Tc',self.r),('Umbral P₀',self.po_threshold))
+        for col,(name,control) in enumerate(parameter_fields):
+            caption=QLabel(name);caption.setMinimumWidth(0)
+            parameters.addWidget(caption,0,col);parameters.addWidget(control,1,col)
+            parameters.setColumnMinimumWidth(col,105);parameters.setColumnStretch(col,1)
         form.addLayout(parameters,1,0,1,4)
         for date in (self.start,self.end):
             date.setDisplayFormat('dd/MM/yyyy');date.setCalendarPopup(True);date.setDate(QDate.currentDate());date.setKeyboardTracking(False)
@@ -402,7 +406,7 @@ class ClarkDialog(QDialog):
             control.valueChanged.connect(self.invalidate)
         for control in (self.start,self.end):control.dateChanged.connect(self._period_changed)
         for control in (self.start_time,self.end_time):control.currentIndexChanged.connect(self._period_changed)
-        for control in (self.clark,self.clark_d8,self.modclark):control.toggled.connect(self.invalidate)
+        for control in (self.clark,self.modclark):control.toggled.connect(self.invalidate)
         self.rain_table.changed.connect(self.invalidate)
         self.rain_table.changed.connect(self._refresh_rain_preview)
         self.rain_clear.clicked.connect(lambda:self._schedule())
@@ -502,8 +506,6 @@ class ClarkDialog(QDialog):
         self.run.setEnabled(c.po_mean is not None)
         self.modclark.setChecked(bool(c.po_path and c.directions))
         self.modclark.setEnabled(bool(c.po_path and c.directions))
-        self.clark_d8.setEnabled(bool(c.directions))
-        if not c.directions:self.clark_d8.setChecked(False)
         self.storm_mode.setCurrentIndex(0 if c.storm_ends else 1)
         self._updating=False
         self._storm_mode_changed()
@@ -715,7 +717,7 @@ class ClarkDialog(QDialog):
 
     def _update_spatial_buttons(self):
         methods=set(self._result['methods']) if self._result is not None else set()
-        has_clark=bool({'clark','clark_d8'} & methods)
+        has_clark='clark' in methods
         has_modclark='modclark_ki' in methods
         # The two actions share the top-right position in Tiempo–área.
         # If both methods were calculated, keep both available.
@@ -738,7 +740,7 @@ class ClarkDialog(QDialog):
                         (c.storm_ends!=self._context.storm_ends or c.storm_depths!=self._context.storm_depths))):
                 raise ValueError('La cuenca, P₀ o aguacero han cambiado. Pulse Actualizar.')
             if c.po_mean is None:raise ValueError('P₀ medio no disponible.')
-            selected=[m for m,ch in (('clark',self.clark),('clark_d8',self.clark_d8),('modclark_ki',self.modclark)) if ch.isChecked()]
+            selected=[m for m,ch in (('clark',self.clark),('modclark_ki',self.modclark)) if ch.isChecked()]
             if not selected:raise ValueError('Seleccione un método.')
             if 'modclark_ki' in selected and not c.po_path:raise ValueError('Falta el ráster P₀ de la consulta.')
             tc,r=self.tc.value(),self._storage_hours()
@@ -752,7 +754,7 @@ class ClarkDialog(QDialog):
             if event.step_seconds>7200*r and set(selected)-{'modclark_ki'}:
                 raise ValueError('Δt debe ser ≤ 2K. Reduzca el intervalo de cómputo.')
             self.invalidate()
-            use_d8=bool(set(selected)&{'clark_d8','modclark_ki'})
+            use_d8='modclark_ki' in selected
             def work(task):
                 grid=None
                 options={}
@@ -793,14 +795,11 @@ class ClarkDialog(QDialog):
         event=r['event'];dt=event.step_seconds;methods=r['methods']
         display_methods=[]
         if 'clark' in methods:display_methods.append('clark')
-        elif 'clark_d8' in methods:display_methods.append('clark_d8')
         if 'modclark_ki' in methods:display_methods.append('modclark_ki')
-        if 'clark_d8' in methods and 'clark' in methods:display_methods.append('clark_d8')
         for method in methods:
             if method not in display_methods:display_methods.append(method)
         columns=['Intervalo','Precipitación (mm)']
         labels={'clark':('Clark-Escorrentía (mm)','Clark-Caudal (m³/s)'),
-                'clark_d8':('Clark D8-Escorrentía (mm)','Clark D8-Caudal (m³/s)'),
                 'modclark_ki':('ModClark-Escorrentía (mm)','ModClark-Caudal (m³/s)')}
         for method in display_methods:columns.extend(labels.get(method,(NAMES[method]+'-Escorrentía (mm)',NAMES[method]+'-Caudal (m³/s)')))
         data=[methods[method] for method in display_methods]
@@ -1006,7 +1005,7 @@ class ClarkDialog(QDialog):
     def load_isochrones(self,*_):
         if self._result is None or self._task is not None:return
         methods=set(self._result['methods'])
-        use_d8=self._grid is not None and bool({'clark_d8','modclark_ki'} & methods)
+        use_d8=self._grid is not None and 'modclark_ki' in methods
         use_hec='clark' in methods
         if not use_d8 and not use_hec:
             self.status.setText('Las isocronas están disponibles al calcular Clark HEC o Clark con isocronas D8.')

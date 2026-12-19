@@ -1,3 +1,11 @@
+# HidroCAUMAX 1.0.253 · Umbral P₀ visible y retirada de Clark D8 independiente (19/12/2026)
+
+- Se conserva el control editable «Umbral P₀» de dos decimales y se hace explícitamente visible en la fila de parámetros junto a Tc, C y K. Se fijan anchos mínimos de 105 px por columna y un fondo suave para distinguir el campo editable.
+- El campo se autocompleta desde el P₀ medio de la fuente activa. Clark estándar HEC usa el valor escalar editable; ModClark distribuido mantiene su P₀ rasterizado por celda.
+- Se elimina la casilla «Clark · isocronas D8» y su selección independiente de la interfaz. La lectura D8 se mantiene internamente para el traslado y el tiempo de viaje de ModClark distribuido.
+- Las isocronas Clark siguen disponibles para Clark estándar HEC y las capas de tiempo de viaje para ModClark.
+- Se actualizan las pruebas de interfaz para comprobar la presencia del campo P₀, los dos métodos visibles y el uso del umbral escalar.
+
 # HidroCAUMAX 1.0.252 · Umbral P₀ editable en Clark / ModClark (19/12/2026)
 
 - Se añade «Umbral P₀» en «Configuración del modelo», con dos decimales, unidad mm y flechas de incremento/decremento de 0,50 mm.
