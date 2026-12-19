@@ -7,6 +7,7 @@ The native catalogue and WFS descriptions are documented by IGN.
 """
 from .siose_wfs import CATALOG, candidate_rules, default_rule, tagged, profile_status
 from .siose_ar import NAMES, RULES, candidate_keys, POOL_GUIDANCE, SALT_GUIDANCE, GREEN_GUIDANCE, RAIL_GUIDANCE, VEGETATION_GUIDANCE, WOODY_GUIDANCE, ASSOCIATED_CROPS, HORTICULTURE_GUIDANCE, PROTECTED_GUIDANCE, SPECIAL_CROP_GUIDANCE, CROPS, FOREST_COVERS, FOREST_GUIDANCE, MULTIFUNCTION_GUIDANCE, DEHESA_GUIDANCE, RURAL_GUIDANCE, OPEN_URBAN_GUIDANCE, ARTIFICIAL_STATE_GUIDANCE, ROAD_COVERS, ROAD_GUIDANCE
+from .siose_ar import OVER_WATER_COVERS, OVER_WATER_GUIDANCE, TEMPORARY_STREAM_GUIDANCE
 
 # Candidate native covers; attributes/uses are needed for refinement.
 # CODIIGE-CT Annex B includes nut crops (native 224) in 232, not residual 235.
@@ -46,6 +47,7 @@ CONTEXT.update({
     320: 'Pastizal espontáneo: bioclima, piso y cubierta vegetal total; no prado mantenido 290/240. 33300 solo con vegetación escasa acreditada.',
     260: 'Composición, geometría, cubierta y manejo. DA24/25 no se reconstruyen; 1600 nativo es contexto de parcela, 302 no garantiza dehesa.',
     330: 'Bioclima, tipo, cobertura arbustiva y vegetal total; 33300 no equivale a matorral abierto 32312.',
+    511: 'Curso natural o canal, permanente/estacional/esporádico. P₀ histórico coincide (0 mm); no implica ausencia de infiltración en el lecho. WFS no declara 46/52/53; no deducir agua bajo vegetación.',
 })
 
 
@@ -85,6 +87,12 @@ def rows():
             row[5] = ROAD_GUIDANCE
         if row[0] == '104':
             row[5] += ' Con uso de transporte, justificar recinto, firme y fecha antes de calcular.'
+        if int(row[0]) in OVER_WATER_COVERS:
+            row[5] += ' Con 46 (sobre agua), revisar cauce/suelo y superficie; no inferir fracciones ni aplicar 51110 automáticamente.'
+        if row[0] == '511':
+            row[5] = TEMPORARY_STREAM_GUIDANCE
+        if row[0] == '999':
+            row[5] = 'Cubierta desconocida: sin propuesta. Uso de parcela, incluso 6320 (agua), no identifica la cubierta. Exigir evidencia antes de asignar P₀.'
         if row[0] == '121':
             row[5] += ' CODIIGE 113/121 solo como componentes de un recinto funcional acreditado.'
         # A reverse link to a complex is conditional, not standalone cover.
@@ -238,3 +246,35 @@ def native_road_rows():
             r=RULES[k]
             rows.append([c,label,k,r.code,r.label,*r.flat.values,*r.steep.values,r.steep.tillage])
     return rows
+
+
+def native_channel_rows():
+    """Conditional ground-surface profiles where canopy obscures a channel.
+
+    The listed signatures do not reconstruct native fractions from CODIIGE.
+    """
+    scenarios = [
+        *[((c,(46,)), '46 sobre agua, comprobar cauce/suelo y superficie')
+          for c in sorted(OVER_WATER_COVERS)],
+        ((312,(41,46)), '41 formación de ribera + 46 sobre agua'),
+        ((302,(46,),(1600,)), '46 + uso 1600, no deducir aprovechamiento sobre cauce'),
+        ((312,(46,47)), '46 + incendio 47, identificar superficie actual'),
+        ((511,(51,)), '51 permanente, perfil funcional'),
+        ((511,(52,)), '52 estacional, supervisar lecho y permanencia'),
+        ((511,(53,)), '53 esporádico, supervisar lecho y permanencia'),
+        ((511,(52,53)), 'permanencias discordantes'),
+        ((330,(46,)), '46 con cubierta escasa/no identificada como vegetación'),
+        ((511,(46,)), '46 exige cubierta vegetal, no código de agua'),
+        ((999,(46,)), 'cubierta desconocida con 46'),
+        ((999,(),(6320,)), 'cubierta desconocida + uso de parcela de agua'),
+    ]
+    result = []
+    for sig,description in scenarios:
+        c=str(sig[0]); label=f'{NAMES[c]}, {description}'
+        keys=candidate_keys(sig)
+        if not keys:
+            result.append([c,label,'—','—','Sin propuesta; identificar cubierta',*(None,)*8,'—'])
+        for k in keys:
+            r=RULES[k]
+            result.append([c,label,k,r.code,r.label,*r.flat.values,*r.steep.values,r.steep.tillage])
+    return result

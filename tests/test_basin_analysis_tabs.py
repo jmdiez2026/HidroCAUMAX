@@ -448,6 +448,39 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 self.assertEqual(selected,result)
                 self.assertEqual(decision_status(web[0],selected[web],notes[web]),'supervisada')
 
+    def test_siose_channel_review_in_both_modes(self):
+        from caumax_consulta.siose_ar_dialog import review
+        from qgis.PyQt.QtWidgets import QDialog, QTableWidget, QDialogButtonBox, QMessageBox
+        canopy=(320,(46,)); intermittent=(511,(52,))
+        inventory=({}, {}, {canopy:6000.,intermittent:4000.},10000.)
+        old={canopy:'32300',intermittent:'51110'}
+        result={canopy:'51110',intermittent:'51110'}
+        def inspect(dlg):
+            table=dlg.findChild(QTableWidget)
+            boxes=[table.cellWidget(i,3) for i in range(2)]
+            for i,box in enumerate(boxes):
+                self.assertIsNone(box.currentData())
+                box.setCurrentIndex(box.findData('51110'))
+                self.assertTrue(table.cellWidget(i,5).property('required'))
+            with patch.object(QMessageBox,'warning'):
+                dlg.findChild(QDialogButtonBox).button(QDialogButtonBox.Ok).click()
+                self.assertNotEqual(dlg.result(),QDialog.Accepted)
+            field=table.cellWidget(0,5)
+            field.setText('Prueba sintética: toda la superficie de la firma es cauce confirmado; fecha 2017.')
+            boxes[0].setCurrentIndex(boxes[0].findData('32300'))
+            self.assertEqual(field.text(),'')
+            boxes[0].setCurrentIndex(boxes[0].findData('51110'))
+            self.assertIn('cauce confirmado',field.text())
+            table.cellWidget(1,5).setText('Prueba sintética: lecho estacional comprobado, fecha 2017.')
+            dlg.findChild(QDialogButtonBox).button(QDialogButtonBox.Ok).click()
+            return dlg.result()
+        for dialog in self.dialogs:
+            with self.subTest(source=dialog.query.source_kind),patch.object(QDialog,'exec_',inspect):
+                notes={}
+                selected=review(dialog,inventory,notes,approved=old,prior_reasons={canopy:'',intermittent:''})
+                self.assertEqual(selected,result)
+                self.assertIn('cauce confirmado',notes[canopy])
+
     def test_siose_rural_review_in_both_modes(self):
         from caumax_consulta.siose_ar_dialog import review
         from caumax_consulta.siose_wfs import tagged, decision_status

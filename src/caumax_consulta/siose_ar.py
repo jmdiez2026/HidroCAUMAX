@@ -198,6 +198,30 @@ def road_review(key):
     return cov in ROAD_COVERS or (cov == 104 and bool(set(uses) & ROAD_USES))
 
 
+OVER_WATER_COVERS = frozenset((300,301,302,310,312,313,316,320))
+OVER_WATER_GUIDANCE = ('46 (sobre agua) identifica vegetación natural que cubre parte o todo un curso, '
+    'no porcentaje de agua bajo la copa. Distinguir suelo de ribera y cauce; 51110 solo como analogía '
+    'hidrológica si se acredita toda la superficie de la firma como cauce. Si es mixta, corregir '
+    'geometría/fracciones en origen; no sumar agua dos veces ni inferir reparto. Verificar fecha, '
+    'geometría, suelo, cubierta, permanencia y fuente. Un eje hidrográfico no mide superficie.')
+TEMPORARY_STREAM_GUIDANCE = ('511 con 52/53: cauce estacional/esporádico. 51110 conserva P₀ histórico '
+    'de 0 mm en A–D, no prueba agua permanente ni ausencia de infiltración en el lecho. Verificar '
+    'estado y geometría del cauce; no deducir suelo desnudo o un nuevo P₀ de la permanencia. '
+    'Las pérdidas de transmisión no se calibran con esta tabla.')
+
+
+def over_water_review(key):
+    return 46 in key[1]
+
+
+def temporary_stream_review(key):
+    return key[0] == 511 and bool(set(key[1]) & {52,53})
+
+
+def channel_review(key):
+    return over_water_review(key) or temporary_stream_review(key)
+
+
 def crop_group(key):
     return key[3] if len(key)>3 else None
 
@@ -316,7 +340,7 @@ def native_review_required(key):
     # All choices for indivisible associations and unknown abandoned
     # crops need evidence, including on an automatic resolution change.
     return bool(abandoned_woody_crop(key) or woody_association(key)
-                or unidentified_abandoned_crop(key) or protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key) or dehesa_review(key) or rural_review(key) or artificial_state_review(key) or open_urban_review(key) or road_review(key) or key[0] == 280)
+                or unidentified_abandoned_crop(key) or protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key) or dehesa_review(key) or rural_review(key) or artificial_state_review(key) or open_urban_review(key) or road_review(key) or channel_review(key) or key[0] == 280)
 
 
 def _association_candidates(cov, regime=None, *, abandoned=False):
@@ -384,6 +408,8 @@ def conflicts(key):
         problems.append('Grupo de cultivo no compatible con la definición habitual de huerta')
     if len(flags & {51,52,53}) > 1:
         problems.append('Permanencias incompatibles')
+    if 46 in flags and cov not in OVER_WATER_COVERS:
+        problems.append('46 (sobre agua) requiere identificar vegetación natural sobre un curso')
     if ((flags & {26,27,28,29} and cov >= 200)
             or (flags & {31,32,36,37,38} and not 200 <= cov <= 302)
             or (flags & {40,41,42,43,44,45} and not 200 <= cov <= 354)
@@ -410,6 +436,13 @@ def conflicts(key):
 def propose(key):
     """Physical cover first; a parcel declaration is context, not a component."""
     cov, attrs = key[:2]
+    if over_water_review(key):
+        if conflicts(key):
+            return [], None
+        # 46 describes vertical coincidence, not the share of the ground
+        # occupied by water. Do not propagate parcel use or invent a split.
+        codes, _ = _propose_cover(key)
+        return list(dict.fromkeys(codes + ['51110'])), None
     codes, default = _propose_cover(key)
     multi = multifunction_review(key)
     dehesa = dehesa_review(key)

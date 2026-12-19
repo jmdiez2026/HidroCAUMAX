@@ -14,7 +14,8 @@ from .siose_ar import (VEGETATION_GUIDANCE, WOODY_GUIDANCE, abandoned_woody_crop
     HORTICULTURE_GUIDANCE, PROTECTED_GUIDANCE, SPECIAL_CROP_GUIDANCE, special_crop, FOREST_GUIDANCE, forest_review,
     MULTIFUNCTION_GUIDANCE, DEHESA_GUIDANCE, multifunction_review, dehesa_review,
     RURAL_GUIDANCE, OPEN_URBAN_GUIDANCE, ARTIFICIAL_STATE_GUIDANCE,
-    rural_review, open_urban_review, artificial_state_review, road_review, ROAD_GUIDANCE)
+    rural_review, open_urban_review, artificial_state_review, road_review, ROAD_GUIDANCE,
+    channel_review, over_water_review, OVER_WATER_GUIDANCE, TEMPORARY_STREAM_GUIDANCE)
 from .siose_wfs import (is_wfs_code, name as wfs_name, default_rule, needs_justification,
     profile_status, OFFSET, UNCONFIRMED_PREFIXES, AUTO_PREFIXES, CONTEXT_ONLY, WATER_GUIDANCE,
     has_user_evidence, decision_status, decision_note)
@@ -97,6 +98,8 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
             info.append(RAIL_GUIDANCE)
         if road_review(key):
             info.append(ROAD_GUIDANCE)
+        if channel_review(key):
+            info.append(OVER_WATER_GUIDANCE if over_water_review(key) else TEMPORARY_STREAM_GUIDANCE)
         if forest_review(key):
             info.append(FOREST_GUIDANCE)
         if multifunction_review(key):
@@ -230,6 +233,9 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
                 field.setPlaceholderText('Fuente y fecha del vivero de secano')
                 guidance = ('SNCZI histórico · 0 mm en A–D. La 5.2-IC de 2018 usa otro perfil. '
                             'Verifique uso, secano, fecha y superficie antes de aplicar esta fila.')
+            if channel_review(source):
+                guidance = OVER_WATER_GUIDANCE if over_water_review(source) else TEMPORARY_STREAM_GUIDANCE
+                field.setPlaceholderText('Cauce/suelo de ribera, superficie, permanencia, fecha y fuente')
             field.setStyleSheet('background:#ffecd5;color:#452100' if required else '')
             combo.setToolTip(combo.currentText()+('\n\n'+guidance if guidance else ''))
             rule = RULES.get(combo.currentData())
@@ -247,7 +253,7 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
         _isolate_rule_note(box, note, woody or association or cov,
                            forest=forest_review(key) or multifunction_review(key) or dehesa_review(key)
                            or rural_review(key) or open_urban_review(key) or artificial_state_review(key)
-                           or road_review(key)
+                           or road_review(key) or channel_review(key)
                            or cov in (OFFSET+121,OFFSET+122,OFFSET+161,OFFSET+311,OFFSET+312,OFFSET+313))
         table.setCellWidget(i,3,box)
     table.resizeColumnsToContents()
@@ -274,6 +280,9 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
                     field.setFocus()
                     if (protected_crop(key) or key[0] == OFFSET+220 or boxes[key].currentData() == '21220') and 47 not in key[1]:
                         QMessageBox.warning(dlg,'P₀',f'Fila {i+1}. Justifique material, fracción cubierta, captación, drenaje, fecha y fuente.')
+                        return
+                    if channel_review(key):
+                        QMessageBox.warning(dlg,'P₀',f'Fila {i+1}. Justifique cauce o suelo de ribera, superficie, permanencia, fecha y fuente.')
                         return
                     if abandoned_woody_crop(key) and 47 not in key[1]:
                         QMessageBox.warning(dlg,'P₀',f'Fila {i+1}. Justifique la cubierta actual, la fecha y la fuente del cultivo abandonado.')
@@ -388,6 +397,8 @@ def write_approved_po(analysis, dem, soil, path, inside, ring, selected, reasons
     reasons=dict(reasons)
     for key,value in selected.items():
         note=reasons.get(key,'')
+        if channel_review(key) and not has_user_evidence(note):
+            raise ValueError('Falta la justificación de cauce o suelo de ribera, superficie, permanencia, fecha y fuente.')
         if (protected_crop(key) or key[0] == OFFSET+220 or value == '21220') and not has_user_evidence(note):
             raise ValueError('Falta la justificación de material, fracción cubierta y drenaje en Ajustar uso; 21220 histórico asigna 0 mm.')
         if abandoned_woody_crop(key) and not has_user_evidence(note):
@@ -478,7 +489,7 @@ def read_approved_rules(log):
         if key[0] == 241 and RULES[value].code in ('22200','24100'):
             historical = value in item.get('proposed_rules', ())
         if (protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key)
-                or dehesa_review(key) or rural_review(key) or open_urban_review(key) or artificial_state_review(key) or road_review(key)
+                or dehesa_review(key) or rural_review(key) or open_urban_review(key) or artificial_state_review(key) or road_review(key) or channel_review(key)
                 or key[0] == 280) and value in item.get('proposed_rules', ()):
             # An old approved profile can be viewed but does not bypass the
             # new evidence gate before any recalculation.

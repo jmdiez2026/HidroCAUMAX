@@ -1158,6 +1158,37 @@ class AuxiliaryTests(unittest.TestCase):
         self._check_four_groups(mixed,{key1:'21100-hortalizas-R',key2:'22223'},
             ((.5,[55.4,28.2,17.2,12.6]),(.75,[45.8,21.4,12.4,9.2])),fractional=True)
 
+    def test_channel_attribute_requires_evidence_and_respects_fractions(self):
+        from caumax_consulta.siose_ar_dialog import write_approved_po, read_approved_rules
+        from caumax_consulta.siose_wfs import choice_reason, profile_status
+        self.assertEqual(profile_status(tagged(511)),'stable')
+        self.assertIn('esporádico',choice_reason(tagged(511),'51110'))
+        self.assertIn('transmisión',choice_reason(tagged(511),'51110'))
+        # An independently declared 20% component is counted once, whether
+        # ground actually is riparian soil or a confirmed channel.
+        canopy=(312,(41,46)); pasture=(300,())
+        original=({'x':(bytes(self.one.ExportToWkb()),10000.)},
+                  {'x':[(canopy,.2),(pasture,.8)]},{canopy:2000.,pasture:8000.},10000.)
+        for rule,flat,steep in [('31150',[79.2,34.8,18.,11.2],[57.6,25.2,15.6,10.4]),
+                               ('51110',[64.,28.,13.6,8.],[42.4,18.4,11.2,7.2])]:
+            selected={canopy:rule,pasture:'32100'}
+            self._check_four_groups(original,selected,((.5,flat),(.75,steep)),fractional=True)
+            with TemporaryDirectory() as folder:
+                target=Path(folder)/'po.tif'
+                with self.assertRaisesRegex(ValueError,'cauce o suelo de ribera'):
+                    write_approved_po(None,None,None,None,original,None,selected,{},target,0,lambda:False)
+                self.assertFalse(target.exists())
+        for coverage,attrs,rule in [(320,[46],'32300'),(511,[52],'51110'),(511,[46],'51110')]:
+            with TemporaryDirectory() as folder:
+                path=Path(folder)/'old.json'
+                path.write_text(json.dumps({'rules':[dict(coverage=coverage,attributes=attrs,
+                    rule=rule,proposed_rules=[rule],justification='')]}))
+                _,selected,notes=read_approved_rules(path)
+                key=next(iter(selected))
+                with self.assertRaisesRegex(ValueError,'cauce o suelo de ribera'):
+                    write_approved_po(None,None,None,None,({},{},{key:1.},1.),None,
+                                      selected,notes,Path(folder)/'po.tif',0,lambda:False)
+
     def test_association_legacy_decisions_not_automatic(self):
         from caumax_consulta.siose_ar_dialog import write_approved_po, read_approved_rules
         for c,attrs,crop,rule in [(251,[38],None,'21100-abandonadas'),(200,[],22,'23100-abandonados'),

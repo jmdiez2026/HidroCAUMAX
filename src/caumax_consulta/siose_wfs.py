@@ -137,6 +137,7 @@ WATER_GUIDANCE = {
     tagged(234): '22300/22310/22320 tienen el mismo P₀. No inferir riego o cubierta de calles. Si se acredita abandono, revisar formación actual (323 o 322 en el norte ibérico); no convertir automáticamente en tierra de labor.',
     tagged(413): 'Verificar influencia marina. El humedal interior comparte los 2 mm de la marisma.',
     tagged(414): 'Salina de evaporación. Revisar abandono y recolonización. No inferir extracción minera.',
+    tagged(511): '51110/51120 coinciden en P₀ histórico (0 mm). CODIIGE incluye cauces naturales y artificiales de caudal constante, estacional o esporádico. WFS no declara permanencia ni vegetación sobre agua (46); no deducir agua permanente ni pérdidas de transmisión. Distinguir suelo de ribera y cauce con geometría y fecha.',
     tagged(512): 'Distinguir lago o laguna continental de laguna costera. Verificar conexión marina.',
     tagged(513): 'Embalse por represamiento. El P₀ no determina la laminación ni el desagüe.',
     tagged(514): 'Agua artificial. El perfil de 0 mm no identifica el tipo de vaso ni su desagüe.',

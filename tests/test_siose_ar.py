@@ -8,6 +8,31 @@ from caumax_consulta.internal_po import compute_internal_po
 
 
 class SioseTests(unittest.TestCase):
+    def test_native_over_water_attribute_does_not_identify_water_fraction(self):
+        from caumax_consulta.siose_ar import candidate_keys, native_review_required, conflicts, OVER_WATER_COVERS
+        from caumax_consulta.siose_wfs_crosswalk import native_channel_rows
+        for cov in OVER_WATER_COVERS:
+            sig=(cov,(46,))
+            self.assertTrue(native_review_required(sig))
+            self.assertFalse(conflicts(sig))
+            self.assertIsNone(propose(sig)[1])
+            self.assertIn('51110',candidate_keys(sig))
+            self.assertNotIn('51120',candidate_keys(sig))
+        self.assertIn('31150',candidate_keys((312,(41,46))))
+        self.assertEqual(candidate_keys((302,(46,),(1600,))),candidate_keys((302,(46,))))
+        self.assertEqual(candidate_keys((312,(46,47))),['33400','51110'])
+        for key in [(999,(46,)),(511,(46,)),(141,(46,)),(330,(46,)),(320,(46,90)),(312,(31,46))]:
+            self.assertTrue(conflicts(key))
+            self.assertEqual(candidate_keys(key),[])
+        for flags in [(52,),(53,)]:
+            self.assertTrue(native_review_required((511,flags)))
+            self.assertEqual(candidate_keys((511,flags)),['51110'])
+            self.assertIsNone(propose((511,flags))[1])
+        self.assertFalse(native_review_required((511,(51,))))
+        self.assertEqual(candidate_keys((511,(52,53))),[])
+        self.assertEqual(candidate_keys((999,(),(6320,))),[])
+        self.assertEqual(sum(r[2]=='—' for r in native_channel_rows()),5)
+
     def test_native_road_cover_does_not_inherit_parcel_use_or_unsealed_profile(self):
         from caumax_consulta.siose_ar import candidate_keys, native_review_required, road_review
         from caumax_consulta.siose_wfs_crosswalk import native_road_rows, rows
