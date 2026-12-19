@@ -833,7 +833,7 @@ class BasinHydrologyWidget(QWidget):
         for source, caption in (
                 ('adr100', 'AdrLBallesteros Capa 100 x 100'),
                 ('miteco500', 'MITECO · Capa 500 x 500'),
-                ('internal', 'HidroCAUMAX CLC · Capa MDT')):
+                ('internal', 'HidroCAUMAX CLC 25x25 · MDT ?x?')):
             check = QCheckBox(caption, self.p0_group)
             check.setObjectName('HidroCAUMAXPoSource_' + source)
             check.setStyleSheet(
@@ -2192,7 +2192,8 @@ class BasinHydrologyWidget(QWidget):
         if (w, h) != self._internal_resolution:
             self._internal_resolution = w, h
             resolution = f'{_number(abs(w))} x {_number(abs(h))}' if w else 'MDT'
-            check.setText(f'HidroCAUMAX CLC · Capa {resolution}')
+            mdt_resolution = f'{_number(abs(w))}x{_number(abs(h))}' if w else '?x?'
+            check.setText(f'HidroCAUMAX CLC 25x25 · MDT {mdt_resolution}')
             self.po_source_checks['siose'].setText(f'HidroCAUMAX SIOSE-AR · Capa {resolution}')
             self._internal_panel.title.setText(check.text())
             self.siose_controls.title.setText(self.po_source_checks['siose'].text())

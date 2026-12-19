@@ -319,7 +319,7 @@ class InternalPoDialogTests(unittest.TestCase):
             self.assertTrue(d._surface_pending)
             d._update_smoothing()
             self.complete(d._surface_task)
-            self.assertIn(f'{key} × {key} m', w.po_source_checks['internal'].text())
+            self.assertEqual(w.po_source_checks['internal'].text(), f'HidroCAUMAX CLC 25x25 · MDT {key}x{key}')
             if key == '5':
                 self.assertEqual(d.rational_p0_input()[1:], ('internal', None))
                 self.complete(self.supply(code))

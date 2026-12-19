@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.206 · Identificación de la resolución en Umbral Po (19/12/2026)
+
+- La casilla CLC identifica la resolución de referencia 25x25 y distingue la resolución del MDT activo: HidroCAUMAX CLC 25x25 · MDT AxB.
+- La etiqueta se actualiza al cambiar el MDT o restaurar una cuenca; no cambia el cálculo ni la resolución del ráster generado.
+
 # HidroCAUMAX 1.0.205 · Recuadros de grupos hidrológicos (19/12/2026)
 
 - Los recuadros inferiores se ordenan con IGME-Permeabilidad a la izquierda y HYSOGs a la derecha.
