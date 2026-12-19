@@ -14,7 +14,7 @@ from qgis.PyQt.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QGridLayout,QGr
 from qgis.core import QgsApplication,QgsTask,QgsProject,QgsVectorLayer,QgsRasterLayer
 from .clark_context import capture,capture_saved
 from .session_store import load_session
-from .clark_engine import Event,MAX_STEPS,solve,equivalent_cn
+from .clark_engine import Event,MAX_STEPS,solve
 from .clark_output import NAMES,export_run
 from .clark_plot import HydrographPlot,TimeAreaPlot
 from .clark_rain_table import RainTable,RainPreview
@@ -128,9 +128,6 @@ class ClarkDialog(QDialog):
         self.open_project_button.clicked.connect(self.open_saved_project)
         header.addWidget(label);header.addWidget(self.basin,1);header.addWidget(self.open_project_button);header.addWidget(refresh)
         layout.addLayout(header)
-        self.source_summary=QLabel();self.source_summary.setWordWrap(True)
-        self.source_summary.setStyleSheet('QLabel {background:#e8f4fa;color:#183d53;padding:5px;border:1px solid #c5dbe5;}')
-        layout.addWidget(self.source_summary)
         self.inputs=QWidget();inputs=QHBoxLayout(self.inputs);inputs.setContentsMargins(0,0,0,0)
         box=QGroupBox('Transformación y periodo de simulación');form=QGridLayout(box)
         form.setContentsMargins(7,5,7,5);form.setVerticalSpacing(3)
@@ -383,19 +380,13 @@ class ClarkDialog(QDialog):
         self._context=None;self.invalidate()
         i=self.basin.currentIndex()
         if not 0<=i<len(self._dialogs):
-            self.source_summary.setText('Abra un proyecto guardado o una consulta de cuenca en Análisis Cuenca y pulse Actualizar datos.')
             self.run.setEnabled(False);return
         try:c=_capture_source(self._dialogs[i])
         except (ValueError,RuntimeError,KeyError,AttributeError) as error:
-            self.source_summary.setText(str(error));self.run.setEnabled(False);return
+            self.run.setEnabled(False);return
         self._updating=True;self._context=c
         self.tc.setValue(c.tc or 0.)
         self._update_storage()
-        raster='Ráster disponible para ModClark' if c.po_path else 'Ráster P₀ no disponible'
-        coverage='—' if c.po_coverage is None else _fmt(100*c.po_coverage,2)+' %'
-        cn='—' if c.po_mean is None else _fmt(float(equivalent_cn(c.po_mean)),2)
-        direction_note='' if c.directions else ' · D8 no disponible'
-        self.source_summary.setText(f'A = {_fmt(c.area/1e6,3)} km² · P₀ inicial = {_fmt(c.po_mean)} mm · NC equivalente = {cn} · {c.po_label} · cobertura {coverage}.\n{raster}{direction_note}. {c.raster_note}')
         self.storm_summary.setText(c.storm_label)
         self.run.setEnabled(c.po_mean is not None)
         self.modclark.setChecked(bool(c.po_path and c.directions))

@@ -33,7 +33,7 @@ class ClarkDialogTests(unittest.TestCase):
         dialog=ClarkDialog(SimpleNamespace(mainWindow=lambda:main),lambda:[source])
         self.addCleanup(dialog.dispose);self.addCleanup(dialog.close)
         dialog.show();self.app.processEvents()
-        self.assertIn('25,00',dialog.source_summary.text());self.assertTrue(dialog.modclark.isChecked())
+        self.assertFalse(hasattr(dialog,'source_summary'));self.assertTrue(dialog.modclark.isChecked())
         self.assertAlmostEqual(dialog.c.value(),.213)
         self.assertEqual(dialog.c.text(),"0,213")
         self.assertTrue(dialog.r.isReadOnly())

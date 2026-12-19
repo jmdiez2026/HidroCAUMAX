@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.240 · Retirada del resumen superior de cuenca (19/12/2026)
+
+- Se elimina el recuadro informativo situado debajo del selector «Cuenca de Análisis Cuenca» en el diálogo Clark/ModClark. Desaparecen de esa posición el resumen de superficie, P₀ inicial, NC equivalente, cobertura y disponibilidad de ráster.
+- La captura del contexto, la habilitación de Clark, ModClark y las variantes D8/Kᵢ, y todos los cálculos permanecen sin cambios. La información de estado operativo sigue comunicándose en los controles y mensajes propios del diálogo.
+- Se actualiza la prueba de interfaz para verificar que el recuadro ya no se crea y que ModClark sigue habilitándose cuando hay P₀ y direcciones D8.
+
 # HidroCAUMAX 1.0.239 · Ajustes de gráficos de hidrogramas (19/12/2026)
 
 - El pluviograma identifica el eje vertical como «Volumen (mm)» y muestra sus marcas con un máximo de un decimal. Las columnas de lluvia usan azul más intenso; la escorrentía efectiva común a Clark y ModClark se representa una sola vez en rojo vivo y con una única entrada «Escorrentía» en la leyenda.
