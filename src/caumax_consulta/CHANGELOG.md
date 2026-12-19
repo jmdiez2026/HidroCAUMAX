@@ -1,3 +1,11 @@
+# HidroCAUMAX 1.0.212 · Hidrogramas de Clark / ModClark (19/12/2026)
+
+- Nuevo diálogo independiente desde la barra y el menú, vinculado a las cuencas de consulta de máximos o Método Racional y su análisis de P₀.
+- Clark estándar HEC, Clark con histograma D8 y ModClark con P₀ distribuido. Pérdidas incrementales SCS-MOPU a partir del P₀ inicial (Ia/S=0,2); la corrección del Método Racional no se transfiere automáticamente.
+- Tormenta de Pluviograma Bloques o lluvia incremental copiada de Excel, fechas de inicio/final y paso de cómputo. Integración conservativa de lluvia; balance explícito de almacenamiento y volumen en tránsito al final.
+- Gráficos de hietograma e hidrogramas, series y resúmenes fechados, tablas tiempo-área; exportación de distancias, tiempos, isocronas, P₀ y NC equivalente. El usuario decide si carga las isocronas en QGIS. Los huecos P₀ sólo se completan con la media si se autoriza expresamente; se registra la cobertura previa.
+- Tras verificar una actualización automática satisfactoria, se ejecutan Limpiar e HidroCAUMAX, sin borrar archivos ni limpiar en caso de actualización fallida.
+
 # HidroCAUMAX 1.0.211 · P₀ posincendio supervisado y ajustes de interfaz (19/12/2026)
 
 - NBR compara cronológicamente anterior menos posterior (dNBR); el resto de índices conserva B − A.

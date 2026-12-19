@@ -1,0 +1,74 @@
+"""Freeze inputs from an open IC-5.2 analysis, without changing its state."""
+from pathlib import Path
+from dataclasses import dataclass
+import math
+from .basin_hydrology import basin_fingerprint
+
+SOURCES={'miteco500':('MITECO 500 m','po_miteco_result'),
+         'adr100':('AdrlBallesteros 100 m','p0_result'),
+         'internal':('HidroCAUMAX CLC','po_internal_result'),
+         'siose':('HidroCAUMAX SIOSE-AR','po_siose_result')}
+
+@dataclass(frozen=True)
+class BasinInputs:
+    analysis: object
+    directions: str
+    po_path: str
+    po_mean: float | None
+    po_label: str
+    po_coverage: float | None
+    raster_note: str
+    tc: float | None
+    storm_ends: tuple
+    storm_depths: tuple
+    storm_label: str
+    fingerprint: str
+
+    @property
+    def area(self):return float(self.analysis.area_m2)
+
+
+def capture(dialog):
+    if (getattr(dialog,'_disposed',True) or getattr(dialog,'analysis',None) is None
+            or getattr(dialog,'_delineation_cleared',False)
+            or getattr(dialog,'_surface_pending',False) or getattr(dialog,'_resolution_pending',False)
+            or not getattr(dialog,'_surface_valid',False)):
+        raise ValueError('Espere a que finalice el análisis de la cuenca.')
+    a=dialog.analysis
+    state=dialog.basin_hydrology_widget.snapshot() or {}
+    fp=basin_fingerprint(a)
+    if state.get('basin_fingerprint')!=fp:
+        raise ValueError('El P₀ todavía no corresponde a la divisoria activa.')
+    source=state.get('po_source','miteco500')
+    label,key=SOURCES[source]
+    record=state.get(key) or {}
+    p0_record=dialog.rational_p0_input()
+    mean=p0_record[2] if p0_record and p0_record[0]==fp else None
+    # Prefer the exact edited crop; otherwise align/clip the underlying source
+    # in the worker. A missing edit is an error, never silently replaced.
+    path=str(record.get('edited_clip_path') or record.get('source_path') or '').split('|',1)[0]
+    if record.get('status') not in ('ok','partial') or not path or not Path(path).is_file():
+        path=''
+    info=state.get('po_'+source+'_info',{}) if source in ('internal','siose') else {}
+    note=''
+    if info:
+        method=info.get('soil_method')
+        label+=' · '+({'igme':'IGME-Permeabilidad','hysogs':'HYSOGs'}.get(method,method or ''))
+        soil=state.get('po_soil',{})
+        if soil.get('aggregate'):
+            note='Clark usa el P₀ agregado elegido; ModClark usa el ráster del grupo activo (no se inventa un ráster agregado).'
+        if (info.get('burn_scenario') or {}).get('approved'):
+            label+=' · posincendio supervisado'
+    if record.get('edited_clip_path'):label+=' · edición supervisada'
+    tc=getattr(a,'values',{}).get('tc_h')
+    if tc is not None and (not math.isfinite(tc) or tc<=0):tc=None
+    widget=getattr(dialog,'storm_blocks_widget',None)
+    storm=getattr(widget,'result',None)
+    ends,depths,storm_label=(),(),'Aguacero de bloques pendiente de calcular'
+    if storm and storm.blocks:
+        ends=tuple(float(v.end_minutes)*60 for v in storm.blocks)
+        depths=tuple(float(v.depth_mm) for v in storm.blocks)
+        period=storm.inputs.return_period
+        storm_label=(f'T={period:g} años · ' if period is not None else '')+f'{len(depths)} bloques · {sum(depths):.2f} mm · {ends[-1]/3600:.2f} h'
+    return BasinInputs(a,str(getattr(dialog.query,'directions_path','') or '').split('|',1)[0],
+                       path,mean,label,record.get('valid_fraction'),note,tc,ends,depths,storm_label,fp)

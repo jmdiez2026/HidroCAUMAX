@@ -1,5 +1,5 @@
 """Plugin entry point: extend CAUMAX's own dialog, not QGIS identify."""
-from qgis.PyQt.QtCore import QObject, Qt, QStandardPaths, QUrl
+from qgis.PyQt.QtCore import QObject, Qt, QStandardPaths, QUrl, QTimer
 from qgis.PyQt.QtGui import QDesktopServices, QIcon, QImage, QPixmap
 from qgis.PyQt.QtWidgets import (QAction, QDialog, QDialogButtonBox, QFileDialog, QLabel,
                                  QMenu, QMessageBox, QToolButton, QVBoxLayout)
@@ -62,6 +62,9 @@ class NativeCaumaxPlugin(QObject):
         self.iface = iface
         self._dialogs = {}
         self._satellite = None
+        self._clark_dialog = None
+        self._post_update_timer = QTimer(self)
+        self._post_update_timer.setSingleShot(True)
         self._free_basin_picker = None
         self._satellite_boundary = None
         self._saved_dialogs = []
@@ -166,6 +169,9 @@ class NativeCaumaxPlugin(QObject):
         self.satellite_action = QAction('Satélite…', self.iface.mainWindow())
         self._command_crs.bind(self.satellite_action.triggered, self._open_satellite)
         self.iface.addPluginToMenu(self.MENU, self.satellite_action)
+        self.clark_action = QAction('Clark / ModClark…', self.iface.mainWindow())
+        self._command_crs.bind(self.clark_action.triggered, self._show_clark)
+        self.iface.addPluginToMenu(self.MENU, self.clark_action)
         self.clear_layers_action = QAction('Limpiar resultados y referencias de HidroCAUMAX', self.iface.mainWindow())
         self._command_crs.bind(self.clear_layers_action.triggered, self._clear_generated_layers)
         self.iface.addPluginToMenu(self.MENU, self.clear_layers_action)
@@ -187,6 +193,7 @@ class NativeCaumaxPlugin(QObject):
             self._legacy_project_signal.connect(self._prepare_project_layers)
         self._command_crs.start()
         self.set_enabled(True)
+        self._schedule_post_update_actions()
 
     def _sync_reference_action(self):
         loading = self._map_services.busy
@@ -254,6 +261,8 @@ class NativeCaumaxPlugin(QObject):
         self.open_action.setIcon(QgsApplication.getThemeIcon('/mActionFileOpen.svg'))
         self.reference_action.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'load_reference_layers.svg')))
         self.satellite_action.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'satellite.svg')))
+        from .clark_plot import hydrograph_icon
+        self.clark_action.setIcon(hydrograph_icon())
         self.clear_layers_action.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'clear_generated_layers.svg')))
         self.update_action.setIcon(QgsApplication.getThemeIcon('/mActionRefresh.svg'))
         self.help_action.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'help_manual.svg')))
@@ -261,6 +270,7 @@ class NativeCaumaxPlugin(QObject):
                 (self.action, 'HidroCAUMAX v.1.0',
                  'Actualizar y cargar las capas CAUMAX y las referencias HidroCAUMAX'),
                 (self.satellite_action, 'Satélite', 'Usar la divisoria actual o delimitarla a 500 × 500 m para comparar dos fechas'),
+                (self.clark_action, 'Clark / ModClark', 'Calcular hidrogramas de avenida con P₀, isocronas y pluviograma de la cuenca activa'),
                 (self.open_action, 'Abrir',
                  'Limpiar las capas de HidroCAUMAX y elegir un JSON o un paquete .hidrocuenca. '
                  'Si cancelas, el mapa queda limpio y los archivos se conservan.'),
@@ -464,6 +474,57 @@ class NativeCaumaxPlugin(QObject):
             dialog.dispose()
             dialog.deleteLater()
 
+    def _show_clark(self, *_):
+        from .clark_dialog import ClarkDialog
+        if self._clark_dialog is None:
+            self._clark_dialog = ClarkDialog(self.iface,
+                lambda: list(self._dialogs.values()) + list(self._saved_dialogs))
+            self._clark_dialog.setWindowIcon(self.clark_action.icon())
+            self._clark_dialog.finished.connect(self._release_clark)
+        else:
+            self._clark_dialog.refresh_context()
+        self._clark_dialog.showNormal()
+        self._clark_dialog.raise_()
+        self._clark_dialog.activateWindow()
+
+    def _release_clark(self, *_):
+        dialog, self._clark_dialog = getattr(self, '_clark_dialog', None), None
+        if dialog is not None:
+            dialog.dispose()
+            dialog.close()
+            dialog.deleteLater()
+
+    def _schedule_post_update_actions(self):
+        # The updater belongs to QGIS, not to the unloaded plugin. On the first
+        # upgrade from an older version we can observe its verified success too.
+        updater = getattr(self.iface, '_hidrocaumax_updater', None)
+        if updater is None or not updater.installing:
+            return
+        attempts = 0
+
+        def after_install():
+            nonlocal attempts
+            if not self._enabled:
+                return
+            if updater.installing and attempts < 50:
+                attempts += 1
+                self._post_update_timer.start(100)
+                return
+            # A failed install or rollback must never clean layers.
+            if updater.installing or not getattr(updater, 'last_detail', '').startswith(
+                    'Actualización de HidroCAUMAX completada.'):
+                return
+            try:
+                self._clear_generated_layers()
+                self.action.trigger()
+            except Exception as error:
+                self.iface.messageBar().pushMessage('HidroCAUMAX',
+                    'Actualización instalada; no se pudo completar Limpiar → HidroCAUMAX: ' + str(error),
+                    level=Qgis.Warning, duration=12)
+
+        self._post_update_timer.timeout.connect(after_install)
+        self._post_update_timer.start(100)
+
     def _check_updates(self, *args):
         self._updates.check(manual=True)
 
@@ -484,6 +545,7 @@ class NativeCaumaxPlugin(QObject):
         self._about.activateWindow()
 
     def _clear_generated_layers(self, *args):
+        self._release_clark()
         self._cancel_satellite_boundary()
         self.clear_layers_action.setEnabled(False)
         try:
@@ -789,6 +851,7 @@ class NativeCaumaxPlugin(QObject):
             self._dialogs.pop(parent, None)
 
     def _close_dialogs(self):
+        self._release_clark()
         if self._free_basin_picker is not None:
             self._free_basin_picker.close()
             self._free_basin_picker = None
@@ -803,6 +866,10 @@ class NativeCaumaxPlugin(QObject):
                 pass
 
     def unload(self):
+        timer = getattr(self, '_post_update_timer', None)
+        if timer is not None:
+            timer.stop()
+        self._release_clark()
         self._cancel_satellite_boundary()
         if self._satellite_boundary is not None:
             self._satellite_boundary.deleteLater()
@@ -856,7 +923,7 @@ class NativeCaumaxPlugin(QObject):
             except (RuntimeError, TypeError):
                 pass
         for attribute in ('action', 'restore_action', 'open_action', 'migrate_action',
-                          'update_action', 'clear_layers_action', 'reference_action', 'satellite_action', 'weather_refresh_action',
+                          'update_action', 'clear_layers_action', 'reference_action', 'satellite_action', 'clark_action', 'weather_refresh_action',
                           'lucas_texture_action', 'hysogs_original_action'):
             action = getattr(self, attribute, None)
             if action is not None:

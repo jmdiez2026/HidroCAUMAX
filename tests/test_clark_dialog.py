@@ -1,0 +1,75 @@
+import unittest,time
+from types import SimpleNamespace
+from qgis.core import QgsApplication
+from qgis.PyQt.QtWidgets import QMainWindow,QDialog
+from qgis.PyQt.QtCore import QTimer
+from qgis.PyQt.QtTest import QTest
+from caumax_consulta.clark_dialog import ClarkDialog
+from caumax_consulta.basin_hydrology import basin_fingerprint
+from caumax_consulta.native_plugin import NativeCaumaxPlugin
+import test_clark_spatial as spatial
+
+class ClarkDialogTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app=QgsApplication.instance() or QgsApplication([],False)
+
+    def test_select_context_and_run_three_methods(self):
+        fixture=spatial.SpatialTests();fixture.setUp();self.addCleanup(fixture.doCleanups)
+        a=fixture.a;a.values={'tc_h':1.}
+        path=fixture.raster('d8.tif',[[2,4],[1,0]])
+        p=fixture.raster('po.tif',[[10,20],[30,40]])
+        fp=basin_fingerprint(a)
+        state={'basin_fingerprint':fp,'po_source':'internal',
+               'po_internal_result':{'status':'ok','mean_mm':25,'source_path':str(p),'valid_fraction':1.},
+               'po_internal_info':{'soil_method':'igme'}}
+        main=QMainWindow();source=QDialog(main)
+        source.analysis=a;source._disposed=False;source._surface_valid=True
+        source.basin_hydrology_widget=SimpleNamespace(snapshot=lambda:state)
+        source.query=SimpleNamespace(directions_path=str(path))
+        source.rational_p0_input=lambda:(fp,'internal',25.)
+        blocks=[SimpleNamespace(end_minutes=5.,depth_mm=30.),SimpleNamespace(end_minutes=10.,depth_mm=50.)]
+        source.storm_blocks_widget=SimpleNamespace(result=SimpleNamespace(blocks=blocks,inputs=SimpleNamespace(return_period=25.)))
+        dialog=ClarkDialog(SimpleNamespace(mainWindow=lambda:main),lambda:[source])
+        self.addCleanup(dialog.dispose);self.addCleanup(dialog.close)
+        dialog.show();self.app.processEvents()
+        self.assertIn('25,00',dialog.source_summary.text());self.assertTrue(dialog.modclark.isChecked())
+        dialog.clark_d8.setChecked(True);dialog.suggest_end();dialog.calculate()
+        deadline=time.monotonic()+10
+        while dialog._task is not None and time.monotonic()<deadline:
+            QTest.qWait(20)
+        self.assertIsNone(dialog._task)
+        self.assertIsNotNone(dialog._result,dialog.status.text())
+        self.assertEqual(set(dialog._result['methods']),{'clark','clark_d8','modclark'})
+        self.assertTrue(dialog.export.isEnabled())
+        self.assertTrue(dialog.map_button.isEnabled())
+        pix=dialog.plot.grab()
+        self.assertFalse(pix.isNull())
+        self.assertGreater(dialog.model.rowCount(),0)
+        from caumax_consulta.clark_output import export_run
+        import json
+        exported=export_run(fixture.folder,dialog._result,dialog._context,dialog._grid,dialog._storm_label,10)
+        for file in ('hidrogramas.csv','resumen.csv','simulacion.json','tiempo_area.csv','isocronas.gpkg','po_malla_d8_mm.tif','nc_equivalente.tif'):
+            self.assertTrue((exported/file).is_file(),file)
+        meta=json.loads((exported/'simulacion.json').read_text())
+        self.assertEqual(meta['rainfall_input_mm'],[30.,50.])
+        self.assertEqual(meta['po_grid_coverage_pct'],100.)
+        dialog.storm_mode.setCurrentIndex(1)
+        dialog.paste.setPlainText('2,5\n10\n30');dialog.suggest_end()
+        self.assertIsNone(dialog._result)
+        self.assertEqual(dialog.storm_data()[1],(2.5,10.,30.))
+
+    def test_post_update_actions_only_after_success_and_correct_order(self):
+        for message,expected in [('Actualización de HidroCAUMAX completada.',['limpiar','cargar']),
+                                 ('No se ha completado la actualización: error',[])]:
+            events=[];updater=SimpleNamespace(installing=True,last_detail='Descargando')
+            timer=QTimer();timer.setSingleShot(True)
+            owner=SimpleNamespace(iface=SimpleNamespace(_hidrocaumax_updater=updater),
+                _post_update_timer=timer,_enabled=True,
+                _clear_generated_layers=lambda:events.append('limpiar'),
+                action=SimpleNamespace(trigger=lambda:events.append('cargar')))
+            NativeCaumaxPlugin._schedule_post_update_actions(owner)
+            QTest.qWait(20);self.assertEqual(events,[])
+            updater.installing=False;updater.last_detail=message
+            QTest.qWait(160)
+            self.assertEqual(events,expected)
