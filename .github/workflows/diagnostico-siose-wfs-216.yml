@@ -10,54 +10,42 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Consultas acotadas sin credenciales
+      - name: Verificar mosaico, paginación y catálogo alternativo
         shell: bash
         run: |
           python3 - <<'PY'
           import urllib.request as U, urllib.parse as P
-          import xml.etree.ElementTree as E, concurrent.futures as F
-          from collections import Counter
-          import json, time, re
+          import xml.etree.ElementTree as E, time, json
           URL='https://servicios.idee.es/wfs-inspire/ocupacion-suelo'
-          boxes={'rural':(42.600,-4.880,42.602,-4.878),'urbano':(41.647,-4.733,41.649,-4.730)}
-          BASE=dict(SERVICE='WFS',VERSION='2.0.0',REQUEST='GetFeature',TYPENAMES='lcv:LandCoverUnit')
+          base=dict(SERVICE='WFS',VERSION='2.0.0',REQUEST='GetFeature',TYPENAMES='lcv:LandCoverUnit',BBOX='41.647,-4.733,41.649,-4.73,urn:ogc:def:crs:EPSG::4258')
           def local(t):return t.rsplit('}',1)[-1]
-          def probe(label,params):
-              start=time.monotonic()
+          def get(url):
+              with U.urlopen(U.Request(url,headers={'User-Agent':'HidroCAUMAX public service diagnostic','Accept':'application/xml,application/gml+xml,application/json'}),timeout=25) as response:
+                  data=response.read(5*1024*1024+1)
+              if len(data)>5*1024*1024:raise ValueError('Límite de respuesta')
+              return data
+          def query(label,params):
               try:
-                  req=U.Request(URL+'?'+P.urlencode(params),headers={'User-Agent':'HidroCAUMAX public service diagnostic','Accept':'application/xml,application/gml+xml'})
-                  with U.urlopen(req,timeout=22) as resp:
-                      body=resp.read(8*1024*1024+1)
-                      mime=resp.headers.get('Content-Type')
-                  if len(body)>8*1024*1024:
-                      return label,{'status':'limite 8 MiB','seconds':round(time.monotonic()-start,2)}
-                  root=E.fromstring(body)
-                  result=dict(tag=root.tag,attrs=root.attrib,size=len(body),mime=mime,seconds=round(time.monotonic()-start,2))
-                  if local(root.tag)=='WFS_Capabilities':
-                      result['feature_types']=[el.text for el in root.iter() if local(el.tag)=='Name' and el.text and 'LandCover' in el.text]
-                      result['constraints']=[(el.get('name'), [' '.join(c.itertext()).strip() for c in el]) for el in root.iter() if local(el.tag)=='Constraint' and any(v in (el.get('name') or '') for v in ('Count','Paging','Result','Sorting'))]
-                  else:
-                      members=[el for el in root if local(el.tag)=='member']
-                      result['members']=len(members)
-                      result['ids']=[next(iter(m)).get('{http://www.opengis.net/gml/3.2}id') for m in members[:5] if len(m)]
-                      result['srs']=sorted({el.get('srsName') for el in root.iter() if el.get('srsName')})
-                      result['unit_tags']=sorted({next(iter(m)).tag for m in members[:5] if len(m)})
-                      result['geometry_tags']=sorted({el.tag for el in root.iter() if local(el.tag) in ('Surface','Polygon','MultiSurface','MultiPolygon','PolygonPatch')})
-                      result['first_posList']=next(((el.text or '')[:180] for el in root.iter() if local(el.tag)=='posList'),None)
-                      result['classes']=sorted({str(el.attrib)[:180] for el in root.iter() if local(el.tag)=='class'})[:8]
-                      result['percent_count']=sum(local(el.tag)=='coveredPercentage' for el in root.iter())
-                      result['errors']=[' '.join(el.itertext())[:500] for el in root.iter() if local(el.tag)=='ExceptionText']
-                  return label,result
-              except Exception as exc:
-                  return label,dict(error=type(exc).__name__+': '+str(exc),seconds=round(time.monotonic()-start,2))
-          def args(box,count=2,start=0,crs='urn:ogc:def:crs:EPSG::4258',**kwargs):
-              return dict(BASE,BBOX=','.join(map(str,box))+','+crs,COUNT=count,STARTINDEX=start,**kwargs)
-          q=[('capabilities',dict(SERVICE='WFS',REQUEST='GetCapabilities',VERSION='2.0.0'))]
-          for name,box in boxes.items():
-              q += [(name+'-pagina0',args(box)),(name+'-pagina2',args(box,2,2)),(name+'-lote',args(box,500)),(name+'-srs-explicito',args(box,2,0,SRSNAME='urn:ogc:def:crs:EPSG::4258'))]
-              flipped=(box[1],box[0],box[3],box[2])
-              q += [(name+'-bbox-invertido',args(flipped))]
-          with F.ThreadPoolExecutor(max_workers=2) as ex:
-              for label,result in ex.map(lambda x:probe(*x),q):
-                  print('SIOSE_DIAG', label, json.dumps(result,ensure_ascii=False),flush=True)
+                  root=E.fromstring(get(URL+'?'+P.urlencode(params)))
+                  print('SIOSE_DIAG', label, json.dumps(dict(attrs=root.attrib,tag=root.tag),ensure_ascii=False),flush=True)
+                  for m in root:
+                      if local(m.tag)!='member' or not len(m):continue
+                      u=m[0]
+                      obs=[E.tostring(el,encoding='unicode')[:5000] for el in u if local(el.tag)=='landCoverObservation']
+                      print('SIOSE_MOSAIC',label,u.get('{http://www.opengis.net/gml/3.2}id'),json.dumps(obs,ensure_ascii=False),flush=True)
+              except Exception as e: print('SIOSE_DIAG',label,type(e).__name__,str(e),flush=True)
+          for start in (2,0,4):
+              query('start'+str(start),dict(base,COUNT=2,STARTINDEX=start));time.sleep(1)
+          query('hits',dict(base,RESULTTYPE='hits'))
+          try:
+              doc=json.loads(get('https://api-features.ign.es/collections?f=json'))
+              collections=[{'id':c.get('id'),'title':c.get('title'),'description':str(c.get('description',''))[:300]} for c in doc.get('collections',[]) if any(word in str(c).lower() for word in ('siose','landcover','ocupación','ocupacion'))]
+              print('SIOSE_API_COLLECTIONS',json.dumps(collections,ensure_ascii=False),flush=True)
+              for c in collections[:2]:
+                  ident=c['id'];params=P.urlencode(dict(f='json',bbox='-4.733,41.647,-4.730,41.649',limit=2))
+                  try:
+                      items=json.loads(get('https://api-features.ign.es/collections/'+P.quote(ident,safe='')+'/items?'+params))
+                      print('SIOSE_API_FIELDS',ident,json.dumps(dict(numberMatched=items.get('numberMatched'),numberReturned=items.get('numberReturned'),properties=[v.get('properties') for v in items.get('features',[])][:2]),ensure_ascii=False)[:5000],flush=True)
+                  except Exception as e:print('SIOSE_API_ERROR',ident,type(e).__name__,str(e),flush=True)
+          except Exception as e:print('SIOSE_API_ERROR',type(e).__name__,str(e),flush=True)
           PY
