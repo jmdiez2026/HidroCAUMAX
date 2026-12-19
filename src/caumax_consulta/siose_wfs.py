@@ -7,7 +7,7 @@ https://www.siose.es/SIOSEtheme-theme/documentos/pdf/Estruc_Cons_Bas_dat_SIOSE_v
 https://servicios.idee.es/wfs-inspire/ocupacion-suelo
 Catalog semantic definitions: IDEE, Guía transformación CODIIGE-CT v2.4, Anexo B (2018).
 """
-from collections import defaultdict
+from collections import defaultdict, deque
 from pathlib import Path
 from urllib.parse import urlencode, urljoin, urlsplit, parse_qs
 from urllib.request import Request, urlopen
@@ -441,17 +441,19 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
     partial=folder/f'.SIOSE_AR_WFS_{key}_tiles'
     partial.mkdir(exist_ok=True)
     class TemporaryFailure(RuntimeError): pass
+    class DownloadBudget(RuntimeError): pass
     def page(tile,start,count):
         nonlocal requests,total_bytes
         query={'SERVICE':'WFS','VERSION':'2.0.0','REQUEST':'GetFeature','TYPENAMES':'lcv:LandCoverUnit','BBOX':','.join(map(str,tile))+',urn:ogc:def:crs:EPSG::4258','COUNT':count,'STARTINDEX':start}
         retry_after=0
         single_attempts=0
         for attempt in range(MAX_PAGE_ATTEMPTS):
-            _check(cancelled); requests+=1
+            _check(cancelled)
             query['COUNT']=count
             remaining=deadline-time.monotonic()
-            if remaining<=0 or requests>MAX_WFS_REQUESTS:
-                raise RuntimeError('Límite WFS agotado; las páginas y teselas completas se conservan para reanudar.')
+            if remaining<=0 or requests>=MAX_WFS_REQUESTS:
+                raise DownloadBudget('Límite de tiempo o peticiones WFS agotado.')
+            requests+=1
             if count == 1:
                 single_attempts += 1
             try:
@@ -463,7 +465,7 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
                         if not chunk: break
                         body.extend(chunk); total_bytes+=len(chunk)
                         if total_bytes>384*1024**2 or time.monotonic()>deadline:
-                            raise RuntimeError('Límite de descarga WFS agotado; puede reanudar.')
+                            raise DownloadBudget('Límite de descarga WFS agotado.')
                         if len(body)>64*1024**2: raise TemporaryFailure('Página WFS demasiado grande.')
                 # Proxies can return truncated XML or OWS exceptions even
                 # with HTTP 200: parse_page rejects these before checkpointing.
@@ -488,11 +490,14 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
                 _check(cancelled); time.sleep(.2)
         raise TemporaryFailure(f'{failure}; tesela {tile}, STARTINDEX={start}, {attempt+1} intentos; COUNT={count}')
     completed=0.0
+    completed_leaves=0
+    failures=[]
+    ready, deferred=deque(), deque()
     def merge(data):
         for pid,entry in data.items():
             if features.setdefault(pid,entry)!=entry: raise RuntimeError('Polígonos WFS contradictorios entre teselas.')
-    def tile_fetch(tile,depth,weight):
-        nonlocal completed
+    def tile_fetch(tile,depth,weight,*,retry_known=False):
+        nonlocal completed,completed_leaves
         _check(cancelled)
         if not _tile_intersects(shape,tile):
             completed+=weight
@@ -503,6 +508,7 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
         pages=partial/(token+'_pages')
         data=None
         subdivided=False
+        had_failure=False
         if checkpoint.is_file():
             try:
                 saved=json.loads(checkpoint.read_text(encoding='utf-8'))
@@ -512,16 +518,27 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
                         data=saved['features']
                     elif saved.get('subdivided') is True:
                         subdivided=True
+                    elif saved.get('deferred') is True:
+                        had_failure=True
             except (ValueError,OSError,TypeError): pass
         def split():
             a,b,c,d=tile; m=(a+c)/2; n=(b+d)/2
             for child in ((a,b,m,n),(a,n,m,d),(m,b,c,n),(m,n,c,d)):
-                tile_fetch(child,depth+1,weight/4)
+                ready.append((child,depth+1,weight/4))
         if subdivided and depth<MAX_TILE_DEPTH:
             # Resume the same child partition instead of repeating a known
             # failed parent and losing time before reaching finished children.
             split()
             return
+        if data is None and had_failure and not retry_known:
+            # Query unknown/healthy leaves before a previously blocked leaf.
+            # Otherwise repeated 503s at the first leaf starve the rest of
+            # the basin on every press of Reintentar P₀.
+            deferred.append((tile,depth,weight))
+            return
+        def remember_failure(exc):
+            _save_cache(checkpoint,{'format':FORMAT,'paging_revision':PAGING_REVISION,
+                'bounds':tile,'deferred':True,'error':str(exc)[:700]},cancelled)
         if data is None:
             preferred_count=PAGE_SIZE
             pages.mkdir(exist_ok=True)
@@ -553,9 +570,17 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
                 return batch,matched,next_start
             try:
                 data=_collect_pages(read,cancelled)
+            except DownloadBudget as exc:
+                remember_failure(exc)
+                raise
             except (TemporaryFailure,PaginationError) as exc:
-                if depth>=MAX_TILE_DEPTH or time.monotonic()>=deadline:
-                    raise RuntimeError(f'WFS SIOSE AR no disponible: {exc}. Se conservan las páginas y teselas completas; pulse Reintentar P₀.') from exc
+                if depth>=MAX_TILE_DEPTH:
+                    remember_failure(exc)
+                    failures.append((tile,str(exc)))
+                    return
+                if time.monotonic()>=deadline:
+                    remember_failure(exc)
+                    raise DownloadBudget(str(exc)) from exc
                 _save_cache(checkpoint,{'format':FORMAT,'paging_revision':PAGING_REVISION,
                     'bounds':tile,'subdivided':True},cancelled)
                 split()
@@ -567,12 +592,34 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
                 saved_page.unlink(missing_ok=True)
             try: pages.rmdir()
             except OSError: pass
-        merge(data); completed+=weight; progress(min(90,90*completed/(rows*cols)))
+        merge(data); completed+=weight; completed_leaves+=1
+        progress(min(90,90*completed/(rows*cols)))
     progress(0)
     for y in range(rows):
         for x in range(cols):
             tile=(lat0+(lat1-lat0)*y/rows,lon0+(lon1-lon0)*x/cols,lat0+(lat1-lat0)*(y+1)/rows,lon0+(lon1-lon0)*(x+1)/cols)
-            tile_fetch(tile,0,1)
+            ready.append((tile,0,1))
+    exhausted=None
+    # Breadth-first: intact neighbours are queried before spending the
+    # request budget recursively on one problematic part of the basin.
+    # On restart, known failed leaves are postponed until unknown leaves
+    # and cached checkpoints have been processed.
+    while ready or deferred:
+        _check(cancelled)
+        retry_known=not ready
+        tile,depth,weight=(deferred if retry_known else ready).popleft()
+        try:
+            tile_fetch(tile,depth,weight,retry_known=retry_known)
+        except DownloadBudget as exc:
+            exhausted=str(exc)
+            break
+    if failures or exhausted:
+        details=failures[0][1] if failures else exhausted
+        extra=f' · {exhausted}' if exhausted and failures else ''
+        pending=len(ready)+len(deferred)+len(failures)+int(exhausted is not None)
+        raise RuntimeError(f'WFS SIOSE AR no disponible: {details}{extra}. '
+            f'{completed_leaves} teselas completas verificadas; {pending} pendientes o por subdividir. '
+            'Se conservan las páginas y teselas completas; pulse Reintentar P₀.')
     if not features: raise ValueError('El WFS no contiene cubiertas en la cuenca.')
     record={'format':FORMAT,'paging_revision':PAGING_REVISION,'source':URL,'year':2017,'bounds':bounds,'features':features}
     if mask_id is not None:record['query_mask']=mask_id

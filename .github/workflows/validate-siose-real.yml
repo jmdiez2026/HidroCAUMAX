@@ -1,0 +1,47 @@
+name: Validar SIOSE AR con datos reales del IGN
+on:
+  workflow_dispatch:
+  push:
+    branches: [validation/siose-ar-real]
+    paths:
+      - 'scripts/check_siose_real.py'
+      - 'src/caumax_consulta/siose_wfs.py'
+      - '.github/workflows/validate-siose-real.yml'
+permissions:
+  contents: read
+jobs:
+  real:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalar PyQGIS, GDAL y GRASS
+        run: |
+          sudo sed -i -E 's#https?://[^/]+\.archive\.ubuntu\.com/ubuntu/?#https://archive.ubuntu.com/ubuntu/#g' /etc/apt/sources.list.d/ubuntu.sources
+          opts=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3)
+          sudo apt-get "${opts[@]}" update -qq
+          sudo apt-get "${opts[@]}" install -y --no-install-recommends python3-qgis python3-gdal grass-core
+      - name: Probar consistencia del diagnóstico (sintético)
+        env:
+          QT_QPA_PLATFORM: offscreen
+          PYTHONPATH: ${{ github.workspace }}/src
+        run: /usr/bin/python3 tests/test_siose_real_validation.py
+      - name: Ensayar cuenca de Castellón sobre datos oficiales
+        env:
+          QT_QPA_PLATFORM: offscreen
+          PYTHONPATH: ${{ github.workspace }}/src
+        run: |
+          mkdir -p "$RUNNER_TEMP/xdg-runtime"
+          chmod 700 "$RUNNER_TEMP/xdg-runtime"
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg-runtime"
+          # Punto aproximado de la captura, no sustituye la cuenca del proyecto.
+          timeout 23m /usr/bin/python3 scripts/check_siose_real.py \
+            --outlet 735188 4421900 --half-span 12000 --grid5 \
+            --groups hysogs igme --output "$RUNNER_TEMP/siose-real"
+      - name: Conservar informe (incluso si el servicio falla)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: siose-ar-real-report
+          path: ${{ runner.temp }}/siose-real/report.json
+          if-no-files-found: warn

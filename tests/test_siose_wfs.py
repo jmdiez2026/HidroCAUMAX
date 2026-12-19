@@ -279,7 +279,64 @@ class WfsTests(unittest.TestCase):
             result=siose_wfs.fetch(None,tmp)
             self.assertNotIn(bounds,seen)
             self.assertNotIn(first_child,seen)
-            self.assertEqual(len(seen),3)
+            self.assertEqual(len(seen),2)
+            self.assertEqual(len(json.loads(result.read_text())['features']),1)
+
+    def test_persistent_first_tile_does_not_starve_other_tiles(self):
+        from caumax_consulta import siose_wfs
+        bounds=(42.60,-4.97,42.62,-4.88)
+        failed=True
+        seen=[]
+        def response(request,**kwargs):
+            tile=tuple(map(float,parse_qs(urlsplit(request.full_url).query)['BBOX'][0].split(',')[:4]))
+            seen.append(tile)
+            if failed and tile[1]==bounds[1]:
+                raise HTTPError(request.full_url,503,'Backend fetch failed',{},BytesIO())
+            return BytesIO(sample([(312,100)]))
+        with TemporaryDirectory() as tmp,patch.object(siose_wfs,'bounds_for',return_value=bounds),patch.object(
+                siose_wfs,'_enrich',side_effect=lambda a,record,c,d:record),patch.object(
+                siose_wfs,'MAX_TILE_DEPTH',0),patch.object(siose_wfs,'MAX_PAGE_ATTEMPTS',1),patch.object(
+                siose_wfs,'urlopen',side_effect=response):
+            with self.assertRaisesRegex(RuntimeError,'1 teselas completas verificadas; 1 pendientes'):
+                siose_wfs.fetch(None,tmp)
+            self.assertEqual(len(seen),2)
+            self.assertFalse(list(Path(tmp).glob('SIOSE_AR_WFS_*.json')))
+            records=[json.loads(p.read_text()) for p in Path(tmp).glob('.*_tiles/*.json')]
+            self.assertEqual(sum('features' in r for r in records),1)
+            self.assertEqual(sum(r.get('deferred') is True for r in records),1)
+            first=seen[0];seen.clear();failed=False
+            result=siose_wfs.fetch(None,tmp)
+            self.assertEqual(seen,[first])
+            self.assertEqual(len(json.loads(result.read_text())['features']),1)
+
+    def test_budget_exhaustion_prioritizes_unknown_tiles_at_next_retry(self):
+        from caumax_consulta import siose_wfs
+        bounds=(42.60,-4.97,42.62,-4.88)
+        seen=[]
+        failed=True
+        def response(request,**kwargs):
+            tile=tuple(map(float,parse_qs(urlsplit(request.full_url).query)['BBOX'][0].split(',')[:4]))
+            seen.append(tile)
+            if failed and tile[1]==bounds[1]:
+                raise HTTPError(request.full_url,503,'Backend fetch failed',{},BytesIO())
+            return BytesIO(sample([(312,100)]))
+        with TemporaryDirectory() as tmp,patch.object(siose_wfs,'bounds_for',return_value=bounds),patch.object(
+                siose_wfs,'_enrich',side_effect=lambda a,record,c,d:record),patch.object(
+                siose_wfs,'MAX_TILE_DEPTH',0),patch.object(siose_wfs,'MAX_WFS_REQUESTS',1),patch.object(
+                siose_wfs,'urlopen',side_effect=response),patch.object(
+                siose_wfs.time,'monotonic',side_effect=iter(i*.1 for i in range(10000))),patch.object(siose_wfs.time,'sleep'):
+            with self.assertRaisesRegex(RuntimeError,'Límite de tiempo o peticiones WFS agotado'):
+                siose_wfs.fetch(None,tmp)
+            self.assertEqual(len(seen),1)
+            first=seen[0];seen.clear()
+            with self.assertRaisesRegex(RuntimeError,'1 teselas completas verificadas'):
+                siose_wfs.fetch(None,tmp)
+            self.assertEqual(len(seen),1)
+            self.assertNotEqual(seen[0],first)
+            self.assertFalse(list(Path(tmp).glob('SIOSE_AR_WFS_*.json')))
+            seen.clear();failed=False
+            result=siose_wfs.fetch(None,tmp)
+            self.assertEqual(seen,[first])
             self.assertEqual(len(json.loads(result.read_text())['features']),1)
 
     def test_reject_skipped_repeated_and_inconsistent_pages(self):
