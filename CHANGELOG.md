@@ -1,3 +1,11 @@
+# HidroCAUMAX 1.0.247 · Isocronas Clark directamente en QGIS (19/12/2026)
+
+- Se conserva «Cargar isocronas en QGIS» y se traslada a la pestaña «Tiempo–área», junto al botón de tiempo de viaje D8. Se habilita cuando se ha calculado Clark HEC o Clark con isocronas D8.
+- La acción ya no llama a la exportación general ni solicita una carpeta. Genera las capas en el directorio persistente de resultados de HidroCAUMAX y las carga directamente en el grupo «HidroCAUMAX · Hidrogramas» de QGIS.
+- Si está calculado Clark HEC, carga las isocronas espaciales orientativas derivadas de la función tiempo–área (se identifican como orientativas, no como tiempos físicos). Si está calculado Clark D8, carga las isocronas basadas en el tiempo de viaje D8. Si ambos métodos están presentes, incorpora ambas capas.
+- Se evita volver a añadir una capa si ya está cargada desde la misma ruta. La capa de isocronas queda visible y se ajusta la vista de QGIS a su extensión.
+- Se añaden pruebas para verificar la ubicación del botón y que la carga de isocronas no abre diálogos de selección de carpeta.
+
 # HidroCAUMAX 1.0.246 · Eje de caudal y tabla compacta en comparación (19/12/2026)
 
 - En «Comparar hidrogramas», el título del eje vertical pasa a ser «Caudal (m³/s)», dispuesto verticalmente.

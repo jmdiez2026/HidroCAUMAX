@@ -108,6 +108,7 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertEqual(set(dialog._result['methods']),{'clark','clark_d8','modclark_ki'})
         self.assertTrue(dialog.export.isEnabled())
         self.assertTrue(dialog.map_button.isEnabled())
+        self.assertIs(dialog.map_button.parent(),dialog.area_page)
         self.assertEqual(len(dialog._result['methods']),3)
         self.assertEqual(dialog.tabs.tabText(2),'Resumen')
         self.assertEqual([dialog.model.headerData(i,Qt.Horizontal) for i in range(6)],['Intervalo','Precipitación (mm)','Clark-Escorrentía (mm)','Clark-Caudal (m³/s)','ModClark-Escorrentía (mm)','ModClark-Caudal (m³/s)'])
@@ -203,6 +204,13 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertTrue(project.layerTreeRoot().findLayer(travel.id()).isVisible())
         np.testing.assert_allclose(gdal.Open(travel.source()).ReadAsArray()[dialog._grid.mask],result['travel_seconds']/3600)
         self.assertEqual(travel.renderer().type(),'singlebandpseudocolor')
+        from unittest.mock import patch
+        before_iso=set(project.mapLayers())
+        with patch('qgis.PyQt.QtWidgets.QFileDialog.getExistingDirectory',side_effect=AssertionError('No debe pedir carpeta')), patch.object(dialog,'export_results',side_effect=AssertionError('No debe abrir exportación general')):
+            dialog.map_button.click()
+        added_iso=set(project.mapLayers())-before_iso
+        self.addCleanup(project.removeMapLayers,list(added_iso))
+        self.assertTrue(any(project.mapLayer(i).name().startswith('HidroCAUMAX · Isocronas') for i in added_iso))
         anim=dialog.animation
         anim.method.setCurrentIndex(anim.method.findData('modclark_ki'))
         self.assertGreaterEqual(anim.variable.findData('routed_q'),0)

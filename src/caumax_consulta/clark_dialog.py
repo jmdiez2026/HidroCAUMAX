@@ -191,7 +191,7 @@ class ClarkDialog(QDialog):
         self.setWindowFlags(self.windowFlags()|Qt.WindowMinimizeButtonHint|Qt.WindowMaximizeButtonHint)
         self.setModal(False);self.resize(1020,900)
         self._disposed=False;self._task=None;self._dialogs=[];self._context=None;self._saved_source=None
-        self._result=None;self._grid=None;self._folder=None;self._travel_cache_dir=None;self._updating=False
+        self._result=None;self._grid=None;self._folder=None;self._travel_cache_dir=None;self._iso_cache_dir=None;self._updating=False
         self._storm_label=''
         layout=QVBoxLayout(self);layout.setContentsMargins(8,7,8,7)
         header=QHBoxLayout()
@@ -317,7 +317,7 @@ class ClarkDialog(QDialog):
         self.export.setToolTip('Exportar el hidrograma, las series temporales, el balance y los productos espaciales.')
         self.export.setStyleSheet('QPushButton {background:#218c45;color:white;font-weight:bold;padding:5px 10px;border:1px solid #176c34;border-radius:3px;} QPushButton:disabled {background:#d5ded8;color:#78857c;}')
         self.map_button=QPushButton('Cargar isocronas en QGIS');self.map_button.setEnabled(False)
-        row.addWidget(self.run);row.addWidget(self.cancel);row.addStretch();row.addWidget(self.map_button)
+        row.addWidget(self.run);row.addWidget(self.cancel);row.addStretch()
         results_layout.addLayout(row)
         self.progress=QProgressBar();self.progress.setRange(0,100);self.progress.hide();results_layout.addWidget(self.progress)
         self.status=QLabel('Seleccione una consulta de cuenca.');self.status.setWordWrap(True);results_layout.addWidget(self.status)
@@ -338,7 +338,7 @@ class ClarkDialog(QDialog):
         self.time_area_plot=TimeAreaPlot()
         area_panel=QSplitter(Qt.Vertical);area_panel.addWidget(self.time_area_plot);area_panel.addWidget(self.area_table)
         area_panel.setStretchFactor(0,1);area_panel.setStretchFactor(1,1)
-        area_page=QWidget();area_layout=QVBoxLayout(area_page);area_layout.setContentsMargins(2,2,2,2)
+        area_page=QWidget();self.area_page=area_page;area_layout=QVBoxLayout(area_page);area_layout.setContentsMargins(2,2,2,2)
         area_controls=QHBoxLayout()
         self.area_mode=QComboBox();self.area_mode.addItem('Área acumulada (curva)',False);self.area_mode.addItem('Área por intervalo (columnas)',True)
         self.area_amplitude=MinuteStep();self.area_amplitude.setDecimals(0)
@@ -353,6 +353,7 @@ class ClarkDialog(QDialog):
         self.travel_button.setStyleSheet('QPushButton {background:#218c45;color:white;font-weight:bold;padding:5px 9px;border:1px solid #176c34;border-radius:3px;} QPushButton:disabled {background:#d5ded8;color:#78857c;}')
         self.travel_button.clicked.connect(self.load_travel)
         self.travel_button.setEnabled(False)
+        area_controls.addWidget(self.map_button)
         area_controls.addWidget(self.travel_button)
         self.travel_note=QLabel();self.travel_note.setWordWrap(True);self.travel_note.hide()
         area_layout.addLayout(area_controls);area_layout.addWidget(self.travel_note);area_layout.addWidget(area_panel,1)
@@ -614,7 +615,7 @@ class ClarkDialog(QDialog):
 
     def invalidate(self,*_):
         if self._updating or self._task is not None:return
-        self._result=None;self._grid=None;self._folder=None;self._travel_cache_dir=None
+        self._result=None;self._grid=None;self._folder=None;self._travel_cache_dir=None;self._iso_cache_dir=None
         self.travel_button.setEnabled(False)
         self.export.setEnabled(False);self.map_button.setEnabled(False)
         self.travel_note.hide()
@@ -669,7 +670,7 @@ class ClarkDialog(QDialog):
         self.cancel.setEnabled(False);self.progress.hide()
         self.export.setEnabled(self._result is not None)
         self.travel_button.setEnabled(self._result is not None and self._grid is not None)
-        self.map_button.setEnabled(self._result is not None and (self._grid is not None or 'clark' in self._result['methods']))
+        self.map_button.setEnabled(self._result is not None and bool({'clark','clark_d8'} & set(self._result['methods'])))
 
     def cancel_task(self,*_):
         if self._task is not None:self._task.cancel();self.status.setText('Cancelando…')
@@ -896,12 +897,52 @@ class ClarkDialog(QDialog):
         self.status.setText('Tiempo D8 cargado directamente en QGIS. Azul junto al cierre y rojo en cabecera. Use Identificar para consultar cada celda.')
 
     def load_isochrones(self,*_):
-        if self._result is None:return
-        if self._folder and any((self._folder/f).is_file() for f in ('isocronas.gpkg','clark_hec_isocronas_orientativas.gpkg')):self._load_map()
-        else:self.export_results(True)
+        if self._result is None or self._task is not None:return
+        methods=set(self._result['methods'])
+        use_d8=self._grid is not None and bool({'clark_d8','modclark_ki'} & methods)
+        use_hec='clark' in methods
+        if not use_d8 and not use_hec:
+            self.status.setText('Las isocronas están disponibles al calcular Clark HEC o Clark con isocronas D8.')
+            return
+        expected=[]
+        if use_d8:expected.append('isocronas.gpkg')
+        if use_hec:expected.append('clark_hec_isocronas_orientativas.gpkg')
+        folder=None
+        if self._folder and all((self._folder/name).is_file() for name in expected):folder=self._folder
+        elif self._iso_cache_dir and all((self._iso_cache_dir/name).is_file() for name in expected):folder=self._iso_cache_dir
+        if folder is not None:
+            self._load_map(Path(folder))
+            return
+        try:
+            from .storage_layout import results_directory
+            cache_root=results_directory('Hidrogramas','Capas_QGIS',create=True)
+            folder=Path(tempfile.mkdtemp(prefix='Isocronas_',dir=str(cache_root)))
+        except (OSError,ValueError) as error:
+            self.status.setText('No se pudo preparar la carpeta persistente de isocronas: '+str(error))
+            return
+        result,context,grid,count=self._result,self._context,self._grid,self.iso.value()
+        def work(task):
+            from .clark_spatial import export_spatial,export_hec_schematic
+            if use_d8:export_spatial(folder,grid,result['tc_h'],count,cancelled=task.isCanceled)
+            if use_hec:export_hec_schematic(folder,context.analysis,result['tc_h'],count,cancelled=task.isCanceled)
+            return folder
+        def done(error,out=None):
+            if self._disposed or sip.isdeleted(self) or self._task is not job:return
+            self._task=None;self._ready()
+            if error or out is None or job.isCanceled():
+                self.status.setText('No se pudieron generar las isocronas: '+str(error or 'operación cancelada'))
+                return
+            self._iso_cache_dir=Path(out)
+            self._load_map(self._iso_cache_dir)
+        job=_Job('HidroCAUMAX · Isocronas Clark',work,done)
+        self._busy(job,'Generando y cargando las isocronas en QGIS…')
 
-    def _load_map(self):
+    def _load_map(self,folder=None):
         from qgis.core import QgsFillSymbol,QgsRendererCategory,QgsCategorizedSymbolRenderer
+        folder=Path(folder or self._iso_cache_dir or self._folder or '')
+        if not folder.is_dir():
+            self.status.setText('No existe la carpeta de isocronas generadas.')
+            return
         project=QgsProject.instance()
         root=project.layerTreeRoot()
         group=root.findGroup('HidroCAUMAX · Hidrogramas') or root.insertGroup(0,'HidroCAUMAX · Hidrogramas')
@@ -909,10 +950,19 @@ class ClarkDialog(QDialog):
         tc=self._result['tc_h']
         kinds=(('isocronas.gpkg','tiempo_viaje_h.tif','Isocronas D8 Clark-ModClark'),
                ('clark_hec_isocronas_orientativas.gpkg','clark_hec_tiempo_orientativo_h.tif','Clark HEC · Isocronas orientativas'))
-        loaded=False
+        loaded=False;active_layer=None
         for vectorfile,rasterfile,title in kinds:
-            if not (self._folder/vectorfile).is_file():continue
-            vector=QgsVectorLayer(str(self._folder/vectorfile)+'|layername=isocronas','HidroCAUMAX · '+title,'ogr')
+            if not (folder/vectorfile).is_file():continue
+            source=str(folder/vectorfile)
+            existing=next((layer for layer in project.mapLayers().values() if layer.source().startswith(source)),None)
+            if existing is not None:
+                was_loaded=loaded;loaded=True
+                if active_layer is None:
+                    active_layer=existing
+                    node=root.findLayer(existing.id())
+                    if node and not was_loaded:node.setItemVisibilityChecked(True)
+                continue
+            vector=QgsVectorLayer(source+'|layername=isocronas','HidroCAUMAX · '+title,'ogr')
             if not vector.isValid():continue
             categories=[]
             for i in range(1,n+1):
@@ -925,22 +975,30 @@ class ClarkDialog(QDialog):
             # Make the D8 overlay visible by default if both are exported.
             visible=not loaded
             loaded=True
-            for layer,checked in ((vector,visible),(QgsRasterLayer(str(self._folder/rasterfile),'HidroCAUMAX · '+title+' · Tiempo (h)'),False)):
+            if visible:active_layer=vector
+            for layer,checked in ((vector,visible),(QgsRasterLayer(str(folder/rasterfile),'HidroCAUMAX · '+title+' · Tiempo (h)'),False)):
                 if not layer.isValid():continue
                 layer.setCustomProperty('HidroCAUMAX/clark_modclark',True)
                 from .layer_order import EXPORT_OWNER_PROPERTY
                 layer.setCustomProperty(EXPORT_OWNER_PROPERTY,'HidroCAUMAX')
                 project.addMapLayer(layer,False)
                 node=group.insertLayer(0,layer);node.setExpanded(False);node.setItemVisibilityChecked(checked)
-        if (self._folder/'ki_modclark_h.tif').is_file():
-            layer=QgsRasterLayer(str(self._folder/'ki_modclark_h.tif'),'HidroCAUMAX · ModClark distribuido · Kᵢ (h)')
+        if (folder/'ki_modclark_h.tif').is_file():
+            layer=QgsRasterLayer(str(folder/'ki_modclark_h.tif'),'HidroCAUMAX · ModClark distribuido · Kᵢ (h)')
             if layer.isValid():
                 layer.setCustomProperty('HidroCAUMAX/clark_modclark',True)
                 from .layer_order import EXPORT_OWNER_PROPERTY
                 layer.setCustomProperty(EXPORT_OWNER_PROPERTY,'HidroCAUMAX')
                 project.addMapLayer(layer,False)
                 group.insertLayer(0,layer).setItemVisibilityChecked(False)
-        self.status.setText('Isocronas cargadas en QGIS. Las de Clark HEC son orientativas, no tiempos físicos.' if loaded else 'No se pudo cargar ninguna capa de isocronas.')
+        if loaded:
+            group.setItemVisibilityChecked(True)
+            if active_layer is not None and hasattr(self.iface,'setActiveLayer'):
+                self.iface.setActiveLayer(active_layer)
+            if active_layer is not None and hasattr(self.iface,'mapCanvas'):
+                self.iface.mapCanvas().setExtent(active_layer.extent())
+                self.iface.mapCanvas().refresh()
+        self.status.setText('Isocronas cargadas directamente en QGIS. Las de Clark HEC son orientativas, no tiempos físicos.' if loaded else 'No se pudo cargar ninguna capa de isocronas.')
 
     def dispose(self):
         if self._disposed:return
