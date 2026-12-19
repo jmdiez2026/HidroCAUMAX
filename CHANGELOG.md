@@ -1,3 +1,11 @@
+# HidroCAUMAX 1.0.243 · Tooltips diferenciados en pluviograma e hidrograma (19/12/2026)
+
+- La leyenda superior cambia «Lluvia total» por «Precipitación».
+- El hover sobre el panel superior muestra intervalo y tiempo central, precipitación (mm) y escorrentía efectiva (mm).
+- El hover sobre el panel inferior muestra el mismo intervalo y tiempo central, más el caudal (m³/s) de cada hidrograma calculado, por ejemplo Clark estándar y ModClark distribuido.
+- La selección temporal sigue vinculada a la tabla y la guía vertical sincroniza ambos paneles. Al salir del gráfico se limpia el tooltip.
+- Se añaden pruebas de interfaz para verificar la lectura independiente de los dos paneles. No se modifican los cálculos.
+
 # HidroCAUMAX 1.0.242 · Rediseño del panel Clark/ModClark (19/12/2026)
 
 - Se reorganiza la entrada del episodio en dos paneles apilados y a todo el ancho: «Configuración del modelo» y «Pluviograma de cálculo».

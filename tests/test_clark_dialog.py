@@ -109,6 +109,16 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertTrue(dialog.export.isEnabled())
         self.assertTrue(dialog.map_button.isEnabled())
         self.assertEqual(len(dialog._result['methods']),3)
+        from qgis.PyQt.QtCore import QPoint
+        upper,lower=dialog.plot._plot_rects()
+        QTest.mouseMove(dialog.plot,QPoint(int(upper.left()+upper.width()*.5),int(upper.center().y())))
+        self.assertIn('Precipitación:',dialog.plot.toolTip())
+        self.assertIn('Escorrentía:',dialog.plot.toolTip())
+        self.assertIn('Intervalo:',dialog.plot.toolTip())
+        QTest.mouseMove(dialog.plot,QPoint(int(lower.left()+lower.width()*.5),int(lower.center().y())))
+        self.assertIn('Clark estándar HEC:',dialog.plot.toolTip())
+        self.assertIn('ModClark distribuido:',dialog.plot.toolTip())
+        self.assertIn('m³/s',dialog.plot.toolTip())
         result=dialog._result
         input_before=dialog.storm_data()
         self.assertFalse(dialog.rain_cumulative.isChecked())
