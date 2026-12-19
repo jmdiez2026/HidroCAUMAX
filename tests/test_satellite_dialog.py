@@ -67,21 +67,24 @@ class DialogTests(unittest.TestCase):
         self.window.close()
         sip.delete(self.window)
 
-    def test_forest_products_have_distinct_icons(self):
-        d=self.d
-        self.assertEqual(d.source.currentIndex(),0)
-        self.assertEqual(d.product.count(),6)
-        icons=[d.product.itemIcon(i) for i in range(d.product.count())]
-        self.assertTrue(all(not icon.isNull() for icon in icons))
-        self.assertEqual(len({icon.cacheKey() for icon in icons}),6)
-        d.source.setCurrentIndex(1)
-        self.assertGreater(d.product.count(),6)
-        self.assertEqual(d.product.count(), 10)
-        weather_icons = [d.product.itemIcon(i) for i in range(d.product.count())]
-        self.assertTrue(all(not icon.isNull() for icon in weather_icons))
-        self.assertEqual(len({icon.cacheKey() for icon in weather_icons}), 10)
-        d.source.setCurrentIndex(0)
-        self.assertTrue(all(not d.product.itemIcon(i).isNull() for i in range(d.product.count())))
+    def test_product_icons_use_selected_models(self):
+        d = self.d
+        from qgis.PyQt.QtGui import QIcon
+        assets = Path(ui.__file__).parent / 'assets' / 'satellite_products'
+        for source_index, model, count in ((0, 'a', 6), (1, 'c', 10), (0, 'a', 6)):
+            d.source.setCurrentIndex(source_index)
+            self.assertEqual(d.product.count(), count)
+            icons = [d.product.itemIcon(i) for i in range(count)]
+            self.assertTrue(all(not icon.isNull() for icon in icons))
+            self.assertEqual(len({icon.cacheKey() for icon in icons}), count)
+            for i, icon in enumerate(icons):
+                key = d.product.itemData(i)
+                expected = QIcon(str(assets / f'{key}_{model}.svg'))
+                self.assertFalse(expected.isNull(), key)
+                self.assertEqual(icon.pixmap(32, 32).toImage(),
+                                 expected.pixmap(32, 32).toImage(), key)
+        self.assertEqual(d.refresh.icon().pixmap(32, 32).toImage(),
+                         QIcon(str(assets / 'refresh_basin_b.svg')).pixmap(32, 32).toImage())
 
     def test_single_default_day_has_only_scenario_a_and_refresh_icon(self):
         d = self.d

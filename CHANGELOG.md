@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.225 · Iconos de Meteorología y refinamiento SIOSE (19/12/2026)
+
+- Satélite: modelo C confirmado para los diez productos de Meteorología. Se mantienen los modelos A de Forestal y B de actualizar divisoria.
+- Se incorporan los refinamientos de equivalencias SIOSE-AR ya integrados en la rama principal: depósitos mineros (123), zonas verdes de golf (102), perfiles funcionales 114/130 y documentación de matrices y validación. Sigue pendiente la validación empírica de P₀ en una cuenca real completa.
+
 # HidroCAUMAX 1.0.224 · Ajustes de Satélite e iconos (19/12/2026)
 
 - Divisoria: icono en color modelo B y paso de buffer de 100 m.

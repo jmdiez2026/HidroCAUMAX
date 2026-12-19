@@ -400,9 +400,11 @@ class SatelliteDialog(QDialog):
     def _source_changed(self, *_):
         with QSignalBlocker(self.product):
             self.product.clear()
-            for provider in _SOURCES[self.source.currentIndex()]:
+            source_index = self.source.currentIndex()
+            model = 'a' if source_index == 0 else 'c'
+            for provider in _SOURCES[source_index]:
                 for item in provider.PRODUCTS:
-                    icon=Path(__file__).parent/'assets'/'satellite_products'/f"{item['id']}_a.svg"
+                    icon = Path(__file__).parent / 'assets' / 'satellite_products' / f"{item['id']}_{model}.svg"
                     if icon.is_file():
                         self.product.addItem(QIcon(str(icon)),item['label'],item['id'])
                     else:self.product.addItem(item['label'], item['id'])
