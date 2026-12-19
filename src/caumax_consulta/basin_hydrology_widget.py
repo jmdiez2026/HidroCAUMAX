@@ -1850,6 +1850,7 @@ class BasinHydrologyWidget(QWidget):
              self.p0_statistics_label, self.coverage_label),
         ]
         if self._internal_enabled:
+            self.po_soil_widget.fit_controls(min(width,self._po_toolbar_width or width))
             sources.append((self.po_source_checks['internal'], self.po_internal_label,
                             self.po_internal_statistics_label, self.po_internal_coverage_label))
             sources.append((self.po_source_checks['siose'], self.po_siose_label,

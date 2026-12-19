@@ -1,5 +1,6 @@
 """Compact preference controls and source documentation for internal P0."""
 from qgis.PyQt.QtCore import Qt, QSize, QSignalBlocker, pyqtSignal
+from qgis.PyQt.QtGui import QFont
 from qgis.PyQt.QtWidgets import (QGridLayout, QCheckBox, QComboBox, QHBoxLayout,
     QLabel, QMessageBox, QStyle, QToolButton, QVBoxLayout, QWidget, QSizePolicy)
 from .po_soil import METHODS, NAMES, AGGREGATES, normalise_choice, summary, applied_basin_mean
@@ -8,6 +9,7 @@ from .hydrologic_groups import HYSOGS_SOURCE, IGME_SOURCE, METHOD_SOURCE
 # Only new interactive analyses. Legacy sessions without provenance used HYSOGs.
 NEW_SOIL_CHOICE = dict(checked=['igme','hysogs'],active='igme')
 DISPLAY_METHODS = ('igme','hysogs')
+CHECK_LABELS = {'igme':'IGME-Permeabilidad 50x50m', 'hysogs':'HYSOGs - 250x250m'}
 
 INFO = {
     'hysogs': ('HYSOGs250m clasifica el potencial de infiltración del suelo (A–D) a partir de sus propiedades. '
@@ -67,7 +69,7 @@ class PoSoilWidget(QWidget):
         grid.setColumnStretch(2,1)
         layout.addLayout(grid)
         for i,method in enumerate(DISPLAY_METHODS,1):
-            check=QCheckBox(NAMES[method],self)
+            check=QCheckBox(CHECK_LABELS[method],self)
             check.setObjectName('HidroCAUMAXPoSoil_'+method)
             self.checks[method]=check
             heading=QHBoxLayout()
@@ -83,6 +85,7 @@ class PoSoilWidget(QWidget):
         self.apply_row=QHBoxLayout();self.apply_row.setSpacing(4)
         self.apply_label=QLabel('Aplicar al cálculo:',self)
         self.apply=QComboBox(self)
+        self.apply.setSizeAdjustPolicy(QComboBox.AdjustToContents)
         self.apply.setObjectName('HidroCAUMAXPoSoilActive')
         self.apply_row.addWidget(self.apply_label)
         self.apply_row.addWidget(self.apply)
@@ -93,7 +96,39 @@ class PoSoilWidget(QWidget):
         self.applied_value.setTextFormat(Qt.RichText)
         grid.addWidget(self.applied_value,1,0)
         self.note=QLabel(self);self.note.setWordWrap(True);layout.addWidget(self.note)
+        self._fit_key=None
         self.sync(self.choice,{},None)
+
+    def fit_controls(self,width):
+        # Keep the full resolution labels and the applied criterion on one row.
+        # Compact only the controls when the available viewport requires it.
+        base=QFont(self.font())
+        key=(width,base.toString(),len(self.choice['checked']))
+        if self._fit_key==key:
+            return
+        self._fit_key=key
+        font=QFont(base)
+        controls=(self.apply_label,self.apply,*self.checks.values())
+        while True:
+            for control in controls:
+                if control.font()!=font:
+                    control.setFont(font)
+            self.apply.setFixedWidth(self.apply.sizeHint().width())
+            self.layout().invalidate()
+            # Size hints are available even while this tab is hidden; the
+            # layout's minimumSizeHint may still describe its previous state.
+            needed=sum(c.sizeHint().width()+self.info[m].width()+3
+                       for m,c in self.checks.items())+6
+            if len(self.choice['checked'])>1:
+                needed+=self.apply_label.sizeHint().width()+self.apply.width()+4
+            if needed<=width:
+                break
+            if font.pointSizeF()>8:
+                font.setPointSizeF(max(8.,font.pointSizeF()-.25))
+            elif font.pixelSize()>11:
+                font.setPixelSize(font.pixelSize()-1)
+            else:
+                break
 
     def _toggle(self,method,yes):
         checked=set(self.choice['checked'])

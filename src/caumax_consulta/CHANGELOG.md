@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.207 · Resolución en las casillas de grupos hidrológicos (19/12/2026)
+
+- En Capa de Grupos Hidrológicos, las casillas indican IGME-Permeabilidad 50x50m y HYSOGs - 250x250m.
+- Se adapta el tamaño del texto de los controles a la anchura disponible para conservar la disposición en una sola fila. No se altera la selección ni la metodología de cálculo.
+
 # HidroCAUMAX 1.0.206 · Identificación de la resolución en Umbral Po (19/12/2026)
 
 - La casilla CLC identifica la resolución de referencia 25x25 y distingue la resolución del MDT activo: HidroCAUMAX CLC 25x25 · MDT AxB.
