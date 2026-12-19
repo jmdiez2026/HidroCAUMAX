@@ -222,6 +222,72 @@ def _convolve(rain, weights, area, dt):
     return result*area/1000
 
 
+def ki_coefficients(ki,dt):
+    """Slides 10–11, 15: C0=C1=h/(2K+h), C2=1-2C0, h<=2K.
+
+    The translated rainfall rate is constant within each computation bin.
+    Compose identical trapezoidal substeps analytically. The returned gain
+    advances endpoint discharge, and the second factor integrates storage
+    change over the bin. Zero travel implies zero storage and direct output.
+    """
+    ki=np.asarray(ki,dtype=float)
+    count=np.maximum(1,np.ceil(np.divide(dt,2*ki,out=np.zeros_like(ki),where=ki>0)))
+    h=dt/count
+    c0=np.divide(h,2*ki+h)
+    c2=np.maximum(0.,1-2*c0)
+    gain=np.where(count==1,2*c0,1.-np.power(c2,count))
+    gain=np.where(ki==0,1.,gain)
+    return gain,ki/dt*gain
+
+
+def _ki_route(rain,pc,weights,travel,dt,tc,r,area,cancelled,progress):
+    """Route independently before summing. State is in mm per time step."""
+    n=len(rain)
+    if len(pc)*n>MAX_WORK:
+        raise ValueError('ModClark Kᵢ supera el límite de trabajo. Use una malla más gruesa o reduzca la duración.')
+    ki=travel*(r/tc)
+    delay,f=_delay_weights(travel,dt)
+    gain,retained=ki_coefficients(ki,dt)
+    cumulative=np.r_[0.,np.cumsum(rain)]
+    end=np.zeros_like(pc)
+    q=np.zeros(n);arrival=np.zeros(n);ep=np.zeros(n)
+    previous=np.zeros_like(pc)
+    volume_factor=weights/1000
+    for i in range(n):
+        _check(cancelled)
+        if rain[i]>0:
+            current=excess(cumulative[i+1],pc)
+            ep[i]=float(np.sum((current-previous)*weights))/area
+            previous=current
+        j=i-delay
+        e=excess(cumulative[np.maximum(j,0)],pc)
+        arr=((1-f)*(excess(cumulative[np.maximum(j+1,0)],pc)-e)
+             +f*(e-excess(cumulative[np.maximum(j-1,0)],pc)))
+        arrival[i]=float(np.sum(arr*volume_factor))/dt
+        # Mean discharge = inflow - change in storage / dt. Without
+        # substeps this is (O_start+O_end)/2, equivalent to applying
+        # O2=C0*I2+C1*I1+C2*O1 to consecutive interval ordinates.
+        out=(1-retained)*arr+retained*end
+        end+=gain*(arr-end)
+        q[i]=float(np.sum(out*volume_factor))/dt
+        progress((i+1)/n)
+    generated=float(ep.sum()*area/1000)
+    storage=float(np.sum(ki/dt*end*volume_factor))
+    transit=max(0.,generated-float(arrival.sum()*dt))
+    volume=float(q.sum()*dt)
+    error=generated-volume-storage-transit
+    if abs(error)>max(1e-6,generated*1e-8) or not np.isfinite(q).all() or np.any(q<0):
+        raise ValueError('Revise el balance de masas de ModClark Kᵢ.')
+    peak=int(np.argmax(q))
+    return dict(q=q,arrival=arrival,volume_m3=volume,generated_m3=generated,
+                storage_m3=storage,transit_m3=transit,error_m3=error,
+                peak_m3s=float(q[peak]),peak_seconds=(peak+.5)*dt if volume>0 else None,
+                excess_mm=ep,time_area=_histogram(travel,dt,weights/area),
+                po_mean_mm=float(np.average(pc,weights=weights)),
+                ki_min_h=float(ki.min()/3600),ki_max_h=float(ki.max()/3600),
+                substepped_cells=int(np.sum((ki>0)&(dt>2*ki))))
+
+
 def solve(event, area_m2, tc_hours, r_hours, po_mean, methods,
           *, distances=None, cell_areas=None, po_cells=None,
           cancelled=lambda:False,progress=lambda _:None):
@@ -231,17 +297,18 @@ def solve(event, area_m2, tc_hours, r_hours, po_mean, methods,
     r=_positive(r_hours,'K')*3600
     dt=_positive(event.step_seconds,'Intervalo')
     po=_positive(po_mean,'P₀ medio',zero=True)
-    if dt>2*r or tc/dt>MAX_STEPS:
+    methods=tuple(methods)
+    if (dt>2*r and set(methods)-{'modclark_ki'}) or tc/dt>MAX_STEPS:
         raise ValueError('Reduzca el intervalo de cómputo (Δt ≤ 2K) o revise Tc.')
     selected=tuple(dict.fromkeys(methods))
-    if not selected or set(selected)-{'clark','clark_d8','modclark'}:
+    if not selected or set(selected)-{'clark','clark_d8','modclark','modclark_ki'}:
         raise ValueError('Seleccione al menos un método válido.')
     rain=event.compute_rain()
     n=len(rain)
     pe=increments(rain,po)
     results={}
     travel=weights=None
-    if set(selected)&{'clark_d8','modclark'}:
+    if set(selected)&{'clark_d8','modclark','modclark_ki'}:
         d=np.asarray(distances,dtype=float)
         weights=np.asarray(cell_areas,dtype=float)
         if (d.ndim!=1 or not d.size or d.shape!=weights.shape or not np.isfinite(d).all()
@@ -250,12 +317,16 @@ def solve(event, area_m2, tc_hours, r_hours, po_mean, methods,
             raise ValueError('La malla de tiempos no conserva la superficie de la cuenca.')
         maximum=float(d.max())
         travel=d*(tc/maximum) if maximum>0 else np.zeros_like(d)
-        if 'modclark' in selected:
+        if set(selected)&{'modclark','modclark_ki'}:
             pc=np.asarray(po_cells,dtype=float)
             if pc.shape!=d.shape or not np.isfinite(pc).all() or (pc<0).any():
                 raise ValueError('ModClark requiere P₀ válido en todas las celdas aportantes.')
     for j,method in enumerate(selected):
         _check(cancelled)
+        if method=='modclark_ki':
+            results[method]=_ki_route(rain,pc,weights,travel,dt,tc,r,area,cancelled,
+                                       lambda fraction:progress(100*(j+fraction)/len(selected)))
+            continue
         if method=='clark':
             h=time_area_hec(tc,dt)
         elif method=='clark_d8':

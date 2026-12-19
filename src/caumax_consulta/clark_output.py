@@ -13,7 +13,7 @@ class _SpanishWriter:
         self.writer.writerow([str(v).replace('.',',') if isinstance(v,(float,np.floating)) else v for v in row])
 
 
-NAMES={'clark':'Clark estándar HEC','clark_d8':'Clark · tiempo-área D8','modclark':'ModClark'}
+NAMES={'clark':'Clark estándar HEC','clark_d8':'Clark · tiempo-área D8','modclark':'ModClark','modclark_ki':'ModClark Kᵢ'}
 
 
 def export_run(parent,result,context,grid,storm_label,iso_counts,cancelled=lambda:False,group_minutes=30):
@@ -88,10 +88,17 @@ def export_run(parent,result,context,grid,storm_label,iso_counts,cancelled=lambd
                   po_fill_rounds=grid.po_fill_rounds if grid else 0,
                   isochrones=iso_counts,amplitud_intervalos_min=group_minutes,
                   clark_hec_esquema='Distancia recta y cuantiles de la CDF teórica; no es una isocrona física' if 'clark' in methods else None,methods=summary)
+        if 'modclark_ki' in methods:
+            meta['ki_model']='Experimental: Ki = C · Tc · Di/Dmax. Subpasos trapezoidales h ≤ 2Ki. Ki=0 sin almacenamiento.'
         (stage/'simulacion.json').write_text(json.dumps(meta,ensure_ascii=False,indent=2,allow_nan=False),encoding='utf8')
         if grid is not None:
             from .clark_spatial import export_spatial
             export_spatial(stage,grid,result['tc_h'],iso_counts,cancelled=cancelled)
+            if 'modclark_ki' in methods:
+                from .clark_spatial import _write,NODATA,gdal
+                ki=np.full(grid.mask.shape,NODATA,dtype=np.float32)
+                ki[grid.mask]=result['travel_seconds']*(result['r_h']/result['tc_h'])/3600
+                _write(stage/'ki_modclark_h.tif',grid,ki,gdal.GDT_Float32,NODATA,'ModClark Kᵢ','h')
         if 'clark' in methods:
             from .clark_spatial import export_hec_schematic
             export_hec_schematic(stage,context.analysis,result['tc_h'],iso_counts,cancelled=cancelled)

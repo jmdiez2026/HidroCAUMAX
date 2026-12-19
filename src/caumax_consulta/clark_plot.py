@@ -7,10 +7,10 @@ from qgis.PyQt.QtGui import QPainter,QColor,QPen,QPainterPath
 from qgis.PyQt.QtWidgets import QWidget
 from .clark_output import NAMES
 
-COLORS={'clark':'#135eae','clark_d8':'#287cce','modclark':'#133d7e'}
-STYLES={'clark':Qt.SolidLine,'clark_d8':Qt.DashLine,'modclark':Qt.DotLine}
+COLORS={'clark':'#135eae','clark_d8':'#287cce','modclark_ki':'#0088bb','modclark':'#133d7e'}
+STYLES={'clark':Qt.SolidLine,'clark_d8':Qt.DashLine,'modclark_ki':Qt.DashDotLine,'modclark':Qt.DotLine}
 RAIN='#82b9db'
-EXCESS={'clark':'#d63434','clark_d8':'#f26b5b','modclark':'#a71929'}
+EXCESS={'clark':'#d63434','clark_d8':'#f26b5b','modclark_ki':'#a71929','modclark':'#a71929'}
 
 def fmt(value,dec=2):return f'{value:.{dec}f}'.replace('.',',')
 
@@ -67,7 +67,7 @@ class HydrographPlot(QWidget):
         lower=QRectF(left,upper.bottom()+34,right-left,max(95,self.height()-upper.bottom()-91))
         width=upper.width()
         legend_x=left
-        for color,label in ((RAIN,'Lluvia total'),*((EXCESS[m],'Escorrentía '+('ModClark' if m=='modclark' else 'Clark')) for m in r['methods'] if m!='clark_d8' or 'clark' not in r['methods'])):
+        for color,label in ((RAIN,'Lluvia total'),*((EXCESS[m],'Escorrentía '+('ModClark' if m.startswith('modclark') else 'Clark')) for m in r['methods'] if (m!='clark_d8' or 'clark' not in r['methods']) and (m!='modclark_ki' or 'modclark' not in r['methods']))):
             p.fillRect(QRectF(legend_x,9,13,10),QColor(color));p.setPen(QColor('#334553'))
             p.drawText(QPointF(legend_x+17,19),label);legend_x+=p.fontMetrics().horizontalAdvance(label)+34
         p.setPen(QColor('#334553'));p.drawText(QPointF(left,42),'Precipitación / Escorrentía (mm por intervalo)')
@@ -102,7 +102,7 @@ class HydrographPlot(QWidget):
             x=left+width*a/n;barw=max(1.,width*(b-a)/n)
             height=float(np.max(r['rain'][a:b]))/rainmax*upper.height()
             p.fillRect(QRectF(x,upper.top(),barw,height),QColor(RAIN))
-            effective=list(r['methods'].items())
+            effective=[(m,v) for m,v in r['methods'].items() if m!='modclark_ki' or 'modclark' not in r['methods']]
             for j,(m,v) in enumerate(effective):
                 if m=='clark_d8' and 'clark' in r['methods']:continue
                 vv=float(np.max(v['excess_mm'][a:b]))/rainmax*upper.height()

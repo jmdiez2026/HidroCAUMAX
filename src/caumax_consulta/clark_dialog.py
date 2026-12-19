@@ -138,7 +138,11 @@ class ClarkDialog(QDialog):
         self.clark_d8=QCheckBox('Clark · isocronas D8');self.clark_d8.setChecked(False)
         self.modclark=QCheckBox('ModClark · P₀ distribuido');self.modclark.setChecked(True)
         form.addWidget(self.clark,0,0);form.addWidget(self.clark_d8,0,1)
-        form.addWidget(self.modclark,1,0,1,2)
+        form.addWidget(self.modclark,1,0)
+        self.modclark_ki=QCheckBox('ModClark · Kᵢ distribuido')
+        self.modclark_ki.setToolTip('Variante experimental con P₀ por celda y Kᵢ = C · Tc · Dᵢ/Dmáx. Subpasos locales si Δt > 2Kᵢ.')
+        self.modclark_ki.setEnabled(False)
+        form.addWidget(self.modclark_ki,1,1)
         self.tc=QDoubleSpinBox();self.tc.setDecimals(3);self.tc.setRange(0,10000);self.tc.setSuffix(' h')
         self.c=QDoubleSpinBox();self.c.setObjectName('HidroCAUMAXClarkStorageCoefficient')
         self.c.setDecimals(3);self.c.setRange(.01,100.);self.c.setSingleStep(.05);self.c.setValue(.213)
@@ -279,7 +283,13 @@ class ClarkDialog(QDialog):
         self.area_amplitude.setToolTip('Amplitud inicial del pluviograma. En Clark HEC, Aᵢ es la diferencia de áreas acumuladas entre dos isocronas.')
         self.area_mode.setCurrentIndex(1);self.time_area_plot.set_histogram(True)
         area_controls.addWidget(self.area_mode);area_controls.addWidget(QLabel('Amplitud:'));area_controls.addWidget(self.area_amplitude);area_controls.addStretch()
-        area_layout.addLayout(area_controls);area_layout.addWidget(area_panel,1)
+        self.travel_button=QPushButton('Tiempo de viaje D8 en QGIS')
+        self.travel_button.setToolTip('Exportar y mostrar tᵢ en horas. Use Identificar objetos espaciales para consultar cada celda.')
+        self.travel_button.clicked.connect(self.load_travel)
+        self.travel_button.setEnabled(False)
+        area_controls.addWidget(self.travel_button)
+        self.travel_note=QLabel();self.travel_note.setWordWrap(True);self.travel_note.hide()
+        area_layout.addLayout(area_controls);area_layout.addWidget(self.travel_note);area_layout.addWidget(area_panel,1)
         self.tabs.addTab(area_page,'Tiempo–área')
         self.comparison=ComparisonPanel(self)
         self.tabs.addTab(self.comparison,'Comparar hidrogramas')
@@ -310,7 +320,7 @@ class ClarkDialog(QDialog):
             control.valueChanged.connect(self.invalidate)
         for control in (self.start,self.end):control.dateChanged.connect(self._period_changed)
         for control in (self.start_time,self.end_time):control.currentIndexChanged.connect(self._period_changed)
-        for control in (self.clark,self.clark_d8,self.modclark):control.toggled.connect(self.invalidate)
+        for control in (self.clark,self.clark_d8,self.modclark,self.modclark_ki):control.toggled.connect(self.invalidate)
         self.rain_table.changed.connect(self.invalidate)
         self.rain_table.changed.connect(self._refresh_rain_preview)
         self.rain_clear.clicked.connect(lambda:self._schedule())
@@ -390,6 +400,8 @@ class ClarkDialog(QDialog):
         self.run.setEnabled(c.po_mean is not None)
         self.modclark.setChecked(bool(c.po_path and c.directions))
         self.modclark.setEnabled(bool(c.po_path and c.directions))
+        self.modclark_ki.setEnabled(bool(c.po_path and c.directions))
+        if not self.modclark_ki.isEnabled():self.modclark_ki.setChecked(False)
         self.clark_d8.setEnabled(bool(c.directions))
         if not c.directions:self.clark_d8.setChecked(False)
         self.storm_mode.setCurrentIndex(0 if c.storm_ends else 1)
@@ -545,7 +557,9 @@ class ClarkDialog(QDialog):
     def invalidate(self,*_):
         if self._updating or self._task is not None:return
         self._result=None;self._grid=None;self._folder=None
+        self.travel_button.setEnabled(False)
         self.export.setEnabled(False);self.map_button.setEnabled(False)
+        self.travel_note.hide()
         self.plot.set_result(None);self.time_area_plot.set_result(None)
         self.animation.set_result(None,None,None)
         for m in (self.model,self.balance_model,self.area_model):m.fill([],0,lambda *_:None)
@@ -583,6 +597,7 @@ class ClarkDialog(QDialog):
     def _busy(self,task,label):
         self._task=task
         self.inputs.setEnabled(False);self.basin.setEnabled(False);self.run.setEnabled(False);self.open_project_button.setEnabled(False)
+        self.travel_button.setEnabled(False)
         self.export.setEnabled(False);self.map_button.setEnabled(False)
         self.cancel.setEnabled(True);self.progress.setValue(0);self.progress.show()
         self.status.setText(label)
@@ -595,6 +610,7 @@ class ClarkDialog(QDialog):
         self.run.setEnabled(self._context is not None and self._context.po_mean is not None)
         self.cancel.setEnabled(False);self.progress.hide()
         self.export.setEnabled(self._result is not None)
+        self.travel_button.setEnabled(self._result is not None and self._grid is not None)
         self.map_button.setEnabled(self._result is not None and (self._grid is not None or 'clark' in self._result['methods']))
 
     def cancel_task(self,*_):
@@ -611,19 +627,19 @@ class ClarkDialog(QDialog):
                         (c.storm_ends!=self._context.storm_ends or c.storm_depths!=self._context.storm_depths))):
                 raise ValueError('La cuenca, P₀ o aguacero han cambiado. Pulse Actualizar datos.')
             if c.po_mean is None:raise ValueError('P₀ medio no disponible.')
-            selected=[m for m,ch in (('clark',self.clark),('clark_d8',self.clark_d8),('modclark',self.modclark)) if ch.isChecked()]
+            selected=[m for m,ch in (('clark',self.clark),('clark_d8',self.clark_d8),('modclark',self.modclark),('modclark_ki',self.modclark_ki)) if ch.isChecked()]
             if not selected:raise ValueError('Seleccione un método.')
-            if 'modclark' in selected and not c.po_path:raise ValueError('Falta el ráster P₀ de la consulta.')
+            if set(selected)&{'modclark','modclark_ki'} and not c.po_path:raise ValueError('Falta el ráster P₀ de la consulta.')
             tc,r=self.tc.value(),self._storage_hours()
             if tc<=0 or r<=0:raise ValueError('Indique Tc y K positivos.')
             ends,depths,label=self.storm_data()
             event=Event(self._instant(),self._simulation_end(),self._step_seconds(),ends,depths)
             event.compute_rain()
             if not self.recession_mode.currentData():self.sim_end.setDateTime(_qt_datetime(event.end))
-            if event.step_seconds>7200*r:
+            if event.step_seconds>7200*r and set(selected)-{'modclark_ki'}:
                 raise ValueError('Δt debe ser ≤ 2K. Reduzca el intervalo de cómputo.')
             self.invalidate()
-            use_d8=bool(set(selected)&{'clark_d8','modclark'})
+            use_d8=bool(set(selected)&{'clark_d8','modclark','modclark_ki'})
             def work(task):
                 grid=None
                 options={}
@@ -631,7 +647,7 @@ class ClarkDialog(QDialog):
                     from .clark_spatial import read_travel_grid,read_po_grid
                     grid=read_travel_grid(c.directions,c.analysis,cancelled=task.isCanceled,progress=lambda v:task.setProgress(v*.35))
                     options.update(distances=grid.cells,cell_areas=grid.areas)
-                    if 'modclark' in selected:
+                    if set(selected)&{'modclark','modclark_ki'}:
                         read_po_grid(grid,c.po_path,cancelled=task.isCanceled)
                         options['po_cells']=grid.po[grid.mask]
                 result=solve(event,c.area,tc,r,c.po_mean,selected,**options,
@@ -654,6 +670,13 @@ class ClarkDialog(QDialog):
     def render(self):
         r=self._result
         self.plot.set_result(r)
+        if self._grid is not None:
+            length=float(self._grid.cells.max())
+            speed=length/(3600*r['tc_h'])
+            detail=f'tᵢ = Tc · Dᵢ / Dmáx   ·   Dmáx = {_fmt(length,1)} m   ·   V media = {_fmt(speed,3)} m/s'
+            if not length:detail='Malla de una celda · Tiempo de viaje al cierre = 0 h'
+            if 'modclark_ki' in r['methods']:detail+=f"   ·   Kᵢ = {_fmt(r['r_h']/r['tc_h'],3)} · tᵢ"
+            self.travel_note.setText(detail);self.travel_note.show()
         event=r['event'];dt=event.step_seconds;methods=r['methods']
         columns=['Fin de intervalo','Lluvia (mm)']
         for method in methods:columns.extend([NAMES[method]+' · Escorrentía (mm)',NAMES[method]+' · Q (m³/s)'])
@@ -726,9 +749,53 @@ class ClarkDialog(QDialog):
             self.plot.grab().save(str(self._folder/'hidrogramas.png'))
             self.time_area_plot.grab().save(str(self._folder/'tiempo_area.png'))
             self.status.setText('Resultados guardados en '+str(out))
-            if load:self._load_map()
+            if load=='travel':self.load_travel()
+            elif load:self._load_map()
         job=_Job('HidroCAUMAX · Exportar hidrogramas e isocronas',work,done)
         self._busy(job,'Exportando series, balances e isocronas…')
+
+    def load_travel(self,*_):
+        if self._task is not None or self._grid is None or self._result is None:return
+        if not self._folder:
+            self.export_results('travel')
+            return
+        from qgis.core import QgsColorRampShader,QgsRasterShader,QgsSingleBandPseudoColorRenderer
+        from .layer_order import EXPORT_OWNER_PROPERTY
+        project=QgsProject.instance()
+        root=project.layerTreeRoot()
+        group=root.findGroup('HidroCAUMAX · Hidrogramas') or root.insertGroup(0,'HidroCAUMAX · Hidrogramas')
+        fields=[('distancia_flujo_m.tif','Distancia D8 al cierre','m',float(self._grid.cells.max()))]
+        if 'modclark_ki' in self._result['methods']:
+            fields.append(('ki_modclark_h.tif','ModClark · Kᵢ','h',self._result['r_h']))
+        fields.append(('tiempo_viaje_h.tif','Tiempo de viaje D8 al cierre','h',self._result['tc_h']))
+        for filename,title,unit,maximum in fields:
+            path=str(self._folder/filename)
+            layer=next((v for v in project.mapLayers().values() if v.source()==path),None)
+            if layer is None:
+                layer=QgsRasterLayer(path,f'HidroCAUMAX · {title} ({unit})')
+                if not layer.isValid():
+                    self.status.setText('No se pudo abrir '+path)
+                    return
+                layer.setCustomProperty('HidroCAUMAX/clark_modclark',True)
+                layer.setCustomProperty(EXPORT_OWNER_PROPERTY,'HidroCAUMAX')
+                project.addMapLayer(layer,False)
+                group.insertLayer(0,layer)
+            maximum=max(1e-9,maximum)
+            ramp=QgsColorRampShader(0.,maximum)
+            ramp.setColorRampType(QgsColorRampShader.Interpolated)
+            colors=('#28358a','#1689b7','#32b998','#f4de69','#ec853b','#9d2238')
+            ramp.setColorRampItemList([QgsColorRampShader.ColorRampItem(v,QColor(c),_fmt(v,3)+' '+unit)
+                                       for v,c in zip(np.linspace(0,maximum,len(colors)),colors)])
+            shader=QgsRasterShader(0.,maximum);shader.setRasterShaderFunction(ramp)
+            renderer=QgsSingleBandPseudoColorRenderer(layer.dataProvider(),1,shader)
+            renderer.setOpacity(.8);layer.setRenderer(renderer);layer.triggerRepaint()
+            node=root.findLayer(layer.id())
+            visible=filename=='tiempo_viaje_h.tif'
+            if node:
+                node.setItemVisibilityChecked(visible);node.setExpanded(visible)
+                if visible:node.setItemVisibilityCheckedParentRecursive(True)
+            if visible and hasattr(self.iface,'setActiveLayer'):self.iface.setActiveLayer(layer)
+        self.status.setText('Tiempo D8 en horas. Azul junto al cierre y rojo en cabecera. Use Identificar para consultar cada celda.')
 
     def load_isochrones(self,*_):
         if self._result is None:return
@@ -767,6 +834,14 @@ class ClarkDialog(QDialog):
                 layer.setCustomProperty(EXPORT_OWNER_PROPERTY,'HidroCAUMAX')
                 project.addMapLayer(layer,False)
                 node=group.insertLayer(0,layer);node.setExpanded(False);node.setItemVisibilityChecked(checked)
+        if (self._folder/'ki_modclark_h.tif').is_file():
+            layer=QgsRasterLayer(str(self._folder/'ki_modclark_h.tif'),'HidroCAUMAX · ModClark · Kᵢ (h)')
+            if layer.isValid():
+                layer.setCustomProperty('HidroCAUMAX/clark_modclark',True)
+                from .layer_order import EXPORT_OWNER_PROPERTY
+                layer.setCustomProperty(EXPORT_OWNER_PROPERTY,'HidroCAUMAX')
+                project.addMapLayer(layer,False)
+                group.insertLayer(0,layer).setItemVisibilityChecked(False)
         self.status.setText('Isocronas cargadas en QGIS. Las de Clark HEC son orientativas, no tiempos físicos.' if loaded else 'No se pudo cargar ninguna capa de isocronas.')
 
     def dispose(self):

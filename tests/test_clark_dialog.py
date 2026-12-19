@@ -92,16 +92,18 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertAlmostEqual(dialog.r.value(),.046,places=6)
         self.assertEqual(dialog.r.text(),'0,046 h')
         dialog.tc.setValue(1.);dialog.c.setValue(.5)
+        self.assertFalse(dialog.modclark_ki.isChecked())
+        dialog.modclark_ki.setChecked(True)
         dialog.clark_d8.setChecked(True);dialog.suggest_end();dialog.calculate()
         deadline=time.monotonic()+10
         while dialog._task is not None and time.monotonic()<deadline:
             QTest.qWait(20)
         self.assertIsNone(dialog._task)
         self.assertIsNotNone(dialog._result,dialog.status.text())
-        self.assertEqual(set(dialog._result['methods']),{'clark','clark_d8','modclark'})
+        self.assertEqual(set(dialog._result['methods']),{'clark','clark_d8','modclark','modclark_ki'})
         self.assertTrue(dialog.export.isEnabled())
         self.assertTrue(dialog.map_button.isEnabled())
-        self.assertEqual(len(dialog._result['methods']),3)
+        self.assertEqual(len(dialog._result['methods']),4)
         result=dialog._result
         input_before=dialog.storm_data()
         self.assertFalse(dialog.rain_cumulative.isChecked())
@@ -129,7 +131,7 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertIs(dialog._result,result)
         dialog.area_amplitude.setValue(20)
         dialog.area_mode.setCurrentIndex(1)
-        self.assertEqual(dialog.area_model.rowCount(),9)
+        self.assertEqual(dialog.area_model.rowCount(),12)
         self.assertFalse(dialog.time_area_plot.grab().isNull())
         dialog.plot.rowHovered.emit(3)
         self.assertEqual(dialog.table.currentIndex().row(),3)
@@ -144,6 +146,28 @@ class ClarkDialogTests(unittest.TestCase):
         for file in ('hidrogramas.csv','resumen.csv','simulacion.json','tiempo_area.csv','isocronas.gpkg','po_malla_d8_mm.tif','nc_equivalente.tif','clark_hec_isocronas_orientativas.gpkg','tiempo_area_intervalos.csv'):
             self.assertTrue((exported/file).is_file(),file)
         meta=json.loads((exported/'simulacion.json').read_text())
+        from osgeo import gdal
+        import numpy as np
+        ki=gdal.Open(str(exported/'ki_modclark_h.tif')).ReadAsArray()
+        np.testing.assert_allclose(ki[dialog._grid.mask],result['travel_seconds']*.5/3600)
+        from qgis.core import QgsProject
+        project=QgsProject.instance()
+        before=set(project.mapLayers())
+        dialog._folder=exported
+        self.assertTrue(dialog.travel_button.isEnabled())
+        dialog.load_travel()
+        dialog.load_travel()
+        added=set(project.mapLayers())-before
+        self.addCleanup(project.removeMapLayers,list(added))
+        self.assertEqual(len(added),3)
+        travel=next(project.mapLayer(i) for i in added if project.mapLayer(i).source().endswith('tiempo_viaje_h.tif'))
+        self.assertTrue(project.layerTreeRoot().findLayer(travel.id()).isVisible())
+        np.testing.assert_allclose(gdal.Open(travel.source()).ReadAsArray()[dialog._grid.mask],result['travel_seconds']/3600)
+        self.assertEqual(travel.renderer().type(),'singlebandpseudocolor')
+        anim=dialog.animation
+        anim.method.setCurrentIndex(anim.method.findData('modclark_ki'))
+        self.assertGreaterEqual(anim.variable.findData('routed_q'),0)
+        self.assertIn('Kᵢ',anim.frame_summary.text())
         self.assertEqual(meta['rainfall_input_mm'],[30.,50.])
         self.assertEqual(meta['po_grid_coverage_pct'],100.)
         self.assertAlmostEqual(meta['C_R_Tc'],.50)
@@ -245,6 +269,39 @@ class ClarkDialogTests(unittest.TestCase):
         dialog.storm_mode.setCurrentIndex(0)
         dialog.storm_mode.setCurrentIndex(1)
         self.assertEqual(dialog.storm_data()[:2],((300.,720.),(1.,3.)))
+
+    def test_ki_reference_and_replay(self):
+        from caumax_consulta.clark_engine import solve,Event,ki_coefficients
+        from caumax_consulta.clark_routed_frames import ModClarkFrames
+        from datetime import datetime,timedelta
+        import numpy as np
+        gain,retained=ki_coefficients([.213],.1)
+        self.assertAlmostEqual(gain[0]/2,.190,places=3)
+        self.assertAlmostEqual(1-gain[0],.620,places=3)
+        # Reference slide 11: consecutive inflow ordinates 0, 0.06, 1.64.
+        start=datetime(2026,12,19)
+        event=Event(start,start+timedelta(hours=4),360,(360.,720.),(.06,1.64))
+        result=solve(event,360000.,1.,.213,0.,['modclark_ki','modclark'],
+                     distances=[1.],cell_areas=[360000.],po_cells=[0.])
+        q=result['methods']['modclark_ki']['q']
+        self.assertAlmostEqual(q[10],.01,places=2)
+        self.assertAlmostEqual(q[11],.33,places=2)
+        np.testing.assert_allclose(q,result['methods']['modclark']['q'],atol=1e-14)
+        grid=SimpleNamespace(mask=np.ones((2,2),bool),cell_area=90000.,po=np.array([[0.,.1],[.2,0.]]))
+        opts=dict(distances=[0.,.001,.335,1.],cell_areas=[90000.]*4,po_cells=grid.po.flatten())
+        r=solve(event,360000.,1.,.213,0.,['modclark_ki','modclark'],**opts)
+        d=r['methods']['modclark_ki']
+        self.assertEqual(d['substepped_cells'],1)
+        self.assertLess(abs(d['error_m3']),1e-8)
+        self.assertFalse(np.allclose(d['q'],r['methods']['modclark']['q']))
+        frames=ModClarkFrames(r,grid,'modclark_ki')
+        for i in [0,1,17,4,35,2,39]+list(range(40)):
+            self.assertAlmostEqual(frames.values(i,'routed_q').sum(),d['q'][i],places=11)
+            self.assertAlmostEqual(frames.values(i,'routed_volume').sum(),sum(d['q'][:i+1])*360,places=8)
+            self.assertEqual(frames.values(i,'routed_storage')[0],0.)
+        self.assertAlmostEqual(frames.values(39,'routed_storage').sum(),d['storage_m3'])
+        coarse=solve(event,360000.,1.,.01,0.,['modclark_ki'],**opts)
+        self.assertTrue((coarse['methods']['modclark_ki']['q']>=0).all())
 
     def test_saved_project_without_live_analysis(self):
         from unittest.mock import patch

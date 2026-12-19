@@ -6,7 +6,7 @@ No cells-by-timesteps cube is retained.
 """
 import math
 import numpy as np
-from .clark_engine import excess, _delay_weights
+from .clark_engine import excess, _delay_weights, ki_coefficients
 
 ROUTED_VARIABLES = (
     ('ModClark · Caudal aportado al cierre (m³/s por celda)', 'routed_q'),
@@ -28,7 +28,8 @@ class ModClarkFrames:
     Ordinary playback carries the endpoint forward. Seeking reconstructs the
     endpoint with the exact geometric impulse response, in bounded chunks.
     """
-    def __init__(self, result, grid):
+    def __init__(self, result, grid, method='modclark'):
+        self.distributed=method=='modclark_ki'
         if grid is None or grid.po is None:
             raise ValueError('Falta el ráster P₀ distribuido.')
         self.mask = np.asarray(grid.mask, dtype=bool)
@@ -45,16 +46,20 @@ class ModClarkFrames:
                 or not math.isclose(self.area*self.po.size, result['area_m2'], rel_tol=1e-8, abs_tol=.01)
                 or not np.isfinite(self.po).all() or (self.po < 0).any()
                 or not np.isfinite(travel).all() or (travel < 0).any()
-                or self.dt <= 0 or self.r <= 0 or self.dt > 2*self.r):
+                or self.dt <= 0 or self.r <= 0 or (not self.distributed and self.dt > 2*self.r)):
             raise ValueError('La malla de animación no coincide con el cálculo distribuido.')
         self.k, self.f = _delay_weights(travel, self.dt)
-        self.ca = self.dt/(self.r+.5*self.dt)
-        self.decay = 1-self.ca
-        self.powers = np.power(self.decay, np.arange(len(self.rain)+1))
+        if self.distributed:
+            self.r=travel*(result['r_h']/result['tc_h'])
+            self.ca,self.retained=ki_coefficients(self.r,self.dt)
+        else:
+            self.ca=self.dt/(self.r+.5*self.dt)
+        self.decay=1-self.ca
+        if not self.distributed:self.powers=np.power(self.decay,np.arange(len(self.rain)+1))
         self.index = -1
         self.end = np.zeros_like(self.po)
         self.previous = None
-        self.peak = result['methods']['modclark']['peak_m3s']
+        self.peak = result['methods'][method]['peak_m3s']
         # A fixed legend across the episode: translation/reservoir are positive
         # unit-mass filters, so these bounds cannot clip real cell contributions.
         e = excess(self.cum, float(self.po.min()))
@@ -87,9 +92,14 @@ class ModClarkFrames:
                 if lag.max() < 0:
                     continue
                 delta = np.maximum(0., excess(self.cum[j+1],po)-excess(self.cum[j],po))
-                a = np.where(lag>=0, self.powers[np.maximum(lag,0)], 0.)
-                b = np.where(lag>=1, self.powers[np.maximum(lag-1,0)], 0.)
-                value += self.ca*delta*((1-f)*a+f*b)
+                if self.distributed:
+                    a=np.where(lag>=0,self.decay[s]**np.maximum(lag,0),0.)
+                    b=np.where(lag>=1,self.decay[s]**np.maximum(lag-1,0),0.)
+                    value+=self.ca[s]*delta*((1-f)*a+f*b)
+                else:
+                    a = np.where(lag>=0, self.powers[np.maximum(lag,0)], 0.)
+                    b = np.where(lag>=1, self.powers[np.maximum(lag-1,0)], 0.)
+                    value += self.ca*delta*((1-f)*a+f*b)
         return out
 
     def _advance(self, index):
@@ -106,7 +116,7 @@ class ModClarkFrames:
                 for lo in range(0,self.po.size,131072):
                     s = slice(lo,lo+131072)
                     arr,_ = self._translated(i,s)
-                    end[s] = self.ca*arr+self.decay*prev[s]
+                    end[s] = prev[s]+self.ca[s]*(arr-prev[s]) if self.distributed else self.ca*arr+self.decay*prev[s]
                 self.previous,self.end = prev,end
         else:
             self.previous = self._seek_previous(index)
@@ -114,7 +124,7 @@ class ModClarkFrames:
             for lo in range(0,self.po.size,131072):
                 s = slice(lo,lo+131072)
                 arr,_ = self._translated(index,s)
-                self.end[s] = self.ca*arr+self.decay*self.previous[s]
+                self.end[s] = self.previous[s]+self.ca[s]*(arr-self.previous[s]) if self.distributed else self.ca*arr+self.decay*self.previous[s]
         self.index = index
 
     def values(self, index, variable):
@@ -123,7 +133,10 @@ class ModClarkFrames:
         if variable == 'routed_storage':
             return self.end*(self.r/self.dt*self.area/1000)
         if variable in ('routed_q','routed_inc'):
-            depth = .5*(self.previous+self.end)
+            if self.distributed:
+                arr,_=self._translated(index,slice(None))
+                depth=(1-self.retained)*arr+self.retained*self.previous
+            else:depth = .5*(self.previous+self.end)
             return depth*(self.area/1000/self.dt) if variable == 'routed_q' else depth
         if variable not in ('translated_inc','translated_cum','routed_cum','routed_volume'):
             raise ValueError('Variable de ModClark desconocida.')
@@ -136,7 +149,7 @@ class ModClarkFrames:
             elif variable == 'translated_cum':
                 values[s] = cumulative
             else:
-                values[s] = np.maximum(0., cumulative-self.r/self.dt*self.end[s])
+                values[s] = np.maximum(0., cumulative-(self.r[s] if self.distributed else self.r)/self.dt*self.end[s])
         return values*(self.area/1000) if variable == 'routed_volume' else values
 
     def frame(self, index, variable, nodata):

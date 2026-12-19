@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.238 · ModClark Kᵢ distribuido y tiempo de viaje D8 (19/12/2026)
+
+- Cuarta opción experimental, desactivada inicialmente. P₀ por celda, tᵢ = Tc · Dᵢ/Dmáx y Kᵢ = C · tᵢ. Embalse lineal trapezoidal por celda con subpasos locales cuando Δt > 2Kᵢ. El cierre sin almacenamiento aporta directamente. Los caudales son medias de intervalo.
+- Animación de aportaciones y almacenamiento, comparación y exportación de ki_modclark_h.tif. En Tiempo–área se muestran Dmáx y la velocidad media implícita. El botón Tiempo de viaje D8 en QGIS carga los rásteres de tiempo, distancia y, cuando procede, Kᵢ.
+- Se mantiene ModClark uniforme. El cálculo experimental limita el producto de celdas e intervalos a 250 millones. La formulación requiere validación con datos observados.
+
 # HidroCAUMAX 1.0.237 · Recesión, P₀ local e histograma HEC (19/12/2026)
 
 - Recesión automática Tc + n · K con n = 5, incremento unitario y opción de fin manual.
