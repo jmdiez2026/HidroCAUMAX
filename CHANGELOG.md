@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.231 · Visor de pluviograma Clark/ModClark (19/12/2026)
+
+- Visor de entrada con triple altura (234–285 px) en modos sintético y manual. Casilla «Pluviograma acumulado» desactivada inicialmente; curva naranja sobre barras azules, con escala propia en milímetros y acumulación desde cero sobre los intervalos reales.
+- La selección de tabla y cursor siguen vinculados; el tooltip muestra la lluvia incremental y, si se activa la casilla, la acumulada al final del intervalo. El cambio es sólo de visualización y no invalida ni altera los hidrogramas o las series de entrada.
+- Separador vertical ajustable entre los parámetros y los resultados, con desplazamiento para las ventanas pequeñas. Se conserva copiar/pegar y la edición manual.
+
 # HidroCAUMAX 1.0.230 · SIOSE AR: recuperación de teselas y validación real (19/12/2026)
 
 - El WFS consulta las teselas y subdivisiones por niveles, sin bloquear las regiones restantes detrás de una tesela con fallo persistente. En reintentos, las teselas previamente fallidas se aplazan hasta verificar las nuevas y recuperar las completas de la caché. Se conservan las páginas verificadas y se comunica cuántas teselas están completas y cuántas quedan pendientes o por subdividir.
