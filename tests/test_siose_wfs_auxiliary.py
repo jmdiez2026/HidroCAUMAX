@@ -379,6 +379,45 @@ class AuxiliaryTests(unittest.TestCase):
         self.assertEqual(candidate_rules(tagged(162)),['12300'])
         self.assertIn('dársenas',recommend(tagged(162),None)[1])
 
+    def test_linear_road_evidence_and_historical_choices(self):
+        from caumax_consulta.siose_wfs import needs_justification
+        from caumax_consulta.siose_ar_dialog import read_approved_rules, write_approved_po
+        code=tagged(161)
+        self.assertFalse(needs_justification(code,'12200'))
+        for rule in ('12210','12220','33300'):
+            self.assertTrue(needs_justification(code,rule))
+            for reason in ('','Auxiliar WFS · CLC2018','Hipótesis WFS · anterior'):
+                with self.assertRaisesRegex(ValueError,'tipo de vía'):
+                    decision_note(code,rule,reason,manual=True)
+            why='Ficha sintética: tipo de vía, firme, geometría, fecha y fuente'
+            self.assertEqual(decision_note(code,rule,why,manual=True),why)
+        for c,uses,rule in ((144,[4111],'33300'),(143,[5000],'11200'),
+                            (142,[],'12200'),(140,[4122],'12220'),
+                            (104,[4122],'12220'),(code,[],'12220')):
+            with self.subTest(c=c,rule=rule),TemporaryDirectory() as folder:
+                path=Path(folder)/'legacy.json'
+                path.write_text(json.dumps({'rules':[dict(coverage=c,attributes=[],uses=uses,
+                    rule=rule,proposed_rules=[rule],justification='')]}))
+                _,selected,notes=read_approved_rules(path)
+                key=next(iter(selected))
+                self.assertEqual(selected[key],rule)
+                target=Path(folder)/'po.tif'
+                with self.assertRaisesRegex(ValueError,'justificación'):
+                    write_approved_po(None,None,None,None,({},{},{key:1.},1.),None,
+                                      selected,notes,target,0,lambda:False)
+                self.assertFalse(target.exists())
+
+    def test_linear_road_mixture_keeps_supplied_area_and_slope(self):
+        # A purely synthetic 20/80 fraction, not inferred from a centerline.
+        path=(144,(),(1200,)); forest=(316,(),(1200,))
+        original=({'x':(bytes(self.one.ExportToWkb()),10000.)},
+                  {'x':[(path,.2),(forest,.8)]},{path:2000.,forest:8000.},10000.)
+        self._check_four_groups(original,{path:'12200',forest:'31200'},
+            ((.5,[72.2,37.8,25,18.6]),(.75,[72.2,37.8,25,18.6])),fractional=True)
+        # Unsupported former candidate is a counterfactual, not a recommendation.
+        self._check_four_groups(original,{path:'33300',forest:'31200'},
+            ((.5,[83.6,42.6,27.2,19.8]),(.75,[76.8,40.4,26.4,19.6])),fractional=True)
+
     def test_transport_profiles_and_port_mosaic(self):
         from caumax_consulta.siose_wfs import candidate_rules
         from caumax_consulta.siose_ar import RULES

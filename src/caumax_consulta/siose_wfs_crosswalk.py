@@ -6,7 +6,7 @@ CODIIGE classes are activity complexes, not native cover codes at all.
 The native catalogue and WFS descriptions are documented by IGN.
 """
 from .siose_wfs import CATALOG, candidate_rules, default_rule, tagged, profile_status
-from .siose_ar import NAMES, RULES, candidate_keys, POOL_GUIDANCE, SALT_GUIDANCE, GREEN_GUIDANCE, RAIL_GUIDANCE, VEGETATION_GUIDANCE, WOODY_GUIDANCE, ASSOCIATED_CROPS, HORTICULTURE_GUIDANCE, PROTECTED_GUIDANCE, SPECIAL_CROP_GUIDANCE, CROPS, FOREST_COVERS, FOREST_GUIDANCE, MULTIFUNCTION_GUIDANCE, DEHESA_GUIDANCE, RURAL_GUIDANCE, OPEN_URBAN_GUIDANCE, ARTIFICIAL_STATE_GUIDANCE
+from .siose_ar import NAMES, RULES, candidate_keys, POOL_GUIDANCE, SALT_GUIDANCE, GREEN_GUIDANCE, RAIL_GUIDANCE, VEGETATION_GUIDANCE, WOODY_GUIDANCE, ASSOCIATED_CROPS, HORTICULTURE_GUIDANCE, PROTECTED_GUIDANCE, SPECIAL_CROP_GUIDANCE, CROPS, FOREST_COVERS, FOREST_GUIDANCE, MULTIFUNCTION_GUIDANCE, DEHESA_GUIDANCE, RURAL_GUIDANCE, OPEN_URBAN_GUIDANCE, ARTIFICIAL_STATE_GUIDANCE, ROAD_COVERS, ROAD_GUIDANCE
 
 # Candidate native covers; attributes/uses are needed for refinement.
 # CODIIGE-CT Annex B includes nut crops (native 224) in 232, not residual 235.
@@ -29,7 +29,7 @@ CONTEXT.update({
     130: 'Uso industrial funcional; verificar sellado y cubierta en instalaciones abandonadas',
     140: 'Actividad, perímetro, jardín o deporte; CLC2018 solo como contexto',
     150: 'Fracciones y disposición de huerta/vivienda, riego, laboreo y sellado; verificar toda alternativa',
-    161: 'Vía lineal o complejo ferroviario; firme; CLC 122 no distingue perfiles',
+    161: '12200 provisional; 12210/12220 con fuente. Firme, tipo, cubierta, geometría, fecha y fracciones; BTN/IGR lineal no mide sellado; no inferir 33300 por suelo sin asfalto.',
     162: 'Recinto portuario; agua separada solo con fracción o geometría acreditada',
     163: 'Pista sellada, actividad y perímetro; alternativas no selladas requieren fuente',
     171: 'Servicio técnico, producción o depuración; CLC 121 no distingue filas',
@@ -81,6 +81,10 @@ def rows():
             row[5] = RURAL_GUIDANCE + ' ' + ARTIFICIAL_STATE_GUIDANCE
         if row[0] in ('121','122'):
             row[5] = OPEN_URBAN_GUIDANCE
+        if int(row[0]) in ROAD_COVERS:
+            row[5] = ROAD_GUIDANCE
+        if row[0] == '104':
+            row[5] += ' Con uso de transporte, justificar recinto, firme y fecha antes de calcular.'
         if row[0] == '121':
             row[5] += ' CODIIGE 113/121 solo como componentes de un recinto funcional acreditado.'
         # A reverse link to a complex is conditional, not standalone cover.
@@ -197,6 +201,35 @@ def native_rural_rows():
     ]
     rows = []
     for sig,description in scenarios:
+        c = str(sig[0]); label = f'{NAMES[c]}, {description}; supervisar'
+        keys = candidate_keys(sig)
+        if not keys:
+            rows.append([c,label,'—','—','Sin propuesta; identificar cubierta',*(None,)*8,'—'])
+        for k in keys:
+            r=RULES[k]
+            rows.append([c,label,k,r.code,r.label,*r.flat.values,*r.steep.values,r.steep.tillage])
+    return rows
+
+
+def native_road_rows():
+    """Illustrative native signatures, not a reconstruction from WFS 161."""
+    scenarios = [
+        ((140,(),(4111,)), 'uso 4111, vía sin tipo ni firme identificado'),
+        ((140,(),(4122,)), 'uso 4122, posible complejo ferroviario'),
+        ((142,(),(4111,)), 'uso 4111, carretera no asegura firme'),
+        ((143,(),(5000,)), 'uso residencial no convierte una calle en tejido'),
+        ((144,(),(4111,)), 'uso 4111, incluye sendero no tratado'),
+        ((144,(),(4122,)), 'parcela ferroviaria no convierte camino en complejo'),
+        ((144,(),(1200,)), 'uso forestal no acredita firme ni vegetación'),
+        ((144,(26,)), 'camino abandonado, identificar cubierta actual'),
+        ((142,(28,)), 'carretera en obra activa'),
+        ((140,(26,28)), 'estados contradictorios'),
+        ((104,(),(4112,)), 'pavimento de estacionamiento, verificar recinto'),
+        ((104,(),(4113,)), 'pavimento de área de servicio, verificar recinto'),
+        ((104,(),(4122,)), 'pavimento en parcela de infraestructura ferroviaria'),
+    ]
+    rows = []
+    for sig, description in scenarios:
         c = str(sig[0]); label = f'{NAMES[c]}, {description}; supervisar'
         keys = candidate_keys(sig)
         if not keys:

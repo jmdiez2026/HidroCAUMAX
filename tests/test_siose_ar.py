@@ -8,6 +8,29 @@ from caumax_consulta.internal_po import compute_internal_po
 
 
 class SioseTests(unittest.TestCase):
+    def test_native_road_cover_does_not_inherit_parcel_use_or_unsealed_profile(self):
+        from caumax_consulta.siose_ar import candidate_keys, native_review_required, road_review
+        from caumax_consulta.siose_wfs_crosswalk import native_road_rows, rows
+        for cov in (140,142,143,144):
+            for use in ((),(4111,),(5000,),(1200,)):
+                sig=(cov,(),use)
+                self.assertEqual(candidate_keys(sig),['12200'])
+                self.assertTrue(native_review_required(sig))
+                self.assertIsNone(propose(sig)[1])
+        for cov in (142,143,144):
+            self.assertEqual(candidate_keys((cov,(),(4122,))),['12200'])
+        self.assertEqual(candidate_keys((140,(),(4122,))),['12220','12200'])
+        self.assertTrue(road_review((104,(),(4112,))))
+        self.assertFalse(road_review((104,(),(1120,))))
+        self.assertFalse(road_review((141,())))
+        self.assertTrue(road_review((142,(28,))))
+        self.assertEqual(candidate_keys((142,(28,))),['13300'])
+        self.assertEqual(candidate_keys((140,(26,28))),[])
+        self.assertEqual(propose((141,()))[1],'12210')
+        native=rows()[2]
+        self.assertIn('condicionada',next(row for row in native if row[0]=='144')[5])
+        self.assertEqual(len(native_road_rows()),21)
+
     def test_rural_uses_and_unidentified_urban_cover(self):
         from caumax_consulta.siose_ar import candidate_keys, native_review_required, conflicts, ATTRS
         from caumax_consulta.siose_wfs_crosswalk import NATIVE, rows

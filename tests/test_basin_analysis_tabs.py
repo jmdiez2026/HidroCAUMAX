@@ -410,6 +410,44 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 self.assertEqual(decision_status(airport[0],selected[airport],notes[airport]),'supervisada')
                 self.assertEqual(notes[railway],'Ficha documental sintética 2017')
 
+    def test_siose_linear_road_review_in_both_modes(self):
+        from caumax_consulta.siose_ar_dialog import review
+        from caumax_consulta.siose_wfs import tagged, decision_status
+        from qgis.PyQt.QtWidgets import QDialog, QTableWidget, QDialogButtonBox, QMessageBox
+        web=(tagged(161),()); path=(144,(),(4111,)); street=(143,(),(5000,))
+        inventory=({}, {}, {web:5000.,path:3000.,street:2000.},10000.)
+        old={web:'12220',path:'33300',street:'11200'}
+        result={web:'12220',path:'12200',street:'12200'}
+        def inspect(dlg):
+            table=dlg.findChild(QTableWidget)
+            boxes=[table.cellWidget(i,3) for i in range(3)]
+            self.assertEqual(boxes[0].currentData(),'12200')
+            self.assertIsNone(boxes[1].currentData())
+            self.assertIsNone(boxes[2].currentData())
+            for i,rule in enumerate(result.values()):
+                boxes[i].setCurrentIndex(boxes[i].findData(rule))
+                self.assertTrue(table.cellWidget(i,5).property('required'))
+            with patch.object(QMessageBox,'warning'):
+                dlg.findChild(QDialogButtonBox).button(QDialogButtonBox.Ok).click()
+                self.assertNotEqual(dlg.result(),QDialog.Accepted)
+            field=table.cellWidget(1,5)
+            field.setText('Ficha sintética de vía, firme, geometría y fecha 2017')
+            boxes[1].setCurrentIndex(boxes[1].findData('33300'))
+            self.assertEqual(field.text(),'')
+            boxes[1].setCurrentIndex(boxes[1].findData('12200'))
+            self.assertIn('Ficha sintética',field.text())
+            for i in (0,2):
+                table.cellWidget(i,5).setText('Ficha sintética de tipo de vía y firme, geometría y fecha 2017')
+            dlg.findChild(QDialogButtonBox).button(QDialogButtonBox.Ok).click()
+            return dlg.result()
+        for dialog in self.dialogs:
+            with self.subTest(source=dialog.query.source_kind),patch.object(QDialog,'exec_',inspect):
+                notes={}
+                selected=review(dialog,inventory,notes,approved=old,
+                    prior_reasons={web:'Auxiliar WFS · CLC2018',path:'',street:''})
+                self.assertEqual(selected,result)
+                self.assertEqual(decision_status(web[0],selected[web],notes[web]),'supervisada')
+
     def test_siose_rural_review_in_both_modes(self):
         from caumax_consulta.siose_ar_dialog import review
         from caumax_consulta.siose_wfs import tagged, decision_status

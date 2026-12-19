@@ -31,8 +31,8 @@ SUGGEST = {
     122: '',  # ZAB: no identified cover, sometimes a cross-source discrepancy.
     140: '12200',
     142: '12200',
-    143: '12200 11100 11200',
-    144: '12200 33300',
+    143: '12200',  # An urban road component is not an entire urban fabric.
+    144: '12200',  # Conditional network analogue, not a naturally sparsely vegetated area.
     145: '12200 12220',  # Lineal no equivale a estación o complejo ferroviario.
     200: '21100 21200 24100',
     210: '21100 21210',
@@ -182,6 +182,21 @@ RAIL_GUIDANCE = ('145 nativo · vías de tren y terreno asociado. 12200 para ví
                  '12220 solo para complejo ferroviario (estación/cochera). El uso 4121 distingue '
                  'la vía del 4122 de infraestructura; comprobar geometría y fecha.')
 
+ROAD_COVERS = frozenset((140,142,143,144))
+ROAD_USES = frozenset((4111,4112,4113,4121,4122,4150))
+ROAD_GUIDANCE = ('140/142/143/144 no aseguran firme sellado; 144 incluye caminos y sendas naturales. '
+    '12200 (1 mm A–D) es analogía funcional condicionada, no medida de infiltración; no deducir 33300 '
+    'por ausencia de asfalto, ni 11200 por una calle. 12220 solo en un complejo ferroviario acreditado. '
+    '4111 incluye vías y terrenos asociados; 4112/4113 son estacionamiento/servicio, no firme. '
+    'Verificar firme, cubierta, compactación, drenaje, geometría, fecha y fuente. Una línea BTN/IGR '
+    'no acredita superficie ni fracción pavimentada.')
+
+
+def road_review(key):
+    cov = key[0]
+    uses = key[2] if len(key)>2 else ()
+    return cov in ROAD_COVERS or (cov == 104 and bool(set(uses) & ROAD_USES))
+
 
 def crop_group(key):
     return key[3] if len(key)>3 else None
@@ -301,7 +316,7 @@ def native_review_required(key):
     # All choices for indivisible associations and unknown abandoned
     # crops need evidence, including on an automatic resolution change.
     return bool(abandoned_woody_crop(key) or woody_association(key)
-                or unidentified_abandoned_crop(key) or protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key) or dehesa_review(key) or rural_review(key) or artificial_state_review(key) or open_urban_review(key) or key[0] == 280)
+                or unidentified_abandoned_crop(key) or protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key) or dehesa_review(key) or rural_review(key) or artificial_state_review(key) or open_urban_review(key) or road_review(key) or key[0] == 280)
 
 
 def _association_candidates(cov, regime=None, *, abandoned=False):
@@ -548,8 +563,12 @@ def _propose_cover(key):
         # A parcel's principal activity does not erase its green cover or transport network.
         if cov in (102,112):
             context = [c for c in context if c.startswith('14')]
-        if cov in (140,142,143,144,145):
+        if cov in (140,145):
             context = [c for c in context if c.startswith('122')]
+        elif cov in (142,143,144):
+            # A railway-service or motorway use of the parcel cannot
+            # turn an identified separate footpath/road into that complex.
+            context = [c for c in context if c == '12200']
         codes = list(dict.fromkeys(context + codes))
     return codes, None
 
