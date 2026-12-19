@@ -1,3 +1,10 @@
+# HidroCAUMAX 1.0.242 · Rediseño del panel Clark/ModClark (19/12/2026)
+
+- Se reorganiza la entrada del episodio en dos paneles apilados y a todo el ancho: «Configuración del modelo» y «Pluviograma de cálculo».
+- La configuración integra métodos, Tc/C/K, fecha y hora de inicio/final, parámetros de lluvia manual, intervalo de cómputo, clases de isocronas, recesión y fin de simulación en una rejilla compacta de cuatro columnas.
+- El pluviograma dispone a la izquierda el selector de origen, resumen, opción acumulada y gráfico; a la derecha, tabla editable y acciones para vaciar/pegar datos. Se conservan las señales de sincronización entre tabla y gráfico.
+- Se amplía moderadamente el espacio vertical asignado a la entrada para mostrar ambas secciones sin el diseño anterior en dos columnas. Sin cambios en las ecuaciones ni en los datos de cálculo.
+
 # HidroCAUMAX 1.0.241 · ModClark único y precisión del intervalo (19/12/2026)
 
 - Se elimina la opción «ModClark · P₀ distribuido» con almacenamiento K uniforme. Queda una sola casilla, «ModClark distribuido», que ejecuta la formulación espacial: P₀ por celda, traslado D8 y Kᵢ = C · tᵢ, con tᵢ = Tc · Dᵢ/Dmáx.
