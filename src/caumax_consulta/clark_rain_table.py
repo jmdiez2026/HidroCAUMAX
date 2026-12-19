@@ -2,7 +2,7 @@
 from datetime import timedelta
 import re
 from qgis.PyQt.QtCore import Qt,pyqtSignal
-from qgis.PyQt.QtGui import QKeySequence
+from qgis.PyQt.QtGui import QKeySequence,QColor
 from qgis.PyQt.QtWidgets import QApplication,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView,QStyledItemDelegate
 from .clark_engine import MAX_STEPS,_number
 
@@ -21,7 +21,7 @@ class RainDepthDelegate(QStyledItemDelegate):
 class RainTable(QTableWidget):
     changed=pyqtSignal()
     def __init__(self,parent=None):
-        super().__init__(20,2,parent)
+        super().__init__(0,2,parent)
         self.setHorizontalHeaderLabels(['Fecha/hora final','Precipitación (mm)'])
         self.setItemDelegateForColumn(1,RainDepthDelegate(self))
         self.horizontalHeaderItem(1).setToolTip('Precipitación del intervalo en mm. Se muestran dos decimales sin redondear los datos del cálculo.')
@@ -32,6 +32,8 @@ class RainTable(QTableWidget):
         self.setMinimumHeight(155)
         self._manual=True
         self._manual_rows=[]
+        self._start=None
+        self._fill([],20)
         self.itemChanged.connect(lambda *_:self.changed.emit())
 
     def _value(self,r,c):
@@ -39,23 +41,52 @@ class RainTable(QTableWidget):
         return item.text().strip() if item is not None else ''
 
     def _rows(self):
-        return [(self._value(r,0),self._value(r,1)) for r in range(self.rowCount())]
+        # Row zero is only the time origin, never an interval or a pasted value.
+        return [(self._value(r,0),self._value(r,1)) for r in range(1,self.rowCount())]
+
+    def interval_rows(self):
+        """Map compact parsed intervals back to their physical table rows."""
+        return tuple(r for r in range(1,self.rowCount()) if self._value(r,0) or self._value(r,1))
+
+    def _set_input_count(self,count):
+        self.setRowCount(count+1)
+        for row in range(self.rowCount()):
+            if self.verticalHeaderItem(row) is None:
+                self.setVerticalHeaderItem(row,QTableWidgetItem(str(row)))
+
+    def _write_start(self):
+        stamp=self._start.strftime('%d/%m/%Y %H:%M:%S') if self._start else ''
+        for col,value in enumerate((stamp,'')):
+            item=QTableWidgetItem(value)
+            item.setBackground(QColor('#e3e3e3'))
+            item.setForeground(QColor('#626262'))
+            item.setFlags(Qt.ItemIsEnabled)
+            item.setToolTip('Inicio del episodio. No representa un intervalo ni aporta precipitación.')
+            self.setItem(0,col,item)
+
+    def set_start(self,start):
+        if start==self._start:return
+        self._start=start
+        blocked=self.blockSignals(True)
+        try:self._write_start()
+        finally:self.blockSignals(blocked)
 
     def _fill(self,rows,count):
-        self.blockSignals(True)
+        blocked=self.blockSignals(True)
         try:
-            self.clearContents();self.setRowCount(count)
-            for i,row in enumerate(rows):
+            self.clearContents();self._set_input_count(count);self._write_start()
+            for i,row in enumerate(rows,1):
                 for j,value in enumerate(row):
                     if value:
                         item=QTableWidgetItem(value)
                         if j==1:item.setTextAlignment(Qt.AlignRight|Qt.AlignVCenter)
                         self.setItem(i,j,item)
-        finally:self.blockSignals(False)
+        finally:self.blockSignals(blocked)
 
     def set_manual(self,manual,ends=(),depths=(),start=None):
-        if self._manual:self._manual_rows=self._rows()
-        self._manual=manual
+        was_manual=self._manual
+        if was_manual:self._manual_rows=self._rows()
+        self._manual=manual;self._start=start
         if manual:
             self._fill(self._manual_rows,max(20,len(self._manual_rows)))
         else:
@@ -63,13 +94,14 @@ class RainTable(QTableWidget):
                    decimal(v,6).rstrip('0').rstrip(',')) for t,v in zip(ends,depths)]
             self._fill(rows,len(rows))
         self.setEditTriggers(QAbstractItemView.AllEditTriggers if manual else QAbstractItemView.NoEditTriggers)
+        if manual and (not was_manual or self.currentRow()<1):self.setCurrentCell(1,0)
 
     def add_rows(self):
-        if self._manual:self.setRowCount(min(MAX_STEPS,self.rowCount()+20))
+        if self._manual:self._set_input_count(min(MAX_STEPS,self.rowCount()-1+20))
 
     def clear_rain(self):
         if self._manual:
-            self._fill([],20);self._manual_rows=[];self.changed.emit()
+            self._fill([],20);self._manual_rows=[];self.setCurrentCell(1,0);self.changed.emit()
 
     def text_for_parse(self):
         rows=[(d,r) for d,r in self._rows() if d or r]
@@ -93,11 +125,11 @@ class RainTable(QTableWidget):
             if len(parts)==1:parts=['',parts[0]]
             if len(parts)!=2:raise ValueError('Pegue una columna de lluvia o dos: fecha/hora y lluvia.')
             rows.append(parts)
-        start=max(0,self.currentRow())
-        if start+len(rows)>MAX_STEPS:raise ValueError('Demasiadas filas de lluvia.')
+        start=max(1,self.currentRow())
+        if start-1+len(rows)>MAX_STEPS:raise ValueError('Demasiadas filas de lluvia.')
         self.blockSignals(True)
         try:
-            self.setRowCount(max(self.rowCount(),start+len(rows)))
+            self._set_input_count(max(self.rowCount()-1,start-1+len(rows)))
             for i,row in enumerate(rows,start):
                 for j,value in enumerate(row):
                     item=QTableWidgetItem(value)
@@ -110,7 +142,8 @@ class RainTable(QTableWidget):
         if event.matches(QKeySequence.Copy):
             indexes=self.selectedIndexes()
             if indexes:
-                r0,r1=min(i.row() for i in indexes),max(i.row() for i in indexes)
+                r0,r1=max(1,min(i.row() for i in indexes)),max(i.row() for i in indexes)
+                if r0>r1:return
                 c0,c1=min(i.column() for i in indexes),max(i.column() for i in indexes)
                 QApplication.clipboard().setText('\n'.join('\t'.join(self._value(r,c)
                     for c in range(c0,c1+1)) for r in range(r0,r1+1)))
@@ -122,12 +155,13 @@ class RainTable(QTableWidget):
                 QMessageBox.warning(self,'Pluviograma',str(error))
             return
         if self._manual and event.key() in (Qt.Key_Delete,Qt.Key_Backspace):
-            for i in self.selectedIndexes():self.setItem(i.row(),i.column(),QTableWidgetItem(''))
+            for i in self.selectedIndexes():
+                if i.row()>0:self.setItem(i.row(),i.column(),QTableWidgetItem(''))
             return
         super().keyPressEvent(event)
 
 from qgis.PyQt.QtCore import QRectF,QPointF
-from qgis.PyQt.QtGui import QPainter,QColor,QPen,QPainterPath
+from qgis.PyQt.QtGui import QPainter,QPen,QPainterPath
 from qgis.PyQt.QtWidgets import QWidget
 import numpy as np
 

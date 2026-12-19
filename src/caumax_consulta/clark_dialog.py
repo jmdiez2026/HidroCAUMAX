@@ -170,8 +170,9 @@ class ClarkDialog(QDialog):
         self.rain_preview=RainPreview();s.addWidget(self.rain_preview)
         self.rain_cumulative.toggled.connect(self.rain_preview.set_cumulative)
         self.rain_table=RainTable();s.addWidget(self.rain_table,1)
-        self.rain_preview.rowHovered.connect(lambda row:self._link_plot_row(self.rain_table,row))
-        self.rain_table.currentCellChanged.connect(lambda row,*_:self.rain_preview.set_row(row))
+        self._rain_plot_rows=();self._rain_row_index={}
+        self.rain_preview.rowHovered.connect(self._link_rain_plot_row)
+        self.rain_table.currentCellChanged.connect(self._link_rain_table_row)
         rain_actions=QHBoxLayout()
         self.rain_add=QPushButton('Añadir filas');self.rain_add.clicked.connect(self.rain_table.add_rows)
         self.rain_clear=QPushButton('Vaciar');self.rain_clear.clicked.connect(self.rain_table.clear_rain)
@@ -360,15 +361,27 @@ class ClarkDialog(QDialog):
         else:self._refresh_rain_preview()
 
     def _refresh_rain_preview(self,*_):
+        self.rain_table.set_start(_datetime(self.start))
+        self._rain_plot_rows=();self._rain_row_index={}
         try:
             ends,depths,label=self.storm_data()
             duration=np.diff(np.r_[0.,ends])/3600
             intensity=np.asarray(depths)/duration
+            self._rain_plot_rows=self.rain_table.interval_rows()
+            self._rain_row_index={row:i for i,row in enumerate(self._rain_plot_rows)}
             self.rain_preview.set_rain(ends,depths)
+            self._link_rain_table_row(self.rain_table.currentRow())
             self.storm_summary.setText(f'{label}\n{len(depths)} intervalos · {_fmt(sum(depths))} mm · {_fmt(ends[-1]/3600)} h · I máx. {_fmt(float(intensity.max()))} mm/h')
         except (ValueError,TypeError,ArithmeticError) as error:
             self.rain_preview.set_rain((),())
             self.storm_summary.setText(str(error))
+
+    def _link_rain_plot_row(self,row):
+        if 0<=row<len(self._rain_plot_rows):
+            self._link_plot_row(self.rain_table,self._rain_plot_rows[row])
+
+    def _link_rain_table_row(self,row,*_):
+        self.rain_preview.set_row(self._rain_row_index.get(row,-1))
 
     @staticmethod
     def _link_plot_row(table,row):

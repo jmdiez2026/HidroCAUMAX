@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.233 · Inicio del pluviograma de Clark/ModClark (19/12/2026)
+
+- La tabla de precipitación incorpora la fila gris 0 con la fecha/hora de inicio y precipitación vacía. Es informativa y no editable; no cuenta como intervalo ni se incluye en el copiado, pegado o cálculo de lluvia. Se actualiza al cambiar el inicio en ambos modos.
+- Mantiene la numeración temporal y la correspondencia entre gráfico y tabla, incluso cuando hay filas de entrada manual vacías intermedias.
+
 # HidroCAUMAX 1.0.232 · Precisión visible de Clark/ModClark (19/12/2026)
 
 - Tc, C y R muestran tres decimales con coma. R se sigue calculando como C·Tc a partir de los valores editables; sólo su presentación se redondea a tres decimales.
