@@ -872,6 +872,9 @@ class SioseControls:
     def ensure_preview(self):
         if not self.controller or self.w.selected_po_source()!='siose':
             return
+        auto = getattr(self.parent, '_po_auto_preview', None)
+        if auto is not None and auto.removed_by_user('siose'):
+            return
         state=self.w.snapshot() or {}
         info=state.get('po_siose_info',{})
         stats=state.get('po_siose_result') or {}
@@ -884,10 +887,6 @@ class SioseControls:
         if current.is_file() and (wanted==info.get('buffer_metres') or stats.get('edited_clip_path')):
             if not layer:
                 self.display(current,info.get('buffer_metres',0))
-            else:
-                node=self.project.layerTreeRoot().findLayer(layer.id())
-                if node:
-                    node.setItemVisibilityChecked(True)
             self.show_buffer()
             return
         if wanted and wanted!=info.get('buffer_metres'):
@@ -934,6 +933,9 @@ class SioseControls:
     def recortar(self):
         if self.w.selected_po_source()!='siose':
             return
+        auto = getattr(self.parent, '_po_auto_preview', None)
+        if auto is not None:
+            auto.resume('siose')
         info=(self.w._state or {}).get('po_siose_info',{})
         wanted=self.distance.value() if self.buffer.isChecked() else 0
         if info and (not wanted or wanted==info.get('buffer_metres')):
@@ -1031,6 +1033,14 @@ class SioseControls:
         self.w._apply(state)
 
     def display(self,clip,metres,*,generated=False):
+        auto = getattr(self.parent, '_po_auto_preview', None)
+        if auto is not None and auto.removed_by_user('siose'):
+            # Preserve the calculated pixels and statistics, without undoing
+            # the user's decision to remove the view from the map.
+            if generated:
+                from .generated_cleanup import register_dataset
+                register_dataset(clip, project=self.project)
+            return
         from .po_style import apply_raster_style
         from .po_clip import CLIP_PATH_PROPERTY, CLIP_VIEW_FILES_PROPERTY, BUFFER_METRES_PROPERTY
         from .po_clip import clip_layer_path

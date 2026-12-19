@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.210 · Prioridad de la eliminación manual de recortes P₀ (19/12/2026)
+
+- Si el usuario elimina manualmente un recorte P₀ del árbol de QGIS, no se vuelve a crear automáticamente mientras siga abierta la consulta, aunque se actualicen otros datos.
+- Se conserva el P₀ calculado y su ráster de origen. Para volver a mostrar el recorte, basta pulsar explícitamente la casilla de la fuente correspondiente o su acción Recortar.
+- Se distingue la eliminación manual del reemplazo o retirada interna de vistas. La supresión se aplica a las cuatro fuentes P₀; se respeta asimismo la visibilidad manual de la vista existente durante las actualizaciones ordinarias.
+
 # HidroCAUMAX 1.0.209 · Escalas, plegado y orden de la cartografía de referencia (19/12/2026)
 
 - Los encabezados de usos del suelo identifican SIOSE-AR (1:1.000-5.000) y CLC2000 (1:100.000).
