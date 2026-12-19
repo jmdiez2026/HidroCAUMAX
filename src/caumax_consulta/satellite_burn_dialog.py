@@ -6,10 +6,11 @@ import numpy as np
 from qgis.PyQt.QtCore import Qt, QPointF, QRectF, QUrl
 from qgis.PyQt.QtGui import QColor, QImage, QPixmap, QPen, QBrush, QPolygonF, QDesktopServices
 from qgis.PyQt.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QComboBox, QMessageBox, QFileDialog, QGraphicsView, QGraphicsScene, QGraphicsItem, QInputDialog)
+    QComboBox, QCheckBox, QMessageBox, QFileDialog, QGraphicsView, QGraphicsScene, QGraphicsItem, QInputDialog)
 from qgis.core import QgsApplication
 from .satellite_firms_dialog import FirmsOptions, FirmsTask, EmsTask
 from .satellite_burn_classification import BASIC_CLASSES
+from .satellite_burn_background import BackgroundTask,background_selection
 from .satellite_burn_review import BurnReview, EXCLUDED, NO_DATA
 from .satellite_burn_io import BASIC_COLORS as COLORS, EXCLUDED_COLOR, export_review, load_review, validate_reference, reopen_saved, validate_vector_reference
 
@@ -48,6 +49,11 @@ class _RasterEditor(QGraphicsView):
         self.setScene(QGraphicsScene(self))
         self._margin_item = self.scene().addRect(QRectF(), QPen(Qt.NoPen), QBrush(QColor(*EDITOR_GREY)))
         self._margin_item.setZValue(-1)
+        self._background_item = self.scene().addPixmap(QPixmap())
+        self._background_item.setZValue(-.5)
+        self._background_item.setTransformationMode(Qt.SmoothTransformation)
+        self._background_item.hide()
+        self._background_visible=False
         self._image_item = self.scene().addPixmap(QPixmap())
         self._polygon = self.scene().addPolygon(QPolygonF(), QPen(QColor('#ffffff'), 0))
         self._polygon.setZValue(1)
@@ -55,7 +61,7 @@ class _RasterEditor(QGraphicsView):
         self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
         self.refresh()
 
-    def refresh(self):
+    def refresh(self, notify=True):
         classes = self.review.automatic if self.view_kind == 'automatic' else self.review.reviewed
         h, w = classes.shape
         rgb = np.empty((h, w, 3), dtype=np.uint8)
@@ -66,7 +72,13 @@ class _RasterEditor(QGraphicsView):
         if self.view_kind == 'status':
             for code, colour in enumerate(((180,180,180), (56,150,81), (58,92,181))):
                 rgb[(self.review.status == code) & (classes != NO_DATA)] = colour
-        image = QImage(rgb.data, w, h, 3*w, QImage.Format_RGB888).copy()
+        if self._background_visible:
+            rgba=np.empty((h,w,4),dtype=np.uint8)
+            rgba[:,:,:3]=rgb
+            rgba[:,:,3]=np.where(classes==NO_DATA,0,180)
+            image=QImage(rgba.data,w,h,4*w,QImage.Format_RGBA8888).copy()
+        else:
+            image = QImage(rgb.data, w, h, 3*w, QImage.Format_RGB888).copy()
         self._image_item.setPixmap(QPixmap.fromImage(image))
         # Extend only the drawing canvas; never move, resize or pad the data grid.
         # Both dimensions have 20% space on either side, with a small minimum
@@ -76,7 +88,21 @@ class _RasterEditor(QGraphicsView):
         canvas = QRectF(-mx, -my, w + 2 * mx, h + 2 * my)
         self._margin_item.setRect(canvas)
         self.setSceneRect(canvas)
-        self.changed()
+        if notify:self.changed()
+
+    def set_background(self,data,offset,factor):
+        rgba=np.ascontiguousarray(data.transpose(1,2,0))
+        h,w=rgba.shape[:2]
+        image=QImage(rgba.data,w,h,4*w,QImage.Format_RGBA8888).copy()
+        self._background_item.setPixmap(QPixmap.fromImage(image))
+        self._background_item.setPos(*offset)
+        self._background_item.setScale(factor)
+        self.show_background(True)
+
+    def show_background(self,visible):
+        self._background_visible=bool(visible and not self._background_item.pixmap().isNull())
+        self._background_item.setVisible(self._background_visible)
+        self.refresh(notify=False)
 
     def fit(self):
         self.fitInView(self.sceneRect(), Qt.KeepAspectRatio)
@@ -174,6 +200,8 @@ class BurnReviewDialog(QDialog):
         self.provenance = deepcopy(provenance or {})
         self._firms_task = None
         self._ems_task = None
+        self._background_task=None
+        self._background_day,self._background_ids,self._background_is_b=background_selection(self.output_folder,self.dates)
         self._context_dirty = False
         self._markers = []
         self._saved_history = 0
@@ -229,6 +257,10 @@ class BurnReviewDialog(QDialog):
         self.mode_hint = QLabel()
         row.addWidget(self.mode_hint)
         row.addStretch()
+        self.background_check=QCheckBox('Sentinel-2 · Color natural '+('B' if self._background_is_b else self._background_day))
+        self.background_check.setToolTip('Imagen de '+self._background_day+' bajo la clasificación. No modifica la revisión ni el P₀.')
+        self.background_check.toggled.connect(self._toggle_background)
+        row.addWidget(self.background_check)
         root.addLayout(row)
         root.addWidget(self.editor, 1); root.addWidget(self.status)
         self.view.currentIndexChanged.connect(self._view_changed)
@@ -264,6 +296,35 @@ class BurnReviewDialog(QDialog):
             self.po_panel = BurnPoPanel(self, basin_source)
             root.insertWidget(3, self.po_panel)
             self.finished.connect(self.po_panel.dispose)
+
+    def _toggle_background(self,checked):
+        if not checked:
+            if self._background_task is not None:
+                self._background_task.callback=None;self._background_task.cancel();self._background_task=None
+            self.background_check.setText('Sentinel-2 · Color natural '+('B' if self._background_is_b else self._background_day))
+            self.editor.show_background(False)
+            return
+        if not self.editor._background_item.pixmap().isNull():
+            self.editor.show_background(True);return
+        task=self._background_task=BackgroundTask(self.output_folder,self.grid,self._background_day,
+                                                  self._background_ids,self._background_finished)
+        self.background_check.setText('Descargando color natural B…')
+        task.progressChanged.connect(lambda value:self.background_check.setText(f'Color natural · {int(value)} %')
+            if self._background_task is task else None)
+        if not QgsApplication.taskManager().addTask(task):
+            self._background_task=None
+            self.background_check.setChecked(False)
+            QMessageBox.warning(self,'Fondo Sentinel-2','No se pudo iniciar la descarga.')
+
+    def _background_finished(self,task,ok):
+        if task is not self._background_task:return
+        self._background_task=None
+        self.background_check.setText('Sentinel-2 · Color natural '+('B' if self._background_is_b else self._background_day))
+        if ok and self.background_check.isChecked():
+            self.editor.set_background(*task.result)
+        elif self.background_check.isChecked():
+            self.background_check.setChecked(False)
+            if task.error:QMessageBox.warning(self,'Fondo Sentinel-2',task.error)
 
     @classmethod
     def from_saved(cls, folder, parent=None, *, basin_source=None):
@@ -559,6 +620,10 @@ class BurnReviewDialog(QDialog):
         return recovery
 
     def _cancel_tasks(self):
+        if self._background_task is not None:
+            self._background_task.callback=None
+            self._background_task.cancel()
+            self._background_task=None
         if self._firms_task is not None:
             self._firms_task.callback = None
             self._firms_task.cancel()

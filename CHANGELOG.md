@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.223 · Fondo Sentinel-2 e iconos forestales (19/12/2026)
+
+- Revisión de incendios: casilla opcional Sentinel-2 Color natural B, con imagen de la fecha exacta de B (incluso si se intercambian A/B) y las adquisiciones identificadas en el manifiesto. El fondo se extiende al margen visual, la clasificación se superpone con transparencia y se guarda un GeoTIFF de contexto en caché. Sin alteración de la propuesta, supervisión, máscaras ni P₀. Si no consta el manifiesto, se indica la fecha posterior; no se solicita una fecha alternativa.
+- Ámbito Forestal: seis iconos de producto, con tres modelos originales para cada uno y lámina de selección. Modelo A inicial provisional; Meteorología no cambia.
+- Pruebas Qt/GDAL de la fecha, caché y superposición de fondo, y de los seis iconos de cada producto.
+
 # HidroCAUMAX 1.0.222 · Comparación y animación Clark/ModClark (19/12/2026)
 
 - Pestaña Comparar hidrogramas: carga dos CSV de resultados (selecciona el método si contienen varios), curvas azules, tiempos desde el inicio de cada episodio, tabla sincronizada y sin interpolar datos.

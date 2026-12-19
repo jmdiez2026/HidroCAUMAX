@@ -20,6 +20,49 @@ class ReviewDialogTests(unittest.TestCase):
         cls.app = QgsApplication.instance() or QgsApplication([], False)
         cls.app.initQgis()
 
+    def test_sentinel_b_background_uses_exact_date_and_preserves_review(self):
+        import json,time
+        from caumax_consulta.satellite_burn_background import expanded_grid,load_background,background_selection
+        crs=osr.SpatialReference();crs.ImportFromEPSG(25830)
+        grid=dict(width=10,height=8,gt=(400000,20,0,4500000,0,-20),wkt=crs.ExportToWkt())
+        original=np.full((8,10),3,np.int8);original[:,0]=NO_DATA
+        dates=['2025-07-01','2025-08-01']
+        with tempfile.TemporaryDirectory() as temp:
+            folder=Path(temp)
+            (folder/'consulta.json').write_text(json.dumps({'observations':[
+                {'label':'A','day':dates[1]},
+                {'label':'B','day':dates[0],'acquisitions':[{'id':'exact-scene'}]}]}))
+            self.assertEqual(background_selection(folder,dates),(dates[0],('exact-scene',),True))
+            expanded,offset,factor=expanded_grid(grid)
+            scene={'date':dates[0],'items':[{'id':'exact-scene'},{'id':'another'}]}
+            rgba=np.full((4,expanded['height'],expanded['width']),150,np.uint8);rgba[3]=255
+            with patch('caumax_consulta.satellite_sentinel.search',return_value=[scene]) as search, \
+                    patch('caumax_consulta.satellite_sentinel.fetch',return_value=rgba) as fetch:
+                restored,off,scale=load_background(folder,grid,dates[0],('exact-scene',),lambda:False,lambda _:None)
+                np.testing.assert_array_equal(restored,rgba);self.assertEqual(off,offset);self.assertEqual(scale,factor)
+                args=search.call_args.args;self.assertEqual(args[2:4],(dates[0],dates[0]))
+                self.assertEqual(fetch.call_args.args[1]['items'],[{'id':'exact-scene'}])
+                self.assertFalse(fetch.call_args.args[3])
+                dialog=BurnReviewDialog(original,grid['gt'],grid['wkt'],folder,dates)
+                self.assertIn('Color natural B',dialog.background_check.text())
+                dialog.show();self.app.processEvents()
+                dialog.background_check.setChecked(True)
+                deadline=time.monotonic()+5
+                while dialog._background_task is not None and time.monotonic()<deadline:QTest.qWait(20)
+                self.assertIsNone(dialog._background_task)
+                self.assertTrue(dialog.editor._background_item.isVisible())
+                self.assertEqual(dialog.editor._image_item.pixmap().toImage().pixelColor(0,0).alpha(),0)
+                self.assertEqual(dialog.editor._image_item.pixmap().toImage().pixelColor(1,1).alpha(),180)
+                np.testing.assert_array_equal(dialog.review.automatic,original)
+                np.testing.assert_array_equal(dialog.review.reviewed,original)
+                dialog.background_check.setChecked(False)
+                self.assertFalse(dialog.editor._background_item.isVisible())
+                self.assertEqual(dialog.editor._image_item.pixmap().toImage().pixelColor(0,0).getRgb()[:3],EDITOR_GREY)
+                self.assertFalse(dialog.has_unsaved_changes())
+                dialog.close()
+                # The second request used the georeferenced cache.
+                self.assertEqual(fetch.call_count,1)
+
     def test_polygon_export_reopen_and_automatic_immutable(self):
         crs = osr.SpatialReference(); crs.ImportFromEPSG(25830)
         grid = dict(width=3, height=2, gt=(400000,20,0,4500000,0,-20), wkt=crs.ExportToWkt())

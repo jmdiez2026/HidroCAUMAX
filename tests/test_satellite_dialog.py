@@ -64,6 +64,19 @@ class DialogTests(unittest.TestCase):
         self.window.close()
         sip.delete(self.window)
 
+    def test_forest_products_have_distinct_icons(self):
+        d=self.d
+        self.assertEqual(d.source.currentIndex(),0)
+        self.assertEqual(d.product.count(),6)
+        icons=[d.product.itemIcon(i) for i in range(d.product.count())]
+        self.assertTrue(all(not icon.isNull() for icon in icons))
+        self.assertEqual(len({icon.cacheKey() for icon in icons}),6)
+        d.source.setCurrentIndex(1)
+        self.assertGreater(d.product.count(),6)
+        self.assertTrue(all(d.product.itemIcon(i).isNull() for i in range(d.product.count())))
+        d.source.setCurrentIndex(0)
+        self.assertTrue(all(not d.product.itemIcon(i).isNull() for i in range(d.product.count())))
+
     def test_burn_review_can_minimize_restore_and_preserve_pending_changes(self):
         d = self.d
         self.assertTrue(d.windowFlags() & Qt.WindowMinimizeButtonHint)

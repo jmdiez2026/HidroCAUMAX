@@ -3,8 +3,8 @@ from datetime import date
 from pathlib import Path
 
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import QDate, QLocale, QSignalBlocker, Qt, QTimer, QUrl
-from qgis.PyQt.QtGui import QColor, QDesktopServices
+from qgis.PyQt.QtCore import QDate, QLocale, QSignalBlocker, Qt, QTimer, QUrl, QSize
+from qgis.PyQt.QtGui import QColor, QDesktopServices, QIcon
 from qgis.PyQt.QtWidgets import (QCheckBox, QComboBox, QDateEdit, QDialog, QDoubleSpinBox,
     QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QMessageBox, QLabel, QLineEdit, QProgressBar,
     QPushButton, QScrollArea, QSizePolicy, QSpinBox, QVBoxLayout, QWidget)
@@ -203,6 +203,7 @@ class SatelliteDialog(QDialog):
         self.source = QComboBox()
         self.source.addItems(['Forestal', 'Meteorología'])
         self.product = _combo()
+        self.product.setIconSize(QSize(18,18))
         self.resolution = QComboBox()
         self.resolution.setToolTip('El primer valor conserva el máximo detalle disponible. La malla de salida '
                                    'no aumenta la resolución real del sensor.')
@@ -396,7 +397,10 @@ class SatelliteDialog(QDialog):
             self.product.clear()
             for provider in _SOURCES[self.source.currentIndex()]:
                 for item in provider.PRODUCTS:
-                    self.product.addItem(item['label'], item['id'])
+                    icon=Path(__file__).parent/'assets'/'satellite_products'/f"{item['id']}_a.svg"
+                    if self.source.currentIndex()==0 and icon.is_file():
+                        self.product.addItem(QIcon(str(icon)),item['label'],item['id'])
+                    else:self.product.addItem(item['label'], item['id'])
         self._product_changed()
 
     def _product_changed(self, *_):
