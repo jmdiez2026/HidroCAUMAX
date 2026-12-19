@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.239 · Ajustes de gráficos de hidrogramas (19/12/2026)
+
+- El pluviograma identifica el eje vertical como «Volumen (mm)» y muestra sus marcas con un máximo de un decimal. Las columnas de lluvia usan azul más intenso; la escorrentía efectiva común a Clark y ModClark se representa una sola vez en rojo vivo y con una única entrada «Escorrentía» en la leyenda.
+- El gráfico inferior identifica el eje como «Caudal (m³/s)» y limita las etiquetas numéricas a enteros o un decimal. Se mantienen las curvas y leyendas diferenciadas de los hidrogramas Clark y ModClark.
+- Cambio exclusivamente visual: no altera pluviograma, pérdidas, traslado, laminación, ordenadas ni resultados hidrológicos.
+
 # HidroCAUMAX 1.0.238 · ModClark Kᵢ distribuido y tiempo de viaje D8 (19/12/2026)
 
 - Cuarta opción experimental, desactivada inicialmente. P₀ por celda, tᵢ = Tc · Dᵢ/Dmáx y Kᵢ = C · tᵢ. Embalse lineal trapezoidal por celda con subpasos locales cuando Δt > 2Kᵢ. El cierre sin almacenamiento aporta directamente. Los caudales son medias de intervalo.

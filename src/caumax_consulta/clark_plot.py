@@ -9,10 +9,14 @@ from .clark_output import NAMES
 
 COLORS={'clark':'#135eae','clark_d8':'#287cce','modclark_ki':'#0088bb','modclark':'#133d7e'}
 STYLES={'clark':Qt.SolidLine,'clark_d8':Qt.DashLine,'modclark_ki':Qt.DashDotLine,'modclark':Qt.DotLine}
-RAIN='#82b9db'
-EXCESS={'clark':'#d63434','clark_d8':'#f26b5b','modclark_ki':'#a71929','modclark':'#a71929'}
+RAIN='#1769b5'
+RUNOFF='#ff2028'
 
 def fmt(value,dec=2):return f'{value:.{dec}f}'.replace('.',',')
+
+def axis_fmt(value):
+    """Axis labels with at most one decimal and Spanish decimal separator."""
+    return f'{value:.1f}'.rstrip('0').rstrip('.').replace('.',',')
 
 
 class HydrographPlot(QWidget):
@@ -35,9 +39,9 @@ class HydrographPlot(QWidget):
     def mouseMoveEvent(self,event):
         if not self.result:return
         x=event.pos().x()
-        if 62<=x<=self.width()-24:
+        if 78<=x<=self.width()-24:
             r=self.result;n=len(r['rain'])
-            i=min(n-1,max(0,int(n*(x-62)/max(1,self.width()-86))))
+            i=min(n-1,max(0,int(n*(x-78)/max(1,self.width()-102))))
             at=r['event'].start+timedelta(seconds=(i+.5)*r['event'].step_seconds)
             self.set_row(i);self.rowHovered.emit(i)
             lines=[at.strftime('%d/%m/%Y %H:%M:%S'),f"Lluvia: {fmt(r['rain'][i],3)} mm"]
@@ -62,15 +66,19 @@ class HydrographPlot(QWidget):
             return
         r=self.result;dt=r['event'].step_seconds;n=len(r['rain'])
         hours=n*dt/3600
-        left,right=62,self.width()-24
+        left,right=78,self.width()-24
         upper=QRectF(left,50,right-left,max(85,self.height()*.28))
         lower=QRectF(left,upper.bottom()+34,right-left,max(95,self.height()-upper.bottom()-91))
         width=upper.width()
         legend_x=left
-        for color,label in ((RAIN,'Lluvia total'),*((EXCESS[m],'Escorrentía '+('ModClark' if m.startswith('modclark') else 'Clark')) for m in r['methods'] if (m!='clark_d8' or 'clark' not in r['methods']) and (m!='modclark_ki' or 'modclark' not in r['methods']))):
+        legend_items=[(RAIN,'Lluvia total')]
+        if r['methods']:
+            # Effective rainfall is calculated once from P₀ and is common to
+            # Clark and ModClark; do not duplicate it in the legend.
+            legend_items.append((RUNOFF,'Escorrentía'))
+        for color,label in legend_items:
             p.fillRect(QRectF(legend_x,9,13,10),QColor(color));p.setPen(QColor('#334553'))
             p.drawText(QPointF(legend_x+17,19),label);legend_x+=p.fontMetrics().horizontalAdvance(label)+34
-        p.setPen(QColor('#334553'));p.drawText(QPointF(left,42),'Precipitación / Escorrentía (mm por intervalo)')
         rainmax=max(.01,float(np.max(r['rain'])),*(float(np.max(v['excess_mm'])) for v in r['methods'].values()))
         qmax=max(.01,*(float(np.max(v['q'])) for v in r['methods'].values()))
         # Five grid lines, numeric ticks, inverted hyetograph.
@@ -81,7 +89,7 @@ class HydrographPlot(QWidget):
                 p.drawLine(QPointF(left,y),QPointF(right,y))
                 value=maximum*(ratio if invert else 1-ratio)
                 p.setPen(QColor('#45616e'))
-                p.drawText(QRectF(2,y-8,left-8,16),Qt.AlignRight|Qt.AlignVCenter,fmt(value))
+                p.drawText(QRectF(18,y-8,left-26,16),Qt.AlignRight|Qt.AlignVCenter,axis_fmt(value))
                 p.setPen(QPen(QColor('#dce6eb'),1))
             ticks=max(1,int(math.ceil(hours*60/self.axis_minutes)))
             stride=max(1,math.ceil(ticks/500))
@@ -91,6 +99,12 @@ class HydrographPlot(QWidget):
                 x=left+width*fraction
                 p.drawLine(QPointF(x,rect.top()),QPointF(x,rect.bottom()))
             p.setPen(QPen(QColor('#6f8b96'),1));p.drawRect(rect)
+
+        # Vertical axis titles; numeric tick labels remain horizontal.
+        for rect,label in ((upper,'Volumen (mm)'),(lower,'Caudal (m³/s)')):
+            p.save();p.translate(11,rect.center().y());p.rotate(-90)
+            p.drawText(QRectF(-rect.height()/2,-10,rect.height(),20),Qt.AlignCenter,label)
+            p.restore()
 
         # Bin only the drawing when there are more intervals than pixels.
         # The CSV/model retains the original computational ordinates.
@@ -102,13 +116,12 @@ class HydrographPlot(QWidget):
             x=left+width*a/n;barw=max(1.,width*(b-a)/n)
             height=float(np.max(r['rain'][a:b]))/rainmax*upper.height()
             p.fillRect(QRectF(x,upper.top(),barw,height),QColor(RAIN))
-            effective=[(m,v) for m,v in r['methods'].items() if m!='modclark_ki' or 'modclark' not in r['methods']]
-            for j,(m,v) in enumerate(effective):
-                if m=='clark_d8' and 'clark' in r['methods']:continue
-                vv=float(np.max(v['excess_mm'][a:b]))/rainmax*upper.height()
-                bw=barw/max(1,len(effective))
-                p.fillRect(QRectF(x+j*bw,upper.top(),max(1,bw),vv),QColor(EXCESS[m]))
-        p.setPen(QColor('#334553'));p.drawText(QPointF(left,lower.top()-11),'Caudal de escorrentía directa (m³/s)')
+            if r['methods']:
+                # The same effective-rainfall hyetograph feeds all routing
+                # methods, so draw its red bars once rather than once/method.
+                runoff=next(iter(r['methods'].values()))['excess_mm']
+                vv=float(np.max(runoff[a:b]))/rainmax*upper.height()
+                p.fillRect(QRectF(x,upper.top(),barw,vv),QColor(RUNOFF))
         for m,v in r['methods'].items():
             q=v['q'];path=QPainterPath()
             for k in range(count):
