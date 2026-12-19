@@ -10,7 +10,8 @@ from .siose_ar import make_cover, propose, RULES, NAMES, ATTRS, CROPS, POOL_GUID
 from .po_soil import calculate as calculate_soil, inputs as soil_inputs, normalise_choice
 from .siose_ar import (VEGETATION_GUIDANCE, WOODY_GUIDANCE, abandoned_woody_crop,
     ASSOCIATED_CROPS, ASSOCIATION_GUIDANCE, UNKNOWN_ABANDONMENT_GUIDANCE,
-    woody_association, unidentified_abandoned_crop, native_review_required)
+    woody_association, unidentified_abandoned_crop, native_review_required, protected_crop,
+    HORTICULTURE_GUIDANCE, PROTECTED_GUIDANCE)
 from .siose_wfs import (is_wfs_code, name as wfs_name, default_rule, needs_justification,
     profile_status, OFFSET, UNCONFIRMED_PREFIXES, AUTO_PREFIXES, CONTEXT_ONLY, WATER_GUIDANCE,
     has_user_evidence, decision_status, decision_note)
@@ -25,8 +26,8 @@ def _isolate_rule_note(box, field, coverage):
         nonlocal previous
         current = box.currentData()
         drafts[previous] = field.text()
-        if (coverage in (102, 105, 145, 200, 222, 223, 224, 231, 232, 241, 300, 301, 320, 423, OFFSET+123, OFFSET+163, OFFSET+232, OFFSET+236, OFFSET+320, OFFSET+330) or coverage in WATER_GUIDANCE or coverage in ASSOCIATED_CROPS
-                or any(k in ('21100-viveros', '32400-empantanadas') for k in (previous, current))):
+        if (coverage in (102, 105, 145, 200, 210, 222, 223, 224, 231, 232, 241, 280, 300, 301, 320, 423, OFFSET+123, OFFSET+150, OFFSET+163, OFFSET+220, OFFSET+232, OFFSET+236, OFFSET+320, OFFSET+330) or coverage in WATER_GUIDANCE or coverage in ASSOCIATED_CROPS
+                or any(k in ('21100-viveros', '21220', '32400-empantanadas') for k in (previous, current))):
             field.setText(drafts.get(current, ''))
         previous = current
 
@@ -174,6 +175,12 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
                     field.setPlaceholderText('Fuente, fecha y recinto ferroviario')
             if source[0] == OFFSET+163 and required:
                 field.setPlaceholderText('Pista no sellada, actividad, fuente y fecha')
+            if (source[0] == 280 or source[0] == OFFSET+150) and 47 not in source[1]:
+                field.setPlaceholderText('Composición, sellado, laboreo, fecha y fuente' if required else 'Fuente de la decisión (opcional)')
+                guidance = HORTICULTURE_GUIDANCE if source[0] == 280 else guidance
+            if (protected_crop(source) or source[0] == OFFSET+220 or value == '21220') and 47 not in source[1]:
+                field.setPlaceholderText('Material, fracción cubierta, drenaje, fecha y fuente')
+                guidance = PROTECTED_GUIDANCE
             if value == '32400-empantanadas':
                 field.setPlaceholderText('Fuente, fecha, vegetación e inundación')
                 guidance = 'Justifique el carácter pantanoso y la estructura leñosa. CLC 324 por sí solo no basta.'
@@ -219,6 +226,9 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
                 if field.property('required') and not has_user_evidence(field.text()):
                     table.scrollToItem(table.item(i,0))
                     field.setFocus()
+                    if (protected_crop(key) or key[0] == OFFSET+220 or boxes[key].currentData() == '21220') and 47 not in key[1]:
+                        QMessageBox.warning(dlg,'P₀',f'Fila {i+1}. Justifique material, fracción cubierta, captación, drenaje, fecha y fuente.')
+                        return
                     if abandoned_woody_crop(key) and 47 not in key[1]:
                         QMessageBox.warning(dlg,'P₀',f'Fila {i+1}. Justifique la cubierta actual, la fecha y la fuente del cultivo abandonado.')
                         return
@@ -326,6 +336,8 @@ def write_approved_po(analysis, dem, soil, path, inside, ring, selected, reasons
     reasons=dict(reasons)
     for key,value in selected.items():
         note=reasons.get(key,'')
+        if (protected_crop(key) or key[0] == OFFSET+220 or value == '21220') and not has_user_evidence(note):
+            raise ValueError('Falta la justificación de material, fracción cubierta y drenaje en Ajustar uso; 21220 histórico asigna 0 mm.')
         if abandoned_woody_crop(key) and not has_user_evidence(note):
             raise ValueError('Falta la justificación de la cubierta actual del cultivo leñoso abandonado en Ajustar uso.')
         if native_review_required(key) and not has_user_evidence(note):
@@ -407,6 +419,10 @@ def read_approved_rules(log):
             historical = value in item.get('proposed_rules', ())
         if key[0] == 241 and RULES[value].code in ('22200','24100'):
             historical = value in item.get('proposed_rules', ())
+        if (protected_crop(key) or key[0] == 280) and value in item.get('proposed_rules', ()):
+            # An old approved profile can be viewed but does not bypass the
+            # new evidence gate before any recalculation.
+            historical = True
         if native_review_required(key) and value in ('21100-abandonadas','23100-abandonados'):
             historical = value in item.get('proposed_rules', ())
         if (value not in candidate_keys(key) or value == '33400' or 47 in key[1] or needs_justification(key[0])) and (

@@ -442,8 +442,8 @@ class AuxiliaryTests(unittest.TestCase):
                 '14100': [53,23,14,10], '14220': [53,23,14,10],
                 '14200': [79,32,18,13], '14210': [79,32,18,13],
                 '11200': [24,14,8,6], '13200': [20,11,8,6],
-                '21210-R': [47,25,16,13], '21210-N': [47,25,16,13], '24223': [106,48,22,15]}
-        steep = dict(flat, **{'21210-R': [37,20,12,9], '21210-N': [42,23,14,11], '24223': [75,33,18,14]})
+                '21210-R': [47,25,16,13], '21210-N': [47,25,16,13], '24223': [106,48,22,15], '24120': [106,48,22,15], '11210': [24,14,8,6], '11220': [24,14,8,6]}
+        steep = dict(flat, **{'21210-R': [37,20,12,9], '21210-N': [42,23,14,11], '24223': [75,33,18,14], '24120': [75,33,18,14]})
         for code in (140, 150, 171, 172):
             original = inv([('x', self.one, [(code, 1.)])])
             for rule in candidate_rules(tagged(code)):
@@ -639,7 +639,8 @@ class AuxiliaryTests(unittest.TestCase):
         forward={r[0]:r[2] for r in summary}
         reverse={r[0]:r[2] for r in native}
         self.assertEqual([forward[c] for c in ('231','232','235')],['222','223 224','241'])
-        self.assertEqual(reverse['224'],'232; 250')
+        self.assertEqual(reverse['224'],'150; 220; 232; 250')
+        self.assertIn('220 solo si cultivo protegido',next(r[5] for r in native if r[0]=='224'))
         for cov,wet in [(222,['22221']),(223,['22223','22222']),(224,['22223'])]:
             self.assertEqual(propose((cov,(31,))),(['22210']+(['31100'] if cov==224 else []),None))
             self.assertEqual(propose((cov,(32,))),(wet+(['31100'] if cov==224 else []),None))
@@ -808,6 +809,68 @@ class AuxiliaryTests(unittest.TestCase):
                         decision_note(tagged(236),rule,note)
             self.assertEqual(decision_status(tagged(236),rule,decision_note(tagged(236),rule,
                 'Ejemplo sintético: composición, régimen, geometría y fecha 2017')),'supervisada')
+
+    def test_huerta_protected_and_evidence(self):
+        from caumax_consulta.siose_ar import candidate_keys, native_review_required, propose
+        from caumax_consulta.siose_wfs import candidate_rules
+        from caumax_consulta.siose_ar_dialog import write_approved_po
+        for key in [(280,()), (280,(32,)), (280,(),(1600,))]:
+            self.assertEqual(candidate_keys(key), ['21210-R','21210-N','24120','24223'])
+            self.assertIsNone(propose(key)[1])
+            self.assertTrue(native_review_required(key))
+        for key in [(280,(31,)),(280,(38,)),(280,(),(),22),(210,(31,36)),
+                    (210,(36,37)),(210,(36,38)),(200,(36,),(),2),(300,(36,)),(280,(),(),1)]:
+            self.assertEqual(candidate_keys(key), [], key)
+        self.assertEqual(candidate_keys((210,(36,))), ['21220','21210-R','21210-N'])
+        self.assertEqual(candidate_keys((223,(36,))), ['21220','22222','22223'])
+        self.assertEqual(candidate_keys((280,(36,47))), ['33400'])
+        for key,rule in [((280,()),'21210-R'),((210,(36,)),'21220'),((223,(36,)),'22223'),((210,()),'21220')]:
+            with TemporaryDirectory() as folder:
+                with self.assertRaisesRegex(ValueError,'justificación'):
+                    write_approved_po(None,None,None,None,({},{},{key:1.},1.),None,
+                        {key:rule},{key:''},Path(folder)/'po.tif',0,lambda:False)
+        for code in (150,220):
+            for rule in candidate_rules(tagged(code)):
+                if code == 150 and rule == '21210-R':
+                    continue
+                for note in ('','Auxiliar WFS · anterior','Hipótesis WFS · anterior','Provisional WFS · anterior'):
+                    with self.assertRaisesRegex(ValueError,'Justifique'):
+                        decision_note(tagged(code),rule,note)
+                self.assertEqual(decision_status(tagged(code),rule,decision_note(tagged(code),rule,
+                    'Ejemplo sintético: fecha, fracción cubierta, cultivo y geometría')),'supervisada')
+
+    def test_protected_legacy_decisions_not_automatic(self):
+        from caumax_consulta.siose_ar_dialog import write_approved_po
+        for c,attrs,rule in [(280,[],'21100-hortalizas-R'),(210,[36],'21100-cereales-R')]:
+            with TemporaryDirectory() as folder:
+                path=Path(folder)/'legacy.json'
+                path.write_text(json.dumps({'rules':[dict(coverage=c,attributes=attrs,
+                    rule=rule,proposed_rules=[rule],justification='')]}))
+                _,saved,notes=read_approved_rules(path)
+                self.assertEqual(list(saved.values()),[rule])
+                key=next(iter(saved))
+                with self.assertRaisesRegex(ValueError,'justificación'):
+                    write_approved_po(None,None,None,None,({},{},{key:1.},1.),None,
+                        saved,notes,Path(folder)/'po.tif',0,lambda:False)
+
+    def test_protected_profiles_and_declared_fraction(self):
+        from caumax_consulta.siose_ar import RULES
+        pairs = {
+            '22100':([75,34,19,14],[62,28,15,10]),
+            '22200':([95,42,22,15],[80,34,19,14]),
+            '22221':([95,42,22,15],[80,34,19,14]),
+            '22222':([95,42,22,15],[80,34,19,14]),
+            '22300':([75,34,19,14],[62,28,15,10]),
+            '21220':([0]*4,[0]*4),
+        }
+        original=inv([('x',self.one,[(220,1.)])])
+        for rule,(flat,steep) in pairs.items():
+            self.assertEqual(list(RULES[rule].flat.values),flat)
+            self.assertEqual(list(RULES[rule].steep.values),steep)
+            self._check_four_groups(original,{(tagged(220),()):rule},((.5,flat),(.75,steep)))
+        original=inv([('x',self.one,[(220,.6),(210,.4)])])
+        self._check_four_groups(original,{(tagged(220),()):'21220',(tagged(210),()):'21210-R'},
+            ((.5,[18.8,10,6.4,5.2]),(.75,[14.8,8,4.8,3.6])),fractional=True)
 
     def test_association_legacy_decisions_not_automatic(self):
         from caumax_consulta.siose_ar_dialog import write_approved_po, read_approved_rules

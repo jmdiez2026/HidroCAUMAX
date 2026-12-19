@@ -15,7 +15,7 @@ La fuente WFS INSPIRE proporciona el código CODIIGE de cada componente y su por
 
 ## Principios de decisión
 
-- **16 clases con perfil P₀ coincidente** entre candidatos enumerados; **28 condicionadas** y **2 de supervisión obligatoria** (invernadero e incendio). Se enumeran 188 reglas tras las revisiones de transporte, minería, vegetación, frutales y asociaciones leñosas de 19/12/2026. La coincidencia del vector de ocho valores no implica coincidencia cartográfica exacta.
+- **16 clases con perfil P₀ coincidente** entre candidatos enumerados; **28 condicionadas** y **2 de supervisión obligatoria** (invernadero e incendio). Se enumeran 196 reglas tras las revisiones de transporte, minería, vegetación, frutales, asociaciones leñosas, huertas e invernaderos de 19/12/2026. La coincidencia del vector de ocho valores no implica coincidencia cartográfica exacta.
 - El WFS no revela necesariamente riego, laboreo, densidad de copa ni sellado. No se deduce uno de estos atributos de un código general. Se muestran condiciones y amplitud de P₀ de las alternativas para que el usuario decida explícitamente. Códigos desconocidos exigen decisión justificada o no se calcula.
 - No se confunde una huerta con asentamientos dispersos con una urbanización ni todo bosque CODIIGE con bosque denso CLC. El catálogo distingue superficies agrícolas, estructuras mixtas, usos artificiales y recuperación de incendios. Las diferencias de sellado, regadío, cubierta vegetal o laboreo pueden ser decisivas.
 - Los perfiles y rangos son de la tabla elegida; no son intervalos estadísticos ni mediciones de infiltración, y no reemplazan el contraste hidrológico. No se modifica el modelo de grupos. La validación empírica con cuencas reales y el ráster MITECO se aplaza por petición del usuario.
@@ -97,11 +97,11 @@ Orden de P₀ en los rangos: A / B / C / D, mm. «Inicial» indica una hipótesi
 
 ### 150 · Asentamiento agrícola y huerta
 
-- Familias CLC: 112,212,242. Inicial: 21210-R. Estado: Condicionada.
-- Alternativas SNCZI: 21210-R, 21210-N, 24223, 11200.
+- Familias CLC: 112,212,241,242. Inicial: 21210-R. Estado: Condicionada.
+- Alternativas SNCZI: 21210-R, 21210-N, 24223, 24120, 11200, 11210, 11220.
 - P₀ <3 %: 24–106 / 14–48 / 8–22 / 6–15; ≥3 %: 24–75 / 14–33 / 8–18 / 6–14.
-- Decisión: CODIIGE incluye huerta regada y vivienda dispersa. 21210 aproxima huerta herbácea; 24223 requiere anuales y permanentes regados; 11200 requiere tejido residencial y sellado 30–80 %.
-- Evidencia: Medir fracciones, riego y laboreo. CLC 242 admite casas dispersas <30 %; no mide fracciones del WFS ni distingue R/N.
+- Decisión: 21210 hipótesis herbácea; 24120 requiere asociación anual/permanente; 24223 un mosaico regado. 11200/11210/11220 requieren tejido residencial y sellado 30–80 %. No contar invernaderos como edificios residenciales.
+- Evidencia: Justificar toda alternativa: composición, disposición, sellado, riego, laboreo, fecha y geometría. No asignar fracciones por CLC2018.
 
 ### 161 · Red viaria o ferroviaria
 
@@ -153,11 +153,11 @@ Orden de P₀ en los rangos: A / B / C / D, mm. «Inicial» indica una hipótesi
 
 ### 220 · Invernadero
 
-- Familias CLC: 211,212,222. Inicial: ninguna. Estado: Supervisión obligatoria.
-- Alternativas SNCZI: 21210-R, 21210-N, 21220, 21100-hortalizas-R, 21100-hortalizas-N, 22210, 22223.
+- Familias CLC: 211,212,221,222,223. Inicial: ninguna. Estado: Supervisión obligatoria.
+- Alternativas SNCZI: 21210-R, 21210-N, 21220, 21100-hortalizas-R, 21100-hortalizas-N, 22100, 22200, 22210, 22221, 22222, 22223, 22300.
 - P₀ <3 %: 0–95 / 0–42 / 0–22 / 0–15; ≥3 %: 0–80 / 0–34 / 0–19 / 0–14.
-- Decisión: Supervisión obligatoria. CLC puede mantener el uso agrícola bajo plástico; la respuesta de la cubierta depende de captación, drenaje y proporción sellada. 21220 es solo una fila de SNCZI, no un valor universal para invernadero. 22210/22223 únicamente si hay frutales permanentes verificables.
-- Evidencia: Tipo de plástico/estructura, recogida de agua, conexión y superficie descubierta.
+- Decisión: Supervisión obligatoria. CODIIGE incluye cultivos leñosos forzados. 21220 histórico = 0 mm; no inferir cubierta total. 211/212 o 22x solo con cubierta y cultivo efectivos documentados. 2018: valores distintos y ponderación por superficie.
+- Evidencia: Material, porcentaje cubierto, captación y drenaje, cultivo, geometría, fecha y fuente. No extender el cero a suelo descubierto.
 
 ### 231 · Frutal cítrico
 
@@ -392,3 +392,8 @@ Orden de P₀ en los rangos: A / B / C / D, mm. «Inicial» indica una hipótesi
 - P₀ <3 %: 0 / 0 / 0 / 0; ≥3 %: 0 / 0 / 0 / 0.
 - Decisión: 33500 glaciar/nieve permanente, cero tabulado. Fusión y almacenamiento nival precisan un modelo distinto.
 - Evidencia: Distinguir nieve temporal; el P₀ no es un modelo de deshielo.
+
+
+### Huerta y cultivo protegido nativos: 280 y atributo 36
+
+El [manual IGN v3.9](https://www.siose.es/documents/d/guest/manual_fotointerpretacion_siose_ar_v3-9) distingue la cubierta de huerta regada 280 de la actividad de la parcela y define el atributo 36 para cultivo protegido. Sin conocer estructura anual/permanente, cubierta efectiva, material, drenaje y fecha, no se puede atribuir a un recinto completo el perfil histórico 21220 (cero en A–D). Véase sección 4.2 del PDF v3 y el [registro acumulativo](registro_equivalencias_siose.md). En particular, el 220 web no es sinónimo de herbáceo protegido. Se conservan las fracciones declaradas y no se reconstruye la geometría de cubierta mediante imágenes WMS.

@@ -43,8 +43,8 @@ XLINK = '{http://www.w3.org/1999/xlink}href'
 # observed SNCZI subtype. 353 (burnt) deliberately needs human confirmation.
 CATALOG = {
 111:('Casco','11100 11200'),112:('Ensanche','11200 11100'),113:('Discontinuo','11200 11210 11220 11100'),114:('Zona verde urbana','14100'),
-121:('Instalación agrícola o ganadera','12100-granjas 12100'),122:('Instalación forestal','12100 12120 21100-viveros'),123:('Extracción minera','13100 13200'),130:('Industrial','12110'),140:('Servicio dotacional','12120 14200 14210 14220 14100'),150:('Asentamiento agrícola y huerta','21210 24223 11200'),161:('Red viaria o ferroviaria','12200 12210 12220'),162:('Puerto','12300'),163:('Aeropuerto','12400 14200 14220 12100'),171:('Infraestructura de suministro','12120 12100 12110'),172:('Infraestructura de residuos','13200 12120'),
-210:('Cultivo herbáceo','21100 21210 21300 24230'),220:('Invernadero','21210 21220 21100-hortalizas-R 21100-hortalizas-N 22210 22223'),231:('Frutal cítrico','22221 22210'),232:('Frutal no cítrico','22210 22223 22222 31100'),233:('Viñedo','22100 22110 22120'),234:('Olivar','22300 22310 22320'),235:('Otros cultivos leñosos','22200 22210 22223'),236:('Combinación de cultivos leñosos','24212 24222 24230 22100 22200 22210 22221 22222 22223 22300'),240:('Prado','23100 24330'),250:('Combinación de cultivos','24230 24211 24213 24221 24223 24110 24120'),260:('Combinación de cultivos con vegetación','24310 24320 24330 24400 24410 24420'),
+121:('Instalación agrícola o ganadera','12100-granjas 12100'),122:('Instalación forestal','12100 12120 21100-viveros'),123:('Extracción minera','13100 13200'),130:('Industrial','12110'),140:('Servicio dotacional','12120 14200 14210 14220 14100'),150:('Asentamiento agrícola y huerta','21210 24223 24120 11200 11210 11220'),161:('Red viaria o ferroviaria','12200 12210 12220'),162:('Puerto','12300'),163:('Aeropuerto','12400 14200 14220 12100'),171:('Infraestructura de suministro','12120 12100 12110'),172:('Infraestructura de residuos','13200 12120'),
+210:('Cultivo herbáceo','21100 21210 21300 24230'),220:('Invernadero','21210 21220 21100-hortalizas-R 21100-hortalizas-N 22100 22200 22210 22221 22222 22223 22300'),231:('Frutal cítrico','22221 22210'),232:('Frutal no cítrico','22210 22223 22222 31100'),233:('Viñedo','22100 22110 22120'),234:('Olivar','22300 22310 22320'),235:('Otros cultivos leñosos','22200 22210 22223'),236:('Combinación de cultivos leñosos','24212 24222 24230 22100 22200 22210 22221 22222 22223 22300'),240:('Prado','23100 24330'),250:('Combinación de cultivos','24230 24211 24213 24221 24223 24110 24120'),260:('Combinación de cultivos con vegetación','24310 24320 24330 24400 24410 24420'),
 311:('Bosque de frondosas','31100 31110 31120 31130 31140 31150 31160 32410 32400-claras'),312:('Bosque de coníferas','31200 31210 31220 32420 32400-claras'),313:('Bosque mixto','31300 32430 32400-claras'),320:('Pastizal o herbazal','32100 32110 32111 32112 32121 32122 33300'),330:('Matorral','32300 32311 32312 32200 32210 32220 32320 33300'),340:('Combinación de vegetación','32400 32410 32420 32430 32100 32110 32111 32112 32121 32122 32300 32311 32312 32200 32210 32220 32320 33300'),351:('Playa, duna o arenal','33110'),352:('Roquedo','33200 33210 33220 33230 33120'),353:('Temporalmente desarbolado por incendios','33400 32400 33300'),354:('Suelo desnudo','33300 33310 33320 33330 33120'),
 411:('Zona húmeda y pantanosa','41100 32400-empantanadas'),412:('Turbera','41200'),413:('Marisma','42100'),414:('Salina','42200'),511:('Curso de agua','51110 51120'),512:('Lago o laguna','51210 52100'),513:('Embalse','51220'),514:('Lámina de agua artificial','51220 51210 51120'),515:('Mar','52300'),516:('Glaciar o nieve perpetua','33500'),
 }
@@ -63,7 +63,7 @@ CONTEXT_ONLY = {
     tagged(122): 'CLC 211 no acredita un vivero de secano. Justificar su elección. Excluir el bosque anexo.',
     tagged(123): 'La extracción CODIIGE incluye instalaciones y depósitos de residuos. 13100 para extracción y tratamiento primario; 13200 solo depósito de estériles identificado. CLC2018 no acredita este desglose, agua libre ni restauración.',
     tagged(140): 'Distinguir equipamiento, jardín urbano y recinto deportivo; CLC 141/142 no identifica las superficies ni el subtipo del recinto WFS.',
-    tagged(150): 'La huerta CODIIGE incluye poblamiento disperso. Verificar fracciones de cultivos y edificios, riego y laboreo; CLC 112/212/242 no las mide.',
+    tagged(150): 'Huerta y poblamiento disperso: 21210 hipótesis herbácea; 24120 asociación anual/permanente, 24223 mosaico; 112x requiere tejido residencial y sellado acreditados. No confundir invernadero con edificación ni inventar fracciones.',
     tagged(161): 'CLC 122 agrupa carreteras y ferrocarriles. Identificar vía lineal, complejo ferroviario y pavimento; no deducir sellado total de 12200.',
     tagged(163): 'Verificar pista sellada y perímetro aeroportuario. Las pistas no selladas pueden corresponder a CLC 142 o 121 según actividad; el solape CLC2018 no acredita esos atributos.',
     tagged(171): 'Incluye generación, transporte, suministro y tratamiento de agua. Verificar actividad y extensión; CLC 121 no distingue los perfiles españoles.',
@@ -176,6 +176,10 @@ def decision_status(code, rule, note):
 
 
 def decision_note(code, rule, note='', *, manual=False):
+    if (rule == '21220' or code == tagged(220)) and not has_user_evidence(note):
+        raise ValueError('Justifique material, fracción cubierta, captación, drenaje, fecha y fuente; 21220 histórico asigna 0 mm.')
+    if code == tagged(150) and needs_justification(code, rule) and not has_user_evidence(note):
+        raise ValueError('Justifique composición, sellado, geometría, riego y laboreo cuando proceda, fecha y fuente de la huerta.')
     if rule == '32400-empantanadas' and not has_user_evidence(note):
         raise ValueError('Justifique la vegetación y el régimen hídrico de la zona empantanada.')
     if rule == '21100-viveros' and not has_user_evidence(note):
@@ -208,14 +212,14 @@ def decision_note(code, rule, note='', *, manual=False):
 
 def needs_justification(code, rule=None):
     # A family-level overlay cannot prove these specific historical rows.
-    return (rule in ('21100-viveros', '32400-empantanadas')
+    return (rule in ('21100-viveros', '21220', '32400-empantanadas')
             or (code == tagged(123) and rule == '13200')
             or (code == tagged(163) and rule is not None and rule != '12400')
             or (code in (tagged(320), tagged(330)) and rule is not None and rule != default_rule(code))
             or (code in (300, 301, 320) and rule == '33300')
             or (code == 301 and rule in ('32200', '32210', '32220', '32300', '32320'))
             or (code in (tagged(232),224,200) and rule == '31100')
-            or (code == tagged(236) and rule is not None and rule != default_rule(code))
+            or (code in (tagged(150),tagged(236)) and rule is not None and rule != default_rule(code))
             or (code == 241 and rule is not None)
             or (code == 102 and rule == '14210')
             or (code == 145 and rule == '12220')

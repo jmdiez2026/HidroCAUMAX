@@ -42,7 +42,7 @@ SUGGEST = {
     231: '22100',
     232: '22300',
     241: '22200 22210 22223',
-    280: '21100 21210',
+    280: '21210 24120 24223',
     290: '23100 24330',
     300: '32100 32110 32111 32112 32121 32122 23100 33300',
     301: '32100 32311 32312 32400 32200 32210 32220 32300 32320 33300',
@@ -129,6 +129,14 @@ ASSOCIATION_GUIDANCE = ('Asociación leñosa indivisible: confirmar disposición
                         '22x si se justifica composición/dominio; no asumir reparto 50/50. Tras abandono, acreditar cubierta actual.')
 UNKNOWN_ABANDONMENT_GUIDANCE = ('Cultivo 200 abandonado sin identidad anterior suficiente: no deducir labor ni pasto. '
                                 'Identificar la cubierta actual, geometría, fecha y fuente antes de elegir una fila.')
+HORTICULTURE_GUIDANCE = ('Huerta 280 nativa: regadío de hortalizas o legumbres, a veces frutales entremezclados. '
+                        '21210 si herbácea; 24120 si asociación anual/permanente; 24223 si mosaico de ambos. '
+                        'Justifique composición y laboreo; no atribuya al cultivo las edificaciones de la parcela. '
+                        'Abandono: acreditar cubierta actual.')
+PROTECTED_GUIDANCE = ('Cultivo protegido (36 nativo o CODIIGE 220): verificar material, fracción realmente cubierta, '
+                      'captación, drenaje y fecha. 21220 SNCZI histórico da 0 mm; no extenderlo a suelo descubierto. '
+                      'La 5.2-IC de 2018 pondera la cubierta impermeable y el resto con otros valores. '
+                      'No deducir impermeabilización total, ni reparto de superficie sin dato.')
 WOODY_GUIDANCE = {**VINE_OLIVE_GUIDANCE, **FRUIT_GUIDANCE,
                   **dict.fromkeys(ASSOCIATED_CROPS, ASSOCIATION_GUIDANCE)}
 
@@ -178,11 +186,15 @@ def unidentified_abandoned_crop(key):
             and crop not in HERBACEOUS | set(PERMANENT) | {14,17})
 
 
+def protected_crop(key):
+    return 200 <= key[0] <= 280 and 36 in key[1]
+
+
 def native_review_required(key):
     # All choices for indivisible associations and unknown abandoned
     # crops need evidence, including on an automatic resolution change.
     return bool(abandoned_woody_crop(key) or woody_association(key)
-                or unidentified_abandoned_crop(key))
+                or unidentified_abandoned_crop(key) or protected_crop(key) or key[0] == 280)
 
 
 def _association_candidates(cov, regime=None, *, abandoned=False):
@@ -238,6 +250,12 @@ def conflicts(key):
         problems.append('Atributo sin catalogar')
     if {31,32} <= flags:
         problems.append('Secano y regadío simultáneos')
+    if 31 in flags and (cov == 280 or protected_crop(key)):
+        problems.append('Secano incompatible con la definición nativa de huerta o cultivo forzado')
+    if 36 in flags and (not 200 <= cov <= 280 or crop == 2):
+        problems.append('Revisar compatibilidad de cubierta o arroz con cultivo forzado')
+    if cov == 280 and crop in (1,2,6,7,9,31,33):
+        problems.append('Grupo de cultivo no compatible con la definición habitual de huerta')
     if len(flags & {51,52,53}) > 1:
         problems.append('Permanencias incompatibles')
     if ((flags & {27,28,29} and cov >= 200)
@@ -274,6 +292,32 @@ def propose(key):
     if conflicts(key):
         return [], None
     crop = crop_group(key)
+    if protected_crop(key):
+        # The IGN attribute describes protected irrigated cultivation, not
+        # its sealed fraction or outlet. Abandonment / fallow / associations
+        # require inspection before even proposing a current cover.
+        if flags & {37,38} or crop in (17,22) or woody_association(key):
+            return [], None
+        effective = PERMANENT.get(crop,cov) if cov == 200 else cov
+        if effective == 200:
+            ordinary = ['21210'] if crop in HERBACEOUS else ['21200']
+        else:
+            ordinary = {
+                210:['21210'], 280:['21210','24120','24223'],
+                222:['22221'], 223:['22222','22223'], 224:['22223'],
+                231:['22120'], 232:['22320'], 241:['22200','22223'],
+            }.get(effective,[])
+        # These ordinary profiles are only conditional candidates, e.g.
+        # when actual exposed agricultural surfaces are documented.
+        return ['21220'] + ordinary, None
+    if cov == 280:
+        if 38 in flags or crop == 22:
+            # Previously could assume abandoned arable land even for a
+            # mixed orchard. Require identification of the actual cover.
+            return [], None
+        if 37 in flags or crop == 17:
+            return ['21210'], None
+        return ['21210','24120','24223'], None
     woody = abandoned_woody_crop(key)
     if woody == 231:
         # CLC 221 includes recently abandoned vineyards retaining alignments.
@@ -316,10 +360,6 @@ def propose(key):
         return ['13300'], None
     association = woody_association(key)
     if association:
-        # Protected woody crops require their own evidence of the covering
-        # material and drainage; an unqualified mosaic is not that evidence.
-        if 36 in flags:
-            return [], None
         regime = 31 if 31 in flags else 32 if 32 in flags else None
         return _association_candidates(association, regime), None
     if 37 in flags or crop == 17:
