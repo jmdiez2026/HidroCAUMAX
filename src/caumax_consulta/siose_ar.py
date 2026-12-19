@@ -13,7 +13,7 @@ from .basin_hydrology import _basin, _check
 from .internal_po_rules import PoBand, PoRule, options_for, snczi_rows
 
 NAMES = {"101":"Edificación","102":"Zona verde artificial y arbolado urbano","104":"Zonas pavimentadas o selladas","105":"Piscina","106":"Balsas y estanques","111":"Otras construcciones","112":"Construcción deportiva","121":"Suelo no edificado","122":"Zona abierta","132":"Zonas de extracción","133":"Zonas de vertido","140":"Red de transporte terrestre sin catalogar","141":"Autopistas y autovías","142":"Carreteras","143":"Vías urbanas","144":"Caminos y sendas","145":"Vías de ferrocarril","200":"Cultivos","210":"Cultivos herbáceos","222":"Frutales cítricos","223":"Frutales no cítricos","224":"Frutos secos","231":"Viñedo","232":"Olivar","241":"Otros cultivos permanentes","251":"Viñedo-olivar","252":"Viñedo-frutal","253":"Frutos secos y viñedo","254":"Asociación cítricos-viñedo","255":"Frutos secos y olivar","256":"Olivar-frutal","257":"Asociación olivar-cítricos","258":"Asociación cítricos-frutales","259":"Asociación cítricos-frutales de cáscara","260":"Asociación frutales-frutales de cáscara","280":"Huerta","290":"Prados","300":"Pastizal","301":"Pastizal-matorral","302":"Pasto arbolado","310":"Arbolado","312":"Frondosas caducifolias","313":"Frondosas perennifolias","316":"Coníferas","320":"Matorral","330":"Terrenos con escasa o nula vegetación","331":"Playas, dunas y arenales","335":"Glaciares y nieves permanentes","351":"Acantilados marinos","354":"Coladas lávicas","400":"Coberturas húmedas","412":"Turberas","421":"Marismas","423":"Salinas","500":"Coberturas de agua","511":"Cursos de agua","513":"Lagos y lagunas","514":"Embalses","515":"Canales","522":"Estuarios","523":"Mares y océanos","999":"Desconocido"}
-DIRECT = {132:'13100', 133:'13200', 141:'12210', 145:'12220',
+DIRECT = {132:'13100', 133:'13200', 141:'12210',
           335:'33500', 412:'41200', 421:'42100',
           515:'51120', 522:'52200', 523:'52300'}
 # Candidate families only. Parcel use is context, never a replacement for cover.
@@ -33,6 +33,7 @@ SUGGEST = {
     142: '12200',
     143: '12200 11100 11200',
     144: '12200 33300',
+    145: '12200 12220',  # Lineal no equivale a estación o complejo ferroviario.
     200: '21100 21200 24100',
     210: '21100 21210',
     222: '22221 22210',
@@ -71,7 +72,7 @@ USES = {
     1410:'',1420:'',1500:'',1600:'24410 24420',3133:'14220',
     3421:'14220',3422:'14220',3431:'14210',3432:'14220',3441:'14100',
     3442:'14220',3450:'14200',4111:'12200',4112:'12200',4113:'12200',
-    4121:'12220',4122:'12220',4130:'12400',4140:'12300',4150:'12200',
+    4121:'12200',4122:'12220',4130:'12400',4140:'12300',4150:'12200',
     4200:'12100',4331:'13200',5000:'11100 11210 11220',6100:'13300',
     6200:'',6310:'',6320:'',6600:''}
 for _id in (2000,2110,2120,2130,2140,2150,2160,2170,2180,2190,2210,2220,2230,
@@ -106,6 +107,10 @@ SALT_GUIDANCE = ('423 nativo · justificar salina de evaporación 42200 o extrac
 
 POOL_GUIDANCE = ('Piscina · verificar lámina libre y fecha. 51220 y 51210 son analogías de P₀, '
                  'no identifican el vaso como embalse o lago.')
+
+RAIL_GUIDANCE = ('145 nativo · vías de tren y terreno asociado. 12200 para vía lineal; '
+                 '12220 solo para complejo ferroviario (estación/cochera). El uso 4121 distingue '
+                 'la vía del 4122 de infraestructura; comprobar geometría y fecha.')
 
 
 def crop_group(key):
@@ -207,12 +212,12 @@ def propose(key):
         code = DIRECT[cov]
         return [code], code if not flags and not uses and crop is None and len(options_for(code)) == 1 else None
     codes = SUGGEST.get(cov,'').split()
-    if cov in (101,102,104,111,112,121,122,140,142,143,144):
+    if cov in (101,102,104,111,112,121,122,140,142,143,144,145):
         context = [code for use in uses for code in USES.get(use,'').split()]
         # A parcel's principal activity does not erase its green cover or transport network.
         if cov in (102,112):
             context = [c for c in context if c.startswith('14')]
-        if cov in (140,142,143,144):
+        if cov in (140,142,143,144,145):
             context = [c for c in context if c.startswith('122')]
         codes = list(dict.fromkeys(context + codes))
     return codes, None

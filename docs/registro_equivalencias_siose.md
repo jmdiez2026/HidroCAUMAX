@@ -453,3 +453,50 @@ En la base, CLC 141 podía cambiar automáticamente 140 a 14100, y CLC 112/242 c
 - 13 pruebas de interfaz ejecutadas; 12 superadas, incluido el caso nuevo en ambos diálogos IC-5.2/SNCZI, con restauración de propuestas provisionales antiguas y conservación de decisiones documentadas. La prueba general de pestañas falla en ambos modos por el nombre accesible de HYSOGs de la base v1.0.211: el código añade «(250x250m)», la expectativa anterior no lo incluye. No se modifica esa interfaz en esta revisión.
 - [Excel v3](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.xlsx): 12 celdas descriptivas actualizadas, sin cambios de valores numéricos; las 46 filas de resumen y 46 de validación cotejadas con el código. Se mantienen 178 alternativas WFS, 62 coberturas y 179 alternativas nativas. [PDF v3](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.pdf): página 3 actualizada y las otras 30 páginas idénticas al renderizar. Se conserva la versión base impresa.
 - Avance técnico-documental estimado: 85 %, no proporción de clases inequívocas ni validación empírica. Esta última sigue aplazada. Próxima revisión propuesta: 161, 162 y 163, separando infraestructura lineal, recintos ferroviarios, muelles, láminas de agua portuarias y mezclas pavimentadas de aeropuertos.
+
+## 19/12/2026 · CODIIGE 161, 162 y 163 · Transporte terrestre, puertos y aeródromos
+
+Base [c574fae](https://github.com/jmdiez2026/HidroCAUMAX/commit/c574faeffb5ec749611e4382d6c8f58d77fa76c1), v1.0.215. Se verificaron los SHA de los ficheros locales objeto de revisión y se sincronizaron los módulos de prueba modificados desde el commit anterior. No se altera el cálculo de grupos A–D ni se realiza contraste empírico con cuencas o el ráster MITECO.
+
+Antes de publicar, main avanzó a [6135ba4](https://github.com/jmdiez2026/HidroCAUMAX/commit/6135ba4cffcd36b5a5a8db675139731cd231324d), v1.0.217. Se integraron por fusión de tres vías exclusivamente las nuevas reglas de transporte en el módulo WFS, conservando los cambios ajenos de paginación, caché y demás módulos. Las matrices identifican la base de investigación inicial v1.0.215, no una nueva versión de software.
+
+### Fuentes, decisiones y condiciones
+
+La [guía IDEE CODIIGE-CT v2.4, anexo B, p. 48](https://www.idee.es/resources/documentos/Guia_transformacion_CODIIGE-CT.pdf#page=48) agrupa toda la infraestructura de transporte terrestre, incluido el terreno anexo, en 161; distingue puerto (162, con usos comerciales, militares, pesqueros o deportivos, también fluviales y lacustres) y aeropuerto (163, incluso deportivo o militar). No declara el material de firme o el sellado de la pista.
+
+| Código WFS | Decisión | Estado y requisito |
+|---|---|---|
+| 161 | 12200 inicial; 12210 autopistas/autovías; 12220 complejo ferroviario | Condicionada. CLC 122 no distingue perfiles a cinco cifras. Separar vía, estación/cochera y terreno asociado. Caminos no tratados no se consideran necesariamente impermeables; revisar cubierta real sin asignar 33300 por defecto. |
+| 162 | 12300 | Perfil coincidente entre los candidatos funcionales; no equivalencia exacta de cada cubierta. Los terrenos y dársenas pueden agruparse a escala CLC; no inferir superficie de agua. Conservar 511/512/515 WFS o coberturas nativas acuáticas cuando se identifiquen por separado. |
+| 163 | 12400 inicial; 14200/14220 y 12100 condicionados | Condicionada. 12400 para aeropuerto con pista sellada; CLC 142 para pista no sellada de actividad deportiva/agrícola/forestal; CLC 121 para pista militar no sellada. Las tres alternativas requieren fuente, fecha, actividad y límite del recinto. Son aproximaciones SNCZI de familias documentadas, no valores universales de pistas no selladas. |
+
+[Copernicus CLC 122](https://land.copernicus.eu/content/corine-land-cover-nomenclature-guidelines/html/index-clc-122.html) agrupa vías y elementos accesorios, incluidos terraplenes y vegetación. Su umbral cartográfico habitual de anchura es 100 m; admite cierta exageración a partir de 80 m. No es una medición de anchura o impermeabilización de cada vía SIOSE. [CLC 123](https://land.copernicus.eu/content/corine-land-cover-nomenclature-guidelines/html/index-clc-123.html) permite incluir dársenas rodeadas de obras de protección para alcanzar la superficie cartográfica mínima; las láminas mayores se separan. Los límites de generalización CLC (25 ha y 100 m) no se trasladan como umbrales de exclusión al WFS de detalle. [CLC 124](https://land.copernicus.eu/content/corine-land-cover-nomenclature-guidelines/html/index-clc-124.html) incorpora zonas verdes internas y excluye las pistas no selladas en los supuestos de 142 y 121 señalados.
+
+El [IGN, manual de fotointerpretación SIOSE AR v3.9, p. 9](https://www.siose.es/documents/d/guest/manual_fotointerpretacion_siose_ar_v3-9#page=16) distingue 144 (caminos y sendas) y 145 (vías ferroviarias y terrenos asociados). El [catálogo nativo de usos, estructura v3.3, p. 23](https://www.siose.es/documents/d/guest/estructura_base_datos_siose_ar#page=26) separa 4121 (vía) de 4122 (infraestructura ferroviaria); el [manual v3.4, p. 51](https://www.siose.es/SIOSEtheme-theme/documentos/pdf/Manual_Fotointerpretacion_SIOSE_AR_v3.4.pdf#page=59) ejemplifica 4122 mediante estaciones y cocheras. Se corrige el enlace 4121→12200; 4122 conserva 12220 como candidato. La cobertura 145 ofrece 12200/12220 sin asignación directa; 12220 exige justificar complejo y fecha. Los enlaces dependen de la extensión, no de la simple existencia de un uso de parcela en el inventario.
+
+En el enlace semántico nativo de 162 se añaden 101 (edificación) y 513 (lago/laguna), compatibles con terminales y puerto lacustre; 163 añade 101 por la existencia de terminales. Son posibilidades de cubierta, no reconstrucciones observadas de la composición. El WFS no atribuye estas fracciones automáticamente.
+
+**Fundamento hidrológico, sin recalibración.** [Ghataora y Rushton (2012), Movement of Water through Ballast and Subballast for Dual-Line Railway Track](https://doi.org/10.3141/2289-11) muestran la circulación y retención de agua en la estructura ferroviaria y la relevancia de su drenaje. [North Carolina DENR, Stormwater BMP Manual, capítulo 13, revisión 2012](https://files.nc.gov/ncdeq/Energy%20Mineral%20and%20Land%20Resources/Stormwater/BMP%20Manual/DWQ%20BMP%20Manual%20Airports%20Version%204.3.pdf) distingue pistas pavimentadas con descarga hacia zonas vegetadas y superficies conectadas directamente al drenaje. El [texto español 5.2-IC](https://publicaciones.transportes.gob.es/norma-5-2-ic-de-la-instruccion-de-carreteras-drenaje-superficial) distingue plataforma y obras de drenaje. Estas fuentes sustentan las limitaciones de un uso agregado: no proporcionan porcentajes españoles para un recinto WFS 2017, ni nuevos P₀.
+
+### Sensibilidad tabular
+
+Valores en mm, A/B/C/D, idénticos en ambas bandas de pendiente para estas filas, ver [SNCZI, anejo II, tabla 2, p. 290](https://www.miteco.gob.es/content/dam/miteco/es/agua/publicaciones/guia_snczi_baja_optimizada_tcm30-422920.pdf#page=274).
+
+| Perfil | P₀ menor del 3 % | P₀ igual o superior al 3 % |
+|---|---|---|
+| 12200, 12210 | 1 / 1 / 1 / 1 | 1 / 1 / 1 / 1 |
+| 12220 | 12 / 7 / 5 / 4 | 12 / 7 / 5 / 4 |
+| 12300 | 1 / 1 / 1 / 1 | 1 / 1 / 1 / 1 |
+| 12400 | 24 / 14 / 8 / 6 | 24 / 14 / 8 / 6 |
+| 14200 | 79 / 32 / 18 / 13 | 79 / 32 / 18 / 13 |
+| 14220 | 53 / 23 / 14 / 10 | 53 / 23 / 14 / 10 |
+| 12100 | 6 / 4 / 3 / 3 | 6 / 4 / 3 / 3 |
+
+Confundir vía lineal y complejo altera localmente P₀ en 11/6/4/3 mm. Las alternativas aeroportuarias comprenden una amplitud de 73/28/15/10 mm; pasar de 12400 a 14220 aumenta 29/9/6/4 mm y a 12100 reduce 18/10/5/3 mm. La mezcla explícita 60 % 162 y 40 % 515 da 0,6 mm en los cuatro grupos; no se estima el porcentaje de agua a partir de CLC123. En promedio de cuenca la diferencia local se pondera por la superficie afectada. Son sensibilidades del motor, no predicciones observadas. La [modificación oficial de 2018](https://www.boe.es/buscar/doc.php?id=BOE-A-2018-7489) no enumera cambios en estas filas; se conserva la tabla histórica.
+
+### Implementación y pruebas
+
+- 161 y 163 se protegen como indicios de contexto. Antes, 163 solo tenía 12400 y figuraba como perfil coincidente. Ahora 12400 sigue siendo la propuesta de cálculo provisional; CLC2018 121 o 142 no permite promover las alternativas. La selección de otra fila exige justificación específica, en el diálogo y antes de escribir el ráster. Un log histórico de 145 sin justificación permanece legible, pero no puede producir otro ráster con 12220 sin revisión; una elección ya documentada se conserva. 162 conserva una única fila funcional, con advertencia de agua en su explicación.
+- 88 pruebas superadas sobre la base inicial y **93 superadas tras la integración de v1.0.217**, en los módulos SIOSE, reglas internas, CLC y ambos diálogos (IC-5.2 y SNCZI). Incluyen 4 cruces de familia auxiliar, los 8 perfiles candidatos de 161–163 para A–D a 2 % y 3 %, mezcla portuaria con porcentajes explícitos, pruebas de bloqueo de escritura sin justificación, distinción de uso nativo 4121/4122 y revisión supervisada en ambos diálogos. Las pruebas corresponden a geometrías sintéticas; no validan por sí solas el comportamiento de cuencas reales.
+- [Excel v3](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.xlsx): 46 clases, 17 perfiles coincidentes, 27 condicionadas, 2 de supervisión obligatoria; 181 alternativas WFS, 62 coberturas nativas, 180 alternativas nativas. Todas las filas cotejadas con el código. [PDF v3](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.pdf): regenerado en 33 páginas, comprobada la presencia de cada fila y sus valores. Se mantienen los perfiles y el registro de fuentes; se actualizan fecha de portada y totales.
+- Avance técnico-documental estimado: 86 % (estimación cualitativa, no porcentaje de correspondencias inequívocas). Continuación propuesta: 114, 123 y 130, distinguiendo parques, céspedes y superficies selladas; explotación minera frente a restauración; usos industriales y fracción impermeable.

@@ -37,7 +37,7 @@ XLINK = '{http://www.w3.org/1999/xlink}href'
 # observed SNCZI subtype. 353 (burnt) deliberately needs human confirmation.
 CATALOG = {
 111:('Casco','11100 11200'),112:('Ensanche','11200 11100'),113:('Discontinuo','11200 11210 11220 11100'),114:('Zona verde urbana','14100'),
-121:('Instalación agrícola o ganadera','12100-granjas 12100'),122:('Instalación forestal','12100 12120 21100-viveros'),123:('Extracción minera','13100'),130:('Industrial','12110'),140:('Servicio dotacional','12120 14200 14210 14220 14100'),150:('Asentamiento agrícola y huerta','21210 24223 11200'),161:('Red viaria o ferroviaria','12200 12210 12220'),162:('Puerto','12300'),163:('Aeropuerto','12400'),171:('Infraestructura de suministro','12120 12100 12110'),172:('Infraestructura de residuos','13200 12120'),
+121:('Instalación agrícola o ganadera','12100-granjas 12100'),122:('Instalación forestal','12100 12120 21100-viveros'),123:('Extracción minera','13100'),130:('Industrial','12110'),140:('Servicio dotacional','12120 14200 14210 14220 14100'),150:('Asentamiento agrícola y huerta','21210 24223 11200'),161:('Red viaria o ferroviaria','12200 12210 12220'),162:('Puerto','12300'),163:('Aeropuerto','12400 14200 14220 12100'),171:('Infraestructura de suministro','12120 12100 12110'),172:('Infraestructura de residuos','13200 12120'),
 210:('Cultivo herbáceo','21100 21210 21300 24230'),220:('Invernadero','21210 21220 21100-hortalizas-R 21100-hortalizas-N 22210 22223'),231:('Frutal cítrico','22221 22210'),232:('Frutal no cítrico','22210 22223 22222'),233:('Viñedo','22100 22110 22120'),234:('Olivar','22300 22310 22320'),235:('Otros cultivos leñosos','22200 22210 22223'),236:('Combinación de cultivos leñosos','24212 24222 24230 22100 22210 22223 22300'),240:('Prado','23100 24330'),250:('Combinación de cultivos','24230 24211 24213 24221 24223 24110 24120'),260:('Combinación de cultivos con vegetación','24310 24320 24330 24400 24410 24420'),
 311:('Bosque de frondosas','31100 31110 31120 31130 31140 31150 31160 32410 32400-claras'),312:('Bosque de coníferas','31200 31210 31220 32420 32400-claras'),313:('Bosque mixto','31300 32430 32400-claras'),320:('Pastizal o herbazal','32100 32110 32111 32112 32121 32122'),330:('Matorral','32300 32311 32312 32200 32210 32220 32320'),340:('Combinación de vegetación','32400 32410 32420 32430 32100 32110 32111 32112 32121 32122 32300 32311 32312 32200 32210 32220 32320 33300'),351:('Playa, duna o arenal','33110'),352:('Roquedo','33200 33210 33220 33230 33120'),353:('Temporalmente desarbolado por incendios','33400 32400 33300'),354:('Suelo desnudo','33300 33310 33320 33330 33120'),
 411:('Zona húmeda y pantanosa','41100 32400-empantanadas'),412:('Turbera','41200'),413:('Marisma','42100'),414:('Salina','42200'),511:('Curso de agua','51110 51120'),512:('Lago o laguna','51210 52100'),513:('Embalse','51220'),514:('Lámina de agua artificial','51220 51210 51120'),515:('Mar','52300'),516:('Glaciar o nieve perpetua','33500'),
@@ -57,6 +57,8 @@ CONTEXT_ONLY = {
     tagged(122): 'CLC 211 no acredita un vivero de secano. Justificar su elección. Excluir el bosque anexo.',
     tagged(140): 'Distinguir equipamiento, jardín urbano y recinto deportivo; CLC 141/142 no identifica las superficies ni el subtipo del recinto WFS.',
     tagged(150): 'La huerta CODIIGE incluye poblamiento disperso. Verificar fracciones de cultivos y edificios, riego y laboreo; CLC 112/212/242 no las mide.',
+    tagged(161): 'CLC 122 agrupa carreteras y ferrocarriles. Identificar vía lineal, complejo ferroviario y pavimento; no deducir sellado total de 12200.',
+    tagged(163): 'Verificar pista sellada y perímetro aeroportuario. Las pistas no selladas pueden corresponder a CLC 142 o 121 según actividad; el solape CLC2018 no acredita esos atributos.',
     tagged(171): 'Incluye generación, transporte, suministro y tratamiento de agua. Verificar actividad y extensión; CLC 121 no distingue los perfiles españoles.',
     tagged(172): 'Distinguir vertido sólido o líquido de planta de tratamiento y reciclaje. CLC 121/132/512 no acredita el subtipo ni agua libre; no asignar cero a las balsas de residuos.',
     tagged(231): 'Comprobar el riego efectivo del cítrico en la fecha de observación. Ser regable no acredita riego.',
@@ -114,6 +116,7 @@ def profile_status(code):
 
 
 WATER_GUIDANCE = {
+    tagged(162): '12300 es el perfil funcional portuario. CLC 123 puede incluir dársenas por generalización. Separar agua solo por una cubierta identificada y su fracción o geometría; no aplicar cero a todo el puerto.',
     tagged(413): 'Verificar influencia marina. El humedal interior comparte los 2 mm de la marisma.',
     tagged(414): 'Salina de evaporación. Revisar abandono y recolonización. No inferir extracción minera.',
     tagged(512): 'Distinguir lago o laguna continental de laguna costera. Verificar conexión marina.',
@@ -162,6 +165,8 @@ def decision_note(code, rule, note='', *, manual=False):
         raise ValueError('Justifique la vegetación y el régimen hídrico de la zona empantanada.')
     if rule == '21100-viveros' and not has_user_evidence(note):
         raise ValueError('Justifique el vivero de secano antes de aplicar el P₀ histórico de 0 mm.')
+    if code == tagged(163) and rule != '12400' and not has_user_evidence(note):
+        raise ValueError('Justifique pista no sellada, actividad, geometría y fecha del aeródromo.')
     if note and note.strip():
         return note.strip()
     if not rule or rule not in candidate_rules(code) or needs_justification(code) or rule=='33400':
@@ -180,7 +185,10 @@ def decision_note(code, rule, note='', *, manual=False):
 
 def needs_justification(code, rule=None):
     # A family-level overlay cannot prove these specific historical rows.
-    return rule in ('21100-viveros', '32400-empantanadas') or (is_wfs_code(code) and profile_status(code) == 'required')
+    return (rule in ('21100-viveros', '32400-empantanadas')
+            or (code == tagged(163) and rule is not None and rule != '12400')
+            or (code == 145 and rule == '12220')
+            or (is_wfs_code(code) and profile_status(code) == 'required'))
 
 
 def _reference():

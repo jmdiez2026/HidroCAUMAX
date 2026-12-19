@@ -188,6 +188,61 @@ class AuxiliaryTests(unittest.TestCase):
                     self.assertEqual(refined[0],original[0])
                     self.assertEqual(sum(refined[2].values()),10000.)
 
+    def test_transport_context_and_unsealed_airfields(self):
+        from caumax_consulta.siose_wfs import candidate_rules, needs_justification
+        for code,default,families in ((161,'12200',('122',)),(163,'12400',('121','124','142'))):
+            original=inv([('x',self.one,[(code,1.)])])
+            for family in families:
+                refined=refine_inventory(original,{'auxiliary_clc2018':data([(family,self.one)])},self.analysis)
+                key=refined[1]['x'][0][0]
+                info=context_info(key)
+                self.assertIn('CLC2018 '+family,info['detail'])
+                rule,note=recommend(key[0],info)
+                self.assertEqual(rule,default)
+                self.assertEqual(decision_status(key[0],rule,note),'provisional')
+                self.assertEqual(refined[0],original[0])
+        cov=tagged(163)
+        self.assertEqual(candidate_rules(cov),['12400','14200','14220','12100'])
+        for rule in candidate_rules(cov)[1:]:
+            self.assertTrue(needs_justification(cov,rule))
+            for note in ('','Auxiliar WFS · CLC2018','Hipótesis WFS'):
+                with self.assertRaisesRegex(ValueError,'pista no sellada'):
+                    decision_note(cov,rule,note,manual=True)
+            note='Ficha de prueba de aeródromo no sellado, ocupación y actividad, 2017'
+            self.assertEqual(decision_note(cov,rule,note,manual=True),note)
+        self.assertEqual(candidate_rules(tagged(162)),['12300'])
+        self.assertIn('dársenas',recommend(tagged(162),None)[1])
+
+    def test_transport_profiles_and_port_mosaic(self):
+        from caumax_consulta.siose_wfs import candidate_rules
+        from caumax_consulta.siose_ar import RULES
+        expected={'12200':[1]*4,'12210':[1]*4,'12220':[12,7,5,4],
+                  '12300':[1]*4,'12400':[24,14,8,6],
+                  '14200':[79,32,18,13],'14220':[53,23,14,10],'12100':[6,4,3,3]}
+        for code in (161,162,163):
+            original=inv([('x',self.one,[(code,1.)])])
+            for rule in candidate_rules(tagged(code)):
+                self.assertEqual(list(RULES[rule].flat.values),expected[rule])
+                self.assertEqual(list(RULES[rule].steep.values),expected[rule])
+                self._check_four_groups(original,{(tagged(code),()):rule},
+                                        ((.5,expected[rule]),(.75,expected[rule])))
+        original=inv([('x',self.one,[(162,.6),(515,.4)])])
+        selected={(tagged(162),()):'12300',(tagged(515),()):'52300'}
+        self._check_four_groups(original,selected,((.5,[.6]*4),(.75,[.6]*4)),fractional=True)
+
+    def test_transport_undocumented_rules_cannot_be_written(self):
+        from caumax_consulta.siose_ar_dialog import write_approved_po
+        for code,rule in ((tagged(163),'14220'),(145,'12220')):
+            key=(code,())
+            original=({'x':(bytes(self.one.ExportToWkb()),10000.)},
+                      {'x':[(key,1.)]},{key:10000.},10000.)
+            with self.subTest(code=code), TemporaryDirectory() as folder:
+                target=Path(folder)/'po.tif'
+                with self.assertRaisesRegex(ValueError,'justificación'):
+                    write_approved_po(None,None,None,None,original,None,{key:rule},{key:''},
+                                      target,0,lambda:False)
+                self.assertFalse(target.exists())
+
     def test_service_complex_clc_family_is_only_context(self):
         cases = {140: ('12120', ('121', '141', '142')),
                  150: ('21210-R', ('112', '212', '242')),

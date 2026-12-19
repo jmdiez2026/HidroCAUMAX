@@ -15,7 +15,7 @@ La fuente WFS INSPIRE proporciona el código CODIIGE de cada componente y su por
 
 ## Principios de decisión
 
-- **18 clases con perfil P₀ coincidente** entre candidatos enumerados; **26 condicionadas** y **2 de supervisión obligatoria** (invernadero e incendio). Se enumeran 178 reglas. La coincidencia del vector de ocho valores no implica coincidencia cartográfica exacta.
+- **17 clases con perfil P₀ coincidente** entre candidatos enumerados; **27 condicionadas** y **2 de supervisión obligatoria** (invernadero e incendio). Se enumeran 181 reglas tras la revisión de transporte de 19/12/2026. La coincidencia del vector de ocho valores no implica coincidencia cartográfica exacta.
 - El WFS no revela necesariamente riego, laboreo, densidad de copa ni sellado. No se deduce uno de estos atributos de un código general. Se muestran condiciones y amplitud de P₀ de las alternativas para que el usuario decida explícitamente. Códigos desconocidos exigen decisión justificada o no se calcula.
 - No se confunde una huerta con asentamientos dispersos con una urbanización ni todo bosque CODIIGE con bosque denso CLC. El catálogo distingue superficies agrícolas, estructuras mixtas, usos artificiales y recuperación de incendios. Las diferencias de sellado, regadío, cubierta vegetal o laboreo pueden ser decisivas.
 - Los perfiles y rangos son de la tabla elegida; no son intervalos estadísticos ni mediciones de infiltración, y no reemplazan el contraste hidrológico. No se modifica el modelo de grupos. La validación empírica con cuencas reales y el ráster MITECO se aplaza por petición del usuario.
@@ -108,24 +108,24 @@ Orden de P₀ en los rangos: A / B / C / D, mm. «Inicial» indica una hipótesi
 - Familias CLC: 122. Inicial: 12200. Estado: Condicionada.
 - Alternativas SNCZI: 12200, 12210, 12220.
 - P₀ <3 %: 1–12 / 1–7 / 1–5 / 1–4; ≥3 %: 1–12 / 1–7 / 1–5 / 1–4.
-- Decisión: 12200/12210 para red viaria; 12220 para complejos ferroviarios, no para cualquier vía de tren.
-- Evidencia: Distinguir infraestructura lineal y recinto ferroviario; caminos no pavimentados merecen revisión.
+- Decisión: 12200 para vía lineal; 12210 para autopista/autovía; 12220 solo complejo ferroviario. SIOSE nativo 4121 distingue vía de 4122 infraestructura. CLC 122 no discrimina.
+- Evidencia: Geometría, función, firme y terrenos asociados. No inferir sellado total; separar caminos/sendas sin tratamiento solo con evidencia.
 
 ### 162 · Puerto
 
 - Familias CLC: 123. Inicial: 12300. Estado: Perfil coincidente.
 - Alternativas SNCZI: 12300.
 - P₀ <3 %: 1 / 1 / 1 / 1; ≥3 %: 1 / 1 / 1 / 1.
-- Decisión: 12300 si se trata de la superficie terrestre portuaria; el agua del puerto se asigna a su clase acuática si es separable.
-- Evidencia: Separación entre muelles y superficie de agua.
+- Decisión: 12300 para recinto portuario funcional. CLC 123 puede incluir dársenas por generalización. No asignar cero al recinto ni inferir la fracción de agua.
+- Evidencia: Separar agua identificada por geometría/fracción original y fecha; conservar mosaicos WFS.
 
 ### 163 · Aeropuerto
 
-- Familias CLC: 124. Inicial: 12400. Estado: Perfil coincidente.
-- Alternativas SNCZI: 12400.
-- P₀ <3 %: 24 / 14 / 8 / 6; ≥3 %: 24 / 14 / 8 / 6.
-- Decisión: 12400 para el conjunto aeroportuario con pistas, edificios y zonas no selladas. No representa una pista exclusivamente pavimentada.
-- Evidencia: Fracción de pista y césped si se dispone de más detalle.
+- Familias CLC: 121,124,142. Inicial: 12400. Estado: Condicionada.
+- Alternativas SNCZI: 12400, 14200, 14220, 12100.
+- P₀ <3 %: 6–79 / 4–32 / 3–18 / 3–13; ≥3 %: 6–79 / 4–32 / 3–18 / 3–13.
+- Decisión: 12400 para aeropuerto con pista sellada y terrenos asociados. Pista no sellada: CLC 142 deportiva/agrícola o 121 militar; 14200/14220 y 12100 son perfiles condicionados, no equivalencias automáticas.
+- Evidencia: Fuente, fecha, pista sellada o no, actividad y límite del recinto. Toda alternativa a 12400 exige justificación.
 
 ### 171 · Infraestructura de suministro
 

@@ -8,6 +8,18 @@ from caumax_consulta.internal_po import compute_internal_po
 
 
 class SioseTests(unittest.TestCase):
+    def test_linear_railway_not_automatically_complex(self):
+        from caumax_consulta.siose_ar import candidate_keys, USES
+        from caumax_consulta.siose_wfs import needs_justification
+        self.assertEqual(USES[4121],'12200')
+        self.assertEqual(USES[4122],'12220')
+        self.assertEqual(propose((145,())),(['12200','12220'],None))
+        self.assertEqual(propose((145,(),(4121,))),(['12200','12220'],None))
+        self.assertEqual(propose((145,(),(4122,))),(['12220','12200'],None))
+        self.assertEqual(set(candidate_keys((145,(),(4121,4122)))),{'12200','12220'})
+        self.assertTrue(needs_justification(145,'12220'))
+        self.assertFalse(needs_justification(145,'12200'))
+
     def test_equivalences(self):
         for code in NAMES:
             for attrs in [(), (31,), (32,), (47,), (31,32)]:

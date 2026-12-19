@@ -368,6 +368,43 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 self.assertEqual(notes[fruit], prior[fruit])
                 self.assertEqual(decision_status(mixed[0], manual[mixed], notes[mixed]), 'provisional')
 
+    def test_siose_transport_review_in_both_modes(self):
+        from caumax_consulta.siose_ar_dialog import review
+        from caumax_consulta.siose_wfs import tagged, decision_status
+        from qgis.PyQt.QtWidgets import QDialog, QTableWidget, QDialogButtonBox, QMessageBox
+        from json import dumps
+        airport=(tagged(163),(),(),None,dumps({'detail':'CLC2018 142',
+                     'candidate_rules':['14200','14220'],'temporal_difference':False}))
+        railway=(145,())
+        inventory=({}, {}, {airport:5000.,railway:5000.},10000.)
+        old={airport:'14220',railway:'12220'}
+        def inspect(dlg):
+            table=dlg.findChild(QTableWidget)
+            boxes={table.item(i,0).text().split(' · ')[0]:i for i in range(table.rowCount())}
+            a,b=boxes['CODIIGE 163'],boxes['145']
+            airport_box,rail_box=[table.cellWidget(i,3) for i in (a,b)]
+            self.assertEqual(airport_box.currentData(),'12400')
+            self.assertIsNone(rail_box.currentData())
+            rail_box.setCurrentIndex(rail_box.findData('12220'))
+            airport_box.setCurrentIndex(airport_box.findData('14220'))
+            self.assertTrue(table.cellWidget(a,5).property('required'))
+            self.assertTrue(table.cellWidget(b,5).property('required'))
+            with patch.object(QMessageBox,'warning'):
+                dlg.findChild(QDialogButtonBox).button(QDialogButtonBox.Ok).click()
+                self.assertNotEqual(dlg.result(),QDialog.Accepted)
+            for i in (a,b):
+                table.cellWidget(i,5).setText('Ficha documental sintética 2017')
+            dlg.findChild(QDialogButtonBox).button(QDialogButtonBox.Ok).click()
+            return dlg.result()
+        for dialog in self.dialogs:
+            with self.subTest(source=dialog.query.source_kind),patch.object(QDialog,'exec_',inspect):
+                notes={}
+                selected=review(dialog,inventory,notes,approved=old,
+                    prior_reasons={airport:'Auxiliar WFS · CLC2018',railway:''})
+                self.assertEqual(selected,old)
+                self.assertEqual(decision_status(airport[0],selected[airport],notes[airport]),'supervisada')
+                self.assertEqual(notes[railway],'Ficha documental sintética 2017')
+
     def test_siose_service_review_in_both_modes(self):
         from caumax_consulta.siose_ar_dialog import review
         from caumax_consulta.siose_wfs import tagged, decision_status
