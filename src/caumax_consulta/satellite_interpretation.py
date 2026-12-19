@@ -159,9 +159,13 @@ class SatelliteInterpretation(QFrame):
         sections = reading(self._key, self._rows, self._stats, self._zone,
                            self._latitude, self._longitude, self._land, self._rain, self._masked)
         if 'land' in self._tasks:
-            sections[-1] = ('Contexto de la cuenca', 'Consultando el uso del suelo y el grupo hidrológico…')
+            sections = [(title, 'Consultando el uso del suelo y el grupo hidrológico…'
+                         if title == 'Contexto de la cuenca' else content)
+                        for title, content in sections]
         if 'rain' in self._tasks:
-            sections.append(('Lluvia previa', 'Consultando NASA POWER…'))
+            sections = [(title, content) for title, content in sections
+                        if not title.startswith('Lluvia previa')]
+            sections.append(('Lluvia previa · NASA POWER', 'Consultando NASA POWER…'))
         return sections
 
     def _details(self):

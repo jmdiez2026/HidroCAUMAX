@@ -52,6 +52,7 @@ class InterpretationTests(unittest.TestCase):
         self.assertIn('especialmente lluvioso', text)
         self.assertIn('coincidencia', text)
         self.assertIn('regional', text)
+        self.assertLess(text.index('Contexto de la cuenca'), text.index('Lluvia previa · NASA POWER'))
         self.assertNotIn('especialmente seco', self.report(rain={self.rows[1]['day']:dict(mm7=4., mm30=7.)}))
 
     def test_tolerance_is_distinct_from_historical_normality(self):

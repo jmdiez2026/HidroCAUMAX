@@ -1,3 +1,11 @@
+# HidroCAUMAX 1.0.224 · Ajustes de Satélite e iconos (19/12/2026)
+
+- Divisoria: icono en color modelo B y paso de buffer de 100 m.
+- Fechas: Desde (A) y Hasta (B) inicializadas al día actual, búsqueda alrededor de cada fecha activada ±10 días. Fechas iguales consultan una sola ventana y habilitan únicamente Escenario A; fechas distintas permiten comparar. Cargar en QGIS queda desactivado inicialmente.
+- Visor: botones de modo y zoom al 95 % de su altura original; etiquetas Escenario A y Escenario B. Contexto de la cuenca antes de Lluvia previa, incluso durante consultas simultáneas. Se conservan las convenciones del dNBR.
+- Forestal: modelo A confirmado; Meteorología: tres iconos originales por cada producto (30 en total), modelo A inicial mientras se confirma la selección.
+- 98 pruebas de regresión superadas en QGIS/PyQt/GDAL, incluidas clasificación y supervisión de incendios, P₀, SIOSE-AR y Clark/ModClark.
+
 # HidroCAUMAX 1.0.223 · Fondo Sentinel-2 e iconos forestales (19/12/2026)
 
 - Revisión de incendios: casilla opcional Sentinel-2 Color natural B, con imagen de la fecha exacta de B (incluso si se intercambian A/B) y las adquisiciones identificadas en el manifiesto. El fondo se extiende al margen visual, la clasificación se superpone con transparencia y se guarda un GeoTIFF de contexto en caché. Sin alteración de la propuesta, supervisión, máscaras ni P₀. Si no consta el manifiesto, se indica la fecha posterior; no se solicita una fecha alternativa.

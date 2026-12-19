@@ -53,6 +53,9 @@ class DialogTests(unittest.TestCase):
         d.setAttribute(Qt.WA_DontShowOnScreen)
         d.show()
         d.folder.setText(self.temp.name)
+        self.initial = (d.first.date(), d.last.date(), d.near.isChecked(),
+                        d.radius.value(), d.pair.isChecked(), d.load_map.isChecked())
+        d.near.setChecked(False)
         d.first.setDate(QDate(2023, 5, 1))
         d.last.setDate(QDate(2023, 5, 10))
         self.app.processEvents()
@@ -73,9 +76,38 @@ class DialogTests(unittest.TestCase):
         self.assertEqual(len({icon.cacheKey() for icon in icons}),6)
         d.source.setCurrentIndex(1)
         self.assertGreater(d.product.count(),6)
-        self.assertTrue(all(d.product.itemIcon(i).isNull() for i in range(d.product.count())))
+        self.assertEqual(d.product.count(), 10)
+        weather_icons = [d.product.itemIcon(i) for i in range(d.product.count())]
+        self.assertTrue(all(not icon.isNull() for icon in weather_icons))
+        self.assertEqual(len({icon.cacheKey() for icon in weather_icons}), 10)
         d.source.setCurrentIndex(0)
         self.assertTrue(all(not d.product.itemIcon(i).isNull() for i in range(d.product.count())))
+
+    def test_single_default_day_has_only_scenario_a_and_refresh_icon(self):
+        d = self.d
+        self.assertEqual(self.initial, (QDate.currentDate(), QDate.currentDate(), True, 10, False, False))
+        self.assertEqual(d.buffer.singleStep(), .1)
+        self.assertFalse(d.refresh.icon().isNull())
+        d.last.setDate(d.first.date())
+        d.near.setChecked(True)
+        self.wait_search()
+        self.assertEqual(self.tasks[-1].params[2], [('2023-04-21', '2023-05-11')])
+        self.tasks[-1].result = [[{'date':'2023-04-29'}, {'date':'2023-05-02'}, {'date':'2023-05-06'}]]
+        self.tasks[-1].finished(True)
+        self.assertEqual(d.date_a.currentData(), '2023-05-02')
+        self.assertFalse(d.date_b.isEnabled())
+        self.assertFalse(d.pair.isEnabled())
+        self.assertFalse(d.pair.isChecked())
+        self.assertEqual(d.save.text(), 'Descargar imagen')
+        self.assertTrue(d.save.isEnabled())
+        d.last.setDate(QDate(2023, 5, 10))
+        self.wait_search()
+        self.assertEqual(len(self.tasks[-1].params[2]), 2)
+        self.tasks[-1].result = [[{'date':'2023-05-01'}], [{'date':'2023-05-10'}]]
+        self.tasks[-1].finished(True)
+        self.assertTrue(d.pair.isEnabled())
+        self.assertTrue(d.pair.isChecked())
+        self.assertEqual(d.date_b.currentData(), '2023-05-10')
 
     def test_burn_review_can_minimize_restore_and_preserve_pending_changes(self):
         d = self.d
@@ -191,6 +223,7 @@ class DialogTests(unittest.TestCase):
 
     def test_comparison_outputs_and_hover(self):
         d = self.d
+        d.load_map.setChecked(True)
         d.product.setCurrentIndex(d.product.findData('s2_ndvi'))
         d.buffer.setValue(0)
         days = [{'date':'2023-05-02'}, {'date':'2023-05-06'}]
@@ -368,6 +401,7 @@ class DialogTests(unittest.TestCase):
     def test_current_intensities_utc_numeric_and_local_explanation(self):
         from caumax_consulta import satellite_interpretation as panel
         d = self.d
+        d.load_map.setChecked(True)
         self.assertEqual(len(ui._PRODUCTS), 16)
         d.source.setCurrentIndex(1)
         for key in ('aemet_ppi', 'aemet_rn1', 'aemet_rnn'):

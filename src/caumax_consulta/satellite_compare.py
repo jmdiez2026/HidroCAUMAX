@@ -10,8 +10,8 @@ from qgis.PyQt.QtWidgets import (
 _MODES = (
     ('swipe', 'Cortina', 'Arrastra el separador para comparar A y B. Doble clic para centrar.'),
     ('pair', 'Lado a lado', 'Ver las dos fechas a la misma escala.'),
-    ('a', 'Solo A', 'Mostrar la imagen de la fecha A.'),
-    ('b', 'Solo B', 'Mostrar la imagen de la fecha B.'),
+    ('a', 'Escenario A', 'Mostrar la imagen del escenario A.'),
+    ('b', 'Escenario B', 'Mostrar la imagen del escenario B.'),
     ('diff', 'Diferencia', 'Ver el cambio del índice entre las dos fechas (B − A).'),
 )
 _EMPTY = 'Aquí se compararán las imágenes de las dos fechas.'
@@ -188,7 +188,8 @@ class _Viewer(QWidget):
         h = metrics.height() + 6
         label = self.labels[slot]
         if metrics.horizontalAdvance(label) > frame.width() - 34:
-            label = ('dNBR' if label.startswith('dNBR') else 'B − A') if slot == 'diff' else slot.upper()
+            label = ('dNBR' if label.startswith('dNBR') else 'B − A') if slot == 'diff' else 'Escenario ' + slot.upper()
+        label = metrics.elidedText(label, Qt.ElideRight, max(0, frame.width() - 34))
         width = metrics.horizontalAdvance(label) + 18
         x = frame.right() - width - 6 if slot == 'b' else frame.left() + 7
         box = QRect(x, frame.top() + 7, width, h)
@@ -476,7 +477,7 @@ class SatelliteCompare(QWidget):
             button.setAccessibleName(title)
             button.setCheckable(True)
             button.setCursor(Qt.PointingHandCursor)
-            button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
             button.setStyleSheet("""
                 QToolButton { color: #1b4760; background: #f5fafc; border: 1px solid #bbcfd9;
                               border-radius: 4px; padding: 4px 4px; }
@@ -485,6 +486,10 @@ class SatelliteCompare(QWidget):
                 QToolButton:disabled { color: #78868d; background: #f4f6f7; border-color: #d9e2e6; }
                 QToolButton:focus { border-color: #d39628; }
             """)
+            button.ensurePolished()
+            button.setFixedHeight(round(button.sizeHint().height() * .95))
+            # The compact controls still reserve sufficient width for their full label.
+            button.setMinimumWidth(button.fontMetrics().horizontalAdvance(title) + 10)
             self._group.addButton(button)
             self._buttons[mode] = button
             button.clicked.connect(lambda checked, key=mode: self._select(key))
@@ -511,6 +516,9 @@ class SatelliteCompare(QWidget):
                              'border-radius:4px; padding:4px 4px; color:#1b4760;}'
                              'QToolButton:hover {background:#dcedf7;}'
                              'QToolButton:disabled {color:#88949b;}')
+        button.ensurePolished()
+        button.setFixedHeight(round(button.sizeHint().height() * .95))
+        button.setFixedWidth(button.fontMetrics().horizontalAdvance(text) + 10)
         button.clicked.connect(lambda: self._viewer.magnify(factor))
         toolbar.addWidget(button)
         return button
@@ -535,7 +543,7 @@ class SatelliteCompare(QWidget):
         for key, image, label in (('a', first, label_a), ('b', second, label_b)):
             if isinstance(image, QImage) and not image.isNull():
                 images[key] = QImage(image)
-                labels[key] = key.upper() + (f' · {label}' if label else '')
+                labels[key] = 'Escenario ' + key.upper() + (f' · {label}' if label else '')
         pair = len(images) == 2
         if pair and isinstance(difference, QImage) and not difference.isNull():
             images['diff'] = QImage(difference)

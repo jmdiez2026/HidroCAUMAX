@@ -43,7 +43,7 @@ def _windows(first, last, radius, today):
             raise ValueError('Para comparar años distintos activa «Buscar alrededor de cada fecha».')
         windows = [(first, last)]
     else:
-        windows = [(d.addDays(-radius), min(today, d.addDays(radius))) for d in (first, last)]
+        windows = [(d.addDays(-radius), min(today, d.addDays(radius))) for d in ((first,) if first == last else (first, last))]
     return [(lo.toString(Qt.ISODate), hi.toString(Qt.ISODate)) for lo, hi in windows]
 
 
@@ -180,14 +180,18 @@ class SatelliteDialog(QDialog):
         self.settings, g = _box()
         form.addWidget(self.settings)
         self.boundary = _combo()
-        self.refresh = _button('↻', self.refresh_boundaries)
+        self.refresh = _button('', self.refresh_boundaries)
+        self.refresh.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'satellite_products' /
+                                       'refresh_basin_b.svg')))
+        self.refresh.setIconSize(QSize(22, 22))
+        self.refresh.setFixedWidth(34)
         self.refresh.setToolTip('Actualizar las divisorias de QGIS y las fechas disponibles')
         self.refresh.setAccessibleName(self.refresh.toolTip())
         self.buffer = QDoubleSpinBox()
         self.buffer.setLocale(QLocale(QLocale.Spanish, QLocale.Spain))
         self.buffer.setDecimals(3)
         self.buffer.setRange(0, 50)
-        self.buffer.setSingleStep(.25)
+        self.buffer.setSingleStep(.1)
         self.buffer.setSuffix(' km')
         self.buffer.setValue(1.)
         self.buffer.setToolTip('Franja exterior de la divisoria. Usa 0 km para recortar solo la cuenca.')
@@ -221,7 +225,7 @@ class SatelliteDialog(QDialog):
         self.search_box, g = _box()
         form.addWidget(self.search_box)
         today = QDate.currentDate()
-        self.first = QDateEdit(today.addMonths(-2))
+        self.first = QDateEdit(today)
         self.last = QDateEdit(today)
         for editor in (self.first, self.last):
             editor.setCalendarPopup(True)
@@ -233,17 +237,18 @@ class SatelliteDialog(QDialog):
         self.cloud.setSuffix(' %')
         self.cloud.setToolTip('Nubosidad máxima de toda la tesela Sentinel-2.')
         self.cloud_label = QLabel('Nubes máx.')
-        for col, widget in enumerate((QLabel('Desde'), self.first, QLabel('Hasta'), self.last,
+        for col, widget in enumerate((QLabel('Desde (A)'), self.first, QLabel('Hasta (B)'), self.last,
                                       self.cloud_label, self.cloud)):
             g.addWidget(widget, 0, col)
         self.near = QCheckBox('Buscar alrededor de cada fecha')
+        self.near.setChecked(True)
         self.near.setToolTip('Para comparar estaciones o años diferentes, busca dos ventanas independientes.')
         self.radius = QSpinBox()
         self.radius.setRange(0, 90)
-        self.radius.setValue(15)
+        self.radius.setValue(10)
         self.radius.setPrefix('± ')
         self.radius.setSuffix(' días')
-        self.radius.setEnabled(False)
+        self.radius.setEnabled(True)
         self.mask = QCheckBox('Excluir nubes y sombras')
         self.mask.setChecked(True)
         self.mask.setToolTip('Máscara de clasificación de escena de Sentinel-2 (SCL).')
@@ -261,19 +266,19 @@ class SatelliteDialog(QDialog):
         form.addWidget(self.pair_box)
         self.date_a, self.date_b = _combo(), _combo()
         self.pair = QCheckBox('Comparar')
-        self.pair.setChecked(True)
-        self.pair.setToolTip('Desmarca para obtener una sola imagen.')
+        self.pair.setChecked(False)
+        self.pair.setToolTip('Selecciona fechas Desde (A) y Hasta (B) distintas para comparar; desmarca para una sola imagen.')
         self.swap = _button('⇄', self._swap)
         self.swap.setToolTip('Intercambiar las fechas A y B')
         self.swap.setAccessibleName(self.swap.toolTip())
-        for col, widget in enumerate((QLabel('A'), self.date_a, self.swap, QLabel('B'), self.date_b, self.pair)):
+        for col, widget in enumerate((QLabel('Escenario A'), self.date_a, self.swap, QLabel('Escenario B'), self.date_b, self.pair)):
             g.addWidget(widget, 0, col)
         g.setColumnStretch(1, 1)
         g.setColumnStretch(4, 1)
         self.folder = QLineEdit(str(results_directory('Satélite')))
         self.browse = _button('Elegir…', self._browse)
         self.load_map = QCheckBox('Cargar en QGIS')
-        self.load_map.setChecked(True)
+        self.load_map.setChecked(False)
         self.load_map.setToolTip(
             'Al cargar las nuevas fechas se retiran de QGIS los grupos anteriores del mismo producto '
             'y se borran sus archivos de descarga. Se conservan las exportaciones y los archivos en uso.')
@@ -398,7 +403,7 @@ class SatelliteDialog(QDialog):
             for provider in _SOURCES[self.source.currentIndex()]:
                 for item in provider.PRODUCTS:
                     icon=Path(__file__).parent/'assets'/'satellite_products'/f"{item['id']}_a.svg"
-                    if self.source.currentIndex()==0 and icon.is_file():
+                    if icon.is_file():
                         self.product.addItem(QIcon(str(icon)),item['label'],item['id'])
                     else:self.product.addItem(item['label'], item['id'])
         self._product_changed()
@@ -406,18 +411,6 @@ class SatelliteDialog(QDialog):
     def _product_changed(self, *_):
         product = self._product()
         self.note.setText(product['note'])
-        # Use the last two days for frequent acquisitions on an untouched default range.
-        today = QDate.currentDate()
-        recent = product['id'] == 'h40b' or product['id'].startswith('aemet_')
-        if self.last.date() == today and not self.near.isChecked():
-            with QSignalBlocker(self.first):
-                if recent and self.first.date() == today.addMonths(-2):
-                    self.first.setDate(today.addDays(-1))
-                    self._recent_default = True
-                elif not recent and getattr(self, '_recent_default', False):
-                    if self.first.date() == today.addDays(-1):
-                        self.first.setDate(today.addMonths(-2))
-                    self._recent_default = False
         self.product.setToolTip(product['label'])
         provider = self._provider()
         for widget in (self.cloud_label, self.cloud, self.mask):
@@ -560,10 +553,14 @@ class SatelliteDialog(QDialog):
     def _selection(self, *_):
         self._clear_view()
         has_a, has_b = (bool(days) for days in self._dates)
+        same_day = self.first.date() == self.last.date()
+        if same_day and self.pair.isChecked():
+            with QSignalBlocker(self.pair):
+                self.pair.setChecked(False)
         pair = self.pair.isChecked()
         self.date_a.setEnabled(has_a)
         self.date_b.setEnabled(has_b and pair)
-        self.pair.setEnabled(has_a and has_b)
+        self.pair.setEnabled(has_a and has_b and not same_day)
         self.swap.setEnabled(has_a and has_b and pair)
         self.save.setText('Descargar y comparar' if pair else 'Descargar imagen')
         distinct = self.date_a.currentData() != self.date_b.currentData()
@@ -574,8 +571,9 @@ class SatelliteDialog(QDialog):
             if pair and not distinct:
                 self.status.setText('Elige dos fechas diferentes o desmarca «Comparar».')
             else:
-                counts = (str(len(self._dates[0])) if self._dates[0] is self._dates[1] else
-                          f'{len(self._dates[0])} para A y {len(self._dates[1])} para B')
+                counts = (f'{len(self._dates[0])} para Escenario A' if not has_b else
+                          str(len(self._dates[0])) if self._dates[0] is self._dates[1] else
+                          f'{len(self._dates[0])} para Escenario A y {len(self._dates[1])} para Escenario B')
                 text = 'Fechas disponibles en el catálogo · ' + counts + '. '
                 if self._provider() in (satellite_radar, satellite_rainfall):
                     latest = max(days[-1]['date'] for days in self._dates if days)
@@ -629,6 +627,16 @@ class SatelliteDialog(QDialog):
             self.status.setText('No se encontraron imágenes. Amplía el intervalo o revisa los filtros.')
             return
         first, second = groups[0], groups[-1]
+        if self.first.date() == self.last.date():
+            # A single requested day is a single scenario even if search finds many scenes.
+            self._dates = first, []
+            with QSignalBlocker(self.pair):
+                self.pair.setChecked(False)
+            target = self.first.date()
+            a = min(range(len(first)), key=lambda i: (abs(target.daysTo(
+                QDate.fromString(first[i]['date'][:10], Qt.ISODate))), -i))
+            self._fill_dates(a, 0)
+            return
         if not first:
             first, second = second, []
         self._dates = first, second
@@ -716,7 +724,9 @@ class SatelliteDialog(QDialog):
         for card in (self.settings, self.search_box):
             card.setEnabled(not busy or searching)
         self.pair_box.setEnabled(not busy)
-        self.save.setEnabled(not busy and bool(self._dates[0]) and self._grid is not None)
+        self.save.setEnabled(not busy and bool(self._dates[0]) and self._grid is not None and
+                             (not self.pair.isChecked() or (bool(self._dates[1]) and
+                              self.date_a.currentData() != self.date_b.currentData())))
         self.cancel.setVisible(busy)
         self.cancel.setEnabled(busy)
         self.progress.setVisible(busy)
@@ -753,7 +763,7 @@ class SatelliteDialog(QDialog):
         if not ok or task.isCanceled():
             message = 'Consulta cancelada.' if task.isCanceled() else task.error[:450]
             if task.mode == 'search':
-                message += ' Pulsa ↻ para reintentar.'
+                message += ' Pulsa Actualizar divisoria para reintentar.'
             self.status.setText(message)
             return
         try:

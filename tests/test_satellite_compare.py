@@ -47,13 +47,13 @@ class SatelliteCompareTests(unittest.TestCase):
         empty = self.view.grab().toImage()
         self.assertTrue(all(not b.isEnabled() for b in self.buttons.values()))
         self.widget.set_images(self.first, None, '20/06/2022', '', self.diff)
-        self.assertTrue(self.buttons['Solo A'].isChecked())
-        self.assertFalse(self.buttons['Solo B'].isEnabled())
+        self.assertTrue(self.buttons['Escenario A'].isChecked())
+        self.assertFalse(self.buttons['Escenario B'].isEnabled())
         self.assertFalse(self.buttons['Lado a lado'].isEnabled())
         self.assertFalse(self.buttons['Diferencia'].isVisible())
         self.assertEqual(self.color(.5), '#154b48')
         self.widget.set_images(QImage(), self.second, '', '18/06/2025')
-        self.assertTrue(self.buttons['Solo B'].isChecked())
+        self.assertTrue(self.buttons['Escenario B'].isChecked())
         self.assertEqual(self.color(.5), '#e5b66e')
         self.pair()
         self.assertTrue(self.buttons['Cortina'].isChecked())
@@ -66,7 +66,7 @@ class SatelliteCompareTests(unittest.TestCase):
 
     def test_wheel_keeps_pointer_fixed_and_zoom_is_shared_until_reset(self):
         self.pair(self.diff)
-        self.buttons['Solo A'].click()
+        self.buttons['Escenario A'].click()
         view = self.view
         frame = view._frame()
         point = QPoint(int(frame.width() * .68), frame.center().y())
@@ -83,7 +83,7 @@ class SatelliteCompareTests(unittest.TestCase):
         self.assertGreater(view.zoom, 1)
         self.assertAlmostEqual(position(), before, delta=.002)
         center, zoom = view._center, view.zoom
-        for mode in ('Cortina', 'Lado a lado', 'Solo B', 'Diferencia', 'Solo A'):
+        for mode in ('Cortina', 'Lado a lado', 'Escenario B', 'Diferencia', 'Escenario A'):
             self.buttons[mode].click()
             self.assertEqual((view._center, view.zoom), (center, zoom))
         self.buttons['Ajustar'].click()
@@ -199,7 +199,7 @@ class SatelliteCompareTests(unittest.TestCase):
         view = self.view
         for zoom in (1., 1.5):
             view.magnify(zoom)
-            for name in ('Cortina', 'Lado a lado', 'Solo A', 'Solo B', 'Diferencia'):
+            for name in ('Cortina', 'Lado a lado', 'Escenario A', 'Escenario B', 'Diferencia'):
                 with self.subTest(mode=name, zoom=zoom):
                     self.buttons[name].click()
                     snapshot = view.grab().toImage()
@@ -216,7 +216,7 @@ class SatelliteCompareTests(unittest.TestCase):
 
     def test_single_modes_and_difference_never_show_a_previous_image(self):
         self.pair(self.diff)
-        for label, color in [('Solo A', '#154b48'), ('Solo B', '#e5b66e'), ('Diferencia', '#5f6298')]:
+        for label, color in [('Escenario A', '#154b48'), ('Escenario B', '#e5b66e'), ('Diferencia', '#5f6298')]:
             with self.subTest(label=label):
                 QTest.mouseClick(self.buttons[label], Qt.LeftButton)
                 self.assertEqual(self.color(.35), color)
@@ -257,11 +257,14 @@ class SatelliteCompareTests(unittest.TestCase):
 
     def test_controls_fit_and_both_dates_are_drawn(self):
         self.pair(self.diff)
-        self.assertLessEqual(self.widget.width(), 600)
+        # The two complete scenario captions need more room at high system font sizes.
+        # The toolbar must remain compact enough for the 825 px satellite dialog.
+        self.assertLessEqual(self.widget.width(), 700)
         self.assertLessEqual(self.widget.height(), 260)
         self.assertGreater(self.view.height(), 170)
         for button in self.buttons.values():
             self.assertTrue(button.isVisible())
+            self.assertEqual(button.height(), round(button.sizeHint().height() * .95))
             self.assertGreaterEqual(button.width(), button.fontMetrics().horizontalAdvance(button.text()) + 8)
         before = self.view.grab().toImage()
         self.widget.set_images(self.first, self.second, '22/08/2020', '14/09/2023', self.diff)
@@ -278,7 +281,7 @@ class SatelliteCompareTests(unittest.TestCase):
         self.app.processEvents()
         self.assertTrue(scale.isVisible())
         self.assertIn('0,45', scale.toolTip())
-        for mode in ('Diferencia', 'Solo A', 'Solo B', 'Lado a lado', 'Cortina'):
+        for mode in ('Diferencia', 'Escenario A', 'Escenario B', 'Lado a lado', 'Cortina'):
             with self.subTest(mode=mode):
                 QTest.mouseClick(self.buttons[mode], Qt.LeftButton)
                 diff = mode == 'Diferencia'

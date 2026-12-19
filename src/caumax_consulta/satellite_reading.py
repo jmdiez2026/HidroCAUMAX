@@ -288,8 +288,6 @@ def reading(key, rows, stats, zone, latitude, longitude, land, rain, masked):
     elif valid and pair:
         sections.append(('Lectura de las fechas', _calendar(key, days, latitude, longitude, stats,
                                                            land if zone == 'Cuenca' else {})))
-    if rain is not None:
-        sections.append(('Lluvia previa · NASA POWER', _precipitation(rows, rain, key, stats)))
     if key not in ('s2_ndvi', 's2_nbr', 's2_rgb') or not pair:
         sections.append(('Qué indica', guide(key)))
     location = f"{_num(abs(latitude), 3)}° {'N' if latitude >= 0 else 'S'} · {_num(abs(longitude), 3)}° {'E' if longitude >= 0 else 'O'}"
@@ -304,4 +302,6 @@ def reading(key, rows, stats, zone, latitude, longitude, land, rain, masked):
         location += '. Sin datos suficientes de ' + ' y '.join(
             label for name, label in (('cover', 'CLC2000'), ('soil', 'HYSOGs')) if not land.get(name))
     sections.append(('Contexto de la cuenca', location + '.'))
+    if rain is not None:
+        sections.append(('Lluvia previa · NASA POWER', _precipitation(rows, rain, key, stats)))
     return sections
