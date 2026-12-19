@@ -109,10 +109,10 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         self.assertEqual(widget.po_instruction_label.text(), 'Seleccione el ráster Po a utilizar')
         self.assertIn('background-color: #1F5A85', widget.po_instruction_label.styleSheet())
         self.assertIn('color: white', widget.po_instruction_label.styleSheet())
-        self.assertEqual(widget.po_source_checks['adr100'].text(), 'Capa 100 × 100 m · AdrLBallesteros')
-        self.assertEqual(widget.po_source_checks['miteco500'].text(), 'Capa 500 × 500 m · MITECO')
-        self.assertEqual(widget.selected_po_source(), 'miteco500')
-        self.assertTrue(widget.po_source_checks['miteco500'].isChecked())
+        self.assertEqual(widget.po_source_checks['adr100'].text(), 'AdrlBallesteros 100x100m · MDT ?x?m')
+        self.assertEqual(widget.po_source_checks['miteco500'].text(), 'MITECO 500x500m · MDT ?x?m')
+        self.assertEqual(widget.selected_po_source(), 'none')
+        self.assertFalse(widget.po_source_checks['miteco500'].isChecked())
         self.assertFalse(widget.po_source_checks['adr100'].isChecked())
         changes = QSignalSpy(widget.po_source_changed)
         adr = result(23.5)
@@ -122,8 +122,8 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
         widget.set_result('po_sources', {'p0': adr, 'po_miteco': miteco})
         self.assertIn('23,50 mm', widget.p0_label.text())
         self.assertIn('18,22 mm', widget.po_miteco_label.text())
-        self.assertIn('Mediana: 23,00 mm', widget.p0_statistics_label.text())
-        self.assertIn('Mediana: 18,00 mm', widget.po_miteco_statistics_label.text())
+        self.assertIn('Máx: 50,00 mm', widget.p0_statistics_label.text())
+        self.assertIn('Máx: 45,00 mm', widget.po_miteco_statistics_label.text())
         widget.po_source_checks['adr100'].click()
         self.assertEqual(widget.selected_po_source(), 'adr100')
         self.assertFalse(widget.po_source_checks['miteco500'].isChecked())
@@ -1132,3 +1132,4 @@ class BasinHydrologyWidgetTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

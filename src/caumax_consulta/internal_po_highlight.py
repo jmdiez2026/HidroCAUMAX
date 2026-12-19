@@ -183,6 +183,8 @@ class InternalPoHighlight(QObject):
     def pick(self,pos):
         from .po_pick import matching_rows
         source=self.widget.selected_po_source()
+        if source=='none':
+            return
         kind=self.dialog._po_kind(source)
         layer=self.layer(kind)
         current=self.dialog.iface.activeLayer()
@@ -380,3 +382,4 @@ class InternalPoHighlight(QObject):
             except (TypeError, RuntimeError):
                 pass
         self._connections = []
+

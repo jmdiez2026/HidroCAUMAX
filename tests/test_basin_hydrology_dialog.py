@@ -369,7 +369,7 @@ class BasinHydrologyDialogTests(unittest.TestCase):
         state = dialog.get_smoothing_state()['basin_hydrology']
         self.assertEqual(state['p0_result']['mean_mm'], 0)
         self.assertEqual(state['po_miteco_result']['mean_mm'], 12)
-        self.assertEqual(state['po_source'], 'miteco500')
+        self.assertEqual(state['po_source'], 'none')
         self.assertEqual(list(state['rainfall_results']), [str(period) for period in PERIODS])
         self.assertTrue(dialog.report_button.isEnabled())
         self.assertTrue(dialog.save_project_button.isEnabled())
@@ -393,6 +393,47 @@ class BasinHydrologyDialogTests(unittest.TestCase):
         self.assertFalse(dialog._saving_project)
         self.assertTrue(dialog._basin_hydrology_busy())
 
+    def test_initial_morphometry_and_no_po_source_until_user_selects(self):
+        dialog = self.dialog
+        widget = dialog.basin_hydrology_widget
+        self.assertEqual(dialog.analysis_tabs.tabText(dialog.analysis_tabs.currentIndex()), 'Morfometría')
+        self.seed_results()
+        self.assertEqual(widget.selected_po_source(), 'none')
+        self.assertEqual(len(widget.po_source_checks), 4)
+        self.assertFalse(any(c.isChecked() for c in widget.po_source_checks.values()))
+        self.assertTrue(all(c.isEnabled() for c in widget.po_source_checks.values()))
+        self.assertEqual(dialog.rational_p0_input(), (basin_fingerprint(dialog.analysis), 'none', None))
+        selected_resolution = dialog._active_resolution_key
+        with patch.object(dialog, '_start_official_crop') as crop, patch.object(
+                dialog, '_select_resolution') as resolution:
+            dialog.analysis_tabs.setCurrentIndex(3)
+            dialog._po_auto_preview.sync()
+            crop.assert_not_called()
+            resolution.assert_not_called()
+        self.assertEqual(dialog._active_resolution_key, selected_resolution)
+        self.assertFalse(any(c.isChecked() for c in widget.po_source_checks.values()))
+        self.assertTrue(widget.po_edit_header.isHidden())
+        self.assertTrue(all(bar.isHidden() for bar in widget._po_action_bars.values()))
+        from caumax_consulta.clark_context import capture
+        inputs = capture(dialog)
+        self.assertIsNone(inputs.po_mean)
+        self.assertEqual(inputs.po_path, '')
+        state = widget.snapshot()
+        self.assertEqual(state['po_source'], 'none')
+        filename = save_session(self.folder / 'sin-po.json', dialog.analysis, dialog.query,
+                                dialog.get_smoothing_state())
+        restored = self.make_dialog(load_session(filename))
+        self.assertEqual(restored.analysis_tabs.currentIndex(), 0)
+        self.assertEqual(restored.basin_hydrology_widget.selected_po_source(), 'none')
+        self.assertFalse(any(c.isChecked() for c in restored.basin_hydrology_widget.po_source_checks.values()))
+        widget.set_po_source('adr100')
+        self.assertTrue(widget.po_source_checks['adr100'].isChecked())
+        self.assertFalse(widget.po_edit_header.isHidden())
+        self.assertEqual(dialog.rational_p0_input()[2], state['p0_result']['mean_mm'])
+        widget.set_po_source('none')
+        self.assertFalse(any(c.isChecked() for c in widget.po_source_checks.values()))
+        self.assertTrue(widget._po_source_group.exclusive())
+
     def test_selected_po_handoff_keeps_two_statistics_and_never_borrows_a_missing_mean(self):
         dialog = self.dialog
         initial = self.seed_results(mean=23.495932955305246)
@@ -400,6 +441,9 @@ class BasinHydrologyDialogTests(unittest.TestCase):
         widget.set_result('po_miteco', self.stats(18.21764705882353,
             path=self.sources['po_sources']['miteco500']))
         fingerprint = basin_fingerprint(dialog.analysis)
+        self.assertEqual(dialog.rational_p0_input(), (fingerprint, 'none', None))
+        self.assertFalse(any(c.isChecked() for c in widget.po_source_checks.values()))
+        widget.po_source_checks['miteco500'].click()
         self.assertEqual(dialog.rational_p0_input(), (fingerprint, 'miteco500', 18.21764705882353))
         self.assertTrue(widget.po_source_checks['miteco500'].isChecked())
         widget.po_source_checks['adr100'].click()
@@ -510,7 +554,8 @@ class BasinHydrologyDialogTests(unittest.TestCase):
         widget = dialog.basin_hydrology_widget
         widget.period_spin.setValue(7.25)
         widget.precipitation_spin.setValue(25.5)
-        widget.extrapolate_check.setChecked(True)
+        # Extrapolation is retained in project state, not a separate checkbox.
+        widget.restore(dict(widget.snapshot(), extrapolate=True))
         previous = widget.snapshot()
         updated = deepcopy(self.state)
         updated['threshold_area_m2'] /= 2
@@ -618,3 +663,4 @@ class BasinHydrologyDialogTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+

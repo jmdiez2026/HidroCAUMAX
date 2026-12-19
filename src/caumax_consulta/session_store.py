@@ -1803,7 +1803,7 @@ def _basin_hydrology(value, analysis):
                            _basin_raster_stats(value['p0_result'], area))
     if 'po_source' in value:
         source = _text(value['po_source'], 'fuente P₀ seleccionada', 32)
-        if source not in ('adr100', 'miteco500', 'internal', 'siose'):
+        if source not in ('adr100', 'miteco500', 'internal', 'siose', 'none'):
             _fail('fuente P₀ seleccionada', 'identificador desconocido')
         result['po_source'] = source
     for key in ('po_miteco_result', 'po_internal_result', 'po_siose_result'):

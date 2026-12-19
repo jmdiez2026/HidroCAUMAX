@@ -407,6 +407,10 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 if snczi:
                     self._seed_native_course_flows(dialog)
                 self._show(dialog)
+                # Exercise selected P₀ controls using synthetic statistics;
+                # the fixture has no corresponding source TIFF to preview.
+                self.enterContext(patch.object(dialog._po_auto_preview, 'fail'))
+                dialog.basin_hydrology_widget.set_po_source('miteco500')
                 state = self.fixture.seed_results(dialog, mean=27.5)
                 query, analysis = dialog.query, dialog.analysis
                 hydrology = dialog.basin_hydrology_widget
@@ -944,5 +948,6 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 QTest.mouseClick(frequency.plot, Qt.LeftButton,
                                  pos=frequency.plot.coordinate(period, 21.07).toPoint())
                 self.assertEqual(frequency.table.currentRow(), ordinary_row)
+
 
 

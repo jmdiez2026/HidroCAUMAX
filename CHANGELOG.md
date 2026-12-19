@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.215 · Estado inicial del análisis de cuenca (19/12/2026)
+
+- El análisis abre en Morfometría, también al abrir un proyecto guardado. Las nuevas cuencas comienzan sin seleccionar ninguna de las cuatro fuentes P₀; se conservan las medias comparativas y los resultados nativos, y no se genera una vista de recorte hasta elegir una fuente. Se conserva la selección explícita al cambiar el MDT o restaurar un proyecto.
+- El Método Racional no recibe ningún P₀ de una fuente no elegida; Clark/ModClark muestran que falta seleccionar la capa correspondiente. Se admite guardar una consulta sin fuente activa.
+
 # HidroCAUMAX 1.0.214 · Ventanas de Satélite y diagnóstico SIOSE AR (19/12/2026)
 
 - Satélite y Clasificación y supervisión de zonas quemadas son ventanas no modales con botón Minimizar. Pueden restaurarse sin reiniciar la revisión ni perder su zoom.
@@ -1686,3 +1691,4 @@ La batería reproducible cubre confluencias, conexión lateral, ladera sin cauce
 Esta revisión se verifica en Linux con QGIS 3.40.6 y GDAL 3.10.3. Los componentes TauDEM/MPI de Windows se conservan y se comprueba su integridad; no se atribuye a esta revisión una ejecución nueva en Windows.
 
 Las capas originales de las capturas no están disponibles en el repositorio. Las regresiones reproducen los problemas geométricos y de conexión con datos sintéticos, pero no acreditan una reproducción exacta de esa cuenca. El snap opera sobre centros de celdas y una red D8; su resultado debe contrastarse con la cartografía y el MDT del proyecto, especialmente en confluencias o ante discrepancias con el cauce real.
+

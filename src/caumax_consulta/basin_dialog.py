@@ -1607,6 +1607,9 @@ class BasinDialog(QDialog):
         if state.get('basin_fingerprint') != basin_fingerprint(self.analysis):
             return None
         source = state.get('po_source', 'miteco500')
+        if source == 'none':
+            # Keep the native rational input; never transfer an unchecked raster.
+            return state['basin_fingerprint'], source, None
         key = BasinDialog._po_result_key(BasinDialog._po_kind(source))
         record = state.get(key) or {}
         mean = record.get('mean_mm') if record.get('status') in ('ok', 'partial') else None
@@ -2227,7 +2230,7 @@ class BasinDialog(QDialog):
         self._restored = False
         if source == 'internal':
             self._internal_po_controller.schedule()
-        elif source != 'siose' and not self._crop_record(self._po_kind(source)):
+        elif source not in ('siose', 'none') and not self._crop_record(self._po_kind(source)):
             self._auto_hydrology_timer.start(0)
 
     def _po_mdt_clicked(self, source, target, checked):
@@ -2605,7 +2608,7 @@ class BasinDialog(QDialog):
         from .po_clip import removable_clip
         project=QgsProject.instance()
         current=(self.basin_hydrology_widget.siose_controls.layer('po') if keep=='po_siose'
-                 else self._active_clip_layer(keep))
+                 else self._active_clip_layer(keep) if keep else None)
         current_id=current.id() if current else None
         for layer in tuple(project.mapLayers().values()):
             if (isinstance(layer,QgsRasterLayer) and
@@ -4629,7 +4632,8 @@ class BasinDialog(QDialog):
         if clips.get('po') and not clips.get('po500') and po_source_id(clips['po']['source_path']) == 'miteco500':
             clips['po500'] = clips.pop('po')
         for kind in ('po', 'po500', 'po_internal', 'pd'):
-            if kind != 'pd' and self._po_auto_preview.started:
+            if kind != 'pd' and (self._po_auto_preview.started or
+                    self.basin_hydrology_widget.selected_po_source() == 'none'):
                 continue
             selected = self.basin_hydrology_widget.selected_pd_period() if kind == 'pd' else None
             edited = self._crop_record(kind, selected)
@@ -5116,7 +5120,7 @@ class BasinDialog(QDialog):
             hydro_preferences = dict(input_period=hydrology.get('input_period',100.),
                 input_precipitation=hydrology.get('input_precipitation',0.),
                 extrapolate=hydrology.get('extrapolate',True),
-                po_source=hydrology.get('po_source', 'miteco500'))
+                po_source=hydrology.get('po_source', 'none'))
             for option in controller.options:
                 if not option.get('available'):
                     continue
@@ -5313,6 +5317,7 @@ class BasinDialog(QDialog):
         # Restoring a resolution binds its analysis again and cancels prior
         # workers. Recover legacy areas only after that final active binding.
         self._start_legacy_area_recovery()
+        self.analysis_tabs.setCurrentIndex(0)  # Morfometría on opening a consultation
 
     def _apply_smoothing_snapshot(self, state):
         self._boundary_adopt_existing = False
@@ -5658,3 +5663,4 @@ class BasinDialog(QDialog):
             except (RuntimeError, TypeError):
                 pass
         self._parent_connections.clear()
+

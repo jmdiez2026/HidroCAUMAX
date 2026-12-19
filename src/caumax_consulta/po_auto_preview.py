@@ -13,7 +13,8 @@ class AutoPoPreview(QObject):
         self.widget = dialog.basin_hydrology_widget
         self.context = None
         self.started = False
-        self.initial_pending = not preserve_initial
+        # A new consultation waits for a deliberate source selection.
+        self.initial_pending = False
         self.failed = None
         self.project = QgsProject.instance()
         # A user-removed map view is not a missing calculation. Keep this
@@ -40,6 +41,8 @@ class AutoPoPreview(QObject):
             self.timer.start(0)
 
     def _preview(self, source):
+        if source == 'none':
+            return None, None, None
         kind = self.dialog._po_kind(source)
         if kind == 'po_siose':
             controls = self.widget.siose_controls
@@ -96,6 +99,8 @@ class AutoPoPreview(QObject):
             return None
         a = d.analysis
         source=self.widget.selected_po_source()
+        if source == 'none':
+            return None
         key=(source, basin_fingerprint(a),float(a.cell_width),float(a.cell_height),str(d.query.dem_path))
         if source in ('internal','siose'):
             from .po_soil import choice_key
@@ -118,6 +123,8 @@ class AutoPoPreview(QObject):
 
     def force(self):
         source = self.widget.selected_po_source()
+        if source == 'none':
+            return
         self.resume(source)
         self.failed=None
         kind=self.dialog._po_kind(source)
@@ -169,21 +176,12 @@ class AutoPoPreview(QObject):
             return
         if getattr(d, '_delineation_cleared', False):
             return
-        if self.initial_pending:
-            if d._resolution_controller is None or w.snapshot() is None:
-                self.timer.start(250)
-                return
-            self.initial_pending = False
-            w.set_po_source('miteco500')
-            choice = d.resolution_checkboxes.get('500')
-            if choice is not None and choice.isEnabled() and d._active_resolution_key != '500':
-                choice.setChecked(True)
-                d._select_resolution('500')
-                if d._resolution_pending:
-                    self.timer.start(250)
-                    return
         key = self.context_key()
         if key is None:
+            if w.selected_po_source() == 'none' and self.context is not None:
+                self.context = None
+                self.failed = None
+                d._prune_po_previews(None)
             return
         kind = d._po_kind(key[0])
         changed = key != self.context
@@ -270,3 +268,4 @@ class AutoPoPreview(QObject):
             except (TypeError, RuntimeError):
                 pass
         self._source_clicks.clear()
+

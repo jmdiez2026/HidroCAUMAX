@@ -231,7 +231,7 @@ def _normalise(state):
         raise ValueError('La opción de extrapolación no es válida.')
     precipitation = state['input_precipitation']
     po_source = state.get('po_source', 'miteco500')
-    if po_source not in _PO_SOURCES and po_source != 'siose':
+    if po_source not in _PO_SOURCES and po_source not in ('siose', 'none'):
         raise ValueError('La fuente de Po seleccionada no es válida.')
     p0_result = state['p0_result']
     po_miteco = state.get('po_miteco_result')
@@ -848,8 +848,6 @@ class BasinHydrologyWidget(QWidget):
                 lambda checked, value=source: self.set_po_source(value) if checked else None)
             self.po_source_checks[source] = check
         self.po_source_checks['internal'].hide()
-        with QSignalBlocker(self.po_source_checks['miteco500']):
-            self.po_source_checks['miteco500'].setChecked(True)
         self._po_source_layout = QGridLayout()
         self._po_source_layout.setHorizontalSpacing(6)
         self._po_source_layout.setVerticalSpacing(2)
@@ -1908,7 +1906,10 @@ class BasinHydrologyWidget(QWidget):
         self._po_toolbar_fit_key = key
         # Size hidden bars before they become visible; Qt otherwise expands
         # the parent briefly on a source switch with a wider old font.
-        for source in (*[s for s in self._po_action_rows if s != active], active):
+        ordered = [s for s in self._po_action_rows if s != active]
+        if active in self._po_action_rows:
+            ordered.append(active)
+        for source in ordered:
             row = self._po_action_rows[source]
             controls = [row.itemAt(i).widget() for i in range(row.count())]
             controls = [v for v in controls if v is not None and v is not self.po_comparison_row]
@@ -2031,7 +2032,7 @@ class BasinHydrologyWidget(QWidget):
 
     def set_analysis(self,analysis,state=_NOT_GIVEN, *, pending_po_source=None):
         # A recalculation clears obsolete results without changing the visible
-        # source selection. A genuinely cleared basin still defaults to MITECO.
+        # source selection. A genuinely new or cleared basin has no selected P₀ source.
         self._pending_po_source = pending_po_source if analysis is None else None
         if analysis is None:
             if pending_po_source is None:
@@ -2078,7 +2079,7 @@ class BasinHydrologyWidget(QWidget):
             restored = _normalise(dict(version=1,basin_fingerprint=fingerprint,basin_area_m2=area,
                 p0_result=None,rainfall_results={},input_period=100.,
                 input_precipitation=100.,extrapolate=True,method=METHOD,
-                po_soil=self.po_soil_choice()))
+                po_source='none', po_soil=self.po_soil_choice()))
         self._analysis = analysis
         self._apply(self._with_query_defaults(restored))
         self.soil_analysis_changed.emit(analysis)
@@ -2280,10 +2281,10 @@ class BasinHydrologyWidget(QWidget):
         self.po_soil_changed.emit(choice)
 
     def selected_po_source(self):
-        return (self._state or {}).get('po_source', self._pending_po_source or 'miteco500')
+        return (self._state or {}).get('po_source', self._pending_po_source or 'none')
 
     def set_po_source(self, source):
-        if source not in _PO_SOURCES and source != 'siose':
+        if source not in _PO_SOURCES and source not in ('siose', 'none'):
             raise ValueError('La fuente de Po seleccionada no es válida.')
         if self._updating or self._state is None:
             return
@@ -2536,10 +2537,17 @@ class BasinHydrologyWidget(QWidget):
             for source,ref in self.po_reference_panels.items():
                 ref.title.setText(self.po_source_checks[source].text())
         selected = self.selected_po_source()
-        for source, check in self.po_source_checks.items():
-            with QSignalBlocker(check):
-                check.setChecked(source == selected)
-            self._po_action_bars[source].setVisible(source == selected)
+        # A QButtonGroup cannot uncheck its last checked button while exclusive.
+        # Allow the explicit unselected state, then restore exclusivity.
+        self._po_source_group.setExclusive(False)
+        try:
+            for source, check in self.po_source_checks.items():
+                with QSignalBlocker(check):
+                    check.setChecked(source == selected)
+                self._po_action_bars[source].setVisible(source == selected)
+        finally:
+            self._po_source_group.setExclusive(True)
+        self.po_edit_header.setVisible(selected in self.po_source_checks)
         if self._internal_enabled:
             from .po_comparison import attach_row
             attach_row(self, selected)
@@ -2580,3 +2588,4 @@ class BasinHydrologyWidget(QWidget):
         self._statistics_layout_timer.start(0)
         if not self._busy:
             self._set_status(self._ready_status())
+

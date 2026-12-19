@@ -184,7 +184,8 @@ def build_context(analysis, query, smoothing_state=None):
     po_source = hydrology.get('po_source')
     selected_po_key = {'miteco500': 'po_miteco_result', 'internal': 'po_internal_result'}.get(
         po_source, 'p0_result')
-    context['p0_initial_without_beta'] = _statistics(hydrology.get(selected_po_key))
+    context['p0_initial_without_beta'] = (None if po_source == 'none' else
+                                                _statistics(hydrology.get(selected_po_key)))
     if po_source in ('adr100', 'miteco500', 'internal'):
         context['p0_selected_source'] = po_source
         context['p0_sources_without_beta'] = {
@@ -735,3 +736,4 @@ def request_interpretations(parent, analysis, query, smoothing_state=None, *,
     if on_finished is not None:
         request.finished.connect(on_finished)
     return request
+

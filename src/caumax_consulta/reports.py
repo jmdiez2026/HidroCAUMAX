@@ -414,7 +414,7 @@ def _basin_hydrology_report_html(analysis, state):
     estimates = describe_precipitation_estimates(snapshot) if rainfall else {}
     notes, rows = [], []
     selected_po = snapshot.get('po_source')
-    if selected_po in ('adr100', 'miteco500', 'internal'):
+    if selected_po in ('adr100', 'miteco500', 'internal', 'none'):
         po_entries = [
             ('P₀ bruto · AdrLBallesteros 100 m' + (' · seleccionado' if selected_po == 'adr100' else ''),
              snapshot.get('p0_result')),
@@ -459,7 +459,8 @@ def _basin_hydrology_report_html(analysis, state):
             formatted[1] = '<b style="color:#C00000">' + formatted[1] + '</b>'
         rows.append('<tr bgcolor="#ffffff"><td>' + '</td><td>'.join(formatted) + '</td></tr>')
     statistics_html = ''
-    aggregate_html = ''
+    aggregate_html = ('<p><b>P₀:</b> Ningún ráster seleccionado para el cálculo.</p>'
+                      if selected_po == 'none' else '')
     choice = snapshot.get('po_soil') or {}
     mode = choice.get('aggregate')
     if selected_po in ('internal','siose') and mode:
@@ -1143,3 +1144,4 @@ def ask_basin_pdf(parent, analysis, query, smoothing_state=None):
     except Exception as error:
         QMessageBox.critical(parent, 'CAUMAX - Informe PDF', str(error))
         return None
+

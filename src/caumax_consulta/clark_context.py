@@ -40,7 +40,7 @@ def capture(dialog):
     if state.get('basin_fingerprint')!=fp:
         raise ValueError('El P₀ todavía no corresponde a la divisoria activa.')
     source=state.get('po_source','miteco500')
-    label,key=SOURCES[source]
+    label,key=SOURCES.get(source, ('Sin capa de P₀ seleccionada',''))
     record=state.get(key) or {}
     p0_record=dialog.rational_p0_input()
     mean=p0_record[2] if p0_record and p0_record[0]==fp else None
@@ -72,3 +72,4 @@ def capture(dialog):
         storm_label=(f'T={period:g} años · ' if period is not None else '')+f'{len(depths)} bloques · {sum(depths):.2f} mm · {ends[-1]/3600:.2f} h'
     return BasinInputs(a,str(getattr(dialog.query,'directions_path','') or '').split('|',1)[0],
                        path,mean,label,record.get('valid_fraction'),note,tc,ends,depths,storm_label,fp)
+

@@ -284,6 +284,9 @@ def refresh_restored_terrain(binding, display, terrain, iface):
     native['ccc'] = (climate['factor'] - 1.) * 100. if climate else 0.
     changes = {'area': area, 'tc': tc}
     for key, source in zip(('p0', 'torrentiality', 'pd'), sources):
+        if key == 'p0' and source is not None and source[1] == 'none':
+            # No selected raster: retain the native/manual P₀ input.
+            continue
         if source is not None and source[0] == fingerprint:
             changes[key] = source[2]
         elif key in ('p0', 'pd'):
@@ -487,3 +490,4 @@ def open_native_session(plugin, saved, *, project=None):
     # The guard is normally released by attached(). If the native QAction
     # returned without entering its modal loop, the queued callback still
     # owns the guard until it runs. This prevents a second stale invocation.
+

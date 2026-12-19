@@ -41,6 +41,9 @@ def install_row(widget):
 def attach_row(widget, source):
     # Place the single comparison control after Export on the active bar.
     row = widget.po_comparison_row
+    if source not in widget._po_action_rows:
+        row.hide()
+        return
     target = widget._po_action_rows[source]
     if target.indexOf(row) < 0:
         current = getattr(widget, '_po_comparison_layout', None)
@@ -122,6 +125,8 @@ class PoComparison(QObject):
 
     def crop(self):
         source = self.widget.selected_po_source()
+        if source == 'none':
+            return None
         if source == 'siose':
             return self.widget.siose_controls.layer('po')
         return self.dialog._active_clip_layer(self.dialog._po_kind(source))
@@ -256,3 +261,4 @@ class PoComparison(QObject):
             except (TypeError, RuntimeError):
                 pass
         self.restore()
+
