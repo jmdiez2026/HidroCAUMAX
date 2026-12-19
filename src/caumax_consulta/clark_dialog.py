@@ -133,18 +133,20 @@ class ClarkDialog(QDialog):
         layout.addWidget(self.source_summary)
         self.inputs=QWidget();inputs=QHBoxLayout(self.inputs);inputs.setContentsMargins(0,0,0,0)
         box=QGroupBox('Transformación y periodo de simulación');form=QGridLayout(box)
+        form.setContentsMargins(7,5,7,5);form.setVerticalSpacing(3)
         self.clark=QCheckBox('Clark estándar HEC');self.clark.setChecked(True)
         self.clark_d8=QCheckBox('Clark · isocronas D8');self.clark_d8.setChecked(False)
         self.modclark=QCheckBox('ModClark · P₀ distribuido');self.modclark.setChecked(True)
-        form.addWidget(self.clark,0,0,1,2);form.addWidget(self.clark_d8,1,0,1,2);form.addWidget(self.modclark,2,0,1,2)
+        form.addWidget(self.clark,0,0);form.addWidget(self.clark_d8,0,1)
+        form.addWidget(self.modclark,1,0,1,2)
         self.tc=QDoubleSpinBox();self.tc.setDecimals(3);self.tc.setRange(0,10000);self.tc.setSuffix(' h')
         self.c=QDoubleSpinBox();self.c.setObjectName('HidroCAUMAXClarkStorageCoefficient')
         self.c.setDecimals(3);self.c.setRange(.01,100.);self.c.setSingleStep(.05);self.c.setValue(.213)
-        self.c.setToolTip('Coeficiente adimensional C de R = C · Tc. 0,213 es una hipótesis inicial, no una calibración HEC.')
+        self.c.setToolTip('Coeficiente adimensional C de K = C · Tc. 0,213 es una hipótesis inicial, no una calibración HEC.')
         self.r=QDoubleSpinBox();self.r.setDecimals(3);self.r.setRange(0.,1000000.);self.r.setSuffix(' h')
         for spin in (self.tc,self.c,self.r):spin.setLocale(QLocale(QLocale.Spanish,QLocale.Spain))
         self.r.setReadOnly(True);self.r.setButtonSymbols(QAbstractSpinBox.NoButtons)
-        self.r.setToolTip('R es el coeficiente de almacenamiento de Clark (h). A mayor R, más lenta es la recesión. R = C · Tc.')
+        self.r.setToolTip('K es el coeficiente de almacenamiento de Clark (h). A mayor K, más lenta es la recesión. K = C · Tc.')
         self._sync=False
         self._manual_period=None
         self._imported=None
@@ -157,11 +159,17 @@ class ClarkDialog(QDialog):
         self.dt.setKeyboardTracking(False)
         self.iso=QSpinBox();self.iso.setRange(1,MAX_STEPS);self.iso.setValue(10)
         self.iso.setToolTip('Tc dividido entre el intervalo de lluvia, redondeado al entero más próximo.')
-        for i,(name,control) in enumerate((('Tc (Análisis Cuenca, editable)',self.tc),('Coeficiente C',self.c),('R = C · Tc',self.r),
-                ('Intervalo de cómputo',self.dt),('Clases de isocronas',self.iso)),3):
-            row=i if i<6 else i+3
+        parameters=QGridLayout();parameters.setVerticalSpacing(1)
+        self.tc.setToolTip('Tiempo de concentración de Análisis Cuenca, editable en horas.')
+        for col,(name,control) in enumerate((('Tc (h)',self.tc),('Coeficiente C',self.c),('K = C · Tc',self.r))):
+            parameters.addWidget(QLabel(name),0,col)
+            parameters.addWidget(control,1,col)
+            parameters.setColumnStretch(col,1)
+        form.addLayout(parameters,2,0,1,2)
+        for row,(name,control) in enumerate((('Intervalo de cómputo',self.dt),('Clases de isocronas',self.iso)),9):
             form.addWidget(QLabel(name),row,0);form.addWidget(control,row,1)
         period=QGroupBox('Periodo de lluvia');grid=QGridLayout(period)
+        grid.setContentsMargins(5,3,5,4);grid.setVerticalSpacing(2)
         for col,(label,date,hour) in enumerate((('Inicio',self.start,self.start_time),('Final',self.end,self.end_time))):
             date.setDisplayFormat('dd/MM/yyyy');date.setCalendarPopup(True);date.setDate(QDate.currentDate())
             date.setKeyboardTracking(False)
@@ -171,7 +179,7 @@ class ClarkDialog(QDialog):
             for row,(title,field) in enumerate((('Fecha ',date),('Hora ',hour))):
                 grid.addWidget(QLabel(title+label),row,2*col);grid.addWidget(field,row,2*col+1)
         form.addWidget(period,6,0,1,2)
-        self.manual_box=QWidget();m=QGridLayout(self.manual_box);m.setContentsMargins(0,0,0,0)
+        self.manual_box=QWidget();m=QGridLayout(self.manual_box);m.setContentsMargins(0,0,0,0);m.setVerticalSpacing(1)
         self.count=QComboBox();self.minutes=QComboBox()
         for col,(label,field,items) in enumerate((('N.º de intervalos',self.count,[1,2,3,4,5,6,8,10,12,15,20,24,30,48,60,96,120,144,288]),
                 ('Duración (min)',self.minutes,[1,2,5,10,15,20,30,45,60,90,120,180,360,720,1440]))):
@@ -183,7 +191,7 @@ class ClarkDialog(QDialog):
         self.count.setEditText('12');self.minutes.setEditText('5');self._by_count=False
         form.addWidget(self.manual_box,7,0,1,2)
         self.period_note=QLabel();self.period_note.setWordWrap(True);form.addWidget(self.period_note,8,0,1,2)
-        self.auto_end=QCheckBox('Incluir recesión automática (Tc + 10R)');self.auto_end.setChecked(True)
+        self.auto_end=QCheckBox('Incluir recesión automática (Tc + 10K)');self.auto_end.setChecked(True)
         form.addWidget(self.auto_end,11,0,1,2)
         self.sim_end=QDateTimeEdit();self.sim_end.setCalendarPopup(True);self.sim_end.setDisplayFormat('dd/MM/yyyy HH:mm:ss')
         self.sim_end.setEnabled(False)
@@ -277,7 +285,7 @@ class ClarkDialog(QDialog):
         self.input_splitter.setStretchFactor(0,2);self.input_splitter.setStretchFactor(1,1)
         self.input_splitter.setSizes([540,260])
         foot=QHBoxLayout()
-        text=QLabel('Escorrentía directa · Ia = P₀, S = 5P₀ · modelo de evento · R requiere calibración. No incluye caudal base.')
+        text=QLabel('Escorrentía directa · Ia = P₀, S = 5P₀ · modelo de evento · K requiere calibración. No incluye caudal base.')
         text.setWordWrap(True);foot.addWidget(text,1)
         close=QPushButton('Cerrar');close.clicked.connect(self.reject);foot.addWidget(close);layout.addLayout(foot)
         self.run.clicked.connect(self.calculate);self.cancel.clicked.connect(self.cancel_task)
@@ -379,7 +387,7 @@ class ClarkDialog(QDialog):
         self._storm_mode_changed()
         if c.po_mean is None:self.status.setText('P₀ pendiente o no calculable. Calcule y guarde el P₀ en Análisis Cuenca, o actualice los datos.')
         elif not c.tc:self.status.setText('Tc no disponible: introduzca un Tc justificado antes de calcular.')
-        else:self.status.setText('Revise C, fechas y paso de cómputo. R=C·Tc; C=0,213 por defecto es una hipótesis inicial.')
+        else:self.status.setText('Revise C, fechas y paso de cómputo. K=C·Tc; C=0,213 por defecto es una hipótesis inicial.')
 
     def _instant(self,final=False):
         date,hour=(self.end,self.end_time) if final else (self.start,self.start_time)
@@ -589,13 +597,13 @@ class ClarkDialog(QDialog):
             if not selected:raise ValueError('Seleccione un método.')
             if 'modclark' in selected and not c.po_path:raise ValueError('Falta el ráster P₀ de la consulta.')
             tc,r=self.tc.value(),self._storage_hours()
-            if tc<=0 or r<=0:raise ValueError('Indique Tc y R positivos.')
+            if tc<=0 or r<=0:raise ValueError('Indique Tc y K positivos.')
             ends,depths,label=self.storm_data()
             event=Event(self._instant(),self._simulation_end(),self._step_seconds(),ends,depths)
             event.compute_rain()
             if not self.auto_end.isChecked():self.sim_end.setDateTime(_qt_datetime(event.end))
             if event.step_seconds>7200*r:
-                raise ValueError('Δt debe ser ≤ 2R. Reduzca el intervalo de cómputo.')
+                raise ValueError('Δt debe ser ≤ 2K. Reduzca el intervalo de cómputo.')
             self.invalidate()
             use_d8=bool(set(selected)&{'clark_d8','modclark'})
             fallback=c.po_mean if self.fill_missing.isChecked() else None

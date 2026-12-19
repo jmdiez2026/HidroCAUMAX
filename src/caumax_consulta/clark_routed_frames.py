@@ -15,14 +15,14 @@ ROUTED_VARIABLES = (
     ('ModClark · Volumen aportado acumulado (m³ por celda)', 'routed_volume'),
     ('ModClark · Escorrentía trasladada incremental (mm)', 'translated_inc'),
     ('ModClark · Escorrentía trasladada acumulada (mm)', 'translated_cum'),
-    ('ModClark · Almacenamiento en R (m³ por celda)', 'routed_storage'),
+    ('ModClark · Almacenamiento en K (m³ por celda)', 'routed_storage'),
 )
 UNITS = {'routed_q':'m³/s por celda', 'routed_volume':'m³ por celda',
          'routed_storage':'m³ por celda'}
 
 
 class ModClarkFrames:
-    """Cellwise fractional D8 translation followed by the same linear R.
+    """Cellwise fractional D8 translation followed by the same linear K.
 
     Reservoir endpoint state is expressed as interval-equivalent depth (mm).
     Ordinary playback carries the endpoint forward. Seeking reconstructs the

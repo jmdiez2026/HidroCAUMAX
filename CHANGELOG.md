@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.236 · Clark y ModClark (19/12/2026)
+
+- K = C · Tc identifica el almacenamiento en el diálogo, los avisos y la animación. El JSON añade K_h y C_K_Tc y mantiene las claves anteriores por compatibilidad.
+- Panel más compacto con Tc, C y K en una fila.
+
 # HidroCAUMAX 1.0.235 · Clark y ModClark (19/12/2026)
 
 - C se inicia en 0,213 con tres decimales. Sigue siendo editable y R se calcula como C × Tc.

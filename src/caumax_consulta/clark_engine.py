@@ -184,7 +184,7 @@ def reservoir(arrivals_m3, n, dt, r_seconds, generated_m3, cancelled):
     """
     ca=dt/(r_seconds+.5*dt)
     if ca>1+1e-12:
-        raise ValueError('Intervalo demasiado grande: Δt debe ser ≤ 2R para evitar oscilaciones.')
+        raise ValueError('Intervalo demasiado grande: Δt debe ser ≤ 2K para evitar oscilaciones.')
     q=np.zeros(n);incoming=np.zeros(n)
     incoming[:min(n,len(arrivals_m3))]=arrivals_m3[:n]/dt
     last=0.
@@ -225,14 +225,14 @@ def _convolve(rain, weights, area, dt):
 def solve(event, area_m2, tc_hours, r_hours, po_mean, methods,
           *, distances=None, cell_areas=None, po_cells=None,
           cancelled=lambda:False,progress=lambda _:None):
-    """Clark variants and cell-based ModClark with a shared R and time step."""
+    """Clark variants and cell-based ModClark with a shared K and time step."""
     area=_positive(area_m2,'Superficie')
     tc=_positive(tc_hours,'Tc')*3600
-    r=_positive(r_hours,'R')*3600
+    r=_positive(r_hours,'K')*3600
     dt=_positive(event.step_seconds,'Intervalo')
     po=_positive(po_mean,'P₀ medio',zero=True)
     if dt>2*r or tc/dt>MAX_STEPS:
-        raise ValueError('Reduzca el intervalo de cómputo (Δt ≤ 2R) o revise Tc.')
+        raise ValueError('Reduzca el intervalo de cómputo (Δt ≤ 2K) o revise Tc.')
     selected=tuple(dict.fromkeys(methods))
     if not selected or set(selected)-{'clark','clark_d8','modclark'}:
         raise ValueError('Seleccione al menos un método válido.')

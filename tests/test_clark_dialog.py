@@ -37,6 +37,10 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertAlmostEqual(dialog.c.value(),.213)
         self.assertEqual(dialog.c.text(),"0,213")
         self.assertTrue(dialog.r.isReadOnly())
+        self.assertIn('10K',dialog.auto_end.text())
+        self.assertIn('K = C · Tc',dialog.r.toolTip())
+        self.assertEqual(dialog.tc.mapTo(dialog,dialog.tc.rect().center()).y(),
+                         dialog.r.mapTo(dialog,dialog.r.rect().center()).y())
         for control in (dialog.tc,dialog.c,dialog.r):
             self.assertEqual(control.decimals(),3)
             self.assertIn(',',control.text())
@@ -129,6 +133,8 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertEqual(meta['rainfall_input_mm'],[30.,50.])
         self.assertEqual(meta['po_grid_coverage_pct'],100.)
         self.assertAlmostEqual(meta['C_R_Tc'],.50)
+        self.assertEqual(meta['K_h'],meta['R_h'])
+        self.assertEqual(meta['C_K_Tc'],meta['C_R_Tc'])
         dialog.c.stepUp()
         self.assertIsNone(dialog._result)
         dialog.refresh_context()

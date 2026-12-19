@@ -177,7 +177,7 @@ class AnimationPanel(QWidget):
         if m not in self.result['methods']:return
         variable=self.variable.currentData() or ''
         if variable.startswith(('routed_','translated_')):
-            self.note.setText('ModClark espacialmente distribuido: P₀ por celda, retardo D8 escalado a Tc y almacenamiento lineal R. '
+            self.note.setText('ModClark espacialmente distribuido: P₀ por celda, retardo D8 escalado a Tc y almacenamiento lineal K. '
                 'Los valores enrutados se atribuyen a la celda de origen; la suma de caudales por celda reproduce Q en el cierre. '
                 'La escorrentía trasladada es la entrada al almacenamiento; no es una simulación hidráulica del cauce.')
         else:
@@ -187,7 +187,7 @@ class AnimationPanel(QWidget):
         end=self.result['event'].start+timedelta(seconds=(i+1)*dt)
         self.frame_summary.setText(f'{end:%d/%m/%Y %H:%M:%S} · intervalo {i+1}/{len(self.result["rain"])} · '
             f'Lluvia = {_fmt(self.result["rain"][i])} mm · Q = {_fmt(data["q"][i])} m³/s · '
-            f'{"P₀ distribuido · retardo D8 + R" if m=="modclark" else "P₀ medio uniforme"}')
+            f'{"P₀ distribuido · retardo D8 + K" if m=="modclark" else "P₀ medio uniforme"}')
         if variable=='routed_q':
             self.frame_summary.setText(self.frame_summary.text()+' · Σ aportaciones de las celdas = Q del cierre')
         self.frameChanged.emit(i)
