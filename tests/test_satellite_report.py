@@ -31,7 +31,7 @@ class SatelliteReportTests(unittest.TestCase):
     def test_product_guides_are_standalone_printable_and_use_the_correct_units(self):
         for key, expected in {
             's2_rgb': 'Rojo · B04', 's2_ndvi': 'NDVI =', 's2_ndmi': 'NDMI =',
-            's2_bsi': 'BSI =', 's2_nbr': 'dNBR = −(B − A)',
+            's2_bsi': 'BSI =', 's2_nbr': 'dNBR = NBR anterior − NBR posterior',
             'gibs_lst_day': 'Qué buscar durante el día',
             'gibs_lst_night': 'Qué buscar durante la noche',
             'gibs_cloud_fraction': 'Fracción de nubes (%)', 'gibs_cloud_top': 'Temperatura del tope nuboso (K)',

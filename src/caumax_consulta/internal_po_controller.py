@@ -76,6 +76,17 @@ class _InternalPoTask(QgsTask):
                 self.info['buffer_metres'] = CLC_BUFFER_METRES
                 self.info['notes'].append('CLC2000 solo está disponible hasta 500 m de la divisoria.')
                 clc = self.clc
+            original_clc = clc
+            scenario = self.info.get('burn_scenario')
+            if scenario:
+                from .burn_po import overlay_crop
+                clc = overlay_crop(clc, scenario, self.analysis,
+                                   buffer_metres=self.info['buffer_metres'], cancelled=self.isCanceled)
+                self.info['notes'].append(
+                    f"Incendio supervisado: {scenario['burned_km2']:.3f} km²; "
+                    f"cobertura evaluada {scenario['observed_pct']:.1f} %. "
+                    "33400 · 5.2-IC: A=15, B=8, C=6, D=4 mm. "
+                    "La superficie no evaluable conserva su uso original.")
             result = calculate(
                 self.analysis, self.dem, self.soil, clc, self.path, self.soil_choice,
                 buffer_metres=self.info['buffer_metres'], overrides=self.info['overrides'],
@@ -83,7 +94,7 @@ class _InternalPoTask(QgsTask):
             self.stats = result['stats']
             self.info.update(soil_method=result['soil_method'], soil_comparison=result['soil_comparison'])
             from .clc2000_refinement import provenance
-            self.info['land_cover'] = provenance(clc, self.info['overrides'])
+            self.info['land_cover'] = provenance(original_clc, self.info['overrides'])
             self.info['rows'] = result['rows']
             self.info['notes'].extend(result['notes'])
             if self.replace_view or self.previous:
@@ -133,6 +144,9 @@ class InternalPoController(QObject):
         self._disposed = False
         self._grid = None
         self._restored_grid = None
+        self._burn = None
+        self._burn_context = None
+        self._burn_reset_bound = False
         self.expanded_clc = None
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
@@ -197,6 +211,57 @@ class InternalPoController(QObject):
             self._task = None
             self.widget.set_po_clipping(False, kind=_KIND)
 
+    def _bind_burn_reset(self):
+        panel = getattr(self.widget, '_internal_panel', None)
+        if getattr(panel, 'burn_reset_requested', None) is not None and not self._burn_reset_bound:
+            panel.burn_reset_requested.connect(self.clear_burn)
+            self._burn_reset_bound = True
+
+    def _set_burn(self, scenario):
+        """Apply only a user-approved, matching scenario; never edit CLC."""
+        d = self.dialog
+        if d.analysis is None or d._disposed or d._saving_project or d._resolution_pending or d._surface_pending:
+            raise ValueError('Espere a que la cuenca y el MDT estén preparados.')
+        if d._clip_editor is not None or d._clip_edit_task is not None:
+            raise ValueError('Cierre la edición del ráster P₀ antes de cambiar el escenario.')
+        state = self.widget.snapshot() or {}
+        stats = state.get('po_internal_result') or {}
+        if stats.get('edited_clip_path'):
+            raise ValueError('El P₀ actual contiene una edición manual. Consérvela antes de cambiar de escenario en otra consulta.')
+        if scenario is not None:
+            from .burn_po import scenario_geometry
+            if scenario.get('approved') is not True:
+                raise ValueError('Confirme primero la supervisión del incendio.')
+            scenario_geometry(scenario, d.analysis)
+        current = state.get('po_internal_info') or {}
+        info = {k: current[k] for k in ('overrides', 'buffer_metres') if k in current}
+        if scenario:
+            info['burn_scenario'] = scenario
+        self._inputs_changed()
+        self._burn = scenario
+        self._burn_context = basin_fingerprint(d.analysis)
+        d._cancel_po_preview_task(_KIND)
+        d._detach_po_views((_KIND,))
+        self.widget.set_internal_po_result(None, info)
+        if scenario:
+            self.widget.set_po_source('internal')
+            auto = getattr(d, '_po_auto_preview', None)
+            if auto is not None:
+                auto.initial_pending = False
+                auto.enter()
+        self.widget.set_internal_po_status('Calculando escenario P₀ posincendio…' if scenario
+                                          else 'Restaurando P₀ de la cartografía original…')
+        self.schedule()
+
+    def apply_burn(self, scenario):
+        self._set_burn(scenario)
+
+    def clear_burn(self):
+        try:
+            self._set_burn(None)
+        except (ValueError, RuntimeError, OSError) as error:
+            self.widget.set_internal_po_status(str(error))
+
     def set_analysis(self, analysis):
         if self._analysis is not analysis:
             self._cancel()
@@ -206,16 +271,42 @@ class InternalPoController(QObject):
             self._distance = self._cached_clc = self._failed = None
             if analysis is None and not self.dialog._surface_pending:
                 self._overrides = self._grid = None
+        self._bind_burn_reset()
+        if analysis is None and not self.dialog._surface_pending:
+            self._burn = None
+            self._burn_context = None
         if analysis is not None:
+            fingerprint = basin_fingerprint(analysis)
+            restore_burn = self._burn_context != fingerprint
+            if restore_burn:
+                self._burn = None
+                self._burn_context = fingerprint
             grid = (analysis.cell_width, analysis.cell_height, str(self.dialog.query.dem_path))
             snapshot = self.widget.snapshot() or {}
             info = snapshot.get('po_internal_info')
             if info is not None:
+                saved_burn = info.get('burn_scenario')
+                if restore_burn and saved_burn and saved_burn.get('approved') is True:
+                    from .burn_po import scenario_geometry
+                    try:
+                        scenario_geometry(saved_burn, analysis)
+                        self._burn = saved_burn
+                    except (ValueError, TypeError, KeyError, RuntimeError):
+                        self._burn = None
+                        self.widget.set_internal_po_result(None, dict(overrides=info.get('overrides', {})))
                 self._overrides = validate_overrides(info.get('overrides'))
+                if not restore_burn and saved_burn != self._burn:
+                    reset = {k: info[k] for k in ('overrides', 'buffer_metres') if k in info}
+                    if self._burn:
+                        reset['burn_scenario'] = self._burn
+                    self.widget.set_internal_po_result(None, reset)
                 if self._grid is not None and grid != self._grid:
                     # An identical polygon on a different MDT can retain the
                     # hydrology snapshot. Only the choices survive a grid change.
-                    self.widget.set_internal_po_result(None, dict(overrides=self._overrides))
+                    reset = dict(overrides=self._overrides)
+                    if self._burn:
+                        reset['burn_scenario'] = self._burn
+                    self.widget.set_internal_po_result(None, reset)
                 elif info.get('buffer_metres'):
                     self.widget.set_internal_po_buffer_metres(info['buffer_metres'])
             self._grid = grid
@@ -271,6 +362,9 @@ class InternalPoController(QObject):
             basis = (4, state['basin_fingerprint'], self._grid, _file_id(dem),
                      _file_id(Path(hysogs)) if hysogs and Path(hysogs).is_file() else None, choice_key(choice),
                      self._digest, sorted(overrides.items()))
+            if self._burn:
+                from .burn_po import scenario_key
+                basis += ('burn_33400', scenario_key(self._burn))
             key = sha256(repr(basis).encode()).hexdigest()
             request = key, metres
             if self._task:
@@ -289,6 +383,9 @@ class InternalPoController(QObject):
             codes = sorted({f.po_code for f in clc.features})
             updated = dict(basis=key, overrides=overrides, buffer_metres=metres, codes=codes,
                            rows=[], notes=[])
+            if self._burn:
+                updated['burn_scenario'] = self._burn
+                updated['codes'] = sorted(set(codes) | {'33400'})
             visible = (dialog._active_clip_layer(_KIND) is not None and
                        not (getattr(dialog,'_po_auto_preview',None) and dialog._po_auto_preview.started))
             previous = stats if stats and stats.get('edited_clip_path') else None

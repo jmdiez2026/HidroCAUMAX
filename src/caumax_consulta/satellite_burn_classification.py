@@ -8,6 +8,10 @@ import numpy as np
 
 CLASSES = ("Probabilidad muy baja", "Probabilidad baja", "Probabilidad media",
            "Probabilidad alta", "Probabilidad muy alta")
+# Keep the five original numerical codes for saved revisions and calibration.
+# The operational classification and supervision use four basic display groups.
+BASIC_CLASSES = ((0, "No detectado"), (2, "Poco probable"),
+                 (3, "Probable"), (4, "Altamente probable"))
 NO_DATA = -1
 # Cortes operativos de la puntuación heurística; requieren validación local.
 CUTS = (0.15, 0.30, 0.50, 0.70)

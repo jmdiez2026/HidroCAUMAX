@@ -168,7 +168,9 @@ def _change(key, stats, days):
         top = max(('stable', 'gain', 'loss'), key=lambda k: stats[k + '_pct'])
         fraction = stats[top + '_pct']
         if fraction > 50:
-            verb = {'gain': 'aumenta', 'loss': 'disminuye', 'stable': 'se mantiene dentro de la tolerancia'}[top]
+            verb = ({'gain': 'disminuye', 'loss': 'aumenta', 'stable': 'se mantiene dentro de la tolerancia'}
+                    if stats.get('difference_kind') == 'dnbr' else
+                    {'gain': 'aumenta', 'loss': 'disminuye', 'stable': 'se mantiene dentro de la tolerancia'})[top]
             text += (f"El índice {verb} en el {_pct(fraction)} de la superficie común "
                      f"({_num(stats[top + '_ha'], 2)} ha, ±{_num(stats['threshold'], 3)}). ")
         else:
@@ -186,7 +188,7 @@ def _change(key, stats, days):
         text += ('Mayor' if diff > 0 else 'Menor') + ' señal de suelo desnudo en B. Revisa la pendiente, el laboreo y la cubierta vegetal.'
     elif key == 's2_nbr':
         before, after = sorted(days)
-        dnbr = -diff if before == days[0] else diff
+        dnbr = diff if stats.get('difference_kind') == 'dnbr' else (-diff if before == days[0] else diff)
         text += (f'dNBR cronológico {_num(dnbr, 4, sign=True)}. ' +
                  ('El descenso del NBR merece contrastarse con el perímetro y la fecha de un posible incendio.'
                   if dnbr > 0 else 'El aumento del NBR puede acompañar la recuperación de la cubierta.'))
@@ -198,7 +200,9 @@ def _calendar(key, days, lat, lon, stats, land):
     interval = abs((last - first).days)
     parts = [f'{interval} días entre escenas.' if interval != 1 else 'Un día entre escenas.']
     if last < first:
-        parts.append('B es anterior a A. El signo del mapa sigue siendo B − A.')
+        parts.append('B es anterior a A. El dNBR utiliza B − A, de forma cronológica.'
+                     if key == 's2_nbr' and stats.get('difference_kind') == 'dnbr' else
+                     'B es anterior a A. El signo del mapa sigue siendo B − A.')
     if key in ('s2_ndmi', 's2_ndvi', 's2_nbr'):
         a, b = _season(first, lat), _season(last, lat)
         if a != b:
@@ -258,7 +262,8 @@ def reading(key, rows, stats, zone, latitude, longitude, land, rain, masked):
     coverage = stats['valid_pct']
     sections = [_observation(row, key, stats, latitude) for row in rows]
     if pair:
-        sections.append(('Cambio B − A', _change(key, stats, days) if valid else
+        from .satellite_difference import label
+        sections.append((label(stats), _change(key, stats, days) if valid else
                          'Sin píxeles válidos comunes. No se puede comparar la zona seleccionada.'))
     quality = ('Cobertura común del ' if pair else 'Cobertura del ') + _pct(coverage) + '.'
     if rows and 'basin' in rows[0]:

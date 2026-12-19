@@ -342,10 +342,8 @@ class Clc2000Controller(QObject):
         if not is_buffer:
             self.bind_edition(layer)
         self.project.addMapLayer(layer, False)
-        root = self.project.layerTreeRoot()
-        above = root.findLayer(self._layers.get('basin', '')) if is_buffer else None
-        position = root.children().index(above) + 1 if above in root.children() else 0
-        node = root.insertLayer(position, layer)
+        from .po_layer_group import insert
+        node = insert(self.project, layer, after=self._layers.get("basin") if is_buffer else None)
         node.setExpanded(False)
         self._layers[kind] = layer.id()
         return layer
@@ -530,3 +528,4 @@ class Clc2000Controller(QObject):
     def _notify(self, text, level=Qgis.Warning):
         if hasattr(self.dialog.iface, 'messageBar'):
             self.dialog.iface.messageBar().pushMessage('HidroCAUMAX', text, level=level, duration=8)
+

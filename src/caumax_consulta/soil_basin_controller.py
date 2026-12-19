@@ -458,7 +458,11 @@ class SoilBasinController(QObject):
                     and bool(item.customProperty(manual_key, False)) == bool(radius)]
         self.project.addMapLayer(layer, False)
         try:
-            node = self.project.layerTreeRoot().insertLayer(0, layer)
+            if radius:
+                node = self.project.layerTreeRoot().insertLayer(0, layer)
+            else:
+                from .po_layer_group import insert
+                node = insert(self.project, layer)
             if node is None:
                 raise RuntimeError('No se pudo añadir el recorte HYSOGs al panel de capas.')
             node.setExpanded(False)
@@ -541,3 +545,4 @@ class SoilBasinController(QObject):
 
     def _notify(self, text, level):
         self.dialog.iface.messageBar().pushMessage('HidroCAUMAX', text, level=level, duration=10)
+

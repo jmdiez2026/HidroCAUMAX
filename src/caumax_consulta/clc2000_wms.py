@@ -77,7 +77,8 @@ def _matches(layer, historical):
 def _show_layer(project, layer):
     node = project.layerTreeRoot().findLayer(layer.id())
     if node is None:
-        node = project.layerTreeRoot().addLayer(layer)
+        from .po_layer_group import insert
+        node = insert(project, layer)
     node.setItemVisibilityCheckedParentRecursive(True)
     node.setExpanded(False)
     layer.triggerRepaint()
@@ -108,7 +109,8 @@ def add_land_cover_wms_layer(*, historical=False, project=None):
     metadata.setTitle(title)
     metadata.setAbstract(description + ' Fuente: ' + url)
     layer.setMetadata(metadata)
-    if project.addMapLayer(layer) is None:
-        raise RuntimeError(f'QGIS no pudo añadir la capa WMS «{title}» al proyecto.')
+    from .po_layer_group import add
+    add(project, layer)
     _show_layer(project, layer)
     return layer
+

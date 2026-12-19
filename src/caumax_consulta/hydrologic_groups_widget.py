@@ -215,9 +215,15 @@ class HydrologicGroupsWidget(QWidget):
                 if j != 1:
                     item.setTextAlignment(Qt.AlignCenter)
                 self.table.setItem(i, j, item)
-        self.table.resizeRowsToContents()
+        row_height = self.table.fontMetrics().height() + 5
+        self.table.verticalHeader().setMinimumSectionSize(row_height)
+        self.table.verticalHeader().setSectionResizeMode(QHeaderView.Fixed)
+        self.table.verticalHeader().setDefaultSectionSize(row_height)
+        for i in range(len(rows)):
+            self.table.setRowHeight(i, row_height)
         self.table.setFixedHeight(self.table.horizontalHeader().sizeHint().height() +
             sum(self.table.rowHeight(i) for i in range(len(rows))) + 2*self.table.frameWidth())
         self.table.setVisible(bool(rows))
         self.text.setText(interpretation(method, balance, self.dual if method == 'hysogs' else ()))
         self.updateGeometry()
+

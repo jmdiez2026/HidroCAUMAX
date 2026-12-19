@@ -672,7 +672,11 @@ def publish_clipped_raster(path, kind='po', period=None, project=None, *,
         layer.setCustomProperty('HidroCAUMAX/return_period', int(period))
     set_buffer_visible(layer, show_buffer)
     project.addMapLayer(layer, False)
-    node = root.insertLayer(0, layer)
+    if kind in ("po", "po500", "po_internal"):
+        from .po_layer_group import insert
+        node = insert(project, layer)
+    else:
+        node = root.insertLayer(0, layer)
     if node is None:
         project.removeMapLayer(layer.id())
         raise RuntimeError('No se pudo incorporar la capa recortada al árbol de QGIS.')

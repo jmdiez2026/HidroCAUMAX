@@ -1,3 +1,11 @@
+# HidroCAUMAX 1.0.211 · P₀ posincendio supervisado y ajustes de interfaz (19/12/2026)
+
+- NBR compara cronológicamente anterior menos posterior (dNBR); el resto de índices conserva B − A.
+- La propuesta de incendio distingue cuatro niveles de evidencia. Las clases probable y altamente probable permiten delimitar zonas quemadas y evaluar el P₀ de la tabla 2.3 de 5.2-IC (33400), por grupo A–D. Aplicación explícita tras supervisar; los píxeles sin observación conservan su uso original.
+- Se conserva el P₀ original y se puede restaurar. La severidad espectral no modifica por sí sola el valor normativo.
+- Se retira el acceso independiente Delineado Cuenca, conservando ambas consultas por superficie.
+- Grupo de capas «HidroCAUMAX · Umbral Po», nueva banda azul, controles y filas compactos, y texto de contorno simplificado.
+
 # HidroCAUMAX 1.0.210 · Prioridad de la eliminación manual de recortes P₀ (19/12/2026)
 
 - Si el usuario elimina manualmente un recorte P₀ del árbol de QGIS, no se vuelve a crear automáticamente mientras siga abierta la consulta, aunque se actualicen otros datos.

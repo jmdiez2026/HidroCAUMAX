@@ -693,7 +693,7 @@ class BasinDialog(QDialog):
         self.smoothing_status.setSizePolicy(QSizePolicy.Preferred,QSizePolicy.Maximum)
         self.smoothing_status.setContentsMargins(5, 3, 5, 3)
         self.smoothing_status.setStyleSheet('QLabel { background-color: #FFFFFF; border: 1px solid #C8CDD2; }')
-        self.smoothing_status.setText('Original: rojo y malla de celdas. Suavizada: contorno azul en el mapa de QGIS.')
+        self.smoothing_status.setText('Original: rojo y malla de celdas.')
         smoothing_details.addWidget(self.smoothing_status, 0, Qt.AlignTop)
         export_column = QVBoxLayout()
         export_column.setSpacing(2)
@@ -4565,7 +4565,7 @@ class BasinDialog(QDialog):
             lines.append(f'Gauss gradual · escala {format_decimal(sigma)} m · sección de cierre fija.')
         if not stats:
             lines.append('Selecciona al menos una divisoria para exportarla.')
-        lines.append('Original: rojo y malla de celdas. Suavizada: contorno azul en QGIS.')
+        lines.append('Original: rojo y malla de celdas.')
         if self._surface_pending:
             lines.append('Recalculando morfología, hipsometría, P₀ y Pd; espera al resultado completo.')
         elif self.analysis.diagnostics.get('analysis_surface'):

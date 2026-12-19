@@ -10,6 +10,25 @@ from .internal_po_widget import InternalPoTable,detail_button,style_adjust_butto
 from .internal_po_interpretation import interpret_internal_po
 
 
+def _coverage_status(inventory, label='SIOSE AR'):
+    """Report union coverage, not polygon count or overlapping summed areas."""
+    from osgeo import ogr
+    from .clc2000 import _polygons
+    features, _, _, area = inventory
+    parts = ogr.Geometry(ogr.wkbMultiPolygon)
+    for wkb, _ in features.values():
+        for polygon in _polygons(ogr.CreateGeometryFromWkb(wkb)):
+            parts.AddGeometry(polygon)
+    try:
+        combined = parts.UnionCascaded()
+        if combined is None or area <= 0:
+            raise ValueError('Cobertura no evaluable')
+        pct = max(0., min(100., 100 * combined.GetArea() / area))
+        warning = ' · cobertura parcial; compruebe el WFS/GeoPackage' if pct < 99 else ''
+        return f'{label} · {len(features)} polígonos · cobertura {pct:.1f} %' + warning
+    except (ValueError, RuntimeError):
+        return f'{label} · {len(features)} polígonos · cobertura no verificable'
+
 def explanation(parent):
     box=QGroupBox('Interpretación Umbral de Escorrentía Po',parent)
     row=QVBoxLayout(box)
@@ -127,7 +146,7 @@ class SioseControls:
         self.style=None
         bar=QWidget(w.p0_group)
         row=QHBoxLayout(bar)
-        row.setContentsMargins(0,0,0,0)
+        row.setContentsMargins(0,1,0,0)
         row.setSpacing(2)
         w._po_action_bars['siose']=bar
         w._po_action_rows['siose']=row
@@ -467,7 +486,7 @@ class SioseControls:
                     self.path,self.metres=str(path),context_metres
                     self.inventory,self.ring=pair
                     self.publish('vector',layer_for(pair[0],analysis,'HidroCAUMAX · SIOSE AR · Cuenca'))
-                    self.box.set_status(f'SIOSE AR · {len(pair[0][0])} polígonos · {context_metres} m de contexto')
+                    self.box.set_status(_coverage_status(pair[0]))
                     self.box.buffer_check.setToolTip(f'Franja exterior de {context_metres} m. Se excluye de la media.')
                     if missing:
                         self.auto_status=f'{missing} combinaciones SIOSE AR requieren supervisión. Pulse Calcular / ajustar uso.'
@@ -602,7 +621,7 @@ class SioseControls:
                     self.path,self.metres=str(path),context
                     self.inventory,self.ring=pair
                     self.publish('vector',layer_for(pair[0],analysis,'HidroCAUMAX · SIOSE AR 2017 · WFS'))
-                    self.box.set_status(f'SIOSE AR 2017 WFS · {len(pair[0][0])} polígonos')
+                    self.box.set_status(_coverage_status(pair[0], 'SIOSE AR 2017 WFS'))
                     self.box.buffer_check.setToolTip(f'Franja exterior de {context} m. Se excluye de la media.')
                     if missing:
                         self.auto_status=f'{missing} coberturas CODIIGE requieren supervisión. Pulse Ajustar uso.'
@@ -718,7 +737,8 @@ class SioseControls:
             raise ValueError('QGIS no pudo abrir '+layer.name())
         if previous and previous.isEditable():
             raise ValueError('Guarde antes los cambios de la capa anterior.')
-        self.project.addMapLayer(layer)
+        from .po_layer_group import add
+        add(self.project, layer)
         self.ids[kind]=layer.id()
         if previous:
             self.project.removeMapLayer(previous.id())
@@ -797,7 +817,7 @@ class SioseControls:
         self.inventory,self.ring=pair
         self.box.buffer_check.setChecked(False)
         self.box.buffer_check.setToolTip(f'Franja exterior de {metres} m. Se excluye de la media.')
-        self.box.set_status(f'SIOSE AR · {len(self.inventory[0])} polígonos · {metres} m de contexto')
+        self.box.set_status(_coverage_status(self.inventory))
         if not preserve_result and not (automatic and retained_log and
                 (self.w._state or {}).get('po_siose_result')):
             self.invalidate()
@@ -978,7 +998,7 @@ class SioseControls:
             self.box.buffer_check.setChecked(False)
             if self.layer('ring'):
                 self.project.removeMapLayer(self.ids.pop('ring'))
-            self.box.set_status(f'SIOSE AR · {len(self.inventory[0])} polígonos · {metres} m de contexto')
+            self.box.set_status(_coverage_status(self.inventory))
         calculate(self.controller)
 
     def accept_result(self,result,metres,clip,log):

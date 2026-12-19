@@ -135,7 +135,7 @@ def _scales(key, pair):
     change = {'s1_ssm': ' (puntos porcentuales)', 'h40b': ' (mm/h)'}.get(key, '')
     html = _scale(name, ((_label(n), color) for n, color in palette(key)))
     if pair:
-        html += _scale('Cambio B − A' + change, ((_label(n), c) for n, c in palette(key, True)))
+        html += _scale(('dNBR (anterior − posterior)' if key == 's2_nbr' else 'Cambio B − A') + change, ((_label(n), c) for n, c in palette(key, True)))
     return (html + '<p class="hint">Los colores corresponden a valores de la escala del visor. '
             'Las muestras tienen el mismo ancho aunque el intervalo entre valores cambie.</p>')
 
@@ -200,7 +200,8 @@ def _classes(stats):
     if threshold is None:
         return ''
     rows = []
-    for key, title in (('loss', 'Descenso'), ('stable', 'Estable'), ('gain', 'Aumento')):
+    from .satellite_difference import classes
+    for key, title in classes(stats):
         ha, pct = stats.get(key + '_ha'), stats.get(key + '_pct')
         if ha is None or pct is None:
             return ''
@@ -260,7 +261,8 @@ def _values(key, stats, rows):
     pair = len(rows) == 2
     if pair and stats.get('change') is not None:
         change = _num(stats['change'], decimals, sign=True)
-        cards.append(f'<div class="delta"><dt>Cambio B − A</dt><dd>{change}{change_unit}</dd></div>')
+        from .satellite_difference import label
+        cards.append(f'<div class="delta"><dt>{label(stats)}</dt><dd>{change}{change_unit}</dd></div>')
     if not cards:
         return ''
     html = '<dl>' + ''.join(cards) + '</dl>'

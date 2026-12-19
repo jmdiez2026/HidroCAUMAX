@@ -11,6 +11,7 @@ from qgis.PyQt.QtGui import QImage
 
 from .satellite_area import SATELLITE_OWNER
 from .satellite_stats import summarize, weather_observation
+from . import satellite_difference
 
 from .satellite_palettes import DELTA, INDEX, WATER, palette
 
@@ -43,7 +44,7 @@ def _mask(polygon, grid):
     raise ValueError('La malla de salida no cubre la cuenca.')
 
 
-def _zones(area, grid, mask, common, indices, delta, cancel):
+def _zones(area, grid, mask, common, indices, delta, cancel, *, direction=1, convention=None):
     # Keep one vector of B−A, basin first, so local threshold changes never need
     # another download or a second full-size raster in the GUI.
     pixel_m2 = abs(grid['gt'][1] * grid['gt'][5])
@@ -52,7 +53,8 @@ def _zones(area, grid, mask, common, indices, delta, cancel):
     def add(label, region):
         if cancel():
             raise InterruptedError()
-        summaries[label] = summarize(*indices, region, pixel_m2, DEFAULT_TOLERANCE)
+        summaries[label] = summarize(*indices, region, pixel_m2, DEFAULT_TOLERANCE, direction=direction)
+        summaries[label].update(convention or {})
 
     if not area.buffer_m:
         add('Cuenca', mask)
@@ -297,6 +299,9 @@ def download(provider, product, scenes, area, grid, folder, mask_clouds, cancel,
         stats = dict(valid_pct=100 * common_cells / zone_cells, valid_cells=common_cells,
                      coarse=coarse, cells=zone_cells)
         values, emphasis = {}, {}
+        convention = satellite_difference.metadata(key, days)
+        direction = satellite_difference.direction(key, days)
+        stats.update(convention)
         if key == 'h40b':
             for row in rows:
                 label = row['label'].lower()
@@ -309,7 +314,7 @@ def download(provider, product, scenes, area, grid, folder, mask_clouds, cancel,
             if len(indices) == 2:
                 stats['mean_b'] = float(indices[1][common].mean(dtype=np.float64))
         if len(indices) == 2 and common.any():
-            delta = indices[1] - indices[0]
+            delta = indices[0] - indices[1] if direction == -1 else indices[1] - indices[0]
             delta[~common] = np.nan
             if common_cells:
                 differences = delta[paired]
@@ -317,14 +322,20 @@ def download(provider, product, scenes, area, grid, folder, mask_clouds, cancel,
                 if key == 'h40b':
                     stats.update(min_change=float(differences.min()), max_change=float(differences.max()))
                 del differences
-            name = f'{key}_B-A_{names[0]}_{names[1]}.tif'
-            _write(staging / name, grid, delta, dict(base, DATE_A=days[0], DATE_B=days[1],
-                                                   VARIABLE=('B - A SSM (puntos porcentuales)' if key == 's1_ssm' else 'B - A '+variable)))
-            rows.append(dict(file=name, label='B − A', day=' / '.join(days)))
+            tag = 'dNBR' if convention else 'B-A'
+            name = f'{key}_{tag}_{names[0]}_{names[1]}.tif'
+            difference_metadata = dict(base, DATE_A=days[0], DATE_B=days[1],
+                VARIABLE=('dNBR (NBR anterior menos NBR posterior)' if convention else
+                          'B - A SSM (puntos porcentuales)' if key == 's1_ssm' else 'B - A '+variable))
+            if convention:
+                difference_metadata.update(DIFFERENCE_ORDER=convention['difference_order'],
+                                           DATE_BEFORE=min(days), DATE_AFTER=max(days))
+            _write(staging / name, grid, delta, difference_metadata)
+            rows.append(dict(file=name, label=satellite_difference.label(stats, 'B − A'), day=' / '.join(days)))
             previews.append(_preview(delta, palette(key, True)))
             progress(96)
             if index and not coarse:
-                stats['zones'], values, emphasis = _zones(area, grid, mask, common, indices, delta, cancel)
+                stats['zones'], values, emphasis = _zones(area, grid, mask, common, indices, delta, cancel, direction=direction, convention=convention)
         manifest = dict(product=key, source=product['label'], attribution=product['note'],
                         buffer_m=area.buffer_m, basin_km2=area.basin_km2, area_km2=area.total_km2,
                         cloud_mask=mask_clouds if key.startswith('s2_') else None,
@@ -373,7 +384,7 @@ def publish(result, project=None):
         layer.setCustomProperty(SATELLITE_OWNER, result['boundary'])
         layer.setCustomProperty(PRODUCT, product['id'])
         if product['kind'] in ('index', 'soil', 'rate'):
-            colors = palette(product['id'], row['label'] == 'B − A')
+            colors = palette(product['id'], row['label'] not in ('A', 'B'))
             shader = QgsColorRampShader()
             shader.setColorRampType(QgsColorRampShader.Interpolated)
             shader.setColorRampItemList([QgsColorRampShader.ColorRampItem(v, QColor(hexcode), f'{v:g}')

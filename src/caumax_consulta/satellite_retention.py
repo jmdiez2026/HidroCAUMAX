@@ -47,7 +47,11 @@ def _files(folder, product, sources):
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         return {}
     if second and len(rows) == 3:
-        names.append(f'{product}_B-A_{first}_{second}.tif')
+        # Keep the legacy name eligible for retirement, but recognise the
+        # new chronological dNBR file only for NBR observations.
+        legacy = f'{product}_B-A_{first}_{second}.tif'
+        dnbr = f'{product}_dNBR_{first}_{second}.tif'
+        names.append(dnbr if product == 's2_nbr' and rows[2].get('file') == dnbr else legacy)
     manifest_names = list(names)
     if product == 's2_nbr':
         for day in (first, second) if second else (first,):

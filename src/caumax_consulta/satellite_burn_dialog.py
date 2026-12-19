@@ -10,9 +10,9 @@ from qgis.PyQt.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPus
     QComboBox, QSpinBox, QMessageBox, QFileDialog, QGraphicsView, QGraphicsScene, QGraphicsItem, QInputDialog, QPlainTextEdit)
 from qgis.core import QgsApplication
 from .satellite_firms_dialog import FirmsOptions, FirmsTask, EmsTask, FireCataloguesTask
-from .satellite_burn_classification import CLASSES
+from .satellite_burn_classification import BASIC_CLASSES
 from .satellite_burn_review import BurnReview, EXCLUDED, NO_DATA
-from .satellite_burn_io import COLORS, EXCLUDED_COLOR, export_review, load_review, validate_reference, reopen_saved, validate_vector_reference
+from .satellite_burn_io import BASIC_COLORS as COLORS, EXCLUDED_COLOR, export_review, load_review, validate_reference, reopen_saved, validate_vector_reference
 
 
 def polygon_mask(shape, points):
@@ -170,7 +170,7 @@ class _RasterEditor(QGraphicsView):
 
 class BurnReviewDialog(QDialog):
     def __init__(self, automatic, geotransform, projection, output_folder, dates, parent=None,
-                 score=None, provenance=None):
+                 score=None, provenance=None, basin_source=None):
         super().__init__(parent)
         self.setWindowTitle('HidroCAUMAX · Zonas quemadas · Clasificación y supervisión')
         self.setWindowFlag(Qt.WindowMaximizeButtonHint, True)
@@ -193,7 +193,7 @@ class BurnReviewDialog(QDialog):
         root = QVBoxLayout(self)
         root.addWidget(QLabel('Antes / después: ' + ' / '.join(dates)))
         info = QLabel('1. Automática: compara Sentinel-2 antes/después (NBR, NDVI, NDMI, MIRBI; excluye nubes, agua y sombras). '
-                      'Los cinco niveles son evidencia inicial, no porcentajes calibrados. SWIR nativo: 20 m.\n'
+                      'Los cuatro niveles básicos son evidencia inicial, no porcentajes calibrados. SWIR nativo: 20 m.\n'
                       '2. Contraste: al abrir la revisión se buscan catálogos externos; FIRMS y EMS son opcionales. Los focos y mapas gruesos son contexto, no etiquetas de píxel.\n'
                       '3. Supervisión: confirma, corrige o excluye con pincel/polígono; se conserva intacta la propuesta. '
                       'Calibración histórica: ajusta con ≥3 incendios y verifica con ≥2 distintos; solo exporta probabilidades si supera la prueba. '
@@ -201,8 +201,8 @@ class BurnReviewDialog(QDialog):
         info.setWordWrap(True)
         root.addWidget(info)
         legend = QHBoxLayout()
-        for code, label in enumerate(CLASSES):
-            swatch = QLabel(label.replace('Probabilidad ', '').capitalize())
+        for code, label in BASIC_CLASSES:
+            swatch = QLabel(label)
             swatch.setStyleSheet('background: rgb(%d,%d,%d); color: #172028; padding: 5px;' % COLORS[code])
             legend.addWidget(swatch)
         legend.addWidget(QLabel('Gris oscuro: sin datos · Violeta: excluido'))
@@ -215,9 +215,9 @@ class BurnReviewDialog(QDialog):
         self.action = QComboBox()
         self.action.addItem('Asignar clase', 'assign'); self.action.addItem('Confirmar', 'confirm'); self.action.addItem('Revertir', 'revert')
         self.class_choice = QComboBox()
-        for i, name in enumerate(CLASSES): self.class_choice.addItem(name, i)
+        for i, name in BASIC_CLASSES: self.class_choice.addItem(name, i)
         self.class_choice.addItem('Excluir / no concluyente', EXCLUDED)
-        self.class_choice.setCurrentIndex(2)
+        self.class_choice.setCurrentIndex(1)
         self.brush = QSpinBox(); self.brush.setRange(0, 30); self.brush.setValue(2); self.brush.setSuffix(' px')
         for widget in (self.view, self.tool, self.action, self.class_choice, self.brush): row.addWidget(widget)
         root.addLayout(row)
@@ -271,6 +271,11 @@ class BurnReviewDialog(QDialog):
         extra.addWidget(self.catalogues); extra.addWidget(self.catalogue_results); extra.addWidget(calibration)
         root.addWidget(self.catalogue_status); root.addLayout(extra)
         self._render_catalogue_status()
+        if basin_source is not None:
+            from .burn_po_panel import BurnPoPanel
+            self.po_panel = BurnPoPanel(self, basin_source)
+            root.insertWidget(3, self.po_panel)
+            self.finished.connect(self.po_panel.dispose)
 
     def _calibration(self):
         from .satellite_burn_calibration_dialog import calibration_menu
@@ -351,11 +356,11 @@ class BurnReviewDialog(QDialog):
         report.exec_()
 
     @classmethod
-    def from_saved(cls, folder, parent=None):
+    def from_saved(cls, folder, parent=None, *, basin_source=None):
         data = reopen_saved(folder)
         grid, review = data['grid'], data['review']
         dialog = cls(review.automatic, grid['gt'], grid['wkt'], data['base'], data['dates'],
-                     parent, score=data['score'], provenance=review.saved_provenance)
+                     parent, score=data['score'], provenance=review.saved_provenance, basin_source=basin_source)
         dialog.review = review
         dialog.editor.review = review
         dialog.editor.refresh()
@@ -506,6 +511,8 @@ class BurnReviewDialog(QDialog):
         count = int(valid.sum())
         pending = int(np.count_nonzero(valid & (self.review.status == 0)))
         self.status.setText(f'{count:,} píxeles válidos · {pending:,} pendientes · {count-pending:,} revisados')
+        if hasattr(self, 'po_panel'):
+            self.po_panel.schedule()
 
     def _tool_changed(self):
         self.editor.mode = self.tool.currentData()

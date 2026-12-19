@@ -160,10 +160,6 @@ class NativeCaumaxPlugin(QObject):
         self.hysogs_original_action = QAction('Cargar HYSOGs250m original…', self.iface.mainWindow())
         self._command_crs.bind(self.hysogs_original_action.triggered, self._load_hysogs_original)
         self.iface.addPluginToMenu(self.MENU, self.hysogs_original_action)
-        self.free_basin_action = QAction('Delineado Cuenca', self.iface.mainWindow())
-        self.free_basin_action.setObjectName('HidroCAUMAXDelineadoCuencaAction')
-        self._command_crs.bind(self.free_basin_action.triggered, self._open_free_basin)
-        self.iface.addPluginToMenu(self.MENU, self.free_basin_action)
         self.weather_refresh_action = QAction('Actualizar Meteorología', self.iface.mainWindow())
         self._command_crs.bind(self.weather_refresh_action.triggered, self._map_services.refresh_weather)
         self.iface.addPluginToMenu(self.MENU, self.weather_refresh_action)
@@ -257,7 +253,6 @@ class NativeCaumaxPlugin(QObject):
         self.action.setIcon(self._active_icon)
         self.open_action.setIcon(QgsApplication.getThemeIcon('/mActionFileOpen.svg'))
         self.reference_action.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'load_reference_layers.svg')))
-        self.free_basin_action.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'free_basin_1.svg')))
         self.satellite_action.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'satellite.svg')))
         self.clear_layers_action.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'clear_generated_layers.svg')))
         self.update_action.setIcon(QgsApplication.getThemeIcon('/mActionRefresh.svg'))
@@ -265,7 +260,6 @@ class NativeCaumaxPlugin(QObject):
         for action, caption, tip in (
                 (self.action, 'HidroCAUMAX v.1.0',
                  'Actualizar y cargar las capas CAUMAX y las referencias HidroCAUMAX'),
-                (self.free_basin_action, 'Delineado Cuenca', 'Delimitar una cuenca desde cualquier punto del mapa con el MDT oficial'),
                 (self.satellite_action, 'Satélite', 'Usar la divisoria actual o delimitarla a 500 × 500 m para comparar dos fechas'),
                 (self.open_action, 'Abrir',
                  'Limpiar las capas de HidroCAUMAX y elegir un JSON o un paquete .hidrocuenca. '
@@ -286,11 +280,11 @@ class NativeCaumaxPlugin(QObject):
             self.iface, 'Cuenca ≤ 50 km²', 'Método racional',
             QIcon(str(assets / 'rational_shortcut.svg')), self._toolbar)
         self.max_flow_action = install_toolbar_shortcut(
-            self._toolbar, self.free_basin_action, self._max_flow_menu,
+            self._toolbar, self.satellite_action, self._max_flow_menu,
             'HidroCAUMAXMaxFlowMenu',
             'Consultar caudales máximos naturales e interpolar cuantiles con CAUMAX')
         self.rational_menu_action = install_toolbar_shortcut(
-            self._toolbar, self.free_basin_action, self._rational_menu,
+            self._toolbar, self.satellite_action, self._rational_menu,
             'HidroCAUMAXRationalMenu',
             'Aplicar el Método Racional y configurar sus capas de cálculo en CAUMAX')
         # Global map navigation, independent of both analysis modes.
@@ -440,17 +434,22 @@ class NativeCaumaxPlugin(QObject):
         if launcher is not None:
             launcher.cancel()
 
-    def _satellite_cover(self, boundary_key):
+    def _satellite_basin(self, boundary_key):
         for dialog in [*self._dialogs.values(), *self._saved_dialogs]:
             boundaries = getattr(dialog, '_boundary_layers', None)
-            if boundaries and boundaries.key == boundary_key:
-                return getattr(getattr(dialog, '_clc2000_controller', None), 'result', None)
+            if boundaries and boundaries.key == boundary_key and not dialog._disposed:
+                return dialog
+
+    def _satellite_cover(self, boundary_key):
+        dialog = self._satellite_basin(boundary_key)
+        return getattr(getattr(dialog, '_clc2000_controller', None), 'result', None)
 
     def _show_satellite(self, preferred_id=None):
         from .satellite_dialog import SatelliteDialog
         if self._satellite is None:
             self._satellite = SatelliteDialog(self.iface, preferred_id=preferred_id,
-                                              cover_source=self._satellite_cover)
+                                              cover_source=self._satellite_cover,
+                                              basin_source=self._satellite_basin)
             self._satellite.setWindowIcon(self.satellite_action.icon())
             self._satellite.finished.connect(self._release_satellite)
         else:
@@ -857,7 +856,7 @@ class NativeCaumaxPlugin(QObject):
             except (RuntimeError, TypeError):
                 pass
         for attribute in ('action', 'restore_action', 'open_action', 'migrate_action',
-                          'update_action', 'clear_layers_action', 'reference_action', 'satellite_action', 'free_basin_action', 'weather_refresh_action',
+                          'update_action', 'clear_layers_action', 'reference_action', 'satellite_action', 'weather_refresh_action',
                           'lucas_texture_action', 'hysogs_original_action'):
             action = getattr(self, attribute, None)
             if action is not None:

@@ -188,7 +188,7 @@ class _Viewer(QWidget):
         h = metrics.height() + 6
         label = self.labels[slot]
         if metrics.horizontalAdvance(label) > frame.width() - 34:
-            label = 'B − A' if slot == 'diff' else slot.upper()
+            label = ('dNBR' if label.startswith('dNBR') else 'B − A') if slot == 'diff' else slot.upper()
         width = metrics.horizontalAdvance(label) + 18
         x = frame.right() - width - 6 if slot == 'b' else frame.left() + 7
         box = QRect(x, frame.top() + 7, width, h)
@@ -372,10 +372,10 @@ class _Scale(QWidget):
     def sizeHint(self):
         return QSize(120, self.fontMetrics().height() + 15)
 
-    def set_ramp(self, ramp, units, difference):
+    def set_ramp(self, ramp, units, difference, difference_label='B − A'):
         self.stops = []
         self.difference = difference
-        self.title = ' · '.join(filter(None, (units, 'B − A' if difference else '')))
+        self.title = ' · '.join(filter(None, (units, difference_label if difference else '')))
         if ramp and ramp[0][0] < ramp[-1][0]:
             low, high = ramp[0][0], ramp[-1][0]
             for value, colour in ramp:
@@ -385,7 +385,9 @@ class _Scale(QWidget):
                 self.stops.append(((value - low) / (high - low), QColor(colour), label))
         detail = 'Escala de color en orden creciente. ' + ' · '.join(t[2] for t in self.stops)
         if difference:
-            detail += '. Los valores negativos indican descenso del índice y los positivos, aumento.'
+            detail += ('. dNBR positivo: descenso del NBR entre la fecha anterior y la posterior.'
+                       if difference_label.startswith('dNBR') else
+                       '. Los valores negativos indican descenso del índice y los positivos, aumento.')
         self.setAccessibleName(self.title or 'Escala del índice')
         self.setAccessibleDescription(detail if self.stops else '')
         self.setToolTip(self.accessibleDescription())
@@ -524,10 +526,10 @@ class SatelliteCompare(QWidget):
         self._viewer.select(mode)
         ramp = self._difference_ramp if mode == 'diff' else self._ramp
         units = 'p. p.' if mode == 'diff' and self._units == 'SSM (%)' else self._units
-        self.scale.set_ramp(ramp if mode else None, units, mode == 'diff')
+        self.scale.set_ramp(ramp if mode else None, units, mode == 'diff', self._difference_label)
 
     def set_images(self, first, second, label_a, label_b, difference=None, *,
-                   ramp=None, difference_ramp=None, units='', outline=None):
+                   ramp=None, difference_ramp=None, units='', outline=None, difference_label='B − A'):
         """Actualiza las imágenes sin cambiar de vista mientras siga disponible."""
         images, labels = {}, {}
         for key, image, label in (('a', first, label_a), ('b', second, label_b)):
@@ -537,8 +539,11 @@ class SatelliteCompare(QWidget):
         pair = len(images) == 2
         if pair and isinstance(difference, QImage) and not difference.isNull():
             images['diff'] = QImage(difference)
-            labels['diff'] = (f'B − A · {label_b} − {label_a}' if label_b and label_a
-                              else 'Diferencia · B − A')
+            if difference_label.startswith('dNBR'):
+                labels['diff'] = difference_label
+            else:
+                labels['diff'] = (f'B − A · {label_b} − {label_a}' if label_b and label_a
+                                  else 'Diferencia · B − A')
         mode = self._viewer.mode
         if not pair:
             mode = next(iter(images), None)
@@ -551,6 +556,11 @@ class SatelliteCompare(QWidget):
             button.setChecked(key == mode)
         self._group.setExclusive(True)
         self._ramp, self._difference_ramp, self._units = ramp, difference_ramp, units
+        self._difference_label = difference_label
+        self._buttons['diff'].setText('dNBR' if difference_label.startswith('dNBR') else 'Diferencia')
+        self._buttons['diff'].setToolTip('NBR de la fecha anterior menos NBR de la fecha posterior.'
+                                       if difference_label.startswith('dNBR') else
+                                       'Ver el cambio del índice entre las dos fechas (B − A).')
         self._viewer.replace(images, labels, outline)
         self._select(mode)
 

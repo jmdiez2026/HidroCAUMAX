@@ -121,10 +121,11 @@ def _box():
 
 
 class SatelliteDialog(QDialog):
-    def __init__(self, iface, *, preferred_id=None, cover_source=None):
+    def __init__(self, iface, *, preferred_id=None, cover_source=None, basin_source=None):
         super().__init__(iface.mainWindow())
         self.iface = iface
         self._cover_source = cover_source
+        self._basin_source = basin_source
         self.project = QgsProject.instance()
         self._task = self._area = self._rubber = self._output = self._grid = None
         self._map_outline = None
@@ -324,7 +325,7 @@ class SatelliteDialog(QDialog):
         self.tolerance.setSingleStep(.01)
         self.tolerance.setKeyboardTracking(False)
         self.tolerance.setAccessibleName('Tolerancia de cambio del índice')
-        self.tolerance.setToolTip('Se considera estable si |B − A| es menor o igual a la tolerancia. '
+        self.tolerance.setToolTip('Se considera estable si el valor absoluto de la diferencia no supera la tolerancia. '
                                   'Solo cambia la clasificación del resumen y del CSV.')
         self.export = _button('Exportar CSV', self._export)
         self.export.setToolTip('Guardar las estadísticas de todas las zonas con la tolerancia actual.')
@@ -796,6 +797,8 @@ class SatelliteDialog(QDialog):
         if product['kind'] in ('index', 'rate', 'soil'):
             scale = dict(ramp=satellite_output.palette(key), difference_ramp=satellite_output.palette(key, True),
                          units={'s1_ssm': 'SSM (%)', 'h40b': 'mm/h'}.get(key, key.split('_')[-1].upper()))
+        from .satellite_difference import label as difference_label
+        scale['difference_label'] = difference_label(result['stats'], 'B − A')
         self.compare.set_images(previews[0], previews[1] if len(days) > 1 else None,
                                 days[0], days[1] if len(days) > 1 else '',
                                 previews[2] if len(previews) > 2 else None,
@@ -841,12 +844,20 @@ class SatelliteDialog(QDialog):
             self.interpretation.set_zone(stats, zone)
 
 
+    def _burn_basin_provider(self, key):
+        return (lambda: self._basin_source(key) if self._basin_source else None)
+
     def _open_burn_review(self, *_):
         path = QFileDialog.getExistingDirectory(self, 'Abrir carpeta de revisión de incendio',
                                                self.folder.text())
         if path:
             try:
-                BurnReviewDialog.from_saved(path, self).exec_()
+                try:
+                    area = self._read_area()
+                    source = self._burn_basin_provider(area.boundary)
+                except (ValueError, RuntimeError, TypeError):
+                    source = None
+                BurnReviewDialog.from_saved(path, self, basin_source=source).exec_()
             except (OSError, RuntimeError, ValueError, TypeError) as error:
                 QMessageBox.warning(self, 'No se pudo abrir la revisión de incendio', str(error))
 
@@ -861,7 +872,8 @@ class SatelliteDialog(QDialog):
             grid = result["grid"]
             dialog = BurnReviewDialog(classification["classes"], grid["gt"], grid["wkt"],
                                       result["folder"], classification["days"], self,
-                                      score=classification["score"], provenance=result.get("fire"))
+                                      score=classification["score"], provenance=result.get("fire"),
+                                      basin_source=self._burn_basin_provider(result["boundary"]))
             dialog.exec_()
         except (OSError, RuntimeError, ValueError, TypeError) as error:
             QMessageBox.warning(self, "Clasificación de zonas quemadas", str(error))
@@ -874,7 +886,8 @@ class SatelliteDialog(QDialog):
         if self._provider() in _SOURCES[1]:
             prefix += ' en la cuenca'
         parts = [f'{prefix} {percent} %']
-        for key, label in (('mean_a', 'Media A'), ('mean_b', 'Media B'), ('change', 'Cambio B − A')):
+        from .satellite_difference import label as difference_label
+        for key, label in (('mean_a', 'Media A'), ('mean_b', 'Media B'), ('change', difference_label(stats))):
             if stats.get(key) is not None:
                 units = {'s1_ssm': ' p. p.' if key == 'change' else ' %', 'h40b': ' mm/h'}
                 unit = units.get(self.product.currentData(), '')
@@ -904,7 +917,13 @@ class SatelliteDialog(QDialog):
         self.compare.emphasize(alpha if self.emphasize.isChecked() else None)
         self._summary(stats, True)
         self.interpretation.set_zone(stats, self.zone.currentText())
-        for key, label in (('loss', 'Descenso'), ('stable', 'Estable'), ('gain', 'Aumento')):
+        from .satellite_difference import classes
+        is_dnbr = stats.get('difference_kind') == 'dnbr'
+        for key, label in classes(stats):
+            warm = (key == 'gain' if is_dnbr else key == 'loss')
+            color, background = (('#36546a', '#eef3f6') if key == 'stable' else
+                                 ('#873b26', '#fceee4') if warm else ('#006358', '#e3f5ef'))
+            self.balance_labels[key].setStyleSheet(f'color:{color}; background:{background}; padding:3px; border-radius:3px;')
             text = '—'
             if stats['valid_cells']:
                 text = _number(stats[key + '_ha'], 2) + '\u00a0ha · ' + _number(stats[key + '_pct']) + '\u00a0%'
@@ -955,6 +974,7 @@ class SatelliteDialog(QDialog):
         self._disposed = True
         self._search_timer.stop()
         self._cover_source = None
+        self._basin_source = None
         self.interpretation.clear()
         self._detach_task()
         self._remove_band(self._rubber)

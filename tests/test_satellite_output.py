@@ -140,6 +140,18 @@ class SatelliteOutputTests(unittest.TestCase):
         aux = gdal.Open(str(result['folder'] / f'fire_s2_mirbi_{_DAYS[1]}.tif'))
         self.assertTrue((aux.ReadAsArray()[~self.mask] == -9999).all())
 
+    def test_dnbr_standard_independent_of_a_b_order(self):
+        a,b = np.full((10,10), .8), np.full((10,10), .2)
+        for arrays, days in (((a,b),_DAYS),((b,a),_DAYS[::-1])):
+            with patch.object(satellite_sentinel, 'fetch_fire', side_effect=ValueError('no ancillary')):
+                r=self.run_download(*arrays,key='s2_nbr',days=days)
+            self.assertAlmostEqual(r['stats']['change'],.6)
+            self.assertEqual(r['stats']['difference_kind'],'dnbr')
+            actual,tags=self.geotiff(r,2)
+            np.testing.assert_allclose(actual[self.mask],.6)
+            self.assertEqual(tags['DATE_BEFORE'],_DAYS[0])
+            self.assertEqual(tags['DATE_AFTER'],_DAYS[1])
+
     def test_metric_area_hole_and_real_buffer_rasterization(self):
         self.assertEqual(self.area.boundary, _OWNER)
         self.assertAlmostEqual(self.area.basin_km2, .0096)

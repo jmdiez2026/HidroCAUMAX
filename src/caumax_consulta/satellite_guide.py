@@ -125,30 +125,26 @@ de agua, cambiar los materiales visibles y caer el NBR.</p>
 del índice es de 20 m. Un NBR bajo en una fecha aislada también puede corresponder
 a roca, suelo descubierto o vegetación seca.</p>
 <h3>El signo del mapa y el del dNBR</h3>
-<p>Selecciona A antes del incendio y B después. El mapa representa <strong>B − A</strong>.
-La convención de severidad usa <strong>dNBR = NBR anterior − NBR posterior</strong>.
-Con ese orden, <strong>dNBR = −(B − A)</strong>. Si eliges B como fecha anterior, el
-dNBR cronológico coincide con B − A.</p>
-<p>Por ejemplo, con 0,62 antes y 0,14 después, el mapa muestra −0,48 y el dNBR es
+<p>Selecciona una fecha anterior y otra posterior al incendio. El mapa muestra
+<strong>dNBR = NBR anterior − NBR posterior</strong>, incluso si B es la fecha
+anterior. Por ejemplo, con 0,62 antes y 0,14 después, el mapa y el balance muestran
 +0,48. Comprueba que las fechas encierran el incendio antes de atribuirle el cambio.</p>
 <h3>Referencias de severidad por píxel</h3>
 <p>La tabla adapta los intervalos orientativos de FIREMON a valores sin multiplicar
-por 1 000. La columna central usa A anterior y B posterior. Se trata de referencias
-desarrolladas con Landsat. Para aplicarlas a Sentinel-2 hay que contrastarlas con
-la vegetación local, imágenes de referencia y observaciones de campo.</p>
-""" + _table(('dNBR', 'Mapa B − A', 'Lectura orientativa'), (
-    ('Menor de −0,10', 'Mayor de +0,10', 'Aumento del NBR. Revisa posible reverdecimiento o estacionalidad.'),
-    ('−0,10 ≤ d < +0,10', '−0,10 < Δ ≤ +0,10', 'Cambio pequeño según esta referencia.'),
-    ('+0,10 ≤ d < +0,27', '−0,27 < Δ ≤ −0,10', 'Severidad baja.'),
-    ('+0,27 ≤ d < +0,44', '−0,44 < Δ ≤ −0,27', 'Severidad moderada-baja.'),
-    ('+0,44 ≤ d < +0,66', '−0,66 < Δ ≤ −0,44', 'Severidad moderada-alta.'),
-    ('+0,66 ≤ d ≤ +1,30', '−1,30 ≤ Δ ≤ −0,66', 'Severidad alta.'),
+por 1 000. Son referencias desarrolladas con Landsat. Para aplicarlas a Sentinel-2
+hay que contrastarlas con la vegetación local, imágenes de referencia y observaciones de campo.</p>
+""" + _table(('dNBR', 'Lectura orientativa'), (
+    ('Menor de −0,10', 'Aumento del NBR. Revisa posible reverdecimiento o estacionalidad.'),
+    ('−0,10 ≤ d < +0,10', 'Cambio pequeño según esta referencia.'),
+    ('+0,10 ≤ d < +0,27', 'Severidad baja.'),
+    ('+0,27 ≤ d < +0,44', 'Severidad moderada-baja.'),
+    ('+0,44 ≤ d < +0,66', 'Severidad moderada-alta.'),
+    ('+0,66 ≤ d ≤ +1,30', 'Severidad alta.'),
 )) + """
-<p>En la tabla, d representa el dNBR y Δ el cambio del mapa. Revisa los valores
-extremos, especialmente por encima de +1,30 de dNBR, por posibles nubes, agua,
-nieve o desajustes entre escenas.</p>
+<p>Revisa los valores extremos, especialmente por encima de +1,30 de dNBR,
+por posibles nubes, agua, nieve o desajustes entre escenas.</p>
 <p>Contrasta las manchas con el perímetro del incendio y con una zona próxima que
-no haya ardido. El área de descenso del visor se calcula con la tolerancia elegida.
+no haya ardido. Las superficies de dNBR positivo, estable y negativo se calculan con la tolerancia elegida.
 Para estimar superficie quemada o severidad del suelo se necesita una evaluación
 específica. La media de una cuenca no clasifica los daños de cada parcela.</p>
 """
@@ -620,7 +616,10 @@ def _product_guide(key):
             _AEMET_SOURCE, ('AEMET · Imágenes de radar', 'https://www.aemet.es/es/eltiempo/observacion/radar'))
     if key in _SENTINEL:
         body, *references = _SENTINEL[key]
-        comparison = '' if key == 's2_rgb' else _CHANGE
+        comparison = ('' if key == 's2_rgb' else _CHANGE if key != 's2_nbr' else
+                      '<p>La tolerancia ± define los píxeles estables. Los valores positivos '
+                      'indican descenso de NBR; los negativos, aumento. Ajustar la tolerancia '
+                      'no modifica el GeoTIFF ni la media del dNBR.</p>')
         return body + comparison + _S2_QUALITY + _sources(_S2_DOC, *references)
     if key in _GIBS:
         body, layer, legend, *references = _GIBS[key]

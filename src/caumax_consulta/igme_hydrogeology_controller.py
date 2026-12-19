@@ -260,7 +260,8 @@ class IgmeHydrogeologyController(QObject):
         layer.setAttributionUrl(_CATALOG)
         layer.setReadOnly(True)
         layer.setCustomProperty('HidroCAUMAX/igmeGroups', True)
-        self.project.addMapLayer(layer)
+        from .po_layer_group import add
+        add(self.project, layer)
         self._group_layer_id = layer.id()
         self.group_panel.igme_transparency.bind('igme_groups', self.project, layer)
 
@@ -380,3 +381,4 @@ class IgmeHydrogeologyController(QObject):
     def _notify(self, text, level=Qgis.Warning):
         if hasattr(self.dialog.iface, 'messageBar'):
             self.dialog.iface.messageBar().pushMessage('HidroCAUMAX', text, level=level, duration=10)
+

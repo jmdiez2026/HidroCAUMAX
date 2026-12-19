@@ -108,8 +108,10 @@ def reclassify(summary, values, threshold):
     return _classified(summary, threshold, *_counts(delta, threshold))
 
 
-def summarize(a, b, mask, pixel_m2, threshold):
-    """Compare B minus A within one zone. Class percentages use common pixels only."""
+def summarize(a, b, mask, pixel_m2, threshold, *, direction=1):
+    """Compare B minus A (or A minus B) on the same valid pixels."""
+    if direction not in (-1, 1):
+        raise ValueError('Sentido de comparación no válido.')
     pixel_m2, threshold = float(pixel_m2), _threshold(threshold)
     if not math.isfinite(pixel_m2) or pixel_m2 <= 0:
         raise ValueError('La superficie del píxel debe ser positiva.')
@@ -132,7 +134,7 @@ def summarize(a, b, mask, pixel_m2, threshold):
             if np.ma.isMaskedArray(im):
                 valid &= ~np.ma.getmaskarray(im[block])
         first, second = (np.ma.getdata(im[block])[valid] for im in images)
-        delta = np.subtract(second, first, dtype=dtype)
+        delta = np.subtract(second, first, dtype=dtype) * direction
         count += delta.size
         sum_a += float(first.sum(dtype=np.float64))
         sum_b += float(second.sum(dtype=np.float64))
@@ -146,7 +148,7 @@ def summarize(a, b, mask, pixel_m2, threshold):
                   valid_pct=100 * count / cells if cells else 0.,
                   mean_a=sum_a / count if count else None,
                   mean_b=sum_b / count if count else None,
-                  change=(sum_b - sum_a) / count if count else None)
+                  change=direction * (sum_b - sum_a) / count if count else None)
     return _classified(result, threshold, gain, loss)
 
 
@@ -170,6 +172,14 @@ def write_csv(path, zones, variable, day_a, day_b):
 
     with Path(path).open('w', encoding='utf-8-sig', newline='') as stream:
         writer = csv.writer(stream, delimiter=';')
-        writer.writerow(['Zona', 'Índice', 'Fecha A', 'Fecha B', *(title for _, title in _COLUMNS)])
+        from .satellite_difference import label
+        sample = next(iter(zones.values()), {})
+        columns = _COLUMNS
+        if sample.get('difference_kind') == 'dnbr':
+            names = {'change': 'Media ' + label(sample), 'gain_ha': 'dNBR positivo (ha)',
+                     'gain_pct': 'dNBR positivo (%)', 'loss_ha': 'dNBR negativo (ha)',
+                     'loss_pct': 'dNBR negativo (%)'}
+            columns = tuple((key, names.get(key, title)) for key, title in _COLUMNS)
+        writer.writerow(['Zona', 'Índice', 'Fecha A', 'Fecha B', *(title for _, title in columns)])
         for name, stats in zones.items():
             writer.writerow([name, variable, day_a, day_b, *(number(stats[key]) for key, _ in _COLUMNS)])

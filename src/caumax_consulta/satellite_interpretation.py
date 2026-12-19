@@ -195,7 +195,7 @@ class SatelliteInterpretation(QFrame):
         colors = {'A': '#08776d', 'B': '#295fa0', 'Cambio B − A': '#65528b'}
         html = []
         for title, text in sections:
-            color = colors.get(title.split(' · ')[0], '#115b50')
+            color = '#65528b' if title.startswith('dNBR') else colors.get(title.split(' · ')[0], '#115b50')
             if title == self._zone and self._stats['valid_pct'] < 50:
                 color = '#99470f'
             body = escape(text).replace('\n', '<br>')

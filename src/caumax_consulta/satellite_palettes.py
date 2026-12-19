@@ -21,6 +21,8 @@ RADAR_RAIN = ((.5, '001eff'), (1, '0064ff'), (2, '0087ff'), (4, '00b4ff'), (8, '
 
 def palette(product, difference=False):
     if difference:
+        if product == 's2_nbr':
+            return tuple((-value, color) for value, color in reversed(DELTA))
         limit = {'h40b': 200., 's1_ssm': 100.}.get(product)
         if limit:
             return tuple((limit * value / 2., color) for value, color in DELTA)

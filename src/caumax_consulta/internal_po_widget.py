@@ -273,6 +273,7 @@ class InternalPoPanel(QWidget):
     """Show the assumptions used for each land cover and the resulting areas."""
 
     overrides_changed = pyqtSignal(dict)
+    burn_reset_requested = pyqtSignal()
     height_changed = pyqtSignal()
 
     def __init__(self, parent):
@@ -301,6 +302,18 @@ class InternalPoPanel(QWidget):
         self.rules_button.clicked.connect(self._adjust)
         self.rules_button.hide()
         layout.addLayout(heading)
+        self.burn_row = QWidget(self)
+        fire = QHBoxLayout(self.burn_row)
+        fire.setContentsMargins(0, 0, 0, 0)
+        self.burn_label = self._text(self.burn_row)
+        self.burn_label.setStyleSheet('font-weight: bold; color: #a13e12')
+        fire.addWidget(self.burn_label, 1)
+        self.burn_reset = QToolButton(self.burn_row)
+        self.burn_reset.setText('Restaurar P₀ original')
+        self.burn_reset.clicked.connect(lambda checked=False: self.burn_reset_requested.emit())
+        fire.addWidget(self.burn_reset)
+        layout.addWidget(self.burn_row)
+        self.burn_row.hide()
         self.siose_button = QToolButton(self)
         self.siose_button.setText('Calcular P₀ con SIOSE AR…')
         self.siose_button.setToolTip('Seleccionar GeoPackage, revisar equivalencias y generar otro ráster sin cambiar el caudal activo.')
@@ -366,6 +379,12 @@ class InternalPoPanel(QWidget):
         if (stats, info) == self._last:
             return
         self._last = stats, info
+        scenario = info.get('burn_scenario')
+        self.burn_row.setVisible(bool(scenario))
+        if scenario:
+            self.burn_label.setText('P₀ posincendio supervisado · ' +
+                _number(scenario.get('burned_km2')) + ' km² · ' +
+                ' / '.join(scenario.get('dates', ())))
         self.table.set_rows(info.get('rows', []))
         self._choices = {str(code): opts for code in info.get('codes', [])
                          if len(opts := options_for(code)) > 1}

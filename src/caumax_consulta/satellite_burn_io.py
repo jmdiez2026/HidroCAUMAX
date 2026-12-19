@@ -8,11 +8,15 @@ from uuid import uuid4
 import numpy as np
 from osgeo import gdal, osr
 
-from .satellite_burn_classification import CLASSES, classify_burn_probability
+from .satellite_burn_classification import CLASSES, BASIC_CLASSES, classify_burn_probability
 from .satellite_burn_review import BurnReview, NO_DATA, EXCLUDED
 from .satellite_fire_sources import source_manifest
 
 COLORS = ((217, 232, 245), (131, 184, 223), (242, 214, 109), (237, 152, 76), (201, 76, 67))
+# The two low/intermediate evidence codes share the user-facing color.
+# COLORS remains unchanged for the separate calibrated probability product.
+BASIC_COLORS = ((142, 189, 145), (242, 214, 109), (242, 214, 109),
+                (237, 152, 76), (201, 76, 67))
 EXCLUDED_COLOR = (127, 95, 155)
 STATUS_NAMES = ('Pendiente', 'Confirmado', 'Corregido')
 CLASS_ENCODING = {'no_data': 255, 'excluded': 254, **{name: i for i, name in enumerate(CLASSES)}}
@@ -66,7 +70,7 @@ def classify_observations(folder, observations, grid, cancel=lambda: False):
         mirbi_before=stack['s2_mirbi'][0], mirbi_after=stack['s2_mirbi'][1])
     if not result['valid'].any():
         raise ValueError('No hay píxeles terrestres válidos comunes en las dos fechas.')
-    return dict(classes=result['classes'], score=result['score'],
+    return dict(classes=result['classes'], score=result['score'], dnbr=result['dnbr'],
                 days=[row['day'] for row in ordered], valid_cells=int(result['valid'].sum()))
 
 
@@ -114,10 +118,16 @@ def export_automatic(base, classification, grid, provenance):
         classes, score = classification['classes'], classification['score']
         _write(path / 'clasificacion_automatica.tif', grid,
                np.where(classes == NO_DATA, 255, classes).astype(np.uint8),
-               'AUTOMATIC_HEURISTIC', dict(enumerate(COLORS)))
+               'AUTOMATIC_HEURISTIC', dict(enumerate(BASIC_COLORS)))
         _write(path / 'puntuacion_evidencia_heuristica.tif', grid,
                np.where(np.isfinite(score), score, -9999.).astype(np.float32), 'HEURISTIC_EVIDENCE')
+        if classification.get('dnbr') is not None:
+            _write(path / 'dnbr_incendio.tif', grid,
+                   np.where(np.isfinite(classification['dnbr']), classification['dnbr'], -9999.).astype(np.float32),
+                   'DNBR_PRE_MINUS_POST')
         manifest = dict(schema=1, dates=classification['days'], class_codes=CLASS_ENCODING,
+                        basic_classes={str(code): name for code, name in BASIC_CLASSES},
+                        low_evidence_codes=[1, 2],
                         valid_pixels=classification['valid_cells'], provenance=provenance,
                         score_kind='heuristic_evidence_not_calibrated_probability')
         (path / 'propuesta.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')
@@ -128,7 +138,7 @@ def export_review(base, review, score, grid, dates, *, provenance=None):
     root = Path(base) / 'revision_incendios'
     root.mkdir(parents=True, exist_ok=True)
     name = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '_' + uuid4().hex[:8]
-    colors = dict(enumerate(COLORS))
+    colors = dict(enumerate(BASIC_COLORS))
     colors[254] = EXCLUDED_COLOR
     with tempfile.TemporaryDirectory(dir=root, prefix='.hc-') as tmp:
         staging = Path(tmp) / 'resultado'

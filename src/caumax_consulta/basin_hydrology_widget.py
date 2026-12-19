@@ -826,7 +826,9 @@ class BasinHydrologyWidget(QWidget):
         self.po_edit_header.setWordWrap(True)
         self.po_edit_header.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
         self.po_edit_header.setMinimumHeight(0)
-        self.po_edit_header.setStyleSheet(self.po_instruction_label.styleSheet())
+        self.po_edit_header.setStyleSheet(
+            "QLabel { background-color: #397DA9; color: white; border: 1px solid #28658E; "
+            "border-radius: 3px; padding: 2px 6px; }")
         self._po_source_group = QButtonGroup(self)
         self._po_source_group.setExclusive(True)
         self.po_source_checks = {}
@@ -1091,7 +1093,7 @@ class BasinHydrologyWidget(QWidget):
         prefix = _PO_PREFIXES[kind] + '_'
         bar = QWidget(self.p0_group)
         layout = QVBoxLayout(bar)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setContentsMargins(0, 1, 0, 0)
         layout.setSpacing(2)
         clip, edit, ramp, export = buttons = tuple(
             getattr(self, prefix + action + '_button') for action in ('clip', 'edit', 'ramp', 'export'))
@@ -1770,7 +1772,7 @@ class BasinHydrologyWidget(QWidget):
             # Qt's stylesheet polish can reset the explicit minimum on a button
             # with padding. Preserve complete controls when the rows reflow.
             minimum = control.minimumSizeHint()
-            height = max(24, minimum.height())
+            height = max(23, round(minimum.height() * .95)) if control in self._po_buttons else max(24, minimum.height())
             if control.minimumHeight() != height:
                 control.setFixedHeight(height)
             control_width = max(minimum.width(), control.sizeHint().width())
@@ -1922,9 +1924,12 @@ class BasinHydrologyWidget(QWidget):
                         control.setFont(font)
                     if isinstance(control, QPushButton):
                         control.setMinimumWidth(max(control.minimumSizeHint().width(), control.sizeHint().width()))
-                        control.setFixedHeight(max(24, control.minimumSizeHint().height()))
+                        control.setFixedHeight(max(23, round(control.minimumSizeHint().height() * .95)))
                     elif isinstance(control, QLineEdit):
                         control.setFixedWidth(control.fontMetrics().horizontalAdvance('10000 m') + 10)
+                    if not isinstance(control, QPushButton):
+                        control.setFixedHeight(max(control.fontMetrics().height() + 2,
+                                                   round(control.sizeHint().height() * .95)))
                 needed = (sum(self._control_width(control) for control in controls)
                           + self._control_width(self.po_transparency_label)
                           + self._control_width(self.po_satellite_check)
@@ -2063,6 +2068,8 @@ class BasinHydrologyWidget(QWidget):
                 self._state['po_internal_info'] = {'overrides': info.get('overrides', {})}
                 if info.get('buffer_metres'):
                     self._state['po_internal_info']['buffer_metres'] = info['buffer_metres']
+                if info.get('burn_scenario'):
+                    self._state['po_internal_info']['burn_scenario'] = info['burn_scenario']
                 self.set_internal_po_status('Pendiente de cálculo en la resolución del MDT activo.')
             self._refresh()
             self.soil_analysis_changed.emit(analysis)
@@ -2267,7 +2274,7 @@ class BasinHydrologyWidget(QWidget):
         updated.pop('po_internal_result',None)
         updated.pop('po_siose_result',None)
         updated.pop('po_siose_info',None)
-        updated['po_internal_info'] = {k:old[k] for k in ('overrides','buffer_metres') if k in old}
+        updated['po_internal_info'] = {k:old[k] for k in ('overrides','buffer_metres','burn_scenario') if k in old}
         self.set_internal_po_status('Recalculando P₀ con los grupos hidrológicos seleccionados…')
         self._apply(_normalise(updated))
         self.po_soil_changed.emit(choice)
