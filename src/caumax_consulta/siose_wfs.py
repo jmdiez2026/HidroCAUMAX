@@ -57,6 +57,8 @@ CONTEXT_ONLY = {
     tagged(250): 'Verificar composición, riego y laboreo en la fecha de observación. Mezclar cultivos no implica mezclar secano y regadío.',
     tagged(260): 'Comprobar cultivo o pasto, riego, laboreo y uso adehesado en la fecha de observación.',
     tagged(340): 'Comprobar vegetación, suelo desnudo y estado de regeneración en la fecha de observación.',
+    tagged(352): 'CLC 331 no prueba una rambla ni CLC 332 su litología. Revisar cauce, sustrato y edad de la lava.',
+    tagged(354): 'CLC 331 o 333 no identifica rambla, cárcava, xeroestepa ni alta montaña. Revisar vegetación y erosión.',
     tagged(411): 'CLC 324 no acredita la fila empantanada. Verificar vegetación leñosa y régimen de inundación.',
 }
 

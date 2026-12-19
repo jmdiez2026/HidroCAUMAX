@@ -141,6 +141,55 @@ class AuxiliaryTests(unittest.TestCase):
             self.assertEqual((len(vectors),len(set(vectors))),counts)
             self.assertEqual(tuple(max(col)-min(col) for col in zip(*vectors)),spread)
 
+    def test_bare_terrain_clc_family_does_not_determine_rambla(self):
+        for code, family, expected in [(352,'331','33200'),(352,'332','33200'),
+                                       (354,'331','33300'),(354,'333','33300')]:
+            with self.subTest(code=code,family=family):
+                original=inv([('x',self.one,[(code,1.)])])
+                refined=refine_inventory(original,{'auxiliary_clc2018':data([(family,self.one)])},self.analysis)
+                key=refined[1]['x'][0][0]
+                info=context_info(key)
+                if family=='331':
+                    self.assertEqual(info['candidate_rules'],['33120'])
+                rule,note=recommend(key[0],info)
+                self.assertEqual(rule,expected)
+                self.assertIn('CLC2018 '+family,note)
+                self.assertEqual(decision_status(key[0],rule,note),'provisional')
+                self.assertEqual(decision_status(key[0],'33120','Auxiliar WFS · CLC2018 331'),'provisional')
+                hypothesis=decision_note(key[0],'33120',manual=True)
+                self.assertFalse(has_user_evidence(hypothesis))
+                self.assertEqual(decision_status(key[0],'33120',hypothesis),'provisional')
+                observed=decision_note(key[0],'33120','Cauce torrencial identificado, ejemplo sintético 2017',manual=True)
+                self.assertEqual(decision_status(key[0],'33120',observed),'supervisada')
+                self.assertEqual(refined[0],original[0])
+                self.assertEqual(sum(refined[2].values()),10000.)
+
+    def test_bare_terrain_profiles_at_slope_boundary(self):
+        from caumax_consulta.siose_wfs import candidate_rules
+        from caumax_consulta.siose_ar import RULES
+        vectors={
+            '33110': ([152]*4,[152]*4),
+            '33120': ([15,8,6,4],[15,8,6,4]),
+            '33200': ([2]*4,[2]*4), '33210': ([2]*4,[2]*4),
+            '33220': ([4]*4,[2]*4), '33230': ([5]*4,[3]*4),
+            '33300': ([58,25,12,7],[24,14,8,6]),
+            '33310': ([58,25,12,7],[24,14,8,6]),
+            '33330': ([58,25,12,7],[24,14,8,6]),
+            '33320': ([15,8,6,4],[15,8,6,4]),
+        }
+        for code in (351,352,354):
+            original=inv([('x',self.one,[(code,1.)])])
+            for rule in candidate_rules(tagged(code)):
+                with self.subTest(code=code,rule=rule):
+                    flat,steep=vectors[rule]
+                    self.assertEqual(tuple(RULES[rule].flat.values),tuple(flat))
+                    self.assertEqual(tuple(RULES[rule].steep.values),tuple(steep))
+                    self._check_four_groups(original,{(tagged(code),()):rule},((.5,flat),(.75,steep)))
+        # Equal cover fractions, distinct P0 even where the soil group matches.
+        mixed=inv([('x',self.one,[(351,.5),(352,.5)])])
+        self._check_four_groups(mixed,{(tagged(351),()):'33110',(tagged(352),()):'33120'},
+                                ((.5,[83.5,80,79,78]),(.75,[83.5,80,79,78])),fractional=True)
+
     def test_wetland_overlap_cannot_establish_wooded_swamp(self):
         original=inv([('x',self.one,[(411,1.)])])
         for family in ('324','411'):

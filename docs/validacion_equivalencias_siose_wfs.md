@@ -284,16 +284,16 @@ Orden de P₀ en los rangos: A / B / C / D, mm. «Inicial» indica una hipótesi
 - Familias CLC: 331. Inicial: 33110. Estado: Perfil coincidente.
 - Alternativas SNCZI: 33110.
 - P₀ <3 %: 152 / 152 / 152 / 152; ≥3 %: 152 / 152 / 152 / 152.
-- Decisión: 33110 arenal/playa/duna; P₀=152 mm tabulado. No confundir con rambla pedregosa ni playa rocosa.
-- Evidencia: Verificar sustrato arenoso y continuidad, especialmente playas fluviales.
+- Decisión: 33110: 152 mm tabulados para arenales y dunas. No usar CLC 331 para inferir este perfil.
+- Evidencia: Verificar depósito arenoso, continuidad y contexto geomorfológico.
 
 ### 352 · Roquedo
 
 - Familias CLC: 331,332. Inicial: 33200. Estado: Condicionada.
 - Alternativas SNCZI: 33200, 33210, 33220, 33230, 33120.
 - P₀ <3 %: 2–15 / 2–8 / 2–6 / 2–5; ≥3 %: 2–15 / 2–8 / 2–6 / 2–4.
-- Decisión: 33200/33210 roca desnuda, 33220 canchal/afloramiento, 33230 lava, 33120 cauce torrencial pedregoso.
-- Evidencia: Litología aflorante y geomorfología; roca fracturada no equivale automáticamente a suelo profundo.
+- Decisión: 33200 provisional. CLC 331 no acredita 33120. Confirmar roquedo, canchal o rambla y edad cuaternaria de lava.
+- Evidencia: Litología y geomorfología. La roca fracturada no define grupo hidrológico. Justificar subtipo y fecha.
 
 ### 353 · Temporalmente desarbolado por incendios
 
@@ -308,8 +308,8 @@ Orden de P₀ en los rangos: A / B / C / D, mm. «Inicial» indica una hipótesi
 - Familias CLC: 331,333. Inicial: 33300. Estado: Condicionada.
 - Alternativas SNCZI: 33300, 33310, 33320, 33330, 33120.
 - P₀ <3 %: 15–58 / 8–25 / 6–12 / 4–7; ≥3 %: 15–24 / 8–14 / 6–8 / 4–6.
-- Decisión: 33300 general, 33310 xeroestepa, 33320 cárcava, 33330 alta montaña; 33120 rambla desnuda. si se verifica roquedo, revisar antes la clase CODIIGE 352.
-- Evidencia: Distinguir erosión activa, suelo mineral, altitud y cauce.
+- Decisión: 33300 provisional. No inferir rambla o cárcava de CLC 331/333. Distinguir xeroestepa, alta montaña y erosión activa. Revisar 352 si predomina roca.
+- Evidencia: Cubierta vegetal, sustrato, erosión, relieve y cauce. Comprobar fecha y área.
 
 ### 411 · Zona húmeda y pantanosa
 

@@ -191,6 +191,33 @@ class BasinAnalysisTabTests(unittest.TestCase):
             self.assertEqual(len(charts), 1)
             self._assert_chart_export(export)
 
+    def test_bare_terrain_review_in_both_modes(self):
+        from caumax_consulta.siose_ar_dialog import review
+        from caumax_consulta.siose_wfs import tagged, decision_status
+        from qgis.PyQt.QtWidgets import QDialog, QTableWidget, QDialogButtonBox
+        rock, bare = (tagged(352), ()), (tagged(354), ())
+        inventory = ({}, {}, {rock: 6000., bare: 4000.}, 10000.)
+
+        def inspect(dlg):
+            table = dlg.findChild(QTableWidget)
+            button = dlg.findChild(QDialogButtonBox).button(QDialogButtonBox.Ok)
+            # Old automatic CLC 331 selections must be reassessed.
+            boxes = [table.cellWidget(i, 3) for i in range(2)]
+            self.assertEqual([b.currentData() for b in boxes], ['33200','33300'])
+            # Explicit alternative is still available and remains a hypothesis.
+            boxes[0].setCurrentIndex(boxes[0].findData('33120'))
+            button.click()
+            return dlg.result()
+
+        for dialog in self.dialogs:
+            with self.subTest(source=dialog.query.source_kind), patch.object(QDialog, 'exec_', inspect):
+                notes = {}
+                chosen = review(dialog, inventory, notes, approved={rock:'33120',bare:'33120'},
+                                prior_reasons={rock:'Auxiliar WFS · CLC2018 331',bare:'Auxiliar WFS · CLC2018 331'})
+                self.assertEqual(chosen, {rock:'33120',bare:'33300'})
+                self.assertEqual(decision_status(rock[0],chosen[rock],notes[rock]),'provisional')
+                self.assertEqual(decision_status(bare[0],chosen[bare],notes[bare]),'provisional')
+
     def test_wetland_review_in_both_modes(self):
         from caumax_consulta.siose_ar_dialog import review
         from caumax_consulta.siose_wfs import tagged

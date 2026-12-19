@@ -30,22 +30,23 @@ with TemporaryDirectory() as tmp:
     forestry='--forestry' in sys.argv
     water='--water' in sys.argv
     wetland='--wetland' in sys.argv
-    expected=2. if wetland else 0. if water else 3.0 if forestry else 24.2
-    data,_=siose_wfs.parse_page(sample([(411,100)] if wetland else [(514,100)] if water else [(122,100)] if forestry else [(312,60),(210,40)]),lambda:False)
+    bare='--bare' in sys.argv
+    expected=2. if bare or wetland else 0. if water else 3.0 if forestry else 24.2
+    data,_=siose_wfs.parse_page(sample([(352,100)] if bare else [(411,100)] if wetland else [(514,100)] if water else [(122,100)] if forestry else [(312,60),(210,40)]),lambda:False)
     data['duplicate']=dict(data['one'])
     partial='--conflict' in sys.argv
     if partial:
         hole=ogr.CreateGeometryFromWkt('POLYGON ((345831 4718161,345839 4718161,345839 4718169,345831 4718169,345831 4718161))')
         hole.Transform(osr.CoordinateTransformation(ref,siose_wfs._reference()))
         data['conflict']=dict(data['one'],parts=[[210,1.]],wkb=bytes(hole.ExportToWkb()).hex())
-    def fetch(analysis,folder,cancelled):
+    def fetch(analysis,folder,cancelled,progress):
         target=folder/'SIOSE_AR_WFS_test.json'
         record={'format':siose_wfs.FORMAT,'bounds':siose_wfs.bounds_for(analysis),'features':data}
-        if forestry or wetland:
+        if forestry or wetland or bare:
             from caumax_consulta.siose_wfs_auxiliary import VERSION
             record['auxiliary_revision']=1
             record['auxiliary_clc2018']=dict(status='ok',version=VERSION,epsg=25830,
-                features=[dict(code='324' if wetland else '211',wkb=bytes(g.Buffer(10).ExportToWkb()).hex())])
+                features=[dict(code='331' if bare else '324' if wetland else '211',wkb=bytes(g.Buffer(10).ExportToWkb()).hex())])
         target.write_text(json.dumps(record))
         return target
     siose_wfs.fetch=fetch
@@ -68,6 +69,11 @@ with TemporaryDirectory() as tmp:
     wait(ui)
     state=w.snapshot();assert state.get('po_siose_result'),ui.status.text()
     assert abs(state['po_siose_result']['mean_mm']-expected)<1e-5,state['po_siose_result']
+    if bare:
+        record=json.loads(Path(state['po_siose_info']['log']).read_text(encoding='utf-8'))
+        item,=record['rules']
+        assert item['rule']=='33200' and item['status']=='provisional',item
+        assert 'CLC2018 331' in item['justification'],item
     if wetland:
         record=json.loads(Path(state['po_siose_info']['log']).read_text(encoding='utf-8'))
         item,=record['rules']
@@ -127,6 +133,13 @@ with TemporaryDirectory() as tmp:
     assert Path(restored['po_siose_info']['wfs_cache_path']).is_file()
     assert Path(restored['po_siose_info']['clip']).is_file()
     assert Path(restored['po_siose_result']['source_path']).with_suffix('.classes.tif').is_file()
+    if bare:
+        logpath=Path(restored['po_siose_info']['log'])
+        record=json.loads(logpath.read_text(encoding='utf-8'))
+        item,=record['rules']
+        item.update(rule='33120',clc='33120',status='auxiliar',
+                    justification='Auxiliar WFS · CLC2018 331')
+        logpath.write_text(json.dumps(record),encoding='utf-8')
     if wetland:
         # Simulate the old family-only automatic recommendation in a portable log.
         logpath=Path(restored['po_siose_info']['log'])
@@ -142,6 +155,11 @@ with TemporaryDirectory() as tmp:
     dem2=folder/'dem5.tif';raster(dem2,5,100);parent.query.dem_path=dem2;parent.analysis=analysis(5);parent._igme_hydrogeology_controller.analysis=parent.analysis;w.set_analysis(parent.analysis);wait(ui)
     state=w.snapshot();assert state['po_siose_info']['resolution']==[5,5],ui.status.text()
     assert abs(state['po_siose_result']['mean_mm']-expected)<1e-5
+    if bare:
+        record=json.loads(Path(state['po_siose_info']['log']).read_text(encoding='utf-8'))
+        item,=record['rules']
+        assert item['rule']=='33200' and item['status']=='provisional',item
+        assert 'CLC2018 331' in item['justification'],item
     if wetland:
         record=json.loads(Path(state['po_siose_info']['log']).read_text(encoding='utf-8'))
         item,=record['rules']

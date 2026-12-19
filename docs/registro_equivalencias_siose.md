@@ -307,3 +307,54 @@ La [tabla de la 5.2-IC publicada por Transportes](https://publicaciones.transpor
 - Seis comprobaciones PyQGIS satisfactorias. [Flujo WFS](../tests/check_siose_wfs_auto.py) normal, `--wetland`, `--water`, `--forestry`, `--conflict` y [cambio de MDT](../tests/check_siose_automatic_mdt.py). En `--wetland` se simula una recomendación auxiliar antigua en el registro portable. Al reabrir sin red y recalcular a 5 m se mantienen los 2 mm provisionales comprobados a 25 m.
 - [Excel v3](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.xlsx) cotejado con el motor en las 46 clases web, 178 alternativas web, 46 fichas, 62 coberturas nativas y 179 alternativas nativas. [PDF v3](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.pdf) revisado en pp. 6, 7, 23 y 31, con las otras 27 páginas idénticas al renderizar. La portada conserva la versión base.
 - Siguiente conjunto propuesto para CODIIGE 351, 352 y 354. Investigar ramblas frente a arenales, roca desnuda, espacios con vegetación escasa y cambios de perfil con la pendiente.
+
+## 19/12/2026 · CODIIGE 351, 352 y 354 · Arenales, roquedos y suelo desnudo
+
+Base [b6b81a3](https://github.com/jmdiez2026/HidroCAUMAX/commit/b6b81a3309606b812ed90f35da9b0287b7d831f6), versión 1.0.203. Se continúa la investigación propuesta después de los humedales. No se modifica la descarga WFS ni se contrasta P₀ con cuencas reales.
+
+### Diferencias de significado que afectan al perfil
+
+| WFS 2017 | Nativo compatible | CLC / fila SNCZI | Grado de correspondencia |
+|---|---|---|---|
+| 351 playa, duna o arenal | 331 | 33110 | Directa en la clase definida, con verificación de la extensión y el sustrato. Un código CLC 331 a tres cifras por sí solo no permite aplicar 152 mm. |
+| 352 roquedo | 330, 351 (acantilado), 354 (lava) | 33200/33210/33220/33230 y 33120 | Condicionada. Solo 33200 es la hipótesis inicial. Distinguir roca maciza, bloques sueltos, afloramiento, edad de la lava y cauce torrencial con gravas. |
+| 354 suelo desnudo | Principalmente 330 | 33300/33310/33320/33330 y 33120 | Condicionada. Mantener 33300 provisional. Para 33320 verificar erosión activa y para 33120 verificar el cauce y su régimen. Las alternativas para parcelas abiertas no prueban 354. |
+
+El [IDEE, CODIIGE-CT v2.4, anexo B, p. 46 del PDF](https://www.idee.es/resources/documentos/Guia_transformacion_CODIIGE-CT.pdf#page=46) incluye tanto roca aflorante como cauces torrenciales pedregosos en 352. El 351 se refiere a depósitos arenosos. El 354 incluye aridez y erosión. El [IGN, Manual de fotointerpretación SIOSE AR v3.9, pp. 24–27](https://www.siose.es/documents/d/guest/manual_fotointerpretacion_siose_ar_v3-9#page=31) emplea 330 para terreno con vegetación escasa o ausente, incluyendo canchales. El 351 nativo identifica acantilados y el 354 nativo coladas. Su homonimia numérica con WFS no permite intercambiar códigos.
+
+Las [definiciones Copernicus de CLC 331](https://land.copernicus.eu/content/corine-land-cover-nomenclature-guidelines/html/index-clc-331.html) comprenden playas, gravas y lechos de cursos episódicos con cobertura vegetal muy escasa. [CLC 332](https://land.copernicus.eu/content/corine-land-cover-nomenclature-guidelines/html/index-clc-332.html) incluye taludes de derrubios, afloramientos y materiales volcánicos. [CLC 333](https://land.copernicus.eu/content/corine-land-cover-nomenclature-guidelines/html/index-clc-333.html) agrupa condiciones de vegetación dispersa y relieve, con cobertura habitual del 10–50 %. Estos límites pertenecen a la nomenclatura CLC europea y su unidad cartográfica. No se transfieren como reglas de píxel al cálculo.
+
+La [caracterización hidromorfológica del MITECO, 2019](https://www.miteco.gob.es/content/dam/miteco/es/agua/temas/estado-y-calidad-de-las-aguas/protocolo-caracterizacion-hmf-abril-2019_tcm30-496596.pdf#page=83) respalda distinguir el espacio activo de un cauce torrencial. El [estudio de cambios históricos de la Rambla de Cervera, Geomorphology](https://www.sciencedirect.com/science/article/abs/pii/S0169555X13003437) documenta estrechamiento, colonización vegetal y cambios de superficie del lecho mediante fotografías históricas. Refuerza la necesidad de comprobar la fecha y extensión antes de aplicar 33120. [Shanafield y Cook, Journal of Hydrology, 2014](https://www.sciencedirect.com/science/article/pii/S0022169414000900) revisan pérdidas de transmisión e infiltración en cursos intermitentes y efímeros. La infiltración del lecho y el tránsito del hidrograma requieren procesos distintos del umbral tabular local. Los artículos no calibran ni sustituyen los perfiles SNCZI.
+
+**Evidencia necesaria.** Para la rama 33120 se necesita identificar inequívocamente lecho activo y régimen torrencial con cobertura de poca vegetación, mediante cartografía hidrogeomorfológica u observación compatible en fecha y superficie. Para 33230 debe verificarse la edad geológica cuaternaria del material y su afloramiento efectivo, no solo el origen volcánico regional. El [IGME, cartografía de rocas volcánicas de Canarias](https://info.igme.es/SidPDF/173000/280/173280_0000002.pdf#page=6) distingue rangos cronológicos y tipos de material. Para 33320, verificar cárcavas o erosión activa real. Los productos de otra fecha o escala se mantienen como contexto, y en mosaicos no se proyecta una clase auxiliar sobre componentes sin geometría propia. No se incorporaron nuevas capas auxiliares ni colores WMS.
+
+El [Documento técnico SIOSE AR v1.3, p. 15 del PDF](https://www.siose.es/documents/d/guest/documento_tecnico_siose_ar_v1-3#page=15) establece una escala utilizable 1:1.000–1:5.000 según las fuentes. Las [especificaciones del IGN](https://www.siose.es/web/guest/especificaciones-tecnicas-ar) indican 1 m² como mínimo técnico permitido, sin unidad mínima cartográfica fija. El polígono vectorial no tiene píxel propio. La malla de P₀ al MDT elegido es una discretización de cálculo y no mejora la precisión temática ni la localización de las fracciones dentro de un mosaico.
+
+### Perfiles históricos comprobados
+
+Valores en mm, A/B/C/D, según [SNCZI, anejo II, tabla 2, p. 294](https://www.miteco.gob.es/content/dam/miteco/es/agua/publicaciones/guia_snczi_baja_optimizada_tcm30-422920.pdf#page=278).
+
+| Perfil | <3 % | ≥3 % |
+|---|---|---|
+| 33110 | 152 / 152 / 152 / 152 | 152 / 152 / 152 / 152 |
+| 33120, 33320 | 15 / 8 / 6 / 4 | 15 / 8 / 6 / 4 |
+| 33200, 33210 | 2 / 2 / 2 / 2 | 2 / 2 / 2 / 2 |
+| 33220 | 4 / 4 / 4 / 4 | 2 / 2 / 2 / 2 |
+| 33230 | 5 / 5 / 5 / 5 | 3 / 3 / 3 / 3 |
+| 33300, 33310, 33330 | 58 / 25 / 12 / 7 | 24 / 14 / 8 / 6 |
+
+La transcripción indexada de la p. 294 de la Guía SNCZI identifica la fila de pendiente baja de coladas cuaternarias como 22230, mientras que la fila de pendiente alta figura como 33230. La [tabla publicada de la 5.2-IC](https://publicaciones.transportes.gob.es/downloadcustom/sample/1384#page=35) utiliza 33230 en ambas pendientes, con 5 y 3 mm. La imagen de la página histórica no se pudo recuperar, por lo que queda pendiente distinguir una errata de impresión de una transcripción defectuosa. Se conserva la normalización ya existente en el motor. La [resolución de 26 de marzo de 2018](https://www.boe.es/buscar/doc.php?id=BOE-A-2018-7489) no enumera cambios para estas filas. Se mantienen los valores históricos y no se modifica la clasificación A–D.
+
+**Sensibilidad teórica.** Confundir 33110 y 33120 altera P₀ en 137/144/146/148 mm. Pasar de 33200 a 33120 aumenta 13/6/4/2 mm. Pasar de 33300 a 33120 reduce 43/17/6/3 mm con pendiente <3 % y 9/6/2/2 mm con pendiente ≥3 %. El signo y magnitud corresponden al área afectada. La igualdad entre 33120 y 33320 tampoco convierte un cauce en una cárcava. El laboreo no interviene.
+
+### Fallo reproducido y modificación
+
+Con la base 1.0.203 se reprodujo el solape completo de CLC2018 331 sobre observaciones sintéticas independientes 352 y 354. El filtro daba una única candidatura SNCZI 33120 y elevaba su estatus a auxiliar, aunque la familia CLC no resolvía el subtipo. Se mantienen 33200 y 33300 como hipótesis iniciales, respectivamente. El indicio, la geometría y los porcentajes quedan disponibles en el flujo común. Las alternativas siguen disponibles en Ajustar uso, y una elección manual sin fuente queda provisional. Al aportar una justificación se conserva el estado supervisado, cuya veracidad debe comprobar el revisor. La elección documentada se conserva sobre el mismo inventario. No se han cambiado las candidaturas nativas.
+
+### Verificación y continuación
+
+- 49 pruebas SIOSE, 19 de reglas internas y CLC y 6 de interfaz superadas. La [prueba de ambos diálogos](../tests/test_basin_analysis_tabs.py) reproduce una selección automática anterior y verifica el recálculo de la propuesta y la posibilidad de elegir otra como hipótesis.
+- [Ensayos de ráster](../tests/test_siose_wfs_auxiliary.py) para las once candidaturas de las tres clases, al 2 % y al 3 %, en A–D. Una mezcla declarada de 50 % de 351 y 50 % de 352 supervisado como 33120 produce 83,5/80/79/78 mm y mantiene el 100 % de cobertura. Datos sintéticos.
+- Siete comprobaciones PyQGIS satisfactorias. [Flujo WFS](../tests/check_siose_wfs_auto.py) normal, `--bare`, `--wetland`, `--water`, `--forestry`, `--conflict` y [cambio de MDT](../tests/check_siose_automatic_mdt.py). En `--bare`, 352 con CLC 331 da 2 mm provisionales a 25 m y al reabrir sin red a 5 m, aun simulando una antigua recomendación automática 33120 en el registro portable. Se adaptó la función de simulación al nuevo argumento de progreso incorporado en v1.0.203.
+- [Excel v3](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.xlsx) con seis celdas de validación actualizadas y cotejo con las 46 clases web, 178 alternativas web, 46 fichas, 62 coberturas nativas y 179 alternativas nativas. [PDF v3](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.pdf) actualizado en p. 6, con las otras 30 páginas idénticas al renderizar. No cambia la versión base impresa.
+- Próximo conjunto propuesto para CODIIGE 111, 112 y 113. Separar grado de sellado, tejido discontinuo, jardines y espacios abiertos con criterios geométricos y temáticos verificables.
