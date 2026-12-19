@@ -3,19 +3,28 @@ from datetime import timedelta
 import re
 from qgis.PyQt.QtCore import Qt,pyqtSignal
 from qgis.PyQt.QtGui import QKeySequence
-from qgis.PyQt.QtWidgets import QApplication,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView
-from .clark_engine import MAX_STEPS
+from qgis.PyQt.QtWidgets import QApplication,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView,QStyledItemDelegate
+from .clark_engine import MAX_STEPS,_number
 
 
 def decimal(value, digits=3):
     return f'{value:.{digits}f}'.replace('.',',')
 
 
+class RainDepthDelegate(QStyledItemDelegate):
+    """Format the displayed depth, preserving the exact editable input."""
+    def displayText(self,value,locale):
+        try:return decimal(_number(str(value)),2)
+        except (ValueError,TypeError):return super().displayText(value,locale)
+
+
 class RainTable(QTableWidget):
     changed=pyqtSignal()
     def __init__(self,parent=None):
         super().__init__(20,2,parent)
-        self.setHorizontalHeaderLabels(['Fecha/hora final','Lluvia del intervalo (mm)'])
+        self.setHorizontalHeaderLabels(['Fecha/hora final','Precipitación (mm)'])
+        self.setItemDelegateForColumn(1,RainDepthDelegate(self))
+        self.horizontalHeaderItem(1).setToolTip('Precipitación del intervalo en mm. Se muestran dos decimales sin redondear los datos del cálculo.')
         self.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.verticalHeader().setDefaultSectionSize(self.fontMetrics().height()+7)
         self.setSelectionMode(QAbstractItemView.ExtendedSelection)
@@ -91,7 +100,9 @@ class RainTable(QTableWidget):
             self.setRowCount(max(self.rowCount(),start+len(rows)))
             for i,row in enumerate(rows,start):
                 for j,value in enumerate(row):
-                    self.setItem(i,j,QTableWidgetItem(value))
+                    item=QTableWidgetItem(value)
+                    if j==1:item.setTextAlignment(Qt.AlignRight|Qt.AlignVCenter)
+                    self.setItem(i,j,item)
         finally:self.blockSignals(False)
         self.changed.emit()
 

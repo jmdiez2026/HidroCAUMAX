@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.232 · Precisión visible de Clark/ModClark (19/12/2026)
+
+- Tc, C y R muestran tres decimales con coma. R se sigue calculando como C·Tc a partir de los valores editables; sólo su presentación se redondea a tres decimales.
+- La tabla de entrada usa «Precipitación (mm)» y muestra dos decimales con coma en ambos modos. La precisión de las lluvias introducidas o importadas no se modifica al mostrarlas.
+
 # HidroCAUMAX 1.0.231 · Visor de pluviograma Clark/ModClark (19/12/2026)
 
 - Visor de entrada con triple altura (234–285 px) en modos sintético y manual. Casilla «Pluviograma acumulado» desactivada inicialmente; curva naranja sobre barras azules, con escala propia en milímetros y acumulación desde cero sobre los intervalos reales.

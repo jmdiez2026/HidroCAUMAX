@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import math
 import numpy as np
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import Qt,QDateTime,QDate,QTime,QAbstractTableModel,QModelIndex
+from qgis.PyQt.QtCore import Qt,QDateTime,QDate,QTime,QAbstractTableModel,QModelIndex,QLocale
 from qgis.PyQt.QtGui import QColor,QIcon
 from qgis.PyQt.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QGridLayout,QGroupBox,
     QLabel,QComboBox,QCheckBox,QPushButton,QDoubleSpinBox,QSpinBox,QDateTimeEdit,
@@ -132,11 +132,12 @@ class ClarkDialog(QDialog):
         self.clark_d8=QCheckBox('Clark · isocronas D8');self.clark_d8.setChecked(False)
         self.modclark=QCheckBox('ModClark · P₀ distribuido');self.modclark.setChecked(True)
         form.addWidget(self.clark,0,0,1,2);form.addWidget(self.clark_d8,1,0,1,2);form.addWidget(self.modclark,2,0,1,2)
-        self.tc=QDoubleSpinBox();self.tc.setDecimals(4);self.tc.setRange(0,10000);self.tc.setSuffix(' h')
+        self.tc=QDoubleSpinBox();self.tc.setDecimals(3);self.tc.setRange(0,10000);self.tc.setSuffix(' h')
         self.c=QDoubleSpinBox();self.c.setObjectName('HidroCAUMAXClarkStorageCoefficient')
-        self.c.setDecimals(2);self.c.setRange(.01,100.);self.c.setSingleStep(.05);self.c.setValue(.50)
+        self.c.setDecimals(3);self.c.setRange(.01,100.);self.c.setSingleStep(.05);self.c.setValue(.50)
         self.c.setToolTip('Coeficiente adimensional C de R = C · Tc. 0,50 es una hipótesis inicial, no una calibración HEC.')
-        self.r=QDoubleSpinBox();self.r.setDecimals(6);self.r.setRange(0.,1000000.);self.r.setSuffix(' h')
+        self.r=QDoubleSpinBox();self.r.setDecimals(3);self.r.setRange(0.,1000000.);self.r.setSuffix(' h')
+        for spin in (self.tc,self.c,self.r):spin.setLocale(QLocale(QLocale.Spanish,QLocale.Spain))
         self.r.setReadOnly(True);self.r.setButtonSymbols(QAbstractSpinBox.NoButtons)
         self.r.setToolTip('R = C · Tc. Se recalcula automáticamente al cambiar Tc o C.')
         self.start=QDateTimeEdit();self.end=QDateTimeEdit()
