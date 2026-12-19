@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.222 · Comparación y animación Clark/ModClark (19/12/2026)
+
+- Pestaña Comparar hidrogramas: carga dos CSV de resultados (selecciona el método si contienen varios), curvas azules, tiempos desde el inicio de cada episodio, tabla sincronizada y sin interpolar datos.
+- Pestaña Animación QGIS: fotogramas incrementales/acumulados de escorrentía y pérdidas según el P₀ medio o distribuido de la simulación, MDT de referencia si existe, avance y velocidad configurables. El símbolo del cierre muestra el caudal enrutado y sincroniza la gráfica/tabla. Las pérdidas no son exclusivamente infiltración y la generación local no representa una lámina propagada. Si el usuario borra una capa de animación, no se recrea.
+- Pruebas de balance local, comparación CSV y fotogramas reales en QGIS, incluida la eliminación manual de una capa.
+
 # HidroCAUMAX 1.0.221 · Pluviograma, gráficos e isocronas (19/12/2026)
 
 - Clark/ModClark: tabla de lluvia incremental con fechas, edición, copia y pegado de una o dos columnas, vista previa enlazada y resumen de total, duración e intensidad máxima. El pluviograma sintético se muestra completo y es de sólo lectura.

@@ -23,6 +23,7 @@ class BasinInputs:
     storm_depths: tuple
     storm_label: str
     fingerprint: str
+    dem_path: str = ''
 
     @property
     def area(self):return float(self.analysis.area_m2)
@@ -114,6 +115,8 @@ def _inputs(a,query,state,mean,storm,fp):
     directions=str(getattr(query,'directions_path','') or '').split('|',1)[0]
     if not directions or not Path(directions).is_file():
         directions=''
+    dem=str(getattr(query,'dem_path','') or '').split('|',1)[0]
+    if not dem or not Path(dem).is_file():dem=''
     return BasinInputs(a,directions,
-                       path,mean,label,record.get('valid_fraction'),note,tc,ends,depths,storm_label,fp)
+                       path,mean,label,record.get('valid_fraction'),note,tc,ends,depths,storm_label,fp,dem)
 

@@ -1,0 +1,179 @@
+"""Compare exactly two exported hydrographs, by elapsed time from event start."""
+from dataclasses import dataclass
+from datetime import datetime
+import csv,math
+from pathlib import Path
+import numpy as np
+from qgis.PyQt.QtCore import Qt,QPointF,QRectF,pyqtSignal
+from qgis.PyQt.QtGui import QPainter,QPainterPath,QPen,QColor
+from qgis.PyQt.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QFileDialog,
+    QInputDialog,QMessageBox,QTableWidget,QTableWidgetItem,QHeaderView,QSpinBox)
+from .clark_engine import MAX_STEPS
+from .clark_output import NAMES
+
+
+@dataclass
+class SavedHydrograph:
+    name:str
+    path:str
+    start:datetime
+    step:float
+    discharge:np.ndarray
+
+    @property
+    def times(self):return (np.arange(len(self.discharge),dtype=float)+.5)*self.step
+
+
+def _number(text):
+    v=float(str(text).strip().replace(',','.'))
+    if not math.isfinite(v) or v<0:raise ValueError('Caudal negativo o no finito.')
+    return v
+
+
+def read_hydrographs(path):
+    """Read the exact documented HidroCAUMAX CSV; no resampling or interpolation."""
+    with open(path,encoding='utf-8-sig',newline='') as stream:
+        reader=csv.DictReader(stream,delimiter=';')
+        columns=[m for m in NAMES if m+'_caudal_m3s' in (reader.fieldnames or ())]
+        if not columns or not {'inicio_intervalo','fin_intervalo'}<=set(reader.fieldnames or ()):
+            raise ValueError('Seleccione un archivo hidrogramas.csv exportado por HidroCAUMAX.')
+        data={m:[] for m in columns};start=previous=step=None
+        for n,row in enumerate(reader):
+            if n>=MAX_STEPS:raise ValueError('El hidrograma supera el máximo de intervalos.')
+            a=datetime.fromisoformat(row['inicio_intervalo']);b=datetime.fromisoformat(row['fin_intervalo'])
+            if a.tzinfo or b.tzinfo:raise ValueError('Use horas locales sin huso horario.')
+            dt=(b-a).total_seconds()
+            if n==0:start=a;step=dt
+            if dt<=0 or not math.isclose(dt,step,abs_tol=.001) or (previous is not None and a!=previous):
+                raise ValueError('Los intervalos deben ser regulares, consecutivos y positivos.')
+            previous=b
+            for m in columns:data[m].append(_number(row[m+'_caudal_m3s']))
+    if start is None:raise ValueError('El archivo no contiene intervalos.')
+    return {m:SavedHydrograph(NAMES[m],str(path),start,step,np.asarray(v,dtype=float)) for m,v in data.items()}
+
+
+def _fmt(v,n=3):return f'{v:.{n}f}'.replace('.',',')
+
+
+class ComparePlot(QWidget):
+    rowHovered=pyqtSignal(int)
+    def __init__(self,parent=None):
+        super().__init__(parent);self.series=[];self.axis=[];self.selected=-1;self.minutes=30
+        self.setMouseTracking(True);self.setMinimumHeight(190)
+
+    def set_series(self,series,axis):
+        self.series=series;self.axis=axis;self.selected=-1;self.update()
+
+    def set_row(self,row):
+        if self.selected!=row:self.selected=row;self.update()
+
+    def set_minutes(self,v):self.minutes=v;self.update()
+    def _rect(self):return QRectF(62,35,max(1,self.width()-86),max(1,self.height()-74))
+
+    def mouseMoveEvent(self,event):
+        if not self.series or not len(self.axis):return
+        r=self._rect()
+        if not r.contains(QPointF(event.pos())):return
+        maximum=max(len(s.discharge)*s.step for s in self.series)
+        t=(event.pos().x()-r.left())/r.width()*maximum
+        i=min(len(self.axis)-1,int(np.searchsorted(self.axis,t)))
+        if i and abs(self.axis[i-1]-t)<abs(self.axis[i]-t):i-=1
+        self.set_row(i);self.rowHovered.emit(i)
+        lines=[f'Tiempo transcurrido: {_fmt(self.axis[i]/3600,3)} h']
+        for s in self.series:
+            j=int(round(self.axis[i]/s.step-.5))
+            if 0<=j<len(s.discharge) and math.isclose((j+.5)*s.step,self.axis[i],abs_tol=.001):
+                lines.append(f'{s.name}: {_fmt(s.discharge[j])} m³/s')
+        self.setToolTip('\n'.join(lines))
+
+    def mousePressEvent(self,event):self.mouseMoveEvent(event)
+
+    def paintEvent(self,event):
+        p=QPainter(self);p.setRenderHint(QPainter.Antialiasing);p.fillRect(self.rect(),QColor('white'))
+        if not self.series:
+            p.drawText(self.rect(),Qt.AlignCenter,'Cargue uno o dos hidrogramas.csv guardados.');return
+        r=self._rect();seconds=max(len(s.discharge)*s.step for s in self.series)
+        ymax=max(.01,max(float(s.discharge.max()) for s in self.series))
+        p.setPen(QColor('#344e61'));p.drawText(QPointF(r.left(),13),'Caudal de escorrentía directa (m³/s)')
+        for k in range(5):
+            y=r.bottom()-r.height()*k/4
+            p.setPen(QPen(QColor('#e1e9ed'),1));p.drawLine(QPointF(r.left(),y),QPointF(r.right(),y))
+            p.setPen(QColor('#344e61'));p.drawText(QRectF(0,y-9,56,18),Qt.AlignRight|Qt.AlignVCenter,_fmt(ymax*k/4,2))
+        n=max(1,math.ceil(seconds/(60*self.minutes)))
+        stride=max(1,math.ceil(n*62/r.width()))
+        for i in range(0,n+1,stride):
+            t=i*self.minutes*60
+            if t>seconds:break
+            x=r.left()+r.width()*t/seconds
+            p.setPen(QPen(QColor('#e1e9ed'),1));p.drawLine(QPointF(x,r.top()),QPointF(x,r.bottom()))
+            p.setPen(QColor('#344e61'));p.drawText(QRectF(x-24,r.bottom()+2,48,18),Qt.AlignCenter,_fmt(t/3600,2))
+        legend_x=r.left()
+        for k,s in enumerate(self.series):
+            color=QColor(('#145eaa','#307dc3')[k]);style=Qt.SolidLine if k==0 else Qt.DashLine
+            path=QPainterPath()
+            for i,(t,q) in enumerate(zip(s.times,s.discharge)):
+                pt=QPointF(r.left()+r.width()*t/seconds,r.bottom()-r.height()*q/ymax)
+                if i:path.lineTo(pt)
+                else:path.moveTo(pt)
+            p.setPen(QPen(color,2.2,style));p.drawPath(path)
+            p.drawLine(QPointF(legend_x,24),QPointF(legend_x+15,24))
+            p.setPen(QColor('#344e61'));p.drawText(QPointF(legend_x+19,28),f'{k+1} · {s.name}')
+            legend_x+=p.fontMetrics().horizontalAdvance(s.name)+45
+        if 0<=self.selected<len(self.axis):
+            x=r.left()+r.width()*self.axis[self.selected]/seconds
+            p.setPen(QPen(QColor('#455565'),1,Qt.DashLine));p.drawLine(QPointF(x,r.top()),QPointF(x,r.bottom()))
+        p.setPen(QColor('#344e61'));p.drawText(QRectF(r.left(),r.bottom()+20,r.width(),17),Qt.AlignCenter,'Tiempo desde el inicio de cada episodio (h)')
+
+
+class ComparisonPanel(QWidget):
+    def __init__(self,parent=None):
+        super().__init__(parent);self.slots=[None,None]
+        layout=QVBoxLayout(self);bar=QHBoxLayout()
+        for i in range(2):
+            b=QPushButton(f'Cargar hidrograma {i+1}');b.clicked.connect(lambda _,k=i:self.open_file(k));bar.addWidget(b)
+        bar.addWidget(QLabel('Eje temporal:'))
+        self.step=QSpinBox();self.step.setRange(1,1440);self.step.setValue(30);self.step.setSuffix(' min');bar.addWidget(self.step)
+        clear=QPushButton('Vaciar');clear.clicked.connect(self.clear);bar.addWidget(clear);bar.addStretch();layout.addLayout(bar)
+        self.message=QLabel('Comparación por horas transcurridas. No se interpolan caudales ni se cambian las fechas originales.')
+        self.message.setWordWrap(True);layout.addWidget(self.message)
+        self.plot=ComparePlot();layout.addWidget(self.plot,2);self.step.valueChanged.connect(self.plot.set_minutes)
+        self.table=QTableWidget(0,3);self.table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.table.setHorizontalHeaderLabels(['Tiempo (h)','Caudal 1 (m³/s)','Caudal 2 (m³/s)'])
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch);layout.addWidget(self.table,1)
+        self.plot.rowHovered.connect(self.select_row)
+        self.table.currentCellChanged.connect(lambda row,*_:self.plot.set_row(row))
+
+    def open_file(self,slot):
+        path,_=QFileDialog.getOpenFileName(self,'Cargar hidrograma guardado','','Hidrogramas HidroCAUMAX (*.csv)')
+        if not path:return
+        try:
+            candidates=read_hydrographs(path);keys=list(candidates)
+            if len(keys)>1:
+                name,ok=QInputDialog.getItem(self,'Método de cálculo','Hidrograma:',[NAMES[k] for k in keys],0,False)
+                if not ok:return
+                key=next(k for k in keys if NAMES[k]==name)
+            else:key=keys[0]
+            self.slots[slot]=candidates[key];self.refresh()
+        except (OSError,ValueError,TypeError,KeyError) as error:QMessageBox.warning(self,'Comparación de hidrogramas',str(error))
+
+    def clear(self,*_):self.slots=[None,None];self.refresh()
+
+    def select_row(self,row):
+        if 0<=row<self.table.rowCount():
+            self.table.setCurrentCell(row,0);self.table.scrollToItem(self.table.item(row,0))
+
+    def refresh(self):
+        series=[s for s in self.slots if s is not None]
+        axis=np.unique(np.concatenate([s.times for s in series])) if series else np.array([])
+        self.plot.set_series(series,axis)
+        self.table.clearContents();self.table.setRowCount(len(axis))
+        for i,t in enumerate(axis):
+            self.table.setItem(i,0,QTableWidgetItem(_fmt(t/3600,4)))
+            for k,s in enumerate(self.slots):
+                if s is None:continue
+                j=int(round(t/s.step-.5))
+                if 0<=j<len(s.discharge) and math.isclose((j+.5)*s.step,t,abs_tol=.001):
+                    self.table.setItem(i,k+1,QTableWidgetItem(_fmt(s.discharge[j])))
+        info=[f'{i+1} · {s.name} ({s.start:%d/%m/%Y %H:%M}; Δt={s.step:g} s) · {Path(s.path).parent.name}'
+              for i,s in enumerate(self.slots) if s is not None]
+        self.message.setText(' | '.join(info) if info else 'Cargue dos hidrogramas. Comparación por tiempo transcurrido, sin interpolación.')

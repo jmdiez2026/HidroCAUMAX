@@ -19,6 +19,8 @@ from .clark_output import NAMES,export_run
 from .clark_plot import HydrographPlot,TimeAreaPlot
 from .clark_rain_table import RainTable,RainPreview
 from .clark_time_area import group_area
+from .clark_compare import ComparisonPanel
+from .clark_animation import AnimationPanel
 
 
 def _datetime(widget):
@@ -209,6 +211,11 @@ class ClarkDialog(QDialog):
         area_controls.addWidget(self.area_mode);area_controls.addWidget(QLabel('Amplitud:'));area_controls.addWidget(self.area_amplitude);area_controls.addStretch()
         area_layout.addLayout(area_controls);area_layout.addWidget(area_panel,1)
         self.tabs.addTab(area_page,'Tiempo–área')
+        self.comparison=ComparisonPanel(self)
+        self.tabs.addTab(self.comparison,'Comparar hidrogramas')
+        self.animation=AnimationPanel(self)
+        self.tabs.addTab(self.animation,'Animación QGIS')
+        self.animation.frameChanged.connect(lambda row:self._link_plot_row(self.table,row))
         self.area_amplitude.valueChanged.connect(self._render_area)
         self.area_mode.currentIndexChanged.connect(lambda *_:self.time_area_plot.set_histogram(bool(self.area_mode.currentData())))
         self.plot.rowHovered.connect(lambda row:self._link_plot_row(self.table,row))
@@ -364,6 +371,7 @@ class ClarkDialog(QDialog):
         self._result=None;self._grid=None;self._folder=None
         self.export.setEnabled(False);self.map_button.setEnabled(False)
         self.plot.set_result(None);self.time_area_plot.set_result(None)
+        self.animation.set_result(None,None,None)
         for m in (self.model,self.balance_model,self.area_model):m.fill([],0,lambda *_:None)
 
     def storm_data(self):
@@ -474,6 +482,7 @@ class ClarkDialog(QDialog):
                          v['generated_m3'],v['volume_m3'],v['storage_m3']+v['transit_m3'],v['error_m3']))
         self.balance_model.fill(['Método','P₀ (mm)','Escorrentía (mm)','Qp (m³/s)','Fecha Qp','Generado (m³)','Salida (m³)','Pendiente (m³)','Error (m³)'],len(rows),lambda i,j:rows[i][j])
         self._render_area()
+        self.animation.set_result(r,self._context,self._grid)
         summary=' · '.join(f'{NAMES[m]} Qp={_fmt(v["peak_m3s"])} m³/s' for m,v in methods.items())
         warnings=[]
         if any(v['generated_m3']>0 and (v['storage_m3']+v['transit_m3'])/v['generated_m3']>.005 for v in methods.values()):
@@ -566,7 +575,9 @@ class ClarkDialog(QDialog):
         self.status.setText('Isocronas cargadas en QGIS. Las de Clark HEC son orientativas, no tiempos físicos.' if loaded else 'No se pudo cargar ninguna capa de isocronas.')
 
     def dispose(self):
+        if self._disposed:return
         self._disposed=True
+        self.animation.dispose()
         if self._task is not None:
             self._task.cancel();self._task=None
         self.provider=lambda:()
