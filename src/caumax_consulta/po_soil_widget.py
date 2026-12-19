@@ -1,12 +1,13 @@
 """Compact preference controls and source documentation for internal P0."""
 from qgis.PyQt.QtCore import Qt, QSize, QSignalBlocker, pyqtSignal
-from qgis.PyQt.QtWidgets import (QGridLayout, QCheckBox, QComboBox, QGroupBox, QHBoxLayout,
-    QLabel, QMessageBox, QStyle, QToolButton, QVBoxLayout)
-from .po_soil import METHODS, NAMES, normalise_choice, summary
+from qgis.PyQt.QtWidgets import (QGridLayout, QCheckBox, QComboBox, QHBoxLayout,
+    QLabel, QMessageBox, QStyle, QToolButton, QVBoxLayout, QWidget, QSizePolicy)
+from .po_soil import METHODS, NAMES, AGGREGATES, normalise_choice, summary, applied_basin_mean
 from .hydrologic_groups import HYSOGS_SOURCE, IGME_SOURCE, METHOD_SOURCE
 
 # Only new interactive analyses. Legacy sessions without provenance used HYSOGs.
-NEW_SOIL_CHOICE = dict(checked=['igme'],active='igme')
+NEW_SOIL_CHOICE = dict(checked=['igme','hysogs'],active='igme')
+DISPLAY_METHODS = ('igme','hysogs')
 
 INFO = {
     'hysogs': ('HYSOGs250m clasifica el potencial de infiltración del suelo (A–D) a partir de sus propiedades. '
@@ -45,22 +46,27 @@ def info_button(parent, method):
     return button
 
 
-class PoSoilWidget(QGroupBox):
+class PoSoilWidget(QWidget):
     changed=pyqtSignal(dict)
 
     def __init__(self,parent):
-        super().__init__('Grupos hidrológicos para calcular P₀',parent)
+        super().__init__(parent)
         self.choice=normalise_choice(NEW_SOIL_CHOICE)
         layout=QVBoxLayout(self)
-        layout.setContentsMargins(6,4,6,5);layout.setSpacing(2)
+        layout.setContentsMargins(0,0,0,2);layout.setSpacing(2)
+        self.heading=QLabel('Capa de Grupos Hidrológicos',self)
+        font=self.heading.font();font.setBold(True);self.heading.setFont(font)
+        self.heading.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Maximum)
+        layout.addWidget(self.heading)
         self.checks={};self.values={};self.info={}
         grid=QGridLayout()
         grid.setHorizontalSpacing(3)
         grid.setVerticalSpacing(2)
-        grid.setColumnStretch(0,1)
+        grid.setColumnStretch(0,0)
         grid.setColumnStretch(1,1)
+        grid.setColumnStretch(2,1)
         layout.addLayout(grid)
-        for i,method in enumerate(METHODS):
+        for i,method in enumerate(DISPLAY_METHODS,1):
             check=QCheckBox(NAMES[method],self)
             check.setObjectName('HidroCAUMAXPoSoil_'+method)
             self.checks[method]=check
@@ -81,8 +87,11 @@ class PoSoilWidget(QGroupBox):
         self.apply_row.addWidget(self.apply_label)
         self.apply_row.addWidget(self.apply)
         self.apply_row.addStretch(1)
-        layout.addLayout(self.apply_row)
+        grid.addLayout(self.apply_row,0,0)
         self.apply.currentIndexChanged.connect(self._apply)
+        self.applied_value=QLabel(self);self.applied_value.setWordWrap(True)
+        self.applied_value.setTextFormat(Qt.RichText)
+        grid.addWidget(self.applied_value,1,0)
         self.note=QLabel(self);self.note.setWordWrap(True);layout.addWidget(self.note)
         self.sync(self.choice,{},None)
 
@@ -95,12 +104,23 @@ class PoSoilWidget(QGroupBox):
             return
         active=self.choice['active'] if self.choice['active'] in checked else next(iter(checked))
         choice=normalise_choice(dict(checked=list(checked),active=active))
+        if self.choice.get('aggregate') and len(checked)==len(METHODS):
+            choice['aggregate']=self.choice['aggregate']
         self.changed.emit(choice)
 
     def _apply(self,_):
-        active=self.apply.currentData()
-        if active and active!=self.choice['active']:
-            self.changed.emit(dict(checked=self.choice['checked'],active=active))
+        selected=self.apply.currentData()
+        if selected is None:
+            return
+        choice=dict(checked=self.choice['checked'],active=self.choice['active'])
+        if selected in AGGREGATES:
+            choice['aggregate']=selected
+        elif selected in METHODS:
+            choice['active']=selected
+        else:
+            return
+        if choice!=self.choice:
+            self.changed.emit(choice)
 
     def sync(self,choice,info,stats,pending="En cálculo"):
         self.choice=normalise_choice(choice)
@@ -108,11 +128,30 @@ class PoSoilWidget(QGroupBox):
         checked=self.choice['checked']
         with QSignalBlocker(self.apply):
             self.apply.clear()
-            for method in checked:self.apply.addItem(NAMES[method],method)
-            self.apply.setCurrentIndex(self.apply.findData(active))
+            for method in DISPLAY_METHODS:
+                if method in checked:self.apply.addItem(NAMES[method],method)
+            if len(checked)==len(METHODS):
+                self.apply.insertSeparator(self.apply.count())
+                for key,label in AGGREGATES.items():
+                    self.apply.addItem(label,key)
+                    self.apply.setItemData(self.apply.count()-1,'Operación con los dos P₀ medios de la cuenca, solo para el Método Racional.',Qt.ToolTipRole)
+            self.apply.setCurrentIndex(self.apply.findData(self.choice.get('aggregate',active)))
         self.apply.setEnabled(len(checked)>1)
         self.apply.setVisible(len(checked)>1)
         self.apply_label.setVisible(len(checked)>1)
+        mode=self.choice.get('aggregate')
+        self.applied_value.setVisible(mode is not None)
+        if mode:
+            value=applied_basin_mean(self.choice,info,stats)
+            if value is None:
+                rows=info.get('soil_comparison',{})
+                failed=any(row.get('error') or ('mean_mm' in row and row['mean_mm'] is None) for row in rows.values())
+                caption='P₀ aplicado: sin datos' if failed else 'Pendiente de ambas medias'
+            else:
+                caption=f'P₀ aplicado: {value:.2f} mm'.replace('.',',')
+            self.applied_value.setText(f'<b style="color:#C00000">{caption}</b>')
+            self.applied_value.setToolTip('Valor para el Método Racional. El ráster y la tabla siguen correspondiendo a '+NAMES[active]+'.')
+        self.apply.setToolTip('Ráster y tabla: '+NAMES[active]+'. Las operaciones mayor, menor y media combinan únicamente los P₀ medios de la cuenca.' if mode else 'Criterio de grupos hidrológicos aplicado al cálculo de P₀.')
         self.note.clear()
         self.note.hide()
         data=dict(info.get('soil_comparison',{}))

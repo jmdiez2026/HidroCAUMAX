@@ -1610,6 +1610,9 @@ class BasinDialog(QDialog):
         key = BasinDialog._po_result_key(BasinDialog._po_kind(source))
         record = state.get(key) or {}
         mean = record.get('mean_mm') if record.get('status') in ('ok', 'partial') else None
+        if source in ('internal','siose'):
+            from .po_soil import applied_basin_mean
+            mean = applied_basin_mean(state.get('po_soil'),state.get('po_'+source+'_info',{}),record)
         return state['basin_fingerprint'], source, mean
 
     def _rational_precipitation_state(self):

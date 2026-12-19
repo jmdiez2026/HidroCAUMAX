@@ -1866,6 +1866,7 @@ class BasinHydrologyWidget(QWidget):
                 else:
                     break
             font.setBold(False)
+            font.setStrikeOut(check is self.po_source_checks.get('siose'))
             if check.font()!=font:
                 check.setFont(font)
         left, right = (max(self._control_width(items[0]) for items in sources[i::2]) for i in range(2))
@@ -2211,12 +2212,17 @@ class BasinHydrologyWidget(QWidget):
         return normalise_choice(getattr(self,'_po_soil_preference',None) or NEW_SOIL_CHOICE)
 
     def set_po_soil_choice(self, choice):
-        from .po_soil import normalise_choice
+        from .po_soil import normalise_choice, choice_key
         if self._updating or self._state is None:
             return
         choice = normalise_choice(choice)
         previous = self.po_soil_choice()
         if previous == choice:
+            return
+        # The three mean-comparison options affect only the Rational Method;
+        # do not invalidate, regenerate or relabel the existing P0 raster.
+        if choice_key(previous) == choice_key(choice):
+            self._apply(_normalise(dict(self.snapshot(),po_soil=choice)))
             return
         controls = self.siose_controls
         parent = getattr(controls,'parent',None)

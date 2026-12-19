@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from osgeo import gdal, ogr, osr
-from caumax_consulta.po_soil import calculate, normalise_choice
+from caumax_consulta.po_soil import calculate, normalise_choice, applied_basin_mean, choice_key
 from caumax_consulta.internal_po import internal_po_statistics
 from caumax_consulta.igme_hydrogeology import HydrogeologyFeature, HydrogeologyResult
 from caumax_consulta.igme_hydrogeology_source import IGME_SOURCE_ID
@@ -71,6 +71,22 @@ class TestPoSoil(unittest.TestCase):
         selected=hysogs_map_selection(self.analysis,self.soil,code=4,four_groups=True)
         self.assertAlmostEqual(ogr.CreateGeometryFromWkb(selected.geometry_wkb).GetArea(),6250)
         self.assertTrue(np.array_equal(gdal.Open(str(self.soil)).ReadAsArray()[2:6,2:6],raw))
+
+    def test_rational_aggregate_of_two_basin_means(self):
+        choice=dict(checked=['hysogs','igme'],active='igme')
+        stats=dict(status='partial',mean_mm=34.70)
+        info=dict(soil_method='igme',soil_comparison={
+            'igme':dict(mean_mm=35), 'hysogs':dict(mean_mm=23.88)})
+        for mode,expected in [('max',34.70),('min',23.88),('mean',29.29)]:
+            selected=dict(choice,aggregate=mode)
+            self.assertEqual(choice_key(selected),choice_key(choice))
+            self.assertEqual(normalise_choice(selected)['aggregate'],mode)
+            self.assertAlmostEqual(applied_basin_mean(selected,info,stats),expected)
+            self.assertIsNone(applied_basin_mean(selected,{},stats))
+            self.assertIsNone(applied_basin_mean(selected,info,dict(status='unavailable')))
+        self.assertAlmostEqual(applied_basin_mean(choice,info,stats),34.70)
+        with self.assertRaises(ValueError):
+            normalise_choice(dict(checked=['igme'],active='igme',aggregate='mean'))
 
     def test_choice_validated(self):
         for bad in (dict(checked=[],active='igme'), dict(checked=['hysogs'],active='igme')):

@@ -1,3 +1,11 @@
+# HidroCAUMAX 1.0.204 · Capa de Grupos Hidrológicos y P₀ aplicado (19/12/2026)
+
+- En Umbral Po, la casilla de SIOSE-AR muestra el texto tachado provisionalmente, sin desactivar su selección.
+- El encabezado pasa a Capa de Grupos Hidrológicos. Se retira el marco y se alinean Aplicar al cálculo, IGME-Permeabilidad y HYSOGs, con las medias debajo.
+- Los recuadros de usos del suelo se colocan con CLC2000 a la izquierda y SIOSE AR a la derecha.
+- Los análisis nuevos comparan ambas capas y aplican inicialmente IGME-Permeabilidad. Se conserva la selección de los proyectos guardados.
+- Po mayor, Po menor y Po media aplican al Método Racional el máximo, mínimo o promedio aritmético de los dos P₀ medios de cuenca. Si falta uno, no se aplica un valor sustitutivo. No se combinan celdas ni se cambia el ráster que sustenta la tabla y la edición.
+
 # HidroCAUMAX 1.0.203 · Robustez de la consulta WFS SIOSE AR (19/12/2026)
 
 - Reintentos acotados con espera progresiva ante errores transitorios HTTP (408, 429, 500, 502, 503, 504) y fallos de conexión.

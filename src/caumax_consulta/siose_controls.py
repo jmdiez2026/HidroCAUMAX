@@ -30,6 +30,7 @@ def install(w):
     group=w.p0_group
     check=QCheckBox('HidroCAUMAX SIOSE-AR · Capa MDT',group)
     check.setStyleSheet(w.po_source_checks['internal'].styleSheet())
+    font=check.font();font.setStrikeOut(True);check.setFont(font)
     check.setObjectName('HidroCAUMAXPoSource_siose')
     w._po_source_group.addButton(check)
     w.po_source_checks['siose']=check
@@ -59,8 +60,8 @@ def install(w):
     layout.removeWidget(w.clc2000_widget)
     pair=QHBoxLayout()
     pair.setSpacing(6)
-    pair.addWidget(box,1)
     pair.addWidget(w.clc2000_widget,1)
+    pair.addWidget(box,1)
     layout.insertLayout(i,pair)
     w.siose_controls=SioseControls(w)
     box.use_combined_table(w.siose_controls.table)

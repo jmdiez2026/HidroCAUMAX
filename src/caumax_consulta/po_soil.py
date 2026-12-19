@@ -6,24 +6,59 @@ import math
 METHODS = ('hysogs', 'igme')
 NAMES = {'hysogs': 'HYSOGs', 'igme': 'IGME-Permeabilidad'}
 DEFAULT = {'checked': ['hysogs'], 'active': 'hysogs'}
+AGGREGATES = {'max': 'Po mayor', 'min': 'Po menor', 'mean': 'Po media'}
 
 
 def normalise_choice(value=None):
     if value is None:
         return {'checked': ['hysogs'], 'active': 'hysogs'}
-    if not isinstance(value, dict) or set(value) != {'checked', 'active'}:
+    if not isinstance(value, dict) or not {'checked', 'active'} <= set(value) or set(value) - {'checked', 'active', 'aggregate'}:
         raise ValueError('Selección de grupos hidrológicos no válida.')
     checked, active = value['checked'], value['active']
     if (not isinstance(checked, (list, tuple)) or not checked or
             any(x not in METHODS for x in checked) or len(set(checked)) != len(checked)
             or active not in checked):
         raise ValueError('Debe aplicarse exactamente un criterio de los seleccionados.')
-    return {'checked': [x for x in METHODS if x in checked], 'active': active}
+    choice = {'checked': [x for x in METHODS if x in checked], 'active': active}
+    if 'aggregate' in value:
+        if not isinstance(value['aggregate'], str) or value['aggregate'] not in AGGREGATES or set(checked) != set(METHODS):
+            raise ValueError('La comparación de P₀ requiere ambas capas de grupos hidrológicos.')
+        choice['aggregate'] = value['aggregate']
+    return choice
 
 
 def choice_key(choice=None):
     choice = normalise_choice(choice)
     return choice['active'], tuple(choice['checked'])
+
+
+def applied_basin_mean(choice, info, stats):
+    """Scalar P0 for the Rational Method; never change raster statistics."""
+    choice = normalise_choice(choice)
+    if not stats or stats.get('status') not in ('ok', 'partial'):
+        return None
+    def valid(value):
+        return isinstance(value, (int,float)) and not isinstance(value,bool) and math.isfinite(value) and value >= 0
+    mean = stats.get('mean_mm')
+    if not valid(mean):
+        return None
+    mode = choice.get('aggregate')
+    if mode is None:
+        return mean
+    # The current applied raster may have been manually edited, so its
+    # statistics take precedence over a previously cached comparison.
+    method = info.get('soil_method', 'hysogs')
+    if method != choice['active']:
+        return None
+    comparison = info.get('soil_comparison', {})
+    values = [mean if m == method else comparison.get(m, {}).get('mean_mm') for m in METHODS]
+    if not all(valid(v) for v in values):
+        return None
+    if mode == 'max':
+        return max(values)
+    if mode == 'min':
+        return min(values)
+    return math.fsum(v / 2 for v in values)
 
 
 def normalize_comparison(value):
