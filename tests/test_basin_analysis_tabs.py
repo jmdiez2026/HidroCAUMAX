@@ -405,6 +405,38 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 self.assertEqual(decision_status(airport[0],selected[airport],notes[airport]),'supervisada')
                 self.assertEqual(notes[railway],'Ficha documental sintética 2017')
 
+    def test_siose_mining_review_in_both_modes(self):
+        from caumax_consulta.siose_ar_dialog import review
+        from caumax_consulta.siose_wfs import tagged, decision_status
+        from qgis.PyQt.QtWidgets import QDialog, QTableWidget, QDialogButtonBox, QMessageBox
+        from json import dumps
+        mine=(tagged(123),(),(),None,dumps({'detail':'CLC2018 132',
+                      'candidate_rules':['13200'],'temporal_difference':False}))
+        inventory=({}, {}, {mine:10000.},10000.)
+        reason='Ejemplo sintético: depósito delimitado, 2017'
+        def inspect(dlg):
+            table=dlg.findChild(QTableWidget)
+            box,field=table.cellWidget(0,3),table.cellWidget(0,5)
+            self.assertEqual(box.currentData(),'13100')
+            field.setText('Fuente de extracción, no del depósito')
+            box.setCurrentIndex(box.findData('13200'))
+            self.assertEqual(field.text(),'')
+            self.assertTrue(field.property('required'))
+            with patch.object(QMessageBox,'warning'):
+                dlg.findChild(QDialogButtonBox).button(QDialogButtonBox.Ok).click()
+                self.assertNotEqual(dlg.result(),QDialog.Accepted)
+            field.setText(reason)
+            dlg.findChild(QDialogButtonBox).button(QDialogButtonBox.Ok).click()
+            return dlg.result()
+        for dialog in self.dialogs:
+            with self.subTest(source=dialog.query.source_kind),patch.object(QDialog,'exec_',inspect):
+                notes={}
+                selected=review(dialog,inventory,notes,approved={mine:'13200'},
+                    prior_reasons={mine:'Auxiliar WFS · CLC2018 132'})
+                self.assertEqual(selected,{mine:'13200'})
+                self.assertEqual(notes[mine],reason)
+                self.assertEqual(decision_status(mine[0],selected[mine],notes[mine]),'supervisada')
+
     def test_siose_service_review_in_both_modes(self):
         from caumax_consulta.siose_ar_dialog import review
         from caumax_consulta.siose_wfs import tagged, decision_status

@@ -8,6 +8,18 @@ from caumax_consulta.internal_po import compute_internal_po
 
 
 class SioseTests(unittest.TestCase):
+    def test_native_green_cover_does_not_prove_golf(self):
+        from caumax_consulta.siose_ar import candidate_keys, USES
+        from caumax_consulta.siose_wfs import needs_justification
+        self.assertEqual(USES[3431],'14210')
+        self.assertEqual(propose((102,())),(['14100','14210'],None))
+        self.assertEqual(propose((102,(),(3431,))),(['14210','14100'],None))
+        self.assertEqual(propose((102,(),(3441,))),(['14100','14210'],None))
+        self.assertEqual(candidate_keys((102,())),['14100','14210'])
+        self.assertTrue(needs_justification(102,'14210'))
+        self.assertFalse(needs_justification(102,'14100'))
+        self.assertEqual(RULES['14210'].flat.values,(79,32,18,13))
+
     def test_linear_railway_not_automatically_complex(self):
         from caumax_consulta.siose_ar import candidate_keys, USES
         from caumax_consulta.siose_wfs import needs_justification

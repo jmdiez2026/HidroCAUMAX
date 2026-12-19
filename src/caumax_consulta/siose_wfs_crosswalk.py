@@ -6,13 +6,13 @@ CODIIGE classes are activity complexes, not native cover codes at all.
 The native catalogue and WFS descriptions are documented by IGN.
 """
 from .siose_wfs import CATALOG, candidate_rules, default_rule, tagged, profile_status
-from .siose_ar import NAMES, RULES, candidate_keys, POOL_GUIDANCE, SALT_GUIDANCE, RAIL_GUIDANCE
+from .siose_ar import NAMES, RULES, candidate_keys, POOL_GUIDANCE, SALT_GUIDANCE, GREEN_GUIDANCE, RAIL_GUIDANCE
 
 # Candidate native covers; attributes/uses are needed for refinement.
 # CODIIGE-CT Annex B includes nut crops (native 224) in 232, not residual 235.
 NATIVE = {
 111:'101 104 111',112:'101 102 104 111',113:'101 102 104 121 122',114:'102',
-121:'101 104 111 121',122:'101 104 111 200 210',123:'132',130:'101 104 111',140:'101 102 104 112',150:'101 104 210 222 223 280',161:'140 141 142 143 144 145',162:'101 104 111 511 513 523',163:'101 104 111 300',171:'101 104 111',172:'133 101 104',
+121:'101 104 111 121',122:'101 104 111 200 210',123:'132 133 101 104 111',130:'101 104 111',140:'101 102 104 112',150:'101 104 210 222 223 280',161:'140 141 142 143 144 145',162:'101 104 111 511 513 523',163:'101 104 111 300',171:'101 104 111',172:'133 101 104',
 210:'200 210 280',220:'210 280',231:'222',232:'223 224',233:'231',234:'232',235:'241',236:'251 252 253 254 255 256 257 258 259 260',240:'290',250:'200 210 222 223 224 231 232 241 251 252 253 254 255 256 257 258 259 260 280 290',260:'200 210 290 300 301 302 310 320',
 311:'310 312 313',312:'316 310',313:'310 312 313 316',320:'300 290',330:'320 301',340:'301 302 310 312 313 316 320 300',351:'331',352:'330 351 354',353:'300 310 312 313 316 320 330',354:'330 121 122',411:'400',412:'412',413:'421',414:'423',511:'511 515',512:'513',513:'514',514:'105 106 515',515:'523',516:'335',}
 CONTEXT={
@@ -21,6 +21,9 @@ CONTEXT={
 311:'Caducifolias, perennifolias, plantación 40, ribera 41',312:'Coníferas; 310 solo si se verifica especie',313:'Mezcla real de frondosas y coníferas',320:'Bioclima, pastizal natural y abandono; no es prado de siega 240',330:'Densidad y bioclima del matorral',340:'Fracciones de arbolado, matorral, herbazal y suelo desnudo; no incluye mosaicos agrícolas',351:'Arenales, playas o dunas',352:'Litología, afloramiento y pendiente',353:'Incendio 47; fecha, fuente y estado de recuperación obligatorios',354:'Sustrato, erosión, vegetación escasa',411:'Tipo y permanencia del humedal',412:'Turbera',413:'Marisma',414:'Salina',511:'Curso natural o canal',512:'Lago o laguna; naturaleza y permanencia',513:'Embalse',514:'Balsa, piscina, estanque o pequeña canalización; verificar tipo',515:'Mar',516:'Glaciar o nieve perpetua',}
 
 CONTEXT.update({
+    114: 'Jardín urbano funcional; no inferir riego, compactación ni sellado',
+    123: 'Extracción/primera transformación o depósito de estériles; 13200 requiere fuente, geometría y fecha',
+    130: 'Uso industrial funcional; verificar sellado y cubierta en instalaciones abandonadas',
     140: 'Actividad, perímetro, jardín o deporte; CLC2018 solo como contexto',
     150: 'Fracciones de huerta y vivienda, riego y laboreo; CLC2018 no las mide',
     161: 'Vía lineal o complejo ferroviario; firme; CLC 122 no distingue perfiles',
@@ -49,5 +52,5 @@ def rows():
     for c,label in sorted(NAMES.items(),key=lambda x:int(x[0])):
         codes=[str(code) for code,values in NATIVE.items() if c in values.split()]
         keys=candidate_keys((int(c),()))
-        native.append([c,label,'; '.join(codes) or 'Sin enlace directo', '; '.join(dict.fromkeys(RULES[k].code for k in keys)) or 'Supervisión obligatoria', '; '.join(keys), POOL_GUIDANCE if c=='105' else SALT_GUIDANCE if c=='423' else RAIL_GUIDANCE if c=='145' else 'Los atributos, usos y cultivo pueden modificar la correspondencia; consultar el motor nativo.'])
+        native.append([c,label,'; '.join(codes) or 'Sin enlace directo', '; '.join(dict.fromkeys(RULES[k].code for k in keys)) or 'Supervisión obligatoria', '; '.join(keys), GREEN_GUIDANCE if c=='102' else POOL_GUIDANCE if c=='105' else SALT_GUIDANCE if c=='423' else RAIL_GUIDANCE if c=='145' else 'Terreno de extracción; no extender 13100 a depósitos de estériles, agua o terreno restaurado sin identificar la cubierta.' if c=='132' else 'Depósito de residuos o estériles, no terreno de extracción; comprobar extensión y cubierta actual.' if c=='133' else 'Los atributos, usos y cultivo pueden modificar la correspondencia; consultar el motor nativo.'])
     return summary,detail,native

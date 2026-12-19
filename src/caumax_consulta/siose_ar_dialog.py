@@ -6,7 +6,7 @@ from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFileDialog,
     QLabel, QLineEdit, QMessageBox, QProgressDialog, QTableWidget, QTableWidgetItem, QVBoxLayout)
 from qgis.core import QgsApplication, QgsTask
-from .siose_ar import make_cover, propose, RULES, NAMES, ATTRS, CROPS, POOL_GUIDANCE, SALT_GUIDANCE, RAIL_GUIDANCE, candidate_keys, conflicts, crop_group
+from .siose_ar import make_cover, propose, RULES, NAMES, ATTRS, CROPS, POOL_GUIDANCE, SALT_GUIDANCE, GREEN_GUIDANCE, RAIL_GUIDANCE, candidate_keys, conflicts, crop_group
 from .po_soil import calculate as calculate_soil, inputs as soil_inputs, normalise_choice
 from .siose_wfs import (is_wfs_code, name as wfs_name, default_rule, needs_justification,
     profile_status, OFFSET, UNCONFIRMED_PREFIXES, AUTO_PREFIXES, CONTEXT_ONLY, WATER_GUIDANCE,
@@ -22,7 +22,7 @@ def _isolate_rule_note(box, field, coverage):
         nonlocal previous
         current = box.currentData()
         drafts[previous] = field.text()
-        if (coverage in (105, 145, 423, OFFSET+163) or coverage in WATER_GUIDANCE
+        if (coverage in (102, 105, 145, 423, OFFSET+123, OFFSET+163) or coverage in WATER_GUIDANCE
                 or any(k in ('21100-viveros', '32400-empantanadas') for k in (previous, current))):
             field.setText(drafts.get(current, ''))
         previous = current
@@ -72,6 +72,8 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
             info.append(CONTEXT_ONLY[cov])
         if cov in WATER_GUIDANCE:
             info.append(WATER_GUIDANCE[cov])
+        if cov == 102:
+            info.append(GREEN_GUIDANCE)
         if cov == 105:
             info.append(POOL_GUIDANCE)
         if cov == 423:
@@ -93,8 +95,8 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
         # a user's choice. Preserve explicit hypotheses and documented edits.
         if cov in CONTEXT_ONLY and (not prior.strip() or prior.startswith(AUTO_PREFIXES)):
             saved=None
-        if cov == 145 and saved == '12220' and not has_user_evidence(prior):
-            saved=None  # Former direct mapping is not a documented complex.
+        if ((cov == 145 and saved == '12220') or (cov == 102 and saved == '14210')) and not has_user_evidence(prior):
+            saved=None  # A previous choice is not proof of the specific functional site.
         default = saved or (recommend(cov,context)[0] if wfs else propose(key)[1])
         if wfs and needs_justification(cov) and not has_user_evidence((prior_reasons or {}).get(key,'')):
             default = None
@@ -129,6 +131,12 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
             if source[0] == 423:
                 field.setPlaceholderText('Fuente, fecha y tipo de explotación')
                 guidance = SALT_GUIDANCE
+            if source[0] == 102:
+                guidance = GREEN_GUIDANCE
+                if value == '14210':
+                    field.setPlaceholderText('Fuente, fecha y campo de golf')
+            if source[0] == OFFSET+123 and required:
+                field.setPlaceholderText('Fuente, fecha y depósito de estériles')
             if source[0] == 145:
                 guidance = RAIL_GUIDANCE
                 if value == '12220':

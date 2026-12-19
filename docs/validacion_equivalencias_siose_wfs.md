@@ -15,7 +15,7 @@ La fuente WFS INSPIRE proporciona el código CODIIGE de cada componente y su por
 
 ## Principios de decisión
 
-- **17 clases con perfil P₀ coincidente** entre candidatos enumerados; **27 condicionadas** y **2 de supervisión obligatoria** (invernadero e incendio). Se enumeran 181 reglas tras la revisión de transporte de 19/12/2026. La coincidencia del vector de ocho valores no implica coincidencia cartográfica exacta.
+- **16 clases con perfil P₀ coincidente** entre candidatos enumerados; **28 condicionadas** y **2 de supervisión obligatoria** (invernadero e incendio). Se enumeran 182 reglas tras las revisiones de transporte y minería de 19/12/2026. La coincidencia del vector de ocho valores no implica coincidencia cartográfica exacta.
 - El WFS no revela necesariamente riego, laboreo, densidad de copa ni sellado. No se deduce uno de estos atributos de un código general. Se muestran condiciones y amplitud de P₀ de las alternativas para que el usuario decida explícitamente. Códigos desconocidos exigen decisión justificada o no se calcula.
 - No se confunde una huerta con asentamientos dispersos con una urbanización ni todo bosque CODIIGE con bosque denso CLC. El catálogo distingue superficies agrícolas, estructuras mixtas, usos artificiales y recuperación de incendios. Las diferencias de sellado, regadío, cubierta vegetal o laboreo pueden ser decisivas.
 - Los perfiles y rangos son de la tabla elegida; no son intervalos estadísticos ni mediciones de infiltración, y no reemplazan el contraste hidrológico. No se modifica el modelo de grupos. La validación empírica con cuencas reales y el ráster MITECO se aplaza por petición del usuario.
@@ -52,8 +52,8 @@ Orden de P₀ en los rangos: A / B / C / D, mm. «Inicial» indica una hipótesi
 - Familias CLC: 141. Inicial: 14100. Estado: Perfil coincidente.
 - Alternativas SNCZI: 14100.
 - P₀ <3 %: 53 / 23 / 14 / 10; ≥3 %: 53 / 23 / 14 / 10.
-- Decisión: Jardinería y vegetación urbana: 14100; no extender a un recinto deportivo ni a viales sellados.
-- Evidencia: Separar pavimento y pistas si constituyen componentes distintos.
+- Decisión: 14100 para jardín urbano funcional con vegetación gestionada y elementos asociados. No equivale a todo recinto deportivo ni a una superficie homogénea permeable.
+- Evidencia: Verificar uso, límites, caminos, agua y compactación; separar cubiertas identificadas, sin deducir riego ni sellado. El 102 nativo incluye césped de golf: 14210 solo para campo acreditado, no automáticamente desde CODIIGE 114.
 
 ### 121 · Instalación agrícola o ganadera
 
@@ -73,19 +73,19 @@ Orden de P₀ en los rangos: A / B / C / D, mm. «Inicial» indica una hipótesi
 
 ### 123 · Extracción minera
 
-- Familias CLC: 131,332. Inicial: 13100. Estado: Perfil coincidente.
-- Alternativas SNCZI: 13100.
-- P₀ <3 %: 16 / 9 / 6 / 5; ≥3 %: 16 / 9 / 6 / 5.
-- Decisión: Explotación minera activa y terrenos asociados: 13100; no aplicar a canchal natural ni explotación restaurada.
-- Evidencia: Actividad y restauración en la fecha del dato.
+- Familias CLC: 131,132. Inicial: 13100. Estado: Condicionada.
+- Alternativas SNCZI: 13100, 13200.
+- P₀ <3 %: 16–20 / 9–11 / 6–8 / 5–6; ≥3 %: 16–20 / 9–11 / 6–8 / 5–6.
+- Decisión: CODIIGE incluye extracción, tratamiento primario y depósitos. 13100 para recinto extractivo; 13200 únicamente para depósito de estériles identificado. CLC 131 excluye canchal natural, vertido y cubierta restaurada.
+- Evidencia: Fuente, fecha y geometría del depósito. CLC2018 132 no lo demuestra por sí solo; no inferir agua ni restauración.
 
 ### 130 · Industrial
 
 - Familias CLC: 121. Inicial: 12110. Estado: Perfil coincidente.
 - Alternativas SNCZI: 12110.
 - P₀ <3 %: 12 / 7 / 5 / 4; ≥3 %: 12 / 7 / 5 / 4.
-- Decisión: 12110 es la fila específica de uso industrial. 12100 es su categoría general: no una alternativa temática cuando el uso industrial está identificado.
-- Evidencia: La fracción sellada real puede diferir; P₀ de la clase SNCZI no es una medición de impermeabilización.
+- Decisión: 12110 es la fila específica de uso industrial. 12100 es general; no una alternativa temática si está identificado el uso industrial. CLC 121 incluye zonas verdes y superficies no selladas asociadas.
+- Evidencia: Verificar cubierta, extensión y fecha, especialmente instalaciones abandonadas. No deducir fracción sellada ni conectividad del código.
 
 ### 140 · Servicio dotacional
 

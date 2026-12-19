@@ -188,6 +188,61 @@ class AuxiliaryTests(unittest.TestCase):
                     self.assertEqual(refined[0],original[0])
                     self.assertEqual(sum(refined[2].values()),10000.)
 
+    def test_mining_waste_requires_observed_deposit(self):
+        from caumax_consulta.siose_wfs import candidate_rules, needs_justification, profile_status
+        code=tagged(123)
+        self.assertEqual(candidate_rules(code),['13100','13200'])
+        self.assertEqual(profile_status(code),'provisional')
+        self.assertTrue(needs_justification(code,'13200'))
+        original=inv([('x',self.one,[(123,1.)])])
+        for family in ('131','132','512','332','324'):
+            with self.subTest(family=family):
+                refined=refine_inventory(original,{'auxiliary_clc2018':data([(family,self.one)])},self.analysis)
+                key=refined[1]['x'][0][0]
+                info=context_info(key)
+                self.assertIn('CLC2018 '+family,info['detail'])
+                self.assertEqual(bool(info.get('conflict')),family not in ('131','132'))
+                rule,note=recommend(code,info)
+                self.assertEqual(rule,'13100')
+                self.assertEqual(decision_status(code,rule,note),'provisional')
+                self.assertEqual(refined[0],original[0])
+                self.assertEqual(sum(refined[2].values()),10000.)
+        for note in ('','Auxiliar WFS · CLC2018 132','Hipótesis WFS','Perfil P₀ coincidente'):
+            with self.assertRaisesRegex(ValueError,'depósito de estériles'):
+                decision_note(code,'13200',note,manual=True)
+        reason='Ejemplo sintético: depósito de estériles delimitado 2017'
+        self.assertEqual(decision_note(code,'13200',reason,manual=True),reason)
+        self.assertEqual(decision_status(code,'13200',reason),'supervisada')
+        self.assertEqual(decision_status(code,'13100','Perfil P₀ coincidente'),'provisional')
+        mixed=inv([('x',self.one,[(123,.6),(114,.4)])])
+        self.assertEqual(refine_inventory(mixed,{'auxiliary_clc2018':data([('132',self.one)])},self.analysis),mixed)
+        for cov,text in ((114,'compactación'),(130,'fracción sellada')):
+            self.assertEqual(profile_status(tagged(cov)),'stable')
+            self.assertIn(text,recommend(tagged(cov),None)[1])
+
+    def test_mine_industry_green_profiles_four_groups(self):
+        from caumax_consulta.siose_wfs import candidate_rules
+        from caumax_consulta.siose_ar import RULES
+        vectors={'14100':[53,23,14,10],'13100':[16,9,6,5],
+                 '13200':[20,11,8,6],'12110':[12,7,5,4]}
+        for code in (114,123,130):
+            original=inv([('x',self.one,[(code,1.)])])
+            for rule in candidate_rules(tagged(code)):
+                with self.subTest(code=code,rule=rule):
+                    expected=vectors[rule]
+                    self.assertEqual(list(RULES[rule].flat.values),expected)
+                    self.assertEqual(list(RULES[rule].steep.values),expected)
+                    self._check_four_groups(original,{(tagged(code),()):rule},((.5,expected),(.75,expected)))
+        native=(102,())
+        original=({'x':(bytes(self.one.ExportToWkb()),10000.)},
+                  {'x':[(native,1.)]},{native:10000.},10000.)
+        for rule,expected in (('14100',vectors['14100']),('14210',[79,32,18,13])):
+            self._check_four_groups(original,{native:rule},((.5,expected),(.75,expected)))
+        original=inv([('x',self.one,[(123,.6),(114,.4)])])
+        selected={(tagged(123),()):'13100',(tagged(114),()):'14100'}
+        expected=[.6*a+.4*b for a,b in zip(vectors['13100'],vectors['14100'])]
+        self._check_four_groups(original,selected,((.5,expected),(.75,expected)),fractional=True)
+
     def test_transport_context_and_unsealed_airfields(self):
         from caumax_consulta.siose_wfs import candidate_rules, needs_justification
         for code,default,families in ((161,'12200',('122',)),(163,'12400',('121','124','142'))):
@@ -232,7 +287,7 @@ class AuxiliaryTests(unittest.TestCase):
 
     def test_transport_undocumented_rules_cannot_be_written(self):
         from caumax_consulta.siose_ar_dialog import write_approved_po
-        for code,rule in ((tagged(163),'14220'),(145,'12220')):
+        for code,rule in ((102,'14210'),(tagged(123),'13200'),(tagged(163),'14220'),(145,'12220')):
             key=(code,())
             original=({'x':(bytes(self.one.ExportToWkb()),10000.)},
                       {'x':[(key,1.)]},{key:10000.},10000.)

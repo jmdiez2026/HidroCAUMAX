@@ -19,7 +19,7 @@ DIRECT = {132:'13100', 133:'13200', 141:'12210',
 # Candidate families only. Parcel use is context, never a replacement for cover.
 SUGGEST = {
     101: '11100 11210 11220 12110 12120',
-    102: '14100',
+    102: '14100 14210',  # El manual incluye césped de campos de golf.
     104: '12200 12100 11200',
     # 105 is the pool itself. Only analogues for verified open water,
     # never an automatic assignment to the surrounding sports/urban site.
@@ -107,6 +107,10 @@ SALT_GUIDANCE = ('423 nativo · justificar salina de evaporación 42200 o extrac
 
 POOL_GUIDANCE = ('Piscina · verificar lámina libre y fecha. 51220 y 51210 son analogías de P₀, '
                  'no identifican el vaso como embalse o lago.')
+
+GREEN_GUIDANCE = ('102 nativo · zona verde artificial incluye césped de golf. 14100 para jardín urbano; '
+                  '14210 solo para campo de golf identificado (uso nativo 3431), fecha y geometría. '
+                  'No deducirlo de la presencia de césped.')
 
 RAIL_GUIDANCE = ('145 nativo · vías de tren y terreno asociado. 12200 para vía lineal; '
                  '12220 solo para complejo ferroviario (estación/cochera). El uso 4121 distingue '

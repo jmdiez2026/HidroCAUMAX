@@ -460,9 +460,10 @@ class SioseControls:
             pair=load_pair(str(path),analysis,context_metres,task.isCanceled)
             ring=pair[1] if metres else None
             keys=set(pair[0][2]) | (set(ring[2]) if ring else set())
-            from .siose_wfs import has_user_evidence
+            from .siose_wfs import has_user_evidence, needs_justification
             missing=keys-approved.keys()
-            missing.update(k for k in keys if k[0] in (105,423) and not has_user_evidence(reasons.get(k,'')))
+            missing.update(k for k in keys if (k[0] in (105,423) or needs_justification(k[0],approved.get(k)))
+                           and not has_user_evidence(reasons.get(k,'')))
             if missing:
                 return pair,None,len(missing)
             result=write_approved_po(analysis,dem,soil,str(path),pair[0],ring,
