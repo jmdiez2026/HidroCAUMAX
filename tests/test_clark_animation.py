@@ -41,7 +41,7 @@ class AnimationTests(unittest.TestCase):
         read_po_grid(grid,fixture.raster('po.tif',[[10,20],[30,40]]))
         start=datetime(2026,12,19)
         e=Event(start,start+timedelta(hours=4),300,(300,600),(30,70))
-        result=solve(e,1600,1,.5,25,['clark','modclark'],
+        result=solve(e,1600,1,.5,25,['clark','modclark_ki'],
             distances=grid.cells,cell_areas=grid.areas,po_cells=grid.po[grid.mask])
         panel=AnimationPanel();self.addCleanup(panel.dispose)
         panel.set_result(result,SimpleNamespace(analysis=fixture.a,dem_path=''),grid)
@@ -49,32 +49,32 @@ class AnimationTests(unittest.TestCase):
         project=QgsProject.instance()
         layer=project.mapLayer(panel._raster_id)
         self.assertTrue(layer.isValid())
-        self.assertEqual(panel.method.currentData(),'modclark')
+        self.assertEqual(panel.method.currentData(),'modclark_ki')
         self.assertEqual(panel.variable.currentData(),'routed_q')
         panel.slider.setValue(10)
         ds=gdal.Open(str(panel._file))
         frame=ds.ReadAsArray()
         self.assertEqual(ds.GetRasterBand(1).GetUnitType(),'m³/s por celda')
         ds=None
-        np.testing.assert_allclose(frame[grid.mask].sum(),result['methods']['modclark']['q'][10],rtol=1e-6)
+        np.testing.assert_allclose(frame[grid.mask].sum(),result['methods']['modclark_ki']['q'][10],rtol=1e-6)
         self.assertGreater(frame[grid.mask].sum(),0)
         panel.variable.setCurrentIndex(panel.variable.findData('runoff_inc'))
         panel.slider.setValue(1)
         self.assertEqual(panel._raster_id,layer.id())
         ds=gdal.Open(str(panel._file))
         frame=ds.ReadAsArray();ds=None
-        np.testing.assert_allclose(frame[grid.mask].mean(),result['methods']['modclark']['excess_mm'][1],rtol=1e-6)
+        np.testing.assert_allclose(frame[grid.mask].mean(),result['methods']['modclark_ki']['excess_mm'][1],rtol=1e-6)
         panel.variable.setCurrentIndex(panel.variable.findData('loss_cum'))
         ds=gdal.Open(str(panel._file));loss=ds.ReadAsArray();ds=None
         self.assertAlmostEqual(float(np.mean(loss[grid.mask])),
-                               float(result['rain'][:2].sum()-result['methods']['modclark']['excess_mm'][:2].sum()),places=5)
+                               float(result['rain'][:2].sum()-result['methods']['modclark_ki']['excess_mm'][:2].sum()),places=5)
         point=project.mapLayer(panel._point_id)
         f=next(point.getFeatures())
-        self.assertAlmostEqual(f['caudal'],result['methods']['modclark']['q'][1])
+        self.assertAlmostEqual(f['caudal'],result['methods']['modclark_ki']['q'][1])
         panel.method.setCurrentIndex(panel.method.findData('clark'))
         self.assertEqual(panel.variable.currentData(),'runoff_inc')
         self.assertEqual(panel.variable.findData('routed_q'),-1)
-        panel.method.setCurrentIndex(panel.method.findData('modclark'))
+        panel.method.setCurrentIndex(panel.method.findData('modclark_ki'))
         self.assertEqual(panel.variable.currentData(),'routed_q')
         old_id=panel._raster_id
         project.removeMapLayer(old_id)
@@ -93,7 +93,7 @@ class AnimationTests(unittest.TestCase):
             event=Event(start,start+timedelta(hours=12),300,(300,600,900,1200),rain)
             result=solve(event,3125,1.37,r,13.,['modclark'],
                 distances=grid.cells,cell_areas=grid.areas,po_cells=grid.po[grid.mask])
-            frames=ModClarkFrames(result,grid);m=result['methods']['modclark']
+            frames=ModClarkFrames(result,grid);m=result['methods']['modclark_ki']
             order=list(range(len(result['rain'])))+[0,17,5,100,10,1,143]
             for i in order:
                 for name,expected,factor in [

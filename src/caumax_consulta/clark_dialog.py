@@ -133,13 +133,10 @@ class ClarkDialog(QDialog):
         form.setContentsMargins(7,5,7,5);form.setVerticalSpacing(3)
         self.clark=QCheckBox('Clark estándar HEC');self.clark.setChecked(True)
         self.clark_d8=QCheckBox('Clark · isocronas D8');self.clark_d8.setChecked(False)
-        self.modclark=QCheckBox('ModClark · P₀ distribuido');self.modclark.setChecked(True)
+        self.modclark=QCheckBox('ModClark distribuido');self.modclark.setChecked(True)
+        self.modclark.setToolTip('P₀ distribuido por celda, traslado D8 y almacenamiento espacial Kᵢ = C · tᵢ, con tᵢ = Tc · Dᵢ/Dmáx.')
         form.addWidget(self.clark,0,0);form.addWidget(self.clark_d8,0,1)
         form.addWidget(self.modclark,1,0)
-        self.modclark_ki=QCheckBox('ModClark · Kᵢ distribuido')
-        self.modclark_ki.setToolTip('Variante experimental con P₀ por celda y Kᵢ = C · Tc · Dᵢ/Dmáx. Subpasos locales si Δt > 2Kᵢ.')
-        self.modclark_ki.setEnabled(False)
-        form.addWidget(self.modclark_ki,1,1)
         self.tc=QDoubleSpinBox();self.tc.setDecimals(3);self.tc.setRange(0,10000);self.tc.setSuffix(' h')
         self.c=QDoubleSpinBox();self.c.setObjectName('HidroCAUMAXClarkStorageCoefficient')
         self.c.setDecimals(3);self.c.setRange(.01,100.);self.c.setSingleStep(.05);self.c.setValue(.213)
@@ -155,7 +152,7 @@ class ClarkDialog(QDialog):
         self._error=''
         self.start=QDateEdit();self.end=QDateEdit()
         self.start_time=QComboBox();self.end_time=QComboBox()
-        self.dt=MinuteStep();self.dt.setDecimals(6);self.dt.setRange(.016666,60000000)
+        self.dt=MinuteStep();self.dt.setDecimals(2);self.dt.setRange(.016666,60000000)
         self.dt.setLocale(self.tc.locale());self.dt.setSuffix(' min');self.dt.setValue(5)
         self.dt.setKeyboardTracking(False)
         self.iso=QSpinBox();self.iso.setRange(1,MAX_STEPS);self.iso.setValue(10)
@@ -317,7 +314,7 @@ class ClarkDialog(QDialog):
             control.valueChanged.connect(self.invalidate)
         for control in (self.start,self.end):control.dateChanged.connect(self._period_changed)
         for control in (self.start_time,self.end_time):control.currentIndexChanged.connect(self._period_changed)
-        for control in (self.clark,self.clark_d8,self.modclark,self.modclark_ki):control.toggled.connect(self.invalidate)
+        for control in (self.clark,self.clark_d8,self.modclark):control.toggled.connect(self.invalidate)
         self.rain_table.changed.connect(self.invalidate)
         self.rain_table.changed.connect(self._refresh_rain_preview)
         self.rain_clear.clicked.connect(lambda:self._schedule())
@@ -391,8 +388,6 @@ class ClarkDialog(QDialog):
         self.run.setEnabled(c.po_mean is not None)
         self.modclark.setChecked(bool(c.po_path and c.directions))
         self.modclark.setEnabled(bool(c.po_path and c.directions))
-        self.modclark_ki.setEnabled(bool(c.po_path and c.directions))
-        if not self.modclark_ki.isEnabled():self.modclark_ki.setChecked(False)
         self.clark_d8.setEnabled(bool(c.directions))
         if not c.directions:self.clark_d8.setChecked(False)
         self.storm_mode.setCurrentIndex(0 if c.storm_ends else 1)
@@ -618,9 +613,9 @@ class ClarkDialog(QDialog):
                         (c.storm_ends!=self._context.storm_ends or c.storm_depths!=self._context.storm_depths))):
                 raise ValueError('La cuenca, P₀ o aguacero han cambiado. Pulse Actualizar datos.')
             if c.po_mean is None:raise ValueError('P₀ medio no disponible.')
-            selected=[m for m,ch in (('clark',self.clark),('clark_d8',self.clark_d8),('modclark',self.modclark),('modclark_ki',self.modclark_ki)) if ch.isChecked()]
+            selected=[m for m,ch in (('clark',self.clark),('clark_d8',self.clark_d8),('modclark_ki',self.modclark)) if ch.isChecked()]
             if not selected:raise ValueError('Seleccione un método.')
-            if set(selected)&{'modclark','modclark_ki'} and not c.po_path:raise ValueError('Falta el ráster P₀ de la consulta.')
+            if 'modclark_ki' in selected and not c.po_path:raise ValueError('Falta el ráster P₀ de la consulta.')
             tc,r=self.tc.value(),self._storage_hours()
             if tc<=0 or r<=0:raise ValueError('Indique Tc y K positivos.')
             ends,depths,label=self.storm_data()
@@ -630,7 +625,7 @@ class ClarkDialog(QDialog):
             if event.step_seconds>7200*r and set(selected)-{'modclark_ki'}:
                 raise ValueError('Δt debe ser ≤ 2K. Reduzca el intervalo de cómputo.')
             self.invalidate()
-            use_d8=bool(set(selected)&{'clark_d8','modclark','modclark_ki'})
+            use_d8=bool(set(selected)&{'clark_d8','modclark_ki'})
             def work(task):
                 grid=None
                 options={}
@@ -638,7 +633,7 @@ class ClarkDialog(QDialog):
                     from .clark_spatial import read_travel_grid,read_po_grid
                     grid=read_travel_grid(c.directions,c.analysis,cancelled=task.isCanceled,progress=lambda v:task.setProgress(v*.35))
                     options.update(distances=grid.cells,cell_areas=grid.areas)
-                    if set(selected)&{'modclark','modclark_ki'}:
+                    if 'modclark_ki' in selected:
                         read_po_grid(grid,c.po_path,cancelled=task.isCanceled)
                         options['po_cells']=grid.po[grid.mask]
                 result=solve(event,c.area,tc,r,c.po_mean,selected,**options,
@@ -826,7 +821,7 @@ class ClarkDialog(QDialog):
                 project.addMapLayer(layer,False)
                 node=group.insertLayer(0,layer);node.setExpanded(False);node.setItemVisibilityChecked(checked)
         if (self._folder/'ki_modclark_h.tif').is_file():
-            layer=QgsRasterLayer(str(self._folder/'ki_modclark_h.tif'),'HidroCAUMAX · ModClark · Kᵢ (h)')
+            layer=QgsRasterLayer(str(self._folder/'ki_modclark_h.tif'),'HidroCAUMAX · ModClark distribuido · Kᵢ (h)')
             if layer.isValid():
                 layer.setCustomProperty('HidroCAUMAX/clark_modclark',True)
                 from .layer_order import EXPORT_OWNER_PROPERTY

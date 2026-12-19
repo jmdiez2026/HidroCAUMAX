@@ -28,8 +28,9 @@ class ModClarkFrames:
     Ordinary playback carries the endpoint forward. Seeking reconstructs the
     endpoint with the exact geometric impulse response, in bounded chunks.
     """
-    def __init__(self, result, grid, method='modclark'):
-        self.distributed=method=='modclark_ki'
+    def __init__(self, result, grid, method='modclark_ki'):
+        if method!='modclark_ki':raise ValueError('ModClark requiere el método distribuido Kᵢ.')
+        self.distributed=True
         if grid is None or grid.po is None:
             raise ValueError('Falta el ráster P₀ distribuido.')
         self.mask = np.asarray(grid.mask, dtype=bool)

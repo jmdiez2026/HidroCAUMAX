@@ -291,7 +291,7 @@ def _ki_route(rain,pc,weights,travel,dt,tc,r,area,cancelled,progress):
 def solve(event, area_m2, tc_hours, r_hours, po_mean, methods,
           *, distances=None, cell_areas=None, po_cells=None,
           cancelled=lambda:False,progress=lambda _:None):
-    """Clark variants and cell-based ModClark with a shared K and time step."""
+    """Clark variants and cell-based ModClark with spatially distributed Kᵢ."""
     area=_positive(area_m2,'Superficie')
     tc=_positive(tc_hours,'Tc')*3600
     r=_positive(r_hours,'K')*3600
@@ -301,14 +301,14 @@ def solve(event, area_m2, tc_hours, r_hours, po_mean, methods,
     if (dt>2*r and set(methods)-{'modclark_ki'}) or tc/dt>MAX_STEPS:
         raise ValueError('Reduzca el intervalo de cómputo (Δt ≤ 2K) o revise Tc.')
     selected=tuple(dict.fromkeys(methods))
-    if not selected or set(selected)-{'clark','clark_d8','modclark','modclark_ki'}:
+    if not selected or set(selected)-{'clark','clark_d8','modclark_ki'}:
         raise ValueError('Seleccione al menos un método válido.')
     rain=event.compute_rain()
     n=len(rain)
     pe=increments(rain,po)
     results={}
     travel=weights=None
-    if set(selected)&{'clark_d8','modclark','modclark_ki'}:
+    if set(selected)&{'clark_d8','modclark_ki'}:
         d=np.asarray(distances,dtype=float)
         weights=np.asarray(cell_areas,dtype=float)
         if (d.ndim!=1 or not d.size or d.shape!=weights.shape or not np.isfinite(d).all()
@@ -317,7 +317,7 @@ def solve(event, area_m2, tc_hours, r_hours, po_mean, methods,
             raise ValueError('La malla de tiempos no conserva la superficie de la cuenca.')
         maximum=float(d.max())
         travel=d*(tc/maximum) if maximum>0 else np.zeros_like(d)
-        if set(selected)&{'modclark','modclark_ki'}:
+        if 'modclark_ki' in selected:
             pc=np.asarray(po_cells,dtype=float)
             if pc.shape!=d.shape or not np.isfinite(pc).all() or (pc<0).any():
                 raise ValueError('ModClark requiere P₀ válido en todas las celdas aportantes.')
@@ -332,35 +332,7 @@ def solve(event, area_m2, tc_hours, r_hours, po_mean, methods,
         elif method=='clark_d8':
             h=_histogram(travel,dt,weights/area)
         else:
-            # Group equal P0 and travel bins only by the actual delays and areas,
-            # retaining fractional delays and each original cell threshold.
-            k,f=_delay_weights(travel,dt)
-            span=int(k.max())+2
-            wet=np.flatnonzero(rain>0)
-            end=int(wet[-1]+1) if len(wet) else 0
-            if len(pc)*max(1,len(wet))>MAX_WORK:
-                raise ValueError('ModClark supera el límite de trabajo. Use una malla MDT más gruesa o un paso mayor.')
-            arrivals=np.zeros(max(1,end+span))
-            ep=np.zeros(n)
-            previous=np.zeros_like(pc)
-            cumulative=0.
-            for i in wet:
-                _check(cancelled)
-                cumulative+=rain[i]
-                current=excess(cumulative,pc)
-                change=np.maximum(0.,current-previous)
-                previous=current
-                volumes=change*weights/1000
-                ep[i]=float(volumes.sum())*1000/area
-                routed=np.bincount(k,weights=volumes*(1-f),minlength=span)
-                routed+=np.bincount(k+1,weights=volumes*f,minlength=span)
-                arrivals[i:i+span]+=routed
-                progress(100*(j+(i+1)/max(1,end))/len(selected))
-            result=reservoir(arrivals,n,dt,r,float(ep.sum()*area/1000),cancelled)
-            result.update(excess_mm=ep,time_area=_histogram(travel,dt,weights/area),
-                          po_mean_mm=float(np.average(pc,weights=weights)))
-            results[method]=result
-            continue
+            raise ValueError('Método de transformación no admitido.')
         arrivals=_convolve(pe,h,area,dt)
         result=reservoir(arrivals,n,dt,r,float(pe.sum()*area/1000),cancelled)
         result.update(excess_mm=pe.copy(),time_area=h,po_mean_mm=po)

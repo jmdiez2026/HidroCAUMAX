@@ -1,3 +1,10 @@
+# HidroCAUMAX 1.0.241 · ModClark único y precisión del intervalo (19/12/2026)
+
+- Se elimina la opción «ModClark · P₀ distribuido» con almacenamiento K uniforme. Queda una sola casilla, «ModClark distribuido», que ejecuta la formulación espacial: P₀ por celda, traslado D8 y Kᵢ = C · tᵢ, con tᵢ = Tc · Dᵢ/Dmáx.
+- La antigua opción «ModClark · Kᵢ distribuido» deja de presentarse como variante separada y pasa a ser el único ModClark disponible. Se conserva el cálculo, el ráster Kᵢ, la animación espacial, la exportación y la comparación con Clark.
+- Se elimina del motor la rama anterior de ModClark con K uniforme. La interfaz, los nombres de resultados, la animación y las pruebas quedan alineados con el método único.
+- El intervalo de cómputo se configura y muestra con un máximo de dos decimales en minutos.
+
 # HidroCAUMAX 1.0.240 · Retirada del resumen superior de cuenca (19/12/2026)
 
 - Se elimina el recuadro informativo situado debajo del selector «Cuenca de Análisis Cuenca» en el diálogo Clark/ModClark. Desaparecen de esa posición el resumen de superficie, P₀ inicial, NC equivalente, cobertura y disponibilidad de ráster.

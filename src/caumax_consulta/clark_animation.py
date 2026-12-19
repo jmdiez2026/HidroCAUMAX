@@ -86,8 +86,8 @@ class AnimationPanel(QWidget):
         self.method.blockSignals(True);self.slider.blockSignals(True)
         self.method.clear()
         if result is not None:
-            for m in result['methods']:self.method.addItem('ModClark espacialmente distribuido' if m=='modclark' else NAMES[m],m)
-            if 'modclark' in result['methods']:self.method.setCurrentIndex(self.method.findData('modclark'))
+            for m in result['methods']:self.method.addItem(NAMES[m],m)
+            if 'modclark_ki' in result['methods']:self.method.setCurrentIndex(self.method.findData('modclark_ki'))
             self.slider.setRange(0,len(result['rain'])-1);self.slider.setValue(0)
         else:self.slider.setRange(0,0)
         self.method.blockSignals(False);self.slider.blockSignals(False)
@@ -106,9 +106,9 @@ class AnimationPanel(QWidget):
             self._routed=None
             self.variable.blockSignals(True)
             self.variable.clear()
-            if method in ('modclark','modclark_ki'):
+            if method=='modclark_ki':
                 for title,key in ROUTED_VARIABLES:
-                    self.variable.addItem(title.replace('en K ','en Kᵢ ') if method=='modclark_ki' else title,key)
+                    self.variable.addItem(title.replace('en K ','en Kᵢ '),key)
                 for title,key in VARIABLES:
                     self.variable.addItem(title.replace('Escorrentía ','Escorrentía generada '),key)
             else:
@@ -179,8 +179,8 @@ class AnimationPanel(QWidget):
         if m not in self.result['methods']:return
         variable=self.variable.currentData() or ''
         if variable.startswith(('routed_','translated_')):
-            storage='Kᵢ = C · tᵢ' if m=='modclark_ki' else 'K uniforme'
-            self.note.setText(f'ModClark con P₀ por celda, retardo D8 y {storage}. '
+            storage='Kᵢ = C · tᵢ'
+            self.note.setText(f'ModClark distribuido con P₀ por celda, retardo D8 y {storage}. '
                 'Los valores enrutados se atribuyen a la celda de origen; la suma de caudales por celda reproduce Q en el cierre. '
                 'La escorrentía trasladada es la entrada al almacenamiento; no es una simulación hidráulica del cauce.')
         else:
@@ -190,7 +190,7 @@ class AnimationPanel(QWidget):
         end=self.result['event'].start+timedelta(seconds=(i+1)*dt)
         self.frame_summary.setText(f'{end:%d/%m/%Y %H:%M:%S} · intervalo {i+1}/{len(self.result["rain"])} · '
             f'Lluvia = {_fmt(self.result["rain"][i])} mm · Q = {_fmt(data["q"][i])} m³/s · '
-            f'{"P₀ distribuido · D8 + Kᵢ" if m=="modclark_ki" else "P₀ distribuido · retardo D8 + K" if m=="modclark" else "P₀ medio uniforme"}')
+            f'{"P₀ distribuido · D8 + Kᵢ" if m=="modclark_ki" else "P₀ medio uniforme"}')
         if variable=='routed_q':
             self.frame_summary.setText(self.frame_summary.text()+' · Σ aportaciones de las celdas = Q del cierre')
         self.frameChanged.emit(i)
@@ -205,12 +205,12 @@ class AnimationPanel(QWidget):
         try:
             r=self.result;grid=self._display_grid;i=self.slider.value();method=self.method.currentData()
             variable=self.variable.currentData()
-            routed=method in ('modclark','modclark_ki') and variable.startswith(('routed_','translated_'))
+            routed=method=='modclark_ki' and variable.startswith(('routed_','translated_'))
             unit=UNITS.get(variable,'mm')
             if routed:
                 if self._routed is None:self._routed=ModClarkFrames(r,self.grid,method)
                 data=self._routed.frame(i,variable,NODATA)
-            elif method in ('modclark','modclark_ki'):
+            elif method=='modclark_ki':
                 if self.grid is None or self.grid.po is None:raise ValueError('Falta el ráster P₀ distribuido.')
                 po=np.where(grid.mask,grid.po,0.)
             else:po=float(r['po_mean_mm'])

@@ -7,8 +7,8 @@ from qgis.PyQt.QtGui import QPainter,QColor,QPen,QPainterPath
 from qgis.PyQt.QtWidgets import QWidget
 from .clark_output import NAMES
 
-COLORS={'clark':'#135eae','clark_d8':'#287cce','modclark_ki':'#0088bb','modclark':'#133d7e'}
-STYLES={'clark':Qt.SolidLine,'clark_d8':Qt.DashLine,'modclark_ki':Qt.DashDotLine,'modclark':Qt.DotLine}
+COLORS={'clark':'#135eae','clark_d8':'#287cce','modclark_ki':'#0088bb'}
+STYLES={'clark':Qt.SolidLine,'clark_d8':Qt.DashLine,'modclark_ki':Qt.DashDotLine}
 RAIN='#1769b5'
 RUNOFF='#ff2028'
 

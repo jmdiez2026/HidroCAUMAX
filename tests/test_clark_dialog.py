@@ -91,19 +91,20 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertAlmostEqual(dialog._storage_hours(),.045633,places=10)
         self.assertAlmostEqual(dialog.r.value(),.046,places=6)
         self.assertEqual(dialog.r.text(),'0,046 h')
+        self.assertEqual(dialog.dt.decimals(),2)
         dialog.tc.setValue(1.);dialog.c.setValue(.5)
-        self.assertFalse(dialog.modclark_ki.isChecked())
-        dialog.modclark_ki.setChecked(True)
+        self.assertTrue(dialog.modclark.isChecked())
+        self.assertFalse(hasattr(dialog,'modclark_ki'))
         dialog.clark_d8.setChecked(True);dialog.suggest_end();dialog.calculate()
         deadline=time.monotonic()+10
         while dialog._task is not None and time.monotonic()<deadline:
             QTest.qWait(20)
         self.assertIsNone(dialog._task)
         self.assertIsNotNone(dialog._result,dialog.status.text())
-        self.assertEqual(set(dialog._result['methods']),{'clark','clark_d8','modclark','modclark_ki'})
+        self.assertEqual(set(dialog._result['methods']),{'clark','clark_d8','modclark_ki'})
         self.assertTrue(dialog.export.isEnabled())
         self.assertTrue(dialog.map_button.isEnabled())
-        self.assertEqual(len(dialog._result['methods']),4)
+        self.assertEqual(len(dialog._result['methods']),3)
         result=dialog._result
         input_before=dialog.storm_data()
         self.assertFalse(dialog.rain_cumulative.isChecked())
@@ -281,19 +282,18 @@ class ClarkDialogTests(unittest.TestCase):
         # Reference slide 11: consecutive inflow ordinates 0, 0.06, 1.64.
         start=datetime(2026,12,19)
         event=Event(start,start+timedelta(hours=4),360,(360.,720.),(.06,1.64))
-        result=solve(event,360000.,1.,.213,0.,['modclark_ki','modclark'],
+        result=solve(event,360000.,1.,.213,0.,['modclark_ki'],
                      distances=[1.],cell_areas=[360000.],po_cells=[0.])
         q=result['methods']['modclark_ki']['q']
         self.assertAlmostEqual(q[10],.01,places=2)
         self.assertAlmostEqual(q[11],.33,places=2)
-        np.testing.assert_allclose(q,result['methods']['modclark']['q'],atol=1e-14)
         grid=SimpleNamespace(mask=np.ones((2,2),bool),cell_area=90000.,po=np.array([[0.,.1],[.2,0.]]))
         opts=dict(distances=[0.,.001,.335,1.],cell_areas=[90000.]*4,po_cells=grid.po.flatten())
-        r=solve(event,360000.,1.,.213,0.,['modclark_ki','modclark'],**opts)
+        r=solve(event,360000.,1.,.213,0.,['modclark_ki','clark_d8'],**opts)
         d=r['methods']['modclark_ki']
         self.assertEqual(d['substepped_cells'],1)
         self.assertLess(abs(d['error_m3']),1e-8)
-        self.assertFalse(np.allclose(d['q'],r['methods']['modclark']['q']))
+        self.assertFalse(np.allclose(d['q'],r['methods']['clark_d8']['q']))
         frames=ModClarkFrames(r,grid,'modclark_ki')
         for i in [0,1,17,4,35,2,39]+list(range(40)):
             self.assertAlmostEqual(frames.values(i,'routed_q').sum(),d['q'][i],places=11)
@@ -342,7 +342,7 @@ class ClarkDialogTests(unittest.TestCase):
         deadline=time.monotonic()+10
         while dialog._task is not None and time.monotonic()<deadline:QTest.qWait(20)
         self.assertIsNotNone(dialog._result,dialog.status.text())
-        self.assertEqual(set(dialog._result['methods']),{'clark','clark_d8','modclark'})
+        self.assertEqual(set(dialog._result['methods']),{'clark','clark_d8','modclark_ki'})
         result=dialog._result
         with patch.object(QFileDialog,'getOpenFileName',return_value=('','')):
             dialog.open_project_button.click()
