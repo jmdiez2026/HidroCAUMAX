@@ -1,3 +1,10 @@
+# HidroCAUMAX 1.0.230 · SIOSE AR: recuperación de teselas y validación real (19/12/2026)
+
+- El WFS consulta las teselas y subdivisiones por niveles, sin bloquear las regiones restantes detrás de una tesela con fallo persistente. En reintentos, las teselas previamente fallidas se aplazan hasta verificar las nuevas y recuperar las completas de la caché. Se conservan las páginas verificadas y se comunica cuántas teselas están completas y cuántas quedan pendientes o por subdividir.
+- El límite de tiempo/peticiones/descarga no genera un mosaico final parcial ni autoriza el P₀. No se modifica la exigencia de cobertura ni se rellenan celdas sin datos.
+- Herramienta independiente de validación técnica de P₀ con MDT, SIOSE AR y grupos hidrológicos reales, sobre una cuenca guardada o una delimitación nueva. Comprueba balance de superficies y valores, reconstrucción desde disco y diagnóstico NoData. Distingue las equivalencias provisionales y no fuerza clases sin revisar. Incluye prueba de consistencia sintética y ejecución externa optativa; la comprobación empírica completa sigue pendiente de los servicios cartográficos y datos originales.
+- 234 pruebas automatizadas locales superadas, incluidos los casos de fallo persistente de la primera tesela y presupuesto agotado con recuperación posterior. No se modifican las ecuaciones hidrológicas ni las demás fuentes de P₀.
+
 # HidroCAUMAX 1.0.229 · SIOSE AR: auditoría de cobertura de P₀ (19/12/2026)
 
 - Se conserva la revisión de equivalencias nativas de frutales, algarrobo y abandono integrada en main, con la recuperación WFS y alternativa GeoPackage original.
