@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.249 · Iconos de controles de animación ModClark (19/12/2026)
+
+- Se aplica el modelo A de iconos a los controles de animación: icono cartográfico/zoom a capa en «Mostrar en QGIS», triángulo de reproducción en «Reproducir» y cuadrado de parada en «Detener».
+- Se mantienen los títulos, las señales y el comportamiento de los botones. Los iconos usan recursos nativos de QGIS/Qt y tamaño de 16 px; el icono cartográfico dispone de alternativa estándar si el tema no proporciona el recurso.
+- Se añaden comprobaciones de presencia y tamaño de los iconos en las pruebas de animación.
+
 # HidroCAUMAX 1.0.248 · Botones espaciales contextuales por método (19/12/2026)
 
 - En la esquina superior derecha de «Tiempo–área», «Cargar isocronas en QGIS» se muestra cuando el resultado incluye Clark estándar o Clark D8.

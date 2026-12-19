@@ -44,6 +44,12 @@ class AnimationTests(unittest.TestCase):
         result=solve(e,1600,1,.5,25,['clark','modclark_ki'],
             distances=grid.cells,cell_areas=grid.areas,po_cells=grid.po[grid.mask])
         panel=AnimationPanel();self.addCleanup(panel.dispose)
+        self.assertFalse(panel.open_map.icon().isNull())
+        self.assertFalse(panel.play.icon().isNull())
+        self.assertFalse(panel.stop.icon().isNull())
+        self.assertEqual(panel.open_map.iconSize().width(),16)
+        self.assertEqual(panel.play.iconSize().width(),16)
+        self.assertEqual(panel.stop.iconSize().width(),16)
         panel.set_result(result,SimpleNamespace(analysis=fixture.a,dem_path=''),grid)
         with patch.object(QMessageBox,'warning') as warning:panel.show_map();warning.assert_not_called()
         project=QgsProject.instance()

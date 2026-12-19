@@ -5,14 +5,15 @@ from tempfile import TemporaryDirectory
 import math
 import numpy as np
 from osgeo import gdal
-from qgis.PyQt.QtCore import Qt,QTimer,pyqtSignal,QVariant
+from qgis.PyQt.QtCore import Qt,QTimer,pyqtSignal,QVariant,QSize
 from qgis.PyQt.QtGui import QColor
+from qgis.PyQt.QtWidgets import QStyle
 from qgis.PyQt.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QComboBox,
     QSlider,QSpinBox,QMessageBox)
 from qgis.core import (QgsProject,QgsRasterLayer,QgsVectorLayer,QgsCoordinateReferenceSystem,
     QgsFeature,QgsField,QgsGeometry,QgsPointXY,QgsMarkerSymbol,QgsSingleSymbolRenderer,
     QgsColorRampShader,QgsRasterShader,QgsSingleBandPseudoColorRenderer,QgsDataProvider,
-    QgsPalLayerSettings,QgsVectorLayerSimpleLabeling,QgsTextFormat)
+    QgsPalLayerSettings,QgsVectorLayerSimpleLabeling,QgsTextFormat,QgsApplication)
 from .clark_engine import excess
 from .clark_routed_frames import ModClarkFrames, ROUTED_VARIABLES, UNITS
 from .clark_output import NAMES
@@ -58,9 +59,17 @@ class AnimationPanel(QWidget):
         for title,key in VARIABLES:self.variable.addItem(title,key)
         row.addWidget(self.variable,2);layout.addLayout(row)
         row=QHBoxLayout()
-        self.open_map=QPushButton('Mostrar en QGIS');self.open_map.clicked.connect(self.show_map);row.addWidget(self.open_map)
-        self.play=QPushButton('Reproducir');self.play.clicked.connect(self.toggle);row.addWidget(self.play)
-        self.stop=QPushButton('Detener');self.stop.clicked.connect(self.pause);row.addWidget(self.stop)
+        self.open_map=QPushButton('Mostrar en QGIS')
+        map_icon=QgsApplication.getThemeIcon('/mActionZoomToLayer.svg')
+        if map_icon.isNull():map_icon=self.style().standardIcon(QStyle.SP_DirIcon)
+        self.open_map.setIcon(map_icon);self.open_map.setIconSize(QSize(16,16))
+        self.open_map.clicked.connect(self.show_map);row.addWidget(self.open_map)
+        self.play=QPushButton('Reproducir')
+        self.play.setIcon(self.style().standardIcon(QStyle.SP_MediaPlay));self.play.setIconSize(QSize(16,16))
+        self.play.clicked.connect(self.toggle);row.addWidget(self.play)
+        self.stop=QPushButton('Detener')
+        self.stop.setIcon(self.style().standardIcon(QStyle.SP_MediaStop));self.stop.setIconSize(QSize(16,16))
+        self.stop.clicked.connect(self.pause);row.addWidget(self.stop)
         row.addWidget(QLabel('Avance por cuadro:'));self.stride=QSpinBox();self.stride.setRange(1,1000);self.stride.setValue(1);self.stride.setSuffix(' intervalos');row.addWidget(self.stride)
         row.addWidget(QLabel('Cada'));self.speed=QSpinBox();self.speed.setRange(250,5000);self.speed.setSingleStep(250);self.speed.setValue(1000);self.speed.setSuffix(' ms');row.addWidget(self.speed)
         row.addStretch();layout.addLayout(row)
