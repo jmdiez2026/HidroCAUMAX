@@ -1,3 +1,11 @@
+# HidroCAUMAX 1.0.250 · Botones Calcular y Guardar cálculo (19/12/2026)
+
+- «Calcular hidrogramas» pasa a llamarse «Calcular». Se reduce aproximadamente un 5 % la altura de los botones principales de acción.
+- Se elimina el botón visible «Cancelar»; las tareas siguen pudiendo cancelarse al cerrar el diálogo.
+- Se añade «Guardar» junto a «Calcular». Propone por defecto la carpeta persistente `HidroCAUMAX/Hidrogramas` y un nombre basado en la fecha/hora inicial del episodio; el usuario elige el nombre del archivo.
+- El guardado genera un ZIP único con series temporales, balance, metadatos del aguacero y del cálculo, curvas/intervalos tiempo-área y productos espaciales GeoTIFF/GPKG cuando corresponden. Se construye en temporal y sustituye atómicamente el destino, con confirmación antes de sobrescribir y cancelación segura.
+- «Guardar» solo está disponible cuando hay un cálculo vigente y se deshabilita durante las tareas. Los iconos de «Calcular» y «Guardar» quedan pendientes de elección del usuario entre tres modelos.
+
 # HidroCAUMAX 1.0.249 · Iconos de controles de animación ModClark (19/12/2026)
 
 - Se aplica el modelo A de iconos a los controles de animación: icono cartográfico/zoom a capa en «Mostrar en QGIS», triángulo de reproducción en «Reproducir» y cuadrado de parada en «Detener».

@@ -3,7 +3,9 @@ from datetime import datetime,timedelta
 from pathlib import Path
 from dataclasses import dataclass
 import math
+import os
 import tempfile
+import zipfile
 import numpy as np
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import Qt,QDateTime,QDate,QTime,QAbstractTableModel,QModelIndex,QLocale,QItemSelection,QItemSelectionModel,pyqtSignal
@@ -310,14 +312,17 @@ class ClarkDialog(QDialog):
         results_layout.setContentsMargins(0,0,0,0)
         self.input_splitter.addWidget(results_panel)
         layout.addWidget(self.input_splitter,1)
-        row=QHBoxLayout();self.run=QPushButton('Calcular hidrogramas')
-        self.run.setStyleSheet('QPushButton {background:#13745f;color:white;font-weight:bold;padding:6px 12px;border-radius:4px;} QPushButton:disabled {background:#a9b5b4;}')
-        self.cancel=QPushButton('Cancelar');self.cancel.setEnabled(False)
-        self.export=QPushButton('Exportar Hidrograma');self.export.setEnabled(False)
+        row=QHBoxLayout();self.run=QPushButton('Calcular')
+        self.run.setStyleSheet('QPushButton {background:#13745f;color:white;font-weight:bold;padding:5px 12px;border-radius:4px;} QPushButton:disabled {background:#a9b5b4;}')
+        self.save=QPushButton('Guardar');self.save.setEnabled(False)
+        self.save.setToolTip('Guardar este cálculo y el aguacero de entrada en un archivo ZIP con tablas, resumen y capas ráster/vectoriales.')
+        self.save.setStyleSheet('QPushButton {background:#286b9b;color:white;font-weight:bold;padding:5px 12px;border-radius:4px;} QPushButton:disabled {background:#d5dfe6;color:#78858c;}')
+        self.run.ensurePolished();button_height=max(1,round(self.run.sizeHint().height()*.95))
+        self.run.setFixedHeight(button_height);self.save.setFixedHeight(button_height)
         self.export.setToolTip('Exportar el hidrograma, las series temporales, el balance y los productos espaciales.')
         self.export.setStyleSheet('QPushButton {background:#218c45;color:white;font-weight:bold;padding:5px 10px;border:1px solid #176c34;border-radius:3px;} QPushButton:disabled {background:#d5ded8;color:#78857c;}')
         self.map_button=QPushButton('Cargar isocronas en QGIS');self.map_button.setEnabled(False);self.map_button.setVisible(False)
-        row.addWidget(self.run);row.addWidget(self.cancel);row.addStretch()
+        row.addWidget(self.run);row.addWidget(self.save);row.addStretch()
         results_layout.addLayout(row)
         self.progress=QProgressBar();self.progress.setRange(0,100);self.progress.hide();results_layout.addWidget(self.progress)
         self.status=QLabel('Seleccione una consulta de cuenca.');self.status.setWordWrap(True);results_layout.addWidget(self.status)
@@ -376,7 +381,7 @@ class ClarkDialog(QDialog):
         text=QLabel('Escorrentía directa · Ia = P₀, S = 5P₀ · modelo de evento · K requiere calibración. No incluye caudal base.')
         text.setWordWrap(True);foot.addWidget(text,1)
         close=QPushButton('Cerrar');close.clicked.connect(self.reject);foot.addWidget(close);layout.addLayout(foot)
-        self.run.clicked.connect(self.calculate);self.cancel.clicked.connect(self.cancel_task)
+        self.run.clicked.connect(self.calculate);self.save.clicked.connect(self.save_calculation)
         self.export.clicked.connect(lambda:self.export_results(False))
         self.map_button.clicked.connect(self.load_isochrones)
         self.basin.currentIndexChanged.connect(self._select_basin)
@@ -617,7 +622,7 @@ class ClarkDialog(QDialog):
         if self._updating or self._task is not None:return
         self._result=None;self._grid=None;self._folder=None;self._travel_cache_dir=None;self._iso_cache_dir=None
         self.travel_button.setEnabled(False)
-        self.export.setEnabled(False);self._update_spatial_buttons()
+        self.export.setEnabled(False);self.save.setEnabled(False);self._update_spatial_buttons()
         self.travel_note.hide()
         self.plot.set_result(None);self.time_area_plot.set_result(None)
         self.animation.set_result(None,None,None)
@@ -655,10 +660,10 @@ class ClarkDialog(QDialog):
 
     def _busy(self,task,label):
         self._task=task
-        self.inputs.setEnabled(False);self.basin.setEnabled(False);self.run.setEnabled(False);self.open_project_button.setEnabled(False)
+        self.inputs.setEnabled(False);self.basin.setEnabled(False);self.run.setEnabled(False);self.save.setEnabled(False);self.open_project_button.setEnabled(False)
         self.travel_button.setEnabled(False)
         self.export.setEnabled(False);self.map_button.setEnabled(False)
-        self.cancel.setEnabled(True);self.progress.setValue(0);self.progress.show()
+        self.progress.setValue(0);self.progress.show()
         self.status.setText(label)
         task.progressChanged.connect(lambda value:self.progress.setValue(int(value)) if not self._disposed else None)
         if not QgsApplication.taskManager().addTask(task):
@@ -667,7 +672,8 @@ class ClarkDialog(QDialog):
     def _ready(self):
         self.inputs.setEnabled(True);self.basin.setEnabled(True);self.open_project_button.setEnabled(True)
         self.run.setEnabled(self._context is not None and self._context.po_mean is not None)
-        self.cancel.setEnabled(False);self.progress.hide()
+        self.progress.hide()
+        self.save.setEnabled(self._result is not None and self._task is None)
         self.export.setEnabled(self._result is not None)
         self._update_spatial_buttons()
 
@@ -808,6 +814,59 @@ class ClarkDialog(QDialog):
                              len(rows),lambda i,j:rows[i][j])
         self.time_area_plot.set_result(r,edges,grouped)
         self._folder=None  # exported grouping must correspond to current amplitude
+
+    def save_calculation(self,*_):
+        if self._result is None or self._task is not None or self._disposed:return
+        from .storage_layout import results_directory
+        try:
+            default_dir=results_directory('Hidrogramas',create=True)
+            stamp=self._result['event'].start.strftime('%Y%m%d_%H%M%S')
+            default_path=str(default_dir/f'HidroCAUMAX_{stamp}.zip')
+        except (ValueError,OSError) as error:
+            self.status.setText('No se pudo preparar la ruta de resultados: '+str(error))
+            return
+        filename,_=QFileDialog.getSaveFileName(self,'Guardar cálculo de HidroCAUMAX',default_path,
+            'Cálculo HidroCAUMAX (*.zip)')
+        if not filename:return
+        destination=Path(filename)
+        if destination.suffix.lower()!='.zip':
+            destination=destination.with_name(destination.name+'.zip')
+        if destination.exists() and QMessageBox.question(self,'Guardar cálculo',
+                f'El archivo «{destination.name}» ya existe. ¿Desea reemplazarlo?',
+                QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:return
+        result,context,grid,label=self._result,self._context,self._grid,self._storm_label
+        count=self.iso.value();group_minutes=self._area_minutes()
+        def work(task):
+            temporary=None;archive_temp=None
+            try:
+                temporary=tempfile.TemporaryDirectory(prefix='.HidroCAUMAX_calculo_',dir=str(destination.parent))
+                folder=export_run(temporary,result,context,grid,label,count,
+                    cancelled=task.isCanceled,group_minutes=group_minutes)
+                fd,name=tempfile.mkstemp(prefix='.'+destination.stem+'_',suffix='.tmp',dir=str(destination.parent))
+                os.close(fd);archive_temp=Path(name)
+                with zipfile.ZipFile(archive_temp,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=6) as archive:
+                    files=sorted(p for p in Path(folder).rglob('*') if p.is_file())
+                    for index,path in enumerate(files):
+                        if task.isCanceled():raise InterruptedError('Guardado cancelado.')
+                        archive.write(path,path.relative_to(folder).as_posix())
+                        task.setProgress((index+1)*100/max(1,len(files)))
+                if task.isCanceled():raise InterruptedError('Guardado cancelado.')
+                os.replace(archive_temp,destination);archive_temp=None
+                return destination
+            finally:
+                if archive_temp is not None:
+                    try:archive_temp.unlink(missing_ok=True)
+                    except OSError:pass
+                if temporary is not None:temporary.cleanup()
+        def done(error,out=None):
+            if self._disposed or sip.isdeleted(self) or self._task is not job:return
+            self._task=None;self._ready()
+            if error or out is None or job.isCanceled():
+                self.status.setText('Guardado cancelado o fallido: '+str(error or ''))
+                return
+            self.status.setText('Cálculo guardado en '+str(out))
+        job=_Job('HidroCAUMAX · Guardar cálculo',work,done)
+        self._busy(job,'Preparando el archivo del cálculo y del aguacero…')
 
     def export_results(self,load=False):
         if self._result is None or self._task is not None:return

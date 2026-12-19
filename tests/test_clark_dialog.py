@@ -107,6 +107,11 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertIsNotNone(dialog._result,dialog.status.text())
         self.assertEqual(set(dialog._result['methods']),{'clark','clark_d8','modclark_ki'})
         self.assertTrue(dialog.export.isEnabled())
+        self.assertEqual(dialog.run.text(),'Calcular')
+        self.assertEqual(dialog.save.text(),'Guardar')
+        self.assertFalse(hasattr(dialog,'cancel'))
+        self.assertTrue(dialog.save.isEnabled())
+        self.assertEqual(dialog.run.height(),dialog.save.height())
         self.assertTrue(dialog.map_button.isEnabled())
         self.assertTrue(dialog.map_button.isVisible())
         self.assertTrue(dialog.travel_button.isEnabled())
@@ -327,6 +332,43 @@ class ClarkDialogTests(unittest.TestCase):
         dialog.storm_mode.setCurrentIndex(0)
         dialog.storm_mode.setCurrentIndex(1)
         self.assertEqual(dialog.storm_data()[:2],((300.,720.),(1.,3.)))
+
+    def test_save_calculation_creates_named_zip_in_default_results_folder(self):
+        from unittest.mock import patch
+        import zipfile
+        from pathlib import Path
+        fixture=spatial.SpatialTests();fixture.setUp();self.addCleanup(fixture.doCleanups)
+        a=fixture.a;a.values={'tc_h':1.}
+        direction=fixture.raster('d8.tif',[[2,4],[1,0]])
+        p=fixture.raster('po.tif',[[10,20],[30,40]])
+        fp=basin_fingerprint(a)
+        state={'basin_fingerprint':fp,'po_source':'internal',
+            'po_internal_result':{'status':'ok','mean_mm':25.,'source_path':str(p),'valid_fraction':1.},
+            'po_internal_info':{'soil_method':'igme'}}
+        main=QMainWindow();source=QDialog(main)
+        source.analysis=a;source._disposed=False;source._surface_valid=True
+        source.basin_hydrology_widget=SimpleNamespace(snapshot=lambda:state)
+        source.query=SimpleNamespace(directions_path=str(direction),dem_path='')
+        source.rational_p0_input=lambda:(fp,'internal',25.)
+        blocks=[SimpleNamespace(end_minutes=5.,depth_mm=30.),SimpleNamespace(end_minutes=10.,depth_mm=50.)]
+        source.storm_blocks_widget=SimpleNamespace(result=SimpleNamespace(blocks=blocks,inputs=SimpleNamespace(return_period=25.)))
+        dialog=ClarkDialog(SimpleNamespace(mainWindow=lambda:main),lambda:[source])
+        self.addCleanup(dialog.dispose);self.addCleanup(dialog.close)
+        dialog.show();self.app.processEvents()
+        dialog.clark_d8.setChecked(True);dialog.calculate()
+        deadline=time.monotonic()+10
+        while dialog._task is not None and time.monotonic()<deadline:QTest.qWait(20)
+        self.assertIsNotNone(dialog._result,dialog.status.text())
+        destination=Path(fixture.folder)/'aguacero_prueba.zip'
+        with patch('caumax_consulta.storage_layout.results_directory',return_value=Path(fixture.folder)), \
+             patch('qgis.PyQt.QtWidgets.QFileDialog.getSaveFileName',return_value=(str(destination),'')):
+            dialog.save_calculation()
+        deadline=time.monotonic()+15
+        while dialog._task is not None and time.monotonic()<deadline:QTest.qWait(20)
+        self.assertTrue(destination.is_file(),dialog.status.text())
+        with zipfile.ZipFile(destination) as archive:names=set(archive.namelist())
+        self.assertIn('simulacion.json',names);self.assertIn('hidrogramas.csv',names)
+        self.assertIn('resumen.csv',names);self.assertIn('tiempo_area_intervalos.csv',names)
 
     def test_ki_reference_and_replay(self):
         from caumax_consulta.clark_engine import solve,Event,ki_coefficients
