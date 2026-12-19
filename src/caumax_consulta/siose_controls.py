@@ -28,7 +28,7 @@ def install(w):
     from .po_comparison import install_row
     install_row(w)
     group=w.p0_group
-    check=QCheckBox('HidroCAUMAX SIOSE-AR · Capa MDT',group)
+    check=QCheckBox('HidroCAUMAX SIOSE-AR-5x5m · MDT ?x?m',group)
     check.setStyleSheet(w.po_source_checks['internal'].styleSheet())
     font=check.font();font.setStrikeOut(True);check.setFont(font)
     check.setObjectName('HidroCAUMAXPoSource_siose')
@@ -161,7 +161,7 @@ class SioseControls:
         layout=QVBoxLayout(self.panel)
         layout.setContentsMargins(0,0,0,0)
         heading=QHBoxLayout()
-        self.title=label=QLabel('HidroCAUMAX SIOSE-AR · Capa MDT',self.panel)
+        self.title=label=QLabel('HidroCAUMAX SIOSE-AR-5x5m · MDT ?x?m',self.panel)
         label.setWordWrap(True)
         label.setStyleSheet('font-weight:bold')
         heading.addWidget(label,1)

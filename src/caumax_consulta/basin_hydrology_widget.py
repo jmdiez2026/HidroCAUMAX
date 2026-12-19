@@ -831,9 +831,9 @@ class BasinHydrologyWidget(QWidget):
         self._po_source_group.setExclusive(True)
         self.po_source_checks = {}
         for source, caption in (
-                ('adr100', 'AdrLBallesteros Capa 100 x 100'),
-                ('miteco500', 'MITECO · Capa 500 x 500'),
-                ('internal', 'HidroCAUMAX CLC 25x25 · MDT ?x?')):
+                ('adr100', 'AdrlBallesteros 100x100m · MDT ?x?m'),
+                ('miteco500', 'MITECO 500x500m · MDT ?x?m'),
+                ('internal', 'HidroCAUMAX CLC 25x25m · MDT ?x?')):
             check = QCheckBox(caption, self.p0_group)
             check.setObjectName('HidroCAUMAXPoSource_' + source)
             check.setStyleSheet(
@@ -2182,6 +2182,11 @@ class BasinHydrologyWidget(QWidget):
             self.p0_group.layout().invalidate()
             self._fit_group_heights()
 
+    def _po_mdt_resolution(self):
+        w = getattr(self._analysis, 'cell_width', None)
+        h = getattr(self._analysis, 'cell_height', None) or w
+        return f'{_number(abs(w))}x{_number(abs(h))}' if w else '?x?'
+
     def _refresh_internal_caption(self):
         if not self._internal_enabled:
             return
@@ -2192,10 +2197,9 @@ class BasinHydrologyWidget(QWidget):
         self.po_source_checks['siose'].setEnabled(check.isEnabled())
         if (w, h) != self._internal_resolution:
             self._internal_resolution = w, h
-            resolution = f'{_number(abs(w))} x {_number(abs(h))}' if w else 'MDT'
-            mdt_resolution = f'{_number(abs(w))}x{_number(abs(h))}' if w else '?x?'
-            check.setText(f'HidroCAUMAX CLC 25x25 · MDT {mdt_resolution}')
-            self.po_source_checks['siose'].setText(f'HidroCAUMAX SIOSE-AR · Capa {resolution}')
+            mdt_resolution = self._po_mdt_resolution()
+            check.setText(f'HidroCAUMAX CLC 25x25m · MDT {mdt_resolution}')
+            self.po_source_checks['siose'].setText(f'HidroCAUMAX SIOSE-AR-5x5m · MDT {mdt_resolution}m')
             self._internal_panel.title.setText(check.text())
             self.siose_controls.title.setText(self.po_source_checks['siose'].text())
             info = (self._state or {}).get('po_internal_info', {})
@@ -2513,9 +2517,11 @@ class BasinHydrologyWidget(QWidget):
                     if selected and not ref.details_button.isEnabled():
                         ref.status.setText('Pendiente de cálculo de la capa seleccionada.')
                         ref.status.show()
+        mdt_resolution = self._po_mdt_resolution()
+        self.po_source_checks['miteco500'].setText(f'MITECO 500x500m · MDT {mdt_resolution}m')
         adr_check = self.po_source_checks['adr100']
         adr_check.setText('Resultado guardado: fuente sin identificar' if unknown else
-                          'AdrLBallesteros Capa 100 x 100')
+                          f'AdrlBallesteros 100x100m · MDT {mdt_resolution}m')
         adr_check.setEnabled(self._state is not None and not unknown)
         self.po_source_checks['miteco500'].setEnabled(self._state is not None)
         adr_check.setToolTip(_UNKNOWN_LEGACY_PO if unknown else '')

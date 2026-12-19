@@ -319,7 +319,14 @@ class InternalPoDialogTests(unittest.TestCase):
             self.assertTrue(d._surface_pending)
             d._update_smoothing()
             self.complete(d._surface_task)
-            self.assertEqual(w.po_source_checks['internal'].text(), f'HidroCAUMAX CLC 25x25 · MDT {key}x{key}')
+            expected_labels = {
+                'miteco500': f'MITECO 500x500m · MDT {key}x{key}m',
+                'adr100': f'AdrlBallesteros 100x100m · MDT {key}x{key}m',
+                'internal': f'HidroCAUMAX CLC 25x25m · MDT {key}x{key}',
+                'siose': f'HidroCAUMAX SIOSE-AR-5x5m · MDT {key}x{key}m',
+            }
+            self.assertEqual({source: check.text() for source, check in w.po_source_checks.items()}, expected_labels)
+            self.assertTrue(w.po_source_checks['siose'].font().strikeOut())
             if key == '5':
                 self.assertEqual(d.rational_p0_input()[1:], ('internal', None))
                 self.complete(self.supply(code))

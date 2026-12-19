@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.208 · Resoluciones de las cuatro fuentes de P₀ (19/12/2026)
+
+- Las casillas muestran MITECO 500x500m, AdrlBallesteros 100x100m, HidroCAUMAX CLC 25x25m e HidroCAUMAX SIOSE-AR-5x5m, seguidas de la resolución dinámica del MDT activo.
+- Se conserva el tachado provisional en SIOSE-AR y la identificación explícita de fuentes históricas desconocidas. El cambio es de presentación; no modifica el cálculo.
+
 # HidroCAUMAX 1.0.207 · Resolución en las casillas de grupos hidrológicos (19/12/2026)
 
 - En Capa de Grupos Hidrológicos, las casillas indican IGME-Permeabilidad 50x50m y HYSOGs - 250x250m.
