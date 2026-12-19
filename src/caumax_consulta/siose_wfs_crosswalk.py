@@ -6,7 +6,7 @@ CODIIGE classes are activity complexes, not native cover codes at all.
 The native catalogue and WFS descriptions are documented by IGN.
 """
 from .siose_wfs import CATALOG, candidate_rules, default_rule, tagged, profile_status
-from .siose_ar import NAMES, RULES, candidate_keys, POOL_GUIDANCE, SALT_GUIDANCE, GREEN_GUIDANCE, RAIL_GUIDANCE, VEGETATION_GUIDANCE, VINE_OLIVE_GUIDANCE
+from .siose_ar import NAMES, RULES, candidate_keys, POOL_GUIDANCE, SALT_GUIDANCE, GREEN_GUIDANCE, RAIL_GUIDANCE, VEGETATION_GUIDANCE, WOODY_GUIDANCE
 
 # Candidate native covers; attributes/uses are needed for refinement.
 # CODIIGE-CT Annex B includes nut crops (native 224) in 232, not residual 235.
@@ -31,6 +31,9 @@ CONTEXT.update({
     163: 'Pista sellada, actividad y perímetro; alternativas no selladas requieren fuente',
     171: 'Servicio técnico, producción o depuración; CLC 121 no distingue filas',
     172: 'Vertido sólido/líquido o tratamiento; CLC 512 no acredita agua libre',
+    231: 'Riego efectivo y estructura conservada; abandono no declarado.',
+    232: 'Especie, riego efectivo y estructura actual; caso algarrobo 31100 exige justificación específica.',
+    235: 'Identificar cultivo y régimen; no equivale a asociación anual/permanente; comprobar cubierta actual.',
     233: 'Régimen 31/32 y manejo no declarados; mismo P₀. Abandono reciente: 221 si conserva alineación; revisar cubierta actual.',
     234: 'Régimen 31/32 y manejo no declarados; mismo P₀. Abandono acreditado: 323 o 322 norte ibérico, con supervisión.',
     320: 'Pastizal espontáneo: bioclima, piso y cubierta vegetal total; no prado mantenido 290/240. 33300 solo con vegetación escasa acreditada.',
@@ -56,13 +59,13 @@ def rows():
     for c,label in sorted(NAMES.items(),key=lambda x:int(x[0])):
         codes=[str(code) for code,values in NATIVE.items() if c in values.split()]
         keys=candidate_keys((int(c),()))
-        native.append([c,label,'; '.join(codes) or 'Sin enlace directo', '; '.join(dict.fromkeys(RULES[k].code for k in keys)) or 'Supervisión obligatoria', '; '.join(keys), VINE_OLIVE_GUIDANCE[int(c)] if int(c) in VINE_OLIVE_GUIDANCE else '200 + DA10 (viña) o DA15 (olivo) y abandono 38: consultar las filas específicas al final de Alternativas nativo; se exige acreditar la cubierta actual.' if c=='200' else VEGETATION_GUIDANCE[int(c)] if int(c) in VEGETATION_GUIDANCE else GREEN_GUIDANCE if c=='102' else POOL_GUIDANCE if c=='105' else SALT_GUIDANCE if c=='423' else RAIL_GUIDANCE if c=='145' else 'Terreno de extracción; no extender 13100 a depósitos de estériles, agua o terreno restaurado sin identificar la cubierta.' if c=='132' else 'Depósito de residuos o estériles, no terreno de extracción; comprobar extensión y cubierta actual.' if c=='133' else 'Los atributos, usos y cultivo pueden modificar la correspondencia; consultar el motor nativo.'])
+        native.append([c,label,'; '.join(codes) or 'Sin enlace directo', '; '.join(dict.fromkeys(RULES[k].code for k in keys)) or 'Supervisión obligatoria', '; '.join(keys), WOODY_GUIDANCE[int(c)] if int(c) in WOODY_GUIDANCE else '200 + DA10/11/12/13/15 y abandono 38: consultar filas específicas al final de Alternativas nativo; justificar cubierta actual.' if c=='200' else VEGETATION_GUIDANCE[int(c)] if int(c) in VEGETATION_GUIDANCE else GREEN_GUIDANCE if c=='102' else POOL_GUIDANCE if c=='105' else SALT_GUIDANCE if c=='423' else RAIL_GUIDANCE if c=='145' else 'Terreno de extracción; no extender 13100 a depósitos de estériles, agua o terreno restaurado sin identificar la cubierta.' if c=='132' else 'Depósito de residuos o estériles, no terreno de extracción; comprobar extensión y cubierta actual.' if c=='133' else 'Los atributos, usos y cultivo pueden modificar la correspondencia; consultar el motor nativo.'])
     return summary,detail,native
 
 def native_abandoned_woody_rows():
     """Additional export rows for explicit native abandonment signatures."""
     rows = []
-    for cov in (231,232):
+    for cov in (231,232,222,223,224,241):
         label = f'{NAMES[str(cov)]} abandonado (38 o DA22); supervisar'
         for key in candidate_keys((cov,(38,))):
             r = RULES[key]

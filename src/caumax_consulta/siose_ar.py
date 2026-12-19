@@ -38,10 +38,10 @@ SUGGEST = {
     210: '21100 21210',
     222: '22221 22210',
     223: '22210 22222 22223',
-    224: '22210 22223',
+    224: '22210 22223 31100',
     231: '22100',
     232: '22300',
-    241: '22200 24100',
+    241: '22200 22210 22223',
     280: '21100 21210',
     290: '23100 24330',
     300: '32100 32110 32111 32112 32121 32122 23100 33300',
@@ -113,6 +113,14 @@ VINE_OLIVE_GUIDANCE = {
     232: 'Olivar nativo: 22300/22310/22320 comparten P₀; 31/32 indica régimen, no cubierta de calles. Con 38 o DA22, verificar matorral esclerófilo (323) o mesófilo norte ibérico (322); no convertir en labor abandonada.',
 }
 
+FRUIT_GUIDANCE = {
+    222: 'Cítricos: 22221 si cumple el perfil histórico; 22210 si secano acreditado. Tras abandono 38/DA22, comprobar si conserva estructura o ha cambiado la cubierta.',
+    223: 'Frutales no cítricos: identificar especie, riego efectivo y estructura conservada; tras abandono, justificar la cubierta actual, no una labor herbácea.',
+    224: 'Frutos secos: 22210/22223 según régimen. El algarrobo se incluye aquí en SIOSE AR, pero CLC europeo lo remite a 311; 31100 solo si la especie, estructura forestal espesa, fecha y geometría sustentan el perfil histórico.',
+    241: 'Otros cultivos permanentes: no equivale por número a CLC 24100 (asociación anual/permanente). Justificar el cultivo real, régimen o cubierta actual si abandonado.',
+}
+WOODY_GUIDANCE = {**VINE_OLIVE_GUIDANCE, **FRUIT_GUIDANCE}
+
 
 SALT_GUIDANCE = ('423 nativo · justificar salina de evaporación 42200 o extracción de sal a cielo abierto '
                  '13100. Revisar abandono y cubierta actual. No extrapolar al subsuelo.')
@@ -143,6 +151,19 @@ def abandoned_vine_olive(key):
     if cov == 200 and crop in (10,15):
         cov = PERMANENT[crop]
     return cov if cov in VINE_OLIVE_GUIDANCE else None
+
+
+def abandoned_woody_crop(key):
+    vine_olive = abandoned_vine_olive(key)
+    if vine_olive:
+        return vine_olive
+    cov, attrs = key[:2]
+    crop = crop_group(key)
+    if 38 not in attrs and crop != 22:
+        return None
+    if cov == 200 and crop in (11,12,13):
+        cov = PERMANENT[crop]
+    return cov if cov in FRUIT_GUIDANCE else None
 
 
 def conflicts(key):
@@ -195,7 +216,7 @@ def propose(key):
     if conflicts(key):
         return [], None
     crop = crop_group(key)
-    woody = abandoned_vine_olive(key)
+    woody = abandoned_woody_crop(key)
     if woody == 231:
         # CLC 221 includes recently abandoned vineyards retaining alignments.
         # Subsequent cover needs observation; a former crop is not a present cover.
@@ -204,6 +225,14 @@ def propose(key):
         # CLC 223 excludes abandoned olive groves: 323 or northern Iberian 322.
         # Other conversions remain available with a documented manual override.
         return ['32300','32311','32312','32200','32210'], None
+    if woody in FRUIT_GUIDANCE:
+        # A recently abandoned orchard can retain the original CLC class;
+        # succession is a distinct, observed state, not inferred from age.
+        fruit = {
+            222:['22221','22210'], 223:['22210','22222','22223'],
+            224:['22210','22223','31100'], 241:['22200','22210','22223'],
+        }[woody]
+        return fruit + ['32100','32200','32210','32300','32311','32312','32400','23100'], None
     if 43 in flags or 45 in flags:
         return ['32400','32410','32420','32430','33300'], None
     if 44 in flags:
@@ -240,9 +269,14 @@ def propose(key):
             auto = (flags <= {31,32} and key[0] == cov and crop in (None,10,15)
                     and not set(uses) - {1110,1500})
             return [code], code if auto else None
-        if cov in (222,223,224):
-            return (['22210'] if dry else ['22221'] if cov == 222 else
-                    ['22223'] if cov == 224 else ['22223','22222']), None
+        if cov in (222,223,224,241):
+            codes = (['22210'] if dry else ['22221'] if cov == 222 else
+                     ['22223'] if cov in (224,241) else ['22223','22222'])
+            # Carob is a semantic exception in European CLC, not an
+            # inference of a dense historical broadleaf forest profile.
+            if cov == 224:
+                codes = codes + ['31100']
+            return codes, None
         if 251 <= cov <= 260:
             return ['24212' if dry else '24222'], None
     if cov in DIRECT:
@@ -270,7 +304,7 @@ def candidate_keys(key):
     crop = crop_group(key)
     if not codes or '33400' in codes:
         return codes
-    if abandoned_vine_olive(key):
+    if abandoned_woody_crop(key):
         return ['23100-abandonados' if c == '23100' else c for c in codes]
     if (38 in attrs or crop == 22) and set(codes) == {'21100','23100'}:
         return [c + ('-abandonadas' if c == '21100' else '-abandonados') for c in codes]

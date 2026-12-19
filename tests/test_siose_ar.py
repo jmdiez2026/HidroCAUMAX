@@ -25,6 +25,34 @@ class SioseTests(unittest.TestCase):
         self.assertEqual(propose((232,(32,)))[1],'22320')
         self.assertEqual(candidate_keys((210,(38,)))[0],'21100-abandonadas')
 
+    def test_abandoned_fruits_and_other_permanent_crops(self):
+        from caumax_consulta.siose_ar import abandoned_woody_crop, candidate_keys
+        from caumax_consulta.siose_wfs import needs_justification
+        for c, crop in ((222,11),(223,12),(224,13),(241,None)):
+            signatures = [(c,(38,)),(c,(),(),22)]
+            if crop is not None:
+                signatures.append((200,(38,),(),crop))
+            for key in signatures:
+                with self.subTest(key=key):
+                    self.assertEqual(abandoned_woody_crop(key),c)
+                    keys = candidate_keys(key)
+                    self.assertNotIn('21100-abandonadas',keys)
+                    self.assertIn('32400',keys)
+                    self.assertIn('23100-abandonados',keys)
+                    self.assertIsNone(propose(key)[1])
+            self.assertIsNone(abandoned_woody_crop((c,(),(6200,))))
+            self.assertEqual(candidate_keys((c,(38,47))),['33400'])
+            self.assertEqual(candidate_keys((c,(31,32,38))),[])
+        self.assertIn('31100',candidate_keys((224,())))
+        self.assertIn('31100',candidate_keys((200,(31,),(),13)))
+        self.assertTrue(needs_justification(224,'31100'))
+        self.assertTrue(needs_justification(200,'31100'))
+        self.assertNotIn('24100',candidate_keys((241,())))
+        for regime in ((),(31,),(32,)):
+            for rule in candidate_keys((241,regime)):
+                self.assertTrue(needs_justification(241,rule))
+            self.assertIsNone(propose((241,regime))[1])
+
     def test_native_grass_shrub_conditioned_profiles(self):
         from caumax_consulta.siose_ar import candidate_keys, propose
         from caumax_consulta.siose_wfs import needs_justification

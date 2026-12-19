@@ -15,7 +15,7 @@ La fuente WFS INSPIRE proporciona el código CODIIGE de cada componente y su por
 
 ## Principios de decisión
 
-- **16 clases con perfil P₀ coincidente** entre candidatos enumerados; **28 condicionadas** y **2 de supervisión obligatoria** (invernadero e incendio). Se enumeran 184 reglas tras las revisiones de transporte, minería, pastizal y matorral de 19/12/2026. La coincidencia del vector de ocho valores no implica coincidencia cartográfica exacta.
+- **16 clases con perfil P₀ coincidente** entre candidatos enumerados; **28 condicionadas** y **2 de supervisión obligatoria** (invernadero e incendio). Se enumeran 185 reglas tras las revisiones de transporte, minería, vegetación y frutales de 19/12/2026. La coincidencia del vector de ocho valores no implica coincidencia cartográfica exacta.
 - El WFS no revela necesariamente riego, laboreo, densidad de copa ni sellado. No se deduce uno de estos atributos de un código general. Se muestran condiciones y amplitud de P₀ de las alternativas para que el usuario decida explícitamente. Códigos desconocidos exigen decisión justificada o no se calcula.
 - No se confunde una huerta con asentamientos dispersos con una urbanización ni todo bosque CODIIGE con bosque denso CLC. El catálogo distingue superficies agrícolas, estructuras mixtas, usos artificiales y recuperación de incendios. Las diferencias de sellado, regadío, cubierta vegetal o laboreo pueden ser decisivas.
 - Los perfiles y rangos son de la tabla elegida; no son intervalos estadísticos ni mediciones de infiltración, y no reemplazan el contraste hidrológico. No se modifica el modelo de grupos. La validación empírica con cuencas reales y el ráster MITECO se aplaza por petición del usuario.
@@ -164,16 +164,16 @@ Orden de P₀ en los rangos: A / B / C / D, mm. «Inicial» indica una hipótesi
 - Familias CLC: 222. Inicial: 22221. Estado: Condicionada.
 - Alternativas SNCZI: 22221, 22210.
 - P₀ <3 %: 75–95 / 34–42 / 19–22 / 14–15; ≥3 %: 62–80 / 28–34 / 15–19 / 10–14.
-- Decisión: 22221 identifica cítricos; contrastar 22210 si el cultivo es realmente secano. Los perfiles SNCZI de cítricos y secano no coinciden.
-- Evidencia: Régimen hídrico real, no inferir por especie.
+- Decisión: 22221 identifica cítricos; 22210 si secano acreditado. Tras abandono, solo mantener el perfil si conserva estructura; supervisar cubierta actual.
+- Evidencia: Régimen hídrico real, estructura, fecha y fuente; no inferir por especie.
 
 ### 232 · Frutal no cítrico
 
-- Familias CLC: 222. Inicial: 22210. Estado: Condicionada.
-- Alternativas SNCZI: 22210, 22223, 22222.
-- P₀ <3 %: 75–95 / 34–42 / 19–22 / 14–15; ≥3 %: 62–80 / 28–34 / 15–19 / 10–14.
-- Decisión: 22210 si secano, 22223 otros frutales regados, 22222 tropicales. La especie y el riego son condiciones, no se deducen del código.
-- Evidencia: Especie, régimen hídrico y ocupación de suelo entre filas.
+- Familias CLC: 222,311. Inicial: 22210. Estado: Condicionada.
+- Alternativas SNCZI: 22210, 22223, 22222, 31100.
+- P₀ <3 %: 75–95 / 34–47 / 19–31 / 14–23; ≥3 %: 62–90 / 28–47 / 15–31 / 10–23.
+- Decisión: 22210 si secano, 22223 otros frutales regados, 22222 tropicales. Copernicus excluye algarrobo de 222; 31100 solo con especie y estructura de frondosa espesa acreditadas. Tras abandono revisar cubierta.
+- Evidencia: Especie, régimen, cubierta, geometría, fecha y fuente; CLC2018 311 no prueba 31100.
 
 ### 233 · Viñedo
 
@@ -196,7 +196,7 @@ Orden de P₀ en los rangos: A / B / C / D, mm. «Inicial» indica una hipótesi
 - Familias CLC: 222. Inicial: 22200. Estado: Condicionada.
 - Alternativas SNCZI: 22200, 22210, 22223.
 - P₀ <3 %: 75–95 / 34–42 / 19–22 / 14–15; ≥3 %: 62–80 / 28–34 / 15–19 / 10–14.
-- Decisión: 22200 es una aproximación genérica a cultivos permanentes distintos de olivar/viña/frutal; 22210 o 22223 si el régimen está confirmado.
+- Decisión: 22200 es una hipótesis genérica para otros leñosos; 22210/22223 si se identifica el cultivo y régimen. 241 nativo no identifica la asociación CLC 24100; revisar abandono.
 - Evidencia: Especie y régimen. Plantación forestal para madera no es cultivo leñoso agrícola.
 
 ### 236 · Combinación de cultivos leñosos

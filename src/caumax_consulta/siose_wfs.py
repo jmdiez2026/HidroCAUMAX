@@ -44,7 +44,7 @@ XLINK = '{http://www.w3.org/1999/xlink}href'
 CATALOG = {
 111:('Casco','11100 11200'),112:('Ensanche','11200 11100'),113:('Discontinuo','11200 11210 11220 11100'),114:('Zona verde urbana','14100'),
 121:('Instalación agrícola o ganadera','12100-granjas 12100'),122:('Instalación forestal','12100 12120 21100-viveros'),123:('Extracción minera','13100 13200'),130:('Industrial','12110'),140:('Servicio dotacional','12120 14200 14210 14220 14100'),150:('Asentamiento agrícola y huerta','21210 24223 11200'),161:('Red viaria o ferroviaria','12200 12210 12220'),162:('Puerto','12300'),163:('Aeropuerto','12400 14200 14220 12100'),171:('Infraestructura de suministro','12120 12100 12110'),172:('Infraestructura de residuos','13200 12120'),
-210:('Cultivo herbáceo','21100 21210 21300 24230'),220:('Invernadero','21210 21220 21100-hortalizas-R 21100-hortalizas-N 22210 22223'),231:('Frutal cítrico','22221 22210'),232:('Frutal no cítrico','22210 22223 22222'),233:('Viñedo','22100 22110 22120'),234:('Olivar','22300 22310 22320'),235:('Otros cultivos leñosos','22200 22210 22223'),236:('Combinación de cultivos leñosos','24212 24222 24230 22100 22210 22223 22300'),240:('Prado','23100 24330'),250:('Combinación de cultivos','24230 24211 24213 24221 24223 24110 24120'),260:('Combinación de cultivos con vegetación','24310 24320 24330 24400 24410 24420'),
+210:('Cultivo herbáceo','21100 21210 21300 24230'),220:('Invernadero','21210 21220 21100-hortalizas-R 21100-hortalizas-N 22210 22223'),231:('Frutal cítrico','22221 22210'),232:('Frutal no cítrico','22210 22223 22222 31100'),233:('Viñedo','22100 22110 22120'),234:('Olivar','22300 22310 22320'),235:('Otros cultivos leñosos','22200 22210 22223'),236:('Combinación de cultivos leñosos','24212 24222 24230 22100 22210 22223 22300'),240:('Prado','23100 24330'),250:('Combinación de cultivos','24230 24211 24213 24221 24223 24110 24120'),260:('Combinación de cultivos con vegetación','24310 24320 24330 24400 24410 24420'),
 311:('Bosque de frondosas','31100 31110 31120 31130 31140 31150 31160 32410 32400-claras'),312:('Bosque de coníferas','31200 31210 31220 32420 32400-claras'),313:('Bosque mixto','31300 32430 32400-claras'),320:('Pastizal o herbazal','32100 32110 32111 32112 32121 32122 33300'),330:('Matorral','32300 32311 32312 32200 32210 32220 32320 33300'),340:('Combinación de vegetación','32400 32410 32420 32430 32100 32110 32111 32112 32121 32122 32300 32311 32312 32200 32210 32220 32320 33300'),351:('Playa, duna o arenal','33110'),352:('Roquedo','33200 33210 33220 33230 33120'),353:('Temporalmente desarbolado por incendios','33400 32400 33300'),354:('Suelo desnudo','33300 33310 33320 33330 33120'),
 411:('Zona húmeda y pantanosa','41100 32400-empantanadas'),412:('Turbera','41200'),413:('Marisma','42100'),414:('Salina','42200'),511:('Curso de agua','51110 51120'),512:('Lago o laguna','51210 52100'),513:('Embalse','51220'),514:('Lámina de agua artificial','51220 51210 51120'),515:('Mar','52300'),516:('Glaciar o nieve perpetua','33500'),
 }
@@ -68,9 +68,9 @@ CONTEXT_ONLY = {
     tagged(163): 'Verificar pista sellada y perímetro aeroportuario. Las pistas no selladas pueden corresponder a CLC 142 o 121 según actividad; el solape CLC2018 no acredita esos atributos.',
     tagged(171): 'Incluye generación, transporte, suministro y tratamiento de agua. Verificar actividad y extensión; CLC 121 no distingue los perfiles españoles.',
     tagged(172): 'Distinguir vertido sólido o líquido de planta de tratamiento y reciclaje. CLC 121/132/512 no acredita el subtipo ni agua libre; no asignar cero a las balsas de residuos.',
-    tagged(231): 'Comprobar el riego efectivo del cítrico en la fecha de observación. Ser regable no acredita riego.',
-    tagged(232): 'Verificar especie y riego efectivo. Los frutos secos se incluyen aquí. El secano inicial es una hipótesis.',
-    tagged(235): 'Identificar el leñoso y su régimen hídrico. El perfil genérico no demuestra que sea frutal.',
+    tagged(231): 'Comprobar el riego efectivo del cítrico y si conserva su estructura. Ser regable no acredita riego; abandono no declarado.',
+    tagged(232): 'Verificar especie, riego efectivo y estructura actual. Incluye frutos secos; 31100 solo si se acredita algarrobo y perfil histórico de frondosa espesa. El secano inicial es una hipótesis.',
+    tagged(235): 'Identificar el leñoso, régimen y estructura actual. El perfil genérico no demuestra que sea frutal ni asociación anual/permanente.',
     tagged(236): 'Comprobar el riego de los leñosos en la fecha de observación. El secano inicial es una hipótesis.',
     tagged(250): 'Verificar composición, riego y laboreo en la fecha de observación. Mezclar cultivos no implica mezclar secano y regadío.',
     tagged(260): 'Comprobar cultivo o pasto, riego, laboreo y uso adehesado en la fecha de observación.',
@@ -186,6 +186,8 @@ def decision_note(code, rule, note='', *, manual=False):
         raise ValueError('Justifique pista no sellada, actividad, geometría y fecha del aeródromo.')
     if code in (tagged(320), tagged(330)) and needs_justification(code, rule) and not has_user_evidence(note):
         raise ValueError('Justifique formación vegetal, cobertura, bioclima o piso, fuente, geometría y fecha del recinto.')
+    if code == tagged(232) and rule == '31100' and not has_user_evidence(note):
+        raise ValueError('Justifique especie, estructura forestal espesa, geometría, fecha y fuente del perfil 31100.')
     if note and note.strip():
         return note.strip()
     if not rule or rule not in candidate_rules(code) or needs_justification(code) or rule=='33400':
@@ -210,6 +212,8 @@ def needs_justification(code, rule=None):
             or (code in (tagged(320), tagged(330)) and rule is not None and rule != default_rule(code))
             or (code in (300, 301, 320) and rule == '33300')
             or (code == 301 and rule in ('32200', '32210', '32220', '32300', '32320'))
+            or (code in (tagged(232),224,200) and rule == '31100')
+            or (code == 241 and rule is not None)
             or (code == 102 and rule == '14210')
             or (code == 145 and rule == '12220')
             or (is_wfs_code(code) and profile_status(code) == 'required'))

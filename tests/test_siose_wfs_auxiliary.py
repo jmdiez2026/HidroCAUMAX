@@ -641,11 +641,82 @@ class AuxiliaryTests(unittest.TestCase):
         self.assertEqual([forward[c] for c in ('231','232','235')],['222','223 224','241'])
         self.assertEqual(reverse['224'],'232; 250')
         for cov,wet in [(222,['22221']),(223,['22223','22222']),(224,['22223'])]:
-            self.assertEqual(propose((cov,(31,))),(['22210'],None))
-            self.assertEqual(propose((cov,(32,))),(wet,None))
+            self.assertEqual(propose((cov,(31,))),(['22210']+(['31100'] if cov==224 else []),None))
+            self.assertEqual(propose((cov,(32,))),(wet+(['31100'] if cov==224 else []),None))
             self.assertEqual(propose((cov,(31,32)))[0],[])
         self.assertEqual(propose((231,(31,)))[1],'22110')
         self.assertEqual(propose((232,(32,)))[1],'22320')
+
+    def test_carob_is_not_automatically_dense_forest(self):
+        from caumax_consulta.siose_wfs import candidate_rules, needs_justification
+        from caumax_consulta.siose_ar_dialog import write_approved_po
+        code=tagged(232)
+        original=inv([('x',self.one,[(232,1.)])])
+        self.assertIn('31100',candidate_rules(code))
+        self.assertTrue(needs_justification(code,'31100'))
+        refined=refine_inventory(original,{'auxiliary_clc2018':data([('311',self.one)])},self.analysis)
+        key=refined[1]['x'][0][0]
+        self.assertEqual(recommend(code,context_info(key))[0],'22210')
+        self.assertEqual(refined[0],original[0])
+        for note in ('','Auxiliar WFS · CLC2018 311','Hipótesis WFS · sin fuente'):
+            with self.assertRaises(ValueError):
+                decision_note(code,'31100',note)
+        reason='Ejemplo sintético: algarrobo, frondosa espesa comprobada, fuente, geometría y fecha 2017'
+        self.assertEqual(decision_note(code,'31100',reason),reason)
+        self._check_four_groups(original,{(code,()):'31100'},((.5,[90,47,31,23]),(.75,[90,47,31,23])))
+        for native in ((224,()),(200,(31,),(),13),(241,())):
+            rule='22200' if native[0]==241 else '31100'
+            with TemporaryDirectory() as folder:
+                target=Path(folder)/'po.tif'
+                with self.assertRaisesRegex(ValueError,'justificación'):
+                    write_approved_po(None,None,None,None,({},{},{native:1.},1.),None,
+                                      {native:rule},{native:''},target,0,lambda:False)
+                self.assertFalse(target.exists())
+        mixed=inv([('x',self.one,[(232,.6),(231,.4)])])
+        self.assertEqual(refine_inventory(mixed,{'auxiliary_clc2018':data([('311',self.one)])},self.analysis),mixed)
+        self._check_four_groups(mixed,{(code,()):'31100',(tagged(231),()):'22221'},
+                                ((.5,[92,45,27.4,19.8]),(.75,[86,41.8,26.2,19.4])),fractional=True)
+
+    def test_abandoned_fruit_profiles_and_historical_decisions(self):
+        from caumax_consulta.siose_ar import candidate_keys, RULES
+        from caumax_consulta.siose_ar_dialog import write_approved_po, read_approved_rules
+        checked=set()
+        for c in (222,223,224,241):
+            key=(c,(38,))
+            original=({'x':(bytes(self.one.ExportToWkb()),10000.)},
+                      {'x':[(key,1.)]},{key:10000.},10000.)
+            for rule in candidate_keys(key):
+                if rule not in checked:
+                    r=RULES[rule]
+                    self._check_four_groups(original,{key:rule},((.5,r.flat.values),(.75,r.steep.values)))
+                    checked.add(rule)
+                with TemporaryDirectory() as folder:
+                    target=Path(folder)/'po.tif'
+                    with self.assertRaisesRegex(ValueError,'justificación'):
+                        write_approved_po(None,None,None,None,original,None,{key:rule},{key:''},
+                                          target,0,lambda:False)
+                    self.assertFalse(target.exists())
+            with TemporaryDirectory() as folder:
+                path=Path(folder)/'legacy.json'
+                path.write_text(json.dumps({'rules':[{'coverage':c,'attributes':[38],
+                    'rule':'21100-abandonadas','proposed_rules':['21100-abandonadas'],'justification':''}]}))
+                _,saved,notes=read_approved_rules(path)
+                self.assertEqual(saved[key],'21100-abandonadas')
+                with self.assertRaisesRegex(ValueError,'justificación'):
+                    write_approved_po(None,None,None,None,original,None,saved,notes,
+                                      Path(folder)/'po.tif',0,lambda:False)
+        with TemporaryDirectory() as folder:
+            path=Path(folder)/'legacy.json'
+            # Select the actual historical row identifier.
+            from caumax_consulta.internal_po_rules import options_for
+            legacy=options_for('24100')[0].key
+            path.write_text(json.dumps({'rules':[{'coverage':241,'attributes':[],
+                'rule':legacy,'proposed_rules':[legacy],'justification':''}]}))
+            _,saved,notes=read_approved_rules(path)
+            self.assertEqual(saved[(241,())],legacy)
+            with self.assertRaisesRegex(ValueError,'justificación'):
+                write_approved_po(None,None,None,None,({},{},{(241,()):1.},1.),None,saved,notes,
+                                  Path(folder)/'po.tif',0,lambda:False)
 
     def test_fruit_declaration_is_not_observed_irrigation(self):
         for code,regime,initial in [(231,'S','22221'),(232,'R','22210'),(235,'S','22200')]:

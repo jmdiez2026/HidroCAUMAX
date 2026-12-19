@@ -471,6 +471,33 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 self.assertEqual(selected,{key:'32300'})
                 self.assertEqual(notes[key],reason)
 
+    def test_siose_fruit_exception_review_in_both_modes(self):
+        from caumax_consulta.siose_ar_dialog import review
+        from caumax_consulta.siose_wfs import tagged
+        from qgis.PyQt.QtWidgets import QDialog, QTableWidget, QDialogButtonBox, QMessageBox
+        for key in ((224,(38,)),(tagged(232),())):
+            inventory=({}, {}, {key:10000.},10000.)
+            reason='Ejemplo sintético: algarrobo, estructura de frondosa espesa, fuente y fecha 2017'
+            def inspect(dlg):
+                table=dlg.findChild(QTableWidget)
+                box,field=table.cellWidget(0,3),table.cellWidget(0,5)
+                box.setCurrentIndex(box.findData('22210'))
+                field.setText('Fuente de frutal de secano')
+                box.setCurrentIndex(box.findData('31100'))
+                self.assertEqual(field.text(),'')
+                self.assertTrue(field.property('required'))
+                with patch.object(QMessageBox,'warning'):
+                    dlg.findChild(QDialogButtonBox).button(QDialogButtonBox.Ok).click()
+                    self.assertNotEqual(dlg.result(),QDialog.Accepted)
+                field.setText(reason)
+                dlg.findChild(QDialogButtonBox).button(QDialogButtonBox.Ok).click()
+                return dlg.result()
+            for dialog in self.dialogs:
+                with self.subTest(key=key,source=dialog.query.source_kind),patch.object(QDialog,'exec_',inspect):
+                    notes={}
+                    self.assertEqual(review(dialog,inventory,notes),{key:'31100'})
+                    self.assertEqual(notes[key],reason)
+
     def test_siose_grass_shrub_review_in_both_modes(self):
         from caumax_consulta.siose_ar_dialog import review
         from caumax_consulta.siose_wfs import tagged
