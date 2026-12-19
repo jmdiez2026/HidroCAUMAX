@@ -20,6 +20,14 @@ CONTEXT={
 210:'Secano/regadío, cultivo, barbecho/abandono y laboreo R/N',220:'Cultivo forzado 36: comprobar impermeabilización real; la clase no define el P₀ de la cubierta',231:'Régimen hídrico 31/32',232:'Especie y régimen hídrico',233:'Régimen 31/32',234:'Régimen 31/32',235:'Especie y régimen hídrico',236:'Composición y régimen hídrico',240:'Prados permanentes de siega o pastoreo, incluidos lindes arbolados',250:'Mezcla de cultivos, riego, laboreo',260:'Mezcla agrícola/natural, dehesa 42, laboreo',
 311:'Caducifolias, perennifolias, plantación 40, ribera 41',312:'Coníferas; 310 solo si se verifica especie',313:'Mezcla real de frondosas y coníferas',320:'Bioclima, pastizal natural y abandono; no es prado de siega 240',330:'Densidad y bioclima del matorral',340:'Fracciones de arbolado, matorral, herbazal y suelo desnudo; no incluye mosaicos agrícolas',351:'Arenales, playas o dunas',352:'Litología, afloramiento y pendiente',353:'Incendio 47; fecha, fuente y estado de recuperación obligatorios',354:'Sustrato, erosión, vegetación escasa',411:'Tipo y permanencia del humedal',412:'Turbera',413:'Marisma',414:'Salina',511:'Curso natural o canal',512:'Lago o laguna; naturaleza y permanencia',513:'Embalse',514:'Balsa, piscina, estanque o pequeña canalización; verificar tipo',515:'Mar',516:'Glaciar o nieve perpetua',}
 
+CONTEXT.update({
+    140: 'Actividad, perímetro, jardín o deporte; CLC2018 solo como contexto',
+    150: 'Fracciones de huerta y vivienda, riego y laboreo; CLC2018 no las mide',
+    171: 'Servicio técnico, producción o depuración; CLC 121 no distingue filas',
+    172: 'Vertido sólido/líquido o tratamiento; CLC 512 no acredita agua libre',
+})
+
+
 def rows():
     """One row per WFS class and every candidate SNCZI variant in detail."""
     summary=[];detail=[]

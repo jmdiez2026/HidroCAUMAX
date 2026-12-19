@@ -232,6 +232,10 @@ def recommend(code, info):
             issue='Grado de sellado del recinto sin verificar'
         elif code in (tagged(121),tagged(122)):
             issue='Tipo de instalación sin verificar'
+        elif code in (tagged(140),tagged(171),tagged(172)):
+            issue='Actividad y superficies del recinto sin verificar'
+        elif code == tagged(150):
+            issue='Huerta y asentamiento sin desglose interno'
         elif code in (tagged(231),tagged(232),tagged(235)):
             issue='Régimen hídrico sin verificar'
         elif code in (tagged(352),tagged(354)):

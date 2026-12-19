@@ -368,6 +368,38 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 self.assertEqual(notes[fruit], prior[fruit])
                 self.assertEqual(decision_status(mixed[0], manual[mixed], notes[mixed]), 'provisional')
 
+    def test_siose_service_review_in_both_modes(self):
+        from caumax_consulta.siose_ar_dialog import review
+        from caumax_consulta.siose_wfs import tagged, decision_status
+        from qgis.PyQt.QtWidgets import QDialog
+        from json import dumps
+
+        cases = ((140, '141', '14100', '12120'),
+                 (150, '242', '24223', '21210-R'),
+                 (171, '121', '12110', '12120'),
+                 (172, '121', '12120', '13200'))
+        old, defaults = {}, {}
+        for code, family, previous, default in cases:
+            info = dict(detail='CLC2018 ' + family, candidate_rules=[previous],
+                        temporal_difference=False)
+            key = (tagged(code), (), (), None, dumps(info))
+            old[key], defaults[key] = previous, default
+        inventory = ({}, {}, {key: 2500. for key in old}, 10000.)
+        for dialog in self.dialogs:
+            with self.subTest(source=dialog.query.source_kind), patch.object(
+                    QDialog, 'exec_', return_value=QDialog.Accepted):
+                notes = {}
+                prior = {key: 'Auxiliar WFS · CLC2018' for key in old}
+                automatic = review(dialog, inventory, notes, approved=old, prior_reasons=prior)
+                self.assertEqual(automatic, defaults)
+                for key, rule in automatic.items():
+                    self.assertEqual(decision_status(key[0], rule, notes[key]), 'provisional')
+                    self.assertIn('CLC2018', notes[key])
+                prior = {key: 'Ficha de prueba de actividad y cubierta, 2017' for key in old}
+                manual = review(dialog, inventory, notes, approved=old, prior_reasons=prior)
+                self.assertEqual(manual, old)
+                self.assertEqual(notes, prior)
+
     def test_tabs_show_the_same_widget_instances_with_existing_results_in_both_modes(self):
         for dialog in self.dialogs:
             with self.subTest(source=dialog.query.source_kind):

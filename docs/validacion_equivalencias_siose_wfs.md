@@ -92,16 +92,16 @@ Orden de P₀ en los rangos: A / B / C / D, mm. «Inicial» indica una hipótesi
 - Familias CLC: 121,141,142. Inicial: 12120. Estado: Condicionada.
 - Alternativas SNCZI: 12120, 14200, 14210, 14220, 14100.
 - P₀ <3 %: 6–79 / 4–32 / 3–18 / 3–13; ≥3 %: 6–79 / 4–32 / 3–18 / 3–13.
-- Decisión: 12120 para equipamientos edificados; 14100 para jardines; 14210 campos de golf; 14220 otros recintos deportivos/recreativos. La fila 14200 es general.
-- Evidencia: Uso concreto (edificio, parque, deporte); ortofoto y cartografía municipal.
+- Decisión: 12120 para equipamiento; 14100 para jardín urbano; 14210 para golf y 14220 para otro recinto deportivo/recreativo. 14200 es general, no demuestra golf.
+- Evidencia: Verificar actividad, límite funcional y superficies en fecha compatible. CLC2018 solo como contexto.
 
 ### 150 · Asentamiento agrícola y huerta
 
 - Familias CLC: 112,212,242. Inicial: 21210-R. Estado: Condicionada.
 - Alternativas SNCZI: 21210-R, 21210-N, 24223, 11200.
 - P₀ <3 %: 24–106 / 14–48 / 8–22 / 6–15; ≥3 %: 24–75 / 14–33 / 8–18 / 6–14.
-- Decisión: Huerta de regadío con asentamientos: 21210 representa la parte hortícola predominante; 24223 solo si existen cultivos anuales y permanentes. 11200 si domina la función residencial con 30–80 % de sellado.
-- Evidencia: Proporciones de huerta, frutales y edificación; CLC 242 admite casas dispersas <30 %. El valor de 21210 aproxima la clase mixta, no el P₀ del edificio.
+- Decisión: CODIIGE incluye huerta regada y vivienda dispersa. 21210 aproxima huerta herbácea; 24223 requiere anuales y permanentes regados; 11200 requiere tejido residencial y sellado 30–80 %.
+- Evidencia: Medir fracciones, riego y laboreo. CLC 242 admite casas dispersas <30 %; no mide fracciones del WFS ni distingue R/N.
 
 ### 161 · Red viaria o ferroviaria
 
@@ -132,16 +132,16 @@ Orden de P₀ en los rangos: A / B / C / D, mm. «Inicial» indica una hipótesi
 - Familias CLC: 121. Inicial: 12120. Estado: Condicionada.
 - Alternativas SNCZI: 12120, 12100, 12110.
 - P₀ <3 %: 6–12 / 4–7 / 3–5 / 3–4; ≥3 %: 6–12 / 4–7 / 3–5 / 3–4.
-- Decisión: 12120/12100 para servicios técnicos y redes; 12110 si es un complejo productor industrial. No asimilar a impermeabilización total.
-- Evidencia: Localizar tipo de instalación y terrenos asociados.
+- Decisión: 12120/12100 para servicios técnicos (incluye depuradoras); 12110 si se acredita complejo productor industrial. No equivale a sellado total.
+- Evidencia: Actividad, perímetro, pavimento, suelo y agua separados. CLC 121 no discrimina perfiles SNCZI.
 
 ### 172 · Infraestructura de residuos
 
 - Familias CLC: 121,132,512. Inicial: 13200. Estado: Condicionada.
 - Alternativas SNCZI: 13200, 12120.
 - P₀ <3 %: 6–20 / 4–11 / 3–8 / 3–6; ≥3 %: 6–20 / 4–11 / 3–8 / 3–6.
-- Decisión: 13200 para residuos sólidos y vertederos; 12120 para planta construida; las balsas líquidas requieren identificación separada.
-- Evidencia: Naturaleza sólida o líquida y sellado/impermeabilización.
+- Decisión: 13200 para depósitos sólidos o líquidos; 12120 para planta de reciclaje o tratamiento. CLC 512 es contexto, no fila candidata ni prueba de agua libre.
+- Evidencia: Verificar actividad y fecha, cubierta del vertido y vaso. No asignar cero a una balsa de residuos.
 
 ### 210 · Cultivo herbáceo
 

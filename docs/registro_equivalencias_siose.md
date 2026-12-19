@@ -401,3 +401,55 @@ Confundir continuo y discontinuo modifica localmente P₀ en 23/13/7/5 mm para A
 - Superadas 66 pruebas de SIOSE, reglas internas y equivalencias, más 12 pruebas del componente común en los diálogos IC-5.2 y SNCZI. Las comprobaciones son sintéticas y documentales. No constituyen validación hidrológica empírica.
 - [Excel v3](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.xlsx) actualiza nueve celdas de resumen y validación. [PDF v3](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.pdf) actualiza la p. 2 y conserva las otras 30 páginas idénticas al renderizar. La portada mantiene la versión base impresa.
 - Próximo conjunto propuesto para 140, 150, 171 y 172. Distinguir dotaciones, asentamientos agrícolas, infraestructuras de suministro, residuos, fracción sellada y balsas identificadas.
+
+## 19/12/2026 · CODIIGE 140, 150, 171 y 172 · Dotaciones, huertas e infraestructuras
+
+Base [f51bcdc](https://github.com/jmdiez2026/HidroCAUMAX/commit/f51bcdc429f30a8082b97d7526809049ab5c7eff), v1.0.211, matriz v3. Se comprobaron los SHA de los módulos y las matrices frente a main; se conservaron los cambios concurrentes de interfaz y de escenarios posincendio. Esta revisión es documental y de regresión sintética, no una calibración con cuencas reales.
+
+Durante la comprobación previa a la publicación, main avanzó a [4cc34fd](https://github.com/jmdiez2026/HidroCAUMAX/commit/4cc34fdfa512b2535128033437a3a330cd6c2dcc), v1.0.212, por cambios ajenos a las equivalencias. Se verificó que los ficheros objeto de esta revisión no habían cambiado; se toma ese árbol como base de publicación sin modificar los módulos nuevos ni cambiar la versión de la aplicación.
+
+### Criterio y fuentes
+
+| CODIIGE WFS 2017 | Propuesta inicial | Condiciones y límites de la equivalencia |
+|---|---|---|
+| 140 servicios y dotaciones | 12120 | La clase funcional incluye servicios comerciales, hoteles, oficinas, ocio y equipamientos públicos. 14100 requiere jardín urbano; 14210, golf; 14220, otro recinto de deporte/ocio; 14200 es la familia general, no prueba de golf. Distinguir actividad y superficie funcional. |
+| 150 asentamientos agrícolas | 21210-R | CODIIGE describe huerta irrigada, hortalizas y legumbres, a veces frutales, con vivienda dispersa. No mide la proporción de edificación frente a huerta ni el laboreo. 24223 requiere mezcla de anuales y permanentes en regadío; 11200 requiere tejido residencial discontinuo y sellado del 30–80 %. 21210-N requiere acreditar el criterio N. |
+| 171 suministro | 12120 | Incluye producción y transporte de energía, agua y fluidos, también depuración, potabilización y desalación. 12120/12100 es hipótesis de servicio técnico; 12110 requiere acreditar complejo productor industrial. La actividad no implica impermeabilización total. |
+| 172 eliminación o tratamiento de residuos | 13200 | Incluye depósitos sólidos y líquidos. Distinguir vertedero, balsa de residuos, depuración o planta de reciclaje; 12120 para tratamiento según la actividad. Una balsa de residuos no acredita agua libre ni un P₀ de cero. CLC 512 no es alternativa SNCZI de esta clase. Para instalaciones restauradas, comprobar cubierta vigente. |
+
+Las definiciones se contrastaron con el [anexo B, pp. 48–49 de la guía IDEE CODIIGE-CT v2.4](https://www.idee.es/resources/documentos/Guia_transformacion_CODIIGE-CT.pdf). Las directrices internacionales de [CLC 121](https://land.copernicus.eu/content/corine-land-cover-nomenclature-guidelines/html/index-clc-121.html), [CLC 132](https://land.copernicus.eu/content/corine-land-cover-nomenclature-guidelines/html/index-clc-132.html), [CLC 142](https://land.copernicus.eu/content/corine-land-cover-nomenclature-guidelines/html/index-clc-142.html), [CLC 242](https://land.copernicus.eu/content/corine-land-cover-nomenclature-guidelines/html/index-clc-242.html) y [CLC 212](https://land.copernicus.eu/content/corine-land-cover-nomenclature-guidelines/html/index-clc-212.html) distinguen el uso funcional, el regadío y los mosaicos. CLC 242 admite edificios dispersos bajo su criterio del 30 % de superficie ocupada; ello no mide la fracción de edificios ni el sellado en la geometría más detallada del WFS. CLC 132 comprende balsas de residuos líquidos y lodos, pero no plantas de depuración biológica o reciclaje clasificadas en 121.
+
+El [Manual de Fotointerpretación SIOSE AR v3.9 (IGN), pp. 4 y 7](https://www.siose.es/SIOSEtheme-theme/documentos/pdf/Manual_Fotointerpretacion_SIOSE_AR_v3.9.pdf) distingue la cobertura nativa 133 (vertederos y balsas de residuos) de 106 (balsas de agua) y 105 (piscinas). El enlace nativo existente 172→133/101/104 se conserva como conjunto indicativo, no como prueba de fracciones. Los demás enlaces nativos y todas las candidaturas históricas SNCZI permanecen sin cambios.
+
+La [guía MITECO de sistemas urbanos de drenaje sostenible, 2019, pp. 20–21](https://www.miteco.gob.es/content/dam/miteco/es/agua/temas/concesiones-y-autorizaciones/guia-adaptacion-riesgo-inundacion-sistemas-urbano-drenaje-sostenible_tcm30-533204.pdf), [Jacobson (2011), revisión de impactos hidrológicos de impermeabilización](https://www.epa.gov/system/files/documents/2025-10/jacobson-2011-identificationquantificationhydrologicalimpactsimperviousnessurbancatchments.pdf) y [Roy y Shuster (2009), conectividad impermeable](https://media.clear.uconn.edu/projects/TMDL/library/papers/RoyShuster_2009.pdf) sustentan que uso urbano no equivale a fracción impermeable efectiva. La conectividad y la disposición de superficies también importan. No se utilizan estos trabajos para recalibrar P₀ ni inferir porcentajes sin datos.
+
+**Evidencia admisible:** geometría y fecha compatibles, actividad comprobada, fracciones de composición o medición de cubiertas, régimen hídrico y laboreo si procede. La clasificación CLC2018 es contexto a 1:100.000, no resolución de estas alternativas en el recinto WFS 2017, aunque el solape geométrico sea completo. La ortofoto y los atributos nativos pueden apoyar la supervisión; un WMS visual no declara atributos. Las cuatro clases quedan condicionadas con hipótesis provisional de cálculo, no exactas.
+
+### P₀ histórico y sensibilidad
+
+Valores en mm, A/B/C/D, de la tabla 2 del anejo II de la [Guía SNCZI](https://www.miteco.gob.es/content/dam/miteco/es/agua/publicaciones/guia_snczi_baja_optimizada_tcm30-422920.pdf), contrastados con las filas implementadas. R/N son perfiles de laboreo del motor, no atributos suministrados por CODIIGE 150.
+
+| Perfil | Pendiente menor del 3 % | Pendiente igual o superior al 3 % |
+|---|---|---|
+| 12120, 12100 | 6 / 4 / 3 / 3 | 6 / 4 / 3 / 3 |
+| 12110 | 12 / 7 / 5 / 4 | 12 / 7 / 5 / 4 |
+| 14100, 14220 | 53 / 23 / 14 / 10 | 53 / 23 / 14 / 10 |
+| 14200, 14210 | 79 / 32 / 18 / 13 | 79 / 32 / 18 / 13 |
+| 21210-R | 47 / 25 / 16 / 13 | 37 / 20 / 12 / 9 |
+| 21210-N | 47 / 25 / 16 / 13 | 42 / 23 / 14 / 11 |
+| 24223 | 106 / 48 / 22 / 15 | 75 / 33 / 18 / 14 |
+| 11200 | 24 / 14 / 8 / 6 | 24 / 14 / 8 / 6 |
+| 13200 | 20 / 11 / 8 / 6 | 20 / 11 / 8 / 6 |
+
+La amplitud máxima menos mínima de las candidaturas es 73/28/15/10 mm para 140; para 150, 82/34/14/9 mm con pendiente inferior al 3 % y 51/19/10/8 mm con pendiente igual o superior al 3 %; para 171, 6/3/2/1 mm; para 172, 14/7/5/3 mm. El cambio de P₀ medio es la diferencia local multiplicada por la fracción de superficie afectada si el resto permanece constante. No representa incertidumbre estadística ni error medido. La [modificación oficial de 2018 de la 5.2-IC](https://www.boe.es/buscar/doc.php?id=BOE-A-2018-7489) no enumera cambios para estas filas; no se sustituye la tabla histórica.
+
+### Modificación comprobada
+
+En la base, CLC 141 podía cambiar automáticamente 140 a 14100, y CLC 112/242 convertía 150 a 11200/24223; CLC 121 podía promover 172 a 12120. Un solape total no resuelve el uso ni la composición. Se protegen las cuatro clases como contextuales en el motor WFS: conservan la propuesta inicial y el estado provisional, guardan las candidaturas y el indicio, y requieren supervisión para promover la equivalencia. Se revisan recomendaciones de automatismos anteriores manteniendo las decisiones expresamente documentadas y las hipótesis manuales. No se cambian valores tabulares, clasificación A–D ni el motor CLC nativo.
+
+### Verificación y continuación
+
+- 68 pruebas del núcleo (SIOSE, auxiliares, CLC, reglas internas), incluyendo los diez cruces de familia CLC2018, un mosaico mixto y los 14 perfiles candidatos evaluados a 2 % y 3 % en los cuatro grupos.
+- 13 pruebas de interfaz ejecutadas; 12 superadas, incluido el caso nuevo en ambos diálogos IC-5.2/SNCZI, con restauración de propuestas provisionales antiguas y conservación de decisiones documentadas. La prueba general de pestañas falla en ambos modos por el nombre accesible de HYSOGs de la base v1.0.211: el código añade «(250x250m)», la expectativa anterior no lo incluye. No se modifica esa interfaz en esta revisión.
+- [Excel v3](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.xlsx): 12 celdas descriptivas actualizadas, sin cambios de valores numéricos; las 46 filas de resumen y 46 de validación cotejadas con el código. Se mantienen 178 alternativas WFS, 62 coberturas y 179 alternativas nativas. [PDF v3](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.pdf): página 3 actualizada y las otras 30 páginas idénticas al renderizar. Se conserva la versión base impresa.
+- Avance técnico-documental estimado: 85 %, no proporción de clases inequívocas ni validación empírica. Esta última sigue aplazada. Próxima revisión propuesta: 161, 162 y 163, separando infraestructura lineal, recintos ferroviarios, muelles, láminas de agua portuarias y mezclas pavimentadas de aeropuertos.

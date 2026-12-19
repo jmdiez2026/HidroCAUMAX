@@ -188,6 +188,50 @@ class AuxiliaryTests(unittest.TestCase):
                     self.assertEqual(refined[0],original[0])
                     self.assertEqual(sum(refined[2].values()),10000.)
 
+    def test_service_complex_clc_family_is_only_context(self):
+        cases = {140: ('12120', ('121', '141', '142')),
+                 150: ('21210-R', ('112', '212', '242')),
+                 171: ('12120', ('121',)),
+                 172: ('13200', ('121', '132', '512'))}
+        for code, (default, families) in cases.items():
+            original = inv([('x', self.one, [(code, 1.)])])
+            for family in families:
+                with self.subTest(code=code, family=family):
+                    refined = refine_inventory(original, {'auxiliary_clc2018': data([(family, self.one)])}, self.analysis)
+                    key = refined[1]['x'][0][0]
+                    info = context_info(key)
+                    self.assertIn('CLC2018 ' + family, info['detail'])
+                    rule, note = recommend(key[0], info)
+                    self.assertEqual(rule, default)
+                    self.assertEqual(decision_status(key[0], rule, note), 'provisional')
+                    self.assertEqual(decision_status(key[0], rule, 'Auxiliar WFS · anterior'), 'provisional')
+                    self.assertEqual(refined[0], original[0])
+                    self.assertEqual(sum(refined[2].values()), 10000.)
+                    if code == 172 and family == '512':
+                        self.assertTrue(info['conflict'])
+                        self.assertNotIn('51220', info.get('candidate_rules', []))
+        # A mixed WFS polygon still has no component-specific geometry.
+        original = inv([('x', self.one, [(150, .6), (140, .4)])])
+        refined = refine_inventory(original, {'auxiliary_clc2018': data([('242', self.one)])}, self.analysis)
+        self.assertEqual(refined, original)
+
+    def test_service_complex_profiles_all_groups_and_slope_bands(self):
+        from caumax_consulta.siose_wfs import candidate_rules
+        from caumax_consulta.siose_ar import RULES
+        flat = {'12120': [6,4,3,3], '12100': [6,4,3,3], '12110': [12,7,5,4],
+                '14100': [53,23,14,10], '14220': [53,23,14,10],
+                '14200': [79,32,18,13], '14210': [79,32,18,13],
+                '11200': [24,14,8,6], '13200': [20,11,8,6],
+                '21210-R': [47,25,16,13], '21210-N': [47,25,16,13], '24223': [106,48,22,15]}
+        steep = dict(flat, **{'21210-R': [37,20,12,9], '21210-N': [42,23,14,11], '24223': [75,33,18,14]})
+        for code in (140, 150, 171, 172):
+            original = inv([('x', self.one, [(code, 1.)])])
+            for rule in candidate_rules(tagged(code)):
+                with self.subTest(code=code, rule=rule):
+                    self.assertEqual(list(RULES[rule].flat.values), flat[rule])
+                    self.assertEqual(list(RULES[rule].steep.values), steep[rule])
+                    self._check_four_groups(original, {(tagged(code), ()): rule}, ((.5, flat[rule]), (.75, steep[rule])))
+
     def test_urban_profiles_four_soil_groups_and_slope_bands(self):
         from caumax_consulta.siose_wfs import candidate_rules
         from caumax_consulta.siose_ar import RULES
