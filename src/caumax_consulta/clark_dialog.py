@@ -224,7 +224,11 @@ class ClarkDialog(QDialog):
         self.c.setDecimals(3);self.c.setRange(.01,100.);self.c.setSingleStep(.05);self.c.setValue(.213)
         self.c.setToolTip('Coeficiente adimensional C de K = C · Tc. 0,213 es una hipótesis inicial, no una calibración HEC.')
         self.r=QDoubleSpinBox();self.r.setDecimals(3);self.r.setRange(0.,1000000.);self.r.setSuffix(' h')
-        for spin in (self.tc,self.c,self.r):spin.setLocale(QLocale(QLocale.Spanish,QLocale.Spain))
+        self.po_threshold=QDoubleSpinBox();self.po_threshold.setObjectName('HidroCAUMAXClarkRunoffThreshold')
+        self.po_threshold.setDecimals(2);self.po_threshold.setRange(0.,10000.);self.po_threshold.setSingleStep(.5)
+        self.po_threshold.setSuffix(' mm');self.po_threshold.setKeyboardTracking(False)
+        self.po_threshold.setToolTip('P₀ medio de la fuente seleccionada, editable. Clark y Clark-D8 aplican este umbral uniforme. ModClark distribuido conserva el P₀ propio de cada celda; este valor representa su media de cuenca y no sustituye el ráster.')
+        for spin in (self.tc,self.c,self.r,self.po_threshold):spin.setLocale(QLocale(QLocale.Spanish,QLocale.Spain))
         self.r.setReadOnly(True);self.r.setButtonSymbols(QAbstractSpinBox.NoButtons)
         self.r.setToolTip('K es el coeficiente de almacenamiento de Clark (h). A mayor K, más lenta es la recesión. K = C · Tc.')
         self._sync=False
@@ -241,7 +245,7 @@ class ClarkDialog(QDialog):
         self.iso.setToolTip('Tc dividido entre el intervalo de lluvia, redondeado al entero más próximo.')
         parameters=QGridLayout();parameters.setVerticalSpacing(1)
         self.tc.setToolTip('Tiempo de concentración de Análisis Cuenca, editable en horas.')
-        for col,(name,control) in enumerate((('Tc (h)',self.tc),('Coeficiente C',self.c),('K = C · Tc',self.r))):
+        for col,(name,control) in enumerate((('Tc (h)',self.tc),('Coeficiente C',self.c),('K = C · Tc',self.r),('Umbral P₀',self.po_threshold))):
             parameters.addWidget(QLabel(name),0,col);parameters.addWidget(control,1,col);parameters.setColumnStretch(col,1)
         form.addLayout(parameters,1,0,1,4)
         for date in (self.start,self.end):
@@ -393,6 +397,7 @@ class ClarkDialog(QDialog):
         self.storm_mode.currentIndexChanged.connect(self._storm_mode_changed)
         for control in (self.tc,self.c):
             control.valueChanged.connect(self._update_storage)
+        self.po_threshold.valueChanged.connect(self.invalidate)
         for control in (self.dt,self.iso):
             control.valueChanged.connect(self.invalidate)
         for control in (self.start,self.end):control.dateChanged.connect(self._period_changed)
@@ -490,6 +495,8 @@ class ClarkDialog(QDialog):
             self.run.setEnabled(False);return
         self._updating=True;self._context=c
         self.tc.setValue(c.tc or 0.)
+        self.po_threshold.setValue(c.po_mean if c.po_mean is not None else 0.)
+        self.po_threshold.setEnabled(c.po_mean is not None)
         self._update_storage()
         self.storm_summary.setText(c.storm_label)
         self.run.setEnabled(c.po_mean is not None)
@@ -735,6 +742,8 @@ class ClarkDialog(QDialog):
             if not selected:raise ValueError('Seleccione un método.')
             if 'modclark_ki' in selected and not c.po_path:raise ValueError('Falta el ráster P₀ de la consulta.')
             tc,r=self.tc.value(),self._storage_hours()
+            po_value=self.po_threshold.value()
+            if not math.isfinite(po_value) or po_value<0:raise ValueError('El umbral P₀ debe ser finito y no negativo.')
             if tc<=0 or r<=0:raise ValueError('Indique Tc y K positivos.')
             ends,depths,label=self.storm_data()
             event=Event(self._instant(),self._simulation_end(),self._step_seconds(),ends,depths)
@@ -754,7 +763,7 @@ class ClarkDialog(QDialog):
                     if 'modclark_ki' in selected:
                         read_po_grid(grid,c.po_path,cancelled=task.isCanceled)
                         options['po_cells']=grid.po[grid.mask]
-                result=solve(event,c.area,tc,r,c.po_mean,selected,**options,
+                result=solve(event,c.area,tc,r,po_value,selected,**options,
                              cancelled=task.isCanceled,progress=lambda v:task.setProgress(45+v*.55))
                 return result,grid,c,label
             def done(error,out=None):

@@ -1,3 +1,12 @@
+# HidroCAUMAX 1.0.252 · Umbral P₀ editable en Clark / ModClark (19/12/2026)
+
+- Se añade «Umbral P₀» en «Configuración del modelo», con dos decimales, unidad mm y flechas de incremento/decremento de 0,50 mm.
+- Al seleccionar una cuenca, el campo toma automáticamente el P₀ medio de la fuente activa de Análisis Cuenca. Si no hay P₀ válido, se muestra 0,00 y el control queda deshabilitado.
+- El valor editable se pasa como P₀ escalar a `solve`; Clark estándar HEC y Clark-D8 aplican ese umbral uniforme. Se valida como finito y no negativo.
+- ModClark distribuido conserva el P₀ rasterizado por celda y calcula su media espacial propia; el campo escalar no sustituye ni homogeneiza el ráster. El tooltip explica esta distinción.
+- Modificar P₀ invalida el cálculo vigente. El P₀ usado queda registrado en los metadatos y resultados.
+- Se amplían las pruebas para el valor inicial, dos decimales y la aplicación independiente del P₀ escalar en Clark frente al P₀ distribuido de ModClark.
+
 # HidroCAUMAX 1.0.251 · Identificación de cuenca y actualización (19/12/2026)
 
 - La etiqueta «Cuenca de Análisis Cuenca» se simplifica a «Cuenca de Análisis».
