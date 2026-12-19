@@ -556,7 +556,7 @@ class SioseControls:
                     # the embedded, offline cache from a portable project.
                     pass
             if path is None:
-                path=fetch(expanded(analysis,context),cache,task.isCanceled)
+                path=fetch(expanded(analysis,context),cache,task.isCanceled,task.setProgress)
                 pair=load_pair(path,analysis,context,task.isCanceled)
             ring=pair[1] if metres else None
             keys=set(pair[0][2]) | (set(ring[2]) if ring else set())
@@ -759,7 +759,7 @@ class SioseControls:
                         return cache,load_pair(cache,analysis,metres,task.isCanceled)
                     except (OSError,ValueError,TypeError,KeyError):
                         pass
-                path=fetch(expanded(analysis,metres),results_directory('SioseWFS',create=True),task.isCanceled)
+                path=fetch(expanded(analysis,metres),results_directory('SioseWFS',create=True),task.isCanceled,task.setProgress)
                 return path,load_pair(path,analysis,metres,task.isCanceled)
             outcome=_run(self.parent,'Consultando SIOSE AR 2017 · WFS…',prepare)
             if not outcome:
@@ -960,7 +960,7 @@ class SioseControls:
                 from .storage_layout import results_directory
                 path=self.path
                 if 'SIOSE_AR_WFS_' in Path(path).name:
-                    path=str(fetch(expanded(a,metres),results_directory('SioseWFS',create=True),t.isCanceled))
+                    path=str(fetch(expanded(a,metres),results_directory('SioseWFS',create=True),t.isCanceled,t.setProgress))
                 return path,load_pair(path,a,metres,t.isCanceled)
             response=_run(self.parent,'Recalculando la franja…',load_context)
             if not response: return

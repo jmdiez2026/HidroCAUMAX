@@ -1,3 +1,11 @@
+# HidroCAUMAX 1.0.203 · Robustez de la consulta WFS SIOSE AR (19/12/2026)
+
+- Reintentos acotados con espera progresiva ante errores transitorios HTTP (408, 429, 500, 502, 503, 504) y fallos de conexión.
+- Subdivisión adaptativa de teselas cuando una consulta falla repetidamente. Se guardan las teselas completas y se reutilizan al repetir la misma extensión; nunca se publica un inventario incompleto como completo.
+- Progreso de la descarga comunicado al gestor de tareas de QGIS, diagnóstico con tesela y paginación, y límite global de consulta ampliado a 360 segundos.
+- Se preservan las revisiones de equivalencias y criterios de supervisión ya presentes en main. No se altera la metodología de P₀.
+- Pruebas simuladas de reintento HTTP 503, subdivisión y reanudación; pendiente la validación con QGIS y el WFS real del IGN.
+
 # HidroCAUMAX 1.0.202 · Criterios de suelo en una fila (18/12/2026)
 
 - La tabla inferior también se inicia en IGME. Ambas fuentes muestran solo A, B, C y D. En el recorte derivado HYSOGs los duales pasan a D sin alterar la fuente.

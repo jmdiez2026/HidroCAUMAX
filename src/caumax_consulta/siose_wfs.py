@@ -11,6 +11,8 @@ from collections import defaultdict
 from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
+from urllib.error import HTTPError, URLError
+from http.client import IncompleteRead, RemoteDisconnected
 import hashlib
 import json
 import math
@@ -235,7 +237,7 @@ def parse_page(payload,cancelled):
     matched=root.get('numberMatched','unknown')
     return records, None if matched=='unknown' else int(matched)
 
-def fetch(analysis,folder,cancelled=lambda:False):
+def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None):
     bounds=bounds_for(analysis)
     # Tile bounding boxes (about 4–5 km) to bound the number of polygons per call.
     key=hashlib.sha256(repr(bounds).encode()).hexdigest()[:24]
@@ -250,16 +252,18 @@ def fetch(analysis,folder,cancelled=lambda:False):
     lat0,lon0,lat1,lon1=bounds
     rows=max(1,math.ceil((lat1-lat0)/.045)); cols=max(1,math.ceil((lon1-lon0)/.055))
     if rows*cols>256: raise ValueError('Cuenca demasiado extensa para consulta SIOSE AR WFS; utilice GeoPackage.')
-    deadline=time.monotonic()+240; features={}; requests=0; total_bytes=0
-    for y in range(rows):
-        for x in range(cols):
-            tile=(lat0+(lat1-lat0)*y/rows,lon0+(lon1-lon0)*x/cols,lat0+(lat1-lat0)*(y+1)/rows,lon0+(lon1-lon0)*(x+1)/cols)
-            start=0; tile_ids=set()
-            while True:
-                _check(cancelled); requests+=1
-                remaining=deadline-time.monotonic()
-                if remaining<=0 or requests>512: raise RuntimeError('Tiempo o número de consultas WFS agotado.')
-                query={'SERVICE':'WFS','VERSION':'2.0.0','REQUEST':'GetFeature','TYPENAMES':'lcv:LandCoverUnit','BBOX':','.join(map(str,tile))+',urn:ogc:def:crs:EPSG::4258','COUNT':500,'STARTINDEX':start}
+    deadline=time.monotonic()+360; features={}; requests=0; total_bytes=0
+    partial=folder/f'.SIOSE_AR_WFS_{key}_tiles'
+    partial.mkdir(exist_ok=True)
+    class TemporaryFailure(RuntimeError): pass
+    def page(tile,start):
+        nonlocal requests,total_bytes
+        query={'SERVICE':'WFS','VERSION':'2.0.0','REQUEST':'GetFeature','TYPENAMES':'lcv:LandCoverUnit','BBOX':','.join(map(str,tile))+',urn:ogc:def:crs:EPSG::4258','COUNT':500,'STARTINDEX':start}
+        for attempt in range(3):
+            _check(cancelled); requests+=1
+            remaining=deadline-time.monotonic()
+            if remaining<=0 or requests>512: raise RuntimeError('Límite WFS agotado; las teselas completas se conservan para reanudar.')
+            try:
                 with urlopen(Request(URL+'?'+urlencode(query),headers={'User-Agent':'HidroCAUMAX QGIS','Accept':'application/gml+xml'}),timeout=min(35,remaining)) as response:
                     body=bytearray()
                     while True:
@@ -267,22 +271,71 @@ def fetch(analysis,folder,cancelled=lambda:False):
                         chunk=response.read(128*1024)
                         if not chunk: break
                         body.extend(chunk); total_bytes+=len(chunk)
-                        if len(body)>64*1024**2 or total_bytes>384*1024**2 or time.monotonic()>deadline:
-                            raise RuntimeError('Descarga WFS SIOSE AR demasiado grande o lenta.')
-                data,matched=parse_page(bytes(body),cancelled)
-                if tile_ids.intersection(data): raise RuntimeError('Paginación WFS repetida; se rechaza la descarga parcial.')
-                tile_ids.update(data)
-                for pid,entry in data.items():
-                    if features.setdefault(pid,entry)!=entry: raise RuntimeError('Polígonos WFS contradictorios entre teselas.')
-                start+=len(data)
-                if matched is not None:
-                    if start==matched: break
-                    if start>matched or not data: raise RuntimeError('Paginación WFS incompleta.')
-                elif not data or len(data)<500: break
+                        if total_bytes>384*1024**2 or time.monotonic()>deadline:
+                            raise RuntimeError('Límite de descarga WFS agotado; puede reanudar.')
+                        if len(body)>64*1024**2: raise TemporaryFailure('Página WFS demasiado grande.')
+                return parse_page(bytes(body),cancelled)
+            except HTTPError as exc:
+                if exc.code not in (408,429,500,502,503,504): raise
+                failure=f'HTTP {exc.code}: {exc.reason}'
+                exc.close()
+            except (URLError,TimeoutError,IncompleteRead,RemoteDisconnected,TemporaryFailure) as exc:
+                failure=str(exc)
+            if attempt<2:
+                until=min(deadline,time.monotonic()+2**(attempt+1))
+                while time.monotonic()<until:
+                    _check(cancelled); time.sleep(.2)
+        raise TemporaryFailure(f'{failure}; tesela {tile}, STARTINDEX={start}, 3 intentos')
+    completed=0.0
+    def merge(data):
+        for pid,entry in data.items():
+            if features.setdefault(pid,entry)!=entry: raise RuntimeError('Polígonos WFS contradictorios entre teselas.')
+    def tile_fetch(tile,depth,weight):
+        nonlocal completed
+        _check(cancelled)
+        token=hashlib.sha256(repr(tile).encode()).hexdigest()[:24]
+        checkpoint=partial/(token+'.json')
+        data=None
+        if checkpoint.is_file():
+            try:
+                saved=json.loads(checkpoint.read_text(encoding='utf-8'))
+                if saved.get('format')==FORMAT and tuple(saved.get('bounds',()))==tile and isinstance(saved.get('features'),dict):
+                    data=saved['features']
+            except (ValueError,OSError,TypeError): pass
+        if data is None:
+            data={}; start=0; expected=None
+            try:
+                while True:
+                    batch,matched=page(tile,start)
+                    if matched is not None:
+                        if expected is not None and matched!=expected: raise RuntimeError('Número de polígonos WFS cambiante.')
+                        expected=matched
+                    if data.keys() & batch.keys(): raise RuntimeError('Paginación WFS repetida; se rechaza la descarga parcial.')
+                    data.update(batch); start+=len(batch)
+                    if expected is not None:
+                        if start==expected: break
+                        if start>expected or not batch: raise RuntimeError('Paginación WFS incompleta.')
+                    elif len(batch)<500: break
+            except TemporaryFailure as exc:
+                if depth>=2 or time.monotonic()>=deadline:
+                    raise RuntimeError(f'WFS SIOSE AR no disponible: {exc}. Se conservan las teselas completas; vuelva a intentar el cálculo.') from exc
+                a,b,c,d=tile; m=(a+c)/2; n=(b+d)/2
+                for child in ((a,b,m,n),(a,n,m,d),(m,b,c,n),(m,n,c,d)):
+                    tile_fetch(child,depth+1,weight/4)
+                return
+            _save_cache(checkpoint,{'format':FORMAT,'bounds':tile,'features':data},cancelled)
+        merge(data); completed+=weight; progress(min(90,90*completed/(rows*cols)))
+    progress(0)
+    for y in range(rows):
+        for x in range(cols):
+            tile=(lat0+(lat1-lat0)*y/rows,lon0+(lon1-lon0)*x/cols,lat0+(lat1-lat0)*(y+1)/rows,lon0+(lon1-lon0)*(x+1)/cols)
+            tile_fetch(tile,0,1)
     if not features: raise ValueError('El WFS no contiene cubiertas en la cuenca.')
     record={'format':FORMAT,'source':URL,'year':2017,'bounds':bounds,'features':features}
     record=_enrich(analysis,record,cancelled,deadline)
-    return _save_cache(target,record,cancelled)
+    result=_save_cache(target,record,cancelled)
+    progress(100)
+    return result
 
 
 def _enrich(analysis,record,cancelled,deadline):
