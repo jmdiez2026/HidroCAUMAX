@@ -6,21 +6,24 @@ CODIIGE classes are activity complexes, not native cover codes at all.
 The native catalogue and WFS descriptions are documented by IGN.
 """
 from .siose_wfs import CATALOG, candidate_rules, default_rule, tagged, profile_status
-from .siose_ar import NAMES, RULES, candidate_keys, POOL_GUIDANCE, SALT_GUIDANCE, GREEN_GUIDANCE, RAIL_GUIDANCE, VEGETATION_GUIDANCE, WOODY_GUIDANCE, ASSOCIATED_CROPS, HORTICULTURE_GUIDANCE, PROTECTED_GUIDANCE, SPECIAL_CROP_GUIDANCE, CROPS, FOREST_COVERS, FOREST_GUIDANCE, MULTIFUNCTION_GUIDANCE, DEHESA_GUIDANCE
+from .siose_ar import NAMES, RULES, candidate_keys, POOL_GUIDANCE, SALT_GUIDANCE, GREEN_GUIDANCE, RAIL_GUIDANCE, VEGETATION_GUIDANCE, WOODY_GUIDANCE, ASSOCIATED_CROPS, HORTICULTURE_GUIDANCE, PROTECTED_GUIDANCE, SPECIAL_CROP_GUIDANCE, CROPS, FOREST_COVERS, FOREST_GUIDANCE, MULTIFUNCTION_GUIDANCE, DEHESA_GUIDANCE, RURAL_GUIDANCE, OPEN_URBAN_GUIDANCE, ARTIFICIAL_STATE_GUIDANCE
 
 # Candidate native covers; attributes/uses are needed for refinement.
 # CODIIGE-CT Annex B includes nut crops (native 224) in 232, not residual 235.
 NATIVE = {
-111:'101 104 111',112:'101 102 104 111',113:'101 102 104 121 122',114:'102',
+111:'101 104 111',112:'101 102 104 111',113:'101 102 104 121',114:'102',
 121:'101 104 111 121',122:'101 104 111 200 210',123:'132 133 101 104 111',130:'101 104 111',140:'101 102 104 112',150:'101 102 104 111 144 200 210 222 223 224 280',161:'140 141 142 143 144 145',162:'101 104 111 511 513 523',163:'101 104 111 300',171:'101 104 111',172:'133 101 104',
 210:'200 210 280',220:'200 210 222 223 224 231 232 241 251 252 253 254 255 256 257 258 259 260 280',231:'222',232:'223 224',233:'231',234:'232',235:'200 241',236:'251 252 253 254 255 256 257 258 259 260',240:'290',250:'200 210 222 223 224 231 232 241 251 252 253 254 255 256 257 258 259 260 280 290',260:'200 210 290 300 301 302 310 320',
-311:'310 312 313',312:'316 310',313:'310 312 313 316',320:'300',330:'320 301',340:'301 302 310 312 313 316 320 300',351:'331',352:'330 351 354',353:'300 310 312 313 316 320 330',354:'330 121 122',411:'400',412:'412',413:'421',414:'423',511:'511 515',512:'513',513:'514',514:'105 106 515',515:'523',516:'335',}
+311:'310 312 313',312:'316 310',313:'310 312 313 316',320:'300',330:'320 301',340:'301 302 310 312 313 316 320 300',351:'331',352:'330 351 354',353:'300 310 312 313 316 320 330',354:'330',411:'400',412:'412',413:'421',414:'423',511:'511 515',512:'513',513:'514',514:'105 106 515',515:'523',516:'335',}
 CONTEXT={
 111:'Sellado real del recinto: >80 % para 11100; CLC2018 no basta',112:'Sellado real del recinto: 30–80 % para 11200; CLC2018 no basta',113:'Sellado real y espacios abiertos; CLC2018 no distingue 11200/11210/11220',114:'Zona verde artificial',121:'Uso de parcela ganadera o agrícola',122:'Instalación artificial de actividad forestal, incluido vivero; no bosque anexo',123:'Extracción minera',130:'Actividad industrial y grado de sellado',140:'Dotaciones, deporte y zonas verdes',150:'Huerta de regadío con asentamientos dispersos; verificar fracciones y sellado',161:'Tipo de vía y superficie asociada',162:'Uso portuario',163:'Uso aeroportuario',171:'Tipo de instalación y sellado',172:'Residuo o instalación edificada',
 210:'Secano/regadío, cultivo, barbecho/abandono y laboreo R/N',220:'Cultivo forzado 36: material, fracción cubierta y drenaje; no extender P₀ cero a suelo descubierto',231:'Régimen hídrico 31/32',232:'Especie y régimen hídrico',233:'Régimen 31/32',234:'Régimen 31/32',235:'200 solo con producto y estructura leñosa acreditados; 241 otros permanentes. 211/212/222 condicionadas.',236:'Composición y régimen hídrico',240:'Prados permanentes de siega o pastoreo, incluidos lindes arbolados',250:'Mezcla de cultivos, riego, laboreo',260:'Mezcla agrícola/natural, dehesa 42, laboreo',
 311:'Caducifolias, perennifolias, plantación 40, ribera 41',312:'Coníferas; 310 solo si se verifica especie',313:'Mezcla real de frondosas y coníferas',320:'Bioclima, pastizal natural y abandono; no es prado de siega 240',330:'Densidad y bioclima del matorral',340:'Fracciones de arbolado, matorral, herbazal y suelo desnudo; no incluye mosaicos agrícolas',351:'Arenales, playas o dunas',352:'Litología, afloramiento y pendiente',353:'Incendio 47; fecha, fuente y estado de recuperación obligatorios',354:'Sustrato, erosión, vegetación escasa',411:'Tipo y permanencia del humedal',412:'Turbera',413:'Marisma',414:'Salina',511:'Curso natural o canal',512:'Lago o laguna; naturaleza y permanencia',513:'Embalse',514:'Balsa, piscina, estanque o pequeña canalización; verificar tipo',515:'Mar',516:'Glaciar o nieve perpetua',}
 
 CONTEXT.update({
+    121: 'Granjas/instalaciones del sector primario: actividad, drenaje y sellado. 12100-granjas provisional; 12100 justificada. No confundir con SNE nativo; agua separada solo si está identificada.',
+    122: 'Instalaciones forestales, incluidos viveros, sin bosque anexo. 12100 provisional; 12120/21100-viveros solo justificadas. 122 nativo ZAB no indica instalación.',
+    354: 'Sustrato, erosión, vegetación escasa, relieve. No inferir suelo natural desnudo de SNE/ZAB urbanos.',
     114: 'Jardín urbano funcional; no inferir riego, compactación ni sellado',
     123: 'Extracción/primera transformación o depósito de estériles; 13200 requiere fuente, geometría y fecha',
     130: 'Uso industrial funcional; verificar sellado y cubierta en instalaciones abandonadas',
@@ -74,6 +77,12 @@ def rows():
             row[5] += ' ' + SPECIAL_CROP_GUIDANCE + ' ' + MULTIFUNCTION_GUIDANCE
         if row[0] == '302':
             row[5] = DEHESA_GUIDANCE
+        if row[0] in ('101','104','111'):
+            row[5] = RURAL_GUIDANCE + ' ' + ARTIFICIAL_STATE_GUIDANCE
+        if row[0] in ('121','122'):
+            row[5] = OPEN_URBAN_GUIDANCE
+        if row[0] == '121':
+            row[5] += ' CODIIGE 113/121 solo como componentes de un recinto funcional acreditado.'
         # A reverse link to a complex is conditional, not standalone cover.
         if '150' in row[2].split('; '):
             row[5] += ' CODIIGE 150 solo con contexto de huerta/asentamiento.'
@@ -159,6 +168,37 @@ def native_multifunction_rows():
     for sig,description in scenarios:
         c=str(sig[0]); label=f'{NAMES[c]}, {description}; supervisar'
         keys=candidate_keys(sig)
+        if not keys:
+            rows.append([c,label,'—','—','Sin propuesta; identificar cubierta',*(None,)*8,'—'])
+        for k in keys:
+            r=RULES[k]
+            rows.append([c,label,k,r.code,r.label,*r.flat.values,*r.steep.values,r.steep.tillage])
+    return rows
+
+
+def native_rural_rows():
+    """Representative parcel-use and artificial-state signatures; not inferred from WFS."""
+    scenarios = [
+        ((101,(),(1120,)), '1120, edificación agrícola'),
+        ((104,(),(1120,)), '1120, pavimento identificado'),
+        ((111,(),(1120,)), '1120, otras construcciones'),
+        ((121,(),(1120,)), '1120, SNE no sellado'),
+        ((101,(),(1200,)), '1200, instalación forestal'),
+        ((104,(),(1410,)), '1410, pavimento acuícola'),
+        ((106,(),(1410,)), '1410, balsa explícita'),
+        ((121,(),(6100,)), 'SNE, uso 6100 no prueba obra activa'),
+        ((121,(28,)), 'SNE, obra en construcción'),
+        ((122,(),(1120,)), 'ZAB, uso 1120 no resuelve la cubierta'),
+        ((122,(),(5000,)), 'ZAB, uso residencial no resuelve cubierta'),
+        ((101,(26,),(1120,)), 'infraestructura agrícola abandonada'),
+        ((111,(29,),(1200,)), 'ruinas en parcela silvícola'),
+        ((101,(26,28)), 'estados contradictorios'),
+        ((121,(29,)), 'SNE/ruinas, verificar cubierta'),
+    ]
+    rows = []
+    for sig,description in scenarios:
+        c = str(sig[0]); label = f'{NAMES[c]}, {description}; supervisar'
+        keys = candidate_keys(sig)
         if not keys:
             rows.append([c,label,'—','—','Sin propuesta; identificar cubierta',*(None,)*8,'—'])
         for k in keys:

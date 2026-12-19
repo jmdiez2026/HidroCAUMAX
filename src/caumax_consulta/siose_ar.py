@@ -27,8 +27,8 @@ SUGGEST = {
     106: '51220 51210',
     111: '12100 12120',
     112: '14220 14200',
-    121: '13300 11200',
-    122: '14100 33300',
+    121: '11200',  # SNE: unsealed urban land, not necessarily construction.
+    122: '',  # ZAB: no identified cover, sometimes a cross-source discrepancy.
     140: '12200',
     142: '12200',
     143: '12200 11100 11200',
@@ -91,7 +91,7 @@ for _id in (3110,3120,3131,3132,3140,3210,3220,3230,3240,3250,3310,3311,
 # Estructura de la base de datos SIOSE AR v3.3, anexos I y IV.
 # https://www.siose.es/documents/d/guest/estructura_base_datos_siose_ar
 USES.update(dict.fromkeys((2441,2442,2443,2444), ''))
-ATTRS = {27:'nave',28:'en construcción',29:'ruinas',31:'secano',32:'regadío',
+ATTRS = {26:'abandonado (artificial)',27:'nave',28:'en construcción',29:'ruinas',31:'secano',32:'regadío',
          36:'forzado',37:'barbecho',38:'abandono',40:'plantación',41:'ribera',
          42:'dehesa',43:'desarbolado natural',44:'cortafuegos',45:'corta',
          46:'sobre agua',47:'zona quemada',51:'permanente',52:'estacional',53:'esporádico'}
@@ -265,11 +265,43 @@ def dehesa_review(key):
     return cov < 10000 and (cov == 302 or 42 in attrs or (1600 in uses and 200 <= cov <= 320))
 
 
+RURAL_USE_CODES = frozenset((1120,1200,1410))
+RURAL_ARTIFICIAL = frozenset((101,104,111,121))
+RURAL_GUIDANCE = ('1120 infraestructuras agrícolas incluye viviendas, granjas, bodegas y almacenes; '
+    '1200 silvicultura incluye bosque, viveros y depósitos; 1410 acuicultura no acredita agua libre. '
+    'Son usos de parcela, no porcentaje sellado ni identidad de cada cubierta. 12100-granjas y '
+    '12100 industrial/comercial son alternativas condicionadas. Separar agua, suelo y vegetación '
+    'solo con geometría o fracción declarada. Identificar actividad, cubierta, estado, drenaje, fecha y fuente.')
+OPEN_URBAN_GUIDANCE = ('121 nativo SNE es suelo urbano sin asfaltar/cementar, con o sin vegetación; '
+    '11200 solo si el contexto residencial discontinuo y su sellado se acreditan. '
+    '13300 exige obra activa, no un solar vacío. 122 nativo ZAB carece de cubierta específica '
+    'y puede ser una incoherencia del cruce urbano-rústico: sin propuesta hasta identificar superficie. '
+    'No son CODIIGE 121/122 ni terreno naturalmente desnudo 33300. Justificar cubierta, geometría, fecha y fuente.')
+ARTIFICIAL_STATE_GUIDANCE = ('26 (abandono artificial), 29 (ruinas) y 28 (en construcción) '
+    'son estados, no medidas de sellado. No aplicar 21100-abandonadas ni 33300 por ese atributo. '
+    'Si subsisten estructuras y uso reconocible, revisar el perfil funcional; si cambió la cubierta, '
+    'identificarla con evidencia de fecha, superficie y fuente. 13300 solo para obra activa.')
+
+
+def rural_review(key):
+    cov = key[0]
+    uses = key[2] if len(key)>2 else ()
+    return cov in RURAL_ARTIFICIAL and bool(set(uses) & RURAL_USE_CODES)
+
+
+def artificial_state_review(key):
+    return key[0] < 200 and bool(set(key[1]) & {26,28,29})
+
+
+def open_urban_review(key):
+    return key[0] in (121,122)
+
+
 def native_review_required(key):
     # All choices for indivisible associations and unknown abandoned
     # crops need evidence, including on an automatic resolution change.
     return bool(abandoned_woody_crop(key) or woody_association(key)
-                or unidentified_abandoned_crop(key) or protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key) or dehesa_review(key) or key[0] == 280)
+                or unidentified_abandoned_crop(key) or protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key) or dehesa_review(key) or rural_review(key) or artificial_state_review(key) or open_urban_review(key) or key[0] == 280)
 
 
 def _association_candidates(cov, regime=None, *, abandoned=False):
@@ -337,11 +369,13 @@ def conflicts(key):
         problems.append('Grupo de cultivo no compatible con la definición habitual de huerta')
     if len(flags & {51,52,53}) > 1:
         problems.append('Permanencias incompatibles')
-    if ((flags & {27,28,29} and cov >= 200)
+    if ((flags & {26,27,28,29} and cov >= 200)
             or (flags & {31,32,36,37,38} and not 200 <= cov <= 302)
             or (flags & {40,41,42,43,44,45} and not 200 <= cov <= 354)
             or (flags & {51,52,53} and cov < 400 and cov not in (105,106))):
         problems.append('Atributo atípico para esta cobertura')
+    if 28 in flags and flags & {26,29}:
+        problems.append('Estado en construcción y abandono/ruinas simultáneos: identificar cubierta actual')
     if (crop == 17 and cov not in (200,210,280)) or (37 in flags and woody_association(key)):
         problems.append('Barbecho incompatible con la cobertura')
     if 47 in flags and (cov < 200 or cov >= 400 or cov == 335):
@@ -466,6 +500,10 @@ def _propose_cover(key):
         return list(dict.fromkeys(['31130'] + SUGGEST[cov].split())), None
     if 28 in flags and cov < 200:
         return ['13300'], None
+    if cov == 122:
+        # ZAB has no specific cover. A parcel use cannot resolve the
+        # source mismatch; typed evidence can support a manual override.
+        return [], None
     association = woody_association(key)
     if association:
         regime = 31 if 31 in flags else 32 if 32 in flags else None
@@ -501,6 +539,12 @@ def _propose_cover(key):
     codes = SUGGEST.get(cov,'').split()
     if cov in (101,102,104,111,112,121,122,140,142,143,144,145):
         context = [code for use in uses for code in USES.get(use,'').split()]
+        if cov in RURAL_ARTIFICIAL and set(uses) & {1200,1410}:
+            context.append('12100')
+        if cov == 121:
+            # SNE can belong to a functional urban complex. A future land
+            # use, mining, or a route on the parcel is not an active site.
+            context = [c for c in context if c.startswith(('11','121','14'))]
         # A parcel's principal activity does not erase its green cover or transport network.
         if cov in (102,112):
             context = [c for c in context if c.startswith('14')]

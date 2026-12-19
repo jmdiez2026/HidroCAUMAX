@@ -8,6 +8,39 @@ from caumax_consulta.internal_po import compute_internal_po
 
 
 class SioseTests(unittest.TestCase):
+    def test_rural_uses_and_unidentified_urban_cover(self):
+        from caumax_consulta.siose_ar import candidate_keys, native_review_required, conflicts, ATTRS
+        from caumax_consulta.siose_wfs_crosswalk import NATIVE, rows
+        self.assertIn(26,ATTRS)
+        for cov in (101,104,111,121):
+            for use in (1120,1200,1410):
+                sig=(cov,(),(use,))
+                keys=candidate_keys(sig)
+                self.assertIn('12100',keys)
+                self.assertEqual('12100-granjas' in keys,use==1120)
+                self.assertTrue(native_review_required(sig))
+                self.assertIsNone(propose(sig)[1])
+        for sig in [(122,()),(122,(),(1120,)),(122,(),(5000,)),(122,(26,))]:
+            self.assertEqual(candidate_keys(sig),[])
+            self.assertTrue(native_review_required(sig))
+        self.assertEqual(candidate_keys((121,())),['11200'])
+        self.assertNotIn('13300',candidate_keys((121,(),(6100,))))
+        self.assertEqual(candidate_keys((121,(28,))),['13300'])
+        for sig in [(101,(26,),(1120,)),(111,(29,),(1200,)),(121,(28,))]:
+            self.assertTrue(native_review_required(sig))
+            self.assertFalse(conflicts(sig))
+            self.assertNotIn('33300',candidate_keys(sig))
+            self.assertNotIn('21100-abandonadas',candidate_keys(sig))
+        self.assertTrue(conflicts((101,(26,28))))
+        self.assertEqual(candidate_keys((101,(26,28))),[])
+        self.assertTrue(conflicts((210,(26,))))
+        self.assertEqual(candidate_keys((106,(),(1410,))),candidate_keys((106,())))
+        self.assertEqual(candidate_keys((313,(),(1200,))),candidate_keys((313,())))
+        self.assertNotIn('12100',candidate_keys((210,(31,),(1120,))))
+        self.assertNotIn('122',NATIVE[113].split())
+        self.assertEqual(NATIVE[354],'330')
+        self.assertEqual(next(row for row in rows()[2] if row[0]=='122')[3],'Supervisión obligatoria')
+
     def test_abandoned_woody_crops_not_arable_abandonment(self):
         from caumax_consulta.siose_ar import candidate_keys, abandoned_vine_olive
         vine = ['22100','32100','32200','32210','32300','32311','32312','32400','23100-abandonados']
@@ -200,7 +233,7 @@ class SioseTests(unittest.TestCase):
         self.assertEqual(propose((300,(),(1600,)))[0][0],'24410')
         for code in NAMES:
             choices, default = propose((int(code),()))
-            self.assertEqual(bool(choices),code != '999')
+            self.assertEqual(bool(choices),code not in ('122','999'))
             self.assertTrue(set(choices) <= {r.code for r in RULES.values()})
 
     def test_parcel_context_and_partial_burn(self):
@@ -219,7 +252,7 @@ class SioseTests(unittest.TestCase):
 
     def test_catalogue_and_all_attributes(self):
         from caumax_consulta.siose_ar import ATTRS, CROPS, USES, candidate_keys
-        self.assertEqual((len(NAMES),len(ATTRS),len(USES),len(CROPS)), (62,19,86,26))
+        self.assertEqual((len(NAMES),len(ATTRS),len(USES),len(CROPS)), (62,20,86,26))
         for code in NAMES:
             for a in [()] + [(i,) for i in ATTRS]:
                 k = (int(code),a)

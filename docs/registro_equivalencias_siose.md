@@ -846,3 +846,39 @@ Prado arbolado menos agroforestal: +40/+20/+5/+4 mm en llano y +17/+10/+4/+4 mm 
 - 141 pruebas del núcleo SIOSE/CLC/ráster y diálogos GDAL/QGIS offscreen superadas. Se comprueba lectura nativa DA24/1600 desde GeoPackage sintético y fracciones 60/40, cubiertas discordantes, ausencia de hipótesis cuando falta identidad, no promoción artificial/hídrica a 244, perfiles A–D para ambas pendientes, antigua decisión legible y bloqueo sin evidencia, cambio de notas en los dos diálogos. Las advertencias de SVG ausente en la copia de pruebas, sockets y deprecaciones no ocasionan fallo de las pruebas. No se hace contraste hidrológico real/MITECO ni consulta WFS HTTP integral.
 - [Excel v3](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.xlsx): 46 clases, 202 candidaturas WFS, 62 coberturas nativas; 247 candidaturas generales + 165 abandono + 25 protección + 66 cultivos especiales + 200 forestales + 67 registros DA24/25/dehesa (incluyen dos firmas sin propuesta, sin valores de P₀): 770 registros detallados. 104 entradas acumuladas de fuentes y controles. [PDF v3](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.pdf): 87 páginas, sección 4.5.
 - Madurez técnica-documental estimada: 95 %; no exactitud cartográfica ni validación empírica. Siguiente revisión: usos HILUCS y cubiertas en recintos de ganadería, instalaciones agrícolas/forestales y suelos no edificados (especialmente 1120, WFS121/122; revisar qué falta respecto de la revisión inicial de actividades).
+
+## 19/12/2026 — instalaciones primarias, suelo urbano no edificado y estado de la cubierta
+
+Base remota examinada: v1.0.243, commit `4df0be03f785c16c6692ad81113cc29522429cd5`. Se mantienen la tabla histórica SNCZI y los perfiles A–D, el criterio de pendiente del 3 % y las decisiones históricas legibles; no se cambia la versión del complemento en esta revisión.
+
+### Evidencia y decisión
+
+| Caso | Decisión | Evidencia necesaria para cerrar |
+|---|---|---|
+| CODIIGE WFS 121 / 122 | Hipótesis provisionales históricas: granja / instalación industrial-comercial; no confundir actividad de recinto con cubierta de cada componente. | Actividad, cubierta, superficies selladas, agua, gestión de patios y drenaje; vivero acreditado y su estructura si procede. |
+| Nativo 121 SNE | El suelo urbano no edificado no es automáticamente obra (13300); 11200 condicionado a contexto urbano discontinuo, estructura y sellado acreditados. | Cubierta actual, fecha, entorno, geometría. 28 acredita estado de obra, no impermeabilidad. |
+| Nativo 122 ZAB | Sin candidato automático: posible incoherencia urbano-rústica; no equiparar a 14100 ni 33300 por el nombre; retirar equivalencias inversas automáticas con 113/354. | Identificación de la superficie mediante evidencia coetánea y espacialmente coincidente. |
+| Nativo 101/104/111/121 con atributo de uso 1120, 1200 o 1410 | Candidatos funcionales condicionados, no imponerlos a cultivos, árboles ni láminas de agua explícitas. | Distinguir granja, nave/almacén, instalación de servicios, vivienda, terreno pavimentado, suelo no sellado y agua. Uso de parcela no mide la fracción de ninguno. |
+| Nativo 26 / 28 / 29 | Abandono artificial / construcción / ruinas son estados distintos. 28 permite proponer 13300 en cubiertas artificiales, con supervisión. 28 junto a 26 o 29 es discordante: sin propuesta. | Estado actual, cubierta y fecha; una ruina no equivale por defecto a suelo desnudo; 26 tampoco es abandono agrícola (38). |
+
+La [especificación IGN AR v3.9 pp. 1, 3, 5–6](https://www.siose.es/documents/d/guest/manual_fotointerpretacion_siose_ar_v3-9#page=12) distingue SNE y ZAB de manera expresa, así como dichos atributos. Sus [pp. 34–36](https://www.siose.es/documents/d/guest/manual_fotointerpretacion_siose_ar_v3-9#page=42) muestran que 1120 incluye viviendas agrícolas, granjas, almacenes y bodegas; 1200 comprende bosques, viveros, depósitos; 1410 es acuicultura, sin fracción explícita de agua. La [guía CODIIGE v2.4](https://www.idee.es/resources/documentos/Guia_transformacion_CODIIGE-CT.pdf#page=47) precisa 121 (instalaciones primarias, incluida piscicultura, no los campos), 122 (instalaciones forestales, viveros, no bosque anexo) y 354 (suelo desnudo natural o por erosión). [CLC 121](https://land.copernicus.eu/content/corine-land-cover-nomenclature-guidelines/html/index-clc-121.html) permite superficies pavimentadas y no pavimentadas dentro de recintos funcionales, así como instalaciones agrarias; [CLC 133](https://land.copernicus.eu/content/corine-land-cover-nomenclature-guidelines/html/index-clc-133.html) diferencia obras activas y solares abandonados. Vero y Doody (2021), [DOI 10.1002/jeq2.20285](https://doi.org/10.1002/jeq2.20285), revisan las vías de aportación de agua y contaminantes desde patios de granjas, dependientes de infraestructura, gestión y lluvia; Arnáez et al. (2004), [DOI 10.1016/j.catena.2003.09.002](https://doi.org/10.1016/j.catena.2003.09.002), presentan 28 simulaciones de lluvia en pistas forestales no asfaltadas del NE de España: la respuesta varía con las condiciones de superficie. No se derivan valores SNCZI de estos estudios.
+
+### Sensibilidad de asignación (mm de P₀; orden A/B/C/D)
+
+| Perfil histórico SNCZI | Pendiente <3 % | Pendiente ≥3 % |
+|---|---|---|
+| 12100-granjas | 24/14/8/6 | 24/14/8/6 |
+| 12100 industria/comercio; 12120 equipamiento | 6/4/3/3 | 6/4/3/3 |
+| 11200 / 13300 | 24/14/8/6 | 24/14/8/6 |
+| 14100 | 53/23/14/10 | 53/23/14/10 |
+| 33300 | 58/25/12/7 | 24/14/8/6 |
+| 51220 (analogía de lámina libre acreditada) | 0/0/0/0 | 0/0/0/0 |
+
+La diferencia granjas menos industria es +18/+10/+5/+3 mm en ambos tramos. La identidad numérica 11200/13300/granjas no acredita identidad semántica. Ejemplo estrictamente sintético: si una geometría contiene 40 % granja, 40 % industria y 20 % lámina de agua con fracciones originales acreditadas, la ponderación es 12/7,2/4,4/3,6 mm; atribuir todo a granja daría 24/14/8/6 mm. No son resultados observados. La [modificación 5.2-IC de 2018](https://www.boe.es/buscar/doc.php?id=BOE-A-2018-7489) incorpora para viveros 75/34/19/14 en llano y 62/28/15/10 en pendiente; no sustituir el valor histórico de las filas de otras zonas de irrigación ni aplicar ese perfil a todo el recinto forestal por WFS 122. La tabla histórica sigue intacta.
+
+### Implementación, prueba y exportación
+
+- Revisados motor nativo, equivalencias WFS, validación/auxiliares y ambos diálogos. Las hipótesis que exigen justificación no se consolidan sin nota específica de la decisión; decisiones anteriores legibles, no reutilizadas silenciosamente si carecen de evidencia. No se convierte una superficie de actividad HILUCS en una cubierta homogénea. Se preservan las fracciones originales.
+- 145 pruebas del núcleo SIOSE/CLC/ráster y diálogos GDAL/QGIS offscreen superadas. Se prueban firmas sin candidato, estados incompatibles, discrepancias WFS–nativo, perfiles condicionados, regeneración y notas. Advertencias de SVG ausente en la copia de prueba, sockets y deprecaciones no ocasionaron fallos. No se ejecutó descarga WFS HTTP integral ni validación de campo.
+- Excel v3: 46 clases WFS (16 con perfil coincidente, 28 provisionales, 2 de supervisión obligatoria), 202 alternativas WFS; 62 coberturas nativas; 810 registros detallados nativos (244 generales, 165 abandono, 25 protección, 66 cultivos especiales, 200 forestales, 67 DA24/25/dehesa, 43 instalaciones y estados; cinco firmas sin propuesta, sin P₀). 112 referencias/controles. Las seis hojas se compararon celda a celda con los datos preparados, sin discrepancias; PDF v3, 92 páginas.
+- Madurez técnica-documental estimada: 96 %, no exactitud cartográfica ni validación empírica. Próxima revisión: cubiertas lineales/caminos no pavimentados nativos y atribución de perfil según cubierta, no por uso; comprobar contra revisiones previas de transporte antes de añadir reglas. No se realiza contraste MITECO/cuencas reales ni otras fases del proyecto.

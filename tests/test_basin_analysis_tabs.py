@@ -410,6 +410,43 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 self.assertEqual(decision_status(airport[0],selected[airport],notes[airport]),'supervisada')
                 self.assertEqual(notes[railway],'Ficha documental sintética 2017')
 
+    def test_siose_rural_review_in_both_modes(self):
+        from caumax_consulta.siose_ar_dialog import review
+        from caumax_consulta.siose_wfs import tagged, decision_status
+        from qgis.PyQt.QtWidgets import QDialog, QTableWidget, QDialogButtonBox, QMessageBox
+        farm=(tagged(121),()); rural=(101,(26,),(1120,)); open_area=(122,())
+        inventory=({}, {}, {farm:5000.,rural:3000.,open_area:2000.},10000.)
+        old={farm:'12100',rural:'12100-granjas',open_area:'33300'}
+        def inspect(dlg):
+            table=dlg.findChild(QTableWidget)
+            boxes=[table.cellWidget(i,3) for i in range(3)]
+            self.assertEqual(boxes[0].currentData(),'12100-granjas')
+            self.assertIsNone(boxes[1].currentData())
+            self.assertIsNone(boxes[2].currentData())
+            for i,rule in enumerate(old.values()):
+                boxes[i].setCurrentIndex(boxes[i].findData(rule))
+                self.assertTrue(table.cellWidget(i,5).property('required'))
+            with patch.object(QMessageBox,'warning'):
+                dlg.findChild(QDialogButtonBox).button(QDialogButtonBox.Ok).click()
+                self.assertNotEqual(dlg.result(),QDialog.Accepted)
+            field=table.cellWidget(0,5)
+            field.setText('Ficha sintética del recinto industrial 2017')
+            boxes[0].setCurrentIndex(boxes[0].findData('12100-granjas'))
+            self.assertEqual(field.text(),'')
+            boxes[0].setCurrentIndex(boxes[0].findData('12100'))
+            self.assertEqual(field.text(),'Ficha sintética del recinto industrial 2017')
+            for i in (1,2):
+                table.cellWidget(i,5).setText('Ficha sintética de geometría, cubierta y fecha 2017')
+            dlg.findChild(QDialogButtonBox).button(QDialogButtonBox.Ok).click()
+            return dlg.result()
+        for dialog in self.dialogs:
+            with self.subTest(source=dialog.query.source_kind),patch.object(QDialog,'exec_',inspect):
+                notes={}
+                selected=review(dialog,inventory,notes,approved=old,
+                    prior_reasons={farm:'Auxiliar WFS · CLC2018',rural:'',open_area:''})
+                self.assertEqual(selected,old)
+                self.assertEqual(decision_status(farm[0],selected[farm],notes[farm]),'supervisada')
+
     def test_siose_mining_review_in_both_modes(self):
         from caumax_consulta.siose_ar_dialog import review
         from caumax_consulta.siose_wfs import tagged, decision_status

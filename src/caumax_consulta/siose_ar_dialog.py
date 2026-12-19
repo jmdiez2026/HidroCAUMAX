@@ -12,7 +12,9 @@ from .siose_ar import (VEGETATION_GUIDANCE, WOODY_GUIDANCE, abandoned_woody_crop
     ASSOCIATED_CROPS, ASSOCIATION_GUIDANCE, UNKNOWN_ABANDONMENT_GUIDANCE,
     woody_association, unidentified_abandoned_crop, native_review_required, protected_crop,
     HORTICULTURE_GUIDANCE, PROTECTED_GUIDANCE, SPECIAL_CROP_GUIDANCE, special_crop, FOREST_GUIDANCE, forest_review,
-    MULTIFUNCTION_GUIDANCE, DEHESA_GUIDANCE, multifunction_review, dehesa_review)
+    MULTIFUNCTION_GUIDANCE, DEHESA_GUIDANCE, multifunction_review, dehesa_review,
+    RURAL_GUIDANCE, OPEN_URBAN_GUIDANCE, ARTIFICIAL_STATE_GUIDANCE,
+    rural_review, open_urban_review, artificial_state_review)
 from .siose_wfs import (is_wfs_code, name as wfs_name, default_rule, needs_justification,
     profile_status, OFFSET, UNCONFIRMED_PREFIXES, AUTO_PREFIXES, CONTEXT_ONLY, WATER_GUIDANCE,
     has_user_evidence, decision_status, decision_note)
@@ -99,6 +101,12 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
             info.append(MULTIFUNCTION_GUIDANCE)
         if dehesa_review(key):
             info.append(DEHESA_GUIDANCE)
+        if rural_review(key):
+            info.append(RURAL_GUIDANCE)
+        if open_urban_review(key):
+            info.append(OPEN_URBAN_GUIDANCE)
+        if artificial_state_review(key):
+            info.append(ARTIFICIAL_STATE_GUIDANCE)
         warnings = conflicts(key)
         info.extend('⚠ '+msg for msg in warnings)
         for j, text in enumerate((wfs_name(cov) if is_wfs_code(cov) else f'{cov} · '+NAMES.get(str(cov),'Sin identificar'),
@@ -182,6 +190,14 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
                     (dehesa_review(source),DEHESA_GUIDANCE)) if active)
                 if required and value != '33400' and 47 not in source[1]:
                     field.setPlaceholderText('Cubierta, composición, manejo, geometría, fecha y fuente')
+            if rural_review(source) or open_urban_review(source) or artificial_state_review(source):
+                guidance = ' '.join(text for active,text in (
+                    (rural_review(source),RURAL_GUIDANCE),
+                    (open_urban_review(source),OPEN_URBAN_GUIDANCE),
+                    (artificial_state_review(source),ARTIFICIAL_STATE_GUIDANCE)) if active)
+            if required and (rural_review(source) or open_urban_review(source) or artificial_state_review(source)
+                             or source[0] in (OFFSET+121,OFFSET+122)):
+                field.setPlaceholderText('Actividad, cubierta, drenaje, geometría, fecha y fuente')
             if source[0] == 102:
                 guidance = GREEN_GUIDANCE
                 if value == '14210':
@@ -223,7 +239,8 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
             box.setCurrentIndex(box.findData(default))
         _isolate_rule_note(box, note, woody or association or cov,
                            forest=forest_review(key) or multifunction_review(key) or dehesa_review(key)
-                           or cov in (OFFSET+311,OFFSET+312,OFFSET+313))
+                           or rural_review(key) or open_urban_review(key) or artificial_state_review(key)
+                           or cov in (OFFSET+121,OFFSET+122,OFFSET+311,OFFSET+312,OFFSET+313))
         table.setCellWidget(i,3,box)
     table.resizeColumnsToContents()
     table.setColumnWidth(0, 175)
@@ -366,6 +383,8 @@ def write_approved_po(analysis, dem, soil, path, inside, ring, selected, reasons
             raise ValueError('Falta la justificación de la cubierta actual del cultivo leñoso abandonado en Ajustar uso.')
         if forest_review(key) and not has_user_evidence(note):
             raise ValueError('Falta la justificación de la cubierta actual forestal, fase de turno, geometría y fecha en Ajustar uso.')
+        if (rural_review(key) or open_urban_review(key) or artificial_state_review(key)) and not has_user_evidence(note):
+            raise ValueError('Falta la justificación de actividad, cubierta, drenaje, geometría y fecha de la instalación o suelo urbano.')
         if native_review_required(key) and not has_user_evidence(note):
             raise ValueError('Falta la justificación de la composición o cubierta actual del cultivo en Ajustar uso.')
         if key[0] == 423 and not has_user_evidence(note):
@@ -446,7 +465,8 @@ def read_approved_rules(log):
         if key[0] == 241 and RULES[value].code in ('22200','24100'):
             historical = value in item.get('proposed_rules', ())
         if (protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key)
-                or dehesa_review(key) or key[0] == 280) and value in item.get('proposed_rules', ()):
+                or dehesa_review(key) or rural_review(key) or open_urban_review(key) or artificial_state_review(key)
+                or key[0] == 280) and value in item.get('proposed_rules', ()):
             # An old approved profile can be viewed but does not bypass the
             # new evidence gate before any recalculation.
             historical = True

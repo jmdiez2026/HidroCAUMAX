@@ -600,6 +600,39 @@ class AuxiliaryTests(unittest.TestCase):
                 self.assertEqual(decision_status(key[0],rule,note),'provisional')
                 self.assertEqual(decision_status(key[0],rule,'Auxiliar WFS · CLC2018'),'provisional')
 
+    def test_rural_profiles_and_old_open_urban_decisions_require_evidence(self):
+        from caumax_consulta.siose_wfs import needs_justification
+        from caumax_consulta.siose_ar_dialog import read_approved_rules, write_approved_po
+        for code,initial,alt in [(121,'12100-granjas','12100'),(122,'12100','12120')]:
+            self.assertFalse(needs_justification(tagged(code),initial))
+            self.assertTrue(needs_justification(tagged(code),alt))
+            for note in ('','Auxiliar WFS · CLC2018','Hipótesis WFS · anterior'):
+                with self.assertRaisesRegex(ValueError,'instalación'):
+                    decision_note(tagged(code),alt,note,manual=True)
+            why='Ficha sintética: instalación, cubierta, drenaje y fecha de prueba'
+            self.assertEqual(decision_note(tagged(code),alt,why,manual=True),why)
+        with TemporaryDirectory() as tmp:
+            path=Path(tmp)/'old.json'
+            path.write_text(json.dumps({'rules':[
+                dict(coverage=121,attributes=[],rule='13300',proposed_rules=['13300','11200']),
+                dict(coverage=122,attributes=[],rule='33300',proposed_rules=['14100','33300'])]}))
+            # read_approved_rules keeps the existing project readable.
+            self.assertEqual(read_approved_rules(path)[1],{(121,()):'13300',(122,()):'33300'})
+            for key,rule in [((121,()),'11200'),((122,()),'33300'),((101,(26,),(1120,)),'12100-granjas'),
+                             ((tagged(121),()),'12100'),((tagged(122),()),'12120')]:
+                with self.assertRaisesRegex(ValueError,'justificación'):
+                    write_approved_po(None,None,None,None,({},{},{key:1.},1.),None,
+                                      {key:rule},{key:''},Path(tmp)/'test.tif',0,lambda:False)
+
+    def test_rural_native_mixture_preserves_explicit_fractions(self):
+        # A parcel's 1120 use cannot make its other cover components granjas.
+        farm=(101,(),(1120,)); paved=(104,(),(1120,)); water=(106,(),(1410,))
+        original=({ 'x': (bytes(self.one.ExportToWkb()),self.one.GetArea())},
+                  {'x': [(farm,.4),(paved,.4),(water,.2)]},
+                  {farm:4000.,paved:4000.,water:2000.},10000.)
+        self._check_four_groups(original,{farm:'12100-granjas',paved:'12100',water:'51220'},
+                               ((.5,[12,7.2,4.4,3.6]),(.75,[12,7.2,4.4,3.6])),fractional=True)
+
     def test_nursery_zero_requires_evidence_in_both_sources(self):
         from caumax_consulta.siose_wfs import needs_justification
         from caumax_consulta.siose_ar_dialog import write_approved_po
