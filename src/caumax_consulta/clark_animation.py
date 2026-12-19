@@ -1,4 +1,4 @@
-"""Event animation in QGIS; local precipitation excess/loss and routed outlet Q."""
+"""QGIS event animation: local losses/excess and spatially routed ModClark."""
 from datetime import timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -14,6 +14,7 @@ from qgis.core import (QgsProject,QgsRasterLayer,QgsVectorLayer,QgsCoordinateRef
     QgsColorRampShader,QgsRasterShader,QgsSingleBandPseudoColorRenderer,QgsDataProvider,
     QgsPalLayerSettings,QgsVectorLayerSimpleLabeling,QgsTextFormat)
 from .clark_engine import excess
+from .clark_routed_frames import ModClarkFrames, ROUTED_VARIABLES, UNITS
 from .clark_output import NAMES
 from .clark_spatial import NODATA,_write,schematic_hec_grid
 
@@ -50,6 +51,7 @@ class AnimationPanel(QWidget):
         self.project=QgsProject.instance()
         self._temp=None;self._raster_id=None;self._point_id=None;self._file=None;self._counter=0
         self._rendering=False;self._cumulative=None;self._running=False
+        self._routed=None;self._variable_method=None
         layout=QVBoxLayout(self)
         row=QHBoxLayout();row.addWidget(QLabel('Método:'));self.method=QComboBox();row.addWidget(self.method,1)
         row.addWidget(QLabel('Variable:'));self.variable=QComboBox()
@@ -71,7 +73,7 @@ class AnimationPanel(QWidget):
         self.timer=QTimer(self);self.timer.timeout.connect(self.advance)
         self.speed.valueChanged.connect(self.timer.setInterval)
         self.slider.valueChanged.connect(self.update_frame)
-        self.method.currentIndexChanged.connect(self.update_frame)
+        self.method.currentIndexChanged.connect(self._method_changed)
         self.variable.currentIndexChanged.connect(self.update_frame)
         self.project.layersRemoved.connect(self._layers_removed)
         self.set_result(None,None,None)
@@ -79,11 +81,12 @@ class AnimationPanel(QWidget):
     def set_result(self,result,context,grid):
         self.close_map()
         self.result=result;self.context=context;self.grid=grid;self._display_grid=grid
+        self._routed=None;self._variable_method=None
         self._cumulative=np.cumsum(result['rain']) if result is not None else None
         self.method.blockSignals(True);self.slider.blockSignals(True)
         self.method.clear()
         if result is not None:
-            for m in result['methods']:self.method.addItem(NAMES[m],m)
+            for m in result['methods']:self.method.addItem('ModClark espacialmente distribuido' if m=='modclark' else NAMES[m],m)
             if 'modclark' in result['methods']:self.method.setCurrentIndex(self.method.findData('modclark'))
             self.slider.setRange(0,len(result['rain'])-1);self.slider.setValue(0)
         else:self.slider.setRange(0,0)
@@ -93,8 +96,23 @@ class AnimationPanel(QWidget):
         self.play.setEnabled(result is not None);self.stop.setEnabled(False)
         if result is not None:
             self.stride.setValue(max(1,math.ceil(len(result['rain'])/240)))
-            self.update_frame()
+            self._method_changed()
         else:self.frame_summary.setText('Calcule primero un episodio.')
+
+    def _method_changed(self,*_):
+        method=self.method.currentData()
+        if method!=self._variable_method:
+            self._variable_method=method
+            self.variable.blockSignals(True)
+            self.variable.clear()
+            if method=='modclark':
+                for title,key in ROUTED_VARIABLES:self.variable.addItem(title,key)
+                for title,key in VARIABLES:
+                    self.variable.addItem(title.replace('Escorrentía ','Escorrentía generada '),key)
+            else:
+                for title,key in VARIABLES:self.variable.addItem(title,key)
+            self.variable.blockSignals(False)
+        self.update_frame()
 
     def _layers_removed(self,ids):
         if self._rendering:return
@@ -140,7 +158,7 @@ class AnimationPanel(QWidget):
 
     def _make_point(self,group):
         crs=QgsCoordinateReferenceSystem();crs.createFromWkt(self.context.analysis.crs_wkt)
-        layer=QgsVectorLayer('Point','HidroCAUMAX · Cierre · caudal instantáneo','memory');layer.setCrs(crs)
+        layer=QgsVectorLayer('Point','HidroCAUMAX · Cierre · caudal medio del intervalo','memory');layer.setCrs(crs)
         provider=layer.dataProvider()
         provider.addAttributes([QgsField('caudal',QVariant.Double),QgsField('etiqueta',QVariant.String)])
         layer.updateFields();f=QgsFeature(layer.fields())
@@ -157,11 +175,21 @@ class AnimationPanel(QWidget):
         if self.result is None:return
         i=self.slider.value();m=self.method.currentData()
         if m not in self.result['methods']:return
+        variable=self.variable.currentData() or ''
+        if variable.startswith(('routed_','translated_')):
+            self.note.setText('ModClark espacialmente distribuido: P₀ por celda, retardo D8 escalado a Tc y almacenamiento lineal R. '
+                'Los valores enrutados se atribuyen a la celda de origen; la suma de caudales por celda reproduce Q en el cierre. '
+                'La escorrentía trasladada es la entrada al almacenamiento; no es una simulación hidráulica del cauce.')
+        else:
+            self.note.setText('Las pérdidas P₀ son precipitación no convertida en escorrentía directa (infiltración y demás abstracciones). '
+                'Los rásteres muestran generación local, no lámina hidráulica propagada. El símbolo del cierre muestra el caudal enrutado.')
         data=self.result['methods'][m];dt=self.result['event'].step_seconds
         end=self.result['event'].start+timedelta(seconds=(i+1)*dt)
         self.frame_summary.setText(f'{end:%d/%m/%Y %H:%M:%S} · intervalo {i+1}/{len(self.result["rain"])} · '
             f'Lluvia = {_fmt(self.result["rain"][i])} mm · Q = {_fmt(data["q"][i])} m³/s · '
-            f'{"P₀ distribuido" if m=="modclark" else "P₀ medio uniforme"}')
+            f'{"P₀ distribuido · retardo D8 + R" if m=="modclark" else "P₀ medio uniforme"}')
+        if variable=='routed_q':
+            self.frame_summary.setText(self.frame_summary.text()+' · Σ aportaciones de las celdas = Q del cierre')
         self.frameChanged.emit(i)
         if self._raster_id and self._point_id and not self._rendering:
             if self.project.mapLayer(self._raster_id) and self.project.mapLayer(self._point_id):
@@ -174,14 +202,19 @@ class AnimationPanel(QWidget):
         try:
             r=self.result;grid=self._display_grid;i=self.slider.value();method=self.method.currentData()
             variable=self.variable.currentData()
-            if method=='modclark':
+            routed=method=='modclark' and variable.startswith(('routed_','translated_'))
+            unit=UNITS.get(variable,'mm')
+            if routed:
+                if self._routed is None:self._routed=ModClarkFrames(r,self.grid)
+                data=self._routed.frame(i,variable,NODATA)
+            elif method=='modclark':
                 if self.grid is None or self.grid.po is None:raise ValueError('Falta el ráster P₀ distribuido.')
                 po=np.where(grid.mask,grid.po,0.)
             else:po=float(r['po_mean_mm'])
-            data=spatial_frame(r['rain'],self._cumulative,po,grid.mask,i,variable)
+            if not routed:data=spatial_frame(r['rain'],self._cumulative,po,grid.mask,i,variable)
             self._counter+=1
             path=Path(self._temp.name)/f'frame-{self._counter}.tif'
-            _write(path,grid,data,gdal.GDT_Float32,NODATA,self.variable.currentText(),'mm')
+            _write(path,grid,data,gdal.GDT_Float32,NODATA,self.variable.currentText(),unit)
             layer=self.project.mapLayer(self._raster_id) if self._raster_id else None
             name='HidroCAUMAX · '+self.variable.currentText()+' · '+NAMES[method]
             if layer is None:
@@ -191,11 +224,12 @@ class AnimationPanel(QWidget):
             else:
                 layer.setDataSource(str(path),name,'gdal',QgsDataProvider.ProviderOptions())
                 if not layer.isValid():raise ValueError('No se pudo actualizar el fotograma.')
-            maximum=max(.001,float(self._cumulative[-1] if variable.endswith('_cum') else r['rain'].max()))
-            colors=('#fff5e9','#e65c42','#9b151c') if variable.startswith('runoff') else ('#f2fafb','#69b9c9','#164e83')
+            maximum=self._routed.legend_max(variable) if routed else max(.001,float(self._cumulative[-1] if variable.endswith('_cum') else r['rain'].max()))
+            decimals=max(2,min(12,2-int(math.floor(math.log10(maximum))))) if routed else 2
+            colors=('#fff5e9','#e65c42','#9b151c') if variable.startswith(('runoff','routed','translated')) and variable!='routed_storage' else ('#f2fafb','#69b9c9','#164e83')
             ramp=QgsColorRampShader(0.,maximum)
             ramp.setColorRampType(QgsColorRampShader.Interpolated)
-            ramp.setColorRampItemList([QgsColorRampShader.ColorRampItem(v,QColor(c),_fmt(v)+' mm')
+            ramp.setColorRampItemList([QgsColorRampShader.ColorRampItem(v,QColor(c),_fmt(v,decimals)+' '+unit)
                                        for v,c in zip((0.,maximum/2,maximum),colors)])
             shader=QgsRasterShader(0.,maximum);shader.setRasterShaderFunction(ramp)
             renderer=QgsSingleBandPseudoColorRenderer(layer.dataProvider(),1,shader);renderer.setOpacity(.72)

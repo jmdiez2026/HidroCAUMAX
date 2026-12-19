@@ -1,3 +1,10 @@
+# HidroCAUMAX 1.0.227 · Animación ModClark espacialmente distribuida (19/12/2026)
+
+- Animación QGIS de ModClark: P₀ distribuido, retardos fraccionarios de la malla D8 de la simulación y almacenamiento lineal R aplicado a la aportación original de cada celda. Caudal aportado al cierre (m³/s por celda) por defecto.
+- Variables espaciales: escorrentía enrutada incremental y acumulada (mm), volumen aportado acumulado (m³/celda), escorrentía trasladada antes de R incremental y acumulada (mm), almacenamiento (m³/celda). Se conservan las variables de generación local y pérdidas P₀ y las animaciones Clark. Los valores enrutados se representan en la ubicación de origen, no como una lámina hidráulica propagada.
+- Leyenda fija durante el episodio, unidad de cada magnitud, sincronización con el símbolo de cierre y el intervalo de cálculo. Estado de almacenamiento por celda y salto temporal mediante la respuesta del reservorio, sin construir un cubo espacio-temporal permanente.
+- Pruebas numéricas y de QGIS: sumas espaciales por intervalo iguales al hidrograma, los volúmenes y el almacenamiento de la simulación; avance, retroceso, retardo fraccionario, lluvia nula y límite Δt=2R. No se modifican las ecuaciones del cálculo de hidrogramas.
+
 # HidroCAUMAX 1.0.226 · Supervisión de incendios y P₀ por selección (19/12/2026)
 
 - Satélite: iconos multicolor modelo A en las acciones solicitadas y en la revisión de incendios. Fondo Sentinel-2 color natural de la fecha exacta de A o B; B por defecto, selección exclusiva y transparencia visual de las clases (0–100 %).

@@ -11,7 +11,8 @@ from qgis.core import QgsApplication,QgsProject
 from qgis.PyQt.QtWidgets import QMessageBox
 from caumax_consulta.clark_engine import Event,solve
 from caumax_consulta.clark_animation import spatial_frame,AnimationPanel
-from caumax_consulta.clark_spatial import read_travel_grid,read_po_grid,NODATA
+from caumax_consulta.clark_routed_frames import ModClarkFrames,ROUTED_VARIABLES
+from caumax_consulta.clark_spatial import read_travel_grid,read_po_grid,NODATA,TravelGrid
 from caumax_consulta.clark_compare import read_hydrographs,ComparisonPanel
 from test_clark_spatial import SpatialTests
 
@@ -49,24 +50,71 @@ class AnimationTests(unittest.TestCase):
         layer=project.mapLayer(panel._raster_id)
         self.assertTrue(layer.isValid())
         self.assertEqual(panel.method.currentData(),'modclark')
+        self.assertEqual(panel.variable.currentData(),'routed_q')
+        panel.slider.setValue(10)
+        ds=gdal.Open(str(panel._file))
+        frame=ds.ReadAsArray()
+        self.assertEqual(ds.GetRasterBand(1).GetUnitType(),'m³/s por celda')
+        ds=None
+        np.testing.assert_allclose(frame[grid.mask].sum(),result['methods']['modclark']['q'][10],rtol=1e-6)
+        self.assertGreater(frame[grid.mask].sum(),0)
+        panel.variable.setCurrentIndex(panel.variable.findData('runoff_inc'))
         panel.slider.setValue(1)
         self.assertEqual(panel._raster_id,layer.id())
         ds=gdal.Open(str(panel._file))
         frame=ds.ReadAsArray();ds=None
         np.testing.assert_allclose(frame[grid.mask].mean(),result['methods']['modclark']['excess_mm'][1],rtol=1e-6)
-        panel.variable.setCurrentIndex(3)
+        panel.variable.setCurrentIndex(panel.variable.findData('loss_cum'))
         ds=gdal.Open(str(panel._file));loss=ds.ReadAsArray();ds=None
         self.assertAlmostEqual(float(np.mean(loss[grid.mask])),
                                float(result['rain'][:2].sum()-result['methods']['modclark']['excess_mm'][:2].sum()),places=5)
         point=project.mapLayer(panel._point_id)
         f=next(point.getFeatures())
         self.assertAlmostEqual(f['caudal'],result['methods']['modclark']['q'][1])
+        panel.method.setCurrentIndex(panel.method.findData('clark'))
+        self.assertEqual(panel.variable.currentData(),'runoff_inc')
+        self.assertEqual(panel.variable.findData('routed_q'),-1)
+        panel.method.setCurrentIndex(panel.method.findData('modclark'))
+        self.assertEqual(panel.variable.currentData(),'routed_q')
         old_id=panel._raster_id
         project.removeMapLayer(old_id)
         self.assertIsNone(panel._raster_id)
         panel.slider.setValue(2)
         self.assertIsNone(panel._raster_id)
         panel.dispose()
+
+    def test_distributed_routing_conserves_each_interval_and_random_seek(self):
+        grid=TravelGrid(np.array([[0.,125.,350.],[700.,999.,-1.]]),
+                        np.array([[True,True,True],[True,True,False]]),
+                        (0.,25.,0.,0.,0.,-25.),'',625.,
+                        np.array([[5.,5.,35.],[20.,0.,NODATA]]))
+        start=datetime(2026,12,19)
+        for rain,r in [((30.,0.,75.,15.),.8),((30.,0.,75.,15.),300/7200),((0.,0.,0.,0.),.8)]:
+            event=Event(start,start+timedelta(hours=12),300,(300,600,900,1200),rain)
+            result=solve(event,3125,1.37,r,13.,['modclark'],
+                distances=grid.cells,cell_areas=grid.areas,po_cells=grid.po[grid.mask])
+            frames=ModClarkFrames(result,grid);m=result['methods']['modclark']
+            order=list(range(len(result['rain'])))+[0,17,5,100,10,1,143]
+            for i in order:
+                for name,expected,factor in [
+                    ('routed_q',m['q'][i],1.),
+                    ('routed_inc',m['q'][i]*300,625/1000),
+                    ('routed_cum',m['q'][:i+1].sum()*300,625/1000),
+                    ('routed_volume',m['q'][:i+1].sum()*300,1.),
+                    ('translated_inc',m['arrival'][i]*300,625/1000),
+                    ('translated_cum',m['arrival'][:i+1].sum()*300,625/1000),
+                    ('routed_storage',(m['arrival'][:i+1]-m['q'][:i+1]).sum()*300,1.)]:
+                    actual=frames.values(i,name)
+                    self.assertTrue((actual>=-1e-12).all())
+                    self.assertLessEqual(actual.max(),frames.legend_max(name)+1e-10)
+                    np.testing.assert_allclose(actual.sum()*factor,expected,rtol=1e-9,atol=1e-8)
+                self.assertEqual(frames.frame(i,'routed_q',NODATA)[1,2],NODATA)
+            if rain[0]>0:
+                q0=frames.values(0,'routed_q')
+                self.assertGreater(q0[0],0.)
+                self.assertEqual(q0[1],0.) # same P₀, different travel time
+                self.assertGreater(frames.values(19,'routed_q').sum(),0.)
+                self.assertAlmostEqual(frames.values(143,'routed_storage').sum(),m['storage_m3'],places=9)
 
     def test_compare_two_saved_hydrographs(self):
         with tempfile.TemporaryDirectory() as folder:
