@@ -1,3 +1,11 @@
+# HidroCAUMAX 1.0.248 · Botones espaciales contextuales por método (19/12/2026)
+
+- En la esquina superior derecha de «Tiempo–área», «Cargar isocronas en QGIS» se muestra cuando el resultado incluye Clark estándar o Clark D8.
+- «Tiempo de viaje D8 en QGIS» se muestra cuando el resultado incluye ModClark distribuido.
+- Si Clark y ModClark se calculan juntos, se muestran ambos botones; cada uno conserva su función independiente y carga sus productos directamente en QGIS, sin pedir carpeta.
+- Cuando se invalida el cálculo, ambos botones se ocultan hasta disponer de nuevos resultados. Durante una tarea se deshabilitan y recuperan su estado al terminar.
+- Se añaden pruebas para los escenarios Clark, ModClark y cálculo combinado.
+
 # HidroCAUMAX 1.0.247 · Isocronas Clark directamente en QGIS (19/12/2026)
 
 - Se conserva «Cargar isocronas en QGIS» y se traslada a la pestaña «Tiempo–área», junto al botón de tiempo de viaje D8. Se habilita cuando se ha calculado Clark HEC o Clark con isocronas D8.

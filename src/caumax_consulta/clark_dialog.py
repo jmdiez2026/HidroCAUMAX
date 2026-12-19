@@ -316,7 +316,7 @@ class ClarkDialog(QDialog):
         self.export=QPushButton('Exportar Hidrograma');self.export.setEnabled(False)
         self.export.setToolTip('Exportar el hidrograma, las series temporales, el balance y los productos espaciales.')
         self.export.setStyleSheet('QPushButton {background:#218c45;color:white;font-weight:bold;padding:5px 10px;border:1px solid #176c34;border-radius:3px;} QPushButton:disabled {background:#d5ded8;color:#78857c;}')
-        self.map_button=QPushButton('Cargar isocronas en QGIS');self.map_button.setEnabled(False)
+        self.map_button=QPushButton('Cargar isocronas en QGIS');self.map_button.setEnabled(False);self.map_button.setVisible(False)
         row.addWidget(self.run);row.addWidget(self.cancel);row.addStretch()
         results_layout.addLayout(row)
         self.progress=QProgressBar();self.progress.setRange(0,100);self.progress.hide();results_layout.addWidget(self.progress)
@@ -352,7 +352,7 @@ class ClarkDialog(QDialog):
         self.travel_button.setToolTip('Generar y cargar directamente en QGIS el tiempo de viaje D8 y, si procede, Kᵢ. Use Identificar objetos espaciales para consultar cada celda.')
         self.travel_button.setStyleSheet('QPushButton {background:#218c45;color:white;font-weight:bold;padding:5px 9px;border:1px solid #176c34;border-radius:3px;} QPushButton:disabled {background:#d5ded8;color:#78857c;}')
         self.travel_button.clicked.connect(self.load_travel)
-        self.travel_button.setEnabled(False)
+        self.travel_button.setEnabled(False);self.travel_button.setVisible(False)
         area_controls.addWidget(self.map_button)
         area_controls.addWidget(self.travel_button)
         self.travel_note=QLabel();self.travel_note.setWordWrap(True);self.travel_note.hide()
@@ -617,7 +617,7 @@ class ClarkDialog(QDialog):
         if self._updating or self._task is not None:return
         self._result=None;self._grid=None;self._folder=None;self._travel_cache_dir=None;self._iso_cache_dir=None
         self.travel_button.setEnabled(False)
-        self.export.setEnabled(False);self.map_button.setEnabled(False)
+        self.export.setEnabled(False);self._update_spatial_buttons()
         self.travel_note.hide()
         self.plot.set_result(None);self.time_area_plot.set_result(None)
         self.animation.set_result(None,None,None)
@@ -669,8 +669,18 @@ class ClarkDialog(QDialog):
         self.run.setEnabled(self._context is not None and self._context.po_mean is not None)
         self.cancel.setEnabled(False);self.progress.hide()
         self.export.setEnabled(self._result is not None)
-        self.travel_button.setEnabled(self._result is not None and self._grid is not None)
-        self.map_button.setEnabled(self._result is not None and bool({'clark','clark_d8'} & set(self._result['methods'])))
+        self._update_spatial_buttons()
+
+    def _update_spatial_buttons(self):
+        methods=set(self._result['methods']) if self._result is not None else set()
+        has_clark=bool({'clark','clark_d8'} & methods)
+        has_modclark='modclark_ki' in methods
+        # The two actions share the top-right position in Tiempo–área.
+        # If both methods were calculated, keep both available.
+        self.map_button.setVisible(has_clark)
+        self.map_button.setEnabled(has_clark and self._task is None)
+        self.travel_button.setVisible(has_modclark)
+        self.travel_button.setEnabled(has_modclark and self._grid is not None and self._task is None)
 
     def cancel_task(self,*_):
         if self._task is not None:self._task.cancel();self.status.setText('Cancelando…')
