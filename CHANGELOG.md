@@ -1,3 +1,7 @@
+# HidroCAUMAX 1.0.235 · Clark y ModClark (19/12/2026)
+
+- C se inicia en 0,213 con tres decimales. Sigue siendo editable y R se calcula como C × Tc.
+
 # HidroCAUMAX 1.0.234 · Periodo de lluvia e intervalos de Clark y ModClark (19/12/2026)
 
 - Dos calendarios y dos selectores HH:mm. En modo manual se propone una hora del mismo día. Las fechas finales de los bloques sintéticos proceden del aguacero original.
