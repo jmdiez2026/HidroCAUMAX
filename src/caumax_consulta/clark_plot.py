@@ -3,7 +3,7 @@ import math
 from datetime import timedelta
 import numpy as np
 from qgis.PyQt.QtCore import Qt,QPointF,QRectF,pyqtSignal
-from qgis.PyQt.QtGui import QPainter,QColor,QPen,QPainterPath
+from qgis.PyQt.QtGui import QPainter,QColor,QPen,QPainterPath,QFont
 from qgis.PyQt.QtWidgets import QWidget
 from .clark_output import NAMES
 
@@ -193,19 +193,19 @@ def hydrograph_icon():
     path=QPainterPath(QPointF(4,20))
     path.cubicTo(8,20,9,10,12,11);path.cubicTo(16,12,17,18,22,20)
     p.drawPath(path);p.end()
-    return QIcon(pix)
-
-
-class TimeAreaPlot(QWidget):
-    """Cumulative curve and interval columns, sharing the grouped data table."""
+    return QIcon(pclass TimeAreaPlot(QWidget):
+    """Cumulative curve and interval columns with a clickable method legend."""
     rowHovered=pyqtSignal(int)
     def __init__(self,parent=None):
         super().__init__(parent)
         self.result=None;self.edges=None;self.grouped={};self.histogram=False;self.selected=-1
+        self.visible={}
         self.setMinimumHeight(155);self.setMouseTracking(True)
 
     def set_result(self,result,edges=None,grouped=None):
-        self.result=result;self.edges=edges;self.grouped=grouped or {};self.selected=-1;self.update()
+        self.result=result;self.edges=edges;self.grouped=grouped or {};self.selected=-1
+        self.visible={m:self.visible.get(m,True) for m in self.grouped}
+        self.update()
 
     def set_histogram(self,on):
         self.histogram=on;self.update()
@@ -214,68 +214,124 @@ class TimeAreaPlot(QWidget):
         if row!=self.selected:self.selected=row;self.update()
 
     def _rect(self):
-        return QRectF(65,39,max(10,self.width()-96),max(10,self.height()-78))
+        return QRectF(72,48,max(10,self.width()-104),max(10,self.height()-104))
+
+    def _legend_rects(self):
+        x=65;items=[];metrics=self.fontMetrics()
+        for method in (self.grouped or {}):
+            width=12+5+metrics.horizontalAdvance(NAMES[method])+25
+            items.append((method,QRectF(x,20,width,20)))
+            x+=width
+        return items
+
+    def _legend_at(self,point):
+        return next((method for method,rect in self._legend_rects() if rect.contains(point)),None)
 
     def mouseMoveEvent(self,event):
         if not self.result or self.edges is None or not self.grouped:return
+        point=QPointF(event.pos())
+        legend=self._legend_at(point)
+        if legend is not None:
+            state='visible' if self.visible.get(legend,True) else 'hidden'
+            self.setToolTip(f'{NAMES[legend]} · {state}. Clic para activar/desactivar la serie.')
+            return
         rect=self._rect()
-        if not rect.contains(QPointF(event.pos())):return
+        if not rect.contains(point):
+            self.setToolTip('')
+            return
         t=(event.pos().x()-rect.left())/rect.width()*self.edges[-1]
         i=min(len(self.edges)-2,max(0,int(np.searchsorted(self.edges,t,side='right')-1)))
         methods=list(self.grouped)
+        visible=[method for method in methods if self.visible.get(method,True)]
+        if not visible:
+            self.setToolTip('Activa una serie desde la leyenda para consultar sus valores.')
+            return
         area=self.result['area_m2']/1e6
         if self.histogram:
             within=(t-self.edges[i])/max(1e-12,self.edges[i+1]-self.edges[i])
-            j=min(len(methods)-1,int(within*len(methods)))
+            method=visible[min(len(visible)-1,int(within*len(visible)))]
         else:
             y=(rect.bottom()-event.pos().y())/rect.height()*area
-            j=min(range(len(methods)),key=lambda k:abs(sum(self.grouped[methods[k]][:i+1])*area-y))
-        row=j*(len(self.edges)-1)+i
+            method=min(visible,key=lambda m:abs(sum(self.grouped[m][:i+1])*area-y))
+        j=methods.index(method);row=j*(len(self.edges)-1)+i
         self.set_row(row);self.rowHovered.emit(row)
-        values=self.grouped[methods[j]]
-        self.setToolTip(f'{NAMES[methods[j]]} · {fmt(self.edges[i])}–{fmt(self.edges[i+1])} h\n'
-            f'Área parcial: {fmt(values[i]*area,3)} km² · acumulada: {fmt(sum(values[:i+1])*area,3)} km²')
+        values=self.grouped[method]
+        self.setToolTip(f'{NAMES[method]} · {fmt(self.edges[i])}–{fmt(self.edges[i+1])} h\\n'
+            f'Área parcial: {fmt(values[i]*area,2)} km² · acumulada: {fmt(sum(values[:i+1])*area,2)} km²')
 
-    def mousePressEvent(self,event):self.mouseMoveEvent(event)
+    def mousePressEvent(self,event):
+        if event.button()==Qt.LeftButton:
+            method=self._legend_at(QPointF(event.pos()))
+            if method is not None:
+                self.visible[method]=not self.visible.get(method,True)
+                self.setToolTip(f'{NAMES[method]} · '+('activada' if self.visible[method] else 'desactivada'))
+                self.update()
+                return
+        self.mouseMoveEvent(event)
+
+    def leaveEvent(self,event):
+        self.setToolTip('')
+        super().leaveEvent(event)
 
     def paintEvent(self,event):
         p=QPainter(self);p.setRenderHint(QPainter.Antialiasing,True)
         p.fillRect(self.rect(),QColor('white'))
         if not self.result or self.edges is None or not self.grouped:
-            p.drawText(self.rect(),Qt.AlignCenter,'Curva tiempo–área e histograma de isocronas');return
+            p.drawText(self.rect(),Qt.AlignCenter,'Curva tiempo–área e histograma de isocronas')
+            return
         rect=self._rect();area=self.result['area_m2']/1e6
         edges=self.edges;methods=list(self.grouped);maximum=float(edges[-1])
-        ymax=max(.00001,max(float(max(f))*area for f in self.grouped.values())) if self.histogram else area
-        p.setPen(QColor('#294958'));p.drawText(QPointF(65,15),'Área aportante por intervalo (km²)' if self.histogram else 'Superficie aportante acumulada (km²)')
-        legend_x=65
-        for m in methods:
-            p.setPen(QPen(QColor(COLORS[m]),2,STYLES[m]));p.drawLine(QPointF(legend_x,25),QPointF(legend_x+12,25))
-            p.setPen(QColor('#294958'));p.drawText(QPointF(legend_x+17,29),NAMES[m])
-            legend_x+=p.fontMetrics().horizontalAdvance(NAMES[m])+25
-        for i in range(5):
-            y=rect.bottom()-rect.height()*i/4
+        visible=[method for method in methods if self.visible.get(method,True)]
+        candidates=visible or methods
+        ymax=max(.00001,max(float(max(self.grouped[m]))*area for m in candidates)) if self.histogram else area
+        step=max(1,int(math.ceil(ymax/8.0)))
+        ytop=max(step,int(math.ceil(ymax/step))*step)
+        p.setPen(QColor('#294958'))
+        p.drawText(QPointF(65,15),'Área aportante por intervalo' if self.histogram else 'Superficie aportante acumulada')
+        for method,legend_rect in self._legend_rects():
+            enabled=self.visible.get(method,True)
+            color=QColor(COLORS[method]) if enabled else QColor('#aab4ba')
+            style=STYLES[method] if enabled else Qt.DotLine
+            p.setPen(QPen(color,2,style))
+            p.drawLine(QPointF(legend_rect.left(),31),QPointF(legend_rect.left()+12,31))
+            p.setPen(QColor('#294958') if enabled else QColor('#89949a'))
+            p.drawText(QPointF(legend_rect.left()+17,35),NAMES[method])
+        for value in range(0,ytop+1,step):
+            y=rect.bottom()-rect.height()*value/ytop
             p.setPen(QPen(QColor('#dce6eb'),1));p.drawLine(QPointF(rect.left(),y),QPointF(rect.right(),y))
-            p.setPen(QColor('#496273'));p.drawText(QRectF(0,y-9,59,18),Qt.AlignRight|Qt.AlignVCenter,fmt(ymax*i/4,3))
-        steps=min(10,max(4,len(edges)-1))
-        for i in range(steps+1):
-            t=maximum*i/steps;x=rect.left()+rect.width()*i/steps
-            p.setPen(QPen(QColor('#dce6eb'),1));p.drawLine(QPointF(x,rect.top()),QPointF(x,rect.bottom()))
-            p.setPen(QColor('#496273'));p.drawText(QRectF(x-25,rect.bottom()+3,50,18),Qt.AlignCenter,fmt(t))
-        for j,m in enumerate(methods):
-            f=self.grouped[m]
-            if self.histogram:
-                for i,v in enumerate(f):
+            p.setPen(QColor('#496273'))
+            p.drawText(QRectF(19,y-9,45,18),Qt.AlignRight|Qt.AlignVCenter,str(int(value)))
+        bins=len(edges)-1
+        tick_font=QFont(p.font());tick_font.setPointSizeF(max(7.0,tick_font.pointSizeF()-1.0));p.setFont(tick_font)
+        for i in range(bins):
+            x0=rect.left()+rect.width()*edges[i]/maximum
+            x1=rect.left()+rect.width()*edges[i+1]/maximum
+            p.setPen(QPen(QColor('#e1e8ec'),1));p.drawLine(QPointF(x0,rect.top()),QPointF(x0,rect.bottom()))
+            p.setPen(QColor('#496273'))
+            p.drawText(QRectF(x0,rect.bottom()+3,max(1.0,x1-x0),17),Qt.AlignCenter,axis_fmt((edges[i]+edges[i+1])/2))
+        p.setPen(QPen(QColor('#e1e8ec'),1));p.drawLine(QPointF(rect.right(),rect.top()),QPointF(rect.right(),rect.bottom()))
+        if self.histogram:
+            count=max(1,len(visible))
+            for j,method in enumerate(visible):
+                for i,value in enumerate(self.grouped[method]):
                     x=rect.left()+rect.width()*edges[i]/maximum
-                    w=rect.width()*(edges[i+1]-edges[i])/maximum/len(methods)
-                    h=rect.height()*v*area/ymax
-                    p.fillRect(QRectF(x+j*w,rect.bottom()-h,max(.5,w-1),h),QColor(COLORS[m]))
-            else:
+                    w=rect.width()*(edges[i+1]-edges[i])/maximum/count
+                    h=rect.height()*value*area/ytop
+                    p.fillRect(QRectF(x+j*w,rect.bottom()-h,max(.5,w-1),h),QColor(COLORS[method]))
+        else:
+            for method in visible:
                 path=QPainterPath(QPointF(rect.left(),rect.bottom()))
-                for t,v in zip(edges[1:],np.cumsum(f)):
-                    path.lineTo(rect.left()+rect.width()*t/maximum,rect.bottom()-rect.height()*v)
-                p.setPen(QPen(QColor(COLORS[m]),2.0,STYLES[m]));p.drawPath(path)
-        if 0<=self.selected<len(methods)*(len(edges)-1):
-            j,i=divmod(self.selected,len(edges)-1)
-            x=rect.left()+rect.width()*edges[i]/maximum;w=rect.width()*(edges[i+1]-edges[i])/maximum
-            p.setPen(QPen(QColor('#425363'),1,Qt.DashLine));p.setBrush(Qt.NoBrush);p.drawRect(QRectF(x,rect.top(),w,rect.height()))
-        p.setPen(QColor('#294958'));p.drawText(QRectF(rect.left(),rect.bottom()+19,rect.width(),19),Qt.AlignCenter,'Tiempo de aportación (h)')
+                for t,value in zip(edges[1:],np.cumsum(self.grouped[method])):
+                    path.lineTo(rect.left()+rect.width()*t/maximum,rect.bottom()-rect.height()*value/ytop)
+                p.setPen(QPen(QColor(COLORS[method]),2.0,STYLES[method]));p.drawPath(path)
+        if 0<=self.selected<len(methods)*bins:
+            j,i=divmod(self.selected,bins)
+            x=rect.left()+rect.width()*edges[i]/maximum
+            w=rect.width()*(edges[i+1]-edges[i])/maximum
+            p.setPen(QPen(QColor('#425363'),1,Qt.DashLine));p.setBrush(Qt.NoBrush)
+            p.drawRect(QRectF(x,rect.top(),w,rect.height()))
+        p.setPen(QColor('#294958'))
+        p.drawText(QRectF(rect.left(),rect.bottom()+21,rect.width(),18),Qt.AlignCenter,'Tiempo de aportación (h)')
+        p.save();p.translate(12,rect.center().y());p.rotate(-90)
+        p.drawText(QRectF(-rect.height()/2,-9,rect.height(),18),Qt.AlignCenter,'Área (km²)')
+        p.restore()

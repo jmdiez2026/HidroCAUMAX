@@ -3,6 +3,7 @@ from datetime import datetime,timedelta
 from pathlib import Path
 from dataclasses import dataclass
 import math
+import tempfile
 import numpy as np
 from qgis.PyQt import sip
 from qgis.PyQt.QtCore import Qt,QDateTime,QDate,QTime,QAbstractTableModel,QModelIndex,QLocale,QItemSelection,QItemSelectionModel,pyqtSignal
@@ -190,7 +191,7 @@ class ClarkDialog(QDialog):
         self.setWindowFlags(self.windowFlags()|Qt.WindowMinimizeButtonHint|Qt.WindowMaximizeButtonHint)
         self.setModal(False);self.resize(1020,900)
         self._disposed=False;self._task=None;self._dialogs=[];self._context=None;self._saved_source=None
-        self._result=None;self._grid=None;self._folder=None;self._updating=False
+        self._result=None;self._grid=None;self._folder=None;self._travel_cache_dir=None;self._updating=False
         self._storm_label=''
         layout=QVBoxLayout(self);layout.setContentsMargins(8,7,8,7)
         header=QHBoxLayout()
@@ -312,9 +313,11 @@ class ClarkDialog(QDialog):
         row=QHBoxLayout();self.run=QPushButton('Calcular hidrogramas')
         self.run.setStyleSheet('QPushButton {background:#13745f;color:white;font-weight:bold;padding:6px 12px;border-radius:4px;} QPushButton:disabled {background:#a9b5b4;}')
         self.cancel=QPushButton('Cancelar');self.cancel.setEnabled(False)
-        self.export=QPushButton('Exportar CSV / GeoTIFF / GPKG');self.export.setEnabled(False)
+        self.export=QPushButton('Exportar Hidrograma');self.export.setEnabled(False)
+        self.export.setToolTip('Exportar el hidrograma, las series temporales, el balance y los productos espaciales.')
+        self.export.setStyleSheet('QPushButton {background:#218c45;color:white;font-weight:bold;padding:5px 10px;border:1px solid #176c34;border-radius:3px;} QPushButton:disabled {background:#d5ded8;color:#78857c;}')
         self.map_button=QPushButton('Cargar isocronas en QGIS');self.map_button.setEnabled(False)
-        row.addWidget(self.run);row.addWidget(self.cancel);row.addStretch();row.addWidget(self.export);row.addWidget(self.map_button)
+        row.addWidget(self.run);row.addWidget(self.cancel);row.addStretch();row.addWidget(self.map_button)
         results_layout.addLayout(row)
         self.progress=QProgressBar();self.progress.setRange(0,100);self.progress.hide();results_layout.addWidget(self.progress)
         self.status=QLabel('Seleccione una consulta de cuenca.');self.status.setWordWrap(True);results_layout.addWidget(self.status)
@@ -324,7 +327,7 @@ class ClarkDialog(QDialog):
         hydro_controls=QHBoxLayout();hydro_controls.addWidget(QLabel('Eje temporal · intervalo'))
         self.axis_minutes=QSpinBox();self.axis_minutes.setRange(1,1440);self.axis_minutes.setValue(30);self.axis_minutes.setSuffix(' min')
         self.axis_minutes.valueChanged.connect(self.plot.set_axis_minutes)
-        hydro_controls.addWidget(self.axis_minutes);hydro_controls.addStretch()
+        hydro_controls.addWidget(self.axis_minutes);hydro_controls.addStretch();hydro_controls.addWidget(self.export)
         hydro_layout.addLayout(hydro_controls);hydro_layout.addWidget(self.plot,1)
         self.tabs.addTab(hydro_panel,'Hidrogramas')
         self.model=ResultModel(self);self.table=_table(self.model,copyable=True);self.tabs.addTab(self.table,'Series temporales')
@@ -338,15 +341,16 @@ class ClarkDialog(QDialog):
         area_page=QWidget();area_layout=QVBoxLayout(area_page);area_layout.setContentsMargins(2,2,2,2)
         area_controls=QHBoxLayout()
         self.area_mode=QComboBox();self.area_mode.addItem('Área acumulada (curva)',False);self.area_mode.addItem('Área por intervalo (columnas)',True)
-        self.area_amplitude=MinuteStep();self.area_amplitude.setDecimals(8)
-        self.area_amplitude.setLocale(self.tc.locale());self.area_amplitude.setRange(.01666667,60000000)
+        self.area_amplitude=MinuteStep();self.area_amplitude.setDecimals(0)
+        self.area_amplitude.setLocale(self.tc.locale());self.area_amplitude.setRange(1,60000000);self.area_amplitude.setSingleStep(1)
         self.area_amplitude.setValue(5);self.area_amplitude.setSuffix(' min')
         self.area_amplitude.setKeyboardTracking(False)
         self.area_amplitude.setToolTip('Amplitud inicial del pluviograma. En Clark HEC, Aᵢ es la diferencia de áreas acumuladas entre dos isocronas.')
         self.area_mode.setCurrentIndex(1);self.time_area_plot.set_histogram(True)
         area_controls.addWidget(self.area_mode);area_controls.addWidget(QLabel('Amplitud:'));area_controls.addWidget(self.area_amplitude);area_controls.addStretch()
         self.travel_button=QPushButton('Tiempo de viaje D8 en QGIS')
-        self.travel_button.setToolTip('Exportar y mostrar tᵢ en horas. Use Identificar objetos espaciales para consultar cada celda.')
+        self.travel_button.setToolTip('Generar y cargar directamente en QGIS el tiempo de viaje D8 y, si procede, Kᵢ. Use Identificar objetos espaciales para consultar cada celda.')
+        self.travel_button.setStyleSheet('QPushButton {background:#218c45;color:white;font-weight:bold;padding:5px 9px;border:1px solid #176c34;border-radius:3px;} QPushButton:disabled {background:#d5ded8;color:#78857c;}')
         self.travel_button.clicked.connect(self.load_travel)
         self.travel_button.setEnabled(False)
         area_controls.addWidget(self.travel_button)
@@ -610,7 +614,7 @@ class ClarkDialog(QDialog):
 
     def invalidate(self,*_):
         if self._updating or self._task is not None:return
-        self._result=None;self._grid=None;self._folder=None
+        self._result=None;self._grid=None;self._folder=None;self._travel_cache_dir=None
         self.travel_button.setEnabled(False)
         self.export.setEnabled(False);self.map_button.setEnabled(False)
         self.travel_note.hide()
@@ -822,9 +826,37 @@ class ClarkDialog(QDialog):
 
     def load_travel(self,*_):
         if self._task is not None or self._grid is None or self._result is None:return
-        if not self._folder:
-            self.export_results('travel')
+        required=['distancia_flujo_m.tif','tiempo_viaje_h.tif']
+        if 'modclark_ki' in self._result['methods']:required.append('ki_modclark_h.tif')
+        folder=self._folder if self._folder and all((self._folder/name).is_file() for name in required) else None
+        if folder is None and self._travel_cache_dir and all((self._travel_cache_dir/name).is_file() for name in required):
+            folder=self._travel_cache_dir
+        if folder is not None:
+            self._load_travel_layers(Path(folder))
             return
+        try:
+            from .storage_layout import results_directory
+            cache_root=results_directory('Hidrogramas','Capas_QGIS',create=True)
+            folder=Path(tempfile.mkdtemp(prefix='TiempoViaje_',dir=str(cache_root)))
+        except (OSError,ValueError) as error:
+            self.status.setText('No se pudo preparar la carpeta gestionada de capas QGIS: '+str(error))
+            return
+        grid=self._grid;result=self._result
+        def work(task):
+            from .clark_spatial import export_travel_layers
+            return export_travel_layers(folder,grid,result,cancelled=task.isCanceled)
+        def done(error,out=None):
+            if self._disposed or sip.isdeleted(self) or self._task is not job:return
+            self._task=None;self._ready()
+            if error or out is None or job.isCanceled():
+                self.status.setText('No se pudieron generar los rásteres de tiempo de viaje: '+str(error or 'operación cancelada'))
+                return
+            self._travel_cache_dir=Path(out)
+            self._load_travel_layers(self._travel_cache_dir)
+        job=_Job('HidroCAUMAX · Tiempo de viaje D8',work,done)
+        self._busy(job,'Generando y cargando los rásteres de tiempo de viaje…')
+
+    def _load_travel_layers(self,folder):
         from qgis.core import QgsColorRampShader,QgsRasterShader,QgsSingleBandPseudoColorRenderer
         from .layer_order import EXPORT_OWNER_PROPERTY
         project=QgsProject.instance()
@@ -832,10 +864,10 @@ class ClarkDialog(QDialog):
         group=root.findGroup('HidroCAUMAX · Hidrogramas') or root.insertGroup(0,'HidroCAUMAX · Hidrogramas')
         fields=[('distancia_flujo_m.tif','Distancia D8 al cierre','m',float(self._grid.cells.max()))]
         if 'modclark_ki' in self._result['methods']:
-            fields.append(('ki_modclark_h.tif','ModClark · Kᵢ','h',self._result['r_h']))
+            fields.append(('ki_modclark_h.tif','ModClark distribuido · Kᵢ','h',self._result['r_h']))
         fields.append(('tiempo_viaje_h.tif','Tiempo de viaje D8 al cierre','h',self._result['tc_h']))
         for filename,title,unit,maximum in fields:
-            path=str(self._folder/filename)
+            path=str(folder/filename)
             layer=next((v for v in project.mapLayers().values() if v.source()==path),None)
             if layer is None:
                 layer=QgsRasterLayer(path,f'HidroCAUMAX · {title} ({unit})')
@@ -861,7 +893,7 @@ class ClarkDialog(QDialog):
                 node.setItemVisibilityChecked(visible);node.setExpanded(visible)
                 if visible:node.setItemVisibilityCheckedParentRecursive(True)
             if visible and hasattr(self.iface,'setActiveLayer'):self.iface.setActiveLayer(layer)
-        self.status.setText('Tiempo D8 en horas. Azul junto al cierre y rojo en cabecera. Use Identificar para consultar cada celda.')
+        self.status.setText('Tiempo D8 cargado directamente en QGIS. Azul junto al cierre y rojo en cabecera. Use Identificar para consultar cada celda.')
 
     def load_isochrones(self,*_):
         if self._result is None:return

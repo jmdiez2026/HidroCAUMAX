@@ -162,6 +162,16 @@ class ClarkDialogTests(unittest.TestCase):
         dialog.area_mode.setCurrentIndex(1)
         self.assertEqual(dialog.area_model.rowCount(),12)
         self.assertFalse(dialog.time_area_plot.grab().isNull())
+        self.assertEqual(dialog.area_amplitude.decimals(),0)
+        self.assertEqual(dialog.export.text(),'Exportar Hidrograma')
+        self.assertIn('#218c45',dialog.export.styleSheet())
+        legend_method,legend_rect=dialog.time_area_plot._legend_rects()[0]
+        self.assertTrue(dialog.time_area_plot.visible[legend_method])
+        from qgis.PyQt.QtCore import QPoint,Qt
+        QTest.mouseClick(dialog.time_area_plot,Qt.LeftButton,pos=QPoint(int(legend_rect.center().x()),int(legend_rect.center().y())))
+        self.assertFalse(dialog.time_area_plot.visible[legend_method])
+        QTest.mouseClick(dialog.time_area_plot,Qt.LeftButton,pos=QPoint(int(legend_rect.center().x()),int(legend_rect.center().y())))
+        self.assertTrue(dialog.time_area_plot.visible[legend_method])
         dialog.plot.rowHovered.emit(3)
         self.assertEqual(dialog.table.currentIndex().row(),3)
         dialog.time_area_plot.rowHovered.emit(2)

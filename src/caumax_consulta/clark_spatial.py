@@ -213,6 +213,28 @@ def _write(path,grid,array,dtype,nodata,description,unit=''):
     ds.FlushCache();ds=None
 
 
+def export_travel_layers(folder,grid,result,*,cancelled=lambda:False):
+    """Write only the D8 travel-time rasters needed by the QGIS button."""
+    from pathlib import Path
+    folder=Path(folder)
+    folder.mkdir(parents=True,exist_ok=True)
+    b._check_cancel(cancelled)
+    distance=np.where(grid.mask,grid.distances,NODATA)
+    time=grid.travel_hours(result['tc_h'])
+    _write(folder/'distancia_flujo_m.tif',grid,distance,gdal.GDT_Float64,NODATA,
+           'Distancia D8 al cierre','m')
+    b._check_cancel(cancelled)
+    _write(folder/'tiempo_viaje_h.tif',grid,time,gdal.GDT_Float32,NODATA,
+           'Tiempo de viaje D8 al cierre','h')
+    if 'modclark_ki' in result['methods']:
+        ki=np.full(grid.mask.shape,NODATA,dtype=np.float32)
+        ki[grid.mask]=result['travel_seconds']*(result['r_h']/result['tc_h'])/3600
+        _write(folder/'ki_modclark_h.tif',grid,ki,gdal.GDT_Float32,NODATA,
+               'ModClark distribuido · Kᵢ','h')
+    b._check_cancel(cancelled)
+    return folder
+
+
 def export_spatial(folder,grid,tc_h,class_count=10,*,cancelled=lambda:False):
     """Write travel times, isochrone classes, polygons and aligned Po/CN."""
     folder=Path(folder)

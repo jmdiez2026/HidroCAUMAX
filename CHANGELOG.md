@@ -1,3 +1,12 @@
+# HidroCAUMAX 1.0.245 · Gráfica tiempo-área y botones de exportación/QGIS (19/12/2026)
+
+- La gráfica Tiempo–área incorpora eje vertical «Área (km²)», divisiones enteras adaptativas y una densidad mayor de marcas. El eje horizontal etiqueta el centro de cada intervalo/columna, con valores enteros o un decimal como máximo.
+- La leyenda permite activar/desactivar cada método mediante clic; las series ocultas dejan de dibujarse y de intervenir en la consulta por hover.
+- La amplitud del histograma se limita a minutos enteros.
+- «Exportar CSV / GeoTIFF / GPKG» pasa a llamarse «Exportar Hidrograma», con fondo verde, y se sitúa arriba a la derecha de la pestaña Hidrogramas.
+- «Tiempo de viaje D8 en QGIS» permanece en Tiempo–área y genera/carga directamente los rásteres en QGIS sin selector de carpeta. Los archivos se guardan en el directorio persistente de resultados de HidroCAUMAX.
+- El icono del botón Exportar Hidrograma queda pendiente de elegir entre tres propuestas visuales.
+
 # HidroCAUMAX 1.0.244 · Tabla temporal copiable y pestaña Resumen (19/12/2026)
 
 - La pestaña «Balance y máximos» cambia a «Resumen».
