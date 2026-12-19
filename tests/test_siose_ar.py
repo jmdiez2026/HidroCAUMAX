@@ -159,6 +159,17 @@ class SioseTests(unittest.TestCase):
             self.assertTrue(native_review_required((210,(31,),(),33)))
             self.assertNotIn('21100-viveros',candidate_keys((210,(31,),(),33)))
 
+            with sqlite3.connect(path) as db:
+                db.execute("UPDATE SAR_20_01_T_VALORES SET ID_COBERTURA=312, ID_ATRIBUTOS='40', DA_CPROD_GRUPO=19 WHERE ID_COBERTURA=210")
+            db.close()
+            forest = read_inventory(path,analysis)
+            signature = (312,(40,),(),19)
+            self.assertAlmostEqual(forest[2][signature],240.)
+            self.assertTrue(native_review_required(signature))
+            self.assertIn('32400-claras',candidate_keys(signature))
+            self.assertIn('31130',candidate_keys(signature))
+            self.assertIsNone(propose(signature)[1])
+
             target = folder/'po.tif'
             result = compute_internal_po(analysis,folder/'dem.tif',folder/'soil.tif',cover,target)
             self.assertAlmostEqual(result['stats']['mean_mm'],16.)

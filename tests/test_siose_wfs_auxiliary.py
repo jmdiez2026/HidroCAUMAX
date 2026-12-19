@@ -53,9 +53,10 @@ class AuxiliaryTests(unittest.TestCase):
         result=refine_inventory(inventory,d,self.analysis)
         dense=result[1]['dense'][0][0];open_=result[1]['open'][0][0]
         self.assertEqual(recommend(dense[0],context_info(dense))[0],'31200')
-        self.assertEqual(recommend(open_[0],context_info(open_))[0],'32420')
+        self.assertEqual(recommend(open_[0],context_info(open_))[0],'31200')
         self.assertIn('32400-claras',context_info(open_)['candidate_rules'])
-        self.assertIn('Fuente de otra fecha',recommend(open_[0],context_info(open_))[1])
+        self.assertIn('sin verificar',recommend(open_[0],context_info(open_))[1])
+        self.assertIn('MFE FCC',recommend(open_[0],context_info(open_))[1])
     def test_conflict_and_insufficient_support(self):
         inventory=inv([('x',self.one,[(210,1.)]),('y',self.two,[(312,1.)])])
         uncovered=rectangle(self.x+100,self.y,self.x+170,self.y+100)
@@ -127,7 +128,7 @@ class AuxiliaryTests(unittest.TestCase):
             self.assertEqual(decision_status(cov,alternative,'Auxiliar WFS · CLC2018'),'provisional')
             self.assertEqual(decision_status(cov,alternative,'Revisión documentada de prueba'),'supervisada')
             self.assertIn('Mosaico',recommend(cov,None)[1])
-        self.assertEqual(decision_status(tagged(312),'31200','Auxiliar WFS · CLC2018'),'auxiliar')
+        self.assertEqual(decision_status(tagged(312),'31200','Auxiliar WFS · CLC2018'),'provisional')
 
     def test_mosaic_profile_sensitivity(self):
         from caumax_consulta.siose_ar import RULES
@@ -871,6 +872,79 @@ class AuxiliaryTests(unittest.TestCase):
         original=inv([('x',self.one,[(220,.6),(210,.4)])])
         self._check_four_groups(original,{(tagged(220),()):'21220',(tagged(210),()):'21210-R'},
             ((.5,[18.8,10,6.4,5.2]),(.75,[14.8,8,4.8,3.6])),fractional=True)
+
+    def test_forest_rotation_products_and_old_approvals(self):
+        from caumax_consulta.siose_ar import candidate_keys, native_review_required, propose, conflicts
+        from caumax_consulta.siose_ar_dialog import write_approved_po
+        for cov in (310,312,313,316):
+            for group in (19,20,21):
+                k=(cov,(),(),group)
+                self.assertTrue(native_review_required(k))
+                self.assertEqual(candidate_keys(k),candidate_keys((cov,())))
+                self.assertIsNone(propose(k)[1])
+                self.assertTrue(all(x.startswith(('311','312','313','324')) for x in candidate_keys(k)))
+                self.assertIn('32400-claras',candidate_keys(k))
+            for flag in (43,45):
+                keys=candidate_keys((cov,(flag,)))
+                self.assertIn('32400-claras',keys)
+                self.assertTrue(all(k.startswith('324') for k in keys))
+                self.assertEqual(candidate_keys((cov,(flag,47))),['33400'])
+        for cov in (200,210,222,241):
+            for group in (19,20,21):
+                k=(cov,(),(),group)
+                self.assertTrue(conflicts(k))
+                self.assertEqual(candidate_keys(k),[])
+                self.assertTrue(native_review_required(k))
+        self.assertEqual(candidate_keys((320,(),(),21)),candidate_keys((320,())))
+        self.assertIn('31130',candidate_keys((310,(40,),(),19)))
+        self.assertIn('32410',candidate_keys((312,(40,),(),19)))
+        self.assertIn('31150',candidate_keys((312,(40,41),(),20)))
+        self.assertEqual(candidate_keys((312,(40,45),(),19)),[])
+        self.assertNotIn('33300',candidate_keys((316,(44,),(),21)))
+        self.assertEqual(candidate_keys((241,(47,),(),19)),['33400'])
+        for key,rule in [((312,(40,),(),19),'31130'),((316,(45,),(),20),'33300'),
+                         ((241,(),(),19),'22200'),((310,(),(),21),'31100')]:
+            with TemporaryDirectory() as folder:
+                path=Path(folder)/'legacy.json'
+                path.write_text(json.dumps({'rules':[dict(coverage=key[0],attributes=key[1],crop_group=key[3],
+                    rule=rule,proposed_rules=[rule],justification='')]}))
+                _,saved,notes=read_approved_rules(path)
+                self.assertEqual(saved,{key:rule})
+                with self.assertRaisesRegex(ValueError,'justificación'):
+                    write_approved_po(None,None,None,None,({},{},{key:1.},1.),None,
+                        saved,notes,Path(folder)/'po.tif',0,lambda:False)
+
+    def test_forest_rotation_wfs_context_and_profile_sensitivity(self):
+        from caumax_consulta.siose_ar import RULES
+        initial={311:'31100',312:'31200',313:'31300'}
+        alternate={311:'32410',312:'32420',313:'32430'}
+        for code in initial:
+            source=inv([('x',self.one,[(code,1.)])])
+            for forest,clc in [('dense',str(code)),('open','324')]:
+                result=refine_inventory(source,{'features':{'x':{'observation_date':'2017-01-01'}},
+                    'auxiliary_clc2018':data([(clc,self.one)]), 'auxiliary_mfe':data([(forest,self.one)])}, self.analysis)
+                k=result[1]['x'][0][0]
+                self.assertIn('MFE FCC',context_info(k)['detail'])
+                rule,note=recommend(k[0],context_info(k))
+                self.assertEqual(rule,initial[code]);self.assertEqual(decision_status(k[0],rule,note),'provisional')
+                self.assertEqual(result[0],source[0])
+            for rule in (alternate[code],'32400-claras'):
+                for note in ('','Auxiliar WFS · CLC2018 324','Hipótesis WFS · anterior'):
+                    with self.assertRaisesRegex(ValueError,'Justifique'):
+                        decision_note(tagged(code),rule,note)
+                self.assertEqual(decision_status(tagged(code),rule,decision_note(tagged(code),rule,
+                    'Ensayo sintético: altura, FCC, cubierta y fecha')),'supervisada')
+        for rule,flat,steep in [('31100',[90,47,31,23],[90,47,31,23]),
+                    ('31130',[94,42,22,15],[79,34,19,14]),('31150',[76,34,22,16],[76,34,22,16]),
+                    ('32410',[75,34,22,16],[75,34,22,16]),('32400-claras',[40,17,8,5],[40,17,8,5])]:
+            self.assertEqual(list(RULES[rule].flat.values),flat)
+            self.assertEqual(list(RULES[rule].steep.values),steep)
+            self._check_four_groups(inv([('x',self.one,[(311,1.)])]),{(tagged(311),()):rule},((.5,flat),(.75,steep)))
+        key1=(312,(40,),(),19);key2=(312,(45,),(),19)
+        mixed=({'x':(bytes(self.one.ExportToWkb()),10000.)},
+               {'x':[(key1,.6),(key2,.4)]},{key1:6000.,key2:4000.},10000.)
+        self._check_four_groups(mixed,{key1:'31130',key2:'32400-claras'},
+            ((.5,[72.4,32.,16.4,11.]),(.75,[63.4,27.2,14.6,10.4])),fractional=True)
 
     def test_special_crop_signatures_and_legacy_evidence(self):
         from caumax_consulta.siose_ar import candidate_keys, native_review_required, propose

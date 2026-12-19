@@ -237,7 +237,7 @@ Orden de P₀ en los rangos: A / B / C / D, mm. «Inicial» indica una hipótesi
 - Alternativas SNCZI: 31100, 31110, 31120, 31130, 31140, 31150, 31160, 32410, 32400-claras.
 - P₀ <3 %: 40–94 / 17–47 / 8–31 / 5–23; ≥3 %: 40–90 / 17–47 / 8–31 / 5–23.
 - Decisión: 31100/31110/31120/31140/31160 para frondosa forestal consolidada; 31130 plantación especial, 31150 galería; 32410/claras cuando la estructura es abierta/transicional.
-- Evidencia: MFE: densidad de copas, especie, ribera y plantación. CODIIGE admite bosque desde 10 %; CLC exige habitualmente >30 % de copas o 500 pies/ha; distingue frondosas y coníferas a partir de >75 % de dominancia.
+- Evidencia: MFE: contexto de densidad de copas, especie, ribera y plantación. CODIIGE admite bosque desde 10 %; CLC exige habitualmente >30 % de copas o 500 pies/ha; distingue frondosas y coníferas a partir de >75 % de dominancia. Verificar edad, fase de rotación y cubierta efectiva; cualquier alternativa exige justificación. MFE y CLC2018 no cambian el perfil inicial automáticamente.
 
 ### 312 · Bosque de coníferas
 
@@ -245,7 +245,7 @@ Orden de P₀ en los rangos: A / B / C / D, mm. «Inicial» indica una hipótesi
 - Alternativas SNCZI: 31200, 31210, 31220, 32420, 32400-claras.
 - P₀ <3 %: 40–90 / 17–47 / 8–31 / 5–23; ≥3 %: 40–90 / 17–47 / 8–31 / 5–23.
 - Decisión: 31200/31210/31220 tienen mismo P₀ en coníferas consolidadas; la clase admite poco arbolado. 32420 o claras si es transición, corta o regeneración.
-- Evidencia: Fracción de cabida cubierta y estrato inferior; la dominancia de coníferas no acredita bosque cerrado.
+- Evidencia: Fracción de cabida cubierta, altura, estrato inferior y fase de corta/regeneración; la dominancia de coníferas no acredita bosque cerrado. MFE y CLC2018 son contexto; cualquier alternativa exige justificación.
 
 ### 313 · Bosque mixto
 
@@ -253,7 +253,7 @@ Orden de P₀ en los rangos: A / B / C / D, mm. «Inicial» indica una hipótesi
 - Alternativas SNCZI: 31300, 32430, 32400-claras.
 - P₀ <3 %: 40–90 / 17–47 / 8–31 / 5–23; ≥3 %: 40–90 / 17–47 / 8–31 / 5–23.
 - Decisión: 31300 bosque mixto sin predominio suficiente de una sola clase de hoja; 32430 o claras si es vegetación de transición o bosque abierto.
-- Evidencia: Densidad de copas y estado de regeneración; no asumir bosque cerrado por mezcla de especies.
+- Evidencia: Densidad de copas, altura y estado de regeneración; no asumir bosque cerrado por mezcla de especies. MFE y CLC2018 son contexto; cualquier alternativa exige justificación.
 
 ### 320 · Pastizal o herbazal
 
@@ -402,3 +402,7 @@ El [manual IGN v3.9](https://www.siose.es/documents/d/guest/manual_fotointerpret
 ### DA31–34: plantas industriales, aromáticas y medicinales
 
 Véase la matriz 4.3 del PDF v3 y el [registro](registro_equivalencias_siose.md). Producto declarado no equivale a cubierta observada. La familia europea 211 admite lavanda/aromáticas, la 222 industriales permanentes, pero las filas españolas 21100-cereales/hortalizas y 22200/frutales son perfiles tabulados que no nombran toda esa diversidad. Son **analogías condicionadas**, no homologación exacta. La evidencia de CLC2018/SIGPAC se conserva como contexto sin comprobar automáticamente el cultivo, estructura, suelo entre filas, régimen de riego ni laboreo. No se transforma una cubierta agrícola en bosque o matorral por la mera presencia de tallos leñosos, ni en instalación industrial por el destino de su cosecha.
+
+### Control transversal: plantaciones, cortas y rotación forestal
+
+DA19–21 son familias declaradas del año de referencia, no observaciones de especie, altura o densidad. Las cubiertas nativas arbóreas 310/312/313/316 incluyen masas jóvenes, por lo que todas requieren decisión documentada; atributos 40/41/43/44/45 no equivalen automáticamente a plantación especial, galería, matorral ni vegetación escasa. Se mantienen los perfiles históricos SNCZI y el estado provisional WFS. Véase [registro acumulativo, referencias y sensibilidad A–D](registro_equivalencias_siose.md).

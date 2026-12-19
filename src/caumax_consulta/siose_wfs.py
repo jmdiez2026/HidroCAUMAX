@@ -74,6 +74,9 @@ CONTEXT_ONLY = {
     tagged(236): 'Distinguir asociación indivisible y mosaico; acreditar dominancia, régimen, geometría y fecha. 24230 exige ambos regímenes y laboreo; no inventar fracciones. 24212 es hipótesis inicial.',
     tagged(250): 'Verificar composición, riego y laboreo en la fecha de observación. Mezclar cultivos no implica mezclar secano y regadío.',
     tagged(260): 'Comprobar cultivo o pasto, riego, laboreo y uso adehesado en la fecha de observación.',
+    tagged(311): 'Frondosas: DA19–21 y origen de plantación no identifican edad, FCC ni sotobosque. 31130/31150 y 32410/claras requieren evidencia contemporánea; CLC2018/MFE son contexto.',
+    tagged(312): 'Coníferas: 31200 provisional; 32420/claras requieren comprobar altura, FCC, restos de corta, sotobosque y fecha. CLC2018/MFE son contexto.',
+    tagged(313): 'Mezcla forestal: comprobar especies, altura, FCC, regeneración y fecha. 32430/claras no se deducen de un solape CLC2018/MFE.',
     tagged(320): 'Pastizal espontáneo de densidad variable. Verificar piso supraforestal, bioclima, carácter aluvial y cubierta herbácea total; 33300 solo si la vegetación total es escasa y se excluyen otros procesos. CLC2018 no acredita estos atributos.',
     tagged(330): 'Verificar formación, bioclima, cobertura arbustiva y cobertura vegetal total por separado. 32312 no implica 33300; este último requiere vegetación total escasa sobre suelo naturalmente desnudo. CLC2018 no decide el subtipo.',
     tagged(340): 'Comprobar vegetación, suelo desnudo y estado de regeneración en la fecha de observación.',
@@ -188,6 +191,8 @@ def decision_note(code, rule, note='', *, manual=False):
         raise ValueError('Justifique depósito de estériles o residuos mineros, geometría y fecha, no solo la actividad extractiva.')
     if code == tagged(163) and rule != '12400' and not has_user_evidence(note):
         raise ValueError('Justifique pista no sellada, actividad, geometría y fecha del aeródromo.')
+    if code in (tagged(311),tagged(312),tagged(313)) and needs_justification(code,rule) and not has_user_evidence(note):
+        raise ValueError('Justifique especie, altura, FCC, cubierta actual, fase de turno, geometría, fecha y fuente forestal.')
     if code in (tagged(320), tagged(330)) and needs_justification(code, rule) and not has_user_evidence(note):
         raise ValueError('Justifique formación vegetal, cobertura, bioclima o piso, fuente, geometría y fecha del recinto.')
     if code == tagged(232) and rule == '31100' and not has_user_evidence(note):
@@ -217,7 +222,7 @@ def needs_justification(code, rule=None):
     return (rule in ('21100-viveros', '21220', '32400-empantanadas')
             or (code == tagged(123) and rule == '13200')
             or (code == tagged(163) and rule is not None and rule != '12400')
-            or (code in (tagged(320), tagged(330)) and rule is not None and rule != default_rule(code))
+            or (code in (tagged(311),tagged(312),tagged(313),tagged(320),tagged(330)) and rule is not None and rule != default_rule(code))
             or (code in (300, 301, 320) and rule == '33300')
             or (code == 301 and rule in ('32200', '32210', '32220', '32300', '32320'))
             or (code in (tagged(232),224,200) and rule == '31100')

@@ -6,7 +6,7 @@ CODIIGE classes are activity complexes, not native cover codes at all.
 The native catalogue and WFS descriptions are documented by IGN.
 """
 from .siose_wfs import CATALOG, candidate_rules, default_rule, tagged, profile_status
-from .siose_ar import NAMES, RULES, candidate_keys, POOL_GUIDANCE, SALT_GUIDANCE, GREEN_GUIDANCE, RAIL_GUIDANCE, VEGETATION_GUIDANCE, WOODY_GUIDANCE, ASSOCIATED_CROPS, HORTICULTURE_GUIDANCE, PROTECTED_GUIDANCE, SPECIAL_CROP_GUIDANCE, CROPS
+from .siose_ar import NAMES, RULES, candidate_keys, POOL_GUIDANCE, SALT_GUIDANCE, GREEN_GUIDANCE, RAIL_GUIDANCE, VEGETATION_GUIDANCE, WOODY_GUIDANCE, ASSOCIATED_CROPS, HORTICULTURE_GUIDANCE, PROTECTED_GUIDANCE, SPECIAL_CROP_GUIDANCE, CROPS, FOREST_COVERS, FOREST_GUIDANCE
 
 # Candidate native covers; attributes/uses are needed for refinement.
 # CODIIGE-CT Annex B includes nut crops (native 224) in 232, not residual 235.
@@ -37,6 +37,9 @@ CONTEXT.update({
     236: 'Asociación o mosaico; comprobar disposición, dominancia y riego. 24230 solo con dos regímenes y laboreo; 22x condicionado. No inferir proporciones.',
     233: 'Régimen 31/32 y manejo no declarados; mismo P₀. Abandono reciente: 221 si conserva alineación; revisar cubierta actual.',
     234: 'Régimen 31/32 y manejo no declarados; mismo P₀. Abandono acreditado: 323 o 322 norte ibérico, con supervisión.',
+    311: 'DA19–21/40/41: verificar especie, altura, FCC, sotobosque, fase de turno, fecha. CLC2018/MFE solo contexto.',
+    312: 'Coníferas: verificar altura, FCC, fase de turno y suelo; 32420/claras condicionadas. CLC2018/MFE solo contexto.',
+    313: 'Mezcla real de frondosas y coníferas; verificar porte, FCC, regeneración y fecha. CLC2018/MFE solo contexto.',
     320: 'Pastizal espontáneo: bioclima, piso y cubierta vegetal total; no prado mantenido 290/240. 33300 solo con vegetación escasa acreditada.',
     330: 'Bioclima, tipo, cobertura arbustiva y vegetal total; 33300 no equivale a matorral abierto 32312.',
 })
@@ -62,6 +65,10 @@ def rows():
         keys=candidate_keys((int(c),()))
         native.append([c,label,'; '.join(codes) or 'Sin enlace directo', '; '.join(dict.fromkeys(RULES[k].code for k in keys)) or 'Supervisión obligatoria', '; '.join(keys), HORTICULTURE_GUIDANCE if c=='280' else PROTECTED_GUIDANCE if c=='210' else WOODY_GUIDANCE[int(c)] if int(c) in WOODY_GUIDANCE else '200 + DA10/11/12/13/15/16 y 38: consultar alternativas de abandono. Si solo 38 o DA22 sin tipo anterior, no proponer labor ni pasto; identificar cubierta actual. Con 36 verificar fracción cubierta y drenaje.' if c=='200' else VEGETATION_GUIDANCE[int(c)] if int(c) in VEGETATION_GUIDANCE else GREEN_GUIDANCE if c=='102' else POOL_GUIDANCE if c=='105' else SALT_GUIDANCE if c=='423' else RAIL_GUIDANCE if c=='145' else 'Terreno de extracción; no extender 13100 a depósitos de estériles, agua o terreno restaurado sin identificar la cubierta.' if c=='132' else 'Depósito de residuos o estériles, no terreno de extracción; comprobar extensión y cubierta actual.' if c=='133' else 'Los atributos, usos y cultivo pueden modificar la correspondencia; consultar el motor nativo.'])
     for row in native:
+        if int(row[0]) in FOREST_COVERS:
+            row[5] = FOREST_GUIDANCE
+        elif row[0] in ('200','210','241'):
+            row[5] += ' Con DA19–21 discordante no deducir cultivo ni bosque; revisar cubierta.'
         if row[0] in ('200','210','241'):
             row[5] += ' ' + SPECIAL_CROP_GUIDANCE
         # A reverse link to a complex is conditional, not standalone cover.
@@ -104,3 +111,25 @@ def native_special_crop_rows():
                 r=RULES[key]
                 rows.append([str(cov),label,key,r.code,r.label,*r.flat.values,*r.steep.values,r.steep.tillage])
     return rows
+
+
+def native_forest_rows():
+    """Examples of native forest product and stand/harvest attribute signatures.
+    They are not exhaustive combinations; actual runtime retains attributes and cover.
+    """
+    result=[]
+    for cov in sorted(FOREST_COVERS):
+        for group in (19,20,21):
+            sig=(cov,(),(),group)
+            label=f'{NAMES[str(cov)]}, DA{group}: {CROPS[group]}; supervisar'
+            for k in candidate_keys(sig):
+                r=RULES[k]
+                result.append([str(cov),label,k,r.code,r.label,*r.flat.values,*r.steep.values,r.steep.tillage])
+        for flags in ((40,),(41,),(40,41),(43,),(44,),(45,)):
+            if 41 in flags and cov==316:
+                continue
+            label=f'{NAMES[str(cov)]}, atributo {"+".join(map(str,flags))}; supervisar'
+            for k in candidate_keys((cov,flags)):
+                r=RULES[k]
+                result.append([str(cov),label,k,r.code,r.label,*r.flat.values,*r.steep.values,r.steep.tillage])
+    return result

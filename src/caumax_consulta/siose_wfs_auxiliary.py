@@ -240,6 +240,8 @@ def recommend(code, info):
             issue='Tipo de infraestructura y superficie de rodadura sin verificar'
         elif code in (tagged(231),tagged(232),tagged(235)):
             issue='Régimen hídrico sin verificar'
+        elif code in (tagged(311),tagged(312),tagged(313)):
+            issue='Estructura y fase de turno forestal sin verificar'
         elif code in (tagged(320),tagged(330)):
             issue='Formación, bioclima y cubierta vegetal sin verificar'
         elif code in (tagged(352),tagged(354)):

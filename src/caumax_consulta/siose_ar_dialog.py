@@ -11,13 +11,13 @@ from .po_soil import calculate as calculate_soil, inputs as soil_inputs, normali
 from .siose_ar import (VEGETATION_GUIDANCE, WOODY_GUIDANCE, abandoned_woody_crop,
     ASSOCIATED_CROPS, ASSOCIATION_GUIDANCE, UNKNOWN_ABANDONMENT_GUIDANCE,
     woody_association, unidentified_abandoned_crop, native_review_required, protected_crop,
-    HORTICULTURE_GUIDANCE, PROTECTED_GUIDANCE, SPECIAL_CROP_GUIDANCE, special_crop)
+    HORTICULTURE_GUIDANCE, PROTECTED_GUIDANCE, SPECIAL_CROP_GUIDANCE, special_crop, FOREST_GUIDANCE, forest_review)
 from .siose_wfs import (is_wfs_code, name as wfs_name, default_rule, needs_justification,
     profile_status, OFFSET, UNCONFIRMED_PREFIXES, AUTO_PREFIXES, CONTEXT_ONLY, WATER_GUIDANCE,
     has_user_evidence, decision_status, decision_note)
 
 
-def _isolate_rule_note(box, field, coverage):
+def _isolate_rule_note(box, field, coverage, *, forest=False):
     """Keep evidence specific to the selected profile when switching sensitive uses."""
     previous = box.currentData()
     drafts = {}
@@ -26,7 +26,7 @@ def _isolate_rule_note(box, field, coverage):
         nonlocal previous
         current = box.currentData()
         drafts[previous] = field.text()
-        if (coverage in (102, 105, 145, 200, 210, 222, 223, 224, 231, 232, 241, 280, 300, 301, 320, 423, OFFSET+123, OFFSET+150, OFFSET+163, OFFSET+220, OFFSET+232, OFFSET+235, OFFSET+236, OFFSET+320, OFFSET+330) or coverage in WATER_GUIDANCE or coverage in ASSOCIATED_CROPS
+        if (forest or coverage in (102, 105, 145, 200, 210, 222, 223, 224, 231, 232, 241, 280, 300, 301, 320, 423, OFFSET+123, OFFSET+150, OFFSET+163, OFFSET+220, OFFSET+232, OFFSET+235, OFFSET+236, OFFSET+320, OFFSET+330) or coverage in WATER_GUIDANCE or coverage in ASSOCIATED_CROPS
                 or any(k in ('21100-viveros', '21220', '32400-empantanadas') for k in (previous, current))):
             field.setText(drafts.get(current, ''))
         previous = current
@@ -92,6 +92,8 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
             info.append(SALT_GUIDANCE)
         if cov == 145:
             info.append(RAIL_GUIDANCE)
+        if forest_review(key):
+            info.append(FOREST_GUIDANCE)
         warnings = conflicts(key)
         info.extend('⚠ '+msg for msg in warnings)
         for j, text in enumerate((wfs_name(cov) if is_wfs_code(cov) else f'{cov} · '+NAMES.get(str(cov),'Sin identificar'),
@@ -165,6 +167,10 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
                     or source[0] == OFFSET+235) and 47 not in source[1]:
                 field.setPlaceholderText('Especie, estructura, suelo entre filas, riego, laboreo, fecha y fuente' if required else 'Fuente de la decisión (opcional)')
                 guidance = SPECIAL_CROP_GUIDANCE
+            if (forest_review(source) or source[0] in (OFFSET+311,OFFSET+312,OFFSET+313)) and 47 not in source[1]:
+                guidance = FOREST_GUIDANCE if forest_review(source) else guidance
+                if required:
+                    field.setPlaceholderText('Especie, altura, FCC, sotobosque, fase, geometría, fecha y fuente')
             if source[0] == 102:
                 guidance = GREEN_GUIDANCE
                 if value == '14210':
@@ -204,7 +210,8 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
         table.setCellWidget(i,4,preview)
         if default:
             box.setCurrentIndex(box.findData(default))
-        _isolate_rule_note(box, note, woody or association or cov)
+        _isolate_rule_note(box, note, woody or association or cov,
+                           forest=forest_review(key) or cov in (OFFSET+311,OFFSET+312,OFFSET+313))
         table.setCellWidget(i,3,box)
     table.resizeColumnsToContents()
     table.setColumnWidth(0, 175)
@@ -233,6 +240,9 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
                         return
                     if abandoned_woody_crop(key) and 47 not in key[1]:
                         QMessageBox.warning(dlg,'P₀',f'Fila {i+1}. Justifique la cubierta actual, la fecha y la fuente del cultivo abandonado.')
+                        return
+                    if forest_review(key) and 47 not in key[1]:
+                        QMessageBox.warning(dlg,'P₀',f'Fila {i+1}. Justifique cubierta forestal, fase de turno, geometría, fecha y fuente.')
                         return
                     if native_review_required(key) and 47 not in key[1]:
                         QMessageBox.warning(dlg,'P₀',f'Fila {i+1}. Justifique composición o cubierta actual, régimen, geometría, fecha y fuente.')
@@ -342,6 +352,8 @@ def write_approved_po(analysis, dem, soil, path, inside, ring, selected, reasons
             raise ValueError('Falta la justificación de material, fracción cubierta y drenaje en Ajustar uso; 21220 histórico asigna 0 mm.')
         if abandoned_woody_crop(key) and not has_user_evidence(note):
             raise ValueError('Falta la justificación de la cubierta actual del cultivo leñoso abandonado en Ajustar uso.')
+        if forest_review(key) and not has_user_evidence(note):
+            raise ValueError('Falta la justificación de la cubierta actual forestal, fase de turno, geometría y fecha en Ajustar uso.')
         if native_review_required(key) and not has_user_evidence(note):
             raise ValueError('Falta la justificación de la composición o cubierta actual del cultivo en Ajustar uso.')
         if key[0] == 423 and not has_user_evidence(note):
@@ -421,7 +433,7 @@ def read_approved_rules(log):
             historical = value in item.get('proposed_rules', ())
         if key[0] == 241 and RULES[value].code in ('22200','24100'):
             historical = value in item.get('proposed_rules', ())
-        if (protected_crop(key) or special_crop(key) or key[0] == 280) and value in item.get('proposed_rules', ()):
+        if (protected_crop(key) or special_crop(key) or forest_review(key) or key[0] == 280) and value in item.get('proposed_rules', ()):
             # An old approved profile can be viewed but does not bypass the
             # new evidence gate before any recalculation.
             historical = True

@@ -507,7 +507,9 @@ class BasinAnalysisTabTests(unittest.TestCase):
                                ((280,()),'21210-R','24120'),((210,(36,)),'21220','21210-R'),
                                ((tagged(150),()),'21210-R','24120'),((tagged(220),()),'21220','22221'),
                                ((200,(31,),(),31),'21100-cereales-R','21100-hortalizas-N'),
-                               ((241,(32,),(),34),'22223','21210-N'),((tagged(235),()),'22200','21100-hortalizas-R')):
+                               ((241,(32,),(),34),'22223','21210-N'),((tagged(235),()),'22200','21100-hortalizas-R'),
+                               ((312,(40,),(),19),'31130','32410'),((316,(45,),(),20),'32400','32400-claras'),
+                               ((tagged(311),()),'31100','31130'),((tagged(312),()),'31200','32420')):
             inventory=({}, {}, {key:10000.},10000.)
             reason='Ejemplo sintético: composición y cubierta, fuente y fecha 2017'
             def inspect(dlg):
@@ -570,7 +572,9 @@ class BasinAnalysisTabTests(unittest.TestCase):
         cases = ((140, '141', '14100', '12120'),
                  (150, '242', '24223', '21210-R'),
                  (171, '121', '12110', '12120'),
-                 (172, '121', '12120', '13200'))
+                 (172, '121', '12120', '13200'),
+                 (311, '324', '32410', '31100'), (312, '324', '32420', '31200'),
+                 (313, '324', '32430', '31300'))
         old, defaults = {}, {}
         for code, family, previous, default in cases:
             info = dict(detail='CLC2018 ' + family, candidate_rules=[previous],

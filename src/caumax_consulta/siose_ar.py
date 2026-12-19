@@ -47,10 +47,10 @@ SUGGEST = {
     300: '32100 32110 32111 32112 32121 32122 23100 33300',
     301: '32100 32311 32312 32400 32200 32210 32220 32300 32320 33300',
     302: '23100 24410',
-    310: '31100 31200 31300 32400',
-    312: '31120 31140 31150',
-    313: '31110 31140 31160',
-    316: '31200 31210 31220',
+    310: '31100 31130 31150 31200 31300 32400',
+    312: '31120 31140 31150 31130 32410 32400',
+    313: '31110 31140 31160 31130 32410 32400',
+    316: '31200 31210 31220 32420 32400',
     320: '32200 32210 32220 32300 32311 32312 32320 32400 33300',
     330: '33120 33200 33220 33300 33310 33320 33330',
     331: '33110',
@@ -110,6 +110,26 @@ SPECIAL_CROP_GUIDANCE = ('CPROD_GRUPO 31/32/33/34 identifica una familia de prod
     'Permanentes y aromáticas leñosas: CLC 211 incluye lavanda y arbustos bajos cultivados; 222 incluye '
     'industriales permanentes como lúpulo o mimbre. Justificar especie, estructura, suelo entre filas, riego, '
     'laboreo, geometría, fecha y fuente. No inferir vivero, bosque, matorral natural, ni instalación industrial.')
+
+
+FOREST_CROPS = frozenset((19,20,21))
+FOREST_COVERS = frozenset((310,312,313,316))
+FOREST_GUIDANCE = ('DA19–21 declara destino forestal, no especie, altura, FCC, edad ni fase de turno. '
+    '40 indica origen de plantación, 41 ribera; 43/45 desarbolado temporal y 44 cortafuegos. '
+    '31130 solo para otras frondosas de plantación con estructura acreditada; 31x consolidado o 324x/claras '
+    'según cubierta actual. La corta no implica 33300 ni incendio. Verificar sotobosque, restos, '
+    'fecha y geometría. No inferir cultivo frutal, regadío o fracciones por el producto.')
+
+
+def forest_review(key):
+    return key[0] < 10000 and (key[0] in FOREST_COVERS or crop_group(key) in FOREST_CROPS
+                               or bool(set(key[1]) & {40,41,43,44,45}))
+
+
+def _forest_transition(cov):
+    # 324x represents a transition, not necessarily a bare forest clearing.
+    specific = {312:['32410'],313:['32410'],316:['32420']}.get(cov,['32410','32420','32430'])
+    return ['32400'] + specific
 
 
 VEGETATION_GUIDANCE = {
@@ -227,7 +247,7 @@ def native_review_required(key):
     # All choices for indivisible associations and unknown abandoned
     # crops need evidence, including on an automatic resolution change.
     return bool(abandoned_woody_crop(key) or woody_association(key)
-                or unidentified_abandoned_crop(key) or protected_crop(key) or special_crop(key) or key[0] == 280)
+                or unidentified_abandoned_crop(key) or protected_crop(key) or special_crop(key) or forest_review(key) or key[0] == 280)
 
 
 def _association_candidates(cov, regime=None, *, abandoned=False):
@@ -287,6 +307,8 @@ def conflicts(key):
         problems.append('Secano incompatible con la definición nativa de huerta o cultivo forzado')
     if 36 in flags and (not 200 <= cov <= 280 or crop == 2):
         problems.append('Revisar compatibilidad de cubierta o arroz con cultivo forzado')
+    if crop in FOREST_CROPS and not 290 <= cov <= 354:
+        problems.append('Producto forestal declarado y cubierta discordantes: revisar la cubierta actual')
     if crop in (32,34) and (cov not in (200,210,241) or (crop == 34 and cov == 210)):
         problems.append('Grupo industrial permanente/aromática leñosa y cobertura discordantes')
     if cov == 280 and crop in (1,2,6,7,9,31,33):
@@ -377,9 +399,10 @@ def propose(key):
     if unidentified_abandoned_crop(key):
         return [], None
     if 43 in flags or 45 in flags:
-        return ['32400','32410','32420','32430','33300'], None
+        # CLC 324 includes recent cuts/regrowth; CLC 333 excludes these.
+        return _forest_transition(cov), None
     if 44 in flags:
-        return ['33300','32100','32400'], None
+        return ['32400','32100'], None
     if 38 in flags or crop == 22:
         return (['23100','21100'] if cov in (290,300,301,302) else
                 ['21100','23100'] if 200 <= cov <= 302 else []), None
@@ -390,9 +413,11 @@ def propose(key):
             return ['24410','24400'], None
         return ['24400','24410','24420'], None
     if 41 in flags and cov in (310,312,313):
-        return (['31150','31130'] if 40 in flags else ['31150']), None
-    if 40 in flags and cov in (312,313):
-        return ['31130'], None
+        # Riparian formation and plantation can coexist; neither determines
+        # the historical profile without observing the current stand.
+        return list(dict.fromkeys(['31150'] + (['31130'] if 40 in flags else []) + SUGGEST[cov].split())), None
+    if 40 in flags and cov in (310,312,313):
+        return list(dict.fromkeys(['31130'] + SUGGEST[cov].split())), None
     if 28 in flags and cov < 200:
         return ['13300'], None
     association = woody_association(key)
@@ -472,7 +497,9 @@ def candidate_keys(key):
         elif code == '32400':
             keys = ['32400']
         result.extend(keys)
-    return result
+    if cov in FOREST_COVERS and any(c.startswith('324') for c in codes):
+        result.append('32400-claras')
+    return list(dict.fromkeys(result))
 
 
 def _parcel_uses(db, parcels):
