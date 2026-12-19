@@ -6,10 +6,17 @@ from datetime import timedelta
 import numpy as np
 from .clark_engine import equivalent_cn
 
+class _SpanishWriter:
+    def __init__(self,stream):
+        self.writer=csv.writer(stream,delimiter=';')
+    def writerow(self,row):
+        self.writer.writerow([str(v).replace('.',',') if isinstance(v,(float,np.floating)) else v for v in row])
+
+
 NAMES={'clark':'Clark estándar HEC','clark_d8':'Clark · tiempo-área D8','modclark':'ModClark'}
 
 
-def export_run(parent,result,context,grid,storm_label,iso_counts,cancelled=lambda:False):
+def export_run(parent,result,context,grid,storm_label,iso_counts,cancelled=lambda:False,group_minutes=30):
     parent=Path(parent)
     parent.mkdir(parents=True,exist_ok=True)
     name='Hidrogramas_'+result['event'].start.strftime('%Y%m%d_%H%M%S')+'_'+uuid4().hex[:8]
@@ -20,7 +27,7 @@ def export_run(parent,result,context,grid,storm_label,iso_counts,cancelled=lambd
     try:
         if cancelled():raise InterruptedError('Exportación cancelada.')
         with (stage/'hidrogramas.csv').open('w',encoding='utf-8-sig',newline='') as f:
-            w=csv.writer(f,delimiter=';')
+            w=_SpanishWriter(f)
             columns=['inicio_intervalo','fin_intervalo','lluvia_mm','lluvia_acum_mm']
             for m in methods:columns += [m+'_efectiva_mm',m+'_perdidas_mm',m+'_entrada_m3s',m+'_caudal_m3s']
             w.writerow(columns)
@@ -37,7 +44,7 @@ def export_run(parent,result,context,grid,storm_label,iso_counts,cancelled=lambd
         fields=('metodo','po_mm','nc_equiv','lluvia_efectiva_mm','volumen_generado_m3','volumen_salida_m3',
                 'almacenado_final_m3','en_transito_m3','error_balance_m3','pico_m3s','fecha_pico_intervalo_centro')
         with (stage/'resumen.csv').open('w',encoding='utf-8-sig',newline='') as f:
-            w=csv.writer(f,delimiter=';');w.writerow(fields)
+            w=_SpanishWriter(f);w.writerow(fields)
             for m,d in methods.items():
                 peak=d['peak_seconds']
                 w.writerow([NAMES[m],d['po_mean_mm'],float(equivalent_cn(d['po_mean_mm'])),
@@ -45,11 +52,20 @@ def export_run(parent,result,context,grid,storm_label,iso_counts,cancelled=lambd
                     d['transit_m3'],d['error_m3'],d['peak_m3s'],
                     (event.start+timedelta(seconds=peak)).isoformat(sep=' ') if peak is not None else ''])
         with (stage/'tiempo_area.csv').open('w',encoding='utf-8-sig',newline='') as f:
-            w=csv.writer(f,delimiter=';');w.writerow(['metodo','retardo_h','fraccion_area','area_acum_pct'])
+            w=_SpanishWriter(f);w.writerow(['metodo','retardo_h','fraccion_area','area_acum_pct'])
             for m,d in methods.items():
                 accum=0.
                 for i,value in enumerate(d['time_area']):
                     accum+=value;w.writerow([m,i*dt/3600,value,accum*100])
+        from .clark_time_area import group_area
+        edges,grouped=group_area(result,group_minutes)
+        with (stage/'tiempo_area_intervalos.csv').open('w',encoding='utf-8-sig',newline='') as f:
+            w=_SpanishWriter(f);w.writerow(['metodo','desde_h','hasta_h','area_km2','area_acum_km2','area_acum_pct'])
+            for m,values in grouped.items():
+                accum=0.
+                for i,v in enumerate(values):
+                    accum+=v;w.writerow([m,edges[i],edges[i+1],v*result['area_m2']/1e6,
+                        accum*result['area_m2']/1e6,accum*100])
         summary={m:{k:float(v) if v is not None else None for k,v in d.items()
                     if k not in ('q','arrival','excess_mm','time_area')} for m,d in methods.items()}
         meta=dict(version=1,basin_fingerprint=context.fingerprint,area_m2=result['area_m2'],
@@ -65,11 +81,15 @@ def export_run(parent,result,context,grid,storm_label,iso_counts,cancelled=lambd
                   spatial_sampling=grid.po_sampling if grid else None,
                   po_grid_coverage_pct=grid.po_coverage_pct if grid else None,
                   po_gap_fill_mm=grid.fallback_po_mm if grid else None,
-                  isochrones=iso_counts,methods=summary)
+                  isochrones=iso_counts,amplitud_intervalos_min=group_minutes,
+                  clark_hec_esquema='Distancia recta y cuantiles de la CDF teórica; no es una isocrona física' if 'clark' in methods else None,methods=summary)
         (stage/'simulacion.json').write_text(json.dumps(meta,ensure_ascii=False,indent=2,allow_nan=False),encoding='utf8')
         if grid is not None:
             from .clark_spatial import export_spatial
             export_spatial(stage,grid,result['tc_h'],iso_counts,cancelled=cancelled)
+        if 'clark' in methods:
+            from .clark_spatial import export_hec_schematic
+            export_hec_schematic(stage,context.analysis,result['tc_h'],iso_counts,cancelled=cancelled)
         if cancelled():raise InterruptedError('Exportación cancelada.')
         os.replace(stage,dest)
         return dest

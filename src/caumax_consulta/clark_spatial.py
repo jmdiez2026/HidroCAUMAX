@@ -198,9 +198,60 @@ def export_spatial(folder,grid,tc_h,class_count=10,*,cancelled=lambda:False):
         _write(folder/'po_malla_d8_mm.tif',grid,grid.po,gdal.GDT_Float32,NODATA,'P₀ inicial en celdas D8','mm')
         _write(folder/'nc_equivalente.tif',grid,np.where(grid.mask,equivalent_cn(np.maximum(grid.po,0)),NODATA),gdal.GDT_Float32,NODATA,'NC equivalente (Ia/S=0,2)')
     b._check_cancel(cancelled)
-    ds=gdal.Open(str(folder/'isocronas.tif'))
+    return _polygonize(folder/'isocronas.tif',folder/'isocronas.gpkg',grid,tc_h,class_count,cancelled)
+
+
+def schematic_hec_grid(analysis,tc_h,*,cancelled=lambda:False):
+    """Illustrative allocation only, not a HEC or D8 travel-time calculation.
+
+    Order cells by straight-line distance from the outlet and invert HEC's
+    theoretical cumulative area law. This yields an approximate spatial
+    illustration with the analytical area distribution, without implying
+    real flow paths or changing the hydrograph. Use a capped display grid.
+    """
+    geom=ogr.CreateGeometryFromWkb(bytes(analysis.geometry_wkb))
+    if geom is None or geom.IsEmpty() or not geom.IsValid():
+        raise ValueError('Divisoria no válida para el esquema de Clark.')
+    x0,x1,y0,y1=geom.GetEnvelope()
+    dx=float(analysis.cell_width);dy=float(analysis.cell_height)
+    factor=max(1.,math.sqrt((x1-x0)*(y1-y0)/(dx*dy*500000.)))
+    dx*=factor;dy*=factor
+    w=max(1,math.ceil((x1-x0)/dx));h=max(1,math.ceil((y1-y0)/dy))
+    if w*h>MAX_GRID_CELLS:raise ValueError('La malla del esquema es demasiado grande.')
+    gt=(x0,dx,0.,y1,0.,-dy)
+    m=gdal.GetDriverByName('MEM').Create('',w,h,1,gdal.GDT_Byte)
+    m.SetGeoTransform(gt);m.SetProjection(analysis.crs_wkt)
+    _rasterize_basin_mask(m,analysis.geometry_wkb,analysis.crs_wkt)
+    mask=m.ReadAsArray()!=0
+    if not mask.any():raise ValueError('El esquema no contiene celdas dentro de la cuenca.')
+    b._check_cancel(cancelled)
+    rr,cc=np.nonzero(mask)
+    distances=np.hypot(x0+(cc+.5)*dx-analysis.outlet_x,y1-(rr+.5)*dy-analysis.outlet_y)
+    order=np.argsort(distances,kind='stable')
+    rank=np.empty(len(order),dtype=float)
+    rank[order]=(np.arange(len(order))+.5)/len(order)
+    # Inverse of the analytical HEC time-area CDF.
+    fraction=np.where(rank<=.5,(rank/math.sqrt(2))**(2/3),
+                      1-((1-rank)/math.sqrt(2))**(2/3))
+    time=np.full(mask.shape,NODATA,dtype=float);time[mask]=fraction*tc_h
+    return TravelGrid(time,mask,gt,analysis.crs_wkt,dx*dy),time
+
+
+def export_hec_schematic(folder,analysis,tc_h,class_count=10,*,cancelled=lambda:False):
+    folder=Path(folder)
+    grid,time=schematic_hec_grid(analysis,tc_h,cancelled=cancelled)
+    classes=np.where(grid.mask,np.clip(np.ceil(time/tc_h*class_count),1,class_count),0).astype(np.int16)
+    _write(folder/'clark_hec_tiempo_orientativo_h.tif',grid,time,gdal.GDT_Float32,NODATA,
+           'Clark HEC: tiempo orientativo por distancia y cuantiles, no tiempo de flujo real','h')
+    _write(folder/'clark_hec_isocronas_orientativas.tif',grid,classes,gdal.GDT_Int16,0,'Clark HEC: isocronas orientativas')
+    return _polygonize(folder/'clark_hec_isocronas_orientativas.tif',folder/'clark_hec_isocronas_orientativas.gpkg',
+                       grid,tc_h,class_count,cancelled)
+
+
+def _polygonize(raster,vector,grid,tc_h,class_count,cancelled):
+    ds=gdal.Open(str(raster))
     band=ds.GetRasterBand(1)
-    store=ogr.GetDriverByName('GPKG').CreateDataSource(str(folder/'isocronas.gpkg'))
+    store=ogr.GetDriverByName('GPKG').CreateDataSource(str(vector))
     ref=osr.SpatialReference();ref.ImportFromWkt(grid.wkt)
     layer=store.CreateLayer('isocronas',ref,ogr.wkbPolygon)
     layer.CreateField(ogr.FieldDefn('clase',ogr.OFTInteger))
@@ -222,4 +273,4 @@ def export_spatial(folder,grid,tc_h,class_count=10,*,cancelled=lambda:False):
         layer.RollbackTransaction()
         raise
     store=None;ds=None
-    return folder/'isocronas.gpkg'
+    return vector

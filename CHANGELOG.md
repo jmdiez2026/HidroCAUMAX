@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.221 · Pluviograma, gráficos e isocronas (19/12/2026)
+
+- Clark/ModClark: tabla de lluvia incremental con fechas, edición, copia y pegado de una o dos columnas, vista previa enlazada y resumen de total, duración e intensidad máxima. El pluviograma sintético se muestra completo y es de sólo lectura.
+- Gráficos: escorrentía en rojo, hidrogramas azules diferenciados por trazo, decimales con coma y eje temporal configurable (30 minutos de inicio); selección sincronizada entre gráficos y tablas.
+- Tiempo–área: curvas acumuladas y columnas en km², amplitud configurable independiente del paso de cómputo, tabla y CSV por intervalos. Clark HEC exporta una aproximación cartográfica mediante distancia recta y cuantiles de la curva teórica; no es una simulación física de tiempos de viaje. D8 conserva sus isocronas originales.
+
 # HidroCAUMAX 1.0.220 · Apertura de proyectos desde Clark y Método Racional (19/12/2026)
 
 - Clark/ModClark: «Abrir proyecto» recupera una consulta JSON o .hidrocuenca sin tener abierto Análisis Cuenca. Usa la resolución activa, P₀ seleccionado y sus datos espaciales, Tc y el aguacero de bloques guardado; si falta el ráster, no ofrece ModClark, y si falta lluvia sintética permite pegar la lluvia manual.

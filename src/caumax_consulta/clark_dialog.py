@@ -9,7 +9,7 @@ from qgis.PyQt.QtCore import Qt,QDateTime,QDate,QTime,QAbstractTableModel,QModel
 from qgis.PyQt.QtGui import QColor,QIcon
 from qgis.PyQt.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QGridLayout,QGroupBox,
     QLabel,QComboBox,QCheckBox,QPushButton,QDoubleSpinBox,QSpinBox,QDateTimeEdit,
-    QPlainTextEdit,QTabWidget,QTableView,QHeaderView,QProgressBar,QFileDialog,QMessageBox,QAbstractSpinBox,
+    QTabWidget,QTableView,QHeaderView,QProgressBar,QFileDialog,QMessageBox,QAbstractSpinBox,
     QWidget,QSplitter,QScrollArea)
 from qgis.core import QgsApplication,QgsTask,QgsProject,QgsVectorLayer,QgsRasterLayer
 from .clark_context import capture,capture_saved
@@ -17,6 +17,8 @@ from .session_store import load_session
 from .clark_engine import Event,parse_paste,solve,equivalent_cn
 from .clark_output import NAMES,export_run
 from .clark_plot import HydrographPlot,TimeAreaPlot
+from .clark_rain_table import RainTable,RainPreview
+from .clark_time_area import group_area
 
 
 def _datetime(widget):
@@ -157,14 +159,20 @@ class ClarkDialog(QDialog):
         self.storm_mode.addItem('Real/manual · copiar y pegar','manual')
         s.addWidget(self.storm_mode)
         self.storm_summary=QLabel();self.storm_summary.setWordWrap(True);s.addWidget(self.storm_summary)
-        self.paste=QPlainTextEdit()
-        self.paste.setPlaceholderText('Pegue desde Excel:\nfecha/hora FINAL [TAB] lluvia del intervalo (mm)\n19/12/2026 10:05\t3,2\n19/12/2026 10:10\t4,8\n\nO una columna de mm por intervalo de cómputo.')
-        self.paste.setMaximumHeight(160);s.addWidget(self.paste)
-        instructions=QLabel('Hora local fija. Cada fila es lluvia incremental; indique explícitamente los intervalos secos. Si hay fechas, se conserva su duración y se integra al paso de cómputo.')
+        self.rain_preview=RainPreview();s.addWidget(self.rain_preview)
+        self.rain_table=RainTable();s.addWidget(self.rain_table,1)
+        self.rain_preview.rowHovered.connect(lambda row:self._link_plot_row(self.rain_table,row))
+        self.rain_table.currentCellChanged.connect(lambda row,*_:self.rain_preview.set_row(row))
+        rain_actions=QHBoxLayout()
+        self.rain_add=QPushButton('Añadir filas');self.rain_add.clicked.connect(self.rain_table.add_rows)
+        self.rain_clear=QPushButton('Vaciar');self.rain_clear.clicked.connect(self.rain_table.clear_rain)
+        rain_actions.addWidget(self.rain_add);rain_actions.addWidget(self.rain_clear);rain_actions.addStretch()
+        s.addLayout(rain_actions)
+        instructions=QLabel('Pegue desde Excel (Ctrl+V): fecha/hora final y mm, o sólo mm por intervalo de cómputo. Indique los intervalos secos con 0.')
         instructions.setWordWrap(True);s.addWidget(instructions)
         inputs.addWidget(storm,1)
         scroll=QScrollArea();scroll.setWidgetResizable(True);scroll.setWidget(self.inputs)
-        scroll.setMinimumHeight(190);scroll.setMaximumHeight(300)
+        scroll.setMinimumHeight(220);scroll.setMaximumHeight(365)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         scroll.setFrameShape(QScrollArea.NoFrame)
         layout.addWidget(scroll)
@@ -178,7 +186,14 @@ class ClarkDialog(QDialog):
         self.progress=QProgressBar();self.progress.setRange(0,100);self.progress.hide();layout.addWidget(self.progress)
         self.status=QLabel('Seleccione una consulta de cuenca.');self.status.setWordWrap(True);layout.addWidget(self.status)
         self.tabs=QTabWidget()
-        self.plot=HydrographPlot();self.tabs.addTab(self.plot,'Hidrogramas')
+        self.plot=HydrographPlot()
+        hydro_panel=QWidget();hydro_layout=QVBoxLayout(hydro_panel);hydro_layout.setContentsMargins(2,2,2,2)
+        hydro_controls=QHBoxLayout();hydro_controls.addWidget(QLabel('Eje temporal · intervalo'))
+        self.axis_minutes=QSpinBox();self.axis_minutes.setRange(1,1440);self.axis_minutes.setValue(30);self.axis_minutes.setSuffix(' min')
+        self.axis_minutes.valueChanged.connect(self.plot.set_axis_minutes)
+        hydro_controls.addWidget(self.axis_minutes);hydro_controls.addStretch()
+        hydro_layout.addLayout(hydro_controls);hydro_layout.addWidget(self.plot,1)
+        self.tabs.addTab(hydro_panel,'Hidrogramas')
         self.model=ResultModel(self);self.table=_table(self.model);self.tabs.addTab(self.table,'Series temporales')
         self.balance_model=ResultModel(self);self.balance_table=_table(self.balance_model)
         self.balance_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
@@ -187,7 +202,19 @@ class ClarkDialog(QDialog):
         self.time_area_plot=TimeAreaPlot()
         area_panel=QSplitter(Qt.Vertical);area_panel.addWidget(self.time_area_plot);area_panel.addWidget(self.area_table)
         area_panel.setStretchFactor(0,1);area_panel.setStretchFactor(1,1)
-        self.tabs.addTab(area_panel,'Tiempo–área')
+        area_page=QWidget();area_layout=QVBoxLayout(area_page);area_layout.setContentsMargins(2,2,2,2)
+        area_controls=QHBoxLayout()
+        self.area_mode=QComboBox();self.area_mode.addItem('Área acumulada (curva)',False);self.area_mode.addItem('Área por intervalo (columnas)',True)
+        self.area_amplitude=QSpinBox();self.area_amplitude.setRange(1,14400);self.area_amplitude.setValue(30);self.area_amplitude.setSuffix(' min')
+        area_controls.addWidget(self.area_mode);area_controls.addWidget(QLabel('Amplitud:'));area_controls.addWidget(self.area_amplitude);area_controls.addStretch()
+        area_layout.addLayout(area_controls);area_layout.addWidget(area_panel,1)
+        self.tabs.addTab(area_page,'Tiempo–área')
+        self.area_amplitude.valueChanged.connect(self._render_area)
+        self.area_mode.currentIndexChanged.connect(lambda *_:self.time_area_plot.set_histogram(bool(self.area_mode.currentData())))
+        self.plot.rowHovered.connect(lambda row:self._link_plot_row(self.table,row))
+        self.time_area_plot.rowHovered.connect(lambda row:self._link_plot_row(self.area_table,row))
+        self.table.selectionModel().currentRowChanged.connect(lambda current,_:self.plot.set_row(current.row()))
+        self.area_table.selectionModel().currentRowChanged.connect(lambda current,_:self.time_area_plot.set_row(current.row()))
         layout.addWidget(self.tabs,1)
         foot=QHBoxLayout()
         text=QLabel('Escorrentía directa · Ia = P₀, S = 5P₀ · modelo de evento · R requiere calibración. No incluye caudal base.')
@@ -204,7 +231,10 @@ class ClarkDialog(QDialog):
             control.valueChanged.connect(self.invalidate)
         for control in (self.start,self.end):control.dateTimeChanged.connect(self.invalidate)
         for control in (self.clark,self.clark_d8,self.modclark,self.fill_missing):control.toggled.connect(self.invalidate)
-        self.paste.textChanged.connect(self.invalidate)
+        self.rain_table.changed.connect(self.invalidate)
+        self.rain_table.changed.connect(self._refresh_rain_preview)
+        self.dt.valueChanged.connect(self._refresh_rain_preview)
+        self.start.dateTimeChanged.connect(self._refresh_rain_dates)
         self.refresh_context()
 
     def open_saved_project(self,*_):
@@ -246,7 +276,7 @@ class ClarkDialog(QDialog):
         for d in candidates:
             a=d.analysis
             prefix=f'Proyecto · {Path(d.path).stem} · ' if isinstance(d,_SavedSource) else ''
-            self.basin.addItem(prefix+f'{a.area_m2/1e6:.3f} km² · MDT {a.cell_width:g} m · X {a.outlet_x:.1f}, Y {a.outlet_y:.1f}')
+            self.basin.addItem(prefix+f'{_fmt(a.area_m2/1e6,3)} km² · MDT {a.cell_width:g} m · X {_fmt(a.outlet_x,1)}, Y {_fmt(a.outlet_y,1)}')
         selected=preferred if preferred is not None else old
         if selected in candidates:self.basin.setCurrentIndex(candidates.index(selected))
         self.basin.blockSignals(False)
@@ -291,10 +321,36 @@ class ClarkDialog(QDialog):
 
     def _storm_mode_changed(self,*_):
         manual=self.storm_mode.currentData()=='manual'
-        self.paste.setEnabled(manual)
-        self.storm_summary.setText('Lluvia incremental pegada por el usuario.' if manual else
+        self.rain_add.setEnabled(manual);self.rain_clear.setEnabled(manual)
+        context=self._context
+        self.rain_table.set_manual(manual,context.storm_ends if context else (),
+                                  context.storm_depths if context else (),_datetime(self.start))
+        self.storm_summary.setText('Lluvia incremental del usuario.' if manual else
                                    self._context.storm_label if self._context else 'Sin aguacero sintético disponible.')
+        self._refresh_rain_preview()
         self.invalidate()
+
+    def _refresh_rain_dates(self,*_):
+        if self.storm_mode.currentData()=='synthetic':
+            self._storm_mode_changed()
+        else:self._refresh_rain_preview()
+
+    def _refresh_rain_preview(self,*_):
+        try:
+            ends,depths,label=self.storm_data()
+            duration=np.diff(np.r_[0.,ends])/3600
+            intensity=np.asarray(depths)/duration
+            self.rain_preview.set_rain(ends,depths)
+            self.storm_summary.setText(f'{label}\n{len(depths)} intervalos · {_fmt(sum(depths))} mm · {_fmt(ends[-1]/3600)} h · I máx. {_fmt(float(intensity.max()))} mm/h')
+        except (ValueError,TypeError,ArithmeticError) as error:
+            self.rain_preview.set_rain((),())
+            self.storm_summary.setText(str(error))
+
+    @staticmethod
+    def _link_plot_row(table,row):
+        if 0<=row<table.model().rowCount():
+            table.setCurrentIndex(table.model().index(row,0))
+            table.scrollTo(table.model().index(row,0),QTableView.PositionAtCenter)
 
     def _storage_hours(self):
         return self.c.value()*self.tc.value()
@@ -315,7 +371,7 @@ class ClarkDialog(QDialog):
             if not self._context or not self._context.storm_ends:
                 raise ValueError('Calcule primero el aguacero de bloques y pulse Actualizar datos.')
             return self._context.storm_ends,self._context.storm_depths,self._context.storm_label
-        ends,depths=parse_paste(self.paste.toPlainText(),_datetime(self.start),self.dt.value())
+        ends,depths=parse_paste(self.rain_table.text_for_parse(),_datetime(self.start),self.dt.value())
         return ends,depths,'Pluviograma real/manual · '+str(len(depths))+' intervalos'
 
     def suggest_end(self,*_):
@@ -341,7 +397,7 @@ class ClarkDialog(QDialog):
         self.run.setEnabled(self._context is not None and self._context.po_mean is not None)
         self.cancel.setEnabled(False);self.progress.hide()
         self.export.setEnabled(self._result is not None)
-        self.map_button.setEnabled(self._result is not None and self._grid is not None)
+        self.map_button.setEnabled(self._result is not None and (self._grid is not None or 'clark' in self._result['methods']))
 
     def cancel_task(self,*_):
         if self._task is not None:self._task.cancel();self.status.setText('Cancelando…')
@@ -399,10 +455,10 @@ class ClarkDialog(QDialog):
 
     def render(self):
         r=self._result
-        self.plot.set_result(r);self.time_area_plot.set_result(r)
+        self.plot.set_result(r)
         event=r['event'];dt=event.step_seconds;methods=r['methods']
         columns=['Fin de intervalo','Lluvia (mm)']
-        for method in methods:columns.extend([NAMES[method]+' · Pe (mm)',NAMES[method]+' · Q (m³/s)'])
+        for method in methods:columns.extend([NAMES[method]+' · Escorrentía (mm)',NAMES[method]+' · Q (m³/s)'])
         data=list(methods.values())
         def cell(i,j):
             if j==0:return (event.start+timedelta(seconds=(i+1)*dt)).strftime('%d/%m/%Y %H:%M:%S')
@@ -416,13 +472,8 @@ class ClarkDialog(QDialog):
             rows.append((NAMES[m],v['po_mean_mm'],float(v['excess_mm'].sum()),v['peak_m3s'],
                          (event.start+timedelta(seconds=peak)).strftime('%d/%m %H:%M:%S') if peak is not None else '—',
                          v['generated_m3'],v['volume_m3'],v['storage_m3']+v['transit_m3'],v['error_m3']))
-        self.balance_model.fill(['Método','P₀ (mm)','Pe (mm)','Qp (m³/s)','Fecha Qp','Generado (m³)','Salida (m³)','Pendiente (m³)','Error (m³)'],len(rows),lambda i,j:rows[i][j])
-        hrows=[]
-        for method,value in methods.items():
-            a=0.
-            for i,f in enumerate(value['time_area']):
-                a+=f;hrows.append((NAMES[method],i*dt/3600,float(f*r['area_m2']/1e6),float(a*100)))
-        self.area_model.fill(['Método','Retardo (h)','Área parcial (km²)','Área acumulada (%)'],len(hrows),lambda i,j:hrows[i][j])
+        self.balance_model.fill(['Método','P₀ (mm)','Escorrentía (mm)','Qp (m³/s)','Fecha Qp','Generado (m³)','Salida (m³)','Pendiente (m³)','Error (m³)'],len(rows),lambda i,j:rows[i][j])
+        self._render_area()
         summary=' · '.join(f'{NAMES[m]} Qp={_fmt(v["peak_m3s"])} m³/s' for m,v in methods.items())
         warnings=[]
         if any(v['generated_m3']>0 and (v['storage_m3']+v['transit_m3'])/v['generated_m3']>.005 for v in methods.values()):
@@ -433,6 +484,23 @@ class ClarkDialog(QDialog):
         self.status.setText(f"Lluvia {_fmt(float(r['rain'].sum()))} mm · {summary}." + ('\n'+' '.join(warnings) if warnings else ' · Balance de masas comprobado.'))
         self.tabs.setCurrentIndex(0)
 
+    def _render_area(self,*_):
+        if self._result is None:return
+        r=self._result
+        try:edges,grouped=group_area(r,self.area_amplitude.value())
+        except ValueError as error:
+            self.status.setText(str(error));return
+        rows=[];area=r['area_m2']/1e6
+        for method,values in grouped.items():
+            accum=0.
+            for i,f in enumerate(values):
+                accum+=f
+                rows.append((NAMES[method],float(edges[i]),float(edges[i+1]),float(f*area),float(accum*area),float(accum*100)))
+        self.area_model.fill(['Método','Desde (h)','Hasta (h)','Área parcial (km²)','Área acumulada (km²)','Área acumulada (%)'],
+                             len(rows),lambda i,j:rows[i][j])
+        self.time_area_plot.set_result(r,edges,grouped)
+        self._folder=None  # exported grouping must correspond to current amplitude
+
     def export_results(self,load=False):
         if self._result is None or self._task is not None:return
         from .storage_layout import results_directory
@@ -441,8 +509,9 @@ class ClarkDialog(QDialog):
         parent=QFileDialog.getExistingDirectory(self,'Carpeta de resultados de hidrogramas',default)
         if not parent:return
         r,c,g,label,count=self._result,self._context,self._grid,self._storm_label,self.iso.value()
+        group_minutes=self.area_amplitude.value()
         def work(task):
-            return export_run(parent,r,c,g,label,count,cancelled=task.isCanceled)
+            return export_run(parent,r,c,g,label,count,cancelled=task.isCanceled,group_minutes=group_minutes)
         def done(error,out=None):
             if self._disposed or sip.isdeleted(self) or self._task is not job:return
             self._task=None;self._ready()
@@ -451,41 +520,50 @@ class ClarkDialog(QDialog):
                 return
             self._folder=Path(out)
             self.plot.grab().save(str(self._folder/'hidrogramas.png'))
+            self.time_area_plot.grab().save(str(self._folder/'tiempo_area.png'))
             self.status.setText('Resultados guardados en '+str(out))
             if load:self._load_map()
         job=_Job('HidroCAUMAX · Exportar hidrogramas e isocronas',work,done)
         self._busy(job,'Exportando series, balances e isocronas…')
 
     def load_isochrones(self,*_):
-        if self._grid is None:return
-        if self._folder and (self._folder/'isocronas.gpkg').is_file():self._load_map()
+        if self._result is None:return
+        if self._folder and any((self._folder/f).is_file() for f in ('isocronas.gpkg','clark_hec_isocronas_orientativas.gpkg')):self._load_map()
         else:self.export_results(True)
 
     def _load_map(self):
         from qgis.core import QgsFillSymbol,QgsRendererCategory,QgsCategorizedSymbolRenderer
         project=QgsProject.instance()
-        vector=QgsVectorLayer(str(self._folder/'isocronas.gpkg')+'|layername=isocronas','HidroCAUMAX · Isocronas Clark-ModClark','ogr')
-        if not vector.isValid():
-            self.status.setText('No se pudo abrir la capa de isocronas.');return
-        n=self.iso.value()
-        categories=[]
-        for i in range(1,n+1):
-            hue=(.61-(i-1)/max(1,n-1)*.58)
-            color=QColor.fromHsvF(hue,.7,.87)
-            sym=QgsFillSymbol.createSimple({'color':color.name(),'outline_color':color.name(),'outline_width':'0.08'})
-            tc=self._result['tc_h']
-            categories.append(QgsRendererCategory(i,sym,f'{(i-1)*tc/n:.2f} – {i*tc/n:.2f} h'))
-        vector.setRenderer(QgsCategorizedSymbolRenderer('clase',categories))
         root=project.layerTreeRoot()
         group=root.findGroup('HidroCAUMAX · Hidrogramas') or root.insertGroup(0,'HidroCAUMAX · Hidrogramas')
-        for layer,visible in ((vector,True),(QgsRasterLayer(str(self._folder/'tiempo_viaje_h.tif'),'HidroCAUMAX · Tiempo de viaje (h)'),False)):
-            if not layer.isValid():continue
-            layer.setCustomProperty('HidroCAUMAX/clark_modclark',True)
-            from .layer_order import EXPORT_OWNER_PROPERTY
-            layer.setCustomProperty(EXPORT_OWNER_PROPERTY,'HidroCAUMAX')
-            project.addMapLayer(layer,False)
-            node=group.insertLayer(0,layer);node.setExpanded(False);node.setItemVisibilityChecked(visible)
-        self.status.setText('Isocronas cargadas en QGIS. Las capas y archivos son independientes del análisis de origen.')
+        n=self.iso.value()
+        tc=self._result['tc_h']
+        kinds=(('isocronas.gpkg','tiempo_viaje_h.tif','Isocronas D8 Clark-ModClark'),
+               ('clark_hec_isocronas_orientativas.gpkg','clark_hec_tiempo_orientativo_h.tif','Clark HEC · Isocronas orientativas'))
+        loaded=False
+        for vectorfile,rasterfile,title in kinds:
+            if not (self._folder/vectorfile).is_file():continue
+            vector=QgsVectorLayer(str(self._folder/vectorfile)+'|layername=isocronas','HidroCAUMAX · '+title,'ogr')
+            if not vector.isValid():continue
+            categories=[]
+            for i in range(1,n+1):
+                hue=(.61-(i-1)/max(1,n-1)*.58)
+                color=QColor.fromHsvF(hue,.7,.87)
+                sym=QgsFillSymbol.createSimple({'color':color.name(),'outline_color':color.name(),'outline_width':'0.08'})
+                sym.setOpacity(.63)
+                categories.append(QgsRendererCategory(i,sym,f'{_fmt((i-1)*tc/n)} – {_fmt(i*tc/n)} h'))
+            vector.setRenderer(QgsCategorizedSymbolRenderer('clase',categories))
+            # Make the D8 overlay visible by default if both are exported.
+            visible=not loaded
+            loaded=True
+            for layer,checked in ((vector,visible),(QgsRasterLayer(str(self._folder/rasterfile),'HidroCAUMAX · '+title+' · Tiempo (h)'),False)):
+                if not layer.isValid():continue
+                layer.setCustomProperty('HidroCAUMAX/clark_modclark',True)
+                from .layer_order import EXPORT_OWNER_PROPERTY
+                layer.setCustomProperty(EXPORT_OWNER_PROPERTY,'HidroCAUMAX')
+                project.addMapLayer(layer,False)
+                node=group.insertLayer(0,layer);node.setExpanded(False);node.setItemVisibilityChecked(checked)
+        self.status.setText('Isocronas cargadas en QGIS. Las de Clark HEC son orientativas, no tiempos físicos.' if loaded else 'No se pudo cargar ninguna capa de isocronas.')
 
     def dispose(self):
         self._disposed=True

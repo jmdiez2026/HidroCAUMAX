@@ -2,25 +2,35 @@
 import math
 from datetime import timedelta
 import numpy as np
-from qgis.PyQt.QtCore import Qt,QPointF,QRectF
+from qgis.PyQt.QtCore import Qt,QPointF,QRectF,pyqtSignal
 from qgis.PyQt.QtGui import QPainter,QColor,QPen,QPainterPath
 from qgis.PyQt.QtWidgets import QWidget
 from .clark_output import NAMES
 
-COLORS={'clark':'#1962a4','clark_d8':'#925eb0','modclark':'#0a8a73'}
+COLORS={'clark':'#135eae','clark_d8':'#287cce','modclark':'#133d7e'}
+STYLES={'clark':Qt.SolidLine,'clark_d8':Qt.DashLine,'modclark':Qt.DotLine}
 RAIN='#82b9db'
-EXCESS={'clark':'#204c81','clark_d8':'#925eb0','modclark':'#06906d'}
+EXCESS={'clark':'#d63434','clark_d8':'#f26b5b','modclark':'#a71929'}
+
+def fmt(value,dec=2):return f'{value:.{dec}f}'.replace('.',',')
 
 
 class HydrographPlot(QWidget):
+    rowHovered=pyqtSignal(int)
     def __init__(self,parent=None):
         super().__init__(parent)
-        self.result=None
+        self.result=None;self.selected=-1;self.axis_minutes=30
         self.setMinimumSize(520,285)
         self.setMouseTracking(True)
 
     def set_result(self,result):
-        self.result=result;self.update()
+        self.result=result;self.selected=-1;self.update()
+
+    def set_axis_minutes(self,value):
+        self.axis_minutes=value;self.update()
+
+    def set_row(self,row):
+        if self.selected!=row:self.selected=row;self.update()
 
     def mouseMoveEvent(self,event):
         if not self.result:return
@@ -29,11 +39,14 @@ class HydrographPlot(QWidget):
             r=self.result;n=len(r['rain'])
             i=min(n-1,max(0,int(n*(x-62)/max(1,self.width()-86))))
             at=r['event'].start+timedelta(seconds=(i+.5)*r['event'].step_seconds)
-            lines=[at.strftime('%d/%m/%Y %H:%M:%S'),f"Lluvia: {r['rain'][i]:.3f} mm"]
+            self.set_row(i);self.rowHovered.emit(i)
+            lines=[at.strftime('%d/%m/%Y %H:%M:%S'),f"Lluvia: {fmt(r['rain'][i],3)} mm"]
             for method,data in r['methods'].items():
-                lines.append(f"{NAMES[method]}: {data['q'][i]:.3f} m³/s · Pe: {data['excess_mm'][i]:.3f} mm")
+                lines.append(f"{NAMES[method]}: {fmt(data['q'][i],3)} m³/s · Escorrentía: {fmt(data['excess_mm'][i],3)} mm")
             self.setToolTip('\n'.join(lines))
         else:self.setToolTip('')
+
+    def mousePressEvent(self,event):self.mouseMoveEvent(event)
 
     @staticmethod
     def _line(painter,a,b,color,width=1):
@@ -54,10 +67,10 @@ class HydrographPlot(QWidget):
         lower=QRectF(left,upper.bottom()+34,right-left,max(95,self.height()-upper.bottom()-91))
         width=upper.width()
         legend_x=left
-        for color,label in ((RAIN,'Lluvia total'),*((EXCESS[m],'Pe '+('ModClark' if m=='modclark' else 'Clark')) for m in r['methods'] if m!='clark_d8' or 'clark' not in r['methods'])):
+        for color,label in ((RAIN,'Lluvia total'),*((EXCESS[m],'Escorrentía '+('ModClark' if m=='modclark' else 'Clark')) for m in r['methods'] if m!='clark_d8' or 'clark' not in r['methods'])):
             p.fillRect(QRectF(legend_x,9,13,10),QColor(color));p.setPen(QColor('#334553'))
             p.drawText(QPointF(legend_x+17,19),label);legend_x+=p.fontMetrics().horizontalAdvance(label)+34
-        p.setPen(QColor('#334553'));p.drawText(QPointF(left,42),'Precipitación / escorrentía efectiva (mm por intervalo)')
+        p.setPen(QColor('#334553'));p.drawText(QPointF(left,42),'Precipitación / Escorrentía (mm por intervalo)')
         rainmax=max(.01,float(np.max(r['rain'])),*(float(np.max(v['excess_mm'])) for v in r['methods'].values()))
         qmax=max(.01,*(float(np.max(v['q'])) for v in r['methods'].values()))
         # Five grid lines, numeric ticks, inverted hyetograph.
@@ -68,10 +81,14 @@ class HydrographPlot(QWidget):
                 p.drawLine(QPointF(left,y),QPointF(right,y))
                 value=maximum*(ratio if invert else 1-ratio)
                 p.setPen(QColor('#45616e'))
-                p.drawText(QRectF(2,y-8,left-8,16),Qt.AlignRight|Qt.AlignVCenter,f'{value:.2f}')
+                p.drawText(QRectF(2,y-8,left-8,16),Qt.AlignRight|Qt.AlignVCenter,fmt(value))
                 p.setPen(QPen(QColor('#dce6eb'),1))
-            for j in range(6):
-                x=left+width*j/5
+            ticks=max(1,int(math.ceil(hours*60/self.axis_minutes)))
+            stride=max(1,math.ceil(ticks/500))
+            for j in range(0,ticks+1,stride):
+                fraction=j*self.axis_minutes/(hours*60)
+                if fraction>1:break
+                x=left+width*fraction
                 p.drawLine(QPointF(x,rect.top()),QPointF(x,rect.bottom()))
             p.setPen(QPen(QColor('#6f8b96'),1));p.drawRect(rect)
 
@@ -101,18 +118,29 @@ class HydrographPlot(QWidget):
                 pos=QPointF(left+width*(i+.5)/n,lower.bottom()-lower.height()*float(q[i])/qmax)
                 if k==0:path.moveTo(pos)
                 else:path.lineTo(pos)
-            p.setPen(QPen(QColor(COLORS[m]),2.1));p.drawPath(path)
+            p.setPen(QPen(QColor(COLORS[m]),2.1,STYLES[m]));p.drawPath(path)
         # Time-axis labels carry date and clock for multi-day events.
         font=p.font();font.setPointSizeF(max(7.5,font.pointSizeF()-.75));p.setFont(font)
         p.setPen(QColor('#334553'))
-        for j in range(6):
-            at=r['event'].start+timedelta(seconds=n*dt*j/5)
-            x=left+width*j/5
+        ticks=max(1,int(math.ceil(hours*60/self.axis_minutes)))
+        label_stride=max(1,math.ceil(ticks*95/max(1,width)))
+        for j in range(0,ticks+1,label_stride):
+            seconds=j*self.axis_minutes*60
+            if seconds>n*dt:break
+            at=r['event'].start+timedelta(seconds=seconds)
+            x=left+width*seconds/(n*dt)
             text=at.strftime('%d/%m %H:%M')
             p.drawText(QRectF(x-43,lower.bottom()+4,86,17),Qt.AlignCenter,text)
+        if 0<=self.selected<n:
+            x=left+width*(self.selected+.5)/n
+            p.setPen(QPen(QColor('#596771'),1,Qt.DashLine))
+            p.drawLine(QPointF(x,upper.top()),QPointF(x,lower.bottom()))
+            for method,data in r['methods'].items():
+                y=lower.bottom()-lower.height()*float(data['q'][self.selected])/qmax
+                p.setBrush(QColor(COLORS[method]));p.drawEllipse(QPointF(x,y),3,3)
         legend_x=left
         for m in r['methods']:
-            p.setPen(QPen(QColor(COLORS[m]),2.5))
+            p.setPen(QPen(QColor(COLORS[m]),2.5,STYLES[m]))
             y=lower.bottom()+35;p.drawLine(QPointF(legend_x,y),QPointF(legend_x+16,y))
             p.setPen(QColor('#334553'));p.drawText(QPointF(legend_x+21,y+4),NAMES[m])
             legend_x+=p.fontMetrics().horizontalAdvance(NAMES[m])+35
@@ -135,35 +163,85 @@ def hydrograph_icon():
 
 
 class TimeAreaPlot(QWidget):
-    """Cumulative area curves for each selected translation model."""
+    """Cumulative curve and interval columns, sharing the grouped data table."""
+    rowHovered=pyqtSignal(int)
     def __init__(self,parent=None):
-        super().__init__(parent);self.result=None;self.setMinimumHeight(155)
+        super().__init__(parent)
+        self.result=None;self.edges=None;self.grouped={};self.histogram=False;self.selected=-1
+        self.setMinimumHeight(155);self.setMouseTracking(True)
 
-    def set_result(self,result):self.result=result;self.update()
+    def set_result(self,result,edges=None,grouped=None):
+        self.result=result;self.edges=edges;self.grouped=grouped or {};self.selected=-1;self.update()
+
+    def set_histogram(self,on):
+        self.histogram=on;self.update()
+
+    def set_row(self,row):
+        if row!=self.selected:self.selected=row;self.update()
+
+    def _rect(self):
+        return QRectF(65,39,max(10,self.width()-96),max(10,self.height()-78))
+
+    def mouseMoveEvent(self,event):
+        if not self.result or self.edges is None or not self.grouped:return
+        rect=self._rect()
+        if not rect.contains(QPointF(event.pos())):return
+        t=(event.pos().x()-rect.left())/rect.width()*self.edges[-1]
+        i=min(len(self.edges)-2,max(0,int(np.searchsorted(self.edges,t,side='right')-1)))
+        methods=list(self.grouped)
+        area=self.result['area_m2']/1e6
+        if self.histogram:
+            within=(t-self.edges[i])/max(1e-12,self.edges[i+1]-self.edges[i])
+            j=min(len(methods)-1,int(within*len(methods)))
+        else:
+            y=(rect.bottom()-event.pos().y())/rect.height()*area
+            j=min(range(len(methods)),key=lambda k:abs(sum(self.grouped[methods[k]][:i+1])*area-y))
+        row=j*(len(self.edges)-1)+i
+        self.set_row(row);self.rowHovered.emit(row)
+        values=self.grouped[methods[j]]
+        self.setToolTip(f'{NAMES[methods[j]]} · {fmt(self.edges[i])}–{fmt(self.edges[i+1])} h\n'
+            f'Área parcial: {fmt(values[i]*area,3)} km² · acumulada: {fmt(sum(values[:i+1])*area,3)} km²')
+
+    def mousePressEvent(self,event):self.mouseMoveEvent(event)
 
     def paintEvent(self,event):
         p=QPainter(self);p.setRenderHint(QPainter.Antialiasing,True)
         p.fillRect(self.rect(),QColor('white'))
-        if not self.result:
-            p.drawText(self.rect(),Qt.AlignCenter,'Curva tiempo–área acumulada')
-            return
-        r=self.result;dt=r['event'].step_seconds/3600
-        rect=QRectF(58,26,max(10,self.width()-90),max(10,self.height()-65))
-        p.setPen(QColor('#294958'));p.drawText(QPointF(58,18),'Superficie aportante acumulada (%)')
+        if not self.result or self.edges is None or not self.grouped:
+            p.drawText(self.rect(),Qt.AlignCenter,'Curva tiempo–área e histograma de isocronas');return
+        rect=self._rect();area=self.result['area_m2']/1e6
+        edges=self.edges;methods=list(self.grouped);maximum=float(edges[-1])
+        ymax=max(.00001,max(float(max(f))*area for f in self.grouped.values())) if self.histogram else area
+        p.setPen(QColor('#294958'));p.drawText(QPointF(65,15),'Área aportante por intervalo (km²)' if self.histogram else 'Superficie aportante acumulada (km²)')
+        legend_x=65
+        for m in methods:
+            p.setPen(QPen(QColor(COLORS[m]),2,STYLES[m]));p.drawLine(QPointF(legend_x,25),QPointF(legend_x+12,25))
+            p.setPen(QColor('#294958'));p.drawText(QPointF(legend_x+17,29),NAMES[m])
+            legend_x+=p.fontMetrics().horizontalAdvance(NAMES[m])+25
         for i in range(5):
             y=rect.bottom()-rect.height()*i/4
             p.setPen(QPen(QColor('#dce6eb'),1));p.drawLine(QPointF(rect.left(),y),QPointF(rect.right(),y))
-            p.setPen(QColor('#496273'));p.drawText(QRectF(0,y-9,52,18),Qt.AlignRight|Qt.AlignVCenter,str(i*25))
-        maximum=max(r['tc_h'],max(len(v['time_area'])*dt for v in r['methods'].values()))
-        for i in range(5):
-            x=rect.left()+rect.width()*i/4
+            p.setPen(QColor('#496273'));p.drawText(QRectF(0,y-9,59,18),Qt.AlignRight|Qt.AlignVCenter,fmt(ymax*i/4,3))
+        steps=min(10,max(4,len(edges)-1))
+        for i in range(steps+1):
+            t=maximum*i/steps;x=rect.left()+rect.width()*i/steps
             p.setPen(QPen(QColor('#dce6eb'),1));p.drawLine(QPointF(x,rect.top()),QPointF(x,rect.bottom()))
-            p.setPen(QColor('#496273'));p.drawText(QRectF(x-24,rect.bottom()+3,48,18),Qt.AlignCenter,f'{maximum*i/4:.2f}')
-        for m,v in r['methods'].items():
-            f=np.r_[0.,np.cumsum(v['time_area'])]
-            xs=np.arange(len(f))*dt
-            path=QPainterPath(QPointF(rect.left(),rect.bottom()))
-            for t,area in zip(xs[1:],f[1:]):
-                path.lineTo(rect.left()+rect.width()*t/maximum,rect.bottom()-rect.height()*area)
-            p.setPen(QPen(QColor(COLORS[m]),2.0));p.drawPath(path)
-        p.setPen(QColor('#294958'));p.drawText(QRectF(rect.left(),rect.bottom()+18,rect.width(),19),Qt.AlignCenter,'Tiempo de aportación (h)')
+            p.setPen(QColor('#496273'));p.drawText(QRectF(x-25,rect.bottom()+3,50,18),Qt.AlignCenter,fmt(t))
+        for j,m in enumerate(methods):
+            f=self.grouped[m]
+            if self.histogram:
+                for i,v in enumerate(f):
+                    x=rect.left()+rect.width()*edges[i]/maximum
+                    w=rect.width()*(edges[i+1]-edges[i])/maximum/len(methods)
+                    h=rect.height()*v*area/ymax
+                    p.fillRect(QRectF(x+j*w,rect.bottom()-h,max(.5,w-1),h),QColor(COLORS[m]))
+            else:
+                path=QPainterPath(QPointF(rect.left(),rect.bottom()))
+                for t,v in zip(edges[1:],np.cumsum(f)):
+                    path.lineTo(rect.left()+rect.width()*t/maximum,rect.bottom()-rect.height()*v)
+                p.setPen(QPen(QColor(COLORS[m]),2.0,STYLES[m]));p.drawPath(path)
+        if 0<=self.selected<len(methods)*(len(edges)-1):
+            j,i=divmod(self.selected,len(edges)-1)
+            x=rect.left()+rect.width()*edges[i]/maximum;w=rect.width()*(edges[i+1]-edges[i])/maximum
+            p.setPen(QPen(QColor('#425363'),1,Qt.DashLine));p.setBrush(Qt.NoBrush);p.drawRect(QRectF(x,rect.top(),w,rect.height()))
+        p.setPen(QColor('#294958'));p.drawText(QRectF(rect.left(),rect.bottom()+19,rect.width(),19),Qt.AlignCenter,'Tiempo de aportación (h)')

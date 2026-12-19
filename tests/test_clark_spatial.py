@@ -34,6 +34,16 @@ class SpatialTests(unittest.TestCase):
         ds=gdal.Open(str(self.folder/'tiempo_viaje_h.tif'));self.assertAlmostEqual(float(ds.ReadAsArray().max()),2.)
         ds=None
         ds=ogr.Open(str(result));layer=ds.GetLayer(0);self.assertAlmostEqual(sum(f.GetGeometryRef().GetArea() for f in layer),1600)
+    def test_hec_schematic_is_separately_exported(self):
+        from caumax_consulta.clark_spatial import schematic_hec_grid,export_hec_schematic
+        grid,time=schematic_hec_grid(self.a,2.)
+        self.assertEqual(grid.mask.sum(),4)
+        self.assertTrue(((time[grid.mask]>0)&(time[grid.mask]<2)).all())
+        path=export_hec_schematic(self.folder,self.a,2.,4)
+        self.assertTrue(path.is_file())
+        self.assertFalse((self.folder/'isocronas.gpkg').exists())
+        self.assertTrue((self.folder/'clark_hec_tiempo_orientativo_h.tif').exists())
+
     def test_missing_po_rejected(self):
         grid=read_travel_grid(self.raster('d8.tif',[[2,4],[1,0]]),self.a)
         with self.assertRaisesRegex(ValueError,'75.00'):

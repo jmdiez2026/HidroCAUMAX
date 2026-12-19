@@ -55,13 +55,22 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertEqual(set(dialog._result['methods']),{'clark','clark_d8','modclark'})
         self.assertTrue(dialog.export.isEnabled())
         self.assertTrue(dialog.map_button.isEnabled())
+        self.assertEqual(len(dialog._result['methods']),3)
+        dialog.area_amplitude.setValue(20)
+        dialog.area_mode.setCurrentIndex(1)
+        self.assertEqual(dialog.area_model.rowCount(),9)
+        self.assertFalse(dialog.time_area_plot.grab().isNull())
+        dialog.plot.rowHovered.emit(3)
+        self.assertEqual(dialog.table.currentIndex().row(),3)
+        dialog.time_area_plot.rowHovered.emit(2)
+        self.assertEqual(dialog.area_table.currentIndex().row(),2)
         pix=dialog.plot.grab()
         self.assertFalse(pix.isNull())
         self.assertGreater(dialog.model.rowCount(),0)
         from caumax_consulta.clark_output import export_run
         import json
         exported=export_run(fixture.folder,dialog._result,dialog._context,dialog._grid,dialog._storm_label,10)
-        for file in ('hidrogramas.csv','resumen.csv','simulacion.json','tiempo_area.csv','isocronas.gpkg','po_malla_d8_mm.tif','nc_equivalente.tif'):
+        for file in ('hidrogramas.csv','resumen.csv','simulacion.json','tiempo_area.csv','isocronas.gpkg','po_malla_d8_mm.tif','nc_equivalente.tif','clark_hec_isocronas_orientativas.gpkg','tiempo_area_intervalos.csv'):
             self.assertTrue((exported/file).is_file(),file)
         meta=json.loads((exported/'simulacion.json').read_text())
         self.assertEqual(meta['rainfall_input_mm'],[30.,50.])
@@ -73,9 +82,16 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertAlmostEqual(dialog.c.value(),.55)
         self.assertAlmostEqual(dialog.r.value(),.55)
         dialog.storm_mode.setCurrentIndex(1)
-        dialog.paste.setPlainText('2,5\n10\n30');dialog.suggest_end()
+        dialog.rain_table.paste_text('2,5\n10\n30');dialog.suggest_end()
         self.assertIsNone(dialog._result)
         self.assertEqual(dialog.storm_data()[1],(2.5,10.,30.))
+        dialog.rain_table.clear_rain()
+        start=dialog.start.dateTime().toPyDateTime()
+        from datetime import timedelta
+        end=start+timedelta(minutes=5)
+        dialog.rain_table.paste_text('Fecha/hora final\tLluvia (mm)\n'+end.strftime('%d/%m/%Y %H:%M:%S')+'\t3,2')
+        self.assertEqual(dialog.storm_data()[1],(3.2,))
+        self.assertEqual(dialog.storm_data()[0],(300.,))
 
     def test_saved_project_without_live_analysis(self):
         from unittest.mock import patch

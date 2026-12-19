@@ -110,7 +110,7 @@ def _inputs(a,query,state,mean,storm,fp):
         ends=tuple(float(v.end_minutes)*60 for v in storm.blocks)
         depths=tuple(float(v.depth_mm) for v in storm.blocks)
         period=storm.inputs.return_period
-        storm_label=(f'T={period:g} años · ' if period is not None else '')+f'{len(depths)} bloques · {sum(depths):.2f} mm · {ends[-1]/3600:.2f} h'
+        storm_label=(f'T={period:g} años · ' if period is not None else '')+f'{len(depths)} bloques · {sum(depths):.2f} mm · {ends[-1]/3600:.2f} h'.replace('.',',')
     directions=str(getattr(query,'directions_path','') or '').split('|',1)[0]
     if not directions or not Path(directions).is_file():
         directions=''
