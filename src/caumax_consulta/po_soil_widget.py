@@ -83,7 +83,7 @@ class PoSoilWidget(QWidget):
             self.values[method]=label;grid.addWidget(label,1,i)
             check.toggled.connect(lambda yes,m=method:self._toggle(m,yes))
         self.apply_row=QHBoxLayout();self.apply_row.setSpacing(4)
-        self.apply_label=QLabel('Aplicar al cálculo:',self)
+        self.apply_label=QLabel('Aplicar:',self)
         self.apply=QComboBox(self)
         self.apply.setSizeAdjustPolicy(QComboBox.AdjustToContents)
         self.apply.setObjectName('HidroCAUMAXPoSoilActive')

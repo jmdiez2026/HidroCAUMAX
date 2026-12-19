@@ -1,3 +1,7 @@
+# HidroCAUMAX 1.0.219 · Etiqueta de grupos hidrológicos (19/12/2026)
+
+- En Umbral Po, la etiqueta «Aplicar al cálculo» pasa a «Aplicar». No se modifica la selección ni el criterio de cálculo.
+
 # HidroCAUMAX 1.0.218 · Periodo de retorno inicial y validación real SIOSE-AR (19/12/2026)
 
 - Método Racional: T=25 años al inicializar una consulta nueva. Se conserva cualquier cálculo activo, periodo elegido posteriormente, selección MCO y valores de un proyecto recuperado.
