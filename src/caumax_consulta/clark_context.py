@@ -65,7 +65,7 @@ def capture_saved(saved):
     mean=record.get('mean_mm') if record.get('status') in ('ok','partial') else None
     if source in ('internal','siose'):
         from .po_soil import applied_basin_mean
-        mean=applied_basin_mean(state.get('po_soil'),state.get('po_'+source+'_info',{}),record)
+        mean=applied_basin_mean(state.get('po_soil'),state.get('po_'+source+'_info',{}),record,source=source)
     storm=None
     config=smoothing.get('storm_blocks') or {}
     if config.get('inputs') is not None:
@@ -103,6 +103,13 @@ def _inputs(a,query,state,mean,storm,fp):
             note='Clark usa el P₀ agregado elegido; ModClark usa el ráster del grupo activo (no se inventa un ráster agregado).'
         if (info.get('burn_scenario') or {}).get('approved'):
             label+=' · posincendio supervisado'
+    if source=='siose':
+        from .siose_coverage import issue,approved
+        choice=state.get('po_soil')
+        coverage_issue=issue(choice,info,record)
+        if coverage_issue:
+            disposition='P₀ parcial autorizado.' if approved(choice,info,record) else 'P₀ parcial no autorizado. Revise Análisis Cuenca.'
+            note=(note+' '+coverage_issue+' · '+disposition).strip()
     if record.get('edited_clip_path'):label+=' · edición supervisada'
     tc=getattr(a,'values',{}).get('tc_h')
     if tc is not None and (not math.isfinite(tc) or tc<=0):tc=None

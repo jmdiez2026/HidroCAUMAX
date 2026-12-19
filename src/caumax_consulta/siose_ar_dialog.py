@@ -448,9 +448,8 @@ def calculate(controller):
         if result is None or parent.analysis is not analysis or controller.widget.po_soil_choice()!=choice:
             return
         stats=result['stats']
-        if stats['mean_mm'] is None:
-            raise ValueError('No hay celdas válidas. Revise el MDT y el criterio de grupos hidrológicos.')
         ui.accept_result(result,metres,clip,log)
-        ui.status.setText(f"P₀ calculado · cobertura válida {stats['valid_fraction']:.2%} de la cuenca.")
+        if stats['mean_mm'] is not None:
+            ui.status.setText(f"P₀ calculado · cobertura válida {stats['valid_fraction']:.2%} de la cuenca. "+ui.status.text())
     except Exception as error:
         QMessageBox.warning(parent,'P₀ · SIOSE AR',str(error))

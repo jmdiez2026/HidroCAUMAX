@@ -294,6 +294,8 @@ class _Classes:
             self.buffer_edges = _vector(ref, ((1, f.GetGeometryRef().Boundary())
                                               for f in self.buffer.GetLayer(0)))
         self.observed = set()
+        self.audit = bool(getattr(clc,'siose_coverage_audit',False))
+        self.last_diagnostics = None
         self.dual = self.missing_slope = self.missing_soil = self.missing_clc = self.conflicting_clc = False
         # 0 is reserved for unclassified pixels in all lookup arrays.
         self.lookup = np.zeros((len(self.options), 3, 5), np.uint32)
@@ -353,7 +355,21 @@ class _Classes:
         cell_area = -gt[1] * gt[5]
         edges = (_burn(self.edges, gt, width, height, touched=True) != 0) | (inside & (weights < cell_area))
         initial = len(self.labels)
-        mix_cells(self, gt, weights, edges, tier, group, result, basin, self.cancelled)
+        diagnostics=None
+        if self.audit:
+            diagnostics=np.zeros(result.shape,np.uint8)
+            missing=inside & (result==0)
+            diagnostics[missing & (group==0)]=1
+            diagnostics[missing & (group>0) & (clc==0)]=3
+            diagnostics[missing & (group>0) & (clc>0)]=5
+            diagnostics[missing & (group>0) & self.needs_slope[clc] & (tier==2)]=2
+        mix_cells(self, gt, weights, edges, tier, group, result, basin, self.cancelled,diagnostics=diagnostics)
+        if diagnostics is not None:
+            # A boundary mixture can recover a valid cell despite its invalid
+            # centre. Conversely, a valid centre can hide a gap.
+            diagnostics[(result!=0)|~inside]=0
+            diagnostics[inside & (result==0) & (diagnostics==0)]=5
+        self.last_diagnostics=diagnostics
         if np.any(context):
             exterior = np.where(context, outline_weights, 0.)
             exterior_edges = ((_burn(self.buffer_edges, gt, width, height, touched=True) != 0)
@@ -468,14 +484,15 @@ class _Totals:
         return dict(stats=stats, notes=notes, rows=rows)
 
 
-def _output(path, gt, width, height, analysis, data_type, nodata, token):
-    ds = gdal.GetDriverByName('GTiff').Create(str(path), width, height, 1, data_type,
+def _output(path, gt, width, height, analysis, data_type, nodata, token, *, bands=1):
+    ds = gdal.GetDriverByName('GTiff').Create(str(path), width, height, bands, data_type,
         options=['TILED=YES', 'COMPRESS=DEFLATE', 'BIGTIFF=IF_SAFER'])
     if ds is None:
         raise OSError('No se pudo crear el GeoTIFF del Po interno.')
     ds.SetProjection(analysis.crs_wkt)
     ds.SetGeoTransform(gt)
-    ds.GetRasterBand(1).SetNoDataValue(nodata)
+    for band in range(1,bands+1):
+        ds.GetRasterBand(band).SetNoDataValue(nodata)
     ds.SetMetadataItem('HIDROCAUMAX_BASIN_FINGERPRINT', basin_fingerprint(analysis))
     ds.SetMetadataItem('HIDROCAUMAX_PO_ID', token)
     return ds
@@ -523,7 +540,12 @@ def _write(directory, analysis, dem_path, soil_path, clc, target, buffer_metres,
         source = _output(directory / target.name, gt, width, height, analysis, gdal.GDT_Float32, _NODATA, token)
         large = len(classes.labels) > 65535 or (classes.edges is not None and width * height + len(classes.labels) > 65535)
         index = _output(directory / target.with_suffix('.classes.tif').name, gt, width, height,
-                        analysis, gdal.GDT_UInt32 if large else gdal.GDT_UInt16, 0, token)
+                        analysis, gdal.GDT_UInt32 if large else gdal.GDT_UInt16, 0, token,
+                        bands=2 if classes.audit else 1)
+        audit_areas=np.zeros(6,dtype=float)
+        if classes.audit:
+            index.GetRasterBand(1).SetDescription('Clase P₀')
+            index.GetRasterBand(2).SetDescription('Causa principal de celda sin P₀ SIOSE AR')
         source.GetRasterBand(1).SetUnitType('mm')
         source.SetMetadataItem('HIDROCAUMAX_PRODUCT', 'INTERNAL_PO')
         source.SetMetadataItem('HIDROCAUMAX_SOIL_METHOD',soil_method)
@@ -552,9 +574,24 @@ def _write(directory, analysis, dem_path, soil_path, clc, target, buffer_metres,
             if (source.GetRasterBand(1).WriteArray(classes.values[codes], x, y) not in (0, None)
                     or index.GetRasterBand(1).WriteArray(codes, x, y) not in (0, None)):
                 raise OSError('Error al escribir un bloque del Po interno.')
+            if classes.audit:
+                diagnostic=classes.last_diagnostics
+                if index.GetRasterBand(2).WriteArray(diagnostic,x,y) not in (0,None):
+                    raise OSError('Error al escribir el diagnóstico de cobertura de P₀.')
+                audit_areas+=np.bincount(diagnostic.ravel(),weights=overlap.ravel(),minlength=6)
             totals.add(codes, overlap)
             progress(99 * (i+1) / blocks)
         notes = classes.warnings(soil_method)
+        if classes.audit:
+            from .siose_coverage import CAUSES
+            if not math.isclose(float(audit_areas[1:].sum()),float(totals.area[0]),rel_tol=1e-8,abs_tol=1e-5):
+                raise ValueError('El diagnóstico no conserva la superficie sin P₀.')
+            index.SetMetadataItem('HIDROCAUMAX_SIOSE_COVERAGE_AUDIT',json.dumps(
+                {str(k):float(audit_areas[k]) for k in CAUSES}))
+            for k,(label,_) in CAUSES.items():
+                if audit_areas[k]>0:
+                    pct=f'{100*audit_areas[k]/area:.4f}'.replace('.',',')
+                    notes.append(f'Diagnóstico SIOSE · {label}: {pct} % de la cuenca.')
         index.SetMetadataItem('HIDROCAUMAX_PO_CLASSES', json.dumps(classes.labels, ensure_ascii=False))
         index.SetMetadataItem('HIDROCAUMAX_PO_NOTES', json.dumps(notes, ensure_ascii=False))
         if source.FlushCache() not in (0, None) or index.FlushCache() not in (0, None):

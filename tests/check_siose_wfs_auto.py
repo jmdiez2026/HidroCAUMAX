@@ -65,7 +65,8 @@ with TemporaryDirectory() as tmp:
     assert not w.po_soil_widget.checks['hysogs'].isChecked()
     from caumax_consulta.igme_hydrogeology import HydrogeologyFeature,HydrogeologyResult
     from caumax_consulta.igme_hydrogeology_source import IGME_SOURCE_ID
-    f=HydrogeologyFeature('C-B','Permeabilidad baja','',a.geometry_wkb,'BAJA')
+    unavailable='--no-valid-cells' in sys.argv
+    f=HydrogeologyFeature('XXX' if unavailable else 'C-B','Permeabilidad baja','',a.geometry_wkb,'BAJA')
     igme=HydrogeologyResult((),'',(f,),(),wkt,.01,0,0,IGME_SOURCE_ID)
     ui=w.siose_controls
     ui.distance.setValue(1)
@@ -126,6 +127,21 @@ with TemporaryDirectory() as tmp:
         assert ui.retry.isHidden()
         print('HTTP 503: Reintentar P₀ reanuda el mismo origen sin cambiar de cuenca.')
     state=w.snapshot();assert state.get('po_siose_result'),ui.status.text()
+    if unavailable:
+        stats=state['po_siose_result']
+        assert stats['status']=='unavailable' and stats['valid_fraction']==0 and stats['mean_mm'] is None
+        assert 'No hay celdas válidas' in ui.status.text() and 'Sin grupo hidrológico válido' in ui.status.text()
+        assert not ui.layer('po') and not ui.coverage_map.isHidden() and ui.partial_approval.isHidden()
+        ui.show_coverage_map()
+        assert ui.layer('diagnostic').isValid()
+        ds=gdal.Open(str(Path(stats['source_path']).with_suffix('.classes.tif')))
+        assert (ds.GetRasterBand(2).ReadAsArray()==1).all()
+        ds=None
+        from caumax_consulta.session_store import _basin_hydrology
+        assert _basin_hydrology(state,a)['po_siose_result']['status']=='unavailable'
+        print('Cero celdas válidas: se conserva diagnóstico, no se publica ni aplica un P₀ vacío.')
+        controller._disposed=True;ui.cancel_auto();ui.remove_coverage_map();QgsProject.instance().clear()
+        sys.exit(0)
     assert abs(state['po_siose_result']['mean_mm']-expected)<1e-5,state['po_siose_result']
     if bare:
         record=json.loads(Path(state['po_siose_info']['log']).read_text(encoding='utf-8'))
@@ -148,6 +164,47 @@ with TemporaryDirectory() as tmp:
     if partial:
         assert state['po_siose_result']['valid_fraction']==15/16,state['po_siose_result']
         assert 'Media parcial' in ui.status.text()
+        from caumax_consulta.po_soil import applied_basin_mean
+        from caumax_consulta.siose_coverage import approved
+        from unittest.mock import patch
+        from qgis.PyQt.QtWidgets import QMessageBox
+        choice=w.po_soil_choice()
+        info=state['po_siose_info'];stats=state['po_siose_result']
+        assert applied_basin_mean(choice,info,stats,source='siose') is None
+        from caumax_consulta.basin_dialog import BasinDialog
+        from caumax_consulta.clark_context import capture_saved
+        basin_display=SimpleNamespace(_disposed=False,analysis=a,_delineation_cleared=False,_task=None,
+            _surface_valid=True,_surface_pending=False,_resolution_pending=False,basin_hydrology_widget=w)
+        def linked():
+            return BasinDialog.rational_p0_input(basin_display)[2]
+        def saved_context():
+            return capture_saved(SimpleNamespace(analysis=a,query=parent.query,smoothing_state={'basin_hydrology':w.snapshot()}))
+        assert linked() is None and saved_context().po_mean is None
+        assert ui.partial_approval.isEnabled() and not ui.partial_approval.isHidden()
+        assert not ui.coverage_map.isHidden()
+        ui.show_coverage_map()
+        diagnostic=ui.layer('diagnostic')
+        assert diagnostic and diagnostic.isValid() and diagnostic.renderer().band()==2
+        index=gdal.Open(str(Path(stats['source_path']).with_suffix('.classes.tif')))
+        assert index.RasterCount==2
+        assert (index.GetRasterBand(2).ReadAsArray()==3).sum()==1 # overlap excluded before cell overlay
+        index=None
+        with patch.object(QMessageBox,'question',return_value=QMessageBox.No):
+            ui.toggle_partial_approval()
+        assert not approved(choice,w.snapshot()['po_siose_info'],stats)
+        with patch.object(QMessageBox,'question',return_value=QMessageBox.Yes):
+            ui.toggle_partial_approval()
+        state=w.snapshot()
+        assert approved(choice,state['po_siose_info'],stats)
+        assert abs(applied_basin_mean(choice,state['po_siose_info'],stats,source='siose')-expected)<1e-5
+        assert abs(linked()-expected)<1e-5 and abs(saved_context().po_mean-expected)<1e-5
+        ui.toggle_partial_approval()
+        assert applied_basin_mean(choice,w.snapshot()['po_siose_info'],stats,source='siose') is None
+        assert linked() is None and saved_context().po_mean is None
+        with patch.object(QMessageBox,'question',return_value=QMessageBox.Yes):
+            ui.toggle_partial_approval()
+        state=w.snapshot()
+        print('Cobertura parcial: diagnóstico de celdas NoData en QGIS, autorización explícita y revocable.')
     assert not hasattr(ui,'download')
     soil_widget=w.po_soil_widget
     soil_widget.layout().activate()
@@ -191,6 +248,11 @@ with TemporaryDirectory() as tmp:
     assert Path(restored['po_siose_info']['wfs_cache_path']).is_file()
     assert Path(restored['po_siose_info']['clip']).is_file()
     assert Path(restored['po_siose_result']['source_path']).with_suffix('.classes.tif').is_file()
+    if partial:
+        from caumax_consulta.session_store import _basin_hydrology
+        assert approved(choice,restored['po_siose_info'],restored['po_siose_result'])
+        validated=_basin_hydrology(restored,a)
+        assert approved(choice,validated['po_siose_info'],validated['po_siose_result'])
     if bare:
         logpath=Path(restored['po_siose_info']['log'])
         record=json.loads(logpath.read_text(encoding='utf-8'))
@@ -212,6 +274,8 @@ with TemporaryDirectory() as tmp:
     siose_wfs.fetch=offline
     dem2=folder/'dem5.tif';raster(dem2,5,100);parent.query.dem_path=dem2;parent.analysis=analysis(5);parent._igme_hydrogeology_controller.analysis=parent.analysis;w.set_analysis(parent.analysis);wait(ui)
     state=w.snapshot();assert state['po_siose_info']['resolution']==[5,5],ui.status.text()
+    if partial:
+        assert 'partial_approval' not in state['po_siose_info']
     assert abs(state['po_siose_result']['mean_mm']-expected)<1e-5
     if bare:
         record=json.loads(Path(state['po_siose_info']['log']).read_text(encoding='utf-8'))

@@ -32,7 +32,7 @@ def choice_key(choice=None):
     return choice['active'], tuple(choice['checked'])
 
 
-def applied_basin_mean(choice, info, stats):
+def applied_basin_mean(choice, info, stats, *, source=None):
     """Scalar P0 for the Rational Method; never change raster statistics."""
     choice = normalise_choice(choice)
     if not stats or stats.get('status') not in ('ok', 'partial'):
@@ -41,6 +41,9 @@ def applied_basin_mean(choice, info, stats):
         return isinstance(value, (int,float)) and not isinstance(value,bool) and math.isfinite(value) and value >= 0
     mean = stats.get('mean_mm')
     if not valid(mean):
+        return None
+    from .siose_coverage import is_siose_info, permitted
+    if (source=='siose' or is_siose_info(info)) and not permitted(choice,info,stats):
         return None
     mode = choice.get('aggregate')
     if mode is None:

@@ -497,4 +497,4 @@ def make_cover(inventory, selected, wkt):
         code, rule = rules[mix]
         features.append(SimpleNamespace(geometry_wkb=geometry, po_code=code, siose_rule=rule,
                                         fractions=[(RULES[k],f) for k,f in mix] if len(mix)>1 else ()))
-    return SimpleNamespace(features=features, fractional_edges=True, buffered_features=(), crs_wkt=wkt)
+    return SimpleNamespace(features=features, fractional_edges=True, buffered_features=(), crs_wkt=wkt, siose_coverage_audit=True)

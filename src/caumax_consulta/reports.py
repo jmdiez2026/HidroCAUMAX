@@ -463,12 +463,20 @@ def _basin_hydrology_report_html(analysis, state):
                       if selected_po == 'none' else '')
     choice = snapshot.get('po_soil') or {}
     mode = choice.get('aggregate')
+    if selected_po=='siose':
+        from .siose_coverage import issue, approved
+        info=snapshot.get('po_siose_info',{})
+        stats=snapshot.get('po_siose_result')
+        coverage_issue=issue(choice,info,stats)
+        if coverage_issue:
+            disposition='Media parcial autorizada expresamente.' if approved(choice,info,stats) else 'Media parcial no aplicada automáticamente.'
+            aggregate_html='<p><b>Control de cobertura SIOSE AR:</b> '+_text(coverage_issue+'. '+disposition)+'</p>'
     if selected_po in ('internal','siose') and mode:
         from .po_soil import AGGREGATES, NAMES, applied_basin_mean
         value = applied_basin_mean(choice,snapshot.get('po_'+selected_po+'_info',{}),
-                                   snapshot.get('po_'+selected_po+'_result'))
+                                   snapshot.get('po_'+selected_po+'_result'),source=selected_po)
         text = 'No disponible: faltan medias válidas de ambas capas.' if value is None else _number(value,2).replace('.',',')+' mm'
-        aggregate_html = '<p><b>P₀ aplicado al Método Racional · '+_text(AGGREGATES[mode])+':</b> '+_text(text)+'. '+_text('El ráster y la tabla corresponden a '+NAMES[choice['active']]+'.')+'</p>'
+        aggregate_html += '<p><b>P₀ aplicado al Método Racional · '+_text(AGGREGATES[mode])+':</b> '+_text(text)+'. '+_text('El ráster y la tabla corresponden a '+NAMES[choice['active']]+'.')+'</p>'
     for label, p0 in po_entries:
         p0_statistics = (p0 or {}).get('statistics')
         if p0_statistics is None:

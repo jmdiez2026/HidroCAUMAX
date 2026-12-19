@@ -181,7 +181,11 @@ class PoSoilWidget(QWidget):
             if value is None:
                 rows=info.get('soil_comparison',{})
                 failed=any(row.get('error') or ('mean_mm' in row and row['mean_mm'] is None) for row in rows.values())
-                caption='P₀ aplicado: sin datos' if failed else 'Pendiente de ambas medias'
+                from .siose_coverage import is_siose_info,issue
+                if is_siose_info(info) and issue(self.choice,info,stats):
+                    caption='P₀ no aplicado: cobertura insuficiente'
+                else:
+                    caption='P₀ aplicado: sin datos' if failed else 'Pendiente de ambas medias'
             else:
                 caption=f'P₀ aplicado: {value:.2f} mm'.replace('.',',')
             self.applied_value.setText(f'<b style="color:#C00000">{caption}</b>')

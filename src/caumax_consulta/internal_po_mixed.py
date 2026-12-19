@@ -34,7 +34,7 @@ def _intersections(layer, pixel, lookup, observed):
 
 
 def mix_cells(classes, gt, weights, edges, tier, group, codes, basin, cancelled,
-              *, vector=None, analytical=True):
+              *, vector=None, analytical=True, diagnostics=None):
     """Split cells crossed by a land-use or mask boundary; avoid inventing data."""
     layer = (classes.strict if vector is None else vector).GetLayer(0)
     observed = classes.observed if analytical else set()
@@ -58,17 +58,20 @@ def mix_cells(classes, gt, weights, edges, tier, group, codes, basin, cancelled,
                 if not math.isclose(total, union.GetArea(), abs_tol=1e-5, rel_tol=1e-8):
                     if analytical:
                         classes.conflicting_clc = True
+                    if diagnostics is not None:diagnostics[r,c]=4
                     codes[r, c] = 0
                     continue
             if not pieces or not math.isclose(total, weights[r, c], abs_tol=1e-5, rel_tol=1e-8):
                 # Never spread a known value over an unsurveyed part of a cell.
                 if analytical:
                     classes.missing_clc = True
+                if diagnostics is not None:diagnostics[r,c]=3
                 codes[r, c] = 0
                 continue
             if any(not label for label, _, _ in pieces):
                 if analytical:
                     classes.missing_slope |= bool(tier[r, c] == 2)
+                if diagnostics is not None:diagnostics[r,c]=2 if tier[r,c]==2 else 5
                 codes[r, c] = 0
                 continue
             if len(pieces) == 1:

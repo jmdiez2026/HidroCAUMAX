@@ -145,6 +145,26 @@ class InternalPoTests(unittest.TestCase):
         self.assertEqual(result['stats']['mean_mm'], 31)
         self.assertTrue(any('pendiente' in note for note in result['notes']))
 
+    def test_siose_diagnostic_band_conserves_invalid_area_and_zero_is_valid(self):
+        import json
+        self.uses=self.clc(('211',(0,0,2,6)),('511',(2,0,3,6)),('312',(3,0,5,6)))
+        self.uses.siose_coverage_audit=True
+        self.dem=self.raster('missing.tif',np.full((6,6),-9999))
+        self.soil=self.raster('soil.tif',np.tile([255,3,3,3,3,3],(6,1)))
+        result=self.compute()
+        index=gdal.Open(str(self.target.with_suffix('.classes.tif')))
+        self.assertEqual(index.RasterCount,2)
+        causes=index.GetRasterBand(2).ReadAsArray()
+        np.testing.assert_array_equal(causes,np.tile([1,2,0,0,0,3],(6,1)))
+        np.testing.assert_array_equal(index.GetRasterBand(1).ReadAsArray()==0,causes>0)
+        areas=json.loads(index.GetMetadataItem('HIDROCAUMAX_SIOSE_COVERAGE_AUDIT'))
+        self.assertEqual([areas[str(k)] for k in (1,2,3)],[150.,150.,150.])
+        self.assertEqual(sum(areas.values()),self.analysis.area_m2-result['stats']['valid_area_m2'])
+        self.assertEqual(result['stats']['valid_fraction'],.5)
+        self.assertEqual(result['stats']['statistics']['min_mm'],0.)
+        index=None
+        self.assertEqual(result,internal_po.internal_po_statistics(self.analysis,self.target))
+
     def test_exact_area_on_fractional_boundary_and_median(self):
         self.configure(25, boundary=(.1,.1,3.2,3.7))
         self.uses = self.clc(('112',(.1,.1,3,3.7)), ('312',(3,.1,3.2,3.7)))

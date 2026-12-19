@@ -212,6 +212,18 @@ class SioseControls:
         note_row.addWidget(self.retry,0,Qt.AlignRight|Qt.AlignTop)
         note_row.addWidget(self.calculate,0,Qt.AlignRight|Qt.AlignTop)
         layout.addLayout(note_row)
+        self.coverage_row=QWidget(self.panel)
+        cr=QHBoxLayout(self.coverage_row);cr.setContentsMargins(0,0,0,0)
+        self.coverage_map=QPushButton('Ver celdas sin P₀',self.coverage_row)
+        self.coverage_map.setAutoDefault(False)
+        self.coverage_map.setToolTip('Mostrar en QGIS la causa principal de cada celda sin P₀ de SIOSE AR.')
+        self.coverage_map.clicked.connect(lambda _:self.call(self.show_coverage_map))
+        cr.addWidget(self.coverage_map)
+        self.partial_approval=QPushButton('Autorizar media parcial',self.coverage_row)
+        self.partial_approval.setAutoDefault(False)
+        self.partial_approval.clicked.connect(lambda _:self.call(self.toggle_partial_approval))
+        cr.addWidget(self.partial_approval);cr.addStretch()
+        layout.addWidget(self.coverage_row);self.coverage_row.hide()
         self.explain,self.text=explanation(self.panel)
         w._soil_groups_layout.addWidget(self.panel,0,0,1,3)
         self.panel.hide()
@@ -371,8 +383,17 @@ class SioseControls:
         self.table.setVisible(bool(rows) and self.details.isChecked())
         self.text.setText(interpret_internal_po(stats,info))
         self.explain.setVisible(bool(self.text.text()))
-        self.status.setText((info.get('equivalence_notice') or 'Las mezclas se desglosan por superficie. El mapa señala el polígono compartido.') if rows else
+        self.status.setText((info.get('equivalence_notice') or 'Las mezclas se desglosan por superficie. El mapa señala el polígono compartido.') if stats else
                             self.auto_status or 'Consultando el WFS oficial SIOSE AR 2017…')
+        from .siose_coverage import issue,approved
+        coverage_issue=issue(w.po_soil_choice(),info,stats) if active=='siose' else ''
+        if coverage_issue:
+            disposition='Media parcial autorizada por el usuario.' if approved(w.po_soil_choice(),info,stats) else 'Media parcial no aplicada al Método Racional ni a Clark hasta autorización expresa.'
+            self.status.setText(self.status.text()+' · '+coverage_issue+' · '+disposition)
+        if active!='siose' or not stats:
+            self.remove_coverage_map()
+        elif self.layer('diagnostic') and Path(self.layer('diagnostic').source().split('|',1)[0]).resolve() != Path(stats['source_path']).with_suffix('.classes.tif').resolve():
+            self.remove_coverage_map()
         self.actions(state)
         if self.recheck and self.recheck[0]!=active:
             self.recheck[1].cancel()
@@ -525,9 +546,6 @@ class SioseControls:
                     elif stats is None:
                         discard()
                         self.auto_status='Cobertura del GeoPackage insuficiente o no verificable (<99 %). Revise el recorte y las provincias.'
-                    elif stats['stats']['mean_mm'] is None:
-                        discard()
-                        self.auto_status='No se encuentran celdas válidas para el P₀ SIOSE AR.'
                     else:
                         self.auto_status=''
                         self.accept_result(stats,metres,clip,log)
@@ -654,8 +672,6 @@ class SioseControls:
                     elif stats is None:
                         discard()
                         self.auto_status='Cobertura WFS insuficiente o no verificable (<99 % de la cuenca o del buffer solicitado). No se aplica P₀ automáticamente. Reconsulte WFS sin caché o use el GeoPackage oficial.'
-                    elif stats['stats']['mean_mm'] is None:
-                        discard();self.auto_status='No hay celdas válidas para P₀ SIOSE AR.'
                     else:
                         self.auto_status='';self.accept_result(stats,metres,clip,log);return
                 except (ValueError,RuntimeError,OSError) as exc:
@@ -761,7 +777,7 @@ class SioseControls:
         pending = ('requieren supervisión' in self.auto_status or
                    'provisionales' in (info.get('equivalence_notice') or ''))
         self.calculate.setText('Ajustar uso' if pending else 'Calcular P₀')
-        self.calculate.setVisible(bool(ready and (pending or not stats and self.inventory)))
+        self.calculate.setVisible(bool(ready and (pending or self.inventory and (not stats or stats.get('mean_mm') is None))))
         self.retry.setVisible(bool(ready and w.selected_po_source()=='siose' and not stats
                                    and self.auto_status and not pending and not self.auto_timer.isActive()))
         if not stats and w.selected_po_source()=='siose':
@@ -769,6 +785,15 @@ class SioseControls:
             w.po_siose_label.setText('P₀ medio en la cuenca: '+text)
             w.po_siose_statistics_label.setText('Máx., mín. y desv.: '+text)
             w.po_soil_widget.sync(w.po_soil_choice(),{},None,text)
+        from .siose_coverage import issue,signature,approved
+        active=w.selected_po_source()=='siose'
+        choice=w.po_soil_choice()
+        can_diagnose=bool(stats and stats.get('valid_fraction',1)<1-1e-8 and stats.get('source_path'))
+        token=signature(choice,info,stats) if active and stats else None
+        self.coverage_row.setVisible(bool(ready and active and (can_diagnose or token)))
+        self.coverage_map.setVisible(can_diagnose)
+        self.partial_approval.setVisible(bool(token))
+        self.partial_approval.setText('Retirar autorización' if approved(choice,info,stats) else 'Autorizar media parcial')
         self.info_button.setEnabled(True)
         if hasattr(self,'wfs_refresh_action'):
             self.wfs_refresh_action.setEnabled(ready)
@@ -777,7 +802,7 @@ class SioseControls:
         self.box.set_actions_enabled(clip=ready,edit=ready and bool(self.inventory),
             export=ready and bool(self.inventory),buffer=bool(self.ring and self.ring[0]))
         for btn in (self.edit,self.export,self.ramp):
-            btn.setEnabled(bool(ready and stats and info.get('clip')))
+            btn.setEnabled(bool(ready and stats and stats.get('mean_mm') is not None and info.get('clip')))
 
     def layer(self,kind):
         return self.project.mapLayer(self.ids.get(kind,''))
@@ -800,6 +825,68 @@ class SioseControls:
         node=self.project.layerTreeRoot().findLayer(layer.id())
         if node is not None:
             node.setExpanded(False)
+
+    def remove_coverage_map(self):
+        identifier=self.ids.pop('diagnostic',None)
+        if identifier and self.project.mapLayer(identifier):
+            self.project.removeMapLayer(identifier)
+
+    def show_coverage_map(self):
+        from osgeo import gdal
+        from qgis.core import QgsPalettedRasterRenderer
+        from qgis.PyQt.QtGui import QColor
+        from .siose_coverage import CAUSES
+        stats=(self.w.snapshot() or {}).get('po_siose_result') or {}
+        if not stats.get('source_path'):
+            return
+        source=Path(stats['source_path'])
+        index=source.with_suffix('.classes.tif')
+        data=gdal.Open(str(index)) if index.is_file() else None
+        po=gdal.Open(str(source)) if source.is_file() else None
+        if (data is None or po is None or data.RasterCount<2 or
+                not data.GetMetadataItem('HIDROCAUMAX_SIOSE_COVERAGE_AUDIT') or
+                not po.GetMetadataItem('HIDROCAUMAX_PO_ID') or
+                po.GetMetadataItem('HIDROCAUMAX_PO_ID')!=data.GetMetadataItem('HIDROCAUMAX_PO_ID') or
+                po.GetGeoTransform()!=data.GetGeoTransform() or
+                (po.RasterXSize,po.RasterYSize)!=(data.RasterXSize,data.RasterYSize) or
+                po.GetMetadataItem('HIDROCAUMAX_BASIN_FINGERPRINT')!=data.GetMetadataItem('HIDROCAUMAX_BASIN_FINGERPRINT')):
+            raise ValueError('Recalcule P₀ SIOSE AR para generar el diagnóstico detallado en esta versión.')
+        data=po=None
+        layer=QgsRasterLayer(str(index),'HidroCAUMAX · SIOSE AR · Celdas sin P₀','gdal')
+        if not layer.isValid():
+            raise ValueError('No se pudo abrir la malla de diagnóstico.')
+        colors=[QgsPalettedRasterRenderer.Class(k,QColor(color),label) for k,(label,color) in CAUSES.items()]
+        renderer=QgsPalettedRasterRenderer(layer.dataProvider(),2,colors)
+        layer.setRenderer(renderer)
+        layer.setCustomProperty('HidroCAUMAX/siose_coverage_audit',True)
+        self.remove_coverage_map()
+        from .po_layer_group import add
+        add(self.project,layer)
+        self.ids['diagnostic']=layer.id()
+        node=self.project.layerTreeRoot().findLayer(layer.id())
+        if node:node.setExpanded(True)
+        self.parent.iface.setActiveLayer(layer)
+
+    def toggle_partial_approval(self):
+        from .siose_coverage import issue,signature,approved
+        state=self.w.snapshot() or {}
+        if self.w.selected_po_source()!='siose':return
+        stats=state.get('po_siose_result')
+        info=state.get('po_siose_info',{})
+        choice=self.w.po_soil_choice()
+        token=signature(choice,info,stats)
+        if not token:return
+        if approved(choice,info,stats):
+            info.pop('partial_approval',None)
+        else:
+            message=(issue(choice,info,stats)+'. La media representa solo la superficie válida, no toda la cuenca. '
+                     'Autorizar su uso como P₀ medio para el Método Racional y Clark no rellena los huecos del ráster de ModClark. ¿Autorizar esta media parcial concreta?')
+            if QMessageBox.question(self.parent,'Aplicación de P₀ parcial',message,
+                QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:
+                return
+            info['partial_approval']=token
+        from .basin_hydrology_widget import _normalise
+        self.w._apply(_normalise(state))
 
     def wms(self):
         from .clc2000_wms import _uri
@@ -948,6 +1035,7 @@ class SioseControls:
             export_layer(layer,path,self.project)
 
     def detach_preview(self):
+        self.remove_coverage_map()
         from .po_clip import clip_layer_path, removable_clip
         if self.preview_task:
             self.preview_task.cancel()
@@ -972,6 +1060,8 @@ class SioseControls:
         if not stats or not info:
             self.schedule_auto()
             return
+        if stats.get('mean_mm') is None:
+            return  # keep diagnosis, not a purportedly usable P₀ raster
         wanted=self.distance.value() if self.buffer.isChecked() else 0
         current=Path(info.get('clip',''))
         layer=self.layer('po')
@@ -1029,7 +1119,8 @@ class SioseControls:
             auto.resume('siose')
         info=(self.w._state or {}).get('po_siose_info',{})
         wanted=self.distance.value() if self.buffer.isChecked() else 0
-        if info and (not wanted or wanted==info.get('buffer_metres')):
+        stats=(self.w._state or {}).get('po_siose_result') or {}
+        if info and stats.get('mean_mm') is not None and (not wanted or wanted==info.get('buffer_metres')):
             self.ensure_preview()
         else:
             self.run()
@@ -1086,6 +1177,7 @@ class SioseControls:
     def accept_result(self,result,metres,clip,log):
         from .basin_hydrology_widget import _normalise
         a=self.parent.analysis
+        self.remove_coverage_map()
         state=self.w.snapshot()
         state['po_siose_result']=result['stats']
         notice=''
@@ -1120,6 +1212,11 @@ class SioseControls:
         if result['stats'].get('status')=='partial':
             valid=result['stats']['valid_fraction']
             notice+=f' Media parcial sobre el {100*valid:.2f} % válido. Se excluyen celdas incompletas, incluidos solapes incompatibles.'
+        elif result['stats'].get('status')=='unavailable':
+            notice+=' No hay celdas válidas para P₀. Se conserva el diagnóstico; no se aplica ningún valor.'
+        for note in result['stats'].get('notes',()):
+            if note.startswith('Diagnóstico SIOSE ·'):
+                notice+=' '+note
         previous=state.get('po_siose_info',{})
         method=result.get('soil_method',previous.get('soil_method','hysogs'))
         comparison=dict(result.get('soil_comparison',previous.get('soil_comparison',{})))
@@ -1132,7 +1229,10 @@ class SioseControls:
             state['po_siose_info']['wfs_cache_path']=wfs_cache
         state=_normalise(state)
         generated=not result['stats'].get('edited_clip_path')
-        self.display(clip,metres,generated=generated)
+        if result['stats'].get('mean_mm') is not None:
+            self.display(clip,metres,generated=generated)
+        else:
+            self.detach_preview()
         if generated and hasattr(self.parent,'_track_working_crop'):
             from .generated_cleanup import register_dataset
             source=Path(result['stats']['source_path'])

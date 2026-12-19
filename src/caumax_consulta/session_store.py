@@ -1818,7 +1818,7 @@ def _basin_hydrology(value, analysis):
     if 'po_siose_info' in value:
         info=value['po_siose_info']
         required={'rows','clip','log','buffer_metres','resolution'}
-        _keys(info,required,'P₀ SIOSE AR',{'equivalence_notice','soil_method','soil_comparison','wfs_cache_path'})
+        _keys(info,required,'P₀ SIOSE AR',{'equivalence_notice','soil_method','soil_comparison','wfs_cache_path','partial_approval'})
         siose=_po_internal_info({k:info[k] for k in ('rows','soil_method','soil_comparison') if k in info},
                                area,result.get('po_siose_result'))
         siose['clip']=_text(info['clip'],'recorte SIOSE AR')
@@ -1831,6 +1831,11 @@ def _basin_hydrology(value, analysis):
         siose['resolution']=[_float(n,'resolución P₀ SIOSE AR',positive=True) for n in info['resolution']]
         if 'equivalence_notice' in info:
             siose['equivalence_notice']=_text(info['equivalence_notice'],'equivalencias SIOSE AR',4096)
+        if 'partial_approval' in info:
+            token=_text(info['partial_approval'],'autorización P₀ parcial',64)
+            if len(token)!=64 or any(c not in '0123456789abcdef' for c in token):
+                _fail('P₀ SIOSE AR','autorización parcial no válida')
+            siose['partial_approval']=token
         result['po_siose_info']=siose
     rainfall = value['rainfall_results']
     if not isinstance(rainfall, dict) or set(rainfall) - {'2', '5', '10', '25', '100', '500'}:

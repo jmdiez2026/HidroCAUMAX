@@ -1,3 +1,10 @@
+# HidroCAUMAX 1.0.229 · SIOSE AR: auditoría de cobertura de P₀ (19/12/2026)
+
+- Se conserva la revisión de equivalencias nativas de frutales, algarrobo y abandono integrada en main, con la recuperación WFS y alternativa GeoPackage original.
+- SIOSE AR distingue cobertura vectorial de cobertura válida del P₀. El índice de clases incorpora una banda diagnóstica con una causa principal por celda sin P₀: grupo hidrológico, pendiente, cubierta incompleta/conflictiva, solapamiento incompatible o equivalencia/otro dato. Se informa de la superficie afectada en la cuenca y puede visualizarse en QGIS.
+- Si la cobertura válida es inferior al 99 % (criterio operativo, no normativo), el P₀ medio parcial no se transfiere automáticamente al Método Racional ni a Clark/ModClark. La autorización explícita es revocable y se guarda con el resultado y elección de grupos; un recálculo la invalida. No se rellenan celdas sin datos. Si no hay celdas válidas se conserva el diagnóstico, pero no se publica ni aplica un P₀.
+- Se mantiene la consulta con las otras fuentes de P₀ sin cambios de ecuaciones. Ensayos sintéticos de QGIS, cobertura, permisos y recuperación WFS; sigue pendiente el ensayo empírico sobre una cuenca real completa con datos oficiales.
+
 # HidroCAUMAX 1.0.228 · SIOSE AR: recuperación WFS y alternativa nativa (19/12/2026)
 
 - SIOSE AR: la consulta automática sin buffer descarga solo las teselas que intersectan la divisoria, con margen geométrico conservador. Mantiene los checkpoints rectangulares ya descargados; los inventarios finales recortados por máscara se identifican con su geometría para no confundir cuencas de igual envolvente.
