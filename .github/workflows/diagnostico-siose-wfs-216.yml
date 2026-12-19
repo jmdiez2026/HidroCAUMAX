@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Verificar mosaico, paginación y catálogo alternativo
+      - name: Medir tamaños de página y final de paginación
         shell: bash
         run: |
           python3 - <<'PY'
@@ -18,34 +18,26 @@ jobs:
           import xml.etree.ElementTree as E, time, json
           URL='https://servicios.idee.es/wfs-inspire/ocupacion-suelo'
           base=dict(SERVICE='WFS',VERSION='2.0.0',REQUEST='GetFeature',TYPENAMES='lcv:LandCoverUnit',BBOX='41.647,-4.733,41.649,-4.73,urn:ogc:def:crs:EPSG::4258')
-          def local(t):return t.rsplit('}',1)[-1]
-          def get(url):
-              with U.urlopen(U.Request(url,headers={'User-Agent':'HidroCAUMAX public service diagnostic','Accept':'application/xml,application/gml+xml,application/json'}),timeout=25) as response:
-                  data=response.read(5*1024*1024+1)
-              if len(data)>5*1024*1024:raise ValueError('Límite de respuesta')
-              return data
-          def query(label,params):
+          def get(label,count,start,box=None):
+              params=dict(base,COUNT=count,STARTINDEX=start)
+              if box:params['BBOX']=box
+              then=time.monotonic()
               try:
-                  root=E.fromstring(get(URL+'?'+P.urlencode(params)))
-                  print('SIOSE_DIAG', label, json.dumps(dict(attrs=root.attrib,tag=root.tag),ensure_ascii=False),flush=True)
-                  for m in root:
-                      if local(m.tag)!='member' or not len(m):continue
-                      u=m[0]
-                      obs=[E.tostring(el,encoding='unicode')[:5000] for el in u if local(el.tag)=='landCoverObservation']
-                      print('SIOSE_MOSAIC',label,u.get('{http://www.opengis.net/gml/3.2}id'),json.dumps(obs,ensure_ascii=False),flush=True)
-              except Exception as e: print('SIOSE_DIAG',label,type(e).__name__,str(e),flush=True)
-          for start in (2,0,4):
-              query('start'+str(start),dict(base,COUNT=2,STARTINDEX=start));time.sleep(1)
-          query('hits',dict(base,RESULTTYPE='hits'))
-          try:
-              doc=json.loads(get('https://api-features.ign.es/collections?f=json'))
-              collections=[{'id':c.get('id'),'title':c.get('title'),'description':str(c.get('description',''))[:300]} for c in doc.get('collections',[]) if any(word in str(c).lower() for word in ('siose','landcover','ocupación','ocupacion'))]
-              print('SIOSE_API_COLLECTIONS',json.dumps(collections,ensure_ascii=False),flush=True)
-              for c in collections[:2]:
-                  ident=c['id'];params=P.urlencode(dict(f='json',bbox='-4.733,41.647,-4.730,41.649',limit=2))
-                  try:
-                      items=json.loads(get('https://api-features.ign.es/collections/'+P.quote(ident,safe='')+'/items?'+params))
-                      print('SIOSE_API_FIELDS',ident,json.dumps(dict(numberMatched=items.get('numberMatched'),numberReturned=items.get('numberReturned'),properties=[v.get('properties') for v in items.get('features',[])][:2]),ensure_ascii=False)[:5000],flush=True)
-                  except Exception as e:print('SIOSE_API_ERROR',ident,type(e).__name__,str(e),flush=True)
-          except Exception as e:print('SIOSE_API_ERROR',type(e).__name__,str(e),flush=True)
+                  with U.urlopen(U.Request(URL+'?'+P.urlencode(params),headers={'User-Agent':'HidroCAUMAX public service diagnostic','Accept':'application/xml,application/gml+xml'}),timeout=25) as response:
+                      data=response.read(12*1024*1024+1)
+                  if len(data)>12*1024*1024:raise ValueError('Límite de respuesta')
+                  root=E.fromstring(data);returned=int(root.get('numberReturned','-1'))
+                  info=dict(count=count,start=start,matched=root.get('numberMatched'),returned=returned,next=root.get('next'),size=len(data),seconds=round(time.monotonic()-then,2))
+                  print('SIOSE_DIAG', label, json.dumps(info),flush=True)
+                  return info
+              except Exception as e: print('SIOSE_DIAG',label,type(e).__name__,str(e),flush=True);return None
+          for n in (10,25,50,100):
+              get('urbano',n,0);time.sleep(.6)
+          for n in (10,25):
+              get('rural',n,0,'42.600,-4.880,42.602,-4.878,urn:ogc:def:crs:EPSG::4258');time.sleep(.6)
+          start=0
+          for i in range(10):
+              page=get('cadena-2',2,start)
+              if not page or not page.get('next') or page['returned']<=0:break
+              start+=page['returned'];time.sleep(.5)
           PY
