@@ -64,6 +64,41 @@ class DialogTests(unittest.TestCase):
         self.window.close()
         sip.delete(self.window)
 
+    def test_burn_review_can_minimize_restore_and_preserve_pending_changes(self):
+        d = self.d
+        self.assertTrue(d.windowFlags() & Qt.WindowMinimizeButtonHint)
+        self.assertFalse(d.isModal())
+        d._burn_result = dict(fire_classification=dict(
+            classes=np.array([[0, 4], [2, 3]], dtype=np.int8),
+            score=np.ones((2, 2)), days=['2026-07-01', '2026-09-01']),
+            grid=dict(gt=(400000, 20, 0, 4500000, 0, -20),
+                      wkt=self.layer.crs().toWkt()),
+            folder=Path(self.temp.name), boundary='test')
+        d._review_burn()
+        review = d._burn_review
+        self.assertIsNotNone(review)
+        self.assertFalse(review.isModal())
+        self.assertTrue(review.windowFlags() & Qt.WindowMinimizeButtonHint)
+        review.review.confirm(np.ones((2, 2), dtype=bool))
+        prior = review.review.status.copy()
+        review.editor.scale(1.2, 1.2)
+        transform = review.editor.transform()
+        review.showMinimized()
+        self.app.processEvents()
+        self.assertTrue(review.isMinimized())
+        d._review_burn()
+        self.assertIs(review, d._burn_review)
+        self.assertFalse(review.isMinimized())
+        np.testing.assert_array_equal(review.review.status, prior)
+        self.assertEqual(review.editor.transform(), transform)
+        with patch.object(ui.QMessageBox, 'question', return_value=ui.QMessageBox.No):
+            d.reject()
+        self.assertIs(d._burn_review, review)
+        d.dispose()
+        self.assertIsNone(d._burn_review)
+        self.assertEqual(len(list(Path(self.temp.name).glob(
+            'revision_incendios/*/clasificacion_supervisada.tif'))), 1)
+
     def wait_search(self):
         self.assertTrue(self.d._search_timer.isActive())
         QTest.qWait(self.d._search_timer.interval() + 70)

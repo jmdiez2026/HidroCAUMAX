@@ -246,11 +246,15 @@ def parse_page(payload,cancelled):
     matched=root.get('numberMatched','unknown')
     return records, None if matched=='unknown' else int(matched)
 
-def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None):
+def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,force_refresh=False):
     bounds=bounds_for(analysis)
     # Tile bounding boxes (about 4–5 km) to bound the number of polygons per call.
     key=hashlib.sha256(repr(bounds).encode()).hexdigest()[:24]
     folder=Path(folder); folder.mkdir(parents=True,exist_ok=True)
+    # A fresh consultation must bypass both the final cache and tile checkpoints.
+    # Keep prior snapshots intact for saved projects and approved equivalences.
+    if force_refresh:
+        key += '_refresh_' + uuid4().hex[:12]
     target=folder/f'SIOSE_AR_WFS_{key}.json'
     if target.is_file():
         try:
@@ -460,3 +464,4 @@ def inventory(record,analysis,cancelled):
     if sum(areas.values())>area*1.001:
         raise ValueError('Superficie WFS incoherente tras resolver solapes.')
     return shapes,values,areas,area
+

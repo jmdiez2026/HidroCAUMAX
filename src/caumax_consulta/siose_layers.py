@@ -58,6 +58,74 @@ def load_pair(path, analysis, metres, cancel):
     return inside,split_inventory(analysis,full,ring=True)
 
 
+def coverage_percent(inventory):
+    """Actual polygon union as percent of basin, without buffer or double count."""
+    from .clc2000 import _polygons
+    features, _, _, area = inventory
+    if area <= 0 or not math.isfinite(area):
+        return None
+    if not features:
+        return 0.
+    try:
+        parts = ogr.Geometry(ogr.wkbMultiPolygon)
+        for wkb, _ in features.values():
+            for polygon in _polygons(ogr.CreateGeometryFromWkb(wkb)):
+                parts.AddGeometry(polygon)
+        combined = parts.UnionCascaded()
+        if combined is None or not math.isfinite(combined.GetArea()):
+            return None
+        return max(0., min(100., 100 * combined.GetArea() / area))
+    except (ValueError, RuntimeError):
+        return None
+
+
+WFS_MIN_COVERAGE = 99.
+
+
+def wfs_pair(analysis, metres, folder, cancel, progress, previous=None, *,
+             force_refresh=False, upgrade=False):
+    """Reuse complete local coverage; retry an incomplete live cache once.
+
+    An embedded portable snapshot remains offline until explicitly refreshed.
+    """
+    from .siose_wfs import fetch, upgrade_cached
+    extent = expanded(analysis, metres)
+    folder = Path(folder)
+    if previous and Path(previous).is_file() and not force_refresh:
+        previous = Path(previous)
+        live = previous.parent.resolve() == folder.resolve()
+        try:
+            if upgrade and live:
+                upgrade_cached(previous, extent, cancel)
+            pair = load_pair(previous, analysis, metres, cancel)
+        except InterruptedError:
+            raise
+        except (OSError, ValueError, TypeError, KeyError):
+            if not live:
+                raise
+            force_refresh = True
+        else:
+            pct = coverage_percent(pair[0])
+            if not live or (pct is not None and pct >= WFS_MIN_COVERAGE):
+                return previous, pair
+            force_refresh = True
+    path = fetch(extent, folder, cancel, progress, force_refresh=force_refresh)
+    try:
+        pair = load_pair(path, analysis, metres, cancel)
+        pct = coverage_percent(pair[0])
+    except InterruptedError:
+        raise
+    except (OSError, ValueError, TypeError, KeyError):
+        if force_refresh:
+            raise
+        # The canonical cache may contain no usable intersection at all.
+        pct = None
+    if not force_refresh and (pct is None or pct < WFS_MIN_COVERAGE):
+        path = fetch(extent, folder, cancel, progress, force_refresh=True)
+        pair = load_pair(path, analysis, metres, cancel)
+    return path, pair
+
+
 def layer_for(inv, analysis, title):
     layer = QgsVectorLayer('MultiPolygon',title,'memory')
     layer.setCrs(QgsCoordinateReferenceSystem.fromWkt(analysis.crs_wkt))
@@ -158,3 +226,4 @@ def export_layer(layer, path, project):
     result=QgsVectorFileWriter.writeAsVectorFormatV3(layer,str(path),project.transformContext(),options)
     if result[0]!=QgsVectorFileWriter.NoError:
         raise ValueError(result[1] or 'No se pudo exportar la capa.')
+

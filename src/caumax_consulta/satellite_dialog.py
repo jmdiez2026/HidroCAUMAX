@@ -135,8 +135,12 @@ class SatelliteDialog(QDialog):
         self._search_timer.setInterval(300)
         self._search_timer.timeout.connect(self._search)
         self._disposed = False
+        self._burn_review = None
         self.setWindowTitle('HidroCAUMAX · Satélite')
+        self.setWindowFlag(Qt.WindowMinimizeButtonHint, True)
         self.setWindowFlag(Qt.WindowMaximizeButtonHint, True)
+        self.setModal(False)
+        self.setWindowModality(Qt.NonModal)
         self.setObjectName('satelliteDialog')
         self.setStyleSheet("""
             QDialog#satelliteDialog, QWidget#satBody { background: #f3f6f7; }
@@ -847,7 +851,31 @@ class SatelliteDialog(QDialog):
     def _burn_basin_provider(self, key):
         return (lambda: self._basin_source(key) if self._basin_source else None)
 
+    def _restore_burn_review(self):
+        review = self._burn_review
+        if review is None or sip.isdeleted(review):
+            self._burn_review = None
+            return False
+        if review.isMinimized():
+            review.showNormal()
+        else:
+            review.show()
+        review.raise_()
+        review.activateWindow()
+        return True
+
+    def _show_burn_review(self, review):
+        self._burn_review = review
+        def closed(*_):
+            if self._burn_review is review:
+                self._burn_review = None
+            review.deleteLater()
+        review.finished.connect(closed)
+        self._restore_burn_review()
+
     def _open_burn_review(self, *_):
+        if self._restore_burn_review():
+            return
         path = QFileDialog.getExistingDirectory(self, 'Abrir carpeta de revisión de incendio',
                                                self.folder.text())
         if path:
@@ -857,11 +885,13 @@ class SatelliteDialog(QDialog):
                     source = self._burn_basin_provider(area.boundary)
                 except (ValueError, RuntimeError, TypeError):
                     source = None
-                BurnReviewDialog.from_saved(path, self, basin_source=source).exec_()
+                self._show_burn_review(BurnReviewDialog.from_saved(path, self.iface.mainWindow(), basin_source=source))
             except (OSError, RuntimeError, ValueError, TypeError) as error:
                 QMessageBox.warning(self, 'No se pudo abrir la revisión de incendio', str(error))
 
     def _review_burn(self, *_):
+        if self._restore_burn_review():
+            return
         result = getattr(self, "_burn_result", None)
         if not result or self._disposed:
             return
@@ -871,10 +901,10 @@ class SatelliteDialog(QDialog):
                 raise ValueError("No hay clasificación automática válida para estas fechas.")
             grid = result["grid"]
             dialog = BurnReviewDialog(classification["classes"], grid["gt"], grid["wkt"],
-                                      result["folder"], classification["days"], self,
+                                      result["folder"], classification["days"], self.iface.mainWindow(),
                                       score=classification["score"], provenance=result.get("fire"),
                                       basin_source=self._burn_basin_provider(result["boundary"]))
-            dialog.exec_()
+            self._show_burn_review(dialog)
         except (OSError, RuntimeError, ValueError, TypeError) as error:
             QMessageBox.warning(self, "Clasificación de zonas quemadas", str(error))
 
@@ -968,10 +998,25 @@ class SatelliteDialog(QDialog):
                 task.cancel()
             self._busy(False)
 
+    def reject(self):
+        if self._burn_review is not None and not sip.isdeleted(self._burn_review):
+            self._burn_review.reject()
+            if self._burn_review is not None:
+                return
+        super().reject()
+
     def dispose(self):
         if self._disposed:
             return
         self._disposed = True
+        review = self._burn_review
+        if review is not None and not sip.isdeleted(review):
+            recovery = review.shutdown()
+            if recovery:
+                from qgis.core import QgsMessageLog, Qgis
+                QgsMessageLog.logMessage('Revisión de incendio conservada antes de cerrar: ' + str(recovery),
+                                        'HidroCAUMAX', Qgis.Info)
+            self._burn_review = None
         self._search_timer.stop()
         self._cover_source = None
         self._basin_source = None

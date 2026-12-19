@@ -12,22 +12,14 @@ from .internal_po_interpretation import interpret_internal_po
 
 def _coverage_status(inventory, label='SIOSE AR'):
     """Report union coverage, not polygon count or overlapping summed areas."""
-    from osgeo import ogr
-    from .clc2000 import _polygons
-    features, _, _, area = inventory
-    parts = ogr.Geometry(ogr.wkbMultiPolygon)
-    for wkb, _ in features.values():
-        for polygon in _polygons(ogr.CreateGeometryFromWkb(wkb)):
-            parts.AddGeometry(polygon)
-    try:
-        combined = parts.UnionCascaded()
-        if combined is None or area <= 0:
-            raise ValueError('Cobertura no evaluable')
-        pct = max(0., min(100., 100 * combined.GetArea() / area))
-        warning = ' · cobertura parcial; compruebe el WFS/GeoPackage' if pct < 99 else ''
-        return f'{label} · {len(features)} polígonos · cobertura {pct:.1f} %' + warning
-    except (ValueError, RuntimeError):
-        return f'{label} · {len(features)} polígonos · cobertura no verificable'
+    from .siose_layers import coverage_percent, WFS_MIN_COVERAGE
+    pct = coverage_percent(inventory)
+    count = len(inventory[0])
+    if pct is None:
+        return f'{label} · {count} polígonos · cobertura no verificable'
+    warning = ' · cobertura parcial; compruebe el WFS/GeoPackage' if pct < WFS_MIN_COVERAGE else ''
+    return f'{label} · {count} polígonos · cobertura {pct:.1f} %' + warning
+
 
 def explanation(parent):
     box=QGroupBox('Interpretación Umbral de Escorrentía Po',parent)
@@ -227,6 +219,11 @@ class SioseControls:
                               (self.clip,self.recortar),(self.calculate,self.run),
                               (self.edit,self.raster_edit),(self.export,self.raster_export)):
             button.clicked.connect(lambda _,fn=method:self.call(fn))
+        menu=QMenu(self.box.wms_button)
+        refresh=menu.addAction('Reconsultar WFS sin caché')
+        refresh.triggered.connect(lambda _:self.call(lambda:self.load(automatic=True, refresh_wfs=True)))
+        self.box.wms_button.setMenu(menu)
+        self.wfs_refresh_action=refresh
         self.box.buffer_changed.connect(self.show_ring)
         self.buffer.toggled.connect(self.show_buffer)
         self.distance.editingFinished.connect(self.show_buffer)
@@ -517,9 +514,9 @@ class SioseControls:
         """Fetch local WFS mosaics and run the same MDT-native P₀ engine as CLC."""
         from qgis.core import QgsApplication,QgsTask
         from qgis.PyQt import sip
-        from .siose_wfs import fetch,upgrade_cached,candidate_rules,AUTO_PREFIXES,has_user_evidence
+        from .siose_wfs import candidate_rules,AUTO_PREFIXES,has_user_evidence
         from .siose_wfs_auxiliary import context_info,recommend
-        from .siose_layers import expanded,load_pair,layer_for
+        from .siose_layers import wfs_pair,coverage_percent,WFS_MIN_COVERAGE,layer_for
         from .siose_ar_dialog import read_approved_rules,write_approved_po,same_source
         from .po_soil import inputs as soil_inputs
         from .storage_layout import results_directory
@@ -562,22 +559,11 @@ class SioseControls:
             for file in (target,target.with_suffix('.classes.tif'),clip): discard_crop_output(file)
             log.unlink(missing_ok=True)
         def work(task):
-            path=None
-            if previous_cache and Path(previous_cache).is_file():
-                try:
-                    # Upgrade only legacy files in this application's live WFS
-                    # cache; portable projects are deliberately kept offline.
-                    if Path(previous_cache).parent.resolve()==Path(cache).resolve():
-                        upgrade_cached(previous_cache,expanded(analysis,context),task.isCanceled)
-                    pair=load_pair(previous_cache,analysis,context,task.isCanceled)
-                    path=Path(previous_cache)
-                except (OSError,ValueError,TypeError,KeyError):
-                    # Cache must cover the entire requested extent. It can be
-                    # the embedded, offline cache from a portable project.
-                    pass
-            if path is None:
-                path=fetch(expanded(analysis,context),cache,task.isCanceled,task.setProgress)
-                pair=load_pair(path,analysis,context,task.isCanceled)
+            path,pair=wfs_pair(analysis,context,cache,task.isCanceled,task.setProgress,
+                               previous_cache,upgrade=True)
+            pct=coverage_percent(pair[0])
+            if pct is None or pct<WFS_MIN_COVERAGE:
+                return path,pair,None,0
             ring=pair[1] if metres else None
             keys=set(pair[0][2]) | (set(ring[2]) if ring else set())
             from .siose_wfs import needs_justification
@@ -619,12 +605,16 @@ class SioseControls:
                 path,pair,stats,missing=result
                 try:
                     self.path,self.metres=str(path),context
+                    self.wfs_cache_path=str(path)
                     self.inventory,self.ring=pair
                     self.publish('vector',layer_for(pair[0],analysis,'HidroCAUMAX · SIOSE AR 2017 · WFS'))
                     self.box.set_status(_coverage_status(pair[0], 'SIOSE AR 2017 WFS'))
                     self.box.buffer_check.setToolTip(f'Franja exterior de {context} m. Se excluye de la media.')
                     if missing:
                         self.auto_status=f'{missing} coberturas CODIIGE requieren supervisión. Pulse Ajustar uso.'
+                    elif stats is None:
+                        discard()
+                        self.auto_status='Cobertura WFS insuficiente o no verificable (<99 %). No se aplica P₀ automáticamente. Reconsulte WFS sin caché o use el GeoPackage oficial.'
                     elif stats['stats']['mean_mm'] is None:
                         discard();self.auto_status='No hay celdas válidas para P₀ SIOSE AR.'
                     else:
@@ -723,6 +713,8 @@ class SioseControls:
             w.po_siose_statistics_label.setText('Máx., mín. y desv.: '+text)
             w.po_soil_widget.sync(w.po_soil_choice(),{},None,text)
         self.info_button.setEnabled(True)
+        if hasattr(self,'wfs_refresh_action'):
+            self.wfs_refresh_action.setEnabled(ready)
         self.box.set_actions_enabled(clip=ready,edit=ready and bool(self.inventory),
             export=ready and bool(self.inventory),buffer=bool(self.ring and self.ring[0]))
         for btn in (self.edit,self.export,self.ramp):
@@ -757,7 +749,7 @@ class SioseControls:
         layer.setCustomProperty('HidroCAUMAX/siose_wms',True)
         self.publish('wms',layer)
 
-    def load(self, automatic=False, provincial=False, preserve_result=False):
+    def load(self, automatic=False, provincial=False, preserve_result=False, refresh_wfs=False):
         from .siose_ar_dialog import _run
         from .siose_layers import load_pair,layer_for
         analysis=self.parent.analysis
@@ -772,19 +764,13 @@ class SioseControls:
             from .siose_download_dialog import acquire
             path=acquire(self.parent,analysis,metres)
         elif automatic:
-            from .siose_wfs import fetch
             from .storage_layout import results_directory
-            from .siose_layers import expanded
-            from .siose_ar_dialog import read_approved_rules
+            from .siose_layers import wfs_pair
+            from .siose_ar_dialog import read_approved_rules,same_source
             cache=self.wfs_cache_path
             def prepare(task):
-                if cache and Path(cache).is_file():
-                    try:
-                        return cache,load_pair(cache,analysis,metres,task.isCanceled)
-                    except (OSError,ValueError,TypeError,KeyError):
-                        pass
-                path=fetch(expanded(analysis,metres),results_directory('SioseWFS',create=True),task.isCanceled,task.setProgress)
-                return path,load_pair(path,analysis,metres,task.isCanceled)
+                return wfs_pair(analysis,metres,results_directory('SioseWFS',create=True),
+                                task.isCanceled,task.setProgress,cache,force_refresh=refresh_wfs)
             outcome=_run(self.parent,'Consultando SIOSE AR 2017 · WFS…',prepare)
             if not outcome:
                 return False
@@ -793,7 +779,7 @@ class SioseControls:
             if self.approved_log:
                 try:
                     record,_,_=read_approved_rules(self.approved_log)
-                    if record.get('nomenclature','').startswith('CODIIGE'):
+                    if record.get('nomenclature','').startswith('CODIIGE') and same_source(record,path):
                         retained_log=self.approved_log
                 except (OSError,ValueError,TypeError,KeyError):
                     pass
@@ -818,7 +804,7 @@ class SioseControls:
         self.box.buffer_check.setChecked(False)
         self.box.buffer_check.setToolTip(f'Franja exterior de {metres} m. Se excluye de la media.')
         self.box.set_status(_coverage_status(self.inventory))
-        if not preserve_result and not (automatic and retained_log and
+        if (refresh_wfs or (automatic and retained_log is None) or not preserve_result) and not (automatic and retained_log and
                 (self.w._state or {}).get('po_siose_result')):
             self.invalidate()
         return True
@@ -999,6 +985,16 @@ class SioseControls:
             if self.layer('ring'):
                 self.project.removeMapLayer(self.ids.pop('ring'))
             self.box.set_status(_coverage_status(self.inventory))
+        from .siose_layers import coverage_percent,WFS_MIN_COVERAGE
+        from .siose_wfs import is_wfs_code
+        if self.inventory[2] and all(is_wfs_code(k[0]) for k in self.inventory[2]):
+            pct=coverage_percent(self.inventory)
+            if pct is None or pct<WFS_MIN_COVERAGE:
+                coverage='no verificable' if pct is None else f'{pct:.1f} %'
+                if QMessageBox.question(self.parent,'Cobertura WFS SIOSE AR incompleta',
+                    f'Cobertura de la cuenca: {coverage}. El P₀ sería representativo únicamente de la superficie válida, no de toda la cuenca. ¿Continuar con la revisión de equivalencias y el cálculo parcial?',
+                    QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:
+                    return
         calculate(self.controller)
 
     def accept_result(self,result,metres,clip,log):
@@ -1175,3 +1171,4 @@ class SioseControls:
             a,grid,edits,target,cancelled=task.isCanceled,progress=task.setProgress,internal_rows=rows))
         if data and same_context():
             self.accept_result(dict(stats=data[0],rows=rows),info['buffer_metres'],target,info['log'])
+

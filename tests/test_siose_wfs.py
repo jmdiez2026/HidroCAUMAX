@@ -4,6 +4,8 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import json
 import unittest
+from unittest.mock import patch
+from io import BytesIO
 from osgeo import ogr,osr,gdal
 from caumax_consulta.siose_wfs import (CATALOG,FORMAT,tagged,default_rule,candidate_rules,parse_page,inventory,bounds_for,
     profile_status,choice_reason,needs_justification,CONTEXT_ONLY)
@@ -16,6 +18,58 @@ def sample(parts):
     return f'''<wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs/2.0" xmlns:lcv="http://inspire.ec.europa.eu/schemas/lcv/4.0" xmlns:gml="http://www.opengis.net/gml/3.2" xmlns:xlink="http://www.w3.org/1999/xlink" numberMatched="1" numberReturned="1"><wfs:member><lcv:LandCoverUnit gml:id="one"><lcv:geometry><gml:Surface srsName="http://www.opengis.net/def/crs/EPSG/0/4258"><gml:patches><gml:PolygonPatch><gml:exterior><gml:LinearRing><gml:posList>42.600 -4.880 42.600 -4.878 42.602 -4.878 42.602 -4.880 42.600 -4.880</gml:posList></gml:LinearRing></gml:exterior></gml:PolygonPatch></gml:patches></gml:Surface></lcv:geometry><lcv:landCoverObservation><lcv:LandCoverObservation>{mosaic}<lcv:observationDate>2016-01-01T00:00:00</lcv:observationDate></lcv:LandCoverObservation></lcv:landCoverObservation></lcv:LandCoverUnit></wfs:member></wfs:FeatureCollection>'''.encode()
 
 class WfsTests(unittest.TestCase):
+    def test_force_refresh_bypasses_both_cache_and_tiles(self):
+        from caumax_consulta import siose_wfs
+        with TemporaryDirectory() as tmp, patch.object(siose_wfs, 'bounds_for',
+                return_value=(42.600, -4.880, 42.602, -4.878)), patch.object(
+                siose_wfs, '_enrich', side_effect=lambda a, record, c, d: record), patch.object(
+                siose_wfs, 'upgrade_cached', side_effect=lambda p, a, c: p), patch.object(
+                siose_wfs, 'urlopen', side_effect=lambda *a, **k: BytesIO(sample([(312,100)]))) as request:
+            original = siose_wfs.fetch(None, tmp)
+            self.assertEqual(request.call_count, 1)
+            saved = original.read_bytes()
+            self.assertEqual(siose_wfs.fetch(None, tmp), original)
+            self.assertEqual(request.call_count, 1)
+            refreshed = siose_wfs.fetch(None, tmp, force_refresh=True)
+            self.assertNotEqual(refreshed, original)
+            self.assertEqual(request.call_count, 2)
+            self.assertEqual(original.read_bytes(), saved)
+            self.assertEqual(refreshed.read_bytes(), saved)
+
+    def test_coverage_union_and_retry_incomplete_live_cache(self):
+        from caumax_consulta import siose_layers, siose_wfs
+        def inv(polygons):
+            shapes = {str(i): (bytes(ogr.CreateGeometryFromWkt(wkt).ExportToWkb()), 0)
+                      for i,wkt in enumerate(polygons)}
+            return shapes, {}, {}, 100.
+        half = 'POLYGON ((0 0,5 0,5 10,0 10,0 0))'
+        other = 'POLYGON ((5 0,10 0,10 10,5 10,5 0))'
+        partial = (inv([half, half]), None)
+        complete = (inv([half, other]), None)
+        self.assertAlmostEqual(siose_layers.coverage_percent(partial[0]), 50.)
+        self.assertAlmostEqual(siose_layers.coverage_percent(complete[0]), 100.)
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            live = root/'cache'; live.mkdir()
+            old = live/'old.json'; old.touch()
+            fresh = live/'new.json'; fresh.touch()
+            portable = root/'portable.json'; portable.touch()
+            with patch.object(siose_layers,'expanded',return_value=None), patch.object(
+                    siose_layers,'load_pair',side_effect=lambda path,*a: complete if path==fresh else partial), patch.object(
+                    siose_wfs,'fetch',return_value=fresh) as fetch:
+                path,pair = siose_layers.wfs_pair(None,0,live,lambda:False,lambda x:None,old)
+                self.assertEqual(path,fresh)
+                self.assertEqual(pair,complete)
+                self.assertTrue(fetch.call_args.kwargs['force_refresh'])
+                fetch.reset_mock()
+                path,pair = siose_layers.wfs_pair(None,0,live,lambda:False,lambda x:None,portable)
+                self.assertEqual(path,portable)
+                self.assertEqual(pair,partial)
+                fetch.assert_not_called()
+                path,pair = siose_layers.wfs_pair(None,0,live,lambda:False,lambda x:None,portable,force_refresh=True)
+                self.assertEqual(path,fresh)
+                self.assertTrue(fetch.call_args.kwargs['force_refresh'])
+
     def test_namespace_and_all_candidates(self):
         self.assertEqual(len(CATALOG),46)
         self.assertEqual(default_rule(tagged(312)),'31200')
@@ -156,3 +210,4 @@ class WfsTests(unittest.TestCase):
             out=compute_internal_po(a,tmp/'dem.tif',tmp/'soil.tif',cover,tmp/'po.tif')
             self.assertAlmostEqual(out['stats']['mean_mm'],.6*31+.4*14,places=5)
             self.assertAlmostEqual(sum(r['percent'] for r in out['rows']),100,places=5)
+

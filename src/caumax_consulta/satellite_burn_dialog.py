@@ -173,7 +173,11 @@ class BurnReviewDialog(QDialog):
                  score=None, provenance=None, basin_source=None):
         super().__init__(parent)
         self.setWindowTitle('HidroCAUMAX · Zonas quemadas · Clasificación y supervisión')
+        self.setWindowFlag(Qt.WindowMinimizeButtonHint, True)
         self.setWindowFlag(Qt.WindowMaximizeButtonHint, True)
+        self.setModal(False)
+        self.setWindowModality(Qt.NonModal)
+        self._initial_fit = False
         self.resize(1100, 750)
         self.review = BurnReview(automatic)
         self.score = None if score is None else np.asarray(score, dtype=np.float32)
@@ -501,7 +505,9 @@ class BurnReviewDialog(QDialog):
 
     def showEvent(self, event):
         super().showEvent(event)
-        self.editor.fit()
+        if not self._initial_fit:
+            self._initial_fit = True
+            self.editor.fit()
         if not self._catalogue_started and self.provenance.get('ready') and self.provenance.get('bounds') and not self.provenance.get('catalogue_queries'):
             self._catalogue_started = True
             self._query_catalogues()
@@ -564,10 +570,42 @@ class BurnReviewDialog(QDialog):
             QMessageBox.critical(self, 'Error al guardar', str(error)); return
         QMessageBox.information(self, 'Guardada', 'Clasificaciones y estado de revisión guardados en:\n' + str(folder))
 
+    def has_unsaved_changes(self):
+        return self._context_dirty or len(self.review.history) != self._saved_history
+
     def reject(self):
-        if (self._context_dirty or len(self.review.history) != self._saved_history) and QMessageBox.question(
+        if self.has_unsaved_changes() and QMessageBox.question(
                 self, 'Cerrar revisión', '¿Cerrar sin guardar los cambios?') != QMessageBox.Yes:
             return
+        self._cancel_tasks()
+        super().reject()
+
+    def shutdown(self):
+        # Called only by plugin shutdown/cleanup, not by minimize or ordinary
+        # rejection. Preserve the user's uncommitted changes as a new revision.
+        recovery = None
+        if self.has_unsaved_changes():
+            try:
+                recovery = export_review(self.output_folder, self.review, self.score,
+                    self.grid, self.dates, provenance=self.provenance)
+                self._saved_history = len(self.review.history)
+                self._context_dirty = False
+            except (OSError, RuntimeError, ValueError) as error:
+                self._cancel_tasks()
+                if hasattr(self, 'po_panel'):
+                    self.po_panel.dispose()
+                    self.po_panel.refresh_button.setEnabled(False)
+                    self.po_panel.show_button.setEnabled(False)
+                    self.po_panel.apply_button.setEnabled(False)
+                QMessageBox.warning(self, 'Revisión sin guardar',
+                    'No se pudo guardar una copia de recuperación. La revisión quedará abierta para que la guardes manualmente. ' + str(error))
+                self.showNormal()
+                return None
+        self._cancel_tasks()
+        self.done(QDialog.Rejected)
+        return recovery
+
+    def _cancel_tasks(self):
         if self._firms_task is not None:
             self._firms_task.callback = None
             self._firms_task.cancel()
@@ -580,4 +618,3 @@ class BurnReviewDialog(QDialog):
             self._catalogue_task.callback = None
             self._catalogue_task.cancel()
             self._catalogue_task = None
-        super().reject()

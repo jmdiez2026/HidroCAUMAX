@@ -118,8 +118,8 @@ class BasinAnalysisTabTests(unittest.TestCase):
         self.assertTrue(hydrology.soil_groups_box.isVisible())
         groups = hydrology.group_comparison
         self.assertIs(groups, hydrology.soil_groups_box)
-        self.assertEqual(groups.checks['hysogs'].accessibleName(), 'Grupos hidrológicos HYSOGs')
-        self.assertEqual(groups.checks['igme'].accessibleName(), 'Grupos hidrológicos IGME-Permeabilidad')
+        self.assertEqual(groups.checks['hysogs'].accessibleName(), 'Grupos hidrológicos HYSOGs (250x250m)')
+        self.assertEqual(groups.checks['igme'].accessibleName(), 'Grupos hidrológicos IGME-Permeabilidad (1:200.000)')
         self.assertTrue(groups.buttons.exclusive())
         self.assertTrue(groups.checks['igme'].isChecked())
         self.assertFalse(groups.checks['hysogs'].isChecked())
@@ -130,8 +130,8 @@ class BasinAnalysisTabTests(unittest.TestCase):
                          list('ABCD'))
         groups.checks['igme'].click()
         pair = hydrology.layout().itemAt(hydrology.layout().indexOf(groups) - 1).layout()
-        self.assertIs(pair.itemAt(0).widget(), hydrology.siose_widget)
-        self.assertIs(pair.itemAt(1).widget(), hydrology.clc2000_widget)
+        self.assertIs(pair.itemAt(0).widget(), hydrology.clc2000_widget)
+        self.assertIs(pair.itemAt(1).widget(), hydrology.siose_widget)
         self.assertTrue(groups.isAncestorOf(hydrology.soil_groups_clip_button))
         self.assertTrue(hydrology.soil_groups_export_button.isHidden())
         panel = hydrology._internal_panel
@@ -944,4 +944,5 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 QTest.mouseClick(frequency.plot, Qt.LeftButton,
                                  pos=frequency.plot.coordinate(period, 21.07).toPoint())
                 self.assertEqual(frequency.table.currentRow(), ordinary_row)
+
 
