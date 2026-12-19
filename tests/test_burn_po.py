@@ -58,3 +58,23 @@ class BurnPoTests(unittest.TestCase):
         self.f.configure(25,width=2,height=2)
         with self.assertRaises(ValueError):
             burn_po.scenario_geometry(s,self.f.analysis)
+
+    def test_bulk_reclassification_updates_burned_area_and_po(self):
+        from caumax_consulta.satellite_burn_review import BurnReview
+        self.f.soil = self.f.raster('groups.tif', [[1,2],[3,4]])
+        initial = np.array([[1,2],[3,4]], dtype=np.int8)
+        review = BurnReview(initial)
+        review.assign(review.class_mask(2), 3)
+        scenario = self.scenario(review.reviewed)
+        self.assertAlmostEqual(scenario['burned_pct'], 100)
+        result, after = self.simulate(scenario, 'class_all.tif')
+        np.testing.assert_array_equal(after, [[15,8],[6,4]])
+        self.assertAlmostEqual(result['stats']['mean_mm'], 8.25)
+        review.assign(review.class_mask(3), 2)
+        scenario = self.scenario(review.reviewed)
+        self.assertAlmostEqual(scenario['burned_pct'], 25)
+        self.f.compute()
+        before = gdal.Open(str(self.f.target)).ReadAsArray()
+        _, after = self.simulate(scenario, 'class_one.tif')
+        np.testing.assert_array_equal(after, [[before[0,0],before[0,1]],[before[1,0],4]])
+        np.testing.assert_array_equal(review.automatic, initial)

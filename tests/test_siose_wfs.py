@@ -6,6 +6,9 @@ import json
 import unittest
 from unittest.mock import patch
 from io import BytesIO
+from urllib.parse import parse_qs,urlsplit
+from urllib.error import HTTPError
+import xml.etree.ElementTree as ET
 from osgeo import ogr,osr,gdal
 from caumax_consulta.siose_wfs import (CATALOG,FORMAT,tagged,default_rule,candidate_rules,parse_page,inventory,bounds_for,
     profile_status,choice_reason,needs_justification,CONTEXT_ONLY)
@@ -51,7 +54,7 @@ class WfsTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             live = root/'cache'; live.mkdir()
-            old = live/'old.json'; old.touch()
+            old = live/'old.json'; old.write_text(json.dumps({'format':FORMAT,'paging_revision':siose_wfs.PAGING_REVISION}))
             fresh = live/'new.json'; fresh.touch()
             portable = root/'portable.json'; portable.touch()
             with patch.object(siose_layers,'expanded',return_value=None), patch.object(
@@ -69,6 +72,93 @@ class WfsTests(unittest.TestCase):
                 path,pair = siose_layers.wfs_pair(None,0,live,lambda:False,lambda x:None,portable,force_refresh=True)
                 self.assertEqual(path,fresh)
                 self.assertTrue(fetch.call_args.kwargs['force_refresh'])
+
+    def test_real_service_page_local_number_matched_does_not_truncate(self):
+        from caumax_consulta import siose_wfs
+        seen=[]
+        def response(request,**kwargs):
+            query=parse_qs(urlsplit(request.full_url).query)
+            start=int(query['STARTINDEX'][0]); count=int(query['COUNT'][0])
+            seen.append((start,count))
+            root=ET.fromstring(sample([(312,100)]))
+            root[0][0].set(siose_wfs.GML+'id',f'polygon-{start}')
+            root.set('numberMatched','1')
+            if start<2:
+                root.set('next',siose_wfs.URL+'?SERVICE=WFS&STARTINDEX='+str(start+1))
+            else:
+                root.attrib.pop('next',None)
+            return BytesIO(ET.tostring(root))
+        with TemporaryDirectory() as tmp, patch.object(siose_wfs,'bounds_for',
+                return_value=(42.600,-4.880,42.602,-4.878)), patch.object(
+                siose_wfs,'_enrich',side_effect=lambda a,record,c,d:record), patch.object(
+                siose_wfs,'urlopen',side_effect=response):
+            target=siose_wfs.fetch(None,tmp)
+            record=json.loads(target.read_text())
+            self.assertEqual(list(record['features']),['polygon-0','polygon-1','polygon-2'])
+            self.assertEqual(record['paging_revision'],siose_wfs.PAGING_REVISION)
+            self.assertEqual(seen,[(0,50),(1,50),(2,50)])
+
+    def test_page_retry_reduces_count_on_backend_503(self):
+        from caumax_consulta import siose_wfs
+        counts=[]
+        def response(request,**kwargs):
+            count=int(parse_qs(urlsplit(request.full_url).query)['COUNT'][0])
+            counts.append(count)
+            if count==50:
+                raise HTTPError(request.full_url,503,'Backend fetch failed',{},BytesIO())
+            return BytesIO(sample([(312,100)]))
+        with TemporaryDirectory() as tmp, patch.object(siose_wfs,'bounds_for',
+                return_value=(42.600,-4.880,42.602,-4.878)), patch.object(
+                siose_wfs,'_enrich',side_effect=lambda a,record,c,d:record), patch.object(
+                siose_wfs,'urlopen',side_effect=response), patch.object(
+                siose_wfs.time,'sleep',side_effect=lambda t:None):
+            self.assertTrue(siose_wfs.fetch(None,tmp).is_file())
+            self.assertEqual(counts,[50,25])
+
+    def test_reject_skipped_repeated_and_inconsistent_pages(self):
+        from caumax_consulta.siose_wfs import _collect_pages,PaginationError
+        def read(pages):
+            return _collect_pages(lambda start:pages[start],lambda:False)
+        with self.assertRaises(PaginationError):
+            read({0:({'a':{}},1,2)})
+        with self.assertRaises(PaginationError):
+            read({0:({'a':{}},1,1),1:({'a':{}},1,None)})
+        with self.assertRaises(PaginationError):
+            read({0:({'a':{}},5,1),1:({},0,None)})
+        self.assertEqual(read({0:({'a':{}},None,None),1:({},None,None)}),{'a':{}})
+        self.assertEqual(read({0:({'a':{}},2,None),1:({'b':{}},2,None)}),{'a':{},'b':{}})
+
+    def test_next_offset_and_crs_urn(self):
+        from caumax_consulta import siose_wfs
+        root=ET.fromstring(sample([(312,100)]))
+        for el in root.iter():
+            if 'srsName' in el.attrib:
+                el.set('srsName','urn:ogc:def:crs:EPSG::4258')
+        root.set('next',siose_wfs.URL+'?STARTINDEX=1')
+        records,matched,offset=siose_wfs.parse_page(ET.tostring(root),lambda:False,include_next=True)
+        self.assertEqual(set(records),{'one'})
+        self.assertEqual((matched,offset),(1,1))
+        root.set('next','https://invalid.example/other?STARTINDEX=1')
+        with self.assertRaises(siose_wfs.PaginationError):
+            siose_wfs.parse_page(ET.tostring(root),lambda:False,include_next=True)
+
+    def test_old_live_wfs_cache_is_not_reused_even_with_complete_coverage(self):
+        from caumax_consulta import siose_layers, siose_wfs
+        geom=ogr.CreateGeometryFromWkt('POLYGON ((0 0,10 0,10 10,0 10,0 0))')
+        complete=({'one':(bytes(geom.ExportToWkb()),100.)},{},{},100.)
+        with TemporaryDirectory() as tmp:
+            root=Path(tmp); old=root/'old.json'; old.write_text(json.dumps({'format':FORMAT}))
+            new=root/'new.json'
+            with patch.object(siose_layers,'expanded',return_value=None), patch.object(
+                    siose_layers,'load_pair',return_value=(complete,None)) as load, patch.object(
+                    siose_wfs,'fetch',return_value=new) as fetch:
+                path,pair=siose_layers.wfs_pair(None,0,root,lambda:False,lambda x:None,old)
+                self.assertEqual(path,new)
+                self.assertEqual(load.call_count,1)
+                self.assertEqual(load.call_args.args[0],new)
+                fetch.assert_called_once()
+                self.assertFalse(fetch.call_args.kwargs['force_refresh'])
+                self.assertTrue(old.exists())
 
     def test_namespace_and_all_candidates(self):
         self.assertEqual(len(CATALOG),46)
@@ -210,4 +300,5 @@ class WfsTests(unittest.TestCase):
             out=compute_internal_po(a,tmp/'dem.tif',tmp/'soil.tif',cover,tmp/'po.tif')
             self.assertAlmostEqual(out['stats']['mean_mm'],.6*31+.4*14,places=5)
             self.assertAlmostEqual(sum(r['percent'] for r in out['rows']),100,places=5)
+
 

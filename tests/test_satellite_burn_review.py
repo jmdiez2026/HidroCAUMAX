@@ -48,3 +48,35 @@ class BurnReviewTests(unittest.TestCase):
         self.review.assign(np.ones(self.initial.shape, bool), 4)
         self.assertEqual(self.review.reviewed[1, 2], NO_DATA)
         self.assertEqual(self.review.status[1, 2], UNTOUCHED)
+
+
+    def test_every_whole_class_transition_preserves_other_pixels_and_original(self):
+        sources = (0, 2, 3, 4, EXCLUDED)
+        for source in sources:
+            for target in sources:
+                if source == target:
+                    continue
+                with self.subTest(source=source, target=target):
+                    review = BurnReview(self.initial)
+                    review.assign(review.class_mask(4), EXCLUDED) if source == EXCLUDED else None
+                    before = review.reviewed.copy()
+                    mask = review.class_mask(source)
+                    self.assertTrue(mask.any())
+                    if source == 2:
+                        self.assertEqual(mask.sum(), 2)
+                    review.assign(mask, target)
+                    np.testing.assert_array_equal(review.reviewed[mask], target)
+                    np.testing.assert_array_equal(review.reviewed[~mask], before[~mask])
+                    np.testing.assert_array_equal(review.automatic, self.initial)
+                    self.assertEqual(review.reviewed[1, 2], NO_DATA)
+                    self.assertEqual(review.history[-1]['pixels'], int(mask.sum()))
+
+    def test_class_mask_uses_current_review_and_never_nodata(self):
+        review = self.review
+        review.assign(review.class_mask(2), 3)
+        mask = review.class_mask(3)
+        self.assertEqual(mask.sum(), 3)
+        review.revert(mask)
+        np.testing.assert_array_equal(review.reviewed, self.initial)
+        with self.assertRaises(ValueError):
+            review.class_mask(NO_DATA)

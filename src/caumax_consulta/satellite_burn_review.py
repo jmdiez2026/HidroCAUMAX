@@ -42,6 +42,17 @@ class BurnReview:
             raise ValueError("La selección no contiene píxeles.")
         return result
 
+    def class_mask(self, class_code):
+        """Select every pixel of a displayed class in the CURRENT supervised map.
+        
+        The two legacy low-evidence codes 1 and 2 have the same yellow colour.
+        Missing observations are never eligible for reclassification.
+        """
+        if class_code not in (0, 2, 3, 4, EXCLUDED):
+            raise ValueError("Seleccione una clase supervisable.")
+        classes = (1, 2) if class_code == 2 else (class_code,)
+        return (self.automatic != NO_DATA) & np.isin(self.reviewed, classes)
+
     def _record(self, action, mask, before, after):
         self.history.append({
             "sequence": len(self.history) + 1,

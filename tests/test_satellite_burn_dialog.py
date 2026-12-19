@@ -6,6 +6,7 @@ from unittest.mock import patch
 import numpy as np
 from osgeo import osr, gdal
 from qgis.core import QgsApplication
+from qgis.PyQt.QtWidgets import QPushButton, QMessageBox
 from caumax_consulta.satellite_burn_dialog import BurnReviewDialog, polygon_mask
 from caumax_consulta.satellite_burn_io import export_review, load_review
 from caumax_consulta.satellite_burn_review import EXCLUDED, NO_DATA
@@ -28,6 +29,7 @@ class ReviewDialogTests(unittest.TestCase):
             dialog.show(); self.app.processEvents()
             self.assertFalse(dialog.editor._image_item.pixmap().isNull())
             self.assertEqual(dialog.editor.class_code, dialog.class_choice.currentData())
+            dialog.tool.setCurrentIndex(dialog.tool.findData('polygon'))
             dialog.editor._points = [(0,0),(2,0),(2,1),(0,1)]
             dialog.editor.class_code = EXCLUDED
             dialog.editor.apply_polygon()
@@ -53,29 +55,56 @@ class ReviewDialogTests(unittest.TestCase):
             dialog._saved_history = len(dialog.review.history)
             dialog.close()
 
-    def test_catalogue_result_is_context_and_keeps_classes(self):
-        from caumax_consulta.satellite_firms_dialog import FireCataloguesTask
+    def test_class_review_legend_and_removed_catalogue_controls(self):
         crs=osr.SpatialReference(); crs.ImportFromEPSG(25830)
-        original=np.array([[0,4],[2,1]],np.int8)
+        original=np.array([[0,1,2,3,4,NO_DATA], [0,1,2,3,4,0]],np.int8)
         with tempfile.TemporaryDirectory() as temp:
             bounds=[-5,36.8,-4.8,37]
             dialog=BurnReviewDialog(original,(400000,20,0,4500000,0,-20),crs.ExportToWkt(),
-                       temp,['2025-07-01','2025-08-01'],provenance={'bounds':bounds,'ready':True})
-            with patch.object(dialog,'_query_catalogues') as query:
-                dialog.show(); self.app.processEvents()
-                query.assert_called_once()
-            task=FireCataloguesTask(dialog.dates,bounds,dialog._catalogues_finished)
-            dialog._catalogue_task=task
-            task.rows=[dict(source='effis',name='EFFIS',status='queried',rows=[],scope='catalogue',limited=False,note='context',links=[])]
-            task.finished(True)
-            self.assertTrue(dialog.catalogue_results.isEnabled())
-            self.assertEqual(dialog.provenance['catalogue_queries'][0]['sources'][0]['source'],'effis')
+                       temp,['2025-07-01','2025-08-01'],provenance={'bounds':bounds,'ready':True,
+                       'catalogue_queries':[{'old':True}]})
+            dialog.show(); self.app.processEvents()
+            self.assertEqual([dialog.tool.itemText(i) for i in range(dialog.tool.count())],
+                             ['Por Clase', 'Por Polígono'])
+            self.assertFalse(hasattr(dialog,'brush'))
+            self.assertTrue(dialog.source_class.isVisible())
+            self.assertFalse(dialog.clear_selection.isVisible())
+            self.assertEqual(dialog.provenance['catalogue_queries'],[{'old':True}])
+            buttons=[b.text() for b in dialog.findChildren(QPushButton)]
+            for label in ('Actualizar fuentes externas','Ver resultados de fuentes','Calibración histórica'):
+                self.assertNotIn(label,buttons)
+            from qgis.PyQt.QtWidgets import QLabel
+            labels=[b.text() for b in dialog.findChildren(QLabel)]
+            self.assertIn('Probable · Cambia P₀',labels)
+            self.assertIn('Altamente probable · Cambia P₀',labels)
+            self.assertIn('Poco probable · Mantiene P₀',labels)
+            dialog.source_class.setCurrentIndex(dialog.source_class.findData(2))
+            dialog.class_choice.setCurrentIndex(dialog.class_choice.findData(3))
+            with patch.object(QMessageBox,'question',return_value=QMessageBox.No):
+                dialog.apply_selection.click()
+            np.testing.assert_array_equal(original, dialog.review.reviewed)
+            with patch.object(QMessageBox,'question',return_value=QMessageBox.Yes) as confirm:
+                dialog.apply_selection.click()
+            self.assertIn('4 píxeles',confirm.call_args.args[2])
+            np.testing.assert_array_equal(dialog.review.reviewed,
+                [[0,3,3,3,4,NO_DATA],[0,3,3,3,4,0]])
             np.testing.assert_array_equal(original,dialog.review.automatic)
-            np.testing.assert_array_equal(original,dialog.review.reviewed)
-            self.assertFalse(dialog._official_link('file:///etc/passwd'))
-            self.assertFalse(dialog._official_link('https://datos.gob.es.evil.example/'))
-            self.assertTrue(dialog._official_link('https://datos.gob.es/es/catalogo'))
-            dialog._context_dirty=False; dialog.close()
+            self.assertEqual(dialog.review.history[-1]['pixels'],4)
+            self.assertIn('4 revisados',dialog.status.text())
+            # The next operation uses current classes, not the original snapshot.
+            dialog.source_class.setCurrentIndex(dialog.source_class.findData(3))
+            dialog.class_choice.setCurrentIndex(dialog.class_choice.findData(2))
+            with patch.object(QMessageBox,'question',return_value=QMessageBox.Yes):
+                dialog.apply_selection.click()
+            self.assertEqual(int(np.count_nonzero(dialog.review.reviewed==2)),6)
+            dialog.view.setCurrentIndex(dialog.view.findData('automatic'))
+            self.assertFalse(dialog.apply_selection.isEnabled())
+            dialog.view.setCurrentIndex(dialog.view.findData('reviewed'))
+            dialog.tool.setCurrentIndex(dialog.tool.findData('polygon'))
+            self.assertFalse(dialog.source_class.isVisible())
+            self.assertTrue(dialog.clear_selection.isVisible())
+            self.assertEqual(dialog.apply_selection.text(),'Aplicar polígono')
+            dialog._saved_history=len(dialog.review.history); dialog.close()
 
     def test_firms_context_does_not_change_automatic_or_reviewed(self):
         from caumax_consulta.satellite_firms_dialog import FirmsTask

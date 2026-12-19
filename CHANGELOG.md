@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.216 · Supervisión por clase y paginación SIOSE-AR (19/12/2026)
+
+- Zonas quemadas: la leyenda indica qué clases cambian o mantienen el P₀. Se sustituye Pincel por Por Clase y se renombra Por Polígono. La reclasificación completa utiliza las clases actuales supervisadas, comprende los dos códigos históricos amarillos, permite todos los cambios entre las cuatro clases y la exclusión, y protege los píxeles sin observación. Confirmación previa con recuento de píxeles; recalcula la alternativa P₀ sin aplicarla al Método Racional hasta la confirmación correspondiente. Se conserva la propuesta automática.
+- Se elimina la fila de catálogos externos y la consulta automática de esos catálogos en el inicio de la revisión. Se conservan las consultas explícitas FIRMS, Copernicus EMS y las referencias independientes, y los metadatos de revisiones anteriores.
+- SIOSE-AR: el WFS real del IGN ha devuelto numberMatched igual al tamaño de cada página y enlaces siguientes activos; ahora se siguen y validan dichos enlaces, se rechazan saltos y duplicados, se reduce el tamaño de las páginas ante errores temporales y se versionan las cachés para no reutilizar recortes anteriores incompletos. Pruebas de paginación superadas; queda pendiente la validación del P₀ y la cobertura completa en una cuenca real.
+
 # HidroCAUMAX 1.0.215 · Estado inicial del análisis de cuenca (19/12/2026)
 
 - El análisis abre en Morfometría, también al abrir un proyecto guardado. Las nuevas cuencas comienzan sin seleccionar ninguna de las cuatro fuentes P₀; se conservan las medias comparativas y los resultados nativos, y no se genera una vista de recorte hasta elegir una fuente. Se conserva la selección explícita al cambiar el MDT o restaurar un proyecto.

@@ -88,9 +88,16 @@ def wfs_pair(analysis, metres, folder, cancel, progress, previous=None, *,
 
     An embedded portable snapshot remains offline until explicitly refreshed.
     """
-    from .siose_wfs import fetch, upgrade_cached
+    from .siose_wfs import fetch, upgrade_cached, current_paging_cache
     extent = expanded(analysis, metres)
     folder = Path(folder)
+    if previous and Path(previous).is_file() and not force_refresh:
+        previous = Path(previous)
+        live = previous.parent.resolve() == folder.resolve()
+        if live and not current_paging_cache(previous):
+            # Older versions could terminate at the first WFS page; keep
+            # those snapshots on disk, but never reuse them as live coverage.
+            previous = None
     if previous and Path(previous).is_file() and not force_refresh:
         previous = Path(previous)
         live = previous.parent.resolve() == folder.resolve()
@@ -226,4 +233,5 @@ def export_layer(layer, path, project):
     result=QgsVectorFileWriter.writeAsVectorFormatV3(layer,str(path),project.transformContext(),options)
     if result[0]!=QgsVectorFileWriter.NoError:
         raise ValueError(result[1] or 'No se pudo exportar la capa.')
+
 

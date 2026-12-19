@@ -9,7 +9,7 @@ Catalog semantic definitions: IDEE, Guía transformación CODIIGE-CT v2.4, Anexo
 """
 from collections import defaultdict
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urljoin, urlsplit, parse_qs
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 from http.client import IncompleteRead, RemoteDisconnected
@@ -26,6 +26,8 @@ from .internal_po_rules import options_for
 
 URL = 'https://servicios.idee.es/wfs-inspire/ocupacion-suelo'
 FORMAT = 'HidroCAUMAX-SIOSE-WFS-1'
+PAGING_REVISION = 2  # 2026-12-19: IGN reports the page length as numberMatched
+PAGE_SIZE = 50
 OFFSET = 10000  # Internal tagged namespace; public code is always CODIIGE.
 GML = '{http://www.opengis.net/gml/3.2}'
 LCV = '{http://inspire.ec.europa.eu/schemas/lcv/4.0}'
@@ -200,7 +202,36 @@ def _class(element):
         raise ValueError('Clase no identificada como CODIIGE en WFS SIOSE AR.')
     return int(href.rsplit('/',1)[-1])
 
-def parse_page(payload,cancelled):
+class PaginationError(ValueError):
+    """The service did not demonstrate a continuous, complete partition."""
+
+
+def _next_offset(root):
+    link=root.get('next')
+    if not link:
+        return None
+    official=urlsplit(URL)
+    parsed=urlsplit(urljoin(URL,link))
+    # Do not request the provided URL. Inspect only its offset and rebuild the
+    # query against our fixed official host and the original bounding box.
+    if (parsed.scheme not in ('http','https') or parsed.hostname!=official.hostname
+            or parsed.path!=official.path or parsed.username or parsed.password):
+        raise PaginationError('Enlace WFS de paginación ajeno al servicio oficial.')
+    offsets=[value for key,items in parse_qs(parsed.query).items()
+             if key.upper()=='STARTINDEX' for value in items]
+    if len(offsets)!=1 or not offsets[0].isdigit():
+        raise PaginationError('El enlace siguiente del WFS carece de STARTINDEX válido.')
+    return int(offsets[0])
+
+
+def _epsg4258(value):
+    # Standard EPSG URN and HTTP forms, with authority-compliant lat/lon order.
+    return (value in ('EPSG:4258','http://www.opengis.net/def/crs/EPSG/0/4258',
+                      'https://www.opengis.net/def/crs/EPSG/0/4258')
+            or (value.startswith('urn:ogc:def:crs:EPSG:') and value.rsplit(':',1)[-1]=='4258'))
+
+
+def parse_page(payload,cancelled,*,include_next=False):
     if b'<!DOCTYPE' in payload.upper() or b'<!ENTITY' in payload.upper():
         raise ValueError('Respuesta XML no válida.')
     root=ET.fromstring(payload)
@@ -216,7 +247,7 @@ def parse_page(payload,cancelled):
         if not pid or geom_container is None or len(geom_container)!=1:
             raise ValueError('Falta geometría o identificador WFS SIOSE AR.')
         xml=geom_container[0]
-        if xml.get('srsName','').split('/')[-1] != '4258':
+        if not _epsg4258(xml.get('srsName','')):
             raise ValueError('Sistema de coordenadas WFS inesperado.')
         geom=ogr.CreateGeometryFromGML(ET.tostring(xml,encoding='unicode'))
         if geom is None or geom.IsEmpty() or geom.GetDimension()!=2:
@@ -243,13 +274,72 @@ def parse_page(payload,cancelled):
         records[pid]=data
     count=int(root.get('numberReturned','-1'))
     if count!=len(records): raise ValueError('Respuesta WFS incompleta.')
-    matched=root.get('numberMatched','unknown')
-    return records, None if matched=='unknown' else int(matched)
+    raw_matched=root.get('numberMatched','unknown')
+    matched=None if raw_matched=='unknown' else int(raw_matched)
+    if matched is not None and matched < 0:
+        raise PaginationError('Número de polígonos WFS inválido.')
+    return (records,matched,_next_offset(root)) if include_next else (records,matched)
+
+
+def _collect_pages(read,cancelled):
+    """Follow explicit next offsets, tolerating the observed page-local count.
+
+    The real IGN service returned numberMatched=numberReturned on successive
+    pages with STARTINDEX=0,2,4 and a next link. Treating that count as the
+    total terminates at the first page. Never accept repeated IDs, skipped
+    offsets, a changing credible total or an empty page before that total.
+    """
+    data={}; start=0; total=None; page_local=False
+    while True:
+        _check(cancelled)
+        batch,matched,next_start=read(start)
+        end=start+len(batch)
+        if data.keys() & batch.keys():
+            raise PaginationError('Paginación WFS repetida; se rechaza la descarga parcial.')
+        if matched is not None:
+            if total is not None and matched!=total:
+                raise PaginationError('Número total de polígonos WFS cambiante.')
+            if matched<end or (next_start is not None and matched<=end):
+                if matched!=len(batch):
+                    raise PaginationError('Número de polígonos WFS incompatible con la página.')
+                page_local=True; total=None
+            elif not page_local:
+                total=matched
+        data.update(batch)
+        if next_start is not None:
+            if not batch or next_start!=end:
+                raise PaginationError('El enlace siguiente del WFS omite o repite posiciones.')
+            start=next_start
+            continue
+        if not batch:
+            if total is not None and end<total:
+                raise PaginationError('Paginación WFS incompleta.')
+            return data
+        if total is not None:
+            if end==total:
+                return data
+            if end>total:
+                raise PaginationError('Paginación WFS excede el total declarado.')
+        elif page_local:
+            # The next link is authoritative when matched counts this page.
+            # Its absence on a nonempty terminal page ends the chain.
+            return data
+        # Unknown total or omitted link before a credible total: continue
+        # until an explicit terminal page or the bounded request limit.
+        start=end
+
+
+def current_paging_cache(path):
+    try:
+        record=json.loads(Path(path).read_text(encoding='utf-8'))
+        return record.get('format')==FORMAT and record.get('paging_revision')==PAGING_REVISION
+    except (OSError,ValueError,TypeError,AttributeError):
+        return False
 
 def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,force_refresh=False):
     bounds=bounds_for(analysis)
     # Tile bounding boxes (about 4–5 km) to bound the number of polygons per call.
-    key=hashlib.sha256(repr(bounds).encode()).hexdigest()[:24]
+    key=hashlib.sha256(repr(bounds).encode()).hexdigest()[:24]+f'_p{PAGING_REVISION}'
     folder=Path(folder); folder.mkdir(parents=True,exist_ok=True)
     # A fresh consultation must bypass both the final cache and tile checkpoints.
     # Keep prior snapshots intact for saved projects and approved equivalences.
@@ -259,7 +349,8 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
     if target.is_file():
         try:
             data=json.loads(target.read_text(encoding='utf-8'))
-            if data.get('format')==FORMAT and tuple(data.get('bounds',()))==bounds and data.get('features'):
+            if (data.get('format')==FORMAT and data.get('paging_revision')==PAGING_REVISION
+                    and tuple(data.get('bounds',()))==bounds and data.get('features')):
                 return upgrade_cached(target,analysis,cancelled)
         except (ValueError,OSError): pass
     lat0,lon0,lat1,lon1=bounds
@@ -269,11 +360,13 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
     partial=folder/f'.SIOSE_AR_WFS_{key}_tiles'
     partial.mkdir(exist_ok=True)
     class TemporaryFailure(RuntimeError): pass
-    def page(tile,start):
+    def page(tile,start,count):
         nonlocal requests,total_bytes
-        query={'SERVICE':'WFS','VERSION':'2.0.0','REQUEST':'GetFeature','TYPENAMES':'lcv:LandCoverUnit','BBOX':','.join(map(str,tile))+',urn:ogc:def:crs:EPSG::4258','COUNT':500,'STARTINDEX':start}
-        for attempt in range(3):
+        query={'SERVICE':'WFS','VERSION':'2.0.0','REQUEST':'GetFeature','TYPENAMES':'lcv:LandCoverUnit','BBOX':','.join(map(str,tile))+',urn:ogc:def:crs:EPSG::4258','COUNT':count,'STARTINDEX':start}
+        retry_after=0
+        for attempt in range(4):
             _check(cancelled); requests+=1
+            query['COUNT']=count
             remaining=deadline-time.monotonic()
             if remaining<=0 or requests>512: raise RuntimeError('Límite WFS agotado; las teselas completas se conservan para reanudar.')
             try:
@@ -287,18 +380,24 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
                         if total_bytes>384*1024**2 or time.monotonic()>deadline:
                             raise RuntimeError('Límite de descarga WFS agotado; puede reanudar.')
                         if len(body)>64*1024**2: raise TemporaryFailure('Página WFS demasiado grande.')
-                return parse_page(bytes(body),cancelled)
+                return (*parse_page(bytes(body),cancelled,include_next=True),count)
             except HTTPError as exc:
                 if exc.code not in (408,429,500,502,503,504): raise
                 failure=f'HTTP {exc.code}: {exc.reason}'
+                try:
+                    retry_after=max(0,int(exc.headers.get('Retry-After','0')))
+                except (ValueError,TypeError,AttributeError):
+                    retry_after=0
                 exc.close()
             except (URLError,TimeoutError,IncompleteRead,RemoteDisconnected,TemporaryFailure) as exc:
                 failure=str(exc)
-            if attempt<2:
-                until=min(deadline,time.monotonic()+2**(attempt+1))
+            if attempt<3:
+                # Small pages succeeded in the live test when COUNT=500 returned 503.
+                count=max(5,count//2)
+                until=min(deadline,time.monotonic()+max(2**attempt,retry_after))
                 while time.monotonic()<until:
                     _check(cancelled); time.sleep(.2)
-        raise TemporaryFailure(f'{failure}; tesela {tile}, STARTINDEX={start}, 3 intentos')
+        raise TemporaryFailure(f'{failure}; tesela {tile}, STARTINDEX={start}, 4 intentos; COUNT={count}')
     completed=0.0
     def merge(data):
         for pid,entry in data.items():
@@ -312,31 +411,26 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
         if checkpoint.is_file():
             try:
                 saved=json.loads(checkpoint.read_text(encoding='utf-8'))
-                if saved.get('format')==FORMAT and tuple(saved.get('bounds',()))==tile and isinstance(saved.get('features'),dict):
+                if (saved.get('format')==FORMAT and saved.get('paging_revision')==PAGING_REVISION
+                        and tuple(saved.get('bounds',()))==tile and isinstance(saved.get('features'),dict)):
                     data=saved['features']
             except (ValueError,OSError,TypeError): pass
         if data is None:
-            data={}; start=0; expected=None
+            preferred_count=PAGE_SIZE
+            def read(start):
+                nonlocal preferred_count
+                batch,matched,next_start,preferred_count=page(tile,start,preferred_count)
+                return batch,matched,next_start
             try:
-                while True:
-                    batch,matched=page(tile,start)
-                    if matched is not None:
-                        if expected is not None and matched!=expected: raise RuntimeError('Número de polígonos WFS cambiante.')
-                        expected=matched
-                    if data.keys() & batch.keys(): raise RuntimeError('Paginación WFS repetida; se rechaza la descarga parcial.')
-                    data.update(batch); start+=len(batch)
-                    if expected is not None:
-                        if start==expected: break
-                        if start>expected or not batch: raise RuntimeError('Paginación WFS incompleta.')
-                    elif len(batch)<500: break
-            except TemporaryFailure as exc:
+                data=_collect_pages(read,cancelled)
+            except (TemporaryFailure,PaginationError) as exc:
                 if depth>=2 or time.monotonic()>=deadline:
                     raise RuntimeError(f'WFS SIOSE AR no disponible: {exc}. Se conservan las teselas completas; vuelva a intentar el cálculo.') from exc
                 a,b,c,d=tile; m=(a+c)/2; n=(b+d)/2
                 for child in ((a,b,m,n),(a,n,m,d),(m,b,c,n),(m,n,c,d)):
                     tile_fetch(child,depth+1,weight/4)
                 return
-            _save_cache(checkpoint,{'format':FORMAT,'bounds':tile,'features':data},cancelled)
+            _save_cache(checkpoint,{'format':FORMAT,'paging_revision':PAGING_REVISION,'bounds':tile,'features':data},cancelled)
         merge(data); completed+=weight; progress(min(90,90*completed/(rows*cols)))
     progress(0)
     for y in range(rows):
@@ -344,7 +438,7 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
             tile=(lat0+(lat1-lat0)*y/rows,lon0+(lon1-lon0)*x/cols,lat0+(lat1-lat0)*(y+1)/rows,lon0+(lon1-lon0)*(x+1)/cols)
             tile_fetch(tile,0,1)
     if not features: raise ValueError('El WFS no contiene cubiertas en la cuenca.')
-    record={'format':FORMAT,'source':URL,'year':2017,'bounds':bounds,'features':features}
+    record={'format':FORMAT,'paging_revision':PAGING_REVISION,'source':URL,'year':2017,'bounds':bounds,'features':features}
     record=_enrich(analysis,record,cancelled,deadline)
     result=_save_cache(target,record,cancelled)
     progress(100)
@@ -464,4 +558,5 @@ def inventory(record,analysis,cancelled):
     if sum(areas.values())>area*1.001:
         raise ValueError('Superficie WFS incoherente tras resolver solapes.')
     return shapes,values,areas,area
+
 
