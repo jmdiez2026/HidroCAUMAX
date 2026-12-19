@@ -1765,7 +1765,8 @@ class BasinHydrologyWidget(QWidget):
                         self.pd_edit_button, *self._pd_buttons,
                         self.k_edit_button, *self._k_buttons,
                         self.r_edit_button, *self._r_buttons,
-                        self.soil_groups_clip_button, self.soil_groups_export_button):
+                        self.soil_groups_export_button,
+                        *(() if self._internal_enabled else (self.soil_groups_clip_button,))):
             # Qt's stylesheet polish can reset the explicit minimum on a button
             # with padding. Preserve complete controls when the rows reflow.
             minimum = control.minimumSizeHint()
@@ -1782,6 +1783,7 @@ class BasinHydrologyWidget(QWidget):
         if self._internal_enabled:
             for box in (self.clc2000_widget, self.siose_widget):
                 box.fit_combined_controls((width - 6) // 2)
+            self.group_comparison.fit_clip_buttons()
         rainfall_width = self._group_inner_width(self.rainfall_group, width)
         self._fit_precipitation_queries(rainfall_width)
         self._fit_pd_buttons(rainfall_width)
@@ -2114,8 +2116,11 @@ class BasinHydrologyWidget(QWidget):
                 self.set_soil_groups_summary(())
                 self.set_soil_groups_status('Pendiente de cálculo.')
                 self.set_soil_groups_export_available(False)
+            previous_soil = self.po_soil_choice() if self._state is not None else None
             self._state = state
             self._po_soil_preference = state.get('po_soil')
+            if self._internal_enabled:
+                self.group_comparison.sync_choice(previous_soil,self.po_soil_choice())
             self._show_query_inputs()
             self._refresh()
         finally:
@@ -2156,6 +2161,9 @@ class BasinHydrologyWidget(QWidget):
         self.igme_hydrogeology_widget.hide()
         panel.overrides_changed.connect(self.internal_po_overrides_changed)
         self.clc2000_widget.use_combined_table(panel.table)
+        self.group_comparison.fit_clip_buttons()
+        if self._state is not None:
+            self.group_comparison.sync_choice(None,self.po_soil_choice())
         from .po_soil_widget import PoSoilWidget
         self.po_soil_widget = PoSoilWidget(self.p0_group)
         self.po_soil_widget.changed.connect(self.set_po_soil_choice)
@@ -2273,6 +2281,8 @@ class BasinHydrologyWidget(QWidget):
             return
         if self._state['po_source'] == source:
             return
+        if source in ('internal','siose') and self._internal_enabled:
+            self.group_comparison.set_method(self.po_soil_choice()['active'])
         self._changed('po_source', source)
         self.po_source_changed.emit(source)
 

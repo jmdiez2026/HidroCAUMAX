@@ -25,6 +25,7 @@ class HydrologicGroupsWidget(QWidget):
 
     def __init__(self, owner):
         super().__init__(owner)
+        self.owner = owner
         self.models = {'hysogs': (), 'igme': ()}
         self.status = {'hysogs': 'Pendiente de cálculo.', 'igme': 'Pendiente de cálculo.'}
         self.igme_exclusions = ''
@@ -39,8 +40,8 @@ class HydrologicGroupsWidget(QWidget):
         pair.setSpacing(6)
         outer.addLayout(pair)
         for key, title, source, url in (
-                ('hysogs', 'Grupos hidrológicos HYSOGs', 'HYSOGs250m · ORNL DAAC', HYSOGS_SOURCE),
-                ('igme', 'Grupos hidrológicos IGME-Permeabilidad', 'IGME · Mapa de permeabilidades 1:200.000', IGME_SOURCE)):
+                ('igme', 'Grupos hidrológicos IGME-Permeabilidad', 'IGME · Mapa de permeabilidades 1:200.000', IGME_SOURCE),
+                ('hysogs', 'Grupos hidrológicos HYSOGs', 'HYSOGs250m · ORNL DAAC', HYSOGS_SOURCE)):
             card = QWidget(self)
             col = QVBoxLayout(card)
             col.setContentsMargins(0, 0, 0, 0)
@@ -114,6 +115,38 @@ class HydrologicGroupsWidget(QWidget):
         for check in self.checks.values():
             check.toggled.connect(lambda checked: self.refresh() if checked else None)
         self.checks['igme'].setChecked(True)
+
+    def set_method(self, method):
+        if method in self.checks and not self.checks[method].isChecked():
+            self.checks[method].setChecked(True)
+
+    def sync_choice(self, previous, choice):
+        # Both maps can be compared above, but this lower table shows exactly
+        # one. Follow a newly checked method, an explicit switch of the applied
+        # layer, or the restored preference. Retain manual inspection otherwise.
+        if previous is None:
+            self.set_method(choice['active'])
+            return
+        added=set(choice['checked'])-set(previous['checked'])
+        if choice['active']!=previous['active']:
+            self.set_method(choice['active'])
+        elif len(added)==1:
+            self.set_method(next(iter(added)))
+        elif not any(self.checks[m].isChecked() for m in choice['checked']):
+            self.set_method(choice['active'])
+
+    def fit_clip_buttons(self):
+        reference=self.owner.clc2000_widget.clip_button
+        size=reference.sizeHint()
+        for button in (self.igme_clip,self.owner.soil_groups_clip_button):
+            if button.styleSheet()!=reference.styleSheet():
+                button.setStyleSheet(reference.styleSheet())
+            if button.iconSize()!=reference.iconSize():
+                button.setIconSize(reference.iconSize())
+            if button.font()!=reference.font():
+                button.setFont(reference.font())
+            if button.minimumSize()!=size or button.maximumSize()!=size:
+                button.setFixedSize(size)
 
     def set_hysogs_rows(self, rows):
         self.models['hysogs'], self.dual = summarize_hysogs(rows) if rows else ((), ())

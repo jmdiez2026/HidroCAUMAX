@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.205 · Recuadros de grupos hidrológicos (19/12/2026)
+
+- Los recuadros inferiores se ordenan con IGME-Permeabilidad a la izquierda y HYSOGs a la derecha.
+- IGME se marca inicialmente. La tabla e interpretación inferiores siguen una capa recién marcada en el selector superior o el cambio del criterio aplicado; cuando ambas capas están seleccionadas, sigue siendo posible inspeccionar cada una por separado.
+- Los dos botones Recortar adoptan el mismo tamaño, estilo e icono compacto de los recuadros CLC2000 y SIOSE AR.
+
 # HidroCAUMAX 1.0.204 · Capa de Grupos Hidrológicos y P₀ aplicado (19/12/2026)
 
 - En Umbral Po, la casilla de SIOSE-AR muestra el texto tachado provisionalmente, sin desactivar su selección.
