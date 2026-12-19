@@ -1,7 +1,7 @@
 import unittest,time
 from types import SimpleNamespace
 from qgis.core import QgsApplication
-from qgis.PyQt.QtWidgets import QMainWindow,QDialog
+from qgis.PyQt.QtWidgets import QMainWindow,QDialog,QTableView,QApplication
 from qgis.PyQt.QtCore import QTimer
 from qgis.PyQt.QtTest import QTest
 from caumax_consulta.clark_dialog import ClarkDialog
@@ -109,7 +109,21 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertTrue(dialog.export.isEnabled())
         self.assertTrue(dialog.map_button.isEnabled())
         self.assertEqual(len(dialog._result['methods']),3)
+        self.assertEqual(dialog.tabs.tabText(2),'Resumen')
+        self.assertEqual([dialog.model.headerData(i,Qt.Horizontal) for i in range(6)],['Intervalo','Precipitación (mm)','Clark-Escorrentía (mm)','Clark-Caudal (m³/s)','ModClark-Escorrentía (mm)','ModClark-Caudal (m³/s)'])
+        self.assertEqual(dialog.table.selectionBehavior(),QTableView.SelectItems)
+        self.assertEqual(dialog.table.selectionMode(),QTableView.ExtendedSelection)
+        self.assertEqual(dialog.model.data(dialog.model.index(0,1)),'30')
         from qgis.PyQt.QtCore import QPoint
+        header=dialog.table.horizontalHeader()
+        x1=header.sectionViewportPosition(1)+header.sectionSize(1)//2
+        x2=header.sectionViewportPosition(2)+header.sectionSize(2)//2
+        QTest.mouseClick(header,Qt.LeftButton,pos=QPoint(x1,header.height()//2))
+        self.assertEqual({index.column() for index in dialog.table.selectionModel().selectedIndexes()},{1})
+        QTest.mouseClick(header,Qt.LeftButton,Qt.AltModifier,pos=QPoint(x2,header.height()//2))
+        self.assertEqual({index.column() for index in dialog.table.selectionModel().selectedIndexes()},{1,2})
+        dialog.table.setFocus();QTest.keyClick(dialog.table,Qt.Key_C,Qt.ControlModifier)
+        self.assertIn('Precipitación (mm)',QApplication.clipboard().text())
         upper,lower=dialog.plot._plot_rects()
         QTest.mouseMove(dialog.plot,QPoint(int(upper.left()+upper.width()*.5),int(upper.center().y())))
         self.assertIn('Precipitación:',dialog.plot.toolTip())

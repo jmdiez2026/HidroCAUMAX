@@ -5,12 +5,12 @@ from dataclasses import dataclass
 import math
 import numpy as np
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import Qt,QDateTime,QDate,QTime,QAbstractTableModel,QModelIndex,QLocale
-from qgis.PyQt.QtGui import QColor,QIcon
+from qgis.PyQt.QtCore import Qt,QDateTime,QDate,QTime,QAbstractTableModel,QModelIndex,QLocale,QItemSelection,QItemSelectionModel,pyqtSignal
+from qgis.PyQt.QtGui import QColor,QIcon,QFont,QKeySequence
 from qgis.PyQt.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QGridLayout,QGroupBox,
     QLabel,QComboBox,QCheckBox,QPushButton,QDoubleSpinBox,QSpinBox,QDateTimeEdit,QDateEdit,
     QTabWidget,QTableView,QHeaderView,QProgressBar,QFileDialog,QMessageBox,QAbstractSpinBox,
-    QWidget,QSplitter,QScrollArea)
+    QWidget,QSplitter,QScrollArea,QApplication)
 from qgis.core import QgsApplication,QgsTask,QgsProject,QgsVectorLayer,QgsRasterLayer
 from .clark_context import capture,capture_saved
 from .session_store import load_session
@@ -37,6 +37,12 @@ def _fmt(value,dec=2):
     return f'{value:,.{dec}f}'.replace(',',' ').replace('.',',')
 
 
+def _fmt_table(value):
+    if value is None:return '—'
+    text=_fmt(float(value),2)
+    return text.rstrip('0').rstrip(',') if ',' in text else text
+
+
 class MinuteStep(QDoubleSpinBox):
     def textFromValue(self,value):
         return super().textFromValue(value).rstrip('0').rstrip(',.')
@@ -52,26 +58,95 @@ class ResultModel(QAbstractTableModel):
     def rowCount(self,parent=QModelIndex()):return self.rows if not parent.isValid() else 0
     def columnCount(self,parent=QModelIndex()):return len(self.columns) if not parent.isValid() else 0
     def headerData(self,index,orientation,role=Qt.DisplayRole):
+        if role==Qt.FontRole:
+            font=QFont();font.setBold(False);return font
         if role!=Qt.DisplayRole:return None
         return self.columns[index] if orientation==Qt.Horizontal and 0<=index<len(self.columns) else index+1
     def data(self,index,role=Qt.DisplayRole):
         if not index.isValid():return None
         value=self.cell(index.row(),index.column())
         if role==Qt.DisplayRole:
-            if isinstance(value,(float,np.floating)):return _fmt(float(value),3)
+            if isinstance(value,(float,int,np.number)):return _fmt_table(value)
             return str(value) if value is not None else '—'
         if role==Qt.TextAlignmentRole:return int(Qt.AlignCenter if isinstance(value,(float,int,np.number)) else Qt.AlignLeft|Qt.AlignVCenter)
+        if role==Qt.FontRole:
+            font=QFont();font.setBold(False);return font
         return None
 
 
-def _table(model):
-    table=QTableView()
-    table.setModel(model)
-    table.setAlternatingRowColors(True)
-    table.setSelectionBehavior(QTableView.SelectRows)
+class _SelectableHeader(QHeaderView):
+    rangeRequested=pyqtSignal(int,int,bool,bool)
+    def __init__(self,orientation,parent=None):
+        super().__init__(orientation,parent);self._drag_start=-1;self._additive=False
+        self.setSectionsClickable(True);self.setMouseTracking(True)
+    def mousePressEvent(self,event):
+        section=self.logicalIndexAt(event.pos())
+        self._drag_start=section if event.button()==Qt.LeftButton else -1
+        self._additive=bool(event.modifiers() & Qt.AltModifier)
+        super().mousePressEvent(event)
+        if self._drag_start>=0:self.rangeRequested.emit(section,section,self._additive,True)
+    def mouseMoveEvent(self,event):
+        super().mouseMoveEvent(event)
+        if self._drag_start>=0 and event.buttons() & Qt.LeftButton:
+            section=self.logicalIndexAt(event.pos())
+            if section>=0:self.rangeRequested.emit(self._drag_start,section,self._additive,False)
+    def mouseReleaseEvent(self,event):
+        super().mouseReleaseEvent(event);self._drag_start=-1
+
+
+class _CopyableTableView(QTableView):
+    def __init__(self,parent=None):
+        super().__init__(parent);self._header_base=[]
+        self._hheader=_SelectableHeader(Qt.Horizontal,self);self._vheader=_SelectableHeader(Qt.Vertical,self)
+        self.setHorizontalHeader(self._hheader);self.setVerticalHeader(self._vheader)
+        self._hheader.rangeRequested.connect(lambda a,b,add,start:self._select_header_range(Qt.Horizontal,a,b,add,start))
+        self._vheader.rangeRequested.connect(lambda a,b,add,start:self._select_header_range(Qt.Vertical,a,b,add,start))
+    def _select_header_range(self,orientation,first,last,additive,started):
+        model=self.model()
+        if model is None or not model.rowCount() or not model.columnCount():return
+        if started:self._header_base=list(self.selectionModel().selectedIndexes()) if additive else []
+        selection_model=self.selectionModel();selection_model.clearSelection()
+        for index in self._header_base:selection_model.select(index,QItemSelectionModel.Select)
+        lo,hi=sorted((first,last))
+        if orientation==Qt.Horizontal:
+            selection=QItemSelection(model.index(0,lo),model.index(model.rowCount()-1,hi))
+            flags=QItemSelectionModel.Select|QItemSelectionModel.Columns
+        else:
+            selection=QItemSelection(model.index(lo,0),model.index(hi,model.columnCount()-1))
+            flags=QItemSelectionModel.Select|QItemSelectionModel.Rows
+        selection_model.select(selection,flags)
+    def keyPressEvent(self,event):
+        if event.matches(QKeySequence.Copy):
+            indexes=self.selectionModel().selectedIndexes()
+            if indexes:
+                selected={(i.row(),i.column()) for i in indexes}
+                rows=range(min(r for r,c in selected),max(r for r,c in selected)+1)
+                cols=range(min(c for r,c in selected),max(c for r,c in selected)+1)
+                selected_cols={c for r,c in selected}
+                full_columns=all(all((r,c) in selected for r in range(self.model().rowCount())) for c in selected_cols)
+                output=[]
+                if full_columns:
+                    output.append('\\t'.join(str(self.model().headerData(c,Qt.Horizontal,Qt.DisplayRole) or '') if c in selected_cols else '' for c in cols))
+                for row in rows:
+                    output.append('\\t'.join(str(self.model().data(self.model().index(row,col),Qt.DisplayRole) or '') if (row,col) in selected else '' for col in cols))
+                QApplication.clipboard().setText('\\n'.join(output))
+            return
+        super().keyPressEvent(event)
+
+
+def _table(model,copyable=False):
+    table=_CopyableTableView() if copyable else QTableView()
+    table.setModel(model);table.setAlternatingRowColors(True)
+    table.setSelectionBehavior(QTableView.SelectItems if copyable else QTableView.SelectRows)
+    table.setSelectionMode(QTableView.ExtendedSelection if copyable else QTableView.SingleSelection)
     table.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
-    table.horizontalHeader().setDefaultSectionSize(125)
+    table.horizontalHeader().setDefaultSectionSize(105 if copyable else 125)
+    table.horizontalHeader().setMinimumSectionSize(62 if copyable else 80)
+    table.horizontalHeader().setStretchLastSection(False)
     table.verticalHeader().setDefaultSectionSize(table.fontMetrics().height()+5)
+    font=table.font();font.setBold(False);table.setFont(font)
+    table.horizontalHeader().setFont(font);table.verticalHeader().setFont(font)
+    table.setWordWrap(False)
     return table
 
 
@@ -252,10 +327,10 @@ class ClarkDialog(QDialog):
         hydro_controls.addWidget(self.axis_minutes);hydro_controls.addStretch()
         hydro_layout.addLayout(hydro_controls);hydro_layout.addWidget(self.plot,1)
         self.tabs.addTab(hydro_panel,'Hidrogramas')
-        self.model=ResultModel(self);self.table=_table(self.model);self.tabs.addTab(self.table,'Series temporales')
+        self.model=ResultModel(self);self.table=_table(self.model,copyable=True);self.tabs.addTab(self.table,'Series temporales')
         self.balance_model=ResultModel(self);self.balance_table=_table(self.balance_model)
         self.balance_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        self.tabs.addTab(self.balance_table,'Balance y máximos')
+        self.tabs.addTab(self.balance_table,'Resumen')
         self.area_model=ResultModel(self);self.area_table=_table(self.area_model)
         self.time_area_plot=TimeAreaPlot()
         area_panel=QSplitter(Qt.Vertical);area_panel.addWidget(self.time_area_plot);area_panel.addWidget(self.area_table)
@@ -657,15 +732,27 @@ class ClarkDialog(QDialog):
             if 'modclark_ki' in r['methods']:detail+=f"   ·   Kᵢ = {_fmt(r['r_h']/r['tc_h'],3)} · tᵢ"
             self.travel_note.setText(detail);self.travel_note.show()
         event=r['event'];dt=event.step_seconds;methods=r['methods']
-        columns=['Fin de intervalo','Lluvia (mm)']
-        for method in methods:columns.extend([NAMES[method]+' · Escorrentía (mm)',NAMES[method]+' · Q (m³/s)'])
-        data=list(methods.values())
+        display_methods=[]
+        if 'clark' in methods:display_methods.append('clark')
+        elif 'clark_d8' in methods:display_methods.append('clark_d8')
+        if 'modclark_ki' in methods:display_methods.append('modclark_ki')
+        if 'clark_d8' in methods and 'clark' in methods:display_methods.append('clark_d8')
+        for method in methods:
+            if method not in display_methods:display_methods.append(method)
+        columns=['Intervalo','Precipitación (mm)']
+        labels={'clark':('Clark-Escorrentía (mm)','Clark-Caudal (m³/s)'),
+                'clark_d8':('Clark D8-Escorrentía (mm)','Clark D8-Caudal (m³/s)'),
+                'modclark_ki':('ModClark-Escorrentía (mm)','ModClark-Caudal (m³/s)')}
+        for method in display_methods:columns.extend(labels.get(method,(NAMES[method]+'-Escorrentía (mm)',NAMES[method]+'-Caudal (m³/s)')))
+        data=[methods[method] for method in display_methods]
         def cell(i,j):
             if j==0:return (event.start+timedelta(seconds=(i+1)*dt)).strftime('%d/%m/%Y %H:%M:%S')
             if j==1:return float(r['rain'][i])
-            m,idx=divmod(j-2,2)
-            return float(data[m]['excess_mm' if idx==0 else 'q'][i])
+            method_index,idx=divmod(j-2,2)
+            return float(data[method_index]['excess_mm' if idx==0 else 'q'][i])
         self.model.fill(columns,len(r['rain']),cell)
+        for column,width in enumerate([120,85,118,105,128,110]):self.table.setColumnWidth(column,width)
+        for column in range(6,len(columns)):self.table.setColumnWidth(column,118)
         rows=[]
         for m,v in methods.items():
             peak=v['peak_seconds']

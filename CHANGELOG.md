@@ -1,3 +1,11 @@
+# HidroCAUMAX 1.0.244 · Tabla temporal copiable y pestaña Resumen (19/12/2026)
+
+- La pestaña «Balance y máximos» cambia a «Resumen».
+- La tabla «Series temporales» usa los encabezados Intervalo, Precipitación (mm), Clark-Escorrentía (mm), Clark-Caudal (m³/s), ModClark-Escorrentía (mm) y ModClark-Caudal (m³/s). Si se calcula también Clark D8, se añaden sus dos columnas sin ocultar resultados.
+- Los valores numéricos se muestran con un máximo de dos decimales, sin ceros finales; tipografía normal sin negrita y anchos compactos.
+- La tabla permite seleccionar celdas, filas y columnas, rangos de columnas arrastrando por el encabezado y selección aditiva con Alt. Ctrl+C copia la selección al portapapeles en formato tabulado para pegar en Excel u otras aplicaciones; al copiar columnas completas se incluyen sus encabezados.
+- Se actualizan las pruebas de interfaz para verificar etiquetas, precisión, selección y copia.
+
 # HidroCAUMAX 1.0.243 · Tooltips diferenciados en pluviograma e hidrograma (19/12/2026)
 
 - La leyenda superior cambia «Lluvia total» por «Precipitación».
