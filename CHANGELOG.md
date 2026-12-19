@@ -1,3 +1,9 @@
+# HidroCAUMAX 1.0.237 · Recesión, P₀ local e histograma HEC (19/12/2026)
+
+- Recesión automática Tc + n · K con n = 5, incremento unitario y opción de fin manual.
+- ModClark completa huecos con la media aritmética de las vecinas D8 válidas dentro de la cuenca en rondas simultáneas. La cobertura original, las celdas completadas y las rondas quedan documentadas. Una zona desconectada sin P₀ válido detiene el cálculo.
+- Tiempo–área se abre en columnas con la amplitud inicial del pluviograma, editable. Comprobación HEC de 3,10 km² y Tc = 1 h en diez franjas de 6 min.
+
 # HidroCAUMAX 1.0.236 · Clark y ModClark (19/12/2026)
 
 - K = C · Tc identifica el almacenamiento en el diálogo, los avisos y la animación. El JSON añade K_h y C_K_Tc y mantiene las claves anteriores por compatibilidad.

@@ -44,13 +44,42 @@ class SpatialTests(unittest.TestCase):
         self.assertFalse((self.folder/'isocronas.gpkg').exists())
         self.assertTrue((self.folder/'clark_hec_tiempo_orientativo_h.tif').exists())
 
-    def test_missing_po_rejected(self):
+    def test_local_d8_gap(self):
         grid=read_travel_grid(self.raster('d8.tif',[[2,4],[1,0]]),self.a)
-        with self.assertRaisesRegex(ValueError,'75.00'):
-            read_po_grid(grid,self.raster('po.tif',[[10,20],[-9999,40]]))
-        read_po_grid(grid,self.folder/'po.tif',fallback_po=25)
+        path=self.raster('po.tif',[[10,20],[-9999,40]])
+        read_po_grid(grid,path)
         self.assertAlmostEqual(grid.po_coverage_pct,75.)
-        self.assertEqual(grid.po[1,0],25.)
+        self.assertAlmostEqual(grid.po[1,0],70/3)
+        self.assertEqual(grid.po_filled_cells,1)
+        self.assertEqual(gdal.Open(str(path)).ReadAsArray()[1,0],-9999)
+        with self.assertRaisesRegex(ValueError,'No hay celdas'):
+            read_po_grid(grid,self.raster('empty.tif',np.full((2,2),-9999)))
+
+    def test_d8_center_edges_and_rounds(self):
+        from caumax_consulta.clark_spatial import _fill_d8
+        data=np.array([[0.,1,2],[3,-1,5],[6,7,16]])
+        mask=np.ones_like(data,dtype=bool)
+        self.assertEqual(_fill_d8(data,mask,data>=0,lambda:False),(1,1))
+        self.assertEqual(data[1,1],5.)
+        data=np.array([[10.,-1,-1,-1,30,999]])
+        mask=np.array([[True,True,True,True,True,False]])
+        self.assertEqual(_fill_d8(data,mask,mask&(data>=0),lambda:False),(3,2))
+        np.testing.assert_allclose(data,[[10,10,20,30,30,999]])
+        with self.assertRaisesRegex(ValueError,'sin conexión'):
+            _fill_d8(np.array([[1.,100.,-1]]),np.array([[True,False,True]]),
+                     np.array([[True,False,False]]),lambda:False)
+
+    def test_hec_310_km2(self):
+        from caumax_consulta.clark_time_area import group_area
+        from caumax_consulta.clark_engine import time_area_hec
+        edges,groups=group_area(dict(tc_h=1.,methods=['clark']),6.)
+        area=groups['clark']*3.10
+        np.testing.assert_allclose(edges,np.arange(11)/10)
+        np.testing.assert_allclose(groups['clark'],time_area_hec(3600,360))
+        np.testing.assert_allclose(area.round(2),[.14,.25,.33,.39,.44,.44,.39,.33,.25,.14])
+        self.assertAlmostEqual(area.sum(),3.10)
+        self.assertAlmostEqual(area[:5].sum(),1.55)
+
     def test_not_connected_rejected(self):
         with self.assertRaises(ValueError):
             read_travel_grid(self.raster('d8.tif',[[16,16],[1,0]]),self.a)

@@ -82,7 +82,10 @@ def export_run(parent,result,context,grid,storm_label,iso_counts,cancelled=lambd
                   time_convention='Hora local fija; caudal medio por intervalo; pico en centro del intervalo',
                   spatial_sampling=grid.po_sampling if grid else None,
                   po_grid_coverage_pct=grid.po_coverage_pct if grid else None,
-                  po_gap_fill_mm=grid.fallback_po_mm if grid else None,
+                  po_gap_fill_mm=None,
+                  po_gap_method='D8_mean' if grid and grid.po_filled_cells else None,
+                  po_filled_cells=grid.po_filled_cells if grid else 0,
+                  po_fill_rounds=grid.po_fill_rounds if grid else 0,
                   isochrones=iso_counts,amplitud_intervalos_min=group_minutes,
                   clark_hec_esquema='Distancia recta y cuantiles de la CDF teórica; no es una isocrona física' if 'clark' in methods else None,methods=summary)
         (stage/'simulacion.json').write_text(json.dumps(meta,ensure_ascii=False,indent=2,allow_nan=False),encoding='utf8')

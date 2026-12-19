@@ -191,16 +191,22 @@ class ClarkDialog(QDialog):
         self.count.setEditText('12');self.minutes.setEditText('5');self._by_count=False
         form.addWidget(self.manual_box,7,0,1,2)
         self.period_note=QLabel();self.period_note.setWordWrap(True);form.addWidget(self.period_note,8,0,1,2)
-        self.auto_end=QCheckBox('Incluir recesión automática (Tc + 10K)');self.auto_end.setChecked(True)
-        form.addWidget(self.auto_end,11,0,1,2)
+        form.addWidget(QLabel('Recesión'),11,0)
+        recession_row=QHBoxLayout()
+        self.recession_mode=QComboBox()
+        self.recession_mode.addItem('Tc + n · K',True)
+        self.recession_mode.addItem('Fin manual',False)
+        self.recession=QSpinBox();self.recession.setRange(0,9999)
+        self.recession.setSingleStep(1);self.recession.setValue(5)
+        self.recession.setToolTip('Multiplicador n de K. Tras la lluvia se añaden Tc + n · K y se completa el último paso.')
+        recession_row.addWidget(self.recession_mode,1);recession_row.addWidget(self.recession)
+        form.addLayout(recession_row,11,1)
         self.sim_end=QDateTimeEdit();self.sim_end.setCalendarPopup(True);self.sim_end.setDisplayFormat('dd/MM/yyyy HH:mm:ss')
         self.sim_end.setEnabled(False)
         self.sim_end.setToolTip('El fin manual se ajusta hacia arriba a un paso de cómputo completo.')
         form.addWidget(QLabel('Fin de simulación'),12,0);form.addWidget(self.sim_end,12,1)
-        self.fill_missing=QCheckBox('Completar huecos con el P₀ medio (opcional)')
-        self.fill_missing.setToolTip('Sólo para ModClark, y sólo si hay P₀ espacial válido. Se informa el porcentaje rellenado; no se modifica la capa de origen.')
-        form.addWidget(self.fill_missing,13,0,1,2)
-        form.setRowStretch(14,1)
+        self.modclark.setToolTip('Los huecos de P₀ se completan por rondas con la media de las vecinas D8 válidas de la cuenca.')
+        form.setRowStretch(13,1)
         inputs.addWidget(box,1)
         storm=QGroupBox('Pluviograma de entrada');s=QVBoxLayout(storm)
         self.storm_mode=QComboBox();self.storm_mode.addItem('Sintético · Pluviograma Bloques','synthetic')
@@ -266,7 +272,12 @@ class ClarkDialog(QDialog):
         area_page=QWidget();area_layout=QVBoxLayout(area_page);area_layout.setContentsMargins(2,2,2,2)
         area_controls=QHBoxLayout()
         self.area_mode=QComboBox();self.area_mode.addItem('Área acumulada (curva)',False);self.area_mode.addItem('Área por intervalo (columnas)',True)
-        self.area_amplitude=QSpinBox();self.area_amplitude.setRange(1,14400);self.area_amplitude.setValue(30);self.area_amplitude.setSuffix(' min')
+        self.area_amplitude=MinuteStep();self.area_amplitude.setDecimals(8)
+        self.area_amplitude.setLocale(self.tc.locale());self.area_amplitude.setRange(.01666667,60000000)
+        self.area_amplitude.setValue(5);self.area_amplitude.setSuffix(' min')
+        self.area_amplitude.setKeyboardTracking(False)
+        self.area_amplitude.setToolTip('Amplitud inicial del pluviograma. En Clark HEC, Aᵢ es la diferencia de áreas acumuladas entre dos isocronas.')
+        self.area_mode.setCurrentIndex(1);self.time_area_plot.set_histogram(True)
         area_controls.addWidget(self.area_mode);area_controls.addWidget(QLabel('Amplitud:'));area_controls.addWidget(self.area_amplitude);area_controls.addStretch()
         area_layout.addLayout(area_controls);area_layout.addWidget(area_panel,1)
         self.tabs.addTab(area_page,'Tiempo–área')
@@ -299,7 +310,7 @@ class ClarkDialog(QDialog):
             control.valueChanged.connect(self.invalidate)
         for control in (self.start,self.end):control.dateChanged.connect(self._period_changed)
         for control in (self.start_time,self.end_time):control.currentIndexChanged.connect(self._period_changed)
-        for control in (self.clark,self.clark_d8,self.modclark,self.fill_missing):control.toggled.connect(self.invalidate)
+        for control in (self.clark,self.clark_d8,self.modclark):control.toggled.connect(self.invalidate)
         self.rain_table.changed.connect(self.invalidate)
         self.rain_table.changed.connect(self._refresh_rain_preview)
         self.rain_clear.clicked.connect(lambda:self._schedule())
@@ -307,8 +318,8 @@ class ClarkDialog(QDialog):
         self.dt.valueChanged.connect(self.suggest_end)
         self.tc.valueChanged.connect(self._default_iso)
         self.sim_end.dateTimeChanged.connect(self.invalidate)
-        self.auto_end.toggled.connect(self.sim_end.setDisabled)
-        self.auto_end.toggled.connect(self.suggest_end)
+        self.recession_mode.currentIndexChanged.connect(self._recession_changed)
+        self.recession.valueChanged.connect(self.suggest_end)
         self._storm_mode_changed()
         self.refresh_context()
 
@@ -377,7 +388,6 @@ class ClarkDialog(QDialog):
         self.source_summary.setText(f'A = {_fmt(c.area/1e6,3)} km² · P₀ inicial = {_fmt(c.po_mean)} mm · NC equivalente = {cn} · {c.po_label} · cobertura {coverage}.\n{raster}{direction_note}. {c.raster_note}')
         self.storm_summary.setText(c.storm_label)
         self.run.setEnabled(c.po_mean is not None)
-        self.fill_missing.setChecked(False)
         self.modclark.setChecked(bool(c.po_path and c.directions))
         self.modclark.setEnabled(bool(c.po_path and c.directions))
         self.clark_d8.setEnabled(bool(c.directions))
@@ -471,6 +481,7 @@ class ClarkDialog(QDialog):
             if force or step!=self._rain_step:
                 self._rain_step=step
                 self.dt.setValue(step/60)
+                self.area_amplitude.setValue(step/60)
                 self._default_iso()
             note=f'{len(ends)} intervalos · {_fmt(ends[-1]/60,3)} min de lluvia'
             if manual and self._imported:note+=' · Fechas importadas'
@@ -548,16 +559,23 @@ class ClarkDialog(QDialog):
         ends,depths=self.rain_table.rain_data()
         return ends,depths,'Pluviograma real/manual'
 
+    def _recession_changed(self,*_):
+        automatic=self.recession_mode.currentData()
+        self.sim_end.setEnabled(not automatic)
+        self.recession.setEnabled(automatic)
+        self.suggest_end()
+        self.invalidate()
+
     def _simulation_end(self):
         start=self._instant()
-        target=(self.rain_table._ends[-1]+3600*(self.tc.value()+10*self._storage_hours())
-                if self.auto_end.isChecked() else (_datetime(self.sim_end)-start).total_seconds())
+        target=(self.rain_table._ends[-1]+3600*(self.tc.value()+self.recession.value()*self._storage_hours())
+                if self.recession_mode.currentData() else (_datetime(self.sim_end)-start).total_seconds())
         dt=self._step_seconds()
         return start+timedelta(seconds=math.ceil(target/dt-1e-10)*dt)
 
     def suggest_end(self,*_):
         if self._sync or self._error or not self.rain_table._ends:return
-        if self.auto_end.isChecked():
+        if self.recession_mode.currentData():
             try:self.sim_end.setDateTime(_qt_datetime(self._simulation_end()))
             except OverflowError:self.status.setText('Periodo de simulación demasiado largo.')
         self.invalidate()
@@ -601,12 +619,11 @@ class ClarkDialog(QDialog):
             ends,depths,label=self.storm_data()
             event=Event(self._instant(),self._simulation_end(),self._step_seconds(),ends,depths)
             event.compute_rain()
-            if not self.auto_end.isChecked():self.sim_end.setDateTime(_qt_datetime(event.end))
+            if not self.recession_mode.currentData():self.sim_end.setDateTime(_qt_datetime(event.end))
             if event.step_seconds>7200*r:
                 raise ValueError('Δt debe ser ≤ 2K. Reduzca el intervalo de cómputo.')
             self.invalidate()
             use_d8=bool(set(selected)&{'clark_d8','modclark'})
-            fallback=c.po_mean if self.fill_missing.isChecked() else None
             def work(task):
                 grid=None
                 options={}
@@ -615,7 +632,7 @@ class ClarkDialog(QDialog):
                     grid=read_travel_grid(c.directions,c.analysis,cancelled=task.isCanceled,progress=lambda v:task.setProgress(v*.35))
                     options.update(distances=grid.cells,cell_areas=grid.areas)
                     if 'modclark' in selected:
-                        read_po_grid(grid,c.po_path,cancelled=task.isCanceled,fallback_po=fallback)
+                        read_po_grid(grid,c.po_path,cancelled=task.isCanceled)
                         options['po_cells']=grid.po[grid.mask]
                 result=solve(event,c.area,tc,r,c.po_mean,selected,**options,
                              cancelled=task.isCanceled,progress=lambda v:task.setProgress(45+v*.55))
@@ -659,17 +676,22 @@ class ClarkDialog(QDialog):
         summary=' · '.join(f'{NAMES[m]} Qp={_fmt(v["peak_m3s"])} m³/s' for m,v in methods.items())
         warnings=[]
         if any(v['generated_m3']>0 and (v['storage_m3']+v['transit_m3'])/v['generated_m3']>.005 for v in methods.values()):
-            warnings.append('Recesión incompleta: queda volumen en almacenamiento/tránsito. Amplíe la fecha final.')
+            warnings.append('Recesión incompleta: queda volumen en almacenamiento/tránsito. Aumente la recesión o amplíe el fin de simulación.')
         if dt>r['tc_h']*360: warnings.append('Paso > Tc/10: compruebe sensibilidad temporal.')
         if self._grid is not None and self._grid.po_sampling:warnings.append(self._grid.po_sampling+'.')
         if self._context.po_coverage is not None and self._context.po_coverage<.999:warnings.append('El P₀ medio procede de cobertura parcial.')
         self.status.setText(f"Lluvia {_fmt(float(r['rain'].sum()))} mm · {summary}." + ('\n'+' '.join(warnings) if warnings else ' · Balance de masas comprobado.'))
         self.tabs.setCurrentIndex(0)
 
+    def _area_minutes(self):
+        minutes=self.area_amplitude.value()
+        if self._rain_step and abs(minutes-self._rain_step/60)<5.1e-9:return self._rain_step/60
+        return minutes
+
     def _render_area(self,*_):
         if self._result is None:return
         r=self._result
-        try:edges,grouped=group_area(r,self.area_amplitude.value())
+        try:edges,grouped=group_area(r,self._area_minutes())
         except ValueError as error:
             self.status.setText(str(error));return
         rows=[];area=r['area_m2']/1e6
@@ -678,7 +700,7 @@ class ClarkDialog(QDialog):
             for i,f in enumerate(values):
                 accum+=f
                 rows.append((NAMES[method],float(edges[i]),float(edges[i+1]),float(f*area),float(accum*area),float(accum*100)))
-        self.area_model.fill(['Método','Desde (h)','Hasta (h)','Área parcial (km²)','Área acumulada (km²)','Área acumulada (%)'],
+        self.area_model.fill(['Método','Desde (h)','Hasta (h)','Aᵢ parcial (km²)','Aₜ acumulada (km²)','Área acumulada (%)'],
                              len(rows),lambda i,j:rows[i][j])
         self.time_area_plot.set_result(r,edges,grouped)
         self._folder=None  # exported grouping must correspond to current amplitude
@@ -691,7 +713,7 @@ class ClarkDialog(QDialog):
         parent=QFileDialog.getExistingDirectory(self,'Carpeta de resultados de hidrogramas',default)
         if not parent:return
         r,c,g,label,count=self._result,self._context,self._grid,self._storm_label,self.iso.value()
-        group_minutes=self.area_amplitude.value()
+        group_minutes=self._area_minutes()
         def work(task):
             return export_run(parent,r,c,g,label,count,cancelled=task.isCanceled,group_minutes=group_minutes)
         def done(error,out=None):

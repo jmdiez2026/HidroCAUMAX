@@ -12,7 +12,7 @@ def group_area(result, amplitude_minutes):
     """Intervals [a,b), last closed; exact theoretical CDF or actual D8 cells."""
     tc=float(result['tc_h'])*3600
     width=max(1.,float(amplitude_minutes)*60)
-    n=max(1,math.ceil(tc/width))
+    n=max(1,math.ceil(tc/width-1e-10))
     if n>30000:raise ValueError('Aumente la amplitud de las clases.')
     edges=np.minimum(np.arange(n+1,dtype=float)*width,tc)
     edges[-1]=tc

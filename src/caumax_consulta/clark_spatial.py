@@ -22,7 +22,8 @@ class TravelGrid:
     po: np.ndarray | None = None
     po_coverage_pct: float | None = None
     po_sampling: str = ''
-    fallback_po_mm: float | None = None
+    po_filled_cells: int = 0
+    po_fill_rounds: int = 0
 
     @property
     def cells(self):
@@ -123,12 +124,45 @@ def read_travel_grid(directions_path,analysis,*,cancelled=lambda:False,progress=
     return TravelGrid(distances,mask,local,wkt,dx*dy)
 
 
-def read_po_grid(grid, source, *, cancelled=lambda:False, fallback_po=None):
-    """Clip/align P0 on the D8 grid, averaging only when reprojection is needed.
+def _fill_d8(data,mask,valid,cancelled):
+    """Synchronous D8 means. A round uses only cells valid before that round."""
+    missing=mask & ~valid
+    count=int(missing.sum())
+    if not count:return 0,0
+    if not valid.any():raise ValueError('No hay celdas válidas de P₀ dentro de la cuenca.')
+    h,w=mask.shape
+    rounds=0
+    while missing.any():
+        b._check_cancel(cancelled)
+        # Scan by strips to bound temporary storage even on large D8 grids.
+        changed=0
+        for first in range(0,h, max(1,250000//w)):
+            b._check_cancel(cancelled)
+            rows,cols=np.nonzero(missing[first:first+max(1,250000//w)])
+            if not rows.size:continue
+            rows+=first
+            total=np.zeros(rows.size);n=np.zeros(rows.size,dtype=np.uint8)
+            for dy in (-1,0,1):
+                for dx in (-1,0,1):
+                    if not (dy or dx):continue
+                    y=rows+dy;x=cols+dx
+                    ix=np.flatnonzero((y>=0)&(y<h)&(x>=0)&(x<w))
+                    ix=ix[valid[y[ix],x[ix]]]
+                    total[ix]+=data[y[ix],x[ix]]
+                    n[ix]+=1
+            use=n>0
+            data[rows[use],cols[use]]=total[use]/n[use]
+            missing[rows[use],cols[use]]=False
+            changed+=int(use.sum())
+        if not changed:
+            raise ValueError(f'Quedan {int(missing.sum())} celdas sin conexión D8 con P₀ válido. Revise la cobertura.')
+        valid=mask & ~missing
+        rounds+=1
+    return count,rounds
 
-    The native internal P0 generally shares the D8 grid. Missing target
-    cells are rejected unless the user explicitly authorises a mean fill.
-    """
+
+def read_po_grid(grid, source, *, cancelled=lambda:False):
+    """Align P₀ to the catchment and fill gaps locally without editing the source."""
     b._check_cancel(cancelled)
     ds=b._open_raster(source,'P₀ recortado')
     wkt=ds.GetProjectionRef()
@@ -147,13 +181,7 @@ def read_po_grid(grid, source, *, cancelled=lambda:False, fallback_po=None):
     data=aligned.GetRasterBand(1).ReadAsArray()
     valid=grid.mask&np.isfinite(data)&(data>=0)&(data!=NODATA)
     percent=100*int(valid.sum())/int(grid.mask.sum())
-    if not valid[grid.mask].all():
-        if fallback_po is None or not valid.any():
-            raise ValueError(f'P₀ válido en {percent:.2f} % de celdas D8: revise la fuente o autorice completar huecos con el P₀ medio.')
-        if not math.isfinite(fallback_po) or fallback_po < 0:
-            raise ValueError('P₀ de sustitución inválido.')
-        data[grid.mask&~valid]=fallback_po
-        grid.fallback_po_mm=float(fallback_po)
+    grid.po_filled_cells,grid.po_fill_rounds=_fill_d8(data,grid.mask,valid,cancelled)
     sr=osr.SpatialReference();sr.ImportFromWkt(wkt);sr.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
     target=osr.SpatialReference();target.ImportFromWkt(grid.wkt);target.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
     pgt=ds.GetGeoTransform()
@@ -165,9 +193,10 @@ def read_po_grid(grid, source, *, cancelled=lambda:False, fallback_po=None):
     grid.po_coverage_pct=percent
     grid.po_sampling=('Malla P₀ coincidente con D8' if equal else
                       'P₀ remuestreado por promedio espacial a la malla D8; se pierde variabilidad subcelda')
-    if grid.fallback_po_mm is not None:
-        grid.po_sampling += (f'; cobertura original D8 {percent:.2f} %, '
-                             f'huecos completados explícitamente con P₀={grid.fallback_po_mm:.2f} mm')
+    if grid.po_filled_cells:
+        coverage=f'{percent:.2f}'.replace('.',',')
+        grid.po_sampling += (f' · Cobertura original {coverage} % · {grid.po_filled_cells} celdas '
+                             f'con media de vecinas D8 ({grid.po_fill_rounds} rondas)')
     return grid
 
 
