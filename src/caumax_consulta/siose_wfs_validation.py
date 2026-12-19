@@ -9,9 +9,9 @@ from .siose_wfs import CATALOG, tagged, candidate_rules, default_rule, profile_s
 # Original synthesis for each class: applicability, distinguishing evidence.
 # CLC references are family identifiers in the Copernicus nomenclature.
 AUDIT = {
-111: ('111,112', 'Casco compacto: 11100 si predomina el sellado; 11200 si hay espacios permeables importantes.', 'Densidad de sellado, ortofoto; CLC 111 >80 %, 112 30–80 %.'),
-112: ('111,112', 'Ensanche con edificación abierta: 11200; una trama regular también puede estar intensamente sellada y corresponder a 11100.', 'Sellado observado; la geometría regular de las calles no basta.'),
-113: ('111,112', 'Urbanizaciones abiertas: 11200/11210/11220. CODIIGE distingue la conexión con el núcleo, no impone un porcentaje de sellado; 11100 si se demuestra alta densidad.', 'Sellado y función residencial; ortofoto/HRL.'),
+111: ('111,112', '11100 solo si el recinto presenta tejido residencial continuo y >80 % de sellado; 11200 si el sellado está entre 30–80 %. Casco describe morfología, no ese porcentaje.', 'Medir sellado en la geometría y fecha del WFS. CLC2018 111/112 es indicio 1:100.000 y no decide automáticamente.'),
+112: ('111,112', '11200 si el recinto presenta tejido residencial discontinuo y 30–80 % de sellado; 11100 solo si supera 80 %. La trama regular de ensanche no resuelve el umbral.', 'Medir sellado en la geometría y fecha del WFS. Ortofoto o HRL 2018 compatible; CLC2018 solo como contexto.'),
+113: ('111,112', '11200/11210/11220 comparten P₀ y requieren tejido residencial discontinuo con 30–80 % de sellado; 11100 solo si supera 80 %. La separación del núcleo no fija el sellado.', 'Medir sellado en la geometría y fecha del WFS. CLC2018 no distingue los subtipos españoles ni decide el cambio a 11100.'),
 114: ('141', 'Jardinería y vegetación urbana: 14100; no extender a un recinto deportivo ni a viales sellados.', 'Separar pavimento y pistas si constituyen componentes distintos.'),
 121: ('121,512', '12100-granjas para granjas con patios. 12100 si procede el perfil industrial o comercial. Separar agua de piscifactoría solo si se identifica.', 'Comprobar uso, sellado y agua. CLC 121 por sí solo no decide la fila.'),
 122: ('121,211,324', '12100/12120 para instalaciones forestales, sin el bosque anexo. 21100-viveros exige justificar un vivero de secano.', 'CLC 211 no basta. Comprobar uso, fecha y riego. El cero es del SNCZI histórico.'),

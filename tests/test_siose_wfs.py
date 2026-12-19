@@ -6,7 +6,7 @@ import json
 import unittest
 from osgeo import ogr,osr,gdal
 from caumax_consulta.siose_wfs import (CATALOG,FORMAT,tagged,default_rule,candidate_rules,parse_page,inventory,bounds_for,
-    profile_status,choice_reason,needs_justification)
+    profile_status,choice_reason,needs_justification,CONTEXT_ONLY)
 from caumax_consulta.siose_ar import RULES,make_cover,propose,candidate_keys,read_inventory
 from caumax_consulta.internal_po import compute_internal_po
 
@@ -58,6 +58,8 @@ class WfsTests(unittest.TestCase):
             self.assertTrue(AUDIT[c][1] and AUDIT[c][2])
         self.assertEqual(profile_status(tagged(130)),'stable')
         self.assertIn('11100',candidate_rules(tagged(113)))
+        for code in (111,112,113):
+            self.assertIn(tagged(code),CONTEXT_ONLY)
         self.assertIn('12110',candidate_rules(tagged(171)))
         self.assertNotIn('21100-viveros',candidate_rules(tagged(210)))
         self.assertIn('21100-viveros',candidate_rules(tagged(122)))

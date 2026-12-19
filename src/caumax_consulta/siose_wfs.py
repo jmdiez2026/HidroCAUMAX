@@ -48,6 +48,9 @@ def is_wfs_code(code): return int(code) >= OFFSET
 # nor a SIGPAC declaration proves irrigation at observation, species
 # or the internal makeup of a mosaic. Keep context for human review.
 CONTEXT_ONLY = {
+    tagged(111): 'La morfología de casco no cuantifica el sellado. CLC2018 111/112 es contexto de una unidad 1:100.000, no medición del recinto WFS.',
+    tagged(112): 'La trama de ensanche no cuantifica el sellado. CLC2018 111/112 es contexto de una unidad 1:100.000, no medición del recinto WFS.',
+    tagged(113): 'La separación del núcleo no cuantifica el sellado. CLC2018 111/112 no distingue 11200, 11210 y 11220 en el recinto WFS.',
     tagged(121): 'Verificar patios, naves y sellado. Las dos filas 12100 tienen distinto P₀. Separar el agua solo si está identificada.',
     tagged(122): 'CLC 211 no acredita un vivero de secano. Justificar su elección. Excluir el bosque anexo.',
     tagged(231): 'Comprobar el riego efectivo del cítrico en la fecha de observación. Ser regable no acredita riego.',

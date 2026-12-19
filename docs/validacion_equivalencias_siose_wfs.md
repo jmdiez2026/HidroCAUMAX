@@ -28,24 +28,24 @@ Orden de P₀ en los rangos: A / B / C / D, mm. «Inicial» indica una hipótesi
 - Familias CLC: 111,112. Inicial: 11100. Estado: Condicionada.
 - Alternativas SNCZI: 11100, 11200.
 - P₀ <3 %: 1–24 / 1–14 / 1–8 / 1–6; ≥3 %: 1–24 / 1–14 / 1–8 / 1–6.
-- Decisión: Casco compacto: 11100 si predomina el sellado; 11200 si hay espacios permeables importantes.
-- Evidencia: Densidad de sellado, ortofoto; CLC 111 >80 %, 112 30–80 %.
+- Decisión: 11100 solo si el recinto presenta tejido residencial continuo y más del 80 % de sellado. 11200 si el sellado está entre 30 y 80 %. Casco describe morfología, no ese porcentaje.
+- Evidencia: Medir el sellado en la geometría y fecha del WFS. CLC2018 111/112 es un indicio 1:100.000 y no decide automáticamente.
 
 ### 112 · Ensanche
 
 - Familias CLC: 111,112. Inicial: 11200. Estado: Condicionada.
 - Alternativas SNCZI: 11200, 11100.
 - P₀ <3 %: 1–24 / 1–14 / 1–8 / 1–6; ≥3 %: 1–24 / 1–14 / 1–8 / 1–6.
-- Decisión: Ensanche con edificación abierta: 11200; una trama regular también puede estar intensamente sellada y corresponder a 11100.
-- Evidencia: Sellado observado; la geometría regular de las calles no basta.
+- Decisión: 11200 si el recinto presenta tejido residencial discontinuo y 30–80 % de sellado. 11100 solo si supera el 80 %. La trama regular de ensanche no resuelve el umbral.
+- Evidencia: Medir el sellado en la geometría y fecha del WFS. Ortofoto o HRL 2018 compatible. CLC2018 se conserva como contexto.
 
 ### 113 · Discontinuo
 
 - Familias CLC: 111,112. Inicial: 11200. Estado: Condicionada.
 - Alternativas SNCZI: 11200, 11210, 11220, 11100.
 - P₀ <3 %: 1–24 / 1–14 / 1–8 / 1–6; ≥3 %: 1–24 / 1–14 / 1–8 / 1–6.
-- Decisión: Urbanizaciones abiertas: 11200/11210/11220. CODIIGE distingue la conexión con el núcleo, no impone un porcentaje de sellado; 11100 si se demuestra alta densidad.
-- Evidencia: Sellado y función residencial; ortofoto/HRL.
+- Decisión: 11200/11210/11220 comparten P₀ y requieren tejido residencial discontinuo con 30–80 % de sellado. 11100 solo si supera el 80 %. La separación del núcleo no fija el sellado.
+- Evidencia: Medir el sellado en la geometría y fecha del WFS. CLC2018 no distingue los subtipos españoles ni decide el cambio a 11100.
 
 ### 114 · Zona verde urbana
 

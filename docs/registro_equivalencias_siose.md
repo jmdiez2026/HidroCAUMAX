@@ -357,4 +357,47 @@ Con la base 1.0.203 se reprodujo el solape completo de CLC2018 331 sobre observa
 - [Ensayos de ráster](../tests/test_siose_wfs_auxiliary.py) para las once candidaturas de las tres clases, al 2 % y al 3 %, en A–D. Una mezcla declarada de 50 % de 351 y 50 % de 352 supervisado como 33120 produce 83,5/80/79/78 mm y mantiene el 100 % de cobertura. Datos sintéticos.
 - Siete comprobaciones PyQGIS satisfactorias. [Flujo WFS](../tests/check_siose_wfs_auto.py) normal, `--bare`, `--wetland`, `--water`, `--forestry`, `--conflict` y [cambio de MDT](../tests/check_siose_automatic_mdt.py). En `--bare`, 352 con CLC 331 da 2 mm provisionales a 25 m y al reabrir sin red a 5 m, aun simulando una antigua recomendación automática 33120 en el registro portable. Se adaptó la función de simulación al nuevo argumento de progreso incorporado en v1.0.203.
 - [Excel v3](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.xlsx) con seis celdas de validación actualizadas y cotejo con las 46 clases web, 178 alternativas web, 46 fichas, 62 coberturas nativas y 179 alternativas nativas. [PDF v3](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.pdf) actualizado en p. 6, con las otras 30 páginas idénticas al renderizar. No cambia la versión base impresa.
-- Próximo conjunto propuesto para CODIIGE 111, 112 y 113. Separar grado de sellado, tejido discontinuo, jardines y espacios abiertos con criterios geométricos y temáticos verificables.
+- El conjunto siguiente revisa CODIIGE 111, 112 y 113. Separa grado de sellado, tejido discontinuo, jardines y espacios abiertos con criterios geométricos y temáticos verificables.
+
+## 19/12/2026 · CODIIGE 111, 112 y 113 · Casco, ensanche y tejido discontinuo
+
+Base [0287e30](https://github.com/jmdiez2026/HidroCAUMAX/commit/0287e30126bf0bfa50d8b723fbdb3d10bf7ad0fa), versión 1.0.208. Los ficheros de equivalencias no cambiaron desde la lectura inicial de 1.0.205. La revisión se limita a la equivalencia de usos urbanos y a su sensibilidad tabular. No se realiza contraste empírico con cuencas ni con el ráster MITECO.
+
+### Significado de las tres clases
+
+| WFS 2017 | Definición CODIIGE decisiva | Fila inicial | Estado |
+|---|---|---|---|
+| 111 casco | Trama consolidada irregular, viales estrechos, pocas zonas verdes y edificios entre medianeras que suelen formar manzanas compactas | 11100 | Condicionada. La morfología hace plausible el tejido continuo, pero no mide el porcentaje impermeable. |
+| 112 ensanche | Planeamiento regular, viales más anchos y mayor superficie verde que el casco. Puede contener edificios aislados o entre medianeras y no tiene por qué formar manzanas compactas | 11200 | Condicionada. La regularidad no determina si el sellado supera el 80 %. |
+| 113 discontinuo | Planeamiento regular de extrarradio. Se distingue del ensanche por conectar con casco-ensanche mediante una vía | 11200 | Condicionada. La separación espacial no fija el sellado ni distingue 11200, 11210 y 11220. |
+
+Las definiciones proceden de [IDEE, CODIIGE-CT v2.4, anexo B, pp. 46–47](https://www.idee.es/resources/documentos/Guia_transformacion_CODIIGE-CT.pdf#page=46). CODIIGE describe forma urbana y posición. No establece los umbrales de impermeabilización de CLC.
+
+[Copernicus CLC 111](https://land.copernicus.eu/content/corine-land-cover-nomenclature-guidelines/html/index-clc-111.html) exige más del 80 % de elementos impermeables y uso predominantemente residencial. La guía advierte que debe considerarse la superficie real bajo las copas. [CLC 112](https://land.copernicus.eu/content/corine-land-cover-nomenclature-guidelines/html/index-clc-112.html) abarca 30–80 % de elementos impermeables en un patrón discontinuo con vegetación y suelo desnudo. Sus reglas incluyen generalización y una unidad cartográfica mínima de 25 ha. Por ello, que un polígono WFS esté completamente dentro de un CLC 111 o 112 no prueba el porcentaje de ese polígono detallado.
+
+El [modelo SIOSE AR](https://www.siose.es/modelo-de-datos-ar) conserva cubiertas y porcentajes en su base relacional. Las [tablas y rótulos nativos](https://www.siose.es/web/guest/rotulos-ar) distinguen edificación, zonas verdes artificiales, pavimento o sellado, otras construcciones, suelo no edificado y zona abierta. Esas fracciones permiten una reconstrucción más detallada cuando están disponibles. El WFS armonizado distribuye códigos CODIIGE y sus porcentajes de mosaico, sin recuperar automáticamente la composición nativa interna de cada clase urbana.
+
+### Evidencia admisible y decisión
+
+La evidencia suficiente debe corresponder a la geometría estudiada y a una fecha compatible con SIOSE AR 2017. Puede proceder de cubiertas nativas con porcentajes o de una medición de superficie impermeable. [Copernicus HRL Imperviousness 2018](https://land.copernicus.eu/en/products/high-resolution-layer-imperviousness/imperviousness-density-2018) ofrece densidad aproximada de sellado de 0–100 % a 10 m y 100 m. Para usarla como apoyo debe hacerse una estadística zonal sobre el polígono WFS, controlar píxeles de borde y documentar fecha y cobertura. Esta consulta no está automatizada en la versión revisada. La ortofoto permite supervisión visual, pero no se convierte en porcentaje por el color de un WMS.
+
+CLC2018 sigue almacenado como indicio de familia. Ya no puede cambiar por sí solo 111 a 11200 ni 112/113 a 11100. Las propuestas iniciales se mantienen hasta que el usuario aporta evidencia. Los subtipos 11200, 11210 y 11220 tienen igual P₀ histórico, aunque su significado cartográfico sea distinto.
+
+### Sensibilidad de P₀ y norma conservada
+
+Valores en mm por A/B/C/D según [Guía SNCZI, anejo II, tabla 2](https://www.miteco.gob.es/content/dam/miteco/es/agua/publicaciones/guia_snczi_baja_optimizada_tcm30-422920.pdf). No dependen de la banda de pendiente en estas filas.
+
+| Perfil | <3 % | ≥3 % |
+|---|---|---|
+| 11100 tejido urbano continuo | 1 / 1 / 1 / 1 | 1 / 1 / 1 / 1 |
+| 11200, 11210 y 11220 | 24 / 14 / 8 / 6 | 24 / 14 / 8 / 6 |
+
+Confundir continuo y discontinuo modifica localmente P₀ en 23/13/7/5 mm para A/B/C/D. El efecto medio de cuenca es esa diferencia multiplicada por la fracción afectada. Es sensibilidad teórica de la tabla, no error observado. La [actualización 5.2-IC de 2018](https://www.boe.es/buscar/doc.php?id=BOE-A-2018-7489) no enumera cambios para estas filas. Se conserva la tabla histórica SNCZI sin sustituirla silenciosamente.
+
+### Pruebas y continuación
+
+- Se reproduce con geometría sintética el solape completo de CLC2018 111 y 112 sobre cada código 111–113. El indicio y las candidaturas compatibles se conservan, pero la propuesta no cambia y el estado continúa provisional.
+- Los cuatro grupos A–D y las dos bandas de pendiente se comprueban para 11100, 11200, 11210 y 11220. Las geometrías y el 100 % del área se mantienen.
+- Superadas 66 pruebas de SIOSE, reglas internas y equivalencias, más 12 pruebas del componente común en los diálogos IC-5.2 y SNCZI. Las comprobaciones son sintéticas y documentales. No constituyen validación hidrológica empírica.
+- [Excel v3](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.xlsx) actualiza nueve celdas de resumen y validación. [PDF v3](HidroCAUMAX_Equivalencias_SIOSE_WFS_v3.pdf) actualiza la p. 2 y conserva las otras 30 páginas idénticas al renderizar. La portada mantiene la versión base impresa.
+- Próximo conjunto propuesto para 140, 150, 171 y 172. Distinguir dotaciones, asentamientos agrícolas, infraestructuras de suministro, residuos, fracción sellada y balsas identificadas.

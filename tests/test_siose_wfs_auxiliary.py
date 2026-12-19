@@ -164,6 +164,44 @@ class AuxiliaryTests(unittest.TestCase):
                 self.assertEqual(refined[0],original[0])
                 self.assertEqual(sum(refined[2].values()),10000.)
 
+    def test_urban_clc_family_does_not_determine_polygon_sealing(self):
+        defaults={111:'11100',112:'11200',113:'11200'}
+        expected={
+            (111,'111'):['11100'],(111,'112'):['11200'],
+            (112,'111'):['11100'],(112,'112'):['11200'],
+            (113,'111'):['11100'],(113,'112'):['11200','11210','11220'],
+        }
+        for code in (111,112,113):
+            original=inv([('x',self.one,[(code,1.)])])
+            for family in ('111','112'):
+                with self.subTest(code=code,family=family):
+                    refined=refine_inventory(original,{'auxiliary_clc2018':data([(family,self.one)])},self.analysis)
+                    key=refined[1]['x'][0][0]
+                    info=context_info(key)
+                    self.assertEqual(info['candidate_rules'],expected[(code,family)])
+                    rule,note=recommend(key[0],info)
+                    self.assertEqual(rule,defaults[code])
+                    self.assertIn('sellado',note)
+                    self.assertIn('CLC2018 '+family,note)
+                    self.assertEqual(decision_status(key[0],rule,note),'provisional')
+                    self.assertEqual(decision_status(key[0],rule,'Auxiliar WFS · CLC2018 '+family),'provisional')
+                    self.assertEqual(refined[0],original[0])
+                    self.assertEqual(sum(refined[2].values()),10000.)
+
+    def test_urban_profiles_four_soil_groups_and_slope_bands(self):
+        from caumax_consulta.siose_wfs import candidate_rules
+        from caumax_consulta.siose_ar import RULES
+        profiles={'11100':[1,1,1,1], '11200':[24,14,8,6],
+                  '11210':[24,14,8,6], '11220':[24,14,8,6]}
+        for code in (111,112,113):
+            original=inv([('x',self.one,[(code,1.)])])
+            for rule in candidate_rules(tagged(code)):
+                with self.subTest(code=code,rule=rule):
+                    expected=profiles[rule]
+                    self.assertEqual(list(RULES[rule].flat.values),expected)
+                    self.assertEqual(list(RULES[rule].steep.values),expected)
+                    self._check_four_groups(original,{(tagged(code),()):rule},((.5,expected),(.75,expected)))
+
     def test_bare_terrain_profiles_at_slope_boundary(self):
         from caumax_consulta.siose_wfs import candidate_rules
         from caumax_consulta.siose_ar import RULES

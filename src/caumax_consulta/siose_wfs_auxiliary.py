@@ -228,7 +228,9 @@ def recommend(code, info):
         # Keep the original context signature for portable, supervised choices.
         detail=(info or {}).get('detail')
         context=f' Indicio para revisión: {detail}.' if detail else ''
-        if code in (tagged(121),tagged(122)):
+        if code in (tagged(111),tagged(112),tagged(113)):
+            issue='Grado de sellado del recinto sin verificar'
+        elif code in (tagged(121),tagged(122)):
             issue='Tipo de instalación sin verificar'
         elif code in (tagged(231),tagged(232),tagged(235)):
             issue='Régimen hídrico sin verificar'
