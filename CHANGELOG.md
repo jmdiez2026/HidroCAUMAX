@@ -1,3 +1,10 @@
+# HidroCAUMAX 1.0.246 · Eje de caudal y tabla compacta en comparación (19/12/2026)
+
+- En «Comparar hidrogramas», el título del eje vertical pasa a ser «Caudal (m³/s)», dispuesto verticalmente.
+- Las marcas del eje Y se generan con intervalos numéricos adaptativos y mayor densidad. Las etiquetas son enteras o muestran un decimal como máximo.
+- La tabla conserva los encabezados y reduce sus anchos. Los caudales se muestran con un máximo de dos decimales, sin ceros finales; se evita estirar las columnas hasta ocupar todo el ancho disponible.
+- Se mantiene la comparación temporal original, sin interpolación ni modificación de los hidrogramas.
+
 # HidroCAUMAX 1.0.245 · Gráfica tiempo-área y botones de exportación/QGIS (19/12/2026)
 
 - La gráfica Tiempo–área incorpora eje vertical «Área (km²)», divisiones enteras adaptativas y una densidad mayor de marcas. El eje horizontal etiqueta el centro de cada intervalo/columna, con valores enteros o un decimal como máximo.

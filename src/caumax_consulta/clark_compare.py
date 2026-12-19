@@ -53,6 +53,23 @@ def read_hydrographs(path):
 
 
 def _fmt(v,n=3):return f'{v:.{n}f}'.replace('.',',')
+def _fmt_compact(v,n=2):
+    text=f'{float(v):.{n}f}'.replace('.',',')
+    return text.rstrip('0').rstrip(',') if ',' in text else text
+def _axis_fmt(v):return _fmt_compact(v,1)
+def _nice_step(target):
+    if not math.isfinite(target) or target<=0:return 1.
+    exponent=10.**math.floor(math.log10(target))
+    scaled=target/exponent
+    nice=next((v for v in (1.,1.5,2.,2.5,3.,4.,5.,6.,7.5,10.) if v>=scaled),10.)
+    return nice*exponent
+def _axis_ticks(maximum):
+    step=_nice_step(maximum/7.)
+    ratio=maximum/step
+    nearest=round(ratio)
+    count=nearest if nearest>0 and abs(ratio-nearest)<=.01 else math.ceil(ratio)
+    count=max(1,count)
+    return [i*step for i in range(count+1)]
 
 
 class ComparePlot(QWidget):
@@ -68,7 +85,7 @@ class ComparePlot(QWidget):
         if self.selected!=row:self.selected=row;self.update()
 
     def set_minutes(self,v):self.minutes=v;self.update()
-    def _rect(self):return QRectF(62,35,max(1,self.width()-86),max(1,self.height()-74))
+    def _rect(self):return QRectF(76,35,max(1,self.width()-100),max(1,self.height()-74))
 
     def mouseMoveEvent(self,event):
         if not self.series or not len(self.axis):return
@@ -94,11 +111,15 @@ class ComparePlot(QWidget):
             p.drawText(self.rect(),Qt.AlignCenter,'Cargue uno o dos hidrogramas.csv guardados.');return
         r=self._rect();seconds=max(len(s.discharge)*s.step for s in self.series)
         ymax=max(.01,max(float(s.discharge.max()) for s in self.series))
-        p.setPen(QColor('#344e61'));p.drawText(QPointF(r.left(),13),'Caudal de escorrentía directa (m³/s)')
-        for k in range(5):
-            y=r.bottom()-r.height()*k/4
+        ticks=_axis_ticks(ymax);ytop=max(ymax,ticks[-1])
+        for value in ticks:
+            y=r.bottom()-r.height()*value/ytop
             p.setPen(QPen(QColor('#e1e9ed'),1));p.drawLine(QPointF(r.left(),y),QPointF(r.right(),y))
-            p.setPen(QColor('#344e61'));p.drawText(QRectF(0,y-9,56,18),Qt.AlignRight|Qt.AlignVCenter,_fmt(ymax*k/4,2))
+            p.setPen(QColor('#344e61'));p.drawText(QRectF(18,y-9,50,18),Qt.AlignRight|Qt.AlignVCenter,_axis_fmt(value))
+        p.save();p.translate(10,r.center().y());p.rotate(-90)
+        p.setPen(QColor('#344e61'))
+        p.drawText(QRectF(-r.height()/2,-9,r.height(),18),Qt.AlignCenter,'Caudal (m³/s)')
+        p.restore()
         n=max(1,math.ceil(seconds/(60*self.minutes)))
         stride=max(1,math.ceil(n*62/r.width()))
         for i in range(0,n+1,stride):
@@ -112,7 +133,7 @@ class ComparePlot(QWidget):
             color=QColor(('#145eaa','#307dc3')[k]);style=Qt.SolidLine if k==0 else Qt.DashLine
             path=QPainterPath()
             for i,(t,q) in enumerate(zip(s.times,s.discharge)):
-                pt=QPointF(r.left()+r.width()*t/seconds,r.bottom()-r.height()*q/ymax)
+                pt=QPointF(r.left()+r.width()*t/seconds,r.bottom()-r.height()*q/ytop)
                 if i:path.lineTo(pt)
                 else:path.moveTo(pt)
             p.setPen(QPen(color,2.2,style));p.drawPath(path)
@@ -139,7 +160,12 @@ class ComparisonPanel(QWidget):
         self.plot=ComparePlot();layout.addWidget(self.plot,2);self.step.valueChanged.connect(self.plot.set_minutes)
         self.table=QTableWidget(0,3);self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.setHorizontalHeaderLabels(['Tiempo (h)','Caudal 1 (m³/s)','Caudal 2 (m³/s)'])
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch);layout.addWidget(self.table,1)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
+        self.table.horizontalHeader().setDefaultSectionSize(105)
+        self.table.horizontalHeader().setMinimumSectionSize(75)
+        self.table.horizontalHeader().setStretchLastSection(False)
+        self.table.verticalHeader().setDefaultSectionSize(self.table.fontMetrics().height()+4)
+        layout.addWidget(self.table,1)
         self.plot.rowHovered.connect(self.select_row)
         self.table.currentCellChanged.connect(lambda row,*_:self.plot.set_row(row))
 
@@ -168,12 +194,13 @@ class ComparisonPanel(QWidget):
         self.plot.set_series(series,axis)
         self.table.clearContents();self.table.setRowCount(len(axis))
         for i,t in enumerate(axis):
-            self.table.setItem(i,0,QTableWidgetItem(_fmt(t/3600,4)))
+            self.table.setItem(i,0,QTableWidgetItem(_fmt_compact(t/3600,4)))
             for k,s in enumerate(self.slots):
                 if s is None:continue
                 j=int(round(t/s.step-.5))
                 if 0<=j<len(s.discharge) and math.isclose((j+.5)*s.step,t,abs_tol=.001):
-                    self.table.setItem(i,k+1,QTableWidgetItem(_fmt(s.discharge[j])))
+                    self.table.setItem(i,k+1,QTableWidgetItem(_fmt_compact(s.discharge[j],2)))
+        for col,width in enumerate((105,112,112)):self.table.setColumnWidth(col,width)
         info=[f'{i+1} · {s.name} ({s.start:%d/%m/%Y %H:%M}; Δt={s.step:g} s) · {Path(s.path).parent.name}'
               for i,s in enumerate(self.slots) if s is not None]
         self.message.setText(' | '.join(info) if info else 'Cargue dos hidrogramas. Comparación por tiempo transcurrido, sin interpolación.')
