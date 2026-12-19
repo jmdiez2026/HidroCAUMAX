@@ -42,7 +42,7 @@ def install(w):
     w.po_siose_coverage_label.hide()
     w.siose_widget=box=Clc2000Widget(w)
     box.setObjectName('HidroCAUMAXSioseAR')
-    box.setTitle('Usos del suelo SIOSE AR')
+    box.setTitle('Usos del suelo SIOSE-AR (1:1.000-5.000)')
     box.transparency.slider.setObjectName('HidroCAUMAXTransparencySioseAR')
     box.transparency.slider.setAccessibleName('Transparencia de SIOSE AR')
     box.clip_button.setToolTip('Consultar polígonos y porcentajes del WFS oficial SIOSE AR 2017 y recortar a la cuenca.')
@@ -726,6 +726,9 @@ class SioseControls:
             self.box.transparency.bind(kind,self.project,layer)
         if kind!='ring':
             self.parent.iface.setActiveLayer(layer)
+        node=self.project.layerTreeRoot().findLayer(layer.id())
+        if node is not None:
+            node.setExpanded(False)
 
     def wms(self):
         from .clc2000_wms import _uri

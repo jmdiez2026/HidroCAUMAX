@@ -167,6 +167,9 @@ class Clc2000Controller(QObject):
             activate = getattr(self.dialog.iface, 'setActiveLayer', None)
             if callable(activate):
                 activate(layer)
+            node = self.project.layerTreeRoot().findLayer(layer.id())
+            if node is not None:
+                node.setExpanded(False)
         except RuntimeError as error:
             self._notify(str(error))
 

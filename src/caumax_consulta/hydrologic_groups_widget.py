@@ -31,6 +31,9 @@ class HydrologicGroupsWidget(QWidget):
         self.igme_exclusions = ''
         self.dual = ()
         self.checks = {}
+        self.heading_widgets = {}
+        self.heading_labels = {}
+        self.heading_info = {}
         self.buttons = QButtonGroup(self)
         self.buttons.setExclusive(True)
         outer = QVBoxLayout(self)
@@ -40,13 +43,15 @@ class HydrologicGroupsWidget(QWidget):
         pair.setSpacing(6)
         outer.addLayout(pair)
         for key, title, source, url in (
-                ('igme', 'Grupos hidrológicos IGME-Permeabilidad', 'IGME · Mapa de permeabilidades 1:200.000', IGME_SOURCE),
-                ('hysogs', 'Grupos hidrológicos HYSOGs', 'HYSOGs250m · ORNL DAAC', HYSOGS_SOURCE)):
+                ('igme', 'Grupos hidrológicos IGME-Permeabilidad (1:200.000)', 'IGME · Mapa de permeabilidades 1:200.000', IGME_SOURCE),
+                ('hysogs', 'Grupos hidrológicos HYSOGs (250x250m)', 'HYSOGs250m · ORNL DAAC', HYSOGS_SOURCE)):
             card = QWidget(self)
             col = QVBoxLayout(card)
             col.setContentsMargins(0, 0, 0, 0)
             col.setSpacing(2)
-            heading = QHBoxLayout()
+            heading_widget = QWidget(card)
+            self.heading_widgets[key] = heading_widget
+            heading = QHBoxLayout(heading_widget)
             heading.setContentsMargins(0, 0, 0, 0)
             heading.setSpacing(3)
             check = QCheckBox(card)
@@ -55,15 +60,17 @@ class HydrologicGroupsWidget(QWidget):
             check.setObjectName('HidroCAUMAXSoilMethod_' + key)
             self.buttons.addButton(check)
             self.checks[key] = check
-            label = QLabel(title, card)
+            label = QLabel(title, heading_widget)
+            self.heading_labels[key] = label
             label.setWordWrap(True)
             label.setStyleSheet('font-weight: bold;')
             label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
             heading.addWidget(check, 0, Qt.AlignVCenter)
             heading.addWidget(label, 1)
             from .po_soil_widget import info_button
-            heading.addWidget(info_button(card,key), 0, Qt.AlignVCenter)
-            col.addLayout(heading)
+            self.heading_info[key] = info_button(heading_widget,key)
+            heading.addWidget(self.heading_info[key], 0, Qt.AlignVCenter)
+            col.addWidget(heading_widget,0)
             box = QGroupBox(card)
             controls = QVBoxLayout(box)
             controls.setContentsMargins(6, 4, 6, 5)
@@ -83,7 +90,8 @@ class HydrologicGroupsWidget(QWidget):
                 self.igme_transparency = LayerTransparency(box, 'IGMEGroups', 38)
                 controls.addWidget(self.igme_transparency)
             controls.addWidget(source_link(box, source, url))
-            col.addWidget(box)
+            controls.addStretch(1)
+            col.addWidget(box,1)
             pair.addWidget(card, 1)
         self.result = QGroupBox('Grupos hidrológicos del suelo', self)
         res = QVBoxLayout(self.result)
@@ -115,6 +123,27 @@ class HydrologicGroupsWidget(QWidget):
         for check in self.checks.values():
             check.toggled.connect(lambda checked: self.refresh() if checked else None)
         self.checks['igme'].setChecked(True)
+        self.fit_headings()
+
+    def resizeEvent(self,event):
+        super().resizeEvent(event)
+        self.fit_headings()
+
+    def fit_headings(self):
+        # Both maps keep aligned controls, even when the longer IGME title
+        # or its source link wraps at narrower dialogue widths.
+        if len(self.heading_widgets)!=2:
+            return
+        available=max(1,(self.width()-6)//2)
+        height=0
+        for key,label in self.heading_labels.items():
+            check=self.checks[key]
+            info=self.heading_info[key]
+            text_width=max(1,available-check.sizeHint().width()-info.width()-6)
+            height=max(height,label.heightForWidth(text_width),check.sizeHint().height(),info.height())
+        for heading in self.heading_widgets.values():
+            if heading.minimumHeight()!=height or heading.maximumHeight()!=height:
+                heading.setFixedHeight(height)
 
     def set_method(self, method):
         if method in self.checks and not self.checks[method].isChecked():

@@ -1,3 +1,13 @@
+# HidroCAUMAX 1.0.209 · Escalas, plegado y orden de la cartografía de referencia (19/12/2026)
+
+- Los encabezados de usos del suelo identifican SIOSE-AR (1:1.000-5.000) y CLC2000 (1:100.000).
+- Los encabezados de grupos hidrológicos identifican HYSOGs (250x250m) e IGME-Permeabilidad (1:200.000).
+- Las capas WMS de CLC2000 y las capas de SIOSE AR se abren plegadas en el árbol de capas de QGIS. Los recortes CLC ya se añadían plegados; se mantiene su comportamiento.
+- El grupo de cartografía de referencia de HidroCAUMAX se sitúa inmediatamente debajo de CAUMAX_CAPAS, conservando el orden de las demás capas.
+- Google Satellite se carga únicamente a petición del usuario, no al incorporar la cartografía de referencia.
+- Los diálogos nativos de consulta de capas y caudales máximos y de método racional incorporan el botón de minimizar, sin alterar sus campos ni su modalidad.
+- Se conserva el orden interno, la sincronización de las casillas y las dimensiones de los botones Recortar. No cambia el cálculo hidrológico.
+
 # HidroCAUMAX 1.0.208 · Resoluciones de las cuatro fuentes de P₀ (19/12/2026)
 
 - Las casillas muestran MITECO 500x500m, AdrlBallesteros 100x100m, HidroCAUMAX CLC 25x25m e HidroCAUMAX SIOSE-AR-5x5m, seguidas de la resolución dinámica del MDT activo.

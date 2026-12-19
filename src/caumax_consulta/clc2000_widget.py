@@ -65,7 +65,7 @@ class Clc2000Widget(QGroupBox):
     wms_requested = pyqtSignal(str)
 
     def __init__(self, parent=None):
-        super().__init__('Usos del suelo CLC2000', parent)
+        super().__init__('Usos del suelo CLC2000 (1:100.000)', parent)
         self.setObjectName('HidroCAUMAXClc2000')
         self._layout = QGridLayout(self)
         self._layout.setContentsMargins(6, 4, 6, 5)

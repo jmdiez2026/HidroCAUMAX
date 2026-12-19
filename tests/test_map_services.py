@@ -386,7 +386,7 @@ class ReferenceLayerTests(unittest.TestCase):
             layer_factory=self.layer_factory).added, 0)
 
 
-    def test_repeat_moves_existing_block_above_caumax_without_recreating_layers(self):
+    def test_repeat_moves_existing_block_below_caumax_without_recreating_layers(self):
         self.load()
         references, groups = self.groups()
         references.setName('Referencias renombradas')
@@ -421,7 +421,7 @@ class ReferenceLayerTests(unittest.TestCase):
             self.assertTrue(loader.load())
         manager.assert_not_called()
         self.assertEqual(self.requests, [])
-        self.assertIs(root.children()[root.children().index(official)-1], references)
+        self.assertIs(root.children()[root.children().index(official)+1], references)
         self.assertEqual([node.name() for node in official.children()], ['Red10km2', 'Ríos'])
         self.assertEqual([n for n in root.children() if n is not references], root_nodes)
         self.assertEqual(references.name(), 'Referencias renombradas')
@@ -431,27 +431,27 @@ class ReferenceLayerTests(unittest.TestCase):
         self.assertTrue(groups['agroclima'].itemVisibilityChecked())
         self.assertTrue(groups['snczi'].isMutuallyExclusive())
         self.assertEqual([node.itemVisibilityChecked() for node in groups['snczi'].children()], [False, False, True])
-        self.assertEqual(root.customLayerOrder(), [result] + reference_order + [native[0], outside, native[1]])
+        self.assertEqual(root.customLayerOrder(), [result, native[0], outside, native[1]] + reference_order)
         self.assertEqual({key: self.project.mapLayer(key) for key in layers}, layers)
         self.assertEqual(self.canvas.extent(), before_extent)
         self.assertEqual(self.canvas.mapSettings().destinationCrs(), before_crs)
         self.assertEqual(self.project.crs().authid(), 'EPSG:4326')
 
-    def test_new_block_is_above_caumax_with_collapsed_inactive_entries(self):
+    def test_new_block_is_below_caumax_with_collapsed_inactive_entries(self):
         root = self.project.layerTreeRoot()
         official = root.addGroup('CAUMAX_CAPAS')
         native = QgsVectorLayer('LineString?crs=EPSG:25830', 'Red10km2', 'memory')
         self.project.addMapLayer(native, False); official.addLayer(native)
         root.setCustomLayerOrder([native]); root.setHasCustomLayerOrder(True)
         self.load()
-        references = root.children()[root.children().index(official)-1]
+        references = root.children()[root.children().index(official)+1]
         self.assertEqual(references.customProperty(maps.ROOT_PROPERTY), 'v1')
         self.assertEqual(official.children()[0].name(), 'Red10km2')
         self.assertFalse(references.isExpanded())
         self.assertTrue(references.itemVisibilityChecked())
         self.assertTrue(all(not n.isExpanded() and not n.itemVisibilityChecked() for n in references.children()))
         self.assertTrue(all(not n.isExpanded() and not n.itemVisibilityChecked() for n in references.findLayers()))
-        self.assertEqual(root.customLayerOrder()[-1], native)
+        self.assertEqual(root.customLayerOrder()[0], native)
         self.assertEqual(len(root.customLayerOrder()), self.total + 1)
 
     def test_later_services_respect_the_users_expansion_of_the_reference_group(self):
@@ -465,6 +465,7 @@ class ReferenceLayerTests(unittest.TestCase):
         self.assertTrue(group.isExpanded())
 
     def test_google_xyz_is_outside_reference_group_hidden_and_repeat_keeps_visibility(self):
+        self.assertNotIn(maps.GOOGLE_SERVICE, maps.REFERENCE_SERVICES)
         services = (maps.WMS_SERVICES[0], maps.GOOGLE_SERVICE, maps.WMS_SERVICES[1])
         report = maps.load_reference_layers(self.project, services=services, layer_factory=self.layer_factory)
         self.assertEqual((report.added, report.failed), (5, 0))
@@ -725,7 +726,7 @@ class ReferenceLayerTests(unittest.TestCase):
 
     def test_remove_follows_ownership_after_moves_duplicates_and_renaming_preserving_foreign_content(self):
         loader = self.make_loader()
-        satellite = next(service for service in maps.REFERENCE_SERVICES if service.service_id == 'google_satellite')
+        satellite = maps.GOOGLE_SERVICE
         services = (maps.WMS_SERVICES[0], satellite)
         maps.load_reference_layers(self.project, services=services, layer_factory=self.layer_factory)
         root = self.project.layerTreeRoot()

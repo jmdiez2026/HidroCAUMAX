@@ -373,7 +373,7 @@ WEATHER_SERVICE = GroupedRasterServiceSpec('meteorology','Meteorología',
     description='Últimas observaciones disponibles en la zona del mapa; fecha/hora UTC incluida. '
                 'Actualizar Meteorología para obtener una nueva observación y zona.')
 
-REFERENCE_SERVICES = ((AEMET_SERVICE, FLOOD_EXTENT_SERVICE, WMS_SERVICES[0], GOOGLE_SERVICE)
+REFERENCE_SERVICES = ((AEMET_SERVICE, FLOOD_EXTENT_SERVICE, WMS_SERVICES[0])
                       + WMS_SERVICES[1:-1] + (HYSOGS_SERVICE, WMS_SERVICES[-1],
                                               PO_CAUMAX_SERVICE, PO_SERVICE, CLIMATE_SERVICE, WEATHER_SERVICE, R_SERVICE))
 
@@ -696,7 +696,7 @@ def _bind_collapsed_groups(group):
 
 
 def _root_group(project, create=True):
-    """Place the reference block immediately above CAUMAX_CAPAS at root level."""
+    """Place the reference block immediately below CAUMAX_CAPAS at root level."""
     root = project.layerTreeRoot()
     group = next((item for item in root.findGroups(recursive=True)
                   if item.customProperty(ROOT_PROPERTY, '') == 'v1'), None)
@@ -708,9 +708,9 @@ def _root_group(project, create=True):
     if official is group:
         official = None
     target = root
-    position = target.children().index(official) if official is not None else 0
+    position = target.children().index(official) + 1 if official is not None else 0
     placed = (group is not None and group.parent() is target and
-              target.children().index(group) == (position - 1 if official is not None else 0))
+              target.children().index(group) == position)
     current = list(root.customLayerOrder()) if root.hasCustomLayerOrder() else None
     if group is None:
         group = target.insertGroup(position, ROOT_TITLE)
@@ -772,8 +772,9 @@ def _root_group(project, create=True):
         others = [layer for layer in current if layer.id() not in reference_ids]
         native_ids = ({node.layerId() for node in official.findLayers()} - reference_ids
                       if official is not None else set())
+        native_positions = [i for i, layer in enumerate(others) if layer.id() in native_ids]
         index = (0 if official is None else
-                 next((i for i, layer in enumerate(others) if layer.id() in native_ids), None))
+                 (native_positions[-1] + 1 if native_positions else None))
         if index is not None:
             updated = others[:index] + references + others[index:]
             if root.customLayerOrder() != updated:

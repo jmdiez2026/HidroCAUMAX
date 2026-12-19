@@ -79,6 +79,7 @@ def _show_layer(project, layer):
     if node is None:
         node = project.layerTreeRoot().addLayer(layer)
     node.setItemVisibilityCheckedParentRecursive(True)
+    node.setExpanded(False)
     layer.triggerRepaint()
 
 

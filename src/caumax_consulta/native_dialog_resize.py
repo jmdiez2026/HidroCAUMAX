@@ -307,11 +307,27 @@ def _compact_button(button):
     button.setMaximumHeight(height)
 
 
+def _set_native_window_flags(dialog, flags):
+    """Update the frame without closing the existing dialog or losing its state."""
+    if dialog.windowFlags() == flags:
+        return
+    visible, position, state = dialog.isVisible(), dialog.pos(), dialog.windowState()
+    dialog.setWindowFlags(flags)
+    dialog.move(position)
+    dialog.setWindowState(state)
+    if visible:
+        dialog.show()
+
+
 def make_native_dialog_resizable(dialog):
     """Use the native window frame, with the layout determining the minimum."""
     previous_size = dialog.size()
     layout = dialog.layout()
+    # QDialog normally omits the native minimize button. Add it without
+    # changing modality, ownership, the native controls or their connections.
+    flags = dialog.windowFlags() | Qt.WindowMinimizeButtonHint | Qt.WindowSystemMenuHint | Qt.WindowCloseButtonHint
     if _is_rational_dialog(dialog):
+        _set_native_window_flags(dialog, flags)
         keep_rational_dialog_native(dialog)
         return
 
@@ -329,13 +345,7 @@ def make_native_dialog_resizable(dialog):
         layout.activate()
 
     fixed_flags = Qt.MSWindowsFixedSizeDialogHint | Qt.FramelessWindowHint
-    if dialog.windowFlags() & fixed_flags:
-        visible = dialog.isVisible()
-        position = dialog.pos()
-        dialog.setWindowFlags(dialog.windowFlags() & ~fixed_flags)
-        dialog.move(position)
-        if visible:
-            dialog.show()
+    _set_native_window_flags(dialog, flags & ~fixed_flags)
     dialog.resize(previous_size)
     from .dialog_edge_resize import install_dialog_edge_resize
     install_dialog_edge_resize(dialog, margin=6, corners_only=False)

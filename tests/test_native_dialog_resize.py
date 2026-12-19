@@ -145,6 +145,33 @@ class NativeDialogResizeTests(unittest.TestCase):
         self.assertEqual(coordinate.text(), '500123,45')
         self.assertEqual(method.currentIndex(), 1)
 
+    def test_native_consultation_and_rational_can_minimize_without_losing_inputs(self):
+        for module, name in (
+                ('maxflowdialog', 'MaxFlowDialog'),
+                ('interpolatedmaxflowdialog', 'InterpolatedMaxFlowDialog'),
+                ('rationalmethoddialog', 'RationalMethodDialog'),
+                ('layers', 'LayersDialog')):
+            with self.subTest(dialog=name):
+                cls = type(name, (QDialog,), {'__module__': 'caumax.' + module})
+                flags = Qt.Dialog | Qt.WindowTitleHint | Qt.WindowCloseButtonHint
+                dialog, coordinate, method, button = self.make_dialog(flags, cls)
+                dialog.show()
+                self.app.processEvents()
+                make_native_dialog_resizable(dialog)
+                self.app.processEvents()
+                self.assertTrue(dialog.windowFlags() & Qt.WindowMinimizeButtonHint)
+                self.assertTrue(dialog.windowFlags() & Qt.WindowCloseButtonHint)
+                dialog.showMinimized()
+                self.app.processEvents()
+                self.assertTrue(dialog.isMinimized())
+                dialog.showNormal()
+                self.app.processEvents()
+                self.assertFalse(dialog.isMinimized())
+                self.assertEqual(coordinate.text(), '500123,45')
+                self.assertEqual(method.currentIndex(), 1)
+                self.assertTrue(dialog.isVisible())
+                dialog.close()
+
     def test_filter_changes_only_native_dialogs_already_open_or_shown_while_started(self):
         native_maxflow = type('MaxFlowDialog', (QDialog,), {'__module__': 'caumax.maxflowdialog'})
         native_rational = type('RationalMethodDialog', (QDialog,),
