@@ -42,6 +42,53 @@ class RationalCompactSectionsTests(unittest.TestCase):
         self.app.processEvents()
         return self.controller.river_toggle
 
+    def _new_rational_form(self):
+        self.dialog.basinCalc = None
+        self.dialog.txtArea.clear()
+        self.dialog.txtResultFlow.clear()
+        self.dialog.txtResultReturnPeriod.clear()
+        self.dialog.chkOrdinaryMaxFlood.setChecked(False)
+
+    def test_new_rational_form_defaults_to_25_only_once(self):
+        self._new_rational_form()
+        combo = self.dialog.comboReturnPeriod
+        self.assertEqual(combo.currentText(), '100')
+        self.install()
+        self.assertEqual(combo.currentText(), '25')
+        self.assertFalse(self.dialog.chkOrdinaryMaxFlood.isChecked())
+        self.assertEqual(self.dialog.txtResultFlow.text(), '')
+        combo.setCurrentText('50')
+        self.assertEqual(combo.currentText(), '50')
+        self.install()
+        self.assertEqual(combo.currentText(), '50')
+        self.controller.dispose()
+        self.install()
+        self.assertEqual(combo.currentText(), '50')
+
+    def test_preexisting_result_keeps_return_period(self):
+        # The fixture contains an existing calculation at T=100.
+        self.install()
+        self.assertEqual(self.dialog.comboReturnPeriod.currentText(), '100')
+        self.assertEqual(self.dialog.txtResultReturnPeriod.text(), '100')
+        self.assertEqual(self.dialog.txtResultFlow.text(), '25.08')
+
+    def test_mco_selection_is_not_reset(self):
+        self._new_rational_form()
+        self.dialog.chkOrdinaryMaxFlood.setChecked(True)
+        self.install()
+        self.assertTrue(self.dialog.chkOrdinaryMaxFlood.isChecked())
+        self.assertEqual(self.dialog.comboReturnPeriod.currentText(), '100')
+
+    def test_restored_period_after_attach_is_not_reset(self):
+        self._new_rational_form()
+        self.install()
+        self.assertEqual(self.dialog.comboReturnPeriod.currentText(), '25')
+        # Project restoration sets the saved period after its native window is attached.
+        with QSignalBlocker(self.dialog.comboReturnPeriod):
+            self.dialog.comboReturnPeriod.setCurrentText('100')
+        self.install()
+        self.assertEqual(self.dialog.comboReturnPeriod.currentText(), '100')
+
     def test_initially_folded_and_native_zoom_works_after_mouse_or_keyboard_expansion(self):
         river, zoom = self.dialog.comboRiverName, self.dialog.btnZoomToRiverName
         river.setCurrentIndex(1)

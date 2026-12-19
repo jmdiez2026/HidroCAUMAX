@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.218 · Periodo de retorno inicial y validación real SIOSE-AR (19/12/2026)
+
+- Método Racional: T=25 años al inicializar una consulta nueva. Se conserva cualquier cálculo activo, periodo elegido posteriormente, selección MCO y valores de un proyecto recuperado.
+- Validación del WFS real IGN con el código publicado de paginación v2: 138 polígonos descargados, 135 recortados y 100 % de cobertura en una ventana geográfica de 0,05097 km². Se recuperó la descarga frente a seis HTTP 503 mediante teselas y paginación adaptativa. El cálculo de control P₀ a 25 m con MDT plano y grupo C sintéticos produjo cobertura válida completa; no constituye un P₀ de una cuenca hidrográfica real. Pendiente comprobar una cuenca completa con MDT y grupos reales.
+
 # HidroCAUMAX 1.0.217 · Margen de dibujo en la revisión de incendios (19/12/2026)
 
 - El visor de supervisión amplía el marco un 20 % por cada lado de la malla, con un mínimo relativo al lado mayor para formas estrechas. Se admiten vértices de polígonos fuera del ráster, en el margen visual gris oscuro más claro. La selección se recorta a la malla original y excluye píxeles sin observación; no cambia el buffer geográfico, las dimensiones del GeoTIFF, la georreferenciación ni el cálculo de las superficies.

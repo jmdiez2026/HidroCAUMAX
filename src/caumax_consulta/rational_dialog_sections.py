@@ -48,10 +48,48 @@ _WRAPPED_VARIABLE_LABELS = frozenset({
 })
 
 
+_DEFAULT_PERIOD_ATTRIBUTE = '_hidrocaumax_initial_return_period'
+DEFAULT_RETURN_PERIOD = '25'
+
+
+def initialise_return_period(dialog):
+    """Set T=25 once on a fresh native rational form; preserve existing studies."""
+    combo = getattr(dialog, 'comboReturnPeriod', None)
+    if not isinstance(combo, QComboBox) or getattr(dialog, _DEFAULT_PERIOD_ATTRIBUTE, False):
+        return
+    setattr(dialog, _DEFAULT_PERIOD_ATTRIBUTE, True)
+    ordinary = getattr(dialog, 'chkOrdinaryMaxFlood', None)
+    if ordinary is not None and ordinary.isChecked():
+        return
+    # The plugin also attaches to dialogs that were already open when enabled.
+    # A calculation or a restored result must never get a different return period.
+    if getattr(getattr(dialog, 'basinCalc', None), 'basinCells', None) is not None:
+        return
+    for name in ('txtArea', 'txtResultFlow'):
+        field = getattr(dialog, name, None)
+        value = field.text().strip() if field is not None else ''
+        if not value:
+            continue
+        try:
+            if float(value.replace(',', '.')) != 0:
+                return
+        except ValueError:
+            return
+    if combo.isEditable() and combo.lineEdit().isModified():
+        return
+    # Use the real native control and its existing signals, not a second value.
+    index = combo.findText(DEFAULT_RETURN_PERIOD)
+    if index >= 0:
+        combo.setCurrentIndex(index)
+    elif combo.isEditable():
+        combo.setEditText(DEFAULT_RETURN_PERIOD)
+
+
 class RationalCompactSections(QObject):
     def __init__(self, dialog):
         super().__init__(dialog)
         self.dialog = dialog
+        initialise_return_period(dialog)
         self._disposed = False
         self._river = None
         self._spacers = []
