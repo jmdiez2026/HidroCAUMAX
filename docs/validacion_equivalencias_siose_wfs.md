@@ -1,6 +1,6 @@
 # Validación documental de la equivalencia SIOSE AR — CLC — SNCZI
 
-**HidroCAUMAX · matriz v3 iniciada en 1.0.192; revisión 19/12/2026 sobre 1.0.225.**
+**HidroCAUMAX · matriz v3 iniciada en 1.0.192; revisión 19/12/2026 sobre 1.0.227.**
 
 La fuente WFS INSPIRE proporciona el código CODIIGE de cada componente y su porcentaje en el mosaico. Se comprueba cada clase de cubierta frente a las definiciones IDEE y CLC internacionales; se conservan las filas y valores de P₀ básico de la tabla 2 del anejo II de la Guía SNCZI. La equivalencia de un código es distinta de la determinación de un grupo hidrológico del suelo. No se modifica la clasificación A–D en esta revisión.
 
@@ -180,16 +180,16 @@ Orden de P₀ en los rangos: A / B / C / D, mm. «Inicial» indica una hipótesi
 - Familias CLC: 221. Inicial: 22100. Estado: Perfil coincidente.
 - Alternativas SNCZI: 22100, 22110, 22120.
 - P₀ <3 %: 75 / 34 / 19 / 14; ≥3 %: 62 / 28 / 15 / 10.
-- Decisión: 22100/22110/22120 comparten el P₀ tabulado para viñedos; no inventar un ajuste por riego.
-- Evidencia: El manejo de calles y cubierta vegetal puede modificar la escorrentía real fuera de la tabla.
+- Decisión: 22100/22110/22120 comparten P₀. No inferir régimen ni manejo. CLC 221 admite abandono reciente con alineación conservada.
+- Evidencia: Comprobar estructura, estado y fecha; una cubierta de calles o un cambio de uso no se deduce del CODIIGE.
 
 ### 234 · Olivar
 
 - Familias CLC: 223. Inicial: 22300. Estado: Perfil coincidente.
 - Alternativas SNCZI: 22300, 22310, 22320.
 - P₀ <3 %: 75 / 34 / 19 / 14; ≥3 %: 62 / 28 / 15 / 10.
-- Decisión: 22300/22310/22320 comparten el P₀ tabulado para olivos; no inventar ajuste por riego.
-- Evidencia: La cubierta de calles y manejo afectan al comportamiento real, no al perfil SNCZI.
+- Decisión: 22300/22310/22320 comparten P₀. No inferir régimen ni manejo. CLC 223 excluye olivares abandonados (323 o 322 en norte ibérico).
+- Evidencia: Comprobar estado, formación actual, geometría y fecha; no traducir abandono en labor herbácea.
 
 ### 235 · Otros cultivos leñosos
 

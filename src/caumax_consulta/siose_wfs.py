@@ -130,6 +130,8 @@ WATER_GUIDANCE = {
     tagged(114): '14100 representa el jardín urbano funcional, no solo el césped. Pueden existir caminos y estanques asociados; no deducir compactación, riego o sellado ni extenderlo a un recinto deportivo.',
     tagged(130): '12110 corresponde al uso industrial identificado. No mide la fracción sellada; distinguir instalaciones, patios y zonas verdes, y verificar la cubierta de instalaciones abandonadas.',
     tagged(162): '12300 es el perfil funcional portuario. CLC 123 puede incluir dársenas por generalización. Separar agua solo por una cubierta identificada y su fracción o geometría; no aplicar cero a todo el puerto.',
+    tagged(233): '22100/22110/22120 tienen el mismo P₀. No inferir riego, laboreo, cubierta de calles ni abandono. 221 admite viñedo recientemente abandonado con estructura reconocible; comprobar cubierta y fecha si cambió.',
+    tagged(234): '22300/22310/22320 tienen el mismo P₀. No inferir riego o cubierta de calles. Si se acredita abandono, revisar formación actual (323 o 322 en el norte ibérico); no convertir automáticamente en tierra de labor.',
     tagged(413): 'Verificar influencia marina. El humedal interior comparte los 2 mm de la marisma.',
     tagged(414): 'Salina de evaporación. Revisar abandono y recolonización. No inferir extracción minera.',
     tagged(512): 'Distinguir lago o laguna continental de laguna costera. Verificar conexión marina.',

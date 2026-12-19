@@ -213,6 +213,56 @@ class AuxiliaryTests(unittest.TestCase):
         mixed=inv([('x',self.one,[(320,.6),(330,.4)])])
         self.assertEqual(refine_inventory(mixed,{'auxiliary_clc2018':data([('333',self.one)])},self.analysis),mixed)
 
+    def test_vine_olive_profile_equivalence_and_abandonment(self):
+        from caumax_consulta.siose_wfs import candidate_rules, profile_status, has_user_evidence
+        from caumax_consulta.siose_wfs_auxiliary import recommend
+        from caumax_consulta.siose_ar import candidate_keys
+        from caumax_consulta.siose_ar_dialog import write_approved_po, read_approved_rules
+        import json
+        crop=([75,34,19,14],[62,28,15,10])
+        for c, native, rules in ((233,231,('22100','22110','22120')),
+                                 (234,232,('22300','22310','22320'))):
+            wfs=tagged(c)
+            self.assertEqual(set(candidate_rules(wfs)),set(rules))
+            self.assertEqual(profile_status(wfs),'stable')
+            rule,note=recommend(wfs,None)
+            self.assertEqual(rule,rules[0])
+            self.assertIn('cubierta de calles',note)
+            self.assertFalse(has_user_evidence(note))
+            original=inv([('x',self.one,[(c,1.)])])
+            for rule in rules:
+                self._check_four_groups(original,{(wfs,()):rule},((.5,crop[0]),(.75,crop[1])))
+            key=(native,(38,))
+            original=({'x':(bytes(self.one.ExportToWkb()),10000.)},
+                      {'x':[(key,1.)]},{key:10000.},10000.)
+            vectors={'22100':crop,'32100':([80,35,17,10],[53,23,14,9]),
+                     '32200':([76,34,22,16],)*2,'32210':([76,34,22,16],)*2,
+                     '32300':([60,24,14,10],)*2,'32311':([75,34,22,16],)*2,
+                     '32312':([60,24,14,10],)*2,'32400':([75,34,22,16],)*2,
+                     '23100-abandonados':([58,25,12,7],[24,14,8,6])}
+            for rule in candidate_keys(key):
+                flat,steep=vectors[rule]
+                self._check_four_groups(original,{key:rule},((.5,flat),(.75,steep)))
+                with TemporaryDirectory() as folder:
+                    target=Path(folder)/'po.tif'
+                    with self.assertRaisesRegex(ValueError,'justificación'):
+                        write_approved_po(None,None,None,None,original,None,{key:rule},{key:''},
+                                          target,0,lambda:False)
+                    self.assertFalse(target.exists())
+            with TemporaryDirectory() as folder:
+                path=Path(folder)/'legacy.json'
+                path.write_text(json.dumps({'rules':[{'coverage':native,'attributes':[38],
+                    'rule':'21100-abandonadas','proposed_rules':['21100-abandonadas'],'justification':''}]}))
+                _,saved,notes=read_approved_rules(path)
+                self.assertEqual(saved[key],'21100-abandonadas')
+                with self.assertRaisesRegex(ValueError,'justificación'):
+                    write_approved_po(None,None,None,None,original,None,saved,notes,
+                                      Path(folder)/'po.tif',0,lambda:False)
+        mixed=inv([('x',self.one,[(233,.6),(234,.4)])])
+        self.assertEqual(refine_inventory(mixed,{'auxiliary_clc2018':data([('323',self.one)])},self.analysis),mixed)
+        self._check_four_groups(mixed,{(tagged(233),()):'22100',(tagged(234),()):'22300'},
+                                ((.5,crop[0]),(.75,crop[1])),fractional=True)
+
     def test_grass_shrub_profiles_four_groups(self):
         from caumax_consulta.siose_wfs import candidate_rules
         from caumax_consulta.siose_ar import RULES

@@ -108,6 +108,12 @@ VEGETATION_GUIDANCE = {
 }
 
 
+VINE_OLIVE_GUIDANCE = {
+    231: 'Viñedo nativo: 22100/22110/22120 comparten P₀; 31/32 identifica el régimen, no el manejo de calles. Con 38 o DA22, confirmar alineación conservada o cubierta actual antes de asignar fila.',
+    232: 'Olivar nativo: 22300/22310/22320 comparten P₀; 31/32 indica régimen, no cubierta de calles. Con 38 o DA22, verificar matorral esclerófilo (323) o mesófilo norte ibérico (322); no convertir en labor abandonada.',
+}
+
+
 SALT_GUIDANCE = ('423 nativo · justificar salina de evaporación 42200 o extracción de sal a cielo abierto '
                  '13100. Revisar abandono y cubierta actual. No extrapolar al subsuelo.')
 
@@ -126,6 +132,17 @@ RAIL_GUIDANCE = ('145 nativo · vías de tren y terreno asociado. 12200 para ví
 
 def crop_group(key):
     return key[3] if len(key)>3 else None
+
+
+def abandoned_vine_olive(key):
+    # Native woody crop type, only when component attributes identify abandonment.
+    cov, attrs = key[:2]
+    crop = crop_group(key)
+    if 38 not in attrs and crop != 22:
+        return None
+    if cov == 200 and crop in (10,15):
+        cov = PERMANENT[crop]
+    return cov if cov in VINE_OLIVE_GUIDANCE else None
 
 
 def conflicts(key):
@@ -178,6 +195,15 @@ def propose(key):
     if conflicts(key):
         return [], None
     crop = crop_group(key)
+    woody = abandoned_vine_olive(key)
+    if woody == 231:
+        # CLC 221 includes recently abandoned vineyards retaining alignments.
+        # Subsequent cover needs observation; a former crop is not a present cover.
+        return ['22100','32100','32200','32210','32300','32311','32312','32400','23100'], None
+    if woody == 232:
+        # CLC 223 excludes abandoned olive groves: 323 or northern Iberian 322.
+        # Other conversions remain available with a documented manual override.
+        return ['32300','32311','32312','32200','32210'], None
     if 43 in flags or 45 in flags:
         return ['32400','32410','32420','32430','33300'], None
     if 44 in flags:
@@ -244,6 +270,8 @@ def candidate_keys(key):
     crop = crop_group(key)
     if not codes or '33400' in codes:
         return codes
+    if abandoned_vine_olive(key):
+        return ['23100-abandonados' if c == '23100' else c for c in codes]
     if (38 in attrs or crop == 22) and set(codes) == {'21100','23100'}:
         return [c + ('-abandonadas' if c == '21100' else '-abandonados') for c in codes]
     if (43 in attrs or 45 in attrs) and '32400' in codes:

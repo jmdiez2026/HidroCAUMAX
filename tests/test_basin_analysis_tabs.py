@@ -442,6 +442,35 @@ class BasinAnalysisTabTests(unittest.TestCase):
                 self.assertEqual(notes[mine],reason)
                 self.assertEqual(decision_status(mine[0],selected[mine],notes[mine]),'supervisada')
 
+    def test_siose_abandoned_woody_review_in_both_modes(self):
+        from caumax_consulta.siose_ar_dialog import review
+        from qgis.PyQt.QtWidgets import QDialog, QTableWidget, QDialogButtonBox, QMessageBox
+        key=(232,(38,))
+        inventory=({}, {}, {key:10000.},10000.)
+        reason='Ejemplo sintético: matorral esclerófilo, ortofoto 2017, geometría comprobada'
+        def inspect(dlg):
+            table=dlg.findChild(QTableWidget)
+            box,field=table.cellWidget(0,3),table.cellWidget(0,5)
+            self.assertIsNone(box.currentData())
+            box.setCurrentIndex(box.findData('32200'))
+            self.assertTrue(field.property('required'))
+            field.setText('Formación mesófila')
+            box.setCurrentIndex(box.findData('32300'))
+            self.assertEqual(field.text(),'')
+            with patch.object(QMessageBox,'warning'):
+                dlg.findChild(QDialogButtonBox).button(QDialogButtonBox.Ok).click()
+                self.assertNotEqual(dlg.result(),QDialog.Accepted)
+            field.setText(reason)
+            dlg.findChild(QDialogButtonBox).button(QDialogButtonBox.Ok).click()
+            return dlg.result()
+        for dialog in self.dialogs:
+            with self.subTest(source=dialog.query.source_kind),patch.object(QDialog,'exec_',inspect):
+                notes={}
+                selected=review(dialog,inventory,notes,approved={key:'21100-abandonadas'},
+                    prior_reasons={key:''})
+                self.assertEqual(selected,{key:'32300'})
+                self.assertEqual(notes[key],reason)
+
     def test_siose_grass_shrub_review_in_both_modes(self):
         from caumax_consulta.siose_ar_dialog import review
         from caumax_consulta.siose_wfs import tagged

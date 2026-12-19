@@ -8,7 +8,7 @@ from qgis.PyQt.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFileDial
 from qgis.core import QgsApplication, QgsTask
 from .siose_ar import make_cover, propose, RULES, NAMES, ATTRS, CROPS, POOL_GUIDANCE, SALT_GUIDANCE, GREEN_GUIDANCE, RAIL_GUIDANCE, candidate_keys, conflicts, crop_group
 from .po_soil import calculate as calculate_soil, inputs as soil_inputs, normalise_choice
-from .siose_ar import VEGETATION_GUIDANCE
+from .siose_ar import VEGETATION_GUIDANCE, VINE_OLIVE_GUIDANCE, abandoned_vine_olive
 from .siose_wfs import (is_wfs_code, name as wfs_name, default_rule, needs_justification,
     profile_status, OFFSET, UNCONFIRMED_PREFIXES, AUTO_PREFIXES, CONTEXT_ONLY, WATER_GUIDANCE,
     has_user_evidence, decision_status, decision_note)
@@ -23,7 +23,7 @@ def _isolate_rule_note(box, field, coverage):
         nonlocal previous
         current = box.currentData()
         drafts[previous] = field.text()
-        if (coverage in (102, 105, 145, 300, 301, 320, 423, OFFSET+123, OFFSET+163, OFFSET+320, OFFSET+330) or coverage in WATER_GUIDANCE
+        if (coverage in (102, 105, 145, 231, 232, 300, 301, 320, 423, OFFSET+123, OFFSET+163, OFFSET+320, OFFSET+330) or coverage in WATER_GUIDANCE
                 or any(k in ('21100-viveros', '32400-empantanadas') for k in (previous, current))):
             field.setText(drafts.get(current, ''))
         previous = current
@@ -75,6 +75,9 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
             info.append(WATER_GUIDANCE[cov])
         if cov in VEGETATION_GUIDANCE:
             info.append(VEGETATION_GUIDANCE[cov])
+        woody = abandoned_vine_olive(key)
+        if woody or cov in VINE_OLIVE_GUIDANCE:
+            info.append(VINE_OLIVE_GUIDANCE[woody or cov])
         if cov == 102:
             info.append(GREEN_GUIDANCE)
         if cov == 105:
@@ -98,7 +101,7 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
         # a user's choice. Preserve explicit hypotheses and documented edits.
         if cov in CONTEXT_ONLY and (not prior.strip() or prior.startswith(AUTO_PREFIXES)):
             saved=None
-        if not wfs and needs_justification(cov, saved) and not has_user_evidence(prior):
+        if not wfs and (woody or needs_justification(cov, saved)) and not has_user_evidence(prior):
             saved=None  # A previous choice is not proof of the specific functional site.
         default = saved or (recommend(cov,context)[0] if wfs else propose(key)[1])
         if wfs and needs_justification(cov) and not has_user_evidence((prior_reasons or {}).get(key,'')):
@@ -124,7 +127,7 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
         preview = QLabel()
         def refresh(_index, combo=box, label=preview, field=note, proposed=keys, source=key, guidance=audit_tip):
             value = combo.currentData()
-            required = bool(value and (source[0] in (105, 423) or value not in proposed or value == '33400' or 47 in source[1] or needs_justification(source[0],value)))
+            required = bool(value and (source[0] in (105, 423) or value not in proposed or value == '33400' or 47 in source[1] or abandoned_vine_olive(source) or needs_justification(source[0],value)))
             field.setProperty('required', required)
             field.setPlaceholderText(('Fuente y fecha del incendio' if value == '33400' or source[0]==OFFSET+353 or 47 in source[1] else 'Justificar elección')
                                      if required else ('Fuente de la decisión (opcional)' if is_wfs_code(source[0]) else 'Observaciones'))
@@ -138,6 +141,11 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
                 guidance = VEGETATION_GUIDANCE[source[0]]
             if required and (source[0] in VEGETATION_GUIDANCE or source[0] in (OFFSET+320, OFFSET+330)):
                 field.setPlaceholderText('Formación, cobertura, fuente y fecha')
+            woody = abandoned_vine_olive(source)
+            if woody:
+                guidance = VINE_OLIVE_GUIDANCE[woody]
+                if value != '33400' and 47 not in source[1]:
+                    field.setPlaceholderText('Cubierta actual, fecha y fuente')
             if source[0] == 102:
                 guidance = GREEN_GUIDANCE
                 if value == '14210':
@@ -171,7 +179,7 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
         table.setCellWidget(i,4,preview)
         if default:
             box.setCurrentIndex(box.findData(default))
-        _isolate_rule_note(box, note, cov)
+        _isolate_rule_note(box, note, woody or cov)
         table.setCellWidget(i,3,box)
     table.resizeColumnsToContents()
     table.setColumnWidth(0, 175)
@@ -195,6 +203,9 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
                 if field.property('required') and not has_user_evidence(field.text()):
                     table.scrollToItem(table.item(i,0))
                     field.setFocus()
+                    if abandoned_vine_olive(key) and 47 not in key[1]:
+                        QMessageBox.warning(dlg,'P₀',f'Fila {i+1}. Justifique la cubierta actual, la fecha y la fuente del cultivo abandonado.')
+                        return
                     if key[0] == 423:
                         QMessageBox.warning(dlg,'P₀',f'Fila {i+1}. Justifique la explotación salinera y la fecha.')
                         return
@@ -296,6 +307,8 @@ def write_approved_po(analysis, dem, soil, path, inside, ring, selected, reasons
     reasons=dict(reasons)
     for key,value in selected.items():
         note=reasons.get(key,'')
+        if abandoned_vine_olive(key) and not has_user_evidence(note):
+            raise ValueError('Falta la justificación de la cubierta actual del cultivo leñoso abandonado en Ajustar uso.')
         if key[0] == 423 and not has_user_evidence(note):
             raise ValueError('Justifique la explotación salinera en Ajustar uso.')
         if key[0] == 105 and not has_user_evidence(note):
@@ -370,6 +383,8 @@ def read_approved_rules(log):
         # Keep old pool decisions readable, but require evidence before
         # recalculation, including for previously proposed parcel profiles.
         if key[0] == 105 and value in ('14220','11220','14210','14200','14100'):
+            historical = value in item.get('proposed_rules', ())
+        if abandoned_vine_olive(key) and value in ('21100-abandonadas','23100-abandonados'):
             historical = value in item.get('proposed_rules', ())
         if (value not in candidate_keys(key) or value == '33400' or 47 in key[1] or needs_justification(key[0])) and (
                 not has_user_evidence(reason)) and not historical:

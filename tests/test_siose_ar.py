@@ -8,6 +8,23 @@ from caumax_consulta.internal_po import compute_internal_po
 
 
 class SioseTests(unittest.TestCase):
+    def test_abandoned_woody_crops_not_arable_abandonment(self):
+        from caumax_consulta.siose_ar import candidate_keys, abandoned_vine_olive
+        vine = ['22100','32100','32200','32210','32300','32311','32312','32400','23100-abandonados']
+        olive = ['32300','32311','32312','32200','32210']
+        for c, crop, expected in ((231,10,vine),(232,15,olive)):
+            for key in ((c,(38,)),(c,(),(),22),(200,(38,),(),crop)):
+                with self.subTest(key=key):
+                    self.assertEqual(abandoned_vine_olive(key),c)
+                    self.assertEqual(candidate_keys(key),expected)
+                    self.assertIsNone(propose(key)[1])
+            self.assertIsNone(abandoned_vine_olive((c,(),(6200,))))
+            self.assertEqual(candidate_keys((c,(38,47))),['33400'])
+            self.assertEqual(candidate_keys((c,(31,32,38))),[])
+        self.assertEqual(propose((231,(31,)))[1],'22110')
+        self.assertEqual(propose((232,(32,)))[1],'22320')
+        self.assertEqual(candidate_keys((210,(38,)))[0],'21100-abandonadas')
+
     def test_native_grass_shrub_conditioned_profiles(self):
         from caumax_consulta.siose_ar import candidate_keys, propose
         from caumax_consulta.siose_wfs import needs_justification
