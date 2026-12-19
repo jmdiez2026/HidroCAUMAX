@@ -44,14 +44,14 @@ SUGGEST = {
     241: '22200 24100',
     280: '21100 21210',
     290: '23100 24330',
-    300: '32100 32110 32111 32112 32121 32122 23100',
-    301: '32100 32311 32312 32400',
+    300: '32100 32110 32111 32112 32121 32122 23100 33300',
+    301: '32100 32311 32312 32400 32200 32210 32220 32300 32320 33300',
     302: '23100 24410',
     310: '31100 31200 31300 32400',
     312: '31120 31140 31150',
     313: '31110 31140 31160',
     316: '31200 31210 31220',
-    320: '32200 32210 32220 32300 32311 32312 32320 32400',
+    320: '32200 32210 32220 32300 32311 32312 32320 32400 33300',
     330: '33120 33200 33220 33300 33310 33320 33330',
     331: '33110',
     351: '33200 33210',
@@ -99,6 +99,13 @@ CROPS = {1:'cereales sin arroz',2:'arroz',3:'leguminosas',4:'hortalizas, raíces
          32:'industrial permanente',33:'aromáticas herbáceas',34:'aromáticas leñosas'}
 PERMANENT = {10:231,11:222,12:223,13:224,15:232,16:251}
 HERBACEOUS = {1,2,3,4,5,6,7,9,31,33}
+
+
+VEGETATION_GUIDANCE = {
+    300: 'Pastizal nativo: puede ser natural o asistido. Distinguir gestión, piso y bioclima. 33300 solo con cubierta vegetal total escasa sobre suelo naturalmente desnudo.',
+    301: 'Pastizal-matorral: mezcla con arbustos, incluido erial. 32100 si domina herbazal; 322/323 si formación arbustiva acreditada; 32400 solo transición forestal; 33300 si vegetación total escasa, no solo matorral abierto.',
+    320: 'Matorral nativo: distinguir mesófilo, esclerófilo, macaronésico y transición forestal. 33300 exige cubierta vegetal total escasa; no inferirla de la densidad arbustiva.',
+}
 
 
 SALT_GUIDANCE = ('423 nativo · justificar salina de evaporación 42200 o extracción de sal a cielo abierto '

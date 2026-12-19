@@ -8,6 +8,22 @@ from caumax_consulta.internal_po import compute_internal_po
 
 
 class SioseTests(unittest.TestCase):
+    def test_native_grass_shrub_conditioned_profiles(self):
+        from caumax_consulta.siose_ar import candidate_keys, propose
+        from caumax_consulta.siose_wfs import needs_justification
+        from caumax_consulta.siose_wfs_crosswalk import NATIVE
+        self.assertEqual(NATIVE[320],'300')
+        self.assertEqual(NATIVE[240],'290')
+        for c in (300,301,320):
+            self.assertIn('33300',candidate_keys((c,())))
+            self.assertTrue(needs_justification(c,'33300'))
+            self.assertIsNone(propose((c,()))[1])
+        for r in ('32200','32210','32220','32300','32320'):
+            self.assertIn(r,candidate_keys((301,())))
+            self.assertTrue(needs_justification(301,r))
+        self.assertEqual(candidate_keys((301,(42,))),['24410','24400'])
+        self.assertEqual(candidate_keys((301,(47,))),['33400'])
+
     def test_native_green_cover_does_not_prove_golf(self):
         from caumax_consulta.siose_ar import candidate_keys, USES
         from caumax_consulta.siose_wfs import needs_justification

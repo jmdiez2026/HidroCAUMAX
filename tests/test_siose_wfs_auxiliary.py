@@ -188,6 +188,66 @@ class AuxiliaryTests(unittest.TestCase):
                     self.assertEqual(refined[0],original[0])
                     self.assertEqual(sum(refined[2].values()),10000.)
 
+    def test_grass_shrub_auxiliary_is_context_not_structure(self):
+        from caumax_consulta.siose_wfs import candidate_rules, needs_justification
+        for code,initial,families in ((320,'32100',('321','333','231','322')),
+                                      (330,'32300',('322','323','333','321','324'))):
+            original=inv([('x',self.one,[(code,1.)])])
+            for family in families:
+                refined=refine_inventory(original,{'auxiliary_clc2018':data([(family,self.one)])},self.analysis)
+                key=refined[1]['x'][0][0]
+                info=context_info(key)
+                self.assertIn('CLC2018 '+family,info['detail'])
+                self.assertEqual(refined[0],original[0])
+                self.assertEqual(sum(refined[2].values()),10000.)
+                self.assertEqual(recommend(key[0],info)[0],initial)
+                self.assertEqual(decision_status(key[0],initial,'Auxiliar WFS · anterior'),'provisional')
+            self.assertFalse(needs_justification(tagged(code),initial))
+            for rule in candidate_rules(tagged(code))[1:]:
+                self.assertTrue(needs_justification(tagged(code),rule))
+                for note in ('','Auxiliar WFS · CLC2018','Hipótesis WFS'):
+                    with self.assertRaisesRegex(ValueError,'formación vegetal'):
+                        decision_note(tagged(code),rule,note,manual=True)
+                evidence='Ejemplo sintético: formación delimitada, cobertura y fecha 2017'
+                self.assertEqual(decision_note(tagged(code),rule,evidence,manual=True),evidence)
+        mixed=inv([('x',self.one,[(320,.6),(330,.4)])])
+        self.assertEqual(refine_inventory(mixed,{'auxiliary_clc2018':data([('333',self.one)])},self.analysis),mixed)
+
+    def test_grass_shrub_profiles_four_groups(self):
+        from caumax_consulta.siose_wfs import candidate_rules
+        from caumax_consulta.siose_ar import RULES
+        alpine=([120,55,22,14],[70,33,18,13])
+        mediterranean=([57,25,12,7],[24,14,8,6])
+        sparse=([58,25,12,7],[24,14,8,6])
+        mesic=([76,34,22,16],)*2
+        open_shrub=([60,24,14,10],)*2
+        vectors={'32100':([80,35,17,10],[53,23,14,9]),
+                 '32100-alpinos':alpine,'32100-llanuras':alpine,'32110':alpine,
+                 '32111':alpine,'32112':mediterranean,
+                 '32121':([79,35,17,10],[53,23,14,9]),'32122':mediterranean,
+                 '33300':sparse,'32200':mesic,'32210':mesic,'32220':open_shrub,
+                 '32300':open_shrub,'32311':([75,34,22,16],)*2,'32312':open_shrub,
+                 '32320':([40,17,8,5],)*2}
+        for c in (320,330):
+            original=inv([('x',self.one,[(c,1.)])])
+            for rule in candidate_rules(tagged(c)):
+                with self.subTest(c=c,rule=rule):
+                    flat,steep=vectors[rule]
+                    self.assertEqual(list(RULES[rule].flat.values),flat)
+                    self.assertEqual(list(RULES[rule].steep.values),steep)
+                    self._check_four_groups(original,{(tagged(c),()):rule},((.5,flat),(.75,steep)))
+        for c in (300,301,320):
+            native=(c,())
+            original=({'x':(bytes(self.one.ExportToWkb()),10000.)},
+                      {'x':[(native,1.)]},{native:10000.},10000.)
+            self._check_four_groups(original,{native:'33300'},((.5,sparse[0]),(.75,sparse[1])))
+        for rule in ('32200','32210','32220','32300','32320'):
+            native=(301,())
+            original=({'x':(bytes(self.one.ExportToWkb()),10000.)},
+                      {'x':[(native,1.)]},{native:10000.},10000.)
+            flat,steep=vectors[rule]
+            self._check_four_groups(original,{native:rule},((.5,flat),(.75,steep)))
+
     def test_mining_waste_requires_observed_deposit(self):
         from caumax_consulta.siose_wfs import candidate_rules, needs_justification, profile_status
         code=tagged(123)
@@ -287,7 +347,7 @@ class AuxiliaryTests(unittest.TestCase):
 
     def test_transport_undocumented_rules_cannot_be_written(self):
         from caumax_consulta.siose_ar_dialog import write_approved_po
-        for code,rule in ((102,'14210'),(tagged(123),'13200'),(tagged(163),'14220'),(145,'12220')):
+        for code,rule in ((102,'14210'),(tagged(123),'13200'),(tagged(163),'14220'),(145,'12220'),(tagged(320),'32112'),(tagged(330),'33300'),(300,'33300'),(301,'32200'),(320,'33300')):
             key=(code,())
             original=({'x':(bytes(self.one.ExportToWkb()),10000.)},
                       {'x':[(key,1.)]},{key:10000.},10000.)

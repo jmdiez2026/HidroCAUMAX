@@ -6,7 +6,7 @@ CODIIGE classes are activity complexes, not native cover codes at all.
 The native catalogue and WFS descriptions are documented by IGN.
 """
 from .siose_wfs import CATALOG, candidate_rules, default_rule, tagged, profile_status
-from .siose_ar import NAMES, RULES, candidate_keys, POOL_GUIDANCE, SALT_GUIDANCE, GREEN_GUIDANCE, RAIL_GUIDANCE
+from .siose_ar import NAMES, RULES, candidate_keys, POOL_GUIDANCE, SALT_GUIDANCE, GREEN_GUIDANCE, RAIL_GUIDANCE, VEGETATION_GUIDANCE
 
 # Candidate native covers; attributes/uses are needed for refinement.
 # CODIIGE-CT Annex B includes nut crops (native 224) in 232, not residual 235.
@@ -14,7 +14,7 @@ NATIVE = {
 111:'101 104 111',112:'101 102 104 111',113:'101 102 104 121 122',114:'102',
 121:'101 104 111 121',122:'101 104 111 200 210',123:'132 133 101 104 111',130:'101 104 111',140:'101 102 104 112',150:'101 104 210 222 223 280',161:'140 141 142 143 144 145',162:'101 104 111 511 513 523',163:'101 104 111 300',171:'101 104 111',172:'133 101 104',
 210:'200 210 280',220:'210 280',231:'222',232:'223 224',233:'231',234:'232',235:'241',236:'251 252 253 254 255 256 257 258 259 260',240:'290',250:'200 210 222 223 224 231 232 241 251 252 253 254 255 256 257 258 259 260 280 290',260:'200 210 290 300 301 302 310 320',
-311:'310 312 313',312:'316 310',313:'310 312 313 316',320:'300 290',330:'320 301',340:'301 302 310 312 313 316 320 300',351:'331',352:'330 351 354',353:'300 310 312 313 316 320 330',354:'330 121 122',411:'400',412:'412',413:'421',414:'423',511:'511 515',512:'513',513:'514',514:'105 106 515',515:'523',516:'335',}
+311:'310 312 313',312:'316 310',313:'310 312 313 316',320:'300',330:'320 301',340:'301 302 310 312 313 316 320 300',351:'331',352:'330 351 354',353:'300 310 312 313 316 320 330',354:'330 121 122',411:'400',412:'412',413:'421',414:'423',511:'511 515',512:'513',513:'514',514:'105 106 515',515:'523',516:'335',}
 CONTEXT={
 111:'Sellado real del recinto: >80 % para 11100; CLC2018 no basta',112:'Sellado real del recinto: 30–80 % para 11200; CLC2018 no basta',113:'Sellado real y espacios abiertos; CLC2018 no distingue 11200/11210/11220',114:'Zona verde artificial',121:'Uso de parcela ganadera o agrícola',122:'Instalación artificial de actividad forestal, incluido vivero; no bosque anexo',123:'Extracción minera',130:'Actividad industrial y grado de sellado',140:'Dotaciones, deporte y zonas verdes',150:'Huerta de regadío con asentamientos dispersos; verificar fracciones y sellado',161:'Tipo de vía y superficie asociada',162:'Uso portuario',163:'Uso aeroportuario',171:'Tipo de instalación y sellado',172:'Residuo o instalación edificada',
 210:'Secano/regadío, cultivo, barbecho/abandono y laboreo R/N',220:'Cultivo forzado 36: comprobar impermeabilización real; la clase no define el P₀ de la cubierta',231:'Régimen hídrico 31/32',232:'Especie y régimen hídrico',233:'Régimen 31/32',234:'Régimen 31/32',235:'Especie y régimen hídrico',236:'Composición y régimen hídrico',240:'Prados permanentes de siega o pastoreo, incluidos lindes arbolados',250:'Mezcla de cultivos, riego, laboreo',260:'Mezcla agrícola/natural, dehesa 42, laboreo',
@@ -31,6 +31,8 @@ CONTEXT.update({
     163: 'Pista sellada, actividad y perímetro; alternativas no selladas requieren fuente',
     171: 'Servicio técnico, producción o depuración; CLC 121 no distingue filas',
     172: 'Vertido sólido/líquido o tratamiento; CLC 512 no acredita agua libre',
+    320: 'Pastizal espontáneo: bioclima, piso y cubierta vegetal total; no prado mantenido 290/240. 33300 solo con vegetación escasa acreditada.',
+    330: 'Bioclima, tipo, cobertura arbustiva y vegetal total; 33300 no equivale a matorral abierto 32312.',
 })
 
 
@@ -52,5 +54,5 @@ def rows():
     for c,label in sorted(NAMES.items(),key=lambda x:int(x[0])):
         codes=[str(code) for code,values in NATIVE.items() if c in values.split()]
         keys=candidate_keys((int(c),()))
-        native.append([c,label,'; '.join(codes) or 'Sin enlace directo', '; '.join(dict.fromkeys(RULES[k].code for k in keys)) or 'Supervisión obligatoria', '; '.join(keys), GREEN_GUIDANCE if c=='102' else POOL_GUIDANCE if c=='105' else SALT_GUIDANCE if c=='423' else RAIL_GUIDANCE if c=='145' else 'Terreno de extracción; no extender 13100 a depósitos de estériles, agua o terreno restaurado sin identificar la cubierta.' if c=='132' else 'Depósito de residuos o estériles, no terreno de extracción; comprobar extensión y cubierta actual.' if c=='133' else 'Los atributos, usos y cultivo pueden modificar la correspondencia; consultar el motor nativo.'])
+        native.append([c,label,'; '.join(codes) or 'Sin enlace directo', '; '.join(dict.fromkeys(RULES[k].code for k in keys)) or 'Supervisión obligatoria', '; '.join(keys), VEGETATION_GUIDANCE[int(c)] if int(c) in VEGETATION_GUIDANCE else GREEN_GUIDANCE if c=='102' else POOL_GUIDANCE if c=='105' else SALT_GUIDANCE if c=='423' else RAIL_GUIDANCE if c=='145' else 'Terreno de extracción; no extender 13100 a depósitos de estériles, agua o terreno restaurado sin identificar la cubierta.' if c=='132' else 'Depósito de residuos o estériles, no terreno de extracción; comprobar extensión y cubierta actual.' if c=='133' else 'Los atributos, usos y cultivo pueden modificar la correspondencia; consultar el motor nativo.'])
     return summary,detail,native

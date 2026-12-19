@@ -1,6 +1,6 @@
 # Validación documental de la equivalencia SIOSE AR — CLC — SNCZI
 
-**HidroCAUMAX 1.0.192 · 18/12/2026.**
+**HidroCAUMAX · matriz v3 iniciada en 1.0.192; revisión 19/12/2026 sobre 1.0.225.**
 
 La fuente WFS INSPIRE proporciona el código CODIIGE de cada componente y su porcentaje en el mosaico. Se comprueba cada clase de cubierta frente a las definiciones IDEE y CLC internacionales; se conservan las filas y valores de P₀ básico de la tabla 2 del anejo II de la Guía SNCZI. La equivalencia de un código es distinta de la determinación de un grupo hidrológico del suelo. No se modifica la clasificación A–D en esta revisión.
 
@@ -15,7 +15,7 @@ La fuente WFS INSPIRE proporciona el código CODIIGE de cada componente y su por
 
 ## Principios de decisión
 
-- **16 clases con perfil P₀ coincidente** entre candidatos enumerados; **28 condicionadas** y **2 de supervisión obligatoria** (invernadero e incendio). Se enumeran 182 reglas tras las revisiones de transporte y minería de 19/12/2026. La coincidencia del vector de ocho valores no implica coincidencia cartográfica exacta.
+- **16 clases con perfil P₀ coincidente** entre candidatos enumerados; **28 condicionadas** y **2 de supervisión obligatoria** (invernadero e incendio). Se enumeran 184 reglas tras las revisiones de transporte, minería, pastizal y matorral de 19/12/2026. La coincidencia del vector de ocho valores no implica coincidencia cartográfica exacta.
 - El WFS no revela necesariamente riego, laboreo, densidad de copa ni sellado. No se deduce uno de estos atributos de un código general. Se muestran condiciones y amplitud de P₀ de las alternativas para que el usuario decida explícitamente. Códigos desconocidos exigen decisión justificada o no se calcula.
 - No se confunde una huerta con asentamientos dispersos con una urbanización ni todo bosque CODIIGE con bosque denso CLC. El catálogo distingue superficies agrícolas, estructuras mixtas, usos artificiales y recuperación de incendios. Las diferencias de sellado, regadío, cubierta vegetal o laboreo pueden ser decisivas.
 - Los perfiles y rangos son de la tabla elegida; no son intervalos estadísticos ni mediciones de infiltración, y no reemplazan el contraste hidrológico. No se modifica el modelo de grupos. La validación empírica con cuencas reales y el ráster MITECO se aplaza por petición del usuario.
@@ -257,19 +257,21 @@ Orden de P₀ en los rangos: A / B / C / D, mm. «Inicial» indica una hipótesi
 
 ### 320 · Pastizal o herbazal
 
-- Familias CLC: 321. Inicial: 32100. Estado: Condicionada.
-- Alternativas SNCZI: 32100, 32100-alpinos, 32100-llanuras, 32110, 32111, 32112, 32121, 32122.
+- Familias CLC: 321,333. Inicial: 32100. Estado: Condicionada.
+- Alternativas SNCZI: 32100, 32100-alpinos, 32100-llanuras, 32110, 32111, 32112, 32121, 32122, 33300.
 - P₀ <3 %: 57–120 / 25–55 / 12–22 / 7–14; ≥3 %: 24–70 / 14–33 / 8–18 / 6–13.
-- Decisión: 32100 es perfil genérico de pastizal natural; 32111/32121 templado-oceánicos, 32112/32122 mediterráneos; alpino o aluvial si procede.
-- Evidencia: Bioclima, piso supraforestal y condición aluvial; no confundir con prado segado.
+- Decisión: 32100 es hipótesis genérica; 32111/32121 templado-oceánicos, 32112/32122 mediterráneos; alpino o aluvial si procede. 33300 solo si vegetación total escasa (CLC 333: 10–50 %) sobre suelo naturalmente desnudo.
+- Evidencia: Justificar bioclima, piso supraforestal, condición aluvial, cubierta y gestión en fecha compatible. CLC2018 solo contexto; no prado mantenido.
+- Véase [fundamento, fuentes y diferencias de P₀](registro_equivalencias_siose.md).
 
 ### 330 · Matorral
 
-- Familias CLC: 322,323. Inicial: 32300. Estado: Condicionada.
-- Alternativas SNCZI: 32300, 32311, 32312, 32200, 32210, 32220, 32320.
-- P₀ <3 %: 40–76 / 17–34 / 8–22 / 5–16; ≥3 %: 40–76 / 17–34 / 8–22 / 5–16.
-- Decisión: 32300/32312 para matorral esclerófilo general o abierto; 32311 denso; 32210 mesófilo húmedo; 32220/32320 macaronésico según formación.
-- Evidencia: Densidad, bioclima, estructura y cobertura; MFE y ortofoto.
+- Familias CLC: 322,323,333. Inicial: 32300. Estado: Condicionada.
+- Alternativas SNCZI: 32300, 32311, 32312, 32200, 32210, 32220, 32320, 33300.
+- P₀ <3 %: 40–76 / 17–34 / 8–22 / 5–16; ≥3 %: 24–76 / 14–34 / 8–22 / 5–16.
+- Decisión: 32300 hipótesis; 32311 denso, 32312 abierto; 32210 mesófilo húmedo; 32220 fayal-brezal y 32320 xerófilo macaronésicos. 33300 solo si cubierta vegetal total escasa (10–50 %), no por escasez de arbustos.
+- Evidencia: Justificar formación, bioclima, cobertura arbustiva y vegetal total, geometría y fecha. CLC2018 solo contexto; excluir transición forestal y otros procesos.
+- Véase [fundamento, fuentes y diferencias de P₀](registro_equivalencias_siose.md).
 
 ### 340 · Combinación de vegetación
 
