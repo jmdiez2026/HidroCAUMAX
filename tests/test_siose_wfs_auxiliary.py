@@ -873,6 +873,63 @@ class AuxiliaryTests(unittest.TestCase):
         self._check_four_groups(original,{(tagged(220),()):'21220',(tagged(210),()):'21210-R'},
             ((.5,[18.8,10,6.4,5.2]),(.75,[14.8,8,4.8,3.6])),fractional=True)
 
+    def test_multifunction_and_parcel_activity_do_not_replace_cover(self):
+        from caumax_consulta.siose_ar import candidate_keys, native_review_required, propose
+        from caumax_consulta.siose_ar_dialog import read_approved_rules, write_approved_po
+        for group in (24,25):
+            for attrs in ((),(31,),(32,),(38,)):
+                key=(200,attrs,(),group)
+                self.assertEqual(candidate_keys(key),[])
+                self.assertTrue(native_review_required(key))
+            for key,expected in [((210,(31,),(),group),['21100-cereales-R','21100-cereales-N','21100-hortalizas-R','21100-hortalizas-N']),
+                                 ((210,(32,),(),group),['21210-R','21210-N']),((232,(31,),(),group),['22310']),
+                                 ((141,(),(),group),['12210']),((514,(),(1600,),group),['51220'])]:
+                self.assertEqual(candidate_keys(key),expected)
+                self.assertIsNone(propose(key)[1])
+                self.assertTrue(native_review_required(key))
+            self.assertEqual(candidate_keys((200,(47,),(),group)),['33400'])
+        for key in ((210,(31,),(1600,),24),(302,(),(1600,),25),(301,(42,)),(313,(),(1600,))):
+            self.assertTrue(native_review_required(key))
+            self.assertIn('24400',candidate_keys(key))
+            self.assertIsNone(propose(key)[1])
+        for key,rule in [((210,(31,),(1600,),24),'21100-cereales-R'),((302,(),(1600,),25),'23100-arbolados'),
+                         ((313,(),(1600,)),'31110')]:
+            self.assertIn(rule,candidate_keys(key))
+        for key in ((101,(),(1600,),25),(232,(),(1600,)),(210,(36,),(1600,),24),(514,(),(1600,),25)):
+            self.assertFalse(any(c.startswith('244') for c in candidate_keys(key)),key)
+        self.assertTrue(native_review_required((302,())))
+        self.assertIn('32400-claras',candidate_keys((302,())))
+        for key,rule in [((200,(),(),24),'24100'),((302,(),(1600,),25),'24410'),
+                         ((210,(31,),(1600,),24),'24420'),((101,(),(1600,),25),'11100')]:
+            with TemporaryDirectory() as folder:
+                path=Path(folder)/'legacy.json'
+                path.write_text(json.dumps({'rules':[dict(coverage=key[0],attributes=key[1],uses=key[2],
+                    crop_group=key[3],rule=rule,proposed_rules=[rule],justification='')]}))
+                _,saved,notes=read_approved_rules(path)
+                self.assertEqual(saved,{key:rule})
+                with self.assertRaisesRegex(ValueError,'justificación'):
+                    write_approved_po(None,None,None,None,({},{},{key:1.},1.),None,
+                        saved,notes,Path(folder)/'po.tif',0,lambda:False)
+
+    def test_multifunction_sensitivity_and_explicit_component_fractions(self):
+        from caumax_consulta.siose_ar import RULES
+        pairs={'23100-arbolados':([120,55,22,14],[70,33,18,13]),
+               '24410':([80,35,17,10],[53,23,14,9]),
+               '24420':([80,35,17,10],[53,23,14,9]),
+               '31100':([90,47,31,23],[90,47,31,23]),
+               '32400-claras':([40,17,8,5],[40,17,8,5])}
+        sig=(302,(),(1600,),24)
+        for k,(flat,steep) in pairs.items():
+            src=({'x':(bytes(self.one.ExportToWkb()),10000.)},{'x':[(sig,1.)]},{sig:10000.},10000.)
+            self.assertEqual(list(RULES[k].flat.values),flat)
+            self.assertEqual(list(RULES[k].steep.values),steep)
+            self._check_four_groups(src,{sig:k},((.5,flat),(.75,steep)))
+        key1=(210,(31,),(1600,),24);key2=(310,(),(1600,),25)
+        mixed=({'x':(bytes(self.one.ExportToWkb()),10000.)},
+               {'x':[(key1,.6),(key2,.4)]},{key1:6000.,key2:4000.},10000.)
+        self._check_four_groups(mixed,{key1:'21100-cereales-R',key2:'31100'},
+            ((.5,[56.4,31.4,20.8,16.4]),(.75,[53.4,29.,18.4,14.])),fractional=True)
+
     def test_forest_rotation_products_and_old_approvals(self):
         from caumax_consulta.siose_ar import candidate_keys, native_review_required, propose, conflicts
         from caumax_consulta.siose_ar_dialog import write_approved_po

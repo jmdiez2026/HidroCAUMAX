@@ -66,7 +66,8 @@ class SioseTests(unittest.TestCase):
         for r in ('32200','32210','32220','32300','32320'):
             self.assertIn(r,candidate_keys((301,())))
             self.assertTrue(needs_justification(301,r))
-        self.assertEqual(candidate_keys((301,(42,))),['24410','24400'])
+        self.assertEqual(candidate_keys((301,(42,)))[:2],['24410','24400'])
+        self.assertIn('32311',candidate_keys((301,(42,))))
         self.assertEqual(candidate_keys((301,(47,))),['33400'])
 
     def test_native_green_cover_does_not_prove_golf(self):
@@ -114,12 +115,14 @@ class SioseTests(unittest.TestCase):
                                        area_m2=400,cell_width=5,cell_height=5)
             path = folder / 'siose.gpkg'
             ds = ogr.GetDriverByName('GPKG').CreateDataSource(str(path))
-            for table, rows in [('T_POLIGONOS',[('p',)]),('T_VALORES',[('p',210,'31',60.),('p',231,'31',40.)])]:
+            for table, rows in [('T_POLIGONOS',[('p','parcel1')]),('T_VALORES',[('p',210,'31',60.),('p',231,'31',40.)])]:
                 spatial = table=='T_POLIGONOS'
                 layer = ds.CreateLayer('SAR_20_01_'+table,ref if spatial else None,
                                        ogr.wkbPolygon if spatial else ogr.wkbNone)
-                for name,kind in [('ID_POLYGON',ogr.OFTString),('ID_COBERTURA',ogr.OFTInteger),
-                                  ('ID_ATRIBUTOS',ogr.OFTString),('SUPERF_POR',ogr.OFTReal)][:len(rows[0])]:
+                fields = [('ID_POLYGON',ogr.OFTString),('ID_PARCELA',ogr.OFTString)] if spatial else [
+                    ('ID_POLYGON',ogr.OFTString),('ID_COBERTURA',ogr.OFTInteger),
+                    ('ID_ATRIBUTOS',ogr.OFTString),('SUPERF_POR',ogr.OFTReal)]
+                for name,kind in fields:
                     layer.CreateField(ogr.FieldDefn(name,kind))
                 for row in rows:
                     f = ogr.Feature(layer.GetLayerDefn())
@@ -169,6 +172,17 @@ class SioseTests(unittest.TestCase):
             self.assertIn('32400-claras',candidate_keys(signature))
             self.assertIn('31130',candidate_keys(signature))
             self.assertIsNone(propose(signature)[1])
+            with sqlite3.connect(path) as db:
+                db.execute("UPDATE SAR_20_01_T_VALORES SET ID_COBERTURA=210, ID_ATRIBUTOS='31', DA_CPROD_GRUPO=24 WHERE ID_COBERTURA=312")
+                db.execute("CREATE TABLE SAR_20_01_T_USOS_MULTIPLES_AGRUPADOS (ID_PARCELA TEXT, USO INTEGER)")
+                db.execute("INSERT INTO SAR_20_01_T_USOS_MULTIPLES_AGRUPADOS VALUES ('parcel1',1600)")
+            db.close()
+            multi = read_inventory(path,analysis)
+            self.assertAlmostEqual(multi[2][210,(31,),(1600,),24],240.)
+            self.assertAlmostEqual(multi[2][231,(31,),(1600,)],160.)
+            self.assertIn('24420',candidate_keys((210,(31,),(1600,),24)))
+            self.assertIn('21100-cereales-R',candidate_keys((210,(31,),(1600,),24)))
+            self.assertNotIn('24420',candidate_keys((231,(31,),(1600,))))
 
             target = folder/'po.tif'
             result = compute_internal_po(analysis,folder/'dem.tif',folder/'soil.tif',cover,target)

@@ -406,3 +406,7 @@ Véase la matriz 4.3 del PDF v3 y el [registro](registro_equivalencias_siose.md)
 ### Control transversal: plantaciones, cortas y rotación forestal
 
 DA19–21 son familias declaradas del año de referencia, no observaciones de especie, altura o densidad. Las cubiertas nativas arbóreas 310/312/313/316 incluyen masas jóvenes, por lo que todas requieren decisión documentada; atributos 40/41/43/44/45 no equivalen automáticamente a plantación especial, galería, matorral ni vegetación escasa. Se mantienen los perfiles históricos SNCZI y el estado provisional WFS. Véase [registro acumulativo, referencias y sensibilidad A–D](registro_equivalencias_siose.md).
+
+### Control transversal: DA24/25 y uso de parcela 1600
+
+DA24/25 no identifican una cubierta física. No se reconstruyen ni del WFS 260 ni del color WMS. 1600 describe el uso de la parcela, 42 es atributo histórico retirado en 2017. 302 pasto arbolado puede tener distintas estructuras y no prueba 24410. Los perfiles 244xx solo son alternativas con aprovechamiento y arbolado forestal acreditados. Se conservan las candidaturas de la cubierta de cada componente y sus fracciones originales. La revisión nativa de estos casos exige supervisión también al recalcular. Dos firmas de 200 sin identidad suficiente se documentan sin candidatura, no como P₀ cero. WFS 260 mantiene la propuesta provisional y sus alternativas. Véanse [registro acumulativo, referencias y sensibilidad](registro_equivalencias_siose.md).

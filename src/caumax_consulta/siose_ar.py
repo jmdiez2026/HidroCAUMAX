@@ -46,7 +46,7 @@ SUGGEST = {
     290: '23100 24330',
     300: '32100 32110 32111 32112 32121 32122 23100 33300',
     301: '32100 32311 32312 32400 32200 32210 32220 32300 32320 33300',
-    302: '23100 24410',
+    302: '23100 24410 24400 24420 32400 31100 31200 31300',
     310: '31100 31130 31150 31200 31300 32400',
     312: '31120 31140 31150 31130 32410 32400',
     313: '31110 31140 31160 31130 32410 32400',
@@ -74,7 +74,7 @@ ASSOCIATED_CROPS = {
 
 USES = {
     1110:'',1120:'12100',1200:'',1300:'13100',1310:'13100',1320:'13100',1330:'13100',
-    1410:'',1420:'',1500:'',1600:'24410 24420',3133:'14220',
+    1410:'',1420:'',1500:'',1600:'',3133:'14220',
     3421:'14220',3422:'14220',3431:'14210',3432:'14220',3441:'14100',
     3442:'14220',3450:'14200',4111:'12200',4112:'12200',4113:'12200',
     4121:'12200',4122:'12220',4130:'12400',4140:'12300',4150:'12200',
@@ -243,11 +243,33 @@ def _special_crop_codes(key):
     return (['22200'] if permanent else []) + dry + wet
 
 
+MULTIFUNCTION_GUIDANCE = ('DA24 multifunción y DA25 no agrícola o forestal son grupos declarativos de producto, '
+    'no clases físicas. No identifican cultivo, riego, laboreo, sellado ni fracciones. DA25 con cubierta agrícola '
+    'requiere comprobar la discordancia en la fecha de referencia. Con 200 genérico sin identidad no proponer '
+    'una fila de cultivo. Justificar cubierta, manejo, geometría, fecha y fuente.')
+DEHESA_GUIDANCE = ('1600 es uso de la parcela, 42 atributo histórico de dehesa (retirado en AR 2017). '
+    '302 identifica pasto arbolado, no necesariamente dehesa. 24410/24420 solo con aprovechamiento de pastos '
+    'o cultivos bajo árboles forestales acreditado en el recinto. 23100-arbolados si prado arbolado sin ese '
+    'uso. 31x si bosque consolidado; 32400/claras si estructura transicional acreditada. '
+    'No extender el uso 1600 a todas las cubiertas del recinto: mantener porcentajes originales; '
+    'verificar cubierta, FCC, composición, manejo, geometría, fecha y fuente.')
+
+
+def multifunction_review(key):
+    return key[0] < 10000 and crop_group(key) in (24,25)
+
+
+def dehesa_review(key):
+    cov, attrs = key[:2]
+    uses = key[2] if len(key)>2 else ()
+    return cov < 10000 and (cov == 302 or 42 in attrs or (1600 in uses and 200 <= cov <= 320))
+
+
 def native_review_required(key):
     # All choices for indivisible associations and unknown abandoned
     # crops need evidence, including on an automatic resolution change.
     return bool(abandoned_woody_crop(key) or woody_association(key)
-                or unidentified_abandoned_crop(key) or protected_crop(key) or special_crop(key) or forest_review(key) or key[0] == 280)
+                or unidentified_abandoned_crop(key) or protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key) or dehesa_review(key) or key[0] == 280)
 
 
 def _association_candidates(cov, regime=None, *, abandoned=False):
@@ -337,6 +359,36 @@ def conflicts(key):
 
 
 def propose(key):
+    """Physical cover first; a parcel declaration is context, not a component."""
+    cov, attrs = key[:2]
+    codes, default = _propose_cover(key)
+    multi = multifunction_review(key)
+    dehesa = dehesa_review(key)
+    if not (multi or dehesa):
+        return codes, default
+    if 47 in attrs or conflicts(key):
+        return codes, None
+    if multi and cov == 200 and not set(attrs) & {36,37}:
+        # A generic crop plus a non-specific declaration cannot identify
+        # annual/permanent cultivation, mosaic or a forest profile.
+        return [], None
+    uses = key[2] if len(key)>2 else ()
+    if (42 in attrs or 1600 in uses) and not set(attrs) & {36,37,38,43,44,45} and crop_group(key) not in (17,22):
+        # The IGN use describes a parcel, not each component's geometry.
+        # Add conditional analogies only to geometrically compatible cover.
+        if cov in (200,210):
+            agro = ['24420','24400']
+        elif cov in (290,300,301,302):
+            agro = ['24410','24400']
+        elif cov in FOREST_COVERS or cov == 320:
+            agro = ['24400','24410','24420']
+        else:
+            agro = []
+        codes = list(dict.fromkeys(agro + codes))
+    return codes, None
+
+
+def _propose_cover(key):
     """Cover, attributes and optional parcel uses. Never infer a fire from bare soil."""
     cov, attrs = key[:2]
     from .siose_wfs import is_wfs_code, candidate_rules
@@ -406,12 +458,6 @@ def propose(key):
     if 38 in flags or crop == 22:
         return (['23100','21100'] if cov in (290,300,301,302) else
                 ['21100','23100'] if 200 <= cov <= 302 else []), None
-    if 42 in flags or (1600 in uses and 200 <= cov <= 320 and not woody_association(key)):
-        if 200 <= cov < 290:
-            return ['24420','24400'], None
-        if cov in (290,300,301,302):
-            return ['24410','24400'], None
-        return ['24400','24410','24420'], None
     if 41 in flags and cov in (310,312,313):
         # Riparian formation and plantation can coexist; neither determines
         # the historical profile without observing the current stand.
@@ -485,7 +531,7 @@ def candidate_keys(key):
         keys = [r.key for r in options_for(code)]
         if code == '21100':
             keys = [k for k in keys if k != '21100-abandonadas']
-            if special_crop(key) or cov == 241:
+            if special_crop(key) or multifunction_review(key) or dehesa_review(key) or cov == 241:
                 keys = [k for k in keys if k != '21100-viveros']
             if 37 not in attrs and crop in (1,4,5):
                 family = 'cereales' if crop == 1 else 'hortalizas'
@@ -497,7 +543,7 @@ def candidate_keys(key):
         elif code == '32400':
             keys = ['32400']
         result.extend(keys)
-    if cov in FOREST_COVERS and any(c.startswith('324') for c in codes):
+    if cov in FOREST_COVERS | {302} and any(c.startswith('324') for c in codes):
         result.append('32400-claras')
     return list(dict.fromkeys(result))
 

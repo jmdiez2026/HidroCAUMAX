@@ -11,7 +11,8 @@ from .po_soil import calculate as calculate_soil, inputs as soil_inputs, normali
 from .siose_ar import (VEGETATION_GUIDANCE, WOODY_GUIDANCE, abandoned_woody_crop,
     ASSOCIATED_CROPS, ASSOCIATION_GUIDANCE, UNKNOWN_ABANDONMENT_GUIDANCE,
     woody_association, unidentified_abandoned_crop, native_review_required, protected_crop,
-    HORTICULTURE_GUIDANCE, PROTECTED_GUIDANCE, SPECIAL_CROP_GUIDANCE, special_crop, FOREST_GUIDANCE, forest_review)
+    HORTICULTURE_GUIDANCE, PROTECTED_GUIDANCE, SPECIAL_CROP_GUIDANCE, special_crop, FOREST_GUIDANCE, forest_review,
+    MULTIFUNCTION_GUIDANCE, DEHESA_GUIDANCE, multifunction_review, dehesa_review)
 from .siose_wfs import (is_wfs_code, name as wfs_name, default_rule, needs_justification,
     profile_status, OFFSET, UNCONFIRMED_PREFIXES, AUTO_PREFIXES, CONTEXT_ONLY, WATER_GUIDANCE,
     has_user_evidence, decision_status, decision_note)
@@ -94,6 +95,10 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
             info.append(RAIL_GUIDANCE)
         if forest_review(key):
             info.append(FOREST_GUIDANCE)
+        if multifunction_review(key):
+            info.append(MULTIFUNCTION_GUIDANCE)
+        if dehesa_review(key):
+            info.append(DEHESA_GUIDANCE)
         warnings = conflicts(key)
         info.extend('⚠ '+msg for msg in warnings)
         for j, text in enumerate((wfs_name(cov) if is_wfs_code(cov) else f'{cov} · '+NAMES.get(str(cov),'Sin identificar'),
@@ -171,6 +176,12 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
                 guidance = FOREST_GUIDANCE if forest_review(source) else guidance
                 if required:
                     field.setPlaceholderText('Especie, altura, FCC, sotobosque, fase, geometría, fecha y fuente')
+            if multifunction_review(source) or dehesa_review(source):
+                guidance = ' '.join(text for active,text in (
+                    (multifunction_review(source),MULTIFUNCTION_GUIDANCE),
+                    (dehesa_review(source),DEHESA_GUIDANCE)) if active)
+                if required and value != '33400' and 47 not in source[1]:
+                    field.setPlaceholderText('Cubierta, composición, manejo, geometría, fecha y fuente')
             if source[0] == 102:
                 guidance = GREEN_GUIDANCE
                 if value == '14210':
@@ -211,7 +222,8 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
         if default:
             box.setCurrentIndex(box.findData(default))
         _isolate_rule_note(box, note, woody or association or cov,
-                           forest=forest_review(key) or cov in (OFFSET+311,OFFSET+312,OFFSET+313))
+                           forest=forest_review(key) or multifunction_review(key) or dehesa_review(key)
+                           or cov in (OFFSET+311,OFFSET+312,OFFSET+313))
         table.setCellWidget(i,3,box)
     table.resizeColumnsToContents()
     table.setColumnWidth(0, 175)
@@ -433,7 +445,8 @@ def read_approved_rules(log):
             historical = value in item.get('proposed_rules', ())
         if key[0] == 241 and RULES[value].code in ('22200','24100'):
             historical = value in item.get('proposed_rules', ())
-        if (protected_crop(key) or special_crop(key) or forest_review(key) or key[0] == 280) and value in item.get('proposed_rules', ()):
+        if (protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key)
+                or dehesa_review(key) or key[0] == 280) and value in item.get('proposed_rules', ()):
             # An old approved profile can be viewed but does not bypass the
             # new evidence gate before any recalculation.
             historical = True

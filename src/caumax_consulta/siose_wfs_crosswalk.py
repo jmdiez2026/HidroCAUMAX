@@ -6,7 +6,7 @@ CODIIGE classes are activity complexes, not native cover codes at all.
 The native catalogue and WFS descriptions are documented by IGN.
 """
 from .siose_wfs import CATALOG, candidate_rules, default_rule, tagged, profile_status
-from .siose_ar import NAMES, RULES, candidate_keys, POOL_GUIDANCE, SALT_GUIDANCE, GREEN_GUIDANCE, RAIL_GUIDANCE, VEGETATION_GUIDANCE, WOODY_GUIDANCE, ASSOCIATED_CROPS, HORTICULTURE_GUIDANCE, PROTECTED_GUIDANCE, SPECIAL_CROP_GUIDANCE, CROPS, FOREST_COVERS, FOREST_GUIDANCE
+from .siose_ar import NAMES, RULES, candidate_keys, POOL_GUIDANCE, SALT_GUIDANCE, GREEN_GUIDANCE, RAIL_GUIDANCE, VEGETATION_GUIDANCE, WOODY_GUIDANCE, ASSOCIATED_CROPS, HORTICULTURE_GUIDANCE, PROTECTED_GUIDANCE, SPECIAL_CROP_GUIDANCE, CROPS, FOREST_COVERS, FOREST_GUIDANCE, MULTIFUNCTION_GUIDANCE, DEHESA_GUIDANCE
 
 # Candidate native covers; attributes/uses are needed for refinement.
 # CODIIGE-CT Annex B includes nut crops (native 224) in 232, not residual 235.
@@ -41,6 +41,7 @@ CONTEXT.update({
     312: 'Coníferas: verificar altura, FCC, fase de turno y suelo; 32420/claras condicionadas. CLC2018/MFE solo contexto.',
     313: 'Mezcla real de frondosas y coníferas; verificar porte, FCC, regeneración y fecha. CLC2018/MFE solo contexto.',
     320: 'Pastizal espontáneo: bioclima, piso y cubierta vegetal total; no prado mantenido 290/240. 33300 solo con vegetación escasa acreditada.',
+    260: 'Composición, geometría, cubierta y manejo. DA24/25 no se reconstruyen; 1600 nativo es contexto de parcela, 302 no garantiza dehesa.',
     330: 'Bioclima, tipo, cobertura arbustiva y vegetal total; 33300 no equivale a matorral abierto 32312.',
 })
 
@@ -70,7 +71,9 @@ def rows():
         elif row[0] in ('200','210','241'):
             row[5] += ' Con DA19–21 discordante no deducir cultivo ni bosque; revisar cubierta.'
         if row[0] in ('200','210','241'):
-            row[5] += ' ' + SPECIAL_CROP_GUIDANCE
+            row[5] += ' ' + SPECIAL_CROP_GUIDANCE + ' ' + MULTIFUNCTION_GUIDANCE
+        if row[0] == '302':
+            row[5] = DEHESA_GUIDANCE
         # A reverse link to a complex is conditional, not standalone cover.
         if '150' in row[2].split('; '):
             row[5] += ' CODIIGE 150 solo con contexto de huerta/asentamiento.'
@@ -133,3 +136,32 @@ def native_forest_rows():
                 r=RULES[k]
                 result.append([str(cov),label,k,r.code,r.label,*r.flat.values,*r.steep.values,r.steep.tillage])
     return result
+
+def native_multifunction_rows():
+    """Representative DA24/25 and 1600/42 signatures, never inferred from WFS."""
+    scenarios = [
+        ((200,(),(),24),'DA24; sin identidad del cultivo'),
+        ((200,(32,),(),25),'DA25; regadío no identifica cultivo'),
+        ((210,(31,),(),24),'DA24; herbáceo secano'),
+        ((210,(32,),(),25),'DA25; discordancia con herbáceo regado'),
+        ((232,(31,),(),25),'DA25; discordancia con olivar'),
+        ((101,(),(1600,),25),'DA25 y uso 1600; edificación'),
+        ((302,(),(),24),'DA24; pasto arbolado'),
+        ((302,(),(1600,),25),'DA25 y uso 1600; pasto arbolado'),
+        ((210,(31,),(1600,),24),'DA24 y uso 1600; herbáceo secano'),
+        ((301,(42,)),'atributo histórico 42; pastizal-matorral'),
+        ((313,(),(1600,)),'uso 1600; frondosas perennifolias'),
+        ((210,(36,),(1600,),24),'DA24 y uso 1600; cultivo protegido'),
+        ((232,(),(1600,)),'uso 1600; olivar'),
+        ((514,(),(1600,),25),'DA25 y uso 1600; embalse'),
+    ]
+    rows=[]
+    for sig,description in scenarios:
+        c=str(sig[0]); label=f'{NAMES[c]}, {description}; supervisar'
+        keys=candidate_keys(sig)
+        if not keys:
+            rows.append([c,label,'—','—','Sin propuesta; identificar cubierta',*(None,)*8,'—'])
+        for k in keys:
+            r=RULES[k]
+            rows.append([c,label,k,r.code,r.label,*r.flat.values,*r.steep.values,r.steep.tillage])
+    return rows
