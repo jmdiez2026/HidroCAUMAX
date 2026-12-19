@@ -8,12 +8,12 @@ import tempfile
 import zipfile
 import numpy as np
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import Qt,QDateTime,QDate,QTime,QAbstractTableModel,QModelIndex,QLocale,QItemSelection,QItemSelectionModel,pyqtSignal
+from qgis.PyQt.QtCore import Qt,QDateTime,QDate,QTime,QSize,QAbstractTableModel,QModelIndex,QLocale,QItemSelection,QItemSelectionModel,pyqtSignal
 from qgis.PyQt.QtGui import QColor,QIcon,QFont,QKeySequence
 from qgis.PyQt.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QGridLayout,QGroupBox,
     QLabel,QComboBox,QCheckBox,QPushButton,QDoubleSpinBox,QSpinBox,QDateTimeEdit,QDateEdit,
     QTabWidget,QTableView,QHeaderView,QProgressBar,QFileDialog,QMessageBox,QAbstractSpinBox,
-    QWidget,QSplitter,QScrollArea,QApplication)
+    QWidget,QSplitter,QScrollArea,QApplication,QStyle)
 from qgis.core import QgsApplication,QgsTask,QgsProject,QgsVectorLayer,QgsRasterLayer
 from .clark_context import capture,capture_saved
 from .session_store import load_session
@@ -197,14 +197,19 @@ class ClarkDialog(QDialog):
         self._storm_label=''
         layout=QVBoxLayout(self);layout.setContentsMargins(8,7,8,7)
         header=QHBoxLayout()
-        label=QLabel('Cuenca de Análisis Cuenca');label.setStyleSheet('font-weight:bold;')
+        label=QLabel('Cuenca de Análisis');label.setStyleSheet('font-weight:bold;')
         self.basin=QComboBox();self.basin.setMinimumWidth(280)
-        refresh=QPushButton('Actualizar datos');refresh.clicked.connect(self.refresh_context)
+        self.refresh_button=QPushButton('Actualizar')
+        refresh_icon=QgsApplication.getThemeIcon('/mActionRefresh.svg')
+        if refresh_icon.isNull():refresh_icon=self.style().standardIcon(QStyle.SP_BrowserReload)
+        self.refresh_button.setIcon(refresh_icon);self.refresh_button.setIconSize(QSize(16,16))
+        self.refresh_button.setToolTip('Actualizar la información de la cuenca, el P₀ y el pluviograma de entrada.')
+        self.refresh_button.clicked.connect(self.refresh_context)
         self.open_project_button=QPushButton('Abrir proyecto')
         self.open_project_button.setIcon(QIcon(str(Path(__file__).parent/'assets'/'abrir_consulta_modelo2.svg')))
         self.open_project_button.setToolTip('Recuperar una consulta guardada sin abrir Análisis Cuenca.')
         self.open_project_button.clicked.connect(self.open_saved_project)
-        header.addWidget(label);header.addWidget(self.basin,1);header.addWidget(self.open_project_button);header.addWidget(refresh)
+        header.addWidget(label);header.addWidget(self.basin,1);header.addWidget(self.open_project_button);header.addWidget(self.refresh_button)
         layout.addLayout(header)
         self.inputs=QWidget();inputs=QVBoxLayout(self.inputs);inputs.setContentsMargins(0,0,0,0);inputs.setSpacing(5)
         self.model_box=QGroupBox('Configuración del modelo');self.model_box.setObjectName('HidroCAUMAXClarkModelConfiguration')
@@ -428,6 +433,31 @@ class ClarkDialog(QDialog):
         self._saved_source=source
         self.refresh_context(preferred=source)
 
+    @staticmethod
+    def _basin_item_text(source):
+        a=source.analysis
+        base=f'{_fmt(a.area_m2/1e6,3)} km² · MDT {a.cell_width:g}x{a.cell_height:g}m'
+        try:
+            context=_capture_source(source)
+            if context.po_mean is None:
+                return base+' · P₀ no disponible'
+            from .clark_engine import equivalent_cn
+            p0=float(context.po_mean);cn=float(equivalent_cn(p0))
+            label=context.po_label or 'origen no identificado'
+            if label.startswith('HidroCAUMAX CLC'):
+                origin='interno HidroCAUMAX'
+            elif label.startswith('HidroCAUMAX SIOSE-AR'):
+                origin='SIOSE-AR · HidroCAUMAX'
+            elif label.startswith('MITECO'):
+                origin='MITECO 500 m'
+            elif label.startswith('AdrlBallesteros'):
+                origin='AdrlBallesteros'
+            else:
+                origin=label
+            return base+f' · P₀ = {_fmt(p0,2)} mm {origin} (NC={_fmt(cn,2)})'
+        except (ValueError,RuntimeError,KeyError,AttributeError,TypeError,ArithmeticError):
+            return base+' · P₀ no disponible'
+
     def refresh_context(self,*_,preferred=None):
         if self._task is not None:return
         old=self._dialogs[self.basin.currentIndex()] if 0<=self.basin.currentIndex()<len(self._dialogs) else None
@@ -442,9 +472,8 @@ class ClarkDialog(QDialog):
         self._dialogs=candidates
         self.basin.blockSignals(True);self.basin.clear()
         for d in candidates:
-            a=d.analysis
             prefix=f'Proyecto · {Path(d.path).stem} · ' if isinstance(d,_SavedSource) else ''
-            self.basin.addItem(prefix+f'{_fmt(a.area_m2/1e6,3)} km² · MDT {a.cell_width:g} m · X {_fmt(a.outlet_x,1)}, Y {_fmt(a.outlet_y,1)}')
+            self.basin.addItem(prefix+self._basin_item_text(d))
         selected=preferred if preferred is not None else old
         if selected in candidates:self.basin.setCurrentIndex(candidates.index(selected))
         self.basin.blockSignals(False)
@@ -632,7 +661,7 @@ class ClarkDialog(QDialog):
         if self._error:raise ValueError(self._error)
         if self.storm_mode.currentData()=='synthetic':
             if not self._context or not self._context.storm_ends:
-                raise ValueError('Calcule primero el aguacero de bloques y pulse Actualizar datos.')
+                raise ValueError('Calcule primero el aguacero de bloques y pulse Actualizar.')
             return self._context.storm_ends,self._context.storm_depths,self._context.storm_label
         ends,depths=self.rain_table.rain_data()
         return ends,depths,'Pluviograma real/manual'
@@ -700,7 +729,7 @@ class ClarkDialog(QDialog):
                     or c.po_path!=self._context.po_path or c.directions!=self._context.directions
                     or (self.storm_mode.currentData()=='synthetic' and
                         (c.storm_ends!=self._context.storm_ends or c.storm_depths!=self._context.storm_depths))):
-                raise ValueError('La cuenca, P₀ o aguacero han cambiado. Pulse Actualizar datos.')
+                raise ValueError('La cuenca, P₀ o aguacero han cambiado. Pulse Actualizar.')
             if c.po_mean is None:raise ValueError('P₀ medio no disponible.')
             selected=[m for m,ch in (('clark',self.clark),('clark_d8',self.clark_d8),('modclark_ki',self.modclark)) if ch.isChecked()]
             if not selected:raise ValueError('Seleccione un método.')

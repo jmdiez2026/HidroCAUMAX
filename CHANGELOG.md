@@ -1,3 +1,11 @@
+# HidroCAUMAX 1.0.251 · Identificación de cuenca y actualización (19/12/2026)
+
+- La etiqueta «Cuenca de Análisis Cuenca» se simplifica a «Cuenca de Análisis».
+- Cada opción del desplegable muestra superficie, resolución del MDT en formato ancho×alto y P₀ medio vigente. Añade la procedencia del P₀ y el NC equivalente calculado con NC = 5080/(P₀ + 50,8), redondeados a dos decimales.
+- La procedencia se expresa de forma legible: «interno HidroCAUMAX» para CLC, «SIOSE-AR · HidroCAUMAX», «MITECO 500 m» o «AdrlBallesteros». Cuando P₀ no está disponible, se indica expresamente y no se inventa un NC.
+- «Actualizar datos» pasa a llamarse «Actualizar» y recibe un icono de recarga nativo del tema QGIS, con alternativa Qt, de 16 px.
+- Se actualizan los mensajes de ayuda y se incorporan pruebas para el texto del desplegable, P₀, NC e icono.
+
 # HidroCAUMAX 1.0.250 · Botones Calcular y Guardar cálculo (19/12/2026)
 
 - «Calcular hidrogramas» pasa a llamarse «Calcular». Se reduce aproximadamente un 5 % la altura de los botones principales de acción.
