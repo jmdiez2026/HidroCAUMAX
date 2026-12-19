@@ -3,8 +3,8 @@ from pathlib import Path
 from copy import deepcopy
 from osgeo import osr, gdal
 import numpy as np
-from qgis.PyQt.QtCore import Qt, QPointF, QUrl
-from qgis.PyQt.QtGui import QColor, QImage, QPixmap, QPen, QPolygonF, QDesktopServices
+from qgis.PyQt.QtCore import Qt, QPointF, QRectF, QUrl
+from qgis.PyQt.QtGui import QColor, QImage, QPixmap, QPen, QBrush, QPolygonF, QDesktopServices
 from qgis.PyQt.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QComboBox, QMessageBox, QFileDialog, QGraphicsView, QGraphicsScene, QGraphicsItem, QInputDialog)
 from qgis.core import QgsApplication
@@ -13,6 +13,10 @@ from .satellite_burn_classification import BASIC_CLASSES
 from .satellite_burn_review import BurnReview, EXCLUDED, NO_DATA
 from .satellite_burn_io import BASIC_COLORS as COLORS, EXCLUDED_COLOR, export_review, load_review, validate_reference, reopen_saved, validate_vector_reference
 
+
+# Visual only. This space is not part of the georeferenced raster.
+EDITOR_GREY = (103, 109, 115)
+EDITOR_MARGIN = 0.20
 
 def polygon_mask(shape, points):
     """Select raster pixel centres inside the polygon (even/odd fill)."""
@@ -42,6 +46,8 @@ class _RasterEditor(QGraphicsView):
         self.action, self.mode, self.view_kind = 'assign', 'class', 'reviewed'
         self._points, self._pan = [], None
         self.setScene(QGraphicsScene(self))
+        self._margin_item = self.scene().addRect(QRectF(), QPen(Qt.NoPen), QBrush(QColor(*EDITOR_GREY)))
+        self._margin_item.setZValue(-1)
         self._image_item = self.scene().addPixmap(QPixmap())
         self._polygon = self.scene().addPolygon(QPolygonF(), QPen(QColor('#ffffff'), 0))
         self._polygon.setZValue(1)
@@ -53,7 +59,7 @@ class _RasterEditor(QGraphicsView):
         classes = self.review.automatic if self.view_kind == 'automatic' else self.review.reviewed
         h, w = classes.shape
         rgb = np.empty((h, w, 3), dtype=np.uint8)
-        rgb[:] = (65, 72, 78)
+        rgb[:] = EDITOR_GREY
         for code, colour in enumerate(COLORS):
             rgb[classes == code] = colour
         rgb[classes == EXCLUDED] = EXCLUDED_COLOR
@@ -62,7 +68,14 @@ class _RasterEditor(QGraphicsView):
                 rgb[(self.review.status == code) & (classes != NO_DATA)] = colour
         image = QImage(rgb.data, w, h, 3*w, QImage.Format_RGB888).copy()
         self._image_item.setPixmap(QPixmap.fromImage(image))
-        self.setSceneRect(0, 0, w, h)
+        # Extend only the drawing canvas; never move, resize or pad the data grid.
+        # Both dimensions have 20% space on either side, with a small minimum
+        # relative to the longer side for very narrow basin geometries.
+        mx = max(1.0, EDITOR_MARGIN * w, 0.08 * h)
+        my = max(1.0, EDITOR_MARGIN * h, 0.08 * w)
+        canvas = QRectF(-mx, -my, w + 2 * mx, h + 2 * my)
+        self._margin_item.setRect(canvas)
+        self.setSceneRect(canvas)
         self.changed()
 
     def fit(self):
@@ -79,8 +92,9 @@ class _RasterEditor(QGraphicsView):
 
     def _point(self, pos):
         p = self.mapToScene(pos)
-        h, w = self.review.automatic.shape
-        return (p.x(), p.y()) if 0 <= p.x() < w and 0 <= p.y() < h else None
+        # Scene coordinates still use the raster origin (0, 0); vertices may
+        # lie outside it, and polygon_mask clips selection to the original grid.
+        return (p.x(), p.y()) if self.sceneRect().contains(p) else None
 
     def _apply(self, mask):
         mask &= self.review.automatic != NO_DATA
@@ -177,7 +191,7 @@ class BurnReviewDialog(QDialog):
             swatch = QLabel(label + (' · Cambia P₀' if code in (3, 4) else ' · Mantiene P₀'))
             swatch.setStyleSheet('background: rgb(%d,%d,%d); color: #172028; padding: 5px;' % COLORS[code])
             legend.addWidget(swatch, 1)
-        legend.addWidget(QLabel('Gris oscuro: sin datos · Violeta: excluido'))
+        legend.addWidget(QLabel('Gris: sin datos / margen · Violeta: excluido'))
         root.addLayout(legend)
         row = QHBoxLayout()
         self.view = QComboBox()

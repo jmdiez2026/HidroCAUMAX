@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.217 · Margen de dibujo en la revisión de incendios (19/12/2026)
+
+- El visor de supervisión amplía el marco un 20 % por cada lado de la malla, con un mínimo relativo al lado mayor para formas estrechas. Se admiten vértices de polígonos fuera del ráster, en el margen visual gris oscuro más claro. La selección se recorta a la malla original y excluye píxeles sin observación; no cambia el buffer geográfico, las dimensiones del GeoTIFF, la georreferenciación ni el cálculo de las superficies.
+- Prueba de dibujo con clics reales en el margen y exportación con las dimensiones y georreferenciación originales.
+
 # HidroCAUMAX 1.0.216 · Supervisión por clase y paginación SIOSE-AR (19/12/2026)
 
 - Zonas quemadas: la leyenda indica qué clases cambian o mantienen el P₀. Se sustituye Pincel por Por Clase y se renombra Por Polígono. La reclasificación completa utiliza las clases actuales supervisadas, comprende los dos códigos históricos amarillos, permite todos los cambios entre las cuatro clases y la exclusión, y protege los píxeles sin observación. Confirmación previa con recuento de píxeles; recalcula la alternativa P₀ sin aplicarla al Método Racional hasta la confirmación correspondiente. Se conserva la propuesta automática.

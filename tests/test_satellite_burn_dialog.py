@@ -7,7 +7,9 @@ import numpy as np
 from osgeo import osr, gdal
 from qgis.core import QgsApplication
 from qgis.PyQt.QtWidgets import QPushButton, QMessageBox
-from caumax_consulta.satellite_burn_dialog import BurnReviewDialog, polygon_mask
+from qgis.PyQt.QtCore import Qt, QPointF
+from qgis.PyQt.QtTest import QTest
+from caumax_consulta.satellite_burn_dialog import BurnReviewDialog, polygon_mask, EDITOR_GREY
 from caumax_consulta.satellite_burn_io import export_review, load_review
 from caumax_consulta.satellite_burn_review import EXCLUDED, NO_DATA
 
@@ -53,6 +55,61 @@ class ReviewDialogTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load_review(first, np.zeros_like(original), grid, dates, temp)
             dialog._saved_history = len(dialog.review.history)
+            dialog.close()
+
+    def test_polygon_vertices_in_visual_margin_preserve_original_grid(self):
+        crs=osr.SpatialReference(); crs.ImportFromEPSG(25830)
+        original=np.zeros((80,100),np.int8)
+        original[0:10,0:15]=NO_DATA
+        transform=(400000,20,0,4500000,0,-20)
+        with tempfile.TemporaryDirectory() as temp:
+            dialog=BurnReviewDialog(original,transform,crs.ExportToWkt(),
+                       temp,['2025-07-01','2025-08-01'])
+            dialog.show(); self.app.processEvents()
+            editor=dialog.editor
+            editor.fit()
+            canvas=editor.sceneRect()
+            self.assertAlmostEqual(canvas.left(),-20)
+            self.assertAlmostEqual(canvas.right(),120)
+            self.assertAlmostEqual(canvas.top(),-16)
+            self.assertAlmostEqual(canvas.bottom(),96)
+            self.assertEqual(editor._margin_item.brush().color().getRgb()[:3],EDITOR_GREY)
+            self.assertEqual(editor._image_item.pixmap().toImage().pixelColor(0,0).getRgb()[:3],EDITOR_GREY)
+            self.assertEqual(editor._image_item.pixmap().width(),100)
+            self.assertEqual(editor._image_item.pixmap().height(),80)
+            dialog.tool.setCurrentIndex(dialog.tool.findData('polygon'))
+            dialog.class_choice.setCurrentIndex(dialog.class_choice.findData(4))
+            # Real mouse events in the grey area, with all vertices outside the raster.
+            vertices=[(-10,-8),(110,-8),(110,88),(-10,88)]
+            for x,y in vertices:
+                pos=editor.mapFromScene(QPointF(x,y))
+                self.assertTrue(editor.viewport().rect().contains(pos))
+                QTest.mouseClick(editor.viewport(),Qt.LeftButton,pos=pos)
+            self.assertEqual(len(editor._points),4)
+            self.assertLess(editor._points[0][0],0)
+            dialog.apply_selection.click()
+            expected=np.where(original==NO_DATA,NO_DATA,4)
+            np.testing.assert_array_equal(dialog.review.reviewed,expected)
+            np.testing.assert_array_equal(dialog.review.automatic,original)
+            self.assertEqual(dialog.review.history[-1]['pixels'],int((original!=NO_DATA).sum()))
+            self.assertEqual(dialog.grid['gt'],transform)
+            self.assertEqual((dialog.grid['width'],dialog.grid['height']),(100,80))
+            # A polygon completely outside the raster must not make any edit.
+            for x,y in [(-18,-10),(-5,-10),(-5,88),(-18,88)]:
+                QTest.mouseClick(editor.viewport(),Qt.LeftButton,pos=editor.mapFromScene(QPointF(x,y)))
+            self.assertEqual(len(editor._points),4)
+            dialog.apply_selection.click()
+            self.assertEqual(len(dialog.review.history),1)
+            np.testing.assert_array_equal(dialog.review.reviewed,expected)
+            # Check refresh leaves scene and data coordinates stable.
+            self.assertEqual(editor.sceneRect(),canvas)
+            folder=export_review(temp,dialog.review,dialog.score,dialog.grid,dialog.dates)
+            ds=gdal.Open(str(folder/'clasificacion_supervisada.tif'))
+            self.assertEqual((ds.RasterXSize,ds.RasterYSize),(100,80))
+            self.assertEqual(ds.GetGeoTransform(),transform)
+            np.testing.assert_array_equal(ds.ReadAsArray(),np.where(original==NO_DATA,255,4))
+            ds=None
+            dialog._saved_history=len(dialog.review.history)
             dialog.close()
 
     def test_class_review_legend_and_removed_catalogue_controls(self):
