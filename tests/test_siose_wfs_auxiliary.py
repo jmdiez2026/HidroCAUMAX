@@ -133,7 +133,7 @@ class AuxiliaryTests(unittest.TestCase):
         from caumax_consulta.siose_ar import RULES
         from caumax_consulta.siose_wfs import candidate_rules
         for code,counts,spread in (
-                (236,(8,4),(58,20,8,4,49,17,9,6)),
+                (236,(11,4),(58,20,8,4,49,17,9,6)),
                 (250,(10,8),(76,29,9,5,49,18,9,8)),
                 (260,(8,6),(90,36,9,4,44,18,9,7)),
                 (340,(21,9),(80,38,14,11,52,20,14,11))):
@@ -751,8 +751,12 @@ class AuxiliaryTests(unittest.TestCase):
     def test_crop_associations_native_codes_and_exact_profile_pairs(self):
         from caumax_consulta.siose_ar import RULES, candidate_keys, propose
         for native in range(251,261):
-            self.assertEqual(propose((native,(31,))),(['24212'],None))
-            self.assertEqual(propose((native,(32,))),(['24222'],None))
+            self.assertEqual(propose((native,(31,)))[0][0],'24212')
+            self.assertEqual(propose((native,(32,)))[0][0],'24222')
+            self.assertIsNone(propose((native,(31,)))[1])
+            self.assertIsNone(propose((native,(32,)))[1])
+            self.assertNotIn('24230-R',candidate_keys((native,(32,))))
+            self.assertNotIn('24222',candidate_keys((native,(31,))))
             self.assertEqual(candidate_keys((native,(31,32))),[])
         for left,right in [('24110','24213'),('24120','24223'),
                            ('24212','22100'),('24212','22210'),('24212','22300'),
@@ -760,6 +764,71 @@ class AuxiliaryTests(unittest.TestCase):
             for tier in ('flat','steep'):
                 self.assertEqual(getattr(RULES[left],tier).values,getattr(RULES[right],tier).values)
         self.assertNotEqual(RULES['24230-R'].steep.values,RULES['24230-N'].steep.values)
+
+    def test_associated_crops_and_unknown_abandonment_require_evidence(self):
+        from caumax_consulta.siose_ar import candidate_keys, native_review_required, propose
+        from caumax_consulta.siose_ar_dialog import write_approved_po
+        from caumax_consulta.siose_wfs import candidate_rules
+        for c,types in {251:['22100','22300'],252:['22100','22222'],253:['22100','22223'],
+                        254:['22100','22221'],255:['22300','22223'],256:['22300','22222'],
+                        257:['22300','22221'],258:['22221','22222'],259:['22221','22223'],
+                        260:['22222','22223']}.items():
+            active=(c,())
+            self.assertTrue(set(types)<=set(candidate_keys(active)))
+            self.assertIsNone(propose(active)[1])
+            self.assertTrue(native_review_required(active))
+            self.assertEqual(candidate_keys((c,(37,))),[])
+            self.assertEqual(candidate_keys((c,(36,))),[])
+            self.assertEqual(candidate_keys((c,(47,))),['33400'])
+            self.assertEqual(candidate_keys((c,(),(1600,))),candidate_keys(active))
+            for key in [(c,(38,)),(c,(),(),22)]:
+                rules=candidate_keys(key)
+                self.assertIn('32400',rules)
+                self.assertNotIn('21100-abandonadas',rules)
+                self.assertNotIn('22300',rules)
+                self.assertFalse(any(r.startswith('242') for r in rules))
+                self.assertTrue(native_review_required(key))
+                with TemporaryDirectory() as folder:
+                    with self.assertRaisesRegex(ValueError,'justificación'):
+                        write_approved_po(None,None,None,None,({},{},{key:1.},1.),None,
+                            {key:rules[0]},{key:''},Path(folder)/'po.tif',0,lambda:False)
+        self.assertEqual(candidate_keys((200,(),(),16)),candidate_keys((251,())))
+        self.assertEqual(candidate_keys((200,(38,),(),16)),candidate_keys((251,(38,))))
+        for key in ((200,(38,)),(200,(),(),22),(200,(38,),(),19)):
+            self.assertEqual(candidate_keys(key),[])
+            self.assertTrue(native_review_required(key))
+        self.assertNotIn('32400',candidate_keys((251,(),(6200,))))
+        for rule in candidate_rules(tagged(236)):
+            if rule=='24212':
+                self.assertEqual(decision_status(tagged(236),rule,decision_note(tagged(236),rule)), 'provisional')
+                continue
+            for note in ('','Auxiliar WFS · CLC2018 242','Hipótesis WFS · prueba'):
+                if not has_user_evidence(note):
+                    with self.assertRaisesRegex(ValueError,'Justifique'):
+                        decision_note(tagged(236),rule,note)
+            self.assertEqual(decision_status(tagged(236),rule,decision_note(tagged(236),rule,
+                'Ejemplo sintético: composición, régimen, geometría y fecha 2017')),'supervisada')
+
+    def test_association_legacy_decisions_not_automatic(self):
+        from caumax_consulta.siose_ar_dialog import write_approved_po, read_approved_rules
+        for c,attrs,crop,rule in [(251,[38],None,'21100-abandonadas'),(200,[],22,'23100-abandonados'),
+                (251,[],None,'24230-R'),(200,[],16,'24212')]:
+            with TemporaryDirectory() as folder:
+                path=Path(folder)/'legacy.json'
+                path.write_text(json.dumps({'rules':[dict(coverage=c,attributes=attrs,crop_group=crop,
+                    rule=rule,proposed_rules=[rule],justification='')]}))
+                _,saved,notes=read_approved_rules(path)
+                self.assertEqual(list(saved.values()),[rule])
+                key=next(iter(saved))
+                with self.assertRaisesRegex(ValueError,'justificación'):
+                    write_approved_po(None,None,None,None,({},{},{key:1.},1.),None,
+                        saved,notes,Path(folder)/'po.tif',0,lambda:False)
+
+    def test_association_profiles_and_declared_fraction(self):
+        original=inv([('x',self.one,[(236,.6),(233,.4)])])
+        selected={(tagged(236),()):'24222',(tagged(233),()):'22100'}
+        self._check_four_groups(original,selected,((.5,[87,38.8,20.8,14.6]),
+            (.75,[72.8,31.6,17.4,12.4])),fractional=True)
 
     def test_crop_composites_do_not_inherit_the_campaign_or_the_first_candidate(self):
         # Even a declaration in the observation year does not identify

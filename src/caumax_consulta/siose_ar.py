@@ -64,8 +64,13 @@ SUGGEST = {
     514: '51220',
 }
 RULES = {rule.key:rule for code, _, _ in snczi_rows() for rule in options_for(code)}
-for _id in range(251,261):
-    SUGGEST[_id] = '24212 24222 24230'
+# IGN manual v3.9 pp. 14–16: each association identifies two crops,
+# not their relative occupations, layout or irrigation. Never split 50/50.
+ASSOCIATED_CROPS = {
+    251:(231,232), 252:(231,223), 253:(224,231), 254:(222,231),
+    255:(224,232), 256:(232,223), 257:(232,222), 258:(222,223),
+    259:(222,224), 260:(223,224),
+}
 
 USES = {
     1110:'',1120:'12100',1200:'',1300:'13100',1310:'13100',1320:'13100',1330:'13100',
@@ -119,7 +124,13 @@ FRUIT_GUIDANCE = {
     224: 'Frutos secos: 22210/22223 según régimen. El algarrobo se incluye aquí en SIOSE AR, pero CLC europeo lo remite a 311; 31100 solo si la especie, estructura forestal espesa, fecha y geometría sustentan el perfil histórico.',
     241: 'Otros cultivos permanentes: no equivale por número a CLC 24100 (asociación anual/permanente). Justificar el cultivo real, régimen o cubierta actual si abandonado.',
 }
-WOODY_GUIDANCE = {**VINE_OLIVE_GUIDANCE, **FRUIT_GUIDANCE}
+ASSOCIATION_GUIDANCE = ('Asociación leñosa indivisible: confirmar disposición y dominancia, régimen y estado. '
+                        '24212/24222 solo con mosaico compatible; 24230 con secano y regadío acreditados y laboreo R/N. '
+                        '22x si se justifica composición/dominio; no asumir reparto 50/50. Tras abandono, acreditar cubierta actual.')
+UNKNOWN_ABANDONMENT_GUIDANCE = ('Cultivo 200 abandonado sin identidad anterior suficiente: no deducir labor ni pasto. '
+                                'Identificar la cubierta actual, geometría, fecha y fuente antes de elegir una fila.')
+WOODY_GUIDANCE = {**VINE_OLIVE_GUIDANCE, **FRUIT_GUIDANCE,
+                  **dict.fromkeys(ASSOCIATED_CROPS, ASSOCIATION_GUIDANCE)}
 
 
 SALT_GUIDANCE = ('423 nativo · justificar salina de evaporación 42200 o extracción de sal a cielo abierto '
@@ -153,6 +164,53 @@ def abandoned_vine_olive(key):
     return cov if cov in VINE_OLIVE_GUIDANCE else None
 
 
+def woody_association(key):
+    cov = key[0]
+    if cov == 200 and crop_group(key) == 16:
+        cov = 251
+    return cov if cov in ASSOCIATED_CROPS else None
+
+
+def unidentified_abandoned_crop(key):
+    cov, attrs = key[:2]
+    crop = crop_group(key)
+    return (cov == 200 and (38 in attrs or crop == 22)
+            and crop not in HERBACEOUS | set(PERMANENT) | {14,17})
+
+
+def native_review_required(key):
+    # All choices for indivisible associations and unknown abandoned
+    # crops need evidence, including on an automatic resolution change.
+    return bool(abandoned_woody_crop(key) or woody_association(key)
+                or unidentified_abandoned_crop(key))
+
+
+def _association_candidates(cov, regime=None, *, abandoned=False):
+    # 31/32 constrain the component's stated regime, not the physical
+    # groundcover or a measured irrigation fraction. European CLC's
+    # dominance/generalisation rules are conditional, not a local split.
+    if abandoned:
+        rows = []
+    else:
+        rows = ['24212'] if regime == 31 else ['24222'] if regime == 32 else ['24212','24222','24230']
+    for crop in ASSOCIATED_CROPS[cov]:
+        if crop in (231,232):
+            if abandoned and crop == 232:
+                continue  # CLC 223 excludes abandoned olives.
+            base = '221' if crop == 231 else '223'
+            rows.append(base+('10' if regime == 31 else '20' if regime == 32 else '00'))
+        else:
+            if regime != 32:
+                rows.append('22210')
+            if regime != 31:
+                rows.extend({222:['22221'],223:['22222','22223'],224:['22223']}[crop])
+    # Recent abandonment can retain vineyard/orchard structure, but
+    # never assume continuing agriculture or the direction of succession.
+    if abandoned:
+        rows += ['32100','32200','32210','32300','32311','32312','32400','23100']
+    return list(dict.fromkeys(rows))
+
+
 def abandoned_woody_crop(key):
     vine_olive = abandoned_vine_olive(key)
     if vine_olive:
@@ -161,9 +219,9 @@ def abandoned_woody_crop(key):
     crop = crop_group(key)
     if 38 not in attrs and crop != 22:
         return None
-    if cov == 200 and crop in (11,12,13):
+    if cov == 200 and crop in (11,12,13,16):
         cov = PERMANENT[crop]
-    return cov if cov in FRUIT_GUIDANCE else None
+    return cov if cov in FRUIT_GUIDANCE or cov in ASSOCIATED_CROPS else None
 
 
 def conflicts(key):
@@ -187,7 +245,7 @@ def conflicts(key):
             or (flags & {40,41,42,43,44,45} and not 200 <= cov <= 354)
             or (flags & {51,52,53} and cov < 400 and cov not in (105,106))):
         problems.append('Atributo atípico para esta cobertura')
-    if crop == 17 and cov not in (200,210,280):
+    if (crop == 17 and cov not in (200,210,280)) or (37 in flags and woody_association(key)):
         problems.append('Barbecho incompatible con la cobertura')
     if 47 in flags and (cov < 200 or cov >= 400 or cov == 335):
         problems.append('Incendio sobre cobertura atípica')
@@ -233,6 +291,10 @@ def propose(key):
             224:['22210','22223','31100'], 241:['22200','22210','22223'],
         }[woody]
         return fruit + ['32100','32200','32210','32300','32311','32312','32400','23100'], None
+    if woody in ASSOCIATED_CROPS:
+        return _association_candidates(woody, abandoned=True), None
+    if unidentified_abandoned_crop(key):
+        return [], None
     if 43 in flags or 45 in flags:
         return ['32400','32410','32420','32430','33300'], None
     if 44 in flags:
@@ -240,7 +302,7 @@ def propose(key):
     if 38 in flags or crop == 22:
         return (['23100','21100'] if cov in (290,300,301,302) else
                 ['21100','23100'] if 200 <= cov <= 302 else []), None
-    if 42 in flags or (1600 in uses and 200 <= cov <= 320):
+    if 42 in flags or (1600 in uses and 200 <= cov <= 320 and not woody_association(key)):
         if 200 <= cov < 290:
             return ['24420','24400'], None
         if cov in (290,300,301,302):
@@ -252,6 +314,14 @@ def propose(key):
         return ['31130'], None
     if 28 in flags and cov < 200:
         return ['13300'], None
+    association = woody_association(key)
+    if association:
+        # Protected woody crops require their own evidence of the covering
+        # material and drainage; an unqualified mosaic is not that evidence.
+        if 36 in flags:
+            return [], None
+        regime = 31 if 31 in flags else 32 if 32 in flags else None
+        return _association_candidates(association, regime), None
     if 37 in flags or crop == 17:
         return (['21100'] if 31 in flags else ['21210'] if 32 in flags else ['21100','21210']), None
     if crop == 2:
@@ -277,8 +347,6 @@ def propose(key):
             if cov == 224:
                 codes = codes + ['31100']
             return codes, None
-        if 251 <= cov <= 260:
-            return ['24212' if dry else '24222'], None
     if cov in DIRECT:
         code = DIRECT[cov]
         return [code], code if not flags and not uses and crop is None and len(options_for(code)) == 1 else None

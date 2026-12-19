@@ -15,7 +15,7 @@ La fuente WFS INSPIRE proporciona el código CODIIGE de cada componente y su por
 
 ## Principios de decisión
 
-- **16 clases con perfil P₀ coincidente** entre candidatos enumerados; **28 condicionadas** y **2 de supervisión obligatoria** (invernadero e incendio). Se enumeran 185 reglas tras las revisiones de transporte, minería, vegetación y frutales de 19/12/2026. La coincidencia del vector de ocho valores no implica coincidencia cartográfica exacta.
+- **16 clases con perfil P₀ coincidente** entre candidatos enumerados; **28 condicionadas** y **2 de supervisión obligatoria** (invernadero e incendio). Se enumeran 188 reglas tras las revisiones de transporte, minería, vegetación, frutales y asociaciones leñosas de 19/12/2026. La coincidencia del vector de ocho valores no implica coincidencia cartográfica exacta.
 - El WFS no revela necesariamente riego, laboreo, densidad de copa ni sellado. No se deduce uno de estos atributos de un código general. Se muestran condiciones y amplitud de P₀ de las alternativas para que el usuario decida explícitamente. Códigos desconocidos exigen decisión justificada o no se calcula.
 - No se confunde una huerta con asentamientos dispersos con una urbanización ni todo bosque CODIIGE con bosque denso CLC. El catálogo distingue superficies agrícolas, estructuras mixtas, usos artificiales y recuperación de incendios. Las diferencias de sellado, regadío, cubierta vegetal o laboreo pueden ser decisivas.
 - Los perfiles y rangos son de la tabla elegida; no son intervalos estadísticos ni mediciones de infiltración, y no reemplazan el contraste hidrológico. No se modifica el modelo de grupos. La validación empírica con cuencas reales y el ráster MITECO se aplaza por petición del usuario.
@@ -202,10 +202,10 @@ Orden de P₀ en los rangos: A / B / C / D, mm. «Inicial» indica una hipótesi
 ### 236 · Combinación de cultivos leñosos
 
 - Familias CLC: 221,222,223,242. Inicial: 24212. Estado: Condicionada.
-- Alternativas SNCZI: 24212, 24222, 24230-R, 24230-N, 22100, 22210, 22223, 22300.
+- Alternativas SNCZI: 24212, 24222, 24230-R, 24230-N, 22100, 22200, 22210, 22221, 22222, 22223, 22300.
 - P₀ <3 %: 37–95 / 22–42 / 14–22 / 11–15; ≥3 %: 31–80 / 17–34 / 10–19 / 8–14.
-- Decisión: 24212 para mosaico leñoso de secano, 24222 si regadío, 24230 si coexisten ambos. Si una especie domina claramente, revisar su código 22x.
-- Evidencia: Composición, régimen hídrico y dominio de cada cultivo.
+- Decisión: 24212/24222 solo con mosaico compatible y régimen acreditado; 24230 si coexisten ambos y se justifica laboreo. En asociación indivisible, 22x solo con composición/dominancia acreditadas. Abandono requiere revisar cubierta. 24212 es hipótesis inicial, no equivalencia exacta.
+- Evidencia: Composición y disposición, régimen, laboreo, geometría y fecha. CLC2018 no acredita fracciones ni asociación; no dividir 50/50.
 
 ### 240 · Prado
 

@@ -515,9 +515,9 @@ class SioseControls:
             ring=pair[1] if metres else None
             keys=set(pair[0][2]) | (set(ring[2]) if ring else set())
             from .siose_wfs import has_user_evidence, needs_justification
-            from .siose_ar import abandoned_woody_crop
+            from .siose_ar import native_review_required
             missing=keys-approved.keys()
-            missing.update(k for k in keys if (k[0] in (105,423) or abandoned_woody_crop(k) or needs_justification(k[0],approved.get(k)))
+            missing.update(k for k in keys if (k[0] in (105,423) or native_review_required(k) or needs_justification(k[0],approved.get(k)))
                            and not has_user_evidence(reasons.get(k,'')))
             if missing:
                 return pair,None,len(missing)
