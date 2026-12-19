@@ -58,7 +58,7 @@ def export_run(parent,result,context,grid,storm_label,iso_counts,cancelled=lambd
                   po_coverage=context.po_coverage,po_note=context.raster_note,storm=storm_label,
                   rainfall_input_ends_seconds=event.rain_ends,rainfall_input_mm=event.rain_mm,
                   start=event.start.isoformat(),end=event.end.isoformat(),dt_seconds=dt,
-                  tc_h=result['tc_h'],R_h=result['r_h'],po_mean_mm=result['po_mean_mm'],
+                  tc_h=result['tc_h'],R_h=result['r_h'],C_R_Tc=result['r_h']/result['tc_h'],po_mean_mm=result['po_mean_mm'],
                   po_assumption='P0 inicial; Ia/S=0.2; sin beta del Método Racional',
                   baseflow='No incluido: caudal de escorrentía directa',
                   time_convention='Hora local fija; caudal medio por intervalo; pico en centro del intervalo',

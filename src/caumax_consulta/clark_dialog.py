@@ -8,7 +8,7 @@ from qgis.PyQt.QtCore import Qt,QDateTime,QDate,QTime,QAbstractTableModel,QModel
 from qgis.PyQt.QtGui import QColor
 from qgis.PyQt.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QGridLayout,QGroupBox,
     QLabel,QComboBox,QCheckBox,QPushButton,QDoubleSpinBox,QSpinBox,QDateTimeEdit,
-    QPlainTextEdit,QTabWidget,QTableView,QHeaderView,QProgressBar,QFileDialog,QMessageBox,
+    QPlainTextEdit,QTabWidget,QTableView,QHeaderView,QProgressBar,QFileDialog,QMessageBox,QAbstractSpinBox,
     QWidget,QSplitter,QScrollArea)
 from qgis.core import QgsApplication,QgsTask,QgsProject,QgsVectorLayer,QgsRasterLayer
 from .clark_context import capture
@@ -109,8 +109,12 @@ class ClarkDialog(QDialog):
         self.modclark=QCheckBox('ModClark · P₀ distribuido');self.modclark.setChecked(True)
         form.addWidget(self.clark,0,0,1,2);form.addWidget(self.clark_d8,1,0,1,2);form.addWidget(self.modclark,2,0,1,2)
         self.tc=QDoubleSpinBox();self.tc.setDecimals(4);self.tc.setRange(0,10000);self.tc.setSuffix(' h')
-        self.r=QDoubleSpinBox();self.r.setDecimals(4);self.r.setRange(.0001,10000);self.r.setSuffix(' h')
-        self.r.setToolTip('R inicial = 0,5 Tc como hipótesis de partida editable; no es una calibración HEC.')
+        self.c=QDoubleSpinBox();self.c.setObjectName('HidroCAUMAXClarkStorageCoefficient')
+        self.c.setDecimals(2);self.c.setRange(.01,100.);self.c.setSingleStep(.05);self.c.setValue(.50)
+        self.c.setToolTip('Coeficiente adimensional C de R = C · Tc. 0,50 es una hipótesis inicial, no una calibración HEC.')
+        self.r=QDoubleSpinBox();self.r.setDecimals(6);self.r.setRange(0.,1000000.);self.r.setSuffix(' h')
+        self.r.setReadOnly(True);self.r.setButtonSymbols(QAbstractSpinBox.NoButtons)
+        self.r.setToolTip('R = C · Tc. Se recalcula automáticamente al cambiar Tc o C.')
         self.start=QDateTimeEdit();self.end=QDateTimeEdit()
         for control in (self.start,self.end):
             control.setDisplayFormat('dd/MM/yyyy HH:mm:ss');control.setCalendarPopup(True)
@@ -118,15 +122,15 @@ class ClarkDialog(QDialog):
         self.start.setDateTime(_qt_datetime(now));self.end.setDateTime(_qt_datetime(now+timedelta(days=1)))
         self.dt=QSpinBox();self.dt.setRange(1,86400);self.dt.setValue(300);self.dt.setSuffix(' s')
         self.iso=QSpinBox();self.iso.setRange(2,50);self.iso.setValue(10)
-        values=(('Tc (Análisis Cuenca, editable)',self.tc),('R (hipótesis inicial, editable)',self.r),
+        values=(('Tc (Análisis Cuenca, editable)',self.tc),('Coeficiente C',self.c),('R = C · Tc',self.r),
                 ('Inicio',self.start),('Final',self.end),('Intervalo de cómputo',self.dt),('Clases de isocronas',self.iso))
         for i,(name,control) in enumerate(values,3):
             form.addWidget(QLabel(name),i,0);form.addWidget(control,i,1)
         self.suggest=QPushButton('Ajustar final a tormenta + recesión');self.suggest.clicked.connect(self.suggest_end)
-        form.addWidget(self.suggest,9,0,1,2)
+        form.addWidget(self.suggest,3+len(values),0,1,2)
         self.fill_missing=QCheckBox('Completar huecos con el P₀ medio (opcional)')
         self.fill_missing.setToolTip('Sólo para ModClark, y sólo si hay P₀ espacial válido. Se informa el porcentaje rellenado; no se modifica la capa de origen.')
-        form.addWidget(self.fill_missing,10,0,1,2)
+        form.addWidget(self.fill_missing,4+len(values),0,1,2)
         inputs.addWidget(box,1)
         storm=QGroupBox('Pluviograma de entrada');s=QVBoxLayout(storm)
         self.storm_mode=QComboBox();self.storm_mode.addItem('Sintético · Pluviograma Bloques','synthetic')
@@ -174,7 +178,9 @@ class ClarkDialog(QDialog):
         self.map_button.clicked.connect(self.load_isochrones)
         self.basin.currentIndexChanged.connect(self._select_basin)
         self.storm_mode.currentIndexChanged.connect(self._storm_mode_changed)
-        for control in (self.tc,self.r,self.dt,self.iso):
+        for control in (self.tc,self.c):
+            control.valueChanged.connect(self._update_storage)
+        for control in (self.dt,self.iso):
             control.valueChanged.connect(self.invalidate)
         for control in (self.start,self.end):control.dateTimeChanged.connect(self.invalidate)
         for control in (self.clark,self.clark_d8,self.modclark,self.fill_missing):control.toggled.connect(self.invalidate)
@@ -211,7 +217,7 @@ class ClarkDialog(QDialog):
             self.source_summary.setText(str(error));self.run.setEnabled(False);return
         self._updating=True;self._context=c
         self.tc.setValue(c.tc or 0.)
-        self.r.setValue(max(.0001,.5*c.tc) if c.tc else 1.)
+        self._update_storage()
         raster='Ráster disponible para ModClark' if c.po_path else 'Ráster P₀ no disponible'
         coverage='—' if c.po_coverage is None else _fmt(100*c.po_coverage,2)+' %'
         cn='—' if c.po_mean is None else _fmt(float(equivalent_cn(c.po_mean)),2)
@@ -232,13 +238,20 @@ class ClarkDialog(QDialog):
         self.suggest_end()
         if c.po_mean is None:self.status.setText('P₀ pendiente o no calculable. Complete el análisis y actualice los datos.')
         elif not c.tc:self.status.setText('Tc no disponible: introduzca un Tc justificado antes de calcular.')
-        else:self.status.setText('Revise R, fechas y paso de cómputo. R=0,5 Tc es solamente una hipótesis inicial.')
+        else:self.status.setText('Revise C, fechas y paso de cómputo. R=C·Tc; C=0,50 por defecto es una hipótesis inicial.')
 
     def _storm_mode_changed(self,*_):
         manual=self.storm_mode.currentData()=='manual'
         self.paste.setEnabled(manual)
         self.storm_summary.setText('Lluvia incremental pegada por el usuario.' if manual else
                                    self._context.storm_label if self._context else 'Sin aguacero sintético disponible.')
+        self.invalidate()
+
+    def _storage_hours(self):
+        return self.c.value()*self.tc.value()
+
+    def _update_storage(self,*_):
+        self.r.setValue(self._storage_hours())
         self.invalidate()
 
     def invalidate(self,*_):
@@ -259,7 +272,7 @@ class ClarkDialog(QDialog):
     def suggest_end(self,*_):
         try:
             ends,_,_=self.storm_data()
-            duration=ends[-1]+3600*(self.tc.value()+10*self.r.value())
+            duration=ends[-1]+3600*(self.tc.value()+10*self._storage_hours())
             dt=self.dt.value()
             self.end.setDateTime(_qt_datetime(_datetime(self.start)+timedelta(seconds=math.ceil(duration/dt)*dt)))
         except (ValueError,OverflowError):pass
@@ -298,7 +311,7 @@ class ClarkDialog(QDialog):
             selected=[m for m,ch in (('clark',self.clark),('clark_d8',self.clark_d8),('modclark',self.modclark)) if ch.isChecked()]
             if not selected:raise ValueError('Seleccione un método.')
             if 'modclark' in selected and not c.po_path:raise ValueError('Falta el ráster P₀ de la consulta.')
-            tc,r=self.tc.value(),self.r.value()
+            tc,r=self.tc.value(),self._storage_hours()
             if tc<=0 or r<=0:raise ValueError('Indique Tc y R positivos.')
             ends,depths,label=self.storm_data()
             event=Event(_datetime(self.start),_datetime(self.end),self.dt.value(),ends,depths)

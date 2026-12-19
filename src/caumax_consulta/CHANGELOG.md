@@ -1,3 +1,8 @@
+# HidroCAUMAX 1.0.213 · Coeficiente de almacenamiento de Clark (19/12/2026)
+
+- R se calcula automáticamente como C · Tc para Clark y ModClark. C es un coeficiente adimensional editable con flechas; valor inicial 0,50, incrementos de 0,05, y entrada manual de dos decimales.
+- R se muestra en horas y es de solo lectura. El cálculo usa el producto sin redondeo adicional; la exportación JSON registra C, Tc y R. Se conserva C al actualizar los datos de la cuenca y se invalidan los resultados al cambiar C o Tc.
+
 # HidroCAUMAX 1.0.212 · Hidrogramas de Clark / ModClark (19/12/2026)
 
 - Nuevo diálogo independiente desde la barra y el menú, vinculado a las cuencas de consulta de máximos o Método Racional y su análisis de P₀.
