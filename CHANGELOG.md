@@ -1,3 +1,11 @@
+# HidroCAUMAX 1.0.254 · Guardar proyecto y cálculo desde Clark y ModClark (19/12/2026)
+
+- Se recupera la apertura de la ventana y del gráfico de hidrogramas. «Umbral P₀» aparece junto a Tc, C y K. Al cambiarlo solo se modifica Clark estándar. ModClark distribuido mantiene su ráster.
+- «Guardar proyecto» utiliza la cuenca seleccionada de IC-5.2 o SNCZI. Cuando se abre desde archivo, permite guardar una copia del proyecto original, con sus datos de cuenca. «Guardar» junto a «Calcular» crea el ZIP del episodio. «Exportar Hidrograma» conserva la exportación a carpeta. Los botones tienen iconos a la izquierda.
+- Se distinguen las escorrentías de ambos métodos en la gráfica y al mover el ratón. Se recuperan la selección con Alt, la copia tabulada, la lectura de CSV de ModClark con K uniforme y la duración exacta de los bloques a pesar del redondeo visual. La agrupación D8 incluye el límite superior de cada clase como el ráster de isocronas.
+- Las medias de P₀ por grupo hidrológico y el valor aplicado se presentan en texto normal. Se prueba el cambio de fuente y la retirada del recorte temporal.
+- Pruebas de apertura, guardado del proyecto y del ZIP, cálculo y recuperación de rásteres en QGIS con datos de ensayo. El caso Basturs de Clark da 10,05 m³/s con las entradas de traslado tabuladas y 10,06 m³/s sin redondeos intermedios.
+
 # HidroCAUMAX 1.0.253 · Umbral P₀ visible y retirada de Clark D8 independiente (19/12/2026)
 
 - Se conserva el control editable «Umbral P₀» de dos decimales y se hace explícitamente visible en la fila de parámetros junto a Tc, C y K. Se fijan anchos mínimos de 105 px por columna y un fondo suave para distinguir el campo editable.

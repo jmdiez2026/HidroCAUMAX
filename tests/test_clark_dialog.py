@@ -14,7 +14,7 @@ class ClarkDialogTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app=QgsApplication.instance() or QgsApplication([],False)
 
-    def test_select_context_and_run_three_methods(self):
+    def test_select_context_and_run_both_methods(self):
         fixture=spatial.SpatialTests();fixture.setUp();self.addCleanup(fixture.doCleanups)
         a=fixture.a;a.values={'tc_h':1.}
         path=fixture.raster('d8.tif',[[2,4],[1,0]])
@@ -123,6 +123,7 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertFalse(hasattr(dialog,'cancel'))
         self.assertTrue(dialog.save.isEnabled())
         self.assertEqual(dialog.run.height(),dialog.save.height())
+        dialog.tabs.setCurrentWidget(dialog.area_page);self.app.processEvents()
         self.assertTrue(dialog.map_button.isEnabled())
         self.assertTrue(dialog.map_button.isVisible())
         self.assertTrue(dialog.travel_button.isEnabled())
@@ -136,28 +137,32 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertFalse(dialog.map_button.isVisible())
         self.assertTrue(dialog.travel_button.isVisible())
         dialog._result,dialog._grid=saved_result,saved_grid;dialog._update_spatial_buttons()
-        self.assertEqual(len(dialog._result['methods']),3)
+        self.assertEqual(len(dialog._result['methods']),2)
         self.assertEqual(dialog.tabs.tabText(2),'Resumen')
         self.assertEqual([dialog.model.headerData(i,Qt.Horizontal) for i in range(6)],['Intervalo','Precipitación (mm)','Clark-Escorrentía (mm)','Clark-Caudal (m³/s)','ModClark-Escorrentía (mm)','ModClark-Caudal (m³/s)'])
         self.assertEqual(dialog.table.selectionBehavior(),QTableView.SelectItems)
         self.assertEqual(dialog.table.selectionMode(),QTableView.ExtendedSelection)
         self.assertEqual(dialog.model.data(dialog.model.index(0,1)),'30')
         from qgis.PyQt.QtCore import QPoint
+        dialog.tabs.setCurrentWidget(dialog.table);self.app.processEvents()
         header=dialog.table.horizontalHeader()
         x1=header.sectionViewportPosition(1)+header.sectionSize(1)//2
         x2=header.sectionViewportPosition(2)+header.sectionSize(2)//2
-        QTest.mouseClick(header,Qt.LeftButton,pos=QPoint(x1,header.height()//2))
+        QTest.mouseClick(header.viewport(),Qt.LeftButton,pos=QPoint(x1,header.height()//2))
         self.assertEqual({index.column() for index in dialog.table.selectionModel().selectedIndexes()},{1})
-        QTest.mouseClick(header,Qt.LeftButton,Qt.AltModifier,pos=QPoint(x2,header.height()//2))
+        QTest.mouseClick(header.viewport(),Qt.LeftButton,Qt.AltModifier,pos=QPoint(x2,header.height()//2))
         self.assertEqual({index.column() for index in dialog.table.selectionModel().selectedIndexes()},{1,2})
         dialog.table.setFocus();QTest.keyClick(dialog.table,Qt.Key_C,Qt.ControlModifier)
         self.assertIn('Precipitación (mm)',QApplication.clipboard().text())
+        self.assertTrue(QApplication.clipboard().text().startswith('Precipitación (mm)\tClark-Escorrentía (mm)\n30\t'))
+        dialog.tabs.setCurrentIndex(0);self.app.processEvents()
         upper,lower=dialog.plot._plot_rects()
-        QTest.mouseMove(dialog.plot,QPoint(int(upper.left()+upper.width()*.5),int(upper.center().y())))
+        QTest.mouseClick(dialog.plot,Qt.LeftButton,pos=QPoint(int(upper.left()+upper.width()*.5),int(upper.center().y())))
         self.assertIn('Precipitación:',dialog.plot.toolTip())
-        self.assertIn('Escorrentía:',dialog.plot.toolTip())
+        self.assertIn('Clark estándar HEC · Escorrentía:',dialog.plot.toolTip())
+        self.assertIn('ModClark distribuido · Escorrentía:',dialog.plot.toolTip())
         self.assertIn('Intervalo:',dialog.plot.toolTip())
-        QTest.mouseMove(dialog.plot,QPoint(int(lower.left()+lower.width()*.5),int(lower.center().y())))
+        QTest.mouseClick(dialog.plot,Qt.LeftButton,pos=QPoint(int(lower.left()+lower.width()*.5),int(lower.center().y())))
         self.assertIn('Clark estándar HEC:',dialog.plot.toolTip())
         self.assertIn('ModClark distribuido:',dialog.plot.toolTip())
         self.assertIn('m³/s',dialog.plot.toolTip())
@@ -186,9 +191,11 @@ class ClarkDialogTests(unittest.TestCase):
         dialog.rain_cumulative.click()
         self.assertFalse(dialog.rain_preview.show_cumulative)
         self.assertIs(dialog._result,result)
+        dialog.tabs.setCurrentWidget(dialog.area_page);self.app.processEvents()
         dialog.area_amplitude.setValue(20)
+        self.assertEqual(dialog.area_amplitude.text(),'20 min')
         dialog.area_mode.setCurrentIndex(1)
-        self.assertEqual(dialog.area_model.rowCount(),12)
+        self.assertEqual(dialog.area_model.rowCount(),6)
         self.assertFalse(dialog.time_area_plot.grab().isNull())
         self.assertEqual(dialog.area_amplitude.decimals(),0)
         self.assertEqual(dialog.export.text(),'Exportar Hidrograma')
@@ -377,9 +384,66 @@ class ClarkDialogTests(unittest.TestCase):
         deadline=time.monotonic()+15
         while dialog._task is not None and time.monotonic()<deadline:QTest.qWait(20)
         self.assertTrue(destination.is_file(),dialog.status.text())
-        with zipfile.ZipFile(destination) as archive:names=set(archive.namelist())
+        with zipfile.ZipFile(destination) as archive:
+            names=set(archive.namelist())
+            self.assertIsNone(archive.testzip())
+            self.assertTrue({'tiempo_viaje_h.tif','ki_modclark_h.tif','isocronas.gpkg'}<=names)
         self.assertIn('simulacion.json',names);self.assertIn('hidrogramas.csv',names)
         self.assertIn('resumen.csv',names);self.assertIn('tiempo_area_intervalos.csv',names)
+
+    def test_save_basin_and_calculation_are_independent(self):
+        from unittest.mock import patch
+        from qgis.PyQt.QtWidgets import QPushButton,QFileDialog
+        from caumax_consulta.session_store import load_session
+        from test_session_store import SessionStoreTests
+        fx=SessionStoreTests();fx.setUp();self.addCleanup(fx.tearDown)
+        state=fx.dual_po_fixture()
+        fx.save(state=state)
+        main=QMainWindow();live=QDialog(main)
+        live._disposed=False;live.analysis=fx.analysis;live.query=fx.query
+        live._surface_valid=True;live.save_project_button=QPushButton('Guardar',live)
+        live.basin_hydrology_widget=SimpleNamespace(snapshot=lambda:state['basin_hydrology'])
+        live.rational_p0_input=lambda:(basin_fingerprint(live.analysis),'miteco500',18.22)
+        received=[]
+        live.save_project_button.clicked.connect(lambda:received.append('live'))
+        dialog=ClarkDialog(SimpleNamespace(mainWindow=lambda:main),lambda:[live])
+        self.addCleanup(dialog.dispose);self.addCleanup(dialog.close)
+        dialog.show();self.app.processEvents()
+        self.assertFalse(dialog.save.isEnabled())
+        self.assertTrue(dialog.save_project_button.isEnabled())
+        self.assertTrue(dialog.save_project_button.isVisible())
+        self.assertTrue(dialog.open_project_button.isVisible())
+        for button in dialog.findChildren(QPushButton):
+            if button.text():self.assertFalse(button.icon().pixmap(16,16).isNull(),button.text())
+        dialog.save_project_button.click()
+        self.assertEqual(received,['live'])
+        live.save_project_button.setEnabled(False)
+        dialog.save_project_button.click()
+        self.assertEqual(received,['live'])
+        dialog.load_saved_project(fx.path)
+        self.assertEqual(dialog.po_threshold.value(),18.22)
+        before=fx.path.read_bytes()
+        dialog.po_threshold.setValue(42.)
+        dest=fx.folder/'otra'
+        with patch.object(QFileDialog,'getSaveFileName',return_value=(str(dest),'')):
+            dialog.save_project_button.click()
+        self.assertEqual(fx.path.read_bytes(),before)
+        copied=load_session(dest.with_suffix('.json'))
+        self.assertEqual(copied.smoothing_state['basin_hydrology']['po_miteco_result']['mean_mm'],18.22)
+        self.assertEqual(dialog.po_threshold.value(),42.)
+        self.assertEqual(received,['live'])
+
+    def test_exact_step_and_missing_basin(self):
+        main=QMainWindow()
+        dialog=ClarkDialog(SimpleNamespace(mainWindow=lambda:main),lambda:[])
+        self.addCleanup(dialog.dispose);self.addCleanup(dialog.close)
+        self.assertFalse(dialog.save_project_button.isEnabled())
+        self.assertFalse(dialog.po_threshold.isEnabled())
+        dialog.storm_mode.setCurrentIndex(1);dialog.end_time.setCurrentIndex(23)
+        dialog.count.setEditText('7');dialog.count.lineEdit().editingFinished.emit()
+        self.assertAlmostEqual(dialog._step_seconds(),23*60/7)
+        dialog.dt.setValue(3.2)
+        self.assertAlmostEqual(dialog._step_seconds(),192.)
 
     def test_ki_reference_and_replay(self):
         from caumax_consulta.clark_engine import solve,Event,ki_coefficients

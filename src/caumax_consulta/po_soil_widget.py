@@ -79,7 +79,7 @@ class PoSoilWidget(QWidget):
             self.info[method]=info_button(self,method)
             heading.addWidget(self.info[method])
             heading.addStretch(1)
-            label=QLabel(self);label.setTextFormat(Qt.RichText);label.setWordWrap(True)
+            label=QLabel(self);label.setTextFormat(Qt.PlainText);label.setWordWrap(True)
             self.values[method]=label;grid.addWidget(label,1,i)
             check.toggled.connect(lambda yes,m=method:self._toggle(m,yes))
         self.apply_row=QHBoxLayout();self.apply_row.setSpacing(4)
@@ -93,7 +93,7 @@ class PoSoilWidget(QWidget):
         grid.addLayout(self.apply_row,0,0)
         self.apply.currentIndexChanged.connect(self._apply)
         self.applied_value=QLabel(self);self.applied_value.setWordWrap(True)
-        self.applied_value.setTextFormat(Qt.RichText)
+        self.applied_value.setTextFormat(Qt.PlainText)
         grid.addWidget(self.applied_value,1,0)
         self.note=QLabel(self);self.note.setWordWrap(True);layout.addWidget(self.note)
         self._fit_key=None
@@ -188,7 +188,7 @@ class PoSoilWidget(QWidget):
                     caption='P₀ aplicado: sin datos' if failed else 'Pendiente de ambas medias'
             else:
                 caption=f'P₀ aplicado: {value:.2f} mm'.replace('.',',')
-            self.applied_value.setText(f'<b style="color:#C00000">{caption}</b>')
+            self.applied_value.setText(caption)
             self.applied_value.setToolTip('Valor para el Método Racional. El ráster y la tabla siguen correspondiendo a '+NAMES[active]+'.')
         self.apply.setToolTip('Ráster y tabla: '+NAMES[active]+'. Las operaciones mayor, menor y media combinan únicamente los P₀ medios de la cuenca.' if mode else 'Criterio de grupos hidrológicos aplicado al cálculo de P₀.')
         self.note.clear()
@@ -210,5 +210,5 @@ class PoSoilWidget(QWidget):
                 if coverage is not None and coverage<.99999:
                     value+=f' · cobertura {100*coverage:.1f} %'.replace('.',',')
             caption='Calculando' if value=='En cálculo' else f'P₀ medio: {value}'
-            self.values[method].setText(f'<b style="color:#C00000">{caption}</b>' if value else '')
+            self.values[method].setText(caption if value else '')
             self.values[method].setToolTip(row.get('error',''))

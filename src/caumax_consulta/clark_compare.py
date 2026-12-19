@@ -1,15 +1,19 @@
 """Compare exactly two exported hydrographs, by elapsed time from event start."""
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal,ROUND_HALF_UP
 import csv,math
 from pathlib import Path
 import numpy as np
 from qgis.PyQt.QtCore import Qt,QPointF,QRectF,pyqtSignal
 from qgis.PyQt.QtGui import QPainter,QPainterPath,QPen,QColor
 from qgis.PyQt.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QFileDialog,
-    QInputDialog,QMessageBox,QTableWidget,QTableWidgetItem,QHeaderView,QSpinBox)
+    QInputDialog,QMessageBox,QTableWidget,QTableWidgetItem,QHeaderView,QSpinBox,QStyle)
 from .clark_engine import MAX_STEPS
-from .clark_output import NAMES
+from .clark_output import NAMES as CURRENT_NAMES
+
+# Older exported files had a uniform reservoir K. Retain their original identity.
+NAMES={**CURRENT_NAMES,'modclark':'ModClark (K uniforme)'}
 
 
 @dataclass
@@ -54,7 +58,8 @@ def read_hydrographs(path):
 
 def _fmt(v,n=3):return f'{v:.{n}f}'.replace('.',',')
 def _fmt_compact(v,n=2):
-    text=f'{float(v):.{n}f}'.replace('.',',')
+    rounded=Decimal(str(float(v))).quantize(Decimal(1).scaleb(-n),rounding=ROUND_HALF_UP)
+    text=format(rounded,'f').replace('.',',')
     return text.rstrip('0').rstrip(',') if ',' in text else text
 def _axis_fmt(v):return _fmt_compact(v,1)
 def _nice_step(target):
@@ -65,10 +70,7 @@ def _nice_step(target):
     return nice*exponent
 def _axis_ticks(maximum):
     step=_nice_step(maximum/7.)
-    ratio=maximum/step
-    nearest=round(ratio)
-    count=nearest if nearest>0 and abs(ratio-nearest)<=.01 else math.ceil(ratio)
-    count=max(1,count)
+    count=max(1,math.ceil(maximum/step))
     return [i*step for i in range(count+1)]
 
 
@@ -151,10 +153,10 @@ class ComparisonPanel(QWidget):
         super().__init__(parent);self.slots=[None,None]
         layout=QVBoxLayout(self);bar=QHBoxLayout()
         for i in range(2):
-            b=QPushButton(f'Cargar hidrograma {i+1}');b.clicked.connect(lambda _,k=i:self.open_file(k));bar.addWidget(b)
+            b=QPushButton(f'Cargar hidrograma {i+1}');b.setIcon(self.style().standardIcon(QStyle.SP_DirOpenIcon));b.clicked.connect(lambda _,k=i:self.open_file(k));bar.addWidget(b)
         bar.addWidget(QLabel('Eje temporal:'))
         self.step=QSpinBox();self.step.setRange(1,1440);self.step.setValue(30);self.step.setSuffix(' min');bar.addWidget(self.step)
-        clear=QPushButton('Vaciar');clear.clicked.connect(self.clear);bar.addWidget(clear);bar.addStretch();layout.addLayout(bar)
+        clear=QPushButton('Vaciar');clear.setIcon(self.style().standardIcon(QStyle.SP_TrashIcon));clear.clicked.connect(self.clear);bar.addWidget(clear);bar.addStretch();layout.addLayout(bar)
         self.message=QLabel('Comparación por horas transcurridas. No se interpolan caudales ni se cambian las fechas originales.')
         self.message.setWordWrap(True);layout.addWidget(self.message)
         self.plot=ComparePlot();layout.addWidget(self.plot,2);self.step.valueChanged.connect(self.plot.set_minutes)

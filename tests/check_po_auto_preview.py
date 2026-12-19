@@ -1,5 +1,7 @@
 """Integration with a real QGIS BasinDialog and synthetic native P₀ rasters.
 
+Use --rational or --snczi for the two analysis dialogs. Synthetic queries
+lack the native calculator snapshot, so we isolate its provenance check.
 No real national source is changed; all generated files use a temporary folder.
 """
 from pathlib import Path
@@ -7,7 +9,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 from dataclasses import replace
-import time
+import sys
 import numpy as np
 from osgeo import gdal
 from qgis.core import QgsApplication,QgsCoordinateReferenceSystem,QgsProject,QgsRectangle
@@ -17,7 +19,6 @@ from qgis.gui import QgsMapCanvas,QgsMessageBar
 from caumax_consulta.caumax_bridge import NativeQuery
 from caumax_consulta.terrain import analyze_basin
 from caumax_consulta.basin_dialog import BasinDialog
-from caumax_consulta.basin_hydrology import basin_raster_mean
 from caumax_consulta.po_clip import clip_layer_path,BUFFER_METRES_PROPERTY
 from caumax_consulta.po_style import ramp_labels
 
@@ -69,17 +70,22 @@ with TemporaryDirectory() as td:
     a=analyze_basin(str(d8),str(mdt),x,y,upstream_only=False)
     assert not a.touches_boundary
     q=NativeQuery(None,None,x,y,crs,str(d8),str(mdt),'MDT500 oficial · punto libre',source_kind='free_basin')
+    if '--rational' in sys.argv:
+        q=replace(q, source_kind='rational', period=25)
+    elif '--snczi' in sys.argv:
+        q=replace(q, source_kind='caumax_raster', flow=33., period=25)
     with patch('caumax_consulta.resolution_controller.ResolutionController.discover'), \
-         patch.object(BasinDialog,'_calculate_auto_basin_hydrology'), \
+         patch('caumax_consulta.rational_basin.validate_rational_analysis', side_effect=lambda analysis,query:analysis),\
+         patch('caumax_consulta.basin_hydrology.source_paths',return_value={
+             'po_sources': {'miteco500': str(miteco), 'adr100': str(adr)},
+             'rainfall': {str(period): str(miteco) for period in (2, 5, 10, 25, 100, 500)}}), \
          patch('caumax_consulta.boundary_layers.storage_directory',return_value=folder), \
          patch('caumax_consulta.basin_dialog.results_directory',return_value=folder):
-        dlg=BasinDialog(q,iface,window,initial_analysis=a)
+        dlg=BasinDialog(q,iface,window,initial_analysis=a if q.source_kind=='free_basin' else None)
+        wait(lambda: dlg.analysis is not None)
         w=dlg.basin_hydrology_widget
-        def stats(analysis):
-            w.set_result('po500',basin_raster_mean(analysis,miteco,statistics=True))
-            w.set_result('p0',basin_raster_mean(analysis,adr,statistics=True))
-        stats(a)
-        w.set_po_source('adr100')
+        assert w.po_source_checks['miteco500'].isChecked()
+        assert sum(c.isChecked() for c in w.po_source_checks.values()) == 1
         assert not crops()
         dlg.analysis_tabs.setCurrentIndex(3)
         wait(lambda: only('po500'))
@@ -94,6 +100,23 @@ with TemporaryDirectory() as td:
         # the fallback preview until the synthetic fine MDT arrives below.
         dlg._resolution_options([dict(key='500', resolution=500., available=True),
                                  dict(key='25', resolution=25., available=False)])
+        assert w.snapshot()['po_miteco_result']['mean_mm'] == 15.
+        assert not any(w.snapshot().get(key) for key in ('p0_result', 'po_siose_result', 'po_internal_result'))
+        assert '<b' not in w.po_miteco_label.text()
+        lid = crops()[0].id()
+        w.po_source_checks['miteco500'].click()
+        wait(lambda: not crops() and not old.exists())
+        assert p.layerTreeRoot().findLayer(lid) is None
+        assert w.selected_po_source() == 'none' and not w.snapshot()['po_miteco_result']
+        assert miteco.exists()
+        # A fresh calculation must pick up new values and discard old statistics.
+        raster('official500', np.full((12,12),16),500,gdal.GDT_Float32)
+        w.po_source_checks['miteco500'].click()
+        wait(lambda: only('po500'))
+        assert w.snapshot()['po_miteco_result']['mean_mm'] == 16.
+        old = clip_layer_path(crops()[0])
+        assert old.exists()
+        print('Desmarcar MITECO elimina la copia y la capa. Volver a marcar recalcula.')
         w.po_source_checks['adr100'].click()
         wait(lambda: only('po'))
         new=clip_layer_path(crops()[0])
@@ -110,7 +133,6 @@ with TemporaryDirectory() as td:
         dlg.analysis=fine
         w.set_analysis(fine)
         w.set_po_source('adr100')
-        stats(fine)
         dlg._po_auto_preview.schedule()
         wait(lambda: only('po'))
         latest=clip_layer_path(crops()[0])
@@ -121,6 +143,14 @@ with TemporaryDirectory() as td:
         assert w.snapshot()['p0_result']['mean_mm']==20
         assert len(ramp_labels('po'))>=11
         print('Cambio de MDT: nueva máscara 25 m, fuente 100 m, antiguo eliminado.')
+        soil=w.po_soil_widget
+        soil.sync(dict(checked=['igme','hysogs'], active='igme', aggregate='mean'),
+                  dict(soil_method='igme',soil_comparison={'hysogs':dict(mean_mm=30.)}),
+                  dict(status='ok', mean_mm=20., valid_fraction=1.))
+        assert soil.applied_value.text() == 'P₀ aplicado: 25,00 mm'
+        assert soil.values['igme'].text() == 'P₀ medio: 20,00 mm'
+        assert soil.values['hysogs'].text() == 'P₀ medio: 30,00 mm'
+        print(dlg.windowTitle(), '· Medias de grupos y P₀ aplicado sin resaltado.')
         dlg.dispose()
         dlg.close()
         app.processEvents()

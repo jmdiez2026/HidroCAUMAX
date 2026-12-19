@@ -24,7 +24,7 @@ class HydrographPlot(QWidget):
     def __init__(self,parent=None):
         super().__init__(parent)
         self.result=None;self.selected=-1;self.axis_minutes=30
-        self.setMinimumSize(520,285)
+        self.setMinimumSize(520,270)
         self.setMouseTracking(True)
 
     def set_result(self,result):
@@ -38,7 +38,9 @@ class HydrographPlot(QWidget):
 
     def _plot_rects(self):
         left,right=78,self.width()-24
-        upper,lower=self._plot_rects()
+        available=self.height()-114
+        upper=QRectF(left,36,right-left,available*.41)
+        lower=QRectF(left,upper.bottom()+24,right-left,available*.59)
         return upper,lower
 
     def mouseMoveEvent(self,event):
@@ -59,9 +61,9 @@ class HydrographPlot(QWidget):
                f"Tiempo central: {at.strftime('%d/%m/%Y %H:%M:%S')}"]
         if upper.contains(point):
             lines.append(f"Precipitación: {fmt(r['rain'][i],3)} mm")
-            if r['methods']:
-                runoff=next(iter(r['methods'].values()))['excess_mm'][i]
-                lines.append(f"Escorrentía: {fmt(runoff,3)} mm")
+            for method,data in r['methods'].items():
+                label=NAMES[method]+' · ' if len(r['methods'])>1 else ''
+                lines.append(f"{label}Escorrentía: {fmt(data['excess_mm'][i],3)} mm")
         else:
             for method,data in r['methods'].items():
                 lines.append(f"{NAMES[method]}: {fmt(data['q'][i],3)} m³/s")
@@ -88,15 +90,18 @@ class HydrographPlot(QWidget):
         r=self.result;dt=r['event'].step_seconds;n=len(r['rain'])
         hours=n*dt/3600
         left,right=78,self.width()-24
-        upper=QRectF(left,50,right-left,max(85,self.height()*.28))
-        lower=QRectF(left,upper.bottom()+34,right-left,max(95,self.height()-upper.bottom()-91))
+        upper,lower=self._plot_rects()
         width=upper.width()
         legend_x=left
         legend_items=[(RAIN,'Precipitación')]
-        if r['methods']:
-            # Effective rainfall is calculated once from P₀ and is common to
-            # Clark and ModClark; do not duplicate it in the legend.
-            legend_items.append((RUNOFF,'Escorrentía'))
+        # The raster P₀ can produce different runoff from a basin-wide threshold.
+        runoff_colors=(RUNOFF,'#ad142d','#dc5360')
+        runoff_series=[]
+        for j,(method,data) in enumerate(r['methods'].items()):
+            label='Escorrentía'
+            if len(r['methods'])>1:label+=' '+{'clark':'Clark','modclark_ki':'ModClark'}.get(method,NAMES[method])
+            legend_items.append((runoff_colors[j],label))
+            runoff_series.append((runoff_colors[j],data['excess_mm']))
         for color,label in legend_items:
             p.fillRect(QRectF(legend_x,9,13,10),QColor(color));p.setPen(QColor('#334553'))
             p.drawText(QPointF(legend_x+17,19),label);legend_x+=p.fontMetrics().horizontalAdvance(label)+34
@@ -105,12 +110,14 @@ class HydrographPlot(QWidget):
         # Five grid lines, numeric ticks, inverted hyetograph.
         for rect,maximum,invert in ((upper,rainmax,True),(lower,qmax,False)):
             p.setPen(QPen(QColor('#dce6eb'),1))
-            for j in range(5):
-                ratio=j/4;y=rect.top()+rect.height()*ratio
+            divisions=4 if rect.height()>=78 else 2
+            for j in range(divisions+1):
+                ratio=j/divisions;y=rect.top()+rect.height()*ratio
                 p.drawLine(QPointF(left,y),QPointF(right,y))
                 value=maximum*(ratio if invert else 1-ratio)
                 p.setPen(QColor('#45616e'))
-                p.drawText(QRectF(18,y-8,left-26,16),Qt.AlignRight|Qt.AlignVCenter,axis_fmt(value))
+                label=axis_fmt(value) if maximum>=1 else fmt(value,3)
+                p.drawText(QRectF(18,y-8,left-26,16),Qt.AlignRight|Qt.AlignVCenter,label)
                 p.setPen(QPen(QColor('#dce6eb'),1))
             ticks=max(1,int(math.ceil(hours*60/self.axis_minutes)))
             stride=max(1,math.ceil(ticks/500))
@@ -124,7 +131,8 @@ class HydrographPlot(QWidget):
         # Vertical axis titles; numeric tick labels remain horizontal.
         for rect,label in ((upper,'Volumen (mm)'),(lower,'Caudal (m³/s)')):
             p.save();p.translate(11,rect.center().y());p.rotate(-90)
-            p.drawText(QRectF(-rect.height()/2,-10,rect.height(),20),Qt.AlignCenter,label)
+            p.drawText(QRectF(-rect.height()/2-8,-10,rect.height()+16,20),Qt.AlignCenter,
+                       label if p.fontMetrics().horizontalAdvance(label)<=rect.height()+16 else label.split()[-1])
             p.restore()
 
         # Bin only the drawing when there are more intervals than pixels.
@@ -137,12 +145,10 @@ class HydrographPlot(QWidget):
             x=left+width*a/n;barw=max(1.,width*(b-a)/n)
             height=float(np.max(r['rain'][a:b]))/rainmax*upper.height()
             p.fillRect(QRectF(x,upper.top(),barw,height),QColor(RAIN))
-            if r['methods']:
-                # The same effective-rainfall hyetograph feeds all routing
-                # methods, so draw its red bars once rather than once/method.
-                runoff=next(iter(r['methods'].values()))['excess_mm']
+            for j,(color,runoff) in enumerate(runoff_series):
                 vv=float(np.max(runoff[a:b]))/rainmax*upper.height()
-                p.fillRect(QRectF(x,upper.top(),barw,vv),QColor(RUNOFF))
+                w=barw/len(runoff_series)
+                p.fillRect(QRectF(x+j*w,upper.top(),w,vv),QColor(color))
         for m,v in r['methods'].items():
             q=v['q'];path=QPainterPath()
             for k in range(count):
@@ -193,7 +199,10 @@ def hydrograph_icon():
     path=QPainterPath(QPointF(4,20))
     path.cubicTo(8,20,9,10,12,11);path.cubicTo(16,12,17,18,22,20)
     p.drawPath(path);p.end()
-    return QIcon(pclass TimeAreaPlot(QWidget):
+    return QIcon(pix)
+
+
+class TimeAreaPlot(QWidget):
     """Cumulative curve and interval columns with a clickable method legend."""
     rowHovered=pyqtSignal(int)
     def __init__(self,parent=None):
@@ -232,7 +241,7 @@ def hydrograph_icon():
         point=QPointF(event.pos())
         legend=self._legend_at(point)
         if legend is not None:
-            state='visible' if self.visible.get(legend,True) else 'hidden'
+            state='visible' if self.visible.get(legend,True) else 'oculta'
             self.setToolTip(f'{NAMES[legend]} · {state}. Clic para activar/desactivar la serie.')
             return
         rect=self._rect()
@@ -256,7 +265,7 @@ def hydrograph_icon():
         j=methods.index(method);row=j*(len(self.edges)-1)+i
         self.set_row(row);self.rowHovered.emit(row)
         values=self.grouped[method]
-        self.setToolTip(f'{NAMES[method]} · {fmt(self.edges[i])}–{fmt(self.edges[i+1])} h\\n'
+        self.setToolTip(f'{NAMES[method]} · {fmt(self.edges[i])}–{fmt(self.edges[i+1])} h\n'
             f'Área parcial: {fmt(values[i]*area,2)} km² · acumulada: {fmt(sum(values[:i+1])*area,2)} km²')
 
     def mousePressEvent(self,event):

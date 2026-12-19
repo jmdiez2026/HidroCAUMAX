@@ -61,3 +61,48 @@ class EngineTests(unittest.TestCase):
         with self.assertRaises(ValueError):solve(self.event(),1e6,1,.01,10,['clark'])
         with self.assertRaises(ValueError):solve(self.event(),1e6,1,.5,10,['modclark'],distances=[0,1],cell_areas=[5e5,5e5],po_cells=[10,20])
         with self.assertRaises(ValueError):solve(self.event(),1e6,1,.5,10,['modclark_ki'],distances=[0,1],cell_areas=[5e5,5e5],po_cells=[10,np.nan])
+
+    def test_basturs_clark_from_measured_rain(self):
+        """Basturs example, slides 6, 8 and 11. No intermediate rounding."""
+        rain=(2.18,2.57,3.18,4.28,7.23,16.63,5.29,3.63,2.84,2.36)
+        dt=360
+        # The automatic window includes Tc + 5 K after the one-hour storm.
+        e=Event(START,START+timedelta(seconds=31*dt),dt,tuple(range(dt,3601,dt)),rain)
+        result=solve(e,3_100_000.,1.,.213,15.9,['clark'])
+        v=result['methods']['clark']
+        self.assertAlmostEqual(result['rain'].sum(),50.19)
+        self.assertAlmostEqual(equivalent_cn(15.9),76.2,places=1)
+        np.testing.assert_allclose(v['excess_mm'][:10].round(2),
+                                   [0.,0.,0.,0.,.15,3.93,2.09,1.62,1.36,1.18])
+        self.assertAlmostEqual(v['excess_mm'].sum(),10.3331057211,places=8)
+        np.testing.assert_allclose((3.1*v['time_area']).round(2),
+                                   [.14,.25,.33,.39,.44,.44,.39,.33,.25,.14])
+        self.assertAlmostEqual(v['arrival'].max(),11.47,places=2)
+        self.assertAlmostEqual(v['peak_m3s'],10.05885847,places=7)
+        self.assertLess(abs(v['peak_m3s']-10.05),.01)
+        # The slides assign each mean ordinate to the end of its interval.
+        self.assertAlmostEqual((np.argmax(v['arrival'])+1)*dt/3600,1.2)
+        self.assertAlmostEqual((np.argmax(v['q'])+1)*dt/3600,1.4)
+        self.assertAlmostEqual(v['peak_seconds']/3600,1.35)  # interval centre
+        self.assertAlmostEqual(v['generated_m3'],v['volume_m3']+v['storage_m3']+v['transit_m3'])
+        self.assertLess(abs(v['error_m3']),1e-8)
+
+    def test_basturs_routing_from_tabulated_inflows(self):
+        """Slide 11 uses two-decimal inlet ordinates, unlike the full calculation."""
+        from caumax_consulta.clark_engine import reservoir
+        inflow=np.array([0.,0.,0.,0.,.06,1.64,3.71,5.84,8.,10.13,11.36,
+                         11.47,10.87,9.58,7.39,4.46,2.66,1.36,.46]+[0.]*9)
+        outflow=[0.,0.,0.,0.,.01,.33,1.22,2.57,4.22,6.06,7.84,9.20,9.95,
+                 10.05,9.46,8.11,6.38,4.72,3.27,2.11,1.31,.81,.50,.31,.19,.12,.07,.05]
+        dt=360
+        k=.213*3600
+        v=reservoir(inflow*dt,len(inflow),dt,k,inflow.sum()*dt,lambda:False)
+        c0=.5*dt/(k+.5*dt)
+        c2=1-2*c0
+        expected=[0.]
+        for old,new in zip(inflow,inflow[1:]):
+            expected.append(c0*(old+new)+c2*expected[-1])
+        np.testing.assert_allclose(v['q'],expected,atol=1e-12,rtol=0.)
+        np.testing.assert_allclose(v['q'],outflow,atol=.01,rtol=0.)
+        self.assertAlmostEqual(v['peak_m3s'],10.05,places=2)
+        self.assertEqual(int(np.argmax(v['q']))+1,14)

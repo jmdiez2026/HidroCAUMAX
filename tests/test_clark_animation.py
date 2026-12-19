@@ -14,7 +14,7 @@ from caumax_consulta.clark_animation import spatial_frame,AnimationPanel
 from caumax_consulta.clark_routed_frames import ModClarkFrames,ROUTED_VARIABLES
 from caumax_consulta.clark_spatial import read_travel_grid,read_po_grid,NODATA,TravelGrid
 from caumax_consulta.clark_compare import read_hydrographs,ComparisonPanel
-from test_clark_spatial import SpatialTests
+import test_clark_spatial as spatial
 
 
 class AnimationTests(unittest.TestCase):
@@ -36,7 +36,7 @@ class AnimationTests(unittest.TestCase):
             if rain[i]==0:self.assertTrue(np.all(pe[mask]>=0))
 
     def test_qgis_frames_and_user_removal(self):
-        fixture=SpatialTests();fixture.setUp();self.addCleanup(fixture.doCleanups)
+        fixture=spatial.SpatialTests();fixture.setUp();self.addCleanup(fixture.doCleanups)
         grid=read_travel_grid(fixture.raster('d8.tif',[[2,4],[1,0]]),fixture.a)
         read_po_grid(grid,fixture.raster('po.tif',[[10,20],[30,40]]))
         start=datetime(2026,12,19)
@@ -97,7 +97,7 @@ class AnimationTests(unittest.TestCase):
         start=datetime(2026,12,19)
         for rain,r in [((30.,0.,75.,15.),.8),((30.,0.,75.,15.),300/7200),((0.,0.,0.,0.),.8)]:
             event=Event(start,start+timedelta(hours=12),300,(300,600,900,1200),rain)
-            result=solve(event,3125,1.37,r,13.,['modclark'],
+            result=solve(event,3125,1.37,r,13.,['modclark_ki'],
                 distances=grid.cells,cell_areas=grid.areas,po_cells=grid.po[grid.mask])
             frames=ModClarkFrames(result,grid);m=result['methods']['modclark_ki']
             order=list(range(len(result['rain'])))+[0,17,5,100,10,1,143]
@@ -131,7 +131,7 @@ class AnimationTests(unittest.TestCase):
             values=read_hydrographs(p)
             panel=ComparisonPanel();panel.slots=[values['clark'],values['modclark']];panel.refresh()
             self.assertEqual(panel.table.rowCount(),2)
-            self.assertEqual(panel.table.item(1,2).text(),'9,200')
+            self.assertEqual(panel.table.item(1,2).text(),'9,2')
             panel.plot.rowHovered.emit(1)
             self.assertEqual(panel.table.currentRow(),1)
             self.assertFalse(panel.plot.grab().isNull())

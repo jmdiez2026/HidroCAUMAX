@@ -74,7 +74,7 @@ with TemporaryDirectory() as tmp:
     parent._igme_hydrogeology_controller=SimpleNamespace(analysis=a,result=igme)
     controller=SimpleNamespace(dialog=parent,widget=w,project=QgsProject.instance(),_disposed=False)
     ui.connect_controller(controller);w.set_po_source('siose')
-    assert '>Calculando<' in w.po_soil_widget.values['igme'].text(),w.po_soil_widget.values['igme'].text()
+    assert 'Calculando' == w.po_soil_widget.values['igme'].text(),w.po_soil_widget.values['igme'].text()
     wait(ui)
     if retry_503:
         assert not w.snapshot().get('po_siose_result')
@@ -143,6 +143,8 @@ with TemporaryDirectory() as tmp:
         controller._disposed=True;ui.cancel_auto();ui.remove_coverage_map();QgsProject.instance().clear()
         sys.exit(0)
     assert abs(state['po_siose_result']['mean_mm']-expected)<1e-5,state['po_siose_result']
+    assert w.po_soil_widget.values['igme'].text().startswith(
+        f'P₀ medio: {expected:.2f} mm'.replace('.', ',')), w.po_soil_widget.values['igme'].text()
     if bare:
         record=json.loads(Path(state['po_siose_info']['log']).read_text(encoding='utf-8'))
         item,=record['rules']
@@ -277,6 +279,8 @@ with TemporaryDirectory() as tmp:
     if partial:
         assert 'partial_approval' not in state['po_siose_info']
     assert abs(state['po_siose_result']['mean_mm']-expected)<1e-5
+    assert w.po_soil_widget.values['igme'].text().startswith(
+        f'P₀ medio: {expected:.2f} mm'.replace('.', ',')), w.po_soil_widget.values['igme'].text()
     if bare:
         record=json.loads(Path(state['po_siose_info']['log']).read_text(encoding='utf-8'))
         item,=record['rules']

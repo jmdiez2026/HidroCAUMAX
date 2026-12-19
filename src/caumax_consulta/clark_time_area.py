@@ -9,7 +9,7 @@ def hec_fraction(x):
 
 
 def group_area(result, amplitude_minutes):
-    """Intervals [a,b), last closed; exact theoretical CDF or actual D8 cells."""
+    """Intervals (a,b], first includes zero as in the isochrone raster; exact theoretical CDF or actual D8 cells."""
     tc=float(result['tc_h'])*3600
     width=max(1.,float(amplitude_minutes)*60)
     n=max(1,math.ceil(tc/width-1e-10))
@@ -23,7 +23,8 @@ def group_area(result, amplitude_minutes):
         else:
             travel=result['travel_seconds']
             if travel is None:raise ValueError('Faltan tiempos de viaje D8.')
-            counts=np.histogram(np.clip(travel,0.,tc),bins=edges)[0].astype(float)
+            classes=np.searchsorted(edges[1:],np.clip(travel,0.,tc),side='left')
+            counts=np.bincount(classes,minlength=n).astype(float)
             # Original D8 grid uses uniform cells of equal area.
             out[method]=counts/counts.sum()
     return edges/3600.,out

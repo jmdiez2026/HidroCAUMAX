@@ -15,7 +15,7 @@ class ClarkCompareTests(unittest.TestCase):
         ticks=_axis_ticks(120.05)
         self.assertGreater(len(ticks),5)
         self.assertTrue(all(abs(v-round(v))<1e-9 for v in ticks))
-        self.assertTrue(all(len(_axis_fmt(v).split(',')[-1])<=1 for v in ticks))
+        self.assertTrue(all(len(_axis_fmt(v).partition(',')[2])<=1 for v in ticks))
         self.assertGreaterEqual(ticks[-1],120.05)
 
     def test_compact_table_and_two_decimal_discharge(self):

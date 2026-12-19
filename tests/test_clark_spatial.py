@@ -23,6 +23,13 @@ class SpatialTests(unittest.TestCase):
         ds.SetGeoTransform(self.gt);ds.SetProjection(self.wkt)
         ds.GetRasterBand(1).SetNoDataValue(-9999);ds.GetRasterBand(1).WriteArray(array)
         ds=None;return path
+    def test_d8_bins_match_isochrone_boundaries(self):
+        from caumax_consulta.clark_time_area import group_area
+        result=dict(tc_h=1.,travel_seconds=[0.,900.,1800.,2700.,3600.],methods={'modclark_ki':{}})
+        edges,grouped=group_area(result,15)
+        np.testing.assert_allclose(edges,[0,.25,.5,.75,1.])
+        np.testing.assert_allclose(grouped['modclark_ki'],[.4,.2,.2,.2])
+
     def test_d8_distances_and_full_export(self):
         direction=self.raster('d8.tif',[[2,4],[1,0]])
         grid=read_travel_grid(direction,self.a)

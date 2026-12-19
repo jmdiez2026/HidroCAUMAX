@@ -1,3 +1,272 @@
+# HidroCAUMAX 1.0.254 · Guardar proyecto y cálculo desde Clark y ModClark (19/12/2026)
+
+- Se recupera la apertura de la ventana y del gráfico de hidrogramas. «Umbral P₀» aparece junto a Tc, C y K. Al cambiarlo solo se modifica Clark estándar. ModClark distribuido mantiene su ráster.
+- «Guardar proyecto» utiliza la cuenca seleccionada de IC-5.2 o SNCZI. Cuando se abre desde archivo, permite guardar una copia del proyecto original, con sus datos de cuenca. «Guardar» junto a «Calcular» crea el ZIP del episodio. «Exportar Hidrograma» conserva la exportación a carpeta. Los botones tienen iconos a la izquierda.
+- Se distinguen las escorrentías de ambos métodos en la gráfica y al mover el ratón. Se recuperan la selección con Alt, la copia tabulada, la lectura de CSV de ModClark con K uniforme y la duración exacta de los bloques a pesar del redondeo visual. La agrupación D8 incluye el límite superior de cada clase como el ráster de isocronas.
+- Las medias de P₀ por grupo hidrológico y el valor aplicado se presentan en texto normal. Se prueba el cambio de fuente y la retirada del recorte temporal.
+- Pruebas de apertura, guardado del proyecto y del ZIP, cálculo y recuperación de rásteres en QGIS con datos de ensayo. El caso Basturs de Clark da 10,05 m³/s con las entradas de traslado tabuladas y 10,06 m³/s sin redondeos intermedios.
+
+# HidroCAUMAX 1.0.253 · Umbral P₀ visible y retirada de Clark D8 independiente (19/12/2026)
+
+- Se conserva el control editable «Umbral P₀» de dos decimales y se hace explícitamente visible en la fila de parámetros junto a Tc, C y K. Se fijan anchos mínimos de 105 px por columna y un fondo suave para distinguir el campo editable.
+- El campo se autocompleta desde el P₀ medio de la fuente activa. Clark estándar HEC usa el valor escalar editable; ModClark distribuido mantiene su P₀ rasterizado por celda.
+- Se elimina la casilla «Clark · isocronas D8» y su selección independiente de la interfaz. La lectura D8 se mantiene internamente para el traslado y el tiempo de viaje de ModClark distribuido.
+- Las isocronas Clark siguen disponibles para Clark estándar HEC y las capas de tiempo de viaje para ModClark.
+- Se actualizan las pruebas de interfaz para comprobar la presencia del campo P₀, los dos métodos visibles y el uso del umbral escalar.
+
+# HidroCAUMAX 1.0.252 · Umbral P₀ editable en Clark / ModClark (19/12/2026)
+
+- Se añade «Umbral P₀» en «Configuración del modelo», con dos decimales, unidad mm y flechas de incremento/decremento de 0,50 mm.
+- Al seleccionar una cuenca, el campo toma automáticamente el P₀ medio de la fuente activa de Análisis Cuenca. Si no hay P₀ válido, se muestra 0,00 y el control queda deshabilitado.
+- El valor editable se pasa como P₀ escalar a `solve`; Clark estándar HEC y Clark-D8 aplican ese umbral uniforme. Se valida como finito y no negativo.
+- ModClark distribuido conserva el P₀ rasterizado por celda y calcula su media espacial propia; el campo escalar no sustituye ni homogeneiza el ráster. El tooltip explica esta distinción.
+- Modificar P₀ invalida el cálculo vigente. El P₀ usado queda registrado en los metadatos y resultados.
+- Se amplían las pruebas para el valor inicial, dos decimales y la aplicación independiente del P₀ escalar en Clark frente al P₀ distribuido de ModClark.
+
+# HidroCAUMAX 1.0.251 · Identificación de cuenca y actualización (19/12/2026)
+
+- La etiqueta «Cuenca de Análisis Cuenca» se simplifica a «Cuenca de Análisis».
+- Cada opción del desplegable muestra superficie, resolución del MDT en formato ancho×alto y P₀ medio vigente. Añade la procedencia del P₀ y el NC equivalente calculado con NC = 5080/(P₀ + 50,8), redondeados a dos decimales.
+- La procedencia se expresa de forma legible: «interno HidroCAUMAX» para CLC, «SIOSE-AR · HidroCAUMAX», «MITECO 500 m» o «AdrlBallesteros». Cuando P₀ no está disponible, se indica expresamente y no se inventa un NC.
+- «Actualizar datos» pasa a llamarse «Actualizar» y recibe un icono de recarga nativo del tema QGIS, con alternativa Qt, de 16 px.
+- Se actualizan los mensajes de ayuda y se incorporan pruebas para el texto del desplegable, P₀, NC e icono.
+
+# HidroCAUMAX 1.0.250 · Botones Calcular y Guardar cálculo (19/12/2026)
+
+- «Calcular hidrogramas» pasa a llamarse «Calcular». Se reduce aproximadamente un 5 % la altura de los botones principales de acción.
+- Se elimina el botón visible «Cancelar»; las tareas siguen pudiendo cancelarse al cerrar el diálogo.
+- Se añade «Guardar» junto a «Calcular». Propone por defecto la carpeta persistente `HidroCAUMAX/Hidrogramas` y un nombre basado en la fecha/hora inicial del episodio; el usuario elige el nombre del archivo.
+- El guardado genera un ZIP único con series temporales, balance, metadatos del aguacero y del cálculo, curvas/intervalos tiempo-área y productos espaciales GeoTIFF/GPKG cuando corresponden. Se construye en temporal y sustituye atómicamente el destino, con confirmación antes de sobrescribir y cancelación segura.
+- «Guardar» solo está disponible cuando hay un cálculo vigente y se deshabilita durante las tareas. Los iconos de «Calcular» y «Guardar» quedan pendientes de elección del usuario entre tres modelos.
+
+# HidroCAUMAX 1.0.249 · Iconos de controles de animación ModClark (19/12/2026)
+
+- Se aplica el modelo A de iconos a los controles de animación: icono cartográfico/zoom a capa en «Mostrar en QGIS», triángulo de reproducción en «Reproducir» y cuadrado de parada en «Detener».
+- Se mantienen los títulos, las señales y el comportamiento de los botones. Los iconos usan recursos nativos de QGIS/Qt y tamaño de 16 px; el icono cartográfico dispone de alternativa estándar si el tema no proporciona el recurso.
+- Se añaden comprobaciones de presencia y tamaño de los iconos en las pruebas de animación.
+
+# HidroCAUMAX 1.0.248 · Botones espaciales contextuales por método (19/12/2026)
+
+- En la esquina superior derecha de «Tiempo–área», «Cargar isocronas en QGIS» se muestra cuando el resultado incluye Clark estándar o Clark D8.
+- «Tiempo de viaje D8 en QGIS» se muestra cuando el resultado incluye ModClark distribuido.
+- Si Clark y ModClark se calculan juntos, se muestran ambos botones; cada uno conserva su función independiente y carga sus productos directamente en QGIS, sin pedir carpeta.
+- Cuando se invalida el cálculo, ambos botones se ocultan hasta disponer de nuevos resultados. Durante una tarea se deshabilitan y recuperan su estado al terminar.
+- Se añaden pruebas para los escenarios Clark, ModClark y cálculo combinado.
+
+# HidroCAUMAX 1.0.247 · Isocronas Clark directamente en QGIS (19/12/2026)
+
+- Se conserva «Cargar isocronas en QGIS» y se traslada a la pestaña «Tiempo–área», junto al botón de tiempo de viaje D8. Se habilita cuando se ha calculado Clark HEC o Clark con isocronas D8.
+- La acción ya no llama a la exportación general ni solicita una carpeta. Genera las capas en el directorio persistente de resultados de HidroCAUMAX y las carga directamente en el grupo «HidroCAUMAX · Hidrogramas» de QGIS.
+- Si está calculado Clark HEC, carga las isocronas espaciales orientativas derivadas de la función tiempo–área (se identifican como orientativas, no como tiempos físicos). Si está calculado Clark D8, carga las isocronas basadas en el tiempo de viaje D8. Si ambos métodos están presentes, incorpora ambas capas.
+- Se evita volver a añadir una capa si ya está cargada desde la misma ruta. La capa de isocronas queda visible y se ajusta la vista de QGIS a su extensión.
+- Se añaden pruebas para verificar la ubicación del botón y que la carga de isocronas no abre diálogos de selección de carpeta.
+
+# HidroCAUMAX 1.0.246 · Eje de caudal y tabla compacta en comparación (19/12/2026)
+
+- En «Comparar hidrogramas», el título del eje vertical pasa a ser «Caudal (m³/s)», dispuesto verticalmente.
+- Las marcas del eje Y se generan con intervalos numéricos adaptativos y mayor densidad. Las etiquetas son enteras o muestran un decimal como máximo.
+- La tabla conserva los encabezados y reduce sus anchos. Los caudales se muestran con un máximo de dos decimales, sin ceros finales; se evita estirar las columnas hasta ocupar todo el ancho disponible.
+- Se mantiene la comparación temporal original, sin interpolación ni modificación de los hidrogramas.
+
+# HidroCAUMAX 1.0.245 · Gráfica tiempo-área y botones de exportación/QGIS (19/12/2026)
+
+- La gráfica Tiempo–área incorpora eje vertical «Área (km²)», divisiones enteras adaptativas y una densidad mayor de marcas. El eje horizontal etiqueta el centro de cada intervalo/columna, con valores enteros o un decimal como máximo.
+- La leyenda permite activar/desactivar cada método mediante clic; las series ocultas dejan de dibujarse y de intervenir en la consulta por hover.
+- La amplitud del histograma se limita a minutos enteros.
+- «Exportar CSV / GeoTIFF / GPKG» pasa a llamarse «Exportar Hidrograma», con fondo verde, y se sitúa arriba a la derecha de la pestaña Hidrogramas.
+- «Tiempo de viaje D8 en QGIS» permanece en Tiempo–área y genera/carga directamente los rásteres en QGIS sin selector de carpeta. Los archivos se guardan en el directorio persistente de resultados de HidroCAUMAX.
+- El icono del botón Exportar Hidrograma queda pendiente de elegir entre tres propuestas visuales.
+
+# HidroCAUMAX 1.0.244 · Tabla temporal copiable y pestaña Resumen (19/12/2026)
+
+- La pestaña «Balance y máximos» cambia a «Resumen».
+- La tabla «Series temporales» usa los encabezados Intervalo, Precipitación (mm), Clark-Escorrentía (mm), Clark-Caudal (m³/s), ModClark-Escorrentía (mm) y ModClark-Caudal (m³/s). Si se calcula también Clark D8, se añaden sus dos columnas sin ocultar resultados.
+- Los valores numéricos se muestran con un máximo de dos decimales, sin ceros finales; tipografía normal sin negrita y anchos compactos.
+- La tabla permite seleccionar celdas, filas y columnas, rangos de columnas arrastrando por el encabezado y selección aditiva con Alt. Ctrl+C copia la selección al portapapeles en formato tabulado para pegar en Excel u otras aplicaciones; al copiar columnas completas se incluyen sus encabezados.
+- Se actualizan las pruebas de interfaz para verificar etiquetas, precisión, selección y copia.
+
+# HidroCAUMAX 1.0.243 · Tooltips diferenciados en pluviograma e hidrograma (19/12/2026)
+
+- La leyenda superior cambia «Lluvia total» por «Precipitación».
+- El hover sobre el panel superior muestra intervalo y tiempo central, precipitación (mm) y escorrentía efectiva (mm).
+- El hover sobre el panel inferior muestra el mismo intervalo y tiempo central, más el caudal (m³/s) de cada hidrograma calculado, por ejemplo Clark estándar y ModClark distribuido.
+- La selección temporal sigue vinculada a la tabla y la guía vertical sincroniza ambos paneles. Al salir del gráfico se limpia el tooltip.
+- Se añaden pruebas de interfaz para verificar la lectura independiente de los dos paneles. No se modifican los cálculos.
+
+# HidroCAUMAX 1.0.242 · Rediseño del panel Clark/ModClark (19/12/2026)
+
+- Se reorganiza la entrada del episodio en dos paneles apilados y a todo el ancho: «Configuración del modelo» y «Pluviograma de cálculo».
+- La configuración integra métodos, Tc/C/K, fecha y hora de inicio/final, parámetros de lluvia manual, intervalo de cómputo, clases de isocronas, recesión y fin de simulación en una rejilla compacta de cuatro columnas.
+- El pluviograma dispone a la izquierda el selector de origen, resumen, opción acumulada y gráfico; a la derecha, tabla editable y acciones para vaciar/pegar datos. Se conservan las señales de sincronización entre tabla y gráfico.
+- Se amplía moderadamente el espacio vertical asignado a la entrada para mostrar ambas secciones sin el diseño anterior en dos columnas. Sin cambios en las ecuaciones ni en los datos de cálculo.
+
+# HidroCAUMAX 1.0.241 · ModClark único y precisión del intervalo (19/12/2026)
+
+- Se elimina la opción «ModClark · P₀ distribuido» con almacenamiento K uniforme. Queda una sola casilla, «ModClark distribuido», que ejecuta la formulación espacial: P₀ por celda, traslado D8 y Kᵢ = C · tᵢ, con tᵢ = Tc · Dᵢ/Dmáx.
+- La antigua opción «ModClark · Kᵢ distribuido» deja de presentarse como variante separada y pasa a ser el único ModClark disponible. Se conserva el cálculo, el ráster Kᵢ, la animación espacial, la exportación y la comparación con Clark.
+- Se elimina del motor la rama anterior de ModClark con K uniforme. La interfaz, los nombres de resultados, la animación y las pruebas quedan alineados con el método único.
+- El intervalo de cómputo se configura y muestra con un máximo de dos decimales en minutos.
+
+# HidroCAUMAX 1.0.240 · Retirada del resumen superior de cuenca (19/12/2026)
+
+- Se elimina el recuadro informativo situado debajo del selector «Cuenca de Análisis Cuenca» en el diálogo Clark/ModClark. Desaparecen de esa posición el resumen de superficie, P₀ inicial, NC equivalente, cobertura y disponibilidad de ráster.
+- La captura del contexto, la habilitación de Clark, ModClark y las variantes D8/Kᵢ, y todos los cálculos permanecen sin cambios. La información de estado operativo sigue comunicándose en los controles y mensajes propios del diálogo.
+- Se actualiza la prueba de interfaz para verificar que el recuadro ya no se crea y que ModClark sigue habilitándose cuando hay P₀ y direcciones D8.
+
+# HidroCAUMAX 1.0.239 · Ajustes de gráficos de hidrogramas (19/12/2026)
+
+- El pluviograma identifica el eje vertical como «Volumen (mm)» y muestra sus marcas con un máximo de un decimal. Las columnas de lluvia usan azul más intenso; la escorrentía efectiva común a Clark y ModClark se representa una sola vez en rojo vivo y con una única entrada «Escorrentía» en la leyenda.
+- El gráfico inferior identifica el eje como «Caudal (m³/s)» y limita las etiquetas numéricas a enteros o un decimal. Se mantienen las curvas y leyendas diferenciadas de los hidrogramas Clark y ModClark.
+- Cambio exclusivamente visual: no altera pluviograma, pérdidas, traslado, laminación, ordenadas ni resultados hidrológicos.
+
+# HidroCAUMAX 1.0.238 · ModClark Kᵢ distribuido y tiempo de viaje D8 (19/12/2026)
+
+- Cuarta opción experimental, desactivada inicialmente. P₀ por celda, tᵢ = Tc · Dᵢ/Dmáx y Kᵢ = C · tᵢ. Embalse lineal trapezoidal por celda con subpasos locales cuando Δt > 2Kᵢ. El cierre sin almacenamiento aporta directamente. Los caudales son medias de intervalo.
+- Animación de aportaciones y almacenamiento, comparación y exportación de ki_modclark_h.tif. En Tiempo–área se muestran Dmáx y la velocidad media implícita. El botón Tiempo de viaje D8 en QGIS carga los rásteres de tiempo, distancia y, cuando procede, Kᵢ.
+- Se mantiene ModClark uniforme. El cálculo experimental limita el producto de celdas e intervalos a 250 millones. La formulación requiere validación con datos observados.
+
+# HidroCAUMAX 1.0.237 · Recesión, P₀ local e histograma HEC (19/12/2026)
+
+- Recesión automática Tc + n · K con n = 5, incremento unitario y opción de fin manual.
+- ModClark completa huecos con la media aritmética de las vecinas D8 válidas dentro de la cuenca en rondas simultáneas. La cobertura original, las celdas completadas y las rondas quedan documentadas. Una zona desconectada sin P₀ válido detiene el cálculo.
+- Tiempo–área se abre en columnas con la amplitud inicial del pluviograma, editable. Comprobación HEC de 3,10 km² y Tc = 1 h en diez franjas de 6 min.
+
+# HidroCAUMAX 1.0.236 · Clark y ModClark (19/12/2026)
+
+- K = C · Tc identifica el almacenamiento en el diálogo, los avisos y la animación. El JSON añade K_h y C_K_Tc y mantiene las claves anteriores por compatibilidad.
+- Panel más compacto con Tc, C y K en una fila.
+
+# HidroCAUMAX 1.0.235 · Clark y ModClark (19/12/2026)
+
+- C se inicia en 0,213 con tres decimales. Sigue siendo editable y R se calcula como C × Tc.
+
+# HidroCAUMAX 1.0.234 · Periodo de lluvia e intervalos de Clark y ModClark (19/12/2026)
+
+- Dos calendarios y dos selectores HH:mm. En modo manual se propone una hora del mismo día. Las fechas finales de los bloques sintéticos proceden del aguacero original.
+- En modo manual se puede fijar el número de intervalos o su duración en minutos. La tabla genera las fechas y admite pegar únicamente los mm. Si sobra tiempo se crea un último intervalo más corto. Los intervalos secos se indican con 0. Al reducir filas se conservan temporalmente las precipitaciones ocultas hasta vaciar o importar otra serie.
+- El paso de cálculo se propone en minutos a partir del intervalo de lluvia y se puede editar. El número inicial de clases de isocronas es Tc dividido entre dicho intervalo, redondeado al entero más próximo (mínimo 1). Para series irregulares se toma el primer intervalo.
+- La simulación puede incluir automáticamente Tc + 10R de recesión o terminar en la fecha elegida, ajustada al siguiente paso completo. El periodo de lluvia permanece independiente.
+
+# HidroCAUMAX 1.0.233 · Inicio del pluviograma de Clark/ModClark (19/12/2026)
+
+- La tabla de precipitación incorpora la fila gris 0 con la fecha/hora de inicio y precipitación vacía. Es informativa y no editable; no cuenta como intervalo ni se incluye en el copiado, pegado o cálculo de lluvia. Se actualiza al cambiar el inicio en ambos modos.
+- Mantiene la numeración temporal y la correspondencia entre gráfico y tabla, incluso cuando hay filas de entrada manual vacías intermedias.
+
+# HidroCAUMAX 1.0.232 · Precisión visible de Clark/ModClark (19/12/2026)
+
+- Tc, C y R muestran tres decimales con coma. R se sigue calculando como C·Tc a partir de los valores editables; sólo su presentación se redondea a tres decimales.
+- La tabla de entrada usa «Precipitación (mm)» y muestra dos decimales con coma en ambos modos. La precisión de las lluvias introducidas o importadas no se modifica al mostrarlas.
+
+# HidroCAUMAX 1.0.231 · Visor de pluviograma Clark/ModClark (19/12/2026)
+
+- Visor de entrada con triple altura (234–285 px) en modos sintético y manual. Casilla «Pluviograma acumulado» desactivada inicialmente; curva naranja sobre barras azules, con escala propia en milímetros y acumulación desde cero sobre los intervalos reales.
+- La selección de tabla y cursor siguen vinculados; el tooltip muestra la lluvia incremental y, si se activa la casilla, la acumulada al final del intervalo. El cambio es sólo de visualización y no invalida ni altera los hidrogramas o las series de entrada.
+- Separador vertical ajustable entre los parámetros y los resultados, con desplazamiento para las ventanas pequeñas. Se conserva copiar/pegar y la edición manual.
+
+# HidroCAUMAX 1.0.230 · SIOSE AR: recuperación de teselas y validación real (19/12/2026)
+
+- El WFS consulta las teselas y subdivisiones por niveles, sin bloquear las regiones restantes detrás de una tesela con fallo persistente. En reintentos, las teselas previamente fallidas se aplazan hasta verificar las nuevas y recuperar las completas de la caché. Se conservan las páginas verificadas y se comunica cuántas teselas están completas y cuántas quedan pendientes o por subdividir.
+- El límite de tiempo/peticiones/descarga no genera un mosaico final parcial ni autoriza el P₀. No se modifica la exigencia de cobertura ni se rellenan celdas sin datos.
+- Herramienta independiente de validación técnica de P₀ con MDT, SIOSE AR y grupos hidrológicos reales, sobre una cuenca guardada o una delimitación nueva. Comprueba balance de superficies y valores, reconstrucción desde disco y diagnóstico NoData. Distingue las equivalencias provisionales y no fuerza clases sin revisar. Incluye prueba de consistencia sintética y ejecución externa optativa; la comprobación empírica completa sigue pendiente de los servicios cartográficos y datos originales.
+- 234 pruebas automatizadas locales superadas, incluidos los casos de fallo persistente de la primera tesela y presupuesto agotado con recuperación posterior. No se modifican las ecuaciones hidrológicas ni las demás fuentes de P₀.
+
+# HidroCAUMAX 1.0.229 · SIOSE AR: auditoría de cobertura de P₀ (19/12/2026)
+
+- Se conserva la revisión de equivalencias nativas de frutales, algarrobo y abandono integrada en main, con la recuperación WFS y alternativa GeoPackage original.
+- SIOSE AR distingue cobertura vectorial de cobertura válida del P₀. El índice de clases incorpora una banda diagnóstica con una causa principal por celda sin P₀: grupo hidrológico, pendiente, cubierta incompleta/conflictiva, solapamiento incompatible o equivalencia/otro dato. Se informa de la superficie afectada en la cuenca y puede visualizarse en QGIS.
+- Si la cobertura válida es inferior al 99 % (criterio operativo, no normativo), el P₀ medio parcial no se transfiere automáticamente al Método Racional ni a Clark/ModClark. La autorización explícita es revocable y se guarda con el resultado y elección de grupos; un recálculo la invalida. No se rellenan celdas sin datos. Si no hay celdas válidas se conserva el diagnóstico, pero no se publica ni aplica un P₀.
+- Se mantiene la consulta con las otras fuentes de P₀ sin cambios de ecuaciones. Ensayos sintéticos de QGIS, cobertura, permisos y recuperación WFS; sigue pendiente el ensayo empírico sobre una cuenca real completa con datos oficiales.
+
+# HidroCAUMAX 1.0.228 · SIOSE AR: recuperación WFS y alternativa nativa (19/12/2026)
+
+- SIOSE AR: la consulta automática sin buffer descarga solo las teselas que intersectan la divisoria, con margen geométrico conservador. Mantiene los checkpoints rectangulares ya descargados; los inventarios finales recortados por máscara se identifican con su geometría para no confundir cuencas de igual envolvente.
+- Las excepciones OWS/HTML y el XML incompleto con HTTP 200 ahora reintentan la misma página, sin registrar respuestas defectuosas. El estado distingue «WFS no disponible», «Cobertura insuficiente» y «Revisar uso».
+- El menú de SIOSE AR permite abrir un GeoPackage original o descargar las provincias oficiales; la selección nativa es explícita, conserva sus códigos y exige revisar las equivalencias antes de calcular. No depende del WFS de cubiertas. Si se solicita buffer, se verifica su cobertura por separado y no se reutiliza como completa una caché que solo cubra la cuenca. El recálculo automático exige cobertura vectorial ≥99 %; los cálculos parciales manuales requieren confirmación.
+- Incluye la revisión de viñedos y olivares abandonados ya integrada en main: perfiles tabulados coincidentes, condiciones de abandono explícito, conservación de grupos A–D y de la tabla SNCZI. No se modifican las ecuaciones hidrológicas.
+- Ensayos reproducibles con fallo 503, respuestas incompletas, teselas fuera de divisoria, buffer, cambio de MDT sin red y GeoPackage sintético. Sigue pendiente el ensayo con datos oficiales completos de una cuenca real y el servicio IGN operativo.
+
+# HidroCAUMAX 1.0.227 · Animación ModClark espacialmente distribuida (19/12/2026)
+
+- Animación QGIS de ModClark: P₀ distribuido, retardos fraccionarios de la malla D8 de la simulación y almacenamiento lineal R aplicado a la aportación original de cada celda. Caudal aportado al cierre (m³/s por celda) por defecto.
+- Variables espaciales: escorrentía enrutada incremental y acumulada (mm), volumen aportado acumulado (m³/celda), escorrentía trasladada antes de R incremental y acumulada (mm), almacenamiento (m³/celda). Se conservan las variables de generación local y pérdidas P₀ y las animaciones Clark. Los valores enrutados se representan en la ubicación de origen, no como una lámina hidráulica propagada.
+- Leyenda fija durante el episodio, unidad de cada magnitud, sincronización con el símbolo de cierre y el intervalo de cálculo. Estado de almacenamiento por celda y salto temporal mediante la respuesta del reservorio, sin construir un cubo espacio-temporal permanente.
+- Pruebas numéricas y de QGIS: sumas espaciales por intervalo iguales al hidrograma, los volúmenes y el almacenamiento de la simulación; avance, retroceso, retardo fraccionario, lluvia nula y límite Δt=2R. No se modifican las ecuaciones del cálculo de hidrogramas.
+
+# HidroCAUMAX 1.0.226 · Supervisión de incendios y P₀ por selección (19/12/2026)
+
+- Satélite: iconos multicolor modelo A en las acciones solicitadas y en la revisión de incendios. Fondo Sentinel-2 color natural de la fecha exacta de A o B; B por defecto, selección exclusiva y transparencia visual de las clases (0–100 %).
+- El diálogo de revisión elimina la fila de consultas FIRMS, referencias GeoTIFF/vectoriales y Copernicus EMS. Conserva la lectura de la procedencia histórica de revisiones guardadas; no modifica las clases ni la evaluación hidrológica.
+- Umbral P₀: selección única desactivable; MITECO es la opción inicial únicamente en una nueva consulta de MDT de 500 m. Se calcula la fuente elegida, no las cuatro a la vez. Resultados sin resaltado rojo en negrita. Al desmarcar, se retiran los recortes de trabajo y sus archivos registrados si no están protegidos o referenciados. No se eliminan fuentes oficiales, exportaciones ni proyectos guardados.
+- SIOSE-AR: los errores temporales del WFS reintentan la misma página hasta COUNT=1, conservan páginas y teselas comprobadas y subdividen de forma acotada. Botón de reintento sin cambiar la cuenca. Integración de las equivalencias de pastizal/matorral de la rama principal; el servicio externo y la cobertura completa de una cuenca real siguen condicionando la obtención de P₀.
+
+# HidroCAUMAX 1.0.225 · Iconos de Meteorología y refinamiento SIOSE (19/12/2026)
+
+- Satélite: modelo C confirmado para los diez productos de Meteorología. Se mantienen los modelos A de Forestal y B de actualizar divisoria.
+- Se incorporan los refinamientos de equivalencias SIOSE-AR ya integrados en la rama principal: depósitos mineros (123), zonas verdes de golf (102), perfiles funcionales 114/130 y documentación de matrices y validación. Sigue pendiente la validación empírica de P₀ en una cuenca real completa.
+
+# HidroCAUMAX 1.0.224 · Ajustes de Satélite e iconos (19/12/2026)
+
+- Divisoria: icono en color modelo B y paso de buffer de 100 m.
+- Fechas: Desde (A) y Hasta (B) inicializadas al día actual, búsqueda alrededor de cada fecha activada ±10 días. Fechas iguales consultan una sola ventana y habilitan únicamente Escenario A; fechas distintas permiten comparar. Cargar en QGIS queda desactivado inicialmente.
+- Visor: botones de modo y zoom al 95 % de su altura original; etiquetas Escenario A y Escenario B. Contexto de la cuenca antes de Lluvia previa, incluso durante consultas simultáneas. Se conservan las convenciones del dNBR.
+- Forestal: modelo A confirmado; Meteorología: tres iconos originales por cada producto (30 en total), modelo A inicial mientras se confirma la selección.
+- 98 pruebas de regresión superadas en QGIS/PyQt/GDAL, incluidas clasificación y supervisión de incendios, P₀, SIOSE-AR y Clark/ModClark.
+
+# HidroCAUMAX 1.0.223 · Fondo Sentinel-2 e iconos forestales (19/12/2026)
+
+- Revisión de incendios: casilla opcional Sentinel-2 Color natural B, con imagen de la fecha exacta de B (incluso si se intercambian A/B) y las adquisiciones identificadas en el manifiesto. El fondo se extiende al margen visual, la clasificación se superpone con transparencia y se guarda un GeoTIFF de contexto en caché. Sin alteración de la propuesta, supervisión, máscaras ni P₀. Si no consta el manifiesto, se indica la fecha posterior; no se solicita una fecha alternativa.
+- Ámbito Forestal: seis iconos de producto, con tres modelos originales para cada uno y lámina de selección. Modelo A inicial provisional; Meteorología no cambia.
+- Pruebas Qt/GDAL de la fecha, caché y superposición de fondo, y de los seis iconos de cada producto.
+
+# HidroCAUMAX 1.0.222 · Comparación y animación Clark/ModClark (19/12/2026)
+
+- Pestaña Comparar hidrogramas: carga dos CSV de resultados (selecciona el método si contienen varios), curvas azules, tiempos desde el inicio de cada episodio, tabla sincronizada y sin interpolar datos.
+- Pestaña Animación QGIS: fotogramas incrementales/acumulados de escorrentía y pérdidas según el P₀ medio o distribuido de la simulación, MDT de referencia si existe, avance y velocidad configurables. El símbolo del cierre muestra el caudal enrutado y sincroniza la gráfica/tabla. Las pérdidas no son exclusivamente infiltración y la generación local no representa una lámina propagada. Si el usuario borra una capa de animación, no se recrea.
+- Pruebas de balance local, comparación CSV y fotogramas reales en QGIS, incluida la eliminación manual de una capa.
+
+# HidroCAUMAX 1.0.221 · Pluviograma, gráficos e isocronas (19/12/2026)
+
+- Clark/ModClark: tabla de lluvia incremental con fechas, edición, copia y pegado de una o dos columnas, vista previa enlazada y resumen de total, duración e intensidad máxima. El pluviograma sintético se muestra completo y es de sólo lectura.
+- Gráficos: escorrentía en rojo, hidrogramas azules diferenciados por trazo, decimales con coma y eje temporal configurable (30 minutos de inicio); selección sincronizada entre gráficos y tablas.
+- Tiempo–área: curvas acumuladas y columnas en km², amplitud configurable independiente del paso de cómputo, tabla y CSV por intervalos. Clark HEC exporta una aproximación cartográfica mediante distancia recta y cuantiles de la curva teórica; no es una simulación física de tiempos de viaje. D8 conserva sus isocronas originales.
+
+# HidroCAUMAX 1.0.220 · Apertura de proyectos desde Clark y Método Racional (19/12/2026)
+
+- Clark/ModClark: «Abrir proyecto» recupera una consulta JSON o .hidrocuenca sin tener abierto Análisis Cuenca. Usa la resolución activa, P₀ seleccionado y sus datos espaciales, Tc y el aguacero de bloques guardado; si falta el ráster, no ofrece ModClark, y si falta lluvia sintética permite pegar la lluvia manual.
+- Método Racional: «Abrir» con icono de carpeta en la primera fila inferior junto al logotipo GEA. Se compactan los botones en las dos filas. El selector valida el proyecto antes de cerrar la consulta actual, y cancelar no modifica la consulta.
+
+# HidroCAUMAX 1.0.219 · Etiqueta de grupos hidrológicos (19/12/2026)
+
+- En Umbral Po, la etiqueta «Aplicar al cálculo» pasa a «Aplicar». No se modifica la selección ni el criterio de cálculo.
+
+# HidroCAUMAX 1.0.218 · Periodo de retorno inicial y validación real SIOSE-AR (19/12/2026)
+
+- Método Racional: T=25 años al inicializar una consulta nueva. Se conserva cualquier cálculo activo, periodo elegido posteriormente, selección MCO y valores de un proyecto recuperado.
+- Validación del WFS real IGN con el código publicado de paginación v2: 138 polígonos descargados, 135 recortados y 100 % de cobertura en una ventana geográfica de 0,05097 km². Se recuperó la descarga frente a seis HTTP 503 mediante teselas y paginación adaptativa. El cálculo de control P₀ a 25 m con MDT plano y grupo C sintéticos produjo cobertura válida completa; no constituye un P₀ de una cuenca hidrográfica real. Pendiente comprobar una cuenca completa con MDT y grupos reales.
+
+# HidroCAUMAX 1.0.217 · Margen de dibujo en la revisión de incendios (19/12/2026)
+
+- El visor de supervisión amplía el marco un 20 % por cada lado de la malla, con un mínimo relativo al lado mayor para formas estrechas. Se admiten vértices de polígonos fuera del ráster, en el margen visual gris oscuro más claro. La selección se recorta a la malla original y excluye píxeles sin observación; no cambia el buffer geográfico, las dimensiones del GeoTIFF, la georreferenciación ni el cálculo de las superficies.
+- Prueba de dibujo con clics reales en el margen y exportación con las dimensiones y georreferenciación originales.
+
+# HidroCAUMAX 1.0.216 · Supervisión por clase y paginación SIOSE-AR (19/12/2026)
+
+- Zonas quemadas: la leyenda indica qué clases cambian o mantienen el P₀. Se sustituye Pincel por Por Clase y se renombra Por Polígono. La reclasificación completa utiliza las clases actuales supervisadas, comprende los dos códigos históricos amarillos, permite todos los cambios entre las cuatro clases y la exclusión, y protege los píxeles sin observación. Confirmación previa con recuento de píxeles; recalcula la alternativa P₀ sin aplicarla al Método Racional hasta la confirmación correspondiente. Se conserva la propuesta automática.
+- Se elimina la fila de catálogos externos y la consulta automática de esos catálogos en el inicio de la revisión. Se conservan las consultas explícitas FIRMS, Copernicus EMS y las referencias independientes, y los metadatos de revisiones anteriores.
+- SIOSE-AR: el WFS real del IGN ha devuelto numberMatched igual al tamaño de cada página y enlaces siguientes activos; ahora se siguen y validan dichos enlaces, se rechazan saltos y duplicados, se reduce el tamaño de las páginas ante errores temporales y se versionan las cachés para no reutilizar recortes anteriores incompletos. Pruebas de paginación superadas; queda pendiente la validación del P₀ y la cobertura completa en una cuenca real.
+
+# HidroCAUMAX 1.0.215 · Estado inicial del análisis de cuenca (19/12/2026)
+
+- El análisis abre en Morfometría, también al abrir un proyecto guardado. Las nuevas cuencas comienzan sin seleccionar ninguna de las cuatro fuentes P₀; se conservan las medias comparativas y los resultados nativos, y no se genera una vista de recorte hasta elegir una fuente. Se conserva la selección explícita al cambiar el MDT o restaurar un proyecto.
+- El Método Racional no recibe ningún P₀ de una fuente no elegida; Clark/ModClark muestran que falta seleccionar la capa correspondiente. Se admite guardar una consulta sin fuente activa.
+
+# HidroCAUMAX 1.0.214 · Ventanas de Satélite y diagnóstico SIOSE AR (19/12/2026)
+
+- Satélite y Clasificación y supervisión de zonas quemadas son ventanas no modales con botón Minimizar. Pueden restaurarse sin reiniciar la revisión ni perder su zoom.
+- Una sola revisión abierta: pulsar Clasificar / supervisar o Abrir revisión restaura la ventana. Si se cierra Satélite se respeta la confirmación de cambios pendientes; en cierre forzado del complemento se conserva una revisión de recuperación si hay cambios sin guardar.
+
+- SIOSE AR: los recortes WFS se validan por la superficie realmente cubierta, no por el número de polígonos. Reconsulta de cachés incompletas y nueva acción «Reconsultar WFS sin caché», conservando archivos anteriores y respetando proyectos portables sin conexión. Si la cobertura WFS es inferior al 99 % o no se verifica, se bloquea el cálculo automático de P₀; el cálculo parcial manual requiere confirmación. Pendiente de verificación con el servicio real.
+
 # HidroCAUMAX 1.0.213 · Coeficiente de almacenamiento de Clark (19/12/2026)
 
 - R se calcula automáticamente como C · Tc para Clark y ModClark. C es un coeficiente adimensional editable con flechas; valor inicial 0,50, incrementos de 0,05, y entrada manual de dos decimales.
@@ -1679,3 +1948,4 @@ La batería reproducible cubre confluencias, conexión lateral, ladera sin cauce
 Esta revisión se verifica en Linux con QGIS 3.40.6 y GDAL 3.10.3. Los componentes TauDEM/MPI de Windows se conservan y se comprueba su integridad; no se atribuye a esta revisión una ejecución nueva en Windows.
 
 Las capas originales de las capturas no están disponibles en el repositorio. Las regresiones reproducen los problemas geométricos y de conexión con datos sintéticos, pero no acreditan una reproducción exacta de esa cuenca. El snap opera sobre centros de celdas y una red D8; su resultado debe contrastarse con la cartografía y el MDT del proyecto, especialmente en confluencias o ante discrepancias con el cauce real.
+

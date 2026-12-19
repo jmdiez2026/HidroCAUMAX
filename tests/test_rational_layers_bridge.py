@@ -22,6 +22,9 @@ from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsGeometry
 from qgis.gui import QgsMapCanvas, QgsMapToolEmitPoint, QgsRubberBand
 
 from caumax_consulta.caumax_bridge import LOGO_PATH, NativeQuery
+# Import before patch.dict(sys.modules) so the restored package and its mocks
+# always refer to the same project opener across consecutive tests.
+from caumax_consulta import project_native_restore
 from caumax_consulta.rational_layers_bridge import BASIN_BUTTON_NAME, BUTTON_NAME, PANEL_NAME, RationalLayersBridge
 
 
@@ -349,7 +352,8 @@ class RationalLayersBridgeTests(unittest.TestCase):
         detail.set_rational_input_handler = Mock()
         detail.basin_hydrology_widget = hydrology = BasinHydrologyWidget(detail)
         detail.analysis = SimpleNamespace(geometry_wkb=native.basinCalc.basinGeometry[0].asWkb(),
-                                          crs_wkt=query.crs.toWkt(), area_m2=5625.)
+                                          crs_wkt=query.crs.toWkt(), area_m2=5625.,
+                                          cell_width=500., cell_height=500.)
         detail._surface_valid = True
         detail._disposed = detail._delineation_cleared = detail._surface_pending = detail._resolution_pending = False
         detail._task = None
@@ -636,7 +640,8 @@ class RationalLayersBridgeTests(unittest.TestCase):
     def test_native_footer_has_direct_d8_access_without_cleanup(self):
         binding = self.attach()
         self.assertEqual({button.text() for button in binding.container.findChildren(QPushButton)},
-                         {'Guardar', 'IC-5.2 Análisis Cuenca', 'Generar capas D8', 'Modo Manual'})
+                         {'Abrir', 'Guardar', 'IC-5.2 Análisis Cuenca', 'Generar capas D8', 'Modo Manual'})
+        self.assertFalse(binding.open_button.icon().isNull())
 
     def test_manual_mode_switch_does_not_modify_native_coordinates_or_calculation(self):
         binding = self.attach()
@@ -716,7 +721,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
         callback.assert_called_once_with(self.dialog)
 
     def test_open_from_rational_validates_before_replacing(self):
-        from caumax_consulta import native_plugin, project_native_restore
+        from caumax_consulta import native_plugin
         from qgis.PyQt.QtWidgets import QFileDialog, QMessageBox
         native = Mock()
         native.basinCalc = None
@@ -1274,7 +1279,7 @@ class RationalLayersBridgeTests(unittest.TestCase):
                          [button.text() for button in binding.container.findChildren(QPushButton)])
 
     def test_open_project_recovers_manual_footer_and_inputs_without_creating_a_basin(self):
-        from caumax_consulta import native_plugin, project_native_restore
+        from caumax_consulta import native_plugin
         from qgis.PyQt.QtWidgets import QFileDialog, QMessageBox
         binding = self.attach()
         binding.manual_button.click()
