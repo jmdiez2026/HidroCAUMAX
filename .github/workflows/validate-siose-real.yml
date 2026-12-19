@@ -6,6 +6,7 @@ on:
     paths:
       - 'scripts/check_siose_real.py'
       - 'src/caumax_consulta/siose_wfs.py'
+      - 'src/caumax_consulta/dem_hydrology.py'
       - '.github/workflows/validate-siose-real.yml'
 permissions:
   contents: read
@@ -25,7 +26,9 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
           PYTHONPATH: ${{ github.workspace }}/src
-        run: /usr/bin/python3 tests/test_siose_real_validation.py
+        run: |
+          /usr/bin/python3 tests/test_siose_real_validation.py
+          /usr/bin/python3 tests/test_grass_temporary_flag.py
       - name: Ensayar cuenca de Castellón sobre datos oficiales
         env:
           QT_QPA_PLATFORM: offscreen

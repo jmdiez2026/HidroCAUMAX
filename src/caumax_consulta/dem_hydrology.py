@@ -423,6 +423,22 @@ gs.run_command("r.out.gdal", input="drainage", output=output,
 '''
 
 
+def _grass_temporary_flag(command, *, env, cwd):
+    """GRASS 8.3 uses --tmp-location; newer releases use --tmp-project."""
+    # Probe only the advertised command-line flags, without starting a GIS
+    # session or trying a second computation after an unrelated failure.
+    try:
+        probe = subprocess.run([*command, "--help"], stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env,
+            cwd=str(cwd), timeout=8, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return "--tmp-project"
+    help_text = probe.stdout.decode("utf-8", errors="replace")
+    if "--tmp-project" not in help_text and "--tmp-location" in help_text:
+        return "--tmp-location"
+    return "--tmp-project"
+
+
 def _run_grass(engine, dem_path, destination, work, cancelled):
     script = work / "compute_d8.py"
     script.write_text(_WORKER, encoding="utf-8")
@@ -452,7 +468,10 @@ def _run_grass(engine, dem_path, destination, work, cancelled):
         kwargs = {"start_new_session": True}
     # --exec is already headless. Explicit --text triggers a first-session
     # GRASS8.5 bug when its deliberately empty private config has no prior rc.
-    command.extend(["--tmp-project", str(dem_path), "--exec",
+    temporary_flag = ("--tmp-project" if os.name == "nt" else
+                      _grass_temporary_flag(command, env=env, cwd=work))
+    _check(cancelled)
+    command.extend([temporary_flag, str(dem_path), "--exec",
                     engine["python"], str(script), str(dem_path), str(destination),
                     str(GRASS_MEMORY_MB)])
     log = work / "grass.log"
