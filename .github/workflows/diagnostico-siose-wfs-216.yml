@@ -1,4 +1,4 @@
-name: Diagnóstico de servicio público SIOSE AR
+name: Validación real SIOSE AR - código publicado
 on:
   push:
     branches: ['diagnostico/siose-wfs-216']
@@ -8,36 +8,101 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
-      - name: Medir tamaños de página y final de paginación
-        shell: bash
+      - name: Obtener versión publicada 1.0.217
+        uses: actions/checkout@v7
+        with:
+          ref: 6135ba4cffcd36b5a5a8db675139731cd231324d
+          persist-credentials: false
+      - name: Preparar GDAL y NumPy
         run: |
-          python3 - <<'PY'
-          import urllib.request as U, urllib.parse as P
-          import xml.etree.ElementTree as E, time, json
-          URL='https://servicios.idee.es/wfs-inspire/ocupacion-suelo'
-          base=dict(SERVICE='WFS',VERSION='2.0.0',REQUEST='GetFeature',TYPENAMES='lcv:LandCoverUnit',BBOX='41.647,-4.733,41.649,-4.73,urn:ogc:def:crs:EPSG::4258')
-          def get(label,count,start,box=None):
-              params=dict(base,COUNT=count,STARTINDEX=start)
-              if box:params['BBOX']=box
-              then=time.monotonic()
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-gdal python3-numpy
+      - name: Descargar recorte real y comprobar geometrías y P0 de control
+        env:
+          PYTHONPATH: src
+        run: |
+          /usr/bin/python3 -u - <<'PY'
+          import json, math, time, tempfile, traceback
+          from pathlib import Path
+          from types import SimpleNamespace
+          from unittest.mock import patch
+          from urllib.parse import parse_qs,urlsplit
+          from osgeo import osr,ogr,gdal
+          from caumax_consulta import siose_wfs as w
+          from caumax_consulta.siose_ar import make_cover
+          from caumax_consulta.internal_po import compute_internal_po
+          print('LIVE_VERSION',w.PAGING_REVISION,w.PAGE_SIZE,flush=True)
+          def real_open(request,**kw):
+              q=parse_qs(urlsplit(request.full_url).query)
+              print('LIVE_REQUEST',q['COUNT'][0],q['STARTINDEX'][0],q['BBOX'][0],flush=True)
               try:
-                  with U.urlopen(U.Request(URL+'?'+P.urlencode(params),headers={'User-Agent':'HidroCAUMAX public service diagnostic','Accept':'application/xml,application/gml+xml'}),timeout=25) as response:
-                      data=response.read(12*1024*1024+1)
-                  if len(data)>12*1024*1024:raise ValueError('Límite de respuesta')
-                  root=E.fromstring(data);returned=int(root.get('numberReturned','-1'))
-                  info=dict(count=count,start=start,matched=root.get('numberMatched'),returned=returned,next=root.get('next'),size=len(data),seconds=round(time.monotonic()-then,2))
-                  print('SIOSE_DIAG', label, json.dumps(info),flush=True)
-                  return info
-              except Exception as e: print('SIOSE_DIAG',label,type(e).__name__,str(e),flush=True);return None
-          for n in (10,25,50,100):
-              get('urbano',n,0);time.sleep(.6)
-          for n in (10,25):
-              get('rural',n,0,'42.600,-4.880,42.602,-4.878,urn:ogc:def:crs:EPSG::4258');time.sleep(.6)
-          start=0
-          for i in range(10):
-              page=get('cadena-2',2,start)
-              if not page or not page.get('next') or page['returned']<=0:break
-              start+=page['returned'];time.sleep(.5)
+                  return actual_open(request,**kw)
+              except Exception as exc:
+                  print('LIVE_HTTP_ERROR',type(exc).__name__,str(exc),flush=True);raise
+          def real_parse(payload,cancelled,**kw):
+              try:
+                  parsed=actual_parse(payload,cancelled,**kw)
+              except Exception as e:
+                  import xml.etree.ElementTree as ET
+                  try:
+                      root=ET.fromstring(payload)
+                      print('LIVE_PARSE_ERROR',root.tag,root.attrib, type(e).__name__,str(e),flush=True)
+                  except Exception:
+                      print('LIVE_PARSE_ERROR',type(e).__name__,str(e),flush=True)
+                  raise
+              print('LIVE_PAGE',len(parsed[0]),parsed[1:],flush=True)
+              return parsed
+          actual_open=w.urlopen
+          actual_parse=w.parse_page
+          # Actual IGN geometries in a known public Valladolid geographic window.
+          # The cut geometry is a rectangle, not a delineated watershed.
+          bounds=(41.647,-4.733,41.649,-4.73)
+          south,west,north,east=bounds
+          src=osr.SpatialReference();src.ImportFromEPSG(4258);src.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
+          dst=osr.SpatialReference();dst.ImportFromEPSG(25830);dst.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
+          inset=.00005
+          geom=ogr.CreateGeometryFromWkt(f'POLYGON (({west+inset} {south+inset},{east-inset} {south+inset},{east-inset} {north-inset},{west+inset} {north-inset},{west+inset} {south+inset}))')
+          geom.Segmentize(.0001);geom.Transform(osr.CoordinateTransformation(src,dst))
+          a=SimpleNamespace(geometry_wkb=bytes(geom.ExportToWkb()),crs_wkt=dst.ExportToWkt(),area_m2=geom.GetArea(),cell_width=25,cell_height=25)
+          print('LIVE_TARGET',a.area_m2, w.bounds_for(a),flush=True)
+          start=time.monotonic()
+          def cancel():return time.monotonic()-start>120
+          with tempfile.TemporaryDirectory() as temp:
+              tmp=Path(temp)
+              try:
+                  # Fix the request window to the previously successful public WFS
+                  # request. Geometry, parsing, pagination, inventory are production code.
+                  # Ancillary data disabled only to isolate the IGN download.
+                  with patch.object(w,'bounds_for',return_value=bounds),patch.object(w,'_enrich',side_effect=lambda a,record,c,d:record),patch.object(w,'urlopen',side_effect=real_open),patch.object(w,'parse_page',side_effect=real_parse):
+                      target=w.fetch(a,tmp,cancel,lambda x:print('LIVE_PROGRESS',x,flush=True))
+                  record=json.loads(target.read_text())
+                  print('LIVE_DOWNLOAD_OK',len(record['features']),flush=True)
+                  inv=w.inventory(record,a,lambda:False)
+                  area=sum(v[1] for v in inv[0].values())
+                  cov=100*area/a.area_m2
+                  print('LIVE_COVERAGE',json.dumps(dict(polygons=len(inv[0]),pct=cov,area_m2=area,classes={str(k):v for k,v in inv[2].items()})),flush=True)
+                  selected={k:w.default_rule(k[0]) for k in inv[2]}
+                  unresolved=[str(k) for k,v in selected.items() if not v]
+                  if unresolved:
+                      print('LIVE_PO_BLOCKED_UNRESOLVED',unresolved,flush=True)
+                  elif cov<99:
+                      print('LIVE_PO_BLOCKED_COVERAGE',cov,flush=True)
+                  else:
+                      # Controlled numerical fixture: constant DEM and soil group C
+                      # are synthetic; this is not a real watershed Po estimate.
+                      cover=make_cover(inv,selected,a.crs_wkt)
+                      x0,x1,y0,y1=geom.GetEnvelope()
+                      left=math.floor(x0/25)*25-50; top=math.ceil(y1/25)*25+50
+                      width=math.ceil((x1-left)/25)+2;height=math.ceil((top-y0)/25)+2
+                      for name,value in [('dem',100),('soil',3)]:
+                          ds=gdal.GetDriverByName('GTiff').Create(str(tmp/(name+'.tif')),width,height,1,gdal.GDT_Float32)
+                          ds.SetGeoTransform((left,25,0,top,0,-25));ds.SetProjection(a.crs_wkt);ds.GetRasterBand(1).Fill(value);ds=None
+                      out=compute_internal_po(a,tmp/'dem.tif',tmp/'soil.tif',cover,tmp/'po.tif')
+                      print('LIVE_PO_CONTROL',json.dumps(out['stats'],default=str),flush=True)
+              except Exception as exc:
+                  print('LIVE_FAILED',type(exc).__name__,str(exc),flush=True)
+                  traceback.print_exc()
+                  raise
           PY
