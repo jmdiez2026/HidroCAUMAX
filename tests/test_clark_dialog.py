@@ -35,18 +35,20 @@ class ClarkDialogTests(unittest.TestCase):
         dialog.show();self.app.processEvents()
         return dialog,fixture
 
-    def test_supervised_fire_initial_condition_can_be_overridden(self):
+    def test_supervised_fire_always_starts_normal(self):
         dialog,_=self._dialog_with_storm()
         state=dialog._dialogs[0].basin_hydrology_widget.snapshot()
         state['po_internal_info']['burn_scenario']={'approved':True}
-        dialog._select_basin()
-        self.assertEqual(dialog.moisture.currentData(),.4417)
-        dialog.moisture.setCurrentIndex(1)
-        self.assertEqual(dialog._effective_po(),25.)
-        state['po_internal_info']['burn_scenario']['approved']=False
         dialog.moisture.setCurrentIndex(0)
         dialog._select_basin()
+        self.assertIn('posincendio supervisado',dialog._context.po_label)
         self.assertEqual(dialog.moisture.currentData(),1.)
+        self.assertEqual(dialog._effective_po(),25.)
+        dialog.moisture.setCurrentIndex(2)
+        self.assertAlmostEqual(dialog._effective_po(),25.*.4417)
+        dialog._select_basin()
+        self.assertEqual(dialog.moisture.currentData(),1.)
+        self.assertEqual(dialog._effective_po(),25.)
 
     def test_antecedent_moisture_scales_each_cell_once(self):
         import numpy as np

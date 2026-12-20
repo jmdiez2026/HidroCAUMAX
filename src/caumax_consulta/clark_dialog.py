@@ -730,7 +730,8 @@ class ClarkDialog(QDialog):
             self.run.setEnabled(False);self.status.setText(str(error))
             return
         self._updating=True;self._context=c
-        self.moisture.setCurrentIndex(2 if c.supervised_fire else 1)
+        # Antecedent moisture is an explicit event choice, independent of land cover.
+        self.moisture.setCurrentIndex(1)
         self.tc.setValue(c.tc or 0.)
         self._restore_po()
         self._update_storage()
@@ -1029,7 +1030,7 @@ class ClarkDialog(QDialog):
         try:
             if not self._context:raise ValueError('Seleccione una consulta de cuenca.')
             c=_capture_source(self._dialogs[self.basin.currentIndex()])
-            if (c.supervised_fire!=self._context.supervised_fire or c.fingerprint!=self._context.fingerprint or c.po_mean!=self._context.po_mean
+            if (c.fingerprint!=self._context.fingerprint or c.po_mean!=self._context.po_mean
                     or c.po_path!=self._context.po_path or c.directions!=self._context.directions
                     or (self.storm_mode.currentData()=='synthetic' and
                         (c.storm_ends!=self._context.storm_ends or c.storm_depths!=self._context.storm_depths))):
