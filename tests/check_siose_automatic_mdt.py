@@ -63,6 +63,7 @@ with TemporaryDirectory() as tmp:
         db.execute('CREATE TABLE T_VALORES (ID_POLYGON TEXT, ID_COBERTURA INTEGER, ID_ATRIBUTOS TEXT, SUPERF_POR REAL, DA_CPROD_GRUPO INTEGER)')
         db.executemany('INSERT INTO T_VALORES VALUES (?,?,?,?,?)',
            [('1',210,'31',100,1),('2',316,'47',100,None)])
+    db.close()  # The sqlite3 context commits but does not close the file on Windows.
     soil=folder/'soil.tif'
     raster(soil,5,3)
     dem=folder/'dem10.tif'

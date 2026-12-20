@@ -8,6 +8,8 @@ https://servicios.idee.es/wfs-inspire/ocupacion-suelo
 Catalog semantic definitions: IDEE, Guía transformación CODIIGE-CT v2.4, Anexo B (2018).
 """
 from collections import defaultdict, deque
+from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
 from pathlib import Path
 from urllib.parse import urlencode, urljoin, urlsplit, parse_qs
 from urllib.request import Request, urlopen
@@ -34,6 +36,7 @@ MAX_TILE_DEPTH = 4
 MAX_WFS_REQUESTS = 1024
 WFS_TIMEOUT_SECONDS = 480
 MAX_PAGE_ATTEMPTS = 7
+TILE_WORKERS = 3
 OFFSET = 10000  # Internal tagged namespace; public code is always CODIIGE.
 GML = '{http://www.opengis.net/gml/3.2}'
 LCV = '{http://inspire.ec.europa.eu/schemas/lcv/4.0}'
@@ -438,6 +441,61 @@ def current_paging_cache(path):
     except (OSError,ValueError,TypeError,AttributeError):
         return False
 
+def _nearby_tiles(folder, partial, bounds):
+    """Index only verified rectangular leaves, never a basin's bounding box."""
+    a,b,c,d=bounds
+    indexes=[]
+    for path in folder.glob('.SIOSE_AR_WFS_*_tiles/coverage.json'):
+        try:
+            indexes.append((path.stat().st_mtime_ns,path))
+        except OSError:
+            continue
+    # Prefer recent refreshes; bound index reads on long-lived installations.
+    for _,index in sorted(indexes,reverse=True)[:64]:
+        if index.parent==partial:
+            continue
+        try:
+            record=json.loads(index.read_text(encoding='utf-8'))
+            if (record.get('paging_revision')!=PAGING_REVISION or record.get('source')!=URL
+                    or record.get('format')!=FORMAT or record.get('year')!=2017):
+                continue
+            for tile in record['tiles']:
+                i,j,k,l=tile
+                if i<c and j<d and k>a and l>b:
+                    yield tuple(tile),index.parent
+        except (OSError,ValueError,TypeError,KeyError,AttributeError):
+            continue
+
+
+def _contained_tile(tile, nearby, cancelled):
+    a,b,c,d=tile
+    for outer,folder in nearby:
+        i,j,k,l=outer
+        if not (i<=a and j<=b and k>=c and l>=d):
+            continue
+        _check(cancelled)
+        token=hashlib.sha256(repr(outer).encode()).hexdigest()[:24]
+        try:
+            saved=json.loads((folder/(token+'.json')).read_text(encoding='utf-8'))
+            if (saved.get('format')!=FORMAT or saved.get('paging_revision')!=PAGING_REVISION
+                    or tuple(saved['bounds'])!=outer or not isinstance(saved['features'],dict)):
+                continue
+            # A larger leaf can include distant polygons. Do not copy their
+            # classes into the smaller request's evidence or change geometry.
+            result={}
+            for pid,item in saved['features'].items():
+                _check(cancelled)
+                geom=ogr.CreateGeometryFromWkb(bytes.fromhex(item['wkb']))
+                x0,x1,y0,y1=geom.GetEnvelope()
+                if x0<=c and x1>=a and y0<=d and y1>=b:
+                    result[pid]=item
+            if result:
+                return result
+        except (OSError,ValueError,TypeError,AttributeError,KeyError):
+            continue
+    return None
+
+
 def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,force_refresh=False):
     bounds=bounds_for(analysis)
     # A rectangle may include many irrelevant polygons (or a failing WFS
@@ -478,6 +536,8 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
     deadline=time.monotonic()+WFS_TIMEOUT_SECONDS; features={}; requests=0; total_bytes=0
     partial=folder/f'.SIOSE_AR_WFS_{key}_tiles'
     partial.mkdir(exist_ok=True)
+    nearby=[] if force_refresh else list(_nearby_tiles(folder,partial,bounds))
+    budget=Lock()
     class TemporaryFailure(RuntimeError): pass
     class DownloadBudget(RuntimeError): pass
     def page(tile,start,count):
@@ -488,10 +548,11 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
         for attempt in range(MAX_PAGE_ATTEMPTS):
             _check(cancelled)
             query['COUNT']=count
-            remaining=deadline-time.monotonic()
-            if remaining<=0 or requests>=MAX_WFS_REQUESTS:
-                raise DownloadBudget('Límite de tiempo o peticiones WFS agotado.')
-            requests+=1
+            with budget:
+                remaining=deadline-time.monotonic()
+                if remaining<=0 or requests>=MAX_WFS_REQUESTS:
+                    raise DownloadBudget('Límite de tiempo o peticiones WFS agotado.')
+                requests+=1
             if count == 1:
                 single_attempts += 1
             try:
@@ -501,7 +562,8 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
                         _check(cancelled)
                         chunk=response.read(128*1024)
                         if not chunk: break
-                        body.extend(chunk); total_bytes+=len(chunk)
+                        body.extend(chunk)
+                        with budget: total_bytes+=len(chunk)
                         if total_bytes>384*1024**2 or time.monotonic()>deadline:
                             raise DownloadBudget('Límite de descarga WFS agotado.')
                         if len(body)>64*1024**2: raise TemporaryFailure('Página WFS demasiado grande.')
@@ -535,12 +597,7 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
         for pid,entry in data.items():
             if features.setdefault(pid,entry)!=entry: raise RuntimeError('Polígonos WFS contradictorios entre teselas.')
     def tile_fetch(tile,depth,weight,*,retry_known=False):
-        nonlocal completed,completed_leaves
         _check(cancelled)
-        if not _tile_intersects(shape,tile):
-            completed+=weight
-            progress(min(90,90*completed/(rows*cols)))
-            return
         token=hashlib.sha256(repr(tile).encode()).hexdigest()[:24]
         checkpoint=partial/(token+'.json')
         pages=partial/(token+'_pages')
@@ -559,24 +616,25 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
                     elif saved.get('deferred') is True:
                         had_failure=True
             except (ValueError,OSError,TypeError): pass
-        def split():
-            a,b,c,d=tile; m=(a+c)/2; n=(b+d)/2
-            for child in ((a,b,m,n),(a,n,m,d),(m,b,c,n),(m,n,c,d)):
-                ready.append((child,depth+1,weight/4))
         if subdivided and depth<MAX_TILE_DEPTH:
             # Resume the same child partition instead of repeating a known
             # failed parent and losing time before reaching finished children.
-            split()
-            return
+            return 'split',None
         if data is None and had_failure and not retry_known:
             # Query unknown/healthy leaves before a previously blocked leaf.
             # Otherwise repeated 503s at the first leaf starve the rest of
             # the basin on every press of Reintentar P₀.
-            deferred.append((tile,depth,weight))
-            return
+            return 'defer',None
         def remember_failure(exc):
             _save_cache(checkpoint,{'format':FORMAT,'paging_revision':PAGING_REVISION,
                 'bounds':tile,'deferred':True,'error':str(exc)[:700]},cancelled)
+        reused=data is not None
+        if data is None and nearby and not pages.exists() and not had_failure:
+            data=_contained_tile(tile,nearby,cancelled)
+            if data is not None:
+                reused=True
+                _save_cache(checkpoint,{'format':FORMAT,'paging_revision':PAGING_REVISION,
+                    'bounds':tile,'features':data},cancelled)
         if data is None:
             preferred_count=PAGE_SIZE
             pages.mkdir(exist_ok=True)
@@ -614,15 +672,13 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
             except (TemporaryFailure,PaginationError) as exc:
                 if depth>=MAX_TILE_DEPTH:
                     remember_failure(exc)
-                    failures.append((tile,str(exc)))
-                    return
+                    return 'failure',str(exc)
                 if time.monotonic()>=deadline:
                     remember_failure(exc)
                     raise DownloadBudget(str(exc)) from exc
                 _save_cache(checkpoint,{'format':FORMAT,'paging_revision':PAGING_REVISION,
                     'bounds':tile,'subdivided':True},cancelled)
-                split()
-                return
+                return 'split',None
             _save_cache(checkpoint,{'format':FORMAT,'paging_revision':PAGING_REVISION,'bounds':tile,'features':data},cancelled)
             # Once the complete leaf is committed, remove only its redundant
             # per-page checkpoints. Never remove other tiles or final snapshots.
@@ -630,8 +686,7 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
                 saved_page.unlink(missing_ok=True)
             try: pages.rmdir()
             except OSError: pass
-        merge(data); completed+=weight; completed_leaves+=1
-        progress(min(90,90*completed/(rows*cols)))
+        return ('cached' if reused else 'downloaded'),data
     progress(0)
     for y in range(rows):
         for x in range(cols):
@@ -642,15 +697,50 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
     # request budget recursively on one problematic part of the basin.
     # On restart, known failed leaves are postponed until unknown leaves
     # and cached checkpoints have been processed.
-    while ready or deferred:
-        _check(cancelled)
-        retry_known=not ready
-        tile,depth,weight=(deferred if retry_known else ready).popleft()
-        try:
-            tile_fetch(tile,depth,weight,retry_known=retry_known)
-        except DownloadBudget as exc:
-            exhausted=str(exc)
-            break
+    verified=[]
+    cached=0
+    report=getattr(progress,'details',None)
+    if report:
+        report('tiles',0,0,0)
+    # Only the coordinator touches the OGR mask, work queues, merged
+    # polygons and Qt progress. Page offsets within a tile stay serial.
+    with ThreadPoolExecutor(max_workers=TILE_WORKERS) as pool:
+        while ready or deferred:
+            _check(cancelled)
+            retry_known=not ready
+            queue=deferred if retry_known else ready
+            batch=[]
+            for _ in range(min(len(queue),TILE_WORKERS,max(1,MAX_WFS_REQUESTS-requests))):
+                tile,depth,weight=queue.popleft()
+                if not _tile_intersects(shape,tile):
+                    completed+=weight
+                    continue
+                batch.append((tile,depth,weight,pool.submit(tile_fetch,tile,depth,weight,retry_known=retry_known)))
+            for tile,depth,weight,future in batch:
+                try:
+                    state,data=future.result()
+                except DownloadBudget as exc:
+                    exhausted=str(exc)
+                    continue
+                if state=='split':
+                    a,b,c,d=tile; m=(a+c)/2; n=(b+d)/2
+                    for child in ((a,b,m,n),(a,n,m,d),(m,b,c,n),(m,n,c,d)):
+                        ready.append((child,depth+1,weight/4))
+                elif state=='defer':
+                    deferred.append((tile,depth,weight))
+                elif state=='failure':
+                    failures.append((tile,data))
+                else:
+                    merge(data)
+                    completed+=weight
+                    completed_leaves+=1
+                    verified.append(tile)
+                    cached+=int(state=='cached')
+                    if report:
+                        report('tiles',len(features),completed_leaves,cached)
+                    progress(min(90,90*completed/(rows*cols)))
+            if exhausted:
+                break
     if failures or exhausted:
         details=failures[0][1] if failures else exhausted
         extra=f' · {exhausted}' if exhausted and failures else ''
@@ -661,8 +751,16 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
     if not features: raise ValueError('El WFS no contiene cubiertas en la cuenca.')
     record={'format':FORMAT,'paging_revision':PAGING_REVISION,'source':URL,'year':2017,'bounds':bounds,'features':features}
     if mask_id is not None:record['query_mask']=mask_id
+    if report:
+        report('auxiliary',len(features),completed_leaves,cached)
+    progress(91)
     record=_enrich(analysis,record,cancelled,deadline)
     result=_save_cache(target,record,cancelled)
+    try:
+        _save_cache(partial/'coverage.json',dict(format=FORMAT,paging_revision=PAGING_REVISION,
+                    source=URL,year=2017,tiles=verified),cancelled)
+    except OSError:
+        pass  # The geographic index is optional.
     progress(100)
     return result
 
@@ -670,37 +768,34 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
 def _enrich(analysis,record,cancelled,deadline):
     features=record['features']
     from . import siose_wfs_auxiliary as ancillary
-    try:
-        # Only seek an ancillary map when the downloaded inventory has
-        # hydrologically different possible profiles. Fresh downloads carry
-        # the evidence in the portable cache; opening an old cache is offline.
-        ambiguous=any(profile_status(tagged(c))=='provisional'
-                      for entry in features.values() for c,_ in entry['parts'])
-        remaining=deadline-time.monotonic()
-        auxiliary=(ancillary.fetch(analysis,cancelled,timeout=min(25,remaining))
-                   if ambiguous and remaining>3 else {'status':'not_requested'})
-    except InterruptedError:
-        raise
-    except (OSError,ValueError,RuntimeError,KeyError,TypeError):
-        _check(cancelled)
-        auxiliary={'status':'unavailable','source':ancillary.SOURCE,'url':ancillary.URL}
     from . import siose_wfs_attributes as attributes
     codes={c for entry in features.values() for c,_ in entry['parts']}
-    observations={}
-    for key,eligible,fn in [('auxiliary_sigpac',attributes.AGRICULTURAL,attributes.fetch_sigpac),
-                             ('auxiliary_mfe',attributes.FOREST,attributes.fetch_mfe)]:
+    ambiguous=any(profile_status(tagged(c))=='provisional' for c in codes)
+    def query(key,fn,limit):
+        _check(cancelled)
         remaining=deadline-time.monotonic()
-        if not codes.intersection(eligible) or remaining<=3:
-            observations[key]={'status':'not_requested'};continue
+        if remaining<=3:
+            return {'status':'not_requested'}
         try:
-            observations[key]=fn(analysis,cancelled,timeout=min(22,remaining))
-        except InterruptedError:raise
-        except (OSError,ValueError,TypeError,KeyError,RuntimeError):
-            _check(cancelled);observations[key]={'status':'unavailable'}
-    return dict(record,auxiliary_revision=1,auxiliary_timestamp=time.time(),auxiliary_clc2018=auxiliary,**observations)
+            return fn(analysis,cancelled,timeout=min(limit,remaining))
+        except InterruptedError:
+            raise
+        except (OSError,ValueError,RuntimeError,KeyError,TypeError):
+            _check(cancelled)
+            if key=='auxiliary_clc2018':
+                return {'status':'unavailable','source':ancillary.SOURCE,'url':ancillary.URL}
+            return {'status':'unavailable'}
+    sources=[('auxiliary_clc2018',ambiguous,ancillary.fetch,25),
+             ('auxiliary_sigpac',codes & attributes.AGRICULTURAL,attributes.fetch_sigpac,22),
+             ('auxiliary_mfe',codes & attributes.FOREST,attributes.fetch_mfe,22)]
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        jobs={key:pool.submit(query,key,fn,limit) for key,needed,fn,limit in sources if needed}
+        observations={key:jobs[key].result() if key in jobs else {'status':'not_requested'}
+                      for key,*_ in sources}
+    return dict(record,auxiliary_revision=1,auxiliary_timestamp=time.time(),**observations)
 
 def _save_cache(target,record,cancelled):
-    temp=target.with_name(target.name+'.'+uuid4().hex+'.tmp')
+    temp=target.with_name(uuid4().hex[:16]+'.tmp')
     try:
         temp.write_text(json.dumps(record,ensure_ascii=False),encoding='utf-8')
         _check(cancelled);temp.replace(target)

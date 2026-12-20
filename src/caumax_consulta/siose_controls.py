@@ -1,5 +1,8 @@
 """One active P0 source, four independent results and two land-cover panels."""
 from pathlib import Path
+from functools import lru_cache
+from threading import Lock
+from time import monotonic
 from uuid import uuid4
 from qgis.PyQt.QtCore import Qt, QSize, QTimer, QSignalBlocker
 from qgis.PyQt.QtWidgets import (QCheckBox,QDialog,QFileDialog,QGroupBox,QHBoxLayout,QLabel,
@@ -9,6 +12,53 @@ from .clc2000_widget import Clc2000Widget
 from .po_soil_widget import BUSY_STYLE, PoProgressLabel
 from .internal_po_widget import InternalPoTable,detail_button,style_adjust_button
 from .internal_po_interpretation import interpret_internal_po
+
+
+@lru_cache(maxsize=2048)
+def _automatic_rule(key):
+    # The complete immutable key includes the evidence and its provenance.
+    # Manual approvals are validated separately against the source digest.
+    from .siose_wfs_auxiliary import context_info, recommend
+    return recommend(key[0], context_info(key))
+
+
+class _WfsProgress:
+    """Worker counters read by the GUI timer, without widget access in workers."""
+    def __init__(self):
+        self.lock = Lock()
+        self.start = self.since = monotonic()
+        self.phase = 'cache'
+        self.times = {}
+        self.count = self.tiles = self.cached = self.percent = 0
+
+    def update(self, phase, count=None, tiles=None, cached=None, percent=None):
+        with self.lock:
+            if phase != self.phase:
+                now = monotonic()
+                self.times[self.phase] = self.times.get(self.phase, 0.) + now-self.since
+                self.phase, self.since = phase, now
+            if count is not None:
+                self.count = count
+            if tiles is not None:
+                self.tiles, self.cached = tiles, cached
+            if percent is not None:
+                self.percent = percent
+
+    def display(self):
+        names = {'cache':'Caché', 'tiles':'Teselas WFS', 'auxiliary':'Fuentes auxiliares',
+                 'clip':'Recorte', 'rules':'Equivalencias', 'raster':'Ráster P₀'}
+        with self.lock:
+            now = monotonic()
+            times = dict(self.times)
+            times[self.phase] = times.get(self.phase, 0.) + now-self.since
+            label = names[self.phase]
+            if self.phase == 'tiles':
+                label += f' {self.percent} % · {self.tiles} verificadas ({self.cached} en caché)'
+            elapsed = int(now-self.start)
+            polygons = '1 polígono' if self.count == 1 else f'{self.count} polígonos'
+            text = f'Calculando P₀ SIOSE · {label} · {polygons} · {elapsed//60:02d}:{elapsed%60:02d}'
+            detail = ' · '.join(f'{names[k]}: {duration:.2f} s' for k,duration in times.items())
+            return text, f'Total: {now-self.start:.2f} s · {polygons}\n' + detail
 
 
 def _coverage_status(inventory, label='SIOSE AR'):
@@ -133,6 +183,9 @@ class SioseControls:
         self.approved_log=None
         self.wfs_cache_path=None
         self.vector_edited=False
+        self.wfs_clock=QTimer(w)
+        self.wfs_clock.setInterval(1000)
+        self.wfs_clock.timeout.connect(self._display_progress)
         self.auto_timer=QTimer(w)
         self.auto_timer.setSingleShot(True)
         self.auto_timer.timeout.connect(self.auto_recalculate)
@@ -408,7 +461,14 @@ class SioseControls:
             self.schedule_auto()
             self.actions(state)
 
+    def _display_progress(self, *_):
+        if self.auto_task is not None and self.wfs_clock.isActive():
+            self.auto_status, detail = self.wfs_progress.display()
+            self.status.setText(self.auto_status)
+            self.status.setToolTip(detail)
+
     def cancel_auto(self):
+        self.wfs_clock.stop()
         self.auto_timer.stop()
         if self.auto_task is not None:
             self.auto_task.cancel()
@@ -572,7 +632,6 @@ class SioseControls:
         from qgis.core import QgsApplication,QgsTask
         from qgis.PyQt import sip
         from .siose_wfs import candidate_rules,AUTO_PREFIXES,has_user_evidence
-        from .siose_wfs_auxiliary import context_info,recommend
         from .siose_layers import wfs_pair,covers_request,layer_for
         from .siose_ar_dialog import read_approved_rules,write_approved_po,same_source
         from .po_soil import inputs as soil_inputs
@@ -615,9 +674,19 @@ class SioseControls:
             from .po_clip import discard_crop_output
             for file in (target,target.with_suffix('.classes.tif'),clip): discard_crop_output(file)
             log.unlink(missing_ok=True)
+        tracker = _WfsProgress()
         def work(task):
+            def progress(value):
+                if value <= 90:
+                    tracker.update('tiles', percent=round(value*100/90))
+                elif value == 100:
+                    tracker.update('clip')
+                task.setProgress(.85*value)
+            progress.details = tracker.update
             path,pair=wfs_pair(analysis,context,cache,task.isCanceled,
-                               lambda value:task.setProgress(.85*value),previous_cache,upgrade=True)
+                               progress,previous_cache,upgrade=True)
+            count = len(pair[0][0].keys() | pair[1][0].keys())
+            tracker.update('rules', count)
             task.setProgress(90)
             if not covers_request(pair,metres):
                 return path,pair,None,0
@@ -642,16 +711,20 @@ class SioseControls:
                 if saved:
                     value,note=saved,prior
                 else:
-                    value,note=recommend(k[0],context_info(k))
+                    value,note=_automatic_rule(k)
                 if not value:
                     missing.append(k);continue
                 selected[k]=value
                 why[k]=note
             if missing: return path,pair,None,len(missing)
+            tracker.update('raster')
             task.setProgress(95)
             result=write_approved_po(analysis,dem,soil,path,pair[0],ring,selected,why,target,metres,task.isCanceled,soil_choice=choice)
             return path,pair,result,0
         def finished(error,result=None):
+            if not sip.isdeleted(self.w) and self.auto_task is job:
+                self.wfs_clock.stop()
+                self.status.setToolTip(tracker.display()[1])
             if (sip.isdeleted(self.w) or self.controller._disposed or self.auto_task is not job or
                     self.key!=key or self.parent.analysis is not analysis or self.w.selected_po_source()!='siose'):
                 discard();return
@@ -683,20 +756,15 @@ class SioseControls:
         self.auto_task=job
         self.auto_status='Descargando cubiertas SIOSE AR 2017 (WFS) y calculando P₀…'
         self.status.setText(self.auto_status)
-        def progress_changed(value):
-            if (sip.isdeleted(self.w) or self.controller._disposed or self.auto_task is not job):
-                return
-            if value < 90:
-                self.auto_status=f'Descargando SIOSE AR (WFS) · {min(100,round(value/.85))} % de las teselas…'
-            elif value < 95:
-                self.auto_status='Cubiertas descargadas · comprobando cobertura y equivalencias…'
-            else:
-                self.auto_status='Cubiertas descargadas · calculando el ráster P₀…'
-            self.status.setText(self.auto_status)
-        job.progressChanged.connect(progress_changed)
+        self.wfs_progress=tracker
+        self.wfs_clock.start()
+        self.status.setToolTip('')
+        job.progressChanged.connect(lambda *_: self._display_progress()
+                                    if not sip.isdeleted(self.w) and self.auto_task is job else None)
         self.actions(self.w._state or {})
         if not QgsApplication.taskManager().addTask(job):
             self.auto_task=None
+            self.wfs_clock.stop()
             self.auto_status='No se pudo iniciar el cálculo WFS.'
             self.status.setText(self.auto_status)
             self.actions(self.w._state or {})
