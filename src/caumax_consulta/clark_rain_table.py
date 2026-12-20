@@ -14,6 +14,10 @@ def decimal(value, digits=3):
     return f'{value:.{digits}f}'.replace('.',',')
 
 
+def _minute_label(instant):
+    return (instant+timedelta(seconds=30)).strftime('%d/%m/%Y %H:%M')
+
+
 class RainDepthDelegate(QStyledItemDelegate):
     """Format the displayed depth, preserving the exact editable input."""
     def displayText(self,value,locale):
@@ -27,7 +31,7 @@ class RainTable(QTableWidget):
     previewRow=pyqtSignal(int)
     def __init__(self,parent=None):
         super().__init__(0,2,parent)
-        self.setHorizontalHeaderLabels(['Fecha/hora final','Precipitación (mm)'])
+        self.setHorizontalHeaderLabels(['Fecha y hora','Precipitación (mm)'])
         self.setItemDelegateForColumn(1,RainDepthDelegate(self))
         self.horizontalHeaderItem(1).setToolTip('Precipitación del intervalo en mm. Se muestran dos decimales sin redondear los datos del cálculo.')
         self.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
@@ -50,6 +54,11 @@ class RainTable(QTableWidget):
         self.previewRow.emit(self.currentRow())
 
     def _value(self,r,c):
+        # Copy the actual interval boundary so pasting cannot merge short intervals.
+        if c==0 and r>0:
+            instant=self._start+timedelta(seconds=self._ends[r-1])
+            if instant.microsecond:return instant.isoformat(sep=' ')
+            if instant.second:return instant.strftime('%d/%m/%Y %H:%M:%S')
         item=self.item(r,c)
         return item.text().strip() if item is not None else ''
 
@@ -60,9 +69,10 @@ class RainTable(QTableWidget):
         return tuple(range(1,len(self._ends)+1))
 
     def _write_start(self):
-        stamp=self._start.strftime('%d/%m/%Y %H:%M:%S') if self._start else ''
+        stamp=_minute_label(self._start) if self._start else ''
         for col,value in enumerate((stamp,'')):
             item=QTableWidgetItem(value)
+            if col==1:item.setTextAlignment(Qt.AlignCenter)
             item.setBackground(QColor('#e3e3e3'))
             item.setForeground(QColor('#626262'))
             item.setFlags(Qt.ItemIsEnabled)
@@ -83,12 +93,12 @@ class RainTable(QTableWidget):
                 if self.verticalHeaderItem(row) is None:
                     self.setVerticalHeaderItem(row,QTableWidgetItem(str(row)))
             for row,end in enumerate(self._ends,1):
-                date=QTableWidgetItem((self._start+timedelta(seconds=end)).strftime('%d/%m/%Y %H:%M:%S'))
+                date=QTableWidgetItem(_minute_label(self._start+timedelta(seconds=end)))
                 date.setFlags(Qt.ItemIsEnabled|Qt.ItemIsSelectable)
-                date.setToolTip('Fecha/hora final calculada del intervalo; no editable.')
+                date.setToolTip('Fin del intervalo redondeado al minuto. El cálculo utiliza la hora exacta.')
                 self.setItem(row,0,date)
                 amount=QTableWidgetItem(str(values[row-1]) if row<=len(values) else '')
-                amount.setTextAlignment(Qt.AlignRight|Qt.AlignVCenter)
+                amount.setTextAlignment(Qt.AlignCenter)
                 if not self._manual:amount.setFlags(Qt.ItemIsEnabled|Qt.ItemIsSelectable)
                 self.setItem(row,1,amount)
         finally:self.blockSignals(blocked)

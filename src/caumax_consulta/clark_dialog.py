@@ -51,10 +51,21 @@ def _event_summary(result):
     methods=result['methods']
     parts=[f"Precipitación = {_fmt(float(np.sum(result['rain'])))} mm"]
     for key,values in methods.items():
-        if len(methods)>1:parts.append(NAMES[key])
-        parts.append(f"Escorrentía = {_fmt(float(np.sum(values['excess_mm'])))} mm")
-        parts.append(f"Qp = {_fmt(values['peak_m3s'])} m³/s")
-    return ' · '.join(parts)
+        runoff=f"Escorrentía = {_fmt(float(np.sum(values['excess_mm'])))} mm"
+        peak=f"Qp = {_fmt(values['peak_m3s'])} m³/s"
+        prefix=NAMES[key]+' · ' if len(methods)>1 else ''
+        parts.append(prefix+runoff+' · '+peak)
+    return ('\n' if len(methods)>1 else ' · ').join(parts)
+
+
+class _MessageLabel(QLabel):
+    """Leave no empty strip between the calculation controls and the plots."""
+    def setText(self,text):
+        super().setText(text)
+        self.setVisible(bool(text))
+
+    def clear(self):
+        self.setText('')
 
 
 class _InputHandle(QSplitterHandle):
@@ -374,6 +385,8 @@ class ClarkDialog(QDialog):
         for col,(label,field,items) in enumerate((('N.º de intervalos',self.count,[1,2,3,4,5,6,8,10,12,15,20,24,30,48,60,96,120,144,288]),
                 ('Duración (min)',self.minutes,[1,2,5,10,15,20,30,45,60,90,120,180,360,720,1440]))):
             field.setEditable(True);field.setInsertPolicy(QComboBox.NoInsert);field.addItems(list(map(str,items)))
+            field.setStyleSheet('QComboBox, QLineEdit {background-color:#dcf6e1; color:#163c26;}')
+            field.setToolTip('El número de intervalos y su duración determinan la columna «Fecha y hora».')
             m.addWidget(QLabel(label),0,col);m.addWidget(field,1,col)
             field.activated.connect(lambda _,f=field:self._choose_interval(f,True))
             field.lineEdit().editingFinished.connect(lambda f=field:self._choose_interval(f))
@@ -459,10 +472,20 @@ class ClarkDialog(QDialog):
         self.finished.connect(lambda *_:self._recalc_timer.stop())
         for field in (self.tc,self.c,self.recession,self.iso,self.sim_end):
             field.setKeyboardTracking(False)
-        row.addWidget(self.run);row.addWidget(self.save);row.addWidget(self.auto_recalculate);row.addStretch()
+        self.event_summary=_MessageLabel()
+        self.event_summary.setWordWrap(True)
+        self.event_summary.setAlignment(Qt.AlignCenter)
+        self.event_summary.setMinimumHeight(button_height)
+        self.event_summary.setStyleSheet('QLabel {background:#e2f4ff; color:#103e5d; border:1px solid #89c4e7; border-radius:4px; padding:3px 7px;}')
+        policy=self.event_summary.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)
+        self.event_summary.setSizePolicy(policy)
+        self.event_summary.hide()
+        row.addWidget(self.run);row.addWidget(self.event_summary,1)
+        row.addWidget(self.save);row.addWidget(self.auto_recalculate)
         results_layout.addLayout(row)
         self.progress=QProgressBar();self.progress.setRange(0,100);self.progress.hide();results_layout.addWidget(self.progress)
-        self.status=QLabel('Seleccione una consulta de cuenca.');self.status.setWordWrap(True);results_layout.addWidget(self.status)
+        self.status=_MessageLabel('Seleccione una consulta de cuenca.');self.status.setWordWrap(True);results_layout.addWidget(self.status)
         self.tabs=QTabWidget();self.tabs.setMinimumHeight(190)
         self.plot=HydrographPlot()
         hydro_panel=QWidget();hydro_layout=QVBoxLayout(hydro_panel);hydro_layout.setContentsMargins(2,2,2,2)
@@ -719,7 +742,7 @@ class ClarkDialog(QDialog):
         for field in (self.manual_box,self.instructions,self.rain_clear):field.setVisible(manual)
         for field in (self.end,self.end_time):
             field.setEnabled(manual)
-            field.setToolTip('' if manual else 'Fin determinado por los bloques importados. La tabla conserva los segundos.')
+            field.setToolTip('' if manual else 'Fin determinado por los bloques importados. El cálculo conserva los tiempos exactos.')
         self._sync=True
         if manual:
             if self._manual_period:
@@ -896,6 +919,7 @@ class ClarkDialog(QDialog):
             self._recalc_timer.start()
         if self._result is not None:
             self.status.clear()
+            self.event_summary.clear()
             self._set_balance_warnings([])
         self._result=None;self._grid=None;self._folder=None;self._travel_cache_dir=None;self._iso_cache_dir=None
         self.travel_button.setEnabled(False)
@@ -1076,7 +1100,10 @@ class ClarkDialog(QDialog):
         self._render_area()
         self.animation.set_result(r,self._context,self._grid)
         self._link_plot_row(self.table,0)
-        self.status.setText(_event_summary(r))
+        self.status.clear()
+        # Wrap between measurements, keeping each value together with its unit.
+        summary=_event_summary(r).replace(' ','\u00a0').replace('\u00a0·\u00a0',' · ')
+        self.event_summary.setText(summary)
         warnings=[]
         if any(v['generated_m3']>0 and (v['storage_m3']+v['transit_m3'])/v['generated_m3']>.005 for v in methods.values()):
             warnings.append('Recesión incompleta: queda volumen en almacenamiento/tránsito. Aumente la recesión o amplíe el fin de simulación.')

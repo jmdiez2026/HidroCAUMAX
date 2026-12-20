@@ -191,11 +191,13 @@ class ClarkDialogTests(unittest.TestCase):
         for control in (dialog.tc,dialog.c,dialog.r):
             self.assertEqual(control.decimals(),3)
             self.assertIn(',',control.text())
-        self.assertEqual(dialog.rain_table.horizontalHeaderItem(1).text(),'Precipitación (mm)')
         from qgis.PyQt.QtCore import Qt
+        self.assertEqual(dialog.rain_table.horizontalHeaderItem(0).text(),'Fecha y hora')
+        self.assertEqual(dialog.rain_table.item(1,1).textAlignment(),Qt.AlignCenter)
+        self.assertEqual(dialog.rain_table.horizontalHeaderItem(1).text(),'Precipitación (mm)')
         self.assertEqual(dialog.rain_table.rowCount(),3)
         self.assertEqual(dialog.rain_table.verticalHeaderItem(0).text(),'0')
-        self.assertEqual(dialog.rain_table.item(0,0).text(),dialog.start.dateTime().toString('dd/MM/yyyy HH:mm:ss'))
+        self.assertEqual(dialog.rain_table.item(0,0).text(),dialog.start.dateTime().toString('dd/MM/yyyy HH:mm'))
         self.assertEqual(dialog.rain_table.item(0,1).text(),'')
         for column in (0,1):
             self.assertFalse(dialog.rain_table.item(0,column).flags() & Qt.ItemIsEditable)
@@ -209,8 +211,8 @@ class ClarkDialogTests(unittest.TestCase):
         original_rain=dialog.storm_data()
         shifted=initial.addSecs(7200)
         dialog.start_time.setCurrentIndex(120)
-        self.assertEqual(dialog.rain_table.item(0,0).text(),shifted.toString('dd/MM/yyyy HH:mm:ss'))
-        self.assertEqual(dialog.rain_table.item(1,0).text(),shifted.addSecs(300).toString('dd/MM/yyyy HH:mm:ss'))
+        self.assertEqual(dialog.rain_table.item(0,0).text(),shifted.toString('dd/MM/yyyy HH:mm'))
+        self.assertEqual(dialog.rain_table.item(1,0).text(),shifted.addSecs(300).toString('dd/MM/yyyy HH:mm'))
         self.assertEqual(dialog.storm_data(),original_rain)
         dialog.start_time.setCurrentIndex(0)
         self.assertAlmostEqual(dialog.r.value(),.213)
@@ -274,9 +276,17 @@ class ClarkDialogTests(unittest.TestCase):
         dialog._result,dialog._grid=saved_result,saved_grid;dialog._update_spatial_buttons()
         self.assertEqual(len(dialog._result['methods']),2)
         self.assertEqual(dialog.tabs.tabText(2),'Resumen')
-        self.assertTrue(dialog.status.text().startswith('Precipitación = 80,00 mm · '))
-        self.assertEqual(dialog.status.text().count('Escorrentía = '),2)
-        self.assertNotIn('coincidente con D8',dialog.status.text()+dialog.tabs.tabToolTip(2))
+        summary=dialog.event_summary
+        self.assertTrue(summary.isVisible())
+        self.assertGreater(summary.x(),dialog.run.geometry().right())
+        self.assertLess(summary.geometry().right(),dialog.save.x())
+        self.assertTrue(summary.geometry().contains(summary.x(),dialog.run.geometry().center().y()))
+        self.assertTrue(dialog.status.isHidden())
+        lines=summary.text().replace('\u00a0',' ').splitlines()
+        self.assertEqual(lines[0],'Precipitación = 80,00 mm')
+        self.assertEqual(len(lines),3)
+        self.assertTrue(all('Escorrentía = ' in line and 'Qp = ' in line for line in lines[1:]))
+        self.assertNotIn('coincidente con D8',summary.text()+dialog.tabs.tabToolTip(2))
         self.assertEqual([dialog.model.headerData(i,Qt.Horizontal) for i in range(6)],['Intervalo','Precipitación (mm)','Clark-Escorrentía (mm)','Clark-Caudal (m³/s)','ModClark-Escorrentía (mm)','ModClark-Caudal (m³/s)'])
         self.assertEqual(dialog.table.selectionBehavior(),QTableView.SelectItems)
         self.assertEqual(dialog.table.selectionMode(),QTableView.ExtendedSelection)
@@ -416,8 +426,12 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertAlmostEqual(meta['C_R_Tc'],.50)
         self.assertEqual(meta['K_h'],meta['R_h'])
         self.assertEqual(meta['C_K_Tc'],meta['C_R_Tc'])
+        self.assertTrue(summary.isVisible())
+        self.assertTrue(dialog.status.isVisible())
         dialog.c.stepUp()
         self.assertIsNone(dialog._result)
+        self.assertTrue(summary.isHidden())
+        self.assertFalse(summary.text())
         dialog.refresh_context()
         self.assertAlmostEqual(dialog.c.value(),.55)
         self.assertAlmostEqual(dialog.r.value(),.55)
@@ -599,6 +613,25 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertEqual(sample(.50,.85),RAIN)
         self.assertNotIn(sample(.85,.10),(RAIN,RUNOFF))
 
+    def test_rain_minutes_round_at_midnight_without_changing_copied_intervals(self):
+        from datetime import datetime
+        from qgis.PyQt.QtCore import Qt
+        from caumax_consulta.clark_rain_table import RainTable
+        table=RainTable()
+        self.addCleanup(table.close)
+        start=datetime(2026,12,19,23,59)
+        ends=(29.75,30.,61.)
+        table.set_schedule(True,ends,start,['1','2','3'])
+        self.assertEqual([table.item(i,0).text() for i in range(4)],
+                         ['19/12/2026 23:59']*2+['20/12/2026 00:00']*2)
+        for row in table.interval_rows():
+            self.assertEqual(table.item(row,1).textAlignment(),Qt.AlignCenter)
+        table.selectAll()
+        QTest.keyClick(table,Qt.Key_C,Qt.ControlModifier)
+        table.clear_rain()
+        table.paste_text(QApplication.clipboard().text())
+        self.assertEqual(table.rain_data(),(ends,(1.,2.,3.)))
+
     def test_initial_rain_row_is_readonly_and_manually_entered_intervals_stay_aligned(self):
         from qgis.PyQt.QtCore import QDateTime,QDate,QTime,Qt
         from qgis.PyQt.QtWidgets import QApplication
@@ -611,7 +644,7 @@ class ClarkDialogTests(unittest.TestCase):
         dialog.end_time.setCurrentIndex(60)
         dialog.tc.setValue(2.)
         table=dialog.rain_table
-        self.assertEqual(table.item(0,0).text(),'19/12/2026 00:00:00')
+        self.assertEqual(table.item(0,0).text(),'19/12/2026 00:00')
         self.assertEqual(table.item(0,1).text(),'')
         self.assertEqual(table.rowCount(),13)
         self.assertEqual(dialog.dt.value(),1.)
@@ -639,14 +672,14 @@ class ClarkDialogTests(unittest.TestCase):
         with self.assertRaises(ValueError):dialog.storm_data()
         dialog.end.setDate(dialog.start.date().addDays(1))
         dialog.end_time.setCurrentIndex(30)
-        self.assertEqual(table.item(0,0).text(),'19/12/2026 23:30:00')
-        self.assertEqual(table.item(4,0).text(),'20/12/2026 00:30:00')
+        self.assertEqual(table.item(0,0).text(),'19/12/2026 23:30')
+        self.assertEqual(table.item(4,0).text(),'20/12/2026 00:30')
         self.assertEqual(dialog.storm_data()[1],(1.234567,0.,3.5,2.))
         table.selectAll()
         QTest.keyClick(table,Qt.Key_C,Qt.ControlModifier)
-        self.assertNotIn('23:30:00',QApplication.clipboard().text())
+        self.assertNotIn('19/12/2026 23:30',QApplication.clipboard().text())
         QTest.keyClick(table,Qt.Key_Delete)
-        self.assertEqual(table.item(1,0).text(),'19/12/2026 23:45:00')
+        self.assertEqual(table.item(1,0).text(),'19/12/2026 23:45')
         table.clear_rain()
         dialog.minutes.setEditText('17')
         dialog.minutes.lineEdit().editingFinished.emit()
