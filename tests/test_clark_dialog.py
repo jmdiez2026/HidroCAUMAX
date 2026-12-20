@@ -35,6 +35,38 @@ class ClarkDialogTests(unittest.TestCase):
         dialog.show();self.app.processEvents()
         return dialog,fixture
 
+    def test_data_results_divider_highlights_and_drags_in_both_directions(self):
+        from qgis.PyQt.QtCore import QEvent,QPoint,QPointF,Qt
+        from qgis.PyQt.QtGui import QMouseEvent
+        dialog,_=self._dialog_with_storm()
+        splitter=dialog.input_splitter
+        handle=splitter.handle(1)
+        self.assertGreaterEqual(handle.height(),16)
+        self.assertEqual(handle.cursor().shape(),Qt.SplitVCursor)
+        self.assertIn('arriba',handle.toolTip())
+        QApplication.sendEvent(handle,QEvent(QEvent.Leave))
+        idle=handle.grab().toImage()
+        QApplication.sendEvent(handle,QEvent(QEvent.Enter))
+        hover=handle.grab().toImage()
+        self.assertNotEqual(hover,idle)
+        initial=splitter.sizes()
+        for delta,x in ((-40,handle.width()//2),(40,30)):
+            start=QPoint(x,handle.height()//2)
+            before=splitter.sizes()
+            QTest.mousePress(handle,Qt.LeftButton,pos=start)
+            self.assertNotEqual(handle.grab().toImage(),hover)
+            end=start+QPoint(0,delta)
+            move=QMouseEvent(QEvent.MouseMove,QPointF(end),QPointF(handle.mapToGlobal(end)),
+                             Qt.NoButton,Qt.LeftButton,Qt.NoModifier)
+            QApplication.sendEvent(handle,move)
+            QTest.mouseRelease(handle,Qt.LeftButton,pos=start)
+            after=splitter.sizes()
+            self.assertEqual(after[0]-before[0],delta)
+            self.assertEqual(after[1]-before[1],-delta)
+        self.assertEqual(splitter.sizes(),initial)
+        QApplication.sendEvent(handle,QEvent(QEvent.Leave))
+        self.assertEqual(handle.grab().toImage(),idle)
+
     def test_event_summary_uses_computed_totals(self):
         from caumax_consulta.clark_dialog import _event_summary
         result={'rain':[110.,104.74],'methods':{'modclark_ki':{'excess_mm':[1.,26.29],'peak_m3s':134.189}}}

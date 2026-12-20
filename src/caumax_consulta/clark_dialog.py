@@ -9,12 +9,12 @@ import tempfile
 import zipfile
 import numpy as np
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import Qt,QTimer,QDateTime,QDate,QTime,QSize,QAbstractTableModel,QModelIndex,QLocale,QItemSelection,QItemSelectionModel,pyqtSignal
-from qgis.PyQt.QtGui import QColor,QIcon,QFont,QKeySequence
+from qgis.PyQt.QtCore import Qt,QEvent,QTimer,QDateTime,QDate,QTime,QSize,QAbstractTableModel,QModelIndex,QLocale,QItemSelection,QItemSelectionModel,pyqtSignal
+from qgis.PyQt.QtGui import QColor,QIcon,QFont,QKeySequence,QPainter,QPen
 from qgis.PyQt.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QGridLayout,QGroupBox,
     QLabel,QComboBox,QCheckBox,QPushButton,QDoubleSpinBox,QSpinBox,QDateTimeEdit,QDateEdit,
     QTabWidget,QTableView,QHeaderView,QProgressBar,QFileDialog,QMessageBox,QAbstractSpinBox,
-    QWidget,QSplitter,QScrollArea,QApplication,QStyle)
+    QWidget,QSplitter,QSplitterHandle,QScrollArea,QApplication,QStyle)
 from qgis.core import QgsApplication,QgsTask,QgsProject,QgsVectorLayer,QgsRasterLayer
 from .clark_context import capture,capture_saved
 from .session_store import load_session
@@ -55,6 +55,65 @@ def _event_summary(result):
         parts.append(f"Escorrentía = {_fmt(float(np.sum(values['excess_mm'])))} mm")
         parts.append(f"Qp = {_fmt(values['peak_m3s'])} m³/s")
     return ' · '.join(parts)
+
+
+class _InputHandle(QSplitterHandle):
+    """Keep Qt's native splitter drag behaviour along the entire divider."""
+    def __init__(self,splitter):
+        super().__init__(Qt.Vertical,splitter)
+        self._hovered=False
+        self._dragging=False
+        self.setCursor(Qt.SplitVCursor)
+        self.setAccessibleName('Separador entre datos y resultados')
+        self.setToolTip('Arrastre hacia arriba o hacia abajo para ajustar la altura de los paneles.')
+
+    def event(self,event):
+        kind=event.type()
+        if kind in (QEvent.Enter,QEvent.Leave):
+            self._hovered=kind==QEvent.Enter
+            self.update()
+        elif kind in (QEvent.MouseButtonPress,QEvent.MouseButtonRelease) and event.button()==Qt.LeftButton:
+            self._dragging=kind==QEvent.MouseButtonPress
+            self.update()
+        elif kind in (QEvent.UngrabMouse,QEvent.Hide):
+            self._dragging=False
+            self.update()
+        return super().event(event)
+
+    def paintEvent(self,event):
+        painter=QPainter(self)
+        try:
+            active=self._hovered or self._dragging
+            color=QColor('#104b70' if self._dragging else '#0077b6' if active else '#397897')
+            if active:
+                painter.fillRect(self.rect(),QColor(42,160,222,42))
+            x,y=self.width()//2,self.height()//2
+            painter.setPen(QPen(color if active else QColor('#85acbe'),2 if active else 1))
+            painter.drawLine(0,y,self.width(),y)
+            painter.setRenderHint(QPainter.Antialiasing)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(color)
+            painter.drawRoundedRect(x-42,y-7,84,14,7,7)
+            painter.setPen(QPen(Qt.white,2,Qt.SolidLine,Qt.RoundCap))
+            for offset,direction in ((-29,-1),(29,1)):
+                center=x+offset
+                painter.drawLine(center-4,y-2*direction,center,y+2*direction)
+                painter.drawLine(center,y+2*direction,center+4,y-2*direction)
+            for dx in range(-15,16,6):
+                painter.drawPoint(x+dx,y-2)
+                painter.drawPoint(x+dx,y+2)
+        finally:
+            painter.end()
+
+
+class _InputSplitter(QSplitter):
+    def __init__(self):
+        super().__init__(Qt.Vertical)
+        self.setHandleWidth(16)
+        self.setChildrenCollapsible(False)
+
+    def createHandle(self):
+        return _InputHandle(self)
 
 
 class MinuteStep(QDoubleSpinBox):
@@ -368,8 +427,7 @@ class ClarkDialog(QDialog):
         scroll.setFrameShape(QScrollArea.NoFrame)
         # Resizable boundary between episode inputs and results: the larger
         # rainfall preview must not be cut off by the old upper-pane cap.
-        self.input_splitter=QSplitter(Qt.Vertical)
-        self.input_splitter.setChildrenCollapsible(False)
+        self.input_splitter=_InputSplitter()
         self.input_splitter.addWidget(scroll)
         results_panel=QWidget();results_layout=QVBoxLayout(results_panel)
         results_layout.setContentsMargins(0,0,0,0)
