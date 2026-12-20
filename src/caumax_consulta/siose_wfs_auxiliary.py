@@ -7,7 +7,9 @@ greenhouses/burned land. All raw ancillary geometry travels with the WFS cache.
 from collections import defaultdict
 import json
 import math
+import re
 import time
+import numpy as np
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from osgeo import ogr, osr
@@ -128,6 +130,23 @@ def homogeneous_votes(auxiliary, inventories, analysis, eligible, cancelled=lamb
     from .siose_wfs import is_wfs_code, profile_status
     if not isinstance(auxiliary,dict) or auxiliary.get('status')!='ok' or auxiliary.get('version')!=VERSION or auxiliary.get('epsg')!=25830:
         return {}
+    # The same code may occur in thousands of parcels. Check its profile once,
+    # and avoid projecting a complete SIGPAC or MFE response for an empty class.
+    inventories = tuple(inv for inv in inventories if inv)
+    areas=defaultdict(float)
+    provisional = {}
+    for inv in inventories:
+        for key,area in inv[2].items():
+            _check(cancelled)
+            code = key[0]
+            if not is_wfs_code(code) or not eligible(key):
+                continue
+            if code not in provisional:
+                provisional[code] = profile_status(code) == 'provisional'
+            if provisional[code]:
+                areas[key] += area
+    if not areas:
+        return {}
     _,crs,_=_basin(analysis)
     op=osr.CoordinateTransformation(_reference(),crs)
     auxiliaries=[]
@@ -136,40 +155,52 @@ def homogeneous_votes(auxiliary, inventories, analysis, eligible, cancelled=lamb
         shape=ogr.CreateGeometryFromWkb(bytes.fromhex(entry['wkb']))
         if not shape or shape.IsEmpty() or shape.GetDimension()!=2 or not shape.IsValid():
             return {}
-        shape.Transform(op)
-        if shape.IsEmpty() or not shape.IsValid():
+        if shape.Transform(op) != 0 or shape.IsEmpty() or not shape.IsValid():
             return {}
         auxiliaries.append((shape.GetEnvelope(),entry['code'],shape))
-    areas=defaultdict(float)
+    if not auxiliaries:
+        return {}
+    # Vectorise only the envelope filter. Keep exact OGR intersections and
+    # their original order, including all competing overlaps.
+    use_envelopes = len(auxiliaries) >= 128
+    if use_envelopes:
+        left, right, bottom, top = np.asarray([a[0] for a in auxiliaries], dtype=float).T.copy()
     votes=defaultdict(lambda:defaultdict(float))
     conflicts=set()
     for inv in inventories:
-        if not inv: continue
-        for key,area in inv[2].items():
-            if is_wfs_code(key[0]) and profile_status(key[0])=='provisional' and eligible(key):
-                areas[key]+=area
         for pid,(wkb,area) in inv[0].items():
             _check(cancelled)
             parts=inv[1][pid]
             if len(parts)!=1 or not math.isclose(parts[0][1],1,abs_tol=1e-8):
                 continue
             key=parts[0][0]
-            if not is_wfs_code(key[0]) or profile_status(key[0])!='provisional' or not eligible(key): continue
+            if key not in areas or key in conflicts: continue
             polygon=ogr.CreateGeometryFromWkb(wkb)
             x0,x1,y0,y1=polygon.GetEnvelope()
             intersections=[]
-            for (a0,a1,b0,b1),code,geom in auxiliaries:
+            candidates = auxiliaries
+            if use_envelopes:
+                matches = np.flatnonzero((right>x0) & (left<x1) & (top>y0) & (bottom<y1))
+                candidates = (auxiliaries[j] for j in matches)
+            for (a0,a1,b0,b1),code,geom in candidates:
                 if a1<=x0 or a0>=x1 or b1<=y0 or b0>=y1: continue
                 part=polygon.Intersection(geom)
                 if part is None: return {}
                 if part.IsEmpty() or part.GetDimension()!=2 or part.GetArea()<=0: continue
-                for _,prev in intersections:
+                _check(cancelled)
+                box = part.GetEnvelope()
+                for _,prev,(px0,px1,py0,py1) in intersections:
+                    if px1<=box[0] or px0>=box[1] or py1<=box[2] or py0>=box[3]:
+                        continue
                     overlap=part.Intersection(prev)
                     if overlap is None or (not overlap.IsEmpty() and overlap.GetDimension()==2 and overlap.GetArea()>max(.01,area*1e-8)):
                         # Reject overlaps for this signature rather than double-count.
                         conflicts.add(key)
-                intersections.append((code,part))
-            for code,part in intersections: votes[key][code]+=part.GetArea()
+                        break
+                if key in conflicts:
+                    break
+                intersections.append((code,part,box))
+            for code,part,_ in intersections: votes[key][code]+=part.GetArea()
     result={}
     for key,area in areas.items():
         if area<=0 or key in conflicts or not votes[key]: continue
@@ -201,7 +232,11 @@ def evidence(auxiliary, inventories, analysis, cancelled=lambda:False, *, sigpac
                 continue
             sets.append(set(options));labels.append(f'CLC2018 {family}, {clc[key]["fraction"]:.1%}')
         if key in irrigation:
-            regime,year=irrigation[key]['code'].split(':')
+            declaration = re.fullmatch(r'([SR]):([0-9]{4})', str(irrigation[key]['code']))
+            if not declaration or not 2016 <= int(declaration[2]) <= 2100:
+                result[key] = dict(conflict=True, detail='Campaña o régimen SIGPAC no válido')
+                continue
+            regime,year=declaration.groups()
             sets.append(set(compatible_rules(code,regime=regime)))
             labels.append(f'SIGPAC {year} {("secano" if regime=="S" else "regadío")} declarado, {irrigation[key]["fraction"]:.1%}')
         if key in forest:
@@ -216,6 +251,16 @@ def evidence(auxiliary, inventories, analysis, cancelled=lambda:False, *, sigpac
             result[key]={'detail':' · '.join(labels),'candidate_rules':[k for k in original if k in allowed],
                          'temporal_difference':key in irrigation or key in forest}
     return result
+
+
+def declaration_guidance(info):
+    """Read the existing evidence signature without changing saved approval keys."""
+    detail = (info or {}).get('detail', '')
+    if 'SIGPAC ' not in detail:
+        return ''
+    same = 'SIGPAC 2017 ' in detail
+    when = 'La campaña coincide con SIOSE AR 2017.' if same else 'Compruebe la campaña respecto a SIOSE AR 2017.'
+    return when + ' La declaración S/R no acredita el riego efectivo ni determina el laboreo R/N.'
 
 
 def recommend(code, info):
@@ -258,6 +303,12 @@ def recommend(code, info):
         return default,choice_reason(code,default)
     if info.get('conflict'):
         return default, 'Provisional WFS · '+info['detail']+'; no se cambia automáticamente la propuesta.'
+    declaration = declaration_guidance(info)
+    if code == tagged(210) and declaration and 'CLC2018 ' not in info['detail']:
+        # A declaration by itself cannot change the historical herbaceous
+        # default to irrigated agriculture, even for the same campaign.
+        return default, ('Provisional WFS · ' + info['detail'] + '. ' + declaration +
+                         ' Se conserva la hipótesis inicial. Revise el cultivo en Ajustar uso.')
     choices=[k for k in info['candidate_rules'] if k in candidate_rules(code)]
     if not choices: return default,choice_reason(code,default)
     selected=default if default in choices else choices[0]
@@ -265,7 +316,9 @@ def recommend(code, info):
     prefix='Auxiliar WFS' if len(profiles)==1 and not info.get('temporal_difference') else 'Provisional WFS'
     text=(f'{prefix} · {info["detail"]}; {len(choices)} alternativas compatibles, {len(profiles)} perfiles P₀. '
           'Evidencia auxiliar, no comprobación independiente del uso exacto.')
-    if info.get('temporal_difference'):
+    if declaration:
+        text += ' ' + declaration
+    elif info.get('temporal_difference'):
         text+=' Fuente de otra fecha: confirmar persistencia del uso respecto a SIOSE AR 2017.'
     if len(profiles)>1: text+=' Revisar atributos y laboreo.'
     return selected,text
@@ -324,7 +377,6 @@ def refine_inventory(inventory, document, analysis, cancelled=lambda:False):
                 # Quantitative support was checked on this actual polygon.
                 # Round to whole percentages to avoid hundreds of cosmetic
                 # variants; the exact candidate set remains part of the key.
-                import re
                 info=dict(info)
                 info['detail']=re.sub(r'\b(\d{2,3}\.\d)%',lambda m:str(int(float(m[1])))+'% o más',info['detail'])
                 signature=json.dumps(info,ensure_ascii=False,sort_keys=True,separators=(',',':'))

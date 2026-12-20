@@ -1884,7 +1884,6 @@ class BasinHydrologyWidget(QWidget):
                 else:
                     break
             font.setBold(False)
-            font.setStrikeOut(check is self.po_source_checks.get('siose'))
             if check.font()!=font:
                 check.setFont(font)
         left, right = (max(self._control_width(items[0]) for items in sources[i::2]) for i in range(2))

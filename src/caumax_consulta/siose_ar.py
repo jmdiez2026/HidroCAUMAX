@@ -1098,8 +1098,14 @@ def make_cover(inventory, selected, wkt):
     features = []
     rules = {}
     for pid, (geometry, _) in shapes.items():
+        components = values.get(pid, ())
+        # Missing cover cannot be silently assigned the value of the only
+        # remaining component, in particular a zero-threshold profile.
+        if (not components or any(k not in selected or not 0 < f <= 1 for k, f in components)
+                or not math.isclose(math.fsum(f for _, f in components), 1., abs_tol=1e-6)):
+            raise ValueError(f'El polígono {pid} no tiene un reparto completo de coberturas. Revise las fracciones antes de calcular P₀.')
         combined = defaultdict(float)
-        for k,f in values[pid]:
+        for k,f in components:
             combined[selected[k]] += f
         mix = tuple(sorted(combined.items()))
         if mix not in rules:

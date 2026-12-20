@@ -15,11 +15,62 @@ from .basin_hydrology import _check, _pixel, _surface_area
 from .clc2000 import _polygons
 
 
-def _intersections(layer, pixel, lookup, observed):
-    xmin, xmax, ymin, ymax = pixel.GetEnvelope()
-    layer.SetSpatialFilterRect(xmin, ymin, xmax, ymax)
+_MIN_INDEXED_PARCELS = 2048
+_MAX_TILE_ENTRIES = 256  # At most 64 tiles per 512-cell row.
+
+
+class _ParcelStrip:
+    """Reuse the OGR scan for neighbouring 8 x 8 cells of an SIOSE block.
+
+    The in-memory parcel layer does not have a spatial index. Cache ordered
+    FIDs and envelopes only for the current horizontal strip, not geometries.
+    The exact polygon overlay is still computed for every candidate pixel.
+    """
+    def __init__(self, layer, gt, cancelled):
+        self.layer, self.gt, self.cancelled = layer, gt, cancelled
+        self.strip = None
+        self.tiles = {}
+
+    def candidates(self, r, c, pixel):
+        side = 8
+        strip, column = r // side, c // side
+        if strip != self.strip:
+            self.strip = strip
+            self.tiles.clear()
+        if column not in self.tiles:
+            gt = self.gt
+            x0 = gt[0] + gt[1] * (column * side)
+            y1 = gt[3] + gt[5] * (strip * side)
+            x1 = gt[0] + gt[1] * ((column + 1) * side)
+            y0 = gt[3] + gt[5] * ((strip + 1) * side)
+            self.layer.SetSpatialFilterRect(x0, y0, x1, y1)
+            entries = []
+            for n, feature in enumerate(self.layer):
+                if n % 128 == 0:
+                    _check(self.cancelled)
+                if n >= _MAX_TILE_ENTRIES:
+                    # Extremely dense parcels use the original exact pixel query.
+                    entries = None
+                    break
+                entries.append((feature.GetGeometryRef().GetEnvelope(), feature.GetFID()))
+            self.tiles[column] = entries
+        xmin, xmax, ymin, ymax = pixel.GetEnvelope()
+        if self.tiles[column] is None:
+            self.layer.SetSpatialFilterRect(xmin, ymin, xmax, ymax)
+            yield from self.layer
+            return
+        for (left, right, bottom, top), fid in self.tiles[column]:
+            if left < xmax and right > xmin and bottom < ymax and top > ymin:
+                yield self.layer.GetFeature(fid)
+
+
+def _intersections(layer, pixel, lookup, observed, candidates=None):
+    if candidates is None:
+        xmin, xmax, ymin, ymax = pixel.GetEnvelope()
+        layer.SetSpatialFilterRect(xmin, ymin, xmax, ymax)
+        candidates = layer
     parts = defaultdict(list)
-    for feature in layer:
+    for feature in candidates:
         shape = _polygons(feature.GetGeometryRef().Intersection(pixel))
         if not shape.IsEmpty():
             index = feature.GetField(0)
@@ -38,6 +89,11 @@ def mix_cells(classes, gt, weights, edges, tier, group, codes, basin, cancelled,
     """Split cells crossed by a land-use or mask boundary; avoid inventing data."""
     layer = (classes.strict if vector is None else vector).GetLayer(0)
     observed = classes.observed if analytical else set()
+    strip = None
+    if (getattr(classes, 'audit', False) and gt[1] > 0 and gt[5] < 0
+            and gt[2] == gt[4] == 0 and layer.TestCapability(ogr.OLCRandomRead)
+            and layer.GetFeatureCount() >= _MIN_INDEXED_PARCELS):
+        strip = _ParcelStrip(layer, gt, cancelled)
     try:
         for n, (r, c) in enumerate(zip(*np.nonzero((weights > 0) & edges & (group > 0)))):
             if n % 32 == 0:
@@ -46,7 +102,8 @@ def mix_cells(classes, gt, weights, edges, tier, group, codes, basin, cancelled,
             if weights[r, c] < -gt[1] * gt[5]:
                 pixel = pixel.Intersection(basin)
             lookup = classes.lookup[:, tier[r, c], group[r, c]]
-            pieces = list(_intersections(layer, pixel, lookup, observed))
+            candidates = strip.candidates(int(r), int(c), pixel) if strip else None
+            pieces = list(_intersections(layer, pixel, lookup, observed, candidates))
             total = math.fsum(area for _, area, _ in pieces)
             # A gap can numerically cancel an overlap. Test the actual union,
             # not only the sum of the areas of classes.

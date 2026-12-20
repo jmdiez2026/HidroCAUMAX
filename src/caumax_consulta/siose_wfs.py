@@ -439,10 +439,18 @@ def _collect_pages(read,cancelled):
         start=end
 
 
-def current_paging_cache(path):
+def _contains_bounds(saved, actual):
+    """Use the same EPSG:4258 tolerance for the cache hint and final clipping."""
+    return (len(saved) == 4 and all(math.isfinite(v) for v in saved)
+            and actual[0] >= saved[0]-1e-7 and actual[1] >= saved[1]-1e-7
+            and actual[2] <= saved[2]+1e-7 and actual[3] <= saved[3]+1e-7)
+
+
+def current_paging_cache(path, *, analysis=None):
     try:
         record=json.loads(Path(path).read_text(encoding='utf-8'))
-        return record.get('format')==FORMAT and record.get('paging_revision')==PAGING_REVISION
+        return (record.get('format')==FORMAT and record.get('paging_revision')==PAGING_REVISION
+                and (analysis is None or _contains_bounds(record.get('bounds', ()), bounds_for(analysis))))
     except (OSError,ValueError,TypeError,AttributeError):
         return False
 
@@ -642,9 +650,29 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
                     'bounds':tile,'features':data},cancelled)
         if data is None:
             preferred_count=PAGE_SIZE
+            streak=0
+            grow_after=3
+            probing=False
+            def adjust(count, returned, next_start):
+                # Replay the same policy for checkpoints. Increase COUNT only
+                # on the following request, never recompute the next offset.
+                nonlocal preferred_count, streak, grow_after, probing
+                if probing and count < preferred_count:
+                    grow_after=min(24, grow_after*2)
+                probing=False
+                if count!=preferred_count:
+                    streak=0
+                preferred_count=count
+                if 0 < returned == count < PAGE_SIZE and next_start is not None:
+                    streak+=1
+                    if streak>=grow_after:
+                        preferred_count=min(PAGE_SIZE, count*2)
+                        probing=True
+                        streak=0
+                else:
+                    streak=0
             pages.mkdir(exist_ok=True)
             def read(start):
-                nonlocal preferred_count
                 _check(cancelled)
                 page_file=pages/(str(start)+'.json')
                 if page_file.is_file():
@@ -659,15 +687,16 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
                                 and isinstance(batch,dict) and type(count) is int and 1<=count<=PAGE_SIZE
                                 and (matched is None or type(matched) is int and matched>=0)
                                 and (next_start is None or type(next_start) is int and next_start==start+len(batch))):
-                            preferred_count=count
+                            adjust(count, len(batch), next_start)
                             return batch,matched,next_start
                     except (ValueError,OSError,TypeError,AttributeError): pass
-                batch,matched,next_start,preferred_count=page(tile,start,preferred_count)
+                batch,matched,next_start,count=page(tile,start,preferred_count)
                 # Atomic checkpoints contain only fully parsed pages.
                 # _collect_pages still verifies continuity and duplicate IDs.
                 _save_cache(page_file,{'format':FORMAT,'paging_revision':PAGING_REVISION,
                     'bounds':tile,'start':start,'features':batch,'matched':matched,
-                    'next':next_start,'count':preferred_count},cancelled)
+                    'next':next_start,'count':count},cancelled)
+                adjust(count, len(batch), next_start)
                 return batch,matched,next_start
             try:
                 data=_collect_pages(read,cancelled)
@@ -682,7 +711,7 @@ def fetch(analysis,folder,cancelled=lambda:False,progress=lambda value:None,*,fo
                     remember_failure(exc)
                     raise DownloadBudget(str(exc)) from exc
                 _save_cache(checkpoint,{'format':FORMAT,'paging_revision':PAGING_REVISION,
-                    'bounds':tile,'subdivided':True},cancelled)
+                    'bounds':tile,'subdivided':True,'error':str(exc)[:700]},cancelled)
                 return 'split',None
             _save_cache(checkpoint,{'format':FORMAT,'paging_revision':PAGING_REVISION,'bounds':tile,'features':data},cancelled)
             # Once the complete leaf is committed, remove only its redundant
@@ -827,7 +856,7 @@ def upgrade_cached(path,analysis,cancelled=lambda:False):
 def inventory(record,analysis,cancelled):
     basin,ref,area=_basin(analysis)
     actual=bounds_for(analysis); saved=record['bounds']
-    if actual[0]<saved[0]-1e-7 or actual[1]<saved[1]-1e-7 or actual[2]>saved[2]+1e-7 or actual[3]>saved[3]+1e-7:
+    if not _contains_bounds(saved,actual):
         raise ValueError('El recorte WFS guardado no cubre esta extensión.')
     transform=osr.CoordinateTransformation(_reference(),ref)
     shapes={};values={};areas=defaultdict(float)

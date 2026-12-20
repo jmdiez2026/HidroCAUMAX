@@ -92,7 +92,8 @@ def install(w):
     group=w.p0_group
     check=QCheckBox('HidroCAUMAX SIOSE-AR-5x5m · MDT ?x?m',group)
     check.setStyleSheet(w.po_source_checks['internal'].styleSheet())
-    font=check.font();font.setStrikeOut(True);check.setFont(font)
+    check.setToolTip('SIOSE AR 2017 · P₀ por superficie sobre el MDT activo. '
+                     'Revise las equivalencias provisionales en Ajustar uso.')
     check.setObjectName('HidroCAUMAXPoSource_siose')
     w._po_source_group.addButton(check)
     w.po_source_checks['siose']=check
@@ -574,8 +575,9 @@ class SioseControls:
         def work(task):
             from .siose_layers import covers_request
             pair=load_pair(str(path),analysis,context_metres,task.isCanceled)
+            coverage = _coverage_status(pair[0])
             if not covers_request(pair,metres):
-                return pair,None,0
+                return pair,None,0,coverage
             ring=pair[1] if metres else None
             keys=set(pair[0][2]) | (set(ring[2]) if ring else set())
             from .siose_wfs import has_user_evidence, needs_justification
@@ -584,10 +586,10 @@ class SioseControls:
             missing.update(k for k in keys if (k[0] in (105,423) or native_review_required(k) or needs_justification(k[0],approved.get(k)))
                            and not has_user_evidence(reasons.get(k,'')))
             if missing:
-                return pair,None,len(missing)
+                return pair,None,len(missing),coverage
             result=write_approved_po(analysis,dem,soil,str(path),pair[0],ring,
                 {k:approved[k] for k in keys},{k:reasons[k] for k in keys},target,metres,task.isCanceled,soil_choice=choice)
-            return pair,result,0
+            return pair,result,0,coverage
         def finished(error,result=None):
             if (sip.isdeleted(self.w) or self.controller._disposed or self.auto_task is not job or
                     self.key!=key or self.parent.analysis is not analysis or self.w.selected_po_source()!='siose'):
@@ -598,12 +600,12 @@ class SioseControls:
                 discard()
                 self.auto_status='No se pudo recalcular el P₀ SIOSE AR: '+str(error or 'cancelado')
             else:
-                pair,stats,missing=result
+                pair,stats,missing,coverage=result
                 try:
                     self.path,self.metres=str(path),context_metres
                     self.inventory,self.ring=pair
                     self.publish('vector',layer_for(pair[0],analysis,'HidroCAUMAX · SIOSE AR · Cuenca'))
-                    self.box.set_status(_coverage_status(pair[0]))
+                    self.box.set_status(coverage)
                     self.box.buffer_check.setToolTip(f'Franja exterior de {context_metres} m. Se excluye de la media.')
                     if missing:
                         self.auto_status=f'{missing} combinaciones SIOSE AR requieren supervisión. Pulse Calcular / ajustar uso.'
@@ -691,8 +693,10 @@ class SioseControls:
             count = len(pair[0][0].keys() | pair[1][0].keys())
             tracker.update('rules', count)
             task.setProgress(90)
+            # Compute the label before publishing to avoid any GEOS work in Qt.
+            coverage = _coverage_status(pair[0], 'SIOSE AR 2017 WFS')
             if not covers_request(pair,metres):
-                return path,pair,None,0
+                return path,pair,None,0,coverage
             ring=pair[1] if metres else None
             keys=set(pair[0][2]) | (set(ring[2]) if ring else set())
             from .siose_wfs import needs_justification
@@ -719,11 +723,11 @@ class SioseControls:
                     missing.append(k);continue
                 selected[k]=value
                 why[k]=note
-            if missing: return path,pair,None,len(missing)
+            if missing: return path,pair,None,len(missing),coverage
             tracker.update('raster')
             task.setProgress(95)
             result=write_approved_po(analysis,dem,soil,path,pair[0],ring,selected,why,target,metres,task.isCanceled,soil_choice=choice)
-            return path,pair,result,0
+            return path,pair,result,0,coverage
         def finished(error,result=None):
             if not sip.isdeleted(self.w) and self.auto_task is job:
                 self.wfs_clock.stop()
@@ -736,13 +740,13 @@ class SioseControls:
                 discard()
                 self.auto_status='No se pudo calcular P₀ vía WFS SIOSE AR: '+str(error or 'cancelado')+' · También puede abrir o descargar el GeoPackage oficial desde el menú Abrir WMS.'
             else:
-                path,pair,stats,missing=result
+                path,pair,stats,missing,coverage=result
                 try:
                     self.path,self.metres=str(path),context
                     self.wfs_cache_path=str(path)
                     self.inventory,self.ring=pair
                     self.publish('vector',layer_for(pair[0],analysis,'HidroCAUMAX · SIOSE AR 2017 · WFS'))
-                    self.box.set_status(_coverage_status(pair[0], 'SIOSE AR 2017 WFS'))
+                    self.box.set_status(coverage)
                     self.box.buffer_check.setToolTip(f'Franja exterior de {context} m. Se excluye de la media.' if context else 'Sin franja descargada. Pulse Recortar en Usos del suelo SIOSE-AR para obtenerla.')
                     if missing:
                         self.auto_status=f'{missing} coberturas CODIIGE requieren supervisión. Pulse Ajustar uso.'
@@ -1390,7 +1394,7 @@ class SioseControls:
         info=(self.w._state or {}).get('po_siose_info',{})
         metres=info.get('buffer_metres')
         if self.buffer.isChecked() and info and metres!=self.distance.value():
-            self.status.setText('Pulse Recortar capa Po para calcular la nueva franja.')
+            self.status.setText('Pulse Recortar para calcular la nueva franja.')
         if self.layer('po') and metres:
             layer=self.layer('po')
             layer.renderer().setAlphaBand(-1 if self.buffer.isChecked() else 2)

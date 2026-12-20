@@ -38,6 +38,16 @@ def _isolate_rule_note(box, field, coverage, *, forest=False):
     box.currentIndexChanged.connect(switch_note)
 
 
+def _zero_profile_area(areas, selected):
+    """Weighted land-cover area in the basin, excluding the external buffer."""
+    total = 0.
+    for key, name in selected.items():
+        rule = RULES.get(name)
+        if rule is not None and not any(rule.flat.values) and not any(rule.steep.values):
+            total += areas.get(key, 0.)
+    return total
+
+
 def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None):
     _, _, areas, total = inventory
     dlg = QDialog(parent)
@@ -72,10 +82,13 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
             info.append('Uso '+','.join(map(str,key[2])))
         if crop is not None:
             info.append(f'DA {crop} · '+CROPS.get(crop,'sin identificar'))
-        from .siose_wfs_auxiliary import context_info,recommend
+        from .siose_wfs_auxiliary import context_info,recommend,declaration_guidance
         context=context_info(key) if is_wfs_code(cov) else None
         if context:
             info.append(context['detail'])
+            guidance = declaration_guidance(context)
+            if guidance:
+                info.append(guidance)
         if cov in CONTEXT_ONLY:
             info.append(CONTEXT_ONLY[cov])
         if cov in WATER_GUIDANCE:
@@ -147,7 +160,7 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
         saved=(approved or {}).get(key)
         # Match automatic recalculation: an old auxiliary proposal is not
         # a user's choice. Preserve explicit hypotheses and documented edits.
-        if (cov in CONTEXT_ONLY or cov in (OFFSET+114,OFFSET+162,OFFSET+412)) and (not prior.strip() or prior.startswith(AUTO_PREFIXES)):
+        if (cov in CONTEXT_ONLY or cov in (OFFSET+114,OFFSET+162,OFFSET+210,OFFSET+412)) and (not prior.strip() or prior.startswith(AUTO_PREFIXES)):
             saved=None
         if not wfs and (native_review_required(key) or needs_justification(cov, saved)) and not has_user_evidence(prior):
             saved=None  # A previous choice is not proof of the specific functional site.
@@ -317,7 +330,7 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
                            or nave_review(key) or energy_review(key) or vessel_review(key) or mining_review(key) or rural_review(key) or open_urban_review(key) or artificial_state_review(key)
                            or road_review(key) or channel_review(key) or port_air_review(key) or urban_review(key)
                            or recreation_review(key) or industry_review(key) or utility_review(key) or community_review(key) or cov in (101,104,OFFSET+111,OFFSET+112,OFFSET+113,OFFSET+114,OFFSET+140)
-                           or cov in (OFFSET+121,OFFSET+122,OFFSET+130,OFFSET+161,OFFSET+171,OFFSET+172,OFFSET+311,OFFSET+312,OFFSET+313))
+                           or cov in (OFFSET+121,OFFSET+122,OFFSET+130,OFFSET+161,OFFSET+171,OFFSET+172,OFFSET+210,OFFSET+311,OFFSET+312,OFFSET+313))
         table.setCellWidget(i,3,box)
     table.resizeColumnsToContents()
     table.setColumnWidth(0, 175)
@@ -330,6 +343,22 @@ def review(parent, inventory, reasons=None, *, approved=None, prior_reasons=None
     table.resizeRowsToContents()
     for i in range(len(areas)):
         table.setRowHeight(i,max(48,table.rowHeight(i)))
+    zero_area = QLabel(dlg)
+    zero_area.setObjectName('HidroCAUMAXSioseZeroArea')
+    zero_area.setWordWrap(True)
+    zero_area.setStyleSheet('background:#e5f3fa; color:#154765; padding:4px')
+    layout.addWidget(zero_area)
+    def show_zero_area():
+        selected = {k: box.currentData() for k, box in boxes.items()}
+        zero = _zero_profile_area(areas, selected)
+        zero_area.setVisible(zero > 0)
+        if zero > 0:
+            fraction = f'{zero/10000:.3f} ha · {100*zero/total:.2f} %'.replace('.', ',')
+            zero_area.setText(f'P₀ = 0 mm en los cuatro grupos · {fraction} de la cuenca. '
+                              'Se pondera solo la fracción de cubierta asignada. Se excluye la franja exterior.')
+    for box in boxes.values():
+        box.currentIndexChanged.connect(show_zero_area)
+    show_zero_area()
     buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
     buttons.button(QDialogButtonBox.Ok).setText('Calcular P₀')
     buttons.rejected.connect(dlg.reject)
@@ -566,6 +595,7 @@ def write_approved_po(analysis, dem, soil, path, inside, ring, selected, reasons
         soil_method=result['soil_method'], soil_comparison=result['soil_comparison'],
         nomenclature='CODIIGE · WFS SIOSE AR 2017' if any(is_wfs_code(k[0]) for k in selected) else 'SIOSE AR nativo',
         vector_edited=bool(vector_edited),
+        zero_profile_area_m2=_zero_profile_area(inside[2], selected),
         method='SIOSE AR · ponderación de P₀ por fracción de cobertura · SNCZI Anejo II Tabla 2',
         rules=[dict(coverage=k[0], cod_iige=k[0]-10000 if is_wfs_code(k[0]) else None, attributes=k[1], uses=k[2] if len(k)>2 else (),
                    crop_group=crop_group(k), wfs_context=k[4] if len(k)>4 else None, conflicts=conflicts(k), candidates=propose(k)[0],

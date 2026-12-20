@@ -12,6 +12,7 @@ from qgis.core import QgsProject, QgsRasterLayer
 import test_basin_hydrology_dialog as hydrology
 from caumax_consulta import po_clip
 from caumax_consulta.generated_cleanup import register_dataset
+from caumax_consulta.storage_layout import results_directory
 
 
 class PoReplacementTests(unittest.TestCase):
@@ -116,8 +117,10 @@ class PoReplacementTests(unittest.TestCase):
         d, w = self.dialog, self.widget
         controls = w.siose_controls
         w.set_po_source('siose', user=True)
-        folder = self.root / 'PoRecortes'
-        folder.mkdir(exist_ok=True)
+        # The drainage fixture redirects results_root independently of the OS.
+        # Only files in the active PoRecortes directory are eligible for retirement.
+        folder = results_directory('PoRecortes', create=True)
+        self.assertEqual(folder.parent, self.fixture.folder)
         previous = []
         for method in ('Interno', 'SIOSE_AR'):
             source = folder / f'Po_{method}_{uuid4().hex}.tif'

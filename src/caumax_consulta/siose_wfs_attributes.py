@@ -69,7 +69,7 @@ def _get(url,deadline,cancelled):
     return data
 
 
-def _polygon(raw,bounds):
+def _polygon(raw,bounds,transform=None):
     if not isinstance(raw,dict) or raw.get('type') not in ('Polygon','MultiPolygon'):
         raise ValueError('Geometría auxiliar no poligonal.')
     g=ogr.CreateGeometryFromJson(json.dumps(raw))
@@ -79,7 +79,10 @@ def _polygon(raw,bounds):
         raise ValueError('Geometría auxiliar fuera de la consulta o CRS inesperado.')
     g=_polygons(g if g.IsValid() else g.MakeValid());g.FlattenTo2D()
     if g.IsEmpty():raise ValueError('Geometría auxiliar sin superficie.')
-    g.Transform(osr.CoordinateTransformation(_geo(),_reference()))
+    if transform is None:
+        transform = osr.CoordinateTransformation(_geo(), _reference())
+    if g.Transform(transform) != 0:
+        raise ValueError('No se pudo proyectar la geometría auxiliar.')
     return bytes(g.ExportToWkb()).hex()
 
 
@@ -90,7 +93,8 @@ def _result(source,url,features,**kwargs):
 
 
 def fetch_sigpac(analysis,cancelled,timeout=22):
-    """Complete current-year public declared crops for this envelope."""
+    """Read the declaration year per feature, independently of the query date."""
+    transform = osr.CoordinateTransformation(_geo(), _reference())
     bounds=_bounds(analysis);deadline=time.monotonic()+timeout
     url=SIGPAC+'?'+urlencode({'bbox':','.join(map(str,bounds)),'limit':500,'f':'json'})
     seen=set();features=[];visited=set();matched=None
@@ -113,7 +117,7 @@ def fetch_sigpac(analysis,cancelled,timeout=22):
             year=props.get('exp_ano')
             if regime not in ('S','R') or type(year) is not int or not 2016<=year<=2100:continue
             # Only geometry, actual declared S/R and year; discard identifying fields.
-            features.append({'code':f'{regime}:{year}','wkb':_polygon(f['geometry'],bounds)})
+            features.append({'code':f'{regime}:{year}','wkb':_polygon(f['geometry'],bounds,transform)})
         if 'numberReturned' in page and page['numberReturned']!=len(page['features']):
             raise ValueError('Página SIGPAC incompleta.')
         nexts=[link.get('href') for link in page.get('links',()) if link.get('rel')=='next']
@@ -131,6 +135,7 @@ def fetch_sigpac(analysis,cancelled,timeout=22):
 def fetch_mfe(analysis,cancelled,timeout=22):
     """Query MFE copies by region, accepting only actual FCCARB and forest use."""
     bounds=_bounds(analysis);a,b,c,d=bounds;deadline=time.monotonic()+timeout
+    transform = osr.CoordinateTransformation(_geo(), _reference())
     features=[];sources=[]
     for name,(u,v,x,y) in REGIONS:
         if c<u or a>x or d<v or b>y:continue
@@ -166,7 +171,7 @@ def fetch_mfe(analysis,cancelled,timeout=22):
                     cls=('dense' if fcc>=35 and use=='arbolado' else
                          'open' if 10<=fcc<=25 and use in ('arbolado ralo','arbolado disperso') else None)
                     if cls:
-                        regional.append({'code':cls,'fcc':fcc,'wkb':_polygon(f['geometry'],bounds)})
+                        regional.append({'code':cls,'fcc':fcc,'wkb':_polygon(f['geometry'],bounds,transform)})
                 if set(want)!=seen:raise ValueError('Paginación MFE incompleta.')
             features.extend(regional)
             if regional:sources.append(url)

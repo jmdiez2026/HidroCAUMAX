@@ -4,7 +4,8 @@ import json
 from copy import deepcopy
 from hashlib import sha256
 import math
-from collections import defaultdict
+from collections import OrderedDict, defaultdict
+from threading import Lock
 from types import SimpleNamespace
 from osgeo import ogr
 from qgis.core import (QgsCoordinateReferenceSystem, QgsFeature, QgsField, QgsGeometry,
@@ -91,23 +92,52 @@ def load_pair(path, analysis, metres, cancel):
     return pair
 
 
+# Retain a few exact union areas, never the (potentially large) WKB payloads.
+# The same geometry is checked by the downloader, the P₀ worker and the GUI.
+_coverage_areas = OrderedDict()
+_coverage_lock = Lock()
+
+
+def _union_area(geometries):
+    from .clc2000 import _polygons
+    parts = ogr.Geometry(ogr.wkbMultiPolygon)
+    for wkb in geometries:
+        for polygon in _polygons(ogr.CreateGeometryFromWkb(wkb)):
+            parts.AddGeometry(polygon)
+    combined = parts.UnionCascaded()
+    return None if combined is None else combined.GetArea()
+
+
 def coverage_percent(inventory):
     """Actual polygon union as percent of basin, without buffer or double count."""
-    from .clc2000 import _polygons
     features, _, _, area = inventory
     if area <= 0 or not math.isfinite(area):
         return None
     if not features:
         return 0.
     try:
-        parts = ogr.Geometry(ogr.wkbMultiPolygon)
-        for wkb, _ in features.values():
-            for polygon in _polygons(ogr.CreateGeometryFromWkb(wkb)):
-                parts.AddGeometry(polygon)
-        combined = parts.UnionCascaded()
-        if combined is None or not math.isfinite(combined.GetArea()):
-            return None
-        return max(0., min(100., 100 * combined.GetArea() / area))
+        # Snapshot mutable edits before hashing. Lengths delimit each geometry.
+        geometries = tuple(bytes(wkb) for wkb, _ in features.values())
+        digest = sha256()
+        for wkb in geometries:
+            digest.update(len(wkb).to_bytes(8, 'big'))
+            digest.update(wkb)
+        key = digest.digest()
+        with _coverage_lock:
+            covered = _coverage_areas.get(key)
+            if covered is not None:
+                _coverage_areas.move_to_end(key)
+        if covered is None:
+            # GEOS runs without the lock so independent QGIS jobs stay responsive.
+            covered = _union_area(geometries)
+            if covered is None or not math.isfinite(covered):
+                return None
+            with _coverage_lock:
+                _coverage_areas[key] = covered
+                if len(_coverage_areas) > 8:
+                    _coverage_areas.popitem(last=False)
+        # A change in the requested basin or buffer can alter the denominator.
+        return max(0., min(100., 100 * covered / area))
     except (ValueError, RuntimeError):
         return None
 
@@ -137,9 +167,9 @@ def wfs_pair(analysis, metres, folder, cancel, progress, previous=None, *,
     if previous and Path(previous).is_file() and not force_refresh:
         previous = Path(previous)
         live = previous.parent.resolve() == folder.resolve()
-        if live and not current_paging_cache(previous):
-            # Older versions could terminate at the first WFS page; keep
-            # those snapshots on disk, but never reuse them as live coverage.
+        if live and not current_paging_cache(previous, analysis=extent):
+            # A different basin or a wider buffer should first try its own
+            # normal cache and resumable tiles. Do not refresh the old extent.
             previous = None
     if previous and Path(previous).is_file() and not force_refresh:
         previous = Path(previous)
