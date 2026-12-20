@@ -8,6 +8,28 @@ from caumax_consulta.internal_po import compute_internal_po
 
 
 class SioseTests(unittest.TestCase):
+    def test_utility_signatures_distinguish_activity_and_cover(self):
+        from caumax_consulta.siose_ar import candidate_keys, native_review_required, propose, UTILITY_USE_CODES
+        for u in UTILITY_USE_CODES:
+            for c in (101,104,111,121):
+                k=(c,(),(u,))
+                self.assertTrue(native_review_required(k))
+                self.assertIsNone(propose(k)[1])
+                self.assertEqual('13200' in candidate_keys(k),u==4331)
+                if u != 4331:
+                    self.assertTrue({'12100','12120'} <= set(candidate_keys(k)))
+            for c in (102,112,143,200,290,310,514,999):
+                self.assertEqual(candidate_keys((c,(),(u,))),candidate_keys((c,())))
+            self.assertEqual(candidate_keys((122,(),(u,))),[])
+        for u in (4331,4332,4340):
+            self.assertEqual(candidate_keys((133,(),(u,))),['13200'])
+            for state in (26,29,47):
+                self.assertEqual(candidate_keys((133,(state,),(u,))),[])
+            self.assertEqual(candidate_keys((133,(28,),(u,))),['13300'])
+        self.assertNotIn('12120',candidate_keys((121,(26,),(4200,))))
+        self.assertEqual(candidate_keys((104,(47,),(4332,))),[])
+        self.assertEqual(candidate_keys((106,(),(4321,))),['51220','51210','12120'])
+
     def test_native_over_water_attribute_does_not_identify_water_fraction(self):
         from caumax_consulta.siose_ar import candidate_keys, native_review_required, conflicts, OVER_WATER_COVERS
         from caumax_consulta.siose_wfs_crosswalk import native_channel_rows

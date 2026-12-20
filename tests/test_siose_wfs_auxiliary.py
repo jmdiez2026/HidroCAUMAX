@@ -1489,6 +1489,23 @@ class AuxiliaryTests(unittest.TestCase):
         cases=((.5,[80,35,17,10]),(.75,[53,23,14,9]),(1.,[53,23,14,9]))
         self._check_four_groups(original,{(tagged(260),()):'24420'},cases)
 
+    def test_utility_raster_evidence_and_profiles(self):
+        from caumax_consulta.siose_ar_dialog import write_approved_po
+        waste=(133,(),(4331,)); treatment=(104,(),(4332,))
+        original=({'x':(bytes(self.one.ExportToWkb()),10000.)},
+                  {'x':[(waste,.6),(treatment,.4)]},{waste:6000.,treatment:4000.},10000.)
+        expected=[14.4,8.2,6.,4.8]
+        self._check_four_groups(original,{waste:'13200',treatment:'12120'},
+                                ((.5,expected),(.75,expected),(1.,expected)),fractional=True)
+        for key,rule in [(treatment,'12120'),((122,(),(4332,)),'12120'),((133,(26,),(4331,)),'13200')]:
+            for note in ('','Auxiliar WFS · CLC2018 121','Hipótesis WFS'):
+                with TemporaryDirectory() as folder:
+                    target=Path(folder)/'po.tif'
+                    with self.assertRaises(ValueError):
+                        write_approved_po(None,None,None,None,({},{},{key:1.},1.),None,
+                            {key:rule},{key:note},target,0,lambda:False)
+                    self.assertFalse(target.exists())
+
     def test_industry_evidence_and_four_groups(self):
         from caumax_consulta.siose_ar_dialog import write_approved_po
         from caumax_consulta.siose_wfs import needs_justification, candidate_rules, profile_status

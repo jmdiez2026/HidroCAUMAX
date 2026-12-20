@@ -7,13 +7,13 @@ The native catalogue and WFS descriptions are documented by IGN.
 """
 from .siose_wfs import CATALOG, candidate_rules, default_rule, tagged, profile_status
 from .siose_ar import NAMES, RULES, candidate_keys, POOL_GUIDANCE, SALT_GUIDANCE, GREEN_GUIDANCE, RAIL_GUIDANCE, VEGETATION_GUIDANCE, WOODY_GUIDANCE, ASSOCIATED_CROPS, HORTICULTURE_GUIDANCE, PROTECTED_GUIDANCE, SPECIAL_CROP_GUIDANCE, CROPS, FOREST_COVERS, FOREST_GUIDANCE, MULTIFUNCTION_GUIDANCE, DEHESA_GUIDANCE, RURAL_GUIDANCE, OPEN_URBAN_GUIDANCE, ARTIFICIAL_STATE_GUIDANCE, ROAD_COVERS, ROAD_GUIDANCE
-from .siose_ar import OVER_WATER_COVERS, OVER_WATER_GUIDANCE, TEMPORARY_STREAM_GUIDANCE, NAVE_GUIDANCE, ENERGY_GUIDANCE, VESSEL_GUIDANCE, MINING_GUIDANCE, WETLAND_COVERS, WETLAND_GUIDANCE, PORT_AIR_COMPONENTS, PORT_AIR_GUIDANCE, URBAN_COMPONENTS, RECREATION_COMPONENTS, INDUSTRY_COMPONENTS, INDUSTRY_USE_CODES
+from .siose_ar import OVER_WATER_COVERS, OVER_WATER_GUIDANCE, TEMPORARY_STREAM_GUIDANCE, NAVE_GUIDANCE, ENERGY_GUIDANCE, VESSEL_GUIDANCE, MINING_GUIDANCE, WETLAND_COVERS, WETLAND_GUIDANCE, PORT_AIR_COMPONENTS, PORT_AIR_GUIDANCE, URBAN_COMPONENTS, RECREATION_COMPONENTS, INDUSTRY_COMPONENTS, INDUSTRY_USE_CODES, UTILITY_COMPONENTS, UTILITY_USE_CODES
 
 # Candidate native covers; attributes/uses are needed for refinement.
 # CODIIGE-CT Annex B includes nut crops (native 224) in 232, not residual 235.
 NATIVE = {
 111:'101 102 104 111 121',112:'101 102 104 111 121',113:'101 102 104 111 121',114:'102 101 104 111 112 121',
-121:'101 104 111 121',122:'101 104 111 200 210',123:'132 133 101 104 111',130:'101 104 111 121',140:'101 102 104 111 112 121',150:'101 102 104 111 144 200 210 222 223 224 280',161:'140 141 142 143 144 145',162:'101 104 111 121 511 513 515 523',163:'101 102 104 111 121 300',171:'101 104 111',172:'133 101 104',
+121:'101 104 111 121',122:'101 104 111 200 210',123:'132 133 101 104 111',130:'101 104 111 121',140:'101 102 104 111 112 121',150:'101 102 104 111 144 200 210 222 223 224 280',161:'140 141 142 143 144 145',162:'101 104 111 121 511 513 515 523',163:'101 102 104 111 121 300',171:'101 104 106 111 121',172:'133 101 104 111 121',
 210:'200 210 280',220:'200 210 222 223 224 231 232 241 251 252 253 254 255 256 257 258 259 260 280',231:'222',232:'223 224',233:'231',234:'232',235:'200 241',236:'251 252 253 254 255 256 257 258 259 260',240:'290',250:'200 210 222 223 224 231 232 241 251 252 253 254 255 256 257 258 259 260 280 290',260:'200 210 290 300 301 302 310 320',
 311:'310 312 313',312:'316 310',313:'310 312 313 316',320:'300',330:'320 301',340:'301 302 310 312 313 316 320 300',351:'331',352:'330 351 354',353:'300 310 312 313 316 320 330',354:'330',411:'400',412:'412',413:'421',414:'423',511:'511 515',512:'513',513:'514',514:'105 106 515',515:'523',516:'335',}
 CONTEXT={
@@ -33,8 +33,8 @@ CONTEXT.update({
     161: '12200 provisional; 12210/12220 con fuente. Firme, tipo, cubierta, geometría, fecha y fracciones; BTN/IGR lineal no mide sellado; no inferir 33300 por suelo sin asfalto.',
     162: '12300 funcional; carga incluso no sellada. DEUP no prueba cubierta. Agua e industria independiente separadas solo con fracción/geometría acreditadas. Toda alternativa exige nota.',
     163: 'Pista sellada, actividad, recinto y estado. Pista no sellada: 142 deportiva/agrícola/forestal o 121 militar. Abandono: conservar 124 solo con estructuras y sin otro uso reconocido. AIP actual no demuestra estado 2017.',
-    171: '12120 provisional; 12100/12110 con evidencia. Instalaciones energéticas o de suministro: no inferir suelo sellado de paneles solares, ni subsuelo, agua o fracciones. CLC 121/HRL IMD no deciden perfil.',
-    172: '13200 provisional, 12120 solo con evidencia de tratamiento/reciclaje. CLC 512 no acredita agua libre; distinguir residuos, vaso, actividad y fecha.',
+    171: '12120 provisional; 12100/12110 con evidencia. Suministro/depuración/desalación: diferenciar instalaciones, lagunas biológicas y agua libre. EDAR Q2017 es punto a 31/12/2016, no cubierta; panel no mide sello. No inferir fracciones.',
+    172: '13200 provisional para vertido; 12120 solo corrección de tratamiento/reciclaje acreditado. CLC132 excluye laguna biológica y restauración. No inferir agua libre o estado tras clausura.',
     231: 'Riego efectivo y estructura conservada; abandono no declarado.',
     232: 'Especie, riego efectivo y estructura actual; caso algarrobo 31100 exige justificación específica.',
     235: '200 solo con identidad y estructura leñosa acreditadas; 241 otros permanentes. Industriales/aromáticas: especie, cubierta, régimen, laboreo. No inferir madera.',
@@ -126,6 +126,8 @@ def rows():
             row[5] += ' 3133/3351/3421–3450: uso recreativo no identifica cubierta. 3441 parque urbano, 3450 plaza/bulevar; 14210 solo golf acreditado. Justificar unidad y drenaje.'
         if int(row[0]) in INDUSTRY_COMPONENTS:
             row[5] += ' 2000/2110–2350/2500: actividad, no sellado. 2170 transformación, 2310 alimentos, 2220 fábrica/astillero (12300 condicionado); 12110/12100 justificar unidad y estado.'
+        if int(row[0]) in UTILITY_COMPONENTS or row[0] == '106':
+            row[5] += ' 4200/4310–4340 son usos: distinguir actividad, depósito útil, residuo, tratamiento y cubierta; justificar recinto, geometría y fecha. 122 sin cubierta, 133 clausurado requiere revisar cubierta actual.'
         if row[0] == '112':
             row[5] += ' DEP construcción deportiva no acredita césped natural/sintético ni tipo de firme.'
         if row[0] in ('511','513','515','523'):
@@ -587,6 +589,32 @@ def native_industry_rows():
                  ((104,(),(2220,4140)), '2220+4140; actividad portuaria y recinto a justificar')]
     rows=[]
     for sig,description in scenarios:
+        c=str(sig[0]); label=f'{NAMES[c]}, {description}'
+        keys=candidate_keys(sig)
+        if not keys:
+            rows.append([c,label,'—','—','Sin propuesta; identificar cubierta',*(None,)*8,'—'])
+        for k in keys:
+            r=RULES[k]
+            rows.append([c,label,k,r.code,r.label,*r.flat.values,*r.steep.values,r.steep.tillage])
+    return rows
+
+def native_utility_rows():
+    """Targeted signatures; no new native class or quantitative fractions."""
+    names={4200:'logística independiente',4310:'distribución energía/fluidos',4321:'depuración/potabilización',
+           4322:'desalación',4331:'vertido',4332:'tratamiento/reciclaje',4340:'otros servicios'}
+    assert set(names)==UTILITY_USE_CODES
+    scenarios=[((c,(),(u,)),f'{u} {label}; verificar unidad/cubierta')
+               for u,label in names.items() for c in (101,104,111,121,122)]
+    scenarios += [((c,(),(u,)),f'{u} {names[u]}; cubierta separada')
+                  for u in (4200,4321,4331,4332) for c in (102,133,143,514,999)]
+    scenarios += [((c,(a,),(u,)),f'{u} {names[u]}, estado {a}; revisar')
+                  for c,u in ((121,4200),(133,4331),(133,4332)) for a in (26,28,29,47)]
+    # Signatures already enumerated in vessel review 4.12 stay in that block.
+    earlier = {(c,(),(4321,)) for c in (104,111,999)} | {(133,(),(u,)) for u in (4321,4331,4332)}
+    rows=[]
+    for sig,description in scenarios:
+        if sig in earlier:
+            continue
         c=str(sig[0]); label=f'{NAMES[c]}, {description}'
         keys=candidate_keys(sig)
         if not keys:

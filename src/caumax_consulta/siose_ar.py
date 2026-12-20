@@ -482,11 +482,27 @@ def industry_review(key):
     return key[0] in INDUSTRY_COMPONENTS and len(key)>2 and bool(set(key[2]) & INDUSTRY_USE_CODES)
 
 
+# Catalog AR v3.3: desalination is 4322 (manual v3.9 p.61 repeats 4321).
+# Services/activities are not observations of the covered surface.
+UTILITY_USE_CODES = frozenset((4200,4310,4321,4322,4331,4332,4340))
+UTILITY_COMPONENTS = frozenset((101,104,111,121,122,133))
+UTILITY_GUIDANCE = ('Justificación de logística y servicios: 4200 almacenamiento independiente; 4310 distribución, '
+    '4321 depuración/potabilización, 4322 desalación, 4331 vertido, 4332 tratamiento/reciclaje, 4340 otros servicios. '
+    '12100/12120 solo unidad funcional compatible; 13200 para residuos o componente integrado en vertedero acreditado, '
+    'no para acopio útil ni planta de reciclaje por sí sola. Un vaso biológico de depuración puede corresponder a CLC121; '
+    'residuo líquido a CLC132 y agua libre limpia a CLC512. No deducir agua libre, sello, conectividad ni fracciones. '
+    'Abandono/ruinas: verificar cubierta actual; 122/999 no identifican cubierta. '
+    'Justificar actividad, cubierta, estado, extensión, geometría, fecha, fuente y drenaje.')
+
+def utility_review(key):
+    return key[0] in UTILITY_COMPONENTS and len(key)>2 and bool(set(key[2]) & UTILITY_USE_CODES)
+
+
 def native_review_required(key):
     # All choices for indivisible associations and unknown abandoned
     # crops need evidence, including on an automatic resolution change.
     return bool(abandoned_woody_crop(key) or woody_association(key)
-                or unidentified_abandoned_crop(key) or protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key) or dehesa_review(key) or nave_review(key) or energy_review(key) or vessel_review(key) or mining_review(key) or rural_review(key) or artificial_state_review(key) or open_urban_review(key) or road_review(key) or channel_review(key) or wetland_review(key) or port_air_review(key) or urban_review(key) or recreation_review(key) or industry_review(key) or key[0] == 280)
+                or unidentified_abandoned_crop(key) or protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key) or dehesa_review(key) or nave_review(key) or energy_review(key) or vessel_review(key) or mining_review(key) or rural_review(key) or artificial_state_review(key) or open_urban_review(key) or road_review(key) or channel_review(key) or wetland_review(key) or port_air_review(key) or urban_review(key) or recreation_review(key) or industry_review(key) or utility_review(key) or key[0] == 280)
 
 
 def _association_candidates(cov, regime=None, *, abandoned=False):
@@ -584,7 +600,7 @@ def conflicts(key):
 def propose(key):
     """Physical cover first; a parcel declaration is context, not a component."""
     cov, attrs = key[:2]
-    if (27 in attrs or energy_review(key) or mining_review(key) or cov in (105,106,132,133) or cov in WETLAND_COVERS or (cov < 200 and (port_air_review(key) or urban_review(key) or industry_review(key) or (cov in (101,104,111,112,121,122) and len(key)>2 and bool(set(key[2]) & RECREATION_USES))))) and conflicts(key):
+    if (27 in attrs or energy_review(key) or mining_review(key) or cov in (105,106,132,133) or cov in WETLAND_COVERS or (cov < 200 and (port_air_review(key) or urban_review(key) or industry_review(key) or utility_review(key) or (cov in (101,104,111,112,121,122) and len(key)>2 and bool(set(key[2]) & RECREATION_USES))))) and conflicts(key):
         # Explicit fire cannot resolve a contradictory construction or
         # mineral-extraction or waste-deposit signature as burnt vegetation.
         return [], None
@@ -737,6 +753,9 @@ def _propose_cover(key):
         # CLC 131 excludes reclaimed/abandoned extraction sites. The old
         # activity cannot identify the new cover; document a manual choice.
         return [], None
+    if cov == 133 and flags & {26,29} and set(uses) & {4331,4332,4340}:
+        # Closure or abandonment does not identify the surface after restoration.
+        return [], None
     if cov == 133 and set(uses) & MINING_USE_CODES and not flags & {26,29}:
         # ZEV also includes material storage. CLC 131 includes stockpiled
         # extracted product, CLC 132 barren residues. Never infer the
@@ -756,7 +775,7 @@ def _propose_cover(key):
         return [code], code if not flags and not uses and crop is None and len(options_for(code)) == 1 else None
     codes = SUGGEST.get(cov,'').split()
     if cov in (101,102,104,111,112,121,122,140,142,143,144,145):
-        context = [code for use in uses if use not in (ENERGY_USE_CODES | PORT_AIR_USES | URBAN_USE_CODES | RECREATION_USES | INDUSTRY_USE_CODES)
+        context = [code for use in uses if use not in (ENERGY_USE_CODES | PORT_AIR_USES | URBAN_USE_CODES | RECREATION_USES | INDUSTRY_USE_CODES | UTILITY_USE_CODES)
                    for code in USES.get(use,'').split()]
         if flags & {26,29} and set(uses) & MINING_USE_CODES:
             # Abandonment/ruins do not prove an active extraction facility.
@@ -834,7 +853,19 @@ def _propose_cover(key):
                 # The native use includes shipyards AND motor vehicles.
                 # A port analogue requires evidence of the actual dockyard.
                 industry.append('12300')
-        codes = list(dict.fromkeys(transport + urban + recreation + industry + context + codes))
+        utility = []
+        service_uses = set(uses) & UTILITY_USE_CODES
+        if cov in (101,104,111,121) and service_uses:
+            if cov != 121 or not flags & {26,29}:
+                if service_uses - {4331}:
+                    utility.extend(('12100','12120'))
+                if 4331 in service_uses and not flags & {26,29}:
+                    # CLC 132 includes buildings/roads associated with a
+                    # dump; integration must be established, not inferred.
+                    utility.append('13200')
+        # A generic declared utility cannot identify ZAB/unknown or a
+        # separately mapped road, crop, vegetation, water or sport cover.
+        codes = list(dict.fromkeys(transport + urban + recreation + industry + utility + context + codes))
     if cov == 101 and 27 in flags:
         # A nave may be agricultural, industrial, commercial or another
         # type of building. No parcel-level use is required to list an

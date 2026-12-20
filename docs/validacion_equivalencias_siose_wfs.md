@@ -132,16 +132,16 @@ Orden de P₀ en los rangos: A / B / C / D, mm. «Inicial» indica una hipótesi
 - Familias CLC: 121. Inicial: 12120. Estado: Condicionada.
 - Alternativas SNCZI: 12120, 12100, 12110.
 - P₀ <3 %: 6–12 / 4–7 / 3–5 / 3–4; ≥3 %: 6–12 / 4–7 / 3–5 / 3–4.
-- Decisión: 12120 provisional para servicios técnicos (incluye depuradoras y suministro energético); 12100 industrial/comercial y 12110 condicionados, este último si se acredita complejo productor industrial. Toda alternativa al inicial requiere nota específica aunque el P₀ coincida. No equivale a sellado total.
-- Evidencia: Actividad, perímetro, pavimento, suelo bajo paneles, vegetación, compactación, drenaje y agua separados; verificar geometría y fecha. CLC 121 no discrimina perfiles SNCZI y HRL IMD incluye parques solares abiertos, por lo que tampoco prueba el sellado efectivo del suelo. No reconstruir fracciones ni sustituir la tabla histórica. Véase [registro acumulativo](registro_equivalencias_siose.md).
+- Decisión: 12120 provisional para servicios técnicos (incluye depuradoras, potabilizadoras, desalinizadoras y suministro energético); 12100 industrial/comercial y 12110 condicionados, este último si se acredita complejo productor industrial. Toda alternativa al inicial requiere nota específica aunque el P₀ coincida. No equivale a sellado total.
+- Evidencia: Actividad, perímetro, pavimento, suelo bajo paneles, vegetación, compactación, drenaje y agua separados; verificar geometría y fecha. CLC 121 no discrimina perfiles SNCZI y HRL IMD incluye parques solares abiertos, por lo que tampoco prueba el sellado efectivo del suelo. EDAR Q2017 es un inventario de puntos activos a 31/12/2016, no perímetro ni cubierta 2017. No reconstruir fracciones ni sustituir la tabla histórica. Véase [registro acumulativo](registro_equivalencias_siose.md).
 
 ### 172 · Infraestructura de residuos
 
 - Familias CLC: 121,132,512. Inicial: 13200. Estado: Condicionada.
 - Alternativas SNCZI: 13200, 12120.
 - P₀ <3 %: 6–20 / 4–11 / 3–8 / 3–6; ≥3 %: 6–20 / 4–11 / 3–8 / 3–6.
-- Decisión: 13200 para depósitos sólidos o líquidos; 12120 para planta de reciclaje o tratamiento. CLC 512 es contexto, no fila candidata ni prueba de agua libre.
-- Evidencia: Verificar actividad y fecha, cubierta del vertido y vaso. No asignar cero a una balsa de residuos.
+- Decisión: 13200 provisional para vertido sólido/líquido; 12120 solo corrección supervisada de tratamiento/reciclaje. CODIIGE 172 define vertido; CLC132 excluye el reciclaje, lagunas biológicas y restauración. CLC512 no acredita agua libre.
+- Evidencia: Verificar actividad, cubierta, estado, geometría y fecha, sin suponer cubierta superficial al clausurar. No asignar cero a una balsa de residuos. Véase registro 4.18.
 
 ### 210 · Cultivo herbáceo
 
