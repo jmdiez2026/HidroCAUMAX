@@ -167,12 +167,12 @@ class NativeCaumaxPlugin(QObject):
         self.weather_refresh_action = QAction('Actualizar Meteorología', self.iface.mainWindow())
         self._command_crs.bind(self.weather_refresh_action.triggered, self._map_services.refresh_weather)
         self.iface.addPluginToMenu(self.MENU, self.weather_refresh_action)
+        self.clark_action = QAction('Hidrograma ModClark…', self.iface.mainWindow())
+        self._command_crs.bind(self.clark_action.triggered, self._show_clark)
+        self.iface.addPluginToMenu(self.MENU, self.clark_action)
         self.satellite_action = QAction('Satélite…', self.iface.mainWindow())
         self._command_crs.bind(self.satellite_action.triggered, self._open_satellite)
         self.iface.addPluginToMenu(self.MENU, self.satellite_action)
-        self.clark_action = QAction('Clark / ModClark…', self.iface.mainWindow())
-        self._command_crs.bind(self.clark_action.triggered, self._show_clark)
-        self.iface.addPluginToMenu(self.MENU, self.clark_action)
         self.clear_layers_action = QAction('Limpiar resultados y referencias de HidroCAUMAX', self.iface.mainWindow())
         self._command_crs.bind(self.clear_layers_action.triggered, self._clear_generated_layers)
         self.iface.addPluginToMenu(self.MENU, self.clear_layers_action)
@@ -270,8 +270,8 @@ class NativeCaumaxPlugin(QObject):
         for action, caption, tip in (
                 (self.action, 'HidroCAUMAX v.1.0',
                  'Actualizar y cargar las capas CAUMAX y las referencias HidroCAUMAX'),
+                (self.clark_action, 'Hidrograma ModClark', 'Calcular hidrogramas de avenida con P₀, isocronas y pluviograma de la cuenca activa'),
                 (self.satellite_action, 'Satélite', 'Usar la divisoria actual o delimitarla a 500 × 500 m para comparar dos fechas'),
-                (self.clark_action, 'Clark / ModClark', 'Calcular hidrogramas de avenida con P₀, isocronas y pluviograma de la cuenca activa'),
                 (self.open_action, 'Abrir',
                  'Limpiar las capas de HidroCAUMAX y elegir un JSON o un paquete .hidrocuenca. '
                  'Si cancelas, el mapa queda limpio y los archivos se conservan.'),
@@ -291,11 +291,11 @@ class NativeCaumaxPlugin(QObject):
             self.iface, 'Cuenca ≤ 50 km²', 'Método racional',
             QIcon(str(assets / 'rational_shortcut.svg')), self._toolbar)
         self.max_flow_action = install_toolbar_shortcut(
-            self._toolbar, self.satellite_action, self._max_flow_menu,
+            self._toolbar, self.clark_action, self._max_flow_menu,
             'HidroCAUMAXMaxFlowMenu',
             'Consultar caudales máximos naturales e interpolar cuantiles con CAUMAX')
         self.rational_menu_action = install_toolbar_shortcut(
-            self._toolbar, self.satellite_action, self._rational_menu,
+            self._toolbar, self.clark_action, self._rational_menu,
             'HidroCAUMAXRationalMenu',
             'Aplicar el Método Racional y configurar sus capas de cálculo en CAUMAX')
         # Global map navigation, independent of both analysis modes.
