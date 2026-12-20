@@ -318,6 +318,28 @@ class SioseTests(unittest.TestCase):
         self.assertEqual(candidate_keys((302,(),(1600,)))[0],'24410')
         self.assertEqual(candidate_keys((210,(),(1600,)))[0],'24420')
 
+    def test_native_industry_signatures(self):
+        from caumax_consulta.siose_ar import candidate_keys, native_review_required, INDUSTRY_USE_CODES
+        from caumax_consulta.siose_wfs_crosswalk import native_industry_rows
+        for u in INDUSTRY_USE_CODES:
+            for c in (101,104,111,121):
+                sig=(c,(),(u,))
+                keys=candidate_keys(sig)
+                self.assertTrue({'12110','12100'} <= set(keys),sig)
+                self.assertIsNone(propose(sig)[1])
+                self.assertTrue(native_review_required(sig))
+                self.assertEqual('12300' in keys,u==2220)
+                self.assertNotIn('13100',keys)
+                self.assertNotIn('12100-granjas',keys)
+                self.assertNotIn('12110',candidate_keys((121,(26,),(u,))))
+                self.assertEqual(candidate_keys((104,(28,),(u,))),['13300'])
+                self.assertEqual(candidate_keys((104,(47,),(u,))),[])
+            for c in (102,106,112,132,133,143,200,290,310,515,999,122):
+                self.assertEqual(candidate_keys((c,(),(u,))),candidate_keys((c,())),(c,u))
+        self.assertIn('12100-granjas',candidate_keys((101,(27,),(2310,)))) # nave permits conditional farm alternative, NOT proof
+        self.assertNotIn('12300',candidate_keys((101,(26,),(2220,))))
+        self.assertEqual(len(native_industry_rows()),417)
+
     def test_native_recreation_signatures(self):
         from caumax_consulta.siose_ar import candidate_keys, native_review_required
         from caumax_consulta.siose_wfs_crosswalk import native_recreation_rows

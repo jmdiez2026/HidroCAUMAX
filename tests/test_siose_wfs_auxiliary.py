@@ -401,14 +401,14 @@ class AuxiliaryTests(unittest.TestCase):
         mixed=inv([('x',self.one,[(123,.6),(114,.4)])])
         self.assertEqual(refine_inventory(mixed,{'auxiliary_clc2018':data([('132',self.one)])},self.analysis),mixed)
         for cov,text in ((114,'compactación'),(130,'fracción sellada')):
-            self.assertEqual(profile_status(tagged(cov)),'stable')
+            self.assertEqual(profile_status(tagged(cov)),'stable' if cov==114 else 'provisional')
             self.assertIn(text,recommend(tagged(cov),None)[1])
 
     def test_mine_industry_green_profiles_four_groups(self):
         from caumax_consulta.siose_wfs import candidate_rules
         from caumax_consulta.siose_ar import RULES
         vectors={'14100':[53,23,14,10],'13100':[16,9,6,5],
-                 '13200':[20,11,8,6],'12110':[12,7,5,4]}
+                 '13200':[20,11,8,6],'12110':[12,7,5,4],'12100':[6,4,3,3]}
         for code in (114,123,130):
             original=inv([('x',self.one,[(code,1.)])])
             for rule in candidate_rules(tagged(code)):
@@ -1184,7 +1184,7 @@ class AuxiliaryTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError,'27'):
                         write_approved_po(None,None,None,None,original,None,selected,{nave:note},target,0,lambda:False)
                     self.assertFalse(target.exists())
-        for code,initial,status in [(121,'12100-granjas','provisional'),(130,'12110','stable')]:
+        for code,initial,status in [(121,'12100-granjas','provisional'),(130,'12110','provisional')]:
             source=inv([('x',self.one,[(code,1.)])])
             result=refine_inventory(source,{'features':{'x':{'observation_date':'2017-01-01'}},
                 'auxiliary_clc2018':data([('121',self.one)])},self.analysis)
@@ -1488,6 +1488,43 @@ class AuxiliaryTests(unittest.TestCase):
         original=inv([('x',self.one,[(260,1.)])])
         cases=((.5,[80,35,17,10]),(.75,[53,23,14,9]),(1.,[53,23,14,9]))
         self._check_four_groups(original,{(tagged(260),()):'24420'},cases)
+
+    def test_industry_evidence_and_four_groups(self):
+        from caumax_consulta.siose_ar_dialog import write_approved_po
+        from caumax_consulta.siose_wfs import needs_justification, candidate_rules, profile_status
+        from caumax_consulta.siose_wfs_validation import profile_ranges
+        factory=(104,(),(2220,)); road=(143,(),(2220,))
+        original=({'x':(bytes(self.one.ExportToWkb()),10000.)},
+                  {'x':[(factory,.7),(road,.3)]},{factory:7000.,road:3000.},10000.)
+        for rule,expected in [('12110',[8.7,5.2,3.8,3.1]),('12100',[4.5,3.1,2.4,2.4]),('12300',[1.,1.,1.,1.])]:
+            self._check_four_groups(original,{road:'12200',factory:rule},
+                ((.5,expected),(.75,expected),(1.,expected)),fractional=True)
+        for key,rule in [((104,(),(2170,)),'12110'),(factory,'12300'),
+                         ((tagged(130),()),'12100'),((tagged(130),()),'12300')]:
+            for note in ('','Auxiliar WFS · CLC2018 121','Hipótesis WFS'):
+                with TemporaryDirectory() as folder:
+                    target=Path(folder)/'po.tif'
+                    with self.assertRaisesRegex(ValueError,'justificación'):
+                        write_approved_po(None,None,None,None,({},{},{key:1.},1.),None,
+                            {key:rule},{key:note},target,0,lambda:False)
+                    self.assertFalse(target.exists())
+        code=tagged(130)
+        self.assertEqual(candidate_rules(code),['12110','12100'])
+        self.assertEqual(profile_status(code),'provisional')
+        self.assertEqual(profile_ranges(130),((6,12),(4,7),(3,5),(3,4))*2)
+        for alt in ('12100','12300','13300'):
+            self.assertTrue(needs_justification(code,alt))
+            with self.assertRaisesRegex(ValueError,'Justifique'):
+                decision_note(code,alt,'Auxiliar WFS · CLC2018 121',manual=True)
+        source=inv([('x',self.one,[(130,1.)])])
+        for family in ('121','123','133'):
+            refined=refine_inventory(source,{'auxiliary_clc2018':data([(family,self.one)])},self.analysis)
+            key=refined[1]['x'][0][0]
+            choice,note=recommend(code,context_info(key))
+            self.assertEqual(choice,'12110')
+            self.assertFalse(has_user_evidence(note))
+            self.assertEqual(refined[0],source[0])
+            self.assertEqual(sum(refined[2].values()),10000.)
 
     def test_recreation_evidence_and_four_groups(self):
         from caumax_consulta.siose_ar_dialog import write_approved_po

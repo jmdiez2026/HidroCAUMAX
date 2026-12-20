@@ -15,7 +15,7 @@ La fuente WFS INSPIRE proporciona el código CODIIGE de cada componente y su por
 
 ## Principios de decisión
 
-- **16 clases con perfil P₀ coincidente** entre candidatos enumerados; **28 condicionadas** y **2 de supervisión obligatoria** (invernadero e incendio). Se enumeran 202 reglas tras las revisiones de transporte, minería, vegetación, frutales, asociaciones leñosas, huertas, invernaderos y cultivos industriales/aromáticos de 19/12/2026. La coincidencia del vector de ocho valores no implica coincidencia cartográfica exacta.
+- **15 clases con perfil P₀ coincidente** entre candidatos enumerados; **29 condicionadas** y **2 de supervisión obligatoria** (invernadero e incendio). Se enumeran 203 reglas tras las revisiones (incluida industria 130 el 20/12/2026), de transporte, minería, vegetación, frutales, asociaciones leñosas, huertas, invernaderos y cultivos industriales/aromáticos de 19/12/2026. La coincidencia del vector de ocho valores no implica coincidencia cartográfica exacta.
 - El WFS no revela necesariamente riego, laboreo, densidad de copa ni sellado. No se deduce uno de estos atributos de un código general. Se muestran condiciones y amplitud de P₀ de las alternativas para que el usuario decida explícitamente. Códigos desconocidos exigen decisión justificada o no se calcula.
 - No se confunde una huerta con asentamientos dispersos con una urbanización ni todo bosque CODIIGE con bosque denso CLC. El catálogo distingue superficies agrícolas, estructuras mixtas, usos artificiales y recuperación de incendios. Las diferencias de sellado, regadío, cubierta vegetal o laboreo pueden ser decisivas.
 - Los perfiles y rangos son de la tabla elegida; no son intervalos estadísticos ni mediciones de infiltración, y no reemplazan el contraste hidrológico. No se modifica el modelo de grupos. La validación empírica con cuencas reales y el ráster MITECO se aplaza por petición del usuario.
@@ -450,3 +450,6 @@ WFS 411→41100 provisional (2/2/2/2 mm A–D); 32400-empantanadas (60/24/14/10 
 
 ### 20/12/2026 · WFS 114/140 y ocio/deporte
 Conservar hipótesis iniciales 14100/12120, alternativas justificadas, sin deducir golf, sellado, material ni drenaje de actividad o CLC auxiliar. 102/112 supervisados, usos 3133/3351/3421–3450 condicionados a cubierta y unidad efectiva; persistir nota por perfil. Véase registro acumulativo §4.16, matriz v3 y fuentes (18 nuevas). Cuatro grupos A–D, pendiente invariante en perfiles recreativos; no se altera SNCZI. Suite 182 (tres regresiones iniciales corregidas y 93 reensayos satisfactorios).
+
+### 20/12/2026 · WFS 130 y producción manufacturera
+Se añade 12100 condicionado a 12110 inicial, por amplitud de CODIIGE 130. 15 perfiles coincidentes, 29 condicionados y 2 obligatorios, 203 alternativas catalogadas. Para astillero portuario, obra o reconversión se requiere elección manual con evidencia. Rango 130 A/B/C/D 6–12/4–7/3–5/3–4 mm en ambas bandas; no confianza estadística. 192 pruebas sintéticas/funcionales superadas, sin validación empírica. Fuentes y decisiones en registro §4.17.

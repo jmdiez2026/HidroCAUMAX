@@ -533,7 +533,7 @@ class WfsTests(unittest.TestCase):
                 values=[(RULES[k].flat.values+RULES[k].steep.values)[j] for k in keys]
                 self.assertEqual((lo,hi),(min(values),max(values)),c)
             self.assertTrue(AUDIT[c][1] and AUDIT[c][2])
-        self.assertEqual(profile_status(tagged(130)),'stable')
+        self.assertEqual(profile_status(tagged(130)),'provisional')
         self.assertIn('11100',candidate_rules(tagged(113)))
         for code in (111,112,113):
             self.assertIn(tagged(code),CONTEXT_ONLY)

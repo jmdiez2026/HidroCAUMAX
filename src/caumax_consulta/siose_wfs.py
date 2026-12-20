@@ -46,7 +46,7 @@ XLINK = '{http://www.w3.org/1999/xlink}href'
 # observed SNCZI subtype. 353 (burnt) deliberately needs human confirmation.
 CATALOG = {
 111:('Casco','11100 11200'),112:('Ensanche','11200 11100'),113:('Discontinuo','11200 11210 11220 11100'),114:('Zona verde urbana','14100'),
-121:('Instalación agrícola o ganadera','12100-granjas 12100'),122:('Instalación forestal','12100 12120 21100-viveros'),123:('Extracción minera','13100 13200'),130:('Industrial','12110'),140:('Servicio dotacional','12120 14200 14210 14220 14100'),150:('Asentamiento agrícola y huerta','21210 24223 24120 11200 11210 11220'),161:('Red viaria o ferroviaria','12200 12210 12220'),162:('Puerto','12300'),163:('Aeropuerto','12400 14200 14220 12100'),171:('Infraestructura de suministro','12120 12100 12110'),172:('Infraestructura de residuos','13200 12120'),
+121:('Instalación agrícola o ganadera','12100-granjas 12100'),122:('Instalación forestal','12100 12120 21100-viveros'),123:('Extracción minera','13100 13200'),130:('Industrial','12110 12100'),140:('Servicio dotacional','12120 14200 14210 14220 14100'),150:('Asentamiento agrícola y huerta','21210 24223 24120 11200 11210 11220'),161:('Red viaria o ferroviaria','12200 12210 12220'),162:('Puerto','12300'),163:('Aeropuerto','12400 14200 14220 12100'),171:('Infraestructura de suministro','12120 12100 12110'),172:('Infraestructura de residuos','13200 12120'),
 210:('Cultivo herbáceo','21100 21210 21300 24230'),220:('Invernadero','21210 21220 21100-hortalizas-R 21100-hortalizas-N 22100 22200 22210 22221 22222 22223 22300'),231:('Frutal cítrico','22221 22210'),232:('Frutal no cítrico','22210 22223 22222 31100'),233:('Viñedo','22100 22110 22120'),234:('Olivar','22300 22310 22320'),235:('Otros cultivos leñosos','22200 22210 22223 21100-cereales-R 21100-cereales-N 21100-hortalizas-R 21100-hortalizas-N 21210'),236:('Combinación de cultivos leñosos','24212 24222 24230 22100 22200 22210 22221 22222 22223 22300'),240:('Prado','23100 24330'),250:('Combinación de cultivos','24230 24211 24213 24221 24223 24110 24120'),260:('Combinación de cultivos con vegetación','24310 24320 24330 24400 24410 24420'),
 311:('Bosque de frondosas','31100 31110 31120 31130 31140 31150 31160 32410 32400-claras'),312:('Bosque de coníferas','31200 31210 31220 32420 32400-claras'),313:('Bosque mixto','31300 32430 32400-claras'),320:('Pastizal o herbazal','32100 32110 32111 32112 32121 32122 33300'),330:('Matorral','32300 32311 32312 32200 32210 32220 32320 33300'),340:('Combinación de vegetación','32400 32410 32420 32430 32100 32110 32111 32112 32121 32122 32300 32311 32312 32200 32210 32220 32320 33300'),351:('Playa, duna o arenal','33110'),352:('Roquedo','33200 33210 33220 33230 33120'),353:('Temporalmente desarbolado por incendios','33400 32400 33300'),354:('Suelo desnudo','33300 33310 33320 33330 33120'),
 411:('Zona húmeda y pantanosa','41100 32400-empantanadas'),412:('Turbera','41200'),413:('Marisma','42100'),414:('Salina','42200'),511:('Curso de agua','51110 51120'),512:('Lago o laguna','51210 52100'),513:('Embalse','51220'),514:('Lámina de agua artificial','51220 51210 51120'),515:('Mar','52300'),516:('Glaciar o nieve perpetua','33500'),
@@ -65,6 +65,7 @@ CONTEXT_ONLY = {
     tagged(121): 'Verificar actividad, patios, naves, sellado y drenaje. 12100-granjas es provisional; 12100 industrial/comercial exige justificación. WFS no declara 27 nativo; Catastro currentUse es dominante de parcela y no prueba actividad de cada nave. No es 121 nativo SNE. Separar agua solo con geometría o fracción identificada.',
     tagged(122): 'Instalación forestal, no el 122 nativo ZAB sin cubierta específica. 12100 provisional; 12120 y 21100-viveros exigen justificación. CLC 211 no acredita vivero de secano. Excluir bosque anexo.',
     tagged(123): '123 incluye extracción, preparación primaria e instalaciones/depósitos asociados. 13100 provisional; 13200 solo residuo/estéril acreditado, no acopio útil. Superficies restauradas, huecos inundados en desuso o transformación industrial independiente: identificar cubierta y actividad, elección manual justificada; no deducir fracciones del CLC2018 ni del derecho minero.',
+    tagged(130): '12110 hipótesis industrial; 12100 general requiere unidad industrial/comercial acreditada (130 incluye reparación, almacenamiento y distribución). No mide la fracción sellada ni recupera 27. Astillero portuario 12300, obra 13300 o cubierta actual tras abandono solo como revisión manual con evidencia. No inferir fracciones, drenaje ni actividad individual de CLC121, HRL o Catastro.',
     tagged(140): '140 incluye comercio, hotel, oficinas y ocio. 12120 inicial provisional; 14100, 14200/14210/14220 solo con actividad y unidad funcional verificadas. Un camping no es acampada natural; 14210 requiere golf identificado. CLC2018 141/142 no acredita subtipo, cubierta ni drenaje. Toda alternativa necesita justificación.',
     tagged(150): 'Huerta y poblamiento disperso: 21210 hipótesis herbácea; 24120 asociación anual/permanente, 24223 mosaico; 112x requiere tejido residencial y sellado acreditados. No confundir invernadero con edificación ni inventar fracciones.',
     tagged(161): '12200 es hipótesis funcional (1 mm), no acredita sellado: CODIIGE 161 incluye caminos y terrenos anexos. 12210 autopista y 12220 complejo ferroviario solo con evidencia. No inferir 33300 por falta de asfalto ni fracciones de una línea BTN/IGR.',
@@ -134,7 +135,7 @@ def profile_status(code):
 # any single-profile functional class, not just water.
 WATER_GUIDANCE = {
     tagged(114): '14100 representa el jardín urbano funcional, no solo el césped. Pueden existir caminos y estanques asociados; no deducir compactación, riego o sellado ni extenderlo a un recinto deportivo. Toda alternativa requiere justificar actividad, cubierta, geometría, fecha y fuente.',
-    tagged(130): '12110 corresponde al uso industrial identificado. No mide la fracción sellada ni recupera el atributo 27 nativo. Distinguir tejados, patios y zonas verdes; comprobar actividad y cubierta actual si existe abandono. La huella y el uso dominante catastral no determinan drenaje ni actividad de cada nave.',
+
     tagged(162): '12300 es el perfil funcional portuario, incluso con carga no sellada y dársenas generalizadas. Un límite DEUP comprende usos diversos y no prueba cubierta. Separar agua, industria independiente u otra cubierta solo con identificación, fracción o geometría y fecha; no aplicar cero a todo el puerto. Toda alternativa necesita justificación.',
     tagged(233): '22100/22110/22120 tienen el mismo P₀. No inferir riego, laboreo, cubierta de calles ni abandono. 221 admite viñedo recientemente abandonado con estructura reconocible; comprobar cubierta y fecha si cambió.',
     tagged(234): '22300/22310/22320 tienen el mismo P₀. No inferir riego o cubierta de calles. Si se acredita abandono, revisar formación actual (323 o 322 en el norte ibérico); no convertir automáticamente en tierra de labor.',
@@ -157,6 +158,8 @@ def choice_reason(code, rule):
             return 'Perfil P₀ coincidente · ' + WATER_GUIDANCE[code]
         return 'Perfil P₀ coincidente entre las alternativas CODIIGE catalogadas.'
     if status == 'provisional':
+        if code == tagged(130):
+            return 'Provisional WFS · ' + CONTEXT_ONLY[code]
         return 'Provisional WFS · CODIIGE generalizado; revisar uso y laboreo.'
     raise ValueError(f'La cubierta {name(code)} requiere supervisión.')
 
@@ -190,6 +193,8 @@ def decision_note(code, rule, note='', *, manual=False):
         raise ValueError('Justifique tejido urbano, sellado real, actividad, geometría, fecha y fuente; Urban Atlas no identifica el subtipo CLC español.')
     if code in (tagged(114),tagged(140)) and needs_justification(code,rule) and not has_user_evidence(note):
         raise ValueError('Justifique uso recreativo, actividad, cubierta, situación urbana, drenaje, geometría, fecha y fuente; un verde o un recinto deportivo no prueba golf.')
+    if code == tagged(130) and needs_justification(code,rule) and not has_user_evidence(note):
+        raise ValueError('Justifique actividad industrial/comercial, cubierta, estado, geometría, fecha y fuente; no deduzca sellado ni drenaje.')
     if code == tagged(150) and needs_justification(code, rule) and not has_user_evidence(note):
         raise ValueError('Justifique composición, sellado, geometría, riego y laboreo cuando proceda, fecha y fuente de la huerta.')
     if rule == '32400-empantanadas' and not has_user_evidence(note):
@@ -244,7 +249,7 @@ def needs_justification(code, rule=None):
     return (rule in ('21100-viveros', '21220', '32400-empantanadas')
             or urban_profile_review(code,rule)
             or (code in (tagged(111),tagged(112),tagged(113),tagged(114),tagged(140)) and rule is not None and rule != default_rule(code))
-            or (code in (tagged(121),tagged(122),tagged(171),tagged(172)) and rule is not None and rule != default_rule(code))
+            or (code in (tagged(121),tagged(122),tagged(130),tagged(171),tagged(172)) and rule is not None and rule != default_rule(code))
             or (code in (tagged(123),tagged(411),tagged(412)) and rule is not None and rule != default_rule(code))
             or (code == tagged(161) and rule is not None and rule != '12200')
             or (code == tagged(162) and rule is not None and rule != '12300')

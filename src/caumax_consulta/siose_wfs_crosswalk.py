@@ -7,13 +7,13 @@ The native catalogue and WFS descriptions are documented by IGN.
 """
 from .siose_wfs import CATALOG, candidate_rules, default_rule, tagged, profile_status
 from .siose_ar import NAMES, RULES, candidate_keys, POOL_GUIDANCE, SALT_GUIDANCE, GREEN_GUIDANCE, RAIL_GUIDANCE, VEGETATION_GUIDANCE, WOODY_GUIDANCE, ASSOCIATED_CROPS, HORTICULTURE_GUIDANCE, PROTECTED_GUIDANCE, SPECIAL_CROP_GUIDANCE, CROPS, FOREST_COVERS, FOREST_GUIDANCE, MULTIFUNCTION_GUIDANCE, DEHESA_GUIDANCE, RURAL_GUIDANCE, OPEN_URBAN_GUIDANCE, ARTIFICIAL_STATE_GUIDANCE, ROAD_COVERS, ROAD_GUIDANCE
-from .siose_ar import OVER_WATER_COVERS, OVER_WATER_GUIDANCE, TEMPORARY_STREAM_GUIDANCE, NAVE_GUIDANCE, ENERGY_GUIDANCE, VESSEL_GUIDANCE, MINING_GUIDANCE, WETLAND_COVERS, WETLAND_GUIDANCE, PORT_AIR_COMPONENTS, PORT_AIR_GUIDANCE, URBAN_COMPONENTS, RECREATION_COMPONENTS
+from .siose_ar import OVER_WATER_COVERS, OVER_WATER_GUIDANCE, TEMPORARY_STREAM_GUIDANCE, NAVE_GUIDANCE, ENERGY_GUIDANCE, VESSEL_GUIDANCE, MINING_GUIDANCE, WETLAND_COVERS, WETLAND_GUIDANCE, PORT_AIR_COMPONENTS, PORT_AIR_GUIDANCE, URBAN_COMPONENTS, RECREATION_COMPONENTS, INDUSTRY_COMPONENTS, INDUSTRY_USE_CODES
 
 # Candidate native covers; attributes/uses are needed for refinement.
 # CODIIGE-CT Annex B includes nut crops (native 224) in 232, not residual 235.
 NATIVE = {
 111:'101 102 104 111 121',112:'101 102 104 111 121',113:'101 102 104 111 121',114:'102 101 104 111 112 121',
-121:'101 104 111 121',122:'101 104 111 200 210',123:'132 133 101 104 111',130:'101 104 111',140:'101 102 104 111 112 121',150:'101 102 104 111 144 200 210 222 223 224 280',161:'140 141 142 143 144 145',162:'101 104 111 121 511 513 515 523',163:'101 102 104 111 121 300',171:'101 104 111',172:'133 101 104',
+121:'101 104 111 121',122:'101 104 111 200 210',123:'132 133 101 104 111',130:'101 104 111 121',140:'101 102 104 111 112 121',150:'101 102 104 111 144 200 210 222 223 224 280',161:'140 141 142 143 144 145',162:'101 104 111 121 511 513 515 523',163:'101 102 104 111 121 300',171:'101 104 111',172:'133 101 104',
 210:'200 210 280',220:'200 210 222 223 224 231 232 241 251 252 253 254 255 256 257 258 259 260 280',231:'222',232:'223 224',233:'231',234:'232',235:'200 241',236:'251 252 253 254 255 256 257 258 259 260',240:'290',250:'200 210 222 223 224 231 232 241 251 252 253 254 255 256 257 258 259 260 280 290',260:'200 210 290 300 301 302 310 320',
 311:'310 312 313',312:'316 310',313:'310 312 313 316',320:'300',330:'320 301',340:'301 302 310 312 313 316 320 300',351:'331',352:'330 351 354',353:'300 310 312 313 316 320 330',354:'330',411:'400',412:'412',413:'421',414:'423',511:'511 515',512:'513',513:'514',514:'105 106 515',515:'523',516:'335',}
 CONTEXT={
@@ -27,7 +27,7 @@ CONTEXT.update({
     354: 'Sustrato, erosión, vegetación escasa, relieve. No inferir suelo natural desnudo de SNE/ZAB urbanos.',
     114: 'Verde urbano funcional: 14100 único perfil; no inferir riego, compactación, drenaje ni sellado. Toda alternativa justificada; vínculos nativos solo como componentes.',
     123: '13100 provisional (extracción, preparación primaria, acopio útil); 13200 residuo acreditado. Resto, incluido terreno restaurado, requiere elección manual con evidencia. Derecho minero no prueba cubierta.',
-    130: 'Uso industrial funcional: no recupera 27 ni conectividad; verificar actividad, sellado, patios, drenaje y cubierta actual. Catastro currentUse no acredita uso de cada nave.',
+    130: '12110 provisional; 12100 solo unidad industrial/comercial general justificada. Incluye reparación, almacenamiento y distribución. 2220 astillero puede exigir 12300 manual. No recupera 27, sellado o drenaje; SNE solo contexto funcional. Separar cubiertas.',
     140: '12120 inicial provisional; 14100 verde urbano, 14210 golf, 14220 otros recintos recreativos, 14200 genérico. Toda alternativa exige evidencia; CLC2018 no decide subtipo ni drenaje.',
     150: 'Fracciones y disposición de huerta/vivienda, riego, laboreo y sellado; verificar toda alternativa',
     161: '12200 provisional; 12210/12220 con fuente. Firme, tipo, cubierta, geometría, fecha y fracciones; BTN/IGR lineal no mide sellado; no inferir 33300 por suelo sin asfalto.',
@@ -67,7 +67,7 @@ def rows():
             *(r.flat.values if r else (None,)*4),*(r.steep.values if r else (None,)*4),candidates,CONTEXT[code]])
         for k in keys:
             r=RULES[k]
-            detail.append([str(code),label,k,r.code,r.label,'Propuesta inicial' if k==active else 'Alternativa justificada' if code in (111,112,113,114,123,140,163,171,172,411,412) else 'Alternativa',*r.flat.values,*r.steep.values,r.steep.tillage])
+            detail.append([str(code),label,k,r.code,r.label,'Propuesta inicial' if k==active else 'Alternativa justificada' if code in (111,112,113,114,123,130,140,163,171,172,411,412) else 'Alternativa',*r.flat.values,*r.steep.values,r.steep.tillage])
     native=[]
     for c,label in sorted(NAMES.items(),key=lambda x:int(x[0])):
         codes=[str(code) for code,values in NATIVE.items() if c in values.split()]
@@ -124,6 +124,8 @@ def rows():
             row[5] += ' 5000 y 3110/3120/3131/3132/3140: uso, no sellado; no propagar a cubiertas separadas. UA 11210/11220 no son CLC español; supervisar.'
         if int(row[0]) in RECREATION_COMPONENTS:
             row[5] += ' 3133/3351/3421–3450: uso recreativo no identifica cubierta. 3441 parque urbano, 3450 plaza/bulevar; 14210 solo golf acreditado. Justificar unidad y drenaje.'
+        if int(row[0]) in INDUSTRY_COMPONENTS:
+            row[5] += ' 2000/2110–2350/2500: actividad, no sellado. 2170 transformación, 2310 alimentos, 2220 fábrica/astillero (12300 condicionado); 12110/12100 justificar unidad y estado.'
         if row[0] == '112':
             row[5] += ' DEP construcción deportiva no acredita césped natural/sintético ni tipo de firme.'
         if row[0] in ('511','513','515','523'):
@@ -555,6 +557,34 @@ def native_recreation_rows():
         ((102,(),(3431,3441)), 'golf/parque: no deducir dominancia'),
         ((999,(),(3133,)), 'cubierta desconocida; no inferir camping'),
     ]
+    rows=[]
+    for sig,description in scenarios:
+        c=str(sig[0]); label=f'{NAMES[c]}, {description}'
+        keys=candidate_keys(sig)
+        if not keys:
+            rows.append([c,label,'—','—','Sin propuesta; identificar cubierta',*(None,)*8,'—'])
+        for k in keys:
+            r=RULES[k]
+            rows.append([c,label,k,r.code,r.label,*r.flat.values,*r.steep.values,r.steep.tillage])
+    return rows
+
+def native_industry_rows():
+    """Document native manufacturing applications without creating subtypes."""
+    names = {2000:'producción secundaria genérica',2110:'textiles',2120:'madera',2130:'pasta/papel',
+             2140:'refinado/coque',2150:'química',2160:'metalurgia',2170:'productos minerales',
+             2180:'caucho/plástico',2190:'otras materias primas',2210:'maquinaria',2220:'vehículos/astilleros',
+             2230:'otros pesados',2310:'alimentos/bebidas',2320:'ropa/cuero',2330:'edición/impresión',
+             2340:'eléctricos/ópticos',2350:'otros ligeros',2500:'otra industria'}
+    assert set(names) == INDUSTRY_USE_CODES
+    scenarios = [*((((c,(),(u,)), f'{u} {label}; comprobar cubierta y unidad'))
+                   for u,label in names.items() for c in sorted(INDUSTRY_COMPONENTS)),
+                 *[((c,(),(u,)), f'{u} {names[u]}; cubierta separada, no propagar')
+                   for u in (2170,2220,2310) for c in (102,106,112,132,133,143,200,290,310,515,999,122)],
+                 *[((121,(a,),(2170,)),f'2170 transformación y estado {a}; revisar')
+                   for a in (26,28,29,47)],
+                 ((101,(26,),(2220,)), '2220 abandonado; comprobar estructuras/cubierta actual'),
+                 ((101,(27,),(2310,)), '2310 nave; no deducir granja'),
+                 ((104,(),(2220,4140)), '2220+4140; actividad portuaria y recinto a justificar')]
     rows=[]
     for sig,description in scenarios:
         c=str(sig[0]); label=f'{NAMES[c]}, {description}'

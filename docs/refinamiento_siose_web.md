@@ -108,3 +108,6 @@ WFS 111/112/113 conserva hipótesis iniciales; toda alternativa exige nota con a
 
 ### 20/12/2026 · WFS 114/140 y ocio/deporte
 Conservar hipótesis iniciales 14100/12120, alternativas justificadas, sin deducir golf, sellado, material ni drenaje de actividad o CLC auxiliar. 102/112 supervisados, usos 3133/3351/3421–3450 condicionados a cubierta y unidad efectiva; persistir nota por perfil. Véase registro acumulativo §4.16, matriz v3 y fuentes (18 nuevas). Cuatro grupos A–D, pendiente invariante en perfiles recreativos; no se altera SNCZI. Suite 182 (tres regresiones iniciales corregidas y 93 reensayos satisfactorios).
+
+### 20/12/2026 · WFS 130 y producción manufacturera
+130 pasa de perfil único a hipótesis condicionada 12110; 12100 general solo con unidad industrial/comercial acreditada. CODIIGE incluye reparación, almacenamiento y distribución. 2000/2110–2350/2500 nativos identifican actividad parcelaria, no sello. 2220 puede ser astillero o fábrica; 12300 solo recinto portuario justificado. Separar cubiertas, no inferir fracciones ni activar perfiles por CLC2018/HRL. 192 pruebas dirigidas superadas, ambos diálogos. Véase registro §4.17 y matriz v3.
