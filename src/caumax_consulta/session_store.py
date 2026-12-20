@@ -1811,7 +1811,7 @@ def _basin_hydrology(value, analysis):
             result[key] = None if value[key] is None else _basin_raster_stats(value[key], area)
     if 'po_internal_info' in value:
         result['po_internal_info'] = _po_internal_info(
-            value['po_internal_info'], area, result.get('po_internal_result'))
+            value['po_internal_info'], area, result.get('po_internal_result'), analysis=analysis)
     if 'po_soil' in value:
         from .po_soil import normalise_choice
         result['po_soil'] = normalise_choice(value['po_soil'])
@@ -1889,13 +1889,65 @@ def _po_land_cover(value):
     return result
 
 
-def _po_internal_info(value, area, stats):
+def _approved_burn_scenario(value, analysis):
+    """Validate the embedded fire perimeter without reopening the satellite files."""
+    from datetime import date
+    from .burn_po import BURN_CLASSES, MAX_WKB, scenario_geometry
+
+    label = 'P₀ supervisado de incendio'
+    required = {'schema', 'basin_fingerprint', 'geometry_wkb', 'crs_wkt', 'dates',
+                'burned_km2', 'burned_pct', 'observed_pct', 'threshold', 'source', 'approved'}
+    _keys(value, required, label, {'review_folder'})
+    _int(value['schema'], label, 1, 1)
+    if analysis is None or value['approved'] is not True:
+        _fail(label, 'se requiere un escenario confirmado para la cuenca activa')
+    if value['threshold'] != list(BURN_CLASSES):
+        _fail(label, 'clases de incendio incorrectas')
+    _text(value['basin_fingerprint'], label, 64)
+    _text(value['geometry_wkb'], label, min(MAX_WKB, MAX_WKB_BYTES) * 2)
+    _text(value['crs_wkt'], label, 100_000)
+    if not _text(value['source'], label, 512).strip():
+        _fail(label, 'falta la fuente del umbral')
+    if 'review_folder' in value:
+        # Informational only. The project is valid even after moving it to another PC.
+        _text(value['review_folder'], label, 32_768)
+    days = value['dates']
+    try:
+        valid_dates = (isinstance(days, list) and len(days) == 2 and
+                       all(isinstance(d, str) and len(d) == 10 and
+                           date.fromisoformat(d).isoformat() == d for d in days) and days[0] < days[1])
+    except ValueError:
+        valid_dates = False
+    if not valid_dates:
+        _fail(label, 'fechas de las imágenes no válidas')
+    result = dict(value, dates=list(days), threshold=list(BURN_CLASSES))
+    for key in ('burned_km2', 'burned_pct', 'observed_pct'):
+        result[key] = _float(value[key], label)
+    if (result['burned_km2'] < 0 or result['burned_pct'] < 0 or
+            not 0 <= result['observed_pct'] <= 100 or
+            result['burned_pct'] > result['observed_pct'] + 1e-5):
+        _fail(label, 'superficie quemada o cobertura no válida')
+    _close(result['burned_pct'], result['burned_km2'] * 1e8 / analysis.area_m2, label)
+    try:
+        scenario_geometry(result, analysis)
+    except (ValueError, RuntimeError) as error:
+        _fail(label, str(error).rstrip('.'))
+    return result
+
+
+def _po_internal_info(value, area, stats, *, analysis=None):
     """SNCZI assumptions can be saved before the first successful calculation."""
     from .internal_po_rules import options_for, validate_overrides
 
     label = 'Po interno HidroCAUMAX'
-    _keys(value, set(), label, {'overrides', 'codes', 'notes', 'rows', 'basis', 'buffer_metres', 'land_cover', 'soil_method', 'soil_comparison'})
+    optional = {'overrides', 'codes', 'notes', 'rows', 'basis', 'buffer_metres',
+                'land_cover', 'soil_method', 'soil_comparison'}
+    if analysis is not None:
+        optional.add('burn_scenario')
+    _keys(value, set(), label, optional)
     result = {}
+    if 'burn_scenario' in value:
+        result['burn_scenario'] = _approved_burn_scenario(value['burn_scenario'], analysis)
     if 'soil_method' in value:
         from .po_soil import METHODS
         if value['soil_method'] not in METHODS:

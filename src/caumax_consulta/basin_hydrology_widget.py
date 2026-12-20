@@ -45,6 +45,7 @@ _STATE_KEYS = {'version', 'basin_fingerprint', 'basin_area_m2', 'p0_result',
 _PO_STATE_KEYS = {'po_source', 'po_miteco_result', 'po_internal_result', 'po_internal_info', 'po_siose_result', 'po_siose_info', 'po_soil'}
 _PO_SOURCES = {'adr100': 'po', 'miteco500': 'po500', 'internal': 'po_internal'}
 _PO_PREFIXES = {'po': 'po', 'po500': 'po_miteco', 'po_internal': 'po_internal'}
+_PO_RESULT_KEYS = {'po': 'p0_result', 'po500': 'po_miteco_result', 'po_internal': 'po_internal_result'}
 _UNKNOWN_LEGACY_PO = ('Resultado histórico de Po con fuente sin identificar; '
                       'no se atribuye al mapa de 100 m.')
 
@@ -875,11 +876,11 @@ class BasinHydrologyWidget(QWidget):
         self.coverage_label.setWordWrap(True)
         # All sources share one visible action bar.
         # Each source retains its independent controls, signals and state.
-        self.po_clip_button = QPushButton('Recortar capa Po', self.p0_group)
+        self.po_clip_button = QPushButton('Recortar', self.p0_group)
         self.po_export_button = QPushButton('Exportar', self.p0_group)
         for control, asset, tip in (
-            (self.po_clip_button, 'recorte_po_modelo2.svg',
-             'Recortar el ráster P₀ seleccionado con la divisoria del MDT activo.' + _CLIP_TOGGLE_TIP),
+            (self.po_clip_button, 'recorte_hysogs.svg',
+             'Recortar y mostrar en QGIS el P₀ seleccionado con la divisoria del MDT activo.'),
             (self.po_export_button, 'exportar_po_modelo2.svg',
              'Exportar el recorte de P₀ como GeoTIFF con la resolución del ráster en el nombre.')):
             control.setIcon(QIcon(str(Path(__file__).parent / 'assets' / asset)))
@@ -1099,7 +1100,8 @@ class BasinHydrologyWidget(QWidget):
         layout.setSpacing(2)
         clip, edit, ramp, export = buttons = tuple(
             getattr(self, prefix + action + '_button') for action in ('clip', 'edit', 'ramp', 'export'))
-        self._po_buttons.extend(buttons[1:])
+        edit.setText('Editar')
+        self._po_buttons.extend(buttons)
         for button in buttons:
             button.setAutoDefault(False)
             button.setIconSize(QSize(14, 14))
@@ -1124,15 +1126,14 @@ class BasinHydrologyWidget(QWidget):
             distance.setFixedWidth(distance.fontMetrics().horizontalAdvance('10000 m') + 12)
             distance.setToolTip('El recorte determina automáticamente el ancho del buffer en metros.')
         setattr(self, prefix + 'buffer_metres', distance)
-        clip.hide()
-        for controls in ((check, distance, edit, ramp, export),):
-            row = QHBoxLayout()
-            row.setSpacing(2)
-            for control in controls:
-                row.addWidget(control)
-            row.addStretch()
-            layout.addLayout(row)
-            self._po_action_rows[next(source for source, value in _PO_SOURCES.items() if value == kind)] = row
+        row = QHBoxLayout()
+        row.setSpacing(2)
+        for control in (clip, check, distance, edit, ramp, export):
+            row.addWidget(control)
+        row.addStretch()
+        layout.addLayout(row)
+        source = next(source for source, value in _PO_SOURCES.items() if value == kind)
+        self._po_action_rows[source] = row
         bar.hide()
         return bar
 
@@ -1778,6 +1779,8 @@ class BasinHydrologyWidget(QWidget):
             if control.minimumHeight() != height:
                 control.setFixedHeight(height)
             control_width = max(minimum.width(), control.sizeHint().width())
+            if control in self._po_buttons and control.menu() is not None:
+                control_width += 10  # Windows reserves part of the text area for the menu arrow.
             if control.minimumWidth() != control_width:
                 control.setMinimumWidth(control_width)
         p0_width = self._group_inner_width(self.p0_group, width)
@@ -1908,6 +1911,7 @@ class BasinHydrologyWidget(QWidget):
         if self._po_toolbar_fit_key == key:
             return
         self._po_toolbar_fit_key = key
+        below = False
         # Size hidden bars before they become visible; Qt otherwise expands
         # the parent briefly on a source switch with a wider old font.
         ordered = [s for s in self._po_action_rows if s != active]
@@ -1928,7 +1932,8 @@ class BasinHydrologyWidget(QWidget):
                     if control.font() != font:
                         control.setFont(font)
                     if isinstance(control, QPushButton):
-                        control.setMinimumWidth(max(control.minimumSizeHint().width(), control.sizeHint().width()))
+                        space = 10 if control.menu() is not None else 0
+                        control.setMinimumWidth(max(control.minimumSizeHint().width(), control.sizeHint().width()) + space)
                         control.setFixedHeight(max(23, round(control.minimumSizeHint().height() * .95)))
                     elif isinstance(control, QLineEdit):
                         control.setFixedWidth(control.fontMetrics().horizontalAdvance('10000 m') + 10)
@@ -1943,7 +1948,11 @@ class BasinHydrologyWidget(QWidget):
                 if needed <= width or size <= 8.5:
                     break
                 size = max(8.5, size - .25)
+            if source == active and source in _PO_SOURCES:
+                below = needed > width
             row.invalidate()
+        from .po_comparison import attach_row
+        attach_row(self, active, below=below)
 
     def _fit_precipitation_queries(self, width):
         layout = self._query_layout
@@ -2431,9 +2440,9 @@ class BasinHydrologyWidget(QWidget):
     def _refresh_po_actions(self):
         for kind, prefix in _PO_PREFIXES.items():
             available = not self._busy and not getattr(self, f'_{kind}_clipping')
-            ready = self._state is not None and available
-            if kind == 'po_internal':
-                ready = ready and (self._state.get('po_internal_result') or {}).get('mean_mm') is not None
+            record = (self._state or {}).get(_PO_RESULT_KEYS[kind]) or {}
+            ready = (available and record.get('mean_mm') is not None
+                     and record.get('status') in ('ok', 'partial'))
             getattr(self, prefix + '_clip_button').setEnabled(ready)
             export_ready = getattr(self, f'_{kind}_export_ready') and available
             for suffix in ('export_button', 'ramp_button', 'edit_button'):
@@ -2641,9 +2650,6 @@ class BasinHydrologyWidget(QWidget):
         finally:
             self._po_source_group.setExclusive(False)
         self.po_edit_header.setVisible(selected in self.po_source_checks)
-        if self._internal_enabled:
-            from .po_comparison import attach_row
-            attach_row(self, selected)
         self._fit_p0_controls(self._group_inner_width(self.p0_group, self.width()))
         records = state.get('rainfall_results', {})
         external = state.get('rainfall_overrides', {})

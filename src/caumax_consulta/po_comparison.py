@@ -38,20 +38,24 @@ def install_row(widget):
     row.hide()
 
 
-def attach_row(widget, source):
-    # Place the single comparison control after Export on the active bar.
+def attach_row(widget, source, *, below=False):
+    # Keep the action buttons together when the comparison controls need a second line.
     row = widget.po_comparison_row
     if source not in widget._po_action_rows:
         row.hide()
         return
-    target = widget._po_action_rows[source]
+    target = widget._po_action_bars[source].layout() if below else widget._po_action_rows[source]
     if target.indexOf(row) < 0:
         current = getattr(widget, '_po_comparison_layout', None)
         if current is not None:
             current.removeWidget(row)
-            current.setStretch(current.count() - 1, 1)
-        target.insertWidget(target.count() - 1, row, 1)
-        target.setStretch(target.count() - 1, 0)
+            if isinstance(current, QHBoxLayout):
+                current.setStretch(current.count() - 1, 1)
+        if below:
+            target.addWidget(row)
+        else:
+            target.insertWidget(target.count() - 1, row, 1)
+            target.setStretch(target.count() - 1, 0)
         widget._po_comparison_layout = target
     row.show()
 

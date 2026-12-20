@@ -108,7 +108,9 @@ class RationalLayersPanelTests(unittest.TestCase):
 
     def test_resolution_sizes_are_visible_while_reference_is_loading(self):
         panel = self.panel
-        self.assertEqual(panel.resolution_combo.count(), 5)
+        self.assertEqual([panel.resolution_combo.itemData(i) for i in range(panel.resolution_combo.count())],
+                         ['500', '100', '25', '5', '2', '0.5'])
+        self.assertFalse(panel.resolution_combo.model().item(1).isEnabled())
         self.assertEqual(panel._selected_key(), '25')
         self.assertFalse(panel._selected_available())
         self.assertFalse(panel.resolution_combo.model().item(

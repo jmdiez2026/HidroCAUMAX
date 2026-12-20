@@ -63,6 +63,8 @@ class DrainageDialogTests(unittest.TestCase):
         self.addCleanup(disable_igme_network.stop)
         self.tmp=tempfile.TemporaryDirectory(prefix='hidrocaumax_drainage_dialog_')
         self.addCleanup(self.tmp.cleanup);self.folder=Path(self.tmp.name)
+        results = patch('caumax_consulta.storage_layout.results_root', return_value=self.folder)
+        results.start(); self.addCleanup(results.stop)
         private = patch('caumax_consulta.improved_storage.PLUGIN_ROOT', self.folder / 'plugin')
         private.start(); self.addCleanup(private.stop)
         self.project=QgsProject.instance();self.initial_ids=set(self.project.mapLayers())
@@ -117,6 +119,8 @@ class DrainageDialogTests(unittest.TestCase):
         for layer_id in set(self.project.mapLayers())-self.initial_ids:self.project.removeMapLayer(layer_id)
         for node in list(self.project.layerTreeRoot().children()):
             if node not in self.initial_groups:self.project.layerTreeRoot().removeChildNode(node)
+        self.app.processEvents()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
     def choose_manual_threshold(self):
         self.dialog.drainage_threshold.setValue(self.state['threshold_area_m2']/2e6)
@@ -131,13 +135,13 @@ class DrainageDialogTests(unittest.TestCase):
         with patch('caumax_consulta.basin_dialog.QgsApplication.taskManager',
                    return_value=manager):
             dialog._start()
-        self.assertEqual(tuple(dialog.resolution_checkboxes), ('500', '25', '5', '2'))
+        self.assertEqual(tuple(dialog.resolution_checkboxes), ('500', '100', '25', '5', '2'))
         self.assertEqual(len(manager.tasks), 1)
         self.assertTrue(all(not control.isEnabled()
                             for control in dialog.resolution_checkboxes.values()))
         dialog._failed('El punto está fuera de la extensión de la malla.')
         self.assertIn('cálculo no disponible', dialog.context_mdt.text())
-        self.assertEqual(tuple(dialog.resolution_checkboxes), ('500', '25', '5', '2'))
+        self.assertEqual(tuple(dialog.resolution_checkboxes), ('500', '100', '25', '5', '2'))
 
     def test_exportar_cierre_green_shapefile_from_visible_blue_cross_button(self):
         dialog = self.dialog

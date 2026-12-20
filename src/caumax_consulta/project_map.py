@@ -35,7 +35,7 @@ _OWNERS = set(OWNERS) | set(OWNER_PROPERTIES) | {
 _PROPERTIES = _OWNERS | {_PREFIX + name for name in (
     'soil_basin_clip/manual', 'boundary_kind', 'boundary_query', 'boundary_updated_ns', 'boundary_default_collapsed',
     'drainage_role', 'drainage_published', 'satellite_product_id', 'order_rank', 'manual_mode', 'return_period',
-    'po_style', 'ramp_key', 'ramp_kind', 'ramp_display_range_mm', 'ccc_ramp',
+    'po_style', 'po_supervised', 'ramp_key', 'ramp_kind', 'ramp_display_range_mm', 'ccc_ramp',
     'po_display_range_mm', 'po_true_range_mm', 'hydrology_buffer_band',
     'hydrology_basin_fingerprint', 'hydrology_edited', 'selected_point_x', 'selected_point_y',
 )} | {'hidrocaumax/' + name for name in (
