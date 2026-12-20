@@ -3,6 +3,8 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 import tempfile
+import shutil
+from zipfile import ZipFile, BadZipFile
 from uuid import uuid4
 
 import numpy as np
@@ -134,8 +136,8 @@ def export_automatic(base, classification, grid, provenance):
         path.rename(root / 'propuesta_automatica')
 
 
-def export_review(base, review, score, grid, dates, *, provenance=None):
-    root = Path(base) / 'revision_incendios'
+def export_review(base, review, score, grid, dates, *, provenance=None, archive=None, source_name=None):
+    root = Path(archive).parent if archive else Path(base) / 'revision_incendios'
     root.mkdir(parents=True, exist_ok=True)
     name = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '_' + uuid4().hex[:8]
     colors = dict(enumerate(BASIC_COLORS))
@@ -157,7 +159,7 @@ def export_review(base, review, score, grid, dates, *, provenance=None):
         (staging / 'historial_revision.json').write_text(
             json.dumps(snapshot['history'], ensure_ascii=False, indent=2), encoding='utf-8')
         valid = review.automatic != NO_DATA
-        manifest = dict(schema=1, dates=list(dates), source_folder=Path(base).name,
+        manifest = dict(schema=1, dates=list(dates), source_folder=source_name or Path(base).name,
                         sources=source_manifest(date_before=dates[0], date_after=dates[1],
                                                 queried=['sentinel2'] + sorted({
                                                     'firms_modis' if item.get('sensor', '').startswith('MODIS') else 'firms_viirs'
@@ -171,15 +173,47 @@ def export_review(base, review, score, grid, dates, *, provenance=None):
                         pending_pixels=int(np.count_nonzero(valid & (review.status == 0))),
                         score_kind='heuristic_evidence_not_calibrated_probability')
         (staging / 'revision.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')
+        if archive:
+            # Finalise the complete archive before replacing an earlier save.
+            package = Path(tmp) / 'revision.zip'
+            with ZipFile(package, 'w') as bundle:
+                for item in staging.iterdir():
+                    if item.name in _REVIEW_FILES:
+                        bundle.write(item, item.name)
+            package.replace(archive)
+            return Path(archive)
         staging.rename(root / name)
     return root / name
 
 
-def load_review(folder, automatic, grid, dates, source_folder):
+_REVIEW_FILES = {'revision.json', 'historial_revision.json', 'clasificacion_automatica.tif',
+                 'clasificacion_supervisada.tif', 'estado_revision.tif', 'puntuacion_evidencia_heuristica.tif'}
+
+
+def _unpack_review(path, target):
+    try:
+        with ZipFile(path) as bundle:
+            names = bundle.namelist()
+            if (len(set(names)) != len(names) or not set(names) <= _REVIEW_FILES
+                    or not (_REVIEW_FILES - {'puntuacion_evidencia_heuristica.tif'}) <= set(names)
+                    or sum(info.file_size for info in bundle.infolist()) > 512 * 1024**2):
+                raise ValueError('Contenido de la revisión no válido o superior a 512 MB.')
+            for name in names:
+                with bundle.open(name) as src, (target / name).open('xb') as dst:
+                    shutil.copyfileobj(src, dst)
+    except BadZipFile as error:
+        raise ValueError('El ZIP de revisión está dañado o no es válido.') from error
+
+
+def load_review(folder, automatic, grid, dates, source_folder, *, source_name=None):
+    if Path(folder).is_file() and Path(folder).suffix.lower() == '.zip':
+        with tempfile.TemporaryDirectory() as tmp:
+            _unpack_review(folder, Path(tmp))
+            return load_review(tmp, automatic, grid, dates, source_folder, source_name=source_name)
     folder = Path(folder)
     manifest = json.loads((folder / 'revision.json').read_text(encoding='utf-8'))
     if (manifest.get('schema') != 1 or manifest.get('dates') != list(dates)
-            or manifest.get('source_folder') != Path(source_folder).name):
+            or manifest.get('source_folder') != (source_name or Path(source_folder).name)):
         raise ValueError('La revisión no pertenece a estas observaciones.')
     review = BurnReview(automatic)
     def decode(path):
@@ -234,10 +268,19 @@ def validate_vector_reference(burned, surveyed, review, grid, source):
 def reopen_saved(folder):
     """Open a saved revision without downloading the scenes again."""
     folder = Path(folder)
+    if folder.is_file() and folder.suffix.lower() == '.zip':
+        with tempfile.TemporaryDirectory() as tmp:
+            _unpack_review(folder, Path(tmp))
+            return _read_saved(Path(tmp), folder.parent, portable=True)
     if folder.parent.name != 'revision_incendios':
         raise ValueError('Selecciona una carpeta de revisión dentro de revision_incendios.')
-    base = folder.parent.parent
+    return _read_saved(folder, folder.parent.parent)
+
+
+def _read_saved(folder, base, portable=False):
     manifest = json.loads((folder / 'revision.json').read_text(encoding='utf-8'))
+    if not isinstance(manifest, dict) or not isinstance(manifest.get('source_folder'), str):
+        raise ValueError('Metadatos de revisión no válidos.')
     dates = manifest.get('dates')
     from datetime import date
     if not isinstance(dates, list) or len(dates) != 2 or not all(
@@ -255,11 +298,12 @@ def reopen_saved(folder):
         raise ValueError('Códigos automáticos no válidos.')
     automatic = np.where(np.isnan(original), NO_DATA, original).astype(np.int8)
     proposal = base / 'revision_incendios' / 'propuesta_automatica' / 'clasificacion_automatica.tif'
-    if proposal.exists():
+    if not portable and proposal.exists():
         saved = _read(proposal, grid)
         if not np.array_equal(saved, original, equal_nan=True):
             raise ValueError('La revisión no coincide con la propuesta automática archivada.')
     score_path = folder / 'puntuacion_evidencia_heuristica.tif'
     score = _read(score_path, grid) if score_path.exists() else None
-    review = load_review(folder, automatic, grid, dates, base)
-    return dict(review=review, grid=grid, score=score, dates=dates, base=base)
+    source_name = manifest['source_folder'] if portable else base.name
+    review = load_review(folder, automatic, grid, dates, base, source_name=source_name)
+    return dict(review=review, grid=grid, score=score, dates=dates, base=base, source_name=source_name)

@@ -162,6 +162,28 @@ class ReviewDialogTests(unittest.TestCase):
                 dialog.apply_selection.click()
             np.testing.assert_array_equal(dialog.review.automatic, original)
             np.testing.assert_array_equal(dialog.review.reviewed, [[EXCLUDED,EXCLUDED,2],[3,4,NO_DATA]])
+            from qgis.PyQt.QtWidgets import QFileDialog
+            with patch.object(QFileDialog, 'getSaveFileName', return_value=('', '')):
+                dialog.review_buttons[2].click()
+            self.assertTrue(dialog.has_unsaved_changes())
+            with tempfile.TemporaryDirectory() as dest:
+                archive = Path(dest) / 'Mi revisión.zip'
+                with patch.object(QFileDialog, 'getSaveFileName', return_value=(str(archive)[:-4], '')), \
+                        patch.object(QMessageBox, 'information'), patch.object(QMessageBox, 'critical') as error:
+                    dialog.review_buttons[2].click()
+                    error.assert_not_called()
+                self.assertEqual(list(Path(dest).iterdir()), [archive])
+                self.assertFalse(dialog.has_unsaved_changes())
+                with patch.object(QFileDialog, 'getOpenFileName', return_value=(str(archive), '')), \
+                        patch.object(QMessageBox, 'warning') as warning:
+                    dialog.review_buttons[1].click()
+                    warning.assert_not_called()
+                restored = BurnReviewDialog.from_saved(archive)
+                np.testing.assert_array_equal(restored.review.reviewed, dialog.review.reviewed)
+                np.testing.assert_array_equal(restored.review.status, dialog.review.status)
+                np.testing.assert_array_equal(restored.score, dialog.score)
+                self.assertEqual(restored.review.history, dialog.review.history)
+                restored.close()
             first = export_review(temp, dialog.review, dialog.score, grid, dates)
             second = export_review(temp, dialog.review, dialog.score, grid, dates)
             self.assertNotEqual(first, second)
@@ -251,6 +273,22 @@ class ReviewDialogTests(unittest.TestCase):
                        temp,['2025-07-01','2025-08-01'],provenance={'bounds':bounds,'ready':True,
                        'catalogue_queries':[{'old':True}]})
             dialog.show(); self.app.processEvents()
+            for width in (1250, 1440):
+                dialog.resize(width, 790)
+                self.app.processEvents()
+                self.assertEqual(dialog.apply_selection.height(), dialog.view.height())
+                self.assertFalse(dialog.status.isVisible())
+                actions = dialog.review_buttons
+                self.assertEqual([b.text() for b in actions],
+                                 ['Revertir todo', 'Abrir revisión guardada', 'Guardar nueva revisión'])
+                self.assertTrue(all(not b.icon().isNull() for b in actions))
+                rects = [b.geometry() for b in actions]
+                viewer = dialog.editor.geometry()
+                self.assertTrue(all(viewer.contains(r) for r in rects))
+                self.assertEqual(len({r.right() for r in rects}), 1)
+                self.assertTrue(all(a.bottom() < b.top() for a, b in zip(rects, rects[1:])))
+                self.assertLess(viewer.right() - rects[-1].right(), 40)
+                self.assertLess(viewer.bottom() - rects[-1].bottom(), 40)
             self.assertEqual([dialog.tool.itemText(i) for i in range(dialog.tool.count())],
                              ['Por clase', 'Por polígono'])
             dialog.view.setCurrentIndex(dialog.view.findData('reviewed'))

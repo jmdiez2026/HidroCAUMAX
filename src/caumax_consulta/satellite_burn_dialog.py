@@ -5,7 +5,7 @@ from osgeo import osr, gdal
 import numpy as np
 from qgis.PyQt.QtCore import Qt, QPointF, QRectF, QUrl, QSignalBlocker
 from qgis.PyQt.QtGui import QColor, QImage, QPixmap, QPen, QBrush, QPolygonF, QDesktopServices
-from qgis.PyQt.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
+from qgis.PyQt.QtWidgets import (QDialog, QGridLayout, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QComboBox, QCheckBox, QMessageBox, QFileDialog, QGraphicsView, QGraphicsScene, QGraphicsItem,
     QInputDialog, QButtonGroup, QSlider, QGraphicsDropShadowEffect, QSizePolicy)
 from qgis.core import QgsApplication
@@ -222,6 +222,8 @@ class BurnReviewDialog(QDialog):
         self._ems_task = None
         self._background_task=None
         self._background_slot=None
+        self._review_dir = self.output_folder
+        self._source_name = self.output_folder.name
         self._background_options={slot:background_selection(self.output_folder,self.dates,slot)
                                   for slot in ('A','B')}
         self._background_loaded=None
@@ -288,7 +290,7 @@ class BurnReviewDialog(QDialog):
             'Para aceptar la propuesta sin cambios, selecciona la misma clase actual y nueva.')
         self.apply_selection.setStyleSheet(
             'QPushButton{background:#087550;color:white;border:1px solid #04583c;'
-            'border-radius:4px;padding:4px 10px;font-weight:bold;}'
+            'border-radius:4px;padding:0 10px;font-weight:bold;}'
             'QPushButton:hover{background:#09875d;} QPushButton:pressed{background:#055538;}'
             'QPushButton:disabled{background:#e2eee8;color:#50675c;border-color:#acc7b9;}')
         shadow = QGraphicsDropShadowEffect(self.apply_selection)
@@ -297,6 +299,7 @@ class BurnReviewDialog(QDialog):
         shadow.setColor(QColor(12, 57, 39, 110))
         self.apply_selection.setGraphicsEffect(shadow)
         self.apply_selection.clicked.connect(self._apply_selection)
+        self.apply_selection.setFixedHeight(self.view.sizeHint().height())
         row.addWidget(self.apply_selection)
         root.addLayout(row)
         background_row = QHBoxLayout()
@@ -332,30 +335,33 @@ class BurnReviewDialog(QDialog):
         self.class_transparency_slider.valueChanged.connect(self.editor.set_class_transparency)
         background_row.addWidget(self.class_transparency_slider)
         root.addLayout(background_row)
-        root.addWidget(self.editor, 1)
-        status_row = QHBoxLayout()
-        status_row.addWidget(self.status)
-        self.mode_hint = QLabel()
-        self.mode_hint.setWordWrap(True)
-        self.mode_hint.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        status_row.addWidget(self.mode_hint, 1)
-        root.addLayout(status_row)
+        canvas = QGridLayout()
+        canvas.addWidget(self.editor, 0, 0)
+        root.addLayout(canvas, 1)
         self.view.currentIndexChanged.connect(self._view_changed)
         self.tool.currentIndexChanged.connect(self._tool_changed)
         self.action.currentIndexChanged.connect(self._action_changed)
         self.source_class.currentIndexChanged.connect(self._update_edit_controls)
         self.class_choice.currentIndexChanged.connect(self._update_edit_controls)
-        buttons = QHBoxLayout()
-        self.revert_all_button = QPushButton('Revertir todo')
-        self.revert_all_button.setAutoDefault(False)
-        self.revert_all_button.clicked.connect(self._revert_all)
-        buttons.addWidget(self.revert_all_button)
-        for label, slot in [('Abrir revisión guardada', self._open), ('Guardar nueva revisión', self._save)]:
+        # Anchor actions to the viewer, outside the scrolling scene.
+        buttons = QVBoxLayout()
+        buttons.setSpacing(4)
+        buttons.setContentsMargins(0, 0, self.editor.verticalScrollBar().sizeHint().width() + 6,
+                                   self.editor.horizontalScrollBar().sizeHint().height() + 6)
+        self.review_buttons = []
+        for label, slot, icon in (
+                ('Revertir todo', self._revert_all, 'reset'),
+                ('Abrir revisión guardada', self._open, 'open'),
+                ('Guardar nueva revisión', self._save, 'save')):
             button = QPushButton(label)
             button.setAutoDefault(False)
+            button.setStyleSheet('QPushButton {text-align:left; padding:2px 6px;}')
+            set_review_icon(button, icon)
             button.clicked.connect(slot)
             buttons.addWidget(button)
-        root.addLayout(buttons)
+            self.review_buttons.append(button)
+        self.revert_all_button = self.review_buttons[0]
+        canvas.addLayout(buttons, 0, 0, Qt.AlignBottom | Qt.AlignRight)
         self._tool_changed()
         # The external reference and FIRMS/EMS controls have been removed
         # from this dialog. Keep legacy provenance readable on saved reviews.
@@ -409,6 +415,8 @@ class BurnReviewDialog(QDialog):
         grid, review = data['grid'], data['review']
         dialog = cls(review.automatic, grid['gt'], grid['wkt'], data['base'], data['dates'],
                      parent, score=data['score'], provenance=review.saved_provenance, basin_source=basin_source)
+        dialog._source_name = data['source_name']
+        dialog._review_dir = Path(folder).parent
         dialog.review = review
         dialog._show_saved_review()
         return dialog
@@ -561,6 +569,7 @@ class BurnReviewDialog(QDialog):
         count = int(valid.sum())
         pending = int(np.count_nonzero(valid & (self.review.status == 0)))
         self.status.setText(f'{count:,} píxeles válidos · {pending:,} pendientes · {count-pending:,} revisados')
+        self.view.setToolTip(self.status.text())
         if hasattr(self, 'po_panel'):
             self.po_panel.schedule()
 
@@ -613,14 +622,14 @@ class BurnReviewDialog(QDialog):
             hint = 'Confirmar pendientes sin cambiar clases'
         else:
             hint = 'Clase completa, incluido el margen de la cuenca'
-        self.mode_hint.setText(hint + ' · Rueda para zoom · Botón central para desplazar')
+        self.editor.setToolTip(hint + ' · Rueda para zoom · Botón central para desplazar')
 
     def _apply_selection(self):
         if self.view.currentData() != 'reviewed':
             return
         if self.tool.currentData() == 'polygon':
             if not self.editor.apply_polygon():
-                self.mode_hint.setText('Dibuja un polígono con tres o más vértices que incluya píxeles válidos.')
+                self.editor.setToolTip('Dibuja un polígono con tres o más vértices que incluya píxeles válidos.')
             return
         source = self.source_class.currentText()
         target = self.class_choice.currentText()
@@ -651,30 +660,53 @@ class BurnReviewDialog(QDialog):
             self.review.revert(mask)
             self.editor.refresh()
 
+    @staticmethod
+    def choose_review(parent, directory):
+        path, _ = QFileDialog.getOpenFileName(
+            parent, 'Abrir revisión guardada', str(directory),
+            'Revisión de incendio (*.zip revision.json)')
+        if path and Path(path).name.lower() == 'revision.json':
+            return str(Path(path).parent)
+        return path
+
     def _open(self):
-        path = QFileDialog.getExistingDirectory(self, 'Abrir carpeta de revisión',
-                                                str(self.output_folder / 'revision_incendios'))
+        path = self.choose_review(self, self._review_dir)
         if not path:
             return
         if (self._context_dirty or len(self.review.history) != self._saved_history) and QMessageBox.question(
                 self, 'Abrir revisión', '¿Descartar los cambios aún no guardados?') != QMessageBox.Yes:
             return
         try:
-            self.review = load_review(path, self.review.automatic, self.grid, self.dates, self.output_folder)
+            self.review = load_review(path, self.review.automatic, self.grid, self.dates, self.output_folder,
+                                      source_name=self._source_name)
+            self._review_dir = Path(path).parent
             self.provenance = deepcopy(self.review.saved_provenance)
             self._show_saved_review()
         except (ValueError, OSError, RuntimeError) as error:
             QMessageBox.warning(self, 'No se pudo abrir la revisión', str(error))
 
     def _save(self):
+        default = self._review_dir / ('Revision_incendio_' + '_'.join(self.dates) + '.zip')
+        selected, _ = QFileDialog.getSaveFileName(
+            self, 'Guardar nueva revisión', str(default), 'Revisión de incendio (*.zip)')
+        if not selected:
+            return
+        path = Path(selected)
+        if path.suffix.lower() != '.zip':
+            path = Path(selected + '.zip')
+            if path.exists() and QMessageBox.question(
+                    self, 'Guardar revisión', f'¿Reemplazar {path.name}?',
+                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+                return
         try:
-            folder = export_review(self.output_folder, self.review, self.score, self.grid,
-                                   self.dates, provenance=self.provenance)
+            export_review(self.output_folder, self.review, self.score, self.grid, self.dates,
+                          provenance=self.provenance, archive=path, source_name=self._source_name)
+            self._review_dir = path.parent
             self._saved_history = len(self.review.history)
             self._context_dirty = False
         except (ValueError, OSError, RuntimeError) as error:
             QMessageBox.critical(self, 'Error al guardar', str(error)); return
-        QMessageBox.information(self, 'Guardada', 'Clasificaciones y estado de revisión guardados en:\n' + str(folder))
+        QMessageBox.information(self, 'Guardada', 'Clasificaciones y estado de revisión guardados en:\n' + str(path))
 
     def has_unsaved_changes(self):
         return self._context_dirty or len(self.review.history) != self._saved_history

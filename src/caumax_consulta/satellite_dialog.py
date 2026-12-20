@@ -819,8 +819,7 @@ class SatelliteDialog(QDialog):
     def _open_burn_review(self, *_):
         if self._restore_burn_review():
             return
-        path = QFileDialog.getExistingDirectory(self, 'Abrir carpeta de revisión de incendio',
-                                               self.folder.text())
+        path = BurnReviewDialog.choose_review(self, self.folder.text())
         if path:
             try:
                 try:
