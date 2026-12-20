@@ -273,7 +273,7 @@ class SioseTests(unittest.TestCase):
     def test_fire_priority_and_explicit_review(self):
         for code in NAMES:
             self.assertEqual(propose((int(code),(31,47),(1600,))),
-                             ([],None) if code in ('105','106','111','132','133') else (['33400'],None))
+                             ([],None) if code in ('105','106','111','132','133','400','412') else (['33400'],None))
         self.assertNotIn('33400',propose((330,()))[0])
         self.assertNotIn('33400',propose((316,(45,)))[0])
         for band in (RULES['33400'].flat,RULES['33400'].steep):
@@ -310,13 +310,32 @@ class SioseTests(unittest.TestCase):
                 auto = propose(k)[1]
                 if auto:
                     self.assertIn(auto,keys)
-                self.assertEqual('33400' in keys,47 in a and code not in ('105','106','111','132','133'))
+                self.assertEqual('33400' in keys,47 in a and code not in ('105','106','111','132','133','400','412'))
         for u in USES:
             self.assertTrue(set(candidate_keys((101,(),(u,)))) <= RULES.keys())
         self.assertEqual(candidate_keys((999,())),[])
         self.assertEqual(candidate_keys((302,()))[0],'23100-arbolados')
         self.assertEqual(candidate_keys((302,(),(1600,)))[0],'24410')
         self.assertEqual(candidate_keys((210,(),(1600,)))[0],'24420')
+
+    def test_native_wetland_and_peat_signatures(self):
+        from caumax_consulta.siose_ar import candidate_keys, wetland_review, native_review_required, conflicts
+        self.assertEqual(candidate_keys((400,())),['41100','41200','32400-empantanadas'])
+        self.assertEqual(propose((400,()))[1],None)
+        self.assertTrue(native_review_required((400,())))
+        self.assertEqual(propose((412,())),(['41200'],'41200'))
+        self.assertFalse(wetland_review((412,())))
+        for c in (400,412):
+            for flag in (46,47,51,52,53,38,40):
+                self.assertTrue(conflicts((c,(flag,))))
+                self.assertEqual(propose((c,(flag,))),([],None))
+            self.assertEqual(propose((c,(),(),14)),([],None))
+            for u in (6310,6320,1330,1110,1200,1410):
+                self.assertEqual(candidate_keys((c,(),(u,))),candidate_keys((c,())))
+                self.assertIsNone(propose((c,(),(u,)))[1])
+                self.assertTrue(native_review_required((c,(),(u,))))
+        for c in (290,300,312,513,999):
+            self.assertNotIn('41200',candidate_keys((c,(),(6320,))))
 
     def test_specific_snczi_rows(self):
         from caumax_consulta.siose_ar import candidate_keys as keys
@@ -379,4 +398,4 @@ class SioseTests(unittest.TestCase):
                     if default:
                         self.assertIn(default,keys)
                         self.assertFalse(conflicts(k))
-                    self.assertEqual('33400' in keys,47 in attrs and k[0] not in (105,106,111,132,133),k)
+                    self.assertEqual('33400' in keys,47 in attrs and k[0] not in (105,106,111,132,133,400,412),k)

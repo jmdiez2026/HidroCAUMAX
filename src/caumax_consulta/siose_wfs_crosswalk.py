@@ -7,7 +7,7 @@ The native catalogue and WFS descriptions are documented by IGN.
 """
 from .siose_wfs import CATALOG, candidate_rules, default_rule, tagged, profile_status
 from .siose_ar import NAMES, RULES, candidate_keys, POOL_GUIDANCE, SALT_GUIDANCE, GREEN_GUIDANCE, RAIL_GUIDANCE, VEGETATION_GUIDANCE, WOODY_GUIDANCE, ASSOCIATED_CROPS, HORTICULTURE_GUIDANCE, PROTECTED_GUIDANCE, SPECIAL_CROP_GUIDANCE, CROPS, FOREST_COVERS, FOREST_GUIDANCE, MULTIFUNCTION_GUIDANCE, DEHESA_GUIDANCE, RURAL_GUIDANCE, OPEN_URBAN_GUIDANCE, ARTIFICIAL_STATE_GUIDANCE, ROAD_COVERS, ROAD_GUIDANCE
-from .siose_ar import OVER_WATER_COVERS, OVER_WATER_GUIDANCE, TEMPORARY_STREAM_GUIDANCE, NAVE_GUIDANCE, ENERGY_GUIDANCE, VESSEL_GUIDANCE, MINING_GUIDANCE
+from .siose_ar import OVER_WATER_COVERS, OVER_WATER_GUIDANCE, TEMPORARY_STREAM_GUIDANCE, NAVE_GUIDANCE, ENERGY_GUIDANCE, VESSEL_GUIDANCE, MINING_GUIDANCE, WETLAND_COVERS, WETLAND_GUIDANCE
 
 # Candidate native covers; attributes/uses are needed for refinement.
 # CODIIGE-CT Annex B includes nut crops (native 224) in 232, not residual 235.
@@ -47,6 +47,8 @@ CONTEXT.update({
     320: 'Pastizal espontáneo: bioclima, piso y cubierta vegetal total; no prado mantenido 290/240. 33300 solo con vegetación escasa acreditada.',
     260: 'Composición, geometría, cubierta y manejo. DA24/25 no se reconstruyen; 1600 nativo es contexto de parcela, 302 no garantiza dehesa.',
     330: 'Bioclima, tipo, cobertura arbustiva y vegetal total; 33300 no equivale a matorral abierto 32312.',
+    411: 'Humedal: 41100 provisional; 32400-empantanadas solo con evidencia leñosa e inundación. Toda alternativa requiere justificación.',
+    412: 'Turbera 41200: no inferir almacenamiento, drenaje, extracción, sucesión vegetal ni cambio por solape. Toda alternativa requiere fuente y fecha.',
     514: 'Agua artificial, perfil cero coincidente; verificar estado, agua libre y geometría. No inferir líquido limpio, vaso lleno, capacidad disponible ni fracciones.',
     511: 'Curso natural o canal, permanente/estacional/esporádico. P₀ histórico coincide (0 mm); no implica ausencia de infiltración en el lecho. WFS no declara 46/52/53; no deducir agua bajo vegetación.',
 })
@@ -65,7 +67,7 @@ def rows():
             *(r.flat.values if r else (None,)*4),*(r.steep.values if r else (None,)*4),candidates,CONTEXT[code]])
         for k in keys:
             r=RULES[k]
-            detail.append([str(code),label,k,r.code,r.label,'Propuesta inicial' if k==active else 'Alternativa justificada' if code in (123,171,172) else 'Alternativa',*r.flat.values,*r.steep.values,r.steep.tillage])
+            detail.append([str(code),label,k,r.code,r.label,'Propuesta inicial' if k==active else 'Alternativa justificada' if code in (123,171,172,411,412) else 'Alternativa',*r.flat.values,*r.steep.values,r.steep.tillage])
     native=[]
     for c,label in sorted(NAMES.items(),key=lambda x:int(x[0])):
         codes=[str(code) for code,values in NATIVE.items() if c in values.split()]
@@ -108,6 +110,8 @@ def rows():
             row[5] += ' Usos 1300–1330 no prueban superficie activa: 13100 solo para preparación primaria vinculada, si es compatible con la cubierta y el estado. Supervisar.'
         elif row[0] == '121':
             row[5] += ' Usos 1300–1330 no convierten SNE en extracción: identificar la cubierta efectiva.'
+        if int(row[0]) in WETLAND_COVERS:
+            row[5] = WETLAND_GUIDANCE
         if row[0] == '511':
             row[5] = TEMPORARY_STREAM_GUIDANCE
         if row[0] == '999':
@@ -430,6 +434,34 @@ def native_mining_rows():
         ((290,(),(1330,)), 'prado separado, no hereda uso minero; verificar manejo'),
         ((513,(),(1330,)), 'agua separada, no hereda actividad ni prueba abandono'),
         ((514,(),(1330,)), 'embalse separado, no hereda actividad minera'),
+    ]
+    rows = []
+    for sig,description in scenarios:
+        c=str(sig[0]); label=f'{NAMES[c]}, {description}'
+        keys=candidate_keys(sig)
+        if not keys:
+            rows.append([c,label,'—','—','Sin propuesta; identificar cubierta',*(None,)*8,'—'])
+        for k in keys:
+            r=RULES[k]
+            rows.append([c,label,k,r.code,r.label,*r.flat.values,*r.steep.values,r.steep.tillage])
+    return rows
+
+
+def native_wetland_rows():
+    """The HUM and HTU source signatures, not reconstructed water fractions."""
+    scenarios = [
+        ((400,()), 'humedal dulce/salobre sin atributos: verificar estructura y turba'),
+        ((412,()), 'turbera identificada: perfil tabular, no almacenamiento'),
+        *[((c,(a,)), f'atributo discordante {a}, identificar cubierta; no propuesta')
+          for c in (400,412) for a in (46,47,51,52,53,38,40)],
+        *[((c,(52,53)), 'regímenes de agua discordantes') for c in (400,412)],
+        *[((c,(),(u,)), f'uso de parcela {u}: no acredita drenaje, cubierta ni manejo')
+          for c in (400,412) for u in (6310,6320,1330,1110,1200,1410)],
+        ((290,(),(6320,)), 'prado separado en parcela con agua, no hereda régimen'),
+        ((300,(),(6320,)), 'pastizal separado, no se presume turba'),
+        ((312,(),(6310,)), 'frondosa separada, no presume pantano'),
+        ((513,(),(6320,)), 'agua separada, no identifica turba'),
+        ((999,(),(6310,)), 'cubierta desconocida; no convertir en humedal por uso'),
     ]
     rows = []
     for sig,description in scenarios:

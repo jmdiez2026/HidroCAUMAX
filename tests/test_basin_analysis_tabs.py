@@ -649,6 +649,35 @@ class BasinAnalysisTabTests(unittest.TestCase):
                     self.assertEqual(chosen,{key:choice})
                     self.assertEqual(notes[key],reason)
 
+    def test_wetland_review_requires_per_rule_evidence_in_both_modes(self):
+        from caumax_consulta.siose_ar_dialog import review
+        from caumax_consulta.siose_wfs import tagged
+        from qgis.PyQt.QtWidgets import QDialog,QTableWidget,QDialogButtonBox,QMessageBox
+        for key,initial,choice in [((400,()),None,'41100'),((tagged(412),()),'41200','41100')]:
+            inventory=({}, {}, {key:10000.},10000.)
+            reason='Ensayo sintético: cubierta, sustrato, fecha y geometría comprobadas.'
+            def inspect(dlg):
+                table=dlg.findChild(QTableWidget)
+                box,field=table.cellWidget(0,3),table.cellWidget(0,5)
+                self.assertEqual(box.currentData(),initial)
+                box.setCurrentIndex(box.findData(choice))
+                self.assertTrue(field.property('required'))
+                with patch.object(QMessageBox,'warning') as warning:
+                    dlg.findChild(QDialogButtonBox).button(QDialogButtonBox.Ok).click()
+                    warning.assert_called_once()
+                field.setText(reason)
+                box.setCurrentIndex(box.findData('41200'))
+                self.assertFalse(field.text())
+                box.setCurrentIndex(box.findData(choice))
+                self.assertEqual(field.text(),reason)
+                dlg.findChild(QDialogButtonBox).button(QDialogButtonBox.Ok).click()
+                return dlg.result()
+            for dialog in self.dialogs:
+                with self.subTest(source=dialog.query.source_kind,key=key),patch.object(QDialog,'exec_',inspect):
+                    notes={}
+                    self.assertEqual(review(dialog,inventory,notes),{key:choice})
+                    self.assertEqual(notes[key],reason)
+
     def test_siose_mining_review_in_both_modes(self):
         from caumax_consulta.siose_ar_dialog import review
         from caumax_consulta.siose_wfs import tagged, decision_status

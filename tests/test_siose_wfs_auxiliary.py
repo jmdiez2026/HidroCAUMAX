@@ -1489,6 +1489,43 @@ class AuxiliaryTests(unittest.TestCase):
         cases=((.5,[80,35,17,10]),(.75,[53,23,14,9]),(1.,[53,23,14,9]))
         self._check_four_groups(original,{(tagged(260),()):'24420'},cases)
 
+    def test_wetland_peat_supervision_and_four_groups(self):
+        from caumax_consulta.siose_ar_dialog import write_approved_po
+        from caumax_consulta.siose_wfs import needs_justification
+        hum=(400,()); peat=(412,())
+        original=({'x':(bytes(self.one.ExportToWkb()),10000.)},
+                  {'x':[(hum,.7),(peat,.3)]},{hum:7000.,peat:3000.},10000.)
+        for rule,expected in [('41100',[75.8,31.1,8.9,6.2]),
+                              ('32400-empantanadas',[116.4,46.5,17.3,11.8])]:
+            self._check_four_groups(original,{hum:rule,peat:'41200'},
+                ((.5,expected),(.75,expected),(1.,expected)),fractional=True)
+        for key,rule in [(hum,'41100'),(hum,'41200'),(hum,'32400-empantanadas'),
+                         ((412,(),(1330,)),'41200'),((412,(47,)),'33400'),
+                         ((400,(52,)),'41100')]:
+            for note in ('','Auxiliar WFS · CLC2018 412','Hipótesis WFS'):
+                with TemporaryDirectory() as folder:
+                    target=Path(folder)/'po.tif'
+                    with self.assertRaisesRegex(ValueError,'humedal/turbera'):
+                        write_approved_po(None,None,None,None,({},{},{key:1.},1.),None,
+                            {key:rule},{key:note},target,0,lambda:False)
+                    self.assertFalse(target.exists())
+        for code,initial in ((411,'41100'),(412,'41200')):
+            tagged_code=tagged(code)
+            self.assertFalse(needs_justification(tagged_code,initial))
+            for alternative in ('23100','32100','41100' if code==412 else '41200','32400-empantanadas'):
+                self.assertTrue(needs_justification(tagged_code,alternative))
+                with self.assertRaisesRegex(ValueError,'[Jj]ustifi'):
+                    decision_note(tagged_code,alternative,'Auxiliar WFS · CLC2018 412',manual=True)
+            source=inv([('x',self.one,[(code,1.)])])
+            for family in ('411','412','324','231'):
+                refined=refine_inventory(source,{'auxiliary_clc2018':data([(family,self.one)])},self.analysis)
+                choice,note=recommend(tagged_code,context_info(refined[1]['x'][0][0]))
+                self.assertEqual(choice,initial)
+                self.assertFalse(has_user_evidence(note))
+                self.assertEqual(refined[0],source[0])
+                self.assertEqual(sum(refined[2].values()),10000.)
+        self.assertNotEqual(decision_status(tagged(412),'41200','Auxiliar WFS · CLC2018 412'),'auxiliar')
+
     def _check_four_groups(self,original,selected,cases,*,fractional=False):
         import numpy as np
         from osgeo import gdal

@@ -57,7 +57,7 @@ SUGGEST = {
     351: '33200 33210',
     354: '33230',
     423: '42200 13100',  # IGN includes both salt pans and salt mines.
-    400: '41100 41200 42100 42200 42300',
+    400: '41100 41200 32400',
     500: '51100 51210 51220 52100 52200 52300',
     511: '51110',
     513: '51210 52100',
@@ -396,11 +396,24 @@ def open_urban_review(key):
     return key[0] in (121,122)
 
 
+WETLAND_COVERS = frozenset((400,412))
+WETLAND_GUIDANCE = ('400 HUM: humedal con vegetación característica de agua dulce o salobre. 41100 si herbáceo; '
+    '41200 solo con turba y comunidad acreditadas; 32400-empantanadas solo con estructura leñosa e inundación verificadas. '
+    'No inferir marisma mareal, salina o llanura intermareal. 412 HTU identifica turbera, no almacenamiento disponible. '
+    'Drenaje, extracción, sucesión vegetal o incendio requieren revisar cubierta y fecha. '
+    '51/52/53 son atributos de coberturas de agua, no régimen de HUM/HTU; el uso de parcela no redefine cubierta. '
+    'Justificar tipo, sustrato, vegetación, alteración, geometría, fecha y fuente.')
+
+def wetland_review(key):
+    return key[0] == 400 or (key[0] == 412 and (
+        bool(key[1]) or (len(key)>2 and bool(key[2])) or crop_group(key) is not None))
+
+
 def native_review_required(key):
     # All choices for indivisible associations and unknown abandoned
     # crops need evidence, including on an automatic resolution change.
     return bool(abandoned_woody_crop(key) or woody_association(key)
-                or unidentified_abandoned_crop(key) or protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key) or dehesa_review(key) or nave_review(key) or energy_review(key) or vessel_review(key) or mining_review(key) or rural_review(key) or artificial_state_review(key) or open_urban_review(key) or road_review(key) or channel_review(key) or key[0] == 280)
+                or unidentified_abandoned_crop(key) or protected_crop(key) or special_crop(key) or forest_review(key) or multifunction_review(key) or dehesa_review(key) or nave_review(key) or energy_review(key) or vessel_review(key) or mining_review(key) or rural_review(key) or artificial_state_review(key) or open_urban_review(key) or road_review(key) or channel_review(key) or wetland_review(key) or key[0] == 280)
 
 
 def _association_candidates(cov, regime=None, *, abandoned=False):
@@ -466,6 +479,8 @@ def conflicts(key):
         problems.append('Grupo industrial permanente/aromática leñosa y cobertura discordantes')
     if cov == 280 and crop in (1,2,6,7,9,31,33):
         problems.append('Grupo de cultivo no compatible con la definición habitual de huerta')
+    if cov in WETLAND_COVERS and (flags & {51,52,53} or crop is not None):
+        problems.append('Atributo de permanencia de agua o producto declarado discordante con HUM/HTU')
     if len(flags & {51,52,53}) > 1:
         problems.append('Permanencias incompatibles')
     if 46 in flags and cov not in OVER_WATER_COVERS:
@@ -496,7 +511,7 @@ def conflicts(key):
 def propose(key):
     """Physical cover first; a parcel declaration is context, not a component."""
     cov, attrs = key[:2]
-    if (27 in attrs or energy_review(key) or mining_review(key) or cov in (105,106,132,133)) and conflicts(key):
+    if (27 in attrs or energy_review(key) or mining_review(key) or cov in (105,106,132,133) or cov in WETLAND_COVERS) and conflicts(key):
         # Explicit fire cannot resolve a contradictory construction or
         # mineral-extraction or waste-deposit signature as burnt vegetation.
         return [], None
@@ -735,7 +750,7 @@ def candidate_keys(key):
             keys = (['12100-granjas','12100'] if (len(key)>2 and 1120 in key[2])
                     or (cov == 101 and 27 in attrs) else ['12100'])
         elif code == '32400':
-            keys = ['32400']
+            keys = ['32400-empantanadas'] if cov == 400 else ['32400']
         result.extend(keys)
     if cov in FOREST_COVERS | {302} and any(c.startswith('324') for c in codes):
         result.append('32400-claras')

@@ -82,7 +82,7 @@ CONTEXT_ONLY = {
     tagged(340): 'Comprobar vegetación, suelo desnudo y estado de regeneración en la fecha de observación.',
     tagged(352): 'CLC 331 no prueba una rambla ni CLC 332 su litología. Revisar cauce, sustrato y edad de la lava.',
     tagged(354): 'CLC 331 o 333 no identifica rambla, cárcava, xeroestepa ni alta montaña. Revisar vegetación y erosión.',
-    tagged(411): 'CLC 324 no acredita la fila empantanada. Verificar vegetación leñosa y régimen de inundación.',
+    tagged(411): '41100 provisional; 32400-empantanadas exige evidencia de estructura leñosa e inundación. CLC 324 no acredita esa fila; distinguir prado húmedo, turbera y régimen mareal. Cualquier cambio exige fuente, fecha y geometría.',
 }
 
 def name(code):
@@ -135,6 +135,7 @@ WATER_GUIDANCE = {
     tagged(162): '12300 es el perfil funcional portuario. CLC 123 puede incluir dársenas por generalización. Separar agua solo por una cubierta identificada y su fracción o geometría; no aplicar cero a todo el puerto.',
     tagged(233): '22100/22110/22120 tienen el mismo P₀. No inferir riego, laboreo, cubierta de calles ni abandono. 221 admite viñedo recientemente abandonado con estructura reconocible; comprobar cubierta y fecha si cambió.',
     tagged(234): '22300/22310/22320 tienen el mismo P₀. No inferir riego o cubierta de calles. Si se acredita abandono, revisar formación actual (323 o 322 en el norte ibérico); no convertir automáticamente en tierra de labor.',
+    tagged(412): '41200 identifica el perfil histórico de turbera, no su almacenamiento disponible ni nivel freático. Drenaje, extracción y sucesión pueden cambiar la clase; no inferirlos del solape CLC2018 o de humedad observada. Toda alternativa necesita fuente, fecha, cubierta y geometría.',
     tagged(413): 'Verificar influencia marina. El humedal interior comparte los 2 mm de la marisma.',
     tagged(414): 'Salina de evaporación. Revisar abandono y recolonización. No inferir extracción minera.',
     tagged(511): '51110/51120 coinciden en P₀ histórico (0 mm). CODIIGE incluye cauces naturales y artificiales de caudal constante, estacional o esporádico. WFS no declara permanencia ni vegetación sobre agua (46); no deducir agua permanente ni pérdidas de transmisión. Distinguir suelo de ribera y cauce con geometría y fecha.',
@@ -172,7 +173,7 @@ def decision_status(code, rule, note):
     if has_user_evidence(note):
         return 'supervisada'
     # Older logs may have treated a single overlapping CLC family as proof.
-    if note.startswith('Auxiliar WFS') and code not in CONTEXT_ONLY:
+    if note.startswith('Auxiliar WFS') and code not in CONTEXT_ONLY and code != tagged(412):
         return 'auxiliar'
     if rule in candidate_rules(code) and profile_status(code)=='stable':
         return 'stable'
@@ -186,6 +187,8 @@ def decision_note(code, rule, note='', *, manual=False):
         raise ValueError('Justifique composición, sellado, geometría, riego y laboreo cuando proceda, fecha y fuente de la huerta.')
     if rule == '32400-empantanadas' and not has_user_evidence(note):
         raise ValueError('Justifique la vegetación y el régimen hídrico de la zona empantanada.')
+    if code in (tagged(411), tagged(412)) and needs_justification(code,rule) and not has_user_evidence(note):
+        raise ValueError('Falta justificación de tipo de humedal/turbera, sustrato, vegetación, alteración, geometría, fecha y fuente.')
     if rule == '21100-viveros' and not has_user_evidence(note):
         raise ValueError('Justifique el vivero de secano antes de aplicar el P₀ histórico de 0 mm.')
     if code == tagged(123) and needs_justification(code,rule) and not has_user_evidence(note):
@@ -230,7 +233,7 @@ def needs_justification(code, rule=None):
     # A family-level overlay cannot prove these specific historical rows.
     return (rule in ('21100-viveros', '21220', '32400-empantanadas')
             or (code in (tagged(121),tagged(122),tagged(171),tagged(172)) and rule is not None and rule != default_rule(code))
-            or (code == tagged(123) and rule is not None and rule != default_rule(code))
+            or (code in (tagged(123),tagged(411),tagged(412)) and rule is not None and rule != default_rule(code))
             or (code == tagged(161) and rule is not None and rule != '12200')
             or (code == tagged(163) and rule is not None and rule != '12400')
             or (code in (tagged(311),tagged(312),tagged(313),tagged(320),tagged(330)) and rule is not None and rule != default_rule(code))
