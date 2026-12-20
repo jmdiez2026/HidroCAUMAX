@@ -368,7 +368,7 @@ class ClarkDialogTests(unittest.TestCase):
         self.assertEqual(dialog.area_model.rowCount(),6)
         self.assertFalse(dialog.time_area_plot.grab().isNull())
         self.assertEqual(dialog.area_amplitude.decimals(),0)
-        self.assertEqual(dialog.export.text(),'Exportar Hidrograma')
+        self.assertEqual(dialog.export.text(),'Exportar XLS')
         self.assertIn('#218c45',dialog.export.styleSheet())
         legend_method,legend_rect=dialog.time_area_plot._legend_rects()[0]
         self.assertTrue(dialog.time_area_plot.visible[legend_method])
@@ -692,6 +692,43 @@ class ClarkDialogTests(unittest.TestCase):
         dialog.storm_mode.setCurrentIndex(0)
         dialog.storm_mode.setCurrentIndex(1)
         self.assertEqual(dialog.storm_data()[:2],((300.,720.),(1.,3.)))
+
+    def test_export_xls_asks_for_filename_and_respects_cancellation(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from qgis.PyQt.QtWidgets import QFileDialog,QMessageBox
+        dialog,_=self._dialog_with_storm()
+        self.assertFalse(dialog.export.isEnabled())
+        dialog.calculate()
+        deadline=time.monotonic()+10
+        while dialog._task is not None and time.monotonic()<deadline:QTest.qWait(20)
+        self.assertIsNotNone(dialog._result,dialog.status.text())
+        with TemporaryDirectory() as tmp, patch('caumax_consulta.storage_layout.results_directory',return_value=Path(tmp)), \
+                patch.object(QFileDialog,'getSaveFileName') as choose, \
+                patch('caumax_consulta.clark_xls.export_xls') as writer:
+            choose.return_value=('','')
+            dialog.export.click()
+            writer.assert_not_called()
+            self.assertTrue(choose.call_args.args[2].endswith('.xls'))
+            destination=Path(tmp)/'Cálculo de prueba.xls'
+            destination.write_bytes(b'original')
+            choose.return_value=(str(destination.with_suffix('')),'')
+            with patch.object(QMessageBox,'question',return_value=QMessageBox.No):
+                dialog.export.click()
+            writer.assert_not_called()
+            self.assertEqual(destination.read_bytes(),b'original')
+            writer.return_value=destination
+            with patch.object(QMessageBox,'question',return_value=QMessageBox.Yes):
+                dialog.export.click()
+            deadline=time.monotonic()+10
+            while dialog._task is not None and time.monotonic()<deadline:QTest.qWait(20)
+            writer.assert_called_once()
+            self.assertEqual(writer.call_args.args[0],destination)
+            self.assertIs(writer.call_args.args[1],dialog._result)
+            self.assertIn(str(destination),dialog.status.text())
+            self.assertTrue(dialog.export.isEnabled())
+            self.assertTrue(dialog.save.isEnabled())
 
     def test_save_calculation_creates_named_zip_in_default_results_folder(self):
         from unittest.mock import patch

@@ -457,8 +457,8 @@ class ClarkDialog(QDialog):
         previous_height=round(self.run.sizeHint().height()*.95)
         button_height=max(1,round(previous_height*.90))
         self.run.setFixedHeight(button_height);self.save.setFixedHeight(button_height)
-        self.export=QPushButton('Exportar Hidrograma');self.export.setEnabled(False)
-        self.export.setToolTip('Exportar el hidrograma, las series temporales, el balance y los productos espaciales.')
+        self.export=QPushButton('Exportar XLS');self.export.setEnabled(False)
+        self.export.setToolTip('Guardar Pluviograma, Escorrentía e Hidrogramas con sus gráficos vinculados en un libro de Excel 97-2003.')
         self.export.setStyleSheet('QPushButton {background:#218c45;color:white;font-weight:bold;padding:5px 10px;border:1px solid #176c34;border-radius:3px;} QPushButton:disabled {background:#d5ded8;color:#78857c;}')
         self.map_button=QPushButton('Cargar isocronas en QGIS');self.map_button.setEnabled(False);self.map_button.setVisible(False)
         self.auto_recalculate=QCheckBox('Recálculo automático')
@@ -548,7 +548,7 @@ class ClarkDialog(QDialog):
                        self.travel_button,self.rain_clear,self.close_button):
             button.setIconSize(QSize(16,16))
         self.run.clicked.connect(self.calculate);self.save.clicked.connect(self.save_calculation)
-        self.export.clicked.connect(lambda:self.export_results(False))
+        self.export.clicked.connect(self.export_results)
         self.map_button.clicked.connect(self.load_isochrones)
         self.basin.currentIndexChanged.connect(self._select_basin)
         self.storm_mode.currentIndexChanged.connect(self._storm_mode_changed)
@@ -1195,31 +1195,37 @@ class ClarkDialog(QDialog):
         job=_Job('HidroCAUMAX · Guardar cálculo',work,done)
         self._busy(job,'Preparando el archivo del cálculo y del aguacero…')
 
-    def export_results(self,load=False):
-        if self._result is None or self._task is not None:return
+    def export_results(self,*_):
+        if self._result is None or self._task is not None or self._disposed:return
         from .storage_layout import results_directory
-        try:default=str(results_directory('Hidrogramas',create=True))
-        except (ValueError,OSError):default=''
-        parent=QFileDialog.getExistingDirectory(self,'Carpeta de resultados de hidrogramas',default)
-        if not parent:return
-        r,c,g,label,count=self._result,self._context,self._grid,self._storm_label,self.iso.value()
-        group_minutes=self._area_minutes()
+        from .clark_xls import export_xls
+        result=self._result
+        try:folder=results_directory('Hidrogramas',create=True)
+        except (ValueError,OSError):folder=Path.home()
+        stamp=result['event'].start.strftime('%Y%m%d_%H%M%S')
+        filename,_=QFileDialog.getSaveFileName(self,'Exportar XLS',
+            str(folder/f'Hidrogramas_{stamp}.xls'),'Libro de Excel 97-2003 (*.xls)',
+            options=QFileDialog.DontConfirmOverwrite)
+        if not filename or self._disposed or self._result is not result:return
+        destination=Path(filename)
+        if destination.suffix.lower()!='.xls':
+            destination=destination.with_name(destination.name+'.xls')
+        if destination.exists() and QMessageBox.question(self,'Exportar XLS',
+                f'El archivo «{destination.name}» ya existe. ¿Desea reemplazarlo?',
+                QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:return
         def work(task):
-            return export_run(parent,r,c,g,label,count,cancelled=task.isCanceled,group_minutes=group_minutes)
+            return export_xls(destination,result,cancelled=task.isCanceled,progress=task.setProgress)
         def done(error,out=None):
             if self._disposed or sip.isdeleted(self) or self._task is not job:return
             self._task=None;self._ready()
-            if error or out is None or job.isCanceled():
-                self.status.setText('Exportación cancelada o fallida: '+str(error or ''))
-                return
-            self._folder=Path(out)
-            self.plot.grab().save(str(self._folder/'hidrogramas.png'))
-            self.time_area_plot.grab().save(str(self._folder/'tiempo_area.png'))
-            self.status.setText('Resultados guardados en '+str(out))
-            if load=='travel':self.load_travel()
-            elif load:self._load_map()
-        job=_Job('HidroCAUMAX · Exportar hidrogramas e isocronas',work,done)
-        self._busy(job,'Exportando series, balances e isocronas…')
+            if job.isCanceled():
+                self.status.setText('Exportación XLS cancelada.')
+            elif error or out is None:
+                self.status.setText('No se pudo exportar el XLS. '+str(error or 'Revise la ruta seleccionada.'))
+            else:
+                self.status.setText('Libro XLS guardado en '+str(out))
+        job=_Job('HidroCAUMAX · Exportar XLS',work,done)
+        self._busy(job,'Preparando las tres hojas de Excel y sus gráficos…')
 
     def load_travel(self,*_):
         if self._task is not None or self._grid is None or self._result is None:return
